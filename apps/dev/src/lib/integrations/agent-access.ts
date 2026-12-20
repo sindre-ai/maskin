@@ -280,10 +280,21 @@ export const savedIntegrationLevel = (provider: string, saved: AgentAccess): Age
 	)
 
 /**
- * The group levels a person saved for this agent: its own row's, else the integration default's,
- * the same rule as the level. Only for a connected integration (a saved key or login is on or off)
- * and only at a saved level that is on: none switches everything off, so an Allow that lifts a
- * level from none brings back no group. Keys the code does not know are dropped.
+ * The group levels that apply to this agent: its own row's, and for a group the row does not set,
+ * the integration default's. An agent with no row of its own takes the default's throughout.
+ *
+ * The default is the policy for every agent, so a row that only set a level must not silently drop
+ * it: a Send email group at Draft on the default once let an agent with a Full row send directly,
+ * because an empty row was read as "every group follows Full". An agent that really should send
+ * directly gets an explicit Full on its own row's group, which always wins.
+ *
+ * A default group level is inherited only where it sits at or below the agent's own level, so a
+ * default Full never opens a Read or Draft agent. The agent's own group levels still sit above or
+ * below its level, as a person chose them.
+ *
+ * Only for a connected integration (a saved key or login is on or off) and only at a saved level
+ * that is on: none switches everything off, so an Allow that lifts a level from none brings back no
+ * group. Keys the code does not know are dropped.
  */
 function savedGroups(
 	row: {
@@ -296,9 +307,33 @@ function savedGroups(
 	keychain: boolean,
 ): GroupLevels {
 	if (keychain || saved === 'none') return {}
-	return effectiveGroupLevels(
-		row.provider,
-		row.grant ? row.grantGroupLevels : row.defaultGroupLevels,
+	const fromDefault = effectiveGroupLevels(row.provider, row.defaultGroupLevels)
+	// No row of its own: the default decides the level and every group.
+	if (!row.grant) return fromDefault
+	const own = effectiveGroupLevels(row.provider, row.grantGroupLevels)
+	if (Object.keys(fromDefault).length === 0) return own
+	const merged: GroupLevels = { ...own }
+	for (const [key, level] of Object.entries(fromDefault)) {
+		if (Object.hasOwn(own, key)) continue
+		if (RANK[level] <= RANK[saved]) merged[key] = level
+	}
+	return merged
+}
+
+/**
+ * The group levels an agent sees for one grant, for the access screens: the same answer the gate
+ * reads (see savedGroups), so a screen cannot show Full for a group the gate holds at Draft.
+ */
+export function groupsForGrant(
+	provider: string,
+	access: AgentGrantAccess,
+	grantGroupLevels: GroupLevels | null,
+	defaultGroupLevels: GroupLevels | null,
+): GroupLevels {
+	return savedGroups(
+		{ provider, grant: access, grantGroupLevels, defaultGroupLevels },
+		access,
+		false,
 	)
 }
 

@@ -1,4 +1,5 @@
 import {
+	ANSWER_REASONS,
 	CONVERSATION_TITLE_MAX_LENGTH,
 	DATA_QUERY_MAX_PAGE_SIZE,
 	DATA_QUERY_PAGE_SIZE,
@@ -116,6 +117,10 @@ export const CREATE_OBJECTS_EXAMPLE_CALL =
 const createObjectsMissingKey = (key: string, where: 'call' | 'node') => ({
 	required_error: `Missing required key "${key}" on the ${where}. Correct call: ${CREATE_OBJECTS_EXAMPLE_CALL}`,
 })
+
+// A key that is present but empty or only spaces fails the same way, with the same example call.
+const createObjectsBlankKey = (key: string) =>
+	`The key "${key}" is empty. Give it a short name. Correct call: ${CREATE_OBJECTS_EXAMPLE_CALL}`
 
 // A missing-key message that names the key and, where it helps, shows a correct call. Static text:
 // it only fires when the key is absent, so it never echoes a received value.
@@ -403,7 +408,7 @@ export const tools = {
 	// ─── Objects ─────────────────────────────────────────────
 	create_objects: {
 		description:
-			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
+			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			full_reply: fullReplyField,
@@ -418,7 +423,11 @@ export const tools = {
 							.describe(
 								"Object type. Call get_workspace_schema first for this workspace's actual configured types; do not assume a fixed set.",
 							),
-						title: z.string().optional(),
+						title: z
+							.string(createObjectsMissingKey('title', 'node'))
+							.trim()
+							.min(1, createObjectsBlankKey('title'))
+							.describe('Required short name.'),
 						content: z
 							.string()
 							.optional()
@@ -2509,6 +2518,14 @@ export const tools = {
 			last_event_id: z.number().int().positive(),
 		}),
 	},
+	get_daily_digest: {
+		description:
+			'Read-only. The last 24 hours of automatic actions in this workspace: done, checked, cancelled, sent back to Ask and rows dropped, each with its Why path and the taps open for it. On Mondays it adds 5 released actions to judge blind. Ids, categories and times only, never message text. Use it to write the daily digest.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			timezone: z.string().max(64).optional().describe("IANA name; default is the caller's."),
+		}),
+	},
 	list_unread: {
 		description:
 			'List subscribed entities with unread activity (comments newer than the actor\'s last_read_event_id), with object summaries inline when entity_type="object". Default page 25; pass `next_cursor` as `cursor` for the next page.',
@@ -2584,7 +2601,7 @@ export const tools = {
 	},
 	gmail_send_email: {
 		description:
-			'Send an email from the connected Gmail account (with several connected, pass `account` to pick one; left out, the first). Cannot be undone, never retried. Needs Draft or Full Gmail access; your level decides the rest. Full: pass `to`, `subject`, `body` (optional `cc`) to send at once, or `object_id` of a kept email object. Draft: create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, mention the person with create_comment (no `decision` needed); they approve the exact text (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). Then call this with only `object_id`: it sends the object as it reads now, once. If refused for no approval, end your turn; you are woken after approval. Older route: pass only `approval_comment_id` of a decision comment whose `draft` holds the email, after the person chose send (plus `draft_id` for several drafts). Read: refused. If the outcome is unknown, do not resend: tell the person to check the Sent folder.',
+			'Send an email from the connected Gmail account (with several connected, pass `account` to pick one; left out, the first). Cannot be undone, never retried. Needs Draft or Full Gmail access; your level decides the rest. Full: pass `to`, `subject`, `body` (optional `cc`) to send at once, or `object_id` of a kept email object. A send may wait in the undo window; the answer then says held, not sent. Draft: create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, mention the person with create_comment (no `decision` needed); they approve the exact text (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). Then call this with only `object_id`: it sends the object as it reads now, once. If refused for no approval, end your turn; you are woken after approval. Older route: pass only `approval_comment_id` of a decision comment whose `draft` holds the email, after the person chose send (plus `draft_id` for several drafts). Read: refused. If the outcome is unknown, do not resend: tell the person to check the Sent folder.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			account: z
@@ -2699,7 +2716,7 @@ export const tools = {
 	},
 	resend_send_email: {
 		description:
-			'Send an email from your own maskin.io mailbox through Resend. Cannot be undone. create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, then call this with only `object_id`: it sends the object as it reads now, once. With Draft access, a person must approve that exact text: mention them with create_comment (no `decision` needed); they approve it in a preview (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. If refused for no approval, end your turn; you are woken after approval. Full access sends at once; Read is refused. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). The sender is your own mailbox, set by an admin (none recorded: refused). Never pass `to`, `subject`, `body` or `from`. If the outcome is unclear, calling again with the same object_id is safe.',
+			'Send an email from your own maskin.io mailbox through Resend. Cannot be undone. create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, then call this with only `object_id`: it sends the object as it reads now, once. With Draft access, a person must approve that exact text: mention them with create_comment (no `decision` needed); they approve it in a preview (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. If refused for no approval, end your turn; you are woken after approval. Full access sends at once; Read is refused. A send may wait in the undo window; the answer then says held, not sent. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). The sender is your own mailbox, set by an admin (none recorded: refused). Never pass `to`, `subject`, `body` or `from`. If the outcome is unclear, calling again with the same object_id is safe.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid().describe('The email object to send (metadata.kind "email").'),
@@ -2716,6 +2733,40 @@ export const tools = {
 				.int()
 				.positive()
 				.describe("Id of the person's chat message that says yes."),
+		}),
+	},
+	reject_draft_from_chat: {
+		description:
+			'Log a person\'s "no" in a chat as a rejection of a draft (same checks as approve_draft_from_chat). Only after they said no in a chat you are in, having seen the draft linked there. Pass the draft\'s object_id, the id of that message, and optionally a `reason`. A record only: it does not change what can be sent.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			object_id: z.string().uuid().describe('The draft object.'),
+			message_id: z
+				.number()
+				.int()
+				.positive()
+				.describe("Id of the person's chat message that says no."),
+			reason: z.enum(ANSWER_REASONS).optional(),
+		}),
+	},
+	submit_check_result: {
+		description:
+			'Checker only. Report what you found on the exact text of a drafted object before it goes out unread by a person. Read it with get_objects, then pass its content_hash and one line per check (id from the list the error names, source, result, short evidence quoting nothing private). Use unknown when you cannot establish a check. Any fail or unknown sends the draft to a person. It counts only for that exact text, and not for your own draft. Needs the checker role.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			object_id: z.string().uuid(),
+			content_hash: z.string().min(1).max(100).describe('As read from the draft preview.'),
+			checks: z
+				.array(
+					z.object({
+						id: z.string().min(1).max(60),
+						source: z.enum(['law', 'standard', 'experience', 'process', 'source_fact']),
+						result: z.enum(['pass', 'fail', 'unknown']),
+						evidence: z.string().min(1).max(500),
+					}),
+				)
+				.min(1)
+				.max(30),
 		}),
 	},
 	approve_object_draft: {

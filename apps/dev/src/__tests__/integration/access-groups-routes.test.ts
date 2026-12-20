@@ -200,6 +200,19 @@ describe('PUT /integrations/:id/grants/:actorId with groups (Integration)', () =
 		expect(await savedGroups(s)).toEqual({ messages: 'draft' })
 	})
 
+	it('lists the group a row inherits from a default set after the row was added', async () => {
+		const s = await setup()
+		// The row predates the default, so it stores no group of its own.
+		await putGrant(s, { access: 'read_write' })
+		await putDefault(s, {
+			defaultAgentAccess: 'read',
+			defaultGroupLevels: { messages: 'draft' },
+		})
+
+		expect(await savedGroups(s)).toBeNull()
+		expect((await getGrants(s)).grants[0]?.groupLevels).toEqual({ messages: 'draft' })
+	})
+
 	it('clears the groups with null, and drops a group key the provider does not have', async () => {
 		const s = await setup()
 		await putGrant(s, { access: 'read', groupLevels: { posts: 'read_write', nonsense: 'read' } })
@@ -308,7 +321,7 @@ describe('what an agent is shown for its groups (Integration)', () => {
 	})
 
 	it('has no groups on an integration that has none', async () => {
-		const s = await setup('github')
+		const s = await setup('dinero')
 
 		const view = await describeAgentAccess(db, s.ws.id, s.agent.id)
 

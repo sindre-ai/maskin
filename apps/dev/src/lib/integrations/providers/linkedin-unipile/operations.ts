@@ -403,6 +403,18 @@ export async function callLinkedInWithRetry<T>(
 		if (code === null) {
 			return { status: result.status, body: result.body as T, headers: result.headers }
 		}
+		if (code === 'INVALID_INPUT' && result.status === 413) {
+			// Too large even as multipart: nothing was posted, so say what to change.
+			throw new LinkedInIntegrationError(
+				code,
+				'LinkedIn refused the post because its files are too large to send in one request. Nothing was posted. Try fewer or smaller images.',
+				{
+					httpStatus: 413,
+					upstreamStatus: 413,
+					upstreamReason: redactedUpstreamReason(result.body),
+				},
+			)
+		}
 		if (code === 'INVALID_INPUT') {
 			// Every upstream 4xx without a class of its own, and every 501, lands here. Keep the
 			// upstream status and a redacted reason so the next failure says which one it was.
@@ -1274,6 +1286,23 @@ export interface LinkedInOperationContext {
 	 * send a file (the REST routes).
 	 */
 	storage?: StorageProvider
+	/**
+	 * Set by the MCP tools. Asked when a saved draft has no person's approval on it, before any
+	 * release is logged. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row
+	 * is the owner's standing approval, so it returns true only when that row's result passed; at
+	 * Full (always_allow) the rules can only tighten. It throws to stop the send. Absent for the REST
+	 * routes, which never release without an approval.
+	 */
+	beforeAutoRelease?: (
+		draft: {
+			objectId: string
+			kind: string
+			text: string
+			contentHash: string
+			authorActorId: string | null
+		},
+		mode: 'always_allow' | 'ask_first',
+	) => Promise<boolean>
 }
 
 /**

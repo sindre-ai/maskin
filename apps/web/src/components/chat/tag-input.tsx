@@ -128,10 +128,11 @@ export function TagInput({
 	// the keydown arrives `trigger` is already null. This remembers, for the rest of that event,
 	// that the picker was closed: that Esc belongs to the picker, not to the parent.
 	const pickerJustClosed = useRef(false)
-	// The `@query` the person dismissed with Esc. While the caret stays in it the picker stays
-	// closed; a real browser fires selectionchange when the popover closes, and without this the
-	// `@` before the caret would reopen the picker at once. Typing clears it.
-	const dismissed = useRef<{ node: Text; atPos: number } | null>(null)
+	// Where the picker was closed with Esc. The browser can deliver a selectionchange it queued
+	// before that key after it, and that event still sees the same "@" at the same caret: without
+	// this it reopens the picker, and the next Esc only closes it again instead of reaching the
+	// parent (the edit card's cancel). Cleared as soon as the text or the caret moves.
+	const closedAt = useRef<{ node: Text; text: string; caret: number } | null>(null)
 
 	const { data: workspaceActors } = useActors(workspaceId, { enabled: true })
 	const pool = useMemo<MentionPickerActor[]>(
@@ -183,6 +184,19 @@ export function TagInput({
 	// The handle reads `emit` through a ref, so it stays one object while `emit` changes.
 	const emitRef = useRef<() => void>(() => {})
 
+	// The spot the caret is at, recorded when the picker closes, so a late selectionchange for the
+	// same spot does not open it again.
+	const rememberClosedAt = useCallback(() => {
+		const root = rootRef.current
+		const sel = document.getSelection()
+		const node = sel?.anchorNode
+		if (!root || !sel || !node || node.nodeType !== 3 || !root.contains(node)) {
+			closedAt.current = null
+			return
+		}
+		closedAt.current = { node: node as Text, text: (node as Text).data, caret: sel.anchorOffset }
+	}, [])
+
 	// The picker follows the caret: an `@query` ending at the caret, in the text node it sits in.
 	// A caret outside this input leaves the picker alone, so the phone sheet survives taking focus.
 	const syncTrigger = useCallback(() => {
@@ -190,18 +204,30 @@ export function TagInput({
 		const sel = document.getSelection()
 		if (!root || !sel || sel.rangeCount === 0 || !sel.isCollapsed) return
 		const node = sel.anchorNode
-		if (!node || !root.contains(node)) return
+		if (!node || !root.contains(node)) {
+			closedAt.current = null
+			return
+		}
 		lastRange.current = sel.getRangeAt(0).cloneRange()
-		if (node.nodeType !== 3) return setTrigger(null)
-		const match = detectMentionTrigger((node as Text).data, sel.anchorOffset)
-		if (!match) {
-			dismissed.current = null
+		if (node.nodeType !== 3) {
+			closedAt.current = null
 			return setTrigger(null)
 		}
-		const skip = dismissed.current
-		if (skip && skip.node === node && skip.atPos === match.atPos) return setTrigger(null)
-		dismissed.current = null
-		setTrigger({ node: node as Text, atPos: match.atPos, query: match.query })
+		const text = (node as Text).data
+		const match = detectMentionTrigger(text, sel.anchorOffset)
+		const closed = closedAt.current
+		// Nothing moved since the Esc that closed the picker: this is a queued event, not a new tag.
+		if (
+			match &&
+			closed &&
+			closed.node === node &&
+			closed.text === text &&
+			closed.caret === sel.anchorOffset
+		) {
+			return setTrigger(null)
+		}
+		closedAt.current = null
+		setTrigger(match ? { node: node as Text, atPos: match.atPos, query: match.query } : null)
 	}, [])
 	useEffect(() => {
 		document.addEventListener('selectionchange', syncTrigger)
@@ -211,8 +237,6 @@ export function TagInput({
 	const emit = useCallback(() => {
 		const root = rootRef.current
 		if (!root) return
-		// Typing in a dismissed `@query` brings the picker back.
-		dismissed.current = null
 		// Browsers leave a lone <br> behind when the last character goes; that is still empty.
 		if (!root.querySelector(`[${TAG_ID_ATTR}]`) && root.textContent === '') {
 			if (root.childNodes.length <= 1) root.replaceChildren()
@@ -384,7 +408,7 @@ export function TagInput({
 					const target = flatRows[action.index]
 					if (target) commit(target)
 				} else if (action?.type === 'close') {
-					dismissed.current = { node: trigger.node, atPos: trigger.atPos }
+					rememberClosedAt()
 					setTrigger(null)
 				}
 				return
@@ -453,9 +477,8 @@ export function TagInput({
 				open={open}
 				onOpenChange={(next) => {
 					if (next) return
-					// The picker closed itself (Esc, or a tap outside): keep it closed while the caret
-					// stays in that `@query`, or the close's own selectionchange reopens it.
-					if (trigger) dismissed.current = { node: trigger.node, atPos: trigger.atPos }
+					// Closed by its own layer (an Esc, a click away): note the spot before it is lost.
+					rememberClosedAt()
 					setTrigger(null)
 					pickerJustClosed.current = true
 					setTimeout(() => {

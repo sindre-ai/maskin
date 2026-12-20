@@ -109,6 +109,41 @@ public struct PushDecisionPayload: Sendable, Equatable {
 	}
 }
 
+/// What a chat push says: which chat a typed reply goes to. No options, no event: the message is
+/// a new post in the chat, not an answer to a card.
+///
+/// The server (apps/dev/src/services/apns.ts) sets `aps.category = "maskin.chat"` on a top-level
+/// chat push and sends `conversation_id` next to `workspace_id`, `notification_id` and
+/// `deep_link`. A thread reply and a rollup carry no category, so they get no Reply field.
+public struct PushChatReplyPayload: Sendable, Equatable {
+	public static let category = "maskin.chat"
+
+	public var workspaceId: String
+	public var notificationId: String
+	public var conversationId: String
+	public var deepLink: String?
+
+	public init(
+		workspaceId: String, notificationId: String, conversationId: String, deepLink: String? = nil
+	) {
+		self.workspaceId = workspaceId
+		self.notificationId = notificationId
+		self.conversationId = conversationId
+		self.deepLink = deepLink
+	}
+
+	/// `nil` unless every id a send needs is present and non-empty.
+	public init?(userInfo: [AnyHashable: Any]) {
+		guard let workspaceId = userInfo["workspace_id"] as? String, !workspaceId.isEmpty,
+			let notificationId = userInfo["notification_id"] as? String, !notificationId.isEmpty,
+			let conversationId = userInfo["conversation_id"] as? String, !conversationId.isEmpty
+		else { return nil }
+		self.init(
+			workspaceId: workspaceId, notificationId: notificationId,
+			conversationId: conversationId, deepLink: userInfo["deep_link"] as? String)
+	}
+}
+
 /// The buttons a decision notification shows, as plain values. The extension turns it into a
 /// `UNNotificationCategory`; the app turns an action identifier back into what was chosen.
 public struct NotificationActionPlan: Sendable, Equatable {

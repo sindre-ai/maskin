@@ -24,6 +24,10 @@ export interface Config {
 	searchGapMs: number
 	/** Searches allowed to wait their turn. A longer line is answered busy at once. */
 	searchQueueMax: number
+	/** Least time between the starts of two reads of one site, in milliseconds. 0 turns read pacing off. */
+	readGapMs: number
+	/** Reads of one site allowed to wait their turn. A longer line is answered busy at once. */
+	readQueueMax: number
 	/** How long a finished search is remembered, in milliseconds. 0 turns the memory off. */
 	searchMemoryMs: number
 	/** Most searches kept in memory. The oldest goes first. */
@@ -75,6 +79,8 @@ export function loadConfig(env: Env = process.env): Config {
 		searchInFlight: intSetting(env, 'SEARCH_IN_FLIGHT', 1, 1, 50),
 		searchGapMs: intSetting(env, 'SEARCH_GAP_MS', 2000, 0, 60_000),
 		searchQueueMax: intSetting(env, 'SEARCH_QUEUE_MAX', 6, 0, 500),
+		readGapMs: intSetting(env, 'READ_GAP_MS', 1000, 0, 60_000),
+		readQueueMax: intSetting(env, 'READ_QUEUE_MAX', 6, 0, 500),
 		searchMemoryMs: intSetting(env, 'SEARCH_MEMORY_MINUTES', 15, 0, 24 * 60) * 60_000,
 		searchMemoryMax: intSetting(env, 'SEARCH_MEMORY_MAX', 200, 1, 5000),
 		callBudgetMs: intSetting(env, 'CALL_BUDGET_MS', 20_000, 1000, 120_000),

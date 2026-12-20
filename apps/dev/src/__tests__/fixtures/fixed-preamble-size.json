@@ -21,12 +21,12 @@
 			"approx_tokens": 205
 		},
 		"tool_list": {
-			"chars": 238553,
-			"approx_tokens": 59639
+			"chars": 241680,
+			"approx_tokens": 60420
 		}
 	},
 	"tools": {
-		"count": 133,
+		"count": 136,
 		"names": [
 			"add_chat_participant",
 			"add_mcp_server",
@@ -82,6 +82,7 @@
 			"get_chat_activity",
 			"get_comments",
 			"get_conversation",
+			"get_daily_digest",
 			"get_events",
 			"get_file",
 			"get_integration_readme",
@@ -128,6 +129,7 @@
 			"propose_file_changes",
 			"query_data",
 			"record_go_ahead",
+			"reject_draft_from_chat",
 			"remove_chat_participant",
 			"rename_file_tag",
 			"request_integration_access",
@@ -145,6 +147,7 @@
 			"skip_done_when",
 			"stop_chat_agent",
 			"stop_session",
+			"submit_check_result",
 			"take_back_go_ahead",
 			"transcribe_file",
 			"traverse_graph",

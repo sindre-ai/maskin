@@ -4,9 +4,11 @@ import { events } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, gt, sql } from 'drizzle-orm'
 import { trackSendExecuted } from '../lib/analytics/send-events'
+import { checkRefusalMessage } from '../lib/check/results'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
+import { heldSendMessage, holdAllowedSend } from '../lib/held-sends/window'
 import {
 	canDraft,
 	canRead,
@@ -56,8 +58,15 @@ import { readContextFor } from '../lib/integrations/read-context'
 import { getProvider } from '../lib/integrations/registry'
 import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
+import { checkReleaseAtDraft } from '../lib/mandates/release-rules'
+import {
+	type AllowedSendHold,
+	decideSendByRules,
+	emailAudienceFacts,
+} from '../lib/mandates/send-rules'
 import { DELIVERED_ACTION, hasDelivered } from '../lib/object-delivery'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { RehearsalCapped, RehearsalUnavailable, rehearseSend } from '../lib/rehearsal/capture'
 import { recordSendOutcome } from '../lib/send-closure'
 import {
 	decideSend,
@@ -150,14 +159,22 @@ const sendRoute = createRoute({
 	},
 	responses: {
 		200: {
-			description: 'Sent',
+			description: 'Sent, or captured because the flow is rehearsing (recorded true, nothing sent)',
 			content: {
 				'application/json': {
-					schema: z.object({
-						message_id: z.string(),
-						thread_id: z.string().nullable(),
-						mode: z.enum(['approved_draft', 'direct']),
-					}),
+					schema: z.union([
+						z.object({
+							message_id: z.string(),
+							thread_id: z.string().nullable(),
+							mode: z.enum(['approved_draft', 'direct']),
+						}),
+						z.object({ recorded: z.boolean(), message: z.string() }),
+						z.object({
+							held: z.boolean(),
+							message: z.string(),
+							release_at: z.string().nullable(),
+						}),
+					]),
 				},
 			},
 		},
@@ -344,15 +361,57 @@ app.openapi(sendRoute, async (c) => {
 	// subject and body, or an object draft nobody has approved.
 	let email: OutgoingEmail
 	let mode: 'approved_draft' | 'direct'
+	// True when the mandate rules were already asked for this send (a Draft send a Check then do
+	// row released), so the direct branch must not ask them again and write a second record.
+	let rulesCleared = false
+	// Set when the rules allow this draft to go with no person's yes, on a row alone: the send is
+	// held for the undo window instead of going now (see lib/held-sends/window.ts).
+	let allowedHold: AllowedSendHold | null = null
 	// For an object draft: the approval event that unlocks it, and the hash it was approved at.
 	let objectDraft: {
 		id: string
 		type: string
 		hash: string
+		authorActorId: string | null
 		approvalEventId: number | null
 	} | null = null
+	/**
+	 * A flow set to rehearse captures this send instead of executing it. Asked before any approval
+	 * is claimed and before the check or the Draft hold, so a rehearsal never asks a person about a
+	 * send that will not run, and never spends a check or an approval on one. Fail closed on either
+	 * error. Returns the answer to give the agent, or null to carry on.
+	 */
+	const rehearsalStop = async (): Promise<
+		{ recorded: true; message: string } | { refused: string } | null
+	> => {
+		try {
+			const rehearsal = await rehearseSend(db, {
+				workspaceId,
+				agentId: actorId,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				kind: 'email',
+				tool: TOOL_NAME,
+				mode: decision === 'send_now' ? 'always_allow' : 'ask_first',
+				facts: await emailAudienceFacts(db, workspaceId, [
+					...email.to.map((r) => r.address),
+					...(email.cc ?? []).map((r) => r.address),
+				]),
+				text: `${email.subject}\n${email.body}`,
+				viaDraft: objectDraft !== null,
+				objectId: objectDraft?.id ?? null,
+				kindLabel: 'Email',
+			})
+			if (!rehearsal.recorded) return null
+			return { recorded: true, message: rehearsal.message }
+		} catch (err) {
+			if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+				return { refused: err.message }
+			}
+			throw err
+		}
+	}
 	if (input.object_id) {
-		const loaded = await loadObjectEmail(
+		let loaded = await loadObjectEmail(
 			db,
 			c.get('storageProvider'),
 			workspaceId,
@@ -365,19 +424,92 @@ app.openapi(sendRoute, async (c) => {
 			id: input.object_id,
 			type: loaded.objectType,
 			hash: loaded.contentHash,
+			authorActorId: loaded.authorActorId,
 			approvalEventId: loaded.approvalEventId,
+		}
+		// Before the check, the Draft hold and any claim of an approval: a rehearsing flow records
+		// this draft instead of asking anyone about it.
+		const stop = await rehearsalStop()
+		if (stop) {
+			if ('refused' in stop) {
+				const f = fail(403, 'FORBIDDEN', stop.refused)
+				return c.json(f.body, f.status)
+			}
+			return c.json({ recorded: true, message: stop.message }, 200)
 		}
 		if (loaded.approvalEventId) {
 			mode = 'approved_draft'
 		} else if (mayUnapproved) {
 			mode = 'direct'
 		} else {
-			const f = fail(
-				403,
-				'FORBIDDEN',
-				'Not sent. This agent has Draft access, so a person has to approve this email. The draft shows an Approve button in For You and in chat; they can edit the text there first, or just say yes in the chat (then call approve_draft_from_chat). End your turn; when they have approved it, call this tool again with the same object_id.',
+			// Draft with no person's yes. A Check then do row is the owner's standing approval here,
+			// so ask the rules and the check before the Draft hold: a passing result releases it.
+			// checkReleaseAtDraft holds on its own when the session runs under a flow in pilot, so a
+			// pilot send always waits for a person, never a check (spec section 5).
+			const release = await checkReleaseAtDraft(db, {
+				workspaceId,
+				agentId: actorId,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				kind: 'email',
+				facts: await emailAudienceFacts(db, workspaceId, [
+					...email.to.map((r) => r.address),
+					...(email.cc ?? []).map((r) => r.address),
+				]),
+				text: `${email.subject}\n${email.body}`,
+				viaDraft: true,
+				objectId: input.object_id,
+				check: {
+					objectId: input.object_id,
+					contentHash: loaded.contentHash,
+					authorActorId: loaded.authorActorId,
+				},
+			})
+			if (release.refusal) {
+				const f = fail(403, 'FORBIDDEN', release.refusal)
+				return c.json(f.body, f.status)
+			}
+			if (release.released) allowedHold = release.hold
+			if (!release.released) {
+				// Wording only: pilot is why a Full agent is capped at Draft here.
+				const pilot = await pilotIsReason(db, {
+					workspaceId,
+					agentId: actorId,
+					integrationId,
+					tool: TOOL_NAME,
+					conversationId: chat?.conversationId ?? null,
+					sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				})
+				const f = fail(
+					403,
+					'FORBIDDEN',
+					pilot
+						? withPilotReason(
+								'Not sent. A person has to approve this email before it is sent.',
+								true,
+							)
+						: 'Not sent. This agent has Draft access, so a person has to approve this email. The draft shows an Approve button in For You and in chat; they can edit the text there first, or just say yes in the chat (then call approve_draft_from_chat). End your turn; when they have approved it, call this tool again with the same object_id.',
+				)
+				return c.json(f.body, f.status)
+			}
+			// A checker's pass released it: read the files as Full would, and send it directly.
+			const checkedHash = loaded.contentHash
+			loaded = await loadObjectEmail(
+				db,
+				c.get('storageProvider'),
+				workspaceId,
+				input.object_id,
+				true,
 			)
-			return c.json(f.body, f.status)
+			if ('failure' in loaded) return c.json(loaded.failure.body, loaded.failure.status)
+			// An edit between the check and this reload (the author can make one while the send is
+			// in flight) means the text about to go is not the text the checker read: hold it.
+			if (loaded.contentHash !== checkedHash) {
+				const f = fail(403, 'FORBIDDEN', checkRefusalMessage('stale'))
+				return c.json(f.body, f.status)
+			}
+			email = loaded.email
+			mode = 'direct'
+			rulesCleared = true
 		}
 	} else if (input.approval_comment_id) {
 		const loaded = await loadApproval(
@@ -432,7 +564,65 @@ app.openapi(sendRoute, async (c) => {
 	}
 
 	const hash = contentHash(email.to, email.cc ?? [], email.subject, email.body)
+
+	// An object draft captured above; every other path captures here, before the approval is
+	// claimed.
+	if (objectDraft === null) {
+		const stop = await rehearsalStop()
+		if (stop) {
+			if ('refused' in stop) {
+				const f = fail(403, 'FORBIDDEN', stop.refused)
+				return c.json(f.body, f.status)
+			}
+			return c.json({ recorded: true, message: stop.message }, 200)
+		}
+	}
+
 	if (mode === 'direct') {
+		// No person has read this exact text. The mandate rules and the hard floors (first contact,
+		// price) apply on top of the agent's send setting, and can only tighten it. Skipped when a
+		// Draft send was already released above, so one decision writes one record.
+		if (!rulesCleared) {
+			const ruled = await decideSendByRules(db, {
+				workspaceId,
+				agentId: actorId,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				kind: 'email',
+				mode: 'always_allow',
+				facts: await emailAudienceFacts(db, workspaceId, [
+					...email.to.map((r) => r.address),
+					...(email.cc ?? []).map((r) => r.address),
+				]),
+				text: `${email.subject}\n${email.body}`,
+				viaDraft: objectDraft !== null,
+				objectId: objectDraft?.id ?? null,
+				...(objectDraft
+					? {
+							check: {
+								objectId: objectDraft.id,
+								contentHash: objectDraft.hash,
+								authorActorId: objectDraft.authorActorId,
+							},
+						}
+					: {}),
+			})
+			if (ruled.decision === 'denied') {
+				const f = fail(403, 'FORBIDDEN', `Not sent. ${ruled.message}`)
+				return c.json(f.body, f.status)
+			}
+			if (ruled.decision === 'needs_approval') {
+				// A Check then do hold already names its own way out (the checker's tool, or a yes in
+				// the chat); the Draft howto would only point a Full-level send at a person's card.
+				const f = fail(
+					403,
+					'FORBIDDEN',
+					`Not sent. ${ruled.message}`,
+					ruled.gate?.outcome === 'check' ? undefined : SEND_APPROVAL_HOWTO,
+				)
+				return c.json(f.body, f.status)
+			}
+			allowedHold = ruled.hold
+		}
 		// A draft that already went is not sent again, and neither is the same text within a day:
 		// an agent that retries after a timeout must not send the same email twice.
 		if (objectDraft && (await hasDelivered(db, workspaceId, objectDraft.id))) {
@@ -463,6 +653,28 @@ app.openapi(sendRoute, async (c) => {
 				'This exact email was already sent in the last 24 hours. Do not send it again.',
 			)
 			return c.json(f.body, f.status)
+		}
+		// A row allowed this draft with no person's yes (Do and tell, or Check then do whose check
+		// passed): it waits for the undo window and the sweep sends it through the email sender.
+		// Nothing is claimed or logged as sent yet, because nothing has gone.
+		if (objectDraft && allowedHold) {
+			const held = await holdAllowedSend(db, {
+				workspaceId,
+				agentId: actorId,
+				kind: 'email',
+				hold: allowedHold,
+				objectType: objectDraft.type,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				integrationId,
+			})
+			return c.json(
+				{
+					held: true,
+					message: heldSendMessage(),
+					release_at: held.releaseAt.toISOString(),
+				},
+				200,
+			)
 		}
 		// Released on Full with no approval: log it on the draft.
 		if (objectDraft) {

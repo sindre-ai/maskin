@@ -4,7 +4,7 @@ import { type ObjectPreview, parseCommentDecision } from '@maskin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
 import { checkApprovalOwner } from './approval-owner'
 import { findCurrentApproval } from './object-delivery'
-import { buildApprovalPreview } from './preview-media'
+import { buildApprovalPreview } from './object-preview'
 
 /**
  * Which drafts a person approved by answering a decision card.

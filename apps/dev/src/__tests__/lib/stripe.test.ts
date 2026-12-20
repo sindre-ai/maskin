@@ -228,6 +228,18 @@ describe('resolveSeatPriceIds (lookup keys)', () => {
 		)
 	})
 
+	it('retries a lookup key after a transient Stripe error instead of caching the failure', async () => {
+		list.mockClear()
+		list.mockRejectedValueOnce(new Error('Stripe 500'))
+		await expect(resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)).rejects.toThrow(
+			'Stripe 500',
+		)
+		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const resolved = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		expect(resolved.priceSeat.pro).toBe('price_resolved_pro')
+		expect(list).toHaveBeenCalledTimes(2)
+	})
+
 	it('maps a subscription on a resolved lookup-key price to its plan and seats', async () => {
 		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
 		const resolved = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)

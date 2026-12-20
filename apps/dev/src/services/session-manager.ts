@@ -224,6 +224,8 @@ import {
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { loadMandateRows } from '../lib/mandates/rows'
+import { decideServerAttach, serverRefusedNote } from '../lib/mandates/server-attach'
 import {
 	type McpReportState,
 	type McpServerHealthMap,
@@ -408,6 +410,22 @@ interface McpExpectation {
  * reaches the credential helper.
  */
 const REPO_SLUG_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
+
+/**
+ * GitHub behind the Maskin proxy (mandates spec, task 11). The rollback switch: unset, "0" or
+ * "false" leaves every session on today's path (token in the launch env, the credential helper,
+ * the token-refresh supervisor). On, the token stays in the API process, git and the GitHub MCP
+ * server go through loopback forwarders to /api/github-proxy, and the helper and supervisor are
+ * not used. Needs an agent image that carries github-proxy-forwarder.cjs.
+ */
+function githubProxyEnabled(): boolean {
+	return !['', '0', 'false'].includes((process.env.MASKIN_GITHUB_PROXY ?? '').trim().toLowerCase())
+}
+
+/** Ports the container's per-install forwarders listen on; one per GitHub install, in order. */
+const GITHUB_PROXY_PORT_BASE = 47110
+/** The binary refuses to start without a token. The proxy replaces it; this value is not one. */
+const GITHUB_PROXY_PLACEHOLDER_TOKEN = 'maskin-github-proxy'
 
 /**
  * Strip the common URL forms (`https://github.com/…`, `git@github.com:…`), a
@@ -3174,6 +3192,7 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 		const gitIdentity = buildAgentGitIdentity(agent.name)
 
 		const maskinApiUrl = process.env.MASKIN_BACKEND_URL ?? 'http://host.docker.internal:3000'
+		const githubProxy = githubProxyEnabled()
 		const envVars: Record<string, string> = {
 			SESSION_ID: session.id,
 			AGENT_RUNTIME: (sessionConfig.runtime as string) ?? 'claude-code',
@@ -3825,7 +3844,12 @@ ${cont.continues_prompt}
 					continue
 				}
 
-				envVars[`GITHUB_TOKEN_${githubOwnerLoginToEnvKey(ownerLogin)}`] = accessToken
+				// With the proxy on, the token stays in this process: the container gets neither
+				// the per-owner variable nor the bare one, and reaches GitHub through a loopback
+				// forwarder that carries only the agent's API key.
+				if (!githubProxy) {
+					envVars[`GITHUB_TOKEN_${githubOwnerLoginToEnvKey(ownerLogin)}`] = accessToken
+				}
 				resolvedGithubInstalls.push({
 					ownerLogin,
 					token: accessToken,
@@ -3933,11 +3957,21 @@ ${cont.continues_prompt}
 		// runs in the container gets its credentials from the env just built, so without them it
 		// would start with an empty key: leave it out and tell the agent why.
 		const unattached: string[] = []
+		const refusedServers: string[] = []
 		if (customServers.length > 0) {
 			const index = await credentialIndex(this.db, session.workspaceId)
+			// A server Maskin cannot front can only be allowed or refused whole, here, by a mandate
+			// row. No row attaches it, as before. Read only when such a server exists.
+			const mandateRows = customServers.some(({ integration }) => !isGatedRow(integration.config))
+				? await loadMandateRows(this.db, session.workspaceId)
+				: []
 			for (const { integration, server } of customServers) {
 				const key = customServerKey(integration)
 				const gated = isGatedRow(integration.config)
+				if (!gated && !decideServerAttach(mandateRows, session.actorId).attach) {
+					refusedServers.push(serverRefusedNote(integration.displayName))
+					continue
+				}
 				const missing = gated ? [] : referencedVars(server).filter((v) => !(v in keychainEnv))
 				if (missing.length > 0) {
 					// A login is never put in the container, so asking for access cannot fix it.
@@ -3951,6 +3985,9 @@ ${cont.continues_prompt}
 				autoInjectedMcpServers[key] = gated ? customGatewayServerSpec(integration.id) : server
 				attachedKeys.add(key)
 				integrationByServer.set(key, integration.id)
+			}
+			if (refusedServers.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
+				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers were refused by a person and are not available:\n${refusedServers.join('\n')}\nDo not look for another way to reach them. If the task needs one, say so in your reply; an owner or admin can change the rule.`
 			}
 			if (unattached.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers are not available because they use a saved credential you cannot use yet:\n${unattached.join('\n')}\nDo not bring this up unless the task needs one of them. If it does, call list_keychain_credentials and request_keychain_access so a person can allow it, then continue in a new session.`
@@ -3970,29 +4007,43 @@ ${cont.continues_prompt}
 		const githubMcpRefresh = !['', '0', 'false'].includes(
 			(process.env.MASKIN_GITHUB_MCP_REFRESH ?? '').trim().toLowerCase(),
 		)
-		for (const { ownerLogin, token, integrationId } of resolvedGithubInstalls) {
-			autoInjectedMcpServers[`github-${ownerLogin.toLowerCase()}`] = githubMcpRefresh
+		resolvedGithubInstalls.forEach(({ ownerLogin, token, integrationId }, index) => {
+			const proxyPort = GITHUB_PROXY_PORT_BASE + index
+			autoInjectedMcpServers[`github-${ownerLogin.toLowerCase()}`] = githubProxy
 				? {
-						type: 'stdio',
-						command: GITHUB_MCP_SUPERVISED_SPEC.command,
-						args: GITHUB_MCP_SUPERVISED_SPEC.args,
-						env: {
-							GITHUB_PERSONAL_ACCESS_TOKEN: token,
-							GITHUB_MCP_INTEGRATION_ID: integrationId,
-							MASKIN_API_URL: '${MASKIN_API_URL}',
-							MASKIN_API_KEY: '${MASKIN_API_KEY}',
-							MASKIN_WORKSPACE_ID: '${MASKIN_WORKSPACE_ID}',
-							// Lets the relay ask Maskin before a write whether the session's flow is in pilot.
-							MASKIN_SESSION_ID: '${SESSION_ID}',
-						},
-					}
-				: {
+						// GITHUB_HOST makes the binary a GitHub Enterprise client, so it asks the
+						// forwarder for /api/v3, /api/graphql, /api/uploads and /raw. No supervisor:
+						// the proxy mints a live token per request, so there is nothing to refresh.
 						type: 'stdio',
 						command: GITHUB_MCP_SERVER_SPEC.command,
 						args: GITHUB_MCP_SERVER_SPEC.args,
-						env: { GITHUB_PERSONAL_ACCESS_TOKEN: token },
+						env: {
+							GITHUB_HOST: `http://127.0.0.1:${proxyPort}`,
+							GITHUB_PERSONAL_ACCESS_TOKEN: GITHUB_PROXY_PLACEHOLDER_TOKEN,
+						},
 					}
-		}
+				: githubMcpRefresh
+					? {
+							type: 'stdio',
+							command: GITHUB_MCP_SUPERVISED_SPEC.command,
+							args: GITHUB_MCP_SUPERVISED_SPEC.args,
+							env: {
+								GITHUB_PERSONAL_ACCESS_TOKEN: token,
+								GITHUB_MCP_INTEGRATION_ID: integrationId,
+								MASKIN_API_URL: '${MASKIN_API_URL}',
+								MASKIN_API_KEY: '${MASKIN_API_KEY}',
+								MASKIN_WORKSPACE_ID: '${MASKIN_WORKSPACE_ID}',
+								// Lets the relay ask Maskin before a write whether the session's flow is in pilot.
+								MASKIN_SESSION_ID: '${SESSION_ID}',
+							},
+						}
+					: {
+							type: 'stdio',
+							command: GITHUB_MCP_SERVER_SPEC.command,
+							args: GITHUB_MCP_SERVER_SPEC.args,
+							env: { GITHUB_PERSONAL_ACCESS_TOKEN: token },
+						}
+		})
 		// Register the session's github installs with the log classifier so
 		// tool_result envelopes coming back from the container carry a cause_tag
 		// alongside the failure — the parent bet's AC-6 grep-verifier reads
@@ -4003,21 +4054,32 @@ ${cont.continues_prompt}
 			tokenMetadata: r.tokenMetadata,
 		}))
 		sessionGithubLogClassifier.registerSession(session.id, classifierInstalls)
-		const primaryGithubToken = resolvedGithubInstalls[0]?.token
+		const primaryGithubToken = githubProxy ? undefined : resolvedGithubInstalls[0]?.token
 		if (primaryGithubToken) {
 			envVars.GITHUB_TOKEN = primaryGithubToken
 		}
-		// GITHUB_INTEGRATION_ID lets the container's git credential helper
-		// (docker/agent-base/github-credential-helper.sh) mint a fresh installation
-		// token via GET /api/integrations/:id/github-token on every git operation,
-		// instead of relying on the GITHUB_TOKEN value above going stale after
-		// GitHub's 1-hour installation-token TTL for sessions that outlive it.
+		// GITHUB_INTEGRATION_ID is what tells agent-run.sh that this session has GitHub
+		// at all, so it wires the git credential helper
+		// (docker/agent-base/github-credential-helper.sh). The helper no longer mints
+		// through GET /api/integrations/:id/github-token: that route refuses agent
+		// callers now, and the helper answers from the per-owner GITHUB_TOKEN_<OWNER>
+		// variables above (mandates spec, task 11).
 		const primaryGithubIntegrationId = resolvedGithubInstalls[0]?.integrationId
-		if (primaryGithubIntegrationId) {
+		if (githubProxy && resolvedGithubInstalls.length > 0) {
+			// One loopback forwarder per install, named with its owner and port. The image's
+			// agent-run.sh starts them and rewrites git's github.com URLs per owner.
+			envVars.MASKIN_GITHUB_PROXY_INSTALLS = resolvedGithubInstalls
+				.map(
+					(install, index) =>
+						`${install.ownerLogin.toLowerCase()}=${GITHUB_PROXY_PORT_BASE + index}`,
+				)
+				.join(' ')
+		} else if (primaryGithubIntegrationId) {
 			envVars.GITHUB_INTEGRATION_ID = primaryGithubIntegrationId
-			// Owner (lowercase login) -> integration id for every install, so the helper can
-			// pick the install that owns the repo being pushed to. GITHUB_INTEGRATION_ID above
-			// stays the first install: it is the fallback when the owner has no entry here.
+			// Owner (lowercase login) -> integration id for every install. The helper no
+			// longer reads this (it maps the owner to GITHUB_TOKEN_<OWNER> itself), but an
+			// agent image built before that change still does, so it stays until the
+			// proxy replaces the helper.
 			envVars.GITHUB_INTEGRATION_IDS = JSON.stringify(
 				Object.fromEntries(
 					[...resolvedGithubInstalls]
@@ -4087,6 +4149,13 @@ ${cont.continues_prompt}
 			RESERVED_ENV_KEYS.add('GITHUB_INTEGRATION_ID')
 			RESERVED_ENV_KEYS.add('GITHUB_INTEGRATION_IDS')
 			RESERVED_ENV_KEYS.add('GITHUB_REPO')
+		}
+		// The proxy's wiring is the launcher's, not an agent config's: a user value could point
+		// the MCP server away from the forwarder or inject a token the proxy never sees.
+		if (githubProxy) {
+			RESERVED_ENV_KEYS.add('GITHUB_TOKEN')
+			RESERVED_ENV_KEYS.add('GITHUB_HOST')
+			RESERVED_ENV_KEYS.add('MASKIN_GITHUB_PROXY_INSTALLS')
 		}
 		const userEnvVars = (sessionConfig.env_vars as Record<string, string>) ?? {}
 		for (const [key, value] of Object.entries(userEnvVars)) {
@@ -4160,122 +4229,129 @@ ${cont.continues_prompt}
 			sessionMcpServers[MASKIN_MCP_SERVER_KEY] = MASKIN_MCP_SERVER
 		}
 
-		// Startup preflight: live-validate every attached GitHub identity BEFORE the
-		// container launches. Each identity gets one authenticated read + one
-		// write-scope probe; a missing token short-circuits without touching the
-		// network (that's how 2026-07-11 dropped calls into the anonymous 60/hr
-		// bucket). Failed identities are gated by dropping their MCP entries from
-		// both the agent config and the session config, so subsequent tool calls
-		// under that namespace cannot fire. One consolidated Slack alert per session
-		// lands on C075JBZ65RT so a task never has to rediscover the outage.
-		// Each `github-<owner>` MCP entry's token was minted from a specific
-		// installation (see resolvedGithubInstalls above) — carry that id through
-		// to the verdict so a Slack alert or log line names the exact installation
-		// behind an unexpected failure, instead of just the MCP server name.
-		const installationIdByMcpName = new Map(
-			resolvedGithubInstalls.map((install) => [
-				`github-${install.ownerLogin.toLowerCase()}`,
-				install.installationId,
-			]),
-		)
-		// When the session already resolved an actual target repo (envVars.GITHUB_REPO,
-		// set above from resolveGithubRepoSlug), probe that exact repo's write scope for
-		// the matching org's installation instead of the broader `/installation/repositories`
-		// check — it's the repo the session will actually push to, so it's the most precise
-		// signal available. Only wire it to the installation whose org owns that repo; a
-		// different org's installation has no relationship to it and keeps the fallback probe.
-		const targetRepoOwner = envVars.GITHUB_REPO?.split('/')[0]?.toLowerCase()
-		const writeProbeRepoByMcpName = new Map(
-			resolvedGithubInstalls
-				.filter(
-					(install) => targetRepoOwner && install.ownerLogin.toLowerCase() === targetRepoOwner,
-				)
-				.map((install) => [
-					`github-${install.ownerLogin.toLowerCase()}`,
-					envVars.GITHUB_REPO as string,
-				]),
-		)
-		const preflightIdentities = collectGitHubMcpIdentities(
-			[agentToolsMcpServers, sessionMcpServers],
-			envVars,
-		).map((id) => ({
-			...id,
-			installationId: installationIdByMcpName.get(id.name),
-			writeProbeRepo: writeProbeRepoByMcpName.get(id.name),
-		}))
+		// With the GitHub proxy on there is no installation token in the launch env to probe,
+		// and the proxy answers health on demand. So the preflight only runs on today's path.
 		let preflightVerdicts: PreflightVerdict[] = []
-		if (preflightIdentities.length > 0) {
-			// Backup rule (off unless MASKIN_GITHUB_BACKUP_OWNERS names an org): the backup
-			// install's server is attached only when the others are refused with 401 or 403.
-			// The org that owns the target repo, and a server the agent lists itself, stay.
-			const backupOwners = githubBackupOwners()
-			const backupNames = new Set(
-				[...backupOwners]
-					.filter((owner) => owner !== targetRepoOwner)
-					.map((owner) => `github-${owner}`)
-					.filter((name) => !(agentToolsMcpServers && name in agentToolsMcpServers)),
+		if (!githubProxy) {
+			// Startup preflight: live-validate every attached GitHub identity BEFORE the
+			// container launches. Each identity gets one authenticated read + one
+			// write-scope probe; a missing token short-circuits without touching the
+			// network (that's how 2026-07-11 dropped calls into the anonymous 60/hr
+			// bucket). Failed identities are gated by dropping their MCP entries from
+			// both the agent config and the session config, so subsequent tool calls
+			// under that namespace cannot fire. One consolidated Slack alert per session
+			// lands on C075JBZ65RT so a task never has to rediscover the outage.
+			// Each `github-<owner>` MCP entry's token was minted from a specific
+			// installation (see resolvedGithubInstalls above) — carry that id through
+			// to the verdict so a Slack alert or log line names the exact installation
+			// behind an unexpected failure, instead of just the MCP server name.
+			const installationIdByMcpName = new Map(
+				resolvedGithubInstalls.map((install) => [
+					`github-${install.ownerLogin.toLowerCase()}`,
+					install.installationId,
+				]),
 			)
-			const checked = await preflightWithBackup(
-				preflightIdentities,
-				backupNames,
-				runGitHubPreflight,
-			)
-			preflightVerdicts = checked.verdicts
-			for (const name of checked.dropped) delete sessionMcpServers[name]
-			if (checked.dropped.length > 0) {
-				logger.info('Backup GitHub server left out: the others answered', {
-					sessionId: session.id,
-					dropped: checked.dropped,
-				})
-			}
-			const failed = preflightVerdicts.filter((v) => !v.healthy)
-			if (failed.length > 0) {
-				logger.warn('GitHub preflight failed for one or more identities', {
-					sessionId: session.id,
-					workspaceId: session.workspaceId,
-					failed: failed.map((v) => ({
-						name: v.name,
-						failureClass: v.failureClass,
-						installationId: v.installationId,
-						statusSnippet: v.statusSnippet,
-					})),
-					skippedInstalls: githubInstallSkips.map(formatGitHubInstallSkip),
-				})
-				// A `missing-token` verdict means an install was skipped above. Name the skips in the
-				// alert and keep them in the session log: the host log only holds about 2 minutes.
-				const skippedInstalls = failed.some((v) => v.failureClass === 'missing-token')
-					? githubInstallSkips
-					: []
-				if (skippedInstalls.length > 0) {
-					await this.insertSystemLog(
-						session.id,
-						`GitHub preflight: no token attached. Installs skipped at launch: ${skippedInstalls
-							.map(formatGitHubInstallSkip)
-							.join('; ')}`,
-					).catch((err) =>
-						logger.warn('Failed to store GitHub install skip reasons', {
-							sessionId: session.id,
-							error: err instanceof Error ? err.message : String(err),
-						}),
+			// When the session already resolved an actual target repo (envVars.GITHUB_REPO,
+			// set above from resolveGithubRepoSlug), probe that exact repo's write scope for
+			// the matching org's installation instead of the broader `/installation/repositories`
+			// check — it's the repo the session will actually push to, so it's the most precise
+			// signal available. Only wire it to the installation whose org owns that repo; a
+			// different org's installation has no relationship to it and keeps the fallback probe.
+			const targetRepoOwner = envVars.GITHUB_REPO?.split('/')[0]?.toLowerCase()
+			const writeProbeRepoByMcpName = new Map(
+				resolvedGithubInstalls
+					.filter(
+						(install) => targetRepoOwner && install.ownerLogin.toLowerCase() === targetRepoOwner,
 					)
-				}
-				const slackBotToken = envVars.SLACK_BOT_TOKEN ?? integrationTokens.SLACK_BOT_TOKEN
-				if (slackBotToken) {
-					await postGitHubPreflightSlackAlert({
-						botToken: slackBotToken,
-						channelId: GITHUB_PREFLIGHT_SLACK_CHANNEL,
-						verdicts: preflightVerdicts,
-						context: {
-							sessionId: session.id,
-							workspaceId: session.workspaceId,
-							skippedInstalls,
-						},
+					.map((install) => [
+						`github-${install.ownerLogin.toLowerCase()}`,
+						envVars.GITHUB_REPO as string,
+					]),
+			)
+			const preflightIdentities = collectGitHubMcpIdentities(
+				[agentToolsMcpServers, sessionMcpServers],
+				envVars,
+			).map((id) => ({
+				...id,
+				installationId: installationIdByMcpName.get(id.name),
+				writeProbeRepo: writeProbeRepoByMcpName.get(id.name),
+			}))
+			if (preflightIdentities.length > 0) {
+				// Backup rule (off unless MASKIN_GITHUB_BACKUP_OWNERS names an org): the backup
+				// install's server is attached only when the others are refused with 401 or 403.
+				// The org that owns the target repo, and a server the agent lists itself, stay.
+				const backupOwners = githubBackupOwners()
+				const backupNames = new Set(
+					[...backupOwners]
+						.filter((owner) => owner !== targetRepoOwner)
+						.map((owner) => `github-${owner}`)
+						.filter((name) => !(agentToolsMcpServers && name in agentToolsMcpServers)),
+				)
+				const checked = await preflightWithBackup(
+					preflightIdentities,
+					backupNames,
+					runGitHubPreflight,
+				)
+				preflightVerdicts = checked.verdicts
+				for (const name of checked.dropped) delete sessionMcpServers[name]
+				if (checked.dropped.length > 0) {
+					logger.info('Backup GitHub server left out: the others answered', {
+						sessionId: session.id,
+						dropped: checked.dropped,
 					})
-				} else {
-					logger.warn('GitHub preflight failed but no SLACK_BOT_TOKEN available — alert not sent', {
+				}
+				const failed = preflightVerdicts.filter((v) => !v.healthy)
+				if (failed.length > 0) {
+					logger.warn('GitHub preflight failed for one or more identities', {
 						sessionId: session.id,
 						workspaceId: session.workspaceId,
+						failed: failed.map((v) => ({
+							name: v.name,
+							failureClass: v.failureClass,
+							installationId: v.installationId,
+							statusSnippet: v.statusSnippet,
+						})),
+						skippedInstalls: githubInstallSkips.map(formatGitHubInstallSkip),
 					})
+					// A `missing-token` verdict means an install was skipped above. Name the skips in the
+					// alert and keep them in the session log: the host log only holds about 2 minutes.
+					const skippedInstalls = failed.some((v) => v.failureClass === 'missing-token')
+						? githubInstallSkips
+						: []
+					if (skippedInstalls.length > 0) {
+						await this.insertSystemLog(
+							session.id,
+							`GitHub preflight: no token attached. Installs skipped at launch: ${skippedInstalls
+								.map(formatGitHubInstallSkip)
+								.join('; ')}`,
+						).catch((err) =>
+							logger.warn('Failed to store GitHub install skip reasons', {
+								sessionId: session.id,
+								error: err instanceof Error ? err.message : String(err),
+							}),
+						)
+					}
+					const slackBotToken = envVars.SLACK_BOT_TOKEN ?? integrationTokens.SLACK_BOT_TOKEN
+					if (slackBotToken) {
+						await postGitHubPreflightSlackAlert({
+							botToken: slackBotToken,
+							channelId: GITHUB_PREFLIGHT_SLACK_CHANNEL,
+							verdicts: preflightVerdicts,
+							context: {
+								sessionId: session.id,
+								workspaceId: session.workspaceId,
+								skippedInstalls,
+							},
+						})
+					} else {
+						logger.warn(
+							'GitHub preflight failed but no SLACK_BOT_TOKEN available — alert not sent',
+							{
+								sessionId: session.id,
+								workspaceId: session.workspaceId,
+							},
+						)
+					}
 				}
 			}
 		}

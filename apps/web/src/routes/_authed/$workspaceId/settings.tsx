@@ -1,6 +1,7 @@
 import { PageHeader } from '@/components/layout/page-header'
 import { SettingsPageTitle } from '@/components/settings/settings-page-title'
 import { useDocumentTitle } from '@/hooks/use-document-title'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, Outlet, createFileRoute, useMatchRoute } from '@tanstack/react-router'
@@ -20,6 +21,7 @@ interface SettingsNavItem {
 		| '/$workspaceId/settings/extensions'
 		| '/$workspaceId/settings/skills'
 		| '/$workspaceId/settings/mcp'
+		| '/$workspaceId/settings/autonomy'
 		| '/$workspaceId/settings/billing'
 		| '/$workspaceId/settings/notifications'
 		| '/$workspaceId/settings/keys'
@@ -43,6 +45,12 @@ const AGENTS_NAV: SettingsNavItem[] = [
 ]
 const ACCESS_NAV: SettingsNavItem[] = [{ label: 'Keys and MCP', to: '/$workspaceId/settings/mcp' }]
 
+// The one autonomy page is listed only while its flag is on. The route reads the flag too.
+const autonomyNavItem: SettingsNavItem = {
+	label: 'Autonomy',
+	to: '/$workspaceId/settings/autonomy',
+}
+
 // Keys is listed only for workspaces holding the `byollm_allowed` ops grant —
 // for everyone else the page has no content to show. It stays a real route
 // regardless, because onboarding and the failed-session card both deep-link it.
@@ -64,6 +72,7 @@ function SettingsLayout() {
 	useDocumentTitle('Settings')
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
+	const autonomyEnabled = useFeatureFlag('mandates-page')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
 		{
@@ -73,7 +82,12 @@ function SettingsLayout() {
 		{ label: 'Agents', items: AGENTS_NAV },
 		{
 			label: 'Access',
-			items: [...ACCESS_NAV, keychainNavItem, ...(workspace?.enterprise ? [keysNavItem] : [])],
+			items: [
+				...(autonomyEnabled ? [autonomyNavItem] : []),
+				...ACCESS_NAV,
+				keychainNavItem,
+				...(workspace?.enterprise ? [keysNavItem] : []),
+			],
 		},
 	]
 	const isItemActive = (item: SettingsNavItem) =>

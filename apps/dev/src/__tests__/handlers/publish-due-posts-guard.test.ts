@@ -35,10 +35,12 @@ const due: DuePost = {
 	id: 'p1',
 	title: 'A post',
 	content: '--- POST ---\nHello world.\n\n--- MEDIA ---\nnone',
+	createdBy: '44444444-4444-4444-8444-444444444444',
 	metadata: {
 		flow: 'social_post',
 		platform: 'linkedin',
 		account: 'magnus_personal',
+		content_type: 'linkedin_post',
 		scheduled_date: '2026-12-04',
 		post_time: '08:00',
 	},
@@ -79,7 +81,12 @@ describe('publish handler: save fails after LinkedIn accepted the post', () => {
 	it('does not post again on a later run, even after the 60 minute guard has run out', async () => {
 		const store = failingSaveStore({ postedStampSaves: true })
 		const linkedin = vi.fn(async () => ok)
-		const deps = { store, mayPostNow: async () => true, linkedin }
+		const deps = {
+			store,
+			mayPostNow: async () => true,
+			decidePost: async () => ({ outcome: 'send' as const }),
+			linkedin,
+		}
 
 		const first = await runPublishDuePosts({ ...deps, now: () => NOW }, settings)
 		expect(linkedin).toHaveBeenCalledTimes(1)
@@ -96,7 +103,12 @@ describe('publish handler: save fails after LinkedIn accepted the post', () => {
 	it('still does not post again inside the 60 minute guard when even the posted stamp fails', async () => {
 		const store = failingSaveStore({ postedStampSaves: false })
 		const linkedin = vi.fn(async () => ok)
-		const deps = { store, mayPostNow: async () => true, linkedin }
+		const deps = {
+			store,
+			mayPostNow: async () => true,
+			decidePost: async () => ({ outcome: 'send' as const }),
+			linkedin,
+		}
 
 		await runPublishDuePosts({ ...deps, now: () => NOW }, settings)
 		const tenMinutesLater = new Date(NOW.getTime() + 10 * 60 * 1000)
@@ -116,7 +128,13 @@ describe('publish handler: save fails after LinkedIn accepted the post', () => {
 		const linkedin = vi.fn(async () => ok)
 
 		const result = await runPublishDuePosts(
-			{ store, mayPostNow: async () => true, linkedin, now: () => NOW },
+			{
+				store,
+				mayPostNow: async () => true,
+				decidePost: async () => ({ outcome: 'send' as const }),
+				linkedin,
+				now: () => NOW,
+			},
 			settings,
 		)
 

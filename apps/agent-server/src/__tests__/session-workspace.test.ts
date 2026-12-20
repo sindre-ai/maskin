@@ -84,6 +84,9 @@ class InMemoryStorage implements StorageProvider {
 		const value = this.objects.get(key)
 		return value ? { size: value.byteLength } : null
 	}
+	async headBucket(): Promise<boolean> {
+		return true
+	}
 	async presignDownload(): Promise<string> {
 		throw new Error('Presign not exercised by this test')
 	}

@@ -22,6 +22,14 @@ vi.mock('../../lib/analytics/onboarding-funnel', () => ({
 	trackFirstRunSettled: vi.fn().mockResolvedValue(undefined),
 }))
 
+// The YouTube retention sweep runs inside pruneSessionLogs and reads the sessions table in
+// bounded slices. These tests script the mock DB's selects one by one, so the sweep is stubbed
+// here to keep the queues as written; its own queries are covered against real Postgres in
+// integration/youtube-session-logs-purge.test.ts.
+vi.mock('../../lib/integrations/providers/youtube/purge', () => ({
+	sweepYoutubeSessionLogs: vi.fn().mockResolvedValue(0),
+}))
+
 vi.mock('node:fs/promises', () => ({
 	mkdtemp: vi.fn().mockResolvedValue('/tmp/anko-session-test'),
 	mkdir: vi.fn().mockResolvedValue(undefined),
@@ -2365,10 +2373,10 @@ describe('SessionManager', () => {
 			expect(createArgs.env.GITHUB_TOKEN_VAERKSTED_AI).toBe('ghs_token_vaerksted_ai')
 			// bare GITHUB_TOKEN is aliased from the first installation
 			expect(createArgs.env.GITHUB_TOKEN).toBe('ghs_token_sindre_ai')
-			// GITHUB_INTEGRATION_ID lets the container's credential helper mint fresh
-			// tokens mid-session; it's also aliased from the first installation
+			// GITHUB_INTEGRATION_ID tells agent-run.sh this session has GitHub, so it
+			// wires the credential helper; it's also aliased from the first installation
 			expect(createArgs.env.GITHUB_INTEGRATION_ID).toBe(integrationA.id)
-			// the helper picks the install by the owner of the repo being pushed to
+			// the helper no longer reads this; an image built before that change still does
 			expect(JSON.parse(createArgs.env.GITHUB_INTEGRATION_IDS as string)).toEqual({
 				'sindre-ai': integrationA.id,
 				'vaerksted-ai': integrationB.id,
@@ -2386,6 +2394,66 @@ describe('SessionManager', () => {
 			expect(mcpKeys.filter((k) => k.startsWith('github-'))).toHaveLength(2)
 			expect(mcpKeys).toContain('github-sindre-ai')
 			expect(mcpKeys).toContain('github-vaerksted-ai')
+		})
+
+		it('keeps every GitHub token out of the container when the proxy is on', async () => {
+			const previousProxySetting = process.env.MASKIN_GITHUB_PROXY
+			process.env.MASKIN_GITHUB_PROXY = '1'
+			try {
+				const wsId = randomUUID()
+				const integrationA = buildIntegration({
+					workspaceId: wsId,
+					provider: 'github',
+					externalId: 'install-aaa',
+					config: { owner_login: 'sindre-ai' },
+				})
+				const integrationB = buildIntegration({
+					workspaceId: wsId,
+					provider: 'github',
+					externalId: 'install-bbb',
+					config: { owner_login: 'vaerksted-ai' },
+				})
+				const fixtures = buildLaunchFixtures([integrationA, integrationB])
+				fixtures.session.workspaceId = wsId
+				fixtures.workspace.id = wsId
+
+				vi.mocked(getProvider).mockReturnValue(githubProviderConfig as never)
+				mockGetValidToken
+					.mockResolvedValueOnce('ghs_token_sindre_ai')
+					.mockResolvedValueOnce('ghs_token_vaerksted_ai')
+
+				setupLaunchMocks(fixtures)
+				await manager.startSession(fixtures.session.id)
+
+				const createArgs = mockContainerManager.create.mock.calls[0]?.[0] as {
+					env: Record<string, string>
+				}
+
+				expect(createArgs.env.GITHUB_TOKEN).toBeUndefined()
+				expect(createArgs.env.GITHUB_TOKEN_SINDRE_AI).toBeUndefined()
+				expect(createArgs.env.GITHUB_TOKEN_VAERKSTED_AI).toBeUndefined()
+				// No helper wiring, because the helper is what the proxy replaces.
+				expect(createArgs.env.GITHUB_INTEGRATION_ID).toBeUndefined()
+				expect(createArgs.env.MASKIN_GITHUB_PROXY_INSTALLS).toBe(
+					'sindre-ai=47110 vaerksted-ai=47111',
+				)
+
+				const servers = (
+					JSON.parse(createArgs.env.MCP_SERVERS_JSON as string) as {
+						mcpServers: Record<string, { env?: Record<string, string> }>
+					}
+				).mcpServers
+				expect(servers['github-sindre-ai']?.env).toEqual({
+					GITHUB_HOST: 'http://127.0.0.1:47110',
+					GITHUB_PERSONAL_ACCESS_TOKEN: 'maskin-github-proxy',
+				})
+				expect(servers['github-vaerksted-ai']?.env).toEqual({
+					GITHUB_HOST: 'http://127.0.0.1:47111',
+					GITHUB_PERSONAL_ACCESS_TOKEN: 'maskin-github-proxy',
+				})
+			} finally {
+				process.env.MASKIN_GITHUB_PROXY = previousProxySetting ?? ''
+			}
 		})
 
 		describe('auto-injected github-<owner> entries', () => {

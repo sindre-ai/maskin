@@ -14,6 +14,19 @@ function safePath(url) {
 	return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') ? url : '/'
 }
 
+// Browsers show at most two actions. Only strings travel, so a malformed payload shows none.
+function safeActions(actions) {
+	if (!Array.isArray(actions)) return undefined
+	const kept = actions
+		.filter(
+			(a) =>
+				a && typeof a.action === 'string' && a.action && typeof a.title === 'string' && a.title,
+		)
+		.slice(0, 2)
+		.map((a) => ({ action: a.action, title: a.title }))
+	return kept.length > 0 ? kept : undefined
+}
+
 self.addEventListener('push', (event) => {
 	let data = null
 	try {
@@ -23,11 +36,14 @@ self.addEventListener('push', (event) => {
 	}
 	// Browsers require every push to show a notification, so an unreadable payload still shows one.
 	const title = typeof data?.title === 'string' && data.title ? data.title : 'Maskin'
+	// Present only on a chat push; the click handler reads `event.action` back.
+	const actions = safeActions(data?.actions)
 	const options = {
 		body: typeof data?.body === 'string' ? data.body : 'You have a new notification',
 		tag: typeof data?.tag === 'string' ? data.tag : undefined,
 		silent: Boolean(data?.silent),
 		requireInteraction: Boolean(data?.requireInteraction),
+		...(actions ? { actions } : {}),
 		icon: '/icon-192.png',
 		badge: '/icon-192.png',
 		data: { url: safePath(data?.url) },
@@ -38,6 +54,9 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
 	event.notification.close()
 	const target = new URL(safePath(event.notification.data?.url), self.location.origin)
+	// Reply asks the chat page to put the cursor in the box. The click on the body (event.action
+	// is empty) leaves the url alone, so a phone keyboard never opens unasked.
+	if (event.action === 'reply') target.searchParams.set('reply', '1')
 	event.waitUntil(
 		(async () => {
 			const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })

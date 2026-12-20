@@ -35,7 +35,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useDictation } from '@/hooks/use-dictation'
 import { useUploadFile } from '@/hooks/use-files'
-import { useIsMobile } from '@/hooks/use-mobile'
+import { useIsCoarsePointer } from '@/hooks/use-mobile'
 import {
 	trackChatMentionInserted,
 	trackComposerExpanded,
@@ -589,11 +589,13 @@ export function Composer({
 		vaultFlow?.blocking,
 		workspaceId,
 	])
-	// Mobile soft keyboards have no Shift key, so the desktop `Shift+Enter`
-	// newline shortcut is unreachable on a phone — plain Enter sends instead.
-	// On touch viewports we let the browser insert a newline and rely on the
-	// visible send button as the send affordance.
-	const isMobile = useIsMobile()
+	// A touch-primary device has no Shift key, so the desktop `Shift+Enter`
+	// newline shortcut is unreachable there — plain Enter sends instead. Key
+	// this on the pointer, not the width: a phone in landscape is wider than
+	// 768, and an iPad with a trackpad attached keeps Enter-to-send. On touch
+	// we let the browser insert a newline and rely on the visible send button
+	// as the send affordance.
+	const isCoarsePointer = useIsCoarsePointer()
 	const [sending, setSending] = useState(false)
 	const [sendError, setSendError] = useState<string | null>(null)
 	const hintId = useId()
@@ -1052,16 +1054,16 @@ export function Composer({
 				return
 			}
 			if (e.shiftKey) return
-			// On touch viewports there is no Shift key, so Enter must insert a
-			// newline rather than send. The visible send button is the send
-			// affordance there.
-			if (isMobile) return
+			// On a touch-primary device there is no Shift key, so Enter must
+			// insert a newline rather than send. The visible send button is the
+			// send affordance there.
+			if (isCoarsePointer) return
 			e.preventDefault()
 			void handleSubmit()
 		},
 		[
 			handleSubmit,
-			isMobile,
+			isCoarsePointer,
 			mentionTrigger,
 			mentionFlatRows,
 			mentionHighlightIndex,

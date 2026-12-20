@@ -228,12 +228,15 @@ describe('DriverWaker', () => {
 		})
 	})
 
-	it('wakes nobody when someone else moves an insight the driver owns through triage', async () => {
+	it('wakes nobody when someone else moves a bet or an insight the driver owns', async () => {
 		const insight = await makeObject('insight', 'new')
+		const bet = await makeObject('bet', 'define')
 
 		await moved(insight.id, 'insight', 'new', 'processing', otherAgentId)
 		await moved(insight.id, 'insight', 'processing', 'clustered', otherAgentId)
+		await moved(bet.id, 'bet', 'define', 'active', otherAgentId)
 		await flushAll(driverId, insight.id)
+		await flushAll(driverId, bet.id)
 
 		expect(startSessionMock).not.toHaveBeenCalled()
 		expect(wokenEvents()).toHaveLength(0)
@@ -754,6 +757,26 @@ describe('DriverWaker', () => {
 			expect(startSessionMock.mock.calls[0]?.[0].config).toMatchObject({
 				driver_wake: { reasons: ['decision_expired'] },
 			})
+		})
+
+		it('claims an expired card once, so a second server instance does not wake the driver again', async () => {
+			const bet = await makeObject('bet', 'active')
+			await card(bet.id, new Date(Date.now() + 10 * MINUTE))
+			const opts = {
+				settleMs: 60 * MINUTE,
+				now: () => new Date(Date.now() + 20 * MINUTE),
+			}
+			const first = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, opts)
+			const second = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, opts)
+
+			await first.scanExpiredDecisions()
+			await second.scanExpiredDecisions()
+			await first.flush(`${driverId}:${bet.id}`)
+			await second.flush(`${driverId}:${bet.id}`)
+			first.stop()
+			second.stop()
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
 		})
 
 		it('does not wake for a card a person answered', async () => {

@@ -1386,6 +1386,13 @@ export const api = {
 				workspaceId,
 				headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
 			}),
+		/** `POST /events/:id/answer-reason`: say why you skipped or held a decision card. */
+		answerReason: (workspaceId: string, eventId: number, reason: string) =>
+			request<EventResponse>(`/events/${eventId}/answer-reason`, {
+				method: 'POST',
+				body: { reason },
+				workspaceId,
+			}),
 		/** `PATCH /events/:id`: change the text of a comment you wrote. */
 		update: (workspaceId: string, eventId: number, content: string) =>
 			request<EventResponse>(`/events/${eventId}`, {
@@ -1537,6 +1544,53 @@ export const api = {
 			request<DailyBudgetResponse>('/billing/daily-budget', {
 				method: 'PUT',
 				body: { daily_budget },
+				workspaceId,
+			}),
+	},
+
+	// The gate's decision records, read only: what the Why page draws.
+	gateRecords: {
+		list: (
+			workspaceId: string,
+			params?: { nobodyWatching?: boolean; cursor?: number | null; signal?: AbortSignal },
+		) => {
+			const qs = new URLSearchParams()
+			if (params?.nobodyWatching) qs.set('nobody_watching', 'true')
+			if (params?.cursor) qs.set('cursor', String(params.cursor))
+			const query = qs.toString()
+			return request<GateRecordListResponse>(`/gate-records${query ? `?${query}` : ''}`, {
+				workspaceId,
+				signal: params?.signal,
+			})
+		},
+		why: (workspaceId: string, entityId: string) =>
+			request<GateWhyChain>(`/gate-records/why/${encodeURIComponent(entityId)}`, { workspaceId }),
+		replay: (workspaceId: string, eventId: number) =>
+			request<GateReplayResult>(`/gate-records/${eventId}/replay`, { workspaceId }),
+	},
+
+	// The one autonomy page: the ladder, exception rows and the read-only edit preview.
+	mandates: {
+		overview: (workspaceId: string) =>
+			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
+		saveRow: (workspaceId: string, body: MandateRowBody) =>
+			request<{ id: string }>('/mandates/rows', { method: 'POST', body, workspaceId }),
+		revokeRow: (workspaceId: string, id: string) =>
+			request<{ ok: true }>(`/mandates/rows/${encodeURIComponent(id)}`, {
+				method: 'DELETE',
+				workspaceId,
+			}),
+		replayPreview: (workspaceId: string, body: MandateRowBody) =>
+			request<MandateReplayPreview>('/mandates/replay-preview', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
+		/** The owner's one tap on a rehearsed run. Owner or admin only; never sends anything. */
+		rehearsalVerdict: (workspaceId: string, body: MandateRehearsalVerdictBody) =>
+			request<{ case_id: string }>('/rehearsal/verdict', {
+				method: 'POST',
+				body,
 				workspaceId,
 			}),
 	},
@@ -4353,4 +4407,313 @@ export interface DineroReverseResult {
 	outcome: 'success' | 'error'
 	message: string | null
 	reversal_event_id: number
+}
+
+// --- Gate records (the Why page). Same shapes as apps/dev/src/lib/mandates/why.ts and replay.ts.
+
+export type GateInitiator = 'person' | 'routine' | 'agent' | 'unknown'
+export type GateOutcomeValue = 'allow' | 'check' | 'ask' | 'refuse'
+
+/** A link of the chain: either recorded with its value, or not recorded. */
+export type GateLinked<T> = { recorded: true; value: T } | { recorded: false }
+
+export interface GateRecordListItem {
+	eventId: number
+	at: string | null
+	entityType: string
+	entityId: string
+	agentId: string | null
+	kind: string | null
+	outcome: GateOutcomeValue | null
+	initiator: GateInitiator
+	nobodyWatching: boolean
+	rehearsed: boolean
+}
+
+export interface GateRecordListResponse {
+	items: GateRecordListItem[]
+	next_cursor: number | null
+}
+
+export interface GateWhyOutcome {
+	eventId: number
+	at: string | null
+	outcome: string
+	done: 'unverified' | 'reported' | 'confirmed' | 'verified'
+	reference: string | null
+}
+
+export interface GateWhyRowChange {
+	eventId: number
+	at: string | null
+	kind: 'dropped' | 'restored'
+	rowId: string
+	detail: string
+}
+
+export interface GateWhyDecision {
+	eventId: number
+	at: string | null
+	outcome: GateOutcomeValue
+	wording: { cause: string; changedBy: string; text: string }
+	rehearsed: boolean
+	initiator: GateInitiator
+	nobodyWatching: boolean
+	agent: GateLinked<{ id: string; name: string | null }>
+	startedBy: GateLinked<{ eventId: number; action: string; at: string | null }>
+	session: GateLinked<{
+		id: string
+		spawnedBySessionId: string | null
+		conversationId: string | null
+	}>
+	model: GateLinked<{ provider: string | null; model: string | null }>
+	rule: GateLinked<{
+		rule: string
+		rowId: string | null
+		tier: string | null
+		floorId: string | null
+	}>
+	check: GateLinked<{ result: string; sourceTag: string | null }>
+	decidedBy: GateLinked<'gate'>
+	shadow: GateLinked<'pass' | 'block' | 'unknown'>
+	outcomes: GateWhyOutcome[]
+	result: GateLinked<GateWhyOutcome>
+	rowChanges: GateWhyRowChange[]
+	replayable: boolean
+	corrects: number | null
+}
+
+export interface GateWhyChain {
+	entityId: string
+	decisions: GateWhyDecision[]
+}
+
+export type GateReplayControl =
+	| 'level'
+	| 'row'
+	| 'floor'
+	| 'own_work'
+	| 'initiator'
+	| 'checker'
+	| 'window'
+
+export interface GateReplayRow {
+	control: GateReplayControl
+	before: string
+	now: string
+	differs: boolean
+	note: string | null
+}
+
+export type GateReplayResult =
+	| {
+			status: 'ok'
+			thenOutcome: GateOutcomeValue
+			nowOutcome: GateOutcomeValue
+			changed: boolean
+			summary: string
+			thenWording: string
+			nowWording: string
+			rows: GateReplayRow[]
+	  }
+	| { status: 'inputs_not_recorded'; message: string }
+
+/** The one autonomy page's shapes. The ladder answer is the strictest of level and row. */
+export type MandateRung = 'off' | 'read' | 'ask' | 'check' | 'do' | 'refuse' | 'unknown'
+
+export interface MandateLadderCell {
+	agentId: string
+	agentName: string
+	level: 'none' | 'read' | 'draft' | 'read_write'
+	rung: MandateRung
+	rungLabel: string
+	cause: 'level' | 'default' | 'row' | 'read' | 'off' | 'refuse' | 'needs_full' | 'unknown'
+	causeLabel: string
+	rowId: string | null
+}
+
+export interface MandateLadderGroup {
+	key: string
+	label: string
+	draft: boolean
+	onlyReadOrFull: boolean
+	cells: MandateLadderCell[]
+}
+
+export interface MandateLadderIntegration {
+	integrationId: string
+	provider: string
+	name: string
+	wholeIntegration: boolean
+	groups: MandateLadderGroup[]
+}
+
+export interface MandateRowHistory {
+	at: string
+	kind: 'dropped' | 'restored'
+	from: string | null
+	to: string | null
+	cause: string | null
+	eventId: number
+}
+
+export interface MandateRowEffective {
+	agentId: string
+	agentName: string
+	rung: MandateRung
+	rungLabel: string
+	cause: string
+	causeLabel: string
+}
+
+/** The fixed rehearsal bar for a kind: 30 cases a person edited or rejected, and a false pass rate under the bar. */
+export interface MandateRehearsalBar {
+	needed: number
+	falsePassBar: number
+	hardCases: number
+	judged: number
+	falsePassRate: number | null
+	allowed: boolean
+	reason: string
+}
+
+export interface MandateRow {
+	id: string
+	agentId: string | null
+	agentName: string | null
+	kind: string
+	kindLabel: string
+	audience: MandateAudienceValue | null
+	initiator: MandateInitiatorValue | null
+	tier: MandateTierValue
+	tierLabel: string
+	source: string
+	maxAmount: number | null
+	maxPerDay: number | null
+	effective: MandateRowEffective[]
+	history: MandateRowHistory[]
+	/** Where this row's kind stands against the fixed rehearsal bar. */
+	bar: MandateRehearsalBar
+}
+
+export interface MandateCheckerStat {
+	kind: string
+	kindLabel: string
+	cases: number
+	agreement: number
+	falsePasses: number
+	falseBlocks: number
+	unknown: number
+	hardCases: number
+	judged: number
+	falsePassRate: number | null
+	bar: MandateRehearsalBar
+}
+
+/** The rehearsal count and false pass rate per kind, from rehearsed runs only. */
+export interface MandateRehearsalStat {
+	kind: string
+	kindLabel: string
+	cases: number
+	pending: number
+	hardCases: number
+	judged: number
+	falsePasses: number
+	falsePassRate: number | null
+}
+
+/** One rehearsed run waiting for the owner's good, edit or reject tap. */
+export interface MandatePendingRehearsal {
+	caseId: string
+	decisionEventId: number
+	kind: string
+	kindLabel: string
+	tool: string | null
+	flowId: string | null
+	flowTitle: string | null
+	agentId: string | null
+	agentName: string | null
+	proposedText: string
+	createdAt: string
+}
+
+export interface MandateStandingRuleOffer {
+	key: string
+	agentId: string
+	agentName: string
+	kind: string
+	kindLabel: string
+	audience: MandateAudienceValue
+	clean: number
+	tier: MandateTierValue
+}
+
+export interface MandatePilotFlow {
+	id: string
+	title: string
+}
+
+export interface MandateOverviewGrant {
+	integrationId: string
+	agentId: string
+	access: 'none' | 'read' | 'draft' | 'read_write'
+	groupLevels: Record<string, 'read' | 'draft' | 'read_write'>
+}
+
+export interface MandatesOverviewResponse {
+	canEdit: boolean
+	agents: Array<{ id: string; name: string }>
+	ladder: MandateLadderIntegration[]
+	grants: MandateOverviewGrant[]
+	rows: MandateRow[]
+	floors: Array<{ id: string; label: string }>
+	checker: MandateCheckerStat[]
+	/** Rehearsal count and false pass rate per kind, from rehearsed runs only. */
+	rehearsal: MandateRehearsalStat[]
+	/** Runs waiting for the owner's verdict. Empty unless the caller may judge them. */
+	rehearsals: MandatePendingRehearsal[]
+	offers: MandateStandingRuleOffer[]
+	pilot: MandatePilotFlow[]
+	kindChoices: Array<{ kind: string; label: string }>
+	limits: string[]
+	notes: { off: string; groups: string; effective: string }
+}
+
+export type MandateTierValue = 'ask' | 'check_then_do' | 'do_and_tell'
+export type MandateAudienceValue =
+	| 'internal'
+	| 'existing_thread'
+	| 'warm_contact'
+	| 'first_contact'
+	| 'public'
+export type MandateInitiatorValue = 'person' | 'routine' | 'agent' | 'unknown'
+
+export interface MandateRowBody {
+	agent_id: string | null
+	kind: string
+	audience: MandateAudienceValue | null
+	initiator: MandateInitiatorValue | null
+	tier: MandateTierValue
+	max_amount: number | null
+	max_per_day: number | null
+	source?: 'person' | 'earned'
+}
+
+export interface MandateRehearsalVerdictBody {
+	decision_event_id: number
+	verdict: 'good' | 'edit' | 'reject'
+	edited_text?: string
+	reason?: string
+}
+
+export interface MandateReplayPreview {
+	examined: number
+	changed: number
+	examples: Array<{
+		eventId: number
+		thenOutcome: GateOutcomeValue
+		nowOutcome: GateOutcomeValue
+		summary: string
+	}>
+	summary: string
 }

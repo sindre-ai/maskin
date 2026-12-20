@@ -1,4 +1,4 @@
-import { integrations, sessionLogs } from '@maskin/db/schema'
+import { integrations, sessionLogs, sessions } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -179,6 +179,37 @@ describe('YouTube session log purge and sweep', () => {
 			// No youtube integration row here, so only the general sweep applies, and it
 			// exempts interactive sessions.
 			expect(await logCount(chat)).toBe(1)
+		})
+
+		it('marks a session it has checked, so the next run reads it once', async () => {
+			await addYoutubeIntegration(workspaceId, 'active')
+			const chat = await seed({ interactive: true, status: 'completed', completedAt: OLD }, [
+				{ content: YOUTUBE_LINE, createdAt: OLD },
+			])
+			await sweep()
+			const [row] = await db
+				.select({ marked: sessions.youtubeLogsPrunedAt })
+				.from(sessions)
+				.where(eq(sessions.id, chat))
+			expect(row?.marked).not.toBeNull()
+			expect(await logCount(chat)).toBe(0)
+
+			// A second run leaves the marked session alone and stays clean.
+			await sweep()
+			expect(await logCount(chat)).toBe(0)
+		})
+
+		it('leaves a session it skipped unmarked', async () => {
+			await addYoutubeIntegration(workspaceId, 'revoked')
+			const running = await seed({ interactive: true, status: 'running', completedAt: null }, [
+				{ content: YOUTUBE_LINE, createdAt: OLD },
+			])
+			await sweep()
+			const [row] = await db
+				.select({ marked: sessions.youtubeLogsPrunedAt })
+				.from(sessions)
+				.where(eq(sessions.id, running))
+			expect(row?.marked).toBeNull()
 		})
 	})
 })

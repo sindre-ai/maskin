@@ -235,6 +235,18 @@ export function denialResult(id: JsonRpcId | undefined, text: string) {
 	}
 }
 
+/**
+ * The answer to a call a rehearsal captured: a normal result, not an error, so the agent reads
+ * "recorded, not sent" and carries on with the rest of the job. Nothing was forwarded upstream.
+ */
+export function recordedResult(id: JsonRpcId | undefined, text: string) {
+	return {
+		jsonrpc: '2.0' as const,
+		id: id ?? null,
+		result: { content: [{ type: 'text' as const, text }] },
+	}
+}
+
 /** Why a call was refused, as the code the usage event carries. Never text. */
 export const TOOL_NOT_LISTED_DENIED = 'TOOL_NOT_LISTED'
 
@@ -491,24 +503,7 @@ export function annotateToolsList(
 
 // ── SSE ──────────────────────────────────────────────────────────────────
 
-/** Pulls the JSON payloads out of a complete text/event-stream body. */
-export function parseSseData(body: string): unknown[] {
-	const out: unknown[] = []
-	for (const event of body.split(/\r?\n\r?\n/)) {
-		const data = event
-			.split(/\r?\n/)
-			.filter((l) => l.startsWith('data:'))
-			.map((l) => l.slice(5).replace(/^ /, ''))
-			.join('\n')
-		if (!data) continue
-		try {
-			out.push(JSON.parse(data))
-		} catch {
-			// A non-JSON event (a keep-alive comment) is not ours to rewrite.
-		}
-	}
-	return out
-}
+export { parseSseData } from './sse'
 
 export function toSse(messages: unknown[]): string {
 	return messages.map((m) => `event: message\ndata: ${JSON.stringify(m)}\n\n`).join('')

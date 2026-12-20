@@ -121,4 +121,23 @@ describe('gmail_send_email', () => {
 		expect(text).toContain('marked as protected')
 		expect(text).toContain('decision comment')
 	})
+
+	it('says a held send waits in the undo window, not that it was sent', async () => {
+		fetchMock.mockResolvedValue(
+			jsonResponse({
+				held: true,
+				message:
+					'Held for 15 minutes so a person can cancel it. Nothing has been sent yet. It goes out on its own when the window ends unless it is cancelled. Do not call this tool again for the same draft.',
+				release_at: '2026-12-15T04:20:00.000Z',
+			}),
+		)
+
+		const result = await handler({ object_id: '3f6c1b5e-7a0e-4d6f-9f43-1c2b7d9a8e10' })
+
+		expect(result.isError).toBeUndefined()
+		const text = result.content[0]?.text ?? ''
+		expect(text).toContain('Held for 15 minutes')
+		expect(text).toContain('Nothing has been sent yet')
+		expect(text).not.toContain('Do not send it again')
+	})
 })

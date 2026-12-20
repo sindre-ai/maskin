@@ -1,22 +1,29 @@
 #!/bin/sh
-# Git credential helper for github.com. Mints a fresh GitHub App installation
-# token on every invocation via the Maskin API's just-in-time token route,
-# instead of relying on a value baked into the container's env once at
-# session launch. GitHub App installation tokens expire after exactly 1 hour
-# with no refresh token, so any session running past that mark would
-# otherwise start failing git push/fetch/clone silently.
+# Git credential helper for github.com. Answers git with the GitHub token the
+# session already holds, so git push/fetch/clone work without the token being
+# minted inside the container.
+#
+# It used to mint a fresh GitHub App installation token on every invocation via
+# the Maskin API's just-in-time token route. That route now refuses agent
+# callers, because the token must never enter the container (mandates spec,
+# task 11): a Maskin-side proxy will hold it and front git. Until that proxy
+# lands, the launch token is what a session has. GitHub App installation tokens
+# expire after exactly 1 hour with no refresh token, so a 401 late in a long
+# session is expected until the proxy ships.
 #
 # Configured as credential.helper for https://github.com in agent-run.sh's
 # setup_github_credential_helper, together with credential.useHttpPath so git
 # also sends the repo path. Git invokes this as `github-credential-helper.sh
 # get` and feeds protocol/host/path on stdin; we only handle `get` and answer
-# with a fresh token, exiting quietly (no output) on any failure so git falls
-# back to its normal (unauthenticated / prompt) behavior instead of crashing.
+# with a token, exiting 0 on every path so git never sees a crash. With no
+# token it says so once on stderr and answers nothing.
 #
-# A session can carry several GitHub installs (one per owner). The owner of the
-# repo in the path picks the install: GITHUB_INTEGRATION_IDS maps lowercase owner
-# login to integration id. An owner with no entry, or no path at all, falls back
-# to GITHUB_INTEGRATION_ID (the first install) and GITHUB_REPO, as before.
+# A session can carry several GitHub installs (one per owner). The launcher puts
+# one token per install in the environment as GITHUB_TOKEN_<OWNER>, where OWNER
+# is the owner login uppercased with anything outside A-Z0-9 turned into _ (so
+# sindre-ai is GITHUB_TOKEN_SINDRE_AI). The owner of the repo in the path picks
+# the token; an owner with no entry, or no path at all, falls back to the bare
+# GITHUB_TOKEN (the first install).
 set -eu
 
 action="${1:-}"
@@ -30,11 +37,10 @@ while IFS= read -r line; do
   esac
 done
 
-if [ "$action" != "get" ] || [ -z "${GITHUB_INTEGRATION_ID:-}" ]; then
+if [ "$action" != "get" ]; then
   exit 0
 fi
 
-integration_id="$GITHUB_INTEGRATION_ID"
 # owner/name from the path git sent ("owner/name.git" or "owner/name"); only
 # accepted when it is exactly two clean segments.
 path_repo=$(printf '%s' "$path" | sed 's|\.git$||')
@@ -44,38 +50,20 @@ case "$path_repo" in
   *) path_repo="" ;;
 esac
 
-repo_for_query="${GITHUB_REPO:-}"
-if [ -n "$path_repo" ] && [ -n "${GITHUB_INTEGRATION_IDS:-}" ]; then
+token=""
+if [ -n "$path_repo" ]; then
+  # Same transform as githubOwnerLoginToEnvKey in packages/shared, so the name
+  # matches the variable the session launcher writes.
   owner=$(printf '%s' "${path_repo%%/*}" | tr 'A-Z' 'a-z')
-  match=$(printf '%s' "$GITHUB_INTEGRATION_IDS" | jq -r --arg o "$owner" '.[$o] // empty' 2>/dev/null) || match=""
-  case "$match" in
-    "" | *[!A-Za-z0-9-]*) ;;
-    *)
-      # This owner's own install: hint the API with the repo being pushed to.
-      integration_id="$match"
-      repo_for_query="$path_repo"
-      ;;
-  esac
+  env_key=$(printf '%s' "$owner" | tr 'a-z' 'A-Z' | sed 's/[^A-Z0-9]/_/g')
+  token=$(printenv "GITHUB_TOKEN_${env_key}") || token=""
 fi
-
-# Pass ?repo=owner/name when we have one, so the API can re-discover the
-# installation id if the App was reinstalled mid-session. Falls through cleanly
-# when unset: URL stays unchanged and the API answers off the cached install id.
-query=""
-if [ -n "$repo_for_query" ]; then
-  # owner/name only: the API layer re-validates against a strict allowlist
-  # regex, but keep the shell side lean too. urlencode the slash.
-  encoded=$(printf '%s' "$repo_for_query" | sed 's|/|%2F|g')
-  query="?repo=${encoded}"
+if [ -z "$token" ]; then
+  token="${GITHUB_TOKEN:-}"
 fi
-
-token=$(curl -sf \
-  -H "Authorization: Bearer ${MASKIN_API_KEY}" \
-  -H "X-Workspace-Id: ${MASKIN_WORKSPACE_ID}" \
-  "${MASKIN_API_URL}/api/integrations/${integration_id}/github-token${query}" \
-  | jq -r '.token // empty') || exit 0
 
 if [ -z "$token" ]; then
+  echo "[system] GitHub credential helper: this session has no token for ${path_repo:-github.com}; git will fail" >&2
   exit 0
 fi
 

@@ -175,7 +175,6 @@ describe('Integrations Routes', () => {
 				'apollo',
 				'atlassian',
 				'attio',
-				'azure-devops',
 				'box',
 				'brevo',
 				'brex',
@@ -249,7 +248,6 @@ describe('Integrations Routes', () => {
 				'youtube',
 				'zapier',
 				'zendesk',
-				'zoom',
 				'zoominfo',
 			])
 
@@ -284,6 +282,23 @@ describe('Integrations Routes', () => {
 				const names = await namesOf()
 				expect(names).toContain('xero')
 				expect(names).not.toContain('ramp')
+			})
+
+			// Azure DevOps and Zoom list today with no app-id check, so an
+			// unset MICROSOFT_CLIENT_ID or ZOOM_CLIENT_ID shows a tile whose
+			// connect fails at the vendor.
+			it('hides Azure DevOps and Zoom until their app id is set', async () => {
+				vi.stubEnv('MICROSOFT_CLIENT_ID', '')
+				vi.stubEnv('ZOOM_CLIENT_ID', '')
+				const unset = await namesOf()
+				expect(unset).not.toContain('azure-devops')
+				expect(unset).not.toContain('zoom')
+
+				vi.stubEnv('MICROSOFT_CLIENT_ID', 'ms-id')
+				vi.stubEnv('ZOOM_CLIENT_ID', 'zoom-id')
+				const set = await namesOf()
+				expect(set).toContain('azure-devops')
+				expect(set).toContain('zoom')
 			})
 
 			it('refuses to connect one whose app id is not set', async () => {
@@ -2085,6 +2100,37 @@ describe('Integrations Routes', () => {
 		afterAll(() => {
 			process.env.GITHUB_APP_ID = originalAppId
 			process.env.GITHUB_APP_PRIVATE_KEY = originalKey
+		})
+
+		it('refuses an agent caller and never mints a token', async () => {
+			const { encrypt } = await import('../../lib/crypto')
+
+			const integration = buildIntegration({
+				workspaceId: wsId,
+				provider: 'github',
+				status: 'active',
+				credentials: encrypt(JSON.stringify({ installation_id: '42' })),
+			})
+			// 'agent' is the actor kind a container session holds; a person is 'human'.
+			const { app, mockResults } = createTestApp(
+				integrationsRoutes,
+				'/api/integrations',
+				'test-actor-id',
+				'agent',
+			)
+			mockResults.select = [integration]
+
+			const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+			const res = await app.request(
+				jsonGet(`/api/integrations/${integration.id}/github-token`, {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(403)
+			expect(fetchSpy).not.toHaveBeenCalled()
+			fetchSpy.mockRestore()
 		})
 
 		it('returns a freshly minted token for an active GitHub integration', async () => {

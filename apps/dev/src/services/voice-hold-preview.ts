@@ -5,7 +5,7 @@ import { MESSAGE_MAX_LENGTH, commentDecisionSchema } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { shownDraftHash, shownDraftText } from '../lib/integrations/providers/gmail/approval-hash'
 import { splitSubject } from '../lib/integrations/providers/gmail/send'
-import { buildApprovalPreview } from '../lib/preview-media'
+import { buildApprovalPreview } from '../lib/object-preview'
 import { insertConversationMessage } from './conversation-messages'
 import { type VoiceSessionRow, ensureVoiceConversation } from './voice-transcript'
 

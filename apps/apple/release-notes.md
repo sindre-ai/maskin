@@ -1,3 +1,7 @@
+# 1.4.3
+
+- Fixes a case where a chat could freeze while an agent was working.
+
 # 1.4.2
 
 - The notice before your trial starts now says 14 days.

@@ -291,6 +291,15 @@ describe('§5.2 parity matrix — 10 rows × 11 columns', () => {
 					expect(props.outcome, 'outcome prop').toBe(expectedOutcome)
 					expect(props.session_id, 'session_id prop').toBe(row.id)
 					expect(props.workspace_id, 'workspace_id prop').toBe('ws-parity')
+					expect(props.emitted_from, 'emitted_from prop').toBe('dev_backend')
+					// made_change rides on runs that ended by finishing, failing or timing
+					// out. A stop or pause says nothing about whether work was produced, so
+					// the property stays off there (mirrors the old completion emitter).
+					if (kind === 'stop' || kind === 'pause') {
+						expect(props.made_change, 'made_change absent').toBeUndefined()
+					} else {
+						expect(props.made_change, 'made_change prop').toBe(true)
+					}
 
 					// Plan-route + usage: the pre-commit `maskin_plan_session_completed`
 					// also fires with its unchanged shape. Predicate stays load-bearing

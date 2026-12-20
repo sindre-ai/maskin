@@ -1,7 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const helper = new URL('../../../../docker/agent-base/github-credential-helper.sh', import.meta.url)
@@ -11,107 +9,77 @@ const agentRun = readFileSync(
 	'utf8',
 )
 
-const IDS = JSON.stringify({ 'sindre-ai': 'id-sindre', 'vaerksted-ai': 'id-vaerksted' })
-
-// A fake curl that records the URL it was called with and answers with a token
-// named after the integration id in that URL.
+// Runs the helper the way git does: `get` plus key=value lines on stdin, and
+// only the environment a session would carry.
 function runHelper(stdin: string, env: Record<string, string> = {}) {
-	const dir = mkdtempSync(join(tmpdir(), 'cred-helper-'))
-	const log = join(dir, 'curl.log')
-	const curl = join(dir, 'curl')
-	writeFileSync(
-		curl,
-		`#!/bin/sh
-for a; do last="$a"; done
-echo "$last" >> "$CURL_LOG"
-printf '{"token":"tok-for-%s"}' "$(echo "$last" | sed 's|.*integrations/\\([^/]*\\)/.*|\\1|')"
-`,
-	)
-	chmodSync(curl, 0o755)
 	const res = spawnSync('sh', [helper, 'get'], {
 		input: stdin,
 		encoding: 'utf8',
-		env: {
-			PATH: `${dir}:${process.env.PATH ?? ''}`,
-			CURL_LOG: log,
-			MASKIN_API_KEY: 'k',
-			MASKIN_WORKSPACE_ID: 'w',
-			MASKIN_API_URL: 'http://api',
-			GITHUB_INTEGRATION_ID: 'id-sindre',
-			GITHUB_INTEGRATION_IDS: IDS,
-			GITHUB_REPO: 'sindre-ai/maskin',
-			...env,
-		},
+		env: { PATH: process.env.PATH ?? '', ...env },
 	})
-	let url = ''
-	try {
-		url = readFileSync(log, 'utf8').trim()
-	} catch {
-		// curl never ran
-	}
-	return { stdout: res.stdout, url }
+	return { stdout: res.stdout, stderr: res.stderr, status: res.status }
 }
 
 const input = (path?: string) =>
 	`protocol=https\nhost=github.com\n${path ? `path=${path}\n` : ''}\n`
 
 describe('github-credential-helper.sh', () => {
-	it('uses the install that owns the repo being pushed to', () => {
-		const res = runHelper(input('vaerksted-ai/maskin.io.git'))
-		expect(res.stdout).toContain('password=tok-for-id-vaerksted')
-		expect(res.url).toBe(
-			'http://api/api/integrations/id-vaerksted/github-token?repo=vaerksted-ai%2Fmaskin.io',
-		)
-	})
-
-	it('uses the first install for a repo owned by the first owner', () => {
-		const res = runHelper(input('sindre-ai/maskin.git'))
-		expect(res.stdout).toContain('password=tok-for-id-sindre')
-		expect(res.url).toContain('/integrations/id-sindre/')
+	it('uses the token for the owner of the repo being pushed to', () => {
+		const res = runHelper(input('vaerksted-ai/maskin.io.git'), {
+			GITHUB_TOKEN: 'tok-sindre',
+			GITHUB_TOKEN_SINDRE_AI: 'tok-sindre',
+			GITHUB_TOKEN_VAERKSTED_AI: 'tok-vaerksted',
+		})
+		expect(res.stdout).toBe('username=x-access-token\npassword=tok-vaerksted\n')
 	})
 
 	it('matches the owner case-insensitively', () => {
-		const res = runHelper(input('Vaerksted-AI/maskin.io'))
-		expect(res.stdout).toContain('password=tok-for-id-vaerksted')
-	})
-
-	it('falls back to the first install and GITHUB_REPO for an owner with no install', () => {
-		const res = runHelper(input('other-org/thing.git'))
-		expect(res.stdout).toContain('password=tok-for-id-sindre')
-		expect(res.url).toBe(
-			'http://api/api/integrations/id-sindre/github-token?repo=sindre-ai%2Fmaskin',
-		)
-	})
-
-	it('falls back to the first install when git sends no path', () => {
-		const res = runHelper(input())
-		expect(res.stdout).toContain('password=tok-for-id-sindre')
-		expect(res.url).toContain('/integrations/id-sindre/')
-	})
-
-	it('falls back when GITHUB_INTEGRATION_IDS is unset', () => {
-		const res = runHelper(input('vaerksted-ai/maskin.io.git'), { GITHUB_INTEGRATION_IDS: '' })
-		expect(res.stdout).toContain('password=tok-for-id-sindre')
-	})
-
-	it('ignores a malformed path or an id that is not a plain id', () => {
-		for (const path of ['vaerksted-ai', 'vaerksted-ai/a/b', 'vaerksted-ai/a;b']) {
-			expect(runHelper(input(path)).stdout).toContain('password=tok-for-id-sindre')
-		}
-		const bad = runHelper(input('vaerksted-ai/x.git'), {
-			GITHUB_INTEGRATION_IDS: JSON.stringify({ 'vaerksted-ai': 'a/../b' }),
+		const res = runHelper(input('Vaerksted-AI/maskin.io'), {
+			GITHUB_TOKEN: 'tok-sindre',
+			GITHUB_TOKEN_VAERKSTED_AI: 'tok-vaerksted',
 		})
-		expect(bad.stdout).toContain('password=tok-for-id-sindre')
+		expect(res.stdout).toContain('password=tok-vaerksted')
+	})
+
+	it('falls back to GITHUB_TOKEN for an owner with no per-owner token', () => {
+		const res = runHelper(input('other-org/thing.git'), {
+			GITHUB_TOKEN: 'tok-first',
+			GITHUB_TOKEN_SINDRE_AI: 'tok-sindre',
+		})
+		expect(res.stdout).toContain('password=tok-first')
+	})
+
+	it('falls back to GITHUB_TOKEN when git sends no path', () => {
+		const res = runHelper(input(), { GITHUB_TOKEN: 'tok-first' })
+		expect(res.stdout).toContain('password=tok-first')
+	})
+
+	it('ignores a malformed path and uses GITHUB_TOKEN', () => {
+		for (const path of ['vaerksted-ai', 'vaerksted-ai/a/b', 'vaerksted-ai/a;b']) {
+			const res = runHelper(input(path), {
+				GITHUB_TOKEN: 'tok-first',
+				GITHUB_TOKEN_VAERKSTED_AI: 'tok-vaerksted',
+			})
+			expect(res.stdout).toContain('password=tok-first')
+		}
+	})
+
+	it('says so once on stderr and answers nothing when there is no token', () => {
+		const res = runHelper(input('vaerksted-ai/maskin.io.git'))
+		expect(res.stdout).toBe('')
+		expect(res.status).toBe(0)
+		expect(res.stderr).toContain('no token for vaerksted-ai/maskin.io')
 	})
 
 	it('answers nothing for store and erase', () => {
 		const res = spawnSync('sh', [helper, 'store'], {
 			input: input('vaerksted-ai/x.git'),
 			encoding: 'utf8',
-			env: { PATH: process.env.PATH ?? '', GITHUB_INTEGRATION_ID: 'id-sindre' },
+			env: { PATH: process.env.PATH ?? '', GITHUB_TOKEN: 'tok-first' },
 		})
 		expect(res.status).toBe(0)
 		expect(res.stdout).toBe('')
+		expect(res.stderr).toBe('')
 	})
 })
 

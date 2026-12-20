@@ -145,6 +145,14 @@ export function initPosthog(): void {
 				web_vitals_allowed_metrics: ['LCP', 'INP'],
 			},
 			autocapture: false,
+			// Unhandled errors and rejections reach PostHog error tracking as $exception. The SDK
+			// default is off, which is why none ever arrived. Console errors stay off: they are
+			// noisy and Faro and Sentry already cover the browser's JS errors.
+			capture_exceptions: {
+				capture_unhandled_errors: true,
+				capture_unhandled_rejections: true,
+				capture_console_errors: false,
+			},
 			before_send: beforeSend,
 		})
 		initialized = true

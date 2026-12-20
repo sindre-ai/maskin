@@ -30,6 +30,7 @@ import { Route as AuthedWorkspaceIdSettingsRouteImport } from './routes/_authed/
 import { Route as AuthedWorkspaceIdSearchRouteImport } from './routes/_authed/$workspaceId/search'
 import { Route as AuthedWorkspaceIdProfileRouteImport } from './routes/_authed/$workspaceId/profile'
 import { Route as AuthedWorkspaceIdChatsRouteImport } from './routes/_authed/$workspaceId/chats'
+import { Route as AuthedWorkspaceIdWhyIndexRouteImport } from './routes/_authed/$workspaceId/why/index'
 import { Route as AuthedWorkspaceIdTriggersIndexRouteImport } from './routes/_authed/$workspaceId/triggers/index'
 import { Route as AuthedWorkspaceIdSettingsIndexRouteImport } from './routes/_authed/$workspaceId/settings/index'
 import { Route as AuthedWorkspaceIdObjectsIndexRouteImport } from './routes/_authed/$workspaceId/objects/index'
@@ -37,6 +38,7 @@ import { Route as AuthedWorkspaceIdMarketplaceIndexRouteImport } from './routes/
 import { Route as AuthedWorkspaceIdLoopsIndexRouteImport } from './routes/_authed/$workspaceId/loops/index'
 import { Route as AuthedWorkspaceIdChatsIndexRouteImport } from './routes/_authed/$workspaceId/chats/index'
 import { Route as AuthedWorkspaceIdAgentsIndexRouteImport } from './routes/_authed/$workspaceId/agents/index'
+import { Route as AuthedWorkspaceIdWhyEntityIdRouteImport } from './routes/_authed/$workspaceId/why/$entityId'
 import { Route as AuthedWorkspaceIdTriggersTriggerIdRouteImport } from './routes/_authed/$workspaceId/triggers/$triggerId'
 import { Route as AuthedWorkspaceIdSettingsTrashRouteImport } from './routes/_authed/$workspaceId/settings/trash'
 import { Route as AuthedWorkspaceIdSettingsSkillsRouteImport } from './routes/_authed/$workspaceId/settings/skills'
@@ -47,6 +49,7 @@ import { Route as AuthedWorkspaceIdSettingsKeysRouteImport } from './routes/_aut
 import { Route as AuthedWorkspaceIdSettingsKeychainRouteImport } from './routes/_authed/$workspaceId/settings/keychain'
 import { Route as AuthedWorkspaceIdSettingsIntegrationsRouteImport } from './routes/_authed/$workspaceId/settings/integrations'
 import { Route as AuthedWorkspaceIdSettingsBillingRouteImport } from './routes/_authed/$workspaceId/settings/billing'
+import { Route as AuthedWorkspaceIdSettingsAutonomyRouteImport } from './routes/_authed/$workspaceId/settings/autonomy'
 import { Route as AuthedWorkspaceIdSessionsSessionIdRouteImport } from './routes/_authed/$workspaceId/sessions/$sessionId'
 import { Route as AuthedWorkspaceIdPeopleActorIdRouteImport } from './routes/_authed/$workspaceId/people.$actorId'
 import { Route as AuthedWorkspaceIdObjectsObjectIdRouteImport } from './routes/_authed/$workspaceId/objects/$objectId'
@@ -174,6 +177,12 @@ const AuthedWorkspaceIdChatsRoute = AuthedWorkspaceIdChatsRouteImport.update({
   path: '/chats',
   getParentRoute: () => AuthedWorkspaceIdRoute,
 } as any)
+const AuthedWorkspaceIdWhyIndexRoute =
+  AuthedWorkspaceIdWhyIndexRouteImport.update({
+    id: '/why/',
+    path: '/why/',
+    getParentRoute: () => AuthedWorkspaceIdRoute,
+  } as any)
 const AuthedWorkspaceIdTriggersIndexRoute =
   AuthedWorkspaceIdTriggersIndexRouteImport.update({
     id: '/triggers/',
@@ -214,6 +223,12 @@ const AuthedWorkspaceIdAgentsIndexRoute =
   AuthedWorkspaceIdAgentsIndexRouteImport.update({
     id: '/agents/',
     path: '/agents/',
+    getParentRoute: () => AuthedWorkspaceIdRoute,
+  } as any)
+const AuthedWorkspaceIdWhyEntityIdRoute =
+  AuthedWorkspaceIdWhyEntityIdRouteImport.update({
+    id: '/why/$entityId',
+    path: '/why/$entityId',
     getParentRoute: () => AuthedWorkspaceIdRoute,
   } as any)
 const AuthedWorkspaceIdTriggersTriggerIdRoute =
@@ -274,6 +289,12 @@ const AuthedWorkspaceIdSettingsBillingRoute =
   AuthedWorkspaceIdSettingsBillingRouteImport.update({
     id: '/billing',
     path: '/billing',
+    getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
+  } as any)
+const AuthedWorkspaceIdSettingsAutonomyRoute =
+  AuthedWorkspaceIdSettingsAutonomyRouteImport.update({
+    id: '/autonomy',
+    path: '/autonomy',
     getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
   } as any)
 const AuthedWorkspaceIdSessionsSessionIdRoute =
@@ -415,6 +436,7 @@ export interface FileRoutesByFullPath {
   '/$workspaceId/objects/$objectId': typeof AuthedWorkspaceIdObjectsObjectIdRoute
   '/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
+  '/$workspaceId/settings/autonomy': typeof AuthedWorkspaceIdSettingsAutonomyRoute
   '/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
   '/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/$workspaceId/settings/keychain': typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
@@ -425,6 +447,7 @@ export interface FileRoutesByFullPath {
   '/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
   '/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
+  '/$workspaceId/why/$entityId': typeof AuthedWorkspaceIdWhyEntityIdRoute
   '/$workspaceId/agents/': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/$workspaceId/chats/': typeof AuthedWorkspaceIdChatsIndexRoute
   '/$workspaceId/loops/': typeof AuthedWorkspaceIdLoopsIndexRoute
@@ -432,6 +455,7 @@ export interface FileRoutesByFullPath {
   '/$workspaceId/objects/': typeof AuthedWorkspaceIdObjectsIndexRoute
   '/$workspaceId/settings/': typeof AuthedWorkspaceIdSettingsIndexRoute
   '/$workspaceId/triggers/': typeof AuthedWorkspaceIdTriggersIndexRoute
+  '/$workspaceId/why/': typeof AuthedWorkspaceIdWhyIndexRoute
   '/$workspaceId/marketplace/$loopId/$itemId': typeof AuthedWorkspaceIdMarketplaceLoopIdItemIdRoute
   '/$workspaceId/settings/extensions/$extId': typeof AuthedWorkspaceIdSettingsExtensionsExtIdRoute
   '/$workspaceId/settings/integrations/google-drive': typeof AuthedWorkspaceIdSettingsIntegrationsGoogleDriveRoute
@@ -469,6 +493,7 @@ export interface FileRoutesByTo {
   '/$workspaceId/objects/$objectId': typeof AuthedWorkspaceIdObjectsObjectIdRoute
   '/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
+  '/$workspaceId/settings/autonomy': typeof AuthedWorkspaceIdSettingsAutonomyRoute
   '/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
   '/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/$workspaceId/settings/keys': typeof AuthedWorkspaceIdSettingsKeysRoute
@@ -478,6 +503,7 @@ export interface FileRoutesByTo {
   '/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
   '/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
+  '/$workspaceId/why/$entityId': typeof AuthedWorkspaceIdWhyEntityIdRoute
   '/$workspaceId/agents': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/$workspaceId/chats': typeof AuthedWorkspaceIdChatsIndexRoute
   '/$workspaceId/loops': typeof AuthedWorkspaceIdLoopsIndexRoute
@@ -485,6 +511,7 @@ export interface FileRoutesByTo {
   '/$workspaceId/objects': typeof AuthedWorkspaceIdObjectsIndexRoute
   '/$workspaceId/settings': typeof AuthedWorkspaceIdSettingsIndexRoute
   '/$workspaceId/triggers': typeof AuthedWorkspaceIdTriggersIndexRoute
+  '/$workspaceId/why': typeof AuthedWorkspaceIdWhyIndexRoute
   '/$workspaceId/marketplace/$loopId/$itemId': typeof AuthedWorkspaceIdMarketplaceLoopIdItemIdRoute
   '/$workspaceId/settings/extensions/$extId': typeof AuthedWorkspaceIdSettingsExtensionsExtIdRoute
   '/$workspaceId/settings/integrations/google-drive': typeof AuthedWorkspaceIdSettingsIntegrationsGoogleDriveRoute
@@ -527,6 +554,7 @@ export interface FileRoutesById {
   '/_authed/$workspaceId/objects/$objectId': typeof AuthedWorkspaceIdObjectsObjectIdRoute
   '/_authed/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/_authed/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
+  '/_authed/$workspaceId/settings/autonomy': typeof AuthedWorkspaceIdSettingsAutonomyRoute
   '/_authed/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
   '/_authed/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/_authed/$workspaceId/settings/keychain': typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
@@ -537,6 +565,7 @@ export interface FileRoutesById {
   '/_authed/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
   '/_authed/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/_authed/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
+  '/_authed/$workspaceId/why/$entityId': typeof AuthedWorkspaceIdWhyEntityIdRoute
   '/_authed/$workspaceId/agents/': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/_authed/$workspaceId/chats/': typeof AuthedWorkspaceIdChatsIndexRoute
   '/_authed/$workspaceId/loops/': typeof AuthedWorkspaceIdLoopsIndexRoute
@@ -544,6 +573,7 @@ export interface FileRoutesById {
   '/_authed/$workspaceId/objects/': typeof AuthedWorkspaceIdObjectsIndexRoute
   '/_authed/$workspaceId/settings/': typeof AuthedWorkspaceIdSettingsIndexRoute
   '/_authed/$workspaceId/triggers/': typeof AuthedWorkspaceIdTriggersIndexRoute
+  '/_authed/$workspaceId/why/': typeof AuthedWorkspaceIdWhyIndexRoute
   '/_authed/$workspaceId/marketplace/$loopId/$itemId': typeof AuthedWorkspaceIdMarketplaceLoopIdItemIdRoute
   '/_authed/$workspaceId/settings/extensions/$extId': typeof AuthedWorkspaceIdSettingsExtensionsExtIdRoute
   '/_authed/$workspaceId/settings/integrations_/google-drive': typeof AuthedWorkspaceIdSettingsIntegrationsGoogleDriveRoute
@@ -586,6 +616,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/objects/$objectId'
     | '/$workspaceId/people/$actorId'
     | '/$workspaceId/sessions/$sessionId'
+    | '/$workspaceId/settings/autonomy'
     | '/$workspaceId/settings/billing'
     | '/$workspaceId/settings/integrations'
     | '/$workspaceId/settings/keychain'
@@ -596,6 +627,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/settings/skills'
     | '/$workspaceId/settings/trash'
     | '/$workspaceId/triggers/$triggerId'
+    | '/$workspaceId/why/$entityId'
     | '/$workspaceId/agents/'
     | '/$workspaceId/chats/'
     | '/$workspaceId/loops/'
@@ -603,6 +635,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/objects/'
     | '/$workspaceId/settings/'
     | '/$workspaceId/triggers/'
+    | '/$workspaceId/why/'
     | '/$workspaceId/marketplace/$loopId/$itemId'
     | '/$workspaceId/settings/extensions/$extId'
     | '/$workspaceId/settings/integrations/google-drive'
@@ -640,6 +673,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/objects/$objectId'
     | '/$workspaceId/people/$actorId'
     | '/$workspaceId/sessions/$sessionId'
+    | '/$workspaceId/settings/autonomy'
     | '/$workspaceId/settings/billing'
     | '/$workspaceId/settings/integrations'
     | '/$workspaceId/settings/keys'
@@ -649,6 +683,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/settings/skills'
     | '/$workspaceId/settings/trash'
     | '/$workspaceId/triggers/$triggerId'
+    | '/$workspaceId/why/$entityId'
     | '/$workspaceId/agents'
     | '/$workspaceId/chats'
     | '/$workspaceId/loops'
@@ -656,6 +691,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/objects'
     | '/$workspaceId/settings'
     | '/$workspaceId/triggers'
+    | '/$workspaceId/why'
     | '/$workspaceId/marketplace/$loopId/$itemId'
     | '/$workspaceId/settings/extensions/$extId'
     | '/$workspaceId/settings/integrations/google-drive'
@@ -697,6 +733,7 @@ export interface FileRouteTypes {
     | '/_authed/$workspaceId/objects/$objectId'
     | '/_authed/$workspaceId/people/$actorId'
     | '/_authed/$workspaceId/sessions/$sessionId'
+    | '/_authed/$workspaceId/settings/autonomy'
     | '/_authed/$workspaceId/settings/billing'
     | '/_authed/$workspaceId/settings/integrations'
     | '/_authed/$workspaceId/settings/keychain'
@@ -707,6 +744,7 @@ export interface FileRouteTypes {
     | '/_authed/$workspaceId/settings/skills'
     | '/_authed/$workspaceId/settings/trash'
     | '/_authed/$workspaceId/triggers/$triggerId'
+    | '/_authed/$workspaceId/why/$entityId'
     | '/_authed/$workspaceId/agents/'
     | '/_authed/$workspaceId/chats/'
     | '/_authed/$workspaceId/loops/'
@@ -714,6 +752,7 @@ export interface FileRouteTypes {
     | '/_authed/$workspaceId/objects/'
     | '/_authed/$workspaceId/settings/'
     | '/_authed/$workspaceId/triggers/'
+    | '/_authed/$workspaceId/why/'
     | '/_authed/$workspaceId/marketplace/$loopId/$itemId'
     | '/_authed/$workspaceId/settings/extensions/$extId'
     | '/_authed/$workspaceId/settings/integrations_/google-drive'
@@ -889,6 +928,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedWorkspaceIdChatsRouteImport
       parentRoute: typeof AuthedWorkspaceIdRoute
     }
+    '/_authed/$workspaceId/why/': {
+      id: '/_authed/$workspaceId/why/'
+      path: '/why'
+      fullPath: '/$workspaceId/why/'
+      preLoaderRoute: typeof AuthedWorkspaceIdWhyIndexRouteImport
+      parentRoute: typeof AuthedWorkspaceIdRoute
+    }
     '/_authed/$workspaceId/triggers/': {
       id: '/_authed/$workspaceId/triggers/'
       path: '/triggers'
@@ -936,6 +982,13 @@ declare module '@tanstack/react-router' {
       path: '/agents'
       fullPath: '/$workspaceId/agents/'
       preLoaderRoute: typeof AuthedWorkspaceIdAgentsIndexRouteImport
+      parentRoute: typeof AuthedWorkspaceIdRoute
+    }
+    '/_authed/$workspaceId/why/$entityId': {
+      id: '/_authed/$workspaceId/why/$entityId'
+      path: '/why/$entityId'
+      fullPath: '/$workspaceId/why/$entityId'
+      preLoaderRoute: typeof AuthedWorkspaceIdWhyEntityIdRouteImport
       parentRoute: typeof AuthedWorkspaceIdRoute
     }
     '/_authed/$workspaceId/triggers/$triggerId': {
@@ -1006,6 +1059,13 @@ declare module '@tanstack/react-router' {
       path: '/billing'
       fullPath: '/$workspaceId/settings/billing'
       preLoaderRoute: typeof AuthedWorkspaceIdSettingsBillingRouteImport
+      parentRoute: typeof AuthedWorkspaceIdSettingsRoute
+    }
+    '/_authed/$workspaceId/settings/autonomy': {
+      id: '/_authed/$workspaceId/settings/autonomy'
+      path: '/autonomy'
+      fullPath: '/$workspaceId/settings/autonomy'
+      preLoaderRoute: typeof AuthedWorkspaceIdSettingsAutonomyRouteImport
       parentRoute: typeof AuthedWorkspaceIdSettingsRoute
     }
     '/_authed/$workspaceId/sessions/$sessionId': {
@@ -1175,6 +1235,7 @@ const AuthedWorkspaceIdSettingsKeychainRouteWithChildren =
   )
 
 interface AuthedWorkspaceIdSettingsRouteChildren {
+  AuthedWorkspaceIdSettingsAutonomyRoute: typeof AuthedWorkspaceIdSettingsAutonomyRoute
   AuthedWorkspaceIdSettingsBillingRoute: typeof AuthedWorkspaceIdSettingsBillingRoute
   AuthedWorkspaceIdSettingsIntegrationsRoute: typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   AuthedWorkspaceIdSettingsKeychainRoute: typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
@@ -1194,6 +1255,8 @@ interface AuthedWorkspaceIdSettingsRouteChildren {
 
 const AuthedWorkspaceIdSettingsRouteChildren: AuthedWorkspaceIdSettingsRouteChildren =
   {
+    AuthedWorkspaceIdSettingsAutonomyRoute:
+      AuthedWorkspaceIdSettingsAutonomyRoute,
     AuthedWorkspaceIdSettingsBillingRoute:
       AuthedWorkspaceIdSettingsBillingRoute,
     AuthedWorkspaceIdSettingsIntegrationsRoute:
@@ -1240,11 +1303,13 @@ interface AuthedWorkspaceIdRouteChildren {
   AuthedWorkspaceIdPeopleActorIdRoute: typeof AuthedWorkspaceIdPeopleActorIdRoute
   AuthedWorkspaceIdSessionsSessionIdRoute: typeof AuthedWorkspaceIdSessionsSessionIdRoute
   AuthedWorkspaceIdTriggersTriggerIdRoute: typeof AuthedWorkspaceIdTriggersTriggerIdRoute
+  AuthedWorkspaceIdWhyEntityIdRoute: typeof AuthedWorkspaceIdWhyEntityIdRoute
   AuthedWorkspaceIdAgentsIndexRoute: typeof AuthedWorkspaceIdAgentsIndexRoute
   AuthedWorkspaceIdLoopsIndexRoute: typeof AuthedWorkspaceIdLoopsIndexRoute
   AuthedWorkspaceIdMarketplaceIndexRoute: typeof AuthedWorkspaceIdMarketplaceIndexRoute
   AuthedWorkspaceIdObjectsIndexRoute: typeof AuthedWorkspaceIdObjectsIndexRoute
   AuthedWorkspaceIdTriggersIndexRoute: typeof AuthedWorkspaceIdTriggersIndexRoute
+  AuthedWorkspaceIdWhyIndexRoute: typeof AuthedWorkspaceIdWhyIndexRoute
   AuthedWorkspaceIdMarketplaceLoopIdItemIdRoute: typeof AuthedWorkspaceIdMarketplaceLoopIdItemIdRoute
   AuthedWorkspaceIdMarketplaceLoopIdIndexRoute: typeof AuthedWorkspaceIdMarketplaceLoopIdIndexRoute
 }
@@ -1265,12 +1330,14 @@ const AuthedWorkspaceIdRouteChildren: AuthedWorkspaceIdRouteChildren = {
     AuthedWorkspaceIdSessionsSessionIdRoute,
   AuthedWorkspaceIdTriggersTriggerIdRoute:
     AuthedWorkspaceIdTriggersTriggerIdRoute,
+  AuthedWorkspaceIdWhyEntityIdRoute: AuthedWorkspaceIdWhyEntityIdRoute,
   AuthedWorkspaceIdAgentsIndexRoute: AuthedWorkspaceIdAgentsIndexRoute,
   AuthedWorkspaceIdLoopsIndexRoute: AuthedWorkspaceIdLoopsIndexRoute,
   AuthedWorkspaceIdMarketplaceIndexRoute:
     AuthedWorkspaceIdMarketplaceIndexRoute,
   AuthedWorkspaceIdObjectsIndexRoute: AuthedWorkspaceIdObjectsIndexRoute,
   AuthedWorkspaceIdTriggersIndexRoute: AuthedWorkspaceIdTriggersIndexRoute,
+  AuthedWorkspaceIdWhyIndexRoute: AuthedWorkspaceIdWhyIndexRoute,
   AuthedWorkspaceIdMarketplaceLoopIdItemIdRoute:
     AuthedWorkspaceIdMarketplaceLoopIdItemIdRoute,
   AuthedWorkspaceIdMarketplaceLoopIdIndexRoute:

@@ -2216,6 +2216,28 @@ app.openapi(getObjectRoute, async (c) => {
 	)
 })
 
+/**
+ * Rehearsal is a person's switch. An agent may not put its own flow into rehearsal, or take it
+ * out, through a metadata write: only the rehearsal route, which refuses an agent, sets it.
+ *
+ * Both writes shallow-merge metadata into what is stored, so the comparison is against the value
+ * the row would hold afterwards: a write that changes some other key leaves rehearsal where it is.
+ */
+function rehearsalFlipped(current: unknown, next: unknown): boolean {
+	const on = (metadata: unknown): boolean =>
+		!!metadata && typeof metadata === 'object'
+			? (metadata as Record<string, unknown>).rehearsal === true
+			: false
+	return on(current) !== on(next)
+}
+
+/** The metadata the write would leave on the row: the stored keys with the patch laid over them. */
+function mergedMetadata(current: unknown, patch: unknown): unknown {
+	if (!patch || typeof patch !== 'object') return current
+	if (!current || typeof current !== 'object') return patch
+	return { ...(current as Record<string, unknown>), ...(patch as Record<string, unknown>) }
+}
+
 // PATCH /{id} - Update object
 const updateObjectRoute = createRoute({
 	method: 'patch',
@@ -2249,6 +2271,10 @@ const updateObjectRoute = createRoute({
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Invalid request',
 		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Not allowed, such as an agent changing the rehearsal switch',
+		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Object not found',
@@ -2275,6 +2301,22 @@ app.openapi(updateObjectRoute, async (c) => {
 	}
 
 	await assertInWorkspace(db, existing.workspaceId, { actors: [body.driver] })
+
+	// Rehearsal is a person's switch. An agent may not put its own flow into rehearsal (or take it
+	// out) through a metadata write: only the rehearsal route, which refuses an agent, sets it.
+	if (
+		c.get('actorType') === 'agent' &&
+		body.metadata !== undefined &&
+		rehearsalFlipped(existing.metadata, mergedMetadata(existing.metadata, body.metadata))
+	) {
+		return c.json(
+			createApiError(
+				'FORBIDDEN',
+				'Rehearsal is a setting only a person changes. Nothing was written.',
+			),
+			403,
+		)
+	}
 
 	// If status is being updated, validate against workspace settings
 	if (body.status) {
@@ -3105,6 +3147,21 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			Object.entries(skip?.metadata_eq ?? {}).some(([k, v]) => String(meta[k] ?? '') === v)
 		if (hit) {
 			skipped.push(id)
+			continue
+		}
+
+		// Rehearsal is a person's switch. Checked per id, so the same guard the single update has
+		// covers a batch: an agent turns it on or off for no object here, and the rest still apply.
+		if (
+			c.get('actorType') === 'agent' &&
+			patch.metadata !== undefined &&
+			rehearsalFlipped(existing.metadata, mergedMetadata(existing.metadata, patch.metadata))
+		) {
+			results.push({
+				id,
+				ok: false,
+				error: 'Rehearsal is a setting only a person changes. Nothing was written for this item.',
+			})
 			continue
 		}
 

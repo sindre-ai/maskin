@@ -152,10 +152,14 @@ describe('OpenRouterBalanceMonitor', () => {
 
 		await monitor.tick(hoursLater(1))
 		expect(slackApiCall).toHaveBeenCalledTimes(1)
+		// One Sentry event per outage, not one per hourly tick.
+		expect(loggerError).toHaveBeenCalledTimes(1)
 
 		await monitor.tick(hoursLater(2)) // good read, above threshold
 		await monitor.tick(hoursLater(3))
 		expect(slackApiCall).toHaveBeenCalledTimes(2)
+		// A new outage after a good read is a new error.
+		expect(loggerError).toHaveBeenCalledTimes(2)
 	})
 
 	it('treats a network error or an odd response as a failed read', async () => {

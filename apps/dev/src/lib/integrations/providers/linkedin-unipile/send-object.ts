@@ -1,8 +1,7 @@
 import { files, objects } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { findCurrentApproval, withDeliveryState } from '../../../object-delivery'
-import { buildObjectPreview } from '../../../object-preview'
-import { buildApprovalPreview } from '../../../preview-media'
+import { buildApprovalPreview, buildObjectPreview } from '../../../object-preview'
 import { type SendClosure, recordSendOutcome } from '../../../send-closure'
 import { recordAutoSent } from '../../../send-gate'
 import { loadApprovedAttachment, loadAttachment } from './attachment'
@@ -141,9 +140,6 @@ export async function sendApprovedLinkedInObject(
 		object.id,
 		preview.content_hash,
 	)
-	if (!approval && requireApproval) {
-		throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
-	}
 
 	const filed = (object.metadata ?? {}) as Record<string, unknown>
 	// An InMail always opens a new chat, so a conversation on the object or the call is ignored.
@@ -156,8 +152,23 @@ export async function sendApprovedLinkedInObject(
 		)
 	}
 
-	// Released on Full with no approval: log it on the draft.
+	// No person's yes: the rules answer first. On Draft a Check then do row is the owner's standing
+	// approval, so a passing result releases it without a person; the callback returns true then. On
+	// Full it lets the send through, and a row or floor that holds it throws.
 	if (!approval) {
+		const released = await ctx.beforeAutoRelease?.(
+			{
+				objectId: object.id,
+				kind: preview.kind,
+				text: preview.body,
+				contentHash: preview.content_hash,
+				authorActorId: object.createdBy,
+			},
+			requireApproval ? 'ask_first' : 'always_allow',
+		)
+		if (requireApproval && !released) {
+			throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
+		}
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
@@ -309,11 +320,23 @@ async function loadApprovedDraft(
 		object.id,
 		preview.content_hash,
 	)
-	if (!approval && requireApproval) {
-		throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
-	}
-	// Released on Full with no approval: log it on the draft.
+	// No person's yes: the rules answer first. On Draft a Check then do row is the owner's standing
+	// approval, so a passing result releases it without a person; the callback returns true then. On
+	// Full it lets the send through, and a row or floor that holds it throws.
 	if (!approval) {
+		const released = await ctx.beforeAutoRelease?.(
+			{
+				objectId: object.id,
+				kind: preview.kind,
+				text: preview.body,
+				contentHash: preview.content_hash,
+				authorActorId: object.createdBy,
+			},
+			requireApproval ? 'ask_first' : 'always_allow',
+		)
+		if (requireApproval && !released) {
+			throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
+		}
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,

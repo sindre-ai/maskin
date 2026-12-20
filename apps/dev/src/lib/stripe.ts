@@ -300,7 +300,8 @@ const SEAT_PRICE_ENV_VARS: Record<keyof StripeEnv['priceSeat'], string> = {
 /**
  * Resolved lookup keys, keyed by the key itself. A lookup key is the same
  * string in test and live mode; the client decides which mode's Price comes
- * back, so the cache resolves once per process and is cleared only by tests.
+ * back, so a successful resolution is kept for the life of the process. A failed
+ * one is dropped so the next call retries. Tests clear the map.
  */
 const resolvedSeatLookupKeys = new Map<string, Promise<string>>()
 
@@ -338,9 +339,15 @@ async function resolveSeatPriceValue(
 			return price.id
 		})
 		resolvedSeatLookupKeys.set(value, pending)
-		// Mark the rejection handled here so a cached failure does not surface as
-		// an unhandled rejection if the first caller awaits it a moment later.
-		void pending.catch(() => {})
+		// A failed resolution must not stay cached: a transient Stripe error would
+		// otherwise break checkout for this plan until the process restarts. Drop
+		// the entry so the next call retries. This also marks the rejection handled,
+		// so it does not surface as an unhandled rejection if the first caller awaits
+		// it a moment later. The identity check keeps a newer entry from being dropped.
+		const failed = pending
+		void failed.catch(() => {
+			if (resolvedSeatLookupKeys.get(value) === failed) resolvedSeatLookupKeys.delete(value)
+		})
 	}
 	return pending
 }

@@ -2,14 +2,14 @@ import { files, relationships } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { recordObjectApproval, withDeliveryState } from '../../lib/object-delivery'
-import { buildObjectPreview } from '../../lib/object-preview'
 import {
 	PICTURE_MISSING,
 	PREVIEW_MEDIA_MAX,
 	buildApprovalPreview,
+	buildObjectPreview,
 	loadPreviewMedia,
 	mediaContentHash,
-} from '../../lib/preview-media'
+} from '../../lib/object-preview'
 import { buildFile, insertObject, insertRelationship, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 

@@ -49,6 +49,10 @@ test.describe('Inline tags — design fidelity fixes', () => {
 		await expect(option).toBeVisible()
 		await page.keyboard.press('Escape')
 		await expect(option).toHaveCount(0)
+		// A selectionchange the browser delivers after the Esc still sees the same "@" at the
+		// caret. It must not reopen the picker, or the second Esc closes that instead (the flake).
+		await page.evaluate(() => document.dispatchEvent(new Event('selectionchange')))
+		await expect(option).toHaveCount(0)
 		await expect(box).toBeVisible()
 		await expect(box).toContainText('please start now @')
 
