@@ -5,6 +5,7 @@ import { toolName, toolsForIdentity } from '@maskin/mcp/linkedin'
 import type { StorageProvider } from '@maskin/storage'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { trackSendExecuted } from '../../../analytics/send-events'
 import { HeldForWindowError, holdOrThrow } from '../../../held-sends/window'
 import { logger } from '../../../logger'
 import type { AudienceFacts } from '../../../mandates/audience'
@@ -391,6 +392,22 @@ export function registerLinkedInMcpInstance(
 		if (flags.replayed === true || flags.already_deleted === true) rec.markNoop()
 		return result
 	}
+	/**
+	 * A send an agent made with no draft on an object: no `recordSendOutcome` runs for it, so the
+	 * `send_executed` event is fired here, after LinkedIn accepted it. Fired once per send that
+	 * actually went out, so a replay of the same content sent nothing and fires nothing. Always
+	 * `approved: false`: a send that needs a person's yes is held, and goes out through the
+	 * object path, which fires its own event with the approval on it.
+	 */
+	const sentDirect = (result: object) => {
+		if ((result as { replayed?: unknown }).replayed === true) return
+		void trackSendExecuted({
+			workspaceId: ctx.workspaceId,
+			actorId: ctx.actorId,
+			kind: 'linkedin',
+			approved: false,
+		})
+	}
 
 	if (allowed.has('publish_post')) {
 		server.registerTool(
@@ -469,6 +486,7 @@ export function registerLinkedInMcpInstance(
 						}
 						await applyRules('linkedin_post', { text: args.text })
 						const result = await publishLinkedInPost(opCtx, { ...args, text: args.text })
+						sentDirect(result)
 						return jsonResult(learned(rec, result, { refId: result.post_id }))
 					})
 				} catch (err) {
@@ -549,6 +567,7 @@ export function registerLinkedInMcpInstance(
 							text: args.text,
 							mentions: args.mentions,
 						})
+						sentDirect(result)
 						return jsonResult(learned(rec, result, { refId: result.comment_id }))
 					})
 				} catch (err) {
@@ -607,6 +626,7 @@ export function registerLinkedInMcpInstance(
 							text: args.text,
 							mentions: args.mentions,
 						})
+						sentDirect(result)
 						return jsonResult(learned(rec, result, { refId: result.comment_id }))
 					})
 				} catch (err) {
@@ -761,6 +781,7 @@ export function registerLinkedInMcpInstance(
 							throw heldForApproval('A message', 'linkedin_message', pilotHeld)
 						await applyRules('linkedin_message', { text: args.body ?? '' })
 						const sent = await sendLinkedInMessage(opCtx, args)
+						sentDirect(sent)
 						return jsonResult(learned(rec, sent, { refId: sent.message_id }))
 					})
 				} catch (err) {
@@ -823,6 +844,7 @@ export function registerLinkedInMcpInstance(
 							throw heldForApproval('A reply', 'linkedin_message', pilotHeld)
 						await applyRules('linkedin_message', { text: args.body ?? '' })
 						const sent = await replyToLinkedInThread(opCtx, args)
+						sentDirect(sent)
 						return jsonResult(learned(rec, sent, { refId: sent.message_id }))
 					})
 				} catch (err) {
@@ -1067,6 +1089,7 @@ export function registerLinkedInMcpInstance(
 							user_id: args.user_id,
 							message: args.message,
 						})
+						sentDirect(sent)
 						return jsonResult(learned(rec, sent, { refId: sent.invitation_id }))
 					})
 				} catch (err) {
