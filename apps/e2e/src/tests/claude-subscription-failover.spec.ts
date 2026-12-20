@@ -112,6 +112,41 @@ async function mockFailedOverStatus(page: Page) {
 	})
 }
 
+// A workspace whose only Claude credential was rejected for auth is the case
+// the failover resolver now stamps (apps/dev/src/lib/claude-failover.ts). A
+// real stamp needs a live 401 from Anthropic, which the E2E stack bypasses, so
+// mock the status boundary. `valid: false` is the endpoint's "cannot refresh
+// it now" signal the page uses to tell a current failure from a stale record.
+async function mockLoneDeadStatus(page: Page) {
+	const expiresAt = Date.now() - 60 * 1000
+	await page.route('**/api/claude-oauth/status*', async (route) => {
+		await route.fulfill({
+			status: 200,
+			contentType: 'application/json',
+			body: JSON.stringify({
+				connected: true,
+				valid: false,
+				subscription_type: 'max-5x',
+				expires_at: expiresAt,
+				slots: {
+					primary: {
+						slot: 'primary',
+						position: 0,
+						subscription_type: 'max-5x',
+						expires_at: expiresAt,
+						fingerprint: 'e2elone1',
+						failure_at: Date.now() - 2 * 60 * 1000,
+						failure_reason: 'auth_failed',
+					},
+				},
+				chain: ['primary'],
+				slots_remaining: 9,
+				active_slot: 'primary',
+			}),
+		})
+	})
+}
+
 test.describe('Claude subscription failover — settings UI', () => {
 	// These tests seed subscriptions over the API, drive the paste flow and
 	// reload the settings page — more steps than Playwright's 30s default test
@@ -150,6 +185,32 @@ test.describe('Claude subscription failover — settings UI', () => {
 			await expect(page.getByTestId('failover-banner')).toBeVisible()
 			await expect(page.getByTestId('slot-primary')).toBeVisible()
 			await expect(page.getByTestId('slot-backup')).toBeVisible()
+		}
+	})
+
+	test('surfaces a dead lone credential as Unhealthy with the exhausted banner', async ({
+		page,
+		account,
+	}) => {
+		await grantEnterprise(account.apiKey, account.workspaceId)
+		await mockLoneDeadStatus(page)
+
+		await page.goto(`/${account.workspaceId}/settings/keys`)
+
+		const banner = page.getByTestId('exhausted-banner')
+		await expect(banner).toContainText('Every Claude login is failing')
+		const primary = page.getByTestId('slot-primary')
+		await expect(primary).toContainText('Unhealthy')
+		await expect(primary).toContainText('Authentication failed')
+		await expect(primary).toContainText('In use')
+		await expect(primary).not.toContainText('Connected')
+		await expect(primary.getByRole('button', { name: 'Replace' })).toBeVisible()
+
+		// Ship-gate viewports — the warning must be reachable on each.
+		for (const vp of SHIP_GATE_VIEWPORTS) {
+			await page.setViewportSize({ width: vp.width, height: vp.height })
+			await expect(page.getByTestId('exhausted-banner')).toBeVisible()
+			await expect(page.getByTestId('slot-primary')).toBeVisible()
 		}
 	})
 
