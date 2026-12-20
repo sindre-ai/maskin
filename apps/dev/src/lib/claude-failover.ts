@@ -346,7 +346,20 @@ export async function resolveClaudeCredentialsWithFailover(
 		// decision.action === 'failover' — AC-U2 / AC-T3.
 		if (isLast) {
 			if (chain.length === 1) {
-				// AC-U4: a lone credential → no silent fallback to nothing.
+				// AC-U4: a lone credential → no silent fallback to nothing. An
+				// auth/expiry rejection is still stamped against it so the Keys
+				// page can show a dead lone credential instead of a false
+				// Connected. A quota limit is not a dead credential, so it is
+				// left unstamped.
+				if (AUTH_CLASS_FAILOVER_REASONS.has(decision.reason)) {
+					await recordLoneSlotFailure({
+						db,
+						workspaceId,
+						slot: entry.id,
+						reason: decision.reason,
+						now: now(),
+					})
+				}
 				return { slot: entry.id, tokens }
 			}
 			await recordChainExhausted({
@@ -603,6 +616,58 @@ async function recordChainExhausted(params: {
 		now,
 		slot,
 	})
+}
+
+/**
+ * Stamp a failure against a workspace's only Claude credential. Unlike
+ * `recordChainExhausted` there is no chain to exhaust, so this writes no
+ * failover event — the caller still hands the tokens back so the session keeps
+ * its hard-failure behaviour (AC-U4). The record is what lets the Keys page
+ * show the lone credential as Unhealthy instead of a false Connected; a
+ * re-import clears it, and a later healthy probe clears it too.
+ *
+ * Failures are swallowed: a session start must not be blocked by bookkeeping.
+ */
+async function recordLoneSlotFailure(params: {
+	db: Database
+	workspaceId: string
+	slot: OAuthSlotKind
+	reason: string
+	now: number
+}): Promise<void> {
+	const { db, workspaceId, slot, reason, now } = params
+	try {
+		await db.transaction(async (tx) => {
+			const [latest] = await tx
+				.select()
+				.from(workspaces)
+				.where(eq(workspaces.id, workspaceId))
+				.for('update')
+				.limit(1)
+			if (!latest) return
+			const latestSettings = (latest.settings as Record<string, unknown>) ?? {}
+			const existing = readFailoverState(latestSettings.claude_oauth)
+			const recorded = slotFailure(existing, slot)
+			if (recorded.at === now && recorded.reason === reason) return
+			const nextOAuth = writeFailoverState(
+				latestSettings.claude_oauth,
+				withSlotFailure({ ...existing, active_slot: slot }, slot, { at: now, reason }),
+			)
+			await tx
+				.update(workspaces)
+				.set({
+					settings: { ...latestSettings, claude_oauth: nextOAuth },
+					updatedAt: new Date(),
+				})
+				.where(eq(workspaces.id, workspaceId))
+		})
+	} catch (err) {
+		logger.warn('Failed to record a lone Claude OAuth slot failure', {
+			workspaceId,
+			slot,
+			error: err instanceof Error ? err.message : String(err),
+		})
+	}
 }
 
 /**
