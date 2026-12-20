@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { consumeDesktopTicket } from '../../lib/desktop-ticket'
 import { resolveKeychainTyping } from '../../lib/integrations/keychain-typing'
 import desktopRoutes from '../../routes/desktop'
+import { DesktopUnavailableError } from '../../services/workspace-desktop'
 
 vi.mock('../../lib/integrations/keychain-typing', () => ({
 	resolveKeychainTyping: vi.fn(async () => ({ kind: 'plain' })),
@@ -171,6 +172,22 @@ describe('POST /api/desktop/connect', () => {
 			}),
 		})
 		expect((await post(app)).status).toBe(503)
+	})
+
+	it('says why when the host refused to start the computer', async () => {
+		const { app } = build({
+			ensure: vi.fn(async () => {
+				throw new DesktopUnavailableError(
+					'The server hosting this computer is low on disk, so the computer cannot start.',
+				)
+			}),
+		})
+
+		const res = await post(app)
+
+		expect(res.status).toBe(503)
+		const body = (await res.json()) as { error: { message: string } }
+		expect(body.error.message).toMatch(/low on disk/)
 	})
 
 	it('400s on a malformed workspace header', async () => {

@@ -43,6 +43,7 @@ import { insertStoredFile, recordFileCreated } from '../lib/stored-file'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import { DESKTOP_STREAM_PATH } from '../services/desktop-relay'
 import {
+	DesktopUnavailableError,
 	type WorkspaceDesktopService,
 	createWorkspaceDesktopService,
 } from '../services/workspace-desktop'
@@ -265,6 +266,9 @@ app.openapi(connectRoute, async (c) => {
 	try {
 		located = await serviceFor(c).ensure(workspaceId, agentId)
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop ensure failed', { workspaceId, agentId, error: String(err) })
 		located = null
 	}
@@ -368,6 +372,9 @@ app.openapi(recreateRoute, async (c) => {
 		removed = await service.remove(workspaceId, agentId)
 		located = await service.ensure(workspaceId, agentId)
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop recreate failed', { workspaceId, agentId, error: String(err) })
 		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
 	}
@@ -599,6 +606,9 @@ async function forwardControl(c: Ctx, action: ControlAction, body: unknown) {
 	try {
 		result = await serviceFor(c).control(workspaceId, agentId, action, forwarded)
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop control failed', { workspaceId, agentId, action, error: String(err) })
 		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
 	}
@@ -1661,6 +1671,9 @@ async function exposePort(c: Ctx, input: { sessionId: string; guestPort: number 
 	try {
 		located = await service.ensure(workspaceId, agentId, { preferServerId: session.agentServerId })
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop ensure failed', { workspaceId, agentId, error: String(err) })
 		located = null
 	}
