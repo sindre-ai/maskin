@@ -1,3 +1,4 @@
+import { trackSendExecuted } from '../../../analytics/send-events'
 import { logger } from '../../../logger'
 import { LinkedInActionRefusal } from './action-log'
 import { LinkedInIntegrationError, isLinkedInIntegrationError } from './errors'
@@ -126,6 +127,16 @@ export async function sendInmailDirect(
 		},
 		{ attachments: undefined },
 	)
+	// No draft object, so no recordSendOutcome runs for this send: the event is fired here, once
+	// LinkedIn has accepted it, and a replay of the same key sent nothing so it fires nothing.
+	if ((sent as { replayed?: unknown }).replayed !== true) {
+		void trackSendExecuted({
+			workspaceId: ctx.workspaceId,
+			actorId: ctx.actorId,
+			kind: 'linkedin',
+			approved: false,
+		})
+	}
 	const creditsAfter = await readCreditsAfter(ctx)
 	onCredits({ credits_before: creditsBefore, credits_after: creditsAfter })
 	return { ...sent, credits_before: creditsBefore, credits_after: creditsAfter }
