@@ -59,7 +59,10 @@ jobs:
 
               if git fetch --quiet --depth=1 origin "$BEFORE" \
                 && git fetch --quiet --depth=1 origin "$AFTER"; then
-                files=$(git diff --name-only "$BEFORE" "$AFTER" || true)
+                # --no-renames reports a rename as a delete plus an add, so a
+                # file moved out of the source tree still shows its old path
+                # and deploys. Name-only would otherwise show only the new path.
+                files=$(git diff --name-only --no-renames "$BEFORE" "$AFTER" || true)
                 echo "files changed in this push:"
                 printf '%s\n' "$files"
 
