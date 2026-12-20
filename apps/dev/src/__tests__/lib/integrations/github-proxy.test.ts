@@ -202,6 +202,20 @@ describe('githubActionFor', () => {
 			).write,
 		).toBe(true)
 	})
+
+	it('reads the GraphQL document decoded, and holds anything it cannot decode as a write', () => {
+		expect(
+			action(
+				'POST',
+				'/api/graphql',
+				'',
+				'{"query":"\\u006dutation { addStar(input:{}) { clientMutationId } }"}',
+			).write,
+		).toBe(true)
+		expect(action('POST', '/api/graphql', '', 'not json').write).toBe(true)
+		expect(action('POST', '/api/graphql', '', '{"documentId":"abc"}').write).toBe(true)
+		expect(action('POST', '/api/graphql', '', '').write).toBe(true)
+	})
 })
 
 function levelsAt(level: AgentAccess): AgentLevels {

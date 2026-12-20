@@ -194,10 +194,24 @@ const REST_WRITES: ReadonlyArray<{ method: string; path: RegExp; tool: string }>
 	},
 ]
 
-/** Whether a GraphQL document writes. A query is a read; a mutation is not. */
+/**
+ * Whether a GraphQL document writes. A query is a read; a mutation is not. The document is read
+ * from the decoded JSON, because escapes can spell a keyword the raw text does not show, and
+ * anything that is not a JSON body with a query string is held as a write rather than guessed.
+ */
 function graphqlWrites(body: string | null | undefined): boolean {
 	if (!body) return true
-	return /\bmutation\b/i.test(body)
+	try {
+		const parsed: unknown = JSON.parse(body)
+		const query =
+			parsed && typeof parsed === 'object' && 'query' in parsed
+				? (parsed as { query?: unknown }).query
+				: null
+		if (typeof query !== 'string') return true
+		return /\bmutation\b/i.test(query)
+	} catch {
+		return true
+	}
 }
 
 /** Decodes one path segment or query value, or null when the encoding is malformed. */
