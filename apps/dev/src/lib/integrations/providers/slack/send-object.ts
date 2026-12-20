@@ -4,7 +4,6 @@ import { and, eq } from 'drizzle-orm'
 import { findCurrentApproval, withDeliveryState } from '../../../object-delivery'
 import { buildObjectPreview } from '../../../object-preview'
 import { type SendClosure, recordSendOutcome } from '../../../send-closure'
-import { recordAutoSent } from '../../../send-gate'
 
 export const SLACK_MESSAGE_KIND = 'slack_message'
 /**
@@ -38,8 +37,6 @@ export async function loadApprovedSlackMessage(
 	db: Database,
 	params: {
 		workspaceId: string
-		/** The agent sending: the `auto_sent` record names it. */
-		actorId: string
 		objectId: string
 		requireApproval?: boolean
 		/**
@@ -111,13 +108,6 @@ export async function loadApprovedSlackMessage(
 				'No person has approved this text. Nothing was posted. Ask them to approve it from the card, or to say yes in the chat (an edit needs approving again), then call this again.',
 			)
 		}
-		await recordAutoSent(db, {
-			workspaceId: params.workspaceId,
-			agentId: params.actorId,
-			object,
-			kind: SLACK_MESSAGE_KIND,
-			contentHash: preview.content_hash,
-		})
 	}
 	return { object, preview, approval, channel }
 }
