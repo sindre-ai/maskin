@@ -13,6 +13,7 @@ import type { AgentServerEnv } from '../lib/env'
 import { logger } from '../lib/logger'
 import { StallTracker } from '../lib/stall-tracker'
 import { ImageWarmer } from '../services/image-warmer'
+import type { WorkspaceDesktopRegistry } from '../services/workspace-desktop'
 
 function makeEnv(overrides: Partial<AgentServerEnv> = {}): AgentServerEnv {
 	return {
@@ -2235,5 +2236,50 @@ describe('stall detection wiring', () => {
 
 		advance(60_000)
 		expect(stallTracker.counts().no_output).toBe(0)
+	})
+})
+
+describe('PUT /desktops when the host disk is low', () => {
+	const WS = '11111111-1111-4111-8111-111111111111'
+	const AGENT = '44444444-4444-4444-8444-444444444444'
+	const auth = { authorization: `Bearer ${makeEnv().AGENT_SERVER_SECRET}` }
+
+	it('refuses to start a computer, says why, and touches nothing', async () => {
+		const ensure = vi.fn()
+		const { run } = makeRunner()
+		const app = buildApp({
+			// No disk has this much free, so the floor GET /health uses is always missed.
+			env: makeEnv({ AGENT_SESSION_ROOT: sessionRoot, HEALTH_MIN_FREE_GB: 1024 ** 3 }),
+			storage: null,
+			msb: { msbBin: '/usr/local/bin/msb', run },
+			desktops: { ensure } as unknown as WorkspaceDesktopRegistry,
+		})
+
+		const res = await app.request(`/desktops/${WS}/${AGENT}`, { method: 'PUT', headers: auth })
+
+		expect(res.status).toBe(503)
+		const body = (await res.json()) as { error: string; message: string; reason: string }
+		expect(body.error).toBe('host_disk_low')
+		expect(body.reason).toMatch(/^disk_low/)
+		expect(body.message).toMatch(/low on disk/)
+		// The refusal happens before ensure(), so no VM is created or restored.
+		expect(ensure).not.toHaveBeenCalled()
+	})
+
+	it('starts the computer when the disk has room', async () => {
+		const ensure = vi.fn(async () => ({ password: 'pw' }))
+		const { run } = makeRunner()
+		const app = buildApp({
+			env: makeEnv({ AGENT_SESSION_ROOT: sessionRoot }),
+			storage: null,
+			msb: { msbBin: '/usr/local/bin/msb', run },
+			desktops: { ensure } as unknown as WorkspaceDesktopRegistry,
+		})
+
+		const res = await app.request(`/desktops/${WS}/${AGENT}`, { method: 'PUT', headers: auth })
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({ status: 'running', password: 'pw' })
+		expect(ensure).toHaveBeenCalledWith(WS, AGENT)
 	})
 })
