@@ -200,9 +200,20 @@ function graphqlWrites(body: string | null | undefined): boolean {
 	return /\bmutation\b/i.test(body)
 }
 
+/** Decodes one path segment or query value, or null when the encoding is malformed. */
+function decode(value: string): string | null {
+	try {
+		return decodeURIComponent(value)
+	} catch {
+		return null
+	}
+}
+
 /**
- * What one proxied request is, for the gate. Git is judged by the smart-HTTP service in the
- * path: receive-pack is a push, upload-pack is a fetch or clone.
+ * What one proxied request is, for the gate. Git is judged by the smart-HTTP service: a fetch
+ * names upload-pack, and every other POST is a push. The path is percent-encoded on the wire and
+ * forwarded unchanged, so the segments are decoded before they are compared: otherwise an encoded
+ * receive-pack would wear the name of a read and get the token.
  */
 export function githubActionFor(input: {
 	method: string
@@ -212,19 +223,27 @@ export function githubActionFor(input: {
 }): GithubRequestAction {
 	const method = input.method.toUpperCase()
 	const { target, upstreamPath } = input.path
+	const readOnly = method === 'GET' || method === 'HEAD'
 
 	if (target === 'graphql') {
-		const write = method !== 'GET' && method !== 'HEAD' && graphqlWrites(input.graphqlBody)
+		const write = !readOnly && graphqlWrites(input.graphqlBody)
 		return { write, tool: null }
 	}
 
 	if (target === 'git') {
-		const query = new URLSearchParams(input.search ?? '')
-		const service = query.get('service') ?? ''
-		const receive = upstreamPath.includes('git-receive-pack') || service === 'git-receive-pack'
-		if (receive) return { write: true, tool: 'push_files' }
-		return { write: false, tool: null }
+		const service = decode(new URLSearchParams(input.search ?? '').get('service') ?? '')
+		if (service === 'git-receive-pack') return { write: true, tool: 'push_files' }
+		if (readOnly) return { write: false, tool: null }
+		// Fail closed: only a POST whose decoded last segment names a fetch is a read. Anything
+		// else on a git path, including an encoding we cannot read, is a push.
+		const lastSegment = decode(upstreamPath.split('/').pop() ?? '')
+		if (method === 'POST' && lastSegment === 'git-upload-pack') return { write: false, tool: null }
+		return { write: true, tool: 'push_files' }
 	}
+
+	// A release asset is uploaded to the uploads host. No tool in the group map owns it, so the
+	// integration level decides and it needs Full.
+	if (target === 'uploads') return { write: !readOnly, tool: null }
 
 	if (target !== 'api') return { write: false, tool: null }
 	if (READ_METHODS.has(method)) return { write: false, tool: null }

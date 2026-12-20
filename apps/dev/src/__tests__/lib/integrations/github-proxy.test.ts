@@ -107,6 +107,47 @@ describe('githubActionFor', () => {
 		})
 	})
 
+	it('writes a push sent with an encoded service name', () => {
+		expect(action('POST', '/git/o/r.git/%67it-receive-pack')).toEqual({
+			write: true,
+			tool: 'push_files',
+		})
+		expect(action('POST', '/git/o/r.git/git-%72eceive-pack')).toEqual({
+			write: true,
+			tool: 'push_files',
+		})
+		expect(action('GET', '/git/o/r.git/info/refs', '?service=%67it-receive-pack')).toEqual({
+			write: true,
+			tool: 'push_files',
+		})
+	})
+
+	it('writes every git POST that does not name a fetch, decoded, and every malformed one', () => {
+		expect(action('POST', '/git/o/r.git/git-upload-pack')).toEqual({ write: false, tool: null })
+		expect(action('POST', '/git/o/r.git/%67it-upload-pack')).toEqual({ write: false, tool: null })
+		expect(action('POST', '/git/o/r.git/anything-else')).toEqual({
+			write: true,
+			tool: 'push_files',
+		})
+		expect(action('POST', '/git/o/r.git/git-upload-pack%')).toEqual({
+			write: true,
+			tool: 'push_files',
+		})
+	})
+
+	it('writes any non-read uploads call, which needs Full at the integration level', () => {
+		expect(action('POST', '/api/uploads/repos/o/r/releases/1/assets')).toEqual({
+			write: true,
+			tool: null,
+		})
+		expect(action('DELETE', '/api/uploads/repos/o/r/releases/1/assets/2')).toEqual({
+			write: true,
+			tool: null,
+		})
+		expect(action('GET', '/api/uploads/repos/o/r/releases/1/assets').write).toBe(false)
+		expect(action('HEAD', '/api/uploads/repos/o/r/releases/1/assets').write).toBe(false)
+	})
+
 	it('reads every GET of the REST API', () => {
 		expect(action('GET', '/api/v3/repos/o/r/pulls').write).toBe(false)
 		expect(action('HEAD', '/api/v3/repos/o/r').write).toBe(false)
@@ -226,6 +267,19 @@ describe('gateGithubRequest', () => {
 		if (result.ok) throw new Error('expected a refusal')
 		expect(result.message).toContain('Access denied')
 		expect(result.message).toContain('Full access')
+	})
+
+	it('refuses an encoded push and a release-asset upload at Read access', async () => {
+		mocks.loadAgentLevels.mockResolvedValue(levelsAt('read'))
+		const push = await gate('POST', '/git/sindre-ai/maskin.git/%67it-receive-pack')
+		const upload = await gate('POST', '/api/uploads/repos/sindre-ai/maskin/releases/1/assets')
+		for (const result of [push, upload]) {
+			expect(result.ok).toBe(false)
+			if (result.ok) throw new Error('expected a refusal')
+			expect(result.message).toContain('Access denied')
+			expect(result.message).toContain('Full access')
+		}
+		expect(mocks.loadMandateRows).not.toHaveBeenCalled()
 	})
 
 	it('holds a write when an Ask row covers it, and posts the card to the session item', async () => {
