@@ -35,6 +35,7 @@ import { recordEvent } from '../lib/events/record-event'
 import { LLM_ROUTE_MASKIN_PLAN, readRequestedModel } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { getSessionContextSize } from '../lib/session-context-size'
+import { sessionMadeChange } from '../lib/session-made-change'
 import { MAX_RETRY_ATTEMPTS } from '../lib/subscription-limit-reset'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { postFailureNotice, postRetryNotice } from './chat-retry-notice'
@@ -897,6 +898,7 @@ export async function emitCompletion(
 	outcome: SettleOutcome,
 	totals: EmitCompletionUsageTotals,
 	completedAt: Date,
+	madeChange?: boolean,
 ): Promise<boolean> {
 	const host: 'local' | 'remote' = session.agentServerId ? 'remote' : 'local'
 	const durationMs = session.startedAt ? completedAt.getTime() - session.startedAt.getTime() : 0
@@ -937,6 +939,12 @@ export async function emitCompletion(
 		cost_usd: totals.costUsd,
 		skills_attached: skillsAttached,
 		skills_staged: skillsStaged,
+		// Did the session write anything (object, file, comment, message)? Omitted when it
+		// could not be worked out, so "unknown" never reads as "changed nothing".
+		made_change: madeChange,
+		// This is the dev-backend emit for every terminal session (local and remote).
+		// Named so a query can pick it out from any client-side copy of the event.
+		emitted_from: 'dev_backend',
 		model: session.modelName ?? null,
 		model_source: typeof config.llm_model_source === 'string' ? config.llm_model_source : null,
 		route: typeof config.llm_route === 'string' ? config.llm_route : null,
@@ -1363,7 +1371,20 @@ export async function settleSession(
 	if (flipped && completedAt) {
 		try {
 			const totals = computePostSettleTotals(row, outcome.usage)
-			posthogEmitted = await emitCompletion(row, outcome, totals, completedAt)
+			// A stop or pause says nothing about whether the run produced work, so it
+			// keeps the property off. A failed lookup is caught here for the same reason:
+			// analytics must never block the terminal path, and an unknown stays unknown.
+			const madeChange =
+				outcome.kind === 'stop' || outcome.kind === 'pause'
+					? undefined
+					: await sessionMadeChange(deps.db, row).catch((err) => {
+							logger.warn('Failed to work out made_change for agent_session_completed', {
+								sessionId: row.id,
+								error: String(err),
+							})
+							return undefined
+						})
+			posthogEmitted = await emitCompletion(row, outcome, totals, completedAt, madeChange)
 			void trackFirstRunSettled(
 				deps.db,
 				row.id,
