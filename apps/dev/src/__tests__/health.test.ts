@@ -14,8 +14,8 @@ function appWith(execute: () => Promise<unknown>, storage?: StorageProvider, tim
 	return app
 }
 
-function storageWith(headObject: () => Promise<{ size: number } | null>) {
-	return { headObject } as unknown as StorageProvider
+function storageWith(headBucket: () => Promise<boolean>) {
+	return { headBucket } as unknown as StorageProvider
 }
 
 describe('Health endpoint', () => {
@@ -40,14 +40,23 @@ describe('Health endpoint', () => {
 		expect(res.status).toBe(503)
 	})
 
-	it('returns 200 when storage answers, even with a 404 for the probe key', async () => {
-		const storage = storageWith(async () => null)
+	it('returns 200 when the storage bucket exists', async () => {
+		const storage = storageWith(async () => true)
 		const res = await appWith(async () => [{ '?column?': 1 }], storage).request('/api/health')
 		expect(res.status).toBe(200)
 		expect((await res.json()).status).toBe('ok')
 	})
 
-	it('returns 503 naming storage when a storage read fails', async () => {
+	it('returns 503 naming storage when the bucket is missing', async () => {
+		const storage = storageWith(async () => false)
+		const res = await appWith(async () => [{ '?column?': 1 }], storage).request('/api/health')
+		expect(res.status).toBe(503)
+		const body = await res.json()
+		expect(body.status).toBe('unavailable')
+		expect(body.check).toBe('storage')
+	})
+
+	it('returns 503 naming storage when the storage service fails', async () => {
 		const storage = storageWith(async () => {
 			throw new Error('connect ECONNREFUSED')
 		})

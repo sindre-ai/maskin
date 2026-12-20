@@ -246,6 +246,17 @@ export class S3StorageProvider implements StorageProvider {
 		}
 	}
 
+	async headBucket(): Promise<boolean> {
+		try {
+			await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }))
+			return true
+		} catch (err) {
+			const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
+			if (status === 404) return false
+			throw err
+		}
+	}
+
 	presignDownload(key: string, options: PresignDownloadOptions): Promise<string> {
 		return getSignedUrl(
 			this.presignClient,
