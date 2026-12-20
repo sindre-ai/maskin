@@ -192,6 +192,9 @@ jobs:
       - name: OAuth client registration script tests
         run: node --test scripts/register-oauth-client.test.mjs
 
+      - name: App Review submit script tests
+        run: node --test .github/scripts/asc-submit-review.test.mjs
+
   integration-tests:
     # lint-typecheck is a gate here and on unit-tests and verify-e2e: when it fails they are
     # skipped, so a red lint run reports in about a minute instead of 16 to 22. Their required

@@ -33,6 +33,7 @@
 
 import { createPrivateKey, sign } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 
 // AFTER_APPROVAL: the version goes to customers as soon as Apple approves it, with no one pressing
 // Release. The version number is a deliberate edit of MARKETING_VERSION, so a bump is the decision
@@ -160,6 +161,39 @@ async function asc(method, path, body) {
 const query = (params) => new URLSearchParams(params).toString()
 const stateOf = (version) => version.attributes.appVersionState ?? version.attributes.appStoreState
 
+// The version heading and its what's-new text: the lines below the heading, up to the next
+// heading, so the older sections kept below it in the file are never sent.
+export function notesSection(text) {
+	const lines = text.replace(/\r/g, '').split('\n')
+	const [first = '', ...rest] = lines
+	const version = first.match(/^#\s+(\S+)\s*$/)?.[1]
+	const next = lines.findIndex((line, i) => i > 0 && /^#\s/.test(line))
+	return { version, whatsNew: (next === -1 ? rest : lines.slice(1, next)).join('\n').trim() }
+}
+
+// The what's-new text for the version being sent, or fails when the file is for another version,
+// has no text, or is past Apple's cap.
+export function whatsNewFor(text, version) {
+	const { version: found, whatsNew } = notesSection(text)
+	if (found !== version) {
+		fail(
+			`${RELEASE_NOTES_PATH} holds the notes for ${found ? `version ${found}` : 'no version'}, not ${version}. Replace the text, with "# ${version}" on the first line.`,
+			{ retryable: false },
+		)
+	}
+	if (!whatsNew) {
+		fail(`${RELEASE_NOTES_PATH} has a heading but no what's-new text below it.`, {
+			retryable: false,
+		})
+	}
+	if (whatsNew.length > WHATS_NEW_MAX) {
+		fail(`${RELEASE_NOTES_PATH} is ${whatsNew.length} characters, Apple allows ${WHATS_NEW_MAX}.`, {
+			retryable: false,
+		})
+	}
+	return whatsNew
+}
+
 function readReleaseNotes() {
 	if (!existsSync(RELEASE_NOTES_PATH)) {
 		fail(
@@ -167,28 +201,7 @@ function readReleaseNotes() {
 			{ retryable: false },
 		)
 	}
-	const [first = '', ...rest] = readFileSync(RELEASE_NOTES_PATH, 'utf8')
-		.replace(/\r/g, '')
-		.split('\n')
-	const found = first.match(/^#\s+(\S+)\s*$/)?.[1]
-	if (found !== SUBMIT_VERSION) {
-		fail(
-			`${RELEASE_NOTES_PATH} holds the notes for ${found ? `version ${found}` : 'no version'}, not ${SUBMIT_VERSION}. Replace the text, with "# ${SUBMIT_VERSION}" on the first line.`,
-			{ retryable: false },
-		)
-	}
-	const text = rest.join('\n').trim()
-	if (!text) {
-		fail(`${RELEASE_NOTES_PATH} has a heading but no what's-new text below it.`, {
-			retryable: false,
-		})
-	}
-	if (text.length > WHATS_NEW_MAX) {
-		fail(`${RELEASE_NOTES_PATH} is ${text.length} characters, Apple allows ${WHATS_NEW_MAX}.`, {
-			retryable: false,
-		})
-	}
-	return text
+	return whatsNewFor(readFileSync(RELEASE_NOTES_PATH, 'utf8'), SUBMIT_VERSION)
 }
 
 async function findApp() {
@@ -698,4 +711,6 @@ async function run() {
 	}
 }
 
-await run()
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	await run()
+}
