@@ -1,3 +1,7 @@
+# 1.5.0
+
+- Touch and hold a chat notification to reply without opening the app.
+
 # 1.4.3
 
 - Fixes a case where a chat could freeze while an agent was working.
