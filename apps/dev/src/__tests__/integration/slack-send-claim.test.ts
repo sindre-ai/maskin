@@ -5,6 +5,8 @@ import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp
 import {
 	SLACK_SEND_RELEASED,
 	SLACK_SEND_UNKNOWN,
+	claimSlackSend,
+	slackClaimKey,
 } from '../../lib/integrations/providers/slack/send-claim'
 import { AUTO_SENT_ACTION, recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
@@ -119,7 +121,7 @@ async function setup(mode: 'always_allow' | 'ask_first' = 'ask_first') {
 					eq(events.action, action),
 				),
 			)
-	return { actorId, ws, object, call, approve, claimEvents }
+	return { actorId, agentId: agent.id, ws, object, call, approve, claimEvents }
 }
 
 describe('slack_send_message once-only claim', () => {
@@ -154,6 +156,26 @@ describe('slack_send_message once-only claim', () => {
 
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 		expect(await claimEvents(AUTO_SENT_ACTION)).toHaveLength(1)
+	})
+
+	it('writes no auto-sent audit row when another call already holds the claim', async () => {
+		const { call, agentId, object, claimEvents } = await setup('always_allow')
+		const preview = buildObjectPreview(object)
+		if (!preview) throw new Error('not a draft')
+		// Another caller owns this draft's claim, so this call never reaches Slack. It must not
+		// record an auto-send, because nothing went out.
+		await claimSlackSend(db, {
+			workspaceId: object.workspaceId,
+			actorId: agentId,
+			object: { id: object.id, type: object.type },
+			key: slackClaimKey({ approval: null, contentHash: preview.content_hash }),
+		})
+
+		const refused = await call('slack_send_message', { object_id: object.id })
+
+		expect(refused.isError).toBe(true)
+		expect(fetchMock).not.toHaveBeenCalled()
+		expect(await claimEvents(AUTO_SENT_ACTION)).toHaveLength(0)
 	})
 
 	it('keeps the approval locked when Slack timed out, so a retry does not post twice', async () => {
