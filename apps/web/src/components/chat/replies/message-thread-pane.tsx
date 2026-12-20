@@ -231,7 +231,8 @@ export function MessageThreadPane({
 						// The scroller clips a chip's hover preview, so the preview places itself inside it.
 						{...{ [PREVIEW_BOUNDS_ATTR]: '' }}
 						data-floating-scroller
-						className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-[calc(var(--reply-composer-h,6rem)+8px)] scroll-pb-[calc(var(--reply-composer-h,6rem)+8px)]"
+						// `pt-9` leaves room for the hover toolbar above the first message.
+						className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-9 pb-[calc(var(--reply-composer-h,6rem)+8px)] scroll-pb-[calc(var(--reply-composer-h,6rem)+8px)]"
 					>
 						<MessageBubble
 							workspaceId={workspaceId}

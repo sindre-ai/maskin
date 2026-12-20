@@ -160,6 +160,11 @@ function ChatsLayout() {
 	// list, so the nav row keeps the h1 then (and in focus mode).
 	const listTitleInColumn = !isMobile && !isDraft && !wide && !listAside && (!hasThread || isLg)
 
+	// A thread open below lg replaces the list, so the shared "Chats · N conversations" bar would
+	// sit above the thread's own header with nothing under it (design check, 20 Dec). The page
+	// owns its top edge whenever a thread is open or the list column draws its own title.
+	const hideSharedBar = listTitleInColumn || hasThread || (!isMobile && isDraft)
+
 	// The shared nav row carries the title, search and New chat; the list column
 	// adds its own search and filter pills below it.
 	const header = (
@@ -173,9 +178,9 @@ function ChatsLayout() {
 			scrollLocked
 			// Desktop draws its own title in the list column (v3); the nav row keeps New chat.
 			hideTitle={listTitleInColumn}
-			// From md the Chats screens carry their own top edge (list title and buttons, the thread's
-			// own header), so the shared bar and its New button step aside, as in the design.
-			hideBar={listTitleInColumn || (!isMobile && isDraft)}
+			// The Chats screens carry their own top edge (the list title and buttons, or the
+			// thread's own header), so the shared bar and its New button step aside.
+			hideBar={hideSharedBar}
 		/>
 	)
 	const listColumn = (
@@ -207,6 +212,10 @@ function ChatsLayout() {
 						className={cn(
 							'flex min-h-0 flex-1 flex-col [--chat-gut:clamp(14px,3vw,28px)]',
 							SHELL_BLEED,
+							// The shared bar is hidden while a thread is open, so the thread header
+							// carries the phone's top safe area itself (plus the shell's 10px gap the
+							// bleed cancels).
+							'pt-[calc(env(safe-area-inset-top)+1rem)]',
 						)}
 					>
 						<Outlet />

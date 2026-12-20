@@ -56,9 +56,10 @@ function ToolbarButton({
 }
 
 /**
- * The one toolbar over a hovered or focused message on web (design spec section 19): three quick
- * reactions, Add reaction, Reply in thread, Copy, Edit (your own) and More. It floats over the top
- * right corner of the message, so an idle message reserves no room for it. It shows on hover and
+ * The one toolbar for a hovered or focused message on web (design spec section 19): three quick
+ * reactions, Add reaction, Reply in thread, Copy, Edit (your own) and More. It sits above the
+ * message row, so an idle message reserves no room for it and the bar never covers the message
+ * text (design check, 20 Dec: floating over the bubble hid the first line). It shows on hover and
  * when focus is inside the message, and stays up while the picker or the More menu is open. A touch
  * screen never shows it: the always-visible row stays there.
  *
@@ -112,7 +113,10 @@ export function MessageToolbar({
 				role="toolbar"
 				aria-label="Message actions"
 				className={cn(
-					'absolute -top-3.5 right-0 z-10 flex items-center gap-0.5 rounded-[10px] border border-border bg-popover p-0.5 shadow-sm',
+					// Sits on the message's top edge, not over it. `-mb-px` overlaps that edge by
+					// one pixel so the pointer can travel from the message to the bar without
+					// crossing a gap where the group stops being hovered and the bar vanishes.
+					'absolute right-0 bottom-full z-10 -mb-px flex items-center gap-0.5 rounded-[10px] border border-border bg-popover p-0.5 shadow-sm',
 					// Invisible until the message is hovered or holds focus. Not display none, so Tab can
 					// still reach the buttons. A touch screen keeps its own row and drops this one.
 					'pointer-events-none opacity-0',

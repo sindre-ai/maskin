@@ -188,7 +188,8 @@ export function SessionThread({
 						setNewLines(0)
 					}
 				}}
-				className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-[calc(var(--session-composer-h,5rem)+8px)] scroll-pb-[calc(var(--session-composer-h,5rem)+8px)]"
+				// `pt-9` leaves room for the hover toolbar above the first message.
+				className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-9 pb-[calc(var(--session-composer-h,5rem)+8px)] scroll-pb-[calc(var(--session-composer-h,5rem)+8px)]"
 			>
 				{isLoading ? (
 					<div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">

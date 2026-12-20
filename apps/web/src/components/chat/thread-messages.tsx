@@ -462,7 +462,9 @@ export function ThreadMessages({
 				// `min-w-0` caps min-content on the cross axis, so a wide descendant
 				// (markdown table, long unbroken URL) can't push the flex column past
 				// its container and up into the page's `overflow-auto` shell.
-				'flex min-w-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[var(--chat-gut)] pt-[18px] pb-1.5',
+				// `pt-9` leaves room for the hover toolbar above the first message, which would
+				// otherwise be clipped by this scroller's top edge (36px against a 34px bar).
+				'flex min-w-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[var(--chat-gut)] pt-9 pb-1.5',
 				className,
 			)}
 		>

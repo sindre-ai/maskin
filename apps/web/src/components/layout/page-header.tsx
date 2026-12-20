@@ -56,8 +56,9 @@ export function PageHeader({
 	// Below md, lets the buttons drop to a second line rather than the title shrinking to fit
 	// beside them — see PageHeaderContext.
 	wrapActions?: boolean
-	// From md the shared bar draws nothing (no title, no New button) — for a page that owns
-	// its whole top edge, as Chats does. Below md the bar still renders.
+	// The shared bar draws nothing at any width (no title, no New button) — for a page that
+	// owns its whole top edge, as Chats does. Chats sets it while a conversation is open,
+	// where the thread's own header is the only one.
 	hideBar?: boolean
 	// 'wide' widens the side padding from 28px to 48px from `lg:` (For you).
 	gutter?: PageGutter
