@@ -2395,6 +2395,66 @@ describe('SessionManager', () => {
 			expect(mcpKeys).toContain('github-vaerksted-ai')
 		})
 
+		it('keeps every GitHub token out of the container when the proxy is on', async () => {
+			const previousProxySetting = process.env.MASKIN_GITHUB_PROXY
+			process.env.MASKIN_GITHUB_PROXY = '1'
+			try {
+				const wsId = randomUUID()
+				const integrationA = buildIntegration({
+					workspaceId: wsId,
+					provider: 'github',
+					externalId: 'install-aaa',
+					config: { owner_login: 'sindre-ai' },
+				})
+				const integrationB = buildIntegration({
+					workspaceId: wsId,
+					provider: 'github',
+					externalId: 'install-bbb',
+					config: { owner_login: 'vaerksted-ai' },
+				})
+				const fixtures = buildLaunchFixtures([integrationA, integrationB])
+				fixtures.session.workspaceId = wsId
+				fixtures.workspace.id = wsId
+
+				vi.mocked(getProvider).mockReturnValue(githubProviderConfig as never)
+				mockGetValidToken
+					.mockResolvedValueOnce('ghs_token_sindre_ai')
+					.mockResolvedValueOnce('ghs_token_vaerksted_ai')
+
+				setupLaunchMocks(fixtures)
+				await manager.startSession(fixtures.session.id)
+
+				const createArgs = mockContainerManager.create.mock.calls[0]?.[0] as {
+					env: Record<string, string>
+				}
+
+				expect(createArgs.env.GITHUB_TOKEN).toBeUndefined()
+				expect(createArgs.env.GITHUB_TOKEN_SINDRE_AI).toBeUndefined()
+				expect(createArgs.env.GITHUB_TOKEN_VAERKSTED_AI).toBeUndefined()
+				// No helper wiring, because the helper is what the proxy replaces.
+				expect(createArgs.env.GITHUB_INTEGRATION_ID).toBeUndefined()
+				expect(createArgs.env.MASKIN_GITHUB_PROXY_INSTALLS).toBe(
+					'sindre-ai=47110 vaerksted-ai=47111',
+				)
+
+				const servers = (
+					JSON.parse(createArgs.env.MCP_SERVERS_JSON as string) as {
+						mcpServers: Record<string, { env?: Record<string, string> }>
+					}
+				).mcpServers
+				expect(servers['github-sindre-ai']?.env).toEqual({
+					GITHUB_HOST: 'http://127.0.0.1:47110',
+					GITHUB_PERSONAL_ACCESS_TOKEN: 'maskin-github-proxy',
+				})
+				expect(servers['github-vaerksted-ai']?.env).toEqual({
+					GITHUB_HOST: 'http://127.0.0.1:47111',
+					GITHUB_PERSONAL_ACCESS_TOKEN: 'maskin-github-proxy',
+				})
+			} finally {
+				process.env.MASKIN_GITHUB_PROXY = previousProxySetting ?? ''
+			}
+		})
+
 		describe('auto-injected github-<owner> entries', () => {
 			const officialSpec = {
 				command: 'github-mcp-server',

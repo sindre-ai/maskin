@@ -871,7 +871,6 @@ const LIMITS = [
 	'Saved keys cannot be held: Maskin cannot tell which API a key belongs to.',
 	'Shell commands are outside the gate.',
 	'Command-line and private-address servers are on or off at launch only.',
-	'GitHub writes are grouped but not held yet: the token proxy comes in a later task.',
 ]
 
 export async function buildMandatesOverview(

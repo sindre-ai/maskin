@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest'
+import {
+	githubActionFor,
+	githubToolName,
+	parseGithubProxyPath,
+} from '../../../lib/integrations/github-proxy'
+
+describe('parseGithubProxyPath', () => {
+	it('maps a git smart-HTTP path and keeps the owner and repo', () => {
+		const parsed = parseGithubProxyPath('/git/sindre-ai/maskin.git/info/refs')
+		expect(parsed).toEqual({
+			target: 'git',
+			upstreamPath: '/sindre-ai/maskin.git/info/refs',
+			owner: 'sindre-ai',
+			repo: 'maskin',
+		})
+	})
+
+	it('maps the GitHub MCP server paths, which arrive in the Enterprise shape', () => {
+		expect(parseGithubProxyPath('/api/v3/repos/sindre-ai/maskin/pulls')).toEqual({
+			target: 'api',
+			upstreamPath: '/repos/sindre-ai/maskin/pulls',
+			owner: 'sindre-ai',
+			repo: 'maskin',
+		})
+		expect(parseGithubProxyPath('/api/v3/user')).toEqual({
+			target: 'api',
+			upstreamPath: '/user',
+			owner: null,
+			repo: null,
+		})
+		expect(parseGithubProxyPath('/api/graphql')).toEqual({
+			target: 'graphql',
+			upstreamPath: '/graphql',
+			owner: null,
+			repo: null,
+		})
+		expect(parseGithubProxyPath('/api/uploads/repos/o/r/releases/1/assets')).toEqual({
+			target: 'uploads',
+			upstreamPath: '/repos/o/r/releases/1/assets',
+			owner: null,
+			repo: null,
+		})
+		expect(parseGithubProxyPath('/raw/o/r/main/file.txt')).toEqual({
+			target: 'raw',
+			upstreamPath: '/o/r/main/file.txt',
+			owner: 'o',
+			repo: null,
+		})
+	})
+
+	it('accepts no path it cannot keep on a GitHub host', () => {
+		for (const path of [
+			'/',
+			'/repos/o/r',
+			'/git/owner',
+			'/git/owner/../etc',
+			'/git/owner/repo/../../etc',
+			'/git/bad_owner/repo',
+			'/api/v3/../../etc',
+			'/raw/../etc',
+		]) {
+			expect(parseGithubProxyPath(path), path).toBeNull()
+		}
+	})
+})
+
+function action(method: string, path: string, search = '', graphqlBody: string | null = null) {
+	const parsed = parseGithubProxyPath(path)
+	if (!parsed) throw new Error(`path did not parse: ${path}`)
+	return githubActionFor({ method, path: parsed, search, graphqlBody })
+}
+
+describe('githubActionFor', () => {
+	it('reads a clone and a fetch', () => {
+		expect(action('GET', '/git/o/r.git/info/refs', '?service=git-upload-pack').write).toBe(false)
+		expect(action('POST', '/git/o/r.git/git-upload-pack').write).toBe(false)
+	})
+
+	it('treats a push as a write on the branches and pushes tool', () => {
+		expect(action('POST', '/git/o/r.git/git-receive-pack')).toEqual({
+			write: true,
+			tool: 'push_files',
+		})
+		expect(action('GET', '/git/o/r.git/info/refs', '?service=git-receive-pack')).toEqual({
+			write: true,
+			tool: 'push_files',
+		})
+	})
+
+	it('reads every GET of the REST API', () => {
+		expect(action('GET', '/api/v3/repos/o/r/pulls').write).toBe(false)
+		expect(action('HEAD', '/api/v3/repos/o/r').write).toBe(false)
+	})
+
+	it('maps REST writes to the tool whose group owns them', () => {
+		expect(action('POST', '/api/v3/repos/o/r/issues')).toEqual({
+			write: true,
+			tool: 'issue_write',
+		})
+		expect(action('POST', '/api/v3/repos/o/r/issues/12/comments')).toEqual({
+			write: true,
+			tool: 'add_issue_comment',
+		})
+		expect(action('POST', '/api/v3/repos/o/r/pulls')).toEqual({
+			write: true,
+			tool: 'create_pull_request',
+		})
+		expect(action('PUT', '/api/v3/repos/o/r/pulls/3/merge')).toEqual({
+			write: true,
+			tool: 'merge_pull_request',
+		})
+		expect(action('PUT', '/api/v3/repos/o/r/contents/path/file.ts')).toEqual({
+			write: true,
+			tool: 'create_or_update_file',
+		})
+		expect(action('DELETE', '/api/v3/repos/o/r')).toEqual({
+			write: true,
+			tool: 'delete_repository',
+		})
+		expect(action('POST', '/api/v3/repos/o/r/actions/workflows/ci.yml/dispatches')).toEqual({
+			write: true,
+			tool: 'actions_run_trigger',
+		})
+	})
+
+	it('counts an unmapped write as a write with no tool, so it follows the integration level', () => {
+		expect(action('POST', '/api/v3/repos/o/r/labels')).toEqual({ write: true, tool: null })
+		expect(githubToolName({ write: true, tool: null })).toBe('github_write')
+	})
+
+	it('reads a GraphQL query and writes a mutation', () => {
+		expect(action('POST', '/api/graphql', '', '{"query":"query { viewer { login } }"}').write).toBe(
+			false,
+		)
+		expect(
+			action(
+				'POST',
+				'/api/graphql',
+				'',
+				'{"query":"mutation { addStar(input:{}) { clientMutationId } }"}',
+			).write,
+		).toBe(true)
+	})
+})

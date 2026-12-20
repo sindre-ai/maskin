@@ -10,7 +10,10 @@ import { GATEWAY_PROVIDERS } from './mcp-gateway'
  *     GATEWAY_PROVIDERS, routes/integrations-gateway.ts).
  *  2. Hosted: a server Maskin runs itself, gated in-process with toolGateFor
  *     (routes/integrations-<provider>-mcp.ts).
- *  3. Cannot reach: listed below with the reason, and shown to a person as a limit.
+ *  3. Proxy: a server that must reach the provider from inside the container (GitHub needs its
+ *     token for git itself). The token stays in Maskin and every request goes through
+ *     routes/github-proxy.ts (mandates spec, task 11).
+ *  4. Cannot reach: listed below with the reason, and shown to a person as a limit.
  *
  * A server a workspace adds itself goes down path 1 when it is HTTP at a public address
  * (custom-mcp.ts, isGatewayable) and otherwise lands in the limits below.
@@ -28,6 +31,9 @@ export const HOSTED_GATED_PROVIDERS: ReadonlySet<string> = new Set([
 	'wordpress-self-hosted',
 	'youtube',
 ])
+
+/** Servers Maskin fronts through its own proxy, which holds the provider token. */
+export const PROXIED_GATED_PROVIDERS: ReadonlySet<string> = new Set(['github'])
 
 /** The route file that serves a hosted provider's tools. */
 export function hostedRouteFile(provider: string): string {
@@ -47,17 +53,9 @@ export interface GateLimit {
 
 /**
  * What the gate cannot reach today. The page and the gate publish this list as it stands, so the
- * page never claims more than the code does. Remove an entry only when the path really is gated
- * (GitHub leaves when its proxy lands).
+ * page never claims more than the code does. Remove an entry only when the path really is gated.
  */
 export const GATE_LIMITS: readonly GateLimit[] = [
-	{
-		id: 'github',
-		label: 'GitHub',
-		detail:
-			'GitHub runs as a command in the agent’s container, which also holds the token for git itself. A gate entry would not stop git push or a direct call.',
-		instead: 'Tool access for GitHub stays on or off until a Maskin-side proxy holds the token.',
-	},
 	{
 		id: 'saved-keys',
 		label: 'Saved keys',
@@ -88,17 +86,16 @@ export const GATE_LIMITS: readonly GateLimit[] = [
 ]
 
 /** Providers with a tool server that no path can gate, with the limit that names them. */
-export const CANNOT_REACH_PROVIDERS: ReadonlyMap<string, GateLimit['id']> = new Map([
-	['github', 'github'],
-])
+export const CANNOT_REACH_PROVIDERS: ReadonlyMap<string, GateLimit['id']> = new Map()
 
-export type GatePath = 'gateway' | 'hosted' | 'cannot_reach'
+export type GatePath = 'gateway' | 'hosted' | 'proxy' | 'cannot_reach'
 
 /** The paths a provider is on. A provider with a tool server must have exactly one. */
 export function gatePathsOf(provider: string): GatePath[] {
 	const paths: GatePath[] = []
 	if (GATEWAY_PROVIDERS.has(provider)) paths.push('gateway')
 	if (HOSTED_GATED_PROVIDERS.has(provider)) paths.push('hosted')
+	if (PROXIED_GATED_PROVIDERS.has(provider)) paths.push('proxy')
 	if (CANNOT_REACH_PROVIDERS.has(provider)) paths.push('cannot_reach')
 	return paths
 }
