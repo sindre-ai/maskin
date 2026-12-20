@@ -1,9 +1,28 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentAccess, AgentLevels } from '../../../lib/integrations/agent-access'
 import {
+	gateGithubRequest,
 	githubActionFor,
 	githubToolName,
 	parseGithubProxyPath,
 } from '../../../lib/integrations/github-proxy'
+
+const mocks = vi.hoisted(() => ({
+	loadAgentLevels: vi.fn(),
+	loadMandateRows: vi.fn(),
+	holdOutsideFlow: vi.fn(),
+	checkPilotHold: vi.fn(),
+}))
+
+vi.mock('../../../lib/integrations/agent-access', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../../lib/integrations/agent-access')>()
+	return { ...actual, loadAgentLevels: mocks.loadAgentLevels }
+})
+vi.mock('../../../lib/mandates/rows', () => ({ loadMandateRows: mocks.loadMandateRows }))
+vi.mock('../../../lib/pilot-hold', () => ({
+	holdOutsideFlow: mocks.holdOutsideFlow,
+	checkPilotHold: mocks.checkPilotHold,
+}))
 
 describe('parseGithubProxyPath', () => {
 	it('maps a git smart-HTTP path and keeps the owner and repo', () => {
@@ -141,5 +160,99 @@ describe('githubActionFor', () => {
 				'{"query":"mutation { addStar(input:{}) { clientMutationId } }"}',
 			).write,
 		).toBe(true)
+	})
+})
+
+function levelsAt(level: AgentAccess): AgentLevels {
+	return { provider: 'github', forTool: () => level }
+}
+
+async function gate(
+	method: string,
+	path: string,
+	extra: { search?: string; sessionId?: string } = {},
+) {
+	const parsed = parseGithubProxyPath(path)
+	if (!parsed) throw new Error(`path did not parse: ${path}`)
+	return gateGithubRequest({
+		db: {} as never,
+		workspaceId: 'ws-1',
+		actorId: 'agent-1',
+		integrationId: 'integration-1',
+		sessionId: extra.sessionId ?? null,
+		method,
+		path: parsed,
+		search: extra.search ?? '',
+	})
+}
+
+describe('gateGithubRequest', () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
+		mocks.loadMandateRows.mockResolvedValue([])
+		mocks.checkPilotHold.mockResolvedValue({ held: false })
+		mocks.holdOutsideFlow.mockResolvedValue({ held: false })
+	})
+
+	it('lets a read through at Read access without weighing any row', async () => {
+		mocks.loadAgentLevels.mockResolvedValue(levelsAt('read'))
+		expect(await gate('GET', '/api/v3/repos/sindre-ai/maskin')).toEqual({ ok: true })
+		expect(
+			await gate('GET', '/git/sindre-ai/maskin.git/info/refs', {
+				search: '?service=git-upload-pack',
+			}),
+		).toEqual({ ok: true })
+		expect(mocks.loadMandateRows).not.toHaveBeenCalled()
+	})
+
+	it('refuses every read at No access, REST and clone alike', async () => {
+		mocks.loadAgentLevels.mockResolvedValue(levelsAt('none'))
+		const rest = await gate('GET', '/api/v3/repos/sindre-ai/maskin')
+		const clone = await gate('GET', '/git/sindre-ai/maskin.git/info/refs', {
+			search: '?service=git-upload-pack',
+		})
+		for (const result of [rest, clone]) {
+			expect(result.ok).toBe(false)
+			if (result.ok) throw new Error('expected a refusal')
+			expect(result.message).toContain('Access denied')
+			expect(result.message).toContain('no access to GitHub')
+		}
+	})
+
+	it('refuses a push at Read access', async () => {
+		mocks.loadAgentLevels.mockResolvedValue(levelsAt('read'))
+		const result = await gate('POST', '/git/sindre-ai/maskin.git/git-receive-pack')
+		expect(result.ok).toBe(false)
+		if (result.ok) throw new Error('expected a refusal')
+		expect(result.message).toContain('Access denied')
+		expect(result.message).toContain('Full access')
+	})
+
+	it('holds a write when an Ask row covers it, and posts the card to the session item', async () => {
+		mocks.loadAgentLevels.mockResolvedValue(levelsAt('read_write'))
+		mocks.loadMandateRows.mockResolvedValue([
+			{
+				id: 'row-1',
+				agentId: null,
+				kind: 'tool:github',
+				audience: null,
+				initiator: null,
+				tier: 'ask',
+				source: 'person',
+			},
+		])
+		mocks.holdOutsideFlow.mockResolvedValue({
+			held: true,
+			message: 'This GitHub write waits for a person. Nothing was done.',
+		})
+
+		const result = await gate('POST', '/api/v3/repos/sindre-ai/maskin/issues', {
+			sessionId: 'session-1',
+		})
+
+		expect(result.ok).toBe(false)
+		if (result.ok) throw new Error('expected a hold')
+		expect(result.message).toContain('waits for a person')
+		expect(mocks.holdOutsideFlow).toHaveBeenCalledOnce()
 	})
 })

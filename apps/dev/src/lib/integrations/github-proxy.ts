@@ -19,7 +19,7 @@ import { classifyLevel } from './tool-kinds'
  * shape, which is what the binary builds from a loopback GITHUB_HOST).
  *
  * Every write is decided here with the same level, row and hold machinery every other tool
- * call uses (mandates spec, task 11). Reads pass through.
+ * call uses (mandates spec, task 11). Reads need the integration at read or above.
  */
 
 export type GithubProxyTarget = 'git' | 'api' | 'graphql' | 'uploads' | 'raw'
@@ -255,7 +255,9 @@ export type GithubGateResult = { ok: true } | { ok: false; message: string }
 
 /**
  * Decides one proxied request against the agent's access, the mandate rows and any pilot hold.
- * A read is always allowed. A refused or held write returns the plain wording the agent gets
+ * A read needs the integration at read or above: an agent at No access cannot clone or read a
+ * repository through the proxy either. A write then faces the same level, row and hold machinery
+ * as every other tool call. A refused or held request returns the plain wording the agent gets
  * everywhere else, so a container never sees a bare 403 with no cause.
  */
 export async function gateGithubRequest(input: GithubGateInput): Promise<GithubGateResult> {
@@ -265,12 +267,36 @@ export async function gateGithubRequest(input: GithubGateInput): Promise<GithubG
 		search: input.search,
 		graphqlBody: input.graphqlBody,
 	})
-	if (!action.write) return { ok: true }
 
-	const tool = githubToolName(action)
 	const levels: AgentLevels =
 		(await loadAgentLevels(input.db, input.workspaceId, input.integrationId, input.actorId)) ??
 		flatLevels('none', 'github')
+
+	// A read has no group or row of its own, so the integration level decides. No access means
+	// no reads either: the token behind this route is not a second way around the grant.
+	if (!action.write) {
+		const access = levels.forTool(null)
+		if (!allows(access, 'read')) {
+			logger.info('GitHub proxy refused a read by level', {
+				workspaceId: input.workspaceId,
+				agentId: input.actorId,
+				integrationId: input.integrationId,
+				access,
+			})
+			return {
+				ok: false,
+				message: accessDeniedMessage({
+					providerLabel: 'GitHub',
+					toolName: 'github_read',
+					kind: 'read',
+					access,
+				}),
+			}
+		}
+		return { ok: true }
+	}
+
+	const tool = githubToolName(action)
 	const access = levels.forTool(action.tool)
 	const level = action.tool ? classifyLevel('github', action.tool) : 'full'
 

@@ -23,8 +23,9 @@ import type { IntegrationConfig } from '../lib/types'
  *
  * The container reaches this through a loopback forwarder that carries the agent's own API key.
  * Git uses /git/<owner>/<repo>/... and the GitHub MCP server uses the Enterprise-style
- * /api/v3, /api/graphql, /api/uploads and /raw paths. Reads pass through. Writes are decided
- * with the agent's access, the mandate rows and any pilot hold before anything reaches GitHub.
+ * /api/v3, /api/graphql, /api/uploads and /raw paths. Reads need the integration at read or
+ * above. Writes are decided with the agent's access, the mandate rows and any pilot hold before
+ * anything reaches GitHub.
  */
 
 type Env = {
