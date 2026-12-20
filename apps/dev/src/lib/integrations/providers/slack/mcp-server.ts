@@ -8,7 +8,13 @@ import { logger } from '../../../logger'
 import type { AudienceFacts } from '../../../mandates/audience'
 import { checkReleaseAtDraft, refusalFromRules } from '../../../mandates/release-rules'
 import { loadMandateRows } from '../../../mandates/rows'
-import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
+import {
+	decideSend,
+	deniedMessage,
+	pilotIsReason,
+	recordAutoSent,
+	withPilotReason,
+} from '../../../send-gate'
 import {
 	type SlackConversation,
 	type SlackConversationType,
@@ -278,6 +284,25 @@ async function takeClaim(
 	}
 }
 
+/**
+ * The audit row for a draft that went without a person's approval. Recorded only once the claim
+ * is taken, so six overlapping calls on one draft leave one row: the calls that lose the claim
+ * never write one.
+ */
+async function recordAutoSentAfterClaim(
+	ctx: SlackPostContext,
+	approved: Awaited<ReturnType<typeof loadApprovedSlackMessage>>,
+): Promise<void> {
+	if (approved.approval || !ctx.db) return
+	await recordAutoSent(ctx.db, {
+		workspaceId: ctx.workspaceId,
+		agentId: ctx.actorId,
+		object: approved.object,
+		kind: SLACK_MESSAGE_KIND,
+		contentHash: approved.preview.content_hash,
+	})
+}
+
 const sendMessageInput = {
 	object_id: z
 		.string()
@@ -331,14 +356,20 @@ function conversationKind(c: SlackConversation): 'public' | 'private' | 'im' | '
  * a `missing_scope` here means the workspace connected Slack before the scope
  * was added and is still running on the older grant. Say so, rather than
  * leaving the agent to guess at a raw Slack error code.
+ *
+ * The rewrite keeps the error a `SlackApiError`: Slack clearly refused the call, and the
+ * edit path frees the approval on that type. As a plain Error it locked the approval as an
+ * unknown outcome, though nothing had reached the message.
  */
 async function withScopeHint<T>(op: () => Promise<T>): Promise<T> {
 	try {
 		return await op()
 	} catch (err) {
 		if (err instanceof SlackApiError && err.code === 'missing_scope') {
-			throw new Error(
+			throw new SlackApiError(
+				err.code,
 				`${err.message} — this Slack install predates the scope. Reconnect Slack from Settings → Integrations to re-consent.`,
+				err.needed,
 			)
 		}
 		throw err
@@ -675,7 +706,6 @@ export function createSlackMcpServer(
 					if (!ctx.db) throw new SlackSendRefusal('Sending a draft is not available here.')
 					approved = await loadApprovedSlackMessage(ctx.db, {
 						workspaceId: ctx.workspaceId,
-						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
 						// applySlackRules holds on its own when the session runs under a flow in pilot,
@@ -731,6 +761,7 @@ export function createSlackMcpServer(
 			// One approval, one post: claim it before Slack is called, so two calls cannot both post.
 			const claim = approved ? await takeClaim(ctx, approved) : undefined
 			if (claim && !claim.ok) return claim.refusal
+			if (approved) await recordAutoSentAfterClaim(ctx, approved)
 			let result: SlackPostMessageResponse
 			try {
 				result = await slackPostMessage(ctx, { channel, text, thread_ts: args.thread_ts })
@@ -1208,7 +1239,6 @@ export function createSlackMcpServer(
 					if (!ctx.db) throw new SlackSendRefusal('Editing with a draft is not available here.')
 					approved = await loadApprovedSlackMessage(ctx.db, {
 						workspaceId: ctx.workspaceId,
-						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
 						// applySlackRules holds on its own when the session runs under a flow in pilot,
@@ -1261,6 +1291,7 @@ export function createSlackMcpServer(
 			// One approval, one edit: claim it before Slack is called.
 			const claim = approved ? await takeClaim(ctx, approved) : undefined
 			if (claim && !claim.ok) return claim.refusal
+			if (approved) await recordAutoSentAfterClaim(ctx, approved)
 			try {
 				await withScopeHint(() =>
 					slackPost('chat.update', ctx.botToken, {

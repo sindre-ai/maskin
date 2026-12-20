@@ -2,8 +2,11 @@ import { events, integrations, objects, workspaceMembers } from '@maskin/db/sche
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp-server'
-import { SLACK_SEND_RELEASED } from '../../lib/integrations/providers/slack/send-claim'
-import { recordObjectApproval } from '../../lib/object-delivery'
+import {
+	SLACK_SEND_RELEASED,
+	SLACK_SEND_UNKNOWN,
+} from '../../lib/integrations/providers/slack/send-claim'
+import { AUTO_SENT_ACTION, recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
 import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
@@ -142,6 +145,17 @@ describe('slack_send_message once-only claim', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
+	it('records one auto-sent audit row for many overlapping calls on always allow', async () => {
+		const { call, object, claimEvents } = await setup('always_allow')
+
+		await Promise.all(
+			Array.from({ length: 6 }, () => call('slack_send_message', { object_id: object.id })),
+		)
+
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		expect(await claimEvents(AUTO_SENT_ACTION)).toHaveLength(1)
+	})
+
 	it('keeps the approval locked when Slack timed out, so a retry does not post twice', async () => {
 		const { call, approve, object, claimEvents } = await setup()
 		await approve()
@@ -241,5 +255,24 @@ describe('slack_update_message once-only claim', () => {
 		expect(first.isError).toBe(true)
 		expect(retry.content[0].text).toMatch(/may or may not have reached Slack/)
 		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('frees the approval when Slack refused the edit for a missing scope, and edits on the retry', async () => {
+		const { call, approve, object, claimEvents } = await setup()
+		await approve()
+		// Slack clearly refused: nothing reached the message, so the approval must stay usable.
+		fetchMock.mockResolvedValueOnce(
+			slackAnswers({ ok: false, error: 'missing_scope', needed: 'chat:write' }),
+		)
+
+		const refused = await call('slack_update_message', { object_id: object.id, ts: TS })
+		const retry = await call('slack_update_message', { object_id: object.id, ts: TS })
+
+		expect(refused.isError).toBe(true)
+		expect(refused.content[0]?.text).toContain('Reconnect Slack')
+		expect(await claimEvents(SLACK_SEND_RELEASED)).toHaveLength(1)
+		expect(await claimEvents(SLACK_SEND_UNKNOWN)).toHaveLength(0)
+		expect(retry.isError).toBeUndefined()
+		expect(fetchMock).toHaveBeenCalledTimes(2)
 	})
 })
