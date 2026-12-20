@@ -298,6 +298,14 @@ describe('Claude failover — session-start credential resolver against Postgres
 
 		expect(result?.slot).toBe('primary')
 		expect(await countFailoverEvents(ws.id)).toBe(0)
+
+		// The rejection is recorded against the lone slot so the Keys page can
+		// show it dead, even though no failover event fires.
+		const [row] = await db.select().from(workspaces).where(eq(workspaces.id, ws.id)).limit(1)
+		const claudeOAuth = (row.settings as Record<string, unknown>).claude_oauth as {
+			failover?: { failures?: Record<string, { reason?: string }> }
+		}
+		expect(claudeOAuth.failover?.failures?.primary?.reason).toBe('auth_failed')
 	})
 
 	// The launch buffer path: a slot whose token is nowhere near expiry is still

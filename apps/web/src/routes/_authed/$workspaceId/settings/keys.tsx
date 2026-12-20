@@ -155,16 +155,19 @@ function ClaudeOAuthSection({ workspaceId }: { workspaceId: string }) {
 	// first subscription in the list, and we know why the first one stepped
 	// aside.
 	const lastSlot = connectedSlots[connectedSlots.length - 1]
-	// Nothing left to fall over to: the last subscription in a multi-slot chain
-	// is the active one and carries a failure record. The backend never stamps
-	// a lone credential (it has no chain to exhaust), so a record on a
-	// single-slot chain is stale and does not count.
+	// Nothing left to fall over to: the active slot is the last in the chain
+	// and carries a failure record. A multi-slot chain always counts. A lone
+	// credential counts too, but only while it is still failing: `valid` is the
+	// status endpoint's live refresh of the active slot, so a record left over
+	// from before a re-import (or one this credential has since recovered from)
+	// reads as stale and does not count.
+	const loneCredentialDead = connectedSlots.length === 1 && status?.valid === false
 	const chainExhausted = Boolean(
 		status?.connected &&
-			connectedSlots.length > 1 &&
 			lastSlot &&
 			status.active_slot === lastSlot.slot &&
-			lastSlot.failure_reason,
+			lastSlot.failure_reason &&
+			(connectedSlots.length > 1 || loneCredentialDead),
 	)
 	const failedOver = Boolean(
 		!chainExhausted &&
@@ -380,8 +383,9 @@ function SlotCard({
 	// A recorded failure only means "unhealthy" while something else is
 	// serving: once this subscription is the active one again, session start
 	// has either cleared the record or is about to re-probe it. The exception
-	// is the end of the chain: the last subscription stays active when it is
-	// rejected too, so its record is current, not stale.
+	// is the end of the chain: the last subscription (or a lone one that is
+	// still failing) stays active when it is rejected too, so its record is
+	// current, not stale.
 	const isUnhealthy = Boolean(info.failure_reason) && (!isActive || chainExhausted)
 	const unhealthyLine = isUnhealthy
 		? (reasonCopy?.slotLine ?? 'This subscription was rejected on its last attempt.')

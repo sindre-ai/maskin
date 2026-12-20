@@ -521,11 +521,11 @@ describe('resolveClaudeCredentialsWithFailover', () => {
 	})
 
 	describe('AC-U4: only primary connected', () => {
-		it('returns primary on failover without flipping or emitting an event', async () => {
+		it('returns primary on failover, stamps the failure, and emits no event', async () => {
 			const claudeOAuth: OAuthSlotStorage = {
 				primary: encryptedSlot({ encryptedAccessToken: 'primary-token' }),
 			}
-			const { db, eventInserts, workspaceUpdates } = createMockDb({
+			const { db, eventInserts, workspaceUpdates, getSettings } = createMockDb({
 				settings: { claude_oauth: claudeOAuth },
 			})
 			const probe = vi.fn(
@@ -546,6 +546,40 @@ describe('resolveClaudeCredentialsWithFailover', () => {
 
 			expect(result?.slot).toBe('primary')
 			expect(result?.tokens.accessToken).toBe('primary-token')
+			// No failover event: a lone credential has nothing to fall over to.
+			expect(eventInserts).toHaveLength(0)
+			// But the rejection is recorded so the Keys page can show it dead.
+			expect(workspaceUpdates).toHaveLength(1)
+			const settings = getSettings() as {
+				claude_oauth?: { failover?: { failures?: Record<string, unknown> } }
+			}
+			expect(settings.claude_oauth?.failover?.failures?.primary).toMatchObject({
+				reason: 'auth_failed',
+			})
+		})
+
+		it('does not stamp a lone credential that only hit its usage limit', async () => {
+			const claudeOAuth: OAuthSlotStorage = { primary: encryptedSlot() }
+			const { db, eventInserts, workspaceUpdates } = createMockDb({
+				settings: { claude_oauth: claudeOAuth },
+			})
+			const probe = vi.fn(
+				async (): Promise<ClassifierInput> => ({
+					kind: 'http',
+					status: 429,
+					headers: headersFrom({ 'anthropic-ratelimit-unified-status': 'exhausted' }),
+				}),
+			)
+
+			const result = await resolveClaudeCredentialsWithFailover({
+				db,
+				workspaceId: WORKSPACE_ID,
+				actorId: ACTOR_ID,
+				probe,
+				env: { MASKIN_CLAUDE_FAILOVER_ENABLED: 'true' },
+			})
+
+			expect(result?.slot).toBe('primary')
 			expect(eventInserts).toHaveLength(0)
 			expect(workspaceUpdates).toHaveLength(0)
 		})
@@ -574,7 +608,7 @@ describe('resolveClaudeCredentialsWithFailover', () => {
 			expect(result?.slot).toBe('primary')
 			expect(result?.tokens.accessToken).toBe('legacy-token')
 			expect(eventInserts).toHaveLength(0)
-			expect(workspaceUpdates).toHaveLength(0)
+			expect(workspaceUpdates).toHaveLength(1)
 		})
 	})
 
