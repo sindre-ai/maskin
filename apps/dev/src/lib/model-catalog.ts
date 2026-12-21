@@ -47,6 +47,14 @@ export interface CatalogModel {
 	providerAllowList?: boolean
 	/** How to talk to this model. Set on every open model, never on a Claude model. */
 	profile?: ModelProfile
+	/**
+	 * Left out of the model picker and of the "models this workspace can run" list
+	 * while the model is a candidate. The entry stays reachable by id (the replays
+	 * and the refusal check use the id lookup). Drop the marker when a replay run
+	 * passes the bar. Not the same as toolUseProven: Claude entries are not marked
+	 * proven and must still show.
+	 */
+	hiddenFromPicker?: boolean
 }
 
 export type Effort = 'low' | 'medium' | 'high'
@@ -212,6 +220,7 @@ export const MODEL_CATALOG: readonly CatalogModel[] = [
 		// standard, so this takes efficient, which nothing else on the route uses.
 		tier: 'efficient',
 		toolUseProven: false,
+		hiddenFromPicker: true,
 		dataHandling:
 			"Sent through Maskin's OpenRouter account to whichever OpenRouter host serves it. The host list that pins DeepSeek does not apply, so no customer data goes.",
 		priceSource: 'OpenRouter models list (prompt and completion price per token).',
@@ -244,6 +253,7 @@ export const MODEL_CATALOG: readonly CatalogModel[] = [
 		displayName: 'Qwen4 35B A3B',
 		route: 'openrouter',
 		toolUseProven: false,
+		hiddenFromPicker: true,
 		dataHandling:
 			"Sent through Maskin's OpenRouter account to whichever OpenRouter host serves it. The host list that pins DeepSeek does not apply, so no customer data goes.",
 		priceSource: 'OpenRouter models list (prompt and completion price per token).',
@@ -327,4 +337,9 @@ export function routeKindFor(enterprise: boolean): CatalogRoute {
 export function listRoutableModels(enterprise: boolean): CatalogModel[] {
 	const kind = routeKindFor(enterprise)
 	return MODEL_CATALOG.filter((m) => m.route === kind)
+}
+
+/** What the model picker and the error messages offer: routable models minus hidden candidates. */
+export function listPickerModels(enterprise: boolean): CatalogModel[] {
+	return listRoutableModels(enterprise).filter((m) => !m.hiddenFromPicker)
 }

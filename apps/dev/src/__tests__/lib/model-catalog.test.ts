@@ -9,6 +9,7 @@ import {
 	effortFor,
 	getCatalogModel,
 	knownContextWindow,
+	listPickerModels,
 	listRoutableModels,
 	profileForModelId,
 	routeKindFor,
@@ -111,6 +112,24 @@ describe('model profiles', () => {
 		const qwen4 = getCatalogModel('qwen/qwen4-35b-a3b')
 		expect(qwen4).toMatchObject({ route: 'openrouter', toolUseProven: false })
 		expect(qwen4?.tier).toBeUndefined()
+	})
+
+	it('hides the two unproven Qwen entries from the picker but keeps them reachable by id', () => {
+		const hidden = ['qwen/qwen3.6-35b-a3b', 'qwen/qwen4-35b-a3b']
+		const picked = listPickerModels(false).map((m) => m.id)
+		for (const id of hidden) {
+			expect(picked).not.toContain(id)
+			expect(listRoutableModels(false).map((m) => m.id)).toContain(id)
+			expect(getCatalogModel(id)?.hiddenFromPicker).toBe(true)
+			expect(modelRefusal({ model: id, enterprise: false, honouredAsTyped: false })).toBeNull()
+		}
+		expect(picked).toContain(FUNDED_DEFAULT_MODEL)
+	})
+
+	it('does not hide Claude entries, which are not marked proven either', () => {
+		const claude = listPickerModels(true).map((m) => m.id)
+		expect(claude).toEqual(listRoutableModels(true).map((m) => m.id))
+		expect(claude).toContain('claude-opus-5-5')
 	})
 
 	it('never marks an unmeasured model proven', () => {
