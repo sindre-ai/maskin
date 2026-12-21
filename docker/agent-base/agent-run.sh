@@ -318,7 +318,7 @@ setup_strip_images_proxy() {
   # Also needed when only provider exclusions are set: the proxy injects them.
   # Also needed for the time-to-first-token guard (MASKIN_TTFT_TIMEOUT_MS).
   # Also needed for the on-demand tool loader (MASKIN_TOOL_LOADER).
-  [ "$MASKIN_STRIP_IMAGES" = "1" ] || [ -n "$MASKIN_PROVIDER_PREFS" ] || [ -n "$MASKIN_TTFT_TIMEOUT_MS" ] || [ "$MASKIN_TOOL_LOADER" = "1" ] || return 0
+  [ "$MASKIN_STRIP_IMAGES" = "1" ] || [ -n "$MASKIN_PROVIDER_PREFS" ] || [ -n "$MASKIN_TTFT_TIMEOUT_MS" ] || [ "$MASKIN_TOOL_LOADER" = "1" ] || [ "$MASKIN_TOOL_REPAIR" = "1" ] || return 0
   [ -z "$ANTHROPIC_BASE_URL" ] && return 0
   node /strip-images-proxy.js "$STRIP_IMAGES_PROXY_PORT" "$ANTHROPIC_BASE_URL" \
     > >(tee "${TMPDIR:-/tmp}/strip-images-proxy.log" | sed -u 's/^/[strip-images-proxy] /' >&2) 2>&1 &

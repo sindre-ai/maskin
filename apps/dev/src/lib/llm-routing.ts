@@ -26,7 +26,10 @@ import {
 	type CatalogModel,
 	DEFAULT_MODEL_TIER,
 	FUNDED_DEFAULT_MODEL,
+	effortFor,
 	getCatalogModel,
+	profileForModelId,
+	thinkingOffFor,
 	tierModel,
 	withContextWindow,
 } from './model-catalog'
@@ -163,8 +166,9 @@ export interface FallbackConfig {
 	model?: string
 	smallModel?: string
 	/**
-	 * Lower-case substrings of model ids that cannot read images. Unset means
-	 * DEFAULT_TEXT_ONLY_MODEL_PATTERNS; an empty list turns image stripping off.
+	 * Lower-case substrings of model ids that cannot read images. Unset means the
+	 * model's catalog profile decides (textOnly); an empty list turns image
+	 * stripping off.
 	 */
 	textOnlyModels?: string[]
 	/**
@@ -223,13 +227,12 @@ export interface AgentLlmConfig {
 }
 
 /**
- * Model ids containing any of these (case-insensitive) get image blocks swapped
- * for a text note by the strip-images proxy in the agent container. Hardcoded
- * list, no capability table: a new text-only model is a code change.
- * MASKIN_TEXT_ONLY_MODELS (comma separated) overrides it when set; empty or
- * "none" is the kill switch that turns stripping off.
+ * Which models get image blocks swapped for a text note by the strip-images
+ * proxy in the agent container is decided by the model's catalog profile
+ * (textOnly in model-catalog.ts): a new text-only model is a catalog change.
+ * MASKIN_TEXT_ONLY_MODELS (comma separated substrings of model ids) overrides the
+ * profile when set; empty or "none" is the kill switch that turns stripping off.
  */
-export const DEFAULT_TEXT_ONLY_MODEL_PATTERNS = ['deepseek']
 
 /**
  * OpenRouter providers (slugs, as OpenRouter spells them in provider.only) that
@@ -270,9 +273,9 @@ function readOnlyProviders(env: NodeJS.ProcessEnv): string[] {
 		.filter(Boolean)
 }
 
-function readTextOnlyModels(env: NodeJS.ProcessEnv): string[] {
+function readTextOnlyModels(env: NodeJS.ProcessEnv): string[] | undefined {
 	const raw = env.MASKIN_TEXT_ONLY_MODELS
-	if (raw === undefined) return DEFAULT_TEXT_ONLY_MODEL_PATTERNS
+	if (raw === undefined) return undefined
 	if (raw.trim().toLowerCase() === 'none') return []
 	return raw
 		.split(',')
@@ -1035,6 +1038,11 @@ function buildMaskinPlanEnv(
 	}
 	// And sends MCP tools by name, with a load_tool tool, instead of every definition.
 	if (fallback.toolLoader) env.MASKIN_TOOL_LOADER = '1'
+	// And repairs bad tool arguments in the reply, for a model whose profile asks for it.
+	if (entry.profile?.repair.enabled) {
+		env.MASKIN_TOOL_REPAIR = '1'
+		env.MASKIN_TOOL_REPAIR_RETRIES = String(entry.profile.repair.maxRetriesPerCall)
+	}
 	return { env, resolved }
 }
 
@@ -1235,7 +1243,8 @@ export async function resolveLlmRoute(params: {
 				const resolved = resolveSubscriptionModel(agent.model, pinned, requested)
 				envVars.ANTHROPIC_MODEL = resolved.model
 				envVars.ANTHROPIC_SMALL_FAST_MODEL = resolved.entry.smallFastModel
-				if (resolved.entry.effort) envVars.MASKIN_CLAUDE_EFFORT = resolved.entry.effort
+				const effort = effortFor(resolved.entry)
+				if (effort) envVars.MASKIN_CLAUDE_EFFORT = effort
 				return {
 					route: LLM_ROUTE_OAUTH,
 					envVars,

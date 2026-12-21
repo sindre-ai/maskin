@@ -6,9 +6,13 @@ import {
 	FUNDED_DEFAULT_MODEL,
 	MODEL_CATALOG,
 	MODEL_TIERS,
+	effortFor,
 	getCatalogModel,
+	knownContextWindow,
 	listRoutableModels,
+	profileForModelId,
 	routeKindFor,
+	thinkingOffFor,
 	tierModel,
 	withContextWindow,
 } from '../../lib/model-catalog'
@@ -44,16 +48,94 @@ describe('model catalog', () => {
 		expect(tierModel(DEFAULT_MODEL_TIER, 'openrouter')?.id).toBe(FUNDED_DEFAULT_MODEL)
 		expect(readFallbackConfig({}).model).toBe(FUNDED_DEFAULT_MODEL)
 		expect(getCatalogModel(CLAUDE_SUBSCRIPTION_MODEL)?.effort).toBe('high')
-		expect(getCatalogModel(FUNDED_DEFAULT_MODEL)).toMatchObject({
-			effort: 'low',
-			thinkingOff: true,
-		})
+		const deepseek = getCatalogModel(FUNDED_DEFAULT_MODEL)
+		expect(effortFor(deepseek as never)).toBe('low')
+		expect(thinkingOffFor(deepseek as never)).toBe(true)
 	})
 
 	it('never offers an enterprise workspace a funded-route model', () => {
 		expect(routeKindFor(true)).toBe('subscription')
 		expect(listRoutableModels(true).every((m) => m.route === 'subscription')).toBe(true)
 		expect(listRoutableModels(false).every((m) => m.route === 'openrouter')).toBe(true)
+	})
+})
+
+describe('model profiles', () => {
+	const open = MODEL_CATALOG.filter((m) => m.route === 'openrouter')
+
+	it('gives every open model a profile and no Claude model one', () => {
+		for (const m of MODEL_CATALOG) {
+			expect(Boolean(m.profile)).toBe(m.route === 'openrouter')
+		}
+	})
+
+	it('carries the whole profile on every open model', () => {
+		for (const m of open) {
+			const p = m.profile
+			expect(p?.idMatch).toBe(p?.idMatch.toLowerCase())
+			expect(m.id.toLowerCase()).toContain(p?.idMatch)
+			expect(typeof p?.textOnly).toBe('boolean')
+			expect(p?.contextWindow).toBeGreaterThan(0)
+			expect(p?.toolListSize).toBeGreaterThanOrEqual(0)
+			expect(p?.runtime).toBe('claude-code')
+			expect(Array.isArray(p?.toolCallQuirks)).toBe(true)
+			expect(p?.repair.maxRetriesPerCall).toBe(3)
+		}
+	})
+
+	it('keeps DeepSeek exactly as it was: same effort, thinking off, text-only, 1M window, no repair', () => {
+		const p = getCatalogModel(FUNDED_DEFAULT_MODEL)?.profile
+		expect(p).toMatchObject({
+			effort: 'low',
+			thinkingOff: true,
+			textOnly: true,
+			contextWindow: 1_000_000,
+			repair: { enabled: false },
+		})
+		expect(profileForModelId('deepseek-v4-pro')).toBe(p)
+		expect(knownContextWindow('DeepSeek/DeepSeek-V4-Flash')).toBe(1_000_000)
+		expect(knownContextWindow('llama3.1:8b')).toBeUndefined()
+	})
+
+	it('adds hosted Qwen3.6 on a tier DeepSeek does not use, marked not proven', () => {
+		const qwen = getCatalogModel('qwen/qwen3.6-35b-a3b')
+		expect(qwen).toMatchObject({ route: 'openrouter', toolUseProven: false })
+		expect(qwen?.tier).toBeDefined()
+		expect(qwen?.tier).not.toBe(getCatalogModel(FUNDED_DEFAULT_MODEL)?.tier)
+		expect(tierModel(qwen?.tier as never, 'openrouter')?.id).toBe(qwen?.id)
+		expect(qwen?.profile?.repair.enabled).toBe(true)
+		expect(qwen?.profile?.textOnly).toBe(false)
+	})
+
+	it('adds Qwen4 as a candidate: not proven, no tier, so it cannot collide', () => {
+		const qwen4 = getCatalogModel('qwen/qwen4-35b-a3b')
+		expect(qwen4).toMatchObject({ route: 'openrouter', toolUseProven: false })
+		expect(qwen4?.tier).toBeUndefined()
+	})
+
+	it('never marks an unmeasured model proven', () => {
+		expect(open.filter((m) => m.toolUseProven).map((m) => m.id)).toEqual([FUNDED_DEFAULT_MODEL])
+	})
+
+	it('states what a self-hosted Qwen server must be set to', () => {
+		for (const id of ['qwen/qwen3.6-35b-a3b', 'qwen/qwen4-35b-a3b']) {
+			const s = getCatalogModel(id)?.profile?.selfHosted
+			expect(s?.minServerContextTokens).toBeGreaterThanOrEqual(64_000)
+			expect(s?.requestSlots).toBe(1)
+			expect(s?.kvCache).toContain('server default')
+			expect(s?.quantization).not.toBe('')
+			expect(s?.runtimes.llamaCpp).toContain('--jinja')
+			expect(s?.runtimes.vllm).toContain('--tool-call-parser')
+			expect(s?.runtimes.sglang).toContain('--tool-call-parser')
+			expect(s?.runtimes.lmStudio).toContain('0.3.6')
+			expect(s?.notes.join(' ')).toContain('14 Nov 2026')
+		}
+	})
+
+	it('marks a 1M-token Qwen4 for the CLI and leaves the 262k Qwen3.6 alone', () => {
+		expect(withContextWindow('qwen/qwen4-35b-a3b')).toBe('qwen/qwen4-35b-a3b[1m]')
+		expect(withContextWindow('qwen/qwen3.6-35b-a3b')).toBe('qwen/qwen3.6-35b-a3b')
+		expect(knownContextWindow('qwen/qwen3.6-35b-a3b')).toBe(262_144)
 	})
 })
 

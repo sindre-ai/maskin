@@ -144,6 +144,12 @@ check "$label" -e MASKIN_TOOL_LOADER=1 -e ANTHROPIC_BASE_URL=https://openrouter.
 expect "$label" "strip-images proxy up"
 expect "$label" "STUB_CLAUDE_RAN base_url=http://127.0.0.1:9334"
 
+# Only the tool-argument repair flag: it needs the proxy too, and tool-arg-repair.js in the image.
+label="tool repair only"
+check "$label" -e MASKIN_TOOL_REPAIR=1 -e ANTHROPIC_BASE_URL=https://openrouter.ai/api
+expect "$label" "strip-images proxy up"
+expect "$label" "STUB_CLAUDE_RAN base_url=http://127.0.0.1:9334"
+
 # The guard without a base URL has nothing to proxy; it must not end the session.
 label="first-token guard without a base URL"
 check "$label" -e MASKIN_TTFT_TIMEOUT_MS=5000
