@@ -1026,13 +1026,14 @@ function buildMaskinPlanEnv(
 	// routing (allow and block lists) goes here: zdr stays chat-only, as it was
 	// before. The allow list is the hosts measured for the default model; a model
 	// whose entry does not opt in is not pinned to them, or OpenRouter would
-	// answer "no endpoints found".
-	const { only, ignore } =
-		buildProviderPrefs({
-			...fallback,
-			zdr: false,
-			onlyProviders: entry.providerAllowList ? fallback.onlyProviders : [],
-		}) ?? {}
+	// answer "no endpoints found". An entry with its own host list (providerOnly)
+	// is pinned to that list alone, whatever MASKIN_FALLBACK_PROVIDER_ONLY says.
+	const onlyProviders = entry.providerOnly
+		? [...entry.providerOnly]
+		: entry.providerAllowList
+			? fallback.onlyProviders
+			: []
+	const { only, ignore } = buildProviderPrefs({ ...fallback, zdr: false, onlyProviders }) ?? {}
 	if (only || ignore) {
 		env.MASKIN_PROVIDER_PREFS = JSON.stringify({ ...(only && { only }), ...(ignore && { ignore }) })
 	}

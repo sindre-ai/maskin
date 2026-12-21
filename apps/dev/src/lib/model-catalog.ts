@@ -45,6 +45,14 @@ export interface CatalogModel {
 	effort?: Effort
 	/** Funded route: restrict serving to MASKIN_FALLBACK_PROVIDER_ONLY hosts. */
 	providerAllowList?: boolean
+	/**
+	 * Funded route: the only OpenRouter hosts that may serve this entry, sent as
+	 * provider.only. Wins over providerAllowList and over MASKIN_FALLBACK_PROVIDER_ONLY,
+	 * because a replay pass on one host does not carry over to another (hosts differ in
+	 * quantization and settings): the host is part of the evidence. A tagged slug such
+	 * as deepinfra/fp8 pins the quantization too.
+	 */
+	providerOnly?: readonly string[]
 	/** How to talk to this model. Set on every open model, never on a Claude model. */
 	profile?: ModelProfile
 	/**
@@ -222,9 +230,10 @@ export const MODEL_CATALOG: readonly CatalogModel[] = [
 		toolUseProven: false,
 		hiddenFromPicker: true,
 		dataHandling:
-			"Sent through Maskin's OpenRouter account to whichever OpenRouter host serves it. The host list that pins DeepSeek does not apply, so no customer data goes.",
+			"Sent through Maskin's OpenRouter account to one host only, DeepInfra (fp8 endpoint), the host the replays run on. OpenRouter is asked for no other host and may not fall back to one.",
 		priceSource: 'OpenRouter models list (prompt and completion price per token).',
 		smallFastModel: 'qwen/qwen3.6-35b-a3b',
+		providerOnly: ['deepinfra/fp8'],
 		profile: {
 			idMatch: 'qwen3.6-35b-a3b',
 			textOnly: false,
@@ -255,9 +264,10 @@ export const MODEL_CATALOG: readonly CatalogModel[] = [
 		toolUseProven: false,
 		hiddenFromPicker: true,
 		dataHandling:
-			"Sent through Maskin's OpenRouter account to whichever OpenRouter host serves it. The host list that pins DeepSeek does not apply, so no customer data goes.",
+			"Sent through Maskin's OpenRouter account to one host only, PrimeIntellect (fp8 endpoint), the host the replays run on. OpenRouter is asked for no other host and may not fall back to one.",
 		priceSource: 'OpenRouter models list (prompt and completion price per token).',
 		smallFastModel: 'qwen/qwen4-35b-a3b',
+		providerOnly: ['primeintellect/fp8'],
 		profile: {
 			idMatch: 'qwen4-35b-a3b',
 			textOnly: false,
