@@ -7416,6 +7416,9 @@ ${cont.continues_prompt}
 	 * Counts only: nothing here blocks or changes the session. Best-effort, never throws.
 	 */
 	private async recordDeviceFakeCalls(sessionId: string, tail: string): Promise<boolean> {
+		// Only the laptop route's proxy prints these lines (agent-run.sh). Without one there is
+		// nothing to read or classify, so every other session skips the lookup and its extra read.
+		if (!tail.includes('[maskin-device]')) return false
 		try {
 			const [row] = await this.db
 				.select({ config: sessions.config })
