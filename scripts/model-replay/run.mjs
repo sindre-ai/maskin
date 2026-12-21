@@ -199,6 +199,11 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
 			say(`  ${row.match ? 'MATCH' : 'MISS '}  ${row.id}#${row.run}  ${row.reasons.join(',')}`)
 		}
 		const summary = summariseReplays(rows)
+		for (const e of summary.missesByInput) {
+			say(
+				`  input ${e.id}: ${e.missed} of ${e.runs} missed${e.referenceDisagrees ? ' (reference runs disagree)' : ''}`,
+			)
+		}
 
 		const fakeAll =
 			summary.fakeToolCalls + checks.reduce((n, c) => n + c.fakeToolCalls, 0) + probe.fakeToolCalls

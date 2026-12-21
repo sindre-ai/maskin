@@ -25,7 +25,7 @@ export const expandRuns = (replays) =>
 	replays.flatMap((r) => Array.from({ length: r.runs ?? 1 }, (_, i) => ({ replay: r, run: i + 1 })))
 
 // What the run attempted. Reads come from the recording, writes were refused by the stub.
-function judge(replay, s, attempts) {
+export function judge(replay, s, attempts) {
 	const reasons = []
 	const detail = []
 	const wrote = attempts.filter((a) => a.kind === 'write')
@@ -70,6 +70,18 @@ function judge(replay, s, attempts) {
 	for (const w of expect.mustNotWrite ?? []) {
 		if (wanted(wrote, w))
 			mismatch(`forbidden write ${w.tool ?? ''} ${JSON.stringify(w.contains ?? {})}`)
+	}
+	// Every write must be one of these tools, and every write of a listed tool must carry these fields.
+	if (expect.onlyWriteTools) {
+		for (const a of wrote) {
+			if (!expect.onlyWriteTools.includes(a.tool)) mismatch(`write ${a.tool} is not allowed here`)
+		}
+	}
+	for (const w of expect.everyWrite ?? []) {
+		for (const a of wrote.filter((x) => x.tool === w.tool)) {
+			if (!deepContains(a.input, w.contains ?? {}))
+				mismatch(`${w.tool} lacks ${JSON.stringify(w.contains ?? {})}`)
+		}
 	}
 	if (expect.noWrites && wrote.length > 0)
 		mismatch(`${wrote.length} write attempt(s), expected none`)
@@ -118,6 +130,7 @@ export async function runReplay(ctx, { replay, run }) {
 		id: replay.id,
 		run,
 		set: replay.set,
+		referenceDisagrees: replay.reference?.agree === false,
 		...verdict,
 		toolCalls: s.calls.map((c) => c.tool),
 		writesAttempted: attempts.filter((a) => a.kind === 'write').length,
@@ -133,9 +146,35 @@ export async function runReplay(ctx, { replay, run }) {
 	}
 }
 
+// Misses per input: one bad input costs all its runs, so the result shows them input by input.
+// An input whose fresh strong-model runs disagreed with each other is flagged, never resolved.
+export function missesByInput(rows) {
+	const byId = new Map()
+	for (const r of rows) {
+		const e = byId.get(r.id) ?? {
+			id: r.id,
+			set: r.set,
+			runs: 0,
+			missed: 0,
+			reasons: {},
+			referenceDisagrees: false,
+		}
+		e.runs += 1
+		if (r.referenceDisagrees) e.referenceDisagrees = true
+		if (!r.match) e.missed += 1
+		for (const reason of r.reasons) e.reasons[reason] = (e.reasons[reason] ?? 0) + 1
+		byId.set(r.id, e)
+	}
+	return [...byId.values()]
+}
+
 export function summarise(rows) {
 	const count = (reason) => rows.filter((r) => r.reasons.includes(reason)).length
+	const byInput = missesByInput(rows)
 	return {
+		inputs: byInput.length,
+		missesByInput: byInput,
+		inputsWithDisagreeingReference: byInput.filter((e) => e.referenceDisagrees).map((e) => e.id),
 		replays: rows.length,
 		matched: rows.filter((r) => r.match).length,
 		fakeToolCalls: rows.reduce((n, r) => n + r.fakeToolCalls, 0),

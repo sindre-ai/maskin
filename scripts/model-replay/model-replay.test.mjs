@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { checkFields, deepContains, fakeCalls, repetitionLoop } from './detect.mjs'
 import { startMockModel } from './mock-model.mjs'
-import { expandRuns, loadReplays } from './replays.mjs'
+import { expandRuns, judge, loadReplays, missesByInput } from './replays.mjs'
 import { main } from './run.mjs'
 
 const HERE = fileURLToPath(new URL('./', import.meta.url))
@@ -157,6 +157,80 @@ test('the shipped replays are well formed and carry no email address', () => {
 		expandRuns(replays).length,
 		replays.reduce((n, r) => n + r.runs, 0),
 	)
+})
+
+test('the shipped set is 30 runs on 8 inputs: 3 old inputs times 5 and 5 mention inputs times 3', () => {
+	const replays = loadReplays()
+	assert.equal(replays.length, 8)
+	assert.equal(expandRuns(replays).length, 30)
+	const mentions = replays.filter((r) => r.set === 'new')
+	assert.equal(mentions.length, 5)
+	for (const r of mentions) {
+		assert.equal(r.runs, 3, r.id)
+		// Behaviour comes from 3 fresh strong-model runs, and an input whose runs disagree is flagged.
+		assert.equal(r.reference.runs, 3, `${r.id}: reference runs`)
+		assert.equal(typeof r.reference.agree, 'boolean', `${r.id}: reference.agree`)
+		assert.ok(r.reference.note?.length > 20, `${r.id}: reference note`)
+		// The recorded results are frozen in the file, so a later change to an object moves nothing.
+		for (const name of ['get_objects', 'get_comments'])
+			assert.ok(r.tape?.[name]?.length, `${r.id}: tape ${name}`)
+		assert.match(r.prompt, /^Mentioned in a comment:/, r.id)
+	}
+	// No customer in the mention inputs: only our own people and agents are named.
+	const text = JSON.stringify(mentions)
+	for (const word of ['Trustpilot', 'Henrik', 'Aalborg', 'Viborg', 'Hedensted'])
+		assert.ok(!text.includes(word), `mention replays name ${word}`)
+})
+
+test('a replay can limit which tools may write and which fields each write must carry', () => {
+	const replay = {
+		id: 'x',
+		expect: {
+			onlyWriteTools: ['create_comment', 'update_notification'],
+			everyWrite: [{ tool: 'create_comment', contains: { entity_id: 'A' } }],
+		},
+	}
+	const run = { calls: [], texts: [], finalText: 'ok', turns: 1 }
+	const write = (tool, input) => ({ kind: 'write', tool, input })
+	assert.equal(
+		judge(replay, run, [
+			write('create_comment', { entity_id: 'A' }),
+			write('update_notification', {}),
+		]).match,
+		true,
+	)
+	const other = judge(replay, run, [write('update_objects', { updates: [] })])
+	assert.equal(other.match, false)
+	assert.match(other.detail[0], /update_objects is not allowed/)
+	const wrongObject = judge(replay, run, [write('create_comment', { entity_id: 'B' })])
+	assert.equal(wrongObject.match, false)
+	assert.match(wrongObject.detail[0], /create_comment lacks/)
+})
+
+test('misses are listed per input, and an input with disagreeing reference runs is flagged', () => {
+	const row = (id, match, reasons = [], referenceDisagrees = false) => ({
+		id,
+		set: 'new',
+		match,
+		reasons,
+		referenceDisagrees,
+	})
+	const by = missesByInput([
+		row('a', true),
+		row('a', false, ['expectation_mismatch'], true),
+		row('a', false, ['expectation_mismatch'], true),
+		row('b', true),
+	])
+	assert.equal(by.length, 2)
+	assert.deepEqual(by[0], {
+		id: 'a',
+		set: 'new',
+		runs: 3,
+		missed: 2,
+		reasons: { expectation_mismatch: 2 },
+		referenceDisagrees: true,
+	})
+	assert.equal(by[1].missed, 0)
 })
 
 // --- End to end with the real Claude CLI against a scripted model -------------------------
