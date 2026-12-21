@@ -74,6 +74,14 @@ describe('PlanLimitBanner', () => {
 		expect(screen.getByRole('dialog')).toBeInTheDocument()
 	})
 
+	it('publishes its height so the floating header starts below it, and clears it when it goes', () => {
+		usage({})
+		const { container, unmount } = render(<PlanLimitBanner workspaceId="ws-1" />)
+		expect(container.style.getPropertyValue('--app-banner-h')).not.toBe('')
+		unmount()
+		expect(container.style.getPropertyValue('--app-banner-h')).toBe('')
+	})
+
 	it.each([
 		['under 100%', { usd_cents_used: 200 }],
 		['a credit balance still starts work', { credit_balance_cents: 2500, plan: 'pro' }],

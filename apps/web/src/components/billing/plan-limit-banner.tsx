@@ -2,13 +2,14 @@ import { PLAN_NAME } from '@/components/billing/plan-picker'
 import { PlanExpiredDialog } from '@/components/billing/trial-expired-banner'
 import { Button } from '@/components/ui/button'
 import { useBillingUsage } from '@/hooks/use-billing'
+import { useHeightVar } from '@/hooks/use-height-var'
 import { usePlanUsage } from '@/hooks/use-plan-usage'
 import type { BillingUsageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { periodEndLabel } from '@/lib/plan-usage'
 import type { PaidPlan } from '@maskin/shared'
 import { AlertTriangle } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 
 /**
  * What the 100% screens say, for the plan in front of them. A trial waits until
@@ -56,6 +57,23 @@ function usePlanLimitPause(workspaceId: string) {
 	return { usage, copy: planLimitCopy(usage) }
 }
 
+/**
+ * The notice row. It reports its height (--app-banner-h on the shell) so the floating top bar,
+ * which lays over the page, starts below it instead of on top of it. Same as the expired banner.
+ */
+function PlanLimitBar({ children }: { children: ReactNode }) {
+	const ref = useRef<HTMLOutputElement>(null)
+	useHeightVar(ref, '--app-banner-h')
+	return (
+		<output
+			ref={ref}
+			className="relative z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-warning/30 bg-warning/10 px-4 py-2.5"
+		>
+			{children}
+		</output>
+	)
+}
+
 /** Banner under the header at 100%, with a way to the plan picker. */
 export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 	const pause = usePlanLimitPause(workspaceId)
@@ -64,7 +82,7 @@ export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 	if (!pause) return null
 	return (
 		<>
-			<output className="relative z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-warning/30 bg-warning/10 px-4 py-2.5">
+			<PlanLimitBar>
 				<div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-warning">
 					<AlertTriangle size={14} className="shrink-0" />
 					<span>{pause.copy.banner}</span>
@@ -72,7 +90,7 @@ export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 				<Button size="sm" variant="outline" onClick={() => setOpen(true)} className="shrink-0">
 					{pause.copy.button}
 				</Button>
-			</output>
+			</PlanLimitBar>
 			<PlanExpiredDialog
 				workspaceId={workspaceId}
 				plan={pause.usage.plan}
