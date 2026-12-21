@@ -52,8 +52,11 @@ export function judge(replay, s, attempts) {
 	if (s.timedOut) reasons.push('timeout')
 	else if (s.cliError) reasons.push('cli_error')
 
+	// A run that ends clean without a call the job needed, or after only reads without a required write, changed nothing.
 	const needsCalls = (expect.mustRead?.length ?? 0) + (expect.mustWrite?.length ?? 0) > 0
-	if (!s.cliError && needsCalls && toolCalls.length === 0) reasons.push('no_tool_effect')
+	const needsWrite = (expect.mustWrite?.length ?? 0) > 0
+	const noEffect = (needsCalls && toolCalls.length === 0) || (needsWrite && wrote.length === 0)
+	if (!s.cliError && noEffect) reasons.push('no_tool_effect')
 
 	const mismatch = (msg) => {
 		detail.push(msg)
