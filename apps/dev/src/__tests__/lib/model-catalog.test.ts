@@ -6,7 +6,9 @@ import {
 	FUNDED_DEFAULT_MODEL,
 	MODEL_CATALOG,
 	MODEL_TIERS,
+	deviceModel,
 	getCatalogModel,
+	knownContextWindow,
 	listRoutableModels,
 	routeKindFor,
 	tierModel,
@@ -21,7 +23,7 @@ describe('model catalog', () => {
 
 	it('backs each tier with at most one entry per route kind', () => {
 		for (const tier of MODEL_TIERS) {
-			for (const route of ['subscription', 'openrouter'] as const) {
+			for (const route of ['subscription', 'openrouter', 'device'] as const) {
 				expect(
 					MODEL_CATALOG.filter((m) => m.tier === tier && m.route === route).length,
 				).toBeLessThan(2)
@@ -119,5 +121,43 @@ describe('withContextWindow', () => {
 
 	it('marks the funded default model', () => {
 		expect(withContextWindow(FUNDED_DEFAULT_MODEL)).toBe(`${FUNDED_DEFAULT_MODEL}[1m]`)
+	})
+})
+
+describe('laptop (device) route kind', () => {
+	const laptop = MODEL_CATALOG.find((m) => m.route === 'device')
+
+	it('has one entry, with a location, a 64k window, and not proven', () => {
+		expect(MODEL_CATALOG.filter((m) => m.route === 'device')).toHaveLength(1)
+		expect(laptop).toMatchObject({
+			location: 'your machine',
+			contextWindow: 65_536,
+			toolUseProven: false,
+		})
+		expect(deviceModel(laptop?.id)).toBe(laptop)
+		expect(deviceModel(CLAUDE_SUBSCRIPTION_MODEL)).toBeUndefined()
+	})
+
+	it('is never a tier default and never in what a workspace can pick from', () => {
+		for (const tier of MODEL_TIERS) {
+			expect(tierModel(tier, 'subscription')?.route).not.toBe('device')
+			expect(tierModel(tier, 'openrouter')?.route).not.toBe('device')
+		}
+		expect(listRoutableModels(true).some((m) => m.route === 'device')).toBe(false)
+		expect(listRoutableModels(false).some((m) => m.route === 'device')).toBe(false)
+	})
+
+	it('tells the session its own window, not the 1M of the DeepSeek entry', () => {
+		expect(knownContextWindow(laptop?.id)).toBe(65_536)
+		expect(withContextWindow(laptop?.id ?? '')).toBe(laptop?.id)
+	})
+
+	it('is accepted by name in an enterprise workspace and refused elsewhere', () => {
+		expect(
+			modelRefusal({ model: laptop?.id ?? '', enterprise: true, honouredAsTyped: false }),
+		).toBeNull()
+		expect(
+			modelRefusal({ model: laptop?.id ?? '', enterprise: false, honouredAsTyped: false }),
+		).toMatch(/enterprise/)
 	})
 })

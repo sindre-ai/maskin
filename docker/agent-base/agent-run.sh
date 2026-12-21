@@ -341,6 +341,21 @@ setup_strip_images_proxy() {
   fi
 }
 
+# Laptop route (MASKIN_DEVICE_ROUTE=1): the proxy counts fake tool calls and may have ended the
+# session because the machine was gone or a call repeated. It keeps both in a state file; this
+# prints them to stdout, where the platform reads them from the session output.
+report_device_route_state() {
+  [ "$MASKIN_DEVICE_ROUTE" = "1" ] || return 0
+  local state_file="${MASKIN_DEVICE_STATE_FILE:-${TMPDIR:-/tmp}/device-route-state.json}"
+  [ -f "$state_file" ] || return 0
+  local fakes stopped
+  fakes=$(jq -r '.fake_calls // 0' "$state_file" 2>/dev/null) || return 0
+  stopped=$(jq -r '.stopped // empty' "$state_file" 2>/dev/null) || return 0
+  echo "[maskin-device] fake_calls=${fakes}"
+  [ -n "$stopped" ] && echo "[maskin-device] stopped=${stopped}"
+  return 0
+}
+
 # On the Maskin-funded route (MASKIN_TOOL_LOADER=1) the proxy above sends MCP
 # tools by name only; this adds the load_tool server the agent uses to bring in
 # the definitions it needs (tool-loader.js). Skipped when the proxy is not up,
@@ -672,6 +687,7 @@ run_agent() {
     wait "$agent_pid" || rc=$?
     AGENT_EXIT_CODE=$rc
     AGENT_EXIT_CODE_CAPTURED=1
+    report_device_route_state
 
     # Let the shipper finish delivering what the agent already wrote.
     #

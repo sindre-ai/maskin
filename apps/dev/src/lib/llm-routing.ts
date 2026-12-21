@@ -19,6 +19,16 @@ import {
 } from './claude-failover'
 import { isClaudePlatformRefreshEnabled, readClaudeLaunchBufferMs } from './claude-oauth'
 import { type OAuthSlotKind, readSlots, resolveActiveSlot } from './claude-oauth-slots'
+import {
+	DEVICE_PINNED_TOOLS,
+	DEVICE_REACHABILITY_TIMEOUT_MS,
+	DEVICE_REPEATED_CALL_LIMIT,
+	DEVICE_SILENCE_LIMIT_MS,
+	customEndpointServesAllSessions,
+	deviceFailureReason,
+	onDeviceAllowList,
+	probeDeviceEndpoint,
+} from './device-route'
 import { isEnterprise } from './enterprise'
 import { FLAGS, isFlagEnabledForWorkspace } from './feature-flags'
 import { logger } from './logger'
@@ -26,6 +36,7 @@ import {
 	type CatalogModel,
 	DEFAULT_MODEL_TIER,
 	FUNDED_DEFAULT_MODEL,
+	deviceModel,
 	getCatalogModel,
 	tierModel,
 	withContextWindow,
@@ -105,6 +116,12 @@ export interface LlmRoutingResult {
 	 * setting, the tier default, or workspace config.
 	 */
 	modelSource?: ModelSource
+	/**
+	 * Where the model runs, when that is not Maskin's to host ("your machine" for a laptop model).
+	 * Set only on the laptop route. The session record and agent_session_completed carry it, and
+	 * it is what tells a laptop session apart from any other workspace_custom session.
+	 */
+	location?: string
 }
 
 export type ModelSource = 'trigger' | 'session' | 'agent' | 'tier' | 'workspace'
@@ -860,6 +877,111 @@ function buildCustomLlmEnv(
 	return env
 }
 
+/** A laptop model a session named, and who named it. */
+interface NamedDeviceModel {
+	entry: CatalogModel
+	source: ModelSource
+}
+
+/**
+ * The laptop model this session names, or undefined. Same order as every other model choice:
+ * the model a resumed session started on, then the session start or trigger, then the agent's own
+ * setting. A session that names none (or a Claude model) never goes near the laptop.
+ */
+export function findNamedDeviceModel(
+	pinned: PinnedModel | null | undefined,
+	requested: RequestedModel | null | undefined,
+	agentModel: string | null | undefined,
+): NamedDeviceModel | undefined {
+	const candidates: { id: string | null | undefined; source: ModelSource }[] = [
+		{ id: pinned?.model, source: pinned?.source ?? 'agent' },
+		{ id: requested?.model, source: requested?.source ?? 'session' },
+		{ id: agentModel, source: 'agent' },
+	]
+	// The first model named decides. A resumed session pinned to Claude stays on Claude.
+	const first = candidates.find((c) => c.id?.trim())
+	const entry = deviceModel(first?.id?.trim())
+	return first && entry ? { entry, source: first.source } : undefined
+}
+
+async function resolveDeviceRoute(params: {
+	namedDevice: NamedDeviceModel
+	actorId: string
+	wsSettings: WorkspaceSettings
+	holdsSendOrCredential: boolean
+	probe: (baseUrl: string, apiKey: string) => Promise<boolean>
+}): Promise<LlmRoutingResult> {
+	const { namedDevice, actorId, wsSettings } = params
+	const custom = wsSettings.custom_llm
+	const baseUrl = custom?.base_url?.trim()
+	const storedKey = custom?.api_key?.trim()
+	if (!custom?.enabled || !baseUrl || !storedKey || !custom.device?.only_when_named) {
+		throw new DeviceRouteRefusedError(
+			'device_not_set_up',
+			`Session named ${namedDevice.entry.id} but the workspace custom endpoint is not complete or not set to serve only sessions that ask by name`,
+		)
+	}
+	// The allow list is checked before anything is read or sent to the laptop.
+	if (!onDeviceAllowList(custom.device, actorId)) {
+		throw new DeviceRouteRefusedError(
+			'device_not_allowed',
+			`Agent ${actorId} is not on the laptop allow list`,
+		)
+	}
+	if (params.holdsSendOrCredential) {
+		throw new DeviceRouteRefusedError(
+			'device_not_allowed',
+			`Agent ${actorId} holds a send-capable integration or a saved credential`,
+		)
+	}
+	const apiKey = openSecret(storedKey, 'custom_llm.api_key').trim()
+	if (!(await params.probe(baseUrl, apiKey))) {
+		throw new DeviceRouteRefusedError(
+			'device_unreachable',
+			`No answer from the laptop endpoint within ${DEVICE_REACHABILITY_TIMEOUT_MS} ms`,
+		)
+	}
+	const { entry } = namedDevice
+	const env: Record<string, string> = {
+		ANTHROPIC_BASE_URL: baseUrl,
+		ANTHROPIC_AUTH_TOKEN: apiKey,
+		ANTHROPIC_API_KEY: '',
+		ANTHROPIC_MODEL: withContextWindow(entry.id),
+		ANTHROPIC_SMALL_FAST_MODEL: entry.smallFastModel,
+		// Claude Code turns its own tool search off behind a non-Anthropic address and a 64k window
+		// cannot hold the whole tool list, so device sessions always use the on-demand loader.
+		MASKIN_TOOL_LOADER: '1',
+		// A short list stays visible with its full definition, so a small model never has to
+		// load the tool it needs for the simplest job: a reply.
+		MASKIN_TOOL_PIN: DEVICE_PINNED_TOOLS.join(','),
+		// The proxy that carries the loader also ends a session whose laptop is gone, and counts
+		// fake tool calls and repeated calls (docker/agent-base/strip-images-proxy.js).
+		MASKIN_DEVICE_ROUTE: '1',
+		MASKIN_DEVICE_SILENCE_MS: String(DEVICE_SILENCE_LIMIT_MS),
+		MASKIN_DEVICE_REPEAT_LIMIT: String(DEVICE_REPEATED_CALL_LIMIT),
+		// A model nobody has shown can read images gets a note in place of each one.
+		MASKIN_STRIP_IMAGES: '1',
+		// Claude Code's own limits are lifted above the proxy's silence limit, so a slow local
+		// reply is judged by the proxy and never cut by the CLI first.
+		API_TIMEOUT_MS: '600000',
+		CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS: '600000',
+	}
+	// Claude Code compacts at the window it is told. Without it, it assumes 200k for a model id it
+	// does not know, far above the 64k the laptop server holds. CLAUDE_CODE_MAX_CONTEXT_TOKENS is
+	// the setting that does it (tried against Claude Code 2.1.322: with 65536 a conversation
+	// reporting 70k tokens is compacted, one reporting 30k is not). CLAUDE_CODE_AUTO_COMPACT_WINDOW
+	// is not used: that version treats anything under 100k as 100k.
+	if (entry.contextWindow) env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(entry.contextWindow)
+	if (entry.thinkingOff) env.MAX_THINKING_TOKENS = '0'
+	return {
+		route: LLM_ROUTE_CUSTOM,
+		envVars: env,
+		modelName: entry.id,
+		modelSource: namedDevice.source,
+		location: entry.location,
+	}
+}
+
 interface ResolvedModel {
 	model: string
 	source: ModelSource
@@ -1134,6 +1256,14 @@ export async function resolveLlmRoute(params: {
 	 * the run's route may have no credit. Has no effect when no subscription is connected.
 	 */
 	subscriptionOnly?: boolean
+	/**
+	 * Whether the agent holds a send-capable integration or a saved credential (see
+	 * agentHoldsSendOrCredential). Read only when the session names a laptop model. Left out, it
+	 * counts as true: a caller that did not look refuses the laptop route, it never allows it.
+	 */
+	agentHoldsSendOrCredential?: boolean
+	/** Overrides the laptop reachability check. Tests only. */
+	deviceProbe?: (baseUrl: string, apiKey: string) => Promise<boolean>
 }): Promise<LlmRoutingResult | null> {
 	const {
 		db,
@@ -1194,6 +1324,19 @@ export async function resolveLlmRoute(params: {
 	}
 
 	if (enterprise) {
+		// The laptop route. Ahead of the subscription, but only for a session that names a
+		// laptop model; it either returns, or throws and the session fails. Never a fall through.
+		const namedDevice = findNamedDeviceModel(pinned, requested, agent.model)
+		if (namedDevice) {
+			return resolveDeviceRoute({
+				namedDevice,
+				actorId,
+				wsSettings,
+				holdsSendOrCredential: params.agentHoldsSendOrCredential ?? true,
+				probe: params.deviceProbe ?? probeDeviceEndpoint,
+			})
+		}
+
 		// 2. Claude OAuth subscription — checked first among BYO routes so a
 		//    connected Pro/Max subscription is always preferred over custom endpoints
 		//    and never consumes maskin plan tokens. Primary→backup failover kicks in
@@ -1315,11 +1458,15 @@ export async function resolveLlmRoute(params: {
 		// route would quietly run the session on credentials the workspace did
 		// not choose, on a different bill.
 		try {
-			// 3. Workspace custom_llm
-			const customEnv = buildCustomLlmEnv(
-				wsSettings.custom_llm,
-				isFlagEnabledForWorkspace(workspaceId, FLAGS.CUSTOM_LLM_TOOL_LOADER),
-			)
+			// 3. Workspace custom_llm. With "only when asked by name" on it serves no ordinary
+			//    session (the laptop route above is its only way in), so a dry subscription
+			//    never sends a session to a person's machine.
+			const customEnv = customEndpointServesAllSessions(wsSettings.custom_llm)
+				? buildCustomLlmEnv(
+						wsSettings.custom_llm,
+						isFlagEnabledForWorkspace(workspaceId, FLAGS.CUSTOM_LLM_TOOL_LOADER),
+					)
+				: null
 			if (customEnv) {
 				return {
 					route: LLM_ROUTE_CUSTOM,
@@ -1561,6 +1708,38 @@ export class SubscriptionStillLimitedError extends LlmCredentialsUnavailableErro
 }
 
 /**
+ * Raised when a session names the laptop model and cannot have it. The session fails with the
+ * reason on the record and is never moved to another route.
+ */
+export class DeviceRouteRefusedError extends LlmCredentialsUnavailableError {
+	readonly deviceReason: 'device_unreachable' | 'device_not_allowed' | 'device_not_set_up'
+
+	constructor(
+		reason: 'device_unreachable' | 'device_not_allowed' | 'device_not_set_up',
+		detail: string,
+	) {
+		super(detail, false)
+		this.name = 'DeviceRouteRefusedError'
+		this.deviceReason = reason
+	}
+
+	toFailureReason(): SessionResultFailureReason {
+		if (this.deviceReason === 'device_not_set_up') {
+			return {
+				provider: 'maskin',
+				reason_code: 'unclassified',
+				human_message:
+					"This session asked for a model on a laptop, but this workspace's custom endpoint is not set up for it (it must be complete and set to serve only sessions that ask by name). The session was not started and was not moved to Claude.",
+				http_status: null,
+				reset_at: null,
+				verbatim_output: this.detail,
+			}
+		}
+		return deviceFailureReason(this.deviceReason, this.detail)
+	}
+}
+
+/**
  * Wall-clock ceiling for the whole `resolveLlmRoute` call at session launch.
  * The 15s fetch timeout (`CLAUDE_CREDENTIAL_TIMEOUT_MS`) only covers sockets;
  * a stuck database step (pool wait, a held row lock on `workspaces`) is not
@@ -1717,8 +1896,8 @@ export function preflightLlmCredentials(params: {
 		// 3. Workspace custom_llm (same completeness bar as buildCustomLlmEnv).
 		const custom = wsSettings.custom_llm
 		if (
-			custom?.enabled &&
-			custom.base_url?.trim() &&
+			customEndpointServesAllSessions(custom) &&
+			custom?.base_url?.trim() &&
 			custom.api_key?.trim() &&
 			custom.model?.trim()
 		) {
@@ -1823,8 +2002,8 @@ export function resolveChatCredentials(params: {
 	try {
 		const custom = wsSettings.custom_llm
 		if (
-			custom?.enabled &&
-			custom.base_url?.trim() &&
+			customEndpointServesAllSessions(custom) &&
+			custom?.base_url?.trim() &&
 			custom.api_key?.trim() &&
 			custom.model?.trim()
 		) {

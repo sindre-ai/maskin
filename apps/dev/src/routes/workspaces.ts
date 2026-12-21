@@ -26,6 +26,7 @@ import { and, count, eq, inArray } from 'drizzle-orm'
 import { isPayingWorkspace } from '../lib/analytics/paying-workspace'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isInternalWorkspace, isTeamActor } from '../lib/analytics/team-member'
+import { allowListRefusal } from '../lib/device-route'
 import { isEnterprise, isEnterpriseActor } from '../lib/enterprise'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
@@ -684,6 +685,29 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 			sealedPatch.custom_llm && !('api_key' in sealedPatch.custom_llm) && storedCustomKey
 		if (keptCustomKey) {
 			merged.custom_llm = { ...sealedPatch.custom_llm, api_key: storedCustomKey }
+		}
+
+		// The laptop route's allow list. A save that leaves out `device` (the keys form does not
+		// know it) keeps the stored one, and an agent newly added to the list must be an agent of
+		// this workspace that holds no send-capable integration and no saved credential. Ids already
+		// on the list are not re-judged here: the session start checks them again every time.
+		if (sealedPatch.custom_llm) {
+			const storedDevice = (
+				existingSettings.custom_llm as { device?: { allowed_agent_ids?: string[] } } | undefined
+			)?.device
+			if (!('device' in sealedPatch.custom_llm) && storedDevice) {
+				merged.custom_llm = {
+					...((merged.custom_llm ?? sealedPatch.custom_llm) as Record<string, unknown>),
+					device: storedDevice,
+				}
+			}
+			const nextIds = sealedPatch.custom_llm.device?.allowed_agent_ids ?? []
+			const storedIds = new Set(storedDevice?.allowed_agent_ids ?? [])
+			for (const agentId of new Set(nextIds)) {
+				if (storedIds.has(agentId)) continue
+				const refusal = await allowListRefusal(db, id, agentId)
+				if (refusal) return c.json(createApiError('BAD_REQUEST', refusal), 400)
+			}
 		}
 
 		// BYO-LLM ↔ paid plan mutex: if the PATCH is adding a BYO Anthropic
