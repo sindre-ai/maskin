@@ -226,7 +226,7 @@ export interface AgentLlmConfig {
 	model?: string | null
 }
 
-/**
+/*
  * Which models get image blocks swapped for a text note by the strip-images
  * proxy in the agent container is decided by the model's catalog profile
  * (textOnly in model-catalog.ts): a new text-only model is a catalog change.
@@ -1009,12 +1009,16 @@ function buildMaskinPlanEnv(
 	}
 	// Effort and thinking are tuned per model (see the DeepSeek entry in
 	// model-catalog.ts): an entry that sets neither leaves the CLI default.
-	if (entry.effort) env.MASKIN_CLAUDE_EFFORT = entry.effort
-	if (entry.thinkingOff) env.MAX_THINKING_TOKENS = '0'
+	const effort = effortFor(entry)
+	if (effort) env.MASKIN_CLAUDE_EFFORT = effort
+	if (thinkingOffFor(entry)) env.MAX_THINKING_TOKENS = '0'
 	// Decided on the main model only: the small-fast model can differ, and the
-	// proxy strips for the whole session either way.
-	const textOnly = fallback.textOnlyModels ?? DEFAULT_TEXT_ONLY_MODEL_PATTERNS
-	if (textOnly.some((pattern) => model.toLowerCase().includes(pattern))) {
+	// proxy strips for the whole session either way. MASKIN_TEXT_ONLY_MODELS wins
+	// when set; otherwise the model's profile says.
+	const stripImages = fallback.textOnlyModels
+		? fallback.textOnlyModels.some((pattern) => model.toLowerCase().includes(pattern))
+		: profileForModelId(model)?.textOnly === true
+	if (stripImages) {
 		env.MASKIN_STRIP_IMAGES = '1'
 	}
 	// The Claude CLI builds its own request body, so the agent-container proxy
