@@ -34,6 +34,10 @@ The exit code is 0 when the bar holds and 1 otherwise. `--only`, `--runs` and `-
 
 Replays go to whatever host serves the model. They hold our own people's and agents' work only: no customer personal data and no customer quotes. A test checks that no replay holds an email address. When you add a replay, read the recorded results and scrub or swap anything about a customer.
 
+## Tests
+
+`node --test scripts/model-replay/model-replay.test.mjs` (the tests that start the Claude CLI skip themselves without it). CI does not run them yet: workflow files are protected paths, so a person adds the step after the register-oauth-client one in `.github/workflows/ci.yml`.
+
 ## Strong-model reference
 
 `--base-url claude` runs the same replays on the Claude CLI's own login. Use it to confirm that a new replay's `expect` is what the strong model does, and run it more than once.

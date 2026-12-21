@@ -195,11 +195,6 @@ jobs:
       - name: App Review submit script tests
         run: node --test .github/scripts/asc-submit-review.test.mjs
 
-      # Model replay command: plain node:test. The tests that start the Claude CLI skip themselves
-      # when it is not installed on the runner.
-      - name: Model replay script tests
-        run: node --test scripts/model-replay/model-replay.test.mjs
-
   integration-tests:
     # lint-typecheck is a gate here and on unit-tests and verify-e2e: when it fails they are
     # skipped, so a red lint run reports in about a minute instead of 16 to 22. Their required
