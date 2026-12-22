@@ -20,7 +20,6 @@ import type { Database } from '@maskin/db'
 import { actors, agentGrants, integrations, workspaceMembers } from '@maskin/db/schema'
 import type { FailureReasonCode, SessionResultFailureReason } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
-import { effectiveAccess } from './integrations/agent-access'
 import { MASKIN_MCP_SERVER_KEY } from './mcp-session-header'
 import type { WorkspaceSettings } from './types'
 
@@ -182,6 +181,10 @@ export async function agentHoldsSendOrCredential(
 	workspaceId: string,
 	agentId: string,
 ): Promise<boolean> {
+	// Loaded here and not at the top of the file: this file is reached from llm-routing, which the
+	// integration test setup imports, and a top-level import would load agent-access (and its
+	// session-flow import) before a test file's own mock of session-flow could apply.
+	const { effectiveAccess } = await import('./integrations/agent-access')
 	const rows = await db
 		.select({
 			providerMode: integrations.providerMode,
