@@ -184,6 +184,52 @@ describe('settleDraftsAlreadySent', () => {
 		expect(recordSendOutcome).not.toHaveBeenCalled()
 	})
 
+	it('does not mark a draft sent when its lookup ends after the timeout', async () => {
+		vi.useFakeTimers()
+		try {
+			let finish: (m: typeof found) => void = () => {}
+			const slow = new Promise<typeof found>((resolve) => {
+				finish = resolve
+			})
+			const pending = settleDraftsAlreadySent(
+				dbWith([emailRow('d1')]),
+				{ workspaceId: 'w', actorId: 'a', decision: decision(['d1']) },
+				() => slow,
+			)
+			await vi.advanceTimersByTimeAsync(10_001)
+			expect(await pending).toEqual([])
+			// The lookup finishes after the card was let through: it must not record a send now.
+			finish(found)
+			await vi.advanceTimersByTimeAsync(10)
+			expect(recordSendOutcome).not.toHaveBeenCalled()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('still returns the drafts marked sent before the timeout', async () => {
+		vi.useFakeTimers()
+		try {
+			const rows = [
+				emailRow('d1', { metadata: { kind: 'email', to: 'a@x.io', subject: 'Sent one' } }),
+				emailRow('d2', { metadata: { kind: 'email', to: 'b@x.io', subject: 'Slow one' } }),
+			]
+			const lookup = vi.fn((_db: unknown, q: { draft: DraftEmail }) =>
+				q.draft.subject === 'Sent one' ? Promise.resolve(found) : new Promise<never>(() => {}),
+			)
+			const pending = settleDraftsAlreadySent(
+				dbWith(rows),
+				{ workspaceId: 'w', actorId: 'a', decision: decision(['d1', 'd2']) },
+				lookup as never,
+			)
+			await vi.advanceTimersByTimeAsync(10_001)
+			expect((await pending).map((s) => s.objectId)).toEqual(['d1'])
+			expect(recordSendOutcome).toHaveBeenCalledTimes(1)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
 	it('makes no query for a card with no saved draft', async () => {
 		const db = { select: vi.fn() } as never
 		const noObject = { ...decision([]), drafts: undefined, draft: { body: 'text' } } as never

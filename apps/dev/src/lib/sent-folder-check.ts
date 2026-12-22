@@ -162,6 +162,10 @@ export async function settleDraftsAlreadySent(
 ): Promise<AlreadySentDraft[]> {
 	const ids = draftObjectIds(input.decision)
 	if (ids.length === 0) return []
+	// Promise.race does not cancel the losing lookup. Once the timeout has let the card through, the
+	// lookup must not mark a draft sent any more, or the card would offer an email already delivered.
+	let abandoned = false
+	const settled: AlreadySentDraft[] = []
 	const work = async (): Promise<AlreadySentDraft[]> => {
 		const rows = await db
 			.select({
@@ -175,8 +179,8 @@ export async function settleDraftsAlreadySent(
 			})
 			.from(objects)
 			.where(and(eq(objects.workspaceId, input.workspaceId), inArray(objects.id, ids)))
-		const settled: AlreadySentDraft[] = []
 		for (const row of rows) {
+			if (abandoned) break
 			const metadata = (row.metadata ?? {}) as Record<string, unknown>
 			if (asString(metadata.kind) !== 'email') continue
 			if (CLOSED_OBJECT_STATUSES.includes(row.status ?? '')) continue
@@ -192,7 +196,7 @@ export async function settleDraftsAlreadySent(
 					createdAt: row.createdAt,
 				},
 			})
-			if (!match) continue
+			if (!match || abandoned) continue
 			const closure = await recordSendOutcome(db, {
 				workspaceId: input.workspaceId,
 				actorId: input.actorId,
@@ -215,7 +219,11 @@ export async function settleDraftsAlreadySent(
 		return await Promise.race([
 			work(),
 			new Promise<AlreadySentDraft[]>((resolve) => {
-				timer = setTimeout(() => resolve([]), CHECK_TIMEOUT_MS)
+				timer = setTimeout(() => {
+					abandoned = true
+					// Drafts already marked sent before the timeout still count: the card must not offer them.
+					resolve([...settled])
+				}, CHECK_TIMEOUT_MS)
 			}),
 		])
 	} catch (err) {
