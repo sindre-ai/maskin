@@ -25,11 +25,25 @@ export type WorkLeftKind =
 	| 'permission_question'
 	| 'offer_more'
 	| 'nothing_scheduled'
+	// Stage 2: not a phrase. The chat registered an end state and the real state is short of it.
+	| 'end_state_unmet'
+
+/** What the end-of-turn check read when a registered end state was not reached. */
+export interface EndStateReading {
+	/** The Gmail address whose inbox was counted. */
+	account: string
+	/** Threads in the inbox now. */
+	count: number
+	/** The count that means done. */
+	target: number
+}
 
 export interface WorkLeftMatch {
 	kind: WorkLeftKind
 	/** True when the phrase is a courtesy that only counts if the turn ran a tool. */
 	needsToolCalls: boolean
+	/** Set only for `end_state_unmet`. */
+	endState?: EndStateReading
 }
 
 /** Only the end of the reply is read: a closing line is what leaves work undone. */
@@ -140,6 +154,7 @@ const SEND_BACK_REASON: Record<WorkLeftKind, string> = {
 		"you asked permission for a step that sends nothing in anyone's name, spends nothing and deletes nothing",
 	offer_more: 'you closed by offering more work instead of doing the next piece of it',
 	nothing_scheduled: 'you said nothing is started or scheduled, and left it there',
+	end_state_unmet: 'the result you were asked for is not reached',
 }
 
 /**
@@ -148,4 +163,20 @@ const SEND_BACK_REASON: Record<WorkLeftKind, string> = {
  */
 export function buildSendBackNudge(kind: WorkLeftKind): string {
 	return `[system correction] Your last reply ended with work you could still do: ${SEND_BACK_REASON[kind]}. Do that work now, with your tools, instead of announcing it or asking. Only stop to ask a person when the step sends something in their name, spends money, deletes something, or needs information only they have. If you are really waiting on something, say what you are waiting on and set a wake-up for it before you end. End with what you did, in prose, for the human.`
+}
+
+/**
+ * The correction for a registered end state that is not reached. Names the real count, so the
+ * model works from the number and not from its own sense of having done enough. A question card
+ * is not an exit here; the honest exit is a named list of what could not be done and why.
+ */
+export function buildEndStateNudge(endState: EndStateReading): string {
+	const { account, count, target } = endState
+	const goal = target === 0 ? 'zero' : `${target} ${target === 1 ? 'thread' : 'threads'} or fewer`
+	return `[system correction] You ended the turn, but the result you were asked for is not reached: the inbox of ${account} holds ${count} ${count === 1 ? 'thread' : 'threads'} and the goal is ${goal}. A question card about how far to go does not end this. Keep working with your tools until the count is at the goal. If some threads cannot be archived, end by naming each one and why it was left. Only stop to ask a person when a step sends something in their name, spends money, deletes something, or needs information only they have. End with what you did, in prose, for the human.`
+}
+
+/** The correction to write for a match: the end-state one names the count, the others name the habit. */
+export function buildNudge(match: WorkLeftMatch): string {
+	return match.endState ? buildEndStateNudge(match.endState) : buildSendBackNudge(match.kind)
 }

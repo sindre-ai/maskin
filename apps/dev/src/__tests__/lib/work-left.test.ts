@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildSendBackNudge, detectWorkLeft } from '../../lib/work-left'
+import {
+	buildEndStateNudge,
+	buildNudge,
+	buildSendBackNudge,
+	detectWorkLeft,
+} from '../../lib/work-left'
 
 describe('detectWorkLeft', () => {
 	describe('endings that are sent back', () => {
@@ -145,5 +150,39 @@ describe('buildSendBackNudge', () => {
 			['next_step_announced', 'permission_question', 'offer_more', 'nothing_scheduled'] as const
 		).map(buildSendBackNudge)
 		expect(new Set(reasons).size).toBe(4)
+	})
+})
+
+describe('buildEndStateNudge', () => {
+	const reading = { account: 'me@example.com', count: 90, target: 0 }
+
+	it('names the account, the real count and the goal, and is addressed to the model', () => {
+		const text = buildEndStateNudge(reading)
+		expect(text.startsWith('[system correction]')).toBe(true)
+		expect(text).toContain('me@example.com')
+		expect(text).toContain('holds 90 threads')
+		expect(text).toContain('goal is zero')
+	})
+
+	it('says a question card is not the way out, and gives the honest exit', () => {
+		const text = buildEndStateNudge(reading)
+		expect(text).toContain('question card')
+		expect(text).toContain('naming each one and why')
+		expect(text).toContain('sends something in their name, spends money, deletes')
+	})
+
+	it('words a non-zero goal and a single thread', () => {
+		const text = buildEndStateNudge({ account: 'me@example.com', count: 1, target: 10 })
+		expect(text).toContain('holds 1 thread ')
+		expect(text).toContain('goal is 10 threads or fewer')
+	})
+
+	it('is the correction buildNudge writes for an end-state match, and buildNudge keeps the phrase text otherwise', () => {
+		expect(buildNudge({ kind: 'end_state_unmet', needsToolCalls: false, endState: reading })).toBe(
+			buildEndStateNudge(reading),
+		)
+		expect(buildNudge({ kind: 'offer_more', needsToolCalls: true })).toBe(
+			buildSendBackNudge('offer_more'),
+		)
 	})
 })

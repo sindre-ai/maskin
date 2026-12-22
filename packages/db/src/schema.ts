@@ -1740,6 +1740,10 @@ export const conversations = pgTable(
 		// deleted chat, so it never blocks a new DM or subject chat. See migration 0180.
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),
 		deletedBy: uuid('deleted_by').references(() => actors.id, { onDelete: 'set null' }),
+		// The one end state a person asked this chat for (Gmail inbox count for one account), set by
+		// the agent at the start of a turn and read by the end-of-turn check. Null when none. The
+		// shape is EndStateCheck in lib/end-state-check.ts. See migration 0201.
+		endStateCheck: jsonb('end_state_check'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 	},

@@ -2688,6 +2688,21 @@ export const tools = {
 			remove_labels: z.array(z.string()).max(20).optional().describe('"UNREAD" marks it read.'),
 		}),
 	},
+	register_end_state: {
+		description:
+			'Call first when a person asks for a result you can count ("inbox zero", "clean up my inbox"). Pass the Gmail account and a target count (0 for zero). When each of your turns ends the platform reads the real inbox count and sends the turn back with it while it is above target, even after a question card. Keep working until it is reached, or end by naming each thread you could not archive and why. One per chat; a new call replaces it. Needs Gmail Read access. Archives nothing.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			account: z.string().min(3).describe('Gmail address to count.'),
+			target: z
+				.number()
+				.int()
+				.min(0)
+				.max(100000)
+				.optional()
+				.describe('Count that means done. Default 0.'),
+		}),
+	},
 	google_calendar_list_calendars: {
 		description:
 			"List the connected Google account's calendars through the normal Google Calendar API (works when the hosted Calendar tools refuse the sign-in). Needs Read access. Returns calendar_id, summary, primary, access_role, time_zone and next_page_token. Read only. Use a calendar_id with google_calendar_list_events.",
