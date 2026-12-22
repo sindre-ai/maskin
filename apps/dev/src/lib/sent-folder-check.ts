@@ -180,6 +180,8 @@ export async function settleDraftsAlreadySent(
 			const metadata = (row.metadata ?? {}) as Record<string, unknown>
 			if (asString(metadata.kind) !== 'email') continue
 			if (CLOSED_OBJECT_STATUSES.includes(row.status ?? '')) continue
+			// Without a written time the send time cannot be compared, so it is not guessed.
+			if (!row.createdAt) continue
 			const match = await lookup(db, {
 				workspaceId: input.workspaceId,
 				actorId: input.actorId,
