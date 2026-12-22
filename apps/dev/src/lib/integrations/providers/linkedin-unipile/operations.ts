@@ -1362,7 +1362,7 @@ async function threadCounterpartUrn(
 			.messages.filter((m) => !m.from_me && m.sender_urn)
 			.map((m) => m.sender_urn),
 	)
-	return others.size === 1 ? [...others][0] : null
+	return others.size === 1 ? ([...others][0] ?? null) : null
 }
 
 export async function sendLinkedInMessage(
