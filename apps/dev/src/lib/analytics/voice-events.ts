@@ -24,6 +24,7 @@ export type VoiceSessionDeniedReason =
 	| 'concurrent_active'
 	| 'rate_limited'
 	| 'mic_denied'
+	| 'eu_only'
 
 /** Where in the offer route a call failed. */
 export type VoiceSessionFailedStage = 'setup' | 'vendor_connect' | 'vendor_quota'

@@ -218,4 +218,44 @@ test.describe('LLM API keys — settings screen', () => {
 			})
 			.toMatchObject({ custom_llm: { model: 'model-b' } })
 	})
+	test('a saved EU-only setting shows its status and the Bedrock fields at every ship-gate viewport', async ({
+		page,
+		account,
+	}) => {
+		await grantEnterprise(account.apiKey, account.workspaceId)
+		const seeded = await fetch(`${BASE}/api/workspaces/${account.workspaceId}`, {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${account.apiKey}` },
+			body: JSON.stringify({
+				settings: {
+					custom_llm: {
+						enabled: true,
+						eu_only: true,
+						aws_region: 'eu-west-3',
+						api_key: 'fake-e2e-bedrock-token-5555',
+						model: 'eu.anthropic.claude-sonnet-4-5-20250929-v1:0',
+					},
+				},
+			}),
+		})
+		expect(seeded.ok).toBe(true)
+
+		for (const viewport of SHIP_GATE_VIEWPORTS) {
+			await page.setViewportSize({ width: viewport.width, height: viewport.height })
+			await page.goto(`/${account.workspaceId}/settings/keys`)
+			// A saved EU-only setting shows its toggle whether or not the feature flag is on.
+			const status = page.getByTestId('eu-only-status')
+			await expect(status).toBeVisible({ timeout: 30_000 })
+			await expect(status).toContainText('eu-west-3')
+			await expect(status).toContainText('model calls only')
+			await expect(page.getByLabel('EU-only model calls')).toBeVisible()
+			await expect(page.getByLabel('AWS region')).toHaveValue('eu-west-3')
+			await expect(page.getByTestId('custom-llm-key-saved')).toContainText('ends in 5555')
+		}
+
+		// The token is write-only, like every other saved key.
+		const row = await workspaceRow(account.apiKey, account.workspaceId)
+		expect(JSON.stringify(row)).not.toContain('fake-e2e-bedrock-token-5555')
+		expect(row.settings).toMatchObject({ custom_llm: { eu_only: true, aws_region: 'eu-west-3' } })
+	})
 })

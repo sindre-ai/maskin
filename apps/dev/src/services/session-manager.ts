@@ -114,6 +114,7 @@ import {
 } from '../lib/credit-classifier'
 import { readEmptyTurnFallbackModel } from '../lib/empty-turn-fallback'
 import { isEnterprise } from '../lib/enterprise'
+import { EU_ONLY_RESERVED_ENV_KEYS, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent, writeSpawnedEdge } from '../lib/events/record-event'
 import { frontendBaseUrl } from '../lib/file-urls'
 import { buildAgentGitIdentity } from '../lib/git-identity'
@@ -1096,7 +1097,8 @@ export class SessionManager extends EventEmitter {
 		const enterprise = ws ? isEnterprise(ws) : false
 		const hasByoCredentials =
 			enterprise &&
-			((wsSettings.custom_llm?.enabled && !!wsSettings.custom_llm?.base_url) ||
+			((wsSettings.custom_llm?.enabled &&
+				(!!wsSettings.custom_llm?.base_url || isEuOnlyLlm(wsSettings))) ||
 				!!wsSettings.llm_keys?.anthropic ||
 				!!(await getValidOAuthToken(this.db, workspaceId).catch(() => null)))
 		if (!hasByoCredentials) {
@@ -3368,6 +3370,21 @@ ${cont.continues_prompt}
 		const wsLlmKeys = wsSettings.llm_keys ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
 
+		// EU-only covers model calls made by Claude Code in Bedrock mode. Codex and custom-command
+		// agents call their own provider, so they cannot run under it.
+		const euOnly = isEuOnlyLlm(wsSettings)
+		const sessionRuntime = (sessionConfig.runtime as string | undefined) ?? 'claude-code'
+		if (euOnly && sessionRuntime !== 'claude-code') {
+			throw new LlmCredentialsUnavailableError(
+				`EU-only model calls are on, and this agent runs the '${sessionRuntime}' runtime, which cannot run EU-only.`,
+				false,
+				{
+					workspaceName: ws?.name,
+					humanMessage: `This session could not start because EU-only model calls are switched on for this workspace and this agent uses the "${sessionRuntime}" runtime. Set the agent to Claude Code, or switch EU-only off in Settings → Keys.`,
+				},
+			)
+		}
+
 		let routeTaken: LlmRoute | null = null
 		let oauthSlotTaken: string | undefined
 		let oauthExpiresAtTaken: number | undefined
@@ -3477,7 +3494,8 @@ ${cont.continues_prompt}
 		// Non-anthropic agent override (OpenAI native via OPENAI_API_KEY) and the
 		// workspace-level OpenAI key are both BYO credentials, gated the same as
 		// the anthropic-side routes in resolveLlmRoute above.
-		if (enterprise) {
+		// Never under EU-only: the OpenAI key would give the container a second, non-EU route.
+		if (enterprise && !euOnly) {
 			if (llmConfig.api_key && agent.llmProvider === 'openai') {
 				envVars.OPENAI_API_KEY = llmConfig.api_key as string
 			}
@@ -4144,6 +4162,11 @@ ${cont.continues_prompt}
 			'CLAUDE_OAUTH_SCOPES',
 			'CLAUDE_OAUTH_SUBSCRIPTION_TYPE',
 		])
+		// EU-only: the Bedrock wiring is the launcher's. A user value could point the CLI at another
+		// region or endpoint, or switch it back to a non-EU route.
+		if (euOnly) {
+			for (const key of EU_ONLY_RESERVED_ENV_KEYS) RESERVED_ENV_KEYS.add(key)
+		}
 		// Only reserve GITHUB_TOKEN when we actually injected one; otherwise a
 		// user-supplied PAT (no GitHub integration configured) must pass through.
 		if (primaryGithubToken) {

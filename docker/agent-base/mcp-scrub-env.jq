@@ -22,7 +22,7 @@
 def credential_names:
 	$ENV
 	| keys
-	| map(select(test("^(MASKIN_API_KEY|MASKIN_API_URL|MASKIN_WORKSPACE_ID|GITHUB_TOKEN(_[A-Z0-9_]+)?)$")));
+	| map(select(test("^(MASKIN_API_KEY|MASKIN_API_URL|MASKIN_WORKSPACE_ID|AWS_BEARER_TOKEN_BEDROCK|GITHUB_TOKEN(_[A-Z0-9_]+)?)$")));
 
 def is_stdio:
 	type == "object" and ((.command // null) | type) == "string" and (.url // null) == null;

@@ -28,6 +28,7 @@ import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isInternalWorkspace, isTeamActor } from '../lib/analytics/team-member'
 import { isEnterprise, isEnterpriseActor } from '../lib/enterprise'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { euOnlyConfigProblem, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent } from '../lib/events/record-event'
 import {
 	billingAfterByoTransition,
@@ -684,6 +685,28 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 			sealedPatch.custom_llm && !('api_key' in sealedPatch.custom_llm) && storedCustomKey
 		if (keptCustomKey) {
 			merged.custom_llm = { ...sealedPatch.custom_llm, api_key: storedCustomKey }
+		}
+
+		// EU-only model calls: saved only complete (a half-filled setting would stop every session
+		// of the workspace), and only by a workspace that brings its own credentials.
+		const mergedCustom = merged.custom_llm as SettingsPatch['custom_llm']
+		if (sealedPatch.custom_llm && isEuOnlyLlm({ custom_llm: mergedCustom })) {
+			if (!isEnterprise(existing)) {
+				return c.json(
+					createApiError(
+						'FORBIDDEN',
+						'This workspace is on the Maskin-provided LLM plan and cannot turn on EU-only model calls',
+					),
+					403,
+				)
+			}
+			const problem = euOnlyConfigProblem(mergedCustom)
+			if (problem) {
+				return c.json(
+					createApiError('BAD_REQUEST', `EU-only model calls cannot be saved: ${problem}`),
+					400,
+				)
+			}
 		}
 
 		// BYO-LLM ↔ paid plan mutex: if the PATCH is adding a BYO Anthropic
