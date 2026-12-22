@@ -204,6 +204,13 @@ export const workspaceSettingsSchema = z.object({
 			api_key: z.string().nullable().optional(),
 			model: z.string().nullable().optional(),
 			small_fast_model: z.string().nullable().optional(),
+			// EU-only model calls. When true (and `enabled`), the endpoint above is not used:
+			// every session runs Claude Code in AWS Bedrock mode with `api_key` as the Bedrock
+			// token, `aws_region` (default eu-central-1) and `model` / `small_fast_model` as EU
+			// inference profile ids (eu.anthropic...). No other route is tried, chat-side calls,
+			// OpenAI agents and voice are refused. See apps/dev/src/lib/eu-only-llm.ts.
+			eu_only: z.boolean().optional(),
+			aws_region: z.string().nullable().optional(),
 		})
 		.optional(),
 	// Maskin-funded LLM subscription. When `plan` is `starter`, `standard`, `pro`, `team` or `ultra` the

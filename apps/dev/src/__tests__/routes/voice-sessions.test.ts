@@ -8,11 +8,17 @@ vi.mock('../../lib/analytics/voice-events', async (importOriginal) => ({
 	captureVoiceSessionFailed: vi.fn(async () => {}),
 }))
 
+vi.mock('../../lib/analytics/eu-only-events', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/analytics/eu-only-events')>()),
+	trackEuOnlyCallRefused: vi.fn(),
+}))
+
 // Import the route module lazily so it picks up the env `beforeEach` set.
 const { default: voiceSessionsRoutes, setVoiceInvokeToolFactory } = await import(
 	'../../routes/voice-sessions'
 )
 const { captureVoiceSessionFailed } = await import('../../lib/analytics/voice-events')
+const { trackEuOnlyCallRefused } = await import('../../lib/analytics/eu-only-events')
 const { setCreateRealtimeCallFn, setOpenRealtimeSocketFn } = await import(
 	'../../services/voice-realtime-call'
 )
@@ -97,6 +103,48 @@ describe('POST /api/voice-sessions', () => {
 		expect(res.status).toBe(400)
 		const body = (await res.json()) as { error: { code: string } }
 		expect(body.error.code).toBe('BAD_REQUEST')
+	})
+
+	it('403s and reserves nothing when the workspace has EU-only model calls on', async () => {
+		const { app, mockResults, calls } = createTestApp(
+			voiceSessionsRoutes,
+			'/api/voice-sessions',
+			HUMAN,
+		)
+		mockResults.selectQueue = [
+			[membershipRow()],
+			[{ role: 'member' }], // writer-role check
+			[agentRow()],
+			[{ settings: { custom_llm: { enabled: true, eu_only: true } } }], // workspace settings
+		]
+		const res = await app.request(
+			jsonRequest('POST', '/api/voice-sessions', { agent_actor_id: AGENT }),
+		)
+		expect(res.status).toBe(403)
+		const body = (await res.json()) as { error: { code: string; message: string } }
+		expect(body.error.code).toBe('FORBIDDEN')
+		expect(body.error.message).toContain('EU-only')
+		expect(calls.inserts).toHaveLength(0)
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledWith({
+			workspaceId: WORKSPACE,
+			surface: 'voice',
+			reason: 'no_eu_route',
+		})
+	})
+
+	it('still reserves a call when EU-only is saved but switched off', async () => {
+		const { app, mockResults } = createTestApp(voiceSessionsRoutes, '/api/voice-sessions', HUMAN)
+		mockResults.selectQueue = [
+			[membershipRow()],
+			[{ role: 'member' }],
+			[agentRow()],
+			[{ settings: { custom_llm: { enabled: false, eu_only: true } } }],
+		]
+		mockResults.insert = [{ id: '11111111-1111-4111-8111-111111111111' }]
+		const res = await app.request(
+			jsonRequest('POST', '/api/voice-sessions', { agent_actor_id: AGENT }),
+		)
+		expect(res.status).toBe(201)
 	})
 
 	it('409s on the unique-index violation when the caller already has a live session', async () => {
@@ -275,6 +323,36 @@ describe('POST /api/voice-sessions/:id/offer', () => {
 		mockResults.update = [] // the claim UPDATE matched no row
 		expect((await post(app)).status).toBe(409)
 		expect(createCall).not.toHaveBeenCalled()
+	})
+
+	it('403s, frees the slot and never calls the vendor when EU-only was switched on after the reservation', async () => {
+		const createCall = vi.fn()
+		setCreateRealtimeCallFn(createCall)
+		const { app, mockResults, calls } = createTestApp(
+			voiceSessionsRoutes,
+			'/api/voice-sessions',
+			HUMAN,
+		)
+		mockResults.selectQueue = [
+			[sessionRow()],
+			[memberRow()],
+			[offerAgent()],
+			[], // agentSkills
+			[], // caller
+			[{ name: 'Acme', settings: { custom_llm: { enabled: true, eu_only: true } } }],
+		]
+		mockResults.update = [{ id: SESSION }]
+
+		const res = await post(app)
+		expect(res.status).toBe(403)
+		const body = (await res.json()) as { error: { code: string } }
+		expect(body.error.code).toBe('FORBIDDEN')
+		expect(createCall).not.toHaveBeenCalled()
+		expect(calls.inserts).toHaveLength(0)
+		expect(calls.updates).toContainEqual(expect.objectContaining({ status: 'errored' }))
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledWith(
+			expect.objectContaining({ surface: 'voice', reason: 'no_eu_route' }),
+		)
 	})
 
 	it('500s and mints no key when the voice agent row is gone', async () => {

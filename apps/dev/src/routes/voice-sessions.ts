@@ -15,6 +15,7 @@ import type { VoiceToolkit } from '@maskin/mcp'
 import { resolveWebAppBaseUrl } from '@maskin/shared'
 import { and, eq, isNull } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
+import { trackEuOnlyCallRefused } from '../lib/analytics/eu-only-events'
 import {
 	type VoiceSessionFailedStage,
 	captureLiveCallStarted,
@@ -23,6 +24,7 @@ import {
 	captureVoiceSessionStarted,
 } from '../lib/analytics/voice-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { EU_ONLY_VOICE_MESSAGE, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { logger } from '../lib/logger'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { captureVoiceException } from '../lib/sentry-voice'
@@ -235,6 +237,20 @@ function reportOfferFailure(
 
 // ── Route ────────────────────────────────────────────────────────────
 
+/**
+ * True when the workspace has EU-only model calls on. Voice runs on OpenAI Realtime with an
+ * operator key, which is not an EU-only route, so a call is refused before it reserves a slot
+ * and again at the offer, in case the setting was switched on in between.
+ */
+async function workspaceIsEuOnly(db: Database, workspaceId: string): Promise<boolean> {
+	const [row] = await db
+		.select({ settings: workspaces.settings })
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.limit(1)
+	return isEuOnlyLlm((row?.settings ?? {}) as Parameters<typeof isEuOnlyLlm>[0])
+}
+
 const postVoiceSessionRoute = createRoute({
 	method: 'post',
 	path: '/',
@@ -256,6 +272,10 @@ const postVoiceSessionRoute = createRoute({
 		},
 		400: {
 			description: 'Target actor is not an agent',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'The workspace has EU-only model calls on, so voice is switched off',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 		404: {
@@ -358,6 +378,16 @@ app.openapi(postVoiceSessionRoute, async (c) => {
 		}
 	}
 
+	if (await workspaceIsEuOnly(db, workspaceId)) {
+		await captureVoiceSessionDenied(humanActorId, {
+			agent_id: agentActorId,
+			workspace_id: workspaceId,
+			reason: 'eu_only',
+		})
+		trackEuOnlyCallRefused({ workspaceId, surface: 'voice', reason: 'no_eu_route' })
+		return c.json(createApiError('FORBIDDEN', EU_ONLY_VOICE_MESSAGE), 403)
+	}
+
 	// The DB unique index on (human_actor_id) partial to status IN
 	// ('pending','active') resolves the concurrent-active race at the storage
 	// layer.
@@ -441,6 +471,10 @@ const postOfferRoute = createRoute({
 		200: {
 			description: 'SDP answer',
 			content: { 'application/json': { schema: offerResponse } },
+		},
+		403: {
+			description: 'The workspace has EU-only model calls on, so voice is switched off',
+			content: { 'application/json': { schema: errorSchema } },
 		},
 		404: {
 			description: 'Flag off, no such session for the caller, or membership lapsed',
@@ -569,10 +603,20 @@ app.openapi(postOfferRoute, async (c) => {
 	// The names the transcription is told to expect. Missing ones are skipped: the hint is
 	// never worth failing a call over.
 	const [workspace] = await db
-		.select({ name: workspaces.name })
+		.select({ name: workspaces.name, settings: workspaces.settings })
 		.from(workspaces)
 		.where(eq(workspaces.id, session.workspaceId))
 		.limit(1)
+	// Checked again here, in case EU-only was switched on between the reservation and the offer.
+	if (isEuOnlyLlm((workspace?.settings ?? {}) as Parameters<typeof isEuOnlyLlm>[0])) {
+		await releasePendingSession(db, session.id)
+		trackEuOnlyCallRefused({
+			workspaceId: session.workspaceId,
+			surface: 'voice',
+			reason: 'no_eu_route',
+		})
+		return c.json(createApiError('FORBIDDEN', EU_ONLY_VOICE_MESSAGE), 403)
+	}
 	const transcriptionNames = [caller?.name, agent.name, workspace?.name].filter(
 		(n): n is string => typeof n === 'string',
 	)
