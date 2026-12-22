@@ -374,7 +374,7 @@ async function anchorForSession(
 			.values({
 				workspaceId: input.workspaceId,
 				type: 'task',
-				title: `Approve ${input.tool.replace(/_/g, ' ')}`.slice(0, 120),
+				title: `Approve ${input.tool}`.slice(0, 120),
 				content:
 					'A rule in this workspace asks a person before this step. The card for it is in the comments. Once a person answers, the agent repeats the call or stops.',
 				status: 'backlog',
