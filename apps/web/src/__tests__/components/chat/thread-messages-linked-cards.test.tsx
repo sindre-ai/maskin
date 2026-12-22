@@ -27,6 +27,7 @@ vi.mock('@/lib/api', () => ({
 // One line of text per card the bubble draws, so the test reads which messages get one.
 vi.mock('@/components/chat/linked-object-preview', async () => ({
 	DraftNotesContext: (await import('react')).createContext(new Map()),
+	BatchedDraftIdsContext: (await import('react')).createContext(new Set<string>()),
 	renderLinkedCard: (
 		target: { kind: string; id: string },
 		_fallback: ReactNode,

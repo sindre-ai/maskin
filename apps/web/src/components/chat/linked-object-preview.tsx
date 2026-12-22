@@ -79,6 +79,9 @@ export const SKIP_DRAFT_TEXT = 'Skip: do not send this draft'
 /** What an agent asked in the same message as a draft sits in that draft's card, by draft id, provided around a message that links a draft and also asks a question. */
 export const DraftNotesContext = createContext<ReadonlyMap<string, QuestionDraftNote>>(new Map())
 
+/** Drafts a message shows in one batch card: their own card is not drawn, the link stays a link. */
+export const BatchedDraftIdsContext = createContext<ReadonlySet<string>>(new Set())
+
 interface PreviewProps {
 	workspaceId: string
 	objectId: string
@@ -1071,6 +1074,9 @@ function ObjectCardOrLink({
 	draftsAndFiles: boolean
 }) {
 	const { data: object } = useObject(objectId)
+	const batched = useContext(BatchedDraftIdsContext).has(objectId)
+	// A draft held by the message's batch card is drawn there, so here it is only its link.
+	if (batched) return after ? null : <>{fallback}</>
 	// Outside chat there is no approval card: a draft stays the link it was.
 	if (!draftsAndFiles && showsObjectCard(object, workspaceId)) return <>{fallback}</>
 	// A draft keeps today's card, and its lead-in only in a list.

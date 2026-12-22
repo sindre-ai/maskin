@@ -181,6 +181,9 @@ struct MessageRow: View {
 	/// A person approved a draft shown as a card in this message: its title and the text approved.
 	/// The thread tells the agent.
 	var onApprovedDraft: (_ title: String?, _ body: String) -> Void = { _, _ in }
+	/// A person approved several drafts of this message with one tap on its batch card. The thread tells
+	/// the agent once.
+	var onApprovedDraftBatch: (_ result: LinkedBatchResult) -> Void = { _ in }
 	/// A person already skipped the draft in this message (read from the chat), so its card says so
 	/// after a reload.
 	var draftSkipped = false
@@ -269,6 +272,27 @@ struct MessageRow: View {
 		return LinkedMessageLayout.lookupTargets(isOwn ? found.filter { $0.kind == .object } : found)
 	}
 
+	/// The objects an agent's message links, up to fifty, read for drafts. Past ten, the rest are not
+	/// looked up for ordinary cards, but a batch card holds them all.
+	private var batchTargets: [LinkedTarget] {
+		guard linked != nil, message.author == .agent, message.kind == "message", !message.isEmojiOnly,
+			LinkedConversationItems.mayLink(bodyText)
+		else { return [] }
+		let objects = LinkedTarget.extract(from: bodyText).filter { $0.kind == .object }
+		return Array(objects.prefix(LinkedDraftBatch.maxLinkedDrafts))
+	}
+
+	/// The drafts of this message that go on batch cards: two or more, in the order the message links
+	/// them. One draft keeps its own card.
+	private func batchDrafts(in targets: [LinkedTarget]) -> [LinkedBatchDraft] {
+		guard let linked else { return [] }
+		let drafts = targets.compactMap { target -> LinkedBatchDraft? in
+			guard case .draft(let object, let preview)? = linked.item(for: target) else { return nil }
+			return LinkedBatchDraft(objectID: object.id, title: object.title, preview: preview)
+		}
+		return drafts.count >= 2 ? drafts : []
+	}
+
 	/// The chat and agent behind this message, so an edit made on a card tells that agent; nil for a
 	/// person's own words.
 	private var agentChat: ObjectPatchChat? {
@@ -278,12 +302,15 @@ struct MessageRow: View {
 	/// What to draw for the text, or nil when no link in it is a card (the text then renders as it
 	/// always did, folding included). At most three cards, across every kind; an object that is a
 	/// card in an earlier message of the conversation stays a link here.
-	private func linkedLayout(for targets: [LinkedTarget]) -> (parts: [LinkedMessagePart], appended: [LinkedTarget])? {
+	private func linkedLayout(
+		for targets: [LinkedTarget], excluding batched: Set<String> = []
+	) -> (parts: [LinkedMessagePart], appended: [LinkedTarget])? {
 		guard let linked, !targets.isEmpty else { return nil }
 		let looked = Set(targets.map(\.key))
 		let ownMessage = self.isOwn
 		let isCard: (LinkedTarget) -> Bool = { target in
-			guard looked.contains(target.key), linked.showsCard(target) else { return false }
+			// A draft held by the message's batch card is drawn there; its link stays a link.
+			guard looked.contains(target.key), !batched.contains(target.key), linked.showsCard(target) else { return false }
 			// The approval card is for what an agent wrote; a draft you link is a link.
 			if ownMessage, case .draft? = linked.item(for: target) { return false }
 			return true
@@ -562,11 +589,16 @@ struct MessageRow: View {
 	private var theirs: some View {
 		// Read once per evaluation: finding the links costs a scan of the text.
 		let targets = linkedTargets
-		let layout = linkedLayout(for: targets)
+		// Two or more drafts in one message share batch cards of ten, not a card each.
+		let batch = batchDrafts(in: batchTargets)
+		let batched = Set(batch.map { LinkedTarget(kind: .object, uuid: $0.objectID).key })
+		let layout = linkedLayout(for: targets, excluding: batched)
 		let webParts = webCardParts(whenNoLinkedCards: layout == nil)
 		// A question posted with an approvable draft that is only Send, Edit or Skip is asked inside the
-		// draft's card, not a second one. A question that offers more stays, with the card under it.
-		let askNote = draftCarriesTheYes(targets) ? DraftQuestionNote(questions: message.questions) : nil
+		// draft's card, not a second one. A question that offers more stays, with the card under it. No
+		// single draft holds it when the drafts are on a batch card, so the question keeps its own card.
+		let askNote =
+			batch.isEmpty && draftCarriesTheYes(targets) ? DraftQuestionNote(questions: message.questions) : nil
 		// A question that offers more than Send, Edit or Skip stays, above the card.
 		let questionAboveCard = askNote == nil && hasApprovableDraft(targets) && !message.questions.isEmpty
 		// The same gap `StreamingReplyBubble` stacks its name and words with, from one constant.
@@ -626,6 +658,9 @@ struct MessageRow: View {
 						askNote: askNote, agentName: message.actorName, editable: target == textCard, chat: agentChat)
 				}
 			}
+			ForEach(Array(LinkedDraftBatch.chunks(batch).enumerated()), id: \.offset) { _, chunk in
+				LinkedDraftBatchCard(drafts: chunk, onApproved: onApprovedDraftBatch)
+			}
 			ReactionChips(reactions: message.reactions, onToggle: onToggleReaction)
 			if let threadSummary { ThreadPill(summary: threadSummary, onOpen: onOpenThread) }
 			if !questionAboveCard { questionCard(askNote: askNote) }
@@ -684,6 +719,11 @@ struct MessageRow: View {
 		.task(id: targets.map(\.key)) {
 			guard let linked, !targets.isEmpty else { return }
 			await linked.resolveWithRetries(targets)
+		}
+		// Every object the message links, so drafts past the tenth reach their batch card too.
+		.task(id: batchTargets.map(\.key)) {
+			guard let linked, batchTargets.count >= 2 else { return }
+			await linked.resolveWithRetries(batchTargets)
 		}
 	}
 

@@ -1,5 +1,7 @@
 import { AnswerSources } from '@/components/chat/answer-sources'
+import { DraftBatchCard } from '@/components/chat/draft-batch-card'
 import {
+	BatchedDraftIdsContext,
 	DraftNotesContext,
 	renderLinkedCard,
 	renderLinkedChip,
@@ -25,6 +27,7 @@ import { useFiles } from '@/hooks/use-files'
 import { useFitTextWidth } from '@/hooks/use-fit-text-width'
 import { useLinkPreviewStatus } from '@/hooks/use-link-preview-status'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
+import { useLinkedDrafts } from '@/hooks/use-linked-drafts'
 import { useLoop } from '@/hooks/use-loops'
 import { useToggleReaction } from '@/hooks/use-message-reactions'
 import { useObject } from '@/hooks/use-objects'
@@ -287,7 +290,15 @@ function MessageBubbleBody({
 	)
 	// Only a yes or no question is folded into the draft's card, flag on or off; one that offers
 	// more keeps its own card (the flag only moves it above the new draft card).
-	const questionFolded = draftQuestion?.folded ?? false
+	// An agent's message that links two or more drafts shows them in batch cards (ten to a card),
+	// not one card each; its question then keeps its own card, since no single draft holds it.
+	const { batches: draftBatches, batchedIds } = useLinkedDrafts(
+		workspaceId,
+		message.content,
+		shownLinkedObjectIds,
+		!isOwn && message.actorType === 'agent',
+	)
+	const questionFolded = (draftQuestion?.folded ?? false) && draftBatches.length === 0
 	const draftNotes = useMemo(
 		() =>
 			new Map(draftQuestion && questionFolded ? [[draftQuestion.draftId, draftQuestion.note]] : []),
@@ -761,28 +772,41 @@ function MessageBubbleBody({
 						    line as a card where it stands (a draft can be approved without leaving
 						    the chat) and a link in a sentence as a chip; an id another message holds
 						    the card for is a chip here, and a revised draft's card is tagged Updated. */}
-						<DraftNotesContext.Provider value={draftNotes}>
-							<MarkdownContent
-								content={message.content}
-								size="sm"
-								renderVisuals
-								chatStyle="message"
-								linkedCards={{
-									workspaceId,
-									enterprise,
-									conversationId: message.conversationId,
-									agentId: message.actorId,
-									skipIds: shownLinkedObjectIds,
-									updatedIds: updatedLinkedObjectIds,
-									renderCard: renderLinkedCard,
-									renderChip: renderLinkedChip,
-									renderGithubChip: renderLinkedGithubChip,
-									renderSettingsChip: renderLinkedSettingsChip,
-									renderWebCard: renderWebLinkCard,
-									renderWebChip: renderWebLinkChip,
-								}}
-							/>
-						</DraftNotesContext.Provider>
+						<BatchedDraftIdsContext.Provider value={batchedIds}>
+							<DraftNotesContext.Provider value={draftNotes}>
+								<MarkdownContent
+									content={message.content}
+									size="sm"
+									renderVisuals
+									chatStyle="message"
+									linkedCards={{
+										workspaceId,
+										enterprise,
+										conversationId: message.conversationId,
+										agentId: message.actorId,
+										skipIds: shownLinkedObjectIds,
+										updatedIds: updatedLinkedObjectIds,
+										renderCard: renderLinkedCard,
+										renderChip: renderLinkedChip,
+										renderGithubChip: renderLinkedGithubChip,
+										renderSettingsChip: renderLinkedSettingsChip,
+										renderWebCard: renderWebLinkCard,
+										renderWebChip: renderWebLinkChip,
+									}}
+								/>
+							</DraftNotesContext.Provider>
+						</BatchedDraftIdsContext.Provider>
+						{message.actorId
+							? draftBatches.map((objectIds) => (
+									<DraftBatchCard
+										key={objectIds.join(',')}
+										workspaceId={workspaceId}
+										conversationId={message.conversationId}
+										agentId={message.actorId}
+										objectIds={objectIds}
+									/>
+								))
+							: null}
 					</div>
 				) : null}
 				{/* Outside the text's own box: its paragraph rules would make the footer full size. */}
