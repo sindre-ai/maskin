@@ -146,6 +146,7 @@ export const TOOL_GROUPS = {
 		'withdraw_decision_card',
 	],
 	email: [
+		'gmail_archive_threads',
 		'gmail_change_labels',
 		'gmail_read_thread',
 		'gmail_save_attachment',

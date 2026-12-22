@@ -38,7 +38,9 @@ import {
 	storeAttachmentFile,
 } from '../lib/integrations/providers/gmail/attachment'
 import {
+	GMAIL_ARCHIVE_MAX_PER_CALL,
 	GmailMailError,
+	archiveThreads,
 	changeThreadLabels,
 	inboxThreadCount,
 	readThread,
@@ -1020,6 +1022,7 @@ app.openapi(saveAttachmentRoute, async (c) => {
 const SEARCH_TOOL_NAME = 'gmail_search_mail'
 const READ_THREAD_TOOL_NAME = 'gmail_read_thread'
 const LABEL_TOOL_NAME = 'gmail_change_labels'
+const ARCHIVE_TOOL_NAME = 'gmail_archive_threads'
 
 const errorResponses = {
 	400: { description: 'Invalid', content: { 'application/json': { schema: errorSchema } } },
@@ -1059,7 +1062,7 @@ export async function gmailTokenFor(
 		toolName: string
 		need: 'read' | 'write'
 	},
-): Promise<{ accessToken: string } | { failure: Fail }> {
+): Promise<{ accessToken: string; integrationId: string } | { failure: Fail }> {
 	const { workspaceId, actorId, account, toolName, need } = input
 	let credential: Awaited<ReturnType<typeof readGmailCredential>>
 	try {
@@ -1102,7 +1105,7 @@ export async function gmailTokenFor(
 			credential.id,
 			getProvider('gmail'),
 		)
-		return { accessToken }
+		return { accessToken, integrationId: credential.id }
 	} catch (err) {
 		if (err instanceof IntegrationAuthRevokedError) {
 			return {
@@ -1436,6 +1439,99 @@ app.openapi(endStateRoute, async (c) => {
 		},
 		200,
 	)
+})
+
+const archiveThreadsBodySchema = z.object({
+	account: accountSchema,
+	q: z.string().trim().min(1).max(500),
+	max_threads: z.number().int().min(1).max(GMAIL_ARCHIVE_MAX_PER_CALL).optional(),
+})
+
+const archiveThreadsRoute = createRoute({
+	method: 'post',
+	path: '/archive-threads',
+	'x-viewer-policy': 'writer',
+	tags: ['integrations'],
+	summary: 'Archive every inbox thread a Gmail search matches, through the normal Gmail API',
+	description: `Takes up to ${GMAIL_ARCHIVE_MAX_PER_CALL} inbox threads that match a Gmail search out of the inbox, in one call. Archive only: INBOX is removed and nothing else changes (no trash, spam, send, draft, no marking read). A search that names trash, spam, sent, drafts or chat is refused. Returns the archived thread ids, whether more threads match, and how many threads are left in the inbox. Needs "Read & write" access to Gmail. Use it only when the mailbox owner asked for the tidy-up.`,
+	request: {
+		headers: workspaceIdHeader,
+		body: { content: { 'application/json': { schema: archiveThreadsBodySchema } }, required: true },
+	},
+	responses: {
+		200: {
+			description: 'Archived',
+			content: {
+				'application/json': {
+					schema: z.object({
+						archived_count: z.number().int(),
+						thread_ids: z.array(z.string()),
+						failed: z.array(z.object({ thread_id: z.string(), reason: z.string() })),
+						more_matching: z.boolean(),
+						inbox_threads_remaining: z.number().int().nullable(),
+					}),
+				},
+			},
+		},
+		...errorResponses,
+	},
+})
+
+app.openapi(archiveThreadsRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const input = c.req.valid('json')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+
+	const auth = await gmailTokenFor(db, {
+		workspaceId,
+		actorId,
+		account: input.account,
+		toolName: ARCHIVE_TOOL_NAME,
+		need: 'write',
+	})
+	if ('failure' in auth) return c.json(auth.failure.body, auth.failure.status)
+
+	try {
+		const result = await archiveThreads(auth.accessToken, {
+			query: input.q,
+			maxThreads: input.max_threads,
+		})
+		// One audit row per call, with the ids, so the change can be read back and undone
+		// (add INBOX back with gmail_change_labels). Mail was already changed: a failed log
+		// write must not turn the answer into an error.
+		if (result.archived_count > 0) {
+			try {
+				await recordEvent(db, {
+					workspaceId,
+					actorId,
+					action: 'updated',
+					entityType: 'integration',
+					entityId: auth.integrationId,
+					data: {
+						provider: 'gmail',
+						gmail_action: 'archived_threads',
+						query: input.q.slice(0, 300),
+						archived_count: result.archived_count,
+						thread_ids: result.thread_ids,
+						failed_count: result.failed.length,
+					},
+				})
+			} catch (logErr) {
+				logger.warn('Gmail archive audit event failed', {
+					workspaceId,
+					error: logErr instanceof Error ? logErr.message : String(logErr),
+				})
+			}
+		}
+		return c.json(result, 200)
+	} catch (err) {
+		if (!(err instanceof GmailMailError)) throw err
+		logger.warn('Gmail bulk archive failed', { workspaceId, code: err.code })
+		const f = mailFailureFor(err)
+		return c.json(f.body, f.status)
+	}
 })
 
 export default app

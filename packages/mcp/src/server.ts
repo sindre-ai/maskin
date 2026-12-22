@@ -9702,6 +9702,45 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'gmail_archive_threads',
+		{
+			description: tools.gmail_archive_threads.description,
+			inputSchema: tools.gmail_archive_threads.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('gmail_archive_threads', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const archived = await apiCall(
+					config,
+					'POST',
+					'/api/integrations/gmail/archive-threads',
+					{
+						account: args.account,
+						q: args.q,
+						max_threads: args.max_threads,
+					},
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(archived))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not archived. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'google_calendar_list_calendars',
 		{
 			description: tools.google_calendar_list_calendars.description,
