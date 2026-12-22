@@ -708,6 +708,7 @@ describe('every tool of the real toolkit has a write-gate decision', () => {
 		'pause_session',
 		'propose_file_changes',
 		'record_go_ahead',
+		'register_end_state',
 		'reject_draft_from_chat',
 		'remove_chat_participant',
 		'rename_file_tag',
