@@ -1025,7 +1025,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'send_connection_request'),
 			{
 				description: scopedDescription(
-					'Send a LinkedIn connection invitation. Pass user_id and an optional message and it sends. If this agent has Draft access, pass only object_id instead: the task or object that holds a linkedin_connection_request draft (the note is its text, the person is its recipient_provider_id); it is refused until a person has approved it, again after any edit, and once it has been sent. user_id and message are not used with object_id',
+					'Send a LinkedIn connection invitation. Pass user_id and an optional message and it sends. If this agent has Draft access, pass only object_id instead: the task or object that holds a linkedin_connection_request draft (the note is its text, the person is its recipient_provider_id); it is refused until a person has approved it, again after any edit, and once it has been sent. user_id and message are not used with object_id. A note that opens with Hej or Hi and a first name is refused, and nothing is sent, when that name is not on the profile it goes to',
 					cfg,
 				),
 				inputSchema: {
