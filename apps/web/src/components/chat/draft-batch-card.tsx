@@ -21,7 +21,7 @@ const REVEAL_SETTLE_MS = 500
 interface DraftBatchCardProps {
 	workspaceId: string
 	conversationId: string
-	/** The agent whose message holds the card; it is told once after the tap. */
+	/** The agent whose message holds the card; it is mentioned in the one note that tells it, so it wakes. */
 	agentId: string
 	/** Up to ten drafts, in the order the message links them. */
 	objectIds: readonly string[]
@@ -32,7 +32,7 @@ interface DraftBatchCardProps {
  * one button for all of them. Any text cut at 12 lines must be opened first (the first tap opens
  * every cut draft and sends nothing); the next tap approves each draft at the fingerprint it
  * showed, so a draft edited since is left out and named while the others go through. The agent is
- * told once, with a hidden message, which drafts were approved.
+ * told once, with a hidden message that mentions it, which drafts were approved.
  */
 export function DraftBatchCard({
 	workspaceId,
@@ -104,11 +104,13 @@ export function DraftBatchCard({
 				queryClient.invalidateQueries({ queryKey: queryKeys.objects.detail(draft.objectId) })
 			}
 			if (outcome.approved.length > 0) {
-				// Hidden, like Skip: the agent hears it, the chat does not draw it.
+				// Hidden, like Skip: the agent hears it, the chat does not draw it. The mention wakes
+				// the agent, as the single card does from the server.
 				sendMessage.mutate({
 					content: batchApprovedMessage(outcome),
 					metadata: {
 						hidden_from_chat: true,
+						mentions: [agentId],
 						context_objects: outcome.approved.map((d) => ({
 							id: d.objectId,
 							type: d.type,

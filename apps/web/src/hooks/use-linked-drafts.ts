@@ -1,12 +1,12 @@
 import { api } from '@/lib/api'
-import { chunk } from '@/lib/draft-batch'
+import { DRAFT_BATCH_SIZE, chunk } from '@/lib/draft-batch'
 import { extractLinkedObjectIds, showsObjectCard } from '@/lib/linked-objects'
 import { queryKeys } from '@/lib/query-keys'
 import { useQueries } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
-/** The most links of one message read for drafts. A message with more keeps the rest as links. */
-const MAX_LINKED_DRAFTS = 50
+/** The most links of one message read for drafts: two cards' worth. A message with more keeps the rest as links. */
+const MAX_LINKED_DRAFTS = 2 * DRAFT_BATCH_SIZE
 
 const NONE = { batches: [] as string[][], batchedIds: new Set<string>() }
 
@@ -22,13 +22,15 @@ export function useLinkedDrafts(
 	heldElsewhere: ReadonlySet<string> | undefined,
 	enabled: boolean,
 ): { batches: string[][]; batchedIds: ReadonlySet<string> } {
-	const ids = useMemo(
-		() =>
-			enabled
-				? extractLinkedObjectIds(content, MAX_LINKED_DRAFTS).filter((id) => !heldElsewhere?.has(id))
-				: [],
-		[enabled, content, heldElsewhere],
-	)
+	// One link cannot make a batch, so a message with fewer than two reads nothing here: its card
+	// loads the one object itself.
+	const ids = useMemo(() => {
+		if (!enabled) return []
+		const linked = extractLinkedObjectIds(content, MAX_LINKED_DRAFTS).filter(
+			(id) => !heldElsewhere?.has(id),
+		)
+		return linked.length < 2 ? [] : linked
+	}, [enabled, content, heldElsewhere])
 	const objects = useQueries({
 		queries: ids.map((id) => ({
 			queryKey: queryKeys.objects.detail(id),

@@ -91,6 +91,8 @@ describe('DraftBatchCard', () => {
 		await waitFor(() => expect(sendMutate).toHaveBeenCalledTimes(1))
 		const sent = sendMutate.mock.calls[0]?.[0]
 		expect(sent.metadata.hidden_from_chat).toBe(true)
+		// The mention is what wakes the agent.
+		expect(sent.metadata.mentions).toEqual(['agent-1'])
 		expect(sent.content).toContain('Approved 3 drafts')
 	})
 
