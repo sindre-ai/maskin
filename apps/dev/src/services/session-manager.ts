@@ -78,6 +78,7 @@ import { trackPlanLimitReached } from '../lib/analytics/plan-limit-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { markApiKeyOutOfCredit } from '../lib/api-key-credit-mark'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
+import { CHAT_ENDING_BLOCK } from '../lib/chat-ending-rule'
 import {
 	SESSION_OAUTH_EXPIRES_AT_KEY,
 	isAuthErrorAtAccessTokenExpiry,
@@ -2844,6 +2845,7 @@ export class SessionManager extends EventEmitter {
 		const accessPreamble = buildAccessPreamble(accessRows, { personReachable, sendModes })
 		const missingToolBlock = personReachable ? MISSING_TOOL_BLOCK : ''
 		const handoffBlock = sessionConfig.conversation ? HANDOFF_PROOF_BLOCK : ''
+		const chatEndingBlock = sessionConfig.conversation ? `\n\n${CHAT_ENDING_BLOCK.trim()}` : ''
 		// Last in the prompt on purpose: an agent's own persona often says to ask "one follow-up"
 		// in its reply, and the later instruction is the one that is followed.
 		const askWithButtonsRule =
@@ -2852,7 +2854,7 @@ export class SessionManager extends EventEmitter {
 				: ''
 		const resolvedSystemPrompt = `${identityPreamble}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
 
-${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
+${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${chatEndingBlock}${askWithButtonsRule}`
 
 		// Committer identity for anything the agent commits. agent-run.sh falls
 		// back to a generic `Maskin Agent <agent@maskin.io>` when these are

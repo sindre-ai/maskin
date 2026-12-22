@@ -1190,6 +1190,55 @@ describe('SessionManager', () => {
 			expect(identityAt).toBe(0)
 			expect(conversationAt).toBeGreaterThan(identityAt)
 		})
+
+		it.each([
+			[true, true],
+			[false, false],
+		])(
+			'conversation=%s: chat ending rule present=%s, after the message style and before the button rule',
+			async (conversation, present) => {
+				const session = buildSession({
+					status: 'pending',
+					containerId: null,
+					config: conversation ? { conversation: true } : {},
+				})
+				const agent = {
+					id: session.actorId,
+					type: 'agent',
+					systemPrompt: 'You are Workspace Coach.',
+					llmProvider: null,
+					llmConfig: null,
+					apiKey: 'ank_test_agent_key',
+					tools: null,
+				}
+				const workspace = {
+					id: session.workspaceId,
+					enterpriseGranted: true,
+					settings: LAUNCHABLE_WS_SETTINGS,
+				}
+
+				vi.spyOn(AgentStorageManager.prototype, 'pullWorkspaceSkillsForAgent').mockResolvedValue({
+					pulled: 0,
+					skipped: 0,
+					failures: [],
+				})
+
+				mockResults.selectQueue = [[session], [workspace], [{ count: 0 }], [agent], [workspace], []]
+
+				await manager.startSession(session.id)
+
+				const createArgs = mockContainerManager.create.mock.calls[0]?.[0] as {
+					env: Record<string, string>
+				}
+				const systemPrompt = createArgs.env.SYSTEM_PROMPT
+				const endingAt = systemPrompt.indexOf('## How a chat reply ends')
+				expect(endingAt >= 0).toBe(present)
+				if (present) {
+					expect(endingAt).toBeGreaterThan(systemPrompt.indexOf('Messages to humans'))
+					expect(endingAt).toBeLessThan(systemPrompt.indexOf('## Asking the person'))
+				}
+			},
+		)
 	})
 
 	describe('startSession() — LLM model routing (llmConfig.model)', () => {
