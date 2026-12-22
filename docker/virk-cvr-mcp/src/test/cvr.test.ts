@@ -356,10 +356,10 @@ test('auditor and board members are management, with the plain word next to the 
 test('kind is person or company, and missing with a reason when the register does not say', () => {
 	const c = readCompanyDetail(
 		docWith([
-			participant('PERSON', 'P', [['FUNKTION', 'DIREKTØR']]),
-			participant('VIRKSOMHED', 'C', [['FUNKTION', 'DIREKTØR']]),
-			participant('ANDEN DELTAGER', 'Stiftelsen', [['FUNKTION', 'DIREKTØR']]),
-			participant(undefined, 'Uden type', [['FUNKTION', 'DIREKTØR']]),
+			participant('PERSON', 'P', [['FUNKTION', 'DIREKTØR']], 'LEDELSESORGAN'),
+			participant('VIRKSOMHED', 'C', [['FUNKTION', 'DIREKTØR']], 'LEDELSESORGAN'),
+			participant('ANDEN DELTAGER', 'Stiftelsen', [['FUNKTION', 'DIREKTØR']], 'LEDELSESORGAN'),
+			participant(undefined, 'Uden type', [['FUNKTION', 'DIREKTØR']], 'LEDELSESORGAN'),
 		]),
 		NOW,
 	)
