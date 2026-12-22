@@ -101,7 +101,7 @@ export function buildTools(feed: CvrFeed, sink: EventSink): ToolDefinition[] {
 		},
 		{
 			name: 'get_company',
-			description: `Get one firm from the Danish company register by CVR number or by website domain (give exactly one). Returns the find_companies fields plus owners and management (name, role, since, ownership_percent when held), the legal form class (sole_proprietor, aps, as or other), the advertising protection flag, and the register's main phone, always marked kind main_line: it is the firm's switchboard, not a buyer's direct number. An owner of kind company needs a further lookup to reach a person. ${SHAPE}`,
+			description: `Get one firm from the Danish company register by CVR number or by website domain (give exactly one). Returns the find_companies fields plus two lists: owners (name, kind person or company, role, since, ownership_percent) and management (the same without a share: board members, directors, the auditor). Each role comes as the register's Danish word and a plain English word. The register reports ownership in intervals, so ownership_percent is the real share only when the register gives one, a range with low and high when it gives an interval (value null), or missing; a bare number is never a share. The legal form class (sole_proprietor, aps, as or other), the advertising protection flag, and the register's main phone, always marked kind main_line: it is the firm's switchboard, not a buyer's direct number. An owner of kind company needs a further lookup to reach a person. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
