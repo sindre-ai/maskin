@@ -127,17 +127,19 @@ describe('POST /api/firm-lookups/find', () => {
 })
 
 describe('GET /api/firm-lookups/firms/:cvr', () => {
-	it('reads one firm with owners and the main phone as a main line', async () => {
+	it('reads one firm with owners, management and the main phone as a main line', async () => {
 		const res = await appWith().request(jsonGet('/api/firm-lookups/firms/99000001', headers))
 		expect(res.status).toBe(200)
 		const body = (await res.json()) as {
 			contactable: boolean
 			main_phone: { kind: string }
-			owners_and_management: unknown[]
+			owners: unknown[]
+			management: unknown[]
 		}
 		expect(body.contactable).toBe(true)
 		expect(body.main_phone.kind).toBe('main_line')
-		expect(body.owners_and_management).toHaveLength(3)
+		expect(body.owners).toHaveLength(2)
+		expect(body.management).toHaveLength(1)
 	})
 
 	it('returns only the number, the flag, the date and a plain line for protected and unknown-flag firms', async () => {
@@ -155,7 +157,7 @@ describe('GET /api/firm-lookups/firms/:cvr', () => {
 			])
 			expect(body.contactable).toBe(false)
 			expect(body.withheld).toBe(true)
-			expect(JSON.stringify(body)).not.toMatch(/Skyggen|Ukendt|main_phone|owners_and_management/)
+			expect(JSON.stringify(body)).not.toMatch(/Skyggen|Ukendt|main_phone|"owners"|"management"/)
 		}
 	})
 

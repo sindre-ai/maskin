@@ -17,21 +17,37 @@
 			"website": "nordlys-software.example",
 			"advertising_protected": false,
 			"main_phone": "70000001",
-			"people": [
-				{ "name": "Anna Example", "kind": "person", "role": "Direktion", "since": "2014-03-01" },
+			"owners": [
 				{
 					"name": "Anna Example",
 					"kind": "person",
-					"role": "Ejer",
+					"role": "EJER",
+					"role_plain": "Owner",
 					"since": "2014-03-01",
-					"ownership_percent": 60
+					"ownership_percent": {
+						"low": 50,
+						"high": 66.67
+					}
 				},
 				{
 					"name": "Bo Sample",
 					"kind": "person",
-					"role": "Ejer",
+					"role": "EJER",
+					"role_plain": "Owner",
 					"since": "2018-06-15",
-					"ownership_percent": 40
+					"ownership_percent": {
+						"low": 25,
+						"high": 33.33
+					}
+				}
+			],
+			"management": [
+				{
+					"name": "Anna Example",
+					"kind": "person",
+					"role": "DIREKTØR",
+					"role_plain": "Managing director",
+					"since": "2014-03-01"
 				}
 			]
 		},
@@ -50,14 +66,30 @@
 			"website": "havnoghandel.example",
 			"advertising_protected": false,
 			"main_phone": "70000002",
-			"people": [
-				{ "name": "Carl Prøve", "kind": "person", "role": "Direktion", "since": "2009-01-01" },
+			"owners": [
 				{
 					"name": "Holding Prøve ApS",
 					"kind": "company",
-					"role": "Ejer",
+					"role": "EJER",
+					"role_plain": "Owner",
 					"since": "2009-01-01",
 					"ownership_percent": 100
+				}
+			],
+			"management": [
+				{
+					"name": "Carl Prøve",
+					"kind": "person",
+					"role": "DIREKTØR",
+					"role_plain": "Managing director",
+					"since": "2009-01-01"
+				},
+				{
+					"name": "Revisor Prøve A/S",
+					"kind": "company",
+					"role": "REVISION",
+					"role_plain": "Auditor",
+					"since": "2015-04-01"
 				}
 			]
 		},
@@ -76,8 +108,15 @@
 			"website": "skyggen.example",
 			"advertising_protected": true,
 			"main_phone": "70000003",
-			"people": [
-				{ "name": "Dorte Skygge", "kind": "person", "role": "Direktion", "since": "2019-05-01" }
+			"owners": [],
+			"management": [
+				{
+					"name": "Dorte Skygge",
+					"kind": "person",
+					"role": "DIREKTØR",
+					"role_plain": "Managing director",
+					"since": "2019-05-01"
+				}
 			]
 		},
 		{
@@ -95,7 +134,8 @@
 			"website": null,
 			"advertising_protected": null,
 			"main_phone": null,
-			"people": []
+			"owners": [],
+			"management": []
 		},
 		{
 			"cvr": "99000005",
@@ -112,14 +152,22 @@
 			"website": "midtjysk-maskin.example",
 			"advertising_protected": false,
 			"main_phone": ["70000005", "70000555"],
-			"people": [
-				{ "name": "Erik Værksted", "kind": "person", "role": "Direktion", "since": "2005-11-01" },
+			"owners": [
 				{
 					"name": "Erik Værksted",
 					"kind": "person",
-					"role": "Ejer",
-					"since": "2005-11-01",
-					"ownership_percent": 100
+					"role": "EJER",
+					"role_plain": "Owner",
+					"since": "2005-11-01"
+				}
+			],
+			"management": [
+				{
+					"name": "Erik Værksted",
+					"kind": "person",
+					"role": "DIREKTØR",
+					"role_plain": "Managing director",
+					"since": "2005-11-01"
 				}
 			]
 		},
@@ -138,8 +186,15 @@
 			"website": null,
 			"advertising_protected": false,
 			"main_phone": "70000006",
-			"people": [
-				{ "name": "Freja Lukket", "kind": "person", "role": "Direktion", "since": "2012-01-01" }
+			"owners": [],
+			"management": [
+				{
+					"name": "Freja Lukket",
+					"kind": "person",
+					"role": "DIREKTØR",
+					"role_plain": "Managing director",
+					"since": "2012-01-01"
+				}
 			]
 		}
 	]
