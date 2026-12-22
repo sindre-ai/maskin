@@ -2,8 +2,8 @@ import {
 	CLAUDE_SUBSCRIPTION_MODEL,
 	LLM_ROUTE_AGENT,
 	LLM_ROUTE_API_KEY,
+	LLM_ROUTE_BEDROCK_EU,
 	LLM_ROUTE_CUSTOM,
-	LLM_ROUTE_EU_BEDROCK,
 	LLM_ROUTE_MASKIN_PLAN,
 	LLM_ROUTE_OAUTH,
 	readFallbackConfig,
@@ -107,7 +107,7 @@ export interface SessionAiGenerationProps {
 function providerForRoute(route: string): string {
 	if (route === LLM_ROUTE_MASKIN_PLAN) return 'openrouter'
 	if (route === LLM_ROUTE_CUSTOM) return 'custom'
-	if (route === LLM_ROUTE_EU_BEDROCK) return 'bedrock'
+	if (route === LLM_ROUTE_BEDROCK_EU) return 'bedrock'
 	if (route === LLM_ROUTE_OAUTH || route === LLM_ROUTE_API_KEY || route === LLM_ROUTE_AGENT) {
 		return 'anthropic'
 	}

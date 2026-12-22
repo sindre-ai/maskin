@@ -449,6 +449,7 @@ async function renderIntro(
 		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
 		const llmConfig = (actor.llmConfig as Record<string, unknown> | null) ?? {}
 		const credentials = resolveChatCredentials({
+			workspaceId,
 			wsSettings: (ws?.settings as WorkspaceSettings) ?? {},
 			// Same stance as the relevance check: a workspace row we cannot read is
 			// treated as entitled, which refuses Maskin's own key.

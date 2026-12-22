@@ -85,6 +85,7 @@ import {
 	trackSessionSkillLoadFailed,
 } from '../lib/analytics/agent-session-events'
 import { trackChatSessionRotated } from '../lib/analytics/chat-session-events'
+import { trackEuOnlyCallRefused } from '../lib/analytics/eu-only-events'
 import { FirstCallObserver, type FirstTurnResult } from '../lib/analytics/first-call-size'
 import { claimLoopActiveDay, trackLoopActiveDay, utcDayString } from '../lib/analytics/loop-events'
 import { trackFirstRunStarted } from '../lib/analytics/onboarding-funnel'
@@ -3375,12 +3376,18 @@ ${cont.continues_prompt}
 		const euOnly = isEuOnlyLlm(wsSettings)
 		const sessionRuntime = (sessionConfig.runtime as string | undefined) ?? 'claude-code'
 		if (euOnly && sessionRuntime !== 'claude-code') {
+			trackEuOnlyCallRefused({
+				workspaceId: session.workspaceId,
+				surface: 'agent_start',
+				reason: 'runtime',
+			})
 			throw new LlmCredentialsUnavailableError(
 				`EU-only model calls are on, and this agent runs the '${sessionRuntime}' runtime, which cannot run EU-only.`,
 				false,
 				{
 					workspaceName: ws?.name,
 					humanMessage: `This session could not start because EU-only model calls are switched on for this workspace and this agent uses the "${sessionRuntime}" runtime. Set the agent to Claude Code, or switch EU-only off in Settings → Keys.`,
+					euOnlyReason: 'runtime',
 				},
 			)
 		}

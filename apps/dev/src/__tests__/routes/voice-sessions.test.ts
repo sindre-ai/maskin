@@ -8,11 +8,17 @@ vi.mock('../../lib/analytics/voice-events', async (importOriginal) => ({
 	captureVoiceSessionFailed: vi.fn(async () => {}),
 }))
 
+vi.mock('../../lib/analytics/eu-only-events', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/analytics/eu-only-events')>()),
+	trackEuOnlyCallRefused: vi.fn(),
+}))
+
 // Import the route module lazily so it picks up the env `beforeEach` set.
 const { default: voiceSessionsRoutes, setVoiceInvokeToolFactory } = await import(
 	'../../routes/voice-sessions'
 )
 const { captureVoiceSessionFailed } = await import('../../lib/analytics/voice-events')
+const { trackEuOnlyCallRefused } = await import('../../lib/analytics/eu-only-events')
 const { setCreateRealtimeCallFn, setOpenRealtimeSocketFn } = await import(
 	'../../services/voice-realtime-call'
 )
@@ -119,6 +125,11 @@ describe('POST /api/voice-sessions', () => {
 		expect(body.error.code).toBe('FORBIDDEN')
 		expect(body.error.message).toContain('EU-only')
 		expect(calls.inserts).toHaveLength(0)
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledWith({
+			workspaceId: WORKSPACE,
+			surface: 'voice',
+			reason: 'no_eu_route',
+		})
 	})
 
 	it('still reserves a call when EU-only is saved but switched off', async () => {
@@ -339,6 +350,9 @@ describe('POST /api/voice-sessions/:id/offer', () => {
 		expect(createCall).not.toHaveBeenCalled()
 		expect(calls.inserts).toHaveLength(0)
 		expect(calls.updates).toContainEqual(expect.objectContaining({ status: 'errored' }))
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledWith(
+			expect.objectContaining({ surface: 'voice', reason: 'no_eu_route' }),
+		)
 	})
 
 	it('500s and mints no key when the voice agent row is gone', async () => {

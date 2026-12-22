@@ -10,6 +10,11 @@ vi.mock('../../lib/crypto', () => ({
 	encrypt: (input: string) => input,
 }))
 
+vi.mock('../../lib/analytics/eu-only-events', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/analytics/eu-only-events')>()),
+	trackEuOnlyCallRefused: vi.fn(),
+}))
+
 // A stored token the test marks as unreadable behaves like one sealed under a lost key.
 vi.mock('../../lib/workspace-secrets', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../lib/workspace-secrets')>()
@@ -22,6 +27,7 @@ vi.mock('../../lib/workspace-secrets', async (importOriginal) => {
 	}
 })
 
+import { trackEuOnlyCallRefused } from '../../lib/analytics/eu-only-events'
 import {
 	EU_ONLY_DEFAULT_REGION,
 	EU_ONLY_RESERVED_ENV_KEYS,
@@ -31,7 +37,7 @@ import {
 } from '../../lib/eu-only-llm'
 import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import {
-	LLM_ROUTE_EU_BEDROCK,
+	LLM_ROUTE_BEDROCK_EU,
 	LlmCredentialsUnavailableError,
 	preflightLlmCredentials,
 	resolveChatCredentials,
@@ -42,6 +48,7 @@ import type { WorkspaceSettings } from '../../lib/types'
 const ORIGINAL_ENV = { ...process.env }
 
 beforeEach(() => {
+	vi.mocked(trackEuOnlyCallRefused).mockClear()
 	// Every other route has something to offer, so a fall through would be visible.
 	process.env.MASKIN_FALLBACK_OPENROUTER_KEY = 'sk-or-maskin'
 	process.env.MASKIN_FALLBACK_PROVIDER_ONLY = 'none'
@@ -159,7 +166,10 @@ describe('resolveLlmRoute with EU-only on', () => {
 			agent: { provider: 'anthropic', apiKey: 'sk-agent', model: 'claude-opus-5-5' },
 			requested: { model: 'claude-opus-5-5', source: 'trigger' },
 		})
-		expect(result?.route).toBe(LLM_ROUTE_EU_BEDROCK)
+		expect(result?.route).toBe(LLM_ROUTE_BEDROCK_EU)
+		// The value that reaches agent_session_started, and that EU calls are counted by.
+		expect(result?.route).toBe('bedrock_eu')
+		expect(trackEuOnlyCallRefused).not.toHaveBeenCalled()
 		expect(result?.envVars).toMatchObject({
 			CLAUDE_CODE_USE_BEDROCK: '1',
 			AWS_REGION: 'eu-central-1',
@@ -217,7 +227,7 @@ describe('resolveLlmRoute with EU-only on', () => {
 			wsSettings: settingsWith(euCustom()),
 			agent: { provider: null, apiKey: null, model: null },
 		})
-		expect(result?.route).toBe(LLM_ROUTE_EU_BEDROCK)
+		expect(result?.route).toBe(LLM_ROUTE_BEDROCK_EU)
 	})
 
 	it('is not used when the setting is switched off, so the other routes work as before', async () => {
@@ -226,7 +236,7 @@ describe('resolveLlmRoute with EU-only on', () => {
 			wsSettings: settingsWith(euCustom({ enabled: false, base_url: 'https://x.example.com' })),
 			agent: { provider: 'anthropic', apiKey: 'sk-agent', model: null },
 		})
-		expect(result?.route).not.toBe(LLM_ROUTE_EU_BEDROCK)
+		expect(result?.route).not.toBe(LLM_ROUTE_BEDROCK_EU)
 	})
 
 	describe('an incomplete setting throws and never falls through', () => {
@@ -245,6 +255,11 @@ describe('resolveLlmRoute with EU-only on', () => {
 			const err = (await run.catch((e) => e)) as LlmCredentialsUnavailableError
 			expect(err.detail).toContain('EU-only')
 			expect(err.detail).toContain('No other route is tried')
+			expect(trackEuOnlyCallRefused).toHaveBeenCalledWith({
+				workspaceId: 'ws-1',
+				surface: 'agent_start',
+				reason: 'incomplete_setting',
+			})
 			// The person is told to fix EU-only, not to connect a Claude subscription.
 			const reason = err.toFailureReason()
 			expect(reason.human_message).toContain('EU-only')
@@ -263,6 +278,11 @@ describe('resolveLlmRoute with EU-only on', () => {
 		expect(err.storedKeyUnreadable).toBe(true)
 		expect(err.toFailureReason().human_message).toContain('cannot be read')
 		expect(err.toFailureReason().human_message).toContain('EU-only')
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledWith({
+			workspaceId: 'ws-1',
+			surface: 'agent_start',
+			reason: 'unreadable_token',
+		})
 	})
 
 	it.each(['openai', 'ollama'])('refuses an agent on the %s provider', async (provider) => {
@@ -274,6 +294,11 @@ describe('resolveLlmRoute with EU-only on', () => {
 		const err = (await run.catch((e) => e)) as LlmCredentialsUnavailableError
 		expect(err).toBeInstanceOf(LlmCredentialsUnavailableError)
 		expect(err.toFailureReason().human_message).toContain(`"${provider}" provider`)
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledWith({
+			workspaceId: 'ws-1',
+			surface: 'agent_start',
+			reason: 'provider',
+		})
 	})
 })
 
@@ -326,13 +351,33 @@ describe('resolveChatCredentials with EU-only on', () => {
 		).toBeNull()
 	})
 
-	it('answers as before once EU-only is off', () => {
+	it('answers as before once EU-only is off, with no refusal event', () => {
 		const creds = resolveChatCredentials({
+			workspaceId: 'ws-1',
 			wsSettings: settingsWith(euCustom({ enabled: false })),
 			workspace,
 			agent: { provider: 'openai', apiKey: 'sk-agent', model: 'gpt-x' },
 		})
 		expect(creds?.apiKey).toBe('sk-agent')
+		expect(trackEuOnlyCallRefused).not.toHaveBeenCalled()
+	})
+
+	it('sends one refusal event naming the chat surface, and only when it knows the workspace', () => {
+		const params = {
+			wsSettings: settingsWith(euCustom()),
+			workspace,
+			agent: { provider: null, apiKey: null, model: null },
+		}
+		resolveChatCredentials({ ...params, workspaceId: 'ws-1' })
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledTimes(1)
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledWith({
+			workspaceId: 'ws-1',
+			surface: 'chat',
+			reason: 'no_eu_route',
+		})
+		vi.mocked(trackEuOnlyCallRefused).mockClear()
+		expect(resolveChatCredentials(params)).toBeNull()
+		expect(trackEuOnlyCallRefused).not.toHaveBeenCalled()
 	})
 })
 

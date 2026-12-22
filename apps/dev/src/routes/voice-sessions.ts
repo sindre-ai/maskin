@@ -15,6 +15,7 @@ import type { VoiceToolkit } from '@maskin/mcp'
 import { resolveWebAppBaseUrl } from '@maskin/shared'
 import { and, eq, isNull } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
+import { trackEuOnlyCallRefused } from '../lib/analytics/eu-only-events'
 import {
 	type VoiceSessionFailedStage,
 	captureLiveCallStarted,
@@ -383,6 +384,7 @@ app.openapi(postVoiceSessionRoute, async (c) => {
 			workspace_id: workspaceId,
 			reason: 'eu_only',
 		})
+		trackEuOnlyCallRefused({ workspaceId, surface: 'voice', reason: 'no_eu_route' })
 		return c.json(createApiError('FORBIDDEN', EU_ONLY_VOICE_MESSAGE), 403)
 	}
 
@@ -608,6 +610,11 @@ app.openapi(postOfferRoute, async (c) => {
 	// Checked again here, in case EU-only was switched on between the reservation and the offer.
 	if (isEuOnlyLlm((workspace?.settings ?? {}) as Parameters<typeof isEuOnlyLlm>[0])) {
 		await releasePendingSession(db, session.id)
+		trackEuOnlyCallRefused({
+			workspaceId: session.workspaceId,
+			surface: 'voice',
+			reason: 'no_eu_route',
+		})
 		return c.json(createApiError('FORBIDDEN', EU_ONLY_VOICE_MESSAGE), 403)
 	}
 	const transcriptionNames = [caller?.name, agent.name, workspace?.name].filter(

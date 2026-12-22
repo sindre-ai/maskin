@@ -3,6 +3,7 @@ import { sessions, workspaceAiUsage } from '@maskin/db/schema'
 import { PAID_PLANS, type PaidPlan, type SessionResultFailureReason } from '@maskin/shared'
 import { and, eq, gte, or, sql } from 'drizzle-orm'
 import { notifyPlanLimitReached } from '../services/plan-limit-email'
+import { type EuOnlyRefusalReason, trackEuOnlyCallRefused } from './analytics/eu-only-events'
 import { trackPlanLimitReached } from './analytics/plan-limit-events'
 import {
 	API_KEY_CREDIT_MARK_WINDOW_MS,
@@ -64,7 +65,7 @@ export const LLM_ROUTE_API_KEY = 'workspace_api_key'
 export const LLM_ROUTE_AGENT = 'agent_api_key'
 export const LLM_ROUTE_MASKIN_PLAN = 'maskin_plan'
 /** EU-only model calls: Claude on AWS Bedrock through an EU inference profile. See eu-only-llm.ts. */
-export const LLM_ROUTE_EU_BEDROCK = 'eu_bedrock'
+export const LLM_ROUTE_BEDROCK_EU = 'bedrock_eu'
 
 export type LlmRoute =
 	| typeof LLM_ROUTE_CUSTOM
@@ -72,7 +73,7 @@ export type LlmRoute =
 	| typeof LLM_ROUTE_API_KEY
 	| typeof LLM_ROUTE_AGENT
 	| typeof LLM_ROUTE_MASKIN_PLAN
-	| typeof LLM_ROUTE_EU_BEDROCK
+	| typeof LLM_ROUTE_BEDROCK_EU
 
 /**
  * Workspaces on these plans are routed through Maskin's funded OR account.
@@ -886,7 +887,7 @@ function buildEuOnlyRoute(
 		throw new LlmCredentialsUnavailableError(
 			`EU-only model calls are on, and this agent uses the '${agent.provider}' provider, which cannot run EU-only.`,
 			false,
-			{ humanMessage: euOnlyProviderMessage(agent.provider) },
+			{ humanMessage: euOnlyProviderMessage(agent.provider), euOnlyReason: 'provider' },
 		)
 	}
 	const problem = euOnlyConfigProblem(custom)
@@ -894,7 +895,7 @@ function buildEuOnlyRoute(
 		throw new LlmCredentialsUnavailableError(
 			`EU-only model calls are on but ${problem}. No other route is tried.`,
 			false,
-			{ humanMessage: euOnlyIncompleteMessage(problem) },
+			{ humanMessage: euOnlyIncompleteMessage(problem), euOnlyReason: 'incomplete_setting' },
 		)
 	}
 	let token: string
@@ -905,7 +906,11 @@ function buildEuOnlyRoute(
 			throw new LlmCredentialsUnavailableError(
 				`The saved ${err.field} for this workspace cannot be decrypted (the encryption key is missing or has changed). Enter the token again to replace it. EU-only is on, so no other route is tried.`,
 				false,
-				{ storedKeyUnreadable: true, humanMessage: EU_ONLY_UNREADABLE_MESSAGE },
+				{
+					storedKeyUnreadable: true,
+					humanMessage: EU_ONLY_UNREADABLE_MESSAGE,
+					euOnlyReason: 'unreadable_token',
+				},
 			)
 		}
 		throw err
@@ -928,7 +933,7 @@ function buildEuOnlyRoute(
 		CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
 	}
 	return {
-		route: LLM_ROUTE_EU_BEDROCK,
+		route: LLM_ROUTE_BEDROCK_EU,
 		envVars,
 		modelName: model,
 		modelSource: 'workspace',
@@ -1225,10 +1230,17 @@ export async function resolveLlmRoute(params: {
 	// whatever the entitlement says: it can only be saved by an entitled workspace, and falling
 	// through to a Maskin-funded or Anthropic route would break the promise it makes.
 	if (isEuOnlyLlm(wsSettings)) {
-		return buildEuOnlyRoute(
-			wsSettings.custom_llm as NonNullable<typeof wsSettings.custom_llm>,
-			agent,
-		)
+		try {
+			return buildEuOnlyRoute(
+				wsSettings.custom_llm as NonNullable<typeof wsSettings.custom_llm>,
+				agent,
+			)
+		} catch (err) {
+			if (err instanceof LlmCredentialsUnavailableError && err.euOnlyReason) {
+				trackEuOnlyCallRefused({ workspaceId, surface: 'agent_start', reason: err.euOnlyReason })
+			}
+			throw err
+		}
 	}
 
 	// The model the as-typed routes (agent key, workspace key) will send, and who chose it.
@@ -1555,6 +1567,9 @@ export class LlmCredentialsUnavailableError extends Error {
 	/** A message that replaces the default one in toFailureReason. Set for EU-only failures. */
 	readonly humanMessageOverride: string | null
 
+	/** Set when EU-only model calls caused the failure: the reason category for the refusal event. */
+	readonly euOnlyReason: EuOnlyRefusalReason | null
+
 	constructor(
 		detail: string,
 		transient = false,
@@ -1565,6 +1580,8 @@ export class LlmCredentialsUnavailableError extends Error {
 			apiKeyOutOfCredit?: boolean
 			/** Replaces the generic "connect a Claude subscription" message, for failures where that advice is wrong. */
 			humanMessage?: string
+			/** Set when EU-only model calls caused this failure; the reason category for the refusal event. */
+			euOnlyReason?: EuOnlyRefusalReason
 		},
 	) {
 		super(detail)
@@ -1576,6 +1593,7 @@ export class LlmCredentialsUnavailableError extends Error {
 		this.noCredentialsConfigured = options?.noCredentialsConfigured ?? false
 		this.apiKeyOutOfCredit = options?.apiKeyOutOfCredit ?? false
 		this.humanMessageOverride = options?.humanMessage ?? null
+		this.euOnlyReason = options?.euOnlyReason ?? null
 	}
 
 	/** What the user and any agent reading `get_session` see. */
@@ -1915,12 +1933,23 @@ export function resolveChatCredentials(params: {
 	 * gate exists to close. Both call sites already `select()` the full row.
 	 */
 	workspace: { enterpriseGranted: boolean | null; billingOwnerId: string | null }
+	/** For the EU-only refusal event. Optional: a caller without it still gets the refusal, just not the count. */
+	workspaceId?: string
 }): ChatCredentials | null {
 	const { wsSettings, agent, workspace } = params
 
 	// EU-only: the narrower chat path speaks OpenAI-style or Anthropic API calls and has no Bedrock
 	// route, so it makes no call at all. Callers treat null as "heuristic unavailable".
-	if (isEuOnlyLlm(wsSettings)) return null
+	if (isEuOnlyLlm(wsSettings)) {
+		if (params.workspaceId) {
+			trackEuOnlyCallRefused({
+				workspaceId: params.workspaceId,
+				surface: 'chat',
+				reason: 'no_eu_route',
+			})
+		}
+		return null
+	}
 
 	if (agent.apiKey && agent.provider) {
 		const provider = agent.provider as ChatCredentials['provider']

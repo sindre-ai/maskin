@@ -38,6 +38,8 @@ const TIER1_EXACT = new Set([
 	'refund_issued',
 	// Success event of the design mode bet: a handful a week, must never be sampled or capped.
 	'design_round_sent',
+	// EU-only refusals: a handful a day at most, and the count is the success measure of the EU-only bet.
+	'eu_only_call_refused',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',
