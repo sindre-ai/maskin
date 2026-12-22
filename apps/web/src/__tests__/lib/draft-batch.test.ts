@@ -22,7 +22,10 @@ const draft = (n: number): BatchDraft => ({
 	preview: { content_hash: `hash-${n}` } as ObjectPreview,
 })
 
-beforeEach(() => approve.mockReset())
+// Braces: a returned mock would run as the test's cleanup and call it again.
+beforeEach(() => {
+	approve.mockReset()
+})
 
 describe('chunk', () => {
 	it('puts 17 drafts on two cards of 10 and 7, in order', () => {
