@@ -391,7 +391,6 @@ async function anchorForSession(
 			entityType: 'task',
 			entityId: task.id,
 			data: { type: 'task', status: 'backlog', source: 'approval_anchor' },
-			provenance: { sessionId: input.sessionId, entityKind: 'object' },
 		})
 		await tx
 			.update(sessions)
