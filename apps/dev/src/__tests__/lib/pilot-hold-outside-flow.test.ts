@@ -2,11 +2,17 @@ import type { Database } from '@maskin/db'
 import { describe, expect, it } from 'vitest'
 import { holdOutsideFlow } from '../../lib/pilot-hold'
 
-// The session lookup is the only query made before a card is posted: select().from().where().limit().
-const dbReturning = (lookup: () => Promise<unknown>) =>
-	({
+// The anchor lookup runs inside one transaction: execute() for the lock, then
+// select().from().where().limit() for the session.
+const dbReturning = (lookup: () => Promise<unknown>) => {
+	const tx = {
+		execute: async () => undefined,
 		select: () => ({ from: () => ({ where: () => ({ limit: lookup }) }) }),
-	}) as unknown as Database
+	}
+	return {
+		transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
+	} as unknown as Database
+}
 
 const call = {
 	workspaceId: 'ws-1',
@@ -16,23 +22,14 @@ const call = {
 	args: { title: 'Fix login' },
 }
 
-describe('holdOutsideFlow: a call with nowhere to post a card is held, never let through', () => {
-	it('holds a call that has no session', async () => {
+describe('holdOutsideFlow: a call that cannot get a card is held, never let through', () => {
+	it('holds a call that has no session, since there is nothing to link a task to', async () => {
 		const res = await holdOutsideFlow(
 			dbReturning(async () => []),
 			{ ...call, sessionId: '' },
 		)
 		expect(res.held).toBe(true)
-		expect(res).toMatchObject({ message: expect.stringContaining('no item to post a card on') })
-	})
-
-	it('holds a call when the session did not start from an item', async () => {
-		const res = await holdOutsideFlow(
-			dbReturning(async () => [{ anchor: null }]),
-			call,
-		)
-		expect(res.held).toBe(true)
-		expect(res).toMatchObject({ message: expect.stringContaining('no item to post a card on') })
+		expect(res).toMatchObject({ message: expect.stringContaining('no session to post a card for') })
 	})
 
 	it('holds a call when the session is not found', async () => {
@@ -41,7 +38,7 @@ describe('holdOutsideFlow: a call with nowhere to post a card is held, never let
 			call,
 		)
 		expect(res.held).toBe(true)
-		expect(res).toMatchObject({ message: expect.stringContaining('no item to post a card on') })
+		expect(res).toMatchObject({ message: expect.stringContaining('no session to post a card for') })
 	})
 
 	it('holds a call, saying so, when the lookup fails', async () => {
