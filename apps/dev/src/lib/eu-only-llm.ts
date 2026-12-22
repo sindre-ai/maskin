@@ -69,6 +69,10 @@ export function euOnlyProviderMessage(provider: string | null | undefined): stri
 export const EU_ONLY_VOICE_MESSAGE =
 	'Voice calls are switched off for this workspace because EU-only model calls are on. Voice runs on a provider that is not EU-only.'
 
+/** Shown when dictation or file transcription is refused. */
+export const EU_ONLY_AUDIO_MESSAGE =
+	'Speech-to-text is switched off for this workspace because EU-only model calls are on. There is no EU route for audio, so Maskin will not send it anywhere else.'
+
 /**
  * Env keys a user's own env_vars may not set on an EU-only workspace. They would move the CLI to
  * another region or endpoint, or off Bedrock. Anything the launcher sets for the route is here.

@@ -1010,9 +1010,9 @@ function CustomLlmEditor({
 				>
 					EU-only model calls are on. Every agent run goes to Claude on AWS Bedrock in{' '}
 					{saved.aws_region?.trim() || EU_ONLY_DEFAULT_REGION}, and Maskin uses no other route for
-					this workspace. Chat checks, agents on the OpenAI provider and voice calls are switched
-					off. This covers model calls only. What agent tools send out (web fetch, connected
-					services) is not limited.
+					this workspace. Chat checks, agents on the OpenAI provider, voice calls, dictation and
+					file transcription are switched off, because audio has no EU route. This covers model
+					calls only. What agent tools send out (web fetch, connected services) is not limited.
 				</p>
 			)}
 
@@ -1061,8 +1061,9 @@ function CustomLlmEditor({
 							<span className="text-sm text-foreground">EU-only model calls (AWS Bedrock)</span>
 							<p className="text-[13px] text-muted-foreground">
 								Every agent run goes to Claude on AWS Bedrock through an EU inference profile, with
-								no fallback to another route. Chat checks, agents on the OpenAI provider and voice
-								calls are switched off. Model calls only: what agent tools send out is not limited.
+								no fallback to another route. Chat checks, agents on the OpenAI provider, voice
+								calls, dictation and file transcription are switched off: audio has no EU route.
+								Model calls only: what agent tools send out is not limited.
 							</p>
 						</div>
 					</div>

@@ -18,11 +18,17 @@ vi.mock('../../services/transcript-file', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../services/transcript-file')>()),
 	saveTranscriptFile: vi.fn(),
 }))
+vi.mock('../../lib/analytics/eu-only-events', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/analytics/eu-only-events')>()),
+	trackEuOnlyCallRefused: vi.fn(),
+}))
 vi.mock('../../lib/llm-routing', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../lib/llm-routing')>()),
 	checkPlanCap: vi.fn(),
 }))
 
+import { trackEuOnlyCallRefused } from '../../lib/analytics/eu-only-events'
+import { EU_ONLY_AUDIO_MESSAGE } from '../../lib/eu-only-llm'
 import { checkPlanCap } from '../../lib/llm-routing'
 
 const workspaceId = randomUUID()
@@ -65,11 +71,38 @@ describe('POST /api/transcriptions/files/:id', () => {
 	beforeEach(() => {
 		vi.mocked(transcribeStoredFile).mockReset()
 		vi.mocked(checkPlanCap).mockReset()
+		vi.mocked(trackEuOnlyCallRefused).mockClear()
 		vi.mocked(saveTranscriptFile).mockReset()
 		vi.mocked(saveTranscriptFile).mockResolvedValue({
 			fileId: transcriptFileId,
 			name: 'standup transcript.txt',
 			url: `http://localhost:5173/${workspaceId}/files/${transcriptFileId}`,
+		})
+	})
+
+	it('refuses an EU-only workspace before the plan cap or any audio work, and sends the refusal event', async () => {
+		const { app, mockResults } = setup()
+		mockResults.selectQueue = [
+			[video()],
+			[
+				planWorkspace({
+					settings: {
+						custom_llm: { enabled: true, eu_only: true, api_key: 'sealed', model: 'eu.x' },
+					},
+				}),
+			],
+		]
+
+		const res = await app.request(post(randomUUID()))
+
+		expect(res.status).toBe(403)
+		expect((await res.json()).error.message).toBe(EU_ONLY_AUDIO_MESSAGE)
+		expect(transcribeStoredFile).not.toHaveBeenCalled()
+		expect(checkPlanCap).not.toHaveBeenCalled()
+		expect(trackEuOnlyCallRefused).toHaveBeenCalledWith({
+			workspaceId,
+			surface: 'transcription',
+			reason: 'no_eu_route',
 		})
 	})
 
