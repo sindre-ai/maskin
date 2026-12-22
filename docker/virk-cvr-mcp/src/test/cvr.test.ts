@@ -347,6 +347,16 @@ test('auditor and board members are management, with the plain word next to the 
 	assert.equal(auditor?.role_plain.value, 'Auditor')
 	assert.equal(board?.role.value, 'BESTYRELSESMEDLEM')
 	assert.equal(board?.role_plain.value, 'Board member')
+	// Words seen in the live answers for small firms: the founder word is plural, the chief executive is abbreviated.
+	const live = readCompanyDetail(
+		docWith([
+			participant('PERSON', 'Stifter Person', [['FUNKTION', 'STIFTERE']], 'STIFTERE'),
+			participant('PERSON', 'Chef Person', [['FUNKTION', 'ADM. DIR.']], 'LEDELSESORGAN'),
+		]),
+		NOW,
+	)
+	assert.equal(live?.management[0]?.role_plain.value, 'Founder')
+	assert.equal(live?.management[1]?.role_plain.value, 'Chief executive')
 	// A word we have no plain form for keeps the raw word and says so.
 	assert.equal(odd?.role.value, 'MYSTISK')
 	assert.equal(odd?.role_plain.missing, true)
