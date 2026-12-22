@@ -9,6 +9,10 @@ public struct APILoopsSource: LoopsAPI {
 	private let workspaceID: String
 	private let objects: (any ObjectsRemote)?
 	private let files: (any FilesRemote)?
+	/// Every graph read this source makes goes through here, so the flows loading side by side
+	/// (the For you row asks for all of them) stay under the server's per-client in-flight cap.
+	private let graphReads = ConcurrencyLimiter(limit: APILoopsSource.maxGraphReadsAtOnce)
+	public static let maxGraphReadsAtOnce = 4
 
 	/// `objects` supplies the loop's graph (members, posts, files); without it the loop page
 	/// shows the step spine and activity only.
@@ -25,14 +29,16 @@ public struct APILoopsSource: LoopsAPI {
 
 	public func overview(loopID: String) async throws -> LoopOverview {
 		guard let objects else { return .empty }
-		let graph = try await objects.graph(objectId: loopID)
+		let graphReads = graphReads
+		let graph = try await graphReads.run { try await objects.graph(objectId: loopID) }
 		let members = LoopOverviewBuilder.members(from: graph)
 		let loopFiles = LoopOverviewBuilder.files(from: graph, sourceTitle: nil)
 		let sample = Array(members.prefix(LoopOverviewBuilder.memberFileLookups))
 		let memberFiles = await withTaskGroup(of: [LoopOutput].self) { group in
 			for member in sample {
 				group.addTask {
-					guard let g = try? await objects.graph(objectId: member.id) else { return [] }
+					guard let g = try? await graphReads.run({ try await objects.graph(objectId: member.id) })
+					else { return [] }
 					return LoopOverviewBuilder.files(from: g, sourceTitle: member.title)
 				}
 			}
