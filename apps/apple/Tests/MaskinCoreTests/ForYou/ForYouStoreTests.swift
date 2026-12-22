@@ -499,8 +499,10 @@ struct ForYouStoreTests {
 		_ = store.entries
 		_ = store.needsCount
 		#expect(store.feedBuildCount == built)
-		// A decision changes the buckets and the badge.
-		store.choose(store.entries[0].card.decision!.options[0], on: store.entries[0].card)
+		// A decision changes the buckets and the badge. Pick "a" by id: the cards are made a moment
+		// apart, so which one sorts first is not fixed.
+		let decided = store.entries.first { $0.id == "a" }!.card
+		store.choose(decided.decision!.options[0], on: decided)
 		#expect(store.needsCount == 1)
 		#expect(store.feedBuildCount == built + 1)
 		// So does a deferral.
