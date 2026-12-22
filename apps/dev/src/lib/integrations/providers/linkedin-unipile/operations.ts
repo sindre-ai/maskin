@@ -38,6 +38,7 @@ import {
 	isLinkedInIntegrationError,
 	redactedUpstreamReason,
 } from './errors'
+import { greetingFirstName, greetingMatchesProfile } from './greeting-name'
 import {
 	type InmailBalance,
 	type InmailCredits,
@@ -2953,6 +2954,23 @@ export async function sendLinkedInConnectionRequest(
 	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
 	if (!pre.ok) throw pre.error
 	const client = buildLinkedInClient(pre.credentials)
+	// A note that opens with a first name must open with this person's. Looked up only for such a
+	// note, so a note with no name costs no extra call. If the profile cannot be read the send
+	// stops with that error: better a retry than a wrong name.
+	const greeted = message ? greetingFirstName(message) : null
+	if (greeted) {
+		const profile = await callLinkedInWithRetry<Record<string, unknown>>(() =>
+			client.getProfile({ account_id: pre.credentials.account_id, identifier: userId }),
+		)
+		const person = toPerson(profile.body)
+		if (person && !greetingMatchesProfile(greeted, person.name)) {
+			throw new LinkedInActionRefusal(
+				'refused_rule',
+				'INVALID_INPUT',
+				`The note opens with the name ${greeted}, but this profile is ${person.name}. Nothing was sent. Fix the greeting and send again.`,
+			)
+		}
+	}
 	const upstream = await callLinkedInWithRetry<
 		LinkedInConnectionRequestResponse | Record<string, unknown>
 	>(
