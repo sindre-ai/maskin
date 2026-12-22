@@ -473,4 +473,46 @@ struct ForYouStoreTests {
 		await store.loadBrief()
 		#expect(store.brief == .loaded(ForYouBrief(markdown: "# Brief\nAll quiet.")))
 	}
+
+	@Test func aRenderOfTheShellBuildsTheFeedOnce() async {
+		let (store, source, _, _) = make(window: 5)
+		source.feed = .success((0..<400).map { i in i.isMultiple(of: 3) ? threadCard("c\(i)") : decisionCard("c\(i)") })
+		await store.load()
+		let before = store.feedBuildCount
+		// What the shell reads in one pass: the badge counts, the presentation check, the list.
+		for _ in 0..<5 {
+			_ = store.needsCount
+			_ = store.unreadCount
+			_ = store.entries
+		}
+		#expect(store.feedBuildCount - before <= 1)
+		#expect(store.needsCount == 266)
+		#expect(store.unreadCount == 400)
+	}
+
+	@Test func theFeedIsBuiltAgainOnlyWhenSomethingItReadsChanges() async {
+		let (store, source, _, _) = make(window: 5)
+		source.feed = .success([decisionCard("a"), decisionCard("b"), threadCard("c")])
+		await store.load()
+		_ = store.entries
+		let built = store.feedBuildCount
+		_ = store.entries
+		_ = store.needsCount
+		#expect(store.feedBuildCount == built)
+		// A decision changes the buckets and the badge.
+		store.choose(store.entries[0].card.decision!.options[0], on: store.entries[0].card)
+		#expect(store.needsCount == 1)
+		#expect(store.feedBuildCount == built + 1)
+		// So does a deferral.
+		store.later.defer("b", preset: .thisEvening)
+		#expect(store.needsCount == 0)
+		#expect(store.entries.map(\.id) == ["c", "a"])
+		#expect(store.feedBuildCount == built + 2)
+		// And a refetch.
+		source.feed = .success([decisionCard("d")])
+		await store.refresh()
+		// "a" stays as a handled receipt after the refetch.
+		#expect(store.entries.map(\.id) == ["d", "a"])
+		#expect(store.feedBuildCount == built + 3)
+	}
 }
