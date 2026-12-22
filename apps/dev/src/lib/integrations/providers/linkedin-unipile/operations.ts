@@ -1316,6 +1316,55 @@ export interface LinkedInSendExtras {
 	inmail?: boolean
 }
 
+/**
+ * A note or message that opens with a first name must open with this person's. Looked up only
+ * for a text that carries a name, so one with no name costs no extra call. If the profile cannot
+ * be read the send stops with that error: better a retry than a wrong name. Nothing is sent
+ * when it refuses.
+ */
+async function assertGreetingMatchesProfile(
+	client: LinkedInClient,
+	accountId: string,
+	identifier: string,
+	text: string | undefined,
+	label: 'note' | 'message',
+): Promise<void> {
+	const greeted = text ? greetingFirstName(text) : null
+	if (!greeted) return
+	const profile = await callLinkedInWithRetry<Record<string, unknown>>(() =>
+		client.getProfile({ account_id: accountId, identifier }),
+	)
+	const person = toPerson(profile.body)
+	if (person && !greetingMatchesProfile(greeted, person.name)) {
+		throw new LinkedInActionRefusal(
+			'refused_rule',
+			'INVALID_INPUT',
+			`The ${label} opens with the name ${greeted}, but this profile is ${person.name}. Nothing was sent. Fix the greeting and send again.`,
+		)
+	}
+}
+
+/**
+ * The one person on the other side of a thread, read from its recent messages, or null when
+ * there is no single one (we wrote first and nobody answered, or a group chat). A reply that
+ * cannot be tied to one person is not checked.
+ */
+async function threadCounterpartUrn(
+	client: LinkedInClient,
+	accountId: string,
+	threadId: string,
+): Promise<string | null> {
+	const upstream = await callLinkedInWithRetry<Record<string, unknown>>(() =>
+		client.listMessages({ account_id: accountId, chat_id: threadId, limit: 20 }),
+	)
+	const others = new Set(
+		normalizeMessages(upstream.body)
+			.messages.filter((m) => !m.from_me && m.sender_urn)
+			.map((m) => m.sender_urn),
+	)
+	return others.size === 1 ? ([...others][0] ?? null) : null
+}
+
 export async function sendLinkedInMessage(
 	ctx: LinkedInOperationContext,
 	input: {
@@ -1333,6 +1382,13 @@ export async function sendLinkedInMessage(
 	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
 	if (!pre.ok) throw pre.error
 	const client = buildLinkedInClient(pre.credentials)
+	await assertGreetingMatchesProfile(
+		client,
+		pre.credentials.account_id,
+		validation.payload.recipient_urn,
+		validation.payload.body,
+		'message',
+	)
 	// R11-A · a company-page fan-out instance sends from its own page mailbox,
 	// not the personal inbox. Personal instances and pre-R11 REST callers fall
 	// through to the personal default (`DEFAULT_LINKEDIN_INBOX`), which the
@@ -1390,6 +1446,22 @@ export async function replyToLinkedInThread(
 	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
 	if (!pre.ok) throw pre.error
 	const client = buildLinkedInClient(pre.credentials)
+	if (greetingFirstName(validation.payload.body)) {
+		const counterpart = await threadCounterpartUrn(
+			client,
+			pre.credentials.account_id,
+			validation.payload.thread_id,
+		)
+		if (counterpart) {
+			await assertGreetingMatchesProfile(
+				client,
+				pre.credentials.account_id,
+				counterpart,
+				validation.payload.body,
+				'message',
+			)
+		}
+	}
 	return withIdempotency({
 		db: ctx.db,
 		actorId: ctx.actorId,
@@ -2954,23 +3026,7 @@ export async function sendLinkedInConnectionRequest(
 	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
 	if (!pre.ok) throw pre.error
 	const client = buildLinkedInClient(pre.credentials)
-	// A note that opens with a first name must open with this person's. Looked up only for such a
-	// note, so a note with no name costs no extra call. If the profile cannot be read the send
-	// stops with that error: better a retry than a wrong name.
-	const greeted = message ? greetingFirstName(message) : null
-	if (greeted) {
-		const profile = await callLinkedInWithRetry<Record<string, unknown>>(() =>
-			client.getProfile({ account_id: pre.credentials.account_id, identifier: userId }),
-		)
-		const person = toPerson(profile.body)
-		if (person && !greetingMatchesProfile(greeted, person.name)) {
-			throw new LinkedInActionRefusal(
-				'refused_rule',
-				'INVALID_INPUT',
-				`The note opens with the name ${greeted}, but this profile is ${person.name}. Nothing was sent. Fix the greeting and send again.`,
-			)
-		}
-	}
+	await assertGreetingMatchesProfile(client, pre.credentials.account_id, userId, message, 'note')
 	const upstream = await callLinkedInWithRetry<
 		LinkedInConnectionRequestResponse | Record<string, unknown>
 	>(
