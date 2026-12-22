@@ -204,6 +204,18 @@ export const workspaceSettingsSchema = z.object({
 			api_key: z.string().nullable().optional(),
 			model: z.string().nullable().optional(),
 			small_fast_model: z.string().nullable().optional(),
+			// The laptop route. With only_when_named on, this endpoint serves a session
+			// only when the session (or its agent, or its trigger) names a catalog model
+			// of route kind device, and never serves any other session, so turning it
+			// on moves nobody. allowed_agent_ids is the allow list, enforced in code:
+			// an agent not on it is refused at start, and an agent that holds a
+			// send-capable integration or a saved credential cannot be added.
+			device: z
+				.object({
+					only_when_named: z.boolean().default(false),
+					allowed_agent_ids: z.array(z.string().uuid()).default([]),
+				})
+				.optional(),
 		})
 		.optional(),
 	// Maskin-funded LLM subscription. When `plan` is `starter`, `standard`, `pro`, `team` or `ultra` the

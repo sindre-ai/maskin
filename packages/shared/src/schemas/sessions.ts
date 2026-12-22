@@ -570,6 +570,16 @@ export const failureReasonCodeSchema = z.enum([
 	// by the two completion paths so such a death is never saved bare; it is not retried
 	// and the workspace owner gets a card (services/run-death-alerts.ts).
 	'unclassified',
+	// Laptop route (device sessions, see apps/dev/src/lib/device-route.ts). Counted
+	// apart from other failures so a sleeping laptop is never read as a bad model.
+	// The endpoint did not answer, the connection closed before a reply began, or
+	// no bytes arrived for the silence limit.
+	'device_unreachable',
+	// The agent is not on the laptop allow list, or holds a send tool or a saved
+	// credential. Refused at start, never sent to the laptop, never moved to Claude.
+	'device_not_allowed',
+	// The same valid call came back several times in a row with the same arguments.
+	'device_repeated_call',
 ])
 export type FailureReasonCode = z.infer<typeof failureReasonCodeSchema>
 

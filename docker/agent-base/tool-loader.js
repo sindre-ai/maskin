@@ -33,6 +33,20 @@ const MCP_PREFIX = 'mcp__'
 const MAX_SEARCH_RESULTS = 15
 const ONE_LINE_MAX = 140
 
+// Tools that stay visible with their full definition from the first request, set by
+// MASKIN_TOOL_PIN (comma-separated full names). Empty unless the route sets it. The laptop route
+// pins the reply and comment tools: a small model skipped a rarely used tool it had to load
+// first (Hermes's own tests: a tool used 18 of 18 times when visible and 7 of 18 when deferred),
+// and a reply is the one thing a simple job always needs.
+function pinList(env = process.env) {
+	return new Set(
+		String(env.MASKIN_TOOL_PIN || '')
+			.split(',')
+			.map((name) => name.trim())
+			.filter(Boolean),
+	)
+}
+
 function catalogPath(env = process.env) {
 	return env.MASKIN_TOOL_CATALOG_FILE || path.join(env.TMPDIR || os.tmpdir(), 'tool-catalog.json')
 }
@@ -116,13 +130,20 @@ function writeCatalog(file, entries) {
 }
 
 // Returns the payload to send. The same object when nothing was changed.
-function applyToolLoader(payload, { file = catalogPath(), log = console.log } = {}) {
+function applyToolLoader(
+	payload,
+	{ file = catalogPath(), log = console.log, pin = pinList() } = {},
+) {
 	if (!payload || !Array.isArray(payload.tools)) return payload
 	const loader = payload.tools.find((tool) => tool?.name === LOADER_TOOL)
 	if (!loader) return payload
 
 	const deferred = payload.tools.filter(
-		(tool) => typeof tool?.name === 'string' && tool.name.startsWith(MCP_PREFIX) && tool !== loader,
+		(tool) =>
+			typeof tool?.name === 'string' &&
+			tool.name.startsWith(MCP_PREFIX) &&
+			tool !== loader &&
+			!pin.has(tool.name),
 	)
 	if (deferred.length === 0) return payload
 
@@ -301,4 +322,5 @@ module.exports = {
 	runLoadTool,
 	serveMcp,
 	catalogPath,
+	pinList,
 }
