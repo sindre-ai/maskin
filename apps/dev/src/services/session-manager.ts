@@ -877,6 +877,10 @@ export class SessionManager extends EventEmitter {
 			// will produce a chat message, which it never will.
 			retryTurn: (sessionId, payload) =>
 				this.writeInput(sessionId, payload, undefined, undefined, { maskin_retry: true }),
+			// The end-of-turn check of a registered end state reads the Gmail inbox count as the agent.
+			// Imported when first used, so the session manager does not load the Gmail routes at start.
+			readInboxCount: async (args) =>
+				(await import('../lib/end-state-read')).readGmailInboxCount(db, args),
 			// An interactive session never exits on a spent subscription, so the
 			// session-exit failover below never sees one. This is the same move,
 			// reached from the per-turn path.

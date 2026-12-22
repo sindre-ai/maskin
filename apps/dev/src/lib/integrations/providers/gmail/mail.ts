@@ -471,3 +471,23 @@ export async function changeThreadLabels(
 		labels: current.map(nameOf),
 	}
 }
+
+/**
+ * How many threads are in the INBOX right now, from the label's own counter (labels.get,
+ * `threadsTotal`). One call, no thread bodies. The end-of-turn check for an inbox end state reads
+ * this, never a search, so the count is Gmail's and not a page the agent saw.
+ */
+export async function inboxThreadCount(accessToken: string): Promise<number> {
+	const label = await gmailCall<{ threadsTotal?: number }>(
+		accessToken,
+		'GET',
+		'/labels/INBOX?fields=threadsTotal',
+	)
+	// An absent counter is read as an empty inbox (Google's JSON can leave out a zero); a value that
+	// is present and not a count is a bad answer, so it is refused rather than read as "done".
+	if (label.threadsTotal === undefined) return 0
+	if (!Number.isInteger(label.threadsTotal) || label.threadsTotal < 0) {
+		throw new GmailMailError('UNAVAILABLE', 'Gmail returned an inbox count that is not a number.')
+	}
+	return label.threadsTotal
+}

@@ -151,6 +151,7 @@ export const TOOL_GROUPS = {
 		'gmail_save_attachment',
 		'gmail_search_mail',
 		'gmail_send_email',
+		'register_end_state',
 		'resend_send_email',
 	],
 } as const satisfies Record<string, readonly string[]>

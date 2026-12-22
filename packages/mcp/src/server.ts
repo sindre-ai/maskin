@@ -9626,6 +9626,41 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'register_end_state',
+		{
+			description: tools.register_end_state.description,
+			inputSchema: tools.register_end_state.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('register_end_state', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const registered = await apiCall(
+					config,
+					'POST',
+					'/api/integrations/gmail/end-state',
+					{ account: args.account, target: args.target },
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(registered))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not registered. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'gmail_change_labels',
 		{
 			description: tools.gmail_change_labels.description,

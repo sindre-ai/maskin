@@ -1,8 +1,8 @@
 {
 	"parts": {
 		"startup_block_interactive": {
-			"chars": 4161,
-			"approx_tokens": 1041
+			"chars": 4417,
+			"approx_tokens": 1105
 		},
 		"startup_block_unwatched": {
 			"chars": 4525,
@@ -21,12 +21,12 @@
 			"approx_tokens": 205
 		},
 		"tool_list": {
-			"chars": 242216,
-			"approx_tokens": 60554
+			"chars": 243320,
+			"approx_tokens": 60830
 		}
 	},
 	"tools": {
-		"count": 136,
+		"count": 137,
 		"names": [
 			"add_chat_participant",
 			"add_mcp_server",
@@ -129,6 +129,7 @@
 			"propose_file_changes",
 			"query_data",
 			"record_go_ahead",
+			"register_end_state",
 			"reject_draft_from_chat",
 			"remove_chat_participant",
 			"rename_file_tag",

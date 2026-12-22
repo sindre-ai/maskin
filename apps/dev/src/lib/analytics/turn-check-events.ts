@@ -41,3 +41,10 @@ export const trackTurnSentBack = (p: TurnCheckProps): Promise<void> => emit('tur
 /** One event per turn that reached the send-back cap and was let through. Same properties. */
 export const trackTurnCheckCapHit = (p: TurnCheckProps): Promise<void> =>
 	emit('turn_check_cap_hit', p)
+
+/**
+ * One event per turn whose registered end state could not be read (Gmail refused or failed), so
+ * the turn ended unchecked. Same properties; the send-back number is 0.
+ */
+export const trackTurnCheckReadFailed = (p: TurnCheckProps): Promise<void> =>
+	emit('turn_check_read_failed', p)

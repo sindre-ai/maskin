@@ -1,10 +1,11 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events } from '@maskin/db/schema'
+import { events, conversations } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, gt, sql } from 'drizzle-orm'
 import { trackSendExecuted } from '../lib/analytics/send-events'
 import { checkRefusalMessage } from '../lib/check/results'
+import { type EndStateCheck, GMAIL_INBOX_COUNT } from '../lib/end-state-check'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
@@ -39,6 +40,7 @@ import {
 import {
 	GmailMailError,
 	changeThreadLabels,
+	inboxThreadCount,
 	readThread,
 	searchThreads,
 } from '../lib/integrations/providers/gmail/mail'
@@ -1048,7 +1050,7 @@ function mailFailureFor(err: GmailMailError): Fail {
  * A Gmail access token for the caller, or the failure to answer with. `need` is the access the
  * tool asks for: reading is a read of the mailbox, archiving or labelling is a write.
  */
-async function gmailTokenFor(
+export async function gmailTokenFor(
 	db: Database,
 	input: {
 		workspaceId: string
@@ -1332,6 +1334,108 @@ app.openapi(changeLabelsRoute, async (c) => {
 		const f = mailFailureFor(err)
 		return c.json(f.body, f.status)
 	}
+})
+
+const endStateBodySchema = z.object({
+	account: z.string().trim().min(3).max(320),
+	target: z.number().int().min(0).max(100_000).default(0),
+})
+
+const endStateRoute = createRoute({
+	method: 'post',
+	path: '/end-state',
+	'x-viewer-policy': 'writer',
+	tags: ['integrations'],
+	summary: 'Register the inbox count this chat was asked to reach',
+	description:
+		'Stores, on the chat the call comes from, one check: the inbox of one Gmail account holds at most `target` threads (0 for inbox zero). At the end of each turn in that chat the platform reads the real count and sends the turn back while it is above the target. One check per chat; a new one replaces the old. Needs "Read" access to Gmail and a chat session.',
+	request: {
+		headers: workspaceIdHeader,
+		body: { content: { 'application/json': { schema: endStateBodySchema } }, required: true },
+	},
+	responses: {
+		200: {
+			description: 'Registered',
+			content: {
+				'application/json': {
+					schema: z.object({
+						account: z.string(),
+						target: z.number().int(),
+						current_count: z.number().int(),
+						reached: z.boolean(),
+					}),
+				},
+			},
+		},
+		...errorResponses,
+	},
+})
+
+app.openapi(endStateRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const input = c.req.valid('json')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+
+	// The check lives on a chat, so the call has to come from a session in one.
+	const chat = await resolveCallerChat(db, c.req.header('x-maskin-session-id'), {
+		workspaceId,
+		actorId,
+	})
+	if (!chat) {
+		const f = fail(
+			400,
+			'BAD_REQUEST',
+			'An end state is registered from inside a chat, and this call did not come from one.',
+		)
+		return c.json(f.body, f.status)
+	}
+
+	// Registering reads the inbox once, as the agent, through the same gate as the search tool.
+	// That proves the account is one it may read before a check is stored that it could not meet,
+	// and it tells the agent where the count stands.
+	const auth = await gmailTokenFor(db, {
+		workspaceId,
+		actorId,
+		account: input.account,
+		toolName: SEARCH_TOOL_NAME,
+		need: 'read',
+	})
+	if ('failure' in auth) return c.json(auth.failure.body, auth.failure.status)
+
+	let count: number
+	try {
+		count = await inboxThreadCount(auth.accessToken)
+	} catch (err) {
+		if (!(err instanceof GmailMailError)) throw err
+		logger.warn('Gmail inbox count failed', { workspaceId, code: err.code })
+		const f = mailFailureFor(err)
+		return c.json(f.body, f.status)
+	}
+
+	const check: EndStateCheck = {
+		kind: GMAIL_INBOX_COUNT,
+		account: input.account,
+		target: input.target,
+		registered_at: new Date().toISOString(),
+	}
+	await db
+		.update(conversations)
+		.set({ endStateCheck: check })
+		.where(
+			and(eq(conversations.id, chat.conversationId), eq(conversations.workspaceId, workspaceId)),
+		)
+
+	return c.json(
+		{
+			account: input.account,
+			target: input.target,
+			current_count: count,
+			reached: count <= input.target,
+		},
+		200,
+	)
 })
 
 export default app
