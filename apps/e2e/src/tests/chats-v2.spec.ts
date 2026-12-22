@@ -142,6 +142,52 @@ test.describe('Chats v2 — layout', () => {
 		})
 	}
 
+	test('a conversation shows one header, not the list header above it', async ({
+		page,
+		account,
+	}) => {
+		const chats = await seedChats(account.api, account.workspaceId)
+		for (const vp of SHIP_GATE_VIEWPORTS) {
+			await page.setViewportSize({ width: vp.width, height: vp.height })
+			await page.goto(`/${account.workspaceId}/chats`)
+			const list = page.getByTestId('chat-list-v2')
+			await list.getByText(chats.plain).click({ position: { x: 8, y: 6 } })
+			await expect(page.getByTestId('thread-header')).toBeVisible({ timeout: 15_000 })
+			// The shared bar carried the list's title, count and New chat above the thread's own
+			// header while the list was off screen. With a thread open it draws nothing.
+			await expect(page.locator('header').first()).toBeHidden()
+		}
+	})
+
+	test('the message toolbar sits above the message, never over its text', async ({
+		page,
+		account,
+	}) => {
+		await page.setViewportSize({ width: 1440, height: 900 })
+		const chats = await seedChats(account.api, account.workspaceId)
+		await page.goto(`/${account.workspaceId}/chats`)
+		await page
+			.getByTestId('chat-list-v2')
+			.getByText(chats.plain)
+			.click({ position: { x: 8, y: 6 } })
+
+		const thread = page.getByTestId('thread-messages')
+		const text = thread.getByText('A plain conversation', { exact: true }).first()
+		await expect(text).toBeVisible({ timeout: 15_000 })
+		await text.hover()
+
+		const bar = page.getByRole('toolbar', { name: 'Message actions' })
+		await expect(bar).toBeVisible()
+		const barBox = await bar.boundingBox()
+		const textBox = await text.boundingBox()
+		expect(barBox).not.toBeNull()
+		expect(textBox).not.toBeNull()
+		// The bar ends at the bubble's top edge or above it, so it never covers the words.
+		expect((barBox?.y ?? 0) + (barBox?.height ?? 0)).toBeLessThanOrEqual((textBox?.y ?? 0) + 1)
+		// And it is not clipped by the top of the transcript, even on the first message.
+		expect(barBox?.y ?? -1).toBeGreaterThanOrEqual(0)
+	})
+
 	test('the shared nav row stays on one line at 375px', async ({ page, account }) => {
 		await page.setViewportSize(VIEWPORTS.mobile)
 		await seedChats(account.api, account.workspaceId)

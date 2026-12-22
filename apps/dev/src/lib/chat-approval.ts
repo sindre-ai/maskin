@@ -15,7 +15,7 @@ import {
 	recordObjectApproval,
 	recordObjectRejection,
 } from './object-delivery'
-import { buildObjectPreview } from './object-preview'
+import { buildApprovalPreview } from './object-preview'
 import { getWorkspaceRole } from './workspace-auth'
 
 /**
@@ -289,7 +289,7 @@ export async function approveDraftFromChat(
 		.limit(1)
 	if (!object) return refuse(404, 'NOT_FOUND', 'That object does not exist.')
 
-	const preview = buildObjectPreview(object)
+	const preview = await buildApprovalPreview(db, object)
 	if (!preview || !CHAT_APPROVABLE_KINDS.has(preview.kind)) {
 		return refuse(
 			400,
@@ -383,7 +383,7 @@ export async function rejectDraftFromChat(
 		.limit(1)
 	if (!object) return refuse(404, 'NOT_FOUND', 'That object does not exist.')
 
-	const preview = buildObjectPreview(object)
+	const preview = await buildApprovalPreview(db, object)
 	if (!preview || !CHAT_APPROVABLE_KINDS.has(preview.kind)) {
 		return refuse(
 			400,

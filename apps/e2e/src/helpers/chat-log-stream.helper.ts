@@ -136,7 +136,12 @@ export async function seedLiveChatSession(
 	}
 }
 
-/** Navigate to the seeded chat and return the live-turn activity anchors. */
+/**
+ * Navigate to the seeded chat and return the live-turn activity anchors.
+ *
+ * The working row has no Steps toggle until the turn holds its first step, so the list cannot be
+ * opened here. Call `showLiveSteps` once the first step has been posted.
+ */
 export async function openLiveChat(
 	page: Page,
 	account: StreamAccount,
@@ -146,15 +151,17 @@ export async function openLiveChat(
 	await page.goto(`/${account.workspaceId}/chats/${live.conversationId}`)
 	await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
 	const liveTurn = page.getByTestId('message-activity-live')
-	// The card draws each step as a plain sentence ("Used a tool"), never the tool name, so the specs
-	// count rows. Call showSteps once the first log line has landed: the card and its Steps toggle
-	// only exist after the user line anchors the turn and a step row arrives.
 	return { liveTurn, activitySteps: liveTurn.getByRole('list', { name: 'Steps' }) }
 }
 
-/** The live step list is closed by default; open it. Needs at least one step row on the card. */
-export async function showSteps(liveTurn: Locator) {
-	await liveTurn.getByRole('button', { name: /^Steps/ }).click({ timeout: 10_000 })
+/**
+ * Open the live step list. It is closed by default (and again after a remount), and its toggle only
+ * appears once the turn has a step, so post a step first.
+ */
+export async function showLiveSteps(liveTurn: Locator): Promise<void> {
+	const toggle = liveTurn.getByRole('button', { name: 'Toggle steps' })
+	await expect(toggle).toBeVisible({ timeout: 10_000 })
+	if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
 }
 
 /**

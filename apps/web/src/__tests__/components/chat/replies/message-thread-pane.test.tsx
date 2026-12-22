@@ -60,6 +60,7 @@ vi.mock('@/components/chat/message-activity', () => ({
 }))
 
 import { MessageThreadPane } from '@/components/chat/replies/message-thread-pane'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { MessageResponse } from '@/lib/api'
 import { ApiError, api } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -137,7 +138,11 @@ function setup({
 		React.createElement(
 			QueryClientProvider,
 			{ client },
-			React.createElement(WorkspaceContext.Provider, { value: ctx }, children),
+			React.createElement(
+				WorkspaceContext.Provider,
+				{ value: ctx },
+				React.createElement(TooltipProvider, null, children),
+			),
 		)
 	const onClose = vi.fn()
 	render(

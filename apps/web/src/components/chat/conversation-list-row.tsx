@@ -173,7 +173,7 @@ export function ConversationListRow({
 					<DropdownMenuItem
 						onSelect={() => updateMe.mutate({ id: conversation.id, data: { mark_unread: true } })}
 					>
-						Mark as unread
+						Mark unread
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						onSelect={() =>

@@ -51,6 +51,28 @@ public struct APIFilesRemote: FilesRemote {
 		return try Self.decode([SummaryDTO].self, from: data).map(\.model)
 	}
 
+	public func attachedObjectTitle(ofFile id: String) async throws -> String? {
+		// Without the hand-built transport there is no way to ask: the card simply leaves it out.
+		guard raw != nil else { return nil }
+		let data = try await send(
+			method: "GET", path: "api/relationships",
+			query: [
+				URLQueryItem(name: "target_id", value: id),
+				URLQueryItem(name: "type", value: "attached"),
+				URLQueryItem(name: "limit", value: "5"),
+			])
+		return Self.attachedTitle(in: try Self.decode([EdgeDTO].self, from: data))
+	}
+
+	/// The title of the first object that has the file attached. A link with no title is skipped.
+	static func attachedTitle(in edges: [EdgeDTO]) -> String? {
+		for edge in edges where edge.sourceType != "file" {
+			let title = (edge.sourceTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+			if !title.isEmpty { return title }
+		}
+		return nil
+	}
+
 	public func tagCounts() async throws -> [FileTagCount] {
 		let data = try await send(method: "GET", path: "api/files/tags")
 		return try Self.decode([TagCountDTO].self, from: data).map { FileTagCount(tag: $0.tag, count: $0.count) }
@@ -314,12 +336,21 @@ private struct SummaryDTO: Decodable {
 	var updatedAt: String?
 	/// Absent from the generated client's list body until it is regenerated, hence optional.
 	var tags: [String]?
+	var createdBy: String?
+	var createdAt: String?
 
 	var model: FileSummary {
 		FileSummary(
 			id: id, name: name, description: description, mimeType: mimeType, sizeBytes: sizeBytes,
-			updatedAt: updatedAt.flatMap(ISODate.parse), tags: tags ?? [])
+			updatedAt: updatedAt.flatMap(ISODate.parse), tags: tags ?? [], createdBy: createdBy,
+			createdAt: createdAt.flatMap(ISODate.parse))
 	}
+}
+
+/// One row of `GET /api/relationships`: only the end that points at the file.
+struct EdgeDTO: Decodable {
+	var sourceType: String
+	var sourceTitle: String?
 }
 
 private struct TagCountDTO: Decodable {

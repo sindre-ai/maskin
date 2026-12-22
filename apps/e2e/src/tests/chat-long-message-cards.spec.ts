@@ -156,7 +156,10 @@ test.describe('Chat — a long agent message with many links stays readable', ()
 			const cards = thread.locator('[data-linked-card]')
 			await expect(cards).toHaveCount(MAX_CARDS, { timeout: 15_000 })
 			await expect(cards.filter({ hasText: 'Raft for the quiet weekend' })).toHaveCount(1)
-			await expect(cards.filter({ hasText: 'Note to the dock manager' })).toHaveCount(1)
+			// The draft card asks its question and shows the text, not the object's title.
+			await expect(
+				cards.filter({ hasText: 'Send this message to Fixture recipient?' }),
+			).toHaveCount(1)
 			await expect(cards.filter({ hasText: 'Count the spare keys' })).toHaveCount(1)
 			await expect(thread.getByRole('link', { name: CHIP_NAME })).toHaveCount(2)
 			await expect(

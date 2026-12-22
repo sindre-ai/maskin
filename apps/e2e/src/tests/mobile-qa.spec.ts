@@ -488,11 +488,14 @@ test.describe('Mobile chat — long content, send button and safe areas @ 375', 
 			`${surface}: send button right edge inside the viewport`,
 		).toBeLessThanOrEqual(viewport.width)
 
-		const headerBox = await page.locator('header').first().boundingBox()
-		const titleBox = await page.locator('header h1').first().boundingBox()
+		// With a conversation open the thread's own header is the top bar: the shared bar is
+		// hidden, so this checks the thread header against the status bar instead.
+		const threadHeader = page.getByTestId('thread-header')
+		const bar = (await threadHeader.count()) > 0 ? threadHeader : page.locator('header').first()
+		const headerBox = await bar.boundingBox()
 		expect(headerBox, `${surface}: header has a layout box`).not.toBeNull()
 		expect(
-			titleBox?.y ?? 0,
+			headerBox?.y ?? 0,
 			`${surface}: top bar content must start below the status bar and system icons`,
 		).toBeGreaterThanOrEqual(SAFE_AREA.top)
 	}

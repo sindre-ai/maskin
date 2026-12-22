@@ -91,6 +91,16 @@ public final class ChatComposerModel {
 	public var splitsLongMessages = false
 	/// The long message's file is uploading; Send stays off so it cannot go twice.
 	public private(set) var isSplitting = false
+	/// The link bar (Open, Edit, Remove) is up above the box for the link the selection sits in. A paste over words
+	/// opens it; it closes when the selection leaves the link, and a tap into the link's words brings it back.
+	public private(set) var linkBarOpen = false
+	/// The last address pasted over words, so the screen can announce it once. `id` changes on every paste.
+	public private(set) var pastedLink: PastedLink?
+
+	public struct PastedLink: Equatable, Sendable {
+		public var id: Int
+		public var address: String
+	}
 
 	/// "Replying to Forge" / "Editing message" with the quoted text on one line.
 	public struct Quote: Equatable, Sendable {
@@ -118,6 +128,8 @@ public final class ChatComposerModel {
 	}
 
 	@ObservationIgnored private var selectionRequests = 0
+	@ObservationIgnored private var linkPastes = 0
+	@ObservationIgnored private var textAtLastLinkSync = ""
 	/// The conversation whose draft this composer keeps, once `bind(conversationID:)` ran.
 	@ObservationIgnored public private(set) var boundConversationID: String?
 	/// What was typed before an edit began, given back when the edit is cancelled.
@@ -295,6 +307,7 @@ public final class ChatComposerModel {
 		text = ""
 		selection = nil
 		selectionRequest = nil
+		linkBarOpen = false
 		draftBeforeEdit = nil
 		mentions = []
 		attachments = []
@@ -318,6 +331,67 @@ public final class ChatComposerModel {
 	public func applyFormat(_ format: MarkdownFormat) {
 		let edit = MarkdownFormatting.apply(format, to: text, selection: caret)
 		setText(edit.text, selecting: edit.selection)
+	}
+
+	// MARK: Links
+
+	/// The link whose words hold the selection (or the caret), if any.
+	public var linkUnderSelection: MarkdownFormatting.Link? {
+		guard let selection else { return nil }
+		return MarkdownFormatting.link(in: text, selection: selection)
+	}
+
+	/// The link the bar is showing: the one under the selection while the bar is open.
+	public var linkBar: MarkdownFormatting.Link? { linkBarOpen ? linkUnderSelection : nil }
+
+	/// Pasting one address over selected words: the words become the link (through the edit the Link button uses),
+	/// stay selected, and the link bar opens. Returns false and changes nothing when the clipboard is not one
+	/// address, or no words are selected, so the caller pastes as plain text as before. Without a reported
+	/// selection (before iOS 18) it never links.
+	@discardableResult
+	public func pasteLink(_ clipboard: String?) -> Bool {
+		guard let address = LinkAddress.pasted(clipboard), let range = selection, range.lowerBound < range.upperBound,
+			let edit = MarkdownFormatting.linkSelection(text, selection: range, address: address)
+		else { return false }
+		setText(edit.text, selecting: edit.selection)
+		textAtLastLinkSync = edit.text
+		linkBarOpen = true
+		linkPastes += 1
+		pastedLink = PastedLink(id: linkPastes, address: address)
+		return true
+	}
+
+	/// The link bar's Apply: points the link at `raw`. False, and nothing changes, when it is not an address.
+	@discardableResult
+	public func setLinkAddress(_ raw: String) -> Bool {
+		guard let address = LinkAddress.normalized(raw), let link = linkUnderSelection else { return false }
+		let edit = MarkdownFormatting.setAddress(text, of: link, to: address)
+		setText(edit.text, selecting: edit.selection)
+		textAtLastLinkSync = edit.text
+		return true
+	}
+
+	/// The link bar's Remove: the words stay, the link goes.
+	public func removeLinkUnderSelection() {
+		guard let link = linkUnderSelection else { return }
+		let edit = MarkdownFormatting.removeLink(text, link)
+		setText(edit.text, selecting: edit.selection)
+		textAtLastLinkSync = edit.text
+		linkBarOpen = false
+	}
+
+	public func closeLinkBar() { linkBarOpen = false }
+
+	/// Told by the field whenever the selection moved. The bar closes when the selection left the link, and opens
+	/// when the caret was put into a link's words without anything being typed (a tap on the link).
+	public func selectionMoved() {
+		let typed = text != textAtLastLinkSync
+		textAtLastLinkSync = text
+		guard let range = selection, linkUnderSelection != nil else {
+			linkBarOpen = false
+			return
+		}
+		if !linkBarOpen, !typed, range.isEmpty { linkBarOpen = true }
 	}
 
 	/// Put `string` at the caret, replacing any selection, and leave the caret after it.
@@ -611,26 +685,18 @@ public enum DictationText {
 	}
 }
 
-/// What the composer's last slot shows. One rule, shared by every variant, so the swap is the
-/// same everywhere: nothing to send → mic; text → send; an attachment with no text → send with the
-/// mic beside it (so a picture can still get a spoken caption); an agent working while the field is
-/// empty → stop (the composer keeps the mic beside it so dictation is never blocked).
+/// What the composer's last slot shows: one button, never two. Nothing to send → mic; text or an
+/// attachment → send; an agent working while the field is empty → stop.
 public enum ComposerLastSlot: Equatable, Sendable {
-	case mic, send, sendWithMic, stop, none
+	case mic, send, stop, none
 
 	/// - Parameters:
 	///   - hasContent: text or an attachment is in the bar.
-	///   - hasText: the field itself has text, so a mic beside Send has nothing to add.
 	///   - busy: an agent is typing, streaming or working, and `onStop` exists.
 	///   - showsMic: the host offers dictation.
 	///   - showsSend: false for a field whose sheet commits (Hold reason).
-	public static func resolve(
-		hasContent: Bool, hasText: Bool, busy: Bool, showsMic: Bool, showsSend: Bool
-	) -> ComposerLastSlot {
-		if hasContent {
-			guard showsSend else { return .none }
-			return showsMic && !hasText ? .sendWithMic : .send
-		}
+	public static func resolve(hasContent: Bool, busy: Bool, showsMic: Bool, showsSend: Bool) -> ComposerLastSlot {
+		if hasContent { return showsSend ? .send : .none }
 		if busy { return .stop }
 		return showsMic ? .mic : .none
 	}

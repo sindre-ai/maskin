@@ -1,14 +1,17 @@
 import { ComputersPane } from '@/components/chat/computers-pane'
 import { type LinkedFocus, LinkedPane } from '@/components/chat/linked-pane'
+import { ReplyThreadList } from '@/components/chat/replies/reply-thread-list'
 import { ThreadsPane } from '@/components/chat/threads-pane'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { LinkedItem } from '@/hooks/use-conversation-linked'
 import type { ProducedFileItem, ProducedObjectItem } from '@/hooks/use-conversation-produced'
 import { cn } from '@/lib/cn'
-import { Hand, Layers, Monitor, X } from 'lucide-react'
+import { MessageSquare, X } from 'lucide-react'
 
-export type OverviewTab = 'threads' | 'produced' | 'computers'
+/** 'replies' is the reply threads of this chat (the reply threads of this chat); 'threads' is background sessions. */
+export type OverviewTab = 'replies' | 'threads' | 'produced' | 'computers'
 
 interface OverviewPaneProps {
 	workspaceId: string
@@ -16,6 +19,8 @@ interface OverviewPaneProps {
 	tab: OverviewTab
 	onTabChange: (tab: OverviewTab) => void
 	threadsCount: number
+	/** Reply threads in this chat with news; the Threads tab carries it. */
+	unreadReplyThreads?: number
 	/** How many agents in the chat have a computer to show. */
 	computersCount: number
 	/** Session open in the Threads tab; null shows the list. */
@@ -33,7 +38,12 @@ interface OverviewPaneProps {
 	className?: string
 }
 
+/** Tighter than the default tab so Threads, Items, Background and Computers fit the 400px rail. */
+const TAB_CLASS = 'gap-1 px-2 text-[13px]'
+
 function CountPill({ n }: { n: number }) {
+	// A zero says nothing and costs the strip width it needs to fit the four tabs.
+	if (n <= 0) return null
 	return (
 		<span className="ml-1 inline-flex min-w-[16px] items-center justify-center rounded-full bg-muted px-1 text-[10px] font-bold text-muted-foreground">
 			{n}
@@ -53,6 +63,7 @@ export function OverviewPane({
 	tab,
 	onTabChange,
 	threadsCount,
+	unreadReplyThreads = 0,
 	computersCount,
 	openSessionId,
 	onOpenSession,
@@ -66,7 +77,6 @@ export function OverviewPane({
 	onClose,
 	className,
 }: OverviewPaneProps) {
-	const threadOpen = tab === 'threads' && openSessionId !== null
 	// A produced item that a message also links to is one item, not two.
 	const linkedKeys = new Set(linkedItems.map((i) => `${i.kind}:${i.id}`))
 	const itemsCount =
@@ -74,55 +84,69 @@ export function OverviewPane({
 		producedObjects.filter((o) => !linkedKeys.has(`object:${o.entityId}`)).length +
 		producedFiles.filter((f) => !linkedKeys.has(`file:${f.fileId}`)).length
 
+	const itemsTab = (
+		<TabsTrigger value="produced" className={TAB_CLASS}>
+			Items
+			<CountPill n={itemsCount} />
+		</TabsTrigger>
+	)
+
 	return (
 		<div
 			className={cn('flex h-full min-h-0 w-full flex-col bg-surface-sunken', className)}
 			aria-label="Overview"
 		>
-			{threadOpen ? null : (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-					<Tabs
-						value={tab}
-						onValueChange={(v) => onTabChange(v as OverviewTab)}
-						className="min-w-0 overflow-x-auto"
-					>
-						<TabsList>
-							<TabsTrigger value="threads" className="gap-1">
-								<Hand size={13} aria-hidden />
-								Background sessions
-								<CountPill n={threadsCount} />
-							</TabsTrigger>
-							<TabsTrigger value="produced" className="gap-1">
-								<Layers size={13} aria-hidden />
-								Items
-								<CountPill n={itemsCount} />
-							</TabsTrigger>
-							<TabsTrigger value="computers" className="gap-1">
-								<Monitor size={13} aria-hidden />
-								Computers
-								<CountPill n={computersCount} />
-							</TabsTrigger>
-						</TabsList>
-					</Tabs>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="h-6 w-6"
-						onClick={onClose}
-						aria-label="Close Overview"
-					>
-						<X size={14} />
-					</Button>
-				</div>
-			)}
-			{tab === 'threads' ? (
+			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+				<Tabs
+					value={tab}
+					onValueChange={(v) => onTabChange(v as OverviewTab)}
+					className="min-w-0 overflow-x-auto"
+				>
+					<TabsList className="w-max">
+						<TabsTrigger value="replies" className={TAB_CLASS}>
+							<MessageSquare size={13} aria-hidden />
+							Threads
+							{unreadReplyThreads > 0 ? <CountPill n={unreadReplyThreads} /> : null}
+						</TabsTrigger>
+						{itemsTab}
+						<TabsTrigger value="threads" className={TAB_CLASS}>
+							Background
+							<CountPill n={threadsCount} />
+						</TabsTrigger>
+						<TabsTrigger value="computers" className={TAB_CLASS}>
+							Computers
+							<CountPill n={computersCount} />
+						</TabsTrigger>
+					</TabsList>
+				</Tabs>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							className="size-8 shrink-0 rounded-full pointer-coarse:size-11"
+							onClick={onClose}
+							aria-label="Close Overview"
+						>
+							<X size={14} />
+						</Button>
+					</TooltipTrigger>
+					<TooltipContent>Close · P</TooltipContent>
+				</Tooltip>
+			</div>
+			{tab === 'replies' ? (
+				<ReplyThreadList
+					workspaceId={workspaceId}
+					conversationId={conversationId}
+					className="pt-2"
+				/>
+			) : tab === 'threads' ? (
 				<ThreadsPane
 					workspaceId={workspaceId}
 					conversationId={conversationId}
 					openSessionId={openSessionId}
 					onOpenSession={onOpenSession}
-					onClose={onClose}
 					className="min-h-0 flex-1"
 				/>
 			) : tab === 'computers' ? (

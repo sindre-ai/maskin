@@ -144,6 +144,21 @@ public struct ChatSendMetadata: Codable, Sendable, Equatable {
 
 // MARK: - Reading a message's metadata
 
+/// A question card answered from the card itself (`metadata.question_answered`, written by the
+/// server when a person answers with `POST .../answer`): when, who and what they picked. No message
+/// is posted for it, so this stamp is the only record on the chat.
+public struct ChatQuestionStamp: Sendable, Equatable {
+	public var at: Date?
+	public var actorID: String
+	public var answers: [ChatQuestionAnswer.Answer]
+
+	public init(at: Date?, actorID: String, answers: [ChatQuestionAnswer.Answer]) {
+		self.at = at
+		self.actorID = actorID
+		self.answers = answers
+	}
+}
+
 /// One question an agent asked (`metadata.question.questions[]`).
 public struct ChatQuestionItem: Sendable, Equatable, Identifiable {
 	public struct Option: Sendable, Equatable, Hashable {
@@ -256,6 +271,18 @@ extension ChatMessage {
 				index: index, header: header, question: question,
 				multiSelect: item["multi_select"]?.boolValue == true, options: options)
 		}
+	}
+
+	/// The answer the server stamped on this question card, when a person answered from the card.
+	public var questionStamp: ChatQuestionStamp? {
+		guard let raw = metadata?["question_answered"], let actor = raw["by_actor_id"]?.stringValue,
+			case .array(let items)? = raw["answers"]
+		else { return nil }
+		let answers = items.compactMap { item -> ChatQuestionAnswer.Answer? in
+			guard let header = item["header"]?.stringValue, case .array(let picked)? = item["selected"] else { return nil }
+			return .init(header: header, selected: picked.compactMap(\.stringValue))
+		}
+		return ChatQuestionStamp(at: ChatDates.parse(raw["at"]?.stringValue), actorID: actor, answers: answers)
 	}
 
 	/// True for a question a helper agent asked: its answer lives in the helper's own thread.

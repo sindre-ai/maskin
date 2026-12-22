@@ -17,6 +17,7 @@ const TIER1_EXACT = new Set([
 	'plan_limit_reached',
 	'workspace_usage_snapshot',
 	'chat_session_started',
+	'question_answered',
 	'chat_session_seeded',
 	'chat_session_rotated',
 	'integration_connect_started',

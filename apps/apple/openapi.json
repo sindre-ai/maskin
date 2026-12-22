@@ -70606,6 +70606,12 @@
 															"string",
 															"null"
 														]
+													},
+													"last_step_at": {
+														"type": [
+															"string",
+															"null"
+														]
 													}
 												},
 												"required": [

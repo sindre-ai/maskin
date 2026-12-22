@@ -59,16 +59,16 @@ export async function isInteractiveTurnOpenByLog(
 }
 
 /**
- * `isInteractiveTurnOpenByLog` for many sessions in one statement: the ids whose turn is open.
- * Same rule (newest log row is recent and is not the closing `result` envelope), one lateral
- * lookup per id inside the database instead of one round trip each.
+ * The sessions whose turn is open, each with the time of its newest log row in epoch ms (null if
+ * the row has no time). A turn is open when its newest log row is not the CLI's closing `result`
+ * envelope. One lateral lookup per id inside the database instead of one round trip each. This is
+ * the "last step" the chat list and the sessions list share.
  */
-export async function openInteractiveTurnsByLog(
+export async function openTurnLastStepMs(
 	db: Database,
 	sessionIds: string[],
-	nowMs: number,
-): Promise<Set<string>> {
-	const open = new Set<string>()
+): Promise<Map<string, number | null>> {
+	const open = new Map<string, number | null>()
 	if (sessionIds.length === 0) return open
 	// Literal, table-qualified column references — see known-pitfalls.md on Drizzle column
 	// objects rendering unqualified inside raw `sql` templates.
@@ -89,9 +89,27 @@ export async function openInteractiveTurnsByLog(
 		) latest
 	`)) as unknown as Array<{ session_id: string; created_ms: number | null; has_result: boolean }>
 	for (const row of rows) {
-		if (row.created_ms !== null && nowMs - Number(row.created_ms) > INTERACTIVE_TURN_STALE_MS)
-			continue
-		if (!row.has_result) open.add(row.session_id)
+		if (!row.has_result)
+			open.set(row.session_id, row.created_ms === null ? null : Number(row.created_ms))
+	}
+	return open
+}
+
+/**
+ * `isInteractiveTurnOpenByLog` for many sessions in one statement: the ids whose turn is open.
+ * Same rule (newest log row is recent and is not the closing `result` envelope). `staleMs` lets a
+ * caller that needs a quicker "gone quiet" cut-off (the chat list) use its own.
+ */
+export async function openInteractiveTurnsByLog(
+	db: Database,
+	sessionIds: string[],
+	nowMs: number,
+	staleMs: number = INTERACTIVE_TURN_STALE_MS,
+): Promise<Set<string>> {
+	const open = new Set<string>()
+	for (const [id, lastStepMs] of await openTurnLastStepMs(db, sessionIds)) {
+		if (lastStepMs !== null && nowMs - lastStepMs > staleMs) continue
+		open.add(id)
 	}
 	return open
 }

@@ -7,7 +7,7 @@ import {
 	openLiveChat,
 	readPersistedCursor,
 	seedLiveChatSession,
-	showSteps,
+	showLiveSteps,
 	toolUseLine,
 	userLine,
 	warmUpStream,
@@ -104,8 +104,8 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 				'mcp__maskin__before_drop',
 				'mcp__maskin__before_drop_b',
 			])
-			await showSteps(liveTurn)
-			await expect(activitySteps.getByRole('listitem').first()).toBeVisible({
+			await showLiveSteps(liveTurn)
+			await expect(activitySteps.getByText('before_drop', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
 
@@ -139,10 +139,12 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 			await page.goto(`/${account.workspaceId}/chats/${live.conversationId}`)
 			await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
 			// The remount closes the live step list again; this spec reads the steps.
-			await page
-				.getByTestId('message-activity-live')
-				.getByRole('button', { name: /^Steps/ })
-				.click()
+			await showLiveSteps(liveTurn)
+
+			// Gap guard: the missed line arrives.
+			await expect(activitySteps.getByText('while_dropped', { exact: true })).toBeVisible({
+				timeout: 30_000,
+			})
 
 			// Proof the drop was real and the reconnect resumed: a fresh SSE
 			// connection was opened, and it carried the cursor persisted before
@@ -160,6 +162,8 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 			)
 			for (const name of distinct) {
 				expect(canonical.filter((n) => n === name)).toHaveLength(1)
+				const label = name.replace(/^mcp__maskin__/, '')
+				await expect(activitySteps.getByText(label, { exact: true })).toHaveCount(1)
 			}
 			await expect(activitySteps.getByRole('listitem')).toHaveCount(canonical.length, {
 				timeout: 30_000,

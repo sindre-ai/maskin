@@ -1,5 +1,6 @@
 import {
 	REQUEST_CARD_LINK,
+	RequestCardActions,
 	RequestCardHeader,
 	RequestCardReadOnly,
 	RequestCardRow,
@@ -9,7 +10,6 @@ import {
 } from '@/components/chat/request-card-parts'
 import {
 	REQUEST_CARD,
-	REQUEST_CARD_ACTIONS,
 	REQUEST_CARD_DECLINE,
 	REQUEST_CARD_PRIMARY,
 } from '@/components/chat/request-card-styles'
@@ -304,8 +304,8 @@ export function IntegrationAccessRequestCard({
 					: request.reason
 						? `${request.reason}`
 						: `${capFirst(agentName)} needs it to carry on.`}
+				{` Lasts ${lift ? `${lift.hours} hours in this chat, or until you remove it in Integrations.` : 'until you remove it in Integrations.'}`}
 			</RequestCardHeader>
-			<RequestCardRow label="Integration">{request.display_name}</RequestCardRow>
 			{lift?.tool ? <RequestCardRow label="Tool asked for">{lift.tool}</RequestCardRow> : null}
 			{lift && request.reason ? (
 				<RequestCardRow label="The agent says">{request.reason}</RequestCardRow>
@@ -347,13 +347,8 @@ export function IntegrationAccessRequestCard({
 					</span>
 				</RequestCardRow>
 			))}
-			<RequestCardRow label="Lasts">
-				{lift
-					? `Allow in this chat: ${lift.hours} hours. Always allow: until you remove it in Integrations`
-					: 'Until you remove it in Integrations'}
-			</RequestCardRow>
 			<FormError error={error ?? undefined} />
-			<div className={REQUEST_CARD_ACTIONS}>
+			<RequestCardActions>
 				{lift && chosen === 'read_write' ? (
 					<Button
 						type="button"
@@ -382,7 +377,7 @@ export function IntegrationAccessRequestCard({
 				>
 					Not now
 				</Button>
-			</div>
+			</RequestCardActions>
 		</fieldset>
 	)
 }

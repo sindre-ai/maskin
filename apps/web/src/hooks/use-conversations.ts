@@ -35,10 +35,25 @@ export interface ConversationListFilters {
 	external?: boolean
 }
 
+// A quiet turn sends no conversation event, so a row can keep saying "working…" until the agent's
+// last step ages out of the server's 60 second window. While any loaded row shows working, the
+// list asks again at this pace; once none does, it stops.
+export const WORKING_REFRESH_MS = 15_000
+
+/** The refresh pace for a chat list's loaded pages: 15 seconds while any row is working, else off. */
+export function workingRefetchInterval(
+	data: InfiniteData<ConversationListResponse> | undefined,
+): number | false {
+	const anyWorking = data?.pages.some((page) =>
+		page.conversations.some((c) => (c.working?.length ?? 0) > 0),
+	)
+	return anyWorking ? WORKING_REFRESH_MS : false
+}
+
 export function useConversationsInfinite(
 	workspaceId: string,
 	filters?: ConversationListFilters,
-	options?: { enabled?: boolean },
+	options?: { enabled?: boolean; pollWhileWorking?: boolean },
 ) {
 	const pageSize =
 		filters?.scope === 'priority'
@@ -76,6 +91,9 @@ export function useConversationsInfinite(
 		enabled: !!workspaceId && (options?.enabled ?? true),
 		// Conversation events refetch the list family once per window.
 		staleTime: 2 * 60_000,
+		refetchInterval: options?.pollWhileWorking
+			? (query) => workingRefetchInterval(query.state.data)
+			: false,
 	})
 }
 
@@ -168,6 +186,35 @@ export function useUpdateConversationMe(workspaceId: string) {
 		onSettled: (_data, _err, { id }) => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all(workspaceId) })
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.detail(id) })
+		},
+	})
+}
+
+/**
+ * Removes several chats from the list in one go: deleted for everyone (creator or admin only) or
+ * left. Each chat is its own call, so one refusal leaves the others done; the result says how many
+ * went through and the list is re-read either way.
+ */
+export function useRemoveConversations(workspaceId: string, actorId: string | undefined) {
+	const queryClient = useQueryClient()
+	return useMutation<
+		{ done: number; failed: number },
+		Error,
+		{ ids: string[]; mode: 'delete' | 'leave' }
+	>({
+		mutationFn: async ({ ids, mode }) => {
+			const results = await Promise.allSettled(
+				ids.map((id) =>
+					mode === 'delete'
+						? api.conversations.remove(id, workspaceId)
+						: api.conversations.removeParticipant(id, actorId ?? '', workspaceId),
+				),
+			)
+			const failed = results.filter((r) => r.status === 'rejected').length
+			return { done: results.length - failed, failed }
+		},
+		onSettled: () => {
+			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all(workspaceId) })
 		},
 	})
 }

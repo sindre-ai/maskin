@@ -138,22 +138,40 @@ final class MustKeepTests: XCTestCase {
 
 	// MARK: MK-05 A long draft card opens in a chat without freezing
 
-	/// Priya Rao chat (not an agent chat, so a Live call record cannot fold it into a call card): a message links an email draft. Opening the card must leave the screen
-	/// responsive (Approve shows), and scrolling up must offer Jump to latest, which works. A button
-	/// that took room in the bottom inset once made opening a long card loop forever and froze the app.
+	/// Priya Rao chat (not an agent chat, so a Live call record cannot fold it into a call card): a message links an email draft. The one-card draft is open as it arrives, and its Send button must be
+	/// there (the screen stays responsive); Show full draft then opens the long text. Scrolling up must
+	/// offer Jump to latest, which works. A button that took room in the bottom inset once made opening
+	/// a long card loop forever and froze the app.
 	func testMK05_LongDraftCardOpensInChat() throws {
 		openChat("Priya Rao")
 		let notNow = app.buttons["Not now"]
 		if notNow.waitForExistence(timeout: 8) { notNow.tap() }
-		let head = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Email,'")).firstMatch
-		if !head.waitForExistence(timeout: 20) { dumpScreen("mk05-nocard") }
-		XCTAssertTrue(head.exists, "the chat shows the email draft card")
-		head.tap()
-		let approve = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Approve'")).firstMatch
-		if !approve.waitForExistence(timeout: 15) { dumpScreen("mk05-frozen") }
-		XCTAssertTrue(approve.exists, "the opened card shows Approve, so the screen did not freeze")
-		for _ in 0..<3 { app.swipeDown() }
+		// The card is open on arrival and asks its question as the card's label (there is no folded head to tap).
+		let card = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "label CONTAINS 'Send this email'")).firstMatch
+		if !card.waitForExistence(timeout: 20) { dumpScreen("mk05-nocard") }
+		XCTAssertTrue(card.exists, "the chat shows the email draft card")
+		// The one primary button names the action: Read full draft to send while the text is cut, Send email once it is open.
+		let send = app.buttons.matching(
+			NSPredicate(format: "label BEGINSWITH 'Read full draft' OR label BEGINSWITH 'Send email'")
+		).firstMatch
+		if !send.waitForExistence(timeout: 15) { dumpScreen("mk05-frozen") }
+		XCTAssertTrue(send.exists, "the open card shows its Send button, so the screen did not freeze")
+		// The card shows the first lines of the draft; Show full draft makes it the long card this row is about.
+		let showFull = app.buttons["Show full draft"].firstMatch
+		if showFull.waitForExistence(timeout: 5) { showFull.tap() }
+		XCTAssertTrue(
+			app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send email'")).firstMatch
+				.waitForExistence(timeout: 5),
+			"with the whole draft open, Send email is offered")
+		// Jump to latest shows once the chat is more than 420pt from the bottom. Three swipes land close to
+		// that line on this chat, so on a slow runner they sometimes stop short: swipe until it shows.
 		let jump = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Jump to latest'")).firstMatch
+		for _ in 0..<8 {
+			app.swipeDown()
+			if jump.waitForExistence(timeout: 2) { break }
+		}
+		if !jump.exists { dumpScreen("mk05-no-jump") }
 		XCTAssertTrue(jump.waitForExistence(timeout: 10), "scrolled up, the chat offers Jump to latest")
 		jump.tap()
 		XCTAssertTrue(jump.waitForNonExistence(timeout: 10), "Jump to latest takes the chat to the bottom, and the button goes away")
@@ -161,16 +179,20 @@ final class MustKeepTests: XCTestCase {
 
 	// MARK: MK-02 Live with an agent from its chat
 
-	/// Chats → an agent chat → a Live button → the live call. Where the button sits (chat header 'Live' or
-	/// composer waveform 'Start a live conversation') is a design choice; that an agent chat offers one is
-	/// not. Two chats: the Chief of Staff (one agent) and Outreach (a room with several), which take
-	/// different paths in the app.
+	/// Chats → an agent chat → a Live button → the live call. Where the button sits (the chat header 'Live', or
+	/// the 'Live conversation' row of the composer's + menu: the box holds only the plus, the text and one
+	/// button) is a design choice; that an agent chat offers one is not. Two chats: the Chief of Staff (one
+	/// agent) and Outreach (a room with several), which take different paths in the app.
 	private func assertLiveFromChat(_ chat: String) {
 		openChat(chat)
-		let live = app.buttons.matching(
-			NSPredicate(format: "label == 'Live' OR label == 'Start a live conversation'")).firstMatch
+		var live = app.buttons["Live"].firstMatch
+		if !live.waitForExistence(timeout: 10) {
+			let attach = app.buttons["Attach"].firstMatch
+			if attach.waitForExistence(timeout: 5) { attach.tap() }
+			live = app.buttons["Live conversation"].firstMatch
+		}
 		if !live.waitForExistence(timeout: 10) { dumpScreen("mk02-\(chat)") }
-		XCTAssertTrue(live.exists, "the '\(chat)' chat offers a Live button (header or composer)")
+		XCTAssertTrue(live.exists, "the '\(chat)' chat offers a Live button (header, or the + menu)")
 		live.tap()
 		assertLiveCallScreen("Live from the '\(chat)' chat")
 	}
@@ -340,7 +362,7 @@ final class MustKeepTests: XCTestCase {
 	// MARK: MK-06 Search finds a chat, and a long-press on the result shows its menu
 
 	/// For you → Account → Search, type a chat's name, long-press the chat in the results: the same menu
-	/// as the Chats list (Pin to top, Archive, Delete). A result that shows no menu is the bug this row keeps out.
+	/// as the Chats list (Pin, Archive, Delete). A result that shows no menu is the bug this row keeps out.
 	func testMK06_SearchResultLongPressMenu() throws {
 		let account = app.buttons["Account"].firstMatch
 		XCTAssertTrue(account.waitForExistence(timeout: 10), "For you shows the Account button")
@@ -364,13 +386,13 @@ final class MustKeepTests: XCTestCase {
 		if !result.waitForExistence(timeout: 15) { dumpScreen("mk06-results") }
 		XCTAssertTrue(result.exists, "searching 'Priya' finds the Priya Rao chat")
 		// The menu needs the chat list behind it, which loads after the results show: press again if it is not there yet.
-		let pin = element(labelled: "Pin to top")
+		let pin = element(labelled: "Pin")
 		for _ in 0..<4 where !pin.exists {
 			result.press(forDuration: 1.2)
 			_ = pin.waitForExistence(timeout: 3)
 		}
 		if !pin.exists { dumpScreen("mk06-menu") }
-		XCTAssertTrue(pin.exists, "a long-press on the chat result shows its menu (Pin to top)")
+		XCTAssertTrue(pin.exists, "a long-press on the chat result shows its menu (Pin)")
 		XCTAssertTrue(element(labelled: "Archive").exists, "the menu offers Archive")
 		XCTAssertTrue(element(labelled: "Delete").exists, "the menu offers Delete")
 	}
