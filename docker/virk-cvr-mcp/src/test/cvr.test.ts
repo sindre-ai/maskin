@@ -212,21 +212,168 @@ test('company detail: main phone is current only and marked as a main line', () 
 	assert.equal(c.main_phone.kind, 'main_line')
 })
 
-test('company detail: owners and management with role, since and share', () => {
+test('company detail: owners and management are two lists, with role, since and share', () => {
 	const c = readCompanyDetail(DOC, '2026-12-02T10:00:00.000Z')
 	assert.ok(c)
-	const anna = c.owners_and_management.filter((p) => p.name.value === 'Anna Hansen')
-	assert.equal(anna.length, 2)
-	const director = anna.find((p) => p.role.value === 'DIREKTØR')
+	const director = c.management.find((p) => p.name.value === 'Anna Hansen')
+	assert.equal(director?.role.value, 'DIREKTØR')
+	assert.equal(director?.role_plain.value, 'Managing director')
+	assert.equal(director?.role_plain.confidence, 'derived')
 	assert.equal(director?.since.value, '2008-05-01')
-	assert.equal(director?.kind, 'person')
-	const owner = anna.find((p) => p.role.value === 'owner')
-	assert.equal(owner?.ownership_percent?.value, 60)
+	assert.equal(director?.kind.value, 'person')
+	const owner = c.owners.find((p) => p.name.value === 'Anna Hansen')
+	// 60 is not one of the register's interval limits, so it is a real share.
+	assert.equal(owner?.ownership_percent.value, 60)
+	assert.equal(owner?.ownership_percent.range, undefined)
+	// The register gave no role word for the owner, so the raw word is missing and the plain word says Owner.
+	assert.equal(owner?.role.missing, true)
+	assert.equal(owner?.role_plain.value, 'Owner')
 	// The holding company's share ended in 2020, so it is not listed.
-	assert.equal(
-		c.owners_and_management.some((p) => p.name.value === 'Hansen Holding ApS'),
-		false,
+	for (const list of [c.owners, c.management]) {
+		assert.equal(
+			list.some((p) => p.name.value === 'Hansen Holding ApS'),
+			false,
+		)
+	}
+})
+
+/** One participant with one ownership attribute or function, for the share and role tests. */
+function docWith(participants: unknown[]) {
+	return {
+		_source: { Vrvirksomhed: { cvrNummer: 24256790, deltagerRelation: participants } },
+	}
+}
+const period = { gyldigFra: '2000-01-01', gyldigTil: null }
+function participant(
+	enhedstype: string | undefined,
+	navn: string,
+	attributes: Array<[string, string]>,
+	organisation = 'EJERREGISTER',
+) {
+	return {
+		deltager: { enhedstype, navne: [{ navn, periode: period }] },
+		organisationer: [
+			{
+				organisationsNavn: [{ navn: organisation }],
+				medlemsData: [
+					{
+						attributter: attributes.map(([type, vaerdi]) => ({
+							type,
+							vaerdier: [{ vaerdi, periode: period }],
+						})),
+					},
+				],
+			},
+		],
+	}
+}
+const NOW = '2026-12-22T10:00:00.000Z'
+
+test('ownership share: the bottom of a register interval is a range, never a single number', () => {
+	// Novo Holdings holds about 28 percent of Novo Nordisk's capital. The feed gave 25.
+	const c = readCompanyDetail(
+		docWith([participant('VIRKSOMHED', 'Novo Holdings A/S', [['EJERANDEL_PROCENT', '0.25']])]),
+		NOW,
 	)
+	assert.ok(c)
+	const share = c.owners[0]?.ownership_percent
+	assert.equal(share?.value, null)
+	assert.equal(share?.missing, undefined)
+	assert.deepEqual(share?.range, { low: 25, high: 33.33 })
+	assert.equal(share?.confidence, 'derived')
+	assert.match(share?.note ?? '', /bottom of the interval/)
+	assert.equal(share?.source, 'virk_cvr')
+	assert.equal(share?.fetched_on, NOW)
+})
+
+test('ownership share: every register interval limit maps to the next one up', () => {
+	const high = (fraction: string) =>
+		readCompanyDetail(docWith([participant('PERSON', 'A', [['EJERANDEL_PROCENT', fraction]])]), NOW)
+			?.owners[0]?.ownership_percent.range
+	assert.deepEqual(high('0.05'), { low: 5, high: 10 })
+	assert.deepEqual(high('0.2'), { low: 20, high: 25 })
+	assert.deepEqual(high('0.3333'), { low: 33.33, high: 50 })
+	assert.deepEqual(high('0.5'), { low: 50, high: 66.67 })
+	assert.deepEqual(high('0.6667'), { low: 66.67, high: 90 })
+	assert.deepEqual(high('0.9'), { low: 90, high: 100 })
+})
+
+test('ownership share: 100 percent is exact, and a number that is no interval limit is exact', () => {
+	const share = (fraction: string) =>
+		readCompanyDetail(docWith([participant('PERSON', 'A', [['EJERANDEL_PROCENT', fraction]])]), NOW)
+			?.owners[0]?.ownership_percent
+	assert.equal(share('1')?.value, 100)
+	assert.equal(share('1')?.range, undefined)
+	assert.equal(share('0.37')?.value, 37)
+})
+
+test('ownership share: when the register gives a low and a high, both are shown', () => {
+	const c = readCompanyDetail(
+		docWith([
+			participant('PERSON', 'A', [
+				['EJERANDEL_PROCENT_MIN', '0.25'],
+				['EJERANDEL_PROCENT_MAX', '0.3333'],
+			]),
+		]),
+		NOW,
+	)
+	const share = c?.owners[0]?.ownership_percent
+	assert.equal(share?.value, null)
+	assert.deepEqual(share?.range, { low: 25, high: 33.33 })
+	assert.equal(share?.confidence, 'stated')
+})
+
+test('ownership share: an owner with no share is marked missing, not zero', () => {
+	const c = readCompanyDetail(docWith([participant('PERSON', 'A', [['FUNKTION', 'EJER']])]), NOW)
+	const share = c?.owners[0]?.ownership_percent
+	assert.equal(share?.value, null)
+	assert.equal(share?.missing, true)
+	assert.match(share?.note ?? '', /does not give/)
+})
+
+test('auditor and board members are management, with the plain word next to the raw word', () => {
+	const c = readCompanyDetail(
+		docWith([
+			participant('VIRKSOMHED', 'Revisor A/S', [['FUNKTION', 'REVISION']], 'REVISION'),
+			participant('PERSON', 'Bo Bestyrelse', [['FUNKTION', 'BESTYRELSESMEDLEM']], 'LEDELSESORGAN'),
+			participant('PERSON', 'Sofie Særord', [['FUNKTION', 'MYSTISK']], 'LEDELSESORGAN'),
+		]),
+		NOW,
+	)
+	assert.ok(c)
+	assert.equal(c.owners.length, 0)
+	const [auditor, board, odd] = c.management
+	assert.equal(auditor?.role.value, 'REVISION')
+	assert.equal(auditor?.role_plain.value, 'Auditor')
+	assert.equal(board?.role.value, 'BESTYRELSESMEDLEM')
+	assert.equal(board?.role_plain.value, 'Board member')
+	// A word we have no plain form for keeps the raw word and says so.
+	assert.equal(odd?.role.value, 'MYSTISK')
+	assert.equal(odd?.role_plain.missing, true)
+	assert.match(odd?.role_plain.note ?? '', /No plain wording/)
+})
+
+test('kind is person or company, and missing with a reason when the register does not say', () => {
+	const c = readCompanyDetail(
+		docWith([
+			participant('PERSON', 'P', [['FUNKTION', 'DIREKTØR']]),
+			participant('VIRKSOMHED', 'C', [['FUNKTION', 'DIREKTØR']]),
+			participant('ANDEN DELTAGER', 'Stiftelsen', [['FUNKTION', 'DIREKTØR']]),
+			participant(undefined, 'Uden type', [['FUNKTION', 'DIREKTØR']]),
+		]),
+		NOW,
+	)
+	assert.ok(c)
+	const [person, company, other, none] = c.management
+	assert.equal(person?.kind.value, 'person')
+	assert.equal(company?.kind.value, 'company')
+	assert.equal(other?.kind.value, null)
+	assert.equal(other?.kind.missing, true)
+	assert.match(other?.kind.note ?? '', /ANDEN DELTAGER/)
+	assert.equal(none?.kind.missing, true)
+	assert.match(none?.kind.note ?? '', /does not say/)
+	// No row carries the old "unknown" word.
+	assert.equal(JSON.stringify(c).includes('"unknown"'), false)
 })
 
 test('missing values come back as missing, not invented', () => {
@@ -239,7 +386,8 @@ test('missing values come back as missing, not invented', () => {
 	assert.equal(c.name.missing, true)
 	assert.equal(c.advertising_protected.missing, true)
 	assert.equal(c.main_phone.missing, true)
-	assert.deepEqual(c.owners_and_management, [])
+	assert.deepEqual(c.owners, [])
+	assert.deepEqual(c.management, [])
 })
 
 function feedWith(answer: () => Response, seen: { url?: string; init?: RequestInit } = {}) {

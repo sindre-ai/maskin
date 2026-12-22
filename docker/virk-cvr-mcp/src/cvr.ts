@@ -239,6 +239,10 @@ export interface Prov<T> {
 	confidence?: Confidence
 	/** For conflicting values: every candidate the register held. */
 	candidates?: T[]
+	/** Plain words on why a value is missing or only a range. */
+	note?: string
+	/** A share the register gives as an interval: value is null and the range holds both ends. */
+	range?: { low: number; high: number }
 }
 
 function stamp(fetchedOn: string) {
@@ -294,66 +298,205 @@ function formatAddress(a: Json | undefined): string | undefined {
 	return text || undefined
 }
 
-export interface Person {
-	name: Prov<string>
-	kind: 'person' | 'company' | 'unknown'
-	role: Prov<string>
-	since: Prov<string>
-	ownership_percent?: Prov<number>
+/**
+ * The register reports ownership in intervals, not exact shares. Owners must update the register
+ * when they cross one of these limits (5, 10, 15, 20, 25, 50, 90 and 100 percent, one third and
+ * two thirds). A single share number from the feed is therefore the bottom of an interval, never
+ * the real share, unless it is not one of these limits (then it cannot be a bottom).
+ * Source: Erhvervsstyrelsen, Det Offentlige Ejerregister. The CVR-Indeks catalogue does not
+ * describe these attributes, so this is read from the register's own reporting rule, not from
+ * the field description, and the first live answers confirm it: Novo Holdings (28 percent of
+ * Novo Nordisk's capital) came back as 25.
+ */
+export const OWNERSHIP_LIMITS = [5, 10, 15, 20, 25, 100 / 3, 50, 200 / 3, 90, 100] as const
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+function limitAtOrBelow(percent: number): number | undefined {
+	return OWNERSHIP_LIMITS.find((l) => Math.abs(l - percent) < 0.02)
 }
 
-function readPeople(vr: Json, today: string, fetchedOn: string): Person[] {
+function limitAbove(limit: number): number {
+	return OWNERSHIP_LIMITS.find((l) => l > limit + 0.02) ?? 100
+}
+
+/** Plain English for the register's Danish role words. A word we have no plain form for stays raw. */
+const ROLE_PLAIN: Record<string, string> = {
+	DIREKTØR: 'Managing director',
+	DIREKTOER: 'Managing director',
+	'ADM. DIREKTØR': 'Chief executive',
+	BESTYRELSESMEDLEM: 'Board member',
+	BESTYRELSESFORMAND: 'Chair of the board',
+	FORMAND: 'Chair of the board',
+	NÆSTFORMAND: 'Deputy chair of the board',
+	NAESTFORMAND: 'Deputy chair of the board',
+	SUPPLEANT: 'Alternate board member',
+	REVISION: 'Auditor',
+	STIFTER: 'Founder',
+	EJER: 'Owner',
+	'LEGAL EJER': 'Owner',
+	'REEL EJER': 'Beneficial owner',
+	'FULDT ANSVARLIG DELTAGER': 'Partner with full liability',
+}
+
+/** Role words that mean the person or firm owns part of the company. */
+const OWNER_WORDS = new Set(['EJER', 'LEGAL EJER', 'REEL EJER', 'FULDT ANSVARLIG DELTAGER'])
+
+const roleKey = (word: string) => word.trim().toUpperCase().replace(/_/g, ' ').replace(/\s+/g, ' ')
+
+export type Kind = 'person' | 'company'
+
+interface Member {
+	name: Prov<string>
+	kind: Prov<Kind>
+	/** The register's own word, for example REVISION. Missing when the register gave none. */
+	role: Prov<string>
+	/** The same word in plain English, derived by us. */
+	role_plain: Prov<string>
+	since: Prov<string>
+}
+
+export interface Owner extends Member {
+	/** The real share when the register gives one, a range when it gives an interval, else missing. */
+	ownership_percent: Prov<number>
+}
+
+export type Manager = Member
+
+function readKind(enhedstype: string | undefined, fetchedOn: string): Prov<Kind> {
 	const { stated } = stamp(fetchedOn)
-	const people: Person[] = []
+	if (enhedstype === 'PERSON') return stated<Kind>('person')
+	if (enhedstype === 'VIRKSOMHED') return stated<Kind>('company')
+	return {
+		...stated<Kind>(undefined),
+		note: enhedstype
+			? `The register calls this participant "${enhedstype}", neither a person nor a company.`
+			: 'The register does not say whether this is a person or a company.',
+	}
+}
+
+function readRolePlain(raw: string | undefined, isOwner: boolean, fetchedOn: string): Prov<string> {
+	const { stated } = stamp(fetchedOn)
+	const plain = raw ? ROLE_PLAIN[roleKey(raw)] : isOwner ? 'Owner' : undefined
+	if (plain) return stated(plain, 'derived')
+	return {
+		...stated<string>(undefined),
+		note: raw ? 'No plain wording for this register word. Read the raw word.' : undefined,
+	}
+}
+
+/** Turns what the register holds on one share into a value, a range or missing. */
+function readShare(
+	exact: number | undefined,
+	min: number | undefined,
+	max: number | undefined,
+	fetchedOn: string,
+): Prov<number> {
+	const { stated } = stamp(fetchedOn)
+	const base = { source: SOURCE, fetched_on: fetchedOn }
+	if (min !== undefined && max !== undefined) {
+		return min === max
+			? stated(min)
+			: { ...base, value: null, confidence: 'stated', range: { low: min, high: max } }
+	}
+	// A low end with no high end is read like a single number: the bottom of an interval.
+	const single = exact ?? min
+	if (single === undefined) {
+		return {
+			...stated<number>(undefined),
+			note: 'The register does not give this holder a share.',
+		}
+	}
+	const floor = limitAtOrBelow(single)
+	if (floor === undefined) return stated(single)
+	if (floor === 100) return stated(100)
+	return {
+		...base,
+		value: null,
+		confidence: 'derived',
+		range: { low: round2(floor), high: round2(limitAbove(floor)) },
+		note: 'The register reports ownership in intervals. The single number it holds is the bottom of the interval.',
+	}
+}
+
+const percentOf = (v: unknown): number | undefined => {
+	const n = Number.parseFloat(String(v))
+	// The register stores the share as a fraction of one (0.25).
+	return Number.isFinite(n) ? round2(n * 100) : undefined
+}
+
+function readPeople(
+	vr: Json,
+	today: string,
+	fetchedOn: string,
+): { owners: Owner[]; management: Manager[] } {
+	const { stated } = stamp(fetchedOn)
+	const owners: Owner[] = []
+	const management: Manager[] = []
 	for (const rel of asArr(vr.deltagerRelation)) {
 		const r = asObj(rel)
 		const deltager = asObj(r?.deltager)
 		if (!r || !deltager) continue
 		const names = current(asArr(deltager.navne), today, (o) => asStr(o.navn))
 		const name = names[0] ?? asStr(asObj(asArr(deltager.navne).at(-1))?.navn)
-		const type = asStr(deltager.enhedstype)?.toUpperCase()
-		const kind = type === 'PERSON' ? 'person' : type === 'VIRKSOMHED' ? 'company' : 'unknown'
+		const kind = readKind(asStr(deltager.enhedstype)?.toUpperCase(), fetchedOn)
 		for (const org of asArr(r.organisationer)) {
 			const o = asObj(org)
 			if (!o) continue
+			const inOwnerRegister = current(asArr(o.organisationsNavn), today, (n) =>
+				asStr(n.navn)?.toUpperCase(),
+			).includes('EJERREGISTER')
 			for (const member of asArr(o.medlemsData)) {
 				const attrs = asArr(asObj(member)?.attributter).map(asObj)
 				let role: string | undefined
 				let since: string | undefined
-				let ownership: number | undefined
+				let exact: number | undefined
+				let min: number | undefined
+				let max: number | undefined
+				let hasCurrentData = false
 				for (const attr of attrs) {
 					if (!attr) continue
 					const type = asStr(attr.type)
 					const values = current(asArr(attr.vaerdier), today, (v) => v)
 					const first = values[0]
 					if (!first) continue
+					hasCurrentData = true
 					if (type === 'FUNKTION') {
 						role = asStr(first.vaerdi)
 						since = asStr(asObj(first.periode)?.gyldigFra)
-					} else if (type === 'EJERANDEL_PROCENT') {
-						const n = Number.parseFloat(String(first.vaerdi))
-						// The register stores the share as a fraction of one (0.25).
-						if (Number.isFinite(n)) ownership = Math.round(n * 10_000) / 100
+					} else if (type?.startsWith('EJERANDEL_PROCENT')) {
+						const n = percentOf(first.vaerdi)
+						if (type === 'EJERANDEL_PROCENT') exact = n
+						else if (/(MIN|NED|FRA)/.test(type)) min = n
+						else if (/(MAX|MAKS|OP|TIL)/.test(type)) max = n
 						since ??= asStr(asObj(first.periode)?.gyldigFra)
 					}
 				}
-				// A holder with a share but no named function is an owner.
-				if (!role && ownership !== undefined) role = 'owner'
+				const isOwner =
+					exact !== undefined ||
+					min !== undefined ||
+					max !== undefined ||
+					(inOwnerRegister && hasCurrentData) ||
+					(role !== undefined && OWNER_WORDS.has(roleKey(role)))
 				// No current function and no current share: this member has left, or the register
 				// did not say what they are. Do not guess a role from the organisation name.
-				if (!role || !name) continue
-				const person: Person = {
+				if (!name || (!role && !isOwner)) continue
+				const row: Member = {
 					name: stated(name),
 					kind,
 					role: stated(role),
+					role_plain: readRolePlain(role, isOwner, fetchedOn),
 					since: stated(since),
 				}
-				if (ownership !== undefined) person.ownership_percent = stated(ownership)
-				people.push(person)
+				if (isOwner) {
+					owners.push({ ...row, ownership_percent: readShare(exact, min, max, fetchedOn) })
+				} else {
+					management.push(row)
+				}
 			}
 		}
 	}
-	return people
+	return { owners, management }
 }
 
 export interface CompanyRecord {
@@ -419,7 +562,9 @@ export function readCompany(hit: unknown, fetchedOn: string): CompanyRecord | nu
 export interface CompanyDetail extends CompanyRecord {
 	/** The register's own main phone. A main line, never a buyer's direct number. */
 	main_phone: Prov<string> & { kind: 'main_line' }
-	owners_and_management: Person[]
+	/** Who owns the firm. Management is a separate list, an owner may be in both. */
+	owners: Owner[]
+	management: Manager[]
 }
 
 export function readCompanyDetail(hit: unknown, fetchedOn: string): CompanyDetail | null {
@@ -434,7 +579,7 @@ export function readCompanyDetail(hit: unknown, fetchedOn: string): CompanyDetai
 	return {
 		...base,
 		main_phone: { ...phone, kind: 'main_line' },
-		owners_and_management: readPeople(vr, today, fetchedOn),
+		...readPeople(vr, today, fetchedOn),
 	}
 }
 
