@@ -464,6 +464,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/integrations/deepdots/mcp',
 	'POST /api/integrations/wordpress-self-hosted/mcp',
 	'POST /api/integrations/gmail/end-state',
+	'POST /api/integrations/gmail/archive-threads',
 	'POST /api/integrations/gmail/save-attachment',
 	'POST /api/integrations/gmail/thread-labels',
 	'POST /api/integrations/gmail/send',

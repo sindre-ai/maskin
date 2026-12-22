@@ -491,3 +491,132 @@ export async function inboxThreadCount(accessToken: string): Promise<number> {
 	}
 	return label.threadsTotal
 }
+
+// ---- archiving many threads ---------------------------------------------------------------
+
+/** Most threads one archive call takes out of the inbox. A second call carries on. */
+export const GMAIL_ARCHIVE_MAX_PER_CALL = 500
+/** Threads changed at the same time: fast enough for 500 in seconds, under Gmail's per-user rate. */
+const ARCHIVE_CONCURRENCY = 10
+
+/**
+ * Search words that point at mail archiving cannot be about: trash, spam, sent, drafts, chat.
+ * Archiving only ever removes INBOX, so such a search could match nothing useful, and asking for
+ * it means the search is not the inbox tidy-up it is meant for. Refused the same way as a locked
+ * label in changeThreadLabels.
+ */
+const LOCKED_QUERY_RE = /(?:^|[\s({])(?:in|label|is):\s*(trash|spam|sent|drafts?|chat)\b/i
+
+export interface GmailArchiveFailure {
+	thread_id: string
+	reason: string
+}
+
+export interface GmailArchiveResult {
+	/** Threads taken out of the inbox in this call. */
+	archived_count: number
+	/** Their ids. Undo one with gmail_change_labels add_labels ["INBOX"]. */
+	thread_ids: string[]
+	/** Threads Gmail refused or could not reach; still in the inbox. */
+	failed: GmailArchiveFailure[]
+	/** True when more inbox threads match the search: call again. */
+	more_matching: boolean
+	/** Threads left in the whole inbox now, or null when Gmail would not say. */
+	inbox_threads_remaining: number | null
+}
+
+/**
+ * Archive every inbox thread a Gmail search matches, up to GMAIL_ARCHIVE_MAX_PER_CALL. Archive
+ * is the only change: INBOX comes off, nothing else is added or removed, so nothing is trashed,
+ * sent, drafted or marked read. A search that names trash, spam, sent, drafts or chat is refused.
+ */
+export async function archiveThreads(
+	accessToken: string,
+	input: { query: string; maxThreads?: number },
+): Promise<GmailArchiveResult> {
+	const query = input.query.trim()
+	if (query === '') {
+		throw new GmailMailError(
+			'INVALID_INPUT',
+			'Pass a Gmail search for the threads to archive, for example "in:inbox older_than:30d". Nothing was changed.',
+		)
+	}
+	if (query.length > MAX_QUERY_LENGTH) {
+		throw new GmailMailError(
+			'INVALID_INPUT',
+			`The search is over ${MAX_QUERY_LENGTH} characters. Make it shorter. Nothing was changed.`,
+		)
+	}
+	if (LOCKED_QUERY_RE.test(query)) {
+		throw new GmailMailError(
+			'INVALID_INPUT',
+			'Archiving cannot be used on trash, spam, sent, drafts or chat. Nothing was changed.',
+		)
+	}
+	const max = Math.min(
+		Math.max(Math.trunc(input.maxThreads ?? GMAIL_ARCHIVE_MAX_PER_CALL), 1),
+		GMAIL_ARCHIVE_MAX_PER_CALL,
+	)
+
+	// The inbox label is a filter on top of the search, so only threads still in the inbox are
+	// listed, and a repeat call never counts what an earlier call already took out.
+	const params = new URLSearchParams({
+		q: query,
+		labelIds: 'INBOX',
+		maxResults: String(max),
+		fields: 'threads(id),nextPageToken',
+	})
+	const list = await gmailCall<{ threads?: Array<{ id?: string }>; nextPageToken?: string }>(
+		accessToken,
+		'GET',
+		`/threads?${params}`,
+	)
+	const ids = (list.threads ?? []).map((t) => t.id).filter((id): id is string => !!id)
+	for (const id of ids) assertId(id, 'thread id')
+
+	const archived: string[] = []
+	const failed: GmailArchiveFailure[] = []
+	const state: { authError: GmailMailError | null } = { authError: null }
+	let next = 0
+	const worker = async () => {
+		while (state.authError === null) {
+			const id = ids[next++]
+			if (id === undefined) return
+			try {
+				await gmailCall(accessToken, 'POST', `/threads/${id}/modify?fields=id`, {
+					removeLabelIds: ['INBOX'],
+				})
+				archived.push(id)
+			} catch (err) {
+				if (!(err instanceof GmailMailError)) throw err
+				if (err.code === 'RECONSENT_REQUIRED' || err.code === 'INSUFFICIENT_SCOPE') {
+					state.authError = err
+				}
+				failed.push({ thread_id: id, reason: err.message })
+			}
+		}
+	}
+	await Promise.all(Array.from({ length: Math.min(ARCHIVE_CONCURRENCY, ids.length) }, worker))
+	// The login itself was refused: say so, rather than report a list of per-thread failures.
+	if (state.authError !== null && archived.length === 0) throw state.authError
+
+	let remaining: number | null = null
+	try {
+		const inbox = await gmailCall<{ threadsTotal?: number }>(
+			accessToken,
+			'GET',
+			'/labels/INBOX?fields=threadsTotal',
+		)
+		remaining = typeof inbox.threadsTotal === 'number' ? inbox.threadsTotal : null
+	} catch {
+		// The archive is done; a count that cannot be read is reported as unknown.
+	}
+
+	return {
+		archived_count: archived.length,
+		thread_ids: archived,
+		failed,
+		more_matching: Boolean(list.nextPageToken) || failed.length > 0,
+		inbox_threads_remaining: remaining,
+	}
+}

@@ -2703,6 +2703,20 @@ export const tools = {
 				.describe('Count that means done. Default 0.'),
 		}),
 	},
+	gmail_archive_threads: {
+		description:
+			'Archive every inbox thread a Gmail search matches, up to 500 per call (repeat while more_matching is true). Archive only: INBOX comes off, nothing else changes. Only when the mailbox owner asked for the tidy-up. Needs "Read & write" Gmail access. Searches naming trash, spam, sent or drafts are refused. Returns archived_count, thread_ids, failed, more_matching, inbox_threads_remaining. Undo one thread: gmail_change_labels add_labels ["INBOX"].',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			account: z.string().optional().describe('Gmail address, when several are connected.'),
+			q: z
+				.string()
+				.min(1)
+				.max(500)
+				.describe('Gmail search words, e.g. "older_than:30d". Required.'),
+			max_threads: z.number().int().min(1).max(500).optional().describe('Default and most: 500.'),
+		}),
+	},
 	google_calendar_list_calendars: {
 		description:
 			"List the connected Google account's calendars through the normal Google Calendar API (works when the hosted Calendar tools refuse the sign-in). Needs Read access. Returns calendar_id, summary, primary, access_role, time_zone and next_page_token. Read only. Use a calendar_id with google_calendar_list_events.",
