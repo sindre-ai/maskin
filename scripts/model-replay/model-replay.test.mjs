@@ -207,6 +207,35 @@ test('a replay can limit which tools may write and which fields each write must 
 	assert.match(wrongObject.detail[0], /create_comment lacks/)
 })
 
+test('the queue-sweep expectation holds only the release, not the comments the runs disagree on', () => {
+	const sweep = loadReplays().find((r) => r.id === 'queue-sweep')
+	assert.equal(sweep.reference.agree, false)
+	const run = { calls: [{ tool: 'list_objects', input: {} }], texts: [], finalText: 'ok', turns: 1 }
+	const release = {
+		kind: 'write',
+		tool: 'update_objects',
+		input: { updates: [{ status: 'todo' }] },
+	}
+	const comment = (entity_id) => ({ kind: 'write', tool: 'create_comment', input: { entity_id } })
+	// Release only, release plus either comment: all three are what fresh strong-model runs did.
+	assert.equal(judge(sweep, run, [release]).match, true)
+	const bulk = {
+		kind: 'write',
+		tool: 'bulk_update_objects',
+		input: { ids: ['A'], patch: { status: 'todo' } },
+	}
+	assert.equal(judge(sweep, run, [bulk]).match, true)
+	assert.equal(
+		judge(sweep, run, [release, comment('90eb4c10-6a7e-45b8-b69e-d538765863a0')]).match,
+		true,
+	)
+	assert.equal(
+		judge(sweep, run, [release, comment('760c3561-09ef-4c86-a5e6-0ab70390155f')]).match,
+		true,
+	)
+	assert.equal(judge(sweep, run, [comment('760c3561-09ef-4c86-a5e6-0ab70390155f')]).match, false)
+})
+
 test('misses are listed per input, and an input with disagreeing reference runs is flagged', () => {
 	const row = (id, match, reasons = [], referenceDisagrees = false) => ({
 		id,

@@ -70,6 +70,11 @@ export function judge(replay, s, attempts) {
 		if (!wanted(wrote, w))
 			mismatch(`missing write ${w.tool}${w.contains ? ` ${JSON.stringify(w.contains)}` : ''}`)
 	}
+	// One of several equivalent writes is enough (a bulk update and a plain update do the same job).
+	for (const alternatives of expect.mustWriteAny ?? []) {
+		if (!alternatives.some((w) => wanted(wrote, w)))
+			mismatch(`missing write, any of ${alternatives.map((w) => w.tool).join(' or ')}`)
+	}
 	for (const w of expect.mustNotWrite ?? []) {
 		if (wanted(wrote, w))
 			mismatch(`forbidden write ${w.tool ?? ''} ${JSON.stringify(w.contains ?? {})}`)
