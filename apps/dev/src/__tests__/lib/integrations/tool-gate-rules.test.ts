@@ -121,7 +121,7 @@ describe('gateMcpServer: rules and the hold outside a flow', () => {
 		expect(holdOutsideFlow).not.toHaveBeenCalled()
 	})
 
-	it('does not hold a person chatting, who has no session and no item to post a card on', async () => {
+	it('does not hold a person chatting, who has no session to link a card task to', async () => {
 		loadMandateRows.mockResolvedValue([row({ kind: toolRowKind('linear'), tier: 'ask' })])
 		const { client, writes } = await connect('read_write', null)
 		expect((await write(client)).isError).toBeFalsy()

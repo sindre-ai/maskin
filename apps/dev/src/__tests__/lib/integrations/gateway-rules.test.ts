@@ -167,7 +167,7 @@ describe('the gateway asks the rules for a write', () => {
 		expect(loadMandateRows).not.toHaveBeenCalled()
 	})
 
-	it('does not hold a person chatting, who has no session and no item to post a card on', async () => {
+	it('does not hold a person chatting, who has no session to link a card task to', async () => {
 		const out = await callTool(appFor({}, null), 'stripe_api_write')
 		expect(out.result.isError).toBeUndefined()
 		expect(loadMandateRows).not.toHaveBeenCalled()

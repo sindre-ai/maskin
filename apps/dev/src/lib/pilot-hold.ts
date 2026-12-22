@@ -347,9 +347,65 @@ export async function checkPilotHold(
 }
 
 /**
+ * The task a card is posted on when a session started from no item (a person chatting). One per
+ * session: the first call makes it and links the session to it (initiatedFromObjectId), so later
+ * calls find it and repeated calls do not pile up tasks. The agent drives it, so the answer wakes
+ * the agent that asked. Returns null when the session does not exist.
+ */
+async function anchorForSession(
+	db: Database,
+	input: PilotHoldInput & { sessionId: string },
+): Promise<string | null> {
+	return db.transaction(async (tx) => {
+		// Two calls at once from one session must not each make a task.
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtext(${`flow-anchor:${input.sessionId}`}))`,
+		)
+		const [session] = await tx
+			.select({ anchor: sessions.initiatedFromObjectId })
+			.from(sessions)
+			.where(and(eq(sessions.id, input.sessionId), eq(sessions.workspaceId, input.workspaceId)))
+			.limit(1)
+		if (!session) return null
+		if (session.anchor) return session.anchor
+
+		const [task] = await tx
+			.insert(objects)
+			.values({
+				workspaceId: input.workspaceId,
+				type: 'task',
+				title: `Approve ${input.tool.replace(/_/g, ' ')}`.slice(0, 120),
+				content:
+					'A rule in this workspace asks a person before this step. The card for it is in the comments. Once a person answers, the agent repeats the call or stops.',
+				status: 'backlog',
+				driver: input.agentId,
+				createdBy: input.agentId,
+				metadata: { source: 'other' },
+			})
+			.returning({ id: objects.id })
+		if (!task) throw new Error('anchor task insert returned no row')
+		await recordEventReturning(tx, {
+			workspaceId: input.workspaceId,
+			actorId: input.agentId,
+			action: 'created',
+			entityType: 'task',
+			entityId: task.id,
+			data: { type: 'task', status: 'backlog', source: 'approval_anchor' },
+			provenance: { sessionId: input.sessionId, entityKind: 'object' },
+		})
+		await tx
+			.update(sessions)
+			.set({ initiatedFromObjectId: task.id })
+			.where(and(eq(sessions.id, input.sessionId), eq(sessions.workspaceId, input.workspaceId)))
+		return task.id
+	})
+}
+
+/**
  * A call a mandate rule asks about, outside a flow in pilot. The card goes on the item the session
- * started from, with the call's arguments on it. A session with no such item (a person chatting)
- * has nowhere to post a card, so the call is refused with the reason and nothing is done.
+ * started from, with the call's arguments on it. A session that started from no item (a person
+ * chatting) gets a small task made for it, so the card still has somewhere to go. A call with no
+ * session at all has nothing to link, so it is refused with the reason and nothing is done.
  */
 export async function holdOutsideFlow(
 	db: Database,
@@ -357,17 +413,13 @@ export async function holdOutsideFlow(
 ): Promise<PilotHoldResult> {
 	const noCard = {
 		held: true as const,
-		message: `${leadOf('rule')}, but there is no item to post a card on. Nothing was done. Ask the person in this chat to approve the exact call, then repeat it.`,
+		message: `${leadOf('rule')}, but there is no session to post a card for. Nothing was done. Ask the person to approve the exact call, then repeat it.`,
 	}
 	if (!input.sessionId) return noCard
 	try {
-		const [session] = await db
-			.select({ anchor: sessions.initiatedFromObjectId })
-			.from(sessions)
-			.where(and(eq(sessions.id, input.sessionId), eq(sessions.workspaceId, input.workspaceId)))
-			.limit(1)
-		if (!session?.anchor) return noCard
-		return holdOnObject(db, input, { id: session.anchor, step: 'rule' })
+		const anchor = await anchorForSession(db, { ...input, sessionId: input.sessionId })
+		if (!anchor) return noCard
+		return holdOnObject(db, input, { id: anchor, step: 'rule' })
 	} catch (err) {
 		logger.error('Could not find where to post the card, holding the call', {
 			workspaceId: input.workspaceId,
