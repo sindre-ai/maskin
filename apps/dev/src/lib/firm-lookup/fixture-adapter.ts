@@ -2,23 +2,30 @@ import sample from './fixtures/register-sample.json'
 import type {
 	Confidence,
 	FirmDetail,
+	FirmManager,
+	FirmOwner,
 	FirmPage,
-	FirmPerson,
 	FirmRecord,
 	FirmSearch,
 	LegalFormClass,
+	MemberKind,
 	Prov,
 	RegisterAdapter,
 } from './types'
 
 export const FIXTURE_SOURCE = 'register_sample'
 
-type RawPerson = {
+type RawMember = {
 	name: string
-	kind: 'person' | 'company' | 'unknown'
+	/** Null where the register does not say, which comes back as missing with a note. */
+	kind: MemberKind | null
 	role: string
+	role_plain: string
 	since: string
-	ownership_percent?: number
+}
+type RawOwner = RawMember & {
+	/** A number is a real share, low and high is an interval, absent is no share given. */
+	ownership_percent?: number | { low: number; high: number }
 }
 type RawFirm = {
 	cvr: string
@@ -35,7 +42,8 @@ type RawFirm = {
 	website: string | string[] | null
 	advertising_protected: boolean | null
 	main_phone: string | string[] | null
-	people: RawPerson[]
+	owners: RawOwner[]
+	management: RawMember[]
 }
 
 /**
@@ -85,16 +93,42 @@ function toRecord(f: RawFirm, fetchedOn: string): FirmRecord {
 	}
 }
 
-function toPerson(p: RawPerson, fetchedOn: string): FirmPerson {
+function toMember(m: RawMember, fetchedOn: string): FirmManager {
 	const prov = stamp(fetchedOn)
-	const person: FirmPerson = {
-		name: prov(p.name),
-		kind: p.kind,
-		role: prov(p.role),
-		since: prov(p.since),
+	const kind = prov<MemberKind>(m.kind)
+	if (m.kind === null)
+		kind.note = 'The register does not say whether this is a person or a company.'
+	return {
+		name: prov(m.name),
+		kind,
+		role: prov(m.role),
+		role_plain: prov(m.role_plain, 'derived'),
+		since: prov(m.since),
 	}
-	if (p.ownership_percent !== undefined) person.ownership_percent = prov(p.ownership_percent)
-	return person
+}
+
+function toOwner(o: RawOwner, fetchedOn: string): FirmOwner {
+	const prov = stamp(fetchedOn)
+	const share = o.ownership_percent
+	let ownership_percent: Prov<number>
+	if (share === undefined) {
+		ownership_percent = {
+			...prov<number>(null),
+			note: 'The register does not give this holder a share.',
+		}
+	} else if (typeof share === 'number') {
+		ownership_percent = prov(share)
+	} else {
+		ownership_percent = {
+			value: null,
+			source: FIXTURE_SOURCE,
+			fetched_on: fetchedOn,
+			confidence: 'derived',
+			range: share,
+			note: 'The register reports ownership in intervals. The single number it holds is the bottom of the interval.',
+		}
+	}
+	return { ...toMember(o, fetchedOn), ownership_percent }
 }
 
 function ageYears(founded: string, now: Date): number {
@@ -150,7 +184,8 @@ export function createFixtureAdapter(
 			return {
 				...toRecord(f, data.fetched_on),
 				main_phone: { ...prov(f.main_phone), kind: 'main_line' },
-				owners_and_management: f.people.map((p) => toPerson(p, data.fetched_on)),
+				owners: f.owners.map((o) => toOwner(o, data.fetched_on)),
+				management: f.management.map((m) => toMember(m, data.fetched_on)),
 			}
 		},
 	}

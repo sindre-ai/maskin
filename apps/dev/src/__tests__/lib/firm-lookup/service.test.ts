@@ -102,14 +102,53 @@ describe('find firms', () => {
 })
 
 describe('get firm', () => {
-	it('returns owners and managers with role and since, and the main phone as a main line', async () => {
+	it('returns owners and management as two lists, with the main phone as a main line', async () => {
 		const firm = (await service().getFirm('99000001', ctx)) as FirmReadResult | null
 		expect(firm?.contactable).toBe(true)
 		expect(firm?.main_phone).toMatchObject({ value: '70000001', kind: 'main_line' })
-		const owner = firm?.owners_and_management.find((p) => p.role.value === 'Ejer')
-		expect(owner?.name.value).toBe('Anna Example')
-		expect(owner?.since.value).toBe('2014-03-01')
-		expect(owner?.ownership_percent?.value).toBe(60)
+		expect(firm).not.toHaveProperty('owners_and_management')
+		expect(firm?.owners).toHaveLength(2)
+		expect(firm?.management).toHaveLength(1)
+		const director = firm?.management[0]
+		expect(director?.name.value).toBe('Anna Example')
+		expect(director?.role.value).toBe('DIREKTØR')
+		expect(director?.role_plain.value).toBe('Managing director')
+		expect(director?.since.value).toBe('2014-03-01')
+		expect(director).not.toHaveProperty('ownership_percent')
+	})
+
+	it('returns each owner with kind, role words and the share as a range', async () => {
+		const firm = (await service().getFirm('99000001', ctx)) as FirmReadResult | null
+		const owner = firm?.owners.find((p) => p.name.value === 'Anna Example')
+		expect(owner?.kind.value).toBe('person')
+		expect(owner?.role.value).toBe('EJER')
+		expect(owner?.role_plain.value).toBe('Owner')
+		expect(owner?.ownership_percent.value).toBeNull()
+		expect(owner?.ownership_percent.missing).toBeUndefined()
+		expect(owner?.ownership_percent.range).toEqual({ low: 50, high: 66.67 })
+		expect(owner?.ownership_percent.confidence).toBe('derived')
+	})
+
+	it('returns a real share as a value, a company owner as kind company, and no share as missing', async () => {
+		const holding = (await service().getFirm('99000002', ctx)) as FirmReadResult | null
+		expect(holding?.owners[0]?.kind.value).toBe('company')
+		expect(holding?.owners[0]?.ownership_percent.value).toBe(100)
+		expect(holding?.management.map((p) => p.role_plain.value)).toEqual([
+			'Managing director',
+			'Auditor',
+		])
+		const noShare = (await service().getFirm('99000005', ctx)) as FirmReadResult | null
+		const share = noShare?.owners[0]?.ownership_percent
+		expect(share?.value).toBeNull()
+		expect(share?.missing).toBe(true)
+		expect(share?.range).toBeUndefined()
+	})
+
+	it('never returns a kind of unknown', async () => {
+		for (const cvr of ['99000001', '99000002', '99000005']) {
+			const firm = await service().getFirm(cvr, ctx)
+			expect(JSON.stringify(firm)).not.toContain('unknown')
+		}
 	})
 
 	it('returns only the register number, the flag, the date and a plain line for a protected firm', async () => {
@@ -131,7 +170,7 @@ describe('get firm', () => {
 			'withheld',
 		])
 		const text = JSON.stringify(firm)
-		for (const leaked of ['Skyggen', '70000003', 'main_phone', 'owners_and_management'])
+		for (const leaked of ['Skyggen', '70000003', 'main_phone', 'owners', 'management'])
 			expect(text).not.toContain(leaked)
 	})
 

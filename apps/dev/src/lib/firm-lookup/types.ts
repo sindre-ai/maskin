@@ -19,6 +19,10 @@ export interface Prov<T> {
 	confidence?: Confidence
 	/** For conflicting values: every candidate the register held. */
 	candidates?: T[]
+	/** Plain words on why a value is missing or only a range. */
+	note?: string
+	/** A share the register gives as an interval: value is null and the range holds both ends. */
+	range?: { low: number; high: number }
 }
 
 export type LegalFormClass = 'sole_proprietor' | 'aps' | 'as' | 'other'
@@ -76,18 +80,36 @@ export interface FirmRecord {
 	advertising_protected: Prov<boolean>
 }
 
-export interface FirmPerson {
+export type MemberKind = 'person' | 'company'
+
+interface FirmMember {
 	name: Prov<string>
-	kind: 'person' | 'company' | 'unknown'
+	/** Missing, with a note, where the register does not say. Never the word unknown. */
+	kind: Prov<MemberKind>
+	/** The register's own Danish word, for example DIREKTØR. Missing when the register gave none. */
 	role: Prov<string>
+	/** The same word in plain English, derived by us. */
+	role_plain: Prov<string>
 	since: Prov<string>
-	ownership_percent?: Prov<number>
 }
+
+export interface FirmOwner extends FirmMember {
+	/**
+	 * The real share when the register gives one, a range (value null, low and high) when it gives
+	 * an interval, missing when it gives none.
+	 */
+	ownership_percent: Prov<number>
+}
+
+/** Board members, directors, the auditor. The same fields as an owner, without a share. */
+export type FirmManager = FirmMember
 
 export interface FirmDetail extends FirmRecord {
 	/** The register's own main phone. A main line, never a buyer's direct number. */
 	main_phone: Prov<string> & { kind: 'main_line' }
-	owners_and_management: FirmPerson[]
+	/** Who owns the firm. Management is a separate list, and an owner may be in both. */
+	owners: FirmOwner[]
+	management: FirmManager[]
 }
 
 export interface FirmPage {
