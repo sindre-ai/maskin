@@ -741,7 +741,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'send_message'),
 			{
 				description: scopedDescription(
-					'Send a LinkedIn direct message. Pass recipient_urn, body and idempotency_key and it sends; plain text only, this tool takes no attachments. If this agent has Draft access, pass only object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. The recipient (recipient_provider_id) is filed on the object, and a message with a thread_id on the object goes into that conversation. Files on messages are no longer sent: a draft that carries an attachment_file_id is refused. Then recipient_urn, body and idempotency_key are not used',
+					'Send a LinkedIn direct message. Pass recipient_urn, body and idempotency_key and it sends; plain text only, this tool takes no attachments. If this agent has Draft access, pass only object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. The recipient (recipient_provider_id) is filed on the object, and a message with a thread_id on the object goes into that conversation. Files on messages are no longer sent: a draft that carries an attachment_file_id is refused. Then recipient_urn, body and idempotency_key are not used. A message that opens with Hej or Hi and a first name is refused, and nothing is sent, when that name is not on the profile it goes to',
 					cfg,
 				),
 				// Passthrough so a call that still sends the removed `attachments` reaches the handler and
@@ -796,7 +796,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'reply'),
 			{
 				description: scopedDescription(
-					'Reply in an existing LinkedIn conversation thread. Pass thread_id, body and in_reply_to_message_id and it sends. If this agent has Draft access, pass object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. thread_id is optional when the object has metadata.thread_id. body, in_reply_to_message_id and idempotency_key are not used with object_id',
+					'Reply in an existing LinkedIn conversation thread. Pass thread_id, body and in_reply_to_message_id and it sends. If this agent has Draft access, pass object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. thread_id is optional when the object has metadata.thread_id. body, in_reply_to_message_id and idempotency_key are not used with object_id. A message that opens with Hej or Hi and a first name is refused, and nothing is sent, when the one person on the other side of the thread has a different name',
 					cfg,
 				),
 				inputSchema: {

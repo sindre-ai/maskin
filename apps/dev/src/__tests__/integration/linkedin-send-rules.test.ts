@@ -163,7 +163,7 @@ const DIRECT_SENDS: Array<[string, string, Record<string, unknown>]> = [
 	[
 		'send_message',
 		'sendMessage',
-		{ recipient_urn: 'ACoAAA1', body: 'Hej Liz', idempotency_key: 'k1' },
+		{ recipient_urn: 'ACoAAA1', body: 'Hej Ada', idempotency_key: 'k1' },
 	],
 	['reply', 'reply', { thread_id: 'thread-1', body: 'Tak', in_reply_to_message_id: 'm-direct-1' }],
 	['send_connection_request', 'sendConnectionRequest', { user_id: 'user-direct', message: 'Hej' }],
