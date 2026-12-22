@@ -151,6 +151,22 @@ public final class ForYouStore {
 	/// Cards the reader has acted on this sitting. The server drops them from the feed once the
 	/// thread is read, but the receipt stays in place until the next workspace change.
 	@ObservationIgnored private var retained: [String: ForYouCard] = [:]
+	/// The built feed, kept until something it was built from changes (see `entries`).
+	@ObservationIgnored private var feedCache: FeedCache?
+	/// Which build the pending change watcher belongs to; a watcher from an older build is ignored.
+	@ObservationIgnored private var feedGeneration = 0
+	/// How many times the feed has been built. Tests use it to prove a render does not rebuild.
+	@ObservationIgnored private(set) var feedBuildCount = 0
+	/// Bumped when the cached feed is dropped, so a view reading `entries` re-renders.
+	private var feedRevision = 0
+	/// The cache also expires with time, because an ask's "waiting" note and a due deferral depend
+	/// on the clock, which nothing observable changes.
+	private static let feedMaxAge: TimeInterval = 60
+
+	private struct FeedCache {
+		let entries: [FeedEntry]
+		let builtAt: Date
+	}
 	@ObservationIgnored private let source: any ForYouSource
 	@ObservationIgnored private let workspaceId: @MainActor () -> String?
 	@ObservationIgnored private let defaults: UserDefaults
@@ -281,6 +297,7 @@ public final class ForYouStore {
 			shownIds = []
 			later.reload()
 			retained = [:]
+			invalidateFeed()
 			groupApprovedIds = []
 			reviews?.reset()
 			actors = [:]
@@ -503,7 +520,10 @@ public final class ForYouStore {
 		return (take, skip)
 	}
 
-	private func retain(_ card: ForYouCard) { retained[card.id] = card }
+	private func retain(_ card: ForYouCard) {
+		retained[card.id] = card
+		invalidateFeed()
+	}
 
 	// MARK: Derived
 
@@ -525,7 +545,35 @@ public final class ForYouStore {
 	/// The ordered feed: decisions first (blocking, then due, then the rest), then what waits on an
 	/// agent, then FYIs, then what has been handled. Stable within a rank. Cards the reader
 	/// deferred and asks still behind the "N new" pill are not here.
-	public var entries: [FeedEntry] { build(deferred: false) }
+	///
+	/// Built once and reused until a card, decision, deferral, option, name or shown id changes, or
+	/// a minute passes. The tab badge reads this on every render of the shell, and each build copies
+	/// and sorts every card, so rebuilding per read froze the main thread on a long feed.
+	public var entries: [FeedEntry] {
+		_ = feedRevision
+		let at = now()
+		if let cache = feedCache, at >= cache.builtAt, at.timeIntervalSince(cache.builtAt) < Self.feedMaxAge {
+			return cache.entries
+		}
+		feedGeneration += 1
+		let generation = feedGeneration
+		feedBuildCount += 1
+		let built = withObservationTracking {
+			build(deferred: false)
+		} onChange: { [weak self] in
+			MainActor.assumeIsolated {
+				guard let self, self.feedGeneration == generation else { return }
+				self.invalidateFeed()
+			}
+		}
+		feedCache = FeedCache(entries: built, builtAt: at)
+		return built
+	}
+
+	private func invalidateFeed() {
+		feedCache = nil
+		feedRevision += 1
+	}
 
 	/// Cards deferred with Later and not yet due, in the order they come back.
 	public var laterEntries: [FeedEntry] {
