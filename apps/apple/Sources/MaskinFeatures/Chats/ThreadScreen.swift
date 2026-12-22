@@ -184,6 +184,13 @@ struct ThreadScreen: View {
 					LinkedDraftMessage.approved(title: title, body: body), in: rootID,
 					to: message.author == .agent ? store.participant(for: message.actorID) : nil, alsoInChannel: false)
 			},
+			onApprovedDraftBatch: { result in
+				// The yes goes back into this thread, once, to the agent that wrote the drafts.
+				guard let rootID else { return }
+				store.reply(
+					LinkedDraftBatch.message(for: result), in: rootID,
+					to: message.author == .agent ? store.participant(for: message.actorID) : nil, alsoInChannel: false)
+			},
 			draftSkipped: message.author == .agent && message.serverID.map { store.isDraftSkipped(inMessage: $0) } == true,
 			onSkippedDraft: {
 				guard let rootID else { return }
