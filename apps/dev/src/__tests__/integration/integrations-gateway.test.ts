@@ -798,6 +798,7 @@ describe('Dinero tools are sorted by level through the gateway (Integration)', (
 			'create_contact',
 			'update_contact',
 			'create_product',
+			'attach_file_to_voucher_card',
 			'update_purchase_voucher_draft',
 			'delete_invoice_draft',
 			'send_invoice_email',
