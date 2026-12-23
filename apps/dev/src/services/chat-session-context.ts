@@ -16,6 +16,8 @@ import { logger } from '../lib/logger'
 
 /** Main-chat messages a new thread session is seeded with, besides the thread root. Never more. */
 export const THREAD_SEED_MAIN_CHAT_MESSAGES = 20
+/** Replies of the thread a new thread session is seeded with. Never more. */
+export const THREAD_SEED_THREAD_REPLIES = 30
 /** A seed message longer than this is cut, so the seed has a size bound as well as a count bound. */
 const THREAD_SEED_MESSAGE_MAX_CHARS = 2000
 /** Digest lines kept per receiving session; the oldest go first. */
@@ -32,28 +34,42 @@ function oneLine(text: string, max: number): string {
 }
 
 export interface ThreadSeed {
+	/** The message the thread starts from; null if its row is gone. */
+	root: { actorName: string; content: string } | null
+	/** Replies already in the thread, oldest first, without the message the session is woken for. */
+	replies: Array<{ actorName: string; content: string }>
+	/** The last top-level messages of the chat, oldest first, without the root. Background only. */
 	history: Array<{ actorName: string; content: string }>
 	/** Rough size of the seed, chars / 4, for the log. An estimate, not a tokenizer count. */
 	approxTokens: number
 }
 
 /**
- * The context a new thread session starts with: the thread's root message, then the last
- * THREAD_SEED_MAIN_CHAT_MESSAGES top-level messages of the chat, oldest first. Replies inside any
- * thread are left out, so the seed is at most 21 messages, each at most 2000 characters. The
- * message the session is woken for is passed to the prompt on its own and is not part of this.
+ * The context a new thread session starts with. The thread comes first: its root message and its
+ * replies so far (the last THREAD_SEED_THREAD_REPLIES, oldest first). The last
+ * THREAD_SEED_MAIN_CHAT_MESSAGES top-level messages of the chat follow as background, so the
+ * session knows what else is going on without taking it for the topic. Every message is at most
+ * 2000 characters. The message the session is woken for is passed to the prompt on its own, so
+ * `excludeMessageId` keeps it out of the replies.
  */
 export async function loadThreadSeed(
 	db: Database,
-	opts: { conversationId: string; threadRootId: number },
+	opts: { conversationId: string; threadRootId: number; excludeMessageId?: number },
 ): Promise<ThreadSeed> {
-	const { conversationId, threadRootId } = opts
+	const { conversationId, threadRootId, excludeMessageId } = opts
 	// A builder is single use, hence a function.
 	const base = () =>
 		db
 			.select({ id: messages.id, actorName: actors.name, content: messages.content })
 			.from(messages)
 			.innerJoin(actors, eq(actors.id, messages.actorId))
+	const cut = (r: { actorName: string; content: string }) => ({
+		actorName: r.actorName,
+		content:
+			r.content.length > THREAD_SEED_MESSAGE_MAX_CHARS
+				? `${r.content.slice(0, THREAD_SEED_MESSAGE_MAX_CHARS)}…`
+				: r.content,
+	})
 	const recent = await base()
 		.where(
 			and(
@@ -65,20 +81,28 @@ export async function loadThreadSeed(
 		)
 		.orderBy(desc(messages.id))
 		.limit(THREAD_SEED_MAIN_CHAT_MESSAGES)
-	// The root counts on top of the 20, so a thread under an old message still shows its root.
 	const [root] = await base()
 		.where(and(eq(messages.conversationId, conversationId), eq(messages.id, threadRootId)))
 		.limit(1)
-	const picked = (root ? [...recent, root] : recent).sort((a, b) => a.id - b.id)
-	const history = picked.map((r) => ({
-		actorName: r.actorName,
-		content:
-			r.content.length > THREAD_SEED_MESSAGE_MAX_CHARS
-				? `${r.content.slice(0, THREAD_SEED_MESSAGE_MAX_CHARS)}…`
-				: r.content,
-	}))
-	const chars = history.reduce((sum, m) => sum + m.actorName.length + m.content.length + 2, 0)
-	return { history, approxTokens: Math.ceil(chars / 4) }
+	const threadReplies = await base()
+		.where(
+			and(
+				eq(messages.conversationId, conversationId),
+				eq(messages.kind, 'message'),
+				eq(messages.threadRootId, threadRootId),
+				excludeMessageId !== undefined ? ne(messages.id, excludeMessageId) : undefined,
+			),
+		)
+		.orderBy(desc(messages.id))
+		.limit(THREAD_SEED_THREAD_REPLIES)
+	const history = [...recent].sort((a, b) => a.id - b.id).map(cut)
+	const replies = [...threadReplies].sort((a, b) => a.id - b.id).map(cut)
+	const rootCut = root ? cut(root) : null
+	const chars = [...(rootCut ? [rootCut] : []), ...replies, ...history].reduce(
+		(sum, m) => sum + m.actorName.length + m.content.length + 2,
+		0,
+	)
+	return { root: rootCut, replies, history, approxTokens: Math.ceil(chars / 4) }
 }
 
 /** Files a session's "Files in this chat" list holds. Never more. */

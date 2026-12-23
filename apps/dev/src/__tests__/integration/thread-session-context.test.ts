@@ -104,20 +104,25 @@ describe('thread session seed, sibling note and digest (Integration)', () => {
 	}
 
 	describe('seed', () => {
-		it('is the thread root plus the last 20 main-chat messages, never more', async () => {
+		it('is the thread first, then the last 20 main-chat messages as background', async () => {
 			const rootId = await post(personId, 'root of the old thread')
 			for (let i = 1; i <= 25; i++) await post(personId, `main ${i}`)
 			await post(personId, 'a thread reply', rootId)
 			const replyId = await post(personId, 'the newest thread reply', rootId)
 
-			const seed = await loadThreadSeed(db, { conversationId, threadRootId: rootId })
+			const seed = await loadThreadSeed(db, {
+				conversationId,
+				threadRootId: rootId,
+				excludeMessageId: replyId,
+			})
 
-			expect(seed.history).toHaveLength(THREAD_SEED_MAIN_CHAT_MESSAGES + 1)
+			expect(seed.root?.content).toBe('root of the old thread')
+			expect(seed.replies.map((m) => m.content)).toEqual(['a thread reply'])
+			expect(seed.history).toHaveLength(THREAD_SEED_MAIN_CHAT_MESSAGES)
 			const texts = seed.history.map((m) => m.content)
-			expect(texts[0]).toBe('root of the old thread')
-			expect(texts.slice(1)).toEqual(Array.from({ length: 20 }, (_, i) => `main ${i + 6}`))
+			expect(texts).toEqual(Array.from({ length: 20 }, (_, i) => `main ${i + 6}`))
 			expect(texts).not.toContain('main 5')
-			expect(texts).not.toContain('a thread reply')
+			expect(texts).not.toContain('root of the old thread')
 
 			await respond(replyId)
 
@@ -126,22 +131,31 @@ describe('thread session seed, sibling note and digest (Integration)', () => {
 			expect(prompt).toContain('main 25')
 			expect(prompt).toContain('main 6')
 			expect(prompt).not.toContain('main 5')
+			// The thread (parent, then replies) comes before the main chat, which is marked background.
+			const parentAt = prompt.indexOf('root of the old thread')
+			const replyAt = prompt.indexOf('a thread reply')
+			const mainAt = prompt.indexOf('main 25')
+			expect(prompt).toContain('THE THREAD YOU ARE ANSWERING IN')
+			expect(prompt).toContain('Main chat, background only')
+			expect(parentAt).toBeGreaterThan(-1)
+			expect(replyAt).toBeGreaterThan(parentAt)
+			expect(mainAt).toBeGreaterThan(replyAt)
 			// The woken message is in the prompt once, as the new message, not in the history.
 			expect(prompt.match(/the newest thread reply/g)).toHaveLength(1)
 		})
 
-		it('counts the root once when it is among the last 20', async () => {
+		it('keeps the root out of the main-chat background', async () => {
 			for (let i = 1; i <= 3; i++) await post(personId, `main ${i}`)
 			const rootId = await post(personId, 'the root')
 			await post(personId, 'main after')
 
 			const seed = await loadThreadSeed(db, { conversationId, threadRootId: rootId })
 
+			expect(seed.root?.content).toBe('the root')
 			expect(seed.history.map((m) => m.content)).toEqual([
 				'main 1',
 				'main 2',
 				'main 3',
-				'the root',
 				'main after',
 			])
 		})
@@ -151,7 +165,7 @@ describe('thread session seed, sibling note and digest (Integration)', () => {
 
 			const seed = await loadThreadSeed(db, { conversationId, threadRootId: rootId })
 
-			expect(seed.history[0]?.content.length).toBeLessThan(2100)
+			expect(seed.root?.content.length).toBeLessThan(2100)
 			expect(seed.approxTokens).toBeGreaterThan(0)
 			expect(seed.approxTokens).toBeLessThan(700)
 		})

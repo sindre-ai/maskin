@@ -921,11 +921,17 @@ async function spawnOrJoinConversationSession(params: {
 	// A thread session starts from the thread root and the main chat, not from the last messages
 	// of whatever thread was busiest, and is told about the agent's other sessions in this chat.
 	let seedHistory = conversationHistory
+	let threadSeed: ThreadSeedBlock | null = null
 	let siblingSessionsNote = ''
 	if (threadRootId !== null) {
 		try {
-			const seed = await loadThreadSeed(db, { conversationId, threadRootId })
+			const seed = await loadThreadSeed(db, {
+				conversationId,
+				threadRootId,
+				excludeMessageId: messageId,
+			})
 			seedHistory = seed.history
+			threadSeed = { root: seed.root, replies: seed.replies }
 			logger.info('Seeding a thread session', {
 				conversationId,
 				threadRootId,
@@ -991,6 +997,7 @@ async function spawnOrJoinConversationSession(params: {
 				filesNote: chatFiles.note,
 				clockLine: formatPersonClockLine(new Date(), timezone),
 				threadRootId,
+				threadSeed,
 				handoffNote: rotated?.note ?? null,
 			}),
 			config: {
@@ -1398,6 +1405,37 @@ async function announceContinuedInFreshSession(
 	}
 }
 
+/** What a thread session is told about its thread: the root message and the replies so far. */
+interface ThreadSeedBlock {
+	root: { actorName: string; content: string } | null
+	replies: Array<{ actorName: string; content: string }>
+}
+
+/**
+ * The thread is the main context of a thread session, so it goes first and is marked as such: the
+ * message the thread starts from, then its replies. The new message below is the latest reply in it.
+ */
+function buildThreadSeedLines(seed: ThreadSeedBlock): string[] {
+	return [
+		'',
+		'THE THREAD YOU ARE ANSWERING IN. This is your main context: the new message below is a reply in this thread, so answer about its topic, not about whatever else was posted in the chat.',
+		'The message this thread starts from:',
+		'"""',
+		seed.root
+			? `${seed.root.actorName}: ${seed.root.content}`
+			: '(the parent message is no longer available)',
+		'"""',
+		...(seed.replies.length > 0
+			? [
+					'Replies in the thread so far (oldest first):',
+					'"""',
+					formatConversationTranscript(seed.replies),
+					'"""',
+				]
+			: ['No replies in the thread yet besides the new message.']),
+	]
+}
+
 function buildConversationReplyPrompt(ctx: {
 	conversationId: string
 	conversationHistory: Array<{ actorName: string; content: string }>
@@ -1415,14 +1453,19 @@ function buildConversationReplyPrompt(ctx: {
 	/** The person's local date, time and zone, from formatPersonClockLine. */
 	clockLine: string
 	threadRootId: number | null
+	/** For a thread session: the thread's root and replies, shown before the main chat. */
+	threadSeed?: ThreadSeedBlock | null
 	/** The handoff note of the session this one replaces after a rotation; null for none. */
 	handoffNote?: string | null
 }): string {
 	return [
 		'A new message was posted in a conversation you are a participant in. This session stays open for the rest of this conversation — later messages will arrive as further turns, not new prompts.',
 		...(ctx.threadRootId !== null ? [THREAD_SESSION_HINT] : []),
+		...(ctx.threadSeed ? buildThreadSeedLines(ctx.threadSeed) : []),
 		'',
-		'Recent conversation history (oldest first):',
+		ctx.threadSeed
+			? 'Main chat, background only (oldest first). Do not answer about this unless the thread asks:'
+			: 'Recent conversation history (oldest first):',
 		'"""',
 		formatConversationTranscript(ctx.conversationHistory) || '(no prior messages)',
 		'"""',
