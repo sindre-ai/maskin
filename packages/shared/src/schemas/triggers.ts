@@ -375,6 +375,9 @@ export const updateTriggerSchema = z
 		// exposing a generic `metadata` write on this endpoint; other keys on
 		// `metadata` (notably PR B's `slack_setup`) are preserved.
 		clear_auto_paused: z.boolean().optional(),
+		// The Lock switch (stored at metadata.edit_locked). While on, an agent cannot change the
+		// trigger. Only a person can set it: an agent that sends it is refused.
+		edit_locked: z.boolean().optional(),
 	})
 	.superRefine((data, ctx) => {
 		if (!data.type) return

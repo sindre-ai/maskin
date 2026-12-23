@@ -1,4 +1,5 @@
 import { PageHeader } from '@/components/layout/page-header'
+import { EditLockToggle } from '@/components/shared/edit-lock-toggle'
 import { Skeleton } from '@/components/shared/loading-skeleton'
 import { QueryStateError } from '@/components/shared/query-state'
 import { RouteError } from '@/components/shared/route-error'
@@ -191,6 +192,17 @@ function TriggerDetailRoute() {
 								<Check size={13} />
 								Saved
 							</span>
+							<EditLockToggle
+								itemLabel="trigger"
+								locked={trigger?.metadata?.edit_locked === true}
+								pending={updateTrigger.isPending}
+								onChange={(next) =>
+									updateTrigger.mutate(
+										{ id: triggerId, data: { edit_locked: next } },
+										{ onError: () => toast.error("Couldn't change the lock") },
+									)
+								}
+							/>
 							<DropdownMenu>
 								<ViewerTooltip>
 									<DropdownMenuTrigger asChild>

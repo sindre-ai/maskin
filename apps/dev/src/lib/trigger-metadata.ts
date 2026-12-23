@@ -34,6 +34,22 @@ export function removeTriggerMetadataKey(key: string): SQL {
 }
 
 /**
+ * The metadata write for one PATCH /api/triggers/:id: removes `auto_paused` (the Slack resume) and
+ * sets `edit_locked` (the Lock switch), each only when asked, as one statement so both survive when
+ * sent together. Returns null when the PATCH touches neither key.
+ */
+export function buildTriggerMetadataUpdate(opts: {
+	clearAutoPaused: boolean
+	editLocked: boolean | undefined
+}): SQL | null {
+	const { clearAutoPaused, editLocked } = opts
+	if (!clearAutoPaused && editLocked === undefined) return null
+	if (editLocked === undefined) return removeTriggerMetadataKey('auto_paused')
+	if (!clearAutoPaused) return setTriggerMetadataKey('edit_locked', editLocked)
+	return sql`${removeTriggerMetadataKey('auto_paused')} || jsonb_build_object('edit_locked'::text, ${JSON.stringify(editLocked)}::jsonb)`
+}
+
+/**
  * The subset of `slack_setup` a run may write. `confirmation_posted_at` is
  * absent by construction: it is owned exclusively by `claimSlackConfirmation`,
  * and this write unions in whatever is stored rather than accepting a value.

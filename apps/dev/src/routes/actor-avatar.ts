@@ -4,6 +4,7 @@ import type { Database } from '@maskin/db'
 import { actors } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { eq, sql } from 'drizzle-orm'
+import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { logger } from '../lib/logger'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
@@ -13,6 +14,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType: string
 		storageProvider: StorageProvider
 	}
 }
@@ -97,6 +99,16 @@ app.openapi(uploadAvatarRoute, (async (c) => {
 	if (!target) {
 		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
 	}
+
+	// A locked agent keeps its picture too: an agent cannot change it.
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id,
+		caller: { actorId: callerId, actorType: c.get('actorType'), workspaceId },
+		operation: 'update',
+		entity: { workspaceId: null, metadata: target.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 
 	// Refuse an oversized body before reading it. The multipart envelope adds a few hundred bytes.
 	if (Number(c.req.header('content-length')) > MAX_AVATAR_BYTES + 4096) {
