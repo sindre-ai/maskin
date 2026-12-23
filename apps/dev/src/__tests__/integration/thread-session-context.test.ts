@@ -1,5 +1,6 @@
 import {
 	conversationParticipants,
+	conversations,
 	files,
 	messages,
 	sessionLogs,
@@ -9,7 +10,9 @@ import type { StorageProvider } from '@maskin/storage'
 import { eq } from 'drizzle-orm'
 import { vi } from 'vitest'
 import {
-	THREAD_SEED_MAIN_CHAT_MESSAGES,
+	THREAD_SEED_MAX_TOKENS,
+	THREAD_SEED_THREAD_REPLIES,
+	THREAD_SEED_WINDOW_BEFORE,
 	_resetSessionDigests,
 	loadSiblingSessionsNote,
 	loadThreadSeed,
@@ -21,7 +24,13 @@ import {
 import { deliverTurnToAgent, evaluateAndRespond } from '../../services/conversation-responder'
 import { configureSessionLifecycle } from '../../services/session-lifecycle'
 import { SessionManager } from '../../services/session-manager'
-import { insertActor, insertConversation, insertSession, insertWorkspace } from '../factories'
+import {
+	insertActor,
+	insertConversation,
+	insertObject,
+	insertSession,
+	insertWorkspace,
+} from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 // What a thread session knows about the rest of its chat: the seed it starts with, the note on its
@@ -104,66 +113,196 @@ describe('thread session seed, sibling note and digest (Integration)', () => {
 	}
 
 	describe('seed', () => {
-		it('is the thread first, then the last 20 main-chat messages as background', async () => {
+		const seedOf = (threadRootId: number, excludeMessageId?: number, reservedChars?: number) =>
+			loadThreadSeed(db, {
+				conversationId,
+				workspaceId,
+				threadRootId,
+				excludeMessageId,
+				reservedChars,
+			})
+
+		it('is the thread first, then links, then a window of 8 before and 2 after the parent', async () => {
+			for (let i = 1; i <= 12; i++) await post(personId, `before ${i}`)
 			const rootId = await post(personId, 'root of the old thread')
-			for (let i = 1; i <= 25; i++) await post(personId, `main ${i}`)
+			for (let i = 1; i <= 25; i++) await post(personId, `after ${i}`)
 			await post(personId, 'a thread reply', rootId)
 			const replyId = await post(personId, 'the newest thread reply', rootId)
 
-			const seed = await loadThreadSeed(db, {
-				conversationId,
-				threadRootId: rootId,
-				excludeMessageId: replyId,
-			})
+			const seed = await seedOf(rootId, replyId)
 
 			expect(seed.root?.content).toBe('root of the old thread')
 			expect(seed.replies.map((m) => m.content)).toEqual(['a thread reply'])
-			expect(seed.history).toHaveLength(THREAD_SEED_MAIN_CHAT_MESSAGES)
-			const texts = seed.history.map((m) => m.content)
-			expect(texts).toEqual(Array.from({ length: 20 }, (_, i) => `main ${i + 6}`))
-			expect(texts).not.toContain('main 5')
-			expect(texts).not.toContain('root of the old thread')
+			expect(seed.windowBefore.map((m) => m.content)).toEqual(
+				Array.from({ length: THREAD_SEED_WINDOW_BEFORE }, (_, i) => `before ${i + 5}`),
+			)
+			expect(seed.windowAfter.map((m) => m.content)).toEqual(['after 1', 'after 2'])
 
 			await respond(replyId)
 
 			const prompt = seedPrompt()
-			expect(prompt).toContain('root of the old thread')
-			expect(prompt).toContain('main 25')
-			expect(prompt).toContain('main 6')
-			expect(prompt).not.toContain('main 5')
-			// The thread (parent, then replies) comes before the main chat, which is marked background.
-			const parentAt = prompt.indexOf('root of the old thread')
+			expect(prompt).toContain('before 12')
+			expect(prompt).toContain('before 5')
+			expect(prompt).not.toContain('before 4')
+			expect(prompt).toContain('after 2')
+			expect(prompt).not.toContain('after 3')
+			// The thread (parent, then replies) comes before the window, which is marked background.
+			const parentAt = prompt.indexOf('root of the old thread\n')
 			const replyAt = prompt.indexOf('a thread reply')
-			const mainAt = prompt.indexOf('main 25')
+			const windowAt = prompt.indexOf('before 12')
 			expect(prompt).toContain('THE THREAD YOU ARE ANSWERING IN')
-			expect(prompt).toContain('Main chat, background only')
+			expect(prompt).toContain('background only')
 			expect(parentAt).toBeGreaterThan(-1)
 			expect(replyAt).toBeGreaterThan(parentAt)
-			expect(mainAt).toBeGreaterThan(replyAt)
-			// The woken message is in the prompt once, as the new message, not in the history.
+			expect(windowAt).toBeGreaterThan(replyAt)
+			// The parent sits between the messages before it and the ones after it.
+			expect(prompt.indexOf('[the parent message of your thread sits here]')).toBeGreaterThan(
+				windowAt,
+			)
+			expect(prompt.indexOf('after 1')).toBeGreaterThan(
+				prompt.indexOf('[the parent message of your thread sits here]'),
+			)
+			// The hint names the parent message. The woken message is in the prompt once.
+			expect(prompt).toContain('the thread under the message from')
 			expect(prompt.match(/the newest thread reply/g)).toHaveLength(1)
 		})
 
-		it('keeps the root out of the main-chat background', async () => {
+		it('answers a reply under the older topic from the older topic (replay of the Graph chat)', async () => {
+			// Two topics: the search research first, the playbook bet later. A reply under the older
+			// topic's message must get the older topic, whatever the newest topic in the chat is.
+			await post(personId, 'earlier chatter about the roadmap')
+			const searchId = await post(personId, 'Search research: which engine do we use for Graph?')
+			await post(agentId, 'Search research: two engines compared in the doc')
+			for (let i = 1; i <= 15; i++) await post(personId, `playbook bet ${i}`)
+			const replyId = await post(personId, 'Can you list the tradeoffs?', searchId)
+
+			await respond(replyId)
+
+			const prompt = seedPrompt()
+			const hintAt = prompt.indexOf('the thread under the message from')
+			expect(hintAt).toBeGreaterThan(-1)
+			expect(prompt.slice(hintAt, hintAt + 200)).toContain('Search research')
+			const threadAt = prompt.indexOf('THE THREAD YOU ARE ANSWERING IN')
+			const parentAt = prompt.indexOf('Search research: which engine', threadAt)
+			expect(parentAt).toBeGreaterThan(threadAt)
+			// The window follows the older topic, not the newest messages of the chat.
+			expect(prompt).toContain('two engines compared in the doc')
+			expect(prompt).toContain('playbook bet 1')
+			expect(prompt).not.toContain('playbook bet 2')
+			expect(prompt).not.toContain('playbook bet 15')
+			// The new message is passed once, as the new message.
+			expect(prompt.match(/Can you list the tradeoffs\?/g)).toHaveLength(1)
+		})
+
+		it('keeps the root out of the window', async () => {
 			for (let i = 1; i <= 3; i++) await post(personId, `main ${i}`)
 			const rootId = await post(personId, 'the root')
 			await post(personId, 'main after')
 
-			const seed = await loadThreadSeed(db, { conversationId, threadRootId: rootId })
+			const seed = await seedOf(rootId)
 
 			expect(seed.root?.content).toBe('the root')
-			expect(seed.history.map((m) => m.content)).toEqual([
-				'main 1',
-				'main 2',
-				'main 3',
-				'main after',
+			expect(seed.windowBefore.map((m) => m.content)).toEqual(['main 1', 'main 2', 'main 3'])
+			expect(seed.windowAfter.map((m) => m.content)).toEqual(['main after'])
+		})
+
+		it('still resolves a parent that was deleted', async () => {
+			await post(personId, 'what led to it')
+			const rootId = await post(personId, 'the root')
+			await post(personId, 'a reply', rootId)
+			await db
+				.update(messages)
+				.set({ content: '', metadata: null, deletedAt: new Date() })
+				.where(eq(messages.id, rootId))
+
+			const seed = await seedOf(rootId)
+
+			expect(seed.root?.content).toBe('(this message was deleted)')
+			expect(seed.replies.map((m) => m.content)).toEqual(['a reply'])
+			expect(seed.windowBefore.map((m) => m.content)).toEqual(['what led to it'])
+		})
+
+		it('lists the chat subject and the links in the parent, replies and window, as title and link', async () => {
+			const subject = await insertObject(db, workspaceId, personId, { title: 'Graph feature bet' })
+			if (!subject) throw new Error('failed to insert object')
+			await db
+				.update(conversations)
+				.set({ subjectType: 'object', subjectId: subject.id })
+				.where(eq(conversations.id, conversationId))
+			await post(personId, 'see [Window doc](https://example.test/window)')
+			const rootId = await post(
+				personId,
+				'start from [Parent doc](https://example.test/parent) and [Parent doc again](https://example.test/parent)',
+			)
+			await post(personId, 'also [Reply doc](https://example.test/reply)', rootId)
+
+			const seed = await seedOf(rootId)
+
+			expect(seed.links[0]).toEqual({
+				title: 'Graph feature bet',
+				url: expect.stringContaining(`/${workspaceId}/objects/${subject.id}`),
+			})
+			expect(seed.links.slice(1)).toEqual([
+				{ title: 'Parent doc', url: 'https://example.test/parent' },
+				{ title: 'Reply doc', url: 'https://example.test/reply' },
+				{ title: 'Window doc', url: 'https://example.test/window' },
 			])
+		})
+
+		it('has no subject link for a chat without a subject', async () => {
+			const rootId = await post(personId, 'the root, no links')
+
+			const seed = await seedOf(rootId)
+
+			expect(seed.links).toEqual([])
+		})
+
+		it('says how many old replies were left out of a long thread', async () => {
+			const rootId = await post(personId, 'the root')
+			for (let i = 1; i <= 35; i++) await post(personId, `reply ${i}`, rootId)
+
+			const seed = await seedOf(rootId)
+
+			expect(seed.replies).toHaveLength(THREAD_SEED_THREAD_REPLIES)
+			expect(seed.replies[0]?.content).toBe('reply 6')
+			expect(seed.replies.at(-1)?.content).toBe('reply 35')
+			expect(seed.omittedReplies).toBe(5)
+
+			const replyId = await post(personId, 'the newest reply', rootId)
+			await respond(replyId)
+			expect(seedPrompt()).toMatch(/\d+ older replies are left out/)
+		})
+
+		it('stays under about 4,000 tokens, dropping the oldest replies and the farthest window messages', async () => {
+			for (let i = 1; i <= 8; i++) await post(personId, `before ${i} ${'b'.repeat(1900)}`)
+			const rootId = await post(personId, `root ${'r'.repeat(1900)}`)
+			for (let i = 1; i <= 30; i++) await post(personId, `reply ${i} ${'y'.repeat(1900)}`, rootId)
+			await post(personId, `after 1 ${'a'.repeat(1900)}`)
+
+			const seed = await seedOf(rootId)
+
+			expect(seed.approxTokens).toBeLessThanOrEqual(THREAD_SEED_MAX_TOKENS)
+			expect(seed.root?.content.startsWith('root ')).toBe(true)
+			expect(seed.omittedReplies).toBeGreaterThan(0)
+			// The newest replies are the ones kept.
+			expect(seed.replies.at(-1)?.content.startsWith('reply 30 ')).toBe(true)
+			expect(seed.replies[0]?.content.startsWith('reply 1 ')).toBe(false)
+		})
+
+		it('counts the files list against the cap', async () => {
+			const rootId = await post(personId, `root ${'r'.repeat(1900)}`)
+			for (let i = 1; i <= 10; i++) await post(personId, `reply ${i} ${'y'.repeat(1900)}`, rootId)
+
+			const seed = await seedOf(rootId, undefined, 8000)
+
+			expect(seed.approxTokens).toBeLessThanOrEqual(THREAD_SEED_MAX_TOKENS)
+			expect(seed.replies.length).toBeLessThan(10)
 		})
 
 		it('cuts a very long message and reports a rough size', async () => {
 			const rootId = await post(personId, 'x'.repeat(10_000))
 
-			const seed = await loadThreadSeed(db, { conversationId, threadRootId: rootId })
+			const seed = await seedOf(rootId)
 
 			expect(seed.root?.content.length).toBeLessThan(2100)
 			expect(seed.approxTokens).toBeGreaterThan(0)
@@ -176,7 +315,7 @@ describe('thread session seed, sibling note and digest (Integration)', () => {
 
 			await respond(id)
 
-			// The responder's own history: the last 15 messages, not the 20-message thread seed.
+			// The responder's own history: the last 15 messages, not the thread seed.
 			const prompt = seedPrompt()
 			expect(prompt).toContain('main 7')
 			expect(prompt).not.toContain('main 6')

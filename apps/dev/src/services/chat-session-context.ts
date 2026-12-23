@@ -1,6 +1,14 @@
 import type { Database } from '@maskin/db'
-import { actors, files, messages, sessions } from '@maskin/db/schema'
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import {
+	actors,
+	conversations,
+	files,
+	installedLoops,
+	messages,
+	objects,
+	sessions,
+} from '@maskin/db/schema'
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm'
 import { logger } from '../lib/logger'
 
 /**
@@ -14,12 +22,24 @@ import { logger } from '../lib/logger'
  * in conversation-responder.ts). With the flag off none of this runs for a user.
  */
 
-/** Main-chat messages a new thread session is seeded with, besides the thread root. Never more. */
-export const THREAD_SEED_MAIN_CHAT_MESSAGES = 20
+/** Top-level main-chat messages shown before the parent message of a thread, as background. */
+export const THREAD_SEED_WINDOW_BEFORE = 8
+/** Top-level main-chat messages shown right after the parent message, as background. */
+export const THREAD_SEED_WINDOW_AFTER = 2
 /** Replies of the thread a new thread session is seeded with. Never more. */
 export const THREAD_SEED_THREAD_REPLIES = 30
+/** Links listed in a seed (the chat's subject included), as title and link. Never more. */
+export const THREAD_SEED_MAX_LINKS = 15
+/**
+ * The whole seed (thread, links, files list and window) stays under about this many tokens. An
+ * ASSUMED number from the task; the size is measured as chars / 4 and written to the log.
+ */
+export const THREAD_SEED_MAX_TOKENS = 4000
+/** The thread, links and window always get at least this many chars, however long the files list. */
+const THREAD_SEED_MIN_CHARS = 4000
 /** A seed message longer than this is cut, so the seed has a size bound as well as a count bound. */
 const THREAD_SEED_MESSAGE_MAX_CHARS = 2000
+const THREAD_SEED_LINK_TITLE_MAX_CHARS = 80
 /** Digest lines kept per receiving session; the oldest go first. */
 const MAX_DIGESTS_PER_SESSION = 5
 /** Sessions that hold digests at once; the oldest entry goes first. */
@@ -33,76 +53,246 @@ function oneLine(text: string, max: number): string {
 	return flat.length > max ? `${flat.slice(0, max)}…` : flat
 }
 
+interface SeedMessage {
+	actorName: string
+	content: string
+}
+
+export interface SeedLink {
+	title: string
+	url: string
+}
+
 export interface ThreadSeed {
 	/** The message the thread starts from; null if its row is gone. */
-	root: { actorName: string; content: string } | null
+	root: SeedMessage | null
 	/** Replies already in the thread, oldest first, without the message the session is woken for. */
-	replies: Array<{ actorName: string; content: string }>
-	/** The last top-level messages of the chat, oldest first, without the root. Background only. */
-	history: Array<{ actorName: string; content: string }>
+	replies: SeedMessage[]
+	/** Older replies of the thread that are not in `replies` (over the count or size bound). */
+	omittedReplies: number
+	/** The chat's subject first, then links found in the parent, the replies and the window. */
+	links: SeedLink[]
+	/** Top-level messages just before the parent message, oldest first. Background only. */
+	windowBefore: SeedMessage[]
+	/** Top-level messages right after the parent message, oldest first. Background only. */
+	windowAfter: SeedMessage[]
 	/** Rough size of the seed, chars / 4, for the log. An estimate, not a tokenizer count. */
 	approxTokens: number
 }
 
+const MARKDOWN_LINK_RE = /\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g
+
+/** The markdown links in some message texts, as title and url, first seen first, once per url. */
+export function extractLinks(texts: string[]): SeedLink[] {
+	const seen = new Set<string>()
+	const out: SeedLink[] = []
+	for (const text of texts) {
+		for (const m of text.matchAll(MARKDOWN_LINK_RE)) {
+			const url = m[2]
+			if (!url || seen.has(url)) continue
+			seen.add(url)
+			out.push({ title: oneLine(m[1] ?? url, THREAD_SEED_LINK_TITLE_MAX_CHARS), url })
+		}
+	}
+	return out
+}
+
+function appBaseUrl(): string {
+	return process.env.APP_URL?.trim().replace(/\/+$/, '') || 'http://localhost:5173'
+}
+
 /**
- * The context a new thread session starts with. The thread comes first: its root message and its
- * replies so far (the last THREAD_SEED_THREAD_REPLIES, oldest first). The last
- * THREAD_SEED_MAIN_CHAT_MESSAGES top-level messages of the chat follow as background, so the
- * session knows what else is going on without taking it for the topic. Every message is at most
- * 2000 characters. The message the session is woken for is passed to the prompt on its own, so
- * `excludeMessageId` keeps it out of the replies.
+ * What the chat is about, as a link: the object (or the flow) the chat was opened for. Null for an
+ * ordinary chat, a subject that is gone, or a failed lookup (best effort, never delays a session).
+ */
+async function loadSubjectLink(
+	db: Database,
+	opts: { conversationId: string; workspaceId: string },
+): Promise<SeedLink | null> {
+	try {
+		const [convo] = await db
+			.select({ subjectType: conversations.subjectType, subjectId: conversations.subjectId })
+			.from(conversations)
+			.where(
+				and(
+					eq(conversations.id, opts.conversationId),
+					eq(conversations.workspaceId, opts.workspaceId),
+				),
+			)
+			.limit(1)
+		if (!convo?.subjectId) return null
+		const base = `${appBaseUrl()}/${opts.workspaceId}`
+		if (convo.subjectType === 'object') {
+			const [obj] = await db
+				.select({ title: objects.title })
+				.from(objects)
+				.where(and(eq(objects.id, convo.subjectId), eq(objects.workspaceId, opts.workspaceId)))
+				.limit(1)
+			if (!obj) return null
+			return {
+				title: oneLine(obj.title ?? 'Untitled', THREAD_SEED_LINK_TITLE_MAX_CHARS),
+				url: `${base}/objects/${convo.subjectId}`,
+			}
+		}
+		if (convo.subjectType === 'loop') {
+			const [flow] = await db
+				.select({ title: objects.title })
+				.from(installedLoops)
+				.leftJoin(objects, eq(objects.id, installedLoops.objectId))
+				.where(
+					and(
+						eq(installedLoops.id, convo.subjectId),
+						eq(installedLoops.workspaceId, opts.workspaceId),
+					),
+				)
+				.limit(1)
+			if (!flow) return null
+			return {
+				title: oneLine(flow.title ?? 'Flow', THREAD_SEED_LINK_TITLE_MAX_CHARS),
+				url: `${base}/loops/${convo.subjectId}`,
+			}
+		}
+		return null
+	} catch (err) {
+		logger.warn('Could not load the chat subject for a thread seed', {
+			conversation_id: opts.conversationId,
+			error: String(err),
+		})
+		return null
+	}
+}
+
+/**
+ * The context a new thread session starts with, in this order of importance: the parent message,
+ * the thread's replies (the last THREAD_SEED_THREAD_REPLIES, oldest first, and a count of the older
+ * ones left out), links (the chat's subject, then links found in those messages, as title and url
+ * only), and last the window around the parent message in the main chat: THREAD_SEED_WINDOW_BEFORE
+ * messages before it and THREAD_SEED_WINDOW_AFTER right after it, as background. The window is
+ * anchored on the parent's message id, so a thread under an old message still shows what led to
+ * it, and a deleted or edited parent still resolves.
+ *
+ * The whole seed stays under about THREAD_SEED_MAX_TOKENS: `reservedChars` is what the caller adds
+ * on its own (the files list). Over the bound, the oldest replies go first, then the window
+ * messages furthest from the parent. Every message is at most 2000 characters. The message the
+ * session is woken for is passed to the prompt on its own, so `excludeMessageId` keeps it out.
  */
 export async function loadThreadSeed(
 	db: Database,
-	opts: { conversationId: string; threadRootId: number; excludeMessageId?: number },
+	opts: {
+		conversationId: string
+		workspaceId: string
+		threadRootId: number
+		excludeMessageId?: number
+		reservedChars?: number
+	},
 ): Promise<ThreadSeed> {
-	const { conversationId, threadRootId, excludeMessageId } = opts
+	const { conversationId, workspaceId, threadRootId, excludeMessageId } = opts
+	const reservedChars = opts.reservedChars ?? 0
 	// A builder is single use, hence a function.
 	const base = () =>
 		db
-			.select({ id: messages.id, actorName: actors.name, content: messages.content })
+			.select({
+				id: messages.id,
+				actorName: actors.name,
+				content: messages.content,
+				deletedAt: messages.deletedAt,
+			})
 			.from(messages)
 			.innerJoin(actors, eq(actors.id, messages.actorId))
-	const cut = (r: { actorName: string; content: string }) => ({
+	const live = and(
+		eq(messages.conversationId, conversationId),
+		eq(messages.kind, 'message'),
+		isNull(messages.deletedAt),
+	)
+	const topLevel = and(live, isNull(messages.threadRootId))
+	const threadOnly = and(
+		live,
+		eq(messages.threadRootId, threadRootId),
+		excludeMessageId !== undefined ? ne(messages.id, excludeMessageId) : undefined,
+	)
+	const [root] = await base()
+		.where(and(eq(messages.conversationId, conversationId), eq(messages.id, threadRootId)))
+		.limit(1)
+	const threadReplies = await base()
+		.where(threadOnly)
+		.orderBy(desc(messages.id))
+		.limit(THREAD_SEED_THREAD_REPLIES)
+	const [replyTotal] = await db.select({ value: count() }).from(messages).where(threadOnly)
+	const before = await base()
+		.where(and(topLevel, lt(messages.id, threadRootId)))
+		.orderBy(desc(messages.id))
+		.limit(THREAD_SEED_WINDOW_BEFORE)
+	const after = await base()
+		.where(and(topLevel, gt(messages.id, threadRootId)))
+		.orderBy(asc(messages.id))
+		.limit(THREAD_SEED_WINDOW_AFTER)
+	const subject = await loadSubjectLink(db, { conversationId, workspaceId })
+
+	const cut = (r: { actorName: string; content: string }): SeedMessage => ({
 		actorName: r.actorName,
 		content:
 			r.content.length > THREAD_SEED_MESSAGE_MAX_CHARS
 				? `${r.content.slice(0, THREAD_SEED_MESSAGE_MAX_CHARS)}…`
 				: r.content,
 	})
-	const recent = await base()
-		.where(
-			and(
-				eq(messages.conversationId, conversationId),
-				eq(messages.kind, 'message'),
-				isNull(messages.threadRootId),
-				ne(messages.id, threadRootId),
-			),
-		)
-		.orderBy(desc(messages.id))
-		.limit(THREAD_SEED_MAIN_CHAT_MESSAGES)
-	const [root] = await base()
-		.where(and(eq(messages.conversationId, conversationId), eq(messages.id, threadRootId)))
-		.limit(1)
-	const threadReplies = await base()
-		.where(
-			and(
-				eq(messages.conversationId, conversationId),
-				eq(messages.kind, 'message'),
-				eq(messages.threadRootId, threadRootId),
-				excludeMessageId !== undefined ? ne(messages.id, excludeMessageId) : undefined,
-			),
-		)
-		.orderBy(desc(messages.id))
-		.limit(THREAD_SEED_THREAD_REPLIES)
-	const history = [...recent].sort((a, b) => a.id - b.id).map(cut)
-	const replies = [...threadReplies].sort((a, b) => a.id - b.id).map(cut)
-	const rootCut = root ? cut(root) : null
-	const chars = [...(rootCut ? [rootCut] : []), ...replies, ...history].reduce(
-		(sum, m) => sum + m.actorName.length + m.content.length + 2,
-		0,
-	)
-	return { root: rootCut, replies, history, approxTokens: Math.ceil(chars / 4) }
+	const cost = (m: SeedMessage) => m.actorName.length + m.content.length + 2
+	const budget = Math.max(THREAD_SEED_MAX_TOKENS * 4 - reservedChars, THREAD_SEED_MIN_CHARS)
+
+	// The parent first. A deleted parent keeps its place: its row stays, only its text is gone.
+	const rootCut: SeedMessage | null = root
+		? root.deletedAt
+			? { actorName: root.actorName, content: '(this message was deleted)' }
+			: cut(root)
+		: null
+	let used = rootCut ? cost(rootCut) : 0
+
+	// Links come before the window, so their room is taken first. The subject leads.
+	const found = extractLinks([
+		...(root && !root.deletedAt ? [root.content] : []),
+		...[...threadReplies].reverse().map((r) => r.content),
+		...[...before].reverse().map((r) => r.content),
+		...after.map((r) => r.content),
+	])
+	const links = [
+		...(subject ? [subject] : []),
+		...found.filter((l) => l.url !== subject?.url),
+	].slice(0, THREAD_SEED_MAX_LINKS)
+	used += links.reduce((sum, l) => sum + l.title.length + l.url.length + 6, 0)
+
+	// The newest replies win the room; the oldest are left out and counted.
+	const keptReplies: SeedMessage[] = []
+	for (const r of threadReplies) {
+		const m = cut(r)
+		if (used + cost(m) > budget) break
+		keptReplies.unshift(m)
+		used += cost(m)
+	}
+	const omittedReplies = Math.max(0, (replyTotal?.value ?? 0) - keptReplies.length)
+
+	// The window by closeness to the parent: the message right after it, the one right before it, ...
+	const candidates = [
+		...before.map((r, i) => ({ r, distance: i + 1, side: 'before' as const })),
+		...after.map((r, i) => ({ r, distance: i + 1, side: 'after' as const })),
+	].sort((a, b) => a.distance - b.distance || (a.side === 'after' ? -1 : 1))
+	const windowBefore: SeedMessage[] = []
+	const windowAfter: SeedMessage[] = []
+	for (const c of candidates) {
+		const m = cut(c.r)
+		if (used + cost(m) > budget) break
+		used += cost(m)
+		if (c.side === 'before') windowBefore.unshift(m)
+		else windowAfter.push(m)
+	}
+
+	return {
+		root: rootCut,
+		replies: keptReplies,
+		omittedReplies,
+		links,
+		windowBefore,
+		windowAfter,
+		approxTokens: Math.ceil((used + reservedChars) / 4),
+	}
 }
 
 /** Files a session's "Files in this chat" list holds. Never more. */
