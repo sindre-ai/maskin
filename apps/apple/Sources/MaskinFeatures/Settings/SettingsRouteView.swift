@@ -33,6 +33,7 @@ struct SettingsRouteView: View {
 		case .integrations:
 			IntegrationsView(store: services.integrationsStore(), services: services)
 		case .files: FilesListScreen(environment: environment)
+		case .access: AccessPageView(environment: environment)
 		case .skills: SkillsView(store: services.skillsStore())
 		case .objectTypes:
 			ObjectTypesView(store: services.schemaStore(), extensions: services.extensionsStore())

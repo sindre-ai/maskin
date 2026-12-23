@@ -10,6 +10,8 @@ public enum FeatureFlagID {
 	/// The Why page: what started a gate decision, which rule applied, the checks, who decided and
 	/// the result, with Replay and the Nobody watching filter.
 	public static let whyPage = "why-page"
+	/// The one access page in Settings: per agent, every connected thing with its rung.
+	public static let accessPage = "access-page"
 }
 
 /// Network seam for the resolved flags (`GET /api/feature-flags`).

@@ -44,6 +44,7 @@ export function MandatPage({ data, strings, onRungChange, initialAgent }: Mandat
 	if (data.agents.length === 0 || !agent) {
 		return (
 			<div className="mandat" data-mandat="">
+				<h2 className="mandat-title">{t('page.title')}</h2>
 				<p className="mandat-empty">{t('state.empty')}</p>
 			</div>
 		)
