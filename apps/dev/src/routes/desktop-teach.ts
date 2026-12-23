@@ -19,6 +19,7 @@ import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import type { AgentStorageManager } from '../services/agent-storage'
+import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
 
 // "Teach a task": a person's recorded demonstration on the workspace desktop
@@ -173,8 +174,11 @@ app.openapi(teachRoute, async (c) => {
 
 	let sessionId: string
 	try {
-		const session = await c.get('sessionManager').createSession(workspaceId, {
+		const session = await startSession({
+			workspaceId,
 			actorId: agent.id,
+			// Started by a person from the desktop, so the admission gate can neither hold nor refuse it.
+			callerKind: 'internal',
 			actionPrompt: buildTeachPrompt({
 				recordingId,
 				description: request.description,
@@ -184,7 +188,7 @@ app.openapi(teachRoute, async (c) => {
 			createdBy: actorId,
 			initiatedFromObjectId: null,
 		})
-		sessionId = session.id
+		sessionId = session.sessionId
 	} catch (err) {
 		logger.error('teach session start failed', { workspaceId, error: String(err) })
 		await deleteRecordings(storage, agent.id, workspaceId, (p) =>

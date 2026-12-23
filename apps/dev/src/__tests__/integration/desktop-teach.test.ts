@@ -9,6 +9,11 @@ import { AgentStorageManager } from '../../services/agent-storage'
 import { insertActor, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
+// The route starts its session through startSession(); this test is about the stored recording,
+// so the start is faked and the call is checked.
+const { startSession } = vi.hoisted(() => ({ startSession: vi.fn() }))
+vi.mock('../../services/session-lifecycle', () => ({ startSession }))
+
 const { default: desktopTeachRoutes } = await import('../../routes/desktop-teach')
 
 type Env = {
@@ -70,19 +75,19 @@ function createApp(opts: { storage: StorageProvider; failSession?: boolean }) {
 			return undefined
 		},
 	})
-	const createSession = vi.fn(async (_workspaceId: string, params: Record<string, unknown>) => {
+	startSession.mockReset()
+	startSession.mockImplementation(async () => {
 		if (opts.failSession) throw new Error('plan cap reached')
-		return { id: SESSION_ID, ...params }
+		return { sessionId: SESSION_ID }
 	})
 	app.use('*', async (c, next) => {
 		c.set('db', db)
 		c.set('actorId', getTestActorId())
 		c.set('agentStorage', new AgentStorageManager(opts.storage, db))
-		c.set('sessionManager', { createSession })
 		await next()
 	})
 	app.route('/api/desktop/teach', desktopTeachRoutes as never)
-	return { app, createSession }
+	return { app, startSession }
 }
 
 const jpeg = (extra = 200) =>
@@ -139,7 +144,7 @@ describe('Desktop teach integration', () => {
 			)
 
 	it("stores the recording as the agent's files, in the database and in storage", async () => {
-		const { app, createSession } = createApp({ storage })
+		const { app, startSession: started } = createApp({ storage })
 
 		const res = await post(app, workspaceId, recording(agentId))
 		const out = (await res.json()) as { recording_id: string; session_id: string }
@@ -164,7 +169,8 @@ describe('Desktop teach integration', () => {
 				?.toString('utf8') ?? '{}',
 		)
 		expect(log.actions[1]).toMatchObject({ action: 'type', text: 'hunter2' })
-		expect(createSession).toHaveBeenCalledTimes(1)
+		expect(started).toHaveBeenCalledTimes(1)
+		expect(started.mock.calls[0]?.[0]).toMatchObject({ callerKind: 'internal' })
 	})
 
 	it('writes an audit event with counts only', async () => {

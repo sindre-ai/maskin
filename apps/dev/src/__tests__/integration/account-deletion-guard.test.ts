@@ -71,6 +71,8 @@ const KEPT: Record<string, string> = {
 	workspace_skills: 'created_by on workspace content',
 	workspace_ai_usage:
 		'plan-spend ledger of a kept workspace (actor_id is ON DELETE SET NULL); the cost stays billed',
+	work_items:
+		'record of an agent start; the assignee is an agent (cascades with the agent) and blocked_on_actor_id is ON DELETE SET NULL, so no person is named; it goes with the workspace purge',
 	workspaces: 'created_by / billing_owner_id; deletion is blocked until billing is handed over',
 	triggers: 'created_by / target agent on workspace automation',
 	sessions: 'agent run history; actor is the agent or the person who started it',

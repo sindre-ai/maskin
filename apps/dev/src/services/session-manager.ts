@@ -313,6 +313,13 @@ import {
 	sumAssistantUsage,
 	sumUncountedResultUsage,
 } from './usage-parser'
+import {
+	type WorkEnqueueInput,
+	type WorkItemParams,
+	readWorkItemsMode,
+	recordDroppedStart,
+	recordWorkItemStart,
+} from './work-service'
 import { buildWorkspaceStartupBlock, loadSenderLine } from './workspace-briefing'
 
 /**
@@ -346,6 +353,25 @@ export function readCoveredObjectIds(config: Record<string, unknown> | null | un
 	const raw = config?.covers_object_ids
 	if (!Array.isArray(raw)) return []
 	return [...new Set(raw.filter((v): v is string => typeof v === 'string' && UUID_RE.test(v)))]
+}
+
+/** What work-service needs to write the item for a start, from the params createSession got. */
+function workEnqueueInput(
+	workspaceId: string,
+	params: CreateSessionParams,
+	objectId: string | null | undefined,
+	claimObjectIds: string[],
+	config?: Record<string, unknown>,
+): WorkEnqueueInput {
+	const held = (config?.held as { until?: unknown } | undefined)?.until
+	return {
+		...(params.workItem as WorkItemParams),
+		workspaceId,
+		assigneeActorId: params.actorId,
+		objectId: objectId ?? null,
+		claimObjectIds,
+		heldUntil: typeof held === 'string' ? held : undefined,
+	}
 }
 
 /**
@@ -496,6 +522,13 @@ export interface CreateSessionParams {
 	 */
 	triggerType?: string
 	createdBy: string
+	/**
+	 * Why this start happened and how to dedupe it, from startSession(). When the workspace's
+	 * work_items_mode is shadow or enforce, createSession writes the work item in the same
+	 * transaction as the session row and links the two. Absent: no record (a direct caller in a
+	 * test). Chat sessions never carry one.
+	 */
+	workItem?: WorkItemParams
 	autoStart?: boolean
 	/** ID of a prior session whose workspace snapshot should be restored at startup. */
 	sourceSessionId?: string
@@ -1134,6 +1167,7 @@ export class SessionManager extends EventEmitter {
 			.limit(1)
 		const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
+		const workItemsMode = params.workItem ? readWorkItemsMode(wsSettings) : 'off'
 		const hasByoCredentials =
 			enterprise &&
 			((wsSettings.custom_llm?.enabled &&
@@ -1193,11 +1227,35 @@ export class SessionManager extends EventEmitter {
 					)
 					.orderBy(asc(sessions.createdAt))
 					.limit(1)
-				if (live) return { session: live, deduped: true as const }
+				if (live) {
+					// The lock drops this start. The record keeps it: a coalesced item that points at the
+					// live session's item, so the shadow report can count what enforce would have queued.
+					if (workItemsMode !== 'off' && params.workItem) {
+						await recordDroppedStart(
+							tx,
+							workItemsMode,
+							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+							live.id,
+						)
+					}
+					return { session: live, deduped: true as const }
+				}
 			}
+			// The work item is written first, in this transaction and after the admission check, so a
+			// refused start leaves no orphan and the session row is born carrying its item.
+			const recorded =
+				workItemsMode !== 'off' && params.workItem && !conversationId
+					? await recordWorkItemStart(
+							tx,
+							workItemsMode,
+							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds, config),
+						)
+					: null
 			const [inserted] = await tx
 				.insert(sessions)
 				.values({
+					workItemId: recorded?.workItemId ?? null,
+					attempt: recorded?.attempt ?? null,
 					workspaceId,
 					actorId: params.actorId,
 					triggerId: params.triggerId,

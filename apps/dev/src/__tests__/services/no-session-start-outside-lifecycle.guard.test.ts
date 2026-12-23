@@ -3,7 +3,7 @@
  * allowed to call the session-start dispatch primitives.
  *
  * Bans (spec §14.6 + §20):
- *   - sessionManager.createSession(...)
+ *   - <any receiver>.createSession(...)
  *   - sessionManager.startSession(...)          // the wrapper form
  *   - dispatchQueue.enqueue(...)                // SessionDispatchQueue
  *   - dispatcher.dispatch(...), .markDispatched(...)
@@ -44,14 +44,22 @@ const ALLOWLISTED_FILES = new Set(
 
 interface BanRule {
 	method: string
-	receiverNames: readonly string[]
+	/** The receivers the method is banned on, or ANY_RECEIVER for every receiver. */
+	receiverNames: readonly string[] | typeof ANY_RECEIVER
 	label: string
 }
+
+/**
+ * createSession is banned on every receiver, not only a variable named sessionManager: the
+ * onboarding kickoff and the desktop teach route reached it through c.get('sessionManager'),
+ * which a receiver-name match cannot see. No other class in apps/dev/src defines the method.
+ */
+const ANY_RECEIVER = '*' as const
 
 const BAN_RULES: readonly BanRule[] = [
 	{
 		method: 'createSession',
-		receiverNames: ['sessionManager'],
+		receiverNames: ANY_RECEIVER,
 		label: 'sessionManager.createSession',
 	},
 	{
@@ -112,8 +120,9 @@ function listTypeScriptFiles(root: string): string[] {
 
 function isReceiverBanned(
 	node: ts.PropertyAccessExpression,
-	receiverNames: readonly string[],
+	receiverNames: readonly string[] | typeof ANY_RECEIVER,
 ): boolean {
+	if (receiverNames === ANY_RECEIVER) return true
 	// Match  X.method  where X (or the tail of a longer chain) is an identifier
 	// whose text matches one of receiverNames. E.g. sessionManager.createSession
 	// AND this.sessionManager.createSession both trip a receiver named
@@ -126,6 +135,12 @@ function isReceiverBanned(
 	}
 	if (ts.isPropertyAccessExpression(receiver)) {
 		return receiverNames.includes(receiver.name.text)
+	}
+	// c.get('sessionManager').startSession(...): the receiver is a call that fetches the manager
+	// from the request context by name.
+	if (ts.isCallExpression(receiver)) {
+		const [first] = receiver.arguments
+		return !!first && ts.isStringLiteral(first) && receiverNames.includes(first.text)
 	}
 	return false
 }
