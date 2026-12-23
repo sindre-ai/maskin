@@ -239,6 +239,11 @@ export function isDineroBridgeTool(name: string): boolean {
 export interface BridgeResult {
 	isError: boolean
 	text: string
+	/**
+	 * The voucher exactly as the bridge read it before a guarded delete, whatever the outcome. The
+	 * gateway writes it into the action log, so a wrong delete can be recreated from the log.
+	 */
+	voucherBefore?: unknown
 }
 
 type Args = Record<string, unknown>
@@ -460,6 +465,9 @@ export async function callDineroBridge(
 	}
 
 	let body = call.body
+	let voucherBefore: unknown
+	const withBefore = (result: BridgeResult): BridgeResult =>
+		voucherBefore === undefined ? result : { ...result, voucherBefore }
 	if (call.preflight) {
 		let read: Response
 		try {
@@ -480,8 +488,9 @@ export async function callDineroBridge(
 		} catch {
 			parsed = null
 		}
+		if (parsed && typeof parsed === 'object') voucherBefore = parsed
 		const verdict = call.preflight.decide(parsed)
-		if ('refusal' in verdict) return { isError: true, text: verdict.refusal }
+		if ('refusal' in verdict) return withBefore({ isError: true, text: verdict.refusal })
 		body = verdict.body
 	}
 
@@ -489,7 +498,7 @@ export async function callDineroBridge(
 	try {
 		res = await send(call.method, call.path, call.query, body)
 	} catch {
-		return UNREACHABLE
+		return withBefore(UNREACHABLE)
 	}
 	const limit = call.limit ?? RESULT_LIMIT
 	const full = await res.text().catch(() => '')
@@ -497,12 +506,18 @@ export async function callDineroBridge(
 	const answer = full.slice(0, limit)
 	if (res.ok) {
 		if (cut) {
-			return {
+			return withBefore({
 				isError: false,
 				text: `${answer}\n\n[Cut at ${limit} characters: the answer is longer. Ask for a shorter date range.]`,
-			}
+			})
 		}
-		return { isError: false, text: answer || `Dinero accepted ${tool} (HTTP ${res.status}).` }
+		return withBefore({
+			isError: false,
+			text: answer || `Dinero accepted ${tool} (HTTP ${res.status}).`,
+		})
 	}
-	return { isError: true, text: `Dinero refused ${tool} (HTTP ${res.status}): ${answer}` }
+	return withBefore({
+		isError: true,
+		text: `Dinero refused ${tool} (HTTP ${res.status}): ${answer}`,
+	})
 }

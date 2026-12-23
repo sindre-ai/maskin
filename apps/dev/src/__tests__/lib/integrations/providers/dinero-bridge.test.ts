@@ -329,6 +329,32 @@ describe('Dinero bridge tools', () => {
 			expect(calls(booked)).toHaveLength(1)
 		})
 
+		it('hands back the voucher it read before each delete, so the log can keep it', async () => {
+			const voucher = { Status: 'Draft', Timestamp: 'ts-5', Lines: [{ AccountNumber: 1000 }] }
+			for (const tool of ['delete_purchase_draft', 'delete_finance_voucher_draft']) {
+				const f = vi
+					.fn()
+					.mockResolvedValueOnce(new Response(JSON.stringify(voucher), { status: 200 }))
+					.mockResolvedValueOnce(new Response('', { status: 200 })) as unknown as typeof fetch
+				const res = await callDineroBridge(
+					tool,
+					{ organizationId: ORG, voucherGuid: VOUCHER },
+					'Bearer t0',
+					f,
+				)
+				expect(res.isError, tool).toBe(false)
+				expect(res.voucherBefore, tool).toEqual(voucher)
+			}
+			const refused = await callDineroBridge(
+				'delete_purchase_draft',
+				{ organizationId: ORG, voucherGuid: VOUCHER },
+				'Bearer t0',
+				answering(200, '{"Status":"Booked","Timestamp":"ts-5"}'),
+			)
+			expect(refused.isError).toBe(true)
+			expect(refused.voucherBefore).toEqual({ Status: 'Booked', Timestamp: 'ts-5' })
+		})
+
 		it('refuses to delete a voucher that is booked, being edited or unreadable, and deletes nothing', async () => {
 			for (const answer of [
 				'{"Status":"Booked","Timestamp":"ts-9"}',

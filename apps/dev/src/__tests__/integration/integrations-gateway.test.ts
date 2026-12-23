@@ -1327,6 +1327,40 @@ describe('Dinero actions are stamped and logged through the gateway (Integration
 			tool: 'delete_finance_voucher_draft',
 			outcome: 'success',
 			access_level: 'full',
+			// The voucher as it was read before the delete, for recreating a wrong delete.
+			voucher_before_delete: { Status: 'Draft', Timestamp: 't2' },
+		})
+	})
+
+	it('logs the voucher read before a purchase draft delete by a Draft agent', async () => {
+		const s = await dineroAgent('draft')
+		const VOUCHER = '99999999-8888-7777-6666-555555555555'
+		fetchMock
+			.mockResolvedValueOnce(
+				new Response('{"Status":"Draft","Timestamp":"t3","Lines":[]}', { status: 200 }),
+			)
+			.mockResolvedValueOnce(new Response('', { status: 200 }))
+		await post(
+			s.app,
+			s.ws.id,
+			{
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: {
+					name: 'delete_purchase_draft',
+					arguments: { organizationId: ORG, voucherGuid: VOUCHER },
+				},
+			},
+			'dinero',
+		)
+		const rows = await logged(s.linear.id)
+		expect(rows).toHaveLength(1)
+		expect(rows[0].data).toMatchObject({
+			tool: 'delete_purchase_draft',
+			outcome: 'success',
+			access_level: 'draft',
+			voucher_before_delete: { Status: 'Draft', Timestamp: 't3', Lines: [] },
 		})
 	})
 

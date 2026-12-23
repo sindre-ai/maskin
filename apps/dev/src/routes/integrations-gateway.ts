@@ -634,6 +634,7 @@ export async function proxyMcp(
 				workspaceId,
 				actorId,
 				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				voucherBefore: done.voucherBefore,
 			})
 		}
 		return answer
