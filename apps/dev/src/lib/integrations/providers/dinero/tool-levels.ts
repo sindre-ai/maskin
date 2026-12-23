@@ -13,6 +13,8 @@
  *   books. CreateFinanceVoucher is a draft only while its book argument is false: it books in the
  *   same call when it is not, so the gateway checks the arguments (dineroCallRefusal in
  *   ./action-log.ts) and a Draft agent that sends anything but book false is refused.
+ * - Draft also holds attach_file_to_voucher_card (puts a receipt on a draft) and the two guarded
+ *   draft deletes of ./bridge.ts, so the bookkeeper can tidy its own drafts and a person still books.
  * - Full: everything else. BookVoucher and book_finance_voucher, both payment tools, the trade
  *   offer tools, the four tools that email an invoice or chase a late one, invoices and credit
  *   notes, contact and product writes, every delete, and submit_feedback.
@@ -54,6 +56,13 @@ export const DINERO_DRAFT_TOOLS: readonly string[] = [
 	'CreatePurchaseVoucher',
 	'upload_file',
 	'CreateFinanceVoucher',
+	// Attach a file to a draft, and remove a draft. The two deletes are our own gateway tools: they
+	// read the voucher first and delete only when it is still a draft (./bridge.ts), so neither can
+	// reach a booked voucher. Dinero's own delete tools are not placed here: their handling of a
+	// booked voucher is not read, so they stay at Full.
+	'attach_file_to_voucher_card',
+	'delete_finance_voucher_draft',
+	'delete_purchase_draft',
 ]
 
 const READ: ReadonlySet<string> = new Set(DINERO_READ_TOOLS)

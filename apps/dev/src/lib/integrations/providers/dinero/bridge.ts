@@ -12,9 +12,10 @@
  *   ./action-log.ts checks it is there).
  * - Draft-handling tools, named so because they only read or touch a draft: list_posted_entries
  *   only reads (a Read tool); update_purchase_voucher_draft edits a purchase voucher draft (Dinero
- *   refuses a booked one), and delete_finance_voucher_draft removes a finance voucher draft. Those
- *   two change data, so ./tool-levels.ts places them at Full, not Draft. Dinero's delete of a booked
- *   finance voucher books an offset entry instead, so the bridge reads the voucher first and sends
+ *   refuses a booked one), and delete_finance_voucher_draft and delete_purchase_draft remove a
+ *   finance or purchase voucher draft. update_purchase_voucher_draft stays at Full in
+ *   ./tool-levels.ts; the two deletes are placed at Draft because they only ever remove a draft.
+ *   Dinero's delete of a booked voucher books an offset entry instead, so the bridge reads the voucher first and sends
  *   the delete only when its status is Draft, with the timestamp it just read. Anything else is
  *   refused and nothing is deleted.
  */
@@ -196,6 +197,16 @@ export const DINERO_BRIDGE_DRAFT_TOOLS: readonly BridgeTool[] = [
 		},
 	},
 	{
+		name: 'delete_purchase_draft',
+		description:
+			'Deletes a purchase voucher that is still a draft, such as an empty scan draft. Refused, with nothing deleted, when the voucher is booked or being edited: a booked voucher is corrected with a counter-posting instead.',
+		inputSchema: {
+			type: 'object',
+			properties: { organizationId, voucherGuid },
+			required: ['organizationId', 'voucherGuid'],
+		},
+	},
+	{
 		name: 'delete_finance_voucher_draft',
 		description:
 			'Deletes a finance voucher (manual voucher) that is still a draft. Refused, with nothing deleted, when the voucher is booked or being edited: a booked voucher is corrected with a counter-posting instead.',
@@ -349,10 +360,11 @@ function buildCall(tool: string, args: Args): ApiCall | string {
 		}
 	}
 
-	if (tool === 'delete_finance_voucher_draft') {
+	if (tool === 'delete_finance_voucher_draft' || tool === 'delete_purchase_draft') {
 		const voucher = uuidArg(args, 'voucherGuid')
-		if (!voucher) return 'voucherGuid must be the guid of a finance voucher draft.'
-		const path = `/v1/${org}/vouchers/manuel/${voucher}`
+		if (!voucher)
+			return `voucherGuid must be the guid of a ${tool === 'delete_purchase_draft' ? 'purchase' : 'finance'} voucher draft.`
+		const path = `/v1/${org}/vouchers/${tool === 'delete_purchase_draft' ? 'purchase' : 'manuel'}/${voucher}`
 		return {
 			method: 'DELETE',
 			path,

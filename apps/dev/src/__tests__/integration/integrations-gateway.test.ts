@@ -798,10 +798,8 @@ describe('Dinero tools are sorted by level through the gateway (Integration)', (
 			'create_contact',
 			'update_contact',
 			'create_product',
-			'attach_file_to_voucher_card',
 			'update_purchase_voucher_draft',
 			'delete_invoice_draft',
-			'delete_finance_voucher_draft',
 			'send_invoice_email',
 			'add_invoice_reminder',
 			'book_invoice_reminder',
@@ -1038,17 +1036,41 @@ describe('Dinero tools are sorted by level through the gateway (Integration)', (
 
 		fetchMock.mockClear()
 		const draftAgent = await dineroAgent('draft')
-		const refused = await toolResult(
+		// A Draft agent may remove a draft, and only a draft: a booked voucher is refused after the read.
+		fetchMock
+			.mockResolvedValueOnce(new Response('{"Status":"Booked","Timestamp":"t0"}', { status: 200 }))
+			.mockResolvedValueOnce(new Response('{"Status":"Draft","Timestamp":"t1"}', { status: 200 }))
+			.mockResolvedValueOnce(new Response('', { status: 200 }))
+		const bookedByDraftAgent = await toolResult(
 			await post(
 				draftAgent.app,
 				draftAgent.ws.id,
-				bridgeCall('delete_finance_voucher_draft', { voucherGuid: VOUCHER }),
+				bridgeCall('delete_purchase_draft', { voucherGuid: VOUCHER }),
 				'dinero',
 			),
 		)
-		expect(refused.isError).toBe(true)
-		expect(refused.content[0].text).toContain('needs Full access to Dinero')
-		expect(fetchMock).not.toHaveBeenCalled()
+		expect(bookedByDraftAgent.isError).toBe(true)
+		expect(fetchMock).toHaveBeenCalledOnce()
+		const draftByDraftAgent = await toolResult(
+			await post(
+				draftAgent.app,
+				draftAgent.ws.id,
+				bridgeCall('delete_purchase_draft', { voucherGuid: VOUCHER }),
+				'dinero',
+			),
+		)
+		expect(draftByDraftAgent.isError).toBe(false)
+		expect(
+			fetchMock.mock.calls
+				.slice(1)
+				.map((c) => (c[0] as string).split('/vouchers/')[1].split('/')[0]),
+		).toEqual(['purchase', 'purchase'])
+		expect(fetchMock.mock.calls.map((c) => (c[1] as { method: string }).method)).toEqual([
+			'GET',
+			'GET',
+			'DELETE',
+		])
+		fetchMock.mockClear()
 
 		const full = await dineroAgent('read_write')
 		fetchMock
