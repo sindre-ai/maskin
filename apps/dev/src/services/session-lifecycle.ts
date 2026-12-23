@@ -22,7 +22,7 @@ import { assertSessionModelAllowed } from '../lib/session-model'
 import { revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import { objects, sessions } from '@maskin/db'
-import type { SessionResult, SettleSource, TerminalOutcomeKind } from '@maskin/shared'
+import type { SessionResult, SettleSource, StartedWork, TerminalOutcomeKind } from '@maskin/shared'
 
 import {
 	type AiGenerationOutcome,
@@ -45,6 +45,7 @@ import { returnDeferredHelpers, returnToSender } from './helper-return'
 import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
+import { describeStartedWork } from './work-read-service'
 import { type WorkItemParams, closeWorkItemForSession } from './work-service'
 
 // ── Types (spec §14.1) ────────────────────────────────────────────────────
@@ -130,6 +131,12 @@ export interface StartSessionHandle {
 	 * body) should fetch by sessionId when this is undefined.
 	 */
 	session?: typeof sessions.$inferSelect
+	/**
+	 * What this start did to the attempt record: the attempt id and state, the session it runs in
+	 * (null when it started none of its own) and the attempt it was queued behind. Absent only on an
+	 * failed read.
+	 */
+	work?: StartedWork
 }
 
 export type AwaitOutcome =
@@ -232,6 +239,7 @@ export async function startSession(
 				id: sessions.id,
 				sessionState: sessions.sessionState,
 				createdAt: sessions.createdAt,
+				workItemId: sessions.workItemId,
 			})
 			.from(sessions)
 			.where(
@@ -246,6 +254,10 @@ export async function startSession(
 				sessionId: existing.id,
 				state: (existing.sessionState as SessionLifecycleState) ?? 'queued',
 				createdAt: existing.createdAt ?? new Date(),
+				work: await describeStartedWork(db, {
+					sessionId: existing.id,
+					workItemId: existing.workItemId ?? null,
+				}).catch(() => undefined),
 			}
 		}
 	}
@@ -304,6 +316,13 @@ export async function startSession(
 			sessionId: session.id,
 			state: (session.sessionState as SessionLifecycleState) ?? 'queued',
 			createdAt: session.createdAt ?? new Date(),
+			// The start ran nothing of its own: it was queued behind the live session's attempt.
+			work: {
+				work_item_id: session.droppedWork?.workItemId ?? null,
+				status: session.droppedWork?.workItemId ? 'coalesced' : null,
+				session_id: null,
+				coalesced_into: session.droppedWork?.coalescedInto ?? session.workItemId ?? null,
+			},
 		}
 	}
 
@@ -378,6 +397,17 @@ export async function startSession(
 		state: initialState,
 		createdAt: session.createdAt ?? new Date(),
 		session,
+		// A read that fails must not fail a start that already happened: the caller gets the fields
+		// empty rather than an error.
+		work: await describeStartedWork(db, {
+			sessionId: session.id,
+			workItemId: session.workItemId ?? null,
+		}).catch(() => ({
+			work_item_id: session.workItemId ?? null,
+			status: null,
+			session_id: session.id,
+			coalesced_into: null,
+		})),
 	}
 
 	const awaitMode = input.await ?? 'none'

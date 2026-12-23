@@ -39,11 +39,13 @@ import {
 import {
 	type AgentState,
 	PLATFORM_MCP_PRESET,
+	type StartedWork,
 	WORKSPACE_COACH_DEFAULT,
 	createActorSchema,
 	normalizeActorInitials,
 	normalizeStarterPrompts,
 	normalizeTags,
+	startedWorkSchema,
 	updateActorSchema,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
@@ -106,6 +108,7 @@ import { stopSessionsForActors } from '../services/session-cleanup'
 import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
 import { syncSupportChatMembersQuietly } from '../services/support-relay'
+import { describeStartedWork } from '../services/work-read-service'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 import {
 	createWorkspaceDesktopService,
@@ -2444,6 +2447,8 @@ const runAgentBodySchema = z
 	})
 	.optional()
 
+const runAgentResponseSchema = actorResponseSchema.extend({ work: startedWorkSchema.optional() })
+
 const runAgentRoute = createRoute({
 	method: 'post',
 	path: '/{id}/run',
@@ -2462,8 +2467,9 @@ const runAgentRoute = createRoute({
 	},
 	responses: {
 		200: {
-			content: { 'application/json': { schema: actorResponseSchema } },
-			description: 'Agent running',
+			content: { 'application/json': { schema: runAgentResponseSchema } },
+			description:
+				'Agent running. work says what this call did to the attempt record: its id and state, the session it runs in and the attempt it was queued behind. All null when the agent was already running.',
 		},
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -2519,6 +2525,17 @@ app.openapi(runAgentRoute, (async (c) => {
 		.orderBy(desc(sessions.createdAt))
 		.limit(1)
 
+	// What this call did to the attempt record. A live session already runs: nothing was started,
+	// the call sits behind that session's attempt.
+	let work: StartedWork | undefined = liveSession
+		? {
+				work_item_id: null,
+				status: null,
+				session_id: liveSession.id,
+				coalesced_into: liveSession.workItemId ?? null,
+			}
+		: undefined
+
 	if (!liveSession) {
 		// Prefer resuming the most recent paused session over creating a new one,
 		// so users don't lose context that was snapshotted on Pause.
@@ -2538,8 +2555,12 @@ app.openapi(runAgentRoute, (async (c) => {
 		try {
 			if (pausedSession) {
 				await sessionManager.resumeSession(pausedSession.id)
+				work = await describeStartedWork(db, {
+					sessionId: pausedSession.id,
+					workItemId: pausedSession.workItemId ?? null,
+				}).catch(() => undefined)
 			} else {
-				await startSession({
+				const started = await startSession({
 					workspaceId,
 					actorId: id,
 					callerKind: 'rest',
@@ -2549,6 +2570,7 @@ app.openapi(runAgentRoute, (async (c) => {
 					initiatedFromObjectId: null,
 					await: 'none',
 				})
+				work = started?.work
 			}
 		} catch (err) {
 			// A plan-cap rejection is not a bad request — flattening it to a 400
@@ -2592,7 +2614,8 @@ app.openapi(runAgentRoute, (async (c) => {
 			...updated,
 			tools,
 			llm_config: maskLlmConfigSecrets(updated.llm_config),
-		}) as z.infer<typeof actorResponseSchema>,
+			...(work ? { work } : {}),
+		}) as z.infer<typeof runAgentResponseSchema>,
 	)
 }) as RouteHandler<typeof runAgentRoute, Env>)
 

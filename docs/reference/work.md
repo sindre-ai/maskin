@@ -9,7 +9,7 @@ last_updated: 2026-12-23
 
 A work item is the record of one attempt to do a piece of work: which object, which agent, why it started, what it waits for and how it ended. Before this, a start left only a session row, and a second start on the same work was dropped by a lock that kept no memory of it.
 
-This page covers what is built so far: the record, the way it is written and closed, and the workspace switch. The follow-up queue, the read call (get_work), the shadow report and the owner and loop checks are separate tasks of the same bet and are marked **not built yet** below.
+This page covers what is built so far: the record, the way it is written and closed, the workspace switch and the read calls. The follow-up queue, the shadow report and the owner and loop checks are separate tasks of the same bet and are marked **not built yet** below.
 
 ## The switch
 
@@ -67,6 +67,32 @@ Migrations 0202 to 0205, down files under `drizzle/down/`. 0205 is the partial i
 
 The onboarding kickoff (`routes/workspaces.ts`) and the desktop teach session (`routes/desktop-teach.ts`) used to call `createSession` on the session manager directly. They now go through `startSession()` with caller kind `internal` and `start_reason` `internal`, which the admission gate cannot hold or refuse, so onboarding never waits on a daily budget. The guard test (`no-session-start-outside-lifecycle.guard.test.ts`) now matches the banned methods on any receiver, except inside the files that define them.
 
+## Reading it
+
+One call answers four questions about a piece of work: is it done, who has it, what is it waiting for, what did the last run do.
+
+- `GET /api/work` (MCP `list_work`): attempts, newest first, as short rows. Filters: `object_id`, `assignee_id`, `state` (a state, or `live` for queued, running, deferred and blocked), `limit` (default 25, at most 100) and `cursor` (the `next_cursor` of the page before). A row holds the id, object, assignee, cause, state, attempt number, the newest session, what it was queued behind, how the last run ended and two times. Empty fields are left out and there is no prompt text, so a row is about 300 to 400 bytes.
+- `GET /api/work/:id` (MCP `get_work`): `:id` is an object id or an attempt id. It returns:
+  - `done`: the object's status against its flow close list (`closed_statuses` of the flows it sits in, else the built-in list for its type), and the state of the attempt.
+  - `who_has_it`: the attempt's assignee, the object's owner (its driver, which attempts never change) and the running session.
+  - `waiting_for`: the attempt's waits (deferred until, blocked on an actor, object or attempt, the reason and question, how many starts are kept to run after it) and the object's live next step. The next step is the wait or the plan, so both are read.
+  - `last_run`: the newest attempt that ended, with its state, cause, session and `last_outcome`.
+  - `current`, `last` and `history_count`: the live attempt, the newest that ended, and how many other attempts were recorded (starts queued behind another count too).
+- `GET /api/objects/:id` carries the same `work` summary (`current`, `last`, `history_count`). A failed read there leaves `work` out and never fails the object.
+
+An attempt in state `coalesced` is never `current` or `last`: in shadow mode it ran in its own session, but it was written as queued behind another attempt, and only the live holder is the object's current attempt.
+
+## What a start call returns
+
+`POST /api/sessions` (MCP `create_sub_chat`) and `POST /api/actors/:id/run` return a `work` object: `work_item_id`, `status`, `session_id` and `coalesced_into`.
+
+- A normal start: the new attempt's id and state, and the session it runs in.
+- A start the lock dropped because the agent already has a live session on the object: the dropped start's own record, `status` `coalesced`, `session_id` null and `coalesced_into` the live attempt. Nothing new ran. (The session fields of the response still describe the live session, as before.)
+- Running an agent that is already running: no new attempt, `session_id` the live session and `coalesced_into` its attempt.
+- Work items off, or a chat: `work_item_id` and `status` are null.
+
+The session's attempt id is also in its container environment as `WORK_ITEM_ID` (left out when the session has none), so an agent can call `get_work` on its own attempt.
+
 ## Not built yet
 
-The follow-up queue, `get_work` / `list_work`, the shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; the read call needs it).
+The follow-up queue, the shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; nothing built so far needs it).

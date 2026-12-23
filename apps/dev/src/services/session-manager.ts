@@ -1105,7 +1105,13 @@ export class SessionManager extends EventEmitter {
 	async createSession(
 		workspaceId: string,
 		params: CreateSessionParams,
-	): Promise<typeof sessions.$inferSelect & { startDeduped?: true }> {
+	): Promise<
+		typeof sessions.$inferSelect & {
+			startDeduped?: true
+			/** The record of the dropped start, set with startDeduped when work items are on. */
+			droppedWork?: { workItemId: string | null; coalescedInto: string | null } | null
+		}
+	> {
 		// Fold `triggerSource` / `sourceCommentEventId` / `triggerType` into
 		// `config` so `launchContainer` can read them off the session row later
 		// — the props are threaded through to `agent_session_started_with_prompt`
@@ -1230,15 +1236,16 @@ export class SessionManager extends EventEmitter {
 				if (live) {
 					// The lock drops this start. The record keeps it: a coalesced item that points at the
 					// live session's item, so the shadow report can count what enforce would have queued.
-					if (workItemsMode !== 'off' && params.workItem) {
-						await recordDroppedStart(
-							tx,
-							workItemsMode,
-							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
-							live.id,
-						)
-					}
-					return { session: live, deduped: true as const }
+					const dropped =
+						workItemsMode !== 'off' && params.workItem
+							? await recordDroppedStart(
+									tx,
+									workItemsMode,
+									workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+									live.id,
+								)
+							: null
+					return { session: live, deduped: true as const, dropped }
 				}
 			}
 			// The work item is written first, in this transaction and after the admission check, so a
@@ -1273,7 +1280,7 @@ export class SessionManager extends EventEmitter {
 					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
 				})
 				.returning()
-			return { session: inserted, deduped: false as const }
+			return { session: inserted, deduped: false as const, dropped: null }
 		})
 
 		if (created.deduped) {
@@ -1290,7 +1297,7 @@ export class SessionManager extends EventEmitter {
 				skippedTriggerId: params.triggerId ?? null,
 				skippedCommentEventId: params.sourceCommentEventId ?? null,
 			})
-			return { ...created.session, startDeduped: true }
+			return { ...created.session, startDeduped: true, droppedWork: created.dropped }
 		}
 
 		const session = created.session
@@ -3304,6 +3311,9 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 			MASKIN_WORKSPACE_ID: session.workspaceId,
 			GIT_IDENTITY_NAME: gitIdentity.name,
 			GIT_IDENTITY_EMAIL: gitIdentity.email,
+			// The attempt this run belongs to, so the agent can read it back with get_work. Left out when
+			// work items are off or the session is a chat.
+			...(session.workItemId ? { WORK_ITEM_ID: session.workItemId } : {}),
 		}
 		// Rollback for agent-run.sh's stdio tool-server environment scrub
 		// (docker/agent-base/mcp-scrub-env.jq): set MASKIN_MCP_ENV_SCRUB=off on this
@@ -4236,6 +4246,7 @@ ${cont.continues_prompt}
 		// Merge user-provided env vars, filtering out reserved keys
 		const RESERVED_ENV_KEYS = new Set([
 			'SESSION_ID',
+			'WORK_ITEM_ID',
 			'AGENT_RUNTIME',
 			'SYSTEM_PROMPT',
 			'ACTION_PROMPT',
