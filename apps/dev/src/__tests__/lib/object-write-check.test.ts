@@ -31,7 +31,8 @@ function classify(
 	opts: { actorType?: string; via?: 'update' | 'bulk_update' | 'delete' | 'uninstall_flow' } = {},
 ) {
 	return classifyObjectWrite({
-		actorType: opts.actorType ?? 'agent',
+		// 'in' so a caller can pass an undefined actor type on purpose.
+		actorType: 'actorType' in opts ? opts.actorType : 'agent',
 		actorId: AGENT,
 		existing,
 		via: opts.via ?? 'update',
