@@ -1,9 +1,8 @@
 # Prospekt
 
-Not open source. Everything under this folder is covered by [LICENSE](LICENSE) (all rights
-reserved, no licence granted), not by the Apache-2.0 licence that covers the rest of the
-repository. The licence text here is a holding notice and will be replaced by the final
-commercial licence.
+Source-available, not open source. Everything under this folder is covered by [LICENSE](LICENSE), not by the Apache-2.0 licence that covers the rest of the repository.
+
+Free under the size line: fewer than 10 people and under 10,000,000 DKK yearly revenue for your whole group, and for individuals, schools, charities and research. Larger companies need a written commercial licence. Ask at licensing@maskin.io.
 
 | Folder | What it is |
 |--------|------------|
