@@ -2,8 +2,10 @@ import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 import { isPrivateAddress } from './public-host'
 import { classifyToolKind } from './tool-kind'
+import { type StartRung, type ToolTag, tagTool } from './tool-tags'
 
 /** The modal gives a slow server this long before it shows the error band. */
 export const MCP_PROBE_TIMEOUT_MS = 10_000
@@ -15,7 +17,15 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 /** A server exposing more than this is cut off; the modal only ever keeps 20. */
 const MAX_PROBED_TOOLS = 500
 
-export type McpProbeTool = { name: string; kind: 'read' | 'write'; description?: string }
+export type McpProbeTool = {
+	name: string
+	kind: 'read' | 'write'
+	/** What the tool does: read, change, send, spend or delete. null when it could not be told. */
+	tag: ToolTag | null
+	/** The rung the tool starts at on an agent: Off when untagged, Read for a read, else Ask. */
+	rung: StartRung
+	description?: string
+}
 
 export type McpProbeResult =
 	| { ok: true; tools: McpProbeTool[] }
@@ -127,7 +137,8 @@ function describeFailure(err: unknown): McpProbeResult & { ok: false } {
 /**
  * Ask a hosted MCP server for its tools (tools/list) with the given API key as
  * a Bearer header. Nothing is stored; the key lives only for this call. Each
- * tool comes back with a read/write default from its name.
+ * tool comes back with a read/write default from its name, and a tag (read, change, send,
+ * spend or delete) with the rung it starts at, read from its name, hints and description only.
  */
 export async function probeMcpTools(serverUrl: string, apiKey?: string): Promise<McpProbeResult> {
 	let url: URL
@@ -150,11 +161,21 @@ export async function probeMcpTools(serverUrl: string, apiKey?: string): Promise
 	try {
 		await client.connect(transport, { timeout: MCP_PROBE_TIMEOUT_MS })
 		const listed = await client.listTools(undefined, { timeout: MCP_PROBE_TIMEOUT_MS })
-		const tools = (listed.tools ?? []).slice(0, MAX_PROBED_TOOLS).map((t) => ({
-			name: t.name,
-			kind: classifyToolKind(t.name),
-			...(t.description ? { description: t.description.slice(0, 300) } : {}),
-		}))
+		const tools = (listed.tools ?? []).slice(0, MAX_PROBED_TOOLS).map((t) => {
+			const { tag, rung } = tagTool({
+				provider: CUSTOM_MCP_PROVIDER,
+				name: t.name,
+				description: t.description,
+				annotations: t.annotations,
+			})
+			return {
+				name: t.name,
+				kind: classifyToolKind(t.name),
+				tag,
+				rung,
+				...(t.description ? { description: t.description.slice(0, 300) } : {}),
+			}
+		})
 		return { ok: true, tools }
 	} catch (err) {
 		if (err instanceof ProbeRefusedError) {

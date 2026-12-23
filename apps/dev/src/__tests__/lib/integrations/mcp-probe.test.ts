@@ -38,7 +38,7 @@ describe('probeMcpTools', () => {
 		transportArgs.length = 0
 	})
 
-	it('lists tools with a read or write default taken from the name', async () => {
+	it('lists tools with a read or write default and a tag with its start rung', async () => {
 		listTools.mockResolvedValue({
 			tools: [
 				{ name: 'get_transcript', description: 'One transcript' },
@@ -50,9 +50,15 @@ describe('probeMcpTools', () => {
 		expect(result).toEqual({
 			ok: true,
 			tools: [
-				{ name: 'get_transcript', kind: 'read', description: 'One transcript' },
-				{ name: 'list_meetings', kind: 'read' },
-				{ name: 'bookmark_meeting', kind: 'write' },
+				{
+					name: 'get_transcript',
+					kind: 'read',
+					tag: 'read',
+					rung: 'read',
+					description: 'One transcript',
+				},
+				{ name: 'list_meetings', kind: 'read', tag: 'read', rung: 'read' },
+				{ name: 'bookmark_meeting', kind: 'write', tag: null, rung: 'off' },
 			],
 		})
 		expect(transportArgs[1]).toEqual({
