@@ -82,7 +82,7 @@ struct AccessPageView: View {
 										.font(.footnote).foregroundStyle(.secondary)
 								}
 								if store.narrowedBy(thing) > 0 {
-									Text("\(store.narrowedBy(thing)) rule narrows this.")
+									Text("Rules that narrow this: \(store.narrowedBy(thing))")
 										.font(.footnote).foregroundStyle(.secondary)
 								}
 							}

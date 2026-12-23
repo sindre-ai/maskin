@@ -41,7 +41,7 @@ describe('MandatPage', () => {
 		expect(items[0]?.textContent).toContain('Ask')
 		expect(items[1]?.textContent).toContain('Slack')
 		expect(items[1]?.textContent).toContain('Do')
-		expect(screen.getByText(/1 rule narrows this/)).toBeTruthy()
+		expect(screen.getByText(/Rules that narrow this: 2/)).toBeTruthy()
 		expect(screen.getByText('Writing in the books')).toBeTruthy()
 	})
 
