@@ -46,16 +46,8 @@ export interface OutsiderSigninDeps {
 	requestClientIp(c: never): string
 	logger: { error(message: string, meta?: Record<string, unknown>): void }
 	newWorkspaceNeedsCard(db: Database, actorId: string, actorType: string): Promise<boolean>
-	provisionWorkspace(params: {
-		db: Database
-		agentStorage: unknown
-		storageProvider: unknown
-		sessionManager: unknown
-		name: string
-		ownerActorId: string
-		awaitingCard: boolean
-		onlyIfNoMembership: boolean
-	}): Promise<{ id: string } | null>
+	// biome-ignore lint/suspicious/noExplicitAny: the host's own provisioning parameters, passed straight through
+	provisionWorkspace(params: any): Promise<{ id: string } | null>
 	/** True for the error provisionWorkspace throws when the owner already has a workspace. */
 	isAlreadyMemberError(err: unknown): boolean
 	captureOutsiderWorkspaceCreated(input: { actorId: string }): void
@@ -70,6 +62,16 @@ type Env = {
 		sessionManager: unknown
 		storageProvider?: unknown
 	}
+}
+
+/** The part of the request context these two handlers use. */
+interface Ctx<Body> {
+	get(key: 'db'): Database
+	get(key: 'actorId' | 'actorType'): string
+	get(key: 'agentStorage' | 'sessionManager' | 'storageProvider'): unknown
+	header(name: string, value: string): void
+	req: { valid(target: 'json'): Body }
+	json(body: unknown, status?: number): Response
 }
 
 const jsonContent = <T extends z.ZodTypeAny>(schema: T) => ({ 'application/json': { schema } })
@@ -129,7 +131,7 @@ export function mountOutsiderSignin(
 		},
 	})
 
-	app.openapi(outsiderLinkRoute, (async (c) => {
+	app.openapi(outsiderLinkRoute, (async (c: Ctx<z.infer<typeof oauthOutsiderLinkBodySchema>>) => {
 		const db = c.get('db')
 		const actorId = c.get('actorId')
 		const body = c.req.valid('json')
@@ -209,7 +211,9 @@ export function mountOutsiderSignin(
 		},
 	})
 
-	app.openapi(outsiderVerifyRoute, (async (c) => {
+	app.openapi(outsiderVerifyRoute, (async (
+		c: Ctx<z.infer<typeof oauthOutsiderVerifyBodySchema>>,
+	) => {
 		const db = c.get('db')
 		const actorId = c.get('actorId')
 		const body = c.req.valid('json')
