@@ -1,0 +1,28 @@
+{
+	"name": "@prospekt/api",
+	"version": "0.0.1",
+	"private": true,
+	"license": "UNLICENSED",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./src/index.ts"
+		},
+		"./*": {
+			"types": "./src/*.ts",
+			"default": "./src/*.ts"
+		}
+	},
+	"dependencies": {
+		"@hono/zod-openapi": "^0.18.0",
+		"@maskin/auth": "workspace:*",
+		"@maskin/db": "workspace:*",
+		"@maskin/email": "workspace:*",
+		"@maskin/shared": "workspace:*",
+		"drizzle-orm": "^0.45.2"
+	},
+	"devDependencies": {
+		"typescript": "^5.7.0"
+	}
+}

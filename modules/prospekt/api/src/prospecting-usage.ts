@@ -2,7 +2,7 @@ import type { Database } from '@maskin/db'
 import { lookupCalls } from '@maskin/db/schema'
 import { usagePercent } from '@maskin/shared'
 import { and, count, eq, gte } from 'drizzle-orm'
-import { LOOKUP_PRICE_USD_CENTS } from './lookup-billing'
+import { lookupPriceUsdCents } from './lookup-billing'
 
 // How much of a prospecting tier's included lookups a workspace has used, as a percent. The tier
 // owns only its included lookups: credits, the workspace percent meter and the Maskin plan stay
@@ -32,7 +32,7 @@ export function creditsCoverALookup(billing: TierBilling | undefined): boolean {
 	const spendable = billing?.status !== 'past_due' && billing?.status !== 'canceled'
 	const balance =
 		typeof billing?.credit_balance_cents === 'number' ? Math.floor(billing.credit_balance_cents) : 0
-	return spendable && balance >= LOOKUP_PRICE_USD_CENTS
+	return spendable && balance >= lookupPriceUsdCents()
 }
 
 /** Pure: the percent and the stop flag from a used count. Null without a tier. */

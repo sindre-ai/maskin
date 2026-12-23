@@ -1,6 +1,7 @@
+import '../../lib/prospekt'
+import { lookupPriceUsdCents } from '@prospekt/api/lookup-billing'
+import { creditsCoverALookup, prospectingUsageFrom } from '@prospekt/api/prospecting-usage'
 import { describe, expect, it } from 'vitest'
-import { LOOKUP_PRICE_USD_CENTS } from '../../lib/lookup-billing'
-import { creditsCoverALookup, prospectingUsageFrom } from '../../lib/prospecting-usage'
 
 const tier = { lookup_included: 20 }
 
@@ -27,12 +28,12 @@ describe('prospectingUsageFrom', () => {
 	})
 
 	it('does not say lookups wait while credit can pay for one', () => {
-		const withCredit = { ...tier, credit_balance_cents: LOOKUP_PRICE_USD_CENTS }
+		const withCredit = { ...tier, credit_balance_cents: lookupPriceUsdCents() }
 		expect(prospectingUsageFrom(20, withCredit)).toEqual({ percent_used: 100, lookups_wait: false })
 	})
 
 	it('says lookups wait when the credit is below one lookup', () => {
-		const short = { ...tier, credit_balance_cents: LOOKUP_PRICE_USD_CENTS - 1 }
+		const short = { ...tier, credit_balance_cents: lookupPriceUsdCents() - 1 }
 		expect(prospectingUsageFrom(20, short)?.lookups_wait).toBe(true)
 	})
 
@@ -52,9 +53,9 @@ describe('creditsCoverALookup', () => {
 
 	it('is true for an active account with a balance of at least one lookup', () => {
 		expect(
-			creditsCoverALookup({ status: 'active', credit_balance_cents: LOOKUP_PRICE_USD_CENTS }),
+			creditsCoverALookup({ status: 'active', credit_balance_cents: lookupPriceUsdCents() }),
 		).toBe(true)
-		expect(creditsCoverALookup({ credit_balance_cents: LOOKUP_PRICE_USD_CENTS })).toBe(true)
+		expect(creditsCoverALookup({ credit_balance_cents: lookupPriceUsdCents() })).toBe(true)
 		expect(creditsCoverALookup({})).toBe(false)
 	})
 })

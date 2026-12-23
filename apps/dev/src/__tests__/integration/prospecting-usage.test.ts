@@ -1,6 +1,7 @@
+import '../../lib/prospekt'
+import { chargeLookup } from '@prospekt/api/lookup-billing'
+import { readProspectingUsage } from '@prospekt/api/prospecting-usage'
 import { describe, expect, it } from 'vitest'
-import { chargeLookup } from '../../lib/lookup-billing'
-import { readProspectingUsage } from '../../lib/prospecting-usage'
 import { insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 

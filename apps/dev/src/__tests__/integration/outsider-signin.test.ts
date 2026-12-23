@@ -1,3 +1,4 @@
+import '../../lib/prospekt'
 // Outsider sign-in on real Postgres: a person with no workspace confirms their email through a
 // signed link and gets exactly one workspace. The email send and PostHog are mocked at the module
 // boundary so the link can be read back; everything else is the real route and database.
@@ -27,7 +28,7 @@ vi.mock('@maskin/email', async (importOriginal) => ({
 }))
 
 const { default: oauthRoutes } = await import('../../routes/oauth')
-const { signOutsiderVerifyToken } = await import('../../lib/outsider-signin')
+const { signOutsiderVerifyToken } = await import('@prospekt/api/outsider-signin')
 const { AgentStorageManager } = await import('../../services/agent-storage')
 
 const SECRET = 'outsider-test-secret-0123456789abcdef-0123'

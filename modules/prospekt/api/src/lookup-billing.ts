@@ -2,11 +2,7 @@ import { createHmac } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import { lookupCalls, lookupFreeUses, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
 import { and, count, eq, gte, sql } from 'drizzle-orm'
-import { evictBillingUsage } from './billing-usage-cache'
-import { normalizeToUsdMinor } from './credit-billing'
-import { recordEvent } from './events/record-event'
-import { creditBalanceCents } from './llm-routing'
-import type { WorkspaceSettings } from './types'
+import { getProspektHost } from './host'
 
 // Charging for prospecting lookups: each lookup is counted and paid for once per call id.
 //
@@ -32,9 +28,12 @@ export const LOOKUP_PRICE_DKK_MINOR = 200
 
 /**
  * The same price in USD cents, the unit of the credit balance. Uses the fixed reference already
- * used for top-ups (349 DKK = $50), so there is no live exchange rate here either.
+ * used for top-ups (349 DKK = $50), so there is no live exchange rate here either. A function
+ * because the conversion comes from the host app (see host.ts).
  */
-export const LOOKUP_PRICE_USD_CENTS = normalizeToUsdMinor(LOOKUP_PRICE_DKK_MINOR, 'dkk')
+export function lookupPriceUsdCents(): number {
+	return getProspektHost().normalizeToUsdMinor(LOOKUP_PRICE_DKK_MINOR, 'dkk')
+}
 
 export type LookupSource = 'free' | 'tier' | 'credit'
 
@@ -129,6 +128,7 @@ type BillingRaw = {
  */
 export async function chargeLookup(params: ChargeParams): Promise<LookupChargeResult> {
 	const { db, workspaceId, callId, callName, actorId } = params
+	const host = getProspektHost()
 	if (!callId || callId.length > MAX_CALL_ID_LENGTH) throw new TypeError('Invalid lookup call id')
 	if (!callName || callName.length > MAX_CALL_NAME_LENGTH) {
 		throw new TypeError('Invalid lookup call name')
@@ -222,16 +222,16 @@ export async function chargeLookup(params: ChargeParams): Promise<LookupChargeRe
 
 		// 3. Credits, one balance per workspace. Spendable only while the account is in good
 		// standing, as for sessions. A lookup that does not fit in the balance is not charged.
-		const asBilling = billing as WorkspaceSettings['billing']
-		const balance = creditBalanceCents(asBilling)
+		const price = lookupPriceUsdCents()
+		const balance = host.creditBalanceCents(billing)
 		const spendable = billing.status !== 'past_due' && billing.status !== 'canceled'
-		if (spendable && balance >= LOOKUP_PRICE_USD_CENTS) {
-			const balanceAfter = balance - LOOKUP_PRICE_USD_CENTS
-			await insertRow('credit', LOOKUP_PRICE_USD_CENTS)
+		if (spendable && balance >= price) {
+			const balanceAfter = balance - price
+			await insertRow('credit', price)
 			await tx.insert(workspaceCreditLedger).values({
 				workspaceId,
 				type: 'debit',
-				amountCents: -LOOKUP_PRICE_USD_CENTS,
+				amountCents: -price,
 				balanceAfterCents: balanceAfter,
 				accountedOverageCents: 0,
 			})
@@ -242,7 +242,7 @@ export async function chargeLookup(params: ChargeParams): Promise<LookupChargeRe
 					updatedAt: new Date(),
 				})
 				.where(eq(workspaces.id, workspaceId))
-			await recordEvent(tx, {
+			await host.recordEvent(tx, {
 				workspaceId,
 				actorId,
 				action: 'lookup_credit_debited',
@@ -250,12 +250,12 @@ export async function chargeLookup(params: ChargeParams): Promise<LookupChargeRe
 				entityId: workspaceId,
 				data: {
 					call_name: callName,
-					debited_cents: LOOKUP_PRICE_USD_CENTS,
+					debited_cents: price,
 					balance_after_cents: balanceAfter,
 				},
 			})
 			creditDebited = true
-			return { status: 'charged', source: 'credit', priceChargedCents: LOOKUP_PRICE_USD_CENTS }
+			return { status: 'charged', source: 'credit', priceChargedCents: price }
 		}
 
 		// 4. Nothing left. Nothing is written and nothing is charged.
@@ -263,6 +263,6 @@ export async function chargeLookup(params: ChargeParams): Promise<LookupChargeRe
 	})
 
 	// The usage cache may have been filled before this commit; drop it now the debit is visible.
-	if (creditDebited) evictBillingUsage(workspaceId)
+	if (creditDebited) host.evictBillingUsage(workspaceId)
 	return result
 }

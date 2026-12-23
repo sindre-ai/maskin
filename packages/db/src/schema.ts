@@ -2520,7 +2520,7 @@ export const workspaceCreditLedger = pgTable(
 // is one row and one debit. `source` says what paid: 'free' (the per-person free allowance, which
 // also carries `free_key_hash`), 'tier' (included lookups of a prospecting tier) or 'credit' (the
 // workspace credit balance; `price_charged_cents` is the USD cents taken, 0 for the other two).
-// No names and no company numbers are stored. See 0180_lookup_calls.sql and lib/lookup-billing.ts.
+// No names and no company numbers are stored. See 0180_lookup_calls.sql and modules/prospekt/api/src/lookup-billing.ts.
 export const lookupCalls = pgTable(
 	'lookup_calls',
 	{
@@ -2546,7 +2546,7 @@ export const lookupCalls = pgTable(
 // How many free lookups each person has used, keyed on a keyed hash of the normalised email (never
 // the email). Deliberately no foreign key to workspaces or actors: deleting a workspace must not
 // give the person their free lookups back. The hash secret (LOOKUP_FREE_KEY_SECRET) must never be
-// rotated, or every person's free history is lost. See lib/lookup-billing.ts.
+// rotated, or every person's free history is lost. See modules/prospekt/api/src/lookup-billing.ts.
 export const lookupFreeUses = pgTable(
 	'lookup_free_uses',
 	{

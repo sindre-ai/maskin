@@ -1,3 +1,4 @@
+import '../../lib/prospekt'
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { runWithOAuthPin } from '@maskin/auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -5,8 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { capture } = vi.hoisted(() => ({ capture: vi.fn(async () => 'sent') }))
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: capture }))
 
+import { createFirmLookupRoutes } from '@prospekt/api/firm-lookups-routes'
 import { ViewerReadOnlyError } from '../../lib/workspace-auth'
-import { createFirmLookupRoutes } from '../../routes/firm-lookups'
 import { jsonGet, jsonRequest } from '../helpers'
 
 const WS = '00000000-0000-4000-8000-000000000001'

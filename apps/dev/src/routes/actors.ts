@@ -81,7 +81,7 @@ import {
 	idParamSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
-import { outsiderSigninAvailable } from '../lib/outsider-signin'
+import { outsiderSigninAvailable } from '../lib/prospekt'
 import { resolveClientSourceTag } from '../lib/sentry'
 import { serialize, serializeArray } from '../lib/serialize'
 import {

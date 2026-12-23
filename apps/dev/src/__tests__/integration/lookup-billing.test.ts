@@ -1,14 +1,15 @@
+import '../../lib/prospekt'
 import { lookupCalls, lookupFreeUses, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
 import { workspaceSettingsSchema } from '@maskin/shared'
+import {
+	FREE_LOOKUPS_PER_PERSON,
+	chargeLookup,
+	freeAllowanceKey,
+	lookupPriceUsdCents,
+} from '@prospekt/api/lookup-billing'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { debitCreditForSession } from '../../lib/credit-billing'
-import {
-	FREE_LOOKUPS_PER_PERSON,
-	LOOKUP_PRICE_USD_CENTS,
-	chargeLookup,
-	freeAllowanceKey,
-} from '../../lib/lookup-billing'
 import type { WorkspaceSettings } from '../../lib/types'
 import { purgeWorkspace } from '../../lib/workspace-purge'
 import { insertSession, insertWorkspace } from '../factories'
@@ -85,11 +86,11 @@ describe('chargeLookup (Integration)', () => {
 			expect(first).toEqual({
 				status: 'charged',
 				source: 'credit',
-				priceChargedCents: LOOKUP_PRICE_USD_CENTS,
+				priceChargedCents: lookupPriceUsdCents(),
 			})
 			expect(second).toMatchObject({ status: 'duplicate', source: 'credit' })
 			expect(await rowsFor(ws)).toHaveLength(1)
-			expect(await balanceOf(ws)).toBe(500 - LOOKUP_PRICE_USD_CENTS)
+			expect(await balanceOf(ws)).toBe(500 - lookupPriceUsdCents())
 			const ledger = await db
 				.select()
 				.from(workspaceCreditLedger)
@@ -97,7 +98,7 @@ describe('chargeLookup (Integration)', () => {
 			expect(ledger).toHaveLength(1)
 			expect(ledger[0]).toMatchObject({
 				type: 'debit',
-				amountCents: -LOOKUP_PRICE_USD_CENTS,
+				amountCents: -lookupPriceUsdCents(),
 				accountedOverageCents: 0,
 				sessionId: null,
 			})
@@ -113,7 +114,7 @@ describe('chargeLookup (Integration)', () => {
 			)
 			expect(results.filter((r) => r.status === 'charged')).toHaveLength(1)
 			expect(await rowsFor(ws)).toHaveLength(1)
-			expect(await balanceOf(ws)).toBe(500 - LOOKUP_PRICE_USD_CENTS)
+			expect(await balanceOf(ws)).toBe(500 - lookupPriceUsdCents())
 		})
 
 		it('stores no company or person names, only ids, the call name and the price', async () => {
@@ -138,7 +139,7 @@ describe('chargeLookup (Integration)', () => {
 
 	describe('atomic check and debit', () => {
 		it('lets only as many parallel calls through as the credit balance allows', async () => {
-			const ws = await seedWorkspace({ credit_balance_cents: LOOKUP_PRICE_USD_CENTS * 3 })
+			const ws = await seedWorkspace({ credit_balance_cents: lookupPriceUsdCents() * 3 })
 			const results = await Promise.all(Array.from({ length: 10 }, () => call(ws)))
 			expect(results.filter((r) => r.status === 'charged')).toHaveLength(3)
 			expect(results.filter((r) => r.status === 'out_of_allowance')).toHaveLength(7)
@@ -251,7 +252,7 @@ describe('chargeLookup (Integration)', () => {
 	describe('order of use', () => {
 		it('uses free first, then the tier, then credits', async () => {
 			const ws = await seedWorkspace({
-				credit_balance_cents: LOOKUP_PRICE_USD_CENTS,
+				credit_balance_cents: lookupPriceUsdCents(),
 				lookup_included: 1,
 				lookup_period_start: PERIOD_START_SEC,
 			})
@@ -304,7 +305,7 @@ describe('chargeLookup (Integration)', () => {
 
 	describe('out of allowance', () => {
 		it('answers in plain words with one link, writes nothing and charges nothing', async () => {
-			const ws = await seedWorkspace({ credit_balance_cents: LOOKUP_PRICE_USD_CENTS - 1 })
+			const ws = await seedWorkspace({ credit_balance_cents: lookupPriceUsdCents() - 1 })
 			const r = await call(ws)
 			expect(r.status).toBe('out_of_allowance')
 			if (r.status !== 'out_of_allowance') return
@@ -312,7 +313,7 @@ describe('chargeLookup (Integration)', () => {
 			expect(r.message).toContain(`/${ws}/settings/billing`)
 			expect(r.message).not.toMatch(/kr\b|kroner|dkk|token|\$/i)
 			expect(await rowsFor(ws)).toHaveLength(0)
-			expect(await balanceOf(ws)).toBe(LOOKUP_PRICE_USD_CENTS - 1)
+			expect(await balanceOf(ws)).toBe(lookupPriceUsdCents() - 1)
 			const ledger = await db
 				.select()
 				.from(workspaceCreditLedger)
@@ -383,8 +384,8 @@ describe('chargeLookup (Integration)', () => {
 			// The session pays its own overage ($20 used, $10 cap) and never the lookup.
 			expect(sessionDebits[0]?.amountCents).toBe(-1_000)
 			expect(sessionDebits[0]?.accountedOverageCents).toBe(1_000)
-			expect(lookupDebits[0]?.amountCents).toBe(-LOOKUP_PRICE_USD_CENTS)
-			expect(await balanceOf(ws)).toBe(5_000 - 1_000 - LOOKUP_PRICE_USD_CENTS)
+			expect(lookupDebits[0]?.amountCents).toBe(-lookupPriceUsdCents())
+			expect(await balanceOf(ws)).toBe(5_000 - 1_000 - lookupPriceUsdCents())
 			expect(await rowsFor(ws)).toHaveLength(1)
 		})
 	})

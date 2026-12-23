@@ -235,7 +235,7 @@ since), legal form, the advertising-protection flag, and the register main phone
   `get_firm` still answers for them, but with only the register number, the flag, the date read
   (`read_on`) and a plain `message`, with `withheld: true` and `contactable: false`. No name, phone,
   email, address or owners (CVR data use rule).
-- Both call one `RegisterAdapter` (`apps/dev/src/lib/firm-lookup/types.ts`). Today the only
+- Both call one `RegisterAdapter` (`modules/prospekt/api/src/firm-lookup/types.ts`). Today the only
   adapter wired is a sample file shaped like the register answer
   (`fixture-adapter.ts`, picked in `register-adapter.ts`). The real adapter replaces it there
   with no change to the service, the routes or the tools. The open filing data is not used: it

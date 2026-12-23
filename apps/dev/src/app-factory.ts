@@ -18,6 +18,7 @@ import { ApiErrorCode, createApiError, mapStatusToCode, validationFailureHook } 
 import { createHealthHandler } from './lib/health'
 import { PlanCapExceededError, TrialNotStartedError } from './lib/llm-routing'
 import { logger } from './lib/logger'
+import { createFirmLookupRoutes } from './lib/prospekt'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
@@ -63,7 +64,6 @@ import featureFlagsRoutes from './routes/feature-flags'
 import fileCommentsRoutes from './routes/file-comments'
 import fileProposalsRoutes from './routes/file-proposals'
 import filesRoutes from './routes/files'
-import firmLookupRoutes from './routes/firm-lookups'
 import forYouRoutes from './routes/for-you'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
@@ -742,7 +742,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/voice-sessions', voiceSessionsRoutes)
 	app.route('/api/transcriptions', transcriptionsRoutes)
 	// Firm lookups for agents already in a workspace: member-only, against the register adapter.
-	app.route('/api/firm-lookups', firmLookupRoutes)
+	app.route('/api/firm-lookups', createFirmLookupRoutes())
 
 	if (options.includeExtensions !== false) {
 		const moduleEnv = { db, notifyBridge, sessionManager, agentStorage, storageProvider }

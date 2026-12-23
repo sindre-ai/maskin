@@ -1,13 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { LookupDebit } from '../../../lib/firm-lookup/debit'
-import { createFixtureAdapter } from '../../../lib/firm-lookup/fixture-adapter'
+import '../../../lib/prospekt'
+import type { LookupDebit } from '@prospekt/api/firm-lookup/debit'
+import { createFixtureAdapter } from '@prospekt/api/firm-lookup/fixture-adapter'
 import {
 	type FirmReadResult,
 	type FirmWithheld,
 	LookupRefused,
 	WITHHELD_MESSAGE,
 	createFirmLookupService,
-} from '../../../lib/firm-lookup/service'
+} from '@prospekt/api/firm-lookup/service'
+import { describe, expect, it, vi } from 'vitest'
 
 const ctx = { workspaceId: 'ws-1', actorId: 'actor-1' }
 const allow: LookupDebit = { charge: vi.fn(async () => ({ ok: true as const })) }
