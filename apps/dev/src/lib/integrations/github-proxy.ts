@@ -1,3 +1,4 @@
+import { loadCapabilityGrants } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { logger } from '../logger'
 import { loadMandateRows } from '../mandates/rows'
@@ -360,6 +361,7 @@ export async function gateGithubRequest(input: GithubGateInput): Promise<GithubG
 	const args = { method: input.method.toUpperCase(), path: input.path.upstreamPath }
 	try {
 		const rows = await loadMandateRows(input.db, input.workspaceId)
+		const grants = await loadCapabilityGrants(input.db, input.workspaceId)
 		const decision = decideToolCallByRules({
 			provider: 'github',
 			toolName: action.tool ?? 'github_write',
@@ -367,6 +369,7 @@ export async function gateGithubRequest(input: GithubGateInput): Promise<GithubG
 			access,
 			agentId: input.actorId,
 			rows,
+			grants,
 			approvalPath: true,
 		})
 		if (decision.outcome !== 'allow') {

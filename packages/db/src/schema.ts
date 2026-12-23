@@ -701,6 +701,79 @@ export const mandates = pgTable(
 export type Mandate = typeof mandates.$inferSelect
 
 /**
+ * The one ladder an agent's grants sit on, lowest to highest: Off, Read, Ask, Check then do, Do
+ * and tell, Do. The code that reads it lives in apps/dev/src/lib/mandat.
+ */
+export type CapabilityGrantRung = 'off' | 'read' | 'ask' | 'check_then_do' | 'do_and_tell' | 'do'
+
+/**
+ * What one agent may do with one capability (a tool group, named by its row kind), on one ladder.
+ * A row with narrows false is the agent's own grant: one per agent and capability, no scope, no
+ * caps. A row with narrows true is an exception to it: a scope (audience, initiator), a cap (an
+ * amount, a count per day), or every agent when agent_id is null. An exception only asks, checks
+ * or does and tells, and only ever tightens. Read on every try and never cached.
+ */
+export const capabilityGrants = pgTable(
+	'capability_grants',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		// Null is every agent in the workspace, and only an exception may say so.
+		agentId: uuid('agent_id').references(() => actors.id, { onDelete: 'cascade' }),
+		// The row kind the mandates are keyed on today (email, slack_message, tool:gmail, ...).
+		capability: text('capability').notNull(),
+		rung: text('rung').$type<CapabilityGrantRung>().notNull(),
+		narrows: boolean('narrows').notNull().default(false),
+		audience: text('audience').$type<MandateAudience>(),
+		initiator: text('initiator').$type<MandateInitiator>(),
+		maxAmount: numeric('max_amount'),
+		maxPerDay: integer('max_per_day'),
+		source: text('source').$type<MandateSource>().notNull(),
+		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
+		cause: text('cause'),
+		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex('capability_grants_scope_uniq').on(
+			t.workspaceId,
+			sql`coalesce(${t.agentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+			t.capability,
+			t.narrows,
+			sql`coalesce(${t.audience}, '')`,
+			sql`coalesce(${t.initiator}, '')`,
+		),
+		index('capability_grants_workspace_capability_idx').on(t.workspaceId, t.capability),
+		check(
+			'capability_grants_rung_enum',
+			sql`${t.rung} IN ('off', 'read', 'ask', 'check_then_do', 'do_and_tell', 'do')`,
+		),
+		check(
+			'capability_grants_source_enum',
+			sql`${t.source} IN ('starting', 'person', 'earned', 'system')`,
+		),
+		check(
+			'capability_grants_audience_enum',
+			sql`${t.audience} IS NULL OR ${t.audience} IN ('internal', 'existing_thread', 'warm_contact', 'first_contact', 'public')`,
+		),
+		check(
+			'capability_grants_initiator_enum',
+			sql`${t.initiator} IS NULL OR ${t.initiator} IN ('person', 'routine', 'agent', 'unknown')`,
+		),
+		check(
+			'capability_grants_own_shape',
+			sql`${t.narrows} OR (${t.agentId} IS NOT NULL AND ${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL)`,
+		),
+		check(
+			'capability_grants_narrows_rung',
+			sql`NOT ${t.narrows} OR ${t.rung} IN ('ask', 'check_then_do', 'do_and_tell')`,
+		),
+	],
+)
+export type CapabilityGrant = typeof capabilityGrants.$inferSelect
+
+/**
  * One allowed send that waits for its release time (the undo window). The sweep releases due
  * rows with the database clock; a cancel moves the same status column, so only one of them wins.
  * The row remembers the mandate row the action came from and the drop a cancel made to it (once

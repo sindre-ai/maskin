@@ -112,6 +112,7 @@ export const WORKSPACE_PURGE_CASCADE = [
 	'agent_skills',
 	'api_keys',
 	'blocked_tool_calls',
+	'capability_grants',
 	'check_eval_cases',
 	'check_results',
 	'comment_mentions',

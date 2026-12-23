@@ -10,6 +10,7 @@ vi.mock('../../../lib/analytics/integration-events', async (importOriginal) => (
 }))
 
 const loadMandateRows = vi.fn()
+vi.mock('@mandat/api/store', () => ({ loadCapabilityGrants: vi.fn(async () => []) }))
 vi.mock('../../../lib/mandates/rows', () => ({
 	loadMandateRows: (...a: unknown[]) => loadMandateRows(...a),
 }))

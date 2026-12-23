@@ -1,3 +1,4 @@
+import { type Grant, accessFromView, viewGrants } from '@mandat/api'
 import type { AgentAccess } from '../integrations/agent-access'
 import { classifyLevel, classifyTool } from '../integrations/tool-kinds'
 import { decideAction } from './decide'
@@ -53,6 +54,11 @@ export interface ToolCallFacts {
 	/** true when a card can be posted for a person to approve this exact call. */
 	approvalPath: boolean
 	groups?: ToolGroupLevels
+	/**
+	 * The workspace's capability grants. Left out or empty, the answer is the one the access level
+	 * and the rows give, which is today's. A grant for this provider's tools speaks for them instead.
+	 */
+	grants?: readonly Grant[]
 }
 
 /** The row kind a rule on a provider's tools is keyed on. */
@@ -65,8 +71,12 @@ export const toolRowKind = (provider: string): string => `tool:${provider}`
  * the tool's own name through detectFloor.
  */
 export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
-	const { description, level } = describeToolCall(f)
-	return decideAction(description, f.rows, level)
+	const view = viewGrants(f.agentId, toolRowKind(f.provider), f.grants ?? [], f.rows)
+	const { description, level } = describeToolCall({
+		...f,
+		access: accessFromView(view, f.access),
+	})
+	return decideAction(description, view.rows, level)
 }
 
 /**
