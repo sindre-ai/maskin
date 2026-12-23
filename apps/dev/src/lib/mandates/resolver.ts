@@ -14,7 +14,7 @@ import {
 } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import type { CapabilityGrantRung } from '@maskin/db/schema'
-import { events, accessProtections, accessStops, sessions } from '@maskin/db/schema'
+import { accessProtections, accessStops, actors, events, sessions } from '@maskin/db/schema'
 import type { GateOutcome } from '@maskin/shared'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { recordEventReturning } from '../events/record-event'
