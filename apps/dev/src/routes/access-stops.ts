@@ -1,6 +1,6 @@
 import { PROTECTION_IDS, type ProtectionId, decideByDate } from '@mandat/api'
 import type { Database } from '@maskin/db'
-import { accessProtections, sessions } from '@maskin/db/schema'
+import { accessProtections, sessions, workspaces } from '@maskin/db/schema'
 import { and, eq, inArray } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -8,6 +8,7 @@ import { createApiError } from '../lib/errors'
 import { logger } from '../lib/logger'
 import {
 	resumeAgent,
+	seedShadowProtections,
 	setProtectionMode,
 	stopAgent,
 	wouldHaveStoppedCounts,
@@ -127,6 +128,15 @@ const protectionSchema = z.object({
 app.get('/protections', async (c) => {
 	const who = await personOnly(c)
 	if (who instanceof Response) return who
+	const [workspace] = await who.db
+		.select({ createdAt: workspaces.createdAt })
+		.from(workspaces)
+		.where(eq(workspaces.id, who.workspaceId))
+		.limit(1)
+	await seedShadowProtections(who.db, {
+		workspaceId: who.workspaceId,
+		startedAt: workspace?.createdAt ?? new Date(),
+	})
 	const rows = await who.db
 		.select()
 		.from(accessProtections)

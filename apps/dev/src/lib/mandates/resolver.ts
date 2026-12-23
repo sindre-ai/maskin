@@ -228,6 +228,25 @@ export async function resumeAgent(
 	})
 }
 
+/**
+ * Makes sure every protection that has a shadow period has a row, so its decide-by date exists
+ * before a person touches a switch. The migration seeds the workspaces that existed at deploy; this
+ * seeds one made later, counting from its creation. A row that is there is never changed.
+ */
+export async function seedShadowProtections(
+	db: Database,
+	params: { workspaceId: string; startedAt: Date },
+): Promise<void> {
+	const rows = PROTECTION_IDS.filter((id) => id !== 'stopped').map((protection) => ({
+		workspaceId: params.workspaceId,
+		protection,
+		mode: 'shadow' as const,
+		shadowStartedAt: params.startedAt,
+		decideBy: decideByDate(params.startedAt),
+	}))
+	await db.insert(accessProtections).values(rows).onConflictDoNothing()
+}
+
 /** A person turns one protection on, or back to counting only. The decide-by date stays as it was. */
 export async function setProtectionMode(
 	db: Database,

@@ -4,6 +4,7 @@ import { isPilotHeldIntegrationTool } from '@maskin/shared'
 import type { AgentAccess } from '../integrations/agent-access'
 import { logger } from '../logger'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
+import { batchItemCount } from './batch-items'
 import { recordGateDecision } from './record'
 import {
 	type AccessDoor,
@@ -56,7 +57,7 @@ export interface ToolAccessInput {
 	access: AgentAccess
 	sessionId?: string | null
 	door: AccessDoor
-	/** Items one call holds: a batch counts its items. 1 for a single call. */
+	/** Items one call holds: a batch counts its items. Read from the arguments when a door leaves it out. */
 	items?: number
 }
 
@@ -195,6 +196,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			floor: decision.inputs.floorId,
 		})
 
+		const items = input.items ?? batchItemCount(input.args)
 		// Stop and the other ceilings. A call with no session has no origin and no starter, so only
 		// Stop limits it. A read is never limited.
 		const capability = toolRowKind(provider)
@@ -207,7 +209,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			capability,
 			tag,
 			rung: rungOfDecision(decision),
-			items: input.items,
+			items,
 			door: input.door,
 		})
 		decision = tightenDecision(decision, result)
@@ -236,7 +238,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				agentId: actorId,
 				capability,
 				tag,
-				items: input.items,
+				items,
 			})
 			return { answer: 'allow' }
 		}
@@ -258,7 +260,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				agentId: actorId,
 				capability,
 				tag,
-				items: input.items,
+				items,
 			})
 			return { answer: 'allow' }
 		}

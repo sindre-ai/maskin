@@ -5,7 +5,10 @@
 -- workspace. Nothing is deleted when an agent is stopped, so resuming closes the row and the
 -- earlier rungs stand again. The row keeps who pressed it and when.
 -- access_protections: whether one protection enforces or only counts. No row means it only counts
--- (shadow). decide_by is 30 days after it started in shadow.
+-- (shadow). decide_by is 30 days after it started in shadow. At deploy every existing workspace
+-- gets one shadow row per protection that has a shadow period, started now, so the date counts from
+-- deploy and not from the day a person first turns a switch. A workspace made later is seeded when
+-- its switches are first read (lazily, from its own creation date). Stop has no shadow, so no row.
 -- held_sends.grant_id: the grant that allowed the send. Nullable, no foreign key (the grant may go),
 -- so no backfill and no lock concern: adding a nullable column with no default is a catalog change.
 --
@@ -43,5 +46,11 @@ CREATE TABLE IF NOT EXISTS "access_protections" (
 );
 --> statement-breakpoint
 ALTER TABLE "access_protections" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+INSERT INTO "access_protections" ("workspace_id", "protection", "mode", "shadow_started_at", "decide_by", "set_at")
+SELECT w."id", p."protection", 'shadow', now(), now() + interval '30 days', now()
+FROM "workspaces" w
+CROSS JOIN (VALUES ('outside_content'), ('handoff_cap'), ('daily_cap'), ('batch_hold'), ('person_only_changes')) AS p("protection")
+ON CONFLICT ("workspace_id", "protection") DO NOTHING;
 --> statement-breakpoint
 ALTER TABLE "held_sends" ADD COLUMN IF NOT EXISTS "grant_id" uuid;
