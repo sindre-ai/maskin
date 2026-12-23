@@ -53,6 +53,7 @@ import {
 	AGENT_PUSH_DIRECTORIES,
 	HUMAN_MESSAGE_STYLE,
 	type SessionResultFailureReason,
+	type WorkState,
 	buildSetModelRequest,
 	githubOwnerLoginToEnvKey,
 	splitLines,
@@ -316,6 +317,7 @@ import {
 import {
 	type WorkEnqueueInput,
 	type WorkItemParams,
+	type WorkStartInfo,
 	readWorkItemsMode,
 	recordDroppedStart,
 	recordWorkItemStart,
@@ -1105,7 +1107,7 @@ export class SessionManager extends EventEmitter {
 	async createSession(
 		workspaceId: string,
 		params: CreateSessionParams,
-	): Promise<typeof sessions.$inferSelect & { startDeduped?: true }> {
+	): Promise<typeof sessions.$inferSelect & { startDeduped?: true; workStart?: WorkStartInfo }> {
 		// Fold `triggerSource` / `sourceCommentEventId` / `triggerType` into
 		// `config` so `launchContainer` can read them off the session row later
 		// — the props are threaded through to `agent_session_started_with_prompt`
@@ -1230,15 +1232,16 @@ export class SessionManager extends EventEmitter {
 				if (live) {
 					// The lock drops this start. The record keeps it: a coalesced item that points at the
 					// live session's item, so the shadow report can count what enforce would have queued.
-					if (workItemsMode !== 'off' && params.workItem) {
-						await recordDroppedStart(
-							tx,
-							workItemsMode,
-							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
-							live.id,
-						)
-					}
-					return { session: live, deduped: true as const }
+					const dropped =
+						workItemsMode !== 'off' && params.workItem
+							? await recordDroppedStart(
+									tx,
+									workItemsMode,
+									workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+									live.id,
+								)
+							: null
+					return { session: live, deduped: true as const, dropped, recorded: null }
 				}
 			}
 			// The work item is written first, in this transaction and after the admission check, so a
@@ -1273,7 +1276,7 @@ export class SessionManager extends EventEmitter {
 					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
 				})
 				.returning()
-			return { session: inserted, deduped: false as const }
+			return { session: inserted, deduped: false as const, dropped: null, recorded }
 		})
 
 		if (created.deduped) {
@@ -1290,7 +1293,22 @@ export class SessionManager extends EventEmitter {
 				skippedTriggerId: params.triggerId ?? null,
 				skippedCommentEventId: params.sourceCommentEventId ?? null,
 			})
-			return { ...created.session, startDeduped: true }
+			// The dropped start made no session, so the caller is told it was queued behind the live
+			// one and has no session of its own.
+			return {
+				...created.session,
+				startDeduped: true,
+				...(created.dropped
+					? {
+							workStart: {
+								work_item_id: created.dropped.workItemId,
+								status: 'coalesced' as const,
+								session_id: null,
+								coalesced_into: created.dropped.coalescedInto,
+							},
+						}
+					: {}),
+			}
 		}
 
 		const session = created.session
@@ -1332,7 +1350,19 @@ export class SessionManager extends EventEmitter {
 			)
 		}
 
-		return session
+		return {
+			...session,
+			...(created.recorded
+				? {
+						workStart: {
+							work_item_id: created.recorded.workItemId,
+							status: created.recorded.state as WorkState,
+							session_id: session.id,
+							coalesced_into: created.recorded.coalescedInto,
+						},
+					}
+				: {}),
+		}
 	}
 
 	/**
@@ -3302,6 +3332,9 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 			SYSTEM_PROMPT: resolvedSystemPrompt,
 			MASKIN_API_URL: maskinApiUrl,
 			MASKIN_WORKSPACE_ID: session.workspaceId,
+			// The attempt this session is: lets the agent say which record its work belongs to.
+			// Absent for a chat or voice session, and when the workspace has work items off.
+			...(session.workItemId ? { WORK_ITEM_ID: session.workItemId } : {}),
 			GIT_IDENTITY_NAME: gitIdentity.name,
 			GIT_IDENTITY_EMAIL: gitIdentity.email,
 		}

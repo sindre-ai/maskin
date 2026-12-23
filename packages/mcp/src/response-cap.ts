@@ -128,6 +128,7 @@ export const TOKEN_CAP_TARGETS: Record<string, TokenCapDescriptor> = {
 	list_relationships: { rowsField: 'relationships' },
 	list_loops: { fetchHandleTool: 'get_loop', rowsField: 'loops' },
 	list_sessions: { fetchHandleTool: 'get_session', rowsField: 'sessions' },
+	list_work: { fetchHandleTool: 'get_work', rowsField: 'work' },
 	list_unread: { rowsField: 'items' },
 	list_integrations: { rowsField: 'integrations' },
 	list_integration_providers: { rowsField: 'providers' },

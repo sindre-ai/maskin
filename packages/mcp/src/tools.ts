@@ -497,12 +497,13 @@ export const tools = {
 						'connected_objects',
 						'events',
 						'files',
+						'work',
 						'setup',
 					]),
 				)
 				.default([])
 				.describe(
-					'Blocks to add to each object. Allowed values: content, metadata, relationships, connected_objects, events, files. The default `[]` returns the core fields plus `setup`. `setup` is always attached; listing it is accepted and does nothing.',
+					'Blocks to add to each object. Allowed values: content, metadata, relationships, connected_objects, events, files, work (its live attempt, its last finished attempt and how many came before; get_work has the full answers). The default `[]` returns the core fields plus `setup`. `setup` is always attached; listing it is accepted and does nothing.',
 				),
 			events_limit: z.number().int().min(1).max(100).optional().describe('Events only: newest N.'),
 			events_since: z
@@ -2235,6 +2236,47 @@ export const tools = {
 				.describe(
 					'Hold until the session finishes, then return it with the first 500 output lines (oldest first) and `settled`. Gives up after 2 hours or when the session waits for input or is paused: `settled` is false. Ignores include_logs.',
 				),
+		}),
+	},
+	list_work: {
+		description:
+			'List attempts (one record per agent start) as short rows { id, object_id, assignee_id, state, cause, attempt, session_id, coalesced_into, updated_at }, most recently changed first, with no prompt text. With no `state` and no `object_id` only live attempts are listed (queued, running, deferred, blocked). To answer "is it done, who has it, what is it waiting for, what did the last run do" call get_work. Page with `next_cursor` as `before`; a response over the size cap is trimmed from the tail and `_meta.truncated` is true.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			object_id: z.string().uuid().optional().describe('Only attempts on this object.'),
+			assignee_id: z.string().uuid().optional().describe('Only attempts by this agent or person.'),
+			state: z
+				.enum([
+					'queued',
+					'running',
+					'deferred',
+					'blocked',
+					'done',
+					'failed',
+					'cancelled',
+					'coalesced',
+				])
+				.optional()
+				.describe('Only this state.'),
+			before: z
+				.string()
+				.datetime({ offset: true })
+				.optional()
+				.describe('Cursor: the `next_cursor` of the previous page.'),
+			limit: z.number().int().min(1).max(100).default(25),
+		}),
+	},
+	get_work: {
+		description:
+			"The four answers about a piece of work, read from data: is it done (the object status against its flow's closed statuses), who has it (assignee and owner), what it is waiting for (the attempt's own wait plus the object's next step) and what the last run did (state, outcome, session). Pass `object_id` for an object (its live attempt, else its latest finished one) or `id` for one attempt from list_work. Pass exactly one. `work_item` is null when the object never had an attempt; the answers still carry its status, owner and next step.",
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			id: z.string().uuid().optional().describe('An attempt id, from list_work.'),
+			object_id: z
+				.string()
+				.uuid()
+				.optional()
+				.describe('An object id: a bet, task, insight or any other object.'),
 		}),
 	},
 	get_session_logs: {

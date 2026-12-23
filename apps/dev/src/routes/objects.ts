@@ -137,6 +137,7 @@ import {
 	getUnreadCount,
 	isSubscribed,
 } from '../services/subscriptions'
+import { getObjectWork } from '../services/work-read'
 
 type Env = {
 	Variables: {
@@ -1784,6 +1785,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 				unread_count: unreadCount,
 				subscriber_count: subscriberCount,
 				is_starred_by_me: starredIds.has(object.id),
+				work: await getObjectWork(db, object.id),
 				preview,
 			},
 			// Only edges whose both endpoints resolved inside this workspace: a
@@ -2163,6 +2165,7 @@ app.openapi(getObjectRoute, async (c) => {
 		nextStep,
 		goAhead,
 		doneWhen,
+		work,
 	] = await Promise.all([
 		isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
 		getUnreadCount(db, {
@@ -2189,12 +2192,14 @@ app.openapi(getObjectRoute, async (c) => {
 		getLiveNextStep(db, id),
 		getLiveGoAhead(db, id),
 		getDoneWhen(db, id),
+		getObjectWork(db, id),
 	])
 
 	return c.json(
 		{
 			...serialize(object),
 			next_step: nextStep ? serializeNextStep(nextStep) : null,
+			work,
 			go_ahead: goAhead,
 			done_when: doneWhen,
 			activeSessionCurrentActivity: activeSession?.currentActivity ?? null,

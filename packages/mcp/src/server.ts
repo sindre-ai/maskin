@@ -4468,6 +4468,7 @@ export function createMcpServer(config: McpConfig) {
 						projectedObject.metadata = withUrl.metadata
 					}
 					const extras: Record<string, unknown> = {}
+					if (includeSet.has('work') && withUrl.work) projectedObject.work = withUrl.work
 					if (includeSet.has('relationships') && graph && 'relationships' in graph) {
 						const [rows, page] = capGraphBlock(
 							graph.relationships,
@@ -10035,6 +10036,70 @@ export function createMcpServer(config: McpConfig) {
 					const updatedAt = row.updated_at ?? row.updatedAt
 					return typeof updatedAt === 'string' ? updatedAt : null
 				},
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'list_work',
+		{
+			description: tools.list_work.description,
+			inputSchema: tools.list_work.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const params = new URLSearchParams()
+			if (args.object_id) params.set('object_id', args.object_id)
+			if (args.assignee_id) params.set('assignee_id', args.assignee_id)
+			if (args.state) params.set('state', args.state)
+			if (args.before) params.set('before', args.before)
+			if (args.limit) params.set('limit', String(args.limit))
+			const result = (await apiCall(config, 'GET', `/api/work?${params}`, undefined, {
+				workspaceId: args.workspace_id,
+			})) as { work: unknown[]; next_cursor?: string }
+			return {
+				_meta: meta('list_work', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				structuredContent: { work: result.work },
+				// If the token cap trims this page, the walk resumes after the last row that ships.
+				// list_work pages on `before` (updated_at), like list_sessions.
+				[RESUME_CURSOR]: (lastShipped: unknown) => {
+					const updatedAt = (lastShipped as { updated_at?: unknown }).updated_at
+					return typeof updatedAt === 'string' ? updatedAt : null
+				},
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'get_work',
+		{
+			description: tools.get_work.description,
+			inputSchema: tools.get_work.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			if (Boolean(args.id) === Boolean(args.object_id)) {
+				return {
+					_meta: meta('get_work', config, args.workspace_id),
+					isError: true,
+					content: [
+						{
+							type: 'text' as const,
+							text: 'Pass exactly one of id (an attempt from list_work) or object_id (an object).',
+						},
+					],
+				}
+			}
+			const path = args.id ? `/api/work/${args.id}` : `/api/work/object/${args.object_id}`
+			const result = await apiCall(config, 'GET', path, undefined, {
+				workspaceId: args.workspace_id,
+			})
+			return {
+				_meta: meta('get_work', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},
 	)

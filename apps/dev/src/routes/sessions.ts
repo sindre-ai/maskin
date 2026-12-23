@@ -45,6 +45,7 @@ import {
 	sessionTitleFromPrompt,
 	sessionUsageQuerySchema,
 	sessionUsageResponseSchema,
+	workStartSchema,
 } from '@maskin/shared'
 import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
@@ -117,6 +118,7 @@ import {
 	isConversationParticipant,
 	resolveAskConversationId,
 } from '../services/spawned-sessions'
+import { workStartForSession } from '../services/work-read'
 
 type Env = {
 	Variables: {
@@ -197,8 +199,13 @@ const createSessionRoute = createRoute({
 	},
 	responses: {
 		201: {
-			content: { 'application/json': { schema: sessionResponseSchema } },
-			description: 'Session created',
+			content: {
+				'application/json': {
+					schema: sessionResponseSchema.extend({ work: workStartSchema.nullable().optional() }),
+				},
+			},
+			description:
+				'Session created. work is the record of this start: its id, status, the session it runs in (null when it was queued behind another) and what it was queued behind. Null when no record was written.',
 		},
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -337,7 +344,13 @@ app.openapi(createSessionRoute, (async (c) => {
 		}
 		session = row
 	}
-	const created = serializeSession(session) as z.infer<typeof sessionResponseSchema>
+	// The record of this start: the one startSession just wrote, or, on an idempotency hit that
+	// wrote nothing, the one the existing session carries.
+	const work = handle.work ?? (await workStartForSession(db, handle.sessionId))
+	const created = {
+		...(serializeSession(session) as z.infer<typeof sessionResponseSchema>),
+		work,
+	}
 	// The work still runs when the chain is too deep; the caller is told nothing
 	// will be sent back, so it does not wait for a return that cannot come.
 	if (!link.linked && link.reason === 'hop_cap') {

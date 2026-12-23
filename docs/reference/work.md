@@ -1,7 +1,7 @@
 ---
 title: Work items
 slug: work
-description: The work item primitive: one durable record per agent start, what it holds, how it is written and closed, the shadow and enforce switch, and what is still to come.
+description: The work item primitive: one durable record per agent start, what it holds, how it is written, closed and read, the shadow and enforce switch, and what is still to come.
 last_updated: 2026-12-23
 ---
 
@@ -9,7 +9,7 @@ last_updated: 2026-12-23
 
 A work item is the record of one attempt to do a piece of work: which object, which agent, why it started, what it waits for and how it ended. Before this, a start left only a session row, and a second start on the same work was dropped by a lock that kept no memory of it.
 
-This page covers what is built so far: the record, the way it is written and closed, and the workspace switch. The follow-up queue, the read call (get_work), the shadow report and the owner and loop checks are separate tasks of the same bet and are marked **not built yet** below.
+This page covers what is built so far: the record, the way it is written and closed, the way it is read, and the workspace switch. The follow-up queue, the shadow report and the owner and loop checks are separate tasks of the same bet and are marked **not built yet** below.
 
 ## The switch
 
@@ -67,6 +67,35 @@ Migrations 0202 to 0204, down files under `drizzle/down/`.
 
 The onboarding kickoff (`routes/workspaces.ts`) and the desktop teach session (`routes/desktop-teach.ts`) used to call `createSession` on the session manager directly. They now go through `startSession()` with caller kind `internal` and `start_reason` `internal`, which the admission gate cannot hold or refuse, so onboarding never waits on a daily budget. The guard test (`no-session-start-outside-lifecycle.guard.test.ts`) now matches the banned methods on any receiver, except inside the files that define them.
 
+## Reading it
+
+Three reads, all scoped to the workspace in the `X-Workspace-Id` header, and the two tools behind them:
+
+- `GET /api/work` (tool **list_work**): short rows, most recently changed first. Filters: `object_id`, `assignee_id`, `state`, `before` (the last row's `updated_at`), `limit` (default 25, at most 100). With no `state` and no `object_id` it lists live attempts only, which keeps the page on the live index.
+- `GET /api/work/{id}` (tool **get_work** with `id`): one attempt, its sessions (newest first, at most 10) and the four answers.
+- `GET /api/work/object/{object_id}` (tool **get_work** with `object_id`): the same for an object, read from its live attempt, else its latest finished one. `work_item` is null when the object never had an attempt; the answers still carry its status, owner and next step.
+
+A row is `{ id, object_id, assignee_id, state, cause, attempt, session_id, coalesced_into, updated_at }`, about 300 bytes, null fields left out, no prompt text. `session_id` is the newest session of the attempt.
+
+The four answers:
+
+- `done`: the object's status against the closed statuses of the flows it is in (the flow's own `closed_statuses` for the type, else the shared default for the type), plus the attempt's state. An attempt with no object reads `done` from its own state.
+- `who_has_it`: the attempt's assignee and the object's owner (its driver), with names.
+- `waiting_for`: the attempt's own wait (deferred until, or blocked on an actor, object or attempt, with the reason) and the object's live next step. The next step is the plan, the record is the wait.
+- `last_run`: the newest finished attempt (the attempt itself when it is finished): its state, `last_outcome`, session and finish time.
+
+What counts as an attempt: every item except a coalesced one that never got a session (a start the lock dropped). In shadow a coalesced start still runs, so its item has a session and counts. An item is live when its state is live, or when it is coalesced and its session is still going.
+
+`GET /api/objects/{id}` and `GET /api/objects/{id}/graph` carry `work`: `{ current, last, history_count }`, the live attempt, the latest finished one and how many came before those two. The tool **get_objects** returns it with `include: ["work"]`.
+
+## What a start call returns
+
+`POST /api/sessions` (tool **create_sub_chat**) and `POST /api/actors/{id}/run` return `work`: `{ work_item_id, status, session_id, coalesced_into }`. `session_id` is null when the start was coalesced and made no session of its own; `coalesced_into` names the attempt it was queued behind. `work` is null when no record was written (the switch is off, or a chat or voice start). When the call joined a session that already existed (a live one, a paused one it resumed, an idempotency hit), `work` is that session's record. Today a coalesced start is only reported: the follow-up queue is not built, so it does not run later.
+
+## In the run
+
+A session that carries a work item gets `WORK_ITEM_ID` in its container environment, next to `SESSION_ID`. It is absent for a chat or voice session and when the switch is off.
+
 ## Not built yet
 
-The follow-up queue, `get_work` / `list_work`, the shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; the read call needs it).
+The follow-up queue, the shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; nothing in the read surface needs it).

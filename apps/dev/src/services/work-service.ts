@@ -15,6 +15,7 @@
  */
 import type { Database, Transaction } from '@maskin/db'
 import { type WorkItemOutcome, sessions, workItemClaims, workItems } from '@maskin/db/schema'
+import type { WorkStart } from '@maskin/shared'
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { logger } from '../lib/logger'
 
@@ -74,6 +75,10 @@ export interface WorkEnqueueInput extends WorkItemParams {
 export interface WorkEnqueueResult {
 	workItemId: string
 	attempt: number
+	/** The item's state as written: running, deferred (held at the daily budget) or coalesced. */
+	state: string
+	/** The live item this start shares a claim with, when it was written as coalesced. */
+	coalescedInto: string | null
 	/** Set when the start shares a claim with a live item: in shadow it still runs. */
 	wouldCoalesceInto?: string
 }
@@ -163,14 +168,24 @@ async function enqueueInSavepoint(
 			.where(
 				and(eq(workItems.workspaceId, input.workspaceId), eq(workItems.dedupKey, input.dedupKey)),
 			)
-			.returning({ id: workItems.id, attemptCount: workItems.attemptCount })
+			.returning({
+				id: workItems.id,
+				attemptCount: workItems.attemptCount,
+				state: workItems.state,
+				coalescedInto: workItems.coalescedInto,
+			})
 		if (!existing) throw new Error('work item dedup conflict but no row found')
 		logger.info('work.dedup_replay', {
 			workspaceId: input.workspaceId,
 			workItemId: existing.id,
 			dedupKey: input.dedupKey,
 		})
-		return { workItemId: existing.id, attempt: existing.attemptCount }
+		return {
+			workItemId: existing.id,
+			attempt: existing.attemptCount,
+			state: existing.state,
+			coalescedInto: existing.coalescedInto,
+		}
 	}
 
 	const claimed = await tx
@@ -186,7 +201,12 @@ async function enqueueInSavepoint(
 		.returning({ claimKey: workItemClaims.claimKey })
 
 	if (claimed.length === claimKeys.length) {
-		return { workItemId: created.id, attempt: 1 }
+		return {
+			workItemId: created.id,
+			attempt: 1,
+			state: held ? 'deferred' : 'running',
+			coalescedInto: null,
+		}
 	}
 
 	// A live item already holds one of the claims. Shadow blocks nothing: the start still runs and
@@ -212,28 +232,34 @@ async function enqueueInSavepoint(
 	return {
 		workItemId: created.id,
 		attempt: 1,
+		state: 'coalesced',
+		coalescedInto: holder?.workItemId ?? null,
 		wouldCoalesceInto: holder?.workItemId ?? undefined,
 	}
 }
 
+/** What a start call tells its caller about the record of that start. */
+export type WorkStartInfo = WorkStart
+
 /**
  * A start that the existing lock in createSession dropped: no session row is made, so the item is
- * a coalesced record with no session, pointing at the item of the live session. Never throws.
+ * a coalesced record with no session, pointing at the item of the live session. Returns the item
+ * so the caller can say what its start was queued behind. Never throws.
  */
 export async function recordDroppedStart(
 	tx: Transaction,
 	mode: Exclude<WorkItemsMode, 'off'>,
 	input: WorkEnqueueInput,
 	liveSessionId: string,
-): Promise<void> {
+): Promise<{ workItemId: string; coalescedInto: string | null } | null> {
 	try {
-		await tx.transaction(async (sp) => {
+		return await tx.transaction(async (sp) => {
 			const [live] = await sp
 				.select({ workItemId: sessions.workItemId })
 				.from(sessions)
 				.where(eq(sessions.id, liveSessionId))
 				.limit(1)
-			await sp
+			const [inserted] = await sp
 				.insert(workItems)
 				.values({
 					workspaceId: input.workspaceId,
@@ -252,17 +278,29 @@ export async function recordDroppedStart(
 					closedAt: new Date(),
 				})
 				.onConflictDoNothing({ target: [workItems.workspaceId, workItems.dedupKey] })
+				.returning({ id: workItems.id, coalescedInto: workItems.coalescedInto })
 			logWouldCoalesce(input, live?.workItemId ?? null, 'lock')
+			if (inserted) return { workItemId: inserted.id, coalescedInto: inserted.coalescedInto }
+			// The same start was recorded before: report that item.
+			const [existing] = await sp
+				.select({ id: workItems.id, coalescedInto: workItems.coalescedInto })
+				.from(workItems)
+				.where(
+					and(eq(workItems.workspaceId, input.workspaceId), eq(workItems.dedupKey, input.dedupKey)),
+				)
+				.limit(1)
+			return existing ? { workItemId: existing.id, coalescedInto: existing.coalescedInto } : null
 		})
 	} catch (err) {
 		logger.error('work.enqueue_failed', {
 			workspaceId: input.workspaceId,
 			actorId: input.assigneeActorId,
 			objectId: input.objectId,
-			dedupKey: input.dedupKey,
 			dropped: true,
+			dedupKey: input.dedupKey,
 			error: String(err),
 		})
+		return null
 	}
 }
 

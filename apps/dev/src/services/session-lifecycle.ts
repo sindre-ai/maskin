@@ -45,7 +45,7 @@ import { returnDeferredHelpers, returnToSender } from './helper-return'
 import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
-import { type WorkItemParams, closeWorkItemForSession } from './work-service'
+import { type WorkItemParams, type WorkStartInfo, closeWorkItemForSession } from './work-service'
 
 // ── Types (spec §14.1) ────────────────────────────────────────────────────
 
@@ -130,6 +130,12 @@ export interface StartSessionHandle {
 	 * body) should fetch by sessionId when this is undefined.
 	 */
 	session?: typeof sessions.$inferSelect
+	/**
+	 * What the record of this start says: its id, state, the session it runs in (null when the
+	 * start was coalesced and made none) and the item it was queued behind. Absent when no record
+	 * was written (work items off, a chat or voice start, an idempotency hit).
+	 */
+	work?: WorkStartInfo
 }
 
 export type AwaitOutcome =
@@ -294,7 +300,7 @@ export async function startSession(
 		dependsOnSessionIds: input.dependsOnSessionIds,
 	}
 
-	const session = await sessionManager.createSession(input.workspaceId, params)
+	const { workStart, ...session } = await sessionManager.createSession(input.workspaceId, params)
 
 	// The agent already has a live session on this object, so createSession made no row and returned
 	// that one. It was admitted when it started: no hold, no second admission record, no patch.
@@ -304,6 +310,7 @@ export async function startSession(
 			sessionId: session.id,
 			state: (session.sessionState as SessionLifecycleState) ?? 'queued',
 			createdAt: session.createdAt ?? new Date(),
+			work: workStart,
 		}
 	}
 
@@ -378,6 +385,7 @@ export async function startSession(
 		state: initialState,
 		createdAt: session.createdAt ?? new Date(),
 		session,
+		work: workStart,
 	}
 
 	const awaitMode = input.await ?? 'none'
