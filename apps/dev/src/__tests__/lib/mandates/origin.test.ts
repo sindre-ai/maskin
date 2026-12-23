@@ -54,6 +54,13 @@ describe('originOfNode', () => {
 		expect(originOfNode({ ...base, triggerType: 'reminder' })).toBe('outside')
 	})
 
+	it('does not flag an @mention handoff: it has no trigger, so it takes its starter or its person', () => {
+		// An agent's mention starts a session that records the commenting session as its starter.
+		expect(originOfNode({ ...base, spawnedBySessionId: 'starter-session' })).toBe('agent')
+		// A person's mention has no starter session and a human creator.
+		expect(originOfNode({ ...base, createdByType: 'human' })).toBe('person')
+	})
+
 	it('flags an event trigger with no stored origin as outside', () => {
 		expect(originOfNode({ ...base, triggerType: 'event' })).toBe('outside')
 	})
