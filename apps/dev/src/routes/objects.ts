@@ -73,6 +73,7 @@ import {
 } from '../lib/analytics/knowledge-events'
 import { trackObjectCreated } from '../lib/analytics/object-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
+import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytics/type-rule-events'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
@@ -109,6 +110,14 @@ import {
 import { serialize, serializeArray } from '../lib/serialize'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
 import { moveToTrash } from '../lib/trash'
+import {
+	type TypeRuleViolation,
+	checkTypeRules,
+	typeKeyForEvent,
+	typeRuleRefusal,
+	typeRuleRefusalLine,
+	typeRuleWarnings,
+} from '../lib/type-rules'
 import type { WorkspaceSettings } from '../lib/types'
 import {
 	assertWorkspaceWriterRole,
@@ -672,6 +681,27 @@ function toCount(value: unknown) {
 	return 0
 }
 
+/** Fire type_rule_refused for a refused write. Fire and forget; carries names only. */
+function reportTypeRuleRefusal(
+	violations: TypeRuleViolation[],
+	who: {
+		workspaceId: string
+		actorId: string
+		actorType: string
+		type: string
+		clientSource: string | undefined
+	},
+) {
+	void trackTypeRuleRefused({
+		workspaceId: who.workspaceId,
+		actorId: who.actorId,
+		objectType: typeKeyForEvent(who.type),
+		rules: violations.map((v) => v.rule),
+		actorType: who.actorType,
+		createdVia: resolveTypeRuleCreatedVia(who.clientSource),
+	})
+}
+
 // POST / - Create object
 const createObjectRoute = createRoute({
 	method: 'post',
@@ -773,6 +803,30 @@ app.openapi(createObjectRoute, async (c) => {
 		field: 'status',
 	})
 	if (taskStatusError) return c.json(taskStatusError, 400)
+
+	const ruleViolations = checkTypeRules({
+		type: body.type,
+		settings: settings as Record<string, unknown>,
+		metadata: body.metadata as Record<string, unknown> | undefined,
+		mode: 'create',
+		status: body.status,
+	})
+	if (ruleViolations.length > 0) {
+		reportTypeRuleRefusal(ruleViolations, {
+			workspaceId,
+			actorId,
+			actorType,
+			type: body.type,
+			clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+		})
+		return c.json(typeRuleRefusal(ruleViolations), 400)
+	}
+	// A page that is saved without a field it needs to validate is accepted, with a warning.
+	const typeRuleWarning = typeRuleWarnings({
+		type: body.type,
+		settings: settings as Record<string, unknown>,
+		metadata: body.metadata as Record<string, unknown> | undefined,
+	})
 
 	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
 
@@ -966,7 +1020,13 @@ app.openapi(createObjectRoute, async (c) => {
 		}
 	}
 
-	return c.json(serialize(created) as z.infer<typeof objectResponseSchema>, 201)
+	return c.json(
+		{
+			...serialize(created),
+			...(typeRuleWarning.length > 0 ? { warnings: typeRuleWarning } : {}),
+		} as z.infer<typeof objectResponseSchema>,
+		201,
+	)
 })
 
 // GET / - List objects
@@ -2320,13 +2380,15 @@ app.openapi(updateObjectRoute, async (c) => {
 		)
 	}
 
+	// The workspace row is read once, for the status check and for the type rules.
+	const [updateWorkspace] =
+		body.status || body.metadata !== undefined
+			? await db.select().from(workspaces).where(eq(workspaces.id, existing.workspaceId)).limit(1)
+			: []
+
 	// If status is being updated, validate against workspace settings
 	if (body.status) {
-		const [workspace] = await db
-			.select()
-			.from(workspaces)
-			.where(eq(workspaces.id, existing.workspaceId))
-			.limit(1)
+		const workspace = updateWorkspace
 
 		if (workspace) {
 			const settings = workspace.settings as WorkspaceSettings
@@ -2349,6 +2411,30 @@ app.openapi(updateObjectRoute, async (c) => {
 					400,
 				)
 			}
+		}
+	}
+
+	// Type rules: only the metadata this write sets is checked, and a status is checked only for
+	// the move to a status a field is required for (summary, to validate).
+	if ((body.metadata !== undefined || body.status) && updateWorkspace) {
+		const ruleViolations = checkTypeRules({
+			type: existing.type,
+			settings: updateWorkspace.settings as Record<string, unknown>,
+			metadata: body.metadata as Record<string, unknown> | undefined,
+			mode: 'update',
+			status: body.status,
+			currentStatus: existing.status,
+			currentMetadata: existing.metadata as Record<string, unknown> | null,
+		})
+		if (ruleViolations.length > 0) {
+			reportTypeRuleRefusal(ruleViolations, {
+				workspaceId: existing.workspaceId,
+				actorId,
+				actorType: c.get('actorType'),
+				type: existing.type,
+				clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+			})
+			return c.json(typeRuleRefusal(ruleViolations), 400)
 		}
 	}
 
@@ -3116,7 +3202,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	const existingById = new Map(existingRows.map((row) => [row.id, row]))
 
 	let workspaceSettings: WorkspaceSettings | undefined
-	if (patch.status !== undefined && existingRows.length > 0) {
+	if ((patch.status !== undefined || patch.metadata !== undefined) && existingRows.length > 0) {
 		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
 		workspaceSettings = ws?.settings as WorkspaceSettings | undefined
 	}
@@ -3175,6 +3261,31 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 					ok: false,
 					error: `Invalid status '${patch.status}' for type '${existing.type}'`,
 				})
+				continue
+			}
+		}
+
+		// Type rules: only the metadata this patch sets (and a move to validated) is checked, row by row, so one broken row
+		// does not hold back the others.
+		if (patch.metadata !== undefined || patch.status !== undefined) {
+			const ruleViolations = checkTypeRules({
+				type: existing.type,
+				settings: workspaceSettings as Record<string, unknown> | undefined,
+				metadata: patch.metadata as Record<string, unknown> | undefined,
+				mode: 'update',
+				status: patch.status,
+				currentStatus: existing.status,
+				currentMetadata: existing.metadata as Record<string, unknown> | null,
+			})
+			if (ruleViolations.length > 0) {
+				reportTypeRuleRefusal(ruleViolations, {
+					workspaceId,
+					actorId,
+					actorType: c.get('actorType'),
+					type: existing.type,
+					clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+				})
+				results.push({ id, ok: false, error: typeRuleRefusalLine(ruleViolations) })
 				continue
 			}
 		}
