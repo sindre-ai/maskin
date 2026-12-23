@@ -370,6 +370,9 @@ export async function reconcileWorkItems(db: Database, now: Date = new Date()): 
 		.where(
 			and(
 				inArray(workItems.state, [...LIVE_WORK_STATES]),
+				// A spending-budget block (services/work-budget.ts) has no session by design: it waits
+				// for a person's comment or its reset time, so it is not a stuck item.
+				sql`${workItems.blockedReason} IS DISTINCT FROM 'budget'`,
 				// Give a fresh item time to get its session: the session row is inserted in the
 				// same transaction, so an old live item with no live session is genuinely stuck.
 				sql`${workItems.updatedAt} < ${new Date(now.getTime() - 5 * 60_000).toISOString()}::timestamptz`,

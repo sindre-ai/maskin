@@ -13,6 +13,7 @@ import {
 	BUDGET_SOFT_TOKENS,
 	WORK_BUDGET_HIT_EVENT,
 } from '../../services/work-budget'
+import { reconcileWorkItems } from '../../services/work-service'
 import {
 	ensureWorkspaceMember,
 	insertActor,
@@ -270,6 +271,18 @@ describe('work budget', () => {
 			.from(workItemClaims)
 			.where(eq(workItemClaims.claimKey, claimKey))
 		expect(claims).toHaveLength(0)
+	})
+
+	it('keeps a block when the reconcile job runs on an item with no session', async () => {
+		await setMode('enforce')
+		await attempt(BUDGET_HARD_TOKENS + 1)
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+
+		await reconcileWorkItems(db, new Date(Date.now() + 10 * 60_000))
+
+		const [item] = await blockedItems()
+		expect(item?.state).toBe('blocked')
+		await expect(admit()).rejects.toMatchObject({ refusal: 'budget' })
 	})
 
 	it('opens the next window by itself once the reset time has passed', async () => {
