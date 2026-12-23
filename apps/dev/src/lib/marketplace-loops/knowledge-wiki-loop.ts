@@ -97,6 +97,7 @@ const KNOWLEDGE_WIKI_SETTINGS: LoopSettings = {
 	entryCondition: 'A knowledge page is created, or the twice-weekly digest is due.',
 	closeCondition:
 		'Each pass ends with the digest posted and Wiki Home and Wiki Status refreshed. The flow does not close; it keeps the wiki current.',
+	closedStatuses: { knowledge: ['validated', 'deprecated'] },
 	tags: ['Context'],
 	targets: [
 		{

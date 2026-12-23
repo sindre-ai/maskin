@@ -83,6 +83,19 @@ Whether a member counts as **closed** is resolved per loop: the loop's own
 table in `loops.ts` applies (bet/task/insight). Custom object types have no fallback —
 a loop flowing custom types **must** set `closed_statuses` or its closed counts stay at zero.
 
+`create_loop` and `update_loop` fill in `closed_statuses` for a step type that has no built-in list and no
+entry yet (the default for a type is the workspace's own statuses named done, completed, resolved, closed,
+cancelled, discarded, rejected, won, lost, deprecated or archived). What a caller sends is never
+overwritten. A marketplace template ships its own list for types it brings, in `closedStatuses` of its
+settings. `pnpm loops:lint` fails when a template's event triggers or extensions use a type with no
+close statuses, or when a prompt tells an agent to load a skill the bundle does not ship; the same check
+runs as a unit test.
+
+An object keeps its owner (`driver`) until it is finished. No trigger, cascade or sweep rewrites it. The
+only writers are a person or agent setting it on purpose (update, bulk update, import, the Slack assign
+button) and the clear that runs when the owning agent is removed, which writes a `driver_cleared` event
+with who and why. The guard test `driver-writers.test.ts` lists every writer.
+
 A loop can also close members by a metadata value, without a status change, with
 `metadata.closed_when` (for example `{ "insight": ["loop_stage=live"] }`): a member is closed when
 its status is closed **or** any rule for its type matches. Rules are `field=value` strings (the same
