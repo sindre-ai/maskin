@@ -60,6 +60,7 @@ export type AccessDoor =
 	| 'send'
 	| 'object_write'
 	| 'pilot_check'
+	| 'api_write'
 	| 'access_change'
 
 // ── Tag ──────────────────────────────────────────────────────────────────────

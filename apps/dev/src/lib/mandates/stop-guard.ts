@@ -2,7 +2,7 @@ import type { Database } from '@maskin/db'
 import type { MiddlewareHandler } from 'hono'
 import { createApiError } from '../errors'
 import { logger } from '../logger'
-import { isAgentStopped } from './resolver'
+import { isAgentStopped, recordProtectionStop } from './resolver'
 
 /**
  * The stop, at the API: while an agent (or the whole workspace) is stopped, every write from it is
@@ -55,6 +55,16 @@ export function stopGuard(db: Database): MiddlewareHandler {
 		if (actorType !== 'agent' || !actorId || !workspaceId) return next()
 		try {
 			if (await isAgentStopped(db, workspaceId, actorId)) {
+				await recordProtectionStop(db, {
+					workspaceId,
+					agentId: actorId,
+					sessionId: c.req.header('x-maskin-session-id') ?? null,
+					kind: `api_write:${c.req.method}`,
+					kindLabel: 'writes',
+					outcome: 'refuse',
+					protection: 'stopped',
+					door: 'api_write',
+				})
 				return c.json(createApiError('FORBIDDEN', STOPPED_WRITE_MESSAGE), 403)
 			}
 		} catch (err) {

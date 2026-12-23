@@ -1,5 +1,5 @@
 import type { Database } from '@maskin/db'
-import { sessions, triggers } from '@maskin/db/schema'
+import { actors, sessions, triggers } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { classifyInitiator, loadInitiatorFacts } from './initiator'
 
@@ -93,6 +93,8 @@ export interface OriginNodeFacts {
 	spawnedBySessionId: string | null
 	/** The initiator the existing records give (person, routine, agent, unknown). */
 	initiator: ReturnType<typeof classifyInitiator>
+	/** The type of the actor that created the session row, when no trigger or starter did. */
+	createdByType?: string | null
 }
 
 /**
@@ -108,7 +110,7 @@ export function originOfNode(node: OriginNodeFacts): OriginKind {
 		return SCHEDULE_TRIGGER_TYPES.has(node.triggerType) ? 'schedule' : 'outside'
 	}
 	if (node.spawnedBySessionId) return 'agent'
-	if (node.initiator === 'person') return 'person'
+	if (node.initiator === 'person' || node.createdByType === 'human') return 'person'
 	if (node.initiator === 'routine') return 'schedule'
 	return 'unknown'
 }
@@ -143,6 +145,7 @@ export async function resolveSessionOrigin(
 				config: sessions.config,
 				triggerId: sessions.triggerId,
 				spawnedBySessionId: sessions.spawnedBySessionId,
+				createdBy: sessions.createdBy,
 			})
 			.from(sessions)
 			.where(eq(sessions.id, current))
@@ -163,11 +166,22 @@ export async function resolveSessionOrigin(
 			triggerType = trigger?.type ?? 'unknown'
 		}
 		const facts = await loadInitiatorFacts(db, current)
+		// A person who started a session by hand (no trigger, no starter) made the row themselves.
+		let createdByType: string | null = null
+		if (!row.triggerId && !row.spawnedBySessionId && row.createdBy) {
+			const [creator] = await db
+				.select({ type: actors.type })
+				.from(actors)
+				.where(eq(actors.id, row.createdBy))
+				.limit(1)
+			createdByType = creator?.type ?? null
+		}
 		const kind = originOfNode({
 			config: row.config,
 			triggerType,
 			spawnedBySessionId: row.spawnedBySessionId,
 			initiator: facts ? classifyInitiator(facts) : 'unknown',
+			createdByType,
 		})
 		first ??= { kind, starter: row.spawnedBySessionId }
 		if (isOutsideKind(kind)) {
