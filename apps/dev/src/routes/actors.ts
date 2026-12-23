@@ -40,11 +40,13 @@ import {
 	type AgentState,
 	PLATFORM_MCP_PRESET,
 	WORKSPACE_COACH_DEFAULT,
+	type WorkStart,
 	createActorSchema,
 	normalizeActorInitials,
 	normalizeStarterPrompts,
 	normalizeTags,
 	updateActorSchema,
+	workStartSchema,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, count, countDistinct, desc, eq, inArray, or, sql } from 'drizzle-orm'
@@ -105,6 +107,7 @@ import { stopSessionsForActors } from '../services/session-cleanup'
 import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
 import { syncSupportChatMembersQuietly } from '../services/support-relay'
+import { workStartForSession } from '../services/work-read'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 import {
 	createWorkspaceDesktopService,
@@ -2457,8 +2460,13 @@ const runAgentRoute = createRoute({
 	},
 	responses: {
 		200: {
-			content: { 'application/json': { schema: actorResponseSchema } },
-			description: 'Agent running',
+			content: {
+				'application/json': {
+					schema: actorResponseSchema.extend({ work: workStartSchema.nullable().optional() }),
+				},
+			},
+			description:
+				'Agent running. work is the record of the session this call started or joined: its id, status, the session and what it was queued behind. Null when no record was written.',
 		},
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -2514,6 +2522,10 @@ app.openapi(runAgentRoute, (async (c) => {
 		.orderBy(desc(sessions.createdAt))
 		.limit(1)
 
+	// The session this call ended up on, and the record of a start it made itself.
+	let workSessionId: string | null = liveSession?.id ?? null
+	let fresh: WorkStart | null = null
+
 	if (!liveSession) {
 		// Prefer resuming the most recent paused session over creating a new one,
 		// so users don't lose context that was snapshotted on Pause.
@@ -2533,8 +2545,9 @@ app.openapi(runAgentRoute, (async (c) => {
 		try {
 			if (pausedSession) {
 				await sessionManager.resumeSession(pausedSession.id)
+				workSessionId = pausedSession.id
 			} else {
-				await startSession({
+				const handle = await startSession({
 					workspaceId,
 					actorId: id,
 					callerKind: 'rest',
@@ -2544,6 +2557,9 @@ app.openapi(runAgentRoute, (async (c) => {
 					initiatedFromObjectId: null,
 					await: 'none',
 				})
+				// A start that was queued behind another carries its own record and no session.
+				fresh = handle.work ?? null
+				workSessionId = handle.sessionId
 			}
 		} catch (err) {
 			// A plan-cap rejection is not a bad request — flattening it to a 400
@@ -2582,13 +2598,15 @@ app.openapi(runAgentRoute, (async (c) => {
 	})
 
 	const tools = await redactActorToolsForCaller(db, actorId, id, updated.tools)
-	return c.json(
-		serialize({
+	const work = fresh ?? (workSessionId ? await workStartForSession(db, workSessionId) : null)
+	return c.json({
+		...(serialize({
 			...updated,
 			tools,
 			llm_config: maskLlmConfigSecrets(updated.llm_config),
-		}) as z.infer<typeof actorResponseSchema>,
-	)
+		}) as z.infer<typeof actorResponseSchema>),
+		work,
+	})
 }) as RouteHandler<typeof runAgentRoute, Env>)
 
 // POST /:id/enable - Lift a person's pause without starting anything
