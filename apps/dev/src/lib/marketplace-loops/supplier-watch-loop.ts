@@ -95,6 +95,7 @@ const SUPPLIER_WATCH_LOOP_SETTINGS: LoopSettings = {
 		'A supplier and a product are on file, and a source is on the watch list or a supplier email about a product arrives.',
 	closeCondition:
 		'A finding is done once the user has seen it and marked it acted on, dismissed or no change. The flow itself is a continuous watch.',
+	closedStatuses: { product: ['end_of_life', 'archived'] },
 	tags: ['Operations'],
 	checklist: SUPPLIER_WATCH_CHECKLIST,
 	extensions: [SUPPLIER_WATCH_PRODUCTS_EXTENSION],

@@ -14,7 +14,8 @@
 		"test": "vitest",
 		"test:integration": "vitest run --config vitest.integration.config.ts",
 		"type-check": "NODE_OPTIONS=--max-old-space-size=4096 tsc --noEmit",
-		"lint:terminal-status": "bash ../../scripts/guard-terminal-status.sh"
+		"lint:terminal-status": "bash ../../scripts/guard-terminal-status.sh",
+		"loops:lint": "tsx scripts/loops-lint.ts"
 	},
 	"dependencies": {
 		"@hono/node-server": "^1.19.13",
