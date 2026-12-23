@@ -5,8 +5,8 @@
  * needs Full.
  *
  * - Read: tools that only look. The 14 an agent was already allowed to call, plus the other reads
- *   on Dinero's live list (get_report, the PDFs, get_invoice, the state of account, products, the
- *   inbox address) and the read tools the gateway answers itself (list_posted_entries in
+ *   on Dinero's live list (get_report, the PDFs, get_invoice, get_finance_voucher, the invoice and
+ *   trade offer lists, the state of account, products, the inbox address) and the read tools the gateway answers itself (list_posted_entries in
  *   ./bridge.ts, get_vat_report in ./vat-check-tool.ts).
  * - Draft: tools that save something a person then looks at in Dinero. CreatePurchaseVoucher has
  *   no argument that books. upload_file puts a receipt in the archive, which does not touch the
@@ -45,6 +45,11 @@ export const DINERO_READ_TOOLS: readonly string[] = [
 	'list_products',
 	'get_state_of_account',
 	'get_state_of_account_pdf',
+	// Read-backs of a booking and the lists around it (live tool list, 23 Dec 2026).
+	'get_finance_voucher',
+	'get_sales_credit_note',
+	'list_invoices',
+	'list_tradeoffers',
 	// Answered by our own gateway, never sent to Dinero.
 	'list_posted_entries',
 	'get_vat_report',
