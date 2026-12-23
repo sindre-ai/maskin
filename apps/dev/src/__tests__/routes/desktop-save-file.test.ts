@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi'
 import { describe, expect, it, vi } from 'vitest'
 
 import desktopRoutes from '../../routes/desktop'
+import { DesktopUnavailableError } from '../../services/workspace-desktop'
 
 const WS = '11111111-1111-4111-8111-111111111111'
 const ACTOR = 'test-actor-id'
@@ -270,5 +271,22 @@ describe('POST /api/desktop/save-file', () => {
 		const { app } = build({ control: vi.fn(async () => sent()) })
 
 		for (let i = 0; i < 25; i++) expect((await save(app, { path: '~/a.mp4' })).status).toBe(201)
+	})
+
+	it('says why when the host refused to start the computer, and deletes the stored object', async () => {
+		const { app, del, inserts } = build({
+			control: vi.fn(async () => {
+				throw new DesktopUnavailableError(
+					'The server hosting this computer is low on disk, so the computer cannot start.',
+				)
+			}),
+		})
+
+		const res = await save(app, { path: '~/a.mp4' })
+
+		expect(res.status).toBe(503)
+		expect(await res.text()).toContain('low on disk')
+		expect(del).toHaveBeenCalledTimes(1)
+		expect(inserts).toHaveLength(0)
 	})
 })

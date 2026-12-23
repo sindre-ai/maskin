@@ -827,6 +827,10 @@ async function putFile(c: Ctx, input: { fileId: string; folder: string }) {
 			timeout_s: 120,
 		})
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			reportFileMoved(gated, 'to_computer', 'unreachable', file.sizeBytes)
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop put-file failed', { workspaceId, agentId, error: String(err) })
 		reportFileMoved(gated, 'to_computer', 'unreachable', file.sizeBytes)
 		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
@@ -1047,6 +1051,9 @@ async function runSettingsCommand(
 			timeout_s: SETTINGS_COMMAND_TIMEOUT_S,
 		})
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error(`desktop ${what} failed`, { ...scope, error: String(err) })
 		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
 	}
@@ -1348,7 +1355,7 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 	const failed = async (
 		outcome: string,
 		size: number | null,
-		status: 500 | 502,
+		status: 500 | 502 | 503,
 		message: string,
 	) => {
 		await discard()
@@ -1364,6 +1371,9 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 			timeout_s: 120,
 		})
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return failed('unreachable', null, 503, err.message)
+		}
 		logger.error('desktop save-file failed', { workspaceId, agentId, error: String(err) })
 		return failed('unreachable', null, 502, 'Desktop could not be reached')
 	}
