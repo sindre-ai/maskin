@@ -299,6 +299,7 @@ export interface WorkItemClose {
  * Closes the item of a session that has just reached a terminal status, inside the same
  * transaction. Call it only when the compare-and-set on the status won, and never for a pause
  * (a paused session may resume). An item that another live session still carries stays open.
+ * Returns true when this call closed the item, false when it stayed open or the close failed.
  * Never throws.
  */
 export async function closeWorkItemForSession(
@@ -306,9 +307,9 @@ export async function closeWorkItemForSession(
 	sessionId: string,
 	workItemId: string,
 	close: WorkItemClose,
-): Promise<void> {
+): Promise<boolean> {
 	try {
-		await tx.transaction(async (sp) => {
+		return await tx.transaction(async (sp) => {
 			const [other] = await sp
 				.select({ id: sessions.id })
 				.from(sessions)
@@ -320,7 +321,7 @@ export async function closeWorkItemForSession(
 					),
 				)
 				.limit(1)
-			if (other) return
+			if (other) return false
 			const outcome: WorkItemOutcome = {
 				status: close.status,
 				reason_code: close.reasonCode ?? null,
@@ -339,9 +340,11 @@ export async function closeWorkItemForSession(
 				})
 				.where(and(eq(workItems.id, workItemId), inArray(workItems.state, [...LIVE_WORK_STATES])))
 			await sp.delete(workItemClaims).where(eq(workItemClaims.workItemId, workItemId))
+			return true
 		})
 	} catch (err) {
 		logger.error('work.close_failed', { sessionId, workItemId, error: String(err) })
+		return false
 	}
 }
 

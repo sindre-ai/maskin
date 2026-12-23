@@ -47,6 +47,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 	'list_workspaces',
 	'post_conversation_message',
 	'query_data',
+	'report_work',
 	'search_objects',
 	'update_notification',
 	'update_objects',

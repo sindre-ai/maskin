@@ -18,6 +18,7 @@ import {
 	notificationActionSchema,
 	notificationOptionSchema,
 	recordGoAheadShape,
+	reportWorkSchema,
 	scheduleNextStepSchema,
 	sessionModelField,
 	setNextStepSchema,
@@ -639,6 +640,14 @@ export const tools = {
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
 			...scheduleNextStepSchema.shape,
+		}),
+	},
+	report_work: {
+		description:
+			'Say what you have done and what is left on your current run, as you go and once more at the end. Every field is optional and a later call changes only what it sends: done and left (a few plain sentences), branch, files (paths you changed) and self_report (done, continue or blocked: your own verdict). An independent check judges the run from facts first, so claiming done changes nothing unless the work shows it. No keys or secrets. Only from inside a run; stores nothing, and does not fail, when the run has no work record.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			...reportWorkSchema.shape,
 		}),
 	},
 	record_go_ahead: {

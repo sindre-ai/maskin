@@ -2442,6 +2442,9 @@ export const workItems = pgTable(
 		blockedReason: text('blocked_reason'),
 		blockedQuestion: text('blocked_question'),
 		lastOutcome: jsonb('last_outcome').$type<WorkItemOutcome>(),
+		// What the running agent said it did and what is left (report_work). Survives the close, so
+		// a retry can read it. Added in migration 0208.
+		progress: jsonb('progress').$type<WorkItemProgress>(),
 		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
 		closedAt: timestamp('closed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2497,6 +2500,25 @@ export interface WorkItemOutcome {
 	summary: string | null
 	produced_object_ids?: string[]
 	reported_by: 'platform' | 'agent'
+	// The independent verdict on the attempt (bet Judge and budget per attempt). One per item: a
+	// second write updates these fields, it never adds a second verdict.
+	judge_label?: 'done' | 'continue' | 'blocked' | 'failed'
+	// What the agent said about itself through report_work, null when it never called it.
+	self_report?: 'done' | 'continue' | 'blocked' | null
+	// A short code saying why the judge chose the label (facts agree, model decided, and so on).
+	judge_reason?: string
+	// 'facts' when the cheap check settled it, 'model' when the classifier decided.
+	judge_source?: 'facts' | 'model'
+}
+
+/** The progress note an agent writes with report_work: capped text, ids and names only. */
+export interface WorkItemProgress {
+	done: string | null
+	left: string | null
+	branch: string | null
+	files: string[]
+	self_report: 'done' | 'continue' | 'blocked' | null
+	updated_at: string
 }
 
 // ── Files ─────────────────────────────────────────────────────────────────

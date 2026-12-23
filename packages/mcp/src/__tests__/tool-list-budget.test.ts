@@ -62,7 +62,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // read was taken; the test passes at this number when run on the merged head.
 // Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
-const TOOL_LIST_BUDGET = 224_600
+// Raised 23 Dec 2026 for the report_work tool: 1,509 characters measured for its listing (name, title,
+// description, input schema, annotations), so 1,600 more than the 224,600 before it.
+const TOOL_LIST_BUDGET = 226_200
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

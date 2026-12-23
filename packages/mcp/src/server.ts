@@ -5007,6 +5007,26 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'report_work',
+		{
+			description: tools.report_work.description,
+			inputSchema: tools.report_work.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const { workspace_id, ...body } = args
+			const result = await apiCall(config, 'POST', '/api/work/report', body, {
+				workspaceId: workspace_id,
+			})
+			return {
+				_meta: meta('report_work', config, workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'record_go_ahead',
 		{
 			description: tools.record_go_ahead.description,

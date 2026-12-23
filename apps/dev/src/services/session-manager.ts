@@ -248,6 +248,7 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
+import { REPORT_WORK_BLOCK } from '../lib/report-work-rule'
 import { withRunTiming } from '../lib/run-timing'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
@@ -313,6 +314,7 @@ import {
 	sumAssistantUsage,
 	sumUncountedResultUsage,
 } from './usage-parser'
+import { readWorkJudgeMode } from './work-judge'
 import {
 	type WorkEnqueueInput,
 	type WorkItemParams,
@@ -3278,6 +3280,9 @@ export class SessionManager extends EventEmitter {
 		})
 		const missingToolBlock = personReachable ? MISSING_TOOL_BLOCK : ''
 		const handoffBlock = sessionConfig.conversation ? HANDOFF_PROOF_BLOCK : ''
+		// A run on a work item is judged when it ends (work judge on): tell it to keep its progress
+		// note, the one fact the judge has about what the agent thinks it did.
+		const reportWorkBlock = (await this.workJudgeOn(session)) ? REPORT_WORK_BLOCK : ''
 		// Last in the prompt on purpose: an agent's own persona often says to ask "one follow-up"
 		// in its reply, and the later instruction is the one that is followed.
 		const askWithButtonsRule =
@@ -3286,7 +3291,7 @@ export class SessionManager extends EventEmitter {
 				: ''
 		const resolvedSystemPrompt = `${identityPreamble}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
 
-${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
+${accessPreamble}${missingToolBlock}${handoffBlock}${reportWorkBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
 
 		// Committer identity for anything the agent commits. agent-run.sh falls
 		// back to a generic `Maskin Agent <agent@maskin.io>` when these are
@@ -4620,6 +4625,21 @@ ${cont.continues_prompt}
 	 * characters is skipped, and so is a later credential whose name an earlier one
 	 * already took (oldest wins), each with a warning that carries no value.
 	 */
+	/** True when this run carries a work item and its workspace has the work judge on. Best effort. */
+	private async workJudgeOn(session: typeof sessions.$inferSelect): Promise<boolean> {
+		if (!session.workItemId) return false
+		try {
+			const [ws] = await this.db
+				.select({ settings: workspaces.settings })
+				.from(workspaces)
+				.where(eq(workspaces.id, session.workspaceId))
+				.limit(1)
+			return readWorkJudgeMode(ws?.settings) !== 'off'
+		} catch {
+			return false
+		}
+	}
+
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,

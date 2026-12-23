@@ -577,15 +577,21 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		body.settings !== undefined &&
 		'work_items_mode' in body.settings &&
 		body.settings.work_items_mode !== existingSettings.work_items_mode
+	// The work judge decides whether ended runs are judged, and later whether they continue by
+	// themselves and spend money, so it is an admin call too.
+	const changesWorkJudge =
+		body.settings !== undefined &&
+		'work_judge' in body.settings &&
+		body.settings.work_judge !== existingSettings.work_judge
 	const callerIsHumanAdminOrOwner = await isWorkspaceHumanAdminOrOwner(db, actorId, id)
 	if (
-		(changesName || changesLlm || changesAgentBudget || changesWorkItemsMode) &&
+		(changesName || changesLlm || changesAgentBudget || changesWorkItemsMode || changesWorkJudge) &&
 		!callerIsHumanAdminOrOwner
 	) {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				'Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget or the work items mode',
+				'Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget, the work items mode or the work judge',
 			),
 			403,
 		)
