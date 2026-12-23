@@ -73,6 +73,8 @@ const READS_OUTSIDE_READ_TOOL_NAMES = [
 	'get_chat_activity',
 	'list_notifications',
 	'get_daily_digest',
+	'list_work',
+	'get_work',
 	'list_keychain_credentials',
 	'desktop_list_ports',
 	'desktop_settings',

@@ -218,22 +218,23 @@ async function enqueueInSavepoint(
 
 /**
  * A start that the existing lock in createSession dropped: no session row is made, so the item is
- * a coalesced record with no session, pointing at the item of the live session. Never throws.
+ * a coalesced record with no session, pointing at the item of the live session. Returns the new
+ * record's id and what it points at, so the start call can report them. Never throws.
  */
 export async function recordDroppedStart(
 	tx: Transaction,
 	mode: Exclude<WorkItemsMode, 'off'>,
 	input: WorkEnqueueInput,
 	liveSessionId: string,
-): Promise<void> {
+): Promise<{ workItemId: string | null; coalescedInto: string | null }> {
 	try {
-		await tx.transaction(async (sp) => {
+		return await tx.transaction(async (sp) => {
 			const [live] = await sp
 				.select({ workItemId: sessions.workItemId })
 				.from(sessions)
 				.where(eq(sessions.id, liveSessionId))
 				.limit(1)
-			await sp
+			const [dropped] = await sp
 				.insert(workItems)
 				.values({
 					workspaceId: input.workspaceId,
@@ -252,7 +253,9 @@ export async function recordDroppedStart(
 					closedAt: new Date(),
 				})
 				.onConflictDoNothing({ target: [workItems.workspaceId, workItems.dedupKey] })
+				.returning({ id: workItems.id })
 			logWouldCoalesce(input, live?.workItemId ?? null, 'lock')
+			return { workItemId: dropped?.id ?? null, coalescedInto: live?.workItemId ?? null }
 		})
 	} catch (err) {
 		logger.error('work.enqueue_failed', {
@@ -263,6 +266,7 @@ export async function recordDroppedStart(
 			dropped: true,
 			error: String(err),
 		})
+		return { workItemId: null, coalescedInto: null }
 	}
 }
 
