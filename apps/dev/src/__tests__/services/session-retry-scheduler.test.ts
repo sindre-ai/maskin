@@ -18,6 +18,12 @@ vi.mock('../../services/session-lifecycle', () => ({
 	})),
 }))
 
+vi.mock('../../services/retry-prompt', () => ({
+	planRetry: vi.fn(async (_db: unknown, input: { actionPrompt: string }) => ({
+		actionPrompt: input.actionPrompt,
+	})),
+}))
+
 vi.mock('../../services/run-death-alerts', () => ({
 	alertOwnersOncePerDay: vi.fn(async () => true),
 }))
@@ -32,6 +38,7 @@ vi.mock('../../lib/logger', () => ({
 }))
 
 import { logger } from '../../lib/logger'
+import { planRetry } from '../../services/retry-prompt'
 import { alertOwnersOncePerDay } from '../../services/run-death-alerts'
 import { BACKOFF_BASE_MS, SessionNotAdmittedError } from '../../services/self-start-limits'
 import { startSession } from '../../services/session-lifecycle'
@@ -109,6 +116,44 @@ function fakeDb(dueRows: Array<Record<string, unknown>>) {
 describe('SessionRetryScheduler', () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
+	})
+
+	it('starts the retry with the prompt built from the failure and the note', async () => {
+		vi.mocked(planRetry).mockResolvedValueOnce({
+			actionPrompt: 'FAILURE BLOCK\n\ndo the thing',
+			retryOfWorkItemId: 'item-1',
+		})
+		const { db } = fakeDb([
+			buildDueRow({
+				result: { failure_reason: { reason_code: 'timeout', human_message: 'Too slow.' } },
+			}),
+		])
+		await new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv).tick(NOW)
+
+		expect(planRetry).toHaveBeenCalledWith(
+			db,
+			expect.objectContaining({
+				sessionId: 'session-00000000-0000-0000-0000-000000000001',
+				actionPrompt: 'do the thing',
+				failure: { reasonCode: 'timeout', reasonLine: 'Too slow.' },
+			}),
+		)
+		expect(vi.mocked(startSession).mock.calls[0][0].actionPrompt).toBe(
+			'FAILURE BLOCK\n\ndo the thing',
+		)
+		// The retry runs on the claim the failed attempt held, and still restores the snapshot.
+		expect(vi.mocked(startSession).mock.calls[0][0].retryOfWorkItemId).toBe('item-1')
+		expect(vi.mocked(startSession).mock.calls[0][0].parentSessionId).toBe(
+			'session-00000000-0000-0000-0000-000000000001',
+		)
+	})
+
+	it('still retries with the old prompt when building the failure block throws', async () => {
+		vi.mocked(planRetry).mockRejectedValueOnce(new Error('db down'))
+		const { db } = fakeDb([buildDueRow()])
+		await new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv).tick(NOW)
+
+		expect(vi.mocked(startSession).mock.calls[0][0].actionPrompt).toBe('do the thing')
 	})
 
 	it('fires startSession with the retry-of + attemptNumber+1', async () => {

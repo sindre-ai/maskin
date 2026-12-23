@@ -99,6 +99,8 @@ export interface StartSessionInput {
 	spawnedByMessageId?: number
 	dependsOnSessionIds?: string[]
 	retryOf?: string
+	/** The work item the failed session carried, so the retry runs on the same claim (enforce only). */
+	retryOfWorkItemId?: string
 	attemptNumber?: number
 	await?: AwaitMode
 	awaitTimeoutMs?: number
@@ -447,6 +449,7 @@ function workItemParamsFor(input: StartSessionInput, reason: string): WorkItemPa
 		sourceEventId: input.sourceEventId,
 		sourceCommentEventId: input.sourceCommentEventId,
 		parentSessionId: input.parentSessionId,
+		retryOfWorkItemId: input.retryOfWorkItemId,
 	}
 }
 

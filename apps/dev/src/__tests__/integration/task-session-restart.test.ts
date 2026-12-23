@@ -27,6 +27,7 @@ const { startSessionMock } = vi.hoisted(() => ({
 	startSessionMock: vi.fn(
 		async (_input: {
 			config?: Record<string, unknown>
+			actionPrompt?: string
 			initiatedFromObjectId: string | null
 			parentSessionId?: string
 			triggerId?: string
@@ -56,7 +57,8 @@ describe('TaskSessionRestarter', () => {
 	beforeEach(async () => {
 		startSessionMock.mockClear()
 		actorId = getTestActorId()
-		workspaceId = (await insertWorkspace(db, actorId)).id
+		// The failure block goes in front of a restart only with work_judge at enforce.
+		workspaceId = (await insertWorkspace(db, actorId, { settings: { work_judge: 'enforce' } })).id
 		const developer = await insertActor(db, { type: 'agent', name: DEVELOPER_NAME })
 		developerId = developer.id
 		const cto = await insertActor(db, { type: 'agent', name: 'CTO' })
@@ -119,6 +121,10 @@ describe('TaskSessionRestarter', () => {
 		expect(call.initiatedFromObjectId).toBe(task.id)
 		expect(call.parentSessionId).toBe(ended.id)
 		expect(call.config?.task_restart).toMatchObject({ of_session_id: ended.id, attempt: 1 })
+		// The restart carries what ended the earlier run, in front of the restart prompt.
+		expect(call.actionPrompt).toContain('the attempt before this one did not finish')
+		expect(call.actionPrompt).toContain('What went wrong (ended_early)')
+		expect(call.actionPrompt).toContain('ended early while the task is still in progress')
 
 		// The next tick sees a live session newer than the ended one, so it does not start another.
 		await sweep()

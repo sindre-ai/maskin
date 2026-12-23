@@ -1338,6 +1338,8 @@ export const api = {
 			}),
 		stop: (id: string, workspaceId: string) =>
 			request<SessionResponse>(`/sessions/${id}/stop`, { method: 'POST', workspaceId }),
+		restart: (id: string, workspaceId: string) =>
+			request<SessionResponse>(`/sessions/${id}/restart`, { method: 'POST', workspaceId }),
 		pause: (id: string, workspaceId: string) =>
 			request<SessionResponse>(`/sessions/${id}/pause`, { method: 'POST', workspaceId }),
 		resume: (id: string, workspaceId: string) =>

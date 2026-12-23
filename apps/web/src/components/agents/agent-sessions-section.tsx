@@ -9,8 +9,8 @@ import type { ConversationThread } from '@/hooks/use-conversation-threads'
 import { useDuration } from '@/hooks/use-duration'
 import {
 	useActorSessions,
-	useCreateSession,
 	usePauseSession,
+	useRestartSession,
 	useResumeSession,
 	useStopSession,
 } from '@/hooks/use-sessions'
@@ -389,7 +389,7 @@ function SessionCard({
 	const active = isActive(state)
 	const { workspaceId } = useWorkspace()
 
-	const createSession = useCreateSession(workspaceId)
+	const restartSession = useRestartSession(workspaceId)
 	const pauseSession = usePauseSession(workspaceId)
 	const resumeSession = useResumeSession(workspaceId)
 	const stopSession = useStopSession(workspaceId)
@@ -398,9 +398,9 @@ function SessionCard({
 
 	const name = title
 
-	// A running row offers Stop (v3 screenshot 21), not Restart. Restart is on paused / waiting rows; a failed or stopped run can be run again too. There is no
-	// restart endpoint — a restart is a fresh run of the same prompt, which is
-	// exactly what `useCreateSession` does. It carries the trigger too, so the new
+	// A running row offers Stop (v3 screenshot 21), not Restart. Restart is on paused / waiting rows; a failed or stopped run can be run again too. A
+	// restart is a fresh run of the same prompt, started by the server with what ended the
+	// earlier run and its progress note in front. It carries the trigger too, so the new
 	// run keeps the trigger's name as its title.
 	const prompt = session.actionPrompt?.trim() ?? ''
 	// A run on an agent server cannot be paused (snapshots are local-only), so a live one offers
@@ -415,19 +415,12 @@ function SessionCard({
 			state === 'stopped')
 
 	const handleRestart = () =>
-		createSession.mutate(
-			{
-				actor_id: agent.id,
-				action_prompt: prompt,
-				...(session.triggerId ? { trigger_id: session.triggerId } : {}),
+		restartSession.mutate(session.id, {
+			onSuccess: () => toast.success('Session restarted'),
+			onError: (err) => {
+				if (!isViewerRefusal(err)) toast.error(`Couldn't restart this session for ${agent.name}`)
 			},
-			{
-				onSuccess: () => toast.success('Session restarted'),
-				onError: (err) => {
-					if (!isViewerRefusal(err)) toast.error(`Couldn't restart this session for ${agent.name}`)
-				},
-			},
-		)
+		})
 
 	// Mockup 2443's `s.b1`. The backend refuses anything but an exactly-running
 	// session for pause, and a paused session needs a snapshot to restore from —
@@ -493,15 +486,15 @@ function SessionCard({
 				variant="outline"
 				className="h-7 rounded-full px-3 text-xs font-semibold"
 				onClick={handleRestart}
-				disabled={createSession.isPending || !canWrite}
+				disabled={restartSession.isPending || !canWrite}
 			>
 				<RotateCcw size={12} aria-hidden />
 				<span className="sr-only md:not-sr-only">
 					{runsOnAgentServer
-						? createSession.isPending
+						? restartSession.isPending
 							? 'Restarting…'
 							: 'Restart'
-						: createSession.isPending
+						: restartSession.isPending
 							? 'Retrying…'
 							: 'Retry'}
 				</span>

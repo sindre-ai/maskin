@@ -12,6 +12,69 @@ const buildOwnSession = (overrides?: Record<string, unknown>) =>
 	buildSession({ workspaceId: wsId, createdBy: 'test-actor-id', ...overrides })
 
 describe('Sessions Routes', () => {
+	describe('POST /api/sessions/:id/restart', () => {
+		it('returns 404 when the session is not in the workspace', async () => {
+			const { app, mockResults } = createSessionTestApp(sessionsRoutes, '/api/sessions')
+			mockResults.selectQueue = [[]]
+
+			const res = await app.request(
+				jsonRequest('POST', `/api/sessions/${randomUUID()}/restart`, undefined, {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(404)
+		})
+
+		it('returns 400 when the session has no prompt to run again', async () => {
+			const { app, sessionManager, mockResults } = createSessionTestApp(
+				sessionsRoutes,
+				'/api/sessions',
+			)
+			const session = buildOwnSession({ actionPrompt: '   ' })
+			mockResults.selectQueue = [[session]]
+
+			const res = await app.request(
+				jsonRequest('POST', `/api/sessions/${session.id}/restart`, undefined, {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(400)
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+		})
+
+		it('starts a new session for the same agent and trigger with the same prompt when work_judge is off', async () => {
+			const { app, sessionManager, mockResults } = createSessionTestApp(
+				sessionsRoutes,
+				'/api/sessions',
+			)
+			const session = buildOwnSession({
+				status: 'failed',
+				actionPrompt: 'Sweep the backlog',
+				triggerId: randomUUID(),
+			})
+			const started = buildSession({ workspaceId: wsId, actorId: session.actorId })
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue(started)
+			// The session itself, the workspace settings (work_judge off, so the prompt stays as it was), then startSession()'s membership check.
+			mockResults.selectQueue = [[session], [], [{ id: session.actorId }]]
+
+			const res = await app.request(
+				jsonRequest('POST', `/api/sessions/${session.id}/restart`, undefined, {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(201)
+			const args = (sessionManager.createSession as ReturnType<typeof vi.fn>).mock.calls[0]
+			expect(args?.[1]).toMatchObject({
+				actorId: session.actorId,
+				actionPrompt: 'Sweep the backlog',
+				triggerId: session.triggerId,
+			})
+		})
+	})
+
 	describe('POST /api/sessions', () => {
 		it('creates a session and returns 201', async () => {
 			const session = buildSession({ workspaceId: wsId })
