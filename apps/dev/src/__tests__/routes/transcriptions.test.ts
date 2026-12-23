@@ -4,16 +4,24 @@ import { ViewerReadOnlyError } from '../../lib/workspace-auth'
 import { jsonRequest } from '../helpers'
 import { createTestContext, withTestEnv } from '../setup'
 
+vi.mock('../../lib/analytics/eu-only-events', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/analytics/eu-only-events')>()),
+	trackEuOnlyCallRefused: vi.fn(),
+}))
+
 const { default: transcriptionsRoutes } = await import('../../routes/transcriptions')
+const { trackEuOnlyCallRefused } = await import('../../lib/analytics/eu-only-events')
+const { EU_ONLY_AUDIO_MESSAGE } = await import('../../lib/eu-only-llm')
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
 
 // authMiddleware puts the caller's role on the context when X-Workspace-Id is
 // sent; the test app stands in for that with an X-Test-Role header, and sends
 // X-Workspace-Id too because the route reads it for the spend event.
-function post(body: unknown, role: string | null = 'member') {
+function post(body: unknown, role: string | null = 'member', workspaceSettings?: unknown) {
 	const app = new OpenAPIHono()
-	const { db } = createTestContext()
+	const { db, mockResults } = createTestContext()
+	if (workspaceSettings) mockResults.select = [{ settings: workspaceSettings }]
 	withTestEnv(app as never, db)
 	app.use('*', async (c, next) => {
 		const testRole = c.req.header('X-Test-Role')
@@ -35,6 +43,7 @@ function post(body: unknown, role: string | null = 'member') {
 }
 
 beforeEach(() => {
+	vi.mocked(trackEuOnlyCallRefused).mockClear()
 	vi.stubEnv('MASKIN_FALLBACK_OPENROUTER_KEY', 'test-key')
 	vi.stubEnv('MASKIN_TRANSCRIPTION_MODEL', '')
 })
@@ -149,5 +158,47 @@ describe('POST /api/transcriptions', () => {
 		)
 		const res = await post({ audio: 'QUJD' })
 		expect(res.status).toBe(429)
+	})
+
+	describe('EU-only workspace', () => {
+		const euOnlySettings = {
+			custom_llm: {
+				enabled: true,
+				eu_only: true,
+				api_key: 'sealed',
+				model: 'eu.anthropic.claude-sonnet-4-5',
+			},
+		}
+
+		it('refuses dictation with a plain message and never calls OpenRouter, even with every key set', async () => {
+			vi.stubEnv('MASKIN_FALLBACK_OPENROUTER_KEY', 'test-key')
+			vi.stubEnv('MASKIN_TRANSCRIPTION_BASE_URL', 'https://eu.openrouter.ai/api')
+			const fetchMock = vi.fn(async () => Response.json({ text: 'leaked' }))
+			vi.stubGlobal('fetch', fetchMock)
+
+			const res = await post({ audio: 'QUJD' }, 'member', euOnlySettings)
+
+			expect(res.status).toBe(403)
+			expect((await res.json()).error.message).toBe(EU_ONLY_AUDIO_MESSAGE)
+			expect(fetchMock).not.toHaveBeenCalled()
+			expect(trackEuOnlyCallRefused).toHaveBeenCalledWith({
+				workspaceId: WORKSPACE_ID,
+				surface: 'transcription',
+				reason: 'no_eu_route',
+			})
+		})
+
+		it('still transcribes when the endpoint is on but EU-only is off', async () => {
+			const fetchMock = vi.fn(async () => Response.json({ text: 'ok' }))
+			vi.stubGlobal('fetch', fetchMock)
+
+			const res = await post({ audio: 'QUJD' }, 'member', {
+				custom_llm: { enabled: true, eu_only: false },
+			})
+
+			expect(res.status).toBe(200)
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+			expect(trackEuOnlyCallRefused).not.toHaveBeenCalled()
+		})
 	})
 })

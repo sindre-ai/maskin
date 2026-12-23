@@ -14,7 +14,7 @@ import { capturePosthogEvent } from './posthog'
 export const EU_ONLY_CALL_REFUSED_EVENT = 'eu_only_call_refused'
 
 /** Where the refused call came from. */
-export type EuOnlyRefusalSurface = 'agent_start' | 'chat' | 'voice'
+export type EuOnlyRefusalSurface = 'agent_start' | 'chat' | 'voice' | 'transcription'
 
 /** Why it was refused. A fixed list, so the event stays countable. */
 export type EuOnlyRefusalReason =
@@ -26,7 +26,7 @@ export type EuOnlyRefusalReason =
 	| 'provider'
 	/** The agent runs a runtime other than Claude Code (for example codex). */
 	| 'runtime'
-	/** The surface has no EU-only route at all (voice, chat-side helper calls). */
+	/** The surface has no EU-only route at all (voice, transcription, chat-side helper calls). */
 	| 'no_eu_route'
 
 export function trackEuOnlyCallRefused(p: {
