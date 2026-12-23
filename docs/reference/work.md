@@ -61,7 +61,7 @@ A start whose dedup key already exists is a replay. The existing item is reused,
 - `sessions.work_item_id`, `sessions.attempt`: nullable. The index on `sessions.work_item_id` is its own concurrent migration.
 - `notifications.work_item_id`: nullable column, index in its own concurrent migration. Nothing writes it yet.
 
-Migrations 0202 to 0204, down files under `drizzle/down/`.
+Migrations 0202 to 0205, down files under `drizzle/down/`. 0205 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table.
 
 ## Starts that bypass the lifecycle
 

@@ -34,8 +34,11 @@ function stubStorage(): StorageProvider {
 	}
 }
 
+// `db` is assigned in the global beforeAll, so read it through a getter at call time.
 const deps: SettleDependencies = {
-	db,
+	get db() {
+		return db
+	},
 	stopSandbox: async () => 'local',
 	pushAgentFiles: async () => 'ok',
 }

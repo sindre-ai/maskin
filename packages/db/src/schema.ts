@@ -2452,6 +2452,11 @@ export const workItems = pgTable(
 		index('work_items_object_idx')
 			.on(t.objectId, t.createdAt.desc())
 			.where(sql`${t.objectId} IS NOT NULL`),
+		// SET NULL FK to objects: a deleted object finds its blocked items here. Built CONCURRENTLY
+		// in migration 0205.
+		index('work_items_blocked_on_object_idx')
+			.on(t.blockedOnObjectId)
+			.where(sql`${t.blockedOnObjectId} IS NOT NULL`),
 		index('work_items_live_idx')
 			.on(t.workspaceId, t.assigneeActorId)
 			.where(sql`${t.state} IN ('queued', 'running', 'deferred', 'blocked')`),
