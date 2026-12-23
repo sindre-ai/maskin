@@ -97,7 +97,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		if (!deps.adapter && !firmLookupsAvailable()) {
 			return c.json(createApiError('NOT_FOUND', 'Firm lookups are not available'), 404)
 		}
-		await next()
+		return next()
 	})
 	const limiter =
 		deps.limiter ?? host.createWindowLimiter({ limit: FIRM_LOOKUPS_PER_MINUTE, windowMs: 60_000 })
