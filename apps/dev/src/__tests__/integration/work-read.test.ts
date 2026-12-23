@@ -188,7 +188,9 @@ describe('work read surface (Integration)', () => {
 			outcome: { reason_code: 'container_lost' },
 		})
 		expect(body.current.id).toBe(live.id)
+		expect(body.current.session_id).toBe(liveSession.id)
 		expect(body.last.id).toBe(ended.id)
+		expect(body.last.session_id).toBe(endedSession.id)
 		expect(body.history_count).toBe(0)
 	})
 

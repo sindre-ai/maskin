@@ -25,10 +25,14 @@ const NEXT_STEP_LIVE = ['open', 'blocked']
 
 // ── Rows ───────────────────────────────────────────────────────────────────
 
-/** The newest session of an attempt, as a column the row query can select. */
+/**
+ * The newest session of an attempt, as a column the row query can select. The outer id is written
+ * out in full: drizzle prints a bare "id" in a single-table select, which the subquery would read
+ * as sessions.id and never match.
+ */
 const latestSessionId = sql<string | null>`(
 	SELECT s.id FROM sessions s
-	WHERE s.work_item_id = ${workItems.id}
+	WHERE s.work_item_id = "work_items"."id"
 	ORDER BY s.created_at DESC
 	LIMIT 1
 )`
