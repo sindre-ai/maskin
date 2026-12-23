@@ -21,3 +21,27 @@ export {
 } from './grants'
 export { RUNG_ABOVE_TEXT, buildGrantsLine } from './grants-line'
 export { loadCapabilityGrants } from './store'
+export {
+	DONE_WHEN_CHECKERS,
+	DONE_WHEN_CHECKER_LABELS,
+	EXAMPLE_USE_CASE,
+	STEP_UP_SAMPLE,
+	USE_CASE_LIMITS,
+	buildUseCaseLine,
+	errorBoundPercent,
+	grantNarrows,
+	parseUseCase,
+	readInstalledUseCases,
+	stepUpOffer,
+	useCaseCause,
+	type DoneWhenChecker,
+	type DoneWhenLine,
+	type InstalledUseCase,
+	type PreviousGrant,
+	type SeenBy,
+	type StepUpEvidence,
+	type StepUpOffer,
+	type UseCase,
+	type UseCaseGrant,
+	type UseCaseParse,
+} from './use-case'
