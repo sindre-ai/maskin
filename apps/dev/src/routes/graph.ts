@@ -9,7 +9,10 @@ import {
 	maybeEmitKnowledgeReferenceFromEdge,
 	resolveCreatedVia,
 } from '../lib/analytics/knowledge-events'
-import { trackObjectCreated } from '../lib/analytics/object-events'
+import {
+	trackDuplicateCandidatesReturned,
+	trackObjectCreated,
+} from '../lib/analytics/object-events'
 import { trackSupportItemOpened } from '../lib/analytics/support-events'
 import {
 	contactDuplicateConflict,
@@ -33,7 +36,13 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { deriveEndpointKinds, findEndpointIdsInWorkspace } from '../lib/relationships-endpoint-kind'
+import { runLimited } from '../lib/run-limited'
 import { serialize } from '../lib/serialize'
+import {
+	checkPossibleDuplicateTarget,
+	findSimilarItems,
+	insertPendingDuplicateLink,
+} from '../lib/similar-items'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
 import type { WorkspaceSettings } from '../lib/types'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
@@ -342,6 +351,52 @@ app.openapi(createGraphRoute, async (c) => {
 		}
 	}
 
+	// A node may name an existing item of the same type it possibly repeats. Checked before anything
+	// is written, so a bad id answers 404 or 400 with nothing created.
+	for (const node of body.nodes) {
+		if (!node.possible_duplicate_of) continue
+		const target = await checkPossibleDuplicateTarget(db, {
+			workspaceId,
+			targetId: node.possible_duplicate_of,
+			type: node.type,
+		})
+		if (!target.ok && target.reason === 'not_found') {
+			return c.json(
+				createApiError('NOT_FOUND', `Node '${node.$id}': possible_duplicate_of object not found`),
+				404,
+			)
+		}
+		if (!target.ok && target.reason === 'type_mismatch') {
+			return c.json(
+				createApiError(
+					'BAD_REQUEST',
+					`Node '${node.$id}': possible_duplicate_of must be an existing '${node.type}', not a '${target.actualType}'`,
+					[
+						{
+							field: `nodes[${node.$id}].possible_duplicate_of`,
+							message: 'The item this one may repeat must be of the same type',
+							received: `'${target.actualType}'`,
+						},
+					],
+				),
+				400,
+			)
+		}
+	}
+
+	// The closest existing items of the same type for each node, found before the insert so a node
+	// cannot match itself or a sibling. Listed in the answer; the create goes ahead whatever it finds.
+	const similarByNode = new Map<string, Awaited<ReturnType<typeof findSimilarItems>>>()
+	await runLimited(
+		4,
+		body.nodes.map((node) => async () => {
+			similarByNode.set(
+				node.$id,
+				await findSimilarItems(db, { workspaceId, type: node.type, title: node.title }),
+			)
+		}),
+	)
+
 	// Execute everything in a transaction
 	let result: {
 		nodes: (typeof objects.$inferSelect & { $id: string })[]
@@ -387,6 +442,24 @@ app.openapi(createGraphRoute, async (c) => {
 					data: created,
 					provenance: { sessionId: c.get('maskinSessionId'), entityKind: 'object' },
 				})
+
+				if (node.possible_duplicate_of) {
+					const link = await insertPendingDuplicateLink(tx, {
+						newId: created.id,
+						existingId: node.possible_duplicate_of,
+						actorId,
+					})
+					if (link) {
+						await recordEvent(tx, {
+							workspaceId,
+							actorId,
+							action: 'created',
+							entityType: 'relationship',
+							entityId: link.id,
+							data: link,
+						})
+					}
+				}
 			}
 
 			// 2. Resolve edge references and create relationships
@@ -546,6 +619,13 @@ app.openapi(createGraphRoute, async (c) => {
 			objectType: node.type,
 			createdVia,
 		})
+		void trackDuplicateCandidatesReturned({
+			workspaceId,
+			actorId,
+			objectId: node.id,
+			objectType: node.type,
+			matchCount: similarByNode.get(node.$id)?.length ?? 0,
+		})
 		void trackSupportItemOpened({
 			workspaceId,
 			actorId,
@@ -589,6 +669,7 @@ app.openapi(createGraphRoute, async (c) => {
 		nodes: result.nodes.map((n, i) => ({
 			...serialize(n),
 			$id: n.$id,
+			similar_items: similarByNode.get(n.$id) ?? [],
 			...(mailboxWarnings[i] ? { warnings: [mailboxWarnings[i]] } : {}),
 		})),
 		edges: result.edges.map((e) => ({

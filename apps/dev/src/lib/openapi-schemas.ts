@@ -81,6 +81,17 @@ export const objectResponseSchema = z.object({
 	createdBy: z.string().uuid(),
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
+	// Create endpoints only: up to 5 of the closest existing items of the same type (title and body
+	// match), empty when none is close. The item is created either way.
+	similar_items: z
+		.array(
+			z.object({
+				id: z.string().uuid(),
+				title: z.string().nullable(),
+				status: z.string(),
+			}),
+		)
+		.optional(),
 	// Per-viewer subscription state. Populated only by detail/graph endpoints
 	// (list endpoints omit them to avoid N+1 queries — clients render lists
 	// without unread badges).
