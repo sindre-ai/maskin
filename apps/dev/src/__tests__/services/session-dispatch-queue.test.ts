@@ -253,7 +253,11 @@ vi.mock('drizzle-orm', async () => {
 		}
 		return { __pred: () => true }
 	}
-	return { eq, and, lte, asc, notInArray, sql }
+	// relationship-links builds `isNull(relationships.endedAt)` when it loads.
+	const isNull = (col: { __name: string }) => ({
+		__pred: (r: Record<string, unknown>) => r[col.__name] == null,
+	})
+	return { eq, and, lte, asc, notInArray, isNull, sql }
 })
 
 /**
@@ -264,6 +268,7 @@ vi.mock('drizzle-orm', async () => {
 vi.mock('@maskin/db/schema', () => {
 	const col = (name: string) => ({ __name: name })
 	return {
+		relationships: { endedAt: col('endedAt') },
 		sessionDispatchAttempts: {
 			_: { name: 'session_dispatch_attempts' },
 			id: col('id'),
