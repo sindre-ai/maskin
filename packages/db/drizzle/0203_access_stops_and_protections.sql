@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS "access_protections" (
 	"set_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "access_protections_workspace_id_protection_pk" PRIMARY KEY ("workspace_id", "protection"),
 	CONSTRAINT "access_protections_mode_enum" CHECK ("mode" IN ('shadow', 'on')),
-	CONSTRAINT "access_protections_id_enum" CHECK ("protection" IN ('stopped', 'outside_content', 'handoff_cap', 'daily_cap', 'batch_hold'))
+	CONSTRAINT "access_protections_id_enum" CHECK ("protection" IN ('stopped', 'outside_content', 'handoff_cap', 'daily_cap', 'batch_hold', 'person_only_changes'))
 );
 --> statement-breakpoint
 ALTER TABLE "access_protections" ENABLE ROW LEVEL SECURITY;

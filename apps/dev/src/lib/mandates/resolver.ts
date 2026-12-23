@@ -1,0 +1,674 @@
+import {
+	type CapabilityTag,
+	PROTECTION_IDS,
+	type ProtectionId,
+	type ProtectionMode,
+	type ProtectionResult,
+	applyProtections,
+	decideByDate,
+	defaultModes,
+	directCallOutcome,
+	lowerRung,
+	rungOfAccess,
+	rungOfOutcome,
+} from '@mandat/api'
+import type { Database } from '@maskin/db'
+import type { CapabilityGrantRung } from '@maskin/db/schema'
+import { events, accessProtections, accessStops, sessions } from '@maskin/db/schema'
+import type { GateOutcome } from '@maskin/shared'
+import { and, eq, isNull, sql } from 'drizzle-orm'
+import { recordEventReturning } from '../events/record-event'
+import { loadAgentLevels } from '../integrations/agent-access'
+import { classifyTool } from '../integrations/tool-kinds'
+import { logger } from '../logger'
+import { type SessionOriginChain, resolveSessionOrigin } from './origin'
+import { recordGateDecision } from './record'
+import { classifyUnplacedTool } from './tool-verb'
+import type { DecisionCause, GateDecision } from './types'
+
+/**
+ * The host side of the one resolver. Every door that answers "may this agent do this now?" asks
+ * here once: hosted tools, the gateway, the GitHub proxy, sends and object writes. The decision
+ * itself is still today's pure one (decideAction, with the hard floors last, so a floor wins), and
+ * this file adds what sits on top of it, in one place:
+ *
+ *   1. describe the call: the agent, the tag (read, send, change, spend, delete), the items
+ *   2. read the grant, with no cache, so a rung change applies on the next try
+ *   3. ceilings: stop, outside content, the agent that started the session, the daily count, a
+ *      batch. They only ever lower a rung. Each starts in shadow: it does not enforce, it counts
+ *   4. answer allow, hold or refuse, and write one record for every refusal
+ *
+ * What the tool-level pilot hold and the rule hold used to do one after another is now one answer:
+ * a call a rule asks about and a flow in pilot also holds gets one card, not two.
+ */
+
+/** A protection that would have stopped a call but did not, because it is still in shadow. */
+export const ACCESS_WOULD_HAVE_STOPPED_ACTION = 'access_would_have_stopped'
+/** One count per agent, kind of action and day. Written by the resolver and never by a tool. */
+export const ACCESS_DAILY_COUNT_ACTION = 'access_daily_count'
+/** Who pressed Stop or Resume, and when. The access_stops row says the same: this is the audit line. */
+export const ACCESS_STOP_ACTION = 'access_stopped'
+export const ACCESS_RESUME_ACTION = 'access_resumed'
+/** An agent asked to change a grant, a credential, an integration level or a tool server. */
+export const ACCESS_CHANGE_REFUSED_ACTION = 'access_change_refused'
+
+/** The doors, so a record says which one asked. */
+export type AccessDoor =
+	| 'hosted_tool'
+	| 'gateway'
+	| 'github_proxy'
+	| 'send'
+	| 'object_write'
+	| 'pilot_check'
+	| 'access_change'
+
+// ── Tag ──────────────────────────────────────────────────────────────────────
+
+/**
+ * The tag of a tool call. A tool nobody tagged is read from its name, the stricter reading wins,
+ * and a write that is not recognised counts as a change.
+ */
+export function tagOfTool(input: {
+	provider: string
+	toolName: string
+	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null
+	/** The floor the call falls on, when it has one: a finance floor is spend. */
+	floor?: string | null
+	/** true when the tool sends text to someone: it sits in a group that has a draft path. */
+	sends?: boolean
+}): CapabilityTag {
+	const kind = classifyTool(input.provider, input.toolName, input.annotations ?? undefined)
+	if (kind === 'read') return 'read'
+	if (input.floor === 'paying' || input.floor === 'booking' || input.floor === 'finance_write') {
+		return 'spend'
+	}
+	const unplaced = classifyUnplacedTool(input.toolName, input.annotations)
+	if (
+		input.floor === 'permanent_delete' ||
+		unplaced.firstWord === 'delete' ||
+		unplaced.firstWord === 'remove' ||
+		input.annotations?.destructiveHint === true
+	) {
+		return 'delete'
+	}
+	if (input.sends || ['send', 'post', 'publish', 'reply'].includes(unplaced.firstWord))
+		return 'send'
+	return 'change'
+}
+
+// ── State ────────────────────────────────────────────────────────────────────
+
+/** Which protections enforce in this workspace. A protection with no row only counts. */
+export async function loadProtectionModes(
+	db: Database,
+	workspaceId: string,
+): Promise<Partial<Record<ProtectionId, ProtectionMode>>> {
+	const modes = defaultModes()
+	const rows = await db
+		.select({ protection: accessProtections.protection, mode: accessProtections.mode })
+		.from(accessProtections)
+		.where(eq(accessProtections.workspaceId, workspaceId))
+	for (const row of rows) {
+		if ((PROTECTION_IDS as readonly string[]).includes(row.protection)) {
+			modes[row.protection as ProtectionId] = row.mode
+		}
+	}
+	return modes
+}
+
+/**
+ * Whether this agent, or the whole workspace, is stopped right now. Read on every call. A stop of
+ * the whole workspace stops its agents only: a person's own calls are not stopped.
+ */
+export async function isAgentStopped(
+	db: Database,
+	workspaceId: string,
+	agentId: string,
+): Promise<boolean> {
+	const [own] = await db
+		.select({ id: accessStops.id })
+		.from(accessStops)
+		.where(
+			and(
+				eq(accessStops.workspaceId, workspaceId),
+				isNull(accessStops.resumedAt),
+				eq(accessStops.agentId, agentId),
+			),
+		)
+		.limit(1)
+	if (own) return true
+	const [all] = await db
+		.select({ id: accessStops.id })
+		.from(accessStops)
+		.where(
+			and(
+				eq(accessStops.workspaceId, workspaceId),
+				isNull(accessStops.resumedAt),
+				isNull(accessStops.agentId),
+			),
+		)
+		.limit(1)
+	if (!all) return false
+	const [actor] = await db
+		.select({ type: actors.type })
+		.from(actors)
+		.where(eq(actors.id, agentId))
+		.limit(1)
+	return actor?.type === 'agent'
+}
+
+/** The new row of a stop, or the live one when the agent is already stopped. */
+export async function stopAgent(
+	db: Database,
+	params: { workspaceId: string; agentId: string | null; stoppedBy: string },
+): Promise<{ stopId: string; alreadyStopped: boolean }> {
+	return db.transaction(async (tx) => {
+		const [live] = await tx
+			.select({ id: accessStops.id })
+			.from(accessStops)
+			.where(
+				and(
+					eq(accessStops.workspaceId, params.workspaceId),
+					isNull(accessStops.resumedAt),
+					params.agentId ? eq(accessStops.agentId, params.agentId) : isNull(accessStops.agentId),
+				),
+			)
+			.limit(1)
+		if (live) return { stopId: live.id, alreadyStopped: true }
+		const [row] = await tx
+			.insert(accessStops)
+			.values({
+				workspaceId: params.workspaceId,
+				agentId: params.agentId,
+				stoppedBy: params.stoppedBy,
+			})
+			.returning({ id: accessStops.id })
+		if (!row) throw new Error('stop insert returned no row')
+		await recordEventReturning(tx, {
+			workspaceId: params.workspaceId,
+			actorId: params.stoppedBy,
+			action: ACCESS_STOP_ACTION,
+			entityType: params.agentId ? 'actor' : 'workspace',
+			entityId: params.agentId ?? params.workspaceId,
+			data: { stop_id: row.id, scope: params.agentId ? 'agent' : 'workspace' },
+		})
+		return { stopId: row.id, alreadyStopped: false }
+	})
+}
+
+/** Closes the live stop. Every grant is as it was, so the earlier rungs stand again. */
+export async function resumeAgent(
+	db: Database,
+	params: { workspaceId: string; agentId: string | null; resumedBy: string },
+): Promise<{ resumed: boolean }> {
+	return db.transaction(async (tx) => {
+		const closed = await tx
+			.update(accessStops)
+			.set({ resumedBy: params.resumedBy, resumedAt: new Date() })
+			.where(
+				and(
+					eq(accessStops.workspaceId, params.workspaceId),
+					isNull(accessStops.resumedAt),
+					params.agentId ? eq(accessStops.agentId, params.agentId) : isNull(accessStops.agentId),
+				),
+			)
+			.returning({ id: accessStops.id })
+		for (const stop of closed) {
+			await recordEventReturning(tx, {
+				workspaceId: params.workspaceId,
+				actorId: params.resumedBy,
+				action: ACCESS_RESUME_ACTION,
+				entityType: params.agentId ? 'actor' : 'workspace',
+				entityId: params.agentId ?? params.workspaceId,
+				data: { stop_id: stop.id, scope: params.agentId ? 'agent' : 'workspace' },
+			})
+		}
+		return { resumed: closed.length > 0 }
+	})
+}
+
+/** A person turns one protection on, or back to counting only. The decide-by date stays as it was. */
+export async function setProtectionMode(
+	db: Database,
+	params: {
+		workspaceId: string
+		protection: ProtectionId
+		mode: ProtectionMode
+		setBy: string
+	},
+): Promise<void> {
+	const started = new Date()
+	await db
+		.insert(accessProtections)
+		.values({
+			workspaceId: params.workspaceId,
+			protection: params.protection,
+			mode: params.mode,
+			shadowStartedAt: started,
+			decideBy: decideByDate(started),
+			setBy: params.setBy,
+		})
+		.onConflictDoUpdate({
+			target: [accessProtections.workspaceId, accessProtections.protection],
+			set: { mode: params.mode, setBy: params.setBy, setAt: new Date() },
+		})
+}
+
+// ── Counters kept in the events table ────────────────────────────────────────
+
+/**
+ * Adds to one counter: one event row per key, found and raised under a lock, so a looping agent
+ * and many calls at once land on one row. The row holds counts and ids, never text. The count is
+ * the only part that changes after the row is written.
+ */
+async function bumpCounter(
+	db: Database,
+	p: {
+		workspaceId: string
+		actorId: string
+		action: string
+		entityType: string
+		entityId: string
+		key: string
+		by: number
+		data: Record<string, unknown>
+	},
+): Promise<number> {
+	return db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`counter:${p.action}:${p.key}`}))`)
+		const [existing] = await tx
+			.select({ id: events.id, count: sql<string>`${events.data}->>'count'` })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.action, p.action),
+					sql`${events.data}->>'key' = ${p.key}`,
+				),
+			)
+			.orderBy(sql`${events.id} desc`)
+			.limit(1)
+		if (existing) {
+			const next = Number(existing.count ?? 0) + p.by
+			await tx
+				.update(events)
+				.set({ data: sql`jsonb_set(${events.data}, '{count}', to_jsonb(${next}::int))` })
+				.where(eq(events.id, existing.id))
+			return next
+		}
+		await recordEventReturning(tx, {
+			workspaceId: p.workspaceId,
+			actorId: p.actorId,
+			action: p.action,
+			entityType: p.entityType,
+			entityId: p.entityId,
+			data: { ...p.data, key: p.key, count: p.by },
+		})
+		return p.by
+	})
+}
+
+const dayKey = (): string => new Date().toISOString().slice(0, 10)
+
+/** How many items this agent did today under this capability and tag. */
+export async function countToday(
+	db: Database,
+	p: { workspaceId: string; agentId: string; capability: string; tag: CapabilityTag },
+): Promise<number> {
+	const key = `${p.agentId}:${p.capability}:${p.tag}:${dayKey()}`
+	const [row] = await db
+		.select({ count: sql<string>`${events.data}->>'count'` })
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, p.workspaceId),
+				eq(events.action, ACCESS_DAILY_COUNT_ACTION),
+				sql`${events.data}->>'key' = ${key}`,
+			),
+		)
+		.orderBy(sql`${events.id} desc`)
+		.limit(1)
+	return Number(row?.count ?? 0)
+}
+
+async function bumpDailyCount(
+	db: Database,
+	p: {
+		workspaceId: string
+		agentId: string
+		capability: string
+		tag: CapabilityTag
+		items: number
+	},
+): Promise<void> {
+	await bumpCounter(db, {
+		workspaceId: p.workspaceId,
+		actorId: p.agentId,
+		action: ACCESS_DAILY_COUNT_ACTION,
+		entityType: 'actor',
+		entityId: p.agentId,
+		key: `${p.agentId}:${p.capability}:${p.tag}:${dayKey()}`,
+		by: p.items,
+		data: { capability: p.capability, tag: p.tag, day: dayKey() },
+	})
+}
+
+/** A shadow protection that would have stopped this call: counted once per agent, protection and day. */
+async function noteWouldHaveStopped(
+	db: Database,
+	p: {
+		workspaceId: string
+		agentId: string
+		protection: ProtectionId
+		tag: CapabilityTag
+		capability: string
+		door: AccessDoor
+	},
+): Promise<void> {
+	await bumpCounter(db, {
+		workspaceId: p.workspaceId,
+		actorId: p.agentId,
+		action: ACCESS_WOULD_HAVE_STOPPED_ACTION,
+		entityType: 'actor',
+		entityId: p.agentId,
+		key: `${p.agentId}:${p.protection}:${p.capability}:${p.tag}:${dayKey()}`,
+		by: 1,
+		data: {
+			protection: p.protection,
+			tag: p.tag,
+			capability: p.capability,
+			door: p.door,
+			day: dayKey(),
+		},
+	})
+}
+
+/**
+ * How many times each protection would have stopped something in the last `days` days, for the
+ * page. Counts calls (the count field), not rows.
+ */
+export async function wouldHaveStoppedCounts(
+	db: Database,
+	workspaceId: string,
+	days = 30,
+): Promise<Record<string, number>> {
+	const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+	const rows = await db
+		.select({
+			protection: sql<string>`${events.data}->>'protection'`,
+			total: sql<string>`sum((${events.data}->>'count')::int)`,
+		})
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, workspaceId),
+				eq(events.action, ACCESS_WOULD_HAVE_STOPPED_ACTION),
+				sql`${events.createdAt} > ${since}`,
+			),
+		)
+		.groupBy(sql`${events.data}->>'protection'`)
+	return Object.fromEntries(rows.map((r) => [r.protection, Number(r.total ?? 0)]))
+}
+
+// ── Starter rung ─────────────────────────────────────────────────────────────
+
+/** How far up the chain of starting sessions the cap is read. */
+const MAX_STARTER_HOPS = 5
+
+export interface StarterLookup {
+	workspaceId: string
+	/** The session that started the calling session (spawned_by_session_id). */
+	starterSessionId: string | null
+	/** The integration and tool being called, so the starter's level for the same thing is read. */
+	integrationId: string | null
+	tool: string | null
+	tag: CapabilityTag
+	modes: Partial<Record<ProtectionId, ProtectionMode>>
+	hops?: number
+}
+
+/**
+ * The effective rung of the agent that started the calling session, for the same capability and
+ * after its own ceilings, not its stored grant (CTO, 23 Dec 17:06). Null when no agent started the
+ * session. A starter that cannot be read counts as Off: a cap that cannot be checked fails closed.
+ */
+export async function starterEffectiveRung(
+	db: Database,
+	p: StarterLookup,
+): Promise<CapabilityGrantRung | null> {
+	if (!p.starterSessionId) return null
+	if ((p.hops ?? 0) >= MAX_STARTER_HOPS) return 'off'
+	try {
+		const [starter] = await db
+			.select({ actorId: sessions.actorId, spawnedBySessionId: sessions.spawnedBySessionId })
+			.from(sessions)
+			.where(and(eq(sessions.id, p.starterSessionId), eq(sessions.workspaceId, p.workspaceId)))
+			.limit(1)
+		if (!starter) return 'off'
+		let rung: CapabilityGrantRung = 'do'
+		if (p.integrationId) {
+			const levels = await loadAgentLevels(db, p.workspaceId, p.integrationId, starter.actorId)
+			rung = levels ? rungOfAccess(levels.forTool(p.tool)) : 'off'
+		}
+		const origin = await resolveSessionOrigin(db, p.starterSessionId)
+		const stopped = await isAgentStopped(db, p.workspaceId, starter.actorId)
+		const above = await starterEffectiveRung(db, {
+			...p,
+			starterSessionId: starter.spawnedBySessionId,
+			hops: (p.hops ?? 0) + 1,
+		})
+		const result = applyProtections(
+			{
+				tag: p.tag,
+				rung,
+				stopped,
+				outsideContent: origin.outsideContent,
+				starterRung: above,
+				countToday: 0,
+				items: 1,
+			},
+			p.modes,
+		)
+		return result.rung
+	} catch (err) {
+		logger.error('Could not read the rung of the agent that started a session, failing closed', {
+			workspaceId: p.workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+		return 'off'
+	}
+}
+
+// ── The protections, applied to one call ─────────────────────────────────────
+
+export interface CallProtections {
+	result: ProtectionResult
+	origin: SessionOriginChain
+}
+
+/**
+ * Reads the facts the new protections need and applies them to a rung. A call with no session has
+ * no origin and no starter: only Stop can limit it. Shadow protections that would have stopped the
+ * call are noted (once per agent and day), and the call goes on.
+ */
+export async function protectionsFor(
+	db: Database,
+	p: {
+		workspaceId: string
+		agentId: string
+		sessionId?: string | null
+		integrationId?: string | null
+		tool?: string | null
+		capability: string
+		tag: CapabilityTag
+		rung: CapabilityGrantRung
+		items?: number
+		door: AccessDoor
+	},
+): Promise<CallProtections> {
+	const modes = await loadProtectionModes(db, p.workspaceId)
+	const stopped = await isAgentStopped(db, p.workspaceId, p.agentId)
+	const origin = p.sessionId
+		? await resolveSessionOrigin(db, p.sessionId)
+		: { outsideContent: false, starterSessionId: null, kind: 'person' as const }
+	const starterRung = await starterEffectiveRung(db, {
+		workspaceId: p.workspaceId,
+		starterSessionId: origin.starterSessionId,
+		integrationId: p.integrationId ?? null,
+		tool: p.tool ?? null,
+		tag: p.tag,
+		modes,
+	})
+	const items = p.items ?? 1
+	const today =
+		p.tag === 'read'
+			? 0
+			: await countToday(db, {
+					workspaceId: p.workspaceId,
+					agentId: p.agentId,
+					capability: p.capability,
+					tag: p.tag,
+				})
+	const result = applyProtections(
+		{
+			tag: p.tag,
+			rung: p.rung,
+			stopped,
+			outsideContent: origin.outsideContent,
+			starterRung,
+			countToday: today,
+			items,
+		},
+		modes,
+	)
+	for (const protection of result.shadowed) {
+		try {
+			await noteWouldHaveStopped(db, {
+				workspaceId: p.workspaceId,
+				agentId: p.agentId,
+				protection,
+				tag: p.tag,
+				capability: p.capability,
+				door: p.door,
+			})
+		} catch (err) {
+			logger.warn('Could not note a protection that would have stopped a call', {
+				workspaceId: p.workspaceId,
+				protection,
+				error: err instanceof Error ? err.name : 'unknown',
+			})
+		}
+	}
+	return { result, origin }
+}
+
+/** A call went through: it counts against the daily cap. Never throws; a count is not worth a call. */
+export async function countAllowedCall(
+	db: Database,
+	p: {
+		workspaceId: string
+		agentId: string
+		capability: string
+		tag: CapabilityTag
+		items?: number
+	},
+): Promise<void> {
+	if (p.tag === 'read') return
+	try {
+		await bumpDailyCount(db, { ...p, items: p.items ?? 1 })
+	} catch (err) {
+		logger.warn('Could not count an allowed call', {
+			workspaceId: p.workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+	}
+}
+
+// ── Tightening today's decision ──────────────────────────────────────────────
+
+/** Why a protection lowered a call, as the cause a record and the words carry. */
+export function protectionCause(
+	id: ProtectionId,
+): Extract<DecisionCause, { source: 'protection' }> {
+	return { source: 'protection', protection: id }
+}
+
+/**
+ * Applies the enforced protections to today's decision for a direct call (no draft, no check). The
+ * answer is never looser than the decision: a ceiling at Ask holds, a ceiling at Off or Read
+ * refuses, and Check then do cannot be honoured with no check, so it holds as Ask.
+ */
+export function tightenDecision(decision: GateDecision, result: ProtectionResult): GateDecision {
+	if (result.enforced.length === 0) return decision
+	const rank: Record<GateOutcome, number> = { allow: 0, check: 1, ask: 2, refuse: 3 }
+	const ceiling = directCallOutcome(result.rung)
+	const fromCeiling: GateOutcome = ceiling === 'allow' ? 'allow' : ceiling
+	if (rank[fromCeiling] <= rank[decision.outcome]) return decision
+	// The first enforced protection that lowered the rung is the cause.
+	const cause = result.effects.find((e) => e.enforced)
+	return {
+		outcome: fromCeiling,
+		cause: protectionCause(cause?.id ?? 'stopped'),
+		inputs: decision.inputs,
+	}
+}
+
+/** The rung a direct call's decision stands for before ceilings. A check counts as Check then do. */
+export const rungOfDecision = (decision: GateDecision): CapabilityGrantRung =>
+	rungOfOutcome(decision.outcome)
+
+export { lowerRung }
+
+/**
+ * The one decision record for a call a protection held or refused where the door has no richer
+ * description to give (a send, an object write). Repeats from one agent count on one record.
+ * Never throws: the refusal matters more than its record.
+ */
+export async function recordProtectionStop(
+	db: Database,
+	p: {
+		workspaceId: string
+		agentId: string
+		sessionId?: string | null
+		kind: string
+		kindLabel: string
+		outcome: 'ask' | 'refuse'
+		protection: ProtectionId
+		door: AccessDoor
+		objectId?: string | null
+	},
+): Promise<void> {
+	try {
+		const decision: GateDecision = {
+			outcome: p.outcome,
+			cause: protectionCause(p.protection),
+			inputs: { rowId: null, level: null, floorId: null, ownWork: false, initiator: 'unknown' },
+		}
+		await recordGateDecision(db, {
+			workspaceId: p.workspaceId,
+			agentId: p.agentId,
+			sessionId: p.sessionId ?? null,
+			description: {
+				agentId: p.agentId,
+				kind: p.kind,
+				write: true,
+				audience: 'internal',
+				initiator: 'unknown',
+				ownWork: false,
+				floor: null,
+				viaDraft: false,
+				approvalPath: p.outcome === 'ask',
+			},
+			decision,
+			kindLabel: p.kindLabel,
+			objectId: p.objectId ?? null,
+			dedupeKey: `${p.agentId}:${p.door}:${p.kind}:${p.outcome}:${p.protection}`,
+		})
+	} catch (err) {
+		logger.warn('Could not record a stop', {
+			workspaceId: p.workspaceId,
+			door: p.door,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+	}
+}

@@ -827,7 +827,7 @@ export const accessProtections = pgTable(
 		check('access_protections_mode_enum', sql`${t.mode} IN ('shadow', 'on')`),
 		check(
 			'access_protections_id_enum',
-			sql`${t.protection} IN ('stopped', 'outside_content', 'handoff_cap', 'daily_cap', 'batch_hold')`,
+			sql`${t.protection} IN ('stopped', 'outside_content', 'handoff_cap', 'daily_cap', 'batch_hold', 'person_only_changes')`,
 		),
 	],
 )

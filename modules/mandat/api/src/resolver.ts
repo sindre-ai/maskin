@@ -21,6 +21,7 @@ export const PROTECTION_IDS = [
 	'handoff_cap',
 	'daily_cap',
 	'batch_hold',
+	'person_only_changes',
 ] as const
 export type ProtectionId = (typeof PROTECTION_IDS)[number]
 

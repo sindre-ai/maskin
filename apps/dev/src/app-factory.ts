@@ -18,6 +18,7 @@ import { ApiErrorCode, createApiError, mapStatusToCode, validationFailureHook } 
 import { createHealthHandler } from './lib/health'
 import { PlanCapExceededError, TrialNotStartedError } from './lib/llm-routing'
 import { logger } from './lib/logger'
+import { stopGuard } from './lib/mandates/stop-guard'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
@@ -617,6 +618,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 			return (await supportChatSide(database, conversationId)) === 'internal'
 		}),
 	)
+
+	// A stopped agent's writes are refused here, after auth knows who it is.
+	app.use('/api/*', stopGuard(db))
 
 	app.use('/api/*', createIdempotencyMiddleware(db))
 

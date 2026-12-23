@@ -1,3 +1,4 @@
+import type { ProtectionId } from '@mandat/api'
 import { FLOOR_LABELS, MANDATE_TIER_LABELS } from '@maskin/shared'
 import type { DecisionCause, GateDecision } from './types'
 
@@ -17,6 +18,39 @@ export interface DecisionWording {
 }
 
 const OWNER = 'An owner or admin of the workspace'
+
+function wordProtection(id: ProtectionId): { cause: string; changedBy: string } {
+	switch (id) {
+		case 'stopped':
+			return {
+				cause: 'A person stopped this agent, so it cannot write, send, spend or delete.',
+				changedBy: `${OWNER} can resume it from the access page.`,
+			}
+		case 'outside_content':
+			return {
+				cause:
+					'This session started from something written outside the workspace, so it cannot send, change, delete or spend on its own.',
+				changedBy: `${OWNER} can decide the exact call on its card.`,
+			}
+		case 'handoff_cap':
+			return {
+				cause:
+					'The agent that started this session may only go this far, and a helper cannot go further than who asked it.',
+				changedBy: `${OWNER} can change what the starting agent may do.`,
+			}
+		case 'daily_cap':
+			return {
+				cause:
+					'This agent reached its limit for this kind of action today, so a person decides the rest of today.',
+				changedBy: `${OWNER} can decide each one on its card.`,
+			}
+		case 'batch_hold':
+			return {
+				cause: 'This is one batch of more than 10 items, so a person decides it as one.',
+				changedBy: `${OWNER} can decide it on its card.`,
+			}
+	}
+}
 
 function wordCause(cause: DecisionCause, kindLabel: string): { cause: string; changedBy: string } {
 	switch (cause.source) {
@@ -59,6 +93,19 @@ function wordCause(cause: DecisionCause, kindLabel: string): { cause: string; ch
 			return {
 				cause: 'This write tool is in no tool group yet, so it asks.',
 				changedBy: `${OWNER} can place it in a group.`,
+			}
+		case 'protection':
+			return wordProtection(cause.protection)
+		case 'tool_rule':
+			return {
+				cause: 'A rule built into this tool stopped the call.',
+				changedBy: 'The refusal says what to do next.',
+			}
+		case 'flow_stage':
+			return {
+				cause:
+					'The flow this runs in is in pilot, so anything that leaves the company waits for a person.',
+				changedBy: `${OWNER} can move the flow to live.`,
 			}
 		case 'no_rule':
 			return {
