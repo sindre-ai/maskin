@@ -519,6 +519,7 @@ app.openapi(confirmRelationshipRoute, (async (c) => {
 		.set({ metadata: Object.keys(rest).length > 0 ? rest : null })
 		.where(eq(relationships.id, id))
 		.returning()
+	if (!updated) return c.json(createApiError('NOT_FOUND', 'Relationship not found'), 404)
 
 	if (workspaceId) {
 		await recordEvent(db, {
