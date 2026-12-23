@@ -47,7 +47,7 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'state.empty': 'No agents yet.',
 	'state.noThings': '{agent} has no connected tools to set.',
 	'thing.groupLevels': 'Some actions here have their own level, set on the integration.',
-	'thing.narrowed': '{count} rule narrows this.',
+	'thing.narrowed': 'Rules that narrow this: {count}',
 	'rung.off': 'Off',
 	'rung.read': 'Read',
 	'rung.ask': 'Ask',
