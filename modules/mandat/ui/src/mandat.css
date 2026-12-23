@@ -250,3 +250,27 @@ output.mandat-notice,
 output.mandat-sentence {
 	display: block;
 }
+
+.mandat-toolpage {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	align-items: flex-start;
+}
+
+.mandat-toolpage > section {
+	align-self: stretch;
+}
+
+.mandat-toolpage-rung {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.mandat-limits {
+	margin: 4px 0 0;
+	padding-left: 18px;
+	font-size: 13px;
+}

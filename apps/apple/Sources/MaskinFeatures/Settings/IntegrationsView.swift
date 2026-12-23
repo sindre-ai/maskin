@@ -25,6 +25,8 @@ struct IntegrationsView: View {
 	@State private var showAllYours = false
 	/// Agents for the Agent access page, read from the member list when the page opens.
 	@State private var accessAgents: [IntegrationAccessStore.AgentRef] = []
+	/// Read for the link to the access page, which is listed while the access-page flag is on.
+	@State private var flags: FeatureFlagStore?
 
 	/// Builds the pages Integrations pushes (v3): Add tool server and Import from Claude. Nil in
 	/// previews, which drops those rows.
@@ -42,6 +44,7 @@ struct IntegrationsView: View {
 	private var page: some View {
 		WorkspacePage(title: "Integrations") {
 			pillRow
+			accessLink
 			pageContent
 			if let error = store.actionError { FormError(error) }
 			if let notice = store.connectNotice {
@@ -55,6 +58,12 @@ struct IntegrationsView: View {
 			PageFootnote(text: SettingsRowRules.integrationsFootnote(canManage: store.canManage))
 		}
 		.searchable(text: $query, prompt: "Search integrations and tools")
+		.task {
+			guard flags == nil, let services else { return }
+			let made = FeatureFlagStore(api: APIFeatureFlagsSource(client: services.environment.client))
+			flags = made
+			await made.load()
+		}
 		.toolbar {
 			if services != nil, store.canManage {
 				ToolbarItem(placement: .primaryAction) {
@@ -66,6 +75,16 @@ struct IntegrationsView: View {
 					.accessibilityLabel("Add your own")
 				}
 			}
+		}
+	}
+
+	/// Links to the Tools tab of the access page: the same list, one place to look.
+	@ViewBuilder private var accessLink: some View {
+		if flags?.isEnabled(FeatureFlagID.accessPage) == true {
+			NavigationLink(value: SettingsRoute.accessTools) {
+				Text("See what each agent may do with them.")
+			}
+			.accessibilityLabel("See what each agent may do with them")
 		}
 	}
 

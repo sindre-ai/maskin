@@ -108,4 +108,67 @@ describe('composeGrantsPage', () => {
 		expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)))
 		expect(p.floors.map((f) => f.id)).toContain('finance_write')
 	})
+
+	it('names the tools of a provider with a tag each, and none for a provider it does not list', () => {
+		const p = page()
+		const slack = p.things.find((t) => t.id === SLACK)
+		const byName = new Map(slack?.tools.map((t) => [t.name, t]))
+		expect(byName.get('slack_list_channels')).toMatchObject({ tag: 'read', group: null })
+		expect(slack?.tools.some((t) => t.tag !== 'read')).toBe(true)
+		const names = slack?.tools.map((t) => t.name) ?? []
+		expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)))
+
+		const custom = composeGrantsPage({
+			canEdit: true,
+			agents,
+			accessByAgent: new Map([[AGENT_A, [access('c-1', 'custom-mcp', 'read')]]]),
+			grants: [],
+			rows: [],
+		})
+		expect(custom.things[0]?.tools).toEqual([])
+	})
+
+	it('tags a send, a delete and a finance write from the code that treats them that way', () => {
+		const tagOf = (provider: string, tool: string) =>
+			composeGrantsPage({
+				canEdit: true,
+				agents,
+				accessByAgent: new Map([[AGENT_A, [access('x-1', provider, 'read_write')]]]),
+				grants: [],
+				rows: [],
+			}).things[0]?.tools.find((t) => t.name === tool)?.tag
+		expect(tagOf('linkedin-unipile', 'publish_post')).toBe('send')
+		expect(tagOf('linkedin-unipile', 'withdraw_invitation')).toBe('delete')
+		expect(tagOf('gmail', 'gmail_change_labels')).toBe('change')
+	})
+
+	it('carries the rung of a group and the scope and caps of the rules that narrow a grant', () => {
+		const withGroups = composeGrantsPage({
+			canEdit: true,
+			agents,
+			accessByAgent: new Map([
+				[
+					AGENT_A,
+					[access('l-1', 'linkedin-unipile', 'read_write', { groups: { posts: 'draft' } })],
+				],
+			]),
+			grants: [],
+			rows: [
+				row({
+					id: 'r1',
+					agentId: AGENT_A,
+					kind: 'tool:linkedin-unipile',
+					tier: 'do_and_tell',
+					audience: 'existing_thread',
+					maxPerDay: 3,
+				}),
+			],
+		})
+		const grant = withGroups.grants[0]
+		expect(grant?.groupRungs).toEqual({ posts: 'ask' })
+		expect(grant?.limits).toEqual([
+			{ rung: 'tell', audience: 'existing_thread', initiator: null, maxAmount: null, maxPerDay: 3 },
+		])
+		expect(withGroups.things[0]?.groups.map((g) => g.key)).toContain('posts')
+	})
 })

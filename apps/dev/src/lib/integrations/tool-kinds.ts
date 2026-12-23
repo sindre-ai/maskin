@@ -289,6 +289,11 @@ const BUSINESS_CENTRAL_READ_TOOLS: ReadonlySet<string> = new Set([
 ])
 const BUSINESS_CENTRAL_LIST_TOOL = /^List_[A-Za-z0-9_]+_(PAG|QRY)\d+$/
 
+/** The read tools this code names for a provider, A to Z. Empty for a provider it does not curate. */
+export function readToolNamesOf(provider: string): string[] {
+	return [...(READ_TOOLS[provider] ?? [])].sort((a, b) => a.localeCompare(b))
+}
+
 export function classifyTool(
 	provider: string,
 	toolName: string,

@@ -44,6 +44,34 @@ public final class AccessPageStore {
 		return AccessRung(rawValue: grant.rung) ?? .off
 	}
 
+	/// Every connected thing, A to Z by name: the Tools tab.
+	public var allThings: [AccessThing] {
+		(snapshot?.things ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+	}
+
+	/// The selected agent's grant on a thing, or nil when it has none.
+	public func grant(of thing: AccessThing) -> AccessGrant? {
+		guard let agent = selectedAgent else { return nil }
+		return snapshot?.grants.first { $0.agent == agent.id && $0.thing == thing.id }
+	}
+
+	/// The rung of one tool: its group's rung when the server holds one, else the thing's rung.
+	public func rung(of tool: AccessTool, in thing: AccessThing) -> AccessRung? {
+		guard let grant = grant(of: thing) else { return nil }
+		if let group = tool.group, let raw = grant.groupRungs[group], let rung = AccessRung(rawValue: raw) {
+			return rung
+		}
+		return AccessRung(rawValue: grant.rung)
+	}
+
+	/// The tools of a thing, A to Z by name.
+	public func tools(of thing: AccessThing) -> [AccessTool] {
+		thing.tools.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+	}
+
+	/// The thing as the latest snapshot holds it, so an open tool page follows a refresh.
+	public func thing(id: String) -> AccessThing? { snapshot?.things.first { $0.id == id } }
+
 	public func narrowedBy(_ thing: AccessThing) -> Int {
 		guard let agent = selectedAgent else { return 0 }
 		return snapshot?.grants.first(where: { $0.agent == agent.id && $0.thing == thing.id })?
