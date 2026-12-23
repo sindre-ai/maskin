@@ -32,6 +32,7 @@ import {
 	relationshipResponseSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import { deriveEndpointKinds, findEndpointIdsInWorkspace } from '../lib/relationships-endpoint-kind'
 import { serialize } from '../lib/serialize'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
@@ -428,9 +429,7 @@ app.openapi(createGraphRoute, async (c) => {
 						type: edge.type,
 						createdBy: actorId,
 					})
-					.onConflictDoNothing({
-						target: [relationships.sourceId, relationships.targetId, relationships.type],
-					})
+					.onConflictDoNothing(openLinkConflictTarget)
 					.returning()
 
 				let created = insertedEdges[0]
@@ -441,6 +440,7 @@ app.openapi(createGraphRoute, async (c) => {
 						.from(relationships)
 						.where(
 							and(
+								openLinks,
 								eq(relationships.sourceId, sourceId),
 								eq(relationships.targetId, targetId),
 								eq(relationships.type, edge.type),

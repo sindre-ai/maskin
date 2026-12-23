@@ -98,6 +98,7 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { OutcomeCheckError, holdAgentClose, requiresOutcomeCheck } from '../lib/outcome-check'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import { runLimited } from '../lib/run-limited'
 import {
 	TITLE_COVERAGE_SCALE,
@@ -1546,7 +1547,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 	const directRels = await db
 		.select()
 		.from(relationships)
-		.where(or(eq(relationships.sourceId, id), eq(relationships.targetId, id)))
+		.where(and(openLinks, or(eq(relationships.sourceId, id), eq(relationships.targetId, id))))
 
 	// S2 · walk one hop upstream through `produced_by` — the session that
 	// produced this object may itself have been spawned from a chat, and Task
@@ -1567,6 +1568,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 			.from(relationships)
 			.where(
 				and(
+					openLinks,
 					eq(relationships.type, 'spawned'),
 					inArray(relationships.targetId, [...producingSessionIds]),
 				),
@@ -1948,7 +1950,7 @@ app.openapi(traverseGraphRoute, async (c) => {
 				type: relationships.type,
 			})
 			.from(relationships)
-			.where(and(...whereClauses))
+			.where(and(openLinks, ...whereClauses))
 
 		if (rels.length === 0) break
 
@@ -3302,9 +3304,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 							type: edge.type,
 							createdBy: actorId,
 						})
-						.onConflictDoNothing({
-							target: [relationships.sourceId, relationships.targetId, relationships.type],
-						})
+						.onConflictDoNothing(openLinkConflictTarget)
 						.returning()
 					if (!created) continue
 					edgesAdded += 1
@@ -3379,7 +3379,9 @@ app.openapi(deleteObjectRoute, async (c) => {
 				? await tx
 						.select()
 						.from(relationships)
-						.where(and(eq(relationships.sourceId, id), eq(relationships.type, 'in_loop')))
+						.where(
+							and(openLinks, eq(relationships.sourceId, id), eq(relationships.type, 'in_loop')),
+						)
 				: []
 		removedMemberObjectIds = loopMembership.map((edge) => edge.targetId)
 

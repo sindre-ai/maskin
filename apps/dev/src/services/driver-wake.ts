@@ -67,6 +67,7 @@ import {
 import { FLAGS, getFeatureFlagConfig, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { getLiveNextStep } from '../lib/next-steps'
+import { openLinks } from '../lib/relationship-links'
 import { GATE_BOOKKEEPING_ACTIONS, SessionNotAdmittedError } from './self-start-limits'
 import { TERMINAL_STATUSES, startSession } from './session-lifecycle'
 
@@ -514,6 +515,7 @@ export class DriverWaker {
 			.innerJoin(objects, eq(objects.id, to))
 			.where(
 				and(
+					openLinks,
 					eq(from, id),
 					eq(relationships.type, type),
 					eq(relationships.sourceType, 'object'),

@@ -248,6 +248,7 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
+import { openLinks } from '../lib/relationship-links'
 import { withRunTiming } from '../lib/run-timing'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
@@ -4738,6 +4739,7 @@ ${cont.continues_prompt}
 				.from(relationships)
 				.where(
 					and(
+						openLinks,
 						eq(relationships.type, 'breaks_into'),
 						or(eq(relationships.sourceId, scoped.id), eq(relationships.targetId, scoped.id)),
 					),
