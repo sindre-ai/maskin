@@ -54,6 +54,7 @@ import {
 	stopLineReached,
 } from './daily-budget-hold'
 import { resolveSourceActor } from './push-schedule-shared'
+import { BUDGET_BLOCK_REASON, checkWorkBudget } from './work-budget'
 
 export const SELF_START_LIMITS_KILLSWITCH_ENV_VAR = 'FEATURE_SELF_START_LIMITS'
 export const SELF_START_CARD_SOURCE = 'self_start_limits'
@@ -72,7 +73,7 @@ export const BUDGET_WARN_SHARE = 0.8
 const STREAK_LOOKBACK = 8
 const CARD_RANK = 20
 
-export type AdmissionRefusal = 'continuation_cap' | 'agent_daily_budget'
+export type AdmissionRefusal = 'continuation_cap' | 'agent_daily_budget' | 'budget'
 
 export class SessionNotAdmittedError extends HTTPException {
 	constructor(
@@ -685,6 +686,41 @@ async function checkObjectLimits(
 	}
 }
 
+/**
+ * The budget of one piece of work across all its attempts (services/work-budget.ts). Refuses the
+ * start only at the hard line with work_judge at enforce; otherwise it counts and logs. A run a
+ * person started never gets here.
+ */
+async function checkPieceOfWorkBudget(
+	db: Database,
+	input: AdmitInput,
+	reason: SessionStartReason,
+	now: Date,
+): Promise<void> {
+	const refusal = await checkWorkBudget(
+		db,
+		{
+			workspaceId: input.workspaceId,
+			actorId: input.actorId,
+			objectId: input.initiatedFromObjectId,
+		},
+		now,
+	)
+	if (!refusal) return
+	await refuse(db, input, {
+		refusal: 'budget',
+		decision: 'blocked',
+		reason,
+		message: 'Not started: this work used its spending budget. A person can allow one more window.',
+		data: {
+			block_reason: BUDGET_BLOCK_REASON,
+			claim_key: refusal.claimKey,
+			attempts: refusal.usage.attempts,
+			tokens: refusal.usage.tokens,
+		},
+	})
+}
+
 async function checkAgentBudget(
 	db: Database,
 	input: AdmitInput,
@@ -807,6 +843,7 @@ export async function admitSessionStart(
 		importance = sessionImportance(reason, input.humanFacing === true)
 		if (selfStarted && env[SELF_START_LIMITS_KILLSWITCH_ENV_VAR] !== '0') {
 			await checkObjectLimits(db, input, reason, now)
+			await checkPieceOfWorkBudget(db, input, reason, now)
 			await checkAgentBudget(db, input, reason, now)
 		}
 		const hold =
