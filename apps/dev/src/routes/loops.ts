@@ -35,6 +35,7 @@ import { logger } from '../lib/logger'
 import { applyLiveTargets } from '../lib/loop-metrics'
 import { errorSchema, eventResponseSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { expectedByNow, latestReadings, readingKey } from '../lib/readings'
+import { openLinks } from '../lib/relationship-links'
 import { serializeArray } from '../lib/serialize'
 import { actualReadAt } from '../lib/target-read-date'
 
@@ -487,6 +488,7 @@ app.openapi(listLoopsRoute, (async (c) => {
 			.innerJoin(objects, eq(objects.id, relationships.sourceId))
 			.where(
 				and(
+					openLinks,
 					eq(relationships.type, TARGET_OF_RELATIONSHIP_TYPE),
 					inArray(relationships.targetId, loopIds),
 					eq(objects.workspaceId, workspaceId),
@@ -526,7 +528,8 @@ app.openapi(listLoopsRoute, (async (c) => {
 				SELECT r.source_id AS loop_id, ${isClosedSql} AS is_closed, count(*) AS n
 				FROM ${relationships} r
 				JOIN ${objects} o ON o.id = r.target_id
-				WHERE r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
+				WHERE r.ended_at IS NULL
+					AND r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
 					AND r.source_id = ANY(${loopIdArray})
 					AND o.workspace_id = ${workspaceId}
 				GROUP BY r.source_id, is_closed
@@ -559,7 +562,8 @@ app.openapi(listLoopsRoute, (async (c) => {
 					COALESCE(r.created_at, o.created_at) AS joined_at, o.updated_at
 				FROM ${relationships} r
 				JOIN ${objects} o ON o.id = r.target_id
-				WHERE r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
+				WHERE r.ended_at IS NULL
+					AND r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
 					AND r.source_id = ANY(${loopIdArray})
 					AND o.workspace_id = ${workspaceId}
 					AND ${isClosedSql}
@@ -1276,7 +1280,8 @@ app.openapi(loopNextStepsRoute, (async (c) => {
 			SELECT o.id, o.type, o.title, o.status
 			FROM ${relationships} r
 			JOIN ${objects} o ON o.id = r.target_id
-			WHERE r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
+			WHERE r.ended_at IS NULL
+					AND r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
 				AND r.source_id = ${loopId}::uuid
 				AND o.workspace_id = ${workspaceId}
 				AND ${isClosedSql} IS NOT TRUE
@@ -1357,6 +1362,7 @@ app.openapi(loopBriefingsRoute, (async (c) => {
 					AND r.target_type = 'file'
 					AND r.source_type = 'object'
 					AND r.type = 'attached'
+					AND r.ended_at IS NULL
 				JOIN ${objects} o ON o.id = r.source_id AND o.workspace_id = ${workspaceId}
 				WHERE f.workspace_id = ${workspaceId}
 					AND f.kind = 'briefing'
@@ -1364,7 +1370,8 @@ app.openapi(loopBriefingsRoute, (async (c) => {
 						r.source_id = ${loopId}::uuid
 						OR r.source_id IN (
 							SELECT m.target_id FROM ${relationships} m
-							WHERE m.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
+							WHERE m.ended_at IS NULL
+								AND m.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
 								AND m.source_id = ${loopId}::uuid
 						)
 					)

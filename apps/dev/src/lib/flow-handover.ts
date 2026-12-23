@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { objects, relationships } from '@maskin/db/schema'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { openLinks } from './relationship-links'
 
 /**
  * A flow (a loop object) can opt in to "a handover is a task, a mention starts nothing" with
@@ -55,6 +56,7 @@ export async function mentionStartsNoRun(
 		.from(relationships)
 		.where(
 			and(
+				openLinks,
 				eq(relationships.targetId, ctx.objectId),
 				eq(relationships.type, 'breaks_into'),
 				eq(relationships.sourceType, 'object'),
@@ -69,6 +71,7 @@ export async function mentionStartsNoRun(
 		.innerJoin(objects, eq(objects.id, relationships.sourceId))
 		.where(
 			and(
+				openLinks,
 				eq(relationships.type, 'in_loop'),
 				eq(relationships.sourceType, 'object'),
 				inArray(relationships.targetId, memberIds),

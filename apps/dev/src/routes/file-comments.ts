@@ -37,6 +37,7 @@ import {
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { logger } from '../lib/logger'
 import { errorSchema } from '../lib/openapi-schemas'
+import { openLinks } from '../lib/relationship-links'
 import { isWorkspaceMember, isWorkspaceWriter } from '../lib/workspace-auth'
 import { insertConversationMessage } from '../services/conversation-messages'
 import { evaluateAndRespond } from '../services/conversation-responder'
@@ -602,6 +603,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 				.innerJoin(objects, eq(objects.id, relationships.sourceId))
 				.where(
 					and(
+						openLinks,
 						eq(relationships.targetId, fileId),
 						eq(relationships.type, 'attached'),
 						eq(relationships.sourceType, 'object'),

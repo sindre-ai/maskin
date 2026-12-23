@@ -68,6 +68,7 @@ import {
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
 import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
+import { openLinks } from '../lib/relationship-links'
 import { SCHEDULED_FOR_CONFIG_KEY } from '../lib/run-timing'
 import { returnsToChatByDefault } from './chat-origin-routing'
 import { resolveSpawnLink } from './helper-link'
@@ -1073,6 +1074,7 @@ export class TriggerRunner {
 				.from(relationships)
 				.where(
 					and(
+						openLinks,
 						eq(relationships.targetId, event.entity_id),
 						eq(relationships.type, 'in_loop'),
 						eq(relationships.sourceType, 'object'),

@@ -357,9 +357,16 @@ export const relationships = pgTable(
 			.references(() => actors.id)
 			.notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+		// End date. NULL = open link (every existing row). Closing a link sets it and deletes
+		// nothing; default reads hide closed links (see apps/dev/src/lib/relationship-links.ts).
+		endedAt: timestamp('ended_at', { withTimezone: true }),
 	},
 	(t) => [
-		unique('relationships_src_tgt_type_uniq').on(t.sourceId, t.targetId, t.type),
+		// Open links are unique per (source, target, type); a closed link frees the slot so the
+		// same link can be added again. Built CONCURRENTLY in migration 0203.
+		uniqueIndex('relationships_open_src_tgt_type_uniq')
+			.on(t.sourceId, t.targetId, t.type)
+			.where(sql`${t.endedAt} IS NULL`),
 		// Target-side edge lookups (graph, relationships list, spawned-session lookup); the unique
 		// above leads with source_id. Built CONCURRENTLY in migration 0143.
 		index('relationships_target_type_idx').on(t.targetId, t.type),
