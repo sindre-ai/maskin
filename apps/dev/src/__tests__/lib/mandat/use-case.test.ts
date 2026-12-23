@@ -1,7 +1,9 @@
 import {
 	EXAMPLE_USE_CASE,
+	FLOW_RUNG_CAP,
 	type StepUpEvidence,
 	buildUseCaseLine,
+	capUseCaseForFlow,
 	errorBoundPercent,
 	parseUseCase,
 	readInstalledUseCases,
@@ -198,5 +200,32 @@ describe('stepUpOffer', () => {
 		const offer = stepUpOffer({ rung: 'ask', evidence, currentEpoch: epoch })
 		expect(offer?.checkerAgreed).toBe(10)
 		expect([10, 20, 60, 100].map(errorBoundPercent)).toEqual([30, 15, 5, 3])
+	})
+})
+
+describe('capUseCaseForFlow', () => {
+	it('cuts every grant above the cap down to it and counts them', () => {
+		const parsed = parseUseCase({
+			...valid(),
+			grants: [
+				{ capability: 'email', rung: 'do' },
+				{ capability: 'email', rung: 'do_and_tell', audience: 'existing_thread', maxPerDay: 5 },
+				{ capability: 'status_change', rung: 'ask' },
+				{ capability: 'calendar', rung: 'read' },
+			],
+		})
+		expect(parsed.ok).toBe(true)
+		if (!parsed.ok) return
+		const { useCase, capped } = capUseCaseForFlow(parsed.useCase)
+		expect(capped).toBe(2)
+		expect(useCase.grants.map((g) => g.rung)).toEqual([FLOW_RUNG_CAP, FLOW_RUNG_CAP, 'ask', 'read'])
+		// the caps on a grant stay, only the rung comes down
+		expect(useCase.grants[1]?.maxPerDay).toBe(5)
+	})
+
+	it('leaves a use case that is already at or under the cap as it is', () => {
+		const { useCase, capped } = capUseCaseForFlow(EXAMPLE_USE_CASE)
+		expect(capped).toBe(0)
+		expect(useCase).toEqual(EXAMPLE_USE_CASE)
 	})
 })

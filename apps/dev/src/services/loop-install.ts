@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { type UseCase, parseUseCase } from '@mandat/api'
+import { type UseCase, capUseCaseForFlow, parseUseCase } from '@mandat/api'
 import type { Transaction } from '@maskin/db'
 import {
 	actors,
@@ -338,7 +338,17 @@ export async function installLoopInTransaction(
 	for (const { sourceActorId, useCases } of useCaseBindings) {
 		const localActorId = sourceToLocal.get(sourceActorId)
 		if (!localActorId) continue
-		for (const useCase of useCases) {
+		for (const shipped of useCases) {
+			// The publisher wrote these grants, not the installer, so they never go above Ask.
+			const { useCase, capped } = capUseCaseForFlow(shipped)
+			if (capped > 0) {
+				logger.warn('Cut flow-carried grants down to Ask', {
+					workspaceId,
+					installId: installRow.id,
+					useCaseKey: useCase.key,
+					capped,
+				})
+			}
 			try {
 				await installUseCaseOnAgent(tx, {
 					workspaceId,

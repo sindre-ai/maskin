@@ -205,6 +205,25 @@ export function parseUseCase(input: unknown): UseCaseParse {
 	return { ok: true, useCase: { key, name, skillName, grants, checklist, doneWhen } }
 }
 
+/** The highest rung a use case that arrives inside a flow may install. Above it, a person decides. */
+export const FLOW_RUNG_CAP: CapabilityGrantRung = 'ask'
+
+/**
+ * A use case that comes from a flow was written by its publisher, not by the person installing it.
+ * Its grants are cut down to the cap so a flow can never hand an agent Check then do, Do and tell or
+ * Do on its own. The person raises them afterwards on the agent. Returns what was cut.
+ */
+export function capUseCaseForFlow(useCase: UseCase): { useCase: UseCase; capped: number } {
+	const ceiling = GRANT_RUNGS.indexOf(FLOW_RUNG_CAP)
+	let capped = 0
+	const grants = useCase.grants.map((g) => {
+		if (GRANT_RUNGS.indexOf(g.rung) <= ceiling) return g
+		capped++
+		return { ...g, rung: FLOW_RUNG_CAP }
+	})
+	return { useCase: { ...useCase, grants }, capped }
+}
+
 /** What one grant looked like before the use case wrote it, so removing the use case can put it back. */
 export interface PreviousGrant {
 	rung: CapabilityGrantRung

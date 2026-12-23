@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { errorSchema } from '../lib/openapi-schemas'
+import { isWorkspaceHumanAdminOrOwner } from '../lib/workspace-auth'
 import {
 	UseCaseError,
 	installUseCaseOnAgent,
@@ -35,8 +36,8 @@ const installedSchema = z.object({
 	doneWhen: z.array(z.object({ line: z.string(), checkedBy: z.enum(['code', 'checker', 'you']) })),
 })
 
-const NOT_AN_AGENT_NOTE =
-	'A use case changes what an agent may do, so only a person can install or remove one'
+const ADMIN_ONLY_NOTE =
+	'A use case changes what an agent may do, so only a human admin or owner can install or remove one'
 
 /** The agent must be a member of the workspace in the header (the header itself is checked by auth). */
 async function agentInWorkspace(db: Database, workspaceId: string, actorId: string) {
@@ -115,7 +116,7 @@ const installRoute = createRoute({
 		},
 		403: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: 'Agents cannot do this',
+			description: 'Only a human admin or owner',
 		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -133,8 +134,8 @@ app.openapi(installRoute, (async (c) => {
 	const callerId = c.get('actorId')
 	const { actorId } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
-	if (c.get('actorType') === 'agent') {
-		return c.json(createApiError('FORBIDDEN', NOT_AN_AGENT_NOTE), 403)
+	if (!(await isWorkspaceHumanAdminOrOwner(db, callerId, workspaceId))) {
+		return c.json(createApiError('FORBIDDEN', ADMIN_ONLY_NOTE), 403)
 	}
 	const agent = await agentInWorkspace(db, workspaceId, actorId)
 	if (!agent || agent.type !== 'agent') {
@@ -193,7 +194,7 @@ const removeRoute = createRoute({
 		},
 		403: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: 'Agents cannot do this',
+			description: 'Only a human admin or owner',
 		},
 		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not installed' },
 	},
@@ -204,8 +205,8 @@ app.openapi(removeRoute, (async (c) => {
 	const callerId = c.get('actorId')
 	const { actorId, key } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
-	if (c.get('actorType') === 'agent') {
-		return c.json(createApiError('FORBIDDEN', NOT_AN_AGENT_NOTE), 403)
+	if (!(await isWorkspaceHumanAdminOrOwner(db, callerId, workspaceId))) {
+		return c.json(createApiError('FORBIDDEN', ADMIN_ONLY_NOTE), 403)
 	}
 	if (!(await agentInWorkspace(db, workspaceId, actorId))) {
 		return c.json(createApiError('NOT_FOUND', 'Agent not found'), 404)
