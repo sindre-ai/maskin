@@ -1,4 +1,4 @@
-import { LoadingSkeleton } from '@/components/shared/loading-skeleton'
+import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RouteError } from '@/components/shared/route-error'
 import { useGrantsPage } from '@/hooks/use-mandates'
 import { api } from '@/lib/api'
@@ -64,7 +64,7 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 	const query = useGrantsPage(workspaceId)
 	const queryClient = useQueryClient()
 
-	if (query.isLoading) return <LoadingSkeleton />
+	if (query.isLoading) return <ListSkeleton />
 	if (query.error || !query.data) {
 		return <RouteError error={query.error ?? new Error('Could not load the page')} />
 	}
