@@ -4549,23 +4549,6 @@ ${cont.continues_prompt}
 	}
 
 	/**
-	 * Env vars for the Keychain credentials this session may read: bring-your-own API
-	 * keys, active or still inside their undo window, that an agent grant names for the
-	 * session's actor. A saved LOGIN is never injected, so its password never reaches the
-	 * session: the agent types it with desktop_type and a {{keychain:Name.password}}
-	 * reference that Maskin fills in (lib/integrations/keychain-typing.ts). The grant filter runs in SQL so a key
-	 * scoped to another actor is never decrypted and never writes a denied-read event
-	 * on every launch of an unrelated agent. Each match then goes through getCredential,
-	 * which re-checks status and scope, decrypts, and writes the audit row.
-	 *
-	 * A key whose config sets expose_to_agent_sessions to false is left out, as for any
-	 * other integration.
-	 *
-	 * Name: KEYCHAIN_BYO_APIKEY_{SLUG of the display name}. A name with no usable
-	 * characters is skipped, and so is a later credential whose name an earlier one
-	 * already took (oldest wins), each with a warning that carries no value.
-	 */
-	/**
 	 * The grants block for this agent (rungs and capability names only), read from the grants table
 	 * at launch so a changed rung shows in the next session. Empty with no grants. Best effort: a
 	 * failed lookup leaves it out and the session starts as it did before.
@@ -4585,6 +4568,23 @@ ${cont.continues_prompt}
 		}
 	}
 
+	/**
+	 * Env vars for the Keychain credentials this session may read: bring-your-own API
+	 * keys, active or still inside their undo window, that an agent grant names for the
+	 * session's actor. A saved LOGIN is never injected, so its password never reaches the
+	 * session: the agent types it with desktop_type and a {{keychain:Name.password}}
+	 * reference that Maskin fills in (lib/integrations/keychain-typing.ts). The grant filter runs in SQL so a key
+	 * scoped to another actor is never decrypted and never writes a denied-read event
+	 * on every launch of an unrelated agent. Each match then goes through getCredential,
+	 * which re-checks status and scope, decrypts, and writes the audit row.
+	 *
+	 * A key whose config sets expose_to_agent_sessions to false is left out, as for any
+	 * other integration.
+	 *
+	 * Name: KEYCHAIN_BYO_APIKEY_{SLUG of the display name}. A name with no usable
+	 * characters is skipped, and so is a later credential whose name an earlier one
+	 * already took (oldest wins), each with a warning that carries no value.
+	 */
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,
