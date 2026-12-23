@@ -521,11 +521,11 @@ describe('resolveClaudeCredentialsWithFailover', () => {
 	})
 
 	describe('AC-U4: only primary connected', () => {
-		it('returns primary on failover without flipping or emitting an event', async () => {
+		it('returns primary on failover, stamps the failure, and emits no event', async () => {
 			const claudeOAuth: OAuthSlotStorage = {
 				primary: encryptedSlot({ encryptedAccessToken: 'primary-token' }),
 			}
-			const { db, eventInserts, workspaceUpdates } = createMockDb({
+			const { db, eventInserts, workspaceUpdates, getSettings } = createMockDb({
 				settings: { claude_oauth: claudeOAuth },
 			})
 			const probe = vi.fn(
@@ -546,6 +546,40 @@ describe('resolveClaudeCredentialsWithFailover', () => {
 
 			expect(result?.slot).toBe('primary')
 			expect(result?.tokens.accessToken).toBe('primary-token')
+			// No failover event: a lone credential has nothing to fall over to.
+			expect(eventInserts).toHaveLength(0)
+			// But the rejection is recorded so the Keys page can show it dead.
+			expect(workspaceUpdates).toHaveLength(1)
+			const settings = getSettings() as {
+				claude_oauth?: { failover?: { failures?: Record<string, unknown> } }
+			}
+			expect(settings.claude_oauth?.failover?.failures?.primary).toMatchObject({
+				reason: 'auth_failed',
+			})
+		})
+
+		it('does not stamp a lone credential that only hit its usage limit', async () => {
+			const claudeOAuth: OAuthSlotStorage = { primary: encryptedSlot() }
+			const { db, eventInserts, workspaceUpdates } = createMockDb({
+				settings: { claude_oauth: claudeOAuth },
+			})
+			const probe = vi.fn(
+				async (): Promise<ClassifierInput> => ({
+					kind: 'http',
+					status: 429,
+					headers: headersFrom({ 'anthropic-ratelimit-unified-status': 'exhausted' }),
+				}),
+			)
+
+			const result = await resolveClaudeCredentialsWithFailover({
+				db,
+				workspaceId: WORKSPACE_ID,
+				actorId: ACTOR_ID,
+				probe,
+				env: { MASKIN_CLAUDE_FAILOVER_ENABLED: 'true' },
+			})
+
+			expect(result?.slot).toBe('primary')
 			expect(eventInserts).toHaveLength(0)
 			expect(workspaceUpdates).toHaveLength(0)
 		})
@@ -574,7 +608,7 @@ describe('resolveClaudeCredentialsWithFailover', () => {
 			expect(result?.slot).toBe('primary')
 			expect(result?.tokens.accessToken).toBe('legacy-token')
 			expect(eventInserts).toHaveLength(0)
-			expect(workspaceUpdates).toHaveLength(0)
+			expect(workspaceUpdates).toHaveLength(1)
 		})
 	})
 
@@ -1299,8 +1333,49 @@ describe('reportClaudeSessionAuthDeath', () => {
 			route: 'claude_oauth',
 			slot: 'primary',
 			refresh_withheld: 'false',
+			expired_at_death: 'unknown',
 		})
-		expect(options.fingerprint).toEqual(['claude-session-auth-death', 'claude_oauth', 'false'])
+		expect(options.fingerprint).toEqual([
+			'claude-session-auth-death',
+			'claude_oauth',
+			'false',
+			'unknown',
+		])
+	})
+
+	it('records the session age and that the launch token had run out', () => {
+		const now = 1_700_000_600_000
+		reportClaudeSessionAuthDeath({
+			sessionId: 'session-1',
+			workspaceId: 'workspace-1',
+			config: { llm_route: 'claude_oauth', claude_oauth_expires_at: now - 120_000 },
+			startedAt: new Date(now - 3_600_000),
+			now,
+		})
+		const [, options] = vi.mocked(Sentry.captureMessage).mock.calls[0] as [
+			string,
+			{ tags: Record<string, string>; extra: Record<string, unknown>; fingerprint: string[] },
+		]
+		expect(options.tags.expired_at_death).toBe('yes')
+		expect(options.extra).toMatchObject({ sessionAgeSeconds: 3600, msPastExpiry: 120_000 })
+		expect(options.fingerprint).toContain('yes')
+	})
+
+	it('says the token had not run out when the session died before its expiry', () => {
+		const now = 1_700_000_600_000
+		reportClaudeSessionAuthDeath({
+			sessionId: 'session-1',
+			workspaceId: 'workspace-1',
+			config: { llm_route: 'claude_oauth', claude_oauth_expires_at: now + 3_600_000 },
+			startedAt: new Date(now - 60_000),
+			now,
+		})
+		const [, options] = vi.mocked(Sentry.captureMessage).mock.calls[0] as [
+			string,
+			{ tags: Record<string, string>; extra: Record<string, unknown> },
+		]
+		expect(options.tags.expired_at_death).toBe('no')
+		expect(options.extra).toMatchObject({ sessionAgeSeconds: 60, msPastExpiry: -3_600_000 })
 	})
 
 	it('marks a session that was launched without a refresh token', () => {

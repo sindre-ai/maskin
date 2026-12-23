@@ -5,12 +5,11 @@ import OpenAPIRuntime
 
 /// Flag ids the app reads. Same ids as `FLAGS` in `apps/dev/src/lib/feature-flags.ts`.
 public enum FeatureFlagID {
-	/// The one activity card in chat: a plain state line, Waiting for you, and one plain Steps list.
-	public static let chatActivityV2 = "chat-activity-v2"
-	/// Undo send in chat: a sent message is held for a few seconds behind an Undo bar.
-	public static let chatUndoSend = "chat-undo-send"
 	/// Agents in the top row of the iOS share sheet.
 	public static let iosShareSuggestions = "ios-share-suggestions"
+	/// The Why page: what started a gate decision, which rule applied, the checks, who decided and
+	/// the result, with Replay and the Nobody watching filter.
+	public static let whyPage = "why-page"
 }
 
 /// Network seam for the resolved flags (`GET /api/feature-flags`).

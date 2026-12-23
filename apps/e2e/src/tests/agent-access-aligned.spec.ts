@@ -114,13 +114,13 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		await toggle.click()
 		await page.getByRole('combobox', { name: 'Add an agent' }).click()
 		await page.getByRole('option', { name: 'Code Reviewer' }).click()
-		await expect(toggle).toContainText('1 can also write')
+		await expect(toggle).toContainText('1 has Full access')
 
 		// Agent page: the same level, with tools attached.
 		await page.goto(`/${account.workspaceId}/agents/${reviewer.id}`)
 		await openAgentTab(page, 'setup')
 		const access = page.getByRole('combobox', { name: 'Access to Linear' })
-		await expect(access).toContainText('Read & write', { timeout: 15_000 })
+		await expect(access).toContainText('Full access', { timeout: 15_000 })
 
 		// Change it there; the Integrations page follows.
 		await access.click()
@@ -132,7 +132,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		await openIntegrationCard(page, /Linear/)
 		const again = page.getByRole('button', { name: /Agent access/ })
 		await expect(again).toContainText('All agents can read', { timeout: 15_000 })
-		await expect(again).not.toContainText('can also write')
+		await expect(again).not.toContainText('Full access')
 
 		// Back to the default from the agent page.
 		await page.goto(`/${account.workspaceId}/agents/${reviewer.id}`)

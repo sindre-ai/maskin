@@ -44,6 +44,13 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			offset: offset)
 	}
 
+	public func listExternal(limit: Int, offset: Int) async throws -> ConversationPage {
+		guard let attention else { return ConversationPage(conversations: [], hasMore: false) }
+		return try await attention.page(
+			archived: false, pinnedOnly: false, unreadOnly: false, hideQuiet: false, later: false,
+			external: true, limit: limit, offset: offset)
+	}
+
 	public func setLater(conversationID: String, later: Bool) async throws {
 		guard let attention else { throw ChatsError("Later isn't available here.") }
 		try await attention.setLater(conversationID: conversationID, later: later)
@@ -218,7 +225,8 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				unreadCount: Int(row.unread_count),
 				participants: row.participants.map {
 					ChatParticipant(id: $0.actorId, name: $0.actorName, actorType: $0.actorType)
-				}, lastReadMessageID: row.last_read_message_id.map(Int.init))
+				}, lastReadMessageID: row.last_read_message_id.map(Int.init),
+				external: ExternalChatSide(serverValue: row.external?.rawValue))
 		default:
 			throw ChatsError("Couldn't open this conversation.")
 		}
@@ -272,6 +280,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 					threadRootID: row.threadRootId.map { Int($0) }, alsoInChannel: row.threadAlsoInChannel)
 				message.thread = Self.json(row.thread).flatMap(Self.summary)
 				message.reactions = Self.reactions(Self.json(row.reactions))
+				message.sessionID = row.sessionId
 				return message
 			}
 			return MessagePage(messages: messages.sorted { ($0.serverID ?? 0) < ($1.serverID ?? 0) }, hasMore: body.has_more)
@@ -341,12 +350,20 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 		guard case .ok = output else { throw ChatsError("Couldn't mark the thread read.") }
 	}
 
+	public func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer])
+		async throws -> ChatQuestionStamp
+	{
+		guard let attention else { throw ChatsError("Answering from the card isn't available here.", status: 404) }
+		return try await attention.answerQuestionCard(
+			conversationID: conversationID, messageID: messageID, answers: answers)
+	}
+
 	/// A message row (list item, send result) as the app's model, read from its JSON form.
 	private static func message(_ value: JSONValue) -> ChatMessage? {
 		guard let id = value["id"]?.intValue, let conversationID = value["conversationId"]?.stringValue,
 			let actorID = value["actorId"]?.stringValue
 		else { return nil }
-		return ChatMessage.confirmed(
+		var message = ChatMessage.confirmed(
 			serverID: id, conversationID: conversationID, actorID: actorID,
 			actorName: value["actorName"]?.stringValue ?? "",
 			author: value["actorType"]?.stringValue == "agent" ? .agent : .human,
@@ -356,6 +373,8 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			metadata: value["metadata"] == .null ? nil : value["metadata"],
 			threadRootID: value["threadRootId"]?.intValue,
 			alsoInChannel: value["threadAlsoInChannel"]?.boolValue ?? false)
+		message.sessionID = value["sessionId"]?.stringValue
+		return message
 	}
 
 	private static func summary(_ value: JSONValue) -> ThreadSummary? {
@@ -517,8 +536,40 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				id: row.id, actorID: row.actorId, status: .init(row.status),
 				currentActivity: row.currentActivity, startedAt: ChatDates.parse(row.startedAt),
 				updatedAt: ChatDates.parse(row.updatedAt),
-				messageID: config?["conversation"]?["message_id"]?.intValue)
+				messageID: config?["conversation"]?["message_id"]?.intValue,
+				completedAt: ChatDates.parse(row.completedAt))
 		}
+	}
+
+	public func sessionEvents(after: Date, before: Date?, maxEvents: Int) async throws -> [ChatSessionEvent] {
+		// The server refuses a page over 100 rows, so a long window is read page by page.
+		let pageSize = 100
+		var all: [ChatSessionEvent] = []
+		var offset = 0
+		while all.count < maxEvents {
+			let output = try await client.get_sol_api_sol_events_sol_history(
+				.init(
+					query: .init(
+						after: after, before: before, limit: min(pageSize, maxEvents - all.count), offset: offset),
+					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
+			guard case .ok(let ok) = output else { throw ChatsError("Couldn't load what the agents made.") }
+			let rows = try ok.body.json
+			all.append(contentsOf: rows.map(Self.sessionEvent))
+			if rows.count < pageSize { break }
+			offset += pageSize
+		}
+		return all
+	}
+
+	private static func sessionEvent(
+		_ row: Operations.get_sol_api_sol_events_sol_history.Output.Ok.Body.jsonPayloadPayload
+	) -> ChatSessionEvent {
+		let data = Self.json(row.data)
+		return ChatSessionEvent(
+			actorID: row.actorId, action: row.action, entityType: row.entityType, entityID: row.entityId,
+			createdAt: ChatDates.parse(row.createdAt), title: data?["title"]?.stringValue,
+			name: data?["name"]?.stringValue, mimeType: data?["mimeType"]?.stringValue,
+			sizeBytes: data?["sizeBytes"]?.intValue)
 	}
 
 	public func stopSession(sessionID: String) async throws {
@@ -533,6 +584,22 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			.init(
 				path: .init(id: sessionID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 		guard case .ok = output else { throw ChatsError("Couldn't resume the agent.") }
+	}
+
+	public func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
+		typealias Payload = Operations.post_sol_api_sol_sessions_sol__lcub_id_rcub__sol_input.Input.Body.jsonPayload
+		let output = try await client.post_sol_api_sol_sessions_sol__lcub_id_rcub__sol_input(
+			.init(
+				path: .init(id: sessionID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID),
+				body: .json(
+					Payload(
+						content: content,
+						question_answer: .init(
+							question_message_id: answer.questionMessageID,
+							answers: answer.answers.map { .init(header: $0.header, selected: $0.selected) })))))
+		guard case .ok = output else {
+			throw ChatsError("Couldn't tell the agent. It may have stopped waiting; send it a message instead.")
+		}
 	}
 
 	private static func spawned(

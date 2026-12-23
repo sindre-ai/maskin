@@ -24,12 +24,31 @@ import { createMcpServer } from '../server'
 // at 228,657 bytes from the two measured raises (not measured by running the test).
 // Raised 6 Dec 2026 for the archive_chat tool: 229,139 bytes (measured) after trimming its
 // wording, about 240 fewer than the first draft (229,379).
+// Raised 6 Dec 2026 for the submit_check_result tool: 230,651 bytes (measured) after trimming its
+// wording and dropping the per-field descriptions, about 600 fewer than the first draft (231,246).
+// Raised 8 Dec 2026 for the reject_draft_from_chat tool: about 1,200 bytes (estimated, not measured by
+// running the test), on top of 230,651.
+// Raised 9 Dec 2026 for the get_daily_digest tool: estimated at about 750 bytes, not yet measured, on top
+// of the reject_draft_from_chat budget above.
 // Raised 6 Dec 2026 when the model bet branch met main: the model input on create_trigger,
 // update_trigger, create_sub_chat, create_chat and schedule_next_step on top of main's measured size.
 // Estimated at 230,686 bytes (main's measured size plus the model bet's measured 1,547), not measured by running the test.
-// Raised 7 Dec 2026 when the firm lookup tools met the bet branch: the two firm tools (about 3,500 bytes
-// after trimming) on top of the bet branch's estimated size, plus call_id on both. Estimated, not measured by running the test.
-const WIRE_TOOL_LIST_BUDGET = 234_600
+// Raised 7 Dec 2026 for the bulk_update_objects tool and metadata_fields on list_objects:
+// 233,617 bytes measured by CI on the PR branch, about 400 of room for the query_data filter lists
+// now being separate schemas (no $ref).
+// Raised 8 Dec 2026 when the access levels bet branch met main: the same additions as the character
+// budget (about 2,600 bytes) on top of main's 233,617. Estimated, not measured by running the test.
+// Raised 13 Dec 2026 when the mandates bet branch met main: both bets' raises added together (main's WIRE_TOOL_LIST_BUDGET plus the mandates bet's own raises over their shared base). Estimated, not measured by running the test.
+// Raised 15 Dec 2026 for the desktop_recreate tool (admin reset of a stuck agent computer): 238,035
+// bytes measured by running the test on the PR branch.
+// Raised 19 Dec 2026 for the mandates bet branch meeting main again: set from both measured raises
+// over their shared 233,617 base (the bet's and main's desktop_recreate). No fresh size read was
+// taken; the test passes at this number when run on the merged head.
+// Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
+// one extra field (sources) on post_conversation_message, so the merged list stays under it.
+// Raised 23 Dec 2026 when the Prospekt bet branch met main: the two firm tools (about 3,500 bytes
+// after trimming, plus call_id on both) on top of main's 245,500. Estimated, not measured by running the test.
+const WIRE_TOOL_LIST_BUDGET = 249_100
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

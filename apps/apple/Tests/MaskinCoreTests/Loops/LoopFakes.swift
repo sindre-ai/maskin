@@ -71,7 +71,18 @@ actor FakeLoopsAPI: LoopsAPI {
 		if failFeed { throw AutomationError("offline") }
 		return feed
 	}
-	func overview(loopID: String) async throws -> LoopOverview { overviewRow }
+	/// How long each overview takes, and the most that were ever running together.
+	var overviewDelay: Duration?
+	private var overviewsRunning = 0
+	private(set) var overviewPeak = 0
+	func setOverviewDelay(_ value: Duration?) { overviewDelay = value }
+	func overview(loopID: String) async throws -> LoopOverview {
+		overviewsRunning += 1
+		overviewPeak = max(overviewPeak, overviewsRunning)
+		if let overviewDelay { try? await Task.sleep(for: overviewDelay) }
+		overviewsRunning -= 1
+		return overviewRow
+	}
 	func views(loopID: String) async throws -> [LoopView] {
 		if failViews { throw AutomationError("offline") }
 		return viewRows

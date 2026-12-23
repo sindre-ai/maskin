@@ -220,10 +220,167 @@ export type VisibleForYou = {
 	newestEventByEntity: Map<string, number>
 }
 
+/** What decides whether a For You card shows, loaded once for a batch of cards. */
+export type ForYouContext = {
+	objectById: Map<string, typeof objects.$inferSelect>
+	/** Session id to its status and the actor it belongs to. */
+	sessionById: Map<string, { status: string; actorId: string }>
+	sourceById: Map<number, typeof events.$inferSelect>
+	finishedDraftCards: Set<number>
+	viewerReplies: ViewerReply[]
+	dismissedIds: Set<number>
+	withdrawnIds: Set<number>
+}
+
+/** The parts of a notification row the visibility rules read. */
+export type ForYouCardRow = Pick<
+	typeof notifications.$inferSelect,
+	'objectId' | 'sessionId' | 'sourceActorId'
+>
+
+type ForYouCandidate = { row: ForYouCardRow; meta: ForYouCard['meta'] }
+
+/** Reads everything `forYouHiddenReason` needs for `candidates`, in a few queries. */
+export async function loadForYouContext(
+	db: Database,
+	workspaceId: string,
+	actorId: string,
+	candidates: ForYouCandidate[],
+): Promise<ForYouContext> {
+	const objectIds = [
+		...new Set(candidates.flatMap((x) => (x.row.objectId ? [x.row.objectId] : []))),
+	]
+	const sessionIds = [
+		...new Set(candidates.flatMap((x) => (x.row.sessionId ? [x.row.sessionId] : []))),
+	]
+
+	const [objectRows, sessionRows] = await Promise.all([
+		objectIds.length
+			? db
+					.select()
+					.from(objects)
+					.where(and(eq(objects.workspaceId, workspaceId), inArray(objects.id, objectIds)))
+			: [],
+		sessionIds.length
+			? db
+					.select({ id: sessions.id, status: sessions.status, actorId: sessions.actorId })
+					.from(sessions)
+					.where(and(eq(sessions.workspaceId, workspaceId), inArray(sessions.id, sessionIds)))
+			: [],
+	])
+	const objectById = new Map(objectRows.map((o) => [o.id, o]))
+	const sessionById = new Map(
+		sessionRows.map((s) => [s.id, { status: s.status, actorId: s.actorId }]),
+	)
+
+	// Source comments, and any reply by the viewer after them, in two queries.
+	const sourceIds = candidates.flatMap((x) =>
+		x.meta.source_comment_id !== undefined ? [x.meta.source_comment_id] : [],
+	)
+	const sourceRows = sourceIds.length
+		? await db
+				.select()
+				.from(events)
+				.where(and(eq(events.workspaceId, workspaceId), inArray(events.id, sourceIds)))
+		: []
+	const sourceById = new Map(sourceRows.map((e) => [e.id, e]))
+
+	// Four independent reads, at most four in flight: the pool is small and shared.
+	const [finishedDraftCards, viewerReplies, dismissedIds, withdrawnIds] = await Promise.all([
+		findFinishedDraftCards(db, workspaceId, sourceRows),
+		findViewerReplies(
+			db,
+			workspaceId,
+			actorId,
+			objectIds,
+			Math.min(...sourceIds, Number.MAX_SAFE_INTEGER),
+		),
+		findDismissedSourceIds(db, workspaceId, actorId, sourceIds),
+		findWithdrawnSourceIds(db, workspaceId, sourceIds),
+	])
+	return {
+		objectById,
+		sessionById,
+		sourceById,
+		finishedDraftCards,
+		viewerReplies,
+		dismissedIds,
+		withdrawnIds,
+	}
+}
+
+/**
+ * Why a For You card does not show, in words the writer can act on, or null when it shows. The
+ * list filters with this, and the create route refuses a card that has a reason, so a card the
+ * list would silently drop is never accepted in the first place.
+ */
+export function forYouHiddenReason(
+	{ row, meta }: ForYouCandidate,
+	ctx: ForYouContext,
+): string | null {
+	const sourceId = meta.source_comment_id
+	const session = row.sessionId ? ctx.sessionById.get(row.sessionId) : undefined
+	// Only the session of the agent that wrote the card is tied to it. A session id that belongs
+	// to another agent (the one that asked the writer to post the card) says nothing about
+	// whether the card is still live, so it must not hide it.
+	if (
+		session &&
+		(TERMINAL_STATUSES as readonly string[]).includes(session.status) &&
+		session.actorId === row.sourceActorId
+	) {
+		// An ended session has nobody left to answer a question, but a card that asks for
+		// an approval or carries a draft is still the person's to act on.
+		const source = sourceId !== undefined ? ctx.sourceById.get(sourceId) : undefined
+		if (!carriesDecision(source)) {
+			return 'its session_id names a session that has ended and its source comment carries no decision. Leave session_id out, or point source_comment_id at a comment with a decision block'
+		}
+	}
+	// Retired by its writer or the Chief of Staff. Outside the object branch below, so a
+	// card with a source comment but no object is dropped too.
+	if (sourceId !== undefined && ctx.withdrawnIds.has(sourceId)) {
+		return `its source comment ${sourceId} was withdrawn, so every card pointing at it is hidden. Point source_comment_id at a live comment`
+	}
+	// No expiry check here: a curated item is a pointer the Chief of Staff keeps fresh, not the
+	// card itself, so a passed deadline on its source comment does not retire it. Cards that
+	// really carry a deadline are filtered by their own expiry check in for-you-items.
+	// Every message the card offered has been sent or skipped: nothing left to approve.
+	if (sourceId !== undefined && ctx.finishedDraftCards.has(sourceId)) {
+		return `every draft on its source comment ${sourceId} has been sent or skipped, so there is nothing left to approve`
+	}
+	if (row.objectId) {
+		const obj = ctx.objectById.get(row.objectId)
+		// Deleted (FK set null would have cleared it) or closed: nothing left to decide.
+		if (!obj) return 'its object is not in this workspace'
+		if (CLOSED_OBJECT_STATUSES.includes(obj.status ?? '')) {
+			return `its object is ${obj.status}, which is closed, so there is nothing left to decide`
+		}
+		// The ask names the state it assumed ("move to active" assumes "proposed").
+		// Once the object is anywhere else, the ask is already moot.
+		if (meta.only_while_status && !meta.only_while_status.includes(obj.status ?? '')) {
+			return `its object is ${obj.status}, not one of only_while_status (${meta.only_while_status.join(', ')})`
+		}
+		if (sourceId !== undefined) {
+			// Only an answer or a Dismiss retires a card that has a source comment. Opening
+			// the page moves the read position, and a free comment is not an answer. A card
+			// with no source comment has no answer to give: Dismiss sets its status, which
+			// the list query already filters on.
+			if (ctx.dismissedIds.has(sourceId)) {
+				return `the person already dismissed source comment ${sourceId}, and a dismissal hides every card that points at it. Point source_comment_id at a new comment`
+			}
+			const source = ctx.sourceById.get(sourceId)
+			if (source && isCardAnswered(source, ctx.viewerReplies)) {
+				return `the person already replied to source comment ${sourceId}. Point source_comment_id at a new comment`
+			}
+		}
+	}
+	return null
+}
+
 /**
  * The For You cards `GET /api/for-you` shows for one actor in one workspace: pending/seen
- * `needs_input` rows of kind FOR_YOU_KIND, minus the ones whose session ended (unless the card asks for an approval or carries a draft), whose object is
- * closed or moved on, or that the viewer already read or answered. Shared with the briefing and
+ * `needs_input` rows of kind FOR_YOU_KIND, minus the ones that `forYouHiddenReason` rules out
+ * (an ended session of the card's own writer, a closed or moved-on object, a withdrawal, a
+ * Dismiss or an answer). Shared with the briefing and
  * lifecycle pushes so a push never counts something the app does not show. A card with a source
  * comment is retired only by a threaded reply to it (an option tap is one), by Dismiss, or by a
  * withdrawal from its writer or the Chief of Staff; the
@@ -261,62 +418,12 @@ export async function loadVisibleForYou(
 		}
 	}
 
-	const objectIds = [
-		...new Set(candidates.flatMap((x) => (x.row.objectId ? [x.row.objectId] : []))),
-	]
-	const sessionIds = [
-		...new Set(candidates.flatMap((x) => (x.row.sessionId ? [x.row.sessionId] : []))),
-	]
-
-	const [objectRows, sessionRows] = await Promise.all([
-		objectIds.length
-			? db
-					.select()
-					.from(objects)
-					.where(and(eq(objects.workspaceId, workspaceId), inArray(objects.id, objectIds)))
-			: [],
-		sessionIds.length
-			? db
-					.select({ id: sessions.id, status: sessions.status })
-					.from(sessions)
-					.where(and(eq(sessions.workspaceId, workspaceId), inArray(sessions.id, sessionIds)))
-			: [],
-	])
-	const objectById = new Map(objectRows.map((o) => [o.id, o]))
-	const sessionStatusById = new Map(sessionRows.map((s) => [s.id, s.status]))
-
-	// Source comments, and any reply by the viewer after them, in two queries.
-	const sourceIds = candidates.flatMap((x) =>
-		x.meta.source_comment_id !== undefined ? [x.meta.source_comment_id] : [],
-	)
-	const sourceRows = sourceIds.length
-		? await db
-				.select()
-				.from(events)
-				.where(and(eq(events.workspaceId, workspaceId), inArray(events.id, sourceIds)))
-		: []
-	const sourceById = new Map(sourceRows.map((e) => [e.id, e]))
+	const ctx = await loadForYouContext(db, workspaceId, actorId, candidates)
+	const { objectById, sourceById } = ctx
 	const noSource = candidates.filter(
 		({ row, meta }) => row.objectId && meta.source_comment_id === undefined,
 	)
 
-	// Four independent reads, at most four in flight: the pool is small and shared.
-	const [finishedDraftCards, viewerReplies, dismissedIds, withdrawnIds] = await Promise.all([
-		findFinishedDraftCards(db, workspaceId, sourceRows),
-		findViewerReplies(
-			db,
-			workspaceId,
-			actorId,
-			objectIds,
-			Math.min(...sourceIds, Number.MAX_SAFE_INTEGER),
-		),
-		findDismissedSourceIds(db, workspaceId, actorId, sourceIds),
-		findWithdrawnSourceIds(db, workspaceId, sourceIds),
-	])
-
-	// What reading a source-less curated item moves the position to: the newest activity on its
-	// object. Reading does not retire the item; only Dismiss, a closed object or a moved-on
-	// status does.
 	// What reading a source-less curated item moves the position to: the newest activity on its
 	// object. Reading does not retire the item; only Dismiss, a closed object or a moved-on
 	// status does.
@@ -327,49 +434,7 @@ export async function loadVisibleForYou(
 	)
 
 	const cards = candidates
-		.filter(({ row, meta }) => {
-			const sessionStatus = row.sessionId ? sessionStatusById.get(row.sessionId) : undefined
-			if (sessionStatus && (TERMINAL_STATUSES as readonly string[]).includes(sessionStatus)) {
-				// An ended session has nobody left to answer a question, but a card that asks for
-				// an approval or carries a draft is still the person's to act on.
-				const source =
-					meta.source_comment_id !== undefined ? sourceById.get(meta.source_comment_id) : undefined
-				if (!carriesDecision(source)) return false
-			}
-			// Retired by its writer or the Chief of Staff. Outside the object branch below, so a
-			// card with a source comment but no object is dropped too.
-			if (meta.source_comment_id !== undefined && withdrawnIds.has(meta.source_comment_id)) {
-				return false
-			}
-			// No expiry check here: a curated item is a pointer the Chief of Staff keeps fresh, not the
-			// card itself, so a passed deadline on its source comment does not retire it. Cards that
-			// really carry a deadline are filtered by their own expiry check in for-you-items.
-			// Every message the card offered has been sent or skipped: nothing left to approve.
-			if (meta.source_comment_id !== undefined && finishedDraftCards.has(meta.source_comment_id)) {
-				return false
-			}
-			if (row.objectId) {
-				const obj = objectById.get(row.objectId)
-				// Deleted (FK set null would have cleared it) or closed: nothing left to decide.
-				if (!obj || CLOSED_OBJECT_STATUSES.includes(obj.status ?? '')) return false
-				// The ask names the state it assumed ("move to active" assumes "proposed").
-				// Once the object is anywhere else, the ask is already moot.
-				if (meta.only_while_status && !meta.only_while_status.includes(obj.status ?? '')) {
-					return false
-				}
-				const sourceId = meta.source_comment_id
-				if (sourceId !== undefined) {
-					// Only an answer or a Dismiss retires a card that has a source comment. Opening
-					// the page moves the read position, and a free comment is not an answer. A card
-					// with no source comment has no answer to give: Dismiss sets its status, which
-					// the query above already filters on.
-					if (dismissedIds.has(sourceId)) return false
-					const source = sourceById.get(sourceId)
-					if (source && isCardAnswered(source, viewerReplies)) return false
-				}
-			}
-			return true
-		})
+		.filter((candidate) => forYouHiddenReason(candidate, ctx) === null)
 		.sort(
 			(a, b) =>
 				a.meta.rank - b.meta.rank ||

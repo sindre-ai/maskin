@@ -120,9 +120,9 @@ beforeEach(() => {
 
 async function vaultAs(user: ReturnType<typeof userEvent.setup>, name: string) {
 	await user.click(screen.getByRole('button', { name: 'Vault →' }))
-	await user.type(await screen.findByLabelText('Credential name'), name)
+	await user.type(await screen.findByLabelText('Name'), name)
 	await user.type(screen.getByLabelText('Service'), name)
-	await user.click(screen.getByRole('button', { name: /Vault \+ continue chat/ }))
+	await user.click(screen.getByRole('button', { name: /Save and continue chat/ }))
 }
 
 describe('vaultSeedFrom', () => {
@@ -265,7 +265,7 @@ describe('Composer vault mode (the ! prefix)', () => {
 			expect(props.onSend).not.toHaveBeenCalled()
 			expect(chatCaptureMock).not.toHaveBeenCalled()
 			expect(field()).toBeInTheDocument()
-			expect(screen.queryByText(/Assign scope for/)).not.toBeInTheDocument()
+			expect(screen.queryByText(/Who can use/)).not.toBeInTheDocument()
 			expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 		})
 
@@ -319,21 +319,21 @@ describe('Composer vault mode (the ! prefix)', () => {
 		const user = await openVaultWith(FAKE_TOKEN)
 		await user.keyboard('{Enter}')
 
-		expect(await screen.findByText(/Assign scope for/)).toBeInTheDocument()
+		expect(await screen.findByText(/Who can use/)).toBeInTheDocument()
 		expect(chatCaptureMock).not.toHaveBeenCalled()
 		expect(props.onSend).not.toHaveBeenCalled()
 		const service = screen.getByLabelText('Service')
 		expect(service).toHaveAttribute('placeholder', 'e.g. Linear')
 		expect(screen.getByText('Add the service name to continue.')).toBeInTheDocument()
 
-		await user.type(screen.getByLabelText('Credential name'), 'Linear')
+		await user.type(screen.getByLabelText('Name'), 'Linear')
 		// A name alone is not enough: Service is required in prefix mode.
-		expect(screen.getByRole('button', { name: /Vault \+ continue chat/ })).toBeDisabled()
+		expect(screen.getByRole('button', { name: /Save and continue chat/ })).toBeDisabled()
 		expect(screen.getByRole('button', { name: 'Save unassigned' })).toBeDisabled()
 		await user.type(service, 'Linear')
-		expect(screen.getByRole('button', { name: /Vault \+ continue chat/ })).toBeEnabled()
+		expect(screen.getByRole('button', { name: /Save and continue chat/ })).toBeEnabled()
 		// Enter in the name input never vaults.
-		await user.type(screen.getByLabelText('Credential name'), '{Enter}')
+		await user.type(screen.getByLabelText('Name'), '{Enter}')
 		expect(chatCaptureMock).not.toHaveBeenCalled()
 	})
 
@@ -342,10 +342,10 @@ describe('Composer vault mode (the ! prefix)', () => {
 		const props = renderComposer()
 		const user = await openVaultWith(FAKE_TOKEN)
 		await user.click(screen.getByRole('button', { name: 'Vault →' }))
-		await user.type(await screen.findByLabelText('Credential name'), 'Coolify')
+		await user.type(await screen.findByLabelText('Name'), 'Coolify')
 		await user.type(screen.getByLabelText('Service'), 'Coolify')
 		expect(screen.getByText('KEYCHAIN_BYO_APIKEY_COOLIFY')).toBeInTheDocument()
-		await user.click(screen.getByRole('button', { name: /Vault \+ continue chat/ }))
+		await user.click(screen.getByRole('button', { name: /Save and continue chat/ }))
 
 		await waitFor(() => expect(chatCaptureMock).toHaveBeenCalledTimes(1))
 		expect(chatCaptureMock).toHaveBeenCalledWith('ws-test', {
@@ -362,7 +362,7 @@ describe('Composer vault mode (the ! prefix)', () => {
 		expect(sent).not.toContain(FAKE_TOKEN)
 
 		expect(
-			await screen.findByText(/Vaulted\. Coolify is now available to 1 agent\./),
+			await screen.findByText(/Saved\. Coolify can now be used by 1 agent\./),
 		).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
 		// The field is gone, the composer is back, and the secret is nowhere.
@@ -381,7 +381,7 @@ describe('Composer vault mode (the ! prefix)', () => {
 
 		expect(
 			await screen.findByText(
-				/Couldn't restart Infra\. The credential is saved, but the session is still running/,
+				/Couldn't restart Infra\. The key is saved, but the session is still running/,
 			),
 		).toBeInTheDocument()
 		expect(props.onSend).not.toHaveBeenCalled()
@@ -389,7 +389,7 @@ describe('Composer vault mode (the ! prefix)', () => {
 		await user.click(screen.getByRole('button', { name: 'Retry' }))
 		await waitFor(() => expect(props.onSend).toHaveBeenCalledTimes(1))
 		expect(relaunchMock).toHaveBeenCalledWith('int-1', 'ws-test')
-		expect(await screen.findByText('Resuming with the new credential…')).toBeInTheDocument()
+		expect(await screen.findByText('Restarting with the new key…')).toBeInTheDocument()
 	})
 
 	it('shows the resuming status after a vault, and the Undone card with its session line after Undo', async () => {
@@ -399,7 +399,7 @@ describe('Composer vault mode (the ! prefix)', () => {
 		const user = await openVaultWith(FAKE_TOKEN)
 		await vaultAs(user, 'Coolify')
 
-		expect(await screen.findByText('Resuming with the new credential…')).toBeInTheDocument()
+		expect(await screen.findByText('Restarting with the new key…')).toBeInTheDocument()
 		await user.click(await screen.findByRole('button', { name: 'Undo' }))
 		expect(await screen.findByText('Undone. Coolify is removed.')).toBeInTheDocument()
 		expect(screen.getByText(/This session has ended/)).toBeInTheDocument()
@@ -417,17 +417,17 @@ describe('Composer vault mode (the ! prefix)', () => {
 		const props = renderComposer()
 		const user = await openVaultWith(FAKE_TOKEN)
 		await user.click(screen.getByRole('button', { name: 'Vault →' }))
-		await user.type(await screen.findByLabelText('Credential name'), 'Coolify')
+		await user.type(await screen.findByLabelText('Name'), 'Coolify')
 		await user.type(screen.getByLabelText('Service'), 'Coolify')
-		await user.click(screen.getByRole('button', { name: /Vault \+ continue chat/ }))
+		await user.click(screen.getByRole('button', { name: /Save and continue chat/ }))
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't vault — Another key/)
 		expect(props.onSend).not.toHaveBeenCalled()
-		expect(screen.getByText(/Assign scope for/)).toBeInTheDocument()
+		expect(screen.getByText(/Who can use/)).toBeInTheDocument()
 
-		await user.clear(screen.getByLabelText('Credential name'))
-		await user.type(screen.getByLabelText('Credential name'), 'Coolify prod')
-		await user.click(screen.getByRole('button', { name: /Vault \+ continue chat/ }))
+		await user.clear(screen.getByLabelText('Name'))
+		await user.type(screen.getByLabelText('Name'), 'Coolify prod')
+		await user.click(screen.getByRole('button', { name: /Save and continue chat/ }))
 		await waitFor(() => expect(chatCaptureMock).toHaveBeenCalledTimes(2))
 		// The same secret both times: it stayed in the field across the failure.
 		expect(chatCaptureMock.mock.calls[1]?.[1]).toMatchObject({
@@ -445,11 +445,11 @@ describe('Composer vault mode (the ! prefix)', () => {
 		const user = await openVaultWith(FAKE_TOKEN)
 		await user.click(screen.getByRole('button', { name: 'Vault →' }))
 		// Pasted, because typing treats square brackets as key names.
-		await user.click(await screen.findByLabelText('Credential name'))
+		await user.click(await screen.findByLabelText('Name'))
 		await user.paste(name)
 		await user.type(screen.getByLabelText('Service'), 'Linear')
 		expect(screen.getByText(message)).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: /Vault \+ continue chat/ })).toBeDisabled()
+		expect(screen.getByRole('button', { name: /Save and continue chat/ })).toBeDisabled()
 		expect(chatCaptureMock).not.toHaveBeenCalled()
 	})
 
@@ -458,7 +458,7 @@ describe('Composer vault mode (the ! prefix)', () => {
 		const user = await openVaultWith(FAKE_TOKEN)
 		await user.click(screen.getByRole('button', { name: 'Vault →' }))
 		const shaped = `ghp_${'a'.repeat(36)}`
-		await user.type(await screen.findByLabelText('Credential name'), shaped)
+		await user.type(await screen.findByLabelText('Name'), shaped)
 		await user.type(screen.getByLabelText('Service'), shaped)
 		expect(
 			screen.getByText('That name looks like a secret. Use a plain name for the key.'),
@@ -466,7 +466,7 @@ describe('Composer vault mode (the ! prefix)', () => {
 		expect(
 			screen.getByText("That looks like a secret. Use the service's plain name."),
 		).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: /Vault \+ continue chat/ })).toBeDisabled()
+		expect(screen.getByRole('button', { name: /Save and continue chat/ })).toBeDisabled()
 	})
 
 	it('is disabled with the helper line while the agent is not running, and never vaults', async () => {
@@ -474,11 +474,11 @@ describe('Composer vault mode (the ! prefix)', () => {
 		const user = await openVaultWith(FAKE_TOKEN)
 
 		expect(
-			screen.getByText('Messages still send. Vaulting another secret waits until Infra is back.'),
+			screen.getByText('Messages still send. Saving another key waits until Infra is back.'),
 		).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Vault →' })).toBeDisabled()
 		await user.keyboard('{Enter}')
-		expect(screen.queryByText(/Assign scope for/)).not.toBeInTheDocument()
+		expect(screen.queryByText(/Who can use/)).not.toBeInTheDocument()
 		expect(chatCaptureMock).not.toHaveBeenCalled()
 	})
 

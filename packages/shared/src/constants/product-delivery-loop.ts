@@ -10,7 +10,8 @@ export const PRODUCT_DELIVERY_ACTOR_COORDINATOR = 'e5a7c910-2d4b-4b8e-a6c3-0f9e1
 
 export const PRODUCT_DELIVERY_LOOP_SLUG = 'product-delivery-loop'
 export const PRODUCT_DELIVERY_LOOP_NAME = 'Product Delivery'
-export const PRODUCT_DELIVERY_LOOP_VERSION = '1.0.0'
+// 1.0.1: the marketplace description is one sentence; the long text moved to the flow body (PRODUCT_DELIVERY_LOOP_BODY).
+export const PRODUCT_DELIVERY_LOOP_VERSION = '1.0.1'
 export const PRODUCT_DELIVERY_LOOP_USE_CASE = 'Delivery'
-export const PRODUCT_DELIVERY_LOOP_DESCRIPTION =
+export const PRODUCT_DELIVERY_LOOP_BODY =
 	'Takes a bet from define to live. When a bet reaches define, the delivery lead sets the success criteria. Each task is built by a developer, checked by a reviewer who runs the change, and merged once it passes. A coordinator keeps tasks moving and starts the final review when the last task passes. When a bet is live, the delivery lead reads the numbers and gives a won, lost or inconclusive call, and a weekly briefing says what shipped and what is stuck. Connect your code host and your analytics tool after install. Steps that need one switch themselves off until it is connected.'

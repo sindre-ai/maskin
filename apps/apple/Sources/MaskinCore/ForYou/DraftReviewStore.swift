@@ -103,6 +103,7 @@ public final class DraftReviewStore {
 	public func canApprove(_ draft: ReviewDraft) -> Bool {
 		let edit = edit(for: draft)
 		guard draft.missing.isEmpty, !edit.body.trimmed.isEmpty else { return false }
+		guard edit.charactersOver(limit: draft.maxLength) == 0 else { return false }
 		return !draft.isEmail || !(edit.subject ?? "").trimmed.isEmpty
 	}
 
@@ -110,6 +111,9 @@ public final class DraftReviewStore {
 	public func blockedReason(_ draft: ReviewDraft) -> String? {
 		if canApprove(draft) { return nil }
 		if let first = draft.missing.first { return "Still needs: \(first)" }
+		if edit(for: draft).charactersOver(limit: draft.maxLength) > 0 {
+			return edit(for: draft).blockedReason(isEmail: draft.isEmail, limit: draft.maxLength)
+		}
 		if draft.isEmail, (edit(for: draft).subject ?? "").trimmed.isEmpty { return "Add a subject to approve." }
 		return "Add some text to approve."
 	}

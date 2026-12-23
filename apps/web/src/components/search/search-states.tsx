@@ -97,6 +97,9 @@ interface EmptyResultsProps {
 	query: string
 	onApplyWord: (hit: WordHit) => void
 	onClearFilters: () => void
+	/** Opens a chat with the Chief of Staff about the words; absent when the workspace has none. */
+	onAsk?: () => void
+	askName?: string
 }
 
 // Nothing matched. Say why in words: a type or status word the person typed is
@@ -107,6 +110,8 @@ export function EmptyResults({
 	query,
 	onApplyWord,
 	onClearFilters,
+	onAsk,
+	askName,
 }: EmptyResultsProps) {
 	const { title, wordNotes, hits, filtered, withoutStatuses, everything } = explanation
 	return (
@@ -142,6 +147,17 @@ export function EmptyResults({
 									</Button>
 								))}
 							</div>
+						) : null}
+						{onAsk ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className="max-[1024.02px]:min-h-11"
+								onClick={onAsk}
+							>
+								Ask {askName ?? 'Chief of Staff'}
+							</Button>
 						) : null}
 						{filtered ? (
 							<div className="flex flex-wrap items-center justify-center gap-2">

@@ -12,7 +12,7 @@ enum SearchRowMenu: Equatable {
 		switch kind {
 		case .chat: rowLoaded ? .chat : .none
 		case .object: rowLoaded ? .object : .none
-		case .agent, .file: .none
+		case .agent, .file, .person, .automation: .none
 		}
 	}
 

@@ -93,7 +93,7 @@ describe('RelationshipNode missing linked object', () => {
 		expect(screen.queryByText('My own bet title')).not.toBeInTheDocument()
 	})
 
-	it('falls back to "Unknown (id)" when neither side has a title', () => {
+	it('reads "Item removed" with no id text when neither side has a title', () => {
 		const rel = buildRelationshipResponse({
 			id: 'rel-missing-notitle',
 			type: 'informs',
@@ -101,7 +101,21 @@ describe('RelationshipNode missing linked object', () => {
 			targetId: 'me',
 			createdAt: '2026-06-23T10:00:00Z',
 		})
-		render(<RelationshipNode rel={rel} linked={null} workspaceId="ws-1" direction="inbound" />)
-		expect(screen.getByText('Unknown (deleted-)')).toBeInTheDocument()
+		const onDelete = vi.fn()
+		render(
+			<RelationshipNode
+				rel={rel}
+				linked={null}
+				workspaceId="ws-1"
+				direction="inbound"
+				onDelete={onDelete}
+			/>,
+		)
+		const label = screen.getByText('Item removed')
+		expect(label).toBeInTheDocument()
+		expect(label).toHaveClass('line-through')
+		expect(screen.queryByText(/deleted-/)).not.toBeInTheDocument()
+		expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /remove link/i })).toBeInTheDocument()
 	})
 })

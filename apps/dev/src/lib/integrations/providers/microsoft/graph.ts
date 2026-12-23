@@ -144,3 +144,91 @@ export async function graphPostJson<T>(
 	if (!res.ok) throw await toGraphError(res)
 	return (await res.json()) as T
 }
+
+/**
+ * POST to a Graph action that answers 202 with no body (sendMail). Never retried, for the reason
+ * above and worse: a repeat would send the message twice. Non-2xx throws a GraphError; a failure
+ * before any answer (network, timeout) throws whatever fetch threw, and the caller must treat
+ * that as "may have been sent".
+ */
+export async function graphPostAction(
+	url: string,
+	accessToken: string,
+	body: unknown,
+	deps: GraphDeps = {},
+): Promise<void> {
+	const doFetch = deps.fetch ?? fetch
+	const res = await doFetch(url, {
+		method: 'POST',
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+		},
+		body: JSON.stringify(body),
+	})
+	if (!res.ok) throw await toGraphError(res)
+}
+
+/**
+ * PATCH a JSON body to Graph and return the updated item. Never retried, so a gateway error
+ * cannot apply an edit twice. Non-2xx throws a GraphError.
+ */
+export async function graphPatchJson<T>(
+	url: string,
+	accessToken: string,
+	body: unknown,
+	deps: GraphDeps = {},
+): Promise<T> {
+	const doFetch = deps.fetch ?? fetch
+	const res = await doFetch(url, {
+		method: 'PATCH',
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+		},
+		body: JSON.stringify(body),
+	})
+	if (!res.ok) throw await toGraphError(res)
+	return (await res.json()) as T
+}
+
+/** DELETE one Graph item (answers 204). Never retried. Non-2xx throws a GraphError. */
+export async function graphDelete(
+	url: string,
+	accessToken: string,
+	deps: GraphDeps = {},
+): Promise<void> {
+	const doFetch = deps.fetch ?? fetch
+	const res = await doFetch(url, {
+		method: 'DELETE',
+		headers: { Authorization: `Bearer ${accessToken}` },
+	})
+	if (!res.ok) throw await toGraphError(res)
+}
+
+/**
+ * PUT text to a drive item's content address (a simple upload). Never retried: a gateway error
+ * can arrive after the file was written, and a second attempt would rewrite it. Non-2xx throws a
+ * GraphError.
+ */
+export async function graphPutText<T>(
+	url: string,
+	accessToken: string,
+	text: string,
+	deps: GraphDeps = {},
+): Promise<T> {
+	const doFetch = deps.fetch ?? fetch
+	const res = await doFetch(url, {
+		method: 'PUT',
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+			Accept: 'application/json',
+			'Content-Type': 'text/plain',
+		},
+		body: text,
+	})
+	if (!res.ok) throw await toGraphError(res)
+	return (await res.json()) as T
+}

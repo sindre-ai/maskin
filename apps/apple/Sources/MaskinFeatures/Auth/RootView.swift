@@ -155,6 +155,7 @@ private let onRuntimeReady: (AppRuntime) -> Void
 				cached: { [chatImages] id in chatImages.cachedImage(for: id) },
 				load: { [chatImages] id in await chatImages.image(for: id) })
 		)
+		.environment(\.viewerName, auth.session?.name)
 		.environment(\.attachmentDownloader, attachmentDownloader)
 		.environment(\.openAttachment, { @MainActor [runtime] id in runtime.openFile(id) })
 		.task { onRuntimeReady(runtime) }

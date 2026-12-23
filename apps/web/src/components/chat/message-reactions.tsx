@@ -23,12 +23,17 @@ export function ReactButton({
 	onToggle,
 	disabled = false,
 	onOpenChange,
+	className,
+	iconSize = 12,
 }: {
 	reactions: MessageReaction[] | undefined
 	onToggle: (emoji: string) => void
 	disabled?: boolean
 	/** Told when the picker opens or closes, so the action row can stay visible while it is open. */
 	onOpenChange?: (open: boolean) => void
+	/** Replaces the padding of the button, for a row that draws it at another size. */
+	className?: string
+	iconSize?: number
 }) {
 	const [open, setOpenState] = useState(false)
 	const setOpen = (next: boolean) => {
@@ -42,9 +47,9 @@ export function ReactButton({
 					type="button"
 					aria-label="Add reaction"
 					disabled={disabled}
-					className={REACT_BUTTON_CLASS}
+					className={cn(REACT_BUTTON_CLASS, className)}
 				>
-					<SmilePlus size={12} aria-hidden />
+					<SmilePlus size={iconSize} aria-hidden />
 				</button>
 			</PopoverTrigger>
 			<PopoverContent

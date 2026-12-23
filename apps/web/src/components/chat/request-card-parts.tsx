@@ -143,3 +143,15 @@ export function useAskingAgentName(
 	const { data } = useConversation(conversationId, workspaceId)
 	return data?.participants?.find((p) => p.actorId === askingAgentId)?.actorName ?? fallback
 }
+
+/**
+ * The card's answer buttons. They sit side by side: the first, the primary, takes the free width
+ * and the rest keep the size of their words, wrapping under it on a narrow card.
+ */
+export function RequestCardActions({ children }: { children: ReactNode }) {
+	return (
+		<div className="flex flex-row flex-wrap items-center gap-2 [&>*:first-child]:min-w-40 [&>*:first-child]:flex-1 [&>*:not(:first-child)]:w-auto! [&>*:not(:first-child)]:px-4">
+			{children}
+		</div>
+	)
+}

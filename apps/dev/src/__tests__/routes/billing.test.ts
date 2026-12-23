@@ -16,13 +16,18 @@ vi.mock('../../lib/stripe', async () => {
 		getStripeClient: vi.fn(() => ({}) as unknown),
 		createCheckoutSession: vi.fn(),
 		createCreditCheckoutSession: vi.fn(),
+		createBillingPortalSession: vi.fn(),
 	}
 })
 
 import { capturePosthogEvent } from '../../lib/analytics/posthog'
 import { TRIAL_HARD_CAP_DEFAULT_USD_CENTS } from '../../lib/billing-defaults'
 import { _resetBillingUsageCache } from '../../lib/billing-usage-cache'
-import { createCheckoutSession, createCreditCheckoutSession } from '../../lib/stripe'
+import {
+	createBillingPortalSession,
+	createCheckoutSession,
+	createCreditCheckoutSession,
+} from '../../lib/stripe'
 import billingRoutes from '../../routes/billing'
 import { jsonRequest } from '../helpers'
 import { createTestApp } from '../setup'
@@ -34,7 +39,7 @@ import { createTestApp } from '../setup'
 const OWNER_CALLER = { role: 'owner', type: 'human' } as const
 
 // Sentinel Pro/Team cap env values (USD cents) that are intentionally NOT the
-// kroner caps (714 / 1_571). Paid plan caps come from code (plan-pricing.ts), so
+// kroner caps (5_886 / 1_571). Paid plan caps come from code (plan-pricing.ts), so
 // every test below must still see the code values with these set. A sentinel
 // leaking into a response means env is being read again. Pi / Euler digits keep
 // them memorable.
@@ -51,6 +56,7 @@ const VALID_ENV = {
 	STRIPE_PRICE_TEAM_DKK: 'price_team_dkk',
 	STRIPE_PRICE_ULTRA_DKK: 'price_ultra_dkk',
 	STRIPE_PRICE_STARTER_SEAT_DKK: 'price_starter_seat',
+	STRIPE_PRICE_STANDARD_SEAT_DKK: 'price_standard_seat',
 	STRIPE_PRICE_PRO_SEAT_DKK: 'price_pro_seat',
 	STRIPE_PRICE_ULTRA_BASE_DKK: 'price_ultra_base',
 	STRIPE_PRICE_ULTRA_SEAT_DKK: 'price_ultra_seat',
@@ -72,6 +78,7 @@ beforeEach(() => {
 	_resetBillingUsageCache()
 	vi.mocked(createCheckoutSession).mockReset()
 	vi.mocked(createCreditCheckoutSession).mockReset()
+	vi.mocked(createBillingPortalSession).mockReset()
 	vi.mocked(capturePosthogEvent).mockClear()
 	clearEnv()
 	setupEnv()
@@ -188,6 +195,7 @@ describe('POST /api/billing/checkout', () => {
 
 	it.each([
 		['starter', 'price_starter_seat'],
+		['standard', 'price_standard_seat'],
 		['pro', 'price_pro_seat'],
 		['ultra', 'price_ultra_base'],
 	])('starts checkout for %s with the per-seat price ids from env', async (plan, priceId) => {
@@ -220,7 +228,8 @@ describe('POST /api/billing/checkout', () => {
 		// The route hands the env it read to createCheckoutSession, which picks the
 		// per-seat price for the plan: the id for this plan must be the one from env.
 		const seatEnv = vi.mocked(createCheckoutSession).mock.calls[0]?.[2]?.priceSeat
-		const got = plan === 'ultra' ? seatEnv?.ultraBase : seatEnv?.[plan as 'starter' | 'pro']
+		const got =
+			plan === 'ultra' ? seatEnv?.ultraBase : seatEnv?.[plan as 'starter' | 'standard' | 'pro']
 		expect(got).toBe(priceId)
 		expect(createCheckoutSession).toHaveBeenCalledWith(
 			expect.anything(),
@@ -673,7 +682,7 @@ describe('GET /api/billing/usage', () => {
 		const res = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }))
 		expect(res.status).toBe(200)
 		const body = await res.json()
-		expect(body).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 714 })
+		expect(body).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 5_886 })
 	})
 
 	it('falls back to the code Team cap, not the env, when a Team workspace has no hard_cap_usd_cents', async () => {
@@ -698,8 +707,9 @@ describe('GET /api/billing/usage', () => {
 
 	it.each([
 		['trial', 714],
-		['starter', 286],
-		['ultra', 4_286],
+		['starter', 529],
+		['standard', 1_043],
+		['ultra', 14_800],
 	])('falls back to the kroner cap for %s with no stored cap', async (plan, cap) => {
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 		const workspaceId = randomUUID()
@@ -760,11 +770,11 @@ describe('GET /api/billing/usage', () => {
 		const zeroRes = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': zeroWs }))
 		expect(zeroRes.status).toBe(200)
 		// Pro env sentinel is set but ignored, so the fallback resolves to the
-		// code default (50 kr, 714 cents). Proves the route took the false branch of
+		// code default (412 kr, 5,886 cents). Proves the route took the false branch of
 		// the greater-than-zero check all the way to the code default.
 		expect(await zeroRes.json()).toMatchObject({
 			plan: 'pro',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 		})
 
 		const negRes = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': negWs }))
@@ -803,7 +813,7 @@ describe('GET /api/billing/usage', () => {
 
 		const proRes = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': proWs }))
 		expect(proRes.status).toBe(200)
-		expect(await proRes.json()).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 714 })
+		expect(await proRes.json()).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 5_886 })
 
 		const teamRes = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': teamWs }))
 		expect(teamRes.status).toBe(200)
@@ -1469,5 +1479,98 @@ describe('/api/billing/daily-budget', () => {
 
 		expect(res.status).toBe(400)
 		expect(calls.updates).toHaveLength(0)
+	})
+})
+
+describe('POST /api/billing/portal', () => {
+	const jsonCreate = (workspaceId: string, body: { return_url?: string } = {}) =>
+		jsonRequest(
+			'POST',
+			'/api/billing/portal',
+			{ return_url: 'https://app.test/ws/settings/billing', ...body },
+			{ 'X-Workspace-Id': workspaceId },
+		)
+
+	const portalSession = (url: string) =>
+		({ id: 'bps_1', url }) as Awaited<ReturnType<typeof createBillingPortalSession>>
+
+	it('returns the portal address for the workspace customer', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [
+			{
+				id: workspaceId,
+				...OWNER_CALLER,
+				settings: { billing: { plan: 'pro', status: 'active', stripe_customer_id: 'cus_99' } },
+			},
+		]
+		vi.mocked(createBillingPortalSession).mockResolvedValue(
+			portalSession('https://billing.stripe.com/session/bps_1'),
+		)
+
+		const res = await app.request(jsonCreate(workspaceId))
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({ url: 'https://billing.stripe.com/session/bps_1' })
+		expect(createBillingPortalSession).toHaveBeenCalledWith(expect.anything(), {
+			customerId: 'cus_99',
+			returnUrl: 'https://app.test/ws/settings/billing',
+		})
+	})
+
+	it('returns 400 when the workspace has no Stripe customer', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [{ id: workspaceId, ...OWNER_CALLER, settings: {} }]
+
+		const res = await app.request(jsonCreate(workspaceId))
+
+		expect(res.status).toBe(400)
+		expect(createBillingPortalSession).not.toHaveBeenCalled()
+	})
+
+	it('returns 403 for a human member who is not an admin or owner', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.selectQueue = [
+			[{ id: workspaceId, settings: { billing: { stripe_customer_id: 'cus_99' } } }],
+			[{ role: 'member', type: 'human' }],
+		]
+
+		const res = await app.request(jsonCreate(workspaceId))
+
+		expect(res.status).toBe(403)
+		expect(createBillingPortalSession).not.toHaveBeenCalled()
+	})
+
+	it('returns 403 for an agent holding an admin role', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.selectQueue = [
+			[{ id: workspaceId, settings: { billing: { stripe_customer_id: 'cus_99' } } }],
+			[{ role: 'admin', type: 'agent' }],
+		]
+
+		const res = await app.request(jsonCreate(workspaceId))
+
+		expect(res.status).toBe(403)
+		expect(createBillingPortalSession).not.toHaveBeenCalled()
+	})
+
+	it('returns 404 when the workspace does not exist', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		mockResults.select = []
+
+		const res = await app.request(jsonCreate(randomUUID()))
+
+		expect(res.status).toBe(404)
+	})
+
+	it('returns 400 when return_url is not a URL', async () => {
+		const { app } = createTestApp(billingRoutes, '/api/billing')
+
+		const res = await app.request(jsonCreate(randomUUID(), { return_url: 'not a url' }))
+
+		expect(res.status).toBe(400)
 	})
 })

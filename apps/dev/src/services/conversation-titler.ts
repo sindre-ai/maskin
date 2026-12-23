@@ -8,6 +8,7 @@ import {
 } from '@maskin/db/schema'
 import { CONVERSATION_TITLE_MAX_LENGTH, deriveConversationTitle } from '@maskin/shared'
 import { and, asc, count, eq } from 'drizzle-orm'
+import { isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent } from '../lib/events/record-event'
 import {
 	type ChatCredentials,
@@ -278,6 +279,7 @@ export async function maybeGenerateConversationTitle(ctx: {
 		// that is merely mis-typed (an OpenRouter base URL without /v1) is still a
 		// credential, so it would otherwise shadow the operator key forever.
 		const workspaceCredentials = resolveChatCredentials({
+			workspaceId,
 			wsSettings,
 			// Absent row => treat as entitled, i.e. refuse the Maskin key.
 			// Titling degrades to a placeholder title, which is the safe
@@ -288,7 +290,9 @@ export async function maybeGenerateConversationTitle(ctx: {
 			},
 			agent: { provider: null, apiKey: null, model: null },
 		})
-		const operatorCredentials = resolveOperatorTitleCredentials()
+		// EU-only: the operator route is Maskin's own OpenRouter account, which is not an EU-only
+		// route, so a title is then written without a model call (the fallback below).
+		const operatorCredentials = isEuOnlyLlm(wsSettings) ? null : resolveOperatorTitleCredentials()
 		const routes: { route: 'workspace' | 'operator'; credentials: ChatCredentials }[] = []
 		if (workspaceCredentials) routes.push({ route: 'workspace', credentials: workspaceCredentials })
 		// The workspace already resolved to the operator key (Maskin-funded plan):

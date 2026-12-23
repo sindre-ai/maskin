@@ -46,6 +46,9 @@ public final class ChatStore {
 	public private(set) var workspaceActors: [ChatActor] = []
 	/// Agent runs for this conversation, newest first.
 	public private(set) var agentSessions: [ChatAgentSession] = []
+	/// What those runs made or changed (the Overview's Items tab), read when the Overview opens.
+	public private(set) var producedItems: [ChatProducedItem] = []
+	public private(set) var isLoadingProduced = false
 	/// Set right after a send until a reply lands or the spawn grace runs out.
 	public private(set) var awaitingReplySince: Date?
 	public var notice: String?
@@ -215,6 +218,8 @@ public final class ChatStore {
 			others: participants.filter { $0.id != currentActorID }, actors: workspaceActors)
 	}
 	public var title: String { detail?.title ?? "Chat" }
+	/// Which half of a support chat this is, nil for every other chat.
+	public var external: ExternalChatSide? { detail?.external }
 	public var lastServerID: Int? { confirmed.last?.serverID }
 
 	/// The main timeline: server rows then unconfirmed sends, without thread replies (those live
@@ -284,17 +289,29 @@ public final class ChatStore {
 	/// and rebuilt only when they change. While a send is unconfirmed its pick still counts, so
 	/// that short window is built fresh from every row.
 	public var questionState: ChatQuestionState {
+		let names = Dictionary(participants.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
 		if queue.queuedCount > 0 || !queue.failed.isEmpty || !sentRows.isEmpty {
 			questionStateBuilds += 1
-			return ChatQuestionState(messages: allMessages, viewerID: currentActorID)
+			return ChatQuestionState(
+				messages: allMessages, viewerID: currentActorID, names: names, stamps: cardAnswers)
 		}
-		let key = [confirmed.count, confirmed.first?.serverID ?? 0, confirmed.last?.serverID ?? 0]
+		// A card answered from the card changes its own row, not the row count, so the stamps are
+		// part of the key (a count of those on the loaded rows, and the ones saved from here).
+		let stamped = confirmed.reduce(0) { $0 + ($1.metadata?["question_answered"] != nil ? 1 : 0) }
+		let key = [
+			confirmed.count, confirmed.first?.serverID ?? 0, confirmed.last?.serverID ?? 0, stamped,
+			cardAnswers.count, participants.count,
+		]
 		if let cache = questionCache, cache.key == key { return cache.state }
 		questionStateBuilds += 1
-		let state = ChatQuestionState(messages: confirmed, viewerID: currentActorID)
+		let state = ChatQuestionState(messages: confirmed, viewerID: currentActorID, names: names, stamps: cardAnswers)
 		questionCache = (key, state)
 		return state
 	}
+
+	/// Question cards this person answered from the card on this device,
+	/// by the card's message id. Kept until the loaded row carries the server's own stamp.
+	public private(set) var cardAnswers: [Int: ChatQuestionStamp] = [:]
 
 	/// Question messages that are answered: picked or dismissed by anyone, or followed by a normal
 	/// message from this person (see `ChatQuestionState`).
@@ -881,6 +898,25 @@ public final class ChatStore {
 		onSessionsRefreshed?(agentSessions)
 	}
 
+	/// Reads what this chat's runs made or changed, as the web's Items tab does. A failed read keeps
+	/// what was shown before.
+	public func refreshProduced() async {
+		await refreshSessions()
+		guard let window = ChatProduced.window(of: agentSessions) else {
+			producedItems = []
+			return
+		}
+		isLoadingProduced = true
+		defer { isLoadingProduced = false }
+		// The server stores times to the millisecond and the request carries whole seconds.
+		let before = window.before.map { $0.addingTimeInterval(1) }
+		guard
+			let events = try? await api.sessionEvents(
+				after: window.after.addingTimeInterval(-1), before: before, maxEvents: ChatProduced.maxEvents)
+		else { return }
+		producedItems = ChatProduced.items(in: events, sessions: agentSessions)
+	}
+
 	// MARK: - Send
 
 	/// Queue a message. The bubble appears at once (it is read from the queue, which is on disk),
@@ -987,6 +1023,8 @@ public final class ChatStore {
 	/// Answer an agent's question. Posts the ordinary chat message the web posts: the text repeats
 	/// each question with the pick (what the agent reads), and `question_answer` pairs it to the
 	/// question for the UI. Goes through the outbox like any send, so it survives being offline.
+	/// A helper's question goes to the helper's own session instead (it is not in this chat), and
+	/// the server writes the answer into the chat from there.
 	@discardableResult
 	public func answer(question message: ChatMessage, picks: [Int: [String]]) -> String? {
 		guard let questionID = message.serverID, !answeredQuestionIDs.contains(questionID) else { return nil }
@@ -999,30 +1037,78 @@ public final class ChatStore {
 		let content = items.map { item in
 			"**\(item.header)** \u{2014} \(item.question)\n\((picks[item.index] ?? []).joined(separator: ", "))"
 		}.joined(separator: "\n\n")
-		return send(
-			content,
-			metadata: ChatSendMetadata(
-				questionAnswer: ChatQuestionAnswer(questionMessageID: questionID, answers: answers)))
+		let answer = ChatQuestionAnswer(questionMessageID: questionID, answers: answers)
+		if message.isHelperQuestion {
+			answerHelper(message, content: content, answer: answer)
+			return nil
+		}
+		return send(content, metadata: ChatSendMetadata(questionAnswer: answer))
+	}
+
+	/// Answers a question card without posting a message: the server stamps
+	/// the card and tells the agent, and the card turns into its answered row at once. Returns false
+	/// when nothing was saved; `notice` then says why (someone answered first, or no connection). A
+	/// server that has no such route is answered the older way, as a message.
+	@discardableResult
+	public func answerCard(question message: ChatMessage, picks: [Int: [String]]) async -> Bool {
+		guard let questionID = message.serverID, !answeredQuestionIDs.contains(questionID) else { return false }
+		let items = message.questions
+		let answers = items.compactMap { item -> ChatQuestionAnswer.Answer? in
+			guard let picked = picks[item.index], !picked.isEmpty else { return nil }
+			return .init(header: item.header, selected: picked)
+		}
+		guard answers.count == items.count, !items.isEmpty else { return false }
+		do {
+			let stamp = try await api.answerQuestionCard(
+				conversationID: conversationID, messageID: questionID, answers: answers)
+			cardAnswers[questionID] = stamp
+			return true
+		} catch let error as ChatsError where error.status == 404 || error.status == 405 {
+			return answer(question: message, picks: picks) != nil
+		} catch {
+			notice = Self.message(error)
+			return false
+		}
 	}
 
 	/// Close a question without answering it (the X on the card). Posts a hidden answer the way
 	/// `answer` posts a pick, with every question's header, so the card goes on every device and
-	/// the agent is told no answer is coming. Never for a helper's question: iOS has no
-	/// session-input path, so a chat message would leave the helper session blocked.
+	/// the agent is told no answer is coming. A helper's question closes through its own session.
 	@discardableResult
 	public func dismiss(question message: ChatMessage) -> String? {
 		guard let questionID = message.serverID, !answeredQuestionIDs.contains(questionID),
-			!message.questions.isEmpty, !message.isHelperQuestion
+			!message.questions.isEmpty
 		else { return nil }
-		return send(
-			"I dismissed this question. No answer needed, carry on with your best judgement.",
-			metadata: ChatSendMetadata(
-				questionAnswer: ChatQuestionAnswer(
-					questionMessageID: questionID,
-					answers: message.questions.map {
-						.init(header: $0.header, selected: [ChatQuestionAnswer.dismissedPick])
-					}),
-				hiddenFromChat: true))
+		let content = "I dismissed this question. No answer needed, carry on with your best judgement."
+		let answer = ChatQuestionAnswer(
+			questionMessageID: questionID,
+			answers: message.questions.map { .init(header: $0.header, selected: [ChatQuestionAnswer.dismissedPick]) })
+		if message.isHelperQuestion {
+			answerHelper(message, content: content, answer: answer)
+			return nil
+		}
+		return send(content, metadata: ChatSendMetadata(questionAnswer: answer, hiddenFromChat: true))
+	}
+
+	/// The newest helper answer in flight, so a test can wait for it.
+	@ObservationIgnored private(set) var lastHelperAnswer: Task<Void, Never>?
+
+	/// Sends a helper's answer to its session, then reads the chat again so the answer row shows.
+	/// A question with no session id cannot be answered from here; the notice says so.
+	private func answerHelper(_ message: ChatMessage, content: String, answer: ChatQuestionAnswer) {
+		guard let sessionID = message.questionSessionID else {
+			notice = "Couldn't tell the agent. Send it a message instead."
+			return
+		}
+		lastHelperAnswer = Task { [weak self] in
+			guard let self else { return }
+			do {
+				try await self.api.answerHelperQuestion(sessionID: sessionID, content: content, answer: answer)
+				await self.sync()
+			} catch {
+				self.notice = Self.message(error)
+			}
+		}
 	}
 
 	// MARK: - Participants, title, sessions

@@ -68,6 +68,20 @@ const claudeOAuthSlotFailureSchema = z
 	})
 	.strict()
 
+// Last token refresh failure per slot, so a failure can be read from the row
+// without container logs. Never holds token values or response text.
+const claudeOAuthRefreshErrorSchema = z
+	.object({
+		at: z.number(),
+		// HTTP status of the token endpoint, null for a timeout or network error.
+		status: z.number().nullable(),
+		// OAuth error code (invalid_grant, ...) or timeout / network / unknown.
+		error_type: z.string(),
+		// Which code path asked for the refresh.
+		caller: z.string(),
+	})
+	.strict()
+
 const claudeOAuthFailoverStateSchema = z
 	.object({
 		// A slot id, no longer only the first two — a workspace can hold up to
@@ -97,6 +111,14 @@ const claudeOAuthSlotStorageSchema = z
 		// existing rows need no migration and an older build still finds them.
 		extras: z.record(claudeOAuthExtraSlotIdSchema, claudeOAuthLegacySlotSchema).optional(),
 		failover: claudeOAuthFailoverStateSchema.optional(),
+		// Keyed by slot id. Only ever written next to a slot, so the refine below
+		// does not count it.
+		refresh_errors: z
+			.record(
+				z.string().regex(/^(?:primary|backup|slot_(?:[3-9]|10))$/),
+				claudeOAuthRefreshErrorSchema,
+			)
+			.optional(),
 	})
 	.strict()
 	.refine(
@@ -182,9 +204,16 @@ export const workspaceSettingsSchema = z.object({
 			api_key: z.string().nullable().optional(),
 			model: z.string().nullable().optional(),
 			small_fast_model: z.string().nullable().optional(),
+			// EU-only model calls. When true (and `enabled`), the endpoint above is not used:
+			// every session runs Claude Code in AWS Bedrock mode with `api_key` as the Bedrock
+			// token, `aws_region` (default eu-central-1) and `model` / `small_fast_model` as EU
+			// inference profile ids (eu.anthropic...). No other route is tried, chat-side calls,
+			// OpenAI agents and voice are refused. See apps/dev/src/lib/eu-only-llm.ts.
+			eu_only: z.boolean().optional(),
+			aws_region: z.string().nullable().optional(),
 		})
 		.optional(),
-	// Maskin-funded LLM subscription. When `plan` is `starter`, `pro`, `team` or `ultra` the
+	// Maskin-funded LLM subscription. When `plan` is `starter`, `standard`, `pro`, `team` or `ultra` the
 	// session routes through Maskin's OpenRouter account (Deepseek v4 Flash),
 	// and usage is attributed to the current billing period via
 	// `sessions.config.llm_route = 'maskin_plan'`. Mutually exclusive with
@@ -196,7 +225,7 @@ export const workspaceSettingsSchema = z.object({
 	// `PLAN_CAP_EXCEEDED` error so the frontend can show a reset ETA.
 	billing: z
 		.object({
-			plan: z.enum(['trial', 'starter', 'pro', 'team', 'ultra', 'enterprise']),
+			plan: z.enum(['trial', 'starter', 'standard', 'pro', 'team', 'ultra', 'enterprise']),
 			stripe_customer_id: z.string().nullable().optional(),
 			stripe_subscription_id: z.string().nullable().optional(),
 			period_start: z.number().nullable().optional(),

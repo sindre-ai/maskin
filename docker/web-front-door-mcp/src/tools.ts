@@ -5,6 +5,7 @@
 
 import { type CallerIds, type EventSink, type Outcome, cleanIds } from './events.js'
 import { RefusedError } from './guard.js'
+import { failureReason } from './reasons.js'
 import { parseTemplate } from './template.js'
 import type { Done, WebFrontDoor } from './web.js'
 
@@ -44,7 +45,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 			sink(done.outcome, caller)
 			return done.result
 		} catch (err) {
-			sink({ call, kind: 'none', ok: false, blocked: false }, caller)
+			sink({ call, kind: 'none', ok: false, blocked: false, reason: failureReason(err) }, caller)
 			throw err
 		}
 	}
@@ -52,7 +53,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 	return [
 		{
 			name: 'web_search',
-			description: `Search the web. Returns results with title, link, snippet, engine and fetched_on. Optional time_range (day, week, month, year) keeps to recent results, though engines that cannot filter by date ignore it, so check published_on when it is given. Optional sites (up to 10 plain domain names, for example ["gov.uk"]) keeps to results from those sites and their subdomains. Optional language (for example da or da-DK) asks the engines for that language; it is set to da-DK on its own when the query has Danish letters or words like cvr. Results with a broken link are dropped and counted in dropped_broken_links. ${SHAPE}`,
+			description: `Search the web. Returns results with title, link, snippet, engine and fetched_on. Optional time_range (day, week, month, year) keeps to recent results, though engines that cannot filter by date ignore it, so check published_on when it is given. Optional sites (up to 10 plain domain names, for example ["gov.uk"]) keeps to results from those sites and their subdomains. Optional language (for example da or da-DK, sent to the engines as the bare language) asks the engines for that language; it is set to da on its own when the query has Danish letters or words like cvr. Results with a broken link are dropped and counted in dropped_broken_links. Searches are spaced out: when many are waiting the answer is a plain busy error, so try again in a few seconds. The same search repeated within about 15 minutes comes from memory (from_memory true, with its original fetched_on). When engines fail, unresponsive_engines says which and why in one word. blocked means an engine refused us; a timeout is failed with reason timeout, never blocked. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
@@ -84,7 +85,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 		},
 		{
 			name: 'web_read',
-			description: `Read a public page, PDF or public LinkedIn or Facebook profile. Returns clean text with url, fetched_on and kind (page, pdf, social, archive). Pass query (a question or a few keywords) on a long page to get back only the best matching passages, each with its start and end position in the page text, instead of the whole text. If nothing matches, excerpts is empty and a note says so. query is ignored for LinkedIn and Facebook. LinkedIn returns name, headline, location and first job only. Facebook returns Page name, likes and followers only. Public pages only: there is no login, and internal addresses are refused. ${SHAPE}`,
+			description: `Read a public page, PDF or public LinkedIn or Facebook profile. Returns clean text with url, fetched_on, kind (page, pdf, social, archive) and reader (plain, or browser when the page needed the browser reader). Pass query (a question or a few keywords) on a long page to get back only the best matching passages, each with its start and end position in the page text, instead of the whole text. If nothing matches, excerpts is empty and a note says so. query is ignored for LinkedIn and Facebook. LinkedIn returns name, headline, location and first job only. Facebook returns Page name, likes and followers only. Public pages only: there is no login, and internal addresses are refused. Reads of one site take turns, with a short gap between them; when a site's line is full the answer is a plain busy error, so try again in a few seconds. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
@@ -107,7 +108,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 		},
 		{
 			name: 'web_extract',
-			description: `Two ways to pull values from one public page, no model either way. (1) fields: name the values you want (for example name, title, phone, email, price) and each comes back as candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, phone and email links, contact links). A field with nothing found is returned as missing. You pick the value. (2) schema: a page template written once from one sample page, as a CSS schema with baseSelector and fields (each with name, selector and type text, attribute, html, nested, list or nested_list). It is applied to the page and returns one record per match, each with source_url and fetched_on, so you can run the same schema over many pages at no extra cost. Give fields, schema or both. ${SHAPE}`,
+			description: `Two ways to pull values from one public page, no model either way. (1) fields: name the values you want (for example name, title, phone, email, price) and each comes back as candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, phone and email links, contact links). A field with nothing found is returned as missing. reader says plain or browser, as for web_read. You pick the value. (2) schema: a page template written once from one sample page, as a CSS schema with baseSelector and fields (each with name, selector and type text, attribute, html, nested, list or nested_list). It is applied to the page and returns one record per match, each with source_url and fetched_on, so you can run the same schema over many pages at no extra cost. Give fields, schema or both. Reads of one site take turns, as for web_read, so a full site line answers busy. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {

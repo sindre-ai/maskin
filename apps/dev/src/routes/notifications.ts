@@ -4,14 +4,16 @@ import { actors, notifications, objects, sessions, workspaceMembers } from '@mas
 import {
 	FOR_YOU_KIND,
 	createNotificationSchema,
+	forYouMetadataSchema,
 	notificationQuerySchema,
 	respondNotificationSchema,
 	updateNotificationSchema,
 } from '@maskin/shared'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { trackCreateNotificationCalled } from '../lib/analytics/notification-events'
-import { createApiError, validationFailureHook } from '../lib/errors'
+import { createApiError, formatZodError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { forYouHiddenReason, loadForYouContext } from '../lib/for-you-visibility'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
@@ -193,6 +195,51 @@ app.openapi(createNotificationRoute, async (c) => {
 				.where(and(eq(sessions.id, body.session_id), eq(sessions.workspaceId, workspaceId)))
 				.limit(1)
 			if (!session) return c.json(createApiError('NOT_FOUND', 'Session not found'), 404)
+		}
+
+		// A card the list would silently drop is refused here with the reason, so the writer
+		// never reports a card as live that nobody can see.
+		const parsedMeta = forYouMetadataSchema.safeParse(body.metadata)
+		if (!parsedMeta.success) {
+			return c.json(
+				createApiError(
+					'BAD_REQUEST',
+					'This For You card would never show: its metadata is not valid',
+					formatZodError(parsedMeta.error).map((d) => ({
+						...d,
+						field: `metadata.${d.field}`,
+					})),
+				),
+				400,
+			)
+		}
+		if (body.type !== 'needs_input') {
+			return c.json(
+				createApiError(
+					'BAD_REQUEST',
+					'This For You card would never show: only needs_input notifications reach the list',
+					[{ field: 'type', message: 'Use needs_input for a For You card' }],
+				),
+				400,
+			)
+		}
+		const candidate = {
+			row: {
+				objectId: body.object_id ?? null,
+				sessionId: body.session_id ?? null,
+				sourceActorId: body.source_actor_id,
+			},
+			meta: parsedMeta.data,
+		}
+		const hiddenReason = forYouHiddenReason(
+			candidate,
+			await loadForYouContext(db, workspaceId, body.target_actor_id as string, [candidate]),
+		)
+		if (hiddenReason) {
+			return c.json(
+				createApiError('BAD_REQUEST', `This For You card would never show: ${hiddenReason}`),
+				400,
+			)
 		}
 	}
 

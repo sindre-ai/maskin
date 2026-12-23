@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
 	type DesktopServer,
+	DesktopUnavailableError,
 	WorkspaceDesktopService,
 	removeDesktopsForActors,
 } from '../../services/workspace-desktop'
@@ -212,6 +213,28 @@ describe('WorkspaceDesktopService', () => {
 				init?.method === 'PUT' ? res(502) : res(404)) as unknown as typeof fetch,
 		})
 		expect(await failing.ensure(WS, AGENT)).toBeNull()
+	})
+
+	it("passes on the host's own reason when it refuses to wake a computer", async () => {
+		const calls: string[] = []
+		const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+			calls.push(`${init?.method ?? 'GET'} ${String(url)}`)
+			if (init?.method === 'PUT') {
+				return res(503, {
+					error: 'host_disk_low',
+					message:
+						'The server hosting this computer is low on disk, so the computer cannot start. Nothing was started; try again once space has been freed.',
+				})
+			}
+			return res(200, { password: 'pw', status: 'suspended' })
+		}) as unknown as typeof fetch
+		const svc = new WorkspaceDesktopService({ listServers: async () => [server('b')], fetchImpl })
+
+		const failure = await svc.ensure(WS, AGENT).catch((err: unknown) => err)
+
+		expect(failure).toBeInstanceOf(DesktopUnavailableError)
+		expect((failure as Error).message).toMatch(/low on disk/)
+		expect(calls).toContain(`PUT https://b.example/desktops/${WS}/${AGENT}`)
 	})
 
 	it('ensure refuses to provision when a server could not answer the lookup', async () => {

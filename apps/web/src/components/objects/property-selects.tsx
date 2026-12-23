@@ -163,9 +163,7 @@ export function OwnerSelect({
 								</span>
 							</span>
 						) : currentOwnerId ? (
-							<span className="italic text-muted-foreground">
-								Unknown ({currentOwnerId.slice(0, 8)})
-							</span>
+							<span className="italic text-muted-foreground">Owner removed</span>
 						) : isChip ? (
 							<span className="inline-flex items-center gap-1.5">
 								<span className="sr-only">Driver</span>

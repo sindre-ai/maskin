@@ -1,24 +1,29 @@
 import type { ChatsFilter } from '@/components/chat/chats-filter-menu'
-import { ConversationList, ConversationListHeader } from '@/components/chat/conversation-list'
+import { ChatsLayoutContext } from '@/components/chat/chats-layout-context'
+import { ExternalChatList, ExternalPill } from '@/components/chat/external-chats'
 import { ChatListColumn } from '@/components/chat/list-v2/chat-list-column'
+import { ChatListRail } from '@/components/chat/list-v2/chat-list-rail'
 import { PageHeader } from '@/components/layout/page-header'
 import { useChatUnreadCount } from '@/hooks/use-chat-unread'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
+import { useElementWidth } from '@/hooks/use-element-width'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { LIST_WIDTH, LIST_WIDTH_NARROW, chatColumns } from '@/lib/chat-columns'
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { useVoiceCallLive } from '@/lib/voice-call-view'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Outlet, createFileRoute, useMatches, useNavigate } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 interface ChatsSearch {
 	filter?: ChatsFilter
-	/** The new chat list's pill (flag chat-list-v2). Undefined is All, so it never shows in the URL. */
+	/** The chat list's pill. Undefined is All, so it never shows in the URL. */
 	pill?: ChatPill
+	/** The External pill is selected: the list shows the support chats with people outside the workspace. */
+	external?: boolean
 	/** Desktop focus mode — hides the list pane. */
 	wide?: boolean
 	/** S2 · Produced pane state (bet 34706e2f, task 5). Persisted in the URL
@@ -41,6 +46,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/chats')({
 		return {
 			filter: filter && filter !== 'all' ? filter : undefined,
 			pill: pill && pill !== 'all' ? pill : undefined,
+			external: search.external === true || search.external === 'true' ? true : undefined,
 			wide: search.wide === true || search.wide === 'true' ? true : undefined,
 			produced: search.produced === true || search.produced === 'true' ? true : undefined,
 		}
@@ -79,8 +85,22 @@ function ChatsLayout() {
 	const navigate = useNavigate()
 	const [query, setQuery] = useState('')
 	const matches = useMatches()
-	const { filter = 'all', pill = 'all', wide } = Route.useSearch()
-	const chatListV2 = useFeatureFlag('chat-list-v2')
+	const { filter = 'all', pill = 'all', wide, external } = Route.useSearch()
+	const isXl = useMediaQuery('(min-width: 1280px)')
+	const { ref: columnsRef, width: columnsWidth } = useElementWidth()
+	const [drawerOpen, setDrawerOpen] = useState(false)
+	const columns = chatColumns({
+		width: columnsWidth,
+		// Below lg the list is hidden while a chat is open, so it takes no room.
+		listWidth: isLg ? (isXl ? LIST_WIDTH : LIST_WIDTH_NARROW) : 0,
+		drawerOpen: drawerOpen && columnsWidth > 0,
+	})
+	const layoutValue = useMemo(
+		() => ({ setDrawerOpen, drawerMode: columns.drawer }),
+		[columns.drawer],
+	)
+	// The list folds to a rail so the conversation keeps its room.
+	const listRail = isLg && columns.list === 'rail'
 	const leafMatch = matches[matches.length - 1]
 	const hasThread = !!leafMatch && THREAD_ROUTE_IDS.has(leafMatch.routeId)
 	const isDraft = leafMatch?.routeId === '/_authed/$workspaceId/chats/new'
@@ -110,6 +130,17 @@ function ChatsLayout() {
 		[navigate],
 	)
 
+	const toggleExternal = useCallback(() => {
+		navigate({
+			to: '.',
+			search: (prev: ChatsSearch) => ({ ...prev, external: prev.external ? undefined : true }),
+		})
+	}, [navigate])
+	const externalPill = (
+		<ExternalPill workspaceId={workspaceId} active={!!external} onToggle={toggleExternal} />
+	)
+	const externalList = external ? <ExternalChatList workspaceId={workspaceId} /> : null
+
 	// A pill replaces the legacy filter, so the two never disagree in the URL.
 	const handlePillChange = useCallback(
 		(next: ChatPill) => {
@@ -129,6 +160,11 @@ function ChatsLayout() {
 	// list, so the nav row keeps the h1 then (and in focus mode).
 	const listTitleInColumn = !isMobile && !isDraft && !wide && !listAside && (!hasThread || isLg)
 
+	// A thread open below lg replaces the list, so the shared "Chats · N conversations" bar would
+	// sit above the thread's own header with nothing under it (design check, 20 Dec). The page
+	// owns its top edge whenever a thread is open or the list column draws its own title.
+	const hideSharedBar = listTitleInColumn || hasThread || (!isMobile && isDraft)
+
 	// The shared nav row carries the title, search and New chat; the list column
 	// adds its own search and filter pills below it.
 	const header = (
@@ -142,12 +178,12 @@ function ChatsLayout() {
 			scrollLocked
 			// Desktop draws its own title in the list column (v3); the nav row keeps New chat.
 			hideTitle={listTitleInColumn}
-			// From md the Chats screens carry their own top edge (list title and buttons, the thread's
-			// own header), so the shared bar and its New button step aside, as in the design.
-			hideBar={listTitleInColumn || (!isMobile && isDraft)}
+			// The Chats screens carry their own top edge (the list title and buttons, or the
+			// thread's own header), so the shared bar and its New button step aside.
+			hideBar={hideSharedBar}
 		/>
 	)
-	const listColumn = chatListV2 ? (
+	const listColumn = (
 		<ChatListColumn
 			workspaceId={workspaceId}
 			titled={!isMobile}
@@ -159,25 +195,9 @@ function ChatsLayout() {
 			query={query}
 			onQueryChange={setQuery}
 			hideStartLink={isDraft}
+			belowHeader={externalPill}
+			listOverride={externalList}
 		/>
-	) : (
-		<>
-			<ConversationListHeader
-				workspaceId={workspaceId}
-				titled={!isMobile}
-				pageTitle={!isDraft}
-				filter={filter}
-				onFilterChange={handleFilterChange}
-				query={query}
-				onQueryChange={setQuery}
-			/>
-			<ConversationList
-				workspaceId={workspaceId}
-				filter={filter}
-				query={query}
-				hideStartLink={isDraft}
-			/>
-		</>
 	)
 
 	// Full-bleed: reclaim the workspace shell's page padding so the split pane gets
@@ -192,6 +212,10 @@ function ChatsLayout() {
 						className={cn(
 							'flex min-h-0 flex-1 flex-col [--chat-gut:clamp(14px,3vw,28px)]',
 							SHELL_BLEED,
+							// The shared bar is hidden while a thread is open, so the thread header
+							// carries the phone's top safe area itself (plus the shell's 10px gap the
+							// bleed cancels).
+							'pt-[calc(env(safe-area-inset-top)+1rem)]',
 						)}
 					>
 						<Outlet />
@@ -206,10 +230,10 @@ function ChatsLayout() {
 	// Desktop: the list column always sits beside the thread pane; with nothing
 	// selected the pane holds the "pick a conversation" state.
 	return (
-		<>
+		<ChatsLayoutContext.Provider value={layoutValue}>
 			{header}
 			{hasThread ? null : <ChatsListTitle />}
-			<div className={cn('flex min-h-0 flex-1', SHELL_BLEED)}>
+			<div ref={columnsRef} className={cn('flex min-h-0 flex-1', SHELL_BLEED)}>
 				{wide || (listAside && hasThread) || isDraft ? null : (
 					// Below lg (iPad portrait) the list and the thread take turns: the list fills the
 					// width until a chat is open, then the thread replaces it. From lg they sit side by side.
@@ -219,11 +243,14 @@ function ChatsLayout() {
 							// With a chat open the list is a fixed column from lg; with nothing selected it
 							// fills the width from md and the thread pane stays unmounted.
 							hasThread
-								? 'border-r border-border lg:w-70 lg:flex-none xl:w-100'
+								? cn(
+										'border-r border-border lg:flex-none',
+										listRail ? 'lg:w-16' : 'lg:w-70 xl:w-90',
+									)
 								: 'md:flex md:flex-1',
 						)}
 					>
-						{listColumn}
+						{listRail ? <ChatListRail workspaceId={workspaceId} /> : listColumn}
 					</div>
 				)}
 				{/* One gutter variable for the whole thread pane — the header,
@@ -241,6 +268,6 @@ function ChatsLayout() {
 					</div>
 				) : null}
 			</div>
-		</>
+		</ChatsLayoutContext.Provider>
 	)
 }

@@ -1,8 +1,9 @@
 /**
  * run-death-alerts.ts — tells the workspace owners when runs die in a way nobody planned for.
  *
- * Two causes reach this today: a run that exited with an error nothing recognised
- * ('unclassified'), and a run whose retries ran out ('retry_cap'). Each becomes ONE For You card
+ * Three causes reach this today: a run that exited with an error nothing recognised
+ * ('unclassified'), a run whose retries ran out ('retry_cap'), and a chat run that failed with no
+ * retry coming ('chat_failed', one per failure reason). Each becomes ONE For You card
  * per human owner per cause per UTC day, however many runs die the same way. Same shape as the
  * daily budget card: the day is claimed by the audit event the insert already writes, under a
  * per-workspace advisory lock, so two replicas cannot both send it and a deleted card is not
@@ -12,7 +13,7 @@
  * the alert must never undo that.
  */
 import type { Database } from '@maskin/db'
-import { actors, workspaceMembers } from '@maskin/db/schema'
+import { actors, conversations, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { FOR_YOU_KIND } from '@maskin/shared'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { logger } from '../lib/logger'
@@ -124,6 +125,46 @@ export async function alertOwnersOncePerDay(
 			causeKey: alert.causeKey,
 			error: String(err),
 		})
+		return false
+	}
+}
+
+/**
+ * A chat run failed and nothing will retry it: tell the workspace owners which workspace, why and
+ * which chat. One card per workspace per reason per day, so a workspace that keeps failing the
+ * same way does not flood them. Never throws.
+ */
+export async function alertOwnersOnChatFailure(
+	db: Database,
+	args: {
+		workspaceId: string
+		conversationId: string
+		sessionId: string
+		reasonCode: string
+		humanMessage?: string | null
+	},
+): Promise<boolean> {
+	try {
+		const [workspace] = await db
+			.select({ name: workspaces.name })
+			.from(workspaces)
+			.where(eq(workspaces.id, args.workspaceId))
+			.limit(1)
+		const [chat] = await db
+			.select({ title: conversations.title })
+			.from(conversations)
+			.where(eq(conversations.id, args.conversationId))
+			.limit(1)
+		const reason = args.humanMessage?.replace(/\s+/g, ' ').trim() || 'The run ended with an error.'
+		return await alertOwnersOncePerDay(db, {
+			workspaceId: args.workspaceId,
+			causeKey: `chat_failed:${args.reasonCode}`,
+			headline: `A chat in ${workspace?.name ?? 'your workspace'} could not be answered`,
+			rationale: `${reason} The agent did not answer in the chat "${chat?.title ?? 'untitled'}", and it will not try again by itself. You get one note per reason per day; later chats that fail the same way today are not repeated.`,
+			sessionId: args.sessionId,
+		})
+	} catch (err) {
+		logger.warn('Chat failure alert failed', { workspaceId: args.workspaceId, error: String(err) })
 		return false
 	}
 }

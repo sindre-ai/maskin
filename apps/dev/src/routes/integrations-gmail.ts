@@ -1,20 +1,29 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, actors, objects } from '@maskin/db/schema'
-import { type DecisionDraft, commentDecisionSchema, readChanges } from '@maskin/shared'
+import { events, conversations } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm'
+import { and, eq, gt, sql } from 'drizzle-orm'
 import { trackSendExecuted } from '../lib/analytics/send-events'
-import {
-	EmailAttachmentError,
-	loadEmailAttachments,
-	readAttachmentIds,
-} from '../lib/email-attachments'
+import { checkRefusalMessage } from '../lib/check/results'
+import { type EndStateCheck, GMAIL_INBOX_COUNT } from '../lib/end-state-check'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
-import { canRead, canWrite, resolveAgentAccess } from '../lib/integrations/agent-access'
+import { heldSendMessage, holdAllowedSend } from '../lib/held-sends/window'
+import {
+	canDraft,
+	canRead,
+	canWrite,
+	resolveEffectiveLevel,
+} from '../lib/integrations/agent-access'
 import { resolveCallerChat } from '../lib/integrations/chat-lift'
+import {
+	type Fail,
+	SEND_APPROVAL_HOWTO,
+	fail,
+	loadApproval,
+	loadObjectEmail,
+} from '../lib/integrations/email-approval'
 import { IntegrationAuthRevokedError, ScopeDeniedError } from '../lib/integrations/errors'
 import {
 	getCredential,
@@ -22,25 +31,26 @@ import {
 	listActiveIntegrationRows,
 } from '../lib/integrations/lookup'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
-import { contentHash, shownDraftText } from '../lib/integrations/providers/gmail/approval-hash'
+import { contentHash } from '../lib/integrations/providers/gmail/approval-hash'
 import {
 	GmailAttachmentError,
 	fetchGmailAttachment,
 	storeAttachmentFile,
 } from '../lib/integrations/providers/gmail/attachment'
 import {
+	GMAIL_ARCHIVE_MAX_PER_CALL,
 	GmailMailError,
+	archiveThreads,
 	changeThreadLabels,
+	inboxThreadCount,
 	readThread,
 	searchThreads,
 } from '../lib/integrations/providers/gmail/mail'
 import {
 	GmailSendError,
 	type OutgoingEmail,
-	type Recipient,
 	parseRecipients,
 	sendEmail,
-	splitSubject,
 } from '../lib/integrations/providers/gmail/send'
 import {
 	type ApprovalRef,
@@ -50,11 +60,17 @@ import {
 } from '../lib/integrations/providers/gmail/send-claim'
 import { readContextFor } from '../lib/integrations/read-context'
 import { getProvider } from '../lib/integrations/registry'
-import { accessDeniedMessage } from '../lib/integrations/tool-gate'
+import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
-import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
-import { buildObjectPreview } from '../lib/object-preview'
+import { checkReleaseAtDraft } from '../lib/mandates/release-rules'
+import {
+	type AllowedSendHold,
+	decideSendByRules,
+	emailAudienceFacts,
+} from '../lib/mandates/send-rules'
+import { DELIVERED_ACTION, hasDelivered } from '../lib/object-delivery'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { RehearsalCapped, RehearsalUnavailable, rehearseSend } from '../lib/rehearsal/capture'
 import { recordSendOutcome } from '../lib/send-closure'
 import {
 	decideSend,
@@ -70,11 +86,9 @@ import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
  * Send an email from the workspace's connected Gmail. Behind the `gmail_send_email`
  * MCP tool: Google's hosted Gmail tool can only create drafts.
  *
- * Who may send, in one place. Reading and drafting need Read or Read & write. Read, or no
- * access, cannot send at all. With Read & write, the agent's send setting for emails decides
- * (Settings → Autonomy and guardrails): always allow sends the email as given (`to`, `subject`,
- * `body`, or an `object_id` draft); ask first needs a person's approval of that exact email;
- * deny refuses.
+ * Who may send, in one place: the agent's level on Gmail. Read, or no access, cannot send at
+ * all. Draft sends only an email a person approved (that exact text). Full sends the email as
+ * given (`to`, `subject`, `body`, or an `object_id` draft). A flow in pilot caps Full at Draft.
  *
  * "Approve" is the For You decision card: the agent posts a comment with a `decision` whose
  * `draft` holds the email and whose one destructive option is the send, and a person taps it.
@@ -142,21 +156,29 @@ const sendRoute = createRoute({
 	tags: ['integrations'],
 	summary: 'Send an email from the connected Gmail account',
 	description:
-		'Irreversible and never retried. Needs "Read & write" access. If the agent is set to always allow emails, pass to, subject and body (or object_id) and it sends. If it is set to ask first, the email must be one a person approved: an object draft they approved (object_id) or an approval card they answered (approval_comment_id).',
+		'Irreversible and never retried. Needs Draft or Full access. With Full access, pass to, subject and body (or object_id) and it sends. With Draft access, the email must be one a person approved: an object draft they approved (object_id) or an approval card they answered (approval_comment_id).',
 	request: {
 		headers: workspaceIdHeader,
 		body: { content: { 'application/json': { schema: sendBodySchema } }, required: true },
 	},
 	responses: {
 		200: {
-			description: 'Sent',
+			description: 'Sent, or captured because the flow is rehearsing (recorded true, nothing sent)',
 			content: {
 				'application/json': {
-					schema: z.object({
-						message_id: z.string(),
-						thread_id: z.string().nullable(),
-						mode: z.enum(['approved_draft', 'direct']),
-					}),
+					schema: z.union([
+						z.object({
+							message_id: z.string(),
+							thread_id: z.string().nullable(),
+							mode: z.enum(['approved_draft', 'direct']),
+						}),
+						z.object({ recorded: z.boolean(), message: z.string() }),
+						z.object({
+							held: z.boolean(),
+							message: z.string(),
+							release_at: z.string().nullable(),
+						}),
+					]),
 				},
 			},
 		},
@@ -169,20 +191,24 @@ const sendRoute = createRoute({
 	},
 })
 
-type Fail = {
-	status: 400 | 403 | 404 | 409 | 422 | 502
-	body: ReturnType<typeof createApiError>
-}
-
-const fail = (
-	status: Fail['status'],
-	code: Parameters<typeof createApiError>[0],
-	message: string,
-	suggestion?: string,
-): Fail => ({ status, body: createApiError(code, message, undefined, suggestion) })
-
 /** The agent named a Gmail account it cannot use here. The message lists the ones it can. */
 class GmailAccountError extends Error {}
+
+/** The tool an agent calls for each kind of Gmail read: the level is judged for that tool. */
+function gmailToolFor(
+	target: 'gmail:send' | 'gmail:read-attachment' | 'gmail:read-mail' | 'gmail:modify-labels',
+): string {
+	switch (target) {
+		case 'gmail:send':
+			return TOOL_NAME
+		case 'gmail:read-attachment':
+			return SAVE_TOOL_NAME
+		case 'gmail:read-mail':
+			return SEARCH_TOOL_NAME
+		case 'gmail:modify-labels':
+			return LABEL_TOOL_NAME
+	}
+}
 
 /**
  * The workspace's Gmail login, read through Keychain so the read is gated and audited. With
@@ -215,11 +241,15 @@ async function readGmailCredential(
 	const allowed: string[] = []
 	let usable = false
 	for (const row of rows) {
-		const access = (await resolveAgentAccess(db, workspaceId, row.id, actorId)) ?? 'none'
+		const access =
+			(await resolveEffectiveLevel(db, workspaceId, row.id, actorId, gmailToolFor(target))) ??
+			'none'
 		const ok =
-			target === 'gmail:send' || target === 'gmail:modify-labels'
-				? canWrite(access)
-				: canRead(access)
+			target === 'gmail:send'
+				? canDraft(access)
+				: target === 'gmail:modify-labels'
+					? canWrite(access)
+					: canRead(access)
 		if (!ok || !row.externalId) continue
 		allowed.push(row.externalId)
 		if (row.id === chosen?.id) usable = true
@@ -263,378 +293,6 @@ function sendFailureFor(err: GmailSendError): Fail {
 	}
 }
 
-const SEND_APPROVAL_HOWTO =
-	'This agent is set to ask first for emails. Save the email as a task or object with metadata.kind email (to, subject; the text as its content) and call this tool with object_id once a person approved it: they approve from its card, or say yes in the chat (then call approve_draft_from_chat). Or post a decision comment (create_comment with `decision` and the person in `mentions`) whose `draft` holds the email: `to` with the real address ("Mette Holm <mette@northwind.dk>"), and the text starting with a line "Subject: ..." then the body. Mark the option that sends as destructive. End your turn; when the person has chosen it, call gmail_send_email with approval_comment_id set to the id of your comment. For several emails on one card use `drafts` (each with its own `id`, `to` and Subject line) and call once per email with approval_comment_id and that email\'s draft_id; the person approves each with its own Send.'
-
-/**
- * Whether the draft's text changed after the person's tap. Moving the task to another
- * status, changing its driver or an agent touching it does not change what they approved,
- * so only a logged change to `content` counts. Every object update logs a per-field diff.
- * A write nobody logged (the object moved on, but no event explains it) is treated as a
- * change, because then there is no way to tell.
- */
-async function textChangedAfter(
-	db: Database,
-	workspaceId: string,
-	draftObjectId: string,
-	answer: { id: number; createdAt: Date | null },
-	updatedAt: Date | null,
-): Promise<boolean> {
-	const later = await db
-		.select({ data: events.data })
-		.from(events)
-		.where(
-			and(
-				eq(events.workspaceId, workspaceId),
-				eq(events.entityId, draftObjectId),
-				gt(events.id, answer.id),
-				inArray(events.action, ['updated', 'status_changed']),
-			),
-		)
-		.limit(100)
-	for (const e of later) {
-		const changes = readChanges(e.data)
-		// An entry in a shape we cannot read may have touched the text.
-		if (changes === null || changes.some((c) => c.field === 'content')) return true
-	}
-	return later.length === 0 && !!updatedAt && !!answer.createdAt && updatedAt > answer.createdAt
-}
-
-const changedAfterApproval = () =>
-	fail(
-		409,
-		'CONFLICT',
-		'The draft was changed after the person approved it (or emptied, or their answer does not record what they saw), so this is not the text they approved. Do not send it.',
-		'Post a new approval card with the current text and wait for the person to approve it again.',
-	)
-
-/** The email an approval card asks about, once a person has chosen to send it. */
-async function loadApproval(
-	db: Database,
-	workspaceId: string,
-	callerId: string,
-	approvalCommentId: number,
-	draftId?: string,
-): Promise<{ email: OutgoingEmail } | { failure: Fail }> {
-	const [card] = await db
-		.select()
-		.from(events)
-		.where(
-			and(
-				eq(events.id, approvalCommentId),
-				eq(events.workspaceId, workspaceId),
-				eq(events.action, 'commented'),
-			),
-		)
-		.limit(1)
-	if (!card) return { failure: fail(404, 'NOT_FOUND', 'That approval card does not exist.') }
-	if (card.actorId !== callerId) {
-		return { failure: fail(409, 'CONFLICT', 'That approval card was posted by someone else.') }
-	}
-
-	const decision = commentDecisionSchema.safeParse(
-		(card.data as { decision?: unknown } | null)?.decision,
-	)
-	const stack = decision.success ? decision.data.drafts : undefined
-	if (!decision.success || (!decision.data.draft && !stack?.length)) {
-		return {
-			failure: fail(
-				409,
-				'CONFLICT',
-				'That comment is not an approval card with a draft attached.',
-				SEND_APPROVAL_HOWTO,
-			),
-		}
-	}
-
-	let draft: DecisionDraft
-	let answer: {
-		id: number
-		content: string | null
-		createdAt: Date | null
-		approvedHash: string | null
-	}
-
-	if (stack?.length) {
-		// One card, several messages. Each message is approved on its own: the person's tap
-		// on it is a reply "Send: <label> to <to> (<id>)", and the latest reply for THAT id
-		// is its answer, whatever they did with the others.
-		const ids = stack.flatMap((d) => (d.id ? [d.id] : []))
-		const known = ids.length > 0 ? `Messages on this card: ${ids.join(', ')}.` : ''
-		if (!draftId) {
-			return {
-				failure: fail(
-					409,
-					'CONFLICT',
-					`That card carries several messages, so say which one: pass draft_id. ${known}`,
-				),
-			}
-		}
-		const picked = stack.find((d) => d.id === draftId)
-		if (!picked) {
-			return {
-				failure: fail(
-					409,
-					'CONFLICT',
-					`That card has no message with the id "${draftId}". ${known}`,
-				),
-			}
-		}
-		draft = picked
-		const replies = await db
-			.select({
-				id: events.id,
-				content: sql<string | null>`${events.data}->>'content'`,
-				createdAt: events.createdAt,
-				approvedHash: sql<string | null>`${events.data}->>'approved_send_hash'`,
-			})
-			.from(events)
-			.innerJoin(actors, eq(actors.id, events.actorId))
-			.where(
-				and(
-					eq(events.workspaceId, workspaceId),
-					eq(events.entityId, card.entityId),
-					eq(events.action, 'commented'),
-					sql`${events.data}->>'parentEventId' = ${String(card.id)}`,
-					eq(actors.type, 'human'),
-				),
-			)
-			.orderBy(desc(events.id))
-			.limit(200)
-		const suffix = ` (${draftId})`
-		const mine = replies.find((r) => {
-			const text = r.content?.trim() ?? ''
-			return (text.startsWith('Send: ') || text.startsWith('Skip: ')) && text.endsWith(suffix)
-		})
-		if (!mine) {
-			return {
-				failure: fail(
-					409,
-					'CONFLICT',
-					'No person has answered that message yet. Do not send.',
-					'End your turn and wait for them to choose.',
-				),
-			}
-		}
-		if (!mine.content?.trim().startsWith('Send: ')) {
-			return {
-				failure: fail(409, 'CONFLICT', 'The person skipped that message. Do not send it.'),
-			}
-		}
-		answer = mine
-	} else {
-		if (draftId) {
-			return {
-				failure: fail(
-					409,
-					'CONFLICT',
-					'That card carries one draft, not several. Leave out draft_id.',
-				),
-			}
-		}
-		const single = decision.data.draft
-		if (!single) return { failure: fail(409, 'CONFLICT', 'That card has no draft.') }
-		draft = single
-		const { options } = decision.data
-		const sendOptions = options.filter((o) => o.destructive)
-		if (sendOptions.length !== 1 || !sendOptions[0]) {
-			return {
-				failure: fail(
-					409,
-					'CONFLICT',
-					'The card must mark exactly one option as destructive: the one that sends.',
-					SEND_APPROVAL_HOWTO,
-				),
-			}
-		}
-		const sendLabel = sendOptions[0].label
-
-		// The person's answer: their latest reply under the card. An agent's reply never counts.
-		const [latest] = await db
-			.select({
-				id: events.id,
-				content: sql<string | null>`${events.data}->>'content'`,
-				createdAt: events.createdAt,
-				approvedHash: sql<string | null>`${events.data}->>'approved_send_hash'`,
-			})
-			.from(events)
-			.innerJoin(actors, eq(actors.id, events.actorId))
-			.where(
-				and(
-					eq(events.workspaceId, workspaceId),
-					eq(events.entityId, card.entityId),
-					eq(events.action, 'commented'),
-					sql`${events.data}->>'parentEventId' = ${String(card.id)}`,
-					eq(actors.type, 'human'),
-				),
-			)
-			.orderBy(desc(events.id))
-			.limit(1)
-		if (!latest) {
-			return {
-				failure: fail(
-					409,
-					'CONFLICT',
-					'No person has answered the approval card yet. Do not send.',
-					'End your turn and wait for them to choose.',
-				),
-			}
-		}
-		if (latest.content?.trim() !== sendLabel.trim()) {
-			return {
-				failure: fail(
-					409,
-					'CONFLICT',
-					`The person chose "${latest.content?.trim() ?? ''}", not "${sendLabel}". Do not send.`,
-				),
-			}
-		}
-		answer = latest
-	}
-
-	// The text is what the card shows: the draft object's current text, else the stored body.
-	if (draft.object_id) {
-		const [object] = await db
-			.select({ content: objects.content, updatedAt: objects.updatedAt })
-			.from(objects)
-			.where(and(eq(objects.id, draft.object_id), eq(objects.workspaceId, workspaceId)))
-			.limit(1)
-		if (
-			object?.content?.trim() &&
-			(await textChangedAfter(db, workspaceId, draft.object_id, answer, object.updatedAt))
-		) {
-			return { failure: changedAfterApproval() }
-		}
-	}
-	const text = await shownDraftText(db, workspaceId, draft)
-	if (!text) {
-		return { failure: fail(400, 'BAD_REQUEST', 'The approval card has no draft text.') }
-	}
-
-	const parts = splitSubject(text)
-	if (!parts) {
-		return {
-			failure: fail(
-				400,
-				'BAD_REQUEST',
-				'The draft must start with a line "Subject: ..." followed by the email text, so the person approved the subject too.',
-				SEND_APPROVAL_HOWTO,
-			),
-		}
-	}
-	let to: Recipient[]
-	try {
-		to = parseRecipients(draft.to ?? '')
-	} catch (err) {
-		if (!(err instanceof GmailSendError)) throw err
-		return {
-			failure: fail(
-				400,
-				'BAD_REQUEST',
-				`The card's recipient has no usable email address (${err.message}) ${SEND_APPROVAL_HOWTO}`,
-			),
-		}
-	}
-
-	// What goes out must be exactly what the person saw when they answered. Always compared,
-	// also when the draft object was emptied or the answer carries no fingerprint: then there is
-	// nothing to show it is the approved text, so it is not sent.
-	if (
-		!answer.approvedHash ||
-		answer.approvedHash !== contentHash(to, [], parts.subject, parts.body)
-	) {
-		return { failure: changedAfterApproval() }
-	}
-	return { email: { to, subject: parts.subject, body: parts.body } }
-}
-
-/**
- * The email an object holds (`metadata.kind = 'email'`), and whether a person approved exactly
- * this text. The approval is the newest `approved` event a human wrote on the object, bound to
- * the content hash, so any edit to the recipients, subject or text withdraws it.
- */
-async function loadObjectEmail(
-	db: Database,
-	storage: StorageProvider | undefined,
-	workspaceId: string,
-	objectId: string,
-	/** True for an agent set to always allow: the files are read even with no approval. */
-	allowUnapproved: boolean,
-): Promise<
-	| {
-			email: OutgoingEmail
-			contentHash: string
-			approvalEventId: number | null
-			objectType: string
-	  }
-	| { failure: Fail }
-> {
-	const [object] = await db
-		.select()
-		.from(objects)
-		.where(and(eq(objects.id, objectId), eq(objects.workspaceId, workspaceId)))
-		.limit(1)
-	if (!object) return { failure: fail(404, 'NOT_FOUND', 'That object does not exist.') }
-	const preview = buildObjectPreview(object)
-	if (!preview || preview.kind !== 'email') {
-		return {
-			failure: fail(
-				400,
-				'BAD_REQUEST',
-				'That object is not an email draft. Set metadata.kind to "email", with to and subject in metadata and the text as its content.',
-			),
-		}
-	}
-	if (preview.missing.length > 0) {
-		return {
-			failure: fail(
-				400,
-				'BAD_REQUEST',
-				`The draft is not complete. Missing: ${preview.missing.join(', ')}.`,
-			),
-		}
-	}
-	const metadata = (object.metadata ?? {}) as Record<string, unknown>
-	const raw = (key: string) => (typeof metadata[key] === 'string' ? (metadata[key] as string) : '')
-	let email: OutgoingEmail
-	try {
-		email = {
-			to: parseRecipients(raw('to'), 'to'),
-			cc: raw('cc') ? parseRecipients(raw('cc'), 'cc') : [],
-			subject: preview.subject ?? '',
-			body: preview.body,
-		}
-	} catch (err) {
-		if (!(err instanceof GmailSendError)) throw err
-		return { failure: sendFailureFor(err) }
-	}
-	const approval = await findCurrentApproval(db, workspaceId, objectId, preview.content_hash)
-	// Files are read only once the send can go: after a person's approval, or at once for an agent
-	// set to always allow. Until then nothing is sent, so nothing is checked.
-	if (approval || allowUnapproved) {
-		try {
-			email.attachments = await loadEmailAttachments(
-				{ db, storage },
-				{
-					workspaceId,
-					ids: readAttachmentIds(object.metadata),
-					approvedAt: approval?.createdAt ?? null,
-					unapproved: !approval,
-				},
-			)
-		} catch (err) {
-			if (!(err instanceof EmailAttachmentError)) throw err
-			return { failure: fail(400, 'BAD_REQUEST', err.message) }
-		}
-	}
-	return {
-		email,
-		contentHash: preview.content_hash,
-		approvalEventId: approval?.id ?? null,
-		objectType: object.type,
-	}
-}
-
 app.openapi(sendRoute, async (c) => {
 	const db = c.get('db')
 	const actorId = c.get('actorId')
@@ -662,34 +320,38 @@ app.openapi(sendRoute, async (c) => {
 		return c.json(f.body, f.status)
 	}
 	const integrationId = credential.id
-	// An Allow for just this chat counts for the access level only: the approval that follows is
-	// the same for everyone. Gmail is not on the chat-lift list yet, so no such grant exists today.
+	// An Allow for just this chat lifts the agent to Draft (never Full on Gmail), so it can send
+	// only what a person approved.
 	const chat = await resolveCallerChat(db, c.req.header('x-maskin-session-id'), {
 		workspaceId,
 		actorId,
 	})
 	const access =
-		(await resolveAgentAccess(db, workspaceId, integrationId, actorId, {
+		(await resolveEffectiveLevel(db, workspaceId, integrationId, actorId, TOOL_NAME, {
 			conversationId: chat?.conversationId ?? null,
 		})) ?? 'none'
-	if (!canWrite(access)) {
+	if (!canDraft(access)) {
 		const f = fail(
 			403,
 			'FORBIDDEN',
 			accessDeniedMessage({
 				providerLabel: 'Gmail',
 				toolName: TOOL_NAME,
-				kind: 'write',
+				kind: 'draft',
 				access,
+				group: refusedGroupOf('gmail', TOOL_NAME),
 			}),
 		)
 		return c.json(f.body, f.status)
 	}
-	// 1b. The agent's send setting for emails: send as given, wait for a person, or never.
+	// 1b. The agent's level decides the send: Full sends as given, Draft sends only what a person
+	// approved, a flow in pilot caps Full at Draft.
 	const decision = await decideSend(db, {
 		workspaceId,
 		agentId: actorId,
-		kind: 'email',
+		integrationId,
+		tool: TOOL_NAME,
+		conversationId: chat?.conversationId ?? null,
 		sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 	})
 	if (decision === 'denied') {
@@ -698,20 +360,62 @@ app.openapi(sendRoute, async (c) => {
 	}
 	const mayUnapproved = decision === 'send_now'
 
-	// 2. Work out exactly what is being sent. An agent set to ask first sends only an approved
-	// object draft or an answered approval card; one set to always allow may also send an email
-	// given as to, subject and body, or an object draft nobody has approved.
+	// 2. Work out exactly what is being sent. An agent on Draft sends only an approved object
+	// draft or an answered approval card; one on Full may also send an email given as to,
+	// subject and body, or an object draft nobody has approved.
 	let email: OutgoingEmail
 	let mode: 'approved_draft' | 'direct'
+	// True when the mandate rules were already asked for this send (a Draft send a Check then do
+	// row released), so the direct branch must not ask them again and write a second record.
+	let rulesCleared = false
+	// Set when the rules allow this draft to go with no person's yes, on a row alone: the send is
+	// held for the undo window instead of going now (see lib/held-sends/window.ts).
+	let allowedHold: AllowedSendHold | null = null
 	// For an object draft: the approval event that unlocks it, and the hash it was approved at.
 	let objectDraft: {
 		id: string
 		type: string
 		hash: string
+		authorActorId: string | null
 		approvalEventId: number | null
 	} | null = null
+	/**
+	 * A flow set to rehearse captures this send instead of executing it. Asked before any approval
+	 * is claimed and before the check or the Draft hold, so a rehearsal never asks a person about a
+	 * send that will not run, and never spends a check or an approval on one. Fail closed on either
+	 * error. Returns the answer to give the agent, or null to carry on.
+	 */
+	const rehearsalStop = async (): Promise<
+		{ recorded: true; message: string } | { refused: string } | null
+	> => {
+		try {
+			const rehearsal = await rehearseSend(db, {
+				workspaceId,
+				agentId: actorId,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				kind: 'email',
+				tool: TOOL_NAME,
+				mode: decision === 'send_now' ? 'always_allow' : 'ask_first',
+				facts: await emailAudienceFacts(db, workspaceId, [
+					...email.to.map((r) => r.address),
+					...(email.cc ?? []).map((r) => r.address),
+				]),
+				text: `${email.subject}\n${email.body}`,
+				viaDraft: objectDraft !== null,
+				objectId: objectDraft?.id ?? null,
+				kindLabel: 'Email',
+			})
+			if (!rehearsal.recorded) return null
+			return { recorded: true, message: rehearsal.message }
+		} catch (err) {
+			if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+				return { refused: err.message }
+			}
+			throw err
+		}
+	}
 	if (input.object_id) {
-		const loaded = await loadObjectEmail(
+		let loaded = await loadObjectEmail(
 			db,
 			c.get('storageProvider'),
 			workspaceId,
@@ -724,19 +428,92 @@ app.openapi(sendRoute, async (c) => {
 			id: input.object_id,
 			type: loaded.objectType,
 			hash: loaded.contentHash,
+			authorActorId: loaded.authorActorId,
 			approvalEventId: loaded.approvalEventId,
+		}
+		// Before the check, the Draft hold and any claim of an approval: a rehearsing flow records
+		// this draft instead of asking anyone about it.
+		const stop = await rehearsalStop()
+		if (stop) {
+			if ('refused' in stop) {
+				const f = fail(403, 'FORBIDDEN', stop.refused)
+				return c.json(f.body, f.status)
+			}
+			return c.json({ recorded: true, message: stop.message }, 200)
 		}
 		if (loaded.approvalEventId) {
 			mode = 'approved_draft'
 		} else if (mayUnapproved) {
 			mode = 'direct'
 		} else {
-			const f = fail(
-				403,
-				'FORBIDDEN',
-				'Not sent. This agent is set to ask first, so a person has to approve this email. The draft shows an Approve button in For You and in chat; they can edit the text there first, or just say yes in the chat (then call approve_draft_from_chat). End your turn; when they have approved it, call this tool again with the same object_id.',
+			// Draft with no person's yes. A Check then do row is the owner's standing approval here,
+			// so ask the rules and the check before the Draft hold: a passing result releases it.
+			// checkReleaseAtDraft holds on its own when the session runs under a flow in pilot, so a
+			// pilot send always waits for a person, never a check (spec section 5).
+			const release = await checkReleaseAtDraft(db, {
+				workspaceId,
+				agentId: actorId,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				kind: 'email',
+				facts: await emailAudienceFacts(db, workspaceId, [
+					...email.to.map((r) => r.address),
+					...(email.cc ?? []).map((r) => r.address),
+				]),
+				text: `${email.subject}\n${email.body}`,
+				viaDraft: true,
+				objectId: input.object_id,
+				check: {
+					objectId: input.object_id,
+					contentHash: loaded.contentHash,
+					authorActorId: loaded.authorActorId,
+				},
+			})
+			if (release.refusal) {
+				const f = fail(403, 'FORBIDDEN', release.refusal)
+				return c.json(f.body, f.status)
+			}
+			if (release.released) allowedHold = release.hold
+			if (!release.released) {
+				// Wording only: pilot is why a Full agent is capped at Draft here.
+				const pilot = await pilotIsReason(db, {
+					workspaceId,
+					agentId: actorId,
+					integrationId,
+					tool: TOOL_NAME,
+					conversationId: chat?.conversationId ?? null,
+					sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				})
+				const f = fail(
+					403,
+					'FORBIDDEN',
+					pilot
+						? withPilotReason(
+								'Not sent. A person has to approve this email before it is sent.',
+								true,
+							)
+						: 'Not sent. This agent has Draft access, so a person has to approve this email. The draft shows an Approve button in For You and in chat; they can edit the text there first, or just say yes in the chat (then call approve_draft_from_chat). End your turn; when they have approved it, call this tool again with the same object_id.',
+				)
+				return c.json(f.body, f.status)
+			}
+			// A checker's pass released it: read the files as Full would, and send it directly.
+			const checkedHash = loaded.contentHash
+			loaded = await loadObjectEmail(
+				db,
+				c.get('storageProvider'),
+				workspaceId,
+				input.object_id,
+				true,
 			)
-			return c.json(f.body, f.status)
+			if ('failure' in loaded) return c.json(loaded.failure.body, loaded.failure.status)
+			// An edit between the check and this reload (the author can make one while the send is
+			// in flight) means the text about to go is not the text the checker read: hold it.
+			if (loaded.contentHash !== checkedHash) {
+				const f = fail(403, 'FORBIDDEN', checkRefusalMessage('stale'))
+				return c.json(f.body, f.status)
+			}
+			email = loaded.email
+			mode = 'direct'
+			rulesCleared = true
 		}
 	} else if (input.approval_comment_id) {
 		const loaded = await loadApproval(
@@ -764,12 +541,14 @@ app.openapi(sendRoute, async (c) => {
 		}
 		mode = 'direct'
 	} else {
-		// A new email passed straight to the tool by an agent that is set to ask first: nothing a
+		// A new email passed straight to the tool by an agent on Draft: nothing a
 		// person has approved yet.
 		const pilot = await pilotIsReason(db, {
 			workspaceId,
 			agentId: actorId,
-			kind: 'email',
+			integrationId,
+			tool: TOOL_NAME,
+			conversationId: chat?.conversationId ?? null,
 			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 		})
 		const f = fail(
@@ -777,16 +556,77 @@ app.openapi(sendRoute, async (c) => {
 			'FORBIDDEN',
 			pilot
 				? withPilotReason('Not sent. A person has to approve this email before it is sent.', true)
-				: 'Not sent. This agent is set to ask first, so a person has to approve this email before it is sent.',
+				: 'Not sent. This agent has Draft access, so a person has to approve this email before it is sent.',
 			pilot
-				? SEND_APPROVAL_HOWTO.replace('This agent is set to ask first for emails. ', '')
+				? SEND_APPROVAL_HOWTO.replace(
+						'This agent has Draft access, so a person approves each email first. ',
+						'',
+					)
 				: SEND_APPROVAL_HOWTO,
 		)
 		return c.json(f.body, f.status)
 	}
 
 	const hash = contentHash(email.to, email.cc ?? [], email.subject, email.body)
+
+	// An object draft captured above; every other path captures here, before the approval is
+	// claimed.
+	if (objectDraft === null) {
+		const stop = await rehearsalStop()
+		if (stop) {
+			if ('refused' in stop) {
+				const f = fail(403, 'FORBIDDEN', stop.refused)
+				return c.json(f.body, f.status)
+			}
+			return c.json({ recorded: true, message: stop.message }, 200)
+		}
+	}
+
 	if (mode === 'direct') {
+		// No person has read this exact text. The mandate rules and the hard floors (first contact,
+		// price) apply on top of the agent's send setting, and can only tighten it. Skipped when a
+		// Draft send was already released above, so one decision writes one record.
+		if (!rulesCleared) {
+			const ruled = await decideSendByRules(db, {
+				workspaceId,
+				agentId: actorId,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				kind: 'email',
+				mode: 'always_allow',
+				facts: await emailAudienceFacts(db, workspaceId, [
+					...email.to.map((r) => r.address),
+					...(email.cc ?? []).map((r) => r.address),
+				]),
+				text: `${email.subject}\n${email.body}`,
+				viaDraft: objectDraft !== null,
+				objectId: objectDraft?.id ?? null,
+				...(objectDraft
+					? {
+							check: {
+								objectId: objectDraft.id,
+								contentHash: objectDraft.hash,
+								authorActorId: objectDraft.authorActorId,
+							},
+						}
+					: {}),
+			})
+			if (ruled.decision === 'denied') {
+				const f = fail(403, 'FORBIDDEN', `Not sent. ${ruled.message}`)
+				return c.json(f.body, f.status)
+			}
+			if (ruled.decision === 'needs_approval') {
+				// A Check then do hold already names its own way out (the checker's tool, or a yes in
+				// the chat); the Draft howto would only point a Full-level send at a person's card.
+				const f = fail(
+					403,
+					'FORBIDDEN',
+					`Not sent. ${ruled.message}`,
+					ruled.gate?.outcome === 'check' ? undefined : SEND_APPROVAL_HOWTO,
+				)
+				return c.json(f.body, f.status)
+			}
+			allowedHold = ruled.hold
+		}
 		// A draft that already went is not sent again, and neither is the same text within a day:
 		// an agent that retries after a timeout must not send the same email twice.
 		if (objectDraft && (await hasDelivered(db, workspaceId, objectDraft.id))) {
@@ -818,7 +658,29 @@ app.openapi(sendRoute, async (c) => {
 			)
 			return c.json(f.body, f.status)
 		}
-		// Released on Always allow with no approval: log it on the draft.
+		// A row allowed this draft with no person's yes (Do and tell, or Check then do whose check
+		// passed): it waits for the undo window and the sweep sends it through the email sender.
+		// Nothing is claimed or logged as sent yet, because nothing has gone.
+		if (objectDraft && allowedHold) {
+			const held = await holdAllowedSend(db, {
+				workspaceId,
+				agentId: actorId,
+				kind: 'email',
+				hold: allowedHold,
+				objectType: objectDraft.type,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				integrationId,
+			})
+			return c.json(
+				{
+					held: true,
+					message: heldSendMessage(),
+					release_at: held.releaseAt.toISOString(),
+				},
+				200,
+			)
+		}
+		// Released on Full with no approval: log it on the draft.
 		if (objectDraft) {
 			await recordAutoSent(db, {
 				workspaceId,
@@ -1055,7 +917,8 @@ app.openapi(saveAttachmentRoute, async (c) => {
 		return c.json(f.body, f.status)
 	}
 	// Reading one attachment is a read of the mailbox, so "Read" is enough.
-	const access = (await resolveAgentAccess(db, workspaceId, credential.id, actorId)) ?? 'none'
+	const access =
+		(await resolveEffectiveLevel(db, workspaceId, credential.id, actorId, SAVE_TOOL_NAME)) ?? 'none'
 	if (!canRead(access)) {
 		const f = fail(
 			403,
@@ -1159,6 +1022,7 @@ app.openapi(saveAttachmentRoute, async (c) => {
 const SEARCH_TOOL_NAME = 'gmail_search_mail'
 const READ_THREAD_TOOL_NAME = 'gmail_read_thread'
 const LABEL_TOOL_NAME = 'gmail_change_labels'
+const ARCHIVE_TOOL_NAME = 'gmail_archive_threads'
 
 const errorResponses = {
 	400: { description: 'Invalid', content: { 'application/json': { schema: errorSchema } } },
@@ -1189,7 +1053,7 @@ function mailFailureFor(err: GmailMailError): Fail {
  * A Gmail access token for the caller, or the failure to answer with. `need` is the access the
  * tool asks for: reading is a read of the mailbox, archiving or labelling is a write.
  */
-async function gmailTokenFor(
+export async function gmailTokenFor(
 	db: Database,
 	input: {
 		workspaceId: string
@@ -1198,7 +1062,7 @@ async function gmailTokenFor(
 		toolName: string
 		need: 'read' | 'write'
 	},
-): Promise<{ accessToken: string } | { failure: Fail }> {
+): Promise<{ accessToken: string; integrationId: string } | { failure: Fail }> {
 	const { workspaceId, actorId, account, toolName, need } = input
 	let credential: Awaited<ReturnType<typeof readGmailCredential>>
 	try {
@@ -1224,7 +1088,8 @@ async function gmailTokenFor(
 			),
 		}
 	}
-	const access = (await resolveAgentAccess(db, workspaceId, credential.id, actorId)) ?? 'none'
+	const access =
+		(await resolveEffectiveLevel(db, workspaceId, credential.id, actorId, toolName)) ?? 'none'
 	if (need === 'read' ? !canRead(access) : !canWrite(access)) {
 		return {
 			failure: fail(
@@ -1240,7 +1105,7 @@ async function gmailTokenFor(
 			credential.id,
 			getProvider('gmail'),
 		)
-		return { accessToken }
+		return { accessToken, integrationId: credential.id }
 	} catch (err) {
 		if (err instanceof IntegrationAuthRevokedError) {
 			return {
@@ -1469,6 +1334,201 @@ app.openapi(changeLabelsRoute, async (c) => {
 	} catch (err) {
 		if (!(err instanceof GmailMailError)) throw err
 		logger.warn('Gmail label change failed', { workspaceId, code: err.code })
+		const f = mailFailureFor(err)
+		return c.json(f.body, f.status)
+	}
+})
+
+const endStateBodySchema = z.object({
+	account: z.string().trim().min(3).max(320),
+	target: z.number().int().min(0).max(100_000).default(0),
+})
+
+const endStateRoute = createRoute({
+	method: 'post',
+	path: '/end-state',
+	'x-viewer-policy': 'writer',
+	tags: ['integrations'],
+	summary: 'Register the inbox count this chat was asked to reach',
+	description:
+		'Stores, on the chat the call comes from, one check: the inbox of one Gmail account holds at most `target` threads (0 for inbox zero). At the end of each turn in that chat the platform reads the real count and sends the turn back while it is above the target. One check per chat; a new one replaces the old. Needs "Read" access to Gmail and a chat session.',
+	request: {
+		headers: workspaceIdHeader,
+		body: { content: { 'application/json': { schema: endStateBodySchema } }, required: true },
+	},
+	responses: {
+		200: {
+			description: 'Registered',
+			content: {
+				'application/json': {
+					schema: z.object({
+						account: z.string(),
+						target: z.number().int(),
+						current_count: z.number().int(),
+						reached: z.boolean(),
+					}),
+				},
+			},
+		},
+		...errorResponses,
+	},
+})
+
+app.openapi(endStateRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const input = c.req.valid('json')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+
+	// The check lives on a chat, so the call has to come from a session in one.
+	const chat = await resolveCallerChat(db, c.req.header('x-maskin-session-id'), {
+		workspaceId,
+		actorId,
+	})
+	if (!chat) {
+		const f = fail(
+			400,
+			'BAD_REQUEST',
+			'An end state is registered from inside a chat, and this call did not come from one.',
+		)
+		return c.json(f.body, f.status)
+	}
+
+	// Registering reads the inbox once, as the agent, through the same gate as the search tool.
+	// That proves the account is one it may read before a check is stored that it could not meet,
+	// and it tells the agent where the count stands.
+	const auth = await gmailTokenFor(db, {
+		workspaceId,
+		actorId,
+		account: input.account,
+		toolName: SEARCH_TOOL_NAME,
+		need: 'read',
+	})
+	if ('failure' in auth) return c.json(auth.failure.body, auth.failure.status)
+
+	let count: number
+	try {
+		count = await inboxThreadCount(auth.accessToken)
+	} catch (err) {
+		if (!(err instanceof GmailMailError)) throw err
+		logger.warn('Gmail inbox count failed', { workspaceId, code: err.code })
+		const f = mailFailureFor(err)
+		return c.json(f.body, f.status)
+	}
+
+	const check: EndStateCheck = {
+		kind: GMAIL_INBOX_COUNT,
+		account: input.account,
+		target: input.target,
+		registered_at: new Date().toISOString(),
+	}
+	await db
+		.update(conversations)
+		.set({ endStateCheck: check })
+		.where(
+			and(eq(conversations.id, chat.conversationId), eq(conversations.workspaceId, workspaceId)),
+		)
+
+	return c.json(
+		{
+			account: input.account,
+			target: input.target,
+			current_count: count,
+			reached: count <= input.target,
+		},
+		200,
+	)
+})
+
+const archiveThreadsBodySchema = z.object({
+	account: accountSchema,
+	q: z.string().trim().min(1).max(500),
+	max_threads: z.number().int().min(1).max(GMAIL_ARCHIVE_MAX_PER_CALL).optional(),
+})
+
+const archiveThreadsRoute = createRoute({
+	method: 'post',
+	path: '/archive-threads',
+	'x-viewer-policy': 'writer',
+	tags: ['integrations'],
+	summary: 'Archive every inbox thread a Gmail search matches, through the normal Gmail API',
+	description: `Takes up to ${GMAIL_ARCHIVE_MAX_PER_CALL} inbox threads that match a Gmail search out of the inbox, in one call. Archive only: INBOX is removed and nothing else changes (no trash, spam, send, draft, no marking read). A search that names trash, spam, sent, drafts or chat is refused. Returns the archived thread ids, whether more threads match, and how many threads are left in the inbox. Needs "Read & write" access to Gmail. Use it only when the mailbox owner asked for the tidy-up.`,
+	request: {
+		headers: workspaceIdHeader,
+		body: { content: { 'application/json': { schema: archiveThreadsBodySchema } }, required: true },
+	},
+	responses: {
+		200: {
+			description: 'Archived',
+			content: {
+				'application/json': {
+					schema: z.object({
+						archived_count: z.number().int(),
+						thread_ids: z.array(z.string()),
+						failed: z.array(z.object({ thread_id: z.string(), reason: z.string() })),
+						more_matching: z.boolean(),
+						inbox_threads_remaining: z.number().int().nullable(),
+					}),
+				},
+			},
+		},
+		...errorResponses,
+	},
+})
+
+app.openapi(archiveThreadsRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const input = c.req.valid('json')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+
+	const auth = await gmailTokenFor(db, {
+		workspaceId,
+		actorId,
+		account: input.account,
+		toolName: ARCHIVE_TOOL_NAME,
+		need: 'write',
+	})
+	if ('failure' in auth) return c.json(auth.failure.body, auth.failure.status)
+
+	try {
+		const result = await archiveThreads(auth.accessToken, {
+			query: input.q,
+			maxThreads: input.max_threads,
+		})
+		// One audit row per call, with the ids, so the change can be read back and undone
+		// (add INBOX back with gmail_change_labels). Mail was already changed: a failed log
+		// write must not turn the answer into an error.
+		if (result.archived_count > 0) {
+			try {
+				await recordEvent(db, {
+					workspaceId,
+					actorId,
+					action: 'updated',
+					entityType: 'integration',
+					entityId: auth.integrationId,
+					data: {
+						provider: 'gmail',
+						gmail_action: 'archived_threads',
+						query: input.q.slice(0, 300),
+						archived_count: result.archived_count,
+						thread_ids: result.thread_ids,
+						failed_count: result.failed.length,
+					},
+				})
+			} catch (logErr) {
+				logger.warn('Gmail archive audit event failed', {
+					workspaceId,
+					error: logErr instanceof Error ? logErr.message : String(logErr),
+				})
+			}
+		}
+		return c.json(result, 200)
+	} catch (err) {
+		if (!(err instanceof GmailMailError)) throw err
+		logger.warn('Gmail bulk archive failed', { workspaceId, code: err.code })
 		const f = mailFailureFor(err)
 		return c.json(f.body, f.status)
 	}

@@ -192,6 +192,9 @@ jobs:
       - name: OAuth client registration script tests
         run: node --test scripts/register-oauth-client.test.mjs
 
+      - name: App Review submit script tests
+        run: node --test .github/scripts/asc-submit-review.test.mjs
+
   integration-tests:
     # lint-typecheck is a gate here and on unit-tests and verify-e2e: when it fails they are
     # skipped, so a red lint run reports in about a minute instead of 16 to 22. Their required
@@ -434,11 +437,13 @@ jobs:
     runs-on: ubuntu-24.04
     # Pinned: ubuntu-latest moved to 26.04, which Playwright cannot install chromium on
     # ("does not support chromium on ubuntu26.04-x64"). Unpin once Playwright supports it.
-    # A healthy shard finishes in ~6 minutes. Without a cap, one wedged shard
+    # A healthy shard now takes 10 to 14 minutes (16 Dec runs: 9 to 14), and runner variance
+    # adds a few more, so 15 cancelled shard 3 on main and on PR runs with no failing test.
+    # 25 leaves room for that. Without a cap, one wedged shard
     # (a spec waiting on something that can never happen — see the SSE /
     # networkidle note in the a11y specs) runs to GitHub's 6-hour default and
     # holds the PR open with no signal.
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

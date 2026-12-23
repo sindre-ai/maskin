@@ -191,10 +191,13 @@ public struct FileSummary: Identifiable, Sendable, Equatable {
 	public var sizeBytes: Int
 	public var updatedAt: Date?
 	public var tags: [String]
+	/// The agent or person who made the file (`createdBy`); nil when the list did not say.
+	public var createdBy: String?
+	public var createdAt: Date?
 
 	public init(
 		id: String, name: String, description: String? = nil, mimeType: String, sizeBytes: Int,
-		updatedAt: Date? = nil, tags: [String] = []
+		updatedAt: Date? = nil, tags: [String] = [], createdBy: String? = nil, createdAt: Date? = nil
 	) {
 		self.id = id
 		self.name = name
@@ -203,6 +206,8 @@ public struct FileSummary: Identifiable, Sendable, Equatable {
 		self.sizeBytes = sizeBytes
 		self.updatedAt = updatedAt
 		self.tags = tags
+		self.createdBy = createdBy
+		self.createdAt = createdAt
 	}
 
 	public var kind: FileContentKind { .classify(mimeType: mimeType, name: name) }
@@ -247,9 +252,29 @@ public struct FileTagChange: Sendable, Equatable {
 	}
 }
 
+/// What a file card says about its file above the title: who made it, what it is attached to and
+/// how old it is. A file has no driver of its own, so "driver" is the file's creator.
+public struct FileProperties: Sendable, Equatable {
+	/// The id of the agent or person who made the file.
+	public var creatorID: String?
+	/// When the file was made (its last change when the list gave no creation date).
+	public var createdAt: Date?
+	/// The title of the object the file is attached to; nil when it is attached to nothing.
+	public var attachedTitle: String?
+
+	public init(creatorID: String? = nil, createdAt: Date? = nil, attachedTitle: String? = nil) {
+		self.creatorID = creatorID
+		self.createdAt = createdAt
+		self.attachedTitle = attachedTitle
+	}
+}
+
 public protocol FilesRemote: Sendable {
 	/// `GET /api/files/{id}`: metadata and bytes (inline, utf8 or base64) in one response.
 	func file(id: String) async throws -> FileDetail
+	/// `GET /api/relationships?target_id=&type=attached`: the title of the object a file is attached
+	/// to (the oldest such link), or nil when it is attached to nothing or cannot be told.
+	func attachedObjectTitle(ofFile id: String) async throws -> String?
 	/// `GET /api/files`: newest first, optionally filtered by name.
 	func list(query: String, limit: Int, offset: Int) async throws -> [FileSummary]
 	/// `GET /api/files?kind=briefing`: the pages written to be read in For you, newest first.
@@ -279,6 +304,8 @@ public protocol FilesRemote: Sendable {
 }
 
 extension FilesRemote {
+	public func attachedObjectTitle(ofFile id: String) async throws -> String? { nil }
+
 	public func list(query: String, limit: Int, offset: Int) async throws -> [FileSummary] {
 		throw FileError("Browsing files isn't available here.")
 	}

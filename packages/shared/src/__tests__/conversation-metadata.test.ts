@@ -33,6 +33,18 @@ describe('stripServerOwnedMetadata', () => {
 		expect(stripped).toEqual({ mentions: [SESSION_ID] })
 	})
 
+	it('removes link_previews for a person and for an agent, so nobody can forge a preview', () => {
+		const forged = {
+			mentions: [SESSION_ID],
+			link_previews: [{ url: 'https://example.com', status: 'ready', title: 'Fake' }],
+		}
+
+		expect(stripServerOwnedMetadata(forged)).toEqual({ mentions: [SESSION_ID] })
+		expect(stripServerOwnedMetadata(forged, { callerType: 'agent' })).toEqual({
+			mentions: [SESSION_ID],
+		})
+	})
+
 	it('removes card_resolved so a client cannot mark a card as answered by someone else', () => {
 		const stripped = stripServerOwnedMetadata({
 			mentions: [SESSION_ID],
@@ -274,11 +286,11 @@ describe('sessionIntegrationAccessCardSchema', () => {
 
 	it('says what is asked for and where else it can be set, for readers that are not the chat UI', () => {
 		const text = formatIntegrationAccessRequestAsMarkdown('Slack', 'read_write', 'To post.')
-		expect(text).toContain('read and write access')
+		expect(text).toContain('Full access')
 		expect(text).toContain('**Slack**')
 		expect(text).toContain('To post.')
 		expect(text).toContain('Settings → Integrations')
-		expect(formatIntegrationAccessRequestAsMarkdown('Slack', 'read')).toContain('read access')
+		expect(formatIntegrationAccessRequestAsMarkdown('Slack', 'read')).toContain('Read access')
 	})
 })
 
@@ -296,6 +308,7 @@ const BACKEND_OWNED_KEYS = [
 	'integration_access_request',
 	'mcp_server_request',
 	'computer_request',
+	'integration_owner_request',
 	'helper_return',
 	'delivery',
 	'suggested_steps',
@@ -305,7 +318,7 @@ const BACKEND_OWNED_KEYS = [
 ]
 
 // Keys an agent writes through the post tool: kept for an agent caller, dropped for anyone else.
-const AGENT_WRITTEN_KEYS = ['plan', 'proposed_edit']
+const AGENT_WRITTEN_KEYS = ['plan', 'proposed_edit', 'sources']
 
 // Keys the schema comments mark "Client-supplied", or that a client sets by design.
 const CLIENT_SUPPLIED_KEYS = [

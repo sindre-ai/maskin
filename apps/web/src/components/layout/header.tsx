@@ -353,8 +353,8 @@ export function Header() {
 				// Standard screens (design): from md the title scrolls away with the page, so the header
 				// takes no height and keeps only the buttons, floating over the content with no
 				// background. Only the buttons take clicks; the rest of the strip lets them through.
-				// hideBar: the page owns its whole top edge from md, so nothing draws here.
-				hideBar && 'md:hidden',
+				// hideBar: the page owns its whole top edge, so nothing draws here at any width.
+				hideBar && 'hidden',
 				scrollsAway && 'md:justify-end md:pt-6 md:pb-0',
 				gutter === 'wide' ? 'lg:px-12' : 'lg:px-7',
 			)}

@@ -10,7 +10,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq } from 'drizzle-orm'
 import { trackDesktopFileMoved } from '../lib/analytics/file-events'
-import { resolveDesktopAgent } from '../lib/desktop-access'
+import { resolveDesktopAgent, resolveDesktopAgentForAdmin } from '../lib/desktop-access'
 import { buildRefreshHelperCommands } from '../lib/desktop-helper'
 import {
 	FETCH_FREE_HEADROOM_BYTES,
@@ -43,6 +43,7 @@ import { insertStoredFile, recordFileCreated } from '../lib/stored-file'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import { DESKTOP_STREAM_PATH } from '../services/desktop-relay'
 import {
+	DesktopUnavailableError,
 	type WorkspaceDesktopService,
 	createWorkspaceDesktopService,
 } from '../services/workspace-desktop'
@@ -166,6 +167,42 @@ const deleteRoute = createRoute({
 	},
 })
 
+const recreateRoute = createRoute({
+	method: 'post',
+	path: '/recreate',
+	'x-viewer-policy': 'writer',
+	tags: ['Desktop'],
+	summary: "Delete an agent's computer and start a fresh one (workspace admins only)",
+	description:
+		"For a computer that is stuck. Deletes the agent's computer and starts a new one, so everything on it is lost: saved logins, open pages and files that were not saved to the workspace. Only a workspace owner or admin may call it, on any agent in the workspace, an agent with that role included. If the old computer cannot be deleted nothing changes and the answer says so.",
+	request: { headers: workspaceIdHeader, query: z.object({ agent_id: z.string().uuid() }) },
+	responses: {
+		200: {
+			description: 'A fresh computer is running',
+			content: {
+				'application/json': {
+					schema: z.object({
+						agent_id: z.string().uuid(),
+						removed: z
+							.boolean()
+							.openapi({ description: 'False when the agent had no computer to delete' }),
+						created: z.literal(true),
+					}),
+				},
+			},
+		},
+		...accessResponses,
+		502: {
+			description: 'The old computer could not be reached or deleted, so nothing was changed',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		503: {
+			description: 'The old computer was deleted but a new one could not start',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
 function serviceFor(c: { get: (k: 'desktopService' | 'db') => unknown }): WorkspaceDesktopService {
 	return (
 		(c.get('desktopService') as WorkspaceDesktopService | undefined) ??
@@ -229,6 +266,9 @@ app.openapi(connectRoute, async (c) => {
 	try {
 		located = await serviceFor(c).ensure(workspaceId, agentId)
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop ensure failed', { workspaceId, agentId, error: String(err) })
 		located = null
 	}
@@ -297,6 +337,86 @@ app.openapi(deleteRoute, async (c) => {
 		}).catch((err) => logger.warn('desktop deleted event failed', { error: String(err) }))
 	}
 	return c.json({ removed }, 200)
+})
+
+app.openapi(recreateRoute, async (c) => {
+	// Fail closed: no role on the context (no workspace header) is not an admin.
+	const role = c.get('workspaceRole')
+	if (role !== 'owner' && role !== 'admin') {
+		// Same cast as the access-error branch below: the handler's return union must match one declared type.
+		return c.json(
+			createApiError(
+				'FORBIDDEN',
+				'Only a workspace owner or admin can recreate a computer. Ask one to do it, or to change your role.',
+			),
+			403,
+		) as never
+	}
+	const workspaceId = (c.req.header('x-workspace-id') ?? '').toLowerCase()
+	const actorId = c.get('actorId')
+	const access = await resolveDesktopAgentForAdmin(c.get('db') as Database, {
+		workspaceId,
+		requestedAgentId: c.req.query('agent_id'),
+	})
+	if (!access.ok) {
+		const code = access.status === 400 ? 'BAD_REQUEST' : 'NOT_FOUND'
+		// A union status does not match one declared response type, same cast as gate() callers.
+		return c.json(createApiError(code, access.message), access.status) as never
+	}
+	const { agentId } = access
+	const service = serviceFor(c)
+
+	let removed: boolean
+	let located: Awaited<ReturnType<WorkspaceDesktopService['ensure']>>
+	try {
+		removed = await service.remove(workspaceId, agentId)
+		located = await service.ensure(workspaceId, agentId)
+	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
+		logger.error('desktop recreate failed', { workspaceId, agentId, error: String(err) })
+		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
+	}
+	if (located && !located.created) {
+		// ensure only reports `created` when no computer was found, so the old one is still there.
+		return c.json(
+			createApiError(
+				'INTERNAL_ERROR',
+				'The old computer could not be deleted. Nothing was changed.',
+			),
+			502,
+		)
+	}
+	const db = c.get('db')
+	if (removed) {
+		await recordEvent(db, {
+			workspaceId,
+			actorId,
+			action: 'deleted',
+			entityType: 'workspace_desktop',
+			entityId: workspaceId,
+			data: { agent_id: agentId, reason: 'recreate' },
+		}).catch((err) => logger.warn('desktop deleted event failed', { error: String(err) }))
+	}
+	if (!located) {
+		return c.json(
+			createApiError(
+				'INTERNAL_ERROR',
+				'The old computer was deleted but a new one could not start. The next desktop call from the agent starts one, or run this again.',
+			),
+			503,
+		)
+	}
+	await recordEvent(db, {
+		workspaceId,
+		actorId,
+		action: 'created',
+		entityType: 'workspace_desktop',
+		entityId: workspaceId,
+		data: { agent_id: agentId, agent_server_id: located.server.id, reason: 'recreate' },
+	}).catch((err) => logger.warn('desktop created event failed', { error: String(err) }))
+	return c.json({ agent_id: agentId, removed, created: true as const }, 200)
 })
 
 // Agent control. Same flag + access boundary as /connect: agents call these
@@ -380,11 +500,33 @@ const execRoute = createRoute({
 type ControlAction = 'screenshot' | 'input' | 'exec'
 
 // What an agent is told when a saved password was not typed. Fixed text: the computer's own
-// reply is never passed on, because it can sit next to the secret.
+// reply is never passed on, because it can sit next to the secret. The computer sends a
+// one-word reason that names the failing check; anything outside this list falls back to the
+// general message, so a compromised computer cannot put words in this text.
 const NOT_A_PASSWORD_FIELD_MESSAGE =
 	'The saved password was not typed: the focused field is not a password field, or the page could not confirm it. Nothing was typed.'
 const NOT_A_PASSWORD_FIELD_HINT =
 	'Click the password field, take a screenshot to see it has focus, then send the reference again. If the page shows the password as plain text, switch it back to hidden first.'
+const NOT_A_PASSWORD_REASONS: Record<string, string> = {
+	no_debugging_port:
+		'The saved password was not typed: the browser did not answer the check the computer makes right before typing, so it could not confirm the field. Nothing was typed. The browser must run with its debugging port open, which needs one restart after desktop_apply_settings.',
+	no_page:
+		'The saved password was not typed: no browser page had focus when the computer checked. Nothing was typed. Click the page, click the password field, then send the reference again. On some login pages a click leaves focus on the page body, so press Tab until the field takes focus.',
+	several_pages:
+		'The saved password was not typed: more than one browser page on screen showed a focused password field when the computer checked, so it could not tell which one to type into. Nothing was typed. Close or park the other windows or tabs, bring the login page to the front, then send the reference again.',
+	frame:
+		'The saved password was not typed: the focused field sits inside a frame from another site, which the computer cannot check. Nothing was typed. Open the login page directly instead of inside another page, then send the reference again.',
+	unreadable:
+		'The saved password was not typed: the computer could not read the page it had focus on. Nothing was typed. Reload the login page, click the password field, then send the reference again.',
+	not_visible:
+		'The saved password was not typed: the page with a focused password field is not the page on screen, so the computer would not type into it. Nothing was typed. Switch to that browser window or tab, click the password field, then send the reference again.',
+	not_password:
+		'The saved password was not typed: the focused field is not a password field. Nothing was typed. A field counts when it is an input of type password, or the page declares it as a password field by the web standard (autocomplete current-password or new-password). On some login pages a click on the password box leaves focus on the page body, so press Tab until the field takes focus, then send the reference again.',
+}
+
+function notAPasswordMessage(reason: string | undefined): string {
+	return NOT_A_PASSWORD_REASONS[reason ?? ''] ?? NOT_A_PASSWORD_FIELD_MESSAGE
+}
 const OLD_COMPUTER_MESSAGE =
 	'This computer is an older version that cannot check which field has focus, so the saved password was not typed. Nothing was typed. Run desktop_apply_settings to bring this computer up to date without losing its saved logins, then send the reference again. If that says chromium_restart_needed, the browser has to be restarted once first, which closes its open pages.'
 
@@ -464,6 +606,9 @@ async function forwardControl(c: Ctx, action: ControlAction, body: unknown) {
 	try {
 		result = await serviceFor(c).control(workspaceId, agentId, action, forwarded)
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop control failed', { workspaceId, agentId, action, error: String(err) })
 		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
 	}
@@ -511,12 +656,13 @@ async function forwardControl(c: Ctx, action: ControlAction, body: unknown) {
 			agentId,
 			status: result.status,
 		})
-		const refusal = (result.body as { error?: string; message?: string } | null) ?? {}
+		const refusal =
+			(result.body as { error?: string; message?: string; reason?: string } | null) ?? {}
 		if (result.status === 409 && refusal.error === 'not_a_password_field') {
 			return c.json(
 				createApiError(
 					'CONFLICT',
-					NOT_A_PASSWORD_FIELD_MESSAGE,
+					notAPasswordMessage(refusal.reason),
 					undefined,
 					NOT_A_PASSWORD_FIELD_HINT,
 				),
@@ -681,6 +827,10 @@ async function putFile(c: Ctx, input: { fileId: string; folder: string }) {
 			timeout_s: 120,
 		})
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			reportFileMoved(gated, 'to_computer', 'unreachable', file.sizeBytes)
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop put-file failed', { workspaceId, agentId, error: String(err) })
 		reportFileMoved(gated, 'to_computer', 'unreachable', file.sizeBytes)
 		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
@@ -901,6 +1051,9 @@ async function runSettingsCommand(
 			timeout_s: SETTINGS_COMMAND_TIMEOUT_S,
 		})
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error(`desktop ${what} failed`, { ...scope, error: String(err) })
 		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
 	}
@@ -1202,7 +1355,7 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 	const failed = async (
 		outcome: string,
 		size: number | null,
-		status: 500 | 502,
+		status: 500 | 502 | 503,
 		message: string,
 	) => {
 		await discard()
@@ -1218,6 +1371,9 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 			timeout_s: 120,
 		})
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return failed('unreachable', null, 503, err.message)
+		}
 		logger.error('desktop save-file failed', { workspaceId, agentId, error: String(err) })
 		return failed('unreachable', null, 502, 'Desktop could not be reached')
 	}
@@ -1525,6 +1681,9 @@ async function exposePort(c: Ctx, input: { sessionId: string; guestPort: number 
 	try {
 		located = await service.ensure(workspaceId, agentId, { preferServerId: session.agentServerId })
 	} catch (err) {
+		if (err instanceof DesktopUnavailableError) {
+			return c.json(createApiError('INTERNAL_ERROR', err.message), 503)
+		}
 		logger.error('desktop ensure failed', { workspaceId, agentId, error: String(err) })
 		located = null
 	}

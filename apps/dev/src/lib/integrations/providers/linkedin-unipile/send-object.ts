@@ -1,7 +1,7 @@
 import { files, objects } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { findCurrentApproval, withDeliveryState } from '../../../object-delivery'
-import { buildObjectPreview } from '../../../object-preview'
+import { buildApprovalPreview, buildObjectPreview } from '../../../object-preview'
 import { type SendClosure, recordSendOutcome } from '../../../send-closure'
 import { recordAutoSent } from '../../../send-gate'
 import { loadApprovedAttachment, loadAttachment } from './attachment'
@@ -55,8 +55,8 @@ export async function sendApprovedLinkedInObject(
 		object_id: string
 		thread_id?: string
 		/**
-		 * True (the default) for an agent set to ask first: nothing goes out until a person approved
-		 * this exact text. False for an agent set to always allow, which may pass a draft to have the
+		 * True (the default) for an agent on Draft: nothing goes out until a person approved
+		 * this exact text. False for an agent on Full, which may pass a draft to have the
 		 * send recorded on it; then the other checks still hold.
 		 */
 		requireApproval?: boolean
@@ -140,9 +140,6 @@ export async function sendApprovedLinkedInObject(
 		object.id,
 		preview.content_hash,
 	)
-	if (!approval && requireApproval) {
-		throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
-	}
 
 	const filed = (object.metadata ?? {}) as Record<string, unknown>
 	// An InMail always opens a new chat, so a conversation on the object or the call is ignored.
@@ -155,8 +152,23 @@ export async function sendApprovedLinkedInObject(
 		)
 	}
 
-	// Released on Always allow with no approval: log it on the draft.
+	// No person's yes: the rules answer first. On Draft a Check then do row is the owner's standing
+	// approval, so a passing result releases it without a person; the callback returns true then. On
+	// Full it lets the send through, and a row or floor that holds it throws.
 	if (!approval) {
+		const released = await ctx.beforeAutoRelease?.(
+			{
+				objectId: object.id,
+				kind: preview.kind,
+				text: preview.body,
+				contentHash: preview.content_hash,
+				authorActorId: object.createdBy,
+			},
+			requireApproval ? 'ask_first' : 'always_allow',
+		)
+		if (requireApproval && !released) {
+			throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
+		}
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
@@ -240,7 +252,7 @@ export async function sendApprovedLinkedInObject(
 
 /**
  * The file a draft carries. With a person's approval the file must be unchanged since it
- * (an approval covers the file id, not what the file holds). An agent set to always allow has
+ * (an approval covers the file id, not what the file holds). An agent on Full has
  * no approval to protect, so the file is read as it is now, with the same type and size checks.
  */
 function loadDraftAttachment(
@@ -284,7 +296,7 @@ async function loadApprovedDraft(
 	if (!object) {
 		throw new LinkedInIntegrationError('INVALID_INPUT', 'That object does not exist here.')
 	}
-	const preview = buildObjectPreview(object)
+	const preview = await buildApprovalPreview(ctx.db, object)
 	if (preview?.kind !== want.kind) {
 		throw new LinkedInIntegrationError('INVALID_INPUT', want.notIt)
 	}
@@ -308,11 +320,23 @@ async function loadApprovedDraft(
 		object.id,
 		preview.content_hash,
 	)
-	if (!approval && requireApproval) {
-		throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
-	}
-	// Released on Always allow with no approval: log it on the draft.
+	// No person's yes: the rules answer first. On Draft a Check then do row is the owner's standing
+	// approval, so a passing result releases it without a person; the callback returns true then. On
+	// Full it lets the send through, and a row or floor that holds it throws.
 	if (!approval) {
+		const released = await ctx.beforeAutoRelease?.(
+			{
+				objectId: object.id,
+				kind: preview.kind,
+				text: preview.body,
+				contentHash: preview.content_hash,
+				authorActorId: object.createdBy,
+			},
+			requireApproval ? 'ask_first' : 'always_allow',
+		)
+		if (requireApproval && !released) {
+			throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
+		}
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
@@ -336,7 +360,7 @@ export async function sendApprovedLinkedInConnectionRequest(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { targetProviderId: string; approvalId?: string }) => void
 		beforeSend?: (targetProviderId: string) => Promise<void>
@@ -399,7 +423,7 @@ export async function publishApprovedLinkedInPost(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { approvalId?: string }) => void
 	},
@@ -462,7 +486,7 @@ export async function commentOnApprovedLinkedInPost(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { approvalId?: string }) => void
 	},
@@ -508,7 +532,7 @@ export async function replyToApprovedLinkedInComment(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { approvalId?: string }) => void
 	},
@@ -557,7 +581,7 @@ export async function editApprovedLinkedInPost(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { approvalId?: string }) => void
 	},

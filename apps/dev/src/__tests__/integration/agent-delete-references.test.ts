@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import {
 	actors,
+	checkEvalCases,
+	checkResults,
 	conversationPendingTurns,
 	conversations,
 	extensions,
@@ -119,6 +121,46 @@ describe('Agent delete — rows that name the agent', () => {
 		expect(await actorRows()).toHaveLength(0)
 		const [after] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
 		expect(after.createdBy).toBe(humanId)
+	})
+
+	it('deletes an agent that checked or wrote a draft, and keeps what others stored', async () => {
+		const other = await insertActor(db, { type: 'agent', name: 'Other' })
+		const base = {
+			workspaceId,
+			objectId: randomUUID(),
+			contentHash: 'h',
+			kind: 'email',
+			checks: [],
+		}
+		await db.insert(checkResults).values([
+			{ ...base, checkerActorId: agentId, authorActorId: other.id, verdict: 'pass' },
+			{ ...base, checkerActorId: other.id, authorActorId: agentId, verdict: 'pass' },
+		])
+		await db.insert(checkEvalCases).values({
+			workspaceId,
+			kind: 'email',
+			objectId: randomUUID(),
+			source: 'ask_card',
+			personVerdict: 'as_is',
+			answeredBy: agentId,
+		})
+
+		const res = await deleteAgent()
+
+		expect(res.status).toBe(200)
+		const results = await db
+			.select()
+			.from(checkResults)
+			.where(eq(checkResults.workspaceId, workspaceId))
+		expect(results).toHaveLength(1)
+		expect(results[0].checkerActorId).toBe(other.id)
+		expect(results[0].authorActorId).toBeNull()
+		const cases = await db
+			.select()
+			.from(checkEvalCases)
+			.where(eq(checkEvalCases.workspaceId, workspaceId))
+		expect(cases).toHaveLength(1)
+		expect(cases[0].answeredBy).toBeNull()
 	})
 
 	it('deletes an agent with a queued chat turn addressed to it', async () => {

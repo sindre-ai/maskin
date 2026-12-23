@@ -10,6 +10,17 @@ const sessionsState = vi.hoisted(() => ({
 const mockMutateAsync = vi.hoisted(() => vi.fn())
 const chatCaptureMock = vi.hoisted(() => vi.fn())
 
+vi.mock('@/components/chat/chat', async (importOriginal) =>
+	(await import('../../chat-test-seams')).withPlainComposer(
+		await importOriginal<typeof import('@/components/chat/chat')>(),
+	),
+)
+vi.mock('@/hooks/use-undo-send', async (importOriginal) =>
+	(await import('../../chat-test-seams')).withSendAtOnce(
+		await importOriginal<typeof import('@/hooks/use-undo-send')>(),
+	),
+)
+
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../../mocks/router')
 	return mockTanStackRouter()
@@ -103,9 +114,9 @@ describe('ThreadComposer — vault mode (the ! prefix)', () => {
 		mockMutateAsync.mockResolvedValue({})
 		const user = await pasteIntoThread()
 		await user.click(screen.getByRole('button', { name: 'Vault →' }))
-		await user.type(await screen.findByLabelText('Credential name'), 'Coolify')
+		await user.type(await screen.findByLabelText('Name'), 'Coolify')
 		await user.type(screen.getByLabelText('Service'), 'Coolify')
-		await user.click(screen.getByRole('button', { name: /Vault \+ continue chat/ }))
+		await user.click(screen.getByRole('button', { name: /Save and continue chat/ }))
 
 		await waitFor(() => expect(chatCaptureMock).toHaveBeenCalledTimes(1))
 		expect(chatCaptureMock).toHaveBeenCalledWith(
@@ -134,7 +145,7 @@ describe('ThreadComposer — vault mode (the ! prefix)', () => {
 
 		expect(screen.getByRole('button', { name: 'Vault →' })).toBeDisabled()
 		expect(
-			screen.getByText(/Messages still send\. Vaulting another secret waits until/),
+			screen.getByText(/Messages still send\. Saving another key waits until/),
 		).toBeInTheDocument()
 		expect(chatCaptureMock).not.toHaveBeenCalled()
 		expect(mockMutateAsync).not.toHaveBeenCalled()

@@ -10,8 +10,10 @@ import {
 } from '@maskin/shared'
 import { and, eq, ne } from 'drizzle-orm'
 import type { z } from 'zod'
+import { trackAgentOnboardingDone } from './analytics/agent-onboarding-events'
 import { trackSupportItemResolved } from './analytics/support-events'
 import { recordEvent } from './events/record-event'
+import { dropRowsForEditAfterRelease } from './held-sends/signals'
 import { logger } from './logger'
 import { insertNotificationsWithEvents } from './notifications'
 import {
@@ -209,6 +211,12 @@ export async function applyObjectUpdate(
 		provenance: { sessionId, entityKind: 'object' },
 	})
 
+	// A released send's text edited afterwards is one of the signals that drops its mandate row one
+	// tier (spec section 5b.2). Only an edit that changes what would be sent matters.
+	if (updateData.content !== undefined || body.metadata) {
+		await dropRowsForEditAfterRelease(tx, { before: current, after: row })
+	}
+
 	if (action === 'status_changed' && current.type === 'task') {
 		await trackSupportItemResolved(tx, {
 			workspaceId: current.workspaceId,
@@ -217,6 +225,13 @@ export async function applyObjectUpdate(
 			fromStatus: current.status,
 			toStatus: row.status,
 			resolvedAt: row.updatedAt ?? new Date(),
+		})
+		await trackAgentOnboardingDone(tx, {
+			workspaceId: current.workspaceId,
+			actorId,
+			task: { id, metadata: row.metadata },
+			fromStatus: current.status,
+			toStatus: row.status,
 		})
 	}
 

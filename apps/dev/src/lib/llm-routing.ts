@@ -3,6 +3,7 @@ import { sessions, workspaceAiUsage } from '@maskin/db/schema'
 import { PAID_PLANS, type PaidPlan, type SessionResultFailureReason } from '@maskin/shared'
 import { and, eq, gte, or, sql } from 'drizzle-orm'
 import { notifyPlanLimitReached } from '../services/plan-limit-email'
+import { type EuOnlyRefusalReason, trackEuOnlyCallRefused } from './analytics/eu-only-events'
 import { trackPlanLimitReached } from './analytics/plan-limit-events'
 import {
 	API_KEY_CREDIT_MARK_WINDOW_MS,
@@ -20,6 +21,15 @@ import {
 import { isClaudePlatformRefreshEnabled, readClaudeLaunchBufferMs } from './claude-oauth'
 import { type OAuthSlotKind, readSlots, resolveActiveSlot } from './claude-oauth-slots'
 import { isEnterprise } from './enterprise'
+import {
+	EU_ONLY_UNREADABLE_MESSAGE,
+	euOnlyConfigProblem,
+	euOnlyIncompleteMessage,
+	euOnlyProviderMessage,
+	euOnlyRegion,
+	isEuOnlyLlm,
+} from './eu-only-llm'
+import { FLAGS, isFlagEnabledForWorkspace } from './feature-flags'
 import { logger } from './logger'
 import {
 	type CatalogModel,
@@ -54,6 +64,8 @@ export const LLM_ROUTE_OAUTH = 'claude_oauth'
 export const LLM_ROUTE_API_KEY = 'workspace_api_key'
 export const LLM_ROUTE_AGENT = 'agent_api_key'
 export const LLM_ROUTE_MASKIN_PLAN = 'maskin_plan'
+/** EU-only model calls: Claude on AWS Bedrock through an EU inference profile. See eu-only-llm.ts. */
+export const LLM_ROUTE_BEDROCK_EU = 'bedrock_eu'
 
 export type LlmRoute =
 	| typeof LLM_ROUTE_CUSTOM
@@ -61,6 +73,7 @@ export type LlmRoute =
 	| typeof LLM_ROUTE_API_KEY
 	| typeof LLM_ROUTE_AGENT
 	| typeof LLM_ROUTE_MASKIN_PLAN
+	| typeof LLM_ROUTE_BEDROCK_EU
 
 /**
  * Workspaces on these plans are routed through Maskin's funded OR account.
@@ -599,7 +612,7 @@ const TRIAL_NOT_STARTED_RETRY_MS = 5 * 60_000
 
 /**
  * A workspace that signed up through the card step has not put a card down, so nothing runs
- * (bet "A card to start a 7-day trial", task T2). Surfaces as HTTP 402 with
+ * (bet "A card to start a trial", task T2). Surfaces as HTTP 402 with
  * `{ code: 'TRIAL_NOT_STARTED' }`, and the client offers "Add card".
  *
  * It extends PlanCapExceededError on purpose: every place that already treats a plan cap as the
@@ -611,7 +624,7 @@ export class TrialNotStartedError extends PlanCapExceededError {
 	constructor() {
 		super({ plan: 'trial', used: 0, cap: 0, periodEnd: Date.now() + TRIAL_NOT_STARTED_RETRY_MS })
 		this.name = 'TrialNotStartedError'
-		this.message = 'Your trial has not started. Add a card to begin your 7 days.'
+		this.message = 'Your trial has not started. Add a card to begin your 14 days.'
 	}
 }
 
@@ -725,6 +738,11 @@ export async function checkPlanCap(params: {
 	 * lookup on the session-dispatch path and let the two disagree.
 	 */
 	enterprise: boolean
+	/**
+	 * True when a person started this (a chat turn, a manual run, a request they made). Only then
+	 * may the plan-used-up mail go out; a background run refused again every hour never mails.
+	 */
+	personStarted?: boolean
 }): Promise<void> {
 	const billing = params.wsSettings.billing
 	const plan = (billing?.plan ?? 'trial') as MaskinPlan | 'enterprise'
@@ -747,14 +765,50 @@ export async function checkPlanCap(params: {
 		plan,
 		typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined,
 	)
-	const periodEndMs =
+	const explicitPeriodEndMs =
 		typeof billing?.period_end === 'number' ? billing.period_end * 1000 : undefined
 
 	const used = await getWorkspacePlanUsdCentsUsage(params.db, params.workspaceId, periodStartMs)
+
+	// The trial's 14 day clock: the clock and the 50 kr budget each stop the workspace, whichever
+	// ends first. Use the explicit period_end only (a trial with no end date has no clock, and the
+	// derived fallback is for a paid period, not a trial). A paid top-up keeps it running, the same
+	// carve-out the budget check makes: the clock is ours, the credits are the customer's.
+	if (
+		plan === 'trial' &&
+		billing?.trial_state === 'started' &&
+		explicitPeriodEndMs !== undefined &&
+		explicitPeriodEndMs <= Date.now()
+	) {
+		if (canUseCreditBalance(maskinPlan, billing)) return
+		void trackPlanLimitReached({
+			workspaceId: params.workspaceId,
+			plan: maskinPlan,
+			periodEnd: explicitPeriodEndMs,
+			usedCents: used,
+			capCents: cap,
+			readTokens: () => getWorkspacePlanTokenUsage(params.db, params.workspaceId, periodStartMs),
+		})
+		void notifyPlanLimitReached({
+			db: params.db,
+			workspaceId: params.workspaceId,
+			plan: maskinPlan,
+			periodEnd: explicitPeriodEndMs,
+		})
+		const ended = new PlanCapExceededError({
+			plan: maskinPlan,
+			used,
+			cap,
+			periodEnd: explicitPeriodEndMs,
+		})
+		ended.message = 'Your 14-day trial has ended. Pick a plan or buy a top-up to keep using Maskin.'
+		throw ended
+	}
+
 	if (used < cap) return
 	if (canUseCreditBalance(maskinPlan, billing)) return
 
-	const periodEnd = effectivePeriodEnd(periodStartMs, periodEndMs)
+	const periodEnd = effectivePeriodEnd(periodStartMs, explicitPeriodEndMs)
 	void trackPlanLimitReached({
 		workspaceId: params.workspaceId,
 		plan: maskinPlan,
@@ -768,6 +822,7 @@ export async function checkPlanCap(params: {
 		workspaceId: params.workspaceId,
 		plan: maskinPlan,
 		periodEnd,
+		personStarted: params.personStarted === true,
 	})
 	throw new PlanCapExceededError({
 		plan: maskinPlan,
@@ -784,8 +839,15 @@ export async function checkPlanCap(params: {
  *
  * Required: enabled=true + base_url + api_key + model. small_fast_model is
  * optional and falls back to model.
+ *
+ * `toolLoader` sends MCP tools to the model by name only (see
+ * FLAGS.CUSTOM_LLM_TOOL_LOADER). The caller reads the flag for the workspace;
+ * false leaves the env exactly as it was.
  */
-function buildCustomLlmEnv(custom: WorkspaceSettings['custom_llm']): Record<string, string> | null {
+function buildCustomLlmEnv(
+	custom: WorkspaceSettings['custom_llm'],
+	toolLoader = false,
+): Record<string, string> | null {
 	if (!custom?.enabled) return null
 	const baseUrl = custom.base_url?.trim()
 	const storedKey = custom.api_key?.trim()
@@ -795,7 +857,7 @@ function buildCustomLlmEnv(custom: WorkspaceSettings['custom_llm']): Record<stri
 	// this route never needs the encryption key. Throws SecretUnreadableError.
 	const apiKey = openSecret(storedKey, 'custom_llm.api_key').trim()
 	const smallModel = custom.small_fast_model?.trim() || model
-	return {
+	const env: Record<string, string> = {
 		ANTHROPIC_BASE_URL: baseUrl,
 		ANTHROPIC_AUTH_TOKEN: apiKey,
 		// Force-clear ANTHROPIC_API_KEY so Claude Code uses ANTHROPIC_AUTH_TOKEN's
@@ -805,6 +867,76 @@ function buildCustomLlmEnv(custom: WorkspaceSettings['custom_llm']): Record<stri
 		// assumes 200k for it (see withContextWindow).
 		ANTHROPIC_MODEL: withContextWindow(model),
 		ANTHROPIC_SMALL_FAST_MODEL: smallModel,
+	}
+	if (toolLoader) env.MASKIN_TOOL_LOADER = '1'
+	return env
+}
+
+/**
+ * The one route of an EU-only workspace: Claude Code in AWS Bedrock mode, pinned to EU inference
+ * profiles. Everything that could send a model call elsewhere is left out of the env: no
+ * ANTHROPIC_BASE_URL, no Anthropic key or token, no OAuth login. Throws, and never returns null,
+ * so the caller cannot fall through to another route.
+ */
+function buildEuOnlyRoute(
+	custom: NonNullable<WorkspaceSettings['custom_llm']>,
+	agent: AgentLlmConfig,
+): LlmRoutingResult {
+	// An agent on another model provider would run on a route that is not EU-only.
+	if (agent.provider && agent.provider !== 'anthropic') {
+		throw new LlmCredentialsUnavailableError(
+			`EU-only model calls are on, and this agent uses the '${agent.provider}' provider, which cannot run EU-only.`,
+			false,
+			{ humanMessage: euOnlyProviderMessage(agent.provider), euOnlyReason: 'provider' },
+		)
+	}
+	const problem = euOnlyConfigProblem(custom)
+	if (problem) {
+		throw new LlmCredentialsUnavailableError(
+			`EU-only model calls are on but ${problem}. No other route is tried.`,
+			false,
+			{ humanMessage: euOnlyIncompleteMessage(problem), euOnlyReason: 'incomplete_setting' },
+		)
+	}
+	let token: string
+	try {
+		token = openSecret(custom.api_key as string, 'custom_llm.api_key').trim()
+	} catch (err) {
+		if (err instanceof SecretUnreadableError) {
+			throw new LlmCredentialsUnavailableError(
+				`The saved ${err.field} for this workspace cannot be decrypted (the encryption key is missing or has changed). Enter the token again to replace it. EU-only is on, so no other route is tried.`,
+				false,
+				{
+					storedKeyUnreadable: true,
+					humanMessage: EU_ONLY_UNREADABLE_MESSAGE,
+					euOnlyReason: 'unreadable_token',
+				},
+			)
+		}
+		throw err
+	}
+	const model = (custom.model as string).trim()
+	const smallModel = custom.small_fast_model?.trim() || model
+	const envVars: Record<string, string> = {
+		CLAUDE_CODE_USE_BEDROCK: '1',
+		AWS_REGION: euOnlyRegion(custom),
+		AWS_BEARER_TOKEN_BEDROCK: token,
+		// Claude Code adds the geography prefix itself in eu-* regions; this makes it explicit.
+		ANTHROPIC_BEDROCK_REGION_PREFIX: 'eu',
+		ANTHROPIC_MODEL: model,
+		ANTHROPIC_SMALL_FAST_MODEL: smallModel,
+		// Subagents and aliases (opus, sonnet, haiku) resolve to the pinned EU profiles only.
+		ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+		ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+		ANTHROPIC_DEFAULT_HAIKU_MODEL: smallModel,
+		// No update checks, telemetry or error reports to Anthropic hosts.
+		CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+	}
+	return {
+		route: LLM_ROUTE_BEDROCK_EU,
+		envVars,
+		modelName: model,
+		modelSource: 'workspace',
 	}
 }
 
@@ -1046,6 +1178,8 @@ export async function resolveLlmRoute(params: {
 	agent: AgentLlmConfig
 	/** Workspace entitlement to BYO LLM credentials. Defaults false. */
 	enterprise: boolean
+	/** A person started the session; passed to checkPlanCap for the plan-used-up mail. */
+	personStarted?: boolean
 	/**
 	 * The model a resumed session started on. When it is still runnable on the
 	 * route that resolves, it wins over the agent's current setting, so editing
@@ -1092,6 +1226,23 @@ export async function resolveLlmRoute(params: {
 		pinned,
 		requested,
 	} = params
+	// EU-only is a closed mode, checked before every other route (the agent's own key included) and
+	// whatever the entitlement says: it can only be saved by an entitled workspace, and falling
+	// through to a Maskin-funded or Anthropic route would break the promise it makes.
+	if (isEuOnlyLlm(wsSettings)) {
+		try {
+			return buildEuOnlyRoute(
+				wsSettings.custom_llm as NonNullable<typeof wsSettings.custom_llm>,
+				agent,
+			)
+		} catch (err) {
+			if (err instanceof LlmCredentialsUnavailableError && err.euOnlyReason) {
+				trackEuOnlyCallRefused({ workspaceId, surface: 'agent_start', reason: err.euOnlyReason })
+			}
+			throw err
+		}
+	}
+
 	// The model the as-typed routes (agent key, workspace key) will send, and who chose it.
 	const typedModel = requested?.model || agent.model
 	const typedModelSource: ModelSource = requested?.model
@@ -1262,7 +1413,10 @@ export async function resolveLlmRoute(params: {
 		// not choose, on a different bill.
 		try {
 			// 3. Workspace custom_llm
-			const customEnv = buildCustomLlmEnv(wsSettings.custom_llm)
+			const customEnv = buildCustomLlmEnv(
+				wsSettings.custom_llm,
+				isFlagEnabledForWorkspace(workspaceId, FLAGS.CUSTOM_LLM_TOOL_LOADER),
+			)
 			if (customEnv) {
 				return {
 					route: LLM_ROUTE_CUSTOM,
@@ -1318,7 +1472,13 @@ export async function resolveLlmRoute(params: {
 		requested,
 	})
 	if (maskinPlan) {
-		await checkPlanCap({ db, workspaceId, wsSettings, enterprise })
+		await checkPlanCap({
+			db,
+			workspaceId,
+			wsSettings,
+			enterprise,
+			personStarted: params.personStarted,
+		})
 		return {
 			route: LLM_ROUTE_MASKIN_PLAN,
 			envVars: maskinPlan.env,
@@ -1404,6 +1564,12 @@ export class LlmCredentialsUnavailableError extends Error {
 	 */
 	readonly apiKeyOutOfCredit: boolean
 
+	/** A message that replaces the default one in toFailureReason. Set for EU-only failures. */
+	readonly humanMessageOverride: string | null
+
+	/** Set when EU-only model calls caused the failure: the reason category for the refusal event. */
+	readonly euOnlyReason: EuOnlyRefusalReason | null
+
 	constructor(
 		detail: string,
 		transient = false,
@@ -1412,6 +1578,10 @@ export class LlmCredentialsUnavailableError extends Error {
 			workspaceName?: string | null
 			noCredentialsConfigured?: boolean
 			apiKeyOutOfCredit?: boolean
+			/** Replaces the generic "connect a Claude subscription" message, for failures where that advice is wrong. */
+			humanMessage?: string
+			/** Set when EU-only model calls caused this failure; the reason category for the refusal event. */
+			euOnlyReason?: EuOnlyRefusalReason
 		},
 	) {
 		super(detail)
@@ -1422,6 +1592,8 @@ export class LlmCredentialsUnavailableError extends Error {
 		this.workspaceName = options?.workspaceName?.trim() || null
 		this.noCredentialsConfigured = options?.noCredentialsConfigured ?? false
 		this.apiKeyOutOfCredit = options?.apiKeyOutOfCredit ?? false
+		this.humanMessageOverride = options?.humanMessage ?? null
+		this.euOnlyReason = options?.euOnlyReason ?? null
 	}
 
 	/** What the user and any agent reading `get_session` see. */
@@ -1455,13 +1627,15 @@ export class LlmCredentialsUnavailableError extends Error {
 		return {
 			provider: 'maskin',
 			reason_code: 'not_logged_in',
-			human_message: this.storedKeyUnreadable
-				? LlmCredentialsUnavailableError.unreadableKeyHumanMessage
-				: this.transient
-					? LlmCredentialsUnavailableError.transientHumanMessage
-					: this.workspaceName
-						? `This session could not start because no working LLM credentials are connected for the workspace "${this.workspaceName}". Connect a Claude subscription in that workspace's Settings → Keys, then start a new session.`
-						: LlmCredentialsUnavailableError.humanMessage,
+			human_message: this.humanMessageOverride
+				? this.humanMessageOverride
+				: this.storedKeyUnreadable
+					? LlmCredentialsUnavailableError.unreadableKeyHumanMessage
+					: this.transient
+						? LlmCredentialsUnavailableError.transientHumanMessage
+						: this.workspaceName
+							? `This session could not start because no working LLM credentials are connected for the workspace "${this.workspaceName}". Connect a Claude subscription in that workspace's Settings → Keys, then start a new session.`
+							: LlmCredentialsUnavailableError.humanMessage,
 			http_status: null,
 			reset_at: null,
 			verbatim_output: this.detail,
@@ -1613,6 +1787,25 @@ export function preflightLlmCredentials(params: {
 }): { humanMessage: string; detail: string } | null {
 	const { wsSettings, agent, enterprise } = params
 
+	// EU-only has exactly one route, so it either runs or says why not. resolveLlmRoute throws the
+	// same reasons; this keeps the pre-flight from reporting "nothing configured" for it.
+	if (isEuOnlyLlm(wsSettings)) {
+		if (agent.provider && agent.provider !== 'anthropic') {
+			return {
+				humanMessage: euOnlyProviderMessage(agent.provider),
+				detail: `EU-only model calls are on, and this agent uses the '${agent.provider}' provider, which cannot run EU-only.`,
+			}
+		}
+		const problem = euOnlyConfigProblem(wsSettings.custom_llm)
+		if (problem) {
+			return {
+				humanMessage: euOnlyIncompleteMessage(problem),
+				detail: `EU-only model calls are on but ${problem}. No other route is tried.`,
+			}
+		}
+		return null
+	}
+
 	// 1. Agent-level override — mirrors resolveLlmRoute's route #1 INCLUDING its
 	//    early return. That function handles only the anthropic provider here;
 	//    for any other provider with an agent key it returns `null` immediately,
@@ -1740,8 +1933,23 @@ export function resolveChatCredentials(params: {
 	 * gate exists to close. Both call sites already `select()` the full row.
 	 */
 	workspace: { enterpriseGranted: boolean | null; billingOwnerId: string | null }
+	/** For the EU-only refusal event. Optional: a caller without it still gets the refusal, just not the count. */
+	workspaceId?: string
 }): ChatCredentials | null {
 	const { wsSettings, agent, workspace } = params
+
+	// EU-only: the narrower chat path speaks OpenAI-style or Anthropic API calls and has no Bedrock
+	// route, so it makes no call at all. Callers treat null as "heuristic unavailable".
+	if (isEuOnlyLlm(wsSettings)) {
+		if (params.workspaceId) {
+			trackEuOnlyCallRefused({
+				workspaceId: params.workspaceId,
+				surface: 'chat',
+				reason: 'no_eu_route',
+			})
+		}
+		return null
+	}
 
 	if (agent.apiKey && agent.provider) {
 		const provider = agent.provider as ChatCredentials['provider']

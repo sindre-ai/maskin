@@ -14,7 +14,7 @@ import {
 	parseResultLine,
 	splitLines,
 } from '@maskin/shared'
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { recordEvent } from '../lib/events/record-event'
 import { TERMINAL_STATUSES } from './session-lifecycle'
 
@@ -230,7 +230,13 @@ export async function ensureChatForSession(
 		const [existing] = await db
 			.select({ id: conversations.id })
 			.from(conversations)
-			.where(and(eq(conversations.id, linked), eq(conversations.workspaceId, session.workspaceId)))
+			.where(
+				and(
+					eq(conversations.id, linked),
+					eq(conversations.workspaceId, session.workspaceId),
+					isNull(conversations.deletedAt),
+				),
+			)
 			.limit(1)
 		if (existing) {
 			await addParticipant(db, existing.id, callerId, callerId)

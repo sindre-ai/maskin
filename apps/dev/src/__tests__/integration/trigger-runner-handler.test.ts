@@ -194,6 +194,76 @@ describe('cron handler trigger (integration)', () => {
 		expect(startSessionMock).not.toHaveBeenCalled()
 	})
 
+	it('starts one session with the handler own list when a publish handler leaves posts for a model', async () => {
+		const owner = await insertActor(db, { type: 'human', name: 'Owner person' })
+		const post = await insertObject(db, workspaceId, getTestActorId(), {
+			type: 'content',
+			status: 'approved',
+			title: 'Instagram slot',
+			metadata: {
+				flow: 'social_post',
+				platform: 'instagram',
+				account: 'brand_page',
+				scheduled_date: '2020-01-01',
+			},
+		})
+		const trigger = await insertTrigger(db, workspaceId, getTestActorId(), agentId, {
+			type: 'cron',
+			actionPrompt: 'Do the model part.',
+			config: {
+				expression: '5 7 * * *',
+				action_kind: 'handler_then_session',
+				handler: 'publish_due_posts',
+				handler_settings: {
+					workspaceId,
+					actorId: agentId,
+					loopId: flowId,
+					accountOwners: { brand_page: owner.id },
+					linkedinIdentities: { brand_page: 'brand' },
+				},
+			},
+		})
+
+		await fire(trigger)
+
+		expect(startSessionMock).toHaveBeenCalledTimes(1)
+		const prompt = startSessionMock.mock.calls[0]?.[0].actionPrompt ?? ''
+		expect(prompt).toContain('Do the model part.')
+		expect(prompt).toContain(post.id)
+		expect(prompt).toContain('instagram')
+		const [run] = await runs(trigger.id)
+		expect(run?.data).toMatchObject({
+			status: 'ok',
+			handler: 'publish_due_posts',
+			session_started: true,
+			result: { due: 1, published: 0, to_model: 1 },
+		})
+	})
+
+	it('starts no session when nothing is due', async () => {
+		const trigger = await insertTrigger(db, workspaceId, getTestActorId(), agentId, {
+			type: 'cron',
+			config: {
+				expression: '5 7 * * *',
+				action_kind: 'handler_then_session',
+				handler: 'publish_due_posts',
+				handler_settings: {
+					workspaceId,
+					actorId: agentId,
+					loopId: flowId,
+					accountOwners: {},
+					linkedinIdentities: {},
+				},
+			},
+		})
+
+		await fire(trigger)
+
+		expect(startSessionMock).not.toHaveBeenCalled()
+		const [run] = await runs(trigger.id)
+		expect(run?.data).toMatchObject({ status: 'ok', session_started: false, result: { due: 0 } })
+	})
+
 	it('does not fall back to a session when the handler name is unknown', async () => {
 		const trigger = await insertTrigger(db, workspaceId, getTestActorId(), agentId, {
 			type: 'cron',

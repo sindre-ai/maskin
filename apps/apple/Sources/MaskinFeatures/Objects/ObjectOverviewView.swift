@@ -16,26 +16,32 @@ struct ObjectOverviewView<Decision: View>: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s8) {
-			VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-				SectionHeader("Description")
-				Group {
-					if let content = object.content, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-						MarkdownContent(content, style: .description)
-							#if os(iOS) || os(macOS)
-							.textSelection(.enabled)
-							#endif
-							.fixedSize(horizontal: false, vertical: true)
-					} else {
-						Text("No description yet.")
-							.maskinText(.subhead)
-							.foregroundStyle(MaskinColor.ink4)
+			// A social post draft shows as its network draws it, with its pictures, above the description
+			// that holds the copy and its header.
+			if let preview = store.postPreview, let network = preview.postNetwork {
+				VStack(alignment: .leading, spacing: MaskinSpace.s4) {
+					SocialPostCardView(preview: preview, network: network) {
+						Text(preview.body)
+							.font(MaskinTypeface.sans(MaskinFontSize.t15))
+							.lineSpacing(MaskinSpace.s2)
+							.foregroundStyle(MaskinColor.ink)
+							.frame(maxWidth: .infinity, alignment: .leading)
 					}
+					ObjectPreviewMetaView(rows: [], missing: [], warnings: preview.warnings)
 				}
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, MaskinSpace.s9)
-				.padding(.vertical, MaskinSpace.s9)
-				.background(
-					MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous))
+			}
+			// With the post card showing, the card is the one place the post reads, so the
+			// description folds under Item notes, closed until opened.
+			if store.postPreview?.postNetwork != nil {
+				DisclosureGroup("Item notes") {
+					description
+						.padding(.top, MaskinSpace.s5)
+				}
+			} else {
+				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+					SectionHeader("Description")
+					description
+				}
 			}
 			OutcomesSection(outputs: store.outcomes, sourceName: object.displayTitle)
 			ObjectPropertiesCard(store: store, object: object)
@@ -46,6 +52,28 @@ struct ObjectOverviewView<Decision: View>: View {
 					action: onShowActivity)
 			}
 		}
+	}
+
+	/// The description card: the body in full, or a quiet placeholder when empty.
+	private var description: some View {
+		Group {
+			if let content = object.content, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+				MarkdownContent(content, style: .description)
+					#if os(iOS) || os(macOS)
+					.textSelection(.enabled)
+					#endif
+					.fixedSize(horizontal: false, vertical: true)
+			} else {
+				Text("No description yet.")
+					.maskinText(.subhead)
+					.foregroundStyle(MaskinColor.ink4)
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.padding(.horizontal, MaskinSpace.s9)
+		.padding(.vertical, MaskinSpace.s9)
+		.background(
+			MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous))
 	}
 }
 

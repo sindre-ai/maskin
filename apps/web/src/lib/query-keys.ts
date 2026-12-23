@@ -51,7 +51,11 @@ export const queryKeys = {
 		// Sits under messagesPrefix, so the conversation SSE invalidation refreshes it too.
 		threadMessages: (id: string, rootId: number) =>
 			['conversations', 'detail', id, 'messages', { thread_root_id: rootId }] as const,
-		replyThreads: (workspaceId: string) => ['conversations', workspaceId, 'replyThreads'] as const,
+		// With a chat id the key sits under the plain one, so invalidating the plain key refreshes both.
+		replyThreads: (workspaceId: string, conversationId?: string) =>
+			conversationId
+				? (['conversations', workspaceId, 'replyThreads', conversationId] as const)
+				: (['conversations', workspaceId, 'replyThreads'] as const),
 		unreadCount: (workspaceId: string) => ['conversations', workspaceId, 'unreadCount'] as const,
 	},
 	actors: {
@@ -99,12 +103,6 @@ export const queryKeys = {
 			['dinero-review', workspaceId, 'vat-check-note', from, to] as const,
 		all: (workspaceId: string) => ['dinero-review', workspaceId] as const,
 	},
-	dineroBooking: {
-		all: (workspaceId: string) => ['dinero-booking', workspaceId] as const,
-	},
-	sendPermissions: {
-		all: (workspaceId: string) => ['send-permissions', workspaceId] as const,
-	},
 	integrations: {
 		all: (workspaceId: string) => ['integrations', workspaceId] as const,
 		providers: () => ['integrations', 'providers'] as const,
@@ -112,6 +110,8 @@ export const queryKeys = {
 		// a disconnect, an SSE event) refreshes what each agent can use as well.
 		agentAccess: (workspaceId: string, actorId: string) =>
 			['integrations', workspaceId, 'agent-access', actorId] as const,
+		readme: (workspaceId: string, integrationId: string) =>
+			['integrations', workspaceId, integrationId, 'readme'] as const,
 		auditLog: (workspaceId: string, integrationId: string) =>
 			['integrations', workspaceId, integrationId, 'audit-log'] as const,
 		oauthApp: (workspaceId: string, provider: string) =>
@@ -199,6 +199,10 @@ export const queryKeys = {
 	fileComments: {
 		all: (workspaceId: string, fileId: string) => ['file-comments', workspaceId, fileId] as const,
 	},
+	fileRoundReceivers: {
+		byFile: (workspaceId: string, fileId: string) =>
+			['file-round-receivers', workspaceId, fileId] as const,
+	},
 	fileProposals: {
 		open: (workspaceId: string, fileId: string) =>
 			['file-proposals', workspaceId, fileId, 'open'] as const,
@@ -218,6 +222,19 @@ export const queryKeys = {
 		all: (workspaceId: string) => ['billing', workspaceId] as const,
 		usage: (workspaceId: string) => ['billing', workspaceId, 'usage'] as const,
 		dailyBudget: (workspaceId: string) => ['billing', workspaceId, 'daily-budget'] as const,
+	},
+	gateRecords: {
+		list: (workspaceId: string, nobodyWatching: boolean) =>
+			['gate-records', workspaceId, 'list', nobodyWatching] as const,
+		why: (workspaceId: string, entityId: string) =>
+			['gate-records', workspaceId, 'why', entityId] as const,
+		replay: (workspaceId: string, eventId: number) =>
+			['gate-records', workspaceId, 'replay', eventId] as const,
+	},
+	mandates: {
+		overview: (workspaceId: string) => ['mandates', workspaceId, 'overview'] as const,
+		preview: (workspaceId: string, body: unknown) =>
+			['mandates', workspaceId, 'preview', body] as const,
 	},
 	forYou: {
 		list: (workspaceId: string) => ['for-you', workspaceId] as const,

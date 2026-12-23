@@ -12,6 +12,8 @@ private final class FakeFollowHost: FollowActivityHosting {
 	var existing: Set<String> = []
 
 	var isAvailable = true
+	var refreshes = 0
+	func refreshAvailability() async { refreshes += 1 }
 	func start(_ target: FollowTarget, state: FollowActivityState) -> Bool {
 		guard isAvailable else { return false }
 		log.append("start:\(target.sessionId)")
@@ -85,6 +87,20 @@ struct FollowActivityControllerTests {
 		controller.follow(agent("developer"))
 		#expect(host.log == ["start:s-developer"])
 		#expect(controller.isFollowing("s-developer"))
+	}
+
+	@Test("Signing in and coming to the front re-read availability; reading canFollow does not")
+	func availabilityIsStored() async {
+		let host = FakeFollowHost()
+		let controller = FollowActivityController(host: host)
+		for _ in 0..<10 { _ = controller.canFollow }
+		#expect(host.refreshes == 0)
+		await controller.workspaceChanged("w")
+		#expect(host.refreshes == 1)
+		await controller.workspaceChanged(nil)
+		#expect(host.refreshes == 1)
+		await controller.refreshAvailability()
+		#expect(host.refreshes == 2)
 	}
 
 	@Test("A changed step updates the card; an unchanged one does not")

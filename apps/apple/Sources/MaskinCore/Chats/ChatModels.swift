@@ -121,6 +121,10 @@ public struct ConversationSummary: Identifiable, Hashable, Sendable, Codable {
 	public var retryMessageID: Int?
 	/// Tags on the chat, for Group by Tag.
 	public var tags: [String]
+	/// Set when this chat is one half of a support chat between a customer workspace and ours:
+	/// `.customer` for the copy in the customer's workspace, `.team` for ours. Nil on every other
+	/// chat, and on a server that does not know the field.
+	public var external: ExternalChatSide?
 
 	public init(
 		id: String, title: String, lastMessageAt: Date? = nil, createdAt: Date? = nil,
@@ -128,8 +132,10 @@ public struct ConversationSummary: Identifiable, Hashable, Sendable, Codable {
 		snippetActorName: String? = nil, snippetActorID: String? = nil, directPairKey: String? = nil,
 		participants: [ChatParticipant] = [], lastReadMessageID: Int? = nil, needsYou: Bool = false,
 		working: [ChatWorkingAgent] = [], later: Bool = false, stopReason: ChatStopReason? = nil,
-		retryMessageID: Int? = nil, retryAgentID: String? = nil, tags: [String] = []
+		retryMessageID: Int? = nil, retryAgentID: String? = nil, tags: [String] = [],
+		external: ExternalChatSide? = nil
 	) {
+		self.external = external
 		self.needsYou = needsYou
 		self.working = working
 		self.later = later
@@ -214,6 +220,9 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 	public var thread: ThreadSummary?
 	/// Emoji on this message, in the order each was first used.
 	public var reactions: [MessageReaction]
+	/// The agent session that wrote this message, when the server recorded one. A question card and
+	/// the words of the same turn share it.
+	public var sessionID: String?
 
 	public init(
 		id: String, serverID: Int? = nil, conversationID: String, actorID: String, actorName: String,
@@ -272,6 +281,25 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 	public var isErrorReply: Bool {
 		metadata?["final_output"]?["is_error"]?.boolValue == true
 	}
+
+	/// The provider's own text behind a failed run, kept on the message for the card's Details fold.
+	public var errorDetail: String? {
+		let text = metadata?["final_output"]?["error_detail"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+		return text?.isEmpty == false ? text : nil
+	}
+
+	/// The failed-run card's cause line: the first line of the provider's text, cut short and ended with
+	/// a full stop. With nothing kept, the plain fallback.
+	public var failureCause: String {
+		guard let first = errorDetail?.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }),
+			!first.isEmpty
+		else { return "Something went wrong." }
+		let cut = first.count > 160 ? String(first.prefix(159)) + "…" : first
+		return cut.last.map { ".!?".contains($0) } == true ? cut : cut + "."
+	}
+
+	/// The server writes "Nothing was created." only when the turn ran no tools.
+	public var failureCreatedNothing: Bool { content.contains("Nothing was created.") }
 
 	/// The agent's end-of-turn reply (the web's `metadata.source == 'final_output'`).
 	public var isFinalOutput: Bool {
@@ -412,10 +440,12 @@ public struct ChatAgentSession: Identifiable, Equatable, Sendable {
 	public var updatedAt: Date?
 	/// The conversation message that spawned this session, when the backend recorded it.
 	public var messageID: Int?
+	/// When the run finished; nil while it has not.
+	public var completedAt: Date?
 
 	public init(
 		id: String, actorID: String, status: Status, currentActivity: String? = nil,
-		startedAt: Date? = nil, updatedAt: Date? = nil, messageID: Int? = nil
+		startedAt: Date? = nil, updatedAt: Date? = nil, messageID: Int? = nil, completedAt: Date? = nil
 	) {
 		self.id = id
 		self.actorID = actorID
@@ -424,6 +454,7 @@ public struct ChatAgentSession: Identifiable, Equatable, Sendable {
 		self.startedAt = startedAt
 		self.updatedAt = updatedAt
 		self.messageID = messageID
+		self.completedAt = completedAt
 	}
 }
 

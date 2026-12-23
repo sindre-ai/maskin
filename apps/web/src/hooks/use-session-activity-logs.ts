@@ -8,7 +8,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 /** Max rows the logs endpoint will return in one call (see `sessionLogQuerySchema`). */
-const PAGE_SIZE = 500
+export const PAGE_SIZE = 500
 
 /**
  * How many pages we'll pull in a single poll to catch up. A busy turn can

@@ -32,6 +32,27 @@ public final class AppRuntime {
 	public let callerIDStatus = CallerIDStatusStore(
 		directory: SystemCallDirectory(), countLoaded: { FileCallerIDListStore.shared()?.load()?.count ?? 0 })
 
+	/// Words and filters a list's "Search everything" row hands to the Search tab. The tab applies
+	/// them when it appears and clears this.
+	public struct PendingSearch: Equatable, Sendable {
+		public var words: String
+		public var scopes: Set<SearchScope>
+		public var itemType: String?
+		public init(words: String, scopes: Set<SearchScope> = [], itemType: String? = nil) {
+			self.words = words
+			self.scopes = scopes
+			self.itemType = itemType
+		}
+	}
+
+	var pendingSearch: PendingSearch?
+
+	/// Opens the Search tab on what a list had typed and picked.
+	func searchEverything(_ pending: PendingSearch) {
+		pendingSearch = pending
+		selectedTab = .search
+	}
+
 	/// The tab on screen. (Notification permission is NOT asked on a tab change: it waits for a
 	/// moment of value, see `valueMomentSeen()`.)
 	var selectedTab: ShellTab = .forYou {
@@ -90,6 +111,8 @@ public final class AppRuntime {
 		/// The triggers sheet, on one trigger, or on the list when nil.
 		case triggers(String?)
 		case session(String)
+		/// The Why page of one item, or the list of recent gate decisions when nil.
+		case why(String?)
 		case profile
 		case files
 		case agents
@@ -103,6 +126,7 @@ public final class AppRuntime {
 			case .file(let id): "file:\(id)"
 			case .triggers(let id): "triggers:\(id ?? "")"
 			case .session(let id): "session:\(id)"
+			case .why(let id): "why:\(id ?? "")"
 			case .profile: "profile"
 			case .files: "files"
 			case .agents: "agents"
@@ -616,6 +640,9 @@ public final class AppRuntime {
 			openTrigger(id)
 		case .session(_, let id):
 			presentation = .session(id)
+		case .why(_, let id):
+			// Behind the why-page flag, as on the web: with it off the link opens nothing.
+			if featureFlags.isEnabled(FeatureFlagID.whyPage) { presentation = .why(id) }
 		case .settings(_, let page):
 			settingsRoute = page.map(SettingsRoute.init)
 			presentation = .settings
@@ -689,13 +716,19 @@ public final class AppRuntime {
 	/// A trigger opens in the triggers sheet, on that trigger.
 	public func openTrigger(_ id: String) { presentation = .triggers(id) }
 
-	/// Where a search result lands: objects, agents and files open in a sheet over the current
-	/// tab; a chat selects the Chats tab and requests the thread.
+	/// Where a search result lands: objects, agents, files and automations open in a sheet over the
+	/// current tab; a chat selects the Chats tab and requests the thread; a person starts a chat.
 	public func openSearchResult(_ result: SearchResult) {
 		switch result.kind {
 		case .object: openObject(result.entityId)
 		case .agent: openAgent(result.entityId)
 		case .file: openFile(result.entityId)
+		case .automation: openTrigger(result.entityId)
+		case .person:
+			// There is no profile page for a person on the phone: opening one starts a chat with them.
+			startChat(
+				with: ChatParticipant(id: result.entityId, name: result.title, kind: .human),
+				entryPoint: "person_message_row")
 		case .chat:
 			presentation = nil
 			selectedTab = .chats

@@ -32,7 +32,8 @@ struct LinkedObjectCard: View {
 		let editing = editable && !preview && object.isEditable
 		self.editable = editing
 		// An editable card opens like the web's: a task shows its text, any other object is folded.
-		_folded = State(initialValue: defaultFolded || (editing && !object.startsOpen))
+		// Every card in the thread starts folded (the preview sheet does not).
+		_folded = State(initialValue: (defaultFolded && !preview) || (editing && !object.startsOpen))
 	}
 
 	private var colors: MaskinColorPair { MaskinStatus.colors(for: object.status) }
@@ -69,6 +70,36 @@ struct LinkedObjectCard: View {
 					.accessibilityHint("Opens in Maskin")
 					.accessibilityAddTraits(.isLink)
 					LinkedObjectActions(object: object, chat: chat)
+					opener { bottomBlock }
+						.accessibilityHidden(true)
+				}
+				.padding(.leading, MaskinSpace.s7)
+				.padding(.trailing, MaskinSpace.s7)
+				.padding(.bottom, MaskinSpace.s7)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				foldButton
+			}
+		} else if object.hasText, let text = object.content {
+			// The text reads like the object's page, under the header.
+			// The header and the footer open the object; the text sits between them on its own, so
+			// Show all is never inside the button that opens the object. A tap on the text opens the
+			// object too (a button inside the body, Show all, wins over it).
+			ZStack(alignment: .topTrailing) {
+				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+					opener {
+						VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+							topRow
+							titleBlock(withSummary: false)
+						}
+					}
+					.accessibilityLabel(cardLabel)
+					.accessibilityHint("Opens in Maskin")
+					.accessibilityAddTraits(.isLink)
+					LinkedMarkdownBody(text: text)
+						.accessibilityElement(children: .contain)
+						.contentShape(Rectangle())
+						.onTapGesture { open(object.target) }
+						.accessibilityAction(named: "Open in Maskin") { open(object.target) }
 					opener { bottomBlock }
 						.accessibilityHidden(true)
 				}

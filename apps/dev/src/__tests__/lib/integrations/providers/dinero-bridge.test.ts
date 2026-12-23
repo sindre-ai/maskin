@@ -39,13 +39,14 @@ describe('Dinero bridge tools', () => {
 		expect(DINERO_BRIDGE_DRAFT_TOOL_NAMES).toEqual([
 			'list_posted_entries',
 			'update_purchase_voucher_draft',
+			'delete_purchase_draft',
 			'delete_finance_voucher_draft',
 		])
 		expect(DINERO_BRIDGE_TOOL_NAMES).toEqual([
 			...DINERO_BRIDGE_BOOKING_TOOL_NAMES,
 			...DINERO_BRIDGE_DRAFT_TOOL_NAMES,
 		])
-		expect(DINERO_BRIDGE_TOOLS).toHaveLength(7)
+		expect(DINERO_BRIDGE_TOOLS).toHaveLength(8)
 		expect(isDineroBridgeTool('delete_finance_voucher_draft')).toBe(true)
 		expect(isDineroBridgeTool('send_invoice_email')).toBe(true)
 		expect(isDineroBridgeTool('list_vouchers')).toBe(false)
@@ -294,6 +295,64 @@ describe('Dinero bridge tools', () => {
 			expect(del[0]).toBe(read[0])
 			expect(del[1].method).toBe('DELETE')
 			expect(JSON.parse(del[1].body as string)).toEqual({ Timestamp: 'ts-9' })
+		})
+
+		it('deletes a purchase voucher draft on the purchase route, after reading that it is a draft', async () => {
+			const f = vi
+				.fn()
+				.mockResolvedValueOnce(
+					new Response('{"Status":"Draft","Timestamp":"ts-3"}', { status: 200 }),
+				)
+				.mockResolvedValueOnce(new Response('', { status: 200 })) as unknown as typeof fetch
+			const res = await callDineroBridge(
+				'delete_purchase_draft',
+				{ organizationId: ORG, voucherGuid: VOUCHER },
+				'Bearer t0',
+				f,
+			)
+			expect(res.isError).toBe(false)
+			const [read, del] = calls(f)
+			expect(read[0]).toBe(`https://api.dinero.dk/v1/${ORG}/vouchers/purchase/${VOUCHER}`)
+			expect(del[0]).toBe(read[0])
+			expect(del[1].method).toBe('DELETE')
+			expect(JSON.parse(del[1].body as string)).toEqual({ Timestamp: 'ts-3' })
+
+			const booked = answering(200, '{"Status":"Booked","Timestamp":"ts-3"}')
+			const refused = await callDineroBridge(
+				'delete_purchase_draft',
+				{ organizationId: ORG, voucherGuid: VOUCHER },
+				'Bearer t0',
+				booked,
+			)
+			expect(refused.isError).toBe(true)
+			expect(refused.text).toContain('nothing was deleted')
+			expect(calls(booked)).toHaveLength(1)
+		})
+
+		it('hands back the voucher it read before each delete, so the log can keep it', async () => {
+			const voucher = { Status: 'Draft', Timestamp: 'ts-5', Lines: [{ AccountNumber: 1000 }] }
+			for (const tool of ['delete_purchase_draft', 'delete_finance_voucher_draft']) {
+				const f = vi
+					.fn()
+					.mockResolvedValueOnce(new Response(JSON.stringify(voucher), { status: 200 }))
+					.mockResolvedValueOnce(new Response('', { status: 200 })) as unknown as typeof fetch
+				const res = await callDineroBridge(
+					tool,
+					{ organizationId: ORG, voucherGuid: VOUCHER },
+					'Bearer t0',
+					f,
+				)
+				expect(res.isError, tool).toBe(false)
+				expect(res.voucherBefore, tool).toEqual(voucher)
+			}
+			const refused = await callDineroBridge(
+				'delete_purchase_draft',
+				{ organizationId: ORG, voucherGuid: VOUCHER },
+				'Bearer t0',
+				answering(200, '{"Status":"Booked","Timestamp":"ts-5"}'),
+			)
+			expect(refused.isError).toBe(true)
+			expect(refused.voucherBefore).toEqual({ Status: 'Booked', Timestamp: 'ts-5' })
 		})
 
 		it('refuses to delete a voucher that is booked, being edited or unreadable, and deletes nothing', async () => {

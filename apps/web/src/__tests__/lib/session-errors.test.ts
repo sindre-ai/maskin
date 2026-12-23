@@ -39,14 +39,14 @@ describe('toastSessionCreateError', () => {
 	})
 
 	it('offers Add card when the workspace is waiting for its trial card', () => {
-		const err = new ApiError(402, 'Your trial has not started. Add a card to begin your 7 days.')
+		const err = new ApiError(402, 'Your trial has not started. Add a card to begin your 14 days.')
 		err.code = 'TRIAL_NOT_STARTED'
 
 		// biome-ignore lint/suspicious/noExplicitAny: navigate's real type is the router's overloaded signature, irrelevant to this test
 		toastSessionCreateError(err, navigate as any, workspaceId)
 
 		expect(toast.error).toHaveBeenCalledWith(
-			'Your trial has not started. Add a card to begin your 7 days.',
+			'Your trial has not started. Add a card to begin your 14 days.',
 			expect.objectContaining({ action: expect.objectContaining({ label: 'Add card' }) }),
 		)
 		const options = vi.mocked(toast.error).mock.calls[0]?.[1] as unknown as {

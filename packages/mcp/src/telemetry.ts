@@ -528,6 +528,7 @@ export const MUTATION_TOOL_KINDS: Record<string, string> = {
 	create_objects: 'create',
 	update_objects: 'update',
 	delete_object: 'delete',
+	bulk_update_objects: 'bulk_update',
 	set_next_step: 'next_step_set',
 	schedule_next_step: 'next_step_schedule',
 	update_next_step: 'next_step_update',
@@ -582,6 +583,8 @@ export const MUTATION_TOOL_KINDS: Record<string, string> = {
 	gmail_send_email: 'gmail_email_send',
 	gmail_save_attachment: 'gmail_attachment_save',
 	gmail_change_labels: 'gmail_labels_change',
+	register_end_state: 'end_state_register',
+	gmail_archive_threads: 'gmail_threads_archive',
 	resend_send_email: 'resend_email_send',
 	update_integration_access: 'integration_access_update',
 	// Sessions

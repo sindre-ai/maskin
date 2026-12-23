@@ -19,4 +19,13 @@ describe('navigateToSearchRow', () => {
 			params: { workspaceId: 'ws-1', agentId: 'agent-1' },
 		})
 	})
+
+	it('opens a file on its own page', () => {
+		const navigate = vi.fn()
+		navigateToSearchRow(navigate as never, 'ws-1', { group: 'files', id: 'file-1' })
+		expect(navigate).toHaveBeenCalledWith({
+			to: '/$workspaceId/files/$fileId',
+			params: { workspaceId: 'ws-1', fileId: 'file-1' },
+		})
+	})
 })

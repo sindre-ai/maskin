@@ -1,5 +1,5 @@
 import type { Database, Transaction } from '@maskin/db'
-import { objects, relationships } from '@maskin/db/schema'
+import { installedLoops, objects, relationships } from '@maskin/db/schema'
 import { OBJECT_DIFF_FIELDS, computeChanges } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import { postComment } from '../lib/comments'
@@ -218,5 +218,77 @@ export async function startLoopChecklistSession(
 			})
 		}
 		return { started: false }
+	}
+}
+
+/**
+ * Starts the driver on every onboarding checklist that was provisioned while the workspace could
+ * not run sessions yet (the card step: `installDefaultMarketplaceLoops` is called without
+ * `startChecklist`). Called once the trial has started, next to the Chief of Staff welcome.
+ *
+ * Safe to call twice: `startLoopChecklistSession` keys its request on the install id, so a repeat
+ * finds the first session. A checklist whose parent task is already done is left alone. Never
+ * throws, like the welcome.
+ */
+export async function startHeldLoopChecklists(
+	db: Database,
+	workspaceId: string,
+	ownerActorId: string,
+): Promise<number> {
+	try {
+		const parents = await db
+			.select({
+				parentTaskId: objects.id,
+				status: objects.status,
+				driver: objects.driver,
+				installId: sql<string>`${objects.metadata}->>'checklist_install_id'`,
+			})
+			.from(objects)
+			.where(
+				and(
+					eq(objects.workspaceId, workspaceId),
+					eq(objects.type, 'task'),
+					sql`${objects.metadata}->>'checklist_role' = 'parent'`,
+				),
+			)
+
+		let started = 0
+		for (const parent of parents) {
+			if (parent.status === 'done' || !parent.installId) continue
+			const [install] = await db
+				.select({ id: installedLoops.id, objectId: installedLoops.objectId })
+				.from(installedLoops)
+				.where(
+					and(
+						eq(installedLoops.workspaceId, workspaceId),
+						sql`${installedLoops.id}::text = ${parent.installId}`,
+					),
+				)
+				.limit(1)
+			if (!install?.objectId) continue
+			const [loopObject] = await db
+				.select({ title: objects.title })
+				.from(objects)
+				.where(eq(objects.id, install.objectId))
+				.limit(1)
+
+			const result = await startLoopChecklistSession({
+				db,
+				workspaceId,
+				installerId: ownerActorId,
+				installId: install.id,
+				loop: { objectId: install.objectId, name: loopObject?.title ?? 'Flow' },
+				parentTaskId: parent.parentTaskId,
+				driverActorId: parent.driver,
+			})
+			if (result.started) started++
+		}
+		return started
+	} catch (err) {
+		logger.error('Could not start the held onboarding checklists after the trial started', {
+			workspaceId,
+			err,
+		})
+		return 0
 	}
 }

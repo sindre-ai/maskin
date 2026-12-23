@@ -8,7 +8,9 @@ import { WebFrontDoor } from '../web.js'
 
 export const PUBLIC_IP = '93.184.216.34'
 
-export type Route = Partial<RawResponse> | ((req: TransportRequest) => Partial<RawResponse>)
+export type Route =
+	| Partial<RawResponse>
+	| ((req: TransportRequest) => Partial<RawResponse> | Promise<Partial<RawResponse>>)
 
 export function html(body: string, extra: Partial<RawResponse> = {}): Partial<RawResponse> {
 	return {
@@ -31,6 +33,8 @@ export interface Rig {
 	config: Config
 	limiter: SiteLimiter
 	httpCalls: string[]
+	/** The pauses the front door asked for before a retry. None of them is really waited. */
+	waits: number[]
 }
 
 /** A front door with a fake network. Routes are matched on the full address, no fragment. */
@@ -42,14 +46,22 @@ export function rig(
 		http?: typeof fetch
 	} = {},
 ): Rig {
-	const config = loadConfig({ ACCESS_SECRET: 's', ...options.env })
+	// No gap between searches or reads unless a test asks for one, so the fake clock is the
+	// only clock.
+	const config = loadConfig({
+		ACCESS_SECRET: 's',
+		SEARCH_GAP_MS: '0',
+		READ_GAP_MS: '0',
+		...options.env,
+	})
+	const waits: number[] = []
 	const seen: TransportRequest[] = []
 	const clock = { now: Date.parse('2026-12-01T10:00:00Z') }
 	const transport: Transport = async (req) => {
 		seen.push(req)
 		const route = routes[req.url.toString()]
 		if (!route) return { status: 404, headers: {}, body: new Uint8Array() }
-		const part = typeof route === 'function' ? route(req) : route
+		const part = typeof route === 'function' ? await route(req) : route
 		return { status: 200, headers: {}, body: new Uint8Array(), ...part }
 	}
 	const limiter = new SiteLimiter(config.socialLimits, config.lockoutMs, () => clock.now)
@@ -65,13 +77,16 @@ export function rig(
 		limiter,
 		now: () => new Date(clock.now),
 		http,
+		sleep: async (ms) => {
+			waits.push(ms)
+		},
 		fetchDeps: {
 			transport,
 			internalHosts: config.internalHosts,
 			resolve: options.resolve ?? (async () => [{ address: PUBLIC_IP, family: 4 }]),
 		},
 	})
-	return { web, seen, events: [], clock, config, limiter, httpCalls }
+	return { web, seen, events: [], clock, config, limiter, httpCalls, waits }
 }
 
 export const LINKEDIN_PAGE = `<html><head><title>Jane Doe - Sales Lead - Acme | LinkedIn</title>

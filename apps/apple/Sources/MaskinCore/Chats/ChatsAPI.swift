@@ -42,6 +42,9 @@ public protocol ConversationsAPI: Sendable {
 	func setLater(conversationID: String, later: Bool) async throws
 	/// The caller's Later chats. The default list leaves them out, so the Later pill asks for them.
 	func listLater(limit: Int, offset: Int) async throws -> ConversationPage
+	/// The support chats (`external=true`): the customer's copy for a customer, our copy of each
+	/// customer's chat for us. The External pill shows these. A source that cannot read them has none.
+	func listExternal(limit: Int, offset: Int) async throws -> ConversationPage
 	/// The list with the attention fields (`needs_you`, `working`, `later`, `error`) filled in. A
 	/// source that cannot read them returns the plain list, so every chat reads as quiet.
 	func listWithAttention(
@@ -75,6 +78,9 @@ extension ConversationsAPI {
 		throw ChatsError("Later isn't available here.")
 	}
 	public func listLater(limit: Int, offset: Int) async throws -> ConversationPage {
+		ConversationPage(conversations: [], hasMore: false)
+	}
+	public func listExternal(limit: Int, offset: Int) async throws -> ConversationPage {
 		ConversationPage(conversations: [], hasMore: false)
 	}
 	public func listWithAttention(
@@ -144,6 +150,17 @@ public protocol ChatAPI: Sendable {
 	func sessions(conversationID: String) async throws -> [ChatAgentSession]
 	func stopSession(sessionID: String) async throws
 	func resumeSession(sessionID: String) async throws
+	/// Answers a question card without posting a message (`POST .../messages/{id}/answer`). The
+	/// server stamps the card and tells the agent; the reply is the stamp it saved.
+	func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer]) async throws
+		-> ChatQuestionStamp
+	/// Answer a question a helper agent asked (`POST /api/sessions/{id}/input` with `question_answer`).
+	/// A helper is not in the chat, so the answer goes to its own session, as on web.
+	func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws
+	/// The workspace's recorded events from `after` (to `before` when given), newest page first,
+	/// read in pages of 100 up to `maxEvents` (`GET /api/events/history`). What the Overview's Items
+	/// tab sorts into what this chat's sessions produced.
+	func sessionEvents(after: Date, before: Date?, maxEvents: Int) async throws -> [ChatSessionEvent]
 }
 
 extension ChatAPI {
@@ -174,6 +191,15 @@ extension ChatAPI {
 	public func resumeSession(sessionID: String) async throws {
 		throw ChatsError("Resuming isn't available.")
 	}
+	public func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer])
+		async throws -> ChatQuestionStamp
+	{
+		throw ChatsError("Answering from the card isn't available here.", status: 404)
+	}
+	public func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
+		throw ChatsError("Answering a helper isn't available here.")
+	}
+	public func sessionEvents(after: Date, before: Date?, maxEvents: Int) async throws -> [ChatSessionEvent] { [] }
 }
 
 /// A non-2xx answer from a write, kept as a status so the outbox can tell "will never work"

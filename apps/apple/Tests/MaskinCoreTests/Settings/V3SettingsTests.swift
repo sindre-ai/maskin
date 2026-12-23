@@ -328,6 +328,16 @@ private final class FakeAccess: IntegrationAccessAPI, @unchecked Sendable {
 	var chat: [ChatGrant] = []
 	var chatFailure: SettingsError?
 	var removed: [String] = []
+	var groups: [ActionGroup] = []
+	/// Every write that carried groups: the actor, its level and the groups.
+	var savedWithGroups: [(actor: String, access: AgentAccess, groups: GroupLevels)] = []
+	func actionGroups(integrationId: String) async throws -> [ActionGroup] { groups }
+	func setGrant(
+		integrationId: String, actorId: String, access: AgentAccess, groups: GroupLevels, idempotencyKey: String
+	) async throws {
+		if let failure { throw failure }
+		savedWithGroups.append((actorId, access, groups))
+	}
 	func grants(integrationId: String) async throws -> IntegrationGrants { current }
 	func chatGrants(integrationId: String) async throws -> [ChatGrant] {
 		if let chatFailure { throw chatFailure }
@@ -387,6 +397,100 @@ struct IntegrationAccessTests {
 		#expect(store.access(for: "a") == .read)
 		#expect(store.access(for: "b") == .read)
 		#expect(store.grants.byAgent["b"] == .read)
+	}
+
+	private let linkedIn = [
+		ActionGroup(key: "posts", label: "Posts", draft: true),
+		ActionGroup(key: "messages", label: "Messages", draft: true),
+		ActionGroup(key: "withdraw_delete", label: "Withdraw and delete", draft: false),
+	]
+
+	@MainActor @Test func theRowSaysWhichGroupsDifferFromTheLevel() async {
+		let api = FakeAccess()
+		api.groups = linkedIn
+		api.current = IntegrationGrants(
+			defaultAccess: .read, byAgent: ["b": .read],
+			groupsByAgent: ["b": ["posts": .readWrite, "messages": .draft, "withdraw_delete": .read]])
+		let store = IntegrationAccessStore(
+			api: api, integrationId: "i", agents: agents, canManage: true, provider: "linkedin-unipile")
+		await store.load()
+		// Withdraw and delete is at Read like the level, so it is not listed.
+		#expect(store.groupSummary(for: "b") == "Posts: Full access · Messages: Draft")
+		#expect(store.groupSummary(for: "a") == nil)
+	}
+
+	@MainActor @Test func postsAtFullAndMessagesAtDraftSaveTogetherWithTheAgentsLevel() async {
+		let api = FakeAccess()
+		api.groups = linkedIn
+		let store = IntegrationAccessStore(
+			api: api, integrationId: "i", agents: agents, canManage: true, provider: "linkedin-unipile")
+		await store.load()
+		await store.setGroup("posts", to: .readWrite, for: agents[1])
+		await store.setGroup("messages", to: .draft, for: agents[1])
+		#expect(api.savedWithGroups.last?.actor == "a")
+		#expect(api.savedWithGroups.last?.access == .read)
+		#expect(api.savedWithGroups.last?.groups == ["posts": .readWrite, "messages": .draft])
+		#expect(store.groupSummary(for: "a") == "Posts: Full access · Messages: Draft")
+	}
+
+	@MainActor @Test func aGroupPutBackToTheLevelIsDroppedFromTheSavedGroups() async {
+		let api = FakeAccess()
+		api.groups = linkedIn
+		api.current = IntegrationGrants(
+			defaultAccess: .read, byAgent: ["a": .read], groupsByAgent: ["a": ["posts": .readWrite]])
+		let store = IntegrationAccessStore(
+			api: api, integrationId: "i", agents: agents, canManage: true, provider: "linkedin-unipile")
+		await store.load()
+		await store.setGroup("posts", to: nil, for: agents[1])
+		#expect(api.savedWithGroups.last?.groups.isEmpty == true)
+		#expect(store.groupSummary(for: "a") == nil)
+	}
+
+	@MainActor @Test func anAgentWithNoEntryStartsFromTheDefaultsGroupsAndKeepsThemWhenItTakesALevel() async {
+		let api = FakeAccess()
+		api.groups = linkedIn
+		api.current = IntegrationGrants(defaultAccess: .read, byAgent: [:], defaultGroups: ["messages": .draft])
+		let store = IntegrationAccessStore(
+			api: api, integrationId: "i", agents: agents, canManage: true, provider: "linkedin-unipile")
+		await store.load()
+		#expect(store.groupSummary(for: "a") == "Messages: Draft")
+		await store.set(.readWrite, for: agents[1])
+		#expect(store.groupLevels(for: "a") == ["messages": .draft])
+	}
+
+	@MainActor @Test func aRefusedGroupChangeIsPutBack() async {
+		let api = FakeAccess()
+		api.groups = linkedIn
+		let store = IntegrationAccessStore(
+			api: api, integrationId: "i", agents: agents, canManage: true, provider: "linkedin-unipile")
+		await store.load()
+		api.failure = SettingsError("Draft is not available for Withdraw and delete")
+		await store.setGroup("withdraw_delete", to: .draft, for: agents[1])
+		#expect(store.groupSummary(for: "a") == nil)
+		#expect(store.actionError == "Draft is not available for Withdraw and delete")
+	}
+
+	@MainActor @Test func noAccessShowsNoGroups() async {
+		let api = FakeAccess()
+		api.groups = linkedIn
+		api.current = IntegrationGrants(
+			defaultAccess: .read, byAgent: ["a": .none], groupsByAgent: ["a": ["posts": .readWrite]])
+		let store = IntegrationAccessStore(
+			api: api, integrationId: "i", agents: agents, canManage: true, provider: "linkedin-unipile")
+		await store.load()
+		#expect(store.groupLevels(for: "a").isEmpty)
+	}
+
+	@MainActor @Test func aGroupWithNoDraftPathOffersReadAndFullOnly() {
+		#expect(linkedIn[2].choices == [.readWrite, .read])
+		#expect(linkedIn[0].choices == [.readWrite, .draft, .read])
+	}
+
+	@Test func draftIsOfferedOnSlackAndLinkedInAsWell() {
+		for provider in ["gmail", "resend", "numina", "dinero", "slack", "linkedin-unipile"] {
+			#expect(AgentAccess.offersDraft(provider: provider), "\(provider)")
+		}
+		#expect(!AgentAccess.offersDraft(provider: "github"))
 	}
 
 	@MainActor @Test func readersCannotChange() async {
@@ -449,7 +553,21 @@ struct IntegrationAccessTests {
 	}
 
 	@Test func labelsMatchTheServer() {
-		#expect(AgentAccess.readWrite.label == "Read & write")
+		#expect(AgentAccess.readWrite.label == "Full access")
+		#expect(AgentAccess.draft.label == "Draft")
 		#expect(AgentAccess.none.label == "No access")
 	}
+
+	@Test func draftIsOfferedOnlyWhereTheProviderHasIt() {
+		#expect(AgentAccess.choices(provider: "dinero") == [.readWrite, .draft, .read, .none])
+		#expect(AgentAccess.choices(provider: "gmail").contains(.draft))
+		#expect(AgentAccess.choices(provider: "github") == [.readWrite, .read, .none])
+		#expect(AgentAccess.choices(provider: nil) == [.readWrite, .read, .none])
+	}
+
+	@Test func fullAccessOnResendSaysItSendsFromTheAgentsOwnAddress() {
+		#expect(AgentAccess.readWrite.effect(provider: "resend").contains("own address"))
+		#expect(AgentAccess.draft.effect(provider: "gmail") == "Prepares, a person approves it, then it goes out")
+	}
+
 }

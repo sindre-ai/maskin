@@ -19,6 +19,7 @@ export function reportChatReply(
 		replyThreadRootId: number | null
 		originMessageId: number | null
 		source: 'final_output' | 'post'
+		contentLength: number
 	},
 ): void {
 	const run = async () => {
@@ -46,6 +47,7 @@ export function reportChatReply(
 			latencyMs,
 			path: chatReplyPath(reply.sessionThreadRootId, originThreadRootId),
 			source: reply.source,
+			contentLength: reply.contentLength,
 		})
 	}
 	run().catch((err: unknown) =>

@@ -51,6 +51,7 @@ enum AnalyticsAllowlist {
 			"group_by": .id,
 		],
 		"chat_row_action": ["action": .id, "via": .id],
+		"question_answered": ["seconds_since_shown": .int],
 		"chat_list_search_used": ["result_count_bucket": .id, "operators": .idList],
 		"chat_stop_clicked": [
 			"entity_id": .id, "entity_type": .oneOf(["session"]), "session_id": .id,
@@ -58,6 +59,10 @@ enum AnalyticsAllowlist {
 		],
 		"composer_expanded": ["platform": .oneOf(["web", "iphone"]), "char_count": .int],
 		"composer_expanded_send": ["platform": .oneOf(["web", "iphone"]), "char_count": .int],
+		"search_result_opened": [
+			"entity_id": .id, "entity_type": .id, "result_group": .id, "position": .int, "result_count": .int,
+			"has_query": .bool,
+		],
 		"caller_id_status": [
 			"status": .oneOf(["enabled", "disabled", "unknown"]),
 			"numbers_bucket": .oneOf(["0", "1_100", "101_500", "501_1000", "1000_plus"]),

@@ -346,7 +346,20 @@ export async function resolveClaudeCredentialsWithFailover(
 		// decision.action === 'failover' — AC-U2 / AC-T3.
 		if (isLast) {
 			if (chain.length === 1) {
-				// AC-U4: a lone credential → no silent fallback to nothing.
+				// AC-U4: a lone credential → no silent fallback to nothing. An
+				// auth/expiry rejection is still stamped against it so the Keys
+				// page can show a dead lone credential instead of a false
+				// Connected. A quota limit is not a dead credential, so it is
+				// left unstamped.
+				if (AUTH_CLASS_FAILOVER_REASONS.has(decision.reason)) {
+					await recordLoneSlotFailure({
+						db,
+						workspaceId,
+						slot: entry.id,
+						reason: decision.reason,
+						now: now(),
+					})
+				}
 				return { slot: entry.id, tokens }
 			}
 			await recordChainExhausted({
@@ -434,7 +447,7 @@ async function loadAndRefreshSlot(
 		const result = await refreshSlotSingleFlight(db, workspaceId, slot, encrypted, bufferMs)
 		return { tokens: result.tokens, refreshFailure: null }
 	} catch (err) {
-		reportClaudeRefreshFailure({ workspaceId, slot, caller: 'session_start', error: err })
+		reportClaudeRefreshFailure({ workspaceId, slot, caller: 'session_start', error: err, db })
 		logger.warn('Failed to refresh Claude OAuth slot', {
 			workspaceId,
 			slot,
@@ -490,6 +503,7 @@ async function attemptChainHeadRecovery(params: {
 					slot: headSlot,
 					caller: 'failover_recovery',
 					error: err,
+					db,
 				})
 				const decision = classifyClaudeFailureWithReset(classifierInputFromError(err))
 				return { healthy: false, reason: decision.reason }
@@ -605,6 +619,58 @@ async function recordChainExhausted(params: {
 }
 
 /**
+ * Stamp a failure against a workspace's only Claude credential. Unlike
+ * `recordChainExhausted` there is no chain to exhaust, so this writes no
+ * failover event — the caller still hands the tokens back so the session keeps
+ * its hard-failure behaviour (AC-U4). The record is what lets the Keys page
+ * show the lone credential as Unhealthy instead of a false Connected; a
+ * re-import clears it, and a later healthy probe clears it too.
+ *
+ * Failures are swallowed: a session start must not be blocked by bookkeeping.
+ */
+async function recordLoneSlotFailure(params: {
+	db: Database
+	workspaceId: string
+	slot: OAuthSlotKind
+	reason: string
+	now: number
+}): Promise<void> {
+	const { db, workspaceId, slot, reason, now } = params
+	try {
+		await db.transaction(async (tx) => {
+			const [latest] = await tx
+				.select()
+				.from(workspaces)
+				.where(eq(workspaces.id, workspaceId))
+				.for('update')
+				.limit(1)
+			if (!latest) return
+			const latestSettings = (latest.settings as Record<string, unknown>) ?? {}
+			const existing = readFailoverState(latestSettings.claude_oauth)
+			const recorded = slotFailure(existing, slot)
+			if (recorded.at === now && recorded.reason === reason) return
+			const nextOAuth = writeFailoverState(
+				latestSettings.claude_oauth,
+				withSlotFailure({ ...existing, active_slot: slot }, slot, { at: now, reason }),
+			)
+			await tx
+				.update(workspaces)
+				.set({
+					settings: { ...latestSettings, claude_oauth: nextOAuth },
+					updatedAt: new Date(),
+				})
+				.where(eq(workspaces.id, workspaceId))
+		})
+	} catch (err) {
+		logger.warn('Failed to record a lone Claude OAuth slot failure', {
+			workspaceId,
+			slot,
+			error: err instanceof Error ? err.message : String(err),
+		})
+	}
+}
+
+/**
  * sessions.config key holding the access-token expiry (epoch ms) a container
  * launched with. Stamped only when the refresh token was withheld from it, so
  * its presence means "this session cannot refresh itself".
@@ -655,13 +721,33 @@ export function reportClaudeSessionAuthDeath(params: {
 	sessionId: string
 	workspaceId: string
 	config: Record<string, unknown> | null | undefined
+	/** When the session began running. */
+	startedAt?: Date | null
+	now?: number
 }): void {
 	const { sessionId, workspaceId } = params
 	const config = params.config ?? {}
+	const now = params.now ?? Date.now()
 	try {
 		const route = typeof config.llm_route === 'string' ? config.llm_route : 'unknown'
 		const slot = typeof config.llm_oauth_slot === 'string' ? config.llm_oauth_slot : 'none'
-		const refreshWithheld = typeof config[SESSION_OAUTH_EXPIRES_AT_KEY] === 'number'
+		const expiresAtRaw = config[SESSION_OAUTH_EXPIRES_AT_KEY]
+		const expiresAt = typeof expiresAtRaw === 'number' ? expiresAtRaw : undefined
+		const refreshWithheld = expiresAt !== undefined
+		// Does the death line up with the access token the container launched
+		// with running out? Only known when the refresh token was withheld, because
+		// only then is that expiry stamped on the session. A burst of 'yes' with
+		// the same expiry points at the launch buffer; 'no' points at the renewal.
+		const expiredAtDeath =
+			expiresAt === undefined
+				? 'unknown'
+				: now >= expiresAt - ACCESS_TOKEN_EXPIRY_SLACK_MS
+					? 'yes'
+					: 'no'
+		const sessionAgeSeconds = params.startedAt
+			? Math.max(0, Math.round((now - params.startedAt.getTime()) / 1000))
+			: null
+		const msPastExpiry = expiresAt === undefined ? null : Math.round(now - expiresAt)
 		Sentry.captureMessage('Claude session died on a 401', {
 			level: 'error',
 			tags: {
@@ -670,6 +756,7 @@ export function reportClaudeSessionAuthDeath(params: {
 				route,
 				slot,
 				refresh_withheld: String(refreshWithheld),
+				expired_at_death: expiredAtDeath,
 			},
 			extra: {
 				workspaceId,
@@ -677,9 +764,12 @@ export function reportClaudeSessionAuthDeath(params: {
 				route,
 				slot,
 				refreshWithheld,
-				failedAt: new Date().toISOString(),
+				expiredAtDeath,
+				sessionAgeSeconds,
+				msPastExpiry,
+				failedAt: new Date(now).toISOString(),
 			},
-			fingerprint: ['claude-session-auth-death', route, String(refreshWithheld)],
+			fingerprint: ['claude-session-auth-death', route, String(refreshWithheld), expiredAtDeath],
 		})
 	} catch (sentryErr) {
 		console.error('[sentry] captureMessage failed', sentryErr)

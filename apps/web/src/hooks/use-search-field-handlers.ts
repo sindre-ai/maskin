@@ -13,9 +13,9 @@ import {
 } from '@/lib/analytics'
 import type { SearchParts } from '@/lib/search/parts'
 import { type Suggestion, typeText } from '@/lib/search/pillify'
-import type { ParticipantOption, Vocabulary } from '@/lib/search/vocabulary'
+import type { Vocabulary } from '@/lib/search/vocabulary'
 import { type RefObject, useCallback } from 'react'
-import type { PickVia } from './use-participant-menu'
+import type { MenuItem, PickVia } from './use-participant-menu'
 import type { SearchAction } from './use-search-state'
 
 interface Input {
@@ -86,10 +86,18 @@ export function useSearchFieldHandlers({
 		}
 		dispatch({ type: 'backspace' })
 	}
-	const onPickParticipant = (option: ParticipantOption, via: PickVia) => {
-		track({ dimension: 'participant', action: 'add', value: option.id, kind: 'pill', via })
-		onEdit?.()
-		dispatch({ type: 'pickParticipant', id: option.id })
+	const onPickMenuItem = (item: MenuItem, via: PickVia) => {
+		if (item.kind === 'type') {
+			for (const key of item.option.keys) {
+				track({ dimension: 'type', action: 'add', value: key, kind: 'pill', via })
+			}
+			onEdit?.()
+			dispatch({ type: 'pickTypes', keys: item.option.keys })
+		} else {
+			track({ dimension: 'participant', action: 'add', value: item.option.id, kind: 'pill', via })
+			onEdit?.()
+			dispatch({ type: 'pickParticipant', id: item.option.id })
+		}
 		inputRef.current?.focus()
 	}
 	const onRemovePill = (index: number) => {
@@ -113,6 +121,6 @@ export function useSearchFieldHandlers({
 		onAcceptSuggestion,
 		onBackspaceToWord,
 		onRemovePill,
-		onPickParticipant,
+		onPickMenuItem,
 	}
 }

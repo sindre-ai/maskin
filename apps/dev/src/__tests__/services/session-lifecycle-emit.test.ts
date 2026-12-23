@@ -181,6 +181,9 @@ describe('emitCompletion — agent_session_completed', () => {
 			cost_usd: 0.12,
 			skills_attached: 3,
 			skills_staged: 2,
+			// No madeChange argument was passed, so the property stays off.
+			made_change: undefined,
+			emitted_from: 'dev_backend',
 			model: 'claude-opus-5-5',
 			model_source: 'agent',
 			route: LLM_ROUTE_OAUTH,

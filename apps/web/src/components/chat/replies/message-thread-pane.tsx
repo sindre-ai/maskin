@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
 	flattenMessagesOldestFirst,
 	useConversation,
@@ -50,6 +51,8 @@ export function MessageThreadPane({
 }: MessageThreadPaneProps) {
 	const self = getStoredActor()
 	const { data: conversation } = useConversation(conversationId, workspaceId)
+	const groupChat =
+		(conversation?.participants ?? []).filter((p) => p.actorType === 'agent').length > 1
 	const main = useConversationMessages(conversationId, workspaceId)
 	const mainMessages = useMemo(() => flattenMessagesOldestFirst(main.data), [main.data])
 	const mainRoot = mainMessages.find((m) => m.id === rootId)
@@ -181,17 +184,29 @@ export function MessageThreadPane({
 			className={cn('relative flex h-full min-h-0 w-full flex-col bg-surface-sunken', className)}
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-				<h2 className="text-sm font-semibold text-foreground">Thread</h2>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					className="h-6 w-6"
-					onClick={onClose}
-					aria-label="Close thread"
-				>
-					<X size={14} />
-				</Button>
+				<div className="min-w-0">
+					<h2 className="text-sm font-semibold text-foreground">Thread</h2>
+					{conversation && root ? (
+						<p className="truncate text-xs text-muted-foreground">
+							{conversation.title} · {root.actorName}
+						</p>
+					) : null}
+				</div>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							className="size-8 rounded-full pointer-coarse:size-11"
+							onClick={onClose}
+							aria-label="Close thread"
+						>
+							<X size={14} />
+						</Button>
+					</TooltipTrigger>
+					<TooltipContent>Close · Esc</TooltipContent>
+				</Tooltip>
 			</div>
 			{resolving ? (
 				<div className="flex flex-1 items-center justify-center">
@@ -216,7 +231,8 @@ export function MessageThreadPane({
 						// The scroller clips a chip's hover preview, so the preview places itself inside it.
 						{...{ [PREVIEW_BOUNDS_ATTR]: '' }}
 						data-floating-scroller
-						className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-[calc(var(--reply-composer-h,6rem)+8px)] scroll-pb-[calc(var(--reply-composer-h,6rem)+8px)]"
+						// `pt-9` leaves room for the hover toolbar above the first message.
+						className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-9 pb-[calc(var(--reply-composer-h,6rem)+8px)] scroll-pb-[calc(var(--reply-composer-h,6rem)+8px)]"
 					>
 						<MessageBubble
 							workspaceId={workspaceId}
@@ -224,6 +240,7 @@ export function MessageThreadPane({
 							questionAnswer={answeredQuestions.get(root.id)}
 							activity={(byReplyMessageId.get(root.id) ?? []).map((turn, i) => (
 								<MessageActivity
+									groupChat={groupChat}
 									key={`${turn.sessionId}-above-${i}`}
 									workspaceId={workspaceId}
 									turn={turn}
@@ -259,6 +276,7 @@ export function MessageThreadPane({
 						{replyMessages.map((reply) => {
 							const started = (byTriggerMessageId.get(reply.id) ?? []).map((turn, i) => (
 								<MessageActivity
+									groupChat={groupChat}
 									key={`${turn.sessionId}-below-${i}`}
 									workspaceId={workspaceId}
 									turn={turn}
@@ -282,6 +300,7 @@ export function MessageThreadPane({
 										questionAnswer={answeredQuestions.get(reply.id)}
 										activity={(byReplyMessageId.get(reply.id) ?? []).map((turn, i) => (
 											<MessageActivity
+												groupChat={groupChat}
 												key={`${turn.sessionId}-above-${i}`}
 												workspaceId={workspaceId}
 												turn={turn}
@@ -295,6 +314,7 @@ export function MessageThreadPane({
 						})}
 						{fallbackHere.map((turn, i) => (
 							<MessageActivity
+								groupChat={groupChat}
 								key={`${turn.sessionId}-pending-${i}`}
 								workspaceId={workspaceId}
 								turn={turn}
@@ -305,8 +325,14 @@ export function MessageThreadPane({
 					<FloatingFooter
 						name="--reply-composer-h"
 						keepAtBottom
-						className="flex flex-col gap-2 px-4 pt-2 pb-3.5"
+						className="flex flex-col gap-2 bg-surface-sunken px-4 pt-2 pb-3.5"
 					>
+						<ThreadComposer
+							workspaceId={workspaceId}
+							conversationId={conversationId}
+							reply={reply}
+							onEscape={onClose}
+						/>
 						<div className="flex items-center gap-2">
 							<Checkbox
 								id={`also-in-channel-${rootId}`}
@@ -320,11 +346,6 @@ export function MessageThreadPane({
 								Also send to chat
 							</Label>
 						</div>
-						<ThreadComposer
-							workspaceId={workspaceId}
-							conversationId={conversationId}
-							reply={reply}
-						/>
 					</FloatingFooter>
 				</>
 			)}

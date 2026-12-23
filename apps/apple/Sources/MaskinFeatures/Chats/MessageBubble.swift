@@ -281,7 +281,10 @@ struct StreamingReplyBubble: View {
 	var stopped = false
 	var namesAgent = false
 
-	private var hasText: Bool { !(text ?? "").isEmpty }
+	/// What a person reads of the streaming words: the agent's hidden sources line is never shown,
+	/// not even half typed. The server takes it out of the saved answer.
+	private var shown: String { AnswerSources.hidingSourcesLine(in: text ?? "") }
+	private var hasText: Bool { !shown.isEmpty }
 	/// One line of the 16pt reply text, following Dynamic Type like the text does.
 	@ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = MaskinFontSize.t16 + BubbleShape.lineSpacing
 
@@ -291,9 +294,9 @@ struct StreamingReplyBubble: View {
 				AgentNameLabel(name: agent.name, working: !stopped)
 			}
 			Group {
-				if hasText, let text {
+				if hasText {
 					HStack(alignment: .lastTextBaseline, spacing: MaskinSpace.s1) {
-						Text(text).font(MaskinTypeface.sans(MaskinFontSize.t16, relativeTo: .body))
+						Text(shown).font(MaskinTypeface.sans(MaskinFontSize.t16, relativeTo: .body))
 							.lineSpacing(BubbleShape.lineSpacing).foregroundStyle(MaskinColor.ink2)
 						if !stopped { BlinkingCaret() }
 					}

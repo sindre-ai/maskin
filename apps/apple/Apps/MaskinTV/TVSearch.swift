@@ -135,7 +135,7 @@ struct TVSearch: View {
 		case .team: .chat(result.entityId)
 		case .flows: .flow(result.entityId)
 		case .objects: .object(result.entityId)
-		case .agents, .files: nil
+		case .agents, .people, .automations, .files: nil
 		}
 	}
 
@@ -145,6 +145,8 @@ struct TVSearch: View {
 		case .chat: "bubble.left"
 		case .agent: "person.2"
 		case .file: "doc.text"
+		case .person: "person"
+		case .automation: "bolt"
 		}
 	}
 }

@@ -26,6 +26,7 @@ interface SavedMeeting {
 	systemActorId: string
 	title: string
 	content: string | null
+	status: string
 	metadata: (existing: Record<string, unknown> | null) => Record<string, unknown>
 }
 
@@ -122,6 +123,7 @@ describe('syncMicrosoftIntegration', () => {
 		expect(args.systemActorId).toBe('actor-1')
 		expect(args.title).toBe('Weekly sync')
 		expect(args.content).toBe('**Ada:** Hello there')
+		expect(args.status).toBe('happened')
 		expect(args.metadata(null)).toMatchObject({ source: 'microsoft-teams', _ms_event_id: 'ev-1' })
 		// Only provider and ok: no title, text or names.
 		expect(track).toHaveBeenCalledWith({ provider: 'microsoft', actorId: 'actor-1', ok: true })
@@ -133,6 +135,9 @@ describe('syncMicrosoftIntegration', () => {
 		await run(db, graphFetch({}))
 		const keys = saveMeeting.mock.calls.map((c) => (c[1] as { externalId: string }).externalId)
 		expect(keys[0]).toBe(keys[1])
+		// A re-run writes happened again, so the upsert never moves it back to done.
+		const statuses = saveMeeting.mock.calls.map((c) => (c[1] as SavedMeeting).status)
+		expect(statuses).toEqual(['happened', 'happened'])
 	})
 
 	it('skips an event that already landed without calling Graph again', async () => {

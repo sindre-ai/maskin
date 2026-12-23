@@ -6,15 +6,18 @@
  * Two groups (checked against the OpenAPI spec, 24 Nov 2026):
  *
  * - Booking tools (emailing a sales invoice, chasing a late one) reach the customer or the
- *   customer's books, so they sit behind the owner's booking switch with BookVoucher
- *   (./allowed-tools.ts). Each carries the version stamp (timestamp) of the document the agent
+ *   customer's books, so they need Full access, like BookVoucher
+ *   (./tool-levels.ts). Each carries the version stamp (timestamp) of the document the agent
  *   looked at, so Dinero refuses it if the document changed since (dineroCallRefusal in
  *   ./action-log.ts checks it is there).
- * - Draft tools, open without the switch: list_posted_entries only reads, update_purchase_voucher_draft
- *   edits a purchase voucher draft (Dinero refuses a booked one), and delete_finance_voucher_draft
- *   removes a finance voucher draft. Dinero's delete of a booked finance voucher books an offset
- *   entry instead, so the bridge reads the voucher first and sends the delete only when its status
- *   is Draft, with the timestamp it just read. Anything else is refused and nothing is deleted.
+ * - Draft-handling tools, named so because they only read or touch a draft: list_posted_entries
+ *   only reads (a Read tool); update_purchase_voucher_draft edits a purchase voucher draft (Dinero
+ *   refuses a booked one), and delete_finance_voucher_draft and delete_purchase_draft remove a
+ *   finance or purchase voucher draft. update_purchase_voucher_draft stays at Full in
+ *   ./tool-levels.ts; the two deletes are placed at Draft because they only ever remove a draft.
+ *   Dinero's delete of a booked voucher books an offset entry instead, so the bridge reads the voucher first and sends
+ *   the delete only when its status is Draft, with the timestamp it just read. Anything else is
+ *   refused and nothing is deleted.
  */
 
 export const DINERO_API_URL = 'https://api.dinero.dk'
@@ -194,6 +197,16 @@ export const DINERO_BRIDGE_DRAFT_TOOLS: readonly BridgeTool[] = [
 		},
 	},
 	{
+		name: 'delete_purchase_draft',
+		description:
+			'Deletes a purchase voucher that is still a draft, such as an empty scan draft. Refused, with nothing deleted, when the voucher is booked or being edited: a booked voucher is corrected with a counter-posting instead.',
+		inputSchema: {
+			type: 'object',
+			properties: { organizationId, voucherGuid },
+			required: ['organizationId', 'voucherGuid'],
+		},
+	},
+	{
 		name: 'delete_finance_voucher_draft',
 		description:
 			'Deletes a finance voucher (manual voucher) that is still a draft. Refused, with nothing deleted, when the voucher is booked or being edited: a booked voucher is corrected with a counter-posting instead.',
@@ -226,6 +239,11 @@ export function isDineroBridgeTool(name: string): boolean {
 export interface BridgeResult {
 	isError: boolean
 	text: string
+	/**
+	 * The voucher exactly as the bridge read it before a guarded delete, whatever the outcome. The
+	 * gateway writes it into the action log, so a wrong delete can be recreated from the log.
+	 */
+	voucherBefore?: unknown
 }
 
 type Args = Record<string, unknown>
@@ -347,10 +365,11 @@ function buildCall(tool: string, args: Args): ApiCall | string {
 		}
 	}
 
-	if (tool === 'delete_finance_voucher_draft') {
+	if (tool === 'delete_finance_voucher_draft' || tool === 'delete_purchase_draft') {
 		const voucher = uuidArg(args, 'voucherGuid')
-		if (!voucher) return 'voucherGuid must be the guid of a finance voucher draft.'
-		const path = `/v1/${org}/vouchers/manuel/${voucher}`
+		if (!voucher)
+			return `voucherGuid must be the guid of a ${tool === 'delete_purchase_draft' ? 'purchase' : 'finance'} voucher draft.`
+		const path = `/v1/${org}/vouchers/${tool === 'delete_purchase_draft' ? 'purchase' : 'manuel'}/${voucher}`
 		return {
 			method: 'DELETE',
 			path,
@@ -446,6 +465,9 @@ export async function callDineroBridge(
 	}
 
 	let body = call.body
+	let voucherBefore: unknown
+	const withBefore = (result: BridgeResult): BridgeResult =>
+		voucherBefore === undefined ? result : { ...result, voucherBefore }
 	if (call.preflight) {
 		let read: Response
 		try {
@@ -466,8 +488,9 @@ export async function callDineroBridge(
 		} catch {
 			parsed = null
 		}
+		if (parsed && typeof parsed === 'object') voucherBefore = parsed
 		const verdict = call.preflight.decide(parsed)
-		if ('refusal' in verdict) return { isError: true, text: verdict.refusal }
+		if ('refusal' in verdict) return withBefore({ isError: true, text: verdict.refusal })
 		body = verdict.body
 	}
 
@@ -475,7 +498,7 @@ export async function callDineroBridge(
 	try {
 		res = await send(call.method, call.path, call.query, body)
 	} catch {
-		return UNREACHABLE
+		return withBefore(UNREACHABLE)
 	}
 	const limit = call.limit ?? RESULT_LIMIT
 	const full = await res.text().catch(() => '')
@@ -483,12 +506,18 @@ export async function callDineroBridge(
 	const answer = full.slice(0, limit)
 	if (res.ok) {
 		if (cut) {
-			return {
+			return withBefore({
 				isError: false,
 				text: `${answer}\n\n[Cut at ${limit} characters: the answer is longer. Ask for a shorter date range.]`,
-			}
+			})
 		}
-		return { isError: false, text: answer || `Dinero accepted ${tool} (HTTP ${res.status}).` }
+		return withBefore({
+			isError: false,
+			text: answer || `Dinero accepted ${tool} (HTTP ${res.status}).`,
+		})
 	}
-	return { isError: true, text: `Dinero refused ${tool} (HTTP ${res.status}): ${answer}` }
+	return withBefore({
+		isError: true,
+		text: `Dinero refused ${tool} (HTTP ${res.status}): ${answer}`,
+	})
 }

@@ -8,6 +8,9 @@ vi.mock('@tanstack/react-router', async () => {
 	return mockTanStackRouter()
 })
 
+// Your own message draws its links itself here; the formatted path is covered elsewhere.
+vi.mock('@/lib/markdown-syntax', () => ({ hasMarkdownSyntax: () => false }))
+
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 
 vi.mock('@/lib/api', () => ({
@@ -24,6 +27,7 @@ vi.mock('@/lib/api', () => ({
 // One line of text per card the bubble draws, so the test reads which messages get one.
 vi.mock('@/components/chat/linked-object-preview', async () => ({
 	DraftNotesContext: (await import('react')).createContext(new Map()),
+	BatchedDraftIdsContext: (await import('react')).createContext(new Set<string>()),
 	renderLinkedCard: (
 		target: { kind: string; id: string },
 		_fallback: ReactNode,

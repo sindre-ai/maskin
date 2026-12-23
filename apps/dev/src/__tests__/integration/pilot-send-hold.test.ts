@@ -1,26 +1,54 @@
 import { randomUUID } from 'node:crypto'
-import { objects, sendPermissions, sessions, triggers } from '@maskin/db/schema'
+import { integrations, objects, sessions, triggers, workspaceMembers } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
-import { decideSend } from '../../lib/send-gate'
+import { encrypt } from '../../lib/crypto'
+import { decideSend, pilotIsReason } from '../../lib/send-gate'
 import { flowsOfSession } from '../../lib/session-flow'
 import {
 	buildSession,
 	buildTrigger,
 	insertActor,
+	insertAgentGrant,
 	insertObject,
 	insertRelationship,
 	insertWorkspace,
 } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
-async function setup() {
+/**
+ * A workspace with an agent that has the given level on Gmail (Full unless a test says
+ * otherwise), and a trigger that targets it. `integrationId` is the Gmail integration the send
+ * is judged against.
+ */
+async function setup(level: 'read' | 'draft' | 'read_write' = 'read_write') {
 	const ws = await insertWorkspace(db, getTestActorId())
 	const agent = await insertActor(db, { type: 'agent' })
+	await db
+		.insert(workspaceMembers)
+		.values({ workspaceId: ws.id, actorId: agent.id, role: 'member' })
+	const [gmail] = await db
+		.insert(integrations)
+		.values({
+			workspaceId: ws.id,
+			provider: 'gmail',
+			status: 'active',
+			externalId: 'sender@example.com',
+			credentials: encrypt(JSON.stringify({ accessToken: 'live-token' })),
+			createdBy: getTestActorId(),
+		})
+		.returning()
+	if (!gmail) throw new Error('gmail integration was not inserted')
+	await insertAgentGrant(db, {
+		workspaceId: ws.id,
+		integrationId: gmail.id,
+		actorId: agent.id,
+		access: level,
+	})
 	const [trigger] = await db
 		.insert(triggers)
 		.values(buildTrigger({ workspaceId: ws.id, targetActorId: agent.id, createdBy: agent.id }))
 		.returning()
-	return { ws, agent, trigger }
+	return { ws, agent, trigger, integrationId: gmail.id }
 }
 
 async function insertFlow(
@@ -45,55 +73,39 @@ async function insertSession(overrides: Record<string, unknown>) {
 	return row
 }
 
-function setting(
-	workspaceId: string,
-	agentId: string,
-	mode: 'always_allow' | 'ask_first' | 'deny',
-	kind = 'email',
-) {
-	return db.insert(sendPermissions).values({
-		workspaceId,
-		agentId,
-		kind,
-		mode,
-		updatedBy: getTestActorId(),
-	} as never)
-}
-
-describe('a flow in pilot holds sends', () => {
-	it('turns Always allow into needs_approval for a session whose trigger the pilot flow lists', async () => {
-		const { ws, agent, trigger } = await setup()
+describe('a flow in pilot caps sends at Draft', () => {
+	it('turns Full into needs_approval for a session whose trigger the pilot flow lists', async () => {
+		const { ws, agent, trigger, integrationId } = await setup()
 		await insertFlow(ws.id, 'pilot', [trigger.id])
 		const session = await insertSession({
 			workspaceId: ws.id,
 			actorId: agent.id,
 			triggerId: trigger.id,
 		})
-		for (const kind of ['email', 'slack_message', 'linkedin_message', 'linkedin_post']) {
-			expect(
-				await decideSend(db, {
-					workspaceId: ws.id,
-					agentId: agent.id,
-					kind,
-					sessionId: session.id,
-				}),
-			).toBe('needs_approval')
-		}
+		expect(
+			await decideSend(db, {
+				workspaceId: ws.id,
+				agentId: agent.id,
+				integrationId,
+				tool: 'gmail_send_email',
+				sessionId: session.id,
+			}),
+		).toBe('needs_approval')
 	})
 
-	it('holds an own-address email set to Always allow in a pilot flow, and sends it under a supervised one', async () => {
-		const { ws, agent, trigger } = await setup()
+	it('holds an agent on Full in a pilot flow, and sends it under a supervised one', async () => {
+		const { ws, agent, trigger, integrationId } = await setup()
 		const flow = await insertFlow(ws.id, 'pilot', [trigger.id])
 		const session = await insertSession({
 			workspaceId: ws.id,
 			actorId: agent.id,
 			triggerId: trigger.id,
 		})
-		await setting(ws.id, agent.id, 'always_allow', 'agent_email')
 		const params = {
 			workspaceId: ws.id,
 			agentId: agent.id,
-			kind: 'agent_email',
+			integrationId,
+			tool: 'gmail_send_email',
 			sessionId: session.id,
 		}
 		expect(await decideSend(db, params)).toBe('needs_approval')
@@ -101,52 +113,109 @@ describe('a flow in pilot holds sends', () => {
 		expect(await decideSend(db, params)).toBe('send_now')
 	})
 
+	it('says pilot is the reason only when the agent is on Full and the flow is in pilot', async () => {
+		const full = await setup()
+		await insertFlow(full.ws.id, 'pilot', [full.trigger.id])
+		const fullSession = await insertSession({
+			workspaceId: full.ws.id,
+			actorId: full.agent.id,
+			triggerId: full.trigger.id,
+		})
+		expect(
+			await pilotIsReason(db, {
+				workspaceId: full.ws.id,
+				agentId: full.agent.id,
+				integrationId: full.integrationId,
+				tool: 'gmail_send_email',
+				sessionId: fullSession.id,
+			}),
+		).toBe(true)
+
+		// On Draft the agent's own level is why the send waits, not the flow.
+		const draft = await setup('draft')
+		await insertFlow(draft.ws.id, 'pilot', [draft.trigger.id])
+		const draftSession = await insertSession({
+			workspaceId: draft.ws.id,
+			actorId: draft.agent.id,
+			triggerId: draft.trigger.id,
+		})
+		expect(
+			await pilotIsReason(db, {
+				workspaceId: draft.ws.id,
+				agentId: draft.agent.id,
+				integrationId: draft.integrationId,
+				tool: 'gmail_send_email',
+				sessionId: draftSession.id,
+			}),
+		).toBe(false)
+	})
+
 	it('sends as before under a supervised or live flow, and for a call with no session', async () => {
-		const { ws, agent, trigger } = await setup()
+		const { ws, agent, trigger, integrationId } = await setup()
 		const flow = await insertFlow(ws.id, 'supervised', [trigger.id])
 		const session = await insertSession({
 			workspaceId: ws.id,
 			actorId: agent.id,
 			triggerId: trigger.id,
 		})
-		const params = { workspaceId: ws.id, agentId: agent.id, kind: 'email' }
+		const params = {
+			workspaceId: ws.id,
+			agentId: agent.id,
+			integrationId,
+			tool: 'gmail_send_email',
+		}
 		expect(await decideSend(db, { ...params, sessionId: session.id })).toBe('send_now')
 		await db.update(objects).set({ status: 'live' }).where(eq(objects.id, flow.id))
 		expect(await decideSend(db, { ...params, sessionId: session.id })).toBe('send_now')
 		expect(await decideSend(db, params)).toBe('send_now')
 	})
 
-	it('keeps deny as deny and ask_first as ask_first', async () => {
-		const { ws, agent, trigger } = await setup()
-		await insertFlow(ws.id, 'pilot', [trigger.id])
-		const session = await insertSession({
-			workspaceId: ws.id,
-			actorId: agent.id,
-			triggerId: trigger.id,
-		})
-		await setting(ws.id, agent.id, 'deny', 'email')
-		await setting(ws.id, agent.id, 'ask_first', 'slack_message')
-		const base = { workspaceId: ws.id, agentId: agent.id, sessionId: session.id }
-		expect(await decideSend(db, { ...base, kind: 'email' })).toBe('denied')
-		expect(await decideSend(db, { ...base, kind: 'slack_message' })).toBe('needs_approval')
+	it('never raises a level: Read stays denied and Draft stays needs_approval in a pilot flow', async () => {
+		for (const [level, expected] of [
+			['read', 'denied'],
+			['draft', 'needs_approval'],
+		] as const) {
+			const { ws, agent, trigger, integrationId } = await setup(level)
+			await insertFlow(ws.id, 'pilot', [trigger.id])
+			const session = await insertSession({
+				workspaceId: ws.id,
+				actorId: agent.id,
+				triggerId: trigger.id,
+			})
+			expect(
+				await decideSend(db, {
+					workspaceId: ws.id,
+					agentId: agent.id,
+					integrationId,
+					tool: 'gmail_send_email',
+					sessionId: session.id,
+				}),
+			).toBe(expected)
+		}
 	})
 
 	it('reads the flow status on every call, nothing cached', async () => {
-		const { ws, agent, trigger } = await setup()
+		const { ws, agent, trigger, integrationId } = await setup()
 		const flow = await insertFlow(ws.id, 'pilot', [trigger.id])
 		const session = await insertSession({
 			workspaceId: ws.id,
 			actorId: agent.id,
 			triggerId: trigger.id,
 		})
-		const params = { workspaceId: ws.id, agentId: agent.id, kind: 'email', sessionId: session.id }
+		const params = {
+			workspaceId: ws.id,
+			agentId: agent.id,
+			integrationId,
+			tool: 'gmail_send_email',
+			sessionId: session.id,
+		}
 		expect(await decideSend(db, params)).toBe('needs_approval')
 		await db.update(objects).set({ status: 'supervised' }).where(eq(objects.id, flow.id))
 		expect(await decideSend(db, params)).toBe('send_now')
 	})
 
 	it('holds when any one of several qualifying flows is in pilot', async () => {
-		const { ws, agent, trigger } = await setup()
+		const { ws, agent, trigger, integrationId } = await setup()
 		await insertFlow(ws.id, 'live', [trigger.id], 'Live flow')
 		await insertFlow(ws.id, 'pilot', [trigger.id], 'Pilot flow')
 		const session = await insertSession({
@@ -158,14 +227,15 @@ describe('a flow in pilot holds sends', () => {
 			await decideSend(db, {
 				workspaceId: ws.id,
 				agentId: agent.id,
-				kind: 'email',
+				integrationId,
+				tool: 'gmail_send_email',
 				sessionId: session.id,
 			}),
 		).toBe('needs_approval')
 	})
 
 	it('finds the flow through the source item when the trigger is in no flow', async () => {
-		const { ws, agent, trigger } = await setup()
+		const { ws, agent, trigger, integrationId } = await setup()
 		const flow = await insertFlow(ws.id, 'pilot')
 		const item = await insertObject(db, ws.id, getTestActorId(), { type: 'task' })
 		await insertRelationship(db, getTestActorId(), {
@@ -185,14 +255,15 @@ describe('a flow in pilot holds sends', () => {
 			await decideSend(db, {
 				workspaceId: ws.id,
 				agentId: agent.id,
-				kind: 'email',
+				integrationId,
+				tool: 'gmail_send_email',
 				sessionId: session.id,
 			}),
 		).toBe('needs_approval')
 	})
 
 	it('does not cover a session with no trigger, even when its source item is in a pilot flow', async () => {
-		const { ws, agent } = await setup()
+		const { ws, agent, integrationId } = await setup()
 		const flow = await insertFlow(ws.id, 'pilot')
 		const item = await insertObject(db, ws.id, getTestActorId(), { type: 'bet' })
 		await insertRelationship(db, getTestActorId(), {
@@ -224,12 +295,12 @@ describe('a flow in pilot holds sends', () => {
 				}),
 			).toEqual([])
 		}
-		await setting(ws.id, agent.id, 'always_allow')
 		expect(
 			await decideSend(db, {
 				workspaceId: ws.id,
 				agentId: agent.id,
-				kind: 'email',
+				integrationId,
+				tool: 'gmail_send_email',
 				sessionId: chat.id,
 			}),
 		).toBe('send_now')
@@ -286,14 +357,14 @@ describe('a flow in pilot holds sends', () => {
 	})
 
 	it('holds the send when the flow lookup fails', async () => {
-		const { ws, agent } = await setup()
-		// The send setting is read first and passes; every read after it (the session) fails.
+		const { ws, agent, integrationId } = await setup()
+		// The chat lookup and the level lookup pass; every read after them (the session's flow) fails.
 		let reads = 0
 		const broken = new Proxy(db, {
 			get(target, prop, receiver) {
 				if (prop === 'select') {
 					return (...args: unknown[]) => {
-						if (++reads > 1) throw new Error('lookup failed')
+						if (++reads > 2) throw new Error('lookup failed')
 						return (target.select as (...a: unknown[]) => unknown)(...args)
 					}
 				}
@@ -304,7 +375,8 @@ describe('a flow in pilot holds sends', () => {
 			await decideSend(broken, {
 				workspaceId: ws.id,
 				agentId: agent.id,
-				kind: 'email',
+				integrationId,
+				tool: 'gmail_send_email',
 				sessionId: randomUUID(),
 			}),
 		).toBe('needs_approval')

@@ -45,6 +45,18 @@ export type DesktopHostInfo = {
 
 export type AgentDesktopSummary = { agentId: string; status: 'running' | 'suspended' }
 
+/**
+ * The host refused to start or wake a computer and said why (low disk, too many
+ * computers running). The message is meant to be shown as is: it tells the agent
+ * whether trying again now can work.
+ */
+export class DesktopUnavailableError extends Error {
+	constructor(message: string) {
+		super(message)
+		this.name = 'DesktopUnavailableError'
+	}
+}
+
 export interface WorkspaceDesktopServiceDeps {
 	listServers: () => Promise<DesktopServer[]>
 	fetchImpl?: typeof fetch
@@ -224,10 +236,20 @@ export class WorkspaceDesktopService {
 		if (!target) return null
 		const res = await this.call(target, 'PUT', workspaceId, agentId, ENSURE_TIMEOUT_MS)
 		if (!res.ok) {
+			const failure = (await res.json().catch(() => null)) as { message?: unknown } | null
+			const message =
+				typeof failure?.message === 'string' && failure.message.trim() !== ''
+					? failure.message
+					: null
 			logger.error('agent-server failed to provision desktop', {
 				serverId: target.id,
 				status: res.status,
+				message,
 			})
+			// A refusal the host explained (its disk is low, too many computers are
+			// running) is the agent's answer: it says whether retrying now can work.
+			// Dropping it left every caller with "No desktop could be started".
+			if (message) throw new DesktopUnavailableError(message)
 			return null
 		}
 		const body = (await res.json()) as { password?: unknown }

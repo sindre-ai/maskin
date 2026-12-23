@@ -22,6 +22,14 @@ vi.mock('../../lib/analytics/onboarding-funnel', () => ({
 	trackFirstRunSettled: vi.fn().mockResolvedValue(undefined),
 }))
 
+// The YouTube retention sweep runs inside pruneSessionLogs and reads the sessions table in
+// bounded slices. These tests script the mock DB's selects one by one, so the sweep is stubbed
+// here to keep the queues as written; its own queries are covered against real Postgres in
+// integration/youtube-session-logs-purge.test.ts.
+vi.mock('../../lib/integrations/providers/youtube/purge', () => ({
+	sweepYoutubeSessionLogs: vi.fn().mockResolvedValue(0),
+}))
+
 vi.mock('node:fs/promises', () => ({
 	mkdtemp: vi.fn().mockResolvedValue('/tmp/anko-session-test'),
 	mkdir: vi.fn().mockResolvedValue(undefined),
@@ -109,18 +117,6 @@ vi.mock('../../lib/integrations/agent-access', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../lib/integrations/agent-access')>()),
 	listAgentAccess: vi.fn(async () => []),
 }))
-
-// The launch also reads the agent's send settings with a query of its own, which would take a
-// queued select result below. Stubbed to always allow; covered in send-permissions tests.
-vi.mock('../../lib/send-permissions', async (importOriginal) => {
-	const { SEND_PERMISSION_KINDS } = await import('@maskin/shared')
-	return {
-		...(await importOriginal<typeof import('../../lib/send-permissions')>()),
-		resolveAgentSendModes: vi.fn(async () =>
-			Object.fromEntries(SEND_PERMISSION_KINDS.map((kind) => [kind, 'always_allow'])),
-		),
-	}
-})
 
 vi.mock('../../lib/integrations/registry', () => ({
 	getProvider: vi.fn().mockReturnValue(null),
@@ -274,6 +270,9 @@ describe('SessionManager', () => {
 		// select responses don't need to add a row for this internal DB read,
 		// mirroring the same-file spy on `pullWorkspaceSkillsForAgent`.
 		vi.spyOn(AgentStorageManager.prototype, 'resolveWorkspaceSkillManifest').mockResolvedValue([])
+		// The integration skills lookup is one more DB read for an agent with integration access.
+		// Empty by default for the same reason: queued select results are not for it.
+		vi.spyOn(AgentStorageManager.prototype, 'existingSkillNames').mockResolvedValue(new Set())
 		// Default: pretend GitHub is healthy so preflight in buildLaunchSpec does
 		// not touch the real network. Individual tests override this for the
 		// broken-identity path.
@@ -1275,6 +1274,7 @@ describe('SessionManager', () => {
 			}
 			const systemPrompt = createArgs.env.SYSTEM_PROMPT
 			expect(systemPrompt).toContain('Do not post progress notes while you work')
+			expect(systemPrompt).toContain('<!--sources {"version":1')
 			expect(systemPrompt).not.toContain('heads-up')
 		})
 	})
@@ -2373,9 +2373,14 @@ describe('SessionManager', () => {
 			expect(createArgs.env.GITHUB_TOKEN_VAERKSTED_AI).toBe('ghs_token_vaerksted_ai')
 			// bare GITHUB_TOKEN is aliased from the first installation
 			expect(createArgs.env.GITHUB_TOKEN).toBe('ghs_token_sindre_ai')
-			// GITHUB_INTEGRATION_ID lets the container's credential helper mint fresh
-			// tokens mid-session; it's also aliased from the first installation
+			// GITHUB_INTEGRATION_ID tells agent-run.sh this session has GitHub, so it
+			// wires the credential helper; it's also aliased from the first installation
 			expect(createArgs.env.GITHUB_INTEGRATION_ID).toBe(integrationA.id)
+			// the helper no longer reads this; an image built before that change still does
+			expect(JSON.parse(createArgs.env.GITHUB_INTEGRATION_IDS as string)).toEqual({
+				'sindre-ai': integrationA.id,
+				'vaerksted-ai': integrationB.id,
+			})
 			// each installation gets its own auto-injected MCP server entry
 			const mcpKeys = createArgs.env.MCP_SERVERS_JSON
 				? Object.keys(
@@ -2389,6 +2394,66 @@ describe('SessionManager', () => {
 			expect(mcpKeys.filter((k) => k.startsWith('github-'))).toHaveLength(2)
 			expect(mcpKeys).toContain('github-sindre-ai')
 			expect(mcpKeys).toContain('github-vaerksted-ai')
+		})
+
+		it('keeps every GitHub token out of the container when the proxy is on', async () => {
+			const previousProxySetting = process.env.MASKIN_GITHUB_PROXY
+			process.env.MASKIN_GITHUB_PROXY = '1'
+			try {
+				const wsId = randomUUID()
+				const integrationA = buildIntegration({
+					workspaceId: wsId,
+					provider: 'github',
+					externalId: 'install-aaa',
+					config: { owner_login: 'sindre-ai' },
+				})
+				const integrationB = buildIntegration({
+					workspaceId: wsId,
+					provider: 'github',
+					externalId: 'install-bbb',
+					config: { owner_login: 'vaerksted-ai' },
+				})
+				const fixtures = buildLaunchFixtures([integrationA, integrationB])
+				fixtures.session.workspaceId = wsId
+				fixtures.workspace.id = wsId
+
+				vi.mocked(getProvider).mockReturnValue(githubProviderConfig as never)
+				mockGetValidToken
+					.mockResolvedValueOnce('ghs_token_sindre_ai')
+					.mockResolvedValueOnce('ghs_token_vaerksted_ai')
+
+				setupLaunchMocks(fixtures)
+				await manager.startSession(fixtures.session.id)
+
+				const createArgs = mockContainerManager.create.mock.calls[0]?.[0] as {
+					env: Record<string, string>
+				}
+
+				expect(createArgs.env.GITHUB_TOKEN).toBeUndefined()
+				expect(createArgs.env.GITHUB_TOKEN_SINDRE_AI).toBeUndefined()
+				expect(createArgs.env.GITHUB_TOKEN_VAERKSTED_AI).toBeUndefined()
+				// No helper wiring, because the helper is what the proxy replaces.
+				expect(createArgs.env.GITHUB_INTEGRATION_ID).toBeUndefined()
+				expect(createArgs.env.MASKIN_GITHUB_PROXY_INSTALLS).toBe(
+					'sindre-ai=47110 vaerksted-ai=47111',
+				)
+
+				const servers = (
+					JSON.parse(createArgs.env.MCP_SERVERS_JSON as string) as {
+						mcpServers: Record<string, { env?: Record<string, string> }>
+					}
+				).mcpServers
+				expect(servers['github-sindre-ai']?.env).toEqual({
+					GITHUB_HOST: 'http://127.0.0.1:47110',
+					GITHUB_PERSONAL_ACCESS_TOKEN: 'maskin-github-proxy',
+				})
+				expect(servers['github-vaerksted-ai']?.env).toEqual({
+					GITHUB_HOST: 'http://127.0.0.1:47111',
+					GITHUB_PERSONAL_ACCESS_TOKEN: 'maskin-github-proxy',
+				})
+			} finally {
+				process.env.MASKIN_GITHUB_PROXY = previousProxySetting ?? ''
+			}
 		})
 
 		describe('auto-injected github-<owner> entries', () => {
@@ -3032,13 +3097,18 @@ describe('SessionManager', () => {
 					gated: false,
 					accountLabel: integration.externalId,
 				})
-				vi.mocked(listAgentAccess).mockResolvedValueOnce([
+				// Read twice by a launch: to stage the integration skills, then for the launch itself.
+				vi.mocked(listAgentAccess).mockResolvedValue([
 					row(first, accessFirst),
 					row(second, accessSecond),
 				] as never)
 
 				setupLaunchMocks(fixtures)
-				await manager.startSession(fixtures.session.id)
+				try {
+					await manager.startSession(fixtures.session.id)
+				} finally {
+					vi.mocked(listAgentAccess).mockResolvedValue([])
+				}
 
 				const env = (
 					mockContainerManager.create.mock.calls[0]?.[0] as { env: Record<string, string> }
@@ -5107,6 +5177,7 @@ describe('SessionManager', () => {
 				[], // 4. maskinPlanRunning
 				[], // 5. expiredPaused
 				[], // 6. queuedRescueCandidates
+				[], // 6b. one more select ahead of waitingStuck in the real pass
 				[], // 7. waitingStuck
 				[stuckSession], // 8. stuckStarting
 				[stuckSession], // 8b. settleSession's own SELECT for the stuck row

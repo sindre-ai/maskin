@@ -488,19 +488,25 @@ test.describe('Mobile chat — long content, send button and safe areas @ 375', 
 			`${surface}: send button right edge inside the viewport`,
 		).toBeLessThanOrEqual(viewport.width)
 
-		const headerBox = await page.locator('header').first().boundingBox()
-		const titleBox = await page.locator('header h1').first().boundingBox()
+		// With a conversation open the thread's own header is the top bar: the shared bar is
+		// hidden, so this checks the thread header against the status bar instead.
+		const threadHeader = page.getByTestId('thread-header')
+		const bar = (await threadHeader.count()) > 0 ? threadHeader : page.locator('header').first()
+		const headerBox = await bar.boundingBox()
 		expect(headerBox, `${surface}: header has a layout box`).not.toBeNull()
 		expect(
-			titleBox?.y ?? 0,
+			headerBox?.y ?? 0,
 			`${surface}: top bar content must start below the status bar and system icons`,
 		).toBeGreaterThanOrEqual(SAFE_AREA.top)
 	}
 
 	async function assertTextareaCapped(page: Page, surface: string) {
-		const textarea = page.getByLabel('Message this conversation')
-		await textarea.fill(LONG_MESSAGE)
-		const metrics = await textarea.evaluate((el) => ({
+		const box = page.getByLabel('Message this conversation')
+		await box.fill(LONG_MESSAGE)
+		// The formatting box is a contenteditable that grows with its text. Its parent is the one
+		// that stops at the cap and scrolls.
+		const field = box.locator('xpath=..')
+		const metrics = await field.evaluate((el) => ({
 			fontSize: Number.parseFloat(getComputedStyle(el).fontSize),
 			height: el.getBoundingClientRect().height,
 			scrollHeight: el.scrollHeight,

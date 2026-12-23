@@ -33,6 +33,11 @@ const db = {} as Database
 const T0 = new Date('2026-11-20T09:00:00Z')
 const hoursLater = (h: number) => new Date(T0.getTime() + h * 60 * 60 * 1000)
 
+/** Posts only; the channel-history lookups are counted separately. */
+const posts = () => slackApiCall.mock.calls.filter(([, method]) => method === 'chat.postMessage')
+const histories = () =>
+	slackApiCall.mock.calls.filter(([, method]) => method === 'conversations.history')
+
 function credits(totalCredits: number, totalUsage: number) {
 	return new Response(
 		JSON.stringify({ data: { total_credits: totalCredits, total_usage: totalUsage } }),
@@ -141,21 +146,78 @@ describe('OpenRouterBalanceMonitor', () => {
 		const monitor = monitorWith(fetchImpl)
 
 		await monitor.tick(T0)
-		expect(slackApiCall).toHaveBeenCalledTimes(1)
-		expect(slackApiCall).toHaveBeenCalledWith(
+		expect(posts()).toHaveLength(1)
+		expect(posts()[0]).toEqual([
 			'xoxb-ops-token',
 			'chat.postMessage',
 			expect.objectContaining({
 				text: expect.stringContaining('Could not read the OpenRouter balance (HTTP 401)'),
 			}),
-		)
+		])
 
 		await monitor.tick(hoursLater(1))
-		expect(slackApiCall).toHaveBeenCalledTimes(1)
+		expect(posts()).toHaveLength(1)
+		// One Sentry event per outage, not one per hourly tick.
+		expect(loggerError).toHaveBeenCalledTimes(1)
 
 		await monitor.tick(hoursLater(2)) // good read, above threshold
 		await monitor.tick(hoursLater(3))
-		expect(slackApiCall).toHaveBeenCalledTimes(2)
+		expect(posts()).toHaveLength(2)
+		// A new outage after a good read is a new error.
+		expect(loggerError).toHaveBeenCalledTimes(2)
+	})
+
+	it('skips the notice when the channel already holds one, so a restart cannot repeat it', async () => {
+		// A fresh process: the in-memory flag is empty, as it is after every deploy.
+		const fetchImpl = vi.fn().mockResolvedValue(new Response('nope', { status: 403 }))
+		slackApiCall.mockImplementation(async (_token, method) =>
+			method === 'conversations.history'
+				? {
+						ok: true,
+						messages: [
+							{
+								text: 'Could not read the OpenRouter balance (HTTP 403). Chats paid by Maskin could run dry without a warning. Check openrouter.ai/credits.',
+							},
+						],
+					}
+				: { ok: true },
+		)
+
+		await monitorWith(fetchImpl).tick(T0)
+
+		expect(histories()).toHaveLength(1)
+		expect(histories()[0]).toEqual([
+			'xoxb-ops-token',
+			'conversations.history',
+			{ channel: BALANCE_ALERT_SLACK_CHANNEL, oldest: '1795078800.000000', limit: 200 },
+			'GET',
+		])
+		expect(posts()).toHaveLength(0)
+	})
+
+	it('posts when nothing inside the 24 hour window matches', async () => {
+		const fetchImpl = vi.fn().mockResolvedValue(new Response('nope', { status: 403 }))
+		slackApiCall.mockImplementation(async (_token, method) =>
+			method === 'conversations.history'
+				? { ok: true, messages: [{ text: 'PR 4408 is approved in substance' }] }
+				: { ok: true },
+		)
+
+		await monitorWith(fetchImpl).tick(T0)
+
+		expect(posts()).toHaveLength(1)
+	})
+
+	it('posts anyway when the channel history cannot be read', async () => {
+		const fetchImpl = vi.fn().mockResolvedValue(new Response('nope', { status: 403 }))
+		slackApiCall.mockImplementation(async (_token, method) => {
+			if (method === 'conversations.history') throw new Error('missing_scope')
+			return { ok: true }
+		})
+
+		await monitorWith(fetchImpl).tick(T0)
+
+		expect(posts()).toHaveLength(1)
 	})
 
 	it('treats a network error or an odd response as a failed read', async () => {

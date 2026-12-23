@@ -166,3 +166,32 @@ struct NotificationActionPlanTests {
 		#expect(NotificationActionPlan.choice(for: "com.apple.UNNotificationDefaultActionIdentifier", in: p) == nil)
 	}
 }
+
+@Suite("PushChatReplyPayload")
+struct PushChatReplyPayloadTests {
+	private func userInfo(conversationId: Any? = "c-1") -> [AnyHashable: Any] {
+		var info: [AnyHashable: Any] = [
+			"workspace_id": "ws-1", "notification_id": "n-1",
+			"deep_link": "maskin://ws-1/chats/c-1",
+		]
+		if let conversationId { info["conversation_id"] = conversationId }
+		return info
+	}
+
+	@Test func parsesTheServerContract() throws {
+		let p = try #require(PushChatReplyPayload(userInfo: userInfo()))
+		#expect(p.workspaceId == "ws-1")
+		#expect(p.notificationId == "n-1")
+		#expect(p.conversationId == "c-1")
+		#expect(p.deepLink == "maskin://ws-1/chats/c-1")
+		#expect(PushChatReplyPayload.category == "maskin.chat")
+	}
+
+	@Test func aPushWithNoChatIsNotAReplyTarget() {
+		#expect(PushChatReplyPayload(userInfo: userInfo(conversationId: nil)) == nil)
+		#expect(PushChatReplyPayload(userInfo: userInfo(conversationId: "")) == nil)
+		#expect(PushChatReplyPayload(userInfo: ["notification_id": "n-1", "conversation_id": "c-1"]) == nil)
+		#expect(PushChatReplyPayload(userInfo: ["workspace_id": "ws-1", "conversation_id": "c-1"]) == nil)
+		#expect(PushChatReplyPayload(userInfo: ["workspace_id": "ws-1", "notification_id": "n-1"]) == nil)
+	}
+}

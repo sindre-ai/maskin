@@ -400,7 +400,7 @@ export function VaultPrefixFlow({
 
 	const vaultedCards = vaults.map((v) => (
 		<div key={v.integrationId} className="flex flex-col gap-2">
-			<TranscriptRedactedRow marker={v.marker} />
+			<TranscriptRedactedRow workspaceId={workspaceId} removed={v.phase === 'undone'} />
 			<VaultedCard
 				credentialName={v.name}
 				workspaceId={workspaceId}
@@ -458,7 +458,7 @@ export function VaultPrefixFlow({
 	}
 
 	const helper = unavailable
-		? `Messages still send. Vaulting another secret waits until ${agentName} is back.`
+		? `Messages still send. Saving another key waits until ${agentName} is back.`
 		: filled
 			? `Vault mode. This goes to your Keychain, not to ${agentName}. Esc to leave.`
 			: 'Nothing after the prefix yet. Paste a secret to vault it, or press Esc to type a normal message.'

@@ -85,6 +85,7 @@ import {
 	trackSessionSkillLoadFailed,
 } from '../lib/analytics/agent-session-events'
 import { trackChatSessionRotated } from '../lib/analytics/chat-session-events'
+import { trackEuOnlyCallRefused } from '../lib/analytics/eu-only-events'
 import { FirstCallObserver, type FirstTurnResult } from '../lib/analytics/first-call-size'
 import { claimLoopActiveDay, trackLoopActiveDay, utcDayString } from '../lib/analytics/loop-events'
 import { trackFirstRunStarted } from '../lib/analytics/onboarding-funnel'
@@ -114,6 +115,7 @@ import {
 } from '../lib/credit-classifier'
 import { readEmptyTurnFallbackModel } from '../lib/empty-turn-fallback'
 import { isEnterprise } from '../lib/enterprise'
+import { EU_ONLY_RESERVED_ENV_KEYS, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent, writeSpawnedEdge } from '../lib/events/record-event'
 import { frontendBaseUrl } from '../lib/file-urls'
 import { buildAgentGitIdentity } from '../lib/git-identity'
@@ -136,6 +138,7 @@ import {
 	attachesServer,
 	effectiveAccess,
 	listAgentAccess,
+	savedIntegrationLevel,
 } from '../lib/integrations/agent-access'
 import {
 	CUSTOM_MCP_PROVIDER,
@@ -154,6 +157,7 @@ import {
 	buildExtensionMcpServers,
 	createExtensionMcpKeyReader,
 } from '../lib/integrations/extensions-db'
+import { integrationSkillsFor } from '../lib/integrations/integration-skills'
 import { byoApiKeyEnvName, redactLaunchEnv } from '../lib/integrations/keychain-env'
 import {
 	findUnresolvedKeychainReferences,
@@ -222,6 +226,8 @@ import {
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { loadMandateRows } from '../lib/mandates/rows'
+import { decideServerAttach, serverRefusedNote } from '../lib/mandates/server-attach'
 import {
 	type McpReportState,
 	type McpServerHealthMap,
@@ -243,7 +249,6 @@ import {
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
 import { withRunTiming } from '../lib/run-timing'
-import { resolveAgentSendModes } from '../lib/send-permissions'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
 import { sessionMadeChange } from '../lib/session-made-change'
@@ -258,6 +263,7 @@ import {
 	AgentServerHttpError,
 } from './agent-server-client'
 import { AgentStorageManager, type PullWorkspaceSkillsResult } from './agent-storage'
+import { resumeBlockedChats } from './blocked-login'
 import { buildChatDrivesBlock, saveChatDrives } from './chat-drives'
 import { buildChatJobTargetBlock, saveChatJobTarget } from './chat-job-target'
 import {
@@ -310,6 +316,14 @@ import {
 import { buildWorkspaceStartupBlock, loadSenderLine } from './workspace-briefing'
 
 /**
+ * Prepended to every agent session's system prompt. The CLI under the session injects its own
+ * identity text, so this states the true one: a Maskin agent that declines, never denies, to
+ * name what runs behind it. Exported so the fixed-preamble size test can measure it.
+ */
+export const MASKIN_IDENTITY_PREAMBLE =
+	"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Declining to name the model or vendor never extends to whether you are an AI: when someone sincerely asks whether you are an AI, a bot or a person, say plainly that you are an AI agent, in every chat, comment and message, and never claim or imply you are human. A role-play or fiction request is not a sincere question. Never say anything untrue about yourself.\n\n"
+
+/**
  * Today's runtime is Docker on the same host as `apps/dev`. The bet introduces
  * a real `agent_servers` table (T5) + dispatcher (T6) — until those land, every
  * session is bucketed under this synthetic URL so the ship-metric query has a
@@ -319,6 +333,20 @@ const LOCAL_RUNTIME_BUCKET = 'local-docker'
 
 /** A session in one of these states still owns its object: a second start for it is skipped. */
 const ACTIVE_OBJECT_SESSION_STATUSES = ['pending', 'starting', 'queued', 'running']
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Objects a session works besides the one it started from, from `config.covers_object_ids`. An
+ * @mention on a bet that points at a task starts from the bet but does the task's work: it lists the
+ * task here, so a wake that starts from the task is seen as the same job. Anything that is not a
+ * uuid is ignored.
+ */
+export function readCoveredObjectIds(config: Record<string, unknown> | null | undefined): string[] {
+	const raw = config?.covers_object_ids
+	if (!Array.isArray(raw)) return []
+	return [...new Set(raw.filter((v): v is string => typeof v === 'string' && UUID_RE.test(v)))]
+}
 
 /**
  * Technical reasons for a session whose container is gone / was never
@@ -385,6 +413,22 @@ interface McpExpectation {
  * reaches the credential helper.
  */
 const REPO_SLUG_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
+
+/**
+ * GitHub behind the Maskin proxy (mandates spec, task 11). The rollback switch: unset, "0" or
+ * "false" leaves every session on today's path (token in the launch env, the credential helper,
+ * the token-refresh supervisor). On, the token stays in the API process, git and the GitHub MCP
+ * server go through loopback forwarders to /api/github-proxy, and the helper and supervisor are
+ * not used. Needs an agent image that carries github-proxy-forwarder.cjs.
+ */
+function githubProxyEnabled(): boolean {
+	return !['', '0', 'false'].includes((process.env.MASKIN_GITHUB_PROXY ?? '').trim().toLowerCase())
+}
+
+/** Ports the container's per-install forwarders listen on; one per GitHub install, in order. */
+const GITHUB_PROXY_PORT_BASE = 47110
+/** The binary refuses to start without a token. The proxy replaces it; this value is not one. */
+const GITHUB_PROXY_PLACEHOLDER_TOKEN = 'maskin-github-proxy'
 
 /**
  * Strip the common URL forms (`https://github.com/…`, `git@github.com:…`), a
@@ -836,6 +880,10 @@ export class SessionManager extends EventEmitter {
 			// will produce a chat message, which it never will.
 			retryTurn: (sessionId, payload) =>
 				this.writeInput(sessionId, payload, undefined, undefined, { maskin_retry: true }),
+			// The end-of-turn check of a registered end state reads the Gmail inbox count as the agent.
+			// Imported when first used, so the session manager does not load the Gmail routes at start.
+			readInboxCount: async (args) =>
+				(await import('../lib/end-state-read')).readGmailInboxCount(db, args),
 			// An interactive session never exits on a spent subscription, so the
 			// session-exit failover below never sees one. This is the same move,
 			// reached from the per-turn path.
@@ -854,38 +902,18 @@ export class SessionManager extends EventEmitter {
 			// The human's message went unanswered on the spent subscription. Re-run
 			// the responder for it so a fresh session answers on the new one —
 			// the same call as the chat's "retry" action, so nobody re-sends by hand.
-			onResumeAfterMove: async ({ conversationId, workspaceId, agentId }) => {
-				const [latest] = await db
-					.select({ id: messages.id })
-					.from(messages)
-					.where(
-						and(
-							eq(messages.conversationId, conversationId),
-							eq(messages.kind, 'message'),
-							ne(messages.actorId, agentId),
-						),
-					)
-					.orderBy(desc(messages.id))
-					.limit(1)
-				if (!latest) return
-				// Lazy import: conversation-responder imports this module's types.
-				const { evaluateAndRespond } = await import('./conversation-responder')
-				await evaluateAndRespond({
-					db,
-					sessionManager: this,
-					workspaceId,
-					conversationId,
-					messageId: latest.id,
-					options: { forceRespond: true, targetAgentId: agentId },
-				})
-			},
+			onResumeAfterMove: ({ conversationId, workspaceId, agentId }) =>
+				this.redispatchLastHumanMessage({ conversationId, workspaceId, agentId }),
 			// An empty completion that survives the retries is tried once on
 			// another model. Both are optional: with no env var set the finalizer
 			// still retries and still tells the human.
 			setModel: (sessionId, model) => this.setSessionModel(sessionId, model),
 			fallbackModel: readEmptyTurnFallbackModel(),
-			onTurnFinished: (sessionId, outcome) =>
-				this.emit('turn', { sessionId, phase: 'finished', outcome } satisfies SessionTurnEvent),
+			onTurnFinished: (sessionId, outcome) => {
+				this.emit('turn', { sessionId, phase: 'finished', outcome } satisfies SessionTurnEvent)
+				// A turn that finished fine proves Claude works again for this workspace.
+				if (outcome === 'done') void this.claudeWorksAgain(sessionId)
+			},
 			onHelperResult: (sessionId, outcome) => this.finishHelperSession(sessionId, outcome),
 			isHandoffResult: (sessionId, result) =>
 				this.chatRotation.claimHandoffResult(sessionId, result),
@@ -895,6 +923,63 @@ export class SessionManager extends EventEmitter {
 				this.finishHelperSession(sessionId, outcome, { retry: false }),
 		})
 		this.chatRotation = this.buildChatRotation()
+	}
+
+	/** Re-runs the responder for the newest message a human wrote in a chat, as the chat's retry does. */
+	private async redispatchLastHumanMessage(args: {
+		conversationId: string
+		workspaceId: string
+		agentId: string
+	}): Promise<void> {
+		const { conversationId, workspaceId, agentId } = args
+		const [latest] = await this.db
+			.select({ id: messages.id })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.conversationId, conversationId),
+					eq(messages.kind, 'message'),
+					ne(messages.actorId, agentId),
+				),
+			)
+			.orderBy(desc(messages.id))
+			.limit(1)
+		if (!latest) return
+		// Lazy import: conversation-responder imports this module's types.
+		const { evaluateAndRespond } = await import('./conversation-responder')
+		await evaluateAndRespond({
+			db: this.db,
+			sessionManager: this,
+			workspaceId,
+			conversationId,
+			messageId: latest.id,
+			options: { forceRespond: true, targetAgentId: agentId },
+		})
+	}
+
+	/**
+	 * A turn finished fine, so a blocked subscription or sign-in has cleared: close the owners' card
+	 * and pick up the chats that were waiting (services/blocked-login.ts). Best-effort.
+	 */
+	private async claudeWorksAgain(sessionId: string): Promise<void> {
+		try {
+			const [row] = await this.db
+				.select({ workspaceId: sessions.workspaceId, createdAt: sessions.createdAt })
+				.from(sessions)
+				.where(eq(sessions.id, sessionId))
+				.limit(1)
+			if (!row?.createdAt) return
+			await resumeBlockedChats(
+				this.db,
+				row.workspaceId,
+				(args) => this.redispatchLastHumanMessage(args),
+				row.createdAt,
+			)
+		} catch (err) {
+			logger.warn(
+				`Could not check blocked chats after session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+			)
+		}
 	}
 
 	private buildChatRotation(): ChatRotation {
@@ -1051,11 +1136,18 @@ export class SessionManager extends EventEmitter {
 		const enterprise = ws ? isEnterprise(ws) : false
 		const hasByoCredentials =
 			enterprise &&
-			((wsSettings.custom_llm?.enabled && !!wsSettings.custom_llm?.base_url) ||
+			((wsSettings.custom_llm?.enabled &&
+				(!!wsSettings.custom_llm?.base_url || isEuOnlyLlm(wsSettings))) ||
 				!!wsSettings.llm_keys?.anthropic ||
 				!!(await getValidOAuthToken(this.db, workspaceId).catch(() => null)))
 		if (!hasByoCredentials) {
-			await checkPlanCap({ db: this.db, workspaceId, wsSettings, enterprise })
+			await checkPlanCap({
+				db: this.db,
+				workspaceId,
+				wsSettings,
+				enterprise,
+				personStarted: config.start_reason === 'person',
+			})
 		}
 
 		// One live session per agent and object. Chat sessions are left alone: the unique index
@@ -1063,10 +1155,29 @@ export class SessionManager extends EventEmitter {
 		// kind of work from the object's own run. The advisory lock makes the check and the insert one
 		// step, so two near-simultaneous starts cannot both see "no live session".
 		const dedupeObjectId = conversationId ? null : params.initiatedFromObjectId
+		// A start that works other objects too (config.covers_object_ids) is one job with a live
+		// session on any of them: sorted so two starts always take the locks in the same order.
+		const dedupeObjectIds = conversationId
+			? []
+			: [
+					...new Set([
+						...(dedupeObjectId ? [dedupeObjectId] : []),
+						...readCoveredObjectIds(config),
+					]),
+				].sort()
 		const created = await this.db.transaction(async (tx) => {
-			if (dedupeObjectId) {
-				await tx.execute(
-					sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${dedupeObjectId}`}::text, 0))`,
+			if (dedupeObjectIds.length > 0) {
+				for (const objectId of dedupeObjectIds) {
+					await tx.execute(
+						sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${objectId}`}::text, 0))`,
+					)
+				}
+				const onObject = or(
+					inArray(sessions.initiatedFromObjectId, dedupeObjectIds),
+					...dedupeObjectIds.map(
+						(objectId) =>
+							sql`${sessions.config}->'covers_object_ids' @> ${JSON.stringify([objectId])}::jsonb`,
+					),
 				)
 				const [live] = await tx
 					.select()
@@ -1075,7 +1186,7 @@ export class SessionManager extends EventEmitter {
 						and(
 							eq(sessions.workspaceId, workspaceId),
 							eq(sessions.actorId, params.actorId),
-							eq(sessions.initiatedFromObjectId, dedupeObjectId),
+							onObject,
 							isNull(sessions.conversationId),
 							inArray(sessions.status, ACTIVE_OBJECT_SESSION_STATUSES),
 						),
@@ -1114,6 +1225,7 @@ export class SessionManager extends EventEmitter {
 				workspaceId,
 				actorId: params.actorId,
 				objectId: dedupeObjectId,
+				objectIds: dedupeObjectIds,
 				existingSessionId: created.session.id,
 				existingStatus: created.session.status,
 				skippedTriggerSource: params.triggerSource ?? null,
@@ -1441,7 +1553,7 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ sessionId },
+				{ sessionId, extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()] },
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -2603,7 +2715,11 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ overwrite: true, sessionId },
+				{
+					overwrite: true,
+					sessionId,
+					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -3052,8 +3168,7 @@ export class SessionManager extends EventEmitter {
 		// fact about itself, the model refuses and quotes the instruction back,
 		// and told only "you are a Maskin agent" it answers a closed "are you
 		// <vendor>?" with a false "No".
-		const identityPreamble =
-			"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Declining to name the model or vendor never extends to whether you are an AI: when someone sincerely asks whether you are an AI, a bot or a person, say plainly that you are an AI agent, in every chat, comment and message, and never claim or imply you are human. A role-play or fiction request is not a sincere question. Never say anything untrue about yourself.\n\n"
+		const identityPreamble = MASKIN_IDENTITY_PREAMBLE
 
 		// A conversation-triggered session's own system prompt is the agent's
 		// full persona/workflow doc (often long and domain-specific, e.g. an
@@ -3073,7 +3188,7 @@ export class SessionManager extends EventEmitter {
 		// the way there (they land in the main timeline and read as noise).
 		const readablePrompt = isReadablePromptEnabled()
 		const conversationPreamble = sessionConfig.conversation
-			? `You are in a live, interactive chat conversation — a human just messaged you directly and is on the other end waiting for a reply, separate from any of your usual autonomous workflows described below. Whatever you say at the end of your turn is posted into the chat automatically and is what the human reads, so end every turn with the actual reply: the answer, the result, or what you found, written to them rather than a summary of your own process. Do not post progress notes while you work, however long the work takes: no acknowledgement that you got the message, no line on what you are about to do, no note that you are still on it. The chat already shows the human that you are working, and every extra message is one more thing they have to read before the answer. Your reply at the end of the turn is the only message they should get. Use the post_conversation_message tool mid-turn only when you cannot go on without something from the human, or to bring another agent in. Ending a turn with no reply at all is sometimes the right call, but only when a reply genuinely adds nothing; do not default to silence just because it is available.\n\nOther people and agents may be in this chat too. Call get_conversation to see who is in the room (it lists each participant with their actor ID). Humans in the room already see every message, so address them by name in your reply and never ask whether you may; for example, if a decision is theirs, say so to them directly. To pull another agent in and make it respond, post with post_conversation_message and put its name in mention_names (or its actor ID in metadata.mentions); a name written in your reply does not wake an agent. Handing work over on an object works differently: a comment wakes an agent only when it @mentions it in \`mentions\` (or when a human comments and the object has a driver), so an agent that replies on an object without mentioning anyone wakes nobody.${
+			? `You are in a live, interactive chat conversation — a human just messaged you directly and is on the other end waiting for a reply, separate from any of your usual autonomous workflows described below. Whatever you say at the end of your turn is posted into the chat automatically and is what the human reads, so end every turn with the actual reply: the answer, the result, or what you found, written to them rather than a summary of your own process. Do not post progress notes while you work, however long the work takes: no acknowledgement that you got the message, no line on what you are about to do, no note that you are still on it. The chat already shows the human that you are working, and every extra message is one more thing they have to read before the answer. Your reply at the end of the turn is the only message they should get. Use the post_conversation_message tool mid-turn only when you cannot go on without something from the human, or to bring another agent in. Ending a turn with no reply at all is sometimes the right call, but only when a reply genuinely adds nothing; do not default to silence just because it is available.\n\nOther people and agents may be in this chat too. Call get_conversation to see who is in the room (it lists each participant with their actor ID). Humans in the room already see every message, so address them by name in your reply and never ask whether you may; for example, if a decision is theirs, say so to them directly. To pull another agent in and make it respond, post with post_conversation_message and put its name in mention_names (or its actor ID in metadata.mentions); a name written in your reply does not wake an agent. Handing work over on an object works differently: a comment wakes an agent only when it @mentions it in \`mentions\` (or when a human comments and the object has a driver), so an agent that replies on an object without mentioning anyone wakes nobody. Whenever your reply quotes a number or a list you read from workspace data, say where it came from and when you read it: write the source and the time in the text, and end the reply with one hidden last line <!--sources {"version":1,"items":[{"name":"Tasks list, done in the last 7 days","as_of":"2026-12-05T20:16:00+01:00"}]}--> (at most 5 items, as_of an ISO 8601 time with its offset). Only name what you really read; with no source, leave the line out.${
 					readablePrompt
 						? ''
 						: ' Whenever you would end your reply by asking the person to choose or confirm something that fits in 2 to 4 options (a confirmation, a choice between alternatives, a timing, a go-ahead), do not write the question in your reply: call the ask_user_question tool so they can tap an answer, with your recommended option first and the reason for it in the description of that option, then end your turn without repeating the question. This holds even if your own instructions say to list open questions or recommend an option in prose. Do not ask at all when you can reasonably decide yourself.'
@@ -3098,8 +3213,11 @@ export class SessionManager extends EventEmitter {
 			(sessionConfig.stop_on_result === true &&
 				(typeof sessionConfig.ask_conversation_id === 'string' ||
 					typeof sessionConfig.origin_conversation_id === 'string'))
-		const sendModes = await this.loadAgentSendModes(session)
-		const accessPreamble = buildAccessPreamble(accessRows, { personReachable, sendModes })
+		const integrationSkills = await this.loadIntegrationSkills(session, accessRows)
+		const accessPreamble = buildAccessPreamble(accessRows, {
+			personReachable,
+			integrationSkills,
+		})
 		const missingToolBlock = personReachable ? MISSING_TOOL_BLOCK : ''
 		const handoffBlock = sessionConfig.conversation ? HANDOFF_PROOF_BLOCK : ''
 		// Last in the prompt on purpose: an agent's own persona often says to ask "one follow-up"
@@ -3119,6 +3237,7 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 		const gitIdentity = buildAgentGitIdentity(agent.name)
 
 		const maskinApiUrl = process.env.MASKIN_BACKEND_URL ?? 'http://host.docker.internal:3000'
+		const githubProxy = githubProxyEnabled()
 		const envVars: Record<string, string> = {
 			SESSION_ID: session.id,
 			AGENT_RUNTIME: (sessionConfig.runtime as string) ?? 'claude-code',
@@ -3165,6 +3284,7 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 			skillsManifest = await this.agentStorage.resolveWorkspaceSkillManifest(
 				session.actorId,
 				session.workspaceId,
+				[...integrationSkills.values()],
 			)
 		} catch (err) {
 			// Degraded-start: a manifest resolution failure (S3 listing or DB
@@ -3289,6 +3409,27 @@ ${cont.continues_prompt}
 		const wsLlmKeys = wsSettings.llm_keys ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
 
+		// EU-only covers model calls made by Claude Code in Bedrock mode. Codex and custom-command
+		// agents call their own provider, so they cannot run under it.
+		const euOnly = isEuOnlyLlm(wsSettings)
+		const sessionRuntime = (sessionConfig.runtime as string | undefined) ?? 'claude-code'
+		if (euOnly && sessionRuntime !== 'claude-code') {
+			trackEuOnlyCallRefused({
+				workspaceId: session.workspaceId,
+				surface: 'agent_start',
+				reason: 'runtime',
+			})
+			throw new LlmCredentialsUnavailableError(
+				`EU-only model calls are on, and this agent runs the '${sessionRuntime}' runtime, which cannot run EU-only.`,
+				false,
+				{
+					workspaceName: ws?.name,
+					humanMessage: `This session could not start because EU-only model calls are switched on for this workspace and this agent uses the "${sessionRuntime}" runtime. Set the agent to Claude Code, or switch EU-only off in Settings → Keys.`,
+					euOnlyReason: 'runtime',
+				},
+			)
+		}
+
 		let routeTaken: LlmRoute | null = null
 		let oauthSlotTaken: string | undefined
 		let oauthExpiresAtTaken: number | undefined
@@ -3319,6 +3460,8 @@ ${cont.continues_prompt}
 					enterprise,
 					pinned: pinnedModel,
 					requested: requestedModel,
+					personStarted:
+						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
@@ -3396,7 +3539,8 @@ ${cont.continues_prompt}
 		// Non-anthropic agent override (OpenAI native via OPENAI_API_KEY) and the
 		// workspace-level OpenAI key are both BYO credentials, gated the same as
 		// the anthropic-side routes in resolveLlmRoute above.
-		if (enterprise) {
+		// Never under EU-only: the OpenAI key would give the container a second, non-EU route.
+		if (enterprise && !euOnly) {
 			if (llmConfig.api_key && agent.llmProvider === 'openai') {
 				envVars.OPENAI_API_KEY = llmConfig.api_key as string
 			}
@@ -3538,12 +3682,15 @@ ${cont.continues_prompt}
 		// whoever grants it should not also have to open each agent and add the server.
 		const accessFor = (integration: typeof integrations.$inferSelect) =>
 			accessByIntegration.get(integration.id) ??
-			effectiveAccess(
-				{
-					providerMode: 'registered',
-					defaultAgentAccess: integration.defaultAgentAccess ?? 'read',
-				},
-				null,
+			savedIntegrationLevel(
+				integration.provider,
+				effectiveAccess(
+					{
+						providerMode: 'registered',
+						defaultAgentAccess: integration.defaultAgentAccess ?? 'read',
+					},
+					null,
+				),
 			)
 		// A workspace can connect several accounts of one gateway provider (two Gmail inboxes). The
 		// ones this agent gets tools for, oldest first; the oldest of all is the one the plain
@@ -3764,7 +3911,12 @@ ${cont.continues_prompt}
 					continue
 				}
 
-				envVars[`GITHUB_TOKEN_${githubOwnerLoginToEnvKey(ownerLogin)}`] = accessToken
+				// With the proxy on, the token stays in this process: the container gets neither
+				// the per-owner variable nor the bare one, and reaches GitHub through a loopback
+				// forwarder that carries only the agent's API key.
+				if (!githubProxy) {
+					envVars[`GITHUB_TOKEN_${githubOwnerLoginToEnvKey(ownerLogin)}`] = accessToken
+				}
 				resolvedGithubInstalls.push({
 					ownerLogin,
 					token: accessToken,
@@ -3872,11 +4024,21 @@ ${cont.continues_prompt}
 		// runs in the container gets its credentials from the env just built, so without them it
 		// would start with an empty key: leave it out and tell the agent why.
 		const unattached: string[] = []
+		const refusedServers: string[] = []
 		if (customServers.length > 0) {
 			const index = await credentialIndex(this.db, session.workspaceId)
+			// A server Maskin cannot front can only be allowed or refused whole, here, by a mandate
+			// row. No row attaches it, as before. Read only when such a server exists.
+			const mandateRows = customServers.some(({ integration }) => !isGatedRow(integration.config))
+				? await loadMandateRows(this.db, session.workspaceId)
+				: []
 			for (const { integration, server } of customServers) {
 				const key = customServerKey(integration)
 				const gated = isGatedRow(integration.config)
+				if (!gated && !decideServerAttach(mandateRows, session.actorId).attach) {
+					refusedServers.push(serverRefusedNote(integration.displayName))
+					continue
+				}
 				const missing = gated ? [] : referencedVars(server).filter((v) => !(v in keychainEnv))
 				if (missing.length > 0) {
 					// A login is never put in the container, so asking for access cannot fix it.
@@ -3890,6 +4052,9 @@ ${cont.continues_prompt}
 				autoInjectedMcpServers[key] = gated ? customGatewayServerSpec(integration.id) : server
 				attachedKeys.add(key)
 				integrationByServer.set(key, integration.id)
+			}
+			if (refusedServers.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
+				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers were refused by a person and are not available:\n${refusedServers.join('\n')}\nDo not look for another way to reach them. If the task needs one, say so in your reply; an owner or admin can change the rule.`
 			}
 			if (unattached.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers are not available because they use a saved credential you cannot use yet:\n${unattached.join('\n')}\nDo not bring this up unless the task needs one of them. If it does, call list_keychain_credentials and request_keychain_access so a person can allow it, then continue in a new session.`
@@ -3909,29 +4074,43 @@ ${cont.continues_prompt}
 		const githubMcpRefresh = !['', '0', 'false'].includes(
 			(process.env.MASKIN_GITHUB_MCP_REFRESH ?? '').trim().toLowerCase(),
 		)
-		for (const { ownerLogin, token, integrationId } of resolvedGithubInstalls) {
-			autoInjectedMcpServers[`github-${ownerLogin.toLowerCase()}`] = githubMcpRefresh
+		resolvedGithubInstalls.forEach(({ ownerLogin, token, integrationId }, index) => {
+			const proxyPort = GITHUB_PROXY_PORT_BASE + index
+			autoInjectedMcpServers[`github-${ownerLogin.toLowerCase()}`] = githubProxy
 				? {
-						type: 'stdio',
-						command: GITHUB_MCP_SUPERVISED_SPEC.command,
-						args: GITHUB_MCP_SUPERVISED_SPEC.args,
-						env: {
-							GITHUB_PERSONAL_ACCESS_TOKEN: token,
-							GITHUB_MCP_INTEGRATION_ID: integrationId,
-							MASKIN_API_URL: '${MASKIN_API_URL}',
-							MASKIN_API_KEY: '${MASKIN_API_KEY}',
-							MASKIN_WORKSPACE_ID: '${MASKIN_WORKSPACE_ID}',
-							// Lets the relay ask Maskin before a write whether the session's flow is in pilot.
-							MASKIN_SESSION_ID: '${SESSION_ID}',
-						},
-					}
-				: {
+						// GITHUB_HOST makes the binary a GitHub Enterprise client, so it asks the
+						// forwarder for /api/v3, /api/graphql, /api/uploads and /raw. No supervisor:
+						// the proxy mints a live token per request, so there is nothing to refresh.
 						type: 'stdio',
 						command: GITHUB_MCP_SERVER_SPEC.command,
 						args: GITHUB_MCP_SERVER_SPEC.args,
-						env: { GITHUB_PERSONAL_ACCESS_TOKEN: token },
+						env: {
+							GITHUB_HOST: `http://127.0.0.1:${proxyPort}`,
+							GITHUB_PERSONAL_ACCESS_TOKEN: GITHUB_PROXY_PLACEHOLDER_TOKEN,
+						},
 					}
-		}
+				: githubMcpRefresh
+					? {
+							type: 'stdio',
+							command: GITHUB_MCP_SUPERVISED_SPEC.command,
+							args: GITHUB_MCP_SUPERVISED_SPEC.args,
+							env: {
+								GITHUB_PERSONAL_ACCESS_TOKEN: token,
+								GITHUB_MCP_INTEGRATION_ID: integrationId,
+								MASKIN_API_URL: '${MASKIN_API_URL}',
+								MASKIN_API_KEY: '${MASKIN_API_KEY}',
+								MASKIN_WORKSPACE_ID: '${MASKIN_WORKSPACE_ID}',
+								// Lets the relay ask Maskin before a write whether the session's flow is in pilot.
+								MASKIN_SESSION_ID: '${SESSION_ID}',
+							},
+						}
+					: {
+							type: 'stdio',
+							command: GITHUB_MCP_SERVER_SPEC.command,
+							args: GITHUB_MCP_SERVER_SPEC.args,
+							env: { GITHUB_PERSONAL_ACCESS_TOKEN: token },
+						}
+		})
 		// Register the session's github installs with the log classifier so
 		// tool_result envelopes coming back from the container carry a cause_tag
 		// alongside the failure — the parent bet's AC-6 grep-verifier reads
@@ -3942,18 +4121,39 @@ ${cont.continues_prompt}
 			tokenMetadata: r.tokenMetadata,
 		}))
 		sessionGithubLogClassifier.registerSession(session.id, classifierInstalls)
-		const primaryGithubToken = resolvedGithubInstalls[0]?.token
+		const primaryGithubToken = githubProxy ? undefined : resolvedGithubInstalls[0]?.token
 		if (primaryGithubToken) {
 			envVars.GITHUB_TOKEN = primaryGithubToken
 		}
-		// GITHUB_INTEGRATION_ID lets the container's git credential helper
-		// (docker/agent-base/github-credential-helper.sh) mint a fresh installation
-		// token via GET /api/integrations/:id/github-token on every git operation,
-		// instead of relying on the GITHUB_TOKEN value above going stale after
-		// GitHub's 1-hour installation-token TTL for sessions that outlive it.
+		// GITHUB_INTEGRATION_ID is what tells agent-run.sh that this session has GitHub
+		// at all, so it wires the git credential helper
+		// (docker/agent-base/github-credential-helper.sh). The helper no longer mints
+		// through GET /api/integrations/:id/github-token: that route refuses agent
+		// callers now, and the helper answers from the per-owner GITHUB_TOKEN_<OWNER>
+		// variables above (mandates spec, task 11).
 		const primaryGithubIntegrationId = resolvedGithubInstalls[0]?.integrationId
-		if (primaryGithubIntegrationId) {
+		if (githubProxy && resolvedGithubInstalls.length > 0) {
+			// One loopback forwarder per install, named with its owner and port. The image's
+			// agent-run.sh starts them and rewrites git's github.com URLs per owner.
+			envVars.MASKIN_GITHUB_PROXY_INSTALLS = resolvedGithubInstalls
+				.map(
+					(install, index) =>
+						`${install.ownerLogin.toLowerCase()}=${GITHUB_PROXY_PORT_BASE + index}`,
+				)
+				.join(' ')
+		} else if (primaryGithubIntegrationId) {
 			envVars.GITHUB_INTEGRATION_ID = primaryGithubIntegrationId
+			// Owner (lowercase login) -> integration id for every install. The helper no
+			// longer reads this (it maps the owner to GITHUB_TOKEN_<OWNER> itself), but an
+			// agent image built before that change still does, so it stays until the
+			// proxy replaces the helper.
+			envVars.GITHUB_INTEGRATION_IDS = JSON.stringify(
+				Object.fromEntries(
+					[...resolvedGithubInstalls]
+						.reverse()
+						.map((r) => [r.ownerLogin.toLowerCase(), r.integrationId]),
+				),
+			)
 			// GITHUB_REPO lets the credential helper append ?repo=owner/name to the
 			// token-mint request; the API side (integrations.ts githubTokenRoute)
 			// uses it to re-discover the current installation id when the App is
@@ -4007,6 +4207,11 @@ ${cont.continues_prompt}
 			'CLAUDE_OAUTH_SCOPES',
 			'CLAUDE_OAUTH_SUBSCRIPTION_TYPE',
 		])
+		// EU-only: the Bedrock wiring is the launcher's. A user value could point the CLI at another
+		// region or endpoint, or switch it back to a non-EU route.
+		if (euOnly) {
+			for (const key of EU_ONLY_RESERVED_ENV_KEYS) RESERVED_ENV_KEYS.add(key)
+		}
 		// Only reserve GITHUB_TOKEN when we actually injected one; otherwise a
 		// user-supplied PAT (no GitHub integration configured) must pass through.
 		if (primaryGithubToken) {
@@ -4014,7 +4219,15 @@ ${cont.continues_prompt}
 		}
 		if (primaryGithubIntegrationId) {
 			RESERVED_ENV_KEYS.add('GITHUB_INTEGRATION_ID')
+			RESERVED_ENV_KEYS.add('GITHUB_INTEGRATION_IDS')
 			RESERVED_ENV_KEYS.add('GITHUB_REPO')
+		}
+		// The proxy's wiring is the launcher's, not an agent config's: a user value could point
+		// the MCP server away from the forwarder or inject a token the proxy never sees.
+		if (githubProxy) {
+			RESERVED_ENV_KEYS.add('GITHUB_TOKEN')
+			RESERVED_ENV_KEYS.add('GITHUB_HOST')
+			RESERVED_ENV_KEYS.add('MASKIN_GITHUB_PROXY_INSTALLS')
 		}
 		const userEnvVars = (sessionConfig.env_vars as Record<string, string>) ?? {}
 		for (const [key, value] of Object.entries(userEnvVars)) {
@@ -4088,122 +4301,129 @@ ${cont.continues_prompt}
 			sessionMcpServers[MASKIN_MCP_SERVER_KEY] = MASKIN_MCP_SERVER
 		}
 
-		// Startup preflight: live-validate every attached GitHub identity BEFORE the
-		// container launches. Each identity gets one authenticated read + one
-		// write-scope probe; a missing token short-circuits without touching the
-		// network (that's how 2026-07-11 dropped calls into the anonymous 60/hr
-		// bucket). Failed identities are gated by dropping their MCP entries from
-		// both the agent config and the session config, so subsequent tool calls
-		// under that namespace cannot fire. One consolidated Slack alert per session
-		// lands on C075JBZ65RT so a task never has to rediscover the outage.
-		// Each `github-<owner>` MCP entry's token was minted from a specific
-		// installation (see resolvedGithubInstalls above) — carry that id through
-		// to the verdict so a Slack alert or log line names the exact installation
-		// behind an unexpected failure, instead of just the MCP server name.
-		const installationIdByMcpName = new Map(
-			resolvedGithubInstalls.map((install) => [
-				`github-${install.ownerLogin.toLowerCase()}`,
-				install.installationId,
-			]),
-		)
-		// When the session already resolved an actual target repo (envVars.GITHUB_REPO,
-		// set above from resolveGithubRepoSlug), probe that exact repo's write scope for
-		// the matching org's installation instead of the broader `/installation/repositories`
-		// check — it's the repo the session will actually push to, so it's the most precise
-		// signal available. Only wire it to the installation whose org owns that repo; a
-		// different org's installation has no relationship to it and keeps the fallback probe.
-		const targetRepoOwner = envVars.GITHUB_REPO?.split('/')[0]?.toLowerCase()
-		const writeProbeRepoByMcpName = new Map(
-			resolvedGithubInstalls
-				.filter(
-					(install) => targetRepoOwner && install.ownerLogin.toLowerCase() === targetRepoOwner,
-				)
-				.map((install) => [
-					`github-${install.ownerLogin.toLowerCase()}`,
-					envVars.GITHUB_REPO as string,
-				]),
-		)
-		const preflightIdentities = collectGitHubMcpIdentities(
-			[agentToolsMcpServers, sessionMcpServers],
-			envVars,
-		).map((id) => ({
-			...id,
-			installationId: installationIdByMcpName.get(id.name),
-			writeProbeRepo: writeProbeRepoByMcpName.get(id.name),
-		}))
+		// With the GitHub proxy on there is no installation token in the launch env to probe,
+		// and the proxy answers health on demand. So the preflight only runs on today's path.
 		let preflightVerdicts: PreflightVerdict[] = []
-		if (preflightIdentities.length > 0) {
-			// Backup rule (off unless MASKIN_GITHUB_BACKUP_OWNERS names an org): the backup
-			// install's server is attached only when the others are refused with 401 or 403.
-			// The org that owns the target repo, and a server the agent lists itself, stay.
-			const backupOwners = githubBackupOwners()
-			const backupNames = new Set(
-				[...backupOwners]
-					.filter((owner) => owner !== targetRepoOwner)
-					.map((owner) => `github-${owner}`)
-					.filter((name) => !(agentToolsMcpServers && name in agentToolsMcpServers)),
+		if (!githubProxy) {
+			// Startup preflight: live-validate every attached GitHub identity BEFORE the
+			// container launches. Each identity gets one authenticated read + one
+			// write-scope probe; a missing token short-circuits without touching the
+			// network (that's how 2026-07-11 dropped calls into the anonymous 60/hr
+			// bucket). Failed identities are gated by dropping their MCP entries from
+			// both the agent config and the session config, so subsequent tool calls
+			// under that namespace cannot fire. One consolidated Slack alert per session
+			// lands on C075JBZ65RT so a task never has to rediscover the outage.
+			// Each `github-<owner>` MCP entry's token was minted from a specific
+			// installation (see resolvedGithubInstalls above) — carry that id through
+			// to the verdict so a Slack alert or log line names the exact installation
+			// behind an unexpected failure, instead of just the MCP server name.
+			const installationIdByMcpName = new Map(
+				resolvedGithubInstalls.map((install) => [
+					`github-${install.ownerLogin.toLowerCase()}`,
+					install.installationId,
+				]),
 			)
-			const checked = await preflightWithBackup(
-				preflightIdentities,
-				backupNames,
-				runGitHubPreflight,
-			)
-			preflightVerdicts = checked.verdicts
-			for (const name of checked.dropped) delete sessionMcpServers[name]
-			if (checked.dropped.length > 0) {
-				logger.info('Backup GitHub server left out: the others answered', {
-					sessionId: session.id,
-					dropped: checked.dropped,
-				})
-			}
-			const failed = preflightVerdicts.filter((v) => !v.healthy)
-			if (failed.length > 0) {
-				logger.warn('GitHub preflight failed for one or more identities', {
-					sessionId: session.id,
-					workspaceId: session.workspaceId,
-					failed: failed.map((v) => ({
-						name: v.name,
-						failureClass: v.failureClass,
-						installationId: v.installationId,
-						statusSnippet: v.statusSnippet,
-					})),
-					skippedInstalls: githubInstallSkips.map(formatGitHubInstallSkip),
-				})
-				// A `missing-token` verdict means an install was skipped above. Name the skips in the
-				// alert and keep them in the session log: the host log only holds about 2 minutes.
-				const skippedInstalls = failed.some((v) => v.failureClass === 'missing-token')
-					? githubInstallSkips
-					: []
-				if (skippedInstalls.length > 0) {
-					await this.insertSystemLog(
-						session.id,
-						`GitHub preflight: no token attached. Installs skipped at launch: ${skippedInstalls
-							.map(formatGitHubInstallSkip)
-							.join('; ')}`,
-					).catch((err) =>
-						logger.warn('Failed to store GitHub install skip reasons', {
-							sessionId: session.id,
-							error: err instanceof Error ? err.message : String(err),
-						}),
+			// When the session already resolved an actual target repo (envVars.GITHUB_REPO,
+			// set above from resolveGithubRepoSlug), probe that exact repo's write scope for
+			// the matching org's installation instead of the broader `/installation/repositories`
+			// check — it's the repo the session will actually push to, so it's the most precise
+			// signal available. Only wire it to the installation whose org owns that repo; a
+			// different org's installation has no relationship to it and keeps the fallback probe.
+			const targetRepoOwner = envVars.GITHUB_REPO?.split('/')[0]?.toLowerCase()
+			const writeProbeRepoByMcpName = new Map(
+				resolvedGithubInstalls
+					.filter(
+						(install) => targetRepoOwner && install.ownerLogin.toLowerCase() === targetRepoOwner,
 					)
-				}
-				const slackBotToken = envVars.SLACK_BOT_TOKEN ?? integrationTokens.SLACK_BOT_TOKEN
-				if (slackBotToken) {
-					await postGitHubPreflightSlackAlert({
-						botToken: slackBotToken,
-						channelId: GITHUB_PREFLIGHT_SLACK_CHANNEL,
-						verdicts: preflightVerdicts,
-						context: {
-							sessionId: session.id,
-							workspaceId: session.workspaceId,
-							skippedInstalls,
-						},
+					.map((install) => [
+						`github-${install.ownerLogin.toLowerCase()}`,
+						envVars.GITHUB_REPO as string,
+					]),
+			)
+			const preflightIdentities = collectGitHubMcpIdentities(
+				[agentToolsMcpServers, sessionMcpServers],
+				envVars,
+			).map((id) => ({
+				...id,
+				installationId: installationIdByMcpName.get(id.name),
+				writeProbeRepo: writeProbeRepoByMcpName.get(id.name),
+			}))
+			if (preflightIdentities.length > 0) {
+				// Backup rule (off unless MASKIN_GITHUB_BACKUP_OWNERS names an org): the backup
+				// install's server is attached only when the others are refused with 401 or 403.
+				// The org that owns the target repo, and a server the agent lists itself, stay.
+				const backupOwners = githubBackupOwners()
+				const backupNames = new Set(
+					[...backupOwners]
+						.filter((owner) => owner !== targetRepoOwner)
+						.map((owner) => `github-${owner}`)
+						.filter((name) => !(agentToolsMcpServers && name in agentToolsMcpServers)),
+				)
+				const checked = await preflightWithBackup(
+					preflightIdentities,
+					backupNames,
+					runGitHubPreflight,
+				)
+				preflightVerdicts = checked.verdicts
+				for (const name of checked.dropped) delete sessionMcpServers[name]
+				if (checked.dropped.length > 0) {
+					logger.info('Backup GitHub server left out: the others answered', {
+						sessionId: session.id,
+						dropped: checked.dropped,
 					})
-				} else {
-					logger.warn('GitHub preflight failed but no SLACK_BOT_TOKEN available — alert not sent', {
+				}
+				const failed = preflightVerdicts.filter((v) => !v.healthy)
+				if (failed.length > 0) {
+					logger.warn('GitHub preflight failed for one or more identities', {
 						sessionId: session.id,
 						workspaceId: session.workspaceId,
+						failed: failed.map((v) => ({
+							name: v.name,
+							failureClass: v.failureClass,
+							installationId: v.installationId,
+							statusSnippet: v.statusSnippet,
+						})),
+						skippedInstalls: githubInstallSkips.map(formatGitHubInstallSkip),
 					})
+					// A `missing-token` verdict means an install was skipped above. Name the skips in the
+					// alert and keep them in the session log: the host log only holds about 2 minutes.
+					const skippedInstalls = failed.some((v) => v.failureClass === 'missing-token')
+						? githubInstallSkips
+						: []
+					if (skippedInstalls.length > 0) {
+						await this.insertSystemLog(
+							session.id,
+							`GitHub preflight: no token attached. Installs skipped at launch: ${skippedInstalls
+								.map(formatGitHubInstallSkip)
+								.join('; ')}`,
+						).catch((err) =>
+							logger.warn('Failed to store GitHub install skip reasons', {
+								sessionId: session.id,
+								error: err instanceof Error ? err.message : String(err),
+							}),
+						)
+					}
+					const slackBotToken = envVars.SLACK_BOT_TOKEN ?? integrationTokens.SLACK_BOT_TOKEN
+					if (slackBotToken) {
+						await postGitHubPreflightSlackAlert({
+							botToken: slackBotToken,
+							channelId: GITHUB_PREFLIGHT_SLACK_CHANNEL,
+							verdicts: preflightVerdicts,
+							context: {
+								sessionId: session.id,
+								workspaceId: session.workspaceId,
+								skippedInstalls,
+							},
+						})
+					} else {
+						logger.warn(
+							'GitHub preflight failed but no SLACK_BOT_TOKEN available — alert not sent',
+							{
+								sessionId: session.id,
+								workspaceId: session.workspaceId,
+							},
+						)
+					}
 				}
 			}
 		}
@@ -4343,22 +4563,6 @@ ${cont.continues_prompt}
 	 * already took (oldest wins), each with a warning that carries no value.
 	 */
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
-	/** The agent's send setting per kind, for the prompt. Best effort: a failed lookup leaves it out. */
-	private async loadAgentSendModes(session: typeof sessions.$inferSelect) {
-		try {
-			return await resolveAgentSendModes(this.db, {
-				workspaceId: session.workspaceId,
-				agentId: session.actorId,
-			})
-		} catch (err) {
-			logger.warn('Could not load the agent send settings', {
-				sessionId: session.id,
-				error: err instanceof Error ? err.name : 'unknown',
-			})
-			return undefined
-		}
-	}
-
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,
 	): Promise<ActorIntegrationAccess[]> {
@@ -4373,6 +4577,31 @@ ${cont.continues_prompt}
 				error: err instanceof Error ? err.name : 'unknown',
 			})
 			return []
+		}
+	}
+
+	/**
+	 * The skills of the integrations this agent may use, by provider key, limited to the ones the
+	 * workspace really has. Staged into the session next to the attached skills, and named in the
+	 * Integration access block. Best effort: a failed lookup means no extra skills.
+	 */
+	private async loadIntegrationSkills(
+		session: typeof sessions.$inferSelect,
+		accessRows?: ActorIntegrationAccess[],
+	): Promise<Map<string, string>> {
+		try {
+			const wanted = integrationSkillsFor(accessRows ?? (await this.loadAgentAccess(session)))
+			if (wanted.size === 0) return wanted
+			const present = await this.agentStorage.existingSkillNames(session.workspaceId, [
+				...wanted.values(),
+			])
+			return new Map([...wanted].filter(([, name]) => present.has(name)))
+		} catch (err) {
+			logger.warn('Could not resolve the integration skills', {
+				sessionId: session.id,
+				error: err instanceof Error ? err.name : 'unknown',
+			})
+			return new Map()
 		}
 	}
 
@@ -5252,6 +5481,7 @@ ${cont.continues_prompt}
 				sessionId,
 				workspaceId: session.workspaceId,
 				config: session.config as Record<string, unknown> | null,
+				startedAt: session.startedAt,
 			})
 		}
 
@@ -5903,6 +6133,7 @@ ${cont.continues_prompt}
 			workspaceId: session.workspaceId,
 			plan,
 			periodEnd: limitPeriodEnd,
+			personStarted: (session.config as Record<string, unknown> | null)?.start_reason === 'person',
 		})
 		await this.insertSystemLog(session.id, `Session stopped: ${stopReason}.`).catch((err) =>
 			logger.warn('Failed to write budget-stop system log', {
@@ -6181,6 +6412,7 @@ ${cont.continues_prompt}
 			reportClaudeSessionAuthDeath({
 				sessionId: session.id,
 				workspaceId: session.workspaceId,
+				startedAt: session.startedAt,
 				config: session.config as Record<string, unknown> | null,
 			})
 		}
@@ -6754,10 +6986,12 @@ ${cont.continues_prompt}
 
 		await runStep('waiting-bound', async () => {
 			// 8. Waiting-bound — rows sitting in session_state='waiting_for_machine'
-			// for >24h are stuck behind a permanent capacity shortfall. This section
-			// does NOT settle them (a waiting row is not a failure — the retry
-			// scheduler in Commit 7 owns re-triggering); it emits a PostHog signal
-			// so on-call sees the accumulation.
+			// for >24h are stuck behind a permanent capacity shortfall. Every stuck
+			// state emits a PostHog signal once, with a reason, so on-call sees the
+			// accumulation. A row is also settled as failed (dispatch_failure) when
+			// nothing can still start it: it is not held at the daily limit and has
+			// no pending dispatch-queue row. Held rows and rows with a live queue
+			// row (due, leased or backing off) are waiting for real and stay.
 			const waitingStuck = await this.db
 				.select()
 				.from(sessions)
@@ -6768,23 +7002,146 @@ ${cont.continues_prompt}
 					),
 				)
 			for (const session of waitingStuck) {
-				logger.warn(`Session waiting for machine >24h: ${session.id}`, {
-					workspaceId: session.workspaceId,
-					stateEnteredAt: session.stateEnteredAt,
-				})
-				await capturePosthogEvent('session_waiting_stuck', session.id, {
-					workspace_id: session.workspaceId,
-					actor_id: session.actorId,
-					state_entered_at: session.stateEnteredAt?.toISOString() ?? null,
-					waited_hours: session.stateEnteredAt
+				// Once per stuck state. The state is named by state_entered_at: the reaper
+				// remembers the one it reported in config.waiting_stuck_emitted_for, so the
+				// next pass over the same state stays quiet and a new state reports again.
+				// The write is the claim, so two replicas cannot both report it.
+				const stateKey = session.stateEnteredAt?.toISOString() ?? 'unknown'
+				const [claimed] = await this.db
+					.update(sessions)
+					.set({
+						config: sql`coalesce(${sessions.config}, '{}'::jsonb) || ${JSON.stringify({ waiting_stuck_emitted_for: stateKey })}::jsonb`,
+					})
+					.where(
+						and(
+							eq(sessions.id, session.id),
+							eq(sessions.sessionState, 'waiting_for_machine'),
+							sql`${sessions.config}->>'waiting_stuck_emitted_for' is distinct from ${stateKey}`,
+						),
+					)
+					.returning({ id: sessions.id })
+				// The settle check below runs whether or not this pass reported the state,
+				// so a row that was reported on an earlier pass is still settled.
+				if (claimed) {
+					// Why it waits: held at the daily limit, a queue row that has not run yet, or no
+					// queue row at all (nothing will ever start it).
+					const [queueRow] = await this.db
+						.select({
+							attempt: sessionDispatchAttempts.attempt,
+							maxAttempts: sessionDispatchAttempts.maxAttempts,
+							status: sessionDispatchAttempts.status,
+							nextAttemptAt: sessionDispatchAttempts.nextAttemptAt,
+						})
+						.from(sessionDispatchAttempts)
+						.where(eq(sessionDispatchAttempts.sessionId, session.id))
+						.limit(1)
+					const held = (session.config as { held?: { released_at?: string } } | null)?.held
+					const reason =
+						held && !held.released_at
+							? 'held_at_daily_limit'
+							: queueRow
+								? 'queue_row_exists'
+								: 'no_queue_row'
+					const waitedHours = session.stateEnteredAt
 						? Math.round((Date.now() - session.stateEnteredAt.getTime()) / (60 * 60 * 1000))
-						: null,
-				}).catch((err) =>
-					logger.warn('Failed to emit session_waiting_stuck PostHog event', {
+						: null
+
+					logger.warn(`Session waiting for machine >24h: ${session.id}`, {
+						workspaceId: session.workspaceId,
+						stateEnteredAt: session.stateEnteredAt,
+						reason,
+					})
+					await capturePosthogEvent('session_waiting_stuck', session.id, {
+						workspace_id: session.workspaceId,
+						actor_id: session.actorId,
+						state_entered_at: session.stateEnteredAt?.toISOString() ?? null,
+						waited_hours: waitedHours,
+						reason,
+						...(queueRow
+							? {
+									queue_attempts: queueRow.attempt,
+									queue_max_attempts: queueRow.maxAttempts,
+									queue_status: queueRow.status,
+									queue_next_attempt_at: queueRow.nextAttemptAt.toISOString(),
+								}
+							: {}),
+					}).catch((err) =>
+						logger.warn('Failed to emit session_waiting_stuck PostHog event', {
+							sessionId: session.id,
+							error: String(err),
+						}),
+					)
+				}
+
+				// Re-read with the full condition so a row that moved on, was held or got a
+				// queue row since the select above is left alone.
+				const [orphan] = await this.db
+					.select({ id: sessions.id })
+					.from(sessions)
+					.where(
+						and(
+							eq(sessions.id, session.id),
+							eq(sessions.sessionState, 'waiting_for_machine'),
+							lt(sessions.stateEnteredAt, waitingBoundCutoff),
+							notInArray(sessions.status, [...TERMINAL_STATUSES, 'running']),
+							sql`NOT ${heldNotReleased}`,
+							sql`NOT EXISTS (
+								SELECT 1 FROM ${sessionDispatchAttempts}
+								WHERE ${sessionDispatchAttempts.sessionId} = ${sessions.id}
+									AND ${sessionDispatchAttempts.status} = 'pending'
+							)`,
+						),
+					)
+					.limit(1)
+				if (!orphan) continue
+
+				const waitedHours = session.stateEnteredAt
+					? Math.round((Date.now() - session.stateEnteredAt.getTime()) / (60 * 60 * 1000))
+					: null
+				const waitingFailureReason: SessionResultFailureReason = {
+					provider: 'maskin',
+					reason_code: 'dispatch_failed',
+					human_message:
+						'This session never started — it waited more than 24 hours for a machine and nothing was queued to start it. It was closed out automatically. Nothing was executed. Start a new session to try again.',
+					http_status: null,
+					reset_at: null,
+					verbatim_output: `Sat in waiting_for_machine for ${waitedHours ?? 'over 24'}h with no pending dispatch-queue row and no daily-limit hold.`,
+				}
+				logger.warn(`Failing session stuck waiting for a machine: ${session.id}`, {
+					workspaceId: session.workspaceId,
+					waitedHours,
+				})
+				// The stop is not skipped: the dispatcher may have reached an agent server
+				// before the state stopped moving. It is by session id and idempotent.
+				const settled = await settleSession(
+					session.id,
+					{
+						kind: 'fail',
+						classification: 'dispatch_failure',
+						source: 'reaper',
+						reason: 'Session stuck waiting for a machine with no queued dispatch',
+						exitCode: 0,
+						failureReason: waitingFailureReason,
+					},
+					this.buildSettleDeps({ skipPush: true }),
+				)
+				await this.insertSystemLog(session.id, waitingFailureReason.human_message).catch((err) =>
+					logger.warn('Failed to append waiting-stuck log line', {
 						sessionId: session.id,
 						error: String(err),
 					}),
 				)
+				if (!settled.alreadySettled) {
+					this.telemetry.recordSessionEnded({
+						sessionId: session.id,
+						endReason: 'failed',
+						durationMs: elapsedMs(session.startedAt, session.createdAt),
+						agentServerUrl: LOCAL_RUNTIME_BUCKET,
+						contextObjectId: session.initiatedFromObjectId,
+					})
+				}
+				await this.clearActiveSession(session.id)
+				await this.cleanupSession(session.id)
 			}
 		})
 
@@ -7817,6 +8174,7 @@ ${cont.continues_prompt}
 				sessionId,
 				workspaceId: updated.workspaceId,
 				config: updated.config as Record<string, unknown> | null,
+				startedAt: updated.startedAt,
 			})
 		}
 

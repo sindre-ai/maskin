@@ -1,6 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { integrations, workspaceMembers } from '@maskin/db/schema'
+import { events, integrations, workspaceMembers } from '@maskin/db/schema'
+import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
 import { insertActor, insertAgentGrant, insertWorkspace } from '../factories'
@@ -190,6 +191,13 @@ async function setup(accounts: Array<{ address: string; token: string; access: A
 	const headers = { 'Content-Type': 'application/json', 'X-Workspace-Id': workspace.id }
 	const app = appFor(agent.id)
 	return {
+		workspaceId: workspace.id,
+		archive: (body: Record<string, unknown>) =>
+			app.request('/api/integrations/gmail/archive-threads', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify(body),
+			}),
 		search: (query = '') => app.request(`/api/integrations/gmail/search${query}`, { headers }),
 		thread: (query: string) => app.request(`/api/integrations/gmail/thread${query}`, { headers }),
 		labels: (body: Record<string, unknown>) =>
@@ -244,6 +252,25 @@ describe('GET /api/integrations/gmail/search', () => {
 		// The query still went out, so an empty result cannot be confused with a dropped search.
 		const list = calls.find((c) => c.url.includes('/threads?'))
 		expect(list?.url).toContain('q=no-such-thing')
+	})
+
+	it('passes a quoted name and an OR query to Gmail unchanged', async () => {
+		const calls = stubGmail()
+		const { search } = await setup(one('read'))
+
+		for (const q of [
+			'"Peter Holme Jensen"',
+			'"Martin Gade" OR bluelogistics OR from:anna@example.com',
+		]) {
+			calls.length = 0
+			const res = await search(`?q=${encodeURIComponent(q)}`)
+
+			expect(res.status).toBe(200)
+			const list = calls.find((c) => c.url.includes('/threads?'))
+			// What Gmail receives decodes to exactly the text the agent sent, so a name or an OR
+			// query is never dropped or widened into "newest threads".
+			expect(new URL(list?.url ?? '').searchParams.get('q')).toBe(q)
+		}
 	})
 
 	it('refuses an agent with no Gmail access and asks Gmail nothing', async () => {
@@ -396,6 +423,182 @@ describe('POST /api/integrations/gmail/thread-labels', () => {
 
 		expect(res.status).toBe(400)
 		expect(calls).toHaveLength(0)
+	})
+})
+
+/**
+ * A Gmail inbox of `total` threads (t1..tN, newest first). A list answers the first `maxResults`
+ * threads still in the inbox, a modify takes one out, and the INBOX label reports what is left,
+ * so two calls over a 600 thread match behave as they would against Gmail.
+ */
+function stubInbox(total: number, options: { refuseModify?: string[] } = {}) {
+	const inbox = new Set(Array.from({ length: total }, (_, i) => `t${i + 1}`))
+	const calls: Array<{ method: string; url: string; body?: unknown }> = []
+	fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+		const url = String(input)
+		const method = init?.method ?? 'GET'
+		calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+		const path = url.replace('https://gmail.googleapis.com/gmail/v1/users/me', '')
+		if (path.startsWith('/threads?')) {
+			const params = new URL(url).searchParams
+			const max = Number(params.get('maxResults'))
+			const ids = [...inbox]
+			return json(200, {
+				threads: ids.slice(0, max).map((id) => ({ id })),
+				...(ids.length > max ? { nextPageToken: 'next' } : {}),
+			})
+		}
+		const modify = path.match(/^\/threads\/([^/?]+)\/modify/)
+		if (modify) {
+			const id = modify[1] as string
+			if (options.refuseModify?.includes(id)) {
+				return json(400, { error: { message: 'Precondition check failed.' } })
+			}
+			inbox.delete(id)
+			return json(200, { id })
+		}
+		if (path.startsWith('/labels/INBOX')) return json(200, { threadsTotal: inbox.size })
+		return json(404, { error: { message: 'Not Found' } })
+	})
+	return { calls, inbox }
+}
+
+describe('POST /api/integrations/gmail/archive-threads', () => {
+	it('archives 600 matching threads across two calls and returns the ids and what is left', async () => {
+		const { calls, inbox } = stubInbox(600)
+		const { archive, workspaceId } = await setup(one('read_write'))
+
+		const first = await archive({ q: 'older_than:30d' })
+
+		expect(first.status).toBe(200)
+		const firstBody = (await first.json()) as {
+			archived_count: number
+			thread_ids: string[]
+			failed: unknown[]
+			more_matching: boolean
+			inbox_threads_remaining: number
+		}
+		expect(firstBody.archived_count).toBe(500)
+		expect(firstBody.thread_ids).toHaveLength(500)
+		expect(firstBody.thread_ids).toContain('t1')
+		expect(firstBody.failed).toEqual([])
+		expect(firstBody.more_matching).toBe(true)
+		expect(firstBody.inbox_threads_remaining).toBe(100)
+		expect(inbox.size).toBe(100)
+
+		const second = await archive({ q: 'older_than:30d' })
+
+		const secondBody = (await second.json()) as typeof firstBody
+		expect(secondBody.archived_count).toBe(100)
+		expect(secondBody.more_matching).toBe(false)
+		expect(secondBody.inbox_threads_remaining).toBe(0)
+		expect(inbox.size).toBe(0)
+
+		// Archive only: every change takes INBOX off and adds nothing, and the list is limited to
+		// the inbox on top of the search.
+		const modifies = calls.filter((c) => c.method === 'POST')
+		expect(modifies).toHaveLength(600)
+		expect(modifies.every((c) => JSON.stringify(c.body) === '{"removeLabelIds":["INBOX"]}')).toBe(
+			true,
+		)
+		const list = calls.find((c) => c.url.includes('/threads?'))
+		expect(new URL(list?.url ?? '').searchParams.get('labelIds')).toBe('INBOX')
+		expect(new URL(list?.url ?? '').searchParams.get('q')).toBe('older_than:30d')
+
+		// One audit row per call, holding the ids, so a change can be read back and undone.
+		const rows = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.workspaceId, workspaceId), eq(events.entityType, 'integration')))
+		const audits = rows.filter(
+			(r) => (r.data as { gmail_action?: string }).gmail_action === 'archived_threads',
+		)
+		expect(audits).toHaveLength(2)
+		const ids = audits.flatMap((r) => (r.data as { thread_ids: string[] }).thread_ids)
+		expect(new Set(ids).size).toBe(600)
+	})
+
+	it('refuses a read-only agent and asks Gmail nothing', async () => {
+		const { calls } = stubInbox(3)
+		const { archive } = await setup(one('read'))
+
+		const res = await archive({ q: 'older_than:30d' })
+
+		expect(res.status).toBe(403)
+		expect(calls).toHaveLength(0)
+	})
+
+	it('refuses an agent with no Gmail access', async () => {
+		const { calls } = stubInbox(3)
+		const { archive } = await setup(one(null))
+
+		const res = await archive({ q: 'older_than:30d' })
+
+		expect(res.status).toBe(403)
+		expect(calls).toHaveLength(0)
+	})
+
+	it.each(['in:trash', 'older_than:1d in:spam', 'label:sent', 'in:drafts from:anna'])(
+		'refuses the search "%s", which points at mail that archiving must not touch',
+		async (q) => {
+			const { calls, inbox } = stubInbox(3)
+			const { archive } = await setup(one('read_write'))
+
+			const res = await archive({ q })
+
+			expect(res.status).toBe(400)
+			expect(calls).toHaveLength(0)
+			expect(inbox.size).toBe(3)
+		},
+	)
+
+	it('does not refuse a search that only leaves sent mail out', async () => {
+		stubInbox(2)
+		const { archive } = await setup(one('read_write'))
+
+		const res = await archive({ q: 'older_than:30d -in:sent' })
+
+		expect(res.status).toBe(200)
+	})
+
+	it('refuses an empty search so the whole inbox is never archived by leaving it out', async () => {
+		const { calls } = stubInbox(3)
+		const { archive } = await setup(one('read_write'))
+
+		const res = await archive({ q: '   ' })
+
+		expect(res.status).toBe(400)
+		expect(calls).toHaveLength(0)
+	})
+
+	it('respects max_threads and says more match', async () => {
+		const { inbox } = stubInbox(10)
+		const { archive } = await setup(one('read_write'))
+
+		const res = await archive({ q: 'older_than:1d', max_threads: 4 })
+
+		const body = (await res.json()) as { archived_count: number; more_matching: boolean }
+		expect(body.archived_count).toBe(4)
+		expect(body.more_matching).toBe(true)
+		expect(inbox.size).toBe(6)
+	})
+
+	it('reports a thread Gmail refused and keeps the rest archived', async () => {
+		const { inbox } = stubInbox(3, { refuseModify: ['t2'] })
+		const { archive } = await setup(one('read_write'))
+
+		const res = await archive({ q: 'older_than:1d' })
+
+		expect(res.status).toBe(200)
+		const body = (await res.json()) as {
+			thread_ids: string[]
+			failed: Array<{ thread_id: string }>
+			more_matching: boolean
+		}
+		expect(body.thread_ids.sort()).toEqual(['t1', 't3'])
+		expect(body.failed.map((f) => f.thread_id)).toEqual(['t2'])
+		expect(body.more_matching).toBe(true)
+		expect([...inbox]).toEqual(['t2'])
 	})
 })
 

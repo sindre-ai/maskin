@@ -87,6 +87,18 @@ describe('conciseObjectRow', () => {
 		})
 	})
 
+	it('adds chosen metadata keys and content, null when empty, and ignores built-ins already there', () => {
+		const row = conciseObjectRow(
+			{ id: 'a', title: 'T', content: 'body', metadata: { business_type: 'retail' } },
+			['business_type', 'headcount', 'content', 'title'],
+		)
+		expect(row.metadata).toEqual({ business_type: 'retail', headcount: null })
+		expect(row.content).toBe('body')
+		expect(row.title).toBe('T')
+		expect(conciseObjectRow({ id: 'a' }, ['content']).content).toBeNull()
+		expect(conciseObjectRow({ id: 'a' }, ['title'])).not.toHaveProperty('metadata')
+	})
+
 	it('gives a null driver for an unowned object', () => {
 		expect(conciseObjectRow({ id: 'a' }).driver).toBeNull()
 	})

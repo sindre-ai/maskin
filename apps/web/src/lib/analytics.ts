@@ -9,7 +9,6 @@ import {
 } from '@maskin/shared'
 import type { CaptureOptions } from 'posthog-js'
 import { getStoredActor } from './auth'
-import { getFlag } from './feature-flags'
 import type { CardKind } from './foryou-card-kind'
 import { capture, isPosthogReady } from './posthog'
 
@@ -615,13 +614,6 @@ export function trackChatFirstReplyReceived(p: {
 	})
 }
 
-// Whether the web chat shows the one activity card (flag chat-activity-v2). Tagged on the Stop
-// and resend events because the flag lives in the app, so PostHog cannot otherwise split card
-// from no card.
-function chatActivityCard(): boolean {
-	return getFlag('chat-activity-v2')
-}
-
 // The person pressed Stop on a reply that was still being written. `session_id` is the run
 // they stopped and `seconds_running` how long it had been going (null when its start is unknown).
 export function trackChatStopClicked(p: {
@@ -632,7 +624,6 @@ export function trackChatStopClicked(p: {
 		...fillBase({ entity_id: p.session_id, entity_type: 'session' }),
 		session_id: p.session_id,
 		seconds_running: p.seconds_running,
-		chat_activity_card: chatActivityCard(),
 		feature_area: 'chats',
 	})
 }
@@ -646,7 +637,6 @@ export function trackChatMessageResent(p: {
 	trackEvent('chat_message_resent', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'conversation' }),
 		seconds_since_previous: p.seconds_since_previous,
-		chat_activity_card: chatActivityCard(),
 		feature_area: 'chats',
 	})
 }
@@ -687,7 +677,7 @@ export type ChatListSection =
 export type ChatListOpenSource = 'list' | 'search'
 // What the row's preview-line marker said when it was opened. At most one, error first.
 export type ChatListMarker = 'none' | 'unread' | 'working' | 'later' | 'error'
-export type ChatListFilter = 'all' | 'unread' | 'working' | 'later'
+export type ChatListFilter = 'all' | 'direct' | 'unread' | 'working' | 'later'
 export type ChatListGroupBy = 'date' | 'status' | 'agent' | 'tag' | 'type' | 'none'
 export type ChatRowAction = 'done' | 'later' | 'undo' | 'retry'
 export type ChatRowActionVia = 'swipe' | 'hover' | 'menu'
@@ -735,6 +725,18 @@ export function trackChatOpenedFromList(p: {
 		...(p.marker ? { marker: p.marker } : {}),
 		...(p.filter ? { filter: p.filter } : {}),
 		...(p.group_by ? { group_by: p.group_by } : {}),
+		// Same word as the iPhone sends, so the two apps split on one property. `surface` also says web.
+		platform: 'web',
+		feature_area: 'chats',
+	})
+}
+
+// A person picked an answer on a question card and it was sent. The success event of the Chat
+// redesign bet. `seconds_since_shown` is whole seconds from the card coming on screen to the send.
+// Numbers only: never the question, the options or the answer. The iPhone sends the same event.
+export function trackQuestionAnswered(p: { seconds_since_shown: number }): void {
+	trackEvent('question_answered', {
+		seconds_since_shown: Math.max(0, Math.round(p.seconds_since_shown)),
 		feature_area: 'chats',
 	})
 }
@@ -785,7 +787,7 @@ export function trackCreditLowShown(p: {
 // The person clicked an upgrade or renew button. `source` is where the button is.
 export function trackUpgradeClicked(p: {
 	source: 'billing_settings' | 'expired_dialog'
-	target_plan: 'starter' | 'pro' | 'team' | 'ultra'
+	target_plan: 'starter' | 'standard' | 'pro' | 'team' | 'ultra'
 	current_plan: string
 }): void {
 	trackEvent('upgrade_clicked', {
@@ -1146,7 +1148,14 @@ export function trackCommandPaletteOpened(p: { surface: SearchSurface }): void {
 	trackEvent('command_palette_opened', { surface: p.surface, source: 'web' })
 }
 
-export type SearchResultGroup = 'chats' | 'loops' | 'agents' | 'people' | 'objects' | 'automations'
+export type SearchResultGroup =
+	| 'chats'
+	| 'loops'
+	| 'agents'
+	| 'people'
+	| 'objects'
+	| 'automations'
+	| 'files'
 
 // Which search UI produced the event. Events from the old page and launcher carry
 // 'legacy' (or nothing, when they predate the field), so the two stay comparable.

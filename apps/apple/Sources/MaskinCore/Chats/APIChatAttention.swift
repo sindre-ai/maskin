@@ -22,10 +22,11 @@ public struct APIChatAttention: Sendable {
 	}
 
 	/// `GET /api/conversations`. `later` asks for the chats on Later only; the other lists leave
-	/// them out. Flags are sent only when true: the server reads any present value as true.
+	/// them out. `external` asks for the support chats only (the External pill). Flags are sent
+	/// only when true: the server reads any present value as true.
 	public func page(
-		archived: Bool, pinnedOnly: Bool, unreadOnly: Bool, hideQuiet: Bool, later: Bool, limit: Int,
-		offset: Int
+		archived: Bool, pinnedOnly: Bool, unreadOnly: Bool, hideQuiet: Bool, later: Bool,
+		external: Bool = false, limit: Int, offset: Int
 	) async throws -> ConversationPage {
 		var parts = URLComponents(
 			url: baseURL.appendingPathComponent("api/conversations"), resolvingAgainstBaseURL: false)
@@ -35,6 +36,7 @@ public struct APIChatAttention: Sendable {
 		if unreadOnly { items.append(URLQueryItem(name: "unread_only", value: "true")) }
 		if hideQuiet { items.append(URLQueryItem(name: "hide_quiet", value: "true")) }
 		if later { items.append(URLQueryItem(name: "later", value: "true")) }
+		if external { items.append(URLQueryItem(name: "external", value: "true")) }
 		items.append(URLQueryItem(name: "limit", value: String(min(limit, ChatLimits.maxConversationsPage))))
 		items.append(URLQueryItem(name: "offset", value: String(offset)))
 		parts?.queryItems = items
@@ -48,6 +50,35 @@ public struct APIChatAttention: Sendable {
 		let url = baseURL.appendingPathComponent("api/conversations/\(conversationID)/me")
 		_ = try await send(
 			await makeRequest(url: url, method: "PATCH", body: body), failure: "Couldn't update the conversation.")
+	}
+
+	/// `POST /api/conversations/{id}/messages/{messageId}/answer`: answers a question card without
+	/// posting a message. Returns what the server stamped on the card. A 409 means someone answered
+	/// first (or the helper that asked has stopped).
+	public func answerQuestionCard(
+		conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer]
+	) async throws -> ChatQuestionStamp {
+		let body = try JSONEncoder().encode(AnswerBody(answers: answers))
+		let url = baseURL.appendingPathComponent("api/conversations/\(conversationID)/messages/\(messageID)/answer")
+		let data = try await send(
+			await makeRequest(url: url, method: "POST", body: body), failure: "Couldn't send that answer.")
+		let reply = try JSONDecoder().decode(AnswerReply.self, from: data)
+		return ChatQuestionStamp(
+			at: ChatDates.parse(reply.question_answered.at), actorID: reply.question_answered.by_actor_id,
+			answers: reply.question_answered.answers)
+	}
+
+	private struct AnswerBody: Encodable {
+		var answers: [ChatQuestionAnswer.Answer]
+	}
+
+	private struct AnswerReply: Decodable {
+		struct Stamp: Decodable {
+			var at: String
+			var by_actor_id: String
+			var answers: [ChatQuestionAnswer.Answer]
+		}
+		var question_answered: Stamp
 	}
 
 	/// Built apart from sending so tests can read the URL and headers.
@@ -108,6 +139,7 @@ public struct APIChatAttention: Sendable {
 		var working: [Working]?
 		var needs_you: Bool?
 		var later: Bool?
+		var external: String?
 		var error: Failure?
 	}
 
@@ -148,7 +180,8 @@ public struct APIChatAttention: Sendable {
 					working: (row.working ?? []).map { ChatWorkingAgent(agentID: $0.agent_id, sessionID: $0.session_id) },
 					later: row.later ?? false,
 					stopReason: row.error.map { ChatStopReason(serverValue: $0.reason) },
-					retryMessageID: row.error?.last_person_message_id, tags: row.tags ?? [])
+					retryMessageID: row.error?.last_person_message_id, tags: row.tags ?? [],
+					external: ExternalChatSide(serverValue: row.external))
 			},
 			hasMore: page.has_more)
 	}

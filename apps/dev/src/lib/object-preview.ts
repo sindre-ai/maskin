@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto'
+import type { Database } from '@maskin/db'
+import { files, objects, relationships } from '@maskin/db/schema'
 import {
 	type ObjectPreview,
 	PREVIEW_KIND_KEY,
 	type PreviewDetail,
+	type PreviewMedia,
 	type PreviewRecipient,
 } from '@maskin/shared'
+import { and, asc, eq, inArray } from 'drizzle-orm'
+import { readAttachmentIds } from './email-attachments'
 import { listProviders } from './integrations/registry'
 import type { DeliverableBodyBlock, DeliverableField, DeliverableKind } from './integrations/types'
 
@@ -85,6 +90,9 @@ function readBodyBlock(content: string, block: DeliverableBodyBlock): string {
 // metadata has none, so nothing already written needs rewriting.
 const SUBJECT_LINE = /^subject:[ \t]*(\S.*?)[ \t]*(?:\r?\n|$)/i
 
+// `**bold**` or `__bold__` around at least one word, on one line.
+const MARKDOWN_EMPHASIS = /(\*\*|__)(?=\S)[^\n]*?\S\1/
+
 function stringField(metadata: Record<string, unknown>, key: string): string {
 	const value = metadata[key]
 	// A list of ids (attachment_file_ids) reads like the comma separated string.
@@ -134,6 +142,8 @@ export function buildObjectPreview(object: {
 	const details: PreviewDetail[] = []
 	let subject: string | null = null
 	let context: string | null = null
+	let author: string | null = null
+	let headline: string | null = null
 	const missing: string[] = []
 	const warnings: string[] = []
 
@@ -169,6 +179,10 @@ export function buildObjectPreview(object: {
 			subject = value
 		} else if (field.slot === 'context') {
 			context = value
+		} else if (field.slot === 'author') {
+			author = value
+		} else if (field.slot === 'headline') {
+			headline = value
 		} else if (field.slot !== 'hidden') {
 			details.push({ label: field.label, value })
 		}
@@ -189,6 +203,14 @@ export function buildObjectPreview(object: {
 		warnings.push(`The text is ${body.length - maxLength} characters over the ${maxLength} limit.`)
 	}
 
+	// A post goes out as typed: **bold** is not formatting on any of the three networks, so the
+	// stars would be published. Said on the preview so every client shows the same warning.
+	if (deliverable.showsMedia && MARKDOWN_EMPHASIS.test(body)) {
+		warnings.push(
+			`Bold marks like **this** are not formatting on ${deliverable.label.replace(/ post$/i, '')}. They will be published as typed.`,
+		)
+	}
+
 	return {
 		kind: deliverable.kind,
 		label: deliverable.label,
@@ -198,6 +220,8 @@ export function buildObjectPreview(object: {
 		details,
 		context,
 		body,
+		// Only a post that names an author gets the key, so every other preview is unchanged.
+		...(author || headline ? { author: { name: author, headline } } : {}),
 		maxLength,
 		missing,
 		warnings,
@@ -230,4 +254,124 @@ export function previewContentHash(parts: {
 	const hashed: unknown[] = [parts.kind, who, parts.subject ?? '', parts.body]
 	if (parts.details?.length) hashed.push(parts.details.map((d) => [d.label, d.value]))
 	return createHash('sha256').update(JSON.stringify(hashed)).digest('hex')
+}
+
+// ---------------------------------------------------------------------------
+// Media: the pictures and video of a post, part of the preview and of the hash
+// an approval is bound to. Moved here from preview-media.ts when the chat
+// redesign merged with main, so there is one preview module, not two.
+// ---------------------------------------------------------------------------
+
+export const PREVIEW_MEDIA_MAX = 20
+
+/** The label an Instagram post without a picture adds to the preview's missing list. */
+export const PICTURE_MISSING = 'Picture'
+
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function showable(mimeType: string): boolean {
+	const type = mimeType.split(';')[0]?.trim().toLowerCase() ?? ''
+	return IMAGE_TYPES.has(type) || type.startsWith('video/')
+}
+
+export async function loadPreviewMedia(
+	db: Database,
+	workspaceId: string,
+	objectId: string,
+): Promise<PreviewMedia[]> {
+	const [object] = await db
+		.select({ metadata: objects.metadata })
+		.from(objects)
+		.where(and(eq(objects.id, objectId), eq(objects.workspaceId, workspaceId)))
+		.limit(1)
+	if (!object) return []
+
+	const listed = readAttachmentIds(object.metadata).filter((id) => UUID.test(id))
+	const listedRows = listed.length
+		? await db
+				.select({ id: files.id, name: files.name, mimeType: files.mimeType })
+				.from(files)
+				.where(and(eq(files.workspaceId, workspaceId), inArray(files.id, listed)))
+		: []
+	const byId = new Map(listedRows.map((row) => [row.id, row]))
+	const fromMetadata = listed.flatMap((id) => {
+		const row = byId.get(id)
+		return row ? [row] : []
+	})
+
+	const attached = await db
+		.select({ id: files.id, name: files.name, mimeType: files.mimeType })
+		.from(relationships)
+		.innerJoin(files, eq(files.id, relationships.targetId))
+		.where(
+			and(
+				eq(relationships.sourceType, 'object'),
+				eq(relationships.sourceId, objectId),
+				eq(relationships.targetType, 'file'),
+				eq(relationships.type, 'attached'),
+				eq(files.workspaceId, workspaceId),
+			),
+		)
+		// The id breaks a tie between edges written in the same instant, so the order is stable.
+		.orderBy(asc(relationships.createdAt), asc(relationships.id))
+
+	const seen = new Set<string>()
+	const media: PreviewMedia[] = []
+	for (const row of [...fromMetadata, ...attached]) {
+		if (seen.has(row.id) || !showable(row.mimeType)) continue
+		seen.add(row.id)
+		media.push({ file_id: row.id, name: row.name, mime_type: row.mimeType })
+		if (media.length >= PREVIEW_MEDIA_MAX) break
+	}
+	return media
+}
+
+/**
+ * Binds the pictures to the approval fingerprint. The same file ids in the same order give the
+ * same hash; a post with none keeps the hash of its text, so nothing approved before changes.
+ */
+export function mediaContentHash(textHash: string, media: PreviewMedia[]): string {
+	if (media.length === 0) return textHash
+	return createHash('sha256')
+		.update(JSON.stringify([textHash, 'media', media.map((m) => m.file_id)]))
+		.digest('hex')
+}
+
+/**
+ * Adds `media` to the preview of a post kind and binds it into `content_hash`; every other kind
+ * is returned as it is. A preview that already carries `media` is returned as it is, so calling
+ * this twice never hashes twice.
+ */
+export async function withPreviewMedia(
+	db: Database,
+	workspaceId: string,
+	objectId: string,
+	preview: ObjectPreview,
+): Promise<ObjectPreview> {
+	if (preview.media) return preview
+	if (!getDeliverableKind(preview.kind)?.deliverable.showsMedia) return preview
+	const media = await loadPreviewMedia(db, workspaceId, objectId)
+	// Instagram cannot publish text only, so a post with no picture is missing one and cannot be
+	// approved. LinkedIn and Facebook posts do not need a picture.
+	const needsPicture = preview.kind === 'instagram_post' && media.length === 0
+	return {
+		...preview,
+		media,
+		...(needsPicture ? { missing: [...preview.missing, PICTURE_MISSING] } : {}),
+		content_hash: mediaContentHash(preview.content_hash, media),
+	}
+}
+
+/**
+ * The preview an approval is checked against: the text preview with its pictures. Every place
+ * that records, checks or releases an approval of an object reads it through here, so they all
+ * agree on one hash. Null when the object is not a previewable draft.
+ */
+export async function buildApprovalPreview(
+	db: Database,
+	object: { id: string; workspaceId: string; content: string | null; metadata: unknown },
+): Promise<ObjectPreview | null> {
+	const preview = buildObjectPreview(object)
+	return preview ? withPreviewMedia(db, object.workspaceId, object.id, preview) : null
 }

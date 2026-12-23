@@ -5,6 +5,17 @@ import type { ReactNode } from 'react'
 import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/components/chat/chat', async (importOriginal) =>
+	(await import('../../../chat-test-seams')).withPlainComposer(
+		await importOriginal<typeof import('@/components/chat/chat')>(),
+	),
+)
+vi.mock('@/hooks/use-undo-send', async (importOriginal) =>
+	(await import('../../../chat-test-seams')).withSendAtOnce(
+		await importOriginal<typeof import('@/hooks/use-undo-send')>(),
+	),
+)
+
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../../../mocks/router')
 	return mockTanStackRouter()
@@ -49,6 +60,7 @@ vi.mock('@/components/chat/message-activity', () => ({
 }))
 
 import { MessageThreadPane } from '@/components/chat/replies/message-thread-pane'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { MessageResponse } from '@/lib/api'
 import { ApiError, api } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -126,7 +138,11 @@ function setup({
 		React.createElement(
 			QueryClientProvider,
 			{ client },
-			React.createElement(WorkspaceContext.Provider, { value: ctx }, children),
+			React.createElement(
+				WorkspaceContext.Provider,
+				{ value: ctx },
+				React.createElement(TooltipProvider, null, children),
+			),
 		)
 	const onClose = vi.fn()
 	render(

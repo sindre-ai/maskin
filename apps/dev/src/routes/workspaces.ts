@@ -28,6 +28,7 @@ import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isInternalWorkspace, isTeamActor } from '../lib/analytics/team-member'
 import { isEnterprise, isEnterpriseActor } from '../lib/enterprise'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { euOnlyConfigProblem, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent } from '../lib/events/record-event'
 import {
 	billingAfterByoTransition,
@@ -76,6 +77,7 @@ import { workspaceForCaller } from '../lib/workspace-redaction'
 import { openWorkspaceLlmSecrets, sealWorkspaceLlmSecrets } from '../lib/workspace-secrets'
 import type { AgentStorageManager } from '../services/agent-storage'
 import type { SessionManager } from '../services/session-manager'
+import { leaveSupportChatsQuietly, syncSupportChatMembersQuietly } from '../services/support-relay'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 
 type WorkspaceBilling = WorkspaceSettings['billing']
@@ -685,6 +687,28 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 			merged.custom_llm = { ...sealedPatch.custom_llm, api_key: storedCustomKey }
 		}
 
+		// EU-only model calls: saved only complete (a half-filled setting would stop every session
+		// of the workspace), and only by a workspace that brings its own credentials.
+		const mergedCustom = merged.custom_llm as SettingsPatch['custom_llm']
+		if (sealedPatch.custom_llm && isEuOnlyLlm({ custom_llm: mergedCustom })) {
+			if (!isEnterprise(existing)) {
+				return c.json(
+					createApiError(
+						'FORBIDDEN',
+						'This workspace is on the Maskin-provided LLM plan and cannot turn on EU-only model calls',
+					),
+					403,
+				)
+			}
+			const problem = euOnlyConfigProblem(mergedCustom)
+			if (problem) {
+				return c.json(
+					createApiError('BAD_REQUEST', `EU-only model calls cannot be saved: ${problem}`),
+					400,
+				)
+			}
+		}
+
 		// BYO-LLM ↔ paid plan mutex: if the PATCH is adding a BYO Anthropic
 		// key or enabling custom_llm AND a live Stripe subscription exists,
 		// cancel the subscription via API first and roll the billing slot
@@ -801,7 +825,7 @@ app.openapi(createItemTypeRoute, (async (c) => {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				'Only a person who owns or administers the workspace can add item types',
+				'Only a person who is an owner or admin of this workspace can add item types. Ask an owner or admin to add it, or to change your role.',
 			),
 			403,
 		)
@@ -1210,6 +1234,8 @@ app.openapi(addMemberRoute, (async (c) => {
 	// adds so we can see whether this endpoint's usage goes to zero. Only a real
 	// insert counts; the idempotent already-a-member no-op is not an invite.
 	if (outcome.kind === 'added') {
+		// Someone who joins a workspace with a support chat is added to its copy.
+		await syncSupportChatMembersQuietly(db, workspaceId)
 		void capturePosthogEvent('workspace_member_invited', callerId, {
 			invite_method: 'actor_id',
 			workspace_id: workspaceId,
@@ -1715,6 +1741,8 @@ app.openapi(removeMemberRoute, (async (c) => {
 			// lookup expires.
 			evictMembership(targetActorId, workspaceId)
 			if (outcome.revokedGrants > 0) evictOAuthTokens()
+			// Someone who leaves the workspace leaves its copy of the support chat.
+			await leaveSupportChatsQuietly(db, workspaceId, targetActorId)
 			return c.json({ removed: true as const }, 200)
 	}
 }) as RouteHandler<typeof removeMemberRoute, Env>)

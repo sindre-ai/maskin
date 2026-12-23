@@ -56,6 +56,9 @@ export const ALIASES: readonly AliasRow[] = [
 	{ tool: 'search_objects', oldPath: 'query', newPath: 'q', kind: 'rename' },
 	// list_objects now takes q too, so the same misspelling is rescued there.
 	{ tool: 'list_objects', oldPath: 'query', newPath: 'q', kind: 'rename' },
+	// The hosted Gmail search tool names the field query. An agent that sends it to
+	// gmail_search_mail had it stripped and got newest threads instead of matches.
+	{ tool: 'gmail_search_mail', oldPath: 'query', newPath: 'q', kind: 'rename' },
 	{ tool: 'get_session', oldPath: 'session_id', newPath: 'id', kind: 'rename' },
 	{ tool: 'get_actor', oldPath: 'actor_id', newPath: 'id', kind: 'rename' },
 

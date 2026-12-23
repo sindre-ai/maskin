@@ -107,16 +107,19 @@ function LoginPage() {
 					</Button>
 				</form>
 
-				<p className="text-center text-xs text-muted-foreground">
-					Don't have an account?{' '}
-					<Link
-						to="/signup"
-						search={{ redirect }}
-						className="text-primary hover:text-primary-hover"
-					>
-						Sign up
-					</Link>
-				</p>
+				<div className="space-y-1 text-center text-xs text-muted-foreground">
+					<p>
+						Don't have an account?{' '}
+						<Link
+							to="/signup"
+							search={{ redirect }}
+							className="text-primary hover:text-primary-hover"
+						>
+							Sign up
+						</Link>
+					</p>
+					{redirect && <p>Ask your admin for an invite</p>}
+				</div>
 			</div>
 		</div>
 	)

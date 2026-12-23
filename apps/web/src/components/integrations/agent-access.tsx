@@ -1,3 +1,4 @@
+import { ActionGroupRows } from '@/components/integrations/action-group-rows'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import {
@@ -19,19 +20,31 @@ import type {
 	AgentGrant,
 	AgentGrantAccess,
 	DefaultAgentAccess,
+	GroupLevels,
 	IntegrationResponse,
 } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
-import { AGENT_ACCESS_LABELS } from '@maskin/shared'
+import { AGENT_ACCESS_LABELS, agentAccessChoices, agentAccessEffectLine } from '@maskin/shared'
 import { ChevronRight } from 'lucide-react'
 import { useRef, useState } from 'react'
 
-/** The levels offered for one agent, and for "All other agents". */
-export const ACCESS_ORDER: AgentGrantAccess[] = ['read', 'read_write', 'none']
-export const DEFAULT_ACCESS_ORDER: DefaultAgentAccess[] = ['read', 'read_write', 'none']
+/**
+ * The levels offered for one agent, and for "All other agents": Read, Draft, Full access, then No
+ * access. Draft only where the provider has it; a level already saved is always kept in the list.
+ */
+export function accessOrderFor(
+	provider?: string | null,
+	current?: AgentGrantAccess,
+): AgentGrantAccess[] {
+	const order: AgentGrantAccess[] = [
+		...agentAccessChoices(provider).filter((l) => l !== 'none'),
+		'none',
+	]
+	return current && !order.includes(current) ? ['draft', ...order] : order
+}
 
 /**
  * The one-line reading of who can do what, shown while the section is collapsed. The
@@ -42,24 +55,33 @@ export function summarizeAgentAccess(
 	defaultAccess: DefaultAgentAccess,
 	grants: Pick<AgentGrant, 'access'>[],
 ): string {
-	const writers = grants.filter((g) => g.access === 'read_write').length
-	const blocked = grants.filter((g) => g.access === 'none').length
+	const count = (level: AgentGrantAccess) => grants.filter((g) => g.access === level).length
+	const blocked = count('none')
+	const noAccess = blocked > 0 ? `${blocked} ${blocked === 1 ? 'has' : 'have'} no access` : ''
+	if (defaultAccess === 'none') {
+		const withAccess = grants.length - blocked
+		if (withAccess === 0) return 'No agents have access'
+		return `${withAccess} ${withAccess === 1 ? 'agent has' : 'agents have'} access`
+	}
+	const full = count('read_write')
+	const draft = count('draft')
+	const readers = count('read')
+	const parts: string[] = []
 	if (defaultAccess === 'read_write') {
-		const parts = ['All agents can read & write']
-		const readers = grants.filter((g) => g.access === 'read').length
+		parts.push('All agents have Full access')
+		if (draft > 0) parts.push(`${draft} can only draft`)
 		if (readers > 0) parts.push(`${readers} can only read`)
-		if (blocked > 0) parts.push(`${blocked} ${blocked === 1 ? 'has' : 'have'} no access`)
-		return parts.join(' · ')
+	} else if (defaultAccess === 'draft') {
+		parts.push('All agents can draft')
+		if (full > 0) parts.push(`${full} ${full === 1 ? 'has' : 'have'} Full access`)
+		if (readers > 0) parts.push(`${readers} can only read`)
+	} else {
+		parts.push('All agents can read')
+		if (draft > 0) parts.push(`${draft} can also draft`)
+		if (full > 0) parts.push(`${full} ${full === 1 ? 'has' : 'have'} Full access`)
 	}
-	if (defaultAccess === 'read') {
-		const parts = ['All agents can read']
-		if (writers > 0) parts.push(`${writers} can also write`)
-		if (blocked > 0) parts.push(`${blocked} ${blocked === 1 ? 'has' : 'have'} no access`)
-		return parts.join(' · ')
-	}
-	const withAccess = grants.length - blocked
-	if (withAccess === 0) return 'No agents have access'
-	return `${withAccess} ${withAccess === 1 ? 'agent has' : 'agents have'} access`
+	if (noAccess) parts.push(noAccess)
+	return parts.join(' · ')
 }
 
 /**
@@ -68,18 +90,19 @@ export function summarizeAgentAccess(
  */
 export function accessChipLabel(
 	defaultAccess: DefaultAgentAccess,
-	grants: Pick<AgentGrant, 'access'>[],
+	grants: Pick<AgentGrant, 'access' | 'groupLevels'>[],
 ): string {
 	const base = AGENT_ACCESS_LABELS[defaultAccess]
-	const exceptions = grants.filter((g) => g.access !== defaultAccess).length
+	// An agent with its own level for an action group (LinkedIn posts) differs even at the same level.
+	const exceptions = grants.filter((g) => g.access !== defaultAccess || !!g.groupLevels).length
 	if (exceptions === 0) return base
 	return `${base} · ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}`
 }
 
 /** What a newly added agent starts with: the step up from the default. */
 export function startingAccess(defaultAccess: DefaultAgentAccess): AgentGrantAccess {
-	// When every agent already writes, an entry of its own can only hold one back.
-	return defaultAccess === 'read' ? 'read_write' : 'read'
+	// When every agent already has Full access, an entry of its own can only hold one back.
+	return defaultAccess === 'read' || defaultAccess === 'draft' ? 'read_write' : 'read'
 }
 
 /**
@@ -153,8 +176,9 @@ export function AgentAccess({
 	// Walk the sorted agents (not the grants) so the listed rows are alphabetical too.
 	const listed = agents.flatMap((agent) => {
 		const grant = grants.find((g) => g.actorId === agent.id)
-		return grant ? [{ agent, access: grant.access }] : []
+		return grant ? [{ agent, access: grant.access, groupLevels: grant.groupLevels ?? null }] : []
 	})
+	const actionGroups = isKey ? [] : (integration.actionGroups ?? [])
 	const chatGrants = integration.chatGrants ?? []
 	const addable = agents.filter((a) => !grants.some((g) => g.actorId === a.id))
 
@@ -168,11 +192,30 @@ export function AgentAccess({
 
 	// An agent set to what "All other agents" already get has nothing of its own to keep: its entry
 	// goes and it falls back into that group. For a key, Full access is the default's 'read'.
+	// An agent that has levels of its own for action groups keeps its entry even when its level
+	// matches the default: removing it would drop those groups.
 	const changeAgent = (actorId: string, access: AgentGrantAccess) => {
 		if (busy) return
-		if (matchesDefault(defaultAccess, access, isKey)) {
+		const hasGroups = !!grants.find((g) => g.actorId === actorId)?.groupLevels
+		if (matchesDefault(defaultAccess, access, isKey) && !hasGroups) {
 			removeGrant.mutate(actorId, { onSuccess: focusToggle })
 		} else setGrant.mutate({ actorId, access })
+	}
+
+	const changeAgentGroups = (
+		actorId: string,
+		access: AgentGrantAccess,
+		next: GroupLevels | null,
+	) => {
+		if (busy) return
+		if (next === null && matchesDefault(defaultAccess, access, isKey)) {
+			removeGrant.mutate(actorId, { onSuccess: focusToggle })
+		} else setGrant.mutate({ actorId, access, groupLevels: next })
+	}
+
+	const changeDefaultGroups = (next: GroupLevels | null) => {
+		if (busy) return
+		setDefault.mutate({ access: defaultAccess, groupLevels: next })
 	}
 
 	// The row or picker that had focus is about to unmount, so focus would fall to the page. Hand it
@@ -249,17 +292,34 @@ export function AgentAccess({
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										{(isKey ? KEY_DEFAULT_ORDER : DEFAULT_ACCESS_ORDER).map((a) => (
-											<SelectItem key={a} value={a}>
+										{(isKey
+											? KEY_DEFAULT_ORDER
+											: accessOrderFor(integration.provider, defaultAccess)
+										).map((a) => (
+											<SelectItem
+												key={a}
+												value={a}
+												description={
+													isKey ? undefined : agentAccessEffectLine(a, integration.provider)
+												}
+											>
 												{isKey && a === 'read' ? 'Full access' : AGENT_ACCESS_LABELS[a]}
 											</SelectItem>
 										))}
 									</SelectContent>
 								</Select>
 							</ViewerTooltip>
+							<ActionGroupRows
+								groups={actionGroups}
+								levels={integration.defaultGroupLevels}
+								access={defaultAccess}
+								onChange={changeDefaultGroups}
+								disabled={!canEdit}
+								subject="all other agents"
+							/>
 						</div>
 
-						{listed.map(({ agent, access }) => (
+						{listed.map(({ agent, access, groupLevels }) => (
 							<div key={agent.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
 								<div className="flex min-w-0 flex-1 basis-40 items-center gap-2.5">
 									<ActorAvatar name={agent.name} type={agent.type} size="sm" />
@@ -276,8 +336,17 @@ export function AgentAccess({
 												<SelectValue />
 											</SelectTrigger>
 											<SelectContent>
-												{(isKey ? KEY_ACCESS_ORDER : ACCESS_ORDER).map((a) => (
-													<SelectItem key={a} value={a}>
+												{(isKey
+													? KEY_ACCESS_ORDER
+													: accessOrderFor(integration.provider, access)
+												).map((a) => (
+													<SelectItem
+														key={a}
+														value={a}
+														description={
+															isKey ? undefined : agentAccessEffectLine(a, integration.provider)
+														}
+													>
 														{isKey && (a === 'read_write' || a === 'none')
 															? KEY_ACCESS_LABELS[a]
 															: AGENT_ACCESS_LABELS[a]}
@@ -287,6 +356,14 @@ export function AgentAccess({
 										</Select>
 									</ViewerTooltip>
 								</div>
+								<ActionGroupRows
+									groups={actionGroups}
+									levels={groupLevels}
+									access={access}
+									onChange={(next) => changeAgentGroups(agent.id, access, next)}
+									disabled={!canEdit}
+									subject={agent.name}
+								/>
 							</div>
 						))}
 					</div>

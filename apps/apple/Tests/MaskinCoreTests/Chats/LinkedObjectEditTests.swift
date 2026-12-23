@@ -59,6 +59,14 @@ struct LinkedObjectEditLogicTests {
 		#expect(!object(type: "event", content: "  \n").isEditable)
 	}
 
+	@Test("the card shows a body for any object with text except a contact or company")
+	func hasText() {
+		for type in ["event", "bet", "task"] { #expect(object(type: type, content: "# Hej").hasText) }
+		#expect(!object(type: "contact", content: "Hej").hasText)
+		#expect(!object(type: "bet", content: nil).hasText)
+		#expect(!object(type: "bet", content: " \n").hasText)
+	}
+
 	@Test("only a task opens with its text showing")
 	func startsOpen() {
 		#expect(object(type: "task", content: "Hej").startsOpen)

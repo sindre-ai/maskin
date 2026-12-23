@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import { integrations, objects, relationships, workspaceMembers } from '@maskin/db/schema'
-import type { SafeMetadata } from '@maskin/shared'
+import {
+	type SafeMetadata,
+	type SignupSyncSettings,
+	signupSyncSettingsSchema,
+} from '@maskin/shared'
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { z } from 'zod'
 import { postComment } from '../lib/comments'
-import { getCredential } from '../lib/integrations/lookup'
+import { secretOf } from '../lib/integrations/header-mint'
+import { getCredential, getIntegrationCredential } from '../lib/integrations/lookup'
 import { logger } from '../lib/logger'
 import { applyObjectUpdate } from '../lib/object-update'
 import type { HandlerResult } from './types'
@@ -31,7 +35,6 @@ import type { HandlerResult } from './types'
  * and writes nothing from that run.
  */
 
-const DEFAULT_WINDOW_HOURS = 36
 const ACTIVITY_DAYS = 7
 const STALLED_WORKING_DAYS = 3
 const EMAIL_CHUNK = 200
@@ -48,25 +51,7 @@ export const PIPELINE_STATUSES = [
 
 const LEFT_ALONE_FIELDS = ['held_reason', 'dnc', 'needs_review'] as const
 
-export const signupSyncSettingsSchema = z.object({
-	workspaceId: z.string().uuid(),
-	/** The agent that holds the Keychain grant for the PostHog key and that the writes are made as. */
-	actorId: z.string().uuid(),
-	/** Display name of the PostHog read key in the Keychain (a bring-your-own API key). */
-	keyName: z.string().min(1).default('PostHog'),
-	projectId: z.string().regex(/^\d+$/),
-	host: z.string().url().default('https://eu.i.posthog.com'),
-	/** Every contact the handler touches is linked into this flow. */
-	activationLoopId: z.string().uuid(),
-	/** When several contacts share an email, the one in this flow wins. */
-	salesLoopId: z.string().uuid(),
-	/** Contact owner names (metadata.owner is sebk, magnus, ...) to the actor to mention. */
-	ownerActors: z.record(z.string().uuid()).default({}),
-	/** Emails at these domains are ours and are ignored. */
-	internalEmailDomains: z.array(z.string().min(1)).default([]),
-	windowHours: z.number().int().min(1).max(168).default(DEFAULT_WINDOW_HOURS),
-})
-export type SignupSyncSettings = z.infer<typeof signupSyncSettingsSchema>
+export { signupSyncSettingsSchema, type SignupSyncSettings }
 
 export interface SignupEvent {
 	email: string
@@ -641,8 +626,17 @@ export function createSignupSyncStore(db: Database, settings: SignupSyncSettings
 	}
 }
 
-/** Reads the PostHog key through the Keychain's choke point, as the actor the settings name. */
+/**
+ * Reads the PostHog key through the Keychain's choke point, as the actor the settings name. A
+ * bring-your-own key named in the settings wins. Without one, the workspace's connected PostHog
+ * (the one agents already read through) is used, with the same grant check and audit row.
+ */
 async function readPosthogKey(db: Database, settings: SignupSyncSettings): Promise<string | null> {
+	const ctx = {
+		requestingActorId: settings.actorId,
+		outboundTarget: new URL(settings.host).host,
+		requestId: `posthog-signup-sync:${randomUUID()}`,
+	}
 	const [row] = await db
 		.select({ id: integrations.id })
 		.from(integrations)
@@ -655,13 +649,11 @@ async function readPosthogKey(db: Database, settings: SignupSyncSettings): Promi
 			),
 		)
 		.limit(1)
-	if (!row) return null
-	const credential = await getCredential(db, settings.workspaceId, row.id, {
-		requestingActorId: settings.actorId,
-		outboundTarget: new URL(settings.host).host,
-		requestId: `posthog-signup-sync:${randomUUID()}`,
+	if (row) return (await getCredential(db, settings.workspaceId, row.id, ctx)).value
+	const connected = await getIntegrationCredential(db, settings.workspaceId, 'posthog', null, {
+		ctx,
 	})
-	return credential.value
+	return connected ? secretOf(connected.value) : null
 }
 
 /** Entry point for the runner: settings come from the trigger. */
@@ -672,15 +664,12 @@ export async function runPosthogSignupSyncHandler(
 	const settings = signupSyncSettingsSchema.parse(rawSettings)
 	const apiKey = await readPosthogKey(db, settings)
 	if (!apiKey) {
-		logger.warn(
-			'PostHog sign-up sync: no usable PostHog key in the Keychain; nothing was changed',
-			{
-				keyName: settings.keyName,
-			},
-		)
+		logger.warn('PostHog sign-up sync: no usable PostHog key or connection; nothing was changed', {
+			keyName: settings.keyName,
+		})
 		return {
 			status: 'skipped',
-			summary: `No active PostHog key named ${settings.keyName} in the Keychain. Nothing was changed.`,
+			summary: `No active PostHog key named ${settings.keyName} and no connected PostHog. Nothing was changed.`,
 			counts: {},
 			session: null,
 		}

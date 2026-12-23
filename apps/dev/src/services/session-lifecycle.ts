@@ -35,12 +35,13 @@ import { recordEvent } from '../lib/events/record-event'
 import { LLM_ROUTE_MASKIN_PLAN, readRequestedModel } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { getSessionContextSize } from '../lib/session-context-size'
+import { sessionMadeChange } from '../lib/session-made-change'
 import { MAX_RETRY_ATTEMPTS } from '../lib/subscription-limit-reset'
 import { assertInWorkspace } from '../lib/workspace-scope'
-import { postRetryNotice } from './chat-retry-notice'
+import { postFailureNotice, postRetryNotice } from './chat-retry-notice'
 import { recordSessionAdmission } from './daily-budget-events'
 import { returnDeferredHelpers, returnToSender } from './helper-return'
-import { alertOwnersOncePerDay } from './run-death-alerts'
+import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
 
@@ -266,7 +267,7 @@ export async function startSession(
 		actorId: input.actorId,
 		actionPrompt: input.actionPrompt ?? '',
 		config: {
-			...withStartReason(withBackgroundDefaults(input), admission.reason, belongsToChat(input)),
+			...withStartReason(withBackgroundDefaults(input), admission.reason),
 			// Set on the row when it is made, so a held session never counts against the workspace
 			// start limit, not even for the moment before it is parked.
 			...(admission.hold ? { held: admission.hold } : {}),
@@ -410,15 +411,11 @@ function belongsToChat(input: StartSessionInput): boolean {
 }
 
 /**
- * Stamps why the session started. A session that belongs to a chat keeps its config as given: it is
- * person-started by definition, and the chat responder owns that config.
+ * Stamps why the session started, on every session. A session that belongs to a chat keeps the
+ * rest of its config as given (the chat responder owns it); only the label is added, so a chat
+ * turn counts as person-started in spend by kind.
  */
-function withStartReason(
-	config: SessionConfig | undefined,
-	reason: string,
-	hasChat: boolean,
-): SessionConfig | undefined {
-	if (hasChat) return config
+function withStartReason(config: SessionConfig | undefined, reason: string): SessionConfig {
 	return { ...config, start_reason: reason }
 }
 
@@ -901,6 +898,7 @@ export async function emitCompletion(
 	outcome: SettleOutcome,
 	totals: EmitCompletionUsageTotals,
 	completedAt: Date,
+	madeChange?: boolean,
 ): Promise<boolean> {
 	const host: 'local' | 'remote' = session.agentServerId ? 'remote' : 'local'
 	const durationMs = session.startedAt ? completedAt.getTime() - session.startedAt.getTime() : 0
@@ -941,6 +939,12 @@ export async function emitCompletion(
 		cost_usd: totals.costUsd,
 		skills_attached: skillsAttached,
 		skills_staged: skillsStaged,
+		// Did the session write anything (object, file, comment, message)? Omitted when it
+		// could not be worked out, so "unknown" never reads as "changed nothing".
+		made_change: madeChange,
+		// This is the dev-backend emit for every terminal session (local and remote).
+		// Named so a query can pick it out from any client-side copy of the event.
+		emitted_from: 'dev_backend',
 		model: session.modelName ?? null,
 		model_source: typeof config.llm_model_source === 'string' ? config.llm_model_source : null,
 		route: typeof config.llm_route === 'string' ? config.llm_route : null,
@@ -1259,6 +1263,38 @@ export async function settleSession(
 		})
 	}
 
+	// A chat session that failed with no retry coming (no credentials, invalid key, login expired,
+	// credit too low, retries used up) would leave the chat silent. Say so in the chat, and tell the
+	// workspace owners once per reason per day so someone who can fix it hears about it. A death
+	// nothing recognised already has its own owner card below.
+	// MASKIN_CHAT_FAILURE_NOTICE=off turns this off. The e2e stack sets it: it has no LLM login, so
+	// every chat with an agent in it fails, and the specs need those chats to stay as they were.
+	if (
+		process.env.MASKIN_CHAT_FAILURE_NOTICE !== 'off' &&
+		flipped &&
+		outcome.kind === 'fail' &&
+		existing.conversationId &&
+		!(outcome.retryAt && existing.attemptNumber < MAX_RETRY_ATTEMPTS)
+	) {
+		const reasonCode = outcome.failureReason?.reason_code
+		await postFailureNotice(deps.db, {
+			conversationId: existing.conversationId,
+			workspaceId: row.workspaceId,
+			actorId: row.actorId,
+			sessionId,
+			humanMessage: outcome.failureReason?.human_message,
+		})
+		if (reasonCode !== 'unclassified') {
+			await alertOwnersOnChatFailure(deps.db, {
+				workspaceId: row.workspaceId,
+				conversationId: existing.conversationId,
+				sessionId,
+				reasonCode: reasonCode ?? 'unknown',
+				humanMessage: outcome.failureReason?.human_message,
+			})
+		}
+	}
+
 	// A death nothing recognised reaches the workspace owners: one card per cause per day, however
 	// many runs die the same way. The reason is already saved on the row, so a failed alert
 	// (swallowed inside) loses nothing but the card.
@@ -1335,7 +1371,20 @@ export async function settleSession(
 	if (flipped && completedAt) {
 		try {
 			const totals = computePostSettleTotals(row, outcome.usage)
-			posthogEmitted = await emitCompletion(row, outcome, totals, completedAt)
+			// A stop or pause says nothing about whether the run produced work, so it
+			// keeps the property off. A failed lookup is caught here for the same reason:
+			// analytics must never block the terminal path, and an unknown stays unknown.
+			const madeChange =
+				outcome.kind === 'stop' || outcome.kind === 'pause'
+					? undefined
+					: await sessionMadeChange(deps.db, row).catch((err) => {
+							logger.warn('Failed to work out made_change for agent_session_completed', {
+								sessionId: row.id,
+								error: String(err),
+							})
+							return undefined
+						})
+			posthogEmitted = await emitCompletion(row, outcome, totals, completedAt, madeChange)
 			void trackFirstRunSettled(
 				deps.db,
 				row.id,

@@ -1,9 +1,7 @@
 import { expect, test } from '../fixtures/auth.fixture'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
-// Settings → Trash lists a row an agent deleted and restores it. The screen is behind
-// the trash-restore flag; the test-only localStorage override turns it on for this run,
-// so no second actor is needed.
+// Settings → Trash lists a row an agent deleted and restores it.
 test.describe('Trash restore', () => {
 	for (const vp of SHIP_GATE_VIEWPORTS) {
 		test(`restores a deleted item from Settings → Trash at ${vp.label}`, async ({
@@ -19,9 +17,6 @@ test.describe('Trash restore', () => {
 				status: 'todo',
 			})
 			await account.api.deleteObject(item.id, account.workspaceId)
-
-			// Test-only override, read synchronously by useFeatureFlag.
-			await page.addInitScript(() => localStorage.setItem('ff:trash-restore', 'on'))
 
 			await page.goto(`/${account.workspaceId}/settings/trash`)
 			await expect(page.getByRole('heading', { name: 'Trash' })).toBeVisible({ timeout: 10000 })

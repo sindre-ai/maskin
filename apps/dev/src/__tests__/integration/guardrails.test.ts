@@ -1,17 +1,5 @@
-import {
-	agentGrants,
-	integrations,
-	sendPermissions,
-	workspaceMembers,
-	workspaces,
-} from '@maskin/db/schema'
-import {
-	DEFAULT_DAILY_BUDGET_PERCENT,
-	type Guardrails,
-	SEND_PERMISSION_KINDS,
-	STARTING_SEND_MODES,
-	type SendPermissionKind,
-} from '@maskin/shared'
+import { agentGrants, integrations, workspaceMembers, workspaces } from '@maskin/db/schema'
+import { DEFAULT_DAILY_BUDGET_PERCENT, type Guardrails } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { encrypt } from '../../lib/crypto'
 import { insertActor, insertWorkspace } from '../factories'
@@ -51,66 +39,27 @@ async function addIntegration(workspaceId: string, provider: string) {
 }
 
 describe('GET /api/guardrails — real Postgres', () => {
-	it('reads the starting send modes, no daily target, and an agent with no access', async () => {
+	it('reads no daily target and an agent with no access', async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
 		await addAgent(ws.id, 'Quiet agent')
 
 		const body = await read(ws.id)
 		expect(body.workspace.daily_budget).toBeNull()
 		expect(body.workspace.daily_budget_enforced).toBe(false)
-		expect(body.workspace.send_defaults.map((s) => s.kind)).toEqual([...SEND_PERMISSION_KINDS])
-		for (const s of body.workspace.send_defaults) {
-			expect(s).toMatchObject({
-				mode: STARTING_SEND_MODES[s.kind as SendPermissionKind],
-				source: 'starting',
-			})
-		}
 		expect(body.agents).toHaveLength(1)
 		expect(body.agents[0]).toMatchObject({
 			name: 'Quiet agent',
-			access: { read_write: 0, read: 0, none: 0, credentials: 0 },
+			access: { read_write: 0, draft: 0, read: 0, none: 0, credentials: 0 },
 		})
 	})
 
-	it('shows the workspace default, an agent override and where each came from', async () => {
+	it('carries no send settings: the level is the only thing that decides sending', async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
-		const agent = await addAgent(ws.id, 'Sender')
-		const other = await addAgent(ws.id, 'Other')
-		await db.insert(sendPermissions).values([
-			{
-				workspaceId: ws.id,
-				agentId: null,
-				kind: 'email',
-				mode: 'deny',
-				updatedBy: getTestActorId(),
-			},
-			{
-				workspaceId: ws.id,
-				agentId: agent.id,
-				kind: 'email',
-				mode: 'always_allow',
-				updatedBy: getTestActorId(),
-			},
-		])
+		await addAgent(ws.id, 'Sender')
 
 		const body = await read(ws.id)
-		expect(body.workspace.send_defaults.find((s) => s.kind === 'email')).toEqual({
-			kind: 'email',
-			mode: 'deny',
-			source: 'workspace',
-		})
-		const sender = body.agents.find((a) => a.agent_id === agent.id)
-		expect(sender?.send.find((s) => s.kind === 'email')).toEqual({
-			kind: 'email',
-			mode: 'always_allow',
-			source: 'agent',
-		})
-		const unchanged = body.agents.find((a) => a.agent_id === other.id)
-		expect(unchanged?.send.find((s) => s.kind === 'email')).toEqual({
-			kind: 'email',
-			mode: 'deny',
-			source: 'workspace',
-		})
+		expect(body.workspace).not.toHaveProperty('send_defaults')
+		expect(body.agents[0]).not.toHaveProperty('send')
 	})
 
 	it('counts integrations per access level and says the daily target is not enforced', async () => {
@@ -132,10 +81,12 @@ describe('GET /api/guardrails — real Postgres', () => {
 		const writes = await addIntegration(ws.id, 'linear')
 		const reads = await addIntegration(ws.id, 'notion')
 		const blocked = await addIntegration(ws.id, 'attio')
+		const drafts = await addIntegration(ws.id, 'gmail')
 		await db.insert(agentGrants).values([
 			{ workspaceId: ws.id, integrationId: writes.id, actorId: agent.id, access: 'read_write' },
 			{ workspaceId: ws.id, integrationId: reads.id, actorId: agent.id, access: 'read' },
 			{ workspaceId: ws.id, integrationId: blocked.id, actorId: agent.id, access: 'none' },
+			{ workspaceId: ws.id, integrationId: drafts.id, actorId: agent.id, access: 'draft' },
 		])
 
 		const body = await read(ws.id)
@@ -146,7 +97,13 @@ describe('GET /api/guardrails — real Postgres', () => {
 			timezone: 'Europe/Copenhagen',
 		})
 		expect(body.workspace.daily_budget_enforced).toBe(false)
-		expect(body.agents[0]?.access).toEqual({ read_write: 1, read: 1, none: 1, credentials: 0 })
+		expect(body.agents[0]?.access).toEqual({
+			read_write: 1,
+			draft: 1,
+			read: 1,
+			none: 1,
+			credentials: 0,
+		})
 	})
 
 	it('shows a target saved in tokens as a percent instead of dropping it', async () => {

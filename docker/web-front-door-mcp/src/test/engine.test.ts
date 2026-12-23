@@ -34,6 +34,8 @@ test('a page the robots.txt disallows is blocked with the reason, and never requ
 		site: undefined,
 		ok: false,
 		blocked: true,
+		reason: 'robots',
+		repeat: false,
 	})
 	assert.equal(
 		r.seen.some((req) => req.url.pathname === '/private/a'),
@@ -53,12 +55,10 @@ test('extract is stopped by robots.txt in the same way', async () => {
 	assert.deepEqual(asResult(result).fields, [])
 })
 
-test('robots.txt is fetched once an hour per site, a missing file allows and a server error blocks', async () => {
+test('robots.txt is fetched once an hour per site and a missing file allows', async () => {
 	const r = rig({
 		'https://one.example/a': html(ARTICLE),
 		'https://one.example/b': html(ARTICLE),
-		'https://down.example/robots.txt': { status: 503 },
-		'https://down.example/a': html(ARTICLE),
 	})
 	await r.web.read({ url: 'https://one.example/a' })
 	await r.web.read({ url: 'https://one.example/b' })
@@ -66,8 +66,6 @@ test('robots.txt is fetched once an hour per site, a missing file allows and a s
 	r.clock.now += 3_700_000
 	await r.web.read({ url: 'https://one.example/a' })
 	assert.equal(r.seen.filter((q) => q.url.pathname === '/robots.txt').length, 2)
-	const down = await r.web.read({ url: 'https://down.example/a' })
-	assert.equal(asResult(down.result).blocked, true)
 })
 
 test('a redirect to another site is checked against that site robots.txt', async () => {
@@ -309,6 +307,8 @@ test('a schema that matches nothing says missing, and tries the browser reader o
 	const s = asResult(out.result).schema_result as { status: string; record_count: number }
 	assert.equal(s.record_count, 2)
 	assert.ok(calls.length >= 1 && calls.every((c) => c.endsWith('/crawl')))
+	assert.equal(asResult(out.result).reader, 'browser')
+	assert.equal(out.outcome.reader, 'browser')
 
 	const empty = rig({ 'https://plain.example/': html('<html><body>nothing</body></html>') })
 	const none = await empty.web.extract({

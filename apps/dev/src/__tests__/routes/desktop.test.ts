@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { consumeDesktopTicket } from '../../lib/desktop-ticket'
 import { resolveKeychainTyping } from '../../lib/integrations/keychain-typing'
 import desktopRoutes from '../../routes/desktop'
+import { DesktopUnavailableError } from '../../services/workspace-desktop'
 
 vi.mock('../../lib/integrations/keychain-typing', () => ({
 	resolveKeychainTyping: vi.fn(async () => ({ kind: 'plain' })),
@@ -173,6 +174,22 @@ describe('POST /api/desktop/connect', () => {
 		expect((await post(app)).status).toBe(503)
 	})
 
+	it('says why when the host refused to start the computer', async () => {
+		const { app } = build({
+			ensure: vi.fn(async () => {
+				throw new DesktopUnavailableError(
+					'The server hosting this computer is low on disk, so the computer cannot start.',
+				)
+			}),
+		})
+
+		const res = await post(app)
+
+		expect(res.status).toBe(503)
+		const body = (await res.json()) as { error: { message: string } }
+		expect(body.error.message).toMatch(/low on disk/)
+	})
+
 	it('400s on a malformed workspace header', async () => {
 		const { app } = build({ ensure: vi.fn() })
 		expect((await post(app, { 'X-Workspace-Id': 'nope' })).status).toBe(400)
@@ -198,6 +215,135 @@ describe('DELETE /api/desktop', () => {
 
 		expect(await res.json()).toEqual({ removed: false })
 		expect(inserts).toHaveLength(0)
+	})
+})
+
+describe('POST /api/desktop/recreate', () => {
+	const fresh = { server: { id: 'server-1' }, password: 'pw', status: 'running', created: true }
+	const recreate = (app: TestApp, query = `?agent_id=${AGENT}`) =>
+		app.request(`/api/desktop/recreate${query}`, {
+			method: 'POST',
+			headers: { 'X-Workspace-Id': WS },
+		})
+
+	it.each([
+		['a member', { workspaceRole: 'member' }],
+		['a viewer', { workspaceRole: 'viewer' }],
+		['a caller with no role on the request', {}],
+		['an agent that is only a member', { workspaceRole: 'member', actorType: 'agent' }],
+		['an agent recreating its own computer without admin', { actorType: 'agent', actorId: AGENT }],
+	])('refuses %s and touches nothing', async (_who, opts) => {
+		const service = { remove: vi.fn(), ensure: vi.fn() }
+		const { app, inserts } = build(service, opts)
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(403)
+		expect(service.remove).not.toHaveBeenCalled()
+		expect(service.ensure).not.toHaveBeenCalled()
+		expect(inserts).toHaveLength(0)
+	})
+
+	it.each(['owner', 'admin'])(
+		'lets a person with the %s role delete and recreate any agent computer',
+		async (workspaceRole) => {
+			const service = { remove: vi.fn(async () => true), ensure: vi.fn(async () => fresh) }
+			const { app, inserts } = build(service, { workspaceRole })
+
+			const res = await recreate(app)
+
+			expect(res.status).toBe(200)
+			expect(await res.json()).toEqual({ agent_id: AGENT, removed: true, created: true })
+			expect(service.remove).toHaveBeenCalledWith(WS, AGENT)
+			expect(service.ensure).toHaveBeenCalledWith(WS, AGENT)
+			expect(inserts).toMatchObject([
+				{ action: 'deleted', entityType: 'workspace_desktop' },
+				{ action: 'created', entityType: 'workspace_desktop' },
+			])
+		},
+	)
+
+	it("lets an agent that holds the admin role recreate another agent's computer", async () => {
+		const service = { remove: vi.fn(async () => true), ensure: vi.fn(async () => fresh) }
+		const { app } = build(service, {
+			actorType: 'agent',
+			actorId: OTHER_AGENT,
+			workspaceRole: 'admin',
+		})
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(200)
+		expect(service.remove).toHaveBeenCalledWith(WS, AGENT)
+	})
+
+	it('starts a computer for an agent that had none', async () => {
+		const service = { remove: vi.fn(async () => false), ensure: vi.fn(async () => fresh) }
+		const { app, inserts } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app)
+
+		expect(await res.json()).toEqual({ agent_id: AGENT, removed: false, created: true })
+		expect(inserts).toMatchObject([{ action: 'created' }])
+	})
+
+	it('404s an agent that is not in the workspace', async () => {
+		const service = { remove: vi.fn(), ensure: vi.fn() }
+		const { app } = build(service, { workspaceRole: 'admin', agentInWorkspace: false })
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(404)
+		expect(service.remove).not.toHaveBeenCalled()
+	})
+
+	it('400s when no agent is named', async () => {
+		const service = { remove: vi.fn(), ensure: vi.fn() }
+		const { app } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app, '')
+
+		expect(res.status).toBe(400)
+		expect(service.remove).not.toHaveBeenCalled()
+	})
+
+	it('says nothing changed when the old computer could not be deleted', async () => {
+		// ensure finds the old computer still there, which it reports as not created.
+		const service = {
+			remove: vi.fn(async () => false),
+			ensure: vi.fn(async () => ({ ...fresh, created: undefined })),
+		}
+		const { app, inserts } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(502)
+		expect(inserts).toHaveLength(0)
+	})
+
+	it('502s when no agent-server can say where the computer is', async () => {
+		const service = {
+			remove: vi.fn(async () => {
+				throw new Error('could not tell')
+			}),
+			ensure: vi.fn(),
+		}
+		const { app } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(502)
+		expect(service.ensure).not.toHaveBeenCalled()
+	})
+
+	it('503s, recording the deletion, when the new computer cannot start', async () => {
+		const service = { remove: vi.fn(async () => true), ensure: vi.fn(async () => null) }
+		const { app, inserts } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(503)
+		expect(inserts).toMatchObject([{ action: 'deleted' }])
 	})
 })
 
@@ -351,6 +497,64 @@ describe('agent control routes', () => {
 		expect(text).not.toContain(SECRET)
 		// Nothing changed on the computer, so nothing is audited as typed.
 		expect(inserts).toHaveLength(0)
+	})
+
+	it.each<[string, RegExp]>([
+		['no_debugging_port', /debugging port/],
+		['no_page', /no browser page had focus/],
+		['several_pages', /more than one browser page on screen/],
+		['frame', /frame from another site/],
+		['unreadable', /could not read the page/],
+		['not_visible', /not the page on screen/],
+		['not_password', /not a password field/],
+	])('names the check that refused a saved password: %s', async (reason, phrase) => {
+		const SECRET = 'fake-pass-abcdefghij'
+		vi.mocked(resolveKeychainTyping).mockResolvedValueOnce({
+			kind: 'resolved',
+			text: SECRET,
+			credentialName: 'LinkedIn',
+			field: 'password',
+		})
+		const controlFn = vi.fn(async () => ({
+			status: 409,
+			body: { error: 'not_a_password_field', reason },
+		}))
+		const { app } = build({ control: controlFn })
+
+		const res = await control(app, 'input', {
+			action: 'type',
+			text: '{{keychain:LinkedIn.password}}',
+		})
+
+		expect(res.status).toBe(409)
+		const text = await res.text()
+		expect(text).toMatch(phrase)
+		expect(text).toContain('Nothing was typed')
+		expect(text).not.toContain(SECRET)
+	})
+
+	it('never repeats a reason the computer invents', async () => {
+		vi.mocked(resolveKeychainTyping).mockResolvedValueOnce({
+			kind: 'resolved',
+			text: 'fake-pass-abcdefghij',
+			credentialName: 'LinkedIn',
+			field: 'password',
+		})
+		const controlFn = vi.fn(async () => ({
+			status: 409,
+			body: { error: 'not_a_password_field', reason: '<b>invented</b>' },
+		}))
+		const { app } = build({ control: controlFn })
+
+		const res = await control(app, 'input', {
+			action: 'type',
+			text: '{{keychain:LinkedIn.password}}',
+		})
+
+		expect(res.status).toBe(409)
+		const text = await res.text()
+		expect(text).toContain('or the page could not confirm it')
+		expect(text).not.toContain('invented')
 	})
 
 	it('tells the agent how to refresh a computer that cannot check the field', async () => {

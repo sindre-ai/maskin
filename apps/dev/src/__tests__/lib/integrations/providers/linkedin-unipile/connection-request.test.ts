@@ -96,6 +96,57 @@ afterEach(() => {
 	vi.restoreAllMocks()
 })
 
+describe('sendLinkedInConnectionRequest: greeting name', () => {
+	/** getProfile answers with `profile`, the invite itself with a plain success. */
+	function stubWithProfile(profile: unknown) {
+		const calls: string[] = []
+		__setLinkedInClientForTests(
+			() =>
+				({
+					getProfile: async () => {
+						calls.push('getProfile')
+						return { status: 200, body: profile, headers: {} }
+					},
+					sendConnectionRequest: async () => {
+						calls.push('sendConnectionRequest')
+						return { status: 200, body: { invitation_id: 'inv-1' }, headers: {} }
+					},
+				}) as unknown as LinkedInClient,
+		)
+		return calls
+	}
+
+	it('refuses a note that greets someone else and sends nothing', async () => {
+		const calls = stubWithProfile({ id: 'ACoAAA-m', display_name: 'Marinus Tjellesen' })
+		const err = await sendLinkedInConnectionRequest(ctx, {
+			user_id: 'ACoAAA-m',
+			message: 'Hej Thomas, tak for sidst.',
+		}).catch((e) => e)
+		expect(err).toBeInstanceOf(LinkedInIntegrationError)
+		expect(err.code).toBe('INVALID_INPUT')
+		expect(err.message).toContain('Thomas')
+		expect(err.message).toContain('Marinus Tjellesen')
+		expect(calls).toEqual(['getProfile'])
+	})
+
+	it('sends when the greeting is the profile first name', async () => {
+		const calls = stubWithProfile({ id: 'ACoAAA-m', display_name: 'Marinus Tjellesen' })
+		const res = await sendLinkedInConnectionRequest(ctx, {
+			user_id: 'ACoAAA-m',
+			message: 'Hej Marinus, tak for sidst.',
+		})
+		expect(res.status).toBe('sent')
+		expect(calls).toEqual(['getProfile', 'sendConnectionRequest'])
+	})
+
+	it('does not look up the profile for a note with no name in it', async () => {
+		const calls = stubWithProfile({ id: 'ACoAAA-m', display_name: 'Marinus Tjellesen' })
+		await sendLinkedInConnectionRequest(ctx, { user_id: 'ACoAAA-m', message: 'Hi there!' })
+		await sendLinkedInConnectionRequest(ctx, { user_id: 'ACoAAA-m' })
+		expect(calls).toEqual(['sendConnectionRequest', 'sendConnectionRequest'])
+	})
+})
+
 describe('sendLinkedInConnectionRequest — happy path', () => {
 	it('returns a normalised { status, sent_at, invitation_id } envelope on a 200', async () => {
 		stubClient({

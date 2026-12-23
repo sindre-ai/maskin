@@ -10,6 +10,7 @@ describe('featureAreaForEvent', () => {
 		['composer_expanded', 'chats'],
 		['composer_expanded_send', 'chats'],
 		['turn_check_cap_hit', 'chats'],
+		['question_answered', 'chats'],
 		['agent_chat_started_message', 'chats'],
 		['foryou_card_shown', 'for_you'],
 		['foryou_card_action', 'for_you'],

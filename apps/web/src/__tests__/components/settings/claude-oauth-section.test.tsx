@@ -297,7 +297,9 @@ describe('Settings > Keys > Claude Subscriptions', () => {
 		expect(screen.getByTestId('slot-slot_3')).toHaveTextContent('Connected')
 	})
 
-	it('does not read a lone subscription as exhausted, since nothing stamps a one-slot chain', async () => {
+	it('does not read a lone subscription as exhausted while its credential is still valid', async () => {
+		// A failure record can survive a re-import or a recovery; while the
+		// status endpoint can still refresh the lone credential, it is stale.
 		mockStatus.mockResolvedValue(
 			statusFixture([{ slot: 'primary', failure_reason: 'auth_failed' }], {
 				active_slot: 'primary',
@@ -308,6 +310,27 @@ describe('Settings > Keys > Claude Subscriptions', () => {
 
 		expect(await screen.findByTestId('slot-primary')).toHaveTextContent('Connected')
 		expect(screen.queryByTestId('exhausted-banner')).not.toBeInTheDocument()
+	})
+
+	it('marks a lone subscription unhealthy and shows the exhausted banner when it is dead too', async () => {
+		mockStatus.mockResolvedValue(
+			statusFixture([{ slot: 'primary', failure_reason: 'auth_failed' }], {
+				active_slot: 'primary',
+				valid: false,
+			}),
+		)
+
+		renderPage()
+
+		expect(await screen.findByTestId('exhausted-banner')).toHaveTextContent(
+			'Every Claude login is failing. Replace one in Settings > Keys.',
+		)
+		expect(screen.queryByTestId('failover-banner')).not.toBeInTheDocument()
+		const primary = screen.getByTestId('slot-primary')
+		expect(primary).toHaveTextContent('Unhealthy')
+		expect(primary).not.toHaveTextContent('Connected')
+		expect(primary).toHaveTextContent('In use')
+		expect(within(primary).getByRole('button', { name: 'Replace' })).toBeInTheDocument()
 	})
 
 	it('opens the paste flow defaulted to a new slot when adding another subscription', async () => {

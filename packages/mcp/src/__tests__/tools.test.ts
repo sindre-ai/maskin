@@ -27,6 +27,7 @@ const ALL_TOOL_NAMES = [
 	'get_objects',
 	'update_objects',
 	'delete_object',
+	'bulk_update_objects',
 	'set_next_step',
 	'schedule_next_step',
 	'update_next_step',
@@ -110,13 +111,18 @@ const ALL_TOOL_NAMES = [
 	'gmail_search_mail',
 	'gmail_read_thread',
 	'gmail_change_labels',
+	'register_end_state',
+	'gmail_archive_threads',
 	'google_calendar_list_calendars',
 	'google_calendar_list_events',
 	'resend_send_email',
 	'approve_draft_from_chat',
+	'reject_draft_from_chat',
 	'approve_object_draft',
+	'submit_check_result',
 	'create_notification',
 	'list_notifications',
+	'get_daily_digest',
 	'list_for_you',
 	'withdraw_decision_card',
 	'get_notification',
@@ -126,11 +132,13 @@ const ALL_TOOL_NAMES = [
 	'list_unread',
 	'list_integrations',
 	'list_integration_providers',
+	'get_integration_readme',
 	'connect_integration',
 	'request_keychain_credential',
 	'list_keychain_credentials',
 	'request_keychain_access',
 	'request_integration_access',
+	'request_integration_owner',
 	'add_mcp_server',
 	'show_computer',
 	'update_integration_access',
@@ -150,6 +158,7 @@ const ALL_TOOL_NAMES = [
 	'desktop_run',
 	'desktop_put_file',
 	'desktop_apply_settings',
+	'desktop_recreate',
 	'desktop_settings',
 	'desktop_save_file',
 	'desktop_expose_port',
@@ -183,7 +192,7 @@ describe('create_objects schema', () => {
 	it('accepts valid input with nodes', () => {
 		const result = schema.parse({
 			workspace_id: uuid,
-			nodes: [{ $id: 'bet-1', type: 'bet', status: 'active' }],
+			nodes: [{ $id: 'bet-1', type: 'bet', status: 'active', title: 'A bet' }],
 		})
 		expect(result.nodes).toHaveLength(1)
 		expect(result.edges).toEqual([])
@@ -191,7 +200,7 @@ describe('create_objects schema', () => {
 
 	it("does not require workspace_id: the call runs in the caller's own workspace", () => {
 		const result = schema.parse({
-			nodes: [{ $id: 'task-1', type: 'task', status: 'todo' }],
+			nodes: [{ $id: 'task-1', type: 'task', status: 'todo', title: 'A task' }],
 		})
 		expect(result.workspace_id).toBeUndefined()
 	})
@@ -200,7 +209,7 @@ describe('create_objects schema', () => {
 		expect(() =>
 			schema.parse({
 				workspace_id: 'nope',
-				nodes: [{ $id: 'task-1', type: 'task', status: 'todo' }],
+				nodes: [{ $id: 'task-1', type: 'task', status: 'todo', title: 'A task' }],
 			}),
 		).toThrow()
 	})
@@ -214,6 +223,7 @@ describe('create_objects schema', () => {
 			$id: `n-${i}`,
 			type: 'task' as const,
 			status: 'todo',
+			title: `Task ${i}`,
 		}))
 		expect(() => schema.parse({ workspace_id: uuid, nodes })).toThrow()
 	})
@@ -221,7 +231,7 @@ describe('create_objects schema', () => {
 	it('accepts any string as object type', () => {
 		const result = schema.parse({
 			workspace_id: uuid,
-			nodes: [{ $id: 'x', type: 'story', status: 'new' }],
+			nodes: [{ $id: 'x', type: 'story', status: 'new', title: 'A story' }],
 		})
 		expect(result.nodes[0].type).toBe('story')
 	})
@@ -229,7 +239,7 @@ describe('create_objects schema', () => {
 	it('requires status on every node', () => {
 		const result = schema.safeParse({
 			workspace_id: uuid,
-			nodes: [{ $id: 'x', type: 'insight' }],
+			nodes: [{ $id: 'x', type: 'insight', title: 'An insight' }],
 		})
 		expect(result.success).toBe(false)
 		if (!result.success) {
@@ -237,10 +247,23 @@ describe('create_objects schema', () => {
 		}
 	})
 
+	it('requires a non-empty title on every node', () => {
+		for (const title of [undefined, '', '  ']) {
+			const result = schema.safeParse({
+				workspace_id: uuid,
+				nodes: [{ $id: 'x', type: 'insight', status: 'new', title }],
+			})
+			expect(result.success, JSON.stringify(title)).toBe(false)
+			if (!result.success) {
+				expect(result.error.issues[0]?.path).toEqual(['nodes', 0, 'title'])
+			}
+		}
+	})
+
 	it('defaults edges to empty array', () => {
 		const result = schema.parse({
 			workspace_id: uuid,
-			nodes: [{ $id: 'x', type: 'insight', status: 'new' }],
+			nodes: [{ $id: 'x', type: 'insight', status: 'new', title: 'An insight' }],
 		})
 		expect(result.edges).toEqual([])
 	})
@@ -1719,6 +1742,7 @@ describe('workspace_id optional on most tools', () => {
 		'list_keychain_credentials',
 		'request_keychain_access',
 		'request_integration_access',
+		'request_integration_owner',
 		'add_mcp_server',
 		'show_computer',
 		'update_integration_access',

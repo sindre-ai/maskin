@@ -150,6 +150,7 @@ describe('POST /sessions/:id/integration-access-card (Integration)', () => {
 			provider: 'slack',
 			display_name: 'Slack',
 			level: 'read_write',
+			asked_level: 'read_write',
 			reason: 'To post the summary.',
 		})
 		// A card is a question: the agent's access is exactly what it was.

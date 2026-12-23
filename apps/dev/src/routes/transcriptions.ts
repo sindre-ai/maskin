@@ -4,9 +4,11 @@ import { files, workspaces } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq } from 'drizzle-orm'
 import { bodyLimit } from 'hono/body-limit'
+import { trackEuOnlyCallRefused } from '../lib/analytics/eu-only-events'
 import { trackTranscriptionCompleted } from '../lib/analytics/transcription-events'
 import { isEnterprise } from '../lib/enterprise'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { EU_ONLY_AUDIO_MESSAGE, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { checkPlanCap } from '../lib/llm-routing'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import type { WorkspaceSettings } from '../lib/types'
@@ -36,6 +38,17 @@ export const MAX_AUDIO_BASE64_CHARS = 10_000_000
 const MAX_BODY_BYTES = MAX_AUDIO_BASE64_CHARS + 4_096
 
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
+
+/**
+ * Speech-to-text runs on Maskin's own OpenRouter account, which is not an EU-only route. A
+ * workspace with EU-only model calls on is refused before any audio is read or sent, and there
+ * is no fallback. The refusal event carries names only.
+ */
+function refuseAudioForEuOnly(settings: unknown, workspaceId: string): boolean {
+	if (!isEuOnlyLlm((settings ?? {}) as Parameters<typeof isEuOnlyLlm>[0])) return false
+	trackEuOnlyCallRefused({ workspaceId, surface: 'transcription', reason: 'no_eu_route' })
+	return true
+}
 
 app.use(
 	'/',
@@ -80,6 +93,11 @@ const postTranscriptionRoute = createRoute({
 			description: 'Missing X-Workspace-Id or invalid body',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		403: {
+			description:
+				'The caller has a read-only role, or the workspace has EU-only model calls on and audio has no EU route',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 		413: {
 			description: 'Audio too large',
 			content: { 'application/json': { schema: errorSchema } },
@@ -117,6 +135,17 @@ app.openapi(postTranscriptionRoute, async (c) => {
 	assertWorkspaceWriterRole(role)
 
 	const { audio, language } = c.req.valid('json')
+
+	const [workspace] = await c
+		.get('db')
+		.select({ settings: workspaces.settings })
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.limit(1)
+	if (refuseAudioForEuOnly(workspace?.settings, workspaceId)) {
+		return c.json(createApiError('FORBIDDEN', EU_ONLY_AUDIO_MESSAGE), 403)
+	}
+
 	const result = await transcribeAudio({ audioBase64: audio, language })
 
 	if (result.ok) {
@@ -244,7 +273,8 @@ const postFileTranscriptionRoute = createRoute({
 			content: { 'application/json': { schema: errorSchema } },
 		},
 		403: {
-			description: 'The caller has a read-only role in this workspace',
+			description:
+				'The caller has a read-only role, or the workspace has EU-only model calls on and audio has no EU route',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 		404: {
@@ -319,6 +349,9 @@ app.openapi(postFileTranscriptionRoute, async (c) => {
 		.where(eq(workspaces.id, workspaceId))
 		.limit(1)
 	if (!workspace) return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	if (refuseAudioForEuOnly(workspace.settings, workspaceId)) {
+		return c.json(createApiError('FORBIDDEN', EU_ONLY_AUDIO_MESSAGE), 403)
+	}
 
 	// Transcription runs on Maskin's OpenRouter account. An enterprise workspace is
 	// exempt from the plan cap (checkPlanCap returns early) but its spend is recorded.
@@ -329,6 +362,8 @@ app.openapi(postFileTranscriptionRoute, async (c) => {
 		workspaceId,
 		wsSettings: (workspace.settings ?? {}) as WorkspaceSettings,
 		enterprise,
+		// A person asked for this transcription.
+		personStarted: true,
 	})
 
 	try {

@@ -5,6 +5,7 @@ import { providerLabel } from './access-preamble'
 import { attachesServer, listAgentAccess } from './agent-access'
 import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 import { getProvider } from './registry'
+import { groupsOf } from './tool-groups'
 
 /**
  * What an agent can use, as one answer: for each connected integration its level and
@@ -23,7 +24,7 @@ export interface AgentAccessView {
 		integration_id: string
 		provider: string
 		name: string
-		access: 'none' | 'read' | 'read_write'
+		access: 'none' | 'read' | 'draft' | 'read_write'
 		/** 'grant': this agent's own entry. 'default': the integration's default for agents. */
 		source: 'grant' | 'default'
 		default_access: IntegrationDefaultAccess
@@ -34,6 +35,19 @@ export interface AgentAccessView {
 		kind: 'integration' | 'tool_server'
 		/** Tool server only: Maskin sits in front of it, so it has Read / Read & write / No access. */
 		gated: boolean
+		/**
+		 * The named groups of actions this integration has (LinkedIn posts, Slack deletes), each with
+		 * the level it has for this agent: 'group' when a person set it for the group, 'integration'
+		 * when it follows `access`. Empty when the integration has no groups.
+		 */
+		groups: Array<{
+			key: string
+			label: string
+			/** Draft is a choice for this group. Without it the group takes Read or Full only. */
+			draft: boolean
+			level: 'none' | 'read' | 'draft' | 'read_write'
+			source: 'group' | 'integration'
+		}>
 	}>
 	credentials: Array<{
 		integration_id: string
@@ -121,6 +135,16 @@ export async function describeAgentAccess(
 				created_by: r.createdBy,
 				kind: r.provider === CUSTOM_MCP_PROVIDER ? 'tool_server' : 'integration',
 				gated: r.provider === CUSTOM_MCP_PROVIDER && r.gated,
+				groups: groupsOf(r.provider).map((g) => {
+					const set = r.groups[g.key]
+					return {
+						key: g.key,
+						label: g.label,
+						draft: g.draft,
+						level: set ?? r.access,
+						source: set ? ('group' as const) : ('integration' as const),
+					}
+				}),
 			})
 		} else if (r.providerMode === 'byo_apikey' || r.providerMode === 'byo_login') {
 			if (!r.displayName) continue

@@ -13,6 +13,17 @@ extension ChatStore {
 			metadata: author == .agent ? ChatSendMetadata(mentions: [actorID]) : nil)
 	}
 
+	/// A person approved several drafts with one tap on a batch card: tell that agent once, naming each
+	/// draft, mentioning it so it answers. Returns the local row id.
+	@discardableResult
+	public func tellAgentOfBatchApproval(
+		_ result: LinkedBatchResult, linkedBy actorID: String, author: ChatParticipant.Kind
+	) -> String? {
+		send(
+			LinkedDraftBatch.message(for: result),
+			metadata: author == .agent ? ChatSendMetadata(mentions: [actorID]) : nil)
+	}
+
 	/// A person skipped a draft an agent linked in this chat: tell that agent not to send it,
 	/// mentioning it so it answers. A draft linked by a person has nobody to tell. The message also
 	/// carries a declined card answer for the message that holds the draft, so the card still reads

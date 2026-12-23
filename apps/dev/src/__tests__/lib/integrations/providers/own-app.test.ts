@@ -204,9 +204,10 @@ describe('tile text', () => {
 })
 
 describe('own-app app id gate', () => {
-	it('lists exactly the eleven providers', () => {
+	it('lists exactly the thirteen providers', () => {
 		expect([...OWN_APP_PROVIDERS].sort()).toEqual([
 			'asana',
+			'azure-devops',
 			'docusign',
 			'dropbox',
 			'figma',
@@ -217,6 +218,7 @@ describe('own-app app id gate', () => {
 			'squarespace',
 			'wordpress',
 			'xero',
+			'zoom',
 		])
 	})
 

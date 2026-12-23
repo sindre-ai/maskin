@@ -110,6 +110,7 @@ function makeStubClient() {
 		sendMessage: vi.fn(),
 		reply: vi.fn(),
 		listConversations: vi.fn(),
+		getUserChat: vi.fn(),
 		listMessages: vi.fn(),
 		listRelations: vi.fn(),
 		searchPeople: vi.fn(),

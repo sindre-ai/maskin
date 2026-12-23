@@ -21,11 +21,11 @@ interface SettingsNavItem {
 		| '/$workspaceId/settings/extensions'
 		| '/$workspaceId/settings/skills'
 		| '/$workspaceId/settings/mcp'
+		| '/$workspaceId/settings/autonomy'
 		| '/$workspaceId/settings/billing'
 		| '/$workspaceId/settings/notifications'
 		| '/$workspaceId/settings/keys'
 		| '/$workspaceId/settings/keychain'
-		| '/$workspaceId/settings/send-permissions'
 		| '/$workspaceId/settings/trash'
 	exact?: boolean
 }
@@ -45,6 +45,12 @@ const AGENTS_NAV: SettingsNavItem[] = [
 ]
 const ACCESS_NAV: SettingsNavItem[] = [{ label: 'Keys and MCP', to: '/$workspaceId/settings/mcp' }]
 
+// The one autonomy page is listed only while its flag is on. The route reads the flag too.
+const autonomyNavItem: SettingsNavItem = {
+	label: 'Autonomy',
+	to: '/$workspaceId/settings/autonomy',
+}
+
 // Keys is listed only for workspaces holding the `byollm_allowed` ops grant —
 // for everyone else the page has no content to show. It stays a real route
 // regardless, because onboarding and the failed-session card both deep-link it.
@@ -57,13 +63,6 @@ const keychainNavItem: SettingsNavItem = {
 	to: '/$workspaceId/settings/keychain',
 }
 
-// Send permissions is listed only while its flag is on. The route reads the flag too.
-const sendPermissionsNavItem: SettingsNavItem = {
-	label: 'Send permissions',
-	to: '/$workspaceId/settings/send-permissions',
-}
-
-// Trash is listed only while its flag is on. The route reads the flag too.
 const trashNavItem: SettingsNavItem = {
 	label: 'Trash',
 	to: '/$workspaceId/settings/trash',
@@ -73,21 +72,20 @@ function SettingsLayout() {
 	useDocumentTitle('Settings')
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
-	const sendPermissionsEnabled = useFeatureFlag('send-permissions-screen')
-	const trashEnabled = useFeatureFlag('trash-restore')
+	const autonomyEnabled = useFeatureFlag('mandates-page')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
 		{
 			label: 'Workspace',
-			items: [...WORKSPACE_NAV, ...(trashEnabled ? [trashNavItem] : [])],
+			items: [...WORKSPACE_NAV, trashNavItem],
 		},
 		{ label: 'Agents', items: AGENTS_NAV },
 		{
 			label: 'Access',
 			items: [
+				...(autonomyEnabled ? [autonomyNavItem] : []),
 				...ACCESS_NAV,
 				keychainNavItem,
-				...(sendPermissionsEnabled ? [sendPermissionsNavItem] : []),
 				...(workspace?.enterprise ? [keysNavItem] : []),
 			],
 		},

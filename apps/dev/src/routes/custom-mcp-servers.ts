@@ -3,16 +3,17 @@ import { lookup } from 'node:dns/promises'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { agentGrants, integrations, sessions } from '@maskin/db/schema'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { restoreMaskedToolValues } from '../lib/actor-tools-redaction'
 import { encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { resolveAgentAccess } from '../lib/integrations/agent-access'
+import { flatLevels, loadAgentLevels } from '../lib/integrations/agent-access'
 import {
 	CUSTOM_MCP_PROVIDER,
 	type CustomMcpServer,
 	customMcpServerSchema,
+	customMcpServerWriteSchema,
 	isGatewayable,
 	isPublicHost,
 	maskServer,
@@ -59,7 +60,7 @@ const serverResponseSchema = z.object({
 	server: customMcpServerSchema,
 })
 
-const writeBodySchema = z.object({ name: nameSchema, server: customMcpServerSchema }).strict()
+const writeBodySchema = z.object({ name: nameSchema, server: customMcpServerWriteSchema }).strict()
 
 const errorResponses = {
 	400: { description: 'Invalid', content: { 'application/json': { schema: errorSchema } } },
@@ -375,6 +376,17 @@ app.openapi(updateServerRoute, (async (c) => {
 	if (await nameTaken(db, workspaceId, name, id)) {
 		return c.json(createApiError('CONFLICT', 'A tool server with that name already exists'), 409)
 	}
+	// An old list is moved to tool levels at startup. Saving over it now would drop the limit the
+	// list set while its agents are still Read and write, so wait for the move.
+	if (stored.allowed_tools) {
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				'This server is being moved to tool levels. Try again in a minute.',
+			),
+			409,
+		)
+	}
 
 	// A value read back masked keeps what is stored, but only while the command or URL is
 	// unchanged: otherwise a mask could be used to send the stored secret somewhere new.
@@ -410,13 +422,15 @@ app.openapi(updateServerRoute, (async (c) => {
 				updatedAt: new Date(),
 			})
 			.where(eq(integrations.id, id))
-		// Pointing a gated server somewhere it cannot be gated leaves no way to enforce Read, so
-		// that level becomes No access rather than quietly turning into Read & write.
+		// Pointing a gated server somewhere it cannot be gated leaves no way to enforce Read or Draft,
+		// so those levels become No access rather than quietly turning into Full.
 		if (!isGatewayable(server)) {
 			await tx
 				.update(agentGrants)
 				.set({ access: 'none' })
-				.where(and(eq(agentGrants.integrationId, id), eq(agentGrants.access, 'read')))
+				.where(
+					and(eq(agentGrants.integrationId, id), inArray(agentGrants.access, ['read', 'draft'])),
+				)
 		}
 		await recordEvent(tx, {
 			workspaceId,
@@ -465,7 +479,8 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		return c.json(createApiError('NOT_FOUND', 'Tool server not found'), 404)
 	}
 	const url = server.url
-	const access = (await resolveAgentAccess(db, workspaceId, id, actorId)) ?? 'none'
+	const levels =
+		(await loadAgentLevels(db, workspaceId, id, actorId)) ?? flatLevels('none', CUSTOM_MCP_PROVIDER)
 	// The session the call comes from, so a credential allowed for only this chat counts. Taken
 	// only when it is this agent's own session in this workspace.
 	let session: { id: string; conversationId: string | null } | null = null
@@ -491,10 +506,12 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		provider: CUSTOM_MCP_PROVIDER,
 		label,
 		integrationId: id,
-		access,
+		levels,
 		cacheKey: `${workspaceId}:${id}`,
 		upstreamUrl: url,
+		// Only a row not yet moved to tool levels still has a list: it keeps being refused meanwhile.
 		allowedTools: server.allowed_tools,
+		toolLevels: server.tool_levels,
 		upstreamHeaders: async () => {
 			// The name may point somewhere private by now; check what it resolves to.
 			if (!(await resolvesPublicly(new URL(url).hostname))) {

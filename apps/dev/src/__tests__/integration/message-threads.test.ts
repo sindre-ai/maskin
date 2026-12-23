@@ -229,6 +229,32 @@ describe('Message threads', () => {
 		expect(((await res.json()) as { threads: unknown[] }).threads).toHaveLength(0)
 	})
 
+	it('lists every thread of one chat for a participant who is in none of them', async () => {
+		const bystander = await insertActor(db, { type: 'human' })
+		await db.insert(conversationParticipants).values({ conversationId, actorId: bystander.id })
+		await post(otherId, { content: 'between us', thread_root_id: rootId })
+		const inChat = await appFor(bystander.id).request(
+			jsonGet(`/api/conversations/threads?conversation_id=${conversationId}`, ws()),
+		)
+		const { threads } = (await inChat.json()) as {
+			threads: { conversationId: string; thread: { unreadCount: number } }[]
+		}
+		expect(threads).toHaveLength(1)
+		expect(threads[0]?.conversationId).toBe(conversationId)
+		expect(threads[0]?.thread.unreadCount).toBe(1)
+	})
+
+	it('answers 404 for the threads of a chat the caller is not in', async () => {
+		const stranger = await insertActor(db, { type: 'human' })
+		await db.insert(workspaceMembers).values({ workspaceId, actorId: stranger.id, role: 'member' })
+		await post(otherId, { content: 'between us', thread_root_id: rootId })
+		const res = await appFor(stranger.id).request(
+			jsonGet(`/api/conversations/threads?conversation_id=${conversationId}`, ws()),
+		)
+		// Asked about a chat they are not in, the answer is the same as for a chat that does not exist.
+		expect(res.status).toBe(404)
+	})
+
 	it('cascades thread replies and cursors when the root is deleted', async () => {
 		await post(otherId, { content: 'gone soon', thread_root_id: rootId })
 		await db.delete(messages).where(eq(messages.id, rootId))

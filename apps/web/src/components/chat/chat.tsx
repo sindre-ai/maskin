@@ -1,6 +1,7 @@
 import { AgentCallButton } from '@/components/agents/agent-call-button'
 import type { VoiceCallAgent } from '@/components/agents/voice-call-dialog'
 import { ComposerFormatBar, useShowFormatting } from '@/components/chat/composer-format-bar'
+import { ComposerLinkBar } from '@/components/chat/composer-link-bar'
 import {
 	MentionPicker,
 	type MentionPickerActor,
@@ -34,7 +35,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useDictation } from '@/hooks/use-dictation'
 import { useUploadFile } from '@/hooks/use-files'
-import { useIsMobile } from '@/hooks/use-mobile'
+import { useIsCoarsePointer } from '@/hooks/use-mobile'
 import {
 	trackChatMentionInserted,
 	trackComposerExpanded,
@@ -43,6 +44,7 @@ import {
 import { getStoredActor } from '@/lib/auth'
 import type { ChatSelection, ChatSelectionAction, ChatSelectionFile } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
+import { isNoReplyLine } from '@/lib/composer-cue'
 import {
 	expandedBox,
 	fieldIsCapped,
@@ -62,7 +64,7 @@ import {
 	withStarterPrompt,
 	withoutSecrets,
 } from '@maskin/shared'
-import { ArrowUp, AtSign, FileText, Image, Info, Maximize2, Mic, Plus, Type, X } from 'lucide-react'
+import { ArrowUp, AtSign, FileText, Image, Maximize2, Mic, Plus, Type, X } from 'lucide-react'
 import {
 	type ChangeEvent,
 	type ClipboardEvent,
@@ -251,6 +253,12 @@ export interface ComposerProps {
 	 */
 	onEditLast?: () => void
 	/**
+	 * Called when Escape is pressed in the box and nothing in it used the key (a picker, the
+	 * full-screen view). The reply box in a thread pane closes the pane with it. The rich box
+	 * marks every Escape as handled, so the pane cannot tell from the event alone.
+	 */
+	onEscape?: () => void
+	/**
 	 * Adds a quiet expand control to the bar once the text is long. It opens the same box, with the
 	 * same draft, chips and send path, over the content area (the whole window on a phone) so the
 	 * text can be read and edited at length. `title` names the view ("Message Sindre"). Off by
@@ -383,6 +391,7 @@ export function Composer({
 	inlineTags: inlineTagsProp = false,
 	richText = false,
 	onEditLast,
+	onEscape,
 	expandable,
 }: ComposerProps) {
 	const inlineTags = inlineTagsProp || richText
@@ -451,6 +460,10 @@ export function Composer({
 	const tagRef = useRef<TagInputHandle | null>(null)
 	const richRef = useRef<RichComposerHandle | null>(null)
 	const [activeFormats, setActiveFormats] = useState<ComposerFormat[]>([])
+	// The link bar over the box: open after an address was pasted over words, or on a click in a link.
+	const [linkBar, setLinkBar] = useState<{ href: string; autoClose: boolean } | null>(null)
+	// Said to screen readers; it outlives the bar, which closes right after Remove.
+	const [linkNote, setLinkNote] = useState('')
 	const tagWrapRef = useRef<HTMLDivElement | null>(null)
 	const tagsKeyRef = useRef(draftKey)
 
@@ -576,21 +589,20 @@ export function Composer({
 		vaultFlow?.blocking,
 		workspaceId,
 	])
-	// Mobile soft keyboards have no Shift key, so the desktop `Shift+Enter`
-	// newline shortcut is unreachable on a phone — plain Enter sends instead.
-	// On touch viewports we let the browser insert a newline and rely on the
-	// visible send button as the send affordance.
-	const isMobile = useIsMobile()
+	// A touch-primary device has no Shift key, so the desktop `Shift+Enter`
+	// newline shortcut is unreachable there — plain Enter sends instead. Key
+	// this on the pointer, not the width: a phone in landscape is wider than
+	// 768, and an iPad with a trackpad attached keeps Enter-to-send. On touch
+	// we let the browser insert a newline and rely on the visible send button
+	// as the send affordance.
+	const isCoarsePointer = useIsCoarsePointer()
 	const [sending, setSending] = useState(false)
 	const [sendError, setSendError] = useState<string | null>(null)
 	const hintId = useId()
-	const [textareaFocused, setTextareaFocused] = useState(false)
-	const hintText =
-		hint &&
-		!(sendError || externalError) &&
-		(textareaFocused || value.trim().length > 0 || selection.agents.length > 0)
-			? hint
-			: null
+	// The who-will-reply line is always there, not only once you focus the box.
+	const hintText = hint && !(sendError || externalError) ? hint : null
+	// A text over the limit goes as a file: say so while it is typed or pasted, not only after Send.
+	const longPaste = longTextAsFile === true && isOverMessageLimit(value)
 	// In-flight + failed uploads. Only the resolved fileId enters `ChatSelection`
 	// (high-frequency upload events would otherwise churn the selection reducer);
 	// these are the chips shown while bytes are still transferring or after the
@@ -610,6 +622,11 @@ export function Composer({
 		else if (inlineTags) tagRef.current?.focus()
 		else textareaRef.current?.focus()
 	}, [inlineTags, richText])
+
+	// The bar is about the link the caret sits in: it goes when the caret leaves it.
+	useEffect(() => {
+		if (linkBar && !activeFormats.includes('link')) setLinkBar(null)
+	}, [linkBar, activeFormats])
 
 	// Full-screen view. The bar's form is drawn through a portal into one host element. Collapsed,
 	// the host sits in the slot where the form always sat. Expanded, that same element moves into
@@ -725,15 +742,25 @@ export function Composer({
 			if (fillRequest.append) setValue((prev) => withStarterPrompt(prev, text))
 			else setValue(text)
 		}
-		requestAnimationFrame(() => {
-			if (richText) return richRef.current?.focus()
+		let tries = 0
+		const focusBox = () => {
+			if (richText) {
+				// The formatting box loads on demand, so on a fresh page its handle can arrive a few
+				// frames after the request, and its handle can exist before the editor inside it does,
+				// so focus() may do nothing. Check that focus landed and try again for about a second.
+				richRef.current?.focus()
+				const landed = tagWrapRef.current?.contains(document.activeElement) ?? false
+				if (!landed && tries++ < 60) requestAnimationFrame(focusBox)
+				return
+			}
 			if (inlineTags) return tagRef.current?.focus()
 			const el = textareaRef.current
 			if (!el) return
 			el.focus()
 			const end = el.value.length
 			el.setSelectionRange(end, end)
-		})
+		}
+		requestAnimationFrame(focusBox)
 	}, [fillRequest, setValue, inlineTags, richText])
 	const abortControllersRef = useRef<Map<string, AbortController>>(new Map())
 	const uploadFile = useUploadFile(workspaceId)
@@ -990,6 +1017,11 @@ export function Composer({
 					return
 				}
 			}
+			if (e.key === 'Escape' && onEscape && !expandedRef.current) {
+				e.preventDefault()
+				onEscape()
+				return
+			}
 			if (
 				e.key === 'ArrowUp' &&
 				onEditLast &&
@@ -1022,21 +1054,22 @@ export function Composer({
 				return
 			}
 			if (e.shiftKey) return
-			// On touch viewports there is no Shift key, so Enter must insert a
-			// newline rather than send. The visible send button is the send
-			// affordance there.
-			if (isMobile) return
+			// On a touch-primary device there is no Shift key, so Enter must
+			// insert a newline rather than send. The visible send button is the
+			// send affordance there.
+			if (isCoarsePointer) return
 			e.preventDefault()
 			void handleSubmit()
 		},
 		[
 			handleSubmit,
-			isMobile,
+			isCoarsePointer,
 			mentionTrigger,
 			mentionFlatRows,
 			mentionHighlightIndex,
 			commitMention,
 			onEditLast,
+			onEscape,
 			isExpandable,
 			toggleExpanded,
 		],
@@ -1408,7 +1441,7 @@ export function Composer({
 						</div>
 					</TooltipProvider>
 				) : null}
-				{richText && showFormatting ? (
+				{richText && showFormatting && expanded ? (
 					<ComposerFormatBar
 						active={activeFormats}
 						disabled={disabled || secretFlow?.blocking === true}
@@ -1426,16 +1459,54 @@ export function Composer({
 					className={cn(
 						// shadow-md: the bar floats over the page, so it lifts off the content behind it.
 						'relative flex items-end gap-1.5 rounded-3xl bg-card p-1.5 shadow-md inset-ring inset-ring-input focus-within:inset-ring-border-strong max-md:p-1',
+						// The formatting bar is the box's top edge, on a line of its own.
+						!expanded && 'flex-wrap',
+						// On a phone the link bar is a strip above the text, inside the card.
+						linkBar && !expanded && 'max-md:flex-wrap',
 						// The view's text column: the box fills the space between header and footer.
 						expanded &&
 							'min-h-0 flex-1 flex-col items-stretch gap-0 overflow-y-auto rounded-none bg-transparent p-0 shadow-none inset-ring-0 focus-within:inset-ring-0 max-md:p-0',
 						dropTargeted && 'outline-2 outline-dashed outline-ring',
 					)}
 				>
+					{!expanded && richText && linkBar ? (
+						<ComposerLinkBar
+							key={linkBar.href}
+							href={linkBar.href}
+							autoClose={linkBar.autoClose}
+							onApply={(href) => {
+								richRef.current?.setLink(href)
+								setLinkBar({ href, autoClose: false })
+								setLinkNote(`Link updated to ${href}.`)
+							}}
+							onRemove={() => {
+								richRef.current?.removeLink()
+								setLinkBar(null)
+								setLinkNote('Link removed.')
+							}}
+							onClose={() => {
+								setLinkBar(null)
+								focusInput()
+							}}
+						/>
+					) : null}
+					{!expanded && richText && showFormatting ? (
+						<ComposerFormatBar
+							inside
+							active={activeFormats}
+							disabled={disabled || secretFlow?.blocking === true}
+							onToggle={(format) => richRef.current?.toggleFormat(format)}
+							onSetLink={(href) => richRef.current?.setLink(href)}
+							onRemoveLink={() => richRef.current?.removeLink()}
+							linkHref={() => richRef.current?.linkHref() ?? null}
+							focusBox={focusInput}
+						/>
+					) : null}
 					{expanded ? null : leading}
 					{!expanded && !attachAtEnd && attachMenu}
 					{richText ? (
 						// Paste is caught on the wrapper first: a secret or a file must not reach the editor.
+						// biome-ignore lint/a11y/useKeyWithClickEvents: the editor inside handles the keyboard; this only notices a click on linked words
 						<div
 							ref={tagWrapRef}
 							className={cn(
@@ -1443,10 +1514,24 @@ export function Composer({
 								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded && EXPANDED_COLUMN,
 							)}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							onPasteCapture={handlePaste}
+							onKeyDownCapture={(e) => {
+								// Ctrl or Cmd+Z while the link bar is up undoes the paste: say so.
+								if (linkBar && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z')
+									setLinkNote('Undone.')
+							}}
+							onClick={(e) => {
+								// A click on linked words brings the bar back, once the caret has moved into the link.
+								if (!(e.target as HTMLElement).closest('a')) return
+								requestAnimationFrame(() => {
+									const href = richRef.current?.linkHref()
+									if (href) setLinkBar({ href, autoClose: false })
+								})
+							}}
 						>
+							<span className="sr-only" aria-live="polite">
+								{linkNote}
+							</span>
 							<RichComposerInput
 								ref={richRef}
 								selfActorId={selfActorId}
@@ -1469,6 +1554,12 @@ export function Composer({
 								}
 								onKeyDown={handleRichKeyDown}
 								onActiveFormatsChange={setActiveFormats}
+								// The link bar over the box, after an address is pasted over words or a click in a link.
+								onLinkPasted={(href) => {
+									setLinkBar({ href, autoClose: true })
+									setLinkNote(`Linked to ${href}. Press Control Z to undo.`)
+								}}
+								onAttachFile={() => fileInputRef.current?.click()}
 							/>
 						</div>
 					) : inlineTags ? (
@@ -1480,8 +1571,6 @@ export function Composer({
 								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded && EXPANDED_COLUMN,
 							)}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							onPasteCapture={handlePaste}
 						>
 							<TagInput
@@ -1535,8 +1624,6 @@ export function Composer({
 							rows={1}
 							aria-label={expanded ? EXPANDED_LABEL : textareaLabel}
 							aria-describedby={hint === undefined ? undefined : hintId}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							aria-controls={mentionTrigger !== null ? 'mention-picker-listbox' : undefined}
 							aria-expanded={mentionTrigger !== null || undefined}
 						/>
@@ -1627,12 +1714,17 @@ export function Composer({
 							// The icon and the 8 px gap above exist only while there is text, so the empty live
 							// region adds no height.
 							hintText ? 'mt-2 flex items-start gap-1.5' : 'block',
+							isNoReplyLine(hintText) && 'text-warning',
 						)}
 					>
-						{hintText ? <Info aria-hidden className="mt-px size-3.5 shrink-0" /> : null}
 						{hintText}
 					</output>
 				)}
+				{longPaste && !expanded ? (
+					<output className="mt-2 block px-4 text-muted-foreground text-xs">
+						This is long. It will be sent as a file attached to your message.
+					</output>
+				) : null}
 				{expanded ? (
 					<div className="flex-none border-t border-border px-4 py-2.5 md:px-6 max-[640px]:pb-[max(0.625rem,env(safe-area-inset-bottom))]">
 						<div className="mx-auto flex max-w-[720px] flex-col gap-1.5">
@@ -1732,7 +1824,8 @@ export function Composer({
 							key={p.tempId}
 							data-upload-status={p.status}
 							className={cn(
-								'inline-flex max-w-full items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-xs text-foreground',
+								// One chip is 28px tall, with a 24px remove button, as the box spec says.
+								'inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-xs text-foreground',
 								p.status === 'failed' ? 'border-error' : 'border-border',
 							)}
 						>
@@ -1751,7 +1844,7 @@ export function Composer({
 										? `Remove failed upload ${p.name}`
 										: `Cancel upload ${p.name}`
 								}
-								className="-mr-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+								className="-mr-0.5 inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 							>
 								<X size={10} aria-hidden />
 							</button>

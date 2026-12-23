@@ -34,8 +34,10 @@ import { dbLoadShed, isExempt as isLoadSheddingExempt } from './middleware/db-lo
 import { createIdempotencyMiddleware } from './middleware/idempotency'
 import { inFlightCap } from './middleware/in-flight-cap'
 import { listReadCache } from './middleware/list-read-cache'
+import { supportChatScope } from './middleware/support-chat-scope'
 import accountRoutes from './routes/account'
 import actorAvatarRoutes from './routes/actor-avatar'
+import actorCheckerRoleRoutes from './routes/actor-checker-role'
 import actorsRoutes from './routes/actors'
 import adminLandingFunnelRoutes from './routes/admin-landing-funnel'
 import adminLinkedinUnipileRoutes from './routes/admin-linkedin-unipile'
@@ -54,7 +56,6 @@ import dataQueryRoutes from './routes/data-query'
 import desktopRoutes from './routes/desktop'
 import deviceAuthRoutes from './routes/device-auth'
 import devicesRoutes from './routes/devices'
-import dineroBookingRoutes from './routes/dinero-booking'
 import dineroReviewRoutes from './routes/dinero-review'
 import emailPickRoutes from './routes/email-pick'
 import emailStopRoutes from './routes/email-stop'
@@ -65,8 +66,11 @@ import fileCommentsRoutes from './routes/file-comments'
 import fileProposalsRoutes from './routes/file-proposals'
 import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
+import gateRecordsRoutes from './routes/gate-records'
+import githubProxyRoutes from './routes/github-proxy'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
+import heldSendsRoutes, { objectHeldSendsRoutes } from './routes/held-sends'
 import importsRoutes from './routes/imports'
 import installedLoopsRoutes from './routes/installed-loops'
 import integrationsRoutes, { webhookApp } from './routes/integrations'
@@ -86,6 +90,7 @@ import integrationsLinkedinRoutes from './routes/integrations-linkedin-unipile'
 import integrationsLinkedinMcpRoutes from './routes/integrations-linkedin-unipile-mcp'
 import integrationsMicrosoftMcpRoutes from './routes/integrations-microsoft-mcp'
 import integrationsOAuthAppRoutes from './routes/integrations-oauth-app'
+import integrationsReadmeRoutes from './routes/integrations-readme'
 import integrationsResendRoutes from './routes/integrations-resend'
 import integrationsSkjaldConnectRoutes from './routes/integrations-skjald-connect'
 import integrationsSlackMcpRoutes from './routes/integrations-slack-mcp'
@@ -93,8 +98,10 @@ import integrationsWordpressSelfHostedRoutes from './routes/integrations-wordpre
 import integrationsWordpressSelfHostedMcpRoutes from './routes/integrations-wordpress-self-hosted-mcp'
 import integrationsYoutubeMcpRoutes from './routes/integrations-youtube-mcp'
 import keychainAdminRoutes from './routes/keychain-admin'
+import linkPreviewImageRoutes from './routes/link-preview-images'
 import liveActivitiesRoutes from './routes/live-activities'
 import loopsRoutes from './routes/loops'
+import mandatesRoutes from './routes/mandates'
 import marketplaceLoopsRoutes from './routes/marketplace-loops'
 import mcpRoutes from './routes/mcp'
 import mcpGuardRoutes from './routes/mcp-guard'
@@ -107,6 +114,7 @@ import oauthClientMetadataRoutes from './routes/oauth-client-metadata'
 import oauthDiscoveryRoutes from './routes/oauth-discovery'
 import oauthTokenRoutes from './routes/oauth-token'
 import objectApprovalsRoutes from './routes/object-approvals'
+import objectCheckResultsRoutes from './routes/object-check-results'
 import objectDoneWhenRoutes from './routes/object-done-when'
 import objectGoAheadRoutes from './routes/object-go-ahead'
 import objectNextStepRoutes from './routes/object-next-step'
@@ -117,10 +125,10 @@ import pilotGateRoutes from './routes/pilot-gate'
 import publicBetStrategistRoutes from './routes/public-bet-strategist'
 import publicLandingEventsRoutes from './routes/public-landing-events'
 import receiptIntakeRoutes, { receiptUploadApp, receiptWebhookApp } from './routes/receipt-intake'
+import rehearsalRoutes from './routes/rehearsal'
 import relationshipsRoutes from './routes/relationships'
 import savedViewsRoutes from './routes/saved-views'
 import searchRoutes from './routes/search'
-import sendPermissionsRoutes from './routes/send-permissions'
 import sessionsRoutes from './routes/sessions'
 import stripeWebhookRoutes from './routes/stripe-webhook'
 import subscriptionsRoutes from './routes/subscriptions'
@@ -139,6 +147,7 @@ import workspacesRoutes from './routes/workspaces'
 import youtubeActionsRoutes from './routes/youtube-actions'
 import type { AgentStorageManager } from './services/agent-storage'
 import type { SessionManager } from './services/session-manager'
+import { supportChatSide } from './services/support-relay'
 
 export type Env = {
 	Variables: {
@@ -451,10 +460,10 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 
 	// Liveness: the process is up and answering. It never touches the database, so a database
 	// stall cannot make Docker/Coolify mark the container unhealthy and drop the whole site
-	// (a stalled pool is shed by dbLoadShed, and the site keeps answering). The database-aware
-	// check is /api/health/db, for monitoring.
+	// (a stalled pool is shed by dbLoadShed, and the site keeps answering). The dependency-aware
+	// check is /api/health/db (database and file storage), for monitoring.
 	app.get('/api/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString() }))
-	app.get('/api/health/db', createHealthHandler(db))
+	app.get('/api/health/db', createHealthHandler(db, storageProvider))
 
 	// Auth allowlist — each exemption has a distinct reason; do not tighten
 	// without checking the corresponding flow:
@@ -498,6 +507,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		if (path === '/api/actors' && method === 'POST') return next()
 		// Profile pictures load through <img>, which cannot send an API key. Image bytes only, and only with the current ?v= (routes/actor-avatar.ts).
 		if (method === 'GET' && /^\/api\/actors\/[0-9a-f-]{36}\/avatar$/i.test(path)) return next()
+		// Link preview pictures load through <img> too. Picture bytes only, addressed by a random token (routes/link-preview-images.ts).
+		if (method === 'GET' && /^\/api\/link-previews\/[0-9a-f-]{36}$/i.test(path)) return next()
 		if (path === '/api/auth/login' && method === 'POST') return next()
 		if (
 			method === 'POST' &&
@@ -599,12 +610,24 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		await next()
 	})
 
+	// A session started from a support chat on our side reads only that chat. Before the read cache
+	// so a cached chat list is never served to it.
+	app.use(
+		'/api/*',
+		supportChatScope(db, async (database, { conversationId }) => {
+			return (await supportChatSide(database, conversationId)) === 'internal'
+		}),
+	)
+
 	app.use('/api/*', createIdempotencyMiddleware(db))
 
 	// After auth, so the cache is only read for a proven member. Per-person, a few seconds long.
 	app.use('/api/*', listReadCache())
 
 	app.route('/api/objects', objectApprovalsRoutes)
+	app.route('/api/objects', objectCheckResultsRoutes)
+	app.route('/api/objects', objectHeldSendsRoutes)
+	app.route('/api/held-sends', heldSendsRoutes)
 	app.route('/api/objects', objectDoneWhenRoutes)
 	app.route('/api/objects', objectOutcomeRoutes)
 	app.route('/api/objects', objectGoAheadRoutes)
@@ -618,11 +641,13 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// Not surfaced as an MCP tool per spec §10 R11 item 3 — humans/ops only.
 	app.route('/api/admin/linkedin-unipile', adminLinkedinUnipileRoutes)
 	app.route('/api/actors', actorsRoutes)
+	app.route('/api/actors', actorCheckerRoleRoutes)
 	app.route('/api/auth', authRoutes)
 	app.route('/api/device-auth', deviceAuthRoutes)
 	app.route('/api/account', accountRoutes)
 	app.route('/api/account/api-keys', apiKeysRoutes)
 	app.route('/api/actors', actorAvatarRoutes)
+	app.route('/api/link-previews', linkPreviewImageRoutes)
 	app.route('/api/actors', agentSkillsRoutes)
 	app.route('/api/actors', agentSkillAttachmentsRoutes)
 	app.route('/api/workspaces', workspacesRoutes)
@@ -665,12 +690,12 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// youtube MCP surface — same ordering constraint as google-meet's above.
 	app.route('/api/integrations/youtube/mcp', integrationsYoutubeMcpRoutes)
 	app.route('/api/custom-mcp-servers', customMcpServersRoutes)
-	app.route('/api/dinero-booking', dineroBookingRoutes)
 	app.route('/api/dinero-review', dineroReviewRoutes)
 	app.route('/api/integrations', integrationsKeychainRoutes)
 	app.route('/api/integrations', integrationsOAuthAppRoutes)
 	app.route('/api/keychain', keychainAdminRoutes)
 	app.route('/api/integrations', integrationsGrantsRoutes)
+	app.route('/api/integrations', integrationsReadmeRoutes)
 	app.route('/api/integrations', integrationsGatewayRoutes)
 	// Gmail send (the gmail_send_email tool's route), before the generic catch-all.
 	app.route('/api/integrations/gmail', integrationsGmailRoutes)
@@ -681,9 +706,16 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations', integrationsRoutes)
 	app.route('/api/integrations/slack/mcp', integrationsSlackMcpRoutes)
 	// Who may send what without a person approving it; human admins and owners write.
-	app.route('/api/send-permissions', sendPermissionsRoutes)
 	// Pilot flows hold outbound steps: the MCP server and the GitHub relay ask here before one runs.
 	app.route('/api/pilot-gate', pilotGateRoutes)
+	// The one path from an agent container to GitHub: holds the installation token and runs the
+	// gate on writes (mandates spec, task 11).
+	app.route('/api/github-proxy', githubProxyRoutes)
+	app.route('/api/rehearsal', rehearsalRoutes)
+	// The records of every gate decision, the Why view and the Replay. Reads only.
+	app.route('/api/gate-records', gateRecordsRoutes)
+	// The one autonomy page: the ladder, the exception rows, floors, offers and the replay preview.
+	app.route('/api/mandates', mandatesRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)
 	// Stripe webhook mounted at /api/webhooks/stripe BEFORE the integrations
 	// catchall (`/api/webhooks/:provider`) so the more-specific match wins.

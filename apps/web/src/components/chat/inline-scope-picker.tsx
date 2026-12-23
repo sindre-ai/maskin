@@ -39,7 +39,7 @@ interface InlineScopePickerProps {
 }
 
 /**
- * The scope step of the in-chat vault flow, sized to sit inside the chat card. The
+ * The "who can use it" step of the in-chat key flow, sized to sit inside the chat card. The
  * Keychain page's right-hand sheet would take the user out of the conversation, so
  * this stays inline. There is no sessions-per-week estimate on purpose: nothing
  * sources that number yet, and an invented figure beside a security decision is
@@ -81,13 +81,11 @@ export function InlineScopePicker({
 
 	return (
 		<div className="flex flex-col gap-3">
-			<h3 className="text-sm font-semibold">
-				Assign scope for {credentialName || 'this credential'}
-			</h3>
+			<h3 className="text-sm font-semibold">Who can use {credentialName || 'this key'}?</h3>
 
 			<div className="grid gap-3 sm:grid-cols-2">
 				<div className="flex flex-col gap-1.5">
-					<Label htmlFor={nameId}>Credential name</Label>
+					<Label htmlFor={nameId}>Name</Label>
 					<Input
 						ref={nameRef}
 						id={nameId}
@@ -142,21 +140,19 @@ export function InlineScopePicker({
 
 			<output className="block text-xs text-muted-foreground" aria-live="polite">
 				{count === 0
-					? 'Blast radius: 0 agents. Nothing is authorised yet.'
-					: `Blast radius: ${count} ${count === 1 ? 'agent' : 'agents'}`}
+					? 'No agent can use this key yet.'
+					: `Only the agents you pick can use it. Picked: ${count} ${count === 1 ? 'agent' : 'agents'}.`}
 			</output>
 			<p className="text-xs text-muted-foreground">
-				The agent you're chatting with ({sessionAgent.name}) is pre-selected — so this session can
-				continue right after you save. Uncheck it to keep this credential unassigned.
+				{sessionAgent.name} is in this chat and is ticked, so this session can continue right after
+				you save. Untick it to keep the key unassigned.
 			</p>
 
 			<fieldset className="flex flex-col gap-1.5">
-				<legend className="mb-1 text-xs font-medium text-muted-foreground">
-					Suggested (this session's agent)
-				</legend>
+				<legend className="mb-1 text-xs font-medium text-muted-foreground">In this chat</legend>
 				<AgentRow
 					agent={sessionAgent}
-					eyebrow="this session's agent"
+					eyebrow="this chat"
 					checked={selectedIds.has(sessionAgent.id)}
 					disabled={busy}
 					onToggle={onToggle}
@@ -168,7 +164,7 @@ export function InlineScopePicker({
 					<CollapsibleTrigger asChild>
 						<Button type="button" variant="ghost" size="sm" className="gap-1.5">
 							<ChevronDown aria-hidden />
-							Pick from all workspace agents
+							Pick other agents
 						</Button>
 					</CollapsibleTrigger>
 					<CollapsibleContent className="mt-1 flex max-h-48 flex-col gap-1.5 overflow-y-auto">
@@ -200,11 +196,11 @@ export function InlineScopePicker({
 				</Button>
 				<Button type="button" disabled={!canVault} onClick={onVault}>
 					{busy ? <Spinner /> : null}
-					Vault + continue chat →
+					Save and continue chat
 				</Button>
 			</div>
 			<p className="text-xs text-muted-foreground">
-				<span aria-hidden>🔒 </span>Assign scope above to resume this session.
+				Pick who can use the key to continue this session.
 			</p>
 		</div>
 	)

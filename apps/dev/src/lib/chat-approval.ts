@@ -6,11 +6,16 @@ import {
 	messages,
 	objects,
 } from '@maskin/db/schema'
-import type { ObjectPreview } from '@maskin/shared'
+import type { AnswerReason, ObjectPreview } from '@maskin/shared'
 import { and, desc, eq, gte, isNull } from 'drizzle-orm'
 import { checkApprovalOwner } from './approval-owner'
-import { findCurrentApproval, recordObjectApproval } from './object-delivery'
-import { buildObjectPreview } from './object-preview'
+import {
+	findChatRejection,
+	findCurrentApproval,
+	recordObjectApproval,
+	recordObjectRejection,
+} from './object-delivery'
+import { buildApprovalPreview } from './object-preview'
 import { getWorkspaceRole } from './workspace-auth'
 
 /**
@@ -74,7 +79,14 @@ export type ChatApprovalFailure = {
 }
 
 export type ChatApprovalResult =
-	| { ok: true; approvalId: number; alreadyApproved: boolean; preview: ObjectPreview }
+	| {
+			ok: true
+			approvalId: number
+			/** The person whose yes it was. */
+			approverId: string | null
+			alreadyApproved: boolean
+			preview: ObjectPreview
+	  }
 	| { ok: false; failure: ChatApprovalFailure }
 
 const refuse = (
@@ -82,47 +94,72 @@ const refuse = (
 	code: ChatApprovalFailure['code'],
 	message: string,
 	suggestion?: string,
-): ChatApprovalResult => ({ ok: false, failure: { status, code, message, suggestion } })
+): { ok: false; failure: ChatApprovalFailure } => ({
+	ok: false,
+	failure: { status, code, message, suggestion },
+})
 
 const SHOW_AGAIN =
 	'Post a message in this chat that links the draft so the person sees its current text, wait for their yes, then call this again with that message id.'
 
-export async function approveDraftFromChat(
+type ChatWords = {
+	/** "approval" or "rejection": what the person's message counts as. */
+	noun: string
+	/** "approve" or "reject". */
+	verb: string
+	/** "a yes" or "a no": what the person said. */
+	answer: string
+	askPerson: string
+	latestMessage: string
+	showAgain: string
+}
+
+const APPROVAL_WORDS: ChatWords = {
+	noun: 'approval',
+	verb: 'approve',
+	answer: 'a yes',
+	askPerson: 'Ask the person to say yes in the chat, or to press Approve on the card.',
+	latestMessage: 'Use the id of their latest message, or ask them to say yes again.',
+	showAgain: SHOW_AGAIN,
+}
+
+const REJECTION_WORDS: ChatWords = {
+	noun: 'rejection',
+	verb: 'reject',
+	answer: 'a no',
+	askPerson: 'Ask the person to say no in the chat, or to choose Skip on the card.',
+	latestMessage: 'Use the id of their latest message, or ask them to say no again.',
+	showAgain:
+		'Post a message in this chat that links the draft so the person sees its current text, wait for their no, then call this again with that message id.',
+}
+
+type VerifiedAnswer =
+	| { ok: true; message: { id: number; conversationId: string; actorId: string } }
+	| { ok: false; failure: ChatApprovalFailure }
+
+const failWith = (
+	status: ChatApprovalFailure['status'],
+	code: ChatApprovalFailure['code'],
+	message: string,
+	suggestion?: string,
+): VerifiedAnswer => ({ ok: false, failure: { status, code, message, suggestion } })
+
+/**
+ * The checks that make a chat message count as a person's answer on a draft, the same for a yes
+ * and a no: the caller is in the chat, a person who can write wrote it, it is their newest
+ * message, it came after the draft's last edit, and the draft was shown in that chat first.
+ */
+async function verifyChatAnswer(
 	db: Database,
-	params: { workspaceId: string; callerId: string; objectId: string; messageId: number },
-): Promise<ChatApprovalResult> {
-	const { workspaceId, callerId, objectId, messageId } = params
-
-	const [object] = await db
-		.select()
-		.from(objects)
-		.where(and(eq(objects.id, objectId), eq(objects.workspaceId, workspaceId)))
-		.limit(1)
-	if (!object) return refuse(404, 'NOT_FOUND', 'That object does not exist.')
-
-	const preview = buildObjectPreview(object)
-	if (!preview || !CHAT_APPROVABLE_KINDS.has(preview.kind)) {
-		return refuse(
-			400,
-			'BAD_REQUEST',
-			'Only a draft that has a send tool (an email, a LinkedIn message, post, comment or invitation, or a Slack message) can be approved from a chat message.',
-			'Ask the person to press Approve on the card.',
-		)
-	}
-	if (preview.missing.length > 0) {
-		return refuse(
-			400,
-			'BAD_REQUEST',
-			`It cannot be approved yet. Missing: ${preview.missing.join(', ')}.`,
-		)
-	}
-
-	// Already approved at exactly this text (the button, or this same call before): nothing to add.
-	const existing = await findCurrentApproval(db, workspaceId, objectId, preview.content_hash)
-	if (existing) {
-		return { ok: true, approvalId: existing.id, alreadyApproved: true, preview }
-	}
-
+	params: {
+		workspaceId: string
+		callerId: string
+		object: { id: string; updatedAt: Date | null; createdAt: Date | null }
+		messageId: number
+		words: ChatWords
+	},
+): Promise<VerifiedAnswer> {
+	const { workspaceId, callerId, object, messageId, words } = params
 	const [message] = await db
 		.select({
 			id: messages.id,
@@ -136,7 +173,7 @@ export async function approveDraftFromChat(
 		.innerJoin(actors, eq(actors.id, messages.actorId))
 		.where(eq(messages.id, messageId))
 		.limit(1)
-	if (!message) return refuse(404, 'NOT_FOUND', 'That chat message does not exist.')
+	if (!message) return failWith(404, 'NOT_FOUND', 'That chat message does not exist.')
 
 	// The chat must belong to this workspace, and the calling agent must be in it.
 	const participants = await db
@@ -151,33 +188,33 @@ export async function approveDraftFromChat(
 			),
 		)
 	if (!participants.some((p) => p.actorId === callerId)) {
-		return refuse(403, 'FORBIDDEN', 'You are not in the chat that message is in.')
+		return failWith(403, 'FORBIDDEN', 'You are not in the chat that message is in.')
 	}
 
 	if (message.kind !== 'message' || message.actorType !== 'human') {
-		return refuse(
+		return failWith(
 			403,
 			'FORBIDDEN',
-			"That message was not written by a person. Only a person's own message counts as approval.",
-			'Ask the person to say yes in the chat, or to press Approve on the card.',
+			`That message was not written by a person. Only a person's own message counts as ${words.noun}.`,
+			words.askPerson,
 		)
 	}
 	const role = await getWorkspaceRole(db, message.actorId, workspaceId)
 	if (role === null || role === 'viewer') {
-		return refuse(
+		return failWith(
 			403,
 			'FORBIDDEN',
-			'The person who wrote that message cannot approve in this workspace.',
+			`The person who wrote that message cannot ${words.verb} in this workspace.`,
 		)
 	}
 
 	const editedAt = object.updatedAt ?? object.createdAt
 	if (editedAt && message.createdAt < editedAt) {
-		return refuse(
+		return failWith(
 			403,
 			'FORBIDDEN',
 			'That message is older than the last edit to the draft, so the person did not see this text when they wrote it.',
-			SHOW_AGAIN,
+			words.showAgain,
 		)
 	}
 
@@ -196,11 +233,11 @@ export async function approveDraftFromChat(
 		.orderBy(desc(messages.id))
 		.limit(1)
 	if (newest?.id !== message.id) {
-		return refuse(
+		return failWith(
 			403,
 			'FORBIDDEN',
 			'A person has written in this chat since that message. Only their latest message can count.',
-			'Use the id of their latest message, or ask them to say yes again.',
+			words.latestMessage,
 		)
 	}
 
@@ -222,16 +259,74 @@ export async function approveDraftFromChat(
 		(m) =>
 			m.id < message.id &&
 			(m.editedAt === null || m.editedAt <= message.createdAt) &&
-			linksObject(m.content, objectId),
+			linksObject(m.content, object.id),
 	)
 	if (!previewShown) {
-		return refuse(
+		return failWith(
 			403,
 			'FORBIDDEN',
-			'The draft was not shown in this chat before that message, so a yes there may be about something else.',
-			SHOW_AGAIN,
+			`The draft was not shown in this chat before that message, so ${words.answer} there may be about something else.`,
+			words.showAgain,
 		)
 	}
+
+	return {
+		ok: true,
+		message: { id: message.id, conversationId: message.conversationId, actorId: message.actorId },
+	}
+}
+
+export async function approveDraftFromChat(
+	db: Database,
+	params: { workspaceId: string; callerId: string; objectId: string; messageId: number },
+): Promise<ChatApprovalResult> {
+	const { workspaceId, callerId, objectId, messageId } = params
+
+	const [object] = await db
+		.select()
+		.from(objects)
+		.where(and(eq(objects.id, objectId), eq(objects.workspaceId, workspaceId)))
+		.limit(1)
+	if (!object) return refuse(404, 'NOT_FOUND', 'That object does not exist.')
+
+	const preview = await buildApprovalPreview(db, object)
+	if (!preview || !CHAT_APPROVABLE_KINDS.has(preview.kind)) {
+		return refuse(
+			400,
+			'BAD_REQUEST',
+			'Only a draft that has a send tool (an email, a LinkedIn message, post, comment or invitation, or a Slack message) can be approved from a chat message.',
+			'Ask the person to press Approve on the card.',
+		)
+	}
+	if (preview.missing.length > 0) {
+		return refuse(
+			400,
+			'BAD_REQUEST',
+			`It cannot be approved yet. Missing: ${preview.missing.join(', ')}.`,
+		)
+	}
+
+	// Already approved at exactly this text (the button, or this same call before): nothing to add.
+	const existing = await findCurrentApproval(db, workspaceId, objectId, preview.content_hash)
+	if (existing) {
+		return {
+			ok: true,
+			approvalId: existing.id,
+			approverId: existing.actorId,
+			alreadyApproved: true,
+			preview,
+		}
+	}
+
+	const answer = await verifyChatAnswer(db, {
+		workspaceId,
+		callerId,
+		object,
+		messageId,
+		words: APPROVAL_WORDS,
+	})
+	if (!answer.ok) return { ok: false, failure: answer.failure }
+	const message = answer.message
 
 	const owner = await checkApprovalOwner(db, {
 		workspaceId,
@@ -251,5 +346,77 @@ export async function approveDraftFromChat(
 		via: 'chat',
 		chat: { messageId: message.id, conversationId: message.conversationId, agentId: callerId },
 	})
-	return { ok: true, approvalId: Number(approval.id), alreadyApproved: false, preview }
+	return {
+		ok: true,
+		approvalId: Number(approval.id),
+		approverId: message.actorId,
+		alreadyApproved: false,
+		preview,
+	}
+}
+
+export type ChatRejectionResult =
+	| { ok: true; rejectionId: number; alreadyRejected: boolean; preview: ObjectPreview }
+	| { ok: false; failure: ChatApprovalFailure }
+
+/**
+ * A person's "no" in a chat, stored as a rejection on the draft, the way a Skip on a card is the
+ * person's no. Same proof as the yes (verifyChatAnswer): the server reads the message itself.
+ * It records only; it never blocks or changes a send. The one-tap reason is optional.
+ */
+export async function rejectDraftFromChat(
+	db: Database,
+	params: {
+		workspaceId: string
+		callerId: string
+		objectId: string
+		messageId: number
+		reason?: AnswerReason
+	},
+): Promise<ChatRejectionResult> {
+	const { workspaceId, callerId, objectId, messageId, reason } = params
+
+	const [object] = await db
+		.select()
+		.from(objects)
+		.where(and(eq(objects.id, objectId), eq(objects.workspaceId, workspaceId)))
+		.limit(1)
+	if (!object) return refuse(404, 'NOT_FOUND', 'That object does not exist.')
+
+	const preview = await buildApprovalPreview(db, object)
+	if (!preview || !CHAT_APPROVABLE_KINDS.has(preview.kind)) {
+		return refuse(
+			400,
+			'BAD_REQUEST',
+			'Only a draft that has a send tool (an email, a LinkedIn message, post, comment or invitation, or a Slack message) can be rejected from a chat message.',
+			'Ask the person to choose Skip on the card.',
+		)
+	}
+
+	// The same message already logged as a no: nothing to add, so a retry cannot double it.
+	const existing = await findChatRejection(db, workspaceId, objectId, messageId)
+	if (existing !== null) {
+		return { ok: true, rejectionId: existing, alreadyRejected: true, preview }
+	}
+
+	const answer = await verifyChatAnswer(db, {
+		workspaceId,
+		callerId,
+		object,
+		messageId,
+		words: REJECTION_WORDS,
+	})
+	if (!answer.ok) return { ok: false, failure: answer.failure }
+	const message = answer.message
+
+	const rejection = await recordObjectRejection(db, {
+		workspaceId,
+		actorId: message.actorId,
+		objectId,
+		objectType: object.type,
+		preview,
+		reason,
+		chat: { messageId: message.id, conversationId: message.conversationId, agentId: callerId },
+	})
+	return { ok: true, rejectionId: Number(rejection.id), alreadyRejected: false, preview }
 }

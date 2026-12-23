@@ -93,7 +93,7 @@ A draft that lives inside a comment, an object body or a metadata field cannot b
 
 ## When to create one
 
-- **Needs approval**: a message in a person's name or to the outside world that a human must approve before it goes out. With Read & write you send directly; a message waits only when your send setting for its kind is Ask first, or your own instructions say a human must approve it.
+- **Needs approval**: a message in a person's name or to the outside world that a human must approve before it goes out. With Full access you send directly; a message waits when you only have Draft access to that integration, or your own instructions say a human must approve it.
 - **Is for later**: a reminder date, a wait for an answer, "follow up in November".
 - **A human asked for it** in chat or on a card.
 
@@ -119,6 +119,8 @@ A message you are allowed to send now stays as it is: send it and log it. No tas
    | \`linkedin_post_edit\` | \`post_id\` (required): a post already published; the content is the new post text | 3000 characters |
    | \`slack_message\` | \`channel\` (required): the name, like \`#general\`, never the id | |
    | \`manual_message\` | \`to\` and \`channel\` (both required): who it goes to and where you type it, like \`Facebook\` | |
+   | \`instagram_post\` | \`account\`, \`scheduled_date\`, \`attachment_file_ids\` (the pictures or video, workspace file ids), \`author\`, \`headline\` | 2200 characters |
+   | \`facebook_post\` | the same as \`instagram_post\` | 63206 characters |
 
    Never invent an address or a recipient. If you do not have one, leave \`kind\` off and say so in the comment.
 4. **Text you type or send by hand** (a Facebook message through the computer, a portal form, a text): use \`manual_message\` with \`to\` (required, a name or profile link) and \`channel\` (required, for example \`Facebook\`). It shows who, where and what, and the person's approval is bound to that text. Send exactly the approved text, nothing else.
@@ -142,7 +144,7 @@ Post ONE comment on the task, @mentioning the human who approves (or the agent t
 - Several messages at once: one card with \`drafts\`, each with its own \`id\`, \`object_id\`, \`label\` and \`to\`; the send reply is \`Send: <label> to <to> (<id>)\`.
 - Set \`only_while_status: ["todo"]\` so the card disappears when the task moves on.
 
-A person choosing the send option is what approves the text. So is a person's yes in a chat: show them the draft there (link the task on its own line), and once they say yes, call \`approve_draft_from_chat\` with the task id and the id of their message. You cannot approve it, and a reply from an agent never does.
+A person choosing the send option is what approves the text. So is a person's yes in a chat: show them the draft there (link the task on its own line), and once they say yes, call \`approve_draft_from_chat\` with the task id and the id of their message. You cannot approve it, and a reply from an agent never does. If they say no in the chat instead, call \`reject_draft_from_chat\` with the same ids (and a \`reason\` if they gave one that fits) so the no is kept, and do not send.
 
 ## After the human decides
 
@@ -627,7 +629,12 @@ Steps:
 3. **Check the HTML on your remote computer.** Open it in the browser (desktop_run, then screenshot), at the print width. Read it at full size. Fix it here, not in the PDF.
 4. **Convert as the last step.** Print to PDF from the same browser, with background graphics on if the design needs them. Use whichever way the remote computer offers (the print dialog, or the browser's headless print-to-PDF command).
 5. **Open the PDF itself in the browser and look at every page.** Check: no text on top of other text, nothing cut at the margins, no heading stranded at the bottom of a page, the page count is what you expect (a CV is one or two pages), links and fonts survived. If anything is wrong, go back to step 3 and fix the HTML. Never patch the PDF.
-6. **Save the PDF as a workspace file** without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it). Keep the HTML as a file beside it so the next edit starts from the source.
+6. **Visual diff: prove the PDF matches what you built.** After you have looked at every page, compare the PDF with a reference, page by page. The reference is the HTML printed at the same page size in the same browser, or, when the PDF replaces an older one (a data sheet, a template), the pages of the older PDF.
+   - Turn each PDF page into an image at the same size as its reference image. Use what the remote computer has (the browser's PDF viewer, or pdftoppm if present).
+   - Diff each pair. With ImageMagick compare or a python image library if present, save a diff image and note the share of changed pixels. If no diff tool exists, put the two images side by side in one HTML page and compare by eye, and say that the check was by eye.
+   - Read the diff. Expected differences are the ones you meant to make (a date, a changed figure). Anything else (a shifted block, a missing image, a changed font, cut text) means go back to the HTML, fix it, and run the diff again. Never patch the PDF.
+   - Report pages compared, share changed, what differed and why, and attach the diff image. "Looks fine" without a diff is not a check. A diff proves layout only: figures are checked against the source data in the text layer, as in the reading section.
+7. **Save the PDF as a workspace file** without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it). Keep the HTML as a file beside it so the next edit starts from the source.
 
 Say in your reply that you looked, and at which pages.
 
@@ -635,7 +642,9 @@ If the remote computer or its browser is not available, deliver the checked HTML
 
 ## Before you finish
 
-Say which route you used, which pages you read or looked at, and what you checked. If a figure went into an object, task or draft, the route and the page belong in the same comment.`,
+Say which route you used, which pages you read or looked at, and what you checked. If a figure went into an object, task or draft, the route and the page belong in the same comment.
+
+For a PDF you produced, also say how the visual diff went: pages compared, share changed, and what differed. Do not call a PDF correct without it.`,
 }
 
 /**

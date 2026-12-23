@@ -1089,12 +1089,46 @@ export function buildApp(deps: AppDeps): Hono {
 				503,
 			)
 
+		// Starting or waking a computer writes its layers to this host's disk. Below
+		// the floor GET /health reports, that cannot finish: the guest never becomes
+		// ready, the start waits out DESKTOP_READY_TIMEOUT_MS and the failed attempt
+		// leaves layers behind. Refuse before touching the sandbox, and say why, so
+		// the caller waits instead of retrying a start that cannot work.
+		const desktopDiskLow = async (): Promise<string | null> => {
+			const host = await checkHostHealth({
+				sessionRoot: deps.env.AGENT_SESSION_ROOT,
+				// A desktop start never reads file storage, so only the disk can refuse it.
+				storage: null,
+				minFreePercent: deps.env.HEALTH_MIN_FREE_PERCENT,
+				minFreeBytes: deps.env.HEALTH_MIN_FREE_GB * 1024 ** 3,
+				storageTimeoutMs: 0,
+			})
+			return !host.ok && host.reason.startsWith('disk_low') ? host.reason : null
+		}
+
 		// PUT is idempotent: returns the running desktop, provisioning (or waking) it if needed.
 		app.put('/desktops/:workspaceId/:agentId', async (c) => {
 			const { workspaceId, agentId } = c.req.param()
 			const invalid = invalidIds(workspaceId, agentId)
 			if (invalid) return c.json({ error: invalid }, 400)
 			if (deps.drainState?.draining) return c.json({ error: 'draining' }, 503)
+			const diskLow = await desktopDiskLow()
+			if (diskLow) {
+				logger.warn('workspace desktop start refused, host disk is low', {
+					workspaceId,
+					agentId,
+					reason: diskLow,
+				})
+				return c.json(
+					{
+						error: 'host_disk_low',
+						message:
+							'The server hosting this computer is low on disk, so the computer cannot start. Nothing was started; try again once space has been freed.',
+						reason: diskLow,
+					},
+					503,
+				)
+			}
 			try {
 				const desktop = await desktops.ensure(workspaceId, agentId)
 				if (!desktop) return c.json({ error: 'desktop_provision_failed' }, 502)

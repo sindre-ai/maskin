@@ -106,6 +106,32 @@ describe('S3StorageProvider', () => {
 		})
 	})
 
+	describe('headBucket', () => {
+		it('returns true when the bucket exists', async () => {
+			const { provider, send, getCommand } = getProvider()
+			send.mockResolvedValueOnce({})
+
+			await expect(provider.headBucket()).resolves.toBe(true)
+			expect(getCommand(0)).toBeInstanceOf(HeadBucketCommand)
+		})
+
+		it('returns false when the storage service answers 404 for the bucket', async () => {
+			const { provider, send } = getProvider()
+			send.mockRejectedValueOnce(
+				Object.assign(new Error('NotFound'), { $metadata: { httpStatusCode: 404 } }),
+			)
+
+			await expect(provider.headBucket()).resolves.toBe(false)
+		})
+
+		it('rethrows when the storage service cannot be reached', async () => {
+			const { provider, send } = getProvider()
+			send.mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+
+			await expect(provider.headBucket()).rejects.toThrow('connect ECONNREFUSED')
+		})
+	})
+
 	describe('put', () => {
 		it('sends PutObjectCommand with Buffer data', async () => {
 			const { provider, send, getCommand } = getProvider()

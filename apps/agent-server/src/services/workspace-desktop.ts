@@ -82,6 +82,11 @@ const IDLE_SWEEP_INTERVAL_MS = 30_000
 // suspend the idle sweep leaves that desktop alone for a growing while.
 const SUSPEND_BACKOFF_BASE_MS = 10 * 60_000
 const SUSPEND_BACKOFF_MAX_MS = 24 * 60 * 60_000
+// A failed or timed-out snapshot still leaves its layer (~15 GB for a 3 GiB desktop) in the
+// sandbox's checkpoint store. A desktop is never restored from those (it wakes from our own
+// archive), so after a failed suspend everything but the newest few is deleted. The newest
+// are kept because a timed-out `msb snapshot create` may still be finishing its own.
+const KEEP_CHECKPOINTS = 2
 // Below this much free space on the archive volume a snapshot is skipped: it would
 // fail halfway and starve everything else on the host (logs, DB, new sessions).
 const DEFAULT_MIN_FREE_BYTES = 20 * 1024 ** 3
@@ -175,6 +180,9 @@ export type DesktopSnapshotConfig = {
 	idleSuspendMs: number
 	// Skip a suspend when the archive volume has less than this free. Default 20 GiB.
 	minFreeBytes?: number
+	// msb's home directory, where `sandboxes/<name>/checkpoints` lives. Defaults to $MSB_HOME,
+	// then the directory two levels above the msb binary (`<home>/bin/msb`).
+	msbHome?: string
 	// Free bytes on the volume holding `dir`, or null if unknown. Defaults to statfs.
 	freeBytes?: (dir: string) => Promise<number | null>
 }
@@ -624,6 +632,8 @@ export class WorkspaceDesktopRegistry {
 		for (const [key, d] of this.desktops) {
 			if (key === except || tried.has(key) || this.starting.has(key)) continue
 			if (!this.isEvictable(key) || d.status !== 'running') continue
+			// One whose last snapshot failed would only fail again, and leak again.
+			if (this.now() < (this.suspendRetryAt.get(key) ?? 0)) continue
 			const since = this.lastActivity.get(key) ?? 0
 			if (!best || since < best.since) best = { key, since }
 		}
@@ -649,6 +659,12 @@ export class WorkspaceDesktopRegistry {
 		if (force) {
 			if (!this.isEvictable(key)) return false
 		} else if (config.idleSuspendMs > 0 && !this.isIdle(key, config.idleSuspendMs)) return false
+		// Re-checked here, inside the queue, for the same reason as idleness: the sweep checks
+		// the back-off before queueing, but a snapshot can take two minutes while the sweep
+		// runs every 30 s, so several attempts get queued before the first one fails. Without
+		// this each queued attempt runs back to back and leaks a layer. Applies to a forced
+		// suspend too: a computer that cannot be snapshotted cannot make room either.
+		if (this.now() < (this.suspendRetryAt.get(key) ?? 0)) return false
 
 		const { msb } = this.deps
 		const run = msb.run ?? defaultRunner()
@@ -689,6 +705,7 @@ export class WorkspaceDesktopRegistry {
 				error: String(err),
 			})
 			await rm(partial, { force: true })
+			await this.pruneCheckpoints(desktop.name)
 			this.noteSuspendFailure(key)
 			return false
 		}
@@ -703,6 +720,7 @@ export class WorkspaceDesktopRegistry {
 				error: String(err),
 			})
 			await this.removeArchive(desktop.name)
+			await this.pruneCheckpoints(desktop.name)
 			this.noteSuspendFailure(key)
 			return false
 		}
@@ -1194,6 +1212,44 @@ export class WorkspaceDesktopRegistry {
 			// Unknown, not absent: a transient msb hiccup must not trigger a
 			// destructive re-provision of a desktop someone may be using.
 			return true
+		}
+	}
+
+	private checkpointsDir(name: string): string {
+		const home =
+			this.deps.snapshots?.msbHome ?? process.env.MSB_HOME ?? dirname(dirname(this.deps.msb.msbBin))
+		return join(home, 'sandboxes', name, 'checkpoints')
+	}
+
+	// Deletes all but the newest KEEP_CHECKPOINTS checkpoints of a desktop that is staying
+	// up after a failed suspend. Never throws: this is cleanup on a path that is already
+	// failing, and a leftover layer is no worse than before.
+	private async pruneCheckpoints(name: string): Promise<void> {
+		// Only ever touch a desktop's own directory: the name becomes part of a path.
+		if (!name.startsWith(DESKTOP_PREFIX) || /[\\/]/.test(name)) return
+		const dir = this.checkpointsDir(name)
+		try {
+			const entries = await readdir(dir, { withFileTypes: true })
+			const found = await Promise.all(
+				entries
+					.filter((e) => e.isDirectory() && e.name.startsWith('checkpoint_'))
+					.map(async (e) => ({ name: e.name, mtime: (await stat(join(dir, e.name))).mtimeMs })),
+			)
+			const stale = found.sort((a, b) => b.mtime - a.mtime).slice(KEEP_CHECKPOINTS)
+			for (const checkpoint of stale) {
+				await rm(join(dir, checkpoint.name), { recursive: true, force: true })
+			}
+			if (stale.length > 0) {
+				logger.info('workspace desktop checkpoints pruned after a failed suspend', {
+					name,
+					removed: stale.length,
+					kept: found.length - stale.length,
+				})
+			}
+		} catch (err) {
+			// No directory means nothing was leaked.
+			if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+			logger.warn('workspace desktop checkpoint prune failed', { name, error: String(err) })
 		}
 	}
 

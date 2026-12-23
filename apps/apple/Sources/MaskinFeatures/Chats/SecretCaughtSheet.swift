@@ -33,7 +33,7 @@ struct SecretCaughtSheet: View {
 					Text(SecretScanner.masked(caught.match.value))
 						.maskinText(.subhead).foregroundStyle(MaskinColor.ink3).monospaced()
 					Text(
-						"It wasn't sent. Whatever you send stays in the chat. Save it to your Keychain instead: your agents can use it without it ever appearing here."
+						"It wasn't sent. Save it to your Keychain instead. Only the agents you pick can use it, and it never appears in the chat."
 					)
 					.maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
 					.fixedSize(horizontal: false, vertical: true)
@@ -56,11 +56,11 @@ struct SecretCaughtSheet: View {
 							.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
 							.background(MaskinSurface.inverse, in: Capsule())
 					}
-					RequestCardButton(title: "Cut it out of my message") {
+					RequestCardButton(title: "Cut it from my message") {
 						onRemove(SecretScanner.withoutSecrets(caught.text, [caught.match]))
 						dismiss()
 					}
-					RequestCardButton(title: "Edit my message") { dismiss() }
+					RequestCardButton(title: "Edit message") { dismiss() }
 				}
 				Spacer(minLength: 0)
 			}

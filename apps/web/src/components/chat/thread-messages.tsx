@@ -1,4 +1,4 @@
-import { HandoffCard } from '@/components/chat/handoff-card'
+import { HandoffGroupCard } from '@/components/chat/handoff-group-card'
 import { HelperQuestionCard } from '@/components/chat/helper-question-card'
 import { PREVIEW_BOUNDS_ATTR } from '@/components/chat/linked-object-reference'
 import { useThreadsPane } from '@/components/chat/threads-context'
@@ -17,13 +17,12 @@ import {
 	useConversationActivity,
 } from '@/hooks/use-conversation-activity'
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedCardPlacements } from '@/hooks/use-linked-card-placements'
-import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { dropPlainTail, parseIntroView } from '@/lib/agent-intro'
-import type { MessageMetadata, MessageResponse, SessionResponse } from '@/lib/api'
+import type { MessageMetadata, MessageResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import { type DockedRow, dockAskCards } from '@/lib/dock-ask-cards'
 import {
 	type RedoneTurns,
 	dropRedoneFailedTurns,
@@ -46,6 +45,7 @@ import {
 	isSpokenVoiceLine,
 	sessionsWithReceipts,
 } from '@/lib/voice-transcript'
+import { ArrowDown } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MessageActivity } from './message-activity'
 import { MessageBubble } from './message-bubble'
@@ -53,7 +53,6 @@ import { MessageDivider, isNewDay } from './message-divider'
 import { NeededTools } from './needed-tools'
 import { MessageThreadPill } from './replies/message-thread-pill'
 import { ResumeBanner } from './resume-banner'
-import { type MessageSpawnInfo, deriveMessageSpawnMap } from './spawn-indicator'
 import { StarterPrompts } from './starter-prompts'
 import { SuggestedSteps } from './suggested-steps'
 import { VoiceCallBoundary, deriveVoiceCallBoundaries } from './voice-call-boundary'
@@ -90,8 +89,6 @@ interface ThreadMessagesProps {
 	onOpenReplies?: (rootId: number) => void
 	/** Opens the edit card on this message, as if its pencil was tapped. One request per nonce. */
 	editRequest?: { messageId: number; nonce: number } | null
-	/** Tells the header which agent waits on the person (null when none), so it needs no activity hook of its own. */
-	onWaitingAgentChange?: (actorId: string | null) => void
 }
 
 export function ThreadMessages({
@@ -104,11 +101,13 @@ export function ThreadMessages({
 	sendingStep = false,
 	onOpenReplies,
 	editRequest,
-	onWaitingAgentChange,
 }: ThreadMessagesProps) {
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useConversationMessages(conversationId, workspaceId)
 	const { data: conversation } = useConversation(conversationId, workspaceId)
+	// With more than one agent in the chat, a working row says which agent it is.
+	const groupChat =
+		(conversation?.participants ?? []).filter((p) => p.actorType === 'agent').length > 1
 	const threadsPane = useThreadsPane()
 	// `messages` is everything the pages hold, replies included: activity pairing, answered
 	// questions and failed-turn logic need the full list. `timeline` is what the main chat draws.
@@ -126,12 +125,11 @@ export function ThreadMessages({
 		if (!showHandoffCards) return new Map<number | 'end', typeof handoffs>()
 		return groupHandoffsByNextMessage(handoffs, timeline)
 	}, [handoffs, timeline, showHandoffCards])
+	// The handoffs that sit before one message share one card.
 	const renderHandoffCards = (items: typeof handoffs | undefined) =>
 		items && items.length > 0 && threadsPane ? (
 			<div className="ml-[39px] flex max-w-[660px] flex-col gap-2">
-				{items.map((session) => (
-					<HandoffCard key={session.id} session={session} onViewThread={threadsPane.openThread} />
-				))}
+				<HandoffGroupCard sessions={items} onViewThread={threadsPane.openThread} />
 			</div>
 		) : null
 	// The main chat draws the main sessions only; a thread's session shows in its own pane.
@@ -147,18 +145,6 @@ export function ThreadMessages({
 	const fallbackIsInThread = !!newestMessage && !isTimelineMessage(newestMessage)
 	// Replies copied in from a background run, whose thinking and tool calls live in that run's log.
 	const backfilledActivity = useBackfilledRunActivity(workspaceId, messages)
-	// Every session `useActiveSessionsForConversation` returns already carries
-	// `config.conversation.message_id` — the message that triggered its spawn.
-	// Building the map here keeps MessageBubble stateless about sessions and
-	// the query cache-shared with useConversationActivity above (same key).
-	const { data: sessionList } = useActiveSessionsForConversation(workspaceId, conversationId, {
-		poll: true,
-	})
-	const spawnByMessageId = useMemo<Map<number, MessageSpawnInfo>>(
-		() => deriveMessageSpawnMap((sessionList ?? []) as SessionResponse[]),
-		[sessionList],
-	)
-
 	// Head/tail dividers for each run of voice-call messages. Derived from the
 	// messages themselves (metadata.source === 'voice').
 	const voiceBoundaries = useMemo(() => deriveVoiceCallBoundaries(timeline), [timeline])
@@ -172,6 +158,8 @@ export function ThreadMessages({
 	const [transcriptCall, setTranscriptCall] = useState<{
 		voiceSessionId: string
 		durationSeconds: number
+		agentName?: string
+		startedAt?: string
 	} | null>(null)
 	const transcriptLines = useMemo(
 		() => (transcriptCall ? buildVoiceTranscript(messages, transcriptCall.voiceSessionId) : []),
@@ -194,23 +182,14 @@ export function ThreadMessages({
 	const helperQuestionIds = new Set(
 		messages.filter((m) => m.metadata?.question?.reply_to_session).map((m) => m.id),
 	)
-	// With the activity card on, an agent that asked a question and has gone idle reads as
-	// Waiting for you: the newest open question holds the card, unless that agent is still
-	// working on something else. MessageActivity reads the same flag for the live and ended rows.
-	const activityCard = useFeatureFlag('chat-activity-v2')
+	// An agent that asked a question and has gone idle reads as Waiting for you: the newest open
+	// question holds the card, unless that agent is still working on something else.
 	const liveActorIds = new Set<string>()
 	for (const turns of [...byTriggerMessageId.values(), fallback]) {
 		for (const turn of turns) if (turn.inProgress) liveActorIds.add(turn.actorId)
 	}
-	const waitingQuestion = activityCard
-		? waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)
-		: null
+	const waitingQuestion = waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)
 	const waitingQuestionId = waitingQuestion?.id ?? null
-	const waitingAgentId = waitingQuestion?.actorId ?? null
-	useEffect(() => {
-		onWaitingAgentChange?.(waitingAgentId)
-		return () => onWaitingAgentChange?.(null)
-	}, [onWaitingAgentChange, waitingAgentId])
 	// Turns the person redid in this view, with what had already failed at that
 	// moment. Those failed notices leave the timeline so the new attempt takes
 	// their place; a later failure of the new attempt stays visible.
@@ -243,6 +222,9 @@ export function ThreadMessages({
 		const answered = m.metadata?.question_answer?.question_message_id
 		return !(typeof answered === 'number' && helperQuestionIds.has(answered))
 	})
+
+	// An agent's question card sits right under the words of its own turn, under one header.
+	const rows: DockedRow[] = dockAskCards(visibleMessages, timeline)
 
 	// A turn a hidden nudge started (a card's Done or Save) has no bubble to hang under, so it
 	// hangs under the last message the person can see. Without it the wait for the agent's
@@ -379,12 +361,31 @@ export function ThreadMessages({
 		if (delta > 0) scroller.scrollTop = anchor.scrollTop + delta
 	}, [pageCount])
 
+	// How many messages the thread held when the reader scrolled away from the bottom; null while
+	// they are at the bottom. The pill's count is what has arrived since.
+	const [awayAtCount, setAwayAtCount] = useState<number | null>(null)
+	// biome-ignore lint/correctness/useExhaustiveDependencies: conversationId is the trigger, its value is not read
+	useEffect(() => {
+		setAwayAtCount(null)
+	}, [conversationId])
 	const handleScroll = () => {
 		const el = scrollerRef.current
 		if (!el) return
 		const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
 		nearBottomRef.current = distanceFromBottom < 120
+		// A screen away, so a short scroll up to re-read a line does not light the pill.
+		const away = distanceFromBottom > el.clientHeight
+		setAwayAtCount((prev) => (away ? (prev ?? timeline.length) : null))
 	}
+	const jumpToBottom = () => {
+		nearBottomRef.current = true
+		setAwayAtCount(null)
+		bottomAnchorRef.current?.scrollIntoView({
+			block: 'end',
+			behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+		})
+	}
+	const newSinceAway = awayAtCount === null ? 0 : Math.max(0, timeline.length - awayAtCount)
 
 	if (isLoading) {
 		return (
@@ -461,7 +462,9 @@ export function ThreadMessages({
 				// `min-w-0` caps min-content on the cross axis, so a wide descendant
 				// (markdown table, long unbroken URL) can't push the flex column past
 				// its container and up into the page's `overflow-auto` shell.
-				'flex min-w-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[var(--chat-gut)] pt-[18px] pb-1.5',
+				// `pt-9` leaves room for the hover toolbar above the first message, which would
+				// otherwise be clipped by this scroller's top edge (36px against a 34px bar).
+				'flex min-w-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[var(--chat-gut)] pt-9 pb-1.5',
 				className,
 			)}
 		>
@@ -512,19 +515,27 @@ export function ThreadMessages({
 				</div>
 			) : null}
 			<div ref={messagesContentRef} className="flex flex-col gap-4">
-				{visibleMessages.map((message, index) => {
-					const prev = visibleMessages[index - 1]
-					const isLast = index === visibleMessages.length - 1
+				{rows.map(({ message, card }, index) => {
+					const prev = rows[index - 1]?.message
+					const isLast = index === rows.length - 1
 					// Turns this message's own reply resulted from render above
 					// it; turns this message triggered (still in progress, no
 					// reply yet) render below it, in the gap before that reply
 					// lands — see useConversationActivity's doc comment.
-					const turnsAbove =
-						byReplyMessageId.get(message.id) ?? backfilledActivity.get(message.id) ?? []
+					// A docked card has no header of its own, so what hangs under its message or above
+					// it goes with the words.
+					const turnsAbove = [
+						...(byReplyMessageId.get(message.id) ?? backfilledActivity.get(message.id) ?? []),
+						...(card
+							? (byReplyMessageId.get(card.id) ?? backfilledActivity.get(card.id) ?? [])
+							: []),
+					]
 					const turnsBelow = dropRedoneFailedTurns(
 						[
 							...(byTriggerMessageId.get(message.id) ?? []),
 							...(turnsFromHidden.get(message.id) ?? []),
+							...(card ? (byTriggerMessageId.get(card.id) ?? []) : []),
+							...(card ? (turnsFromHidden.get(card.id) ?? []) : []),
 						],
 						message.id,
 						redoneTurns,
@@ -587,6 +598,7 @@ export function ThreadMessages({
 						!timeline.slice(timeline.indexOf(message) + 1).some((m) => m.actorType === 'human')
 					return (
 						<Fragment key={message.id}>
+							{card ? renderHandoffCards(handoffsByNextMessage.get(card.id)) : null}
 							{renderHandoffCards(handoffsByNextMessage.get(message.id))}
 							<div data-message-id={message.id} className="flex flex-col gap-1 scroll-mt-[60px]">
 								{/* A divider separates two days; there is nothing above the
@@ -617,6 +629,8 @@ export function ThreadMessages({
 											setTranscriptCall({
 												voiceSessionId: voiceReceipt.voiceSessionId,
 												durationSeconds: voiceReceipt.durationSeconds,
+												agentName: message.actorName,
+												startedAt: message.createdAt ?? undefined,
 											})
 										}}
 									/>
@@ -626,7 +640,6 @@ export function ThreadMessages({
 										message={bubbleMessage}
 										questionAnswer={answeredQuestionIds.get(message.id)}
 										waitingCard={message.id === waitingQuestionId}
-										spawnInfo={spawnByMessageId.get(message.id)}
 										onRetried={handleRetried}
 										editRequestNonce={
 											editRequest?.messageId === message.id ? editRequest.nonce : undefined
@@ -635,6 +648,18 @@ export function ThreadMessages({
 											onOpenReplies
 												? () => onOpenReplies(message.threadRootId ?? message.id)
 												: undefined
+										}
+										dock={
+											card ? (
+												<div data-message-id={card.id} className="scroll-mt-[60px]">
+													<MessageBubble
+														workspaceId={workspaceId}
+														message={card}
+														docked
+														questionAnswer={answeredQuestionIds.get(card.id)}
+													/>
+												</div>
+											) : null
 										}
 										shownLinkedObjectIds={linkedPlacements.get(message.id)?.skipIds}
 										updatedLinkedObjectIds={linkedPlacements.get(message.id)?.updatedIds}
@@ -649,6 +674,7 @@ export function ThreadMessages({
 												turn={turn}
 												layout="inline"
 												retry={retryFor(message)}
+												groupChat={groupChat}
 											/>
 										))}
 									/>
@@ -694,6 +720,7 @@ export function ThreadMessages({
 										workspaceId={workspaceId}
 										turn={turn}
 										retry={retryFor(message)}
+										groupChat={groupChat}
 									/>
 								))}
 								{voiceBoundaries.get(message.id)?.end ? (
@@ -708,6 +735,25 @@ export function ThreadMessages({
 				{renderHandoffCards(handoffsByNextMessage.get('end'))}
 			</div>
 			<div ref={bottomAnchorRef} />
+			{awayAtCount !== null ? (
+				// Zero-height sticky row at the end of the content: it rides the bottom of the visible
+				// transcript, wherever the reader has scrolled to. The scroller's scroll padding already
+				// holds the floating composer's height, so 12px above that is just over the composer.
+				<div className="pointer-events-none sticky bottom-3 z-10 -mt-1.5 flex h-0 justify-center overflow-visible">
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={jumpToBottom}
+						className="pointer-events-auto -translate-y-full rounded-full bg-background shadow-md pointer-coarse:h-11"
+					>
+						<ArrowDown size={14} aria-hidden />
+						{newSinceAway > 0
+							? `${newSinceAway} new ${newSinceAway === 1 ? 'message' : 'messages'}`
+							: 'Jump to latest'}
+					</Button>
+				</div>
+			) : null}
 			<VoiceTranscriptView
 				open={transcriptCall !== null}
 				onOpenChange={(open) => {
@@ -715,6 +761,8 @@ export function ThreadMessages({
 				}}
 				lines={transcriptLines}
 				durationSeconds={transcriptCall?.durationSeconds}
+				agentName={transcriptCall?.agentName}
+				startedAt={transcriptCall?.startedAt}
 				returnFocusTo={transcriptTriggerRef}
 			/>
 		</div>

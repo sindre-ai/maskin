@@ -332,6 +332,7 @@ function resolveBriefCredentials(
 ) {
 	const llmConfig = (agent.llmConfig as Record<string, unknown> | null) ?? {}
 	return resolveChatCredentials({
+		workspaceId: ws?.id,
 		wsSettings: settings,
 		// Absent row => treat as entitled, i.e. refuse the Maskin key. A brief we
 		// can't attribute to a readable workspace degrades to no spoken script,

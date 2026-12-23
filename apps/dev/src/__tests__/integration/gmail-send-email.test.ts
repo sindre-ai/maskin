@@ -4,15 +4,18 @@ import {
 	events,
 	agentChatGrants,
 	conversations,
+	heldSends,
 	integrations,
+	mandates,
 	objects,
-	sendPermissions,
 	triggers,
 	workspaceMembers,
 } from '@maskin/db/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
+import { releaseDueSends } from '../../lib/held-sends/release'
+import { registerHeldSendSenders } from '../../lib/held-sends/senders'
 import { approvedSendHashFor } from '../../lib/integrations/providers/gmail/approval-hash'
 import {
 	buildTrigger,
@@ -20,7 +23,6 @@ import {
 	insertAgentGrant,
 	insertObject,
 	insertRelationship,
-	insertSendMode,
 	insertSession,
 	insertWorkspace,
 } from '../factories'
@@ -89,12 +91,15 @@ const DIRECT = { to: 'ada@example.com', subject: 'Intro', body: 'Hi Ada' }
 
 /**
  * A workspace with Gmail connected, a person, and an agent that has (or lacks) write access.
- * The agent's send setting for emails is ask first unless a test says otherwise, since most of
- * these tests are about the approval path.
+ * The agent is on Draft unless a test says otherwise, since most of these tests are about the
+ * approval path. `sendMode` is shorthand for the level: always_allow is Full, ask_first is
+ * Draft, deny is Read. An explicit `agentAccess` wins.
  */
+const LEVEL_OF_MODE = { always_allow: 'read_write', ask_first: 'draft', deny: 'read' } as const
+
 async function setup(
 	opts: {
-		agentAccess?: 'read' | 'read_write' | null
+		agentAccess?: 'read' | 'draft' | 'read_write' | null
 		sendMode?: 'always_allow' | 'ask_first' | 'deny'
 	} = {},
 ) {
@@ -104,12 +109,6 @@ async function setup(
 	await db
 		.insert(workspaceMembers)
 		.values({ workspaceId: workspace.id, actorId: agent.id, role: 'member' })
-	await insertSendMode(db, {
-		workspaceId: workspace.id,
-		agentId: agent.id,
-		kind: 'email',
-		mode: opts.sendMode ?? 'ask_first',
-	})
 	const [gmail] = await db
 		.insert(integrations)
 		.values({
@@ -124,7 +123,8 @@ async function setup(
 		})
 		.returning()
 	if (!gmail) throw new Error('gmail integration was not inserted')
-	const access = opts.agentAccess === undefined ? 'read_write' : opts.agentAccess
+	const access =
+		opts.agentAccess === undefined ? LEVEL_OF_MODE[opts.sendMode ?? 'ask_first'] : opts.agentAccess
 	if (access) {
 		await insertAgentGrant(db, {
 			workspaceId: workspace.id,
@@ -303,7 +303,7 @@ describe('gmail_send_email: who may send', () => {
 		const res = await post(s.agent.id, s.workspace.id, DIRECT)
 
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('needs write access to Gmail')
+		expect(JSON.stringify(await res.json())).toContain('needs Draft access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 		expect(await sendEvents(s.workspace.id, s.gmail.id)).toHaveLength(0)
 	})
@@ -323,9 +323,9 @@ describe('gmail_send_email: who may send', () => {
 	})
 })
 
-describe('gmail_send_email: Ask first still needs a person', () => {
+describe('gmail_send_email: Draft still needs a person', () => {
 	it('refuses a direct send, whoever the recipient is, and says how to get it approved', async () => {
-		const s = await setup({ agentAccess: 'read_write' })
+		const s = await setup()
 
 		const res = await post(s.agent.id, s.workspace.id, DIRECT)
 
@@ -338,7 +338,7 @@ describe('gmail_send_email: Ask first still needs a person', () => {
 	})
 
 	it('still cannot send when nobody has answered the card', async () => {
-		const s = await setup({ agentAccess: 'read_write' })
+		const s = await setup()
 		const { card } = await insertApprovalCard(s, { answers: [] })
 
 		expect((await post(s.agent.id, s.workspace.id, { approval_comment_id: card.id })).status).toBe(
@@ -472,8 +472,8 @@ describe('gmail_send_email: several Gmail accounts', () => {
 	})
 })
 
-describe('gmail_send_email: the send setting', () => {
-	it('sends an email given as to, subject and body when the agent is set to always allow', async () => {
+describe('gmail_send_email: Full sends, Draft waits', () => {
+	it('sends an email given as to, subject and body when the agent is on Full', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
 		fetchMock.mockResolvedValueOnce(gmailOk())
 
@@ -500,7 +500,7 @@ describe('gmail_send_email: the send setting', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('sends a draft nobody approved when the agent is set to always allow, once', async () => {
+	it('sends a draft nobody approved when the agent is on Full, once', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
 		const object = await insertObject(db, s.workspace.id, s.human, {
 			type: 'task',
@@ -519,15 +519,7 @@ describe('gmail_send_email: the send setting', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('sends directly when no setting was ever saved, because a workspace starts by sending', async () => {
-		const s = await setup()
-		await db.delete(sendPermissions).where(eq(sendPermissions.workspaceId, s.workspace.id))
-		fetchMock.mockResolvedValueOnce(gmailOk())
-
-		expect((await post(s.agent.id, s.workspace.id, DIRECT)).status).toBe(200)
-	})
-
-	it('refuses everything when the agent is set to deny, even an approved card', async () => {
+	it('refuses everything when the agent is on Read, even an approved card', async () => {
 		const s = await setup({ sendMode: 'deny' })
 		const { card } = await insertApprovalCard(s)
 
@@ -536,12 +528,12 @@ describe('gmail_send_email: the send setting', () => {
 
 		expect(direct.status).toBe(403)
 		expect(approved.status).toBe(403)
-		expect(JSON.stringify(await approved.json())).toContain('turned off')
+		expect(JSON.stringify(await approved.json())).toContain('needs Draft access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('still cannot send for an agent with only Read access, whatever the setting', async () => {
-		const s = await setup({ agentAccess: 'read', sendMode: 'always_allow' })
+	it('still cannot send for an agent with only Read access', async () => {
+		const s = await setup({ agentAccess: 'read' })
 
 		expect((await post(s.agent.id, s.workspace.id, DIRECT)).status).toBe(403)
 		expect(fetchMock).not.toHaveBeenCalled()
@@ -850,7 +842,7 @@ describe('gmail_send_email: an approved email', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('still needs write access', async () => {
+	it('still needs Full access', async () => {
 		const s = await setup({ agentAccess: 'read' })
 		const { card } = await insertApprovalCard(s)
 
@@ -1358,7 +1350,7 @@ describe('gmail_send_email: with an Allow in this chat on Gmail', () => {
 		// The access check passed (the lift is on); the approval is what refused it.
 		const text = JSON.stringify(await res.json())
 		expect(text).toContain('approve')
-		expect(text).not.toContain('needs write access to Gmail')
+		expect(text).not.toContain('needs Draft access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
@@ -1390,14 +1382,14 @@ describe('gmail_send_email: with an Allow in this chat on Gmail', () => {
 
 		const bare = await post(s.agent.id, s.workspace.id, { approval_comment_id: card.id })
 		expect(bare.status).toBe(403)
-		expect(JSON.stringify(await bare.json())).toContain('needs write access to Gmail')
+		expect(JSON.stringify(await bare.json())).toContain('needs Draft access to Gmail')
 
 		const expired = await setup({ agentAccess: 'read' })
 		const old = await liftedChat(expired, new Date(Date.now() - 1000))
 		const again = await insertApprovalCard(expired)
 		const res = await postIn(expired, old.session.id, { approval_comment_id: again.card.id })
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('needs write access to Gmail')
+		expect(JSON.stringify(await res.json())).toContain('needs Draft access to Gmail')
 		expect(session.id).not.toBe(old.session.id)
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
@@ -1473,5 +1465,151 @@ describe('gmail_send_email: a flow in pilot, called with a session key and no he
 
 		expect(res.status).toBe(200)
 		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('gmail_send_email: the mandate rules on the route', () => {
+	const addRow = (s: Setup, tier: 'ask' | 'do_and_tell' | 'check_then_do', kind = 'email') =>
+		db.insert(mandates).values({ workspaceId: s.workspace.id, kind, tier, source: 'person' })
+
+	it('keeps today for a workspace with no rows: a first contact still goes out', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		fetchMock.mockResolvedValueOnce(gmailOk())
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds a first contact from the first row on, and sends nothing', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await addRow(s, 'ask', 'slack_message')
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(403)
+		expect(JSON.stringify(await res.json())).toContain('First contact')
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('holds a price to a known contact once rows exist', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'ask', 'slack_message')
+
+		const res = await post(s.agent.id, s.workspace.id, {
+			...DIRECT,
+			body: 'The price is 500 EUR.',
+		})
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('sends a plain text to a known contact once rows exist', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'ask', 'slack_message')
+		fetchMock.mockResolvedValueOnce(gmailOk())
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds when the row for email is Ask, even for a known contact', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'ask')
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('holds a Full agent on a Check row for the check, with no Draft access line', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'check_then_do')
+		const draft = await insertObject(db, s.workspace.id, s.agent.id, {
+			type: 'task',
+			status: 'todo',
+			content: 'Hi Ada, Thursday works.',
+			metadata: { kind: 'email', to: 'ada@example.com', subject: 'Thursday' },
+		})
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: draft.id })
+
+		expect(res.status).toBe(403)
+		const text = JSON.stringify(await res.json())
+		// The cause, the tool that reports a check result, and the chat yes as the other way out.
+		expect(text).toContain('No checker has read this text yet')
+		expect(text).toContain('submit_check_result')
+		expect(text).toContain('approve_draft_from_chat')
+		// The agent is on Full, so the Draft access line and its card steps would point the wrong way.
+		expect(text).not.toContain('Draft access')
+		expect(text).not.toContain('approval_comment_id')
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('refuses a direct call with text on a Do and tell row, because only a saved draft can be held', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'do_and_tell')
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('holds a draft on a Do and tell row, then releases it through the Gmail sender', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'do_and_tell')
+		const draft = await insertObject(db, s.workspace.id, s.agent.id, {
+			type: 'task',
+			status: 'todo',
+			content: 'Hi Ada, Thursday works.',
+			metadata: { kind: 'email', to: 'ada@example.com', subject: 'Thursday' },
+		})
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: draft.id })
+
+		// The route held it instead of calling Gmail: this is the line that fails when the send path
+		// forgets to hold, which no per-kind test with a stubbed sender can catch.
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ held: true })
+		expect(fetchMock).not.toHaveBeenCalled()
+		const rows = await db.select().from(heldSends).where(eq(heldSends.workspaceId, s.workspace.id))
+		expect(rows).toHaveLength(1)
+		expect(rows[0]).toMatchObject({
+			kind: 'email',
+			objectId: draft.id,
+			agentId: s.agent.id,
+			integrationId: s.gmail.id,
+			status: 'held',
+		})
+
+		// The window ends: the real sender rebuilds the email from the draft and sends it.
+		registerHeldSendSenders()
+		fetchMock.mockResolvedValueOnce(gmailOk())
+		await db
+			.update(heldSends)
+			.set({ releaseAt: sql`now() - interval '1 second'` })
+			.where(eq(heldSends.workspaceId, s.workspace.id))
+
+		expect(await releaseDueSends(db)).toMatchObject({ released: 1 })
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		expect(sentMime()).toContain(Buffer.from('Hi Ada, Thursday works.').toString('base64'))
+		expect(await gmailActions(s.workspace.id, s.gmail.id)).toContain('sent')
+		const [released] = await db
+			.select()
+			.from(heldSends)
+			.where(eq(heldSends.workspaceId, s.workspace.id))
+		expect(released).toMatchObject({ status: 'released' })
 	})
 })

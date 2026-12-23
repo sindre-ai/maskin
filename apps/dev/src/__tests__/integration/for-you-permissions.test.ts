@@ -1,9 +1,15 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { workspaceMembers } from '@maskin/db/schema'
+import { events, forYouDismissals, forYouWithdrawals, workspaceMembers } from '@maskin/db/schema'
 import { FOR_YOU_KIND } from '@maskin/shared'
 import { createApiError, formatZodError } from '../../lib/errors'
-import { insertActor, insertNotification, insertObject, insertWorkspace } from '../factories'
+import {
+	insertActor,
+	insertNotification,
+	insertObject,
+	insertSession,
+	insertWorkspace,
+} from '../factories'
 import { jsonDelete, jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
 
@@ -167,6 +173,107 @@ describe('For You curation permissions', () => {
 				jsonRequest('POST', '/api/notifications', createBody({ object_id: own.id }), headers),
 			)
 			expect(res.status).toBe(201)
+		})
+	})
+
+	describe('a card that would never show is refused with the reason', () => {
+		async function create(overrides: Record<string, unknown>) {
+			const res = await appAs(cosId, 'agent').request(
+				jsonRequest('POST', '/api/notifications', createBody(overrides), headers),
+			)
+			return { res, body: (await res.json()) as { error?: { message: string } } }
+		}
+
+		async function sourceComment(entityId: string) {
+			const [row] = await db
+				.insert(events)
+				.values({
+					workspaceId,
+					actorId: otherAgentId,
+					action: 'commented',
+					entityType: 'object',
+					entityId,
+					data: { content: 'Approve the post?', mentions: [ownerId] },
+				})
+				.returning()
+			return row.id
+		}
+
+		it('accepts a session that ended but belongs to the agent that asked, and shows the card', async () => {
+			const own = await insertObject(db, workspaceId, ownerId, { status: 'in_progress' })
+			const session = await insertSession(db, workspaceId, otherAgentId, ownerId, {
+				status: 'completed',
+			})
+			const source = await sourceComment(own.id)
+			const { res } = await create({
+				object_id: own.id,
+				session_id: session.id,
+				metadata: { ...forYouMetadata, source_comment_id: source },
+			})
+			expect(res.status).toBe(201)
+		})
+
+		it("refuses the writer's own ended session when nothing on the card asks for a call", async () => {
+			const own = await insertObject(db, workspaceId, ownerId, { status: 'in_progress' })
+			const session = await insertSession(db, workspaceId, cosId, ownerId, { status: 'completed' })
+			const { res, body } = await create({ object_id: own.id, session_id: session.id })
+			expect(res.status).toBe(400)
+			expect(body.error?.message).toContain('would never show')
+			expect(body.error?.message).toContain('session')
+		})
+
+		it('refuses metadata the list cannot read, naming the field', async () => {
+			const { res, body } = await create({ metadata: { kind: FOR_YOU_KIND, rank: 'top' } })
+			expect(res.status).toBe(400)
+			expect(body.error?.message).toContain('would never show')
+			expect(JSON.stringify(body)).toContain('metadata.rank')
+			expect(JSON.stringify(body)).toContain('metadata.headline')
+		})
+
+		it('refuses a type the list never reads', async () => {
+			const { res, body } = await create({ type: 'recommendation' })
+			expect(res.status).toBe(400)
+			expect(body.error?.message).toContain('needs_input')
+		})
+
+		it('refuses a card whose object is not in the status it assumed', async () => {
+			const own = await insertObject(db, workspaceId, ownerId, { status: 'published' })
+			const { res, body } = await create({
+				object_id: own.id,
+				metadata: { ...forYouMetadata, only_while_status: ['approved'] },
+			})
+			expect(res.status).toBe(400)
+			expect(body.error?.message).toContain('only_while_status')
+		})
+
+		// The shared cause of both reports of 18 and 19 Dec: a dismissal or a withdrawal is kept
+		// per source comment, so a new card that points at the same comment is hidden at once.
+		it('refuses a card that points at a comment the person already dismissed', async () => {
+			const own = await insertObject(db, workspaceId, ownerId, { status: 'approved' })
+			const source = await sourceComment(own.id)
+			await db
+				.insert(forYouDismissals)
+				.values({ workspaceId, actorId: ownerId, sourceCommentId: source })
+			const { res, body } = await create({
+				object_id: own.id,
+				metadata: { ...forYouMetadata, source_comment_id: source },
+			})
+			expect(res.status).toBe(400)
+			expect(body.error?.message).toContain('dismissed')
+		})
+
+		it('refuses a card that points at a withdrawn comment', async () => {
+			const own = await insertObject(db, workspaceId, ownerId, { status: 'approved' })
+			const source = await sourceComment(own.id)
+			await db
+				.insert(forYouWithdrawals)
+				.values({ workspaceId, sourceCommentId: source, withdrawnBy: cosId, reason: 'dead' })
+			const { res, body } = await create({
+				object_id: own.id,
+				metadata: { ...forYouMetadata, source_comment_id: source },
+			})
+			expect(res.status).toBe(400)
+			expect(body.error?.message).toContain('withdrawn')
 		})
 	})
 

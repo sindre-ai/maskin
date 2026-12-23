@@ -336,6 +336,7 @@ const CARD_METADATA_KEYS: Record<string, string | null> = {
 	keychain_request: 'request_keychain_credential',
 	keychain_access_request: 'request_keychain_access',
 	mcp_server_request: 'add_mcp_server',
+	integration_owner_request: 'request_integration_owner',
 	computer_request: 'show_computer',
 	question: 'ask_user_question',
 	needed_tools: null,
@@ -2546,7 +2547,7 @@ function assertWriteStaysInSessionWorkspace(
 
 /**
  * Pilot flows hold the Maskin tools that leave the company or cannot be undone (delete_object,
- * delete_file, delete_loop, delete_trigger, create_notification) and any tool nobody classified,
+ * delete_file, delete_loop, delete_trigger, fork_loop) and any tool nobody classified,
  * such as an extension's. For those, with a session, the API is asked first: a session under a
  * flow in pilot is refused and a card goes to a person; after they approve that exact call, the
  * repeated call goes through once. A call with no session (a person's own chat) is not asked.
@@ -3654,6 +3655,7 @@ interface ListObjectsArgs {
 	limit?: number
 	cursor?: string
 	metadata_eq?: Record<string, string>
+	metadata_fields?: string[]
 	metadata_empty?: string[]
 	metadata_not_empty?: string[]
 	metadata_older_than_days?: Record<string, number>
@@ -3804,7 +3806,10 @@ async function listObjectsPage(
 				}),
 			)
 		: (result as unknown as Record<string, unknown>[])
-	const rows = args.detail === 'concise' ? enriched.map(conciseObjectRow) : enriched
+	const rows =
+		args.detail === 'concise'
+			? enriched.map((row) => conciseObjectRow(row, args.metadata_fields))
+			: enriched
 	return {
 		_meta: uiMeta(toolName, config, args.workspace_id, pickCollectionResourceUri(heroCard)),
 		content: [
@@ -5053,6 +5058,26 @@ export function createMcpServer(config: McpConfig) {
 			})
 			return {
 				_meta: meta('delete_object', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'bulk_update_objects',
+		{
+			description: tools.bulk_update_objects.description,
+			inputSchema: tools.bulk_update_objects.inputSchema.shape,
+			_meta: { ui: { resourceUri: UI_RESOURCES.objects, csp: CSP } },
+		},
+		async (args) => {
+			const { workspace_id, ...body } = args
+			const result = await apiCall(config, 'POST', '/api/objects/bulk-update', body, {
+				workspaceId: workspace_id,
+			})
+			return {
+				_meta: meta('bulk_update_objects', config, workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},
@@ -9353,6 +9378,26 @@ export function createMcpServer(config: McpConfig) {
 		},
 	)
 
+	registerAppTool(
+		server,
+		'get_daily_digest',
+		{
+			description: tools.get_daily_digest.description,
+			inputSchema: tools.get_daily_digest.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const qs = args.timezone ? `?timezone=${encodeURIComponent(args.timezone)}` : ''
+			const result = await apiCall(config, 'GET', `/api/held-sends/digest${qs}`, undefined, {
+				workspaceId: args.workspace_id,
+			})
+			return {
+				_meta: meta('get_daily_digest', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
 	// ─── Sessions ─────────────────────────────────────────────
 	// create_sub_chat returns straight away; the result comes back to the caller as a new
 	// turn when the agent finishes (always on, see createSubChat).
@@ -9477,7 +9522,20 @@ export function createMcpServer(config: McpConfig) {
 						object_id: args.object_id,
 					},
 					{ workspaceId: args.workspace_id },
-				)) as { message_id: string; mode: 'approved_draft' | 'direct' }
+				)) as {
+					message_id?: string
+					mode?: 'approved_draft' | 'direct'
+					held?: boolean
+					message?: string
+				}
+				// A row allowed this draft with no person's yes: it waits in the undo window. Nothing
+				// went yet, so say so and do not let the agent report it as sent.
+				if (sent.held) {
+					return reply(
+						sent.message ??
+							'Held for the undo window so a person can cancel it. Nothing has been sent yet. Do not call this tool again for the same draft.',
+					)
+				}
 				return reply(
 					sent.mode === 'approved_draft'
 						? 'Sent: the email went out exactly as the person approved it. Do not send it again.'
@@ -9615,6 +9673,41 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'register_end_state',
+		{
+			description: tools.register_end_state.description,
+			inputSchema: tools.register_end_state.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('register_end_state', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const registered = await apiCall(
+					config,
+					'POST',
+					'/api/integrations/gmail/end-state',
+					{ account: args.account, target: args.target },
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(registered))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not registered. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'gmail_change_labels',
 		{
 			description: tools.gmail_change_labels.description,
@@ -9650,6 +9743,45 @@ export function createMcpServer(config: McpConfig) {
 					'',
 				)
 				return reply(`Not changed. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'gmail_archive_threads',
+		{
+			description: tools.gmail_archive_threads.description,
+			inputSchema: tools.gmail_archive_threads.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('gmail_archive_threads', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const archived = await apiCall(
+					config,
+					'POST',
+					'/api/integrations/gmail/archive-threads',
+					{
+						account: args.account,
+						q: args.q,
+						max_threads: args.max_threads,
+					},
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(archived))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not archived. ${detail}`, true)
 			}
 		},
 	)
@@ -9774,6 +9906,78 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'reject_draft_from_chat',
+		{
+			description: tools.reject_draft_from_chat.description,
+			inputSchema: tools.reject_draft_from_chat.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('reject_draft_from_chat', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				await apiCall(
+					config,
+					'POST',
+					`/api/objects/${args.object_id}/chat-rejection`,
+					{ message_id: args.message_id, ...(args.reason ? { reason: args.reason } : {}) },
+					{ workspaceId: args.workspace_id },
+				)
+				return reply('Logged as a rejection of this draft. Do not send it.')
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not logged. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'submit_check_result',
+		{
+			description: tools.submit_check_result.description,
+			inputSchema: tools.submit_check_result.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('submit_check_result', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const stored = (await apiCall(
+					config,
+					'POST',
+					`/api/objects/${args.object_id}/check-result`,
+					{ content_hash: args.content_hash, checks: args.checks },
+					{ workspaceId: args.workspace_id },
+				)) as { result_id: string; verdict: string }
+				return reply(
+					`Stored. Verdict ${stored.verdict}. It counts only for this exact text; if the draft is edited, check it again.`,
+				)
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not stored. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'resend_send_email',
 		{
 			description: tools.resend_send_email.description,
@@ -9793,7 +9997,21 @@ export function createMcpServer(config: McpConfig) {
 					'/api/integrations/resend/send',
 					{ object_id: args.object_id },
 					{ workspaceId: args.workspace_id },
-				)) as { email_id: string; from: string; mode?: 'approved_draft' | 'direct' }
+				)) as {
+					email_id?: string
+					from?: string
+					mode?: 'approved_draft' | 'direct'
+					held?: boolean
+					message?: string
+				}
+				// A row allowed this draft with no person's yes: it waits in the undo window. Nothing
+				// went yet, so say so and do not let the agent report it as sent.
+				if (sent.held) {
+					return reply(
+						sent.message ??
+							'Held for the undo window so a person can cancel it. Nothing has been sent yet. Do not call this tool again for the same draft.',
+					)
+				}
 				return reply(
 					sent.mode === 'direct'
 						? `Sent from ${sent.from}. Do not send it again.`
@@ -10292,6 +10510,31 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'get_integration_readme',
+		{
+			description: tools.get_integration_readme.description,
+			inputSchema: tools.get_integration_readme.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const input = args as { id: string; workspace_id?: string }
+			const result = (await apiCall(
+				config,
+				'GET',
+				`/api/integrations/${input.id}/readme`,
+				undefined,
+				{ workspaceId: input.workspace_id },
+			)) as { markdown?: string }
+			return {
+				_meta: meta('get_integration_readme', config, input.workspace_id),
+				content: [{ type: 'text' as const, text: result.markdown ?? JSON.stringify(result) }],
+				structuredContent: result as Record<string, unknown>,
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'connect_integration',
 		{
 			description: tools.connect_integration.description,
@@ -10572,6 +10815,7 @@ export function createMcpServer(config: McpConfig) {
 					{
 						integration_id: args.integration_id,
 						level: args.level,
+						...(args.groups && Object.keys(args.groups).length > 0 ? { groups: args.groups } : {}),
 						...(args.reason ? { reason: args.reason } : {}),
 					},
 					{ workspaceId: args.workspace_id },
@@ -10601,7 +10845,7 @@ export function createMcpServer(config: McpConfig) {
 				}
 				if (status === 400) {
 					return fail(
-						'That integration cannot be asked for this way. For a saved key or login use list_keychain_credentials and request_keychain_access. A tool server that runs inside you cannot be limited to reading: ask for read_write.',
+						'That integration cannot be asked for this way. For a saved key or login use list_keychain_credentials and request_keychain_access. A tool server that runs inside you cannot be limited to reading: ask for read_write (Full access).',
 					)
 				}
 				throw err
@@ -10612,6 +10856,70 @@ export function createMcpServer(config: McpConfig) {
 					{
 						type: 'text' as const,
 						text: 'A card asking for that access is now in the chat. The user decides there. End your turn now without a closing message. If they allow it you are restarted with the new access.',
+					},
+				],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'request_integration_owner',
+		{
+			description: tools.request_integration_owner.description,
+			inputSchema: tools.request_integration_owner.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			// One card for the person who connected the integration: pick the owner agent and set
+			// each agent's access. The person saves it with their own calls; an agent can never name
+			// itself owner or widen its own access from here.
+			const sessionId = config.maskinSessionId ?? process.env.SESSION_ID
+			const toolMeta = meta(
+				'request_integration_owner',
+				config,
+				(args as { workspace_id?: string }).workspace_id,
+			)
+			const fail = (text: string) => ({
+				_meta: toolMeta,
+				isError: true,
+				content: [{ type: 'text' as const, text }],
+			})
+			if (!sessionId || !UUID_RE.test(sessionId)) {
+				return fail(
+					'There is no chat to show a card in. Say in your reply that the integration needs an owner; a person can pick one under Settings → Integrations.',
+				)
+			}
+			let posted = false
+			try {
+				const res = (await apiCall(
+					config,
+					'POST',
+					`/api/sessions/${sessionId}/integration-owner-card`,
+					{ integration_id: args.integration_id },
+					{ workspaceId: args.workspace_id },
+				)) as { posted?: boolean }
+				posted = res.posted === true
+			} catch (err) {
+				const status = parseApiErrorStatus(err)
+				if (status === 409) {
+					return fail(
+						'This session has no person in a chat to ask, so no card could be shown. Say in your reply that the integration needs an owner.',
+					)
+				}
+				if (status === 404) {
+					return fail('No connected integration with that id. Call list_integrations for the ids.')
+				}
+				throw err
+			}
+			return {
+				_meta: toolMeta,
+				content: [
+					{
+						type: 'text' as const,
+						text: posted
+							? 'A card to pick the owner and set access is now in the chat. The user decides there. End your turn now without a closing message.'
+							: 'That integration already has an owner, so no card was shown.',
 					},
 				],
 			}
@@ -10762,22 +11070,43 @@ export function createMcpServer(config: McpConfig) {
 				}
 			}
 			if (args.default_agent_access) {
-				await run(`default → ${args.default_agent_access}`, () =>
+				const groups = args.default_group_levels
+				await run(`default → ${args.default_agent_access}${groups ? ' with groups' : ''}`, () =>
 					apiCall(
 						config,
 						'PUT',
 						`/api/integrations/${args.integration_id}/default-access`,
-						{ defaultAgentAccess: args.default_agent_access },
+						{
+							defaultAgentAccess: args.default_agent_access,
+							// {} clears the saved groups (null); a map replaces them; left out keeps them.
+							...(groups
+								? { defaultGroupLevels: Object.keys(groups).length > 0 ? groups : null }
+								: {}),
+						},
 						opts,
 					),
 				)
+			} else if (args.default_group_levels) {
+				failed.push('default groups: give default_agent_access too')
 			}
 			for (const entry of args.agent_access ?? []) {
 				const path = `/api/integrations/${args.integration_id}/grants/${entry.agent_id}`
-				await run(`${entry.agent_id} → ${entry.access}`, () =>
+				const groups = entry.groups
+				await run(`${entry.agent_id} → ${entry.access}${groups ? ' with groups' : ''}`, () =>
 					entry.access === 'default'
 						? apiCall(config, 'DELETE', path, undefined, opts)
-						: apiCall(config, 'PUT', path, { access: entry.access }, opts),
+						: apiCall(
+								config,
+								'PUT',
+								path,
+								{
+									access: entry.access,
+									...(groups
+										? { groupLevels: Object.keys(groups).length > 0 ? groups : null }
+										: {}),
+								},
+								opts,
+							),
 				)
 			}
 			const text = [
@@ -11895,6 +12224,29 @@ ${claudeCredsBlock}`,
 			)
 			return {
 				_meta: meta('desktop_apply_settings', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'desktop_recreate',
+		{
+			description: tools.desktop_recreate.description,
+			inputSchema: tools.desktop_recreate.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const result = await apiCall(
+				config,
+				'POST',
+				desktopPath('/api/desktop/recreate', args.agent_id),
+				{},
+				{ workspaceId: args.workspace_id },
+			)
+			return {
+				_meta: meta('desktop_recreate', config, args.workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},

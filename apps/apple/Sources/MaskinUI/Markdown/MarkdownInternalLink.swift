@@ -92,8 +92,23 @@ public enum MarkdownStandaloneLink {
 	private static let titled = try! NSRegularExpression(pattern: #"^\[([^\]\n]+)\]\(([^)\s]+)\)$"#)
 	private static let bare = try! NSRegularExpression(pattern: #"^<?((?:https?|maskin)://[^\s<>]+)>?$"#)
 
+	/// Longest text, in UTF-8 bytes, that can still be a standalone link. A card link is an address and
+	/// a short title; anything longer is prose, and running the expressions over it on the main thread
+	/// while a view draws was freezing the app.
+	static let longestLink = 4096
+
+	/// The starts a standalone link can have: `[title](url)`, `<url>` or an address.
+	private static func canStartLink(_ text: Substring) -> Bool {
+		guard let first = text.first else { return false }
+		return first == "[" || first == "<" || text.hasPrefix("https://") || text.hasPrefix("http://")
+			|| text.hasPrefix("maskin://")
+	}
+
 	public static func match(_ text: String) -> Match? {
+		// utf8.count is constant time for a Swift string, so a long paragraph costs nothing here.
+		guard text.utf8.count <= longestLink else { return nil }
 		let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard canStartLink(trimmed[...]) else { return nil }
 		let whole = NSRange(trimmed.startIndex..., in: trimmed)
 		if let m = titled.firstMatch(in: trimmed, range: whole),
 			let titleRange = Range(m.range(at: 1), in: trimmed), let urlRange = Range(m.range(at: 2), in: trimmed),
@@ -118,6 +133,11 @@ extension MarkdownStandaloneLink {
 	/// Nil when the paragraph is anything else.
 	public static func chipMarkdown(for text: String) -> String? {
 		guard let link = match(text) else { return nil }
+		return chipMarkdown(for: text, link: link)
+	}
+
+	/// The same, for a paragraph the caller has already matched, so the expressions do not run twice.
+	public static func chipMarkdown(for text: String, link: Match) -> String {
 		if link.title != nil { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
 		let address = link.url.absoluteString
 		let destination = address.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")

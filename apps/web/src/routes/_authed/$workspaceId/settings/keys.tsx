@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import {
 	type ClaudeOAuthImportInput,
@@ -155,16 +156,19 @@ function ClaudeOAuthSection({ workspaceId }: { workspaceId: string }) {
 	// first subscription in the list, and we know why the first one stepped
 	// aside.
 	const lastSlot = connectedSlots[connectedSlots.length - 1]
-	// Nothing left to fall over to: the last subscription in a multi-slot chain
-	// is the active one and carries a failure record. The backend never stamps
-	// a lone credential (it has no chain to exhaust), so a record on a
-	// single-slot chain is stale and does not count.
+	// Nothing left to fall over to: the active slot is the last in the chain
+	// and carries a failure record. A multi-slot chain always counts. A lone
+	// credential counts too, but only while it is still failing: `valid` is the
+	// status endpoint's live refresh of the active slot, so a record left over
+	// from before a re-import (or one this credential has since recovered from)
+	// reads as stale and does not count.
+	const loneCredentialDead = connectedSlots.length === 1 && status?.valid === false
 	const chainExhausted = Boolean(
 		status?.connected &&
-			connectedSlots.length > 1 &&
 			lastSlot &&
 			status.active_slot === lastSlot.slot &&
-			lastSlot.failure_reason,
+			lastSlot.failure_reason &&
+			(connectedSlots.length > 1 || loneCredentialDead),
 	)
 	const failedOver = Boolean(
 		!chainExhausted &&
@@ -380,8 +384,9 @@ function SlotCard({
 	// A recorded failure only means "unhealthy" while something else is
 	// serving: once this subscription is the active one again, session start
 	// has either cleared the record or is about to re-probe it. The exception
-	// is the end of the chain: the last subscription stays active when it is
-	// rejected too, so its record is current, not stale.
+	// is the end of the chain: the last subscription (or a lone one that is
+	// still failing) stays active when it is rejected too, so its record is
+	// current, not stale.
 	const isUnhealthy = Boolean(info.failure_reason) && (!isActive || chainExhausted)
 	const unhealthyLine = isUnhealthy
 		? (reasonCopy?.slotLine ?? 'This subscription was rejected on its last attempt.')
@@ -895,7 +900,12 @@ interface CustomLlmConfig {
 	api_key?: string | null
 	model?: string | null
 	small_fast_model?: string | null
+	eu_only?: boolean
+	aws_region?: string | null
 }
+
+const EU_ONLY_DEFAULT_REGION = 'eu-central-1'
+const EU_PROFILE_PREFIX = 'eu.'
 
 function CustomLlmEditor({
 	workspace,
@@ -909,8 +919,13 @@ function CustomLlmEditor({
 	const settings = workspace.settings as Record<string, unknown>
 	const saved = (settings?.custom_llm as CustomLlmConfig | undefined) ?? {}
 	const keySaved = Boolean(workspace.llm_configured?.custom_llm)
+	// A workspace that already has EU-only saved always sees the toggle, flag or not.
+	const euOnlyFlag = useFeatureFlag('eu-only-model-route')
+	const showEuOnly = euOnlyFlag || Boolean(saved.eu_only)
 
 	const [enabled, setEnabled] = useState(Boolean(saved.enabled))
+	const [euOnly, setEuOnly] = useState(Boolean(saved.eu_only))
+	const [region, setRegion] = useState(saved.aws_region ?? '')
 	const [baseUrl, setBaseUrl] = useState(saved.base_url ?? '')
 	const [model, setModel] = useState(saved.model ?? '')
 	const [smallModel, setSmallModel] = useState(saved.small_fast_model ?? '')
@@ -940,6 +955,10 @@ function CustomLlmEditor({
 			model: model.trim() || null,
 			small_fast_model: smallModel.trim() || null,
 		}
+		if (showEuOnly) {
+			next.eu_only = euOnly
+			next.aws_region = region.trim() || null
+		}
 		if (keyMode === 'clear') next.api_key = null
 		else if (typedKey) next.api_key = typedKey
 		updateWorkspace.mutate(
@@ -960,10 +979,17 @@ function CustomLlmEditor({
 		keyMode === 'clear' ||
 		typedKey !== '' ||
 		model !== (saved.model ?? '') ||
-		smallModel !== (saved.small_fast_model ?? '')
+		smallModel !== (saved.small_fast_model ?? '') ||
+		euOnly !== Boolean(saved.eu_only) ||
+		region !== (saved.aws_region ?? '')
 
 	const hasKey = keyMode === 'clear' ? false : keySaved || typedKey !== ''
-	const canEnable = baseUrl.trim() && hasKey && model.trim()
+	const euOnlyReady =
+		hasKey &&
+		model.trim().startsWith(EU_PROFILE_PREFIX) &&
+		(!smallModel.trim() || smallModel.trim().startsWith(EU_PROFILE_PREFIX))
+	const canEnable = euOnly ? euOnlyReady : baseUrl.trim() && hasKey && model.trim()
+	const euOnlyOn = Boolean(saved.enabled && saved.eu_only)
 
 	return (
 		<div>
@@ -976,6 +1002,19 @@ function CustomLlmEditor({
 				Anthropic API key above. For OpenRouter, use{' '}
 				<code className="font-mono text-xs">https://openrouter.ai/api</code> (no <code>/v1</code>).
 			</p>
+
+			{euOnlyOn && (
+				<p
+					className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-[13px] text-foreground"
+					data-testid="eu-only-status"
+				>
+					EU-only model calls are on. Every agent run goes to Claude on AWS Bedrock in{' '}
+					{saved.aws_region?.trim() || EU_ONLY_DEFAULT_REGION}, and Maskin uses no other route for
+					this workspace. Chat checks, agents on the OpenAI provider, voice calls, dictation and
+					file transcription are switched off, because audio has no EU route. This covers model
+					calls only. What agent tools send out (web fetch, connected services) is not limited.
+				</p>
+			)}
 
 			<form
 				className="space-y-3"
@@ -1002,18 +1041,61 @@ function CustomLlmEditor({
 					<span className="text-sm text-foreground">{enabled ? 'Enabled' : 'Disabled'}</span>
 				</div>
 
-				<div>
-					<Label className="mb-1 text-xs text-muted-foreground">Base URL</Label>
-					<Input
-						value={baseUrl}
-						onChange={(e) => setBaseUrl(e.target.value)}
-						placeholder={canWrite ? 'https://openrouter.ai/api' : VIEWER_READ_ONLY_MESSAGE}
-						disabled={!canWrite}
-					/>
-				</div>
+				{showEuOnly && (
+					<div className="flex items-start gap-2">
+						<ViewerTooltip>
+							<Switch
+								checked={euOnly}
+								onCheckedChange={(next) => {
+									setEuOnly(next)
+									if (!next) return
+									// A key and model for another endpoint do not carry over to Bedrock.
+									if (!model.trim().startsWith(EU_PROFILE_PREFIX)) setModel('')
+									if (!smallModel.trim().startsWith(EU_PROFILE_PREFIX)) setSmallModel('')
+								}}
+								disabled={!canWrite}
+								aria-label="EU-only model calls"
+							/>
+						</ViewerTooltip>
+						<div>
+							<span className="text-sm text-foreground">EU-only model calls (AWS Bedrock)</span>
+							<p className="text-[13px] text-muted-foreground">
+								Every agent run goes to Claude on AWS Bedrock through an EU inference profile, with
+								no fallback to another route. Chat checks, agents on the OpenAI provider, voice
+								calls, dictation and file transcription are switched off: audio has no EU route.
+								Model calls only: what agent tools send out is not limited.
+							</p>
+						</div>
+					</div>
+				)}
+
+				{euOnly ? (
+					<div>
+						<Label className="mb-1 text-xs text-muted-foreground">AWS region</Label>
+						<Input
+							value={region}
+							onChange={(e) => setRegion(e.target.value)}
+							placeholder={canWrite ? EU_ONLY_DEFAULT_REGION : VIEWER_READ_ONLY_MESSAGE}
+							disabled={!canWrite}
+							aria-label="AWS region"
+						/>
+					</div>
+				) : (
+					<div>
+						<Label className="mb-1 text-xs text-muted-foreground">Base URL</Label>
+						<Input
+							value={baseUrl}
+							onChange={(e) => setBaseUrl(e.target.value)}
+							placeholder={canWrite ? 'https://openrouter.ai/api' : VIEWER_READ_ONLY_MESSAGE}
+							disabled={!canWrite}
+						/>
+					</div>
+				)}
 
 				<div>
-					<Label className="mb-1 text-xs text-muted-foreground">API Key</Label>
+					<Label className="mb-1 text-xs text-muted-foreground">
+						{euOnly ? 'AWS Bedrock token' : 'API Key'}
+					</Label>
 					{showKeyInput ? (
 						<div className="flex gap-2">
 							<div className="relative flex-1">
@@ -1021,9 +1103,11 @@ function CustomLlmEditor({
 									type={keyVisible ? 'text' : 'password'}
 									value={apiKey}
 									onChange={(e) => setApiKey(e.target.value)}
-									placeholder={canWrite ? 'sk-or-...' : VIEWER_READ_ONLY_MESSAGE}
+									placeholder={
+										canWrite ? (euOnly ? 'Bedrock API key' : 'sk-or-...') : VIEWER_READ_ONLY_MESSAGE
+									}
 									disabled={!canWrite}
-									aria-label="Custom endpoint API key"
+									aria-label={euOnly ? 'AWS Bedrock token' : 'Custom endpoint API key'}
 									autoComplete="off"
 									className="pr-9"
 								/>
@@ -1077,11 +1161,19 @@ function CustomLlmEditor({
 				</div>
 
 				<div>
-					<Label className="mb-1 text-xs text-muted-foreground">Model</Label>
+					<Label className="mb-1 text-xs text-muted-foreground">
+						{euOnly ? 'Model (EU inference profile id, starts with eu.)' : 'Model'}
+					</Label>
 					<Input
 						value={model}
 						onChange={(e) => setModel(e.target.value)}
-						placeholder={canWrite ? 'deepseek/deepseek-v4-flash' : VIEWER_READ_ONLY_MESSAGE}
+						placeholder={
+							canWrite
+								? euOnly
+									? 'eu.anthropic.claude-sonnet-4-5-20250929-v1:0'
+									: 'deepseek/deepseek-v4-flash'
+								: VIEWER_READ_ONLY_MESSAGE
+						}
 						disabled={!canWrite}
 					/>
 				</div>

@@ -1,17 +1,29 @@
 import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
-import { messages, sessionLogs, sessions } from '@maskin/db/schema'
-import { MESSAGE_MAX_LENGTH, classifyTurnLine, parseResultLine, splitLines } from '@maskin/shared'
+import { conversations, messages, sessionLogs, sessions } from '@maskin/db/schema'
+import {
+	MESSAGE_MAX_LENGTH,
+	classifyTurnLine,
+	extractAnswerSources,
+	parseResultLine,
+	splitLines,
+} from '@maskin/shared'
 import * as Sentry from '@sentry/node'
 import { and, asc, desc, eq, gt, gte, isNull, like, lte, or, sql } from 'drizzle-orm'
-import { trackTurnCheckCapHit, trackTurnSentBack } from '../lib/analytics/turn-check-events'
+import {
+	trackTurnCheckCapHit,
+	trackTurnCheckReadFailed,
+	trackTurnSentBack,
+} from '../lib/analytics/turn-check-events'
 import { markApiKeyOutOfCredit } from '../lib/api-key-credit-mark'
 import {
 	classifyBannerResult,
 	classifyClaudeAuthFailureText,
 	classifyCreditExhaustion,
+	isClaudeAuthDeathText,
 	isCreditBalanceLowText,
 } from '../lib/credit-classifier'
+import { parseEndStateCheck } from '../lib/end-state-check'
 import { LLM_ROUTE_API_KEY, LLM_ROUTE_MASKIN_PLAN } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { detectPseudoToolCalls } from '../lib/pseudo-tool-call'
@@ -20,7 +32,13 @@ import {
 	extractCloudflareRayId,
 	isProviderBlockPage,
 } from '../lib/turn-error-classifier'
-import { type WorkLeftMatch, buildSendBackNudge, detectWorkLeft } from '../lib/work-left'
+import { type WorkLeftMatch, buildNudge, detectWorkLeft } from '../lib/work-left'
+import {
+	type BlockedCause,
+	blockedLoginChatMessage,
+	isBillingBlockedText,
+	raiseBlockedLoginAlert,
+} from './blocked-login'
 import { reportChatReply } from './chat-reply-tracking'
 import { shareReplyDigest } from './chat-session-context'
 import type { StreamJsonUserMessage } from './container-manager'
@@ -170,6 +188,12 @@ const helperJobsNudge = (jobs: number): string =>
 export const TURN_SEND_BACK_KILLSWITCH_ENV_VAR = 'FEATURE_TURN_SEND_BACK'
 
 /**
+ * Switches the end-of-turn check of a registered end state (inbox count) off when set to `0`.
+ * Default on. Separate from FEATURE_TURN_SEND_BACK, which switches off the phrase check only.
+ */
+export const TURN_CHECK_STATE_KILLSWITCH_ENV_VAR = 'FEATURE_TURN_CHECK_STATE'
+
+/**
  * How many times one chat turn is sent back for ending with work the agent could still do. Two:
  * a model that can act on the correction does so on the first or second, and every send-back is a
  * full turn of tokens. After the cap the turn ends and the job carries on through its next step
@@ -260,6 +284,30 @@ const ERROR_DETAIL_MAX_LENGTH = 4000
  */
 const permanentErrorMessage = (ranTools: boolean): string =>
 	`Maskin could not run this. ${ranTools ? 'Some steps may already be done.' : 'Nothing was created.'}`
+
+/**
+ * The chat session's own Claude login is dead (expired, revoked or rejected), so every later turn
+ * on it fails the same way. Says so, and says the message was not acted on, because the generic
+ * line above gives a person nothing to go on. `resuming` is true only when a fresh session has
+ * been started for the message, so the text never promises a retry that is not happening.
+ */
+const loginLostMessage = (ranTools: boolean, resuming: boolean): string =>
+	`This chat's session lost its sign-in with Claude, so your message was not acted on${
+		ranTools ? ' (some steps may already be done)' : ''
+	}. ${
+		resuming
+			? "I'm starting a fresh session and picking your message back up."
+			: 'Send your message again and a fresh session will pick it up.'
+	}`
+
+/** True when a failed turn's text says the session's Claude login is dead. */
+const isLoginLostText = (detail: string): boolean =>
+	classifyClaudeAuthFailureText(detail) !== null ||
+	isClaudeAuthDeathText(detail) ||
+	/Not logged in|OAuth token has expired|authentication_error|Please run \/login/i.test(detail)
+
+/** One automatic restart per chat in this window, so a login that stays dead cannot loop. */
+const LOGIN_RESTART_WINDOW_MS = 10 * 60 * 1000
 
 /**
  * The workspace's active subscription has moved onto the next slot AND this
@@ -434,7 +482,17 @@ export type InteractiveTurnFinalizerOptions = {
 	 * throw; a throw is treated as false.
 	 */
 	isHandoffResult?: (sessionId: string, result: { text: string; isError: boolean }) => boolean
-	/** Test seam: replaces process.env for the end-of-turn send-back killswitch. */
+	/**
+	 * Reads the live inbox count of one Gmail account as the agent whose turn ended, through the
+	 * audited credential path. Injected so this class does not import the Gmail routes. Without
+	 * it a registered end state is never checked. Throws when the read fails.
+	 */
+	readInboxCount?: (args: {
+		workspaceId: string
+		actorId: string
+		account: string
+	}) => Promise<number>
+	/** Test seam: replaces process.env for the end-of-turn send-back killswitches. */
 	env?: NodeJS.ProcessEnv
 }
 
@@ -448,6 +506,8 @@ export class InteractiveTurnFinalizer {
 	private readonly seen = new Set<string>()
 	/** `${sessionId}:${payloadHash}` -> replays already spent on that turn. */
 	private readonly retryCounts = new Map<string, number>()
+	/** conversationId -> when its session was last restarted after a lost login. */
+	private readonly loginRestarts = new Map<string, number>()
 	/** In-flight replays, so shutdown and tests can wait for them to settle. */
 	private readonly pendingRetries = new Set<Promise<void>>()
 	/** sessionId -> the replayed turn we are waiting on a result line for. */
@@ -493,6 +553,7 @@ export class InteractiveTurnFinalizer {
 	 */
 	private readonly turnSendBacks = new Map<string, { origin: number | null; count: number }>()
 	private readonly retryTurn?: RetryTurnFn
+	private readonly readInboxCount?: InteractiveTurnFinalizerOptions['readInboxCount']
 	private readonly setModel?: InteractiveTurnFinalizerOptions['setModel']
 	private readonly fallbackModel: string | null
 	private readonly onSubscriptionLimit?: InteractiveTurnFinalizerOptions['onSubscriptionLimit']
@@ -510,6 +571,7 @@ export class InteractiveTurnFinalizer {
 		this.db = db
 		this.env = options.env ?? process.env
 		this.retryTurn = options.retryTurn
+		this.readInboxCount = options.readInboxCount
 		this.setModel = options.setModel
 		this.fallbackModel = options.fallbackModel ?? null
 		this.onSubscriptionLimit = options.onSubscriptionLimit
@@ -703,6 +765,13 @@ export class InteractiveTurnFinalizer {
 			}
 		}
 
+		// The hidden sources line is not part of what the person reads: it leaves the text here, the
+		// one place a closing answer is read before it is saved, and rides on the message as
+		// `sources`. An answer that was only that line has no text left and counts as silent.
+		const answer = extractAnswerSources(text)
+		text = answer.text
+		const sources = answer.sources
+
 		// A turn that produced no text AND whose last model call came back empty
 		// (right after a tool result, or at the very start) is not silence by
 		// choice: the human asked and got nothing. Retry it, then fall back, then
@@ -722,7 +791,11 @@ export class InteractiveTurnFinalizer {
 			logger.info(
 				`Interactive session ${sessionId} closed a turn with no postable text (log ${logId}, subtype ${result.subtype ?? 'none'}); nothing to post`,
 			)
+			// A turn that ended after a question card has no closing text, and the end state it was
+			// asked for can still be short. The state is read whatever the text says.
+			const stateLeft = await this.assessEndState(sessionId, gate, result, logId)
 			this.turnFinished(sessionId, 'done')
+			if (stateLeft) this.sendTurnBack(sessionId, gate, stateLeft.match, stateLeft.origin)
 			return
 		}
 
@@ -755,7 +828,7 @@ export class InteractiveTurnFinalizer {
 
 		// Decided before the post, because the post puts the turn in `seen`. The reply is posted
 		// either way: the human reads what the agent did, then the correction runs as the next turn.
-		const workLeft = await this.assessWorkLeft(sessionId, text, result, logId)
+		const workLeft = await this.assessWorkLeft(sessionId, gate, text, result, logId)
 
 		await this.postTurnMessage(
 			sessionId,
@@ -765,15 +838,17 @@ export class InteractiveTurnFinalizer {
 			logId,
 			text,
 			recovered ? { recovered: true } : {},
+			sources ? { sources } : {},
 		)
 
 		if (workLeft) this.sendTurnBack(sessionId, gate, workLeft.match, workLeft.origin)
 	}
 
 	/**
-	 * Does this chat reply end with work the agent could still do? Stage 1: phrases on the closing
-	 * text, plus whether the turn ran any tool. A phrase only ever flags; it is never the reason a
-	 * turn passes. Null means leave the turn alone.
+	 * Does this chat reply end with work the agent could still do? Stage 2 first: when the chat has
+	 * a registered end state, the real state decides, whatever the closing text says. Then stage 1:
+	 * phrases on the closing text, plus whether the turn ran any tool. A phrase only ever flags; it
+	 * is never the reason a turn passes. Null means leave the turn alone.
 	 *
 	 * Acts only on the newest turn that has not been posted yet, because the agent-server replays a
 	 * session's stdout when this process restarts and an old reply must not be sent back again.
@@ -781,11 +856,14 @@ export class InteractiveTurnFinalizer {
 	 */
 	private async assessWorkLeft(
 		sessionId: string,
+		gate: SessionGate,
 		text: string,
 		result: ReturnType<typeof parseResultLine> & object,
 		logId: number,
 	): Promise<{ match: WorkLeftMatch; origin: number | null } | null> {
 		try {
+			const stateLeft = await this.assessEndState(sessionId, gate, result, logId)
+			if (stateLeft) return stateLeft
 			if (this.env[TURN_SEND_BACK_KILLSWITCH_ENV_VAR] === '0') return null
 			const match = detectWorkLeft(text)
 			if (!match) {
@@ -793,20 +871,106 @@ export class InteractiveTurnFinalizer {
 				this.turnSendBacks.delete(sessionId)
 				return null
 			}
-			const dedupeKey = createHash('sha256').update(result.raw).digest('hex').slice(0, 32)
-			if (this.seen.has(dedupeKey)) return null
-			if (
-				!(await this.isNewestTurn(sessionId, logId)) ||
-				(await this.findExistingFinalOutputMessageId(sessionId, dedupeKey)) !== null
-			) {
-				return null
-			}
+			if (!(await this.isUnpostedNewestTurn(sessionId, logId, result))) return null
 			if (match.needsToolCalls && !(await this.turnRanTools(sessionId, logId, result.raw))) {
 				return null
 			}
 			return { match, origin: await this.resolveTurnMessageId(sessionId, logId) }
 		} catch (err) {
 			logger.warn(`Turn send-back check failed for session ${sessionId}: ${describeError(err)}`)
+			return null
+		}
+	}
+
+	/**
+	 * True only for the newest turn that has not been posted yet. The agent-server replays a
+	 * session's stdout when this process restarts, and an old turn must not be acted on twice.
+	 */
+	private async isUnpostedNewestTurn(
+		sessionId: string,
+		logId: number,
+		result: ReturnType<typeof parseResultLine> & object,
+	): Promise<boolean> {
+		const dedupeKey = createHash('sha256').update(result.raw).digest('hex').slice(0, 32)
+		if (this.seen.has(dedupeKey)) return false
+		return (
+			(await this.isNewestTurn(sessionId, logId)) &&
+			(await this.findExistingFinalOutputMessageId(sessionId, dedupeKey)) === null
+		)
+	}
+
+	/**
+	 * Stage 2: the chat registered an end state (inbox count for one Gmail account) and the real
+	 * state is short of it. Reads the stored check, then the live count, as the agent whose turn
+	 * ended. Above the target means the turn goes back with the count in the correction; at or
+	 * below it, the check is done and cleared so later mail cannot send an unrelated turn back.
+	 * Null in every other case: no check, switch off, no reader, a replayed turn, or a read that
+	 * failed (counted, and the turn ends as it did before). Never throws.
+	 */
+	private async assessEndState(
+		sessionId: string,
+		gate: SessionGate,
+		result: ReturnType<typeof parseResultLine> & object,
+		logId: number,
+	): Promise<{ match: WorkLeftMatch; origin: number | null } | null> {
+		try {
+			if (this.env[TURN_CHECK_STATE_KILLSWITCH_ENV_VAR] === '0') return null
+			if (!this.readInboxCount || !gate.conversationId) return null
+			const [row] = await this.db
+				.select({ check: conversations.endStateCheck })
+				.from(conversations)
+				.where(eq(conversations.id, gate.conversationId))
+				.limit(1)
+			const check = parseEndStateCheck(row?.check)
+			if (!check) return null
+			if (!(await this.isUnpostedNewestTurn(sessionId, logId, result))) return null
+
+			const props = {
+				workspaceId: gate.workspaceId,
+				agentId: gate.actorId,
+				surface: 'chat' as const,
+				stage: 'state_check' as const,
+				reason: 'end_state_unmet' as const,
+			}
+			let count: number
+			try {
+				count = await this.readInboxCount({
+					workspaceId: gate.workspaceId,
+					actorId: gate.actorId,
+					account: check.account,
+				})
+			} catch (err) {
+				logger.warn(
+					`End-state read failed for session ${sessionId}; letting the turn end: ${describeError(err)}`,
+				)
+				void trackTurnCheckReadFailed({ ...props, sendBackNumber: 0 })
+				return null
+			}
+
+			if (count <= check.target) {
+				// Only this registration is cleared: the agent may have registered a new one this turn.
+				await this.db
+					.update(conversations)
+					.set({ endStateCheck: null })
+					.where(
+						and(
+							eq(conversations.id, gate.conversationId),
+							sql`${conversations.endStateCheck}->>'registered_at' = ${check.registered_at}`,
+						),
+					)
+				this.turnSendBacks.delete(sessionId)
+				return null
+			}
+			return {
+				match: {
+					kind: 'end_state_unmet',
+					needsToolCalls: false,
+					endState: { account: check.account, count, target: check.target },
+				},
+				origin: await this.resolveTurnMessageId(sessionId, logId),
+			}
+		} catch (err) {
+			logger.warn(`End-state check failed for session ${sessionId}: ${describeError(err)}`)
 			return null
 		}
 	}
@@ -867,7 +1031,7 @@ export class InteractiveTurnFinalizer {
 			workspaceId: gate.workspaceId,
 			agentId: gate.actorId,
 			surface: 'chat' as const,
-			stage: 'phrase_check' as const,
+			stage: match.endState ? ('state_check' as const) : ('phrase_check' as const),
 			reason: match.kind,
 		}
 
@@ -891,7 +1055,7 @@ export class InteractiveTurnFinalizer {
 			try {
 				await this.retryTurn?.(sessionId, {
 					type: 'user',
-					message: { role: 'user', content: buildSendBackNudge(match.kind) },
+					message: { role: 'user', content: buildNudge(match) },
 				})
 			} catch (err) {
 				// The reply is already posted, so the human lost nothing. Refund the send-back.
@@ -1456,6 +1620,7 @@ export class InteractiveTurnFinalizer {
 		logId: number,
 		text: string,
 		extraMetadata: Record<string, unknown>,
+		messageMetadata: Record<string, unknown> = {},
 	): Promise<void> {
 		const dedupeKey = createHash('sha256').update(result.raw).digest('hex').slice(0, 32)
 		if (this.seen.has(dedupeKey)) return
@@ -1476,6 +1641,7 @@ export class InteractiveTurnFinalizer {
 			content,
 			metadata: {
 				source: 'final_output',
+				...messageMetadata,
 				final_output: {
 					dedupe_key: dedupeKey,
 					message_id: turnMessageId,
@@ -1524,6 +1690,7 @@ export class InteractiveTurnFinalizer {
 			replyThreadRootId: threadRootId,
 			originMessageId: turnMessageId,
 			source: 'final_output',
+			contentLength: content.length,
 		})
 		shareReplyDigest(this.db, {
 			conversationId,
@@ -1690,6 +1857,17 @@ export class InteractiveTurnFinalizer {
 		}
 	}
 
+	/** True once per chat per window: the caller may restart its session after a lost login. */
+	private claimLoginRestart(conversationId: string): boolean {
+		const now = Date.now()
+		for (const [id, at] of this.loginRestarts) {
+			if (now - at >= LOGIN_RESTART_WINDOW_MS) this.loginRestarts.delete(id)
+		}
+		if (this.loginRestarts.has(conversationId)) return false
+		this.loginRestarts.set(conversationId, now)
+		return true
+	}
+
 	/**
 	 * A turn that closed with `is_error: true`: replay it if that stands a
 	 * chance of working, otherwise tell the human in words.
@@ -1735,15 +1913,41 @@ export class InteractiveTurnFinalizer {
 			const ranTools = movedTo
 				? false
 				: await this.turnRanTools(sessionId, logId, result.raw).catch(() => true)
+			const loginLost = !movedTo && isLoginLostText(detail)
+			// A restart re-answers the message from the top, so only a turn that ran nothing is safe
+			// to restart, and only once per chat per window.
+			const restartable =
+				loginLost &&
+				!ranTools &&
+				!!this.onStopSession &&
+				!!this.onResumeAfterMove &&
+				this.claimLoginRestart(conversationId)
+			// Claude cannot be used for this workspace and no restart is coming: say so in words,
+			// and mark the chat so it is picked up again when Claude works (blocked-login.ts).
+			const blockedCause: BlockedCause | null =
+				movedTo || restartable
+					? null
+					: isBillingBlockedText(detail)
+						? 'billing'
+						: loginLost
+							? 'sign_in'
+							: null
 			await this.postTurnMessage(
 				sessionId,
 				gate,
 				conversationId,
 				result,
 				logId,
-				movedTo ? subscriptionMovedMessage(detail) : permanentErrorMessage(ranTools),
+				movedTo
+					? subscriptionMovedMessage(detail)
+					: blockedCause
+						? blockedLoginChatMessage(blockedCause, ranTools)
+						: loginLost
+							? loginLostMessage(ranTools, restartable)
+							: permanentErrorMessage(ranTools),
 				{
 					error_kind: 'permanent',
+					...(blockedCause ? { workspace_blocked: true, blocked_cause: blockedCause } : {}),
 					...(movedTo ? {} : { error_detail: detail.slice(0, ERROR_DETAIL_MAX_LENGTH) }),
 					// Lets the idle close tell a chat that only ever hit a dead key from one
 					// that did real work (session-manager onlyCreditErrorTurns).
@@ -1751,6 +1955,13 @@ export class InteractiveTurnFinalizer {
 					...(movedTo ? { subscription_moved_to: movedTo } : {}),
 				},
 			)
+			if (blockedCause) {
+				await raiseBlockedLoginAlert(this.db, {
+					workspaceId: gate.workspaceId,
+					cause: blockedCause,
+					sessionId,
+				})
+			}
 			// Stop the running container AFTER posting the moved-subscription
 			// notice so the human sees the reason even if the stop itself takes
 			// a moment (or fails). The current session launched with the spent
@@ -1776,22 +1987,22 @@ export class InteractiveTurnFinalizer {
 			// as long as the session lives: the CLI keeps its own copy, so a token
 			// the human refreshes afterwards is never read, and every retry replays
 			// on the dead login. Stop it so the retry spawns a fresh session, whose
-			// start path refreshes the slot. Nothing is resumed here: the token is
-			// still dead, so the human refreshes it and retries.
-			if (
-				!movedTo &&
-				this.onStopSession &&
-				classifyClaudeAuthFailureText(detail)?.reason_code === 'oauth_expired'
-			) {
+			// start path refreshes the slot. A turn that ran nothing is restarted once
+			// per chat (claimLoginRestart); if that session cannot log in either, the
+			// message above says so and the human reconnects and retries.
+			if ((loginLost || blockedCause) && this.onStopSession) {
 				try {
-					await this.onStopSession(sessionId, 'login_expired')
+					await this.onStopSession(
+						sessionId,
+						blockedCause === 'billing' ? 'billing_blocked' : 'login_expired',
+					)
 				} catch (err) {
 					logger.warn(
 						`Interactive session ${sessionId} could not be stopped after its login expired: ${describeError(err)}`,
 					)
 				}
 			}
-			if (movedTo && this.onResumeAfterMove) {
+			if ((movedTo || restartable) && this.onResumeAfterMove) {
 				try {
 					await this.onResumeAfterMove({
 						sessionId,

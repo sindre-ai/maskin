@@ -290,11 +290,6 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 	['POST', '/api/integrations/slack/mcp', 'MCP endpoint, tools post as the workspace bot'],
 	['POST', '/api/integrations/youtube/mcp', 'MCP endpoint, tools read as the workspace'],
 	[
-		'PUT',
-		'/api/send-permissions',
-		'human admin or owner only, checked in the handler (a viewer gets 403)',
-	],
-	[
 		'POST',
 		'/api/integrations/:provider/gateway',
 		'MCP gateway, forwards tool calls with the provider token',
@@ -327,6 +322,16 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 		'MCP endpoint, tools act as the identity',
 	],
 	['POST', '/api/admin/linkedin-unipile/refresh-identities', 'refreshes stored credentials'],
+	[
+		'POST',
+		'/api/rehearsal/switch',
+		'person-only switch, owner or admin, gated in the handler; an agent or viewer is refused',
+	],
+	[
+		'POST',
+		'/api/rehearsal/verdict',
+		'person-only verdict, owner or admin, gated in the handler; an agent or viewer is refused',
+	],
 ]
 
 export interface WriteRoute {

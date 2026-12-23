@@ -15,6 +15,10 @@ export const OWN_APP_PROVIDERS = [
 	'squarespace',
 	'xero',
 	'wordpress',
+	// Both sign in through a Maskin-owned app at the vendor (MICROSOFT_CLIENT_ID for
+	// the Azure DevOps MCP, ZOOM_CLIENT_ID for Zoom's own MCP server).
+	'azure-devops',
+	'zoom',
 ] as const
 
 /** True when the server has a non-blank value for the vendor's app id. */

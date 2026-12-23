@@ -1,9 +1,16 @@
 import type {
 	AgentState,
+	DesignMark,
 	WebhookConfig as ExtensionWebhookConfig,
 	FileAnnotation,
+	FileCommentAttachmentsInput,
+	HeldSendCancelReason,
+	HeldSendStatus,
+	MandateAudience,
+	MandateInitiator,
+	MandateSource,
+	MandateTier,
 	McpConfig,
-	SendPermissionMode,
 	SessionResult,
 	ToolGrants,
 } from '@maskin/shared'
@@ -483,15 +490,25 @@ export type IntegrationSource = 'admin_ui' | 'chat_capture' | 'oauth_callback' |
 
 /**
  * What an agent may do with an integration. 'none' is an explicit no that beats a read default.
- * Keychain credentials only ever use 'read_write' (on/off): no row is off.
+ * 'draft' prepares something a person checks and never sends, books or deletes. 'read_write' is
+ * shown as Full. Keychain credentials only ever use 'read_write' (on/off): no row is off.
  */
-export type AgentGrantAccess = 'none' | 'read' | 'read_write'
+export type AgentGrantAccess = 'none' | 'read' | 'draft' | 'read_write'
 
 /**
  * What an agent with no grant row gets. 'none' for Keychain credentials, 'read' for everything
  * else unless a person picked 'read_write' (every agent may write) or 'none'.
  */
-export type IntegrationDefaultAccess = 'read' | 'read_write' | 'none'
+export type IntegrationDefaultAccess = 'read' | 'draft' | 'read_write' | 'none'
+
+/**
+ * The level of one named group of actions (LinkedIn posts, Slack deletes) inside an agent's row.
+ * Never 'none': the integration level switches everything off, a group only sets its own tools.
+ */
+export type AgentGroupLevel = 'read' | 'draft' | 'read_write'
+
+/** Group key (from the code map in apps/dev/src/lib/integrations/tool-groups.ts) to its level. */
+export type GroupLevels = Record<string, AgentGroupLevel>
 
 export const integrations = pgTable(
 	'integrations',
@@ -527,12 +544,20 @@ export const integrations = pgTable(
 			.default('registered'),
 		// Required (CHECK) when providerMode != 'registered'; NULL for registered providers.
 		displayName: text('display_name'),
-		// What an agent with no agent_grants row may do: 'read' (default), 'read_write' or 'none'.
+		// What an agent with no agent_grants row may do: 'read' (default), 'draft', 'read_write' or 'none'.
 		// Keychain credentials are always 'none': explicit grant only. See agent_grants.
 		defaultAgentAccess: text('default_agent_access')
 			.$type<IntegrationDefaultAccess>()
 			.notNull()
 			.default('read'),
+		// The one agent that owns this integration: checks it, reports on it. NULL until a person
+		// picks one on the owner card. Cleared if the agent is deleted (ON DELETE SET NULL).
+		ownerActorId: uuid('owner_actor_id').references((): AnyPgColumn => actors.id, {
+			onDelete: 'set null',
+		}),
+		// Group levels for agents with no agent_grants row (see agent_grants.group_levels). NULL: no
+		// group is set, every group follows the level.
+		defaultGroupLevels: jsonb('default_group_levels').$type<GroupLevels>(),
 		// Master-key-wrapped per-credential DEK. NULL = legacy row, decrypted under
 		// INTEGRATION_ENCRYPTION_KEY and upgraded to envelope on its next write.
 		dekCiphertext: text('dek_ciphertext'),
@@ -568,7 +593,7 @@ export const integrations = pgTable(
 		),
 		check(
 			'integrations_default_agent_access_enum',
-			sql`${t.defaultAgentAccess} IN ('read', 'read_write', 'none')`,
+			sql`${t.defaultAgentAccess} IN ('read', 'draft', 'read_write', 'none')`,
 		),
 		check(
 			'integrations_source_enum',
@@ -604,6 +629,10 @@ export const agentGrants = pgTable(
 			.references(() => actors.id, { onDelete: 'cascade' })
 			.notNull(),
 		access: text('access').$type<AgentGrantAccess>().notNull(),
+		// Optional level per named action group, on providers that have groups (LinkedIn, Gmail,
+		// Slack, Resend). A group not listed follows `access`. NULL: none is set. Unknown keys are
+		// ignored when read; apps/dev/src/lib/integrations/tool-groups.ts holds the groups.
+		groupLevels: jsonb('group_levels').$type<GroupLevels>(),
 		createdBy: uuid('created_by').references(() => actors.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -611,46 +640,156 @@ export const agentGrants = pgTable(
 	(t) => [
 		unique('agent_grants_integration_actor_uniq').on(t.integrationId, t.actorId),
 		index('agent_grants_ws_actor_idx').on(t.workspaceId, t.actorId),
-		check('agent_grants_access_enum', sql`${t.access} IN ('none', 'read', 'read_write')`),
+		check('agent_grants_access_enum', sql`${t.access} IN ('none', 'read', 'draft', 'read_write')`),
 	],
 )
 export type AgentGrant = typeof agentGrants.$inferSelect
 
 /**
- * How an agent's sends of one draft kind are treated: always_allow, ask_first or deny. A row
- * with a null agent_id is the workspace default for that kind; a row with an agent is that
- * agent's own setting and beats the default. No row at all falls back to the starting table in
- * packages/shared/src/send-permissions.ts. Only a human admin or owner writes it. Read at send
- * time by apps/dev/src/lib/send-permissions.ts.
+/**
+ * The mandate rules: exceptions to the ladder (Read, Ask, Check then do, Do and tell) that the
+ * group level of a tool already gives. A row can only tighten a group level, except that a Check
+ * then do row on a Draft group is the owner's standing approval. A null agent_id is the whole
+ * workspace, a null audience or initiator matches any. Only an owner or admin writes a row; an
+ * agent gets a refusal. The system may lower a row, never raise one, and writes source 'system'
+ * with its cause. Read on every call, never cached, by apps/dev/src/lib/mandates/rows.ts.
  */
-export const sendPermissions = pgTable(
-	'send_permissions',
+export const mandates = pgTable(
+	'mandates',
 	{
 		id: uuid('id').defaultRandom().primaryKey(),
 		workspaceId: uuid('workspace_id')
 			.references(() => workspaces.id, { onDelete: 'cascade' })
 			.notNull(),
-		// Null is the workspace default.
+		// Null is every agent in the workspace.
 		agentId: uuid('agent_id').references(() => actors.id, { onDelete: 'cascade' }),
 		kind: text('kind').notNull(),
-		mode: text('mode').$type<SendPermissionMode>().notNull(),
-		updatedBy: uuid('updated_by').references(() => actors.id, { onDelete: 'set null' }),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		// Null is every audience.
+		audience: text('audience').$type<MandateAudience>(),
+		// Null is whoever started the run. A named initiator makes the row apply to that one only.
+		initiator: text('initiator').$type<MandateInitiator>(),
+		tier: text('tier').$type<MandateTier>().notNull(),
+		maxAmount: numeric('max_amount'),
+		maxPerDay: integer('max_per_day'),
+		source: text('source').$type<MandateSource>().notNull(),
+		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
+		// Why the system lowered a row, when it did.
+		cause: text('cause'),
+		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [
-		// One setting per agent and kind, and one workspace default per kind. Two indexes
-		// because a null agent_id would never collide in a single unique constraint.
-		uniqueIndex('send_permissions_agent_kind_uniq')
-			.on(t.workspaceId, t.agentId, t.kind)
-			.where(sql`agent_id IS NOT NULL`),
-		uniqueIndex('send_permissions_default_kind_uniq')
-			.on(t.workspaceId, t.kind)
-			.where(sql`agent_id IS NULL`),
-		check('send_permissions_mode_enum', sql`${t.mode} IN ('always_allow', 'ask_first', 'deny')`),
+		uniqueIndex('mandates_scope_uniq').on(
+			t.workspaceId,
+			sql`coalesce(${t.agentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+			t.kind,
+			sql`coalesce(${t.audience}, '')`,
+			sql`coalesce(${t.initiator}, '')`,
+		),
+		index('mandates_workspace_kind_idx').on(t.workspaceId, t.kind),
+		check('mandates_tier_enum', sql`${t.tier} IN ('ask', 'check_then_do', 'do_and_tell')`),
+		check('mandates_source_enum', sql`${t.source} IN ('starting', 'person', 'earned', 'system')`),
+		check(
+			'mandates_audience_enum',
+			sql`${t.audience} IS NULL OR ${t.audience} IN ('internal', 'existing_thread', 'warm_contact', 'first_contact', 'public')`,
+		),
+		check(
+			'mandates_initiator_enum',
+			sql`${t.initiator} IS NULL OR ${t.initiator} IN ('person', 'routine', 'agent', 'unknown')`,
+		),
 	],
 )
-export type SendPermission = typeof sendPermissions.$inferSelect
+export type Mandate = typeof mandates.$inferSelect
+
+/**
+ * One allowed send that waits for its release time (the undo window). The sweep releases due
+ * rows with the database clock; a cancel moves the same status column, so only one of them wins.
+ * The row remembers the mandate row the action came from and the drop a cancel made to it (once
+ * per action), so a Put back can restore the tier. See apps/dev/src/lib/held-sends.
+ */
+export const heldSends = pgTable(
+	'held_sends',
+	{
+		// The action id: a later bounce or complaint on the same action points at this row.
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		agentId: uuid('agent_id')
+			.references(() => actors.id, { onDelete: 'cascade' })
+			.notNull(),
+		kind: text('kind').notNull(),
+		objectId: uuid('object_id').notNull(),
+		objectType: text('object_type').notNull(),
+		contentHash: text('content_hash').notNull(),
+		authorActorId: uuid('author_actor_id').references(() => actors.id, { onDelete: 'set null' }),
+		sessionId: uuid('session_id'),
+		// The row that allowed the send, at the time it was held. No foreign key: the row may go.
+		mandateId: uuid('mandate_id'),
+		tier: text('tier').$type<'check_then_do' | 'do_and_tell'>().notNull(),
+		audience: text('audience').$type<MandateAudience>(),
+		initiator: text('initiator').$type<MandateInitiator>(),
+		// The integration (and, for a fan-out provider, the identity) that will send: a held send
+		// must go out through the same account the agent called from. No foreign key: it may go.
+		integrationId: uuid('integration_id'),
+		identitySlug: text('identity_slug'),
+		// The destination the tool call named rather than the draft: a Slack reply's parent message
+		// ts, so a held reply lands in its thread instead of at the channel root.
+		target: text('target'),
+		status: text('status').$type<HeldSendStatus>().notNull().default('held'),
+		windowSeconds: integer('window_seconds').notNull(),
+		releaseAt: timestamp('release_at', { withTimezone: true }).notNull(),
+		claimedAt: timestamp('claimed_at', { withTimezone: true }),
+		settledAt: timestamp('settled_at', { withTimezone: true }),
+		// Why a due send went back to Ask instead of out (see HELD_SEND_ASK_CAUSES).
+		askCause: text('ask_cause'),
+		cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+		cancelledBy: uuid('cancelled_by').references(() => actors.id, { onDelete: 'set null' }),
+		cancelReason: text('cancel_reason').$type<HeldSendCancelReason>(),
+		// The one drop of the mandate row for this action, and what it changed, for Put back.
+		droppedAt: timestamp('dropped_at', { withTimezone: true }),
+		droppedCause: text('dropped_cause'),
+		droppedFromTier: text('dropped_from_tier').$type<MandateTier>(),
+		droppedToTier: text('dropped_to_tier').$type<MandateTier>(),
+		droppedPrevSource: text('dropped_prev_source').$type<MandateSource>(),
+		droppedPrevSetBy: uuid('dropped_prev_set_by'),
+		putBackAt: timestamp('put_back_at', { withTimezone: true }),
+		putBackBy: uuid('put_back_by').references(() => actors.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		index('held_sends_due_idx').on(t.releaseAt).where(sql`${t.status} = 'held'`),
+		index('held_sends_claimed_idx').on(t.claimedAt).where(sql`${t.status} = 'claimed'`),
+		index('held_sends_workspace_object_idx').on(t.workspaceId, t.objectId, t.createdAt),
+		// One live hold per send, not per draft text: the kind, the agent and the account that will
+		// send are part of the key, so a Slack edit is never folded into the post's hold and a
+		// Resend send is never folded into the Gmail one. The target is too, because two posts of
+		// the same text into two threads are two sends. Nulls are folded to one value each (the
+		// zero uuid, the empty string) so a retry with the same nulls still matches its own row;
+		// Postgres treats nulls as distinct in a unique index, which would let every retry insert.
+		uniqueIndex('held_sends_live_uniq')
+			.on(
+				t.workspaceId,
+				t.objectId,
+				t.contentHash,
+				t.kind,
+				t.agentId,
+				sql`coalesce(${t.integrationId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+				sql`coalesce(${t.identitySlug}, '')`,
+				sql`coalesce(${t.target}, '')`,
+			)
+			.where(sql`${t.status} IN ('held', 'claimed')`),
+		check(
+			'held_sends_status_enum',
+			sql`${t.status} IN ('held', 'claimed', 'released', 'cancelled', 'asked', 'failed')`,
+		),
+		check('held_sends_tier_enum', sql`${t.tier} IN ('check_then_do', 'do_and_tell')`),
+		check(
+			'held_sends_cancel_reason_enum',
+			sql`${t.cancelReason} IS NULL OR ${t.cancelReason} IN ('wrong', 'changed_mind')`,
+		),
+	],
+)
+export type HeldSend = typeof heldSends.$inferSelect
 
 /**
  * Access to a saved credential for one conversation ("Allow in this chat"). Reaches only
@@ -873,6 +1012,10 @@ export const sessions = pgTable(
 		// Set by the log retention sweep once it has deleted this session's logs past the
 		// retention cutoff (or found none), so the sweep never reads the session again.
 		logsPrunedAt: timestamp('logs_pruned_at', { withTimezone: true }),
+		// Set by the YouTube retention sweep once it has checked this interactive session
+		// for youtube__ log lines past the cutoff (and deleted them, or found none), so the
+		// sweep never reads the session again. Migration 0199.
+		youtubeLogsPrunedAt: timestamp('youtube_logs_pruned_at', { withTimezone: true }),
 		timeoutAt: timestamp('timeout_at', { withTimezone: true }),
 		totalCostUsd: numeric('total_cost_usd', { precision: 12, scale: 6 }),
 		// OpenRouter model id that actually ran this session (e.g.
@@ -1011,6 +1154,15 @@ export const sessions = pgTable(
 			.on(t.completedAt)
 			.where(
 				sql`${t.interactive} = false AND ${t.completedAt} IS NOT NULL AND ${t.logsPrunedAt} IS NULL`,
+			),
+		// The YouTube sweep's work list: interactive sessions whose logs the sweep has not
+		// checked yet, oldest first. The general prune exempts interactive sessions, so
+		// they are the only ones that can still hold logs past the cutoff. Built
+		// CONCURRENTLY in migration 0200.
+		index('sessions_youtube_logs_unpruned_idx')
+			.on(t.completedAt)
+			.where(
+				sql`${t.interactive} = true AND ${t.completedAt} IS NOT NULL AND ${t.youtubeLogsPrunedAt} IS NULL`,
 			),
 		// Reaper's live-session scan (Commit 6): only the states the reaper
 		// cares about, so the index carries a tiny slice of the table.
@@ -1577,19 +1729,35 @@ export const conversations = pgTable(
 		// written only through PATCH /api/conversations/:id (strict) and read through
 		// normalizeTags. Same shape as a flow's metadata.tags and an agent's metadata.tags.
 		tags: jsonb('tags').notNull().default(sql`'[]'::jsonb`),
+		// The one message pinned at the top of the chat, shared by everyone in it. Null when
+		// nothing is pinned. A message deleted or removed with the chat clears it. See migration 0180.
+		pinnedMessageId: bigint('pinned_message_id', { mode: 'number' }).references(
+			(): AnyPgColumn => messages.id,
+			{ onDelete: 'set null' },
+		),
+		// Soft delete: set when a person deletes the chat for everyone. The row and its messages stay
+		// so an admin can restore it for 30 days; every read and the two unique indexes below skip a
+		// deleted chat, so it never blocks a new DM or subject chat. See migration 0180.
+		deletedAt: timestamp('deleted_at', { withTimezone: true }),
+		deletedBy: uuid('deleted_by').references(() => actors.id, { onDelete: 'set null' }),
+		// The one end state a person asked this chat for (Gmail inbox count for one account), set by
+		// the agent at the start of a turn and read by the end-of-turn check. Null when none. The
+		// shape is EndStateCheck in lib/end-state-check.ts. See migration 0201.
+		endStateCheck: jsonb('end_state_check'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [
 		index('conversations_ws_last_message_at_idx').on(t.workspaceId, t.lastMessageAt),
-		// One DM per pair of actors in a workspace.
+		// One DM per pair of actors in a workspace (a deleted chat does not count).
 		uniqueIndex('conversations_direct_pair_uniq')
 			.on(t.workspaceId, t.directPairKey)
-			.where(sql`${t.directPairKey} IS NOT NULL`),
-		// One group chat per subject: asking for it again finds the existing one.
+			.where(sql`${t.directPairKey} IS NOT NULL AND ${t.deletedAt} IS NULL`),
+		// One group chat per subject: asking for it again finds the existing one (a deleted chat
+		// does not count).
 		uniqueIndex('conversations_subject_uniq')
 			.on(t.workspaceId, t.subjectType, t.subjectId)
-			.where(sql`${t.subjectId} IS NOT NULL`),
+			.where(sql`${t.subjectId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
 		check(
 			'conversations_subject_check',
 			sql`(${t.subjectType} IS NULL AND ${t.subjectId} IS NULL) OR (${t.subjectType} IN ('object', 'loop') AND ${t.subjectId} IS NOT NULL)`,
@@ -1631,6 +1799,9 @@ export const conversationParticipants = pgTable(
 		// so a new message brings it back without writing to anyone's row. Set from the database
 		// clock so it compares with last_message_at on the same clock. See migration 0165.
 		laterAt: timestamp('later_at', { withTimezone: true }),
+		// When this person muted the chat; null when they have not. Their own mark on their own row,
+		// never visible to others, and nothing ends it but them. See migration 0180.
+		mutedAt: timestamp('muted_at', { withTimezone: true }),
 		// High-water mark into messages.id (bigserial, monotonic).
 		lastReadMessageId: bigint('last_read_message_id', { mode: 'number' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2191,6 +2362,12 @@ export const notifications = pgTable(
 		index('notifications_object_id_idx')
 			.on(t.objectId)
 			.where(sql`${t.objectId} IS NOT NULL`),
+		// GET /api/for-you: one person's live For You cards. Built CONCURRENTLY in migration 0187.
+		index('notifications_for_you_idx')
+			.on(t.targetActorId, t.workspaceId)
+			.where(
+				sql`${t.type} = 'needs_input' AND ${t.status} IN ('pending', 'seen') AND (${t.metadata} ->> 'kind') = 'for_you'`,
+			),
 	],
 )
 
@@ -3168,6 +3345,13 @@ export const fileComments = pgTable(
 		// Text comments: the quoted passage plus a little context each side, so
 		// the editor can find it again by matching. Null for pin comments.
 		textAnchor: jsonb('text_anchor').$type<{ quote: string; prefix: string; suffix: string }>(),
+		// Design mode: a comment on a whole element. Page of the mockup, element text, bounds
+		// and kind (shape: designMarkSchema in packages/shared). Null for pins and old rows.
+		designMark: jsonb('design_mark').$type<DesignMark>(),
+		// Files and items the reviewer attached to the comment: ids only (shape:
+		// fileCommentAttachmentsInputSchema in packages/shared). Names and titles are read from the
+		// workspace when the comment is read. Null when none.
+		attachments: jsonb('attachments').$type<FileCommentAttachmentsInput>(),
 		authorId: uuid('author_id')
 			.notNull()
 			.references(() => actors.id),
@@ -3936,6 +4120,45 @@ export const searchOpens = pgTable(
 	(t) => [primaryKey({ columns: [t.workspaceId, t.actorId, t.entityId] })],
 )
 
+// ── Support chats ──────────────────────────────────────────────────────────
+
+// One row per customer workspace: the customer's copy of the support chat, our copy of it, and the
+// one hidden relay actor each workspace uses to author the other side's text. Found by this row
+// only, never by an id a caller passes in. A relay actor is a human-type actor whose
+// metadata.support_relay.workspace_id names its workspace (unique), with no email, key or
+// membership row. See 0181_support_relay.sql and services/support-relay.ts.
+export const supportRelayPairs = pgTable(
+	'support_relay_pairs',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		customerWorkspaceId: uuid('customer_workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		internalWorkspaceId: uuid('internal_workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		customerConversationId: uuid('customer_conversation_id')
+			.references(() => conversations.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		internalConversationId: uuid('internal_conversation_id')
+			.references(() => conversations.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		customerRelayActorId: uuid('customer_relay_actor_id')
+			.references(() => actors.id)
+			.notNull(),
+		internalRelayActorId: uuid('internal_relay_actor_id')
+			.references(() => actors.id)
+			.notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index('support_relay_pairs_internal_ws_idx').on(t.internalWorkspaceId)],
+)
+
+export type SupportRelayPair = typeof supportRelayPairs.$inferSelect
+
 // ── YouTube approval gate ──────────────────────────────────────────────────
 
 // One write an agent wants to make on YouTube, held until a person approves it. A tool call only
@@ -4099,6 +4322,118 @@ export const trash = pgTable(
 		check(
 			'trash_kind_check',
 			sql`${t.kind} IN ('object','file','trigger','relationship','workspace_skill')`,
+		),
+	],
+)
+
+// ── Check before release ───────────────────────────────────────────────────
+//
+// check_results: what a checker found when it read the exact text of a draft. The send gate
+// reads this table and nothing else about checks. One row per submit_check_result call. A row
+// counts only for the content hash it was written for, only when the checker is not the
+// draft's author, and only when its verdict is pass (a fail, an unknown or no row at all means
+// Ask). The verdict is worked out by the server from the check lines, never taken from the
+// caller. Added in migration 0183.
+export const checkResults = pgTable(
+	'check_results',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		objectId: uuid('object_id').notNull(),
+		/** The preview content hash the checker read. A changed draft has another hash. */
+		contentHash: text('content_hash').notNull(),
+		kind: text('kind').notNull(),
+		checkerActorId: uuid('checker_actor_id')
+			.notNull()
+			.references(() => actors.id),
+		/** The draft's author when the check ran, so a later reader can see the two differed. */
+		authorActorId: uuid('author_actor_id').references(() => actors.id),
+		/** pass | fail | unknown, derived from `checks`. */
+		verdict: text('verdict').notNull(),
+		/** One line per check: { id, source, result, evidence }. Counts and ids, no message text. */
+		checks: jsonb('checks').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		index('check_results_object_idx').on(t.workspaceId, t.objectId, t.createdAt),
+		check('check_results_verdict_check', sql`${t.verdict} IN ('pass','fail','unknown')`),
+	],
+)
+
+// check_eval_cases: one case per past or live person verdict on a draft, with what the
+// checker would have said. The replay set and the shadow check share this one shape. The send
+// gate never reads it: a verdict stored here releases nothing. `source` says where the case
+// came from: ask_card (a person answered an Ask live, the shadow check), past_draft (built from
+// the event log), rehearsal (a captured write, judged by the owner) or cancel. Only the
+// person's verdict is truth.
+//
+// A case is keyed by exactly one of two keys: `object_id` for a draft (the draft, shadow and
+// cancel cases), or `decision_event_id` for a rehearsal case, which has no draft object because
+// nothing was sent. A rehearsal case starts `pending` until the owner gives it a verdict.
+// Added in migration 0183; decision key, tool, flow and pending added in 0187.
+export const checkEvalCases = pgTable(
+	'check_eval_cases',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		kind: text('kind').notNull(),
+		/** The draft the case is about. Null for a rehearsal case, which has no draft. */
+		objectId: uuid('object_id'),
+		/** The gate decision a rehearsal case belongs to. Null for every other source. */
+		decisionEventId: bigint('decision_event_id', { mode: 'number' }),
+		/** The flow whose rehearsal switch captured the write. Null outside rehearsal. */
+		flowId: uuid('flow_id'),
+		source: text('source').notNull(),
+		/** For a tool call: the provider's tool name, so the kind is never guessed from the text. */
+		tool: text('tool'),
+		/** What the agent proposed: the draft text, or the exact output of a rehearsed call. */
+		proposedText: text('proposed_text'),
+		/** What the person ended with: the edit, or the proposal when approved as is. Null when rejected. */
+		finalText: text('final_text'),
+		/** as_is | edited | rejected | pending */
+		personVerdict: text('person_verdict').notNull(),
+		/** For an edit: whether it changed the meaning, not only the wording. Null when unjudged. */
+		meaningChanged: boolean('meaning_changed'),
+		/** pass | fail | unknown, or null while the checker has not looked at the case. */
+		checkerVerdict: text('checker_verdict'),
+		checks: jsonb('checks'),
+		/** Why the checker verdict is unknown, when it is (daily cap, no checker found). */
+		unknownReason: text('unknown_reason'),
+		answeredBy: uuid('answered_by').references(() => actors.id),
+		/** For a cancelled send: wrong or changed_mind. For a rejected rehearsal: the reason. */
+		cancelReason: text('cancel_reason'),
+		/** When the checker's verdict was stored. The daily cap counts these, not creation. */
+		judgedAt: timestamp('judged_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		// One case per draft, whatever its source: a live answer and the backfill must not count twice.
+		// Postgres keeps nulls distinct, so the rehearsal rows (object_id null) never collide here.
+		uniqueIndex('check_eval_cases_object_idx').on(t.workspaceId, t.objectId),
+		uniqueIndex('check_eval_cases_decision_idx')
+			.on(t.workspaceId, t.decisionEventId)
+			.where(sql`${t.decisionEventId} IS NOT NULL`),
+		index('check_eval_cases_kind_idx').on(t.workspaceId, t.kind, t.createdAt),
+		index('check_eval_cases_flow_idx').on(t.workspaceId, t.flowId, t.kind),
+		check(
+			'check_eval_cases_source_check',
+			sql`${t.source} IN ('ask_card','past_draft','rehearsal','cancel')`,
+		),
+		check(
+			'check_eval_cases_person_verdict_check',
+			sql`${t.personVerdict} IN ('as_is','edited','rejected','pending')`,
+		),
+		check(
+			'check_eval_cases_checker_verdict_check',
+			sql`${t.checkerVerdict} IS NULL OR ${t.checkerVerdict} IN ('pass','fail','unknown')`,
+		),
+		check(
+			'check_eval_cases_one_key_check',
+			sql`(${t.objectId} IS NOT NULL) <> (${t.decisionEventId} IS NOT NULL)`,
 		),
 	],
 )

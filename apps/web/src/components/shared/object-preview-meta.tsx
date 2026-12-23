@@ -4,6 +4,15 @@ import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 
 interface ObjectPreviewMetaProps {
 	preview: ObjectPreview
+	/** Draws a detail row under another name (the draft card says To for a Slack channel). */
+	relabel?: Record<string, string>
+	/** Rows the card knows and the preview does not (who a Slack message is sent as). */
+	extraRows?: ReadonlyArray<{ label: string; value: string }>
+	/**
+	 * The draft has nobody to go to and the card says so itself: the To row reads No recipient and
+	 * the Missing line leaves out To and Channel, so it is not told twice.
+	 */
+	noRecipient?: boolean
 }
 
 /**
@@ -13,7 +22,12 @@ interface ObjectPreviewMetaProps {
  * Recipients show their name first and the address beside it, never one without the other
  * when both are known.
  */
-export function ObjectPreviewMeta({ preview }: ObjectPreviewMetaProps) {
+export function ObjectPreviewMeta({
+	preview,
+	relabel,
+	extraRows,
+	noRecipient = false,
+}: ObjectPreviewMetaProps) {
 	const to = preview.recipients.filter((r) => r.role === 'to')
 	const cc = preview.recipients.filter((r) => r.role === 'cc')
 	// `address` rows break only at an address's own separators, never mid-word.
@@ -22,11 +36,24 @@ export function ObjectPreviewMeta({ preview }: ObjectPreviewMetaProps) {
 		rows.push({ label: 'To', value: to.map(formatRecipient).join(', '), address: true })
 	if (cc.length > 0)
 		rows.push({ label: 'Cc', value: cc.map(formatRecipient).join(', '), address: true })
+	// Who it is sent from reads before the subject, as in a mail client.
+	const details = preview.details ?? []
+	for (const detail of details) if (detail.label === 'From') rows.push(detail)
 	if (preview.subject) rows.push({ label: 'Subject', value: preview.subject })
 	// Where else it goes or when: the account a post is published as, a Slack channel.
-	for (const detail of preview.details ?? []) rows.push(detail)
+	for (const detail of details) {
+		if (detail.label !== 'From')
+			rows.push({ ...detail, label: relabel?.[detail.label] ?? detail.label })
+	}
+	for (const row of extraRows ?? []) rows.push(row)
+	if (noRecipient && !rows.some((row) => row.label === 'To')) {
+		rows.unshift({ label: 'To', value: 'No recipient' })
+	}
+	const missing = noRecipient
+		? preview.missing.filter((m) => !/^(to|channel)$/i.test(m))
+		: preview.missing
 	const problems = [
-		...(preview.missing.length > 0 ? [`Missing: ${preview.missing.join(', ')}`] : []),
+		...(missing.length > 0 ? [`Missing: ${missing.join(', ')}`] : []),
 		...preview.warnings,
 	]
 	if (rows.length === 0 && problems.length === 0 && !preview.context) return null
@@ -54,9 +81,9 @@ export function ObjectPreviewMeta({ preview }: ObjectPreviewMetaProps) {
 				</dl>
 			) : null}
 			{problems.map((problem) => (
-				<p key={problem} role="alert" className="text-[12.5px] text-warning">
+				<div key={problem} role="alert" className="text-[12.5px] text-warning">
 					{problem}
-				</p>
+				</div>
 			))}
 		</div>
 	)

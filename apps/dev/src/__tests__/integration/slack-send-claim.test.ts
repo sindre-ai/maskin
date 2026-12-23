@@ -1,11 +1,16 @@
-import { events, objects } from '@maskin/db/schema'
+import { events, integrations, objects, workspaceMembers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp-server'
-import { SLACK_SEND_RELEASED } from '../../lib/integrations/providers/slack/send-claim'
-import { recordObjectApproval } from '../../lib/object-delivery'
+import {
+	SLACK_SEND_RELEASED,
+	SLACK_SEND_UNKNOWN,
+	claimSlackSend,
+	slackClaimKey,
+} from '../../lib/integrations/providers/slack/send-claim'
+import { AUTO_SENT_ACTION, recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { insertObject, insertSendMode, insertWorkspace } from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 vi.mock('../../lib/analytics/posthog', () => ({
@@ -40,10 +45,33 @@ afterEach(() => {
 
 type Result = { isError?: boolean; content: Array<{ text: string }> }
 
+/** The level the agent has on Slack: Full posts as given, Draft posts only a draft a person approved. */
 async function setup(mode: 'always_allow' | 'ask_first' = 'ask_first') {
+	// The person approves and owns the draft; the agent sends it.
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
-	await insertSendMode(db, { workspaceId: ws.id, agentId: actorId, kind: 'slack_message', mode })
+	const agent = await insertActor(db, { type: 'agent' })
+	await db
+		.insert(workspaceMembers)
+		.values({ workspaceId: ws.id, actorId: agent.id, role: 'member' })
+	const [integration] = await db
+		.insert(integrations)
+		.values({
+			workspaceId: ws.id,
+			provider: 'slack',
+			status: 'active',
+			externalId: 'T0123',
+			credentials: 'unused',
+			createdBy: actorId,
+		})
+		.returning()
+	if (!integration) throw new Error('slack integration was not inserted')
+	await insertAgentGrant(db, {
+		workspaceId: ws.id,
+		integrationId: integration.id,
+		actorId: agent.id,
+		access: mode === 'always_allow' ? 'read_write' : 'draft',
+	})
 	const object = await insertObject(db, ws.id, actorId, {
 		type: 'task',
 		content: 'Release 4.2 is out.',
@@ -51,10 +79,10 @@ async function setup(mode: 'always_allow' | 'ask_first' = 'ask_first') {
 	})
 	const server = createSlackMcpServer({
 		botToken: 'xoxb-test-token',
-		integrationId: 'int-1',
+		integrationId: integration.id,
 		agentLabel: 'Test agent · in test-workspace',
 		workspaceId: ws.id,
-		actorId,
+		actorId: agent.id,
 		db,
 	})
 	const tools = (
@@ -93,7 +121,7 @@ async function setup(mode: 'always_allow' | 'ask_first' = 'ask_first') {
 					eq(events.action, action),
 				),
 			)
-	return { actorId, ws, object, call, approve, claimEvents }
+	return { actorId, agentId: agent.id, ws, object, call, approve, claimEvents }
 }
 
 describe('slack_send_message once-only claim', () => {
@@ -117,6 +145,37 @@ describe('slack_send_message once-only claim', () => {
 		)
 
 		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('records one auto-sent audit row for many overlapping calls on always allow', async () => {
+		const { call, object, claimEvents } = await setup('always_allow')
+
+		await Promise.all(
+			Array.from({ length: 6 }, () => call('slack_send_message', { object_id: object.id })),
+		)
+
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		expect(await claimEvents(AUTO_SENT_ACTION)).toHaveLength(1)
+	})
+
+	it('writes no auto-sent audit row when another call already holds the claim', async () => {
+		const { call, agentId, object, claimEvents } = await setup('always_allow')
+		const preview = buildObjectPreview(object)
+		if (!preview) throw new Error('not a draft')
+		// Another caller owns this draft's claim, so this call never reaches Slack. It must not
+		// record an auto-send, because nothing went out.
+		await claimSlackSend(db, {
+			workspaceId: object.workspaceId,
+			actorId: agentId,
+			object: { id: object.id, type: object.type },
+			key: slackClaimKey({ approval: null, contentHash: preview.content_hash }),
+		})
+
+		const refused = await call('slack_send_message', { object_id: object.id })
+
+		expect(refused.isError).toBe(true)
+		expect(fetchMock).not.toHaveBeenCalled()
+		expect(await claimEvents(AUTO_SENT_ACTION)).toHaveLength(0)
 	})
 
 	it('keeps the approval locked when Slack timed out, so a retry does not post twice', async () => {
@@ -218,5 +277,24 @@ describe('slack_update_message once-only claim', () => {
 		expect(first.isError).toBe(true)
 		expect(retry.content[0].text).toMatch(/may or may not have reached Slack/)
 		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('frees the approval when Slack refused the edit for a missing scope, and edits on the retry', async () => {
+		const { call, approve, object, claimEvents } = await setup()
+		await approve()
+		// Slack clearly refused: nothing reached the message, so the approval must stay usable.
+		fetchMock.mockResolvedValueOnce(
+			slackAnswers({ ok: false, error: 'missing_scope', needed: 'chat:write' }),
+		)
+
+		const refused = await call('slack_update_message', { object_id: object.id, ts: TS })
+		const retry = await call('slack_update_message', { object_id: object.id, ts: TS })
+
+		expect(refused.isError).toBe(true)
+		expect(refused.content[0]?.text).toContain('Reconnect Slack')
+		expect(await claimEvents(SLACK_SEND_RELEASED)).toHaveLength(1)
+		expect(await claimEvents(SLACK_SEND_UNKNOWN)).toHaveLength(0)
+		expect(retry.isError).toBeUndefined()
+		expect(fetchMock).toHaveBeenCalledTimes(2)
 	})
 })

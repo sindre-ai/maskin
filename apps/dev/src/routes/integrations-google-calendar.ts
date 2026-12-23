@@ -1,7 +1,7 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { createApiError, validationFailureHook } from '../lib/errors'
-import { canRead, resolveAgentAccess } from '../lib/integrations/agent-access'
+import { canRead, resolveEffectiveLevel } from '../lib/integrations/agent-access'
 import { IntegrationAuthRevokedError, ScopeDeniedError } from '../lib/integrations/errors'
 import {
 	getCredential,
@@ -94,7 +94,8 @@ async function calendarTokenFor(
 			const allowed: string[] = []
 			let usable = false
 			for (const row of rows) {
-				const access = (await resolveAgentAccess(db, workspaceId, row.id, actorId)) ?? 'none'
+				const access =
+					(await resolveEffectiveLevel(db, workspaceId, row.id, actorId, toolName)) ?? 'none'
 				if (!canRead(access) || !row.externalId) continue
 				allowed.push(row.externalId)
 				if (row.id === chosen?.id) usable = true
@@ -136,7 +137,8 @@ async function calendarTokenFor(
 		}
 	}
 
-	const access = (await resolveAgentAccess(db, workspaceId, credential.id, actorId)) ?? 'none'
+	const access =
+		(await resolveEffectiveLevel(db, workspaceId, credential.id, actorId, toolName)) ?? 'none'
 	if (!canRead(access)) {
 		return {
 			failure: fail(

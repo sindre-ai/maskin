@@ -3,8 +3,18 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { capturePosthogEvent } from '../../../analytics/posthog'
 import { trackSendExecuted } from '../../../analytics/send-events'
+import { HeldForWindowError, holdOrThrow } from '../../../held-sends/window'
 import { logger } from '../../../logger'
-import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
+import type { AudienceFacts } from '../../../mandates/audience'
+import { checkReleaseAtDraft, refusalFromRules } from '../../../mandates/release-rules'
+import { loadMandateRows } from '../../../mandates/rows'
+import {
+	decideSend,
+	deniedMessage,
+	pilotIsReason,
+	recordAutoSent,
+	withPilotReason,
+} from '../../../send-gate'
 import {
 	type SlackConversation,
 	type SlackConversationType,
@@ -23,6 +33,7 @@ import {
 	slackSendState,
 } from './send-claim'
 import {
+	SLACK_EDIT_KIND,
 	SLACK_MESSAGE_KIND,
 	SlackSendRefusal,
 	loadApprovedSlackMessage,
@@ -110,7 +121,7 @@ function assertBotToken(ctx: SlackPostContext): void {
 	}
 }
 
-async function slackPostMessage(
+export async function slackPostMessage(
 	ctx: SlackPostContext,
 	args: { channel: string; text: string; thread_ts?: string },
 ): Promise<SlackPostMessageResponse> {
@@ -186,6 +197,61 @@ async function slackPostMessage(
 }
 
 /**
+ * Edit a message the bot posted. Same error shape as slackPostMessage, so the held-send sender can
+ * tell a refusal (Slack said no, nothing changed) from an unclear outcome (it may have changed).
+ */
+export async function slackUpdateMessage(
+	ctx: SlackPostContext,
+	args: { channel: string; ts: string; text: string },
+): Promise<{ channel: string; ts: string }> {
+	assertBotToken(ctx)
+
+	let res: Response
+	try {
+		res = await fetch(`${SLACK_API_BASE}/chat.update`, {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${ctx.botToken}`,
+				'Content-Type': 'application/json; charset=utf-8',
+			},
+			body: JSON.stringify({ channel: args.channel, ts: args.ts, text: args.text }),
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+		})
+	} catch (err) {
+		if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+			throw new SlackOutcomeUnclearError(
+				`Slack chat.update timed out after ${REQUEST_TIMEOUT_MS}ms`,
+			)
+		}
+		throw new SlackOutcomeUnclearError(
+			`Slack chat.update failed before an answer: ${err instanceof Error ? err.message : String(err)}`,
+		)
+	}
+
+	if (!res.ok) {
+		let bodySnippet = ''
+		try {
+			bodySnippet = (await res.text()).slice(0, 200)
+		} catch {
+			// ignore — the status alone is the useful signal
+		}
+		const message = `Slack chat.update HTTP ${res.status}${bodySnippet ? `: ${bodySnippet}` : ''}`
+		throw res.status >= 500 ? new SlackOutcomeUnclearError(message) : new Error(message)
+	}
+
+	let json: { ok?: boolean; error?: string; channel?: string; ts?: string }
+	try {
+		json = (await res.json()) as typeof json
+	} catch (err) {
+		throw new SlackOutcomeUnclearError(
+			`Slack chat.update answered with something unreadable: ${err instanceof Error ? err.message : String(err)}`,
+		)
+	}
+	if (!json.ok) throw new Error(`Slack chat.update failed: ${json.error ?? 'unknown error'}`)
+	return { channel: json.channel ?? args.channel, ts: json.ts ?? args.ts }
+}
+
+/**
  * Takes the once-only claim for an approved draft (see send-claim.ts). `ok: false` carries the
  * refusal to hand back to the agent. Only called with a draft, which needs `ctx.db`.
  */
@@ -218,20 +284,39 @@ async function takeClaim(
 	}
 }
 
+/**
+ * The audit row for a draft that went without a person's approval. Recorded only once the claim
+ * is taken, so six overlapping calls on one draft leave one row: the calls that lose the claim
+ * never write one.
+ */
+async function recordAutoSentAfterClaim(
+	ctx: SlackPostContext,
+	approved: Awaited<ReturnType<typeof loadApprovedSlackMessage>>,
+): Promise<void> {
+	if (approved.approval || !ctx.db) return
+	await recordAutoSent(ctx.db, {
+		workspaceId: ctx.workspaceId,
+		agentId: ctx.actorId,
+		object: approved.object,
+		kind: SLACK_MESSAGE_KIND,
+		contentHash: approved.preview.content_hash,
+	})
+}
+
 const sendMessageInput = {
 	object_id: z
 		.string()
 		.uuid()
 		.optional()
 		.describe(
-			'Optional. A Slack message draft (an object with `metadata.kind` slack_message and `metadata.channel`) to post. The channel and text come from the draft, so pass nothing else except an optional `thread_ts`. Required when this agent is set to ask first: then it is refused until a person approved this exact text, and once it has been posted.',
+			'Optional. A Slack message draft (an object with `metadata.kind` slack_message and `metadata.channel`) to post. The channel and text come from the draft, so pass nothing else except an optional `thread_ts`. Required when this agent has Draft access: then it is refused until a person approved this exact text, and once it has been posted.',
 		),
 	channel: z
 		.string()
 		.min(1)
 		.optional()
 		.describe(
-			'The channel to post to: a channel ID (`C0123456789`) or name. Use with `text` for a direct post. An agent set to ask first drafts and passes `object_id` instead.',
+			'The channel to post to: a channel ID (`C0123456789`) or name. Use with `text` for a direct post. An agent with Draft access drafts and passes `object_id` instead.',
 		),
 	text: z
 		.string()
@@ -271,14 +356,20 @@ function conversationKind(c: SlackConversation): 'public' | 'private' | 'im' | '
  * a `missing_scope` here means the workspace connected Slack before the scope
  * was added and is still running on the older grant. Say so, rather than
  * leaving the agent to guess at a raw Slack error code.
+ *
+ * The rewrite keeps the error a `SlackApiError`: Slack clearly refused the call, and the
+ * edit path frees the approval on that type. As a plain Error it locked the approval as an
+ * unknown outcome, though nothing had reached the message.
  */
 async function withScopeHint<T>(op: () => Promise<T>): Promise<T> {
 	try {
 		return await op()
 	} catch (err) {
 		if (err instanceof SlackApiError && err.code === 'missing_scope') {
-			throw new Error(
+			throw new SlackApiError(
+				err.code,
 				`${err.message} — this Slack install predates the scope. Reconnect Slack from Settings → Integrations to re-consent.`,
+				err.needed,
 			)
 		}
 		throw err
@@ -294,7 +385,7 @@ async function withScopeHint<T>(op: () => Promise<T>): Promise<T> {
  * name. True 1:1 DMs have no name and must be referenced by their D-prefixed
  * ID directly (which the regex above passes straight through).
  */
-async function resolveChannelId(ctx: SlackPostContext, ref: string): Promise<string> {
+export async function resolveChannelId(ctx: SlackPostContext, ref: string): Promise<string> {
 	const trimmed = ref.trim()
 	if (!trimmed) throw new Error('Channel reference is empty')
 	if (CHANNEL_ID_RE.test(trimmed)) return trimmed
@@ -319,37 +410,165 @@ async function resolveChannelId(ctx: SlackPostContext, ref: string): Promise<str
 }
 
 /**
- * What a Slack send does for this caller, read now from the agent's send setting for Slack
- * messages. A call with no database handle (the capability scan) cannot be resolved and asks
- * first.
+ * What a Slack send does for this caller, read now from the agent's level on Slack: Full posts,
+ * Draft waits for a person's approval. A call with no database handle (the capability scan)
+ * cannot be resolved and waits.
  */
-function slackSendDecision(ctx: SlackPostContext) {
+function slackSendDecision(ctx: SlackPostContext, tool: string) {
 	return decideSend(ctx.db, {
 		workspaceId: ctx.workspaceId,
 		agentId: ctx.actorId,
-		kind: SLACK_MESSAGE_KIND,
+		integrationId: ctx.integrationId,
+		tool,
 		sessionId: ctx.sessionId,
 	})
 }
 
 /** The refusal text, led by the pilot reason when the flow is why this send waits. */
-async function slackHeldText(ctx: SlackPostContext, text: string): Promise<string> {
+async function slackHeldText(ctx: SlackPostContext, tool: string, text: string): Promise<string> {
 	return withPilotReason(
 		text,
 		await pilotIsReason(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
-			kind: SLACK_MESSAGE_KIND,
+			integrationId: ctx.integrationId,
+			tool,
 			sessionId: ctx.sessionId,
 		}),
 	)
 }
 
+/**
+ * The audience of a Slack send, from the channel's own records. A regular channel of this
+ * workspace is internal, so a Do and tell or Check then do row can hold it. A channel shared
+ * across workspaces (Slack Connect) reaches outside, and a channel the lookup cannot resolve, stay
+ * first contact, which is a hard floor: unknown is first contact, as everywhere else in the gate.
+ */
+async function slackAudienceFacts(ctx: SlackPostContext, ref: string): Promise<AudienceFacts> {
+	try {
+		const channelId = await resolveChannelId(ctx, ref)
+		const json = await slackGet<ChannelInfoResponse>('conversations.info', ctx.botToken, {
+			channel: channelId,
+		})
+		const channel = json.channel
+		if (!channel || typeof channel.id !== 'string') return {}
+		const shared = Boolean(
+			channel.is_shared ||
+				channel.is_ext_shared ||
+				channel.is_org_shared ||
+				channel.is_pending_ext_shared,
+		)
+		return shared ? {} : { internal: true }
+	} catch {
+		// A channel that cannot be read is not established, so it stays first contact.
+		return {}
+	}
+}
+
+/**
+ * The mandate rules for a Slack send that goes out with no person's yes on the exact text: a direct
+ * call with text, or a draft with no approval. Throws the refusal when a row or a hard floor holds
+ * it. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row is the owner's
+ * standing approval, so it returns true only when that row's result passed; at Full (always_allow)
+ * the rules can only tighten. A channel of this workspace is internal; a shared or unresolvable
+ * channel is first contact, so only an internal channel can be held on a row.
+ */
+async function applySlackRules(
+	ctx: SlackPostContext,
+	send: {
+		text: string
+		objectId?: string | null
+		viaDraft: boolean
+		contentHash?: string
+		authorActorId?: string | null
+	},
+	mode: 'always_allow' | 'ask_first',
+	options: {
+		/**
+		 * The held-send kind to record when the window holds this send. A post and an edit share the
+		 * slack_message draft kind but need different senders, so the edit path names slack_edit and
+		 * the release replays it with chat.update. Defaults to slack_message.
+		 */
+		holdKind?: string
+		/**
+		 * The destination the tool call named rather than the draft: a reply's parent message ts, or
+		 * an edit's target message ts. Passed in the call, so it is recorded on the hold and replayed
+		 * by the sender at release; without it a released reply would land at the channel root and a
+		 * released edit would have nothing to update.
+		 */
+		target?: string | null
+		/** The channel the send is for, read for its audience facts. No channel means first contact. */
+		channel?: string | null
+	} = {},
+): Promise<boolean> {
+	if (!ctx.db) return false
+	// Read the rows once here so a workspace with none keeps today's behaviour without a Slack
+	// lookup, the common case and what every no-row test pins.
+	let hasRows = true
+	try {
+		hasRows = (await loadMandateRows(ctx.db, ctx.workspaceId)).length > 0
+	} catch {
+		hasRows = true
+	}
+	if (!hasRows) return mode === 'always_allow'
+	const facts = options.channel ? await slackAudienceFacts(ctx, options.channel) : {}
+	const holdKind = options.holdKind ?? SLACK_MESSAGE_KIND
+	const call = {
+		workspaceId: ctx.workspaceId,
+		agentId: ctx.actorId,
+		sessionId: ctx.sessionId,
+		kind: SLACK_MESSAGE_KIND,
+		text: send.text,
+		viaDraft: send.viaDraft,
+		facts,
+		objectId: send.objectId ?? null,
+		...(send.viaDraft && send.objectId && send.contentHash
+			? {
+					check: {
+						objectId: send.objectId,
+						contentHash: send.contentHash,
+						authorActorId: send.authorActorId ?? null,
+					},
+				}
+			: {}),
+	}
+	if (mode === 'ask_first') {
+		const release = await checkReleaseAtDraft(ctx.db, call)
+		if (release.refusal) throw new SlackSendRefusal(release.refusal)
+		if (release.hold) {
+			await holdOrThrow(ctx.db, {
+				workspaceId: ctx.workspaceId,
+				agentId: ctx.actorId,
+				kind: holdKind,
+				hold: release.hold,
+				sessionId: ctx.sessionId,
+				integrationId: ctx.integrationId,
+				target: options.target ?? null,
+			})
+		}
+		return release.released
+	}
+	const answer = await refusalFromRules(ctx.db, call)
+	if (answer.refusal) throw new SlackSendRefusal(answer.refusal.text)
+	if (answer.hold) {
+		await holdOrThrow(ctx.db, {
+			workspaceId: ctx.workspaceId,
+			agentId: ctx.actorId,
+			kind: holdKind,
+			hold: answer.hold,
+			sessionId: ctx.sessionId,
+			integrationId: ctx.integrationId,
+			target: options.target ?? null,
+		})
+	}
+	return true
+}
+
 const ASK_FIRST_SLACK_EDIT =
-	'Slack edits from this agent wait for a person. Nothing was changed. Save the new text as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (the channel the message is in). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task and ts set to the message to edit. Do not retry with channel and text.'
+	'This agent has Draft access to Slack, so its edits wait for a person. Nothing was changed. Save the new text as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (the channel the message is in). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task and ts set to the message to edit. Do not retry with channel and text.'
 
 const ASK_FIRST_SLACK =
-	'Slack posts from this agent wait for a person. Nothing was posted. Save the message as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (for example #coach-maskin). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task. Do not retry with channel and text.'
+	'This agent has Draft access to Slack, so its posts wait for a person. Nothing was posted. Save the message as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (for example #coach-maskin). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task. Do not retry with channel and text.'
 
 // ── Read-history + fold-in tool internals ──────────────────────────────────
 
@@ -390,6 +609,11 @@ interface ChannelInfoResponse {
 		is_private?: boolean
 		is_archived?: boolean
 		is_member?: boolean
+		/** Slack Connect and cross-workspace flags: a channel with any of these reaches outside. */
+		is_shared?: boolean
+		is_ext_shared?: boolean
+		is_org_shared?: boolean
+		is_pending_ext_shared?: boolean
 		num_members?: number
 		created?: number
 		topic?: { value?: string }
@@ -467,7 +691,7 @@ export function createSlackMcpServer(
 		'slack_send_message',
 		{
 			description:
-				'Post a message to Slack as Maskin. With Read & write access, pass `channel` and `text` and it posts. If this agent is set to ask first, draft the message (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id`. The calling agent\'s name and the workspace name are appended automatically as the `username` subscript (e.g. "Synthesizer · AI agent · in mesh-firm") — do not prefix the message text with your own identity.',
+				'Post a message to Slack as Maskin. With Full access, pass `channel` and `text` and it posts. With Draft access, draft the message (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id`. The calling agent\'s name and the workspace name are appended automatically as the `username` subscript (e.g. "Synthesizer · AI agent · in mesh-firm") — do not prefix the message text with your own identity.',
 			inputSchema: sendMessageInput,
 		},
 		async (args) => {
@@ -475,28 +699,56 @@ export function createSlackMcpServer(
 			let text: string
 			let approved: Awaited<ReturnType<typeof loadApprovedSlackMessage>> | undefined
 			try {
-				const decision = await slackSendDecision(ctx)
+				const decision = await slackSendDecision(ctx, 'slack_send_message')
 				if (decision === 'denied') throw new SlackSendRefusal(deniedMessage('Slack messages'))
+				const ruleMode = decision === 'needs_approval' ? 'ask_first' : 'always_allow'
 				if (args.object_id) {
 					if (!ctx.db) throw new SlackSendRefusal('Sending a draft is not available here.')
 					approved = await loadApprovedSlackMessage(ctx.db, {
 						workspaceId: ctx.workspaceId,
-						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
+						// applySlackRules holds on its own when the session runs under a flow in pilot,
+						// so a pilot send waits for a person, never a check.
+						beforeAutoRelease: (draft) =>
+							applySlackRules(
+								ctx,
+								{
+									text: draft.text,
+									objectId: draft.objectId,
+									viaDraft: true,
+									contentHash: draft.contentHash,
+									authorActorId: draft.authorActorId,
+								},
+								ruleMode,
+								// A held reply keeps its thread: the parent ts is passed in the call,
+								// not written on the draft, so it rides the hold to release. The draft's
+								// channel decides the audience, so a shared channel stays first contact.
+								{ target: args.thread_ts ?? null, channel: draft.channel },
+							),
 					})
 					channel = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body
 				} else {
 					if (decision === 'needs_approval')
-						throw new SlackSendRefusal(await slackHeldText(ctx, ASK_FIRST_SLACK))
+						throw new SlackSendRefusal(
+							await slackHeldText(ctx, 'slack_send_message', ASK_FIRST_SLACK),
+						)
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
+					await applySlackRules(ctx, { text: args.text, viaDraft: false }, ruleMode, {
+						channel: args.channel,
+					})
 					channel = await resolveChannelId(ctx, args.channel)
 					text = args.text
 				}
 			} catch (err) {
+				// Allowed on a row alone: it waits for the undo window instead of going now. Not an
+				// error, so the agent knows it was held and does not try another way to send it.
+				if (err instanceof HeldForWindowError) {
+					return { content: [{ type: 'text' as const, text: err.message }] }
+				}
 				if (!(err instanceof SlackSendRefusal)) throw err
 				logger.info('Slack post refused', {
 					workspaceId: ctx.workspaceId,
@@ -509,6 +761,7 @@ export function createSlackMcpServer(
 			// One approval, one post: claim it before Slack is called, so two calls cannot both post.
 			const claim = approved ? await takeClaim(ctx, approved) : undefined
 			if (claim && !claim.ok) return claim.refusal
+			if (approved) await recordAutoSentAfterClaim(ctx, approved)
 			let result: SlackPostMessageResponse
 			try {
 				result = await slackPostMessage(ctx, { channel, text, thread_ts: args.thread_ts })
@@ -941,21 +1194,21 @@ export function createSlackMcpServer(
 		'slack_update_message',
 		{
 			description:
-				"Replace the text of a Slack message the bot previously posted. With Read & write access, pass `channel`, `ts` and `text` and it edits. If this agent is set to ask first, draft the new text (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id` and the `ts` of the message to edit. Slack replaces content in full (not a diff). The bot can only edit its OWN messages: `cant_update_message` is returned if the target wasn't posted by this bot token.",
+				"Replace the text of a Slack message the bot previously posted. With Full access, pass `channel`, `ts` and `text` and it edits. If this agent has Draft access, draft the new text (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id` and the `ts` of the message to edit. Slack replaces content in full (not a diff). The bot can only edit its OWN messages: `cant_update_message` is returned if the target wasn't posted by this bot token.",
 			inputSchema: {
 				object_id: z
 					.string()
 					.uuid()
 					.optional()
 					.describe(
-						'Optional. A Slack message draft (an object with `metadata.kind` slack_message and `metadata.channel`). The channel and the new text come from the draft, so pass only `ts` besides this. Required when this agent is set to ask first: then it is refused until a person approved this exact text, and once it has been used.',
+						'Optional. A Slack message draft (an object with `metadata.kind` slack_message and `metadata.channel`). The channel and the new text come from the draft, so pass only `ts` besides this. Required when this agent has Draft access: then it is refused until a person approved this exact text, and once it has been used.',
 					),
 				channel: z
 					.string()
 					.min(1)
 					.optional()
 					.describe(
-						'The channel the message is in, for a direct edit with `text`: a channel ID (`C0123456789`) or name. An agent set to ask first drafts and passes `object_id` instead.',
+						'The channel the message is in, for a direct edit with `text`: a channel ID (`C0123456789`) or name. An agent with Draft access drafts and passes `object_id` instead.',
 					),
 				ts: z
 					.string()
@@ -979,29 +1232,54 @@ export function createSlackMcpServer(
 			let text: string
 			let approved: Awaited<ReturnType<typeof loadApprovedSlackMessage>> | undefined
 			try {
-				const decision = await slackSendDecision(ctx)
+				const decision = await slackSendDecision(ctx, 'slack_update_message')
 				if (decision === 'denied') throw new SlackSendRefusal(deniedMessage('Slack messages'))
+				const ruleMode = decision === 'needs_approval' ? 'ask_first' : 'always_allow'
 				if (args.object_id) {
 					if (!ctx.db) throw new SlackSendRefusal('Editing with a draft is not available here.')
 					approved = await loadApprovedSlackMessage(ctx.db, {
 						workspaceId: ctx.workspaceId,
-						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
+						// applySlackRules holds on its own when the session runs under a flow in pilot,
+						// so a pilot send waits for a person, never a check.
+						beforeAutoRelease: (draft) =>
+							applySlackRules(
+								ctx,
+								{
+									text: draft.text,
+									objectId: draft.objectId,
+									viaDraft: true,
+									contentHash: draft.contentHash,
+									authorActorId: draft.authorActorId,
+								},
+								ruleMode,
+								// An edit's target message id is passed in the call, not on the draft, so it
+								// rides the hold; the slack_edit sender replays chat.update at release.
+								{ holdKind: SLACK_EDIT_KIND, target: args.ts, channel: draft.channel },
+							),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body
 				} else {
 					if (decision === 'needs_approval') {
-						throw new SlackSendRefusal(await slackHeldText(ctx, ASK_FIRST_SLACK_EDIT))
+						throw new SlackSendRefusal(
+							await slackHeldText(ctx, 'slack_update_message', ASK_FIRST_SLACK_EDIT),
+						)
 					}
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
+					await applySlackRules(ctx, { text: args.text, viaDraft: false }, ruleMode, {
+						channel: args.channel,
+					})
 					channelId = await resolveChannelId(ctx, args.channel)
 					text = args.text
 				}
 			} catch (err) {
+				if (err instanceof HeldForWindowError) {
+					return { content: [{ type: 'text' as const, text: err.message }] }
+				}
 				if (!(err instanceof SlackSendRefusal)) throw err
 				logger.info('Slack edit refused', {
 					workspaceId: ctx.workspaceId,
@@ -1013,6 +1291,7 @@ export function createSlackMcpServer(
 			// One approval, one edit: claim it before Slack is called.
 			const claim = approved ? await takeClaim(ctx, approved) : undefined
 			if (claim && !claim.ok) return claim.refusal
+			if (approved) await recordAutoSentAfterClaim(ctx, approved)
 			try {
 				await withScopeHint(() =>
 					slackPost('chat.update', ctx.botToken, {

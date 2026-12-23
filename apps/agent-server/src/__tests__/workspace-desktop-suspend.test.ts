@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import type { AddressInfo, Server } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { MicrosandboxDeps, ProcessSpawner } from '../services/microsandbox'
 import {
 	DESKTOP_PREFIX,
+	DesktopLimitError,
 	WorkspaceDesktopRegistry,
 	desktopName,
 	handleDesktopUpgrade,
@@ -35,7 +36,9 @@ const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
 // A fake msb that speaks the 0.7 snapshot commands. `snapshot create -o <file>`
 // writes the archive for real (suspend renames it into place), `snapshot restore`
 // brings the named sandbox back, and `now` is a clock the tests advance.
-function makeSnapshotMsb(opts: { failSnapshot?: boolean; failRestore?: boolean } = {}) {
+function makeSnapshotMsb(
+	opts: { failSnapshot?: boolean; failRestore?: boolean; failStop?: boolean } = {},
+) {
 	const calls: string[][] = []
 	const sandboxes = new Set<string>()
 	const execs: string[][] = []
@@ -57,6 +60,7 @@ function makeSnapshotMsb(opts: { failSnapshot?: boolean; failRestore?: boolean }
 			const nameArg = args[args.indexOf('--name') + 1] as string
 			if (cmd === 'run' || cmd === 'create') sandboxes.add(nameArg)
 			if (cmd === 'remove') sandboxes.delete(args[args.length - 1] as string)
+			if (cmd === 'stop' && opts.failStop) throw fail('cannot stop')
 			if (cmd === 'snapshot' && sub === 'create') {
 				if (opts.failSnapshot) throw fail('cannot capture')
 				await writeFile(args[args.indexOf('-o') + 1] as string, 'snapshot-bytes')
@@ -312,6 +316,140 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 		clock.t += 5 * 60_000
 		await registry.sweepIdle()
 		expect(snapshotCalls(calls)).toBe(3)
+	})
+
+	it('runs one snapshot, not one per overlapping sweep, when the snapshot is failing', async () => {
+		// A snapshot takes minutes and the sweep runs every 30 s, so sweeps overlap: each one
+		// sees no back-off yet and queues its own attempt behind the first.
+		const { msb, calls, clock } = makeSnapshotMsb({ failSnapshot: true })
+		const registry = makeRegistry(msb)
+		await registry.ensure(WS_A, AGENT_A)
+		clock.t += IDLE_MS
+
+		await Promise.all([registry.sweepIdle(), registry.sweepIdle(), registry.sweepIdle()])
+
+		expect(snapshotCalls(calls)).toBe(1)
+	})
+
+	it('does not evict a desktop whose snapshot is failing to make room', async () => {
+		const { msb, calls, clock } = makeSnapshotMsb({ failSnapshot: true })
+		const registry = new WorkspaceDesktopRegistry({
+			msb,
+			image: 'd',
+			stateFile,
+			fetchImpl,
+			maxRunning: 1,
+			snapshots: { dir: snapDir, idleSuspendMs: IDLE_MS, freeBytes: async () => disk.free },
+		})
+		await registry.ensure(WS_A, AGENT_A)
+		clock.t += IDLE_MS
+		await registry.sweepIdle()
+		expect(snapshotCalls(calls)).toBe(1)
+
+		await expect(registry.ensure(WS_B, AGENT_A)).rejects.toBeInstanceOf(DesktopLimitError)
+
+		expect(snapshotCalls(calls)).toBe(1)
+	})
+
+	describe('checkpoint leak after a failed suspend', () => {
+		let msbHome: string
+		const NAME = () => desktopName(WS_A, AGENT_A)
+		const checkpointsDir = () => join(msbHome, 'sandboxes', NAME(), 'checkpoints')
+
+		// Five checkpoints of one sandbox, oldest first: cp0 is the oldest, cp4 the newest.
+		async function seedCheckpoints(name = NAME()) {
+			const dir = join(msbHome, 'sandboxes', name, 'checkpoints')
+			for (let i = 0; i < 5; i++) {
+				const cp = join(dir, `checkpoint_cp${i}`)
+				await mkdir(join(cp, 'layers'), { recursive: true })
+				await writeFile(join(cp, 'layers', 'layer.qcow2'), 'x')
+				const at = new Date(2026, 11, 9, 10, i)
+				await utimes(cp, at, at)
+			}
+		}
+		const remaining = async (name = NAME()) =>
+			(await readdir(join(msbHome, 'sandboxes', name, 'checkpoints'))).sort()
+
+		function registryWithHome(msb: MicrosandboxDeps) {
+			return new WorkspaceDesktopRegistry({
+				msb,
+				image: 'd',
+				stateFile,
+				fetchImpl,
+				snapshots: {
+					dir: snapDir,
+					idleSuspendMs: IDLE_MS,
+					freeBytes: async () => disk.free,
+					msbHome,
+				},
+			})
+		}
+
+		beforeEach(async () => {
+			msbHome = join(dir, 'msb-home')
+		})
+
+		it('keeps only the newest two checkpoints when the snapshot fails', async () => {
+			const { msb, clock } = makeSnapshotMsb({ failSnapshot: true })
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			clock.t += IDLE_MS
+
+			expect(await registry.suspend(WS_A, AGENT_A)).toBe(false)
+
+			expect(await remaining()).toEqual(['checkpoint_cp3', 'checkpoint_cp4'])
+		})
+
+		it('keeps only the newest two checkpoints when the VM cannot be stopped after the snapshot', async () => {
+			const { msb, clock } = makeSnapshotMsb({ failStop: true })
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			clock.t += IDLE_MS
+
+			expect(await registry.suspend(WS_A, AGENT_A)).toBe(false)
+
+			expect(await remaining()).toEqual(['checkpoint_cp3', 'checkpoint_cp4'])
+		})
+
+		it("leaves other sandboxes' checkpoints and non-checkpoint entries alone", async () => {
+			const { msb, clock } = makeSnapshotMsb({ failSnapshot: true })
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			await seedCheckpoints(`${DESKTOP_PREFIX}other`)
+			await writeFile(join(checkpointsDir(), 'notes.txt'), 'keep me')
+			clock.t += IDLE_MS
+
+			await registry.suspend(WS_A, AGENT_A)
+
+			expect(await remaining(`${DESKTOP_PREFIX}other`)).toHaveLength(5)
+			expect(await remaining()).toEqual(['checkpoint_cp3', 'checkpoint_cp4', 'notes.txt'])
+		})
+
+		it('does not fail the suspend path when the sandbox has no checkpoint directory', async () => {
+			const { msb, clock } = makeSnapshotMsb({ failSnapshot: true })
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			clock.t += IDLE_MS
+
+			expect(await registry.suspend(WS_A, AGENT_A)).toBe(false)
+			expect(registry.get(WS_A, AGENT_A)?.status).toBe('running')
+		})
+
+		it('leaves checkpoints alone when the suspend succeeds', async () => {
+			// A successful suspend removes the sandbox, which frees its checkpoints itself.
+			const { msb, clock } = makeSnapshotMsb()
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			clock.t += IDLE_MS
+
+			expect(await registry.suspend(WS_A, AGENT_A)).toBe(true)
+
+			expect(await remaining()).toHaveLength(5)
+		})
 	})
 
 	it('skips the snapshot and backs off when the host disk is nearly full', async () => {

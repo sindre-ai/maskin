@@ -11,8 +11,8 @@ const NEUTRAL = 'Message this conversation'
 const NEUTRAL_PLACEHOLDER = 'Message · @ to mention'
 const HINT_NOBODY = 'No agent will reply. Tag one with @.'
 
-/** The tag input draws its placeholder as a span beside the box, only while the box is empty. */
-const placeholderOf = (box: Locator) => box.locator('xpath=../span[@aria-hidden="true"]')
+/** The formatting box carries its placeholder on the empty paragraph, only while the box is empty. */
+const placeholderOf = (box: Locator) => box.locator('p.is-editor-empty')
 
 /** Holds the requests the cue depends on for `ms`, so loading states can be observed. */
 async function throttleCueRequests(page: Page, ms: number) {
@@ -42,7 +42,7 @@ async function agentsInChat(
 
 test.describe('Group chat composer cue', () => {
 	for (const vp of SHIP_GATE_VIEWPORTS) {
-		test(`a fresh chat with two agents says nobody will answer, once the box is used @ ${vp.label}`, async ({
+		test(`a fresh chat with two agents says nobody will answer from the start @ ${vp.label}`, async ({
 			page,
 			account,
 		}) => {
@@ -53,11 +53,8 @@ test.describe('Group chat composer cue', () => {
 			const box = page.getByRole('textbox', { name: NEUTRAL })
 			await expect(box).toBeVisible({ timeout: 15_000 })
 
-			// Nobody would answer, but nothing is said on arrival: the box is not focused.
-			await expect(placeholderOf(box)).toHaveText(NEUTRAL_PLACEHOLDER)
-			await expect(page.getByText(HINT_NOBODY)).toHaveCount(0)
-
-			await box.click()
+			// Nobody would answer, and the line under the box says so from the start.
+			await expect(placeholderOf(box)).toHaveAttribute('data-placeholder', NEUTRAL_PLACEHOLDER)
 			const hint = page.getByText(HINT_NOBODY)
 			await expect(hint).toBeVisible()
 			// Polite live region, linked to the box, and the box keeps its name.
@@ -68,8 +65,7 @@ test.describe('Group chat composer cue', () => {
 			const hintBox = await hint.boundingBox()
 			expect(hintBox?.height ?? 0).toBeLessThanOrEqual(34)
 
-			// A decorative info glyph leads the text, and 8 px separate it from the bar above it.
-			await expect(hint.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+			// 8 px separate the line from the bar above it.
 			const barBox = await box
 				.locator("xpath=ancestor::div[contains(@class,'rounded-3xl')][1]")
 				.boundingBox()
@@ -79,7 +75,7 @@ test.describe('Group chat composer cue', () => {
 			// Picking a tag leaves the chip in the box, so the placeholder gives way to it.
 			await box.press('@')
 			await page.getByRole('option', { name: /Cue Agent 0/ }).click()
-			await expect(box.locator('[data-tag-id]')).toHaveText(/Cue Agent 0/)
+			await expect(box.locator('[data-composer-tag]')).toHaveText(/Cue Agent 0/)
 			await expect(placeholderOf(box)).toHaveCount(0)
 		})
 	}
@@ -99,7 +95,7 @@ test.describe('Group chat composer cue', () => {
 
 			// While the requests are held: neutral text, no hint, and typing works.
 			await expect(box).toBeEnabled()
-			await expect(placeholderOf(box)).toHaveText(NEUTRAL_PLACEHOLDER)
+			await expect(placeholderOf(box)).toHaveAttribute('data-placeholder', NEUTRAL_PLACEHOLDER)
 			await box.fill('typed while loading')
 			await expect(box).toHaveText('typed while loading')
 			await expect(page.getByText(HINT_NOBODY)).toHaveCount(0)

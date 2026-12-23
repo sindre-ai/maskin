@@ -52,6 +52,8 @@ enum ChatCaching {
 		var alsoInChannel: Bool?
 		var thread: ThreadSummary?
 		var reactions: [MessageReaction]?
+		/// Absent in caches written before the session was kept; they decode as none.
+		var sessionID: String?
 
 		init?(_ message: ChatMessage) {
 			guard let id = message.serverID else { return nil }
@@ -70,6 +72,7 @@ enum ChatCaching {
 			alsoInChannel = message.alsoInChannel ? true : nil
 			thread = message.thread
 			reactions = message.reactions.isEmpty ? nil : message.reactions
+			sessionID = message.sessionID
 			metadata = Self.sanitize(message.metadata)
 		}
 
@@ -81,11 +84,13 @@ enum ChatCaching {
 				object["final_output"] = .object(["is_error": .bool(true)])
 				meta = .object(object)
 			}
-			return .confirmed(
+			var message = ChatMessage.confirmed(
 				serverID: serverID, conversationID: conversationID, actorID: actorID, actorName: actorName,
 				author: author, kind: kind, content: content, createdAt: createdAt, editedAt: editedAt,
 				metadata: meta, spawnedSessions: spawnedSessions ?? [], threadRootID: threadRootID,
 				alsoInChannel: alsoInChannel ?? false, thread: thread, reactions: reactions ?? [])
+			message.sessionID = sessionID
+			return message
 		}
 
 		private static func sanitize(_ metadata: JSONValue?) -> JSONValue? {

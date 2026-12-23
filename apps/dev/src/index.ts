@@ -18,6 +18,7 @@ import { S3StorageProvider } from '@maskin/storage'
 import { eq, sql } from 'drizzle-orm'
 import { createApp } from './app-factory'
 import { FileUploadReaperJob } from './jobs/file-upload-reaper'
+import { HeldSendSweeperJob } from './jobs/held-send-sweeper'
 import { ChainSnapshotJob } from './jobs/keychain-chain-snapshot'
 import { KeychainUndoSweeperJob } from './jobs/keychain-undo-sweeper'
 import { LumaRegistrationsSyncJob } from './jobs/luma-registrations-sync'
@@ -46,7 +47,9 @@ import {
 	seedMarketplaceIfEmpty,
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
+import { registerHeldSendSenders } from './lib/held-sends/senders'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
+import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
 import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
@@ -54,6 +57,7 @@ import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
 import { withRunTiming } from './lib/run-timing'
 import { runSeededSkillSyncOnBoot } from './lib/seeded-skill-boot'
+import { warmStripeSeatPriceIds } from './lib/stripe'
 import { isWorkspaceMember } from './lib/workspace-auth'
 import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
@@ -94,7 +98,9 @@ import { configureSessionLifecycle } from './services/session-lifecycle'
 import { SessionManager } from './services/session-manager'
 import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
+import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
+import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
 import {
 	VoiceSessionTimeoutSweeper,
@@ -374,6 +380,10 @@ const briefCacheCleaner = new BriefCacheCleaner(storageProvider)
 briefCacheCleaner.start()
 logger.info('Brief cache cleaner started')
 
+const shadowJudgeScheduler = new ShadowJudgeScheduler(db)
+shadowJudgeScheduler.start()
+logger.info('Shadow judge scheduler started')
+
 const openRouterBalanceMonitor = new OpenRouterBalanceMonitor(db)
 openRouterBalanceMonitor.start()
 logger.info('OpenRouter balance monitor started')
@@ -408,6 +418,10 @@ lifecyclePushScheduler.start()
 // FEATURE_BRIEFING_EMAIL: in production only =1 sends, elsewhere =0 stops; the push is left alone.
 const briefingEmailScheduler = new BriefingEmailScheduler(db)
 briefingEmailScheduler.start()
+// Support chat email: one mail to a customer person when a message from the Maskin team has sat
+// unread for 15 minutes, at most one per person per chat per hour. Killswitch FEATURE_SUPPORT_CHAT_EMAIL=0.
+const supportChatEmailScheduler = new SupportChatEmailScheduler(db)
+supportChatEmailScheduler.start()
 // Daily budget 1a: one summary event per workspace per day, no model call.
 const dailyBudgetSummaryScheduler = new DailyBudgetSummaryScheduler(db)
 dailyBudgetSummaryScheduler.start()
@@ -456,6 +470,14 @@ const keychainUndoSweeperJob = new KeychainUndoSweeperJob(db)
 keychainUndoSweeperJob.start()
 logger.info('Keychain undo sweeper started')
 
+// The undo window: releases sends whose window has passed, once a minute, from the database
+// clock. A hold is a database row, so a deploy during the window loses nothing. The senders per
+// kind are registered first: a kind with no sender would go back to Ask instead of sending.
+registerHeldSendSenders({ storage: storageProvider })
+const heldSendSweeperJob = new HeldSendSweeperJob(db)
+heldSendSweeperJob.start()
+logger.info('Held send sweeper started')
+
 // Telnyx call recordings: downloads every recording Telnyx holds and saves it as a Maskin
 // file linked to the person and the outbound loop. No model in the path. Off unless
 // TELNYX_RECORDING_SYNC_WORKSPACE_ID, _ACTOR_ID (the agent granted the Telnyx key) and
@@ -495,6 +517,11 @@ if (stripeSyncWorkspaceId && stripeSyncActorId && stripeSyncLoopId) {
 	stripePaymentSyncJob.start()
 	logger.info('Stripe payment sync started')
 }
+
+// Resolve any seat price given as a Stripe lookup key at boot, without blocking
+// startup. A bad key is logged with its env var and key here rather than only on
+// the first buyer's checkout. Price ids pass through, so production makes no call.
+warmStripeSeatPriceIds()
 
 // Luma registrations: every 30 minutes reads the guest list of each Luma event between planned
 // and live and writes the approved count as a luma.registrations reading. No model in the path.
@@ -544,6 +571,12 @@ migrateAgentToolServers(db)
 		if (servers > 0) logger.info('Moved agent tool servers to the workspace', { servers, agents })
 	})
 	.catch((err) => logger.error('Agent tool server migration failed', { error: String(err) }))
+	// Then a server's old list of allowed tools becomes tool levels (also for the ones just moved).
+	.then(() => migrateCustomServerToolLists(db))
+	.then(({ servers }) => {
+		if (servers > 0) logger.info('Moved tool server lists to tool levels', { servers })
+	})
+	.catch((err) => logger.error('Tool server list migration failed', { error: String(err) }))
 
 // One-off: gives every existing agent its default Heartbeat. Does nothing unless
 // RUN_HEARTBEAT_BACKFILL=1, runs once per database, and never blocks or fails startup.
@@ -719,6 +752,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	youtubeActionsSweepJob.stop()
 	oauthSweeper.stop()
 	keychainUndoSweeperJob.stop()
+	heldSendSweeperJob.stop()
 	fileUploadReaperJob.stop()
 	upgradeLegacyCredentialsJob.stop()
 	rotateDeksJob.stop()

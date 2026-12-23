@@ -5,6 +5,7 @@
  */
 
 import type { Site } from './limiter.js'
+import type { Reason } from './reasons.js'
 
 export interface Outcome {
 	call: 'search' | 'read' | 'extract'
@@ -12,6 +13,20 @@ export interface Outcome {
 	site?: Site
 	ok: boolean
 	blocked: boolean
+	/** Which reader produced the text. Set on reads and extracts that loaded a page, not on search or a block before any read. */
+	reader?: 'plain' | 'browser'
+	/** One word from a fixed list, set when the call was blocked or failed. Never text from the call. */
+	reason?: Reason
+	/** Search only: how many engines did not answer, and the one word for why. Also on a partial answer. */
+	enginesFailed?: number
+	engineReason?: Reason
+	/** True when a search was answered from memory. */
+	cached?: true
+	/**
+	 * Reads and extracts only: yes when this address was already read in the last 10 minutes.
+	 * A yes or no, so a repeat share can be counted. Never the address itself.
+	 */
+	repeat?: boolean
 }
 
 /** Optional ids an agent may pass so real sessions can be counted. Only UUIDs are kept. */
@@ -48,6 +63,12 @@ export function eventProperties(outcome: Outcome, ids: CallerIds): Record<string
 		$process_person_profile: false,
 	}
 	if (outcome.site) props.site = outcome.site
+	if (outcome.reader) props.reader = outcome.reader
+	if (outcome.reason) props.reason = outcome.reason
+	if (outcome.enginesFailed) props.engines_failed = outcome.enginesFailed
+	if (outcome.engineReason) props.engine_reason = outcome.engineReason
+	if (outcome.cached) props.cached = true
+	if (outcome.repeat !== undefined) props.repeat = outcome.repeat
 	if (ids.session_id) props.session_id = ids.session_id
 	if (ids.actor_id) props.actor_id = ids.actor_id
 	if (ids.workspace_id) props.workspace_id = ids.workspace_id

@@ -23,6 +23,14 @@ describe('signup_to_first_result', () => {
 		expect(isFlowStep('signup_to_first_result', 'intro_shown')).toBe(true)
 		expect(isFlowStep('signup_to_first_result', 'intro_clicked')).toBe(true)
 	})
+
+	it('has the card steps before the first run', () => {
+		expect(isFlowStep('signup_to_first_result', 'card_shown')).toBe(true)
+		expect(isFlowStep('signup_to_first_result', 'card_saved')).toBe(true)
+		expect(FLOW_STEPS.signup_to_first_result.indexOf('card_saved')).toBeLessThan(
+			FLOW_STEPS.signup_to_first_result.indexOf('first_run_started'),
+		)
+	})
 })
 
 describe('integration_connect', () => {
@@ -78,6 +86,20 @@ describe('buildFlowStepProps', () => {
 		expect(typed).toMatchObject({ via: 'typed' })
 		expect(typed).not.toHaveProperty('step_index')
 		expect(buildFlowStepProps(base)).not.toHaveProperty('via')
+	})
+
+	it('adds trial_state only when the detail has it', () => {
+		const base = {
+			flow: 'signup_to_first_result',
+			step: 'first_run_started',
+			flowId: 'p-1',
+			surface: 'backend' as const,
+			durationMs: null,
+		}
+		expect(buildFlowStepProps({ ...base, detail: { trial_state: 'awaiting_card' } })).toMatchObject(
+			{ trial_state: 'awaiting_card' },
+		)
+		expect(buildFlowStepProps(base)).not.toHaveProperty('trial_state')
 	})
 
 	it('returns exactly flow, step, flow_id, surface and duration_ms', () => {
@@ -152,6 +174,16 @@ describe('buildFlowErrorProps', () => {
 		})
 		expect(props?.error_category).toBe('unknown')
 		expect(FLOW_ERROR_CATEGORIES).toContain('unknown')
+	})
+
+	it('adds trial_state only when given', () => {
+		const first = { ...base, flow: 'signup_to_first_result', step: 'first_run_completed' }
+		expect(
+			buildFlowErrorProps({ ...first, errorCategory: 'timeout', trialState: 'started' }),
+		).toMatchObject({ trial_state: 'started' })
+		expect(buildFlowErrorProps({ ...first, errorCategory: 'timeout' })).not.toHaveProperty(
+			'trial_state',
+		)
 	})
 
 	it('drops an unknown step', () => {

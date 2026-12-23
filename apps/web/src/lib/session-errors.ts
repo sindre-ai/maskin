@@ -38,7 +38,7 @@ export function toastSessionCreateError(
 	}
 	// The workspace is waiting for its card: nothing runs until the trial has started.
 	if (err instanceof ApiError && err.code === 'TRIAL_NOT_STARTED') {
-		toast.error('Your trial has not started. Add a card to begin your 7 days.', {
+		toast.error('Your trial has not started. Add a card to begin your 14 days.', {
 			action: {
 				label: 'Add card',
 				onClick: () => navigate({ to: '/start-trial/$workspaceId', params: { workspaceId } }),

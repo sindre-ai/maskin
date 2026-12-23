@@ -10,7 +10,7 @@ const PAGES = [
 	{ path: 'loops', field: { role: 'searchbox', name: 'Search flows' } },
 	{ path: 'agents', field: { role: 'searchbox', name: 'Search agents' } },
 	{ path: 'marketplace', field: { role: 'searchbox', name: 'Filter marketplace' } },
-	{ path: 'chats', field: { role: 'searchbox', name: 'Search chats' } },
+	{ path: 'chats', field: { role: 'combobox', name: 'Search chats' } },
 ] as const
 
 for (const vp of SHIP_GATE_VIEWPORTS) {

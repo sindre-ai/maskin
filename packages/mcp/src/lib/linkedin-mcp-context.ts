@@ -55,8 +55,11 @@ export interface LinkedInMcpInstanceConfig {
 	/**
 	 * The identity half of the instance slug:
 	 *   - personal → literal `personal`
-	 *   - page     → page's `public_identifier` (e.g. `maskinio`) — NOT the
-	 *                numeric page id, so the slug stays human-readable.
+	 *   - page     → page's `public_identifier` (e.g. `maskinio`) when the
+	 *                enumeration supplies it; otherwise the numeric page id.
+	 *                The live v2 managed-pages list sends no
+	 *                `public_identifier`, so the id is the fallback that keeps
+	 *                a page identity registrable at all.
 	 */
 	identitySlug: string
 	/** Human-facing name templated into every tool description at register-time. */

@@ -1,8 +1,11 @@
+import { OpenAPIHono } from '@hono/zod-openapi'
+import type { Database } from '@maskin/db'
 import { events, files, objects, relationships } from '@maskin/db/schema'
 import { eq, inArray, sql } from 'drizzle-orm'
 import {
 	buildCreateObjectBody,
 	buildFile,
+	ensureWorkspaceMember,
 	insertActor,
 	insertObject,
 	insertWorkspace,
@@ -202,6 +205,193 @@ describe('Objects Integration', () => {
 		})
 	})
 
+	describe('POST /api/objects/bulk-update dry run, skip and field filters', () => {
+		const post = (app: ReturnType<typeof createApp>, body: unknown) =>
+			app.request(
+				jsonRequest('POST', '/api/objects/bulk-update', body, { 'x-workspace-id': workspaceId }),
+			)
+
+		it('dry run writes nothing, skip leaves marked records alone, metadata_empty finds untagged', async () => {
+			const app = createApp()
+			const actor = getTestActorId()
+			const untagged = await insertObject(db, workspaceId, actor, {
+				type: 'task',
+				status: 'todo',
+				metadata: {},
+			})
+			const held = await insertObject(db, workspaceId, actor, {
+				type: 'task',
+				status: 'todo',
+				metadata: { hold: 'yes' },
+			})
+			const tagged = await insertObject(db, workspaceId, actor, {
+				type: 'task',
+				status: 'todo',
+				metadata: { business_type: 'saas' },
+			})
+			const ids = [untagged.id, held.id]
+			const patch = { metadata: { business_type: 'retail' } }
+			const skip = { metadata_eq: { hold: 'yes' } }
+
+			const dry = await (await post(app, { ids, patch, skip, dry_run: true })).json()
+			expect(dry.dry_run).toEqual({ matched: 1, sample_ids: [untagged.id] })
+			expect(dry.skipped).toEqual([held.id])
+			const [still] = await db.select().from(objects).where(eq(objects.id, untagged.id))
+			expect(still?.metadata).toEqual({})
+
+			const real = await (await post(app, { ids, patch, skip })).json()
+			expect(real.results).toEqual([{ id: untagged.id, ok: true }])
+			expect(real.skipped).toEqual([held.id])
+			const [after] = await db.select().from(objects).where(eq(objects.id, untagged.id))
+			expect(after?.metadata).toEqual({ business_type: 'retail' })
+
+			const missing = await app.request(
+				jsonGet('/api/objects?type=task&metadata_empty=business_type', {
+					'x-workspace-id': workspaceId,
+				}),
+			)
+			const rowIds = ((await missing.json()) as { id: string }[]).map((r) => r.id)
+			const ours = [untagged.id, held.id, tagged.id]
+			expect(rowIds.filter((id) => ours.includes(id))).toEqual([held.id])
+		})
+
+		it('skips held, do-not-contact and erased records when protection is on, and writes them when lifted', async () => {
+			const app = createApp()
+			const actor = getTestActorId()
+			const open = await insertObject(db, workspaceId, actor, {
+				type: 'contact',
+				status: 'qualified',
+			})
+			const held = await insertObject(db, workspaceId, actor, {
+				type: 'contact',
+				status: 'qualified',
+				metadata: { held_reason: 'asked to wait' },
+			})
+			const dnc = await insertObject(db, workspaceId, actor, {
+				type: 'contact',
+				status: 'qualified',
+				metadata: { dnc: true },
+			})
+			const erased = await insertObject(db, workspaceId, actor, {
+				type: 'contact',
+				status: 'deleted_by_request',
+			})
+			const notDnc = await insertObject(db, workspaceId, actor, {
+				type: 'contact',
+				status: 'qualified',
+				metadata: { dnc: false },
+			})
+			const ids = [open.id, held.id, dnc.id, erased.id, notDnc.id]
+			const patch = { metadata: { business_type: 'retail' } }
+
+			// A person's call writes marked records unless it asks for protection.
+			const person = await (await post(app, { ids: [held.id], patch, dry_run: true })).json()
+			expect(person.dry_run.matched).toBe(1)
+
+			const real = await (
+				await post(app, { ids, patch, skip: { include_protected: false } })
+			).json()
+			expect(real.results.map((r: { id: string }) => r.id).sort()).toEqual(
+				[open.id, notDnc.id].sort(),
+			)
+			expect([...real.skipped].sort()).toEqual([held.id, dnc.id, erased.id].sort())
+			const [heldAfter] = await db.select().from(objects).where(eq(objects.id, held.id))
+			expect(heldAfter?.metadata).toEqual({ held_reason: 'asked to wait' })
+
+			const lifted = await (
+				await post(app, { ids: [held.id], patch, skip: { include_protected: true } })
+			).json()
+			expect(lifted.results).toEqual([{ id: held.id, ok: true }])
+		})
+
+		it('sets title and content, and finds empty built-in fields', async () => {
+			const app = createApp()
+			const actor = getTestActorId()
+			const blank = await insertObject(db, workspaceId, actor, {
+				type: 'insight',
+				status: 'new',
+				content: null,
+				driver: null,
+			})
+			const written = await insertObject(db, workspaceId, actor, {
+				type: 'insight',
+				status: 'new',
+				content: 'has a body',
+				driver: actor,
+			})
+			const list = async (query: string) =>
+				(
+					(await (
+						await app.request(
+							jsonGet(`/api/objects?type=insight&${query}`, { 'x-workspace-id': workspaceId }),
+						)
+					).json()) as { id: string }[]
+				).map((r) => r.id)
+
+			expect(await list('metadata_empty=content')).toEqual([blank.id])
+			expect(await list('metadata_empty=driver')).toEqual([blank.id])
+			expect(await list('metadata_not_empty=content')).toEqual([written.id])
+
+			const res = await (
+				await post(app, { ids: [blank.id], patch: { title: 'Named', content: 'now filled' } })
+			).json()
+			expect(res.results).toEqual([{ id: blank.id, ok: true }])
+			const [row] = await db.select().from(objects).where(eq(objects.id, blank.id))
+			expect(row?.title).toBe('Named')
+			expect(row?.content).toBe('now filled')
+			expect(await list('metadata_empty=content')).toEqual([])
+		})
+
+		it('adds edges and flow membership for many ids, with no patch, once', async () => {
+			const app = createApp()
+			const actor = getTestActorId()
+			const flow = await insertObject(db, workspaceId, actor, { type: 'loop', status: 'pilot' })
+			const bet = await insertObject(db, workspaceId, actor, { type: 'bet', status: 'active' })
+			const a = await insertObject(db, workspaceId, actor, { type: 'task', status: 'todo' })
+			const b = await insertObject(db, workspaceId, actor, { type: 'task', status: 'todo' })
+			const body = {
+				ids: [a.id, b.id],
+				flow_id: flow.id,
+				add_edges: [{ type: 'relates_to', target_id: bet.id }],
+			}
+
+			const first = await (await post(app, body)).json()
+			expect(first.results).toEqual([
+				{ id: a.id, ok: true },
+				{ id: b.id, ok: true },
+			])
+			expect(first.edges_added).toBe(4)
+			const second = await (await post(app, body)).json()
+			expect(second.edges_added).toBe(0)
+
+			const edges = await db
+				.select()
+				.from(relationships)
+				.where(inArray(relationships.targetId, [a.id, b.id, bet.id]))
+			expect(edges.map((e) => `${e.sourceId}>${e.targetId}:${e.type}`).sort()).toEqual(
+				[
+					`${flow.id}>${a.id}:in_loop`,
+					`${flow.id}>${b.id}:in_loop`,
+					`${a.id}>${bet.id}:relates_to`,
+					`${b.id}>${bet.id}:relates_to`,
+				].sort(),
+			)
+			// An edge-only call does not rewrite the rows.
+			const [rowA] = await db.select().from(objects).where(eq(objects.id, a.id))
+			expect(rowA?.updatedAt?.getTime()).toBe(a.updatedAt?.getTime())
+		})
+
+		it('refuses a flow_id that is not a flow, and a call that does nothing', async () => {
+			const app = createApp()
+			const actor = getTestActorId()
+			const task = await insertObject(db, workspaceId, actor, { type: 'task', status: 'todo' })
+			const notFlow = await post(app, { ids: [task.id], flow_id: task.id })
+			expect(notFlow.status).toBe(400)
+			const empty = await post(app, { ids: [task.id] })
+			expect(empty.status).toBe(400)
+		})
+	})
+
 	describe('POST /api/objects/bulk-update', () => {
 		it('updates many objects in one call and emits one event per object', async () => {
 			const app = createApp()
@@ -387,6 +577,164 @@ describe('Objects Integration', () => {
 			expect(res.status).toBe(200)
 			const [after] = await db.select().from(objects).where(eq(objects.id, obj.id))
 			expect(after.metadata).toEqual({ source: 'slack', priority: 'high' })
+		})
+	})
+
+	describe('rehearsal is a person’s switch', () => {
+		// The shared harness always acts as the test owner. These cases need an agent caller.
+		function appAs(actorId: string, actorType: 'human' | 'agent') {
+			const app = new OpenAPIHono<{
+				Variables: { db: Database; actorId: string; actorType: string; workspaceRole: string }
+			}>()
+			app.use('*', async (c, next) => {
+				c.set('db', db as Database)
+				c.set('actorId', actorId)
+				c.set('actorType', actorType)
+				c.set('workspaceRole', 'member')
+				await next()
+			})
+			app.route('/api/objects', objectsRoutes as never)
+			return app
+		}
+
+		async function anAgent() {
+			const agent = await insertActor(db, { type: 'agent', name: 'Rehearsal agent' })
+			await ensureWorkspaceMember(db, workspaceId, agent.id)
+			return agent
+		}
+
+		function bulkPatch(ids: string[], metadata: Record<string, unknown>) {
+			return jsonRequest(
+				'POST',
+				'/api/objects/bulk-update',
+				{ ids, patch: { metadata } },
+				{ 'x-workspace-id': workspaceId },
+			)
+		}
+
+		async function storedMetadata(id: string) {
+			const [row] = await db
+				.select({ metadata: objects.metadata })
+				.from(objects)
+				.where(eq(objects.id, id))
+			return (row.metadata ?? {}) as Record<string, unknown>
+		}
+
+		it('refuses an agent turning rehearsal off in a batch, per id, and still applies the rest', async () => {
+			const agent = await anAgent()
+			const rehearsing = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Rehearsing flow',
+				status: 'active',
+				metadata: { rehearsal: true },
+			})
+			const idle = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Idle flow',
+				status: 'active',
+				metadata: {},
+			})
+
+			const res = await appAs(agent.id, 'agent').request(
+				bulkPatch([rehearsing.id, idle.id], { rehearsal: false }),
+			)
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			const byId = new Map(
+				body.results.map((r: { id: string; ok: boolean; error?: string }) => [r.id, r]),
+			)
+			expect(byId.get(rehearsing.id)).toMatchObject({ ok: false })
+			expect(byId.get(rehearsing.id)).toMatchObject({
+				error: expect.stringContaining('Rehearsal is a setting only a person changes'),
+			})
+			// Already off, so writing it off writes nothing new and is not a flip.
+			expect(byId.get(idle.id)).toMatchObject({ ok: true })
+
+			expect((await storedMetadata(rehearsing.id)).rehearsal).toBe(true)
+		})
+
+		it('refuses an agent turning rehearsal on in a batch', async () => {
+			const agent = await anAgent()
+			const flow = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Idle flow',
+				status: 'active',
+				metadata: { owner_note: 'keep' },
+			})
+
+			const res = await appAs(agent.id, 'agent').request(bulkPatch([flow.id], { rehearsal: true }))
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body.results[0]).toMatchObject({ ok: false })
+			expect(await storedMetadata(flow.id)).toEqual({ owner_note: 'keep' })
+		})
+
+		it('lets an agent write other metadata on a rehearsing flow and keeps the switch on', async () => {
+			const agent = await anAgent()
+			const flow = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Rehearsing flow',
+				status: 'active',
+				metadata: { rehearsal: true },
+			})
+
+			const res = await appAs(agent.id, 'agent').request(
+				bulkPatch([flow.id], { public_tags: ['outreach'] }),
+			)
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body.results[0]).toMatchObject({ ok: true })
+			expect(await storedMetadata(flow.id)).toEqual({
+				rehearsal: true,
+				public_tags: ['outreach'],
+			})
+		})
+
+		it('lets a person turn rehearsal off in a batch', async () => {
+			const flow = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Rehearsing flow',
+				status: 'active',
+				metadata: { rehearsal: true },
+			})
+
+			const res = await appAs(getTestActorId(), 'human').request(
+				bulkPatch([flow.id], { rehearsal: false }),
+			)
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body.results[0]).toMatchObject({ ok: true })
+			expect((await storedMetadata(flow.id)).rehearsal).toBe(false)
+		})
+
+		it('refuses an agent that flips the switch through a single update, and allows other keys', async () => {
+			const agent = await anAgent()
+			const flow = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Rehearsing flow',
+				status: 'active',
+				metadata: { rehearsal: true },
+			})
+			const app = appAs(agent.id, 'agent')
+
+			const flip = await app.request(
+				jsonRequest('PATCH', `/api/objects/${flow.id}`, { metadata: { rehearsal: false } }),
+			)
+			expect(flip.status).toBe(403)
+			expect((await storedMetadata(flow.id)).rehearsal).toBe(true)
+
+			const other = await app.request(
+				jsonRequest('PATCH', `/api/objects/${flow.id}`, { metadata: { public_tags: ['x'] } }),
+			)
+			expect(other.status).toBe(200)
+			expect(await storedMetadata(flow.id)).toEqual({
+				rehearsal: true,
+				public_tags: ['x'],
+			})
 		})
 	})
 
@@ -748,6 +1096,135 @@ describe('Objects Integration', () => {
 			const todo = body.columns.find((column: { value: string }) => column.value === 'todo')
 			expect(todo.total).toBe(1)
 			expect(todo.objects.map((obj: { id: string }) => obj.id)).toEqual([match.id])
+		})
+	})
+
+	describe('metadata.<field> filters: several values and is-not', () => {
+		async function seedBusinessTypes() {
+			const actorId = getTestActorId()
+			const make = (title: string, metadata: Record<string, unknown>) =>
+				insertObject(db, workspaceId, actorId, { type: 'task', status: 'todo', title, metadata })
+			return {
+				a: await make('a', { business_type: 'a', segment: 'x' }),
+				b: await make('b', { business_type: 'b', segment: 'y' }),
+				c: await make('c', { business_type: 'c', segment: 'x' }),
+				none: await make('none', { segment: 'x' }),
+			}
+		}
+		const headers = () => ({ 'x-workspace-id': workspaceId })
+		const listIds = async (query: string) => {
+			const res = await createApp().request(jsonGet(`/api/objects?type=task&${query}`, headers()))
+			expect(res.status).toBe(200)
+			return ((await res.json()) as Array<{ id: string }>).map((row) => row.id).sort()
+		}
+
+		it('matches any of several comma-separated values', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('metadata.business_type=a,b')).toEqual([rows.a.id, rows.b.id].sort())
+		})
+
+		it('keeps one value behaving as before', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('metadata.business_type=a')).toEqual([rows.a.id])
+		})
+
+		it('returns the rest, including items with no value, for is-not with one value', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('not.metadata.business_type=a')).toEqual(
+				[rows.b.id, rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		it('returns the rest, including items with no value, for is-not with several values', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('not.metadata.business_type=a,b')).toEqual(
+				[rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		it('combines a positive and a negated filter on different fields', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('metadata.segment=x&not.metadata.business_type=a')).toEqual(
+				[rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		it('rejects an unsafe field name in a negated filter with 400', async () => {
+			const res = await createApp().request(
+				jsonGet('/api/objects?not.metadata.bad-field=x', headers()),
+			)
+			expect(res.status).toBe(400)
+		})
+
+		it('does not treat a quote in a value as SQL', async () => {
+			const rows = await seedBusinessTypes()
+			// The comma splits the values into "a'" and "b": only b is excluded.
+			expect(await listIds("not.metadata.business_type=a',b")).toEqual(
+				[rows.a.id, rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		it('applies the same filters to the board', async () => {
+			const rows = await seedBusinessTypes()
+			const res = await createApp().request(
+				jsonGet('/api/objects/board?type=task&not.metadata.business_type=a,b', headers()),
+			)
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			const todo = body.columns.find((column: { value: string }) => column.value === 'todo')
+			expect(todo.total).toBe(2)
+			expect(todo.objects.map((obj: { id: string }) => obj.id).sort()).toEqual(
+				[rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		describe('GET /api/objects/facets', () => {
+			const groups = async (query: string) => {
+				const res = await createApp().request(
+					jsonGet(
+						`/api/objects/facets?type=task&group_by=metadata.business_type&${query}`,
+						headers(),
+					),
+				)
+				expect(res.status).toBe(200)
+				const body = (await res.json()) as {
+					total: number
+					groups: Array<{ value: string; total: number }>
+				}
+				return {
+					total: body.total,
+					groups: Object.fromEntries(body.groups.map((g) => [g.value, g.total])),
+				}
+			}
+
+			it('counts every value of the grouped field when that field has a filter', async () => {
+				await seedBusinessTypes()
+				const positive = await groups('metadata.business_type=a')
+				expect(positive.groups).toEqual({ a: 1, b: 1, c: 1, '': 1 })
+				expect(positive.total).toBe(1)
+				const negated = await groups('not.metadata.business_type=a,b')
+				expect(negated.groups).toEqual({ a: 1, b: 1, c: 1, '': 1 })
+				expect(negated.total).toBe(2)
+			})
+
+			it('still applies the other filters to the counts', async () => {
+				await seedBusinessTypes()
+				const result = await groups('metadata.business_type=a&metadata.segment=x')
+				expect(result.groups).toEqual({ a: 1, c: 1, '': 1 })
+				expect(result.total).toBe(1)
+			})
+
+			it('keeps the filter on counts for a different grouped axis', async () => {
+				await seedBusinessTypes()
+				const res = await createApp().request(
+					jsonGet(
+						'/api/objects/facets?type=task&group_by=status&metadata.business_type=a,b',
+						headers(),
+					),
+				)
+				const body = (await res.json()) as { total: number }
+				expect(body.total).toBe(2)
+			})
 		})
 	})
 

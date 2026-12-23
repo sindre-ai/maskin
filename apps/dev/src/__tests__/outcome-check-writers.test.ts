@@ -56,7 +56,15 @@ const WRITERS: Record<string, Writer> = {
 		via: 'not-an-agent-route',
 		note: 'Install of a flow with a checklist moves its new tasks from backlog to todo, which is not a closed status. Not a close.',
 	},
-	"lib/integrations/providers/skjald/meeting-sync.ts :: { title, content, status: 'done', metadata: metadata(existingMetadata), updatedAt: new Date(), }":
+	"services/agent-onboarding-checklist.ts :: { status: 'todo', updatedAt: new Date() }": {
+		via: 'not-an-agent-route',
+		note: 'Creation of a new agent moves its new startup checklist tasks from backlog to todo, which is not a closed status. Not a close.',
+	},
+	"services/task-session-restart.ts :: { status: 'blocked', updatedAt: new Date() }": {
+		via: 'not-an-agent-route',
+		note: 'When a task has used up its session restarts, the platform moves it from in_progress to blocked. Blocked is not a closed status. Not a close.',
+	},
+	'lib/integrations/providers/skjald/meeting-sync.ts :: { title, content, status, metadata: metadata(existingMetadata), updatedAt: new Date(), }':
 		{
 			via: 'not-an-agent-route',
 			note: 'Server sync of a meeting from Skjald. Not an agent call and not a task or bet.',

@@ -1,5 +1,10 @@
 import type { Database, Transaction } from '@maskin/db'
-import { type AgentGrantAccess, agentGrants } from '@maskin/db/schema'
+import {
+	type AgentGrantAccess,
+	type GroupLevels,
+	agentGrants,
+	integrations,
+} from '@maskin/db/schema'
 import { and, eq, notInArray, sql } from 'drizzle-orm'
 
 /**
@@ -33,6 +38,23 @@ export async function insertKeychainGrants(
 }
 
 /**
+ * What agents without an entry of their own get for action groups. An agent that takes an entry of
+ * its own and sends no groups starts from these, so adding an exception for its level does not
+ * silently drop the per-action levels it already had.
+ */
+async function defaultGroupLevels(
+	tx: Database | Transaction,
+	integrationId: string,
+): Promise<GroupLevels | null> {
+	const [row] = await tx
+		.select({ levels: integrations.defaultGroupLevels })
+		.from(integrations)
+		.where(eq(integrations.id, integrationId))
+		.limit(1)
+	return row?.levels ?? null
+}
+
+/**
  * Makes the explicit grants on an integration equal `grants`: removes the rest, adds or
  * updates the listed. Returns the grants before and after, for the audit trail.
  */
@@ -41,20 +63,37 @@ export async function replaceAgentGrants(
 	input: {
 		workspaceId: string
 		integrationId: string
-		grants: { actorId: string; access: AgentGrantAccess }[]
+		/** groupLevels left out keeps what the agent has saved; null clears it. */
+		grants: { actorId: string; access: AgentGrantAccess; groupLevels?: GroupLevels | null }[]
 		createdBy: string
 	},
 ): Promise<{
-	before: { actorId: string; access: AgentGrantAccess }[]
-	after: { actorId: string; access: AgentGrantAccess }[]
+	before: { actorId: string; access: AgentGrantAccess; groupLevels: GroupLevels | null }[]
+	after: { actorId: string; access: AgentGrantAccess; groupLevels: GroupLevels | null }[]
 }> {
 	const before = await tx
-		.select({ actorId: agentGrants.actorId, access: agentGrants.access })
+		.select({
+			actorId: agentGrants.actorId,
+			access: agentGrants.access,
+			groupLevels: agentGrants.groupLevels,
+		})
 		.from(agentGrants)
 		.where(eq(agentGrants.integrationId, input.integrationId))
+	const saved = new Map(before.map((g) => [g.actorId, g.groupLevels]))
+	const fromDefault = await defaultGroupLevels(tx, input.integrationId)
 	// Last write wins for a repeated agent.
-	const byActor = new Map(input.grants.map((g) => [g.actorId, g.access]))
-	const after = [...byActor].map(([actorId, access]) => ({ actorId, access }))
+	const byActor = new Map(input.grants.map((g) => [g.actorId, g]))
+	const after = [...byActor].map(([actorId, g]) => ({
+		actorId,
+		access: g.access,
+		// Left out: what the agent has saved, and for an agent with no entry yet, the default's.
+		groupLevels:
+			g.groupLevels === undefined
+				? saved.has(actorId)
+					? (saved.get(actorId) ?? null)
+					: fromDefault
+				: g.groupLevels,
+	}))
 	if (after.length === 0) {
 		await tx.delete(agentGrants).where(eq(agentGrants.integrationId, input.integrationId))
 		return { before, after }
@@ -76,17 +115,25 @@ export async function replaceAgentGrants(
 				integrationId: input.integrationId,
 				actorId: g.actorId,
 				access: g.access,
+				groupLevels: g.groupLevels,
 				createdBy: input.createdBy,
 			})),
 		)
 		.onConflictDoUpdate({
 			target: [agentGrants.integrationId, agentGrants.actorId],
-			set: { access: sql`excluded.access`, updatedAt: new Date() },
+			set: {
+				access: sql`excluded.access`,
+				groupLevels: sql`excluded.group_levels`,
+				updatedAt: new Date(),
+			},
 		})
 	return { before, after }
 }
 
-/** Sets one agent's grant. Returns the previous access (null if it had no row). */
+/**
+ * Sets one agent's grant. groupLevels left out keeps the groups already saved; null clears them.
+ * Returns the previous access (null if it had no row).
+ */
 export async function upsertAgentGrant(
 	tx: Transaction,
 	input: {
@@ -94,11 +141,12 @@ export async function upsertAgentGrant(
 		integrationId: string
 		actorId: string
 		access: AgentGrantAccess
+		groupLevels?: GroupLevels | null
 		createdBy: string
 	},
 ): Promise<AgentGrantAccess | null> {
 	const [existing] = await tx
-		.select({ access: agentGrants.access })
+		.select({ access: agentGrants.access, groupLevels: agentGrants.groupLevels })
 		.from(agentGrants)
 		.where(
 			and(
@@ -108,6 +156,13 @@ export async function upsertAgentGrant(
 		)
 		.for('update')
 		.limit(1)
+	// Left out: what the agent has saved, and for an agent with no entry yet, the default's.
+	const groupLevels =
+		input.groupLevels === undefined
+			? existing
+				? (existing.groupLevels ?? null)
+				: await defaultGroupLevels(tx, input.integrationId)
+			: input.groupLevels
 	await tx
 		.insert(agentGrants)
 		.values({
@@ -115,11 +170,12 @@ export async function upsertAgentGrant(
 			integrationId: input.integrationId,
 			actorId: input.actorId,
 			access: input.access,
+			groupLevels,
 			createdBy: input.createdBy,
 		})
 		.onConflictDoUpdate({
 			target: [agentGrants.integrationId, agentGrants.actorId],
-			set: { access: input.access, updatedAt: new Date() },
+			set: { access: input.access, groupLevels, updatedAt: new Date() },
 		})
 	return existing?.access ?? null
 }

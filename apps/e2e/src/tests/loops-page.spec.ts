@@ -114,7 +114,7 @@ test.describe('Loops list page', () => {
 			await expect(page.getByText('Zulu pipeline')).toBeVisible()
 			await expect(page.getByText('Alpha pipeline')).toHaveCount(0)
 			await search.fill('zzzz-nothing')
-			await expect(page.getByText('No flows match.')).toBeVisible()
+			await expect(page.getByText('No flows match “zzzz-nothing”')).toBeVisible()
 			await search.fill('')
 			await expect(page.getByText('Alpha pipeline')).toBeVisible()
 		})

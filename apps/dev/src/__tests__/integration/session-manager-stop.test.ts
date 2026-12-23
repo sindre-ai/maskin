@@ -1,10 +1,15 @@
-import { events, agentServers, sessionLogs, sessions } from '@maskin/db/schema'
+import {
+	events,
+	agentServers,
+	sessionDispatchAttempts,
+	sessionLogs,
+	sessions,
+} from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { eq } from 'drizzle-orm'
 import { __resetPosthogEventBudgetForTesting } from '../../lib/analytics/event-budget'
 import {
 	__resetPosthogPrivacyForTesting,
-	capturePosthogEvent,
 	configurePosthogPrivacy,
 } from '../../lib/analytics/posthog'
 import { logger } from '../../lib/logger'
@@ -577,55 +582,250 @@ describe('SessionManager.runWatchdog — session_state-aware reaper (Integration
 		expect(eventRows.some((e) => e.action === 'session_failed')).toBe(false)
 	})
 
-	// (b) A row waiting on machine capacity for >24h must emit the PostHog
-	// signal but MUST NOT be settled — the retry-scheduler (Commit 7) owns
-	// re-triggering; the reaper's only job for this state is telemetry.
-	it('a waiting_for_machine row past 24h emits session_waiting_stuck and is not settled', async () => {
-		const twentyFiveHoursAgo = new Date(Date.now() - 25 * 60 * 60 * 1000)
-		const session = await insertSession(db, workspaceId, actorId, actorId, {
-			status: 'queued',
-			sessionState: 'waiting_for_machine',
-			stateEnteredAt: twentyFiveHoursAgo,
-			startedAt: null,
-			timeoutAt: null,
-		})
+	// (b) A row waiting on machine capacity for >24h is settled as failed
+	// (dispatch_failure) only when nothing can still start it: it is not held at the
+	// daily limit and has no pending dispatch-queue row. Held rows and rows with a
+	// live queue row keep waiting.
+	describe('waiting_for_machine past 24h', () => {
+		const twentyFiveHoursAgo = () => new Date(Date.now() - 25 * 60 * 60 * 1000)
 
-		const originalKey = process.env.POSTHOG_API_KEY
-		// The PostHog helper is fire-and-forget over fetch; short-circuit it by
-		// clearing the key so no live network I/O happens, then spy on the
-		// wrapper via a small dynamic import re-mock at the module boundary
-		// isn't ergonomic here — instead assert the row stayed untouched and
-		// that a fetch was NOT made to the ingest endpoint (which would be the
-		// only observable side effect if the key were live).
-		process.env.POSTHOG_API_KEY = ''
-		const fetchSpy = vi.spyOn(globalThis, 'fetch')
-
-		const manager = await tickReaper()
-		try {
-			// no-op
-		} finally {
-			fetchSpy.mockRestore()
-			if (originalKey === undefined) Reflect.deleteProperty(process.env, 'POSTHOG_API_KEY')
-			else process.env.POSTHOG_API_KEY = originalKey
+		async function reap() {
+			const manager = await tickReaper()
 			await manager.stop()
 		}
 
-		// Directly exercise the emit path so the test is not silent about the
-		// contract of capturePosthogEvent — a follow-up refactor that skips
-		// this call in the reaper will show up as this assertion (and the
-		// reaper's own emit) both going quiet at once.
-		await capturePosthogEvent('session_waiting_stuck', session.id, {
-			workspace_id: workspaceId,
-		})
-		expect(fetchSpy).not.toHaveBeenCalledWith(
-			expect.stringContaining('/i/v0/e/'),
-			expect.anything(),
-		)
+		it('with no queue row is settled failed/dispatch_failure', async () => {
+			const session = await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'starting',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: twentyFiveHoursAgo(),
+				startedAt: null,
+				timeoutAt: null,
+			})
 
-		const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
-		expect(row?.sessionState).toBe('waiting_for_machine')
-		expect(row?.status).toBe('queued')
-		expect(row?.completedAt).toBeNull()
+			await reap()
+
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.status).toBe('failed')
+			expect(row?.sessionState).toBe('done')
+			expect(row?.completedAt).not.toBeNull()
+			expect(
+				(row?.result as { failure_reason?: { reason_code?: string } } | null)?.failure_reason
+					?.reason_code,
+			).toBe('dispatch_failed')
+			const eventRows = await db.select().from(events).where(eq(events.entityId, session.id))
+			expect(eventRows.some((e) => e.action === 'session_failed')).toBe(true)
+		})
+
+		it('with a pending queue row is left waiting', async () => {
+			const session = await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'starting',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: twentyFiveHoursAgo(),
+				startedAt: null,
+				timeoutAt: null,
+			})
+			await db.insert(sessionDispatchAttempts).values({
+				sessionId: session.id,
+				idempotencyKey: `dispatch:${session.id}`,
+				status: 'pending',
+			})
+
+			await reap()
+
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.status).toBe('starting')
+			expect(row?.sessionState).toBe('waiting_for_machine')
+			expect(row?.completedAt).toBeNull()
+		})
+
+		it('held at the daily limit is left waiting', async () => {
+			const session = await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'starting',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: twentyFiveHoursAgo(),
+				startedAt: null,
+				timeoutAt: null,
+				config: { held: { importance: 'normal', held_at: new Date().toISOString() } },
+			})
+
+			await reap()
+
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.status).toBe('starting')
+			expect(row?.sessionState).toBe('waiting_for_machine')
+			expect(row?.completedAt).toBeNull()
+		})
+
+		it('under 24h is left waiting', async () => {
+			const session = await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'starting',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: new Date(Date.now() - 23 * 60 * 60 * 1000),
+				startedAt: null,
+				timeoutAt: null,
+			})
+
+			await reap()
+
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.status).toBe('starting')
+			expect(row?.sessionState).toBe('waiting_for_machine')
+		})
+	})
+
+	// (b2) session_waiting_stuck is sent once per stuck state, not on every pass: a
+	// stuck session used to send about 300 events in 2 days. A new state (a new
+	// state_entered_at) reports again, and the event says why the row waits.
+	describe('session_waiting_stuck is sent once per stuck state, with a reason', () => {
+		let fetchSpy: ReturnType<typeof vi.spyOn>
+		let originalKey: string | undefined
+
+		beforeEach(() => {
+			originalKey = process.env.POSTHOG_API_KEY
+			process.env.POSTHOG_API_KEY = 'phc_test'
+			configurePosthogPrivacy(db)
+			__resetPosthogEventBudgetForTesting()
+			fetchSpy = vi
+				.spyOn(globalThis, 'fetch')
+				.mockImplementation(async () => new Response('{}', { status: 200 }))
+		})
+
+		afterEach(() => {
+			fetchSpy.mockRestore()
+			__resetPosthogPrivacyForTesting()
+			if (originalKey === undefined) Reflect.deleteProperty(process.env, 'POSTHOG_API_KEY')
+			else process.env.POSTHOG_API_KEY = originalKey
+		})
+
+		// The stuck-waiting events sent for this test's workspace so far.
+		function stuckEvents(): Array<Record<string, unknown>> {
+			return fetchSpy.mock.calls
+				.map(([, init]: [unknown, { body?: string } | undefined]) =>
+					JSON.parse(String(init?.body ?? '{}')),
+				)
+				.filter(
+					(body: { event?: string; properties?: { workspace_id?: string } }) =>
+						body.event === 'session_waiting_stuck' && body.properties?.workspace_id === workspaceId,
+				)
+				.map((body: { properties: Record<string, unknown> }) => body.properties)
+		}
+
+		async function passes(count: number) {
+			for (let i = 0; i < count; i++) {
+				const manager = await tickReaper()
+				await manager.stop()
+			}
+		}
+
+		function waitingRow(overrides: Record<string, unknown> = {}) {
+			return insertSession(db, workspaceId, actorId, actorId, {
+				status: 'queued',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+				startedAt: null,
+				timeoutAt: null,
+				...overrides,
+			})
+		}
+
+		it('two passes over the same stuck session send one event with a reason', async () => {
+			const session = await waitingRow()
+
+			await passes(2)
+
+			const sent = stuckEvents()
+			expect(sent).toHaveLength(1)
+			expect(sent[0]).toMatchObject({
+				workspace_id: workspaceId,
+				actor_id: actorId,
+				reason: 'no_queue_row',
+				waited_hours: 25,
+			})
+			expect(sent[0]?.state_entered_at).toEqual(expect.any(String))
+			// With no queue row nothing can start it, so the first pass also settles it.
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.sessionState).toBe('done')
+			expect(row?.status).toBe('failed')
+		})
+
+		it('a row already reported for its stuck state is still settled', async () => {
+			const stateEnteredAt = new Date(Date.now() - 25 * 60 * 60 * 1000)
+			const session = await waitingRow({
+				stateEnteredAt,
+				config: { waiting_stuck_emitted_for: stateEnteredAt.toISOString() },
+			})
+
+			await passes(1)
+
+			// Reported on an earlier pass, so no new event, but the settle check still runs.
+			expect(stuckEvents()).toHaveLength(0)
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.sessionState).toBe('done')
+			expect(row?.status).toBe('failed')
+			expect(
+				(row?.result as { failure_reason?: { reason_code?: string } } | null)?.failure_reason
+					?.reason_code,
+			).toBe('dispatch_failed')
+		})
+
+		it('a new stuck state of the same session sends again', async () => {
+			const session = await waitingRow()
+			// A pending queue row keeps the row waiting so a second state can report.
+			await db.insert(sessionDispatchAttempts).values({
+				sessionId: session.id,
+				idempotencyKey: `stuck-${session.id}`,
+				status: 'pending',
+			})
+			await passes(1)
+			expect(stuckEvents()).toHaveLength(1)
+
+			await db
+				.update(sessions)
+				.set({ stateEnteredAt: new Date(Date.now() - 26 * 60 * 60 * 1000) })
+				.where(eq(sessions.id, session.id))
+			await passes(2)
+
+			expect(stuckEvents()).toHaveLength(2)
+		})
+
+		it('says a queue row exists, with its attempts and next run time', async () => {
+			const session = await waitingRow()
+			const nextAttemptAt = new Date(Date.now() + 60 * 60 * 1000)
+			await db.insert(sessionDispatchAttempts).values({
+				sessionId: session.id,
+				idempotencyKey: `stuck-${session.id}`,
+				attempt: 2,
+				nextAttemptAt,
+			})
+
+			await passes(1)
+
+			const sent = stuckEvents()
+			expect(sent).toHaveLength(1)
+			expect(sent[0]).toMatchObject({
+				reason: 'queue_row_exists',
+				queue_attempts: 2,
+				queue_status: 'pending',
+				queue_next_attempt_at: nextAttemptAt.toISOString(),
+			})
+		})
+
+		it('says held at the daily limit for a held session that was not released', async () => {
+			await waitingRow({
+				config: {
+					held: {
+						importance: 'normal',
+						held_at: new Date().toISOString(),
+						until: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+					},
+				},
+			})
+
+			await passes(1)
+
+			expect(stuckEvents().map((e) => e.reason)).toEqual(['held_at_daily_limit'])
+		})
 	})
 
 	// (c) A row in session_state='starting' past BOOT_STALL_MS (5 min) flips
@@ -1264,20 +1464,27 @@ describe('SessionManager.runWatchdog — session_state-aware reaper (Integration
 			startedAt: sixMinAgo,
 			timeoutAt: null,
 		})
-		await insertSession(db, workspaceId, actorId, actorId, {
+		const waiting = await insertSession(db, workspaceId, actorId, actorId, {
 			status: 'queued',
 			sessionState: 'waiting_for_machine',
 			stateEnteredAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
 			startedAt: null,
 			timeoutAt: null,
 		})
+		// A pending queue row keeps the reaper from settling this row: it is only the hook that
+		// makes step 8 emit its PostHog event, and settling it would add a second fetch.
+		await db.insert(sessionDispatchAttempts).values({
+			sessionId: waiting.id,
+			idempotencyKey: `dispatch:${waiting.id}`,
+			status: 'pending',
+		})
 
 		const originalKey = process.env.POSTHOG_API_KEY
 		process.env.POSTHOG_API_KEY = 'phc_test'
 		// The workspace's privacy setting gates every send, so the capture needs the lookup wired.
 		configurePosthogPrivacy(db)
-		// session_waiting_stuck is sampled; a draw of 0 is always under the rate, so
-		// the capture (and the fetch that flips the row) happens on every run.
+		// The capture (and the fetch that flips the row) happens on the first pass over
+		// the waiting row: session_waiting_stuck is sent once per stuck state.
 		const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
 		__resetPosthogEventBudgetForTesting()
 		let captureCalls = 0

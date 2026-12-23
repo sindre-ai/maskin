@@ -7,7 +7,6 @@ import {
 	useConversationMessages,
 	useSendMessage,
 } from '@/hooks/use-conversation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { useUndoSend } from '@/hooks/use-undo-send'
 import { type ConversationParticipantResponse, type MessageMetadata, api } from '@/lib/api'
@@ -18,7 +17,12 @@ import {
 	EMPTY_CHAT_SELECTION,
 	chatSelectionReducer,
 } from '@/lib/chat-selection'
-import { type ComposerCue, NEUTRAL_PLACEHOLDER, deriveComposerCue } from '@/lib/composer-cue'
+import {
+	type ComposerCue,
+	NEUTRAL_PLACEHOLDER,
+	deriveComposerCue,
+	deriveReplyLine,
+} from '@/lib/composer-cue'
 import { findLastEditableMessage } from '@/lib/last-editable-message'
 import { MESSAGE_MAX_MENTIONS } from '@maskin/shared'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
@@ -40,6 +44,8 @@ interface ThreadComposerProps {
 	 * called with that message's id. Without it, or in a reply box, the arrow does nothing special.
 	 */
 	onEditLast?: (messageId: number) => void
+	/** Escape in the box, when nothing in it used the key: the thread pane closes with it. */
+	onEscape?: () => void
 	/**
 	 * Makes this a reply under a top-level message: sends carry `thread_root_id` and
 	 * `also_in_channel`, the recipient (when there is one) is seeded as a mention, and
@@ -72,6 +78,7 @@ export function ThreadComposer({
 	fillRequest: parentFill,
 	fileDrop,
 	onEditLast,
+	onEscape,
 	reply,
 }: ThreadComposerProps) {
 	const [selection, dispatch] = useReducer(chatSelectionReducer, EMPTY_CHAT_SELECTION)
@@ -91,7 +98,6 @@ export function ThreadComposer({
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
 	const { data: workspaceActors } = useActors(workspaceId)
-	const richText = useFeatureFlag('chat-formatting')
 
 	const self = getStoredActor()
 	// Where a pasted provider secret gets vaulted: the running session of this chat and
@@ -244,8 +250,9 @@ export function ThreadComposer({
 	// Group-chat cue (3 or more active participants). While a needed answer is still
 	// loading it is the neutral placeholder with no hint; the box itself is never disabled.
 	// In a small chat the cue is null and today's text stays.
-	const cue = useMemo<ComposerCue | null>(() => {
-		if (!conversation) return { placeholder: NEUTRAL_PLACEHOLDER, hint: null }
+	const { cue, replyLine } = useMemo<{ cue: ComposerCue | null; replyLine: string | null }>(() => {
+		if (!conversation)
+			return { cue: { placeholder: NEUTRAL_PLACEHOLDER, hint: null }, replyLine: null }
 		const joiningAgents: ConversationParticipantResponse[] = []
 		for (const id of selection.agents) {
 			if (conversation.participants.some((p) => p.actorId === id)) continue
@@ -261,14 +268,18 @@ export function ThreadComposer({
 				})
 			}
 		}
-		return deriveComposerCue({
+		const input = {
 			selfId: self?.id ?? '',
 			participants: conversation.participants,
 			joiningAgents,
 			taggedIds: selection.agents,
 			messages: messagesQuery.data ? flattenMessagesOldestFirst(messagesQuery.data) : null,
 			hasMoreMessages: messagesQuery.hasNextPage,
-		})
+		}
+		return {
+			cue: deriveComposerCue(input),
+			replyLine: deriveReplyLine(input),
+		}
 	}, [
 		conversation,
 		selection.agents,
@@ -312,7 +323,8 @@ export function ThreadComposer({
 				onRemoveFile={(fileId) => dispatch({ type: 'remove_file', fileId })}
 				externalError={error}
 				onDismissExternalError={() => setError(null)}
-				hint={cue ? cue.hint : undefined}
+				// The line under the box that always says who will reply.
+				hint={replyLine ?? undefined}
 				// The accessible name stays constant while the visible placeholder
 				// names the counterpart — a name that changed with the thread's lead
 				// would make the same control a different control to a screen reader.
@@ -321,8 +333,9 @@ export function ThreadComposer({
 				fillRequest={fillRequest}
 				fileDrop={fileDrop}
 				onEditLast={handleEditLast}
+				onEscape={onEscape}
 				inlineTags
-				richText={richText}
+				richText
 				// The full-screen view for long text, here and in thread replies. It is named for who the
 				// message goes to, as the placeholder is.
 				expandable={{ title: expandTitle }}

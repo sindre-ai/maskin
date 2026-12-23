@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
-import { events, actors, forYouWithdrawals, objects, workspaceMembers } from '@maskin/db/schema'
+import {
+	events,
+	actors,
+	forYouWithdrawals,
+	objects,
+	sessions,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import { type CommentDecision, PILOT_REFUSAL } from '@maskin/shared'
 import { and, asc, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from './analytics/posthog'
@@ -8,6 +15,7 @@ import { postComment } from './comments'
 import { recordEventReturning } from './events/record-event'
 import { frontendBaseUrl } from './file-urls'
 import { logger } from './logger'
+import { argsForCard } from './mandates/tool-call'
 import { PILOT_FLOW_STATUSES, flowsOfSession } from './session-flow'
 
 /**
@@ -35,6 +43,9 @@ export const FLOW_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000
 
 export const APPROVE_LABEL = 'Approve'
 export const REJECT_LABEL = 'Reject'
+
+/** pilot: the flow is in pilot. rule: a mandate rule asks, in a flow or outside one. */
+export type HoldStep = 'pilot' | 'rule'
 
 export type PilotHoldResult = { held: false } | { held: true; message: string }
 
@@ -68,16 +79,36 @@ export function callHash(tool: string, args: unknown): string {
 		.digest('hex')
 }
 
-export function waitingMessage(): string {
-	return `${PILOT_REFUSAL}. A card is waiting for a person to approve this exact call. Nothing was done. End your turn: you are woken after they answer, then repeat the same call and it goes through once.`
+/** The first words of every refusal: the pilot line, or the rule line outside a flow. */
+const leadOf = (step: HoldStep): string =>
+	step === 'rule' ? 'A rule in this workspace asks a person first' : PILOT_REFUSAL
+
+export function waitingMessage(step: HoldStep = 'pilot'): string {
+	return `${leadOf(step)}. A card is waiting for a person to approve this exact call. Nothing was done. End your turn: you are woken after they answer, then repeat the same call and it goes through once.`
 }
 
-export function rejectedMessage(): string {
-	return `${PILOT_REFUSAL}, and a person rejected this exact call. Nothing was done. Do not retry it or look for another way to do it.`
+export function rejectedMessage(step: HoldStep = 'pilot'): string {
+	return `${leadOf(step)}, and a person rejected this exact call. Nothing was done. Do not retry it or look for another way to do it.`
 }
 
-function cannotCheckMessage(): string {
-	return `${PILOT_REFUSAL}. This flow could not be checked just now, so the call was held. Nothing was done. Try again shortly.`
+function cannotCheckMessage(step: HoldStep = 'pilot'): string {
+	return `${leadOf(step)}. This call could not be checked just now, so it was held. Nothing was done. Try again shortly.`
+}
+
+function gateCardOptions(): CommentDecision['options'] {
+	return [
+		{
+			label: APPROVE_LABEL,
+			destructive: true,
+			consequences: ['The agent repeats the call once', 'It goes out exactly as asked'],
+		},
+		{
+			// Neither button is recommended: the first card must not steer a person towards stopping
+			// the work, or towards sending.
+			label: REJECT_LABEL,
+			consequences: ['Nothing goes out', 'The agent is told it was rejected'],
+		},
+	]
 }
 
 /** Builds the card. Plain words, one clause per line, nothing a person has to decode. */
@@ -87,29 +118,35 @@ export function buildGateCard(input: {
 	tool: string
 	/** Link to the flow the card is posted on. Without one the line names the flow in words. */
 	flowUrl?: string | null
+	/** The call's arguments as short lines (argsForCard), so a person can judge the call itself. */
+	argLines?: readonly string[]
+	/** pilot: the flow is in pilot. rule: a rule asks, in or outside a flow. Default pilot. */
+	step?: 'pilot' | 'rule'
 }): { content: string; decision: CommentDecision } {
 	const step = input.tool.replace(/_/g, ' ')
 	const flow = input.flowUrl ? `[${input.flowTitle}](${input.flowUrl})` : input.flowTitle
+	const call =
+		input.argLines && input.argLines.length > 0
+			? `\n\nThe call:\n${input.argLines.map((line) => `- ${line}`).join('\n')}`
+			: ''
+	if (input.step === 'rule') {
+		return {
+			content: `Held for a person: ${step}. A rule in this workspace asks before this step. After a person answers, repeat the same call.${call}\n\nAbout: ${flow}`,
+			decision: {
+				title: 'Allow this step?',
+				summary: `${input.agentName} wants to run "${step}". A rule in this workspace asks a person first.`,
+				options: gateCardOptions(),
+				no_draft_needed: true,
+			},
+		}
+	}
 	return {
-		content: `${PILOT_REFUSAL}. Held: ${step}. After a person answers, repeat the same call.\n\nNew flows ask before anything leaves the company. Move the flow to live to stop asking. Flow: ${flow}`,
+		content: `${PILOT_REFUSAL}. Held: ${step}. After a person answers, repeat the same call.${call}\n\nNew flows ask before anything leaves the company. Move the flow to live to stop asking. Flow: ${flow}`,
 		decision: {
 			title: 'Allow this step in pilot?',
 			summary: `${input.agentName} wants to run "${step}" in ${input.flowTitle}. The flow is in pilot, so it waits for a person.`,
-			options: [
-				{
-					label: APPROVE_LABEL,
-					destructive: true,
-					consequences: ['The agent repeats the call once', 'It goes out exactly as asked'],
-				},
-				{
-					// Neither button is recommended: the first card a new flow shows must not steer a person
-					// towards stopping the work the flow was made to do, or towards sending.
-					label: REJECT_LABEL,
-					consequences: ['Nothing goes out', 'The agent is told it was rejected'],
-				},
-			],
-			// The card names the step in its summary. The call's arguments are never stored here, so
-			// there is no message to attach.
+			options: gateCardOptions(),
+			// The card names the step in its summary and lists the call's arguments in its text.
 			no_draft_needed: true,
 		},
 	}
@@ -306,11 +343,108 @@ export async function checkPilotHold(
 	}
 	const flow = pilotFlows[0]
 	if (!flow) return { held: false }
+	return holdOnObject(db, input, { id: flow.id, step: 'pilot' })
+}
 
+/**
+ * The task a card is posted on when a session started from no item (a person chatting). One per
+ * session: the first call makes it and links the session to it (initiatedFromObjectId), so later
+ * calls find it and repeated calls do not pile up tasks. The agent drives it, so the answer wakes
+ * the agent that asked. Returns null when the session does not exist.
+ */
+async function anchorForSession(
+	db: Database,
+	input: PilotHoldInput & { sessionId: string },
+): Promise<string | null> {
+	return db.transaction(async (tx) => {
+		// Two calls at once from one session must not each make a task.
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtext(${`flow-anchor:${input.sessionId}`}))`,
+		)
+		const [session] = await tx
+			.select({ anchor: sessions.initiatedFromObjectId })
+			.from(sessions)
+			.where(and(eq(sessions.id, input.sessionId), eq(sessions.workspaceId, input.workspaceId)))
+			.limit(1)
+		if (!session) return null
+		if (session.anchor) return session.anchor
+
+		const [task] = await tx
+			.insert(objects)
+			.values({
+				workspaceId: input.workspaceId,
+				type: 'task',
+				title: `Approve ${input.tool}`.slice(0, 120),
+				content:
+					'A rule in this workspace asks a person before this step. The card for it is in the comments. Once a person answers, the agent repeats the call or stops.',
+				status: 'backlog',
+				driver: input.agentId,
+				createdBy: input.agentId,
+				metadata: { source: 'other' },
+			})
+			.returning({ id: objects.id })
+		if (!task) throw new Error('anchor task insert returned no row')
+		await recordEventReturning(tx, {
+			workspaceId: input.workspaceId,
+			actorId: input.agentId,
+			action: 'created',
+			entityType: 'task',
+			entityId: task.id,
+			data: { type: 'task', status: 'backlog', source: 'approval_anchor' },
+		})
+		await tx
+			.update(sessions)
+			.set({ initiatedFromObjectId: task.id })
+			.where(and(eq(sessions.id, input.sessionId), eq(sessions.workspaceId, input.workspaceId)))
+		return task.id
+	})
+}
+
+/**
+ * A call a mandate rule asks about, outside a flow in pilot. The card goes on the item the session
+ * started from, with the call's arguments on it. A session that started from no item (a person
+ * chatting) gets a small task made for it, so the card still has somewhere to go. A call with no
+ * session at all has nothing to link, so it is refused with the reason and nothing is done.
+ */
+export async function holdOutsideFlow(
+	db: Database,
+	input: PilotHoldInput,
+): Promise<PilotHoldResult> {
+	const noCard = {
+		held: true as const,
+		message: `${leadOf('rule')}, but there is no session to post a card for. Nothing was done. Ask the person to approve the exact call, then repeat it.`,
+	}
+	if (!input.sessionId) return noCard
+	try {
+		const anchor = await anchorForSession(db, { ...input, sessionId: input.sessionId })
+		if (!anchor) return noCard
+		return holdOnObject(db, input, { id: anchor, step: 'rule' })
+	} catch (err) {
+		logger.error('Could not find where to post the card, holding the call', {
+			workspaceId: input.workspaceId,
+			tool: input.tool,
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return { held: true, message: cannotCheckMessage('rule') }
+	}
+}
+
+/**
+ * The hold itself, on one object: spend an approval of exactly this call, else keep one card per
+ * call on that object and refuse. Shared by the pilot hold (the object is the flow) and the rule
+ * hold outside a flow (the object is the item the session started from).
+ */
+async function holdOnObject(
+	db: Database,
+	input: PilotHoldInput,
+	target: { id: string; step: HoldStep },
+): Promise<PilotHoldResult> {
+	const flow = { id: target.id }
+	const step = target.step
 	try {
 		const hash = callHash(input.tool, input.args)
 		if (await spendApproval(db, input, hash, flow.id)) {
-			await capture('flow_approval_used', input, { step: 'pilot' })
+			await capture('flow_approval_used', input, { step })
 			return { held: false }
 		}
 
@@ -324,19 +458,19 @@ export async function checkPilotHold(
 				data: {
 					tool: input.tool,
 					kind: 'needs_approval',
-					step: 'pilot',
+					step,
 					hash,
 					...(cardEventId ? { card_event_id: String(cardEventId) } : {}),
 				},
 			})
 			await capture('flow_gate_refused', input, {
-				step: 'pilot',
+				step,
 				kind: 'needs_approval',
 				new_card: state === 'new',
 			})
 			return {
 				held: true as const,
-				message: state === 'rejected' ? rejectedMessage() : waitingMessage(),
+				message: state === 'rejected' ? rejectedMessage(step) : waitingMessage(step),
 			}
 		}
 
@@ -364,6 +498,8 @@ export async function checkPilotHold(
 				flowTitle: flowRow?.title ?? 'this flow',
 				tool: input.tool,
 				flowUrl: flowUrl(input.workspaceId, flow.id),
+				argLines: argsForCard(input.args),
+				step,
 			})
 			const posted = await postComment(txDb, {
 				workspaceId: input.workspaceId,
@@ -384,7 +520,7 @@ export async function checkPilotHold(
 			tool: input.tool,
 			error: err instanceof Error ? err.message : String(err),
 		})
-		return { held: true, message: cannotCheckMessage() }
+		return { held: true, message: cannotCheckMessage(step) }
 	}
 }
 

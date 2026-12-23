@@ -39,12 +39,32 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // at 209,619 characters from the two measured raises (not measured by running the test).
 // Raised 6 Dec 2026 for the archive_chat tool: 209,854 characters (measured) after trimming its
 // wording, about 240 fewer than the first draft (210,094).
+// Raised 6 Dec 2026 for the submit_check_result tool: 211,285 characters (measured) after trimming
+// its wording and dropping the per-field descriptions, about 600 fewer than the first draft (211,880).
+// Raised 8 Dec 2026 for the reject_draft_from_chat tool: about 1,020 characters (computed by hand, not
+// measured by running the test), on top of 211,285.
+// Raised 9 Dec 2026 for the get_daily_digest tool (read-only, two arguments): estimated at about
+// 650 characters, not yet measured; CI's first red or green on this test sets the final number.
 // Raised 6 Dec 2026 when the model bet branch met main: the model input on create_trigger,
 // update_trigger, create_sub_chat, create_chat and schedule_next_step on top of main's measured size.
 // Estimated at 211,401 characters (main's measured size plus the model bet's measured 1,547), not measured by running the test.
-// Raised 7 Dec 2026 when the firm lookup tools met the bet branch: the two firm tools (about 3,500 characters
-// after trimming) on top of the bet branch's estimated size, plus call_id on both. Estimated, not measured by running the test.
-const TOOL_LIST_BUDGET = 215_000
+// Raised 7 Dec 2026 for the bulk_update_objects tool and metadata_fields on list_objects:
+// 214,076 characters measured by CI on the PR branch, so 2,675 more than the 211,401 before it.
+// The budget leaves about 400 for the query_data filter lists now being separate schemas (no $ref).
+// Raised 8 Dec 2026 when the access levels bet branch met main: the Read, Draft and Full wording,
+// the action groups and the request_integration_owner tool (about 2,500 characters, measured on the bet
+// branch as 209,038 against a 206,5xx base), on top of main's 214,076. Estimated, not measured by running the test.
+// Raised 13 Dec 2026 when the mandates bet branch met main: both bets' raises added together (main's TOOL_LIST_BUDGET plus the mandates bet's own raises over their shared base). CI measured the merged list at 220,118 characters, so the budget is 220,300.
+// Raised 15 Dec 2026 for the desktop_recreate tool (admin reset of a stuck agent computer): 218,245
+// characters measured by running the test on the PR branch, about 1,250 of them the new tool's wording.
+// Raised 19 Dec 2026 for the mandates bet branch meeting main again: set from both measured raises
+// over their shared 214,076 base (the bet's 6,042 and main's desktop_recreate 4,169). No fresh size
+// read was taken; the test passes at this number when run on the merged head.
+// Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
+// one extra field (sources) on post_conversation_message, so the merged list stays under it.
+// Raised 23 Dec 2026 when the Prospekt bet branch met main: the two firm tools (about 3,500 characters
+// after trimming, plus call_id on both) on top of main's 224,600. Estimated, not measured by running the test.
+const TOOL_LIST_BUDGET = 228_200
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

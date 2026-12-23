@@ -41,6 +41,24 @@ private struct FakeBackend: DecisionBackend {
 	func markUnread(entityId: String) async throws {}
 }
 
+private actor ChatCalls {
+	var sends: [(conversationId: String, content: String, key: String?)] = []
+	func send(_ s: (String, String, String?)) { sends.append((s.0, s.1, s.2)) }
+}
+
+private struct FakeChatSender: ChatReplySending {
+	var calls: ChatCalls
+	var error: (any Error)?
+
+	func sendMessage(conversationID: String, content: String, idempotencyKey: String) async throws {
+		if let error { throw error }
+		await calls.send((conversationID, content, idempotencyKey))
+	}
+}
+
+private let chatPayload = PushChatReplyPayload(
+	workspaceId: "ws-1", notificationId: "n-1", conversationId: "c-1")
+
 private final class FakeQueue: DecisionQueueing, @unchecked Sendable {
 	private let lock = NSLock()
 	private var _writes: [QueuedDecision] = []
@@ -63,16 +81,23 @@ private func signedIn() -> InMemorySecretStore {
 
 private func handler(
 	_ backend: FakeBackend, queue: FakeQueue = FakeQueue(), secrets: InMemorySecretStore = signedIn(),
-	timeout: Duration = .seconds(5),
+	chat: FakeChatSender? = nil, timeout: Duration = .seconds(5),
 	waitForDeadline: (@Sendable (ContinuousClock.Instant) async throws -> Void)? = nil
 ) -> NotificationActionHandler {
+	let chatFactory: NotificationActionHandler.ChatReplyFactory?
+	if let chat {
+		chatFactory = { (_: StoredSession, _: String) in chat }
+	} else {
+		chatFactory = nil
+	}
 	if let waitForDeadline {
 		return NotificationActionHandler(
-			secrets: secrets, backend: { _, _ in backend }, queue: queue, attemptTimeout: timeout,
-			waitForDeadline: waitForDeadline)
+			secrets: secrets, backend: { _, _ in backend }, queue: queue, chat: chatFactory,
+			attemptTimeout: timeout, waitForDeadline: waitForDeadline)
 	}
 	return NotificationActionHandler(
-		secrets: secrets, backend: { _, _ in backend }, queue: queue, attemptTimeout: timeout)
+		secrets: secrets, backend: { _, _ in backend }, queue: queue, chat: chatFactory,
+		attemptTimeout: timeout)
 }
 
 /// A shared budget that lasts through the first write and is spent by the second: the first wait
@@ -255,5 +280,74 @@ struct NotificationActionHandlerLaterTests {
 			laterDefaults: defaults)
 		let outcome = await handler.perform(.later, userText: nil, payload: payload)
 		if case .deferred = outcome {} else { Issue.record("expected .deferred, got \(outcome)") }
+	}
+}
+
+@Suite("NotificationActionHandler chat reply")
+struct NotificationActionHandlerChatTests {
+	@Test func chatReplyPostsTheTypedTextIntoTheNamedChat() async {
+		let chatCalls = ChatCalls()
+		let outcome = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: chatCalls))
+			.performChatReply(text: "  On my way \n", payload: chatPayload)
+		#expect(outcome == .sent("On my way"))
+		#expect(await chatCalls.sends.map(\.conversationId) == ["c-1"])
+		#expect(await chatCalls.sends.first?.content == "On my way")
+	}
+
+	@Test func emptyChatReplyIsRefusedWithoutAnyRequest() async {
+		let chatCalls = ChatCalls()
+		let outcome = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: chatCalls))
+			.performChatReply(text: "   ", payload: chatPayload)
+		#expect(outcome == .failed("Type a reply first."))
+		#expect(await chatCalls.sends.isEmpty)
+	}
+
+	@Test func chatReplyWithNoSessionIsNotSignedIn() async {
+		let chatCalls = ChatCalls()
+		let outcome = await handler(
+			FakeBackend(calls: Calls()), secrets: InMemorySecretStore(),
+			chat: FakeChatSender(calls: chatCalls)
+		).performChatReply(text: "On my way", payload: chatPayload)
+		#expect(outcome == .notSignedIn)
+		#expect(await chatCalls.sends.isEmpty)
+	}
+
+	@Test func chatReplyReportsTheServerReasonAndIsNotQueued() async {
+		let queue = FakeQueue()
+		let chatCalls = ChatCalls()
+		let sender = FakeChatSender(
+			calls: chatCalls,
+			error: ChatsHTTPError(status: 404, message: "This conversation no longer exists."))
+		let outcome = await handler(FakeBackend(calls: Calls()), queue: queue, chat: sender)
+			.performChatReply(text: "On my way", payload: chatPayload)
+		#expect(outcome == .failed("This conversation no longer exists."))
+		#expect(queue.writes.isEmpty)
+	}
+
+	@Test func chatReplyKeysAreStablePerNotificationAndText() async {
+		let a = ChatCalls(), b = ChatCalls(), c = ChatCalls()
+		_ = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: a))
+			.performChatReply(text: "On my way", payload: chatPayload)
+		_ = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: b))
+			.performChatReply(text: "On my way", payload: chatPayload)
+		_ = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: c))
+			.performChatReply(text: "Something else", payload: chatPayload)
+		let ka = await a.sends.first?.key
+		#expect(ka != nil)
+		#expect(ka == (await b.sends.first?.key))
+		#expect(ka != (await c.sends.first?.key))
+	}
+
+	@Test func chatReplyKeysDifferPerNotification() async {
+		let a = ChatCalls(), b = ChatCalls()
+		_ = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: a))
+			.performChatReply(text: "On my way", payload: chatPayload)
+		let secondPush = PushChatReplyPayload(
+			workspaceId: "ws-1", notificationId: "n-2", conversationId: "c-1")
+		_ = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: b))
+			.performChatReply(text: "On my way", payload: secondPush)
+		let ka = await a.sends.first?.key
+		#expect(ka != nil)
+		#expect(ka != (await b.sends.first?.key))
 	}
 }

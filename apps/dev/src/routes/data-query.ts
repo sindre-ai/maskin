@@ -16,6 +16,7 @@ import {
 import { and, eq, sql } from 'drizzle-orm'
 import { readSnapshot, saveSnapshot } from '../lib/data-query-snapshots'
 import { formatZodError, validationFailureHook } from '../lib/errors'
+import { ALIASED_OBJECT_REFS, buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 
 /** Mirrors LOOP_MEMBERSHIP_RELATIONSHIP_TYPE in `./loops.ts`. */
@@ -101,6 +102,12 @@ function fromAndWhere(workspaceId: string, spec: DataQuerySpec) {
 	for (const [field, value] of Object.entries(filters.metadata ?? {})) {
 		where.push(sql`o.metadata -> ${field}::text = ${JSON.stringify(value)}::jsonb`)
 	}
+	where.push(
+		...buildObjectFieldFilterConditions(
+			{ metadata_empty: filters.metadata_empty, metadata_not_empty: filters.metadata_not_empty },
+			ALIASED_OBJECT_REFS,
+		),
+	)
 	const tz = spec.timezone ?? 'UTC'
 	if (filters.created_after) where.push(sql`o.created_at >= ${boundSql(filters.created_after, tz)}`)
 	if (filters.created_before)

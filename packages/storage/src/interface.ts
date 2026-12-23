@@ -51,6 +51,12 @@ export interface StorageProvider {
 	abortMultipartUpload(key: string, uploadId: string): Promise<void>
 	/** Size of the stored object, or null when it does not exist. */
 	headObject(key: string): Promise<{ size: number } | null>
+	/**
+	 * True when the bucket exists. False when the storage service answers that it does
+	 * not, so a readiness check can tell a missing bucket from an unreachable service.
+	 * Throws when the service cannot be reached.
+	 */
+	headBucket(): Promise<boolean>
 	presignDownload(key: string, options: PresignDownloadOptions): Promise<string>
 	/**
 	 * URL a machine PUTs a whole object to in one request (no multipart). Signs the key only:

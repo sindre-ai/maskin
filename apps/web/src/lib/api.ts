@@ -9,10 +9,12 @@ import type {
 	DisplaySettingsBody,
 	FileCommentDto,
 	FileProposalDto,
+	FileRoundReceiver,
 	FileUploadSession,
 	FromSuggestedStep,
 	ListLoopsResponse,
 	LoopSummary,
+	MessageSources,
 	NeededTool,
 	OauthAuthorizeParams,
 	OauthGrantRow,
@@ -37,6 +39,7 @@ export type {
 	DisplaySettingsBody,
 	FileCommentDto,
 	FileProposalDto,
+	FileRoundReceiver,
 	ListLoopsResponse,
 	LoopSummary,
 	OauthAuthorizeParams,
@@ -55,14 +58,13 @@ import { readEveryPage } from './data-query-pages'
 import { reportApiFailure } from './faro'
 import { limitConcurrency } from './limit-concurrency'
 import { reportServerFailure, reportServerOk } from './server-reachability'
+import type { LinkPreview } from './web-links'
 
 import type {
 	DailyBudget,
 	DailyBudgetResponse,
 	NotificationPreferencesResponse,
 	ObjectPreview,
-	SendPermissionKind,
-	SendPermissionMode,
 	SessionActiveRow,
 	SessionStatsRow,
 	TeachRequest,
@@ -961,27 +963,10 @@ export const api = {
 			return res.blob()
 		},
 	},
-	dineroBooking: {
-		get: (workspaceId: string) => request<DineroBookingState>('/dinero-booking', { workspaceId }),
-		set: (workspaceId: string, body: { enabled: boolean; acknowledged?: boolean }) =>
-			request<DineroBookingState>('/dinero-booking', { method: 'PUT', body, workspaceId }),
-	},
-	sendPermissions: {
-		get: (workspaceId: string) =>
-			request<SendPermissionsView>('/send-permissions', { workspaceId }),
-		/** `agentId` null is the workspace default; `mode` null removes an agent's own setting. */
-		set: (
-			workspaceId: string,
-			body: { agent_id: string | null; kind: SendPermissionKind; mode: SendPermissionMode | null },
-		) =>
-			request<{ agent_id: string | null; kind: string; mode: string | null }>('/send-permissions', {
-				method: 'PUT',
-				body,
-				workspaceId,
-			}),
-	},
 	integrations: {
 		list: (workspaceId: string) => request<IntegrationResponse[]>('/integrations', { workspaceId }),
+		readme: (id: string, workspaceId: string) =>
+			request<IntegrationReadme>(`/integrations/${id}/readme`, { workspaceId }),
 		chatCapture: (workspaceId: string, body: ChatCaptureInput) =>
 			request<ChatCaptureResponse>('/integrations/chat-capture', {
 				method: 'POST',
@@ -1032,10 +1017,17 @@ export const api = {
 				body: { grants },
 				workspaceId,
 			}),
-		setGrant: (id: string, workspaceId: string, actorId: string, access: AgentGrantAccess) =>
+		/** groupLevels left out keeps the groups already saved; null clears them. */
+		setGrant: (
+			id: string,
+			workspaceId: string,
+			actorId: string,
+			access: AgentGrantAccess,
+			groupLevels?: GroupLevels | null,
+		) =>
 			request<AgentGrant>(`/integrations/${id}/grants/${actorId}`, {
 				method: 'PUT',
-				body: { access },
+				body: groupLevels === undefined ? { access } : { access, groupLevels },
 				workspaceId,
 			}),
 		/** Allow the agent whose session asked in a chat to use a saved credential, and restart it. */
@@ -1064,18 +1056,32 @@ export const api = {
 			id: string,
 			workspaceId: string,
 			sessionId: string,
-			level: 'read' | 'read_write',
+			level: 'read' | 'draft' | 'read_write',
 			scope: 'chat' | 'always' = 'always',
+			groups?: GroupLevels,
 			agentId?: string,
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
 				`/integrations/${id}/allow-access`,
 				{
 					method: 'POST',
-					body: { sessionId, level, scope, ...(agentId ? { agentId } : {}) },
+					body: {
+						sessionId,
+						level,
+						scope,
+						...(groups && Object.keys(groups).length > 0 ? { groups } : {}),
+						...(agentId ? { agentId } : {}),
+					},
 					workspaceId,
 				},
 			),
+		/** Pick the one agent that owns an integration, or clear it with null. */
+		setOwner: (id: string, workspaceId: string, actorId: string | null) =>
+			request<{ ownerActorId: string | null }>(`/integrations/${id}/owner`, {
+				method: 'PUT',
+				body: { actorId },
+				workspaceId,
+			}),
 		removeGrant: (id: string, workspaceId: string, actorId: string) =>
 			request<{ actorId: string }>(`/integrations/${id}/grants/${actorId}`, {
 				method: 'DELETE',
@@ -1086,12 +1092,24 @@ export const api = {
 				method: 'DELETE',
 				workspaceId,
 			}),
-		setDefaultAccess: (id: string, workspaceId: string, defaultAgentAccess: DefaultAgentAccess) =>
-			request<{ defaultAgentAccess: DefaultAgentAccess }>(`/integrations/${id}/default-access`, {
-				method: 'PUT',
-				body: { defaultAgentAccess },
-				workspaceId,
-			}),
+		/** defaultGroupLevels left out keeps the groups already saved; null clears them. */
+		setDefaultAccess: (
+			id: string,
+			workspaceId: string,
+			defaultAgentAccess: DefaultAgentAccess,
+			defaultGroupLevels?: GroupLevels | null,
+		) =>
+			request<{ defaultAgentAccess: DefaultAgentAccess; defaultGroupLevels?: GroupLevels | null }>(
+				`/integrations/${id}/default-access`,
+				{
+					method: 'PUT',
+					body:
+						defaultGroupLevels === undefined
+							? { defaultAgentAccess }
+							: { defaultAgentAccess, defaultGroupLevels },
+					workspaceId,
+				},
+			),
 		undo: (id: string, workspaceId: string) =>
 			request<{ id: string; status: 'undone'; sessionEnded: boolean }>(`/integrations/${id}/undo`, {
 				method: 'POST',
@@ -1368,6 +1386,13 @@ export const api = {
 				workspaceId,
 				headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
 			}),
+		/** `POST /events/:id/answer-reason`: say why you skipped or held a decision card. */
+		answerReason: (workspaceId: string, eventId: number, reason: string) =>
+			request<EventResponse>(`/events/${eventId}/answer-reason`, {
+				method: 'POST',
+				body: { reason },
+				workspaceId,
+			}),
 		/** `PATCH /events/:id`: change the text of a comment you wrote. */
 		update: (workspaceId: string, eventId: number, content: string) =>
 			request<EventResponse>(`/events/${eventId}`, {
@@ -1487,6 +1512,16 @@ export const api = {
 			}),
 		usage: (workspaceId: string) =>
 			request<BillingUsageResponse>('/billing/usage', { workspaceId }),
+		/**
+		 * The Stripe customer portal for this workspace's customer. The address is
+		 * minted per request, so there is no fixed portal link anywhere in the browser.
+		 */
+		portal: (workspaceId: string, body: BillingPortalInput) =>
+			request<BillingPortalResponse>('/billing/portal', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
 		trial: {
 			setup: (workspaceId: string) =>
 				request<TrialSetupResponse>('/billing/trial/setup', { method: 'POST', workspaceId }),
@@ -1518,6 +1553,53 @@ export const api = {
 			request<DailyBudgetResponse>('/billing/daily-budget', {
 				method: 'PUT',
 				body: { daily_budget },
+				workspaceId,
+			}),
+	},
+
+	// The gate's decision records, read only: what the Why page draws.
+	gateRecords: {
+		list: (
+			workspaceId: string,
+			params?: { nobodyWatching?: boolean; cursor?: number | null; signal?: AbortSignal },
+		) => {
+			const qs = new URLSearchParams()
+			if (params?.nobodyWatching) qs.set('nobody_watching', 'true')
+			if (params?.cursor) qs.set('cursor', String(params.cursor))
+			const query = qs.toString()
+			return request<GateRecordListResponse>(`/gate-records${query ? `?${query}` : ''}`, {
+				workspaceId,
+				signal: params?.signal,
+			})
+		},
+		why: (workspaceId: string, entityId: string) =>
+			request<GateWhyChain>(`/gate-records/why/${encodeURIComponent(entityId)}`, { workspaceId }),
+		replay: (workspaceId: string, eventId: number) =>
+			request<GateReplayResult>(`/gate-records/${eventId}/replay`, { workspaceId }),
+	},
+
+	// The one autonomy page: the ladder, exception rows and the read-only edit preview.
+	mandates: {
+		overview: (workspaceId: string) =>
+			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
+		saveRow: (workspaceId: string, body: MandateRowBody) =>
+			request<{ id: string }>('/mandates/rows', { method: 'POST', body, workspaceId }),
+		revokeRow: (workspaceId: string, id: string) =>
+			request<{ ok: true }>(`/mandates/rows/${encodeURIComponent(id)}`, {
+				method: 'DELETE',
+				workspaceId,
+			}),
+		replayPreview: (workspaceId: string, body: MandateRowBody) =>
+			request<MandateReplayPreview>('/mandates/replay-preview', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
+		/** The owner's one tap on a rehearsed run. Owner or admin only; never sends anything. */
+		rehearsalVerdict: (workspaceId: string, body: MandateRehearsalVerdictBody) =>
+			request<{ case_id: string }>('/rehearsal/verdict', {
+				method: 'POST',
+				body,
 				workspaceId,
 			}),
 	},
@@ -1963,6 +2045,9 @@ export const api = {
 				body: data,
 				workspaceId,
 			}),
+		/** Deletes a chat for everyone (soft: an admin can restore it for 30 days). Creator or admin only. */
+		remove: (id: string, workspaceId: string) =>
+			request<void>(`/conversations/${id}`, { method: 'DELETE', workspaceId }),
 		addParticipants: (id: string, workspaceId: string, actorIds: string[]) =>
 			request<ConversationParticipantResponse[]>(`/conversations/${id}/participants`, {
 				method: 'POST',
@@ -2006,6 +2091,18 @@ export const api = {
 					workspaceId,
 				},
 			),
+		// Answers a question card without posting a message: the answer is saved on the card and the
+		// agent is told. 409 when the card was answered already.
+		answerQuestionCard: (
+			id: string,
+			workspaceId: string,
+			messageId: number,
+			answers: MessageQuestionAnswer['answers'],
+		) =>
+			request<{ question_answered: MessageQuestionAnswered; delivered: boolean }>(
+				`/conversations/${id}/messages/${messageId}/answer`,
+				{ method: 'POST', body: { answers }, workspaceId },
+			),
 		// Idempotent: reacting with an emoji you already used changes nothing.
 		reactToMessage: (id: string, workspaceId: string, messageId: number, emoji: string) =>
 			request<void>(`/conversations/${id}/messages/${messageId}/reactions`, {
@@ -2018,6 +2115,20 @@ export const api = {
 				`/conversations/${id}/messages/${messageId}/reactions?emoji=${encodeURIComponent(emoji)}`,
 				{ method: 'DELETE', workspaceId },
 			),
+		// The sender takes a saved page preview off their message (`removed`) or puts it back
+		// (`ready`). Only the sender may; everyone then sees the address as a chip.
+		setLinkPreviewStatus: (
+			id: string,
+			workspaceId: string,
+			messageId: number,
+			url: string,
+			status: 'removed' | 'ready',
+		) =>
+			request<void>(`/conversations/${id}/messages/${messageId}/link-previews`, {
+				method: 'PATCH',
+				body: { url, status },
+				workspaceId,
+			}),
 		updateMe: (id: string, workspaceId: string, data: UpdateConversationParticipantStateInput) =>
 			request<ConversationParticipantStateResponse>(`/conversations/${id}/me`, {
 				method: 'PATCH',
@@ -2025,8 +2136,12 @@ export const api = {
 				workspaceId,
 			}),
 		// Threads the caller started or replied in, across their conversations.
-		replyThreads: (workspaceId: string, params?: { limit?: number }) => {
-			const qs = params?.limit ? `?limit=${params.limit}` : ''
+		// With conversationId: every thread of that one chat, not only the caller's own.
+		replyThreads: (workspaceId: string, params?: { limit?: number; conversationId?: string }) => {
+			const search = new URLSearchParams()
+			if (params?.limit) search.set('limit', String(params.limit))
+			if (params?.conversationId) search.set('conversation_id', params.conversationId)
+			const qs = search.size > 0 ? `?${search.toString()}` : ''
 			return request<ReplyThreadListResponse>(`/conversations/threads${qs}`, { workspaceId })
 		},
 		markThreadRead: (id: string, workspaceId: string, rootId: number, lastReadMessageId: number) =>
@@ -2175,6 +2290,11 @@ export const api = {
 				body: data,
 				workspaceId,
 			}),
+		// The flow and chat a round can go to besides the items the file is attached to.
+		receivers: (workspaceId: string, fileId: string) =>
+			request<{ receivers: FileRoundReceiver[] }>(`/files/${fileId}/comments/receivers`, {
+				workspaceId,
+			}),
 		sendRound: (workspaceId: string, fileId: string, data: SendRoundInput) =>
 			request<SendRoundResponse>(`/files/${fileId}/comments/rounds`, {
 				method: 'POST',
@@ -2271,11 +2391,11 @@ export interface ClaudeOAuthImportInput {
 	nickname?: string
 }
 
-export type BillingPlan = 'trial' | 'starter' | 'pro' | 'team' | 'ultra' | 'enterprise'
+export type BillingPlan = 'trial' | 'starter' | 'standard' | 'pro' | 'team' | 'ultra' | 'enterprise'
 export type BillingStatus = 'active' | 'past_due' | 'canceled' | 'incomplete'
 
 export interface BillingCheckoutInput {
-	plan: 'starter' | 'pro' | 'ultra'
+	plan: 'starter' | 'standard' | 'pro' | 'ultra'
 	/** Total user seats to bill. Omitted means the server uses the current human member count. */
 	seat_count?: number
 	success_url: string
@@ -2285,6 +2405,15 @@ export interface BillingCheckoutInput {
 export interface BillingCheckoutResponse {
 	url: string
 	session_id: string
+}
+
+export interface BillingPortalInput {
+	/** Where Stripe returns the customer when they close the portal. */
+	return_url: string
+}
+
+export interface BillingPortalResponse {
+	url: string
 }
 
 export interface BillingBuyCreditsInput {
@@ -2746,6 +2875,8 @@ export interface UpdateActorInput {
 	llm_config?: Record<string, unknown>
 	/** Your own default workspace; null clears it. */
 	default_workspace_id?: string | null
+	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
+	mailbox?: string | null
 }
 
 export interface RunAgentInput {
@@ -2948,6 +3079,17 @@ export interface ToolServerHealth {
 	at: string
 }
 
+export interface IntegrationReadme {
+	integrationId: string
+	provider: string
+	name: string
+	owner: { actorId: string; name: string } | null
+	defaultAgentAccess: DefaultAgentAccess
+	tools: { name: string; kind: 'read' | 'write'; description: string | null }[] | null
+	note: string | null
+	markdown: string
+}
+
 export interface IntegrationResponse {
 	id: string
 	workspaceId: string
@@ -2979,8 +3121,14 @@ export interface IntegrationResponse {
 	displayName?: string | null
 	/** What an agent with no grant of its own may do. Keychain credentials are always 'none'. */
 	defaultAgentAccess?: DefaultAgentAccess
+	/** Levels set for action groups (LinkedIn posts), for agents with no grant of their own. */
+	defaultGroupLevels?: GroupLevels | null
+	/** The action groups this provider has. Empty or absent when it has none. */
+	actionGroups?: ActionGroup[]
 	/** Explicit per-agent grants. For a Keychain credential these are the only agents with access. */
 	agentGrants?: AgentGrant[]
+	/** The one agent a person picked to own the integration. Null until then. */
+	ownerActorId?: string | null
 	/** Saved credentials shared with an agent for one chat only. */
 	chatGrants?: Array<{
 		id: string
@@ -2990,35 +3138,31 @@ export interface IntegrationResponse {
 	}>
 }
 
-/** Where a send setting came from: the agent's own, the workspace default, or the starting table. */
-export type SendPermissionSource = 'agent' | 'workspace' | 'starting'
-
-export interface SendPermissionSetting {
-	mode: SendPermissionMode
-	source: SendPermissionSource
-}
-
-/** GET /api/send-permissions: the workspace default and each agent's resulting mode per kind. */
-export interface SendPermissionsView {
-	kinds: SendPermissionKind[]
-	modes: SendPermissionMode[]
-	workspace_default: Record<SendPermissionKind, SendPermissionSetting>
-	agents: Array<{
-		agent_id: string
-		name: string
-		settings: Record<SendPermissionKind, SendPermissionSetting>
-	}>
-}
-
 /** 'none' is an explicit no that beats a read default. A saved credential only uses read_write. */
-export type AgentGrantAccess = 'none' | 'read' | 'read_write'
+export type AgentGrantAccess = 'none' | 'read' | 'draft' | 'read_write'
 
 /** What an agent with no grant of its own gets. */
-export type DefaultAgentAccess = 'read' | 'read_write' | 'none'
+export type DefaultAgentAccess = 'read' | 'draft' | 'read_write' | 'none'
+
+/** The level of one named group of actions. Never 'none': the level for the integration does that. */
+export type AgentGroupLevel = 'read' | 'draft' | 'read_write'
+
+/** Group key to level. A group left out follows the level of the row. */
+export type GroupLevels = Record<string, AgentGroupLevel>
+
+/** One named group of actions a provider has, as the API lists it. */
+export interface ActionGroup {
+	key: string
+	label: string
+	/** Draft is a choice here. Without it the group takes Read or Full only. */
+	draft: boolean
+}
 
 export interface AgentGrant {
 	actorId: string
 	access: AgentGrantAccess
+	/** Levels set for action groups. Left out on a write: the groups already saved stay. */
+	groupLevels?: GroupLevels | null
 }
 
 export interface IntegrationGrants {
@@ -3380,6 +3524,9 @@ export interface ConversationListItemResponse {
 	later?: boolean
 	/** The last turn failed. `last_person_message_id` is the person's last message, the one Retry re-runs. */
 	error?: ChatListError | null
+	/** One half of a support chat: `customer` is the copy in the customer's workspace, `team` is ours.
+	 *  Both show under the External pill. Null or absent on every other chat. */
+	external?: 'customer' | 'team' | null
 }
 
 export interface ChatListWorking {
@@ -3417,6 +3564,8 @@ export interface ConversationDetailResponse {
 	// no chip, so the payload can start emitting it without a client-side
 	// change.
 	loop_id?: string | null
+	/** `customer` on the customer's copy of a support chat (the notice line shows), `team` on ours. */
+	external?: 'customer' | 'team' | null
 	participants: ConversationParticipantResponse[]
 }
 
@@ -3540,7 +3689,7 @@ export interface AgentAccessView {
 		integration_id: string
 		provider: string
 		name: string
-		access: 'none' | 'read' | 'read_write'
+		access: 'none' | 'read' | 'draft' | 'read_write'
 		source: 'grant' | 'default'
 		default_access: DefaultAgentAccess
 		server_attached: boolean
@@ -3549,6 +3698,15 @@ export interface AgentAccessView {
 		kind: 'integration' | 'tool_server'
 		/** Tool server Maskin sits in front of: Read / Read & write / No access, not just on or off. */
 		gated: boolean
+		/** The action groups the integration has, each with this agent's level for it. */
+		groups?: Array<{
+			key: string
+			label: string
+			draft: boolean
+			level: 'none' | 'read' | 'draft' | 'read_write'
+			/** 'group': a person set it for the group. 'integration': it follows the level above. */
+			source: 'group' | 'integration'
+		}>
 	}>
 	credentials: Array<{
 		integration_id: string
@@ -3583,10 +3741,27 @@ export interface MessageIntegrationAccessRequest {
 	integration_id: string
 	provider: string
 	display_name: string
-	level: 'read' | 'read_write'
+	/** What a build from before Draft sees: Read when the agent asked for Draft. Read `asked_level` first. */
+	level: 'read' | 'draft' | 'read_write'
+	/** The level the agent asked for. Absent on a card from before this field: then `level` is it. */
+	asked_level?: 'read' | 'draft' | 'read_write'
+	/** The action groups the agent asked for, each with the level it needs there. */
+	groups?: Array<{ key: string; label: string; level: 'read' | 'draft' | 'read_write' }>
 	reason?: string
 	/** Set by the server: the card can also allow write for a few hours in this chat only. */
 	chat_lift?: { hours: number; text: string; tool?: string }
+}
+
+/** An agent's card asking the person who connected an integration to pick its owner and set access. */
+export interface MessageIntegrationOwnerRequest {
+	session_id: string
+	/** The asker is a helper another agent started: answer its session, not the chat. */
+	reply_to_session?: boolean
+	integration_id: string
+	provider: string
+	display_name: string
+	/** The person the card is for: the one who connected the integration. */
+	for_actor_id: string
 }
 
 /** An agent asking the person to add a tool (MCP) server, surfaced as a card. Holds no secret. */
@@ -3628,11 +3803,23 @@ export interface MessageQuestionAnswer {
 	answers: Array<{ header: string; selected: string[] }>
 }
 
+/**
+ * Backend-owned: set on a question card's own message when a person answers it from the card, so
+ * the answer posts no message. When, by whom and what they picked.
+ */
+export interface MessageQuestionAnswered {
+	at: string
+	by_actor_id: string
+	answers: Array<{ header: string; selected: string[] }>
+}
+
 export interface MessageMetadata {
 	attachments?: MessageAttachment[]
 	mentions?: string[]
 	context_objects?: MessageContextObject[]
 	context_notifications?: MessageContextNotification[]
+	/** Backend-owned: what the server read from the pages linked on their own line, one entry per address. */
+	link_previews?: LinkPreview[]
 	/**
 	 * Backend-owned; stripped from anything a client sends. 'final_output'
 	 * marks an agent's automatically-posted end-of-turn reply, as opposed to
@@ -3650,6 +3837,8 @@ export interface MessageMetadata {
 	question?: MessageQuestion
 	/** Client-supplied: pairs a human's reply back to the question it answers. */
 	question_answer?: MessageQuestionAnswer
+	/** Backend-owned: the answer a person gave from the card itself, saved on the card with no message. */
+	question_answered?: MessageQuestionAnswered
 	/**
 	 * Backend-owned; stripped from anything a client sends. An agent's request to
 	 * connect an integration, rendered as a Connect card.
@@ -3664,6 +3853,8 @@ export interface MessageMetadata {
 	/** Backend-owned: an agent's request to add a tool (MCP) server, rendered as a card. */
 	mcp_server_request?: MessageMcpServerRequest
 	computer_request?: MessageComputerRequest
+	/** Backend-owned: an agent's card to pick an integration's owner and set access. */
+	integration_owner_request?: MessageIntegrationOwnerRequest
 	/** Backend-owned: a helper's result handed to its sender; hidden from the chat. */
 	helper_return?: string
 	/** Client-supplied: marks this message as the person's answer to the card in message `message_id`. */
@@ -3708,6 +3899,8 @@ export interface MessageResponse {
 	reactions?: MessageReaction[]
 	/** Set when the author deleted the message; its content is then empty. */
 	deletedAt?: string | null
+	/** Where the figures in an agent's answer came from and how fresh they are. Absent when the agent named none. */
+	sources?: MessageSources
 }
 
 export interface MessageReaction {
@@ -3875,6 +4068,8 @@ export interface SessionResponse {
 	threadRootId?: number | null
 	// Postgres `numeric` — serialized as a string; null until the session reports a cost.
 	totalCostUsd?: string | number | null
+	/** Verbose list only: when the session last logged a step. Null or absent means not working now. */
+	last_step_at?: string | null
 }
 
 export interface SessionInputAttachment {
@@ -4138,13 +4333,6 @@ interface InstalledLoopForkResponse {
 	detached: { actors: number; triggers: number; skills: number; integrations: number }
 }
 
-export interface DineroBookingState {
-	enabled: boolean
-	statement: string
-	set_by: string | null
-	set_at: string | null
-}
-
 export interface DineroReviewLine {
 	description: string | null
 	amount: number | null
@@ -4241,4 +4429,313 @@ export interface DineroReverseResult {
 	outcome: 'success' | 'error'
 	message: string | null
 	reversal_event_id: number
+}
+
+// --- Gate records (the Why page). Same shapes as apps/dev/src/lib/mandates/why.ts and replay.ts.
+
+export type GateInitiator = 'person' | 'routine' | 'agent' | 'unknown'
+export type GateOutcomeValue = 'allow' | 'check' | 'ask' | 'refuse'
+
+/** A link of the chain: either recorded with its value, or not recorded. */
+export type GateLinked<T> = { recorded: true; value: T } | { recorded: false }
+
+export interface GateRecordListItem {
+	eventId: number
+	at: string | null
+	entityType: string
+	entityId: string
+	agentId: string | null
+	kind: string | null
+	outcome: GateOutcomeValue | null
+	initiator: GateInitiator
+	nobodyWatching: boolean
+	rehearsed: boolean
+}
+
+export interface GateRecordListResponse {
+	items: GateRecordListItem[]
+	next_cursor: number | null
+}
+
+export interface GateWhyOutcome {
+	eventId: number
+	at: string | null
+	outcome: string
+	done: 'unverified' | 'reported' | 'confirmed' | 'verified'
+	reference: string | null
+}
+
+export interface GateWhyRowChange {
+	eventId: number
+	at: string | null
+	kind: 'dropped' | 'restored'
+	rowId: string
+	detail: string
+}
+
+export interface GateWhyDecision {
+	eventId: number
+	at: string | null
+	outcome: GateOutcomeValue
+	wording: { cause: string; changedBy: string; text: string }
+	rehearsed: boolean
+	initiator: GateInitiator
+	nobodyWatching: boolean
+	agent: GateLinked<{ id: string; name: string | null }>
+	startedBy: GateLinked<{ eventId: number; action: string; at: string | null }>
+	session: GateLinked<{
+		id: string
+		spawnedBySessionId: string | null
+		conversationId: string | null
+	}>
+	model: GateLinked<{ provider: string | null; model: string | null }>
+	rule: GateLinked<{
+		rule: string
+		rowId: string | null
+		tier: string | null
+		floorId: string | null
+	}>
+	check: GateLinked<{ result: string; sourceTag: string | null }>
+	decidedBy: GateLinked<'gate'>
+	shadow: GateLinked<'pass' | 'block' | 'unknown'>
+	outcomes: GateWhyOutcome[]
+	result: GateLinked<GateWhyOutcome>
+	rowChanges: GateWhyRowChange[]
+	replayable: boolean
+	corrects: number | null
+}
+
+export interface GateWhyChain {
+	entityId: string
+	decisions: GateWhyDecision[]
+}
+
+export type GateReplayControl =
+	| 'level'
+	| 'row'
+	| 'floor'
+	| 'own_work'
+	| 'initiator'
+	| 'checker'
+	| 'window'
+
+export interface GateReplayRow {
+	control: GateReplayControl
+	before: string
+	now: string
+	differs: boolean
+	note: string | null
+}
+
+export type GateReplayResult =
+	| {
+			status: 'ok'
+			thenOutcome: GateOutcomeValue
+			nowOutcome: GateOutcomeValue
+			changed: boolean
+			summary: string
+			thenWording: string
+			nowWording: string
+			rows: GateReplayRow[]
+	  }
+	| { status: 'inputs_not_recorded'; message: string }
+
+/** The one autonomy page's shapes. The ladder answer is the strictest of level and row. */
+export type MandateRung = 'off' | 'read' | 'ask' | 'check' | 'do' | 'refuse' | 'unknown'
+
+export interface MandateLadderCell {
+	agentId: string
+	agentName: string
+	level: 'none' | 'read' | 'draft' | 'read_write'
+	rung: MandateRung
+	rungLabel: string
+	cause: 'level' | 'default' | 'row' | 'read' | 'off' | 'refuse' | 'needs_full' | 'unknown'
+	causeLabel: string
+	rowId: string | null
+}
+
+export interface MandateLadderGroup {
+	key: string
+	label: string
+	draft: boolean
+	onlyReadOrFull: boolean
+	cells: MandateLadderCell[]
+}
+
+export interface MandateLadderIntegration {
+	integrationId: string
+	provider: string
+	name: string
+	wholeIntegration: boolean
+	groups: MandateLadderGroup[]
+}
+
+export interface MandateRowHistory {
+	at: string
+	kind: 'dropped' | 'restored'
+	from: string | null
+	to: string | null
+	cause: string | null
+	eventId: number
+}
+
+export interface MandateRowEffective {
+	agentId: string
+	agentName: string
+	rung: MandateRung
+	rungLabel: string
+	cause: string
+	causeLabel: string
+}
+
+/** The fixed rehearsal bar for a kind: 30 cases a person edited or rejected, and a false pass rate under the bar. */
+export interface MandateRehearsalBar {
+	needed: number
+	falsePassBar: number
+	hardCases: number
+	judged: number
+	falsePassRate: number | null
+	allowed: boolean
+	reason: string
+}
+
+export interface MandateRow {
+	id: string
+	agentId: string | null
+	agentName: string | null
+	kind: string
+	kindLabel: string
+	audience: MandateAudienceValue | null
+	initiator: MandateInitiatorValue | null
+	tier: MandateTierValue
+	tierLabel: string
+	source: string
+	maxAmount: number | null
+	maxPerDay: number | null
+	effective: MandateRowEffective[]
+	history: MandateRowHistory[]
+	/** Where this row's kind stands against the fixed rehearsal bar. */
+	bar: MandateRehearsalBar
+}
+
+export interface MandateCheckerStat {
+	kind: string
+	kindLabel: string
+	cases: number
+	agreement: number
+	falsePasses: number
+	falseBlocks: number
+	unknown: number
+	hardCases: number
+	judged: number
+	falsePassRate: number | null
+	bar: MandateRehearsalBar
+}
+
+/** The rehearsal count and false pass rate per kind, from rehearsed runs only. */
+export interface MandateRehearsalStat {
+	kind: string
+	kindLabel: string
+	cases: number
+	pending: number
+	hardCases: number
+	judged: number
+	falsePasses: number
+	falsePassRate: number | null
+}
+
+/** One rehearsed run waiting for the owner's good, edit or reject tap. */
+export interface MandatePendingRehearsal {
+	caseId: string
+	decisionEventId: number
+	kind: string
+	kindLabel: string
+	tool: string | null
+	flowId: string | null
+	flowTitle: string | null
+	agentId: string | null
+	agentName: string | null
+	proposedText: string
+	createdAt: string
+}
+
+export interface MandateStandingRuleOffer {
+	key: string
+	agentId: string
+	agentName: string
+	kind: string
+	kindLabel: string
+	audience: MandateAudienceValue
+	clean: number
+	tier: MandateTierValue
+}
+
+export interface MandatePilotFlow {
+	id: string
+	title: string
+}
+
+export interface MandateOverviewGrant {
+	integrationId: string
+	agentId: string
+	access: 'none' | 'read' | 'draft' | 'read_write'
+	groupLevels: Record<string, 'read' | 'draft' | 'read_write'>
+}
+
+export interface MandatesOverviewResponse {
+	canEdit: boolean
+	agents: Array<{ id: string; name: string }>
+	ladder: MandateLadderIntegration[]
+	grants: MandateOverviewGrant[]
+	rows: MandateRow[]
+	floors: Array<{ id: string; label: string }>
+	checker: MandateCheckerStat[]
+	/** Rehearsal count and false pass rate per kind, from rehearsed runs only. */
+	rehearsal: MandateRehearsalStat[]
+	/** Runs waiting for the owner's verdict. Empty unless the caller may judge them. */
+	rehearsals: MandatePendingRehearsal[]
+	offers: MandateStandingRuleOffer[]
+	pilot: MandatePilotFlow[]
+	kindChoices: Array<{ kind: string; label: string }>
+	limits: string[]
+	notes: { off: string; groups: string; effective: string }
+}
+
+export type MandateTierValue = 'ask' | 'check_then_do' | 'do_and_tell'
+export type MandateAudienceValue =
+	| 'internal'
+	| 'existing_thread'
+	| 'warm_contact'
+	| 'first_contact'
+	| 'public'
+export type MandateInitiatorValue = 'person' | 'routine' | 'agent' | 'unknown'
+
+export interface MandateRowBody {
+	agent_id: string | null
+	kind: string
+	audience: MandateAudienceValue | null
+	initiator: MandateInitiatorValue | null
+	tier: MandateTierValue
+	max_amount: number | null
+	max_per_day: number | null
+	source?: 'person' | 'earned'
+}
+
+export interface MandateRehearsalVerdictBody {
+	decision_event_id: number
+	verdict: 'good' | 'edit' | 'reject'
+	edited_text?: string
+	reason?: string
+}
+
+export interface MandateReplayPreview {
+	examined: number
+	changed: number
+	examples: Array<{
+		eventId: number
+		thenOutcome: GateOutcomeValue
+		nowOutcome: GateOutcomeValue
+		summary: string
+	}>
+	summary: string
 }

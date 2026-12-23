@@ -13,10 +13,10 @@ import {
 	unreadQuerySchema,
 	unsubscribeBodySchema,
 } from '@maskin/shared'
-import { and, count, desc, eq, gt, inArray, max, ne, or, sql } from 'drizzle-orm'
+import { and, count, eq, gt, inArray, max, ne, sql } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { findFinishedDraftCards } from '../lib/for-you-visibility'
-import { withDeliveryState } from '../lib/object-delivery'
+import { withDeliveryStates } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, objectResponseSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { serialize } from '../lib/serialize'
@@ -295,12 +295,18 @@ export async function fillDraftBodies(
 			(d) => d.preview && d.object_id,
 		),
 	)
-	await Promise.all(
-		previewed.map(async (d) => {
-			if (!d.preview || !d.object_id) return
-			d.preview = await withDeliveryState(db, workspaceId, d.object_id, d.preview)
-		}),
+	// One read of the events log for every draft on the page, not one per draft.
+	const withState = await withDeliveryStates(
+		db,
+		workspaceId,
+		previewed.flatMap((d) =>
+			d.preview && d.object_id ? [{ objectId: d.object_id, preview: d.preview }] : [],
+		),
 	)
+	let next = 0
+	for (const d of previewed) {
+		if (d.preview && d.object_id) d.preview = withState[next++]
+	}
 }
 
 const unreadResponseSchema = z.object({
@@ -594,63 +600,110 @@ app.openapi(listUnreadRoute, (async (c) => {
 		number | null
 	>`max((${events.data}->>'attention')::int) filter (where ${events.id} > ${lastReadExpr})`
 
-	const rows = await db
-		.select({
-			entityType: subscriptions.entityType,
-			entityId: subscriptions.entityId,
-			unreadCount: unreadCountExpr,
-			mentioningUnreadCount: mentioningUnreadCountExpr,
-			maxUnreadAttention: maxUnreadAttentionExpr,
-			latestEventId: max(events.id),
-			latestActivityAt: max(events.createdAt),
-		})
-		.from(subscriptions)
-		.leftJoin(
-			objects,
-			and(eq(subscriptions.entityType, 'object'), eq(objects.id, subscriptions.entityId)),
-		)
-		.leftJoin(
-			events,
-			and(
-				eq(events.workspaceId, subscriptions.workspaceId),
-				eq(events.entityId, subscriptions.entityId),
-				ne(events.actorId, actorId),
-				// Implied by both branches below; stated outright so the planner can use
-				// the comments-only partial index events_ws_entity_commented_idx.
-				eq(events.action, 'commented'),
-				readOrRecentPredicate,
-				// Two surfaces land in the unread feed, both scoped to comments only
-				// (status-change/terminal-bet/commitment-attention signals were
-				// dropped from For You — mentions are the only trigger now):
-				// (1) a comment that actually @-mentions this actor specifically —
-				//     `data.mentions` is the per-comment array of actor ids passed on
-				//     POST /api/events, checked with `@>` containment against this
-				//     actor's own id so a comment that mentions a different actor in
-				//     the same workspace never counts.
-				// (2) the onboarding coach conversation — any comment on an
-				//     onboarding_session object the actor owns counts as unread
-				//     regardless of mention, since the coach doesn't @-mention the
-				//     human on every turn. Carve-out for a pre-existing, unrelated
-				//     feature; everything else in the feed is mentions-only.
-				or(
-					and(
-						eq(events.entityType, subscriptions.entityType),
-						eq(events.action, 'commented'),
-						sql`${events.data}->'mentions' @> jsonb_build_array(${actorId}::text)`,
-					),
-					and(
-						eq(subscriptions.entityType, 'object'),
-						eq(events.entityType, 'object'),
-						eq(events.action, 'commented'),
-						eq(objects.type, 'onboarding_session'),
-					),
+	// Two surfaces land in the unread feed, both scoped to comments only (status-change,
+	// terminal-bet and commitment-attention signals were dropped from For You, mentions are the
+	// only trigger now):
+	// (1) a comment that actually @-mentions this actor specifically. `data.mentions` is the
+	//     per-comment array of actor ids passed on POST /api/events, checked with `@>`
+	//     containment against this actor's own id, so a comment that mentions a different actor
+	//     in the same workspace never counts.
+	// (2) the onboarding coach conversation: any comment on an onboarding_session object the
+	//     actor owns counts as unread regardless of mention, since the coach doesn't @-mention
+	//     the human on every turn. Carve-out for a pre-existing, unrelated feature; everything
+	//     else in the feed is mentions-only.
+	//
+	// They run as two queries and are merged below. Written as one join with an OR between the
+	// two, the planner could not use events_commented_mentions_idx and read every comment on every
+	// candidate thread (about 20,000 rows to keep 3,100, 3 to 5 s for one person).
+	const mentionsActor = sql`${events.data}->'mentions' @> jsonb_build_array(${actorId}::text)`
+	const aggregates = {
+		entityType: subscriptions.entityType,
+		entityId: subscriptions.entityId,
+		unreadCount: unreadCountExpr,
+		mentioningUnreadCount: mentioningUnreadCountExpr,
+		maxUnreadAttention: maxUnreadAttentionExpr,
+		latestEventId: max(events.id),
+		latestActivityAt: max(events.createdAt),
+	}
+	// Implied by both branches; stated outright so the planner can use the comments-only partial
+	// indexes events_ws_entity_commented_idx and events_commented_mentions_idx.
+	const eventScope = and(
+		eq(events.workspaceId, subscriptions.workspaceId),
+		eq(events.entityId, subscriptions.entityId),
+		ne(events.actorId, actorId),
+		eq(events.action, 'commented'),
+		readOrRecentPredicate,
+	)
+
+	const [mentionRows, onboardingRows] = await Promise.all([
+		db
+			.select(aggregates)
+			.from(subscriptions)
+			.innerJoin(
+				events,
+				and(eventScope, eq(events.entityType, subscriptions.entityType), mentionsActor),
+			)
+			.where(and(...subConditions))
+			.groupBy(subscriptions.entityType, subscriptions.entityId)
+			.having(gt(count(events.id), 0)),
+		db
+			.select(aggregates)
+			.from(subscriptions)
+			.innerJoin(
+				objects,
+				and(
+					eq(subscriptions.entityType, 'object'),
+					eq(objects.id, subscriptions.entityId),
+					eq(objects.type, 'onboarding_session'),
 				),
-			),
-		)
-		.where(and(...subConditions))
-		.groupBy(subscriptions.entityType, subscriptions.entityId)
-		.having(gt(count(events.id), 0))
-		.orderBy(desc(max(events.id)))
+			)
+			.innerJoin(
+				events,
+				and(
+					eventScope,
+					eq(events.entityType, 'object'),
+					// A coach reply that also mentions the actor is already counted by the mention
+					// query; leaving it out here keeps the two counts from overlapping when summed.
+					sql`${mentionsActor} is not true`,
+				),
+			)
+			.where(and(...subConditions))
+			.groupBy(subscriptions.entityType, subscriptions.entityId)
+			.having(gt(count(events.id), 0)),
+	])
+
+	// The two row sets cover disjoint events, so counts add. An entity in both (an onboarding
+	// thread with a mention in it) becomes one row, as it was with the single query.
+	const merged = new Map<string, (typeof mentionRows)[number]>()
+	for (const r of [...mentionRows, ...onboardingRows]) {
+		const key = `${r.entityType}:${r.entityId}`
+		const prev = merged.get(key)
+		if (!prev) {
+			merged.set(key, r)
+			continue
+		}
+		merged.set(key, {
+			...prev,
+			unreadCount: Number(prev.unreadCount) + Number(r.unreadCount),
+			mentioningUnreadCount: Number(prev.mentioningUnreadCount) + Number(r.mentioningUnreadCount),
+			maxUnreadAttention:
+				prev.maxUnreadAttention == null
+					? r.maxUnreadAttention
+					: r.maxUnreadAttention == null
+						? prev.maxUnreadAttention
+						: Math.max(Number(prev.maxUnreadAttention), Number(r.maxUnreadAttention)),
+			latestEventId:
+				prev.latestEventId == null || (r.latestEventId ?? -1) > prev.latestEventId
+					? r.latestEventId
+					: prev.latestEventId,
+			latestActivityAt:
+				prev.latestActivityAt == null || (r.latestActivityAt ?? 0) > prev.latestActivityAt
+					? r.latestActivityAt
+					: prev.latestActivityAt,
+		})
+	}
+	// Newest activity first, as the single query's ORDER BY max(events.id) DESC did.
+	const rows = [...merged.values()].sort((a, b) => (b.latestEventId ?? 0) - (a.latestEventId ?? 0))
 
 	// Hydrate object summaries for entity_type='object'. Other entity types just
 	// return the raw counts in v1 — UI consumers add their own loader when they

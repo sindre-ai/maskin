@@ -32,7 +32,8 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'GET /api/conversations/x/files', // list_files with conversation_id: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/data/query', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/firm-lookups/firms/x', // get_firm: spends a lookup, for agents already in a workspace only, never a person's own AI tool
-	'GET /api/for-you', // newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/for-you',
+	'GET /api/held-sends/digest', // get_daily_digest: newer MCP tool, route not yet checked for the token's workspace pin // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/installed-loops', // list_marketplace: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/integrations/gmail/search', // gmail_search_mail: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/integrations/gmail/thread', // gmail_read_thread: newer MCP tool, route not yet checked for the token's workspace pin
@@ -52,14 +53,19 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/firm-lookups/find', // find_firms: spends a lookup, for agents already in a workspace only, never a person's own AI tool
 	'POST /api/for-you/withdrawals', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/installed-loops/x/fork', // fork_loop: newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/integrations/gmail/archive-threads', // gmail_archive_threads: newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/integrations/gmail/end-state', // register_end_state: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/gmail/save-attachment', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/gmail/send', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/gmail/thread-labels', // gmail_change_labels: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/resend/send', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/x/connect', // connect_integration: third-party credentials
 	'POST /api/invites', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/objects/bulk-update', // bulk_update_objects: writes up to 200 records at once, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/approval', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/chat-approval', // approve_draft_from_chat: an approval gate, never through a person's own AI tool
+	'POST /api/objects/x/chat-rejection', // reject_draft_from_chat: same family as approve_draft_from_chat, a person's no logged by an agent
+	'POST /api/objects/x/check-result', // submit_check_result: only the workspace checker agent, never a person's own AI tool
 	'POST /api/objects/x/done-when/skip', // skip_done_when: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/go-ahead', // record_go_ahead: a go-ahead is a person's own say-so, never through their AI tool
 	'POST /api/objects/x/next-step', // set_next_step: newer MCP tool, route not yet checked for the token's workspace pin
@@ -71,6 +77,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/sessions/x/continue', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/input', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/integration-access-card', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/sessions/x/integration-owner-card', // request_integration_owner: a person picks the owner, never through their own AI tool
 	'POST /api/sessions/x/keychain-access-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/keychain-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/mcp-server-card', // newer MCP tool, route not yet checked for the token's workspace pin

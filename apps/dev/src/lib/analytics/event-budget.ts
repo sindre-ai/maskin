@@ -17,10 +17,12 @@ const TIER1_EXACT = new Set([
 	'plan_limit_reached',
 	'workspace_usage_snapshot',
 	'chat_session_started',
+	'question_answered',
 	'chat_session_seeded',
 	'chat_session_rotated',
 	'integration_connect_started',
 	'integration_disconnected',
+	'integration_owner_set',
 	'connect_checklist_started',
 	'integration_tool_called',
 	'trigger_skipped',
@@ -28,8 +30,16 @@ const TIER1_EXACT = new Set([
 	'notification_sent',
 	'receipt_draft_booked',
 	'send_executed',
+	'auto_action_released',
+	'auto_action_cancelled',
+	'support_relay_message',
+	'support_chat_notified',
 	'renewal_paid',
 	'refund_issued',
+	// Success event of the design mode bet: a handful a week, must never be sampled or capped.
+	'design_round_sent',
+	// EU-only refusals: a handful a day at most, and the count is the success measure of the EU-only bet.
+	'eu_only_call_refused',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',
@@ -49,7 +59,7 @@ const TIER1_PREFIXES = [
 // with type produced_by, which holds the same information.
 // Sampled: the rest are diagnostics where the shape of the trend matters more
 // than every row. keychain_credential_accessed also has the credential access
-// log table; session_waiting_stuck also has a warn log per session.
+// log table.
 // agent_session_completed is sampled, not tier 1: the sessions table holds every
 // completion, and a count is read as `count / sample_rate`. The other 0.1 rows
 // are high-volume diagnostics (1 Nov 2026: each sent 300 to 1,500 a day).
@@ -70,6 +80,9 @@ const TIER1_PREFIXES = [
 // trend. Their full counts are in the daily "events by name" log line (seen), and
 // keychain_credential_accessed, runtime_session_ended and trigger_match_failed
 // also live in the credential access log, the sessions table and the trigger logs.
+// 7 Dec 2026: session_waiting_stuck left this list. The reaper now sends it once per stuck
+// state (not on every pass, which was about 300 a day per session), so the volume is tiny and
+// every event is kept; a count is now a count of stuck states.
 // 3 Dec 2026: knowledge_object_read ran at 500 to 900 a day, then 1.9k to 2.1k in
 // late Nov and December. That is under the 2.5k ceiling, so the ceiling never cut
 // it. It is sampled at 0.1. The daily "events by name" log line keeps the full
@@ -79,15 +92,18 @@ const TIER1_PREFIXES = [
 // lead" bets read it for their Won, Lost or Inconclusive call, so they must read
 // a day as count / 0.1 and not call a result off a day with fewer than about 30
 // sampled events.
+// 8 Dec 2026: 7 Dec was 26.3k, over the 25k target. mcp_tool_call (2.5k sent at 0.1) goes to
+// 0.03 and trigger_fired (1.5k, unsampled) to 0.25, about 2.8k a day less. Both have a fuller
+// source elsewhere: integration_tool_called (tier 1) counts every vendor call, and every
+// trigger firing is a row in the events table. Read a count as count / sample_rate.
 const SAMPLE_RATES: Record<string, number> = {
 	provenance_edge_written: 0,
 	mcp_rate_limit_summary: 0,
-	mcp_tool_call: 0.1,
+	mcp_tool_call: 0.03,
 	mcp_tool_call_response_size: 0.02,
 	mcp_handshake: 0.1,
 	trigger_match_failed: 0.02,
 	keychain_credential_accessed: 0.02,
-	session_waiting_stuck: 0.1,
 	runtime_concurrent_sessions_gauge: 0.1,
 	agent_session_completed: 0.25,
 	mcp_alias_use: 0.1,
@@ -102,6 +118,7 @@ const SAMPLE_RATES: Record<string, number> = {
 	mcp_misfire_schema_validation_error: 0.25,
 	knowledge_object_read: 0.1,
 	driver_woken: 0.1,
+	trigger_fired: 0.25,
 }
 
 interface Counts {

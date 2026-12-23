@@ -164,7 +164,9 @@ struct ThreadScreen: View {
 			sendStatus: message.isPending ? MessageSendStatus.of(message, readBy: nil) : nil,
 			actions: actions, onRetrySend: { store.retrySend(message.id) },
 			onToggleReaction: { emoji in Task { await store.toggleReaction(emoji, on: message) } },
-			onAnswer: { picks in _ = store.answer(question: message, picks: picks) },
+			onAnswer: { picks in
+				Task { await store.answerCard(question: message, picks: picks) }
+			},
 			onDismissQuestion: { _ = store.dismiss(question: message) },
 			onKeychainReply: { text, metadata in
 				// The allow or save goes back into this thread, to the agent that asked.
@@ -182,6 +184,13 @@ struct ThreadScreen: View {
 					LinkedDraftMessage.approved(title: title, body: body), in: rootID,
 					to: message.author == .agent ? store.participant(for: message.actorID) : nil, alsoInChannel: false)
 			},
+			onApprovedDraftBatch: { result in
+				// The yes goes back into this thread, once, to the agent that wrote the drafts.
+				guard let rootID else { return }
+				store.reply(
+					LinkedDraftBatch.message(for: result), in: rootID,
+					to: message.author == .agent ? store.participant(for: message.actorID) : nil, alsoInChannel: false)
+			},
 			draftSkipped: message.author == .agent && message.serverID.map { store.isDraftSkipped(inMessage: $0) } == true,
 			onSkippedDraft: {
 				guard let rootID else { return }
@@ -189,7 +198,8 @@ struct ThreadScreen: View {
 					LinkedDraftMessage.skipped, in: rootID,
 					to: message.author == .agent ? store.participant(for: message.actorID) : nil, alsoInChannel: false,
 					metadata: ChatSendMetadata(cardAnswer: message.serverID.map { ChatCardAnswer(messageID: $0, outcome: .declined) }))
-			})
+			},
+			onSetPreviewRemoved: store.previewRemover(for: message, runtime: runtime))
 	}
 
 	// MARK: Reply bar

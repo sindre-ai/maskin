@@ -1,0 +1,44 @@
+import Foundation
+import Testing
+
+@testable import MaskinCore
+
+@Suite("RedactedKeyMarker")
+struct RedactedKeyMarkerTests {
+	@Test func aMessageOfOnlyTheMarkerIsTheKeyRow() throws {
+		let marker = SecretScanner.redactionMarker(for: "sk_live_" + String(repeating: "a", count: 24), name: "Stripe key")
+		let found = try #require(RedactedKeyMarker.find(in: marker))
+		#expect(found.name == "Stripe key")
+		#expect(found.onlyMarker)
+	}
+
+	@Test func aHyphenatedProviderPrefixStillCounts() throws {
+		let marker = SecretScanner.redactionMarker(for: "sk-proj-" + String(repeating: "a", count: 48), name: "API key")
+		let found = try #require(RedactedKeyMarker.find(in: marker))
+		#expect(found.name == "API key")
+		#expect(found.onlyMarker)
+	}
+
+	@Test func aMarkerWithoutAPrefixAndSurroundingSpacesStillCounts() throws {
+		let found = try #require(RedactedKeyMarker.find(in: "  [REDACTED · vaulted as Deploy token]\n"))
+		#expect(found.name == "Deploy token")
+		#expect(found.onlyMarker)
+	}
+
+	@Test func theEnvVariableSuffixIsNotPartOfTheName() throws {
+		let found = try #require(RedactedKeyMarker.find(in: "[REDACTED · vaulted as Stripe key · env STRIPE_KEY]"))
+		#expect(found.name == "Stripe key")
+	}
+
+	@Test func aMessageWithWordsAroundTheMarkerKeepsItsWords() throws {
+		let found = try #require(RedactedKeyMarker.find(in: "use [REDACTED · vaulted as Stripe key] now"))
+		#expect(found.name == "Stripe key")
+		#expect(!found.onlyMarker)
+	}
+
+	@Test func ordinaryTextHasNoMarker() {
+		#expect(RedactedKeyMarker.find(in: "please redact the key") == nil)
+		#expect(RedactedKeyMarker.find(in: "[REDACTED]") == nil)
+		#expect(RedactedKeyMarker.find(in: "") == nil)
+	}
+}

@@ -7,12 +7,14 @@ import { Readable } from 'node:stream'
 import type { Database } from '@maskin/db'
 import type { StorageProvider } from '@maskin/storage'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { logger } from '../../lib/logger'
 import {
 	FALLBACK_USD_PER_AUDIO_SECOND,
 	FileTranscriptionError,
 	MAX_TRANSCRIBE_AUDIO_SECONDS,
 	MERGE_WINDOW_SECONDS,
 	TRANSCRIBE_CHUNK_SECONDS,
+	audioSelectionArgs,
 	formatTimedTranscript,
 	transcribeStoredFile,
 } from '../../services/file-transcription'
@@ -229,6 +231,66 @@ describe('transcribeStoredFile', () => {
 		expect(insertValues).not.toHaveBeenCalled()
 	})
 
+	it('retries a chunk the provider refused with a 402 once and then carries on', async () => {
+		ffmpegWithChunks(1)
+		vi.mocked(transcribeAudio)
+			.mockResolvedValueOnce({
+				ok: false,
+				reason: 'upstream_error',
+				status: 402,
+				providerMessage: 'insufficient credits',
+			})
+			.mockResolvedValueOnce(ok('after the retry'))
+
+		const result = await transcribeStoredFile(input)
+
+		expect(result.text).toBe('after the retry')
+		expect(transcribeAudio).toHaveBeenCalledTimes(2)
+	})
+
+	it('reports a refusal that repeats as a provider problem and logs the provider text', async () => {
+		ffmpegWithChunks(1)
+		vi.mocked(transcribeAudio).mockResolvedValue({
+			ok: false,
+			reason: 'upstream_error',
+			status: 401,
+			providerMessage: 'No auth credentials found',
+		})
+		const error = vi.spyOn(logger, 'error').mockImplementation(() => {})
+
+		await expect(transcribeStoredFile(input)).rejects.toMatchObject({ code: 'provider_refused' })
+
+		expect(transcribeAudio).toHaveBeenCalledTimes(2)
+		expect(error).toHaveBeenCalledWith(
+			'file-transcription: the provider failed a chunk',
+			expect.objectContaining({
+				fileId: 'file-1',
+				chunk: 1,
+				status: 401,
+				providerMessage: 'No auth credentials found',
+				willRetry: false,
+			}),
+		)
+		error.mockRestore()
+	})
+
+	it('mixes every audio track when the file has more than one', async () => {
+		const probe = JSON.stringify({
+			streams: [{ codec_type: 'audio' }, { codec_type: 'audio' }],
+			format: { duration: '600' },
+		})
+		ffmpegWithChunks(1, probe)
+		vi.mocked(transcribeAudio).mockResolvedValue(ok('the voice on the second track'))
+
+		const result = await transcribeStoredFile(input)
+
+		expect(result.text).toBe('the voice on the second track')
+		const ffmpegArgs = vi.mocked(spawn).mock.calls.find((c) => c[0] === 'ffmpeg')?.[1] as string[]
+		expect(ffmpegArgs).toContain('-filter_complex')
+		expect(ffmpegArgs).toContain('[mix]')
+		expect(ffmpegArgs).not.toContain('0:a:0')
+	})
+
 	it('counts a chunk at the fallback rate when OpenRouter reports no cost', async () => {
 		ffmpegWithChunks(1)
 		vi.mocked(transcribeAudio).mockResolvedValue(ok('hello', null, 10))
@@ -409,5 +471,20 @@ describe('formatTimedTranscript', () => {
 				},
 			]),
 		).toBe('[01:05] Hi.\n[01:10] Hello.')
+	})
+})
+
+describe('audioSelectionArgs', () => {
+	it('reads the only audio track as is', () => {
+		expect(audioSelectionArgs(1)).toEqual(['-map', '0:a:0'])
+	})
+
+	it('mixes all tracks at full volume when there are several', () => {
+		expect(audioSelectionArgs(2)).toEqual([
+			'-filter_complex',
+			'[0:a:0][0:a:1]amix=inputs=2:duration=longest:normalize=0[mix]',
+			'-map',
+			'[mix]',
+		])
 	})
 })

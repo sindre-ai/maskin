@@ -106,7 +106,7 @@ describe('Composer secret guard', () => {
 		await typeAndSend(`here is my token ${FAKE_CF}`)
 
 		expect(props.onSend).not.toHaveBeenCalled()
-		expect(await screen.findByText('Maskin detected a secret in your message.')).toBeInTheDocument()
+		expect(await screen.findByText('This looks like a key. It was not sent.')).toBeInTheDocument()
 		expect(screen.getByText(/Looks like a Cloudflare API token/)).toBeInTheDocument()
 		// The whole value never renders: only the prefix and last four.
 		expect(document.body.textContent).not.toContain(FAKE_CF)
@@ -122,7 +122,7 @@ describe('Composer secret guard', () => {
 		// Pasted into the box, not sent yet: the draft mirror must not have written it.
 		expect(storageHolds(FAKE_CF)).toBe(false)
 		await user.keyboard('{Enter}')
-		await screen.findByText('Maskin detected a secret in your message.')
+		await screen.findByText('This looks like a key. It was not sent.')
 		expect(storageHolds(FAKE_CF)).toBe(false)
 		expect(storageHolds('Zq7Zq7')).toBe(false)
 	})
@@ -130,12 +130,10 @@ describe('Composer secret guard', () => {
 	it('Esc cancels and drops the message without vaulting or sending', async () => {
 		const props = renderComposer()
 		const user = await typeAndSend(FAKE_CF)
-		await screen.findByText('Maskin detected a secret in your message.')
+		await screen.findByText('This looks like a key. It was not sent.')
 		await user.keyboard('{Escape}')
 		await waitFor(() =>
-			expect(
-				screen.queryByText('Maskin detected a secret in your message.'),
-			).not.toBeInTheDocument(),
+			expect(screen.queryByText('This looks like a key. It was not sent.')).not.toBeInTheDocument(),
 		)
 		expect(props.onSend).not.toHaveBeenCalled()
 		expect(chatCaptureMock).not.toHaveBeenCalled()
@@ -145,18 +143,18 @@ describe('Composer secret guard', () => {
 	it('Enter never vaults, not from the card button and not from the name input', async () => {
 		const props = renderComposer()
 		const user = await typeAndSend(FAKE_CF)
-		await screen.findByText('Maskin detected a secret in your message.')
+		await screen.findByText('This looks like a key. It was not sent.')
 		await user.keyboard('{Enter}')
-		expect(await screen.findByText(/Assign scope for/)).toBeInTheDocument()
+		expect(await screen.findByText(/Who can use/)).toBeInTheDocument()
 		// Focus is now in the credential name input. Only the primary button vaults, so
 		// Enter there does nothing (the task body overrides the SPEC line that says otherwise).
-		expect(screen.getByLabelText('Credential name')).toHaveFocus()
+		expect(screen.getByLabelText('Name')).toHaveFocus()
 		await user.keyboard('{Enter}')
 		expect(chatCaptureMock).not.toHaveBeenCalled()
 		expect(props.onSend).not.toHaveBeenCalled()
-		expect(screen.getByText(/Assign scope for/)).toBeInTheDocument()
+		expect(screen.getByText(/Who can use/)).toBeInTheDocument()
 		await user.keyboard('{Escape}')
-		await waitFor(() => expect(screen.queryByText(/Assign scope for/)).not.toBeInTheDocument())
+		await waitFor(() => expect(screen.queryByText(/Who can use/)).not.toBeInTheDocument())
 		expect(chatCaptureMock).not.toHaveBeenCalled()
 	})
 
@@ -210,32 +208,34 @@ describe('Composer secret guard', () => {
 		})
 		const props = renderComposer()
 		const user = await typeAndSend(`use ${FAKE_CF} please`)
-		await user.click(await screen.findByRole('button', { name: /Vault \+ assign scope/ }))
+		await user.click(await screen.findByRole('button', { name: /Save key/ }))
 
 		// 7b: the picker is inline in the chat card, with the session agent pre-selected.
-		expect(await screen.findByText(/Assign scope for/)).toBeInTheDocument()
-		expect(screen.getByLabelText('Credential name')).toHaveValue('Cloudflare key')
-		expect(screen.getByText('Blast radius: 1 agent')).toBeInTheDocument()
+		expect(await screen.findByText(/Who can use/)).toBeInTheDocument()
+		expect(screen.getByLabelText('Name')).toHaveValue('Cloudflare token')
+		expect(
+			screen.getByText('Only the agents you pick can use it. Picked: 1 agent.'),
+		).toBeInTheDocument()
 		expect(chatCaptureMock).not.toHaveBeenCalled()
 
-		await user.click(screen.getByRole('button', { name: /Vault \+ continue chat/ }))
+		await user.click(screen.getByRole('button', { name: /Save and continue chat/ }))
 
 		await waitFor(() => expect(chatCaptureMock).toHaveBeenCalledTimes(1))
 		expect(chatCaptureMock).toHaveBeenCalledWith('ws-test', {
 			sessionId: 'sess-1',
 			providerMode: 'byo_apikey',
 			detectedProvider: 'cloudflare',
-			displayName: 'Cloudflare key',
+			displayName: 'Cloudflare token',
 			rawSecret: FAKE_CF,
 			agentIds: ['agent-1'],
 		})
 		await waitFor(() => expect(props.onSend).toHaveBeenCalledTimes(1))
 		const sent = (props.onSend as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as string
-		expect(sent).toBe('use cfut_[REDACTED · vaulted as Cloudflare key] please')
+		expect(sent).toBe('use cfut_[REDACTED · vaulted as Cloudflare token] please')
 		expect(sent).not.toContain(FAKE_CF)
 
 		expect(
-			await screen.findByText(/Vaulted\. Cloudflare key is now available to 1 agent\./),
+			await screen.findByText(/Saved\. Cloudflare token can now be used by 1 agent\./),
 		).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
 		// The composer is usable again and the secret is nowhere in storage.
@@ -252,7 +252,7 @@ describe('Composer secret guard', () => {
 		})
 		renderComposer()
 		const user = await typeAndSend(FAKE_CF)
-		await user.click(await screen.findByRole('button', { name: /Vault \+ assign scope/ }))
+		await user.click(await screen.findByRole('button', { name: /Save key/ }))
 		await user.click(await screen.findByRole('button', { name: 'Save unassigned' }))
 		await waitFor(() =>
 			expect(chatCaptureMock).toHaveBeenCalledWith(
@@ -266,8 +266,8 @@ describe('Composer secret guard', () => {
 		chatCaptureMock.mockRejectedValue(new Error('kms down'))
 		const props = renderComposer()
 		const user = await typeAndSend(FAKE_CF)
-		await user.click(await screen.findByRole('button', { name: /Vault \+ assign scope/ }))
-		await user.click(await screen.findByRole('button', { name: /Vault \+ continue chat/ }))
+		await user.click(await screen.findByRole('button', { name: /Save key/ }))
+		await user.click(await screen.findByRole('button', { name: /Save and continue chat/ }))
 		expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't vault/)
 		expect(props.onSend).not.toHaveBeenCalled()
 	})
@@ -276,13 +276,13 @@ describe('Composer secret guard', () => {
 		chatCaptureMock.mockRejectedValue(new Error('kms down'))
 		const props = renderComposer()
 		const user = await typeAndSend(FAKE_CF)
-		await user.click(await screen.findByRole('button', { name: /Vault \+ assign scope/ }))
-		await user.click(await screen.findByRole('button', { name: /Vault \+ continue chat/ }))
+		await user.click(await screen.findByRole('button', { name: /Save key/ }))
+		await user.click(await screen.findByRole('button', { name: /Save and continue chat/ }))
 		expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't vault/)
-		await waitFor(() => expect(screen.getByLabelText('Credential name')).toHaveFocus())
+		await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
 
 		await user.keyboard('{Escape}')
-		await waitFor(() => expect(screen.queryByText(/Assign scope for/)).not.toBeInTheDocument())
+		await waitFor(() => expect(screen.queryByText(/Who can use/)).not.toBeInTheDocument())
 		expect(props.onSend).not.toHaveBeenCalled()
 	})
 
@@ -296,25 +296,25 @@ describe('Composer secret guard', () => {
 		undoMock.mockResolvedValue({ id: 'int-3', status: 'undone', sessionEnded: true })
 		renderComposer()
 		const user = await typeAndSend(FAKE_CF)
-		await user.click(await screen.findByRole('button', { name: /Vault \+ assign scope/ }))
-		await user.click(await screen.findByRole('button', { name: /Vault \+ continue chat/ }))
+		await user.click(await screen.findByRole('button', { name: /Save key/ }))
+		await user.click(await screen.findByRole('button', { name: /Save and continue chat/ }))
 		await user.click(await screen.findByRole('button', { name: 'Undo' }))
 		expect(undoMock).toHaveBeenCalledWith('int-3', 'ws-test')
-		expect(await screen.findByText(/Undone\. Cloudflare key is removed\./)).toBeInTheDocument()
+		expect(await screen.findByText(/Undone\. Cloudflare token is removed\./)).toBeInTheDocument()
 	})
 
 	it('offers Cancel only when the composer has no session to vault into', async () => {
 		renderComposer({ secretCapture: null })
 		await typeAndSend(FAKE_CF)
-		await screen.findByText('Maskin detected a secret in your message.')
-		expect(screen.queryByRole('button', { name: /Vault \+ assign scope/ })).not.toBeInTheDocument()
+		await screen.findByText('This looks like a key. It was not sent.')
+		expect(screen.queryByRole('button', { name: /Save key/ })).not.toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Cancel message' })).toBeInTheDocument()
 	})
 
 	it('red match: offers no send-as-is, because the server refuses high-confidence secrets', async () => {
 		const props = renderComposer()
 		await typeAndSend(FAKE_CF)
-		await screen.findByText('Maskin detected a secret in your message.')
+		await screen.findByText('This looks like a key. It was not sent.')
 		expect(props.onSend).not.toHaveBeenCalled()
 		expect(screen.queryByRole('button', { name: /send as-is/i })).not.toBeInTheDocument()
 		expect(trackEventMock).not.toHaveBeenCalledWith(
@@ -329,7 +329,7 @@ describe('Composer secret guard', () => {
 		expect(props.onSend).not.toHaveBeenCalled()
 		expect(await screen.findByText('Maybe not a secret — asking to be sure.')).toBeInTheDocument()
 		// Amber is not the vault path: no vault button.
-		expect(screen.queryByRole('button', { name: /Vault/ })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /Save key/ })).not.toBeInTheDocument()
 
 		await user.click(screen.getByRole('button', { name: 'Send as-is' }))
 		await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(`ray ${FAKE_BLOB}`))

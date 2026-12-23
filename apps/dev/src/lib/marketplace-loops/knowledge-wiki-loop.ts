@@ -15,7 +15,7 @@
 
 import {
 	KNOWLEDGE_WIKI_ACTOR_CURATOR,
-	KNOWLEDGE_WIKI_LOOP_DESCRIPTION,
+	KNOWLEDGE_WIKI_LOOP_BODY,
 	KNOWLEDGE_WIKI_LOOP_NAME,
 	KNOWLEDGE_WIKI_LOOP_SLUG,
 	KNOWLEDGE_WIKI_LOOP_USE_CASE,
@@ -122,7 +122,9 @@ export const KNOWLEDGE_WIKI_LOOP = {
 	version: KNOWLEDGE_WIKI_LOOP_VERSION,
 	useCase: KNOWLEDGE_WIKI_LOOP_USE_CASE,
 	settings: KNOWLEDGE_WIKI_SETTINGS,
-	description: KNOWLEDGE_WIKI_LOOP_DESCRIPTION,
+	description:
+		'Keeps your company knowledge complete, fresh and readable by merging new pages and flagging open gaps.',
+	body: KNOWLEDGE_WIKI_LOOP_BODY,
 } as const
 
 export const KNOWLEDGE_WIKI_ACTOR_IDS = [KNOWLEDGE_WIKI_ACTOR_CURATOR] as const

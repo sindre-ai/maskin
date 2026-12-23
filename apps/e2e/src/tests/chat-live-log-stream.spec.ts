@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/auth.fixture'
 import { E2E_AGENT_SERVER_SECRET } from '../helpers/api.helper'
+import { showLiveSteps } from '../helpers/chat-log-stream.helper'
 import { grantPlanHeadroom } from '../helpers/plan.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
@@ -19,8 +20,8 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
  * The transcript does NOT render raw log lines. It renders summarised steps
  * derived by `segmentActivityByMessage` / `describeEvent`
  * (apps/web/src/components/agents/session-log-transcript.tsx), so the
- * assertions target the derived step text — the plain tool name for a `tool_use`
- * content block, `Thinking…` for a `thinking` block — not the posted payload.
+ * assertions target the derived step text — the tool's own name for a `tool_use`
+ * content block, `Thought` for a `thinking` block — not the posted payload.
  */
 
 /** A `tool_use` assistant envelope whose step summary is the plain tool name. */
@@ -130,9 +131,7 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 			})
 
 			const liveTurn = page.getByTestId('message-activity-live')
-			const activitySteps = liveTurn.getByLabel('Agent activity')
-			// The live step list is closed by default; this spec reads the steps.
-			await liveTurn.getByRole('button', { name: 'Show steps' }).click()
+			const activitySteps = liveTurn.getByRole('list', { name: 'Steps' })
 
 			// Warm-up: opening the segment and proving the stream is live before
 			// the timed assertion, so the 500ms budget measures the ingest →
@@ -145,7 +144,9 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 				],
 				E2E_AGENT_SERVER_SECRET,
 			)
-			await expect(activitySteps.getByText('warmup tool')).toBeVisible({
+			// The live step list is closed by default and its toggle appears with the first step.
+			await showLiveSteps(liveTurn)
+			await expect(activitySteps.getByText('warmup_tool', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
 
@@ -160,10 +161,12 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 				],
 				E2E_AGENT_SERVER_SECRET,
 			)
-			await expect(activitySteps.getByText('live tool')).toBeVisible({
+			await expect(activitySteps.getByText('live_tool', { exact: true })).toBeVisible({
 				timeout: 5_000,
 			})
-			await expect(activitySteps.getByText('Thinking…')).toBeVisible({ timeout: 5_000 })
+			await expect(activitySteps.getByText('Thought', { exact: true })).toBeVisible({
+				timeout: 5_000,
+			})
 			expect(Date.now() - startedAt).toBeLessThan(500)
 		})
 	}

@@ -1,16 +1,26 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, actors, integrations, objects, workspaceMembers } from '@maskin/db/schema'
+import {
+	events,
+	actors,
+	checkEvalCases,
+	integrations,
+	mandates,
+	objects,
+	triggers,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
 import { recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
 import {
+	buildTrigger,
 	insertActor,
 	insertAgentGrant,
 	insertObject,
-	insertSendMode,
+	insertSession,
 	insertWorkspace,
 } from '../factories'
 import { db, getTestActorId } from './global-setup'
@@ -55,19 +65,27 @@ function lastCall() {
 	}
 }
 
-function appFor(actorId: string) {
-	const app = new OpenAPIHono<{ Variables: { db: Database; actorId: string } }>()
+function appFor(actorId: string, sessionId?: string) {
+	const app = new OpenAPIHono<{
+		Variables: { db: Database; actorId: string; maskinSessionId?: string }
+	}>()
 	app.use('*', async (c, next) => {
 		c.set('db', db)
 		c.set('actorId', actorId)
+		if (sessionId) c.set('maskinSessionId', sessionId)
 		await next()
 	})
 	app.route('/api/integrations/resend', resendRoutes as never)
 	return app
 }
 
-function post(actorId: string, workspaceId: string, body: Record<string, unknown>) {
-	return appFor(actorId).request('/api/integrations/resend/send', {
+function post(
+	actorId: string,
+	workspaceId: string,
+	body: Record<string, unknown>,
+	sessionId?: string,
+) {
+	return appFor(actorId, sessionId).request('/api/integrations/resend/send', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', 'X-Workspace-Id': workspaceId },
 		body: JSON.stringify(body),
@@ -76,12 +94,17 @@ function post(actorId: string, workspaceId: string, body: Record<string, unknown
 
 const MAILBOX = 'developer-test@example.com'
 
-/** A workspace with Resend connected, a person, and an agent with (or without) a mailbox and write access. */
+/**
+ * Shorthand for the level: always_allow is Full, ask_first is Draft, deny is Read. The agent is on
+ * Draft unless a test says otherwise. An explicit `access` wins.
+ */
+const LEVEL_OF_MODE = { always_allow: 'read_write', ask_first: 'draft', deny: 'read' } as const
+
+/** A workspace with Resend connected, a person, and an agent with (or without) a mailbox and a level. */
 async function setup(
 	opts: {
-		access?: 'read' | 'read_write' | null
+		access?: 'read' | 'draft' | 'read_write' | null
 		mailbox?: string | null
-		/** The agent's send setting for emails. Ask first unless a test says otherwise. */
 		sendMode?: 'always_allow' | 'ask_first' | 'deny'
 	} = {},
 ) {
@@ -96,12 +119,6 @@ async function setup(
 	await db
 		.insert(workspaceMembers)
 		.values({ workspaceId: workspace.id, actorId: agent.id, role: 'member' })
-	await insertSendMode(db, {
-		workspaceId: workspace.id,
-		agentId: agent.id,
-		kind: 'agent_email',
-		mode: opts.sendMode ?? 'ask_first',
-	})
 	const [resend] = await db
 		.insert(integrations)
 		.values({
@@ -114,13 +131,19 @@ async function setup(
 		})
 		.returning()
 	if (!resend) throw new Error('resend integration was not inserted')
-	const access = opts.access === undefined ? 'read_write' : opts.access
+	const access =
+		opts.access === undefined ? LEVEL_OF_MODE[opts.sendMode ?? 'ask_first'] : opts.access
 	if (access) {
 		await insertAgentGrant(db, {
 			workspaceId: workspace.id,
 			integrationId: resend.id,
 			actorId: agent.id,
 			access,
+			// Full on the integration alone sends from the own address only after approval: it takes a
+			// saved Full on the group. Always allow is that saved Full.
+			...(opts.sendMode === 'always_allow' && opts.access === undefined
+				? { groupLevels: { own_address_email: 'read_write' as const } }
+				: {}),
 		})
 	}
 	return { human, workspace, agent, resend, mailbox }
@@ -262,8 +285,8 @@ describe('resend_send_email: an approved email', () => {
 	})
 })
 
-describe('resend_send_email: the send setting', () => {
-	it('sends a draft nobody approved when the agent is set to always allow, once', async () => {
+describe('resend_send_email: Full sends, Draft waits', () => {
+	it('sends a draft nobody approved when the agent is on Full, once', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
 		const email = await insertEmail(s, { approve: false })
 		fetchMock.mockResolvedValueOnce(resendOk('em_direct'))
@@ -294,19 +317,19 @@ describe('resend_send_email: the send setting', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('refuses everything when the agent is set to deny, even an approved email', async () => {
+	it('refuses everything when the agent is on Read, even an approved email', async () => {
 		const s = await setup({ sendMode: 'deny' })
 		const email = await insertEmail(s)
 
 		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
 
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('turned off')
+		expect(JSON.stringify(await res.json())).toContain('needs Draft access to Resend')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('still cannot send for an agent with only Read access, whatever the setting', async () => {
-		const s = await setup({ access: 'read', sendMode: 'always_allow' })
+	it('still cannot send for an agent with only Read access', async () => {
+		const s = await setup({ access: 'read' })
 		const email = await insertEmail(s, { approve: false })
 
 		expect((await post(s.agent.id, s.workspace.id, { object_id: email.id })).status).toBe(403)
@@ -314,15 +337,31 @@ describe('resend_send_email: the send setting', () => {
 	})
 })
 
-describe('resend_send_email: own address is its own kind', () => {
-	it('is not opened by always allow on Gmail email', async () => {
-		const s = await setup()
-		await insertSendMode(db, {
+describe('resend_send_email: its own level, apart from Gmail', () => {
+	async function gmailGrant(s: Setup, access: 'read' | 'draft' | 'read_write') {
+		const [gmail] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: s.workspace.id,
+				provider: 'gmail',
+				status: 'active',
+				externalId: 'gmail-account',
+				credentials: encrypt(JSON.stringify({ accessToken: 'live-token' })),
+				createdBy: s.human,
+			})
+			.returning()
+		if (!gmail) throw new Error('gmail integration was not inserted')
+		await insertAgentGrant(db, {
 			workspaceId: s.workspace.id,
-			agentId: s.agent.id,
-			kind: 'email',
-			mode: 'always_allow',
+			integrationId: gmail.id,
+			actorId: s.agent.id,
+			access,
 		})
+	}
+
+	it('is not opened by Full on Gmail', async () => {
+		const s = await setup()
+		await gmailGrant(s, 'read_write')
 		const email = await insertEmail(s, { approve: false })
 
 		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
@@ -331,14 +370,9 @@ describe('resend_send_email: own address is its own kind', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('is not closed by deny on Gmail email', async () => {
+	it('is not closed by Read on Gmail', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
-		await insertSendMode(db, {
-			workspaceId: s.workspace.id,
-			agentId: s.agent.id,
-			kind: 'email',
-			mode: 'deny',
-		})
+		await gmailGrant(s, 'read')
 		const email = await insertEmail(s, { approve: false })
 		fetchMock.mockResolvedValueOnce(resendOk('em_own'))
 
@@ -354,7 +388,7 @@ describe('resend_send_email: what stops a send', () => {
 		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
 
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('set to ask first')
+		expect(JSON.stringify(await res.json())).toContain('has Draft access')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
@@ -555,5 +589,175 @@ describe('resend_send_email: when Resend does not confirm', () => {
 
 		expect(res.status).toBe(409)
 		expect(JSON.stringify(await res.json())).toContain('not verified')
+	})
+})
+
+describe('resend_send_email: the mandate rules on the route', () => {
+	const addRow = (s: Setup, tier: 'ask' | 'do_and_tell' | 'check_then_do', kind = 'agent_email') =>
+		db.insert(mandates).values({ workspaceId: s.workspace.id, kind, tier, source: 'person' })
+	/** The recipients of insertEmail (to and cc) as live contacts, so they count as known. */
+	const knowRecipients = async (s: Setup) => {
+		for (const email of ['ada@example.com', 'dan@example.com']) {
+			await insertObject(db, s.workspace.id, s.human, {
+				type: 'contact',
+				status: 'new_lead',
+				metadata: { email },
+			})
+		}
+	}
+
+	it('keeps today for a workspace with no rows: an unapproved draft to a first contact goes out', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		const email = await insertEmail(s, { approve: false })
+		fetchMock.mockResolvedValueOnce(resendOk('em_today'))
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds a first contact from the first row on, and sends nothing', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await addRow(s, 'ask', 'slack_message')
+		const email = await insertEmail(s, { approve: false })
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(403)
+		expect(JSON.stringify(await res.json())).toContain('First contact')
+		expect(fetchMock).not.toHaveBeenCalled()
+		expect(await eventsOn(s.workspace.id, email.id, 'delivered')).toHaveLength(0)
+	})
+
+	it('holds a price to a known contact once rows exist', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await knowRecipients(s)
+		await addRow(s, 'ask', 'slack_message')
+		const email = await insertEmail(s, { approve: false, content: 'The price is 500 EUR.' })
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('sends a plain text to known contacts once rows exist', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await knowRecipients(s)
+		await addRow(s, 'ask', 'slack_message')
+		const email = await insertEmail(s, { approve: false })
+		fetchMock.mockResolvedValueOnce(resendOk('em_known'))
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds when the row for agent email is Ask, even for a known contact', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await knowRecipients(s)
+		await addRow(s, 'ask')
+		const email = await insertEmail(s, { approve: false })
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('does not touch a draft a person approved, even to a first contact with rows in place', async () => {
+		const s = await setup()
+		await addRow(s, 'ask')
+		const email = await insertEmail(s)
+		fetchMock.mockResolvedValueOnce(resendOk('em_approved'))
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('resend_send_email: a flow set to rehearse', () => {
+	it('captures the send instead of forwarding it, records the exact output, and sends nothing', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		const email = await insertEmail(s, { approve: false })
+		const [trigger] = await db
+			.insert(triggers)
+			.values(
+				buildTrigger({
+					workspaceId: s.workspace.id,
+					targetActorId: s.agent.id,
+					createdBy: s.agent.id,
+				}),
+			)
+			.returning()
+		await insertObject(db, s.workspace.id, s.human, {
+			type: 'loop',
+			title: 'Outreach',
+			status: 'active',
+			metadata: { trigger_ids: [trigger.id], rehearsal: true },
+		})
+		const session = await insertSession(db, s.workspace.id, s.agent.id, s.agent.id, {
+			triggerId: trigger.id,
+			status: 'running',
+		})
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id }, session.id)
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ recorded: true })
+		expect(fetchMock).not.toHaveBeenCalled()
+		const [caseRow] = await db
+			.select()
+			.from(checkEvalCases)
+			.where(
+				and(eq(checkEvalCases.workspaceId, s.workspace.id), eq(checkEvalCases.source, 'rehearsal')),
+			)
+		expect(caseRow?.tool).toBe('resend_send_email')
+		expect(caseRow?.proposedText).toContain('Thursday')
+		expect(caseRow?.personVerdict).toBe('pending')
+	})
+
+	it('captures a Draft agent’s unapproved draft instead of asking a person to approve it', async () => {
+		const s = await setup({ sendMode: 'ask_first' })
+		const email = await insertEmail(s, { approve: false })
+		const [trigger] = await db
+			.insert(triggers)
+			.values(
+				buildTrigger({
+					workspaceId: s.workspace.id,
+					targetActorId: s.agent.id,
+					createdBy: s.agent.id,
+				}),
+			)
+			.returning()
+		await insertObject(db, s.workspace.id, s.human, {
+			type: 'loop',
+			title: 'Outreach',
+			status: 'active',
+			metadata: { trigger_ids: [trigger.id], rehearsal: true },
+		})
+		const session = await insertSession(db, s.workspace.id, s.agent.id, s.agent.id, {
+			triggerId: trigger.id,
+			status: 'running',
+		})
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id }, session.id)
+
+		// The live path would refuse and ask a person; a rehearsing flow records the draft instead.
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ recorded: true })
+		expect(fetchMock).not.toHaveBeenCalled()
+		const [caseRow] = await db
+			.select()
+			.from(checkEvalCases)
+			.where(
+				and(eq(checkEvalCases.workspaceId, s.workspace.id), eq(checkEvalCases.source, 'rehearsal')),
+			)
+		expect(caseRow?.proposedText).toContain('Thursday')
+		expect(caseRow?.personVerdict).toBe('pending')
 	})
 })

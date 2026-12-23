@@ -25,6 +25,7 @@ interface SearchFieldProps {
 	onDismissSuggestion: () => void
 	onBackspaceToWord: () => void
 	onRemovePill: (index: number) => void
+	/** The X, shown with words or pills: clears both. */
 	onClearText: () => void
 	onMoveActive: (delta: 1 | -1) => void
 	onOpenActive: () => void
@@ -70,12 +71,14 @@ export function SearchField({
 		if (composing.current || e.nativeEvent.isComposing) return
 		const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
 		if (menu?.open) {
-			if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			// With nothing to pick the menu only listens for Esc, so Enter still opens a result and the @word stays text.
+			const hasRows = menu.items.length > 0
+			if (hasRows && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
 				e.preventDefault()
 				menu.move(e.key === 'ArrowDown' ? 1 : -1)
 				return
 			}
-			if ((e.key === 'Enter' || e.key === 'Tab') && plain) {
+			if (hasRows && (e.key === 'Enter' || e.key === 'Tab') && plain) {
 				e.preventDefault()
 				menu.pickActive(e.key === 'Enter' ? 'keyboard' : 'tab')
 				return
@@ -212,11 +215,14 @@ export function SearchField({
 				) : null}
 			</div>
 
-			{parts.text ? (
+			{parts.text || parts.pills.length > 0 ? (
 				<button
 					type="button"
 					aria-label="Clear search"
-					onClick={onClearText}
+					onClick={() => {
+						onClearText()
+						inputRef.current?.focus()
+					}}
 					className="grid size-[30px] shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-[1024.02px]:size-11"
 				>
 					<X aria-hidden="true" className="size-4" />
@@ -253,7 +259,7 @@ function PillButton({
 				pill.kind === 'participant' && 'bg-accent',
 			)}
 		>
-			{label}
+			{pill.kind === 'type' ? `Type: ${label}` : label}
 			<button
 				type="button"
 				aria-label={`Remove filter: ${label}${typed}`}
