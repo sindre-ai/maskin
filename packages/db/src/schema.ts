@@ -2697,7 +2697,7 @@ export const workspaceCreditLedger = pgTable(
 // is one row and one debit. `source` says what paid: 'free' (the per-person free allowance, which
 // also carries `free_key_hash`), 'tier' (included lookups of a prospecting tier) or 'credit' (the
 // workspace credit balance; `price_charged_cents` is the USD cents taken, 0 for the other two).
-// No names and no company numbers are stored. See 0180_lookup_calls.sql and modules/prospekt/api/src/lookup-billing.ts.
+// No names and no company numbers are stored. See 0202_lookup_calls.sql and modules/prospekt/api/src/lookup-billing.ts.
 export const lookupCalls = pgTable(
 	'lookup_calls',
 	{

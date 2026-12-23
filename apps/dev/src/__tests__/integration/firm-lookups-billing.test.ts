@@ -17,17 +17,22 @@ import { db, getTestActorId } from './global-setup'
 
 describe('firm lookups are debited per call (Integration)', () => {
 	const originalSecret = process.env.LOOKUP_FREE_KEY_SECRET
+	const originalSample = process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER
 	let actorId: string
 	let seq = 0
 
 	// The free allowance is keyed with this secret; without it the free draw refuses.
 	beforeEach(() => {
 		process.env.LOOKUP_FREE_KEY_SECRET = 's'.repeat(40)
+		// These tests answer from the sample register, which is off unless allowed.
+		process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER = 'true'
 		actorId = getTestActorId()
 	})
 	afterEach(() => {
 		if (originalSecret === undefined) process.env.LOOKUP_FREE_KEY_SECRET = undefined
 		else process.env.LOOKUP_FREE_KEY_SECRET = originalSecret
+		if (originalSample === undefined) process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER = undefined
+		else process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER = originalSample
 	})
 
 	async function seedWorkspace(billing: Record<string, unknown>) {

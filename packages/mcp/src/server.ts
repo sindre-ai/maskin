@@ -128,6 +128,9 @@ import { legacyListTools, parseListActorsInclude, tools } from './tools.js'
 import { compactTrigger, triggerSchedule } from './trigger-rows.js'
 import { type OtherTrigger, type WarningChecks, detectTriggerWarnings } from './trigger-warnings.js'
 
+/** The tools that need a register adapter on the API, see McpConfig.firmLookups. */
+const FIRM_LOOKUP_TOOLS: ReadonlySet<string> = new Set(['find_firms', 'get_firm'])
+
 export interface McpConfig {
 	apiBaseUrl: string
 	apiKey: string
@@ -218,6 +221,13 @@ export interface McpConfig {
 	 * before. Set by `routes/mcp.ts` for a tools/list request when MASKIN_TOOL_GROUPS is on.
 	 */
 	toolGroups?: readonly string[]
+	/**
+	 * Whether the firm lookups (find_firms, get_firm) are offered. Only true when the API has a
+	 * register adapter it may answer from (see firmLookupsAvailable in @prospekt/api); set by
+	 * `routes/mcp.ts`. Unset or false leaves both tools out of tools/list, so a caller that cannot
+	 * know (stdio) never offers lookups the API would refuse.
+	 */
+	firmLookups?: boolean
 }
 
 /**
@@ -4182,6 +4192,7 @@ export function createMcpServer(config: McpConfig) {
 		// biome-ignore lint/suspicious/noExplicitAny: handler signature varies by inputSchema presence; the wrapper is a pure pass-through so we forward as-is.
 		const registered = _registerAppTool(s, name, annotatedDefinition, wrappedHandler as any)
 		if (config.toolGroups && isToolHidden(name, config.toolGroups)) registered?.disable?.()
+		if (!config.firmLookups && FIRM_LOOKUP_TOOLS.has(name)) registered?.disable?.()
 		return registered
 		// biome-ignore lint/suspicious/noExplicitAny: see comment above.
 	}) as any as typeof _registerAppTool
