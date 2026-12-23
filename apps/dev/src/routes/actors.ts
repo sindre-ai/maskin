@@ -62,6 +62,7 @@ import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { resolveBearerCaller } from '../lib/bearer-caller'
 import { verifyChatYes } from '../lib/chat-yes'
+import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
 import {
 	buildCreatedAtCursorConditions,
 	msCreatedAt,
@@ -2216,7 +2217,11 @@ app.openapi(deleteActorRoute, (async (c) => {
 		await tx.delete(conversationParticipants).where(eq(conversationParticipants.actorId, id))
 
 		// Reassign objects
-		await tx.update(objects).set({ driver: null }).where(eq(objects.driver, id))
+		await clearRemovedDrivers(tx, {
+			removedActorIds: [id],
+			byActorId: actorId,
+			reason: 'agent_deleted',
+		})
 		await tx.update(objects).set({ createdBy: actorId }).where(eq(objects.createdBy, id))
 
 		// Reassign workspace artifacts authored by this agent

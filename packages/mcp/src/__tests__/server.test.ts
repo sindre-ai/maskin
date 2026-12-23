@@ -2326,6 +2326,69 @@ describe('tool handlers', () => {
 				expect(JSON.parse((triggerCall?.[1] as RequestInit).body as string).enabled).toBe(enabled)
 			})
 
+			it('fills in default close statuses for a custom step type that has none', async () => {
+				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+					const u = String(url)
+					const method = (init as RequestInit | undefined)?.method
+					if (u.endsWith('/api/workspaces'))
+						return okJson([
+							{
+								...workspaceRow,
+								settings: {
+									statuses: {
+										...workspaceRow.settings.statuses,
+										ticket: ['open', 'resolved', 'closed'],
+									},
+								},
+							},
+						])
+					if (u.includes('/api/actors?ids=')) return okJson([{ id: 'agent-1', type: 'agent' }])
+					if (u.endsWith('/api/triggers') && method === 'POST') return okJson({ id: 'trig-1' })
+					if (u.endsWith('/api/triggers'))
+						return okJson([
+							{ id: 'trig-1', name: 'Step', targetActorId: 'agent-1', actionPrompt: 'Do it' },
+						])
+					if (u.endsWith('/api/graph'))
+						return okJson({
+							nodes: [{ $id: 'loop', id: 'loop-1', workspaceId: 'ws-default-123', type: 'loop' }],
+							edges: [],
+						})
+					if (u.endsWith('/api/integrations')) return okJson([])
+					throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
+				})
+
+				await getHandler('create_loop')({
+					name: 'Ticket flow',
+					driver_id: 'agent-1',
+					status: 'pilot',
+					steps: [
+						{
+							name: 'Step',
+							agent_id: 'agent-1',
+							prompt: 'Do it',
+							when: { object_type: 'ticket', action: 'created' },
+						},
+						{
+							name: 'Task step',
+							agent_id: 'agent-1',
+							prompt: 'Do it too',
+							when: { object_type: 'task', action: 'created' },
+						},
+					],
+					trigger_ids: [],
+					object_ids: [],
+				})
+
+				const graphCall = vi
+					.mocked(fetch)
+					.mock.calls.find((c) => String(c[0]).endsWith('/api/graph'))
+				const graphBody = JSON.parse((graphCall?.[1] as RequestInit).body as string)
+				// The custom type gets its default. The built-in task type is left to the built-in list.
+				expect(graphBody.nodes[0].metadata.closed_statuses).toEqual({
+					ticket: ['resolved', 'closed'],
+				})
+			})
+
 			it('rejects unknown trigger ids before creating anything', async () => {
 				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
 					const u = String(url)
