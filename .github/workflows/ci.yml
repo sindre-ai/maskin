@@ -82,6 +82,20 @@ jobs:
           fi
           bash scripts/ci/changed-areas.sh < changed.txt | tee -a "$GITHUB_OUTPUT"
 
+  # Licence gate for modules/. Each module folder carries its own LICENSE and is not
+  # Apache-2.0 like the rest of the repo. A file in a module folder with no LICENSE would
+  # fall under Apache by default, so this fails the PR. Plain shell, no install: seconds.
+  module-licences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Self-test the check
+        run: bash scripts/checks/module-licences.test.sh
+
+      - name: Every module folder has a LICENSE
+        run: bash scripts/checks/module-licences.sh
+
   # Config-only gate. The Alloy configs and Grafana alert rules under
   # observability/ are shipped as text and applied by hand — nothing in the
   # build or the test suite ever parses them, so without this job their first
