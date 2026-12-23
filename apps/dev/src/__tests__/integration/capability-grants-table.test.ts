@@ -139,7 +139,8 @@ describe('the capability grants table', () => {
 				access: 'read_write',
 				agentId: agent.id,
 				rows: [],
-				approvalPath: true,
+				// No approval card can be posted, so a call with no level is refused, not asked.
+				approvalPath: false,
 				grants: await loadCapabilityGrants(db, ws.id),
 			}).outcome
 		expect(await attempt()).toBe('allow')
