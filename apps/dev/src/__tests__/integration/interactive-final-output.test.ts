@@ -1319,12 +1319,20 @@ ${surviving}
 
 			expect(stopped).toEqual([{ sessionId: session.id, reason: 'login_expired' }])
 			const rows = await messagesFor(conversationId)
-			// The body says the login was lost and the message was not acted on; the provider's own
+			// No restart is coming, so the body says Claude is unavailable (the sign-in was lost), that
+			// the message was not answered and that it will be picked up again; the provider's own
 			// text stays on the message.
-			expect(rows[0]?.content).toContain('lost its sign-in')
-			expect(rows[0]?.content).toContain('was not acted on')
-			expect(rows[0]?.content).toContain('Send your message again')
+			expect(rows[0]?.content).toContain('the sign-in with Claude was lost')
+			expect(rows[0]?.content).toContain('Your message was not answered')
+			expect(rows[0]?.content).toContain('pick your message back up')
 			expect(rows[0]?.content).not.toContain('OAuth session expired')
+			expect(
+				(
+					rows[0]?.metadata as {
+						final_output?: { workspace_blocked?: boolean; blocked_cause?: string }
+					}
+				)?.final_output,
+			).toMatchObject({ workspace_blocked: true, blocked_cause: 'sign_in' })
 			expect(
 				(rows[0]?.metadata as { final_output?: { error_detail?: string } })?.final_output
 					?.error_detail,
@@ -1371,8 +1379,8 @@ ${surviving}
 			expect(resumed).toEqual([conversationId])
 			const after = await messagesFor(conversationId)
 			expect(after).toHaveLength(2)
-			expect(after[1]?.content).toContain('was not acted on')
-			expect(after[1]?.content).toContain('Send your message again')
+			expect(after[1]?.content).toContain('the sign-in with Claude was lost')
+			expect(after[1]?.content).toContain('Your message was not answered')
 			expect(after[1]?.content).not.toContain("I'm starting a fresh session")
 		})
 
