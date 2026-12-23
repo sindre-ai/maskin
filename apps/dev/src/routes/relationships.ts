@@ -460,4 +460,78 @@ app.openapi(deleteRelationshipRoute, (async (c) => {
 	return c.json({ deleted: true })
 }) as RouteHandler<typeof deleteRelationshipRoute, Env>)
 
+// POST /api/relationships/:id/confirm
+// A possible duplicate is a `duplicates` link carrying `metadata.pending: true`. Confirming
+// clears that flag so it reads as a normal duplicates link. Neither end item changes.
+const confirmRelationshipRoute = createRoute({
+	method: 'post',
+	path: '/{id}/confirm',
+	'x-viewer-policy': 'writer',
+	tags: ['relationships'],
+	summary: 'Confirm a possible duplicate',
+	request: {
+		params: idParamSchema,
+	},
+	responses: {
+		200: {
+			description: 'Link confirmed (already confirmed links are returned as they are)',
+			content: { 'application/json': { schema: relationshipResponseSchema } },
+		},
+		400: {
+			description: 'Only a duplicates link can be confirmed',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'Relationship not found',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(confirmRelationshipRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const workspaceId = c.req.header('X-Workspace-Id')
+	const { id } = c.req.valid('param')
+
+	const [existing] = await db.select().from(relationships).where(eq(relationships.id, id)).limit(1)
+	if (!existing) return c.json(createApiError('NOT_FOUND', 'Relationship not found'), 404)
+
+	// Same ownership rule as delete: the caller must write in the workspace that owns the source.
+	const [sourceRow] = await db
+		.select({ workspaceId: objects.workspaceId })
+		.from(objects)
+		.where(eq(objects.id, existing.sourceId))
+		.limit(1)
+	if (!sourceRow || !(await isWorkspaceWriter(db, actorId, sourceRow.workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Relationship not found'), 404)
+	}
+
+	if (existing.type !== 'duplicates') {
+		return c.json(createApiError('BAD_REQUEST', 'Only a duplicates link can be confirmed'), 400)
+	}
+
+	const { pending: wasPending, ...rest } = (existing.metadata ?? {}) as Record<string, unknown>
+	if (wasPending === undefined) return c.json(serialize(existing), 200)
+
+	const [updated] = await db
+		.update(relationships)
+		.set({ metadata: Object.keys(rest).length > 0 ? rest : null })
+		.where(eq(relationships.id, id))
+		.returning()
+
+	if (workspaceId) {
+		await recordEvent(db, {
+			workspaceId,
+			actorId,
+			action: 'updated',
+			entityType: 'relationship',
+			entityId: id,
+			data: { changes: [{ field: 'pending', old: wasPending, new: null }] },
+		})
+	}
+
+	return c.json(serialize(updated), 200)
+}) as RouteHandler<typeof confirmRelationshipRoute, Env>)
+
 export default app
