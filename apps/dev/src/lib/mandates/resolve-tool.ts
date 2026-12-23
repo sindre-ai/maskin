@@ -8,7 +8,10 @@ import { recordGateDecision } from './record'
 import {
 	type AccessDoor,
 	countAllowedCall,
+	isAgentStopped,
+	protectionCause,
 	protectionsFor,
+	recordProtectionStop,
 	rungOfDecision,
 	tagOfTool,
 	tightenDecision,
@@ -130,6 +133,45 @@ export async function recordLevelRefusal(input: ToolAccessInput, code?: string):
 
 export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAccessAnswer> {
 	const { db, workspaceId, actorId, provider, sessionId } = input
+	// A call with no session (a person chatting) is held by nothing but a stop. A stop that cannot
+	// be read does not turn a person's own call into an error: it is logged, and the call goes on.
+	if (!sessionId) {
+		try {
+			if (await isAgentStopped(db, workspaceId, actorId)) {
+				const wording = wordDecision(
+					{
+						outcome: 'refuse',
+						cause: protectionCause('stopped'),
+						inputs: {
+							rowId: null,
+							level: null,
+							floorId: null,
+							ownWork: false,
+							initiator: 'unknown',
+						},
+					},
+					`${input.providerLabel} tools`,
+				)
+				await recordProtectionStop(db, {
+					workspaceId,
+					agentId: actorId,
+					sessionId: null,
+					kind: toolRowKind(provider),
+					kindLabel: `${input.providerLabel} tools`,
+					outcome: 'refuse',
+					protection: 'stopped',
+					door: input.door,
+				})
+				return { answer: 'refuse', text: wording.text }
+			}
+		} catch (err) {
+			logger.warn('Could not read the stop state of a call with no session', {
+				workspaceId,
+				error: err instanceof Error ? err.name : 'unknown',
+			})
+		}
+		return { answer: 'allow' }
+	}
 	try {
 		const rows = await loadMandateRows(db, workspaceId)
 		const grants = await loadCapabilityGrants(db, workspaceId)
@@ -170,12 +212,9 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 		})
 		decision = tightenDecision(decision, result)
 
-		// A person chatting has no session: nothing but Stop holds the call.
-		if (!sessionId && !result.enforced.includes('stopped')) return { answer: 'allow' }
-
 		if (decision.outcome === 'allow') {
 			// The flow stage is a ceiling: in pilot, an outbound write waits for a person.
-			if (sessionId && isPilotHeldIntegrationTool(provider, 'write') && tag !== 'read') {
+			if (isPilotHeldIntegrationTool(provider, 'write') && tag !== 'read') {
 				const hold = await checkPilotHold(db, {
 					workspaceId,
 					agentId: actorId,
@@ -206,7 +245,6 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 		await recordRefusal(input, decision, description)
 		if (decision.outcome === 'refuse') return { answer: 'refuse', text: wording.text }
 		// ask, or check where a check cannot run on a direct call: a person decides the exact call.
-		if (!sessionId) return { answer: 'refuse', text: wording.text }
 		const hold = await holdOutsideFlow(db, {
 			workspaceId,
 			agentId: actorId,
