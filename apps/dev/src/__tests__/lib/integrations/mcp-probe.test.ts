@@ -55,10 +55,23 @@ describe('probeMcpTools', () => {
 					kind: 'read',
 					tag: 'read',
 					rung: 'read',
+					fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
 					description: 'One transcript',
 				},
-				{ name: 'list_meetings', kind: 'read', tag: 'read', rung: 'read' },
-				{ name: 'bookmark_meeting', kind: 'write', tag: null, rung: 'off' },
+				{
+					name: 'list_meetings',
+					kind: 'read',
+					tag: 'read',
+					rung: 'read',
+					fingerprint: expect.any(String),
+				},
+				{
+					name: 'bookmark_meeting',
+					kind: 'write',
+					tag: null,
+					rung: 'off',
+					fingerprint: expect.any(String),
+				},
 			],
 		})
 		expect(transportArgs[1]).toEqual({

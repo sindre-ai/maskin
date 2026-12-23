@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 import { isPrivateAddress } from './public-host'
+import { fingerprintTool } from './tool-fingerprint'
 import { classifyToolKind } from './tool-kind'
 import { type StartRung, type ToolTag, tagTool } from './tool-tags'
 
@@ -24,6 +25,8 @@ export type McpProbeTool = {
 	tag: ToolTag | null
 	/** The rung the tool starts at on an agent: Off when untagged, Read for a read, else Ask. */
 	rung: StartRung
+	/** Hash of the tool's name, full description and input shape, to spot a later change. */
+	fingerprint: string
 	description?: string
 }
 
@@ -173,6 +176,7 @@ export async function probeMcpTools(serverUrl: string, apiKey?: string): Promise
 				kind: classifyToolKind(t.name),
 				tag,
 				rung,
+				fingerprint: fingerprintTool(t),
 				...(t.description ? { description: t.description.slice(0, 300) } : {}),
 			}
 		})
