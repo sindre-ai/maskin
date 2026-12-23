@@ -1,6 +1,6 @@
 {
 	"name": "@prospekt/mcp-server",
-	"license": "UNLICENSED",
+	"license": "SEE LICENSE IN LICENSE",
 	"version": "0.1.0",
 	"private": true,
 	"description": "Company register tool server for the Prospector: find_companies and get_company over the Virk CVR system-to-system feed. Stores nothing, sends nothing.",
