@@ -152,6 +152,18 @@ private extension Int { var asCGFloat: CGFloat { CGFloat(self) } }
 		#expect(MarkdownStandaloneLink.match("see https://maskin.io/ws/objects/abc") == nil)
 		#expect(MarkdownStandaloneLink.match("[a](https://x.io) and [b](https://y.io)") == nil)
 		#expect(MarkdownStandaloneLink.match("maskin://ws/objects/abc")?.url.scheme == "maskin")
+		#expect(MarkdownStandaloneLink.match("<https://maskin.io/ws/objects/abc>")?.url == url)
+		#expect(MarkdownStandaloneLink.match("") == nil)
+		#expect(MarkdownStandaloneLink.match("   \n") == nil)
+	}
+
+	@Test func aLongParagraphIsNotALinkAndReturnsFast() {
+		let prose = String(repeating: "A long paragraph of ordinary words. ", count: 2000)
+		let bracketed = "[" + String(repeating: "x](", count: 20000)
+		let address = "https://maskin.io/" + String(repeating: "a", count: 60000)
+		let start = ContinuousClock.now
+		for text in [prose, bracketed, address] { #expect(MarkdownStandaloneLink.match(text) == nil) }
+		#expect(ContinuousClock.now - start < .seconds(1))
 	}
 }
 
