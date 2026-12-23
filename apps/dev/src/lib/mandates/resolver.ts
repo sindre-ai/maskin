@@ -14,9 +14,9 @@ import {
 } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import type { CapabilityGrantRung } from '@maskin/db/schema'
-import { accessProtections, accessStops, actors, events, sessions } from '@maskin/db/schema'
+import { events, accessProtections, accessStops, actors, sessions } from '@maskin/db/schema'
 import type { GateOutcome } from '@maskin/shared'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, gt, isNull, sql } from 'drizzle-orm'
 import { recordEventReturning } from '../events/record-event'
 import { loadAgentLevels } from '../integrations/agent-access'
 import { classifyTool } from '../integrations/tool-kinds'
@@ -404,7 +404,7 @@ export async function wouldHaveStoppedCounts(
 			and(
 				eq(events.workspaceId, workspaceId),
 				eq(events.action, ACCESS_WOULD_HAVE_STOPPED_ACTION),
-				sql`${events.createdAt} > ${since}`,
+				gt(events.createdAt, since),
 			),
 		)
 		.groupBy(sql`${events.data}->>'protection'`)
