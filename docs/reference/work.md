@@ -115,13 +115,13 @@ There is one verdict per item. The classifier write only lands when no label is 
 
 A new MCP tool, `report_work`, lets an agent say what it did while it works and at the end. Arguments, all optional: `done` and `left` (up to 1,000 characters each), `branch`, `files` (up to 20 paths) and `self_report` (`done`, `continue` or `blocked`). A later call changes only the fields it sends; an empty string clears a text field. Text is cut at its cap and anything shaped like a key or token is replaced by `[redacted]`.
 
-The tool calls `POST /api/work/report`. The attempt is the caller's own session, read from `X-Maskin-Session-Id`, so the agent passes no id. The note is stored in `work_items.progress` (migration 0208, nullable jsonb). It survives the close, so the retry task can read it. Only the agent that owns the session can write it. A session with no work item (record switch off, or a chat) gets `{ recorded: false }` and no error.
+The tool calls `POST /api/work/report`. The attempt is the caller's own session, read from `X-Maskin-Session-Id`, so the agent passes no id. The note is stored in `work_items.progress` (migration 0206, nullable jsonb). It survives the close, so the retry task can read it. Only the agent that owns the session can write it. A session with no work item (record switch off, or a chat) gets `{ recorded: false }` and no error.
 
 When the judge is on, a run that carries a work item gets two lines at the end of its start prompt telling it to call `report_work` as it goes and once more at the end. Without a call the judge uses the facts and the last message.
 
 ## Tables and columns, continued
 
-- `work_items.progress`: the note above. Added in 0208, down file under `drizzle/down/`.
+- `work_items.progress`: the note above. Added in 0206, down file under `drizzle/down/`.
 
 ## Not built yet
 

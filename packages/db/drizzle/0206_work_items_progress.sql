@@ -4,6 +4,6 @@
 --
 -- One nullable jsonb column, no default: metadata-only on Postgres, no table rewrite, every
 -- existing row reads NULL. No index: the note is read by item id.
--- Down: drizzle/down/0208_work_items_progress_down.sql.
+-- Down: drizzle/down/0206_work_items_progress_down.sql.
 
 ALTER TABLE "work_items" ADD COLUMN IF NOT EXISTS "progress" jsonb;

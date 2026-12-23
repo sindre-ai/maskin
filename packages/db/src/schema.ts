@@ -2443,7 +2443,7 @@ export const workItems = pgTable(
 		blockedQuestion: text('blocked_question'),
 		lastOutcome: jsonb('last_outcome').$type<WorkItemOutcome>(),
 		// What the running agent said it did and what is left (report_work). Survives the close, so
-		// a retry can read it. Added in migration 0208.
+		// a retry can read it. Added in migration 0206.
 		progress: jsonb('progress').$type<WorkItemProgress>(),
 		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
 		closedAt: timestamp('closed_at', { withTimezone: true }),
