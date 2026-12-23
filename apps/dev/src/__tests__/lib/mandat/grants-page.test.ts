@@ -18,7 +18,7 @@ function access(
 	return {
 		integrationId,
 		provider,
-		providerMode: 'oauth',
+		providerMode: 'registered',
 		displayName: null,
 		access: level,
 		groups: {},
