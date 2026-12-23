@@ -33,6 +33,7 @@ function safeProviderMcp(provider: string) {
 		return undefined
 	}
 }
+import { buildGrantsLine, loadCapabilityGrants } from '@mandat/api'
 import { issueApiKey, revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import {
@@ -3207,6 +3208,8 @@ export class SessionManager extends EventEmitter {
 		// What the agent may do with each connected integration, told up front so it does
 		// not learn it by having calls refused. Best effort: a failed lookup leaves it out.
 		const accessRows = await this.loadAgentAccess(session)
+		// What the agent's grants say it may do, right after who it is.
+		const grantsBlock = await this.loadGrantsBlock(session)
 		// A person can answer a card in a chat, and for a helper started from one.
 		const personReachable =
 			Boolean(sessionConfig.conversation) ||
@@ -3226,7 +3229,7 @@ export class SessionManager extends EventEmitter {
 			sessionConfig.conversation || sessionConfig.stop_on_result === true
 				? `\n\n## Asking the person\nWhen you want the person to choose, confirm or decide something that fits in 2 to 4 options, never write that question in your reply. Call the ask_user_question tool instead, with your recommended option first and the reason in its description, and end your turn without repeating the question. This overrides any instruction above to ask a follow-up question in your reply. A question that needs a free-text answer can still be written.${readablePrompt ? ' Do not ask at all when you can reasonably decide yourself.' : ''}`
 				: ''
-		const resolvedSystemPrompt = `${identityPreamble}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
+		const resolvedSystemPrompt = `${identityPreamble}${grantsBlock}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
 
 ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
 
@@ -4542,6 +4545,26 @@ ${cont.continues_prompt}
 			cpuShares,
 			skillsManifest,
 			skillsAttached,
+		}
+	}
+
+	/**
+	 * The grants block for this agent (rungs and capability names only), read from the grants table
+	 * at launch so a changed rung shows in the next session. Empty with no grants. Best effort: a
+	 * failed lookup leaves it out and the session starts as it did before.
+	 */
+	private async loadGrantsBlock(session: typeof sessions.$inferSelect): Promise<string> {
+		try {
+			return buildGrantsLine(
+				session.actorId,
+				await loadCapabilityGrants(this.db, session.workspaceId),
+			)
+		} catch (err) {
+			logger.warn('Could not load the agent grants', {
+				sessionId: session.id,
+				error: err instanceof Error ? err.name : 'unknown',
+			})
+			return ''
 		}
 	}
 
