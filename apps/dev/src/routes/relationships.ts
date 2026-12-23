@@ -12,6 +12,7 @@ import {
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { capturePosthogRelationshipCreated, recordEvent } from '../lib/events/record-event'
 import { resolveEndpointTitles } from '../lib/graph/endpoint-titles'
+import { checkLinksAgainstTypeRules } from '../lib/link-pair-check'
 import {
 	errorSchema,
 	idParamSchema,
@@ -25,6 +26,7 @@ import {
 } from '../lib/relationships-endpoint-kind'
 import { serialize } from '../lib/serialize'
 import { moveToTrash } from '../lib/trash'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
 import {
 	assertWorkspaceWriterRole,
 	isWorkspaceMember,
@@ -97,6 +99,21 @@ app.openapi(createRelationshipRoute, async (c) => {
 	])
 	if (!knownEndpoints.has(body.source_id) || !knownEndpoints.has(body.target_id)) {
 		return c.json(createApiError('NOT_FOUND', 'Source or target not found'), 404)
+	}
+
+	// A type may list the types it can link to. The source type's list decides, and the links the
+	// system writes itself are exempt. The refusal names the allowed types.
+	const linkRefusals = await checkLinksAgainstTypeRules(db, workspaceId, [
+		{ sourceId: body.source_id, targetId: body.target_id, type: body.type },
+	])
+	if (linkRefusals.length > 0) {
+		reportTypeRuleRefusals(linkRefusals, {
+			workspaceId,
+			actorId,
+			actorType: c.get('actorType'),
+			header: (name) => c.req.header(name),
+		})
+		return c.json(typeRuleRefusalBody(linkRefusals), 400)
 	}
 
 	// Resolve sourceType/targetType server-side per T1 convention B:

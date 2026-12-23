@@ -18,9 +18,11 @@ import {
 	type McpProtocolVersionLabel,
 	type ObjectPreview,
 	PILOT_REFUSAL,
+	type TypeRules,
 	type WebAppTarget,
 	applyLoopView,
 	buildWebAppHref,
+	describeType,
 	formatCopenhagenStamp,
 	isPilotHeldMaskinTool,
 	loopStatusTurnsTriggersOff,
@@ -6284,6 +6286,7 @@ export function createMcpServer(config: McpConfig) {
 			const displayNames = (settings.display_names ?? {}) as Record<string, string>
 			const relationshipTypes = (settings.relationship_types ?? []) as string[]
 			const heroCardOverrides = (settings.hero_card ?? {}) as Record<string, HeroCardTypeAnnotation>
+			const typeRules = (settings.type_rules ?? {}) as TypeRules
 			// Workspace settings override built-in defaults so a workspace can rewire
 			// the customer variant (or annotate a new type) without a code change.
 			const heroCardAnnotations: Record<string, HeroCardTypeAnnotation> = {
@@ -6309,6 +6312,13 @@ export function createMcpServer(config: McpConfig) {
 					statuses: statuses[t] ?? [],
 					fields: fieldDefinitions[t] ?? [],
 				}
+				// Read the description to pick a type, and follow the agent rule when you write one.
+				const description = describeType(t, typeRules)
+				if (description) typeSchema.description = description
+				const agentRule = typeRules[t]?.agent_rule
+				if (agentRule) typeSchema.agent_rule = agentRule
+				const allowedLinks = typeRules[t]?.allowed_link_types
+				if (allowedLinks?.length) typeSchema.allowed_link_types = allowedLinks
 				const hc = heroCardAnnotations[t]
 				if (hc) typeSchema.hero_card = hc
 				typeSchemas[t] = typeSchema

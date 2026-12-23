@@ -42,3 +42,25 @@ export async function trackTypeRuleRefused(p: TypeRuleRefusedProps): Promise<voi
 		logger.warn('Failed to emit type_rule_refused', { error: String(err) })
 	}
 }
+
+interface CustomTypeCreatedProps {
+	workspaceId: string
+	actorId: string
+	actorType: string
+	createdVia: TypeRuleCreatedVia
+}
+
+/** Fired when an admin saves a new custom type. Built-in types never fire it. */
+export async function trackCustomTypeCreated(p: CustomTypeCreatedProps): Promise<void> {
+	try {
+		await capturePosthogEvent('custom_type_created', p.actorId, {
+			workspace_id: p.workspaceId,
+			actor_id: p.actorId,
+			object_type: 'custom',
+			actor_type: p.actorType,
+			created_via: p.createdVia,
+		})
+	} catch (err) {
+		logger.warn('Failed to emit custom_type_created', { error: String(err) })
+	}
+}
