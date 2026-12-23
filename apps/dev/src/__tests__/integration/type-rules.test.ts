@@ -1,6 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { authMiddleware } from '@maskin/auth'
-import { workspaceMembers, workspaces } from '@maskin/db/schema'
+import { relationships, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { DEFAULT_FIELD_CAP, workspaceSettingsSchema } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { insertActor, insertObject, insertWorkspace } from '../factories'
@@ -9,6 +9,7 @@ import { db } from './global-setup'
 
 const { default: workspacesRoutes } = await import('../../routes/workspaces')
 const { default: relationshipsRoutes } = await import('../../routes/relationships')
+const { default: objectsRoutes } = await import('../../routes/objects')
 
 function createApp() {
 	const app = new OpenAPIHono()
@@ -19,6 +20,7 @@ function createApp() {
 	})
 	app.route('/api/workspaces', workspacesRoutes as never)
 	app.route('/api/relationships', relationshipsRoutes as never)
+	app.route('/api/objects', objectsRoutes as never)
 	return app
 }
 
@@ -183,6 +185,35 @@ describe('type rules: field limit and allowed links', () => {
 			// The rule belongs to the source type: an insight may still link to a task.
 			expect((await link(ownerKey, insight.id, task.id, 'relates_to')).status).toBe(201)
 			expect((await link(ownerKey, task.id, insight.id, 'attached')).status).toBe(201)
+		})
+
+		it('refuses a link past the list in bulk update add_edges and writes nothing', async () => {
+			await patchSettings(ownerKey, { type_rules: { task: { allowed_link_types: ['bet'] } } })
+			const task = await insertObject(db, workspaceId, ownerId, { type: 'task', status: 'todo' })
+			const bet = await insertObject(db, workspaceId, ownerId, { type: 'bet', status: 'active' })
+			const insight = await insertObject(db, workspaceId, ownerId, {
+				type: 'insight',
+				status: 'new',
+			})
+			if (!task || !bet || !insight) throw new Error('seed failed')
+			const bulk = (targetId: string) =>
+				createApp().request(
+					jsonRequest(
+						'POST',
+						'/api/objects/bulk-update',
+						{ ids: [task.id], add_edges: [{ type: 'relates_to', target_id: targetId }] },
+						headers(ownerKey),
+					),
+				)
+
+			const refused = await bulk(insight.id)
+			expect(refused.status).toBe(400)
+			const { error } = (await refused.json()) as { error: { message: string } }
+			expect(error.message).toBe('link from task to insight not allowed, allowed: bet')
+			expect(await db.select().from(relationships)).toHaveLength(0)
+
+			expect((await bulk(bet.id)).status).toBe(200)
+			expect(await db.select().from(relationships)).toHaveLength(1)
 		})
 
 		it('allows any link when no list is set', async () => {
