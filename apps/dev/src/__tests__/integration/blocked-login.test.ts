@@ -1,4 +1,4 @@
-import { conversations, messages, notifications, sessionLogs } from '@maskin/db/schema'
+import { conversations, messages, notifications, sessionLogs, sessions } from '@maskin/db/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import { resumeBlockedChats } from '../../services/blocked-login'
 import { InteractiveTurnFinalizer } from '../../services/interactive-turn-finalizer'
@@ -21,8 +21,16 @@ const userTurnLine = (messageId: number) =>
 		maskin_message_id: messageId,
 	})
 
-const failedResultLine = (text: string) =>
-	JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: text })
+// A real result line carries the session's own id, so two chats never share one. Without it the
+// finalizer would treat the second chat's failure as a replay of the first and skip it.
+const failedResultLine = (text: string, sessionId: string) =>
+	JSON.stringify({
+		type: 'result',
+		subtype: 'success',
+		is_error: true,
+		result: text,
+		session_id: sessionId,
+	})
 
 describe('Blocked Claude login', () => {
 	let workspaceId: string
@@ -55,7 +63,7 @@ describe('Blocked Claude login', () => {
 			status: 'running',
 		})
 		if (!session) throw new Error('no session')
-		for (const line of [`${userTurnLine(1)}\n`, `${failedResultLine(PAST_DUE)}\n`]) {
+		for (const line of [`${userTurnLine(1)}\n`, `${failedResultLine(PAST_DUE, session.id)}\n`]) {
 			const [log] = await db
 				.insert(sessionLogs)
 				.values({ sessionId: session.id, stream: 'stdout', content: line })
@@ -102,7 +110,7 @@ describe('Blocked Claude login', () => {
 		const b = await seedChat('Chat B')
 
 		await failChat(a.conversationId)
-		await failChat(b.conversationId)
+		const failedB = await failChat(b.conversationId)
 
 		// The chat line names the cause and promises the retry.
 		const [failureA] = await db
@@ -124,7 +132,9 @@ describe('Blocked Claude login', () => {
 		expect(open[0]?.content).toContain('claude.ai/settings/billing')
 		expect(open[0]?.content).toContain('2 chats are waiting')
 
-		// Chat B already has a live session again, chat A has none.
+		// Chat B already has a live session again, chat A has none. The dead session is stopped
+		// first, as the real stop does, so only one session is active on the chat.
+		await db.update(sessions).set({ status: 'completed' }).where(eq(sessions.id, failedB.id))
 		await insertSession(db, workspaceId, agentId, ownerId, {
 			interactive: true,
 			conversationId: b.conversationId,
