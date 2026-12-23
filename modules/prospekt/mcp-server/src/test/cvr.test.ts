@@ -165,9 +165,20 @@ test('find query: protection can be left in, and age maps to founded date bounds
 		new Date('2026-12-02T00:00:00Z'),
 	) as { query: { bool: { filter: Record<string, unknown>[]; must_not: unknown[] } } }
 	assert.deepEqual(q.query.bool.must_not, [])
-	assert.deepEqual(q.query.bool.filter[0], {
+	assert.deepEqual(q.query.bool.filter[1], {
 		range: { [FIELDS.founded]: { lte: '2021-12-02', gte: '2006-12-02' } },
 	})
+})
+
+test('find query: active firms by default, a given status is matched, ALL leaves it out', () => {
+	const filterOf = (status?: string) =>
+		(buildFindQuery({ status }) as { query: { bool: { filter: unknown[] } } }).query.bool.filter
+	assert.deepEqual(filterOf(), [{ match_phrase: { [FIELDS.status]: 'NORMAL' } }])
+	assert.deepEqual(filterOf('NORMAL'), [{ match_phrase: { [FIELDS.status]: 'NORMAL' } }])
+	assert.deepEqual(filterOf('UNDER KONKURS'), [
+		{ match_phrase: { [FIELDS.status]: 'UNDER KONKURS' } },
+	])
+	assert.deepEqual(filterOf('all'), [])
 })
 
 test('find query: page size is capped and deep paging is refused', () => {

@@ -52,7 +52,7 @@ export function buildTools(feed: CvrFeed, sink: EventSink): ToolDefinition[] {
 	return [
 		{
 			name: 'find_companies',
-			description: `Search the Danish company register (Virk CVR) for firms. Filters: industry_code (2 to 6 digit branch code), employee_band, postcodes or a postcode range, legal_form, status, age in years, name. Comes back in pages with a total. Firms with the advertising protection flag are left out unless exclude_advertising_protected is false. Employee size is a band, not a headcount. ${SHAPE}`,
+			description: `Search the Danish company register (Virk CVR) for firms. Filters: industry_code (2 to 6 digit branch code), employee_band, postcodes or a postcode range, legal_form, status (active firms only unless you send another status or ALL), age in years, name. Comes back in pages with a total. Firms with the advertising protection flag are left out unless exclude_advertising_protected is false. Employee size is a band, not a headcount. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
@@ -84,7 +84,8 @@ export function buildTools(feed: CvrFeed, sink: EventSink): ToolDefinition[] {
 					status: {
 						type: 'string',
 						maxLength: 40,
-						description: "The register's own status text, matched exactly",
+						description:
+							"The register's own status text. Default NORMAL (active firms only). Send ALL to include dissolved firms",
 					},
 					min_age_years: { type: 'integer', minimum: 0, maximum: 200 },
 					max_age_years: { type: 'integer', minimum: 0, maximum: 200 },

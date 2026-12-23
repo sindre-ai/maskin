@@ -94,6 +94,10 @@ export interface FindParams {
 }
 
 export const MAX_PAGE_SIZE = 50
+/** The register's status text for an active firm, used when the caller gives no status. */
+export const ACTIVE_STATUS = 'NORMAL'
+/** Send this as status to search every status, dissolved firms included. */
+export const ALL_STATUSES = 'ALL'
 /** Elasticsearch refuses to page past this many hits, and Virk blocks heavy queries. */
 const MAX_WINDOW = 10_000
 
@@ -156,7 +160,12 @@ export function buildFindQuery(params: FindParams, now: Date = new Date()): Json
 	if (params.legal_form?.length) {
 		filter.push({ terms: { [FIELDS.legalFormCode]: params.legal_form.map(legalFormCode) } })
 	}
-	if (params.status !== undefined) filter.push({ term: { [FIELDS.status]: params.status } })
+	// Active firms by default. The status field may be analysed text, where an exact term
+	// for NORMAL never matches the lowercased token, so match the phrase instead.
+	const status = (params.status ?? ACTIVE_STATUS).trim()
+	if (status.toUpperCase() !== ALL_STATUSES) {
+		filter.push({ match_phrase: { [FIELDS.status]: status } })
+	}
 	if (params.min_age_years !== undefined || params.max_age_years !== undefined) {
 		const range: Json = {}
 		// Older firms have an earlier founded date, so a minimum age is an upper date bound.
