@@ -18,6 +18,7 @@ vi.mock('../../../lib/integrations/agent-access', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../../lib/integrations/agent-access')>()
 	return { ...actual, loadAgentLevels: mocks.loadAgentLevels }
 })
+vi.mock('@mandat/api/store', () => ({ loadCapabilityGrants: vi.fn(async () => []) }))
 vi.mock('../../../lib/mandates/rows', () => ({ loadMandateRows: mocks.loadMandateRows }))
 vi.mock('../../../lib/pilot-hold', () => ({
 	holdOutsideFlow: mocks.holdOutsideFlow,

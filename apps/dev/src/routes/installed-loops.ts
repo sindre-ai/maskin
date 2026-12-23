@@ -37,6 +37,7 @@ import {
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
+import { holdAgentObjectWrite } from '../lib/object-write-check'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import { errorSchema, idParamSchema, jsonbField } from '../lib/openapi-schemas'
 import { resolveClientSourceTag } from '../lib/sentry'
@@ -82,6 +83,8 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		/** Set by authMiddleware: 'agent' for an API key of an agent. */
+		actorType?: string
 		agentStorage: AgentStorageManager
 		storageProvider: StorageProvider
 		sessionManager: SessionManager
@@ -934,6 +937,37 @@ app.openapi(uninstallLoopRoute, async (c) => {
 
 	if (!(await isWorkspaceWriter(db, actorId, install.workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', 'You are not a member of the install workspace'), 403)
+	}
+
+	// Removing the install deletes its flow object, so an agent's uninstall is checked like any
+	// other delete, before the transaction. Keeping the provisioned items keeps the object.
+	if (c.get('actorType') === 'agent' && !keepProvisionedItems && install.objectId) {
+		const [flowObject] = await db
+			.select({
+				id: objects.id,
+				workspaceId: objects.workspaceId,
+				type: objects.type,
+				status: objects.status,
+				createdBy: objects.createdBy,
+			})
+			.from(objects)
+			.where(eq(objects.id, install.objectId))
+			.limit(1)
+		if (flowObject) {
+			const writeHold = await holdAgentObjectWrite(db, {
+				actorId,
+				actorType: 'agent',
+				sessionId: c.get('maskinSessionId'),
+				existing: flowObject,
+				via: 'uninstall_flow',
+			})
+			if (writeHold.held) {
+				return c.json(
+					createApiError('FORBIDDEN', writeHold.message, undefined, writeHold.hint),
+					403,
+				)
+			}
+		}
 	}
 
 	let removedElements:

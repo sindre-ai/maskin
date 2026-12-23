@@ -1,3 +1,4 @@
+import { loadCapabilityGrants } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { AGENT_ACCESS_EFFECT, isPilotHeldIntegrationTool } from '@maskin/shared'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -208,6 +209,7 @@ export async function ruleStopText(
 ): Promise<string | null> {
 	try {
 		const rows = await loadMandateRows(scope.db, scope.workspaceId)
+		const grants = await loadCapabilityGrants(scope.db, scope.workspaceId)
 		const decision = decideToolCallByRules({
 			provider: scope.provider,
 			toolName: call.name,
@@ -216,6 +218,7 @@ export async function ruleStopText(
 			access: scope.access,
 			agentId: scope.actorId,
 			rows,
+			grants,
 			approvalPath: true,
 		})
 		if (decision.outcome === 'allow') return null
