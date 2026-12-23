@@ -320,6 +320,16 @@ describe('runPublishDuePosts', () => {
 			expect(r.session?.prompt).toContain(`(${id})`)
 	})
 
+	it('tells the model to post a decision card on the Post by hand task and check it', async () => {
+		const { store } = fakeStore([post({ meta: { platform: 'instagram' } })])
+		const r = await run(store).result
+		const prompt = r.session?.prompt ?? ''
+		expect(prompt).toContain('Post by hand')
+		expect(prompt).toContain('decision card on that Post by hand task')
+		expect(prompt).toContain('Send (the only destructive one), Edit and Skip')
+		expect(prompt).toContain('confirm the card is there')
+	})
+
 	it('hands everything to the model when the send setting is not Always allow', async () => {
 		const { store } = fakeStore([post()])
 		const { linkedin, result } = run(store, undefined, false)
