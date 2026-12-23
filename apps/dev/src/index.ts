@@ -50,6 +50,7 @@ import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-
 import { registerHeldSendSenders } from './lib/held-sends/senders'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
 import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
+import { moveCopiesOntoIntegrations } from './lib/integrations/move-copies-to-integrations'
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
 import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
@@ -571,6 +572,20 @@ migrateAgentToolServers(db)
 		if (servers > 0) logger.info('Moved agent tool servers to the workspace', { servers, agents })
 	})
 	.catch((err) => logger.error('Agent tool server migration failed', { error: String(err) }))
+	// Then a copy of a connected integration's server on an agent becomes a grant on that
+	// integration. Only plans and logs names unless MASKIN_MOVE_TOOL_COPIES=apply.
+	.then(() => moveCopiesOntoIntegrations(db))
+	.then(({ apply, moved, stayed, agents }) => {
+		if (moved + stayed > 0) {
+			logger.info(
+				apply
+					? 'Moved agent tool server copies to integrations'
+					: 'Dry run of the tool server copy move',
+				{ moved, stayed, agents },
+			)
+		}
+	})
+	.catch((err) => logger.error('Tool server copy move failed', { error: String(err) }))
 	// Then a server's old list of allowed tools becomes tool levels (also for the ones just moved).
 	.then(() => migrateCustomServerToolLists(db))
 	.then(({ servers }) => {
