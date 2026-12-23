@@ -1986,7 +1986,11 @@ describe('type rules on write', () => {
 			settings: {
 				...base.settings,
 				enabled_modules: ['work', 'knowledge'],
-				statuses: { ...base.settings.statuses, knowledge: ['draft'], content: ['new'] },
+				statuses: {
+					...base.settings.statuses,
+					knowledge: ['draft', 'validated', 'deprecated'],
+					content: ['new'],
+				},
 				field_definitions: {
 					content: [
 						{ name: 'content_type', type: 'enum', values: ['article', 'guide'], required: false },
@@ -2010,21 +2014,44 @@ describe('type rules on write', () => {
 	})
 
 	describe('POST /api/objects', () => {
-		it('refuses a knowledge page with no summary and writes nothing', async () => {
+		it('creates a knowledge page with no summary and returns a warning that names it', async () => {
+			const created = buildObject({ workspaceId: wsId, type: 'knowledge', status: 'draft' })
 			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
 			mockResults.selectQueue = [[buildRulesWorkspace()], []]
-			mockResults.insert = [buildObject({ workspaceId: wsId, type: 'knowledge' })]
+			mockResults.insert = [created]
 
 			const res = await app.request(
 				jsonRequest('POST', '/api/objects', knowledgeBody(), { 'x-workspace-id': wsId }),
 			)
 
+			expect(res.status).toBe(201)
+			const body = await res.json()
+			expect(body.warnings).toHaveLength(1)
+			expect(body.warnings[0]).toContain('summary is missing for knowledge')
+			expect(calls.inserts.length).toBeGreaterThan(0)
+			expect(capturePosthogEventMock).not.toHaveBeenCalledWith(
+				'type_rule_refused',
+				expect.anything(),
+				expect.anything(),
+			)
+		})
+
+		it('refuses a knowledge page created already validated with no summary', async () => {
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[buildRulesWorkspace()], []]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects',
+					{ ...knowledgeBody(), status: 'validated' },
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
 			expect(res.status).toBe(400)
 			const body = await res.json()
-			expect(body.error.message).toBe('summary is required for knowledge')
-			expect(body.error.details).toEqual([
-				{ field: 'metadata.summary', message: 'summary is required for knowledge' },
-			])
+			expect(body.error.message).toBe('summary is required to validate')
 			expect(calls.inserts).toHaveLength(0)
 		})
 
@@ -2033,10 +2060,12 @@ describe('type rules on write', () => {
 			mockResults.selectQueue = [[buildRulesWorkspace()], []]
 
 			await app.request(
-				jsonRequest('POST', '/api/objects', knowledgeBody(), {
-					'x-workspace-id': wsId,
-					'x-client-source': 'mcp',
-				}),
+				jsonRequest(
+					'POST',
+					'/api/objects',
+					{ ...knowledgeBody(), status: 'validated' },
+					{ 'x-workspace-id': wsId, 'x-client-source': 'mcp' },
+				),
 			)
 
 			expect(capturePosthogEventMock).toHaveBeenCalledTimes(1)
@@ -2044,7 +2073,7 @@ describe('type rules on write', () => {
 				workspace_id: wsId,
 				actor_id: 'test-actor-id',
 				object_type: 'knowledge',
-				rule: 'required_field',
+				rule: 'required_to_validate',
 				actor_type: 'human',
 				created_via: 'mcp',
 			})
@@ -2138,6 +2167,7 @@ describe('type rules on write', () => {
 			)
 
 			expect(res.status).toBe(201)
+			expect((await res.json()).warnings).toBeUndefined()
 			expect(capturePosthogEventMock).not.toHaveBeenCalledWith(
 				'type_rule_refused',
 				expect.anything(),
@@ -2164,10 +2194,17 @@ describe('type rules on write', () => {
 		}
 
 		it('refuses setting a required field empty and writes nothing', async () => {
-			const { res, calls } = patch(oldPage(), { metadata: { summary: '' } })
+			const existing = buildObject({ workspaceId: wsId, type: 'content', status: 'new' })
+			const { res, calls } = patch(existing, { metadata: { cta: '' } })
 
 			expect((await res).status).toBe(400)
 			expect(calls.updates).toHaveLength(0)
+		})
+
+		it('never checks summary on a write that does not touch status', async () => {
+			const { res } = patch(oldPage(), { metadata: { summary: '' } })
+
+			expect((await res).status).toBe(200)
 		})
 
 		it('never checks a field the write does not touch, so an old page without a summary can change', async () => {
@@ -2176,8 +2213,8 @@ describe('type rules on write', () => {
 			expect((await res).status).toBe(200)
 		})
 
-		it('never checks a status-only change', async () => {
-			const { res } = patch(oldPage(), { status: 'draft' })
+		it('never checks a status change to anything but validated', async () => {
+			const { res } = patch(oldPage(), { status: 'deprecated' })
 
 			expect((await res).status).toBe(200)
 			expect(capturePosthogEventMock).not.toHaveBeenCalledWith(
@@ -2185,6 +2222,36 @@ describe('type rules on write', () => {
 				expect.anything(),
 				expect.anything(),
 			)
+		})
+
+		it('refuses setting a page to validated without a summary and writes nothing', async () => {
+			const { res, calls } = patch(oldPage(), { status: 'validated' })
+
+			const r = await res
+			expect(r.status).toBe(400)
+			expect((await r.json()).error.message).toBe('summary is required to validate')
+			expect(calls.updates).toHaveLength(0)
+		})
+
+		it('sets a page to validated when the same write brings a summary', async () => {
+			const { res } = patch(oldPage(), {
+				status: 'validated',
+				metadata: { summary: 'Two sentences.' },
+			})
+
+			expect((await res).status).toBe(200)
+		})
+
+		it('sets a page to validated when it already has a summary', async () => {
+			const withSummary = buildObject({
+				workspaceId: wsId,
+				type: 'knowledge',
+				status: 'draft',
+				metadata: { summary: 'Already there.' },
+			})
+			const { res } = patch(withSummary, { status: 'validated' })
+
+			expect((await res).status).toBe(200)
 		})
 
 		it('refuses an off-list enum value written on update', async () => {
@@ -2198,14 +2265,19 @@ describe('type rules on write', () => {
 	})
 
 	describe('POST /api/objects/bulk-update', () => {
-		it('refuses the row that breaks a rule and still updates the others', async () => {
+		it('refuses the move to validated for the row without a summary and still updates the others', async () => {
 			const bad = buildObject({
 				workspaceId: wsId,
 				type: 'knowledge',
 				status: 'draft',
 				metadata: {},
 			})
-			const fine = buildObject({ workspaceId: wsId, type: 'task', status: 'todo' })
+			const fine = buildObject({
+				workspaceId: wsId,
+				type: 'knowledge',
+				status: 'draft',
+				metadata: { summary: 'Two sentences.' },
+			})
 			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
 			mockResults.selectQueue = [[bad, fine], [buildRulesWorkspace()]]
 			mockResults.update = [{ ...fine }]
@@ -2215,7 +2287,7 @@ describe('type rules on write', () => {
 				jsonRequest(
 					'POST',
 					'/api/objects/bulk-update',
-					{ ids: [bad.id, fine.id], patch: { metadata: { summary: '' } } },
+					{ ids: [bad.id, fine.id], patch: { status: 'validated' } },
 					{ 'x-workspace-id': wsId },
 				),
 			)
@@ -2224,7 +2296,7 @@ describe('type rules on write', () => {
 			const byId = new Map(results.map((r: { id: string }) => [r.id, r]))
 			expect(byId.get(bad.id)).toMatchObject({ ok: false })
 			expect((byId.get(bad.id) as { error: string }).error).toContain(
-				'summary is required for knowledge',
+				'summary is required to validate',
 			)
 			expect(byId.get(fine.id)).toMatchObject({ ok: true })
 			expect(calls.updates).toHaveLength(1)

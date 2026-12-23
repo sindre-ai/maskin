@@ -4,6 +4,7 @@ import {
 	effectiveFieldDefinitions,
 	typeKeyForEvent,
 	typeRuleRefusal,
+	typeRuleWarnings,
 } from '../../lib/type-rules'
 
 const withKnowledge = { enabled_modules: ['work', 'knowledge'], field_definitions: {} }
@@ -43,61 +44,50 @@ describe('effectiveFieldDefinitions', () => {
 })
 
 describe('checkTypeRules: required fields', () => {
-	it('refuses a knowledge page created with no summary', () => {
+	it('refuses a required field left empty on create', () => {
 		const v = checkTypeRules({
-			type: 'knowledge',
-			settings: withKnowledge,
+			type: 'content',
+			settings: contentSettings,
 			metadata: {},
 			mode: 'create',
 		})
 		expect(v).toEqual([
-			{ rule: 'required_field', field: 'summary', message: 'summary is required for knowledge' },
+			{ rule: 'required_field', field: 'cta', message: 'cta is required for content' },
 		])
 	})
 
-	it.each([[undefined], [null], [''], ['   '], [[]]])('treats %j as empty on create', (summary) => {
+	it.each([[undefined], [null], [''], ['   '], [[]]])('treats %j as empty on create', (cta) => {
 		const v = checkTypeRules({
-			type: 'knowledge',
-			settings: withKnowledge,
-			metadata: { summary },
+			type: 'content',
+			settings: contentSettings,
+			metadata: { cta },
 			mode: 'create',
 		})
 		expect(v.map((x) => x.rule)).toEqual(['required_field'])
 	})
 
-	it('accepts a knowledge page created with a summary', () => {
-		expect(
-			checkTypeRules({
-				type: 'knowledge',
-				settings: withKnowledge,
-				metadata: { summary: 'Two sentences. The answer first.' },
-				mode: 'create',
-			}),
-		).toEqual([])
-	})
-
 	it('refuses an update that sets a required field empty', () => {
 		const v = checkTypeRules({
-			type: 'knowledge',
-			settings: withKnowledge,
-			metadata: { summary: '' },
+			type: 'content',
+			settings: contentSettings,
+			metadata: { cta: '' },
 			mode: 'update',
 		})
-		expect(v.map((x) => x.field)).toEqual(['summary'])
+		expect(v.map((x) => x.field)).toEqual(['cta'])
 	})
 
 	it('never checks a field the update does not touch', () => {
 		expect(
 			checkTypeRules({
-				type: 'knowledge',
-				settings: withKnowledge,
-				metadata: { confidence: 'high' },
+				type: 'content',
+				settings: contentSettings,
+				metadata: { impressions: 4 },
 				mode: 'update',
 			}),
 		).toEqual([])
 	})
 
-	it('never checks a write that sets no metadata (a status-only change)', () => {
+	it('never checks a write that sets no metadata and no status', () => {
 		expect(
 			checkTypeRules({
 				type: 'knowledge',
@@ -106,6 +96,160 @@ describe('checkTypeRules: required fields', () => {
 				mode: 'update',
 			}),
 		).toEqual([])
+	})
+})
+
+describe('checkTypeRules: summary on a knowledge page', () => {
+	const base = { type: 'knowledge', settings: withKnowledge }
+
+	it('does not refuse a create without a summary (the warning comes from typeRuleWarnings)', () => {
+		expect(checkTypeRules({ ...base, metadata: {}, mode: 'create', status: 'draft' })).toEqual([])
+	})
+
+	it('never checks summary on a write that does not touch status', () => {
+		expect(checkTypeRules({ ...base, metadata: { summary: '' }, mode: 'update' })).toEqual([])
+		expect(checkTypeRules({ ...base, metadata: { confidence: 'high' }, mode: 'update' })).toEqual(
+			[],
+		)
+	})
+
+	it('never checks summary on a move to another status', () => {
+		expect(
+			checkTypeRules({
+				...base,
+				metadata: undefined,
+				mode: 'update',
+				status: 'deprecated',
+				currentStatus: 'draft',
+				currentMetadata: {},
+			}),
+		).toEqual([])
+	})
+
+	it('refuses the move to validated when the page has no summary', () => {
+		const v = checkTypeRules({
+			...base,
+			metadata: undefined,
+			mode: 'update',
+			status: 'validated',
+			currentStatus: 'draft',
+			currentMetadata: {},
+		})
+		expect(v).toEqual([
+			{
+				rule: 'required_to_validate',
+				field: 'summary',
+				message: 'summary is required to validate',
+			},
+		])
+	})
+
+	it.each([[''], ['   '], [null]])(
+		'refuses the move to validated when the write sets summary to %j',
+		(summary) => {
+			const v = checkTypeRules({
+				...base,
+				metadata: { summary },
+				mode: 'update',
+				status: 'validated',
+				currentStatus: 'draft',
+				currentMetadata: { summary: 'An old summary.' },
+			})
+			expect(v.map((x) => x.rule)).toEqual(['required_to_validate'])
+		},
+	)
+
+	it('accepts the move to validated when the write sets a summary', () => {
+		expect(
+			checkTypeRules({
+				...base,
+				metadata: { summary: 'Two sentences. The answer first.' },
+				mode: 'update',
+				status: 'validated',
+				currentStatus: 'draft',
+				currentMetadata: {},
+			}),
+		).toEqual([])
+	})
+
+	it('accepts the move to validated when the row already has a summary', () => {
+		expect(
+			checkTypeRules({
+				...base,
+				metadata: undefined,
+				mode: 'update',
+				status: 'validated',
+				currentStatus: 'draft',
+				currentMetadata: { summary: 'Already there.' },
+			}),
+		).toEqual([])
+	})
+
+	it('does not refuse a status write that leaves an already validated page validated', () => {
+		expect(
+			checkTypeRules({
+				...base,
+				metadata: undefined,
+				mode: 'update',
+				status: 'validated',
+				currentStatus: 'validated',
+				currentMetadata: {},
+			}),
+		).toEqual([])
+	})
+
+	it('refuses a page created already validated without a summary', () => {
+		const v = checkTypeRules({ ...base, metadata: {}, mode: 'create', status: 'validated' })
+		expect(v.map((x) => x.message)).toEqual(['summary is required to validate'])
+	})
+
+	it('accepts a page created validated with a summary', () => {
+		expect(
+			checkTypeRules({
+				...base,
+				metadata: { summary: 'Two sentences.' },
+				mode: 'create',
+				status: 'validated',
+			}),
+		).toEqual([])
+	})
+
+	it('applies nothing when the knowledge extension is not enabled', () => {
+		expect(
+			checkTypeRules({
+				type: 'knowledge',
+				settings: { enabled_modules: ['work'] },
+				metadata: {},
+				mode: 'update',
+				status: 'validated',
+				currentStatus: 'draft',
+				currentMetadata: {},
+			}),
+		).toEqual([])
+	})
+})
+
+describe('typeRuleWarnings', () => {
+	const base = { type: 'knowledge', settings: withKnowledge }
+
+	it('warns that the summary is missing on a knowledge page', () => {
+		const w = typeRuleWarnings({ ...base, metadata: {} })
+		expect(w).toHaveLength(1)
+		expect(w[0]).toContain('summary is missing for knowledge')
+	})
+
+	it.each([[''], ['   ']])('warns when the summary is %j', (summary) => {
+		expect(typeRuleWarnings({ ...base, metadata: { summary } })).toHaveLength(1)
+	})
+
+	it('says nothing when the summary is there', () => {
+		expect(typeRuleWarnings({ ...base, metadata: { summary: 'Two sentences.' } })).toEqual([])
+	})
+
+	it('says nothing for a type with no such field', () => {
+		expect(typeRuleWarnings({ type: 'content', settings: contentSettings, metadata: {} })).toEqual(
+			[],
+		)
 	})
 })
 

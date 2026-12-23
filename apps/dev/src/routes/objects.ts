@@ -115,6 +115,7 @@ import {
 	typeKeyForEvent,
 	typeRuleRefusal,
 	typeRuleRefusalLine,
+	typeRuleWarnings,
 } from '../lib/type-rules'
 import type { WorkspaceSettings } from '../lib/types'
 import {
@@ -807,6 +808,7 @@ app.openapi(createObjectRoute, async (c) => {
 		settings: settings as Record<string, unknown>,
 		metadata: body.metadata as Record<string, unknown> | undefined,
 		mode: 'create',
+		status: body.status,
 	})
 	if (ruleViolations.length > 0) {
 		reportTypeRuleRefusal(ruleViolations, {
@@ -818,6 +820,12 @@ app.openapi(createObjectRoute, async (c) => {
 		})
 		return c.json(typeRuleRefusal(ruleViolations), 400)
 	}
+	// A page that is saved without a field it needs to validate is accepted, with a warning.
+	const typeRuleWarning = typeRuleWarnings({
+		type: body.type,
+		settings: settings as Record<string, unknown>,
+		metadata: body.metadata as Record<string, unknown> | undefined,
+	})
 
 	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
 
@@ -1011,7 +1019,13 @@ app.openapi(createObjectRoute, async (c) => {
 		}
 	}
 
-	return c.json(serialize(created) as z.infer<typeof objectResponseSchema>, 201)
+	return c.json(
+		{
+			...serialize(created),
+			...(typeRuleWarning.length > 0 ? { warnings: typeRuleWarning } : {}),
+		} as z.infer<typeof objectResponseSchema>,
+		201,
+	)
 })
 
 // GET / - List objects
@@ -2398,13 +2412,17 @@ app.openapi(updateObjectRoute, async (c) => {
 		}
 	}
 
-	// Type rules: only the metadata this write sets is checked. A status-only write sets none.
-	if (body.metadata !== undefined && updateWorkspace) {
+	// Type rules: only the metadata this write sets is checked, and a status is checked only for
+	// the move to a status a field is required for (summary, to validate).
+	if ((body.metadata !== undefined || body.status) && updateWorkspace) {
 		const ruleViolations = checkTypeRules({
 			type: existing.type,
 			settings: updateWorkspace.settings as Record<string, unknown>,
-			metadata: body.metadata as Record<string, unknown>,
+			metadata: body.metadata as Record<string, unknown> | undefined,
 			mode: 'update',
+			status: body.status,
+			currentStatus: existing.status,
+			currentMetadata: existing.metadata as Record<string, unknown> | null,
 		})
 		if (ruleViolations.length > 0) {
 			reportTypeRuleRefusal(ruleViolations, {
@@ -3245,14 +3263,17 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			}
 		}
 
-		// Type rules: only the metadata this patch sets is checked, row by row, so one broken row
+		// Type rules: only the metadata this patch sets (and a move to validated) is checked, row by row, so one broken row
 		// does not hold back the others.
-		if (patch.metadata !== undefined) {
+		if (patch.metadata !== undefined || patch.status !== undefined) {
 			const ruleViolations = checkTypeRules({
 				type: existing.type,
 				settings: workspaceSettings as Record<string, unknown> | undefined,
-				metadata: patch.metadata as Record<string, unknown>,
+				metadata: patch.metadata as Record<string, unknown> | undefined,
 				mode: 'update',
+				status: patch.status,
+				currentStatus: existing.status,
+				currentMetadata: existing.metadata as Record<string, unknown> | null,
 			})
 			if (ruleViolations.length > 0) {
 				reportTypeRuleRefusal(ruleViolations, {

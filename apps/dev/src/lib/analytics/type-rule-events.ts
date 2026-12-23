@@ -15,7 +15,7 @@ interface TypeRuleRefusedProps {
 	actorId: string
 	/** The type key for a built-in type, the word custom for any other. */
 	objectType: string
-	/** The distinct rules the refused write broke: required_field, enum_value. */
+	/** The distinct rules the refused write broke: required_field, enum_value, required_to_validate. */
 	rules: string[]
 	actorType: string
 	createdVia: TypeRuleCreatedVia
