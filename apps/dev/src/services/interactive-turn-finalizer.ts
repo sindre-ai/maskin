@@ -33,6 +33,12 @@ import {
 	isProviderBlockPage,
 } from '../lib/turn-error-classifier'
 import { type WorkLeftMatch, buildNudge, detectWorkLeft } from '../lib/work-left'
+import {
+	type BlockedCause,
+	blockedLoginChatMessage,
+	isBillingBlockedText,
+	raiseBlockedLoginAlert,
+} from './blocked-login'
 import { reportChatReply } from './chat-reply-tracking'
 import { shareReplyDigest } from './chat-session-context'
 import type { StreamJsonUserMessage } from './container-manager'
@@ -1916,6 +1922,16 @@ export class InteractiveTurnFinalizer {
 				!!this.onStopSession &&
 				!!this.onResumeAfterMove &&
 				this.claimLoginRestart(conversationId)
+			// Claude cannot be used for this workspace and no restart is coming: say so in words,
+			// and mark the chat so it is picked up again when Claude works (blocked-login.ts).
+			const blockedCause: BlockedCause | null =
+				movedTo || restartable
+					? null
+					: isBillingBlockedText(detail)
+						? 'billing'
+						: loginLost
+							? 'sign_in'
+							: null
 			await this.postTurnMessage(
 				sessionId,
 				gate,
@@ -1924,11 +1940,14 @@ export class InteractiveTurnFinalizer {
 				logId,
 				movedTo
 					? subscriptionMovedMessage(detail)
-					: loginLost
-						? loginLostMessage(ranTools, restartable)
-						: permanentErrorMessage(ranTools),
+					: blockedCause
+						? blockedLoginChatMessage(blockedCause, ranTools)
+						: loginLost
+							? loginLostMessage(ranTools, restartable)
+							: permanentErrorMessage(ranTools),
 				{
 					error_kind: 'permanent',
+					...(blockedCause ? { workspace_blocked: true, blocked_cause: blockedCause } : {}),
 					...(movedTo ? {} : { error_detail: detail.slice(0, ERROR_DETAIL_MAX_LENGTH) }),
 					// Lets the idle close tell a chat that only ever hit a dead key from one
 					// that did real work (session-manager onlyCreditErrorTurns).
@@ -1936,6 +1955,13 @@ export class InteractiveTurnFinalizer {
 					...(movedTo ? { subscription_moved_to: movedTo } : {}),
 				},
 			)
+			if (blockedCause) {
+				await raiseBlockedLoginAlert(this.db, {
+					workspaceId: gate.workspaceId,
+					cause: blockedCause,
+					sessionId,
+				})
+			}
 			// Stop the running container AFTER posting the moved-subscription
 			// notice so the human sees the reason even if the stop itself takes
 			// a moment (or fails). The current session launched with the spent
@@ -1964,9 +1990,12 @@ export class InteractiveTurnFinalizer {
 			// start path refreshes the slot. A turn that ran nothing is restarted once
 			// per chat (claimLoginRestart); if that session cannot log in either, the
 			// message above says so and the human reconnects and retries.
-			if (loginLost && this.onStopSession) {
+			if ((loginLost || blockedCause) && this.onStopSession) {
 				try {
-					await this.onStopSession(sessionId, 'login_expired')
+					await this.onStopSession(
+						sessionId,
+						blockedCause === 'billing' ? 'billing_blocked' : 'login_expired',
+					)
 				} catch (err) {
 					logger.warn(
 						`Interactive session ${sessionId} could not be stopped after its login expired: ${describeError(err)}`,

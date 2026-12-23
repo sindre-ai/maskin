@@ -150,7 +150,7 @@ private struct MarkdownCardBlock: View {
 	private func paragraph(_ text: String) -> some View {
 		let shown: String
 		if let link = MarkdownStandaloneLink.match(text), linkInfo?(link.url) != nil {
-			shown = MarkdownStandaloneLink.chipMarkdown(for: text) ?? text
+			shown = MarkdownStandaloneLink.chipMarkdown(for: text, link: link)
 		} else {
 			shown = text
 		}

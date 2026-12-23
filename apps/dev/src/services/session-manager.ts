@@ -263,6 +263,7 @@ import {
 	AgentServerHttpError,
 } from './agent-server-client'
 import { AgentStorageManager, type PullWorkspaceSkillsResult } from './agent-storage'
+import { resumeBlockedChats } from './blocked-login'
 import { buildChatDrivesBlock, saveChatDrives } from './chat-drives'
 import { buildChatJobTargetBlock, saveChatJobTarget } from './chat-job-target'
 import {
@@ -901,38 +902,18 @@ export class SessionManager extends EventEmitter {
 			// The human's message went unanswered on the spent subscription. Re-run
 			// the responder for it so a fresh session answers on the new one —
 			// the same call as the chat's "retry" action, so nobody re-sends by hand.
-			onResumeAfterMove: async ({ conversationId, workspaceId, agentId }) => {
-				const [latest] = await db
-					.select({ id: messages.id })
-					.from(messages)
-					.where(
-						and(
-							eq(messages.conversationId, conversationId),
-							eq(messages.kind, 'message'),
-							ne(messages.actorId, agentId),
-						),
-					)
-					.orderBy(desc(messages.id))
-					.limit(1)
-				if (!latest) return
-				// Lazy import: conversation-responder imports this module's types.
-				const { evaluateAndRespond } = await import('./conversation-responder')
-				await evaluateAndRespond({
-					db,
-					sessionManager: this,
-					workspaceId,
-					conversationId,
-					messageId: latest.id,
-					options: { forceRespond: true, targetAgentId: agentId },
-				})
-			},
+			onResumeAfterMove: ({ conversationId, workspaceId, agentId }) =>
+				this.redispatchLastHumanMessage({ conversationId, workspaceId, agentId }),
 			// An empty completion that survives the retries is tried once on
 			// another model. Both are optional: with no env var set the finalizer
 			// still retries and still tells the human.
 			setModel: (sessionId, model) => this.setSessionModel(sessionId, model),
 			fallbackModel: readEmptyTurnFallbackModel(),
-			onTurnFinished: (sessionId, outcome) =>
-				this.emit('turn', { sessionId, phase: 'finished', outcome } satisfies SessionTurnEvent),
+			onTurnFinished: (sessionId, outcome) => {
+				this.emit('turn', { sessionId, phase: 'finished', outcome } satisfies SessionTurnEvent)
+				// A turn that finished fine proves Claude works again for this workspace.
+				if (outcome === 'done') void this.claudeWorksAgain(sessionId)
+			},
 			onHelperResult: (sessionId, outcome) => this.finishHelperSession(sessionId, outcome),
 			isHandoffResult: (sessionId, result) =>
 				this.chatRotation.claimHandoffResult(sessionId, result),
@@ -942,6 +923,63 @@ export class SessionManager extends EventEmitter {
 				this.finishHelperSession(sessionId, outcome, { retry: false }),
 		})
 		this.chatRotation = this.buildChatRotation()
+	}
+
+	/** Re-runs the responder for the newest message a human wrote in a chat, as the chat's retry does. */
+	private async redispatchLastHumanMessage(args: {
+		conversationId: string
+		workspaceId: string
+		agentId: string
+	}): Promise<void> {
+		const { conversationId, workspaceId, agentId } = args
+		const [latest] = await this.db
+			.select({ id: messages.id })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.conversationId, conversationId),
+					eq(messages.kind, 'message'),
+					ne(messages.actorId, agentId),
+				),
+			)
+			.orderBy(desc(messages.id))
+			.limit(1)
+		if (!latest) return
+		// Lazy import: conversation-responder imports this module's types.
+		const { evaluateAndRespond } = await import('./conversation-responder')
+		await evaluateAndRespond({
+			db: this.db,
+			sessionManager: this,
+			workspaceId,
+			conversationId,
+			messageId: latest.id,
+			options: { forceRespond: true, targetAgentId: agentId },
+		})
+	}
+
+	/**
+	 * A turn finished fine, so a blocked subscription or sign-in has cleared: close the owners' card
+	 * and pick up the chats that were waiting (services/blocked-login.ts). Best-effort.
+	 */
+	private async claudeWorksAgain(sessionId: string): Promise<void> {
+		try {
+			const [row] = await this.db
+				.select({ workspaceId: sessions.workspaceId, createdAt: sessions.createdAt })
+				.from(sessions)
+				.where(eq(sessions.id, sessionId))
+				.limit(1)
+			if (!row?.createdAt) return
+			await resumeBlockedChats(
+				this.db,
+				row.workspaceId,
+				(args) => this.redispatchLastHumanMessage(args),
+				row.createdAt,
+			)
+		} catch (err) {
+			logger.warn(
+				`Could not check blocked chats after session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+			)
+		}
 	}
 
 	private buildChatRotation(): ChatRotation {

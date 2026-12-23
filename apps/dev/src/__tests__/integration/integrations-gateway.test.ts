@@ -1115,6 +1115,8 @@ describe('Dinero tools are sorted by level through the gateway (Integration)', (
 			'CreateFinanceVoucher',
 			'list_vouchers',
 			'list_posted_entries',
+			'delete_purchase_draft',
+			'delete_finance_voucher_draft',
 			'get_vat_report',
 		])
 		expect(await toolNamesFor('read', upstream)).toEqual([
