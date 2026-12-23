@@ -9,6 +9,7 @@ import { row } from '../mandates/helpers'
 vi.mock('../../../lib/events/record-event', () => ({ recordEvent: vi.fn(async () => {}) }))
 
 const loadMandateRows = vi.fn()
+vi.mock('@mandat/api/store', () => ({ loadCapabilityGrants: vi.fn(async () => []) }))
 vi.mock('../../../lib/mandates/rows', () => ({
 	loadMandateRows: (...a: unknown[]) => loadMandateRows(...a),
 }))
