@@ -1571,6 +1571,9 @@ export const api = {
 
 	// The one autonomy page: the ladder, exception rows and the read-only edit preview.
 	mandates: {
+		/** The one access page: agents, things, one rung per agent and thing, the floors. */
+		grantsPage: (workspaceId: string) =>
+			request<GrantsPageResponse>('/mandates/grants-page', { workspaceId }),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4658,6 +4661,29 @@ export interface MandateOverviewGrant {
 	agentId: string
 	access: 'none' | 'read' | 'draft' | 'read_write'
 	groupLevels: Record<string, 'read' | 'draft' | 'read_write'>
+}
+
+/** Same shape as apps/dev/src/lib/mandates/grants-page.ts and the Mandat page's snapshot. */
+export interface GrantsPageResponse {
+	v: 1
+	canEdit: boolean
+	agents: Array<{ id: string; name: string }>
+	things: Array<{
+		id: string
+		capability: string
+		name: string
+		provider: string
+		only: Array<'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
+		hasGroupLevels: boolean
+	}>
+	grants: Array<{
+		agent: string
+		thing: string
+		rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+		store: 'grants' | 'level'
+		narrowedBy: number
+	}>
+	floors: Array<{ id: string; name: string }>
 }
 
 export interface MandatesOverviewResponse {
