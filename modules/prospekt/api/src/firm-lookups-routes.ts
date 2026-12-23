@@ -6,7 +6,7 @@ import { createApiError } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { type LookupDebit, createLookupDebit } from './firm-lookup/debit'
 import { trackFirmLookupCompleted } from './firm-lookup/events'
-import { getRegisterAdapter } from './firm-lookup/register-adapter'
+import { firmLookupsAvailable, getRegisterAdapter } from './firm-lookup/register-adapter'
 import { LookupRefused, MAX_PAGE_SIZE, createFirmLookupService } from './firm-lookup/service'
 import { EMPLOYEE_BANDS, type RegisterAdapter } from './firm-lookup/types'
 import { type WindowLimiterLike, getProspektHost } from './host'
@@ -76,14 +76,29 @@ export interface FirmLookupDeps {
 
 /**
  * Firm lookups for agents already in a workspace. Both calls go through the register adapter
- * and the per-call debit. X-Workspace-Id is required, and authMiddleware has already checked the
- * caller is a member of it, so an outsider has no way in.
+ * and the per-call debit. With no register adapter they answer 404 (see firmLookupsAvailable).
+ * X-Workspace-Id is required, and authMiddleware has already checked the caller is a member of it,
+ * so an outsider has no way in.
  */
 export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 	const host = getProspektHost()
 	const { errorSchema, workspaceIdHeader } = host
 	const app = new OpenAPIHono<Env>({ defaultHook: host.validationFailureHook })
-	const adapter = deps.adapter ?? getRegisterAdapter()
+	// Read on every call, so the setting is never stale. A route only reaches this after the gate
+	// below, which answers 404 when there is no adapter, so the fallback is never used.
+	const currentAdapter = (): RegisterAdapter => {
+		const adapter = deps.adapter ?? getRegisterAdapter()
+		if (!adapter) throw new Error('No register adapter')
+		return adapter
+	}
+	// With no real register adapter (and the sample not allowed) the lookups do not exist: 404 before
+	// validation, the rate limit or the debit, so nothing is charged.
+	app.use('*', async (c, next) => {
+		if (!deps.adapter && !firmLookupsAvailable()) {
+			return c.json(createApiError('NOT_FOUND', 'Firm lookups are not available'), 404)
+		}
+		await next()
+	})
 	const limiter =
 		deps.limiter ?? host.createWindowLimiter({ limit: FIRM_LOOKUPS_PER_MINUTE, windowMs: 60_000 })
 	/** A per-minute brake per workspace, checked before the debit so a refused call costs nothing. */
@@ -93,7 +108,10 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 	}
 	// The real debit needs the request's database, so the service is made per call. Tests pass a debit.
 	const serviceFor = (c: { get: (k: 'db') => Database }) =>
-		createFirmLookupService({ adapter, debit: deps.debit ?? createLookupDebit(c.get('db')) })
+		createFirmLookupService({
+			adapter: currentAdapter(),
+			debit: deps.debit ?? createLookupDebit(c.get('db')),
+		})
 
 	// A person who reached a lookup through a connected Claude or ChatGPT client (a mat_ token, so
 	// the OAuth pin is set) draws the free allowance first, keyed on their email. An agent inside a
@@ -132,7 +150,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 			return out
 		} finally {
 			// Fire and forget: capture never throws and never holds the answer back.
-			void trackFirmLookupCompleted({ ...who, call, ok, source: adapter.source })
+			void trackFirmLookupCompleted({ ...who, call, ok, source: currentAdapter().source })
 		}
 	}
 

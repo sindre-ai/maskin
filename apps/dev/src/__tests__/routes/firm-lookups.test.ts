@@ -1,7 +1,7 @@
 import '../../lib/prospekt'
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { runWithOAuthPin } from '@maskin/auth'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { capture } = vi.hoisted(() => ({ capture: vi.fn(async () => 'sent') }))
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: capture }))
@@ -34,9 +34,46 @@ function appWith(deps: Parameters<typeof createFirmLookupRoutes>[0] = { debit: {
 
 const headers = { 'X-Test-Role': 'member', 'X-Workspace-Id': WS }
 
+const originalSample = process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER
+
 beforeEach(() => {
 	capture.mockClear()
 	charge.mockClear()
+	// Most tests answer from the sample register, which is off unless allowed.
+	process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER = 'true'
+})
+
+afterEach(() => {
+	if (originalSample === undefined) process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER = undefined
+	else process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER = originalSample
+})
+
+describe('with no real register adapter and the sample not allowed', () => {
+	beforeEach(() => {
+		process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER = ''
+	})
+
+	it('POST /find answers 404 and charges nothing, even for a valid search', async () => {
+		const res = await appWith().request(
+			jsonRequest('POST', '/api/firm-lookups/find', { industry_code: '62' }, headers),
+		)
+		expect(res.status).toBe(404)
+		expect(charge).not.toHaveBeenCalled()
+		expect(capture).not.toHaveBeenCalled()
+	})
+
+	it('GET /firms/:cvr answers 404 and charges nothing', async () => {
+		const res = await appWith().request(jsonGet('/api/firm-lookups/firms/99000001', headers))
+		expect(res.status).toBe(404)
+		expect(charge).not.toHaveBeenCalled()
+		expect(capture).not.toHaveBeenCalled()
+	})
+
+	it('answers again once the sample is allowed', async () => {
+		process.env.PROSPEKT_ALLOW_SAMPLE_REGISTER = '1'
+		const res = await appWith().request(jsonGet('/api/firm-lookups/firms/99000001', headers))
+		expect(res.status).toBe(200)
+	})
 })
 
 describe('POST /api/firm-lookups/find', () => {

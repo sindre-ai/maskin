@@ -246,6 +246,11 @@ since), legal form, the advertising-protection flag, and the register main phone
   Members never draw the free allowance. Send `call_id` (tool input, body field on find, query
   value on read) to make a retry free: the same id in the same workspace is one row and one debit.
   Without it every call is its own call.
+- Offered only when a register adapter may answer. The sample file answers only when
+  `PROSPEKT_ALLOW_SAMPLE_REGISTER` is `true` or `1` (default off; tests, demos and local work). With
+  no adapter, both routes answer 404 before anything is charged, and `find_firms` and `get_firm`
+  are left out of `tools/list` (`McpConfig.firmLookups`, set by `routes/mcp.ts`; the stdio server
+  never sets it).
 - Routes: `POST /api/firm-lookups/find`, `GET /api/firm-lookups/firms/:cvr`. Writer role,
   `X-Workspace-Id` required, member of that workspace (checked by `authMiddleware`).
 - Event: `firm_lookup_completed` with `call`, `ok`, `source`, `session_id`, `actor_id` and
