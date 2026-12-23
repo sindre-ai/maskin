@@ -21,3 +21,22 @@ export {
 } from './grants'
 export { RUNG_ABOVE_TEXT, buildGrantsLine } from './grants-line'
 export { loadCapabilityGrants } from './store'
+export {
+	BATCH_HELD_OVER,
+	type CapabilityTag,
+	DAILY_COUNT_CAPS,
+	PROTECTION_IDS,
+	type ProtectionEffect,
+	type ProtectionFacts,
+	type ProtectionId,
+	type ProtectionMode,
+	type ProtectionResult,
+	SHADOW_DECIDE_BY_DAYS,
+	applyProtections,
+	decideByDate,
+	defaultModes,
+	directCallOutcome,
+	lowerRung,
+	outsideContentCeiling,
+	rungOfOutcome,
+} from './resolver'
