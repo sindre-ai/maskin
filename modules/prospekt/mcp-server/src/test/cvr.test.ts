@@ -175,22 +175,19 @@ function statusFilter(params: Parameters<typeof buildFindQuery>[0]): unknown {
 	return q.query.bool.filter.find((f) => JSON.stringify(f).includes(FIELDS.status))
 }
 
-test('find query: no status asks for active firms, in the lowercase words the register indexes', () => {
+test('find query: no status asks for active firms', () => {
 	const active = { terms: { [FIELDS.status]: ['normal', 'aktiv'] } }
 	assert.deepEqual(statusFilter({}), active)
 	assert.deepEqual(statusFilter({ status: 'active' }), active)
 	assert.deepEqual(statusFilter({ legal_form: ['aps', 'as'], name: 'staal' }), active)
 })
 
-test('find query: a status asked for by name is matched as the register indexes it', () => {
-	assert.deepEqual(statusFilter({ status: 'NORMAL' }), { terms: { [FIELDS.status]: ['normal'] } })
-	assert.deepEqual(statusFilter({ status: 'OPLØSTEFTERFUSION' }), {
-		terms: { [FIELDS.status]: ['opløstefterfusion'] },
-	})
-	assert.deepEqual(statusFilter({ status: 'Opløst efter fusion' }), {
-		terms: { [FIELDS.status]: ['opløstefterfusion'] },
-	})
-	assert.deepEqual(statusFilter({ status: 'Ophørt' }), { terms: { [FIELDS.status]: ['ophørt'] } })
+test('find query: a status asked for by name is a phrase match, spaces and case ignored', () => {
+	const word = (w: string) => ({ match_phrase: { [FIELDS.status]: w } })
+	assert.deepEqual(statusFilter({ status: 'NORMAL' }), word('NORMAL'))
+	assert.deepEqual(statusFilter({ status: 'OPLØSTEFTERFUSION' }), word('OPLØSTEFTERFUSION'))
+	assert.deepEqual(statusFilter({ status: 'OPLØST EFTER FUSION' }), word('OPLØSTEFTERFUSION'))
+	assert.deepEqual(statusFilter({ status: 'under_konkurs' }), word('underkonkurs'))
 })
 
 test('find query: page size is capped and deep paging is refused', () => {
