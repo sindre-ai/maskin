@@ -170,6 +170,26 @@ test('find query: protection can be left in, and age maps to founded date bounds
 	})
 })
 
+function statusFilter(params: Parameters<typeof buildFindQuery>[0]): unknown {
+	const q = buildFindQuery(params) as { query: { bool: { filter: Record<string, unknown>[] } } }
+	return q.query.bool.filter.find((f) => JSON.stringify(f).includes(FIELDS.status))
+}
+
+test('find query: no status asks for active firms', () => {
+	const active = { terms: { [FIELDS.status]: ['normal', 'aktiv'] } }
+	assert.deepEqual(statusFilter({}), active)
+	assert.deepEqual(statusFilter({ status: 'active' }), active)
+	assert.deepEqual(statusFilter({ legal_form: ['aps', 'as'], name: 'staal' }), active)
+})
+
+test('find query: a status asked for by name is a phrase match, spaces and case ignored', () => {
+	const word = (w: string) => ({ match_phrase: { [FIELDS.status]: w } })
+	assert.deepEqual(statusFilter({ status: 'NORMAL' }), word('NORMAL'))
+	assert.deepEqual(statusFilter({ status: 'OPLØSTEFTERFUSION' }), word('OPLØSTEFTERFUSION'))
+	assert.deepEqual(statusFilter({ status: 'OPLØST EFTER FUSION' }), word('OPLØSTEFTERFUSION'))
+	assert.deepEqual(statusFilter({ status: 'under_konkurs' }), word('underkonkurs'))
+})
+
 test('find query: page size is capped and deep paging is refused', () => {
 	assert.equal((buildFindQuery({ page_size: 500 }) as { size: number }).size, 50)
 	assert.throws(() => buildFindQuery({ page: 9999, page_size: 50 }))

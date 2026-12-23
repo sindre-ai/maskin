@@ -118,6 +118,26 @@ export function legalFormCode(value: string): number {
 	)
 }
 
+/**
+ * The register stores status as analysed text, so an exact term match is unreliable: term NORMAL
+ * finds nothing, term normal finds every active firm, and term opløstefterfusion finds nothing
+ * although the firm is there. A phrase match runs the word through the same analyser and works for
+ * every word. Active firms carry NORMAL (companies) or Aktiv (sole traders). Fremtid, a firm that
+ * has not started yet, and every dissolved word are left out unless asked for by name.
+ */
+export const ACTIVE_STATUS_WORDS = ['normal', 'aktiv'] as const
+
+/** The status clause. No status, or "active", means active firms only. */
+export function statusClause(status?: string): Json {
+	// The register writes status words without spaces (OPLØSTEFTERFUSION, UNDERKONKURS), so
+	// "opløst efter fusion" and "OPLØST_EFTER_FUSION" are read as the same word.
+	const word = status?.replace(/[\s_-]+/g, '')
+	if (word === undefined || word.toLowerCase() === 'active') {
+		return { terms: { [FIELDS.status]: [...ACTIVE_STATUS_WORDS] } }
+	}
+	return { match_phrase: { [FIELDS.status]: word } }
+}
+
 /** Builds the search body for find_companies. Pure, so it can be tested without the feed. */
 export function buildFindQuery(params: FindParams, now: Date = new Date()): Json {
 	const filter: Json[] = []
@@ -156,7 +176,6 @@ export function buildFindQuery(params: FindParams, now: Date = new Date()): Json
 	if (params.legal_form?.length) {
 		filter.push({ terms: { [FIELDS.legalFormCode]: params.legal_form.map(legalFormCode) } })
 	}
-	if (params.status !== undefined) filter.push({ term: { [FIELDS.status]: params.status } })
 	if (params.min_age_years !== undefined || params.max_age_years !== undefined) {
 		const range: Json = {}
 		// Older firms have an earlier founded date, so a minimum age is an upper date bound.
@@ -167,6 +186,7 @@ export function buildFindQuery(params: FindParams, now: Date = new Date()): Json
 	if (params.name !== undefined) {
 		filter.push({ match: { [FIELDS.name]: { query: params.name, operator: 'and' } } })
 	}
+	filter.push(statusClause(params.status))
 	if (params.exclude_advertising_protected !== false) {
 		mustNot.push({ term: { [FIELDS.advertisingProtected]: true } })
 	}
