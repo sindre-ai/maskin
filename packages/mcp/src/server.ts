@@ -4303,7 +4303,14 @@ export function createMcpServer(config: McpConfig) {
 							subscriber_count,
 							...rest
 						} = node as Record<string, unknown>
-						return addUrl(rest, config, workspace_id, { kind: 'object', id: node.id })
+						const withUrl = addUrl(rest, config, workspace_id, { kind: 'object', id: node.id })
+						// Each similar item gets its link too, so the agent can open it or hand it on.
+						if (Array.isArray(withUrl.similar_items)) {
+							withUrl.similar_items = withUrl.similar_items.map((item: { id: string }) =>
+								addUrl(item, config, workspace_id, { kind: 'object', id: item.id }),
+							)
+						}
+						return withUrl
 					})
 				: graphResult.nodes
 			// A big batch echoes ids and titles only, so the reply stays under the tool cap.

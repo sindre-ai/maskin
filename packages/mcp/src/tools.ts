@@ -408,7 +408,7 @@ export const tools = {
 	// ─── Objects ─────────────────────────────────────────────
 	create_objects: {
 		description:
-			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
+			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Each created node returns `similar_items`: up to 5 close existing objects of its type (id, title, status, url). Reuse one instead of filing a repeat, or pass `possible_duplicate_of` with its id. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			full_reply: fullReplyField,
@@ -446,6 +446,13 @@ export const tools = {
 								'Key-value metadata. Call get_workspace_schema to discover available fields and types.',
 							),
 						driver: z.string().uuid().optional(),
+						possible_duplicate_of: z
+							.string()
+							.uuid()
+							.optional()
+							.describe(
+								'Id of an existing object of the same type this may repeat (from `similar_items`). Adds a pending duplicates link a person confirms or removes.',
+							),
 						file_ids: z
 							.array(z.string().uuid())
 							.optional()
