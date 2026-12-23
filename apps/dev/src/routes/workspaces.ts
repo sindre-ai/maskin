@@ -76,6 +76,7 @@ import {
 import { workspaceForCaller } from '../lib/workspace-redaction'
 import { openWorkspaceLlmSecrets, sealWorkspaceLlmSecrets } from '../lib/workspace-secrets'
 import type { AgentStorageManager } from '../services/agent-storage'
+import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
 import { leaveSupportChatsQuietly, syncSupportChatMembersQuietly } from '../services/support-relay'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
@@ -571,12 +572,20 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		body.settings !== undefined &&
 		'agent_daily_budget' in body.settings &&
 		!isDeepStrictEqual(body.settings.agent_daily_budget, existingSettings.agent_daily_budget)
+	// The work items switch decides whether every agent start is recorded, so it is an admin call.
+	const changesWorkItemsMode =
+		body.settings !== undefined &&
+		'work_items_mode' in body.settings &&
+		body.settings.work_items_mode !== existingSettings.work_items_mode
 	const callerIsHumanAdminOrOwner = await isWorkspaceHumanAdminOrOwner(db, actorId, id)
-	if ((changesName || changesLlm || changesAgentBudget) && !callerIsHumanAdminOrOwner) {
+	if (
+		(changesName || changesLlm || changesAgentBudget || changesWorkItemsMode) &&
+		!callerIsHumanAdminOrOwner
+	) {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				'Only a workspace admin or owner can change the workspace name, LLM credentials or the agent daily budget',
+				'Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget or the work items mode',
 			),
 			403,
 		)
@@ -1074,19 +1083,21 @@ app.openapi(updateWorkspaceOnboardingRoute, (async (c) => {
 			.limit(1)
 
 		if (coach && !shouldSkipOnboardingKickoff()) {
-			c.get('sessionManager')
-				.createSession(id, {
-					actorId: coach.id,
-					actionPrompt:
-						'A workspace has been enabled for onboarding (onboarding_enabled flipped to true). Run the workspace-observer-onboarding skill.\n\nBefore starting: check whether this workspace already has an onboarding_session object. If one exists, exit silently.\n\nIf none exists, follow the workspace-observer-onboarding skill to:\n1. Create the onboarding_session object.\n2. Subscribe the workspace owner.\n3. Post the five context prompts in sequence, waiting for each reply before the next.\n4. For each reply, call create_objects ONCE with both the knowledge node and the `about` edge in the same batch — owner-targeted prompts (product_vision, icp, first_bet_hypothesis, customer_evidence) edge to the workspace owner\'s actor id; the north_star_metric prompt edges to the workspace id. Populate metadata.source = "workspace_onboarding", subject_kind, subject_id, claim, confidence, valid_from, valid_to per the skill. Do NOT write to the actor\'s memory field.\n5. Close the session when all prompts are answered (or after 24h).',
-					createdBy: actorId,
-					// Onboarding kickoff — spawned on workspace flip, not on
-					// any originating object. Explicit null/null.
-					initiatedFromObjectId: null,
-				})
-				.catch((err) =>
-					logger.error('Failed to create onboarding session', { workspaceId: id, err }),
-				)
+			startSession({
+				workspaceId: id,
+				actorId: coach.id,
+				// Platform-made, so the admission gate can neither hold nor refuse it: onboarding
+				// never waits on a daily budget.
+				callerKind: 'internal',
+				actionPrompt:
+					'A workspace has been enabled for onboarding (onboarding_enabled flipped to true). Run the workspace-observer-onboarding skill.\n\nBefore starting: check whether this workspace already has an onboarding_session object. If one exists, exit silently.\n\nIf none exists, follow the workspace-observer-onboarding skill to:\n1. Create the onboarding_session object.\n2. Subscribe the workspace owner.\n3. Post the five context prompts in sequence, waiting for each reply before the next.\n4. For each reply, call create_objects ONCE with both the knowledge node and the `about` edge in the same batch — owner-targeted prompts (product_vision, icp, first_bet_hypothesis, customer_evidence) edge to the workspace owner\'s actor id; the north_star_metric prompt edges to the workspace id. Populate metadata.source = "workspace_onboarding", subject_kind, subject_id, claim, confidence, valid_from, valid_to per the skill. Do NOT write to the actor\'s memory field.\n5. Close the session when all prompts are answered (or after 24h).',
+				createdBy: actorId,
+				// Onboarding kickoff — spawned on workspace flip, not on
+				// any originating object. Explicit null/null.
+				initiatedFromObjectId: null,
+			}).catch((err) =>
+				logger.error('Failed to create onboarding session', { workspaceId: id, err }),
+			)
 		}
 	}
 

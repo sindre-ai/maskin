@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 /**
  * session-lifecycle.ts — the one entry point for starting AND ending a session.
@@ -44,6 +45,7 @@ import { returnDeferredHelpers, returnToSender } from './helper-return'
 import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
+import { type WorkItemParams, closeWorkItemForSession } from './work-service'
 
 // ── Types (spec §14.1) ────────────────────────────────────────────────────
 
@@ -78,6 +80,11 @@ export interface StartSessionInput {
 	triggerSource?: string
 	triggerType?: string
 	sourceCommentEventId?: number
+	/**
+	 * The event that fired the trigger, for an event trigger's single-event start. Keys the work
+	 * item so a replayed delivery of the same event is seen as the same start.
+	 */
+	sourceEventId?: number
 	parentSessionId?: string
 	/**
 	 * The session that started this one (sessions.spawned_by_session_id), already
@@ -277,6 +284,7 @@ export async function startSession(
 		triggerSource: input.triggerSource,
 		sourceCommentEventId: input.sourceCommentEventId,
 		createdBy,
+		workItem: workItemParamsFor(input, admission.reason),
 		// A held session is parked below instead of started; the rest start as the caller asked.
 		autoStart: admission.hold ? false : input.autoStart,
 		sourceSessionId: input.parentSessionId,
@@ -389,6 +397,56 @@ export async function startSession(
 	}
 
 	return handle
+}
+
+/**
+ * Why a start happened, as a work item cause. The start reason says who asked; the input says
+ * how the start arrived (a comment, a trigger, a plain call).
+ */
+export function workCauseFor(input: StartSessionInput, reason: string): WorkItemParams['cause'] {
+	if (input.triggerType === 'cron') return 'trigger_cron'
+	if (input.triggerType === 'reminder') return 'trigger_reminder'
+	if (input.triggerType === 'event') return 'trigger_event'
+	if (reason === 'sweep') return 'sla_stale'
+	if (input.sourceCommentEventId !== undefined) {
+		return reason === 'person' ? 'human_comment' : 'mention'
+	}
+	if (reason === 'agent_request' || reason === 'driver_wake' || reason === 'sent_back') {
+		return 'handoff'
+	}
+	return 'manual'
+}
+
+/**
+ * The dedup key of a start. Only keys that name the same delivery twice are shared: the comment
+ * event and agent, the trigger and its event, the cron trigger and its minute. Everything else
+ * gets a key of its own, so it is recorded and never mistaken for a replay.
+ */
+export function workDedupKeyFor(input: StartSessionInput, now: Date = new Date()): string {
+	if (input.sourceCommentEventId !== undefined) {
+		return `comment:${input.sourceCommentEventId}:${input.actorId}`
+	}
+	if (input.triggerId && input.triggerType === 'event' && input.sourceEventId !== undefined) {
+		return `trigger:${input.triggerId}:event:${input.sourceEventId}`
+	}
+	if (input.triggerId && input.triggerType === 'cron') {
+		return `cron:${input.triggerId}:${now.toISOString().slice(0, 16)}`
+	}
+	return `start:${randomUUID()}`
+}
+
+function workItemParamsFor(input: StartSessionInput, reason: string): WorkItemParams | undefined {
+	// A chat turn belongs to its conversation, which already guards it (one live chat session
+	// per agent and thread), so it carries no work item.
+	if (belongsToChat(input)) return undefined
+	return {
+		cause: workCauseFor(input, reason),
+		dedupKey: workDedupKeyFor(input),
+		triggerId: input.triggerId,
+		sourceEventId: input.sourceEventId,
+		sourceCommentEventId: input.sourceCommentEventId,
+		parentSessionId: input.parentSessionId,
+	}
 }
 
 /** The session could not be held after all: take the mark off so it counts and starts as normal. */
@@ -1038,6 +1096,7 @@ export async function settleSession(
 			conversationId: sessions.conversationId,
 			attemptNumber: sessions.attemptNumber,
 			initiatedFromObjectId: sessions.initiatedFromObjectId,
+			workItemId: sessions.workItemId,
 			startedAt: sessions.startedAt,
 			inputTokens: sessions.inputTokens,
 			outputTokens: sessions.outputTokens,
@@ -1183,6 +1242,18 @@ export async function settleSession(
 			flipped = rows[0]
 
 			if (!flipped) return
+
+			// The attempt record closes in this same transaction, only when this call won the write.
+			// A pause leaves it open: the session may resume. Savepointed and never throws, so a
+			// failure here cannot roll back the terminal write; reconcileWorkItems is the backstop.
+			if (existing.workItemId && outcome.kind !== 'pause' && finalStatus !== 'paused') {
+				await closeWorkItemForSession(tx, sessionId, existing.workItemId, {
+					status: finalStatus,
+					reasonCode: outcome.failureReason?.reason_code ?? outcome.classification,
+					humanMessage: outcome.failureReason?.human_message ?? outcome.reason ?? null,
+					summary: outcome.resultText?.slice(0, 500) ?? null,
+				})
+			}
 
 			// Domain event — one row per settle. `recordEvent` writes to `events`
 			// and (in the same tx) the writer-hook can add lineage; we treat it
