@@ -145,6 +145,46 @@ describe('Blocked Claude login', () => {
 		expect(resumed).toHaveLength(1)
 	})
 
+	it('leaves a chat alone when the person already sent the message again by hand', async () => {
+		const a = await seedChat('Chat A')
+		await failChat(a.conversationId)
+		// The person did not wait: a newer message now follows the failure notice.
+		await db.insert(messages).values({
+			conversationId: a.conversationId,
+			actorId: ownerId,
+			content: 'Sending this again',
+		})
+
+		const resumed: string[] = []
+		const resume = async (args: { conversationId: string }) => {
+			resumed.push(args.conversationId)
+		}
+		expect(await resumeBlockedChats(db, workspaceId, resume, new Date(Date.now() + 60_000))).toBe(0)
+		expect(resumed).toEqual([])
+		// Nothing is left waiting, so the owners' card closes.
+		expect((await cards())[0]?.status).toBe('resolved')
+	})
+
+	it('keeps the card open and tries again later when a re-dispatch fails', async () => {
+		const a = await seedChat('Chat A')
+		await failChat(a.conversationId)
+		const later = new Date(Date.now() + 60_000)
+
+		const broken = async () => {
+			throw new Error('responder down')
+		}
+		expect(await resumeBlockedChats(db, workspaceId, broken, later)).toBe(0)
+		expect((await cards())[0]?.status).toBe('pending')
+
+		const resumed: string[] = []
+		const resume = async (args: { conversationId: string }) => {
+			resumed.push(args.conversationId)
+		}
+		expect(await resumeBlockedChats(db, workspaceId, resume, later)).toBe(1)
+		expect(resumed).toEqual([a.conversationId])
+		expect((await cards())[0]?.status).toBe('resolved')
+	})
+
 	it('does not clear the cause for a session that started before the failure', async () => {
 		const a = await seedChat('Chat A')
 		await failChat(a.conversationId)

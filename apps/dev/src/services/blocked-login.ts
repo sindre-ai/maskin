@@ -242,7 +242,9 @@ export type ResumeChat = (args: {
  * already running before the failure cannot clear it early. Resolves the owners' cards
  * and re-dispatches the last unanswered message of every chat that was waiting, once each.
  * A chat where a newer session is already live is left alone, and so is one whose failure notice is no longer the
- * last thing said in it (someone answered or moved on). Returns how many chats were re-dispatched.
+ * last thing said in it (someone answered or moved on). If a re-dispatch throws, that chat's claim is
+ * handed back and the cards stay open, so the next clean turn tries again. Returns how many chats
+ * were re-dispatched.
  * Never throws.
  */
 export async function resumeBlockedChats(
@@ -252,7 +254,10 @@ export async function resumeBlockedChats(
 	startedAt: Date,
 ): Promise<number> {
 	try {
+		// A blocked workspace always has an open card (raised right after the failure). Checking it
+		// first keeps the common case, a turn finishing in a healthy workspace, to one small query.
 		const cards = await openCards(db, workspaceId, undefined, startedAt)
+		if (cards.length === 0) return 0
 		const waiting = await db
 			.select({
 				id: messages.id,
@@ -263,9 +268,8 @@ export async function resumeBlockedChats(
 			.from(messages)
 			.where(waitingFilter(workspaceId, undefined, startedAt))
 			.orderBy(desc(messages.id))
-		if (cards.length === 0 && waiting.length === 0) return 0
-
 		let resumed = 0
+		let failed = 0
 		const seenChats = new Set<string>()
 		for (const failure of waiting) {
 			// Claim first, so two replicas or two finished turns cannot both re-dispatch it.
@@ -318,13 +322,22 @@ export async function resumeBlockedChats(
 				})
 				resumed++
 			} catch (err) {
+				failed++
 				logger.warn('Could not re-dispatch a chat after Claude came back', {
 					conversationId: failure.conversationId,
 					error: String(err),
 				})
+				// Hand the claim back so the next clean turn tries this chat again.
+				await db
+					.update(messages)
+					.set({ metadata: sql`${messages.metadata} #- '{final_output,resume_claimed}'` })
+					.where(eq(messages.id, failure.id))
 			}
 		}
 
+		// A chat that could not be picked up keeps the owners' card open: closing it would hide a
+		// message that still waits.
+		if (failed > 0) return resumed
 		for (const card of cards) {
 			await db
 				.update(notifications)
