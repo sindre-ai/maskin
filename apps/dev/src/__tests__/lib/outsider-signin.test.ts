@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '../../lib/prospekt'
 import {
 	OUTSIDER_VERIFY_TTL_MS,
 	buildOutsiderVerifyUrl,
@@ -6,7 +6,8 @@ import {
 	outsiderSigninAvailable,
 	signOutsiderVerifyToken,
 	verifyOutsiderToken,
-} from '../../lib/outsider-signin'
+} from '@prospekt/api/outsider-signin'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const SECRET = 'outsider-test-secret-0123456789abcdef-0123'
 const ACTOR = '3f1c5c3e-2f0a-4c43-9d1b-6a0e8d9a1b11'

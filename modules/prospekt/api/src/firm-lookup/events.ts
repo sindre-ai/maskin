@@ -1,4 +1,4 @@
-import { capturePosthogEvent } from '../analytics/posthog'
+import { getProspektHost } from '../host'
 import type { LookupCall } from './debit'
 
 /**
@@ -14,7 +14,7 @@ export async function trackFirmLookupCompleted(p: {
 	ok: boolean
 	source: string
 }): Promise<void> {
-	await capturePosthogEvent('firm_lookup_completed', p.workspaceId, {
+	await getProspektHost().captureEvent('firm_lookup_completed', p.workspaceId, {
 		workspace_id: p.workspaceId,
 		actor_id: p.actorId,
 		session_id: p.sessionId,

@@ -35,6 +35,7 @@
 		"@maskin/shared": "workspace:*",
 		"@maskin/storage": "workspace:*",
 		"@modelcontextprotocol/sdk": "^1.29.0",
+		"@prospekt/api": "workspace:*",
 		"@sentry/node": "^10.70.0",
 		"adm-zip": "^0.5.17",
 		"bcryptjs": "^3.0.3",

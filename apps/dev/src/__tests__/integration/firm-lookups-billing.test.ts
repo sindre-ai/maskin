@@ -1,3 +1,4 @@
+import '../../lib/prospekt'
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { runWithOAuthPin } from '@maskin/auth'
 import { lookupCalls, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
@@ -7,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // The analytics call is fire and forget; keep it away from the network.
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: vi.fn(async () => 'sent') }))
 
-import { LOOKUP_PRICE_USD_CENTS } from '../../lib/lookup-billing'
-import { createFirmLookupRoutes } from '../../routes/firm-lookups'
+import { createFirmLookupRoutes } from '@prospekt/api/firm-lookups-routes'
+import { lookupPriceUsdCents } from '@prospekt/api/lookup-billing'
 import { insertActor, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
@@ -90,9 +91,9 @@ describe('firm lookups are debited per call (Integration)', () => {
 		expect(rows[0]).toMatchObject({
 			callName: 'find_firms',
 			source: 'credit',
-			priceChargedCents: LOOKUP_PRICE_USD_CENTS,
+			priceChargedCents: lookupPriceUsdCents(),
 		})
-		expect(await balanceOf(ws)).toBe(500 - LOOKUP_PRICE_USD_CENTS)
+		expect(await balanceOf(ws)).toBe(500 - lookupPriceUsdCents())
 		const ledger = await db
 			.select()
 			.from(workspaceCreditLedger)
@@ -112,7 +113,7 @@ describe('firm lookups are debited per call (Integration)', () => {
 		expect((await app.get('99000001', `?call_id=${getId}`)).status).toBe(200)
 
 		expect(await rowsFor(ws)).toHaveLength(2)
-		expect(await balanceOf(ws)).toBe(500 - 2 * LOOKUP_PRICE_USD_CENTS)
+		expect(await balanceOf(ws)).toBe(500 - 2 * lookupPriceUsdCents())
 	})
 
 	it('charges each call that has no call id, since each is its own call', async () => {
@@ -121,7 +122,7 @@ describe('firm lookups are debited per call (Integration)', () => {
 		await app.find({})
 		await app.find({})
 		expect(await rowsFor(ws)).toHaveLength(2)
-		expect(await balanceOf(ws)).toBe(500 - 2 * LOOKUP_PRICE_USD_CENTS)
+		expect(await balanceOf(ws)).toBe(500 - 2 * lookupPriceUsdCents())
 	})
 
 	it('answers 402 with one link and writes nothing when there is nothing left', async () => {

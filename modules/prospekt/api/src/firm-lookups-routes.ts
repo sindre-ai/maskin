@@ -2,16 +2,14 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import { getOAuthPin } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import { actors } from '@maskin/db/schema'
+import { createApiError } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
-import { createApiError, validationFailureHook } from '../lib/errors'
-import { type LookupDebit, createLookupDebit } from '../lib/firm-lookup/debit'
-import { trackFirmLookupCompleted } from '../lib/firm-lookup/events'
-import { getRegisterAdapter } from '../lib/firm-lookup/register-adapter'
-import { LookupRefused, MAX_PAGE_SIZE, createFirmLookupService } from '../lib/firm-lookup/service'
-import { EMPLOYEE_BANDS, type RegisterAdapter } from '../lib/firm-lookup/types'
-import { createWindowLimiter } from '../lib/fixed-window-limiter'
-import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
-import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
+import { type LookupDebit, createLookupDebit } from './firm-lookup/debit'
+import { trackFirmLookupCompleted } from './firm-lookup/events'
+import { getRegisterAdapter } from './firm-lookup/register-adapter'
+import { LookupRefused, MAX_PAGE_SIZE, createFirmLookupService } from './firm-lookup/service'
+import { EMPLOYEE_BANDS, type RegisterAdapter } from './firm-lookup/types'
+import { type WindowLimiterLike, getProspektHost } from './host'
 
 type Env = {
 	Variables: {
@@ -73,7 +71,7 @@ export interface FirmLookupDeps {
 	adapter?: RegisterAdapter
 	debit?: LookupDebit
 	/** Tests pass their own, so a run never shares a window with another. */
-	limiter?: ReturnType<typeof createWindowLimiter>
+	limiter?: WindowLimiterLike
 }
 
 /**
@@ -82,10 +80,12 @@ export interface FirmLookupDeps {
  * caller is a member of it, so an outsider has no way in.
  */
 export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
-	const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
+	const host = getProspektHost()
+	const { errorSchema, workspaceIdHeader } = host
+	const app = new OpenAPIHono<Env>({ defaultHook: host.validationFailureHook })
 	const adapter = deps.adapter ?? getRegisterAdapter()
 	const limiter =
-		deps.limiter ?? createWindowLimiter({ limit: FIRM_LOOKUPS_PER_MINUTE, windowMs: 60_000 })
+		deps.limiter ?? host.createWindowLimiter({ limit: FIRM_LOOKUPS_PER_MINUTE, windowMs: 60_000 })
 	/** A per-minute brake per workspace, checked before the debit so a refused call costs nothing. */
 	const overLimit = (workspaceId: string) => {
 		const { allowed, retryAfterMs } = limiter.hit(workspaceId)
@@ -116,7 +116,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		const workspaceId = c.req.header('X-Workspace-Id')
 		const actorId = c.get('actorId')
 		if (role === undefined || !workspaceId || !actorId) return null
-		assertWorkspaceWriterRole(role)
+		host.assertWorkspaceWriterRole(role)
 		return { workspaceId, actorId, sessionId: c.get('maskinSessionId') ?? null }
 	}
 
@@ -261,5 +261,3 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 
 	return app
 }
-
-export default createFirmLookupRoutes()

@@ -40,7 +40,7 @@ import {
 import { logger } from '../lib/logger'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
-import { readProspectingUsage } from '../lib/prospecting-usage'
+import { readProspectingUsage } from '../lib/prospekt'
 import {
 	SELLABLE_PLANS,
 	createCheckoutSession,

@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import '../../lib/prospekt'
 import {
-	LOOKUP_PRICE_USD_CENTS,
 	freeAllowanceKey,
+	lookupPriceUsdCents,
 	normalizeEmailForAllowance,
-} from '../../lib/lookup-billing'
+} from '@prospekt/api/lookup-billing'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 describe('normalizeEmailForAllowance', () => {
 	it('lowercases and trims', () => {
@@ -64,8 +65,8 @@ describe('freeAllowanceKey', () => {
 	})
 })
 
-describe('LOOKUP_PRICE_USD_CENTS', () => {
+describe('lookupPriceUsdCents()', () => {
 	it('is 2 kr on the fixed reference of 349 DKK = $50', () => {
-		expect(LOOKUP_PRICE_USD_CENTS).toBe(29)
+		expect(lookupPriceUsdCents()).toBe(29)
 	})
 })

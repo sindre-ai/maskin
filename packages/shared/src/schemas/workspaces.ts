@@ -230,7 +230,7 @@ export const workspaceSettingsSchema = z.object({
 			// `canUseCreditBalance()` (pro/team + status active) is true.
 			credit_balance_cents: z.number().int().nonnegative().optional(),
 			// Prospecting tier: how many lookups the tier includes per period, and when that period
-			// started (unix seconds). Absent without a tier. lib/lookup-billing.ts draws these before
+			// started (unix seconds). Absent without a tier. modules/prospekt/api/src/lookup-billing.ts draws these before
 			// credits; the subscription that writes them is not built yet.
 			lookup_included: z.number().int().nonnegative().optional(),
 			lookup_period_start: z.number().int().nonnegative().optional(),

@@ -6,7 +6,7 @@
 
 **Hire digital employees for specific jobs. They are accountable, they work towards outcomes, and they run inside Flows: the workflows of your business.**
 
-Open source, Apache 2.0. Use it hosted or run it yourself.
+Open source, Apache 2.0. Use it hosted or run it yourself. Apache 2.0 covers everything in this repository except `modules/`, which is not open source (see `modules/prospekt/LICENSE`).
 
 [Website](https://maskin.io) · [Docs](docs/reference/README.md) · [Self-host with Docker](#self-host-with-docker) · [Run from source](#run-from-source)
 
@@ -323,4 +323,4 @@ All endpoints are under `/api`. Most need `Authorization: Bearer <api-key>` and 
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE) for details.
+Apache 2.0, except `modules/`, which is not open source. See [LICENSE](LICENSE) and [modules/prospekt/LICENSE](modules/prospekt/LICENSE) for details.
