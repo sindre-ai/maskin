@@ -130,9 +130,7 @@
 				"done": "UI changes",
 				"left": "The migration, waiting for approval",
 				"branch": "feat/x",
-				"files": [
-					"a.ts"
-				],
+				"files": ["a.ts"],
 				"self_report": "done",
 				"updated_at": "2026-12-23T10:00:00.000Z"
 			}
@@ -247,9 +245,7 @@
 				"done": "Implemented and opened the PR",
 				"left": "",
 				"branch": "feat/y",
-				"files": [
-					"b.ts"
-				],
+				"files": ["b.ts"],
 				"self_report": "done",
 				"updated_at": "2026-12-23T10:00:00.000Z"
 			}
