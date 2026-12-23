@@ -575,8 +575,13 @@ describe('Objects Routes', () => {
 			}
 			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
 			// First select: existing object, second: workspace membership, third:
-			// the in-transaction FOR UPDATE re-read.
-			mockResults.selectQueue = [[existing], [buildWorkspaceMember()], [existing]]
+			// the workspace (type rules), fourth: the in-transaction FOR UPDATE re-read.
+			mockResults.selectQueue = [
+				[existing],
+				[buildWorkspaceMember()],
+				[buildWorkspace({ id: existing.workspaceId })],
+				[existing],
+			]
 			mockResults.update = [merged]
 			mockResults.insert = [{}] // event insert
 
@@ -1970,5 +1975,259 @@ describe('POST /api/objects - flow cap', () => {
 
 	it('does not limit an enterprise-granted workspace on the Free plan', async () => {
 		expect((await createFlow({ plan: 'trial' }, 50, { enterpriseGranted: true })).status).toBe(201)
+	})
+})
+
+describe('type rules on write', () => {
+	function buildRulesWorkspace() {
+		const base = buildWorkspace({ id: wsId })
+		return {
+			...base,
+			settings: {
+				...base.settings,
+				enabled_modules: ['work', 'knowledge'],
+				statuses: { ...base.settings.statuses, knowledge: ['draft'], content: ['new'] },
+				field_definitions: {
+					content: [
+						{ name: 'content_type', type: 'enum', values: ['article', 'guide'], required: false },
+						{ name: 'cta', type: 'text', required: true },
+					],
+				},
+			},
+		}
+	}
+
+	const knowledgeBody = (metadata?: Record<string, unknown>) => ({
+		type: 'knowledge',
+		title: 'Data model overview',
+		status: 'draft',
+		...(metadata ? { metadata } : {}),
+	})
+
+	beforeEach(() => {
+		capturePosthogEventMock.mockClear()
+		capturePosthogEventMock.mockResolvedValue(undefined)
+	})
+
+	describe('POST /api/objects', () => {
+		it('refuses a knowledge page with no summary and writes nothing', async () => {
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[buildRulesWorkspace()], []]
+			mockResults.insert = [buildObject({ workspaceId: wsId, type: 'knowledge' })]
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/objects', knowledgeBody(), { 'x-workspace-id': wsId }),
+			)
+
+			expect(res.status).toBe(400)
+			const body = await res.json()
+			expect(body.error.message).toBe('summary is required for knowledge')
+			expect(body.error.details).toEqual([
+				{ field: 'metadata.summary', message: 'summary is required for knowledge' },
+			])
+			expect(calls.inserts).toHaveLength(0)
+		})
+
+		it('fires type_rule_refused with names only, no values, titles or error text', async () => {
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[buildRulesWorkspace()], []]
+
+			await app.request(
+				jsonRequest('POST', '/api/objects', knowledgeBody(), {
+					'x-workspace-id': wsId,
+					'x-client-source': 'mcp',
+				}),
+			)
+
+			expect(capturePosthogEventMock).toHaveBeenCalledTimes(1)
+			expect(capturePosthogEventMock).toHaveBeenCalledWith('type_rule_refused', 'test-actor-id', {
+				workspace_id: wsId,
+				actor_id: 'test-actor-id',
+				object_type: 'knowledge',
+				rule: 'required_field',
+				actor_type: 'human',
+				created_via: 'mcp',
+			})
+		})
+
+		it('reports the word custom for a custom type and api when no client marker is set', async () => {
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[buildRulesWorkspace()]]
+
+			await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects',
+					{
+						type: 'content',
+						title: 'A post',
+						status: 'new',
+						metadata: { cta: 'x', content_type: 'podcast' },
+					},
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(capturePosthogEventMock).toHaveBeenCalledWith(
+				'type_rule_refused',
+				'test-actor-id',
+				expect.objectContaining({ object_type: 'custom', rule: 'enum_value', created_via: 'api' }),
+			)
+		})
+
+		it('refuses a content type outside the list and lists the allowed values', async () => {
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[buildRulesWorkspace()]]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects',
+					{
+						type: 'content',
+						title: 'A post',
+						status: 'new',
+						metadata: { cta: 'x', content_type: 'podcast' },
+					},
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(400)
+			const body = await res.json()
+			expect(body.error.message).toBe('content_type must be one of: article, guide')
+			expect(body.error.details[0].expected).toBe("'article' | 'guide'")
+		})
+
+		it('returns every broken rule in one refusal', async () => {
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[buildRulesWorkspace()]]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects',
+					{
+						type: 'content',
+						title: 'A post',
+						status: 'new',
+						metadata: { content_type: 'podcast' },
+					},
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(400)
+			const body = await res.json()
+			expect(body.error.details.map((d: { field: string }) => d.field)).toEqual([
+				'metadata.content_type',
+				'metadata.cta',
+			])
+		})
+
+		it('creates a knowledge page that has a summary', async () => {
+			const created = buildObject({ workspaceId: wsId, type: 'knowledge', status: 'draft' })
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[buildRulesWorkspace()], []]
+			mockResults.insert = [created]
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/objects', knowledgeBody({ summary: 'Two sentences.' }), {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(201)
+			expect(capturePosthogEventMock).not.toHaveBeenCalledWith(
+				'type_rule_refused',
+				expect.anything(),
+				expect.anything(),
+			)
+		})
+	})
+
+	describe('PATCH /api/objects/:id', () => {
+		const oldPage = () =>
+			buildObject({ workspaceId: wsId, type: 'knowledge', status: 'draft', metadata: {} })
+
+		function patch(existing: ReturnType<typeof buildObject>, body: object) {
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [
+				[existing],
+				[buildWorkspaceMember()],
+				[buildRulesWorkspace()],
+				[existing],
+			]
+			mockResults.update = [{ ...existing, ...body }]
+			mockResults.insert = [{}]
+			return { calls, res: app.request(jsonRequest('PATCH', `/api/objects/${existing.id}`, body)) }
+		}
+
+		it('refuses setting a required field empty and writes nothing', async () => {
+			const { res, calls } = patch(oldPage(), { metadata: { summary: '' } })
+
+			expect((await res).status).toBe(400)
+			expect(calls.updates).toHaveLength(0)
+		})
+
+		it('never checks a field the write does not touch, so an old page without a summary can change', async () => {
+			const { res } = patch(oldPage(), { metadata: { confidence: 'high' } })
+
+			expect((await res).status).toBe(200)
+		})
+
+		it('never checks a status-only change', async () => {
+			const { res } = patch(oldPage(), { status: 'draft' })
+
+			expect((await res).status).toBe(200)
+			expect(capturePosthogEventMock).not.toHaveBeenCalledWith(
+				'type_rule_refused',
+				expect.anything(),
+				expect.anything(),
+			)
+		})
+
+		it('refuses an off-list enum value written on update', async () => {
+			const existing = buildObject({ workspaceId: wsId, type: 'content', status: 'new' })
+			const { res } = patch(existing, { metadata: { content_type: 'podcast' } })
+
+			const r = await res
+			expect(r.status).toBe(400)
+			expect((await r.json()).error.message).toBe('content_type must be one of: article, guide')
+		})
+	})
+
+	describe('POST /api/objects/bulk-update', () => {
+		it('refuses the row that breaks a rule and still updates the others', async () => {
+			const bad = buildObject({
+				workspaceId: wsId,
+				type: 'knowledge',
+				status: 'draft',
+				metadata: {},
+			})
+			const fine = buildObject({ workspaceId: wsId, type: 'task', status: 'todo' })
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[bad, fine], [buildRulesWorkspace()]]
+			mockResults.update = [{ ...fine }]
+			mockResults.insert = [{}]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects/bulk-update',
+					{ ids: [bad.id, fine.id], patch: { metadata: { summary: '' } } },
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			const { results } = await res.json()
+			const byId = new Map(results.map((r: { id: string }) => [r.id, r]))
+			expect(byId.get(bad.id)).toMatchObject({ ok: false })
+			expect((byId.get(bad.id) as { error: string }).error).toContain(
+				'summary is required for knowledge',
+			)
+			expect(byId.get(fine.id)).toMatchObject({ ok: true })
+			expect(calls.updates).toHaveLength(1)
+		})
 	})
 })
