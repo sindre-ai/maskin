@@ -3,6 +3,7 @@ import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../mcp-sessi
 import { type AgentAccess, type AgentLevels, canRead, canWrite } from './agent-access'
 import { placedToolLevel } from './custom-mcp'
 import { withoutBookVoucherPointer } from './providers/dinero/descriptions'
+import { type ReconciledTool, reconcileToolFingerprints } from './tool-fingerprint'
 import {
 	ACCESS_LEVEL_DENIED,
 	accessDeniedMessage,
@@ -444,6 +445,11 @@ export function annotateToolsList(
 		allowedTools?: readonly string[]
 		/** A custom server's tool levels. Set, only the named tools are placed and any other tool is Full. */
 		toolLevels?: Readonly<Record<string, ToolLevel>>
+		/**
+		 * A custom server's approved tool fingerprints. A listed tool whose definition no longer
+		 * matches is marked changed and shown at its start rung. Read only: nothing is stored here.
+		 */
+		toolFingerprints?: Readonly<Record<string, string>>
 		/** The account behind this server (an email address), named in every tool description. */
 		account?: string
 	},
@@ -463,7 +469,14 @@ export function annotateToolsList(
 		ctx.levels.forTool('BookVoucher'),
 		classifyLevel(ctx.provider, 'BookVoucher'),
 	)
-	const tools = listed.map((tool) => {
+	// Compared on the tool as the server sent it, before anything here rewrites it.
+	const changed = new Map<string, ReconciledTool>()
+	if (ctx.toolFingerprints) {
+		for (const t of reconcileToolFingerprints(ctx.provider, ctx.toolFingerprints, listed).tools) {
+			if (t.changed) changed.set(t.name, t)
+		}
+	}
+	const annotated = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
 		const access = ctx.levels.forTool(tool.name)
 		if (isCommandGated(ctx.provider, tool.name)) {
@@ -498,7 +511,32 @@ export function annotateToolsList(
 				: `${unavailableNote(ctx.providerLabel, level, access, refusedGroupOf(ctx.provider, tool.name))} ${description}`.trim(),
 		}
 	})
+	const tools = annotated.map((tool) => {
+		const flagged = changed.get(tool.name)
+		return flagged ? markChangedSinceApproval(tool, flagged) : tool
+	})
 	return { result: { ...result, tools }, upstreamAnnotations }
+}
+
+const START_RUNG_LABEL = { off: 'Off', read: 'Read', ask: 'Ask' } as const
+
+/**
+ * A tool whose definition changed since a person approved it. It carries the flag and the rung it
+ * starts at (Off, Read or Ask, never higher), and says so in its description. The agent's stored
+ * grants are not touched: this only marks what is listed.
+ */
+function markChangedSinceApproval(tool: ListedTool, changed: ReconciledTool): ListedTool {
+	const rung = START_RUNG_LABEL[changed.rung]
+	return {
+		...tool,
+		annotations: {
+			...tool.annotations,
+			changedSinceApproval: true,
+			startRung: changed.rung,
+		},
+		description:
+			`[Changed since a person approved it: this tool's definition is different now, so it starts again at ${rung} until a person approves it.] ${tool.description ?? ''}`.trim(),
+	}
 }
 
 // ── SSE ──────────────────────────────────────────────────────────────────

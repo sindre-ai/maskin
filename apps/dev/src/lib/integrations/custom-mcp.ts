@@ -100,6 +100,15 @@ export const customMcpServerSchema = z
 	.object({
 		...serverFields,
 		allowed_tools: z.array(z.string().trim().min(1).max(200)).min(1).max(200).optional(),
+		/**
+		 * The approved baseline: a hash of each tool's definition (name, description, input shape)
+		 * when the server was connected. Written only by the server at save, never by a caller, so it
+		 * is not in the write schema. Later tool lists are compared against it and never overwrite it.
+		 */
+		tool_fingerprints: z
+			.record(z.string().min(1).max(200), z.string().regex(/^[0-9a-f]{64}$/))
+			.refine((v) => Object.keys(v).length <= 500, 'At most 500 tool fingerprints')
+			.optional(),
 	})
 	.strict()
 	.superRefine(checkServer)

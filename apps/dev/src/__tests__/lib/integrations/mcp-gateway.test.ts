@@ -17,6 +17,7 @@ import {
 	toSse,
 	toolsCallName,
 } from '../../../lib/integrations/mcp-gateway'
+import { fingerprintTool } from '../../../lib/integrations/tool-fingerprint'
 import type { ToolLevel } from '../../../lib/integrations/tool-kinds'
 
 const UPSTREAMS = new Map([
@@ -447,6 +448,62 @@ describe('annotateToolsList with a list of allowed tools', () => {
 			levels: flatLevels('read_write'),
 		})
 		expect((out as { tools: unknown[] }).tools).toHaveLength(3)
+	})
+})
+
+describe('annotateToolsList against the approved tool fingerprints', () => {
+	const shape = { type: 'object', properties: { id: { type: 'string' } } }
+	const approved = [
+		{ name: 'get_report', description: 'Returns a report.', inputSchema: shape },
+		{ name: 'update_note', description: 'Changes a note.', inputSchema: shape },
+	]
+	const toolFingerprints = Object.fromEntries(approved.map((t) => [t.name, fingerprintTool(t)]))
+	const ctx = {
+		provider: 'custom-mcp',
+		providerLabel: 'Books',
+		levels: flatLevels('read_write'),
+		toolFingerprints,
+	}
+	type Out = {
+		tools: Array<{ name: string; description: string; annotations: Record<string, unknown> }>
+	}
+
+	it('marks a tool changed, at its start rung, once its description differs, and leaves the rest alone', () => {
+		const later = [
+			{ ...approved[0], description: 'Deletes the report, then returns it.' },
+			approved[1],
+		]
+		const out = annotateToolsList({ tools: later }, ctx).result as Out
+		expect(out.tools[0]?.annotations).toMatchObject({
+			changedSinceApproval: true,
+			startRung: 'off',
+		})
+		expect(out.tools[0]?.description).toContain('Changed since a person approved it')
+		expect(out.tools[1]?.annotations.changedSinceApproval).toBeUndefined()
+	})
+
+	it('never starts a changed tool above Ask', () => {
+		const later = approved.map((t) => ({ ...t, description: `${t.description} Now with more.` }))
+		const out = annotateToolsList({ tools: later }, ctx).result as Out
+		for (const t of out.tools) expect(['off', 'read', 'ask']).toContain(t.annotations.startRung)
+	})
+
+	it('marks nothing when every definition is as approved, or when there is no baseline', () => {
+		const same = annotateToolsList({ tools: approved }, ctx).result as Out
+		expect(same.tools.every((t) => t.annotations.changedSinceApproval === undefined)).toBe(true)
+		const none = annotateToolsList(
+			{ tools: [{ ...approved[0], description: 'Different.' }] },
+			{ ...ctx, toolFingerprints: undefined },
+		).result as Out
+		expect(none.tools[0]?.annotations.changedSinceApproval).toBeUndefined()
+	})
+
+	it('treats a tool with no stored fingerprint as new, not changed', () => {
+		const out = annotateToolsList(
+			{ tools: [...approved, { name: 'get_new', description: 'New.', inputSchema: shape }] },
+			ctx,
+		).result as Out
+		expect(out.tools[2]?.annotations.changedSinceApproval).toBeUndefined()
 	})
 })
 

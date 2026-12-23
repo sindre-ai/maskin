@@ -144,6 +144,17 @@ function describeFailure(err: unknown): McpProbeResult & { ok: false } {
  * spend or delete) with the rung it starts at, read from its name, hints and description only.
  */
 export async function probeMcpTools(serverUrl: string, apiKey?: string): Promise<McpProbeResult> {
+	return probeMcpToolsWithHeaders(
+		serverUrl,
+		apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+	)
+}
+
+/** The same probe with a server's own saved headers, as the save route needs. */
+export async function probeMcpToolsWithHeaders(
+	serverUrl: string,
+	headers?: Record<string, string>,
+): Promise<McpProbeResult> {
 	let url: URL
 	try {
 		url = new URL(serverUrl)
@@ -154,7 +165,7 @@ export async function probeMcpTools(serverUrl: string, apiKey?: string): Promise
 	if (blocked) return { ok: false, reason: 'blocked', message: blocked }
 
 	const transport = new StreamableHTTPClientTransport(url, {
-		requestInit: apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : undefined,
+		requestInit: headers && Object.keys(headers).length > 0 ? { headers } : undefined,
 		fetch: fetchWithCheckedRedirects(),
 	})
 	const client = new Client(

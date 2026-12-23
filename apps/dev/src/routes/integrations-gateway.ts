@@ -304,6 +304,8 @@ export interface ProxyContext {
 	allowedTools?: readonly string[]
 	/** A custom server's tool levels: only the named tools are placed, any other tool is Full. */
 	toolLevels?: Readonly<Record<string, ToolLevel>>
+	/** A custom server's approved tool fingerprints: a listed tool that differs is marked changed. */
+	toolFingerprints?: Readonly<Record<string, string>>
 	/** The headers that sign in upstream. Throws GatewayUpstreamError when it cannot. */
 	upstreamHeaders: () => Promise<Record<string, string>>
 }
@@ -765,6 +767,7 @@ export async function proxyMcp(
 			levels,
 			allowedTools: ctx.allowedTools,
 			toolLevels: ctx.toolLevels,
+			toolFingerprints: ctx.toolFingerprints,
 			account: ctx.account,
 		})
 		rememberAnnotations(cacheKey, out.upstreamAnnotations)
