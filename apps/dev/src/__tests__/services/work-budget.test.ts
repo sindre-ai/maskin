@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-	BUDGET_HARD_ATTEMPTS,
 	BUDGET_HARD_TOKENS,
-	BUDGET_SOFT_ATTEMPTS,
 	BUDGET_SOFT_TOKENS,
 	budgetClaimKey,
 	budgetSeverity,
@@ -10,20 +8,20 @@ import {
 } from '../../services/work-budget'
 
 describe('budgetSeverity', () => {
-	it('is none under both soft lines', () => {
-		expect(
-			budgetSeverity({ attempts: BUDGET_SOFT_ATTEMPTS - 1, tokens: BUDGET_SOFT_TOKENS - 1 }),
-		).toBe('none')
+	it('is none under the soft line', () => {
+		expect(budgetSeverity({ attempts: 1, tokens: BUDGET_SOFT_TOKENS - 1 })).toBe('none')
 	})
 
-	it('is soft when either soft line is reached', () => {
-		expect(budgetSeverity({ attempts: BUDGET_SOFT_ATTEMPTS, tokens: 0 })).toBe('soft')
+	it('is soft from the soft token line', () => {
 		expect(budgetSeverity({ attempts: 1, tokens: BUDGET_SOFT_TOKENS })).toBe('soft')
 	})
 
-	it('is hard when either hard line is reached', () => {
-		expect(budgetSeverity({ attempts: BUDGET_HARD_ATTEMPTS, tokens: 0 })).toBe('hard')
+	it('is hard from the hard token line', () => {
 		expect(budgetSeverity({ attempts: 1, tokens: BUDGET_HARD_TOKENS })).toBe('hard')
+	})
+
+	it('never trips on the number of attempts alone', () => {
+		expect(budgetSeverity({ attempts: 100_000, tokens: 0 })).toBe('none')
 	})
 })
 

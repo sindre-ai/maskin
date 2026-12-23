@@ -18,9 +18,12 @@
  * never opens it. The window start is the closed_at of the newest budget item for the claim, so
  * there is no extra state to keep.
  *
- * The numbers are proposed in the tech spec and the CTO confirms them: keep them as constants.
- * The spec names the lines in turns. Sessions store no turn count, so the line is applied to the
- * number of attempts (sessions) until a turn count is stored.
+ * The lines are tokens only (the CTO confirmed 1.4 and 2 million, 23 Dec 2026): keep them as
+ * constants. Sessions store no turn count and attempts have no line of their own, so attempts are
+ * counted and logged on the event but never trip a line.
+ *
+ * Only enforce refuses or holds anything. Turning work_judge to off or shadow releases a block that
+ * is already there, so a switch back never leaves an agent stopped.
  */
 import type { Database } from '@maskin/db'
 import { events, actors, sessions, workItemClaims, workItems, workspaces } from '@maskin/db/schema'
@@ -33,9 +36,7 @@ import { logger } from '../lib/logger'
 export const WORK_BUDGET_HIT_EVENT = 'work_budget_hit'
 export const BUDGET_BLOCK_REASON = 'budget'
 
-export const BUDGET_SOFT_ATTEMPTS = 105
 export const BUDGET_SOFT_TOKENS = 1_400_000
-export const BUDGET_HARD_ATTEMPTS = 150
 export const BUDGET_HARD_TOKENS = 2_000_000
 /** A blocked item opens its next window by itself after this long. */
 export const BUDGET_RESET_AFTER_MS = 24 * 60 * 60_000
@@ -61,8 +62,8 @@ export interface BudgetUsage {
 }
 
 export function budgetSeverity(usage: BudgetUsage): BudgetSeverity {
-	if (usage.attempts >= BUDGET_HARD_ATTEMPTS || usage.tokens >= BUDGET_HARD_TOKENS) return 'hard'
-	if (usage.attempts >= BUDGET_SOFT_ATTEMPTS || usage.tokens >= BUDGET_SOFT_TOKENS) return 'soft'
+	if (usage.tokens >= BUDGET_HARD_TOKENS) return 'hard'
+	if (usage.tokens >= BUDGET_SOFT_TOKENS) return 'soft'
 	return 'none'
 }
 
@@ -76,7 +77,7 @@ export function budgetClaimKey(actorId: string, objectId: string | null): string
 /** Attempts (sessions) and tokens of every run on this claim key since the window opened. */
 export async function readBudgetUsage(
 	db: Database,
-	params: { workspaceId: string; claimKey: string; windowStart: Date },
+	params: { workspaceId: string; claimKey: string; objectId: string; windowStart: Date },
 ): Promise<BudgetUsage> {
 	const [row] = await db
 		.select({
@@ -87,6 +88,7 @@ export async function readBudgetUsage(
 		.innerJoin(workItems, eq(workItems.id, sessions.workItemId))
 		.where(
 			and(
+				eq(workItems.objectId, params.objectId),
 				eq(workItems.workspaceId, params.workspaceId),
 				eq(workItems.claimKey, params.claimKey),
 				gte(sessions.createdAt, params.windowStart),
@@ -106,6 +108,7 @@ interface BudgetItem {
 async function readNewestBudgetItem(
 	db: Database,
 	workspaceId: string,
+	objectId: string,
 	claimKey: string,
 ): Promise<BudgetItem | null> {
 	const [row] = await db
@@ -119,6 +122,7 @@ async function readNewestBudgetItem(
 		.from(workItems)
 		.where(
 			and(
+				eq(workItems.objectId, objectId),
 				eq(workItems.workspaceId, workspaceId),
 				eq(workItems.claimKey, claimKey),
 				eq(workItems.blockedReason, BUDGET_BLOCK_REASON),
@@ -157,12 +161,18 @@ async function readHumanUnblockAt(
 	return row?.createdAt ?? null
 }
 
-async function readWindowStart(db: Database, workspaceId: string, claimKey: string): Promise<Date> {
+async function readWindowStart(
+	db: Database,
+	workspaceId: string,
+	objectId: string,
+	claimKey: string,
+): Promise<Date> {
 	const [row] = await db
 		.select({ closedAt: workItems.closedAt })
 		.from(workItems)
 		.where(
 			and(
+				eq(workItems.objectId, objectId),
 				eq(workItems.workspaceId, workspaceId),
 				eq(workItems.claimKey, claimKey),
 				eq(workItems.blockedReason, BUDGET_BLOCK_REASON),
@@ -208,40 +218,45 @@ export async function checkWorkBudget(
 			.limit(1)
 		const mode = readWorkJudgeMode(ws?.settings)
 
-		const newest = await readNewestBudgetItem(db, input.workspaceId, claimKey)
+		const objectId = input.objectId
+		const newest = await readNewestBudgetItem(db, input.workspaceId, objectId, claimKey)
 		if (newest && newest.state === 'blocked') {
-			const unblockAt = await openWindowIfDue(db, input, newest, now)
-			if (!unblockAt) {
-				const usage = await readBudgetUsage(db, {
-					workspaceId: input.workspaceId,
-					claimKey,
-					windowStart: newest.createdAt,
+			if (mode !== 'enforce') {
+				// The judge was turned off or put in shadow: a block that is still there is released.
+				await closeBlockedItem(db, input, newest, now, {
+					openedAt: now,
+					reasonCode: 'budget_judge_not_enforcing',
 				})
-				return { claimKey, severity: 'hard', usage }
+			} else {
+				const unblockAt = await openWindowIfDue(db, input, newest, now)
+				if (!unblockAt) {
+					const usage = await readBudgetUsage(db, {
+						workspaceId: input.workspaceId,
+						claimKey,
+						objectId,
+						windowStart: newest.createdAt,
+					})
+					return { claimKey, severity: 'hard', usage }
+				}
 			}
 		}
 
-		const windowStart = await readWindowStart(db, input.workspaceId, claimKey)
+		const windowStart = await readWindowStart(db, input.workspaceId, objectId, claimKey)
 		const usage = await readBudgetUsage(db, {
 			workspaceId: input.workspaceId,
 			claimKey,
+			objectId,
 			windowStart,
 		})
 		const severity = budgetSeverity(usage)
 		if (severity === 'none') return null
 
-		const isNew = await recordBudgetHit(db, input, {
-			claimKey,
-			severity,
-			usage,
-			mode,
-			windowStart,
-		})
+		await recordBudgetHit(db, input, { claimKey, severity, usage, mode, windowStart })
 		if (severity === 'soft' || mode !== 'enforce') return null
 
-		if (isNew) {
-			await blockForBudget(db, input, { claimKey, usage, now })
-		}
+		// The block follows from there being no blocked item in this window, not from the event being
+		// new: a hit written in shadow, or a block write that failed once, is picked up here.
+		await blockForBudget(db, input, { claimKey, usage, now, windowStart })
 		return { claimKey, severity: 'hard', usage }
 	} catch (err) {
 		logger.error('work.budget_check_failed', {
@@ -276,16 +291,31 @@ async function openWindowIfDue(
 	const timeUp = resetAt !== null && resetAt <= now
 	if (!humanAt && !timeUp) return null
 	const openedAt = humanAt ?? (resetAt as Date)
+	await closeBlockedItem(db, input, item, now, {
+		openedAt,
+		reasonCode: humanAt ? 'budget_unblocked_by_person' : 'budget_window_reset',
+	})
+	return openedAt
+}
+
+/** Cancels a blocked budget item and frees its claim. closed_at is where the next window starts. */
+async function closeBlockedItem(
+	db: Database,
+	input: BudgetCheckInput,
+	item: BudgetItem,
+	now: Date,
+	how: { openedAt: Date; reasonCode: string },
+): Promise<void> {
 	await db.transaction(async (tx) => {
 		await tx
 			.update(workItems)
 			.set({
 				state: 'cancelled',
-				closedAt: openedAt,
+				closedAt: how.openedAt,
 				updatedAt: now,
 				lastOutcome: {
 					status: 'user_stopped',
-					reason_code: humanAt ? 'budget_unblocked_by_person' : 'budget_window_reset',
+					reason_code: how.reasonCode,
 					human_message: null,
 					summary: 'The budget window opened again',
 					reported_by: 'platform',
@@ -297,12 +327,11 @@ async function openWindowIfDue(
 	logger.info('work.budget_window_opened', {
 		workspaceId: input.workspaceId,
 		workItemId: item.id,
-		by: humanAt ? 'person' : 'reset',
+		reason: how.reasonCode,
 	})
-	return openedAt
 }
 
-/** Writes the event once per window and severity. Returns true when this call wrote it. */
+/** Writes the event once per window and severity. */
 async function recordBudgetHit(
 	db: Database,
 	input: BudgetCheckInput,
@@ -313,8 +342,8 @@ async function recordBudgetHit(
 		mode: WorkJudgeMode
 		windowStart: Date
 	},
-): Promise<boolean> {
-	if (!input.objectId) return false
+): Promise<void> {
+	if (!input.objectId) return
 	const dedupeKey = `${hit.claimKey}:${hit.windowStart.toISOString()}:${hit.severity}`
 	const [already] = await db
 		.select({ id: events.id })
@@ -337,7 +366,7 @@ async function recordBudgetHit(
 		mode: hit.mode,
 		repeated: Boolean(already),
 	})
-	if (already) return false
+	if (already) return
 	await recordEvent(db, {
 		workspaceId: input.workspaceId,
 		actorId: input.actorId,
@@ -361,7 +390,6 @@ async function recordBudgetHit(
 		tokens: hit.usage.tokens,
 		mode: hit.mode,
 	}).catch(() => undefined)
-	return true
 }
 
 /**
@@ -372,10 +400,11 @@ async function recordBudgetHit(
 async function blockForBudget(
 	db: Database,
 	input: BudgetCheckInput,
-	params: { claimKey: string; usage: BudgetUsage; now: Date },
+	params: { claimKey: string; usage: BudgetUsage; now: Date; windowStart: Date },
 ): Promise<void> {
 	if (!input.objectId) return
 	const resetAt = new Date(params.now.getTime() + BUDGET_RESET_AFTER_MS)
+	let created = false as boolean
 	await db.transaction(async (tx) => {
 		const [item] = await tx
 			.insert(workItems)
@@ -384,7 +413,8 @@ async function blockForBudget(
 				objectId: input.objectId,
 				assigneeActorId: input.actorId,
 				cause: 'manual',
-				dedupKey: `budget:${params.claimKey}:${params.now.toISOString()}`,
+				// One block per window: a second start racing this one finds the key taken.
+				dedupKey: `budget:${params.claimKey}:${params.windowStart.toISOString()}`,
 				claimKey: params.claimKey,
 				mode: 'enforce',
 				state: 'blocked',
@@ -392,8 +422,10 @@ async function blockForBudget(
 				blockedQuestion: 'Allow one more window of spending on this work?',
 				deferredUntil: resetAt,
 			})
+			.onConflictDoNothing()
 			.returning({ id: workItems.id })
 		if (!item) return
+		created = true
 		// A live item may already hold the claim; the unique index then keeps the holder.
 		await tx
 			.insert(workItemClaims)
@@ -404,6 +436,7 @@ async function blockForBudget(
 			})
 			.onConflictDoNothing()
 	})
+	if (!created) return
 	const mention = await readWhoToAsk(db, input)
 	await postComment(db, {
 		workspaceId: input.workspaceId,

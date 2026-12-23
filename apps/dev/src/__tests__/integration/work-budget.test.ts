@@ -185,6 +185,52 @@ describe('work budget', () => {
 		expect(await decisionComments()).toHaveLength(0)
 	})
 
+	it('blocks once and asks once when the workspace moves from shadow to enforce after a hard hit', async () => {
+		await setMode('shadow')
+		await attempt(BUDGET_HARD_TOKENS + 1)
+		await expect(admit()).resolves.toBeDefined()
+		expect(await hitCount('hard')).toBe(1)
+		expect(await blockedItems()).toHaveLength(0)
+
+		await setMode('enforce')
+		await expect(admit()).rejects.toMatchObject({ refusal: 'budget' })
+		await expect(admit()).rejects.toMatchObject({ refusal: 'budget' })
+		expect(await blockedItems()).toHaveLength(1)
+		expect(await decisionComments()).toHaveLength(1)
+
+		await postComment(db, {
+			workspaceId,
+			actorId: humanId,
+			entityId: taskId,
+			content: 'Go on, one more window',
+			mentions: [agentId],
+		})
+		await expect(admit()).resolves.toBeDefined()
+	})
+
+	it('does not stop attempts that are many and cheap', async () => {
+		await setMode('enforce')
+		for (let i = 0; i < 200; i++) await attempt(1)
+		await expect(admit()).resolves.toBeDefined()
+		expect(await blockedItems()).toHaveLength(0)
+	})
+
+	it('releases a block when the judge is turned off', async () => {
+		await setMode('enforce')
+		await attempt(BUDGET_HARD_TOKENS + 1)
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+
+		await setMode('off')
+		await expect(admit()).resolves.toBeDefined()
+		const [item] = await blockedItems()
+		expect(item?.state).toBe('cancelled')
+		const claims = await db
+			.select()
+			.from(workItemClaims)
+			.where(eq(workItemClaims.claimKey, claimKey))
+		expect(claims).toHaveLength(0)
+	})
+
 	it('ignores an agent comment and lifts the block on a person comment that mentions the agent', async () => {
 		await setMode('enforce')
 		await attempt(BUDGET_HARD_TOKENS + 1)
