@@ -1611,6 +1611,7 @@ export const tools = {
 				.describe('Numeric event_id. Returns at most one event when set.'),
 			entity_type: z.string().optional(),
 			action: z.string().optional(),
+			has_answer: z.boolean().optional().describe('Only answered cards.'),
 			limit: z.number().int().min(1).max(100).default(50),
 			cursor: z.string().optional().describe('The `next_cursor` from a prior response.'),
 		}),

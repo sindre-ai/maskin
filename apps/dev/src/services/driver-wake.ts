@@ -64,6 +64,7 @@ import {
 	type DriverWakeSource,
 	trackDriverWoken,
 } from '../lib/analytics/driver-woken-events'
+import { recordCardEnd } from '../lib/card-answers'
 import { FLAGS, getFeatureFlagConfig, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { getLiveNextStep } from '../lib/next-steps'
@@ -627,6 +628,11 @@ export class DriverWaker {
 			.onConflictDoNothing()
 			.returning({ id: forYouWithdrawals.sourceCommentId })
 		if (!claim) return
+
+		// The card keeps that it ended with no answer.
+		await recordCardEnd(this.db, { cardEventId: card.id, via: 'lapsed' }).catch((err) =>
+			logger.warn('Could not mark a lapsed card', { card_id: card.id, error: String(err) }),
+		)
 
 		this.hold({
 			workspaceId: card.workspaceId,
