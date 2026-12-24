@@ -7,6 +7,7 @@ import { PILL_BUTTON } from '@/lib/pill-button'
 import { safeInternalPath } from '@/lib/safe-redirect'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/login')({
 	// Where to go after logging in, when a page sent the person here (the Skjald connect page).
@@ -28,6 +29,7 @@ export const Route = createFileRoute('/login')({
 })
 
 function LoginPage() {
+	const { t } = useTranslation()
 	const { login } = useAuth()
 	const { redirect } = Route.useSearch()
 	const [email, setEmail] = useState('')
@@ -38,18 +40,18 @@ function LoginPage() {
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault()
 		if (!email.trim()) {
-			setError('Email is required')
+			setError(t('login.emailRequired'))
 			return
 		}
 		if (!password) {
-			setError('Password is required')
+			setError(t('login.passwordRequired'))
 			return
 		}
 		setLoading(true)
 		try {
 			await login({ email: email.trim(), password }, redirect)
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Login failed')
+			setError(err instanceof Error ? err.message : t('login.failed'))
 		} finally {
 			setLoading(false)
 		}
@@ -59,17 +61,19 @@ function LoginPage() {
 		<div className="flex min-h-screen items-center justify-center">
 			<div className="w-full max-w-sm space-y-6">
 				<div className="text-center">
-					<h1 className="text-[26px] font-bold tracking-tight">Welcome back</h1>
+					<h1 className="text-[26px] font-bold tracking-tight">{t('login.welcome')}</h1>
 					<p className="mt-1 text-sm text-muted-foreground">
 						{redirect?.startsWith('/oauth/authorize')
-							? 'Sign in to continue connecting your app to Maskin.'
-							: 'Sign in with your email and password'}
+							? t('login.connectApp')
+							: t('login.withEmail')}
 					</p>
 				</div>
 
 				<form onSubmit={handleSubmit} className="space-y-4">
 					<div>
-						<Label className="mb-1 text-[13px] font-semibold text-foreground">Email</Label>
+						<Label className="mb-1 text-[13px] font-semibold text-foreground">
+							{t('login.email')}
+						</Label>
 						<Input
 							type="email"
 							value={email}
@@ -83,7 +87,9 @@ function LoginPage() {
 					</div>
 
 					<div>
-						<Label className="mb-1 text-[13px] font-semibold text-foreground">Password</Label>
+						<Label className="mb-1 text-[13px] font-semibold text-foreground">
+							{t('login.password')}
+						</Label>
 						<Input
 							type="password"
 							value={password}
@@ -91,11 +97,11 @@ function LoginPage() {
 								setPassword(e.target.value)
 								setError('')
 							}}
-							placeholder="Your password"
+							placeholder={t('login.passwordPlaceholder')}
 						/>
 						<div className="mt-1.5 text-right text-xs">
 							<Link to="/forgot-password" className="text-muted-foreground hover:text-foreground">
-								Forgot password?
+								{t('login.forgot')}
 							</Link>
 						</div>
 					</div>
@@ -103,22 +109,22 @@ function LoginPage() {
 					{error && <p className="text-xs text-error">{error}</p>}
 
 					<Button type="submit" disabled={loading} className={cn(PILL_BUTTON, 'w-full')}>
-						{loading ? 'Signing in...' : 'Sign in'}
+						{loading ? t('login.signingIn') : t('login.signIn')}
 					</Button>
 				</form>
 
 				<div className="space-y-1 text-center text-xs text-muted-foreground">
 					<p>
-						Don't have an account?{' '}
+						{t('login.noAccount')}{' '}
 						<Link
 							to="/signup"
 							search={{ redirect }}
 							className="text-primary hover:text-primary-hover"
 						>
-							Sign up
+							{t('login.signUp')}
 						</Link>
 					</p>
-					{redirect && <p>Ask your admin for an invite</p>}
+					{redirect && <p>{t('login.askInvite')}</p>}
 				</div>
 			</div>
 		</div>
