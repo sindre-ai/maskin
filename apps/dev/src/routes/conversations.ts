@@ -2993,6 +2993,7 @@ app.openapi(answerQuestionCardRoute, (async (c) => {
 			callerId,
 			card: { conversation_id: id, agent_id: card.actorId },
 			instruction,
+			cardMessageId: messageId,
 		})
 	}
 
