@@ -29,6 +29,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/lib/integrations/keychain-lift.ts',
 	'apps/dev/src/lib/integrations/mcp-detach.ts',
 	'apps/dev/src/lib/integrations/migrate-agent-tool-servers.ts',
+	'apps/dev/src/lib/integrations/move-copies-to-integrations.ts',
 	'apps/dev/src/lib/integrations/providers/slack/account-link.ts',
 	'apps/dev/src/lib/integrations/providers/slack/default-triggers.ts',
 	'apps/dev/src/lib/integrations/providers/slack/interactive.ts',

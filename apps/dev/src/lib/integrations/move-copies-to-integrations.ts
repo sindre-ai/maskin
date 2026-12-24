@@ -80,6 +80,7 @@ export function credentialSecrets(blob: unknown): string[] {
 	return out
 }
 
+const FLAG_NAME = /^-{1,2}[\w-]+$/
 const SCHEME = /^(?:[\w-]+\s*[:=]\s*)?(?:(?:Bearer|Basic|Token)\s+)?/i
 
 function secretOf(value: unknown): string | null {
@@ -101,6 +102,8 @@ export function entrySecrets(spec: Spec): string[] {
 	}
 	if (Array.isArray(spec.args)) {
 		for (const a of spec.args) {
+			// A bare flag name (--api-key) is not a value; the value is the next arg.
+			if (typeof a === 'string' && FLAG_NAME.test(a.trim())) continue
 			const s = secretOf(a)
 			if (s) out.push(s)
 		}
