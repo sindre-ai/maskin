@@ -5,8 +5,16 @@ import { capturePosthogEvent } from './posthog'
  * Why a scheduled trigger did not start a session. Categories only, no text:
  * - scope_matched_zero: the trigger's scope gate found no work.
  * - workspace_idle: skip_when_idle found no person active since the last run.
+ * - plan_cap: the workspace's plan is used up, so the run was refused. Sent once per workspace and
+ *   billing period (see below), not once per refused run.
  */
-export type TriggerSkipReason = 'scope_matched_zero' | 'workspace_idle'
+export type TriggerSkipReason = 'scope_matched_zero' | 'workspace_idle' | 'plan_cap'
+
+// A capped workspace has its triggers refused on every tick until the period ends. One plan_cap
+// skip per workspace and period is kept in memory, the same guard style as plan_limit_reached (a
+// restart sends it once more, which is harmless).
+const planCapSent = new Set<string>()
+const MAX_REMEMBERED = 5_000
 
 /**
  * `trigger_skipped`, fired when a scheduled trigger's gate stops a session from starting.
@@ -23,7 +31,15 @@ export async function trackTriggerSkipped(p: {
 	agentId: string
 	triggerType: string
 	reason: TriggerSkipReason
+	/** For plan_cap only: Unix milliseconds of the period end, or null when none is known. */
+	periodEnd?: number | null
 }): Promise<void> {
+	if (p.reason === 'plan_cap') {
+		const key = `${p.workspaceId}:${p.periodEnd ?? 'none'}`
+		if (planCapSent.has(key)) return
+		if (planCapSent.size >= MAX_REMEMBERED) planCapSent.clear()
+		planCapSent.add(key)
+	}
 	try {
 		await capturePosthogEvent('trigger_skipped', p.agentId, {
 			workspace_id: p.workspaceId,
@@ -35,4 +51,9 @@ export async function trackTriggerSkipped(p: {
 	} catch (err) {
 		logger.warn('Failed to emit trigger_skipped', { triggerId: p.triggerId, error: String(err) })
 	}
+}
+
+/** Test hook: forget which plan_cap skips were sent. */
+export function resetTriggerSkippedForTest(): void {
+	planCapSent.clear()
 }

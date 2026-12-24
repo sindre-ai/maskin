@@ -828,6 +828,19 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
+	it('upgrade_clicked says cap_notice when the click came from the plan-used-up mail', () => {
+		const capture = captureSpy()
+
+		trackUpgradeClicked({ source: 'cap_notice', target_plan: 'pro', current_plan: 'trial' })
+
+		expect(capture).toHaveBeenCalledWith('upgrade_clicked', {
+			source: 'cap_notice',
+			target_plan: 'pro',
+			current_plan: 'trial',
+			feature_area: 'billing',
+		})
+	})
+
 	it('mini_app_file_viewed carries the fixed property contract for a file open', () => {
 		const capture = captureSpy()
 

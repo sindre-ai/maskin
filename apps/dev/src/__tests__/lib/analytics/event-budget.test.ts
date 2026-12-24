@@ -39,6 +39,7 @@ describe('admitPosthogEvent', () => {
 			'agent_session_started',
 			'trigger_skipped',
 			'plan_limit_reached',
+			'cap_notice_sent',
 			'chat_session_started',
 			'question_answered',
 			'chat_session_seeded',

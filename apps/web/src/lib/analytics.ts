@@ -784,9 +784,10 @@ export function trackCreditLowShown(p: {
 	})
 }
 
-// The person clicked an upgrade or renew button. `source` is where the button is.
+// The person clicked an upgrade or renew button. `source` is where the button is, or
+// `cap_notice` when they came to the billing page from the plan-used-up mail.
 export function trackUpgradeClicked(p: {
-	source: 'billing_settings' | 'expired_dialog'
+	source: 'billing_settings' | 'expired_dialog' | 'cap_notice'
 	target_plan: 'starter' | 'standard' | 'pro' | 'team' | 'ultra'
 	current_plan: string
 }): void {

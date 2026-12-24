@@ -666,6 +666,7 @@ export class TriggerRunner {
 		workspaceId: string,
 		err: unknown,
 		triggerName?: string,
+		trigger?: Pick<typeof triggers.$inferSelect, 'id' | 'targetActorId' | 'type'>,
 	): Promise<void> {
 		const now = new Date()
 
@@ -674,6 +675,18 @@ export class TriggerRunner {
 		if (err instanceof SessionNotAdmittedError) return
 
 		if (err instanceof PlanCapExceededError) {
+			// A refused trigger start because the plan is used up (not a trial still waiting for its
+			// card). Sent once per workspace and period by the event itself.
+			if (trigger && !(err instanceof TrialNotStartedError)) {
+				void trackTriggerSkipped({
+					workspaceId,
+					triggerId: trigger.id,
+					agentId: trigger.targetActorId,
+					triggerType: trigger.type,
+					reason: 'plan_cap',
+					periodEnd: err.periodEnd,
+				})
+			}
 			// A TrialNotStartedError drops the event that hit it on purpose: its dispatch claim stays
 			// (so a replay is skipped) and the queue marks the row replayed. Held events from before
 			// the card are not worth firing days later, so the first-run work starts from the card
@@ -1357,7 +1370,7 @@ export class TriggerRunner {
 					}
 				})
 				.catch((err) =>
-					this.handleSessionCreateFailure(event.workspace_id, err, trigger.name).catch(
+					this.handleSessionCreateFailure(event.workspace_id, err, trigger.name, trigger).catch(
 						(persistErr) =>
 							logger.error('handleSessionCreateFailure persistence failed', {
 								workspaceId: event.workspace_id,
@@ -1754,12 +1767,13 @@ export class TriggerRunner {
 			config: sessionConfig,
 			await: 'none',
 		}).catch((err) =>
-			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
-				logger.error('handleSessionCreateFailure persistence failed', {
-					workspaceId: trigger.workspaceId,
-					trigger: trigger.name,
-					error: String(persistErr),
-				}),
+			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name, trigger).catch(
+				(persistErr) =>
+					logger.error('handleSessionCreateFailure persistence failed', {
+						workspaceId: trigger.workspaceId,
+						trigger: trigger.name,
+						error: String(persistErr),
+					}),
 			),
 		)
 	}
@@ -1838,12 +1852,13 @@ export class TriggerRunner {
 			initiatedFromObjectId: null,
 			await: 'none',
 		}).catch((err) =>
-			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
-				logger.error('handleSessionCreateFailure persistence failed', {
-					workspaceId: trigger.workspaceId,
-					trigger: trigger.name,
-					error: String(persistErr),
-				}),
+			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name, trigger).catch(
+				(persistErr) =>
+					logger.error('handleSessionCreateFailure persistence failed', {
+						workspaceId: trigger.workspaceId,
+						trigger: trigger.name,
+						error: String(persistErr),
+					}),
 			),
 		)
 	}
@@ -2245,7 +2260,7 @@ export class TriggerRunner {
 				await: 'none',
 			})
 		} catch (err) {
-			await this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name)
+			await this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name, trigger)
 			// A pause keeps the batch for when it lifts; any other failure drops it, as a
 			// single event's failed start always has.
 			if (this.isWorkspaceSuppressed(trigger.workspaceId)) throw err
@@ -2445,7 +2460,7 @@ export class TriggerRunner {
 				.where(
 					and(eq(triggerDispatches.triggerId, trigger.id), eq(triggerDispatches.eventId, claimKey)),
 				)
-			await this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch(
+			await this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name, trigger).catch(
 				(persistErr) =>
 					logger.error('handleSessionCreateFailure persistence failed', {
 						workspaceId: trigger.workspaceId,

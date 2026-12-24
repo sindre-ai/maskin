@@ -285,7 +285,7 @@ import { heldNotReleased } from './daily-budget-hold'
 import { applyExtensionGuards } from './extension-guard-launch'
 import { buildGoAheadBlock } from './go-ahead-block'
 import { InteractiveTurnFinalizer } from './interactive-turn-finalizer'
-import { notifyPlanLimitReached } from './plan-limit-email'
+import { isTriggerStartReason, notifyPlanLimitReached } from './plan-limit-email'
 import { buildRunGoalBlock, saveRunGoal } from './run-goal'
 import { type RuntimeEndReason, RuntimeTelemetry } from './runtime-telemetry'
 import { DISPATCH_REQUEUE_DELAY_MS, type SessionDispatchQueue } from './session-dispatch-queue'
@@ -1149,6 +1149,7 @@ export class SessionManager extends EventEmitter {
 				wsSettings,
 				enterprise,
 				personStarted: config.start_reason === 'person',
+				triggerStarted: isTriggerStartReason(config.start_reason),
 			})
 		}
 
@@ -3470,6 +3471,9 @@ ${cont.continues_prompt}
 					requested: requestedModel,
 					personStarted:
 						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
+					triggerStarted: isTriggerStartReason(
+						(session.config as Record<string, unknown> | null)?.start_reason,
+					),
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
