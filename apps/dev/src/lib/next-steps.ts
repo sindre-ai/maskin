@@ -301,10 +301,9 @@ async function flagStepAfterDeadline(
 	if (!deadline) return
 	const dueDay = step.dueAt.toISOString().slice(0, 10)
 	if (dueDay <= deadline) return
-	const [owner] = await tx
-		.select({ name: actors.name })
-		.from(actors)
-		.where(eq(actors.id, step.ownerActorId))
+	const [owner] = step.ownerActorId
+		? await tx.select({ name: actors.name }).from(actors).where(eq(actors.id, step.ownerActorId))
+		: []
 	await postComment(tx, {
 		workspaceId: object.workspaceId,
 		actorId: ctx.actorId,
