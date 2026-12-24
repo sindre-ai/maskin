@@ -150,6 +150,21 @@ describe('Viewer role is read-only', () => {
 		expect(asMemberVerdict.status).toBe(403)
 	})
 
+	it('returns 403 to a viewer and a member on stop, resume and the protection switch', async () => {
+		const app = createApp()
+		const calls: Array<['POST' | 'PUT', string, Record<string, unknown>]> = [
+			['POST', '/api/access/stop', {}],
+			['POST', '/api/access/resume', {}],
+			['PUT', '/api/access/protections', { protection: 'outside_content', mode: 'on' }],
+		]
+		for (const [method, path, body] of calls) {
+			for (const key of [viewerKey, memberKey]) {
+				const res = await app.request(jsonRequest(method, path, body, auth(key)))
+				expect(res.status, `${method} ${path}`).toBe(403)
+			}
+		}
+	})
+
 	it('returns 403 to a viewer on by-ID writes, even without the workspace header', async () => {
 		const app = createApp()
 		const obj = await insertObject(db, workspaceId, getTestActorId())
