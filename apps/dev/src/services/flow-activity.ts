@@ -33,10 +33,13 @@ import {
 } from '@maskin/db/schema'
 import { EmailSendError, isEmailConfigured, sendEmail } from '@maskin/email'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
+import type { UiLanguage } from '@maskin/shared'
 import { and, desc, eq, gt, lte, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { buildEmailStopUrl } from '../lib/email-stop-link'
 import { isEmailStopConfigured } from '../lib/email-stop-token'
+import { languageOfActor, messageLanguage } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
 import { loadFlowLookup } from '../lib/session-flow'
@@ -66,6 +69,7 @@ interface RunRow {
 interface Recipient {
 	actorId: string
 	email: string | null
+	language: string | null
 	categories: Record<string, boolean>
 	browserCategories: Record<string, boolean> | null
 	emailEnabled: boolean
@@ -148,6 +152,7 @@ export class FlowActivityNotifier {
 			.select({
 				actorId: actors.id,
 				email: actors.email,
+				language: actors.language,
 				categories: notificationPreferences.categories,
 				browserCategories: notificationPreferences.browserCategories,
 				emailCategories: notificationPreferences.emailCategories,
@@ -168,6 +173,7 @@ export class FlowActivityNotifier {
 		return rows.map((r) => ({
 			actorId: r.actorId,
 			email: r.email,
+			language: r.language ?? null,
 			categories: r.categories ?? {},
 			browserCategories: r.browserCategories,
 			emailEnabled: r.emailCategories?.flow_activity === true,
@@ -190,7 +196,7 @@ export class FlowActivityNotifier {
 		const wanted = channelsWanted(prefs, FLOW_ACTIVITY_KIND)
 		if (!wanted.push && !wanted.browser) return
 
-		const line = await this.runLine(run.id)
+		const line = await this.runLine(run.id, messageLanguage(person.language))
 		await this.db.transaction(async (tx) => {
 			await insertNotificationsWithEvents(tx, {
 				workspaceId: run.workspaceId,
@@ -279,6 +285,7 @@ export class FlowActivityNotifier {
 			return false
 		}
 
+		const language = await languageOfActor(this.db, actorId)
 		const appUrl = this.env.APP_URL?.trim().replace(/\/+$/, '') || 'http://localhost:5173'
 		const mail = buildFlowActivityEmail({
 			flowName: flow.title,
@@ -286,6 +293,7 @@ export class FlowActivityNotifier {
 			runCount: runs.length,
 			buttonUrl: `${appUrl}/${workspaceId}/loops/${flow.id}?surface=email`,
 			stopUrl: buildEmailStopUrl(actorId, this.env, FLOW_ACTIVITY_KIND),
+			language,
 		})
 		try {
 			const sent = await sendEmail({ to: email, ...mail })
@@ -429,11 +437,11 @@ export class FlowActivityNotifier {
 		return row ? [row] : []
 	}
 
-	private async runLine(runId: string): Promise<string> {
+	private async runLine(runId: string, language: UiLanguage): Promise<string> {
 		const [run] = await this.singleRun(runId)
-		if (!run) return 'A run finished'
+		if (!run) return t(language, 'flowActivity.aRunFinished')
 		return run.objectTitle
-			? `${run.agentName} finished '${run.objectTitle}'`
-			: `${run.agentName} finished a task`
+			? t(language, 'flowActivity.runFinished', { agent: run.agentName, title: run.objectTitle })
+			: t(language, 'flowActivity.runFinishedTask', { agent: run.agentName })
 	}
 }

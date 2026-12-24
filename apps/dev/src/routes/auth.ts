@@ -15,6 +15,7 @@ import { toActorWithKeyResponse } from '../lib/actor-response'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { createWindowLimiter } from '../lib/fixed-window-limiter'
+import { messageLanguage } from '../lib/i18n/language'
 import { logger } from '../lib/logger'
 import { actorWithKeySchema, errorSchema } from '../lib/openapi-schemas'
 import {
@@ -140,6 +141,7 @@ app.openapi(forgotPasswordRoute, async (c) => {
 	if (withinEmailLimit && actor?.passwordHash) {
 		const to = body.email
 		const actorId = actor.id
+		const language = messageLanguage(actor.language)
 		// Not awaited: the token write and the send would make an existing account answer slower
 		// than an unknown one. Failures are logged without the address or the token.
 		void (async () => {
@@ -149,7 +151,7 @@ app.openapi(forgotPasswordRoute, async (c) => {
 				logger.error('Password reset not sent: APP_URL is unset while RESEND_API_KEY is set')
 				return
 			}
-			await sendPasswordResetEmail({ to, resetUrl })
+			await sendPasswordResetEmail({ to, resetUrl, language })
 		})().catch((err) => {
 			logger.error('Password reset email failed', {
 				error: err instanceof Error ? err.name : 'unknown',
