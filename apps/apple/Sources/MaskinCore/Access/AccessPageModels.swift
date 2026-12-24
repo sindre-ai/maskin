@@ -432,3 +432,57 @@ public enum WhoMayWords {
 	]
 	public static let initiators = ["person", "routine", "agent", "unknown"]
 }
+
+/// One switch of a new protection. `GET /api/access/protections`. Off means it only counts.
+public struct AccessProtection: Decodable, Equatable, Identifiable, Sendable {
+	public var protection: String
+	public var mode: String
+	public var wouldHaveStopped30Days: Int
+	public var decideBy: String?
+	/// On from day one: there is no switch back.
+	public var locked: Bool
+
+	public var id: String { protection }
+	public var isOn: Bool { mode == "on" }
+
+	public init(
+		protection: String, mode: String, wouldHaveStopped30Days: Int = 0, decideBy: String? = nil,
+		locked: Bool = false
+	) {
+		self.protection = protection
+		self.mode = mode
+		self.wouldHaveStopped30Days = wouldHaveStopped30Days
+		self.decideBy = decideBy
+		self.locked = locked
+	}
+
+	enum CodingKeys: String, CodingKey {
+		case protection, mode, locked
+		case wouldHaveStopped30Days = "would_have_stopped_30_days"
+		case decideBy = "decide_by"
+	}
+
+	/// The words for this protection, the same as on the web page. Nil for one the page does not show
+	/// (Stop is a person's own command, with its own button).
+	public var words: (name: String, line: String)? {
+		switch protection {
+		case "outside_content":
+			("Outside content ceiling",
+				"A run started by something from outside the workspace can send only after a check and change only after a yes.")
+		case "handoff_cap":
+			("Handoff cap", "An agent started by another agent never goes above the agent that started it.")
+		case "daily_cap":
+			("Daily caps", "At the day count for sends, changes or deletes, the rest of the day asks first.")
+		case "batch_hold":
+			("Big batch hold", "A batch of more than 10 items waits on one card.")
+		case "person_only_changes":
+			("Person-only access changes",
+				"Only a person changes a rung, a credential or a tool connection. An agent is refused.")
+		default: nil
+		}
+	}
+}
+
+struct AccessProtectionsResponse: Decodable {
+	var protections: [AccessProtection]
+}

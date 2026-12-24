@@ -1,5 +1,5 @@
 import { ACCESS_STRINGS } from '@/components/mandates/access-page'
-import { MandatPage, type MandatSnapshot } from '@mandat/ui'
+import { MandatPage, type MandatProtection, type MandatSnapshot } from '@mandat/ui'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -253,6 +253,88 @@ describe('MandatPage', () => {
 				/>,
 			)
 			expect(screen.getByText('No tools are listed for this one.')).toBeTruthy()
+		})
+	})
+
+	describe('protection switches', () => {
+		const protections: MandatProtection[] = [
+			{
+				id: 'outside_content',
+				mode: 'shadow',
+				wouldHaveStopped: 7,
+				decideByLabel: '23 Jan',
+				locked: false,
+			},
+			{ id: 'handoff_cap', mode: 'on', wouldHaveStopped: 0, decideByLabel: null, locked: false },
+			{
+				id: 'person_only_changes',
+				mode: 'on',
+				wouldHaveStopped: 0,
+				decideByLabel: null,
+				locked: true,
+			},
+		]
+		const draw = (overrides: Partial<{ canEdit: boolean }> = {}) => {
+			const onProtectionChange = vi.fn().mockResolvedValue({ ok: true })
+			const onTurnAllOn = vi.fn().mockResolvedValue({ ok: true })
+			render(
+				<MandatPage
+					data={{ ...data, ...overrides }}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					protections={protections}
+					onProtectionChange={onProtectionChange}
+					onTurnAllOn={onTurnAllOn}
+				/>,
+			)
+			return { onProtectionChange, onTurnAllOn }
+		}
+
+		it('shows the last-30-day count and the decide-by date beside a switch that only counts', () => {
+			draw()
+			expect(screen.getByText(/7 calls in the last 30 days would have been stopped/)).toBeTruthy()
+			expect(screen.getByText('Decide by 23 Jan.')).toBeTruthy()
+		})
+
+		it('sends one flip for the switch that was tapped', async () => {
+			const { onProtectionChange } = draw()
+			fireEvent.click(screen.getByRole('switch', { name: 'Switch Outside content ceiling' }))
+			await waitFor(() =>
+				expect(onProtectionChange).toHaveBeenCalledWith({
+					protection: 'outside_content',
+					to: 'on',
+				}),
+			)
+		})
+
+		it('lets a person put an earlier switch back to counting only', async () => {
+			const { onProtectionChange } = draw()
+			fireEvent.click(screen.getByRole('switch', { name: 'Switch Handoff cap' }))
+			await waitFor(() =>
+				expect(onProtectionChange).toHaveBeenCalledWith({
+					protection: 'handoff_cap',
+					to: 'shadow',
+				}),
+			)
+		})
+
+		it('has no switch back for a protection that is on from day one', () => {
+			draw()
+			const locked = screen.getByRole('switch', { name: 'Switch Person-only access changes' })
+			expect((locked as HTMLButtonElement).disabled).toBe(true)
+		})
+
+		it('turns everything on with one button', async () => {
+			const { onTurnAllOn } = draw()
+			fireEvent.click(screen.getByRole('button', { name: 'Turn all on' }))
+			await waitFor(() => expect(onTurnAllOn).toHaveBeenCalledTimes(1))
+		})
+
+		it('disables every switch for a caller who cannot edit', () => {
+			draw({ canEdit: false })
+			for (const sw of screen.getAllByRole('switch')) {
+				expect((sw as HTMLButtonElement).disabled).toBe(true)
+			}
 		})
 	})
 })

@@ -7,7 +7,7 @@ public struct AccessPageError: Error, Equatable, Sendable {
 	public init(_ message: String) { self.message = message }
 }
 
-/// The two routes behind the access page.
+/// The routes behind the access page.
 public protocol AccessPageRemote: Sendable {
 	/// `GET /api/mandates/grants-page`: agents, things, one rung per agent and thing, the floors.
 	func page() async throws -> AccessPageSnapshot
@@ -24,6 +24,13 @@ public protocol AccessPageRemote: Sendable {
 	func stop(agent: String?) async throws
 	/// `POST /api/access/resume`: resumes one agent, or the workspace Stop when `agent` is nil.
 	func resume(agent: String?) async throws
+	/// `GET /api/access/protections`: the switches of the new protections with their 30-day counts.
+	/// Only a person who is an admin or owner may read it.
+	func protections() async throws -> [AccessProtection]
+	/// `PUT /api/access/protections`: one switch on, or back to counting only.
+	func setProtection(_ protection: String, on: Bool) async throws
+	/// `POST /api/access/protections/turn-all-on`.
+	func turnAllProtectionsOn() async throws
 }
 
 /// Production `AccessPageRemote`. Hand-rolled over `URLSession` because the generated client does
@@ -74,6 +81,15 @@ public struct URLSessionAccessPage: AccessPageRemote {
 		}
 	}
 
+	public func protections() async throws -> [AccessProtection] {
+		let data = try await send(path: "api/access/protections", method: "GET", body: nil)
+		do {
+			return try JSONDecoder().decode(AccessProtectionsResponse.self, from: data).protections
+		} catch {
+			throw AccessPageError("The server's answer could not be read.")
+		}
+	}
+
 	public func saveRule(_ draft: WhoMayRuleDraft) async throws {
 		var object: [String: Any] = ["kind": draft.kind, "tier": draft.tier]
 		object["agent_id"] = draft.agentId ?? NSNull()
@@ -103,6 +119,18 @@ public struct URLSessionAccessPage: AccessPageRemote {
 		var body: [String: String] = [:]
 		if let agent { body["agent_id"] = agent }
 		return try JSONSerialization.data(withJSONObject: body)
+	}
+
+	public func setProtection(_ protection: String, on: Bool) async throws {
+		let body = try JSONSerialization.data(withJSONObject: [
+			"protection": protection, "mode": on ? "on" : "shadow",
+		])
+		_ = try await send(path: "api/access/protections", method: "PUT", body: body)
+	}
+
+	public func turnAllProtectionsOn() async throws {
+		let body = try JSONSerialization.data(withJSONObject: [String: String]())
+		_ = try await send(path: "api/access/protections/turn-all-on", method: "POST", body: body)
 	}
 
 	private func send(

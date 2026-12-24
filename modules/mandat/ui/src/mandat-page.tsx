@@ -3,9 +3,11 @@ import { ToolPage, ToolsTab } from './mandat-tools'
 import { text } from './strings'
 import type {
 	MandatGrant,
+	MandatProtection,
 	MandatSnapshot,
 	MandatStrings,
 	MandatThing,
+	ProtectionChange,
 	Rung,
 	RungAnswer,
 	RungChange,
@@ -28,6 +30,12 @@ export interface MandatPageProps {
 	onStop?: (agent: string | null) => Promise<RungAnswer>
 	/** Resume one agent or the whole workspace. Left out: the page shows no Resume. */
 	onResume?: (agent: string | null) => Promise<RungAnswer>
+	/** The switches of the new protections. Left out, the section is not drawn. */
+	protections?: MandatProtection[]
+	/** The host saves one flip and answers. */
+	onProtectionChange?: (change: ProtectionChange) => Promise<RungAnswer>
+	/** The host turns every protection that only counts on, and answers. */
+	onTurnAllOn?: () => Promise<RungAnswer>
 }
 
 const alone = (rung: Rung): boolean => rung === 'tell' || rung === 'do'
@@ -43,6 +51,9 @@ export function MandatPage({
 	onOpenWhoMay,
 	onStop,
 	onResume,
+	protections,
+	onProtectionChange,
+	onTurnAllOn,
 }: MandatPageProps) {
 	const t = (key: string, vars?: Record<string, string>) => text(strings, key, vars)
 	const [agentId, setAgentId] = useState(initialAgent ?? data.agents[0]?.id ?? '')
@@ -316,6 +327,16 @@ export function MandatPage({
 				</>
 			)}
 
+			{protections && protections.length > 0 && onProtectionChange && onTurnAllOn ? (
+				<ProtectionSwitches
+					protections={protections}
+					canEdit={data.canEdit}
+					t={t}
+					onChange={onProtectionChange}
+					onTurnAllOn={onTurnAllOn}
+				/>
+			) : null}
+
 			<output className="mandat-notice">{notice}</output>
 
 			{confirmResumeAll ? (
@@ -490,5 +511,99 @@ function RungSheet({ agentName, thing, from, t, onClose, onSave }: SheetProps) {
 				</button>
 			</div>
 		</dialog>
+	)
+}
+
+interface SwitchesProps {
+	protections: MandatProtection[]
+	canEdit: boolean
+	t: (key: string, vars?: Record<string, string>) => string
+	onChange: (change: ProtectionChange) => Promise<RungAnswer>
+	onTurnAllOn: () => Promise<RungAnswer>
+}
+
+/**
+ * One switch for each new protection. Off means it only counts: the line under it says how many
+ * calls it would have stopped in the last 30 days, so the cost is known before it goes on.
+ */
+function ProtectionSwitches({ protections, canEdit, t, onChange, onTurnAllOn }: SwitchesProps) {
+	const [busy, setBusy] = useState<string | null>(null)
+	const [failed, setFailed] = useState(false)
+	const headingId = useId()
+	const counting = protections.filter((p) => p.mode === 'shadow')
+
+	const run = async (key: string, act: () => Promise<RungAnswer>) => {
+		setBusy(key)
+		setFailed(false)
+		try {
+			const answer = await act()
+			if (!answer.ok) setFailed(true)
+		} catch {
+			setFailed(true)
+		} finally {
+			setBusy(null)
+		}
+	}
+
+	return (
+		<section className="mandat-protections" aria-labelledby={headingId}>
+			<h3 id={headingId} className="mandat-subtitle">
+				{t('protections.title')}
+			</h3>
+			<p className="mandat-hint">{t('protections.why')}</p>
+			<ul className="mandat-protection-list">
+				{protections.map((p) => {
+					const on = p.mode === 'on'
+					return (
+						<li key={p.id} className="mandat-protection">
+							<div className="mandat-thing-main">
+								<span className="mandat-thing-name">{t(`protection.${p.id}.name`)}</span>
+								<span className="mandat-thing-note">{t(`protection.${p.id}.line`)}</span>
+								<span className="mandat-thing-note">
+									{on
+										? p.locked
+											? t('protections.lockedOn')
+											: t('protections.on')
+										: t('protections.counting', { count: String(p.wouldHaveStopped) })}
+								</span>
+								{!on && p.decideByLabel ? (
+									<span className="mandat-thing-note">
+										{t('protections.decideBy', { date: p.decideByLabel })}
+									</span>
+								) : null}
+							</div>
+							<button
+								type="button"
+								role="switch"
+								aria-checked={on}
+								className="mandat-switch"
+								data-on={on}
+								disabled={!canEdit || busy !== null || (on && p.locked)}
+								title={canEdit ? undefined : t('readonly')}
+								aria-label={t('a11y.protection', { name: t(`protection.${p.id}.name`) })}
+								onClick={() =>
+									run(p.id, () => onChange({ protection: p.id, to: on ? 'shadow' : 'on' }))
+								}
+							>
+								{on ? t('protections.stateOn') : t('protections.stateCounting')}
+							</button>
+						</li>
+					)
+				})}
+			</ul>
+			<button
+				type="button"
+				className="mandat-button"
+				disabled={!canEdit || busy !== null || counting.length === 0}
+				onClick={() => run('all', onTurnAllOn)}
+			>
+				{t('protections.turnAllOn')}
+			</button>
+			{failed ? (
+				<p className="mandat-error" role="alert">
+					{t('error.save')}
+				</p>
+			) : null}
+		</section>
 	)
 }

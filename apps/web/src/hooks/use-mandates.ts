@@ -76,3 +76,12 @@ export function useWhoMay(workspaceId: string, thingId: string | null) {
 		staleTime: 0,
 	})
 }
+
+/** The protection switches and their last-30-day counts. Only a person who is admin or owner may read them. */
+export function useProtections(workspaceId: string, enabled: boolean) {
+	return useQuery({
+		queryKey: queryKeys.mandates.protections(workspaceId),
+		queryFn: () => api.mandates.protections(workspaceId),
+		enabled: Boolean(workspaceId) && enabled,
+	})
+}

@@ -78,7 +78,8 @@
 	border-color: var(--mandat-primary-bg);
 }
 
-.mandat-things {
+.mandat-things,
+.mandat-protection-list {
 	list-style: none;
 	margin: 0;
 	padding: 0;
@@ -87,7 +88,8 @@
 	background: var(--mandat-surface);
 }
 
-.mandat-thing {
+.mandat-thing,
+.mandat-protection {
 	display: flex;
 	align-items: center;
 	gap: 12px;
@@ -95,7 +97,8 @@
 	border-bottom: 1px solid var(--mandat-border);
 }
 
-.mandat-thing:last-child {
+.mandat-thing:last-child,
+.mandat-protection:last-child {
 	border-bottom: 0;
 }
 
@@ -105,6 +108,42 @@
 	flex-direction: column;
 	gap: 2px;
 	min-width: 0;
+}
+
+.mandat-protections {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	margin-top: 16px;
+}
+
+.mandat-protection-list {
+	align-self: stretch;
+}
+
+.mandat-switch {
+	min-height: 44px;
+	padding: 0 14px;
+	border: 1px solid var(--mandat-border);
+	border-radius: 999px;
+	background: var(--mandat-look-bg);
+	color: var(--mandat-look-fg);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.mandat-switch[data-on="true"] {
+	background: var(--mandat-alone-bg);
+	color: var(--mandat-alone-fg);
+}
+
+.mandat-switch:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
 }
 
 .mandat-thing-name {

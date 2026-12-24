@@ -18,6 +18,8 @@ public final class AccessPageStore {
 	public private(set) var whoMay: WhoMaySheetData?
 	public private(set) var whoMayThing: AccessThing?
 	public private(set) var whoMayError: String?
+	/// The switches of the new protections. Empty for a caller who cannot edit.
+	public private(set) var protections: [AccessProtection] = []
 
 	@ObservationIgnored private let remote: any AccessPageRemote
 
@@ -128,6 +130,52 @@ public final class AccessPageStore {
 		} catch {
 			// A refresh that fails keeps the page it has.
 			if snapshot == nil { phase = .failed(Self.text(error)) }
+		}
+		await loadProtections()
+	}
+
+	/// The switches are for a person who is an admin or owner. Others never ask for them, and a
+	/// failed read leaves the section out rather than the page.
+	func loadProtections() async {
+		guard canEdit else {
+			protections = []
+			return
+		}
+		if let fresh = try? await remote.protections() {
+			protections = fresh.filter { $0.words != nil }
+		}
+	}
+
+	/// Flips one switch. Shows the new state at once and puts the old one back if the server refuses.
+	public func setProtection(_ protection: AccessProtection, on: Bool) async {
+		guard protection.isOn != on, !(protection.locked && !on) else { return }
+		let before = protections
+		actionError = nil
+		protections = protections.map { item in
+			guard item.protection == protection.protection else { return item }
+			var changed = item
+			changed.mode = on ? "on" : "shadow"
+			return changed
+		}
+		do {
+			try await remote.setProtection(protection.protection, on: on)
+			await loadProtections()
+		} catch {
+			protections = before
+			actionError = Self.text(error)
+		}
+	}
+
+	/// One tap turns every switch that only counts on.
+	public func turnAllProtectionsOn() async {
+		let before = protections
+		actionError = nil
+		do {
+			try await remote.turnAllProtectionsOn()
+			await loadProtections()
+		} catch {
+			protections = before
+			actionError = Self.text(error)
 		}
 	}
 
