@@ -1,8 +1,6 @@
-import sharedDa from '@maskin/shared/i18n/shared.da.json'
 import sharedEn from '@maskin/shared/i18n/shared.en.json'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import webDa from '../../locales/web.da.json'
 import webEn from '../../locales/web.en.json'
 import { getUiLanguage, onUiLanguageChange } from '../ui-language'
 
@@ -15,12 +13,35 @@ function syncDocument(language: string): void {
 	if (typeof document !== 'undefined') document.documentElement.lang = language
 }
 
+// English is bundled (it is the fallback and the default). Danish is its own chunk, fetched only
+// when Danish is shown, so English people never download it.
+async function loadDanish(): Promise<void> {
+	if (i18n.hasResourceBundle('da', 'web')) return
+	const [web, shared] = await Promise.all([
+		import('../../locales/web.da.json'),
+		import('@maskin/shared/i18n/shared.da.json'),
+	])
+	i18n.addResourceBundle('da', 'web', web.default)
+	i18n.addResourceBundle('da', 'shared', shared.default)
+}
+
+async function showLanguage(wanted: string): Promise<void> {
+	let language = wanted
+	try {
+		if (wanted === 'da') await loadDanish()
+	} catch {
+		// The chunk did not load (offline, stale build): stay in English rather than show keys.
+		language = 'en'
+	}
+	await i18n.changeLanguage(language)
+	syncDocument(language)
+}
+
 void i18n.use(initReactI18next).init({
 	resources: {
-		da: { web: webDa, shared: sharedDa },
 		en: { web: webEn, shared: sharedEn },
 	},
-	lng: getUiLanguage(),
+	lng: 'en',
 	fallbackLng: 'en',
 	supportedLngs: ['da', 'en'],
 	defaultNS: DEFAULT_NS,
@@ -31,10 +52,11 @@ void i18n.use(initReactI18next).init({
 	returnNull: false,
 })
 
-syncDocument(getUiLanguage())
+/** Resolves once the first language is ready, so main.tsx can render without a flash of English. */
+export const i18nReady: Promise<void> = showLanguage(getUiLanguage())
+
 onUiLanguageChange((language) => {
-	void i18n.changeLanguage(language)
-	syncDocument(language)
+	void showLanguage(language)
 })
 
 export default i18n
