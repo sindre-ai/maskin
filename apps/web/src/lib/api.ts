@@ -1579,6 +1579,20 @@ export const api = {
 			request<WhoMayResponse>(`/mandates/who-may?thing=${encodeURIComponent(thingId)}`, {
 				workspaceId,
 			}),
+		/** Stop one agent, or every agent when agentId is null. A person only. */
+		stop: (workspaceId: string, agentId: string | null) =>
+			request<{ stopped: true; already_stopped: boolean; failed: string[] }>('/access/stop', {
+				method: 'POST',
+				body: { agent_id: agentId },
+				workspaceId,
+			}),
+		/** Resume one agent, or the workspace Stop when agentId is null. Grants were never touched. */
+		resume: (workspaceId: string, agentId: string | null) =>
+			request<{ resumed: boolean }>('/access/resume', {
+				method: 'POST',
+				body: { agent_id: agentId },
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4672,6 +4686,8 @@ export interface MandateOverviewGrant {
 export interface GrantsPageResponse {
 	v: 1
 	canEdit: boolean
+	/** Every Stop that is on now. agent null is the Stop of the whole workspace. */
+	stops: Array<{ agent: string | null; by: string | null; at: string }>
 	agents: Array<{ id: string; name: string }>
 	things: Array<{
 		id: string

@@ -54,6 +54,44 @@ public final class AccessPageStore {
 			.narrowedBy ?? 0
 	}
 
+	/// The Stop of the whole workspace, if it is on.
+	public var workspaceStop: AccessStop? { snapshot?.stops.first { $0.agent == nil } }
+
+	/// The Stop of the selected agent on its own, if it is on.
+	public var agentStop: AccessStop? {
+		guard let agent = selectedAgent else { return nil }
+		return snapshot?.stops.first { $0.agent == agent.id }
+	}
+
+	/// Whether an agent shows as stopped: on its own or through the workspace Stop.
+	public func isStopped(_ agent: AccessAgent) -> Bool {
+		workspaceStop != nil || snapshot?.stops.contains { $0.agent == agent.id } == true
+	}
+
+	/// Resume of one agent is not offered while the workspace Stop is on.
+	public var canResumeAgent: Bool { canEdit && agentStop != nil && workspaceStop == nil }
+
+	/// Stop one agent, or every agent when `agent` is nil. Says so and changes nothing if refused.
+	public func stop(agent: AccessAgent?) async {
+		await press { try await self.remote.stop(agent: agent?.id) }
+	}
+
+	/// Resume one agent, or the workspace Stop when `agent` is nil. Grants were never touched, so
+	/// the rungs from before come back as they were.
+	public func resume(agent: AccessAgent?) async {
+		await press { try await self.remote.resume(agent: agent?.id) }
+	}
+
+	private func press(_ action: () async throws -> Void) async {
+		actionError = nil
+		do {
+			try await action()
+			await load()
+		} catch {
+			actionError = Self.text(error)
+		}
+	}
+
 	public func load() async {
 		if snapshot == nil { phase = .loading }
 		do {

@@ -43,20 +43,63 @@ public enum AccessRung: String, CaseIterable, Sendable {
 /// `GET /api/mandates/grants-page`. Same shape as `apps/dev/src/lib/mandates/grants-page.ts`.
 public struct AccessPageSnapshot: Decodable, Equatable, Sendable {
 	public var canEdit: Bool
+	/// Every Stop that is on now. Empty when nothing is stopped.
+	public var stops: [AccessStop]
 	public var agents: [AccessAgent]
 	public var things: [AccessThing]
 	public var grants: [AccessGrant]
 	public var floors: [AccessFloor]
 
 	public init(
-		canEdit: Bool, agents: [AccessAgent], things: [AccessThing], grants: [AccessGrant],
-		floors: [AccessFloor]
+		canEdit: Bool, stops: [AccessStop] = [], agents: [AccessAgent], things: [AccessThing],
+		grants: [AccessGrant], floors: [AccessFloor]
 	) {
 		self.canEdit = canEdit
+		self.stops = stops
 		self.agents = agents
 		self.things = things
 		self.grants = grants
 		self.floors = floors
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case canEdit, stops, agents, things, grants, floors
+	}
+
+	public init(from decoder: any Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		canEdit = try container.decode(Bool.self, forKey: .canEdit)
+		// A server that predates Stop sends no list: nothing is stopped.
+		stops = try container.decodeIfPresent([AccessStop].self, forKey: .stops) ?? []
+		agents = try container.decode([AccessAgent].self, forKey: .agents)
+		things = try container.decode([AccessThing].self, forKey: .things)
+		grants = try container.decode([AccessGrant].self, forKey: .grants)
+		floors = try container.decode([AccessFloor].self, forKey: .floors)
+	}
+}
+
+/// One Stop that is on now. `agent` nil is the Stop of the whole workspace.
+public struct AccessStop: Decodable, Equatable, Sendable {
+	public var agent: String?
+	/// The person who pressed it, by name. Nil when that person is gone.
+	public var by: String?
+	/// ISO time of the press.
+	public var at: String
+	public init(agent: String?, by: String?, at: String) {
+		self.agent = agent
+		self.by = by
+		self.at = at
+	}
+
+	/// Who pressed it, in words. Same word as the web page.
+	public var who: String { by ?? "Someone" }
+
+	/// The press as a date, or nil if the server sent something else.
+	public var date: Date? {
+		let plain = ISO8601DateFormatter()
+		let fractional = ISO8601DateFormatter()
+		fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+		return fractional.date(from: at) ?? plain.date(from: at)
 	}
 }
 

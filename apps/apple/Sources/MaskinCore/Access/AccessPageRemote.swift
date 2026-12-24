@@ -20,6 +20,10 @@ public protocol AccessPageRemote: Sendable {
 	func saveRule(_ draft: WhoMayRuleDraft) async throws
 	/// `DELETE /api/mandates/rows/:id`: removes one rule.
 	func removeRule(id: String) async throws
+	/// `POST /api/access/stop`: stops one agent, or every agent when `agent` is nil. A person only.
+	func stop(agent: String?) async throws
+	/// `POST /api/access/resume`: resumes one agent, or the workspace Stop when `agent` is nil.
+	func resume(agent: String?) async throws
 }
 
 /// Production `AccessPageRemote`. Hand-rolled over `URLSession` because the generated client does
@@ -83,6 +87,22 @@ public struct URLSessionAccessPage: AccessPageRemote {
 
 	public func removeRule(id: String) async throws {
 		_ = try await send(path: "api/mandates/rows/\(id)", method: "DELETE", body: nil)
+	}
+
+	public func stop(agent: String?) async throws {
+		_ = try await send(path: "api/access/stop", method: "POST", body: Self.agentBody(agent))
+	}
+
+	public func resume(agent: String?) async throws {
+		_ = try await send(path: "api/access/resume", method: "POST", body: Self.agentBody(agent))
+	}
+
+	/// `{"agent_id": "<id>"}` for one agent, `{}` for the whole workspace (the server reads a left
+	/// out agent as the whole workspace).
+	static func agentBody(_ agent: String?) throws -> Data {
+		var body: [String: String] = [:]
+		if let agent { body["agent_id"] = agent }
+		return try JSONSerialization.data(withJSONObject: body)
 	}
 
 	private func send(

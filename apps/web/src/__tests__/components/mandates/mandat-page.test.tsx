@@ -90,4 +90,92 @@ describe('MandatPage', () => {
 			expect((b as HTMLButtonElement).disabled).toBe(true)
 		}
 	})
+
+	describe('Stop and Resume', () => {
+		const stopped = (stops: MandatSnapshot['stops']): MandatSnapshot => ({ ...data, stops })
+		const handlers = () => ({
+			onStop: vi.fn().mockResolvedValue({ ok: true }),
+			onResume: vi.fn().mockResolvedValue({ ok: true }),
+		})
+
+		it('stops one agent and the whole workspace with one press each', async () => {
+			const h = handlers()
+			render(<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...h} />)
+			fireEvent.click(screen.getByRole('button', { name: 'Stop Alma' }))
+			await waitFor(() => expect(h.onStop).toHaveBeenCalledWith('a1'))
+			// One press at a time: the buttons are off until the first call has settled.
+			await waitFor(() =>
+				expect(
+					(screen.getByRole('button', { name: 'Stop all agents' }) as HTMLButtonElement).disabled,
+				).toBe(false),
+			)
+			fireEvent.click(screen.getByRole('button', { name: 'Stop all agents' }))
+			await waitFor(() => expect(h.onStop).toHaveBeenCalledWith(null))
+		})
+
+		it('says who stopped an agent and when, and resumes it with no confirm', async () => {
+			const h = handlers()
+			render(
+				<MandatPage
+					data={stopped([{ agent: 'a1', by: 'Sam', at: '2026-12-24T08:00:00.000Z' }])}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					{...h}
+				/>,
+			)
+			expect(screen.getByText(/Alma is stopped\. Sam stopped it on/)).toBeTruthy()
+			expect(screen.getByText(/Resume puts back the rungs it had before/)).toBeTruthy()
+			expect(screen.getByRole('button', { name: 'Stop all agents' })).toBeTruthy()
+			fireEvent.click(screen.getByRole('button', { name: 'Resume Alma' }))
+			await waitFor(() => expect(h.onResume).toHaveBeenCalledWith('a1'))
+		})
+
+		it('asks before it resumes everyone and offers no single resume meanwhile', async () => {
+			const h = handlers()
+			render(
+				<MandatPage
+					data={stopped([
+						{ agent: null, by: 'Sam', at: '2026-12-24T08:00:00.000Z' },
+						{ agent: 'a1', by: null, at: '2026-12-24T09:00:00.000Z' },
+					])}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					{...h}
+				/>,
+			)
+			expect(screen.getByText(/All agents are stopped\. Sam stopped them on/)).toBeTruthy()
+			expect(screen.queryByRole('button', { name: 'Resume Alma' })).toBeNull()
+			expect(screen.queryByRole('button', { name: 'Stop Alma' })).toBeNull()
+			fireEvent.click(screen.getByRole('button', { name: 'Resume all agents' }))
+			expect(h.onResume).not.toHaveBeenCalled()
+			const confirm = screen.getAllByRole('button', { name: 'Resume all agents' })
+			fireEvent.click(confirm[confirm.length - 1] as HTMLElement)
+			await waitFor(() => expect(h.onResume).toHaveBeenCalledWith(null))
+		})
+
+		it('says so and changes nothing on screen when the host refuses', async () => {
+			const h = { onStop: vi.fn().mockResolvedValue({ ok: false }), onResume: vi.fn() }
+			render(<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...h} />)
+			fireEvent.click(screen.getByRole('button', { name: 'Stop Alma' }))
+			await waitFor(() =>
+				expect(screen.getByRole('alert').textContent).toContain('Nothing changed'),
+			)
+		})
+
+		it('shows no buttons to a caller who cannot edit, but still shows the state', () => {
+			render(
+				<MandatPage
+					data={{
+						...stopped([{ agent: 'a1', by: 'Sam', at: '2026-12-24T08:00:00.000Z' }]),
+						canEdit: false,
+					}}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					{...handlers()}
+				/>,
+			)
+			expect(screen.getByText(/Alma is stopped\./)).toBeTruthy()
+			expect(screen.queryByRole('button', { name: /Resume|Stop/ })).toBeNull()
+		})
+	})
 })

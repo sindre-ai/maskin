@@ -154,6 +154,41 @@
 	border-color: var(--mandat-primary-bg);
 }
 
+.mandat-danger {
+	color: var(--mandat-danger-fg);
+	border-color: var(--mandat-danger-fg);
+}
+
+.mandat-stop-bar {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.mandat-stop {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 12px;
+	border: 1px solid var(--mandat-danger-fg);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface-sunken);
+}
+
+.mandat-stop-line {
+	margin: 0;
+	font-weight: 600;
+	color: var(--mandat-danger-fg);
+}
+
+.mandat-stopped-tag {
+	margin-left: 8px;
+	font-size: 12px;
+	font-weight: 600;
+}
+
 .mandat-floors,
 .mandat-empty {
 	padding: 12px;
@@ -297,6 +332,7 @@
 }
 
 output.mandat-notice,
-output.mandat-sentence {
+output.mandat-sentence,
+output.mandat-stop-line {
 	display: block;
 }
