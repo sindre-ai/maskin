@@ -6,7 +6,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { cn } from '@/lib/cn'
 import { startVoiceCall } from '@/lib/voice-active-call'
 import { VOICE_UNAVAILABLE_TOOLTIP, useVoiceUnavailable } from '@/lib/voice-availability'
-import { AudioLines, Phone } from 'lucide-react'
+import { AudioLines } from 'lucide-react'
 import { useEffect } from 'react'
 
 export function AgentCallButton({
@@ -19,10 +19,10 @@ export function AgentCallButton({
 }: {
 	agent: VoiceCallAgent
 	/** detail: the agent header's labelled button. row: the compact labelled
-	 *  button on an agents-list row (hover-reveal on md+, inline below). icon:
-	 *  the icon-only button in a chat thread header. composer: the round outline
-	 *  icon button beside the mic in a message composer. */
-	variant?: 'detail' | 'row' | 'icon' | 'composer' | 'thread'
+	 *  button on an agents-list row (hover-reveal on md+, inline below). thread:
+	 *  the round outline icon button in a chat thread header. composer: the round
+	 *  outline icon button beside the mic in a message composer. */
+	variant?: 'detail' | 'row' | 'composer' | 'thread'
 	/** Whether V opens the dialog. Off for list rows, where many buttons share
 	 *  one page and V has no single agent to mean. */
 	shortcut?: boolean
@@ -69,11 +69,9 @@ export function AgentCallButton({
 				variant === 'row' ||
 				(variant === 'detail' && secondary)
 					? 'outline'
-					: variant === 'icon'
-						? 'ghost'
-						: 'default'
+					: 'default'
 			}
-			size={variant === 'icon' || variant === 'composer' || variant === 'thread' ? 'icon' : 'sm'}
+			size={variant === 'composer' || variant === 'thread' ? 'icon' : 'sm'}
 			className={cn(
 				// Reads as unavailable even when the row hover pushes opacity back to full.
 				'disabled:bg-muted disabled:text-muted-foreground',
@@ -86,25 +84,16 @@ export function AgentCallButton({
 				// row) also reveals it, so it is never unreachable.
 				// v16: an outlined pill with the word Call, always visible (no hover reveal).
 				variant === 'row' && 'h-[30px] w-16 shrink-0 rounded-full px-0 text-[13px] font-semibold',
-				// Plain ghost icon like Copy, Pin and Archive beside it. Disabled drops
-				// the muted plate so it dims instead of showing a grey square.
-				variant === 'icon' &&
-					'h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground disabled:bg-transparent',
 				variant === 'composer' && 'h-7 w-7 shrink-0 rounded-full text-muted-foreground',
-				// v3 thread header: a 32px round outline icon beside the ··· and panel buttons.
-				variant === 'thread' && 'size-8 shrink-0 rounded-full',
+				// v3 thread header: a 32px round outline icon beside the ··· and panel buttons
+				// (44px on touch, like them).
+				variant === 'thread' && 'size-8 shrink-0 rounded-full pointer-coarse:size-11',
 			)}
 			onClick={() => startVoiceCall(agent)}
 			disabled={unavailable || !canWrite}
 			aria-label={`Call ${agent.name}`}
 		>
-			{variant === 'thread' ? (
-				<AudioLines size={16} aria-hidden="true" />
-			) : variant === 'detail' && (secondary || label === 'Live') ? (
-				<AudioLines size={14} aria-hidden="true" />
-			) : (
-				variant !== 'row' && <Phone size={variant === 'icon' ? 13 : 14} aria-hidden="true" />
-			)}
+			{variant !== 'row' && <AudioLines size={variant === 'thread' ? 16 : 14} aria-hidden="true" />}
 			{variant === 'detail' && (label ?? `Call ${agent.name}`)}
 			{variant === 'row' && 'Call'}
 		</Button>
@@ -126,7 +115,7 @@ export function AgentCallButton({
 					</TooltipTrigger>
 					<TooltipContent>{VOICE_UNAVAILABLE_TOOLTIP}</TooltipContent>
 				</Tooltip>
-			) : variant === 'icon' || variant === 'composer' || variant === 'thread' ? (
+			) : variant === 'composer' || variant === 'thread' ? (
 				<Tooltip>
 					<TooltipTrigger asChild>{button}</TooltipTrigger>
 					<TooltipContent>
