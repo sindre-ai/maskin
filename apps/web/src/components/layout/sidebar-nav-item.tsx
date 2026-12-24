@@ -4,6 +4,7 @@ import type { NavItemDef } from '@/lib/nav-items'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, useMatchRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface SidebarNavItemProps {
 	item: NavItemDef
@@ -19,10 +20,13 @@ interface SidebarNavItemProps {
 // route, so the router options are cast at the call site. TanStack Router validates the
 // path at runtime — passing an unknown route still fails loudly, just not at compile time.
 export function SidebarNavItem({ item, source, params = {}, children }: SidebarNavItemProps) {
+	const { t } = useTranslation()
 	const { workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
 	const { setOpenMobile } = useSidebar()
 	const Icon = item.icon
+	// A nav key without a translation (a module's own entry) shows its own label.
+	const label = t(`nav.${item.key}`, { defaultValue: item.label })
 	const routeParams = { workspaceId, ...params }
 
 	const isActive = !!matchRoute({
@@ -36,7 +40,7 @@ export function SidebarNavItem({ item, source, params = {}, children }: SidebarN
 			<SidebarMenuButton
 				asChild
 				isActive={isActive}
-				tooltip={item.label}
+				tooltip={label}
 				// v11 row: 36px, 13.5px label, 17px icon, 9px radius. Resting rows read
 				// in the secondary ink; the active row is solid ink on the accent fill.
 				className="h-9 gap-2.5 rounded-[9px] px-2.5 text-[13.5px] font-medium text-muted-foreground data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground [&>svg]:size-[17px]"
@@ -49,7 +53,7 @@ export function SidebarNavItem({ item, source, params = {}, children }: SidebarN
 						onClick={() => trackNavItemClicked({ item_key: item.key, source })}
 					>
 						<Icon />
-						<span>{item.label}</span>
+						<span>{label}</span>
 						{children}
 					</a>
 				) : (
@@ -63,7 +67,7 @@ export function SidebarNavItem({ item, source, params = {}, children }: SidebarN
 						}}
 					>
 						<Icon />
-						<span>{item.label}</span>
+						<span>{label}</span>
 						{children}
 					</Link>
 				)}

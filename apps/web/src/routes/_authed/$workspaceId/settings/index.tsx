@@ -39,6 +39,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/')({
 })
 
 function GeneralPage() {
+	const { t } = useTranslation()
 	const { workspace, workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const updateWorkspace = useUpdateWorkspace(workspaceId)
@@ -49,8 +50,8 @@ function GeneralPage() {
 			updateWorkspace.mutate(
 				{ name },
 				{
-					onSuccess: () => toast.success('Workspace name saved'),
-					onError: () => toast.error('Failed to save the workspace name'),
+					onSuccess: () => toast.success(t('settings.general.nameSaved')),
+					onError: () => toast.error(t('settings.general.nameSaveFailed')),
 				},
 			)
 		}
@@ -58,28 +59,28 @@ function GeneralPage() {
 
 	return (
 		<div className="max-w-[760px]">
-			<SettingsSection title="Workspace">
-				<SettingsRow title="Workspace name">
+			<SettingsSection title={t('settings.general.workspace')}>
+				<SettingsRow title={t('settings.general.workspaceName')}>
 					<ViewerTooltip className="flex">
 						<Input
 							type="text"
 							value={name}
 							onChange={(e) => setName(e.target.value)}
-							aria-label="Workspace name"
+							aria-label={t('settings.general.workspaceName')}
 							placeholder={canWrite ? undefined : VIEWER_READ_ONLY_MESSAGE}
 							disabled={!canWrite}
 							className="w-full rounded-full bg-secondary lg:w-72"
 						/>
 					</ViewerTooltip>
 				</SettingsRow>
-				<SettingsRow title="Save name">
+				<SettingsRow title={t('settings.general.saveName')}>
 					<ViewerTooltip>
 						<Button
 							variant="ghost"
 							onClick={handleSave}
 							disabled={name === workspace.name || updateWorkspace.isPending || !canWrite}
 						>
-							Save
+							{t('shared:action.save')}
 						</Button>
 					</ViewerTooltip>
 				</SettingsRow>
@@ -151,12 +152,13 @@ function SettingsRow({
 }
 
 function WorkspaceToolsSection() {
+	const { t } = useTranslation()
 	const { workspaceId } = useWorkspace()
 	return (
-		<SettingsSection title="Workspace tools">
+		<SettingsSection title={t('settings.tools.title')}>
 			<SettingsLinkRow
-				title="Triggers"
-				description="Every trigger, including ones not tied to a flow"
+				title={t('settings.tools.triggers')}
+				description={t('settings.tools.triggersDescription')}
 				to="/$workspaceId/triggers"
 				params={{ workspaceId }}
 			/>
@@ -165,11 +167,12 @@ function WorkspaceToolsSection() {
 }
 
 function DevicesSection() {
+	const { t } = useTranslation()
 	return (
-		<SettingsSection title="Devices">
+		<SettingsSection title={t('settings.devices.title')}>
 			<SettingsLinkRow
-				title="Sign in a device"
-				description="Apple TV, Mac or a maskin://connect link"
+				title={t('settings.devices.signIn')}
+				description={t('settings.devices.signInDescription')}
 				to="/tv"
 				search={{ code: '' }}
 			/>
@@ -178,13 +181,14 @@ function DevicesSection() {
 }
 
 function DangerSection({ canDeleteWorkspace }: { canDeleteWorkspace: boolean }) {
+	const { t } = useTranslation()
 	const { workspace, workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const [open, setOpen] = useState(false)
 	const [accountOpen, setAccountOpen] = useState(false)
 
 	return (
-		<SettingsSection title="Danger zone">
+		<SettingsSection title={t('settings.danger.title')}>
 			{canDeleteWorkspace && (
 				<>
 					<ViewerTooltip className="flex w-full">
@@ -194,7 +198,7 @@ function DangerSection({ canDeleteWorkspace }: { canDeleteWorkspace: boolean }) 
 							onClick={() => setOpen(true)}
 							className="flex w-full items-center justify-between px-2 py-3.5 text-left text-[15px] font-medium leading-tight text-destructive disabled:opacity-50"
 						>
-							Delete workspace
+							{t('settings.danger.deleteWorkspace')}
 							<ChevronRight size={18} aria-hidden className="text-muted-foreground" />
 						</button>
 					</ViewerTooltip>
@@ -211,7 +215,7 @@ function DangerSection({ canDeleteWorkspace }: { canDeleteWorkspace: boolean }) 
 				onClick={() => setAccountOpen(true)}
 				className="flex w-full items-center justify-between px-2 py-3.5 text-left text-[15px] font-medium leading-tight text-destructive"
 			>
-				Delete account
+				{t('settings.danger.deleteAccount')}
 				<ChevronRight size={18} aria-hidden className="text-muted-foreground" />
 			</button>
 			{accountOpen && <DeleteAccountDialog open={accountOpen} onOpenChange={setAccountOpen} />}
@@ -236,6 +240,7 @@ function LanguageSection() {
 }
 
 function DefaultWorkspaceSection() {
+	const { t } = useTranslation()
 	const { workspace, workspaceId } = useWorkspace()
 	const updateActor = useUpdateActor()
 	const actorId = getStoredActor()?.id
@@ -246,23 +251,27 @@ function DefaultWorkspaceSection() {
 			{ id: actorId, data: { default_workspace_id: checked ? workspaceId : null } },
 			{
 				onSuccess: () =>
-					toast.success(checked ? 'Default workspace updated' : 'Default workspace cleared'),
-				onError: () => toast.error('Failed to update your default workspace'),
+					toast.success(
+						checked
+							? t('settings.defaultWorkspace.updated')
+							: t('settings.defaultWorkspace.cleared'),
+					),
+				onError: () => toast.error(t('settings.defaultWorkspace.failed')),
 			},
 		)
 	}
 
 	return (
-		<SettingsSection title="Default workspace">
+		<SettingsSection title={t('settings.defaultWorkspace.title')}>
 			<SettingsRow
-				title="Make this my default workspace"
-				description="Your agents and connected tools treat it as the workspace to use when you don't name one. Only one workspace can be your default; picking another replaces it."
+				title={t('settings.defaultWorkspace.make')}
+				description={t('settings.defaultWorkspace.description')}
 			>
 				<Switch
 					checked={workspace.isDefault}
 					disabled={!actorId || updateActor.isPending}
 					onCheckedChange={(checked) => handleChange(!!checked)}
-					aria-label="Make this my default workspace"
+					aria-label={t('settings.defaultWorkspace.make')}
 				/>
 			</SettingsRow>
 		</SettingsSection>
@@ -276,6 +285,7 @@ function DefaultWorkspaceSection() {
  * person who never chose a zone must not start getting a morning push because they opened Settings.
  */
 function TimezoneSection() {
+	const { t } = useTranslation()
 	const prefs = useNotificationPreferences()
 	const { mutate, isPending } = useUpdateNotificationPreferences()
 	const saved = prefs.data?.timezone ?? null
@@ -293,10 +303,10 @@ function TimezoneSection() {
 	const options = useMemo(() => timezoneOptions(value), [value])
 
 	return (
-		<SettingsSection title="Timezone">
+		<SettingsSection title={t('settings.timezone.title')}>
 			<SettingsRow
-				title="Your timezone"
-				description="Agents give you times in this zone, like 'in 15 minutes' or 'at 16:30'."
+				title={t('settings.timezone.yours')}
+				description={t('settings.timezone.description')}
 			>
 				<Select
 					value={value ?? undefined}
@@ -304,15 +314,15 @@ function TimezoneSection() {
 						mutate(
 							{ timezone: next },
 							{
-								onSuccess: () => toast.success('Timezone saved'),
-								onError: () => toast.error('Failed to save your timezone'),
+								onSuccess: () => toast.success(t('settings.timezone.saved')),
+								onError: () => toast.error(t('settings.timezone.failed')),
 							},
 						)
 					}
 					disabled={!loaded || isPending}
 				>
-					<SelectTrigger aria-label="Your timezone" className="w-full lg:w-72">
-						<SelectValue placeholder="Choose a timezone" />
+					<SelectTrigger aria-label={t('settings.timezone.yours')} className="w-full lg:w-72">
+						<SelectValue placeholder={t('settings.timezone.choose')} />
 					</SelectTrigger>
 					<SelectContent>
 						{options.map((zone) => (
@@ -341,6 +351,7 @@ function readPrivacySettings(settings: Record<string, unknown>): PrivacySettings
 }
 
 function PrivacySection() {
+	const { t } = useTranslation()
 	const { workspace, workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const updateWorkspace = useUpdateWorkspace(workspaceId)
@@ -351,38 +362,35 @@ function PrivacySection() {
 		if (!canWrite) return
 		updateWorkspace.mutate(
 			{ settings: { ...settings, privacy: next } },
-			{ onError: () => toast.error('Failed to update privacy settings') },
+			{ onError: () => toast.error(t('settings.privacy.failed')) },
 		)
 	}
 
 	return (
-		<SettingsSection
-			title="Privacy and data"
-			intro="Helps the Maskin team see how Maskin is used. The content of your work is never included."
-		>
+		<SettingsSection title={t('settings.privacy.title')} intro={t('settings.privacy.intro')}>
 			<SettingsRow
-				title="Share product usage with Maskin"
-				description="Shares which features you use and how many agent runs happen, with your name and email unless Anonymize is on. The Maskin team sees it. It never includes the content of your work."
+				title={t('settings.privacy.share')}
+				description={t('settings.privacy.shareDescription')}
 			>
 				<ViewerTooltip>
 					<Switch
 						checked={privacy.share_usage}
 						disabled={!canWrite}
 						onCheckedChange={(checked) => persist({ ...privacy, share_usage: !!checked })}
-						aria-label="Share product usage with Maskin"
+						aria-label={t('settings.privacy.share')}
 					/>
 				</ViewerTooltip>
 			</SettingsRow>
 			<SettingsRow
-				title="Anonymize this workspace"
-				description="Leaves your name and email out of usage data."
+				title={t('settings.privacy.anonymize')}
+				description={t('settings.privacy.anonymizeDescription')}
 			>
 				<ViewerTooltip>
 					<Switch
 						checked={privacy.anonymize_workspace}
 						disabled={!canWrite}
 						onCheckedChange={(checked) => persist({ ...privacy, anonymize_workspace: !!checked })}
-						aria-label="Anonymize this workspace"
+						aria-label={t('settings.privacy.anonymize')}
 					/>
 				</ViewerTooltip>
 			</SettingsRow>
@@ -397,11 +405,12 @@ const themeOptions: { value: Theme; label: string; icon: typeof Sun }[] = [
 ]
 
 function ThemePicker() {
+	const { t } = useTranslation()
 	const { theme, setTheme } = useTheme()
 
 	return (
-		<SettingsSection title="Appearance">
-			<SettingsRow title="Theme" description="Light, Dark, or System (follows your device).">
+		<SettingsSection title={t('settings.theme.title')}>
+			<SettingsRow title={t('settings.theme.label')} description={t('settings.theme.description')}>
 				<div className="flex w-full gap-1 rounded-full bg-secondary p-1 lg:inline-flex lg:w-auto">
 					{themeOptions.map((option) => {
 						const Icon = option.icon
@@ -419,7 +428,7 @@ function ThemePicker() {
 								)}
 							>
 								<Icon size={14} className="hidden lg:block" />
-								{option.label}
+								{t(`settings.theme.${option.value}`)}
 							</button>
 						)
 					})}
