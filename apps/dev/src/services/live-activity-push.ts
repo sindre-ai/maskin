@@ -12,6 +12,7 @@ import {
 } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
+import { languageOfActor } from '../lib/i18n/language'
 import { logger } from '../lib/logger'
 import { LIVE_ACTIVITY_STALE_S } from './apns'
 import type { ApnsSender, LiveActivityEvent } from './apns'
@@ -471,7 +472,12 @@ export class LiveActivityFanout {
 					this.lastSig.set(key, sig)
 					await this.touchCard(actorId, workspaceId, false)
 				} else if (starts.length > 0) {
-					await this.deliver(starts, { event: 'start', workspaceId, agents })
+					await this.deliver(starts, {
+						event: 'start',
+						workspaceId,
+						agents,
+						language: await languageOfActor(this.db, actorId),
+					})
 					this.lastSig.set(key, sig)
 					await this.touchCard(actorId, workspaceId, false)
 				}

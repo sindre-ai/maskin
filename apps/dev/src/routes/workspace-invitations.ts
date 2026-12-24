@@ -15,6 +15,7 @@ import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isEnterprise } from '../lib/enterprise'
 import { createApiError, formatZodError, validationFailureHook } from '../lib/errors'
 import { createWindowLimiter } from '../lib/fixed-window-limiter'
+import { inviteLanguage } from '../lib/i18n/language'
 import { takeInvitePreviewToken } from '../lib/invite-preview-throttle'
 import { generateInviteToken, hashInviteToken } from '../lib/invites-token'
 import { logger } from '../lib/logger'
@@ -1046,7 +1047,7 @@ app.openapi(createInviteRoute, (async (c) => {
 		.limit(1)
 	if (!workspace) return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	const [inviter] = await db
-		.select({ name: actors.name })
+		.select({ name: actors.name, language: actors.language })
 		.from(actors)
 		.where(eq(actors.id, callerId))
 		.limit(1)
@@ -1095,6 +1096,7 @@ app.openapi(createInviteRoute, (async (c) => {
 			inviterName: inviter?.name ?? 'A teammate',
 			role,
 			acceptUrl,
+			language: await inviteLanguage(db, email, inviter?.language),
 		})
 	} catch (err) {
 		logger.error('Invite email send failed, deleting invite', {
@@ -1183,7 +1185,7 @@ app.openapi(resendInviteRoute, (async (c) => {
 		.limit(1)
 	// Same inviter name the preview page shows.
 	const [inviter] = await db
-		.select({ name: actors.name })
+		.select({ name: actors.name, language: actors.language })
 		.from(actors)
 		.where(eq(actors.id, invite.invitedByActorId))
 		.limit(1)
@@ -1218,6 +1220,7 @@ app.openapi(resendInviteRoute, (async (c) => {
 			inviterName: inviter?.name ?? 'A teammate',
 			role: rotated.role,
 			acceptUrl,
+			language: await inviteLanguage(db, rotated.email, inviter?.language),
 		})
 	} catch (err) {
 		logger.error('Invite resend email failed, restoring previous token', {

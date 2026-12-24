@@ -31,9 +31,10 @@ import {
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
-import { FOR_YOU_KIND } from '@maskin/shared'
+import { FOR_YOU_KIND, type UiLanguage } from '@maskin/shared'
 import { and, asc, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import { buildForYouItems } from '../lib/for-you-items'
+import { t, typeLabel } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { clipAtWord as clip } from './email-layout'
 import { hasReadThrough } from './notification-push'
@@ -67,7 +68,8 @@ export interface DigestWaitingRow {
 	dueAt: Date | null
 	/** App path without host or query, like /<workspace>/objects/<id>. */
 	path: string
-	buttonLabel: 'Review' | 'Reply'
+	/** Review or Reply, in the reader's language. */
+	buttonLabel: string
 }
 
 export interface DigestUpdateRow {
@@ -106,14 +108,8 @@ export interface LoadDigestInput {
 	now: Date
 	/** How far back Updates look. */
 	lookbackMs: number
-}
-
-const TYPE_LABELS: Record<string, string> = { loop: 'Flow' }
-
-/** "bet" becomes "Bet", a loop is a "Flow". */
-export function typeLabelOf(objectType: string | null | undefined): string {
-	if (!objectType) return 'Card'
-	return TYPE_LABELS[objectType] ?? `${objectType.charAt(0).toUpperCase()}${objectType.slice(1)}`
+	/** The words the rows are written in. English when left out. */
+	language?: UiLanguage
 }
 
 function typeKindOf(objectType: string | null | undefined): string {
@@ -127,8 +123,8 @@ function conversationIdOf(meta: Meta): string | null {
 	return typeof id === 'string' && UUID_RE.test(id) ? id : null
 }
 
-function newMessages(count: number): string {
-	return `${count} new ${count === 1 ? 'message' : 'messages'}`
+function newMessages(count: number, language: UiLanguage): string {
+	return t(language, 'digest.newMessage', { count })
 }
 
 /** Who did what for an object row: "Strategist mentioned you", "Strategist: Bet succeeded". */
@@ -137,9 +133,11 @@ function objectLine(args: {
 	title: string
 	objectTitle: string | null
 	meta: Meta
+	language: UiLanguage
 }): string {
-	const { sourceName, title, objectTitle, meta } = args
-	if (meta.source === 'comment_mention') return `${sourceName} mentioned you`
+	const { sourceName, title, objectTitle, meta, language } = args
+	if (meta.source === 'comment_mention')
+		return t(language, 'digest.mentioned', { name: sourceName })
 	// Bet notifications are titled "Bet succeeded: <bet title>"; the row already shows the title.
 	const what =
 		objectTitle && title.endsWith(objectTitle)
@@ -150,6 +148,7 @@ function objectLine(args: {
 
 export async function loadDigest(db: Database, input: LoadDigestInput): Promise<DigestData> {
 	const { actorId, now } = input
+	const language = input.language ?? 'en'
 	const since = new Date(now.getTime() - input.lookbackMs)
 	const muted = new Set(input.mutedWorkspaceIds)
 
@@ -175,12 +174,12 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 				workspaceId,
 				title: clip(item.headline, 90),
 				line: clipOrNull(item.rationale ?? decision?.summary ?? decision?.ask ?? null, 120),
-				typeLabel: typeLabelOf(item.object?.type),
+				typeLabel: typeLabel(language, item.object?.type),
 				typeKind: typeKindOf(item.object?.type),
 				at: new Date(item.created_at ?? now),
 				dueAt: item.due_at ? new Date(item.due_at) : null,
 				path: item.entity_id ? `/${workspaceId}/objects/${item.entity_id}` : `/${workspaceId}`,
-				buttonLabel: 'Review',
+				buttonLabel: t(language, 'digest.review'),
 			})
 		}
 	}
@@ -287,7 +286,7 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		objectRows.push({
 			workspaceId: n.workspaceId,
 			title: clip(objectTitle ?? n.title, 80),
-			line: objectLine({ sourceName, title: n.title, objectTitle, meta }),
+			line: objectLine({ sourceName, title: n.title, objectTitle, meta, language }),
 			at,
 			path: `/${n.workspaceId}/objects/${n.objectId}`,
 		})
@@ -309,33 +308,33 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		}
 	}
 	const chatTitle = (id: string, acc: ChatAcc) =>
-		clip(titleById.get(id) || acc.fallbackTitle || 'Chat', 80)
+		clip(titleById.get(id) || acc.fallbackTitle || t(language, 'digest.chatFallback'), 80)
 
 	const chatQuestionRows: DigestWaitingRow[] = [...chatWaiting.entries()]
 		.sort(([, a], [, b]) => b.latest.getTime() - a.latest.getTime())
 		.map(([id, acc]) => ({
 			workspaceId: acc.workspaceId,
 			title: chatTitle(id, acc),
-			line: newMessages(acc.count),
-			typeLabel: 'Chat',
+			line: newMessages(acc.count, language),
+			typeLabel: typeLabel(language, 'chat'),
 			typeKind: 'chat',
 			at: acc.latest,
 			dueAt: null,
 			path: `/${acc.workspaceId}/chats/${id}`,
-			buttonLabel: 'Reply' as const,
+			buttonLabel: t(language, 'digest.reply'),
 		}))
 
 	const flows: DigestUpdateRow[] = [...flowRows.entries()].map(([id, acc]) => ({
 		workspaceId: acc.workspaceId,
 		title: clip(acc.title, 80),
-		line: acc.count === 1 ? 'Finished a run' : `Finished ${acc.count} runs`,
+		line: t(language, 'digest.finishedRun', { count: acc.count }),
 		at: acc.latest,
 		path: `/${acc.workspaceId}/loops/${id}`,
 	}))
 	const chats: DigestUpdateRow[] = [...chatUpdates.entries()].map(([id, acc]) => ({
 		workspaceId: acc.workspaceId,
 		title: chatTitle(id, acc),
-		line: newMessages(acc.count),
+		line: newMessages(acc.count, language),
 		at: acc.latest,
 		path: `/${acc.workspaceId}/chats/${id}`,
 	}))

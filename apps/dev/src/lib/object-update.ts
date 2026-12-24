@@ -1,9 +1,10 @@
-import type { Transaction } from '@maskin/db'
+import type { Database, Transaction } from '@maskin/db'
 import { objects, subscriptions } from '@maskin/db/schema'
 import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import {
 	OBJECT_DIFF_FIELDS,
 	TERMINAL_BET_STATUSES,
+	type UiLanguage,
 	computeChanges,
 	loopStatusTurnsTriggersOff,
 	type updateObjectSchema,
@@ -14,6 +15,8 @@ import { trackAgentOnboardingDone } from './analytics/agent-onboarding-events'
 import { trackSupportItemResolved } from './analytics/support-events'
 import { recordEvent } from './events/record-event'
 import { dropRowsForEditAfterRelease } from './held-sends/signals'
+import { languagesOfActors } from './i18n/language'
+import { t } from './i18n/translate'
 import { logger } from './logger'
 import { insertNotificationsWithEvents } from './notifications'
 import {
@@ -303,17 +306,21 @@ function isTerminalBetStatus(status: string): boolean {
 	return (TERMINAL_BET_STATUSES as readonly string[]).includes(status)
 }
 
-function betTerminalNotificationContent(bet: typeof objects.$inferSelect): {
+function betTerminalNotificationContent(
+	bet: typeof objects.$inferSelect,
+	language: UiLanguage = 'en',
+): {
 	type: 'good_news' | 'alert'
 	title: string
 } {
+	const title = bet.title
 	switch (bet.status) {
 		case 'succeeded':
-			return { type: 'good_news', title: `Bet succeeded: ${bet.title}` }
+			return { type: 'good_news', title: t(language, 'notify.betSucceeded', { title }) }
 		case 'paused':
-			return { type: 'alert', title: `Bet paused: ${bet.title}` }
+			return { type: 'alert', title: t(language, 'notify.betPaused', { title }) }
 		default:
-			return { type: 'alert', title: `Bet failed: ${bet.title}` }
+			return { type: 'alert', title: t(language, 'notify.betFailed', { title }) }
 	}
 }
 
@@ -343,7 +350,11 @@ async function fanOutBetTerminalNotifications(
 		return
 	}
 
-	const { type, title } = betTerminalNotificationContent(bet)
+	const { type } = betTerminalNotificationContent(bet)
+	const languages = await languagesOfActors(
+		tx as unknown as Database,
+		subs.map((s) => s.actorId),
+	)
 
 	const created = await insertNotificationsWithEvents(tx, {
 		workspaceId,
@@ -351,7 +362,7 @@ async function fanOutBetTerminalNotifications(
 		rows: subs.map((s) => ({
 			workspaceId,
 			type,
-			title,
+			title: betTerminalNotificationContent(bet, languages.get(s.actorId) ?? 'en').title,
 			content: null,
 			sourceActorId: actorId,
 			targetActorId: s.actorId,

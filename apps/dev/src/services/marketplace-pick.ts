@@ -28,8 +28,11 @@ export interface CatalogFlow {
 
 export interface MarketplacePick {
 	flow: CatalogFlow
-	/** The "Why you see this" sentence, without the prefix. */
+	/** The "Why you see this" sentence in English, without the prefix. */
 	why: string
+	/** The flow already installed in the same category, and the category: the facts behind why. */
+	have: string
+	useCase: string
 }
 
 function category(useCase: string | null): string | null {
@@ -61,9 +64,12 @@ export function choosePick(input: {
 		const cat = category(flow.useCase)
 		const have = cat ? byCategory.get(cat) : undefined
 		if (!cat || !have) continue
+		const useCase = flow.useCase?.trim() ?? ''
 		return {
 			flow,
-			why: `you already use ${have.name}, and this is another flow for ${flow.useCase?.trim()}.`,
+			why: `you already use ${have.name}, and this is another flow for ${useCase}.`,
+			have: have.name,
+			useCase,
 		}
 	}
 	return null

@@ -7,10 +7,12 @@ import {
 	supportRelayPairs,
 	workspaceMembers,
 } from '@maskin/db/schema'
-import type { MessageMetadata } from '@maskin/shared'
+import type { MessageMetadata, UiLanguage } from '@maskin/shared'
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { recordEvent } from '../lib/events/record-event'
+import { languagesOfActors } from '../lib/i18n/language'
+import { t as text } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { type Notification, insertNotificationsWithEvents } from '../lib/notifications'
 import { isNotSupportRelayActor } from '../lib/support-relay-marker'
@@ -176,7 +178,8 @@ type ChatNotificationArgs = {
 	messageId: number
 	targets: string[]
 	type: 'needs_input' | 'good_news'
-	title: string
+	/** The title, or a function that writes it in the language of the person it goes to. */
+	title: string | ((language: UiLanguage) => string)
 	content: string
 	extraMetadata: Record<string, unknown>
 	status: 'pending' | 'seen'
@@ -216,6 +219,10 @@ async function createChatNotifications(
 		const targets = args.targets.filter((t) => !already.has(t))
 		const author = await actorProfile(tx as unknown as Db, args.authorId)
 		const fromHuman = author?.type === 'human'
+		const languages =
+			typeof args.title === 'function'
+				? await languagesOfActors(tx as unknown as Database, targets)
+				: new Map<string, UiLanguage>()
 
 		return insertNotificationsWithEvents(tx, {
 			workspaceId: args.workspaceId,
@@ -223,7 +230,10 @@ async function createChatNotifications(
 			rows: targets.map((targetActorId) => ({
 				workspaceId: args.workspaceId,
 				type: args.type,
-				title: args.title,
+				title:
+					typeof args.title === 'function'
+						? args.title(languages.get(targetActorId) ?? 'en')
+						: args.title,
 				content: args.content,
 				sourceActorId: args.authorId,
 				targetActorId,
@@ -274,7 +284,10 @@ export async function notifyAgentQuestion(
 			targets: args.targets.filter((t) => t !== args.agentId),
 			type: 'needs_input',
 			status: 'pending',
-			title: `${agent?.name ?? 'An agent'} has a question`,
+			title: (language) =>
+				text(language, 'notify.agentQuestion', {
+					name: agent?.name ?? text(language, 'notify.anAgent'),
+				}),
 			content: previewText(args.firstQuestion),
 			objectId: args.objectId,
 			sessionId: args.sessionId,
@@ -519,7 +532,10 @@ export async function notifyChatMention(
 			targets: people.map((p) => p.id),
 			type: 'good_news',
 			status: 'seen',
-			title: `${author?.name ?? 'Someone'} mentioned you`,
+			title: (language) =>
+				text(language, 'notify.mentioned', {
+					name: author?.name ?? text(language, 'notify.someone'),
+				}),
 			content: previewText(msg.content),
 			sessionId: msg.sessionId,
 			threadRootId: msg.threadRootId,

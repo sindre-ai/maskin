@@ -28,7 +28,9 @@
  * ledger is empty and a rate limit resets, which errs towards delivering, never towards
  * dropping a needs_you.
  */
-import { FOR_YOU_KIND, type PushCategory } from '@maskin/shared'
+import { FOR_YOU_KIND, type PushCategory, type UiLanguage } from '@maskin/shared'
+import { formatDeadline as formatDeadlineIn } from '../lib/i18n/format'
+import { t } from '../lib/i18n/translate'
 import type { PushInterruption } from './push-types'
 
 export type { PushCategory }
@@ -173,25 +175,12 @@ export function dueAtOf(metadata: Record<string, unknown>): Date | null {
 }
 
 /** "Mon 26 Oct 08:00 UTC", in the person's timezone (UTC when none or invalid). */
-export function formatDeadline(at: Date, timezone: string | null): string {
-	const fmt = (tz: string) =>
-		new Intl.DateTimeFormat('en-GB', {
-			timeZone: tz,
-			weekday: 'short',
-			day: 'numeric',
-			month: 'short',
-			hour: '2-digit',
-			minute: '2-digit',
-			hourCycle: 'h23',
-			timeZoneName: 'short',
-		})
-			.format(at)
-			.replace(',', '')
-	try {
-		return fmt(timezone ?? 'UTC')
-	} catch {
-		return fmt('UTC')
-	}
+export function formatDeadline(
+	at: Date,
+	timezone: string | null,
+	language: UiLanguage = 'en',
+): string {
+	return formatDeadlineIn(language, at, timezone)
 }
 
 /** Puts the deadline at the front of a push body: "Before Mon 26 Oct 08:00 UTC · <body>". */
@@ -200,8 +189,11 @@ export function withDeadline(
 	due: Date,
 	now: Date,
 	timezone: string | null,
+	language: UiLanguage = 'en',
 ): string {
-	const lead = `${due.getTime() < now.getTime() ? 'Overdue since' : 'Before'} ${formatDeadline(due, timezone)}`
+	const lead = t(language, due.getTime() < now.getTime() ? 'push.overdue' : 'push.before', {
+		when: formatDeadline(due, timezone, language),
+	})
 	return body ? `${lead} · ${body}` : lead
 }
 
