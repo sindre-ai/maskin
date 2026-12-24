@@ -61,6 +61,7 @@ let lineNo = 0
 let rows = 0
 let seals = 0
 let sawHeader = false
+let headerSealCount
 let lastRowId = 0
 let lastSeal = null
 let startsMidChain = false
@@ -83,6 +84,7 @@ for await (const line of reader) {
 		if (sawHeader) fail(`line ${lineNo}: a second header`)
 		if (item.version !== 1) fail(`line ${lineNo}: unknown format version ${item.version}`)
 		sawHeader = true
+		headerSealCount = item.seal_count
 	} else if (item.t === 'event') {
 		if (!sawHeader) fail(`line ${lineNo}: a row before the header`)
 		if (rowHashOf(item) !== item.h)
@@ -123,6 +125,9 @@ for await (const line of reader) {
 	}
 }
 if (!sawHeader) fail('no header: this is not a history export')
+if (headerSealCount !== undefined && seals !== headerSealCount) {
+	fail(`the header says ${headerSealCount} seals but the file has ${seals}: it was cut short`)
+}
 if (expectedLastSeal !== undefined && lastSeal !== expectedLastSeal) {
 	fail(
 		lastSeal === null

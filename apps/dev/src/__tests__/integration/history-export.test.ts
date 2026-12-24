@@ -175,6 +175,12 @@ describe('history seals and export', () => {
 		const removed = [...lines]
 		removed.splice(victim, 1)
 		expect((await check(`${removed.join('\n')}\n`)).code).toBe(1)
+
+		// A file cut short after the first seal is not called valid.
+		const sealLines = lines.flatMap((l, i) => (JSON.parse(l).t === 'seal' ? [i] : []))
+		const cut = await check(`${lines.slice(0, (sealLines[0] as number) + 1).join('\n')}\n`)
+		expect(cut.code).toBe(1)
+		expect(cut.out).toMatch(/cut short/)
 	})
 
 	it('writes each export to history, and lists rows not sealed yet after the last seal', async () => {
@@ -226,6 +232,27 @@ describe('history seals and export', () => {
 		const [seal] = await sql<{ row_count: number }[]>`
 			SELECT row_count FROM event_seals WHERE workspace_id = ${workspaceId}`
 		expect(seal?.row_count).toBe(got.length)
+	})
+
+	it('stores the oldest and newest created_at of a seal, not those of its first and last row', async () => {
+		// created_at is the start of the writing transaction, so it can run against id order.
+		const at = (iso: string) => new Date(iso)
+		for (const iso of ['2020-01-01T00:00:01Z', '2019-12-31T23:59:58Z', '2020-01-01T00:00:03Z']) {
+			await db.insert(events).values({
+				workspaceId,
+				actorId: getTestActorId(),
+				action: 'created',
+				entityType: 'workspace',
+				entityId: workspaceId,
+				createdAt: at(iso),
+			})
+		}
+		expect(await new EventSealJob(db, later).sealWorkspace(workspaceId)).toBe('sealed')
+		const [seal] = await sql<{ first: Date; last: Date }[]>`
+			SELECT first_created_at AS first, last_created_at AS last FROM event_seals
+			WHERE workspace_id = ${workspaceId}`
+		expect(seal?.first.toISOString()).toBe('2019-12-31T23:59:58.000Z')
+		expect(seal?.last.getTime()).toBeGreaterThan(at('2020-01-01T00:00:03Z').getTime())
 	})
 
 	it('refuses everyone but owners and admins, and bad dates', async () => {

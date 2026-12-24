@@ -111,6 +111,10 @@ export class EventSealJob {
 			const hashes: string[] = []
 			let first: HistoryRow | undefined
 			let lastRow: HistoryRow | undefined
+			// Oldest and newest created_at in the range. created_at is the start of the writing
+			// transaction, so it is not always in id order; the export's date filter needs the true span.
+			let oldestAt: string | undefined
+			let newestAt: string | undefined
 			let cursor = afterId
 			let done = false
 			while (!done && hashes.length < MAX_SEAL_ROWS) {
@@ -127,11 +131,13 @@ export class EventSealJob {
 					}
 					first ??= row
 					lastRow = row
+					if (oldestAt === undefined || row.created_at < oldestAt) oldestAt = row.created_at
+					if (newestAt === undefined || row.created_at > newestAt) newestAt = row.created_at
 					hashes.push(rowHash(row))
 				}
 				cursor = (page[page.length - 1] as HistoryRow).id
 			}
-			if (!first || !lastRow) return 'nothing_to_seal'
+			if (!first || !lastRow || !oldestAt || !newestAt) return 'nothing_to_seal'
 
 			// The first seal of a workspace starts at its first row; each later one starts right after
 			// the one before, so no id between two seals is left out.
@@ -140,7 +146,7 @@ export class EventSealJob {
 				INSERT INTO event_seals (workspace_id, from_event_id, to_event_id, row_count,
 					first_created_at, last_created_at, prev_seal_hash, seal_hash)
 				VALUES (${workspaceId}::uuid, ${fromId}, ${lastRow.id}, ${hashes.length},
-					${first.created_at}::timestamptz, ${lastRow.created_at}::timestamptz,
+					${oldestAt}::timestamptz, ${newestAt}::timestamptz,
 					${prevHash}, ${sealHash(prevHash, hashes)})
 				ON CONFLICT (workspace_id, from_event_id) DO NOTHING
 				RETURNING id
