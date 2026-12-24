@@ -8,9 +8,8 @@ import { type ApiErrorResponse, createApiError } from './errors'
 /**
  * The lock: a person switches it on for an item and from then on an agent cannot change it
  * (bet "Lock items against agent changes", spec section 0). One guard decides every case, and one
- * small adapter per kind of item tells it how to read the item. Agents and triggers are the first
- * two kinds; items and flows share one adapter (a flow is an object of type loop), skills register
- * theirs later and reuse the guard.
+ * small adapter per kind of item tells it how to read the item. Agents, triggers and skills have an
+ * adapter; items and flows share one adapter (a flow is an object of type loop).
  *
  * The flag lives at metadata.edit_locked. It is not called locked or is_locked: installed_loops
  * already has an is_locked column that means "managed by the marketplace".
@@ -21,7 +20,7 @@ import { type ApiErrorResponse, createApiError } from './errors'
 
 export const EDIT_LOCK_KEY = 'edit_locked'
 
-export type LockKind = 'agent' | 'trigger' | 'object'
+export type LockKind = 'agent' | 'trigger' | 'object' | 'skill'
 
 /** What a caller is trying to do to the item. */
 export type EditOperation =
@@ -37,6 +36,7 @@ export type EditOperation =
 	| 'skill_file_delete'
 	| 'skill_attach'
 	| 'skill_detach'
+	| 'skill_upload'
 
 /** The row the guard reads, whatever table it came from. */
 export interface LockedEntity {
@@ -110,6 +110,19 @@ export const objectLockAdapter: EditLockAdapter = {
 	touchedFields: definedKeys,
 }
 
+export const skillLockAdapter: EditLockAdapter = {
+	kind: 'skill',
+	async load(db, id) {
+		const [row] = await db
+			.select({ workspaceId: workspaceSkills.workspaceId, metadata: workspaceSkills.metadata })
+			.from(workspaceSkills)
+			.where(eq(workspaceSkills.id, id))
+			.limit(1)
+		return row ? { workspaceId: row.workspaceId, metadata: row.metadata } : null
+	},
+	touchedFields: definedKeys,
+}
+
 /**
  * The update body of an object as the guard reads it: the body as sent, plus the lock switch lifted
  * out of metadata to the top level where the guard looks for it.
@@ -126,6 +139,7 @@ const ADAPTERS: Record<LockKind, EditLockAdapter> = {
 	agent: agentLockAdapter,
 	trigger: triggerLockAdapter,
 	object: objectLockAdapter,
+	skill: skillLockAdapter,
 }
 
 /** True when a person has switched the lock on. Anything but a literal true reads as unlocked. */
@@ -164,7 +178,12 @@ export type GuardOutcome =
 			propose?: boolean
 	  }
 
-const KIND_LABEL: Record<LockKind, string> = { agent: 'agent', trigger: 'trigger', object: 'item' }
+const KIND_LABEL: Record<LockKind, string> = {
+	agent: 'agent',
+	trigger: 'trigger',
+	object: 'item',
+	skill: 'skill',
+}
 
 function lockedRefusal(kind: LockKind) {
 	return {

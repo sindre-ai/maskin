@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto'
 import type { Database, Transaction } from '@maskin/db'
-import { actors, objects, pendingItemChanges, triggers } from '@maskin/db/schema'
+import {
+	actors,
+	objects,
+	pendingItemChanges,
+	triggers,
+	workspaceSkills,
+} from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from './actor-llm-config-redaction'
 import { maskActorTools, restoreMaskedToolValues } from './actor-tools-redaction'
@@ -13,8 +19,8 @@ import { canonicalJson } from './youtube/hash'
 /**
  * Pending changes: what an agent asked for on a locked item, kept until a person approves it
  * (bet "Lock items against agent changes", spec sections 0.3 to 0.5). One table for every kind of
- * item, one hash, one set of rules. Agents and triggers were the first two kinds, items and flows
- * (objects of every type) the third. Each kind gives a
+ * item, one hash, one set of rules. Agents, triggers and skills were the first kinds, items and flows
+ * (objects of every type) the next. Each kind gives a
  * small reader for the stored values of the fields a change would touch; the routes that own the
  * write give the apply function.
  *
@@ -166,6 +172,17 @@ export async function readCurrentValues(
 			starter_prompts: meta.starter_prompts ?? null,
 			initials: meta.initials ?? null,
 		}
+		for (const f of fields) out[f] = known[f] ?? null
+		return out
+	}
+	if (kind === 'skill') {
+		const [row] = await db
+			.select({ name: workspaceSkills.name, content: workspaceSkills.content })
+			.from(workspaceSkills)
+			.where(eq(workspaceSkills.id, id))
+			.limit(1)
+		if (!row) return null
+		const known: Record<string, unknown> = { name: row.name, content: row.content }
 		for (const f of fields) out[f] = known[f] ?? null
 		return out
 	}
@@ -373,7 +390,7 @@ export async function proposeChange(
 /** The entity type the events table uses for each kind of item. An object's is its own type. */
 export function eventEntityType(kind: LockKind, objectType?: string | null): string {
 	if (kind === 'object') return objectType ?? 'object'
-	return kind === 'agent' ? 'actor' : 'trigger'
+	return kind === 'agent' ? 'actor' : kind
 }
 
 /** The type (task, bet, loop ...) of an object, or null when it is gone. */

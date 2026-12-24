@@ -11,17 +11,20 @@ import {
 	updateWorkspaceSkillSchema,
 } from '@maskin/shared'
 import AdmZip from 'adm-zip'
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { trackLockSet } from '../lib/analytics/edit-lock-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import {
 	buildCreatedAtCursorConditions,
 	msCreatedAt,
 	useKeysetSeek,
 } from '../lib/cursor-pagination'
+import { guardEdit, isEditLocked } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { errorSchema } from '../lib/openapi-schemas'
+import { type ApplyResult, proposeChange, voidPendingIfStale } from '../lib/pending-item-changes'
 import { type ResolveMatch, resolveByIdOrName } from '../lib/resolve-by-id-or-name'
 import { serialize, serializeArray } from '../lib/serialize'
 import {
@@ -37,6 +40,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType: string
 		agentStorage: AgentStorageManager
 	}
 }
@@ -124,6 +128,9 @@ const workspaceSkillListItemSchema = z.object({
 	isValid: z.boolean(),
 	isFolder: z.boolean(),
 	fileCount: z.number().int().nonnegative().nullable(),
+	// True while a person has Lock on: an agent's change waits for a person to approve it. Left out
+	// of a response to a create or upload, which are always unlocked.
+	edit_locked: z.boolean().optional(),
 	createdBy: z.string().uuid().nullable(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
@@ -233,6 +240,7 @@ app.openapi(listWorkspaceSkillsRoute, (async (c) => {
 			isValid: workspaceSkills.isValid,
 			isFolder: workspaceSkills.isFolder,
 			fileCount: workspaceSkills.fileCount,
+			metadata: workspaceSkills.metadata,
 			createdBy: workspaceSkills.createdBy,
 			createdAt: workspaceSkills.createdAt,
 			updatedAt: workspaceSkills.updatedAt,
@@ -286,7 +294,11 @@ app.openapi(listWorkspaceSkillsRoute, (async (c) => {
 
 	return c.json(
 		serializeArray(
-			rows.map((r) => ({ ...r, agentIds: agentIdsBySkill.get(r.id) ?? [] })),
+			rows.map(({ metadata, ...r }) => ({
+				...r,
+				edit_locked: isEditLocked(metadata),
+				agentIds: agentIdsBySkill.get(r.id) ?? [],
+			})),
 		) as z.infer<typeof workspaceSkillListEntrySchema>[],
 		200,
 	)
@@ -340,7 +352,12 @@ app.openapi(getWorkspaceSkillRoute, (async (c) => {
 	}
 	const skill = resolved.row
 
-	return c.json(serialize(skill) as z.infer<typeof workspaceSkillDetailSchema>, 200)
+	return c.json(
+		{ ...serialize(skill), edit_locked: isEditLocked(skill.metadata) } as z.infer<
+			typeof workspaceSkillDetailSchema
+		>,
+		200,
+	)
 }) as RouteHandler<typeof getWorkspaceSkillRoute, Env>)
 
 // POST /:workspaceId/skills — Create a new workspace skill
@@ -652,6 +669,16 @@ app.openapi(uploadWorkspaceSkillRoute, (async (c) => {
 			return c.json(createApiError('NOT_FOUND', 'Workspace skill to replace not found'), 404)
 		}
 		replaceRow = row
+
+		// A locked skill cannot be replaced by an agent: refused outright, nothing is stored.
+		const lock = await guardEdit(db, {
+			kind: 'skill',
+			id: row.id,
+			caller: { actorId: callerActorId, actorType: c.get('actorType'), workspaceId },
+			operation: 'skill_upload',
+			entity: { workspaceId, metadata: row.metadata },
+		})
+		if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 	}
 
 	// --- Resolve content + structural validity, depending on upload shape ---
@@ -1149,31 +1176,65 @@ const updateWorkspaceSkillRoute = createRoute({
 	},
 })
 
-app.openapi(updateWorkspaceSkillRoute, (async (c) => {
-	const db = c.get('db')
-	const callerActorId = c.get('actorId')
-	const storage = c.get('agentStorage')
-	const { workspaceId, name: ref } = c.req.valid('param')
-	const body = c.req.valid('json')
+export interface SkillUpdateContext {
+	actorId: string
+	/** From the auth middleware. Only 'human' is a person. */
+	actorType: string | undefined
+	storage: AgentStorageManager
+	workspaceId: string
+	/** Skill id or name, as in the path. */
+	ref: string
+	body: z.infer<typeof updateWorkspaceSkillSchema>
+	/** True when a person's approval is applying a stored proposal: it must not void itself. */
+	approval?: boolean
+}
+
+/**
+ * The whole of PUT /:workspaceId/skills/:name, authorisation included, as a function. The route
+ * calls it for the caller; an approval calls it for the approver with the stored proposal as the
+ * body, so the approver passes the same checks as a person editing the skill by hand.
+ */
+export async function applySkillUpdate(
+	db: Database,
+	ctx: SkillUpdateContext,
+): Promise<ApplyResult> {
+	const { actorId: callerActorId, storage, workspaceId, ref, body } = ctx
+	const reply = (payload: unknown, status = 200): ApplyResult => ({ status, body: payload })
 
 	const member = await requireWorkspaceMember(db, workspaceId, callerActorId)
 	if (!member) {
-		return c.json(createApiError('FORBIDDEN', 'Not a member of this workspace'), 403)
+		return reply(createApiError('FORBIDDEN', 'Not a member of this workspace'), 403)
 	}
 	assertWorkspaceWriterRole(member.role)
 
 	const resolved = await resolveSkill(db, workspaceId, ref)
 	if (resolved.kind === 'none') {
-		return c.json(skillNotFoundError(ref), 404)
+		return reply(skillNotFoundError(ref), 404)
 	}
 	if (resolved.kind === 'ambiguous') {
-		return c.json(skillAmbiguousError(ref, resolved.matches), 409)
+		return reply(skillAmbiguousError(ref, resolved.matches), 409)
 	}
 	const existing = resolved.row
 
+	// The lock. An agent that would change the lock is refused, on a locked or an unlocked skill.
+	// Any other change by an agent to a locked skill is kept as a pending change a person can
+	// approve, once the request is known to be valid (so a bad request is a 400, never a card).
+	const guard = await guardEdit(db, {
+		kind: 'skill',
+		id: existing.id,
+		caller: { actorId: callerActorId, actorType: ctx.actorType, workspaceId },
+		operation: 'update',
+		payload: body,
+		entity: { workspaceId, metadata: existing.metadata },
+		deferProposal: true,
+	})
+	if (guard.refusal) return reply(guard.refusal.body, guard.refusal.status)
+
+	// A body of only the Lock switch changes no text. It keeps the stored content and name.
+	const newContent = body.content ?? existing.content
 	let parsed: ReturnType<typeof parseSkillMd> | null = null
 	try {
-		parsed = parseSkillMd(body.content)
+		parsed = parseSkillMd(newContent)
 	} catch {
 		parsed = null
 	}
@@ -1197,7 +1258,7 @@ app.openapi(updateWorkspaceSkillRoute, (async (c) => {
 				frontmatter: parsed.frontmatter,
 				content: parsed.content,
 			})
-		: body.content
+		: newContent
 
 	// `finalName` is always a schema-valid name: either Zod-validated `body.name`
 	// or the existing row's name (validated when the row was last written).
@@ -1207,6 +1268,23 @@ app.openapi(updateWorkspaceSkillRoute, (async (c) => {
 
 	const sizeBytes = Buffer.byteLength(finalContent, 'utf-8')
 	const now = new Date()
+
+	// A locked skill and an agent caller: everything above passed, so keep the change as a pending
+	// change a person can approve instead of writing it.
+	if (guard.propose) {
+		const refusal = await proposeChange(db, {
+			kind: 'skill',
+			id: existing.id,
+			workspaceId,
+			proposedBy: callerActorId,
+			operation: 'update',
+			payload: body,
+		})
+		return reply(refusal.body, refusal.status)
+	}
+
+	// Only the Lock switch sent: no text changes, so storage is not touched.
+	const lockOnly = body.content === undefined && body.name === undefined
 
 	// Atomic DB + S3 update. Inside a tx: re-SELECT FOR UPDATE serializes
 	// concurrent updaters on this row, then UPDATE runs, then S3 put runs.
@@ -1230,11 +1308,18 @@ app.openapi(updateWorkspaceSkillRoute, (async (c) => {
 			const rows = await tx
 				.update(workspaceSkills)
 				.set({
-					name: finalName,
-					content: finalContent,
-					description,
-					sizeBytes,
-					isValid,
+					...(lockOnly
+						? {}
+						: {
+								name: finalName,
+								content: finalContent,
+								description,
+								sizeBytes,
+								isValid,
+							}),
+					...(body.edit_locked !== undefined && {
+						metadata: sql`coalesce(${workspaceSkills.metadata}, '{}'::jsonb) || jsonb_build_object('edit_locked'::text, ${JSON.stringify(body.edit_locked)}::jsonb)`,
+					}),
 					updatedAt: now,
 				})
 				.where(eq(workspaceSkills.id, existing.id))
@@ -1242,12 +1327,12 @@ app.openapi(updateWorkspaceSkillRoute, (async (c) => {
 			const row = rows[0]
 			if (!row) return undefined
 
-			await storage.putWorkspaceSkill(workspaceId, existing.id, finalContent)
+			if (!lockOnly) await storage.putWorkspaceSkill(workspaceId, existing.id, finalContent)
 			return row
 		})
 	} catch (err) {
 		if (isUniqueViolation(err, 'workspace_skills_ws_name_uniq')) {
-			return c.json(
+			return reply(
 				createApiError('CONFLICT', 'A skill with this name already exists in this workspace'),
 				409,
 			)
@@ -1258,7 +1343,31 @@ app.openapi(updateWorkspaceSkillRoute, (async (c) => {
 	if (!updated) {
 		// Row vanished between outer SELECT and the row lock (concurrent delete).
 		// No S3 rollback needed — the put never ran (we returned before it).
-		return c.json(createApiError('NOT_FOUND', 'Workspace skill not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Workspace skill not found'), 404)
+	}
+
+	// A person's own write that makes a waiting proposal stale (the lock turned off, or a field it
+	// changes edited) voids it. The write an approval makes is not that.
+	if (!ctx.approval) {
+		await voidPendingIfStale(db, {
+			kind: 'skill',
+			id: existing.id,
+			actorId: callerActorId,
+			writtenFields: [
+				...(body.content !== undefined ? ['content'] : []),
+				...(body.name !== undefined ? ['name'] : []),
+			],
+			lockTurnedOff: guard.lockChangedTo === false,
+		})
+	}
+	if (guard.lockChangedTo !== null) {
+		void trackLockSet({
+			workspaceId,
+			actorId: callerActorId,
+			kind: 'skill',
+			entityId: existing.id,
+			locked: guard.lockChangedTo,
+		})
 	}
 
 	try {
@@ -1283,7 +1392,20 @@ app.openapi(updateWorkspaceSkillRoute, (async (c) => {
 		})
 	}
 
-	return c.json(serialize(updated) as z.infer<typeof workspaceSkillDetailSchema>, 200)
+	return reply({ ...serialize(updated), edit_locked: isEditLocked(updated.metadata) })
+}
+
+app.openapi(updateWorkspaceSkillRoute, (async (c) => {
+	const { workspaceId, name: ref } = c.req.valid('param')
+	const result = await applySkillUpdate(c.get('db'), {
+		actorId: c.get('actorId'),
+		actorType: c.get('actorType'),
+		storage: c.get('agentStorage'),
+		workspaceId,
+		ref,
+		body: c.req.valid('json'),
+	})
+	return c.json(result.body as never, result.status as never)
 }) as RouteHandler<typeof updateWorkspaceSkillRoute, Env>)
 
 // DELETE /:workspaceId/skills/:name — Delete a workspace skill
@@ -1335,6 +1457,16 @@ app.openapi(deleteWorkspaceSkillRoute, (async (c) => {
 		return c.json(skillAmbiguousError(ref, resolved.matches), 409)
 	}
 	const existing = resolved.row
+
+	// A locked skill cannot be deleted by an agent: refused outright, nothing is stored.
+	const lock = await guardEdit(db, {
+		kind: 'skill',
+		id: existing.id,
+		caller: { actorId: callerActorId, actorType: c.get('actorType'), workspaceId },
+		operation: 'delete',
+		entity: { workspaceId, metadata: existing.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 
 	// Capture the agent attachments that cascade-delete with the skill, so a restore can
 	// re-attach them, then copy the row to the trash and delete. The stored bytes are kept:

@@ -63,6 +63,14 @@ describe('createWorkspaceSkillSchema', () => {
 })
 
 describe('updateWorkspaceSkillSchema', () => {
+	it('accepts the Lock switch alone', () => {
+		expect(updateWorkspaceSkillSchema.parse({ edit_locked: true }).edit_locked).toBe(true)
+	})
+
+	it('rejects a body with neither content nor the Lock switch', () => {
+		expect(() => updateWorkspaceSkillSchema.parse({ name: 'deploy' })).toThrow()
+	})
+
 	it('accepts non-empty content', () => {
 		expect(updateWorkspaceSkillSchema.parse({ content: 'new body' }).content).toBe('new body')
 	})
