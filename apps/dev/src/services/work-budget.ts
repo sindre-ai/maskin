@@ -218,7 +218,7 @@ async function readAnswerToBudgetCard(
 		)
 		.limit(1)
 	const answer = card ? readBudgetAnswer(data.content, card.data) : null
-	return card && answer ? { answer, cardCreatedAt: card.createdAt } : null
+	return card && answer ? { answer, cardCreatedAt: card.createdAt ?? new Date(0) } : null
 }
 
 async function readWindowStart(
