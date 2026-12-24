@@ -901,6 +901,29 @@ export const credentialChainSnapshots = pgTable(
 )
 export type NewIntegration = typeof integrations.$inferInsert
 
+// ── Event seals ────────────────────────────────────────────────────────────
+// A hash over a range of one workspace's history, chained to the previous seal, so an exported
+// history file can be checked offline. Append-only by trigger. See
+// drizzle/0209_event_seals.sql and lib/history-seals.ts.
+export const eventSeals = pgTable(
+	'event_seals',
+	{
+		id: bigserial('id', { mode: 'number' }).primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		fromEventId: bigint('from_event_id', { mode: 'number' }).notNull(),
+		toEventId: bigint('to_event_id', { mode: 'number' }).notNull(),
+		rowCount: integer('row_count').notNull(),
+		firstCreatedAt: timestamp('first_created_at', { withTimezone: true }).notNull(),
+		lastCreatedAt: timestamp('last_created_at', { withTimezone: true }).notNull(),
+		prevSealHash: text('prev_seal_hash').notNull().default(''),
+		sealHash: text('seal_hash').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [unique('event_seals_workspace_from_unique').on(t.workspaceId, t.fromEventId)],
+)
+
 // ── Workspace usage snapshot claims ────────────────────────────────────────
 // One row per workspace per UTC day: the claim that lets only one server send that day's usage
 // snapshot to PostHog. Monitoring, not audit, so it is a plain table (history is append-only).
