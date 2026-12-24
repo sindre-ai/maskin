@@ -28,6 +28,13 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates the Export history button in Settings (bet [Tamper-proof audit log](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/25ceaa56-d169-4747-ae9c-d537d247bfb7)).
+	 * Actor-scoped, frontend only: the settings page reads it once. Off means Settings looks as it
+	 * does today. The route behind it (GET /api/events/export) is additive and read-only, and only
+	 * owners and admins can call it. Retire once the button is on for everyone.
+	 */
+	HISTORY_EXPORT: 'history-export',
+	/**
 	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
 	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
 	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and
