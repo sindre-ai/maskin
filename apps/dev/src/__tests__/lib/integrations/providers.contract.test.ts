@@ -103,6 +103,14 @@ vi.mock('../../../lib/crypto', () => ({
 	decrypt: vi.fn().mockReturnValue('decrypted'),
 }))
 
+// The launch also reads the workspace's capability grants for the agent's grants block, with a
+// query of its own that would take a queued select result. Covered against real Postgres in
+// integration/grants-line-table.test.ts.
+vi.mock('@mandat/api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@mandat/api')>()),
+	loadCapabilityGrants: vi.fn(async () => []),
+}))
+
 // NOTE — deliberately NOT mocking `../../../lib/integrations/registry`.
 // This is a contract test over the real registered providers; stubbing the
 // registry would let a provider be added without new coverage, which is the
