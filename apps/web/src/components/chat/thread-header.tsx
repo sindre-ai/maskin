@@ -457,7 +457,7 @@ export function ThreadHeader({
 								<span
 									aria-hidden
 									data-testid="threads-unread-count"
-									className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] leading-none font-bold text-brand-foreground ring-2 ring-background"
+									className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] leading-none font-bold tabular-nums text-brand-foreground ring-2 ring-background"
 								>
 									{unreadThreadCount > 9 ? '9+' : unreadThreadCount}
 								</span>

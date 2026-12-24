@@ -4,7 +4,7 @@ import { useMarkThreadRead, useReplyThreads } from '@/hooks/use-conversation'
 import { trackEvent } from '@/lib/analytics'
 import { cn } from '@/lib/cn'
 import { nextUnreadThread, unreadThreadsOldestFirst } from '@/lib/message-threads'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, MessageSquare } from 'lucide-react'
 import { useRef } from 'react'
 
 /** How long the ring on a chip stays before it fades (the fade itself is the chip's own 1s). */
@@ -114,6 +114,7 @@ export function NewRepliesStrip({
 			data-testid="new-replies-strip"
 			className="mx-[var(--chat-gut)] mb-2 flex items-center gap-2 rounded-lg bg-brand-subtle px-3 py-1.5 text-[13px] text-brand-subtle-foreground"
 		>
+			<MessageSquare size={14} aria-hidden className="shrink-0" />
 			<span className="hidden shrink-0 items-center sm:flex">
 				{who.map((p, index) => (
 					<ActorAvatar
@@ -130,7 +131,7 @@ export function NewRepliesStrip({
 				type="button"
 				variant="ghost"
 				size="sm"
-				className="h-7 shrink-0 gap-1 px-2 text-[13px] font-semibold text-brand-subtle-foreground hover:bg-brand/10 hover:text-brand-subtle-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
+				className="h-6 shrink-0 gap-1 px-2 text-[11.5px] font-semibold text-brand-subtle-foreground hover:bg-brand/10 hover:text-brand-subtle-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
 				aria-label="Next thread with new replies"
 				onClick={goNext}
 			>
@@ -141,7 +142,7 @@ export function NewRepliesStrip({
 				type="button"
 				variant="ghost"
 				size="sm"
-				className="h-7 shrink-0 gap-1 px-2 text-[13px] font-semibold text-brand-subtle-foreground hover:bg-brand/10 hover:text-brand-subtle-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
+				className="h-6 shrink-0 gap-1 px-2 text-[11.5px] font-medium text-brand-subtle-foreground hover:bg-brand/10 hover:text-brand-subtle-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
 				aria-label="Mark all read"
 				onClick={markAll}
 			>

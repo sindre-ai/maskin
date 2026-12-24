@@ -87,14 +87,14 @@ function message(id: number, overrides: Partial<MessageResponse> = {}): MessageR
 const reply = (id: number, overrides: Partial<MessageResponse> = {}) =>
 	message(id, { threadRootId: 1, threadAlsoInChannel: false, ...overrides })
 
-const agentRoot = () =>
+const agentRoot = (unreadCount = 2) =>
 	message(1, {
 		content: 'the root',
 		thread: {
 			replyCount: 2,
 			lastReplyId: 3,
 			lastReplyAt: null,
-			unreadCount: 2,
+			unreadCount,
 			participants: [{ actorId: 'agent-1', actorName: 'Forge', actorType: 'agent' }],
 		},
 	})
@@ -173,7 +173,7 @@ describe('MessageThreadPane', () => {
 	})
 
 	it('shows the root and its replies oldest first under a reply count', async () => {
-		setup()
+		setup({ main: [agentRoot(0)] })
 		expect(await screen.findByText('the root')).toBeInTheDocument()
 		expect(await screen.findByText('message 2')).toBeInTheDocument()
 		expect(screen.getByText('2 replies')).toBeInTheDocument()
@@ -182,7 +182,7 @@ describe('MessageThreadPane', () => {
 	})
 
 	it('hides a reply meant for the agent only, and leaves it out of the reply count', async () => {
-		const root = agentRoot()
+		const root = agentRoot(0)
 		setup({
 			main: [{ ...root, thread: root.thread ? { ...root.thread, replyCount: 1 } : root.thread }],
 			replies: [
@@ -319,8 +319,14 @@ describe('MessageThreadPane', () => {
 		expect(onClose).toHaveBeenCalled()
 	})
 
+	it('replaces the count with "n new replies" when every reply is new', async () => {
+		setup()
+		expect(await screen.findByText('2 new replies')).toBeInTheDocument()
+		expect(screen.queryByText('2 replies')).not.toBeInTheDocument()
+	})
+
 	it('labels the divider with the thread total, not the replies loaded so far', async () => {
-		const root = agentRoot()
+		const root = agentRoot(0)
 		setup({
 			main: [
 				{
