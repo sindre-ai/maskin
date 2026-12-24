@@ -85,6 +85,7 @@ import { logger } from '../lib/logger'
 import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
+import { scheduleObjectEmbedding } from '../lib/object-embeddings'
 import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
@@ -896,6 +897,10 @@ app.openapi(createObjectRoute, async (c) => {
 		entityId: created.id,
 		source: 'author',
 	})
+
+	// Meaning copy for search by meaning. Not awaited: never blocks or fails the save, and does
+	// nothing unless meaning copies are switched on.
+	scheduleObjectEmbedding(db, created.id)
 
 	void trackObjectCreated({
 		workspaceId,
@@ -2427,6 +2432,16 @@ app.openapi(updateObjectRoute, async (c) => {
 	}
 	if (!updated) {
 		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
+	}
+
+	// Re-make the meaning copy when the text may have changed (only re-made if its hash did).
+	if (
+		body.title !== undefined ||
+		body.content !== undefined ||
+		body.append !== undefined ||
+		body.replace !== undefined
+	) {
+		scheduleObjectEmbedding(db, updated.id)
 	}
 
 	// Moved from a card in a chat: tell the agent behind the card, without posting a message
