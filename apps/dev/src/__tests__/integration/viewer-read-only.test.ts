@@ -158,6 +158,7 @@ describe('Viewer role is read-only', () => {
 			['POST', '/api/access/stop', {}],
 			['POST', '/api/access/resume', {}],
 			['PUT', '/api/access/protections', { protection: 'outside_content', mode: 'on' }],
+			['POST', '/api/access/protections/turn-all-on', {}],
 		]
 		for (const [method, path, body] of calls) {
 			for (const key of [viewerKey, memberKey]) {

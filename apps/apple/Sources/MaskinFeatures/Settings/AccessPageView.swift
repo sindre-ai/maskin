@@ -162,6 +162,9 @@ struct AccessPageView: View {
 						? "Applies to sessions that start after you change it."
 						: "Only a person who is an admin or owner can change this.")
 			}
+			if !store.protections.isEmpty {
+				protectionsSection(store)
+			}
 			if let error = store.actionError {
 				Section { Text(error).foregroundStyle(.red) }
 			}
@@ -202,5 +205,54 @@ struct AccessPageView: View {
 		} message: { thing in
 			Text(thing.choices.map { "\($0.label): \($0.line)" }.joined(separator: "\n"))
 		}
+	}
+
+	private func protectionsSection(_ store: AccessPageStore) -> some View {
+		Section {
+			ForEach(store.protections) { item in
+				if let words = item.words {
+					Toggle(
+						isOn: Binding(
+							get: { item.isOn },
+							set: { on in Task { await store.setProtection(item, on: on) } })
+					) {
+						VStack(alignment: .leading, spacing: 2) {
+							Text(words.name)
+							Text(words.line).font(.footnote).foregroundStyle(.secondary)
+							Text(Self.status(item)).font(.footnote).foregroundStyle(.secondary)
+						}
+					}
+					.disabled(item.locked && item.isOn)
+					.accessibilityLabel("Switch \(words.name)")
+				}
+			}
+			Button("Turn all on") { Task { await store.turnAllProtectionsOn() } }
+				.disabled(store.protections.allSatisfy(\.isOn))
+		} header: {
+			Text("New protections")
+		} footer: {
+			Text("Each one starts by counting only: it stops nothing yet. Turn one on when the count looks right.")
+		}
+	}
+
+	private static func status(_ item: AccessProtection) -> String {
+		if item.isOn {
+			return item.locked
+				? "On from the start. It cannot change what runs today, so there is no switch back."
+				: "On. It stops calls now."
+		}
+		var text = "Counting only. \(item.wouldHaveStopped30Days) calls in the last 30 days would have been stopped."
+		if let date = decideByLabel(item.decideBy) { text += " Decide by \(date)." }
+		return text
+	}
+
+	private static func decideByLabel(_ iso: String?) -> String? {
+		guard let iso else { return nil }
+		let withFraction = ISO8601DateFormatter()
+		withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+		guard let date = withFraction.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else {
+			return nil
+		}
+		return date.formatted(date: .abbreviated, time: .omitted)
 	}
 }

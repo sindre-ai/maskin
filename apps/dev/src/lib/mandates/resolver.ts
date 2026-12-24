@@ -247,17 +247,30 @@ export async function seedShadowProtections(
 	await db.insert(accessProtections).values(rows).onConflictDoNothing()
 }
 
-/** A person turns one protection on, or back to counting only. The decide-by date stays as it was. */
+/**
+ * A person turns one protection on, or back to counting only. The decide-by date stays as it was,
+ * and the row notes who and when. Returns the mode before, null when the row was new.
+ */
 export async function setProtectionMode(
 	db: Database,
 	params: {
 		workspaceId: string
 		protection: ProtectionId
 		mode: ProtectionMode
-		setBy: string
+		setBy: string | null
 	},
-): Promise<void> {
+): Promise<ProtectionMode | null> {
 	const started = new Date()
+	const [before] = await db
+		.select({ mode: accessProtections.mode })
+		.from(accessProtections)
+		.where(
+			and(
+				eq(accessProtections.workspaceId, params.workspaceId),
+				eq(accessProtections.protection, params.protection),
+			),
+		)
+		.limit(1)
 	await db
 		.insert(accessProtections)
 		.values({
@@ -272,6 +285,48 @@ export async function setProtectionMode(
 			target: [accessProtections.workspaceId, accessProtections.protection],
 			set: { mode: params.mode, setBy: params.setBy, setAt: new Date() },
 		})
+	return before?.mode ?? null
+}
+
+/**
+ * The protections that start on, because they cannot change what runs today (spec 12.6): the
+ * person-only rule on grant changes. It is switched on here when nothing was counted against it in
+ * the last 30 days and no person has touched it. A row a person set is never changed, and a row that
+ * is on from this rule has no switch back.
+ */
+export const DAY_ONE_PROTECTIONS: readonly ProtectionId[] = ['person_only_changes']
+
+export async function applyDayOneProtections(
+	db: Database,
+	params: { workspaceId: string; counts: Record<string, number> },
+): Promise<void> {
+	for (const protection of DAY_ONE_PROTECTIONS) {
+		if ((params.counts[protection] ?? 0) > 0) continue
+		await db
+			.update(accessProtections)
+			.set({ mode: 'on', setAt: new Date() })
+			.where(
+				and(
+					eq(accessProtections.workspaceId, params.workspaceId),
+					eq(accessProtections.protection, protection),
+					eq(accessProtections.mode, 'shadow'),
+					isNull(accessProtections.setBy),
+				),
+			)
+	}
+}
+
+/** Whether a protection is on from the day-one rule, so a person cannot switch it back. */
+export function isDayOneLocked(row: {
+	protection: string
+	mode: ProtectionMode
+	setBy: string | null
+}): boolean {
+	return (
+		(DAY_ONE_PROTECTIONS as readonly string[]).includes(row.protection) &&
+		row.mode === 'on' &&
+		row.setBy === null
+	)
 }
 
 // ── Counters kept in the events table ────────────────────────────────────────

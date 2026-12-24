@@ -4,9 +4,13 @@ import { accessProtections, sessions, workspaces } from '@maskin/db/schema'
 import { and, eq, inArray } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError } from '../lib/errors'
 import { logger } from '../lib/logger'
 import {
+	applyDayOneProtections,
+	isDayOneLocked,
+	loadProtectionModes,
 	resumeAgent,
 	seedShadowProtections,
 	setProtectionMode,
@@ -124,6 +128,22 @@ const protectionSchema = z.object({
 	mode: z.enum(['shadow', 'on']),
 })
 
+/** What a switch flip tells analytics: counts and ids only, never a name or text. */
+function reportSwitch(
+	actorId: string,
+	workspaceId: string,
+	protection: string,
+	oldMode: string | null,
+	newMode: string,
+) {
+	void capturePosthogEvent('grant_changed', actorId, {
+		workspace_id: workspaceId,
+		capability: `protection:${protection}`,
+		old_rung: oldMode,
+		new_rung: newMode,
+	})
+}
+
 /** The switches: for each protection, its mode, its decide-by date and the 30-day count. */
 app.get('/protections', async (c) => {
 	const who = await personOnly(c)
@@ -137,21 +157,28 @@ app.get('/protections', async (c) => {
 		workspaceId: who.workspaceId,
 		startedAt: workspace?.createdAt ?? new Date(),
 	})
+	const counts = await wouldHaveStoppedCounts(who.db, who.workspaceId)
+	await applyDayOneProtections(who.db, { workspaceId: who.workspaceId, counts })
 	const rows = await who.db
 		.select()
 		.from(accessProtections)
 		.where(eq(accessProtections.workspaceId, who.workspaceId))
-	const counts = await wouldHaveStoppedCounts(who.db, who.workspaceId)
 	const byId = new Map(rows.map((r) => [r.protection, r]))
 	return c.json({
 		protections: PROTECTION_IDS.map((id: ProtectionId) => {
 			const row = byId.get(id)
+			const mode = id === 'stopped' ? 'on' : (row?.mode ?? 'shadow')
 			return {
 				protection: id,
-				mode: id === 'stopped' ? 'on' : (row?.mode ?? 'shadow'),
+				mode,
 				shadow_started_at: row?.shadowStartedAt ?? null,
 				decide_by: row ? row.decideBy : null,
 				would_have_stopped_30_days: counts[id] ?? 0,
+				// Who last set it and when, so a switch back to counting only is noted. Null: never set by a person.
+				set_by: row?.setBy ?? null,
+				set_at: row?.setBy ? row.setAt : null,
+				// On from day one, or Stop itself: nothing to switch back.
+				locked: id === 'stopped' || (row ? isDayOneLocked(row) : false),
 			}
 		}),
 	})
@@ -170,13 +197,55 @@ app.put('/protections', async (c) => {
 			400,
 		)
 	}
-	await setProtectionMode(who.db, {
+	const [current] = await who.db
+		.select()
+		.from(accessProtections)
+		.where(
+			and(
+				eq(accessProtections.workspaceId, who.workspaceId),
+				eq(accessProtections.protection, parsed.data.protection),
+			),
+		)
+		.limit(1)
+	if (current && isDayOneLocked(current) && parsed.data.mode === 'shadow') {
+		return c.json(
+			createApiError('BAD_REQUEST', 'This protection is on from day one and has no switch back.'),
+			400,
+		)
+	}
+	const before = await setProtectionMode(who.db, {
 		workspaceId: who.workspaceId,
 		protection: parsed.data.protection,
 		mode: parsed.data.mode,
 		setBy: who.actorId,
 	})
+	if (before !== parsed.data.mode) {
+		reportSwitch(who.actorId, who.workspaceId, parsed.data.protection, before, parsed.data.mode)
+	}
 	return c.json({ ok: true, decide_by_if_new: decideByDate(new Date()) })
+})
+
+/** Turn all on: every protection that is still counting only goes on, in one tap. */
+app.post('/protections/turn-all-on', async (c) => {
+	const who = await personOnly(c)
+	if (who instanceof Response) return who
+	const turned: string[] = []
+	const modes = await loadProtectionModes(who.db, who.workspaceId)
+	for (const protection of PROTECTION_IDS) {
+		// A protection already on is left alone, so one that is on from day one keeps its note.
+		if (protection === 'stopped' || modes[protection] === 'on') continue
+		const before = await setProtectionMode(who.db, {
+			workspaceId: who.workspaceId,
+			protection,
+			mode: 'on',
+			setBy: who.actorId,
+		})
+		if (before !== 'on') {
+			turned.push(protection)
+			reportSwitch(who.actorId, who.workspaceId, protection, before, 'on')
+		}
+	}
+	return c.json({ ok: true, turned_on: turned.length })
 })
 
 export default app

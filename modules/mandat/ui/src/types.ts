@@ -64,6 +64,24 @@ export interface RungChange {
 	via: 'sheet'
 }
 
+/** One switch of a new protection. The host formats the date, the module never reads a clock. */
+export interface MandatProtection {
+	id: string
+	mode: 'shadow' | 'on'
+	/** Calls in the last 30 days the protection would have stopped. */
+	wouldHaveStopped: number
+	/** The decide-by date, already written for the reader. Null when none is set yet. */
+	decideByLabel: string | null
+	/** On from day one: there is no switch back. */
+	locked: boolean
+}
+
+/** One flip of a switch. The host saves it and answers. */
+export interface ProtectionChange {
+	protection: string
+	to: 'shadow' | 'on'
+}
+
 export type RungAnswer = { ok: true } | { ok: false; reason?: string }
 
 /** A flat object of host strings. A missing key renders the key name, never a guess. */
