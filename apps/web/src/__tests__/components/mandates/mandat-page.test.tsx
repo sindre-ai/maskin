@@ -1,5 +1,5 @@
 import { ACCESS_STRINGS } from '@/components/mandates/access-page'
-import { MandatPage, type MandatSnapshot } from '@mandat/ui'
+import { MandatPage, type MandatProtection, type MandatSnapshot } from '@mandat/ui'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -89,5 +89,175 @@ describe('MandatPage', () => {
 		for (const b of screen.getAllByRole('button', { name: /Change what/ })) {
 			expect((b as HTMLButtonElement).disabled).toBe(true)
 		}
+	})
+
+	describe('Stop and Resume', () => {
+		const stopped = (stops: MandatSnapshot['stops']): MandatSnapshot => ({ ...data, stops })
+		const handlers = () => ({
+			onStop: vi.fn().mockResolvedValue({ ok: true }),
+			onResume: vi.fn().mockResolvedValue({ ok: true }),
+		})
+
+		it('stops one agent and the whole workspace with one press each', async () => {
+			const h = handlers()
+			render(<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...h} />)
+			fireEvent.click(screen.getByRole('button', { name: 'Stop Alma' }))
+			await waitFor(() => expect(h.onStop).toHaveBeenCalledWith('a1'))
+			// One press at a time: the buttons are off until the first call has settled.
+			await waitFor(() =>
+				expect(
+					(screen.getByRole('button', { name: 'Stop all agents' }) as HTMLButtonElement).disabled,
+				).toBe(false),
+			)
+			fireEvent.click(screen.getByRole('button', { name: 'Stop all agents' }))
+			await waitFor(() => expect(h.onStop).toHaveBeenCalledWith(null))
+		})
+
+		it('says who stopped an agent and when, and resumes it with no confirm', async () => {
+			const h = handlers()
+			render(
+				<MandatPage
+					data={stopped([{ agent: 'a1', by: 'Sam', at: '2026-12-24T08:00:00.000Z' }])}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					{...h}
+				/>,
+			)
+			expect(screen.getByText(/Alma is stopped\. Sam stopped it on/)).toBeTruthy()
+			expect(screen.getByText(/Resume puts back the rungs it had before/)).toBeTruthy()
+			expect(screen.getByRole('button', { name: 'Stop all agents' })).toBeTruthy()
+			fireEvent.click(screen.getByRole('button', { name: 'Resume Alma' }))
+			await waitFor(() => expect(h.onResume).toHaveBeenCalledWith('a1'))
+		})
+
+		it('asks before it resumes everyone and offers no single resume meanwhile', async () => {
+			const h = handlers()
+			render(
+				<MandatPage
+					data={stopped([
+						{ agent: null, by: 'Sam', at: '2026-12-24T08:00:00.000Z' },
+						{ agent: 'a1', by: null, at: '2026-12-24T09:00:00.000Z' },
+					])}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					{...h}
+				/>,
+			)
+			expect(screen.getByText(/All agents are stopped\. Sam stopped them on/)).toBeTruthy()
+			expect(screen.queryByRole('button', { name: 'Resume Alma' })).toBeNull()
+			expect(screen.queryByRole('button', { name: 'Stop Alma' })).toBeNull()
+			fireEvent.click(screen.getByRole('button', { name: 'Resume all agents' }))
+			expect(h.onResume).not.toHaveBeenCalled()
+			const confirm = screen.getAllByRole('button', { name: 'Resume all agents' })
+			fireEvent.click(confirm[confirm.length - 1] as HTMLElement)
+			await waitFor(() => expect(h.onResume).toHaveBeenCalledWith(null))
+		})
+
+		it('says so and changes nothing on screen when the host refuses', async () => {
+			const h = { onStop: vi.fn().mockResolvedValue({ ok: false }), onResume: vi.fn() }
+			render(<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...h} />)
+			fireEvent.click(screen.getByRole('button', { name: 'Stop Alma' }))
+			await waitFor(() =>
+				expect(screen.getByRole('alert').textContent).toContain('Nothing changed'),
+			)
+		})
+
+		it('shows no buttons to a caller who cannot edit, but still shows the state', () => {
+			render(
+				<MandatPage
+					data={{
+						...stopped([{ agent: 'a1', by: 'Sam', at: '2026-12-24T08:00:00.000Z' }]),
+						canEdit: false,
+					}}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					{...handlers()}
+				/>,
+			)
+			expect(screen.getByText(/Alma is stopped\./)).toBeTruthy()
+			expect(screen.queryByRole('button', { name: /Resume|Stop/ })).toBeNull()
+		})
+	})
+
+	describe('protection switches', () => {
+		const protections: MandatProtection[] = [
+			{
+				id: 'outside_content',
+				mode: 'shadow',
+				wouldHaveStopped: 7,
+				decideByLabel: '23 Jan',
+				locked: false,
+			},
+			{ id: 'handoff_cap', mode: 'on', wouldHaveStopped: 0, decideByLabel: null, locked: false },
+			{
+				id: 'person_only_changes',
+				mode: 'on',
+				wouldHaveStopped: 0,
+				decideByLabel: null,
+				locked: true,
+			},
+		]
+		const draw = (overrides: Partial<{ canEdit: boolean }> = {}) => {
+			const onProtectionChange = vi.fn().mockResolvedValue({ ok: true })
+			const onTurnAllOn = vi.fn().mockResolvedValue({ ok: true })
+			render(
+				<MandatPage
+					data={{ ...data, ...overrides }}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					protections={protections}
+					onProtectionChange={onProtectionChange}
+					onTurnAllOn={onTurnAllOn}
+				/>,
+			)
+			return { onProtectionChange, onTurnAllOn }
+		}
+
+		it('shows the last-30-day count and the decide-by date beside a switch that only counts', () => {
+			draw()
+			expect(screen.getByText(/7 calls in the last 30 days would have been stopped/)).toBeTruthy()
+			expect(screen.getByText('Decide by 23 Jan.')).toBeTruthy()
+		})
+
+		it('sends one flip for the switch that was tapped', async () => {
+			const { onProtectionChange } = draw()
+			fireEvent.click(screen.getByRole('switch', { name: 'Switch Outside content ceiling' }))
+			await waitFor(() =>
+				expect(onProtectionChange).toHaveBeenCalledWith({
+					protection: 'outside_content',
+					to: 'on',
+				}),
+			)
+		})
+
+		it('lets a person put an earlier switch back to counting only', async () => {
+			const { onProtectionChange } = draw()
+			fireEvent.click(screen.getByRole('switch', { name: 'Switch Handoff cap' }))
+			await waitFor(() =>
+				expect(onProtectionChange).toHaveBeenCalledWith({
+					protection: 'handoff_cap',
+					to: 'shadow',
+				}),
+			)
+		})
+
+		it('has no switch back for a protection that is on from day one', () => {
+			draw()
+			const locked = screen.getByRole('switch', { name: 'Switch Person-only access changes' })
+			expect((locked as HTMLButtonElement).disabled).toBe(true)
+		})
+
+		it('turns everything on with one button', async () => {
+			const { onTurnAllOn } = draw()
+			fireEvent.click(screen.getByRole('button', { name: 'Turn all on' }))
+			await waitFor(() => expect(onTurnAllOn).toHaveBeenCalledTimes(1))
+		})
+
+		it('disables every switch for a caller who cannot edit', () => {
+			draw({ canEdit: false })
+			for (const sw of screen.getAllByRole('switch')) {
+				expect((sw as HTMLButtonElement).disabled).toBe(true)
+			}
+		})
 	})
 })

@@ -358,13 +358,18 @@ describe('a flow in pilot caps sends at Draft', () => {
 
 	it('holds the send when the flow lookup fails', async () => {
 		const { ws, agent, integrationId } = await setup()
-		// The chat lookup and the level lookup pass; every read after them (the session's flow) fails.
+		// The chat lookup and the level lookup pass; the next read (the session's flow) fails once.
+		// Reads after it, such as the resolver's own, answer as normal.
 		let reads = 0
+		let failed = false
 		const broken = new Proxy(db, {
 			get(target, prop, receiver) {
 				if (prop === 'select') {
 					return (...args: unknown[]) => {
-						if (++reads > 2) throw new Error('lookup failed')
+						if (!failed && ++reads > 2) {
+							failed = true
+							throw new Error('lookup failed')
+						}
 						return (target.select as (...a: unknown[]) => unknown)(...args)
 					}
 				}

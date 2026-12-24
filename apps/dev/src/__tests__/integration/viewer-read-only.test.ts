@@ -38,6 +38,7 @@ const { default: voiceSessionsRoutes } = await import('../../routes/voice-sessio
 const { default: notificationsRoutes } = await import('../../routes/notifications')
 const { default: briefingRoutes } = await import('../../routes/briefing')
 const { default: rehearsalRoutes } = await import('../../routes/rehearsal')
+const { default: accessStopsRoutes } = await import('../../routes/access-stops')
 
 // Real authMiddleware (the role comes from its membership lookup) in front of the
 // real routes, so a viewer API key goes through the same path as in production.
@@ -72,6 +73,7 @@ function createApp(storage: unknown = {}) {
 	app.route('/api/notifications', notificationsRoutes as never)
 	app.route('/api/briefing', briefingRoutes as never)
 	app.route('/api/rehearsal', rehearsalRoutes as never)
+	app.route('/api/access', accessStopsRoutes as never)
 	return app
 }
 
@@ -148,6 +150,22 @@ describe('Viewer role is read-only', () => {
 			jsonRequest('POST', '/api/rehearsal/verdict', verdictBody, auth(memberKey)),
 		)
 		expect(asMemberVerdict.status).toBe(403)
+	})
+
+	it('returns 403 to a viewer and a member on stop, resume and the protection switch', async () => {
+		const app = createApp()
+		const calls: Array<['POST' | 'PUT', string, Record<string, unknown>]> = [
+			['POST', '/api/access/stop', {}],
+			['POST', '/api/access/resume', {}],
+			['PUT', '/api/access/protections', { protection: 'outside_content', mode: 'on' }],
+			['POST', '/api/access/protections/turn-all-on', {}],
+		]
+		for (const [method, path, body] of calls) {
+			for (const key of [viewerKey, memberKey]) {
+				const res = await app.request(jsonRequest(method, path, body, auth(key)))
+				expect(res.status, `${method} ${path}`).toBe(403)
+			}
+		}
 	})
 
 	it('returns 403 to a viewer on by-ID writes, even without the workspace header', async () => {

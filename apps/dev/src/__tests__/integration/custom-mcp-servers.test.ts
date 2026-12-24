@@ -17,6 +17,12 @@ vi.mock('node:dns/promises', async (orig) => ({
 	lookup: vi.fn(async () => [{ address: '93.184.216.34', family: 4 }]),
 }))
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: vi.fn(async () => {}) }))
+// The save probes the server for a baseline of tool hashes. These tests stub fetch for the gateway
+// and have no real server to probe, so the probe is replaced; one test below hands it hashes.
+const { captureBaseline } = vi.hoisted(() => ({
+	captureBaseline: vi.fn(async (): Promise<Record<string, string> | undefined> => undefined),
+}))
+vi.mock('../../lib/integrations/tool-baseline', () => ({ captureToolBaseline: captureBaseline }))
 
 import { capturePosthogEvent } from '../../lib/analytics/posthog'
 import { decrypt, encrypt } from '../../lib/crypto'
@@ -222,6 +228,27 @@ describe('Custom MCP servers (Integration)', () => {
 		expect(redirected.status).toBe(400)
 		const [after] = await db.select().from(integrations).where(eq(integrations.id, body.id))
 		expect(readCustomServer(after)?.url).toBe('https://tools.example.com/mcp')
+	})
+
+	it('stores the tool baseline the server itself probed, and keeps it when the same server is saved again', async () => {
+		const s = await setup()
+		const hashes = { get_doc: 'a'.repeat(64), delete_doc: 'b'.repeat(64) }
+		captureBaseline.mockResolvedValueOnce(hashes)
+		const { body } = await addServer(s)
+		const [row] = await db.select().from(integrations).where(eq(integrations.id, body.id))
+		expect(readCustomServer(row)?.tool_fingerprints).toEqual(hashes)
+
+		// Saving the same command and URL again keeps the stored baseline and does not probe again.
+		captureBaseline.mockClear()
+		const masked = { ...LINEAR_LIKE, headers: { Authorization: MASKED_VALUE } }
+		const again = await call(s, 'PUT', `/api/custom-mcp-servers/${body.id}`, {
+			name: 'Docs search',
+			server: masked,
+		})
+		expect(again.status).toBe(200)
+		expect(captureBaseline).not.toHaveBeenCalled()
+		const [after] = await db.select().from(integrations).where(eq(integrations.id, body.id))
+		expect(readCustomServer(after)?.tool_fingerprints).toEqual(hashes)
 	})
 
 	it('is on or off for a server that runs in the container: read_write or none, never read', async () => {

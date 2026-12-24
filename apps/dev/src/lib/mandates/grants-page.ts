@@ -6,7 +6,9 @@ import {
 	viewGrants,
 } from '@mandat/api'
 import type { Database } from '@maskin/db'
+import { accessStops, actors } from '@maskin/db/schema'
 import { FLOOR_IDS, FLOOR_LABELS } from '@maskin/shared'
+import { and, eq, isNull } from 'drizzle-orm'
 import { levelNotAllowed } from '../integrations/access-level'
 import { providerLabel } from '../integrations/access-preamble'
 import type { ActorIntegrationAccess } from '../integrations/agent-access'
@@ -64,9 +66,20 @@ export interface PageGrant {
 	narrowedBy: number
 }
 
+/** One live Stop. agent null is the Stop of the whole workspace. */
+export interface PageStop {
+	agent: string | null
+	/** The person who pressed it, by name. Null when that person has since been removed. */
+	by: string | null
+	/** ISO time of the press. */
+	at: string
+}
+
 export interface GrantsPage {
 	v: 1
 	canEdit: boolean
+	/** Every Stop that has not been resumed. Empty when nothing is stopped. */
+	stops: PageStop[]
 	agents: Array<{ id: string; name: string }>
 	things: PageThing[]
 	grants: PageGrant[]
@@ -100,6 +113,7 @@ export function composeGrantsPage(input: {
 	accessByAgent: Map<string, ActorIntegrationAccess[]>
 	grants: readonly Grant[]
 	rows: readonly GrantRow[]
+	stops?: readonly PageStop[]
 }): GrantsPage {
 	const things = new Map<string, PageThing>()
 	for (const agent of input.agents) {
@@ -136,6 +150,7 @@ export function composeGrantsPage(input: {
 	return {
 		v: 1,
 		canEdit: input.canEdit,
+		stops: [...(input.stops ?? [])],
 		agents: input.agents,
 		things: [...things.values()].sort((a, b) => a.name.localeCompare(b.name)),
 		grants,
@@ -143,19 +158,40 @@ export function composeGrantsPage(input: {
 	}
 }
 
+/** The Stops that are on now: who pressed each and when. Resumed ones are history, not shown. */
+async function loadLiveStops(db: Database, workspaceId: string): Promise<PageStop[]> {
+	const rows = await db
+		.select({ agentId: accessStops.agentId, by: actors.name, at: accessStops.stoppedAt })
+		.from(accessStops)
+		.leftJoin(actors, eq(actors.id, accessStops.stoppedBy))
+		.where(and(eq(accessStops.workspaceId, workspaceId), isNull(accessStops.resumedAt)))
+	return rows.map((r) => ({ agent: r.agentId, by: r.by ?? null, at: r.at.toISOString() }))
+}
+
 export async function buildGrantsPage(
 	db: Database,
 	workspaceId: string,
 	actorId: string,
 ): Promise<GrantsPage> {
-	const [agents, rows, grants, canEdit] = await Promise.all([
+	const [agents, rows, grants, canEdit, stops] = await Promise.all([
 		loadAgentsOfWorkspace(db, workspaceId),
 		loadMandateRows(db, workspaceId),
 		loadCapabilityGrants(db, workspaceId),
 		isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId),
+		loadLiveStops(db, workspaceId),
 	])
+	const accessByAgent = await loadAccessByAgent(db, workspaceId, agents)
+	return composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows, stops })
+}
+
+/** What each agent may use today, one list per agent. */
+export async function loadAccessByAgent(
+	db: Database,
+	workspaceId: string,
+	agents: ReadonlyArray<{ id: string }>,
+): Promise<Map<string, ActorIntegrationAccess[]>> {
 	const lists = await Promise.all(agents.map((a) => listAgentAccess(db, workspaceId, a.id)))
 	const accessByAgent = new Map<string, ActorIntegrationAccess[]>()
 	for (const [i, agent] of agents.entries()) accessByAgent.set(agent.id, lists[i] ?? [])
-	return composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows })
+	return accessByAgent
 }

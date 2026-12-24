@@ -66,6 +66,7 @@ import {
 	requestedModelConfig,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { originOfEvent } from '../lib/mandates/origin'
 import { insertNotificationsWithEvents } from '../lib/notifications'
 import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { SCHEDULED_FOR_CONFIG_KEY } from '../lib/run-timing'
@@ -1313,7 +1314,12 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				...initiatedFrom,
 				// The model this trigger asks for, if any; the launch decides whether it can run it.
-				config: requestedModelConfig(config.model, 'trigger'),
+				// The origin is written by the server from the event that fired the trigger, so the
+				// outside-content ceiling can tell inbound mail from a status change inside the workspace.
+				config: {
+					...requestedModelConfig(config.model, 'trigger'),
+					origin: originOfEvent({ action: event.action, entityType: event.entity_type }),
+				},
 				await: 'none',
 			})
 				.then(async (handle) => {
