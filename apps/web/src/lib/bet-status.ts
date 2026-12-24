@@ -1,7 +1,7 @@
 import type { SafeMetadata } from '@maskin/shared'
 
 // 'progressing' is the stored enum value for the state people read as "working" when the
-// bet-work-state flag is on. 'done' is only produced by the work-state roll-up.
+// work-state-roll-up flag is on. 'done' is only produced by the work-state roll-up.
 export type BetStatusState = 'progressing' | 'waiting_on_human' | 'stalled' | 'idle' | 'done'
 
 export interface PendingActionTask {
@@ -35,7 +35,7 @@ export interface BetStatusResult {
 
 export interface BetStatusOptions {
 	/** Use the work-state roll-up (24 hour stalled rule, done state, muted line). Default: the
-	 *  rule that shipped before the bet-work-state flag. */
+	 *  rule that shipped before the work-state-roll-up flag. */
 	workState?: boolean
 }
 

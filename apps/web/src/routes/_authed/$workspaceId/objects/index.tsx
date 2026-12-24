@@ -828,9 +828,9 @@ function ObjectsRoute() {
 	// misclassify any bet whose child tasks fell into the second page as
 	// `idle`) and are gated on whether any bets are actually visible so tabs
 	// like `insight` never pay for tasks + rels they don't render.
-	// The one read of the bet-work-state flag: off keeps the bet chip as it shipped (72 hour rule,
+	// The one read of the work-state-roll-up flag: off keeps the bet chip as it shipped (72 hour rule,
 	// "progressing"), on rolls the state up from the tasks (working, waiting, stalled, idle, done).
-	const betWorkStateFlag = useFeatureFlag('bet-work-state')
+	const betWorkStateFlag = useFeatureFlag('work-state-roll-up')
 	const hasVisibleBets = useMemo(
 		() => visibleObjects.some((o) => o.type === 'bet'),
 		[visibleObjects],

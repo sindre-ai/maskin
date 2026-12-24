@@ -35,7 +35,7 @@ export const FLAGS = {
 	 * tasks (working, waiting, stalled, idle, done) with a muted line. Retire once it is on for
 	 * everyone.
 	 */
-	BET_WORK_STATE: 'bet-work-state',
+	WORK_STATE_ROLL_UP: 'work-state-roll-up',
 	/**
 	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
 	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card

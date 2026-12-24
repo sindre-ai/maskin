@@ -25,7 +25,7 @@ function task(overrides: Partial<ChildTaskLike> & { id: string }): ChildTaskLike
 	}
 }
 
-// Flag off (bet-work-state): the rule that shipped before the flag, kept as is (72 hours, no done).
+// Flag off (work-state-roll-up): the rule that shipped before the flag, kept as is (72 hours, no done).
 describe('classifyBetStatus (flag off, 72 hour rule)', () => {
 	it('returns idle when there are no child tasks', () => {
 		const result = classifyBetStatus(BET, [], NOW)
