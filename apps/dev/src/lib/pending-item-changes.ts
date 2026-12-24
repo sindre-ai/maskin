@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
-import { actors, pendingItemChanges, triggers } from '@maskin/db/schema'
+import { actors, pendingItemChanges, triggers, workspaceSkills } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from './actor-llm-config-redaction'
 import { maskActorTools, restoreMaskedToolValues } from './actor-tools-redaction'
@@ -13,7 +13,7 @@ import { canonicalJson } from './youtube/hash'
 /**
  * Pending changes: what an agent asked for on a locked item, kept until a person approves it
  * (bet "Lock items against agent changes", spec sections 0.3 to 0.5). One table for every kind of
- * item, one hash, one set of rules. Agents and triggers are the first two kinds. Each kind gives a
+ * item, one hash, one set of rules. Agents, triggers and skills are the kinds so far. Each kind gives a
  * small reader for the stored values of the fields a change would touch; the routes that own the
  * write give the apply function.
  *
@@ -102,6 +102,17 @@ export async function readCurrentValues(
 			starter_prompts: meta.starter_prompts ?? null,
 			initials: meta.initials ?? null,
 		}
+		for (const f of fields) out[f] = known[f] ?? null
+		return out
+	}
+	if (kind === 'skill') {
+		const [row] = await db
+			.select({ name: workspaceSkills.name, content: workspaceSkills.content })
+			.from(workspaceSkills)
+			.where(eq(workspaceSkills.id, id))
+			.limit(1)
+		if (!row) return null
+		const known: Record<string, unknown> = { name: row.name, content: row.content }
 		for (const f of fields) out[f] = known[f] ?? null
 		return out
 	}
@@ -297,7 +308,8 @@ export async function proposeChange(
 
 /** The entity type the events table uses for each kind of item. */
 export function eventEntityType(kind: LockKind): string {
-	return kind === 'agent' ? 'actor' : 'trigger'
+	if (kind === 'agent') return 'actor'
+	return kind
 }
 
 function isUniqueViolation(err: unknown): boolean {

@@ -5,7 +5,7 @@ import { queryKeys } from '@/lib/query-keys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 /**
- * Changes an agent asked for on a locked agent or trigger, kept until a person approves or rejects
+ * Changes an agent asked for on a locked agent, trigger or skill, kept until a person approves or rejects
  * them. Read only while the `item-lock` flag is on for this person: off means nothing is asked of the
  * server and nothing is drawn.
  */
@@ -36,6 +36,13 @@ export function usePendingCount(workspaceId: string, kind: PendingItemKind) {
 	})
 }
 
+/** The cache an approval changes, per kind of item. */
+const ITEM_QUERY_KEYS = {
+	agent: queryKeys.actors.all,
+	trigger: queryKeys.triggers.all,
+	skill: queryKeys.workspaceSkills.all,
+} as const
+
 /**
  * Approve or reject a waiting change. Both refresh the item itself (an approval changes it), the
  * lists, and every pending read.
@@ -50,10 +57,7 @@ export function useResolvePendingChange(workspaceId: string, kind: PendingItemKi
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.pendingItemChanges.all(workspaceId) })
 			queryClient.invalidateQueries({
-				queryKey:
-					kind === 'agent'
-						? queryKeys.actors.all(workspaceId)
-						: queryKeys.triggers.all(workspaceId),
+				queryKey: ITEM_QUERY_KEYS[kind](workspaceId),
 			})
 		},
 	})

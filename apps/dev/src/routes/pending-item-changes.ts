@@ -20,8 +20,10 @@ import {
 	releaseClaim,
 	touchedPayloadFields,
 } from '../lib/pending-item-changes'
+import type { AgentStorageManager } from '../services/agent-storage'
 import { applyActorReset, applyActorUpdate } from './actors'
 import { applyTriggerUpdate } from './triggers'
+import { applySkillUpdate } from './workspace-skills'
 
 /**
  * The person's side of the lock (bet "Lock items against agent changes", task "Approve one exact
@@ -41,12 +43,13 @@ type Env = {
 		actorId: string
 		actorType: string
 		workspaceRole?: string
+		agentStorage: AgentStorageManager
 	}
 }
 
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
-const entityTypeSchema = z.enum(['agent', 'trigger'])
+const entityTypeSchema = z.enum(['agent', 'trigger', 'skill'])
 const statusSchema = z.enum(['pending', 'approved', 'rejected', 'void'])
 
 const fieldChangeSchema = z.object({
@@ -220,7 +223,11 @@ const approveRoute = createRoute({
 })
 
 async function applyStored(
-	caller: { actorType: string | undefined; workspaceRole: string | undefined },
+	caller: {
+		actorType: string | undefined
+		workspaceRole: string | undefined
+		storage: AgentStorageManager
+	},
 	db: Database,
 	row: PendingRow,
 	approverId: string,
@@ -244,6 +251,17 @@ async function applyStored(
 			workspaceRole: caller.workspaceRole,
 			id: row.entityId,
 			workspaceId,
+			body: payload as never,
+			approval: true,
+		})
+	}
+	if (row.entityType === 'skill') {
+		return applySkillUpdate(db, {
+			actorId: approverId,
+			actorType: caller.actorType,
+			storage: caller.storage,
+			workspaceId,
+			ref: row.entityId,
 			body: payload as never,
 			approval: true,
 		})
@@ -310,7 +328,11 @@ app.openapi(approveRoute, async (c) => {
 	let result: ApplyResult
 	try {
 		result = await applyStored(
-			{ actorType: c.get('actorType'), workspaceRole: c.get('workspaceRole') },
+			{
+				actorType: c.get('actorType'),
+				workspaceRole: c.get('workspaceRole'),
+				storage: c.get('agentStorage'),
+			},
 			db,
 			claimed,
 			actorId,

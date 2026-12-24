@@ -26,10 +26,19 @@ export const createWorkspaceSkillSchema = z.object({
 
 export type CreateWorkspaceSkillInput = z.infer<typeof createWorkspaceSkillSchema>
 
-export const updateWorkspaceSkillSchema = z.object({
-	name: skillNameSchema.optional(),
-	content: z.string().min(1).max(MAX_WORKSPACE_SKILL_CONTENT_BYTES),
-})
+export const updateWorkspaceSkillSchema = z
+	.object({
+		name: skillNameSchema.optional(),
+		// Optional only so the Lock switch can be sent alone; a change to the text still needs it.
+		content: z.string().min(1).max(MAX_WORKSPACE_SKILL_CONTENT_BYTES).optional(),
+		// The Lock switch (stored at metadata.edit_locked). While on, an agent cannot change the
+		// skill. Only a person can turn it on or off.
+		edit_locked: z.boolean().optional(),
+	})
+	.refine((b) => b.content !== undefined || b.edit_locked !== undefined, {
+		message: 'Send content or edit_locked',
+		path: ['content'],
+	})
 
 export type UpdateWorkspaceSkillInput = z.infer<typeof updateWorkspaceSkillSchema>
 
