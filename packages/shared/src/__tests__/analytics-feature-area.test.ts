@@ -15,6 +15,7 @@ describe('featureAreaForEvent', () => {
 		['foryou_card_shown', 'for_you'],
 		['foryou_card_action', 'for_you'],
 		['foryou_card_default_applied', 'for_you'],
+		['ask_reposted', 'for_you'],
 		['object_updated', 'objects'],
 		['related_map_toggled', 'objects'],
 		['bet_status_changed', 'objects'],

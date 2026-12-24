@@ -29,9 +29,11 @@ import {
 	resolveAgentDeletionTap,
 } from '../lib/agent-deletion-approval'
 import { isActorHumanPaused } from '../lib/agent-pause'
+import { trackAskReposted } from '../lib/analytics/card-events'
 import { trackAgentCommentPosted } from '../lib/analytics/comment-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingResearchAnswered } from '../lib/analytics/onboarding-events'
+import { findLapsedRepost, repostMessage } from '../lib/ask-repost'
 import { checkCardAgainstRules, kindOf } from '../lib/ask-settlement'
 import { recordShadowForApproval } from '../lib/check/shadow'
 import {
@@ -440,6 +442,27 @@ app.openapi(createCommentRoute, (async (c) => {
 					createApiError('BAD_REQUEST', settle.message, [
 						{ field: 'decision', message: settle.message },
 					]),
+					400,
+				)
+			}
+			// The same ask again after it ran out is refused. The Chief of Staff is exempt.
+			const repost = await findLapsedRepost(db, {
+				workspaceId,
+				authorId: actorId,
+				objectId: object.id,
+				title: body.decision.title,
+			})
+			if (repost) {
+				const message = repostMessage(repost)
+				await trackAskReposted({
+					workspaceId,
+					agentId: actorId,
+					lapsedCardId: repost.cardId,
+					daysSinceLapse: Math.floor((Date.now() - repost.expiresAt.getTime()) / 86_400_000),
+					similarityPercent: Math.round(repost.similarity * 100),
+				})
+				return c.json(
+					createApiError('BAD_REQUEST', message, [{ field: 'decision.title', message }]),
 					400,
 				)
 			}
