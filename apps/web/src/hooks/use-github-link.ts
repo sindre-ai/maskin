@@ -4,11 +4,11 @@ import { GITHUB_LINK_CACHE_MS, type GithubLinkPreview, githubLinkRef } from '../
 import type { GithubTarget } from '../lib/linked-objects'
 import { queryKeys } from '../lib/query-keys'
 
-const UNAVAILABLE: GithubLinkPreview = { status: 'unavailable' }
+const UNAVAILABLE: GithubLinkPreview = { ok: false }
 
-// A reply that is not one of the two shapes (an older server, a proxy page) is unavailable too.
+// A reply that is not one of the two shapes (an older server, a proxy page) is not ok too.
 function readable(reply: GithubLinkPreview): GithubLinkPreview {
-	if (reply?.status !== 'ok') return UNAVAILABLE
+	if (reply?.ok !== true) return UNAVAILABLE
 	const ok =
 		typeof reply.title === 'string' &&
 		typeof reply.author === 'string' &&
@@ -22,7 +22,7 @@ function readable(reply: GithubLinkPreview): GithubLinkPreview {
 /**
  * The state of a GitHub pull request or issue a message links to, read through the server (the
  * browser never calls GitHub). `undefined` while it loads or when `enabled` is false, then `ok`
- * with the few fields the card shows, or `unavailable`. A failed read is `unavailable` too, so the
+ * with the few fields the card shows, or `{ ok: false }`. A failed read is `{ ok: false }` too, so the
  * caller keeps today's plain chip. A reply is kept for 60 seconds per reference, so a re-render, a
  * chip and a card for the same link, and a repeat visit within the minute make one call between them.
  */

@@ -678,7 +678,7 @@ export function GithubReferenceChip({
 			className="ml-[0.2em] inline-block align-middle text-muted-foreground"
 		/>
 	)
-	if (reply?.status !== 'ok') {
+	if (reply?.ok !== true) {
 		return (
 			<a
 				href={href}
@@ -871,7 +871,7 @@ export function GithubCardOrLink({
 	fallback: ReactNode
 }) {
 	const reply = useGithubLink(workspaceId, link.target, true)
-	const ok = reply?.status === 'ok' ? reply : null
+	const ok = reply?.ok === true ? reply : null
 	const box = useRef<HTMLDivElement>(null)
 	const last = useRef<{ height: number; ok: boolean } | null>(null)
 

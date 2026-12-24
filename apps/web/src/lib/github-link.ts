@@ -1,11 +1,11 @@
 /**
- * What the server's GitHub link preview returns for one pull request or issue (step 2 of the chat
- * preview cards). `ok` carries only these fields; `unavailable` carries nothing, so the browser
+ * What the server's GitHub link lookup returns for one pull request or issue (step 2 of the chat
+ * preview cards). `ok: true` carries only these fields; `ok: false` carries nothing, so the browser
  * cannot tell "no connection" from "not found" from "rate limited", and does not try to.
  */
 export type GithubLinkPreview =
 	| {
-			status: 'ok'
+			ok: true
 			kind: 'pull' | 'issue'
 			repo: string
 			number: number
@@ -16,9 +16,9 @@ export type GithubLinkPreview =
 			baseBranch?: string
 			updatedAt: string
 	  }
-	| { status: 'unavailable' }
+	| { ok: false }
 
-export type GithubLinkOk = Extract<GithubLinkPreview, { status: 'ok' }>
+export type GithubLinkOk = Extract<GithubLinkPreview, { ok: true }>
 
 /** A reply is reused for this long per pull request or issue, so a re-render does not ask again. */
 export const GITHUB_LINK_CACHE_MS = 60_000

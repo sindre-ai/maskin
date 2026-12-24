@@ -9,7 +9,7 @@ import {
 import { describe, expect, it } from 'vitest'
 
 const pull: GithubLinkOk = {
-	status: 'ok',
+	ok: true,
 	kind: 'pull',
 	repo: 'sindre-ai/maskin',
 	number: 2653,

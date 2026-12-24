@@ -170,7 +170,7 @@ describe('GithubReferenceChip with a lookup', () => {
 	const pull = { type: 'pull', owner: 'sindre-ai', repo: 'maskin', number: 2637 } as const
 	const href = 'https://github.com/sindre-ai/maskin/pull/2637'
 	const ok = {
-		status: 'ok',
+		ok: true,
 		kind: 'pull',
 		repo: 'sindre-ai/maskin',
 		number: 2637,
@@ -199,7 +199,7 @@ describe('GithubReferenceChip with a lookup', () => {
 
 	it.each([
 		['still loading', undefined],
-		['not readable', { status: 'unavailable' }],
+		['not readable', { ok: false }],
 	])('is exactly the plain chip while %s', (_, reply) => {
 		githubReply = reply
 		render(<GithubReferenceChip target={pull} href={href} workspaceId={WS} lookup />)
@@ -231,7 +231,7 @@ describe('GithubCardOrLink', () => {
 
 	it.each([
 		['while the state loads', undefined],
-		['when the state cannot be read', { status: 'unavailable' }],
+		['when the state cannot be read', { ok: false }],
 	])('keeps the plain chip %s, with no card', (_, reply) => {
 		githubReply = reply
 		render(<GithubCardOrLink workspaceId={WS} link={link} fallback={plain} />)
@@ -241,7 +241,7 @@ describe('GithubCardOrLink', () => {
 
 	it('draws the card in place of the chip when the state is read: kind, state, title, author and branches', async () => {
 		githubReply = {
-			status: 'ok',
+			ok: true,
 			kind: 'pull',
 			repo: 'sindre-ai/maskin',
 			number: 2637,
