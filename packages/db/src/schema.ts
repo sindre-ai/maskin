@@ -4405,7 +4405,7 @@ export const checkEvalCases = pgTable(
 )
 
 /**
- * One meaning copy (embedding) per item, for search by meaning. The migration (0202) creates
+ * One meaning copy (embedding) per item, for search by meaning. The migration (0205) creates
  * this table only when the database offers the pgvector extension, so on a plain Postgres it
  * does not exist: never query it without the on/off check in lib/object-embeddings.ts.
  * The vector size is fixed by the embedding model; changing the model means a full re-copy.

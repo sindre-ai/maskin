@@ -10,7 +10,7 @@
 -- (see MIGRATIONS.md), so plain DDL is fine and there is nothing to backfill here. The catch-up
 -- run (apps/dev/src/scripts/embed-objects.ts) fills it. Row-level security is on because 0111
 -- ran before this table existed. The vector size (768) is fixed by the embedding model.
--- Down: drizzle/down/0202_object_embeddings_down.sql.
+-- Down: drizzle/down/0205_object_embeddings_down.sql.
 DO $$
 BEGIN
 	IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector') THEN

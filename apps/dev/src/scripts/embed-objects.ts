@@ -7,7 +7,7 @@
  *
  * Restartable (it reads what is missing each time) and stops by itself when the running cost passes
  * --max-cost dollars (default 10). Needs MASKIN_MEANING_COPIES=true, the vector extension and
- * migration 0202; otherwise it does nothing and says so.
+ * migration 0205; otherwise it does nothing and says so.
  * Env: DATABASE_URL_DIRECT (or DATABASE_URL), MASKIN_FALLBACK_OPENROUTER_KEY, MASKIN_FALLBACK_ZDR.
  */
 import { createDb } from '@maskin/db'
