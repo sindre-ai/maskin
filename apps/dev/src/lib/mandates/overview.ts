@@ -269,7 +269,7 @@ export const kindLabel = (kind: string): string => {
 }
 
 /** The first tool of a group, so effectiveLevel reads the same group the gate would. */
-function groupTool(provider: string, groupKey: string): string | null {
+export function groupTool(provider: string, groupKey: string): string | null {
 	const group = groupsOf(provider).find((g) => g.key === groupKey)
 	return group?.tools[0] ?? null
 }
@@ -389,7 +389,7 @@ export function integrationShapes(agentAccess: ActorIntegrationAccess[][]): Inte
 }
 
 /** The kinds a group's writes are keyed on, for matching exception rows to a ladder cell. */
-function kindsForGroup(provider: string, groupKey: string): string[] {
+export function kindsForGroup(provider: string, groupKey: string): string[] {
 	// A provider whose groups are not sends (GitHub) keys its rows by tool:provider.
 	const sendKinds = Object.entries(SEND_KIND_GROUP)
 		.filter(([, target]) => target.provider === provider && target.group === groupKey)
