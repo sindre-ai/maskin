@@ -4,11 +4,15 @@ import {
 	DEFAULT_FIELD_CAP,
 	checkFieldCaps,
 	checkLinkPair,
+	checkParentTypes,
 	describeType,
 	fieldCapFor,
+	resolveFields,
 	workspaceSettingsSchema,
 } from '../index'
 
+const named = (prefix: string, n: number) =>
+	Array.from({ length: n }, (_, i) => ({ name: `${prefix}${i}` }))
 const fields = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `f${i}` }))
 
 describe('checkFieldCaps', () => {
@@ -126,5 +130,192 @@ describe('workspaceSettingsSchema type_rules', () => {
 				workspaceSettingsSchema.safeParse({ type_rules: { task: { field_cap } } }).success,
 			).toBe(false)
 		}
+	})
+})
+
+describe('parent types', () => {
+	const contentFields = [
+		{ name: 'channel', type: 'enum', values: ['linkedin', 'blog'], required: true },
+		{ name: 'cta', type: 'text' },
+	]
+	const defs = {
+		content: contentFields,
+		linkedin_post: [{ name: 'hashtags', type: 'text' }],
+	}
+	const rules = { linkedin_post: { parent_type: 'content' } }
+	const own = (d: Record<string, typeof contentFields>) => (t: string) => d[t] ?? []
+
+	it('keeps a parent type through a parse', () => {
+		expect(workspaceSettingsSchema.parse({ type_rules: rules }).type_rules).toEqual(rules)
+	})
+
+	describe('resolveFields', () => {
+		it('lists the parent fields as inherited, then the type own fields', () => {
+			const r = resolveFields('linkedin_post', own(defs), rules)
+			expect(r.inherited.map((f) => f.name)).toEqual(['channel', 'cta'])
+			expect(r.own.map((f) => f.name)).toEqual(['hashtags'])
+			expect(r.all.map((f) => f.name)).toEqual(['channel', 'cta', 'hashtags'])
+		})
+
+		it('adds the child required flag to the parent and never lifts a parent required flag', () => {
+			const child = { ...defs, linkedin_post: [{ name: 'cta', type: 'text', required: true }] }
+			expect(
+				resolveFields('linkedin_post', own(child), rules).all.find((f) => f.name === 'cta')
+					?.required,
+			).toBe(true)
+			const unrequire = {
+				...defs,
+				linkedin_post: [{ name: 'channel', type: 'enum', required: false }],
+			}
+			expect(
+				resolveFields('linkedin_post', own(unrequire), rules).all.find((f) => f.name === 'channel')
+					?.required,
+			).toBe(true)
+		})
+
+		it('keeps the parent type and values for a field the child names again', () => {
+			const child = { ...defs, linkedin_post: [{ name: 'channel', type: 'text' }] }
+			const field = resolveFields('linkedin_post', own(child), rules).all.find(
+				(f) => f.name === 'channel',
+			)
+			expect(field).toMatchObject({ type: 'enum', values: ['linkedin', 'blog'] })
+		})
+
+		it('walks a chain of parents and survives a loop in stored data', () => {
+			const chain = { a: { parent_type: 'b' }, b: { parent_type: 'c' } }
+			const d = { a: [{ name: 'x' }], b: [{ name: 'y' }], c: [{ name: 'z' }] }
+			expect(resolveFields('a', own(d as never), chain).all.map((f) => f.name)).toEqual([
+				'z',
+				'y',
+				'x',
+			])
+			const loop = { a: { parent_type: 'b' }, b: { parent_type: 'a' } }
+			expect(resolveFields('a', own(d as never), loop).all.length).toBeGreaterThan(0)
+		})
+	})
+
+	describe('checkFieldCaps with a parent', () => {
+		it('counts inherited plus own fields', () => {
+			const parentFields = named('p', 14)
+			const cap = { linkedin_post: { parent_type: 'content' } }
+			expect(
+				checkFieldCaps(
+					{ content: parentFields, linkedin_post: [] },
+					{ content: parentFields, linkedin_post: named('c', 1) },
+					cap,
+				),
+			).toEqual([])
+			const refusals = checkFieldCaps(
+				{ content: parentFields, linkedin_post: named('c', 1) },
+				{ content: parentFields, linkedin_post: named('c', 2) },
+				cap,
+			)
+			expect(refusals).toHaveLength(1)
+			expect(refusals[0]).toMatchObject({ rule: 'field_cap', type: 'linkedin_post' })
+			expect(refusals[0]?.message).toContain('would have 16')
+		})
+
+		it('holds a child to its limit when the parent gains a field', () => {
+			const cap = { linkedin_post: { parent_type: 'content', field_cap: 3 } }
+			const refusals = checkFieldCaps(
+				{ content: named('p', 2), linkedin_post: named('c', 1) },
+				{ content: named('p', 3), linkedin_post: named('c', 1) },
+				cap,
+			)
+			expect(refusals.map((r) => r.type)).toEqual(['linkedin_post'])
+		})
+	})
+
+	describe('checkParentTypes', () => {
+		const before = { field_definitions: defs, type_rules: rules }
+
+		it('allows a save that changes nothing', () => {
+			expect(checkParentTypes(before, before)).toEqual([])
+		})
+
+		it('allows a parent to gain a field after children exist', () => {
+			const after = {
+				...before,
+				field_definitions: {
+					...defs,
+					content: [...contentFields, { name: 'audience', type: 'text' }],
+				},
+			}
+			expect(checkParentTypes(before, after)).toEqual([])
+		})
+
+		it('refuses removing a parent field while children exist and names the field and the child', () => {
+			const after = { ...before, field_definitions: { ...defs, content: [contentFields[1]] } }
+			const refusals = checkParentTypes(before, after as never)
+			// One refusal for the parent, and one for the child that would lose the inherited field.
+			expect(refusals.map((r) => r.type).sort()).toEqual(['content', 'linkedin_post'])
+			const onParent = refusals.find((r) => r.type === 'content')
+			expect(onParent).toMatchObject({ rule: 'parent_type', type: 'content' })
+			expect(onParent?.message).toContain('channel')
+			expect(onParent?.message).toContain('linkedin_post')
+		})
+
+		it('refuses a parent field changing type or losing an enum value', () => {
+			const retyped = {
+				...before,
+				field_definitions: {
+					...defs,
+					content: [{ name: 'channel', type: 'text' }, contentFields[1]],
+				},
+			}
+			expect(checkParentTypes(before, retyped as never)[0]?.message).toContain('from enum to text')
+			const fewer = {
+				...before,
+				field_definitions: {
+					...defs,
+					content: [
+						{ name: 'channel', type: 'enum', values: ['linkedin'], required: true },
+						contentFields[1],
+					],
+				},
+			}
+			expect(checkParentTypes(before, fewer as never)[0]?.message).toContain('blog')
+		})
+
+		it('allows removing a parent field when no type names it as parent', () => {
+			const solo = { field_definitions: defs, type_rules: {} }
+			const after = { ...solo, field_definitions: { ...defs, content: [contentFields[1]] } }
+			expect(checkParentTypes(solo, after as never)).toEqual([])
+		})
+
+		it('refuses a child losing an inherited field by changing its parent to a type without it', () => {
+			const d = { ...defs, task: [{ name: 'other', type: 'text' }] }
+			const b = { field_definitions: d, type_rules: rules }
+			const after = { field_definitions: d, type_rules: { linkedin_post: { parent_type: 'task' } } }
+			const refusals = checkParentTypes(b, after)
+			expect(refusals).toHaveLength(2)
+			expect(refusals[0]).toMatchObject({ type: 'linkedin_post' })
+			expect(refusals[0]?.message).toContain('inherits it from content')
+		})
+
+		it('allows changing a parent when the new set only adds fields', () => {
+			const d = { ...defs, task: [...contentFields, { name: 'extra', type: 'text' }] }
+			const b = { field_definitions: d, type_rules: rules }
+			const after = { field_definitions: d, type_rules: { linkedin_post: { parent_type: 'task' } } }
+			expect(checkParentTypes(b, after)).toEqual([])
+		})
+
+		it('allows giving a type its first parent', () => {
+			const none = { field_definitions: defs, type_rules: {} }
+			expect(checkParentTypes(none, before)).toEqual([])
+		})
+
+		it('refuses a type as its own parent and a loop of parents', () => {
+			const self = { field_definitions: defs, type_rules: { content: { parent_type: 'content' } } }
+			expect(checkParentTypes(before, self)[0]?.message).toContain('own parent')
+			const loop = {
+				field_definitions: defs,
+				type_rules: {
+					content: { parent_type: 'linkedin_post' },
+					linkedin_post: { parent_type: 'content' },
+				},
+			}
+			expect(checkParentTypes(before, loop)[0]?.message).toContain('already a kind of')
+		})
 	})
 })

@@ -3,6 +3,13 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import { ApiError } from '@/lib/api'
@@ -35,6 +42,8 @@ interface TypeRulesEditorProps {
 	canEdit: boolean
 }
 
+const NO_PARENT = '__none__'
+
 /** A description, a rule for agents, a limit on fields and the types this type may link to. */
 export function TypeRulesEditor({
 	workspaceId,
@@ -52,6 +61,7 @@ export function TypeRulesEditor({
 	const [agentRule, setAgentRule] = useState(stored.agent_rule ?? '')
 	const [fieldCap, setFieldCap] = useState(stored.field_cap ? String(stored.field_cap) : '')
 	const [allowed, setAllowed] = useState<string[]>(stored.allowed_link_types ?? [])
+	const [parentType, setParentType] = useState<string>(stored.parent_type ?? NO_PARENT)
 	const [error, setError] = useState<string | null>(null)
 
 	const capNumber = fieldCap.trim() === '' ? undefined : Number(fieldCap)
@@ -69,6 +79,7 @@ export function TypeRulesEditor({
 			...(agentRule.trim() ? { agent_rule: agentRule.trim() } : {}),
 			...(capNumber !== undefined ? { field_cap: capNumber } : {}),
 			...(allowed.length > 0 ? { allowed_link_types: allowed } : {}),
+			...(parentType !== NO_PARENT ? { parent_type: parentType } : {}),
 		}
 		updateWorkspace.mutate(
 			{ settings: { ...settings, type_rules: { ...allRules, [type]: next } } },
@@ -125,6 +136,28 @@ export function TypeRulesEditor({
 					{capInvalid && <p className="text-xs text-error">Use a whole number from 1 to 200.</p>}
 					<p className="text-xs text-muted-foreground">
 						A type over its limit keeps every property. It just cannot add more.
+					</p>
+				</div>
+				<div className="space-y-1.5">
+					<Label htmlFor="type-parent">Parent type</Label>
+					<Select value={parentType} onValueChange={setParentType} disabled={!canEdit}>
+						<SelectTrigger id="type-parent" className="sm:w-48">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={NO_PARENT}>None</SelectItem>
+							{linkTypeOptions
+								.filter((option) => option.value !== type)
+								.map((option) => (
+									<SelectItem key={option.value} value={option.value}>
+										{option.label}
+									</SelectItem>
+								))}
+						</SelectContent>
+					</Select>
+					<p className="text-xs text-muted-foreground">
+						{typeLabel} becomes a kind of the parent. It shows the parent's properties and every
+						required one stays required. A parent can only gain properties once it has children.
 					</p>
 				</div>
 				<fieldset className="space-y-1.5">
