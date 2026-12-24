@@ -82,6 +82,7 @@ import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { getLiveGoAhead } from '../lib/go-aheads'
 import { resolveEndpointTitles, sessionTitleFrom } from '../lib/graph/endpoint-titles'
 import { findKnowledgeDuplicate, isKnowledgeTitleUniqueViolation } from '../lib/knowledge-dedup'
+import { checkLinksAgainstTypeRules } from '../lib/link-pair-check'
 import { logger } from '../lib/logger'
 import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
@@ -110,6 +111,7 @@ import {
 import { serialize, serializeArray } from '../lib/serialize'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
 import { moveToTrash } from '../lib/trash'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
 import {
 	type TypeRuleViolation,
 	checkTypeRules,
@@ -3190,6 +3192,31 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 
 	// Dedup so duplicates in the request don't double-write or double-report.
 	const uniqueIds = Array.from(new Set(ids))
+
+	// A type may list the types it can link to (same rule as POST /api/relationships). Checked once
+	// for the whole call, before anything is written: a refused link is a request error.
+	if (addEdges && addEdges.length > 0) {
+		const linkRefusals = await checkLinksAgainstTypeRules(
+			db,
+			workspaceId,
+			uniqueIds.flatMap((id) =>
+				addEdges.map((e) =>
+					e.direction === 'in'
+						? { type: e.type, sourceId: e.target_id, targetId: id }
+						: { type: e.type, sourceId: id, targetId: e.target_id },
+				),
+			),
+		)
+		if (linkRefusals.length > 0) {
+			reportTypeRuleRefusals(linkRefusals, {
+				workspaceId,
+				actorId,
+				actorType: c.get('actorType'),
+				header: (name) => c.req.header(name),
+			})
+			return c.json(typeRuleRefusalBody(linkRefusals), 400)
+		}
+	}
 
 	// Scope the fetch to the header workspace — ids that don't belong here
 	// collapse into "Object not found" without revealing whether they exist

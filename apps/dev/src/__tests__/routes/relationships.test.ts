@@ -21,9 +21,10 @@ const wsId = '00000000-0000-0000-0000-000000000001'
 
 // POST /api/relationships first asks which endpoint ids live in the caller's
 // workspace: one select on objects, one on files (queued in that order). Ids
-// found in objects need no further lookups. Returns two queue entries; spread them.
+// found in objects need no further lookups. The third select reads the workspace's type rules
+// (an empty row: no rules). Returns three queue entries; spread them.
 function endpointsInWorkspace(...ids: string[]) {
-	return [ids.map((id) => ({ id })), []]
+	return [ids.map((id) => ({ id })), [], []]
 }
 
 describe('Relationships Routes', () => {
@@ -114,6 +115,86 @@ describe('Relationships Routes', () => {
 			// because that only fires when a fresh row comes back from the ON CONFLICT.
 			expect(calls.inserts).toHaveLength(1)
 			expect(capturePosthogEventMock).not.toHaveBeenCalled()
+		})
+
+		describe('type link rules', () => {
+			const rules = { task: { allowed_link_types: ['bet', 'insight'] } }
+			const workspaceWithRules = { settings: { type_rules: rules } }
+
+			it('refuses a link to a type the source type may not link to and names the allowed types', async () => {
+				const createBody = buildCreateRelationshipBody({ type: 'relates_to' })
+				const { app, mockResults, calls } = createTestApp(relationshipsRoutes, '/api/relationships')
+				mockResults.selectQueue = [
+					[{ id: createBody.source_id }, { id: createBody.target_id }],
+					[],
+					[workspaceWithRules],
+					[
+						{ id: createBody.source_id, type: 'task' },
+						{ id: createBody.target_id, type: 'company' },
+					],
+				]
+				mockResults.insert = [buildRelationship()]
+
+				const res = await app.request(
+					jsonRequest('POST', '/api/relationships', createBody, { 'x-workspace-id': wsId }),
+				)
+
+				expect(res.status).toBe(400)
+				const body = await res.json()
+				expect(body.error.message).toBe(
+					'link from task to company not allowed, allowed: bet, insight',
+				)
+				expect(calls.inserts).toHaveLength(0)
+				expect(capturePosthogEventMock).toHaveBeenCalledWith(
+					'type_rule_refused',
+					expect.any(String),
+					expect.objectContaining({ object_type: 'task', rule: 'link_pair' }),
+				)
+			})
+
+			it('allows a link to a type on the list', async () => {
+				const rel = buildRelationship()
+				const createBody = buildCreateRelationshipBody({ type: 'relates_to' })
+				const { app, mockResults } = createTestApp(relationshipsRoutes, '/api/relationships')
+				mockResults.selectQueue = [
+					[{ id: createBody.source_id }, { id: createBody.target_id }],
+					[],
+					[workspaceWithRules],
+					[
+						{ id: createBody.source_id, type: 'task' },
+						{ id: createBody.target_id, type: 'bet' },
+					],
+				]
+				mockResults.insert = [rel]
+
+				const res = await app.request(
+					jsonRequest('POST', '/api/relationships', createBody, { 'x-workspace-id': wsId }),
+				)
+
+				expect(res.status).toBe(201)
+			})
+
+			it('does not hold a system link to the list', async () => {
+				const rel = buildRelationship()
+				const createBody = buildCreateRelationshipBody({ type: 'in_loop' })
+				const { app, mockResults } = createTestApp(relationshipsRoutes, '/api/relationships')
+				mockResults.selectQueue = [
+					[{ id: createBody.source_id }, { id: createBody.target_id }],
+					[],
+					[workspaceWithRules],
+					[
+						{ id: createBody.source_id, type: 'task' },
+						{ id: createBody.target_id, type: 'company' },
+					],
+				]
+				mockResults.insert = [rel]
+
+				const res = await app.request(
+					jsonRequest('POST', '/api/relationships', createBody, { 'x-workspace-id': wsId }),
+				)
+
+				expect(res.status).toBe(201)
+			})
 		})
 
 		it('returns 404 and writes nothing when the target is not in the workspace', async () => {

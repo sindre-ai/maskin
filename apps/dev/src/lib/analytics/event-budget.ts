@@ -40,6 +40,9 @@ const TIER1_EXACT = new Set([
 	'design_round_sent',
 	// EU-only refusals: a handful a day at most, and the count is the success measure of the EU-only bet.
 	'eu_only_call_refused',
+	// Type rules bet: a new custom type and a refused write are rare and are the success and stall measures.
+	'custom_type_created',
+	'type_rule_refused',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',

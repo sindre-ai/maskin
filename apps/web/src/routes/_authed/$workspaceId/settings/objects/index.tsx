@@ -1,5 +1,6 @@
 import { AddItemTypeDialog, parseItemTypeProposal } from '@/components/objects/add-item-type-dialog'
 import { PropertyTypeGrid, propertyTypeLabel } from '@/components/objects/property-type-grid'
+import { TypeRulesEditor } from '@/components/objects/type-rules-editor'
 import { SettingsLinkRow } from '@/components/settings/settings-link-row'
 import { SettingsPageTitle } from '@/components/settings/settings-page-title'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -19,6 +20,7 @@ import {
 import { useAvailableObjectTypes } from '@/hooks/use-available-object-types'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
+import { ApiError } from '@/lib/api'
 import { relationshipTypeLabel } from '@/lib/constants'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -115,9 +117,14 @@ function ObjectsPage() {
 			[activeType]: [...currentFields, newField],
 		}
 
-		updateWorkspace.mutate({
-			settings: { ...settings, field_definitions: updatedDefs },
-		})
+		updateWorkspace.mutate(
+			{ settings: { ...settings, field_definitions: updatedDefs } },
+			{
+				// The server refuses a property past the type's limit and says so.
+				onError: (err) =>
+					toast.error(err instanceof ApiError ? err.message : 'Could not add the property.'),
+			},
+		)
 		resetForm()
 		setShowAdd(false)
 	}
@@ -176,6 +183,15 @@ function ObjectsPage() {
 							</Link>
 						</Button>
 					</div>
+					<TypeRulesEditor
+						key={activeType}
+						workspaceId={workspaceId}
+						settings={settings}
+						type={activeType}
+						typeLabel={activeLabel}
+						linkTypeOptions={objectTypes}
+						canEdit={canAddType}
+					/>
 				</>
 			) : (
 				<>
