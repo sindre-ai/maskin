@@ -49,6 +49,11 @@ function wordProtection(id: ProtectionId): { cause: string; changedBy: string } 
 				cause: 'This is one batch of more than 10 items, so a person decides it as one.',
 				changedBy: `${OWNER} can decide it on its card.`,
 			}
+		case 'person_only_changes':
+			return {
+				cause: 'Only a person can change what an agent may do, so an agent cannot change access.',
+				changedBy: `${OWNER} can make the change on the access page.`,
+			}
 	}
 }
 
