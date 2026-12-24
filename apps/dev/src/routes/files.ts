@@ -30,6 +30,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 import { trackFileSaved } from '../lib/analytics/file-events'
+import { fileWriteTrace, noteFileWrite } from '../lib/analytics/file-write-trace'
 import { linkFilesToConversation } from '../lib/conversation-file-links'
 import {
 	buildCreatedAtCursorConditions,
@@ -289,6 +290,10 @@ const createFileRoute = createRoute({
 	},
 })
 
+// One file_write_integrity event per create or content update attempt, see lib/analytics/file-write-trace.ts.
+app.use('/', fileWriteTrace('create'))
+app.use('/:id', fileWriteTrace('update'))
+
 app.openapi(createFileRoute, (async (c) => {
 	const db = c.get('db')
 	const storage = c.get('storageProvider')
@@ -378,6 +383,15 @@ app.openapi(createFileRoute, (async (c) => {
 		}
 		return c.json(createApiError('INTERNAL_ERROR', 'Failed to store file bytes'), 500)
 	}
+
+	noteFileWrite(c, {
+		fileId: created.id,
+		workspaceId,
+		fileName: created.name,
+		mimeType: created.mimeType,
+		newSizeBytes: sizeBytes,
+		storedSha256: created.contentHash ?? undefined,
+	})
 
 	// The chat or work item the caller named. Best effort, like the provenance links: the
 	// file is already stored, and a failed link never fails the create.
@@ -1219,6 +1233,13 @@ app.openapi(updateFileRoute, (async (c) => {
 	if (!existing || !(await isWorkspaceWriter(db, actorId, existing.workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'File not found'), 404)
 	}
+	noteFileWrite(c, {
+		fileId: existing.id,
+		workspaceId: existing.workspaceId,
+		fileName: existing.name,
+		mimeType: existing.mimeType,
+		previousSizeBytes: existing.sizeBytes,
+	})
 
 	// A large file's bytes are never loaded here, so they cannot be replaced or
 	// hashed for if_match. Only its metadata can change.
@@ -1354,6 +1375,12 @@ app.openapi(updateFileRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'File not found'), 404)
 	}
 	const updated = saved.row
+	noteFileWrite(c, {
+		fileName: updated.name,
+		mimeType: updated.mimeType,
+		newSizeBytes: updated.sizeBytes,
+		storedSha256: updated.contentHash ?? undefined,
+	})
 
 	if (saved.contentChanged) {
 		void trackFileSaved({

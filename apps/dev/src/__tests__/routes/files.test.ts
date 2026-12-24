@@ -889,3 +889,196 @@ describe('Files Routes', () => {
 		})
 	})
 })
+
+describe('file_write_integrity', () => {
+	function integrityCaptures() {
+		return vi
+			.mocked(capturePosthogEvent)
+			.mock.calls.filter(([event]) => event === 'file_write_integrity')
+	}
+	function lastProps() {
+		return integrityCaptures().at(-1)?.[2] as Record<string, unknown>
+	}
+
+	beforeEach(() => {
+		vi.stubEnv('FRONTEND_URL', 'http://localhost:5173')
+		vi.mocked(capturePosthogEvent).mockClear()
+	})
+
+	afterEach(() => {
+		vi.restoreAllMocks()
+		vi.unstubAllEnvs()
+	})
+
+	it('emits one written event for a create, with the request and stored sizes', async () => {
+		const { app, mockResults } = createImportTestApp(filesRoutes, '/api/files')
+		const body = buildCreateFileBody({
+			name: 'Budget.XLSX',
+			mime_type: 'application/octet-stream',
+			content: Buffer.from('twelve bytes').toString('base64'),
+			encoding: 'base64',
+		})
+		const inserted = buildFile({
+			workspaceId,
+			name: body.name,
+			mimeType: body.mime_type,
+			sizeBytes: 12,
+			contentHash: sha256Hex(Buffer.from('twelve bytes')),
+		})
+		mockResults.insertQueue = [[inserted], [{ id: 'evt-1' }]]
+
+		const res = await app.request(
+			jsonRequest('POST', '/api/files', body, { ...authedHeaders(), 'X-Client-Source': 'mcp' }),
+		)
+
+		expect(res.status).toBe(201)
+		expect(integrityCaptures()).toHaveLength(1)
+		expect(lastProps()).toMatchObject({
+			outcome: 'written',
+			op: 'create',
+			path: 'mcp_inline',
+			client_source: 'mcp',
+			workspace_id: workspaceId,
+			file_id: inserted.id,
+			file_extension: 'xlsx',
+			mime_type: 'application/octet-stream',
+			is_binary: true,
+			received_chars: body.content.length,
+			received_chars_mod4: body.content.length % 4,
+			declared_encoding: 'base64',
+			decoded_bytes: 12,
+			new_size_bytes: 12,
+			previous_size_bytes: null,
+			expected_sha_given: false,
+			verified: false,
+			error_class: null,
+			http_status: 201,
+		})
+		expect(typeof lastProps().request_bytes).toBe('number')
+	})
+
+	it('emits one rejected event with invalid_base64 when the content is cut off', async () => {
+		const { app } = createImportTestApp(filesRoutes, '/api/files')
+		const full = Buffer.from('a binary payload that gets cut').toString('base64')
+		const body = buildCreateFileBody({
+			name: 'cut.png',
+			mime_type: 'image/png',
+			content: full.slice(0, full.length - 3),
+			encoding: 'base64',
+		})
+
+		const res = await app.request(jsonRequest('POST', '/api/files', body, authedHeaders()))
+
+		expect(res.status).toBe(400)
+		expect(integrityCaptures()).toHaveLength(1)
+		expect(lastProps()).toMatchObject({
+			outcome: 'rejected',
+			op: 'create',
+			path: 'json',
+			file_id: null,
+			decoded_bytes: null,
+			received_chars: body.content.length,
+			received_chars_mod4: (full.length - 3) % 4,
+			error_class: 'invalid_base64',
+			error_code: 'VALIDATION_ERROR',
+			http_status: 400,
+		})
+	})
+
+	it('emits one failed event with storage_put_failed when the put fails', async () => {
+		const { app, mockResults, storageProvider } = createImportTestApp(filesRoutes, '/api/files')
+		const body = buildCreateFileBody()
+		mockResults.insertQueue = [[buildFile({ workspaceId, name: body.name })]]
+		vi.mocked(storageProvider.put).mockRejectedValueOnce(new Error('s3 down'))
+
+		const res = await app.request(jsonRequest('POST', '/api/files', body, authedHeaders()))
+
+		expect(res.status).toBe(500)
+		expect(integrityCaptures()).toHaveLength(1)
+		expect(lastProps()).toMatchObject({
+			outcome: 'failed',
+			file_id: null,
+			error_class: 'storage_put_failed',
+			http_status: 500,
+		})
+	})
+
+	it('still emits one failed event when the create fails before anything is stored', async () => {
+		const { app, mockResults } = createImportTestApp(filesRoutes, '/api/files')
+		mockResults.insertQueue = []
+		const body = buildCreateFileBody()
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+
+		const res = await app.request(jsonRequest('POST', '/api/files', body, authedHeaders()))
+
+		expect(res.status).toBeGreaterThanOrEqual(500)
+		expect(integrityCaptures()).toHaveLength(1)
+		expect(lastProps().outcome).toBe('failed')
+		expect(typeof lastProps().error_class).toBe('string')
+	})
+
+	it('emits one written event for a content update, with previous and new sizes', async () => {
+		const { app, mockResults } = createImportTestApp(filesRoutes, '/api/files')
+		const file = buildFile({ workspaceId, mimeType: 'text/markdown', sizeBytes: 100 })
+		const updated = { ...file, sizeBytes: 9, contentHash: sha256Hex(Buffer.from('# Updated')) }
+		mockResults.selectQueue = [[file], [buildWorkspaceMember({ workspaceId })], [file]]
+		mockResults.updateQueue = [[updated]]
+
+		const res = await app.request(
+			jsonRequest('PATCH', `/api/files/${file.id}`, {
+				content: '# Updated',
+				expected_sha256: sha256Hex(Buffer.from('# Updated')),
+			}),
+		)
+
+		expect(res.status).toBe(200)
+		expect(integrityCaptures()).toHaveLength(1)
+		expect(lastProps()).toMatchObject({
+			outcome: 'written',
+			op: 'update',
+			file_id: file.id,
+			workspace_id: workspaceId,
+			previous_size_bytes: 100,
+			new_size_bytes: 9,
+			size_delta_pct: -91,
+			expected_sha_given: true,
+			verified: true,
+			is_binary: false,
+		})
+	})
+
+	it('emits one rejected not_found event when the file to update does not exist', async () => {
+		const { app, mockResults } = createImportTestApp(filesRoutes, '/api/files')
+		mockResults.selectQueue = [[]]
+
+		const res = await app.request(
+			jsonRequest(
+				'PATCH',
+				'/api/files/11111111-1111-4111-8111-111111111111',
+				{ content: 'x' },
+				authedHeaders(),
+			),
+		)
+
+		expect(res.status).toBe(404)
+		expect(integrityCaptures()).toHaveLength(1)
+		expect(lastProps()).toMatchObject({
+			outcome: 'rejected',
+			op: 'update',
+			error_class: 'not_found',
+			http_status: 404,
+		})
+	})
+
+	it('emits nothing for a metadata-only update', async () => {
+		const { app, mockResults } = createImportTestApp(filesRoutes, '/api/files')
+		const file = buildFile({ workspaceId, name: 'old.md' })
+		mockResults.selectQueue = [[file], [buildWorkspaceMember({ workspaceId })], [file]]
+		mockResults.updateQueue = [[{ ...file, name: 'new.md' }]]
+
+		const res = await app.request(jsonRequest('PATCH', `/api/files/${file.id}`, { name: 'new.md' }))
+
+		expect(res.status).toBe(200)
+		expect(integrityCaptures()).toHaveLength(0)
+	})
+})
