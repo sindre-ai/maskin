@@ -124,7 +124,7 @@ describe('TaskSessionRestarter', () => {
 		// The restart carries what ended the earlier run, in front of the restart prompt.
 		expect(call.actionPrompt).toContain('the attempt before this one did not finish')
 		expect(call.actionPrompt).toContain('What went wrong (ended_early)')
-		expect(call.actionPrompt).toContain('ended early while the task is still in progress')
+		expect(call.actionPrompt).toContain('The session ended while the task was still in progress')
 
 		// The next tick sees a live session newer than the ended one, so it does not start another.
 		await sweep()
