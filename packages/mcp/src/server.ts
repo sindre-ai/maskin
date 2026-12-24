@@ -29,6 +29,7 @@ import {
 	normalizeLoopViewName,
 	objectFieldFiltersToQuery,
 	readLoopViews,
+	resolveFields,
 	resolveToolKind,
 	resolveWebAppBaseUrl,
 	slimForYouItems,
@@ -6310,8 +6311,11 @@ export function createMcpServer(config: McpConfig) {
 				const typeSchema: Record<string, unknown> = {
 					display_name: displayNames[t] ?? t,
 					statuses: statuses[t] ?? [],
-					fields: fieldDefinitions[t] ?? [],
+					// A child type lists its parent's fields first, so an agent sees what it must fill in.
+					fields: resolveFields(t, (x) => fieldDefinitions[x] ?? [], typeRules).all,
 				}
+				const parentType = typeRules[t]?.parent_type
+				if (parentType) typeSchema.parent_type = parentType
 				// Read the description to pick a type, and follow the agent rule when you write one.
 				const description = describeType(t, typeRules)
 				if (description) typeSchema.description = description

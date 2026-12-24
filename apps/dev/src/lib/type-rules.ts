@@ -4,7 +4,7 @@ import {
 	getEnabledModuleIds,
 	getModuleDefaultSettings,
 } from '@maskin/module-sdk'
-import { createApiError } from '@maskin/shared'
+import { type TypeRules, createApiError, resolveFields } from '@maskin/shared'
 
 /**
  * Type rules checked on a write: a required field is not left empty, a value written to an
@@ -67,13 +67,8 @@ export function typeKeyForEvent(type: string): string {
 	return moduleTypes.includes(type) ? type : 'custom'
 }
 
-/**
- * The field definitions that apply to a type. What the workspace stored for the type wins. A type
- * the workspace never stored fields for (knowledge, in most workspaces) gets the defaults of the
- * extensions it has enabled, so the extension's own rules (summary is required) hold without a
- * settings change.
- */
-export function effectiveFieldDefinitions(
+/** What a type stores for itself: the workspace's own fields, else its extension's defaults. */
+function ownFieldDefinitions(
 	settings: Record<string, unknown> | null | undefined,
 	type: string,
 ): FieldDefinition[] {
@@ -86,6 +81,21 @@ export function effectiveFieldDefinitions(
 		if (defaults?.length) return defaults
 	}
 	return []
+}
+
+/**
+ * The field definitions that apply to a type. What the workspace stored for the type wins. A type
+ * the workspace never stored fields for (knowledge, in most workspaces) gets the defaults of the
+ * extensions it has enabled, so the extension's own rules (summary is required) hold without a
+ * settings change. A type with a parent also carries the parent's fields, and a field the parent
+ * requires stays required for the child.
+ */
+export function effectiveFieldDefinitions(
+	settings: Record<string, unknown> | null | undefined,
+	type: string,
+): FieldDefinition[] {
+	const rules = settings?.type_rules as TypeRules | undefined
+	return resolveFields(type, (t) => ownFieldDefinitions(settings, t), rules).all
 }
 
 function looseKey(value: string): string {

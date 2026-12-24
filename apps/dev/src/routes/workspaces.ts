@@ -12,6 +12,7 @@ import {
 	WORKSPACE_UPDATE_DIFF_FIELDS,
 	applyItemType,
 	checkFieldCaps,
+	checkParentTypes,
 	computeChanges,
 	createWorkspaceSchema,
 	deleteWorkspaceSchema,
@@ -657,15 +658,30 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		}
 	}
 
-	// A type cannot get more fields than its limit. Types already over it keep every field and only
-	// cannot add. The limits that count are the ones after this save, so a limit can be raised and a
-	// field added together.
-	if (body.settings?.field_definitions) {
-		const refusals = checkFieldCaps(
-			existingSettings.field_definitions as Record<string, unknown[]> | undefined,
-			body.settings.field_definitions,
-			(body.settings.type_rules ?? storedTypeRules) as TypeRules,
-		)
+	// A type cannot get more fields than its limit, and the parent rules hold. Types already over
+	// their limit keep every field and only cannot add. The limits that count are the ones after this
+	// save, so a limit can be raised and a field added together. A field a type inherits counts too.
+	if (body.settings?.field_definitions || body.settings?.type_rules) {
+		const afterFieldDefs = (body.settings.field_definitions ??
+			existingSettings.field_definitions) as Record<string, unknown[]> | undefined
+		const afterRules = (body.settings.type_rules ?? storedTypeRules) as TypeRules
+		const refusals = [
+			...checkFieldCaps(
+				existingSettings.field_definitions as Record<string, unknown[]> | undefined,
+				afterFieldDefs,
+				afterRules,
+				storedTypeRules,
+			),
+			...checkParentTypes(
+				{
+					field_definitions: existingSettings.field_definitions as
+						| Record<string, unknown[]>
+						| undefined,
+					type_rules: storedTypeRules,
+				},
+				{ field_definitions: afterFieldDefs, type_rules: afterRules },
+			),
+		]
 		if (refusals.length > 0) {
 			reportTypeRuleRefusals(refusals, {
 				workspaceId: id,

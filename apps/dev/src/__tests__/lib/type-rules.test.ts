@@ -410,3 +410,86 @@ describe('typeKeyForEvent', () => {
 		expect(typeKeyForEvent('supplier_part')).toBe('custom')
 	})
 })
+
+describe('parent types in the write check', () => {
+	const settings = {
+		enabled_modules: ['work'],
+		field_definitions: {
+			content: [
+				{ name: 'channel', type: 'enum', values: ['linkedin', 'blog'], required: true },
+				{ name: 'cta', type: 'text', required: false },
+			],
+			linkedin_post: [{ name: 'hashtags', type: 'text', required: true }],
+		},
+		type_rules: { linkedin_post: { parent_type: 'content' } },
+	}
+
+	it('gives a child its parent fields, then its own', () => {
+		expect(effectiveFieldDefinitions(settings, 'linkedin_post').map((d) => d.name)).toEqual([
+			'channel',
+			'cta',
+			'hashtags',
+		])
+	})
+
+	it('refuses a child write that leaves a parent required field empty and names the field', () => {
+		const v = checkTypeRules({
+			type: 'linkedin_post',
+			settings,
+			metadata: { hashtags: '#ai' },
+			mode: 'create',
+		})
+		expect(v).toHaveLength(1)
+		expect(v[0]).toMatchObject({ rule: 'required_field', field: 'channel' })
+		expect(v[0]?.message).toContain('channel is required for linkedin_post')
+	})
+
+	it('refuses the parent and the child field together, one entry each', () => {
+		const v = checkTypeRules({ type: 'linkedin_post', settings, metadata: {}, mode: 'create' })
+		expect(v.map((x) => x.field)).toEqual(['channel', 'hashtags'])
+	})
+
+	it('checks the parent enum on a child write', () => {
+		const v = checkTypeRules({
+			type: 'linkedin_post',
+			settings,
+			metadata: { channel: 'podcast', hashtags: '#ai' },
+			mode: 'create',
+		})
+		expect(v[0]).toMatchObject({
+			rule: 'enum_value',
+			field: 'channel',
+			allowed: ['linkedin', 'blog'],
+		})
+	})
+
+	it('lets a child write with every required field through', () => {
+		expect(
+			checkTypeRules({
+				type: 'linkedin_post',
+				settings,
+				metadata: { channel: 'linkedin', hashtags: '#ai' },
+				mode: 'create',
+			}),
+		).toEqual([])
+	})
+
+	it('never checks a field an update does not set, and never a status-only change', () => {
+		expect(
+			checkTypeRules({
+				type: 'linkedin_post',
+				settings,
+				metadata: { cta: 'Read on' },
+				mode: 'update',
+			}),
+		).toEqual([])
+		expect(
+			checkTypeRules({ type: 'linkedin_post', settings, metadata: undefined, mode: 'update' }),
+		).toEqual([])
+	})
+
+	it('does not change a type that has no parent', () => {
+		const v = checkTypeRules({ type: 'content', settings, metadata: {}, mode: 'create' })
+		expect(v.map((x) => x.field)).toEqual(['channel'])
+	})
+})
