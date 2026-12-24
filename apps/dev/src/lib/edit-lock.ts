@@ -1,6 +1,7 @@
-import type { Database } from '@maskin/db'
-import { actors, triggers } from '@maskin/db/schema'
-import { eq } from 'drizzle-orm'
+import type { Database, Transaction } from '@maskin/db'
+import { actors, objects, triggers, workspaceSkills } from '@maskin/db/schema'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { trackLockWriteAllowed } from './analytics/edit-lock-events'
 import { type ApiErrorResponse, createApiError } from './errors'
 
@@ -8,7 +9,8 @@ import { type ApiErrorResponse, createApiError } from './errors'
  * The lock: a person switches it on for an item and from then on an agent cannot change it
  * (bet "Lock items against agent changes", spec section 0). One guard decides every case, and one
  * small adapter per kind of item tells it how to read the item. Agents and triggers are the first
- * two kinds; items, flows and skills register their own adapter later and reuse the guard.
+ * two kinds; items and flows share one adapter (a flow is an object of type loop), skills register
+ * theirs later and reuse the guard.
  *
  * The flag lives at metadata.edit_locked. It is not called locked or is_locked: installed_loops
  * already has an is_locked column that means "managed by the marketplace".
@@ -19,7 +21,7 @@ import { type ApiErrorResponse, createApiError } from './errors'
 
 export const EDIT_LOCK_KEY = 'edit_locked'
 
-export type LockKind = 'agent' | 'trigger'
+export type LockKind = 'agent' | 'trigger' | 'object'
 
 /** What a caller is trying to do to the item. */
 export type EditOperation =
@@ -28,6 +30,9 @@ export type EditOperation =
 	| 'pause'
 	| 'enable'
 	| 'reset'
+	| 'bulk_update'
+	| 'migrate_type'
+	| 'undo_write'
 	| 'skill_file_write'
 	| 'skill_file_delete'
 	| 'skill_attach'
@@ -38,6 +43,8 @@ export interface LockedEntity {
 	/** The item's workspace, when the row carries one (a trigger does, an agent does not). */
 	workspaceId: string | null
 	metadata: unknown
+	/** Objects only: the object's type (task, bet, loop ...), a category name for the events. */
+	objectType?: string
 }
 
 /**
@@ -84,9 +91,41 @@ export const triggerLockAdapter: EditLockAdapter = {
 	touchedFields: definedKeys,
 }
 
+/**
+ * Items and flows. For an update the guard reads the request body flattened by objectGuardPayload,
+ * so the lock switch (stored at metadata.edit_locked) is seen the same way as on an agent.
+ */
+export const objectLockAdapter: EditLockAdapter = {
+	kind: 'object',
+	async load(db, id) {
+		const [row] = await db
+			.select({ workspaceId: objects.workspaceId, metadata: objects.metadata, type: objects.type })
+			.from(objects)
+			.where(eq(objects.id, id))
+			.limit(1)
+		return row
+			? { workspaceId: row.workspaceId, metadata: row.metadata, objectType: row.type }
+			: null
+	},
+	touchedFields: definedKeys,
+}
+
+/**
+ * The update body of an object as the guard reads it: the body as sent, plus the lock switch lifted
+ * out of metadata to the top level where the guard looks for it.
+ */
+export function objectGuardPayload(body: {
+	metadata?: Record<string, unknown> | undefined
+	[key: string]: unknown
+}): Record<string, unknown> {
+	const requested = body.metadata?.[EDIT_LOCK_KEY]
+	return requested === undefined ? { ...body } : { ...body, [EDIT_LOCK_KEY]: requested }
+}
+
 const ADAPTERS: Record<LockKind, EditLockAdapter> = {
 	agent: agentLockAdapter,
 	trigger: triggerLockAdapter,
+	object: objectLockAdapter,
 }
 
 /** True when a person has switched the lock on. Anything but a literal true reads as unlocked. */
@@ -125,7 +164,7 @@ export type GuardOutcome =
 			propose?: boolean
 	  }
 
-const KIND_LABEL: Record<LockKind, string> = { agent: 'agent', trigger: 'trigger' }
+const KIND_LABEL: Record<LockKind, string> = { agent: 'agent', trigger: 'trigger', object: 'item' }
 
 function lockedRefusal(kind: LockKind) {
 	return {
@@ -163,7 +202,7 @@ function lockChangeRefusal(kind: LockKind) {
  * edit_locked and whether that changes the stored value.
  */
 export async function guardEdit(
-	db: Database,
+	db: Database | Transaction,
 	args: {
 		kind: LockKind
 		id: string
@@ -183,7 +222,7 @@ export async function guardEdit(
 	},
 ): Promise<GuardOutcome> {
 	const adapter = ADAPTERS[args.kind]
-	const entity = args.entity ?? (await adapter.load(db, args.id))
+	const entity = args.entity ?? (await adapter.load(db as Database, args.id))
 	if (!entity) return { refusal: null, lockChangedTo: null }
 
 	const payload = args.payload ?? {}
@@ -217,6 +256,134 @@ export async function guardEdit(
 		actorId: args.caller.actorId,
 		kind: args.kind,
 		entityId: args.id,
+		objectType: entity.objectType,
 	})
 	return { refusal: null, lockChangedTo }
+}
+
+function lockedByPerson(caller: EditCaller): boolean {
+	return caller.actorType === 'human'
+}
+
+/**
+ * For a call that changes or removes several items at once (bulk update, migrate type): refused
+ * whole when any of them is locked, with nothing stored as a proposal. A person passes. Ids that
+ * do not exist are not this guard's business: the route reports them itself.
+ */
+export async function guardEditMany(
+	db: Database | Transaction,
+	args: {
+		ids: string[]
+		caller: EditCaller
+		operation: EditOperation
+		/** The patch every item gets. An agent that sets the lock switch in it is refused (403). */
+		payload?: Record<string, unknown>
+	},
+): Promise<{ refusal: { status: 403 | 423; body: ApiErrorResponse } | null }> {
+	if (lockedByPerson(args.caller)) return { refusal: null }
+	// The lock is a person's alone, also when one patch sets it on many items at once.
+	if (args.payload?.[EDIT_LOCK_KEY] !== undefined) return { refusal: lockChangeRefusal('object') }
+	if (args.ids.length === 0) return { refusal: null }
+	const rows = await db
+		.select({ id: objects.id, metadata: objects.metadata })
+		.from(objects)
+		.where(inArray(objects.id, args.ids))
+	const locked = rows.filter((row) => isEditLocked(row.metadata)).length
+	if (locked === 0) return { refusal: null }
+	return {
+		refusal: {
+			status: 423,
+			body: createApiError(
+				'LOCKED',
+				`${locked === 1 ? '1 of these items is' : `${locked} of these items are`} locked. A person must make this change. Nothing was changed. Do not retry this call.`,
+				undefined,
+				'Tell the person which items are locked and what you wanted to change.',
+			),
+		},
+	}
+}
+
+/** The triggers among `ids` that a person has locked, read with a share lock on the rows. */
+export async function lockedTriggerIds(tx: Transaction, ids: string[]): Promise<string[]> {
+	if (ids.length === 0) return []
+	const rows = await tx
+		.select({ id: triggers.id })
+		.from(triggers)
+		.where(and(inArray(triggers.id, ids), sql`${triggers.metadata}->>'edit_locked' = 'true'`))
+		.for('share')
+	return rows.map((r) => r.id)
+}
+
+/** What of an installed flow a person has locked: the flow object, and the parts inside it. */
+export interface InstallLocks {
+	flow: boolean
+	agents: number
+	triggers: number
+	skills: number
+}
+
+export async function readInstallLocks(
+	db: Database,
+	install: { id: string; objectId: string | null },
+): Promise<InstallLocks> {
+	const lockedInside = (metadata: AnyPgColumn) =>
+		and(
+			sql`(${metadata}->>'installed_loop_id' = ${install.id} OR ${metadata}->>'forked_from_installed_loop_id' = ${install.id})`,
+			sql`${metadata}->>'edit_locked' = 'true'`,
+		)
+	const count = sql<number>`count(*)::int`
+	const [[agents], [trigs], [skills], flowRows] = await Promise.all([
+		db.select({ n: count }).from(actors).where(lockedInside(actors.metadata)),
+		db.select({ n: count }).from(triggers).where(lockedInside(triggers.metadata)),
+		db.select({ n: count }).from(workspaceSkills).where(lockedInside(workspaceSkills.metadata)),
+		install.objectId
+			? db
+					.select({ metadata: objects.metadata })
+					.from(objects)
+					.where(eq(objects.id, install.objectId))
+					.limit(1)
+			: Promise.resolve([] as { metadata: unknown }[]),
+	])
+	return {
+		flow: flowRows.length > 0 && isEditLocked(flowRows[0]?.metadata),
+		agents: agents?.n ?? 0,
+		triggers: trigs?.n ?? 0,
+		skills: skills?.n ?? 0,
+	}
+}
+
+/**
+ * An installed flow can be updated or uninstalled, and either one changes or deletes its agents,
+ * triggers and skills. An agent's call is refused when the flow object or any of those is locked,
+ * otherwise uninstalling the flow would walk around every lock inside it. A person passes.
+ */
+export async function guardInstalledFlow(
+	db: Database,
+	args: {
+		install: { id: string; objectId: string | null }
+		caller: EditCaller
+		operation: 'update' | 'delete'
+	},
+): Promise<{ refusal: { status: 423; body: ApiErrorResponse } | null }> {
+	if (lockedByPerson(args.caller)) return { refusal: null }
+	const locks = await readInstallLocks(db, args.install)
+	const parts = [
+		locks.flow ? 'the flow itself' : null,
+		locks.agents > 0 ? `${locks.agents} agent${locks.agents === 1 ? '' : 's'}` : null,
+		locks.triggers > 0 ? `${locks.triggers} trigger${locks.triggers === 1 ? '' : 's'}` : null,
+		locks.skills > 0 ? `${locks.skills} skill${locks.skills === 1 ? '' : 's'}` : null,
+	].filter((part): part is string => part !== null)
+	if (parts.length === 0) return { refusal: null }
+	const what = args.operation === 'update' ? 'updated' : 'uninstalled'
+	return {
+		refusal: {
+			status: 423,
+			body: createApiError(
+				'LOCKED',
+				`This flow cannot be ${what} by an agent: ${parts.join(', ')} ${parts.length === 1 && locks.flow ? 'is' : 'are'} locked. A person must do this. Nothing was changed. Do not retry this call.`,
+				undefined,
+				`Tell the person the flow has locked parts and that you wanted to ${args.operation === 'update' ? 'update' : 'uninstall'} it.`,
+			),
+		},
+	}
 }

@@ -6,6 +6,7 @@ import { trackLockChangeApproved } from '../lib/analytics/edit-lock-events'
 import type { LockKind } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { editBody } from '../lib/object-update'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
 	type ApplyResult,
@@ -16,11 +17,13 @@ import {
 	eventEntityType,
 	listPendingEntityIds,
 	maskValues,
+	objectTypeOf,
 	readCurrentValues,
 	releaseClaim,
 	touchedPayloadFields,
 } from '../lib/pending-item-changes'
 import { applyActorReset, applyActorUpdate } from './actors'
+import { applyObjectPatch } from './objects'
 import { applyTriggerUpdate } from './triggers'
 
 /**
@@ -46,7 +49,7 @@ type Env = {
 
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
-const entityTypeSchema = z.enum(['agent', 'trigger'])
+const entityTypeSchema = z.enum(['agent', 'trigger', 'object'])
 const statusSchema = z.enum(['pending', 'approved', 'rejected', 'void'])
 
 const fieldChangeSchema = z.object({
@@ -68,6 +71,37 @@ const pendingChangeSchema = z.object({
 	resolved_at: z.string().nullable(),
 	changes: z.array(fieldChangeSchema),
 })
+
+/**
+ * The value a stored change would leave in one field, as the card shows it. An object's body edit
+ * (content, append or replace) is worked out against the stored body; a metadata field is read out
+ * of the stored metadata; every other kind stores its fields by their own names.
+ */
+function proposedValue(
+	kind: LockKind,
+	payload: Record<string, unknown>,
+	field: string,
+	oldValue: unknown,
+): unknown {
+	if (kind !== 'object') return payload[field] ?? null
+	if (field.startsWith('metadata.')) {
+		const meta = (payload.metadata ?? {}) as Record<string, unknown>
+		return meta[field.slice('metadata.'.length)] ?? null
+	}
+	if (field === 'content') {
+		try {
+			const edited = editBody(typeof oldValue === 'string' ? oldValue : null, {
+				content: payload.content as string | undefined,
+				append: payload.append as string | undefined,
+				replace: payload.replace as { find: string; with: string; all?: boolean } | undefined,
+			})
+			return edited ?? payload.content ?? null
+		} catch {
+			return payload.content ?? payload.append ?? null
+		}
+	}
+	return payload[field] ?? null
+}
 
 async function describeChange(db: Database, row: PendingRow) {
 	const kind = row.entityType as LockKind
@@ -97,7 +131,7 @@ async function describeChange(db: Database, row: PendingRow) {
 		changes: fields.map((field) => ({
 			field,
 			old: shownOld[field] ?? null,
-			new: operation === 'reset' ? null : (payload[field] ?? null),
+			new: operation === 'reset' ? null : proposedValue(kind, payload, field, current[field]),
 		})),
 	}
 }
@@ -248,6 +282,14 @@ async function applyStored(
 			approval: true,
 		})
 	}
+	if (row.entityType === 'object') {
+		return applyObjectPatch(db, {
+			id: row.entityId,
+			actorId: approverId,
+			actorType: caller.actorType,
+			body: payload as never,
+		})
+	}
 	return applyTriggerUpdate(db, {
 		actorId: approverId,
 		actorType: caller.actorType,
@@ -328,11 +370,12 @@ app.openapi(approveRoute, async (c) => {
 	}
 
 	const kind = claimed.entityType as LockKind
+	const objectType = kind === 'object' ? await objectTypeOf(db, claimed.entityId) : null
 	await recordEvent(db, {
 		workspaceId,
 		actorId,
 		action: 'change_approved',
-		entityType: eventEntityType(kind),
+		entityType: eventEntityType(kind, objectType),
 		entityId: claimed.entityId,
 		data: {
 			pending_change_id: claimed.id,
@@ -351,6 +394,7 @@ app.openapi(approveRoute, async (c) => {
 		kind,
 		entityId: claimed.entityId,
 		operation: claimed.operation,
+		objectType,
 	})
 	return c.json(
 		{ id: claimed.id, status: 'approved' as const, entity_type: kind, entity_id: claimed.entityId },
@@ -394,11 +438,12 @@ app.openapi(rejectRoute, async (c) => {
 		return c.json(createApiError('CONFLICT', 'This change is no longer waiting.'), 409)
 	}
 	const kind = claimed.entityType as LockKind
+	const objectType = kind === 'object' ? await objectTypeOf(db, claimed.entityId) : null
 	await recordEvent(db, {
 		workspaceId,
 		actorId,
 		action: 'change_rejected',
-		entityType: eventEntityType(kind),
+		entityType: eventEntityType(kind, objectType),
 		entityId: claimed.entityId,
 		data: {
 			pending_change_id: claimed.id,

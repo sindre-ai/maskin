@@ -12,6 +12,7 @@ import {
 	type EditOperation,
 	guardEdit,
 	isEditLocked,
+	objectGuardPayload,
 } from '../../lib/edit-lock'
 
 const db = {} as never
@@ -192,5 +193,79 @@ describe('guardEdit', () => {
 			})
 			expect(writeAllowedMock.mock.calls[0][0].workspaceId).toBe('ws-9')
 		})
+	})
+})
+
+describe('guardEdit on an item or a flow', () => {
+	const item = (metadata: unknown, objectType = 'task') => ({
+		workspaceId: 'ws-1',
+		metadata,
+		objectType,
+	})
+	const runItem = (args: {
+		caller: EditCaller
+		entity: ReturnType<typeof item>
+		operation?: EditOperation
+		body?: Record<string, unknown>
+	}) =>
+		guardEdit(db, {
+			kind: 'object',
+			id: 'obj-1',
+			operation: args.operation ?? 'update',
+			caller: args.caller,
+			entity: args.entity,
+			payload: objectGuardPayload(args.body ?? {}),
+			deferProposal: true,
+		})
+
+	it('keeps an agent edit of a locked item as a proposal, and says item in the refusal of a delete', async () => {
+		expect(
+			await runItem({ caller: agent, entity: item({ edit_locked: true }), body: { title: 'x' } }),
+		).toEqual({ refusal: null, lockChangedTo: null, propose: true })
+		const refused = await runItem({
+			caller: agent,
+			entity: item({ edit_locked: true }),
+			operation: 'delete',
+		})
+		expect(refused).toMatchObject({ refusal: { status: 423 } })
+		expect(JSON.stringify(refused)).toMatch(/This item is locked/)
+	})
+
+	it('reads the lock switch out of metadata, so an agent cannot set it', async () => {
+		expect(
+			await runItem({
+				caller: agent,
+				entity: item({}),
+				body: { metadata: { edit_locked: true } },
+			}),
+		).toMatchObject({ refusal: { status: 403 } })
+		expect(
+			await runItem({
+				caller: person,
+				entity: item({}),
+				body: { metadata: { edit_locked: true } },
+			}),
+		).toEqual({ refusal: null, lockChangedTo: true })
+	})
+
+	it('lets an agent write an unlocked item, and a person write a locked one', async () => {
+		expect(await runItem({ caller: agent, entity: item({}), body: { title: 'x' } })).toEqual({
+			refusal: null,
+			lockChangedTo: null,
+		})
+		expect(
+			await runItem({ caller: person, entity: item({ edit_locked: true }), body: { title: 'x' } }),
+		).toEqual({ refusal: null, lockChangedTo: null })
+	})
+})
+
+describe('objectGuardPayload', () => {
+	it('lifts the lock switch out of metadata and leaves the rest of the body', () => {
+		expect(objectGuardPayload({ title: 'x', metadata: { edit_locked: false, a: 1 } })).toEqual({
+			title: 'x',
+			metadata: { edit_locked: false, a: 1 },
+			edit_locked: false,
+		})
+		expect(objectGuardPayload({ title: 'x' })).toEqual({ title: 'x' })
 	})
 })

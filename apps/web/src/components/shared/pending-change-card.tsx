@@ -27,10 +27,17 @@ const FIELD_LABELS: Record<string, string> = {
 	target_actor_id: 'Agent to start',
 	enabled: 'On or off',
 	clear_auto_paused: 'Resume after Slack pause',
+	// An item or a flow.
+	title: 'Title',
+	content: 'Text',
+	status: 'Status',
+	driver: 'Owner',
 }
 
 function fieldLabel(field: string): string {
-	return FIELD_LABELS[field] ?? field.replace(/_/g, ' ')
+	// A field of an item's metadata arrives as metadata.<name>.
+	const name = field.startsWith('metadata.') ? field.slice('metadata.'.length) : field
+	return FIELD_LABELS[name] ?? name.replace(/_/g, ' ')
 }
 
 /** A stored value as text: a string as it is, anything else as indented JSON, empty as a dash. */
@@ -67,7 +74,7 @@ function describeWhen(iso: string): string {
 }
 
 /**
- * What an agent asked for on a locked agent or trigger, old value and new value per field, with
+ * What an agent asked for on a locked agent, trigger, item or flow, old value and new value per field, with
  * Approve and Reject. Approving applies it once, as the person. Nothing is drawn while the
  * `item-lock` flag is off, or while the item is unlocked with nothing waiting; a locked item with
  * nothing waiting says so, so the empty state is known to be empty and not broken.

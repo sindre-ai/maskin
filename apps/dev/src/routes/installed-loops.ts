@@ -34,6 +34,7 @@ import {
 	trackLoopInstalled,
 	trackLoopUninstalled,
 } from '../lib/analytics/loop-events'
+import { guardInstalledFlow } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
@@ -82,6 +83,8 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		/** From the auth middleware. Only 'human' is a person (see lib/edit-lock.ts). */
+		actorType?: string
 		agentStorage: AgentStorageManager
 		storageProvider: StorageProvider
 		sessionManager: SessionManager
@@ -760,7 +763,7 @@ app.openapi(updateInstalledLoopRoute, async (c) => {
 	// By-id route: the workspace comes off the row, so check the caller's role
 	// against it before running anything.
 	const [install] = await db
-		.select({ workspaceId: installedLoops.workspaceId })
+		.select({ workspaceId: installedLoops.workspaceId, objectId: installedLoops.objectId })
 		.from(installedLoops)
 		.where(eq(installedLoops.id, id))
 		.limit(1)
@@ -770,6 +773,15 @@ app.openapi(updateInstalledLoopRoute, async (c) => {
 	if (!(await isWorkspaceWriter(db, actorId, install.workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', 'You are not a member of the install workspace'), 403)
 	}
+
+	// An update rewrites the flow's agents, triggers and skills. An agent cannot do that while the
+	// flow or any of them is locked: a person must.
+	const lock = await guardInstalledFlow(db, {
+		install: { id, objectId: install.objectId },
+		caller: { actorId, actorType: c.get('actorType'), workspaceId: install.workspaceId },
+		operation: 'update',
+	})
+	if (lock.refusal) return c.json(lock.refusal.body as never, lock.refusal.status as never)
 
 	let result: Awaited<ReturnType<LoopVersionPusher['updateInstallNow']>>
 	try {
@@ -935,6 +947,15 @@ app.openapi(uninstallLoopRoute, async (c) => {
 	if (!(await isWorkspaceWriter(db, actorId, install.workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', 'You are not a member of the install workspace'), 403)
 	}
+
+	// An uninstall deletes the flow's agents, triggers and skills, or detaches them. An agent cannot
+	// do that while the flow or any of them is locked, or it could walk around every lock inside it.
+	const lock = await guardInstalledFlow(db, {
+		install: { id, objectId: install.objectId },
+		caller: { actorId, actorType: c.get('actorType'), workspaceId: install.workspaceId },
+		operation: 'delete',
+	})
+	if (lock.refusal) return c.json(lock.refusal.body as never, lock.refusal.status as never)
 
 	let removedElements:
 		| { actors: number; triggers: number; skills: number; integrations: number }
