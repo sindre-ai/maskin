@@ -151,7 +151,9 @@ describe('MandatPage', () => {
 			const h = { onStop: vi.fn().mockResolvedValue({ ok: false }), onResume: vi.fn() }
 			render(<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...h} />)
 			fireEvent.click(screen.getByRole('button', { name: 'Stop Alma' }))
-			await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Nothing changed'))
+			await waitFor(() =>
+				expect(screen.getByRole('alert').textContent).toContain('Nothing changed'),
+			)
 		})
 
 		it('shows no buttons to a caller who cannot edit, but still shows the state', () => {
