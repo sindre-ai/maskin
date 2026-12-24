@@ -23,6 +23,7 @@ import type {
 	UpdateNextStepInput,
 } from '@maskin/shared'
 import { and, asc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm'
+import { postComment } from './comments'
 import { recordEvent } from './events/record-event'
 
 type NextStepRow = typeof nextSteps.$inferSelect
@@ -185,7 +186,12 @@ function blockedColumns(blockedOn: BlockedOn | null) {
 /** Lock the driven object, so two writers on the same object take turns. */
 async function lockObject(tx: Transaction, objectId: string) {
 	const [object] = await tx
-		.select({ id: objects.id, workspaceId: objects.workspaceId, type: objects.type })
+		.select({
+			id: objects.id,
+			workspaceId: objects.workspaceId,
+			type: objects.type,
+			metadata: objects.metadata,
+		})
 		.from(objects)
 		.where(eq(objects.id, objectId))
 		.for('update')
@@ -274,6 +280,39 @@ async function syncWake(
 	})
 }
 
+/** The object's own deadline (metadata.deadline, a date), as YYYY-MM-DD, or null. */
+function deadlineOf(metadata: unknown): string | null {
+	const d = (metadata as Record<string, unknown> | null)?.deadline
+	return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null
+}
+
+/**
+ * When a step is due after the object's own deadline, leave one note on the object naming both
+ * dates and the owner. Nothing is blocked or moved. No deadline, or a step due on or before the
+ * deadline day, leaves no note. The note mentions nobody, so it wakes nobody.
+ */
+async function flagStepAfterDeadline(
+	tx: Transaction,
+	ctx: WriteContext,
+	object: { id: string; workspaceId: string; metadata: unknown },
+	step: NextStepRow,
+) {
+	const deadline = deadlineOf(object.metadata)
+	if (!deadline) return
+	const dueDay = step.dueAt.toISOString().slice(0, 10)
+	if (dueDay <= deadline) return
+	const [owner] = await tx
+		.select({ name: actors.name })
+		.from(actors)
+		.where(eq(actors.id, step.ownerActorId))
+	await postComment(tx, {
+		workspaceId: object.workspaceId,
+		actorId: ctx.actorId,
+		entityId: object.id,
+		content: `Heads up: the next step ("${childTaskTitle(step.action)}") is set for ${dueDay}, after this job's deadline of ${deadline}. Owner: ${owner?.name ?? 'unknown'}. Nothing was blocked or moved.`,
+	})
+}
+
 /**
  * Give an object its next step. Refused while it already has an open or blocked one, unless
  * `replace` is set: the old step is then closed as skipped and the new one takes its place. One
@@ -343,6 +382,7 @@ export async function setNextStep(
 			replaced_next_step_id: live?.id ?? null,
 		},
 	})
+	await flagStepAfterDeadline(tx, ctx, object, row)
 	return row
 }
 
@@ -470,6 +510,7 @@ export async function updateNextStep(
 			evidence: closing ? row.evidence : null,
 		},
 	})
+	if (!closing && input.due_at) await flagStepAfterDeadline(tx, ctx, object, row)
 	return row
 }
 
