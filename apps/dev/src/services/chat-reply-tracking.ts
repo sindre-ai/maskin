@@ -1,5 +1,6 @@
 import type { Database } from '@maskin/db'
 import { messages } from '@maskin/db/schema'
+import { detectReplyLanguage } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { chatReplyPath, trackChatReplyPosted } from '../lib/analytics/chat-reply-events'
 import { logger } from '../lib/logger'
@@ -20,6 +21,8 @@ export function reportChatReply(
 		originMessageId: number | null
 		source: 'final_output' | 'post'
 		contentLength: number
+		/** The reply text: only its language code leaves this function. */
+		content: string
 	},
 ): void {
 	const run = async () => {
@@ -48,6 +51,7 @@ export function reportChatReply(
 			path: chatReplyPath(reply.sessionThreadRootId, originThreadRootId),
 			source: reply.source,
 			contentLength: reply.contentLength,
+			replyLanguage: detectReplyLanguage(reply.content),
 		})
 	}
 	run().catch((err: unknown) =>

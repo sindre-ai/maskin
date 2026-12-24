@@ -21,6 +21,7 @@ import {
 import { trackFirstRunRefused } from '../lib/analytics/onboarding-funnel'
 import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { readDeviceLanguages } from '../lib/person-language'
 import {
 	DEFAULT_AGENT_TIMEZONE,
 	findChatPersonId,
@@ -990,6 +991,7 @@ async function spawnOrJoinConversationSession(params: {
 	const rotated = await loadRotationHandoff(db, { conversationId, agentId, threadRootId })
 
 	const requestedModel = await loadMessageModel(db, messageId)
+	const deviceLanguages = await loadMessageDeviceLanguages(db, messageId)
 
 	try {
 		await startSession({
@@ -1022,6 +1024,9 @@ async function spawnOrJoinConversationSession(params: {
 				},
 				// The model named on the message that starts this session, if any.
 				...requestedModelConfig(requestedModel, 'session'),
+				// The device languages of the person who wrote the message, for a person who has not
+				// chosen a language: the system prompt line is built from them at every launch.
+				...(deviceLanguages.length > 0 ? { person_device_languages: deviceLanguages } : {}),
 			},
 			createdBy: message.actorId,
 			// Chat-only spawn: the conversation_id column on the session row
@@ -1167,6 +1172,24 @@ async function spawnOrJoinConversationSession(params: {
  * (the turn is covered by the next spawn's seed history).
  */
 /** The model named on a message (metadata.model), for the session that message starts. */
+/** The device languages the server saved on a person's message; none when it has none. */
+async function loadMessageDeviceLanguages(db: Database, messageId: number): Promise<string[]> {
+	try {
+		const [row] = await db
+			.select({ languages: sql<unknown>`${messages.metadata}->'device_languages'` })
+			.from(messages)
+			.where(eq(messages.id, messageId))
+			.limit(1)
+		return readDeviceLanguages(row?.languages)
+	} catch (err) {
+		logger.warn('Could not read the device languages of a chat message', {
+			messageId,
+			error: String(err),
+		})
+		return []
+	}
+}
+
 async function loadMessageModel(db: Database, messageId: number): Promise<string | null> {
 	const [row] = await db
 		.select({ model: sql<string | null>`${messages.metadata}->>'model'` })

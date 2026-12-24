@@ -1,3 +1,4 @@
+import type { ReplyLanguage } from '@maskin/shared'
 import { logger } from '../logger'
 import { capturePosthogEvent } from './posthog'
 
@@ -30,6 +31,8 @@ export interface ChatReplyPostedProps {
 	source: 'final_output' | 'post'
 	/** Characters in the reply text as stored. The length only, never the text. */
 	contentLength: number
+	/** The language the reply is written in (da, en or other). The code only, never the text. */
+	replyLanguage: ReplyLanguage
 }
 
 /** The path is `session` when the answering session is the one for the origin message's place. */
@@ -60,6 +63,7 @@ export async function trackChatReplyPosted(p: ChatReplyPostedProps): Promise<voi
 			path: p.path,
 			source: p.source,
 			content_length: p.contentLength,
+			reply_language: p.replyLanguage,
 		})
 	} catch (err) {
 		logger.warn('Failed to emit chat_reply_posted', {
