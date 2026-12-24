@@ -6,10 +6,13 @@ import { actors, workspaceMembers, workspaceOnboardingPrompts, workspaces } from
 import { getAllModules } from '@maskin/module-sdk'
 import {
 	type ItemTypeSettings,
+	type TypeRules,
 	WORKSPACE_ADMIN_DIFF_FIELDS,
 	WORKSPACE_COACH_DEFAULT,
 	WORKSPACE_UPDATE_DIFF_FIELDS,
 	applyItemType,
+	checkFieldCaps,
+	checkParentTypes,
 	computeChanges,
 	createWorkspaceSchema,
 	deleteWorkspaceSchema,
@@ -26,9 +29,14 @@ import { and, count, eq, inArray } from 'drizzle-orm'
 import { isPayingWorkspace } from '../lib/analytics/paying-workspace'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isInternalWorkspace, isTeamActor } from '../lib/analytics/team-member'
+import {
+	resolveTypeRuleCreatedVia,
+	trackCustomTypeCreated,
+} from '../lib/analytics/type-rule-events'
 import { allowListRefusal } from '../lib/device-route'
 import { isEnterprise, isEnterpriseActor } from '../lib/enterprise'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { euOnlyConfigProblem, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent } from '../lib/events/record-event'
 import {
 	billingAfterByoTransition,
@@ -46,6 +54,7 @@ import { errorSchema, idParamSchema, workspaceResponseSchema } from '../lib/open
 import { serialize, serializeArray } from '../lib/serialize'
 import { getStripeClient, readStripeEnv } from '../lib/stripe'
 import { newWorkspaceNeedsCard } from '../lib/trial-card'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
 import type { WorkspaceSettings } from '../lib/types'
 import {
 	isWorkspaceHumanAdminOrOwner,
@@ -571,12 +580,21 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		body.settings !== undefined &&
 		'agent_daily_budget' in body.settings &&
 		!isDeepStrictEqual(body.settings.agent_daily_budget, existingSettings.agent_daily_budget)
+	// A type's description, agent rule, field limit and allowed links change what every agent and
+	// member can do, so they are an admin surface too. A value equal to the stored one is not a change.
+	const storedTypeRules = (existingSettings.type_rules ?? {}) as TypeRules
+	const changesTypeRules =
+		body.settings?.type_rules !== undefined &&
+		!isDeepStrictEqual(body.settings.type_rules, storedTypeRules)
 	const callerIsHumanAdminOrOwner = await isWorkspaceHumanAdminOrOwner(db, actorId, id)
-	if ((changesName || changesLlm || changesAgentBudget) && !callerIsHumanAdminOrOwner) {
+	if (
+		(changesName || changesLlm || changesAgentBudget || changesTypeRules) &&
+		!callerIsHumanAdminOrOwner
+	) {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				'Only a workspace admin or owner can change the workspace name, LLM credentials or the agent daily budget',
+				"Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget or a type's rules",
 			),
 			403,
 		)
@@ -638,6 +656,41 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		if (patchSettings) {
 			const { daily_budget: _storedUnchanged, ...withoutDailyBudget } = patchSettings
 			patchSettings = withoutDailyBudget
+		}
+	}
+
+	// A type cannot get more fields than its limit, and the parent rules hold. Types already over
+	// their limit keep every field and only cannot add. The limits that count are the ones after this
+	// save, so a limit can be raised and a field added together. A field a type inherits counts too.
+	if (body.settings?.field_definitions || body.settings?.type_rules) {
+		const afterFieldDefs = (body.settings.field_definitions ??
+			existingSettings.field_definitions) as Record<string, unknown[]> | undefined
+		const afterRules = (body.settings.type_rules ?? storedTypeRules) as TypeRules
+		const refusals = [
+			...checkFieldCaps(
+				existingSettings.field_definitions as Record<string, unknown[]> | undefined,
+				afterFieldDefs,
+				afterRules,
+				storedTypeRules,
+			),
+			...checkParentTypes(
+				{
+					field_definitions: existingSettings.field_definitions as
+						| Record<string, unknown[]>
+						| undefined,
+					type_rules: storedTypeRules,
+				},
+				{ field_definitions: afterFieldDefs, type_rules: afterRules },
+			),
+		]
+		if (refusals.length > 0) {
+			reportTypeRuleRefusals(refusals, {
+				workspaceId: id,
+				actorId,
+				actorType: c.get('actorType'),
+				header: (name) => c.req.header(name),
+			})
+			return c.json(typeRuleRefusalBody(refusals), 400)
 		}
 	}
 
@@ -707,6 +760,28 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 				if (storedIds.has(agentId)) continue
 				const refusal = await allowListRefusal(db, id, agentId)
 				if (refusal) return c.json(createApiError('BAD_REQUEST', refusal), 400)
+			}
+		}
+
+		// EU-only model calls: saved only complete (a half-filled setting would stop every session
+		// of the workspace), and only by a workspace that brings its own credentials.
+		const mergedCustom = merged.custom_llm as SettingsPatch['custom_llm']
+		if (sealedPatch.custom_llm && isEuOnlyLlm({ custom_llm: mergedCustom })) {
+			if (!isEnterprise(existing)) {
+				return c.json(
+					createApiError(
+						'FORBIDDEN',
+						'This workspace is on the Maskin-provided LLM plan and cannot turn on EU-only model calls',
+					),
+					403,
+				)
+			}
+			const problem = euOnlyConfigProblem(mergedCustom)
+			if (problem) {
+				return c.json(
+					createApiError('BAD_REQUEST', `EU-only model calls cannot be saved: ${problem}`),
+					400,
+				)
 			}
 		}
 
@@ -857,11 +932,19 @@ app.openapi(createItemTypeRoute, (async (c) => {
 		}
 		const planned = planItemType(body, current, moduleTypeIds)
 		if (!planned.ok) return { kind: 'refused' as const, error: planned.error }
+		const patch = applyItemType(current, planned.plan)
+		// A new type's properties count against the field limit like any other field.
+		const capRefusals = checkFieldCaps(
+			current.field_definitions,
+			patch.field_definitions,
+			stored.type_rules as TypeRules | undefined,
+		)
+		if (capRefusals.length > 0) return { kind: 'capped' as const, refusals: capRefusals }
 
 		await tx
 			.update(workspaces)
 			.set({
-				settings: { ...stored, ...applyItemType(current, planned.plan) },
+				settings: { ...stored, ...patch },
 				updatedAt: new Date(),
 			})
 			.where(eq(workspaces.id, id))
@@ -887,6 +970,15 @@ app.openapi(createItemTypeRoute, (async (c) => {
 	if (outcome.kind === 'missing') {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
+	if (outcome.kind === 'capped') {
+		reportTypeRuleRefusals(outcome.refusals, {
+			workspaceId: id,
+			actorId,
+			actorType: c.get('actorType'),
+			header: (name) => c.req.header(name),
+		})
+		return c.json(typeRuleRefusalBody(outcome.refusals), 400)
+	}
 	if (outcome.kind === 'refused') {
 		const status = outcome.error.code === 'clash' ? 409 : 400
 		return c.json(
@@ -898,6 +990,12 @@ app.openapi(createItemTypeRoute, (async (c) => {
 		)
 	}
 	const { plan } = outcome
+	void trackCustomTypeCreated({
+		workspaceId: id,
+		actorId,
+		actorType: c.get('actorType'),
+		createdVia: resolveTypeRuleCreatedVia(c.req.header('x-client-source')),
+	})
 	return c.json(
 		{
 			id: plan.id,

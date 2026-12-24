@@ -67,7 +67,7 @@ struct TeamRowActionsTests {
 	@Test("Pin says what it does: the swipe is short, the menu is plain")
 	func pinLabels() {
 		#expect(row(pinned: false).pinLabel == "Pin")
-		#expect(row(pinned: false).pinMenuLabel == "Pin to top")
+		#expect(row(pinned: false).pinMenuLabel == "Pin")
 		#expect(row(pinned: true).pinLabel == "Unpin")
 		#expect(row(pinned: true).pinMenuLabel == "Unpin")
 	}
@@ -75,8 +75,8 @@ struct TeamRowActionsTests {
 	@Test("Read and Unread name the change, not the state")
 	func readLabels() {
 		#expect(row(unread: true).readLabel == "Read")
-		#expect(row(unread: true).readMenuLabel == "Mark as read")
+		#expect(row(unread: true).readMenuLabel == "Mark read")
 		#expect(row(unread: false).readLabel == "Unread")
-		#expect(row(unread: false).readMenuLabel == "Mark as unread")
+		#expect(row(unread: false).readMenuLabel == "Mark unread")
 	}
 }

@@ -1,6 +1,10 @@
 import type { Page, TestInfo } from '@playwright/test'
 import { expect, test } from '../fixtures/auth.fixture'
+import { pressMessageAction } from '../helpers/message-actions.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
+
+// The toolbar also carries quick reactions with the same names, so the picker is addressed by its own label.
+const picker = (page: Page) => page.getByRole('dialog', { name: 'React with an emoji' })
 
 // The picture goes into the HTML report as an attachment (apps/e2e/playwright-report, uploaded by
 // CI as the playwright-report-N artifact), because test-results/ is not uploaded.
@@ -37,7 +41,7 @@ test.describe('Chat — reacting to a message', () => {
 
 				await page.goto(`/${ws}/chats/${conv.id}`)
 
-				// The entry point is a visible button in the message's action row, not a hover reveal.
+				// The entry point is a button in the message's toolbar.
 				const add = page.getByRole('button', { name: 'Add reaction' }).first()
 				await expect(add).toBeVisible()
 				// It is a real touch target: at least 24px square on every viewport.
@@ -45,18 +49,22 @@ test.describe('Chat — reacting to a message', () => {
 				expect(box?.width ?? 0).toBeGreaterThanOrEqual(20)
 				expect(box?.height ?? 0).toBeGreaterThanOrEqual(20)
 
-				await add.click()
+				await pressMessageAction(page, 'Shipping the fix today.', 'Add reaction')
 				for (const emoji of ['👍', '❤️', '😂', '✅', '👀']) {
-					await expect(page.getByRole('button', { name: `React with ${emoji}` })).toBeVisible()
+					await expect(
+						picker(page).getByRole('button', { name: `React with ${emoji}` }),
+					).toBeVisible()
 				}
 				// The picker stays inside the viewport so a thumb can reach every emoji.
-				const pickerBox = await page.getByRole('button', { name: 'React with 👀' }).boundingBox()
+				const pickerBox = await picker(page)
+					.getByRole('button', { name: 'React with 👀' })
+					.boundingBox()
 				expect(pickerBox).not.toBeNull()
 				expect((pickerBox?.x ?? -1) + (pickerBox?.width ?? 0)).toBeLessThanOrEqual(vp.width)
 				expect(pickerBox?.x ?? -1).toBeGreaterThanOrEqual(0)
 				await picture(page, testInfo, `picker-${vp.width}-${scheme}`)
 
-				await page.getByRole('button', { name: 'React with 👍' }).click()
+				await picker(page).getByRole('button', { name: 'React with 👍' }).click()
 				const chip = page.getByRole('button', { name: /You reacted with 👍/ })
 				await expect(chip).toBeVisible()
 				await expect(chip).toHaveAttribute('aria-pressed', 'true')
@@ -110,8 +118,10 @@ test.describe('Chat — reacting to a message', () => {
 		// The calls reach the server in the order tapped, so what it ends up holding is what the
 		// last tap chose, and what the chip shows.
 		for (let tap = 0; tap < 3; tap++) {
-			await page.getByRole('button', { name: 'Add reaction' }).first().click()
-			await page.getByRole('button', { name: /^(React with|Take back) 👍$/ }).click()
+			await pressMessageAction(page, 'Shipping the fix today.', 'Add reaction')
+			await picker(page)
+				.getByRole('button', { name: /^(React with|Take back) 👍$/ })
+				.click()
 		}
 
 		await expect(page.getByRole('button', { name: /You reacted with 👍/ })).toBeVisible()

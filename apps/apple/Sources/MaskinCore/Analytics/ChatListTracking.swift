@@ -144,6 +144,8 @@ extension Analytics {
 		var properties: AnalyticsProperties = [
 			"source": .string(place.source.rawValue), "section": .string(place.section.rawValue),
 			"position_bucket": .string(ChatListTracking.positionBucket(place.position)),
+			// The web list sends the same property, so the two apps split on one name.
+			"platform": "iphone",
 		]
 		if let marker = place.marker { properties["marker"] = .string(marker.rawValue) }
 		if let filter = place.filter { properties["filter"] = .string(filter.rawValue) }

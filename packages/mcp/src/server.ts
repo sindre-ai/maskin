@@ -18,15 +18,18 @@ import {
 	type McpProtocolVersionLabel,
 	type ObjectPreview,
 	PILOT_REFUSAL,
+	type TypeRules,
 	type WebAppTarget,
 	applyLoopView,
 	buildWebAppHref,
+	describeType,
 	formatCopenhagenStamp,
 	isPilotHeldMaskinTool,
 	loopStatusTurnsTriggersOff,
 	normalizeLoopViewName,
 	objectFieldFiltersToQuery,
 	readLoopViews,
+	resolveFields,
 	resolveToolKind,
 	resolveWebAppBaseUrl,
 	slimForYouItems,
@@ -4303,7 +4306,14 @@ export function createMcpServer(config: McpConfig) {
 							subscriber_count,
 							...rest
 						} = node as Record<string, unknown>
-						return addUrl(rest, config, workspace_id, { kind: 'object', id: node.id })
+						const withUrl = addUrl(rest, config, workspace_id, { kind: 'object', id: node.id })
+						// Each similar item gets its link too, so the agent can open it or hand it on.
+						if (Array.isArray(withUrl.similar_items)) {
+							withUrl.similar_items = withUrl.similar_items.map((item: { id: string }) =>
+								addUrl(item, config, workspace_id, { kind: 'object', id: item.id }),
+							)
+						}
+						return withUrl
 					})
 				: graphResult.nodes
 			// A big batch echoes ids and titles only, so the reply stays under the tool cap.
@@ -6284,6 +6294,7 @@ export function createMcpServer(config: McpConfig) {
 			const displayNames = (settings.display_names ?? {}) as Record<string, string>
 			const relationshipTypes = (settings.relationship_types ?? []) as string[]
 			const heroCardOverrides = (settings.hero_card ?? {}) as Record<string, HeroCardTypeAnnotation>
+			const typeRules = (settings.type_rules ?? {}) as TypeRules
 			// Workspace settings override built-in defaults so a workspace can rewire
 			// the customer variant (or annotate a new type) without a code change.
 			const heroCardAnnotations: Record<string, HeroCardTypeAnnotation> = {
@@ -6307,8 +6318,18 @@ export function createMcpServer(config: McpConfig) {
 				const typeSchema: Record<string, unknown> = {
 					display_name: displayNames[t] ?? t,
 					statuses: statuses[t] ?? [],
-					fields: fieldDefinitions[t] ?? [],
+					// A child type lists its parent's fields first, so an agent sees what it must fill in.
+					fields: resolveFields(t, (x) => fieldDefinitions[x] ?? [], typeRules).all,
 				}
+				const parentType = typeRules[t]?.parent_type
+				if (parentType) typeSchema.parent_type = parentType
+				// Read the description to pick a type, and follow the agent rule when you write one.
+				const description = describeType(t, typeRules)
+				if (description) typeSchema.description = description
+				const agentRule = typeRules[t]?.agent_rule
+				if (agentRule) typeSchema.agent_rule = agentRule
+				const allowedLinks = typeRules[t]?.allowed_link_types
+				if (allowedLinks?.length) typeSchema.allowed_link_types = allowedLinks
 				const hc = heroCardAnnotations[t]
 				if (hc) typeSchema.hero_card = hc
 				typeSchemas[t] = typeSchema
@@ -9626,6 +9647,41 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'register_end_state',
+		{
+			description: tools.register_end_state.description,
+			inputSchema: tools.register_end_state.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('register_end_state', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const registered = await apiCall(
+					config,
+					'POST',
+					'/api/integrations/gmail/end-state',
+					{ account: args.account, target: args.target },
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(registered))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not registered. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'gmail_change_labels',
 		{
 			description: tools.gmail_change_labels.description,
@@ -9661,6 +9717,45 @@ export function createMcpServer(config: McpConfig) {
 					'',
 				)
 				return reply(`Not changed. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'gmail_archive_threads',
+		{
+			description: tools.gmail_archive_threads.description,
+			inputSchema: tools.gmail_archive_threads.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('gmail_archive_threads', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const archived = await apiCall(
+					config,
+					'POST',
+					'/api/integrations/gmail/archive-threads',
+					{
+						account: args.account,
+						q: args.q,
+						max_threads: args.max_threads,
+					},
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(archived))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not archived. ${detail}`, true)
 			}
 		},
 	)

@@ -25,6 +25,14 @@ struct SecretScannerTests {
 		#expect(SecretScanner.firstSecret(in: "") == nil)
 	}
 
+	@Test func suggestedNamesSayWhatTheKeyIsWithoutDoublingTheWordKey() throws {
+		#expect(try #require(SecretScanner.firstSecret(in: stripe)).suggestedName == "Stripe key")
+		#expect(try #require(SecretScanner.firstSecret(in: github)).suggestedName == "GitHub token")
+		#expect(try #require(SecretScanner.firstSecret(in: cloudflare)).suggestedName == "Cloudflare token")
+		#expect(SecretScanner.firstSecret(in: "xoxb-" + String(repeating: "1", count: 24))?.suggestedName == "Slack token")
+		#expect(SecretScanner.firstSecret(in: "sk-proj-" + String(repeating: "a", count: 48))?.suggestedName == "API key")
+	}
+
 	@Test func aStripeKeyIsNotAlsoReportedAsAnApiKeyStyleSecret() {
 		#expect(SecretScanner.scan(stripe).count == 1)
 	}

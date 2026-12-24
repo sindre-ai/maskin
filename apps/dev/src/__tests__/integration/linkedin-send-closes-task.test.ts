@@ -86,7 +86,12 @@ function stubClient() {
 		listMessages: vi.fn(),
 		listRelations: vi.fn(),
 		searchPeople: vi.fn(),
-		getProfile: vi.fn(),
+		// The invite greets Liz, so the send reads the profile to check the name.
+		getProfile: vi.fn(async () => ({
+			status: 200,
+			body: { id: 'user-1', display_name: 'Liz Benison' },
+			headers: {},
+		})),
 		getManagedCompanyPages: vi.fn(),
 		publishPost,
 		commentOnPost,

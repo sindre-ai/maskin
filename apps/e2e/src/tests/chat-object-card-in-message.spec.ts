@@ -76,6 +76,8 @@ test.describe('Chat — a link to an object is a card or a chip with type and st
 			// A contact keeps the reference card: type, text and owner, from the object itself.
 			const contactCard = cards.filter({ hasText: 'Catja Nielsen' })
 			await expect(contactCard).toContainText('Person')
+			// A reference card starts folded to its header row; opening it shows the text.
+			await contactCard.getByText('Catja Nielsen').click()
 			await expect(contactCard).toContainText('explains what this contact is about')
 			await expect(contactCard).toContainText('Card QA Agent')
 

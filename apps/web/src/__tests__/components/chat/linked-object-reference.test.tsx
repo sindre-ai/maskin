@@ -44,6 +44,7 @@ import {
 	PREVIEW_BOUNDS_ATTR,
 	placePreview,
 } from '@/components/chat/linked-object-reference'
+import { unfoldCards } from '../../unfold-cards'
 
 const WS = 'ws-1'
 const ID = 'a7167fde-3f84-42ce-800d-2ba2362944ea'
@@ -271,7 +272,12 @@ describe('ObjectReferenceCard face', () => {
 	afterEach(() => {
 		fieldDefinitions = {}
 	})
-	const renderCard = () => render(<ObjectReferenceCard workspaceId={WS} objectId={ID} />)
+	// A card starts folded; open it to test what is inside.
+	const renderCard = () => {
+		const view = render(<ObjectReferenceCard workspaceId={WS} objectId={ID} />)
+		unfoldCards()
+		return view
+	}
 
 	it('has an icon tile in the type colours, the type name as the eyebrow and the status as a badge', () => {
 		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
@@ -342,9 +348,20 @@ describe('ObjectReferenceCard fold', () => {
 	const renderCard = () => render(<ObjectReferenceCard workspaceId={WS} objectId={ID} />)
 	const card = () => document.querySelector('[data-linked-card]') as HTMLElement
 
-	it('starts open, with the fold button beside the link and not inside it', () => {
+	it('starts as one folded row with no link', () => {
 		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
 		renderCard()
+		const row = screen.getByRole('button', { name: 'Unfold card: Chat preview cards' })
+		expect(row).toHaveAttribute('aria-expanded', 'false')
+		expect(row).toHaveTextContent('Chat preview cards')
+		expect(screen.queryByRole('link')).toBeNull()
+	})
+
+	it('unfolds with the fold button beside the link and not inside it', async () => {
+		const user = userEvent.setup()
+		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
+		renderCard()
+		await user.click(screen.getByRole('button', { name: /^Unfold card/ }))
 		const button = screen.getByRole('button', { name: 'Fold card' })
 		expect(button).toHaveAttribute('aria-expanded', 'true')
 		expect(button.closest('a')).toBeNull()
@@ -352,33 +369,28 @@ describe('ObjectReferenceCard fold', () => {
 		expect(screen.getAllByRole('link')).toHaveLength(1)
 	})
 
-	it('folds to one row that unfolds again, and keeps focus on its button', async () => {
+	it('unfolds and folds again, and keeps focus on its button', async () => {
 		const user = userEvent.setup()
 		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
 		renderCard()
+		await user.click(screen.getByRole('button', { name: /^Unfold card/ }))
+		expect(screen.getByRole('button', { name: 'Fold card' })).toHaveFocus()
 		await user.click(screen.getByRole('button', { name: 'Fold card' }))
 		const row = screen.getByRole('button', { name: 'Unfold card: Chat preview cards' })
-		expect(row).toHaveAttribute('aria-expanded', 'false')
 		expect(screen.queryByRole('link')).toBeNull()
-		expect(row).toHaveTextContent('Chat preview cards')
 		expect(row).toHaveFocus()
-		await user.click(row)
-		expect(screen.getByRole('button', { name: 'Fold card' })).toHaveFocus()
-		expect(screen.getByRole('link')).toBeInTheDocument()
 	})
 
-	it('folds and unfolds from the keyboard with Enter and Space', async () => {
+	it('unfolds and folds from the keyboard with Enter and Space', async () => {
 		const user = userEvent.setup()
 		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
 		renderCard()
 		await user.tab()
-		expect(screen.getByRole('link')).toHaveFocus()
-		await user.tab()
-		expect(screen.getByRole('button', { name: 'Fold card' })).toHaveFocus()
-		await user.keyboard('{Enter}')
 		expect(screen.getByRole('button', { name: /^Unfold card/ })).toHaveFocus()
-		await user.keyboard(' ')
+		await user.keyboard('{Enter}')
 		expect(screen.getByRole('button', { name: 'Fold card' })).toHaveFocus()
+		await user.keyboard(' ')
+		expect(screen.getByRole('button', { name: /^Unfold card/ })).toHaveFocus()
 	})
 
 	it('does not navigate or open the card when the fold button is clicked', async () => {
@@ -386,6 +398,7 @@ describe('ObjectReferenceCard fold', () => {
 		const onClick = vi.fn()
 		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
 		renderCard()
+		await user.click(screen.getByRole('button', { name: /^Unfold card/ }))
 		const link = screen.getByRole('link')
 		link.addEventListener('click', onClick)
 		await user.click(screen.getByRole('button', { name: 'Fold card' }))
@@ -397,7 +410,7 @@ describe('ObjectReferenceCard fold', () => {
 		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
 		renderCard()
 		expect(document.querySelectorAll('[data-linked-card]')).toHaveLength(1)
-		await user.click(screen.getByRole('button', { name: 'Fold card' }))
+		await user.click(screen.getByRole('button', { name: /^Unfold card/ }))
 		expect(document.querySelectorAll('[data-linked-card]')).toHaveLength(1)
 	})
 

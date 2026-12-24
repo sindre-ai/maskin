@@ -144,6 +144,8 @@ export async function recordDineroAction(p: {
 	workspaceId: string
 	actorId: string
 	sessionId: string | undefined
+	/** The voucher as read before a guarded delete (see BridgeResult.voucherBefore). */
+	voucherBefore?: unknown
 }): Promise<void> {
 	try {
 		const text = await p.upstream.clone().text()
@@ -161,6 +163,8 @@ export async function recordDineroAction(p: {
 				result: toolAnswerText(text, p.requestId),
 				access_level: p.full ? 'full' : 'draft',
 				session_id: p.sessionId ?? null,
+				// The whole voucher, uncut: it is what a wrong delete is recreated from.
+				...(p.voucherBefore === undefined ? {} : { voucher_before_delete: p.voucherBefore }),
 			},
 		})
 	} catch (err) {

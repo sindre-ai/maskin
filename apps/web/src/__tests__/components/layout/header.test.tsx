@@ -239,7 +239,7 @@ describe('Header', () => {
 		expect(screen.queryByRole('heading', { name: 'Things' })).not.toBeInTheDocument()
 	})
 
-	it('hides the whole bar from md when the page sets hideBar', () => {
+	it('hides the whole bar at every width when the page sets hideBar', () => {
 		vi.mocked(usePageHeader).mockReturnValue({
 			actions: null,
 			stickyIdentity: null,
@@ -270,7 +270,7 @@ describe('Header', () => {
 		] as ReturnType<typeof useMatches>)
 
 		render(<Header />)
-		expect(screen.getByRole('banner')).toHaveClass('md:hidden')
+		expect(screen.getByRole('banner')).toHaveClass('hidden')
 	})
 
 	it('puts titleTabs beside the heading, ahead of the New cluster', () => {

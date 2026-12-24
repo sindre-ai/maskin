@@ -44,6 +44,8 @@ import { createMcpServer } from '../server'
 // Raised 19 Dec 2026 for the mandates bet branch meeting main again: set from both measured raises
 // over their shared 233,617 base (the bet's and main's desktop_recreate). No fresh size read was
 // taken; the test passes at this number when run on the merged head.
+// Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
+// one extra field (sources) on post_conversation_message, so the merged list stays under it.
 const WIRE_TOOL_LIST_BUDGET = 245_500
 
 describe('tool list on the wire', () => {

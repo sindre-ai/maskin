@@ -88,6 +88,11 @@ interface ComposerFormatBarProps {
 	linkHref: () => string | null
 	/** Puts the caret back in the box when the link field closes. */
 	focusBox: () => void
+	/**
+	 * Drawn as the top edge of the message box instead of a loose pill above it: no ring of its
+	 * own, a divider under it, and a 1px divider between the groups.
+	 */
+	inside?: boolean
 }
 
 const ITEM_ATTR = 'data-toolbar-item'
@@ -108,6 +113,7 @@ export function ComposerFormatBar({
 	onRemoveLink,
 	linkHref,
 	focusBox,
+	inside = false,
 }: ComposerFormatBarProps) {
 	const [linkOpen, setLinkOpen] = useState(false)
 	const [url, setUrl] = useState('')
@@ -174,7 +180,12 @@ export function ComposerFormatBar({
 			ref={barRef}
 			role="toolbar"
 			aria-label="Formatting"
-			className="mb-1.5 flex items-center gap-0.5 overflow-x-auto rounded-2xl bg-card px-2 py-1 inset-ring inset-ring-input"
+			className={cn(
+				'flex items-center gap-0.5 overflow-x-auto',
+				inside
+					? 'w-full basis-full border-b border-border px-1 pb-1'
+					: 'mb-1.5 rounded-2xl bg-card px-2 py-1 inset-ring inset-ring-input',
+			)}
 			onKeyDown={onBarKeyDown}
 			onFocus={(e) => {
 				const key = (e.target as HTMLElement).getAttribute?.(ITEM_ATTR)
@@ -182,6 +193,7 @@ export function ComposerFormatBar({
 			}}
 		>
 			{FORMATS.map(button)}
+			{inside ? <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" /> : null}
 			<Popover
 				open={linkOpen}
 				onOpenChange={(next) => {
@@ -258,6 +270,7 @@ export function ComposerFormatBar({
 					</form>
 				</PopoverContent>
 			</Popover>
+			{inside ? <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" /> : null}
 			{BLOCKS.map(button)}
 		</div>
 	)

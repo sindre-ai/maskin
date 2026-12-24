@@ -6,7 +6,7 @@ import {
 	openLiveChat,
 	seedLiveChatSession,
 	setPageVisibility,
-	showSteps,
+	showLiveSteps,
 	toolUseLine,
 	userLine,
 } from '../helpers/chat-log-stream.helper'
@@ -64,8 +64,8 @@ test.describe('Chats — SSE log stream backgrounded-tab return', () => {
 				],
 				E2E_AGENT_SERVER_SECRET,
 			)
-			await showSteps(liveTurn)
-			await expect(activitySteps.getByRole('listitem').first()).toBeVisible({
+			await showLiveSteps(liveTurn)
+			await expect(activitySteps.getByText('warmup_tool', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
 

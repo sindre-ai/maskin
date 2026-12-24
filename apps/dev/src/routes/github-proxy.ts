@@ -4,6 +4,7 @@ import type { Database } from '@maskin/db'
 import { integrations } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { isSignedDownloadUrl } from '../lib/integrations/github-download-hosts'
 import {
 	type GithubProxyPath,
 	gateGithubRequest,
@@ -139,9 +140,14 @@ function upstreamUrl(parsed: GithubProxyPath, search: string): string {
 	return `${origin}${parsed.upstreamPath}${search}`
 }
 
-/** Rewrites a GitHub redirect back through the proxy, so a renamed repo does not escape it. */
+/**
+ * Rewrites a GitHub redirect back through the proxy, so a renamed repo does not escape it. A
+ * pre-signed log or artifact download link is passed on unchanged: it holds no GitHub credential,
+ * and without it the Actions logs endpoint answers with no download address at all.
+ */
 function proxiedLocation(location: string | undefined): string | undefined {
 	if (!location) return location
+	if (isSignedDownloadUrl(location)) return location
 	try {
 		const url = new URL(location)
 		if (url.hostname === 'github.com') return `${PROXY_PREFIX}/git${url.pathname}${url.search}`

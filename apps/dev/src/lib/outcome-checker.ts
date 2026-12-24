@@ -143,6 +143,7 @@ export const callCheckerModel =
 	async ({ workspaceId, lines, thing }) => {
 		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
 		const credentials = resolveChatCredentials({
+			workspaceId,
 			wsSettings: (ws?.settings as WorkspaceSettings) ?? {},
 			workspace: {
 				// Absent row: treat as entitled, so the Maskin key is refused.

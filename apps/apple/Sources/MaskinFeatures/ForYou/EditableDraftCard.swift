@@ -121,11 +121,37 @@ struct EditableDraftCard: View {
 		let text = Binding(
 			get: { store.edit(for: draft).body },
 			set: { store.setBody($0, for: draft) })
-		return DraftBodyEditor(
-			text: text, isEnabled: store.isEditable(draft), accessibilityLabel: draft.isPost ? "Post text" : "Message text"
-		)
-		.padding(.horizontal, MaskinSpace.s8 - (MaskinSpace.s2 + MaskinSpace.s1))
-		.padding(.top, MaskinSpace.s5)
+		let editor = DraftBodyEditor(
+			text: text, isEnabled: store.isEditable(draft), accessibilityLabel: draft.isPost ? "Post text" : "Message text")
+		return Group {
+			if let preview = draft.postPreview, let network = preview.postNetwork {
+				// A social post is typed right in the post card, drawn as its network shows it, so the
+				// author, pictures and reaction bar stay where they are while the text changes.
+				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+					SocialPostCardView(preview: preview, network: network) { editor }
+					limitRow
+				}
+				.padding(.horizontal, MaskinSpace.s8)
+				.padding(.top, MaskinSpace.s5)
+			} else {
+				editor
+					.padding(.horizontal, MaskinSpace.s8 - (MaskinSpace.s2 + MaskinSpace.s1))
+					.padding(.top, MaskinSpace.s5)
+			}
+		}
+	}
+
+	/// How much of the network's limit the text uses, as it is typed. Over it, Approve is off.
+	@ViewBuilder
+	private var limitRow: some View {
+		if let limit = draft.maxLength {
+			let used = edit.body.utf16.count
+			Text("\(used) / \(limit)")
+				.monospacedDigit().maskinText(.caption)
+				.foregroundStyle(used > limit ? MaskinColor.danger : MaskinColor.ink4)
+				.frame(maxWidth: .infinity, alignment: .trailing)
+				.accessibilityLabel(used > limit ? "\(used - limit) characters over the limit of \(limit)" : "\(used) of \(limit) characters")
+		}
 	}
 
 	private var hintRow: some View {

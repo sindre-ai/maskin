@@ -279,6 +279,30 @@ describe('GET /api/for-you', () => {
 			expect(await list()).toEqual([])
 		})
 
+		// Report of 18 Dec: the card named the ended session of the agent that asked the Chief of
+		// Staff to post it. That session says nothing about the card, so the card must show.
+		it('stays when the session belongs to another agent than the one that wrote the card', async () => {
+			const askingAgent = await insertActor(db, {
+				type: 'agent',
+				name: 'CTO',
+				email: null,
+				apiKey: `ank_cto_${Date.now()}_${Math.random()}`,
+			})
+			const task = await insertObject(db, workspaceId, humanId, {
+				type: 'task',
+				status: 'in_progress',
+			})
+			const session = await insertSession(db, workspaceId, askingAgent.id, humanId, {
+				status: 'completed',
+			})
+			const source = await comment(task.id, askingAgent.id)
+			const card = await item(
+				{ objectId: task.id, sessionId: session.id },
+				{ source_comment_id: source },
+			)
+			expect((await list()).map((i) => i.notification_id)).toEqual([card.id])
+		})
+
 		it('still goes once the person replies in the thread', async () => {
 			const { task, source } = await endedCard((id) => decisionComment(id))
 			expect(await list()).toHaveLength(1)

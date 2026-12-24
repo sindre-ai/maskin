@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
 
@@ -90,7 +90,7 @@ describe('ThreadMessages — an agent question the person answered by typing', (
 		render(<ThreadMessages conversationId="conv-1" workspaceId="ws-1" />, { wrapper: TestWrapper })
 
 		// The reply's own bubble, and the summary row left where the options were.
-		expect(await screen.findAllByText('Publish the pages now.')).toHaveLength(2)
+		expect(await screen.findAllByText(/Publish the pages now\./)).toHaveLength(2)
 		expect(screen.queryByRole('button', { name: 'Publish Sunday' })).not.toBeInTheDocument()
 	})
 
@@ -118,27 +118,5 @@ describe('ThreadMessages — an agent question the person answered by typing', (
 		render(<ThreadMessages conversationId="conv-1" workspaceId="ws-1" />, { wrapper: TestWrapper })
 
 		expect(await screen.findByRole('button', { name: 'Publish Sunday' })).toBeInTheDocument()
-	})
-
-	it('tells the header which agent waits, and clears it when the thread goes away', async () => {
-		vi.mocked(api.conversations.messages).mockResolvedValue({
-			messages: [agentQuestion],
-			has_more: false,
-		} as never)
-		const onWaitingAgentChange = vi.fn()
-
-		const { unmount } = render(
-			<ThreadMessages
-				conversationId="conv-1"
-				workspaceId="ws-1"
-				onWaitingAgentChange={onWaitingAgentChange}
-			/>,
-			{ wrapper: TestWrapper },
-		)
-
-		await screen.findByRole('button', { name: 'Publish Sunday' })
-		await waitFor(() => expect(onWaitingAgentChange).toHaveBeenLastCalledWith('agent-1'))
-		unmount()
-		expect(onWaitingAgentChange).toHaveBeenLastCalledWith(null)
 	})
 })

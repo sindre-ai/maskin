@@ -184,6 +184,24 @@ export const FLAGS = {
 	 * every custom route workspace.
 	 */
 	CUSTOM_LLM_TOOL_LOADER: 'custom-llm-tool-loader',
+	/**
+	 * Gates the EU-only toggle (and its AWS region and Bedrock token fields) in the custom model
+	 * endpoint card in Settings, Keys. Actor-scoped, frontend only: the card reads it with
+	 * useFeatureFlag. A workspace that already has EU-only saved always sees the toggle, whatever
+	 * this says. Off means the card looks as it does today. The setting behind it (custom_llm.eu_only)
+	 * is additive and does nothing until an admin of an enterprise workspace switches it on. Retire
+	 * once the toggle is on for everyone.
+	 */
+	EU_ONLY_MODEL_ROUTE: 'eu-only-model-route',
+	/**
+	 * Gates the possible-duplicate notice on the item page (bet [Warn about duplicates when creating](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/3a3da1cc-783b-4329-85bb-7db5730ce31f)):
+	 * a line under the title with the other item and Confirm and Remove buttons. Actor-scoped,
+	 * frontend only: the item page reads it once, in the shell. Off means the page looks as it does
+	 * today. The endpoint behind it (POST /api/relationships/:id/confirm) is additive and does
+	 * nothing until a duplicates link carries the pending flag. Retire once the notice is on for
+	 * everyone.
+	 */
+	CONFIRM_DUPLICATE: 'confirm-duplicate',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

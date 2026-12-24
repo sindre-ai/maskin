@@ -1,10 +1,12 @@
 import { build } from 'esbuild'
 
-// Two bundles: the server, and the one-off session log archive command that runs inside the same
-// container (apps/dev/src/scripts/archive-session-logs.ts).
+// Bundles: the server, and the one-off commands that run inside the same container: the session
+// log archive (src/scripts/archive-session-logs.ts) and the meaning-copy catch-up
+// (src/scripts/embed-objects.ts).
 for (const [entry, outfile] of [
 	['src/index.ts', 'dist/index.js'],
 	['src/scripts/archive-session-logs.ts', 'dist/archive-session-logs.js'],
+	['src/scripts/embed-objects.ts', 'dist/embed-objects.js'],
 ]) {
 	await build({
 		entryPoints: [entry],

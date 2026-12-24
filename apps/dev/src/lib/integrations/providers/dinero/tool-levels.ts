@@ -5,14 +5,16 @@
  * needs Full.
  *
  * - Read: tools that only look. The 14 an agent was already allowed to call, plus the other reads
- *   on Dinero's live list (get_report, the PDFs, get_invoice, the state of account, products, the
- *   inbox address) and the read tools the gateway answers itself (list_posted_entries in
+ *   on Dinero's live list (get_report, the PDFs, get_invoice, get_finance_voucher, the invoice and
+ *   trade offer lists, the state of account, products, the inbox address) and the read tools the gateway answers itself (list_posted_entries in
  *   ./bridge.ts, get_vat_report in ./vat-check-tool.ts).
  * - Draft: tools that save something a person then looks at in Dinero. CreatePurchaseVoucher has
  *   no argument that books. upload_file puts a receipt in the archive, which does not touch the
  *   books. CreateFinanceVoucher is a draft only while its book argument is false: it books in the
  *   same call when it is not, so the gateway checks the arguments (dineroCallRefusal in
  *   ./action-log.ts) and a Draft agent that sends anything but book false is refused.
+ * - Draft also holds the two guarded draft deletes of ./bridge.ts, so the bookkeeper can tidy its
+ *   own drafts and a person still books.
  * - Full: everything else. BookVoucher and book_finance_voucher, both payment tools, the trade
  *   offer tools, the four tools that email an invoice or chase a late one, invoices and credit
  *   notes, contact and product writes, every delete, and submit_feedback.
@@ -45,6 +47,11 @@ export const DINERO_READ_TOOLS: readonly string[] = [
 	'list_products',
 	'get_state_of_account',
 	'get_state_of_account_pdf',
+	// Read-backs of a booking and the lists around it (live tool list, 23 Dec 2026).
+	'get_finance_voucher',
+	'get_sales_credit_note',
+	'list_invoices',
+	'list_tradeoffers',
 	// Answered by our own gateway, never sent to Dinero.
 	'list_posted_entries',
 	'get_vat_report',
@@ -54,6 +61,13 @@ export const DINERO_DRAFT_TOOLS: readonly string[] = [
 	'CreatePurchaseVoucher',
 	'upload_file',
 	'CreateFinanceVoucher',
+	// Remove a draft. The two deletes are our own gateway tools: they read the voucher first and
+	// delete only when it is still a draft (./bridge.ts), so neither can reach a booked voucher.
+	// Dinero's own delete tools are not placed here: their handling of a booked voucher is not read,
+	// so they stay at Full. attach_file_to_voucher_card stays at Full too: Dinero describes it as the
+	// way to fill in missing receipts on booked vouchers, so it is not limited to drafts.
+	'delete_finance_voucher_draft',
+	'delete_purchase_draft',
 ]
 
 const READ: ReadonlySet<string> = new Set(DINERO_READ_TOOLS)

@@ -221,6 +221,8 @@ const ROWS: Record<string, Row> = {
 	gmail_search_mail: row('Search Gmail', { openWorld: true }),
 	gmail_read_thread: row('Read Gmail thread', { openWorld: true }),
 	gmail_change_labels: row('Archive or label Gmail thread', { openWorld: true }),
+	register_end_state: row('Register end state'),
+	gmail_archive_threads: row('Archive Gmail threads', { openWorld: true }),
 	google_calendar_list_calendars: row('List calendars', { openWorld: true }),
 	google_calendar_list_events: row('List calendar events', { openWorld: true }),
 	resend_send_email: row('Send Resend email', { openWorld: true }),

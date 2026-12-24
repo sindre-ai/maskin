@@ -351,7 +351,9 @@ struct ConversationListView: View {
 	}
 
 	private func v2Row(_ c: ConversationSummary, isLast: Bool, now: Date) -> some View {
-		ChatListRowV2(conversation: c, currentActorID: currentActorID, now: now)
+		ChatListRowV2(
+			conversation: c, currentActorID: currentActorID, now: now,
+			threadUnread: store.threadUnreadByChat[c.id] ?? 0)
 			.rowChrome()
 			.tag(c.id)
 			// Swipe right: Retry on a chat that stopped.
@@ -363,9 +365,9 @@ struct ConversationListView: View {
 					.tint(MaskinSurface.inverse)
 				}
 			}
-			// Swipe left: Later, Pin, Read or Unread, Done (Done is the one at the edge).
+			// Swipe left: Later, Pin, Read or Unread, Archive (Archive is the one at the edge).
 			.swipeActions(edge: .trailing, allowsFullSwipe: false) {
-				Button { markDone(c, via: .swipe) } label: { Label("Done", systemImage: "checkmark") }
+				Button { markDone(c, via: .swipe) } label: { Label("Archive", systemImage: "archivebox") }
 					.tint(MaskinSurface.inverse)
 				Button { toggleRead(c) } label: {
 					Label(c.isUnread ? "Read" : "Unread", systemImage: c.isUnread ? "envelope.open" : "envelope.badge")
@@ -386,29 +388,29 @@ struct ConversationListView: View {
 						Label(ChatListCopy.retry, systemImage: "arrow.clockwise")
 					}
 				}
-				Button { markDone(c, via: .menu) } label: { Label("Done", systemImage: "checkmark") }
+				Button { markDone(c, via: .menu) } label: { Label("Archive", systemImage: "archivebox") }
 				if !c.later {
 					Button { moveToLater(c, via: .menu) } label: { Label("Later", systemImage: "clock") }
 				}
 				Button { Task { await store.setPinned(c.id, !c.pinned) } } label: {
-					Label(c.pinned ? "Unpin" : "Pin to top", systemImage: c.pinned ? "pin.slash" : "pin")
+					Label(c.pinned ? "Unpin" : "Pin", systemImage: c.pinned ? "pin.slash" : "pin")
 				}
 				Button { toggleRead(c) } label: {
 					Label(
-						c.isUnread ? "Mark as read" : "Mark as unread",
+						c.isUnread ? "Mark read" : "Mark unread",
 						systemImage: c.isUnread ? "envelope.open" : "envelope.badge")
 				}
 			}
 			.onAppear { if isLast { Task { await store.loadMore() } } }
 	}
 
-	/// Done: the existing archive. The toast offers Undo for six seconds.
+	/// Archive: the existing archive (still tracked as done, so past counts line up). The toast offers Undo for six seconds.
 	private func markDone(_ c: ConversationSummary, via: ChatListTracking.RowActionVia) {
 		Analytics.shared.chatRowAction(.done, via: via)
 		MaskinHaptics.play(.selection)
 		Task {
 			guard await store.markDone(c.id) else { return }
-			undoOffer = UndoOffer(message: ChatListCopy.markedDone) {
+			undoOffer = UndoOffer(message: ChatListCopy.archived) {
 				Analytics.shared.chatRowAction(.undo, via: via)
 				_ = await store.setArchived(c.id, false)
 			}

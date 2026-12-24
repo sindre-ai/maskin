@@ -39,6 +39,7 @@ const EXACT: Record<string, FeatureArea> = {
 	sindre_message_sent: 'chats',
 	turn_sent_back: 'chats',
 	turn_check_cap_hit: 'chats',
+	question_answered: 'chats',
 	foryou_card_action: 'for_you',
 	foryou_card_default_applied: 'for_you',
 	mark_read_clicked: 'for_you',
@@ -46,6 +47,7 @@ const EXACT: Record<string, FeatureArea> = {
 	object_updated: 'objects',
 	object_created: 'objects',
 	outcome_checked: 'objects',
+	type_rule_refused: 'objects',
 	object_attached_file: 'objects',
 	knowledge_object_created: 'objects',
 	relationship_created: 'objects',
@@ -76,6 +78,7 @@ const EXACT: Record<string, FeatureArea> = {
 	workspace_member_invited: 'settings',
 	workspace_member_joined: 'settings',
 	workspace_invite_revoked: 'settings',
+	custom_type_created: 'settings',
 }
 
 // Checked in order, so the narrow prefix (agent_chat_) comes before the wide one (agent_).

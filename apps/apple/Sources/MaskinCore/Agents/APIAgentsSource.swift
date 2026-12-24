@@ -212,7 +212,7 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 				id: row.id, actorID: row.actorId, status: row.status, prompt: row.actionPrompt,
 				currentActivity: row.currentActivity, interactive: row.interactive,
 				startedAt: ChatDates.parse(row.startedAt), completedAt: ChatDates.parse(row.completedAt),
-				createdAt: ChatDates.parse(row.createdAt))
+				createdAt: ChatDates.parse(row.createdAt), lastStepAt: ChatDates.parse(row.last_step_at))
 		}
 	}
 

@@ -157,6 +157,7 @@ describe('workspace_usage_snapshot (Integration)', () => {
 			input_tokens: 1_600,
 			output_tokens: 500,
 			session_count: 2,
+			eu_only: false,
 		})
 		expect(await claims(workspaceId)).toHaveLength(1)
 	})
@@ -197,6 +198,25 @@ describe('workspace_usage_snapshot (Integration)', () => {
 
 		expect(await sendUsageSnapshot(db, ws.id, DAY)).toBe(false)
 		expect(sentFor(ws.id)).toHaveLength(0)
+	})
+
+	it('sends an enterprise workspace with EU-only model calls on, flagged, with zero plan usage', async () => {
+		const ws = await insertWorkspace(db, humanId, {
+			enterpriseGranted: true,
+			settings: { custom_llm: { enabled: true, eu_only: true } } as WorkspaceSettings,
+		})
+		await seedSession(ws.id, { config: { llm_route: 'bedrock_eu' } })
+
+		expect(await sendUsageSnapshot(db, ws.id, DAY)).toBe(true)
+
+		const [body] = sentFor(ws.id)
+		expect(body.properties).toMatchObject({
+			workspace_id: ws.id,
+			plan: 'enterprise',
+			eu_only: true,
+			usd_cents_used: 0,
+			session_count: 0,
+		})
 	})
 
 	it('sends nothing for a workspace that switched share usage off', async () => {

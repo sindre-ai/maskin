@@ -7,7 +7,7 @@ import {
 	messages,
 	workspaceMembers,
 } from '@maskin/db/schema'
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 
@@ -171,6 +171,7 @@ export async function mirrorCommentIntoChat(
 					eq(conversations.workspaceId, comment.workspaceId),
 					eq(conversations.subjectType, 'object'),
 					eq(conversations.subjectId, comment.entityId),
+					isNull(conversations.deletedAt),
 				),
 			)
 			.limit(1)

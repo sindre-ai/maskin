@@ -202,6 +202,26 @@ struct StoriesStoreTests {
 		#expect(s.cards.first?.headline == "Competitor scan")
 	}
 
+	@Test("a row built from many flows asks for at most four overviews at a time")
+	func boundsTheFlowFanOut() async {
+		let api = FakeLoopsAPI((0..<30).map { loopRow("l\($0)", name: "Flow \($0)") })
+		await api.setOverview(
+			LoopOverview(members: [], posts: [], outputs: [page("a", "scan.html", at: 100)], statusOrder: []))
+		await api.setOverviewDelay(.milliseconds(5))
+		let s = StoriesStore(
+			loops: api,
+			files: StubFiles(
+				html: ["a": "<title>Competitor scan</title>"],
+				briefingFiles: [summary("a", "scan.html", at: 100)]),
+			briefing: nil, seen: SeenStories(defaults: defaults()))
+		await s.load()
+		let peak = await api.overviewPeak
+		#expect(peak <= StoriesStore.maxConcurrentRequests)
+		#expect(peak > 1)
+		#expect(!s.isPartial)
+		#expect(s.cards.map(\.id) == ["a"])
+	}
+
 	@Test("a clean load is not partial")
 	func cleanLoad() async {
 		let s = await store()

@@ -146,11 +146,13 @@ export const TOOL_GROUPS = {
 		'withdraw_decision_card',
 	],
 	email: [
+		'gmail_archive_threads',
 		'gmail_change_labels',
 		'gmail_read_thread',
 		'gmail_save_attachment',
 		'gmail_search_mail',
 		'gmail_send_email',
+		'register_end_state',
 		'resend_send_email',
 	],
 } as const satisfies Record<string, readonly string[]>

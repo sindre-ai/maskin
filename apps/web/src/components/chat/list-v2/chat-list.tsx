@@ -2,11 +2,23 @@ import { ConversationSearchResults } from '@/components/chat/conversation-search
 import { EmptyState } from '@/components/shared/empty-state'
 import { ListCountLine } from '@/components/shared/list-search/list-search-parts'
 import { Button } from '@/components/ui/button'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatListSearch } from '@/hooks/use-chat-list-search'
-import { useChatRowActions } from '@/hooks/use-chat-row-actions'
+import { UNDO_MS, useChatRowActions } from '@/hooks/use-chat-row-actions'
 import { useReplyThreads } from '@/hooks/use-conversation'
-import { useConversationsInfinite } from '@/hooks/use-conversations'
+import {
+	useConversationsInfinite,
+	useRemoveConversations,
+	useUpdateConversationMe,
+} from '@/hooks/use-conversations'
 import {
 	type ChatListGroupBy,
 	trackChatListSearchUsed,
@@ -23,16 +35,19 @@ import {
 } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { type LoadedList, activityTime } from '@/lib/conversation-search'
+import { WorkspaceContext } from '@/lib/workspace-context'
 import { parseChatSearch } from '@maskin/shared'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { MessageCircle, MessageCircleWarning } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { ChatPills } from './chat-pills'
 import { ChatRow } from './chat-row'
 
 /** Verbatim from the states addendum. */
 export const EMPTY_COPY: Record<ChatPill, string> = {
 	all: 'No chats yet. Start one with an agent.',
+	direct: 'No direct chats yet.',
 	unread: 'You are all caught up.',
 	working: 'No agent is working right now.',
 	later: 'Nothing is on Later. Move a chat here to hide it until it gets a new message.',
@@ -54,6 +69,9 @@ interface ChatListV2Props {
 	className?: string
 	/** Hide the "Start a new one" link, set beside the new chat screen. */
 	hideStartLink?: boolean
+	/** Select-several mode: rows carry a checkbox and a bar offers the actions. */
+	selecting?: boolean
+	onSelectingChange?: (next: boolean) => void
 	/** What the list's search needs besides the query: the words alone and the ways out. */
 	listSearch?: {
 		words: string
@@ -85,18 +103,39 @@ export function ChatListV2({
 	query,
 	className,
 	hideStartLink,
+	selecting = false,
+	onSelectingChange,
 	listSearch,
 }: ChatListV2Props) {
 	const viewerId = getStoredActor()?.id
 	const actions = useChatRowActions(workspaceId)
+	const [selected, setSelected] = useState<Set<string>>(() => new Set())
+	// Leaving select mode, or a search starting, drops the ticks so nothing hidden is acted on.
+	const searchWords = query.trim()
+	// biome-ignore lint/correctness/useExhaustiveDependencies: leaving select mode and a new search are the triggers, their values are not read
+	useEffect(() => {
+		setSelected(new Set())
+	}, [selecting, searchWords])
 
 	// The default list is the same two fetches as before: everything always listed in full (direct
 	// messages, pinned, unread) streams in until done, and "recent" pages on scroll. Under a pill
 	// the rest streams in too, so the pill's list is whole. Later chats are their own fetch: every
 	// other list leaves them out.
-	const priority = useConversationsInfinite(workspaceId, { scope: 'priority', hide_quiet: true })
-	const recent = useConversationsInfinite(workspaceId, { scope: 'recent', hide_quiet: true })
-	const laterQuery = useConversationsInfinite(workspaceId, { later: true })
+	const priority = useConversationsInfinite(
+		workspaceId,
+		{ scope: 'priority', hide_quiet: true },
+		{ pollWhileWorking: true },
+	)
+	const recent = useConversationsInfinite(
+		workspaceId,
+		{ scope: 'recent', hide_quiet: true },
+		{ pollWhileWorking: true },
+	)
+	const laterQuery = useConversationsInfinite(
+		workspaceId,
+		{ later: true },
+		{ pollWhileWorking: true },
+	)
 	const wholeList = pill !== 'all'
 
 	useLoadAll(priority, true)
@@ -257,6 +296,75 @@ export function ChatListV2({
 		next.focus()
 	}
 
+	// Select several: the same calls as one chat's menu, once per ticked chat.
+	const updateMe = useUpdateConversationMe(workspaceId)
+	const picked = rows.filter((c) => selected.has(c.id))
+	const allPinned = picked.length > 0 && picked.every((c) => c.pinned)
+	const finishBulk = () => {
+		setSelected(new Set())
+		onSelectingChange?.(false)
+	}
+	const archivePicked = () => {
+		const ids = picked.map((c) => c.id)
+		for (const id of ids) updateMe.mutate({ id, data: { archived: true } })
+		toast(`Archived ${ids.length} ${ids.length === 1 ? 'chat' : 'chats'}`, {
+			duration: UNDO_MS,
+			action: {
+				label: 'Undo',
+				onClick: () => {
+					for (const id of ids) updateMe.mutate({ id, data: { archived: false } })
+				},
+			},
+		})
+		finishBulk()
+	}
+	const pinPicked = () => {
+		for (const c of picked) updateMe.mutate({ id: c.id, data: { pinned: !allPinned } })
+		finishBulk()
+	}
+	const readPicked = () => {
+		for (const c of picked) void actions.markRead(c)
+		finishBulk()
+	}
+
+	// Delete takes the chat from everyone, so it is the creator's or an admin's. For anyone else
+	// the button is Leave, which only takes the caller out. A mixed pick leaves, never deletes.
+	const role = useContext(WorkspaceContext)?.workspace.role
+	const isAdmin = role === 'owner' || role === 'admin'
+	const removeChats = useRemoveConversations(workspaceId, viewerId)
+	const navigate = useNavigate()
+	const [confirmRemove, setConfirmRemove] = useState(false)
+	const canDeletePicked =
+		picked.length > 0 &&
+		picked.every((c) => isAdmin || (viewerId != null && c.createdBy === viewerId))
+	const removeMode = canDeletePicked ? 'delete' : 'leave'
+	const removeWord = removeMode === 'delete' ? 'Delete' : 'Leave'
+	const chatsWord = (n: number) => `${n} ${n === 1 ? 'chat' : 'chats'}`
+	const removePicked = () => {
+		const ids = picked.map((c) => c.id)
+		const mode = removeMode
+		removeChats.mutate(
+			{ ids, mode },
+			{
+				onSuccess: ({ done, failed }) => {
+					setConfirmRemove(false)
+					finishBulk()
+					if (done > 0) {
+						toast(`${mode === 'delete' ? 'Deleted' : 'Left'} ${chatsWord(done)}`)
+						// The chat on screen is gone from the list, so leave its page.
+						const open = ids.find((id) => window.location.pathname.includes(`/chats/${id}`))
+						if (open) navigate({ to: '/$workspaceId/chats', params: { workspaceId } })
+					}
+					if (failed > 0)
+						toast.error(
+							`${chatsWord(failed)} could not be ${mode === 'delete' ? 'deleted' : 'left'}. Try again.`,
+						)
+				},
+				onError: () => toast.error('Could not remove the chats. Try again.'),
+			},
+		)
+	}
+
 	const searching = needle !== ''
 	return (
 		<div data-testid="chat-list-v2" className={cn('flex min-h-0 flex-1 flex-col', className)}>
@@ -312,7 +420,7 @@ export function ChatListV2({
 						title={LOAD_ERROR_COPY}
 						action={
 							<Button variant="outline" size="sm" onClick={() => refetch()}>
-								Retry
+								Try again
 							</Button>
 						}
 					/>
@@ -351,6 +459,19 @@ export function ChatListV2({
 										actions={actions}
 										threadUnread={threadUnreadByChat.get(c.id) ?? 0}
 										onOpen={() => trackOpened(c.id)}
+										selection={
+											selecting
+												? {
+														checked: selected.has(c.id),
+														onToggle: () =>
+															setSelected((prev) => {
+																const next = new Set(prev)
+																if (!next.delete(c.id)) next.add(c.id)
+																return next
+															}),
+													}
+												: undefined
+										}
 									/>
 								))}
 							</section>
@@ -378,6 +499,94 @@ export function ChatListV2({
 					</>
 				)}
 			</div>
+			{selecting ? (
+				<div
+					role="toolbar"
+					aria-label="Selected chats"
+					onKeyDown={(e) => {
+						if (e.key === 'Escape') finishBulk()
+					}}
+					className="flex flex-none flex-wrap items-center gap-2 border-t border-border bg-background px-3 py-2 lg:pr-4 lg:pl-10"
+				>
+					<output className="basis-full text-[13px] text-muted-foreground">
+						{picked.length === 0 ? 'Select chats' : `${picked.length} selected`}
+					</output>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={picked.length === 0}
+						onClick={archivePicked}
+					>
+						Archive
+					</Button>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={picked.length === 0}
+						onClick={pinPicked}
+					>
+						{allPinned ? 'Unpin' : 'Pin'}
+					</Button>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={picked.length === 0}
+						onClick={readPicked}
+					>
+						Mark read
+					</Button>
+					{viewerId ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={picked.length === 0}
+							onClick={() => setConfirmRemove(true)}
+						>
+							{removeWord}
+						</Button>
+					) : null}
+					<Button type="button" variant="ghost" size="sm" onClick={finishBulk}>
+						Cancel
+					</Button>
+				</div>
+			) : null}
+			<Dialog
+				open={confirmRemove}
+				onOpenChange={(open) => {
+					if (!removeChats.isPending) setConfirmRemove(open)
+				}}
+			>
+				<DialogContent className="max-w-sm">
+					<DialogHeader>
+						<DialogTitle>
+							{removeWord} {chatsWord(picked.length)}?
+						</DialogTitle>
+						<DialogDescription>
+							{removeMode === 'delete'
+								? 'This takes the chats away from everyone in them. An admin can restore them for 30 days.'
+								: 'You leave these chats and they leave your list. The other people keep them.'}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter className="gap-2 sm:gap-0">
+						<Button
+							variant="ghost"
+							onClick={() => setConfirmRemove(false)}
+							disabled={removeChats.isPending}
+						>
+							Cancel
+						</Button>
+						<Button variant="destructive" onClick={removePicked} disabled={removeChats.isPending}>
+							{removeChats.isPending
+								? `${removeWord === 'Delete' ? 'Deleting' : 'Leaving'}...`
+								: removeWord}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	)
 }

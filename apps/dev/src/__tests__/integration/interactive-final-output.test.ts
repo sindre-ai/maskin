@@ -205,6 +205,66 @@ describe('Interactive turn finalizer', () => {
 		expect((rows[0]?.metadata as { source?: string })?.source).toBe('final_output')
 	})
 
+	it('saves the hidden sources line with the answer and keeps it out of the text', async () => {
+		const session = await seedSession()
+		if (!session) throw new Error('no session')
+		const sources = {
+			version: 1,
+			items: [
+				{ name: 'Tasks list, done in the last 7 days', as_of: '2026-12-05T20:16:00+01:00' },
+				{ name: 'Bets list, active', as_of: '2026-12-05T20:17:00+01:00' },
+			],
+		}
+
+		await feed(
+			session.id,
+			`${resultLine({ result: `21 tasks were done.\n<!--sources ${JSON.stringify(sources)}-->` })}\n`,
+		)
+
+		const rows = await messagesFor(conversationId)
+		expect(rows).toHaveLength(1)
+		expect(rows[0]?.content).toBe('21 tasks were done.')
+		expect((rows[0]?.metadata as { sources?: unknown })?.sources).toEqual(sources)
+	})
+
+	it('saves no sources for an answer without the line, or with a broken one', async () => {
+		const session = await seedSession()
+		if (!session) throw new Error('no session')
+
+		await feed(session.id, `${resultLine({ result: 'No numbers here.' })}\n`)
+		await feed(
+			session.id,
+			`${resultLine({ result: 'Twelve.\n<!--sources {"version":1,"items":[]}-->' })}\n`,
+		)
+
+		const rows = await messagesFor(conversationId)
+		expect(rows.map((r) => r.content)).toEqual(['No numbers here.', 'Twelve.'])
+		for (const row of rows) expect(row.metadata as object).not.toHaveProperty('sources')
+	})
+
+	it('never posts a sources line that was cut off halfway, or an answer that is only the line', () => {
+		const sessionPromise = seedSession()
+		return sessionPromise.then(async (session) => {
+			if (!session) throw new Error('no session')
+
+			await feed(
+				session.id,
+				`${resultLine({ result: 'Twelve.\n<!--sources {"version":1,"items":[{"name":"Tas' })}\n`,
+			)
+			await feed(
+				session.id,
+				`${resultLine({
+					result:
+						'<!--sources {"version":1,"items":[{"name":"Tasks","as_of":"2026-12-05T20:16:00Z"}]}-->',
+				})}\n`,
+			)
+
+			const rows = await messagesFor(conversationId)
+			expect(rows.map((r) => r.content)).toEqual(['Twelve.'])
+			expect(rows[0]?.metadata as object).not.toHaveProperty('sources')
+		})
+	})
+
 	it('bumps lastMessageAt and logs a message_posted event', async () => {
 		const session = await seedSession()
 		if (!session) throw new Error('no session')
@@ -1259,12 +1319,20 @@ ${surviving}
 
 			expect(stopped).toEqual([{ sessionId: session.id, reason: 'login_expired' }])
 			const rows = await messagesFor(conversationId)
-			// The body says the login was lost and the message was not acted on; the provider's own
+			// No restart is coming, so the body says Claude is unavailable (the sign-in was lost), that
+			// the message was not answered and that it will be picked up again; the provider's own
 			// text stays on the message.
-			expect(rows[0]?.content).toContain('lost its sign-in')
-			expect(rows[0]?.content).toContain('was not acted on')
-			expect(rows[0]?.content).toContain('Send your message again')
+			expect(rows[0]?.content).toContain('the sign-in with Claude was lost')
+			expect(rows[0]?.content).toContain('Your message was not answered')
+			expect(rows[0]?.content).toContain('pick your message back up')
 			expect(rows[0]?.content).not.toContain('OAuth session expired')
+			expect(
+				(
+					rows[0]?.metadata as {
+						final_output?: { workspace_blocked?: boolean; blocked_cause?: string }
+					}
+				)?.final_output,
+			).toMatchObject({ workspace_blocked: true, blocked_cause: 'sign_in' })
 			expect(
 				(rows[0]?.metadata as { final_output?: { error_detail?: string } })?.final_output
 					?.error_detail,
@@ -1311,8 +1379,8 @@ ${surviving}
 			expect(resumed).toEqual([conversationId])
 			const after = await messagesFor(conversationId)
 			expect(after).toHaveLength(2)
-			expect(after[1]?.content).toContain('was not acted on')
-			expect(after[1]?.content).toContain('Send your message again')
+			expect(after[1]?.content).toContain('the sign-in with Claude was lost')
+			expect(after[1]?.content).toContain('Your message was not answered')
 			expect(after[1]?.content).not.toContain("I'm starting a fresh session")
 		})
 
@@ -2122,6 +2190,280 @@ ${surviving}
 			finalizer = instance
 
 			await feed(session.id, announce('run the phone lookups'))
+			await finalizer.settlePendingRetries()
+
+			expect(calls).toHaveLength(0)
+		})
+	})
+
+	describe('chats with a registered end state', () => {
+		const ACCOUNT = 'me@example.com'
+
+		/** The registered check the agent's register_end_state call stores on the chat. */
+		async function registerCheck(overrides: Record<string, unknown> = {}) {
+			await db
+				.update(conversations)
+				.set({
+					endStateCheck: {
+						kind: 'gmail_inbox_count',
+						account: ACCOUNT,
+						target: 0,
+						registered_at: new Date().toISOString(),
+						...overrides,
+					},
+				})
+				.where(eq(conversations.id, conversationId))
+		}
+
+		async function storedCheck() {
+			const [row] = await db
+				.select({ check: conversations.endStateCheck })
+				.from(conversations)
+				.where(eq(conversations.id, conversationId))
+			return row?.check ?? null
+		}
+
+		function withState(
+			counts: Array<number | Error>,
+			options: { env?: NodeJS.ProcessEnv; noReader?: boolean } = {},
+		) {
+			const calls: Array<{ sessionId: string; payload: unknown }> = []
+			const reads: Array<{ workspaceId: string; actorId: string; account: string }> = []
+			const queue = [...counts]
+			const instance = new InteractiveTurnFinalizer(db, {
+				retryTurn: async (sessionId, payload) => {
+					calls.push({ sessionId, payload })
+				},
+				delay: async () => {},
+				...(options.noReader
+					? {}
+					: {
+							readInboxCount: async (args) => {
+								reads.push(args)
+								const next = queue.length > 1 ? queue.shift() : queue[0]
+								if (next instanceof Error) throw next
+								return next ?? 0
+							},
+						}),
+				...(options.env ? { env: options.env } : {}),
+			})
+			return { instance, calls, reads }
+		}
+
+		// A closing that no phrase list flags: a question card about how far to go.
+		const card = (n: number) =>
+			`${resultLine({ result: `I archived ${n} threads. How do I get to zero?` })}\n`
+
+		it('sends the turn back with the real count when it ends above the target', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls, reads } = withState([90])
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await finalizer.settlePendingRetries()
+
+			// The human still reads what the agent said.
+			expect(await messagesFor(conversationId)).toHaveLength(1)
+			expect(reads).toEqual([{ workspaceId, actorId: agentId, account: ACCOUNT }])
+			expect(calls).toHaveLength(1)
+			expect(calls[0]?.sessionId).toBe(session.id)
+			const content = (calls[0]?.payload as { message?: { content?: string } }).message?.content
+			expect(content).toContain('[system correction]')
+			expect(content).toContain(ACCOUNT)
+			expect(content).toContain('holds 90 threads')
+			expect(content).toContain('goal is zero')
+			expect(await storedCheck()).not.toBeNull()
+		})
+
+		it('sends back a turn that ended with no closing text at all', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls } = withState([40])
+			finalizer = instance
+
+			await feed(session.id, `${resultLine({ result: '' })}\n`)
+			await finalizer.settlePendingRetries()
+
+			expect(calls).toHaveLength(1)
+		})
+
+		it('lets the turn end when the count is at the target, and clears the check', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls } = withState([0])
+			finalizer = instance
+
+			await feed(session.id, card(121))
+			await finalizer.settlePendingRetries()
+
+			expect(calls).toHaveLength(0)
+			expect(await storedCheck()).toBeNull()
+		})
+
+		it('does not read anything when no check is registered', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			const { instance, calls, reads } = withState([90])
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await finalizer.settlePendingRetries()
+
+			expect(reads).toHaveLength(0)
+			expect(calls).toHaveLength(0)
+		})
+
+		it('leaves a question about sending alone when no check is registered', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			const { instance, calls, reads } = withState([90])
+			finalizer = instance
+
+			await feed(session.id, `${toolUseLine('Bash')}\n`)
+			await feed(session.id, `${toolResultLine()}\n`)
+			await feed(
+				session.id,
+				`${resultLine({ result: 'The draft is ready. Do you want me to send the email to Hans?' })}\n`,
+			)
+			await finalizer.settlePendingRetries()
+
+			expect(reads).toHaveLength(0)
+			expect(calls).toHaveLength(0)
+		})
+
+		it('does nothing when the switch is 0', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls, reads } = withState([90], {
+				env: { FEATURE_TURN_CHECK_STATE: '0' },
+			})
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await finalizer.settlePendingRetries()
+
+			expect(reads).toHaveLength(0)
+			expect(calls).toHaveLength(0)
+			expect(await messagesFor(conversationId)).toHaveLength(1)
+		})
+
+		it('keeps the state check on when only the phrase check is switched off', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls } = withState([90], { env: { FEATURE_TURN_SEND_BACK: '0' } })
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await finalizer.settlePendingRetries()
+
+			expect(calls).toHaveLength(1)
+		})
+
+		it('does nothing when no reader is wired', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls } = withState([90], { noReader: true })
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await finalizer.settlePendingRetries()
+
+			expect(calls).toHaveLength(0)
+		})
+
+		it('lets the turn end when the Gmail read fails, and keeps the check', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls, reads } = withState([new Error('Gmail is down')])
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await finalizer.settlePendingRetries()
+
+			expect(reads).toHaveLength(1)
+			expect(calls).toHaveLength(0)
+			expect(await messagesFor(conversationId)).toHaveLength(1)
+			expect(await storedCheck()).not.toBeNull()
+		})
+
+		it('ignores a check older than a day', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck({
+				registered_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+			})
+			const { instance, calls, reads } = withState([90])
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await finalizer.settlePendingRetries()
+
+			expect(reads).toHaveLength(0)
+			expect(calls).toHaveLength(0)
+		})
+
+		it('stops after two send-backs on one chat message', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls } = withState([90, 60, 30])
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await feed(session.id, card(61))
+			await feed(session.id, card(91))
+			await finalizer.settlePendingRetries()
+
+			expect(calls).toHaveLength(2)
+			expect(await messagesFor(conversationId)).toHaveLength(3)
+		})
+
+		it('carries on until the count is reached', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls } = withState([90, 0])
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await feed(session.id, card(121))
+			await finalizer.settlePendingRetries()
+
+			expect(calls).toHaveLength(1)
+			expect(await storedCheck()).toBeNull()
+		})
+
+		it('does not send back a replayed turn a second time', async () => {
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls } = withState([90])
+			finalizer = instance
+
+			await feed(session.id, card(31))
+			await feed(session.id, card(31))
+			await finalizer.settlePendingRetries()
+
+			expect(calls).toHaveLength(1)
+			expect(await messagesFor(conversationId)).toHaveLength(1)
+		})
+
+		it('does not send back a helper session', async () => {
+			const session = await seedSession({ config: { stop_on_result: true } })
+			if (!session) throw new Error('no session')
+			await registerCheck()
+			const { instance, calls } = withState([90])
+			finalizer = instance
+
+			await feed(session.id, card(31))
 			await finalizer.settlePendingRetries()
 
 			expect(calls).toHaveLength(0)

@@ -23,6 +23,8 @@ struct QuestionOptionsView: View {
 	static let detailLines = 6
 
 	@State private var picked: [Int: [String]]
+	/// When the card first came on screen, for `question_answered`.
+	@State private var shownAt: Date?
 
 	init(
 		questions: [ChatQuestionItem], answers: [ChatQuestionAnswer.Answer]?,
@@ -41,7 +43,9 @@ struct QuestionOptionsView: View {
 	var body: some View {
 		if let answers {
 			// Answered by typing or dismissed with no record of who: nothing to summarise.
-			if !answers.isEmpty || note != nil { answeredSummary(answers) }
+			if !answers.isEmpty || note != nil {
+				answeredRows(answers)
+			}
 		} else {
 			VStack(alignment: .leading, spacing: MaskinSpace.s8) {
 				ForEach(questions) { question in
@@ -55,6 +59,7 @@ struct QuestionOptionsView: View {
 			.overlay(cardShape.strokeBorder(MaskinSurface.line, lineWidth: 1))
 			.padding(.top, MaskinSpace.s3)
 			.accessibilityElement(children: .contain)
+			.onAppear { if shownAt == nil { shownAt = Date() } }
 		}
 	}
 
@@ -82,6 +87,10 @@ struct QuestionOptionsView: View {
 	private var sendButton: some View {
 		Button {
 			MaskinHaptics.play(.light)
+			// Counted on the tap, like the web. A typed reply in the composer and a dismiss are not
+			// question_answered, so the two apps count the same answer.
+			let seconds = Date().timeIntervalSince(shownAt ?? Date()).rounded()
+			Analytics.shared.questionAnswered(secondsSinceShown: Int(seconds))
 			onSubmit(picked)
 		} label: {
 			Text("Send answer")
@@ -172,6 +181,17 @@ struct QuestionOptionsView: View {
 			current = [label]
 		}
 		picked[question.index] = current
+	}
+
+	/// One answered row per question the answer covers.
+	@ViewBuilder private func answeredRows(_ answers: [ChatQuestionAnswer.Answer]) -> some View {
+		let rows = questions.enumerated().compactMap { offset, question -> (ChatQuestionItem, AnsweredOutcome)? in
+			AnsweredOutcome.resolve(question: question, offset: offset, answers: answers, note: note)
+				.map { (question, $0) }
+		}
+		ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+			AnsweredQuestionRow(question: row.0, outcome: row.1, note: note)
+		}
 	}
 
 	/// One quiet row per answered question: what was asked and what was picked (or typed), then who

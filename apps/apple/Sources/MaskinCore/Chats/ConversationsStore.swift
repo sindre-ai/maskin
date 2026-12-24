@@ -37,8 +37,13 @@ public final class ConversationsStore {
 	public private(set) var actors: [ChatActor] = []
 	/// Threads you are in, newest activity first (the Threads screen and its chip count).
 	public private(set) var threads: [ThreadListItem] = []
+	/// The last read of the threads failed, so `threads` may be out of date (the Threads for this
+	/// chat list says so and offers Try again).
+	public private(set) var threadsFailed = false
 	@ObservationIgnored private var refreshingThreads = false
 	public var threadSections: ThreadListSections { ThreadListSections(threads) }
+	/// Unread thread replies per chat, for the line under each chat row.
+	public var threadUnreadByChat: [String: Int] { ThreadUnreadLine.byChat(threads) }
 	/// Last mutation error (pin/archive/read), surfaced by the screen as a transient notice.
 	public var notice: String?
 	/// Display > Chats > Archived: the list shows the archived chats instead of the active ones.
@@ -129,6 +134,7 @@ public final class ConversationsStore {
 				row.later = true
 				return row
 			}
+			updateWorkingPoll()
 		}
 	}
 
@@ -164,6 +170,10 @@ public final class ConversationsStore {
 	@ObservationIgnored private let preferences: TeamPreferences?
 	@ObservationIgnored private let pageSize = 30
 	@ObservationIgnored private var listener: Task<Void, Never>?
+	/// The 15 second re-read that runs while a row says an agent is working. Nil when idle.
+	@ObservationIgnored private var workingPoll: Task<Void, Never>?
+	/// Test seam: the wait between two working re-reads.
+	@ObservationIgnored var workingSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 	@ObservationIgnored private var refreshing = false
 	@ObservationIgnored private var refreshQueued = false
 	/// Spaces the refetches that chat events cause (chat list and threads list).
@@ -177,6 +187,11 @@ public final class ConversationsStore {
 
 	/// Events refetch each group of lists at most this often.
 	static let refetchInterval: Duration = .seconds(5)
+
+	/// A quiet turn sends no conversation event, so a row can keep saying "working" until the
+	/// server's 60 second window passes. While any loaded row works, the list asks again at this
+	/// pace (the same 15 seconds as the web list); once none does, it stops.
+	static let workingRefreshInterval: Duration = .seconds(15)
 
 	public convenience init(
 		api: any ConversationsAPI, events: EventHub?, cache: SnapshotCache? = nil,
@@ -384,6 +399,8 @@ public final class ConversationsStore {
 	public func stop() {
 		listener?.cancel()
 		listener = nil
+		workingPoll?.cancel()
+		workingPoll = nil
 		chatRefetch.cancel()
 		peopleRefetch.cancel()
 	}
@@ -413,6 +430,29 @@ public final class ConversationsStore {
 		peopleRefetch.schedule { [weak self] in
 			await self?.refreshActors()
 			await self?.refreshFlowRooms()
+		}
+	}
+
+	/// Any loaded row (the main list or Later) that shows an agent working.
+	var hasWorkingRow: Bool {
+		conversations.contains { !$0.working.isEmpty } || laterConversations.contains { !$0.working.isEmpty }
+	}
+
+	/// Starts the working re-read when a row works and none is running. It reloads the main list and
+	/// Later every `workingRefreshInterval`, and ends when no row works or the app is in the
+	/// background (the skip is noted, so coming back reloads once and restarts it if needed).
+	private func updateWorkingPoll() {
+		guard workingPoll == nil, hasWorkingRow else { return }
+		workingPoll = Task { [weak self] in
+			while !Task.isCancelled {
+				guard let self, self.hasWorkingRow else { break }
+				await self.workingSleep(Self.workingRefreshInterval)
+				guard !Task.isCancelled else { return }
+				guard self.hasWorkingRow, !self.skipsInBackground() else { break }
+				await self.refresh()
+				await self.refreshLater()
+			}
+			if !Task.isCancelled { self?.workingPoll = nil }
 		}
 	}
 
@@ -457,6 +497,7 @@ public final class ConversationsStore {
 				freshness.refreshed(at: cache?.now() ?? Date())
 				writeCache()
 				if scope == .active, filter == .all { onListLoaded?(conversations) }
+				updateWorkingPoll()
 			} catch {
 				freshness.revalidateFailed()
 				if conversations.isEmpty { phase = .failed(Self.message(error)) }
@@ -508,7 +549,12 @@ public final class ConversationsStore {
 		guard !refreshingThreads else { return }
 		refreshingThreads = true
 		defer { refreshingThreads = false }
-		if let rows = try? await api.threads(limit: 50) { threads = rows }
+		if let rows = try? await api.threads(limit: 50) {
+			threads = rows
+			threadsFailed = false
+		} else {
+			threadsFailed = true
+		}
 	}
 
 	public func refreshActors() async {

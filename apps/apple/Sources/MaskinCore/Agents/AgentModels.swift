@@ -48,11 +48,14 @@ public struct AgentSession: Identifiable, Hashable, Sendable, Codable {
 	public var startedAt: Date?
 	public var completedAt: Date?
 	public var createdAt: Date?
+	/// When the session last logged a step (a tool call, a message or a file). Nil when the server
+	/// does not say, the turn is closed or nothing was logged: then the session is not working now.
+	public var lastStepAt: Date?
 
 	public init(
 		id: String, actorID: String, status: String, prompt: String = "",
 		currentActivity: String? = nil, interactive: Bool = false, startedAt: Date? = nil,
-		completedAt: Date? = nil, createdAt: Date? = nil
+		completedAt: Date? = nil, createdAt: Date? = nil, lastStepAt: Date? = nil
 	) {
 		self.id = id
 		self.actorID = actorID
@@ -63,6 +66,17 @@ public struct AgentSession: Identifiable, Hashable, Sendable, Codable {
 		self.startedAt = startedAt
 		self.completedAt = completedAt
 		self.createdAt = createdAt
+		self.lastStepAt = lastStepAt
+	}
+
+	/// How recently a running session must have logged a step to count as working. The same 60
+	/// seconds as the chat list row line and the web footer.
+	public static let workingWindow: TimeInterval = 60
+
+	/// Running and logged a step in the last 60 seconds. No step time means not working.
+	public func isWorking(now: Date = Date()) -> Bool {
+		guard status == "running", let lastStepAt else { return false }
+		return now.timeIntervalSince(lastStepAt) <= Self.workingWindow
 	}
 
 	/// Statuses the web counts as "in progress" (`ACTIVE_STATUSES`).

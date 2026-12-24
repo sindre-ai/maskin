@@ -297,6 +297,13 @@ public final class Analytics {
 		track("foryou_card_shown", ["card_kind": .string(cardKind), "card_id": .string(cardId)])
 	}
 
+	/// A person picked an answer on a question card in a chat and sent it. The success event of the
+	/// Chat redesign bet, the same name and property as the web. Whole seconds from the card coming
+	/// on screen to the tap: a number only, never the question, the options or the answer.
+	public func questionAnswered(secondsSinceShown: Int) {
+		track("question_answered", ["seconds_since_shown": .int(max(0, secondsSinceShown))])
+	}
+
 	/// One step of the person's first launch happened: `flow_step` with flow `iphone_first_launch`,
 	/// the person's own id as `flow_id` (as the web does for its once-per-person steps) and
 	/// `duration_ms` since their previous first-launch step. Sent once per person, so the call sites

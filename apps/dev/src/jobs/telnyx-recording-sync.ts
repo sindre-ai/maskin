@@ -9,6 +9,7 @@ import { sha256Hex } from '../lib/file-save'
 import { fileStorageKey } from '../lib/file-urls'
 import { getCredential } from '../lib/integrations/lookup'
 import { logger } from '../lib/logger'
+import { openLinks } from '../lib/relationship-links'
 import { derivePairEndpointKinds } from '../lib/relationships-endpoint-kind'
 import {
 	type TelnyxRecording,
@@ -242,6 +243,7 @@ export class TelnyxRecordingSyncJob {
 			.from(relationships)
 			.where(
 				and(
+					openLinks,
 					eq(relationships.sourceId, this.config.loopId),
 					eq(relationships.type, 'in_loop'),
 					inArray(

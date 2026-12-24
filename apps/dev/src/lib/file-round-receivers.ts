@@ -10,6 +10,7 @@ import {
 } from '@maskin/db/schema'
 import type { FileRoundReceiver } from '@maskin/shared'
 import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm'
+import { openLinks } from './relationship-links'
 
 // Where a review round can go besides the bet or task the file is attached to: the flow the file
 // is pinned to as a view, and the chat it was made in. Attached bets and tasks stay with the
@@ -43,6 +44,7 @@ export async function loadFlowReceivers(db: Database, file: FileRow): Promise<Fl
 		.from(relationships)
 		.where(
 			and(
+				openLinks,
 				eq(relationships.type, 'in_loop'),
 				eq(relationships.targetType, 'file'),
 				eq(relationships.targetId, file.id),
@@ -97,6 +99,7 @@ export async function loadChatReceiver(
 		.innerJoin(conversations, eq(conversations.id, relationships.sourceId))
 		.where(
 			and(
+				openLinks,
 				eq(relationships.type, 'has_file'),
 				eq(relationships.sourceType, 'conversation'),
 				eq(relationships.targetType, 'file'),

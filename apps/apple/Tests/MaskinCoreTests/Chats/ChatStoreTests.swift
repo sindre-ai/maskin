@@ -729,6 +729,49 @@ struct ChatStoreTests {
 		#expect(meta??.questionAnswer == ChatQuestionAnswer(questionMessageID: 7, answers: [.init(header: "Env", selected: ["Prod"])]))
 	}
 
+	@Test("answering from the card posts no message and the card turns into its answered row")
+	func answersCardWithoutMessage() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		let before = h.store.allMessages.count
+		// Partial answers are refused and never reach the server.
+		#expect(await h.store.answerCard(question: q, picks: [:]) == false)
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == true)
+		#expect(h.store.allMessages.count == before)
+		let calls = await h.api.cardAnswerCalls
+		#expect(calls.count == 1)
+		#expect(calls.first?.messageID == 7)
+		#expect(calls.first?.answers == [.init(header: "Env", selected: ["Prod"])])
+		#expect(h.store.answeredQuestionIDs == [7])
+		#expect(h.store.questionAnswerIndex[7] == [.init(header: "Env", selected: ["Prod"])])
+		#expect(h.store.questionNoteIndex[7]?.byViewer == true)
+		// A second tap on an answered card does nothing.
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Staging"]]) == false)
+		#expect(await h.api.cardAnswerCalls.count == 1)
+	}
+
+	@Test("a refused card answer says why and leaves the card open")
+	func cardAnswerRefused() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		await h.api.setCardAnswerError(ChatsError("Couldn't send that answer.", status: 409))
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == false)
+		#expect(h.store.notice != nil)
+		#expect(h.store.answeredQuestionIDs.isEmpty)
+	}
+
+	@Test("a server with no answer route gets the answer as a message instead")
+	func cardAnswerFallsBack() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		await h.api.setCardAnswerError(ChatsError("missing", status: 404))
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == true)
+		#expect(h.store.messages.last?.answeredQuestionID == 7)
+	}
+
 	@Test("a typed reply closes the question once the server has it, not while it is still sending")
 	func typedReplyClosesQuestion() async {
 		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
@@ -791,9 +834,8 @@ struct ChatStoreTests {
 		#expect(sent?.questionAnswers.map(\.header) == ["Env", "Region"])
 	}
 
-	@Test("a helper's question cannot be dismissed on iOS: there is no session path to tell the helper")
-	func helperQuestionCannotBeDismissed() async {
-		let helper: JSONValue = .object([
+	private var helperQuestionMeta: JSONValue {
+		.object([
 			"question": .object([
 				"session_id": .string("s1"), "reply_to_session": .bool(true),
 				"questions": .array([
@@ -804,10 +846,35 @@ struct ChatStoreTests {
 				]),
 			])
 		])
-		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: helper)
-		let h = ChatHarness(server: [q], online: false)
+	}
+
+	@Test("a helper's answer goes to the helper's session, not into the chat as a message")
+	func helperAnswerGoesToItsSession() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: helperQuestionMeta)
+		let h = ChatHarness(server: [q], online: true)
+		await h.store.start()
+		#expect(h.store.answer(question: q, picks: [0: ["Prod"]]) == nil)
+		await h.store.lastHelperAnswer?.value
+		#expect(await h.api.helperAnswers.count == 1)
+		let sent = await h.api.helperAnswers[0]
+		#expect(sent.sessionID == "s1")
+		#expect(sent.answer.questionMessageID == 7)
+		#expect(sent.answer.answers == [.init(header: "Env", selected: ["Prod"])])
+		#expect(sent.content.contains("Prod"))
+		#expect(h.store.allMessages.count == 1)
+	}
+
+	@Test("a helper's question can be dismissed: the helper session is told")
+	func helperQuestionDismissGoesToItsSession() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: helperQuestionMeta)
+		let h = ChatHarness(server: [q], online: true)
 		await h.store.start()
 		#expect(h.store.dismiss(question: q) == nil)
+		await h.store.lastHelperAnswer?.value
+		#expect(await h.api.helperAnswers.count == 1)
+		let sent = await h.api.helperAnswers[0]
+		#expect(sent.sessionID == "s1")
+		#expect(sent.answer.answers == [.init(header: "Env", selected: [ChatQuestionAnswer.dismissedPick])])
 		#expect(h.store.allMessages.count == 1)
 	}
 
@@ -849,6 +916,17 @@ struct ChatStoreTests {
 		#expect(edited.editedAt != nil)
 		#expect(await h.api.edits.map(\.1) == ["the plan"])
 		#expect(h.store.messages.first { $0.serverID == 1 }?.id == id)
+	}
+
+	@Test("any of your own messages can be edited, not only the newest")
+	func editAnOlderOwnMessage() async {
+		let h = ChatHarness(server: [chatMsg(1, by: "me", "first draft"), chatMsg(2, by: "me", "second")])
+		await h.store.start()
+		let older = h.store.messages.first { $0.serverID == 1 }!
+		#expect(older.canEdit(by: "me"))
+		await h.store.edit(older.id, to: "first, fixed")
+		#expect(h.store.messages.first { $0.serverID == 1 }?.content == "first, fixed")
+		#expect(await h.api.edits.map(\.1) == ["first, fixed"])
 	}
 
 	@Test("a refused edit puts the old text back with a notice")

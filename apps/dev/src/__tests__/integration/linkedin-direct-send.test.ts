@@ -155,7 +155,7 @@ describe('LinkedIn send tools for an agent on Full', () => {
 
 		const message = await call('send_message', {
 			recipient_urn: 'ACoAAA1',
-			body: 'Hej Liz',
+			body: 'Hej Ada',
 			idempotency_key: 'k-direct-message',
 		})
 		const reply = await call('reply', {

@@ -206,6 +206,10 @@ public final class StoriesStore {
 	/// the viewer on one doesn't fetch it again. Only the first few: a deck can be half a megabyte.
 	public private(set) var preloadedFiles: [String: FileDetail] = [:]
 	public static let preloadCount = 3
+	/// How many flow overviews and page downloads run at once. The server refuses reads past 8 in
+	/// flight per sign-in key, and the two groups run side by side (4 + 4), so a row built from
+	/// every flow no longer trips it.
+	public static let maxConcurrentRequests = 4
 	/// The last `load()` had a request fail (a flow, or a page file), so the row may be missing
 	/// stories or show a file name where a headline belongs. `loadCompletely()` retries on this.
 	public private(set) var isPartial = false
@@ -319,7 +323,9 @@ public final class StoriesStore {
 	/// `load()` again, a couple of times with a growing pause, while it keeps coming back partial.
 	/// The first load fires a request per flow and per page at once, alongside the feed; one that
 	/// fails would otherwise leave the row short until the reader pulled down.
-	public func loadCompletely(attempts: Int = 3, pause: Duration = .seconds(2)) async {
+	/// The pause is at least the server's own Retry-After for a refused read (3 s), so a retry never
+	/// lands inside the window it was told to wait out.
+	public func loadCompletely(attempts: Int = 3, pause: Duration = .seconds(3)) async {
 		for attempt in 1...max(attempts, 1) {
 			await load()
 			guard isPartial, attempt < attempts else { return }
@@ -342,14 +348,12 @@ public final class StoriesStore {
 		// side by side: the row waits for the slower of the two, not the sum.
 		async let attached = loopsAttached(to: Set(chosen.map(\.id)))
 		let files = files
-		let downloaded = await withTaskGroup(of: (Int, FileDetail?).self) { group in
-			for (index, briefing) in chosen.enumerated() {
-				group.addTask { (index, try? await files.file(id: briefing.id)) }
-			}
-			var result: [Int: FileDetail?] = [:]
-			for await (index, detail) in group { result[index] = detail }
-			return result
+		let downloads = await boundedMap(Array(chosen.enumerated()), limit: Self.maxConcurrentRequests) {
+			item -> (Int, FileDetail?) in
+			(item.offset, try? await files.file(id: item.element.id))
 		}
+		var downloaded: [Int: FileDetail?] = [:]
+		for (index, detail) in downloads { downloaded[index] = detail }
 		let (origin, lookupFailed) = await attached
 		let fetched: [(Int, StoryCard, FileDetail?)] = chosen.enumerated().map { index, briefing in
 			let detail = downloaded[index] ?? nil
@@ -381,20 +385,19 @@ public final class StoriesStore {
 		guard !ids.isEmpty else { return ([:], false) }
 		guard let all = try? await loops.loops() else { return ([:], true) }
 		let loops = loops
+		// At most `maxConcurrentRequests` overviews at once: each is a graph read plus up to five more,
+		// and starting one per flow together is what made the server refuse the phone's reads.
+		let parts = await boundedMap(all, limit: Self.maxConcurrentRequests) {
+			loop -> (loop: (id: String, name: String), outputs: [LoopOutput])? in
+			guard let overview = try? await loops.overview(loopID: loop.id) else { return nil }
+			return ((loop.id, loop.name ?? "Flow"), overview.outputs)
+		}
 		var failed = false
 		var origin: [String: (id: String, name: String)] = [:]
-		await withTaskGroup(of: (loop: (id: String, name: String), outputs: [LoopOutput])?.self) { group in
-			for loop in all {
-				group.addTask {
-					guard let overview = try? await loops.overview(loopID: loop.id) else { return nil }
-					return ((loop.id, loop.name ?? "Flow"), overview.outputs)
-				}
-			}
-			for await part in group {
-				guard let part else { failed = true; continue }
-				for output in part.outputs where ids.contains(output.id) && origin[output.id] == nil {
-					origin[output.id] = part.loop
-				}
+		for part in parts {
+			guard let part else { failed = true; continue }
+			for output in part.outputs where ids.contains(output.id) && origin[output.id] == nil {
+				origin[output.id] = part.loop
 			}
 		}
 		return (origin, failed)

@@ -329,6 +329,47 @@ describe('AgentStorageManager', () => {
 				)
 			})
 
+			it('stages only the attached skills that pass keepAttached, and still adds the integration skill', async () => {
+				const gmailId = '55555555-5555-5555-5555-555555555555'
+				mockResults.selectQueue = [
+					[
+						{
+							id: deployCheckId,
+							name: 'deploy-check',
+							storageKey: workspaceSkillKey(workspaceId, deployCheckId),
+							isFolder: false,
+						},
+						{
+							id: prReviewId,
+							name: 'pr-review',
+							storageKey: workspaceSkillKey(workspaceId, prReviewId),
+							isFolder: false,
+						},
+					],
+					[
+						{
+							id: gmailId,
+							name: 'gmail-mail',
+							storageKey: workspaceSkillKey(workspaceId, gmailId),
+							isFolder: false,
+						},
+					],
+				]
+				storage.get.mockResolvedValue(Buffer.from('body', 'utf-8'))
+
+				const result = await manager.pullWorkspaceSkillsForAgent(
+					actorId,
+					workspaceId,
+					'/tmp/agent',
+					{ extraSkillNames: ['gmail-mail'], keepAttached: (name) => name === 'pr-review' },
+				)
+
+				expect(result.pulled).toBe(2)
+				expect(storage.get).toHaveBeenCalledWith(workspaceSkillKey(workspaceId, prReviewId))
+				expect(storage.get).toHaveBeenCalledWith(workspaceSkillKey(workspaceId, gmailId))
+				expect(storage.get).not.toHaveBeenCalledWith(workspaceSkillKey(workspaceId, deployCheckId))
+			})
+
 			it('also stages the named integration skill, once, and writes nothing to the agent', async () => {
 				const gmailId = '55555555-5555-5555-5555-555555555555'
 				mockResults.selectQueue = [

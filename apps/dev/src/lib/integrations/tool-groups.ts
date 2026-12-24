@@ -179,9 +179,10 @@ export const NO_GROUP_TOOLS: Readonly<Record<string, readonly string[]>> = {
 	// sends a message.
 	slack: ['slack_join_channel', 'slack_open_conversation'],
 	'linkedin-unipile': [],
-	// gmail_change_labels archives and labels a thread: it sends nothing. The hosted Gmail server
-	// also lists send, reply and forward tools that are in no group and not behind the send gate.
-	gmail: ['gmail_change_labels'],
+	// gmail_change_labels archives and labels a thread, and gmail_archive_threads archives many at
+	// once: neither sends anything. The hosted Gmail server also lists send, reply and forward tools
+	// that are in no group and not behind the send gate.
+	gmail: ['gmail_change_labels', 'gmail_archive_threads'],
 	resend: [],
 	github: [],
 }

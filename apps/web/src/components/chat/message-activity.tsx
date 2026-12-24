@@ -14,17 +14,14 @@ interface MessageActivityProps {
 	layout?: 'block' | 'inline'
 	/** Passed to the activity card so a failed turn can offer Try again. */
 	retry?: RetryTarget
+	/** Passed to the activity card: with several agents in the chat the working row starts with the agent's name. */
+	groupChat?: boolean
 }
 
 /**
- * One agent's chain-of-thought for a single conversation turn, anchored to the
- * message it belongs to rather than pooled at the bottom of the thread.
- *
- * A live turn is drawn closed: the agent's name, three pulsing dots, one plain
- * line for what it is doing now, and an elapsed readout. A small "Show steps"
- * toggle opens the steps it has taken, with the current one picked out in ink
- * and the rest greyed behind it. A finished turn collapses to a single muted
- * "Show work" line the reader can open if they want the trace.
+ * One agent's activity for a single conversation turn, anchored to the message it belongs to
+ * rather than pooled at the bottom of the thread: a live turn, a waiting question, a failed or
+ * stopped turn and the finished "Worked" line all draw as the one activity card.
  */
 export function MessageActivity(props: MessageActivityProps) {
 	return <ActivityCard {...props} />

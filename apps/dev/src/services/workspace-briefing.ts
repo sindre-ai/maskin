@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, objects, relationships, workspaces } from '@maskin/db/schema'
 import { buildWebAppHref, stripTrailingSlash } from '@maskin/shared'
 import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm'
+import { openLinks } from '../lib/relationship-links'
 import type { WorkspaceSettings } from '../lib/types'
 
 const MAX_ACTIVE_BETS = 10
@@ -38,6 +39,12 @@ Ask a person first, once, with your recommendation, before you do anything outsi
  * word for word — do not paraphrase or add emphasis.
  */
 const UNWATCHED_RUN_GUIDANCE = `Nobody is watching this run and nobody can answer mid-run, so "Shall I...?" or "Want me to...?" just blocks the work. For reversible steps that follow from the task, go ahead. Before you end, read your last paragraph. If it's a plan, a question or a promise, do that work now. End only when the work is done or you're blocked on something only a person can give.`
+
+/**
+ * Wording for chats only. A request for a result you can count is not a request for a step, so the
+ * agent writes the target down first and the platform reads the real number when each turn ends.
+ */
+const CHAT_END_STATE_GUIDANCE = `When a person asks for a result you can count ("inbox zero"), call register_end_state first. Each turn is then checked against the real count and sent back while it is short, so keep going until it is reached, or name each thing you could not do and why.`
 
 /**
  * Briefing block for every session: prepended to the ACTION_PROMPT of
@@ -82,7 +89,9 @@ ${EVERY_SESSION_GUIDANCE}
 
 ${
 	args.interactive
-		? ''
+		? `${CHAT_END_STATE_GUIDANCE}
+
+`
 		: `${UNWATCHED_RUN_GUIDANCE}
 
 `
@@ -304,7 +313,13 @@ export async function collectBriefingFacts(
 		? await db
 				.select()
 				.from(relationships)
-				.where(and(inArray(relationships.sourceId, betIds), eq(relationships.type, 'breaks_into')))
+				.where(
+					and(
+						openLinks,
+						inArray(relationships.sourceId, betIds),
+						eq(relationships.type, 'breaks_into'),
+					),
+				)
 		: []
 
 	const taskIds = childRels.map((r) => r.targetId)

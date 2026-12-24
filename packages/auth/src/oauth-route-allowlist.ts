@@ -90,6 +90,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Skips authMiddleware and authenticates itself with ank_ keys only (resolveBearerCaller), so create_actor fails under a mat_ token. It returns a new actor key.
 	'POST /api/actors',
 
+	// Closing a link is not exposed as an MCP tool yet, so a mat_ token does not get it in v1.
+	'POST /api/relationships/:id/close',
+
 	// Not called by any MCP tool, so not offered to a mat_ token in v1. Rehearsal is a person's
 	// switch and verdict, and a delegated model credential must not read or judge its own run.
 	'GET /api/rehearsal/summary',
@@ -130,9 +133,15 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/conversations',
 	'PATCH /api/conversations/:id',
 	'PATCH /api/conversations/:id/me',
+	'DELETE /api/conversations/:id',
+	'POST /api/conversations/:id/restore',
+	'GET /api/conversations/counts',
+	'GET /api/conversations/deleted',
+	'POST /api/conversations/:id/messages/:messageId/answer',
 	'POST /api/conversations/:id/archive',
 	'DELETE /api/conversations/:id/messages/:messageId',
 	'PATCH /api/conversations/:id/messages/:messageId',
+	'PATCH /api/conversations/:id/messages/:messageId/link-previews',
 	'POST /api/conversations/:id/messages/:messageId/retry',
 	'POST /api/conversations/:id/participants',
 	'DELETE /api/conversations/:id/participants/:actorId',
@@ -194,6 +203,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/objects/:id/star',
 	'POST /api/objects/:id/star',
 	'POST /api/objects/:id/undo-write',
+	// Confirming a possible duplicate is a button on the item page, and no MCP tool calls it.
+	'POST /api/relationships/:id/confirm',
 	'POST /api/objects/:id/verification',
 	'GET /api/objects/board',
 	'POST /api/objects/bulk-update',
@@ -348,6 +359,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/account/deletion-preview',
 	'GET /api/actors/:id/access',
 	'GET /api/actors/:id/avatar',
+	'GET /api/link-previews/:token',
 	'GET /api/actors/:id/objects',
 	'GET /api/actors/:id/working-now',
 	'GET /api/billing/daily-budget',
@@ -456,6 +468,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/integrations/chat-capture',
 	'POST /api/integrations/deepdots/mcp',
 	'POST /api/integrations/wordpress-self-hosted/mcp',
+	'POST /api/integrations/gmail/end-state',
+	'POST /api/integrations/gmail/archive-threads',
 	'POST /api/integrations/gmail/save-attachment',
 	'POST /api/integrations/gmail/thread-labels',
 	'POST /api/integrations/gmail/send',

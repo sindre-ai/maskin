@@ -1,4 +1,7 @@
+import { AnswerSources } from '@/components/chat/answer-sources'
+import { DraftBatchCard } from '@/components/chat/draft-batch-card'
 import {
+	BatchedDraftIdsContext,
 	DraftNotesContext,
 	renderLinkedCard,
 	renderLinkedChip,
@@ -22,7 +25,9 @@ import { useConversation, useEditMessage, useRetryMessage } from '@/hooks/use-co
 import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import { useFitTextWidth } from '@/hooks/use-fit-text-width'
+import { useLinkPreviewStatus } from '@/hooks/use-link-preview-status'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
+import { useLinkedDrafts } from '@/hooks/use-linked-drafts'
 import { useLoop } from '@/hooks/use-loops'
 import { useToggleReaction } from '@/hooks/use-message-reactions'
 import { useObject } from '@/hooks/use-objects'
@@ -82,10 +87,19 @@ import { McpServerRequestCard } from './mcp-server-request-card'
 import { type MessageAttachmentItem, MessageAttachments } from './message-attachments'
 import { MessageDivider } from './message-divider'
 import { ReactButton, ReactionChips } from './message-reactions'
+import { MessageToolbar } from './message-toolbar'
 import { QuestionOptions } from './question-options'
 import { TagChip } from './tag-chip'
 import { useThreadsPane } from './threads-context'
 import { VoiceMessageMetaTag } from './voice-call-boundary'
+import {
+	LinkPreviewContext,
+	type LinkPreviewContextValue,
+	WebLinkCard,
+	WebLinkChip,
+	renderWebLinkCard,
+	renderWebLinkChip,
+} from './web-link-card'
 
 function copyMessage(content: string) {
 	void navigator.clipboard?.writeText(content).then(
@@ -105,6 +119,16 @@ interface MessageBubbleProps {
 	questionAnswer?: QuestionAnswer
 	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
 	waitingCard?: boolean
+	/**
+	 * This message is an agent's ask card drawn right under the words of its own turn (see
+	 * dockAskCards). It shows the question with no avatar, name or time: the words above carry them.
+	 */
+	docked?: boolean
+	/**
+	 * An ask card from the same turn, drawn inside this message right under its words (see
+	 * dockAskCards). It sits above the action row, so the words and the card read as one message.
+	 */
+	dock?: React.ReactNode
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
 	shownLinkedObjectIds?: ReadonlySet<string>
 	/** Linked drafts edited since an earlier message showed them: their card here is tagged Updated. */
@@ -136,12 +160,36 @@ const REPLY_BUTTON_CLASS =
  * message — human or agent — renders left-aligned on the page background
  * (not a card, mockup 648–658) with a `REFERENCED` rail beneath the body.
  */
-export function MessageBubble({
+export function MessageBubble(props: MessageBubbleProps) {
+	const { message, workspaceId } = props
+	const isOwn = message.actorId === getStoredActor()?.id
+	const setPreviewStatus = useLinkPreviewStatus(message.conversationId, workspaceId)
+	const previews = message.metadata?.link_previews
+	const sentAt = message.createdAt ? Date.parse(message.createdAt) : Number.NaN
+	// The saved page previews, for the cards and chips of the message. Only the sender may take one off.
+	const previewContext = useMemo<LinkPreviewContextValue>(
+		() => ({
+			previews,
+			sentAt: Number.isNaN(sentAt) ? undefined : sentAt,
+			setStatus: isOwn ? (url, status) => setPreviewStatus(message.id, url, status) : undefined,
+		}),
+		[previews, sentAt, isOwn, setPreviewStatus, message.id],
+	)
+	return (
+		<LinkPreviewContext.Provider value={previewContext}>
+			<MessageBubbleBody {...props} />
+		</LinkPreviewContext.Provider>
+	)
+}
+
+function MessageBubbleBody({
 	workspaceId,
 	message,
 	activity,
 	questionAnswer,
 	waitingCard,
+	docked = false,
+	dock,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
 	onRetried,
@@ -204,6 +252,7 @@ export function MessageBubble({
 	// The picker is portaled out of the action row, so the row cannot count on focus-within or
 	// hover to stay visible while it is open.
 	const [reactionPickerOpen, setReactionPickerOpen] = useState(false)
+	const [moreMenuOpen, setMoreMenuOpen] = useState(false)
 	const attachments = message.metadata?.attachments ?? []
 	// Resolve the file record for each attachment so the bubble renders the real
 	// filename — the metadata `name` is best-effort and older / MCP-posted
@@ -239,9 +288,21 @@ export function MessageBubble({
 		question,
 		shownLinkedObjectIds,
 	)
+	// Only a yes or no question is folded into the draft's card, flag on or off; one that offers
+	// more keeps its own card (the flag only moves it above the new draft card).
+	// An agent's message that links two or more drafts shows them in batch cards (ten to a card),
+	// not one card each; its question then keeps its own card, since no single draft holds it.
+	const { batches: draftBatches, batchedIds } = useLinkedDrafts(
+		workspaceId,
+		message.content,
+		shownLinkedObjectIds,
+		!isOwn && message.actorType === 'agent',
+	)
+	const questionFolded = (draftQuestion?.folded ?? false) && draftBatches.length === 0
 	const draftNotes = useMemo(
-		() => new Map(draftQuestion ? [[draftQuestion.draftId, draftQuestion.note]] : []),
-		[draftQuestion],
+		() =>
+			new Map(draftQuestion && questionFolded ? [[draftQuestion.draftId, draftQuestion.note]] : []),
+		[draftQuestion, questionFolded],
 	)
 	const shownContent =
 		isOwn && answers && answers.length > 0 && message.content.startsWith('**')
@@ -252,14 +313,21 @@ export function MessageBubble({
 	const placedParts = useMemo(
 		() =>
 			isOwn
-				? placeOwnLinks(splitOwnLinks(shownContent, workspaceId, enterprise), shownLinkedObjectIds)
+				? placeOwnLinks(
+						splitOwnLinks(shownContent, workspaceId, enterprise, true),
+						shownLinkedObjectIds,
+					)
 				: [],
 		[isOwn, shownContent, workspaceId, enterprise, shownLinkedObjectIds],
 	)
 	// One card and nothing else (no words, no attachments, not being edited): the card is the message.
 	const cardOnly = isOwn && !editing && attachments.length === 0 && isOnlyCard(placedParts)
 	// A bubble that holds a card is a fixed width so the card has room, instead of the width of its words.
-	const holdsCard = isOwn && !editing && !cardOnly && placedParts.some((p) => p.kind === 'card')
+	const holdsCard =
+		isOwn &&
+		!editing &&
+		!cardOnly &&
+		placedParts.some((p) => p.kind === 'card' || p.kind === 'webcard')
 
 	// Tags in your own words are drawn as chips where they stand: each tagged id claims its
 	// "@Name" in the text. A message sent before tags lived in the text has none of its ids in the
@@ -306,12 +374,37 @@ export function MessageBubble({
 		return <MessageDivider label={message.content} />
 	}
 
+	// A card under the words of its own turn: no avatar, name or time (the words carry them), in the
+	// column of the words, with "Waiting for you" as its only header. Its own top margin is the 8px
+	// under them. Once answered it is the one quiet row, as before.
+	if (docked && question && !isOwn) {
+		return (
+			<div className="min-w-0 max-w-[660px] empty:hidden">
+				{questionFolded ? null : questionAnswer === undefined ? (
+					<WaitingCard workspaceId={workspaceId} message={message} docked />
+				) : (
+					<QuestionOptions
+						conversationId={message.conversationId}
+						workspaceId={workspaceId}
+						questionMessageId={message.id}
+						question={question}
+						answered
+						answer={questionAnswer}
+						threadRootId={message.threadRootId}
+					/>
+				)}
+			</div>
+		)
+	}
+
 	const liftedAttachments =
 		attachments.length > 0 ? (
 			<MessageAttachments
 				workspaceId={workspaceId}
 				align={isOwn ? 'end' : 'start'}
 				fill={fitText}
+				sender={isOwn ? 'You' : message.actorName}
+				sentAt={message.createdAt}
 				items={attachments.map((f): MessageAttachmentItem => {
 					const resolved = filesById.get(f.file_id)
 					return {
@@ -346,8 +439,37 @@ export function MessageBubble({
 					// Attachments stack 4px above the text bubble.
 					'gap-1',
 					editing && 'w-full',
+					// The toolbar floats over the top right corner of this box.
+					'group relative',
 				)}
 			>
+				{!editing ? (
+					<MessageToolbar
+						reactions={reactions}
+						onToggleReaction={onToggleReaction}
+						canReact={canReact}
+						canWrite={canWrite}
+						onReply={canReply ? onReplyInThread : undefined}
+						onCopy={canCopy ? () => copyMessage(message.content) : undefined}
+						onEdit={canAct ? startEditing : undefined}
+						editButtonRef={pencilRef}
+						onRetry={
+							canAct
+								? () =>
+										retryMessage.mutate(
+											{ messageId: message.id },
+											{ onSuccess: () => onRetried?.(message) },
+										)
+								: undefined
+						}
+						retryPending={retryMessage.isPending}
+						retryLabel="Ask again"
+						pickerOpen={reactionPickerOpen}
+						onPickerOpenChange={setReactionPickerOpen}
+						menuOpen={moreMenuOpen}
+						onMenuOpenChange={setMoreMenuOpen}
+					/>
+				) : null}
 				{hasContext ? (
 					<div className="flex max-w-[min(560px,80%)] flex-wrap items-center justify-end gap-1.5">
 						<span className="eyebrow shrink-0">YOU ATTACHED</span>
@@ -431,6 +553,7 @@ export function MessageBubble({
 											<MarkdownContent
 												content={shownContent}
 												size="sm"
+												chatStyle="message"
 												mentionActors={tagActors}
 												taggedActorIds={mentions}
 												selfActorId={actor?.id ?? null}
@@ -445,6 +568,8 @@ export function MessageBubble({
 													renderChip: renderLinkedChip,
 													renderGithubChip: renderLinkedGithubChip,
 													renderSettingsChip: renderLinkedSettingsChip,
+													renderWebCard: renderWebLinkCard,
+													renderWebChip: renderWebLinkChip,
 												}}
 											/>
 										</div>
@@ -488,68 +613,70 @@ export function MessageBubble({
 						className="text-[10px] text-muted-foreground"
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
-					{canCopy && !editing ? (
-						<button
-							type="button"
-							onClick={() => copyMessage(message.content)}
-							aria-label="Copy message"
-							className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
-						>
-							<Copy size={12} aria-hidden />
-						</button>
-					) : null}
-					{canReply && !editing ? (
-						<button
-							type="button"
-							onClick={onReplyInThread}
-							aria-label="Reply in thread"
-							className={REPLY_BUTTON_CLASS}
-						>
-							<MessageSquareReply size={12} aria-hidden />
-						</button>
-					) : null}
-					{canReact && !editing ? (
-						<ViewerTooltip>
-							<ReactButton
-								reactions={reactions}
-								onToggle={onToggleReaction}
-								disabled={!canWrite}
-								onOpenChange={setReactionPickerOpen}
-							/>
-						</ViewerTooltip>
-					) : null}
-					{canAct && !editing ? (
-						<>
+					{/* The toolbar holds these; a touch screen has no hover, so it keeps the row. */}
+					<span className="hidden any-pointer-coarse:contents">
+						{canCopy && !editing ? (
+							<button
+								type="button"
+								onClick={() => copyMessage(message.content)}
+								aria-label="Copy message"
+								className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+							>
+								<Copy size={12} aria-hidden />
+							</button>
+						) : null}
+						{canReply && !editing ? (
+							<button
+								type="button"
+								onClick={onReplyInThread}
+								aria-label="Reply in thread"
+								className={REPLY_BUTTON_CLASS}
+							>
+								<MessageSquareReply size={12} aria-hidden />
+							</button>
+						) : null}
+						{canReact && !editing ? (
 							<ViewerTooltip>
-								<button
-									ref={pencilRef}
-									type="button"
-									onClick={startEditing}
+								<ReactButton
+									reactions={reactions}
+									onToggle={onToggleReaction}
 									disabled={!canWrite}
-									aria-label="Edit message"
-									className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-								>
-									<Pencil size={12} aria-hidden />
-								</button>
+									onOpenChange={setReactionPickerOpen}
+								/>
 							</ViewerTooltip>
-							<ViewerTooltip>
-								<button
-									type="button"
-									onClick={() =>
-										retryMessage.mutate(
-											{ messageId: message.id },
-											{ onSuccess: () => onRetried?.(message) },
-										)
-									}
-									disabled={retryMessage.isPending || !canWrite}
-									aria-label="Ask agents to respond again"
-									className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-								>
-									<RotateCcw size={12} aria-hidden />
-								</button>
-							</ViewerTooltip>
-						</>
-					) : null}
+						) : null}
+						{canAct && !editing ? (
+							<>
+								<ViewerTooltip>
+									<button
+										type="button"
+										onClick={startEditing}
+										disabled={!canWrite}
+										aria-label="Edit message"
+										className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+									>
+										<Pencil size={12} aria-hidden />
+									</button>
+								</ViewerTooltip>
+								<ViewerTooltip>
+									<button
+										type="button"
+										onClick={() =>
+											retryMessage.mutate(
+												{ messageId: message.id },
+												{ onSuccess: () => onRetried?.(message) },
+											)
+										}
+										disabled={retryMessage.isPending || !canWrite}
+										aria-label="Ask agents to respond again"
+										className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+									>
+										<RotateCcw size={12} aria-hidden />
+									</button>
+								</ViewerTooltip>
+							</>
+						) : null}
+					</span>
 				</div>
 			</div>
 		)
@@ -557,7 +684,25 @@ export function MessageBubble({
 
 	// Optimistic bubbles (id ≤ 0) get no action row. Copy is always available;
 	// Retry only applies to a persisted agent message.
-	const canRetryAgent = message.id > 0 && message.kind === 'message'
+	const canRetryAgent = message.id > 0 && message.kind === 'message' && !isPermanentFailure(message)
+	// A question that offers more than Send, Edit and Skip keeps its own card. With the new draft
+	// card it sits above the draft, so the person answers it and then reads the text it is about.
+	const questionCard =
+		message.metadata?.question && !questionFolded && waitingCard ? (
+			<WaitingCard workspaceId={workspaceId} message={message} />
+		) : message.metadata?.question && !questionFolded ? (
+			<QuestionOptions
+				conversationId={message.conversationId}
+				workspaceId={workspaceId}
+				questionMessageId={message.id}
+				question={message.metadata.question}
+				answered={questionAnswer !== undefined}
+				answer={questionAnswer}
+				threadRootId={message.threadRootId}
+			/>
+		) : null
+	const questionAbove = Boolean(draftQuestion) && questionCard !== null
+
 	return (
 		<div className="group flex items-start gap-[11px]">
 			<ActorAvatar
@@ -568,6 +713,29 @@ export function MessageBubble({
 				className="mt-0.5 size-[30px] shrink-0"
 			/>
 			<div className={'relative min-w-0 flex-1'}>
+				<MessageToolbar
+					reactions={reactions}
+					onToggleReaction={onToggleReaction}
+					canReact={canReact}
+					canWrite={canWrite}
+					onReply={canReply ? onReplyInThread : undefined}
+					onCopy={canCopy ? () => copyMessage(message.content) : undefined}
+					onRetry={
+						canRetryAgent
+							? () =>
+									retryMessage.mutate(
+										{ messageId: message.id },
+										{ onSuccess: () => onRetried?.(message) },
+									)
+							: undefined
+					}
+					retryPending={retryMessage.isPending}
+					retryLabel="Ask again"
+					pickerOpen={reactionPickerOpen}
+					onPickerOpenChange={setReactionPickerOpen}
+					menuOpen={moreMenuOpen}
+					onMenuOpenChange={setMoreMenuOpen}
+				/>
 				<div className="flex items-baseline gap-1.5">
 					{message.actorType === 'agent' && message.actorId ? (
 						<>
@@ -593,7 +761,8 @@ export function MessageBubble({
 					{isVoice ? <VoiceMessageMetaTag /> : null}
 				</div>
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
-				{message.content.length > 0 && !isQuestionTwin ? (
+				{questionAbove ? questionCard : null}
+				{message.content.length > 0 && !isQuestionTwin && !isPermanentFailure(message) ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
 						{/* `renderVisuals` turns a ```chart fenced block into the bounded
 						    data-viz card (mockup 660–679). Agents are told how to emit one
@@ -603,49 +772,57 @@ export function MessageBubble({
 						    line as a card where it stands (a draft can be approved without leaving
 						    the chat) and a link in a sentence as a chip; an id another message holds
 						    the card for is a chip here, and a revised draft's card is tagged Updated. */}
-						<DraftNotesContext.Provider value={draftNotes}>
-							<MarkdownContent
-								content={message.content}
-								size="sm"
-								renderVisuals
-								linkedCards={{
-									workspaceId,
-									enterprise,
-									conversationId: message.conversationId,
-									agentId: message.actorId,
-									skipIds: shownLinkedObjectIds,
-									updatedIds: updatedLinkedObjectIds,
-									renderCard: renderLinkedCard,
-									renderChip: renderLinkedChip,
-									renderGithubChip: renderLinkedGithubChip,
-									renderSettingsChip: renderLinkedSettingsChip,
-								}}
-							/>
-						</DraftNotesContext.Provider>
+						<BatchedDraftIdsContext.Provider value={batchedIds}>
+							<DraftNotesContext.Provider value={draftNotes}>
+								<MarkdownContent
+									content={message.content}
+									size="sm"
+									renderVisuals
+									chatStyle="message"
+									linkedCards={{
+										workspaceId,
+										enterprise,
+										conversationId: message.conversationId,
+										agentId: message.actorId,
+										skipIds: shownLinkedObjectIds,
+										updatedIds: updatedLinkedObjectIds,
+										renderCard: renderLinkedCard,
+										renderChip: renderLinkedChip,
+										renderGithubChip: renderLinkedGithubChip,
+										renderSettingsChip: renderLinkedSettingsChip,
+										renderWebCard: renderWebLinkCard,
+										renderWebChip: renderWebLinkChip,
+									}}
+								/>
+							</DraftNotesContext.Provider>
+						</BatchedDraftIdsContext.Provider>
+						{message.actorId
+							? draftBatches.map((objectIds) => (
+									<DraftBatchCard
+										key={objectIds.join(',')}
+										workspaceId={workspaceId}
+										conversationId={message.conversationId}
+										agentId={message.actorId}
+										objectIds={objectIds}
+									/>
+								))
+							: null}
 					</div>
 				) : null}
+				{/* Outside the text's own box: its paragraph rules would make the footer full size. */}
+				<AnswerSources sources={message.sources} />
+				{/* The activity card says what the turn is doing, and the finished Worked line sits under the reply. */}
 				{activity ? <div className="mt-1">{activity}</div> : null}
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
+				{dock}
 				{/* An agent's AskUserQuestion, surfaced as pickable options. The card carries
 				    the questions and each option's description; the message's markdown twin
 				    (`isQuestionTwin`) is only for readers that have no card. When the message also
 				    links a draft that can still be approved, the question is a note in the draft's
 				    card instead (`draftQuestion`), so the person is asked once. */}
-				{message.metadata?.question && !draftQuestion && waitingCard ? (
-					<WaitingCard workspaceId={workspaceId} message={message} />
-				) : message.metadata?.question && !draftQuestion ? (
-					<QuestionOptions
-						conversationId={message.conversationId}
-						workspaceId={workspaceId}
-						questionMessageId={message.id}
-						question={message.metadata.question}
-						answered={questionAnswer !== undefined}
-						answer={questionAnswer}
-						threadRootId={message.threadRootId}
-					/>
-				) : null}
+				{!questionAbove ? questionCard : null}
 				{/* An agent's connect_integration call, surfaced as a Connect card. Like
 				    the question chips, the message's markdown already says what to
 				    connect; the card adds the button / key input. */}
@@ -787,6 +964,8 @@ export function MessageBubble({
 						className={cn(
 							'mt-1.5 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 any-pointer-coarse:opacity-100',
 							reactionPickerOpen && 'opacity-100',
+							// The toolbar holds these on a pointer device; a touch screen keeps the row.
+							'hidden pointer-coarse:flex any-pointer-coarse:flex',
 						)}
 						aria-label="Message actions"
 					>
@@ -881,17 +1060,34 @@ function OwnMessageBody({
 	selfActorId: string | null
 	isAgent: (id: string) => boolean
 }) {
-	const runs: Array<{ card: OwnCard } | { inline: Exclude<OwnBodyPart, OwnCard>[] }> = []
+	type WebCardPart = Extract<OwnPlacement, { kind: 'webcard' }>
+	const runs: Array<
+		| { card: OwnCard }
+		| { webCard: WebCardPart }
+		| { inline: Exclude<OwnBodyPart, OwnCard | WebCardPart>[] }
+	> = []
 	for (const part of parts) {
 		const last = runs[runs.length - 1]
 		if (part.kind === 'card') runs.push({ card: part })
+		else if (part.kind === 'webcard') runs.push({ webCard: part })
 		else if (last && 'inline' in last) last.inline.push(part)
 		else runs.push({ inline: [part] })
 	}
 	return (
 		<>
 			{runs.map((run, index) =>
-				'card' in run ? (
+				'webCard' in run ? (
+					<WebLinkCard
+						// biome-ignore lint/suspicious/noArrayIndexKey: runs are positional by construction
+						key={index}
+						link={{ address: run.webCard.address, domain: run.webCard.domain }}
+						className={cn(
+							'my-0 w-full max-w-full',
+							inBubble && 'shadow-xs',
+							inBubble && index > 0 && 'mt-0.5',
+						)}
+					/>
+				) : 'card' in run ? (
 					<ObjectReferenceCard
 						// biome-ignore lint/suspicious/noArrayIndexKey: runs are positional by construction
 						key={index}
@@ -941,6 +1137,12 @@ function OwnMessageBody({
 							) : part.kind === 'text' ? (
 								// biome-ignore lint/suspicious/noArrayIndexKey: parts are positional by construction
 								<Fragment key={i}>{part.text}</Fragment>
+							) : part.kind === 'webchip' ? (
+								<WebLinkChip
+									// biome-ignore lint/suspicious/noArrayIndexKey: the same link can appear twice
+									key={i}
+									link={{ address: part.address, domain: part.domain }}
+								/>
 							) : part.kind === 'other' ? (
 								<OwnLinkChip
 									// biome-ignore lint/suspicious/noArrayIndexKey: the same link can appear twice
@@ -1213,7 +1415,7 @@ function OwnObjectOrFileChip({
  * Renders an inline pill per mention on the message bubble. Each pill is an
  * inline-flex row with the actor's 14px avatar and name, `border-radius: 999px`,
  * no border (`bg-brand-subtle text-brand-subtle-foreground` maps to the spec's
- * brand-tinted chip). Self-mention swaps to `bg-warning/10 text-warning` so the
+ * brand-tinted chip). Self-mention swaps to `bg-brand-subtle` so the
  * sender sees they've pinged themselves. Clicking a pill navigates to the
  * actor's detail route — the closest primitive we have to the "profile drawer"
  * spec, which doesn't ship in the app yet.
@@ -1237,7 +1439,7 @@ function MentionPills({
 				const isSelf = selfActorId === id
 				const chipClasses = cn(
 					'inline-flex max-w-full items-center gap-1.5 rounded-full px-[6px] pl-1 py-[1px] text-[11.5px] font-semibold',
-					isSelf ? 'bg-warning/10 text-warning' : 'bg-brand/10 text-brand',
+					isSelf ? 'bg-brand-subtle text-brand-subtle-foreground' : 'bg-brand/10 text-brand',
 				)
 				const label = (
 					<>

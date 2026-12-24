@@ -1,4 +1,14 @@
-import type { ProviderConfig } from '../../types'
+import type { DeliverableField, ProviderConfig } from '../../types'
+
+const POST_FIELDS: DeliverableField[] = [
+	{ key: 'account', label: 'Posting as', type: 'text' },
+	{ key: 'scheduled_date', label: 'Scheduled', type: 'text' },
+	// The pictures or video, as workspace file ids separated by commas. Shown on the card from
+	// the files themselves, so it stays off the detail lines.
+	{ key: 'attachment_file_ids', label: 'Images or video', type: 'text', slot: 'hidden' },
+	{ key: 'author', label: 'Author', type: 'text', slot: 'author' },
+	{ key: 'headline', label: 'Headline', type: 'text', slot: 'headline' },
+]
 
 /**
  * A custom MCP server a person added by hand (a command to run, or a URL to call),
@@ -30,6 +40,26 @@ export const config: ProviderConfig = {
 				// Where it is typed: "Facebook", "Messenger", "a portal form".
 				{ key: 'channel', label: 'Channel', type: 'text', required: true },
 			],
+		},
+		// Posts a person publishes by hand in the network's own app: nothing sends them, so
+		// there is no send tool. Matched by `content_type` like the LinkedIn post, so the
+		// Content Lead's posts preview with no kind added. The card draws the post as the
+		// network shows it, with its pictures, so the text is approved as it will read.
+		{
+			kind: 'instagram_post',
+			label: 'Instagram post',
+			bodyMaxLength: 2200,
+			showsMedia: true,
+			alsoMatches: [{ key: 'content_type', value: 'instagram_post' }],
+			fields: [...POST_FIELDS],
+		},
+		{
+			kind: 'facebook_post',
+			label: 'Facebook post',
+			bodyMaxLength: 63_206,
+			showsMedia: true,
+			alsoMatches: [{ key: 'content_type', value: 'facebook_post' }],
+			fields: [...POST_FIELDS],
 		},
 	],
 }

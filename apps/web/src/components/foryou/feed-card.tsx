@@ -41,6 +41,7 @@ import {
 } from '@/lib/foryou-card-kind'
 import { bylineName, heldNote, isObjectlessCard } from '@/lib/foryou-feed'
 import { markImpressed } from '@/lib/foryou-impressions'
+import { useDraftPostLimit } from '@/lib/post-limit'
 import { ANSWER_REASONS, type AnswerReason, isSkipOrHoldLabel } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Check, ChevronDown, ChevronUp, X } from 'lucide-react'
@@ -116,6 +117,9 @@ export function FeedCard({
 	const object = item.object
 	const cardKind: CardKind = classifyCardKind(item)
 	const decision = decisionOf(item)
+	// A post cannot be approved while it is over its network's limit (edited on this card or not), or
+	// while an Instagram post has no picture.
+	const postLimit = useDraftPostLimit(decision?.draft ?? {})
 	// The ask leads, not the object. `cardHeadline` falls back through the
 	// comment's first line to the object title, so a card still reads sensibly
 	// for a mention with no decision and for an item with no mention payload.
@@ -202,8 +206,11 @@ export function FeedCard({
 		return () => observer.disconnect()
 	}, [expanded, options, scrollRootRef])
 
-	// A card with nothing to tap still gives the reader a way to act on it.
-	const openTheTask = !objectless && options.length === 0
+	// A decision that somehow arrived with no buttons still gives the reader a way to decide it.
+	const openTheTask = !objectless && Boolean(decision) && options.length === 0
+	// A card with no decision asks nothing to decide: it is a plain mention, so the link only opens
+	// the item, as a secondary button next to the message box.
+	const openTheItem = !objectless && !decision
 	// A card that asks to send something must show the message. When the agent attached none, say
 	// so and point at the task, so the card is never only a question and buttons.
 	const messageMissing = !objectless && sendsWithoutMessage(item)
@@ -496,6 +503,11 @@ export function FeedCard({
 								hideTagWhenAlone
 								defaultLine={defaultOnSilenceLine(decision)}
 								options={options}
+								disabledIds={
+									postLimit.over > 0 || postLimit.lacksPicture
+										? options.filter((o) => isSendingOption(item, o.label)).map((o) => o.id)
+										: undefined
+								}
 								pendingId={pendingId}
 								onChoose={(option) => chooseOption(option)}
 							/>
@@ -515,6 +527,18 @@ export function FeedCard({
 					>
 						<Link to="/$workspaceId/objects/$objectId" params={{ workspaceId, objectId }}>
 							{object?.type === 'task' ? 'Open the task to decide' : 'Open the item to decide'}
+						</Link>
+					</Button>
+				)}
+
+				{openTheItem && (
+					<Button
+						asChild
+						variant="secondary"
+						className="h-auto min-h-12 w-full rounded-xl px-4 py-3 text-[14px] font-bold"
+					>
+						<Link to="/$workspaceId/objects/$objectId" params={{ workspaceId, objectId }}>
+							{object?.type === 'task' ? 'Open the task' : 'Open the item'}
 						</Link>
 					</Button>
 				)}

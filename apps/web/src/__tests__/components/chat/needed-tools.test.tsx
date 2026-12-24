@@ -1,5 +1,6 @@
 import type { IntegrationResponse, ProviderInfo } from '@/lib/api'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
 
@@ -18,9 +19,12 @@ let providers: ProviderInfo[] | undefined
 let integrations: IntegrationResponse[] | undefined
 let agentTools: { mcpServers?: Record<string, unknown> } | undefined
 
+let loadFailed = false
+const refetch = vi.fn()
+
 vi.mock('@/hooks/use-integrations', () => ({
-	useProviders: () => ({ data: providers }),
-	useIntegrations: () => ({ data: integrations }),
+	useProviders: () => ({ data: providers, isError: loadFailed, refetch }),
+	useIntegrations: () => ({ data: integrations, isError: false, refetch: vi.fn() }),
 }))
 vi.mock('@/hooks/use-actors', () => ({ useActor: () => ({ data: { tools: agentTools } }) }))
 // The card has its own tests; here it stands in for "a row".
@@ -73,6 +77,8 @@ describe('NeededTools', () => {
 		]
 		integrations = []
 		agentTools = { mcpServers: {} }
+		loadFailed = false
+		refetch.mockReset()
 	})
 
 	it('draws nothing until providers and integrations have both loaded', () => {
@@ -96,6 +102,7 @@ describe('NeededTools', () => {
 			'linear',
 		])
 		expect(screen.getByRole('heading', { name: 'Tools for this job' })).toBeInTheDocument()
+		expect(screen.getByText('2 more tools need setup')).toBeInTheDocument()
 	})
 
 	it('offers Outlook beside Gmail so a person on Outlook can connect their own mail', () => {
@@ -118,7 +125,7 @@ describe('NeededTools', () => {
 		}
 		renderTools([{ provider: 'gmail' }])
 
-		expect(screen.getByText('Connected: Microsoft')).toBeInTheDocument()
+		expect(screen.getByText('Ready for Scout: Microsoft')).toBeInTheDocument()
 		expect(screen.queryByTestId('connect-card')).not.toBeInTheDocument()
 	})
 
@@ -131,7 +138,7 @@ describe('NeededTools', () => {
 		integrations = [active('linear')]
 		renderTools([{ provider: 'linear' }])
 
-		const link = screen.getByRole('link', { name: "Set up Scout's tools →" })
+		const link = screen.getByRole('link', { name: "Set up Scout's tools" })
 		expect(link).toHaveAttribute('href', '/ws-1/agents/agent-1')
 	})
 
@@ -145,7 +152,7 @@ describe('NeededTools', () => {
 		agentTools = { mcpServers: { gmail: { type: 'http', url: 'https://gmail.example/mcp' } } }
 		renderTools([{ provider: 'gmail' }, { provider: 'slack' }])
 
-		expect(screen.getByText('Connected: Gmail, Slack')).toBeInTheDocument()
+		expect(screen.getByText('Ready for Scout: Gmail, Slack')).toBeInTheDocument()
 		expect(screen.queryByTestId('connect-card')).not.toBeInTheDocument()
 		expect(screen.queryByRole('link')).not.toBeInTheDocument()
 	})
@@ -154,18 +161,30 @@ describe('NeededTools', () => {
 		integrations = [active('slack'), active('linear')]
 		renderTools([{ provider: 'slack' }, { provider: 'linear' }])
 
-		expect(screen.queryByText(/^Connected:/)).not.toBeInTheDocument()
-		expect(screen.getAllByTestId('connect-card')).toHaveLength(2)
-		expect(screen.getByRole('link', { name: "Set up Scout's tools →" })).toBeInTheDocument()
+		// The ready tool folds into one line; only the one that needs setup keeps a row.
+		expect(screen.getByText('Ready for Scout: Slack')).toBeInTheDocument()
+		expect(screen.getAllByTestId('connect-card')).toHaveLength(1)
+		expect(screen.getByRole('link', { name: "Set up Scout's tools" })).toBeInTheDocument()
 	})
 
-	it('says sharing is off for an injected provider the workspace stopped sharing', () => {
+	it('says agents are not allowed to use a tool the workspace stopped sharing, and who can fix it', () => {
 		integrations = [active('slack', { expose_to_agent_sessions: false })]
 		renderTools([{ provider: 'slack' }])
 
 		expect(
-			screen.getByText(/Connected, but sharing with agents is off\. An admin can switch it on/),
+			screen.getByText(/Connected, but agents are not allowed to use it\./),
 		).toBeInTheDocument()
+		expect(screen.getByText(/Ask an admin to allow it\./)).toBeInTheDocument()
+		expect(screen.queryByText(/sharing with agents/i)).not.toBeInTheDocument()
 		expect(screen.queryByRole('link')).not.toBeInTheDocument()
+	})
+
+	it('says a failed load instead of drawing nothing, and tries again', async () => {
+		loadFailed = true
+		renderTools([{ provider: 'linear' }])
+
+		expect(screen.getByText("Couldn't check tools")).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+		expect(refetch).toHaveBeenCalledTimes(1)
 	})
 })

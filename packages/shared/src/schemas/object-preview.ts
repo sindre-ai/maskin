@@ -25,6 +25,22 @@ export const previewDetailSchema = z.object({
 	value: z.string(),
 })
 
+/**
+ * One image or video a post carries, as a file of the workspace. Display only: it is not
+ * in `content_hash`, so swapping a file does not withdraw an approval.
+ */
+export const previewMediaSchema = z.object({
+	file_id: z.string(),
+	name: z.string(),
+	mime_type: z.string(),
+})
+
+/** Who a post is shown as: the name on the author line and the line under it. Not hashed. */
+export const previewAuthorSchema = z.object({
+	name: z.string().nullable(),
+	headline: z.string().nullable(),
+})
+
 export const objectPreviewSchema = z.object({
 	/** The declared kind, from `metadata.kind`: "email", "linkedin_message", … */
 	kind: z.string(),
@@ -44,6 +60,14 @@ export const objectPreviewSchema = z.object({
 	context: z.string().nullable().optional(),
 	/** The exact text that would go out. */
 	body: z.string(),
+	/**
+	 * Images and video of a post, in the order the network shows them. Optional so a client
+	 * written before it existed still decodes the preview. Filled in where the preview is
+	 * served, not computed from the text, and not part of `content_hash`.
+	 */
+	media: z.array(previewMediaSchema).optional(),
+	/** The author line of a post, when the draft names one. Not part of `content_hash`. */
+	author: previewAuthorSchema.nullable().optional(),
 	/** Longest body the channel accepts, when it has a limit worth showing. */
 	maxLength: z.number().int().positive().nullable(),
 	/** Required fields that are empty. While any is missing the draft cannot be approved. */
@@ -67,6 +91,8 @@ export const objectPreviewSchema = z.object({
 export type ObjectPreview = z.infer<typeof objectPreviewSchema>
 export type PreviewRecipient = z.infer<typeof previewRecipientSchema>
 export type PreviewDetail = z.infer<typeof previewDetailSchema>
+export type PreviewMedia = z.infer<typeof previewMediaSchema>
+export type PreviewAuthor = z.infer<typeof previewAuthorSchema>
 
 /** The metadata key that makes an object previewable. */
 export const PREVIEW_KIND_KEY = 'kind'

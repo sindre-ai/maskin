@@ -216,7 +216,7 @@ private struct MarkdownBlockView: View {
 					}
 				} else {
 					// Cards are off here (a card inside a card is a box in a box): the link is a chip.
-					paragraph(MarkdownStandaloneLink.chipMarkdown(for: text) ?? text)
+					paragraph(MarkdownStandaloneLink.chipMarkdown(for: text, link: link))
 				}
 			} else {
 				paragraph(text)

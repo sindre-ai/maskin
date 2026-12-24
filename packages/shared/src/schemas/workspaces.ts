@@ -3,6 +3,7 @@ import { loopViewRowSchema } from '../loops/loop-views'
 import { storedDailyBudgetSchema } from './daily-budget'
 import { LOOP_STATUSES } from './objects'
 import { agentDailyBudgetSchema } from './self-start-limits'
+import { typeRuleSchema } from './type-rules'
 
 const fieldDefinitionSchema = z.object({
 	name: z.string(),
@@ -152,6 +153,8 @@ export const workspaceSettingsSchema = z.object({
 		bet: [{ name: 'archive_reason', type: 'text', required: false }],
 	}),
 	hero_card: z.record(heroCardTypeAnnotationSchema).default({}),
+	// Per-type description, agent rule, field limit and allowed link types (keyed by type id).
+	type_rules: z.record(typeRuleSchema).default({}),
 	relationship_types: z
 		.array(z.string())
 		.default(['informs', 'breaks_into', 'blocks', 'relates_to', 'duplicates']),
@@ -216,6 +219,13 @@ export const workspaceSettingsSchema = z.object({
 					allowed_agent_ids: z.array(z.string().uuid()).default([]),
 				})
 				.optional(),
+			// EU-only model calls. When true (and `enabled`), the endpoint above is not used:
+			// every session runs Claude Code in AWS Bedrock mode with `api_key` as the Bedrock
+			// token, `aws_region` (default eu-central-1) and `model` / `small_fast_model` as EU
+			// inference profile ids (eu.anthropic...). No other route is tried, chat-side calls,
+			// OpenAI agents and voice are refused. See apps/dev/src/lib/eu-only-llm.ts.
+			eu_only: z.boolean().optional(),
+			aws_region: z.string().nullable().optional(),
 		})
 		.optional(),
 	// Maskin-funded LLM subscription. When `plan` is `starter`, `standard`, `pro`, `team` or `ultra` the

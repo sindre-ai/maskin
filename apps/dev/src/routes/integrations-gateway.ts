@@ -467,8 +467,8 @@ export async function proxyMcp(
 		// The mandate rules, the same decision hosted tools use, for every write that gets this far:
 		// a gateway provider's and an added public server's. A finance write with no rule asks.
 		// Resend's send tools already passed the send gate above and Gmail's are refused, so a send
-		// is never judged twice. Needs a session: with none (a person chatting) there is no item to
-		// post a card on, as with the pilot hold.
+		// is never judged twice. Needs a session: with none there is nothing to link a card task to.
+		// A session that started from no item (a person chatting) gets an anchor task for its card.
 		if (
 			decision.allowed &&
 			decision.kind === 'write' &&
@@ -634,6 +634,7 @@ export async function proxyMcp(
 				workspaceId,
 				actorId,
 				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				voucherBefore: done.voucherBefore,
 			})
 		}
 		return answer

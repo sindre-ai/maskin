@@ -6,6 +6,7 @@ import {
 	goAheadResponseSchema,
 	messagePlanSchema,
 	messageProposedEditSchema,
+	messageSourcesSchema,
 	nextStepResponseSchema,
 	objectPreviewSchema,
 	providerMcpInfoSchema,
@@ -80,6 +81,17 @@ export const objectResponseSchema = z.object({
 	createdBy: z.string().uuid(),
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
+	// Create endpoints only: up to 5 of the closest existing items of the same type (title and body
+	// match), empty when none is close. The item is created either way.
+	similar_items: z
+		.array(
+			z.object({
+				id: z.string().uuid(),
+				title: z.string().nullable(),
+				status: z.string(),
+			}),
+		)
+		.optional(),
 	// Per-viewer subscription state. Populated only by detail/graph endpoints
 	// (list endpoints omit them to avoid N+1 queries — clients render lists
 	// without unread badges).
@@ -214,6 +226,8 @@ export const relationshipResponseSchema = z.object({
 	metadata: jsonbField,
 	createdBy: z.string().uuid(),
 	createdAt: z.string().nullable(),
+	/** End date of a closed link; null or absent while the link is open. */
+	endedAt: z.string().nullable().optional(),
 })
 
 export const eventResponseSchema = z.object({
@@ -433,6 +447,15 @@ export const sessionResponseSchema = z.object({
 	failure_reason: z.string().nullable().optional(),
 })
 
+// A row of the verbose sessions list: the session plus when it last logged a step.
+export const sessionListRowSchema = sessionResponseSchema.extend({
+	// When the session last logged a step (a tool call, a message or a file), as an ISO time. Set only
+	// for a running session whose turn is open, null otherwise or when it cannot be told. Clients
+	// count a session as working only if this is within the last 60 seconds. Optional and nullable,
+	// so an older client that ignores it keeps working.
+	last_step_at: z.string().nullable().optional(),
+})
+
 // PATCH /sessions/:id answer when notify_on_complete was requested: what happened
 // to the return, not just that the flag was saved.
 export const sessionNotifyResponseSchema = sessionResponseSchema.extend({
@@ -471,7 +494,14 @@ export const conversationListItemResponseSchema = z.object({
 	// as objectResponseSchema's is_subscribed/unread_count/subscriber_count.
 	pinned: z.boolean(),
 	archived: z.boolean(),
+	// True while the caller has muted the chat. Only the caller's own mark is ever read.
+	muted: z.boolean(),
 	unread_count: z.number(),
+	// Replies the caller has not seen in this chat's threads (the sum of each thread's own new
+	// count). Zero when every thread is read.
+	unread_thread_replies: z.number(),
+	// The message pinned at the top of the chat for everyone in it, or null.
+	pinnedMessageId: z.number().nullable(),
 	snippet: z.string().nullable(),
 	// Who wrote the snippet. The list row prefixes the preview with the sender
 	// ("Forge: …", "You: …") — without it a row of agent chatter reads as if
@@ -532,6 +562,7 @@ export const conversationParticipantStateResponseSchema = z.object({
 	pinned: z.boolean(),
 	archived: z.boolean(),
 	later: z.boolean(),
+	muted: z.boolean(),
 	last_read_message_id: z.number().nullable(),
 })
 
@@ -548,6 +579,8 @@ export const messageResponseSchema = z.object({
 	plan: messagePlanSchema.optional(),
 	/** The edit the message proposes, typed. Absent when it has none or the version is unknown. */
 	proposed_edit: messageProposedEditSchema.optional(),
+	/** The sources and times behind the figures in the message, typed. Absent when it has none. */
+	sources: messageSourcesSchema.optional(),
 	sessionId: z.string().uuid().nullable(),
 	createdAt: z.string().nullable(),
 	editedAt: z.string().nullable(),

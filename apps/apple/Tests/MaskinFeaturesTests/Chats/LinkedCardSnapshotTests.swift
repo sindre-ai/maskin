@@ -167,7 +167,7 @@ struct LinkedCardSnapshotTests {
 		return store
 	}
 
-	@Test("a draft card, contracted and open, and a markdown file card, at phone and tablet widths")
+	@Test("a draft card and a markdown file card, at phone and tablet widths")
 	func cards() async throws {
 		let store = await store()
 		let target = LinkedTarget(kind: .object, uuid: draftID)
@@ -179,8 +179,7 @@ struct LinkedCardSnapshotTests {
 		for dark in [false, true] {
 			for width in [375.0, 768.0] {
 				let content = VStack(alignment: .leading, spacing: MaskinSpace.s7) {
-					LinkedDraftCard(object: object, preview: preview)
-					LinkedDraftCard(object: object, preview: preview, defaultExpanded: true)
+					LinkedSendDraftCard(object: object, preview: preview)
 					LinkedFileCard(
 						file: FileReference(id: pageID, name: "Pilot plan.md", mimeType: "text/markdown", sizeBytes: 80),
 						defaultExpanded: true)
@@ -189,29 +188,6 @@ struct LinkedCardSnapshotTests {
 				}
 				.environment(\.linkedItems, store)
 				try await render(content, width: width, dark: dark, name: "linked-cards")
-			}
-		}
-	}
-
-	@Test("an open draft card with the reader's edit, Edited and Revert, at phone and tablet widths")
-	func editedDraft() async throws {
-		let store = await store()
-		let target = LinkedTarget(kind: .object, uuid: draftID)
-		guard case .draft(let object, let preview)? = store.item(for: target) else {
-			Issue.record("draft did not resolve")
-			return
-		}
-		var edit = DraftEdit(preview: preview)
-		edit.body = "Hi Torben,\n\nThanks for Tuesday. We start with two teams and review after four weeks.\n\nBest,\nSam"
-		edit.subject = "Pilot: next steps"
-		for dark in [false, true] {
-			for width in [375.0, 768.0] {
-				let content = VStack(alignment: .leading, spacing: MaskinSpace.s7) {
-					LinkedDraftCard(object: object, preview: preview, defaultExpanded: true)
-					LinkedDraftCard(object: object, preview: preview, defaultExpanded: true, edited: edit)
-				}
-				.environment(\.linkedItems, store)
-				try await render(content, width: width, dark: dark, name: "linked-draft-edit")
 			}
 		}
 	}
@@ -503,7 +479,7 @@ extension LinkedCardSnapshotTests {
 }
 
 extension LinkedCardSnapshotTests {
-	@Test("a reply draft shows the original above the text, with Skip and Approve, and Skipped once pressed")
+	@Test("a reply draft shows the original above the text, with Skip and Send, and Skipped once pressed")
 	func replyDraft() async throws {
 		let store = LinkedItemStore(objects: StubReply(), files: StubFiles(), workspaceID: { ws })
 		let target = LinkedTarget(kind: .object, uuid: replyID)
@@ -522,13 +498,13 @@ extension LinkedCardSnapshotTests {
 			options: [.init(label: "Approve", detail: "It answers both of Mette's questions.", recommended: true)])
 		for dark in [false, true] {
 			let content = VStack(alignment: .leading, spacing: MaskinSpace.s7) {
-				LinkedDraftCard(object: object, preview: preview, defaultExpanded: true, onSkipped: {})
-				LinkedDraftCard(object: object, preview: preview, defaultExpanded: true, skipped: true, onSkipped: {})
-				LinkedDraftCard(object: object, preview: preview, defaultExpanded: true, skippedInChat: true, onSkipped: {})
-				LinkedDraftCard(
+				LinkedSendDraftCard(object: object, preview: preview, onSkipped: {})
+				LinkedSendDraftCard(object: object, preview: preview, skipped: true, onSkipped: {})
+				LinkedSendDraftCard(object: object, preview: preview, skippedInChat: true, onSkipped: {})
+				LinkedSendDraftCard(
 					object: object, preview: preview,
 					askNote: DraftQuestionNote(questions: [asked]), onSkipped: {})
-				LinkedDraftCard(object: object, preview: plain, defaultExpanded: true, onSkipped: {})
+				LinkedSendDraftCard(object: object, preview: plain, onSkipped: {})
 			}
 			.environment(\.linkedItems, store)
 			try await render(content, width: 390, dark: dark, name: "linked-reply-draft")
@@ -576,6 +552,42 @@ extension LinkedCardSnapshotTests {
 			}
 			.environment(\.linkedItems, store)
 			try await render(column, width: 390, dark: dark, name: "linked-reply-with-question")
+		}
+	}
+}
+
+extension LinkedCardSnapshotTests {
+	@Test("the one-card draft: asking, edited, declined, sent and no recipient, at 375 and 1024 wide")
+	func sendDraftCard() async throws {
+		let store = LinkedItemStore(objects: StubReply(), files: StubFiles(), workspaceID: { ws })
+		let target = LinkedTarget(kind: .object, uuid: replyID)
+		await store.resolve([target])
+		guard case .draft(let object, let preview)? = store.item(for: target) else {
+			Issue.record("the reply draft did not resolve")
+			return
+		}
+		var edit = DraftEdit(preview: preview)
+		edit.body += "\n\nBest, Sam"
+		var lonely = preview
+		lonely.recipients = []
+		var sent = preview
+		sent.delivery = .sent
+		let slack = ObjectPreview(
+			kind: "slack_message", label: "Slack message", details: [.init(label: "Channel", value: "#launch")],
+			body: "*Shipped* the pilot plan.", contentHash: "s1")
+		for dark in [false, true] {
+			for width in [375.0, 1024.0] {
+				let content = VStack(alignment: .leading, spacing: MaskinSpace.s7) {
+					LinkedSendDraftCard(object: object, preview: preview, agentName: "Relay", onSkipped: {})
+					LinkedSendDraftCard(object: object, preview: preview, edited: edit, agentName: "Relay", onSkipped: {})
+					LinkedSendDraftCard(object: object, preview: preview, skipped: true, onSkipped: {})
+					LinkedSendDraftCard(object: object, preview: sent, agentName: "Relay", onSkipped: {})
+					LinkedSendDraftCard(object: object, preview: lonely, agentName: "Meeting Manager", onSkipped: {})
+					LinkedSendDraftCard(object: object, preview: slack, agentName: "Relay", onSkipped: {})
+				}
+				.environment(\.linkedItems, store)
+				try await render(content, width: width, dark: dark, name: "linked-send-draft")
+			}
 		}
 	}
 }

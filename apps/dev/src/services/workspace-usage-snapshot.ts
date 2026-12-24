@@ -7,7 +7,9 @@
  * same session rows (`getWorkspacePlanTokenUsage`), so the figures always agree with the app.
  *
  * Who is sent: a workspace with plan usage in its current period, on a metered plan. Enterprise is
- * not metered. A workspace that switched share usage off sends nothing, because the event goes
+ * not metered, with one exception: a workspace with EU-only model calls on (always enterprise,
+ * since it brings its own credentials) is sent every day it is a candidate, with zero plan usage,
+ * so `eu_only` can be counted. A workspace that switched share usage off sends nothing, because the event goes
  * through `capturePosthogEvent` like every other (it follows the workspace privacy setting).
  *
  * Once a day per workspace, however many replicas or restarts: the day is claimed with an
@@ -31,9 +33,11 @@ import {
 import { usagePercent } from '@maskin/shared'
 import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
+import { isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEventReturning } from '../lib/events/record-event'
 import { getPlanUsageForWorkspaces } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import type { WorkspaceSettings } from '../lib/types'
 import { resolveBillingWindow } from '../routes/billing'
 
 export const WORKSPACE_USAGE_SNAPSHOT_EVENT = 'workspace_usage_snapshot'
@@ -58,6 +62,8 @@ export interface UsageSnapshot {
 	input_tokens: number
 	output_tokens: number
 	session_count: number
+	/** True when the workspace has EU-only model calls on. Lets the EU-only share of the base be counted. */
+	eu_only: boolean
 }
 
 /**
@@ -81,16 +87,22 @@ export async function readUsageSnapshots(
 		.from(workspaces)
 		.where(inArray(workspaces.id, workspaceIds))
 
+	const euOnly = new Set(
+		rows.filter((w) => isEuOnlyLlm(w.settings as WorkspaceSettings | null)).map((w) => w.id),
+	)
 	const metered = rows
 		.map((workspace) => ({ id: workspace.id, window: resolveBillingWindow(workspace) }))
-		.filter((w) => w.window.plan !== 'enterprise')
+		.filter((w) => w.window.plan !== 'enterprise' || euOnly.has(w.id))
 	const usage = await getPlanUsageForWorkspaces(
 		db,
 		metered.map((w) => ({ workspaceId: w.id, periodStartMs: w.window.periodStartMs })),
 	)
 	for (const { id, window } of metered) {
-		const used = usage.get(id)
-		if (!used || (used.usdCents === 0 && used.sessionCount === 0)) continue
+		const isEuOnly = euOnly.has(id)
+		const used =
+			usage.get(id) ??
+			(isEuOnly ? { usdCents: 0, inputTokens: 0, outputTokens: 0, sessionCount: 0 } : undefined)
+		if (!used || (!isEuOnly && used.usdCents === 0 && used.sessionCount === 0)) continue
 		out.set(id, {
 			workspace_id: id,
 			plan: window.plan,
@@ -101,6 +113,7 @@ export async function readUsageSnapshots(
 			input_tokens: used.inputTokens,
 			output_tokens: used.outputTokens,
 			session_count: used.sessionCount,
+			eu_only: isEuOnly,
 		})
 	}
 	return out

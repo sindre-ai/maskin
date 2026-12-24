@@ -801,7 +801,6 @@ describe('Dinero tools are sorted by level through the gateway (Integration)', (
 			'attach_file_to_voucher_card',
 			'update_purchase_voucher_draft',
 			'delete_invoice_draft',
-			'delete_finance_voucher_draft',
 			'send_invoice_email',
 			'add_invoice_reminder',
 			'book_invoice_reminder',
@@ -1038,17 +1037,41 @@ describe('Dinero tools are sorted by level through the gateway (Integration)', (
 
 		fetchMock.mockClear()
 		const draftAgent = await dineroAgent('draft')
-		const refused = await toolResult(
+		// A Draft agent may remove a draft, and only a draft: a booked voucher is refused after the read.
+		fetchMock
+			.mockResolvedValueOnce(new Response('{"Status":"Booked","Timestamp":"t0"}', { status: 200 }))
+			.mockResolvedValueOnce(new Response('{"Status":"Draft","Timestamp":"t1"}', { status: 200 }))
+			.mockResolvedValueOnce(new Response('', { status: 200 }))
+		const bookedByDraftAgent = await toolResult(
 			await post(
 				draftAgent.app,
 				draftAgent.ws.id,
-				bridgeCall('delete_finance_voucher_draft', { voucherGuid: VOUCHER }),
+				bridgeCall('delete_purchase_draft', { voucherGuid: VOUCHER }),
 				'dinero',
 			),
 		)
-		expect(refused.isError).toBe(true)
-		expect(refused.content[0].text).toContain('needs Full access to Dinero')
-		expect(fetchMock).not.toHaveBeenCalled()
+		expect(bookedByDraftAgent.isError).toBe(true)
+		expect(fetchMock).toHaveBeenCalledOnce()
+		const draftByDraftAgent = await toolResult(
+			await post(
+				draftAgent.app,
+				draftAgent.ws.id,
+				bridgeCall('delete_purchase_draft', { voucherGuid: VOUCHER }),
+				'dinero',
+			),
+		)
+		expect(draftByDraftAgent.isError).toBe(false)
+		expect(
+			fetchMock.mock.calls
+				.slice(1)
+				.map((c) => (c[0] as string).split('/vouchers/')[1].split('/')[0]),
+		).toEqual(['purchase', 'purchase'])
+		expect(fetchMock.mock.calls.map((c) => (c[1] as { method: string }).method)).toEqual([
+			'GET',
+			'GET',
+			'DELETE',
+		])
+		fetchMock.mockClear()
 
 		const full = await dineroAgent('read_write')
 		fetchMock
@@ -1092,6 +1115,8 @@ describe('Dinero tools are sorted by level through the gateway (Integration)', (
 			'CreateFinanceVoucher',
 			'list_vouchers',
 			'list_posted_entries',
+			'delete_purchase_draft',
+			'delete_finance_voucher_draft',
 			'get_vat_report',
 		])
 		expect(await toolNamesFor('read', upstream)).toEqual([
@@ -1305,6 +1330,40 @@ describe('Dinero actions are stamped and logged through the gateway (Integration
 			tool: 'delete_finance_voucher_draft',
 			outcome: 'success',
 			access_level: 'full',
+			// The voucher as it was read before the delete, for recreating a wrong delete.
+			voucher_before_delete: { Status: 'Draft', Timestamp: 't2' },
+		})
+	})
+
+	it('logs the voucher read before a purchase draft delete by a Draft agent', async () => {
+		const s = await dineroAgent('draft')
+		const VOUCHER = '99999999-8888-7777-6666-555555555555'
+		fetchMock
+			.mockResolvedValueOnce(
+				new Response('{"Status":"Draft","Timestamp":"t3","Lines":[]}', { status: 200 }),
+			)
+			.mockResolvedValueOnce(new Response('', { status: 200 }))
+		await post(
+			s.app,
+			s.ws.id,
+			{
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: {
+					name: 'delete_purchase_draft',
+					arguments: { organizationId: ORG, voucherGuid: VOUCHER },
+				},
+			},
+			'dinero',
+		)
+		const rows = await logged(s.linear.id)
+		expect(rows).toHaveLength(1)
+		expect(rows[0].data).toMatchObject({
+			tool: 'delete_purchase_draft',
+			outcome: 'success',
+			access_level: 'draft',
+			voucher_before_delete: { Status: 'Draft', Timestamp: 't3', Lines: [] },
 		})
 	})
 

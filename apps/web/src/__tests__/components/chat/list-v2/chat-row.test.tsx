@@ -98,48 +98,52 @@ describe('ChatRow', () => {
 
 	it('names the working agents on the preview line', () => {
 		renderRow(chat({ working: [{ agent_id: 'agent-1', session_id: 's1' }] }))
-		expect(screen.getByRole('img', { name: 'Working' })).toBeInTheDocument()
+		// One line of text: no ring beside it.
+		expect(screen.queryByRole('img', { name: 'Working' })).not.toBeInTheDocument()
 		expect(screen.getByText('Forge is working…')).toBeInTheDocument()
 	})
 
-	it('offers Retry first on a stopped chat and runs it from the row', async () => {
+	it('offers Try again first on a stopped chat and runs it from the row', async () => {
 		const user = userEvent.setup()
 		const a = renderRow(chat({ error: { reason: 'other', last_person_message_id: 3 } }))
 		const buttons = screen.getAllByRole('button').map((b) => b.textContent)
-		expect(buttons.slice(0, 3)).toEqual(['Retry', 'Done', 'Later'])
-		await user.click(screen.getByRole('button', { name: 'Retry' }))
+		expect(buttons.slice(0, 3)).toEqual(['Try again', 'Archive', 'Later'])
+		await user.click(screen.getByRole('button', { name: 'Try again' }))
 		expect(a.retry).toHaveBeenCalledWith(expect.objectContaining({ id: 'conv-1' }), 'hover')
 	})
 
-	it('offers no Retry when the person never wrote in the stopped chat', () => {
+	it('offers no Try again when the person never wrote in the stopped chat', () => {
 		renderRow(chat({ error: { reason: 'other', last_person_message_id: null } }))
 		expect(screen.getByText('Stopped. Something went wrong.')).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
 	})
 
-	it('has no Retry on a chat that did not stop', () => {
+	it('has no Try again on a chat that did not stop', () => {
 		renderRow(chat())
-		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
 	})
 
-	it('runs Done and Later from the hover buttons', async () => {
+	it('runs Archive and Later from the hover buttons', async () => {
 		const user = userEvent.setup()
 		const a = renderRow(chat())
-		await user.click(screen.getByRole('button', { name: 'Done' }))
+		await user.click(screen.getByRole('button', { name: 'Archive' }))
+		expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument()
 		await user.click(screen.getByRole('button', { name: 'Later' }))
 		expect(a.done).toHaveBeenCalledWith(expect.objectContaining({ id: 'conv-1' }), 'hover')
 		expect(a.later).toHaveBeenCalledWith(expect.objectContaining({ id: 'conv-1' }), 'hover')
 	})
 
-	it('reaches Retry, Done, Later, Pin and Read from the ··· menu', async () => {
+	it('reaches Try again, Archive, Later, Pin and Read from the ··· menu', async () => {
 		const user = userEvent.setup()
 		const a = renderRow(
 			chat({ unread_count: 1, error: { reason: 'other', last_person_message_id: 3 } }),
 		)
 		await user.click(screen.getByRole('button', { name: 'Actions for Billing retries' }))
-		expect(screen.getByRole('menuitem', { name: 'Retry' })).toBeInTheDocument()
+		expect(screen.getByRole('menuitem', { name: 'Try again' })).toBeInTheDocument()
+		expect(screen.getByRole('menuitem', { name: 'Archive' })).toBeInTheDocument()
+		expect(screen.queryByRole('menuitem', { name: 'Done' })).not.toBeInTheDocument()
 		expect(screen.getByRole('menuitem', { name: 'Pin' })).toBeInTheDocument()
-		await user.click(screen.getByRole('menuitem', { name: 'Mark as read' }))
+		await user.click(screen.getByRole('menuitem', { name: 'Mark read' }))
 		expect(a.markRead).toHaveBeenCalled()
 	})
 

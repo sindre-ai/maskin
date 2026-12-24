@@ -59,6 +59,7 @@ import {
 } from '../lib/openapi-schemas'
 import { findAnswerForAgent, recordFlowCallAnswer, resolveFlowCallTap } from '../lib/pilot-hold'
 import { resolveReplyApprovals } from '../lib/reply-approvals'
+import { alreadySentMessage, settleDraftsAlreadySent } from '../lib/sent-folder-check'
 import { serializeArray } from '../lib/serialize'
 import { canReadSession } from '../lib/session-access'
 import { applyStatusTap, prepareStatusActions, resolveStatusTap } from '../lib/status-actions'
@@ -412,6 +413,19 @@ app.openapi(createCommentRoute, (async (c) => {
 		// agent could have settled it. Only an agent's card is held to it, a person posting a
 		// decision is the person.
 		if (c.get('actorType') === 'agent') {
+			// A draft the person already sent from Gmail must not be offered again.
+			const alreadySent = await settleDraftsAlreadySent(db, {
+				workspaceId,
+				actorId,
+				decision: body.decision,
+			})
+			if (alreadySent.length > 0) {
+				const message = alreadySentMessage(alreadySent)
+				return c.json(
+					createApiError('BAD_REQUEST', message, [{ field: 'decision', message }]),
+					400 as never,
+				)
+			}
 			const settle = await checkCardAgainstRules(db, {
 				workspaceId,
 				askerId: actorId,

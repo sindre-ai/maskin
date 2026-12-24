@@ -11,6 +11,7 @@ import {
 	isDineroReadTool,
 } from '../../../../lib/integrations/providers/dinero/tool-levels'
 import { DINERO_APP_TOOL_NAMES } from '../../../../lib/integrations/providers/dinero/vat-check-tool'
+import { classifyLevel, classifyTool } from '../../../../lib/integrations/tool-kinds'
 
 describe('Dinero tool levels', () => {
 	it('lists the 14 reads an agent could already call, by exact name, CamelCase ones included', () => {
@@ -35,11 +36,35 @@ describe('Dinero tool levels', () => {
 		expect(new Set(DINERO_READ_TOOLS).size).toBe(DINERO_READ_TOOLS.length)
 	})
 
-	it('puts the draft tools at Draft: a voucher, a receipt, a group voucher', () => {
+	it('lets an agent read a finance voucher back, and the other look-only tools on the live list', () => {
+		for (const tool of [
+			'get_finance_voucher',
+			'get_sales_credit_note',
+			'list_invoices',
+			'list_tradeoffers',
+		]) {
+			expect(DINERO_READ_TOOLS, tool).toContain(tool)
+			expect(isDineroReadTool(tool), tool).toBe(true)
+			expect(DINERO_DRAFT_TOOLS, tool).not.toContain(tool)
+			// A read is never held behind the write check, so a Read agent calls it with no card.
+			expect(classifyTool('dinero', tool), tool).toBe('read')
+			expect(classifyLevel('dinero', tool), tool).toBe('read')
+		}
+		// The tools that book stay writes at Full, so booking still asks.
+		for (const tool of ['BookVoucher', 'book_finance_voucher']) {
+			expect(isDineroReadTool(tool), tool).toBe(false)
+			expect(classifyTool('dinero', tool), tool).toBe('write')
+			expect(classifyLevel('dinero', tool), tool).toBe('full')
+		}
+	})
+
+	it('puts the draft tools at Draft: a voucher, a receipt, a group voucher, two draft deletes', () => {
 		expect([...DINERO_DRAFT_TOOLS]).toEqual([
 			'CreatePurchaseVoucher',
 			'upload_file',
 			'CreateFinanceVoucher',
+			'delete_finance_voucher_draft',
+			'delete_purchase_draft',
 		])
 		for (const tool of DINERO_DRAFT_TOOLS) expect(DINERO_READ_TOOLS).not.toContain(tool)
 	})
@@ -64,7 +89,6 @@ describe('Dinero tool levels', () => {
 			'delete_sales_credit_note_draft',
 			'delete_purchase_voucher_draft',
 			'delete_purchase_credit_note_draft',
-			'delete_finance_voucher_draft',
 			'submit_feedback',
 			// A tool nobody has placed.
 			'a_tool_dinero_adds_later',

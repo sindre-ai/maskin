@@ -240,7 +240,7 @@ describe('Targets extension', () => {
 
 	describe('PATCH /api/objects/:id by an agent', () => {
 		// existing object, workspace membership, workspace settings (only when the body
-		// carries a status, to check it), then the in-transaction re-read.
+		// carries a status or metadata, to check them), then the in-transaction re-read.
 		function patchAs(actorType: string, existing: ReturnType<typeof buildObject>, body: object) {
 			const { app, mockResults, calls } = createTestApp(
 				objectsRoutes,
@@ -249,7 +249,7 @@ describe('Targets extension', () => {
 				actorType,
 			)
 			mockResults.selectQueue =
-				'status' in body
+				'status' in body || 'metadata' in body
 					? [[existing], [buildWorkspaceMember()], [workspaceWithTargets()], [existing]]
 					: [[existing], [buildWorkspaceMember()], [existing]]
 			mockResults.update = [{ ...existing, ...body }]

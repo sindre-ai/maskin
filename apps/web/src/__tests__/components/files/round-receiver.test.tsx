@@ -132,7 +132,7 @@ describe('RoundToRow', () => {
 		)
 		fireEvent.click(screen.getByTestId('panel-to-change'))
 		fireEvent.change(screen.getByLabelText('Search agents'), { target: { value: 'zzz' } })
-		expect(screen.getByText('No agent by that name')).toBeInTheDocument()
+		expect(screen.getByText('No one matches \u201czzz\u201d')).toBeInTheDocument()
 	})
 })
 

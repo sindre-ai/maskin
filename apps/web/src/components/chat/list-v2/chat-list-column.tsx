@@ -67,6 +67,7 @@ export function ChatListColumn({
 	/** Replaces the list while set: the External list. */
 	listOverride?: ReactNode
 }) {
+	const [selecting, setSelecting] = useState(false)
 	const [groupBy, setGroupBy] = usePersistedGroupBy()
 	// A link that still says ?filter=unread lands on the Unread pill.
 	const activePill: ChatPill = filter === 'unread' ? 'unread' : pill
@@ -130,6 +131,7 @@ export function ChatListColumn({
 				onGroupByChange={setGroupBy}
 				query={query}
 				onQueryChange={onQueryChange}
+				onSelect={legacyList ? undefined : () => setSelecting(true)}
 				showSection={showSection}
 			/>
 			{belowHeader}
@@ -150,6 +152,8 @@ export function ChatListColumn({
 					groupBy={groupBy}
 					query={searchQuery}
 					hideStartLink={hideStartLink}
+					selecting={selecting}
+					onSelectingChange={setSelecting}
 					listSearch={{
 						words,
 						hasFilters,

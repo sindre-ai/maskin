@@ -51,7 +51,7 @@ export function ObjectAskBanner({
 
 	if (variant === 'line') {
 		return (
-			<div className="flex items-center gap-3 rounded-xl border border-ask-border bg-ask-surface px-3.5 py-2.5 text-[13.5px] text-foreground">
+			<div className="flex items-center gap-3 rounded-xl bg-secondary px-3.5 py-2.5 text-[13.5px] text-foreground">
 				<MessageCircleQuestion aria-hidden className="size-4 shrink-0 text-muted-foreground" />
 				<p className="line-clamp-2 min-w-0 flex-1">
 					<span className="font-semibold">
@@ -72,7 +72,7 @@ export function ObjectAskBanner({
 	}
 
 	return (
-		<div className="mt-3.5 flex flex-wrap items-center gap-2 rounded-[11px] border border-ask-border bg-ask-surface px-[11px] py-[9px]">
+		<div className="mt-3.5 flex flex-wrap items-center gap-2 rounded-[11px] bg-secondary px-[11px] py-[9px]">
 			{actorName && (
 				<ActorAvatar
 					id={actorId}

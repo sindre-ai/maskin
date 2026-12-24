@@ -61,7 +61,9 @@ test.describe('Chat — your own message carries the object card', () => {
 			const lone = alone.locator('[data-linked-card]')
 			await expect(lone).toBeVisible()
 			await expect(alone.locator('.rounded-2xl.bg-secondary')).toHaveCount(0)
-			await expect(lone.locator('a')).toHaveAttribute('target', '_blank')
+			// A card starts folded as one row: unfold it to reach its link.
+			await lone.getByRole('button', { name: 'Unfold card: Own card task' }).click()
+			await expect(lone.getByRole('link').first()).toHaveAttribute('target', '_blank')
 
 			// A link in a sentence is a chip, and the same object again is a chip too.
 			const sentence = message('Quick look at')

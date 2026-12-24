@@ -85,6 +85,7 @@ import {
 	trackSessionSkillLoadFailed,
 } from '../lib/analytics/agent-session-events'
 import { trackChatSessionRotated } from '../lib/analytics/chat-session-events'
+import { trackEuOnlyCallRefused } from '../lib/analytics/eu-only-events'
 import { FirstCallObserver, type FirstTurnResult } from '../lib/analytics/first-call-size'
 import { claimLoopActiveDay, trackLoopActiveDay, utcDayString } from '../lib/analytics/loop-events'
 import { trackFirstRunStarted } from '../lib/analytics/onboarding-funnel'
@@ -120,6 +121,7 @@ import {
 } from '../lib/device-route'
 import { readEmptyTurnFallbackModel } from '../lib/empty-turn-fallback'
 import { isEnterprise } from '../lib/enterprise'
+import { EU_ONLY_RESERVED_ENV_KEYS, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent, writeSpawnedEdge } from '../lib/events/record-event'
 import { frontendBaseUrl } from '../lib/file-urls'
 import { buildAgentGitIdentity } from '../lib/git-identity'
@@ -253,6 +255,7 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
+import { openLinks } from '../lib/relationship-links'
 import { withRunTiming } from '../lib/run-timing'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
@@ -261,6 +264,7 @@ import { RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY, pickRetryAt } from '../lib/subscrip
 import { thinkingRowThrottle } from '../lib/thinking-row-throttle'
 import { TurnSizeObserver } from '../lib/turn-size'
 import type { IntegrationConfig, WorkspaceSettings } from '../lib/types'
+import { attachedSkillFilter } from '../lib/wake-skills'
 import { SecretUnreadableError, openSecret } from '../lib/workspace-secrets'
 import {
 	AgentServerAuthError,
@@ -268,6 +272,7 @@ import {
 	AgentServerHttpError,
 } from './agent-server-client'
 import { AgentStorageManager, type PullWorkspaceSkillsResult } from './agent-storage'
+import { resumeBlockedChats } from './blocked-login'
 import { buildChatDrivesBlock, saveChatDrives } from './chat-drives'
 import { buildChatJobTargetBlock, saveChatJobTarget } from './chat-job-target'
 import {
@@ -888,6 +893,10 @@ export class SessionManager extends EventEmitter {
 			// will produce a chat message, which it never will.
 			retryTurn: (sessionId, payload) =>
 				this.writeInput(sessionId, payload, undefined, undefined, { maskin_retry: true }),
+			// The end-of-turn check of a registered end state reads the Gmail inbox count as the agent.
+			// Imported when first used, so the session manager does not load the Gmail routes at start.
+			readInboxCount: async (args) =>
+				(await import('../lib/end-state-read')).readGmailInboxCount(db, args),
 			// An interactive session never exits on a spent subscription, so the
 			// session-exit failover below never sees one. This is the same move,
 			// reached from the per-turn path.
@@ -906,38 +915,18 @@ export class SessionManager extends EventEmitter {
 			// The human's message went unanswered on the spent subscription. Re-run
 			// the responder for it so a fresh session answers on the new one —
 			// the same call as the chat's "retry" action, so nobody re-sends by hand.
-			onResumeAfterMove: async ({ conversationId, workspaceId, agentId }) => {
-				const [latest] = await db
-					.select({ id: messages.id })
-					.from(messages)
-					.where(
-						and(
-							eq(messages.conversationId, conversationId),
-							eq(messages.kind, 'message'),
-							ne(messages.actorId, agentId),
-						),
-					)
-					.orderBy(desc(messages.id))
-					.limit(1)
-				if (!latest) return
-				// Lazy import: conversation-responder imports this module's types.
-				const { evaluateAndRespond } = await import('./conversation-responder')
-				await evaluateAndRespond({
-					db,
-					sessionManager: this,
-					workspaceId,
-					conversationId,
-					messageId: latest.id,
-					options: { forceRespond: true, targetAgentId: agentId },
-				})
-			},
+			onResumeAfterMove: ({ conversationId, workspaceId, agentId }) =>
+				this.redispatchLastHumanMessage({ conversationId, workspaceId, agentId }),
 			// An empty completion that survives the retries is tried once on
 			// another model. Both are optional: with no env var set the finalizer
 			// still retries and still tells the human.
 			setModel: (sessionId, model) => this.setSessionModel(sessionId, model),
 			fallbackModel: readEmptyTurnFallbackModel(),
-			onTurnFinished: (sessionId, outcome) =>
-				this.emit('turn', { sessionId, phase: 'finished', outcome } satisfies SessionTurnEvent),
+			onTurnFinished: (sessionId, outcome) => {
+				this.emit('turn', { sessionId, phase: 'finished', outcome } satisfies SessionTurnEvent)
+				// A turn that finished fine proves Claude works again for this workspace.
+				if (outcome === 'done') void this.claudeWorksAgain(sessionId)
+			},
 			onHelperResult: (sessionId, outcome) => this.finishHelperSession(sessionId, outcome),
 			isHandoffResult: (sessionId, result) =>
 				this.chatRotation.claimHandoffResult(sessionId, result),
@@ -947,6 +936,63 @@ export class SessionManager extends EventEmitter {
 				this.finishHelperSession(sessionId, outcome, { retry: false }),
 		})
 		this.chatRotation = this.buildChatRotation()
+	}
+
+	/** Re-runs the responder for the newest message a human wrote in a chat, as the chat's retry does. */
+	private async redispatchLastHumanMessage(args: {
+		conversationId: string
+		workspaceId: string
+		agentId: string
+	}): Promise<void> {
+		const { conversationId, workspaceId, agentId } = args
+		const [latest] = await this.db
+			.select({ id: messages.id })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.conversationId, conversationId),
+					eq(messages.kind, 'message'),
+					ne(messages.actorId, agentId),
+				),
+			)
+			.orderBy(desc(messages.id))
+			.limit(1)
+		if (!latest) return
+		// Lazy import: conversation-responder imports this module's types.
+		const { evaluateAndRespond } = await import('./conversation-responder')
+		await evaluateAndRespond({
+			db: this.db,
+			sessionManager: this,
+			workspaceId,
+			conversationId,
+			messageId: latest.id,
+			options: { forceRespond: true, targetAgentId: agentId },
+		})
+	}
+
+	/**
+	 * A turn finished fine, so a blocked subscription or sign-in has cleared: close the owners' card
+	 * and pick up the chats that were waiting (services/blocked-login.ts). Best-effort.
+	 */
+	private async claudeWorksAgain(sessionId: string): Promise<void> {
+		try {
+			const [row] = await this.db
+				.select({ workspaceId: sessions.workspaceId, createdAt: sessions.createdAt })
+				.from(sessions)
+				.where(eq(sessions.id, sessionId))
+				.limit(1)
+			if (!row?.createdAt) return
+			await resumeBlockedChats(
+				this.db,
+				row.workspaceId,
+				(args) => this.redispatchLastHumanMessage(args),
+				row.createdAt,
+			)
+		} catch (err) {
+			logger.warn(
+				`Could not check blocked chats after session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+			)
+		}
 	}
 
 	private buildChatRotation(): ChatRotation {
@@ -1105,6 +1151,7 @@ export class SessionManager extends EventEmitter {
 			enterprise &&
 			((customEndpointServesAllSessions(wsSettings.custom_llm) &&
 				!!wsSettings.custom_llm?.base_url) ||
+				isEuOnlyLlm(wsSettings) ||
 				!!wsSettings.llm_keys?.anthropic ||
 				!!(await getValidOAuthToken(this.db, workspaceId).catch(() => null)))
 		if (!hasByoCredentials) {
@@ -1520,7 +1567,11 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ sessionId, extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()] },
+				{
+					sessionId,
+					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+					keepAttached: attachedSkillFilter(session),
+				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -2686,6 +2737,7 @@ export class SessionManager extends EventEmitter {
 					overwrite: true,
 					sessionId,
 					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+					keepAttached: attachedSkillFilter(session),
 				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
@@ -3155,7 +3207,7 @@ export class SessionManager extends EventEmitter {
 		// the way there (they land in the main timeline and read as noise).
 		const readablePrompt = isReadablePromptEnabled()
 		const conversationPreamble = sessionConfig.conversation
-			? `You are in a live, interactive chat conversation — a human just messaged you directly and is on the other end waiting for a reply, separate from any of your usual autonomous workflows described below. Whatever you say at the end of your turn is posted into the chat automatically and is what the human reads, so end every turn with the actual reply: the answer, the result, or what you found, written to them rather than a summary of your own process. Do not post progress notes while you work, however long the work takes: no acknowledgement that you got the message, no line on what you are about to do, no note that you are still on it. The chat already shows the human that you are working, and every extra message is one more thing they have to read before the answer. Your reply at the end of the turn is the only message they should get. Use the post_conversation_message tool mid-turn only when you cannot go on without something from the human, or to bring another agent in. Ending a turn with no reply at all is sometimes the right call, but only when a reply genuinely adds nothing; do not default to silence just because it is available.\n\nOther people and agents may be in this chat too. Call get_conversation to see who is in the room (it lists each participant with their actor ID). Humans in the room already see every message, so address them by name in your reply and never ask whether you may; for example, if a decision is theirs, say so to them directly. To pull another agent in and make it respond, post with post_conversation_message and put its name in mention_names (or its actor ID in metadata.mentions); a name written in your reply does not wake an agent. Handing work over on an object works differently: a comment wakes an agent only when it @mentions it in \`mentions\` (or when a human comments and the object has a driver), so an agent that replies on an object without mentioning anyone wakes nobody.${
+			? `You are in a live, interactive chat conversation — a human just messaged you directly and is on the other end waiting for a reply, separate from any of your usual autonomous workflows described below. Whatever you say at the end of your turn is posted into the chat automatically and is what the human reads, so end every turn with the actual reply: the answer, the result, or what you found, written to them rather than a summary of your own process. Do not post progress notes while you work, however long the work takes: no acknowledgement that you got the message, no line on what you are about to do, no note that you are still on it. The chat already shows the human that you are working, and every extra message is one more thing they have to read before the answer. Your reply at the end of the turn is the only message they should get. Use the post_conversation_message tool mid-turn only when you cannot go on without something from the human, or to bring another agent in. Ending a turn with no reply at all is sometimes the right call, but only when a reply genuinely adds nothing; do not default to silence just because it is available.\n\nOther people and agents may be in this chat too. Call get_conversation to see who is in the room (it lists each participant with their actor ID). Humans in the room already see every message, so address them by name in your reply and never ask whether you may; for example, if a decision is theirs, say so to them directly. To pull another agent in and make it respond, post with post_conversation_message and put its name in mention_names (or its actor ID in metadata.mentions); a name written in your reply does not wake an agent. Handing work over on an object works differently: a comment wakes an agent only when it @mentions it in \`mentions\` (or when a human comments and the object has a driver), so an agent that replies on an object without mentioning anyone wakes nobody. Whenever your reply quotes a number or a list you read from workspace data, say where it came from and when you read it: write the source and the time in the text, and end the reply with one hidden last line <!--sources {"version":1,"items":[{"name":"Tasks list, done in the last 7 days","as_of":"2026-12-05T20:16:00+01:00"}]}--> (at most 5 items, as_of an ISO 8601 time with its offset). Only name what you really read; with no source, leave the line out.${
 					readablePrompt
 						? ''
 						: ' Whenever you would end your reply by asking the person to choose or confirm something that fits in 2 to 4 options (a confirmation, a choice between alternatives, a timing, a go-ahead), do not write the question in your reply: call the ask_user_question tool so they can tap an answer, with your recommended option first and the reason for it in the description of that option, then end your turn without repeating the question. This holds even if your own instructions say to list open questions or recommend an option in prose. Do not ask at all when you can reasonably decide yourself.'
@@ -3252,6 +3304,7 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 				session.actorId,
 				session.workspaceId,
 				[...integrationSkills.values()],
+				attachedSkillFilter(session),
 			)
 		} catch (err) {
 			// Degraded-start: a manifest resolution failure (S3 listing or DB
@@ -3376,6 +3429,27 @@ ${cont.continues_prompt}
 		const wsLlmKeys = wsSettings.llm_keys ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
 
+		// EU-only covers model calls made by Claude Code in Bedrock mode. Codex and custom-command
+		// agents call their own provider, so they cannot run under it.
+		const euOnly = isEuOnlyLlm(wsSettings)
+		const sessionRuntime = (sessionConfig.runtime as string | undefined) ?? 'claude-code'
+		if (euOnly && sessionRuntime !== 'claude-code') {
+			trackEuOnlyCallRefused({
+				workspaceId: session.workspaceId,
+				surface: 'agent_start',
+				reason: 'runtime',
+			})
+			throw new LlmCredentialsUnavailableError(
+				`EU-only model calls are on, and this agent runs the '${sessionRuntime}' runtime, which cannot run EU-only.`,
+				false,
+				{
+					workspaceName: ws?.name,
+					humanMessage: `This session could not start because EU-only model calls are switched on for this workspace and this agent uses the "${sessionRuntime}" runtime. Set the agent to Claude Code, or switch EU-only off in Settings → Keys.`,
+					euOnlyReason: 'runtime',
+				},
+			)
+		}
+
 		let routeTaken: LlmRoute | null = null
 		let oauthSlotTaken: string | undefined
 		let oauthExpiresAtTaken: number | undefined
@@ -3498,7 +3572,8 @@ ${cont.continues_prompt}
 		// Non-anthropic agent override (OpenAI native via OPENAI_API_KEY) and the
 		// workspace-level OpenAI key are both BYO credentials, gated the same as
 		// the anthropic-side routes in resolveLlmRoute above.
-		if (enterprise) {
+		// Never under EU-only: the OpenAI key would give the container a second, non-EU route.
+		if (enterprise && !euOnly) {
 			if (llmConfig.api_key && agent.llmProvider === 'openai') {
 				envVars.OPENAI_API_KEY = llmConfig.api_key as string
 			}
@@ -4166,6 +4241,11 @@ ${cont.continues_prompt}
 			'CLAUDE_OAUTH_SCOPES',
 			'CLAUDE_OAUTH_SUBSCRIPTION_TYPE',
 		])
+		// EU-only: the Bedrock wiring is the launcher's. A user value could point the CLI at another
+		// region or endpoint, or switch it back to a non-EU route.
+		if (euOnly) {
+			for (const key of EU_ONLY_RESERVED_ENV_KEYS) RESERVED_ENV_KEYS.add(key)
+		}
 		// Only reserve GITHUB_TOKEN when we actually injected one; otherwise a
 		// user-supplied PAT (no GitHub integration configured) must pass through.
 		if (primaryGithubToken) {
@@ -4692,6 +4772,7 @@ ${cont.continues_prompt}
 				.from(relationships)
 				.where(
 					and(
+						openLinks,
 						eq(relationships.type, 'breaks_into'),
 						or(eq(relationships.sourceId, scoped.id), eq(relationships.targetId, scoped.id)),
 					),

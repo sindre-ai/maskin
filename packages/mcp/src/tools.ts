@@ -87,6 +87,7 @@ const agentMessageMetadataSchema = messageMetadataSchema
 		context_notifications: true,
 		plan: true,
 		proposed_edit: true,
+		sources: true,
 	})
 	.passthrough()
 
@@ -407,7 +408,7 @@ export const tools = {
 	// ─── Objects ─────────────────────────────────────────────
 	create_objects: {
 		description:
-			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
+			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Each created node returns `similar_items`: up to 5 close existing objects of its type (id, title, status, url). Reuse one instead of filing a repeat, or pass `possible_duplicate_of` with its id. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			full_reply: fullReplyField,
@@ -445,6 +446,13 @@ export const tools = {
 								'Key-value metadata. Call get_workspace_schema to discover available fields and types.',
 							),
 						driver: z.string().uuid().optional(),
+						possible_duplicate_of: z
+							.string()
+							.uuid()
+							.optional()
+							.describe(
+								'Id of an existing object of the same type this may repeat (from `similar_items`). Adds a pending duplicates link a person confirms or removes.',
+							),
 						file_ids: z
 							.array(z.string().uuid())
 							.optional()
@@ -2685,6 +2693,35 @@ export const tools = {
 			archive: z.boolean().optional().describe('True takes it out of the inbox.'),
 			add_labels: z.array(z.string()).max(20).optional(),
 			remove_labels: z.array(z.string()).max(20).optional().describe('"UNREAD" marks it read.'),
+		}),
+	},
+	register_end_state: {
+		description:
+			'Call first when a person asks for a result you can count ("inbox zero", "clean up my inbox"). Pass the Gmail account and a target count (0 for zero). When each of your turns ends the platform reads the real inbox count and sends the turn back with it while it is above target, even after a question card. Keep working until it is reached, or end by naming each thread you could not archive and why. One per chat; a new call replaces it. Needs Gmail Read access. Archives nothing.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			account: z.string().min(3).describe('Gmail address to count.'),
+			target: z
+				.number()
+				.int()
+				.min(0)
+				.max(100000)
+				.optional()
+				.describe('Count that means done. Default 0.'),
+		}),
+	},
+	gmail_archive_threads: {
+		description:
+			'Archive every inbox thread a Gmail search matches, up to 500 per call (repeat while more_matching is true). Archive only: INBOX comes off, nothing else changes. Only when the mailbox owner asked for the tidy-up. Needs "Read & write" Gmail access. Searches naming trash, spam, sent or drafts are refused. Returns archived_count, thread_ids, failed, more_matching, inbox_threads_remaining. Undo one thread: gmail_change_labels add_labels ["INBOX"].',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			account: z.string().optional().describe('Gmail address, when several are connected.'),
+			q: z
+				.string()
+				.min(1)
+				.max(500)
+				.describe('Gmail search words, e.g. "older_than:30d". Required.'),
+			max_threads: z.number().int().min(1).max(500).optional().describe('Default and most: 500.'),
 		}),
 	},
 	google_calendar_list_calendars: {

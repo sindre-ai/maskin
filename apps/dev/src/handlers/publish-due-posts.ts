@@ -22,6 +22,7 @@ import { logger } from '../lib/logger'
 import { type SendRuleResult, decideSendByRules } from '../lib/mandates/send-rules'
 import { buildObjectPreview } from '../lib/object-preview'
 import { applyObjectUpdate } from '../lib/object-update'
+import { openLinkConflictTarget } from '../lib/relationship-links'
 import { type SendDecision, decideSend } from '../lib/send-gate'
 import { PILOT_FLOW_STATUSES } from '../lib/session-flow'
 import type { HandlerResult } from './types'
@@ -438,7 +439,7 @@ export async function runPublishDuePosts(
 	counts.to_model = toModel.length
 	const session = toModel.length
 		? {
-				prompt: `Code already posted the LinkedIn and Facebook posts that were due and cleared. These ${toModel.length} approved post(s) are left for you. Do the rest of the Publish posts due today process for them only: Instagram through the saved login, YouTube through its approval, and for anything that could not go out, one task at todo for the account owner titled Post by hand with the final text, the files and the time. Facebook is never posted through a browser: if the reason says the Page key or the publisher is missing, hand the post over instead of opening Facebook. Never edit the text, never post twice, never post what is not approved.\n\n${toModel
+				prompt: `Code already posted the LinkedIn and Facebook posts that were due and cleared. These ${toModel.length} approved post(s) are left for you. Do the rest of the Publish posts due today process for them only: Instagram through the saved login, YouTube through its approval, and for anything that could not go out, one task at todo for the account owner titled Post by hand with the final text, the files and the time (create it at backlog, then move it to todo). In the same turn, post one decision card on that Post by hand task: the task itself is the draft, the options are Send (the only destructive one), Edit and Skip, and it mentions the account owner and the Chief of Staff. A task with no card reaches nobody and the post silently misses its slot. Before you end the session, read the comments on the task and confirm the card is there; if not, post it. Facebook is never posted through a browser: if the reason says the Page key or the publisher is missing, hand the post over instead of opening Facebook. Never edit the text, never post twice, never post what is not approved.\n\n${toModel
 					.map(
 						(m, i) =>
 							`${i + 1}. ${m.post.title ?? m.post.id} (${m.post.id}), account ${String(m.post.metadata.account ?? '')}, scheduled ${String(m.post.metadata.scheduled_date ?? '')}. Why: ${m.reason}.`,
@@ -613,9 +614,7 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 					type: 'in_loop',
 					createdBy: actorId,
 				})
-				.onConflictDoNothing({
-					target: [relationships.sourceId, relationships.targetId, relationships.type],
-				})
+				.onConflictDoNothing(openLinkConflictTarget)
 		},
 	}
 }

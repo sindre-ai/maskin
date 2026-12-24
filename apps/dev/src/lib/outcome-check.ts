@@ -27,6 +27,7 @@ import { recordEvent } from './events/record-event'
 import { logger } from './logger'
 import { type OutcomeChecker, callCheckerModel } from './outcome-checker'
 import { MEASURE_RE, latestReadings, readingKey } from './readings'
+import { openLinks } from './relationship-links'
 
 type LineRow = typeof doneWhenLines.$inferSelect
 type CheckRow = typeof outcomeChecks.$inferSelect
@@ -184,6 +185,7 @@ export async function sessionOnlyRead(db: DbOrTx, sessionId: string | undefined)
 		.from(relationships)
 		.where(
 			and(
+				openLinks,
 				eq(relationships.type, 'produced_by'),
 				eq(relationships.sourceType, 'session'),
 				eq(relationships.sourceId, sessionId),
