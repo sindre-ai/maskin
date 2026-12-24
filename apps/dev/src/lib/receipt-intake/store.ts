@@ -8,6 +8,7 @@ import { sha256Hex } from '../file-save'
 import { fileStorageKey } from '../file-urls'
 import { sanitizeAttachmentName } from '../integrations/providers/gmail/attachment'
 import { logger } from '../logger'
+import { openLinkConflictTarget } from '../relationship-links'
 import type { IntakeRow, PipelineDeps, ReceiptFile, ReceivedEmail, Source } from './pipeline'
 import { RECEIPT_DAILY_CAP, RECEIPT_MAX_BYTES, monthKey, utcDay } from './policy'
 
@@ -261,9 +262,7 @@ async function saveOne(
 			type: 'attached',
 			createdBy: intake.createdBy,
 		})
-		.onConflictDoNothing({
-			target: [relationships.sourceId, relationships.targetId, relationships.type],
-		})
+		.onConflictDoNothing(openLinkConflictTarget)
 
 	// The one thing that wakes an agent. Ids and counts only: no sender, no name, no text.
 	await recordEvent(db, {

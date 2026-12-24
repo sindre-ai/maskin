@@ -248,6 +248,7 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
+import { openLinks } from '../lib/relationship-links'
 import { withRunTiming } from '../lib/run-timing'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
@@ -256,6 +257,7 @@ import { RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY, pickRetryAt } from '../lib/subscrip
 import { thinkingRowThrottle } from '../lib/thinking-row-throttle'
 import { TurnSizeObserver } from '../lib/turn-size'
 import type { IntegrationConfig, WorkspaceSettings } from '../lib/types'
+import { attachedSkillFilter } from '../lib/wake-skills'
 import { SecretUnreadableError, openSecret } from '../lib/workspace-secrets'
 import {
 	AgentServerAuthError,
@@ -1553,7 +1555,11 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ sessionId, extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()] },
+				{
+					sessionId,
+					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+					keepAttached: attachedSkillFilter(session),
+				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -2719,6 +2725,7 @@ export class SessionManager extends EventEmitter {
 					overwrite: true,
 					sessionId,
 					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+					keepAttached: attachedSkillFilter(session),
 				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
@@ -3285,6 +3292,7 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 				session.actorId,
 				session.workspaceId,
 				[...integrationSkills.values()],
+				attachedSkillFilter(session),
 			)
 		} catch (err) {
 			// Degraded-start: a manifest resolution failure (S3 listing or DB
@@ -4738,6 +4746,7 @@ ${cont.continues_prompt}
 				.from(relationships)
 				.where(
 					and(
+						openLinks,
 						eq(relationships.type, 'breaks_into'),
 						or(eq(relationships.sourceId, scoped.id), eq(relationships.targetId, scoped.id)),
 					),

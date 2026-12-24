@@ -24,6 +24,7 @@ import { LIVE_FLOW_STATUSES, readChanges } from '@maskin/shared'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
+import { openLinks } from '../lib/relationship-links'
 import { type StageTaskSpec, readStageTasks, stageTaskContent } from '../lib/stage-tasks'
 
 /** A task due within this long is ready now, as in the sweep. */
@@ -89,6 +90,7 @@ export async function createStageTasks(db: Database, entry: StageEntry): Promise
 		.innerJoin(objects, eq(objects.id, relationships.sourceId))
 		.where(
 			and(
+				openLinks,
 				eq(relationships.type, 'in_loop'),
 				eq(relationships.targetId, member.id),
 				eq(objects.type, 'loop'),

@@ -326,3 +326,61 @@ describe('one query for driven objects that are late or have no step', () => {
 		}
 	})
 })
+
+describe('a step dated after the object deadline', () => {
+	const day = (iso: string) => iso.slice(0, 10)
+
+	async function notesOn(objectId: string) {
+		const rows = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, objectId), eq(events.action, 'commented')))
+		return rows.map((r) => (r.data as { content: string }).content)
+	}
+
+	async function taskWithDeadline(deadline: string | null) {
+		const { human, workspace, agent } = await setup()
+		const task = await insertObject(db, workspace.id, human, {
+			type: 'task',
+			status: 'in_progress',
+			driver: agent.id,
+			metadata: deadline ? { deadline } : {},
+		})
+		return { agent, task }
+	}
+
+	it('leaves one note naming both dates and the owner, and still saves the step', async () => {
+		const { agent, task } = await taskWithDeadline(day(inDays(1)))
+		const due = inDays(3)
+		const res = await post(agent.id, task.id, { action: 'Check the numbers', due_at: due })
+		expect(res.status).toBe(201)
+		const notes = await notesOn(task.id)
+		expect(notes).toHaveLength(1)
+		expect(notes[0]).toContain(day(due))
+		expect(notes[0]).toContain(day(inDays(1)))
+		expect(notes[0]).toContain('Owner agent')
+	})
+
+	it('leaves no note when the step is due on or before the deadline day', async () => {
+		const { agent, task } = await taskWithDeadline(day(inDays(2)))
+		const res = await post(agent.id, task.id, { action: 'Check', due_at: inDays(2) })
+		expect(res.status).toBe(201)
+		expect(await notesOn(task.id)).toHaveLength(0)
+	})
+
+	it('never flags an object with no deadline', async () => {
+		const { agent, task } = await taskWithDeadline(null)
+		const res = await post(agent.id, task.id, { action: 'Check', due_at: inDays(30) })
+		expect(res.status).toBe(201)
+		expect(await notesOn(task.id)).toHaveLength(0)
+	})
+
+	it('flags a step moved past the deadline with an update', async () => {
+		const { agent, task } = await taskWithDeadline(day(inDays(2)))
+		await post(agent.id, task.id, { action: 'Check', due_at: inDays(1) })
+		expect(await notesOn(task.id)).toHaveLength(0)
+		const res = await patch(agent.id, task.id, { due_at: inDays(5) })
+		expect(res.status).toBe(200)
+		expect(await notesOn(task.id)).toHaveLength(1)
+	})
+})

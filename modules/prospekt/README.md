@@ -17,6 +17,6 @@ These stay in the Apache-2.0 tree on purpose. They are small, generic and hold n
 - `apps/dev/src/routes/oauth.ts`: one `mountOutsiderSignin(...)` call and one availability check.
 - `apps/dev/src/routes/actors.ts`, `routes/billing.ts`, `app-factory.ts`: one call each.
 - `apps/dev/src/services/workspace-bootstrap.ts`: the generic `onlyIfNoMembership` option.
-- `packages/db`: the `lookup_calls` and `lookup_free_uses` tables and migration 0202 (a migration cannot move).
+- `packages/db`: the `lookup_calls` and `lookup_free_uses` tables and migration 0206 (a migration cannot move).
 - `packages/shared`, `packages/auth` (the off switch), `packages/mcp` (tool registration), `packages/email`, `apps/web` and `apps/apple` (sign-up, connect and billing pages), `docs/`.
 - Tests stay in `apps/dev/src/__tests__` because the mock database and the per-file test database live there.

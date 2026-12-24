@@ -3,6 +3,7 @@ import { loopViewRowSchema } from '../loops/loop-views'
 import { storedDailyBudgetSchema } from './daily-budget'
 import { LOOP_STATUSES } from './objects'
 import { agentDailyBudgetSchema } from './self-start-limits'
+import { typeRuleSchema } from './type-rules'
 
 const fieldDefinitionSchema = z.object({
 	name: z.string(),
@@ -152,6 +153,8 @@ export const workspaceSettingsSchema = z.object({
 		bet: [{ name: 'archive_reason', type: 'text', required: false }],
 	}),
 	hero_card: z.record(heroCardTypeAnnotationSchema).default({}),
+	// Per-type description, agent rule, field limit and allowed link types (keyed by type id).
+	type_rules: z.record(typeRuleSchema).default({}),
 	relationship_types: z
 		.array(z.string())
 		.default(['informs', 'breaks_into', 'blocks', 'relates_to', 'duplicates']),

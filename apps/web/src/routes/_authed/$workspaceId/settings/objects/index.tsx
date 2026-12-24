@@ -1,5 +1,6 @@
 import { AddItemTypeDialog, parseItemTypeProposal } from '@/components/objects/add-item-type-dialog'
 import { PropertyTypeGrid, propertyTypeLabel } from '@/components/objects/property-type-grid'
+import { TypeRulesEditor } from '@/components/objects/type-rules-editor'
 import { SettingsLinkRow } from '@/components/settings/settings-link-row'
 import { SettingsPageTitle } from '@/components/settings/settings-page-title'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -19,11 +20,12 @@ import {
 import { useAvailableObjectTypes } from '@/hooks/use-available-object-types'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
+import { ApiError } from '@/lib/api'
 import { relationshipTypeLabel } from '@/lib/constants'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
-import type { ItemTypeSettings } from '@maskin/shared'
+import { type ItemTypeSettings, type TypeRules, resolveFields } from '@maskin/shared'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronRight, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -84,6 +86,13 @@ function ObjectsPage() {
 	const [newEnumValues, setNewEnumValues] = useState('')
 
 	const currentFields = activeType ? (fieldDefs[activeType] ?? []) : []
+	// A child type shows its parent's properties first, marked as inherited, then its own.
+	const typeRules = (settings?.type_rules as TypeRules | undefined) ?? {}
+	const inheritedFields = activeType
+		? resolveFields(activeType, (t) => fieldDefs[t] ?? [], typeRules).inherited
+		: []
+	const inheritedFrom = activeType ? typeRules[activeType]?.parent_type : undefined
+	const inheritedLabel = objectTypes.find((t) => t.value === inheritedFrom)?.label ?? inheritedFrom
 	const activeLabel = objectTypes.find((t) => t.value === activeType)?.label ?? ''
 	const trimmedName = newName.trim()
 	const isDuplicate = currentFields.some((f) => f.name === trimmedName)
@@ -115,9 +124,14 @@ function ObjectsPage() {
 			[activeType]: [...currentFields, newField],
 		}
 
-		updateWorkspace.mutate({
-			settings: { ...settings, field_definitions: updatedDefs },
-		})
+		updateWorkspace.mutate(
+			{ settings: { ...settings, field_definitions: updatedDefs } },
+			{
+				// The server refuses a property past the type's limit and says so.
+				onError: (err) =>
+					toast.error(err instanceof ApiError ? err.message : 'Could not add the property.'),
+			},
+		)
 		resetForm()
 		setShowAdd(false)
 	}
@@ -141,6 +155,25 @@ function ObjectsPage() {
 				<>
 					<SettingsPageTitle title={activeLabel} />
 					<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">Properties</h2>
+					{inheritedFields.length > 0 && (
+						<ul className="mb-3 divide-y divide-border-subtle border-y border-border-subtle">
+							{inheritedFields.map((field) => (
+								<li
+									key={field.name}
+									className="flex min-h-11 items-center justify-between gap-4 px-2 py-3.5"
+								>
+									<span className="text-[15px] font-medium leading-tight">
+										{field.name}
+										{field.required ? ' (required)' : ''}
+									</span>
+									<span className="text-[13px] text-muted-foreground">
+										{propertyTypeLabel(field.type as FieldDefinition['type'])} · inherited from{' '}
+										{inheritedLabel}
+									</span>
+								</li>
+							))}
+						</ul>
+					)}
 					{currentFields.length === 0 ? (
 						<div className="border-y border-border-subtle">
 							<EmptyState
@@ -176,6 +209,15 @@ function ObjectsPage() {
 							</Link>
 						</Button>
 					</div>
+					<TypeRulesEditor
+						key={activeType}
+						workspaceId={workspaceId}
+						settings={settings}
+						type={activeType}
+						typeLabel={activeLabel}
+						linkTypeOptions={objectTypes}
+						canEdit={canAddType}
+					/>
 				</>
 			) : (
 				<>

@@ -62,9 +62,11 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // read was taken; the test passes at this number when run on the merged head.
 // Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
-// Raised 23 Dec 2026 when the Prospekt bet branch met main: the two firm tools (about 3,500 characters
-// after trimming, plus call_id on both) on top of main's 224,600. Estimated, not measured by running the test.
-const TOOL_LIST_BUDGET = 228_200
+// Raised 23 Dec 2026 for similar_items wording and possible_duplicate_of on create_objects:
+// 224,759 characters measured by CI on the PR branch, so the budget is 225,000.
+// Raised again 24 Dec 2026 when the Prospekt bet branch met main: the two firm tools (about 3,600 characters
+// after trimming, plus call_id on both) on top of main's 225,000. Estimated, not measured by running the test.
+const TOOL_LIST_BUDGET = 228_600
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

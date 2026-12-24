@@ -84,6 +84,7 @@ function fromAndWhere(workspaceId: string, spec: DataQuerySpec) {
 			: sql`${objects} o
 				JOIN ${relationships} r ON r.target_id = o.id
 					AND r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
+					AND r.ended_at IS NULL
 					AND r.source_id = ${spec.scope}::uuid`
 
 	const where: SqlFragment[] = [

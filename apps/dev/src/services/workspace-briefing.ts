@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, objects, relationships, workspaces } from '@maskin/db/schema'
 import { buildWebAppHref, stripTrailingSlash } from '@maskin/shared'
 import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm'
+import { openLinks } from '../lib/relationship-links'
 import type { WorkspaceSettings } from '../lib/types'
 
 const MAX_ACTIVE_BETS = 10
@@ -312,7 +313,13 @@ export async function collectBriefingFacts(
 		? await db
 				.select()
 				.from(relationships)
-				.where(and(inArray(relationships.sourceId, betIds), eq(relationships.type, 'breaks_into')))
+				.where(
+					and(
+						openLinks,
+						inArray(relationships.sourceId, betIds),
+						eq(relationships.type, 'breaks_into'),
+					),
+				)
 		: []
 
 	const taskIds = childRels.map((r) => r.targetId)

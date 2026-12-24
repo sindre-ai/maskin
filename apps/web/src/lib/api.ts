@@ -856,6 +856,12 @@ export const api = {
 				method: 'DELETE',
 				workspaceId,
 			}),
+		/** Clear the pending flag on a possible-duplicate link so it reads as a normal duplicates link. */
+		confirm: (id: string, workspaceId: string) =>
+			request<RelationshipResponse>(`/relationships/${id}/confirm`, {
+				method: 'POST',
+				workspaceId,
+			}),
 	},
 
 	loops: {
