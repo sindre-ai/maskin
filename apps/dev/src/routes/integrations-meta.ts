@@ -149,13 +149,15 @@ app.openapi(connectRoute, async (c) => {
 	// Checked one after the other and stored only if both pass, so a wrong token never leaves a
 	// row that looks connected. Nothing from the body goes into a log or an event.
 	const system = await checkedToken({
-		...body,
+		appId: body.app_id,
+		appSecret: body.app_secret,
 		token: body.system_token,
 		label: 'system user token',
 	})
 	if (!system.ok) return c.json(createApiError('BAD_REQUEST', system.message), system.status)
 	const admin = await checkedToken({
-		...body,
+		appId: body.app_id,
+		appSecret: body.app_secret,
 		token: body.admin_token,
 		label: 'admin system user token',
 	})
