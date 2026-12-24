@@ -58,6 +58,11 @@ export interface WorkItemParams {
 	sourceEventId?: number
 	sourceCommentEventId?: number
 	parentSessionId?: string
+	/**
+	 * The failed item this start retries. When it can be reopened, the start runs on that item
+	 * (same claim, one more attempt) instead of a new one. Set only with work_judge at enforce.
+	 */
+	retryOfWorkItemId?: string
 }
 
 export interface WorkEnqueueInput extends WorkItemParams {
@@ -132,6 +137,11 @@ async function enqueueInSavepoint(
 ): Promise<WorkEnqueueResult> {
 	const claimKeys = claimKeysFor(input)
 	const held = input.heldUntil !== undefined
+
+	if (input.retryOfWorkItemId) {
+		const reopened = await reopenForRetry(tx, input, claimKeys, held)
+		if (reopened) return reopened
+	}
 
 	const [created] = await tx
 		.insert(workItems)
@@ -214,6 +224,68 @@ async function enqueueInSavepoint(
 		attempt: 1,
 		wouldCoalesceInto: holder?.workItemId ?? undefined,
 	}
+}
+
+/**
+ * A retry of a failed attempt runs on the item it failed on: the item goes back to running,
+ * takes its claims again and counts one more attempt. That is the only place a retry is counted,
+ * so a retry that restores a snapshot (parentSessionId) is one attempt, not two. Returns null
+ * when the item cannot be reopened (it is not failed, belongs to another agent, or a live item
+ * now holds the claim); the start then records a new item as before.
+ */
+async function reopenForRetry(
+	tx: Transaction,
+	input: WorkEnqueueInput,
+	claimKeys: string[],
+	held: boolean,
+): Promise<WorkEnqueueResult | null> {
+	const [item] = await tx
+		.select({ id: workItems.id, attemptCount: workItems.attemptCount })
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.id, input.retryOfWorkItemId as string),
+				eq(workItems.workspaceId, input.workspaceId),
+				eq(workItems.assigneeActorId, input.assigneeActorId),
+				eq(workItems.state, 'failed'),
+			),
+		)
+		.limit(1)
+	if (!item) return null
+	const claimed = await tx
+		.insert(workItemClaims)
+		.values(
+			claimKeys.map((claimKey) => ({
+				workItemId: item.id,
+				workspaceId: input.workspaceId,
+				claimKey,
+			})),
+		)
+		.onConflictDoNothing({ target: [workItemClaims.workspaceId, workItemClaims.claimKey] })
+		.returning({ claimKey: workItemClaims.claimKey })
+	if (claimed.length !== claimKeys.length) {
+		await tx.delete(workItemClaims).where(eq(workItemClaims.workItemId, item.id))
+		return null
+	}
+	const [reopened] = await tx
+		.update(workItems)
+		.set({
+			state: held ? 'deferred' : 'running',
+			deferredUntil: held ? new Date(input.heldUntil as string) : null,
+			deferredReason: held ? 'daily_budget' : null,
+			attemptCount: sql`${workItems.attemptCount} + 1`,
+			closedAt: null,
+			updatedAt: new Date(),
+		})
+		.where(and(eq(workItems.id, item.id), eq(workItems.state, 'failed')))
+		.returning({ attemptCount: workItems.attemptCount })
+	if (!reopened) throw new Error('work item could not be reopened for a retry')
+	logger.info('work.retry_reopened', {
+		workspaceId: input.workspaceId,
+		workItemId: item.id,
+		attempt: reopened.attemptCount,
+	})
+	return { workItemId: item.id, attempt: reopened.attemptCount }
 }
 
 /**

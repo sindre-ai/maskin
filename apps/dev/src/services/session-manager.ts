@@ -1170,6 +1170,13 @@ export class SessionManager extends EventEmitter {
 		const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
 		const workItemsMode = params.workItem ? readWorkItemsMode(wsSettings) : 'off'
+		// A retry runs on the failed item only with work_judge at enforce; otherwise it is recorded as
+		// a new item, as every start was before.
+		const workItem =
+			params.workItem?.retryOfWorkItemId && readWorkJudgeMode(wsSettings) !== 'enforce'
+				? { ...params.workItem, retryOfWorkItemId: undefined }
+				: params.workItem
+		const workParams = { ...params, workItem }
 		const hasByoCredentials =
 			enterprise &&
 			((wsSettings.custom_llm?.enabled &&
@@ -1236,7 +1243,7 @@ export class SessionManager extends EventEmitter {
 						await recordDroppedStart(
 							tx,
 							workItemsMode,
-							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+							workEnqueueInput(workspaceId, workParams, dedupeObjectId, dedupeObjectIds),
 							live.id,
 						)
 					}
@@ -1250,7 +1257,7 @@ export class SessionManager extends EventEmitter {
 					? await recordWorkItemStart(
 							tx,
 							workItemsMode,
-							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds, config),
+							workEnqueueInput(workspaceId, workParams, dedupeObjectId, dedupeObjectIds, config),
 						)
 					: null
 			const [inserted] = await tx

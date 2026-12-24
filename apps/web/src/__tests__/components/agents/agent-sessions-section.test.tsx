@@ -18,7 +18,7 @@ vi.mock('@tanstack/react-router', async () => {
 })
 
 const sessionsData = vi.fn()
-const createSessionMutate = vi.fn()
+const restartSessionMutate = vi.fn()
 const pauseSessionMutate = vi.fn()
 const resumeSessionMutate = vi.fn()
 const stopSessionMutate = vi.fn()
@@ -26,7 +26,7 @@ const stopSessionMutate = vi.fn()
 vi.mock('@/hooks/use-sessions', () => ({
 	useActorSessions: () => ({ data: sessionsData(), isLoading: false }),
 	useSessionLogs: () => ({ data: [], isLoading: false }),
-	useCreateSession: () => ({ mutate: createSessionMutate, isPending: false }),
+	useRestartSession: () => ({ mutate: restartSessionMutate, isPending: false }),
 	usePauseSession: () => ({ mutate: pauseSessionMutate, isPending: false }),
 	useResumeSession: () => ({ mutate: resumeSessionMutate, isPending: false }),
 	useStopSession: () => ({ mutate: stopSessionMutate, isPending: false }),
@@ -69,7 +69,7 @@ describe('AgentSessionsSection', () => {
 		sessionsData.mockReset()
 		triggersData.mockReset()
 		triggersData.mockReturnValue([])
-		createSessionMutate.mockReset()
+		restartSessionMutate.mockReset()
 		pauseSessionMutate.mockReset()
 		resumeSessionMutate.mockReset()
 		stopSessionMutate.mockReset()
@@ -136,7 +136,7 @@ describe('AgentSessionsSection', () => {
 		expect(stopSessionMutate).toHaveBeenCalledWith('s-run')
 	})
 
-	it('offers Restart on a failed session and reruns it with its trigger', async () => {
+	it('offers Restart on a failed session and asks the server to rerun it', async () => {
 		const agent = buildActorResponse({ id: 'agent-a', type: 'agent' })
 		sessionsData.mockReturnValue([
 			buildSessionResponse({
@@ -150,10 +150,8 @@ describe('AgentSessionsSection', () => {
 		render(<AgentSessionsSection agent={agent} />, { wrapper: createWorkspaceWrapper() })
 
 		await userEvent.click(screen.getByRole('button', { name: /retry/i }))
-		expect(createSessionMutate).toHaveBeenCalledWith(
-			{ actor_id: 'agent-a', action_prompt: 'Sweep the backlog', trigger_id: 'trg-9' },
-			expect.anything(),
-		)
+		// The server reruns the prompt and trigger, with what ended the run in front.
+		expect(restartSessionMutate).toHaveBeenCalledWith('s-failed', expect.anything())
 	})
 
 	it('does not offer Restart on a completed session', () => {
@@ -313,10 +311,7 @@ describe('AgentSessionsSection', () => {
 		expect(screen.queryByText(/first step/)).not.toBeInTheDocument()
 
 		await userEvent.click(screen.getAllByRole('button', { name: /retry/i })[0])
-		expect(createSessionMutate).toHaveBeenCalledWith(
-			{ actor_id: 'agent-t', action_prompt: prompt, trigger_id: 'trg-1' },
-			expect.anything(),
-		)
+		expect(restartSessionMutate).toHaveBeenCalledWith('s-trg', expect.anything())
 	})
 
 	it('folds a follow-up into the thread of the run it carries on', () => {

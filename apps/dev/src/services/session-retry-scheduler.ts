@@ -26,10 +26,12 @@ import { events, sessions } from '@maskin/db'
 import type { SessionResult } from '@maskin/shared'
 
 import { logger } from '../lib/logger'
+import { failureOf } from '../lib/retry-context'
 import {
 	MAX_RETRY_ATTEMPTS,
 	RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY,
 } from '../lib/subscription-limit-reset'
+import { type RetryPlan, planRetry } from './retry-prompt'
 import { alertOwnersOncePerDay } from './run-death-alerts'
 import { BACKOFF_BASE_MS, SessionNotAdmittedError } from './self-start-limits'
 import { startSession } from './session-lifecycle'
@@ -232,11 +234,15 @@ export class SessionRetryScheduler {
 		// inherits it via config: this.retryConfig(row) below.
 		let newSessionId: string
 		try {
+			const plan = await this.retryPlan(row)
 			const handle = await startSession({
 				workspaceId: row.workspaceId,
 				actorId: row.actorId,
 				callerKind: 'internal',
-				actionPrompt: row.actionPrompt,
+				// The retry is told what failed and what the attempt wrote down, instead of the same prompt cold.
+				actionPrompt: plan.actionPrompt,
+				// With work_judge at enforce the retry runs on the claim the failed attempt held.
+				retryOfWorkItemId: plan.retryOfWorkItemId,
 				config: this.retryConfig(row),
 				conversationId: row.conversationId ?? undefined,
 				triggerId: row.triggerId ?? undefined,
@@ -318,6 +324,25 @@ export class SessionRetryScheduler {
 			retriedSessionId: newSessionId,
 			attemptNumber: row.attemptNumber + 1,
 		})
+	}
+
+	/** The prompt and claim for the retry. A lookup that fails must not lose the retry: it falls back to the original prompt on a new item. */
+	private async retryPlan(row: RetryableSession): Promise<RetryPlan> {
+		try {
+			return await planRetry(this.db, {
+				sessionId: row.id,
+				workspaceId: row.workspaceId,
+				actorId: row.actorId,
+				actionPrompt: row.actionPrompt,
+				failure: failureOf(row.result, 'failed'),
+			})
+		} catch (err) {
+			logger.warn('SessionRetryScheduler could not build the retry context, using the old prompt', {
+				sessionId: row.id,
+				error: String(err),
+			})
+			return { actionPrompt: row.actionPrompt }
+		}
 	}
 
 	/**
