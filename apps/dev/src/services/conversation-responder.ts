@@ -28,6 +28,7 @@ import {
 	resolvePersonTimezone,
 } from '../lib/person-timezone'
 import {
+	type ThreadSeed,
 	loadChatFilesList,
 	loadSiblingSessionsNote,
 	loadThreadSeed,
@@ -63,8 +64,16 @@ export type ConversationWakeReason =
 const LAST_SPEAKER_WAKE_TEXT =
 	'This looks like a follow-up to your last reply, so it was routed to you. Reply unless it clearly was not meant for you.'
 const LONE_AGENT_WAKE_TEXT = 'You are the only agent in this chat and this is its first message.'
-const THREAD_SESSION_HINT =
-	'This session is for one thread of the chat. Your reply is posted in that thread, and later turns here are messages from the same thread. The main chat and other threads have their own sessions.'
+const THREAD_SESSION_HINT_TAIL =
+	'Your reply is posted in that thread, and later turns here are messages from the same thread. The main chat and other threads have their own sessions.'
+
+/** Names the message the thread starts from, so the session knows which topic is its own. */
+function threadSessionHint(root: { actorName: string; content: string } | null): string {
+	if (!root) return `This session is for one thread of the chat. ${THREAD_SESSION_HINT_TAIL}`
+	const flat = root.content.replace(/\s+/g, ' ').trim()
+	const snippet = flat.length > 120 ? `${flat.slice(0, 120)}…` : flat
+	return `This session is for one thread of the chat: the thread under the message from ${root.actorName}: "${snippet}". ${THREAD_SESSION_HINT_TAIL}`
+}
 const GROUP_HANDOFF_HINT =
 	'To hand something to another agent, post with the chat tool and tag them; tagging in your final reply wakes nobody.'
 
@@ -918,18 +927,32 @@ async function spawnOrJoinConversationSession(params: {
 		activeSessionsNote,
 	} = params
 
-	// A thread session starts from the thread root and the main chat, not from the last messages
-	// of whatever thread was busiest, and is told about the agent's other sessions in this chat.
-	let seedHistory = conversationHistory
+	// The chat's files, rebuilt from the database on every fresh session: the history above is
+	// text only, so an upload from an early message would otherwise be out of sight.
+	const chatFiles = await loadChatFilesList(db, { conversationId, workspaceId })
+
+	// A thread session starts from its thread: the parent message and the replies, then links and
+	// files, then a window of the main chat around the parent as background. It is told about the
+	// agent's other sessions in this chat.
+	let threadSeed: ThreadSeedBlock | null = null
 	let siblingSessionsNote = ''
 	if (threadRootId !== null) {
 		try {
-			const seed = await loadThreadSeed(db, { conversationId, threadRootId })
-			seedHistory = seed.history
+			const seed = await loadThreadSeed(db, {
+				conversationId,
+				workspaceId,
+				threadRootId,
+				excludeMessageId: messageId,
+				reservedChars: chatFiles.note.length,
+			})
+			threadSeed = seed
 			logger.info('Seeding a thread session', {
 				conversationId,
 				threadRootId,
-				seedMessages: seed.history.length,
+				threadReplies: seed.replies.length,
+				omittedReplies: seed.omittedReplies,
+				links: seed.links.length,
+				windowMessages: seed.windowBefore.length + seed.windowAfter.length,
 				approxSeedTokens: seed.approxTokens,
 			})
 		} catch (err) {
@@ -945,10 +968,6 @@ async function spawnOrJoinConversationSession(params: {
 			threadRootId,
 		})
 	}
-
-	// The chat's files, rebuilt from the database on every fresh session: the history above is
-	// text only, so an upload from an early message would otherwise be out of sight.
-	const chatFiles = await loadChatFilesList(db, { conversationId, workspaceId })
 
 	// The person's local time, so the agent speaks in their zone and not in UTC. A lookup that
 	// fails costs the line, not the session: the default zone is used.
@@ -979,7 +998,7 @@ async function spawnOrJoinConversationSession(params: {
 			callerKind: 'chat',
 			actionPrompt: buildConversationReplyPrompt({
 				conversationId,
-				conversationHistory: seedHistory,
+				conversationHistory,
 				newMessageContent: message.content,
 				authorName: message.authorName,
 				authorActorId: message.actorId,
@@ -991,6 +1010,7 @@ async function spawnOrJoinConversationSession(params: {
 				filesNote: chatFiles.note,
 				clockLine: formatPersonClockLine(new Date(), timezone),
 				threadRootId,
+				threadSeed,
 				handoffNote: rotated?.note ?? null,
 			}),
 			config: {
@@ -1398,6 +1418,66 @@ async function announceContinuedInFreshSession(
 	}
 }
 
+/** What a thread session is told about its thread, from loadThreadSeed. */
+type ThreadSeedBlock = Pick<
+	ThreadSeed,
+	'root' | 'replies' | 'omittedReplies' | 'links' | 'windowBefore' | 'windowAfter'
+>
+
+/**
+ * The thread is the main context of a thread session, so it goes first and is marked as such: the
+ * message the thread starts from, then its replies, then links and files, and last the main chat
+ * around the parent message as background. The new message below is the latest reply in the thread.
+ */
+function buildThreadSeedLines(seed: ThreadSeedBlock, filesNote: string): string[] {
+	const window = [...seed.windowBefore, ...seed.windowAfter]
+	return [
+		'',
+		'THE THREAD YOU ARE ANSWERING IN. This is your main context: the new message below is a reply in this thread, so answer about its topic, not about whatever else was posted in the chat.',
+		'The message this thread starts from:',
+		'"""',
+		seed.root
+			? `${seed.root.actorName}: ${seed.root.content}`
+			: '(the parent message is no longer available)',
+		'"""',
+		...(seed.replies.length > 0
+			? [
+					seed.omittedReplies > 0
+						? `Replies in the thread so far (oldest first). ${seed.omittedReplies} older ${seed.omittedReplies === 1 ? 'reply is' : 'replies are'} left out; read the chat messages if you need them:`
+						: 'Replies in the thread so far (oldest first):',
+					'"""',
+					formatConversationTranscript(seed.replies),
+					'"""',
+				]
+			: seed.omittedReplies > 0
+				? [
+						`No replies fit here: ${seed.omittedReplies} replies in the thread are left out; read the chat messages if you need them.`,
+					]
+				: ['No replies in the thread yet besides the new message.']),
+		...(seed.links.length > 0
+			? [
+					'',
+					"Links (the chat's subject first, then links in the thread and around it; open what you need):",
+					...seed.links.map((l) => `- [${l.title}](${l.url})`),
+				]
+			: []),
+		...(filesNote ? ['', filesNote] : []),
+		'',
+		window.length > 0
+			? 'Main chat around the parent message, background only (oldest first). Do not answer about this unless the thread asks:'
+			: 'No other messages around the parent message.',
+		...(window.length > 0
+			? [
+					'"""',
+					formatConversationTranscript(seed.windowBefore),
+					'[the parent message of your thread sits here]',
+					...(seed.windowAfter.length > 0 ? [formatConversationTranscript(seed.windowAfter)] : []),
+					'"""',
+				]
+			: []),
+	]
+}
+
 function buildConversationReplyPrompt(ctx: {
 	conversationId: string
 	conversationHistory: Array<{ actorName: string; content: string }>
@@ -1415,17 +1495,23 @@ function buildConversationReplyPrompt(ctx: {
 	/** The person's local date, time and zone, from formatPersonClockLine. */
 	clockLine: string
 	threadRootId: number | null
+	/** For a thread session: the thread first, then links, files and the window around the parent. */
+	threadSeed?: ThreadSeedBlock | null
 	/** The handoff note of the session this one replaces after a rotation; null for none. */
 	handoffNote?: string | null
 }): string {
 	return [
 		'A new message was posted in a conversation you are a participant in. This session stays open for the rest of this conversation — later messages will arrive as further turns, not new prompts.',
-		...(ctx.threadRootId !== null ? [THREAD_SESSION_HINT] : []),
-		'',
-		'Recent conversation history (oldest first):',
-		'"""',
-		formatConversationTranscript(ctx.conversationHistory) || '(no prior messages)',
-		'"""',
+		...(ctx.threadRootId !== null ? [threadSessionHint(ctx.threadSeed?.root ?? null)] : []),
+		...(ctx.threadSeed
+			? buildThreadSeedLines(ctx.threadSeed, ctx.filesNote)
+			: [
+					'',
+					'Recent conversation history (oldest first):',
+					'"""',
+					formatConversationTranscript(ctx.conversationHistory) || '(no prior messages)',
+					'"""',
+				]),
 		...(ctx.handoffNote
 			? [
 					'',
@@ -1441,7 +1527,7 @@ function buildConversationReplyPrompt(ctx: {
 		...(ctx.groupWakeRule && !ctx.isDirectConversation ? [GROUP_HANDOFF_HINT] : []),
 		...(ctx.activeSessionsNote ? ['', ctx.activeSessionsNote] : []),
 		...(ctx.siblingSessionsNote ? ['', ctx.siblingSessionsNote] : []),
-		...(ctx.filesNote ? ['', ctx.filesNote] : []),
+		...(ctx.filesNote && !ctx.threadSeed ? ['', ctx.filesNote] : []),
 		'',
 		ctx.clockLine,
 		'',
