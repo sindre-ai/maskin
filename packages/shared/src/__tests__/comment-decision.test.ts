@@ -456,7 +456,8 @@ describe('expires_at', () => {
 })
 
 describe('default_on_silence', () => {
-	const future = '2999-01-01T00:00:00Z'
+	// Inside the 14 day limit, counted from the real clock that violate() uses.
+	const future = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
 	const withDefault = (overrides: Partial<CommentDecision> = {}) => {
 		const [first, second] = buildDecision().options as [
 			CommentDecisionOption,
@@ -470,7 +471,7 @@ describe('default_on_silence', () => {
 	}
 
 	it('accepts one reversible default with a deadline', () => {
-		expect(validateDecisionProse(withDefault(), new Date('2026-11-02T12:00:00Z'))).toEqual([])
+		expect(validateDecisionProse(withDefault())).toEqual([])
 		expect(findDefaultOnSilenceOption(withDefault())?.label).toBe('7-day window')
 	})
 
