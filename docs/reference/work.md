@@ -73,7 +73,7 @@ When an attempt ends, one independent verdict is written on it: **done**, **cont
 
 ### The switch
 
-`workspaces.settings.work_judge` is one of `off` (default, also when absent), `shadow` or `enforce`. It needs `work_items_mode` on, because the verdict lives on the work item. In `shadow` the verdict is written and nothing acts on it. `enforce` is accepted and stored and behaves like `shadow` until the continue and retry tasks land. Only a human workspace admin or owner can change it, through `PATCH /api/workspaces/:id`.
+`workspaces.settings.work_judge` is one of `off` (default, also when absent), `shadow` or `enforce`. It needs `work_items_mode` on, because the verdict lives on the work item. In `shadow` the verdict is written and nothing acts on it. `enforce` behaves like `shadow` for the verdict until the continue and retry tasks land; the only thing it acts on today is the budget line below. Only a human workspace admin or owner can change it, through `PATCH /api/workspaces/:id`.
 
 ### What is judged
 
@@ -122,6 +122,16 @@ When the judge is on, a run that carries a work item gets two lines at the end o
 ## Tables and columns, continued
 
 - `work_items.progress`: the note above. Added in 0206, down file under `drizzle/down/`.
+
+## Budget per piece of work
+
+Bet Judge and budget per attempt, task Stop spending when the budget is hit. A piece of work is one claim key (`<agent>:<object>`). Attempts (sessions) and tokens are summed over every session linked to a work item with that claim key, using the same token columns the daily agent budget reads (`services/work-budget.ts`).
+
+- Soft line (1.4 million tokens): one `work_budget_hit` event with severity soft per window.
+- Hard line (2 million tokens): with `settings.work_judge` at `enforce`, `admitSessionStart` refuses the next self-started run with refusal `budget`, a `blocked` work item with `blocked_reason` budget holds the claim, and one comment with a decision goes on the object. Nothing running is killed. With `work_judge` off or `shadow` the hit is counted and logged and nothing is blocked, and a block that is already there is released the next time the gate looks at it. The block follows from there being no blocked item in the window, so a hit written in shadow is blocked once the workspace moves to enforce.
+- A window opens again when a person comments on the object and mentions the assignee after the block, or 24 hours after it. An agent comment never does. The window start is the `closed_at` of the newest budget item.
+- The lines are tokens only, confirmed by the CTO on 23 Dec 2026, kept as named constants. Sessions store no turn count and attempts have no line: they are counted and written on the event only.
+- Runs a person started are never refused by the gate, so the budget stops self-started runs only.
 
 ## Not built yet
 

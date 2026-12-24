@@ -107,6 +107,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/services/stage-tasks.ts',
 	'apps/dev/src/services/task-session-restart.ts',
 	'apps/dev/src/services/trigger-runner.ts',
+	'apps/dev/src/services/work-budget.ts',
 	'apps/dev/src/services/workspace-bootstrap.ts',
 	'apps/dev/src/services/workspace-usage-snapshot.ts',
 	'packages/auth/src/middleware.ts',
