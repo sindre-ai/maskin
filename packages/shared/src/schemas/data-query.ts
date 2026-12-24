@@ -77,6 +77,33 @@ const dateBound = () =>
 			'A fixed ISO datetime or a moving bound: "now-24h", "now-7d", "now-3mo" (rolling) or "today", "today-7d" (from midnight in `timezone`).',
 		)
 
+/**
+ * A calendar day bound for a date held inside an item's data: `YYYY-MM-DD`, or `today` /
+ * `today-<N><unit>` (units d, w, mo) resolved to a calendar day in the query's timezone.
+ */
+const DAY_BOUND_RE = /^\d{4}-\d{2}-\d{2}$/
+
+/** Parses a day bound; null when it is neither a calendar day nor a `today` bound. */
+export function parseDayBound(value: string): { iso: string } | { relative: RelativeBound } | null {
+	if (DAY_BOUND_RE.test(value)) {
+		const parsed = new Date(`${value}T00:00:00Z`)
+		return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+			? { iso: value }
+			: null
+	}
+	const rel = parseRelativeBound(value)
+	return rel?.base === 'today' ? { relative: rel } : null
+}
+
+// A function for the same $ref reason as metadataField above.
+const dayBound = () =>
+	z
+		.string()
+		.refine((v) => parseDayBound(v) !== null, 'Use a day like 2026-12-07, or today / today-7d')
+
+/** Most date fields one query may filter on. */
+export const DATA_QUERY_MAX_METADATA_DATE_FILTERS = 5
+
 const isValidTimeZone = (tz: string) => {
 	try {
 		new Intl.DateTimeFormat('en', { timeZone: tz })
@@ -105,6 +132,26 @@ export const dataQueryFiltersSchema = z
 		metadata_not_empty: emptyFieldList().describe(
 			'Count only objects where every listed field holds a value (metadata key, title, content, status or driver).',
 		),
+		metadata_date: z
+			.record(
+				metadataField(),
+				z
+					.object({
+						on_or_after: dayBound().optional(),
+						on_or_before: dayBound().optional(),
+					})
+					.strict()
+					.refine((r) => r.on_or_after !== undefined || r.on_or_before !== undefined, {
+						message: 'Give on_or_after, on_or_before or both',
+					}),
+			)
+			.refine((m) => Object.keys(m).length <= DATA_QUERY_MAX_METADATA_DATE_FILTERS, {
+				message: `At most ${DATA_QUERY_MAX_METADATA_DATE_FILTERS} date filters`,
+			})
+			.optional()
+			.describe(
+				'Count only objects whose date field inside metadata falls in a window of calendar days, both ends included, in `timezone`. A day is "2026-12-07" or "today", "today-7d". The field holds YYYY-MM-DD or an ISO datetime (its first ten characters are the day); anything else never matches. e.g. { "call_at": { "on_or_after": "2026-12-01", "on_or_before": "today" } }.',
+			),
 		created_after: dateBound().optional(),
 		created_before: dateBound().optional(),
 		updated_after: dateBound().optional(),
