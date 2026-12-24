@@ -13,6 +13,7 @@ import {
 import { META_GRAPH_HOST, META_GRAPH_VERSION } from './graph'
 import { registerPeopleTools } from './people-tools'
 import { registerPublishTools } from './publish-tools'
+import { registerReplyTools } from './reply-tools'
 import { type MetaToolContext, type MetaToolOutcome, ok, refused, runMetaTool } from './tool-call'
 
 /**
@@ -38,6 +39,11 @@ export interface MetaMcpContext extends MetaToolContext {
 	sleep?: (ms: number) => Promise<void>
 	pollMs?: number
 	maxWaitMs?: number
+	/** When the customer last wrote on a channel. Left out, our events and then Meta are asked. */
+	lastCustomerMessage?: (
+		channel: 'messenger' | 'instagram' | 'whatsapp',
+		recipient: string,
+	) => Promise<Date | null>
 }
 
 export type TokenResult =
@@ -140,5 +146,6 @@ export function createMetaMcpServer(
 
 	registerPeopleTools(server, ctx)
 	registerPublishTools(server, ctx)
+	registerReplyTools(server, ctx)
 	return server
 }
