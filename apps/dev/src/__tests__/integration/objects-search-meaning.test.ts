@@ -57,7 +57,7 @@ describe('meaning search leg (real database)', () => {
 			workspaceId: ws.id,
 			q: 'refunds',
 			limit: 5,
-			conditions: [eq(objects.workspaceId, ws.id)],
+			meaningConditions: [eq(objects.workspaceId, ws.id)],
 			wordRows,
 			firstPage: true,
 			deps: on,
