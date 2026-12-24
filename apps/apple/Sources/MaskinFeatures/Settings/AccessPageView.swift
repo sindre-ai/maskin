@@ -16,6 +16,7 @@ struct AccessPageView: View {
 	let environment: AppEnvironment
 	@State private var store: AccessPageStore?
 	@State private var target: AccessThing?
+	@State private var confirmResumeAll = false
 
 	var body: some View {
 		Group {
@@ -53,6 +54,58 @@ struct AccessPageView: View {
 		}
 	}
 
+	/// Stop and Resume. Person only: a caller who cannot edit sees the state, not the buttons.
+	@ViewBuilder
+	private func stopSection(_ store: AccessPageStore) -> some View {
+		let agentName = store.selectedAgent?.name ?? "This agent"
+		if let stop = store.workspaceStop {
+			Section {
+				Text("All agents are stopped. \(stop.who) stopped them on \(Self.when(stop)).")
+					.fontWeight(.semibold)
+				Text("They cannot write, send, spend or delete until someone presses Resume. Reading still works.")
+					.font(.footnote).foregroundStyle(.secondary)
+				if store.canEdit {
+					Button("Resume all agents") { confirmResumeAll = true }
+				}
+			}
+			if store.agentStop != nil {
+				Section {
+					Text("\(agentName) was also stopped on its own. Resume all agents first.")
+						.font(.footnote).foregroundStyle(.secondary)
+				}
+			}
+		} else {
+			if let stop = store.agentStop {
+				Section {
+					Text("\(agentName) is stopped. \(stop.who) stopped it on \(Self.when(stop)).")
+						.fontWeight(.semibold)
+					Text("They cannot write, send, spend or delete until someone presses Resume. Reading still works.")
+						.font(.footnote).foregroundStyle(.secondary)
+					Text("Resume puts back the rungs it had before. Nothing was changed.")
+						.font(.footnote).foregroundStyle(.secondary)
+					if store.canResumeAgent, let agent = store.selectedAgent {
+						Button("Resume \(agent.name)") { Task { await store.resume(agent: agent) } }
+					}
+				}
+			}
+			if store.canEdit {
+				Section {
+					if store.agentStop == nil, let agent = store.selectedAgent {
+						Button("Stop \(agent.name)", role: .destructive) {
+							Task { await store.stop(agent: agent) }
+						}
+					}
+					Button("Stop all agents", role: .destructive) { Task { await store.stop(agent: nil) } }
+				}
+			}
+		}
+	}
+
+	private static func when(_ stop: AccessStop) -> String {
+		guard let date = stop.date else { return "" }
+		return date.formatted(date: .abbreviated, time: .shortened)
+	}
+
 	private func list(_ store: AccessPageStore) -> some View {
 		List {
 			Section {
@@ -62,9 +115,12 @@ struct AccessPageView: View {
 						get: { store.selectedAgent?.id ?? "" },
 						set: { store.selectedAgentId = $0 })
 				) {
-					ForEach(store.agents) { agent in Text(agent.name).tag(agent.id) }
+					ForEach(store.agents) { agent in
+						Text(store.isStopped(agent) ? "\(agent.name) (Stopped)" : agent.name).tag(agent.id)
+					}
 				}
 			}
+			stopSection(store)
 			Section {
 				if store.rows.isEmpty {
 					Text("\(store.selectedAgent?.name ?? "This agent") has no connected tools to set.")
@@ -124,6 +180,16 @@ struct AccessPageView: View {
 				get: { store.whoMayThing != nil }, set: { if !$0 { store.closeWhoMay() } })
 		) {
 			if let thing = store.whoMayThing { WhoMaySheetView(store: store, thing: thing) }
+		}
+		.confirmationDialog(
+			"Resume all agents?", isPresented: $confirmResumeAll, titleVisibility: .visible
+		) {
+			Button("Resume all agents") { Task { await store.resume(agent: nil) } }
+			Button("Cancel", role: .cancel) {}
+		} message: {
+			Text(
+				"Every agent goes back to the rungs it had before the Stop. Agents stopped on their own stay stopped."
+			)
 		}
 		.confirmationDialog(
 			target.map { "How far \(store.selectedAgent?.name ?? "the agent") goes with \($0.name)" } ?? "Access",

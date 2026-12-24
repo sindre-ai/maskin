@@ -24,6 +24,29 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 			expect(overflow).toBe(false)
 		})
 
+		test('stops an agent, says who and when, and resumes it', async ({ page, account }) => {
+			await account.api.createAgentActor('Stopper', account.workspaceId)
+			await page.addInitScript(() => localStorage.setItem('ff:access-page', 'on'))
+			await page.goto(`/${account.workspaceId}/settings/access`)
+			await page.getByRole('tab', { name: 'Stopper' }).click()
+			await page.getByRole('button', { name: 'Stop Stopper' }).click()
+			await expect(page.getByText(/Stopper is stopped\. .* stopped it on/)).toBeVisible({
+				timeout: 15000,
+			})
+			// Still there after a reload: the Stop is stored, not only shown.
+			await page.reload()
+			await page.getByRole('tab', { name: /Stopper/ }).click()
+			await expect(page.getByText(/Stopper is stopped\./)).toBeVisible()
+			await page.getByRole('button', { name: 'Resume Stopper' }).click()
+			await expect(page.getByRole('button', { name: 'Stop Stopper' })).toBeVisible({
+				timeout: 15000,
+			})
+			const overflow = await page.evaluate(
+				() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+			)
+			expect(overflow).toBe(false)
+		})
+
 		test('shows nothing with the flag off', async ({ page, account }) => {
 			await page.addInitScript(() => localStorage.setItem('ff:access-page', 'off'))
 			await page.goto(`/${account.workspaceId}/settings/access`)

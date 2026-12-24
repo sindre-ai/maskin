@@ -90,6 +90,24 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'error.caps': 'Limits must be above zero, and the daily limit a whole number.',
 	readonly: 'Only a person who is an admin or owner can change this.',
 	'error.save': 'Could not save that. Nothing changed.',
+	'stop.all': 'Stop all agents',
+	'stop.agent': 'Stop {agent}',
+	'stop.tag': 'Stopped',
+	'stop.allTitle': 'All agents are stopped',
+	'stop.agentTitle': '{agent} is stopped',
+	'stop.allOn': 'All agents are stopped. {by} stopped them on {when}.',
+	'stop.agentOn': '{agent} is stopped. {by} stopped it on {when}.',
+	'stop.agentAlso': '{agent} was also stopped on its own. Resume all agents first.',
+	'stop.what':
+		'They cannot write, send, spend or delete until someone presses Resume. Reading still works.',
+	'stop.resumeRungs': 'Resume puts back the rungs it had before. Nothing was changed.',
+	'stop.resume': 'Resume {agent}',
+	'stop.resumeAll': 'Resume all agents',
+	'stop.confirmTitle': 'Resume all agents?',
+	'stop.confirmBody':
+		'Every agent goes back to the rungs it had before the Stop. Agents stopped on their own stay stopped.',
+	'stop.someone': 'Someone',
+	'stop.error': 'Could not do that. Nothing changed.',
 }
 
 const ACCESS_OF_RUNG: Partial<Record<Rung, 'none' | 'read' | 'draft' | 'read_write'>> = {
@@ -178,6 +196,17 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 		return { ok: true as const }
 	}
 
+	// A person presses Stop or Resume. The server answers with who and when on the next read.
+	const press = (action: 'stop' | 'resume') => async (agent: string | null) => {
+		try {
+			await api.mandates[action](workspaceId, agent)
+		} catch (err) {
+			return { ok: false as const, reason: err instanceof Error ? err.message : 'error' }
+		}
+		await queryClient.invalidateQueries({ queryKey: queryKeys.mandates.grantsPage(workspaceId) })
+		return { ok: true as const }
+	}
+
 	return (
 		<div
 			className={
@@ -189,6 +218,8 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 				strings={ACCESS_STRINGS}
 				onRungChange={save}
 				onOpenWhoMay={(thing) => setWhoMayThing(thing.id)}
+				onStop={press('stop')}
+				onResume={press('resume')}
 			/>
 			{whoMayThing && whoMay.data ? (
 				<div data-mandat="">

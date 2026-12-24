@@ -6,6 +6,9 @@ import Testing
 private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	var snapshot: AccessPageSnapshot
 	var failSet = false
+	var failStop = false
+	private(set) var stopped: [String?] = []
+	private(set) var resumed: [String?] = []
 	private(set) var saved: [(thing: String, agent: String, rung: AccessRung)] = []
 	var sheet = WhoMaySheetData(canEdit: true, agents: [], capabilities: [])
 	private(set) var savedRules: [WhoMayRuleDraft] = []
@@ -23,6 +26,17 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	}
 
 	func removeRule(id: String) async throws { removedRules.append(id) }
+
+	func stop(agent: String?) async throws {
+		if failStop { throw AccessPageError("Couldn't save that. Nothing changed.") }
+		stopped.append(agent)
+		snapshot.stops.append(AccessStop(agent: agent, by: "Sam", at: "2026-12-24T08:00:00.000Z"))
+	}
+
+	func resume(agent: String?) async throws {
+		resumed.append(agent)
+		snapshot.stops.removeAll { $0.agent == agent }
+	}
 
 	func setRung(thing: String, agent: String, rung: AccessRung) async throws {
 		if failSet { throw AccessPageError("Couldn't save that. Nothing changed.") }
@@ -171,5 +185,77 @@ struct AccessPageStoreTests {
 		#expect(!saved)
 		#expect(remote.savedRules.isEmpty)
 		#expect(store.whoMayError == "Couldn't save that. Nothing changed.")
+	}
+
+	@Test("a stop of one agent shows on that agent and can be resumed")
+	func stopsOneAgent() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		let alma = store.agents[0]
+		#expect(store.agentStop == nil)
+		await store.stop(agent: alma)
+		#expect(remote.stopped == ["a1"])
+		#expect(store.agentStop?.who == "Sam")
+		#expect(store.isStopped(alma))
+		#expect(!store.isStopped(store.agents[1]))
+		#expect(store.canResumeAgent)
+		await store.resume(agent: alma)
+		#expect(store.agentStop == nil)
+		#expect(!store.isStopped(alma))
+	}
+
+	@Test("while the workspace is stopped every agent shows stopped and none can be resumed alone")
+	func workspaceStop() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.stop(agent: store.agents[0])
+		await store.stop(agent: nil)
+		#expect(store.workspaceStop != nil)
+		#expect(store.agents.allSatisfy { store.isStopped($0) })
+		#expect(!store.canResumeAgent)
+		await store.resume(agent: nil)
+		#expect(store.workspaceStop == nil)
+		// The agent stopped on its own stays stopped.
+		#expect(store.agentStop != nil)
+		#expect(store.canResumeAgent)
+	}
+
+	@Test("a refused stop says so and changes nothing")
+	func stopRefused() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.failStop = true
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.stop(agent: store.agents[0])
+		#expect(store.actionError != nil)
+		#expect(store.agentStop == nil)
+	}
+
+	@Test("a caller who cannot edit cannot resume")
+	func readOnlyCannotResume() async {
+		var snapshot = sample()
+		snapshot.canEdit = false
+		snapshot.stops = [AccessStop(agent: "a1", by: nil, at: "2026-12-24T08:00:00Z")]
+		let store = AccessPageStore(remote: FakeAccessRemote(snapshot: snapshot))
+		await store.load()
+		#expect(store.agentStop?.who == "Someone")
+		#expect(!store.canResumeAgent)
+	}
+
+	@Test("a server that sends no stops list means nothing is stopped")
+	func decodesWithoutStops() throws {
+		let json = """
+			{"canEdit":true,"agents":[],"things":[],"grants":[],"floors":[]}
+			"""
+		let decoded = try JSONDecoder().decode(AccessPageSnapshot.self, from: Data(json.utf8))
+		#expect(decoded.stops.isEmpty)
+	}
+
+	@Test("a stop time with or without fractional seconds reads as a date")
+	func stopDate() {
+		#expect(AccessStop(agent: nil, by: nil, at: "2026-12-24T08:00:00.123Z").date != nil)
+		#expect(AccessStop(agent: nil, by: nil, at: "2026-12-24T08:00:00Z").date != nil)
 	}
 }
