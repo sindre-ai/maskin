@@ -32,6 +32,7 @@ import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { postComment } from '../lib/comments'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
+import { type WorkJudgeMode, readWorkJudgeMode } from './work-judge'
 
 export const WORK_BUDGET_HIT_EVENT = 'work_budget_hit'
 export const BUDGET_BLOCK_REASON = 'budget'
@@ -40,17 +41,6 @@ export const BUDGET_SOFT_TOKENS = 1_400_000
 export const BUDGET_HARD_TOKENS = 2_000_000
 /** A blocked item opens its next window by itself after this long. */
 export const BUDGET_RESET_AFTER_MS = 24 * 60 * 60_000
-
-// ── Switch ─────────────────────────────────────────────────────────────────
-
-export const WORK_JUDGE_MODES = ['off', 'shadow', 'enforce'] as const
-export type WorkJudgeMode = (typeof WORK_JUDGE_MODES)[number]
-
-/** `settings.work_judge`; absent or unknown reads as off. */
-export function readWorkJudgeMode(settings: unknown): WorkJudgeMode {
-	const raw = (settings as { work_judge?: unknown } | null | undefined)?.work_judge
-	return raw === 'shadow' || raw === 'enforce' ? raw : 'off'
-}
 
 // ── Pure decisions ─────────────────────────────────────────────────────────
 

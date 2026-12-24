@@ -4,7 +4,6 @@ import {
 	BUDGET_SOFT_TOKENS,
 	budgetClaimKey,
 	budgetSeverity,
-	readWorkJudgeMode,
 } from '../../services/work-budget'
 
 describe('budgetSeverity', () => {
@@ -22,19 +21,6 @@ describe('budgetSeverity', () => {
 
 	it('never trips on the number of attempts alone', () => {
 		expect(budgetSeverity({ attempts: 100_000, tokens: 0 })).toBe('none')
-	})
-})
-
-describe('readWorkJudgeMode', () => {
-	it('reads off when the key is absent or unknown', () => {
-		expect(readWorkJudgeMode(undefined)).toBe('off')
-		expect(readWorkJudgeMode({})).toBe('off')
-		expect(readWorkJudgeMode({ work_judge: 'loud' })).toBe('off')
-	})
-
-	it('reads shadow and enforce', () => {
-		expect(readWorkJudgeMode({ work_judge: 'shadow' })).toBe('shadow')
-		expect(readWorkJudgeMode({ work_judge: 'enforce' })).toBe('enforce')
 	})
 })
 

@@ -73,7 +73,7 @@ When an attempt ends, one independent verdict is written on it: **done**, **cont
 
 ### The switch
 
-`workspaces.settings.work_judge` is one of `off` (default, also when absent), `shadow` or `enforce`. It needs `work_items_mode` on, because the verdict lives on the work item. In `shadow` the verdict is written and nothing acts on it. `enforce` is accepted and stored and behaves like `shadow` until the continue and retry tasks land. Only a human workspace admin or owner can change it, through `PATCH /api/workspaces/:id`.
+`workspaces.settings.work_judge` is one of `off` (default, also when absent), `shadow` or `enforce`. It needs `work_items_mode` on, because the verdict lives on the work item. In `shadow` the verdict is written and nothing acts on it. `enforce` behaves like `shadow` for the verdict until the continue and retry tasks land; the only thing it acts on today is the budget line below. Only a human workspace admin or owner can change it, through `PATCH /api/workspaces/:id`.
 
 ### What is judged
 

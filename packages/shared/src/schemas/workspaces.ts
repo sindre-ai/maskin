@@ -289,9 +289,9 @@ export const workspaceSettingsSchema = z.object({
 	// owner (PATCH /api/workspaces/:id).
 	work_items_mode: z.enum(['off', 'shadow', 'enforce']).optional(),
 	// Work judge (bet Judge and budget per attempt): off or absent judges nothing, shadow writes a
-	// verdict on every attempt that ends and acts on none, enforce is stored but behaves like shadow
-	// until the continue and retry tasks land. Needs work_items_mode on. Read by
-	// services/work-judge.ts. Changed only by a human admin or owner (PATCH /api/workspaces/:id).
+	// verdict on every attempt that ends and acts on none, enforce acts only on the budget
+	// line (services/work-budget.ts) until the continue and retry tasks land. Needs work_items_mode on.
+	// Read by services/work-judge.ts. Changed only by a human admin or owner (PATCH /api/workspaces/:id).
 	work_judge: z.enum(['off', 'shadow', 'enforce']).optional(),
 	// Voice v1 (bet 16bd0042). Absent means transcripts persist; only an explicit
 	// `persist_transcripts: false` opts the workspace out (no transcript rows,
