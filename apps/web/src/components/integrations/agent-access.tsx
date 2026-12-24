@@ -1,4 +1,5 @@
 import { ActionGroupRows } from '@/components/integrations/action-group-rows'
+import { MovedToAccess } from '@/components/mandates/moved-to-access'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import {
@@ -10,6 +11,7 @@ import {
 } from '@/components/ui/select'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useRemoveAgentGrant,
 	useRemoveChatGrant,
@@ -146,18 +148,27 @@ export function summarizeKeyAccess(
  * `kind="key"` is the same panel for a saved Keychain credential, whose only levels are
  * Full access and No access. It starts at No access for every agent.
  */
-export function AgentAccess({
-	integration,
-	workspaceId,
-	kind = 'integration',
-	defaultOpen = false,
-}: {
+export function AgentAccess(props: AgentAccessProps) {
+	// The one access page replaces this panel; the flag decides which one a person sees.
+	const onePage = useFeatureFlag('access-page')
+	if (onePage) return <MovedToAccess />
+	return <AgentAccessPanel {...props} />
+}
+
+interface AgentAccessProps {
 	integration: IntegrationResponse
 	workspaceId: string
 	kind?: 'integration' | 'key'
 	/** Start with the panel open, e.g. when a link names this integration. */
 	defaultOpen?: boolean
-}) {
+}
+
+function AgentAccessPanel({
+	integration,
+	workspaceId,
+	kind = 'integration',
+	defaultOpen = false,
+}: AgentAccessProps) {
 	const isKey = kind === 'key'
 	const [open, setOpen] = useState(defaultOpen)
 	const panelRef = useRef<HTMLDivElement>(null)
