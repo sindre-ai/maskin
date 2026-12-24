@@ -97,15 +97,15 @@ function looseKey(value: string): string {
  * exact listed spelling. Returns the same object when nothing changes. A value that matches no
  * listed value, or more than one, is left as sent, so the enum check still refuses it.
  */
-export function normalizeLooseEnums(input: {
+export function normalizeLooseEnums<M extends Record<string, unknown>>(input: {
 	type: string
 	settings: Record<string, unknown> | null | undefined
-	metadata: Record<string, unknown> | undefined
-}): Record<string, unknown> | undefined {
+	metadata: M | undefined
+}): M | undefined {
 	const { type, metadata } = input
 	const fields = LOOSE_ENUM_FIELDS[type]
 	if (!metadata || !fields) return metadata
-	let result = metadata
+	let result: Record<string, unknown> = metadata
 	for (const def of effectiveFieldDefinitions(input.settings, type)) {
 		if (!fields.includes(def.name) || def.type !== 'enum' || !def.values?.length) continue
 		const value = metadata[def.name]
@@ -115,7 +115,7 @@ export function normalizeLooseEnums(input: {
 		if (result === metadata) result = { ...metadata }
 		result[def.name] = matches[0]
 	}
-	return result
+	return result as M
 }
 
 function isEmpty(value: unknown): boolean {

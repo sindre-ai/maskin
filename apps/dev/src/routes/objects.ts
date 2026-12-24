@@ -812,7 +812,7 @@ app.openapi(createObjectRoute, async (c) => {
 		body.metadata = normalizeLooseEnums({
 			type: body.type,
 			settings: settings as Record<string, unknown>,
-			metadata: body.metadata as Record<string, unknown>,
+			metadata: body.metadata,
 		})
 	}
 	const ruleViolations = checkTypeRules({
@@ -2432,7 +2432,7 @@ app.openapi(updateObjectRoute, async (c) => {
 			body.metadata = normalizeLooseEnums({
 				type: existing.type,
 				settings: updateWorkspace.settings as Record<string, unknown>,
-				metadata: body.metadata as Record<string, unknown>,
+				metadata: body.metadata,
 			})
 		}
 		const ruleViolations = checkTypeRules({
