@@ -77,6 +77,7 @@ const EXACT: Record<string, FeatureArea> = {
 	auto_action_released: 'for_you',
 	auto_action_cancelled: 'for_you',
 	command_palette_opened: 'search',
+	object_search_run: 'search',
 	live_call_started: 'voice',
 	workspace_member_invited: 'settings',
 	workspace_member_joined: 'settings',
