@@ -206,7 +206,7 @@ describe('the gateway asks the rules for a write', () => {
 	})
 
 	it('does not hold a person chatting, who has no session to link a card task to', async () => {
-		const out = await callTool(appFor({}, null), 'stripe_api_write')
+		const out = await callTool(appFor({}, null, 'human'), 'stripe_api_write')
 		expect(out.result.isError).toBeUndefined()
 		expect(loadMandateRows).not.toHaveBeenCalled()
 		expect(holdOutsideFlow).not.toHaveBeenCalled()
