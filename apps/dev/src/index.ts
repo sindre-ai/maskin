@@ -84,6 +84,7 @@ import { LiveActivityFanout } from './services/live-activity-push'
 import { LoopVersionPusher } from './services/loop-version-pusher'
 import { MeetTranscriptReconciler } from './services/meet-transcript-reconciler'
 import { MeetWatchRenewer } from './services/meet-watch-renewer'
+import { MetaTokenExpiryCheck } from './services/meta-token-expiry'
 import { MicrosoftSyncScheduler } from './services/microsoft-sync-scheduler'
 import { NextStepSweep } from './services/next-step-sweep'
 import { NotificationPushFanout } from './services/notification-push'
@@ -399,6 +400,9 @@ logger.info('Voice tool call log cleaner started')
 const oauthSweeper = new OAuthSweeper(db)
 oauthSweeper.start()
 logger.info('OAuth sweeper started')
+const metaTokenExpiryCheck = new MetaTokenExpiryCheck(db)
+metaTokenExpiryCheck.start()
+logger.info('Meta token expiry check started')
 
 // §7.6 — session-retry scheduler. Ticks every 30s, reads sessions_retry_at_idx
 // for due retry_at rows and fires startSession({retryOf, attemptNumber:N+1,
@@ -766,6 +770,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	purgeIdempotencyJob.stop()
 	youtubeActionsSweepJob.stop()
 	oauthSweeper.stop()
+	metaTokenExpiryCheck.stop()
 	keychainUndoSweeperJob.stop()
 	heldSendSweeperJob.stop()
 	fileUploadReaperJob.stop()

@@ -83,6 +83,7 @@ import { config as lookerConfig } from './providers/looker/config'
 import { config as mailchimpConfig } from './providers/mailchimp/config'
 import { config as makeConfig } from './providers/make/config'
 import { config as mercuryConfig } from './providers/mercury/config'
+import { config as metaConfig } from './providers/meta/config'
 import {
 	config as microsoftConfig,
 	parseTokenResponse as microsoftParseTokenResponse,
@@ -540,6 +541,13 @@ providers.set('custom-mcp', {
 
 providers.set('skjald', {
 	config: skjaldConfig,
+})
+
+// meta — connects from a form (routes/integrations-meta.ts), mounted before the generic routes.
+// The tokens are pasted system user tokens that do not renew: expiry is checked daily instead
+// (services/meta-token-expiry.ts). The generic connect must not run for it.
+providers.set('meta', {
+	config: metaConfig,
 })
 
 providers.set('ubersuggest', {

@@ -37,6 +37,9 @@ export interface ToolAnnotationsLike {
 
 /** Read tools per provider. Everything registered by a provider but not listed here is a write. */
 const READ_TOOLS: Record<string, ReadonlySet<string>> = {
+	// Meta: every read tool by exact name. Tools that publish, reply, hide, delete or change who has
+	// access are writes, and a name not listed here is a write.
+	meta: new Set(['meta_connection_status']),
 	slack: new Set([
 		'slack_list_channels',
 		'slack_list_users',
@@ -219,6 +222,10 @@ const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
 		'reply',
 		'send_connection_request',
 	]),
+	// Meta: tools are added here by exact name with each tool module (publish and reply tools, and
+	// the access-change tools, which refuse on their own whatever the level, see
+	// providers/meta/access-change.ts). Every other Meta write stays full.
+	meta: new Set<string>(),
 	// Resend and Numina, by exact name (tool-levels-resend-numina.ts).
 	...RESEND_NUMINA_DRAFT_TOOLS,
 	// A purchase voucher draft, a receipt in the archive, and a group voucher with book false (the

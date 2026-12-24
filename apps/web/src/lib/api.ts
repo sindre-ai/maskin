@@ -1164,12 +1164,21 @@ export const api = {
 				site_url?: string
 				username?: string
 				application_password?: string
+				// Meta connects from the app id, app secret and two system user tokens (checked, then stored).
+				app_id?: string
+				app_secret?: string
+				system_token?: string
+				admin_token?: string
 			},
 		) =>
 			request<{
 				install_url?: string
 				webhook_url?: string
 				integration_id?: string
+				// Meta: the callback address already in webhook_url, the verify token to paste next to it,
+				// and when each token lapses.
+				verify_token?: string
+				tokens?: { kind: 'system' | 'admin'; expires_at: string | null; days_left: number | null }[]
 				// Populated by Resend's two-call handshake (Task 2) — the domain-status
 				// records the customer must add to their DNS plus the initial pending
 				// verification state.

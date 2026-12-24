@@ -26,6 +26,7 @@ export const HOSTED_GATED_PROVIDERS: ReadonlySet<string> = new Set([
 	'google-meet',
 	'google-search-console',
 	'linkedin-unipile',
+	'meta',
 	'microsoft',
 	'slack',
 	'wordpress-self-hosted',
