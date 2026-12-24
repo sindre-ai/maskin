@@ -29,3 +29,35 @@ export async function trackCardAnsweredByDefault(p: {
 		})
 	}
 }
+
+/**
+ * An agent tried to post a card that repeats one of its own that ran out unanswered in the last 7
+ * days, and the server refused it (see lib/ask-repost.ts). Counts only: ids and numbers, never the
+ * title, the card text or a name.
+ *
+ * Best-effort: a capture failure never blocks the refusal.
+ */
+export async function trackAskReposted(p: {
+	workspaceId: string
+	agentId: string
+	lapsedCardId: number
+	/** Whole days since the lapsed card's end date. */
+	daysSinceLapse: number
+	/** How alike the two titles are, as a whole percent. */
+	similarityPercent: number
+}): Promise<void> {
+	try {
+		await capturePosthogEvent('ask_reposted', p.agentId, {
+			workspace_id: p.workspaceId,
+			agent_id: p.agentId,
+			lapsed_card_id: String(p.lapsedCardId),
+			days_since_lapse: p.daysSinceLapse,
+			similarity_percent: p.similarityPercent,
+		})
+	} catch (err) {
+		logger.warn('Failed to emit ask_reposted', {
+			lapsedCardId: p.lapsedCardId,
+			error: String(err),
+		})
+	}
+}

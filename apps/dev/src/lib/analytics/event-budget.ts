@@ -18,6 +18,8 @@ const TIER1_EXACT = new Set([
 	'workspace_usage_snapshot',
 	'chat_session_started',
 	'question_answered',
+	// Success measure of the bet Fewer asks that learn from answers: one refusal a day is the signal.
+	'ask_reposted',
 	'chat_session_seeded',
 	'chat_session_rotated',
 	'integration_connect_started',
