@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useExistingViews } from '@/hooks/use-existing-views'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
@@ -51,9 +52,10 @@ import { ObjectDetailBarActions, ObjectDetailIdentity } from './object-detail-he
 import { DeleteConfirmDialog } from './object-document'
 import { ObjectPropertiesSidebar } from './object-properties-sidebar'
 import { Origin, OriginPanel } from './origin'
+import { PossibleDuplicateBanner } from './possible-duplicate-banner'
 import { PropertiesSidebarProvider, SIDEBAR_WIDTH } from './properties-sidebar-provider'
 import { RelatedTab } from './related-tab'
-import { countDistinctRelated, resolveRelatedRows } from './related-tab-utils'
+import { countDistinctRelated, pendingDuplicateRows, resolveRelatedRows } from './related-tab-utils'
 import { TimelineTab } from './timeline-tab'
 
 const TAB_TRIGGER_CLASS =
@@ -232,6 +234,14 @@ export function ObjectDetailShell({
 	const relatedCount = useMemo(
 		() => countDistinctRelated(resolveRelatedRows(graph, allObjects, object.id)),
 		[graph, allObjects, object.id],
+	)
+
+	// Possible duplicates: duplicates links still carrying the pending flag, shown as a line under
+	// the meta row with Confirm and Remove. Read once here, behind the flag.
+	const confirmDuplicateFlag = useFeatureFlag('confirm-duplicate')
+	const pendingDuplicates = useMemo(
+		() => (confirmDuplicateFlag ? pendingDuplicateRows(graph, allObjects, object.id) : []),
+		[confirmDuplicateFlag, graph, allObjects, object.id],
 	)
 
 	const activityCount = graph?.events?.length ?? 0
@@ -656,6 +666,12 @@ export function ObjectDetailShell({
 								/>
 							</div>
 						)}
+
+						<PossibleDuplicateBanner
+							workspaceId={workspaceId}
+							objectId={object.id}
+							rows={pendingDuplicates}
+						/>
 
 						<NextStepBlock step={object.next_step} workspaceId={workspaceId} />
 
