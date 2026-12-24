@@ -9,7 +9,7 @@
 -- New, empty table, written one row at a time in the background: not on the hot-tables list
 -- (see MIGRATIONS.md), so plain DDL is fine and there is nothing to backfill here. The catch-up
 -- run (apps/dev/src/scripts/embed-objects.ts) fills it. Row-level security is on because 0111
--- ran before this table existed. The vector size (768) is fixed by the embedding model.
+-- ran before this table existed. The vector size (1024) is fixed by the embedding model.
 -- Down: drizzle/down/0205_object_embeddings_down.sql.
 DO $$
 BEGIN
@@ -18,7 +18,7 @@ BEGIN
 		CREATE TABLE IF NOT EXISTS "object_embeddings" (
 			"object_id" uuid PRIMARY KEY REFERENCES "objects"("id") ON DELETE CASCADE,
 			"workspace_id" uuid NOT NULL REFERENCES "workspaces"("id") ON DELETE CASCADE,
-			"embedding" vector(768) NOT NULL,
+			"embedding" vector(1024) NOT NULL,
 			"model" text NOT NULL,
 			"text_hash" text NOT NULL,
 			"updated_at" timestamp with time zone NOT NULL DEFAULT now()

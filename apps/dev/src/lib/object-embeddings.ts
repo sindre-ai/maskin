@@ -18,12 +18,12 @@ import { logger } from './logger'
  */
 
 /**
- * PROVISIONAL. The model is picked on the CTO's 10-item dev set, which did not exist when this was
- * written. Every candidate but all-MiniLM-L6-v2 (384) and pplx-embed-v1-0.6b (unknown) is 768
- * numbers, which is what OBJECT_EMBEDDING_DIMENSIONS and migration 0205 fix. A model with another
- * size needs a new migration before it can be used.
+ * Picked on the CTO's 10-item dev set (24 Dec 2026, 595 validated pages as the pool): pplx-embed
+ * got 10 of 10 in the top 5 and 4 of 4 Danish, gte-base 5 and 1. It returns 1024 numbers, which is
+ * what OBJECT_EMBEDDING_DIMENSIONS and migration 0205 fix. A model with another size needs a new
+ * migration before it can be used.
  */
-export const EMBEDDING_MODEL = 'thenlper/gte-base'
+export const EMBEDDING_MODEL = 'perplexity/pplx-embed-v1-0.6b'
 
 /** Title plus this many characters of the body (about 500 tokens). */
 export const EMBEDDING_BODY_CHARS = 2000

@@ -23,7 +23,7 @@ const ON = {
 	MASKIN_FALLBACK_ZDR: 'true',
 } as NodeJS.ProcessEnv
 
-const vec = () => Array.from({ length: 768 }, () => 0.1)
+const vec = () => Array.from({ length: 1024 }, () => 0.1)
 
 /** A fake database: execute() answers by the SQL it is given, select() returns one object row. */
 function fakeDb(opts: {
@@ -111,7 +111,7 @@ describe('embedText', () => {
 			env: ON,
 			fetchImpl: fetchImpl as unknown as typeof fetch,
 		})
-		expect(out?.vector).toHaveLength(768)
+		expect(out?.vector).toHaveLength(1024)
 		expect(out?.costUsd).toBe(0.001)
 		const body = JSON.parse(
 			(fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string,
@@ -145,7 +145,7 @@ describe('refreshObjectEmbedding', () => {
 	it('re-makes it when the text changed', async () => {
 		const { db, writes } = fakeDb({
 			object,
-			stored: { text_hash: 'old', model: 'thenlper/gte-base' },
+			stored: { text_hash: 'old', model: 'perplexity/pplx-embed-v1-0.6b' },
 		})
 		expect(await refreshObjectEmbedding(db, 'o1', { env: ON, embed })).toBe('updated')
 		expect(writes).toHaveLength(1)
@@ -154,7 +154,7 @@ describe('refreshObjectEmbedding', () => {
 		const hash = hashEmbeddingText(buildEmbeddingText(object.title, object.content))
 		const { db, writes } = fakeDb({
 			object,
-			stored: { text_hash: hash, model: 'thenlper/gte-base' },
+			stored: { text_hash: hash, model: 'perplexity/pplx-embed-v1-0.6b' },
 		})
 		expect(await refreshObjectEmbedding(db, 'o1', { env: ON, embed })).toBe('unchanged')
 		expect(embed).not.toHaveBeenCalled()
@@ -199,7 +199,7 @@ describe('runEmbeddingCatchUp', () => {
 		const current = {
 			...rows(1)[0],
 			text_hash: hashEmbeddingText(buildEmbeddingText('Item 0', 'body')),
-			model: 'thenlper/gte-base',
+			model: 'perplexity/pplx-embed-v1-0.6b',
 		}
 		const { db, writes } = fakeDb({ catchUpRows: [current, ...rows(3).slice(1)] })
 		const embed = vi.fn(async () => ({ vector: vec(), tokens: 5, costUsd: 0.1 }))

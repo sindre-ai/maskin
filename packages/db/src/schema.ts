@@ -4410,7 +4410,7 @@ export const checkEvalCases = pgTable(
  * does not exist: never query it without the on/off check in lib/object-embeddings.ts.
  * The vector size is fixed by the embedding model; changing the model means a full re-copy.
  */
-export const OBJECT_EMBEDDING_DIMENSIONS = 768
+export const OBJECT_EMBEDDING_DIMENSIONS = 1024
 
 export const objectEmbeddings = pgTable('object_embeddings', {
 	objectId: uuid('object_id')
