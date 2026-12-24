@@ -4,7 +4,7 @@ import MaskinUI
 import SwiftUI
 
 /// The account on the big screen: profile and workspace card, the Workspace rows (Agents,
-/// Marketplace, Artefacts) and You rows (Settings, Autonomy), then Log out. Each row opens a list
+/// Marketplace, Artefacts) and You row (Settings), then Log out. Each row opens a list
 /// screen with the same row pattern. Switching workspace resets the app to For you.
 struct TVProfile: View {
 	let environment: AppEnvironment
@@ -121,14 +121,13 @@ struct TVListRow: View {
 }
 
 /// A Profile row's list screen. Agents, Marketplace and Artefacts are listed only (open or change
-/// them on iPhone or iPad); Settings and Autonomy rows are On/Off toggles.
+/// them on iPhone or iPad); the Settings row is an On/Off toggle.
 private struct TVProfileList: View {
 	let environment: AppEnvironment
 	let row: TVProfileRow
 	@State private var agents: AgentsStore?
 	@State private var marketplace: MarketplaceStore?
 	@State private var files: FilesListStore?
-	@State private var autonomy: AutonomyStore?
 	@AppStorage(TVNarrator.narrateKey) private var narrate = true
 
 	var body: some View {
@@ -174,18 +173,6 @@ private struct TVProfileList: View {
 				TVListRow(title: "Narrate briefings", meta: "Read each slide aloud", trailing: .toggle(narrate))
 			}
 			.buttonStyle(TVFocusStyle(scale: 1.03, cornerRadius: 28))
-		case .autonomy:
-			if let autonomy {
-				ForEach(AutonomyLevel.allCases) { level in
-					Button { autonomy.select(level) } label: {
-						TVListRow(title: level.title, meta: level.summary, trailing: .toggle(autonomy.level == level))
-					}
-					.buttonStyle(TVFocusStyle(scale: 1.03, cornerRadius: 28))
-				}
-				if let line = autonomy.changeLine {
-					Text(line).font(.system(size: 26)).foregroundStyle(MaskinColor.ink4)
-				}
-			}
 		}
 	}
 
@@ -211,10 +198,6 @@ private struct TVProfileList: View {
 			let store = FilesListStore(remote: APIFilesRemote(client: environment.client, credentials: credentials))
 			files = store
 			await store.load()
-		case .autonomy:
-			autonomy = AutonomyStore(
-				workspaceID: workspaceID, actorID: environment.auth.session?.actorId ?? "",
-				storage: UserDefaultsAutonomyStorage())
 		case .settings:
 			break
 		}
