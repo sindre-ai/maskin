@@ -14,6 +14,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDisconnectGrant, useOauthGrants } from '@/hooks/use-oauth'
 import { trackEvent } from '@/lib/analytics'
+import { uiLocale } from '@/lib/ui-language'
 import { MCP_OAUTH_CLAUDE_CLIENT_ID, type OauthGrantRow } from '@maskin/shared'
 import { ChevronDown, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
@@ -48,7 +49,7 @@ export function useClaudeConnected() {
 }
 
 function formatConnectedDate(iso: string): string {
-	return new Date(iso).toLocaleDateString(undefined, {
+	return new Date(iso).toLocaleDateString(uiLocale(), {
 		day: 'numeric',
 		month: 'short',
 		year: 'numeric',

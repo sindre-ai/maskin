@@ -1,4 +1,5 @@
 import type { ObjectResponse, RelationshipResponse } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 
 /** The flow an item belongs to: the source of its first `in_loop` edge. */
 export function findFlowId(
@@ -22,7 +23,7 @@ export function readDue(object: Pick<ObjectResponse, 'metadata'>): string | unde
 		if (typeof value !== 'string' || value.trim() === '') continue
 		const parsed = Date.parse(value)
 		if (!Number.isFinite(parsed)) return value.trim()
-		return new Date(parsed).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+		return new Date(parsed).toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 	}
 	return undefined
 }

@@ -6,6 +6,7 @@
  */
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { uiLocale } from '@/lib/ui-language'
 import { formatCallClock } from '@/lib/voice-receipts'
 import type { VoiceTranscriptEntry } from '@/lib/voice-transcript'
 import type { RefObject } from 'react'
@@ -54,7 +55,7 @@ export function VoiceTranscriptView({
 		agentName ? `Call with ${agentName}` : 'Call',
 		durationSeconds ? formatCallLength(durationSeconds) : null,
 		when && !Number.isNaN(when.getTime())
-			? when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+			? when.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 			: null,
 	]
 		.filter(Boolean)

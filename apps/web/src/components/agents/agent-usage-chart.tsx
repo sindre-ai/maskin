@@ -8,6 +8,7 @@ import { pickBucket, useSessionUsage } from '@/hooks/use-session-usage'
 import type { ActorResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { costPercentOfPlan, formatPlanPercent } from '@/lib/plan-usage'
+import { uiLocale } from '@/lib/ui-language'
 import { useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
@@ -38,14 +39,14 @@ function presetRange(preset: Exclude<Preset, 'custom'>, agentCreatedAt?: string)
 	return { from, to }
 }
 
-const fullNumber = new Intl.NumberFormat('en-US')
-const compactCurrency = new Intl.NumberFormat('en-US', {
+const fullNumber = new Intl.NumberFormat(uiLocale('en-US'))
+const compactCurrency = new Intl.NumberFormat(uiLocale('en-US'), {
 	style: 'currency',
 	currency: 'USD',
 	notation: 'compact',
 	maximumFractionDigits: 1,
 })
-const currency = new Intl.NumberFormat('en-US', {
+const currency = new Intl.NumberFormat(uiLocale('en-US'), {
 	style: 'currency',
 	currency: 'USD',
 	minimumFractionDigits: 2,
@@ -55,9 +56,9 @@ const currency = new Intl.NumberFormat('en-US', {
 function formatBucketLabel(iso: string, bucket: 'hour' | 'day' | 'week'): string {
 	const d = new Date(iso)
 	if (bucket === 'hour') {
-		return d.toLocaleTimeString([], { hour: 'numeric' })
+		return d.toLocaleTimeString(uiLocale(), { hour: 'numeric' })
 	}
-	return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+	return d.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 }
 
 export function AgentUsageChart({

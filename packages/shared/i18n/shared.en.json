@@ -20,7 +20,7 @@
 	"language.choice.danish": "Danish",
 	"language.choice.device": "Device",
 	"language.choice.english": "English",
-	"language.description": "Pick the language of the app. Device follows your {{deviceKind}} language.",
+	"language.description": "Pick the language of the app. Device follows your {{deviceKind}} language. Dates, times and numbers follow it too.",
 	"language.label": "Language",
 	"objectType.bet": "Bet",
 	"objectType.insight": "Insight",

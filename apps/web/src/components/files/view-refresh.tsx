@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { trackViewRefreshed } from '@/lib/analytics'
 import { cn } from '@/lib/cn'
+import { uiLocale } from '@/lib/ui-language'
 import {
 	type ListAnswer,
 	type ListRow,
@@ -120,7 +121,7 @@ function formatAge(ms: number): string {
 }
 
 function formatClock(epochMs: number): string {
-	return new Date(epochMs).toLocaleString(undefined, {
+	return new Date(epochMs).toLocaleString(uiLocale(), {
 		day: 'numeric',
 		month: 'short',
 		hour: '2-digit',

@@ -17,6 +17,7 @@ import { CopyButton } from '@/components/ui/copy-button'
 import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { NO_PICTURE_MESSAGE, lacksPicture, overLimitMessage } from '@/lib/post-limit'
+import { uiLocale } from '@/lib/ui-language'
 import type { ObjectPreview } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Check, X } from 'lucide-react'
@@ -123,7 +124,7 @@ function clock(at: string | null | undefined): string | null {
 	if (!at) return null
 	const date = new Date(at)
 	if (Number.isNaN(date.getTime())) return null
-	return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+	return date.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' })
 }
 
 /**

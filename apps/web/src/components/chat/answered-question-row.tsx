@@ -5,6 +5,7 @@ import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
 import { splitQuestionText } from '@/lib/question-text-split'
+import { uiLocale } from '@/lib/ui-language'
 import { Check, X } from 'lucide-react'
 import { useId, useState } from 'react'
 
@@ -15,13 +16,13 @@ export function answeredTime(iso: string | null, now: Date = new Date()): string
 	if (!iso) return null
 	const date = new Date(iso)
 	if (Number.isNaN(date.getTime())) return null
-	const clock = date.toLocaleTimeString(undefined, {
+	const clock = date.toLocaleTimeString(uiLocale(), {
 		hour: '2-digit',
 		minute: '2-digit',
 		hour12: false,
 	})
 	if (date.toDateString() === now.toDateString()) return clock
-	const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+	const day = date.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' })
 	return `${day}, ${clock}`
 }
 

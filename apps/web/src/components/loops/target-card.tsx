@@ -1,6 +1,7 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { cn } from '@/lib/cn'
 import { formatFigure } from '@/lib/format-number'
+import { uiLocale } from '@/lib/ui-language'
 import type { ActorListItem, LoopSummary } from '@maskin/shared'
 
 /**
@@ -108,7 +109,7 @@ export function targetReadDate(
 	if (!target.manual || !target.readAt) return null
 	const read = new Date(target.readAt)
 	if (Number.isNaN(read.getTime())) return null
-	const day = read.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+	const day = read.toLocaleDateString(uiLocale('en-GB'), { day: 'numeric', month: 'short' })
 	return {
 		text: `Read ${day}`,
 		stale: now.getTime() - read.getTime() > STALE_READ_DAYS * 24 * 60 * 60 * 1000,

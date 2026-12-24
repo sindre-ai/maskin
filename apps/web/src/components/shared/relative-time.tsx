@@ -1,4 +1,5 @@
 import { startOfDay } from '@/lib/conversation-groups'
+import { uiLocale } from '@/lib/ui-language'
 import { useEffect, useState } from 'react'
 
 // Compact form — the mockup's list rows carry a 30px right-aligned age column
@@ -15,7 +16,7 @@ export function formatCompact(date: Date, dayLimit: number): string {
 	if (minutes < 60) return `${minutes}m`
 	if (hours < 24) return `${hours}h`
 	if (days < dayLimit) return `${days}d`
-	return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+	return date.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' })
 }
 
 // Clock form — a chat surface is read as a timeline, so v2 stamps both the
@@ -25,7 +26,7 @@ export function formatCompact(date: Date, dayLimit: number): string {
 // the weekday (and beyond a week, the date) carries the same job.
 function formatClock(date: Date): string {
 	const now = new Date()
-	const time = date.toLocaleTimeString(undefined, {
+	const time = date.toLocaleTimeString(uiLocale(), {
 		hour: '2-digit',
 		minute: '2-digit',
 		hour12: false,
@@ -33,9 +34,9 @@ function formatClock(date: Date): string {
 	const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
 	if (days <= 0) return time
 	if (days <= 6) {
-		return `${date.toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase()} ${time}`
+		return `${date.toLocaleDateString(uiLocale(), { weekday: 'short' }).toUpperCase()} ${time}`
 	}
-	return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase()
+	return date.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' }).toUpperCase()
 }
 
 export function formatRelative(date: Date): string {
@@ -51,7 +52,7 @@ export function formatRelative(date: Date): string {
 	if (minutes < 60) return `${minutes}m ago`
 	if (hours < 24) return `${hours}h ago`
 	if (days < 30) return `${days}d ago`
-	return date.toLocaleDateString()
+	return date.toLocaleDateString(uiLocale())
 }
 
 export function RelativeTime({
@@ -83,7 +84,7 @@ export function RelativeTime({
 	if (!date) return null
 
 	return (
-		<time className={className} dateTime={date} title={new Date(date).toLocaleString()}>
+		<time className={className} dateTime={date} title={new Date(date).toLocaleString(uiLocale())}>
 			{format === 'clock'
 				? formatClock(new Date(date))
 				: format === 'compact'

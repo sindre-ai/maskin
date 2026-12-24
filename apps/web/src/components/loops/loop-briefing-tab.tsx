@@ -7,10 +7,11 @@ import {
 	SelectValue,
 } from '@/components/ui/select'
 import type { FileListItem } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 import { useState } from 'react'
 
 function briefingLabel(file: FileListItem): string {
-	const date = new Date(file.createdAt).toLocaleDateString(undefined, {
+	const date = new Date(file.createdAt).toLocaleDateString(uiLocale(), {
 		day: 'numeric',
 		month: 'short',
 		year: 'numeric',

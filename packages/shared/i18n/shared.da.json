@@ -20,7 +20,7 @@
 	"language.choice.danish": "Dansk",
 	"language.choice.device": "Enhed",
 	"language.choice.english": "Engelsk",
-	"language.description": "Vælg appens sprog. Enhed følger sproget på din {{deviceKind}}.",
+	"language.description": "Vælg appens sprog. Enhed følger sproget på din {{deviceKind}}. Datoer, tidspunkter og tal følger det også.",
 	"language.label": "Sprog",
 	"objectType.bet": "Bet",
 	"objectType.insight": "Indsigt",

@@ -1,5 +1,6 @@
 import { DeleteAccountDialog } from '@/components/profile/delete-account-dialog'
 import { DeleteWorkspaceDialog } from '@/components/settings/delete-workspace-dialog'
+import { LanguageSelect } from '@/components/settings/language-select'
 import { SettingsLinkRow } from '@/components/settings/settings-link-row'
 import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
@@ -29,6 +30,7 @@ import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { createFileRoute } from '@tanstack/react-router'
 import { ChevronRight, Monitor, Moon, Sun } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/')({
@@ -84,6 +86,7 @@ function GeneralPage() {
 			</SettingsSection>
 
 			<DefaultWorkspaceSection />
+			{getStoredActor()?.type === 'human' && <LanguageSection />}
 			{getStoredActor()?.type === 'human' && <TimezoneSection />}
 			<ThemePicker />
 			<PrivacySection />
@@ -212,6 +215,22 @@ function DangerSection({ canDeleteWorkspace }: { canDeleteWorkspace: boolean }) 
 				<ChevronRight size={18} aria-hidden className="text-muted-foreground" />
 			</button>
 			{accountOpen && <DeleteAccountDialog open={accountOpen} onOpenChange={setAccountOpen} />}
+		</SettingsSection>
+	)
+}
+
+function LanguageSection() {
+	const { t } = useTranslation()
+	return (
+		<SettingsSection title={t('settings.language.title')}>
+			<SettingsRow
+				title={t('shared:language.label')}
+				description={t('shared:language.description', {
+					deviceKind: t('settings.language.deviceKind'),
+				})}
+			>
+				<LanguageSelect />
+			</SettingsRow>
 		</SettingsSection>
 	)
 }

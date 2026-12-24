@@ -130,6 +130,7 @@ export interface TriggerFormPayload {
 
 // --- Constants ---
 
+import { uiLocale } from '@/lib/ui-language'
 import { getAllWebModules } from '@maskin/module-sdk'
 
 const DEFAULT_ENTITY_TYPE = 'insight'
@@ -1549,7 +1550,7 @@ export function TriggerForm({
 						{scheduleFailed
 							? 'Schedule not registered'
 							: inBackoff
-								? `In backoff until ${new Date(backoffUntil as string).toLocaleString(undefined, {
+								? `In backoff until ${new Date(backoffUntil as string).toLocaleString(uiLocale(), {
 										month: 'short',
 										day: 'numeric',
 										hour: '2-digit',

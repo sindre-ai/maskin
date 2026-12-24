@@ -7,6 +7,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useUpdateObject } from '@/hooks/use-objects'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import type { ObjectResponse, WorkspaceWithRole } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { SafeJsonValue, SafeMetadata } from '@maskin/shared'
 import { Calendar, CheckSquare, Hash, List, Type, X } from 'lucide-react'
@@ -594,7 +595,7 @@ function formatDisplay(value: unknown, type: string): string {
 	if (type === 'boolean') return value ? 'Yes' : 'No'
 	if (type === 'date' && typeof value === 'string') {
 		try {
-			return new Date(value).toLocaleDateString()
+			return new Date(value).toLocaleDateString(uiLocale())
 		} catch {
 			return String(value)
 		}

@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import type { FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { downloadFile } from '@/lib/file-utils'
+import { uiLocale } from '@/lib/ui-language'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import {
 	ChevronLeft,
@@ -66,7 +67,7 @@ function senderLine(image?: ViewerImage): string | null {
 	const at = image.sentAt ? new Date(image.sentAt) : null
 	const when =
 		at && !Number.isNaN(at.getTime())
-			? at.toLocaleString(undefined, {
+			? at.toLocaleString(uiLocale(), {
 					...(at.toDateString() === new Date().toDateString()
 						? {}
 						: { day: 'numeric', month: 'short' }),

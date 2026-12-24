@@ -1,3 +1,4 @@
+import { uiLocale } from '@/lib/ui-language'
 // The sidebar's "What's new" card. Entries live in the repo (no backend); a person's
 // dismissals live in this browser only. Add a new entry at the top of WHATS_NEW_ENTRIES.
 //
@@ -73,5 +74,9 @@ export function writeDismissedWhatsNew(ids: string[]): void {
 export function formatWhatsNewDate(date: string): string {
 	const d = new Date(`${date}T00:00:00Z`)
 	if (Number.isNaN(d.getTime())) return date
-	return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+	return d.toLocaleDateString(uiLocale('en-GB'), {
+		day: 'numeric',
+		month: 'short',
+		timeZone: 'UTC',
+	})
 }

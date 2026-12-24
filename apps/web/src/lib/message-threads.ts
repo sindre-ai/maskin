@@ -1,4 +1,5 @@
 import type { MessageResponse, ReplyThreadParticipant, ReplyThreadSummary } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 
 /**
  * Whether a message belongs in the main timeline. The server returns replies
@@ -114,5 +115,5 @@ export function clockLabel(iso: string | null | undefined): string | null {
 	if (!iso) return null
 	const date = new Date(iso)
 	if (Number.isNaN(date.getTime())) return null
-	return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+	return date.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', hour12: false })
 }

@@ -1,11 +1,12 @@
 import { StatusPill } from '@/components/integrations/drive/status-pill'
 import type { ToolServerHealth } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 
 /** The time a session reported the failure, in the reader's locale. */
 export function formatToolServerFailureTime(at: string): string {
 	const date = new Date(at)
 	if (Number.isNaN(date.getTime())) return at
-	return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+	return date.toLocaleString(uiLocale(), { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 /** The reason and when, in one line for a tooltip or a note. */

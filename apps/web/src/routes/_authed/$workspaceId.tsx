@@ -14,6 +14,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useDefaultChatAgent } from '@/hooks/use-actors'
 import { useCreateConversation } from '@/hooks/use-conversations'
 import { useFeatureFlag } from '@/hooks/use-feature-flag'
+import { useLanguageSync } from '@/hooks/use-language-sync'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { usePersistedSidebarOpen } from '@/hooks/use-persisted-sidebar-open'
@@ -48,6 +49,8 @@ function WorkspaceLayout() {
 	const { data: workspaces, isPending, isFetching, error, refetch } = useWorkspaces()
 	// One Cmd/Ctrl+F listener for every page that owns a search field.
 	usePageSearchShortcutListener()
+	// The language saved on the person (set on the phone, say) wins over this browser's last choice.
+	useLanguageSync()
 
 	// Connect SSE for real-time updates
 	const sseStatus = useSSE(workspaceId)

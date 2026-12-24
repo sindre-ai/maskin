@@ -1,11 +1,12 @@
 import { startOfDay } from '@/lib/conversation-groups'
+import { uiLocale } from '@/lib/ui-language'
 
 function formatDayLabel(date: Date): string {
 	const now = new Date()
 	const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
 	if (diffDays === 0) return 'Today'
 	if (diffDays === 1) return 'Yesterday'
-	return date.toLocaleDateString(undefined, {
+	return date.toLocaleDateString(uiLocale(), {
 		month: 'long',
 		day: 'numeric',
 		...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),

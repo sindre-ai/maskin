@@ -1,5 +1,6 @@
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { useServerReachability } from '@/hooks/use-server-reachability'
+import { uiLocale } from '@/lib/ui-language'
 import { CloudOff, WifiOff } from 'lucide-react'
 
 // Same wording as the iOS banner ("Can't reach Maskin. Showing what we had at
@@ -7,7 +8,10 @@ import { CloudOff, WifiOff } from 'lucide-react'
 // offline queue to promise.
 function serverMessage(lastOkAt: number | null): string {
 	if (lastOkAt === null) return 'Can’t reach Maskin. Trying again…'
-	const time = new Date(lastOkAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+	const time = new Date(lastOkAt).toLocaleTimeString(uiLocale(), {
+		hour: 'numeric',
+		minute: '2-digit',
+	})
 	return `Can’t reach Maskin. Showing what we had at ${time}.`
 }
 

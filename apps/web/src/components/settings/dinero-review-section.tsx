@@ -27,6 +27,7 @@ import {
 } from '@/hooks/use-dinero-review'
 import type { DineroFilingHandoff, DineroReviewItem, DineroReviewLog } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useState } from 'react'
 import { DineroVatReportSection, money, vatCodeLabel } from './dinero-vat-report'
@@ -149,8 +150,8 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 			{closed && log.approval && (
 				<output className="block rounded-xl border border-border bg-card p-3 text-xs text-foreground">
 					The books for {log.from} to {log.to} were approved on{' '}
-					{new Date(log.approval.approved_at).toLocaleString()}. The period is closed: nothing can
-					be reversed here and the flow cannot change it.
+					{new Date(log.approval.approved_at).toLocaleString(uiLocale())}. The period is closed:
+					nothing can be reversed here and the flow cannot change it.
 				</output>
 			)}
 			{closed && (
@@ -207,7 +208,7 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 									data-testid={`dinero-item-${item.event_id}`}
 								>
 									<TableCell className="text-xs text-muted-foreground">
-										{item.at ? new Date(item.at).toLocaleString() : ''}
+										{item.at ? new Date(item.at).toLocaleString(uiLocale()) : ''}
 									</TableCell>
 									<TableCell className="text-xs font-medium text-foreground">
 										{actionLabel(item)}

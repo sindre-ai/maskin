@@ -17,6 +17,7 @@ import {
 	utmSourceProps,
 	withSharedProperties,
 } from '@/lib/posthog'
+import { setLanguageChoice } from '@/lib/ui-language'
 import posthog from 'posthog-js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -479,8 +480,23 @@ describe('withSharedProperties', () => {
 				paying: false,
 				surface: 'web',
 				site_area: 'landing',
+				ui_language: 'en',
 			},
 		})
+	})
+
+	it('adds the language the interface shows to every event, and keeps one the caller set', () => {
+		setLanguageChoice('da')
+		try {
+			expect(withSharedProperties({ event: 'x', properties: {} })?.properties).toMatchObject({
+				ui_language: 'da',
+			})
+			expect(
+				withSharedProperties({ event: 'x', properties: { ui_language: 'en' } })?.properties,
+			).toMatchObject({ ui_language: 'en' })
+		} finally {
+			setLanguageChoice(null)
+		}
 	})
 
 	it('tags the area from the path posthog-js stamped on the event', () => {

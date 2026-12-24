@@ -7,6 +7,7 @@ import { pickBucket, useSessionUsage } from '@/hooks/use-session-usage'
 import type { ActorResponse, SessionUsageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { costPercentOfPlan, formatPlanPercent } from '@/lib/plan-usage'
+import { uiLocale } from '@/lib/ui-language'
 import { useMemo, useState } from 'react'
 
 type Preset = '24h' | '7d' | '30d' | '90d' | 'all'
@@ -39,11 +40,11 @@ const PERCENT_CHART_LABEL_BY_PRESET: Record<Preset, string> = {
 /** Trailing-30-day window the budget reads, independent of the selected period. */
 const BUDGET_WINDOW_DAYS = 30
 
-const compact = new Intl.NumberFormat('en-US', {
+const compact = new Intl.NumberFormat(uiLocale('en-US'), {
 	notation: 'compact',
 	maximumFractionDigits: 1,
 })
-const full = new Intl.NumberFormat('en-US')
+const full = new Intl.NumberFormat(uiLocale('en-US'))
 
 function presetRange(preset: Preset, createdAt?: string | null): { from: Date; to: Date } {
 	const to = new Date()
@@ -85,9 +86,9 @@ function formatDelta(
 
 function formatPeriodStart(from: Date, bucket: 'hour' | 'day' | 'week'): string {
 	if (bucket === 'hour') {
-		return `since ${from.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+		return `since ${from.toLocaleTimeString(uiLocale(), { hour: 'numeric', minute: '2-digit' })}`
 	}
-	return `since ${from.toLocaleDateString([], { month: 'short', day: 'numeric' })}`
+	return `since ${from.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })}`
 }
 
 function formatAverage(count: number, buckets: number, unit: string): string {
@@ -173,14 +174,14 @@ export function AgentUsageBlock({
 		if (percentOn) {
 			return buckets.map((b) => ({
 				value: b.total_cost_usd,
-				label: `${new Date(b.bucket).toLocaleDateString()}: ${formatPlanPercent(
+				label: `${new Date(b.bucket).toLocaleDateString(uiLocale())}: ${formatPlanPercent(
 					costPercentOfPlan(b.total_cost_usd, capCents),
 				)} of plan`,
 			}))
 		}
 		return buckets.map((b) => ({
 			value: b.input_tokens + b.output_tokens + b.cache_tokens,
-			label: `${new Date(b.bucket).toLocaleDateString()}: ${full.format(
+			label: `${new Date(b.bucket).toLocaleDateString(uiLocale())}: ${full.format(
 				b.input_tokens + b.output_tokens + b.cache_tokens,
 			)} tokens`,
 		}))
@@ -190,7 +191,7 @@ export function AgentUsageBlock({
 		const buckets = currentQuery.data?.buckets ?? []
 		return buckets.map((b) => ({
 			value: b.session_count,
-			label: `${new Date(b.bucket).toLocaleDateString()}: ${b.session_count} sessions`,
+			label: `${new Date(b.bucket).toLocaleDateString(uiLocale())}: ${b.session_count} sessions`,
 		}))
 	}, [currentQuery.data])
 
