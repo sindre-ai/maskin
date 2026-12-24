@@ -193,6 +193,15 @@ export const FLAGS = {
 	 * once the toggle is on for everyone.
 	 */
 	EU_ONLY_MODEL_ROUTE: 'eu-only-model-route',
+	/**
+	 * Gates the possible-duplicate notice on the item page (bet [Warn about duplicates when creating](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/3a3da1cc-783b-4329-85bb-7db5730ce31f)):
+	 * a line under the title with the other item and Confirm and Remove buttons. Actor-scoped,
+	 * frontend only: the item page reads it once, in the shell. Off means the page looks as it does
+	 * today. The endpoint behind it (POST /api/relationships/:id/confirm) is additive and does
+	 * nothing until a duplicates link carries the pending flag. Retire once the notice is on for
+	 * everyone.
+	 */
+	CONFIRM_DUPLICATE: 'confirm-duplicate',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

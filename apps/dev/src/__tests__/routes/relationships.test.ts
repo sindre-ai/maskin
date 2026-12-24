@@ -376,6 +376,123 @@ describe('Relationships Routes', () => {
 		})
 	})
 
+	describe('POST /api/relationships/:id/confirm', () => {
+		it('clears the pending flag on a duplicates link', async () => {
+			const sourceObj = buildObject()
+			const rel = buildRelationship({
+				sourceId: sourceObj.id,
+				type: 'duplicates',
+				metadata: { pending: true },
+			})
+			const { app, mockResults, calls } = createTestApp(relationshipsRoutes, '/api/relationships')
+			mockResults.selectQueue = [[rel], [sourceObj], [buildWorkspaceMember()]]
+			mockResults.update = [{ ...rel, metadata: null }]
+			mockResults.insert = [{}] // event
+
+			const res = await app.request(
+				jsonRequest('POST', `/api/relationships/${rel.id}/confirm`, undefined, {
+					'X-Workspace-Id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body.type).toBe('duplicates')
+			expect(body.metadata).toBeNull()
+			expect(calls.updates?.[0]).toMatchObject({ metadata: null })
+		})
+
+		it('keeps other metadata keys when clearing the flag', async () => {
+			const sourceObj = buildObject()
+			const rel = buildRelationship({
+				sourceId: sourceObj.id,
+				type: 'duplicates',
+				metadata: { pending: true, note: 'same post' },
+			})
+			const { app, mockResults, calls } = createTestApp(relationshipsRoutes, '/api/relationships')
+			mockResults.selectQueue = [[rel], [sourceObj], [buildWorkspaceMember()]]
+			mockResults.update = [{ ...rel, metadata: { note: 'same post' } }]
+			mockResults.insert = [{}]
+
+			const res = await app.request(
+				jsonRequest('POST', `/api/relationships/${rel.id}/confirm`, undefined, {
+					'X-Workspace-Id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			expect(calls.updates?.[0]).toMatchObject({ metadata: { note: 'same post' } })
+		})
+
+		it('returns an already confirmed link without writing', async () => {
+			const sourceObj = buildObject()
+			const rel = buildRelationship({ sourceId: sourceObj.id, type: 'duplicates', metadata: null })
+			const { app, mockResults, calls } = createTestApp(relationshipsRoutes, '/api/relationships')
+			mockResults.selectQueue = [[rel], [sourceObj], [buildWorkspaceMember()]]
+
+			const res = await app.request(
+				jsonRequest('POST', `/api/relationships/${rel.id}/confirm`, undefined, {
+					'X-Workspace-Id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			expect(calls.updates ?? []).toHaveLength(0)
+		})
+
+		it('answers 404 for a closed link', async () => {
+			const sourceObj = buildObject()
+			const rel = buildRelationship({
+				sourceId: sourceObj.id,
+				type: 'duplicates',
+				metadata: { pending: true },
+				endedAt: new Date(),
+			})
+			const { app, mockResults, calls } = createTestApp(relationshipsRoutes, '/api/relationships')
+			mockResults.selectQueue = [[rel], [sourceObj], [buildWorkspaceMember()]]
+
+			const res = await app.request(
+				jsonRequest('POST', `/api/relationships/${rel.id}/confirm`, undefined, {
+					'X-Workspace-Id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(404)
+			expect(calls.updates ?? []).toHaveLength(0)
+		})
+
+		it('refuses a link that is not a duplicates link', async () => {
+			const sourceObj = buildObject()
+			const rel = buildRelationship({ sourceId: sourceObj.id, type: 'informs' })
+			const { app, mockResults } = createTestApp(relationshipsRoutes, '/api/relationships')
+			mockResults.selectQueue = [[rel], [sourceObj], [buildWorkspaceMember()]]
+
+			const res = await app.request(
+				jsonRequest('POST', `/api/relationships/${rel.id}/confirm`, undefined, {
+					'X-Workspace-Id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(400)
+		})
+
+		it('returns 404 when the link does not exist', async () => {
+			const { app, mockResults } = createTestApp(relationshipsRoutes, '/api/relationships')
+			mockResults.selectQueue = [[]]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/relationships/00000000-0000-0000-0000-0000000000aa/confirm',
+					undefined,
+					{ 'X-Workspace-Id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(404)
+		})
+	})
+
 	describe('DELETE /api/relationships/:id', () => {
 		it('returns 200 when deleted', async () => {
 			const sourceObj = buildObject()

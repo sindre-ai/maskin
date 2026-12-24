@@ -62,7 +62,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // read was taken; the test passes at this number when run on the merged head.
 // Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
-const TOOL_LIST_BUDGET = 224_600
+// Raised 23 Dec 2026 for similar_items wording and possible_duplicate_of on create_objects:
+// 224,759 characters measured by CI on the PR branch, so the budget is 225,000.
+const TOOL_LIST_BUDGET = 225_000
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,
