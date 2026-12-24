@@ -36,6 +36,24 @@ const REQUIRED_TO_VALIDATE: Record<string, { status: string; fields: string[] }>
 	knowledge: { status: 'validated', fields: ['summary'] },
 }
 
+/**
+ * Enum fields whose list is for the screen only: a write is never refused for the value. Knowledge
+ * confidence is free text in practice ("medium: bank and Stripe read live"), because the way of
+ * working asks for a reason beside the level.
+ */
+const UNCHECKED_ENUM_FIELDS: Record<string, string[]> = {
+	knowledge: ['confidence'],
+}
+
+/**
+ * Enum fields matched ignoring case, hyphens, underscores and spaces. A match is saved with the
+ * listed spelling ("how-we-sell" is saved as "How we sell"). A value that matches nothing is
+ * refused as for any enum.
+ */
+const LOOSE_ENUM_FIELDS: Record<string, string[]> = {
+	knowledge: ['category'],
+}
+
 /** Core types the product ships besides the ones modules provide. Everything else is custom. */
 const CORE_TYPES = ['insight', 'bet', 'task', 'loop']
 
@@ -78,6 +96,36 @@ export function effectiveFieldDefinitions(
 ): FieldDefinition[] {
 	const rules = settings?.type_rules as TypeRules | undefined
 	return resolveFields(type, (t) => ownFieldDefinitions(settings, t), rules).all
+}
+
+function looseKey(value: string): string {
+	return value.toLowerCase().replace(/[\s_-]+/g, '')
+}
+
+/**
+ * The write's metadata with each loosely matched enum value (knowledge category) swapped for the
+ * exact listed spelling. Returns the same object when nothing changes. A value that matches no
+ * listed value, or more than one, is left as sent, so the enum check still refuses it.
+ */
+export function normalizeLooseEnums<M extends Record<string, unknown>>(input: {
+	type: string
+	settings: Record<string, unknown> | null | undefined
+	metadata: M | undefined
+}): M | undefined {
+	const { type, metadata } = input
+	const fields = LOOSE_ENUM_FIELDS[type]
+	if (!metadata || !fields) return metadata
+	let result: Record<string, unknown> = metadata
+	for (const def of effectiveFieldDefinitions(input.settings, type)) {
+		if (!fields.includes(def.name) || def.type !== 'enum' || !def.values?.length) continue
+		const value = metadata[def.name]
+		if (typeof value !== 'string' || def.values.includes(value)) continue
+		const matches = def.values.filter((v) => looseKey(v) === looseKey(value))
+		if (matches.length !== 1) continue
+		if (result === metadata) result = { ...metadata }
+		result[def.name] = matches[0]
+	}
+	return result as M
 }
 
 function isEmpty(value: unknown): boolean {
@@ -156,6 +204,8 @@ export function checkTypeRules(input: {
 			})
 			continue
 		}
+
+		if (UNCHECKED_ENUM_FIELDS[type]?.includes(def.name)) continue
 
 		if (def.type === 'enum' && def.values?.length && !isEmpty(value)) {
 			if (typeof value === 'object') continue

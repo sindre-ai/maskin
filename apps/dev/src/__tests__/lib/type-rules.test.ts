@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	checkTypeRules,
 	effectiveFieldDefinitions,
+	normalizeLooseEnums,
 	typeKeyForEvent,
 	typeRuleRefusal,
 	typeRuleWarnings,
@@ -291,6 +292,92 @@ describe('checkTypeRules: enum values', () => {
 			mode: 'create',
 		})
 		expect(v.map((x) => x.rule)).toEqual(['enum_value'])
+	})
+})
+
+describe('checkTypeRules: knowledge confidence and category', () => {
+	const base = { type: 'knowledge', settings: withKnowledge, mode: 'create' as const }
+
+	it('saves a confidence with a reason after the level', () => {
+		expect(
+			checkTypeRules({
+				...base,
+				metadata: { summary: 'ok', confidence: 'medium: bank and Stripe read live' },
+			}),
+		).toEqual([])
+		expect(
+			checkTypeRules({ ...base, metadata: { summary: 'ok', confidence: 'whatever' } }),
+		).toEqual([])
+	})
+
+	it('still refuses a doc type outside the list', () => {
+		const v = checkTypeRules({ ...base, metadata: { summary: 'ok', doc_type: 'essay' } })
+		expect(v.map((x) => `${x.rule}:${x.field}`)).toEqual(['enum_value:doc_type'])
+	})
+
+	it('refuses a category that matches nothing and names the allowed values', () => {
+		const metadata = normalizeLooseEnums({
+			type: 'knowledge',
+			settings: withKnowledge,
+			metadata: { summary: 'ok', category: 'Workspace' },
+		})
+		expect(metadata?.category).toBe('Workspace')
+		const v = checkTypeRules({ ...base, metadata })
+		expect(v.map((x) => `${x.rule}:${x.field}`)).toEqual(['enum_value:category'])
+		expect(v[0].allowed).toContain('Product')
+		expect(v[0].allowed).toContain('How we sell')
+	})
+})
+
+describe('normalizeLooseEnums', () => {
+	const run = (category: unknown, type = 'knowledge') =>
+		normalizeLooseEnums({ type, settings: withKnowledge, metadata: { category } })?.category
+
+	it.each([
+		['product', 'Product'],
+		['PRODUCT', 'Product'],
+		['how-we-activate', 'How we activate'],
+		['how_we_market', 'How we market'],
+		['How We Sell', 'How we sell'],
+		['current-work', 'Current work'],
+		['ways_of_working', 'Ways of working'],
+	])('saves %s as %s', (sent, listed) => {
+		expect(run(sent)).toBe(listed)
+	})
+
+	it('leaves a value that matches nothing, a non-string and an exact value as sent', () => {
+		expect(run('Workspace')).toBe('Workspace')
+		expect(run(4)).toBe(4)
+		expect(run('Product')).toBe('Product')
+	})
+
+	it('returns the same object when nothing changes and keeps the other fields', () => {
+		const metadata = { summary: 'ok', category: 'Product' }
+		expect(normalizeLooseEnums({ type: 'knowledge', settings: withKnowledge, metadata })).toBe(
+			metadata,
+		)
+		const changed = normalizeLooseEnums({
+			type: 'knowledge',
+			settings: withKnowledge,
+			metadata: { summary: 'ok', category: 'product' },
+		})
+		expect(changed).toEqual({ summary: 'ok', category: 'Product' })
+	})
+
+	it('does not touch other types or other enum fields', () => {
+		expect(run('product', 'content')).toBe('product')
+		const content = normalizeLooseEnums({
+			type: 'content',
+			settings: contentSettings,
+			metadata: { content_type: 'ARTICLE' },
+		})
+		expect(content?.content_type).toBe('ARTICLE')
+	})
+
+	it('passes undefined metadata through', () => {
+		expect(
+			normalizeLooseEnums({ type: 'knowledge', settings: withKnowledge, metadata: undefined }),
+		).toBeUndefined()
 	})
 })
 
