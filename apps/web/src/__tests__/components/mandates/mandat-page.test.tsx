@@ -103,6 +103,12 @@ describe('MandatPage', () => {
 			render(<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...h} />)
 			fireEvent.click(screen.getByRole('button', { name: 'Stop Alma' }))
 			await waitFor(() => expect(h.onStop).toHaveBeenCalledWith('a1'))
+			// One press at a time: the buttons are off until the first call has settled.
+			await waitFor(() =>
+				expect(
+					(screen.getByRole('button', { name: 'Stop all agents' }) as HTMLButtonElement).disabled,
+				).toBe(false),
+			)
 			fireEvent.click(screen.getByRole('button', { name: 'Stop all agents' }))
 			await waitFor(() => expect(h.onStop).toHaveBeenCalledWith(null))
 		})
