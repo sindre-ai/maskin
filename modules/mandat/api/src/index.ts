@@ -20,4 +20,5 @@ export {
 	rungOfLevel,
 	viewGrants,
 } from './grants'
+export { RUNG_ABOVE_TEXT, buildGrantsLine } from './grants-line'
 export { loadCapabilityGrants } from './store'

@@ -8,6 +8,8 @@ enum SettingsRoute: Hashable, Identifiable {
 	case profile, notifications, permissions, workspace, skills, objectTypes, deleteAccount, deleteWorkspace
 	case members, integrations, files, keys, triggers, billing
 	case deviceSignIn, appLock, workspaces, advanced, nativeSurfaces
+	/// The one access page, listed while the access-page flag is on.
+	case access
 	/// `maskin://connect?code=`: Sign in a device with the code already typed.
 	case deviceCode(String)
 }

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
+import { rungOfAccess } from '@mandat/api'
 import type { Database, Transaction } from '@maskin/db'
 import {
+	type AgentGrantAccess,
 	type GroupLevels,
 	agentChatGrants,
 	agentGrants,
@@ -10,6 +12,7 @@ import {
 } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { trackIntegrationOwnerSet } from '../lib/analytics/integration-events'
+import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { accessCovers, levelForClient, levelNotAllowed } from '../lib/integrations/access-level'
@@ -471,6 +474,7 @@ app.openapi(putGrantRoute, (async (c) => {
 
 	let provider = ''
 	let savedGroups: GroupLevels | null = null
+	let previousAccess: AgentGrantAccess | null = null
 	const outcome = await db.transaction(async (tx) => {
 		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
 		if (!target.ok) return target.reason
@@ -528,12 +532,23 @@ app.openapi(putGrantRoute, (async (c) => {
 				group_levels_after: savedGroups,
 			},
 		})
+		previousAccess = previous
 		return 'saved' as const
 	})
 
 	if (outcome !== 'saved') {
 		const f = failure(outcome)
 		return c.json(f.error, f.status)
+	}
+	// One rung change, counts and ids only: no names, no text. Not sent when nothing moved.
+	if (previousAccess !== access) {
+		void capturePosthogEvent('grant_changed', callerId, {
+			workspace_id: workspaceId,
+			agent_id: actorId,
+			capability: `tool:${provider}`,
+			old_rung: previousAccess ? rungOfAccess(previousAccess) : null,
+			new_rung: rungOfAccess(access),
+		})
 	}
 	return c.json({ actorId, access, groupLevels: shownGroupLevels(provider, savedGroups) }, 200)
 }) as RouteHandler<typeof putGrantRoute, Env>)

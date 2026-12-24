@@ -1,0 +1,161 @@
+import {
+	type Grant,
+	type GrantRow,
+	loadCapabilityGrants,
+	rungOfAccess,
+	viewGrants,
+} from '@mandat/api'
+import type { Database } from '@maskin/db'
+import { FLOOR_IDS, FLOOR_LABELS } from '@maskin/shared'
+import { levelNotAllowed } from '../integrations/access-level'
+import { providerLabel } from '../integrations/access-preamble'
+import type { ActorIntegrationAccess } from '../integrations/agent-access'
+import { listAgentAccess } from '../integrations/agent-access'
+import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
+import { loadAgentsOfWorkspace } from './agents-of-workspace'
+import { loadMandateRows } from './rows'
+import { toolRowKind } from './tool-call'
+
+/**
+ * Everything the one access page shows, read once. The shape is the Mandat page's snapshot
+ * (modules/mandat/ui): agents, the things an agent may use, one grant per agent and thing, the
+ * floors. Reads only.
+ *
+ * Every rung comes from the same lookup the gate uses (viewGrants): the agent's own grant when the
+ * grants table holds one for the thing, else today's access level read as a rung. Nothing is
+ * invented. A workspace whose grants table is empty (nothing has moved yet) shows today's answers.
+ *
+ * A thing is one connected integration. A direct tool call can only be Off, Read, Ask or Do today:
+ * Check then do and Do and tell need a saved draft to wait on, and a tool call has none, so those
+ * two rungs are not offered on a tool (the design's rule for the migration is the same).
+ */
+
+export type PageRung = 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+
+const PAGE_RUNG = {
+	off: 'off',
+	read: 'read',
+	ask: 'ask',
+	check_then_do: 'check',
+	do_and_tell: 'tell',
+	do: 'do',
+} as const
+
+export interface PageThing {
+	/** The integration id. It is also what a rung change writes to. */
+	id: string
+	/** The capability key the grants table and the gate use for this thing's tools. */
+	capability: string
+	name: string
+	provider: string
+	/** The rungs a person may pick here. */
+	only: PageRung[]
+	/** True when the integration holds levels for single action groups, which this page does not edit. */
+	hasGroupLevels: boolean
+}
+
+export interface PageGrant {
+	agent: string
+	thing: string
+	rung: PageRung
+	/** Where the rung is stored today: the grants table, or the access level still waiting to move. */
+	store: 'grants' | 'level'
+	/** Rows that narrow this grant (a cap, an audience, who started the run), as the gate reads them. */
+	narrowedBy: number
+}
+
+export interface GrantsPage {
+	v: 1
+	canEdit: boolean
+	agents: Array<{ id: string; name: string }>
+	things: PageThing[]
+	grants: PageGrant[]
+	floors: Array<{ id: string; name: string }>
+}
+
+function nameOf(row: ActorIntegrationAccess): string {
+	const base = row.displayName ?? providerLabel(row.provider)
+	return row.accountLabel ? `${base} (${row.accountLabel})` : base
+}
+
+function onlyFor(row: ActorIntegrationAccess): PageRung[] {
+	const rungs: PageRung[] = ['off', 'read', 'ask', 'do']
+	return rungs.filter((r) => {
+		const access =
+			r === 'off' ? 'none' : r === 'read' ? 'read' : r === 'ask' ? 'draft' : 'read_write'
+		if (access === 'none') return true
+		return (
+			levelNotAllowed(
+				{ provider: row.provider, providerMode: row.providerMode, gated: row.gated },
+				access,
+			) === null
+		)
+	})
+}
+
+/** The pure part: the page from what the host loaded. No database, no clock. */
+export function composeGrantsPage(input: {
+	canEdit: boolean
+	agents: Array<{ id: string; name: string }>
+	accessByAgent: Map<string, ActorIntegrationAccess[]>
+	grants: readonly Grant[]
+	rows: readonly GrantRow[]
+}): GrantsPage {
+	const things = new Map<string, PageThing>()
+	for (const agent of input.agents) {
+		for (const row of input.accessByAgent.get(agent.id) ?? []) {
+			if (things.has(row.integrationId)) continue
+			things.set(row.integrationId, {
+				id: row.integrationId,
+				capability: toolRowKind(row.provider),
+				name: nameOf(row),
+				provider: row.provider,
+				only: onlyFor(row),
+				hasGroupLevels: Object.keys(row.groups ?? {}).length > 0,
+			})
+		}
+	}
+	const grants: PageGrant[] = []
+	for (const agent of input.agents) {
+		for (const row of input.accessByAgent.get(agent.id) ?? []) {
+			const thing = things.get(row.integrationId)
+			if (!thing) continue
+			const view = viewGrants(agent.id, thing.capability, input.grants, input.rows)
+			const own = view.own ?? rungOfAccess(row.access)
+			grants.push({
+				agent: agent.id,
+				thing: thing.id,
+				rung: PAGE_RUNG[own],
+				store: view.own ? 'grants' : 'level',
+				narrowedBy: view.rows.filter(
+					(r) => r.kind === thing.capability && (r.agentId === null || r.agentId === agent.id),
+				).length,
+			})
+		}
+	}
+	return {
+		v: 1,
+		canEdit: input.canEdit,
+		agents: input.agents,
+		things: [...things.values()].sort((a, b) => a.name.localeCompare(b.name)),
+		grants,
+		floors: FLOOR_IDS.map((id) => ({ id, name: FLOOR_LABELS[id] })),
+	}
+}
+
+export async function buildGrantsPage(
+	db: Database,
+	workspaceId: string,
+	actorId: string,
+): Promise<GrantsPage> {
+	const [agents, rows, grants, canEdit] = await Promise.all([
+		loadAgentsOfWorkspace(db, workspaceId),
+		loadMandateRows(db, workspaceId),
+		loadCapabilityGrants(db, workspaceId),
+		isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId),
+	])
+	const lists = await Promise.all(agents.map((a) => listAgentAccess(db, workspaceId, a.id)))
+	const accessByAgent = new Map<string, ActorIntegrationAccess[]>()
+	for (const [i, agent] of agents.entries()) accessByAgent.set(agent.id, lists[i] ?? [])
+	return composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows })
+}

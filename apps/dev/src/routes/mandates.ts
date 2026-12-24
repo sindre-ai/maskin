@@ -2,6 +2,7 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { MANDATE_AUDIENCES, MANDATE_INITIATORS, MANDATE_TIERS } from '@maskin/shared'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { buildGrantsPage } from '../lib/mandates/grants-page'
 import { buildMandatesOverview } from '../lib/mandates/overview'
 import { previewRowEdit } from '../lib/mandates/replay'
 import { MandateWriteRefused, removeMandateRow, setMandateRow } from '../lib/mandates/rows'
@@ -57,6 +58,26 @@ app.get('/overview', async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
 	return c.json(await buildMandatesOverview(db, workspaceId, actorId))
+})
+
+/**
+ * GET /api/mandates/grants-page
+ *
+ * Everything the one access page shows: the agents, the connected things an agent may use, one
+ * grant (a rung) per agent and thing, and the floors. Each rung is read the way the gate reads it.
+ * Reads only. Any member may read it; canEdit says whether this caller may change a rung.
+ */
+app.get('/grants-page', async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const actorId = c.get('actorId')
+	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	return c.json(await buildGrantsPage(db, workspaceId, actorId))
 })
 
 const setRowRoute = createRoute({

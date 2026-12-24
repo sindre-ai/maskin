@@ -232,6 +232,7 @@ export const queryKeys = {
 			['gate-records', workspaceId, 'replay', eventId] as const,
 	},
 	mandates: {
+		grantsPage: (workspaceId: string) => ['mandates', workspaceId, 'grants-page'] as const,
 		overview: (workspaceId: string) => ['mandates', workspaceId, 'overview'] as const,
 		preview: (workspaceId: string, body: unknown) =>
 			['mandates', workspaceId, 'preview', body] as const,
