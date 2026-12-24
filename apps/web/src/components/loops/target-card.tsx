@@ -84,12 +84,12 @@ export interface TargetCardProps {
 
 /**
  * The line an agent or person wrote as the source, e.g. "Week of 23 Nov: 2 of 26 kept", so a
- * reader can see when the number was read. Keys like `metric:` and `event:` are not for people
+ * reader can see when the number was read. Keys like `metric:`, `event:` and `query:` are not for people
  * and show nothing.
  */
 export function targetBasis(target: LoopTarget): string | null {
 	const text = target.source.trim()
-	if (!text || /^(metric|event):/i.test(text)) return null
+	if (!text || /^(metric|event|query):/i.test(text)) return null
 	return text
 }
 

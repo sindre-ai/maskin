@@ -10,6 +10,9 @@ export const LOOP_TARGET_SOURCE_MAX = 500
  * - **`metric:<namespace>.<key>`** — a reference into the workspace's metric
  *   registry, resolved on read by whoever populates `actual` server-side.
  * - **`event:<slug>`** — a reference to a named event stream, same treatment.
+ * - **`query:<json>`** — a count read live through the data query, the same engine the custom
+ *   views use. The JSON is a query spec without its scope (always the flow), e.g.
+ *   `query:{"type":"contact","filters":{"status":"qualified"}}`.
  * - **anything else** — a human line the operator wrote (e.g. "Week of 23 Nov:
  *   2 of 26 commitment-days kept"). The card renders it; nothing on the server
  *   tries to resolve it.
