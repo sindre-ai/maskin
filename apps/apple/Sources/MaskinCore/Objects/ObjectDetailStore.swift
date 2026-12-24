@@ -39,6 +39,8 @@ public struct TimelineItem: Identifiable, Sendable, Equatable {
 	public var taskIds: [String] = []
 	/// The decision the comment asks for, when it carries one.
 	public var decision: CommentDecision?
+	/// The server's record of how a decision card ended or was answered (`data.answer`).
+	public var cardAnswer: CardAnswerRecord?
 	/// The author changed the words after posting (`data.editedAt` on the stored event).
 	public var isEdited = false
 
@@ -240,8 +242,13 @@ public final class ObjectDetailStore {
 	public var ownerName: String? { directory.name(for: object?.driverId) }
 
 	public func authorName(for item: TimelineItem) -> String {
-		if let id = item.actorId, id == currentActorId { return "You" }
-		return directory.name(for: item.actorId) ?? "Someone"
+		actorName(item.actorId) ?? "Someone"
+	}
+
+	/// "You" for the signed-in person, else the actor's name; nil when unknown.
+	public func actorName(_ id: String?) -> String? {
+		if let id, id == currentActorId { return "You" }
+		return directory.name(for: id)
 	}
 
 	public func isAgent(_ item: TimelineItem) -> Bool { directory.actor(for: item.actorId)?.isAgent ?? false }
@@ -530,6 +537,7 @@ public final class ObjectDetailStore {
 			item.parentEventId = Self.parentEventId(in: event.data)
 			item.taskIds = CommentTasks.ids(in: event.data)
 			item.decision = CommentDecision.parse(event.data?["decision"])
+			item.cardAnswer = CardAnswerRecord.parse(event.data?["answer"])
 			item.isEdited = event.data?["editedAt"]?.stringValue != nil
 			return item
 		}
