@@ -73,6 +73,7 @@ import {
 } from '../lib/analytics/knowledge-events'
 import { trackObjectCreated } from '../lib/analytics/object-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
+import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytics/type-rule-events'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
@@ -81,6 +82,7 @@ import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { getLiveGoAhead } from '../lib/go-aheads'
 import { resolveEndpointTitles, sessionTitleFrom } from '../lib/graph/endpoint-titles'
 import { findKnowledgeDuplicate, isKnowledgeTitleUniqueViolation } from '../lib/knowledge-dedup'
+import { checkLinksAgainstTypeRules } from '../lib/link-pair-check'
 import { logger } from '../lib/logger'
 import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
@@ -98,6 +100,7 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { OutcomeCheckError, holdAgentClose, requiresOutcomeCheck } from '../lib/outcome-check'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import { runLimited } from '../lib/run-limited'
 import {
 	TITLE_COVERAGE_SCALE,
@@ -108,6 +111,16 @@ import {
 import { serialize, serializeArray } from '../lib/serialize'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
 import { moveToTrash } from '../lib/trash'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
+import {
+	type TypeRuleViolation,
+	checkTypeRules,
+	normalizeLooseEnums,
+	typeKeyForEvent,
+	typeRuleRefusal,
+	typeRuleRefusalLine,
+	typeRuleWarnings,
+} from '../lib/type-rules'
 import type { WorkspaceSettings } from '../lib/types'
 import {
 	assertWorkspaceWriterRole,
@@ -671,6 +684,27 @@ function toCount(value: unknown) {
 	return 0
 }
 
+/** Fire type_rule_refused for a refused write. Fire and forget; carries names only. */
+function reportTypeRuleRefusal(
+	violations: TypeRuleViolation[],
+	who: {
+		workspaceId: string
+		actorId: string
+		actorType: string
+		type: string
+		clientSource: string | undefined
+	},
+) {
+	void trackTypeRuleRefused({
+		workspaceId: who.workspaceId,
+		actorId: who.actorId,
+		objectType: typeKeyForEvent(who.type),
+		rules: violations.map((v) => v.rule),
+		actorType: who.actorType,
+		createdVia: resolveTypeRuleCreatedVia(who.clientSource),
+	})
+}
+
 // POST / - Create object
 const createObjectRoute = createRoute({
 	method: 'post',
@@ -772,6 +806,38 @@ app.openapi(createObjectRoute, async (c) => {
 		field: 'status',
 	})
 	if (taskStatusError) return c.json(taskStatusError, 400)
+
+	// A category sent as "product" or "how-we-sell" is saved with the listed spelling.
+	if (body.metadata !== undefined) {
+		body.metadata = normalizeLooseEnums({
+			type: body.type,
+			settings: settings as Record<string, unknown>,
+			metadata: body.metadata,
+		})
+	}
+	const ruleViolations = checkTypeRules({
+		type: body.type,
+		settings: settings as Record<string, unknown>,
+		metadata: body.metadata as Record<string, unknown> | undefined,
+		mode: 'create',
+		status: body.status,
+	})
+	if (ruleViolations.length > 0) {
+		reportTypeRuleRefusal(ruleViolations, {
+			workspaceId,
+			actorId,
+			actorType,
+			type: body.type,
+			clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+		})
+		return c.json(typeRuleRefusal(ruleViolations), 400)
+	}
+	// A page that is saved without a field it needs to validate is accepted, with a warning.
+	const typeRuleWarning = typeRuleWarnings({
+		type: body.type,
+		settings: settings as Record<string, unknown>,
+		metadata: body.metadata as Record<string, unknown> | undefined,
+	})
 
 	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
 
@@ -965,7 +1031,13 @@ app.openapi(createObjectRoute, async (c) => {
 		}
 	}
 
-	return c.json(serialize(created) as z.infer<typeof objectResponseSchema>, 201)
+	return c.json(
+		{
+			...serialize(created),
+			...(typeRuleWarning.length > 0 ? { warnings: typeRuleWarning } : {}),
+		} as z.infer<typeof objectResponseSchema>,
+		201,
+	)
 })
 
 // GET / - List objects
@@ -1546,7 +1618,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 	const directRels = await db
 		.select()
 		.from(relationships)
-		.where(or(eq(relationships.sourceId, id), eq(relationships.targetId, id)))
+		.where(and(openLinks, or(eq(relationships.sourceId, id), eq(relationships.targetId, id))))
 
 	// S2 · walk one hop upstream through `produced_by` — the session that
 	// produced this object may itself have been spawned from a chat, and Task
@@ -1567,6 +1639,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 			.from(relationships)
 			.where(
 				and(
+					openLinks,
 					eq(relationships.type, 'spawned'),
 					inArray(relationships.targetId, [...producingSessionIds]),
 				),
@@ -1948,7 +2021,7 @@ app.openapi(traverseGraphRoute, async (c) => {
 				type: relationships.type,
 			})
 			.from(relationships)
-			.where(and(...whereClauses))
+			.where(and(openLinks, ...whereClauses))
 
 		if (rels.length === 0) break
 
@@ -2318,13 +2391,15 @@ app.openapi(updateObjectRoute, async (c) => {
 		)
 	}
 
+	// The workspace row is read once, for the status check and for the type rules.
+	const [updateWorkspace] =
+		body.status || body.metadata !== undefined
+			? await db.select().from(workspaces).where(eq(workspaces.id, existing.workspaceId)).limit(1)
+			: []
+
 	// If status is being updated, validate against workspace settings
 	if (body.status) {
-		const [workspace] = await db
-			.select()
-			.from(workspaces)
-			.where(eq(workspaces.id, existing.workspaceId))
-			.limit(1)
+		const workspace = updateWorkspace
 
 		if (workspace) {
 			const settings = workspace.settings as WorkspaceSettings
@@ -2347,6 +2422,37 @@ app.openapi(updateObjectRoute, async (c) => {
 					400,
 				)
 			}
+		}
+	}
+
+	// Type rules: only the metadata this write sets is checked, and a status is checked only for
+	// the move to a status a field is required for (summary, to validate).
+	if ((body.metadata !== undefined || body.status) && updateWorkspace) {
+		if (body.metadata !== undefined) {
+			body.metadata = normalizeLooseEnums({
+				type: existing.type,
+				settings: updateWorkspace.settings as Record<string, unknown>,
+				metadata: body.metadata,
+			})
+		}
+		const ruleViolations = checkTypeRules({
+			type: existing.type,
+			settings: updateWorkspace.settings as Record<string, unknown>,
+			metadata: body.metadata as Record<string, unknown> | undefined,
+			mode: 'update',
+			status: body.status,
+			currentStatus: existing.status,
+			currentMetadata: existing.metadata as Record<string, unknown> | null,
+		})
+		if (ruleViolations.length > 0) {
+			reportTypeRuleRefusal(ruleViolations, {
+				workspaceId: existing.workspaceId,
+				actorId,
+				actorType: c.get('actorType'),
+				type: existing.type,
+				clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+			})
+			return c.json(typeRuleRefusal(ruleViolations), 400)
 		}
 	}
 
@@ -3103,6 +3209,31 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	// Dedup so duplicates in the request don't double-write or double-report.
 	const uniqueIds = Array.from(new Set(ids))
 
+	// A type may list the types it can link to (same rule as POST /api/relationships). Checked once
+	// for the whole call, before anything is written: a refused link is a request error.
+	if (addEdges && addEdges.length > 0) {
+		const linkRefusals = await checkLinksAgainstTypeRules(
+			db,
+			workspaceId,
+			uniqueIds.flatMap((id) =>
+				addEdges.map((e) =>
+					e.direction === 'in'
+						? { type: e.type, sourceId: e.target_id, targetId: id }
+						: { type: e.type, sourceId: id, targetId: e.target_id },
+				),
+			),
+		)
+		if (linkRefusals.length > 0) {
+			reportTypeRuleRefusals(linkRefusals, {
+				workspaceId,
+				actorId,
+				actorType: c.get('actorType'),
+				header: (name) => c.req.header(name),
+			})
+			return c.json(typeRuleRefusalBody(linkRefusals), 400)
+		}
+	}
+
 	// Scope the fetch to the header workspace — ids that don't belong here
 	// collapse into "Object not found" without revealing whether they exist
 	// elsewhere. authMiddleware has already verified the caller is a member
@@ -3114,7 +3245,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	const existingById = new Map(existingRows.map((row) => [row.id, row]))
 
 	let workspaceSettings: WorkspaceSettings | undefined
-	if (patch.status !== undefined && existingRows.length > 0) {
+	if ((patch.status !== undefined || patch.metadata !== undefined) && existingRows.length > 0) {
 		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
 		workspaceSettings = ws?.settings as WorkspaceSettings | undefined
 	}
@@ -3177,6 +3308,37 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			}
 		}
 
+		// Type rules: only the metadata this patch sets (and a move to validated) is checked, row by row, so one broken row
+		// does not hold back the others.
+		let patchMetadata = patch.metadata as Record<string, unknown> | undefined
+		if (patchMetadata !== undefined || patch.status !== undefined) {
+			patchMetadata = normalizeLooseEnums({
+				type: existing.type,
+				settings: workspaceSettings as Record<string, unknown> | undefined,
+				metadata: patchMetadata,
+			})
+			const ruleViolations = checkTypeRules({
+				type: existing.type,
+				settings: workspaceSettings as Record<string, unknown> | undefined,
+				metadata: patchMetadata,
+				mode: 'update',
+				status: patch.status,
+				currentStatus: existing.status,
+				currentMetadata: existing.metadata as Record<string, unknown> | null,
+			})
+			if (ruleViolations.length > 0) {
+				reportTypeRuleRefusal(ruleViolations, {
+					workspaceId,
+					actorId,
+					actorType: c.get('actorType'),
+					type: existing.type,
+					clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+				})
+				results.push({ id, ok: false, error: typeRuleRefusalLine(ruleViolations) })
+				continue
+			}
+		}
+
 		// A close behind the outcome check goes through the single update, where the check runs.
 		if (
 			c.get('actorType') === 'agent' &&
@@ -3196,10 +3358,10 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		if (patch.content !== undefined) updateData.content = patch.content
 		if (patch.status !== undefined) updateData.status = patch.status
 		if (patch.driver !== undefined) updateData.driver = patch.driver
-		if (patch.metadata !== undefined) {
+		if (patchMetadata !== undefined) {
 			updateData.metadata = existing.metadata
-				? { ...(existing.metadata as Record<string, unknown>), ...patch.metadata }
-				: patch.metadata
+				? { ...(existing.metadata as Record<string, unknown>), ...patchMetadata }
+				: patchMetadata
 		}
 
 		const resultEntry: ResultEntry = { id, ok: true }
@@ -3302,9 +3464,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 							type: edge.type,
 							createdBy: actorId,
 						})
-						.onConflictDoNothing({
-							target: [relationships.sourceId, relationships.targetId, relationships.type],
-						})
+						.onConflictDoNothing(openLinkConflictTarget)
 						.returning()
 					if (!created) continue
 					edgesAdded += 1
@@ -3379,7 +3539,9 @@ app.openapi(deleteObjectRoute, async (c) => {
 				? await tx
 						.select()
 						.from(relationships)
-						.where(and(eq(relationships.sourceId, id), eq(relationships.type, 'in_loop')))
+						.where(
+							and(openLinks, eq(relationships.sourceId, id), eq(relationships.type, 'in_loop')),
+						)
 				: []
 		removedMemberObjectIds = loopMembership.map((edge) => edge.targetId)
 

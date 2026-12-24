@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { objects, relationships, sessions } from '@maskin/db/schema'
 import { buildWebAppHref, stripTrailingSlash } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
+import { openLinks } from '../lib/relationship-links'
 
 const FINISH_LINE_MAX = 1200
 const MAX_SERVED_LOOPS = 2
@@ -165,6 +166,7 @@ export async function buildRunGoalBlock(
 				.innerJoin(objects, eq(objects.id, relationships.sourceId))
 				.where(
 					and(
+						openLinks,
 						eq(relationships.targetId, woken.id),
 						eq(relationships.type, 'in_loop'),
 						eq(objects.workspaceId, session.workspaceId),
