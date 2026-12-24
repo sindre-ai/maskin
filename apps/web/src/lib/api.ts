@@ -2195,6 +2195,14 @@ export const api = {
 				body: data,
 				workspaceId,
 			}),
+		/** Signs a PDF with a drawn signature and saves the signed copy next to it. Never changes the original. */
+		sign: (workspaceId: string, id: string, signaturePng: string) =>
+			request<SignedFile>(`/files/${id}/sign`, {
+				method: 'POST',
+				body: { signature_png: signaturePng },
+				workspaceId,
+				keepServerErrorMessage: true,
+			}),
 		get: (workspaceId: string, id: string) => request<FileDetail>(`/files/${id}`, { workspaceId }),
 		create: (workspaceId: string, data: CreateFileInput) =>
 			request<FileDetail>('/files', { method: 'POST', body: data, workspaceId }),
@@ -3412,6 +3420,15 @@ export type FileTagMatch = 'all' | 'any'
 export interface FileTagCount {
 	tag: string
 	count: number
+}
+
+/** The signed copy of a PDF, as POST /files/:id/sign returns it. */
+export interface SignedFile {
+	id: string
+	name: string
+	/** Signature pages in the signed copy, one per signing. */
+	signature_pages: number
+	url: string
 }
 
 export interface FileTagChangeResult {
