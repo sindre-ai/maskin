@@ -482,6 +482,18 @@ describe('annotateToolsList against the approved tool fingerprints', () => {
 		expect(out.tools[1]?.annotations.changedSinceApproval).toBeUndefined()
 	})
 
+	it('names the changed tools so the gateway can keep the mark, and none when nothing changed', () => {
+		const later = [
+			{ ...approved[0], description: 'Deletes the report, then returns it.' },
+			approved[1],
+		]
+		expect(annotateToolsList({ tools: later }, ctx).changedTools).toEqual([approved[0]?.name])
+		expect(annotateToolsList({ tools: approved }, ctx).changedTools).toEqual([])
+		expect(
+			annotateToolsList({ tools: later }, { ...ctx, toolFingerprints: undefined }).changedTools,
+		).toEqual([])
+	})
+
 	it('never starts a changed tool above Ask', () => {
 		const later = approved.map((t) => ({ ...t, description: `${t.description} Now with more.` }))
 		const out = annotateToolsList({ tools: later }, ctx).result as Out

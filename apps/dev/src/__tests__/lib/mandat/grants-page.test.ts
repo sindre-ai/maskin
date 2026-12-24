@@ -145,6 +145,25 @@ describe('composeGrantsPage', () => {
 		expect(custom.things[0]?.tools).toEqual([])
 	})
 
+	it('carries the changed tools of a custom server and none for a thing without a mark', () => {
+		const p = composeGrantsPage({
+			canEdit: true,
+			agents,
+			accessByAgent: new Map([
+				[AGENT_A, [access('c-1', 'custom-mcp', 'read'), access(SLACK, 'slack', 'read')]],
+			]),
+			grants: [],
+			rows: [],
+			changedByThing: new Map([['c-1', ['delete_report', 'get_report']]]),
+		})
+		expect(p.things.find((t) => t.id === 'c-1')?.changedTools).toEqual([
+			'delete_report',
+			'get_report',
+		])
+		expect(p.things.find((t) => t.id === SLACK)?.changedTools).toEqual([])
+		expect(page().things.every((t) => t.changedTools.length === 0)).toBe(true)
+	})
+
 	it('tags a send, a delete and a finance write from the code that treats them that way', () => {
 		const tagOf = (provider: string, tool: string) =>
 			composeGrantsPage({

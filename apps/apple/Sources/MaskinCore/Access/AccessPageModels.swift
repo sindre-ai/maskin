@@ -121,9 +121,11 @@ public struct AccessThing: Decodable, Equatable, Identifiable, Sendable {
 	/// The tools the server names for this thing. Empty when none are named.
 	public var tools: [AccessTool]
 	public var groups: [AccessToolGroup]
+	/// Tools whose definition changed since a person approved them. Empty when none did.
+	public var changedTools: [String]
 	public init(
 		id: String, name: String, only: [String], hasGroupLevels: Bool = false,
-		tools: [AccessTool] = [], groups: [AccessToolGroup] = []
+		tools: [AccessTool] = [], groups: [AccessToolGroup] = [], changedTools: [String] = []
 	) {
 		self.id = id
 		self.name = name
@@ -131,9 +133,12 @@ public struct AccessThing: Decodable, Equatable, Identifiable, Sendable {
 		self.hasGroupLevels = hasGroupLevels
 		self.tools = tools
 		self.groups = groups
+		self.changedTools = changedTools
 	}
 
-	enum CodingKeys: String, CodingKey { case id, name, only, hasGroupLevels, tools, groups }
+	enum CodingKeys: String, CodingKey {
+		case id, name, only, hasGroupLevels, tools, groups, changedTools
+	}
 
 	public init(from decoder: any Decoder) throws {
 		let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -143,6 +148,7 @@ public struct AccessThing: Decodable, Equatable, Identifiable, Sendable {
 		hasGroupLevels = try c.decode(Bool.self, forKey: .hasGroupLevels)
 		tools = try c.decodeIfPresent([AccessTool].self, forKey: .tools) ?? []
 		groups = try c.decodeIfPresent([AccessToolGroup].self, forKey: .groups) ?? []
+		changedTools = try c.decodeIfPresent([String].self, forKey: .changedTools) ?? []
 	}
 
 	public var choices: [AccessRung] { only.compactMap { AccessRung(rawValue: $0) } }
@@ -179,7 +185,10 @@ public struct AccessTool: Decodable, Equatable, Identifiable, Sendable {
 
 	/// The tool's own name read aloud: a prefix before a double underscore goes, underscores and
 	/// hyphens become spaces, the first letter is a capital.
-	public var plainName: String {
+	public var plainName: String { Self.plainName(of: name) }
+
+	/// The same reading for a bare tool name, such as one in a thing's changed list.
+	public static func plainName(of name: String) -> String {
 		var bare = name
 		if let range = name.range(of: "__", options: .backwards) { bare = String(name[range.upperBound...]) }
 		let spaced = bare.split(whereSeparator: { $0 == "_" || $0 == "-" }).joined(separator: " ")

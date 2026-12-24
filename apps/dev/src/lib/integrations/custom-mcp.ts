@@ -109,6 +109,12 @@ export const customMcpServerSchema = z
 			.record(z.string().min(1).max(200), z.string().regex(/^[0-9a-f]{64}$/))
 			.refine((v) => Object.keys(v).length <= 500, 'At most 500 tool fingerprints')
 			.optional(),
+		/**
+		 * Tools the gateway saw with a definition that differs from the baseline. A mark, kept until a
+		 * person approves the change (which takes a new baseline and clears it). Written only by the
+		 * server, never by a caller, so it is not in the write schema.
+		 */
+		changed_tools: z.array(z.string().min(1).max(200)).max(500).optional(),
 	})
 	.strict()
 	.superRefine(checkServer)

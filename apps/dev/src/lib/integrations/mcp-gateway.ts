@@ -453,7 +453,12 @@ export function annotateToolsList(
 		/** The account behind this server (an email address), named in every tool description. */
 		account?: string
 	},
-): { result: Record<string, unknown>; upstreamAnnotations: Map<string, ToolAnnotationsLike> } {
+): {
+	result: Record<string, unknown>
+	upstreamAnnotations: Map<string, ToolAnnotationsLike>
+	/** The listed tools whose definition no longer matches the approved baseline. */
+	changedTools: string[]
+} {
 	const upstreamAnnotations = new Map<string, ToolAnnotationsLike>()
 	const allowed = ctx.allowedTools
 	// Dinero's tools above the agent's level are left out, as its fixed list left them out before: a
@@ -515,7 +520,7 @@ export function annotateToolsList(
 		const flagged = changed.get(tool.name)
 		return flagged ? markChangedSinceApproval(tool, flagged) : tool
 	})
-	return { result: { ...result, tools }, upstreamAnnotations }
+	return { result: { ...result, tools }, upstreamAnnotations, changedTools: [...changed.keys()] }
 }
 
 const START_RUNG_LABEL = { off: 'Off', read: 'Read', ask: 'Ask' } as const
