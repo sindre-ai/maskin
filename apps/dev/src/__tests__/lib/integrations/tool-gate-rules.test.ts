@@ -6,6 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { row } from '../mandates/helpers'
 
+vi.mock('../../../lib/mandates/resolver', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/resolver')>()),
+	...(await import('../mandates/resolver-mocks')).noProtections,
+}))
+vi.mock('../../../lib/mandates/record', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/record')>()),
+	...(await import('../mandates/resolver-mocks')).noRecords,
+}))
 vi.mock('../../../lib/events/record-event', () => ({ recordEvent: vi.fn(async () => {}) }))
 
 const loadMandateRows = vi.fn()

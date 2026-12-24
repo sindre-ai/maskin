@@ -1,10 +1,6 @@
-import { loadCapabilityGrants } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { logger } from '../logger'
-import { loadMandateRows } from '../mandates/rows'
-import { decideToolCallByRules } from '../mandates/tool-call'
-import { wordDecision } from '../mandates/wording'
-import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
+import { recordLevelRefusal, resolveToolAccess } from '../mandates/resolve-tool'
 import { type AgentLevels, flatLevels, loadAgentLevels } from './agent-access'
 import { accessDeniedMessage, allows } from './tool-gate'
 import { groupOfTool } from './tool-groups'
@@ -344,6 +340,20 @@ export async function gateGithubRequest(input: GithubGateInput): Promise<GithubG
 			access,
 			level,
 		})
+		await recordLevelRefusal({
+			db: input.db,
+			workspaceId: input.workspaceId,
+			actorId: input.actorId,
+			integrationId: input.integrationId,
+			provider: 'github',
+			providerLabel: 'GitHub',
+			tool: `github__${tool}`,
+			name: action.tool ?? 'github_write',
+			args: undefined,
+			access,
+			sessionId: input.sessionId,
+			door: 'github_proxy',
+		})
 		return {
 			ok: false,
 			message: accessDeniedMessage({
@@ -356,58 +366,24 @@ export async function gateGithubRequest(input: GithubGateInput): Promise<GithubG
 		}
 	}
 
-	if (!input.sessionId) return { ok: true }
-
+	// Every write asks the one resolver: the rules, a flow in pilot, a stop and the new ceilings.
+	// With no session (a person's own call) only a stop holds it.
 	const args = { method: input.method.toUpperCase(), path: input.path.upstreamPath }
-	try {
-		const rows = await loadMandateRows(input.db, input.workspaceId)
-		const grants = await loadCapabilityGrants(input.db, input.workspaceId)
-		const decision = decideToolCallByRules({
-			provider: 'github',
-			toolName: action.tool ?? 'github_write',
-			args,
-			access,
-			agentId: input.actorId,
-			rows,
-			grants,
-			approvalPath: true,
-		})
-		if (decision.outcome !== 'allow') {
-			const wording = wordDecision(decision, 'GitHub tools')
-			if (decision.outcome === 'refuse') return { ok: false, message: wording.text }
-			const hold = await holdOutsideFlow(input.db, {
-				workspaceId: input.workspaceId,
-				agentId: input.actorId,
-				sessionId: input.sessionId,
-				tool: `github__${tool}`,
-				args,
-			})
-			if (hold.held)
-				return { ok: false, message: `${hold.message} ${wording.cause} ${wording.changedBy}` }
-			return { ok: true }
-		}
-
-		const hold = await checkPilotHold(input.db, {
-			workspaceId: input.workspaceId,
-			agentId: input.actorId,
-			sessionId: input.sessionId,
-			tool: `github__${tool}`,
-			args,
-		})
-		if (hold.held) return { ok: false, message: hold.message }
-	} catch (err) {
-		logger.error('Could not read the mandate rules for a GitHub write, holding it', {
-			workspaceId: input.workspaceId,
-			agentId: input.actorId,
-			integrationId: input.integrationId,
-			error: err instanceof Error ? err.name : 'unknown',
-		})
-		return {
-			ok: false,
-			message:
-				'This GitHub write was held because the rules for it could not be read just now. Nothing was done. Try again shortly.',
-		}
-	}
+	const answer = await resolveToolAccess({
+		db: input.db,
+		workspaceId: input.workspaceId,
+		actorId: input.actorId,
+		integrationId: input.integrationId,
+		provider: 'github',
+		providerLabel: 'GitHub',
+		tool: `github__${tool}`,
+		name: action.tool ?? 'github_write',
+		args,
+		access,
+		sessionId: input.sessionId,
+		door: 'github_proxy',
+	})
+	if (answer.answer !== 'allow') return { ok: false, message: answer.text }
 
 	return { ok: true }
 }

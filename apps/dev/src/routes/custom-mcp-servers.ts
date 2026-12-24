@@ -27,6 +27,7 @@ import {
 	misplacedReferences,
 	referencedVars,
 } from '../lib/integrations/custom-mcp-keychain'
+import { captureToolBaseline } from '../lib/integrations/tool-baseline'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
 	assertWorkspaceWriterRole,
@@ -52,6 +53,9 @@ type Env = {
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
 const nameSchema = z.string().trim().min(1).max(60)
+
+/** A save waits at most this long for the baseline probe, then saves with no baseline. */
+const SAVE_PROBE_TIMEOUT_MS = 5000
 
 const serverResponseSchema = z.object({
 	id: z.string().uuid(),
@@ -213,6 +217,16 @@ app.openapi(addServerRoute, (async (c) => {
 		)
 	}
 
+	// The approved baseline of each tool's definition, taken here from the server itself.
+	const baseline = await captureToolBaseline(db, {
+		workspaceId,
+		callerId,
+		label: name,
+		server,
+		timeoutMs: SAVE_PROBE_TIMEOUT_MS,
+	})
+	const toStore: CustomMcpServer = baseline ? { ...server, tool_fingerprints: baseline } : server
+
 	const created = await db.transaction(async (tx) => {
 		const id = randomUUID()
 		const [row] = await tx
@@ -225,7 +239,7 @@ app.openapi(addServerRoute, (async (c) => {
 				workspaceId,
 				provider: CUSTOM_MCP_PROVIDER,
 				status: 'active',
-				credentials: encrypt(JSON.stringify({ server })),
+				credentials: encrypt(JSON.stringify({ server: toStore })),
 				config: configFor(server),
 				displayName: name,
 				// Explicit grant only: a new server reaches no agent until a person picks them.
@@ -412,11 +426,26 @@ app.openapi(updateServerRoute, (async (c) => {
 		)
 	}
 
+	// The baseline is what a person approved. Saving the same server again keeps it; pointing the
+	// server somewhere else (or having none yet) takes a new one, which is reconnecting it.
+	const kept = stored.tool_fingerprints
+	const baseline =
+		kept && transportKey(stored) === transportKey(server)
+			? kept
+			: await captureToolBaseline(db, {
+					workspaceId,
+					callerId,
+					label: name,
+					server,
+					timeoutMs: SAVE_PROBE_TIMEOUT_MS,
+				})
+	const toStore: CustomMcpServer = baseline ? { ...server, tool_fingerprints: baseline } : server
+
 	await db.transaction(async (tx) => {
 		await tx
 			.update(integrations)
 			.set({
-				credentials: encrypt(JSON.stringify({ server })),
+				credentials: encrypt(JSON.stringify({ server: toStore })),
 				config: configFor(server),
 				displayName: name,
 				updatedAt: new Date(),
@@ -512,6 +541,7 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		// Only a row not yet moved to tool levels still has a list: it keeps being refused meanwhile.
 		allowedTools: server.allowed_tools,
 		toolLevels: server.tool_levels,
+		toolFingerprints: server.tool_fingerprints,
 		upstreamHeaders: async () => {
 			// The name may point somewhere private by now; check what it resolves to.
 			if (!(await resolvesPublicly(new URL(url).hostname))) {

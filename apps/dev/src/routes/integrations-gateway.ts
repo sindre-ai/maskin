@@ -1,6 +1,5 @@
 import type { Database } from '@maskin/db'
 import { integrations } from '@maskin/db/schema'
-import { isPilotHeldIntegrationTool } from '@maskin/shared'
 import { and, asc, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -55,15 +54,11 @@ import {
 } from '../lib/integrations/providers/dinero/vat-check-tool'
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
-import {
-	ACCESS_LEVEL_DENIED,
-	accessLevelForEvent,
-	ruleStopText,
-} from '../lib/integrations/tool-gate'
+import { ACCESS_LEVEL_DENIED, accessLevelForEvent } from '../lib/integrations/tool-gate'
 import type { ToolAnnotationsLike, ToolLevel } from '../lib/integrations/tool-kinds'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
-import { checkPilotHold } from '../lib/pilot-hold'
+import { recordLevelRefusal, resolveToolAccess } from '../lib/mandates/resolve-tool'
 import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../lib/rehearsal/capture'
 import { decideSend, pilotIsReason } from '../lib/send-gate'
 import { callingSessionId } from '../lib/session-flow'
@@ -304,6 +299,8 @@ export interface ProxyContext {
 	allowedTools?: readonly string[]
 	/** A custom server's tool levels: only the named tools are placed, any other tool is Full. */
 	toolLevels?: Readonly<Record<string, ToolLevel>>
+	/** A custom server's approved tool fingerprints: a listed tool that differs is marked changed. */
+	toolFingerprints?: Readonly<Record<string, string>>
 	/** The headers that sign in upstream. Throws GatewayUpstreamError when it cannot. */
 	upstreamHeaders: () => Promise<Record<string, string>>
 }
@@ -461,21 +458,42 @@ export async function proxyMcp(
 				message: DINERO_LOCKED_MESSAGE,
 			}
 		}
-		// A write waits for a person while the calling session runs under a flow in pilot, unless the
-		// provider has a hold of its own (Gmail, Resend). Asked on every call, so a flow moved out of
-		// pilot applies to the next one. Not an access denial, so no denied-call event.
-		// The mandate rules, the same decision hosted tools use, for every write that gets this far:
-		// a gateway provider's and an added public server's. A finance write with no rule asks.
-		// Resend's send tools already passed the send gate above and Gmail's are refused, so a send
-		// is never judged twice. Needs a session: with none there is nothing to link a card task to.
-		// A session that started from no item (a person chatting) gets an anchor task for its card.
+		// Every write that gets this far asks the one resolver: the mandate rules, a flow in pilot,
+		// a stop and the new ceilings, answered once. A gateway provider's and an added public
+		// server's writes both come here. Resend's send tools already passed the send gate above and
+		// Gmail's are refused, so a send is never judged twice. With no session (a person chatting)
+		// only a stop holds the call. A finance write with no rule asks. Not an access denial, so
+		// no denied-call event.
 		if (
 			decision.allowed &&
 			decision.kind === 'write' &&
-			sessionId &&
 			!(provider === 'resend' && RESEND_SEND_TOOLS.has(toolName))
 		) {
-			const stopped = await ruleStopText(
+			const answer = await resolveToolAccess({
+				db,
+				workspaceId,
+				actorId,
+				integrationId: integration.id,
+				provider,
+				providerLabel: label,
+				tool: `${provider}__${toolName}`,
+				name: toolName,
+				args: rpc?.params?.arguments,
+				annotations: annotationCache.get(cacheKey)?.get(toolName),
+				access,
+				sessionId,
+				door: 'gateway',
+			})
+			if (answer.answer !== 'allow') {
+				return new Response(JSON.stringify(denialResult(rpc?.id, answer.text)), {
+					status: 200,
+					headers: { 'content-type': 'application/json' },
+				})
+			}
+		}
+		if (!decision.allowed) {
+			// One decision record per refusal, with repeats counted on it, whichever check refused.
+			await recordLevelRefusal(
 				{
 					db,
 					workspaceId,
@@ -483,39 +501,16 @@ export async function proxyMcp(
 					integrationId: integration.id,
 					provider,
 					providerLabel: label,
-					access,
-				},
-				{
-					sessionId,
 					tool: `${provider}__${toolName}`,
 					name: toolName,
 					args: rpc?.params?.arguments,
 					annotations: annotationCache.get(cacheKey)?.get(toolName),
+					access,
+					sessionId,
+					door: 'gateway',
 				},
+				decision.code === ACCESS_LEVEL_DENIED ? undefined : (decision.code ?? 'refused'),
 			)
-			if (stopped) {
-				return new Response(JSON.stringify(denialResult(rpc?.id, stopped)), {
-					status: 200,
-					headers: { 'content-type': 'application/json' },
-				})
-			}
-		}
-		if (decision.allowed && sessionId && isPilotHeldIntegrationTool(provider, decision.kind)) {
-			const hold = await checkPilotHold(db, {
-				workspaceId,
-				agentId: actorId,
-				sessionId,
-				tool: `${provider}__${toolName}`,
-				args: rpc?.params?.arguments,
-			})
-			if (hold.held) {
-				return new Response(JSON.stringify(denialResult(rpc?.id, hold.message)), {
-					status: 200,
-					headers: { 'content-type': 'application/json' },
-				})
-			}
-		}
-		if (!decision.allowed) {
 			// One usage event per refusal, whichever check refused: the code says which, never text.
 			void trackIntegrationToolCalled({
 				provider,
@@ -765,6 +760,7 @@ export async function proxyMcp(
 			levels,
 			allowedTools: ctx.allowedTools,
 			toolLevels: ctx.toolLevels,
+			toolFingerprints: ctx.toolFingerprints,
 			account: ctx.account,
 		})
 		rememberAnnotations(cacheKey, out.upstreamAnnotations)

@@ -118,8 +118,23 @@ vi.mock('../../lib/integrations/agent-access', async (importOriginal) => ({
 	listAgentAccess: vi.fn(async () => []),
 }))
 
+// The launch also reads the agent's grants for the grants block. Same reason: it is a db.select()
+// of its own, so it is stubbed here instead of taking a slot in the queued results.
+vi.mock('@mandat/api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@mandat/api')>()),
+	loadCapabilityGrants: vi.fn(async () => []),
+}))
+
 vi.mock('../../lib/integrations/registry', () => ({
 	getProvider: vi.fn().mockReturnValue(null),
+}))
+
+// The launch also reads the workspace's capability grants for the agent's grants block, with a
+// query of its own that would take a queued select result. Covered against real Postgres in
+// integration/grants-line-table.test.ts.
+vi.mock('@mandat/api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@mandat/api')>()),
+	loadCapabilityGrants: vi.fn(async () => []),
 }))
 
 const { mockRecordToolServerOutcome } = vi.hoisted(() => ({

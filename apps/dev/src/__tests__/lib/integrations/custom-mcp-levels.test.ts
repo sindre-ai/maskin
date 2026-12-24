@@ -80,3 +80,24 @@ describe('the server definition', () => {
 		expect(customMcpServerSchema.safeParse(withList).success).toBe(true)
 	})
 })
+
+describe('tool_fingerprints', () => {
+	const fingerprints = { get_a: 'a'.repeat(64) }
+
+	it('is accepted in a stored server, so the save route can keep the baseline', () => {
+		const parsed = customMcpServerSchema.parse({ ...HTTP, tool_fingerprints: fingerprints })
+		expect(parsed.tool_fingerprints).toEqual(fingerprints)
+	})
+
+	it('is refused in a write, so no caller can send their own hashes', () => {
+		expect(
+			customMcpServerWriteSchema.safeParse({ ...HTTP, tool_fingerprints: fingerprints }).success,
+		).toBe(false)
+	})
+
+	it('refuses a value that is not a sha256 hash', () => {
+		expect(
+			customMcpServerSchema.safeParse({ ...HTTP, tool_fingerprints: { get_a: 'nope' } }).success,
+		).toBe(false)
+	})
+})

@@ -1,4 +1,6 @@
+import type { ProtectionId } from '@mandat/api'
 import type { Database } from '@maskin/db'
+import type { CapabilityGrantRung } from '@maskin/db/schema'
 import { events } from '@maskin/db/schema'
 import { PILOT_REFUSAL } from '@maskin/shared'
 import { and, desc, eq, sql } from 'drizzle-orm'
@@ -7,6 +9,7 @@ import { recordEventReturning } from './events/record-event'
 import { type AgentAccess, resolveEffectiveLevel } from './integrations/agent-access'
 import { resolveCallerChat } from './integrations/chat-lift'
 import { logger } from './logger'
+import { countAllowedCall, protectionsFor, recordProtectionStop } from './mandates/resolver'
 import { AUTO_SENT_ACTION } from './object-delivery'
 import { isSessionInPilot } from './session-flow'
 
@@ -116,10 +119,65 @@ export async function decideSendWithCause(
 			forSendSessionId: params.sessionId ?? null,
 		},
 	)
-	const decision = decisionForLevel(level)
-	if (decision !== 'send_now' || !params.check) return { decision }
+	let decision = decisionForLevel(level)
+	// The ceilings of the one resolver: a stop, outside content, the agent that started the session,
+	// the daily count. They only lower the answer. Check then do needs a check on the exact text, so
+	// without one the send waits for a person.
+	let forceCheck = false
+	if (decision !== 'denied') {
+		const rung: CapabilityGrantRung =
+			decision === 'send_now' ? 'do' : decision === 'needs_approval' ? 'ask' : 'off'
+		const { result } = await protectionsFor(db, {
+			workspaceId: params.workspaceId,
+			agentId: params.agentId,
+			sessionId: params.sessionId,
+			integrationId: params.integrationId,
+			tool: params.tool,
+			capability: `send:${params.tool}`,
+			tag: 'send',
+			rung,
+			door: 'send',
+		})
+		if (result.enforced.length > 0) {
+			const to = result.rung
+			const next: SendDecision =
+				to === 'off' || to === 'read' ? 'denied' : to === 'ask' ? 'needs_approval' : decision
+			if (to === 'check_then_do') forceCheck = decision === 'send_now'
+			if (next !== decision || forceCheck) {
+				await recordProtectionStop(db, {
+					workspaceId: params.workspaceId,
+					agentId: params.agentId,
+					sessionId: params.sessionId,
+					kind: `send:${params.tool}`,
+					kindLabel: 'sends',
+					outcome: next === 'denied' ? 'refuse' : 'ask',
+					protection: result.enforced[0] as ProtectionId,
+					door: 'send',
+				})
+			}
+			decision = next
+		}
+	}
+	if (decision !== 'send_now') return { decision }
+	if (!params.check) {
+		if (forceCheck) return { decision: 'needs_approval' }
+		await countAllowedCall(db, {
+			workspaceId: params.workspaceId,
+			agentId: params.agentId,
+			capability: `send:${params.tool}`,
+			tag: 'send',
+		})
+		return { decision }
+	}
 	const outcome = await checkGateOutcome(db, { workspaceId: params.workspaceId, ...params.check })
-	return outcome.ok ? { decision } : { decision: 'needs_approval', checkHold: outcome.reason }
+	if (!outcome.ok) return { decision: 'needs_approval', checkHold: outcome.reason }
+	await countAllowedCall(db, {
+		workspaceId: params.workspaceId,
+		agentId: params.agentId,
+		capability: `send:${params.tool}`,
+		tag: 'send',
+	})
+	return { decision }
 }
 
 /**

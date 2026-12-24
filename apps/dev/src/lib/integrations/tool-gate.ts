@@ -1,14 +1,10 @@
-import { loadCapabilityGrants } from '@mandat/api'
 import type { Database } from '@maskin/db'
-import { AGENT_ACCESS_EFFECT, isPilotHeldIntegrationTool } from '@maskin/shared'
+import { AGENT_ACCESS_EFFECT } from '@maskin/shared'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { trackIntegrationToolCalled } from '../analytics/integration-events'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
-import { loadMandateRows } from '../mandates/rows'
-import { decideToolCallByRules } from '../mandates/tool-call'
-import { wordDecision } from '../mandates/wording'
-import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
+import { recordLevelRefusal, resolveToolAccess } from '../mandates/resolve-tool'
 import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../rehearsal/capture'
 import { type AgentAccess, type AgentLevels, flatLevels, loadAgentLevels } from './agent-access'
 import { groupOfTool } from './tool-groups'
@@ -179,70 +175,6 @@ async function recordDenial(
 	}
 }
 
-/** What the rule check needs to know about the integration a call goes through. */
-export type RuleScope = Pick<
-	ToolGateConfig,
-	'db' | 'workspaceId' | 'actorId' | 'integrationId' | 'provider' | 'providerLabel'
-> & {
-	/** The agent's level for the tool being called (its group level where a person set one). */
-	access: AgentAccess
-}
-
-/**
- * The mandate rules for one write call, shared by the hosted tools (here), the gateway and the
- * proxy for added public servers (routes/integrations-gateway.ts). Returns the text to give the
- * agent when the call must not go on, or null when it may. A rule that asks holds the call on a
- * card with its arguments, in a flow or not.
- * With no rows and no group map for the provider the answer is Allow, except where a hard floor
- * applies (a finance write, an access change): those ask with no row at all.
- * Not being able to read the rules holds the call: a rule that cannot be read must not be skipped.
- */
-export async function ruleStopText(
-	scope: RuleScope,
-	call: {
-		sessionId: string
-		tool: string
-		name: string
-		args: unknown
-		annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
-	},
-): Promise<string | null> {
-	try {
-		const rows = await loadMandateRows(scope.db, scope.workspaceId)
-		const grants = await loadCapabilityGrants(scope.db, scope.workspaceId)
-		const decision = decideToolCallByRules({
-			provider: scope.provider,
-			toolName: call.name,
-			args: call.args,
-			annotations: call.annotations,
-			access: scope.access,
-			agentId: scope.actorId,
-			rows,
-			grants,
-			approvalPath: true,
-		})
-		if (decision.outcome === 'allow') return null
-		const wording = wordDecision(decision, `${scope.providerLabel} tools`)
-		if (decision.outcome === 'refuse') return wording.text
-		// ask, and check until the check exists: a person decides on the exact call.
-		const hold = await holdOutsideFlow(scope.db, {
-			workspaceId: scope.workspaceId,
-			agentId: scope.actorId,
-			sessionId: call.sessionId,
-			tool: call.tool,
-			args: call.args,
-		})
-		return hold.held ? `${hold.message} ${wording.cause} ${wording.changedBy}` : null
-	} catch (err) {
-		logger.error('Could not read the mandate rules, holding the call', {
-			workspaceId: scope.workspaceId,
-			integrationId: scope.integrationId,
-			error: err instanceof Error ? err.name : 'unknown',
-		})
-		return 'This call was held because the rules for it could not be read just now. Nothing was done. Try again shortly.'
-	}
-}
-
 /**
  * Wraps `server.registerTool` so every tool registered afterwards is gated. Call it
  * immediately after `new McpServer(...)` and before any tool is registered.
@@ -278,23 +210,18 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 				: `${unavailableNote(cfg.providerLabel, level, access, group)} ${description}`.trim(),
 		}
 		if (ok) {
-			// A write through an outside integration waits in pilot, unless it has its own hold
-			// (Slack, LinkedIn). Asked on every call, so a flow moved out of pilot applies at once.
-			// Separately, a write asks or is refused when a mandate rule or an unplaced tool says so.
-			// Both need a session: a person chatting has no session and nothing is held.
+			// Every write asks the one resolver, on every call, so a changed rung, a stop or a flow
+			// moved out of pilot applies at once. A read is not asked. With no session (a person
+			// chatting) only a stop holds the call.
 			const sessionId = cfg.sessionId
-			const pilotHeld = !!sessionId && isPilotHeldIntegrationTool(cfg.provider, kind)
-			const ruleChecked = !!sessionId && kind === 'write'
-			if (!sessionId || (!pilotHeld && !ruleChecked)) {
-				return register(name, nextConfig, cb)
-			}
+			if (kind !== 'write') return register(name, nextConfig, cb)
 			return register(name, nextConfig, async (...cbArgs: unknown[]) => {
 				// A tool with no input schema is called with only the request extras.
 				const args = config.inputSchema ? cbArgs[0] : undefined
 				const tool = `${cfg.provider}__${name}`
 				// A flow set to rehearse captures this write instead of running it, before any card
 				// would be posted. Fail closed: a cap or a capture that cannot be written refuses.
-				if (kind === 'write' && sessionId) {
+				if (sessionId) {
 					try {
 						const rehearsal = await rehearseTool(cfg.db, {
 							workspaceId: cfg.workspaceId,
@@ -317,30 +244,44 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 						throw err
 					}
 				}
-				if (ruleChecked) {
-					const stopped = await ruleStopText(
-						{ ...cfg, access },
-						{ sessionId, tool, name, args, annotations },
-					)
-					if (stopped) return { isError: true, content: [{ type: 'text' as const, text: stopped }] }
-				}
-				if (pilotHeld) {
-					const hold = await checkPilotHold(cfg.db, {
-						workspaceId: cfg.workspaceId,
-						agentId: cfg.actorId,
-						sessionId,
-						tool,
-						args,
-					})
-					if (hold.held) {
-						return { isError: true, content: [{ type: 'text' as const, text: hold.message }] }
-					}
+				const answer = await resolveToolAccess({
+					db: cfg.db,
+					workspaceId: cfg.workspaceId,
+					actorId: cfg.actorId,
+					integrationId: cfg.integrationId,
+					provider: cfg.provider,
+					providerLabel: cfg.providerLabel,
+					tool,
+					name,
+					args,
+					annotations,
+					access,
+					sessionId,
+					door: 'hosted_tool',
+				})
+				if (answer.answer !== 'allow') {
+					return { isError: true, content: [{ type: 'text' as const, text: answer.text }] }
 				}
 				return cb(...cbArgs)
 			})
 		}
 		return register(name, nextConfig, async () => {
 			await recordDenial(cfg, name, kind, level, access)
+			await recordLevelRefusal({
+				db: cfg.db,
+				workspaceId: cfg.workspaceId,
+				actorId: cfg.actorId,
+				integrationId: cfg.integrationId,
+				provider: cfg.provider,
+				providerLabel: cfg.providerLabel,
+				tool: `${cfg.provider}__${name}`,
+				name,
+				args: undefined,
+				annotations,
+				access,
+				sessionId: cfg.sessionId,
+				door: 'hosted_tool',
+			})
 			return {
 				isError: true,
 				content: [
