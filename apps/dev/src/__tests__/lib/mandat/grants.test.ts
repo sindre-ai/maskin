@@ -321,3 +321,70 @@ describe('objectWriteRung', () => {
 		expect([at('do'), at('ask'), at('off'), at('do')]).toEqual(['do', 'ask', 'off', 'do'])
 	})
 })
+
+describe('the default row and the chat lift', () => {
+	const rows = [row({ kind: KIND, tier: 'ask' })]
+	const NOW = new Date('2026-12-24T12:00:00Z')
+	const CHAT = 'chat-1'
+	const lift = (overrides: Partial<Grant> = {}) =>
+		grant({
+			id: 'lift-1',
+			rung: 'do',
+			conversationId: CHAT,
+			expiresAt: new Date('2026-12-24T13:00:00Z'),
+			...overrides,
+		})
+
+	it('never answers for an agent that exists: with only a default row, today stands', () => {
+		const dflt = grant({ id: 'default', agentId: null, rung: 'do' })
+		expect(viewGrants(AGENT, KIND, [dflt], rows)).toEqual({ own: null, rows, fromGrants: false })
+	})
+
+	it('does not change the answer of an agent that has its own grant, whatever the default says', () => {
+		const dflt = grant({ id: 'default', agentId: null, rung: 'do' })
+		const mine = grant({ rung: 'ask' })
+		const view = viewGrants(AGENT, KIND, [dflt, mine], [])
+		expect(view.own).toBe('ask')
+		expect(accessFromView(view, 'read_write')).toBe('draft')
+	})
+
+	it('lifts an own grant in its own chat while the lift has not expired', () => {
+		const grants = [grant({ rung: 'ask' }), lift()]
+		expect(viewGrants(AGENT, KIND, grants, [], { conversationId: CHAT, now: NOW }).own).toBe('do')
+	})
+
+	it('ignores a lift in any other chat, with no chat, and with no clock', () => {
+		const grants = [grant({ rung: 'ask' }), lift()]
+		expect(viewGrants(AGENT, KIND, grants, [], { conversationId: 'chat-2', now: NOW }).own).toBe(
+			'ask',
+		)
+		expect(viewGrants(AGENT, KIND, grants, [], { now: NOW }).own).toBe('ask')
+		expect(viewGrants(AGENT, KIND, grants, [], { conversationId: CHAT }).own).toBe('ask')
+		expect(viewGrants(AGENT, KIND, grants, []).own).toBe('ask')
+	})
+
+	it('ignores a lift whose expiry has passed, also at the exact expiry time', () => {
+		const grants = [grant({ rung: 'ask' }), lift({ expiresAt: new Date('2026-12-24T11:59:59Z') })]
+		expect(viewGrants(AGENT, KIND, grants, [], { conversationId: CHAT, now: NOW }).own).toBe('ask')
+		const atExpiry = [grant({ rung: 'ask' }), lift({ expiresAt: NOW })]
+		expect(viewGrants(AGENT, KIND, atExpiry, [], { conversationId: CHAT, now: NOW }).own).toBe(
+			'ask',
+		)
+	})
+
+	it('never lifts Read, and a lift alone does nothing', () => {
+		const ctx = { conversationId: CHAT, now: NOW }
+		expect(viewGrants(AGENT, KIND, [grant({ rung: 'read' }), lift()], [], ctx).own).toBe('read')
+		const alone = viewGrants(AGENT, KIND, [lift()], rows, ctx)
+		expect(alone).toEqual({
+			own: null,
+			rows: rows.filter((r) => r.kind !== KIND),
+			fromGrants: true,
+		})
+	})
+
+	it('never lowers: a lift below the own grant leaves the own grant', () => {
+		const grants = [grant({ rung: 'do' }), lift({ rung: 'ask' })]
+		expect(viewGrants(AGENT, KIND, grants, [], { conversationId: CHAT, now: NOW }).own).toBe('do')
+	})
+})

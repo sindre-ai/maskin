@@ -1,6 +1,6 @@
 import type { Database, Transaction } from '@maskin/db'
 import { capabilityGrants } from '@maskin/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq, gt, isNull, or, sql } from 'drizzle-orm'
 import type { Grant } from './grants'
 
 /**
@@ -16,7 +16,13 @@ export async function loadCapabilityGrants(
 	const rows = await db
 		.select()
 		.from(capabilityGrants)
-		.where(eq(capabilityGrants.workspaceId, workspaceId))
+		// A row whose expiry has passed is not read, by the database clock. Rows with no expiry stay.
+		.where(
+			and(
+				eq(capabilityGrants.workspaceId, workspaceId),
+				or(isNull(capabilityGrants.expiresAt), gt(capabilityGrants.expiresAt, sql`now()`)),
+			),
+		)
 	return rows.map((r) => ({
 		id: r.id,
 		agentId: r.agentId,
@@ -28,5 +34,7 @@ export async function loadCapabilityGrants(
 		maxAmount: r.maxAmount === null ? null : Number(r.maxAmount),
 		maxPerDay: r.maxPerDay,
 		source: r.source,
+		conversationId: r.conversationId,
+		expiresAt: r.expiresAt,
 	}))
 }
