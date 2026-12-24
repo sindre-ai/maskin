@@ -229,6 +229,21 @@ describe('the default row and the chat lift', () => {
 		expect(await loadCapabilityGrants(db, ws.id)).toHaveLength(2)
 	})
 
+	it('refuses an expiry on any row that is not a chat lift', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		const base = own(ws.id, agent.id)
+		await expect(
+			db.insert(capabilityGrants).values({ ...base, expiresAt: future() }),
+		).rejects.toThrow()
+		await expect(
+			db
+				.insert(capabilityGrants)
+				.values({ ...base, narrows: true, rung: 'ask', expiresAt: future() }),
+		).rejects.toThrow()
+		expect(await loadCapabilityGrants(db, ws.id)).toHaveLength(0)
+	})
+
 	it('refuses a lift that is an exception or has no agent', async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
 		const agent = await insertAgent(ws.id)

@@ -9,6 +9,7 @@ DELETE FROM "capability_grants" WHERE "agent_id" IS NULL AND NOT "narrows";
 DELETE FROM "capability_grants" WHERE "conversation_id" IS NOT NULL;
 DROP INDEX IF EXISTS "capability_grants_scope_uniq";
 CREATE UNIQUE INDEX IF NOT EXISTS "capability_grants_scope_uniq" ON "capability_grants" USING btree ("workspace_id", coalesce("agent_id", '00000000-0000-0000-0000-000000000000'::uuid), "capability", "narrows", coalesce("audience", ''), coalesce("initiator", ''));
+ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_only_lift_expires";
 ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_lift_shape";
 ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_lift_expires";
 ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_own_shape";

@@ -8,7 +8,8 @@
 -- 2. The chat lift. Two nullable columns, expires_at and conversation_id (cascade with the chat).
 --    The chat goes into the unique index, so a lift sits beside the agent's own grant. A row with
 --    a chat must have an expiry, so a lift can never be permanent, and it is an own-type grant of
---    one agent (never an exception, never a default).
+--    one agent (never an exception, never a default). Only a lift may expire: an own grant with an
+--    expiry and no chat is refused, so a grant can never lapse and silently fall back to the old level.
 --
 -- The table is still empty and nothing reads these columns for a decision yet, so nothing opens.
 -- Additive on an empty table: no lock or backfill concern.
@@ -21,9 +22,17 @@ ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_own
 --> statement-breakpoint
 ALTER TABLE "capability_grants" ADD CONSTRAINT "capability_grants_own_shape" CHECK ("narrows" OR ("audience" IS NULL AND "initiator" IS NULL AND "max_amount" IS NULL AND "max_per_day" IS NULL AND ("agent_id" IS NOT NULL OR ("conversation_id" IS NULL AND "expires_at" IS NULL))));
 --> statement-breakpoint
+ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_lift_expires";
+--> statement-breakpoint
 ALTER TABLE "capability_grants" ADD CONSTRAINT "capability_grants_lift_expires" CHECK ("conversation_id" IS NULL OR "expires_at" IS NOT NULL);
 --> statement-breakpoint
+ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_lift_shape";
+--> statement-breakpoint
 ALTER TABLE "capability_grants" ADD CONSTRAINT "capability_grants_lift_shape" CHECK ("conversation_id" IS NULL OR (NOT "narrows" AND "agent_id" IS NOT NULL));
+--> statement-breakpoint
+ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_only_lift_expires";
+--> statement-breakpoint
+ALTER TABLE "capability_grants" ADD CONSTRAINT "capability_grants_only_lift_expires" CHECK ("expires_at" IS NULL OR "conversation_id" IS NOT NULL);
 --> statement-breakpoint
 DROP INDEX IF EXISTS "capability_grants_scope_uniq";
 --> statement-breakpoint

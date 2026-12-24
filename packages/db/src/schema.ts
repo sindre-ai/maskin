@@ -783,6 +783,11 @@ export const capabilityGrants = pgTable(
 			'capability_grants_lift_shape',
 			sql`${t.conversationId} IS NULL OR (NOT ${t.narrows} AND ${t.agentId} IS NOT NULL)`,
 		),
+		// Only a chat lift may expire, so an own grant never lapses and falls back to the old level.
+		check(
+			'capability_grants_only_lift_expires',
+			sql`${t.expiresAt} IS NULL OR ${t.conversationId} IS NOT NULL`,
+		),
 		check(
 			'capability_grants_narrows_rung',
 			sql`NOT ${t.narrows} OR ${t.rung} IN ('ask', 'check_then_do', 'do_and_tell')`,
