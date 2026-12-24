@@ -11,6 +11,7 @@ import { Hono } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { EventSealJob, SEAL_AFTER_MS } from '../../jobs/event-seals'
 import { recordEvent } from '../../lib/events/record-event'
+import { readHistoryRows } from '../../lib/history-seals'
 import { insertWorkspace } from '../factories'
 import { db, getTestActorId, sql } from './global-setup'
 
@@ -200,6 +201,31 @@ describe('history seals and export', () => {
 		const { text: before } = await download(workspaceId, 'admin', '?from=2000-01-01&to=2000-01-02')
 		expect(before).not.toContain('"t":"seal"')
 		expect((await check(before)).code).toBe(0)
+	})
+
+	it('reads and seals rows in number order, not text order', async () => {
+		// As text, '100000000' sorts before '99999998'. Rows are read and hashed in id order.
+		const ids = [99_999_998, 99_999_999, 100_000_000, 100_000_001]
+		for (const id of ids) {
+			await db.insert(events).values({
+				id,
+				workspaceId,
+				actorId: getTestActorId(),
+				action: 'created',
+				entityType: 'workspace',
+				entityId: workspaceId,
+				data: { id },
+			})
+		}
+		const rows = await readHistoryRows(db, workspaceId, { fromId: 1, limit: 100 })
+		const got = rows.map((r) => r.id)
+		expect(got).toEqual([...got].sort((a, b) => a - b))
+		expect(got.slice(-4)).toEqual(ids)
+
+		expect(await new EventSealJob(db, later).sealWorkspace(workspaceId)).toBe('sealed')
+		const [seal] = await sql<{ row_count: number }[]>`
+			SELECT row_count FROM event_seals WHERE workspace_id = ${workspaceId}`
+		expect(seal?.row_count).toBe(got.length)
 	})
 
 	it('refuses everyone but owners and admins, and bad dates', async () => {

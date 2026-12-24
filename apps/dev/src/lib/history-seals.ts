@@ -84,7 +84,7 @@ export async function readHistoryRows(
 		WHERE workspace_id = ${workspaceId}::uuid
 			AND id >= ${range.afterId !== undefined ? range.afterId + 1 : range.fromId}
 			${range.toId !== undefined ? sql`AND id <= ${range.toId}` : sql``}
-		ORDER BY id
+		ORDER BY events.id
 		LIMIT ${range.limit}
 	`)) as unknown as RawRow[]
 	return rows.map((r) => ({

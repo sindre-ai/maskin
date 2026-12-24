@@ -91,7 +91,7 @@ app.get('/export', async (c) => {
 		WHERE workspace_id = ${workspaceId}::uuid
 			${fromAt ? sql`AND last_created_at >= ${fromAt.toISOString()}::timestamptz` : sql``}
 			${toAt ? sql`AND first_created_at < ${toAt.toISOString()}::timestamptz` : sql``}
-		ORDER BY from_event_id
+		ORDER BY event_seals.from_event_id
 	`)) as unknown as SealRow[]
 
 	// Rows after the newest seal of the workspace are not sealed yet; those inside the dates follow
