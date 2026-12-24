@@ -30,7 +30,7 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import { usagePercent } from '@maskin/shared'
-import { and, eq, gte, inArray, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isEuOnlyLlm } from '../lib/eu-only-llm'
 import { getPlanUsageForWorkspaces } from '../lib/llm-routing'
