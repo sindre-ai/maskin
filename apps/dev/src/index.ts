@@ -45,6 +45,7 @@ import {
 	type DevBootstrapResult,
 	maybeBootstrapDev,
 	seedMarketplaceIfEmpty,
+	seedMarketplaceLoops,
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
 import { registerHeldSendSenders } from './lib/held-sends/senders'
@@ -54,6 +55,7 @@ import { moveCopiesOntoIntegrations } from './lib/integrations/move-copies-to-in
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
 import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
+import { readiness } from './lib/readiness'
 import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
 import { withRunTiming } from './lib/run-timing'
@@ -219,9 +221,15 @@ repopulateLinkedInMcpRegistryOnBoot(db).catch((err) => {
 // LISTEN/NOTIFY requires a direct (session-mode) connection when using a connection
 // pooler in transaction mode. Set DATABASE_URL_DIRECT to a non-pooled connection string.
 const notifyBridge = new PgNotifyBridge(process.env.DATABASE_URL_DIRECT || databaseUrl)
-notifyBridge.start().then(() => {
+// Awaited: /api/ready must not say ready before the bridge listens (events would be missed).
+try {
+	await notifyBridge.start()
+	readiness.notifyBridgeStarted = true
 	logger.info('PG NOTIFY bridge started')
-})
+} catch (err) {
+	logger.error('PG NOTIFY bridge failed to start — exiting', { error: String(err) })
+	process.exit(1)
+}
 
 // S3-compatible storage (SeaweedFS for dev, any S3 service in production)
 const storageProvider = new S3StorageProvider({
@@ -297,6 +305,7 @@ const triggerRunner = new TriggerRunner(db, notifyBridge, sessionManager)
 triggerRunner
 	.start()
 	.then(() => {
+		readiness.triggerRunnerStarted = true
 		logger.info('Trigger runner started')
 	})
 	.catch((err) => {
@@ -756,6 +765,8 @@ const shutdown = async (signal: string, exitCode = 0) => {
 		process.exit(1)
 	}
 	shuttingDown = true
+	// First thing: /api/ready answers 503 from here on, so the proxy stops sending new requests.
+	readiness.shuttingDown = true
 	logger.info(`Received ${signal}, shutting down`)
 	sessionDispatchQueue.stop()
 	driverWaker.stop()
@@ -825,6 +836,7 @@ logger.info(`Starting server on port ${port}`)
 let bootstrap: DevBootstrapResult | null = null
 try {
 	// Before the dev workspace is made: a new workspace installs Knowledge Wiki from the marketplace.
+	// (Local dev only. Production syncs the marketplace after the port is open, below.)
 	await seedMarketplaceIfEmpty(db)
 	bootstrap = await maybeBootstrapDev(db, agentStorage, sessionManager, storageProvider)
 	if (bootstrap) {
@@ -896,6 +908,22 @@ ${mcpSetup}
 	})
 })
 nodeWebSocket?.injectWebSocket(server)
+
+// The marketplace sync used to run before the server listened, which held every deploy back by the
+// seed's run time. It is idempotent, so running it once the port is open changes nothing but when.
+// A failure is logged and never stops the app. Local dev already synced before bootstrap above.
+if (process.env.NODE_ENV === 'production') {
+	void seedMarketplaceLoops(db).then(
+		(result) =>
+			logger.info('Marketplace sync', {
+				inserted: result.inserted.length,
+				updated: result.updated.length,
+				unchanged: result.unchanged.length,
+				retired: result.retired.length,
+			}),
+		(err) => logger.error('Marketplace sync failed', { error: String(err) }),
+	)
+}
 
 // Hono has no WebSocket support, so the workspace-desktop stream is handled on
 // the raw http.Server — see services/desktop-relay.ts. Any other upgrade
