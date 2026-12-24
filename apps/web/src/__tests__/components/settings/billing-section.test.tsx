@@ -5,7 +5,6 @@
 import { PlanPercentProvider } from '@/components/billing/plan-percent-context'
 import {
 	BillingSection,
-	cameFromCapNotice,
 	formatCredits,
 	formatResetsIn,
 } from '@/components/settings/billing-section'
@@ -43,16 +42,6 @@ const baseUsage = {
 	credit_topup_available: true,
 	linkedin_identity_addon: null,
 }
-
-describe('cameFromCapNotice', () => {
-	it('is true only for the link in the plan-used-up mail', () => {
-		expect(cameFromCapNotice('?surface=email&block=plan_limit')).toBe(true)
-		expect(cameFromCapNotice('?block=plan_limit&surface=email&x=1')).toBe(true)
-		expect(cameFromCapNotice('')).toBe(false)
-		expect(cameFromCapNotice('?surface=email')).toBe(false)
-		expect(cameFromCapNotice('?surface=email&block=other')).toBe(false)
-	})
-})
 
 describe('formatCredits', () => {
 	it('renders cents as a dollar amount', () => {
