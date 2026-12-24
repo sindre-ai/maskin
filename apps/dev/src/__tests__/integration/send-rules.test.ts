@@ -1,5 +1,7 @@
 import { integrations, mandates, workspaceMembers } from '@maskin/db/schema'
 import { lookUpSettlingRule } from '../../lib/ask-settlement'
+import { deriveAudience } from '../../lib/mandates/audience'
+import { detectFloor } from '../../lib/mandates/floors'
 import { decideSendByRules, emailAudienceFacts } from '../../lib/mandates/send-rules'
 import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
@@ -99,6 +101,33 @@ describe('emailAudienceFacts', () => {
 		})
 		expect(await emailAudienceFacts(db, ws.id, ['mette@northwind.dk', 'new@other.com'])).toEqual({})
 		expect(await emailAudienceFacts(db, ws.id, [])).toEqual({})
+	})
+})
+
+describe('the first-contact floor on an existing thread', () => {
+	it('still holds when a reply adds a recipient the workspace has never written to', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		await insertObject(db, ws.id, getTestActorId(), {
+			type: 'contact',
+			status: 'active',
+			metadata: { email: 'mette@northwind.dk' },
+		})
+		const send = {
+			write: true,
+			isSend: true,
+			kind: 'email',
+			text: 'Hi, here is the agenda for Tuesday.',
+		}
+		// The thread's known contact alone: not a first contact.
+		const known = deriveAudience(await emailAudienceFacts(db, ws.id, ['mette@northwind.dk']))
+		expect(detectFloor({ ...send, audience: known })).toBeNull()
+		// The same thread with a new address added: nothing says that address wrote in the thread,
+		// so the audience is first contact and the floor asks.
+		const mixed = deriveAudience(
+			await emailAudienceFacts(db, ws.id, ['mette@northwind.dk', 'new@other.com']),
+		)
+		expect(mixed).toBe('first_contact')
+		expect(detectFloor({ ...send, audience: mixed })).toBe('first_contact')
 	})
 })
 

@@ -99,6 +99,12 @@ vi.mock('../../../lib/integrations/agent-access', async (importOriginal) => ({
 	listAgentAccess: vi.fn(async () => []),
 }))
 
+// The launch also reads the agent's grants, a query of its own that would take a queued select.
+vi.mock('@mandat/api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@mandat/api')>()),
+	loadCapabilityGrants: vi.fn(async () => []),
+}))
+
 vi.mock('../../../lib/crypto', () => ({
 	decrypt: vi.fn().mockReturnValue('decrypted'),
 }))
