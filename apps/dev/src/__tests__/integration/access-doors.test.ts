@@ -197,7 +197,8 @@ describe('the switches page', () => {
 		const shadow = body.protections.filter((p) => p.protection !== 'stopped')
 		expect(shadow).toHaveLength(5)
 		for (const p of shadow) {
-			expect(p.mode).toBe('shadow')
+			// The person-only rule starts on by itself when nothing was counted against it (spec 12.6).
+			expect(p.mode).toBe(p.protection === 'person_only_changes' ? 'on' : 'shadow')
 			expect(p.shadow_started_at).not.toBeNull()
 			const days =
 				(new Date(p.decide_by as string).getTime() -
