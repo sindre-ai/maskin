@@ -63,15 +63,24 @@ import { useNotifications } from '@/hooks/use-notifications'
 import { useDeleteObject, useObject, useUpdateObject } from '@/hooks/use-objects'
 import { useCreateTrigger, useTriggerSummaries } from '@/hooks/use-triggers'
 import {
+	type PeriodPickerLocation,
 	trackAskBannerDecideClicked,
 	trackLoopResultOpened,
 	trackLoopViewed,
+	trackPeriodPickerChanged,
 } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { LoopSummary } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { CREATE_VIEW_LABEL } from '@/lib/create-view-message'
+import {
+	type FlowPeriod,
+	type PeriodSearch,
+	periodFromSearch,
+	periodToSearch,
+	validatePeriodSearch,
+} from '@/lib/flow-period'
 import { nextFireAt, nextFireLabel } from '@/lib/loop-next-fire'
 import { type LoopPlan, parseLoopDescription } from '@/lib/loop-plan'
 import { queryKeys } from '@/lib/query-keys'
@@ -113,6 +122,9 @@ const SLOW_LOAD_MESSAGE = 'The server may be busy.'
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/$loopId')({
 	component: LoopDetailRoute,
+	// The period the page counts its numbers for rides in the address (?period=last_week), so a copied
+	// link opens the same window. Anything unknown is dropped and the page opens on Last 7 days.
+	validateSearch: (search: Record<string, unknown>): PeriodSearch => validatePeriodSearch(search),
 	errorComponent: ({ error, reset }) => <RouteError error={error} reset={reset} />,
 })
 
@@ -149,6 +161,9 @@ function SetupBlock({
 
 function LoopDetailRoute() {
 	const { loopId } = Route.useParams()
+	const search = Route.useSearch()
+	const navigatePeriod = Route.useNavigate()
+	const period = useMemo(() => periodFromSearch(search), [search])
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const createView = useCreateViewWithAgent()
@@ -156,9 +171,10 @@ function LoopDetailRoute() {
 		data: loop,
 		isLoading: loopLoading,
 		isError: isLoopError,
+		isPlaceholderData: loopPeriodLoading,
 		error: loopError,
 		refetch: refetchLoop,
-	} = useLoop(loopId, workspaceId)
+	} = useLoop(loopId, workspaceId, period)
 	const objectQuery = useObject(loopId)
 	const { data: object } = objectQuery
 	useDocumentTitle(loop?.name)
@@ -171,6 +187,15 @@ function LoopDetailRoute() {
 		viewedLoopRef.current = viewedLoopId
 		trackLoopViewed({ entity_id: viewedLoopId })
 	}, [viewedLoopId])
+	// One window per flow page, shared by the Overview and every results tab. A change is one event
+	// (a custom range counts once, on Apply); opening a link with a period in it sends nothing.
+	const handlePeriodChange = useCallback(
+		(next: FlowPeriod, location: PeriodPickerLocation) => {
+			void navigatePeriod({ search: periodToSearch(next), replace: false })
+			trackPeriodPickerChanged({ flow_id: loopId, period: next.id, location })
+		},
+		[navigatePeriod, loopId],
+	)
 	const triggersQuery = useTriggerSummaries(workspaceId)
 	const { data: triggers } = triggersQuery
 	const actorsQuery = useActors(workspaceId)
@@ -491,18 +516,22 @@ function LoopDetailRoute() {
 			const detailKey = queryKeys.loops.detail(workspaceId, loopId)
 			await queryClient.cancelQueries({ queryKey: listKey })
 			const previousList = queryClient.getQueryData<{ loops: LoopSummary[] }>(listKey)
-			const previousDetail = queryClient.getQueryData<{ loops: LoopSummary[] }>(detailKey)
+			const previousDetails = queryClient.getQueriesData<{ loops: LoopSummary[] }>({
+				queryKey: detailKey,
+			})
 			const withTags = (data: { loops: LoopSummary[] }) => ({
 				...data,
 				loops: data.loops.map((l) => (l.id === loopId ? { ...l, tags } : l)),
 			})
 			if (previousList) queryClient.setQueryData(listKey, withTags(previousList))
-			if (previousDetail) queryClient.setQueryData(detailKey, withTags(previousDetail))
+			queryClient.setQueriesData<{ loops: LoopSummary[] }>({ queryKey: detailKey }, (data) =>
+				data ? withTags(data) : data,
+			)
 			try {
 				await updateObject.mutateAsync({ id: loopId, data: { metadata: { tags } } })
 			} catch {
 				if (previousList) queryClient.setQueryData(listKey, previousList)
-				if (previousDetail) queryClient.setQueryData(detailKey, previousDetail)
+				for (const [key, data] of previousDetails) queryClient.setQueryData(key, data)
 				toast.error('Could not save your changes')
 			}
 		},
@@ -1014,7 +1043,15 @@ function LoopDetailRoute() {
 							</div>
 						)}
 
-						<TargetsAndOwners loop={loop} actors={actors} />
+						<TargetsAndOwners
+							loop={loop}
+							actors={actors}
+							period={period}
+							onPeriodChange={(next) => handlePeriodChange(next, 'targets')}
+							loading={loopPeriodLoading}
+							failed={isLoopError && Boolean(loop)}
+							onRetry={() => refetchLoop()}
+						/>
 
 						<SetupBlock label="Ends when" text={loop.closeCondition} />
 
@@ -1069,6 +1106,8 @@ function LoopDetailRoute() {
 								canWrite && object ? () => void handleRemoveView(activeView.fileId) : undefined
 							}
 							busy={updateObject.isPending}
+							period={period}
+							onPeriodChange={(next) => handlePeriodChange(next, 'results_tab')}
 						/>
 					</div>
 				)}

@@ -19,6 +19,7 @@ import {
 	type LoopTargetView,
 	SAFE_METADATA_FIELD_NAME_RE,
 	TERMINAL_STATUSES_BY_TYPE,
+	createApiError,
 	findChange,
 	getChangesFromEventData,
 	listLoopBriefingsResponseSchema,
@@ -394,10 +395,23 @@ function buildClosedRules(loopRows: Array<{ id: string; metadata: unknown }>) {
 	return { closedStatusesFor, isClosedByStatus, closedWhenByLoop, isClosedSql }
 }
 
+const periodDay = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/)
+	.refine((v) => new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v, 'Not a real day')
+	.optional()
+
 const listLoopsQuerySchema = z.object({
 	id: z.string().uuid().optional().openapi({
 		description:
 			'Scope the result to a single loop id (used by get_loop). Omit to list every loop in the workspace.',
+	}),
+	period_from: periodDay.openapi({
+		description:
+			"First day (YYYY-MM-DD, Copenhagen) the live target counts cover. Send with period_to. Omit both for each count's own window (today, this week, last 30 days).",
+	}),
+	period_to: periodDay.openapi({
+		description: 'Last day (YYYY-MM-DD, Copenhagen) the live target counts cover, included.',
 	}),
 })
 
@@ -427,7 +441,19 @@ const listLoopsRoute = createRoute({
 app.openapi(listLoopsRoute, (async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
-	const { id } = c.req.valid('query')
+	const { id, period_from: periodFrom, period_to: periodTo } = c.req.valid('query')
+	if (
+		(periodFrom === undefined) !== (periodTo === undefined) ||
+		(periodFrom && periodTo && periodFrom > periodTo)
+	) {
+		return c.json(
+			createApiError(
+				'VALIDATION_ERROR',
+				'Send period_from and period_to together, first day first',
+			),
+			400,
+		)
+	}
 
 	// Load every Loop in the workspace, or just one when `id` is passed (used
 	// by get_loop) — the derived-stats logic below is unaware of the
@@ -856,7 +882,13 @@ app.openapi(listLoopsRoute, (async (c) => {
 	}
 
 	// `metric:` targets read a live count, whatever number is stored on the row.
-	await applyLiveTargets(db, workspaceId, response.loops)
+	await applyLiveTargets(
+		db,
+		workspaceId,
+		response.loops,
+		new Date(),
+		periodFrom && periodTo ? { from: periodFrom, to: periodTo } : undefined,
+	)
 
 	return c.json(response)
 }) as RouteHandler<typeof listLoopsRoute, Env>)

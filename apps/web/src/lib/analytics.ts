@@ -569,6 +569,25 @@ export function trackLoopResultOpened(p: { entity_id: string; result_kind: LoopR
 	})
 }
 
+// A person picked a different period on a flow page (the Targets heading or a results tab). Sent on
+// a real change only: not on page load, not for a link that opens with a period in it, and not when
+// the same choice is picked again. A custom range is sent once on Apply. Names only, no dates.
+// `workspace_id` and the actor fields ride as super-properties.
+export type PeriodPickerLocation = 'targets' | 'results_tab'
+
+export function trackPeriodPickerChanged(p: {
+	flow_id: string
+	period: string
+	location: PeriodPickerLocation
+}): void {
+	trackEvent('period_picker_changed', {
+		flow_id: p.flow_id,
+		period: p.period,
+		location: p.location,
+		feature_area: featureAreaForEvent('period_picker_changed'),
+	})
+}
+
 // A person (or an agent acting through the page) opened an item from a loop view, or changed
 // or approved one from its card beside the view (bet Act on items inside loop views). Sent on
 // the click, before the change is saved, so every saved change has a click to match. `surface`

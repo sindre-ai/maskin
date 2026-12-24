@@ -31,6 +31,8 @@ export type CallWindow = { from: string; to: string }
 type MetricSpec = Omit<DataQueryInput, 'scope' | 'timezone' | 'aggregate'>
 
 type MetricDefinition = {
+	/** True when the metric counts calls over the window, so a window asked for changes its number. */
+	windowed?: boolean
 	/**
 	 * The queries to run, as the same specs a view sends to the data query. Scope is always the
 	 * flow. The call-day metrics count over the window passed in, the rest ignore it.
@@ -63,9 +65,9 @@ const BOOKED = ['meeting_booked', 'converted']
  */
 const PHONE_SALES_METRICS: Record<string, MetricDefinition> = {
 	calls_total: { queries: () => [calls] },
-	calls_today: { queries: (w) => [inWindow(w)] },
-	calls_this_week: { queries: (w) => [inWindow(w)] },
-	calls_last_30_days: { queries: (w) => [inWindow(w)] },
+	calls_today: { windowed: true, queries: (w) => [inWindow(w)] },
+	calls_this_week: { windowed: true, queries: (w) => [inWindow(w)] },
+	calls_last_30_days: { windowed: true, queries: (w) => [inWindow(w)] },
 	call_ready: {
 		queries: () => [
 			{ type: 'contact', filters: { status: 'qualified', metadata: { next_channel: 'call' } } },
@@ -211,6 +213,7 @@ export async function applyLiveTargets(
 			row.actual = count
 			row.manual = false
 			row.readAt = undefined
+			if (window && metric.windowed) row.windowed = true
 		}),
 	)
 }
