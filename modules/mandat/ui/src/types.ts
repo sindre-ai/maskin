@@ -57,3 +57,62 @@ export type RungAnswer = { ok: true } | { ok: false; reason?: string }
 
 /** A flat object of host strings. A missing key renders the key name, never a guess. */
 export type MandatStrings = Record<string, string>
+
+/** A rule's step. Ask holds for a person, the other two let the agent act. */
+export type Tier = 'ask' | 'check_then_do' | 'do_and_tell'
+export type Audience = 'internal' | 'existing_thread' | 'warm_contact' | 'first_contact' | 'public'
+export type Initiator = 'person' | 'routine' | 'agent' | 'unknown'
+
+/** One rule that narrows a capability: who it covers, to whom, who started the run, the caps. */
+export interface WhoMayRule {
+	id: string
+	/** null covers every agent. */
+	agentId: string | null
+	agentName: string | null
+	audience: Audience | null
+	initiator: Initiator | null
+	tier: Tier
+	maxAmount: number | null
+	maxPerDay: number | null
+	/** The host's one sentence for the rule, the same words the For You card uses. */
+	sentence: string
+}
+
+export interface WhoMayCapability {
+	kind: string
+	label: string
+	tiers: Tier[]
+	scopes: { audience: boolean; initiator: boolean }
+	editable: boolean
+	rules: WhoMayRule[]
+}
+
+export interface WhoMayData {
+	v: 1
+	canEdit: boolean
+	thing: { id: string; name: string }
+	agents: MandatAgent[]
+	capabilities: WhoMayCapability[]
+}
+
+/** One tap on Save in the rule editor. The host saves it, and removes `replaces` if the scope moved. */
+export interface RuleChange {
+	requestId: string
+	kind: string
+	agentId: string | null
+	audience: Audience | null
+	initiator: Initiator | null
+	tier: Tier
+	maxAmount: number | null
+	maxPerDay: number | null
+	/** The rule being edited, when there is one. */
+	replaces: string | null
+	via: 'who_may'
+}
+
+export interface RuleRemoval {
+	requestId: string
+	id: string
+	kind: string
+	via: 'who_may'
+}

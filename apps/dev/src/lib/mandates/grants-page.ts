@@ -154,8 +154,18 @@ export async function buildGrantsPage(
 		loadCapabilityGrants(db, workspaceId),
 		isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId),
 	])
+	const accessByAgent = await loadAccessByAgent(db, workspaceId, agents)
+	return composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows })
+}
+
+/** What each agent may use today, one list per agent. */
+export async function loadAccessByAgent(
+	db: Database,
+	workspaceId: string,
+	agents: ReadonlyArray<{ id: string }>,
+): Promise<Map<string, ActorIntegrationAccess[]>> {
 	const lists = await Promise.all(agents.map((a) => listAgentAccess(db, workspaceId, a.id)))
 	const accessByAgent = new Map<string, ActorIntegrationAccess[]>()
 	for (const [i, agent] of agents.entries()) accessByAgent.set(agent.id, lists[i] ?? [])
-	return composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows })
+	return accessByAgent
 }

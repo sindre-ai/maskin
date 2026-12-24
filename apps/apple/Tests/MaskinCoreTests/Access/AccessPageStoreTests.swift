@@ -7,10 +7,22 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	var snapshot: AccessPageSnapshot
 	var failSet = false
 	private(set) var saved: [(thing: String, agent: String, rung: AccessRung)] = []
+	var sheet = WhoMaySheetData(canEdit: true, agents: [], capabilities: [])
+	private(set) var savedRules: [WhoMayRuleDraft] = []
+	private(set) var removedRules: [String] = []
 
 	init(snapshot: AccessPageSnapshot) { self.snapshot = snapshot }
 
 	func page() async throws -> AccessPageSnapshot { snapshot }
+
+	func whoMay(thing: String) async throws -> WhoMaySheetData { sheet }
+
+	func saveRule(_ draft: WhoMayRuleDraft) async throws {
+		if failSet { throw AccessPageError("Couldn't save that. Nothing changed.") }
+		savedRules.append(draft)
+	}
+
+	func removeRule(id: String) async throws { removedRules.append(id) }
 
 	func setRung(thing: String, agent: String, rung: AccessRung) async throws {
 		if failSet { throw AccessPageError("Couldn't save that. Nothing changed.") }
@@ -101,5 +113,63 @@ struct AccessPageStoreTests {
 		#expect(AccessRung.ask.integrationAccess == "draft")
 		#expect(AccessRung.do.integrationAccess == "read_write")
 		#expect(AccessRung.check.integrationAccess == nil)
+	}
+
+	@Test("opening the sheet reads the rules of that thing")
+	func opensWhoMay() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.sheet = WhoMaySheetData(
+			canEdit: true, agents: [AccessAgent(id: "a1", name: "Alma")],
+			capabilities: [
+				WhoMayCapability(
+					kind: "email", label: "Email", tiers: ["ask", "check_then_do", "do_and_tell"],
+					scopes: .init(audience: true, initiator: true), editable: true,
+					rules: [WhoMayRule(id: "r1", agentId: "a1", tier: "ask", sentence: "Alma asks a person first on Email.")])
+			])
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.openWhoMay(store.rows[0])
+		#expect(store.whoMayThing?.name == "Gmail")
+		#expect(store.whoMay?.capabilities.first?.rules.first?.sentence == "Alma asks a person first on Email.")
+	}
+
+	@Test("a rule saved with the same scope replaces nothing else")
+	func savesRuleInPlace() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.openWhoMay(store.rows[0])
+		let old = WhoMayRule(id: "r1", agentId: "a1", audience: "first_contact", tier: "ask", sentence: "")
+		let saved = await store.saveRule(
+			WhoMayRuleDraft(kind: "email", agentId: "a1", tier: "check_then_do", audience: "first_contact", replaces: old))
+		#expect(saved)
+		#expect(remote.savedRules.count == 1)
+		#expect(remote.removedRules.isEmpty)
+	}
+
+	@Test("moving a rule's scope saves the new rule and removes the old one")
+	func movesScope() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.openWhoMay(store.rows[0])
+		let old = WhoMayRule(id: "r1", agentId: "a1", audience: "first_contact", tier: "ask", sentence: "")
+		_ = await store.saveRule(
+			WhoMayRuleDraft(kind: "email", agentId: "a1", tier: "ask", audience: "public", replaces: old))
+		#expect(remote.savedRules.count == 1)
+		#expect(remote.removedRules == ["r1"])
+	}
+
+	@Test("a refused rule says so and saves nothing")
+	func refusedRule() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.failSet = true
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.openWhoMay(store.rows[0])
+		let saved = await store.saveRule(WhoMayRuleDraft(kind: "email", tier: "ask"))
+		#expect(!saved)
+		#expect(remote.savedRules.isEmpty)
+		#expect(store.whoMayError == "Couldn't save that. Nothing changed.")
 	}
 }

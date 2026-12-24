@@ -22,6 +22,14 @@ export {
 export { RUNG_ABOVE_TEXT, buildGrantsLine } from './grants-line'
 export { loadCapabilityGrants } from './store'
 export {
+	AUDIENCE_LABEL,
+	AUDIENCE_PHRASE,
+	INITIATOR_LABEL,
+	INITIATOR_PHRASE,
+	type RuleFacts,
+	ruleSentence,
+} from './rule-sentence'
+export {
 	BATCH_HELD_OVER,
 	type CapabilityTag,
 	DAILY_COUNT_CAPS,

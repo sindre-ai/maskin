@@ -1,11 +1,20 @@
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RouteError } from '@/components/shared/route-error'
-import { useGrantsPage } from '@/hooks/use-mandates'
+import { useGrantsPage, useWhoMay } from '@/hooks/use-mandates'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
-import { MandatPage, type MandatStrings, type Rung, type RungChange } from '@mandat/ui'
+import {
+	MandatPage,
+	type MandatStrings,
+	type RuleChange,
+	type RuleRemoval,
+	type Rung,
+	type RungChange,
+	WhoMaySheet,
+} from '@mandat/ui'
 import '@mandat/ui/styles.css'
 import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 
 /** The words the page shows. The module has none of its own: the host supplies every string. */
 export const ACCESS_STRINGS: MandatStrings = {
@@ -44,6 +53,41 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'action.cancel': 'Cancel',
 	'a11y.change': 'Change what {agent} may do with {thing}',
 	'toast.saved': '{thing} is now {rung}.',
+	'action.whoMay': 'Who may',
+	'action.remove': 'Remove',
+	'action.close': 'Close',
+	'a11y.whoMay': 'Who may use {thing}',
+	'whomay.title': 'Who may use {thing}',
+	'whomay.intro':
+		'The rules that narrow what an agent may do here. Each says who, to whom and how much.',
+	'whomay.none': 'No rules. Each agent follows its rung alone.',
+	'whomay.add': 'Add a rule',
+	'whomay.editing': 'Change this rule',
+	'whomay.adding': 'New rule for {kind}',
+	'whomay.moved':
+		'The rules for this moved to the new access store. They show here but are not changed here yet.',
+	'field.agent': 'Agent',
+	'field.step': 'What happens',
+	'field.audience': 'To whom',
+	'field.initiator': 'Who started the run',
+	'field.maxAmount': 'Most for one action (leave empty for no limit)',
+	'field.maxPerDay': 'Most a day (leave empty for no limit)',
+	'scope.everyAgent': 'Every agent',
+	'scope.anyAudience': 'Anyone',
+	'scope.anyInitiator': 'Whoever started it',
+	'tier.ask': 'Ask a person first',
+	'tier.check_then_do': 'Check, then do',
+	'tier.do_and_tell': 'Do, then tell a person',
+	'audience.internal': 'Inside the workspace',
+	'audience.existing_thread': 'An existing thread',
+	'audience.warm_contact': 'Someone we know',
+	'audience.first_contact': 'Someone new',
+	'audience.public': 'In public',
+	'initiator.person': 'A person',
+	'initiator.routine': 'A routine',
+	'initiator.agent': 'Another agent',
+	'initiator.unknown': 'Not known',
+	'error.caps': 'Limits must be above zero, and the daily limit a whole number.',
 	readonly: 'Only a person who is an admin or owner can change this.',
 	'error.save': 'Could not save that. Nothing changed.',
 }
@@ -63,6 +107,8 @@ const ACCESS_OF_RUNG: Partial<Record<Rung, 'none' | 'read' | 'draft' | 'read_wri
 export function AccessPage({ workspaceId }: { workspaceId: string }) {
 	const query = useGrantsPage(workspaceId)
 	const queryClient = useQueryClient()
+	const [whoMayThing, setWhoMayThing] = useState<string | null>(null)
+	const whoMay = useWhoMay(workspaceId, whoMayThing)
 
 	if (query.isLoading) return <ListSkeleton />
 	if (query.error || !query.data) {
@@ -82,13 +128,80 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 		return { ok: true as const }
 	}
 
+	const refreshRules = async () => {
+		if (whoMayThing) {
+			await queryClient.invalidateQueries({
+				queryKey: queryKeys.mandates.whoMay(workspaceId, whoMayThing),
+			})
+		}
+		await queryClient.invalidateQueries({ queryKey: queryKeys.mandates.grantsPage(workspaceId) })
+	}
+
+	const saveRule = async (change: RuleChange) => {
+		try {
+			await api.mandates.saveRow(workspaceId, {
+				agent_id: change.agentId,
+				kind: change.kind,
+				audience: change.audience,
+				initiator: change.initiator,
+				tier: change.tier,
+				max_amount: change.maxAmount,
+				max_per_day: change.maxPerDay,
+			})
+			// A rule is keyed on its scope. Moving the scope saved a new rule, so the old one goes.
+			const old = whoMay.data?.capabilities
+				.find((c) => c.kind === change.kind)
+				?.rules.find((r) => r.id === change.replaces)
+			if (
+				old &&
+				(old.agentId !== change.agentId ||
+					old.audience !== change.audience ||
+					old.initiator !== change.initiator)
+			) {
+				await api.mandates.revokeRow(workspaceId, old.id)
+			}
+		} catch (err) {
+			await refreshRules()
+			return { ok: false as const, reason: err instanceof Error ? err.message : 'error' }
+		}
+		await refreshRules()
+		return { ok: true as const }
+	}
+
+	const removeRule = async (removal: RuleRemoval) => {
+		try {
+			await api.mandates.revokeRow(workspaceId, removal.id)
+		} catch (err) {
+			return { ok: false as const, reason: err instanceof Error ? err.message : 'error' }
+		}
+		await refreshRules()
+		return { ok: true as const }
+	}
+
 	return (
 		<div
 			className={
 				'[--mandat-bg:var(--background)] [--mandat-surface:var(--card)] [--mandat-surface-sunken:var(--secondary)] [--mandat-border:var(--border)] [--mandat-fg:var(--foreground)] [--mandat-fg-muted:var(--muted-foreground)] [--mandat-alone-bg:var(--brand-subtle)] [--mandat-alone-fg:var(--brand-subtle-foreground)] [--mandat-ask-fg:var(--warning)] [--mandat-look-bg:var(--secondary)] [--mandat-look-fg:var(--secondary-foreground)] [--mandat-primary-bg:var(--primary)] [--mandat-primary-fg:var(--primary-foreground)] [--mandat-focus:var(--ring)] [--mandat-danger-fg:var(--error)]'
 			}
 		>
-			<MandatPage data={query.data} strings={ACCESS_STRINGS} onRungChange={save} />
+			<MandatPage
+				data={query.data}
+				strings={ACCESS_STRINGS}
+				onRungChange={save}
+				onOpenWhoMay={(thing) => setWhoMayThing(thing.id)}
+			/>
+			{whoMayThing && whoMay.data ? (
+				<div data-mandat="">
+					<WhoMaySheet
+						key={whoMayThing}
+						data={whoMay.data}
+						strings={ACCESS_STRINGS}
+						onSaveRule={saveRule}
+						onRemoveRule={removeRule}
+						onClose={() => setWhoMayThing(null)}
+					/>
+				</div>
+			) : null}
 		</div>
 	)
 }
