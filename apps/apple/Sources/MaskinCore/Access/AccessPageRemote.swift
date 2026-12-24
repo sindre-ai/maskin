@@ -14,6 +14,16 @@ public protocol AccessPageRemote: Sendable {
 	/// `PUT /api/integrations/:thing/grants/:agent`: saves the rung as the integration level, which
 	/// is where the gates read it until the grants table takes over. Applies to new sessions.
 	func setRung(thing: String, agent: String, rung: AccessRung) async throws
+	/// `GET /api/mandates/who-may?thing=`: the rules that narrow one thing, each with its sentence.
+	func whoMay(thing: String) async throws -> WhoMaySheetData
+	/// `POST /api/mandates/rows`: sets one rule. A second write for the same scope replaces it.
+	func saveRule(_ draft: WhoMayRuleDraft) async throws
+	/// `DELETE /api/mandates/rows/:id`: removes one rule.
+	func removeRule(id: String) async throws
+	/// `POST /api/access/stop`: stops one agent, or every agent when `agent` is nil. A person only.
+	func stop(agent: String?) async throws
+	/// `POST /api/access/resume`: resumes one agent, or the workspace Stop when `agent` is nil.
+	func resume(agent: String?) async throws
 }
 
 /// Production `AccessPageRemote`. Hand-rolled over `URLSession` because the generated client does
@@ -53,11 +63,59 @@ public struct URLSessionAccessPage: AccessPageRemote {
 		_ = try await send(path: "api/integrations/\(thing)/grants/\(agent)", method: "PUT", body: body)
 	}
 
-	private func send(path: String, method: String, body: Data?) async throws -> Data {
+	public func whoMay(thing: String) async throws -> WhoMaySheetData {
+		let data = try await send(
+			path: "api/mandates/who-may", method: "GET", body: nil,
+			query: [URLQueryItem(name: "thing", value: thing)])
+		do {
+			return try JSONDecoder().decode(WhoMaySheetData.self, from: data)
+		} catch {
+			throw AccessPageError("The server's answer could not be read.")
+		}
+	}
+
+	public func saveRule(_ draft: WhoMayRuleDraft) async throws {
+		var object: [String: Any] = ["kind": draft.kind, "tier": draft.tier]
+		object["agent_id"] = draft.agentId ?? NSNull()
+		object["audience"] = draft.audience ?? NSNull()
+		object["initiator"] = draft.initiator ?? NSNull()
+		object["max_amount"] = draft.maxAmount ?? NSNull()
+		object["max_per_day"] = draft.maxPerDay ?? NSNull()
+		let body = try JSONSerialization.data(withJSONObject: object)
+		_ = try await send(path: "api/mandates/rows", method: "POST", body: body)
+	}
+
+	public func removeRule(id: String) async throws {
+		_ = try await send(path: "api/mandates/rows/\(id)", method: "DELETE", body: nil)
+	}
+
+	public func stop(agent: String?) async throws {
+		_ = try await send(path: "api/access/stop", method: "POST", body: Self.agentBody(agent))
+	}
+
+	public func resume(agent: String?) async throws {
+		_ = try await send(path: "api/access/resume", method: "POST", body: Self.agentBody(agent))
+	}
+
+	/// `{"agent_id": "<id>"}` for one agent, `{}` for the whole workspace (the server reads a left
+	/// out agent as the whole workspace).
+	static func agentBody(_ agent: String?) throws -> Data {
+		var body: [String: String] = [:]
+		if let agent { body["agent_id"] = agent }
+		return try JSONSerialization.data(withJSONObject: body)
+	}
+
+	private func send(
+		path: String, method: String, body: Data?, query: [URLQueryItem] = []
+	) async throws -> Data {
 		guard let creds = await credentials(), let workspace = creds.workspaceId else {
 			throw AccessPageError("Sign in again to see this.")
 		}
-		var request = URLRequest(url: baseURL.appendingPathComponent(path))
+		var components = URLComponents(
+			url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+		if !query.isEmpty { components?.queryItems = query }
+		guard let url = components?.url else { throw AccessPageError("Couldn't load the page.") }
+		var request = URLRequest(url: url)
 		request.httpMethod = method
 		request.setValue("Bearer \(creds.apiKey)", forHTTPHeaderField: "Authorization")
 		request.setValue(workspace, forHTTPHeaderField: "X-Workspace-Id")

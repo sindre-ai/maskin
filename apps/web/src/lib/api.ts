@@ -1574,6 +1574,25 @@ export const api = {
 		/** The one access page: agents, things, one rung per agent and thing, the floors. */
 		grantsPage: (workspaceId: string) =>
 			request<GrantsPageResponse>('/mandates/grants-page', { workspaceId }),
+		/** The Who may sheet for one thing: its rules with scope, caps and the card's sentence. */
+		whoMay: (workspaceId: string, thingId: string) =>
+			request<WhoMayResponse>(`/mandates/who-may?thing=${encodeURIComponent(thingId)}`, {
+				workspaceId,
+			}),
+		/** Stop one agent, or every agent when agentId is null. A person only. */
+		stop: (workspaceId: string, agentId: string | null) =>
+			request<{ stopped: true; already_stopped: boolean; failed: string[] }>('/access/stop', {
+				method: 'POST',
+				body: { agent_id: agentId },
+				workspaceId,
+			}),
+		/** Resume one agent, or the workspace Stop when agentId is null. Grants were never touched. */
+		resume: (workspaceId: string, agentId: string | null) =>
+			request<{ resumed: boolean }>('/access/resume', {
+				method: 'POST',
+				body: { agent_id: agentId },
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4667,6 +4686,8 @@ export interface MandateOverviewGrant {
 export interface GrantsPageResponse {
 	v: 1
 	canEdit: boolean
+	/** Every Stop that is on now. agent null is the Stop of the whole workspace. */
+	stops: Array<{ agent: string | null; by: string | null; at: string }>
 	agents: Array<{ id: string; name: string }>
 	things: Array<{
 		id: string
@@ -4698,6 +4719,33 @@ export interface GrantsPageResponse {
 		}>
 	}>
 	floors: Array<{ id: string; name: string }>
+}
+
+/** Same shape as apps/dev/src/lib/mandates/who-may.ts and the Mandat module's WhoMayData. */
+export interface WhoMayResponse {
+	v: 1
+	canEdit: boolean
+	thing: { id: string; name: string; provider: string }
+	agents: Array<{ id: string; name: string }>
+	capabilities: Array<{
+		kind: string
+		label: string
+		tiers: Array<'ask' | 'check_then_do' | 'do_and_tell'>
+		scopes: { audience: boolean; initiator: boolean }
+		editable: boolean
+		rules: Array<{
+			id: string
+			agentId: string | null
+			agentName: string | null
+			audience: 'internal' | 'existing_thread' | 'warm_contact' | 'first_contact' | 'public' | null
+			initiator: 'person' | 'routine' | 'agent' | 'unknown' | null
+			tier: 'ask' | 'check_then_do' | 'do_and_tell'
+			maxAmount: number | null
+			maxPerDay: number | null
+			source: string
+			sentence: string
+		}>
+	}>
 }
 
 export interface MandatesOverviewResponse {

@@ -774,6 +774,66 @@ export const capabilityGrants = pgTable(
 export type CapabilityGrant = typeof capabilityGrants.$inferSelect
 
 /**
+ * A stop: one agent (or, with a null agent_id, the whole workspace) is stopped by a person. While
+ * a row has no resumed_at, the resolver refuses every write, send, spend and delete from the agent
+ * through every door, and waiting holds stop. Reads stay. Nothing is deleted: the grants are
+ * untouched, so resuming restores the earlier rungs by closing the row. The row is the record of
+ * who pressed it and when.
+ */
+export const accessStops = pgTable(
+	'access_stops',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		// Null stops every agent in the workspace.
+		agentId: uuid('agent_id').references(() => actors.id, { onDelete: 'cascade' }),
+		stoppedBy: uuid('stopped_by').references(() => actors.id, { onDelete: 'set null' }),
+		stoppedAt: timestamp('stopped_at', { withTimezone: true }).notNull().defaultNow(),
+		resumedBy: uuid('resumed_by').references(() => actors.id, { onDelete: 'set null' }),
+		resumedAt: timestamp('resumed_at', { withTimezone: true }),
+	},
+	(t) => [
+		// One live stop per agent (or per workspace): a second press finds the first.
+		uniqueIndex('access_stops_live_uniq')
+			.on(t.workspaceId, sql`coalesce(${t.agentId}, '00000000-0000-0000-0000-000000000000'::uuid)`)
+			.where(sql`${t.resumedAt} IS NULL`),
+		index('access_stops_workspace_idx').on(t.workspaceId, t.resumedAt),
+	],
+)
+export type AccessStop = typeof accessStops.$inferSelect
+
+/**
+ * Whether one of the new protections of the one resolver enforces or only counts. A protection
+ * with no row counts only (shadow). A person turns it on with one tap; the row says who and when.
+ * decide_by is 30 days after it started in shadow, so none stays in shadow for good.
+ */
+export const accessProtections = pgTable(
+	'access_protections',
+	{
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		protection: text('protection').notNull(),
+		mode: text('mode').$type<'shadow' | 'on'>().notNull(),
+		shadowStartedAt: timestamp('shadow_started_at', { withTimezone: true }).notNull().defaultNow(),
+		decideBy: timestamp('decide_by', { withTimezone: true }).notNull(),
+		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
+		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspaceId, t.protection] }),
+		check('access_protections_mode_enum', sql`${t.mode} IN ('shadow', 'on')`),
+		check(
+			'access_protections_id_enum',
+			sql`${t.protection} IN ('stopped', 'outside_content', 'handoff_cap', 'daily_cap', 'batch_hold', 'person_only_changes')`,
+		),
+	],
+)
+export type AccessProtection = typeof accessProtections.$inferSelect
+
+/**
  * One allowed send that waits for its release time (the undo window). The sweep releases due
  * rows with the database clock; a cancel moves the same status column, so only one of them wins.
  * The row remembers the mandate row the action came from and the drop a cancel made to it (once
@@ -798,6 +858,8 @@ export const heldSends = pgTable(
 		sessionId: uuid('session_id'),
 		// The row that allowed the send, at the time it was held. No foreign key: the row may go.
 		mandateId: uuid('mandate_id'),
+		// The grant that allowed the send (its id is the old row's id for a moved row). No foreign key: it may go.
+		grantId: uuid('grant_id'),
 		tier: text('tier').$type<'check_then_do' | 'do_and_tell'>().notNull(),
 		audience: text('audience').$type<MandateAudience>(),
 		initiator: text('initiator').$type<MandateInitiator>(),

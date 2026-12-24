@@ -109,6 +109,23 @@ describe('composeGrantsPage', () => {
 		expect(p.floors.map((f) => f.id)).toContain('finance_write')
 	})
 
+	it('carries the live stops, the workspace one with no agent', () => {
+		const stops = [
+			{ agent: null, by: 'Sam', at: '2026-12-24T08:00:00.000Z' },
+			{ agent: AGENT_A, by: null, at: '2026-12-24T09:00:00.000Z' },
+		]
+		const p = composeGrantsPage({
+			canEdit: true,
+			agents,
+			accessByAgent: new Map(),
+			grants: [],
+			rows: [],
+			stops,
+		})
+		expect(p.stops).toEqual(stops)
+		expect(page().stops).toEqual([])
+	})
+
 	it('names the tools of a provider with a tag each, and none for a provider it does not list', () => {
 		const p = page()
 		const slack = p.things.find((t) => t.id === SLACK)
