@@ -1,4 +1,9 @@
-import type { MessageResponse, ReplyThreadParticipant, ReplyThreadSummary } from '@/lib/api'
+import type {
+	MessageResponse,
+	ReplyThreadListItem,
+	ReplyThreadParticipant,
+	ReplyThreadSummary,
+} from '@/lib/api'
 
 /**
  * Whether a message belongs in the main timeline. The server returns replies
@@ -89,6 +94,55 @@ export function unreadThreadCount(
 	threads: readonly { thread: Pick<ReplyThreadSummary, 'unreadCount'> }[],
 ): number {
 	return threads.filter((t) => t.thread.unreadCount > 0).length
+}
+
+/** The threads with news, oldest root first: the order their chips sit in the chat. */
+export function unreadThreadsOldestFirst<
+	T extends { root: Pick<MessageResponse, 'id'>; thread: Pick<ReplyThreadSummary, 'unreadCount'> },
+>(threads: readonly T[]): T[] {
+	return threads.filter((t) => t.thread.unreadCount > 0).sort((a, b) => a.root.id - b.root.id)
+}
+
+/**
+ * The thread the strip's Next goes to: the oldest unread one after `afterRootId`, wrapping to the
+ * oldest when there is none further on (or nothing was visited yet).
+ */
+export function nextUnreadThread<
+	T extends { root: Pick<MessageResponse, 'id'>; thread: Pick<ReplyThreadSummary, 'unreadCount'> },
+>(threads: readonly T[], afterRootId: number | null): T | null {
+	const unread = unreadThreadsOldestFirst(threads)
+	if (unread.length === 0) return null
+	return (
+		(afterRootId === null ? undefined : unread.find((t) => t.root.id > afterRootId)) ?? unread[0]
+	)
+}
+
+/** "Developer: Pushed the fix." for a thread's newest reply, or null when it has no text to show. */
+export function newestReplyLine(
+	lastReply: Pick<MessageResponse, 'actorName' | 'content'> | null | undefined,
+): string | null {
+	if (!lastReply) return null
+	const text = lastReply.content.replace(/\s+/g, ' ').trim()
+	return text ? `${lastReply.actorName}: ${text}` : null
+}
+
+/** The newest-reply line of every thread that has news, by root id, for the chips in the chat. */
+export function unreadPreviewsByRoot(
+	threads: readonly Pick<ReplyThreadListItem, 'root' | 'thread' | 'lastReply'>[],
+): Map<number, string> {
+	const out = new Map<number, string>()
+	for (const t of threads) {
+		if (t.thread.unreadCount === 0) continue
+		const line = newestReplyLine(t.lastReply)
+		if (line) out.set(t.root.id, line)
+	}
+	return out
+}
+
+/** The text of the in-thread divider: "{n} new" before the first unread reply of a long thread. */
+export function newRepliesDividerLabel(unread: number, replyCount: number): string {
+	if (unread >= replyCount) return `${unread} new ${unread === 1 ? 'reply' : 'replies'}`
+	return `${unread} new`
 }
 
 /** Unread threads first, then the rest by last reply, newest first. Stable for equal keys. */

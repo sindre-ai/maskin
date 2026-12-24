@@ -87,6 +87,8 @@ interface ThreadMessagesProps {
 	sendingStep?: boolean
 	/** Opens the reply thread rooted at this message id. Without it bubbles have no Reply action. */
 	onOpenReplies?: (rootId: number) => void
+	/** The newest reply of each thread with news, by root message id: the second line of its chip. */
+	threadPreviews?: ReadonlyMap<number, string>
 	/** Opens the edit card on this message, as if its pencil was tapped. One request per nonce. */
 	editRequest?: { messageId: number; nonce: number } | null
 }
@@ -100,6 +102,7 @@ export function ThreadMessages({
 	onSendStep,
 	sendingStep = false,
 	onOpenReplies,
+	threadPreviews,
 	editRequest,
 }: ThreadMessagesProps) {
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
@@ -682,6 +685,7 @@ export function ThreadMessages({
 								{message.thread && onOpenReplies ? (
 									<MessageThreadPill
 										summary={message.thread}
+										preview={threadPreviews?.get(message.id)}
 										own={message.actorId === ownActorId}
 										onOpen={() => onOpenReplies(message.id)}
 									/>
