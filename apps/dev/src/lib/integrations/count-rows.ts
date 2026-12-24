@@ -67,9 +67,10 @@ export function countRowsInToolResult(result: unknown): RowCount {
 			(part as { type?: unknown }).type === 'text' &&
 			typeof (part as { text?: unknown }).text === 'string',
 	)
-	if (texts.length !== 1) return UNCOUNTED
+	const only = texts[0]
+	if (texts.length !== 1 || !only) return UNCOUNTED
 	try {
-		return countValue(JSON.parse(texts[0].text))
+		return countValue(JSON.parse(only.text))
 	} catch {
 		return UNCOUNTED
 	}
