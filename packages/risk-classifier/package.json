@@ -2,7 +2,7 @@
 	"name": "@maskin/risk-classifier",
 	"version": "0.1.0",
 	"private": true,
-	"license": "Apache-2.0",
+	"license": "PolyForm-Noncommercial-1.0.0",
 	"type": "module",
 	"description": "Deterministic 0–100 risk score over a PR diff. Adapter binary for the maskin/risk-classifier skill.",
 	"exports": {

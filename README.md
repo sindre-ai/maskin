@@ -6,11 +6,11 @@
 
 **Hire digital employees for specific jobs. They are accountable, they work towards outcomes, and they run inside Flows: the workflows of your business.**
 
-Open source, Apache 2.0. Use it hosted or run it yourself.
+Source-available under PolyForm Noncommercial 1.0.0. Maskin Cloud is the way to use it commercially. You can also read the code and run it yourself for noncommercial use.
 
 [Website](https://maskin.io) · [Docs](docs/reference/README.md) · [Self-host with Docker](#self-host-with-docker) · [Run from source](#run-from-source)
 
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/sindre-ai/maskin)](https://github.com/sindre-ai/maskin/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/sindre-ai/maskin/ci.yml?label=CI)](https://github.com/sindre-ai/maskin/actions/workflows/ci.yml)
 [![GitHub Stars](https://img.shields.io/github/stars/sindre-ai/maskin?style=flat)](https://github.com/sindre-ai/maskin/stargazers)
@@ -325,4 +325,12 @@ All endpoints are under `/api`. Most need `Authorization: Bearer <api-key>` and 
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE) for details.
+Maskin is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE), copyright Sindre AI. It is not open source.
+
+**What it allows.** You can read, copy, run and modify the code for noncommercial purposes: personal use, study, research, and use by charities, schools and public bodies. The licence text in [LICENSE](LICENSE) is the full rule.
+
+**What needs a licence.** Any commercial use, including running Maskin in a business, needs a written licence from Sindre AI. Maskin Cloud at [maskin.io](https://maskin.io) is the first offer for that. If Cloud does not fit, ask for a commercial licence at licensing@maskin.io.
+
+**Earlier versions.** Versions that were released under Apache 2.0 stay under Apache 2.0 for the people who received them. This licence covers the code from the relicence commit on.
+
+**Folders with their own licence.** If a folder holds its own LICENSE file, that file applies to the folder instead of the root one.
