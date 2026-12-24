@@ -72,9 +72,9 @@ private let onRuntimeReady: (AppRuntime) -> Void
 					client: environment.client, credentials: environment.auth.credentialsProvider,
 					baseURL: environment.baseURL, clientSource: environment.clientSource)))
 		_links = State(
-			initialValue: InternalLinkDirectory(store: { [weak environment] in
-				environment.flatMap { LinkedItemStores.store(for: $0) }
-			}))
+			initialValue: InternalLinkDirectory(
+				store: { [weak environment] in environment.flatMap { LinkedItemStores.store(for: $0) } },
+				github: { [weak environment] in environment.flatMap { GitHubPreviewStores.store(for: $0) } }))
 	}
 
 	/// Named on the lock screen ("Use Face ID to open Værksted.").

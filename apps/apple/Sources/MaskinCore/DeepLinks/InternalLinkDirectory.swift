@@ -27,10 +27,25 @@ public final class InternalLinkDirectory {
 	}
 
 	@ObservationIgnored private let store: @MainActor () -> LinkedItemStore?
+	@ObservationIgnored private let github: @MainActor () -> GitHubPreviewStore?
 
-	/// `store` is read each time, since the shared store belongs to the signed-in workspace.
-	public init(store: @escaping @MainActor () -> LinkedItemStore?) {
+	/// `store` is read each time, since the shared store belongs to the signed-in workspace. `github` is the same
+	/// for GitHub pull requests and issues.
+	public init(
+		store: @escaping @MainActor () -> LinkedItemStore?,
+		github: @escaping @MainActor () -> GitHubPreviewStore? = { nil }
+	) {
 		self.store = store
+		self.github = github
+	}
+
+	/// What the server said about a GitHub pull request or issue, once it has. The first call for a reference
+	/// starts the read and returns nil; reading the store here registers the caller to be redrawn when the answer
+	/// arrives. Nil too when the reference cannot be read: the chip then stays as it is, silently.
+	public func githubPreview(_ link: GitHubLink) -> GitHubPreview? {
+		guard let store = github() else { return nil }
+		store.ensure(link)
+		return store.preview(for: link)
 	}
 
 	/// The object's type, title and status once known. The first call for an id starts the lookup and

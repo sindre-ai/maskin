@@ -110,8 +110,10 @@ public enum LinkCards {
 	// MARK: Layout
 
 	/// The message as text and cards, or nil when no line is a card. The first three address lines are cards;
-	/// fenced code is never touched.
-	public static func parts(of markdown: String) -> [Part]? {
+	/// fenced code is never touched. A GitHub pull request or issue on a line of its own is a card too, but only
+	/// once `githubCard` says its reply has arrived: until then (or when it cannot be read) the line stays as it
+	/// is. GitHub cards count toward the same three.
+	public static func parts(of markdown: String, githubCard: (GitHubLink) -> Bool = { _ in false }) -> [Part]? {
 		var parts: [Part] = []
 		var pending: [String] = []
 		var cards = 0
@@ -129,7 +131,9 @@ public enum LinkCards {
 			} else if fence != nil {
 				if marker == fence { fence = nil }
 				pending.append(line)
-			} else if cards < maxPerMessage, let address = addressLine(line), isWebAddress(address) {
+			} else if cards < maxPerMessage, let address = addressLine(line),
+				isWebAddress(address) || isGitHubCard(address, githubCard)
+			{
 				flush()
 				parts.append(.card(address))
 				cards += 1
@@ -140,6 +144,11 @@ public enum LinkCards {
 		guard cards > 0 else { return nil }
 		flush()
 		return parts
+	}
+
+	private static func isGitHubCard(_ address: String, _ githubCard: (GitHubLink) -> Bool) -> Bool {
+		guard let url = URL(string: address), let link = GitHubLink(url: url) else { return false }
+		return githubCard(link)
 	}
 
 	/// The text with each bare web address inside it written as a link to itself, so it draws as a chip. An

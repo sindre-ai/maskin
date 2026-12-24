@@ -117,6 +117,8 @@ extension LinkedItemStores {
 	/// The sheet a chip tap shows, for an object the store has already read. Nil for anything else
 	/// (an address that is not an object, one still loading, a draft), so the tap opens it as before.
 	static func chipPreview(for url: URL, environment: AppEnvironment) -> AnyView? {
+		// A GitHub link shows its sheet once the server has answered; until then the tap asks "Open this link?".
+		if let github = GitHubLink(url: url) { return GitHubPreviewStores.chipPreview(for: github, environment: environment) }
 		guard LinkedChipSheet.tapShowsSheet, let link = DeepLink(url: url), case .object = link,
 			let target = LinkedTarget.parse(href: url.absoluteString), let store = store(for: environment),
 			case .object(let object)? = store.item(for: target)

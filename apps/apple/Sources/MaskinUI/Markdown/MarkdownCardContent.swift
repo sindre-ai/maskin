@@ -47,7 +47,9 @@ public struct MarkdownCardContent: View {
 					}
 				}
 			)
-			.sheet(item: $preview) { $0.content }
+			.sheet(item: $preview) { shown in
+				shown.content.environment(\.markdownOpenOutside, { @MainActor url in pending = url })
+			}
 			.confirmationDialog(
 				"Open this link?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
 				titleVisibility: .visible, presenting: pending

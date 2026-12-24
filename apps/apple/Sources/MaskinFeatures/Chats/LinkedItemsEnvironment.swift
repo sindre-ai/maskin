@@ -55,6 +55,7 @@ extension View {
 	/// Gives the messages below the shared link store of the signed-in workspace.
 	func linkedItems(_ runtime: AppRuntime?) -> some View {
 		environment(\.linkedItems, runtime.flatMap { LinkedItemStores.store(for: $0.environment) })
+			.environment(\.githubPreviews, runtime.flatMap { GitHubPreviewStores.store(for: $0.environment) })
 	}
 }
 
