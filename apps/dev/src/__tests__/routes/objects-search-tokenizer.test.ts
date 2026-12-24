@@ -2,6 +2,7 @@ import { PgDialect } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 import {
 	MAX_SEARCH_TOKENS,
+	buildMeaningLegConditions,
 	buildObjectListConditions,
 	tokenRankOrderBy,
 	tokenizeSearchQuery,
@@ -179,5 +180,33 @@ describe('tokenRankOrderBy — deterministic tie-break', () => {
 		expect(params).toContain('% anna b%')
 		// A phrase hit outranks coverage, but is worth less than a full token hit.
 		expect(params).toContain(500)
+	})
+})
+
+describe('buildMeaningLegConditions', () => {
+	const render = (conds: unknown[]) =>
+		conds
+			.map((c) => dialect.sqlToQuery(c as never))
+			.map((r) => ({ ...r, sql: r.sql.toLowerCase() }))
+
+	it('keeps the workspace and the filters but never the text match of q', () => {
+		const wordSql = render(
+			buildObjectListConditions({ q: 'refund policy', type: 'task' }).conditions,
+		)
+		// Sanity: the word leg does carry the text match.
+		expect(wordSql.some((r) => r.sql.includes('ilike'))).toBe(true)
+
+		const meaning = render(
+			buildMeaningLegConditions({ q: 'refund policy', type: 'task' }, [], 'ws-1'),
+		)
+		expect(meaning.some((r) => r.sql.includes('ilike'))).toBe(false)
+		expect(meaning.flatMap((r) => r.params)).not.toContain('%refund%')
+		expect(meaning.flatMap((r) => r.params)).toContain('ws-1')
+		expect(meaning.flatMap((r) => r.params)).toContain('task')
+	})
+
+	it('still hides archived items like the word leg', () => {
+		const meaning = render(buildMeaningLegConditions({ q: 'refund policy' }, [], 'ws-1'))
+		expect(meaning.some((r) => r.sql.includes('archived'))).toBe(true)
 	})
 })

@@ -42,8 +42,8 @@ export const meaningSearchDeps: MeaningSearchDeps = {
 }
 
 /**
- * The nearest-items query. The workspace filter and every word-leg filter (type, status,
- * archive, snapshot and the rest) sit in this one statement, next to the distance
+ * The nearest-items query. The workspace filter and every word-leg filter except the
+ * text match (type, status, archive, snapshot and the rest) sit in this one statement, next to the distance
  * ordering (cosine, the index's operator class), so an item of another workspace can
  * never rank into the top 20.
  */
@@ -89,8 +89,8 @@ export interface MergeInput {
 	q: string
 	/** Page size of the word query. */
 	limit: number
-	/** The word leg's WHERE conditions, workspace and filters included. */
-	conditions: SQL[]
+	/** The meaning leg's WHERE conditions: workspace and filters, never the word text match. */
+	meaningConditions: SQL[]
 	/** The word leg's rows, in its order. */
 	wordRows: ObjectRow[]
 	/** Only a first page (no cursor, offset 0) calls the meaning leg. */
@@ -137,7 +137,7 @@ export async function mergeWithMeaning(input: MergeInput): Promise<MergeResult> 
 				const rows = await buildNearestQuery(tx, {
 					workspaceId: input.workspaceId,
 					vec,
-					conditions: input.conditions,
+					conditions: input.meaningConditions,
 				})
 				return rows.map((r) => r.id)
 			})

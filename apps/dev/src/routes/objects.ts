@@ -1529,6 +1529,26 @@ const searchObjectsRoute = createRoute({
 	},
 })
 
+/**
+ * WHERE conditions for the meaning leg of agent search: the workspace and every filter of
+ * the word leg (type, status, driver, archive, metadata, snapshot and the rest) but NOT the
+ * `q` text match. Reusing the word conditions would limit the meaning leg to items that
+ * already contain the search words, so it could never add a meaning-only hit.
+ */
+export function buildMeaningLegConditions(
+	query: Parameters<typeof buildObjectListConditions>[0] &
+		Parameters<typeof buildCursorConditions>[0],
+	metadataFilters: MetadataFilter[],
+	workspaceId: string,
+): SQL[] {
+	const { conditions } = buildObjectListConditions({ ...query, q: undefined }, metadataFilters)
+	return [
+		eq(objects.workspaceId, workspaceId),
+		...conditions,
+		...buildCursorConditions(query, false),
+	]
+}
+
 app.openapi(searchObjectsRoute, async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
@@ -1572,7 +1592,7 @@ app.openapi(searchObjectsRoute, async (c) => {
 		workspaceId,
 		q: query.q,
 		limit: query.limit,
-		conditions,
+		meaningConditions: buildMeaningLegConditions(query, parsedMetadataFilters.filters, workspaceId),
 		wordRows,
 		firstPage: query.offset === 0 && !isCursorSeekActive(query),
 	})

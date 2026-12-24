@@ -32,7 +32,7 @@ function input(over: Record<string, unknown>) {
 			workspaceId: wsId,
 			q: 'what did we decide on refunds',
 			limit: 3,
-			conditions: [],
+			meaningConditions: [],
 			wordRows: [a, b] as never[],
 			firstPage: true,
 			...over,
