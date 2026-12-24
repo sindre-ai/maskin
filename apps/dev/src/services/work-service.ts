@@ -619,26 +619,34 @@ export async function findSessionForWorkItem(
 	tx: Transaction,
 	workItemId: string,
 ): Promise<typeof sessions.$inferSelect | null> {
-	const [own] = await tx
-		.select()
-		.from(sessions)
-		.where(eq(sessions.workItemId, workItemId))
-		.orderBy(desc(sessions.createdAt))
-		.limit(1)
+	const latestSession = async (itemId: string) => {
+		const [row] = await tx
+			.select()
+			.from(sessions)
+			.where(eq(sessions.workItemId, itemId))
+			.orderBy(desc(sessions.createdAt))
+			.limit(1)
+		return row ?? null
+	}
+	const own = await latestSession(workItemId)
 	if (own) return own
 	const [item] = await tx
-		.select({ parent: workItems.parentWorkItemId })
+		.select({ parent: workItems.parentWorkItemId, coalescedInto: workItems.coalescedInto })
 		.from(workItems)
 		.where(eq(workItems.id, workItemId))
 		.limit(1)
-	if (!item?.parent) return null
-	const [parentSession] = await tx
-		.select()
-		.from(sessions)
-		.where(eq(sessions.workItemId, item.parent))
-		.orderBy(desc(sessions.createdAt))
+	if (!item) return null
+	if (item.parent) return latestSession(item.parent)
+	if (!item.coalescedInto) return null
+	// A kept start has no session of its own. Report the run it was kept on, or the follow-up
+	// that took it over once that run ended, so a redelivery of the same start never runs again.
+	const [followUp] = await tx
+		.select({ id: workItems.id })
+		.from(workItems)
+		.where(eq(workItems.parentWorkItemId, item.coalescedInto))
 		.limit(1)
-	return parentSession ?? null
+	const followUpSession = followUp ? await latestSession(followUp.id) : null
+	return followUpSession ?? (await latestSession(item.coalescedInto))
 }
 
 function logWouldCoalesce(

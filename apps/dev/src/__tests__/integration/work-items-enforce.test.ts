@@ -208,6 +208,71 @@ describe('work items, enforce (Integration)', () => {
 		).toHaveLength(1)
 	})
 
+	it('a kept start delivered again after the first run ended runs nothing', async () => {
+		const first = await start(agentA, task, { prompt: 'first' })
+		const key = 'comment:77:a'
+		await start(agentA, task, { dedupKey: key, cause: 'mention', commentEventId: 77 })
+		const firstItem = await itemOfSession(first.id)
+		await run(first.id)
+		await settleSession(first.id, COMPLETE, deps)
+		expect(await followUpsOf(firstItem.id)).toHaveLength(1)
+
+		const redelivered = await start(agentA, task, {
+			dedupKey: key,
+			cause: 'mention',
+			commentEventId: 77,
+		})
+
+		// It reports the run it was kept on and starts no session beside the follow-up.
+		expect(redelivered.startDeduped).toBe(true)
+		expect(redelivered.id).toBe(first.id)
+		expect(
+			await db.select().from(sessions).where(eq(sessions.initiatedFromObjectId, task)),
+		).toHaveLength(1)
+		expect(await followUpsOf(firstItem.id)).toHaveLength(1)
+	})
+
+	// The three agents named in the spec's section 6: each is a separate claim, each takes three
+	// comments in a row while its run is live, and each ends with exactly one follow-up.
+	for (const name of ['Writer', 'SEO Builder', 'Code Reviewer']) {
+		it(`${name}: three comments while a run is live give one follow-up, and a redelivery adds nothing`, async () => {
+			const agent = await insertActor(db, { type: 'agent', name })
+			await ensureWorkspaceMember(db, workspaceId, agent.id)
+			const obj = (await insertObject(db, workspaceId, human, { type: 'task', title: name })).id
+			const first = await start(agent.id, obj, { prompt: 'first' })
+			for (const id of [201, 202, 203]) {
+				await start(agent.id, obj, {
+					dedupKey: `comment:${id}:${name}`,
+					prompt: `c${id}`,
+					cause: 'human_comment',
+					commentEventId: id,
+				})
+			}
+			const firstItem = await itemOfSession(first.id)
+			await run(first.id)
+			await settleSession(first.id, COMPLETE, deps)
+
+			const followUps = await followUpsOf(firstItem.id)
+			expect(followUps).toHaveLength(1)
+			expect((followUps[0].pendingCauses as PendingCause[]).map((c) => c.prompt)).toEqual([
+				'c201',
+				'c202',
+				'c203',
+			])
+
+			const again = await start(agent.id, obj, {
+				dedupKey: `comment:203:${name}`,
+				cause: 'human_comment',
+				commentEventId: 203,
+			})
+			expect(again.startDeduped).toBe(true)
+			expect(
+				await db.select().from(sessions).where(eq(sessions.initiatedFromObjectId, obj)),
+			).toHaveLength(1)
+			expect(await followUpsOf(firstItem.id)).toHaveLength(1)
+		})
+	}
+
 	it('a close with nothing kept makes no follow-up', async () => {
 		const first = await start(agentA, task)
 		await run(first.id)
