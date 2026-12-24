@@ -28,6 +28,7 @@ async function setup() {
 		workspaceId: ws.id,
 		name: EXAMPLE_USE_CASE.skillName,
 		description: 'playbook',
+		content: 'playbook',
 		storageKey: `skills/${skillId}`,
 		sizeBytes: 1,
 		createdBy: getTestActorId(),
