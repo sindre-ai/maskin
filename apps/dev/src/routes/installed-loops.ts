@@ -1,7 +1,6 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import {
-	events,
 	actors,
 	agentFiles,
 	conversationParticipants,
@@ -1121,7 +1120,6 @@ app.openapi(uninstallLoopRoute, async (c) => {
 							inArray(notifications.targetActorId, actorIds),
 						),
 					)
-				await tx.delete(events).where(inArray(events.actorId, actorIds))
 				await tx.delete(relationships).where(inArray(relationships.createdBy, actorIds))
 				await tx.delete(subscriptions).where(inArray(subscriptions.actorId, actorIds))
 				await tx.delete(readState).where(inArray(readState.actorId, actorIds))
