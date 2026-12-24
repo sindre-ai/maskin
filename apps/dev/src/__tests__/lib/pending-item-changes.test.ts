@@ -57,6 +57,27 @@ describe('touchedPayloadFields', () => {
 	})
 })
 
+describe('touchedPayloadFields for an item or a flow', () => {
+	it('names title, content, status, driver and one field per metadata key, never the lock', () => {
+		expect(
+			touchedPayloadFields('object', 'update', {
+				title: 'T',
+				append: 'more',
+				status: 'done',
+				driver: null,
+				metadata: { priority: 'P1', edit_locked: true },
+				expected_updated_at: '2026-12-01T00:00:00.000Z',
+			}),
+		).toEqual(['title', 'status', 'content', 'metadata.priority'])
+		expect(touchedPayloadFields('object', 'update', { replace: { find: 'a', with: 'b' } })).toEqual(
+			['content'],
+		)
+		expect(touchedPayloadFields('object', 'update', { metadata: { edit_locked: true } })).toEqual(
+			[],
+		)
+	})
+})
+
 describe('tool secrets in a proposal', () => {
 	const stored = {
 		tools: {

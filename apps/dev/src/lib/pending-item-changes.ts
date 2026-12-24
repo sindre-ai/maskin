@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { Database } from '@maskin/db'
-import { actors, pendingItemChanges, triggers } from '@maskin/db/schema'
+import type { Database, Transaction } from '@maskin/db'
+import { actors, objects, pendingItemChanges, triggers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from './actor-llm-config-redaction'
 import { maskActorTools, restoreMaskedToolValues } from './actor-tools-redaction'
@@ -13,7 +13,8 @@ import { canonicalJson } from './youtube/hash'
 /**
  * Pending changes: what an agent asked for on a locked item, kept until a person approves it
  * (bet "Lock items against agent changes", spec sections 0.3 to 0.5). One table for every kind of
- * item, one hash, one set of rules. Agents and triggers are the first two kinds. Each kind gives a
+ * item, one hash, one set of rules. Agents and triggers were the first two kinds, items and flows
+ * (objects of every type) the third. Each kind gives a
  * small reader for the stored values of the fields a change would touch; the routes that own the
  * write give the apply function.
  *
@@ -57,6 +58,33 @@ function proposalKeys(payload: JsonRecord): string[] {
 	return Object.keys(payload).filter((k) => payload[k] !== undefined && k !== EDIT_LOCK_KEY)
 }
 
+/**
+ * The fields of an object update, as the card names them: title, content (whole, appended or
+ * replaced), status, driver, and one metadata.<key> per metadata key. The lock switch is never one.
+ */
+function objectFields(payload: JsonRecord): string[] {
+	const fields: string[] = []
+	for (const key of ['title', 'status', 'driver']) {
+		if (payload[key] !== undefined) fields.push(key)
+	}
+	if (
+		payload.content !== undefined ||
+		payload.append !== undefined ||
+		payload.replace !== undefined
+	) {
+		fields.push('content')
+	}
+	const meta = payload.metadata
+	if (typeof meta === 'object' && meta !== null) {
+		for (const key of Object.keys(meta)) {
+			if (key !== EDIT_LOCK_KEY && (meta as JsonRecord)[key] !== undefined) {
+				fields.push(`metadata.${key}`)
+			}
+		}
+	}
+	return fields
+}
+
 /** The fields an operation would change, by the same names as the update body. */
 export function touchedPayloadFields(
 	kind: LockKind,
@@ -64,7 +92,26 @@ export function touchedPayloadFields(
 	payload: JsonRecord,
 ): string[] {
 	if (operation === 'reset') return kind === 'agent' ? [...AGENT_RESET_FIELDS] : []
+	if (kind === 'object') return objectFields(payload)
 	return proposalKeys(payload)
+}
+
+/**
+ * What of an update body is stored as a proposal. The lock switch is a person's alone, so it is
+ * never stored. For an object, expected_updated_at is dropped too: it names the version the agent
+ * read, and the hash over the touched fields is what binds the approval.
+ */
+function storablePayload(kind: LockKind, payload: JsonRecord): JsonRecord {
+	const { [EDIT_LOCK_KEY]: _lock, ...rest } = payload
+	if (kind !== 'object') return rest
+	const { expected_updated_at: _version, metadata, ...body } = rest
+	const { [EDIT_LOCK_KEY]: _metaLock, ...meta } = (
+		typeof metadata === 'object' && metadata !== null ? metadata : {}
+	) as JsonRecord
+	// Through JSON so a key sent as undefined is gone, as it is when the row is stored.
+	return JSON.parse(
+		JSON.stringify(Object.keys(meta).length > 0 ? { ...body, metadata: meta } : body),
+	) as JsonRecord
 }
 
 function metadataOf(value: unknown): JsonRecord {
@@ -83,6 +130,23 @@ export async function readCurrentValues(
 	fields: string[],
 ): Promise<JsonRecord | null> {
 	const out: JsonRecord = {}
+	if (kind === 'object') {
+		const [row] = await db.select().from(objects).where(eq(objects.id, id)).limit(1)
+		if (!row) return null
+		const meta = metadataOf(row.metadata)
+		const known: Record<string, unknown> = {
+			title: row.title,
+			content: row.content,
+			status: row.status,
+			driver: row.driver,
+		}
+		for (const f of fields) {
+			out[f] = f.startsWith('metadata.')
+				? (meta[f.slice('metadata.'.length)] ?? null)
+				: (known[f] ?? null)
+		}
+		return out
+	}
 	if (kind === 'agent') {
 		const [row] = await db.select().from(actors).where(eq(actors.id, id)).limit(1)
 		if (!row) return null
@@ -205,6 +269,8 @@ export interface ProposeArgs {
 	operation: ProposableOperation
 	/** The validated request body, secrets as sent. Stored masked. */
 	payload: JsonRecord
+	/** Objects only: the object's type, for the audit row and the event. */
+	objectType?: string | undefined
 }
 
 /**
@@ -219,10 +285,12 @@ export async function proposeChange(
 ): Promise<{ status: 423; body: ApiErrorResponse }> {
 	const { kind, id, workspaceId, proposedBy, operation } = args
 	if (!workspaceId) return unstorableRefusal(kind, 'It was sent without a workspace.')
-	const payload = { ...args.payload }
-	delete payload[EDIT_LOCK_KEY]
+	const payload = storablePayload(kind, args.payload)
 
 	const fields = touchedPayloadFields(kind, operation, payload)
+	if (kind === 'object' && fields.length === 0) {
+		return unstorableRefusal(kind, 'It changes nothing.')
+	}
 	const current = await readCurrentValues(db, kind, id, fields)
 	if (!current) return unstorableRefusal(kind, 'The item no longer exists.')
 
@@ -285,19 +353,37 @@ export async function proposeChange(
 			workspaceId,
 			actorId: proposedBy,
 			action: 'change_proposed',
-			entityType: eventEntityType(kind),
+			entityType: eventEntityType(kind, args.objectType),
 			entityId: id,
 			data: { operation, fields },
 		})
-		void trackLockChangeRefused({ workspaceId, actorId: proposedBy, kind, entityId: id, operation })
+		void trackLockChangeRefused({
+			workspaceId,
+			actorId: proposedBy,
+			kind,
+			entityId: id,
+			operation,
+			objectType: args.objectType,
+		})
 		return queuedRefusal(kind)
 	}
 	return queuedRefusal(kind)
 }
 
-/** The entity type the events table uses for each kind of item. */
-export function eventEntityType(kind: LockKind): string {
+/** The entity type the events table uses for each kind of item. An object's is its own type. */
+export function eventEntityType(kind: LockKind, objectType?: string | null): string {
+	if (kind === 'object') return objectType ?? 'object'
 	return kind === 'agent' ? 'actor' : 'trigger'
+}
+
+/** The type (task, bet, loop ...) of an object, or null when it is gone. */
+export async function objectTypeOf(db: Database, id: string): Promise<string | null> {
+	const [row] = await db
+		.select({ type: objects.type })
+		.from(objects)
+		.where(eq(objects.id, id))
+		.limit(1)
+	return row?.type ?? null
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -310,7 +396,7 @@ export type PendingRow = typeof pendingItemChanges.$inferSelect
 
 /** The pending change for one item, or null. */
 export async function findPendingFor(
-	db: Database,
+	db: Database | Transaction,
 	kind: LockKind,
 	id: string,
 ): Promise<PendingRow | null> {
@@ -334,10 +420,12 @@ export async function findPendingFor(
  * (spec section 9). Not called for the write an approval itself makes. Returns whether one was voided.
  */
 export async function voidPendingIfStale(
-	db: Database,
+	db: Database | Transaction,
 	args: {
 		kind: LockKind
 		id: string
+		/** Objects only: the object's type, for the audit row. */
+		objectType?: string | undefined
 		/** The person who wrote, for the audit row. */
 		actorId: string
 		writtenFields: string[]
@@ -363,7 +451,7 @@ export async function voidPendingIfStale(
 		workspaceId: pending.workspaceId,
 		actorId: args.actorId,
 		action: 'change_voided',
-		entityType: eventEntityType(args.kind),
+		entityType: eventEntityType(args.kind, args.objectType),
 		entityId: args.id,
 		data: { pending_change_id: pending.id, reason: args.lockTurnedOff ? 'lock_off' : 'edited' },
 	})

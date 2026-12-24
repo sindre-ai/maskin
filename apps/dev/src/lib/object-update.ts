@@ -12,6 +12,14 @@ import { and, eq, ne } from 'drizzle-orm'
 import type { z } from 'zod'
 import { trackAgentOnboardingDone } from './analytics/agent-onboarding-events'
 import { trackSupportItemResolved } from './analytics/support-events'
+import {
+	type EditCaller,
+	guardEdit,
+	isEditLocked,
+	lockedTriggerIds,
+	objectGuardPayload,
+} from './edit-lock'
+import { type ApiErrorResponse, createApiError } from './errors'
 import { recordEvent } from './events/record-event'
 import { dropRowsForEditAfterRelease } from './held-sends/signals'
 import { logger } from './logger'
@@ -21,10 +29,14 @@ import {
 	passedRoundStillValid,
 	requiresOutcomeCheck,
 } from './outcome-check'
+import { touchedPayloadFields, voidPendingIfStale } from './pending-item-changes'
 import { withActualReadStamp } from './target-read-date'
 import { switchTriggersEnabled } from './trigger-enabled-change'
 
 type ObjectUpdate = z.infer<typeof updateObjectSchema>
+
+/** The answer for a write the lock refused. */
+export type LockRefusal = { status: 403 | 423; body: ApiErrorResponse }
 
 export interface ApplyObjectUpdateInput {
 	id: string
@@ -42,6 +54,70 @@ export interface ApplyObjectUpdateInput {
 	outcomeCheckId?: string
 }
 
+/**
+ * The lock, checked on the row as read under the row lock (not on an earlier read, so an agent's
+ * write racing a person's Lock cannot slip through). Only a call that says who made it is checked:
+ * system writers and a person's card tap leave actorType unset and pass.
+ */
+async function checkLock(
+	tx: Transaction,
+	input: ApplyObjectUpdateInput,
+	current: typeof objects.$inferSelect,
+): Promise<
+	| { lockRefusal: LockRefusal }
+	| { lockRefusal: null; propose: boolean; lockChangedTo: boolean | null }
+> {
+	if (input.actorType === undefined)
+		return { lockRefusal: null, propose: false, lockChangedTo: null }
+	const caller: EditCaller = {
+		actorId: input.actorId,
+		actorType: input.actorType,
+		workspaceId: current.workspaceId,
+	}
+	const guard = await guardEdit(tx, {
+		kind: 'object',
+		id: input.id,
+		caller,
+		operation: 'update',
+		payload: objectGuardPayload(input.body as Record<string, unknown>),
+		entity: {
+			workspaceId: current.workspaceId,
+			metadata: current.metadata,
+			objectType: current.type,
+		},
+		deferProposal: true,
+	})
+	if (guard.refusal) return { lockRefusal: guard.refusal }
+
+	// An agent that switches a flow on or off also switches every trigger listed in it. Refuse when
+	// any of those triggers is locked, or an agent could pause an unlocked flow and so switch off a
+	// locked trigger.
+	if (
+		input.actorType !== 'human' &&
+		!guard.propose &&
+		current.type === 'loop' &&
+		input.body.status !== undefined &&
+		loopStatusTurnsTriggersOff(current.status) !== loopStatusTurnsTriggersOff(input.body.status)
+	) {
+		const raw = (current.metadata as Record<string, unknown> | null)?.trigger_ids
+		const ids = Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []
+		if ((await lockedTriggerIds(tx, ids)).length > 0) {
+			return {
+				lockRefusal: {
+					status: 423,
+					body: createApiError(
+						'LOCKED',
+						'A trigger in this flow is locked, so an agent cannot switch the flow on or off. A person must make this change. Do not retry this call.',
+						undefined,
+						'Tell the person the flow has a locked trigger and what you wanted to change.',
+					),
+				},
+			}
+		}
+	}
+	return { lockRefusal: null, propose: guard.propose === true, lockChangedTo: guard.lockChangedTo }
+}
+
 export interface ApplyObjectUpdateResult {
 	/** The updated row; unset when the object is gone or `onlyIfStatus` did not hold. */
 	row?: typeof objects.$inferSelect
@@ -49,6 +125,15 @@ export interface ApplyObjectUpdateResult {
 	staleStatus?: string | null
 	/** Set when `expected_updated_at` did not match: when the object last changed. Nothing was written. */
 	staleUpdatedAt?: Date | null
+	/** Set when the object is locked and the caller is an agent: the refusal to answer with. Nothing was written. */
+	lockRefusal?: LockRefusal
+	/**
+	 * Set when an agent's edit of a locked object was let through the guard on purpose: nothing was
+	 * written, and the caller stores the change as a pending change (proposeChange).
+	 */
+	propose?: boolean
+	/** Set on a written row when this write turned the lock on (true) or off (false). */
+	lockChangedTo?: boolean | null
 }
 
 /** Thrown when an append or replace cannot be applied. Nothing is written. Maps to a 400. */
@@ -132,10 +217,14 @@ export async function applyObjectUpdate(
 	const [current] = await tx.select().from(objects).where(eq(objects.id, id)).for('update').limit(1)
 	if (!current) return {}
 
+	const lock = await checkLock(tx, input, current)
+	if (lock.lockRefusal) return { lockRefusal: lock.lockRefusal }
+
 	// The hold point: an agent closes a job with an approved done-when list only behind a passed
 	// check. The route runs the check before this transaction; this refuses when it did not.
 	if (
 		input.actorType === 'agent' &&
+		!lock.propose &&
 		(await requiresOutcomeCheck(tx, current, body.status)) &&
 		!(await passedRoundStillValid(tx, {
 			objectId: id,
@@ -166,6 +255,11 @@ export async function applyObjectUpdate(
 	const editedContent = editBody(current.content, body)
 	if (editedContent !== undefined) updateData.content = editedContent
 
+	// A locked object and an agent: nothing is written. The request was checked above (stale
+	// status, stale version, a body edit that fits), so the caller can store it as a pending change
+	// a person approves, and an invalid request never becomes a card nobody can approve.
+	if (lock.propose) return { propose: true }
+
 	// Shallow-merge metadata against the locked row, not the pre-transaction
 	// read: a writer that committed between that read and the lock would
 	// otherwise have its keys overwritten with stale values. New fields are
@@ -188,6 +282,21 @@ export async function applyObjectUpdate(
 
 	const [row] = await tx.update(objects).set(updateData).where(eq(objects.id, id)).returning()
 	if (!row) return {}
+
+	// A write that makes a waiting pending change stale voids it in the same transaction: the lock
+	// turned off, or a field the change touches edited. A pending change exists only for a locked
+	// object, so an unlocked one costs no read. This runs for the For You status tap too. The write
+	// an approval makes is not one: its change is already claimed, so nothing is left to void.
+	if (isEditLocked(current.metadata) || lock.lockChangedTo === false) {
+		await voidPendingIfStale(tx, {
+			kind: 'object',
+			id,
+			objectType: current.type,
+			actorId,
+			writtenFields: touchedPayloadFields('object', 'update', body as Record<string, unknown>),
+			lockTurnedOff: lock.lockChangedTo === false,
+		})
+	}
 
 	// Derive action inside the transaction from the locked pre-update read so
 	// the event record is accurate even under concurrent PATCHes.
@@ -296,7 +405,7 @@ export async function applyObjectUpdate(
 		}
 	}
 
-	return { row }
+	return { row, lockChangedTo: lock.lockChangedTo }
 }
 
 function isTerminalBetStatus(status: string): boolean {

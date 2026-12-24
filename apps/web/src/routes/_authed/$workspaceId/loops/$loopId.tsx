@@ -26,6 +26,7 @@ import { TargetsAndOwners } from '@/components/loops/targets-and-owners'
 import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { ListView } from '@/components/objects/list/list-view'
 import { ObjectDetailBody } from '@/components/objects/object-detail-body'
+import { ObjectLockControls } from '@/components/objects/object-lock-controls'
 import { TimelineTab } from '@/components/objects/timeline-tab'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EditableTitle } from '@/components/shared/editable-title'
@@ -820,6 +821,7 @@ function LoopDetailRoute() {
 					placeholder="Untitled flow"
 					className="text-[clamp(24px,3vw,33px)]"
 				/>
+				{object && <ObjectLockControls object={object} workspaceId={workspaceId} />}
 
 				{/* The loop's promise, written the same way an object's document body
 				    is — the description IS the summary now. */}

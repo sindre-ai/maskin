@@ -28,7 +28,7 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
-	 * Gates the Lock switch on the agent page and the trigger page (bet [Lock items against agent
+	 * Gates the Lock switch on the agent, trigger, item and flow pages (bet [Lock items against agent
 	 * changes](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0805df38-055d-4057-88ed-9553e6ef9b83)).
 	 * Actor-scoped, frontend only: read once, in the toggle component. Off means no switch is drawn
 	 * and the pages look as they do today. The guard behind it is backend and needs no flag: nothing

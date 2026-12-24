@@ -899,7 +899,7 @@ export const api = {
 	},
 
 	/**
-	 * Changes an agent asked for on a locked agent or trigger, kept until a person approves or
+	 * Changes an agent asked for on a locked agent, trigger, item or flow, kept until a person approves or
 	 * rejects them (bet "Lock items against agent changes").
 	 */
 	pendingItemChanges: {
@@ -3055,7 +3055,8 @@ export interface CreateRelationshipInput {
 	type: string
 }
 
-export type PendingItemKind = 'agent' | 'trigger'
+/** An 'object' is an item of any type, a flow included. */
+export type PendingItemKind = 'agent' | 'trigger' | 'object'
 export type PendingItemStatus = 'pending' | 'approved' | 'rejected' | 'void'
 
 /** One field of a change waiting for a person: the stored value now and the one asked for. */
