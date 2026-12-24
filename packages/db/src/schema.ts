@@ -35,6 +35,7 @@ import {
 	unique,
 	uniqueIndex,
 	uuid,
+	vector,
 } from 'drizzle-orm/pg-core'
 
 // ── Actors ──────────────────────────────────────────────────────────────────
@@ -4402,3 +4403,24 @@ export const checkEvalCases = pgTable(
 		),
 	],
 )
+
+/**
+ * One meaning copy (embedding) per item, for search by meaning. The migration (0205) creates
+ * this table only when the database offers the pgvector extension, so on a plain Postgres it
+ * does not exist: never query it without the on/off check in lib/object-embeddings.ts.
+ * The vector size is fixed by the embedding model; changing the model means a full re-copy.
+ */
+export const OBJECT_EMBEDDING_DIMENSIONS = 1024
+
+export const objectEmbeddings = pgTable('object_embeddings', {
+	objectId: uuid('object_id')
+		.primaryKey()
+		.references(() => objects.id, { onDelete: 'cascade' }),
+	workspaceId: uuid('workspace_id')
+		.references(() => workspaces.id, { onDelete: 'cascade' })
+		.notNull(),
+	embedding: vector('embedding', { dimensions: OBJECT_EMBEDDING_DIMENSIONS }).notNull(),
+	model: text('model').notNull(),
+	textHash: text('text_hash').notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
