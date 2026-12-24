@@ -129,6 +129,14 @@ vi.mock('../../lib/integrations/registry', () => ({
 	getProvider: vi.fn().mockReturnValue(null),
 }))
 
+// The launch also reads the workspace's capability grants for the agent's grants block, with a
+// query of its own that would take a queued select result. Covered against real Postgres in
+// integration/grants-line-table.test.ts.
+vi.mock('@mandat/api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@mandat/api')>()),
+	loadCapabilityGrants: vi.fn(async () => []),
+}))
+
 const { mockRecordToolServerOutcome } = vi.hoisted(() => ({
 	mockRecordToolServerOutcome: vi.fn(),
 }))
