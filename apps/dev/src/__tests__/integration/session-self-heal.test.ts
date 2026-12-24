@@ -9,6 +9,7 @@ import { settleSession } from '../../services/session-lifecycle'
 import { SELF_HEAL_GRACE_MS, SessionReconciler } from '../../services/session-reconciler'
 import { insertSession, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 vi.mock('../../lib/analytics/posthog', () => ({
 	capturePosthogEvent: vi.fn(async () => undefined),
@@ -40,9 +41,11 @@ describe('SessionReconciler.selfHealTerminalWithoutEvents — real Postgres', ()
 				makeDeps(),
 			)
 			// Simulate the lost post-commit write: drop the events row settleSession emitted.
-			await db
-				.delete(events)
-				.where(and(eq(events.entityType, 'session'), eq(events.entityId, session.id)))
+			await withHistoryUnlocked(db, () =>
+				db
+					.delete(events)
+					.where(and(eq(events.entityType, 'session'), eq(events.entityId, session.id))),
+			)
 
 			const reconciler = new SessionReconciler(db)
 			const result = await reconciler.selfHealTerminalWithoutEvents(
@@ -79,9 +82,11 @@ describe('SessionReconciler.selfHealTerminalWithoutEvents — real Postgres', ()
 			{ kind: 'pause', classification: 'idle_timeout', source: 'sandbox-exit' },
 			makeDeps(),
 		)
-		await db
-			.delete(events)
-			.where(and(eq(events.entityType, 'session'), eq(events.entityId, session.id)))
+		await withHistoryUnlocked(db, () =>
+			db
+				.delete(events)
+				.where(and(eq(events.entityType, 'session'), eq(events.entityId, session.id))),
+		)
 
 		const result = await new SessionReconciler(db).selfHealTerminalWithoutEvents(Date.now())
 		expect(result.backFilled.filter((b) => b.sessionId === session.id)).toEqual([])
@@ -96,9 +101,11 @@ describe('SessionReconciler.selfHealTerminalWithoutEvents — real Postgres', ()
 			{ kind: 'fail', classification: 'sandbox_crash', source: 'sandbox-exit' },
 			makeDeps(),
 		)
-		await db
-			.delete(events)
-			.where(and(eq(events.entityType, 'session'), eq(events.entityId, session.id)))
+		await withHistoryUnlocked(db, () =>
+			db
+				.delete(events)
+				.where(and(eq(events.entityType, 'session'), eq(events.entityId, session.id))),
+		)
 
 		const reconciler = new SessionReconciler(db)
 		const nowMs = Date.now() + 10_000
@@ -136,9 +143,9 @@ describe('SessionReconciler.selfHealTerminalWithoutEvents — real Postgres', ()
 			{ kind: 'fail', classification: 'sandbox_crash', source: 'sandbox-exit' },
 			makeDeps(),
 		)
-		await db
-			.delete(events)
-			.where(and(eq(events.entityType, 'session'), eq(events.entityId, lost.id)))
+		await withHistoryUnlocked(db, () =>
+			db.delete(events).where(and(eq(events.entityType, 'session'), eq(events.entityId, lost.id))),
+		)
 
 		const result = await new SessionReconciler(db).selfHealTerminalWithoutEvents(
 			Date.now() + SELF_HEAL_GRACE_MS + 5_000,

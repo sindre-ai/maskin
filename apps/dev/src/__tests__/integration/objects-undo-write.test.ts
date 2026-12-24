@@ -8,6 +8,7 @@ import { createApiError, formatZodError } from '../../lib/errors'
 import { insertActor, insertObject, insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 type Env = {
 	Variables: {
@@ -246,7 +247,9 @@ describe('Objects undo-write integration', () => {
 			{ action: 'updated' },
 		)
 		// Overwrite the seeded action row-level to simulate a `created` timeline row.
-		await db.update(events).set({ action: 'created' }).where(eq(events.id, event.id))
+		await withHistoryUnlocked(db, () =>
+			db.update(events).set({ action: 'created' }).where(eq(events.id, event.id)),
+		)
 
 		const res = await appAs(ownerId).request(
 			jsonRequest('POST', `/api/objects/${knowledge.id}/undo-write`, { eventId: event.id }),
@@ -289,7 +292,7 @@ describe('Objects undo-write integration', () => {
 			.where(eq(actors.name, DEV_ACTOR_RETRO_KNOWLEDGE_AUTHOR_NAME))
 		if (kaAgents.length > 0) {
 			const ids = kaAgents.map((a) => a.id)
-			await db.delete(events).where(inArray(events.actorId, ids))
+			await withHistoryUnlocked(db, () => db.delete(events).where(inArray(events.actorId, ids)))
 			await db.delete(actors).where(eq(actors.name, DEV_ACTOR_RETRO_KNOWLEDGE_AUTHOR_NAME))
 		}
 	})

@@ -20,6 +20,7 @@ import {
 	insertWorkspace,
 } from '../factories'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 const { startSessionMock, captureMock } = vi.hoisted(() => ({
 	startSessionMock: vi.fn(
@@ -617,7 +618,9 @@ describe('DriverWaker', () => {
 		expect(startSessionMock).toHaveBeenCalledTimes(1)
 
 		// The wake row failed to save, but the session it started is there.
-		await db.delete(events).where(eq(events.action, DRIVER_WOKEN_ACTION))
+		await withHistoryUnlocked(db, () =>
+			db.delete(events).where(eq(events.action, DRIVER_WOKEN_ACTION)),
+		)
 		await db
 			.update(sessions)
 			.set({ status: 'completed', completedAt: new Date() })

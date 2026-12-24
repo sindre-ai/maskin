@@ -1,7 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events } from '@maskin/db/schema'
-import { and, eq } from 'drizzle-orm'
+import { workspaceUsageSnapshotClaims } from '@maskin/db/schema'
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetPosthogEventBudgetForTesting } from '../../lib/analytics/event-budget'
 import {
@@ -121,10 +121,8 @@ describe('workspace_usage_snapshot (Integration)', () => {
 	async function claims(workspaceId: string) {
 		return db
 			.select()
-			.from(events)
-			.where(
-				and(eq(events.workspaceId, workspaceId), eq(events.action, WORKSPACE_USAGE_SNAPSHOT_EVENT)),
-			)
+			.from(workspaceUsageSnapshotClaims)
+			.where(eq(workspaceUsageSnapshotClaims.workspaceId, workspaceId))
 	}
 
 	it('sends the percent and tokens the usage page shows for the same workspace', async () => {
