@@ -861,10 +861,10 @@ function ObjectsRoute() {
 		const bets = visibleObjects.filter((o) => o.type === 'bet')
 		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date())
 	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
-	// Done-of-total on bet rows (bet-work-state flag). Reads the task and
+	// Done-of-total on bet rows (work-state-roll-up flag). Reads the task and
 	// breaks_into sets loaded above, so it adds no query. Flag off: undefined,
 	// and the rows render as before.
-	const betWorkState = useFeatureFlag('bet-work-state')
+	const betWorkState = useFeatureFlag('work-state-roll-up')
 	const betProgress = useMemo(() => {
 		if (!betWorkState || !hasVisibleBets || !workspaceTasks || !breaksIntoRels) return undefined
 		const bets = visibleObjects.filter((o) => o.type === 'bet')

@@ -207,10 +207,10 @@ export const FLAGS = {
 	 * the done-of-total progress bar and "4/9" on bet rows in the Objects list, and the Progress card
 	 * on the bet page. Actor-scoped, frontend only: the Objects route and the item page shell each
 	 * read it once. Off means rows and the bet page look as they do today. It reads data the pages
-	 * already load, so there is no endpoint or schema change. The other tasks of the bet (roll-up
-	 * state, popover, banner) reuse this flag. Retire once the bet is on for everyone.
+	 * already load, so there is no endpoint or schema change. Every task of the bet reuses this one flag
+	 * (roll-up state, popover, timeline, progress). Retire once the bet is on for everyone.
 	 */
-	BET_WORK_STATE: 'bet-work-state',
+	WORK_STATE_ROLL_UP: 'work-state-roll-up',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

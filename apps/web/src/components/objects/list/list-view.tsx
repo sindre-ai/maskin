@@ -50,7 +50,7 @@ interface ListViewProps {
 	columnVisibility: VisibilityState
 	grouping?: GroupingState
 	betStatuses?: Map<string, BetStatusResult>
-	/** betId -> done-of-total; present only with the bet-work-state flag on. */
+	/** betId -> done-of-total; present only with the work-state-roll-up flag on. */
 	betProgress?: Map<string, BetProgress>
 	showBetStatusIndicator?: boolean
 	/** Pending asks keyed by the object they target, threaded from the Objects

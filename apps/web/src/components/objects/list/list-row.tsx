@@ -44,7 +44,7 @@ export interface ListRowProps {
 	 *  matching the "Waiting on you" pill's own ordering.  */
 	pendingAskCount?: number
 	betStatus?: BetStatusResult
-	/** Done-of-total for a bet row. Only passed with the bet-work-state flag on. */
+	/** Done-of-total for a bet row. Only passed with the work-state-roll-up flag on. */
 	betProgress?: BetProgress
 	showBetStatusIndicator?: boolean
 	columnVisibility: VisibilityState

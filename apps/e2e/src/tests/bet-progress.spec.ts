@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures/auth.fixture'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 /**
- * Done-of-total task progress (flag bet-work-state): a thin bar and "2/3" on the bet row, and a
+ * Done-of-total task progress (flag work-state-roll-up): a thin bar and "2/3" on the bet row, and a
  * Progress card with "2 of 3 tasks done" on the bet page. Discarded tasks are not counted.
  */
 
@@ -37,7 +37,7 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 			}
 
 			// Test-only override, read synchronously by useFeatureFlag.
-			await page.addInitScript(() => localStorage.setItem('ff:bet-work-state', 'on'))
+			await page.addInitScript(() => localStorage.setItem('ff:work-state-roll-up', 'on'))
 			await page.goto(`/${workspaceId}/objects?type=bet`)
 			await expect(page.getByText('Progress bet')).toBeVisible({ timeout: 15000 })
 			if (viewport.width >= 640) {
@@ -74,7 +74,7 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 				type: 'breaks_into',
 			})
 
-			await page.addInitScript(() => localStorage.setItem('ff:bet-work-state', 'off'))
+			await page.addInitScript(() => localStorage.setItem('ff:work-state-roll-up', 'off'))
 			await page.goto(`/${workspaceId}/objects/${bet.id}`)
 			await expect(page.getByText('Quiet bet').first()).toBeVisible({ timeout: 15000 })
 			await expect(page.getByText(/tasks done/)).toHaveCount(0)

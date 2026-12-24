@@ -246,9 +246,9 @@ export function ObjectDetailShell({
 		[confirmDuplicateFlag, graph, allObjects, object.id],
 	)
 
-	// Progress card on a bet page (bet-work-state flag): done-of-total over the bet's own
+	// Progress card on a bet page (work-state-roll-up flag): done-of-total over the bet's own
 	// breaks_into tasks, read from the graph this page already loads, so no extra query.
-	const betWorkState = useFeatureFlag('bet-work-state')
+	const betWorkState = useFeatureFlag('work-state-roll-up')
 	const betProgress = useMemo(() => {
 		if (!betWorkState || object.type !== 'bet' || !graph) return undefined
 		const childIds = new Set<string>()
