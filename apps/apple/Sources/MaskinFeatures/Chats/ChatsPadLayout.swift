@@ -1,3 +1,4 @@
+import MaskinCore
 import MaskinDesign
 import MaskinUI
 import SwiftUI
@@ -72,13 +73,13 @@ struct ChatsListHeader: View {
 						.contentShape(Circle())
 				}
 				.buttonStyle(.plain)
-				.accessibilityLabel(displayActive ? "Display, options changed" : "Display")
+				.accessibilityLabel(displayActive ? L10n.tr("Display, options changed") : L10n.tr("Display"))
 			}
 			.padding(.horizontal, MaskinSpace.s9)
 			.frame(height: MaskinSpace.touchMin)
 			.maskinGlassCapsule(interactive: true)
 			Button(action: onNew) {
-				ShellInkCircle(symbol: "plus", label: "New conversation", filled: true)
+				ShellInkCircle(symbol: "plus", label: L10n.tr("New conversation"), filled: true)
 			}
 			.buttonStyle(.plain)
 		}
@@ -104,7 +105,7 @@ struct ChatsListToggle: View {
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("Show or hide chat list")
-		.accessibilityValue(isShown ? "on" : "off")
+		.accessibilityValue(isShown ? L10n.tr("on") : L10n.tr("off"))
 		.accessibilityAddTraits(.isToggle)
 	}
 }

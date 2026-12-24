@@ -261,7 +261,7 @@ struct SettingsServices {
 struct NoSettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, IntegrationsAPI, APIKeysAPI,
 	SkillsAPI, BillingAPI, SchemaAPI, MCPAPI
 {
-	private var failure: SettingsError { SettingsError("Pick a workspace first.") }
+	private var failure: SettingsError { SettingsError(L10n.tr("Pick a workspace first.")) }
 	func rename(actorId: String, name: String, idempotencyKey: String) async throws -> ProfileInfo {
 		throw failure
 	}

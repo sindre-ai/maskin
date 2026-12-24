@@ -221,12 +221,12 @@ enum AttachmentLoading {
 		} catch is CancellationError {
 			throw CancellationError()
 		} catch {
-			throw ChatAttachmentError("Couldn't read that photo.")
+			throw ChatAttachmentError(L10n.tr("Couldn't read that photo."))
 		}
-		guard let picked else { throw ChatAttachmentError("Couldn't read that photo.") }
+		guard let picked else { throw ChatAttachmentError(L10n.tr("Couldn't read that photo.")) }
 		defer { try? FileManager.default.removeItem(at: picked.url) }
 		guard let result = ImageDownsampler.prepare(fileAt: picked.url) else {
-			throw ChatAttachmentError("That photo can't be attached.")
+			throw ChatAttachmentError(L10n.tr("That photo can't be attached."))
 		}
 		let base = (name as NSString).deletingPathExtension
 		return PreparedChatFile(name: "\(base).\(result.fileExtension)", mimeType: result.mimeType, data: result.data)
@@ -239,14 +239,14 @@ enum AttachmentLoading {
 		} catch is CancellationError {
 			throw CancellationError()
 		} catch {
-			throw ChatAttachmentError("Couldn't read that video.")
+			throw ChatAttachmentError(L10n.tr("Couldn't read that video."))
 		}
-		guard let picked else { throw ChatAttachmentError("Couldn't read that video.") }
+		guard let picked else { throw ChatAttachmentError(L10n.tr("Couldn't read that video.")) }
 		// The composer removes the file itself once a large one has been uploaded.
 		var handedOff = false
 		defer { if !handedOff { try? FileManager.default.removeItem(at: picked.url) } }
 		let size = (try? picked.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-		guard size <= ChatLimits.maxFileBytes else { throw ChatAttachmentError("Over the 5 GB limit.") }
+		guard size <= ChatLimits.maxFileBytes else { throw ChatAttachmentError(L10n.tr("Over the 5 GB limit.")) }
 		let base = (name as NSString).deletingPathExtension
 		let ext = picked.url.pathExtension.isEmpty ? "mov" : picked.url.pathExtension
 		let mime = mimeType(for: picked.url)
@@ -266,7 +266,7 @@ enum AttachmentLoading {
 			try data.write(to: url)
 			defer { try? FileManager.default.removeItem(at: url) }
 			guard let result = ImageDownsampler.prepare(fileAt: url) else {
-				throw ChatAttachmentError("Couldn't read that image (\(data.count) bytes).")
+				throw ChatAttachmentError(L10n.tr("Couldn't read that image ({{bytes}} bytes).", ["bytes": String(data.count)]))
 			}
 			let base = (name as NSString).deletingPathExtension
 			return PreparedChatFile(
@@ -280,7 +280,7 @@ enum AttachmentLoading {
 		let box = ScanPagesBox(pages: pages)
 		return {
 			guard let data = ScannedDocument.pdf(from: box.pages) else {
-				throw ChatAttachmentError("Couldn't make a PDF from that scan.")
+				throw ChatAttachmentError(L10n.tr("Couldn't make a PDF from that scan."))
 			}
 			return PreparedChatFile(name: name, mimeType: "application/pdf", data: data)
 		}
@@ -299,7 +299,7 @@ enum AttachmentLoading {
 			}
 			let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
 			guard size <= ChatLimits.maxFileBytes else {
-				throw ChatAttachmentError("Over the 5 GB limit.")
+				throw ChatAttachmentError(L10n.tr("Over the 5 GB limit."))
 			}
 			let mime = mimeType(for: url)
 			if FileUploadLimits.needsDirectUpload(sizeBytes: size, mimeType: mime) {

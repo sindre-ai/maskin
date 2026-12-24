@@ -20,47 +20,51 @@ extension InternalLinkDirectory {
 					symbol: MaskinObjectType.symbol(for: found.type) ?? "doc.text", kindLabel: Self.label(forType: found.type),
 					title: found.title, objectType: found.type, status: found.status)
 			case .loading:
-				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Object", phase: .loading)
+				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: L10n.tr("Object"), phase: .loading)
 			case .deleted:
-				return MarkdownLinkInfo(symbol: "trash", kindLabel: "Object", phase: .deleted)
+				return MarkdownLinkInfo(symbol: "trash", kindLabel: L10n.tr("Object"), phase: .deleted)
 			case .unreadable:
-				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Object")
+				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: L10n.tr("Object"))
 			}
 		case .chat, .thread:
-			return MarkdownLinkInfo(symbol: "bubble.left", kindLabel: "Chat")
+			return MarkdownLinkInfo(symbol: "bubble.left", kindLabel: L10n.tr("Chat"))
 		case .file:
-			return MarkdownLinkInfo(symbol: "doc", kindLabel: "File")
+			return MarkdownLinkInfo(symbol: "doc", kindLabel: L10n.tr("File"))
 		case .notifications:
-			return MarkdownLinkInfo(symbol: "sparkles", kindLabel: "For you")
+			return MarkdownLinkInfo(symbol: "sparkles", kindLabel: L10n.tr("For you"))
 		case .agents:
-			return MarkdownLinkInfo(symbol: "person.2", kindLabel: "Agents")
+			return MarkdownLinkInfo(symbol: "person.2", kindLabel: L10n.tr("Agents"))
 		case .agent:
-			return MarkdownLinkInfo(symbol: "person", kindLabel: "Agent")
+			return MarkdownLinkInfo(symbol: "person", kindLabel: L10n.tr("Agent"))
 		case .loop(_, let id):
-			return namedInfo(.loop, id: id, symbol: LinkedKindSymbol.loop, kindLabel: "Loop")
+			return namedInfo(.loop, id: id, symbol: LinkedKindSymbol.loop, kindLabel: L10n.tr("Loop"),
+				deletedLabel: L10n.tr("Deleted loop"))
 		case .trigger(_, let id):
 			// A trigger that is not in the loaded list stays the kind word alone.
-			return namedInfo(.trigger, id: id, symbol: "bolt", kindLabel: "Trigger")
+			return namedInfo(.trigger, id: id, symbol: "bolt", kindLabel: L10n.tr("Trigger"),
+				deletedLabel: L10n.tr("Deleted trigger"))
 		case .session:
-			return MarkdownLinkInfo(symbol: "terminal", kindLabel: "Session")
+			return MarkdownLinkInfo(symbol: "terminal", kindLabel: L10n.tr("Session"))
 		case .why:
-			return MarkdownLinkInfo(symbol: "questionmark.circle", kindLabel: "Why")
+			return MarkdownLinkInfo(symbol: "questionmark.circle", kindLabel: L10n.tr("Why"))
 		case .settings:
-			return MarkdownLinkInfo(symbol: "gearshape", kindLabel: "Settings")
+			return MarkdownLinkInfo(symbol: "gearshape", kindLabel: L10n.tr("Settings"))
 		case .list(_, let kind):
 			switch kind {
-			case .triggers: return MarkdownLinkInfo(symbol: "bolt", kindLabel: "Triggers")
-			case .loops: return MarkdownLinkInfo(symbol: LinkedKindSymbol.loop, kindLabel: "Flows")
-			case .chats: return MarkdownLinkInfo(symbol: "bubble.left", kindLabel: "Chats")
+			case .triggers: return MarkdownLinkInfo(symbol: "bolt", kindLabel: L10n.tr("Triggers"))
+			case .loops: return MarkdownLinkInfo(symbol: LinkedKindSymbol.loop, kindLabel: L10n.tr("Flows"))
+			case .chats: return MarkdownLinkInfo(symbol: "bubble.left", kindLabel: L10n.tr("Chats"))
 			}
 		}
 	}
 
 	/// A loop's or trigger's chip: its name, "Deleted loop" if it is gone, else the kind word.
-	private func namedInfo(_ kind: LinkedTarget.Kind, id: String, symbol: String, kindLabel: String) -> MarkdownLinkInfo {
+	private func namedInfo(
+		_ kind: LinkedTarget.Kind, id: String, symbol: String, kindLabel: String, deletedLabel: String
+	) -> MarkdownLinkInfo {
 		var title: String?
 		if let found = named(kind, id: id) {
-			title = found.isDeleted ? "Deleted \(kindLabel.lowercased())" : found.title
+			title = found.isDeleted ? deletedLabel : found.title
 		}
 		return MarkdownLinkInfo(symbol: symbol, kindLabel: kindLabel, title: title)
 	}
@@ -68,6 +72,8 @@ extension InternalLinkDirectory {
 	/// "bet" → "Bet", "customer_note" → "Customer note".
 	static func label(forType type: String) -> String {
 		let words = type.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-		return words.isEmpty ? "Object" : words.prefix(1).uppercased() + words.dropFirst()
+		if words.isEmpty { return L10n.tr("Object") }
+		let label: String = words.prefix(1).uppercased() + words.dropFirst()
+		return L10n.tr(label)
 	}
 }

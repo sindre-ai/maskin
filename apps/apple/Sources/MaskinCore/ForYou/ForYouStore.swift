@@ -89,8 +89,16 @@ public struct SuggestedBatch: Equatable, Sendable {
 	public var skipped: Int
 
 	public var summary: String {
-		"\(taken.count) suggested \(taken.count == 1 ? "call" : "calls") taken"
-			+ (skipped > 0 ? " \u{00B7} \(skipped) still need\(skipped == 1 ? "s" : "") you" : "")
+		let takenText =
+			taken.count == 1
+			? L10n.tr("1 suggested call taken")
+			: L10n.tr("{{count}} suggested calls taken", ["count": String(taken.count)])
+		guard skipped > 0 else { return takenText }
+		let skippedText =
+			skipped == 1
+			? L10n.tr("1 still needs you")
+			: L10n.tr("{{count}} still need you", ["count": String(skipped)])
+		return takenText + " \u{00B7} " + skippedText
 	}
 }
 
@@ -394,8 +402,8 @@ public final class ForYouStore {
 
 	static func message(for error: any Error) -> String {
 		if let e = error as? ForYouLoadError { return e.message }
-		if error is URLError { return "You appear to be offline." }
-		return "Something went wrong loading your feed."
+		if error is URLError { return L10n.tr("You appear to be offline.") }
+		return L10n.tr("Something went wrong loading your feed.")
 	}
 
 	// MARK: Acting (thin wrappers that keep the card on screen)
@@ -735,8 +743,8 @@ public final class ForYouStore {
 		reviews != nil && ReviewDraft.isReviewable(draft)
 	}
 
-	public static let unsentEditNote = "Approve your edited message under Drafts to review"
-	public static let sendingEditNote = "Your edited message is being sent under Drafts to review"
+	public static var unsentEditNote: String { L10n.tr("Approve your edited message under Drafts to review") }
+	public static var sendingEditNote: String { L10n.tr("Your edited message is being sent under Drafts to review") }
 
 	/// Why this card's own Send option is off: a message on the card has an edit that has not gone
 	/// out, and the option would send the saved text instead. Nil when nothing is in the way.
@@ -811,7 +819,9 @@ public final class ForYouStore {
 			names.append(name)
 		}
 		guard !names.isEmpty else { return nil }
-		return "Your calls are in motion with \(names.joined(separator: ", ")). You\u{2019}ll hear when one needs you again."
+		return L10n.tr(
+			"Your calls are in motion with {{names}}. You\u{2019}ll hear when one needs you again.",
+			["names": names.joined(separator: ", ")])
 	}
 
 	public var isEmpty: Bool { phase == .loaded && entries.isEmpty }

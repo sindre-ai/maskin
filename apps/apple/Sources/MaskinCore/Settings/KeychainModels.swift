@@ -57,8 +57,8 @@ public struct KeychainCredential: Identifiable, Equatable, Sendable {
 
 	public var kindLabel: String {
 		switch kind {
-		case .apiKey: "API key"
-		case .login: "Login"
+		case .apiKey: L10n.tr("API key")
+		case .login: L10n.tr("Login")
 		case .oauth: "OAuth"
 		}
 	}
@@ -108,15 +108,31 @@ public struct KeychainAuditEntry: Identifiable, Equatable, Sendable {
 	/// One plain sentence, with an actor's name where the web names them.
 	public func sentence(actorName: String) -> String {
 		switch action {
-		case .create: viaChat ? "Captured via chat: vaulted and redacted from the transcript." : "\(actorName) added this credential."
+		case .create:
+			viaChat
+				? L10n.tr("Captured via chat: vaulted and redacted from the transcript.")
+				: L10n.tr("{{name}} added this credential.", ["name": actorName])
 		case .read:
-			"\(actorName) read this credential" + (sessionID.map { " for session \($0.prefix(8))" } ?? "")
-				+ (outboundTarget.map { " targeting \($0)" } ?? "") + "."
-		case .undone: "\(actorName) removed this credential. The secret is destroyed."
-		case .rotated: "\(actorName) rotated this credential."
-		case .sweeperActivated: "The undo window closed. This credential is now permanent."
-		case .scopeChanged: "\(actorName) changed which agents can use this credential."
-		case nil: "\(actorName) changed this credential."
+			switch (sessionID, outboundTarget) {
+			case (let session?, let target?):
+				L10n.tr(
+					"{{name}} read this credential for session {{session}} targeting {{target}}.",
+					["name": actorName, "session": String(session.prefix(8)), "target": target])
+			case (let session?, nil):
+				L10n.tr(
+					"{{name}} read this credential for session {{session}}.",
+					["name": actorName, "session": String(session.prefix(8))])
+			case (nil, let target?):
+				L10n.tr("{{name}} read this credential targeting {{target}}.", ["name": actorName, "target": target])
+			case (nil, nil):
+				L10n.tr("{{name}} read this credential.", ["name": actorName])
+			}
+		case .undone: L10n.tr("{{name}} removed this credential. The secret is destroyed.", ["name": actorName])
+		case .rotated: L10n.tr("{{name}} rotated this credential.", ["name": actorName])
+		case .sweeperActivated: L10n.tr("The undo window closed. This credential is now permanent.")
+		case .scopeChanged:
+			L10n.tr("{{name}} changed which agents can use this credential.", ["name": actorName])
+		case nil: L10n.tr("{{name}} changed this credential.", ["name": actorName])
 		}
 	}
 }

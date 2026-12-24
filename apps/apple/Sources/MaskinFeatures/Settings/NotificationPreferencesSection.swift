@@ -13,10 +13,10 @@ struct NotificationPreferencesSection: View {
 	var body: some View {
 		switch store.phase {
 		case .idle, .loading:
-			PageStatus(text: "Loading your notification settings\u{2026}")
+			PageStatus(text: L10n.tr("Loading your notification settings\u{2026}"))
 		case .failed:
 			VStack(spacing: MaskinSpace.s5) {
-				PageStatus(text: "Couldn\u{2019}t load your notification settings.")
+				PageStatus(text: L10n.tr("Couldn\u{2019}t load your notification settings."))
 				Button("Try again") { Task { await store.load() } }
 					.buttonStyle(.primaryAction)
 			}
@@ -48,38 +48,38 @@ struct NotificationPreferencesSection: View {
 
 	private var categories: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			PageGroupLabel(text: "What to send")
+			PageGroupLabel(text: L10n.tr("What to send"))
 			PageCard(rows: [
 				// Needs you is not a switch: a decision that waits on you is the one thing this app
 				// promises to deliver. Muting a whole workspace (below) is the only way to quiet it.
 				PageRowModel(
-					id: "needs_you", title: "Needs you",
-					subtitle: "Decisions and questions from your agents",
-					accessory: .state(PageState("Always on", .active))),
+					id: "needs_you", title: L10n.tr("Needs you"),
+					subtitle: L10n.tr("Decisions and questions from your agents"),
+					accessory: .state(PageState(L10n.tr("Always on"), .active))),
 				toggleRow(.conversation, "Chat replies", "When someone answers you in a chat"),
 				toggleRow(.digest, "Digests", "Summaries of what your agents got done"),
 				PageRowModel(
-					id: "email_digest", title: "Digests by email",
-					subtitle: "Summaries of what your agents got done",
+					id: "email_digest", title: L10n.tr("Digests by email"),
+					subtitle: L10n.tr("Summaries of what your agents got done"),
 					accessory: .toggle(
 						isOn: store.preferences.emailDigestEnabled, set: { store.setEmailDigest(enabled: $0) })),
 				toggleRow(.flowActivity, "Flow activity", "When one of your flows finishes a run"),
 				PageRowModel(
-					id: "email_flow_activity", title: "Flow activity by email",
-					subtitle: "When one of your flows finishes a run",
+					id: "email_flow_activity", title: L10n.tr("Flow activity by email"),
+					subtitle: L10n.tr("When one of your flows finishes a run"),
 					accessory: .toggle(
 						isOn: store.preferences.emailFlowActivity,
 						set: { store.setEmailFlowActivity(enabled: $0) })),
 				PageRowModel(
-					id: "marketplace_picks", title: "Marketplace picks",
-					subtitle: "One suggested flow under your summary email, at most once a week",
+					id: "marketplace_picks", title: L10n.tr("Marketplace picks"),
+					subtitle: L10n.tr("One suggested flow under your summary email, at most once a week"),
 					accessory: .toggle(
 						isOn: store.preferences.marketplacePicksEnabled,
 						set: { store.setMarketplacePicks(enabled: $0) })),
 				toggleRow(.tips, "Tips and updates", "What\u{2019}s new in Maskin"),
 			])
 			PageFootnote(
-				text: "Needs you is always delivered, even in quiet hours. To quiet a workspace, mute it below. Its decisions still arrive, but don\u{2019}t break through Focus.")
+				text: L10n.tr("Needs you is always delivered, even in quiet hours. To quiet a workspace, mute it below. Its decisions still arrive, but don\u{2019}t break through Focus."))
 		}
 	}
 
@@ -87,7 +87,7 @@ struct NotificationPreferencesSection: View {
 		-> PageRowModel
 	{
 		PageRowModel(
-			id: category.rawValue, title: title, subtitle: subtitle,
+			id: category.rawValue, title: L10n.tr(title), subtitle: L10n.tr(subtitle),
 			accessory: .toggle(
 				isOn: store.isEnabled(category), set: { store.setCategory(category, enabled: $0) }))
 	}
@@ -96,7 +96,7 @@ struct NotificationPreferencesSection: View {
 
 	private var emailRhythm: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			PageGroupLabel(text: "Summary email")
+			PageGroupLabel(text: L10n.tr("Summary email"))
 			PreferenceCard {
 				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 					VStack(alignment: .leading, spacing: MaskinSpace.s1) {
@@ -130,11 +130,11 @@ struct NotificationPreferencesSection: View {
 
 	private var quietHours: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			PageGroupLabel(text: "Quiet hours")
+			PageGroupLabel(text: L10n.tr("Quiet hours"))
 			PreferenceCard {
 				PageCard(rows: [
 					PageRowModel(
-						id: "quiet", title: "Quiet hours", subtitle: nil,
+						id: "quiet", title: L10n.tr("Quiet hours"), subtitle: nil,
 						accessory: .toggle(
 							isOn: store.preferences.quietHours != nil,
 							set: { store.setQuietHours(enabled: $0) }))
@@ -150,8 +150,8 @@ struct NotificationPreferencesSection: View {
 			}
 			PageFootnote(
 				text: store.preferences.quietHours == nil
-					? "Off. Pushes arrive whenever they happen."
-					: "Chat replies, digests and tips wait until quiet hours end. Needs you still comes through.")
+					? L10n.tr("Off. Pushes arrive whenever they happen.")
+					: L10n.tr("Chat replies, digests and tips wait until quiet hours end. Needs you still comes through."))
 		}
 	}
 
@@ -159,11 +159,12 @@ struct NotificationPreferencesSection: View {
 
 	private var briefing: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			PageGroupLabel(text: "Daily briefing")
+			PageGroupLabel(text: L10n.tr("Daily briefing"))
 			PreferenceCard {
 				PageCard(rows: [
 					PageRowModel(
-						id: "briefing", title: "Daily briefing", subtitle: "What needs you today, once a morning",
+						id: "briefing", title: L10n.tr("Daily briefing"),
+						subtitle: L10n.tr("What needs you today, once a morning"),
 						accessory: .toggle(
 							isOn: store.preferences.briefingEnabled, set: { store.setBriefing(enabled: $0) }))
 				])
@@ -176,8 +177,8 @@ struct NotificationPreferencesSection: View {
 			if store.preferences.briefingEnabled {
 				PageFootnote(
 					text: store.preferences.categories.digest
-						? "Arrives at this time by your clock, wherever you are."
-						: "Digests are off above, so the briefing won\u{2019}t be sent until you turn them on.")
+						? L10n.tr("Arrives at this time by your clock, wherever you are.")
+						: L10n.tr("Digests are off above, so the briefing won\u{2019}t be sent until you turn them on."))
 			}
 		}
 	}
@@ -186,18 +187,18 @@ struct NotificationPreferencesSection: View {
 
 	private var mutes: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			PageGroupLabel(text: "Workspaces")
+			PageGroupLabel(text: L10n.tr("Workspaces"))
 			PageCard(
 				rows: workspaces.map { workspace in
 					let muted = store.isMuted(workspaceId: workspace.id)
 					return PageRowModel(
 						id: workspace.id, title: workspace.name,
-						subtitle: muted ? "Muted" : "Notifications on",
+						subtitle: muted ? L10n.tr("Muted") : L10n.tr("Notifications on"),
 						accessory: .toggle(
 							isOn: !muted, set: { store.setMuted(!$0, workspaceId: workspace.id) }))
 				})
 			PageFootnote(
-				text: "Turn a workspace off to stop its chat replies, digests and tips. Decisions that need you still arrive quietly.")
+				text: L10n.tr("Turn a workspace off to stop its chat replies, digests and tips. Decisions that need you still arrive quietly."))
 		}
 	}
 }
@@ -215,7 +216,7 @@ private struct PreferenceCard<Content: View>: View {
 
 /// A label and a native time-of-day picker, in the page's row style.
 private struct TimeRow: View {
-	let title: String
+	let title: LocalizedStringKey
 	let minutes: Int
 	let set: (Int) -> Void
 

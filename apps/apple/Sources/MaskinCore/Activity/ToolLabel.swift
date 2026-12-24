@@ -7,15 +7,15 @@ public enum ToolCategory: String, Sendable, Codable, CaseIterable {
 	/// The 4-5 letter word in the trace's label column.
 	public var word: String {
 		switch self {
-		case .read: "READ"
-		case .edit: "EDIT"
-		case .run: "RUN"
-		case .search: "FIND"
-		case .web: "WEB"
-		case .create: "MADE"
-		case .reply: "REPLY"
-		case .delegate: "TASK"
-		case .other: "TOOL"
+		case .read: L10n.tr("READ")
+		case .edit: L10n.tr("EDIT")
+		case .run: L10n.tr("RUN")
+		case .search: L10n.tr("FIND")
+		case .web: L10n.tr("WEB")
+		case .create: L10n.tr("MADE")
+		case .reply: L10n.tr("REPLY")
+		case .delegate: L10n.tr("TASK")
+		case .other: L10n.tr("TOOL")
 		}
 	}
 }
@@ -39,7 +39,7 @@ public enum ToolLabel {
 		func str(_ key: String) -> String? { clean(input[key]?.stringValue) }
 
 		if isReply(name) {
-			return .init(label: "Replied to the conversation", detail: nil, category: .reply)
+			return .init(label: L10n.tr("Replied to the conversation"), detail: nil, category: .reply)
 		}
 		if server == nil {
 			switch name {
@@ -53,38 +53,44 @@ public enum ToolLabel {
 				let command = str("command")
 				let label =
 					str("description").map { shorten($0) }
-					?? command.map { "Ran " + shorten(firstLine($0), 60) } ?? "Ran a command"
+					?? command.map { L10n.tr("Ran {{command}}", ["command": shorten(firstLine($0), 60)]) }
+					?? L10n.tr("Ran a command")
 				return .init(label: label, detail: command.map { cap($0) }, category: .run)
 			case "Grep":
 				let q = str("pattern")
 				return .init(
-					label: q.map { "Searched for “\(shorten($0, 50))”" } ?? "Searched the code",
+					label: q.map { L10n.tr("Searched for “{{query}}”", ["query": shorten($0, 50)]) }
+						?? L10n.tr("Searched the code"),
 					detail: str("path") ?? str("glob"), category: .search)
 			case "Glob":
 				return .init(
-					label: str("pattern").map { "Looked for files matching \(shorten($0, 50))" }
-						?? "Looked for files",
+					label: str("pattern").map {
+						L10n.tr("Looked for files matching {{pattern}}", ["pattern": shorten($0, 50)])
+					} ?? L10n.tr("Looked for files"),
 					detail: str("path"), category: .search)
 			case "LS":
-				return .init(label: "Listed a folder", detail: str("path"), category: .read)
+				return .init(label: L10n.tr("Listed a folder"), detail: str("path"), category: .read)
 			case "WebFetch":
 				let url = str("url")
 				return .init(
-					label: url.flatMap(host(of:)).map { "Fetched \($0)" } ?? "Fetched a page", detail: url,
+					label: url.flatMap(host(of:)).map { L10n.tr("Fetched {{host}}", ["host": $0]) }
+						?? L10n.tr("Fetched a page"),
+					detail: url,
 					category: .web)
 			case "WebSearch":
 				return .init(
-					label: str("query").map { "Searched the web for “\(shorten($0, 50))”" }
-						?? "Searched the web",
+					label: str("query").map { L10n.tr("Searched the web for “{{query}}”", ["query": shorten($0, 50)]) }
+						?? L10n.tr("Searched the web"),
 					detail: nil, category: .web)
 			case "Task", "Agent":
 				return .init(
-					label: str("description").map { "Delegated: \(shorten($0, 60))" } ?? "Delegated a task",
+					label: str("description").map { L10n.tr("Delegated: {{task}}", ["task": shorten($0, 60)]) }
+						?? L10n.tr("Delegated a task"),
 					detail: str("prompt").map { cap($0) }, category: .delegate)
 			case "ToolSearch":
-				return .init(label: "Looked for a tool", detail: str("query"), category: .search)
+				return .init(label: L10n.tr("Looked for a tool"), detail: str("query"), category: .search)
 			case "TodoWrite":
-				return .init(label: "Updated the to-do list", detail: nil, category: .other)
+				return .init(label: L10n.tr("Updated the to-do list"), detail: nil, category: .other)
 			default: break
 			}
 		}
@@ -99,45 +105,48 @@ public enum ToolLabel {
 		let first = nodes.first
 		let title = clean(first?["title"]?.stringValue)
 		let type = clean(first?["type"]?.stringValue)
-		func quoted(_ t: String?) -> String? { t.map { "“\(shorten($0, 50))”" } }
-		func what(_ noun: String) -> String {
-			if nodes.count > 1 { return "\(nodes.count) \(noun)s" }
-			return [type ?? noun, quoted(title)].compactMap { $0 }.joined(separator: " ")
+		// "Created task “Fix login”": one whole sentence per shape, so Danish word order is its own.
+		func objectLabel(_ verb: String) -> String {
+			if nodes.count > 1 { return L10n.tr("\(verb) {{count}} objects", ["count": String(nodes.count)]) }
+			let kind = L10n.tr(type ?? "object")
+			guard let title else { return L10n.tr("\(verb) {{kind}}", ["kind": kind]) }
+			return L10n.tr("\(verb) {{kind}} “{{title}}”", ["kind": kind, "title": shorten(title, 50)])
 		}
 		switch name {
 		case "create_objects":
-			return .init(label: "Created \(what("object"))", detail: nil, category: .create)
+			return .init(label: objectLabel("Created"), detail: nil, category: .create)
 		case "update_objects":
-			return .init(label: "Updated \(what("object"))", detail: nil, category: .edit)
+			return .init(label: objectLabel("Updated"), detail: nil, category: .edit)
 		case "delete_object":
-			return .init(label: "Deleted an object", detail: nil, category: .edit)
+			return .init(label: L10n.tr("Deleted an object"), detail: nil, category: .edit)
 		case "get_objects", "traverse_graph":
-			return .init(label: "Looked up objects", detail: nil, category: .read)
+			return .init(label: L10n.tr("Looked up objects"), detail: nil, category: .read)
 		case "list_objects", "list_relationships":
-			return .init(label: "Listed objects", detail: nil, category: .read)
+			return .init(label: L10n.tr("Listed objects"), detail: nil, category: .read)
 		case "search_objects":
 			let q = clean(input["query"]?.stringValue)
 			return .init(
-				label: q.map { "Searched Maskin for “\(shorten($0, 50))”" } ?? "Searched Maskin",
+				label: q.map { L10n.tr("Searched Maskin for “{{query}}”", ["query": shorten($0, 50)]) }
+					?? L10n.tr("Searched Maskin"),
 				detail: nil, category: .search)
 		case "create_relationship":
-			return .init(label: "Linked two objects", detail: nil, category: .create)
+			return .init(label: L10n.tr("Linked two objects"), detail: nil, category: .create)
 		case "create_comment":
 			return .init(
-				label: "Commented", detail: clean(input["content"]?.stringValue ?? input["text"]?.stringValue)
+				label: L10n.tr("Commented"), detail: clean(input["content"]?.stringValue ?? input["text"]?.stringValue)
 					.map { cap($0) }, category: .create)
 		case "get_comments", "get_events":
-			return .init(label: "Read the activity", detail: nil, category: .read)
+			return .init(label: L10n.tr("Read the activity"), detail: nil, category: .read)
 		case "list_integrations", "list_integration_providers":
-			return .init(label: "Checked connected integrations", detail: nil, category: .read)
+			return .init(label: L10n.tr("Checked connected integrations"), detail: nil, category: .read)
 		case "create_sub_chat":
-			return .init(label: "Started an agent", detail: nil, category: .delegate)
+			return .init(label: L10n.tr("Started an agent"), detail: nil, category: .delegate)
 		case "get_session", "get_session_logs", "list_sessions":
-			return .init(label: "Checked an agent run", detail: nil, category: .read)
+			return .init(label: L10n.tr("Checked an agent run"), detail: nil, category: .read)
 		case "get_conversation", "list_conversation_messages":
-			return .init(label: "Read the conversation", detail: nil, category: .read)
+			return .init(label: L10n.tr("Read the conversation"), detail: nil, category: .read)
 		case "post_conversation_message":
-			return .init(label: "Replied to the conversation", detail: nil, category: .reply)
+			return .init(label: L10n.tr("Replied to the conversation"), detail: nil, category: .reply)
 		default: return nil
 		}
 	}
@@ -162,7 +171,7 @@ public enum ToolLabel {
 			}.first.map { cap($0) }
 		}
 		return .init(
-			label: "Used \(verb)", detail: detail ?? server.map { "via \(humanize($0))" }, category: .other)
+			label: L10n.tr("Used {{verb}}", ["verb": verb]), detail: detail ?? server.map { "via \(humanize($0))" }, category: .other)
 	}
 
 	// MARK: - Helpers
@@ -182,9 +191,10 @@ public enum ToolLabel {
 	private static func file(_ verb: String, _ path: String?, _ category: ToolCategory)
 		-> ToolDescription
 	{
-		guard let path else { return .init(label: "\(verb) a file", detail: nil, category: category) }
+		guard let path else { return .init(label: L10n.tr("\(verb) a file"), detail: nil, category: category) }
 		let base = (path as NSString).lastPathComponent
-		return .init(label: "\(verb) \(base.isEmpty ? path : base)", detail: path, category: category)
+		return .init(
+			label: L10n.tr("\(verb) {{file}}", ["file": base.isEmpty ? path : base]), detail: path, category: category)
 	}
 
 	static func humanize(_ name: String) -> String {

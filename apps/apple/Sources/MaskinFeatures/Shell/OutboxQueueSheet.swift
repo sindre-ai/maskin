@@ -55,8 +55,8 @@ struct OutboxQueueSheet: View {
 			.overlay {
 				if sections.isEmpty {
 					EmptyState(
-						symbol: "checkmark.circle", title: "Nothing waiting",
-						message: "Everything you did has been sent.")
+						symbol: "checkmark.circle", title: L10n.tr("Nothing waiting"),
+						message: L10n.tr("Everything you did has been sent."))
 				}
 			}
 			.scrollContentBackground(.hidden)

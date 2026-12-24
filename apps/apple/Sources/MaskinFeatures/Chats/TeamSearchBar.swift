@@ -34,7 +34,7 @@ struct TeamFilterChips: View {
 			chip = item
 		} label: {
 			HStack(spacing: MaskinSpace.s4 - 1) {
-				Text(item.label)
+				Text(L10n.tr(item.label))
 					.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold, relativeTo: .subheadline))
 				if item == .unread, unreadCount > 0 {
 					Text("\(unreadCount)")
@@ -51,7 +51,9 @@ struct TeamFilterChips: View {
 		}
 		.buttonStyle(.maskinPressed)
 		.accessibilityAddTraits(on ? [.isSelected] : [])
-		.accessibilityLabel(item == .unread && unreadCount > 0 ? "Unread, \(unreadCount) unread" : item.label)
+		.accessibilityLabel(
+				item == .unread && unreadCount > 0
+					? L10n.tr("Unread, {{count}} unread", ["count": String(unreadCount)]) : L10n.tr(item.label))
 		.id(item)
 	}
 
@@ -93,7 +95,9 @@ struct TeamFilterChips: View {
 						.contentShape(Capsule())
 					}
 					.buttonStyle(.maskinPressed)
-					.accessibilityLabel(threadsUnread > 0 ? "Threads, \(threadsUnread) unread" : "Threads")
+					.accessibilityLabel(
+							threadsUnread > 0
+								? L10n.tr("Threads, {{count}} unread", ["count": String(threadsUnread)]) : L10n.tr("Threads"))
 				}
 				ForEach(chips.dropFirst(2), id: \.self) { chipButton($0) }
 			}

@@ -8,9 +8,9 @@ public enum OverviewTab: String, CaseIterable, Identifiable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .items: "Items"
-		case .background: "Background"
-		case .computers: "Computers"
+		case .items: L10n.tr("Items")
+		case .background: L10n.tr("Background")
+		case .computers: L10n.tr("Computers")
 		}
 	}
 }
@@ -24,10 +24,10 @@ public enum BackgroundGroup: Int, CaseIterable, Identifiable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .waiting: "Waiting on you"
-		case .failed: "Needs attention"
-		case .working: "Working"
-		case .done: "Done"
+		case .waiting: L10n.tr("Waiting on you")
+		case .failed: L10n.tr("Needs attention")
+		case .working: L10n.tr("Working")
+		case .done: L10n.tr("Done")
 		}
 	}
 }
@@ -79,20 +79,26 @@ public enum ChatBackground {
 		func count(_ group: BackgroundGroup) -> Int {
 			sections.first { $0.group == group }?.sessions.count ?? 0
 		}
-		if sections.isEmpty { return "Nothing has been handed off yet." }
+		if sections.isEmpty { return L10n.tr("Nothing has been handed off yet.") }
 		let waiting = count(.waiting)
 		if waiting > 0 {
-			return "\(waiting) \(waiting == 1 ? "background session is" : "background sessions are") waiting on you."
+			return waiting == 1
+				? L10n.tr("{{count}} background session is waiting on you.", ["count": String(waiting)])
+				: L10n.tr("{{count}} background sessions are waiting on you.", ["count": String(waiting)])
 		}
 		let failed = count(.failed)
 		if failed > 0 {
-			return "\(failed) \(failed == 1 ? "background session needs" : "background sessions need") your attention."
+			return failed == 1
+				? L10n.tr("{{count}} background session needs your attention.", ["count": String(failed)])
+				: L10n.tr("{{count}} background sessions need your attention.", ["count": String(failed)])
 		}
 		let working = count(.working)
 		if working > 0 {
-			return "\(working) \(working == 1 ? "background session is" : "background sessions are") working."
+			return working == 1
+				? L10n.tr("{{count}} background session is working.", ["count": String(working)])
+				: L10n.tr("{{count}} background sessions are working.", ["count": String(working)])
 		}
-		return "All background sessions are done."
+		return L10n.tr("All background sessions are done.")
 	}
 
 	/// How many sessions are open: the number on the tab.

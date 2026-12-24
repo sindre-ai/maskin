@@ -20,7 +20,7 @@ public struct ShellCommands: Commands {
 		CommandMenu("Go") {
 			ForEach(Array(Self.shortcutTabs.enumerated()), id: \.element) {
 				index, tab in
-				Button(tab.title) { runtime?.selectedTab = tab }
+				Button(L10n.tr(tab.title)) { runtime?.selectedTab = tab }
 					.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
 					.disabled(runtime == nil)
 			}

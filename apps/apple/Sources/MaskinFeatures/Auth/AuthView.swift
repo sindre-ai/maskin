@@ -118,7 +118,9 @@ public struct AuthView: View {
 				.buttonStyle(PrimaryActionButtonStyle())
 				.disabled(!model.canSubmit || model.isBusy(auth))
 				.keyboardShortcut(.defaultAction)
-				.accessibilityLabel(model.isBusy(auth) ? "\(model.mode.title), working" : model.mode.title)
+				.accessibilityLabel(
+					model.isBusy(auth)
+						? L10n.tr("{{action}}, working", ["action": model.mode.title]) : model.mode.title)
 
 				if model.mode == .createAccount { legal }
 			}
@@ -130,14 +132,17 @@ public struct AuthView: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s9) {
 			BrandMark(size: 56)
 				.padding(.bottom, MaskinSpace.s3)
-			Text(model.mode == .signIn ? "Your agents, one decision away." : "Create your account")
-				.maskinText(.largeTitle)
-				.foregroundStyle(MaskinColor.ink)
-				.accessibilityAddTraits(.isHeader)
 			Text(
 				model.mode == .signIn
-					? "Sign in to see what needs you."
-					: "You get a workspace and agents ready to work."
+					? L10n.tr("Your agents, one decision away.") : L10n.tr("Create your account")
+			)
+			.maskinText(.largeTitle)
+			.foregroundStyle(MaskinColor.ink)
+			.accessibilityAddTraits(.isHeader)
+			Text(
+				model.mode == .signIn
+					? L10n.tr("Sign in to see what needs you.")
+					: L10n.tr("You get a workspace and agents ready to work.")
 			)
 			.maskinText(.body)
 			.foregroundStyle(MaskinColor.ink4)
@@ -214,7 +219,10 @@ public struct AuthView: View {
 		case .password:
 			AuthField(
 				label: "Password",
-				help: model.mode == .createAccount ? "At least \(SignUpForm.minPasswordLength) characters." : nil,
+				help: model.mode == .createAccount
+					? L10n.tr(
+						"At least {{count}} characters.", ["count": String(SignUpForm.minPasswordLength)])
+					: nil,
 				problem: model.message(for: .password), isFocused: focus == .password
 			) {
 				passwordInput
@@ -229,7 +237,7 @@ public struct AuthView: View {
 						.contentShape(Rectangle())
 				}
 				.buttonStyle(.maskinPressed)
-				.accessibilityLabel(showPassword ? "Hide password" : "Show password")
+				.accessibilityLabel(showPassword ? L10n.tr("Hide password") : L10n.tr("Show password"))
 			}
 		case .confirmPassword:
 			AuthField(
@@ -298,7 +306,8 @@ public struct AuthView: View {
 			in: RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
 		)
 		.accessibilityElement(children: .combine)
-		.accessibilityLabel(isError ? "Error. \(banner.text)" : banner.text)
+		.accessibilityLabel(
+			isError ? L10n.tr("Error. {{message}}", ["message": banner.text]) : banner.text)
 		.onAppear { AccessibilityNotification.Announcement(banner.text).post() }
 	}
 
@@ -317,26 +326,40 @@ public struct AuthView: View {
 
 	/// Shown under the Role field, which sits right below Organization, so one line covers both.
 	/// Matches the web sign-up and what the first-workspace research reads.
-	static let organizationRoleHelp =
-		"We use Organization and Role to prepare your first workspace. We may look up you and your organization from public sources."
+	static var organizationRoleHelp: String {
+		L10n.tr(
+			"We use Organization and Role to prepare your first workspace. We may look up you and your organization from public sources."
+		)
+	}
 
 	static func legalText(terms: URL?, privacy: URL?) -> AttributedString? {
-		var parts: [AttributedString] = []
-		for (title, url) in [("Terms", terms), ("Privacy Policy", privacy)] {
-			guard let url else { continue }
-			var link = AttributedString(title)
-			link.link = url
-			link.underlineStyle = .single
-			parts.append(link)
+		// One whole sentence per case (Danish word order differs). The words in [brackets] are the
+		// page names: they become links, in order, and the brackets themselves are not shown.
+		let sentence: String
+		switch (terms != nil, privacy != nil) {
+		case (true, true):
+			sentence = L10n.tr("By creating an account you agree to the [Terms] and [Privacy Policy].")
+		case (true, false):
+			sentence = L10n.tr("By creating an account you agree to the [Terms].")
+		case (false, true):
+			sentence = L10n.tr("By creating an account you agree to the [Privacy Policy].")
+		case (false, false):
+			return nil
 		}
-		guard !parts.isEmpty else { return nil }
-		var out = AttributedString("By creating an account you agree to the ")
-		out += parts[0]
-		if parts.count > 1 {
-			out += AttributedString(" and ")
-			out += parts[1]
+		var urls = [terms, privacy].compactMap { $0 }
+		var out = AttributedString()
+		var rest = Substring(sentence)
+		while let open = rest.firstIndex(of: "["), let close = rest[open...].firstIndex(of: "]") {
+			out += AttributedString(String(rest[..<open]))
+			var link = AttributedString(String(rest[rest.index(after: open)..<close]))
+			if !urls.isEmpty {
+				link.link = urls.removeFirst()
+				link.underlineStyle = .single
+			}
+			out += link
+			rest = rest[rest.index(after: close)...]
 		}
-		out += AttributedString(".")
+		out += AttributedString(String(rest))
 		return out
 	}
 

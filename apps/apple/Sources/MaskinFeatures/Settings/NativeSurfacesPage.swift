@@ -81,11 +81,13 @@ struct NativeSurfacesPage: View {
 
 	private func row(_ surface: Surface) -> some View {
 		NavigationLink {
-			SurfaceInfoPage(title: surface.title, summary: surface.summary, steps: surface.steps)
+			SurfaceInfoPage(
+					title: L10n.tr(surface.title), summary: L10n.tr(surface.summary),
+					steps: surface.steps.map { L10n.tr($0) })
 		} label: {
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				Label(surface.title, systemImage: surface.symbol).foregroundStyle(MaskinColor.ink)
-				Text(surface.summary).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				Label(L10n.tr(surface.title), systemImage: surface.symbol).foregroundStyle(MaskinColor.ink)
+				Text(L10n.tr(surface.summary)).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 			}
 			.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
 		}

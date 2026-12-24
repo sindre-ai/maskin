@@ -81,7 +81,7 @@ struct LoopDetailView: View {
 					Divider().overlay(MaskinSurface.separator)
 				}
 				manageRow("Change in chat", symbol: "bubble.left") {
-					runtime?.buildInChat("I'd like to change the flow \(store.loop.displayName). ")
+					runtime?.buildInChat(L10n.tr("I'd like to change the flow {{name}}. ", ["name": store.loop.displayName]))
 				}
 				Divider().overlay(MaskinSurface.separator)
 				if let runtime, runtime.createViewAgent != nil {
@@ -102,7 +102,7 @@ struct LoopDetailView: View {
 		Button(action: action) {
 			HStack(spacing: MaskinSpace.s7) {
 				Image(systemName: symbol).frame(width: MaskinSpace.s11)
-				Text(title).maskinText(.body)
+				Text(L10n.tr(title)).maskinText(.body)
 				Spacer(minLength: 0)
 			}
 			.foregroundStyle(destructive ? MaskinColor.destructive : MaskinColor.ink)
@@ -134,11 +134,11 @@ enum LoopDetailTab: Hashable, Identifiable {
 
 	var title: String {
 		switch self {
-		case .overview: "Overview"
-		case .briefings: "Briefings"
-		case .items: "Items"
-		case .activity: "Activity"
-		case .setup: "Setup"
+		case .overview: L10n.tr("Overview")
+		case .briefings: L10n.tr("Briefings")
+		case .items: L10n.tr("Items")
+		case .activity: L10n.tr("Activity")
+		case .setup: L10n.tr("Setup")
 		case .view(_, let view): view.name
 		}
 	}
@@ -261,7 +261,7 @@ struct LoopDetailContent: View {
 		}
 	}
 
-	private func emptyNote(_ text: String) -> some View {
+	private func emptyNote(_ text: LocalizedStringKey) -> some View {
 		Text(text)
 			.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 			.loopNote()
@@ -284,8 +284,12 @@ struct LoopDetailContent: View {
 			if let install, install.hasUpdate {
 				Text(
 					install.isForked
-						? "v\(install.availableVersion) of the source is available. Your fork keeps its own version."
-						: "Update to v\(install.availableVersion) available. Open the marketplace to review it."
+						? L10n.tr(
+							"v{{version}} of the source is available. Your fork keeps its own version.",
+							["version": "\(install.availableVersion)"])
+						: L10n.tr(
+							"Update to v{{version}} available. Open the marketplace to review it.",
+							["version": "\(install.availableVersion)"])
 				)
 				.maskinText(.subhead)
 				.foregroundStyle(MaskinColor.noticeFg2)
@@ -311,7 +315,7 @@ struct LoopDetailContent: View {
 			if store.failed(.activity) {
 				blockError(.activity)
 			} else if store.activity.isEmpty {
-				Text(store.phase == .loaded ? "Nothing has run yet." : "")
+				Text(store.phase == .loaded ? L10n.tr("Nothing has run yet.") : "")
 					.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 			} else {
 				VStack(spacing: 0) {
@@ -389,7 +393,10 @@ struct LoopStatusPill: View {
 		.background(MaskinSurface.card, in: Capsule())
 		.overlay(Capsule().strokeBorder(MaskinSurface.line, lineWidth: 1))
 		.accessibilityElement(children: .combine)
-		.accessibilityLabel("Status: \(loop.status.label)" + (needsYou ? ", needs you" : ""))
+		.accessibilityLabel(
+			needsYou
+				? L10n.tr("Status: {{status}}, needs you", ["status": loop.status.label])
+				: L10n.tr("Status: {{status}}", ["status": loop.status.label]))
 	}
 }
 

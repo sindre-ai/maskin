@@ -3,7 +3,7 @@ import Foundation
 /// What the watch's chat screens decide, kept out of the views so it is testable.
 public enum WatchChat {
 	/// One-tap replies. Short enough for a wrist button; the wearer dictates anything else.
-	public static let quickReplies = ["Yes", "No", "Thanks", "On it"]
+	public static var quickReplies: [String] { [L10n.tr("Yes"), L10n.tr("No"), L10n.tr("Thanks"), L10n.tr("On it")] }
 
 	/// The newest `limit` real messages, oldest first. System dividers ("X joined") are noise on a
 	/// 40 mm screen, so they are dropped before the cut.

@@ -92,14 +92,14 @@ struct ChatThreadsListScreen: View {
 		Group {
 			if rows.isEmpty {
 				if store.threadsFailed {
-					EmptyState(symbol: "exclamationmark.bubble", title: "Couldn\u{2019}t load threads") {
+					EmptyState(symbol: "exclamationmark.bubble", title: L10n.tr("Couldn\u{2019}t load threads")) {
 						Button("Try again") { Task { await store.refreshThreads() } }
 							.buttonStyle(.borderless)
 					}
 				} else {
 					EmptyState(
-						symbol: "text.bubble", title: "No threads in this chat yet.",
-						message: "Reply in a thread from a message's menu.")
+						symbol: "text.bubble", title: L10n.tr("No threads in this chat yet."),
+						message: L10n.tr("Reply in a thread from a message's menu."))
 				}
 			} else {
 				ScrollView {

@@ -10,10 +10,10 @@ public enum AgentAccess: String, Sendable, Equatable, CaseIterable {
 	/// The server's own wording (`AGENT_ACCESS_LABELS`).
 	public var label: String {
 		switch self {
-		case .none: "No access"
-		case .read: "Read"
-		case .draft: "Draft"
-		case .readWrite: "Full access"
+		case .none: L10n.tr("No access")
+		case .read: L10n.tr("Read")
+		case .draft: L10n.tr("Draft")
+		case .readWrite: L10n.tr("Full access")
 		}
 	}
 
@@ -36,18 +36,19 @@ public enum AgentAccess: String, Sendable, Equatable, CaseIterable {
 	/// One line on what the level lets an agent do (`agentAccessEffectLine` in the shared package).
 	public func effect(provider: String?) -> String {
 		switch self {
-		case .none: return "No tools"
-		case .read: return "Read tools only; write tools are refused"
+		case .none: return L10n.tr("No tools")
+		case .read: return L10n.tr("Read tools only; write tools are refused")
 		case .draft:
 			return provider == "dinero" || provider == "numina"
-				? "Prepares, a person checks it in the product"
-				: "Prepares, a person approves it, then it goes out"
+				? L10n.tr("Prepares, a person checks it in the product")
+				: L10n.tr("Prepares, a person approves it, then it goes out")
 		case .readWrite:
 			switch provider {
-			case "resend": return "Also sends from the agent’s own address, and deletes"
+			case "resend": return L10n.tr("Also sends from the agent’s own address, and deletes")
 			case "dinero":
-				return "Also books vouchers and deletes. A booked voucher is only reversed by a counter-posting"
-			default: return "Also sends, posts, books and deletes"
+				return L10n.tr(
+					"Also books vouchers and deletes. A booked voucher is only reversed by a counter-posting")
+			default: return L10n.tr("Also sends, posts, books and deletes")
 			}
 		}
 	}
@@ -78,10 +79,10 @@ extension AgentAccess {
 	/// The one line next to a level in a group picker (`agentGroupEffectLine` in the shared package).
 	public var groupEffect: String {
 		switch self {
-		case .none: "No tools"
-		case .read: "Looks only. These actions are refused"
-		case .draft: "Prepares, a person approves it, then it goes out"
-		case .readWrite: "Does it directly, with no approval"
+		case .none: L10n.tr("No tools")
+		case .read: L10n.tr("Looks only. These actions are refused")
+		case .draft: L10n.tr("Prepares, a person approves it, then it goes out")
+		case .readWrite: L10n.tr("Does it directly, with no approval")
 		}
 	}
 }
@@ -119,8 +120,10 @@ public struct ChatGrant: Sendable, Equatable, Identifiable {
 
 	/// "Only in one chat · expires Tue 14:30", worded as the web does.
 	public var detail: String {
-		guard let expiresAt else { return "Only in one chat" }
-		return "Only in one chat · expires \(expiresAt.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
+		guard let expiresAt else { return L10n.tr("Only in one chat") }
+		return L10n.tr(
+			"Only in one chat · expires {{when}}",
+			["when": UIFormat.date(expiresAt, .dateTime.weekday(.abbreviated).hour().minute())])
 	}
 }
 
@@ -226,7 +229,7 @@ public final class IntegrationAccessStore {
 			if let found = try? await api.chatGrants(integrationId: integrationId) { chatGrants = found }
 			if let found = try? await api.actionGroups(integrationId: integrationId) { actionGroups = found }
 		} catch {
-			let message = (error as? SettingsError)?.message ?? "Couldn't load agent access."
+			let message = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load agent access.")
 			if phase == .loaded { actionError = message } else { phase = .failed(message) }
 		}
 	}
@@ -243,7 +246,7 @@ public final class IntegrationAccessStore {
 				integrationId: integrationId, grantId: grant.id, idempotencyKey: UUID().uuidString)
 			chatGrants.removeAll { $0.id == grant.id }
 		} catch {
-			actionError = (error as? SettingsError)?.message ?? "Couldn't remove that chat access."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't remove that chat access.")
 		}
 	}
 
@@ -266,7 +269,7 @@ public final class IntegrationAccessStore {
 			// Only this agent's entry goes back; another agent's change may be in flight.
 			grants.byAgent[agent.id] = before
 			grants.groupsByAgent[agent.id] = groupsBefore
-			actionError = (error as? SettingsError)?.message ?? "Couldn't change that agent's access."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't change that agent's access.")
 		}
 	}
 }
@@ -299,7 +302,7 @@ extension IntegrationAccessStore {
 			// Only this agent's entry goes back; another agent's change may be in flight.
 			grants.byAgent[agent.id] = beforeAccess
 			grants.groupsByAgent[agent.id] = beforeGroups
-			actionError = (error as? SettingsError)?.message ?? "Couldn't change that action."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't change that action.")
 		}
 	}
 }
@@ -332,7 +335,7 @@ public struct APISettingsIntegrationAccessSource: IntegrationAccessAPI {
 	public func grants(integrationId: String) async throws -> IntegrationGrants {
 		let (data, status) = try await http.send("GET", "api/integrations/\(integrationId)/grants")
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't load agent access.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't load agent access."))
 		}
 		let wire = try SettingsHTTP.decode(Wire.self, data)
 		var byAgent: [String: AgentAccess] = [:]
@@ -356,7 +359,7 @@ public struct APISettingsIntegrationAccessSource: IntegrationAccessAPI {
 			"PUT", "api/integrations/\(integrationId)/grants/\(actorId)", body: body, key: idempotencyKey)
 		guard status == 200 else {
 			throw SettingsHTTP.error(
-				status: status, data: data, fallback: "Couldn't change that agent's access.")
+				status: status, data: data, fallback: L10n.tr("Couldn't change that agent's access."))
 		}
 	}
 
@@ -380,7 +383,7 @@ public struct APISettingsIntegrationAccessSource: IntegrationAccessAPI {
 	public func actionGroups(integrationId: String) async throws -> [ActionGroup] {
 		let (data, status) = try await http.send("GET", "api/integrations")
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't load agent access.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't load agent access."))
 		}
 		let rows = try SettingsHTTP.decode([ListRow].self, data)
 		return (rows.first { $0.id == integrationId }?.actionGroups ?? []).map {
@@ -413,7 +416,7 @@ public struct APISettingsIntegrationAccessSource: IntegrationAccessAPI {
 			"PUT", "api/integrations/\(integrationId)/grants/\(actorId)", body: body, key: idempotencyKey)
 		guard status == 200 else {
 			throw SettingsHTTP.error(
-				status: status, data: data, fallback: "Couldn't change that action.")
+				status: status, data: data, fallback: L10n.tr("Couldn't change that action."))
 		}
 	}
 
@@ -421,7 +424,7 @@ public struct APISettingsIntegrationAccessSource: IntegrationAccessAPI {
 	public func chatGrants(integrationId: String) async throws -> [ChatGrant] {
 		let (data, status) = try await http.send("GET", "api/integrations")
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't load chat access.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't load chat access."))
 		}
 		let rows = try SettingsHTTP.decode([ListRow].self, data)
 		return (rows.first { $0.id == integrationId }?.chatGrants ?? []).map {
@@ -434,7 +437,7 @@ public struct APISettingsIntegrationAccessSource: IntegrationAccessAPI {
 			"DELETE", "api/integrations/\(integrationId)/chat-grants/\(grantId)", key: idempotencyKey)
 		// Already gone (a second press, or removed on another device) is the state the person asked for.
 		guard status == 200 || status == 404 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't remove that chat access.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't remove that chat access."))
 		}
 	}
 

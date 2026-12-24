@@ -19,7 +19,10 @@ struct SlashSuggestions: View {
 		VStack(alignment: .leading, spacing: 0) {
 			if !items.isEmpty { heading(isRecent ? "Recent items" : "Items") }
 			ForEach(items) { item in
-				row(symbol: "doc.text", title: item.title, subtitle: item.subtitle(isRecent: isRecent)) {
+				row(
+					symbol: "doc.text", title: item.title,
+					subtitle: isRecent ? L10n.tr("{{type}} · recent", ["type": item.typeLabel]) : item.typeLabel
+				) {
 					onPick(item)
 				}
 				.accessibilityLabel("Link \(item.title), \(item.typeLabel)")
@@ -27,8 +30,9 @@ struct SlashSuggestions: View {
 			}
 			heading("Create new")
 			ForEach(Array(SlashCreateType.allCases.enumerated()), id: \.element.id) { index, type in
-				row(symbol: type.symbol, title: type.label, subtitle: type.summary) { onCreate(type) }
-					.accessibilityLabel("Create new \(type.label)")
+				let typeLabel = L10n.tr(type.label)
+				row(symbol: type.symbol, title: typeLabel, subtitle: L10n.tr(type.summary)) { onCreate(type) }
+					.accessibilityLabel("Create new \(typeLabel)")
 				if index < SlashCreateType.allCases.count - 1 { separator }
 			}
 		}
@@ -40,7 +44,7 @@ struct SlashSuggestions: View {
 	}
 
 	private func heading(_ title: String) -> some View {
-		Text(title)
+		Text(L10n.tr(title))
 			.font(MaskinTypeface.sans(MaskinFontSize.t12, weight: .semibold, relativeTo: .caption))
 			.foregroundStyle(MaskinColor.ink4)
 			.padding(.horizontal, MaskinSpace.s8)

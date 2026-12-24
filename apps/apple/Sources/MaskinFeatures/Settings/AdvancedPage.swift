@@ -19,7 +19,7 @@ struct AdvancedPage: View {
 			Section("Device") {
 				NavigationLink(value: SettingsRoute.nativeSurfaces) {
 					SettingsRow(
-						symbol: "iphone.gen3", title: "Native surfaces",
+						symbol: "iphone.gen3", title: L10n.tr("Native surfaces"),
 						detail: nil)
 				}
 			}
@@ -53,11 +53,12 @@ struct AdvancedPage: View {
 			Section("Danger zone") {
 				if environment.workspaceId != nil {
 					NavigationLink(value: SettingsRoute.deleteWorkspace) {
-						SettingsRow(symbol: "trash", title: "Delete workspace", destructive: true)
+						SettingsRow(symbol: "trash", title: L10n.tr("Delete workspace"), destructive: true)
 					}
 				}
 				NavigationLink(value: SettingsRoute.deleteAccount) {
-					SettingsRow(symbol: "person.crop.circle.badge.minus", title: "Delete account", destructive: true)
+					SettingsRow(
+						symbol: "person.crop.circle.badge.minus", title: L10n.tr("Delete account"), destructive: true)
 				}
 			}
 		}

@@ -27,17 +27,22 @@ struct FirstUseBeat: Identifiable, Equatable {
 	let title: String
 	let detail: String
 
-	static let all: [FirstUseBeat] = [
-		.init(
-			id: 1, symbol: "arrow.triangle.2.circlepath", title: "Agents do the work",
-			detail: "Flows keep cycling on their own. Bets are scoped hypotheses, worked until they're settled."),
-		.init(
-			id: 2, symbol: "hand.raised", title: "You make the calls",
-			detail: "Anything that needs a person lands in For You, one card at a time."),
-		.init(
-			id: 3, symbol: "tray", title: "Nothing clears itself",
-			detail: "Mark a card read and it leaves. Keep it unread and it comes back tomorrow."),
-	]
+	static var all: [FirstUseBeat] {
+		[
+			.init(
+				id: 1, symbol: "arrow.triangle.2.circlepath", title: L10n.tr("Agents do the work"),
+				detail: L10n.tr(
+					"Flows keep cycling on their own. Bets are scoped hypotheses, worked until they're settled."
+				)),
+			.init(
+				id: 2, symbol: "hand.raised", title: L10n.tr("You make the calls"),
+				detail: L10n.tr("Anything that needs a person lands in For You, one card at a time.")),
+			.init(
+				id: 3, symbol: "tray", title: L10n.tr("Nothing clears itself"),
+				detail: L10n.tr(
+					"Mark a card read and it leaves. Keep it unread and it comes back tomorrow.")),
+		]
+	}
 }
 
 /// Shown instead of the shell until the user continues. Plain values in, closures out, so it
@@ -61,7 +66,7 @@ struct FirstUseView: View {
 
 	private var greeting: String {
 		let first = name.split(separator: " ").first.map(String.init) ?? ""
-		return first.isEmpty ? "Welcome." : "Welcome, \(first)."
+		return first.isEmpty ? L10n.tr("Welcome.") : L10n.tr("Welcome, {{name}}.", ["name": first])
 	}
 
 	/// Leave the beats: through the notification step when there is one and the workspace is ready.
@@ -205,7 +210,7 @@ struct FirstUseView: View {
 		}
 	}
 
-	private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
+	private func textButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
 		Button(title, action: action)
 			.buttonStyle(.maskinPressed)
 			.maskinText(.subhead)

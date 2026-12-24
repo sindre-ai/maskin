@@ -63,7 +63,7 @@ public final class APIKeyStore {
 		} catch {
 			didFailRotation()
 			phase = .idle
-			self.error = (error as? SettingsError)?.message ?? "Couldn't regenerate the key."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't regenerate the key.")
 			return
 		}
 		newKey = key
@@ -74,7 +74,7 @@ public final class APIKeyStore {
 		} catch {
 			didFailRotation()
 			phase = .adoptionFailed
-			self.error = "The key was regenerated but couldn't be saved on this device. Sign in again."
+			self.error = L10n.tr("The key was regenerated but couldn't be saved on this device. Sign in again.")
 		}
 	}
 
@@ -141,8 +141,8 @@ public final class MCPStore {
 	/// How a client gets in. A bearer API key always works; OAuth only when the server says so.
 	public var authLabel: String {
 		info?.supportsOAuth == true
-			? "OAuth sign-in, or your API key as a bearer token"
-			: "Your API key as a bearer token"
+			? L10n.tr("OAuth sign-in, or your API key as a bearer token")
+			: L10n.tr("Your API key as a bearer token")
 	}
 
 	public func load() async {
@@ -153,7 +153,7 @@ public final class MCPStore {
 			clients = list.sorted { ($0.lastCallAt ?? .distantPast) > ($1.lastCallAt ?? .distantPast) }
 			clientsPhase = .loaded
 		} catch {
-			let message = (error as? SettingsError)?.message ?? "Couldn't load connected clients."
+			let message = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load connected clients.")
 			if clients.isEmpty { clientsPhase = .unavailable(message) } else { actionError = message }
 		}
 		info = await infoResult
@@ -172,7 +172,7 @@ public final class MCPStore {
 			return true
 		} catch {
 			clients = previous
-			actionError = (error as? SettingsError)?.message ?? "Couldn't disconnect \(client.name)."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't disconnect {{name}}.", ["name": client.name])
 			return false
 		}
 	}

@@ -20,7 +20,7 @@ struct MarketplaceLoopDetailView: View {
 				if let detail {
 					content(detail)
 				} else if let loadError {
-					EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't load this flow", message: loadError) {
+					EmptyState(symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't load this flow"), message: loadError) {
 						Button("Try again") { Task { await load() } }.buttonStyle(.secondaryAction)
 					}
 				} else {
@@ -63,7 +63,7 @@ struct MarketplaceLoopDetailView: View {
 	private func load() async {
 		loadError = nil
 		do { detail = try await store.detail(loopID: loopID) } catch {
-			loadError = (error as? AutomationError)?.message ?? "Something went wrong. Check your connection."
+			loadError = (error as? AutomationError)?.message ?? L10n.tr("Something went wrong. Check your connection.")
 		}
 	}
 
@@ -126,7 +126,7 @@ struct MarketplaceLoopDetailView: View {
 
 	private func includes(_ items: [MarketplaceItem]) -> some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			SectionHeader("What it brings") {
+			SectionHeader(L10n.tr("What it brings")) {
 				Text("\(items.count)").maskinText(.mono).foregroundStyle(MaskinColor.ink4)
 			}
 			VStack(spacing: 0) {

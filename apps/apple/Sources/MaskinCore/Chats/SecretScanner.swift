@@ -31,18 +31,18 @@ public enum SecretScanner {
 	}
 
 	/// The five high-confidence rows, in the server's order (on equal length the earlier row wins).
-	public static let highConfidence: [Pattern] = [
-		Pattern(id: "stripe", source: #"\bsk_(?:live|test)_[A-Za-z0-9]{24,}"#, description: "a Stripe secret key"),
+	public static var highConfidence: [Pattern] { [
+		Pattern(id: "stripe", source: #"\bsk_(?:live|test)_[A-Za-z0-9]{24,}"#, description: L10n.tr("a Stripe secret key")),
 		Pattern(
-			id: "cloudflare", source: #"\b(?:cfut|cfat|cfk)_[A-Za-z0-9]{40,64}\b"#, description: "a Cloudflare API token"),
+			id: "cloudflare", source: #"\b(?:cfut|cfat|cfk)_[A-Za-z0-9]{40,64}\b"#, description: L10n.tr("a Cloudflare API token")),
 		Pattern(
 			id: "github", source: #"\bghp_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b"#,
-			description: "a GitHub personal access token"),
-		Pattern(id: "slack", source: #"\bxox[bp]-[A-Za-z0-9-]{20,}"#, description: "a Slack token"),
+			description: L10n.tr("a GitHub personal access token")),
+		Pattern(id: "slack", source: #"\bxox[bp]-[A-Za-z0-9-]{20,}"#, description: L10n.tr("a Slack token")),
 		Pattern(
 			id: "openai-style", source: #"\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{40,}"#,
-			description: "an API key with a service-secret prefix"),
-	]
+			description: L10n.tr("an API key with a service-secret prefix")),
+	] }
 
 	/// Non-overlapping matches in text order. Longest wins, then table order.
 	public static func scan(_ text: String) -> [Match] {

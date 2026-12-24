@@ -55,7 +55,7 @@ const sharedEn = read(join(shared, 'shared.en.json'))
 const sharedDa = read(join(shared, 'shared.da.json'))
 // i18n/app/<area>.{en,da}.json: one pair per area, so parallel work never edits the same file.
 // The same key in two files must carry the same text.
-function readArea(language) {
+function readArea(language, overrides = {}) {
 	const dir = join(apple, 'i18n', 'app')
 	const merged = {}
 	const files = existsSync(dir)
@@ -63,6 +63,10 @@ function readArea(language) {
 		: []
 	for (const name of files) {
 		for (const [key, value] of Object.entries(read(join(dir, name)))) {
+			if (key in overrides) {
+				merged[key] = overrides[key]
+				continue
+			}
 			if (key in merged && JSON.stringify(merged[key]) !== JSON.stringify(value)) {
 				console.error(`${name}: "${key}" is already set to different ${language} text`)
 				process.exit(1)
@@ -70,10 +74,11 @@ function readArea(language) {
 			merged[key] = value
 		}
 	}
-	return merged
+	return { ...merged, ...Object.fromEntries(Object.entries(overrides).filter(([key]) => !(key in merged))) }
 }
 const appEn = readArea('en')
-const appDa = readArea('da')
+// i18n/overrides.da.json settles a key the areas worded differently (one catalog key, one text).
+const appDa = { ...readArea('da', read(join(apple, 'i18n', 'overrides.da.json'))) }
 
 const clash = Object.keys(appDa).filter((key) => key in sharedDa)
 if (clash.length) {

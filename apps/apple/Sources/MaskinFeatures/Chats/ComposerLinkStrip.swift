@@ -84,7 +84,7 @@ struct ComposerLinkStrip: View {
 				.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(label)
+		.accessibilityLabel(Text(LocalizedStringKey(label)))
 	}
 
 	// MARK: Edit
@@ -118,25 +118,25 @@ struct ComposerLinkStrip: View {
 			MaskinHaptics.play(.selection)
 			action()
 		} label: {
-			Text(title).maskinText(.caption).fontWeight(bold ? .semibold : .regular).foregroundStyle(tint)
+			Text(LocalizedStringKey(title)).maskinText(.caption).fontWeight(bold ? .semibold : .regular).foregroundStyle(tint)
 				.padding(.horizontal, MaskinSpace.s4)
 				.frame(minHeight: MaskinSpace.touchMin)
 				.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(title)
+		.accessibilityLabel(Text(LocalizedStringKey(title)))
 	}
 
 	private func remove() {
 		onRemove()
-		AccessibilityNotification.Announcement("Link removed.").post()
+		AccessibilityNotification.Announcement(L10n.tr("Link removed.")).post()
 	}
 
 	private func apply() {
 		if onApply(draft) {
 			invalid = false
 			editing = false
-			AccessibilityNotification.Announcement("Link updated to \(LinkAddress.normalized(draft) ?? draft).").post()
+			AccessibilityNotification.Announcement(L10n.tr("Link updated to {{address}}.", ["address": LinkAddress.normalized(draft) ?? draft])).post()
 		} else {
 			invalid = true
 		}

@@ -30,21 +30,22 @@ public struct NotificationRepost: Sendable, Equatable {
 	) {
 		switch outcome {
 		case .answered(let text):
-			self.init(body: "You chose \u{201C}\(Self.excerpt(text))\u{201D}")
+			self.init(body: L10n.tr("You chose \u{201C}{{text}}\u{201D}", ["text": Self.excerpt(text)]))
 		case .sent(let text):
-			self.init(body: "Sent \u{201C}\(Self.excerpt(text))\u{201D}")
+			self.init(body: L10n.tr("Sent \u{201C}{{text}}\u{201D}", ["text": Self.excerpt(text)]))
 		case .deferred(let when):
-			self.init(body: "Later \u{00B7} \(when). It comes back to For you then.")
+			self.init(body: L10n.tr("Later \u{00B7} {{when}}. It comes back to For you then.", ["when": when]))
 		case .queued(let text):
 			self.init(
-				body: "Saved \u{201C}\(Self.excerpt(text))\u{201D}. It sends when you're back online.")
+				body: L10n.tr(
+					"Saved \u{201C}{{text}}\u{201D}. It sends when you're back online.", ["text": Self.excerpt(text)]))
 		case .failed(let message):
 			self.init(
-				body: "Couldn't send. \(message)", categoryIdentifier: originalCategory,
+				body: L10n.tr("Couldn't send. {{reason}}", ["reason": message]), categoryIdentifier: originalCategory,
 				level: originalLevel == .passive ? .active : originalLevel, keepsSound: true,
 				success: false)
 		case .notSignedIn:
-			self.init(body: "Open Maskin and sign in to answer from notifications.", success: false)
+			self.init(body: L10n.tr("Open Maskin and sign in to answer from notifications."), success: false)
 		}
 	}
 

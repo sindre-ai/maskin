@@ -1,3 +1,4 @@
+import MaskinCore
 import MaskinDesign
 import SwiftUI
 
@@ -25,7 +26,7 @@ final class DescriptionEditorHandle {
 struct DescriptionEditor: View {
 	@Binding var text: String
 	let handle: DescriptionEditorHandle
-	var placeholder = "Description"
+	var placeholder = L10n.tr("Description")
 
 	var body: some View {
 		#if os(iOS)

@@ -63,7 +63,7 @@ struct ChatSearchRow: View {
 		.padding(.vertical, MaskinSpace.s2)
 		.contentShape(Rectangle())
 		.accessibilityElement(children: .combine)
-		.accessibilityLabel(isArchived ? "\(hit.title), archived" : hit.title)
+		.accessibilityLabel(isArchived ? L10n.tr("{{title}}, archived", ["title": hit.title]) : hit.title)
 	}
 }
 

@@ -142,19 +142,19 @@ struct DeleteAccountView: View {
 
 	static func othersStay(_ count: Int) -> String {
 		switch count {
-		case 0: "No one else"
-		case 1: "1 other person stays"
-		default: "\(count) other people stay"
+		case 0: L10n.tr("No one else")
+		case 1: L10n.tr("1 other person stays")
+		default: L10n.tr("{{count}} other people stay", ["count": String(count)])
 		}
 	}
 
 	static func finalWarning(deletesWorkspaces: Bool, preview: AccountDeletionPreview?) -> String {
-		var text = "Your account, profile and keys are deleted and you are signed out. This can't be undone."
+		var text = L10n.tr("Your account, profile and keys are deleted and you are signed out. This can't be undone.")
 		if deletesWorkspaces, let sole = preview?.soleWorkspaces, !sole.isEmpty {
 			text += " "
 			text += sole.count == 1
-				? "“\(sole[0].workspaceName)” and everything in it are deleted too."
-				: "\(sole.count) workspaces and everything in them are deleted too."
+				? L10n.tr("“{{name}}” and everything in it are deleted too.", ["name": sole[0].workspaceName])
+				: L10n.tr("{{count}} workspaces and everything in them are deleted too.", ["count": String(sole.count)])
 		}
 		return text
 	}

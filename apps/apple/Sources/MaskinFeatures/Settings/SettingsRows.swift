@@ -149,12 +149,16 @@ struct IntegrationRow: View {
 
 	private var detail: String {
 		switch status {
-		case .available: "Not connected"
-		case .connected(let account): account.map { "Connected as \($0)" } ?? "Connected"
+		case .available: L10n.tr("Not connected")
+		case .connected(let account):
+			account.map { L10n.tr("Connected as {{account}}", ["account": $0]) } ?? L10n.tr("Connected")
 		case .needsReconnect(let n):
-			"Update needed: reconnect to grant \(n) new permission\(n == 1 ? "" : "s")"
-		case .incomplete: "Setup not finished"
-		case .disconnected: "Disconnected: connect again"
+			n == 1
+				? L10n.tr("Update needed: reconnect to grant 1 new permission")
+				: L10n.tr(
+					"Update needed: reconnect to grant {{count}} new permissions", ["count": String(n)])
+		case .incomplete: L10n.tr("Setup not finished")
+		case .disconnected: L10n.tr("Disconnected: connect again")
 		}
 	}
 
@@ -203,7 +207,7 @@ struct SecretKeyCard: View {
 
 	/// VoiceOver must not read masked bullets aloud, nor announce the key unless it is revealed.
 	static func accessibilityText(_ text: String, isRevealed: Bool) -> String {
-		isRevealed ? text : "API key hidden"
+		isRevealed ? text : L10n.tr("API key hidden")
 	}
 
 	var body: some View {
@@ -218,7 +222,7 @@ struct SecretKeyCard: View {
 				.privacySensitive()
 				.accessibilityLabel(Self.accessibilityText(text, isRevealed: isRevealed))
 			HStack(spacing: MaskinSpace.s7) {
-				Button(isRevealed ? "Hide" : "Reveal", action: onToggle)
+				Button(isRevealed ? L10n.tr("Hide") : L10n.tr("Reveal"), action: onToggle)
 				Button("Copy", action: onCopy)
 			}
 			.buttonStyle(.secondaryAction)

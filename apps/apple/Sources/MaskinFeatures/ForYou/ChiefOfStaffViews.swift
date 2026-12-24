@@ -75,7 +75,7 @@ struct ChiefOfStaffSheet: View {
 		let source = APIChatsSource(client: environment.client, workspaceID: environment.workspaceId ?? "")
 		let chat = ChatStore(
 			conversationID: conversationID, currentActorID: session?.actorId ?? "",
-			currentActorName: session?.name ?? "You", api: source,
+			currentActorName: session?.name ?? L10n.tr("You"), api: source,
 			queue: ChatsRuntime.shared(environment: environment).queue, events: environment.events,
 			cache: environment.snapshotCache)
 		chat.trace = ActivityStore(

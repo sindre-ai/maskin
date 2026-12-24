@@ -43,13 +43,13 @@ public enum DesktopConnectError: Error, Equatable, Sendable {
 	/// What the Computer screen shows under "Couldn't open the desktop".
 	public var message: String {
 		switch self {
-		case .missingAgent: "Can't tell which computer this is."
-		case .signedOut: "You're signed out. Sign in again to open the computer."
-		case .notAllowed: "Only people who can edit this workspace can open a computer."
-		case .unavailable: "This computer isn't available."
-		case .noCapacity: "No computer is free right now. Try again in a minute."
-		case .network: "Couldn't reach Maskin. Check your connection and try again."
-		case .server: "Couldn't start the desktop. Try again."
+		case .missingAgent: L10n.tr("Can't tell which computer this is.")
+		case .signedOut: L10n.tr("You're signed out. Sign in again to open the computer.")
+		case .notAllowed: L10n.tr("Only people who can edit this workspace can open a computer.")
+		case .unavailable: L10n.tr("This computer isn't available.")
+		case .noCapacity: L10n.tr("No computer is free right now. Try again in a minute.")
+		case .network: L10n.tr("Couldn't reach Maskin. Check your connection and try again.")
+		case .server: L10n.tr("Couldn't start the desktop. Try again.")
 		}
 	}
 }

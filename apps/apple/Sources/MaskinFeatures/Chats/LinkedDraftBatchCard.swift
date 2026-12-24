@@ -47,11 +47,16 @@ struct LinkedDraftBatchCard: View {
 			}
 		}
 		.accessibilityElement(children: .contain)
-		.accessibilityLabel("\(drafts.count) drafts")
+		.accessibilityLabel(L10n.tr("{{count}} drafts", ["count": String(drafts.count)]))
 	}
 
 	private var head: some View {
-		Text(settledCount > 0 ? "\(drafts.count) drafts · \(settledCount) done" : "\(drafts.count) drafts")
+		Text(
+			settledCount > 0
+				? L10n.tr(
+					"{{count}} drafts · {{done}} done", ["count": String(drafts.count), "done": String(settledCount)])
+				: L10n.tr("{{count}} drafts", ["count": String(drafts.count)])
+		)
 			.maskinText(.subhead).fontWeight(.semibold)
 			.foregroundStyle(MaskinColor.ink)
 			.frame(maxWidth: .infinity, alignment: .leading)
@@ -70,7 +75,7 @@ struct LinkedDraftBatchCard: View {
 					.foregroundStyle(MaskinColor.ink)
 					.multilineTextAlignment(.leading)
 				if settled {
-					Text(preview.delivery == .sent ? "Sent" : "Approved, waiting for send")
+					Text(preview.delivery == .sent ? L10n.tr("Sent") : L10n.tr("Approved, waiting for send"))
 						.maskinText(.caption)
 						.foregroundStyle(MaskinColor.ink4)
 				}
@@ -104,7 +109,7 @@ struct LinkedDraftBatchCard: View {
 
 	private func detail(label: String, value: String) -> some View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s5) {
-			Text(label)
+			Text(L10n.tr(label))
 				.font(MaskinTypeface.sans(MaskinFontSize.t14))
 				.foregroundStyle(MaskinColor.ink5)
 				.frame(width: 72, alignment: .leading)
@@ -127,12 +132,15 @@ struct LinkedDraftBatchCard: View {
 		let preview = draft.preview
 		if preview.delivery == .sent || preview.delivery == .approved { return nil }
 		if result?.changed.contains(where: { $0.objectID == draft.objectID }) == true {
-			return "Changed after this card was shown. Not approved. Read it again."
+			return L10n.tr("Changed after this card was shown. Not approved. Read it again.")
 		}
 		if result?.failed.contains(where: { $0.objectID == draft.objectID }) == true {
-			return "Could not approve. Try again."
+			return L10n.tr("Could not approve. Try again.")
 		}
-		if !preview.missing.isEmpty { return "Cannot be approved yet. Missing: \(preview.missing.joined(separator: ", "))." }
+		if !preview.missing.isEmpty {
+			return L10n.tr(
+				"Cannot be approved yet. Missing: {{missing}}.", ["missing": preview.missing.joined(separator: ", ")])
+		}
 		return nil
 	}
 
@@ -140,8 +148,11 @@ struct LinkedDraftBatchCard: View {
 		let reading = mustReadFirst && !approving
 		let label =
 			approving
-			? "Approving..."
-			: (reading ? "Read all drafts to approve" : (waiting.count == 1 ? "Approve 1 draft" : "Approve all \(waiting.count) drafts"))
+			? L10n.tr("Approving...")
+			: (reading
+				? L10n.tr("Read all drafts to approve")
+				: (waiting.count == 1
+					? L10n.tr("Approve 1 draft") : L10n.tr("Approve all {{count}} drafts", ["count": String(waiting.count)])))
 		let enabled = store != nil && !approving
 		return Button(action: tap) {
 			HStack(spacing: MaskinSpace.s3) {
@@ -157,7 +168,9 @@ struct LinkedDraftBatchCard: View {
 		.buttonStyle(.maskinPressed(.shrink))
 		.disabled(!enabled)
 		.accessibilityHint(
-			reading ? "Opens the full text of every draft. Nothing is approved yet" : "Approves the drafts exactly as shown")
+			reading
+				? L10n.tr("Opens the full text of every draft. Nothing is approved yet")
+				: L10n.tr("Approves the drafts exactly as shown"))
 	}
 
 	private func tap() {

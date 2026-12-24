@@ -80,11 +80,11 @@ struct AddPropertySheet: View {
 	/// The tile labels follow the handoff ("Select", "Checkbox") rather than the settings wording.
 	private static func tileLabel(_ kind: PropertyDefinition.Kind) -> String {
 		switch kind {
-		case .text: "Text"
-		case .number: "Number"
-		case .date: "Date"
-		case .enum: "Select"
-		case .boolean: "Checkbox"
+		case .text: L10n.tr("Text")
+		case .number: L10n.tr("Number")
+		case .date: L10n.tr("Date")
+		case .enum: L10n.tr("Select")
+		case .boolean: L10n.tr("Checkbox")
 		}
 	}
 
@@ -153,7 +153,7 @@ struct AddPropertySheet: View {
 		isSaving = true
 		defer { isSaving = false }
 		guard await schema.addProperty(draft, to: type) else {
-			error = schema.actionError ?? "Couldn't add the property."
+			error = schema.actionError ?? L10n.tr("Couldn't add the property.")
 			return
 		}
 		await store.setProperty(SchemaStore.normalizedName(name), value)

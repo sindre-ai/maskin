@@ -22,9 +22,9 @@ public struct PendingInvitation: Identifiable, Sendable, Equatable {
 	public func expiryText(now: Date = Date()) -> String? {
 		guard let expiresAt else { return nil }
 		let seconds = expiresAt.timeIntervalSince(now)
-		if seconds <= 0 { return "Expired" }
+		if seconds <= 0 { return L10n.tr("Expired") }
 		let days = Int((seconds / 86_400).rounded(.up))
-		return days <= 1 ? "Expires today" : "Expires in \(days) days"
+		return days <= 1 ? L10n.tr("Expires today") : L10n.tr("Expires in {{count}} days", ["count": String(days)])
 	}
 }
 
@@ -84,11 +84,11 @@ public final class InvitationsStore {
 		defer { isInviting = false }
 		do {
 			try await api.invite(workspaceId: workspaceId, email: email, idempotencyKey: UUID().uuidString)
-			notice = "Invitation sent to \(email)."
+			notice = L10n.tr("Invitation sent to {{email}}.", ["email": email])
 			await load()
 			return true
 		} catch {
-			actionError = (error as? SettingsError)?.message ?? "Couldn't send the invitation."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't send the invitation.")
 			return false
 		}
 	}
@@ -100,10 +100,10 @@ public final class InvitationsStore {
 		defer { busyIDs.remove(invitation.id) }
 		do {
 			try await api.resend(id: invitation.id, idempotencyKey: UUID().uuidString)
-			notice = "Invitation sent again to \(invitation.email)."
+			notice = L10n.tr("Invitation sent again to {{email}}.", ["email": invitation.email])
 			await load()
 		} catch {
-			actionError = (error as? SettingsError)?.message ?? "Couldn't send the invitation again."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't send the invitation again.")
 		}
 	}
 
@@ -115,9 +115,9 @@ public final class InvitationsStore {
 		do {
 			try await api.revoke(id: invitation.id, idempotencyKey: UUID().uuidString)
 			pending.removeAll { $0.id == invitation.id }
-			notice = "Invitation to \(invitation.email) cancelled."
+			notice = L10n.tr("Invitation to {{email}} cancelled.", ["email": invitation.email])
 		} catch {
-			actionError = (error as? SettingsError)?.message ?? "Couldn't cancel the invitation."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't cancel the invitation.")
 		}
 	}
 
@@ -146,7 +146,7 @@ public struct APIInvitationsSource: InvitationsAPI {
 		let (data, status) = try await http.send(
 			"GET", "api/invites", query: [URLQueryItem(name: "workspaceId", value: workspaceId)])
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't load invitations.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't load invitations."))
 		}
 		return try SettingsHTTP.decode([Item].self, data).map {
 			PendingInvitation(
@@ -159,21 +159,21 @@ public struct APIInvitationsSource: InvitationsAPI {
 		let body = try JSONEncoder().encode(["workspaceId": workspaceId, "email": email, "role": "member"])
 		let (data, status) = try await http.send("POST", "api/invites", body: body, key: idempotencyKey)
 		guard status == 200 || status == 201 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't send the invitation.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't send the invitation."))
 		}
 	}
 
 	public func resend(id: String, idempotencyKey: String) async throws {
 		let (data, status) = try await http.send("POST", "api/invites/\(id)/resend", key: idempotencyKey)
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't send the invitation again.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't send the invitation again."))
 		}
 	}
 
 	public func revoke(id: String, idempotencyKey: String) async throws {
 		let (data, status) = try await http.send("DELETE", "api/invites/\(id)", key: idempotencyKey)
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't cancel the invitation.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't cancel the invitation."))
 		}
 	}
 }

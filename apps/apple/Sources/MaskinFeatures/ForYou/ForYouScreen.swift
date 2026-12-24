@@ -55,7 +55,7 @@ public struct ForYouScreen: View {
 			actions: ShellActions(
 				// iPad: the "+" that sat on the tab bar moved here; it starts the same chat with the Chief of Staff.
 				new: ShellIdiom.isPad ? { appRuntime.requestChiefChat() } : nil,
-				newLabel: "New chat with Chief of Staff",
+				newLabel: L10n.tr("New chat with Chief of Staff"),
 				live: true, displaySymbol: ShellActions.slidersSymbol,
 				displayActive: !runtime.store.options.isDefaultDisplay,
 				// iPhone: no filter button in the bar (the iPad keeps it).
@@ -306,7 +306,7 @@ struct ForYouFeedView: View {
 							withAnimation(MaskinMotion.standard) { store.options.intent = intent }
 						} label: {
 							HStack(spacing: MaskinSpace.s3) {
-								Text(intent?.label ?? "All").font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold))
+								Text(intent?.label ?? L10n.tr("All")).font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold))
 								Text("\(count)").font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .medium)).opacity(0.6)
 							}
 							.foregroundStyle(selected ? MaskinSurface.onInverse : MaskinColor.ink2)
@@ -341,7 +341,11 @@ struct ForYouFeedView: View {
 			} label: {
 				HStack(spacing: MaskinSpace.s3) {
 					Image(systemName: "arrow.up").maskinSymbol(MaskinFontSize.t13, weight: .bold).accessibilityHidden(true)
-					Text("\(count) new \(count == 1 ? "ask" : "asks") \u{00B7} Show")
+					Text(
+						L10n.tr(
+							count == 1 ? "{{count}} new ask \u{00B7} Show" : "{{count}} new asks \u{00B7} Show",
+							["count": String(count)])
+					)
 						.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold))
 				}
 				.foregroundStyle(MaskinSurface.onInverse)
@@ -369,7 +373,7 @@ struct ForYouFeedView: View {
 			// feed, and only once it has taken longer than 300ms.
 			DelayedSkeleton(after: .milliseconds(300)).modifier(ReadableRow(width: rowWidth, inset: rowInset))
 		case .failed(let message):
-			EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't load your feed", message: message) {
+			EmptyState(symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't load your feed"), message: message) {
 				Button("Try again") { Task { await store.load() } }.buttonStyle(.secondaryAction)
 			}
 			.modifier(ReadableRow(width: rowWidth, inset: rowInset))
@@ -388,7 +392,7 @@ struct ForYouFeedView: View {
 				ForEach(groups(of: open).filter { $0.bucket != .needs }, id: \.bucket) { group in
 					SectionHeader(
 						title: title(for: group.bucket),
-						action: group.bucket == .fyi ? ("Mark all read", { store.dismissAllFYIs() }) : nil
+						action: group.bucket == .fyi ? (L10n.tr("Mark all read"), { store.dismissAllFYIs() }) : nil
 					)
 					.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 					if wide {
@@ -409,12 +413,12 @@ struct ForYouFeedView: View {
 		let count = store.needsCount
 		if count > 0 {
 			SectionHeader(
-				title: "Needs you",
+				title: L10n.tr("Needs you"),
 				menu: [
 					store.suggestedOptionCount > 0
-						? ("Take every suggested option", { confirmTakeSuggested = true }) : nil,
+						? (L10n.tr("Take every suggested option"), { confirmTakeSuggested = true }) : nil,
 					store.entries.contains { $0.bucket == .fyi }
-						? ("Dismiss all updates", { store.dismissAllFYIs() }) : nil,
+						? (L10n.tr("Dismiss all updates"), { store.dismissAllFYIs() }) : nil,
 				].compactMap { $0 }
 			)
 			.modifier(ReadableRow(width: rowWidth, inset: rowInset))
@@ -460,12 +464,14 @@ struct ForYouFeedView: View {
 			approveOne: { card in
 				MaskinHaptics.play(.success)
 				_ = withAnimation(MaskinMotion.standard) { store.approveFromGroup(card) }
-				AccessibilityNotification.Announcement("Approved. Undo is available for a few seconds.").post()
+				AccessibilityNotification.Announcement(L10n.tr("Approved. Undo is available for a few seconds.")).post()
 			},
 			approveAll: {
 				MaskinHaptics.play(.success)
 				_ = withAnimation(MaskinMotion.standard) { store.approveAll(in: group) }
-				AccessibilityNotification.Announcement("Approved all \(count). Undo is available for a few seconds.").post()
+				AccessibilityNotification.Announcement(
+					L10n.tr("Approved all {{count}}. Undo is available for a few seconds.", ["count": String(count)])
+				).post()
 			},
 			undo: {
 				MaskinHaptics.play(.selection)
@@ -482,7 +488,7 @@ struct ForYouFeedView: View {
 			let drafts = store.reviewDrafts
 			let receipts = reviews.receiptDrafts
 			if !drafts.isEmpty {
-				SectionHeader(title: "Drafts to review")
+				SectionHeader(title: L10n.tr("Drafts to review"))
 				.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 				ForEach(drafts) { draft in
 					EditableDraftCard(draft: draft, store: reviews)
@@ -499,10 +505,10 @@ struct ForYouFeedView: View {
 
 	private func title(for bucket: FeedBucket) -> String {
 		switch bucket {
-		case .needs: "Needs you"
-		case .waiting: "Waiting on an agent"
-		case .fyi: "Updates for you"
-		case .done: "Handled today"
+		case .needs: L10n.tr("Needs you")
+		case .waiting: L10n.tr("Waiting on an agent")
+		case .fyi: L10n.tr("Updates for you")
+		case .done: L10n.tr("Handled today")
 		}
 	}
 
@@ -510,15 +516,15 @@ struct ForYouFeedView: View {
 	@ViewBuilder private var laterSection: some View {
 		let deferred = store.laterEntries
 		if !deferred.isEmpty {
-			SectionHeader(title: "Later")
+			SectionHeader(title: L10n.tr("Later"))
 				.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 			SummaryList {
 				ForEach(deferred) { entry in
 					SummaryRow(
 						mark: .later, label: Self.objectName(of: entry.card),
-						detail: "Later \u{00B7} \(store.later.entry(for: entry.id)?.label ?? "")",
+						detail: L10n.tr("Later \u{00B7} {{label}}", ["label": store.later.entry(for: entry.id)?.label ?? ""]),
 						open: openObject.map { open in { open(entry.card.id) } },
-						trailing: .button("Bring back") {
+						trailing: .button(L10n.tr("Bring back")) {
 							MaskinHaptics.play(.selection)
 							withAnimation(MaskinMotion.standard) { store.bringBack(entry.card) }
 						})
@@ -535,7 +541,7 @@ struct ForYouFeedView: View {
 			HandledSummary.make(for: entry, sender: store.senderName(of: entry.card)).map { (entry, $0) }
 		}
 		if !rows.isEmpty {
-			SectionHeader(title: "Handled today")
+			SectionHeader(title: L10n.tr("Handled today"))
 				.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 			SummaryList {
 				ForEach(rows, id: \.0.id) { entry, summary in
@@ -544,7 +550,7 @@ struct ForYouFeedView: View {
 						label: summary.label, detail: summary.detail,
 						open: openObject.map { open in { open(entry.card.id) } },
 						trailing: summary.canUndo
-							? .button("Undo") {
+							? .button(L10n.tr("Undo")) {
 								MaskinHaptics.play(.selection)
 								withAnimation(MaskinMotion.standard) { _ = store.undo(entry.card) }
 							} : .none)
@@ -731,7 +737,7 @@ struct CaughtUp: View {
 				.background(ForYouPalette.receiptBackground, in: Circle())
 				.overlay(Circle().strokeBorder(ForYouPalette.receiptBorder, lineWidth: 1))
 				.accessibilityHidden(true)
-			Text(filtered ? "Nothing of this kind" : "You're caught up")
+			Text(L10n.tr(filtered ? "Nothing of this kind" : "You're caught up"))
 				.maskinText(.title).foregroundStyle(MaskinColor.ink)
 			if !filtered, let detail {
 				Text(detail)

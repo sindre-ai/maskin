@@ -51,15 +51,21 @@ struct IntegrationAccessCard: View {
 				}
 			} else {
 				RequestCardTitle(
-					title: "Allow \(request.displayName)?",
-					subtitle: ["For \(agentName ?? "this agent").", request.lift?.text ?? request.reason].compactMap { $0 }
+					title: L10n.tr("Allow {{name}}?", ["name": request.displayName]),
+					subtitle: [
+						L10n.tr("For {{agent}}.", ["agent": agentName ?? L10n.tr("this agent")]),
+						request.lift?.text ?? request.reason,
+					].compactMap { $0 }
 						.filter { !$0.isEmpty }.joined(separator: " "),
 					symbol: "key")
 				accessRows
 				if let error { Text(error).maskinText(.caption).foregroundStyle(MaskinColor.ink3) }
 				VStack(spacing: MaskinSpace.s4) {
 					if let lift = request.lift, level == .readWrite {
-						RequestCardButton(title: "Allow in this chat for \(lift.hours) hours", primary: true, disabled: busy) {
+						RequestCardButton(
+							title: L10n.tr("Allow in this chat for {{hours}} hours", ["hours": String(lift.hours)]),
+							primary: true, disabled: busy
+						) {
 							Task { await allow(scope: .chat) }
 						}
 						RequestCardButton(title: "Always allow", disabled: busy) { Task { await allow() } }
@@ -81,16 +87,16 @@ struct IntegrationAccessCard: View {
 		VStack(spacing: 0) {
 			if let lift = request.lift {
 				if let tool = lift.tool {
-					infoRow("Tool asked for", tool)
+					infoRow(L10n.tr("Tool asked for"), tool)
 					Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 				}
 				if let reason = request.reason, !reason.isEmpty {
-					infoRow("The agent says", reason)
+					infoRow(L10n.tr("The agent says"), reason)
 					Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 				}
 			}
 			HStack(spacing: MaskinSpace.s4) {
-				Text(request.groups.isEmpty ? "Access" : "Everything else").maskinText(.subhead)
+				Text(request.groups.isEmpty ? L10n.tr("Access") : L10n.tr("Everything else")).maskinText(.subhead)
 					.foregroundStyle(MaskinColor.ink3)
 				Spacer(minLength: 0)
 				if request.choosableLevels.count > 1 {
@@ -118,9 +124,12 @@ struct IntegrationAccessCard: View {
 			}
 			Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 			infoRow(
-				"Lasts",
-				request.lift.map { "Allow in this chat: \($0.hours) hours. Always allow: until you remove it" }
-					?? "Until you remove it")
+				L10n.tr("Lasts"),
+				request.lift.map {
+					L10n.tr(
+						"Allow in this chat: {{hours}} hours. Always allow: until you remove it",
+						["hours": String($0.hours)])
+				} ?? L10n.tr("Until you remove it"))
 		}
 		.padding(.horizontal, MaskinSpace.s6)
 		.background(MaskinSurface.grouped, in: RoundedRectangle(cornerRadius: MaskinRadius.cardXl, style: .continuous))
@@ -142,7 +151,7 @@ struct IntegrationAccessCard: View {
 		}
 		if chatAllowed { return request.chatAllowedLine(agentName: agentName) }
 		if declined { return request.declinedLine(agentName: agentName) }
-		if state == .gone { return "\(request.displayName) is no longer connected." }
+		if state == .gone { return L10n.tr("{{name}} is no longer connected.", ["name": request.displayName]) }
 		return nil
 	}
 
@@ -184,7 +193,7 @@ struct IntegrationAccessCard: View {
 					} else {
 						// Not stopped, so write into the running helper. Without the card's message id there is
 						// nothing to record the answer against: say so rather than skip it and look done.
-						guard let messageID else { throw KeychainAccessError("Couldn't tell the agent.") }
+						guard let messageID else { throw KeychainAccessError(L10n.tr("Couldn't tell the agent.")) }
 						try await helper.sendInput(
 							sessionID: request.sessionID, content: reply,
 							cardAnswer: ChatCardAnswer(messageID: messageID, outcome: .done))
@@ -200,7 +209,7 @@ struct IntegrationAccessCard: View {
 		} catch let failure as KeychainAccessError {
 			error = failure.message
 		} catch {
-			self.error = "Couldn't allow it. Try again."
+			self.error = L10n.tr("Couldn't allow it. Try again.")
 		}
 	}
 
@@ -217,7 +226,7 @@ struct IntegrationAccessCard: View {
 			return
 		}
 		guard let card, let (access, helper) = source() else {
-			error = "Couldn't tell the agent. Try again."
+			error = L10n.tr("Couldn't tell the agent. Try again.")
 			return
 		}
 		busy = true
@@ -231,7 +240,7 @@ struct IntegrationAccessCard: View {
 			} catch let failure as KeychainAccessError {
 				error = failure.message
 			} catch {
-				self.error = "Couldn't tell the agent. Try again."
+				self.error = L10n.tr("Couldn't tell the agent. Try again.")
 			}
 		}
 	}

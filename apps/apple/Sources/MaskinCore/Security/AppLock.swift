@@ -52,10 +52,10 @@ public enum AppLockDelay: Double, CaseIterable, Sendable {
 
 	public var label: String {
 		switch self {
-		case .immediately: "Immediately"
-		case .thirtySeconds: "30 seconds"
-		case .oneMinute: "1 minute"
-		case .fiveMinutes: "5 minutes"
+		case .immediately: L10n.tr("Immediately")
+		case .thirtySeconds: L10n.tr("30 seconds")
+		case .oneMinute: L10n.tr("1 minute")
+		case .fiveMinutes: L10n.tr("5 minutes")
 		}
 	}
 }
@@ -148,7 +148,7 @@ public final class AppLockController {
 			guard authenticator.availability != .unavailable else { return false }
 			guard !isAuthenticating else { return false }
 			isAuthenticating = true
-			let result = await authenticator.authenticate(reason: "Turn on app lock")
+			let result = await authenticator.authenticate(reason: L10n.tr("Turn on app lock"))
 			isAuthenticating = false
 			guard result == .success else { return false }
 			isEnabled = true
@@ -200,7 +200,7 @@ public final class AppLockController {
 		guard isEnabled, isLocked, !isAuthenticating else { return }
 		isAuthenticating = true
 		lastAttemptFailed = false
-		let result = await authenticator.authenticate(reason: "Unlock Maskin")
+		let result = await authenticator.authenticate(reason: L10n.tr("Unlock Maskin"))
 		isAuthenticating = false
 		switch result {
 		case .success:

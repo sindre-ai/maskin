@@ -9,10 +9,10 @@ public enum AgentStatus: String, Sendable, CaseIterable, Codable {
 	/// that gets it there is "Disable agent", never "Pause".
 	public var label: String {
 		switch self {
-		case .running: "Working"
-		case .paused: "Disabled"
-		case .idle: "Idle"
-		case .failed: "Failed"
+		case .running: L10n.tr("Working")
+		case .paused: L10n.tr("Disabled")
+		case .idle: L10n.tr("Idle")
+		case .failed: L10n.tr("Failed")
 		}
 	}
 
@@ -133,7 +133,7 @@ public struct AgentSummary: Identifiable, Hashable, Sendable, Codable {
 	static func role(from description: String?) -> String {
 		let line = description?.split(whereSeparator: \.isNewline).first
 			.map { $0.trimmingCharacters(in: .whitespaces) }
-		return (line?.isEmpty == false ? line : nil) ?? "Agent"
+		return (line?.isEmpty == false ? line : nil) ?? L10n.tr("Agent")
 	}
 
 	public var status: AgentStatus {

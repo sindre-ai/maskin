@@ -93,7 +93,10 @@ private struct WhyDecisionSection: View {
 				}
 			}
 			ForEach(decision.rowChanges, id: \.eventId) { change in
-				Text("\(change.kind == "dropped" ? "Rule moved down" : "Rule put back"): \(change.detail)")
+				Text(
+					change.kind == "dropped"
+						? L10n.tr("Rule moved down: {{detail}}", ["detail": change.detail])
+						: L10n.tr("Rule put back: {{detail}}", ["detail": change.detail]))
 			}
 			replayButton
 			if let state = store.replays[decision.eventId] {
@@ -110,14 +113,14 @@ private struct WhyDecisionSection: View {
 
 	private var headerDetail: String {
 		var parts = [WhyWording.time(decision.at)]
-		if decision.rehearsed { parts.append("Rehearsed, nothing sent") }
-		if decision.nobodyWatching { parts.append("Nobody watching") }
+		if decision.rehearsed { parts.append(L10n.tr("Rehearsed, nothing sent")) }
+		if decision.nobodyWatching { parts.append(L10n.tr("Nobody watching")) }
 		return parts.joined(separator: " · ")
 	}
 
 	private var replayButton: some View {
 		let open = store.replays[decision.eventId] != nil
-		return Button(open ? "Hide replay" : "Replay") {
+		return Button(open ? L10n.tr("Hide replay") : L10n.tr("Replay")) {
 			if open {
 				store.hideReplay(eventId: decision.eventId)
 			} else {
@@ -151,12 +154,12 @@ private struct WhyReplayBlock: View {
 					Text(WhyWording.control(row.control)).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 					HStack(alignment: .top, spacing: MaskinSpace.s5) {
 						VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-							Text("Then").maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+							Text(L10n.tr("why.replay.then")).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 							Text(WhyWording.replayValue(row.control, row.before))
 						}
 						.frame(maxWidth: .infinity, alignment: .leading)
 						VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-							Text(row.differs ? "Now, differs" : "Now").maskinText(.caption)
+							Text(row.differs ? L10n.tr("Now, differs") : L10n.tr("Now")).maskinText(.caption)
 								.foregroundStyle(MaskinColor.ink4)
 							Text(WhyWording.replayValue(row.control, row.now))
 						}

@@ -23,7 +23,7 @@ struct RedactedKeyRow: View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
 			Image(systemName: "lock.fill").foregroundStyle(MaskinColor.ink4).accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-				Text(removed ? Self.removedText : Self.savedText)
+				Text(removed ? L10n.tr(Self.removedText) : L10n.tr(Self.savedText))
 					.maskinText(.caption).foregroundStyle(MaskinColor.ink3)
 					.fixedSize(horizontal: false, vertical: true)
 				if !removed, let runtime {

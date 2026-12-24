@@ -11,9 +11,9 @@ public enum AgentsSort: String, CaseIterable, Identifiable, Equatable, Sendable,
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .status: "Status"
-		case .name: "Name"
-		case .sessions: "Sessions"
+		case .status: L10n.tr("Status")
+		case .name: L10n.tr("Name")
+		case .sessions: L10n.tr("Sessions")
 		}
 	}
 }
@@ -25,9 +25,9 @@ public enum AgentsGrouping: String, CaseIterable, Identifiable, Equatable, Senda
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .team: "Team"
-		case .status: "Status"
-		case .none: "None"
+		case .team: L10n.tr("Team")
+		case .status: L10n.tr("Status")
+		case .none: L10n.tr("None")
 		}
 	}
 }
@@ -100,13 +100,13 @@ extension AgentStatus {
 	}
 
 	/// The group header when grouping by status.
-	var groupTitle: String { self == .failed ? "Needs attention" : label }
+	var groupTitle: String { self == .failed ? L10n.tr("Needs attention") : label }
 }
 
 /// An agent's team is its first tag (A to Z); an untagged agent has none. Tags that differ only
 /// in case are one team. (The flow chips on the agent page are a different thing: `name(of:)`.)
 public enum AgentTeams {
-	public static let none = "No team"
+	public static var none: String { L10n.tr("No team") }
 
 	/// Tag order, the same on web and iOS: case-insensitive, digits by value, raw text breaks ties.
 	public static func tagsInOrder(_ a: String, _ b: String) -> Bool {
@@ -153,12 +153,12 @@ extension AgentSummary {
 		case .running:
 			if let activity = latestSession?.currentActivity, !activity.isEmpty { return activity }
 			if let seconds = latestSession?.duration(now: now) {
-				return "Running for \(AgentDuration.words(seconds))"
+				return L10n.tr("Running for {{duration}}", ["duration": AgentDuration.words(seconds)])
 			}
-			return "Running now"
-		case .failed: return "Last run failed"
-		case .paused: return "Disabled"
-		case .idle: return "Standing by"
+			return L10n.tr("Running now")
+		case .failed: return L10n.tr("Last run failed")
+		case .paused: return L10n.tr("Disabled")
+		case .idle: return L10n.tr("Standing by")
 		}
 	}
 }
@@ -167,10 +167,10 @@ extension AgentSummary {
 public enum AgentDuration {
 	public static func words(_ seconds: TimeInterval) -> String {
 		let total = max(0, Int(seconds))
-		if total < 60 { return "under a minute" }
-		if total < 3600 { return "\(total / 60) min" }
-		if total < 86_400 { return "\(total / 3600) h" }
+		if total < 60 { return L10n.tr("under a minute") }
+		if total < 3600 { return L10n.tr("{{count}} min", ["count": String(total / 60)]) }
+		if total < 86_400 { return L10n.tr("{{count}} h", ["count": String(total / 3600)]) }
 		let days = total / 86_400
-		return days == 1 ? "1 day" : "\(days) days"
+		return days == 1 ? L10n.tr("1 day") : L10n.tr("{{count}} days", ["count": String(days)])
 	}
 }

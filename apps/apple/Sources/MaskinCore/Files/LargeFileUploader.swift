@@ -99,7 +99,7 @@ public struct LargeFileUploader: Sendable {
 		name: String, mimeType: String, fileURL: URL, sizeBytes: Int
 	) async throws -> ChatAttachmentRef {
 		guard sizeBytes > 0, sizeBytes <= FileUploadLimits.maxLargeFileBytes else {
-			throw ChatsError("That file is over the 5 GB limit.")
+			throw ChatsError(L10n.tr("That file is over the 5 GB limit."))
 		}
 		let started = try await start(name: name, mimeType: mimeType, sizeBytes: sizeBytes)
 		let stored: [StoredPart]
@@ -120,7 +120,7 @@ public struct LargeFileUploader: Sendable {
 		let (data, status) = try await send(method: "POST", path: "api/files/uploads", body: body)
 		guard (200..<300).contains(status) else {
 			throw status == 400
-				? ChatsError("The server didn't accept that file.") : Self.failure(status: status)
+				? ChatsError(L10n.tr("The server didn't accept that file.")) : Self.failure(status: status)
 		}
 		return try Self.decode(StartResponse.self, from: data)
 	}
@@ -135,7 +135,7 @@ public struct LargeFileUploader: Sendable {
 			let offset = (part.part_number - 1) * started.part_size
 			let length = min(started.part_size, sizeBytes - offset)
 			guard length > 0, let url = URL(string: part.url) else {
-				throw ChatsError("The server sent an upload address this version can't use.")
+				throw ChatsError(L10n.tr("The server sent an upload address this version can't use."))
 			}
 			let etag = try await putWithRetry(url: url, handle: handle, offset: offset, length: length)
 			stored.append(StoredPart(part_number: part.part_number, etag: etag))
@@ -144,13 +144,13 @@ public struct LargeFileUploader: Sendable {
 	}
 
 	private func putWithRetry(url: URL, handle: FileHandle, offset: Int, length: Int) async throws -> String {
-		var lastError: any Error = ChatsError("The upload failed.")
+		var lastError: any Error = ChatsError(L10n.tr("The upload failed."))
 		for attempt in 1...Self.partAttempts {
 			try Task.checkCancellation()
 			do {
 				try handle.seek(toOffset: UInt64(offset))
 				guard let chunk = try handle.read(upToCount: length), chunk.count == length else {
-					throw ChatsError("Couldn't read that file.")
+					throw ChatsError(L10n.tr("Couldn't read that file."))
 				}
 				return try await put(url: url, chunk: chunk)
 			} catch is CancellationError {
@@ -173,10 +173,10 @@ public struct LargeFileUploader: Sendable {
 		request.timeoutInterval = 300
 		let (_, response) = try await transport.session.upload(for: request, from: chunk)
 		guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-			throw ChatsError("The upload failed (storage error \((response as? HTTPURLResponse)?.statusCode ?? 0)).")
+			throw ChatsError(L10n.tr("The upload failed (storage error {{code}}).", ["code": String((response as? HTTPURLResponse)?.statusCode ?? 0)]))
 		}
 		guard let etag = http.value(forHTTPHeaderField: "ETag"), !etag.isEmpty else {
-			throw ChatsError("The upload couldn't be finished (storage sent no part receipt).")
+			throw ChatsError(L10n.tr("The upload couldn't be finished (storage sent no part receipt)."))
 		}
 		return etag
 	}
@@ -186,7 +186,7 @@ public struct LargeFileUploader: Sendable {
 	private func complete(uploadID: String, parts: [StoredPart]) async throws -> FileRow {
 		let body = try JSONEncoder().encode(CompleteBody(parts: parts))
 		let key = IdempotencyKey.make()
-		var lastError: any Error = ChatsError("The upload failed.")
+		var lastError: any Error = ChatsError(L10n.tr("The upload failed."))
 		for attempt in 1...Self.completeAttempts {
 			do {
 				let (data, status) = try await send(
@@ -243,10 +243,10 @@ public struct LargeFileUploader: Sendable {
 
 	static func failure(status: Int) -> ChatsError {
 		switch status {
-		case 400: ChatsError("The server didn't accept that file.")
-		case 401: ChatsError("You're signed out. Sign in again to upload.")
-		case 403: ChatsError("You don't have permission to upload files here.")
-		default: ChatsError("The upload failed (error \(status)).")
+		case 400: ChatsError(L10n.tr("The server didn't accept that file."))
+		case 401: ChatsError(L10n.tr("You're signed out. Sign in again to upload."))
+		case 403: ChatsError(L10n.tr("You don't have permission to upload files here."))
+		default: ChatsError(L10n.tr("The upload failed (error {{code}}).", ["code": String(status)]))
 		}
 	}
 
@@ -254,7 +254,7 @@ public struct LargeFileUploader: Sendable {
 		do {
 			return try JSONDecoder().decode(type, from: data)
 		} catch {
-			throw ChatsError("Maskin sent a reply this version can't read.")
+			throw ChatsError(L10n.tr("Maskin sent a reply this version can't read."))
 		}
 	}
 }

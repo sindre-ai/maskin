@@ -52,7 +52,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 	}
 
 	public func setLater(conversationID: String, later: Bool) async throws {
-		guard let attention else { throw ChatsError("Later isn't available here.") }
+		guard let attention else { throw ChatsError(L10n.tr("Later isn't available here.")) }
 		try await attention.setLater(conversationID: conversationID, later: later)
 	}
 
@@ -95,7 +95,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				},
 				hasMore: body.has_more)
 		default:
-			throw ChatsError("Couldn't load conversations.")
+			throw ChatsError(L10n.tr("Couldn't load conversations."))
 		}
 	}
 
@@ -164,9 +164,9 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 					ChatParticipant(id: $0.actorId, name: $0.actorName, actorType: $0.actorType)
 				}, lastReadMessageID: row.last_read_message_id.map(Int.init))
 		case .badRequest:
-			throw ChatsError("Couldn't start the conversation.", status: 400)
+			throw ChatsError(L10n.tr("Couldn't start the conversation."), status: 400)
 		case .undocumented(let status, _):
-			throw ChatsError("Couldn't start the conversation.", status: status)
+			throw ChatsError(L10n.tr("Couldn't start the conversation."), status: status)
 		}
 	}
 
@@ -182,7 +182,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 					.init(
 						pinned: pinned, archived: archived, last_read_message_id: lastReadMessageID,
 						mark_unread: markUnread ? true : nil))))
-		guard case .ok = output else { throw ChatsError("Couldn't update the conversation.") }
+		guard case .ok = output else { throw ChatsError(L10n.tr("Couldn't update the conversation.")) }
 	}
 
 	public func actors() async throws -> [ChatActor] {
@@ -194,7 +194,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				.init(
 					query: .init(limit: pageSize, offset: offset),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-			guard case .ok(let ok) = output else { throw ChatsError("Couldn't load people and agents.") }
+			guard case .ok(let ok) = output else { throw ChatsError(L10n.tr("Couldn't load people and agents.")) }
 			let rows = try ok.body.json
 			all += rows.map { row in
 				ChatActor(
@@ -228,7 +228,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				}, lastReadMessageID: row.last_read_message_id.map(Int.init),
 				external: ExternalChatSide(serverValue: row.external?.rawValue))
 		default:
-			throw ChatsError("Couldn't open this conversation.")
+			throw ChatsError(L10n.tr("Couldn't open this conversation."))
 		}
 	}
 
@@ -285,7 +285,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			}
 			return MessagePage(messages: messages.sorted { ($0.serverID ?? 0) < ($1.serverID ?? 0) }, hasMore: body.has_more)
 		default:
-			throw ChatsError("Couldn't load messages.")
+			throw ChatsError(L10n.tr("Couldn't load messages."))
 		}
 	}
 
@@ -294,7 +294,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			.init(
 				query: .init(limit: min(limit, 100)),
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw ChatsError("Couldn't load threads.") }
+		guard case .ok(let ok) = output else { throw ChatsError(L10n.tr("Couldn't load threads.")) }
 		return try ok.body.json.threads.compactMap { row in
 			guard let item = Self.json(row), let root = item["root"], let thread = item["thread"],
 				let summary = Self.summary(thread), let rootMessage = Self.message(root)
@@ -316,7 +316,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			let output = try await client
 				.put_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages_sol__lcub_messageId_rcub__sol_reactions(
 					.init(path: path, headers: headers, body: .json(.init(emoji: emoji))))
-			guard case .noContent = output else { throw ChatsError("Couldn't add the reaction.") }
+			guard case .noContent = output else { throw ChatsError(L10n.tr("Couldn't add the reaction.")) }
 		} else {
 			let output = try await client
 				.delete_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages_sol__lcub_messageId_rcub__sol_reactions(
@@ -324,7 +324,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 						path: .init(id: conversationID, messageId: messageID),
 						query: .init(emoji: emoji),
 						headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-			guard case .noContent = output else { throw ChatsError("Couldn't remove the reaction.") }
+			guard case .noContent = output else { throw ChatsError(L10n.tr("Couldn't remove the reaction.")) }
 		}
 	}
 
@@ -347,13 +347,13 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 					path: .init(id: conversationID, messageId: rootID),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID),
 					body: .json(.init(last_read_message_id: lastMessageID))))
-		guard case .ok = output else { throw ChatsError("Couldn't mark the thread read.") }
+		guard case .ok = output else { throw ChatsError(L10n.tr("Couldn't mark the thread read.")) }
 	}
 
 	public func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer])
 		async throws -> ChatQuestionStamp
 	{
-		guard let attention else { throw ChatsError("Answering from the card isn't available here.", status: 404) }
+		guard let attention else { throw ChatsError(L10n.tr("Answering from the card isn't available here."), status: 404) }
 		return try await attention.answerQuestionCard(
 			conversationID: conversationID, messageID: messageID, answers: answers)
 	}
@@ -432,14 +432,14 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			let code = (try? bad.body.json)?.error.code
 			throw ChatsHTTPError(
 				status: 400,
-				message: code == "RAW_SECRET_DETECTED" ? ChatsHTTPError.rawSecretMessage : "The message was rejected.")
+				message: code == "RAW_SECRET_DETECTED" ? ChatsHTTPError.rawSecretMessage : L10n.tr("The message was rejected."))
 		case .notFound:
 			throw ChatsHTTPError(
 				status: 404,
 				message: thread == nil
-					? "This conversation no longer exists." : "That thread's first message is gone.")
+					? L10n.tr("This conversation no longer exists.") : L10n.tr("That thread's first message is gone."))
 		case .undocumented(let status, _):
-			throw ChatsHTTPError(status: status, message: "Couldn't send the message.")
+			throw ChatsHTTPError(status: status, message: L10n.tr("Couldn't send the message."))
 		}
 	}
 
@@ -457,7 +457,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 					path: .init(id: conversationID, messageId: messageID),
 					query: .init(agent_id: agentID),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .accepted = output else { throw ChatsError("Couldn't ask the agents to try again.") }
+		guard case .accepted = output else { throw ChatsError(L10n.tr("Couldn't ask the agents to try again.")) }
 	}
 
 	public func edit(conversationID: String, messageID: Int, content: String) async throws -> ChatMessage {
@@ -476,11 +476,11 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				kind: row.kind, content: row.content, createdAt: ChatDates.parse(row.createdAt),
 				editedAt: ChatDates.parse(row.editedAt), metadata: Self.json(row.metadata))
 		case .forbidden:
-			throw ChatsHTTPError(status: 403, message: "Only the author can edit a message.")
+			throw ChatsHTTPError(status: 403, message: L10n.tr("Only the author can edit a message."))
 		case .undocumented(let status, _):
-			throw ChatsHTTPError(status: status, message: "Couldn't save the edit.")
+			throw ChatsHTTPError(status: status, message: L10n.tr("Couldn't save the edit."))
 		default:
-			throw ChatsHTTPError(status: 404, message: "That message no longer exists.")
+			throw ChatsHTTPError(status: 404, message: L10n.tr("That message no longer exists."))
 		}
 	}
 
@@ -496,7 +496,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				path: .init(id: conversationID),
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID),
 				body: .json(.init(actor_ids: actorIDs))))
-		guard case .ok = output else { throw ChatsError("Couldn't add people.") }
+		guard case .ok = output else { throw ChatsError(L10n.tr("Couldn't add people.")) }
 	}
 
 	public func removeParticipant(conversationID: String, actorID: String) async throws {
@@ -507,8 +507,8 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 		switch output {
 		case .noContent: return
-		case .forbidden: throw ChatsError("You can't remove that person.")
-		default: throw ChatsError("Couldn't remove that person.")
+		case .forbidden: throw ChatsError(L10n.tr("You can't remove that person."))
+		default: throw ChatsError(L10n.tr("Couldn't remove that person."))
 		}
 	}
 
@@ -518,7 +518,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				path: .init(id: conversationID),
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID),
 				body: .json(.init(title: title))))
-		guard case .ok = output else { throw ChatsError("Couldn't rename the conversation.") }
+		guard case .ok = output else { throw ChatsError(L10n.tr("Couldn't rename the conversation.")) }
 	}
 
 	// MARK: - Sessions
@@ -528,7 +528,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			.init(
 				query: .init(conversation_id: conversationID, verbose: true, limit: 50),
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw ChatsError("Couldn't check on the agents.") }
+		guard case .ok(let ok) = output else { throw ChatsError(L10n.tr("Couldn't check on the agents.")) }
 		// verbose=true asks for the full rows (the default is the lean list shape).
 		return (try ok.body.json.value1 ?? []).map { row in
 			let config = Self.json(row.config)
@@ -552,7 +552,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 					query: .init(
 						after: after, before: before, limit: min(pageSize, maxEvents - all.count), offset: offset),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-			guard case .ok(let ok) = output else { throw ChatsError("Couldn't load what the agents made.") }
+			guard case .ok(let ok) = output else { throw ChatsError(L10n.tr("Couldn't load what the agents made.")) }
 			let rows = try ok.body.json
 			all.append(contentsOf: rows.map(Self.sessionEvent))
 			if rows.count < pageSize { break }
@@ -576,14 +576,14 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 		let output = try await client.post_sol_api_sol_sessions_sol__lcub_id_rcub__sol_stop(
 			.init(
 				path: .init(id: sessionID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok = output else { throw ChatsError("Couldn't stop the agent.") }
+		guard case .ok = output else { throw ChatsError(L10n.tr("Couldn't stop the agent.")) }
 	}
 
 	public func resumeSession(sessionID: String) async throws {
 		let output = try await client.post_sol_api_sol_sessions_sol__lcub_id_rcub__sol_resume(
 			.init(
 				path: .init(id: sessionID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok = output else { throw ChatsError("Couldn't resume the agent.") }
+		guard case .ok = output else { throw ChatsError(L10n.tr("Couldn't resume the agent.")) }
 	}
 
 	public func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
@@ -598,7 +598,7 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 							question_message_id: answer.questionMessageID,
 							answers: answer.answers.map { .init(header: $0.header, selected: $0.selected) })))))
 		guard case .ok = output else {
-			throw ChatsError("Couldn't tell the agent. It may have stopped waiting; send it a message instead.")
+			throw ChatsError(L10n.tr("Couldn't tell the agent. It may have stopped waiting; send it a message instead."))
 		}
 	}
 
@@ -632,7 +632,7 @@ extension APIChatsSource: ChatFileUploading {
 			return try await upload(
 				name: name, mimeType: mimeType, data: try Data(contentsOf: fileURL, options: .mappedIfSafe))
 		}
-		guard let largeUploads else { throw ChatsError("Files this large can't be attached here.") }
+		guard let largeUploads else { throw ChatsError(L10n.tr("Files this large can't be attached here.")) }
 		return try await LargeFileUploader(transport: largeUploads, workspaceID: workspaceID)
 			.upload(name: name, mimeType: mimeType, fileURL: fileURL, sizeBytes: sizeBytes)
 	}
@@ -651,11 +651,11 @@ extension APIChatsSource: ChatFileUploading {
 			return ChatAttachmentRef(
 				fileID: row.id, name: row.name, mimeType: row.mimeType, sizeBytes: Int(row.sizeBytes))
 		case .badRequest:
-			throw ChatsError("The server didn't accept that file.")
+			throw ChatsError(L10n.tr("The server didn't accept that file."))
 		case .internalServerError:
-			throw ChatsError("The upload failed on the server. Try again.")
+			throw ChatsError(L10n.tr("The upload failed on the server. Try again."))
 		case .undocumented(let status, _):
-			throw ChatsError("The upload failed (error \(status)).")
+			throw ChatsError(L10n.tr("The upload failed (error {{status}}).", ["status": String(status)]))
 		}
 	}
 }

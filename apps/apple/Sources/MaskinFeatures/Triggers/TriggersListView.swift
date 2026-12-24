@@ -16,7 +16,7 @@ struct TriggersListView: View {
 		let sections = store.sections(query: search)
 		List(selection: $selection) {
 			if !isLive {
-				OfflineBanner(message: "Live updates paused. Reconnecting…")
+				OfflineBanner(message: L10n.tr("Live updates paused. Reconnecting…"))
 					.listRowInsets(EdgeInsets())
 					.listRowBackground(Color.clear)
 					.listRowSeparator(.hidden)
@@ -72,15 +72,15 @@ struct TriggersListView: View {
 		case .idle, .loading:
 			if store.triggers.isEmpty { LoadingSkeleton(rows: 4).padding(MaskinSpace.s9) }
 		case .failed(let message):
-			EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't load triggers", message: message) {
+			EmptyState(symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't load triggers"), message: message) {
 				Button("Try again") { Task { await store.refresh() } }.buttonStyle(.secondaryAction)
 			}
 		case .loaded:
 			if isEmpty {
 				if search.isEmpty {
 					EmptyState(
-						symbol: "bolt", title: "No triggers yet",
-						message: "A trigger wakes an agent on a schedule, or when something happens."
+						symbol: "bolt", title: L10n.tr("No triggers yet"),
+						message: L10n.tr("A trigger wakes an agent on a schedule, or when something happens.")
 					) {
 						Button("New schedule", action: onNew).buttonStyle(.primaryAction)
 					}

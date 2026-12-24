@@ -10,13 +10,13 @@ public enum LoopPill: String, Sendable, Equatable, CaseIterable, Codable {
 
 	public var label: String {
 		switch self {
-		case .draft: "Draft"
-		case .pilot: "Pilot"
-		case .supervised: "Supervised"
-		case .live: "Live"
-		case .paused: "Paused"
-		case .archived: "Archived"
-		case .waitingOnYou: "Needs you"
+		case .draft: L10n.tr("Draft")
+		case .pilot: L10n.tr("Pilot")
+		case .supervised: L10n.tr("Supervised")
+		case .live: L10n.tr("Live")
+		case .paused: L10n.tr("Paused")
+		case .archived: L10n.tr("Archived")
+		case .waitingOnYou: L10n.tr("Needs you")
 		}
 	}
 
@@ -129,7 +129,7 @@ public struct LoopSummary: Identifiable, Equatable, Sendable, Codable {
 
 	public var displayName: String {
 		let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return trimmed.isEmpty ? "Untitled flow" : trimmed
+		return trimmed.isEmpty ? L10n.tr("Untitled flow") : trimmed
 	}
 
 	public var isPaused: Bool { status == .paused }
@@ -142,7 +142,9 @@ public struct LoopSummary: Identifiable, Equatable, Sendable, Codable {
 
 	/// "3 open · 12 closed"
 	public var statsLine: String {
-		"\(inProgressCount) open · \(closedCount) closed"
+		L10n.tr(
+			"{{open}} open · {{closed}} closed",
+			["open": String(inProgressCount), "closed": String(closedCount)])
 	}
 
 	/// What a pause or resume sets: resuming goes back to the first live rung, like the web app.
@@ -193,7 +195,7 @@ public struct LoopStep: Identifiable, Equatable, Sendable {
 
 	public var displayName: String {
 		let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return trimmed.isEmpty ? "Untitled step" : trimmed
+		return trimmed.isEmpty ? L10n.tr("Untitled step") : trimmed
 	}
 
 	/// "Runs every day at 9:00 AM" / "When bet changes from any to done".
@@ -232,13 +234,13 @@ public struct LoopActivityEntry: Identifiable, Equatable, Sendable {
 			return description
 		}
 		switch action {
-		case "trigger_fired": return "Trigger fired"
-		case "session_created": return "Session started"
-		case "session_running": return "Session running"
-		case "session_completed": return "Session finished"
-		case "session_failed": return "Session failed"
-		case "session_timeout": return "Session timed out"
-		case "session_paused": return "Session paused"
+		case "trigger_fired": return L10n.tr("Trigger fired")
+		case "session_created": return L10n.tr("Session started")
+		case "session_running": return L10n.tr("Session running")
+		case "session_completed": return L10n.tr("Session finished")
+		case "session_failed": return L10n.tr("Session failed")
+		case "session_timeout": return L10n.tr("Session timed out")
+		case "session_paused": return L10n.tr("Session paused")
 		default:
 			let text = action.replacingOccurrences(of: "_", with: " ")
 			return text.prefix(1).uppercased() + text.dropFirst()

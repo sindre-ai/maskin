@@ -78,18 +78,18 @@ public enum InviteFailure: Error, Equatable, Sendable {
 	public var message: String {
 		switch self {
 		case .notFound:
-			"We couldn't find this invitation. The link may be incomplete. Ask the person who invited you to send it again."
+			L10n.tr("We couldn't find this invitation. The link may be incomplete. Ask the person who invited you to send it again.")
 		case .expired:
-			"This invitation has expired or was already used. Ask the person who invited you to send a new one."
-		case .rateLimited: "Too many tries just now. Wait a minute and try again."
+			L10n.tr("This invitation has expired or was already used. Ask the person who invited you to send a new one.")
+		case .rateLimited: L10n.tr("Too many tries just now. Wait a minute and try again.")
 		case .seatCap:
-			"This workspace has no free seats right now. Ask an admin to make room, then try again."
-		case .sessionExpired: "You've been signed out. Sign in again to accept this invitation."
-		case .accountExists: "You already have a Maskin account. Sign in to accept this invitation."
+			L10n.tr("This workspace has no free seats right now. Ask an admin to make room, then try again.")
+		case .sessionExpired: L10n.tr("You've been signed out. Sign in again to accept this invitation.")
+		case .accountExists: L10n.tr("You already have a Maskin account. Sign in to accept this invitation.")
 		case .sessionNotSaved:
-			"Your account was created and you've joined, but this device couldn't keep you signed in. Sign in with your new password."
-		case .offline: "You're offline. Check your connection and try again."
-		case .server, .unreadable: "Something went wrong on our side. Try again in a moment."
+			L10n.tr("Your account was created and you've joined, but this device couldn't keep you signed in. Sign in with your new password.")
+		case .offline: L10n.tr("You're offline. Check your connection and try again.")
+		case .server, .unreadable: L10n.tr("Something went wrong on our side. Try again in a moment.")
 		}
 	}
 

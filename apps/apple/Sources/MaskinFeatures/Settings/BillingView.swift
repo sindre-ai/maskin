@@ -18,7 +18,7 @@ struct BillingView: View {
 	}
 
 	var body: some View {
-		WorkspacePage(title: "Billing") {
+		WorkspacePage(title: L10n.tr("Billing")) {
 			if let usage = store.usage {
 				if let banner = Self.limitBanner(usage) {
 					PlanLimitBanner(
@@ -28,22 +28,24 @@ struct BillingView: View {
 						if let manageURL { openURL(manageURL) }
 					}
 				} else if let banner = Self.trialBanner(usage) {
-					TrialBanner(title: banner.title, detail: banner.detail, actionTitle: manageURL == nil ? nil : "Choose") {
+					TrialBanner(title: banner.title, detail: banner.detail, actionTitle: manageURL == nil ? nil : L10n.tr("Choose")) {
 						if let manageURL { openURL(manageURL) }
 					}
 				}
-				PageGroupLabel(text: "Plan")
+				PageGroupLabel(text: L10n.tr("Plan"))
 				PageCard(rows: rows(usage))
 				percentMeter(usage)
 				PageFootnote(
-					text: "Usage by model, agent and flow is not in the app yet. This is a summary of your plan and this period's usage.")
+					text: L10n.tr(
+						"Usage by model, agent and flow is not in the app yet. This is a summary of your plan and this period's usage."
+					))
 				if let manageURL, usage.usedFraction == nil {
 					Button("Manage on web") { openURL(manageURL) }.buttonStyle(.primaryAction)
 				}
 			} else {
 				switch store.phase {
 				case .failed(let message): PageStatus(text: message)
-				default: PageStatus(text: "Loading your plan")
+				default: PageStatus(text: L10n.tr("Loading your plan"))
 				}
 			}
 		}
@@ -59,7 +61,8 @@ struct BillingView: View {
 				text: text, percent: percent, tone: tone,
 				caption: Self.percentCaption(usage))
 		} else if usage.plan != "enterprise" {
-			PageStatus(text: "Usage is unavailable right now. We do not show a figure because none is known.")
+			PageStatus(
+				text: L10n.tr("Usage is unavailable right now. We do not show a figure because none is known."))
 		}
 	}
 
@@ -70,7 +73,7 @@ struct BillingView: View {
 		// stay hidden.
 		return [
 			PageRowModel(
-				id: "plan", title: "Plan",
+				id: "plan", title: L10n.tr("Plan"),
 				subtitle: [usage.statusLabel, usage.resetsText].compactMap { $0 }.joined(separator: " · "),
 				accessory: .state(PageState(usage.planLabel, healthy ? .active : .muted)))
 		]
@@ -81,21 +84,25 @@ extension BillingView {
 	/// "Trial ends in 5 days" while on a trial; nil on any paid plan.
 	static func trialBanner(_ usage: BillingUsage) -> (title: String, detail: String)? {
 		guard usage.plan == "trial", usage.status == .active else { return nil }
-		let detail = "Choose a plan to keep your agents running."
+		let detail = L10n.tr("Choose a plan to keep your agents running.")
 		// No end date from the server is not the same as an ended trial: say only what is known.
-		guard let ms = usage.resetsInMs else { return ("You are on a trial", detail) }
-		guard ms > 0 else { return ("Your trial has ended", detail) }
+		guard let ms = usage.resetsInMs else { return (L10n.tr("You are on a trial"), detail) }
+		guard ms > 0 else { return (L10n.tr("Your trial has ended"), detail) }
 		let days = Int((Double(ms) / 86_400_000).rounded(.up))
-		return ("Trial ends in \(days) \(days == 1 ? "day" : "days")", detail)
+		let title =
+			days == 1
+			? L10n.tr("Trial ends in {{count}} day", ["count": "1"])
+			: L10n.tr("Trial ends in {{count}} days", ["count": String(days)])
+		return (title, detail)
 	}
 
 	/// The line under the meter: the 80% warning, else when the usage resets.
 	static func percentCaption(_ usage: BillingUsage, now: Date = Date()) -> String? {
 		if let percent = usage.percent, percent >= BillingUsage.warnPercent {
-			return "Work will wait at 100%. Choose a plan to keep going."
+			return L10n.tr("Work will wait at 100%. Choose a plan to keep going.")
 		}
-		if usage.plan == "trial" { return "One-time usage. It does not renew." }
-		return usage.periodEndLabel(now: now).map { "Resets \($0)" }
+		if usage.plan == "trial" { return L10n.tr("One-time usage. It does not renew.") }
+		return usage.periodEndLabel(now: now).map { L10n.tr("Resets {{when}}", ["when": $0]) }
 	}
 
 	/// The 100% screen: the banner sentence, the paused notice and the button label. Nil unless the

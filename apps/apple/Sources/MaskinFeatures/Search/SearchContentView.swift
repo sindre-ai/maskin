@@ -28,9 +28,9 @@ enum SearchCreate: CaseIterable {
 
 	var title: String {
 		switch self {
-		case .item: "New item"
-		case .flow: "New flow"
-		case .chat: "New chat"
+		case .item: L10n.tr("New item")
+		case .flow: L10n.tr("New flow")
+		case .chat: L10n.tr("New chat")
 		}
 	}
 
@@ -112,8 +112,9 @@ struct SearchContentBody: View {
 		case .failed(let message):
 			EmptyState(
 				symbol: store.isOffline ? "wifi.slash" : "exclamationmark.triangle",
-				title: "Search did not work",
-				message: store.isOffline ? message : "Your words and filters are kept. Check your connection and try again."
+				title: L10n.tr("Search did not work"),
+				message: store.isOffline
+					? message : L10n.tr("Your words and filters are kept. Check your connection and try again.")
 			) {
 				Button("Try again") { Task { await store.retry() } }
 					.buttonStyle(SecondaryActionButtonStyle())
@@ -159,7 +160,7 @@ struct SearchContentBody: View {
 	/// New item, New flow and New chat, carrying what was typed, under the results.
 	private var createSection: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			SearchHeader("Create").accessibilityAddTraits(.isHeader)
+			SearchHeader(L10n.tr("Create")).accessibilityAddTraits(.isHeader)
 			card {
 				ForEach(Array(createKinds.enumerated()), id: \.element) { index, create in
 					if index > 0 { Divider() }
@@ -181,7 +182,7 @@ struct SearchContentBody: View {
 	private func atMenu(_ menu: SearchAtMenu) -> some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s9) {
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-				SearchHeader("Search in").accessibilityAddTraits(.isHeader)
+				SearchHeader(L10n.tr("Search in")).accessibilityAddTraits(.isHeader)
 				card {
 					if let line = menu.typeEmptyLine { emptyMenuLine(line) }
 					ForEach(Array(menu.typeOptions.enumerated()), id: \.element.id) { index, option in
@@ -207,7 +208,7 @@ struct SearchContentBody: View {
 				}
 			}
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-				SearchHeader("Only chats with").accessibilityAddTraits(.isHeader)
+				SearchHeader(L10n.tr("Only chats with")).accessibilityAddTraits(.isHeader)
 				card {
 					if let line = menu.peopleEmptyLine { emptyMenuLine(line) }
 					ForEach(Array(menu.people.enumerated()), id: \.element.id) { index, person in
@@ -219,7 +220,7 @@ struct SearchContentBody: View {
 									seed: person.id)
 								Text(person.name).maskinText(.body).foregroundStyle(MaskinColor.ink).lineLimit(1)
 									.frame(maxWidth: .infinity, alignment: .leading)
-								Text(person.isAgent ? "Agent" : "Person").maskinText(.caption)
+								Text(person.isAgent ? L10n.tr("Agent") : L10n.tr("Person")).maskinText(.caption)
 									.foregroundStyle(MaskinColor.ink5)
 							}
 							.padding(.vertical, MaskinSpace.s3)
@@ -243,7 +244,7 @@ struct SearchContentBody: View {
 	@ViewBuilder private var needsYouSection: some View {
 		if !needsYou.isEmpty {
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-				SearchHeader("Needs you").accessibilityAddTraits(.isHeader)
+				SearchHeader(L10n.tr("Needs you")).accessibilityAddTraits(.isHeader)
 				card {
 					ForEach(Array(needsYou.enumerated()), id: \.element.id) { index, item in
 						if index > 0 { Divider() }
@@ -278,14 +279,14 @@ struct SearchContentBody: View {
 	@ViewBuilder private var recents: some View {
 		if store.recents.isEmpty && needsYou.isEmpty {
 			EmptyState(
-				symbol: "magnifyingglass", title: "Search everything",
-				message: "Chats, flows, agents, people, items, automations and files in this workspace.")
+				symbol: "magnifyingglass", title: L10n.tr("Search everything"),
+				message: L10n.tr("Chats, flows, agents, people, items, automations and files in this workspace."))
 		} else if store.recents.isEmpty {
 			EmptyView()
 		} else {
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 				HStack {
-					SearchHeader("Recent")
+					SearchHeader(L10n.tr("Recent"))
 					Spacer()
 					Button("Clear") { store.clearRecents() }
 						.maskinText(.caption)
@@ -321,10 +322,15 @@ struct SearchContentBody: View {
 
 	/// "11 results for “words”", "1 result for …" or "Searching…", as on the web.
 	private var countLine: String {
-		if store.phase == .searching { return "Searching\u{2026}" }
+		if store.phase == .searching { return L10n.tr("Searching\u{2026}") }
 		let count = store.visibleCount
-		let noun = count == 1 ? "result" : "results"
-		return typed.isEmpty ? "\(count) \(noun)" : "\(count) \(noun) for \u{201C}\(typed)\u{201D}"
+		let slots = ["count": String(count), "query": typed]
+		if typed.isEmpty {
+			return count == 1 ? L10n.tr("1 result") : L10n.tr("{{count}} results", slots)
+		}
+		return count == 1
+			? L10n.tr("1 result for \u{201C}{{query}}\u{201D}", slots)
+			: L10n.tr("{{count}} results for \u{201C}{{query}}\u{201D}", slots)
 	}
 
 	/// The groups in the web's order (Chats, Flows, Agents, People, Items, Automations, Files), each with
@@ -392,7 +398,10 @@ struct SearchContentBody: View {
 	/// Nothing in the chosen scope: offer to hand the question to Chief of Staff.
 	private var noMatch: some View {
 		VStack(spacing: MaskinSpace.s3) {
-			Text(typed.isEmpty ? "Nothing matches these filters" : "Nothing matches \u{201C}\(typed)\u{201D}")
+			Text(
+				typed.isEmpty
+					? L10n.tr("Nothing matches these filters")
+					: L10n.tr("Nothing matches \u{201C}{{query}}\u{201D}", ["query": typed]))
 				.maskinText(.title).foregroundStyle(MaskinColor.ink)
 			Text("Check the spelling, use fewer words or clear the filters. An agent can look further than the index does.")
 				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
@@ -452,7 +461,7 @@ struct SearchScopeChips: View {
 			if store.scopes == [.objects], types.count > 1 {
 				ScrollView(.horizontal, showsIndicators: false) {
 					HStack(spacing: MaskinSpace.s8) {
-						subChip(nil, label: "All types")
+						subChip(nil, label: L10n.tr("All types"))
 						ForEach(types, id: \.self) { type in subChip(type, label: type.replacingOccurrences(of: "_", with: " ").capitalized) }
 					}
 					.padding(.horizontal, MaskinSpace.s5)
@@ -490,7 +499,7 @@ struct SearchScopeChips: View {
 			.contentShape(Capsule())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(count > 0 ? "Filters, \(count) on" : "Filters")
+		.accessibilityLabel(count > 0 ? Text("Filters, \(count) on") : Text("Filters"))
 	}
 
 	private func chip(_ scope: SearchScope) -> some View {

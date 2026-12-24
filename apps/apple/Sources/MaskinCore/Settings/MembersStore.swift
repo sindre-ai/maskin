@@ -62,7 +62,7 @@ public final class MembersStore {
 			phase = .loaded
 		} catch {
 			guard mine == generation else { return }
-			let message = (error as? SettingsError)?.message ?? "Couldn't load members."
+			let message = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load members.")
 			if members.isEmpty { phase = .failed(message) } else { actionError = message }
 		}
 	}
@@ -93,7 +93,7 @@ public final class MembersStore {
 			return true
 		} catch {
 			members = previous
-			actionError = (error as? SettingsError)?.message ?? "Couldn't change the role."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't change the role.")
 			return false
 		}
 	}
@@ -112,7 +112,7 @@ public final class MembersStore {
 			return true
 		} catch {
 			members = previous
-			actionError = (error as? SettingsError)?.message ?? "Couldn't remove \(member.name)."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't remove {{name}}.", ["name": member.name])
 			return false
 		}
 	}
@@ -132,7 +132,7 @@ public final class MembersStore {
 		let id = actorId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 		guard canAdd, role != .owner, Self.isValidActorId(id), !isAdding else { return false }
 		if members.contains(where: { $0.actorId.lowercased() == id }) {
-			actionError = "That person is already in this workspace."
+			actionError = L10n.tr("That person is already in this workspace.")
 			return false
 		}
 		isAdding = true
@@ -144,7 +144,7 @@ public final class MembersStore {
 			await load()
 			return true
 		} catch {
-			actionError = (error as? SettingsError)?.message ?? "Couldn't add that person."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't add that person.")
 			return false
 		}
 	}

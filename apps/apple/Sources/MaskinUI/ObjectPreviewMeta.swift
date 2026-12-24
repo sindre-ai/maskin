@@ -30,7 +30,7 @@ public struct ObjectPreviewMetaView: View {
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 				ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
 					HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s5) {
-						Text(row.label)
+						Text(MaskinWording.tr(row.label))
 							.font(MaskinTypeface.sans(MaskinFontSize.t14))
 							.foregroundStyle(MaskinColor.ink5)
 							.frame(width: 72, alignment: .leading)
@@ -42,9 +42,9 @@ public struct ObjectPreviewMetaView: View {
 					.accessibilityElement(children: .combine)
 				}
 				if !missing.isEmpty {
-					note("Missing: \(missing.joined(separator: ", "))")
+					note(MaskinWording.tr("Missing: {{items}}", ["items": missing.joined(separator: ", ")]))
 				}
-				ForEach(warnings, id: \.self) { note($0) }
+				ForEach(warnings, id: \.self) { note(MaskinWording.tr($0)) }
 				Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 			}
 		}

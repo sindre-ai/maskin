@@ -20,8 +20,8 @@ struct FileVideoView: View {
 		Group {
 			if model.failed || data.isEmpty {
 				EmptyState(
-					symbol: "film", title: "Couldn't play this file",
-					message: "Use Share to open it in another app.")
+					symbol: "film", title: L10n.tr("Couldn't play this file"),
+					message: L10n.tr("Use Share to open it in another app."))
 			} else if let player = model.player {
 				VideoPlayer(player: player)
 					.aspectRatio(model.aspectRatio, contentMode: .fit)

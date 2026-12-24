@@ -50,20 +50,21 @@ public struct ConversationRowStatus: Equatable, Sendable {
 	}
 
 	/// The label for a working prefix.
-	public static func workingLabel(_ count: Int) -> String { count <= 1 ? "Working" : "\(count) working" }
+	public static func workingLabel(_ count: Int) -> String { count <= 1 ? L10n.tr("Working") : L10n.tr("{{count}} working", ["count": String(count)]) }
 
 	/// "Forge is working", "Forge and Ida are working", "3 working"; the plain label without names.
 	public var workingText: String {
 		guard case .working(let n) = prefix else { return "" }
 		switch workingNames.count {
-		case 1 where n == 1: return "\(workingNames[0]) is working"
-		case 2 where n == 2: return "\(workingNames[0]) and \(workingNames[1]) are working"
+		case 1 where n == 1: return L10n.tr("{{name}} is working", ["name": workingNames[0]])
+		case 2 where n == 2:
+			return L10n.tr("{{first}} and {{second}} are working", ["first": workingNames[0], "second": workingNames[1]])
 		default: return Self.workingLabel(n)
 		}
 	}
 
 	/// What the row says when the conversation has no message yet.
-	public static let noMessages = "No messages yet"
+	public static var noMessages: String { L10n.tr("No messages yet") }
 
 	/// - Parameters:
 	///   - draft: unsent text for this conversation, if any.
@@ -81,7 +82,7 @@ public struct ConversationRowStatus: Equatable, Sendable {
 		let mention = mentionsYou && conversation.isUnread
 		if typing { return ConversationRowStatus(prefix: .typing, preview: "", mentionsYou: mention) }
 		if let draft = draft?.trimmingCharacters(in: .whitespacesAndNewlines), !draft.isEmpty {
-			return ConversationRowStatus(preview: "Draft: \(draft)", isDraft: true, mentionsYou: mention)
+			return ConversationRowStatus(preview: L10n.tr("Draft: {{text}}", ["text": draft]), isDraft: true, mentionsYou: mention)
 		}
 		let pieces = conversation.snippet.map(ChatPreviewText.linePieces) ?? []
 		let text = pieces.map(\.text).joined()
@@ -92,7 +93,7 @@ public struct ConversationRowStatus: Equatable, Sendable {
 			prefix = .working(workingAgents)
 		} else if tick == .sent, !text.isEmpty {
 			// Your own last message reads "You: …" rather than a tick; sending and failed keep their mark.
-			lead = "You: "
+			lead = L10n.tr("You: ")
 		} else if let tick {
 			prefix = .tick(tick)
 		} else if !text.isEmpty, let authorLead = conversation.snippetAuthorLead(displayedTitle: displayedTitle ?? conversation.title, me: me)
@@ -122,16 +123,16 @@ public struct ConversationRowStatus: Equatable, Sendable {
 	public var accessibilityText: String {
 		var parts: [String] = []
 		switch prefix {
-		case .typing: parts.append("typing")
+		case .typing: parts.append(L10n.tr("typing"))
 		case .working: parts.append(workingText)
-		case .tick(.sending): parts.append("sending")
-		case .tick(.sent): parts.append("sent")
-		case .tick(.read): parts.append("read")
-		case .tick(.failed): parts.append("not sent")
+		case .tick(.sending): parts.append(L10n.tr("sending"))
+		case .tick(.sent): parts.append(L10n.tr("sent"))
+		case .tick(.read): parts.append(L10n.tr("read"))
+		case .tick(.failed): parts.append(L10n.tr("not sent"))
 		case nil: break
 		}
 		if !preview.isEmpty { parts.append(preview) }
-		if mentionsYou { parts.append("mentions you") }
+		if mentionsYou { parts.append(L10n.tr("mentions you")) }
 		return parts.joined(separator: ", ")
 	}
 }

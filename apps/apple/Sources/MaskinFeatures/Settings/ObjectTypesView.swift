@@ -14,6 +14,11 @@ struct ObjectTypesView: View {
 		self.extensions = extensions
 	}
 
+	private func propertyCountText(_ count: Int) -> String {
+		count == 1
+			? L10n.tr("1 property") : L10n.tr("{{count}} properties", ["count": String(count)])
+	}
+
 	var body: some View {
 		List {
 			ForEach(store.schema.types, id: \.self) { type in
@@ -22,7 +27,7 @@ struct ObjectTypesView: View {
 				} label: {
 					SettingsRow(
 						symbol: "square.stack.3d.up", title: store.schema.displayName(for: type),
-						detail: "\(store.properties(of: type).count) properties")
+						detail: propertyCountText(store.properties(of: type).count))
 				}
 			}
 			if let extensions, !extensions.extensions.isEmpty {
@@ -148,7 +153,8 @@ struct ObjectTypeDetailView: View {
 			PropertyEditorSheet(store: store, type: type, target: target)
 		}
 		.confirmationDialog(
-			pendingPropertyRemoval.map { "Remove \($0.name)?" } ?? "Remove property?",
+			pendingPropertyRemoval.map { L10n.tr("Remove {{name}}?", ["name": $0.name]) }
+				?? L10n.tr("Remove property?"),
 			isPresented: Binding(
 				get: { pendingPropertyRemoval != nil },
 				set: { if !$0 { pendingPropertyRemoval = nil } }),
@@ -174,7 +180,7 @@ struct ObjectTypeDetailView: View {
 		if property.kind == .enum, !property.values.isEmpty {
 			parts.append(property.values.joined(separator: ", "))
 		}
-		if property.isRequired { parts.append("Required") }
+		if property.isRequired { parts.append(L10n.tr("Required")) }
 		return parts.joined(separator: " · ")
 	}
 }
@@ -233,7 +239,7 @@ struct PropertyEditorSheet: View {
 				if let error = store.actionError { Section { FormError(error) } }
 			}
 			.settingsListStyle()
-			.navigationTitle(original == nil ? "New property" : "Edit property")
+			.navigationTitle(original == nil ? L10n.tr("New property") : L10n.tr("Edit property"))
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 			#endif

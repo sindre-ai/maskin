@@ -15,12 +15,12 @@ public enum ShellTab: String, CaseIterable, Hashable, Identifiable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .forYou: "For you"
-		case .chats: "Chats"
-		case .loops: "Flows"
-		case .objects: "Items"
-		case .search: "Search"
-		case .newChat: "New chat"
+		case .forYou: L10n.tr("For you")
+		case .chats: L10n.tr("Chats")
+		case .loops: L10n.tr("Flows")
+		case .objects: L10n.tr("Items")
+		case .search: L10n.tr("Search")
+		case .newChat: L10n.tr("New chat")
 		}
 	}
 

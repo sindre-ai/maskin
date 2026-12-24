@@ -44,7 +44,7 @@ struct ThreadDivider: View {
 
 	/// The NEW divider above the first unread message.
 	static func unread(count: Int) -> ThreadDivider {
-		ThreadDivider(label: "NEW", tint: MaskinColor.sigInk, ruleTint: MaskinColor.sigHi)
+		ThreadDivider(label: L10n.tr("NEW"), tint: MaskinColor.sigInk, ruleTint: MaskinColor.sigHi)
 	}
 }
 
@@ -105,7 +105,10 @@ struct MentionLine: View {
 		if !names.isEmpty {
 			HStack(spacing: MaskinSpace.s2) {
 				Image(systemName: "at").accessibilityHidden(true)
-				Text("\(isOwn ? "You mentioned" : "Mentioned") \(names.joined(separator: ", "))")
+				Text(
+					isOwn
+						? L10n.tr("You mentioned {{names}}", ["names": names.joined(separator: ", ")])
+						: L10n.tr("Mentioned {{names}}", ["names": names.joined(separator: ", ")]))
 					.lineLimit(2)
 			}
 			.maskinText(.caption)
@@ -235,7 +238,7 @@ struct MessageRow: View {
 		guard plainAgent, let runtime else { return actions }
 		var menu = actions
 		menu.onOpenAgent = { runtime.openAgent(message.actorID) }
-		menu.openAgentTitle = "Open \(message.actorName)"
+		menu.openAgentTitle = L10n.tr("Open {{name}}", ["name": message.actorName])
 		return menu
 	}
 
@@ -440,7 +443,7 @@ struct MessageRow: View {
 			if let info = base?(url) { return info }
 			let address = url.absoluteString
 			guard chips.contains(address) else { return nil }
-			return MarkdownLinkInfo(symbol: "globe", kindLabel: "Link", title: LinkCards.shortAddress(address), leavesApp: true)
+			return MarkdownLinkInfo(symbol: "globe", kindLabel: L10n.tr("Link"), title: LinkCards.shortAddress(address), leavesApp: true)
 		}
 	}
 
@@ -772,7 +775,7 @@ struct MessageRow: View {
 				}
 				if let feedback = messageOverride.feedback {
 					Label(
-						feedback == .good ? "Good answer" : "Not right",
+						feedback == .good ? L10n.tr("Good answer") : L10n.tr("Not right"),
 						systemImage: feedback == .good ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
 						.maskinText(.caption)
 						.foregroundStyle(MaskinColor.ink5)

@@ -19,19 +19,20 @@ struct ObjectTypeTab: Identifiable, Equatable {
 	static func tabs(for store: ObjectsStore) -> [ObjectTypeTab] {
 		var tabs = [
 			ObjectTypeTab(
-				scope: .needsYou, label: "Needs you",
+				scope: .needsYou, label: L10n.tr("Needs you"),
 				count: store.needsYouCount > 0 ? "\(store.needsYouCount)" : nil, isSignal: true),
-			ObjectTypeTab(scope: .all, label: "All", count: nil),
+			ObjectTypeTab(scope: .all, label: L10n.tr("All"), count: nil),
 		]
 		// Starred objects get their own tab once there are any, so they are one tap away.
 		if store.favouritesCount > 0 || store.scope == .favourites {
-			tabs.append(ObjectTypeTab(scope: .favourites, label: "Favourites", count: "\(store.favouritesCount)"))
+			tabs.append(ObjectTypeTab(
+					scope: .favourites, label: L10n.tr("Favourites"), count: "\(store.favouritesCount)"))
 		}
 		tabs += store.typeSummaries.filter { $0.count > 0 || store.typeFilter == $0.id }.map {
 			ObjectTypeTab(scope: .type($0.id), label: $0.label, count: $0.count > 0 ? $0.countLabel : nil)
 		}
 		// Files are not objects, so the tab carries no count.
-		tabs.append(ObjectTypeTab(scope: .files, label: "Files", count: nil))
+		tabs.append(ObjectTypeTab(scope: .files, label: L10n.tr("Files"), count: nil))
 		return tabs
 	}
 }

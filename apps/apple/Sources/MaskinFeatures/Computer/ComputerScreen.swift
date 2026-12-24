@@ -79,19 +79,21 @@ struct ComputerScreen: View {
 	@ViewBuilder private var overlay: some View {
 		switch model.phase {
 		case .starting:
-			EmptyState(title: "This can take a moment", message: "The first start can take up to a minute.") {
+			EmptyState(
+				title: L10n.tr("This can take a moment"), message: L10n.tr("The first start can take up to a minute.")
+			) {
 				ProgressView()
 			}
 		case .connecting:
-			EmptyState(title: "Almost there") { ProgressView() }
+			EmptyState(title: L10n.tr("Almost there")) { ProgressView() }
 		case .live:
 			EmptyView()
 		case .idle:
-			EmptyState(symbol: "moon.zzz", title: "The computer is idle") {
+			EmptyState(symbol: "moon.zzz", title: L10n.tr("The computer is idle")) {
 				Button("Wake up") { model.connect() }.buttonStyle(.secondaryAction)
 			}
 		case .failed(let message):
-			EmptyState(symbol: "exclamationmark.triangle", title: "Couldn't open the desktop", message: message) {
+			EmptyState(symbol: "exclamationmark.triangle", title: L10n.tr("Couldn't open the desktop"), message: message) {
 				Button("Reconnect") { model.connect() }.buttonStyle(.secondaryAction)
 			}
 		}
@@ -110,11 +112,11 @@ struct ComputerScreen: View {
 
 	private var statusText: String {
 		switch model.phase {
-		case .starting: "Starting this computer…"
-		case .connecting: "Connecting…"
-		case .live: model.controlling ? "You're in control" : "Watching"
-		case .idle: "The computer is idle"
-		case .failed: "Not connected"
+		case .starting: L10n.tr("Starting this computer…")
+		case .connecting: L10n.tr("Connecting…")
+		case .live: model.controlling ? L10n.tr("You're in control") : L10n.tr("Watching")
+		case .idle: L10n.tr("The computer is idle")
+		case .failed: L10n.tr("Not connected")
 		}
 	}
 
@@ -122,7 +124,7 @@ struct ComputerScreen: View {
 		VStack(spacing: MaskinSpace.s4) {
 			if model.phase == .live {
 				HStack(spacing: MaskinSpace.s4) {
-					Button(model.controlling ? "Stop controlling" : "Take over") {
+					Button(model.controlling ? L10n.tr("Stop controlling") : L10n.tr("Take over")) {
 						model.setControlling(!model.controlling)
 					}
 					.buttonStyle(.secondaryAction)

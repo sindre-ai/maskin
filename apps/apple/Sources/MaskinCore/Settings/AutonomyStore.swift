@@ -9,17 +9,17 @@ public enum AutonomyLevel: String, CaseIterable, Sendable, Codable, Identifiable
 
 	public var title: String {
 		switch self {
-		case .askFirst: "Ask me first"
-		case .routineOnly: "Routine only"
-		case .askOnlyWhenStuck: "Ask only when stuck"
+		case .askFirst: L10n.tr("Ask me first")
+		case .routineOnly: L10n.tr("Routine only")
+		case .askOnlyWhenStuck: L10n.tr("Ask only when stuck")
 		}
 	}
 
 	public var summary: String {
 		switch self {
-		case .askFirst: "Everything outbound or irreversible waits for you"
-		case .routineOnly: "Does recurring, undoable work. Asks for the rest"
-		case .askOnlyWhenStuck: "Asks only when blocked or spending money"
+		case .askFirst: L10n.tr("Everything outbound or irreversible waits for you")
+		case .routineOnly: L10n.tr("Does recurring, undoable work. Asks for the rest")
+		case .askOnlyWhenStuck: L10n.tr("Asks only when blocked or spending money")
 		}
 	}
 
@@ -34,8 +34,12 @@ public enum AutonomyLevel: String, CaseIterable, Sendable, Codable, Identifiable
 
 	/// Changing level says what changes: "From now on, X is decided without you."
 	public var changeLine: String {
-		guard let text = decidedWithoutYou else { return "From now on, nothing is decided without you." }
-		return "From now on, \(text) is decided without you."
+		switch self {
+		case .askFirst: return L10n.tr("From now on, nothing is decided without you.")
+		case .routineOnly: return L10n.tr("From now on, recurring, undoable work is decided without you.")
+		case .askOnlyWhenStuck:
+			return L10n.tr("From now on, everything except blocked steps and spending is decided without you.")
+		}
 	}
 }
 
@@ -47,9 +51,9 @@ public enum AutonomyAlwaysAsk: String, CaseIterable, Sendable, Identifiable {
 
 	public var title: String {
 		switch self {
-		case .outsideWorkspace: "Sending to people outside the workspace"
-		case .spendingOver50: "Spending over $50"
-		case .deleting: "Deleting anything"
+		case .outsideWorkspace: L10n.tr("Sending to people outside the workspace")
+		case .spendingOver50: L10n.tr("Spending over $50")
+		case .deleting: L10n.tr("Deleting anything")
 		}
 	}
 }

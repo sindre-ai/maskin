@@ -18,10 +18,12 @@ struct WorkspacesPage: View {
 	}
 
 	var body: some View {
-		WorkspacePage(title: "Workspaces") {
-			PageGroupLabel(text: "Your workspaces")
+		WorkspacePage(title: L10n.tr("Workspaces")) {
+			PageGroupLabel(text: L10n.tr("Your workspaces"))
 			if workspaces.workspaces.isEmpty {
-				PageStatus(text: workspaces.phase == .loading ? "Loading workspaces" : "No workspaces yet.")
+				PageStatus(
+					text: workspaces.phase == .loading
+						? L10n.tr("Loading workspaces") : L10n.tr("No workspaces yet."))
 			} else {
 				PageCard(rows: Self.rows(workspaces.workspaces, selectedID: workspaces.selectedID) { id in
 					workspaces.select(id)
@@ -40,14 +42,17 @@ struct WorkspacesPage: View {
 			PageRowModel(
 				id: ws.id, title: ws.name, subtitle: subtitle(ws),
 				avatar: (ws.name, false),
-				accessory: ws.id == selectedID ? .state(PageState("Current", .active)) : .none,
+				accessory: ws.id == selectedID ? .state(PageState(L10n.tr("Current"), .active)) : .none,
 				action: ws.id == selectedID ? nil : { select(ws.id) })
 		}
 	}
 
 	static func subtitle(_ ws: WorkspaceSummary) -> String {
 		let role = MemberRole(serverValue: ws.role).label
-		return "\(role) \u{00B7} \(ws.memberCount) \(ws.memberCount == 1 ? "person" : "people")"
+		let slots = ["role": role, "count": String(ws.memberCount)]
+		return ws.memberCount == 1
+			? L10n.tr("{{role}} \u{00B7} {{count}} person", slots)
+			: L10n.tr("{{role}} \u{00B7} {{count}} people", slots)
 	}
 
 	private var createSheet: some View {

@@ -83,7 +83,7 @@ final class Dictation {
 		guard await requestPermissions() else { return }
 		if backend, await startBackend() { return }
 		guard let recognizer = Self.makeRecognizer() else {
-			state = .unavailable("Dictation isn't available for this language right now.")
+			state = .unavailable(L10n.tr("Dictation isn't available for this language right now."))
 			return
 		}
 		// The speaker and the microphone never run together.
@@ -96,7 +96,7 @@ final class Dictation {
 			stop()
 			state = .unavailable(
 				(error as? DictationError)?.message
-					?? "Couldn't start the microphone (\(error.localizedDescription)).")
+					?? L10n.tr("Couldn't start the microphone ({{reason}}).", ["reason": error.localizedDescription]))
 		}
 	}
 
@@ -117,7 +117,7 @@ final class Dictation {
 			onPreview: { [weak self] text in self?.previewText = text },
 			onFailure: { [weak self] reason in self?.backendFailed(reason) },
 			onInterrupted: { [weak self] in
-				self?.fail("Dictation was interrupted. Tap the microphone to continue.")
+				self?.fail(L10n.tr("Dictation was interrupted. Tap the microphone to continue."))
 			},
 			onLimit: { [weak self] in self?.backendLimitReached() },
 			onAnswer: { [weak self] empty in
@@ -180,13 +180,13 @@ final class Dictation {
 		accumulator = DictationAccumulator()
 		restartPolicy = DictationRestartPolicy()
 		guard let recognizer = Self.makeRecognizer() else {
-			fail("Dictation isn't available for this language right now.")
+			fail(L10n.tr("Dictation isn't available for this language right now."))
 			return
 		}
 		do {
 			try launch(recognizer)
 		} catch {
-			fail("Dictation stopped: \(error.localizedDescription)")
+			fail(L10n.tr("Dictation stopped: {{reason}}", ["reason": error.localizedDescription]))
 		}
 	}
 
@@ -280,7 +280,7 @@ final class Dictation {
 				for await _ in NotificationCenter.default.notifications(
 					named: AVAudioSession.interruptionNotification
 				).map({ _ in () }) {
-					self?.fail("Dictation was interrupted. Tap the microphone to continue.")
+					self?.fail(L10n.tr("Dictation was interrupted. Tap the microphone to continue."))
 				}
 			},
 		]
@@ -291,7 +291,7 @@ final class Dictation {
 		let decision = restartPolicy.taskEnded(
 			ranFor: Date().timeIntervalSince(taskStartedAt), heardText: heardText, fatal: false)
 		guard decision == .restart, let recognizer = Self.makeRecognizer() else {
-			fail("Dictation stopped: the microphone keeps changing. Tap the microphone to try again.")
+			fail(L10n.tr("Dictation stopped: the microphone keeps changing. Tap the microphone to try again."))
 			return
 		}
 		accumulator.roll()
@@ -299,7 +299,7 @@ final class Dictation {
 		do {
 			try launch(recognizer)
 		} catch {
-			fail("Dictation stopped: \(error.localizedDescription)")
+			fail(L10n.tr("Dictation stopped: {{reason}}", ["reason": error.localizedDescription]))
 		}
 	}
 
@@ -337,12 +337,12 @@ final class Dictation {
 					try launch(recognizer)
 					return
 				} catch {
-					fail("Dictation stopped: \(error.localizedDescription)")
+					fail(L10n.tr("Dictation stopped: {{reason}}", ["reason": error.localizedDescription]))
 					return
 				}
 			}
 			if decision == .stop, message == nil {
-				fail("Dictation stopped: the speech recogniser isn't responding. Tap the microphone to try again.")
+				fail(L10n.tr("Dictation stopped: the speech recogniser isn't responding. Tap the microphone to try again."))
 				return
 			}
 		}
@@ -368,7 +368,7 @@ final class Dictation {
 
 	private enum DictationError: Error {
 		case noInput
-		var message: String { "No microphone input is available right now." }
+		var message: String { L10n.tr("No microphone input is available right now.") }
 	}
 
 	/// What to tell the user for a recogniser error; nil for the ones that aren't failures
@@ -377,7 +377,7 @@ final class Dictation {
 		let ns = error as NSError
 		if ns.domain == "kAFAssistantErrorDomain", [216, 301, 1110].contains(ns.code) { return nil }
 		if ns.domain == "kLSRErrorDomain", ns.code == 301 { return nil }
-		return "Dictation stopped: \(ns.localizedDescription)"
+		return L10n.tr("Dictation stopped: {{reason}}", ["reason": ns.localizedDescription])
 	}
 
 	/// TCC calls the completion on a background queue. Written here, in a nonisolated context, the
@@ -468,12 +468,12 @@ final class Dictation {
 	private func requestPermissions() async -> Bool {
 		let speech = await Self.speechAuthorization()
 		guard speech == .authorized else {
-			state = .unavailable("Allow Speech Recognition in Settings to dictate.")
+			state = .unavailable(L10n.tr("Allow Speech Recognition in Settings to dictate."))
 			return false
 		}
 		let mic = await AVAudioApplication.requestRecordPermission()
 		guard mic else {
-			state = .unavailable("Allow Microphone access in Settings to dictate.")
+			state = .unavailable(L10n.tr("Allow Microphone access in Settings to dictate."))
 			return false
 		}
 		return true

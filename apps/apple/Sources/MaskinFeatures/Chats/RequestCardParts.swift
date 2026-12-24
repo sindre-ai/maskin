@@ -28,7 +28,7 @@ struct RequestCardButton: View {
 			MaskinHaptics.play(.light)
 			action()
 		} label: {
-			Text(title)
+			Text(LocalizedStringKey(title))
 				.maskinText(.subhead).fontWeight(.semibold)
 				.foregroundStyle(primary ? MaskinSurface.onInverse : MaskinColor.ink)
 				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
@@ -103,7 +103,7 @@ struct RequestCardRow<Trailing: View>: View {
 
 	var body: some View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s5) {
-			Text(label).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+			Text(LocalizedStringKey(label)).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 			Text(value)
 				.maskinText(monospaced ? .caption : .subhead)
 				.monospaced(monospaced)

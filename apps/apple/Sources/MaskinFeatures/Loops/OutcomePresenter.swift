@@ -61,7 +61,7 @@ struct OutcomePresenter: View {
 		case .failed(let message):
 			EmptyState(
 				symbol: store.isOffline ? "wifi.slash" : "exclamationmark.triangle",
-				title: "Couldn't open this", message: message
+				title: L10n.tr("Couldn't open this"), message: message
 			) {
 				Button("Try again") { Task { await store.load() } }.buttonStyle(.secondaryAction)
 			}
@@ -98,7 +98,7 @@ struct OutcomePresenter: View {
 	}
 
 	private func changeIt() {
-		let text = "Change \"\(output.name)\" (from \"\(sourceName)\"): "
+		let text = L10n.tr("Change \"{{name}}\" (from \"{{source}}\"): ", ["name": output.name, "source": sourceName])
 		dismiss()
 		runtime?.buildInChat(text)
 	}

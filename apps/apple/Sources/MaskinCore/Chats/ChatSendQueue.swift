@@ -149,9 +149,9 @@ public final class ChatSendQueue {
 	public var queuedCount: Int { outbox.entries.filter { $0.kind == Self.sendKind }.count }
 
 	private func state(of entry: OutboxEntry) -> PendingChatSend.State {
-		if outbox.isAuthBlocked { return .waiting("Sign in again to send") }
-		if !outbox.isOnline { return .waiting("Waiting for a connection") }
-		if entry.attempts > 0 { return .waiting("Will retry shortly") }
+		if outbox.isAuthBlocked { return .waiting(L10n.tr("Sign in again to send")) }
+		if !outbox.isOnline { return .waiting(L10n.tr("Waiting for a connection")) }
+		if entry.attempts > 0 { return .waiting(L10n.tr("Will retry shortly")) }
 		return .sending
 	}
 

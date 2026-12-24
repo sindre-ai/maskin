@@ -23,7 +23,7 @@ struct PermissionsPage: View {
 	@Environment(\.scenePhase) private var scenePhase
 
 	var body: some View {
-		WorkspacePage(title: "Permissions") {
+		WorkspacePage(title: L10n.tr("Permissions")) {
 			PageCard(rows: rows)
 			PageFootnote(text: PermissionsRules.pasteFootnote)
 			if PermissionsRules.showsDeniedFootnote(statuses) {

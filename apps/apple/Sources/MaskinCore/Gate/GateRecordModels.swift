@@ -212,7 +212,7 @@ extension GateReplayResult: Decodable {
 		default:
 			self = .inputsNotRecorded(
 				message: try c.decodeIfPresent(String.self, forKey: .message)
-					?? "Inputs not recorded.")
+					?? L10n.tr("Inputs not recorded."))
 		}
 	}
 }

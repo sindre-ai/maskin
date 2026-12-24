@@ -72,11 +72,12 @@ public enum MaskinStatus {
 	/// Human label: "in_progress" → "in progress", with the product's special cases.
 	public static func label(for status: String) -> String {
 		switch status {
-		case "todo": "To do"
-		case "in_progress": "In progress"
-		case "in_review": "In review"
-		case "waiting_for_input": "Needs you"
-		default: status.replacingOccurrences(of: "_", with: " ")
+		case "todo": MaskinWording.tr("To do")
+		case "in_progress": MaskinWording.tr("In progress")
+		case "in_review": MaskinWording.tr("In review")
+		case "waiting_for_input": MaskinWording.tr("Needs you")
+		// Known status words are in the catalog in lower case; anything else comes back as it is.
+		default: MaskinWording.tr(status.replacingOccurrences(of: "_", with: " "))
 		}
 	}
 
@@ -149,15 +150,15 @@ public enum MaskinObjectType {
 	/// name, or the raw key, with a plain "s".
 	public static func pluralLabel(for type: String, displayName: String? = nil) -> String {
 		switch canonical(type) {
-		case "bet": return "Bets"
-		case "insight": return "Insights"
-		case "task": return "Tasks"
-		case "knowledge": return "Knowledge"
-		case "doc", "document", "file": return "Docs"
-		case "person": return "People"
-		case "company": return "Companies"
-		case "article": return "Articles"
-		case "meeting": return "Meetings"
+		case "bet": return MaskinWording.tr("Bets")
+		case "insight": return MaskinWording.tr("Insights")
+		case "task": return MaskinWording.tr("Tasks")
+		case "knowledge": return MaskinWording.tr("Knowledge")
+		case "doc", "document", "file": return MaskinWording.tr("Docs")
+		case "person": return MaskinWording.tr("People")
+		case "company": return MaskinWording.tr("Companies")
+		case "article": return MaskinWording.tr("Articles")
+		case "meeting": return MaskinWording.tr("Meetings")
 		default:
 			let base = displayName ?? type.replacingOccurrences(of: "_", with: " ").capitalized
 			return base.hasSuffix("s") ? base : base + "s"

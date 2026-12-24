@@ -1,3 +1,4 @@
+import MaskinCore
 import MaskinDesign
 import MaskinUI
 import SwiftUI
@@ -60,7 +61,7 @@ struct CutToggle: View {
 			if reduceMotion { action() } else { withAnimation(MaskinMotion.standard) { action() } }
 		} label: {
 			HStack(spacing: MaskinSpace.s3) {
-				Text(expanded ? "Show less" : "Show all")
+				Text(expanded ? L10n.tr("Show less") : L10n.tr("Show all"))
 				Image(systemName: "chevron.down").maskinSymbol(MaskinFontSize.t12, weight: .semibold)
 					.rotationEffect(.degrees(expanded ? 180 : 0))
 			}
@@ -69,6 +70,6 @@ struct CutToggle: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityValue(expanded ? "Expanded" : "Collapsed")
+		.accessibilityValue(expanded ? L10n.tr("Expanded") : L10n.tr("Collapsed"))
 	}
 }

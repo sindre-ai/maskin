@@ -58,13 +58,13 @@ public struct SettingsHTTP: Sendable {
 			let (data, response) = try await session.data(for: request)
 			return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
 		} catch {
-			throw SettingsError("Couldn't reach Maskin. Check your connection and try again.")
+			throw SettingsError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
 	}
 
 	public static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
 		do { return try JSONDecoder().decode(type, from: data) } catch {
-			throw SettingsError("Maskin sent a reply this version can't read. Update the app and try again.")
+			throw SettingsError(L10n.tr("Maskin sent a reply this version can't read. Update the app and try again."))
 		}
 	}
 
@@ -82,10 +82,10 @@ public struct SettingsHTTP: Sendable {
 	/// Shared wording for statuses that mean the same thing everywhere.
 	public static func error(status: Int, data: Data, fallback: String) -> SettingsError {
 		switch status {
-		case 401: SettingsError("Your session has ended. Log in again.")
-		case 429: SettingsError("Too many attempts. Wait a minute and try again.")
+		case 401: SettingsError(L10n.tr("Your session has ended. Log in again."))
+		case 429: SettingsError(L10n.tr("Too many attempts. Wait a minute and try again."))
 		case 400, 403, 409:
-			SettingsError(serverMessage(data) ?? (status == 403 ? "You can't do that here." : fallback))
+			SettingsError(serverMessage(data) ?? (status == 403 ? L10n.tr("You can't do that here.") : fallback))
 		default: SettingsError(fallback)
 		}
 	}

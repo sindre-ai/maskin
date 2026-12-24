@@ -78,7 +78,7 @@ struct ObjectMenuItems: View {
 				MaskinHaptics.play(.success)
 				Task {
 					if let undo = await store.approve(object.id) {
-						offerUndo(undo, "Moved to \(MaskinStatus.label(for: target)). Undo.")
+						offerUndo(undo, L10n.tr("Moved to {{status}}. Undo.", ["status": MaskinStatus.label(for: target)]))
 					}
 				}
 			} label: {
@@ -92,7 +92,9 @@ struct ObjectMenuItems: View {
 					Task {
 						let moved = await store.setStatusRecording([object.id], to: status)
 						if !moved.undo.isEmpty {
-							offerUndo(moved.undo, "Moved to \(MaskinStatus.label(for: status)). Undo.")
+							offerUndo(
+								moved.undo,
+								L10n.tr("Moved to {{status}}. Undo.", ["status": MaskinStatus.label(for: status)]))
 						}
 					}
 				} label: {
@@ -115,7 +117,7 @@ struct ObjectMenuItems: View {
 		if plan.showsDone {
 			Button {
 				Task {
-					if let undo = await store.markDone(object.id) { offerUndo(undo, "Marked done. Undo.") }
+					if let undo = await store.markDone(object.id) { offerUndo(undo, L10n.tr("Marked done. Undo.")) }
 				}
 			} label: {
 				Label("Done", systemImage: "checkmark.circle")
@@ -124,7 +126,7 @@ struct ObjectMenuItems: View {
 		if plan.showsArchive {
 			Button {
 				Task {
-					if let undo = await store.archive(object.id) { offerUndo(undo, "Archived. Undo.") }
+					if let undo = await store.archive(object.id) { offerUndo(undo, L10n.tr("Archived. Undo.")) }
 				}
 			} label: {
 				Label("Archive", systemImage: "archivebox")

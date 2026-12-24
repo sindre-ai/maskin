@@ -204,7 +204,7 @@ final class LiveListener {
 		self.onText = onText
 		if let problem = await requestPermissions() { return problem }
 		guard let recognizer = Self.makeRecognizer() else {
-			return "Speech recognition isn't available for this language right now."
+			return L10n.tr("Speech recognition isn't available for this language right now.")
 		}
 		self.recognizer = recognizer
 		teardown()
@@ -215,7 +215,7 @@ final class LiveListener {
 			try? input.setVoiceProcessingEnabled(true)
 			let format = input.outputFormat(forBus: 0)
 			guard format.sampleRate > 0, format.channelCount > 0 else {
-				return "No microphone input is available right now."
+				return L10n.tr("No microphone input is available right now.")
 			}
 			input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.makeTap(feed))
 			engine.prepare()
@@ -227,7 +227,7 @@ final class LiveListener {
 			return nil
 		} catch {
 			teardown()
-			return "Couldn't start the microphone (\(error.localizedDescription))."
+			return L10n.tr("Couldn't start the microphone ({{reason}}).", ["reason": error.localizedDescription])
 		}
 	}
 
@@ -297,7 +297,7 @@ final class LiveListener {
 		} else {
 			quickFailures += 1
 			if quickFailures >= 3 {
-				lastProblem = "Speech recognition keeps stopping."
+				lastProblem = L10n.tr("Speech recognition keeps stopping.")
 				teardown()
 				return
 			}
@@ -333,7 +333,7 @@ final class LiveListener {
 		let ns = error as NSError
 		if ns.domain == "kAFAssistantErrorDomain", [216, 301, 1110].contains(ns.code) { return nil }
 		if ns.domain == "kLSRErrorDomain", ns.code == 301 { return nil }
-		return "Speech recognition stopped: \(ns.localizedDescription)"
+		return L10n.tr("Speech recognition stopped: {{reason}}", ["reason": ns.localizedDescription])
 	}
 
 	nonisolated private static func speechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
@@ -344,10 +344,10 @@ final class LiveListener {
 
 	private func requestPermissions() async -> String? {
 		guard await Self.speechAuthorization() == .authorized else {
-			return "Allow Speech Recognition in Settings to talk live."
+			return L10n.tr("Allow Speech Recognition in Settings to talk live.")
 		}
 		guard await AVAudioApplication.requestRecordPermission() else {
-			return "Allow Microphone access in Settings to talk live."
+			return L10n.tr("Allow Microphone access in Settings to talk live.")
 		}
 		return nil
 	}

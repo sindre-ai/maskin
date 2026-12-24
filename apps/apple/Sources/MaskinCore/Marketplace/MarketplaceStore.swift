@@ -73,7 +73,7 @@ public final class MarketplaceStore {
 		public var loops: [MarketplaceLoop]
 	}
 
-	public static let otherGroup = "Other"
+	public static var otherGroup: String { L10n.tr("Other") }
 
 	/// Installed flows for the Installed section, A to Z by name, narrowed by the search text.
 	public func installedEntries(query: String) -> [InstalledEntry] {
@@ -143,7 +143,7 @@ public final class MarketplaceStore {
 			if let fresh = try? await api.installs() { installs = fresh }
 			return row.objectID
 		} catch {
-			notice = "Couldn't install this flow. \(AutomationError.message(error))"
+			notice = L10n.tr("Couldn't install this flow. {{reason}}", ["reason": AutomationError.message(error)])
 			return nil
 		}
 	}
@@ -160,7 +160,7 @@ public final class MarketplaceStore {
 			if let i = installs.firstIndex(where: { $0.id == installID }) { installs[i].isForked = true }
 			if let fresh = try? await api.installs() { installs = fresh }
 		} catch {
-			notice = "Couldn't fork this flow. \(AutomationError.message(error))"
+			notice = L10n.tr("Couldn't fork this flow. {{reason}}", ["reason": AutomationError.message(error)])
 		}
 	}
 
@@ -183,7 +183,7 @@ public final class MarketplaceStore {
 			onLoopsChanged?()
 		} catch {
 			if !installs.contains(where: { $0.id == installID }) { installs.insert(removed, at: min(index, installs.count)) }
-			notice = "Couldn't remove this flow. \(AutomationError.message(error))"
+			notice = L10n.tr("Couldn't remove this flow. {{reason}}", ["reason": AutomationError.message(error)])
 		}
 	}
 }

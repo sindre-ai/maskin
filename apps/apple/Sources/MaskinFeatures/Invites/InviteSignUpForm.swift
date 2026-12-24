@@ -25,7 +25,7 @@ struct InviteSignUpForm: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s9) {
 			AuthField(
-				label: "Email", help: "The invitation is tied to this address.", isFocused: false
+				label: "Email", help: L10n.tr("The invitation is tied to this address."), isFocused: false
 			) {
 				Text(preview.inviteEmail)
 					.frame(maxWidth: .infinity, alignment: .leading)
@@ -46,7 +46,9 @@ struct InviteSignUpForm: View {
 			}
 
 			AuthField(
-				label: "Password", help: "At least \(SignUpForm.minPasswordLength) characters.",
+				label: "Password",
+				help: L10n.tr(
+					"At least {{count}} characters.", ["count": String(SignUpForm.minPasswordLength)]),
 				isFocused: focus == .password
 			) {
 				passwordInput
@@ -61,7 +63,7 @@ struct InviteSignUpForm: View {
 						.contentShape(Rectangle())
 				}
 				.buttonStyle(.maskinPressed)
-				.accessibilityLabel(showPassword ? "Hide password" : "Show password")
+				.accessibilityLabel(showPassword ? L10n.tr("Hide password") : L10n.tr("Show password"))
 			}
 
 			Button(action: submit) {
@@ -72,7 +74,8 @@ struct InviteSignUpForm: View {
 			}
 			.buttonStyle(PrimaryActionButtonStyle())
 			.disabled(!canSubmit)
-			.accessibilityLabel(isBusy ? "Create account and join, working" : "Create account and join")
+			.accessibilityLabel(
+				isBusy ? L10n.tr("Create account and join, working") : L10n.tr("Create account and join"))
 		}
 	}
 

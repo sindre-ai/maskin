@@ -174,9 +174,9 @@ public final class IntegrationsStore {
 	public func displayName(for integration: ConnectedIntegration) -> String {
 		if integration.provider == Self.toolServerProvider {
 			let name = integration.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
-			return (name?.isEmpty == false) ? name! : "Tool server"
+			return (name?.isEmpty == false) ? name! : L10n.tr("Tool server")
 		}
-		return provider(for: integration.provider)?.displayName ?? "Integration"
+		return provider(for: integration.provider)?.displayName ?? L10n.tr("Integration")
 	}
 
 	public func accountLabel(for integration: ConnectedIntegration) -> String? {
@@ -200,7 +200,7 @@ public final class IntegrationsStore {
 			phase = .loaded
 		} catch {
 			guard mine == generation else { return }
-			let message = (error as? SettingsError)?.message ?? "Couldn't load integrations."
+			let message = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load integrations.")
 			if phase == .loaded { actionError = message } else { phase = .failed(message) }
 		}
 	}
@@ -221,7 +221,7 @@ public final class IntegrationsStore {
 			connected = previous
 			actionError =
 				(error as? SettingsError)?.message
-				?? "Couldn't disconnect \(displayName(for: integration))."
+				?? L10n.tr("Couldn't disconnect {{name}}.", ["name": displayName(for: integration)])
 			return false
 		}
 	}
@@ -232,7 +232,7 @@ public final class IntegrationsStore {
 	// MARK: Native connect
 
 	public func connectName(_ providerID: String) -> String {
-		provider(for: providerID)?.displayName ?? Self.fallbackNames[providerID] ?? "The integration"
+		provider(for: providerID)?.displayName ?? Self.fallbackNames[providerID] ?? L10n.tr("The integration")
 	}
 
 	/// Whether the vendor wants the workspace's own sign-in app for this provider (Salesforce).

@@ -63,7 +63,9 @@ private struct WhyListContent: View {
 			case .loaded:
 				if store.items.isEmpty {
 					Section {
-						Text(store.nobodyWatching ? "Nothing ran with nobody watching" : "No decisions recorded yet")
+						Text(
+							store.nobodyWatching
+								? L10n.tr("Nothing ran with nobody watching") : L10n.tr("No decisions recorded yet"))
 							.foregroundStyle(MaskinColor.ink4)
 					}
 				} else {
@@ -100,7 +102,7 @@ private struct WhyListRow: View {
 
 	private var detail: String {
 		var parts = [agent, WhyWording.initiator(item.initiator)]
-		if item.rehearsed { parts.append("Rehearsed") }
+		if item.rehearsed { parts.append(L10n.tr("Rehearsed")) }
 		parts.append(WhyWording.time(item.at))
 		return parts.joined(separator: " · ")
 	}

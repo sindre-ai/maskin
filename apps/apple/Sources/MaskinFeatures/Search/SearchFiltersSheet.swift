@@ -47,11 +47,11 @@ struct SearchFiltersSheet: View {
 
 	/// Groups with counts. Several can be on; "All types" clears them.
 	private var typeSection: some View {
-		section("Type") {
+		section(L10n.tr("Type")) {
 			ForEach(SearchScope.chips) { scope in
 				let selected = scope == .all ? store.scopes.isEmpty : store.scopes.contains(scope)
 				option(
-					scope == .all ? "All types" : scope.title,
+					scope == .all ? L10n.tr("All types") : scope.title,
 					count: scope == .all || store.phase != .results ? nil : store.count(in: scope), selected: selected
 				) { store.toggle(scope) }
 			}
@@ -59,8 +59,8 @@ struct SearchFiltersSheet: View {
 	}
 
 	private var statusSection: some View {
-		section("Status") {
-			option("Any status", count: nil, selected: store.filters.statuses.isEmpty) {
+		section(L10n.tr("Status")) {
+			option(L10n.tr("Any status"), count: nil, selected: store.filters.statuses.isEmpty) {
 				store.filters.statuses = []
 			}
 			ForEach(SearchStatus.allCases) { status in
@@ -78,7 +78,7 @@ struct SearchFiltersSheet: View {
 	}
 
 	private var updatedSection: some View {
-		section("Updated") {
+		section(L10n.tr("Updated")) {
 			ForEach(SearchUpdated.allCases) { updated in
 				option(updated.title, count: nil, selected: store.filters.updated == updated) {
 					store.filters.updated = updated
@@ -88,7 +88,7 @@ struct SearchFiltersSheet: View {
 	}
 
 	private var sortSection: some View {
-		section("Sort") {
+		section(L10n.tr("Sort")) {
 			ForEach(SearchSort.allCases) { sort in
 				option(sort.title, count: nil, selected: store.filters.sort == sort) {
 					store.filters.sort = sort
@@ -99,17 +99,22 @@ struct SearchFiltersSheet: View {
 
 	/// "Show 11 results": closes the sheet on what is listed now.
 	private var showButton: some View {
-		let count = store.visibleCount
-		return Button {
+		Button {
 			dismiss()
 		} label: {
-			Text(store.phase == .searching ? "Searching\u{2026}" : "Show \(count) \(count == 1 ? "result" : "results")")
+			Text(showTitle)
 				.maskinText(.headline)
 				.foregroundStyle(MaskinSurface.onInverse)
 				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
 				.background(MaskinSurface.inverse, in: Capsule())
 		}
 		.buttonStyle(.maskinPressed(.shrink))
+	}
+
+	private var showTitle: String {
+		if store.phase == .searching { return L10n.tr("Searching\u{2026}") }
+		let count = store.visibleCount
+		return count == 1 ? L10n.tr("Show 1 result") : L10n.tr("Show {{count}} results", ["count": String(count)])
 	}
 
 	// MARK: Pieces

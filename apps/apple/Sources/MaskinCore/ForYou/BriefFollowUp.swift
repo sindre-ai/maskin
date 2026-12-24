@@ -8,7 +8,7 @@ public enum BriefFollowUp {
 	/// the one agent every workspace has.
 	public static let author = StoryCard.chiefOfStaffUnit
 
-	public static var placeholder: String { "Ask \(author) about this slide" }
+	public static var placeholder: String { L10n.tr("Ask {{name}} about this slide", ["name": author]) }
 
 	/// The chat a slide's follow-up lives in; the same slide finds the same chat again.
 	public static func title(for slide: StoryCard) -> String {

@@ -6,10 +6,10 @@ public enum OutcomeStatus: Sendable, Equatable, CaseIterable {
 
 	public var label: String {
 		switch self {
-		case .needsYou: "Needs you"
-		case .atRisk: "At risk"
-		case .watch: "Watch"
-		case .onTrack: "On track"
+		case .needsYou: L10n.tr("Needs you")
+		case .atRisk: L10n.tr("At risk")
+		case .watch: L10n.tr("Watch")
+		case .onTrack: L10n.tr("On track")
 		}
 	}
 
@@ -88,11 +88,11 @@ public enum LoopQuality {
 		date: (Date) -> String
 	) -> [Stat] {
 		[
-			Stat(label: "Open", value: "\(loop.inProgressCount)"),
-			Stat(label: "Closed", value: "\(loop.closedCount)"),
-			Stat(label: "Median time", value: loop.medianTimeToClose.map(duration) ?? "—"),
-			Stat(label: "Needs you", value: "\(loop.waitingCount)"),
-			Stat(label: "Next run", value: nextRun.map(date) ?? "—"),
+			Stat(label: L10n.tr("Open"), value: "\(loop.inProgressCount)"),
+			Stat(label: L10n.tr("Closed"), value: "\(loop.closedCount)"),
+			Stat(label: L10n.tr("Median time"), value: loop.medianTimeToClose.map(duration) ?? "—"),
+			Stat(label: L10n.tr("Needs you"), value: "\(loop.waitingCount)"),
+			Stat(label: L10n.tr("Next run"), value: nextRun.map(date) ?? "—"),
 		]
 	}
 
@@ -101,11 +101,11 @@ public enum LoopQuality {
 	/// next fire. A dash for what is missing.
 	public static func setupStats(for loop: LoopSummary, nextRun: Date?, now: Date) -> [Stat] {
 		[
-			Stat(label: "Cycles running", value: "\(loop.pill.isLive ? loop.inProgressCount : 0)"),
-			Stat(label: "Closed this month", value: "\(loop.closedCount)"),
-			Stat(label: "Median cycle time", value: loop.medianTimeToClose.flatMap(shortDuration) ?? "—"),
-			Stat(label: "Asks waiting", value: "\(loop.waitingCount)"),
-			Stat(label: "Next fire", value: nextRun.flatMap { nextFireLabel($0, now: now) } ?? "—"),
+			Stat(label: L10n.tr("Cycles running"), value: "\(loop.pill.isLive ? loop.inProgressCount : 0)"),
+			Stat(label: L10n.tr("Closed this month"), value: "\(loop.closedCount)"),
+			Stat(label: L10n.tr("Median cycle time"), value: loop.medianTimeToClose.flatMap(shortDuration) ?? "—"),
+			Stat(label: L10n.tr("Asks waiting"), value: "\(loop.waitingCount)"),
+			Stat(label: L10n.tr("Next fire"), value: nextRun.flatMap { nextFireLabel($0, now: now) } ?? "—"),
 		]
 	}
 
@@ -113,10 +113,10 @@ public enum LoopQuality {
 	static func shortDuration(_ seconds: TimeInterval) -> String? {
 		guard seconds.isFinite, seconds > 0 else { return nil }
 		let minutes = seconds / 60, hours = minutes / 60, days = hours / 24
-		if days >= 1 { return "\(Int(days.rounded()))d" }
-		if hours >= 1 { return "\(Int(hours.rounded()))h" }
-		if minutes >= 1 { return "\(Int(minutes.rounded()))m" }
-		return "\(Int(seconds.rounded()))s"
+		if days >= 1 { return L10n.tr("{{n}}d", ["n": String(Int(days.rounded()))]) }
+		if hours >= 1 { return L10n.tr("{{n}}h", ["n": String(Int(hours.rounded()))]) }
+		if minutes >= 1 { return L10n.tr("{{n}}m", ["n": String(Int(minutes.rounded()))]) }
+		return L10n.tr("{{n}}s", ["n": String(Int(seconds.rounded()))])
 	}
 
 	/// "in 4m", "in 3h", "in 2d", or a short date a week or more out. Nil when it is not in the future.
@@ -124,12 +124,12 @@ public enum LoopQuality {
 		let seconds = at.timeIntervalSince(now)
 		guard seconds > 0 else { return nil }
 		let minutes = Int((seconds / 60).rounded())
-		if minutes < 60 { return "in \(minutes)m" }
+		if minutes < 60 { return L10n.tr("in {{n}}m", ["n": String(minutes)]) }
 		let hours = Int((seconds / 3600).rounded())
-		if hours < 24 { return "in \(hours)h" }
+		if hours < 24 { return L10n.tr("in {{n}}h", ["n": String(hours)]) }
 		let days = Int((seconds / 86400).rounded())
-		if days < 7 { return "in \(days)d" }
-		return at.formatted(.dateTime.month(.abbreviated).day())
+		if days < 7 { return L10n.tr("in {{n}}d", ["n": String(days)]) }
+		return UIFormat.date(at, .dateTime.month(.abbreviated).day())
 	}
 
 	/// When the loop next runs on its own: the earliest scheduled step; nil if paused or event-only.

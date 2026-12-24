@@ -486,7 +486,8 @@ public final class LinkedItemStore {
 	/// "bet" becomes "Bet", "customer_note" "Customer note".
 	static func label(forType type: String) -> String {
 		let words = type.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-		return words.isEmpty ? "Object" : words.prefix(1).uppercased() + words.dropFirst()
+		let label: String = words.isEmpty ? "Object" : words.prefix(1).uppercased() + words.dropFirst()
+		return L10n.tr(label)
 	}
 
 	// MARK: File text
@@ -564,7 +565,7 @@ public final class LinkedItemStore {
 	/// text that would go out now.
 	@discardableResult
 	public func approve(objectID: String, preview: ObjectPreview) async -> ApprovalResult {
-		guard approvals[objectID] != .approving else { return .failed(.other("Already approving.")) }
+		guard approvals[objectID] != .approving else { return .failed(.other(L10n.tr("Already approving."))) }
 		approvals[objectID] = .approving
 		// One key per draft text until the server has answered for it: a retry after a lost reply
 		// is the same request, not a second approval.
@@ -580,7 +581,7 @@ public final class LinkedItemStore {
 			replacePreview(objectID: objectID, with: updated)
 			return .approved(updated)
 		} catch {
-			let failure = (error as? ObjectApprovalError) ?? .other("Couldn't approve this draft.")
+			let failure = (error as? ObjectApprovalError) ?? .other(L10n.tr("Couldn't approve this draft."))
 			switch failure {
 			case .offline, .other: break  // no answer: keep the key
 			default: approvalKeys[keyName] = nil
@@ -608,7 +609,7 @@ public final class LinkedItemStore {
 	public func approve(objectID: String, preview: ObjectPreview, edit: DraftEdit) async -> ApprovalResult {
 		let shown = DraftShown(objectId: objectID, preview: preview)
 		guard edit.differs(from: shown) else { return await approve(objectID: objectID, preview: preview) }
-		guard approvals[objectID] != .approving else { return .failed(.other("Already approving.")) }
+		guard approvals[objectID] != .approving else { return .failed(.other(L10n.tr("Already approving."))) }
 		approvals[objectID] = .approving
 		let target = LinkedTarget(kind: .object, uuid: objectID)
 		do {
@@ -638,7 +639,7 @@ public final class LinkedItemStore {
 		if let error = error as? ObjectsError {
 			return error.isOffline ? .offline : .other(error.message)
 		}
-		return .other("Couldn't save your edit. Nothing was sent.")
+		return .other(L10n.tr("Couldn't save your edit. Nothing was sent."))
 	}
 
 	public func clearApprovalFailure(_ objectID: String) {
@@ -706,7 +707,7 @@ public final class LinkedItemStore {
 			return true
 		} catch {
 			let offline = (error as? ObjectsError)?.isOffline == true
-			editFailures[objectID] = offline ? "You're offline." : "Couldn't save your change."
+			editFailures[objectID] = offline ? L10n.tr("You're offline.") : L10n.tr("Couldn't save your change.")
 			return false
 		}
 	}

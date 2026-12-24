@@ -177,7 +177,7 @@ struct FileTagFilterSheet: View {
 							get: { store.match },
 							set: { new in Task { await store.setMatch(new) } })
 					) {
-						ForEach(FileTagMatch.allCases, id: \.self) { Text($0.label).tag($0) }
+						ForEach(FileTagMatch.allCases, id: \.self) { Text(L10n.tr($0.label)).tag($0) }
 					}
 					.pickerStyle(.segmented)
 				}

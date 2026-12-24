@@ -100,7 +100,7 @@ public final class FilesListStore {
 		do {
 			change = try await run()
 		} catch {
-			tagChangeError = (error as? FileError)?.message ?? "Couldn't change the tag. Try again."
+			tagChangeError = (error as? FileError)?.message ?? L10n.tr("Couldn't change the tag. Try again.")
 			return nil
 		}
 		if selectedTags.contains(tag) {
@@ -133,7 +133,7 @@ public final class FilesListStore {
 			guard mine == generation else { return }
 			let e = error as? FileError
 			isOffline = e?.isOffline ?? false
-			if files.isEmpty { phase = .failed(e?.message ?? "Something went wrong. Try again.") }
+			if files.isEmpty { phase = .failed(e?.message ?? L10n.tr("Something went wrong. Try again.")) }
 		}
 	}
 

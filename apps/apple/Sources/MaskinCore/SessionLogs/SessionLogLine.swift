@@ -46,7 +46,7 @@ public struct SessionLogLine: Identifiable, Equatable, Sendable {
 					let text = (block["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 					if !text.isEmpty { out.append(line(.agent, text, out.count)) }
 				case "tool_use":
-					out.append(line(.tool, "Used \(toolName(block["name"] as? String))", out.count))
+					out.append(line(.tool, L10n.tr("Used {{tool}}", ["tool": toolName(block["name"] as? String)]), out.count))
 				default: break
 				}
 			}
@@ -54,10 +54,10 @@ public struct SessionLogLine: Identifiable, Equatable, Sendable {
 		case "result":
 			let text = (object["result"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 			let failed = object["is_error"] as? Bool ?? false
-			if text.isEmpty { return [failed ? line(.error, "The turn failed.") : line(.result, "Turn finished.")] }
+			if text.isEmpty { return [failed ? line(.error, L10n.tr("The turn failed.")) : line(.result, L10n.tr("Turn finished."))] }
 			return [line(failed ? .error : .result, text)]
 		case "system":
-			return (object["subtype"] as? String) == "init" ? [line(.system, "Session started.")] : []
+			return (object["subtype"] as? String) == "init" ? [line(.system, L10n.tr("Session started."))] : []
 		default:
 			return []
 		}
@@ -65,7 +65,7 @@ public struct SessionLogLine: Identifiable, Equatable, Sendable {
 
 	/// `mcp__maskin__get_objects` reads as "get objects"; names without the prefix just lose underscores.
 	static func toolName(_ raw: String?) -> String {
-		guard var name = raw, !name.isEmpty else { return "a tool" }
+		guard var name = raw, !name.isEmpty else { return L10n.tr("a tool") }
 		if name.hasPrefix("mcp__"), let last = name.components(separatedBy: "__").last { name = last }
 		return name.replacingOccurrences(of: "_", with: " ")
 	}

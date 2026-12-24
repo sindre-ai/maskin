@@ -62,18 +62,18 @@ public enum ChatStopReason: String, Hashable, Sendable, Codable {
 	/// The preview line of a stopped chat, verbatim from the chat list addendum.
 	public var line: String {
 		switch self {
-		case .usageLimit: "Stopped. Usage limit reached."
-		case .connection: "Stopped. Connection dropped."
-		case .other: "Stopped. Something went wrong."
+		case .usageLimit: L10n.tr("Stopped. Usage limit reached.")
+		case .connection: L10n.tr("Stopped. Connection dropped.")
+		case .other: L10n.tr("Stopped. Something went wrong.")
 		}
 	}
 
 	/// What a screen reader says for the marker.
 	public var accessibilityLabel: String {
 		switch self {
-		case .usageLimit: "Stopped, usage limit reached"
-		case .connection: "Stopped, connection dropped"
-		case .other: "Stopped, something went wrong"
+		case .usageLimit: L10n.tr("Stopped, usage limit reached")
+		case .connection: L10n.tr("Stopped, connection dropped")
+		case .other: L10n.tr("Stopped, something went wrong")
 		}
 	}
 }
@@ -293,7 +293,7 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 	public var failureCause: String {
 		guard let first = errorDetail?.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }),
 			!first.isEmpty
-		else { return "Something went wrong." }
+		else { return L10n.tr("Something went wrong.") }
 		let cut = first.count > 160 ? String(first.prefix(159)) + "…" : first
 		return cut.last.map { ".!?".contains($0) } == true ? cut : cut + "."
 	}

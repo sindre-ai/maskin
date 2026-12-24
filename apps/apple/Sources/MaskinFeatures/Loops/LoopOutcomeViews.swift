@@ -17,14 +17,14 @@ private extension View {
 enum OutcomeLabels {
 	static func kind(_ kind: FileContentKind) -> String {
 		switch kind {
-		case .html: "Page"
+		case .html: L10n.tr("Page")
 		case .pdf: "PDF"
-		case .markdown: "Document"
-		case .image: "Image"
-		case .text: "Text"
-		case .audio: "Audio"
+		case .markdown: L10n.tr("Document")
+		case .image: L10n.tr("Image")
+		case .text: L10n.tr("Text")
+		case .audio: L10n.tr("Audio")
 		case .video: "Video"
-		case .source, .other: "File"
+		case .source, .other: L10n.tr("File")
 		}
 	}
 }

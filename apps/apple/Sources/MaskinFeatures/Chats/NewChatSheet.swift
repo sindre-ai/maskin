@@ -119,7 +119,7 @@ struct NewChatSheet: View {
 
 	/// Who will reply to the first message: the server's wake rule for a chat that does not exist yet.
 	private var replyLine: String? {
-		let me = ChatParticipant(id: currentActorID ?? "", name: "You", kind: .human)
+		let me = ChatParticipant(id: currentActorID ?? "", name: L10n.tr("You"), kind: .human)
 		return ReplyCue.line(
 			selfID: me.id, participants: [me] + recipients, tagged: composer.mentions, lastOther: nil,
 			isFirstMessage: true, historyComplete: true)
@@ -159,7 +159,7 @@ struct NewChatSheet: View {
 	private func send(live: Bool = false) async {
 		// A second first message would start a second chat: keep the text in the box.
 		if undoSend.isHeld {
-			error = "Undo your first message, or wait for it to send"
+			error = L10n.tr("Undo your first message, or wait for it to send")
 			MaskinHaptics.play(.error)
 			return
 		}
@@ -284,7 +284,7 @@ struct NewConversationForm: View {
 			ForEach(recipients) { person in
 				RecipientChip(person: person, highlighted: highlightedChip == person.id) { remove(person.id) }
 			}
-			TextField(recipients.isEmpty ? "Type a name or role" : "Add someone", text: $query)
+			TextField(recipients.isEmpty ? L10n.tr("Type a name or role") : L10n.tr("Add someone"), text: $query)
 				.focused(toFocused)
 				.font(MaskinTypeface.sans(MaskinFontSize.t16, relativeTo: .body))
 				.frame(minWidth: 120, maxWidth: .infinity, minHeight: MaskinSpace.s14 + MaskinSpace.s1)
@@ -312,7 +312,11 @@ struct NewConversationForm: View {
 	@ViewBuilder
 	private var people: some View {
 		if isSearching {
-			sectionLabel(matches.isEmpty ? "No matches" : "\(matches.count) \(matches.count == 1 ? "match" : "matches")")
+			sectionLabel(
+				matches.isEmpty
+					? "No matches"
+					: (matches.count == 1
+						? L10n.tr("1 match") : L10n.tr("{{count}} matches", ["count": String(matches.count)])))
 			if matches.isEmpty {
 				Text("No one matches “\(query.trimmingCharacters(in: .whitespaces))”. Try a role, like Researcher or CPO.")
 					.font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))

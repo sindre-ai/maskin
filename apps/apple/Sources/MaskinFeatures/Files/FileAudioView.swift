@@ -18,8 +18,8 @@ struct FileAudioView: View {
 		Group {
 			if model.failed || data.isEmpty {
 				EmptyState(
-					symbol: "waveform", title: "Couldn't play this file",
-					message: "Use Share to open it in another app.")
+					symbol: "waveform", title: L10n.tr("Couldn't play this file"),
+					message: L10n.tr("Use Share to open it in another app."))
 			} else {
 				player
 			}
@@ -38,15 +38,18 @@ struct FileAudioView: View {
 			.buttonStyle(.maskinPressed)
 			.foregroundStyle(MaskinColor.ink)
 			.disabled(!model.isReady)
-			.accessibilityLabel(model.isPlaying ? "Pause" : "Play")
+			.accessibilityLabel(model.isPlaying ? L10n.tr("Pause") : L10n.tr("Play"))
 			VStack(spacing: MaskinSpace.s1) {
 				Slider(
 					value: Binding(get: { model.position }, set: { model.seek(to: $0) }),
 					in: 0...max(model.duration, 1)
 				)
 				.disabled(!model.isReady)
-				.accessibilityLabel("Playback position")
-				.accessibilityValue("\(FileAudio.timeText(model.position)) of \(FileAudio.timeText(model.duration))")
+				.accessibilityLabel(L10n.tr("Playback position"))
+				.accessibilityValue(
+						L10n.tr(
+							"{{position}} of {{total}}",
+							["position": FileAudio.timeText(model.position), "total": FileAudio.timeText(model.duration)]))
 				HStack {
 					Text(FileAudio.timeText(model.position))
 					Spacer(minLength: 0)

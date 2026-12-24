@@ -48,10 +48,10 @@ public enum PushCategoryMerge {
 		/// before the app has ever launched.
 		public static func fallback() -> UNNotificationCategory {
 			let reply = UNTextInputNotificationAction(
-				identifier: NotificationActionPlan.replyIdentifier, title: "Reply", options: [],
-				textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
+				identifier: NotificationActionPlan.replyIdentifier, title: L10n.tr("Reply"), options: [],
+				textInputButtonTitle: L10n.tr("Send"), textInputPlaceholder: L10n.tr("Reply"))
 			let open = UNNotificationAction(
-				identifier: NotificationActionPlan.openIdentifier, title: "Open", options: [.foreground])
+				identifier: NotificationActionPlan.openIdentifier, title: L10n.tr("Open"), options: [.foreground])
 			return UNNotificationCategory(
 				identifier: PushDecisionPayload.category, actions: [reply, open], intentIdentifiers: [],
 				options: [])
@@ -61,11 +61,11 @@ public enum PushCategoryMerge {
 		/// notification itself still opens the chat, so there is no Open button.
 		public static func chatReply() -> UNNotificationCategory {
 			let reply = UNTextInputNotificationAction(
-				identifier: NotificationActionPlan.replyIdentifier, title: "Reply", options: [],
-				textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
+				identifier: NotificationActionPlan.replyIdentifier, title: L10n.tr("Reply"), options: [],
+				textInputButtonTitle: L10n.tr("Send"), textInputPlaceholder: L10n.tr("Reply"))
 			return UNNotificationCategory(
 				identifier: PushChatReplyPayload.category, actions: [reply], intentIdentifiers: [],
-				hiddenPreviewsBodyPlaceholder: "Maskin has a message", options: [])
+				hiddenPreviewsBodyPlaceholder: L10n.tr("Maskin has a message"), options: [])
 		}
 
 		/// The buttons of one decision notification.
@@ -87,7 +87,7 @@ public enum PushCategoryMerge {
 					return UNTextInputNotificationAction(
 						identifier: action.identifier, title: action.title, options: options,
 						icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"),
-						textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
+						textInputButtonTitle: L10n.tr("Send"), textInputPlaceholder: L10n.tr("Reply"))
 				case .open:
 					// Opens the app: Open, and a "Review" button for an option that needs a
 					// confirmation. Plain options, Later and Reply run in the background.
@@ -99,7 +99,7 @@ public enum PushCategoryMerge {
 			}
 			return UNNotificationCategory(
 				identifier: plan.categoryIdentifier, actions: actions, intentIdentifiers: [],
-				hiddenPreviewsBodyPlaceholder: "Maskin needs a decision", options: [])
+				hiddenPreviewsBodyPlaceholder: L10n.tr("Maskin needs a decision"), options: [])
 		}
 	}
 #endif

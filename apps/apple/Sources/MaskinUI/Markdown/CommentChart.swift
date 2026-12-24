@@ -86,8 +86,10 @@ public struct CommentChartView: View {
 		.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous))
 		.accessibilityElement(children: .ignore)
 		.accessibilityLabel(
-			"Chart. " + (spec.caption ?? "") + " "
-				+ spec.points.map { "\($0.label) \($0.series) \($0.value.formatted())" }.joined(separator: ", "))
+			MaskinWording.tr("Chart.") + " " + (spec.caption ?? "") + " "
+				+ spec.points.map {
+					"\($0.label) \($0.series) \($0.value.formatted(.number.locale(MaskinWording.locale)))"
+				}.joined(separator: ", "))
 	}
 
 	/// One series of bars: the newest bar solid, the earlier ones a light tint, no axes (handoff 1j).
@@ -141,7 +143,8 @@ struct MarkdownChartBlock: View {
 		switch CommentChartSpec.parse(source) {
 		case .chart(let spec): CommentChartView(spec: spec)
 		case .failed(let reason):
-			Text("Couldn\u{2019}t draw this chart: \(reason).")
+			// One whole sentence per reason, so each is a catalog key of its own.
+			Text(MaskinWording.tr("Couldn\u{2019}t draw this chart: \(reason)."))
 				.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
 				.foregroundStyle(MaskinColor.ink4)
 		case .empty: EmptyView()

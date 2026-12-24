@@ -116,7 +116,7 @@ struct TeamRow: View {
 		.buttonStyle(.maskinPressed)
 		.padding(.trailing, -MaskinSpace.s7)
 		.padding(.vertical, -MaskinSpace.s4)
-		.accessibilityLabel(expanded ? "Hide conversations" : "Show conversations")
+		.accessibilityLabel(expanded ? L10n.tr("Hide conversations") : L10n.tr("Show conversations"))
 	}
 
 	private var accessibilityLabel: String {
@@ -124,7 +124,11 @@ struct TeamRow: View {
 		if let role { parts.append(role) }
 		if let subtitle { parts.append(subtitle) }
 		parts.append(status.accessibilityText)
-		if row.isUnread { parts.append("\(row.unreadCount) unread") }
+		if row.isUnread {
+			parts.append(
+				row.unreadCount == 1
+					? L10n.tr("1 unread") : L10n.tr("{{count}} unread", ["count": String(row.unreadCount)]))
+		}
 		return parts.joined(separator: ", ")
 	}
 }

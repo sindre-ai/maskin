@@ -100,7 +100,7 @@ public struct RelatedGroup: Identifiable, Equatable, Sendable {
 }
 
 public enum RelatedGrouping {
-	public static let flowLabel = "In flow"
+	public static var flowLabel: String { L10n.tr("In flow") }
 	/// The object type a flow (loop) row carries.
 	public static let flowType = "loop"
 
@@ -126,12 +126,12 @@ public enum RelatedGrouping {
 	/// phrase, sentence-cased.
 	static func heading(for link: ObjectLink) -> String {
 		switch (link.relation, link.isOutgoing) {
-		case ("blocks", true): "Blocking"
-		case ("blocks", false): "Waiting on"
-		case ("informs", true): "Feeds into"
-		case ("informs", false): "Based on"
-		case ("breaks_into", true): "Broken into"
-		case ("breaks_into", false): "Belongs to"
+		case ("blocks", true): L10n.tr("Blocking")
+		case ("blocks", false): L10n.tr("Waiting on")
+		case ("informs", true): L10n.tr("Feeds into")
+		case ("informs", false): L10n.tr("Based on")
+		case ("breaks_into", true): L10n.tr("Broken into")
+		case ("breaks_into", false): L10n.tr("Belongs to")
 		default: sentence(link.phrase)
 		}
 	}
@@ -240,8 +240,8 @@ public final class ObjectDetailStore {
 	public var ownerName: String? { directory.name(for: object?.driverId) }
 
 	public func authorName(for item: TimelineItem) -> String {
-		if let id = item.actorId, id == currentActorId { return "You" }
-		return directory.name(for: item.actorId) ?? "Someone"
+		if let id = item.actorId, id == currentActorId { return L10n.tr("You") }
+		return directory.name(for: item.actorId) ?? L10n.tr("Someone")
 	}
 
 	public func isAgent(_ item: TimelineItem) -> Bool { directory.actor(for: item.actorId)?.isAgent ?? false }
@@ -297,7 +297,7 @@ public final class ObjectDetailStore {
 		return linkTitles[link.otherId] ?? Self.untitled
 	}
 
-	static let untitled = "Untitled"
+	static var untitled: String { L10n.tr("Untitled") }
 
 	private func resolveLinkTitles() {
 		let missing = Set(links.filter { $0.otherTitle == Self.untitled || $0.otherTitle.isEmpty }.map(\.otherId))
@@ -482,7 +482,7 @@ public final class ObjectDetailStore {
 				guard let self else { return }
 				if let graph = try? await remote.graph(objectId: id) {
 					let title = graph.object.title ?? ""
-					taskStates[id] = TaskState(title: title.isEmpty ? "Untitled task" : title, status: graph.object.status)
+					taskStates[id] = TaskState(title: title.isEmpty ? L10n.tr("Untitled task") : title, status: graph.object.status)
 				} else {
 					taskStates[id] = .some(nil)
 				}
@@ -579,7 +579,7 @@ public final class ObjectDetailStore {
 		item.attachments = attachments.map(\.fileID)
 		for file in attachments {
 			files[file.fileID] = FileSummary(
-				id: file.fileID, name: file.name ?? "File", mimeType: file.mimeType ?? "application/octet-stream",
+				id: file.fileID, name: file.name ?? L10n.tr("File"), mimeType: file.mimeType ?? "application/octet-stream",
 				sizeBytes: file.sizeBytes ?? 0)
 		}
 		timeline.append(item)
@@ -797,5 +797,5 @@ public final class ObjectDetailStore {
 
 /// Strings the adapter and stores agree on.
 public enum ObjectsRemoteMessages {
-	public static let notFound = "Object not found"
+	public static var notFound: String { L10n.tr("Object not found") }
 }

@@ -14,7 +14,7 @@ struct AuthField<Input: View, Trailing: View>: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.gapSnug) {
-			Text(label)
+			Text(LocalizedStringKey(label))
 				.maskinText(.caption)
 				.foregroundStyle(MaskinColor.ink3)
 

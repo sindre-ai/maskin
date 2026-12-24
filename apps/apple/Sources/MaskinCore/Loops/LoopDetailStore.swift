@@ -31,10 +31,10 @@ public final class LoopDetailStore {
 		/// no web twin (the web page reads the views from the loop object it already has).
 		public var message: String {
 			switch self {
-			case .description: "Couldn't load the description and activity. The server may be busy."
-			case .steps: "Couldn't load the steps of this loop. The server may be busy."
-			case .activity: "Couldn't load the loop's recent activity. The server may be busy."
-			case .views: "Couldn't load this flow's views. The server may be busy."
+			case .description: L10n.tr("Couldn't load the description and activity. The server may be busy.")
+			case .steps: L10n.tr("Couldn't load the steps of this loop. The server may be busy.")
+			case .activity: L10n.tr("Couldn't load the loop's recent activity. The server may be busy.")
+			case .views: L10n.tr("Couldn't load this flow's views. The server may be busy.")
 			}
 		}
 	}
@@ -115,14 +115,22 @@ public final class LoopDetailStore {
 
 	/// One line for the header: how the loop is doing right now.
 	public var verdict: String {
-		if loop.status == .draft { return "Not running yet" }
-		if loop.isPaused { return "Paused" }
+		if loop.status == .draft { return L10n.tr("Not running yet") }
+		if loop.isPaused { return L10n.tr("Paused") }
 		let failed = activity.prefix(10).filter { $0.tone == .failure }.count
 		var parts: [String] = []
-		if loop.waitingCount > 0 { parts.append("\(loop.waitingCount) \(loop.waitingCount == 1 ? "needs" : "need") you") }
-		if failed > 0 { parts.append("\(failed) recent failure\(failed == 1 ? "" : "s")") }
-		if parts.isEmpty { parts.append("Healthy") }
-		parts.append("\(loop.inProgressCount) open")
+		if loop.waitingCount > 0 {
+			parts.append(
+				loop.waitingCount == 1
+					? L10n.tr("1 needs you") : L10n.tr("{{count}} need you", ["count": String(loop.waitingCount)]))
+		}
+		if failed > 0 {
+			parts.append(
+				failed == 1
+					? L10n.tr("1 recent failure") : L10n.tr("{{count}} recent failures", ["count": String(failed)]))
+		}
+		if parts.isEmpty { parts.append(L10n.tr("Healthy")) }
+		parts.append(L10n.tr("{{count}} open", ["count": String(loop.inProgressCount)]))
 		return parts.joined(separator: " · ")
 	}
 
@@ -259,12 +267,12 @@ public final class LoopDetailStore {
 			group.addTask {
 				do {
 					try await Task.sleep(for: limit)
-					return .failure(AutomationError("The server may be busy."))
+					return .failure(AutomationError(L10n.tr("The server may be busy.")))
 				} catch {
 					return .failure(error)
 				}
 			}
-			let first = await group.next() ?? .failure(AutomationError("The server may be busy."))
+			let first = await group.next() ?? .failure(AutomationError(L10n.tr("The server may be busy.")))
 			group.cancelAll()
 			return first
 		}
@@ -291,8 +299,13 @@ public final class LoopDetailStore {
 			intents.succeeded(intent)
 		} catch {
 			loop = loop.with(status: before.status)
-			let what = target == .paused ? "pause" : before.isPaused ? "resume" : "change the stage of"
-			notice = "Couldn't \(what) this flow. \(AutomationError.message(error))"
+			let reason = AutomationError.message(error)
+			notice =
+				target == .paused
+				? L10n.tr("Couldn't pause this flow. {{reason}}", ["reason": reason])
+				: before.isPaused
+					? L10n.tr("Couldn't resume this flow. {{reason}}", ["reason": reason])
+					: L10n.tr("Couldn't change the stage of this flow. {{reason}}", ["reason": reason])
 		}
 	}
 
@@ -305,7 +318,7 @@ public final class LoopDetailStore {
 		let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
 		let body = content.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !title.isEmpty else {
-			notice = "A flow needs a name."
+			notice = L10n.tr("A flow needs a name.")
 			return false
 		}
 		let newName: String? = title == loop.name ? nil : title
@@ -324,7 +337,7 @@ public final class LoopDetailStore {
 		} catch {
 			loop.name = before.name
 			loop.content = before.content
-			notice = "Couldn't save your changes. \(AutomationError.message(error))"
+			notice = L10n.tr("Couldn't save your changes. {{reason}}", ["reason": AutomationError.message(error)])
 			return false
 		}
 	}
@@ -336,7 +349,7 @@ public final class LoopDetailStore {
 			isGone = true
 			onDeleted?(loop.id)
 		} catch {
-			notice = "Couldn't delete this flow. \(AutomationError.message(error))"
+			notice = L10n.tr("Couldn't delete this flow. {{reason}}", ["reason": AutomationError.message(error)])
 		}
 	}
 }

@@ -39,9 +39,9 @@ public struct BillingUsage: Sendable, Equatable {
 
 	public var planLabel: String {
 		switch plan {
-		case "trial": "Trial"
+		case "trial": L10n.tr("Trial")
 		case "pro": "Pro"
-		case "team": "Team"
+		case "team": L10n.tr("Team")
 		case "enterprise": "Enterprise"
 		default: plan.capitalized
 		}
@@ -49,10 +49,10 @@ public struct BillingUsage: Sendable, Equatable {
 
 	public var statusLabel: String {
 		switch status {
-		case .active: "Active"
-		case .pastDue: "Payment past due"
-		case .canceled: "Canceled"
-		case .incomplete: "Setup incomplete"
+		case .active: L10n.tr("Active")
+		case .pastDue: L10n.tr("Payment past due")
+		case .canceled: L10n.tr("Canceled")
+		case .incomplete: L10n.tr("Setup incomplete")
 		}
 	}
 
@@ -87,7 +87,7 @@ public struct BillingUsage: Sendable, Equatable {
 	}
 
 	/// "42% of plan used".
-	public var percentText: String? { percent.map { "\($0)% of plan used" } }
+	public var percentText: String? { percent.map { L10n.tr("{{percent}}% of plan used", ["percent": String($0)]) } }
 
 	/// A balance from an earlier top-up keeps work starting at 100%, unless the plan is not billable.
 	private var holdsCredit: Bool {
@@ -102,7 +102,10 @@ public struct BillingUsage: Sendable, Equatable {
 	}
 
 	/// "16 Nov": when the period (the trial, or the month) ends and work can start again.
-	public func periodEndLabel(now: Date = Date(), locale: Locale = Locale(identifier: "en_GB")) -> String? {
+	public func periodEndLabel(
+		now: Date = Date(),
+		locale: Locale = UILanguageState.current == .da ? UIFormat.locale : Locale(identifier: "en_GB")
+	) -> String? {
 		guard let ms = resetsInMs, ms > 0 else { return nil }
 		let f = DateFormatter()
 		f.locale = locale
@@ -115,21 +118,52 @@ public struct BillingUsage: Sendable, Equatable {
 	public func limitCopy(now: Date = Date()) -> (banner: String, button: String, notice: String) {
 		let resets = periodEndLabel(now: now)
 		if plan == "trial" {
+			let banner =
+				resets.map {
+					L10n.tr(
+						"You have used 100% of your trial. New work waits until your trial ends on {{date}}, or you can choose a plan now.",
+						["date": $0])
+				}
+				?? L10n.tr(
+					"You have used 100% of your trial. New work waits until your trial ends, or you can choose a plan now.")
 			return (
-				"You have used 100% of your trial. New work waits until your trial ends\(resets.map { " on \($0)" } ?? ""), or you can choose a plan now.",
-				"Choose a plan",
-				"Your agents are paused. Your plan is used up. Work starts again when you choose a plan."
+				banner,
+				L10n.tr("Choose a plan"),
+				L10n.tr("Your agents are paused. Your plan is used up. Work starts again when you choose a plan.")
 			)
 		}
-		let name = ["starter", "pro", "team", "ultra"].contains(plan) ? planLabel : "plan"
-		return (
-			"You have used 100% of your \(name) plan. New work waits until \(resets ?? "next month"), or you can change plan now.",
-			"Change plan",
-			"Your agents are paused. Your plan is used up. Work starts again on \(resets ?? "the next period"), or when you change plan."
-		)
+		let name = ["starter", "pro", "team", "ultra"].contains(plan) ? planLabel : nil
+		let bannerSlots = ["plan": name ?? "", "date": resets ?? ""]
+		let banner: String
+		if let name {
+			banner =
+				resets != nil
+				? L10n.tr(
+					"You have used 100% of your {{plan}} plan. New work waits until {{date}}, or you can change plan now.",
+					bannerSlots)
+				: L10n.tr(
+					"You have used 100% of your {{plan}} plan. New work waits until next month, or you can change plan now.",
+					bannerSlots)
+		} else {
+			banner =
+				resets != nil
+				? L10n.tr(
+					"You have used 100% of your plan. New work waits until {{date}}, or you can change plan now.",
+					bannerSlots)
+				: L10n.tr(
+					"You have used 100% of your plan. New work waits until next month, or you can change plan now.")
+		}
+		let notice =
+			resets != nil
+			? L10n.tr(
+				"Your agents are paused. Your plan is used up. Work starts again on {{date}}, or when you change plan.",
+				bannerSlots)
+			: L10n.tr(
+				"Your agents are paused. Your plan is used up. Work starts again on the next period, or when you change plan.")
+		return (banner, L10n.tr("Change plan"), notice)
 	}
 
-	public static func dollars(_ cents: Int, locale: Locale = .current) -> String {
+	public static func dollars(_ cents: Int, locale: Locale = UIFormat.locale) -> String {
 		let value = Double(cents) / 100
 		let whole = cents % 100 == 0
 		return value.formatted(
@@ -140,9 +174,10 @@ public struct BillingUsage: Sendable, Equatable {
 	public var resetsText: String? {
 		guard let ms = resetsInMs, ms > 0 else { return nil }
 		let hours = ms / 3_600_000
-		if hours >= 48 { return "Resets in \(hours / 24) days" }
-		if hours >= 1 { return "Resets in \(hours) hour\(hours == 1 ? "" : "s")" }
-		return "Resets within the hour"
+		if hours >= 48 { return L10n.tr("Resets in {{count}} days", ["count": String(hours / 24)]) }
+		if hours == 1 { return L10n.tr("Resets in 1 hour") }
+		if hours > 1 { return L10n.tr("Resets in {{count}} hours", ["count": String(hours)]) }
+		return L10n.tr("Resets within the hour")
 	}
 }
 
@@ -153,11 +188,11 @@ public struct PropertyDefinition: Sendable, Equatable, Identifiable {
 		case text, number, date, `enum`, boolean
 		public var label: String {
 			switch self {
-			case .text: "Text"
-			case .number: "Number"
-			case .date: "Date"
-			case .enum: "Choice"
-			case .boolean: "Yes / no"
+			case .text: L10n.tr("Text")
+			case .number: L10n.tr("Number")
+			case .date: L10n.tr("Date")
+			case .enum: L10n.tr("Choice")
+			case .boolean: L10n.tr("Yes / no")
 			}
 		}
 	}

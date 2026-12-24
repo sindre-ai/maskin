@@ -27,9 +27,15 @@ struct AnsweredQuestionRow: View {
 
 	/// "Answered by you at 14:03", "Answered by Sigrid at 14:03" or "Dismissed by you at 14:03".
 	private var byline: String {
-		let who = note?.byViewer == true ? "you" : (note?.actorName.isEmpty == false ? (note?.actorName ?? "") : "someone")
-		let verb = outcome == .dismissed ? "Dismissed" : "Answered"
-		return time.map { "\(verb) by \(who) at \($0)" } ?? "\(verb) by \(who)"
+		let who =
+			note?.byViewer == true
+			? L10n.tr("you") : (note?.actorName.isEmpty == false ? (note?.actorName ?? "") : L10n.tr("someone"))
+		if outcome == .dismissed {
+			guard let time else { return L10n.tr("Dismissed by {{who}}", ["who": who]) }
+			return L10n.tr("Dismissed by {{who}} at {{time}}", ["who": who, "time": time])
+		}
+		guard let time else { return L10n.tr("Answered by {{who}}", ["who": who]) }
+		return L10n.tr("Answered by {{who}} at {{time}}", ["who": who, "time": time])
 	}
 
 	/// The time at the row's end: someone else's name goes before it.
@@ -48,8 +54,8 @@ struct AnsweredQuestionRow: View {
 				} label: { summary }
 					.buttonStyle(.maskinPressed)
 					.accessibilityLabel(accessibilityText)
-					.accessibilityHint(open ? "Hides the options" : "Shows the options")
-					.accessibilityValue(open ? "Expanded" : "Collapsed")
+					.accessibilityHint(open ? L10n.tr("Hides the options") : L10n.tr("Shows the options"))
+					.accessibilityValue(open ? L10n.tr("Expanded") : L10n.tr("Collapsed"))
 			} else {
 				summary
 					.accessibilityElement(children: .combine)
@@ -122,7 +128,7 @@ struct AnsweredQuestionRow: View {
 						.multilineTextAlignment(.leading)
 				}
 				.accessibilityElement(children: .combine)
-				.accessibilityLabel(isChosen ? "\(option.label), chosen" : option.label)
+				.accessibilityLabel(isChosen ? L10n.tr("{{label}}, chosen", ["label": option.label]) : option.label)
 			}
 			Text(byline).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 		}
@@ -132,9 +138,10 @@ struct AnsweredQuestionRow: View {
 	/// "Answered: question, answer", and "Question dismissed: question".
 	private var accessibilityText: String {
 		switch outcome {
-		case .picked(let labels): "Answered: \(lead), \(labels.joined(separator: ", "))"
-		case .typed(let text): "Answered: \(lead), \(text)"
-		case .dismissed: "Question dismissed: \(lead)"
+		case .picked(let labels):
+			L10n.tr("Answered: {{question}}, {{answer}}", ["question": lead, "answer": labels.joined(separator: ", ")])
+		case .typed(let text): L10n.tr("Answered: {{question}}, {{answer}}", ["question": lead, "answer": text])
+		case .dismissed: L10n.tr("Question dismissed: {{question}}", ["question": lead])
 		}
 	}
 }

@@ -23,7 +23,7 @@ public enum AnsweredOutcome: Equatable, Sendable {
 
 /// The time on an answered row: the clock time today, "22 Nov, 14:03" on any other day.
 public enum AnsweredTime {
-	public static func text(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current)
+	public static func text(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = UIFormat.locale)
 		-> String
 	{
 		var clock = Date.FormatStyle(date: .omitted, time: .shortened)

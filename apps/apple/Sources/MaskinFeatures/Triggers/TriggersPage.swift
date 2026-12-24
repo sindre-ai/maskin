@@ -23,19 +23,19 @@ struct TriggersPage: View {
 	}
 
 	var body: some View {
-		WorkspacePage(title: "Triggers") {
+		WorkspacePage(title: L10n.tr("Triggers")) {
 			if let notice = store.notice {
 				FormError(notice).onTapGesture { store.notice = nil }
 			}
 			if store.triggers.isEmpty {
 				switch store.phase {
 				case .failed(let message): PageStatus(text: message)
-				case .loaded: PageStatus(text: "No triggers. Add one to start this flow on its own.")
-				default: PageStatus(text: "Loading triggers")
+				case .loaded: PageStatus(text: L10n.tr("No triggers. Add one to start this flow on its own."))
+				default: PageStatus(text: L10n.tr("Loading triggers"))
 				}
 			} else {
 				PageCard(rows: store.triggers.map(row))
-				PageFootnote(text: "A trigger starts a flow on its own. Pause one and the flow keeps running by hand.")
+				PageFootnote(text: L10n.tr("A trigger starts a flow on its own. Pause one and the flow keeps running by hand."))
 			}
 			Button("New trigger") { showNew = true }.buttonStyle(.primaryAction)
 		}
@@ -88,7 +88,7 @@ struct TriggerDetailPage: View {
 
 	var body: some View {
 		WorkspacePage(title: store.trigger.name) {
-			PageGroupLabel(text: "When")
+			PageGroupLabel(text: L10n.tr("When"))
 			PageCard(rows: [
 				PageRowModel(
 					id: "when", title: store.trigger.kind.label,
@@ -96,36 +96,40 @@ struct TriggerDetailPage: View {
 					accessory: .state(WorkspacePageState.trigger(enabled: store.trigger.enabled)))
 			])
 			if store.trigger.kind == .event {
-				PageGroupLabel(text: "Reads as")
+				PageGroupLabel(text: L10n.tr("Reads as"))
 				PageCard(rows: [
-					PageRowModel(id: "reads", title: "\(store.trigger.summary), run \(store.agentName).")
+					PageRowModel(
+						id: "reads",
+						title: L10n.tr(
+							"{{summary}}, run {{agent}}.",
+							["summary": store.trigger.summary, "agent": store.agentName]))
 				])
 			}
 			if store.trigger.kind != .cron {
-				PageGroupLabel(text: "Filters")
+				PageGroupLabel(text: L10n.tr("Filters"))
 				let filters = TriggerDescriber.filters(
 					config: store.trigger.config, name: { store.directory.name($0) })
 				if filters.isEmpty {
-					PageStatus(text: "No filters. Every matching event runs this trigger.")
+					PageStatus(text: L10n.tr("No filters. Every matching event runs this trigger."))
 				} else {
 					PageCard(rows: filters.map { PageRowModel(id: $0.id, title: $0.label, subtitle: $0.value) })
 				}
-				PageFootnote(text: "Edit this rule on the web.")
+				PageFootnote(text: L10n.tr("Edit this rule on the web."))
 			}
-			PageGroupLabel(text: "Then")
+			PageGroupLabel(text: L10n.tr("Then"))
 			PageCard(rows: [
 				PageRowModel(
 					id: "then", title: store.agentName,
 					subtitle: store.trigger.actionPrompt.isEmpty ? nil : store.trigger.actionPrompt)
 			])
-			PageGroupLabel(text: "Recent runs")
+			PageGroupLabel(text: L10n.tr("Recent runs"))
 			if store.runs.isEmpty {
-				PageStatus(text: "No runs yet.")
+				PageStatus(text: L10n.tr("No runs yet."))
 			} else {
 				PageCard(rows: store.runs.map(runRow))
 			}
 			if let error = store.error { FormError(error) }
-			Button(store.trigger.enabled ? "Pause" : "Resume") {
+			Button(store.trigger.enabled ? L10n.tr("Pause") : L10n.tr("Resume")) {
 				Task { await store.setEnabled(!store.trigger.enabled) }
 			}
 			.buttonStyle(.primaryAction)
@@ -145,18 +149,18 @@ struct TriggerDetailPage: View {
 	/// "Last fired Yesterday 14:02", from the newest run.
 	private var lastFired: String? {
 		guard let at = store.runs.first?.at else { return nil }
-		return "Last fired \(at.formatted(date: .abbreviated, time: .shortened))"
+		return L10n.tr("Last fired {{date}}", ["date": UIFormat.date(at, date: .abbreviated, time: .shortened)])
 	}
 
 	private func runRow(_ run: TriggerRun) -> PageRowModel {
 		let state: PageState =
 			switch run.outcome {
-			case .ok: PageState("Done", .active)
-			case .failed: PageState("Failed", .muted)
-			case .running: PageState("Running", .plain)
+			case .ok: PageState(L10n.tr("Done"), .active)
+			case .failed: PageState(L10n.tr("Failed"), .muted)
+			case .running: PageState(L10n.tr("Running"), .plain)
 			}
 		return PageRowModel(
-			id: run.id, title: run.at.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Run",
+			id: run.id, title: run.at.map { UIFormat.date($0, date: .abbreviated, time: .shortened) } ?? L10n.tr("Run"),
 			accessory: .state(state))
 	}
 }

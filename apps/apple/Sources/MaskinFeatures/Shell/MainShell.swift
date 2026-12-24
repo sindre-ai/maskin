@@ -60,7 +60,7 @@ public struct MainShell: View {
 				TabView(selection: $runtime.selectedTab) {
 					ForEach(ShellTab.primary) { tab in
 						ShellTabContent(tab: tab, environment: environment, runtime: runtime)
-							.tabItem { Label(tab.title, systemImage: tab.systemImage) }
+							.tabItem { Label(L10n.tr(tab.title), systemImage: tab.systemImage) }
 							.badge(tab.badge(runtime: runtime, badges: badges).label.map { Text($0) })
 							.tag(tab)
 					}
@@ -137,7 +137,7 @@ public struct MainShell: View {
 			VStack(spacing: 0) {
 				OfflineBanner(
 					isVisible: !runtime.isOnline || previewOffline, message: offlineMessage, symbol: "icloud.slash",
-					actionTitle: queuedCount > 0 ? "View" : "Retry"
+					actionTitle: queuedCount > 0 ? L10n.tr("View") : L10n.tr("Retry")
 				) {
 					if queuedCount > 0 {
 						showQueue = true
@@ -151,8 +151,8 @@ public struct MainShell: View {
 				.padding(.horizontal, MaskinSpace.s8)
 				.animation(MaskinMotion.standard, value: runtime.isOnline || previewOffline)
 				OfflineBanner(
-					isVisible: awaitingCard, message: TrialCardStep.notStartedMessage, symbol: "creditcard",
-					actionTitle: TrialCardStep.actionTitle
+					isVisible: awaitingCard, message: L10n.tr(TrialCardStep.notStartedMessage), symbol: "creditcard",
+					actionTitle: L10n.tr(TrialCardStep.actionTitle)
 				) { openCardStep() }
 					.padding(.horizontal, MaskinSpace.s8)
 					.animation(MaskinMotion.standard, value: awaitingCard)
@@ -238,8 +238,13 @@ public struct MainShell: View {
 	/// "Offline. 3 waiting to send." With nothing queued: "Can't reach Maskin. Showing what we had at 08:14."
 	private var offlineMessage: String {
 		let queued = queuedCount
-		if queued > 0 { return "Offline. \(queued) waiting to send." }
-		return "Can\u{2019}t reach Maskin. " + OfflineCopy.message(since: runtime.forYou.store.freshness.updatedAt)
+		if queued > 0 { return L10n.tr("Offline. {{count}} waiting to send.", ["count": String(queued)]) }
+		guard let since = runtime.forYou.store.freshness.updatedAt else {
+			return L10n.tr("Can\u{2019}t reach Maskin. Decisions queue offline.")
+		}
+		return L10n.tr(
+			"Can\u{2019}t reach Maskin. Showing what we had at {{time}}. Decisions queue offline.",
+			["time": UIFormat.date(since, date: .omitted, time: .shortened)])
 	}
 
 	private var rejectionBinding: Binding<Bool> {
@@ -306,7 +311,7 @@ private struct AdaptiveTabs: View {
 	private var tabs: some View {
 		TabView(selection: $runtime.selectedTab) {
 			ForEach(ShellTab.primary) { tab in
-				Tab(tab.title, systemImage: tab.systemImage, value: tab) {
+				Tab(L10n.tr(tab.title), systemImage: tab.systemImage, value: tab) {
 					ShellTabContent(tab: tab, environment: environment, runtime: runtime)
 				}
 				.badge(tab.badge(runtime: runtime, badges: badges).label.map { Text($0) })
@@ -322,8 +327,8 @@ private struct AdaptiveTabs: View {
 				Tab(value: ShellTab.newChat, role: .search) {
 					Color.clear
 				} label: {
-					Label(ShellTab.newChat.title, systemImage: ShellTab.newChat.systemImage)
-						.accessibilityLabel(ShellTab.newChatAccessibilityLabel)
+					Label(L10n.tr(ShellTab.newChat.title), systemImage: ShellTab.newChat.systemImage)
+						.accessibilityLabel(L10n.tr(ShellTab.newChatAccessibilityLabel))
 				}
 			}
 		}
@@ -391,7 +396,7 @@ private struct SidebarWorkspaceHeader: View {
 			MaskinLogoTile(size: MaskinSpace.s14)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 				Text("Workspace").maskinText(.caption).foregroundStyle(MaskinColor.ink4)
-				Text(name ?? "Choose workspace").maskinText(.headline).foregroundStyle(MaskinColor.ink)
+				Text(name ?? L10n.tr("Choose workspace")).maskinText(.headline).foregroundStyle(MaskinColor.ink)
 					.lineLimit(1)
 			}
 			Spacer(minLength: MaskinSpace.s3)

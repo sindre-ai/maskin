@@ -24,7 +24,7 @@ public struct LoopsScreen: View {
 				.id(workspaceID)
 		} else {
 			NavigationStack {
-				EmptyState(symbol: "arrow.triangle.2.circlepath", title: "Choose a workspace")
+				EmptyState(symbol: "arrow.triangle.2.circlepath", title: L10n.tr("Choose a workspace"))
 					.shellToolbar(environment: environment, title: "Flows")
 			}
 		}
@@ -114,7 +114,7 @@ private struct LoopsContainer: View {
 
 	/// Loops are built by describing them in chat, never through a form.
 	private func buildLoopInChat() {
-		runtime?.buildInChat("I'd like to build a new flow. ")
+		runtime?.buildInChat(L10n.tr("I'd like to build a new flow. "))
 	}
 
 	private var isLive: Bool { environment.events.connection != .failed }
@@ -138,7 +138,7 @@ private struct LoopsContainer: View {
 			environment: environment, title: ShellIdiom.hasRail ? nil : "Flows",
 			actions: ShellActions(
 				// iPhone: no New and no avatar in the bar (the profile opens from the other screens).
-				new: ShellIdiom.isPhone ? nil : { buildLoopInChat() }, newLabel: "New flow",
+				new: ShellIdiom.isPhone ? nil : { buildLoopInChat() }, newLabel: L10n.tr("New flow"),
 				displaySymbol: ShellActions.slidersSymbol, displayActive: loops.isDisplayCustomised,
 				displayToggle: { showDisplay = true }, hidesAvatar: ShellIdiom.isPhone,
 				search: { searchPresented = true }, marketplace: { showMarketplace = true })
@@ -149,16 +149,20 @@ private struct LoopsContainer: View {
 	/// The pills are the Display filter and the area chip: one state with the list's own controls.
 	private var searchFilters: ListSearchFilters {
 		var catalog = [
-			ListSearchSection(id: "show", title: "Show", values: [("needs_you", "Needs you"), ("running", "Running")])
+			ListSearchSection(
+				id: "show", title: L10n.tr("Show"),
+				values: [("needs_you", L10n.tr("Needs you")), ("running", L10n.tr("Running"))])
 		]
-		if !loops.tags.isEmpty { catalog.append(ListSearchSection(id: "area", title: "Area", values: loops.tags.map { ($0, $0) })) }
+		if !loops.tags.isEmpty {
+			catalog.append(ListSearchSection(id: "area", title: L10n.tr("Area"), values: loops.tags.map { ($0, $0) }))
+		}
 		var pills: [ListSearchPill] = []
 		switch loops.filter {
-		case .needsYou: pills.append(ListSearchPill(sectionID: "show", valueID: "needs_you", title: "Show: Needs you"))
-		case .running: pills.append(ListSearchPill(sectionID: "show", valueID: "running", title: "Show: Running"))
+		case .needsYou: pills.append(ListSearchPill(sectionID: "show", valueID: "needs_you", title: L10n.tr("Show: Needs you")))
+		case .running: pills.append(ListSearchPill(sectionID: "show", valueID: "running", title: L10n.tr("Show: Running")))
 		case .everything: break
 		}
-		if let tag = loops.tagFilter { pills.append(ListSearchPill(sectionID: "area", valueID: tag, title: "Area: \(tag)")) }
+		if let tag = loops.tagFilter { pills.append(ListSearchPill(sectionID: "area", valueID: tag, title: L10n.tr("Area: {{tag}}", ["tag": tag]))) }
 		return ListSearchFilters(
 			catalog: catalog, pills: pills,
 			pick: { option in
@@ -182,7 +186,9 @@ private struct LoopsContainer: View {
 			)
 			.id(id)
 		} else {
-			EmptyState(symbol: "arrow.triangle.2.circlepath", title: "This flow is gone", message: "It was removed elsewhere.")
+			EmptyState(
+				symbol: "arrow.triangle.2.circlepath", title: L10n.tr("This flow is gone"),
+				message: L10n.tr("It was removed elsewhere."))
 		}
 	}
 
@@ -198,8 +204,8 @@ private struct LoopsContainer: View {
 			.zoomDestination(id: id, in: zoom)
 		} else {
 			EmptyState(
-				symbol: "arrow.triangle.2.circlepath", title: "Select a flow",
-				message: "See its steps, what the agents did, and pause or resume it.")
+				symbol: "arrow.triangle.2.circlepath", title: L10n.tr("Select a flow"),
+				message: L10n.tr("See its steps, what the agents did, and pause or resume it."))
 		}
 	}
 }
@@ -237,7 +243,7 @@ private struct LoopDetailHost: View {
 
 	var body: some View {
 		if store.isGone {
-			EmptyState(symbol: "tray", title: "This flow is gone", message: "It was removed elsewhere.")
+			EmptyState(symbol: "tray", title: L10n.tr("This flow is gone"), message: L10n.tr("It was removed elsewhere."))
 		} else {
 			LoopDetailView(store: store, install: install, onOpenTrigger: onOpenTrigger)
 		}
@@ -251,21 +257,23 @@ struct FlowsDisplaySheet: View {
 
 	var body: some View {
 		DisplaySheet(canReset: store.isDisplayCustomised, onReset: { store.resetDisplay() }) {
-			DisplaySection(title: "Ordering", showsDivider: false) {
+			DisplaySection(title: L10n.tr("Ordering"), showsDivider: false) {
 				DisplayChoice(
-					label: "Sort by", options: LoopsSort.allCases.map { ($0, $0.title) }, selection: $store.sort)
+					label: L10n.tr("Sort by"), options: LoopsSort.allCases.map { ($0, $0.title) },
+					selection: $store.sort)
 				DisplayChoice(
-					label: "Order", options: [(false, "Normal"), (true, "Reversed")],
+					label: L10n.tr("Order"), options: [(false, L10n.tr("Normal")), (true, L10n.tr("Reversed"))],
 					selection: $store.display.reversed)
 			}
-			DisplaySection(title: "Filters") {
+			DisplaySection(title: L10n.tr("Filters")) {
 				DisplayChoice(
-					label: "Show", options: LoopsFilter.allCases.map { ($0, $0.title) }, selection: $store.filter)
+					label: L10n.tr("Show"), options: LoopsFilter.allCases.map { ($0, $0.title) },
+					selection: $store.filter)
 			}
-			DisplaySection(title: "Properties") {
+			DisplaySection(title: L10n.tr("Properties")) {
 				DisplayToggles(
-					label: "Show",
-					items: [.init(id: "summary", title: "Summary", isOn: $store.display.showsSummary)])
+					label: L10n.tr("Show"),
+					items: [.init(id: "summary", title: L10n.tr("Summary"), isOn: $store.display.showsSummary)])
 			}
 		}
 	}

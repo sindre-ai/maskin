@@ -164,5 +164,5 @@ public struct BriefPlayback: Equatable, Sendable {
 	public mutating func setWaiting(_ waiting: Bool) { isWaiting = waiting }
 
 	/// "Slide 2 of 5", for VoiceOver.
-	public var position: String { "Slide \(index + 1) of \(count)" }
+	public var position: String { L10n.tr("Slide {{index}} of {{count}}", ["index": String(index + 1), "count": String(count)]) }
 }

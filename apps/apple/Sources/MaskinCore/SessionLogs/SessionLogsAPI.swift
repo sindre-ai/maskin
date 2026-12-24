@@ -48,8 +48,8 @@ public struct APISessionLogsSource: SessionLogsAPI {
 					id: Int($0.id), stream: $0.stream, content: $0.content,
 					createdAt: ChatDates.parse($0.createdAt))
 			}
-		case .notFound: throw SessionLogsError("This session's log isn't available.")
-		default: throw SessionLogsError("Couldn't load the log.")
+		case .notFound: throw SessionLogsError(L10n.tr("This session's log isn't available."))
+		default: throw SessionLogsError(L10n.tr("Couldn't load the log."))
 		}
 	}
 }

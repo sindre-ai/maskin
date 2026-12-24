@@ -41,11 +41,11 @@ public protocol ObjectsRemote: Sendable {
 
 extension ObjectsRemote {
 	public func editComment(eventId: Int, content: String) async throws {
-		throw ObjectsError("Editing a comment isn't available.")
+		throw ObjectsError(L10n.tr("Editing a comment isn't available."))
 	}
 
 	public func board(_ query: ObjectsBoardQuery) async throws -> [ObjectsBoardColumn] {
-		throw ObjectsError("The board isn't available.")
+		throw ObjectsError(L10n.tr("The board isn't available."))
 	}
 }
 
@@ -80,11 +80,11 @@ public enum ObjectApprovalError: Error, Equatable, Sendable {
 
 	public var message: String {
 		switch self {
-		case .changed: "This draft changed since you opened it. Read it again before approving."
-		case .incomplete(let detail): detail ?? "Something the draft needs is still missing."
-		case .notAllowed: "Only people can approve a draft."
-		case .notFound: "This draft isn't there any more."
-		case .offline: "You're offline."
+		case .changed: L10n.tr("This draft changed since you opened it. Read it again before approving.")
+		case .incomplete(let detail): detail ?? L10n.tr("Something the draft needs is still missing.")
+		case .notAllowed: L10n.tr("Only people can approve a draft.")
+		case .notFound: L10n.tr("This draft isn't there any more.")
+		case .offline: L10n.tr("You're offline.")
 		case .other(let text): text
 		}
 	}
@@ -113,12 +113,12 @@ public protocol ObjectDraftsRemote: Sendable {
 
 extension ObjectDraftsRemote {
 	public func update(objectId: String, patch: ObjectPatch, idempotencyKey: String) async throws -> WorkObject {
-		throw ObjectsError("Editing isn't available here.")
+		throw ObjectsError(L10n.tr("Editing isn't available here."))
 	}
 
 	public func workspaceStatuses(workspaceId: String) async -> [String: [String]] { [:] }
 
 	public func save(objectId: String, content: String?, subject: String?, idempotencyKey: String) async throws {
-		throw ObjectsError("Editing isn't available here.")
+		throw ObjectsError(L10n.tr("Editing isn't available here."))
 	}
 }

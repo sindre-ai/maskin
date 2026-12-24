@@ -81,7 +81,7 @@ public final class FileStore {
 			isOffline = e?.isOffline ?? false
 			isNotFound = e?.isNotFound ?? false
 			// A refresh that fails keeps the file already on screen.
-			if file == nil { phase = .failed(e?.message ?? "Something went wrong. Try again.") }
+			if file == nil { phase = .failed(e?.message ?? L10n.tr("Something went wrong. Try again.")) }
 		}
 	}
 
@@ -164,7 +164,7 @@ public final class FileStore {
 			} catch {
 				needsTagSave = false
 				tags = confirmedTags
-				tagError = (error as? FileError)?.message ?? "Couldn't save the tags. Try again."
+				tagError = (error as? FileError)?.message ?? L10n.tr("Couldn't save the tags. Try again.")
 			}
 		}
 		// A new tag may now be in use; refresh the picker's counts.
@@ -244,7 +244,7 @@ public final class FileStore {
 			} catch {
 				needsSave = false
 				file?.annotations = confirmed
-				saveError = (error as? FileError)?.message ?? "Couldn't save your comment. Try again."
+				saveError = (error as? FileError)?.message ?? L10n.tr("Couldn't save your comment. Try again.")
 			}
 		}
 	}

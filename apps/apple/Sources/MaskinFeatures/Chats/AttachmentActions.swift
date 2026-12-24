@@ -29,11 +29,11 @@ enum AttachmentPreviewPlan {
 
 /// What the person sees after a save: one short line.
 enum AttachmentSaveNotice {
-	static let savedToFiles = "Saved to Files"
-	static let savedToPhotos = "Saved to Photos"
-	static let photosDenied = "Allow Maskin to add photos in Settings to save this."
-	static let photosFailed = "Couldn't save to Photos"
-	static let openFailed = "Couldn't open this file"
+	static var savedToFiles: String { L10n.tr("Saved to Files") }
+	static var savedToPhotos: String { L10n.tr("Saved to Photos") }
+	static var photosDenied: String { L10n.tr("Allow Maskin to add photos in Settings to save this.") }
+	static var photosFailed: String { L10n.tr("Couldn't save to Photos") }
+	static var openFailed: String { L10n.tr("Couldn't open this file") }
 }
 
 /// Preview and save for the files of one message or viewer. Hold it as `@State` and attach it with

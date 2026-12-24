@@ -26,7 +26,7 @@ struct SocialPostCardView<Content: View>: View {
 		let named = preview.author?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 		if !named.isEmpty { return named }
 		let viewer = viewerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return viewer.isEmpty ? "You" : viewer
+		return viewer.isEmpty ? L10n.tr("You") : viewer
 	}
 
 	/// Only LinkedIn draws a line under the name.
@@ -102,11 +102,17 @@ private struct PostReactionBar: View {
 	private var items: [(symbol: String, label: String)] {
 		switch network {
 		case .linkedin:
-			[("hand.thumbsup", "Like"), ("bubble.left", "Comment"), ("arrow.2.squarepath", "Repost"), ("paperplane", "Send")]
+			[
+				("hand.thumbsup", L10n.tr("Like")), ("bubble.left", L10n.tr("Comment")),
+				("arrow.2.squarepath", L10n.tr("Repost")), ("paperplane", L10n.tr("Send")),
+			]
 		case .facebook:
-			[("hand.thumbsup", "Like"), ("bubble.left", "Comment"), ("arrowshape.turn.up.right", "Share")]
+			[
+				("hand.thumbsup", L10n.tr("Like")), ("bubble.left", L10n.tr("Comment")),
+				("arrowshape.turn.up.right", L10n.tr("Share")),
+			]
 		case .instagram:
-			[("heart", "Like"), ("bubble.right", "Comment"), ("paperplane", "Send")]
+			[("heart", L10n.tr("Like")), ("bubble.right", L10n.tr("Comment")), ("paperplane", L10n.tr("Send"))]
 		}
 	}
 
@@ -217,7 +223,7 @@ private struct PostSlide: View {
 			} else if item.isVideo {
 				videoTile
 			} else if failed || images == nil {
-				note("Couldn\u{2019}t load \(item.name).")
+				note(L10n.tr("Couldn\u{2019}t load {{name}}.", ["name": item.name]))
 			} else {
 				ProgressView().frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin * 3)
 			}
@@ -248,7 +254,7 @@ private struct PostSlide: View {
 		.buttonStyle(.maskinPressed(.shrink))
 		.disabled(open == nil)
 		.accessibilityLabel("Video \(item.name)")
-		.accessibilityHint(open == nil ? "" : "Opens the video")
+		.accessibilityHint(open == nil ? "" : L10n.tr("Opens the video"))
 	}
 
 	private func note(_ text: String) -> some View {

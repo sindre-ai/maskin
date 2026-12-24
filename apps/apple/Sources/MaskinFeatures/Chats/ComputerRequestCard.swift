@@ -33,7 +33,7 @@ struct ComputerRequestCard: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s6) {
 			if doneNow || answered == .done {
-				RequestCardSettled(symbol: "desktopcomputer", text: "Handed back to \(agentName).")
+				RequestCardSettled(symbol: "desktopcomputer", text: L10n.tr("Handed back to {{agent}}.", ["agent": agentName]))
 			} else {
 				VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 					Text("\(agentName) needs your help on its computer")
@@ -87,7 +87,7 @@ struct ComputerRequestCard: View {
 			return
 		}
 		guard let card, let runtime, let workspaceID = runtime.environment.workspaceId else {
-			error = "Couldn't tell the agent. Try again."
+			error = L10n.tr("Couldn't tell the agent. Try again.")
 			return
 		}
 		busy = true
@@ -100,7 +100,7 @@ struct ComputerRequestCard: View {
 		} catch let failure as KeychainAccessError {
 			error = failure.message
 		} catch {
-			self.error = "Couldn't tell the agent. Try again."
+			self.error = L10n.tr("Couldn't tell the agent. Try again.")
 		}
 	}
 }

@@ -8,8 +8,8 @@ public enum LiveMeetingKind: Equatable, Sendable {
 	/// The mono label over the avatar.
 	public var label: String {
 		switch self {
-		case .adHoc: "LIVE · AD HOC MEETING"
-		case .dailyBriefing: "LIVE · DAILY BRIEFING"
+		case .adHoc: L10n.tr("LIVE · AD HOC MEETING")
+		case .dailyBriefing: L10n.tr("LIVE · DAILY BRIEFING")
 		}
 	}
 
@@ -43,7 +43,7 @@ public enum LiveMeetingFormat {
 		switch names.count {
 		case 0: ""
 		case 1: names[0]
-		default: names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+		default: names.dropLast().joined(separator: ", ") + " " + L10n.tr("and") + " " + names[names.count - 1]
 		}
 	}
 }

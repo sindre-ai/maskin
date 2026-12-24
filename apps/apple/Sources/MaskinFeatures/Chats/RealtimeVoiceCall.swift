@@ -234,7 +234,7 @@ final class RealtimeVoiceCall: LiveVoiceDriving {
 			transport.setMicEnabled(!isMuted)
 			return true
 		} catch RealtimeTransportError.microphoneDenied {
-			stop(because: "Allow Microphone access in Settings to talk with \(agentName).")
+			stop(because: L10n.tr("Allow Microphone access in Settings to talk with {{name}}.", ["name": agentName]))
 		} catch is CancellationError {
 			transport.close()
 		} catch let error as VoiceCallFailure {
@@ -246,7 +246,7 @@ final class RealtimeVoiceCall: LiveVoiceDriving {
 			}
 		} catch {
 			if recovering { return retryLater(transport) }
-			stop(because: "Couldn't connect the call. Try again.")
+			stop(because: L10n.tr("Couldn't connect the call. Try again."))
 		}
 		return true
 	}
@@ -353,7 +353,7 @@ final class RealtimeVoiceCall: LiveVoiceDriving {
 			if await connect(recovering: true) { return }
 		}
 		await freeLostSlot()
-		stop(because: "The connection dropped and could not be restored.")
+		stop(because: L10n.tr("The connection dropped and could not be restored."))
 	}
 
 	/// Says the lost call is over, until the server has heard it, so the next call is not refused.

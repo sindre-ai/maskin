@@ -27,7 +27,7 @@ struct SecretCaughtSheet: View {
 		NavigationStack {
 			VStack(alignment: .leading, spacing: MaskinSpace.s8) {
 				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-					Text("That looks like \(caught.match.description)")
+					Text("That looks like \(L10n.tr(caught.match.description))")
 						.maskinText(.title).foregroundStyle(MaskinColor.ink)
 						.fixedSize(horizontal: false, vertical: true)
 					Text(SecretScanner.masked(caught.match.value))

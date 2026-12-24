@@ -15,7 +15,7 @@ final class ForgotPasswordModel {
 		case failed(String)
 	}
 
-	static let sentMessage = "If that email has an account, we sent a link."
+	static var sentMessage: String { L10n.tr("If that email has an account, we sent a link.") }
 
 	var email: String {
 		didSet { if email != oldValue, case .failed = phase { phase = .editing } }
@@ -59,11 +59,13 @@ extension PasswordResetError {
 	var message: String {
 		switch self {
 		case .rateLimited:
-			"Too many attempts. Wait a few minutes and try again."
+			L10n.tr("Too many attempts. Wait a few minutes and try again.")
 		case .server(let status):
-			"Maskin is having trouble right now (error \(status)). Try again in a moment."
+			L10n.tr(
+				"Maskin is having trouble right now (error {{status}}). Try again in a moment.",
+				["status": String(status)])
 		case .network:
-			"Can't reach Maskin. Check your connection and try again."
+			L10n.tr("Can't reach Maskin. Check your connection and try again.")
 		}
 	}
 }

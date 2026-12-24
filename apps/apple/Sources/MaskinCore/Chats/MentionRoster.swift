@@ -24,7 +24,7 @@ public struct MentionPerson: Identifiable, Hashable, Sendable {
 		self.id = id
 		self.name = name
 		self.kind = kind
-		self.roleLabel = roleLabel ?? (kind == .agent ? "Agent" : "Human")
+		self.roleLabel = roleLabel ?? (kind == .agent ? L10n.tr("Agent") : L10n.tr("Human"))
 	}
 
 	public var participant: ChatParticipant { ChatParticipant(id: id, name: name, kind: kind) }
@@ -51,7 +51,7 @@ public struct MentionRoster: Sendable, Equatable {
 			result.append(
 				MentionPerson(
 					id: member.actorId, name: member.name, kind: .human,
-					roleLabel: "Human · \(member.role.label)"))
+					roleLabel: L10n.tr("Human · {{role}}", ["role": member.role.label])))
 		}
 		for agent in agents where seen.insert(agent.id).inserted {
 			result.append(MentionPerson(id: agent.id, name: agent.name, kind: .agent))

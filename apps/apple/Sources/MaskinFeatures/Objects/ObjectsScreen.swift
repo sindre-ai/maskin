@@ -70,7 +70,7 @@ public struct ObjectsScreen: View {
 	private var shellActions: ShellActions {
 		ShellActions(
 			// iPad: one "+" on every screen. It opens the same new item action as the Display sheet's chip.
-			new: ShellIdiom.isPad ? { intents.create() } : nil, newLabel: "New item",
+			new: ShellIdiom.isPad ? { intents.create() } : nil, newLabel: L10n.tr("New item"),
 			displaySymbol: ShellActions.slidersSymbol,
 			displayActive: store.display.isCustomised || store.statusFilter != nil,
 			displayToggle: { showDisplay = true },
@@ -86,18 +86,20 @@ public struct ObjectsScreen: View {
 		let statuses = store.statusOptions.map { ($0, $0.replacingOccurrences(of: "_", with: " ").capitalized) }
 		let people = directory.actors.values.map { SearchPerson(id: $0.id, name: $0.name, isAgent: $0.isAgent) }
 		var catalog: [ListSearchSection] = []
-		if !types.isEmpty { catalog.append(ListSearchSection(id: "type", title: "Type", values: types)) }
-		if !statuses.isEmpty { catalog.append(ListSearchSection(id: "status", title: "Status", values: statuses)) }
-		if !people.isEmpty { catalog.append(ListSearchSection(id: "driver", title: "Driver", people: people)) }
+		if !types.isEmpty { catalog.append(ListSearchSection(id: "type", title: L10n.tr("Type"), values: types)) }
+		if !statuses.isEmpty { catalog.append(ListSearchSection(id: "status", title: L10n.tr("Status"), values: statuses)) }
+		if !people.isEmpty { catalog.append(ListSearchSection(id: "driver", title: L10n.tr("Driver"), people: people)) }
 		var pills: [ListSearchPill] = []
 		if let type = store.typeFilter {
-			pills.append(ListSearchPill(sectionID: "type", valueID: type, title: "Type: \(directory.typeName(type))"))
+			pills.append(ListSearchPill(sectionID: "type", valueID: type, title: L10n.tr("Type: {{name}}", ["name": directory.typeName(type)])))
 		}
 		if let status = store.statusFilter {
 			pills.append(
 				ListSearchPill(
 					sectionID: "status", valueID: status,
-					title: "Status: \(status.replacingOccurrences(of: "_", with: " ").capitalized)"))
+					title: L10n.tr(
+						"Status: {{name}}",
+						["name": status.replacingOccurrences(of: "_", with: " ").capitalized])))
 		}
 		if let driver = store.driverFilter, let name = directory.name(for: driver) {
 			pills.append(ListSearchPill(sectionID: "driver", valueID: driver, title: name))

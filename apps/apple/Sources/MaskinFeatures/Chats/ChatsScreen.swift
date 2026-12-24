@@ -40,8 +40,8 @@ public struct ChatsScreen: View {
 			.id(workspaceID)
 		} else {
 			NavigationStack {
-				EmptyState(symbol: "bubble.left.and.bubble.right", title: "Choose a workspace")
-					.shellToolbar(environment: environment, title: "Chats")
+				EmptyState(symbol: "bubble.left.and.bubble.right", title: L10n.tr("Choose a workspace"))
+					.shellToolbar(environment: environment, title: L10n.tr("Chats"))
 			}
 		}
 	}
@@ -140,8 +140,8 @@ private struct ChatsContainer: View {
 					.id(selection)
 				} else {
 					EmptyState(
-						symbol: "bubble.left.and.bubble.right", title: "Select a conversation",
-						message: "Chat with your team and your agents.")
+						symbol: "bubble.left.and.bubble.right", title: L10n.tr("Select a conversation"),
+						message: L10n.tr("Chat with your team and your agents."))
 				}
 			}
 			// The panel button sits at the top left (ChatsListToggle) in place of the system's one, at
@@ -269,10 +269,10 @@ private struct ChatsContainer: View {
 		} else {
 			list
 				.shellToolbar(
-					environment: environment, title: "Chats",
+					environment: environment, title: L10n.tr("Chats"),
 					actions: ShellActions(
 						// iPhone: the "+" tab in the bottom bar starts a chat, so the bar has no New button.
-						new: ShellIdiom.isPhone ? nil : { newChat = NewChatRequest() }, newLabel: "New conversation",
+						new: ShellIdiom.isPhone ? nil : { newChat = NewChatRequest() }, newLabel: L10n.tr("New conversation"),
 						displaySymbol: ShellActions.slidersSymbol, displayActive: displayActive,
 						displayToggle: { showDisplay = true },
 						hidesAvatar: true, newAlwaysVisible: true, newIsPrimary: true,
@@ -293,7 +293,7 @@ private struct ChatsContainer: View {
 		var pills: [ListSearchPill] = []
 		if store.listFilter != .all {
 			pills.append(
-				ListSearchPill(sectionID: "show", valueID: store.listFilter.rawValue, title: "Show: \(store.listFilter.label)"))
+				ListSearchPill(sectionID: "show", valueID: store.listFilter.rawValue, title: L10n.tr("Show: {{filter}}", ["filter": store.listFilter.label])))
 		}
 		return pills + chatPills
 	}
@@ -319,9 +319,9 @@ private struct ChatsContainer: View {
 			}
 		}
 		let teams = Set(store.conversations.flatMap(\.tags)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-		var catalog = [ListSearchSection(id: "show", title: "Show", values: ChatListSearchQuery.showValues)]
-		if !teams.isEmpty { catalog.append(ListSearchSection(id: "team", title: "Team", values: teams.map { ($0, $0) })) }
-		if !people.isEmpty { catalog.append(ListSearchSection(id: "with", title: "With", people: Array(people.values))) }
+		var catalog = [ListSearchSection(id: "show", title: L10n.tr("Show"), values: ChatListSearchQuery.showValues)]
+		if !teams.isEmpty { catalog.append(ListSearchSection(id: "team", title: L10n.tr("Team"), values: teams.map { ($0, $0) })) }
+		if !people.isEmpty { catalog.append(ListSearchSection(id: "with", title: L10n.tr("With"), people: Array(people.values))) }
 		return ListSearchFilters(
 			catalog: catalog, pills: searchPills,
 			pick: { option in
@@ -476,7 +476,7 @@ private struct FlowRoomHost: View {
 		if let room = store.flowRooms.first(where: { $0.id == flowID }) {
 			FlowChannelScreen(environment: environment, store: store, room: room)
 		} else {
-			EmptyState(symbol: "arrow.triangle.2.circlepath", title: "This flow isn't here any more")
+			EmptyState(symbol: "arrow.triangle.2.circlepath", title: L10n.tr("This flow isn't here any more"))
 		}
 	}
 }

@@ -47,7 +47,9 @@ struct IntroStepsView: View {
 				.buttonStyle(.maskinPressed(.shrink))
 				.disabled(tapped && step.sends)
 				.accessibilityLabel(
-					"\(step.label)\(step.sends ? "" : "…"), \(step.sends ? "sends now" : "fills the message box")")
+					step.sends
+						? L10n.tr("{{label}}, sends now", ["label": step.label])
+						: L10n.tr("{{label}}…, fills the message box", ["label": step.label]))
 			}
 		}
 		.padding(.top, MaskinSpace.s3)
@@ -73,7 +75,8 @@ struct IntroToolsView: View {
 	static func moreLine(missing: Int) -> String? {
 		let hidden = missing - shownLimit
 		guard hidden > 0 else { return nil }
-		return "\(hidden) more \(hidden == 1 ? "tool needs" : "tools need") setup"
+		if hidden == 1 { return L10n.tr("1 more tool needs setup") }
+		return L10n.tr("{{count}} more tools need setup", ["count": String(hidden)])
 	}
 
 	var body: some View {
@@ -85,7 +88,9 @@ struct IntroToolsView: View {
 					if missing.isEmpty {
 						RequestCardSettled(
 							symbol: "checkmark.circle.fill",
-							text: "Connected to this workspace: " + known.map(\.displayName).joined(separator: ", "))
+							text: L10n.tr(
+								"Connected to this workspace: {{tools}}",
+								["tools": known.map(\.displayName).joined(separator: ", ")]))
 					} else {
 						VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 							Text("TOOLS FOR THIS JOB").maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
@@ -99,8 +104,12 @@ struct IntroToolsView: View {
 							if missing.count < known.count {
 								RequestCardSettled(
 									symbol: "checkmark.circle.fill",
-									text: "Connected to this workspace: "
-										+ known.filter { isConnected($0.id, store) }.map(\.displayName).joined(separator: ", "))
+									text: L10n.tr(
+										"Connected to this workspace: {{tools}}",
+										[
+											"tools": known.filter { isConnected($0.id, store) }.map(\.displayName)
+												.joined(separator: ", ")
+										]))
 							}
 						}
 					}

@@ -67,7 +67,7 @@ struct ObjectFlatRow: View {
 				onToggleStar()
 			} label: { symbol.contentShape(Rectangle()) }
 				.buttonStyle(.borderless)
-				.accessibilityLabel(object.isStarred ? "Remove from favourites" : "Add to favourites")
+				.accessibilityLabel(object.isStarred ? L10n.tr("Remove from favourites") : L10n.tr("Add to favourites"))
 		} else {
 			symbol.accessibilityHidden(true)
 		}
@@ -114,11 +114,15 @@ struct ObjectFlatRow: View {
 
 	private var accessibilityLabel: String {
 		var parts = [typeName, object.displayTitle]
-		if object.isStarred { parts.append("Favourite") }
-		if unseen { parts.append("Changed since you last looked") }
-		if let ask { parts.append("Needs you. \(ask.line)") } else if needsYou { parts.append("Needs you") }
-		if let ownerName, showsDriver { parts.append("owned by \(ownerName)") }
-		if object.hasActiveSession { parts.append("Agent working") }
+		if object.isStarred { parts.append(L10n.tr("Favourite")) }
+		if unseen { parts.append(L10n.tr("Changed since you last looked")) }
+		if let ask {
+			parts.append(L10n.tr("Needs you. {{line}}", ["line": ask.line]))
+		} else if needsYou {
+			parts.append(L10n.tr("Needs you"))
+		}
+		if let ownerName, showsDriver { parts.append(L10n.tr("owned by {{name}}", ["name": ownerName])) }
+		if object.hasActiveSession { parts.append(L10n.tr("Agent working")) }
 		parts.append(MaskinStatus.sentenceLabel(for: object.status))
 		return parts.joined(separator: ", ")
 	}

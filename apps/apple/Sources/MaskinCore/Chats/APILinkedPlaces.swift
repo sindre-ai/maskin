@@ -21,7 +21,7 @@ public struct APILinkedPlacesRemote: LinkedPlacesRemote {
 		switch output {
 		case .ok(let ok): row = try ok.body.json
 		case .notFound: return nil
-		default: throw AgentsError("Couldn't open this agent.")
+		default: throw AgentsError(L10n.tr("Couldn't open this agent."))
 		}
 		// A person at an agent address is not an agent: the link stays a link.
 		guard row._type == "agent" else { return nil }
@@ -48,7 +48,7 @@ public struct APILinkedPlacesRemote: LinkedPlacesRemote {
 		case .ok(let ok): row = try ok.body.json
 		case .notFound: return nil
 		case .undocumented(let status, _) where status == 403 || status == 404: return nil
-		default: throw ChatsError("Couldn't open this conversation.")
+		default: throw ChatsError(L10n.tr("Couldn't open this conversation."))
 		}
 		// The newest message is a second read; without it the card shows the rest.
 		let newest = try? await APIChatsSource(client: client, workspaceID: workspaceID)

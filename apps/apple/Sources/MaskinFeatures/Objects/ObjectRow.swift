@@ -211,11 +211,15 @@ struct ObjectRow: View {
 
 	private var accessibilityLabel: String {
 		var parts = [typeName, object.displayTitle]
-		if object.isStarred { parts.append("Favourite") }
-		if unseen { parts.append("Changed since you last looked") }
-		if let ask { parts.append("Needs you. \(ask.line)") } else if needsYou { parts.append("Needs you") }
-		if let ownerName, showsDriver { parts.append("owned by \(ownerName)") }
-		if object.hasActiveSession { parts.append("Agent working") }
+		if object.isStarred { parts.append(L10n.tr("Favourite")) }
+		if unseen { parts.append(L10n.tr("Changed since you last looked")) }
+		if let ask {
+			parts.append(L10n.tr("Needs you. {{line}}", ["line": ask.line]))
+		} else if needsYou {
+			parts.append(L10n.tr("Needs you"))
+		}
+		if let ownerName, showsDriver { parts.append(L10n.tr("owned by {{name}}", ["name": ownerName])) }
+		if object.hasActiveSession { parts.append(L10n.tr("Agent working")) }
 		parts.append(MaskinStatus.sentenceLabel(for: object.status))
 		return parts.joined(separator: ", ")
 	}
@@ -259,6 +263,7 @@ struct ObjectGroupHeader: View {
 		.textCase(nil)
 		.accessibilityAddTraits(.isHeader)
 		.accessibilityLabel("\(group.title ?? ""), \(group.objects.count)")
-		.accessibilityHint(onToggle == nil ? "" : (collapsed ? "Expands the group" : "Folds the group"))
+		.accessibilityHint(
+			onToggle == nil ? "" : (collapsed ? L10n.tr("Expands the group") : L10n.tr("Folds the group")))
 	}
 }

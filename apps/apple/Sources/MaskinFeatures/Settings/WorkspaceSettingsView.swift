@@ -109,7 +109,9 @@ private struct GeneralSwitches: View {
 		}
 	}
 
-	private func row(_ title: String, _ detail: String, isOn: Binding<Bool>, enabled: Bool) -> some View {
+	private func row(
+		_ title: LocalizedStringKey, _ detail: LocalizedStringKey, isOn: Binding<Bool>, enabled: Bool
+	) -> some View {
 		Toggle(isOn: isOn) {
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 				Text(title)

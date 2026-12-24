@@ -78,17 +78,17 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 
 	/// The grey tag on the card: "EMAIL DRAFT", "LINKEDIN POST".
 	public var chip: String {
-		if isEmail { return "EMAIL DRAFT" }
+		if isEmail { return L10n.tr("EMAIL DRAFT") }
 		if isPost { return kindLabel.uppercased() }
 		return kindLabel.uppercased()
 	}
 
 	/// The line under the tag: who wrote it. The loop it ran in is not in the feed yet.
-	public var source: String { agentName ?? "An agent" }
+	public var source: String { agentName ?? L10n.tr("An agent") }
 
-	public var hint: String { isEmail ? "Edit subject or body" : "Tap the text to edit" }
+	public var hint: String { isEmail ? L10n.tr("Edit subject or body") : L10n.tr("Tap the text to edit") }
 
-	public var approveTitle: String { isPost ? "Approve and post" : "Approve and send" }
+	public var approveTitle: String { isPost ? L10n.tr("Approve and post") : L10n.tr("Approve and send") }
 
 	/// The first person it goes to, by name: "Mette Holm".
 	public var recipientName: String? {
@@ -109,16 +109,24 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 	/// Instagram and Facebook are published by the person, so they say it is approved, not posted.
 	public var sentText: String {
 		if let network {
-			return network == .linkedin ? "Posted to LinkedIn." : "Approved. You publish it yourself."
+			return network == .linkedin
+				? L10n.tr("Posted to LinkedIn.") : L10n.tr("Approved. You publish it yourself.")
 		}
-		let name = recipientName.map { " to \($0)" } ?? ""
-		return isEmail ? "Email sent\(name)." : "\(kindLabel) sent\(name)."
+		if let name = recipientName {
+			return isEmail
+				? L10n.tr("Email sent to {{name}}.", ["name": name])
+				: L10n.tr("{{kind}} sent to {{name}}.", ["kind": kindLabel, "name": name])
+		}
+		return isEmail ? L10n.tr("Email sent.") : L10n.tr("{{kind}} sent.", ["kind": kindLabel])
 	}
 
 	/// What the receipt says while the Undo window is open.
 	public var sendingText: String {
-		if let network { return network == .linkedin ? "Posting to LinkedIn…" : "Approving…" }
-		return "Sending\(recipientName.map { " to \($0)" } ?? "")…"
+		if let network {
+			return network == .linkedin ? L10n.tr("Posting to LinkedIn…") : L10n.tr("Approving…")
+		}
+		if let name = recipientName { return L10n.tr("Sending to {{name}}…", ["name": name]) }
+		return L10n.tr("Sending…")
 	}
 
 	/// An option that would send the message as it is saved: the suggested one, or one that reads

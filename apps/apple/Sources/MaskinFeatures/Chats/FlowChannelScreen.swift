@@ -119,13 +119,13 @@ struct FlowChannelScreen: View {
 	private func composerConfig(_ model: FlowTimelineModel) -> MaskinComposerConfig {
 		var config = model.config
 		config.roster = runtime?.mentionRoster()?.roster
-		if model.replyingTo == nil { config.placeholder = "Message" }
+		if model.replyingTo == nil { config.placeholder = L10n.tr("Message") }
 		return config
 	}
 
 	/// `▮ n working` only while agents run; a quiet flow shows no status line at all.
 	private var status: ThreadNavStatus? {
-		room.workingCount > 0 ? .live("▮ \(room.workingCount) working") : nil
+		room.workingCount > 0 ? .live(L10n.tr("▮ {{count}} working", ["count": String(room.workingCount)])) : nil
 	}
 
 	private func openFlow() {
@@ -149,7 +149,7 @@ struct FlowChannelScreen: View {
 
 	private var pinButton: some View {
 		Button(action: togglePin) {
-			Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.fill" : "pin")
+			Label(isPinned ? L10n.tr("Unpin") : L10n.tr("Pin"), systemImage: isPinned ? "pin.fill" : "pin")
 		}
 	}
 

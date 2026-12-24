@@ -135,10 +135,10 @@ struct NotificationActionRunner: Sendable {
 					identifier: PushDecisionPayload.category,
 					actions: [
 						UNTextInputNotificationAction(
-							identifier: NotificationActionPlan.replyIdentifier, title: "Reply", options: [],
-							textInputButtonTitle: "Send", textInputPlaceholder: "Reply"),
+							identifier: NotificationActionPlan.replyIdentifier, title: L10n.tr("Reply"), options: [],
+							textInputButtonTitle: L10n.tr("Send"), textInputPlaceholder: L10n.tr("Reply")),
 						UNNotificationAction(
-							identifier: NotificationActionPlan.openIdentifier, title: "Open",
+							identifier: NotificationActionPlan.openIdentifier, title: L10n.tr("Open"),
 							options: [.foreground]),
 					], intentIdentifiers: [], options: [])
 			]

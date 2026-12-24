@@ -72,7 +72,9 @@ private struct FilesListContent: View {
 					ToolbarItem(placement: .primaryAction) {
 						Button { showTags = true } label: {
 							Label(
-								store.selectedTags.isEmpty ? "Tags" : "Tags (\(store.selectedTags.count))",
+								store.selectedTags.isEmpty
+										? L10n.tr("Tags")
+										: L10n.tr("Tags ({{count}})", ["count": String(store.selectedTags.count)]),
 								systemImage: "tag")
 						}
 					}
@@ -111,7 +113,7 @@ struct FilesListView: View {
 		case .failed(let message):
 			EmptyState(
 				symbol: store.isOffline ? "wifi.slash" : "exclamationmark.triangle",
-				title: "Couldn't load files", message: message
+				title: L10n.tr("Couldn't load files"), message: message
 			) {
 				Button("Try again") { Task { await store.load() } }
 					.buttonStyle(SecondaryActionButtonStyle())
@@ -128,13 +130,13 @@ struct FilesListView: View {
 	}
 
 	private var emptyTitle: String {
-		if !search.isEmpty { return "No matching files" }
-		return store.selectedTags.isEmpty ? "No files yet" : "No files have these tags"
+		if !search.isEmpty { return L10n.tr("No matching files") }
+		return store.selectedTags.isEmpty ? L10n.tr("No files yet") : L10n.tr("No files have these tags")
 	}
 
 	private var emptyMessage: String? {
-		if !search.isEmpty { return "Try a different name." }
-		return store.selectedTags.isEmpty ? "Files your agents and teammates add show up here." : nil
+		if !search.isEmpty { return L10n.tr("Try a different name.") }
+		return store.selectedTags.isEmpty ? L10n.tr("Files your agents and teammates add show up here.") : nil
 	}
 
 	private var list: some View {
@@ -167,7 +169,7 @@ struct FilesListView: View {
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 				Text(file.name).maskinText(.headline).foregroundStyle(MaskinColor.ink).lineLimit(1)
 				HStack(spacing: MaskinSpace.s3) {
-					Text(FileContentKind.label(forMime: file.mimeType))
+					Text(L10n.tr(FileContentKind.label(forMime: file.mimeType)))
 					Text("·")
 					Text(FileStore.sizeText(file.sizeBytes))
 					if file.updatedAt != nil {

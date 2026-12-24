@@ -100,7 +100,8 @@ struct PeopleSheet: View {
 						ForEach(chat.participants) { person in row(person) }
 					}
 					Section {
-						addRow("Add people", symbol: "person.badge.plus", detail: "Teammates and agents from this workspace")
+						addRow(
+							L10n.tr("Add people"), symbol: "person.badge.plus", detail: L10n.tr("Teammates and agents from this workspace"))
 					}
 					if canLeave {
 						Section {
@@ -143,15 +144,15 @@ struct PeopleSheet: View {
 			.safeAreaInset(edge: .bottom) { if adding { dock } }
 			.comingSoonToast($toast, seconds: 3)
 			.onChange(of: selection.count) { _, count in
-				if count > 0 { AccessibilityNotification.Announcement("\(count) selected").post() }
+				if count > 0 { AccessibilityNotification.Announcement(L10n.tr("{{count}} selected", ["count": String(count)])).post() }
 			}
-			.sheetTitle(adding ? "Add people" : "People · \(chat.participants.count)")
+			.sheetTitle(adding ? L10n.tr("Add people") : L10n.tr("People · {{count}}", ["count": String(chat.participants.count)]))
 			#if os(iOS)
 			.navigationBarTitleDisplayMode(.inline)
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button(adding ? "Back" : "Done") { if adding { closePicker() } else { dismiss() } }
+					Button(adding ? L10n.tr("Back") : L10n.tr("Done")) { if adding { closePicker() } else { dismiss() } }
 				}
 				if !adding {
 					ToolbarItem(placement: .confirmationAction) { Button("Add") { adding = true } }
@@ -187,7 +188,7 @@ struct PeopleSheet: View {
 				size: MaskinSpace.s14 + MaskinSpace.s3, seed: person.id,
 				working: false)
 			VStack(alignment: .leading, spacing: 0) {
-				Text(isSelf ? "\(person.name) (you)" : person.name)
+				Text(isSelf ? L10n.tr("{{name}} (you)", ["name": person.name]) : person.name)
 					.maskinText(.body).fontWeight(.semibold).foregroundStyle(MaskinColor.ink)
 				Text(roleLine(person)).maskinText(.caption).foregroundStyle(MaskinColor.ink4).lineLimit(1)
 			}
@@ -274,7 +275,7 @@ struct PeopleSheet: View {
 
 	private func roleLine(_ person: ChatParticipant) -> String {
 		if person.kind == .agent, let state = chat.agentStates[person.id], state != .unknown {
-			return state == .running ? "Working now" : "Idle"
+			return state == .running ? L10n.tr("Working now") : L10n.tr("Idle")
 		}
 		return PersonRoleLabel.label(
 			for: person, memberRole: memberRoles[person.id],

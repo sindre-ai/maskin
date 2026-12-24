@@ -188,7 +188,9 @@ struct ImageTileFace: View {
 		.background(Self.dim(0.7))
 		.accessibilityElement(children: .ignore)
 		.accessibilityLabel(
-			progress.map { "Uploading \(name), \(Int(($0 * 100).rounded())) percent" } ?? "Uploading \(name)")
+			progress.map {
+				L10n.tr("Uploading {{name}}, {{percent}} percent", ["name": name, "percent": String(Int(($0 * 100).rounded()))])
+			} ?? L10n.tr("Uploading {{name}}", ["name": name]))
 	}
 
 	private var failed: some View {
@@ -196,7 +198,7 @@ struct ImageTileFace: View {
 			Image(systemName: "exclamationmark.circle").maskinSymbol(MaskinFontSize.t20).foregroundStyle(MaskinColor.danger)
 				.accessibilityHidden(true)
 			Text("Couldn't upload").font(Self.small(.semibold)).foregroundStyle(MaskinColor.ink)
-			RetryButton(label: "Retry \(name)", action: onRetry)
+			RetryButton(label: L10n.tr("Retry {{name}}", ["name": name]), action: onRetry)
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
 		.background(Self.dim(0.85))
@@ -302,7 +304,7 @@ struct MessageImageBlock: View {
 
 	@ViewBuilder
 	private func tile(_ file: ChatAttachmentRef, index: Int, phase: ImagePhase, radius: CGFloat, overflow: Int = 0) -> some View {
-		let name = file.name ?? "Image"
+		let name = file.name ?? L10n.tr("Image")
 		let face = ImageTileFace(name: name, phase: phase, transfer: transfer, overflow: overflow, onRetry: onRetry)
 			.clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
 			.tileHairline(radius: radius)
@@ -379,7 +381,7 @@ struct ImageViewer: View {
 		HStack(spacing: MaskinSpace.s3) {
 			circle("xmark", label: "Close viewer", size: MaskinSpace.touchMin) { dismiss() }
 			VStack(spacing: 0) {
-				Text(current.name ?? "Image")
+				Text(current.name ?? L10n.tr("Image"))
 					.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .semibold, relativeTo: .subheadline))
 					.foregroundStyle(MaskinColor.ink).lineLimit(1).truncationMode(.middle)
 				Text(subtitle)
@@ -396,7 +398,7 @@ struct ImageViewer: View {
 
 	/// The sender line, with "2 of 4" when there are several pictures.
 	private var subtitle: String {
-		let position = files.count > 1 ? "\(index + 1) of \(files.count)" : nil
+		let position = files.count > 1 ? L10n.tr("{{index}} of {{count}}", ["index": String(index + 1), "count": String(files.count)]) : nil
 		return [caption, position].compactMap { $0 }.joined(separator: " · ")
 	}
 
@@ -404,7 +406,7 @@ struct ImageViewer: View {
 		HStack(spacing: MaskinSpace.s13) {
 			if let image = sharing {
 				ShareLink(
-					item: Image(decorative: image.cgImage, scale: 1), preview: SharePreview(current.name ?? "Image")
+					item: Image(decorative: image.cgImage, scale: 1), preview: SharePreview(current.name ?? L10n.tr("Image"))
 				) {
 					circleLabel("square.and.arrow.up")
 				}
@@ -457,7 +459,7 @@ struct ImageViewer: View {
 				.contentShape(Circle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(label)
+		.accessibilityLabel(Text(LocalizedStringKey(label)))
 	}
 
 	@ViewBuilder
@@ -605,7 +607,7 @@ struct MessageFileCard: View {
 	var onRetry: () -> Void = {}
 	var onCancel: () -> Void = {}
 
-	private var name: String { file.name ?? "Attachment" }
+	private var name: String { file.name ?? L10n.tr("Attachment") }
 	private var tag: FileTypeTag { FileTypeTag(name: file.name, mimeType: file.mimeType) }
 
 	var body: some View {
@@ -676,7 +678,7 @@ struct MessageFileCard: View {
 			if let onSaveToFiles {
 				saveMenu(onSaveToFiles)
 			} else {
-				iconButton("arrow.down.to.line", label: "Download \(name)", action: onDownload)
+				iconButton("arrow.down.to.line", label: L10n.tr("Download {{name}}", ["name": name]), action: onDownload)
 			}
 		}
 	}
@@ -703,14 +705,14 @@ struct MessageFileCard: View {
 				nameText()
 				if let progress {
 					ProgressView(value: min(max(progress, 0), 1)).tint(MaskinColor.sig)
-					caption("Uploading, \(Int((min(max(progress, 0), 1) * 100).rounded()))%")
+					caption(L10n.tr("Uploading, {{percent}}%", ["percent": String(Int((min(max(progress, 0), 1) * 100).rounded()))]))
 				} else {
 					ProgressView().controlSize(.small)
-					caption("Uploading")
+					caption(L10n.tr("Uploading"))
 				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
-			iconButton("xmark", label: "Cancel upload of \(name)", action: onCancel)
+			iconButton("xmark", label: L10n.tr("Cancel upload of {{name}}", ["name": name]), action: onCancel)
 		}
 		.accessibilityElement(children: .contain)
 	}
@@ -728,7 +730,7 @@ struct MessageFileCard: View {
 				.foregroundStyle(MaskinColor.danger).lineLimit(1)
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
-			RetryButton(label: "Retry \(name)", action: onRetry)
+			RetryButton(label: L10n.tr("Retry {{name}}", ["name": name]), action: onRetry)
 		}
 	}
 
@@ -737,7 +739,7 @@ struct MessageFileCard: View {
 			tile
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 				nameText(struck: true)
-				caption("File no longer available")
+				caption(L10n.tr("File no longer available"))
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}

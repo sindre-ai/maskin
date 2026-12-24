@@ -66,7 +66,14 @@ public struct BulkResult: Equatable, Sendable {
 	/// Example: `failureNotice(action: "archive", past: "archived", noun: "chat")`.
 	public func failureNotice(action: String, past: String, noun: String) -> String? {
 		guard failed > 0 else { return nil }
-		if failed == total { return "Couldn't \(action) \(failed) \(failed == 1 ? noun : noun + "s")." }
-		return "\(succeeded) \(past), \(failed) couldn't be. Try again for the rest."
+		// `action`, `past` and `noun` are English words from the caller; each is looked up as its own key.
+		if failed == total {
+			return L10n.tr(
+				"Couldn't {{action}} {{count}} {{noun}}.",
+				["action": L10n.tr(action), "count": String(failed), "noun": L10n.tr(failed == 1 ? noun : noun + "s")])
+		}
+		return L10n.tr(
+			"{{succeeded}} {{past}}, {{failed}} couldn't be. Try again for the rest.",
+			["succeeded": String(succeeded), "past": L10n.tr(past), "failed": String(failed)])
 	}
 }

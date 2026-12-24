@@ -17,12 +17,24 @@ public enum SettingsRowRules {
 	public static func appLockFooter(_ availability: AppLockAvailability, delay: AppLockDelay = .default)
 		-> String
 	{
-		let how: String
 		switch availability {
-		case .biometric(let name): how = "Unlock with \(name) or your device passcode."
-		case .passcodeOnly, .unavailable: how = "Unlock with your device passcode."
+		case .biometric(let name):
+			let slots = ["name": name, "delay": delay.label]
+			return delay == .immediately
+				? L10n.tr(
+					"Unlock with {{name}} or your device passcode. Maskin locks when you open it, and as soon as you leave it.",
+					slots)
+				: L10n.tr(
+					"Unlock with {{name}} or your device passcode. Maskin locks when you open it, and after {{delay}} in the background.",
+					slots)
+		case .passcodeOnly, .unavailable:
+			return delay == .immediately
+				? L10n.tr(
+					"Unlock with your device passcode. Maskin locks when you open it, and as soon as you leave it.")
+				: L10n.tr(
+					"Unlock with your device passcode. Maskin locks when you open it, and after {{delay}} in the background.",
+					["delay": delay.label])
 		}
-		return "\(how) Maskin locks when you open it, and \(delay == .immediately ? "as soon as you leave it" : "after \(delay.label) in the background")."
 	}
 
 	/// The figure or word beside a hub row. Nil shows nothing: a figure appears only when it is known.
@@ -33,7 +45,7 @@ public enum SettingsRowRules {
 		switch row {
 		case .account: accountName
 		case .billing: counts?.plan
-		case .appLock: appLockEnabled.map { $0 ? "On" : "Off" }
+		case .appLock: appLockEnabled.map { $0 ? L10n.tr("On") : L10n.tr("Off") }
 		case .members: SettingsCountsStore.detail(counts?.members)
 		case .integrations: counts?.integrationsDetail
 		case .triggers: SettingsCountsStore.detail(counts?.triggers)
@@ -48,12 +60,12 @@ public enum SettingsRowRules {
 
 	/// A person's trailing state on the Members page: their role, or Updating while a change is out.
 	public static func memberAccessory(isBusy: Bool, role: MemberRole) -> PageState {
-		isBusy ? PageState("Updating", .muted) : WorkspacePageState.member(role: role)
+		isBusy ? PageState(L10n.tr("Updating"), .muted) : WorkspacePageState.member(role: role)
 	}
 
 	/// A pending invitation's trailing state: Invited, or Updating while a resend or cancel is out.
 	public static func invitationAccessory(isBusy: Bool) -> PageState {
-		isBusy ? PageState("Updating", .muted) : PageState("Invited", .muted)
+		isBusy ? PageState(L10n.tr("Updating"), .muted) : PageState(L10n.tr("Invited"), .muted)
 	}
 
 	/// The Invited group shows only for people who can manage invitations, and only when one is pending.
@@ -64,9 +76,10 @@ public enum SettingsRowRules {
 	/// The footnote under the Members rows.
 	public static func membersFootnote(canAdd: Bool) -> String {
 		if canAdd {
-			return "Tap an agent to see what it is doing or pause it. To add someone, ask them for the ID on their profile."
+			return L10n.tr(
+				"Tap an agent to see what it is doing or pause it. To add someone, ask them for the ID on their profile.")
 		}
-		return "Tap an agent to see what it is doing. Only owners and admins can add people."
+		return L10n.tr("Tap an agent to see what it is doing. Only owners and admins can add people.")
 	}
 
 	/// Add someone by ID is the main button unless Invite people is on the page, which then leads.
@@ -100,7 +113,8 @@ public enum SettingsRowRules {
 		return [MemberRole.admin, .member].map { role in
 			RoleChoice(
 				id: role.rawValue, role: role, title: role.label,
-				subtitle: role == .admin ? "Manages people and integrations" : "Works with items and agents",
+				subtitle: role == .admin
+					? L10n.tr("Manages people and integrations") : L10n.tr("Works with items and agents"),
 				isSelected: role == current, isTappable: role != current)
 		}
 	}
@@ -115,11 +129,11 @@ public enum SettingsRowRules {
 	/// Every member can edit items and use agents; only owners and admins manage people.
 	public static func accessLines(for role: MemberRole) -> [AccessLine] {
 		[
-			AccessLine(id: "edit", title: "Can edit items", state: PageState("Yes", .active)),
-			AccessLine(id: "agents", title: "Can use agents", state: PageState("Yes", .active)),
+			AccessLine(id: "edit", title: L10n.tr("Can edit items"), state: PageState(L10n.tr("Yes"), .active)),
+			AccessLine(id: "agents", title: L10n.tr("Can use agents"), state: PageState(L10n.tr("Yes"), .active)),
 			AccessLine(
-				id: "manage", title: "Can manage people",
-				state: role.canManage ? PageState("Yes", .active) : PageState("No", .muted)),
+				id: "manage", title: L10n.tr("Can manage people"),
+				state: role.canManage ? PageState(L10n.tr("Yes"), .active) : PageState(L10n.tr("No"), .muted)),
 		]
 	}
 
@@ -204,7 +218,7 @@ public enum SettingsRowRules {
 	/// The footnote under the Integrations page.
 	public static func integrationsFootnote(canManage: Bool) -> String {
 		canManage
-			? "Connecting signs you in with the provider. When you come back, this list refreshes."
-			: "Only owners and admins can connect or disconnect an integration."
+			? L10n.tr("Connecting signs you in with the provider. When you come back, this list refreshes.")
+			: L10n.tr("Only owners and admins can connect or disconnect an integration.")
 	}
 }

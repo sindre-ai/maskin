@@ -105,7 +105,7 @@ public struct MarkdownContent: View {
 						// A phone number where this device cannot call (iPad without iPhone calling, Mac): copy it.
 						if url.scheme?.lowercased() == "tel", !canPlaceCalls {
 							MarkdownClipboard.copy(PhoneNumberLink.dialString(of: url))
-							showToast?("Copied")
+							showToast?(MaskinWording.tr("Copied"))
 							return .handled
 						}
 						return .systemAction
@@ -368,7 +368,7 @@ private struct MarkdownCodeBlock: View {
 
 	private var header: some View {
 		HStack(spacing: MaskinSpace.s4) {
-			Text((language ?? "code").uppercased())
+			Text((language ?? MaskinWording.tr("code")).uppercased())
 				.maskinText(.microLabel).foregroundStyle(MaskinColor.ink4).lineLimit(1)
 			Spacer(minLength: 0)
 			Button {
@@ -667,7 +667,7 @@ enum MarkdownInline {
 	) -> AttributedString? {
 		let onInk = MaskinSurface.onInverse.opacity(0.7)
 		if info.phase == .deleted {
-			var gone = AttributedString("Deleted \(info.kindLabel.lowercased())")
+			var gone = AttributedString(MaskinWording.tr("Deleted {{kind}}", ["kind": info.kindLabel.lowercased()]))
 			gone.font = base.italic()
 			gone.foregroundColor = onInverse ? onInk : MaskinColor.ink4
 			return gone

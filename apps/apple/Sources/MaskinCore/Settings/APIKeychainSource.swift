@@ -27,7 +27,7 @@ public struct APIKeychainSource: KeychainAPI {
 	public func credentials() async throws -> [KeychainCredential] {
 		let output = try await client.get_sol_api_sol_integrations(
 			.init(headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw KeychainAccessError("Couldn't load your credentials.") }
+		guard case .ok(let ok) = output else { throw KeychainAccessError(L10n.tr("Couldn't load your credentials.")) }
 		return try ok.body.json.compactMap { row in
 			// The Keychain lists what a member holds (pasted or chat-captured), not the registered providers,
 			// and not a key that was undone (the row is kept for the audit chain, the key is gone).
@@ -40,7 +40,7 @@ public struct APIKeychainSource: KeychainAPI {
 				grants[grant.actorId] = KeychainGrant(rawValue: grant.access.rawValue) ?? .none
 			}
 			return KeychainCredential(
-				id: row.id, name: (name?.isEmpty == false ? name : nil) ?? "Credential", kind: kind, status: row.status,
+				id: row.id, name: (name?.isEmpty == false ? name : nil) ?? L10n.tr("Credential"), kind: kind, status: row.status,
 				capturedViaChat: row.source == "chat_capture", createdAt: ChatDates.parse(row.createdAt),
 				createdByID: row.createdBy ?? "", grants: grants,
 				// The server's default "read" means on for every agent with no row of its own.
@@ -63,7 +63,7 @@ public struct APIKeychainSource: KeychainAPI {
 					body: .json(.init(access: grant == .none ? .none : .read_write))))
 			switch output {
 			case .ok: return
-			case .forbidden(let r): throw Self.refusal(403, (try? r.body.json)?.error.message as String?, fallback: "Only a person can change who can use a credential.")
+			case .forbidden(let r): throw Self.refusal(403, (try? r.body.json)?.error.message as String?, fallback: L10n.tr("Only a person can change who can use a credential."))
 			case .badRequest(let r): throw Self.refusal(400, (try? r.body.json)?.error.message)
 			case .notFound(let r): throw Self.refusal(404, (try? r.body.json)?.error.message)
 			case .conflict(let r): throw Self.refusal(409, (try? r.body.json)?.error.message)
@@ -76,7 +76,7 @@ public struct APIKeychainSource: KeychainAPI {
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 			switch output {
 			case .ok: return
-			case .forbidden(let r): throw Self.refusal(403, (try? r.body.json)?.error.message as String?, fallback: "Only a person can change who can use a credential.")
+			case .forbidden(let r): throw Self.refusal(403, (try? r.body.json)?.error.message as String?, fallback: L10n.tr("Only a person can change who can use a credential."))
 			case .badRequest(let r): throw Self.refusal(400, (try? r.body.json)?.error.message)
 			case .notFound(let r): throw Self.refusal(404, (try? r.body.json)?.error.message)
 			case .conflict(let r): throw Self.refusal(409, (try? r.body.json)?.error.message)
@@ -87,10 +87,11 @@ public struct APIKeychainSource: KeychainAPI {
 
 	/// The server's reason where it gives one (a credential still in its undo window, one that is
 	/// gone), else a plain sentence; never just "try again" for something retrying cannot fix.
-	static func refusal(_ status: Int, _ serverMessage: String?, fallback: String = "Couldn't update access.")
+	static func refusal(_ status: Int, _ serverMessage: String?, fallback: String = L10n.tr("Couldn't update access."))
 		-> KeychainAccessError
 	{
-		KeychainAccessError(serverMessage.map { "Couldn't update access: \($0)" } ?? fallback)
+		KeychainAccessError(
+			serverMessage.map { L10n.tr("Couldn't update access: {{reason}}", ["reason": $0]) } ?? fallback)
 	}
 
 	public func remove(credentialID: String) async throws {
@@ -98,13 +99,14 @@ public struct APIKeychainSource: KeychainAPI {
 			.init(path: .init(id: credentialID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 		switch output {
 		case .ok: return
-		case .forbidden: throw KeychainAccessError("Only the person who saved this or a workspace admin can remove it.")
-		case .notFound: throw KeychainAccessError("It is already gone.")
+		case .forbidden: throw KeychainAccessError(L10n.tr("Only the person who saved this or a workspace admin can remove it."))
+		case .notFound: throw KeychainAccessError(L10n.tr("It is already gone."))
 		case .conflict(let r):
 			// Not a removable key or login, or already removed: the server says which.
 			let reason: String? = (try? r.body.json)?.error.message
-			throw KeychainAccessError(reason.map { "Couldn't remove it: \($0)" } ?? "Couldn't remove it.")
-		default: throw KeychainAccessError("Couldn't remove it.")
+			throw KeychainAccessError(
+				reason.map { L10n.tr("Couldn't remove it: {{reason}}", ["reason": $0]) } ?? L10n.tr("Couldn't remove it."))
+		default: throw KeychainAccessError(L10n.tr("Couldn't remove it."))
 		}
 	}
 
@@ -113,7 +115,7 @@ public struct APIKeychainSource: KeychainAPI {
 			.init(
 				path: .init(id: credentialID), query: .init(limit: 25, before_id: before),
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw KeychainAccessError("Couldn't load the activity.") }
+		guard case .ok(let ok) = output else { throw KeychainAccessError(L10n.tr("Couldn't load the activity.")) }
 		let page = try ok.body.json
 		return KeychainAuditPage(
 			entries: page.entries.map {
@@ -154,7 +156,7 @@ public struct APIKeychainSource: KeychainAPI {
 		do {
 			(data, response) = try await session.data(for: request)
 		} catch {
-			throw KeychainAccessError("Couldn't reach Maskin. Check your connection and try again.")
+			throw KeychainAccessError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
 		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		guard (200..<300).contains(status) else {

@@ -86,10 +86,10 @@ public enum IntentsError: Error, Equatable, Sendable {
 	/// What Siri says / the Shortcuts banner shows. Plain words, no ids.
 	public var message: String {
 		switch self {
-		case .notSignedIn: "Open Maskin and sign in first."
-		case .emptyMessage: "There's nothing to send. Say what you want to ask."
-		case .messageTooLong: "That message is too long to send."
-		case .unknownAgent: "I couldn't find that agent in this workspace."
+		case .notSignedIn: L10n.tr("Open Maskin and sign in first.")
+		case .emptyMessage: L10n.tr("There's nothing to send. Say what you want to ask.")
+		case .messageTooLong: L10n.tr("That message is too long to send.")
+		case .unknownAgent: L10n.tr("I couldn't find that agent in this workspace.")
 		case .offline(let what): what
 		case .failed(let reason): reason
 		}
@@ -226,15 +226,17 @@ public struct IntentsService: Sendable {
 			} catch {
 				throw Self.classify(
 					error,
-					offline: "You're offline. Finding your conversation with \(agent.name) needs a connection.",
-					fallback: "Couldn't look up your conversation with \(agent.name).")
+					offline: L10n.tr(
+						"You're offline. Finding your conversation with {{agent}} needs a connection.",
+						["agent": agent.name]),
+					fallback: L10n.tr("Couldn't look up your conversation with {{agent}}.", ["agent": agent.name]))
 			}
 		}
 		if let thread = stored.threads[agentID] {
 			do {
 				try await queue.enqueue(conversationID: thread, content: text)
 			} catch {
-				throw IntentsError.failed("Couldn't save that message. Open Maskin and try again.")
+				throw IntentsError.failed(L10n.tr("Couldn't save that message. Open Maskin and try again."))
 			}
 			return .queued(conversationID: thread)
 		}
@@ -249,9 +251,10 @@ public struct IntentsService: Sendable {
 		} catch {
 			throw Self.classify(
 				error,
-				offline:
-					"You're offline. Starting a first conversation with \(agent.name) needs a connection.",
-				fallback: "Couldn't start a conversation with \(agent.name).")
+				offline: L10n.tr(
+					"You're offline. Starting a first conversation with {{agent}} needs a connection.",
+					["agent": agent.name]),
+				fallback: L10n.tr("Couldn't start a conversation with {{agent}}.", ["agent": agent.name]))
 		}
 	}
 
@@ -270,8 +273,11 @@ public struct IntentsService: Sendable {
 				}
 			} catch {
 				throw Self.classify(
-					error, offline: "You're offline. Finding your conversation with \(agent.name) needs a connection.",
-					fallback: "Couldn't look up your conversation with \(agent.name).")
+					error,
+					offline: L10n.tr(
+						"You're offline. Finding your conversation with {{agent}} needs a connection.",
+						["agent": agent.name]),
+					fallback: L10n.tr("Couldn't look up your conversation with {{agent}}.", ["agent": agent.name]))
 			}
 		}
 		return stored.threads[agentID].map { DeepLink.chat(workspaceId: workspace, id: $0) }
@@ -282,15 +288,15 @@ public struct IntentsService: Sendable {
 	public func run(agentID: String, prompt: String?) async throws {
 		let session = try requireSession()
 		let trimmed = prompt?.trimmingCharacters(in: .whitespacesAndNewlines)
-		let name = memory.load(scope(of: session)).agents.first { $0.id == agentID }?.name ?? "the agent"
+		let name = memory.load(scope(of: session)).agents.first { $0.id == agentID }?.name ?? L10n.tr("the agent")
 		do {
 			try await backend(session).run(
 				agentID: agentID, prompt: trimmed?.isEmpty == false ? trimmed : nil,
 				idempotencyKey: makeKey())
 		} catch {
 			throw Self.classify(
-				error, offline: "You're offline. Running \(name) needs a connection.",
-				fallback: (error as? AgentsError)?.message ?? "Couldn't run \(name).")
+				error, offline: L10n.tr("You're offline. Running {{agent}} needs a connection.", ["agent": name]),
+				fallback: (error as? AgentsError)?.message ?? L10n.tr("Couldn't run {{agent}}.", ["agent": name]))
 		}
 	}
 

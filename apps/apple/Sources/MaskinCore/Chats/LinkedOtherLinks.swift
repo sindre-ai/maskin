@@ -19,14 +19,14 @@ public struct LinkedOtherWorkspace: Equatable, Sendable {
 		self.workspaceID = workspaceID
 		switch target.kind {
 		case .object:
-			kindLabel = "Object"
+			kindLabel = L10n.tr("Object")
 			url = DeepLink.object(workspaceId: workspaceID, id: target.uuid).url
 		case .file:
-			kindLabel = "File"
+			kindLabel = L10n.tr("File")
 			url = DeepLink.file(workspaceId: workspaceID, id: target.uuid).url
 		case .agent, .chat, .loop, .trigger:
 			// Never built for these: a link names its workspace only for an object or a file.
-			kindLabel = "Object"
+			kindLabel = L10n.tr("Object")
 			url = DeepLink.object(workspaceId: workspaceID, id: target.uuid).url
 		}
 	}
@@ -35,7 +35,9 @@ public struct LinkedOtherWorkspace: Equatable, Sendable {
 	/// from the workspace switcher list), else "Object in another workspace".
 	public func title(workspaceName: String?) -> String {
 		let name = workspaceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return "\(kindLabel) in \(name.isEmpty ? "another workspace" : name)"
+		return L10n.tr(
+			"{{kind}} in {{workspace}}",
+			["kind": kindLabel, "workspace": name.isEmpty ? L10n.tr("another workspace") : name])
 	}
 }
 
@@ -52,7 +54,7 @@ public struct GitHubLink: Equatable, Sendable {
 	/// "maskin #2653".
 	public var title: String { "\(repo) #\(number)" }
 
-	public var kindLabel: String { kind == .pullRequest ? "Pull request" : "Issue" }
+	public var kindLabel: String { kind == .pullRequest ? L10n.tr("Pull request") : L10n.tr("Issue") }
 
 	/// The SF Symbol for the kind: a pull request, or a circle with a dot in it.
 	public var symbol: String { kind == .pullRequest ? "arrow.triangle.pull" : "smallcircle.filled.circle" }

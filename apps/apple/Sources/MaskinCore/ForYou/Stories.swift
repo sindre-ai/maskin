@@ -59,9 +59,9 @@ extension StoryCard {
 		switch content {
 		case .briefing(_, let script):
 			let words = script.split(whereSeparator: \.isWhitespace).count
-			return "\(max(1, Int((Double(words) / 200).rounded(.up)))) MIN READ"
+			return L10n.tr("{{count}} MIN READ", ["count": String(max(1, Int((Double(words) / 200).rounded(.up))))])
 		case .page:
-			return "BRIEFING"
+			return L10n.tr("BRIEFING")
 		}
 	}
 
@@ -107,7 +107,7 @@ public struct APISpokenBriefing: SpokenBriefing {
 	public func spokenBrief() async throws -> SpokenBrief {
 		let output = try await client.post_sol_api_sol_briefing_sol_spoken(
 			.init(headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw ForYouLoadError("Couldn't load the briefing.") }
+		guard case .ok(let ok) = output else { throw ForYouLoadError(L10n.tr("Couldn't load the briefing.")) }
 		let body = try ok.body.json
 		return SpokenBrief(headline: body.headline, script: body.script)
 	}
@@ -159,9 +159,14 @@ public enum StoryDerivation {
 
 	public static func greeting(name: String?, now: Date = Date(), calendar: Calendar = .current) -> String {
 		let hour = calendar.component(.hour, from: now)
-		let part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
 		let first = name?.split(separator: " ").first.map(String.init)
-		return first.map { "\(part), \($0)" } ?? part
+		if hour < 12 {
+			return first.map { L10n.tr("Good morning, {{name}}", ["name": $0]) } ?? L10n.tr("Good morning")
+		}
+		if hour < 18 {
+			return first.map { L10n.tr("Good afternoon, {{name}}", ["name": $0]) } ?? L10n.tr("Good afternoon")
+		}
+		return first.map { L10n.tr("Good evening, {{name}}", ["name": $0]) } ?? L10n.tr("Good evening")
 	}
 }
 
@@ -304,7 +309,7 @@ public final class StoriesStore {
 		if let brief {
 			next.append(
 				StoryCard(
-					id: "briefing", unit: "Daily briefing",
+					id: "briefing", unit: L10n.tr("Daily briefing"),
 					headline: StoryDerivation.greeting(name: readerName(), now: now()), updatedAt: nil,
 					content: .briefing(headline: brief.headline, script: brief.script)))
 		}

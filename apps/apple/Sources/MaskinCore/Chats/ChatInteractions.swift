@@ -21,10 +21,12 @@ public enum ComposerTrailingSlot: Equatable, Sendable {
 /// the composer is empty and nobody is typing. In production the model could generate them; this is
 /// the keyword rule set the design specifies.
 public enum QuickReplies {
-	public static let shouldI = ["Yes, go ahead", "No, hold off", "Let me check first"]
-	public static let canYou = ["Yes, I can", "Not today", "What do you need?"]
-	public static let when = ["Today", "Tomorrow morning", "Later this week"]
-	public static let other = ["Yes", "No", "Tell me more"]
+	public static var shouldI: [String] {
+		[L10n.tr("Yes, go ahead"), L10n.tr("No, hold off"), L10n.tr("Let me check first")]
+	}
+	public static var canYou: [String] { [L10n.tr("Yes, I can"), L10n.tr("Not today"), L10n.tr("What do you need?")] }
+	public static var when: [String] { [L10n.tr("Today"), L10n.tr("Tomorrow morning"), L10n.tr("Later this week")] }
+	public static var other: [String] { [L10n.tr("Yes"), L10n.tr("No"), L10n.tr("Tell me more")] }
 
 	/// The chips for `message`, or `[]` when there should be none. A flow ask (a message with
 	/// questions) keeps its own recommended-option chips, which take priority.
@@ -101,13 +103,16 @@ public enum OutgoingStatus: Equatable, Sendable {
 
 	/// "Sending…", "Sent", "Read by Forge" and, with a clock time, "9:41 AM · Read by Forge".
 	public func text(time: String? = nil) -> String {
-		let prefix = time.map { "\($0) · " } ?? ""
 		switch self {
-		case .sending: return "Sending…"
-		case .queued(let reason): return "Queued · \(reason)"
-		case .failed: return "Not sent · Tap to retry"
-		case .sent: return prefix + "Sent"
-		case .read(let name): return prefix + "Read by \(name)"
+		case .sending: return L10n.tr("Sending…")
+		case .queued(let reason): return L10n.tr("Queued · {{reason}}", ["reason": reason])
+		case .failed: return L10n.tr("Not sent · Tap to retry")
+		case .sent:
+			if let time { return L10n.tr("{{time}} · Sent", ["time": time]) }
+			return L10n.tr("Sent")
+		case .read(let name):
+			if let time { return L10n.tr("{{time}} · Read by {{name}}", ["time": time, "name": name]) }
+			return L10n.tr("Read by {{name}}", ["name": name])
 		}
 	}
 }
@@ -120,11 +125,11 @@ public enum ConversationChip: String, CaseIterable, Identifiable, Sendable {
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .all: "All"
-		case .unread: "Unread"
-		case .people: "People"
-		case .agents: "Agents"
-		case .groups: "Groups"
+		case .all: L10n.tr("All")
+		case .unread: L10n.tr("Unread")
+		case .people: L10n.tr("People")
+		case .agents: L10n.tr("Agents")
+		case .groups: L10n.tr("Groups")
 		}
 	}
 
@@ -191,17 +196,18 @@ public enum ComposerPlaceholder {
 	/// first name, agents by their full name.
 	public static func message(to participants: [ChatParticipant], selfID: String?) -> String {
 		let others = participants.filter { $0.id != selfID }
-		guard !others.isEmpty else { return "Message" }
+		guard !others.isEmpty else { return L10n.tr("Message") }
 		let names = others.prefix(2).map { person in
 			person.kind == .agent ? person.name : (person.name.split(separator: " ").first.map(String.init) ?? person.name)
 		}
 		let extra = others.count - names.count
-		return "Message " + names.joined(separator: ", ") + (extra > 0 ? " +\(extra)" : "")
+		let list = names.joined(separator: ", ") + (extra > 0 ? " +\(extra)" : "")
+		return L10n.tr("Message {{names}}", ["names": list])
 	}
 
 	/// While a flow is waiting on an answer from you.
-	public static let answering = "Type your answer…"
-	public static let dictating = "Listening…"
+	public static var answering: String { L10n.tr("Type your answer…") }
+	public static var dictating: String { L10n.tr("Listening…") }
 }
 
 /// The swipe-right-to-reply gesture's numbers (7-Chat §5): the bubble follows the finger at 0.7x,

@@ -39,9 +39,11 @@ struct NoWorkspacesView: View {
 		let workspaces = environment.workspaces
 		ScrollView {
 			EmptyState(
-				symbol: "tray", title: "No workspaces",
+				symbol: "tray", title: L10n.tr("No workspaces"),
 				message:
-					"You are not in any workspace yet. Create one to get started, or delete your account or sign out.",
+					L10n.tr(
+						"You are not in any workspace yet. Create one to get started, or delete your account or sign out."
+					),
 				style: .circled
 			) {
 				VStack(spacing: MaskinSpace.s5) {
@@ -66,7 +68,8 @@ struct NoWorkspacesView: View {
 					}
 					.buttonStyle(.primaryAction)
 					.disabled(!creation.canCreate)
-					.accessibilityLabel(creation.isCreating ? "Creating workspace" : "Create workspace")
+					.accessibilityLabel(
+						creation.isCreating ? L10n.tr("Creating workspace") : L10n.tr("Create workspace"))
 					Button("Delete account") { showDeleteAccount = true }
 						.buttonStyle(.secondaryAction)
 					Button("Sign out") { Task { await runtime.signOut() } }
@@ -106,5 +109,5 @@ struct NoWorkspacesView: View {
 		}
 	}
 
-	static let offerTitle = "You have no workspaces left. Delete your account too?"
+	static var offerTitle: String { L10n.tr("You have no workspaces left. Delete your account too?") }
 }

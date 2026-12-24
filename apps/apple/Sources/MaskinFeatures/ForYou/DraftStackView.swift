@@ -80,7 +80,7 @@ struct DraftStackView: View {
 			if pending.count > 1 { bulkBar }
 		}
 		.confirmationDialog(
-			confirming.map { "Send to \(name($0))?" } ?? "Send?",
+			confirming.map { L10n.tr("Send to {{name}}?", ["name": name($0)]) } ?? L10n.tr("Send?"),
 			isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
 			titleVisibility: .visible
 		) {

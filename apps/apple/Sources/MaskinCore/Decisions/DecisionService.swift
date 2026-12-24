@@ -206,7 +206,7 @@ public final class DecisionService {
 		let content = Self.draftActionContent(action, label: label, to: to, id: id)
 		return enqueue(
 			kind: Self.commentKind, target: target, group: UUID().uuidString,
-			summary: "Your reply on \u{201C}\(Self.excerpt(content))\u{201D}",
+			summary: L10n.tr("Your reply on \u{201C}{{excerpt}}\u{201D}", ["excerpt": Self.excerpt(content)]),
 			payload: CommentPayload(
 				entityId: target.entityId, content: content, parentEventId: target.parentEventId),
 			hold: false)
@@ -218,7 +218,7 @@ public final class DecisionService {
 		var held = false
 		if let eventId = target.latestEventId, eventId > 0 {
 			held = enqueue(
-				kind: Self.markReadKind, target: target, group: group, summary: "Mark thread as read",
+				kind: Self.markReadKind, target: target, group: group, summary: L10n.tr("Mark thread as read"),
 				payload: MarkReadPayload(entityId: target.entityId, lastEventId: eventId))
 		}
 		guard held else { return }
@@ -242,7 +242,7 @@ public final class DecisionService {
 			let group = UUID().uuidString
 			let queued = enqueue(
 				kind: Self.markUnreadKind, target: DecisionTarget(entityId: entityId), group: group,
-				summary: "Mark thread as unread", payload: MarkUnreadPayload(entityId: entityId),
+				summary: L10n.tr("Mark thread as unread"), payload: MarkUnreadPayload(entityId: entityId),
 				hold: false)
 			if queued { clear(entityId) }
 			return queued
@@ -273,14 +273,14 @@ public final class DecisionService {
 		let group = UUID().uuidString
 		let comment = enqueue(
 			kind: Self.commentKind, target: target, group: group,
-			summary: "Your reply on \u{201C}\(Self.excerpt(content))\u{201D}",
+			summary: L10n.tr("Your reply on \u{201C}{{excerpt}}\u{201D}", ["excerpt": Self.excerpt(content)]),
 			payload: CommentPayload(
 				entityId: target.entityId, content: content, parentEventId: target.parentEventId))
 		guard comment else { return }
 		var staysUnread = true
 		if let eventId = target.latestEventId, eventId > 0 {
 			staysUnread = !enqueue(
-				kind: Self.markReadKind, target: target, group: group, summary: "Mark thread as read",
+				kind: Self.markReadKind, target: target, group: group, summary: L10n.tr("Mark thread as read"),
 				payload: MarkReadPayload(entityId: target.entityId, lastEventId: eventId))
 		}
 		install(

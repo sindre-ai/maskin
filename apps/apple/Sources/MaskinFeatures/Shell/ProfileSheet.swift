@@ -84,7 +84,7 @@ struct ProfileSheet: View {
 					groupLabel(nil)
 					grouped([
 						AnyView(
-							ProfileRow(title: "Appearance", symbol: appearance.symbol, value: appearance.title, chevron: false) {
+							ProfileRow(title: "Appearance", symbol: appearance.symbol, value: L10n.tr(appearance.title), chevron: false) {
 								appearance = appearance.next
 							}),
 						AnyView(signOutRow),
@@ -218,21 +218,29 @@ struct ProfileSheet: View {
 
 	/// The name rides in the label, not a separate value: a label is always read back, a value on a button is not.
 	private var switchWorkspaceLabel: String {
-		guard let name = environment.workspaces.selected?.name else { return "Switch workspace" }
-		return "Switch workspace, \(name)"
+		guard let name = environment.workspaces.selected?.name else { return L10n.tr("Switch workspace") }
+		return L10n.tr("Switch workspace, {{name}}", ["name": name])
 	}
 
 	/// "Workspace name · Owner", else the email when no workspace is selected.
 	private func profileSubtitle(email: String?) -> String {
 		guard let name = environment.workspaces.selected?.name else { return email ?? "" }
-		return "\(name) \u{00B7} \(role.label)"
+		return L10n.tr("{{name}} \u{00B7} {{role}}", ["name": name, "role": L10n.tr(role.label)])
 	}
 
 	/// "4 agents · 3 flows".
 	private var workspaceSubtitle: String {
 		let agentCount = agents?.agents.count ?? 0
 		let flowCount = loops?.loops.count ?? 0
-		return "\(agentCount) \(agentCount == 1 ? "agent" : "agents") \u{00B7} \(flowCount) \(flowCount == 1 ? "flow" : "flows")"
+		let agentsText =
+			agentCount == 1
+			? L10n.tr("{{count}} agent", ["count": String(agentCount)])
+			: L10n.tr("{{count}} agents", ["count": String(agentCount)])
+		let flowsText =
+			flowCount == 1
+			? L10n.tr("{{count}} flow", ["count": String(flowCount)])
+			: L10n.tr("{{count}} flows", ["count": String(flowCount)])
+		return "\(agentsText) \u{00B7} \(flowsText)"
 	}
 
 	/// The workspace you are working in, with Switch.
@@ -240,7 +248,7 @@ struct ProfileSheet: View {
 		HStack(spacing: MaskinSpace.s8) {
 			MaskinLogoTile(size: MaskinSpace.s14 + MaskinSpace.s7)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				Text(environment.workspaces.selected?.name ?? "Choose workspace")
+				Text(environment.workspaces.selected?.name ?? L10n.tr("Choose workspace"))
 					.font(MaskinTypeface.sans(MaskinFontSize.t17, weight: .semibold, relativeTo: .body))
 					.foregroundStyle(MaskinColor.ink).lineLimit(1)
 				Text(workspaceSubtitle).maskinText(.caption).foregroundStyle(MaskinColor.ink4).lineLimit(1)
@@ -306,7 +314,7 @@ struct ProfileSheet: View {
 	@ViewBuilder
 	private func groupLabel(_ text: String?) -> some View {
 		if let text {
-			Text(text)
+			Text(L10n.tr(text))
 				.font(MaskinTypeface.sans(MaskinFontSize.t12, weight: .semibold, relativeTo: .caption))
 				.tracking(0.14 * MaskinFontSize.t12)
 				.textCase(.uppercase)
@@ -356,8 +364,10 @@ struct ProfileSheet: View {
 		switch item {
 		case .account: environment.auth.session?.name
 		case .billing: counts?.plan
-		case .appLock: appLock.map { $0.isEnabled ? "On" : "Off" }
-		case .agents: (agents?.workingCount ?? 0) > 0 ? "\(agents?.workingCount ?? 0) working" : nil
+		case .appLock: appLock.map { $0.isEnabled ? L10n.tr("On") : L10n.tr("Off") }
+		case .agents:
+			(agents?.workingCount ?? 0) > 0
+			? L10n.tr("{{count}} working", ["count": String(agents?.workingCount ?? 0)]) : nil
 		case .members: SettingsCountsStore.detail(counts?.members)
 		case .integrations: counts?.integrationsDetail
 		case .triggers: SettingsCountsStore.detail(counts?.triggers)
@@ -499,11 +509,11 @@ struct ProfileStatTile: View {
 					.font(MaskinTypeface.sans(MaskinFontSize.t26, weight: .bold, relativeTo: .title))
 					.foregroundStyle(MaskinColor.ink)
 					.monospacedDigit()
-				Text(label)
+				Text(L10n.tr(label))
 					.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
 					.foregroundStyle(MaskinColor.ink4)
 					.fixedSize(horizontal: false, vertical: true)
-				Text(destination)
+				Text(L10n.tr(destination))
 					.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold, relativeTo: .subheadline))
 					.foregroundStyle(MaskinColor.accent)
 					.padding(.top, MaskinSpace.s2)
@@ -515,7 +525,10 @@ struct ProfileStatTile: View {
 		.buttonStyle(.maskinPressed)
 		.filledCard(radius: MaskinRadius.tile)
 		.accessibilityElement(children: .ignore)
-		.accessibilityLabel("\(value) \(label). Opens \(destination)")
+		.accessibilityLabel(
+				L10n.tr(
+					"{{value}} {{label}}. Opens {{destination}}",
+					["value": String(value), "label": L10n.tr(label), "destination": L10n.tr(destination)]))
 	}
 }
 
@@ -531,7 +544,7 @@ private struct ProfileRow: View {
 		Button(action: action) {
 			HStack(spacing: MaskinSpace.s8) {
 				ProfileTile(symbol: symbol)
-				Text(title)
+				Text(L10n.tr(title))
 					.font(MaskinTypeface.sans(MaskinFontSize.t17, weight: .semibold, relativeTo: .body))
 					.foregroundStyle(MaskinColor.ink).lineLimit(1)
 				Spacer(minLength: MaskinSpace.s4)

@@ -78,12 +78,12 @@ struct SearchResultRow: View {
 	/// The kind word of the web row: Chat, Flow, Agent, Person, Automation, or the item type.
 	private var kindLabel: String? {
 		switch result.kind {
-		case .object: result.isFlow ? "Flow" : result.detail
-		case .chat: "Chat"
-		case .agent: "Agent"
-		case .person: "Person"
-		case .automation: "Automation"
-		case .file: "File"
+		case .object: result.isFlow ? L10n.tr("Flow") : result.detail
+		case .chat: L10n.tr("Chat")
+		case .agent: L10n.tr("Agent")
+		case .person: L10n.tr("Person")
+		case .automation: L10n.tr("Automation")
+		case .file: L10n.tr("File")
 		}
 	}
 

@@ -1,9 +1,11 @@
+import MaskinCore
+
 /// When Send must stay off although the shared model would turn it on: a file with no words goes
 /// as a chat message or a comment, but not into an edit and not into a message to an agent. The
 /// reason shows under the bar, so Send is never off without one.
 enum ComposerSendGate {
-	static let editNeedsWords = "Add some words to save this edit."
-	static let messageNeedsWords = "A file can't go to an agent chat yet. Add some words to send."
+	static var editNeedsWords: String { L10n.tr("Add some words to save this edit.") }
+	static var messageNeedsWords: String { L10n.tr("A file can't go to an agent chat yet. Add some words to send.") }
 
 	/// - Parameters:
 	///   - hasWords: the field holds text.

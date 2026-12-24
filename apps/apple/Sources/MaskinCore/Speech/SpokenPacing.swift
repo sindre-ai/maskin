@@ -14,9 +14,9 @@ public enum LiveCallPace: String, CaseIterable, Sendable, Identifiable {
 
 	public var title: String {
 		switch self {
-		case .relaxed: "Relaxed"
-		case .normal: "Normal"
-		case .quick: "Quick"
+		case .relaxed: L10n.tr("Relaxed")
+		case .normal: L10n.tr("Normal")
+		case .quick: L10n.tr("Quick")
 		}
 	}
 

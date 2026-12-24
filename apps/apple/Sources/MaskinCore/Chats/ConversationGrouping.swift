@@ -48,20 +48,23 @@ public enum ConversationGrouping {
 			.sorted { ($0.activityDate ?? .distantPast) > ($1.activityDate ?? .distantPast) }
 		let pinned = topical.filter(\.pinned)
 			.sorted { ($0.activityDate ?? .distantPast) > ($1.activityDate ?? .distantPast) }
-		for c in direct { append(c, key: .direct, label: "Direct messages") }
-		for c in pinned { append(c, key: .pinned, label: "Pinned") }
+		for c in direct { append(c, key: .direct, label: L10n.tr("Direct messages")) }
+		for c in pinned { append(c, key: .pinned, label: L10n.tr("Pinned")) }
 		for c in dated {
 			guard let date = c.activityDate else { continue }
 			let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
 			switch days {
-			case ...0: append(c, key: .today, label: "Today")
-			case 1: append(c, key: .yesterday, label: "Yesterday")
-			case 2...6: append(c, key: .thisWeek, label: "This week")
-			case 7...13: append(c, key: .lastWeek, label: "Last week")
+			case ...0: append(c, key: .today, label: L10n.tr("Today"))
+			case 1: append(c, key: .yesterday, label: L10n.tr("Yesterday"))
+			case 2...6: append(c, key: .thisWeek, label: L10n.tr("This week"))
+			case 7...13: append(c, key: .lastWeek, label: L10n.tr("Last week"))
 			default:
 				let parts = calendar.dateComponents([.year, .month], from: date)
 				let sameYear = parts.year == calendar.component(.year, from: now)
-				let month = calendar.monthSymbols[(parts.month ?? 1) - 1]
+				var monthCalendar = calendar
+				if UILanguageState.current == .da { monthCalendar.locale = UIFormat.locale }
+				var month = monthCalendar.monthSymbols[(parts.month ?? 1) - 1]
+				if UILanguageState.current == .da { month = month.prefix(1).uppercased() + month.dropFirst() }
 				append(
 					c, key: .init(rawValue: "month-\(parts.year ?? 0)-\(parts.month ?? 0)"),
 					label: sameYear ? month : "\(month) \(parts.year ?? 0)")
@@ -69,7 +72,7 @@ public enum ConversationGrouping {
 		}
 		let undated = topical.filter { !$0.pinned && $0.activityDate == nil }
 		if !undated.isEmpty {
-			groups.append(ConversationGroup(key: .earlier, label: "Earlier", items: undated))
+			groups.append(ConversationGroup(key: .earlier, label: L10n.tr("Earlier"), items: undated))
 		}
 		return groups
 	}

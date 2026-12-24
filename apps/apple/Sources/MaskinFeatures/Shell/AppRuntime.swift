@@ -739,8 +739,8 @@ public final class AppRuntime {
 	/// A user-facing sentence for a link the router refused, or `nil`.
 	var rejectionMessage: String? {
 		switch router.rejection {
-		case .notAMember: "You're not a member of the workspace this link points to."
-		case .unrecognized: "That link isn't something Maskin can open."
+		case .notAMember: L10n.tr("You're not a member of the workspace this link points to.")
+		case .unrecognized: L10n.tr("That link isn't something Maskin can open.")
 		case nil: nil
 		}
 	}

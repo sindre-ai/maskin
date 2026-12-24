@@ -117,21 +117,24 @@ public final class DriveWatchesStore {
 			try await api.stop(folderId: watch.folderId, idempotencyKey: UUID().uuidString)
 		} catch {
 			watches.insert(watch, at: min(index, watches.count))
-			actionError = (error as? SettingsError)?.message ?? "Couldn't stop that watch."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't stop that watch.")
 		}
 	}
 }
 
 /// Copy shared with `DRIVE_COPY` on the web (`apps/web/src/lib/drive-copy.ts`).
 public enum DriveWatchesCopy {
-	public static let label = "Folder watches"
-	public static let emptyTitle = "No folders are being watched"
-	public static let emptyDescription =
-		"Watches are set up from an agent's trigger settings. Once an agent watches a folder, it shows up here."
-	public static let loadError = "Could not load folder watches"
-	public static let stopWatch = "Stop watch"
-	public static func stopWatchLabel(_ folder: String) -> String { "Stop watch for \(folder)" }
-	public static let viewerReadOnly = "Viewers can read but not change this"
+	public static var label: String { L10n.tr("Folder watches") }
+	public static var emptyTitle: String { L10n.tr("No folders are being watched") }
+	public static var emptyDescription: String {
+		L10n.tr("Watches are set up from an agent's trigger settings. Once an agent watches a folder, it shows up here.")
+	}
+	public static var loadError: String { L10n.tr("Could not load folder watches") }
+	public static var stopWatch: String { L10n.tr("Stop watch") }
+	public static func stopWatchLabel(_ folder: String) -> String {
+		L10n.tr("Stop watch for {{folder}}", ["folder": folder])
+	}
+	public static var viewerReadOnly: String { L10n.tr("Viewers can read but not change this") }
 }
 
 public struct APIDriveWatchesSource: DriveWatchesAPI {
@@ -170,7 +173,7 @@ public struct APIDriveWatchesSource: DriveWatchesAPI {
 		let (data, status) = try await http.send(
 			"DELETE", "api/integrations/google-drive/watched-folders/\(encoded)", key: idempotencyKey)
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't stop that watch.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't stop that watch."))
 		}
 	}
 }
