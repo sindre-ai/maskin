@@ -376,11 +376,10 @@ describe('the default row and the chat lift', () => {
 		const ctx = { conversationId: CHAT, now: NOW }
 		expect(viewGrants(AGENT, KIND, [grant({ rung: 'read' }), lift()], [], ctx).own).toBe('read')
 		const alone = viewGrants(AGENT, KIND, [lift()], rows, ctx)
-		expect(alone).toEqual({
-			own: null,
-			rows: rows.filter((r) => r.kind !== KIND),
-			fromGrants: true,
-		})
+		expect(alone).toEqual({ own: null, rows, fromGrants: false })
+		expect(viewGrants(AGENT, KIND, [lift()], rows, { conversationId: 'chat-2', now: NOW })).toEqual(
+			{ own: null, rows, fromGrants: false },
+		)
 	})
 
 	it('never lowers: a lift below the own grant leaves the own grant', () => {

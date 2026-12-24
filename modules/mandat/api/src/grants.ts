@@ -159,7 +159,10 @@ export function viewGrants(
 			(g.agentId === null ? g.narrows : g.agentId === agentId) &&
 			grantIsLive(g, context.now),
 	)
-	if (mine.length === 0) return { own: null, rows: [...oldRows], fromGrants: false }
+	// A chat lift never stands alone: with no own grant or exception, the grants say nothing for
+	// this capability and today's rows and level stand untouched (dropping them could open).
+	if (!mine.some((g) => g.narrows || !g.conversationId))
+		return { own: null, rows: [...oldRows], fromGrants: false }
 	let own: CapabilityGrantRung | null = null
 	let lift: CapabilityGrantRung | null = null
 	const rows = oldRows.filter((r) => r.kind !== capability)
