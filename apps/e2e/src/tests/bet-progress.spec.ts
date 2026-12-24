@@ -20,7 +20,7 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 				title: 'Progress bet',
 				status: 'active',
 			})
-			for (const [index, status] of ['done', 'completed', 'todo', 'discarded'].entries()) {
+			for (const [index, status] of ['done', 'done', 'todo', 'discarded'].entries()) {
 				const task = await api.createObject(workspaceId, {
 					type: 'task',
 					title: `Progress task ${index + 1}`,
