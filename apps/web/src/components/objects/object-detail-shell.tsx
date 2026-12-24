@@ -3,6 +3,7 @@ import { AgentComposer } from '@/components/agents/agent-composer'
 import type { TagInputHandle } from '@/components/chat/tag-input'
 import { PageHeader } from '@/components/layout/page-header'
 import { LoopViewTab } from '@/components/loops/loop-view-tab'
+import { BetProgressCard } from '@/components/shared/bet-progress'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
@@ -33,6 +34,7 @@ import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import { deriveSidebarViewport, trackCreditLowShown, trackSidebarToggle } from '@/lib/analytics'
 import type { DisplaySettingsBody, ObjectResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import { computeBetProgress } from '@/lib/bet-status'
 import { typeLabel } from '@/lib/constants'
 import type { ObjectDetailTab } from '@/lib/object-detail-tab'
 import { isUpdatedBucket } from '@/lib/objects-updated-buckets'
@@ -243,6 +245,18 @@ export function ObjectDetailShell({
 		() => (confirmDuplicateFlag ? pendingDuplicateRows(graph, allObjects, object.id) : []),
 		[confirmDuplicateFlag, graph, allObjects, object.id],
 	)
+
+	// Progress card on a bet page (work-state-roll-up flag): done-of-total over the bet's own
+	// breaks_into tasks, read from the graph this page already loads, so no extra query.
+	const betWorkState = useFeatureFlag('work-state-roll-up')
+	const betProgress = useMemo(() => {
+		if (!betWorkState || object.type !== 'bet' || !graph) return undefined
+		const childIds = new Set<string>()
+		for (const rel of graph.relationships) {
+			if (rel.type === 'breaks_into' && rel.sourceId === object.id) childIds.add(rel.targetId)
+		}
+		return computeBetProgress(graph.connected_objects.filter((o) => childIds.has(o.id)))
+	}, [betWorkState, object.type, object.id, graph])
 
 	const activityCount = graph?.events?.length ?? 0
 
@@ -717,6 +731,7 @@ export function ObjectDetailShell({
 									workspaceId={workspaceId}
 									onContentChange={handleUpdateContent}
 								/>
+								{betProgress && <BetProgressCard progress={betProgress} className="mt-6" />}
 							</TabsContent>
 							<TabsContent value="related" className="mt-0">
 								<RelatedTab object={object} />

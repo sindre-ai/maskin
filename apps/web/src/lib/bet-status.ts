@@ -137,9 +137,58 @@ export function classifyBetStatus(
 	return { state: 'idle', pendingAction: null, decisionsSoFar }
 }
 
+export interface BetProgress {
+	/** Tasks counted: every child task except discarded and archived ones. */
+	total: number
+	done: number
+	/** Claimed (in progress or in review) with a live session. */
+	working: number
+	/** Open human-decision tasks. */
+	waiting: number
+	/** Counted, not done, not working, not waiting. */
+	notStarted: number
+}
+
+const UNCOUNTED_STATUSES = new Set(['discarded', 'archived'])
+
+/**
+ * Done-of-total for one bet. Discarded and archived tasks are not counted;
+ * done means status done or completed. A task is exactly one of done,
+ * waiting, working or notStarted, so the four always add up to total.
+ */
+export function computeBetProgress(childTasks: ChildTaskLike[]): BetProgress {
+	const progress: BetProgress = { total: 0, done: 0, working: 0, waiting: 0, notStarted: 0 }
+	for (const task of childTasks) {
+		if (task.type !== 'task' || UNCOUNTED_STATUSES.has(task.status)) continue
+		progress.total += 1
+		if (DONE_STATUSES.has(task.status)) progress.done += 1
+		else if (isHumanDecision(task) && OPEN_STATUSES.has(task.status)) progress.waiting += 1
+		else if (WIP_STATUSES.has(task.status) && task.activeSessionId) progress.working += 1
+		else progress.notStarted += 1
+	}
+	return progress
+}
+
 export interface BreaksIntoRel {
 	sourceId: string
 	targetId: string
+}
+
+/** Groups child tasks per bet in O(tasks + rels), shared by status and progress. */
+function groupChildrenByBet(
+	tasks: ChildTaskLike[],
+	breaksIntoRels: BreaksIntoRel[],
+): Map<string, ChildTaskLike[]> {
+	const tasksById = new Map(tasks.map((t) => [t.id, t]))
+	const childrenByBet = new Map<string, ChildTaskLike[]>()
+	for (const rel of breaksIntoRels) {
+		const child = tasksById.get(rel.targetId)
+		if (!child) continue
+		const bucket = childrenByBet.get(rel.sourceId)
+		if (bucket) bucket.push(child)
+		else childrenByBet.set(rel.sourceId, [child])
+	}
+	return childrenByBet
 }
 
 /**
@@ -157,18 +206,28 @@ export function buildBetStatuses(
 	const result = new Map<string, BetStatusResult>()
 	if (bets.length === 0) return result
 
-	const tasksById = new Map(tasks.map((t) => [t.id, t]))
-	const childrenByBet = new Map<string, ChildTaskLike[]>()
-	for (const rel of breaksIntoRels) {
-		const child = tasksById.get(rel.targetId)
-		if (!child) continue
-		const bucket = childrenByBet.get(rel.sourceId)
-		if (bucket) bucket.push(child)
-		else childrenByBet.set(rel.sourceId, [child])
-	}
-
+	const childrenByBet = groupChildrenByBet(tasks, breaksIntoRels)
 	for (const bet of bets) {
 		result.set(bet.id, classifyBetStatus(bet, childrenByBet.get(bet.id) ?? [], now))
+	}
+	return result
+}
+
+/**
+ * Build the `betId -> BetProgress` map for the Objects list from the same task
+ * and `breaks_into` sets that feed the bet status, so progress adds no query.
+ */
+export function buildBetProgress(
+	bets: BetLike[],
+	tasks: ChildTaskLike[],
+	breaksIntoRels: BreaksIntoRel[],
+): Map<string, BetProgress> {
+	const result = new Map<string, BetProgress>()
+	if (bets.length === 0) return result
+
+	const childrenByBet = groupChildrenByBet(tasks, breaksIntoRels)
+	for (const bet of bets) {
+		result.set(bet.id, computeBetProgress(childrenByBet.get(bet.id) ?? []))
 	}
 	return result
 }

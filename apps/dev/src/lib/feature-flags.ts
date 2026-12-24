@@ -202,6 +202,15 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	/**
+	 * Gates the work-state surfaces on bets (bet [People can't tell whether agents are working on a bet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d33b109b-4113-4b8e-9373-8a98d2c4eb98)):
+	 * the done-of-total progress bar and "4/9" on bet rows in the Objects list, and the Progress card
+	 * on the bet page. Actor-scoped, frontend only: the Objects route and the item page shell each
+	 * read it once. Off means rows and the bet page look as they do today. It reads data the pages
+	 * already load, so there is no endpoint or schema change. Every task of the bet reuses this one flag
+	 * (roll-up state, popover, timeline, progress). Retire once the bet is on for everyone.
+	 */
+	WORK_STATE_ROLL_UP: 'work-state-roll-up',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

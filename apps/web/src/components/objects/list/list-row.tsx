@@ -1,4 +1,5 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { BetProgressCell, BetProgressLine } from '@/components/shared/bet-progress'
 import { IndicatorBadgeRow } from '@/components/shared/indicator-badge'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -7,7 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { useStar } from '@/hooks/use-star'
 import { isActive, isRunning } from '@/lib/agent-status'
 import type { ActorListItem, NotificationResponse, ObjectResponse } from '@/lib/api'
-import type { BetStatusResult } from '@/lib/bet-status'
+import type { BetProgress, BetStatusResult } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { statusStage } from '@/lib/constants'
 import { highlightText } from '@/lib/search-highlight'
@@ -43,6 +44,8 @@ export interface ListRowProps {
 	 *  matching the "Waiting on you" pill's own ordering.  */
 	pendingAskCount?: number
 	betStatus?: BetStatusResult
+	/** Done-of-total for a bet row. Only passed with the work-state-roll-up flag on. */
+	betProgress?: BetProgress
 	showBetStatusIndicator?: boolean
 	columnVisibility: VisibilityState
 	/** True once any row in the list is selected. Flips the whole list from the
@@ -68,6 +71,7 @@ export function ListRow({
 	ask,
 	pendingAskCount,
 	betStatus,
+	betProgress,
 	showBetStatusIndicator,
 	columnVisibility,
 	anySelected,
@@ -306,6 +310,7 @@ export function ListRow({
 						)}
 					</p>
 				)}
+				{betProgress && <BetProgressLine progress={betProgress} />}
 				{priorStatus && (
 					<p className="truncate text-xs leading-snug text-muted-foreground">
 						was {priorStatus.replace(/_/g, ' ')}
@@ -316,6 +321,7 @@ export function ListRow({
 			    group header when grouped by status. A status the ring has no stage for
 			    (a custom one) keeps its word beside the ring from `sm` up, so it never
 			    reads as a stage it isn't. */}
+			{betProgress && <BetProgressCell progress={betProgress} />}
 			{showTag && (
 				<>
 					{statusStage(object.status) === 'unknown' && (
