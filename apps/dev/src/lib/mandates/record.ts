@@ -11,7 +11,7 @@ import {
 	type MandateTier,
 	type ShadowVerdict,
 } from '@maskin/shared'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, gte, sql } from 'drizzle-orm'
 import { recordEventReturning } from '../events/record-event'
 import { logger } from '../logger'
 import { resolveInitiator } from './initiator'
@@ -68,6 +68,12 @@ export interface GateDecisionData {
 	causeEventId: number | null
 	/** Set when this record corrects an older decision record. */
 	corrects: number | null
+	/**
+	 * Set on a record that repeats are counted on: the same agent, tool and cause in one day land on
+	 * this one record and raise repeats, so a looping agent cannot flood the table (spec section 3).
+	 */
+	dedupe_key?: string
+	repeats?: number
 }
 
 export interface RecordGateDecisionParams {
@@ -91,6 +97,11 @@ export interface RecordGateDecisionParams {
 	/** Default: the event that created the session. */
 	causeEventId?: number | null
 	corrects?: number | null
+	/**
+	 * Set by a refusing path. The same key on the same day is the same record: its repeats go up
+	 * and nothing new is written.
+	 */
+	dedupeKey?: string
 }
 
 export interface RecordedDecision {
@@ -169,6 +180,49 @@ export async function recordGateDecision(
 	db: Database,
 	p: RecordGateDecisionParams,
 ): Promise<RecordedDecision> {
+	const key = p.dedupeKey
+	if (!key) return insertGateDecision(db, p)
+	return db.transaction(async (tx) => {
+		const txDb = tx as unknown as Database
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gate-record:${key}`}))`)
+		const since = new Date(
+			Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()),
+		)
+		const [existing] = await tx
+			.select({ id: events.id, repeats: sql<string>`coalesce(${events.data}->>'repeats', '1')` })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.action, GATE_DECISION_ACTION),
+					eq(events.actorId, p.agentId),
+					sql`${events.data}->>'dedupe_key' = ${key}`,
+					gte(events.createdAt, since),
+				),
+			)
+			.orderBy(desc(events.id))
+			.limit(1)
+		if (existing) {
+			await tx
+				.update(events)
+				.set({
+					data: sql`jsonb_set(${events.data}, '{repeats}', to_jsonb(${Number(existing.repeats) + 1}::int))`,
+				})
+				.where(eq(events.id, existing.id))
+			return {
+				eventId: existing.id,
+				wording: wordDecision(p.decision, p.kindLabel),
+				initiator: await resolveInitiator(txDb, p.sessionId),
+			}
+		}
+		return insertGateDecision(txDb, p)
+	})
+}
+
+async function insertGateDecision(
+	db: Database,
+	p: RecordGateDecisionParams,
+): Promise<RecordedDecision> {
 	const initiator = await resolveInitiator(db, p.sessionId)
 	let { description, decision } = p
 	if (description.initiator !== initiator) {
@@ -211,6 +265,7 @@ export async function recordGateDecision(
 		rehearsed: p.rehearsed ?? false,
 		causeEventId: p.causeEventId !== undefined ? p.causeEventId : facts.startedEventId,
 		corrects: p.corrects ?? null,
+		...(p.dedupeKey ? { dedupe_key: p.dedupeKey, repeats: 1 } : {}),
 	}
 	const { entityType, entityId } = filingEntity({
 		objectId,

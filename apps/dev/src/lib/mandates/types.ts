@@ -1,3 +1,4 @@
+import type { ProtectionId } from '@mandat/api'
 import type {
 	FloorId,
 	GateOutcome,
@@ -76,6 +77,12 @@ export type DecisionCause =
 	| { source: 'unplaced' }
 	| { source: 'no_rule' }
 	| { source: 'not_a_write' }
+	/** A new protection of the one resolver lowered the answer (stop, outside content, caps). */
+	| { source: 'protection'; protection: ProtectionId }
+	/** The flow the session runs in is in pilot, so an outbound call waits for a person. */
+	| { source: 'flow_stage' }
+	/** A rule built into one tool or provider refused it (a send that needs approval, a locked period). */
+	| { source: 'tool_rule'; code: string }
 
 /** The inputs the gate used, stored with each decision so a replay never guesses. */
 export interface DecisionInputs {

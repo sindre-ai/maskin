@@ -108,4 +108,21 @@ describe('composeGrantsPage', () => {
 		expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)))
 		expect(p.floors.map((f) => f.id)).toContain('finance_write')
 	})
+
+	it('carries the live stops, the workspace one with no agent', () => {
+		const stops = [
+			{ agent: null, by: 'Sam', at: '2026-12-24T08:00:00.000Z' },
+			{ agent: AGENT_A, by: null, at: '2026-12-24T09:00:00.000Z' },
+		]
+		const p = composeGrantsPage({
+			canEdit: true,
+			agents,
+			accessByAgent: new Map(),
+			grants: [],
+			rows: [],
+			stops,
+		})
+		expect(p.stops).toEqual(stops)
+		expect(page().stops).toEqual([])
+	})
 })

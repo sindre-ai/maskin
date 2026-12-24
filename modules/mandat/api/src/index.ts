@@ -38,6 +38,33 @@ export {
 } from './seen-answers-store'
 export { loadCapabilityGrants } from './store'
 export {
+	AUDIENCE_LABEL,
+	AUDIENCE_PHRASE,
+	INITIATOR_LABEL,
+	INITIATOR_PHRASE,
+	type RuleFacts,
+	ruleSentence,
+} from './rule-sentence'
+export {
+	BATCH_HELD_OVER,
+	type CapabilityTag,
+	DAILY_COUNT_CAPS,
+	PROTECTION_IDS,
+	type ProtectionEffect,
+	type ProtectionFacts,
+	type ProtectionId,
+	type ProtectionMode,
+	type ProtectionResult,
+	SHADOW_DECIDE_BY_DAYS,
+	applyProtections,
+	decideByDate,
+	defaultModes,
+	directCallOutcome,
+	lowerRung,
+	outsideContentCeiling,
+	rungOfOutcome,
+} from './resolver'
+export {
 	DONE_WHEN_CHECKERS,
 	DONE_WHEN_CHECKER_LABELS,
 	EXAMPLE_USE_CASE,

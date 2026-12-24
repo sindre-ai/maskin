@@ -263,6 +263,26 @@ export const OPEN_ROUTES: OpenRoute[] = [
  * entry needs a viewer 403 case in integration/viewer-read-only.test.ts.
  */
 export const HAND_GATED_ROUTES: OpenRoute[] = [
+	[
+		'POST',
+		'/api/access/stop',
+		'person only, checked in the handler: a human admin or owner stops an agent',
+	],
+	[
+		'POST',
+		'/api/access/resume',
+		'person only, checked in the handler: a human admin or owner resumes an agent',
+	],
+	[
+		'PUT',
+		'/api/access/protections',
+		'person only, checked in the handler: a human admin or owner turns a protection on',
+	],
+	[
+		'POST',
+		'/api/access/protections/turn-all-on',
+		'person only, checked in the handler: a human admin or owner turns every protection on',
+	],
 	['POST', '/api/integrations/deepdots/mcp', 'MCP endpoint, tools read as the workspace'],
 	[
 		'POST',
