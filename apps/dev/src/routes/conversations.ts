@@ -13,6 +13,7 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import {
+	DIRECT_CHAT_MAX_PARTICIPANTS,
 	type MessageLinkPreview,
 	type MessageQuestion,
 	type MessageQuestionAnswered,
@@ -30,6 +31,7 @@ import {
 	removeReactionQuerySchema,
 	setLinkPreviewRemovedSchema,
 	stripServerOwnedMetadata,
+	teamKeyOfTags,
 	threadListQuerySchema,
 	updateConversationParticipantStateSchema,
 	updateConversationSchema,
@@ -50,6 +52,7 @@ import {
 	or,
 	sql,
 } from 'drizzle-orm'
+import { actorTagsSql } from '../lib/actor-tags-sql'
 import {
 	resolveChatTagClient,
 	trackMessageEditedWithTags,
@@ -903,6 +906,57 @@ app.openapi(listConversationsRoute, (async (c) => {
 					AND a.type = 'human'
 			)`,
 		)
+	}
+	if (query.team?.length) {
+		// A team is an agent's first tag. The tags are few and sit on the actors, so the agents of the
+		// selected teams are found here with the shared rule and the filter is a plain id match.
+		const wanted = new Set(query.team.map((t) => t.toLowerCase()))
+		const agents = await db
+			.select({ id: actors.id, tags: actorTagsSql })
+			.from(actors)
+			.innerJoin(workspaceMembers, eq(workspaceMembers.actorId, actors.id))
+			.where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(actors.type, 'agent')))
+		const teamAgentIds = agents
+			.filter((a) => {
+				const key = teamKeyOfTags(a.tags)
+				return key !== undefined && wanted.has(key)
+			})
+			.map((a) => a.id)
+		conditions.push(
+			teamAgentIds.length === 0
+				? sql`false`
+				: sql`EXISTS (
+					SELECT 1 FROM conversation_participants cpt
+					WHERE cpt.conversation_id = conversations.id
+						AND cpt.left_at IS NULL
+						AND cpt.actor_id IN (${sql.join(
+							teamAgentIds.map((id) => sql`${id}`),
+							sql`, `,
+						)})
+				)`,
+		)
+	}
+	if (query.type?.length) {
+		// The same rule as chatType in the shared package. Literal, table-qualified SQL, and the count
+		// has its own alias because the outer query already joins the caller's participant row.
+		const hasSubject = sql`(conversations.subject_type IS NOT NULL OR conversations.subject_id IS NOT NULL)`
+		const activeCount = sql`(
+			SELECT count(*) FROM conversation_participants cpn
+			WHERE cpn.conversation_id = conversations.id AND cpn.left_at IS NULL
+		)`
+		const typeConditions: SQL[] = []
+		if (query.type.includes('topic')) typeConditions.push(hasSubject)
+		if (query.type.includes('direct')) {
+			typeConditions.push(
+				sql`(NOT ${hasSubject} AND ${activeCount} <= ${DIRECT_CHAT_MAX_PARTICIPANTS})`,
+			)
+		}
+		if (query.type.includes('group')) {
+			typeConditions.push(
+				sql`(NOT ${hasSubject} AND ${activeCount} > ${DIRECT_CHAT_MAX_PARTICIPANTS})`,
+			)
+		}
+		conditions.push(or(...typeConditions) as SQL)
 	}
 	const hasUnread = hasUnreadFor(callerId)
 	// Later: ended by the next message, which moves last_message_at past the mark. Compared in SQL so
