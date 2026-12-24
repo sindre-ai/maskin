@@ -92,7 +92,8 @@ export interface PendingCause {
  * order they arrived. A single kept start is passed through as it was.
  */
 export function mergeKeptPrompts(causes: PendingCause[]): string {
-	if (causes.length === 1) return causes[0].prompt
+	const only = causes[0]
+	if (causes.length === 1 && only) return only.prompt
 	const parts = causes.map(
 		(c, i) => `Kept start ${i + 1} of ${causes.length} (${c.cause}, ${c.at}):\n${c.prompt}`,
 	)
@@ -772,6 +773,7 @@ async function createFollowUp(
 	claims: { claimKey: string }[],
 ): Promise<string | null> {
 	const first = causes[0]
+	if (!first) return null
 	const base = {
 		workspaceId: parent.workspaceId,
 		objectId: parent.objectId,
