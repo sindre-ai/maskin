@@ -25,6 +25,7 @@ import {
 	listLoopStepsResponseSchema,
 	listLoopsResponseSchema,
 	loopNextStepsResponseSchema,
+	loopTargetPeriodUnitSchema,
 	loopTargetSchema,
 	normalizeTags,
 	readChanges,
@@ -242,6 +243,12 @@ type TargetObjectRow = {
 	metadata: unknown
 }
 
+/** The period unit stored on a target object, or undefined when it is empty or not a known unit. */
+function periodUnitOf(value: unknown): LoopTarget['period_unit'] {
+	const parsed = loopTargetPeriodUnitSchema.safeParse(value)
+	return parsed.success ? parsed.data : undefined
+}
+
 /**
  * A flow's targets list from its target objects (linked with `target_of`).
  * Same row shape as `readLoopTargets`: title is the label, driver the owner.
@@ -265,6 +272,7 @@ function targetsFromObjects(
 			target: meta.target,
 			ownerActorId: row.driver ?? undefined,
 			pace_policy: old?.pace_policy,
+			period_unit: periodUnitOf(meta.period_unit) ?? old?.period_unit,
 		})
 		if (parsed.success) cleaned.push(parsed.data)
 	}
