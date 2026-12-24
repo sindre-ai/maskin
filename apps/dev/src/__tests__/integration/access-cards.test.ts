@@ -231,6 +231,11 @@ describe('the Cancel card', () => {
 			tap,
 		})
 		expect(outcome.ok).toBe(true)
+		// The drop is a rung change from a card: it is reported so grant_changed can be sent.
+		expect(outcome.ok && outcome.change).toMatchObject({
+			oldRung: 'check_then_do',
+			newRung: 'ask',
+		})
 		const [held] = await db.select().from(heldSends).where(eq(heldSends.id, s.held.id))
 		expect(held?.status).toBe('cancelled')
 		const [rule] = await db.select().from(mandates).where(eq(mandates.id, s.rowId))
@@ -252,8 +257,40 @@ describe('the Cancel card', () => {
 			tap: putBack,
 		})
 		expect(restored.ok).toBe(true)
+		expect(restored.ok && restored.change).toMatchObject({
+			oldRung: 'ask',
+			newRung: 'do_and_tell',
+		})
 		const [after] = await db.select().from(mandates).where(eq(mandates.id, s.rowId))
 		expect(after?.tier).toBe('do_and_tell')
+	})
+
+	it('a cancel rolls back with the reply when the reply fails', async () => {
+		const s = await setup()
+		await ensureCancelCard(db, s.held)
+		const [posted] = await cardEvents(s.workspace.id, HELD_SEND_CARD_POSTED_ACTION)
+		const tap = await resolveCancelCardTap(db, {
+			workspaceId: s.workspace.id,
+			entityId: s.draft.id,
+			parentEventId: Number((posted?.data as { card_event_id: string }).card_event_id),
+			content: 'Cancel it',
+		})
+		if (!tap) throw new Error('no tap')
+		await expect(
+			db.transaction(async (tx) => {
+				const outcome = await applyCancelCardTap(tx as unknown as typeof db, {
+					workspaceId: s.workspace.id,
+					personId: human,
+					tap,
+				})
+				expect(outcome.ok).toBe(true)
+				throw new Error('reply failed')
+			}),
+		).rejects.toThrow('reply failed')
+		const [held] = await db.select().from(heldSends).where(eq(heldSends.id, s.held.id))
+		expect(held?.status).toBe('held')
+		const [rule] = await db.select().from(mandates).where(eq(mandates.id, s.rowId))
+		expect(rule?.tier).toBe('do_and_tell')
 	})
 
 	it('a send that already went cannot be cancelled and says so', async () => {

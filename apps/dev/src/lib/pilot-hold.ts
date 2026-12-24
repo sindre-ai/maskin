@@ -172,7 +172,9 @@ export function buildGateCard(input: {
 				? {
 						sentence: rungSentence({
 							agent: input.agentName,
-							verb: step,
+							// The grant covers the whole integration, so the sentence names it, not one tool.
+							verb: `use ${access.thing}`,
+							kindLabel: access.thing,
 							rung: 'do',
 						}),
 					}

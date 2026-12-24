@@ -151,3 +151,33 @@ export function captureGrantChanged(input: {
 		new_rung: rungOfAccess(change.access),
 	})
 }
+
+/** A rule row that moved a rung because of a card tap (Cancel drops it, Put it back raises it). */
+export interface RowRungChange {
+	/** The row's agent, or null for a row that covers every agent. */
+	agentId: string | null
+	/** The row's kind, for example email. */
+	capability: string
+	oldRung: string
+	newRung: string
+}
+
+/**
+ * The same grant_changed event for a rule row a card moved. Send it after the commit. Ids and
+ * rungs only. Nothing is sent when the rung did not move.
+ */
+export function captureRowRungChanged(input: {
+	workspaceId: string
+	personId: string
+	change: RowRungChange
+}): void {
+	const { change } = input
+	if (change.oldRung === change.newRung) return
+	void capturePosthogEvent('grant_changed', input.personId, {
+		workspace_id: input.workspaceId,
+		agent_id: change.agentId,
+		capability: change.capability,
+		old_rung: change.oldRung,
+		new_rung: change.newRung,
+	})
+}

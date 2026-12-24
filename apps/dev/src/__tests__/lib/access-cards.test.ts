@@ -1,3 +1,4 @@
+import { ruleSentence } from '@mandat/api'
 import { commentDecisionSchema, validateDecisionProse } from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
 import { buildAccessCard } from '../../lib/access-cards/access-card'
@@ -7,6 +8,7 @@ import {
 	PUT_BACK_LABEL,
 	buildPutBackCard,
 } from '../../lib/access-cards/put-back-card'
+import { kindLabel } from '../../lib/mandates/overview'
 import { AUTOMATE_LABEL, answerOf, buildGateCard } from '../../lib/pilot-hold'
 
 const NOW = new Date('2026-12-24T10:00:00Z')
@@ -35,7 +37,7 @@ describe('the Ask card (rule step)', () => {
 		expect(card.content).toContain('Email is on Ask for Sam.')
 		const automate = card.decision.options.find((o) => o.label === AUTOMATE_LABEL)
 		expect(automate?.consequences[0]).toBe(
-			'Sam will now gmail send without asking and without a note.',
+			'Sam will now use Email without asking and without a note.',
 		)
 		expectCleanCard(card.decision, true)
 	})
@@ -91,7 +93,13 @@ describe('the Put back card', () => {
 		const card = buildPutBackCard({ agentName: 'Sam', kind: 'email', fromTier: 'do_and_tell' })
 		expect(card.decision.options.map((o) => o.label)).toEqual([LEAVE_IT_LABEL, PUT_BACK_LABEL])
 		expect(card.decision.options[1]?.consequences[0]).toBe(
-			'Sam will now send email without asking, and list it in your daily summary.',
+			ruleSentence({
+				agentName: 'Sam',
+				kindLabel: kindLabel('email'),
+				tier: 'do_and_tell',
+				audience: null,
+				initiator: null,
+			}),
 		)
 		expectCleanCard(card.decision)
 	})
@@ -106,9 +114,7 @@ describe('the Access card', () => {
 			reason: 'To file the bug it found.',
 		})
 		expect(card.decision.options.map((o) => o.label)).toEqual(['Allow it', 'Not now'])
-		expect(card.decision.options[0]?.consequences[0]).toBe(
-			'Sam will prepare to use Linear and wait for your yes each time.',
-		)
+		expect(card.decision.options[0]?.consequences[0]).toBe('Sam asks a person first on Linear.')
 		expect(card.content).toContain('Why: To file the bug it found.')
 		expectCleanCard(card.decision)
 	})

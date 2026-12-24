@@ -41,6 +41,7 @@ export function buildAccessCard(input: {
 	const sentence = rungSentence({
 		agent: input.agentName,
 		verb: `use ${input.thing}`,
+		kindLabel: input.thing,
 		rung: RUNG_OF_ASK[input.level],
 	})
 	const why = input.reason ? ` Why: ${input.reason}` : ''

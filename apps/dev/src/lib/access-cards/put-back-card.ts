@@ -8,8 +8,10 @@ import { recordEvent } from '../events/record-event'
 import { FLAGS, isFlagEnabledForWorkspace } from '../feature-flags'
 import { putBackRow } from '../held-sends/cancel'
 import { logger } from '../logger'
+import { kindLabel } from '../mandates/overview'
 import { cardRecipient } from '../pilot-hold'
 import { plainKind } from './cancel-card'
+import type { RowRungChange } from './set-grant'
 
 /**
  * The Digest card for a row that dropped (the access page design, For You cards). A cancel counts
@@ -30,8 +32,15 @@ export function buildPutBackCard(input: {
 	fromTier: MandateTier
 }): { content: string; decision: CommentDecision } {
 	const kind = plainKind(input.kind)
-	const now = rungSentence({ agent: input.agentName, verb: `send ${kind}`, rung: 'ask' })
-	const back = rungSentence({ agent: input.agentName, verb: `send ${kind}`, rung: input.fromTier })
+	const label = kindLabel(input.kind)
+	const verb = `send ${kind}`
+	const now = rungSentence({ agent: input.agentName, verb, kindLabel: label, rung: 'ask' })
+	const back = rungSentence({
+		agent: input.agentName,
+		verb,
+		kindLabel: label,
+		rung: input.fromTier,
+	})
 	return {
 		content: `You cancelled a ${kind} from ${input.agentName}, so it now waits for your yes each time.\n\n${now}`,
 		decision: {
@@ -169,14 +178,27 @@ export async function resolvePutBackCardTap(
 export async function applyPutBackCardTap(
 	db: Database,
 	params: { workspaceId: string; personId: string; tap: PutBackCardTap },
-): Promise<{ ok: true } | { ok: false; code: 'FORBIDDEN' | 'CONFLICT'; message: string }> {
+): Promise<
+	| { ok: true; change?: RowRungChange }
+	| { ok: false; code: 'FORBIDDEN' | 'CONFLICT'; message: string }
+> {
 	if (params.tap.answer === 'leave') return { ok: true }
 	const outcome = await putBackRow(db, {
 		workspaceId: params.workspaceId,
 		heldSendId: params.tap.heldSendId,
 		actorId: params.personId,
 	})
-	if (outcome.ok) return { ok: true }
+	if (outcome.ok) {
+		return {
+			ok: true,
+			change: {
+				agentId: outcome.agentId,
+				capability: outcome.kind,
+				oldRung: outcome.from,
+				newRung: outcome.tier,
+			},
+		}
+	}
 	if (outcome.reason === 'not_allowed') {
 		return {
 			ok: false,

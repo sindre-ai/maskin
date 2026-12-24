@@ -32,7 +32,9 @@ import { applyPutBackCardTap, resolvePutBackCardTap } from '../lib/access-cards/
 import {
 	type CardGrantChange,
 	CardGrantError,
+	type RowRungChange,
 	captureGrantChanged,
+	captureRowRungChanged,
 	setGrantFromCard,
 } from '../lib/access-cards/set-grant'
 import {
@@ -628,8 +630,10 @@ app.openapi(createCommentRoute, (async (c) => {
 			})
 		: null
 
-	// A person tapping Cancel it or Send now on a cancel card acts on that held send before their
-	// reply is written, and a send that already went answers with a plain line and keeps the card.
+	// A person tapping Cancel it or Send now on a cancel card acts on that held send, and Put it back
+	// on the card a cancel offered restores the dropped row. Both run inside the reply transaction
+	// below, so the tap and the answer commit together or not at all. A send that already went, or
+	// a row that changed, answers with a plain line and keeps the card.
 	const cancelCardTap = mayApprove
 		? await resolveCancelCardTap(db, {
 				workspaceId,
@@ -638,21 +642,6 @@ app.openapi(createCommentRoute, (async (c) => {
 				content: body.content,
 			})
 		: null
-	if (cancelCardTap) {
-		const outcome = await applyCancelCardTap(db, {
-			workspaceId,
-			personId: actorId,
-			tap: cancelCardTap,
-		})
-		if (!outcome.ok) {
-			return c.json(
-				createApiError(outcome.code, outcome.message),
-				(outcome.code === 'FORBIDDEN' ? 403 : 409) as never,
-			)
-		}
-	}
-
-	// Put it back on the card a cancel offered restores the dropped row; Leave it changes nothing.
 	const putBackTap = mayApprove
 		? await resolvePutBackCardTap(db, {
 				workspaceId,
@@ -661,19 +650,8 @@ app.openapi(createCommentRoute, (async (c) => {
 				content: body.content,
 			})
 		: null
-	if (putBackTap) {
-		const outcome = await applyPutBackCardTap(db, {
-			workspaceId,
-			personId: actorId,
-			tap: putBackTap,
-		})
-		if (!outcome.ok) {
-			return c.json(
-				createApiError(outcome.code, outcome.message),
-				(outcome.code === 'FORBIDDEN' ? 403 : 409) as never,
-			)
-		}
-	}
+	let cardTapRefusal: { code: 'FORBIDDEN' | 'CONFLICT'; message: string } | undefined
+	let rowRungChange: RowRungChange | undefined
 
 	const post = (writer: typeof db) =>
 		postComment(writer, {
@@ -700,12 +678,38 @@ app.openapi(createCommentRoute, (async (c) => {
 			!deletionTap &&
 			!flowCallTap &&
 			!accessCardTap &&
+			!cancelCardTap &&
+			!putBackTap &&
 			!doneWhenTap &&
 			!youtubeTap &&
 			!lessonTap &&
 			!doneWhenDraft
 				? await post(db)
 				: await db.transaction(async (tx) => {
+						if (cancelCardTap) {
+							const outcome = await applyCancelCardTap(tx as unknown as typeof db, {
+								workspaceId,
+								personId: actorId,
+								tap: cancelCardTap,
+							})
+							if (!outcome.ok) {
+								cardTapRefusal = outcome
+								return null
+							}
+							rowRungChange = outcome.change
+						}
+						if (putBackTap) {
+							const outcome = await applyPutBackCardTap(tx as unknown as typeof db, {
+								workspaceId,
+								personId: actorId,
+								tap: putBackTap,
+							})
+							if (!outcome.ok) {
+								cardTapRefusal = outcome
+								return null
+							}
+							rowRungChange = outcome.change
+						}
 						if (deletionTap) {
 							await recordAgentDeletionApproval(tx, {
 								workspaceId,
@@ -834,12 +838,21 @@ app.openapi(createCommentRoute, (async (c) => {
 		}
 		throw err
 	}
+	if (!result && cardTapRefusal) {
+		return c.json(
+			createApiError(cardTapRefusal.code, cardTapRefusal.message),
+			(cardTapRefusal.code === 'FORBIDDEN' ? 403 : 409) as never,
+		)
+	}
 	if (!result) {
 		const refusal = youtubeDecision && !youtubeDecision.ok ? youtubeDecision.reason : 'not_pending'
 		const refused = YOUTUBE_TAP_REFUSALS[refusal]
 		return c.json(createApiError(refused.code, refused.message), refused.status as never)
 	}
 	const { comment, unresolvedMentions } = result
+	if (rowRungChange) {
+		captureRowRungChanged({ workspaceId, personId: actorId, change: rowRungChange })
+	}
 	const grantedAgentId = flowCallTap?.requestedBy ?? accessCardTap?.agentId
 	if (grantChange && grantedAgentId) {
 		captureGrantChanged({

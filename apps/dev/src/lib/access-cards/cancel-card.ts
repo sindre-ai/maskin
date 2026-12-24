@@ -1,6 +1,6 @@
 import { rungSentence } from '@mandat/api'
 import type { Database } from '@maskin/db'
-import { events, actors, heldSends, objects } from '@maskin/db/schema'
+import { events, actors, heldSends, mandates, objects } from '@maskin/db/schema'
 import type { CommentDecision } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import { postComment } from '../comments'
@@ -9,9 +9,11 @@ import { FLAGS, isFlagEnabledForWorkspace } from '../feature-flags'
 import { cancelHeldSend } from '../held-sends/cancel'
 import type { HeldSendRow } from '../held-sends/hold'
 import { logger } from '../logger'
+import { kindLabel } from '../mandates/overview'
 import { cardRecipient } from '../pilot-hold'
 import { isWorkspaceHumanNonViewer } from '../workspace-auth'
 import { ensurePutBackCard } from './put-back-card'
+import type { RowRungChange } from './set-grant'
 
 /**
  * The Cancel card (the access page design, For You cards). When a send is allowed and held for its
@@ -48,8 +50,8 @@ export function buildCancelCard(input: {
 	const sentence = rungSentence({
 		agent: input.agentName,
 		verb: `send ${kind}`,
+		kindLabel: kindLabel(input.kind),
 		rung: 'check_then_do',
-		windowMinutes: minutes,
 	})
 	return {
 		content: `${goes}. It passed its check. Cancel it before then, or send it now.\n\n${sentence}\n\nAbout: ${input.itemLine}`,
@@ -190,7 +192,7 @@ export async function resolveCancelCardTap(
 }
 
 export type CancelCardOutcome =
-	| { ok: true }
+	| { ok: true; change?: RowRungChange }
 	| { ok: false; code: 'FORBIDDEN' | 'CONFLICT'; message: string }
 
 /**
@@ -210,8 +212,24 @@ export async function applyCancelCardTap(
 		})
 		if (outcome.ok) {
 			// A cancel counts as a correction and drops the row to Ask: offer Put it back.
-			if (outcome.drop.result === 'dropped') await ensurePutBackCard(db, outcome.held.id)
-			return { ok: true }
+			if (outcome.drop.result !== 'dropped') return { ok: true }
+			await ensurePutBackCard(db, outcome.held.id)
+			const [row] = outcome.held.mandateId
+				? await db
+						.select({ agentId: mandates.agentId })
+						.from(mandates)
+						.where(eq(mandates.id, outcome.held.mandateId))
+						.limit(1)
+				: []
+			return {
+				ok: true,
+				change: {
+					agentId: row?.agentId ?? null,
+					capability: outcome.held.kind,
+					oldRung: outcome.drop.from,
+					newRung: outcome.drop.to,
+				},
+			}
 		}
 		if (outcome.reason === 'not_allowed') {
 			return { ok: false, code: 'FORBIDDEN', message: 'Only a person who can write may cancel.' }

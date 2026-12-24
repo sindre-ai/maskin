@@ -1,31 +1,30 @@
 import type { CapabilityGrantRung } from '@maskin/db/schema'
 import { GRANT_RUNG_LABELS } from './grants'
+import { ruleSentence } from './rule-sentence'
 
 /**
- * The one sentence that says what a rung means for one agent and one thing. The Who may sheet, the
- * toast and every For You card (Ask, Cancel, Access, Digest) use this string, so a person reads
- * the same words wherever the question comes up. It is composed from the grant, never typed per
- * surface. Pure: no database, no clock. It names only the agent, a verb phrase and a limit, so no
+ * The one sentence that says what a rung means for one agent and one thing. The three rungs the
+ * Who may sheet prints as rules (Ask, Check then do, Do and tell) are composed by ruleSentence, the
+ * sheet's own function, so a card and the sheet say the same words. Only Off, Read and Do, which
+ * the sheet does not print as rules, have their words here. It is composed from the grant, never
+ * typed per surface. Pure: no database, no clock. It names only the agent, a verb phrase and a limit, so no
  * customer text can reach it.
  *
  * Words come from the access page design (Copy, "The sentence, by rung").
  */
 
-/** Minutes a person has to cancel at Check then do. The same default the hold uses. */
-export const CANCEL_WINDOW_MINUTES = 15
-
 export interface RungSentenceInput {
 	/** The agent's name. */
 	agent: string
-	/** What the agent does, as a verb phrase: "send email", "post on LinkedIn". */
+	/** What the agent does, as a verb phrase: "send email", "use Gmail". For Off, Read and Do. */
 	verb: string
+	/** The thing as the Who may sheet names it: "Email", "LinkedIn post". For the sheet's rungs. */
+	kindLabel: string
 	rung: CapabilityGrantRung
 	/** A daily count limit on the grant, when it has one. */
 	perDay?: number | null
-	/** True when a hard floor still asks a person at this rung. */
+	/** True when a hard floor still asks a person at Do. */
 	floorsAsk?: boolean
-	/** The cancel window for this hold, when it is not the default. */
-	windowMinutes?: number
 }
 
 const FLOORS_STILL_ASK = 'Floors still ask you.'
@@ -42,13 +41,16 @@ export function rungSentence(input: RungSentenceInput): string {
 		case 'read':
 			return `${agent} will only look. It changes nothing.`
 		case 'ask':
-			return `${agent} will prepare to ${verb} and wait for your yes each time.`
 		case 'check_then_do':
-			return join(
-				`${agent} will now ${verb} after a check, with ${input.windowMinutes ?? CANCEL_WINDOW_MINUTES} minutes for you to cancel.`,
-			)
 		case 'do_and_tell':
-			return join(`${agent} will now ${verb} without asking, and list it in your daily summary.`)
+			return ruleSentence({
+				agentName: agent,
+				kindLabel: input.kindLabel,
+				tier: rung,
+				audience: null,
+				initiator: null,
+				maxPerDay: input.perDay ?? null,
+			})
 		case 'do':
 			return join(`${agent} will now ${verb} without asking and without a note.`)
 	}

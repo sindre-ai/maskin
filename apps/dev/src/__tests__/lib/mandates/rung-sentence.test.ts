@@ -1,43 +1,45 @@
-import { rungSentence, rungStandingLine } from '@mandat/api'
+import { ruleSentence, rungSentence, rungStandingLine } from '@mandat/api'
 import { describe, expect, it } from 'vitest'
 
 describe('rungSentence', () => {
 	it('says Off as a stop that takes effect now', () => {
-		expect(rungSentence({ agent: 'Sam', verb: 'send email', rung: 'off' })).toBe(
-			'Sam will no longer send email. Takes effect now.',
-		)
+		expect(
+			rungSentence({ agent: 'Sam', verb: 'send email', kindLabel: 'Email', rung: 'off' }),
+		).toBe('Sam will no longer send email. Takes effect now.')
 	})
 
-	it('says Ask as prepare and wait for a yes', () => {
-		expect(rungSentence({ agent: 'Sam', verb: 'send email', rung: 'ask' })).toBe(
-			'Sam will prepare to send email and wait for your yes each time.',
-		)
+	it('says Ask, Check then do and Do and tell with the Who may sheet function', () => {
+		for (const tier of ['ask', 'check_then_do', 'do_and_tell'] as const) {
+			expect(
+				rungSentence({ agent: 'Sam', verb: 'send email', kindLabel: 'Email', rung: tier }),
+			).toBe(
+				ruleSentence({
+					agentName: 'Sam',
+					kindLabel: 'Email',
+					tier,
+					audience: null,
+					initiator: null,
+				}),
+			)
+		}
 	})
 
-	it('names the cancel window at Check then do', () => {
-		expect(rungSentence({ agent: 'Sam', verb: 'send email', rung: 'check_then_do' })).toBe(
-			'Sam will now send email after a check, with 15 minutes for you to cancel.',
-		)
-	})
-
-	it('adds the floors line and the daily limit when they apply', () => {
+	it('carries the daily limit into the sheet sentence', () => {
 		expect(
 			rungSentence({
 				agent: 'Sam',
 				verb: 'post on LinkedIn',
+				kindLabel: 'LinkedIn post',
 				rung: 'do_and_tell',
-				floorsAsk: true,
 				perDay: 5,
 			}),
-		).toBe(
-			'Sam will now post on LinkedIn without asking, and list it in your daily summary. Floors still ask you. Up to 5 a day.',
-		)
+		).toBe('Sam does it and tells a person afterwards on LinkedIn post, up to 5 a day.')
 	})
 
 	it('says Do with no note', () => {
-		expect(rungSentence({ agent: 'Sam', verb: 'edit objects', rung: 'do' })).toBe(
-			'Sam will now edit objects without asking and without a note.',
-		)
+		expect(
+			rungSentence({ agent: 'Sam', verb: 'edit objects', kindLabel: 'Objects', rung: 'do' }),
+		).toBe('Sam will now edit objects without asking and without a note.')
 	})
 })
 
