@@ -17,6 +17,18 @@ struct AccessPageView: View {
 	@State private var store: AccessPageStore?
 	@State private var target: AccessThing?
 	@State private var confirmResumeAll = false
+	@State private var tab: Tab
+
+	init(environment: AppEnvironment, initialTab: Tab = .agents) {
+		self.environment = environment
+		_tab = State(initialValue: initialTab)
+	}
+
+	enum Tab: String, CaseIterable, Identifiable {
+		case agents = "Agents"
+		case tools = "Tools"
+		var id: String { rawValue }
+	}
 
 	var body: some View {
 		Group {
@@ -109,6 +121,10 @@ struct AccessPageView: View {
 	private func list(_ store: AccessPageStore) -> some View {
 		List {
 			Section {
+				Picker("Sections", selection: $tab) {
+					ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+				}
+				.pickerStyle(.segmented)
 				Picker(
 					"Agent",
 					selection: Binding(
@@ -121,56 +137,10 @@ struct AccessPageView: View {
 				}
 			}
 			stopSection(store)
-			Section {
-				if store.rows.isEmpty {
-					Text("\(store.selectedAgent?.name ?? "This agent") has no connected tools to set.")
-						.foregroundStyle(.secondary)
-				}
-				ForEach(store.rows) { thing in
-					Button {
-						target = thing
-					} label: {
-						HStack {
-							VStack(alignment: .leading, spacing: 2) {
-								Text(thing.name)
-								if thing.hasGroupLevels {
-									Text("Some actions here have their own level, set on the integration.")
-										.font(.footnote).foregroundStyle(.secondary)
-								}
-								if store.narrowedBy(thing) > 0 {
-									Text("Rules that narrow this: \(store.narrowedBy(thing))")
-										.font(.footnote).foregroundStyle(.secondary)
-								}
-							}
-							Spacer()
-							Text(store.rung(of: thing).label).foregroundStyle(.secondary)
-						}
-					}
-					.disabled(!store.canEdit)
-					.accessibilityLabel(
-						"Change what \(store.selectedAgent?.name ?? "the agent") may do with \(thing.name)")
-					.swipeActions {
-						Button("Who may") { Task { await store.openWhoMay(thing) } }
-					}
-					.accessibilityAction(named: "Who may use \(thing.name)") {
-						Task { await store.openWhoMay(thing) }
-					}
-				}
-			} footer: {
-				Text(
-					store.canEdit
-						? "Applies to sessions that start after you change it."
-						: "Only a person who is an admin or owner can change this.")
-			}
-			if let error = store.actionError {
-				Section { Text(error).foregroundStyle(.red) }
-			}
-			Section {
-				ForEach(store.floors) { floor in Text(floor.name) }
-			} header: {
-				Text("Always asks, whatever the rung")
-			} footer: {
-				Text("These stay with a person. No rung lifts them.")
+			if tab == .tools {
+				toolsSections(store)
+			} else {
+				agentsSections(store)
 			}
 		}
 		.settingsListStyle()
@@ -201,6 +171,100 @@ struct AccessPageView: View {
 			}
 		} message: { thing in
 			Text(thing.choices.map { "\($0.label): \($0.line)" }.joined(separator: "\n"))
+		}
+	}
+
+	@ViewBuilder
+	private func toolsSections(_ store: AccessPageStore) -> some View {
+		Section {
+			if store.allThings.isEmpty {
+				Text("No tools yet. Connect one and what it can do shows up here.")
+					.foregroundStyle(.secondary)
+			}
+			ForEach(store.allThings) { thing in
+				NavigationLink {
+					AccessToolView(store: store, thingId: thing.id)
+				} label: {
+					HStack {
+						VStack(alignment: .leading, spacing: 2) {
+							Text(thing.name)
+							Text(Self.toolCountLine(thing.tools.count))
+								.font(.footnote).foregroundStyle(.secondary)
+						}
+						Spacer()
+						if let grant = store.grant(of: thing) {
+							Text(AccessRung(rawValue: grant.rung)?.label ?? grant.rung)
+								.foregroundStyle(.secondary)
+						} else {
+							Text("\(store.selectedAgent?.name ?? "The agent") has no access to it yet.")
+								.font(.footnote).foregroundStyle(.secondary)
+						}
+					}
+				}
+				.accessibilityLabel("Open \(thing.name)")
+			}
+		} header: {
+			if !store.allThings.isEmpty { Text("\(store.allThings.count) tools") }
+		}
+	}
+
+	/// "No tools listed", "1 tool" or "3 tools": the same words as the web page.
+	static func toolCountLine(_ count: Int) -> String {
+		count == 0 ? "No tools listed" : count == 1 ? "1 tool" : "\(count) tools"
+	}
+
+	@ViewBuilder
+	private func agentsSections(_ store: AccessPageStore) -> some View {
+		Section {
+			if store.rows.isEmpty {
+				Text("\(store.selectedAgent?.name ?? "This agent") has no connected tools to set.")
+					.foregroundStyle(.secondary)
+			}
+			ForEach(store.rows) { thing in
+				Button {
+					target = thing
+				} label: {
+					HStack {
+						VStack(alignment: .leading, spacing: 2) {
+							Text(thing.name)
+							if thing.hasGroupLevels {
+								Text("Some actions here have their own level, set on the integration.")
+									.font(.footnote).foregroundStyle(.secondary)
+							}
+							if store.narrowedBy(thing) > 0 {
+								Text("Rules that narrow this: \(store.narrowedBy(thing))")
+									.font(.footnote).foregroundStyle(.secondary)
+							}
+						}
+						Spacer()
+						Text(store.rung(of: thing).label).foregroundStyle(.secondary)
+					}
+				}
+				.disabled(!store.canEdit)
+				.accessibilityLabel(
+					"Change what \(store.selectedAgent?.name ?? "the agent") may do with \(thing.name)")
+				.swipeActions {
+					Button("Who may") { Task { await store.openWhoMay(thing) } }
+				}
+				.accessibilityAction(named: "Who may use \(thing.name)") {
+					Task { await store.openWhoMay(thing) }
+				}
+			}
+		} footer: {
+			Text(
+				store.canEdit
+					? "Applies to sessions that start after you change it."
+					: "Only a person who is an admin or owner can change this.")
+		}
+		if let error = store.actionError {
+			Section { Text(error).foregroundStyle(.red) }
+		}
+		Section {
+			ForEach(store.floors) { floor in Text(floor.name) }
+		} header: {
+			Text("Always asks, whatever the rung")
+		} footer: {
+			Text("These stay with a person. No rung lifts them.")
 		}
 	}
 }

@@ -178,4 +178,81 @@ describe('MandatPage', () => {
 			expect(screen.queryByRole('button', { name: /Resume|Stop/ })).toBeNull()
 		})
 	})
+
+	describe('Tools tab', () => {
+		const withTools: MandatSnapshot = {
+			...data,
+			things: [
+				{
+					id: 't-slack',
+					name: 'Slack',
+					only: ['off', 'read', 'ask', 'do'],
+					hasGroupLevels: false,
+					tools: [],
+				},
+				{
+					id: 't-li',
+					name: 'LinkedIn',
+					only: ['off', 'read', 'ask', 'do'],
+					hasGroupLevels: true,
+					tools: [
+						{ name: 'publish_post', tag: 'send', group: 'posts' },
+						{ name: 'get_profile', tag: 'read', group: null },
+					],
+					groups: [{ key: 'posts', label: 'Posts' }],
+				},
+			],
+			grants: [
+				{ agent: 'a1', thing: 't-slack', rung: 'do', narrowedBy: 0 },
+				{
+					agent: 'a1',
+					thing: 't-li',
+					rung: 'do',
+					narrowedBy: 1,
+					groupRungs: { posts: 'ask' },
+					limits: [
+						{ rung: 'tell', audience: null, initiator: null, maxAmount: null, maxPerDay: 3 },
+					],
+				},
+			],
+		}
+
+		it('lists every tool with the picked agent’s rung and how many tools it names', () => {
+			render(<MandatPage data={withTools} strings={ACCESS_STRINGS} onRungChange={vi.fn()} />)
+			fireEvent.click(screen.getByRole('tab', { name: 'Tools' }))
+			const items = screen.getAllByRole('listitem')
+			expect(items[0]?.textContent).toContain('LinkedIn')
+			expect(items[0]?.textContent).toContain('2 tools')
+			expect(items[1]?.textContent).toContain('Slack')
+			expect(items[1]?.textContent).toContain('No tools listed')
+		})
+
+		it('opens one tool with each tool’s tag and rung, and the caps on it', () => {
+			render(<MandatPage data={withTools} strings={ACCESS_STRINGS} onRungChange={vi.fn()} />)
+			fireEvent.click(screen.getByRole('tab', { name: 'Tools' }))
+			fireEvent.click(screen.getByRole('button', { name: 'Open LinkedIn' }))
+			const publish = screen.getByText('Publish post').closest('li')
+			expect(publish?.textContent).toContain('Sends')
+			expect(publish?.textContent).toContain('Posts')
+			// The group has its own rung, so the tool shows Ask while the tool as a whole is on Do.
+			expect(publish?.textContent).toContain('Ask')
+			expect(screen.getByText('Get profile').closest('li')?.textContent).toContain('Do')
+			expect(screen.getByText(/At most 3 a day/)).toBeTruthy()
+			fireEvent.click(screen.getByRole('button', { name: 'All tools' }))
+			expect(screen.getByRole('button', { name: 'Open LinkedIn' })).toBeTruthy()
+		})
+
+		it('says so when no tools are listed, and opens on a linked tool', () => {
+			render(
+				<MandatPage
+					data={withTools}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					initialTab="tools"
+					initialTool="t-slack"
+				/>,
+			)
+			expect(screen.getByText('No tools are listed for this one.')).toBeTruthy()
+		})
+	})
 })

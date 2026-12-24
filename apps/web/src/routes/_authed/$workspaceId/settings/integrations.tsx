@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useConnectIntegration,
 	useGithubPendingSelection,
@@ -61,7 +62,7 @@ import { PILL_BUTTON } from '@/lib/pill-button'
 import { safeReturnPath } from '@/lib/return-path'
 import { sortBy } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, Plus, Search } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
@@ -98,6 +99,7 @@ const GENERIC_CONNECT_ERROR = "Connecting didn't work. Try again."
 
 function IntegrationsPage() {
 	const { workspaceId } = useWorkspace()
+	const accessPageOn = useFeatureFlag('access-page')
 	const {
 		data: integrations,
 		isLoading: integrationsLoading,
@@ -321,7 +323,25 @@ function IntegrationsPage() {
 				<div className="min-w-0 flex-1 basis-60">
 					<SettingsPageTitle
 						title="Integrations"
-						subtitle="Connect the tools your agents work with. Everyone in this workspace shares the same connections."
+						subtitle={
+							<>
+								Connect the tools your agents work with. Everyone in this workspace shares the same
+								connections.
+								{accessPageOn ? (
+									<>
+										{' '}
+										<Link
+											to="/$workspaceId/settings/access"
+											params={{ workspaceId }}
+											search={{ tab: 'tools' }}
+											className="underline underline-offset-2"
+										>
+											See what each agent may do with them.
+										</Link>
+									</>
+								) : null}
+							</>
+						}
 					/>
 				</div>
 				{isHuman && (

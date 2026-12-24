@@ -20,6 +20,38 @@ import { useState } from 'react'
 export const ACCESS_STRINGS: MandatStrings = {
 	'page.title': 'What agents may do alone',
 	'page.agents': 'Agents',
+	'page.sections': 'Sections',
+	'tab.agents': 'Agents',
+	'tab.tools': 'Tools',
+	'tools.count': '{count} tools',
+	'tools.empty': 'No tools yet. Connect one and what it can do shows up here.',
+	'tools.line': '{count} tools',
+	'tools.line.one': '1 tool',
+	'tools.noneListed': 'No tools listed',
+	'tools.noRow': '{agent} has no access to it yet.',
+	'toolpage.back': 'All tools',
+	'toolpage.limits': 'Scope and caps',
+	'toolpage.noLimits': 'No rule narrows this.',
+	'toolpage.tools': 'What it can do',
+	'toolpage.noTools': 'No tools are listed for this one.',
+	'tag.read': 'Looks',
+	'tag.change': 'Changes things',
+	'tag.send': 'Sends',
+	'tag.spend': 'Spends money',
+	'tag.delete': 'Deletes',
+	'limit.audience.internal': 'Inside the workspace',
+	'limit.audience.existing_thread': 'On a thread they wrote in',
+	'limit.audience.warm_contact': 'To a warm contact',
+	'limit.audience.first_contact': 'To a first contact',
+	'limit.audience.public': 'In public',
+	'limit.initiator.person': 'When a person started it',
+	'limit.initiator.routine': 'When a routine started it',
+	'limit.initiator.agent': 'When an agent started it',
+	'limit.initiator.unknown': 'When the start is not known',
+	'limit.maxAmount': 'Up to {amount}',
+	'limit.maxPerDay': 'At most {count} a day',
+	'action.open': 'Open',
+	'a11y.openTool': 'Open {thing}',
 	'page.summary': '{alone} on their own, {ask} ask first, {none} off or read only',
 	'state.empty': 'No agents yet.',
 	'state.noThings': '{agent} has no connected tools to set.',
@@ -122,7 +154,15 @@ const ACCESS_OF_RUNG: Partial<Record<Rung, 'none' | 'read' | 'draft' | 'read_wri
  * change through the existing integration grant route, which is where the level lives until the
  * grants table takes over.
  */
-export function AccessPage({ workspaceId }: { workspaceId: string }) {
+export function AccessPage({
+	workspaceId,
+	initialTab,
+	initialTool,
+}: {
+	workspaceId: string
+	initialTab?: 'agents' | 'tools'
+	initialTool?: string
+}) {
 	const query = useGrantsPage(workspaceId)
 	const queryClient = useQueryClient()
 	const [whoMayThing, setWhoMayThing] = useState<string | null>(null)
@@ -220,6 +260,8 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 				onOpenWhoMay={(thing) => setWhoMayThing(thing.id)}
 				onStop={press('stop')}
 				onResume={press('resume')}
+				initialTab={initialTab}
+				initialTool={initialTool}
 			/>
 			{whoMayThing && whoMay.data ? (
 				<div data-mandat="">

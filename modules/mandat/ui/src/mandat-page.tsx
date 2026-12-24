@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ToolPage, ToolsTab } from './mandat-tools'
 import { text } from './strings'
 import type {
 	MandatGrant,
@@ -17,6 +18,10 @@ export interface MandatPageProps {
 	onRungChange: (change: RungChange) => Promise<RungAnswer>
 	/** Which agent is open first. Defaults to the first agent. */
 	initialAgent?: string
+	/** Which tab is open first: the agents (default) or the tools. */
+	initialTab?: 'agents' | 'tools'
+	/** A tool open first on the Tools tab, by thing id. */
+	initialTool?: string
 	/** When given, each thing gets a Who may button. The host draws the sheet (see WhoMaySheet). */
 	onOpenWhoMay?: (thing: MandatThing) => void
 	/** Stop one agent (its id) or the whole workspace (null). Left out: the page shows no Stop. */
@@ -33,12 +38,16 @@ export function MandatPage({
 	strings,
 	onRungChange,
 	initialAgent,
+	initialTab = 'agents',
+	initialTool,
 	onOpenWhoMay,
 	onStop,
 	onResume,
 }: MandatPageProps) {
 	const t = (key: string, vars?: Record<string, string>) => text(strings, key, vars)
 	const [agentId, setAgentId] = useState(initialAgent ?? data.agents[0]?.id ?? '')
+	const [tab, setTab] = useState<'agents' | 'tools'>(initialTab)
+	const [openTool, setOpenTool] = useState<string | null>(initialTool ?? null)
 	const [editing, setEditing] = useState<MandatThing | null>(null)
 	const [notice, setNotice] = useState('')
 	const [confirmResumeAll, setConfirmResumeAll] = useState(false)
@@ -89,6 +98,7 @@ export function MandatPage({
 	const rows = data.things
 		.filter((th) => grantOf.has(`${agent.id}:${th.id}`))
 		.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }))
+	const openToolThing = openTool ? (data.things.find((th) => th.id === openTool) ?? null) : null
 	const counts = { alone: 0, ask: 0, none: 0 }
 	for (const th of rows) {
 		const r = grantOf.get(`${agent.id}:${th.id}`)?.rung ?? 'off'
@@ -102,6 +112,23 @@ export function MandatPage({
 			<h2 id={headingId} className="mandat-title">
 				{t('page.title')}
 			</h2>
+			<div className="mandat-agents" role="tablist" aria-label={t('page.sections')}>
+				{(['agents', 'tools'] as const).map((id) => (
+					<button
+						key={id}
+						type="button"
+						role="tab"
+						aria-selected={tab === id}
+						className="mandat-agent"
+						onClick={() => {
+							setTab(id)
+							setOpenTool(null)
+						}}
+					>
+						{t(`tab.${id}`)}
+					</button>
+				))}
+			</div>
 			<div className="mandat-agents" role="tablist" aria-label={t('page.agents')}>
 				{data.agents.map((a) => (
 					<button
@@ -198,72 +225,96 @@ export function MandatPage({
 				</p>
 			) : null}
 
-			<p className="mandat-summary" aria-live="polite">
-				{t('page.summary', {
-					alone: String(counts.alone),
-					ask: String(counts.ask),
-					none: String(counts.none),
-				})}
-			</p>
-
-			{rows.length === 0 ? (
-				<p className="mandat-empty">{t('state.noThings', { agent: agent.name })}</p>
+			{tab === 'tools' ? (
+				openToolThing ? (
+					<ToolPage
+						thing={openToolThing}
+						grant={grantOf.get(`${agent.id}:${openToolThing.id}`)}
+						agentName={agent.name}
+						t={t}
+						canEdit={data.canEdit}
+						onBack={() => setOpenTool(null)}
+						onChange={() => setEditing(openToolThing)}
+					/>
+				) : (
+					<ToolsTab
+						data={data}
+						agentId={agent.id}
+						agentName={agent.name}
+						t={t}
+						onOpen={(th) => setOpenTool(th.id)}
+					/>
+				)
 			) : (
-				<ul className="mandat-things">
-					{rows.map((th) => {
-						const g = grantOf.get(`${agent.id}:${th.id}`)
-						const rung = g?.rung ?? 'off'
-						return (
-							<li key={th.id} className="mandat-thing">
-								<div className="mandat-thing-main">
-									<span className="mandat-thing-name">{th.name}</span>
-									{th.hasGroupLevels ? (
-										<span className="mandat-thing-note">{t('thing.groupLevels')}</span>
-									) : null}
-									{g && g.narrowedBy > 0 ? (
-										<span className="mandat-thing-note">
-											{t('thing.narrowed', { count: String(g.narrowedBy) })}
-										</span>
-									) : null}
-								</div>
-								<span className="mandat-pill" data-zone={zoneOf(rung)}>
-									{t(`rung.${rung}`)}
-								</span>
-								<button
-									type="button"
-									className="mandat-button"
-									disabled={!data.canEdit}
-									title={data.canEdit ? undefined : t('readonly')}
-									aria-label={t('a11y.change', { thing: th.name, agent: agent.name })}
-									onClick={() => setEditing(th)}
-								>
-									{t('action.change')}
-								</button>
-								{onOpenWhoMay ? (
-									<button
-										type="button"
-										className="mandat-button"
-										aria-label={t('a11y.whoMay', { thing: th.name })}
-										onClick={() => onOpenWhoMay(th)}
-									>
-										{t('action.whoMay')}
-									</button>
-								) : null}
-							</li>
-						)
-					})}
-				</ul>
-			)}
+				<>
+					<p className="mandat-summary" aria-live="polite">
+						{t('page.summary', {
+							alone: String(counts.alone),
+							ask: String(counts.ask),
+							none: String(counts.none),
+						})}
+					</p>
 
-			<section className="mandat-floors" aria-label={t('floors.title')}>
-				<h3 className="mandat-subtitle">{t('floors.title')}</h3>
-				<p className="mandat-hint">{t('floors.why')}</p>
-				<ul className="mandat-floor-list">
-					{data.floors.map((f) => (
-						<li key={f.id}>{f.name}</li>
-					))}
-				</ul>
-			</section>
+					{rows.length === 0 ? (
+						<p className="mandat-empty">{t('state.noThings', { agent: agent.name })}</p>
+					) : (
+						<ul className="mandat-things">
+							{rows.map((th) => {
+								const g = grantOf.get(`${agent.id}:${th.id}`)
+								const rung = g?.rung ?? 'off'
+								return (
+									<li key={th.id} className="mandat-thing">
+										<div className="mandat-thing-main">
+											<span className="mandat-thing-name">{th.name}</span>
+											{th.hasGroupLevels ? (
+												<span className="mandat-thing-note">{t('thing.groupLevels')}</span>
+											) : null}
+											{g && g.narrowedBy > 0 ? (
+												<span className="mandat-thing-note">
+													{t('thing.narrowed', { count: String(g.narrowedBy) })}
+												</span>
+											) : null}
+										</div>
+										<span className="mandat-pill" data-zone={zoneOf(rung)}>
+											{t(`rung.${rung}`)}
+										</span>
+										<button
+											type="button"
+											className="mandat-button"
+											disabled={!data.canEdit}
+											title={data.canEdit ? undefined : t('readonly')}
+											aria-label={t('a11y.change', { thing: th.name, agent: agent.name })}
+											onClick={() => setEditing(th)}
+										>
+											{t('action.change')}
+										</button>
+										{onOpenWhoMay ? (
+											<button
+												type="button"
+												className="mandat-button"
+												aria-label={t('a11y.whoMay', { thing: th.name })}
+												onClick={() => onOpenWhoMay(th)}
+											>
+												{t('action.whoMay')}
+											</button>
+										) : null}
+									</li>
+								)
+							})}
+						</ul>
+					)}
+
+					<section className="mandat-floors" aria-label={t('floors.title')}>
+						<h3 className="mandat-subtitle">{t('floors.title')}</h3>
+						<p className="mandat-hint">{t('floors.why')}</p>
+						<ul className="mandat-floor-list">
+							{data.floors.map((f) => (
+								<li key={f.id}>{f.name}</li>
+							))}
+						</ul>
+					</section>
+				</>
+			)}
 
 			<output className="mandat-notice">{notice}</output>
 
