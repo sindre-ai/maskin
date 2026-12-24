@@ -69,6 +69,7 @@ export interface CatalogModel {
 	 * proven and must still show.
 	 */
 	hiddenFromPicker?: boolean
+	/**
 	 * Where the model runs, in plain words, for a route kind that is not Maskin's
 	 * to host ("your machine"). The session record shows it as "ran on your machine".
 	 */
