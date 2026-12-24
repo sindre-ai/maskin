@@ -143,12 +143,8 @@ export async function stopSessionsForActors(
 	// would never be seen — the audit log is the only surface that outlives the
 	// delete, and it's what the workspace activity feed reads.
 	//
-	// Attributed to the actor performing the delete, NOT to `row.actorId`. Every
-	// caller's delete transaction also runs
-	// `delete(events).where(eq(events.actorId, <agent being deleted>))`
-	// (actors.ts, marketplace-loops.ts), so an event attributed to the agent is
-	// wiped milliseconds after it is written and never reaches the feed. The
-	// deleted agent is still identifiable from `data.agent_actor_id`.
+	// Attributed to the actor performing the delete, NOT to `row.actorId`. The deleted agent is
+	// still identifiable from `data.agent_actor_id`.
 	if (stopped.length > 0 || failed.length > 0) {
 		await recordEvents(
 			db,

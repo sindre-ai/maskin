@@ -391,9 +391,9 @@ export const events = pgTable(
 		workspaceId: uuid('workspace_id')
 			.references(() => workspaces.id)
 			.notNull(),
-		actorId: uuid('actor_id')
-			.references(() => actors.id)
-			.notNull(),
+		// No foreign key to actors: history outlives the actor. Deleting an agent keeps its rows
+		// (migration 0207). The table is append-only by trigger, so rows are never edited or deleted.
+		actorId: uuid('actor_id').notNull(),
 		action: text('action').notNull(),
 		entityType: text('entity_type').notNull(),
 		entityId: uuid('entity_id').notNull(),
@@ -445,6 +445,12 @@ export const events = pgTable(
 				sql`(${t.data} -> 'metadata' ->> 'dedupe_key')`,
 			)
 			.where(sql`${t.entityType} = 'notification' AND ${t.action} = 'created'`),
+		// Comment edits and answer reasons are new rows that point at the comment (history is
+		// append-only). Folding them back in looks them up by object. Built CONCURRENTLY in
+		// migration 0208.
+		index('events_comment_amendments_idx')
+			.on(t.entityId, t.id)
+			.where(sql`${t.action} IN ('comment_edited', 'comment_answer_reason')`),
 	],
 )
 
@@ -894,6 +900,23 @@ export const credentialChainSnapshots = pgTable(
 	(t) => [primaryKey({ columns: [t.workspaceId, t.snapshotDate] })],
 )
 export type NewIntegration = typeof integrations.$inferInsert
+
+// ── Workspace usage snapshot claims ────────────────────────────────────────
+// One row per workspace per UTC day: the claim that lets only one server send that day's usage
+// snapshot to PostHog. Monitoring, not audit, so it is a plain table (history is append-only).
+// See drizzle/0206_workspace_usage_snapshot_claims.sql.
+export const workspaceUsageSnapshotClaims = pgTable(
+	'workspace_usage_snapshot_claims',
+	{
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		day: date('day').notNull(),
+		data: jsonb('data').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.workspaceId, t.day] })],
+)
 
 // ── Slack User Links ───────────────────────────────────────────────────────
 // Per-(Slack team, Slack user) routing into a Maskin actor + default

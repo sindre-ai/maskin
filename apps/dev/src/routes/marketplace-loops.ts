@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import {
-	events,
 	type MarketplaceLoop,
 	type MarketplaceLoopItem,
 	actors,
@@ -732,7 +731,6 @@ app.openapi(uninstallItemRoute, (async (c) => {
 								eq(notifications.targetActorId, entityId),
 							),
 						)
-					await tx.delete(events).where(eq(events.actorId, entityId))
 					await tx.delete(relationships).where(eq(relationships.createdBy, entityId))
 					await tx.delete(subscriptions).where(eq(subscriptions.actorId, entityId))
 					await tx.delete(readState).where(eq(readState.actorId, entityId))
