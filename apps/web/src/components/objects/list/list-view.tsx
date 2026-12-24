@@ -147,7 +147,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 ) {
 	const navigate = useNavigate()
 	// One read for the whole list: on, a bet row's work state is a button that opens a popover.
-	const workStatePopover = useFeatureFlag('work-state-rollup')
+	const workStatePopover = useFeatureFlag('work-state-roll-up')
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const sentinelRef = useRef<HTMLDivElement>(null)
 	const groupBy = grouping?.[0]
