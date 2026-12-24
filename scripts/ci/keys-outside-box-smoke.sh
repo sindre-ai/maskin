@@ -43,8 +43,7 @@ PREFIX="keytest-${RUN_TAG}-${SUFFIX}"
 NAME_A="${PREFIX}-a" # current network rules, full probe set
 NAME_B="${PREFIX}-b" # same without the IPv6 deny rule, reported only
 NAME_C="${PREFIX}-c" # max-duration probe
-HOST_PORT="${HOST_PORT:-3999}" # mirrors the production allow@host:tcp:<port> rule shape
-LISTEN_PORT=$((59000 + RANDOM % 900))
+LISTEN_PORT=$((59000 + RANDOM % 900)) # the host-alias rule below allows exactly this port (same rule shape as production)
 WORK="$(mktemp -d /tmp/keytest.XXXXXX)"
 CREATED=()
 LISTENER_PID=""
@@ -262,7 +261,7 @@ create_args() { # name deny pull maxdur
   [ "$pull" = 1 ] && CREATE_ARGS+=(--pull if-missing)
   CREATE_ARGS+=(--quiet)
   [ "$deny" = 1 ] && CREATE_ARGS+=(--net-rule "$DENY_IPV6_RULE")
-  CREATE_ARGS+=(--net-rule "allow@host:tcp:${HOST_PORT}" --net-rule "$PUBLIC_RULE" --net-rule "$DNS_UDP_RULE" --net-rule "$DNS_TCP_RULE")
+  CREATE_ARGS+=(--net-rule "allow@host:tcp:${LISTEN_PORT}" --net-rule "$PUBLIC_RULE" --net-rule "$DNS_UDP_RULE" --net-rule "$DNS_TCP_RULE")
   CREATE_ARGS+=(-v "${WORK}:/agent")
   [ -n "$maxdur" ] && CREATE_ARGS+=(--max-duration "$maxdur")
   CREATE_ARGS+=(
@@ -388,6 +387,15 @@ probe_swap_and_host() { # name label-suffix
   fi
 
   section "host alias ($sfx)"
+  if [ -z "$LISTENER_PID" ]; then
+    echo "no host listener (python3 missing on the host), alias check skipped"
+    if [ "$sfx" = "current rules" ]; then
+      rec "host alias reachable ($sfx)" INCONCLUSIVE "python3 missing on the host, no listener to call"
+    else
+      rec "host alias without IPv6 deny rule (report only)" INCONCLUSIVE "python3 missing on the host, no listener to call"
+    fi
+    return 0
+  fi
   out="$(ga "$name" host-alias "$LISTEN_PORT")"
   echo "$out"
   if [ "$sfx" = "current rules" ]; then
