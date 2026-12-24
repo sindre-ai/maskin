@@ -413,6 +413,9 @@ const probeMcpRoute = createRoute({
 								z.object({
 									name: z.string(),
 									kind: z.enum(['read', 'write']),
+									tag: z.enum(['read', 'change', 'send', 'spend', 'delete']).nullable(),
+									rung: z.enum(['off', 'read', 'ask']),
+									fingerprint: z.string(),
 									description: z.string().optional(),
 								}),
 							),
