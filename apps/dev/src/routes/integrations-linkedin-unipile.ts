@@ -15,6 +15,7 @@ import { trackIntegrationConnected } from '../lib/analytics/integration-events'
 import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { scheduleFirstRead } from '../lib/integrations/first-read/run'
 import { declareNativeConnectBody } from '../lib/integrations/oauth/native-connect-body'
 import { frontendUrlForReturn, sanitizeReturnPath } from '../lib/integrations/oauth/return-path'
 import { createAuthLink } from '../lib/integrations/providers/linkedin-unipile/client'
@@ -558,6 +559,12 @@ app.openapi(callbackRoute, (async (c) => {
 			actorId: pending.actorId,
 			integrationId: pending.id,
 		})
+		scheduleFirstRead(db, {
+			integrationId: pending.id,
+			workspaceId: pending.workspaceId,
+			actorId: pending.actorId,
+			provider: PROVIDER,
+		})
 		// A reconnect keeps the row active (see /connect), so only a row that was not active
 		// is a new connect.
 		if (pending.status !== CONNECTED_STATUS) {
@@ -768,6 +775,12 @@ async function handleCallbackError(
 					workspaceId: pending.workspaceId,
 					actorId: pending.actorId,
 					integrationId: pending.id,
+				})
+				scheduleFirstRead(db, {
+					integrationId: pending.id,
+					workspaceId: pending.workspaceId,
+					actorId: pending.actorId,
+					provider: PROVIDER,
 				})
 				if (pending.status !== CONNECTED_STATUS) {
 					void startConnectChecklistSession({

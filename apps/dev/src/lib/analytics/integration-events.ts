@@ -12,6 +12,9 @@ export const INTEGRATION_SYNC_COMPLETED = 'integration_sync_completed'
 export const INTEGRATION_TOOL_CALLED = 'integration_tool_called'
 export const INTEGRATION_CONNECT_STARTED = 'integration_connect_started'
 export const INTEGRATION_DISCONNECTED = 'integration_disconnected'
+// The first read right after a tool connects: did it come back with data, empty, an error, or was it
+// not checked. Success event of the connected-tools-that-deliver-no-data bet. Numbers and words only.
+export const INTEGRATION_FIRST_READ = 'integration_first_read'
 // A person picked the owner agent of an integration on the owner card. Ids, provider, the owner's
 // access level and a flag only: never text. Success event of the integration owner bet.
 export const INTEGRATION_OWNER_SET = 'integration_owner_set'
@@ -230,5 +233,32 @@ export async function trackIntegrationOwnerSet(p: IntegrationOwnerSetProps): Pro
 		access_level: p.accessLevel,
 		daily_check_trigger_id: p.dailyCheckTriggerId,
 		has_readme: p.hasReadme,
+	})
+}
+
+export interface IntegrationFirstReadProps {
+	provider: string
+	workspaceId: string
+	actorId: string
+	integrationId: string
+	result: 'rows' | 'empty' | 'error' | 'not_checked'
+	/** How many rows came back, or null when the result is error or not_checked. */
+	rows: number | null
+}
+
+/**
+ * Fire `integration_first_read` once per connect and reconnect, after the first read. The
+ * properties are the whole payload: provider, ids, the result word and a row count. Never a row,
+ * a name, a message or an error text; those can hold customer data.
+ * Best-effort per capturePosthogEvent: never throws.
+ */
+export async function trackIntegrationFirstRead(p: IntegrationFirstReadProps): Promise<void> {
+	await capturePosthogEvent(INTEGRATION_FIRST_READ, p.actorId, {
+		provider: p.provider,
+		workspace_id: p.workspaceId,
+		actor_id: p.actorId,
+		integration_id: p.integrationId,
+		result: p.result,
+		rows: p.rows,
 	})
 }
