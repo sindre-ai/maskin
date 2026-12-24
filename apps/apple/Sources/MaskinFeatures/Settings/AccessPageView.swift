@@ -161,17 +161,7 @@ struct AccessPageView: View {
 				"Every agent goes back to the rungs it had before the Stop. Agents stopped on their own stay stopped."
 			)
 		}
-		.confirmationDialog(
-			target.map { "How far \(store.selectedAgent?.name ?? "the agent") goes with \($0.name)" } ?? "Access",
-			isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
-			titleVisibility: .visible, presenting: target
-		) { thing in
-			ForEach(thing.choices, id: \.self) { rung in
-				Button(rung.label) { Task { await store.set(rung, for: thing) } }
-			}
-		} message: { thing in
-			Text(thing.choices.map { "\($0.label): \($0.line)" }.joined(separator: "\n"))
-		}
+		.rungDialog(store: store, target: $target)
 	}
 
 	@ViewBuilder
@@ -266,5 +256,101 @@ struct AccessPageView: View {
 		} footer: {
 			Text("These stay with a person. No rung lifts them.")
 		}
+	}
+}
+
+extension View {
+	/// The ladder choices for one thing: pick a rung, and the store saves it.
+	fileprivate func rungDialog(store: AccessPageStore, target: Binding<AccessThing?>) -> some View {
+		confirmationDialog(
+			target.wrappedValue.map {
+				"How far \(store.selectedAgent?.name ?? "the agent") goes with \($0.name)"
+			} ?? "Access",
+			isPresented: Binding(get: { target.wrappedValue != nil }, set: { if !$0 { target.wrappedValue = nil } }),
+			titleVisibility: .visible, presenting: target.wrappedValue
+		) { thing in
+			ForEach(thing.choices, id: \.self) { rung in
+				Button(rung.label) { Task { await store.set(rung, for: thing) } }
+			}
+		} message: { thing in
+			Text(thing.choices.map { "\($0.label): \($0.line)" }.joined(separator: "\n"))
+		}
+	}
+}
+
+/// One tool: its rung for the picked agent, the scope and caps on it, and each tool it names with
+/// its tag and rung. The web tool page shows the same words.
+struct AccessToolView: View {
+	let store: AccessPageStore
+	let thingId: String
+	@State private var target: AccessThing?
+
+	var body: some View {
+		Group {
+			if let thing = store.thing(id: thingId) {
+				page(thing)
+			} else {
+				Text("This tool is no longer listed.").foregroundStyle(.secondary).padding()
+			}
+		}
+		.navigationTitle(store.thing(id: thingId)?.name ?? "Tool")
+		#if os(iOS)
+			.navigationBarTitleDisplayMode(.inline)
+		#endif
+	}
+
+	private func page(_ thing: AccessThing) -> some View {
+		let grant = store.grant(of: thing)
+		let agent = store.selectedAgent?.name ?? "The agent"
+		return List {
+			Section {
+				if let grant, let rung = AccessRung(rawValue: grant.rung) {
+					LabeledContent(rung.label) { Text(rung.line).font(.footnote).foregroundStyle(.secondary) }
+					Button("Change") { target = thing }
+						.disabled(!store.canEdit)
+						.accessibilityLabel("Change what \(agent) may do with \(thing.name)")
+				} else {
+					Text("\(agent) has no access to it yet.").foregroundStyle(.secondary)
+				}
+			}
+			Section("Scope and caps") {
+				if let grant, !grant.limits.isEmpty {
+					ForEach(Array(grant.limits.enumerated()), id: \.offset) { _, limit in Text(limit.line) }
+				} else {
+					Text("No rule narrows this.").foregroundStyle(.secondary)
+				}
+			}
+			Section("What it can do") {
+				if thing.tools.isEmpty {
+					Text("No tools are listed for this one.").foregroundStyle(.secondary)
+				}
+				ForEach(store.tools(of: thing)) { tool in
+					HStack {
+						VStack(alignment: .leading, spacing: 2) {
+							Text(tool.plainName)
+							Text(Self.detail(tool, in: thing)).font(.footnote).foregroundStyle(.secondary)
+						}
+						Spacer()
+						if let rung = store.rung(of: tool, in: thing) {
+							Text(rung.label).foregroundStyle(.secondary)
+						}
+					}
+				}
+			}
+			if let error = store.actionError {
+				Section { Text(error).foregroundStyle(.red) }
+			}
+		}
+		.settingsListStyle()
+		.rungDialog(store: store, target: $target)
+	}
+
+	/// "Sends · Posts": the tag, then the group it sits in.
+	static func detail(_ tool: AccessTool, in thing: AccessThing) -> String {
+		var parts = [tool.tagValue?.label ?? tool.tag]
+		if let key = tool.group, let label = thing.groups.first(where: { $0.key == key })?.label {
+			parts.append(label)
+		}
+		return parts.joined(separator: " · ")
 	}
 }
