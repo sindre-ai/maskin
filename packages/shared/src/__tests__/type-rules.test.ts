@@ -247,10 +247,12 @@ describe('parent types', () => {
 		it('refuses removing a parent field while children exist and names the field and the child', () => {
 			const after = { ...before, field_definitions: { ...defs, content: [contentFields[1]] } }
 			const refusals = checkParentTypes(before, after as never)
-			expect(refusals).toHaveLength(1)
-			expect(refusals[0]).toMatchObject({ rule: 'parent_type', type: 'content' })
-			expect(refusals[0]?.message).toContain('channel')
-			expect(refusals[0]?.message).toContain('linkedin_post')
+			// One refusal for the parent, and one for the child that would lose the inherited field.
+			expect(refusals.map((r) => r.type).sort()).toEqual(['content', 'linkedin_post'])
+			const onParent = refusals.find((r) => r.type === 'content')
+			expect(onParent).toMatchObject({ rule: 'parent_type', type: 'content' })
+			expect(onParent?.message).toContain('channel')
+			expect(onParent?.message).toContain('linkedin_post')
 		})
 
 		it('refuses a parent field changing type or losing an enum value', () => {
