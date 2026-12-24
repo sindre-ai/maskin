@@ -956,11 +956,24 @@ export function trackBulkEditCommit(p: {
 // tab so the metric can be sliced per type without joining super properties.
 export type ObjectsListNavType = 'back' | 'direct' | 'link'
 
+//
+// `duration_ms` is the list load time: from navigation start to the list
+// showing its first rows (or its empty state). A hard load (`direct`) counts
+// from the browser's navigation start; an in-app landing (`link`, `back`) has
+// no navigation start, so it counts from the moment the list mounted. It is
+// left out when the load failed, so a fast error never reads as a fast list.
+// The same measure applies before and after any list change, so the 75th
+// percentile stays comparable.
 export function trackObjectsListArrived(p: {
 	nav_type: ObjectsListNavType
 	objectType: string | null
+	duration_ms?: number
 }): void {
-	trackEvent('objects_list_arrived', { nav_type: p.nav_type, objectType: p.objectType })
+	trackEvent('objects_list_arrived', {
+		nav_type: p.nav_type,
+		objectType: p.objectType,
+		...(p.duration_ms !== undefined ? { duration_ms: p.duration_ms } : {}),
+	})
 }
 
 export type ObjectsListGroupToggleSource = 'user' | 'system'

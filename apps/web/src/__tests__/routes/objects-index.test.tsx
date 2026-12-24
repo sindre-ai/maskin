@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { buildWorkspaceWithRole } from '../factories'
 
+const listState = vi.hoisted(() => ({ isLoading: false, isError: false }))
+
 vi.mock('@/lib/back-nav-tracker', () => ({
 	consumeArrivalNavType: vi.fn(),
 	initBackNavTracker: vi.fn(),
@@ -78,9 +80,9 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 			data: { pages: [[]] },
 			hasNextPage: false,
 			isFetchingNextPage: false,
-			isError: false,
+			isError: listState.isError,
 			fetchNextPage: vi.fn(),
-			isLoading: false,
+			isLoading: listState.isLoading,
 		}),
 		useQueryClient: () => ({
 			invalidateQueries: vi.fn(),
@@ -267,6 +269,8 @@ describe('ObjectsPage mount-effect arrival event', () => {
 		const { consumeArrivalNavType } = await import('@/lib/back-nav-tracker')
 		vi.mocked(trackObjectsListArrived).mockClear()
 		vi.mocked(consumeArrivalNavType).mockReset()
+		listState.isLoading = false
+		listState.isError = false
 	})
 
 	it('fires objects_list_arrived with nav_type=back and objectType=null when the mount was a browser back-nav on the All tab', async () => {
@@ -277,7 +281,11 @@ describe('ObjectsPage mount-effect arrival event', () => {
 		render(<ObjectsPage />)
 
 		expect(trackObjectsListArrived).toHaveBeenCalledTimes(1)
-		expect(trackObjectsListArrived).toHaveBeenCalledWith({ nav_type: 'back', objectType: null })
+		expect(trackObjectsListArrived).toHaveBeenCalledWith({
+			nav_type: 'back',
+			objectType: null,
+			duration_ms: expect.any(Number),
+		})
 	})
 
 	it('fires objects_list_arrived on every mount, including direct (URL-bar) and link (SPA nav) landings', async () => {
@@ -290,6 +298,7 @@ describe('ObjectsPage mount-effect arrival event', () => {
 		expect(trackObjectsListArrived).toHaveBeenLastCalledWith({
 			nav_type: 'direct',
 			objectType: null,
+			duration_ms: expect.any(Number),
 		})
 		unmount()
 
@@ -299,6 +308,37 @@ describe('ObjectsPage mount-effect arrival event', () => {
 		expect(trackObjectsListArrived).toHaveBeenLastCalledWith({
 			nav_type: 'link',
 			objectType: null,
+			duration_ms: expect.any(Number),
 		})
+	})
+
+	it('waits for the list to settle, then sends a positive duration_ms once', async () => {
+		const { consumeArrivalNavType } = await import('@/lib/back-nav-tracker')
+		const { trackObjectsListArrived } = await import('@/lib/analytics')
+		vi.mocked(consumeArrivalNavType).mockReturnValue('link')
+
+		listState.isLoading = true
+		const { rerender } = render(<ObjectsPage />)
+		expect(trackObjectsListArrived).not.toHaveBeenCalled()
+
+		listState.isLoading = false
+		rerender(<ObjectsPage />)
+		rerender(<ObjectsPage />)
+
+		expect(trackObjectsListArrived).toHaveBeenCalledTimes(1)
+		const sent = vi.mocked(trackObjectsListArrived).mock.calls[0][0]
+		expect(sent.duration_ms).toBeGreaterThan(0)
+		expect(sent.nav_type).toBe('link')
+	})
+
+	it('leaves duration_ms out when the list failed to load', async () => {
+		const { consumeArrivalNavType } = await import('@/lib/back-nav-tracker')
+		const { trackObjectsListArrived } = await import('@/lib/analytics')
+		vi.mocked(consumeArrivalNavType).mockReturnValue('link')
+		listState.isError = true
+
+		render(<ObjectsPage />)
+
+		expect(trackObjectsListArrived).toHaveBeenCalledWith({ nav_type: 'link', objectType: null })
 	})
 })
