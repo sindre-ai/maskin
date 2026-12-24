@@ -79,6 +79,7 @@ import type { AgentStorageManager } from '../services/agent-storage'
 import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
 import { leaveSupportChatsQuietly, syncSupportChatMembersQuietly } from '../services/support-relay'
+import { backfillLiveSessions, readWorkItemsMode } from '../services/work-service'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 
 type WorkspaceBilling = WorkspaceSettings['billing']
@@ -762,6 +763,13 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 			changed_settings_keys: changedKeys(existingSettings, updated.settings),
 		},
 	})
+
+	// Switching work items on: sessions already live get a record each, so the claim holds from
+	// the first minute. Not awaited long: it reads at most a few hundred rows.
+	if (changesWorkItemsMode) {
+		const newMode = readWorkItemsMode(updated.settings)
+		if (newMode !== 'off') await backfillLiveSessions(db, id, newMode)
+	}
 
 	return c.json(
 		serializeWorkspace(updated, callerIsHumanAdminOrOwner) as z.infer<
