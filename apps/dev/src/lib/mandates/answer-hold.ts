@@ -256,7 +256,7 @@ export async function listOpenHolds(
 	for (const r of refusals) {
 		const d = r.data as { card_event_id?: string; tool?: string }
 		if (d.card_event_id && d.tool && !byCard.has(d.card_event_id)) {
-			byCard.set(d.card_event_id, { agent: r.actorId, tool: d.tool, at: r.createdAt })
+			byCard.set(d.card_event_id, { agent: r.actorId, tool: d.tool, at: r.createdAt ?? new Date() })
 		}
 	}
 	const ids = [...byCard.keys()]
