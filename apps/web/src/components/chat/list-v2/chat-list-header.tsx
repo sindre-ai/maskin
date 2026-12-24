@@ -1,114 +1,27 @@
 import { Button } from '@/components/ui/button'
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { ChatListGroupBy } from '@/lib/analytics'
-import { CHAT_GROUP_BY } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import type { ListSection } from '@/lib/list-search'
 import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
 import { Link } from '@tanstack/react-router'
-import { ListFilter, Plus } from 'lucide-react'
-import { useRef, useState } from 'react'
-import type { ChatsFilter } from '../chats-filter-menu'
+import { Plus } from 'lucide-react'
+import { type ReactNode, useRef, useState } from 'react'
 import { ChatSearchField } from './chat-search-field'
-
-/** The ··· menu next to search: Group by, and the two lists the pills do not cover. */
-function ChatListMenu({
-	groupBy,
-	onGroupByChange,
-	filter,
-	onFilterChange,
-	iconOnly,
-	onSelect,
-}: {
-	groupBy: ChatListGroupBy
-	onGroupByChange: (next: ChatListGroupBy) => void
-	filter: ChatsFilter
-	onFilterChange: (next: ChatsFilter) => void
-	iconOnly?: boolean
-	onSelect?: () => void
-}) {
-	const trigger = (
-		<Button
-			type="button"
-			variant="ghost"
-			size="icon"
-			aria-label="Group and filter chats"
-			className={cn(
-				'relative size-8 rounded-full bg-background shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary touch-hit',
-				!iconOnly && 'max-md:size-11',
-			)}
-		>
-			<ListFilter className="size-3.5" aria-hidden />
-		</Button>
-	)
-	const menuTrigger = <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-	return (
-		<DropdownMenu>
-			<Tooltip>
-				<TooltipTrigger asChild>{menuTrigger}</TooltipTrigger>
-				<TooltipContent>Group and filter</TooltipContent>
-			</Tooltip>
-			<DropdownMenuContent align="end" className="w-48">
-				<DropdownMenuLabel>Group by</DropdownMenuLabel>
-				<DropdownMenuRadioGroup
-					value={groupBy}
-					onValueChange={(next) => onGroupByChange(next as ChatListGroupBy)}
-				>
-					{CHAT_GROUP_BY.map((g) => (
-						<DropdownMenuRadioItem key={g.value} value={g.value}>
-							{g.label}
-						</DropdownMenuRadioItem>
-					))}
-				</DropdownMenuRadioGroup>
-				<DropdownMenuSeparator />
-				{filter !== 'all' ? (
-					<DropdownMenuItem onSelect={() => onFilterChange('all')}>All chats</DropdownMenuItem>
-				) : null}
-				<DropdownMenuItem onSelect={() => onFilterChange('archived')}>Archived</DropdownMenuItem>
-				<DropdownMenuItem onSelect={() => onFilterChange('threads')}>Threads</DropdownMenuItem>
-				{onSelect ? (
-					<>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem onSelect={onSelect}>Select chats</DropdownMenuItem>
-					</>
-				) : null}
-			</DropdownMenuContent>
-		</DropdownMenu>
-	)
-}
 
 /**
  * The list column's head for the new list. Desktop: the "Chats" title, a search that is a round icon
- * until it has focus or text, the Group by menu and New chat. Below md the shared nav row carries the
+ * until it has focus or text, the Display button and New chat. Below md the shared nav row carries the
  * title and New chat, so only search and the menu are drawn here.
  */
 export function ChatListHeader({
-	filter,
-	onFilterChange,
-	groupBy,
-	onGroupByChange,
+	display,
 	query,
 	onQueryChange,
 	workspaceId,
 	titled,
 	pageTitle = true,
-	onSelect,
 	showSection,
 }: {
-	filter: ChatsFilter
-	onFilterChange: (next: ChatsFilter) => void
-	groupBy: ChatListGroupBy
-	onGroupByChange: (next: ChatListGroupBy) => void
 	query: string
 	onQueryChange: (next: string) => void
 	workspaceId: string
@@ -116,8 +29,8 @@ export function ChatListHeader({
 	titled: boolean
 	/** The title is the page's h1. False on the new-chat screen. */
 	pageTitle?: boolean
-	/** Starts select-several mode; the menu then lists Select chats. */
-	onSelect?: () => void
+	/** The Display button: Group by and the filters. */
+	display: ReactNode
 	/** The Show filter for the search's @ menu. */
 	showSection?: ListSection
 }) {
@@ -125,16 +38,7 @@ export function ChatListHeader({
 	const [focused, setFocused] = useState(false)
 	usePageSearchShortcut(() => focusField(searchRef.current))
 	const expanded = focused || query !== ''
-	const menu = (
-		<ChatListMenu
-			groupBy={groupBy}
-			onGroupByChange={onGroupByChange}
-			filter={filter}
-			onFilterChange={onFilterChange}
-			iconOnly={titled}
-			onSelect={onSelect}
-		/>
-	)
+	const menu = display
 
 	if (!titled) {
 		return (

@@ -26,6 +26,7 @@ import {
 } from '@/lib/analytics'
 import type { ConversationListItemResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import { chatEmptyCopy } from '@/lib/chat-display'
 import {
 	type ChatPill,
 	groupChats,
@@ -36,7 +37,7 @@ import {
 import { cn } from '@/lib/cn'
 import { type LoadedList, activityTime } from '@/lib/conversation-search'
 import { WorkspaceContext } from '@/lib/workspace-context'
-import { parseChatSearch } from '@maskin/shared'
+import { type ChatType, parseChatSearch } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { MessageCircle, MessageCircleWarning } from 'lucide-react'
 import { type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -64,6 +65,11 @@ interface ChatListV2Props {
 	pill: ChatPill
 	onPillChange: (next: ChatPill) => void
 	groupBy: ChatListGroupBy
+	/** The Type and Team filters. The server narrows every page to them. */
+	types?: ChatType[]
+	teams?: string[]
+	/** The empty state's "View all chats →": clears Type and Team. */
+	onClearDisplayFilters?: () => void
 	/** Words in the search box. Operators in them are read by the server. */
 	query: string
 	className?: string
@@ -100,6 +106,9 @@ export function ChatListV2({
 	pill,
 	onPillChange,
 	groupBy,
+	types,
+	teams,
+	onClearDisplayFilters,
 	query,
 	className,
 	hideStartLink,
@@ -121,19 +130,24 @@ export function ChatListV2({
 	// messages, pinned, unread) streams in until done, and "recent" pages on scroll. Under a pill
 	// the rest streams in too, so the pill's list is whole. Later chats are their own fetch: every
 	// other list leaves them out.
+	// Type and Team ride on every fetch, so each page, the older ones included, is already narrowed.
+	const narrow = {
+		...(types?.length ? { type: types } : {}),
+		...(teams?.length ? { team: teams } : {}),
+	}
 	const priority = useConversationsInfinite(
 		workspaceId,
-		{ scope: 'priority', hide_quiet: true },
+		{ scope: 'priority', hide_quiet: true, ...narrow },
 		{ pollWhileWorking: true },
 	)
 	const recent = useConversationsInfinite(
 		workspaceId,
-		{ scope: 'recent', hide_quiet: true },
+		{ scope: 'recent', hide_quiet: true, ...narrow },
 		{ pollWhileWorking: true },
 	)
 	const laterQuery = useConversationsInfinite(
 		workspaceId,
-		{ later: true },
+		{ later: true, ...narrow },
 		{ pollWhileWorking: true },
 	)
 	const wholeList = pill !== 'all'
@@ -366,6 +380,9 @@ export function ChatListV2({
 	}
 
 	const searching = needle !== ''
+	// With a Type or Team filter on and nothing in it, the empty state names the filter.
+	const narrowCopy =
+		pill === 'all' ? chatEmptyCopy({ types: types ?? [], teams: teams ?? [] }) : null
 	return (
 		<div data-testid="chat-list-v2" className={cn('flex min-h-0 flex-1 flex-col', className)}>
 			<ChatPills
@@ -378,7 +395,7 @@ export function ChatListV2({
 					noun={{ singular: 'chat', plural: 'chats' }}
 					shown={searching ? (search.data?.results.length ?? 0) : rows.length}
 					total={counts.all}
-					narrowed={searching || pill !== 'all'}
+					narrowed={searching || pill !== 'all' || Object.keys(narrow).length > 0}
 					className="px-4 pb-2 lg:pl-7"
 				/>
 			) : null}
@@ -427,9 +444,14 @@ export function ChatListV2({
 				) : rows.length === 0 ? (
 					<EmptyState
 						icon={<MessageCircle size={24} aria-hidden="true" />}
-						title={EMPTY_COPY[pill]}
+						title={narrowCopy?.title ?? EMPTY_COPY[pill]}
+						description={narrowCopy?.body}
 						action={
-							pill === 'all' && !hideStartLink ? (
+							narrowCopy ? (
+								<Button variant="link" size="sm" onClick={onClearDisplayFilters}>
+									View all chats →
+								</Button>
+							) : pill === 'all' && !hideStartLink ? (
 								<Button asChild variant="link" size="sm">
 									<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
 										Start a new one →

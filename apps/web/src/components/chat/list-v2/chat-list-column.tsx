@@ -1,12 +1,20 @@
+import { ChatDisplayPanel } from '@/components/chat/chat-display-panel'
+import { ChatFilterChips } from '@/components/chat/chat-filter-chips'
 import { ConversationList } from '@/components/chat/conversation-list'
 import { useActors } from '@/hooks/use-actors'
 import { useSearchEverything } from '@/hooks/use-search-everything'
-import type { ChatListGroupBy } from '@/lib/analytics'
+import {
+	type ChatListGroupBy,
+	trackChatsTeamFilterUsed,
+	trackChatsTypeFilterUsed,
+} from '@/lib/analytics'
+import { teamOptions as buildTeamOptions } from '@/lib/chat-display'
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { splitChatQuery } from '@/lib/chat-search-pills'
+import type { ChatsFilter } from '@/lib/chats-filter'
 import { type ListSection, wordsWithoutMention } from '@/lib/list-search'
+import type { ChatType } from '@maskin/shared'
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
-import type { ChatsFilter } from '../chats-filter-menu'
 import { ChatListV2 } from './chat-list'
 import { ChatListHeader } from './chat-list-header'
 
@@ -51,6 +59,15 @@ export function ChatListColumn({
 	hideStartLink,
 	belowHeader,
 	listOverride,
+	group,
+	onGroupChange,
+	types,
+	onTypesChange,
+	teams,
+	onTeamsChange,
+	onResetFilters,
+	onClearTypeTeam,
+	onResetAll,
 }: {
 	workspaceId: string
 	filter: ChatsFilter
@@ -66,9 +83,27 @@ export function ChatListColumn({
 	belowHeader?: ReactNode
 	/** Replaces the list while set: the External list. */
 	listOverride?: ReactNode
+	/** Group by from the URL. Absent falls back to the one this browser remembers, else Date. */
+	group?: ChatListGroupBy
+	onGroupChange: (next: ChatListGroupBy | undefined) => void
+	types: ChatType[]
+	onTypesChange: (next: ChatType[]) => void
+	teams: string[]
+	onTeamsChange: (next: string[]) => void
+	/** Clears Show, Type and Team. */
+	onResetFilters: () => void
+	/** Clears Type and Team only: the empty state's "View all chats". */
+	onClearTypeTeam: () => void
+	/** Clears those and Group by. */
+	onResetAll: () => void
 }) {
 	const [selecting, setSelecting] = useState(false)
-	const [groupBy, setGroupBy] = usePersistedGroupBy()
+	const [remembered, remember] = usePersistedGroupBy()
+	const groupBy = group ?? remembered
+	const setGroupBy = (next: ChatListGroupBy) => {
+		remember(next)
+		onGroupChange(next === 'date' ? undefined : next)
+	}
 	// A link that still says ?filter=unread lands on the Unread pill.
 	const activePill: ChatPill = filter === 'unread' ? 'unread' : pill
 	const legacyList = filter === 'archived' || filter === 'threads' || filter === 'pinned'
@@ -105,6 +140,43 @@ export function ChatListColumn({
 	const hasFilters = showOn || tokenPills.length > 0
 	const { data: actors } = useActors(workspaceId)
 	const searchEverything = useSearchEverything(workspaceId)
+	const teamOptions = useMemo(() => buildTeamOptions(actors ?? []), [actors])
+	const show: ChatsFilter =
+		filter === 'archived' || filter === 'pinned' || filter === 'threads'
+			? filter
+			: activePill === 'unread'
+				? 'unread'
+				: 'all'
+	// All and Unread are the list's own pills; the rest are lists of their own.
+	const onShowChange = (next: ChatsFilter) => {
+		if (next === 'all' || next === 'unread') onPillChange(next)
+		else onFilterChange(next)
+	}
+	const display = (
+		<ChatDisplayPanel
+			show={show}
+			onShowChange={onShowChange}
+			groupBy={groupBy}
+			onGroupByChange={setGroupBy}
+			types={types}
+			onTypesChange={(next) => {
+				onTypesChange(next)
+				trackChatsTypeFilterUsed({ selected_count: next.length })
+			}}
+			teams={teams}
+			onTeamsChange={(next) => {
+				onTeamsChange(next)
+				trackChatsTeamFilterUsed({ selected_count: next.length })
+			}}
+			teamOptions={teamOptions}
+			onResetFilters={onResetFilters}
+			onResetAll={() => {
+				remember('date')
+				onResetAll()
+			}}
+			onSelectChats={legacyList ? undefined : () => setSelecting(true)}
+		/>
+	)
 	const handOver = () => {
 		const names = tokenPills.filter((p) => p.operator === 'with').map((p) => p.value.toLowerCase())
 		searchEverything(words.trim(), {
@@ -125,16 +197,20 @@ export function ChatListColumn({
 				workspaceId={workspaceId}
 				titled={titled}
 				pageTitle={pageTitle}
-				filter={filter}
-				onFilterChange={onFilterChange}
-				groupBy={groupBy}
-				onGroupByChange={setGroupBy}
+				display={display}
 				query={query}
 				onQueryChange={onQueryChange}
-				onSelect={legacyList ? undefined : () => setSelecting(true)}
 				showSection={showSection}
 			/>
 			{belowHeader}
+			{listOverride || show === 'threads' ? null : (
+				<ChatFilterChips
+					types={types}
+					teams={teams}
+					onClearTypes={() => onTypesChange([])}
+					onClearTeams={() => onTeamsChange([])}
+				/>
+			)}
 			{listOverride ? (
 				listOverride
 			) : legacyList ? (
@@ -143,6 +219,9 @@ export function ChatListColumn({
 					filter={filter}
 					query={searchQuery}
 					hideStartLink={hideStartLink}
+					types={types}
+					teams={teams}
+					onClearDisplayFilters={onClearTypeTeam}
 				/>
 			) : (
 				<ChatListV2
@@ -150,6 +229,9 @@ export function ChatListColumn({
 					pill={activePill}
 					onPillChange={onPillChange}
 					groupBy={groupBy}
+					types={types}
+					teams={teams}
+					onClearDisplayFilters={onClearTypeTeam}
 					query={searchQuery}
 					hideStartLink={hideStartLink}
 					selecting={selecting}

@@ -1,4 +1,3 @@
-import type { ChatsFilter } from '@/components/chat/chats-filter-menu'
 import { ChatsLayoutContext } from '@/components/chat/chats-layout-context'
 import { ExternalChatList, ExternalPill } from '@/components/chat/external-chats'
 import { ChatListColumn } from '@/components/chat/list-v2/chat-list-column'
@@ -10,8 +9,11 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useElementWidth } from '@/hooks/use-element-width'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsMobile } from '@/hooks/use-mobile'
+import type { ChatListGroupBy } from '@/lib/analytics'
 import { LIST_WIDTH, LIST_WIDTH_NARROW, chatColumns } from '@/lib/chat-columns'
-import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
+import { joinList, parseList, parseTypes } from '@/lib/chat-display'
+import { CHAT_GROUP_BY, CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
+import type { ChatsFilter } from '@/lib/chats-filter'
 import { cn } from '@/lib/cn'
 import { useVoiceCallLive } from '@/lib/voice-call-view'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -31,6 +33,12 @@ interface ChatsSearch {
 	 *  and the `P` shortcut on the conversation route does the same. Undefined
 	 *  when closed (never appears in the URL for the default state). */
 	produced?: boolean
+	/** Teams to narrow to, a comma list. Absent is every chat. */
+	team?: string
+	/** Chat types to narrow to, a comma list of direct, topic, group. Absent is every type. */
+	type?: string
+	/** Group by. Absent is Date. */
+	group?: ChatListGroupBy
 }
 
 const FILTER_VALUES: ChatsFilter[] = ['all', 'unread', 'pinned', 'archived', 'threads']
@@ -49,6 +57,9 @@ export const Route = createFileRoute('/_authed/$workspaceId/chats')({
 			external: search.external === true || search.external === 'true' ? true : undefined,
 			wide: search.wide === true || search.wide === 'true' ? true : undefined,
 			produced: search.produced === true || search.produced === 'true' ? true : undefined,
+			team: joinList(parseList(search.team)),
+			type: joinList(parseTypes(search.type)),
+			group: CHAT_GROUP_BY.find((g) => g.value === search.group && g.value !== 'date')?.value,
 		}
 	},
 })
@@ -85,7 +96,9 @@ function ChatsLayout() {
 	const navigate = useNavigate()
 	const [query, setQuery] = useState('')
 	const matches = useMatches()
-	const { filter = 'all', pill = 'all', wide, external } = Route.useSearch()
+	const { filter = 'all', pill = 'all', wide, external, team, type, group } = Route.useSearch()
+	const teams = useMemo(() => parseList(team), [team])
+	const types = useMemo(() => parseTypes(type), [type])
 	const isXl = useMediaQuery('(min-width: 1280px)')
 	const { ref: columnsRef, width: columnsWidth } = useElementWidth()
 	const [drawerOpen, setDrawerOpen] = useState(false)
@@ -124,8 +137,17 @@ function ChatsLayout() {
 				search: (prev: ChatsSearch) => ({
 					...prev,
 					filter: next === 'all' ? undefined : next,
+					// Threads are not chats, so Type and Team do not apply and are dropped with the pick.
+					...(next === 'threads' ? { team: undefined, type: undefined } : {}),
 				}),
 			})
+		},
+		[navigate],
+	)
+
+	const patchSearch = useCallback(
+		(patch: Partial<ChatsSearch>) => {
+			navigate({ to: '.', search: (prev: ChatsSearch) => ({ ...prev, ...patch }) })
 		},
 		[navigate],
 	)
@@ -197,6 +219,25 @@ function ChatsLayout() {
 			hideStartLink={isDraft}
 			belowHeader={externalPill}
 			listOverride={externalList}
+			group={group}
+			onGroupChange={(next) => patchSearch({ group: next })}
+			types={types}
+			onTypesChange={(next) => patchSearch({ type: joinList(next) })}
+			teams={teams}
+			onTeamsChange={(next) => patchSearch({ team: joinList(next) })}
+			onClearTypeTeam={() => patchSearch({ type: undefined, team: undefined })}
+			onResetFilters={() =>
+				patchSearch({ filter: undefined, pill: undefined, type: undefined, team: undefined })
+			}
+			onResetAll={() =>
+				patchSearch({
+					filter: undefined,
+					pill: undefined,
+					type: undefined,
+					team: undefined,
+					group: undefined,
+				})
+			}
 		/>
 	)
 

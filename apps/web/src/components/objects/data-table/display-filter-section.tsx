@@ -28,6 +28,10 @@ export interface DisplayFilterSectionModel {
 	pinnable?: boolean
 	/** Start expanded instead of folded (For you's "Show" opens with its values). */
 	defaultExpanded?: boolean
+	/** Greys the row out and shows this note where the summary was. The options stay folded. */
+	disabledNote?: string
+	/** Shown in place of the options when there are none (no teams in the workspace yet). */
+	emptyHint?: string
 }
 
 interface DisplayFilterSectionProps {
@@ -56,28 +60,34 @@ export function DisplayFilterSection({
 	onTogglePin,
 }: DisplayFilterSectionProps) {
 	const [expanded, setExpanded] = useState(section.defaultExpanded ?? false)
+	const disabled = section.disabledNote !== undefined
+	const open = expanded && !disabled
 
 	return (
 		<div>
 			<button
 				type="button"
-				aria-expanded={expanded}
+				aria-expanded={open}
+				disabled={disabled}
 				// Spoken as "Status filter, Any status" rather than letting the caret
 				// glyph and the summary run together into the computed name.
-				aria-label={`${section.label} filter, ${section.summary}`}
+				aria-label={`${section.label} filter, ${section.disabledNote ?? section.summary}`}
 				onClick={() => setExpanded((v) => !v)}
-				className="flex h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted md:h-9"
+				className="flex h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent md:h-9"
 			>
 				{section.label}
 				<span className="flex-1" />
 				<span className="max-w-36 truncate text-xs font-medium text-muted-foreground">
-					{section.summary}
+					{section.disabledNote ?? section.summary}
 				</span>
 				<span aria-hidden="true" className="text-[10px] text-muted-foreground">
 					▾
 				</span>
 			</button>
-			{expanded &&
+			{open && section.options.length === 0 && section.emptyHint && (
+				<p className="px-2.5 pb-1.5 text-xs text-muted-foreground">{section.emptyHint}</p>
+			)}
+			{open &&
 				section.options.map((option) => {
 					const token = pinToken(section.id, option.id)
 					const pinned = pinnedTokens.has(token)

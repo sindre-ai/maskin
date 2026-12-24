@@ -765,6 +765,16 @@ export function trackChatListSearchUsed(p: {
 	})
 }
 
+/** A team filter was set on the Chats list. Only how many teams, never their names. */
+export function trackChatsTeamFilterUsed(p: { selected_count: number }): void {
+	trackEvent('chats_team_filter_used', { selected_count: p.selected_count })
+}
+
+/** A type filter was set on the Chats list. Only how many types. */
+export function trackChatsTypeFilterUsed(p: { selected_count: number }): void {
+	trackEvent('chats_type_filter_used', { selected_count: p.selected_count })
+}
+
 const creditLowShown = new Set<string>()
 
 // The no-credits notice was put in front of the person. `placement` says which
