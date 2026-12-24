@@ -13,9 +13,10 @@
  *   comment with a decision goes on the object. With `work_judge` off or shadow the hit is counted
  *   and logged and nothing is blocked. Nothing running is ever killed.
  *
- * A window opens again (counters start from zero) when a person comments on the object and
- * mentions the assignee after the block, or when BUDGET_RESET_AFTER_MS has passed. An agent comment
- * never opens it. The window start is the closed_at of the newest budget item for the claim, so
+ * A window opens again (counters start from zero) when a person answers "Allow one more window" on
+ * the card, or comments on the object and mentions the assignee after the block, or when
+ * BUDGET_RESET_AFTER_MS has passed. A reply that picks "Leave it stopped" and an agent comment
+ * never open it. The window start is the closed_at of the newest budget item for the claim, so
  * there is no extra state to keep.
  *
  * The lines are tokens only (the CTO confirmed 1.4 and 2 million, 23 Dec 2026): keep them as
@@ -27,7 +28,7 @@
  */
 import type { Database } from '@maskin/db'
 import { events, actors, sessions, workItemClaims, workItems, workspaces } from '@maskin/db/schema'
-import { and, desc, eq, gte, isNotNull, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, isNotNull, or, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { postComment } from '../lib/comments'
 import { recordEvent } from '../lib/events/record-event'
@@ -36,6 +37,12 @@ import { type WorkJudgeMode, readWorkJudgeMode } from './work-judge'
 
 export const WORK_BUDGET_HIT_EVENT = 'work_budget_hit'
 export const BUDGET_BLOCK_REASON = 'budget'
+
+// The budget card and its two answers. A person's tap posts a reply whose text is the option label,
+// under the card (parent_event_id), with no mention. The unblock rule reads that back by label.
+export const BUDGET_CARD_TITLE = 'Let this work keep spending?'
+export const BUDGET_KEEP_LABEL = 'Leave it stopped'
+export const BUDGET_ALLOW_LABEL = 'Allow one more window'
 
 export const BUDGET_SOFT_TOKENS = 1_400_000
 export const BUDGET_HARD_TOKENS = 2_000_000
@@ -60,6 +67,21 @@ export function budgetSeverity(usage: BudgetUsage): BudgetSeverity {
 /** The key of one piece of work, or null when the start has no object (no budget then). */
 export function budgetClaimKey(actorId: string, objectId: string | null): string | null {
 	return objectId ? `${actorId}:${objectId}` : null
+}
+
+export type BudgetAnswer = 'keep' | 'allow' | null
+
+/**
+ * Which answer of the budget card a reply gives: its text must be exactly one of the two option
+ * labels and the comment it answers must be a budget card. Anything else is not an answer.
+ */
+export function readBudgetAnswer(content: unknown, card: unknown): BudgetAnswer {
+	const title = (card as { decision?: { title?: unknown } } | null | undefined)?.decision?.title
+	if (title !== BUDGET_CARD_TITLE || typeof content !== 'string') return null
+	const text = content.trim()
+	if (text === BUDGET_KEEP_LABEL) return 'keep'
+	if (text === BUDGET_ALLOW_LABEL) return 'allow'
+	return null
 }
 
 // ── Reads ──────────────────────────────────────────────────────────────────
@@ -124,15 +146,18 @@ async function readNewestBudgetItem(
 }
 
 /**
- * The time of the first comment by a person that mentions the assignee on the object after the
- * block. An agent comment never counts: the author must be a human actor.
+ * The time of the first comment by a person that lifts the block, after the block. Three rules:
+ * a reply that picks "Leave it stopped" on the budget card never lifts it, even when it mentions
+ * the assignee; a reply that picks "Allow one more window" lifts it (a tap carries no mention);
+ * any other comment by a person that mentions the assignee lifts it. An agent comment never does:
+ * the author must be a human actor.
  */
 async function readHumanUnblockAt(
 	db: Database,
 	params: { workspaceId: string; objectId: string; assigneeId: string; since: Date },
 ): Promise<Date | null> {
-	const [row] = await db
-		.select({ createdAt: events.createdAt })
+	const rows = await db
+		.select({ createdAt: events.createdAt, data: events.data })
 		.from(events)
 		.innerJoin(actors, eq(actors.id, events.actorId))
 		.where(
@@ -143,12 +168,57 @@ async function readHumanUnblockAt(
 				eq(events.action, 'commented'),
 				eq(actors.type, 'human'),
 				gte(events.createdAt, params.since),
-				sql`${events.data}->'mentions' @> ${JSON.stringify([params.assigneeId])}::jsonb`,
+				or(
+					sql`${events.data}->'mentions' @> ${JSON.stringify([params.assigneeId])}::jsonb`,
+					sql`${events.data}->>'content' = ${BUDGET_ALLOW_LABEL}`,
+				),
 			),
 		)
 		.orderBy(events.createdAt)
+		.limit(50)
+
+	for (const row of rows) {
+		const data = (row.data ?? {}) as {
+			content?: unknown
+			mentions?: unknown
+			parentEventId?: unknown
+		}
+		const answer = await readAnswerToBudgetCard(db, params, data)
+		if (answer?.answer === 'keep') continue
+		if (answer?.answer === 'allow') {
+			// An answer to a card from an earlier window does not open this one.
+			if (answer.cardCreatedAt >= params.since) return row.createdAt
+			continue
+		}
+		const mentioned =
+			Array.isArray(data.mentions) && (data.mentions as unknown[]).includes(params.assigneeId)
+		if (mentioned) return row.createdAt
+	}
+	return null
+}
+
+/** The budget-card answer a comment gives, read from the card it replies to; null if none. */
+async function readAnswerToBudgetCard(
+	db: Database,
+	params: { workspaceId: string; objectId: string },
+	data: { content?: unknown; parentEventId?: unknown },
+): Promise<{ answer: 'keep' | 'allow'; cardCreatedAt: Date } | null> {
+	const parentId = Number(data.parentEventId)
+	if (!Number.isFinite(parentId)) return null
+	const [card] = await db
+		.select({ data: events.data, createdAt: events.createdAt })
+		.from(events)
+		.where(
+			and(
+				eq(events.id, parentId),
+				eq(events.workspaceId, params.workspaceId),
+				eq(events.entityId, params.objectId),
+				eq(events.action, 'commented'),
+			),
+		)
 		.limit(1)
-	return row?.createdAt ?? null
+	const answer = card ? readBudgetAnswer(data.content, card.data) : null
+	return card && answer ? { answer, cardCreatedAt: card.createdAt ?? new Date(0) } : null
 }
 
 async function readWindowStart(
@@ -260,7 +330,7 @@ export async function checkWorkBudget(
 }
 
 /**
- * A blocked budget item is lifted by a person's comment that mentions the assignee, or by time.
+ * A blocked budget item is lifted by a person's answer or comment (see readHumanUnblockAt), or by time.
  * Lifting closes the item (state cancelled, claim released) and stamps closed_at, which is where
  * the next window starts. Returns the time the window opened, or null when it is still blocked.
  */
@@ -436,12 +506,12 @@ async function blockForBudget(
 		mentions: mention ? [mention] : undefined,
 		attention: 4,
 		decision: {
-			title: 'Let this work keep spending?',
+			title: BUDGET_CARD_TITLE,
 			summary:
 				'It hit its hard spending limit, so no new run starts. Reply to the agent here to allow one more window, or leave it stopped.',
 			options: [
 				{
-					label: 'Leave it stopped',
+					label: BUDGET_KEEP_LABEL,
 					recommended: true,
 					consequences: [
 						'No new run starts on this item',
@@ -450,7 +520,7 @@ async function blockForBudget(
 					],
 				},
 				{
-					label: 'Allow one more window',
+					label: BUDGET_ALLOW_LABEL,
 					consequences: [
 						'A fresh budget window opens at once',
 						'Runs start again on this item',

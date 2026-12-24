@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { postComment } from '../../lib/comments'
 import { SessionNotAdmittedError, admitSessionStart } from '../../services/self-start-limits'
 import {
+	BUDGET_ALLOW_LABEL,
 	BUDGET_HARD_TOKENS,
+	BUDGET_KEEP_LABEL,
 	BUDGET_RESET_AFTER_MS,
 	BUDGET_SOFT_TOKENS,
 	WORK_BUDGET_HIT_EVENT,
@@ -109,7 +111,7 @@ describe('work budget', () => {
 
 	const decisionComments = async () => {
 		const rows = await db
-			.select({ data: events.data })
+			.select({ id: events.id, data: events.data })
 			.from(events)
 			.where(
 				and(
@@ -283,6 +285,82 @@ describe('work budget', () => {
 		const [item] = await blockedItems()
 		expect(item?.state).toBe('blocked')
 		await expect(admit()).rejects.toMatchObject({ refusal: 'budget' })
+	})
+
+	// A person's tap on one of the card's options: a reply under the card whose text is the label.
+	// The tap carries no mention.
+	async function answerCard(label: string, mentions?: string[]) {
+		const [card] = await decisionComments()
+		await postComment(db, {
+			workspaceId,
+			actorId: humanId,
+			entityId: taskId,
+			content: label,
+			parentEventId: Number(card?.id),
+			mentions,
+		})
+	}
+
+	it('keeps the block when a person picks Leave it stopped, even with a mention', async () => {
+		await setMode('enforce')
+		await attempt(BUDGET_HARD_TOKENS + 1)
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+
+		await answerCard(BUDGET_KEEP_LABEL)
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+		await answerCard(BUDGET_KEEP_LABEL, [agentId])
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+
+		const [item] = await blockedItems()
+		expect(item?.state).toBe('blocked')
+		const claims = await db
+			.select()
+			.from(workItemClaims)
+			.where(eq(workItemClaims.claimKey, claimKey))
+		expect(claims).toHaveLength(1)
+	})
+
+	it('lifts the block when a person picks Allow one more window', async () => {
+		await setMode('enforce')
+		await attempt(BUDGET_HARD_TOKENS + 1)
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+
+		await answerCard(BUDGET_ALLOW_LABEL)
+		await expect(admit()).resolves.toBeDefined()
+
+		const [item] = await blockedItems()
+		expect(item?.state).toBe('cancelled')
+	})
+
+	it('lifts the block on a mention after a Leave it stopped reply', async () => {
+		await setMode('enforce')
+		await attempt(BUDGET_HARD_TOKENS + 1)
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+
+		await answerCard(BUDGET_KEEP_LABEL)
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+		await postComment(db, {
+			workspaceId,
+			actorId: humanId,
+			entityId: taskId,
+			content: 'Changed my mind, go on',
+			mentions: [agentId],
+		})
+		await expect(admit()).resolves.toBeDefined()
+	})
+
+	it('ignores an Allow reply that is not under the budget card', async () => {
+		await setMode('enforce')
+		await attempt(BUDGET_HARD_TOKENS + 1)
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
+
+		await postComment(db, {
+			workspaceId,
+			actorId: humanId,
+			entityId: taskId,
+			content: BUDGET_ALLOW_LABEL,
+		})
+		await expect(admit()).rejects.toBeInstanceOf(SessionNotAdmittedError)
 	})
 
 	it('opens the next window by itself once the reset time has passed', async () => {
