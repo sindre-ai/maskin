@@ -38,6 +38,7 @@ const { default: voiceSessionsRoutes } = await import('../../routes/voice-sessio
 const { default: notificationsRoutes } = await import('../../routes/notifications')
 const { default: briefingRoutes } = await import('../../routes/briefing')
 const { default: rehearsalRoutes } = await import('../../routes/rehearsal')
+const { default: accessStopsRoutes } = await import('../../routes/access-stops')
 
 // Real authMiddleware (the role comes from its membership lookup) in front of the
 // real routes, so a viewer API key goes through the same path as in production.
@@ -72,6 +73,7 @@ function createApp(storage: unknown = {}) {
 	app.route('/api/notifications', notificationsRoutes as never)
 	app.route('/api/briefing', briefingRoutes as never)
 	app.route('/api/rehearsal', rehearsalRoutes as never)
+	app.route('/api/access', accessStopsRoutes as never)
 	return app
 }
 

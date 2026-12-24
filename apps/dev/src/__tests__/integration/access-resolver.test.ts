@@ -185,10 +185,7 @@ describe('stop and resume', () => {
 describe('where a session came from', () => {
 	it('flags an event trigger with no stored origin, and a session an unknown trigger started', async () => {
 		const s = await setup()
-		const trigger = await insertTrigger(db, {
-			workspaceId: s.ws.id,
-			targetActorId: s.agent.id,
-			createdBy: getTestActorId(),
+		const trigger = await insertTrigger(db, s.ws.id, getTestActorId(), s.agent.id, {
 			type: 'event',
 		})
 		const session = await insertSession(s, { triggerId: trigger.id })
@@ -199,22 +196,13 @@ describe('where a session came from', () => {
 		const s = await setup()
 		const inside = await insertSession(s, {
 			config: { origin: { kind: 'status_change', eventAction: 'status_changed' } },
-			triggerId: (
-				await insertTrigger(db, {
-					workspaceId: s.ws.id,
-					targetActorId: s.agent.id,
-					createdBy: getTestActorId(),
-					type: 'event',
-				})
-			).id,
+			triggerId: (await insertTrigger(db, s.ws.id, getTestActorId(), s.agent.id, { type: 'event' }))
+				.id,
 		})
 		expect((await resolveSessionOrigin(db as Database, inside.id)).outsideContent).toBe(false)
 		const cron = await insertSession(s, {
 			triggerId: (
-				await insertTrigger(db, {
-					workspaceId: s.ws.id,
-					targetActorId: s.agent.id,
-					createdBy: getTestActorId(),
+				await insertTrigger(db, s.ws.id, getTestActorId(), s.agent.id, {
 					type: 'cron',
 					config: { cron: '0 8 * * *' },
 				})
