@@ -516,6 +516,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/web-push/subscriptions',
 	'POST /api/webhooks/google-drive',
 	'POST /api/webhooks/x/:token',
+	// report_work: the attempt is the caller's own session, which a Claude connector token does not have.
+	'POST /api/work/report',
 	'POST /api/workspaces/:id/delete',
 	'PUT /api/billing/daily-budget',
 	'PUT /api/conversations/:id/messages/:messageId/reactions',

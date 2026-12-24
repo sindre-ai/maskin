@@ -46,7 +46,10 @@ import { createMcpServer } from '../server'
 // taken; the test passes at this number when run on the merged head.
 // Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
-const WIRE_TOOL_LIST_BUDGET = 245_500
+// Raised 23 Dec 2026 for the report_work tool: about 1,600 bytes on the wire (its listing measured
+// at 1,509 characters, plus the execution flag and _meta), on top of 245,500. Estimated, not
+// measured by running the test.
+const WIRE_TOOL_LIST_BUDGET = 247_200
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

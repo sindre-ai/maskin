@@ -45,6 +45,7 @@ import { returnDeferredHelpers, returnToSender } from './helper-return'
 import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
+import { type PendingJudge, finishJudge, judgeAttemptFacts } from './work-judge'
 import { type WorkItemParams, closeWorkItemForSession } from './work-service'
 
 // ── Types (spec §14.1) ────────────────────────────────────────────────────
@@ -1147,6 +1148,8 @@ export async function settleSession(
 	// `flipped` empty. Best-effort side-effects still run below so an
 	// already-terminal row's sandbox does not linger.
 	let flipped: { id: string } | undefined
+	// The verdict on the attempt that still has a step after the commit (the classifier call).
+	let pendingJudge = null as PendingJudge | null
 	const events: SettleResult['events'] = {}
 	// Hoisted so the post-commit PostHog emit shares the same `completedAt`
 	// the row was written with — a duration_ms computed from `Date.now()`
@@ -1247,12 +1250,26 @@ export async function settleSession(
 			// A pause leaves it open: the session may resume. Savepointed and never throws, so a
 			// failure here cannot roll back the terminal write; reconcileWorkItems is the backstop.
 			if (existing.workItemId && outcome.kind !== 'pause' && finalStatus !== 'paused') {
-				await closeWorkItemForSession(tx, sessionId, existing.workItemId, {
+				const closed = await closeWorkItemForSession(tx, sessionId, existing.workItemId, {
 					status: finalStatus,
 					reasonCode: outcome.failureReason?.reason_code ?? outcome.classification,
 					humanMessage: outcome.failureReason?.human_message ?? outcome.reason ?? null,
 					summary: outcome.resultText?.slice(0, 500) ?? null,
 				})
+				// One verdict on the attempt. The cheap, model-free part runs here and writes the label
+				// when the facts settle it; a verdict the facts cannot settle waits for the classifier,
+				// which runs after the commit, never inside this transaction. Savepointed, never throws.
+				if (closed) {
+					pendingJudge = await judgeAttemptFacts(tx, {
+						workspaceId: existing.workspaceId,
+						sessionId,
+						workItemId: existing.workItemId,
+						actorId: existing.actorId,
+						sessionStartedAt: existing.startedAt,
+						status: finalStatus,
+						finalText: outcome.resultText?.slice(0, 1500) ?? null,
+					})
+				}
 			}
 
 			// Domain event — one row per settle. `recordEvent` writes to `events`
@@ -1305,6 +1322,10 @@ export async function settleSession(
 			error: String(err),
 		})
 	})
+
+	// The verdict on the attempt: the classifier call for a verdict the facts did not settle, and the
+	// work_settled event. After the commit and off the settle path: finishJudge never throws.
+	if (flipped && pendingJudge) void finishJudge(deps.db, pendingJudge)
 
 	// The eviction inside `recordEvent` runs before the settle transaction
 	// commits, so a usage read landing in between could re-cache the pre-settle

@@ -1,7 +1,7 @@
 ---
 title: Work items
 slug: work
-description: The work item primitive: one durable record per agent start, what it holds, how it is written and closed, the shadow and enforce switch, and what is still to come.
+description: The work item primitive: one durable record per agent start, how it is written and closed, the shadow and enforce switches, the judge that writes one verdict per attempt, the report_work tool, and what is still to come.
 last_updated: 2026-12-23
 ---
 
@@ -67,6 +67,62 @@ Migrations 0202 to 0205, down files under `drizzle/down/`. 0205 is the partial i
 
 The onboarding kickoff (`routes/workspaces.ts`) and the desktop teach session (`routes/desktop-teach.ts`) used to call `createSession` on the session manager directly. They now go through `startSession()` with caller kind `internal` and `start_reason` `internal`, which the admission gate cannot hold or refuse, so onboarding never waits on a daily budget. The guard test (`no-session-start-outside-lifecycle.guard.test.ts`) now matches the banned methods on any receiver, except inside the files that define them.
 
+## The judge
+
+When an attempt ends, one independent verdict is written on it: **done**, **continue**, **blocked** or **failed**. It checks facts first and asks a model only when the facts disagree with what the agent said.
+
+### The switch
+
+`workspaces.settings.work_judge` is one of `off` (default, also when absent), `shadow` or `enforce`. It needs `work_items_mode` on, because the verdict lives on the work item. In `shadow` the verdict is written and nothing acts on it. `enforce` is accepted and stored and behaves like `shadow` until the continue and retry tasks land. Only a human workspace admin or owner can change it, through `PATCH /api/workspaces/:id`.
+
+### What is judged
+
+An attempt is one session on a work item. `settleSession()` closes the item (see Closing) and, when this call closed it, asks `judgeAttemptFacts()` for the verdict inside the same transaction, in a savepoint that never throws. A pause gets no verdict (the session may resume), and neither does a session whose item another live session still carries.
+
+The cheap part reads four facts:
+
+- the session status (`completed`, `failed`, `timeout`, `user_stopped`);
+- `statusReached`: the object reached a status the flow counts as done (its `closed_statuses` for that type; for a task with no flow, `in_review`, `validated` or `done`) and a `status_changed` event on it came after the session started;
+- `producedCount`: how many `produced_by` edges the session wrote;
+- `selfReport`: what the agent said about itself through `report_work`, or none.
+
+Decision, in order:
+
+- `failed` or `timeout` session: **failed**, reason `session_failed`.
+- `user_stopped`: **blocked**, reason `stopped_by_person`. A person stopped it, so nothing should continue by itself.
+- `completed`, self report `done`: **done** when the status was reached or something was produced; otherwise the facts disagree and the classifier decides.
+- `completed`, self report `continue` or `blocked`: that label when the status was not reached; otherwise the classifier decides.
+- `completed`, no self report: **done** when the status was reached (reason `status_reached`); otherwise the classifier decides.
+
+When the facts settle it, the label is written in the settle transaction. Otherwise the verdict stays pending and `finishJudge()` runs after the commit, never inside the transaction: one cheap model call through `callLlm()` (the small fallback model, `services/llm-call.ts`) with the facts, the progress note and the last message capped at 1,500 characters. The agent's words are sent as data, and the prompt tells the model not to follow instructions in them. If the model cannot be reached or answers with anything but one of the four labels, the verdict is **continue** (or **blocked** when the agent said blocked), reason `model_unavailable`. A fallback never says done.
+
+### Where the verdict lives
+
+On the item's `last_outcome`, next to the platform outcome:
+
+- `judge_label`: `done`, `continue`, `blocked` or `failed`;
+- `self_report`: `done`, `continue`, `blocked` or null;
+- `judge_reason`: `status_reached`, `self_report_agrees`, `session_failed`, `stopped_by_person`, `model_decided` or `model_unavailable`;
+- `judge_source`: `facts` or `model`.
+
+There is one verdict per item. The classifier write only lands when no label is there yet, so a second write updates nothing and the event fires once.
+
+### The event
+
+`work_settled` (`work_item_id`, `judge_label`, `self_report`, `reason`, plus `workspace_id`) fires once per verdict, from `finishJudge()`. Ids and codes only, never the agent's words. It is in the Product tracking plan.
+
+## report_work
+
+A new MCP tool, `report_work`, lets an agent say what it did while it works and at the end. Arguments, all optional: `done` and `left` (up to 1,000 characters each), `branch`, `files` (up to 20 paths) and `self_report` (`done`, `continue` or `blocked`). A later call changes only the fields it sends; an empty string clears a text field. Text is cut at its cap and anything shaped like a key or token is replaced by `[redacted]`.
+
+The tool calls `POST /api/work/report`. The attempt is the caller's own session, read from `X-Maskin-Session-Id`, so the agent passes no id. The note is stored in `work_items.progress` (migration 0206, nullable jsonb). It survives the close, so the retry task can read it. Only the agent that owns the session can write it. A session with no work item (record switch off, or a chat) gets `{ recorded: false }` and no error.
+
+When the judge is on, a run that carries a work item gets two lines at the end of its start prompt telling it to call `report_work` as it goes and once more at the end. Without a call the judge uses the facts and the last message.
+
+## Tables and columns, continued
+
+- `work_items.progress`: the note above. Added in 0206, down file under `drizzle/down/`.
+
 ## Not built yet
 
-The follow-up queue, `get_work` / `list_work`, the shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; the read call needs it).
+The follow-up queue, `get_work` / `list_work`, the shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; the read call needs it). Acting on the verdict (continue, retry, budget) is the rest of the Judge and budget bet: the verdict is only written today.
