@@ -508,6 +508,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/sessions/:id/keychain-access-card',
 	'POST /api/sessions/:id/keychain-card',
 	'POST /api/sessions/:id/mcp-server-card',
+	// The web Restart button: no MCP tool calls it, so a Claude connector token stays refused.
+	'POST /api/sessions/:id/restart',
 	'POST /api/transcriptions',
 	'POST /api/transcriptions/files/:id',
 	'POST /api/voice-sessions',
