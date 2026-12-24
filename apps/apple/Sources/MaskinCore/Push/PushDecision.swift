@@ -187,7 +187,7 @@ public struct NotificationActionPlan: Sendable, Equatable {
 			if option.destructive {
 				actions.append(
 					Action(
-						identifier: Self.optionPrefix + String(index), title: L10n.tr("Review \u{201C}{{option}}\u{201D}", ["option": option.label]),
+						identifier: Self.optionPrefix + String(index), title: "Review \u{201C}\(option.label)\u{201D}",
 						kind: .open, requiresAuthentication: false, isDestructive: false))
 			} else {
 				actions.append(
@@ -199,11 +199,11 @@ public struct NotificationActionPlan: Sendable, Equatable {
 		}
 		actions.append(
 			Action(
-				identifier: Self.laterIdentifier, title: L10n.tr("Later"), kind: .later,
+				identifier: Self.laterIdentifier, title: "Later", kind: .later,
 				requiresAuthentication: false, isDestructive: false))
 		actions.append(
 			Action(
-				identifier: Self.replyIdentifier, title: L10n.tr("Reply"), kind: .reply,
+				identifier: Self.replyIdentifier, title: "Reply", kind: .reply,
 				requiresAuthentication: false, isDestructive: false))
 		self.actions = actions
 	}
