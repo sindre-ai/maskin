@@ -95,6 +95,67 @@ export const HELD_SEND_STATUSES = [
 ] as const
 export type HeldSendStatus = (typeof HELD_SEND_STATUSES)[number]
 
+/**
+ * A row may hold its sends until the next digest instead of the 15 minute window, for kinds where
+ * waiting is fine. 24 hours is the most it may wait. ASSUMED: until the digest bet supplies the
+ * digest time, a digest hold waits the full 24 hours.
+ */
+export const HOLD_UNTIL_DIGEST_SECONDS = 24 * 60 * 60
+
+function clockTime(at: Date, timezone: string | null): string {
+	const fmt = (tz: string) =>
+		new Intl.DateTimeFormat('en-GB', {
+			timeZone: tz,
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23',
+		}).format(at)
+	try {
+		return fmt(timezone ?? 'UTC')
+	} catch {
+		return fmt('UTC')
+	}
+}
+
+/**
+ * What a held action says about itself, on the page, the card and the digest. Two honest things
+ * while it matters: "Waiting, cancel until 14:20" before the release time, "Sent 14:20" after it.
+ * A send that was cancelled, went back to Ask or failed says that instead of claiming it went.
+ * The times are the release time and the time it settled, in the reader's time zone (UTC when none).
+ */
+export function heldSendStatusLine(p: {
+	status: HeldSendStatus
+	releaseAt: Date
+	settledAt: Date | null
+	timezone?: string | null
+}): string {
+	const tz = p.timezone ?? null
+	switch (p.status) {
+		case 'held':
+			return `Waiting, cancel until ${clockTime(p.releaseAt, tz)}`
+		case 'claimed':
+			// Being sent right now: the cancel button is already gone.
+			return 'Sending now'
+		case 'released':
+			return `Sent ${clockTime(p.settledAt ?? p.releaseAt, tz)}`
+		case 'cancelled':
+			return p.settledAt ? `Cancelled ${clockTime(p.settledAt, tz)}` : 'Cancelled'
+		case 'asked':
+			return 'Not sent, back to a person'
+		case 'failed':
+			return 'Not sent, outcome unknown'
+	}
+}
+
+/**
+ * The taps open for a held action. Cancel exists only while it waits. After release it is Mark
+ * wrong, never Cancel. Undo is not here: no sender can take a send back yet, and a sender that can
+ * will add it beside this.
+ */
+export function heldSendActions(status: HeldSendStatus): { cancel: boolean; mark_wrong: boolean } {
+	return { cancel: status === 'held', mark_wrong: status === 'released' }
+}
+
 /** One tap on cancel: the text was wrong, or the person only changed their mind. */
 export const HELD_SEND_CANCEL_REASONS = ['wrong', 'changed_mind'] as const
 export type HeldSendCancelReason = (typeof HELD_SEND_CANCEL_REASONS)[number]

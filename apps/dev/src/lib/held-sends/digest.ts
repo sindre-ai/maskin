@@ -1,5 +1,6 @@
 import type { Database } from '@maskin/db'
 import { actors, heldSends, notificationPreferences } from '@maskin/db/schema'
+import { heldSendActions, heldSendStatusLine } from '@maskin/shared'
 import { and, eq, gte, inArray, lt, or, sql } from 'drizzle-orm'
 import { isDigestMonday, pickMondaySample } from '../auto-action-sample'
 import { type StandingRuleOffer, listStandingRuleOffers } from '../mandates/overview'
@@ -27,9 +28,18 @@ export interface DigestLine {
 	at: string
 	/** The Why page of this action, a path on the web app (/{workspace}/why/{object}). */
 	why_path: string
+	/** One honest sentence: "Sent 14:20", "Cancelled 14:05", or "Waiting, cancel until 14:20". */
+	status_line: string
+	/** When the action releases, or released if it was never cancelled or sent back. */
+	release_at: string
+	/** The taps that make sense now. A digest line is after the fact, so mostly Mark wrong. */
+	actions: { cancel: boolean; mark_wrong: boolean }
+	hold_until_digest: boolean
+	/** Set once a person opened a digest that listed this action. */
+	digest_opened_at: string | null
 	/** Taps open for this line, each a path the app calls with POST. */
 	taps: {
-		/** Only after release: "it should not have gone". Drops the row once. */
+		/** Only after release: Mark wrong, "it should not have gone". Drops the row once. */
 		not_gone: string | null
 		/** Only for a row that dropped and was not put back yet. */
 		put_back: string | null
@@ -74,7 +84,7 @@ type Row = typeof heldSends.$inferSelect
 
 const whyPath = (r: Row) => `/${r.workspaceId}/why/${r.objectId}`
 
-function line(r: Row, at: Date, names: Map<string, string>): DigestLine {
+function line(r: Row, at: Date, names: Map<string, string>, timezone: string | null): DigestLine {
 	const dropped = !!r.droppedAt
 	return {
 		action_id: r.id,
@@ -85,6 +95,16 @@ function line(r: Row, at: Date, names: Map<string, string>): DigestLine {
 		tier: r.tier,
 		at: at.toISOString(),
 		why_path: whyPath(r),
+		status_line: heldSendStatusLine({
+			status: r.status,
+			releaseAt: r.releaseAt,
+			settledAt: r.settledAt,
+			timezone,
+		}),
+		release_at: r.releaseAt.toISOString(),
+		actions: heldSendActions(r.status),
+		hold_until_digest: r.holdUntilDigest,
+		digest_opened_at: r.digestOpenedAt?.toISOString() ?? null,
 		taps: {
 			not_gone: r.status === 'released' && !dropped ? `/api/held-sends/${r.id}/not-gone` : null,
 			put_back:
@@ -173,13 +193,13 @@ export async function buildAutoActionDigest(
 	for (const r of rows) {
 		const settled = r.settledAt
 		if (r.status === 'released' && inWindow(settled) && settled) {
-			;(r.tier === 'check_then_do' ? checked : done).push(line(r, settled, names))
+			;(r.tier === 'check_then_do' ? checked : done).push(line(r, settled, names, timezone))
 		} else if (r.status === 'cancelled' && inWindow(settled) && settled) {
-			cancelled.push(line(r, settled, names))
+			cancelled.push(line(r, settled, names, timezone))
 		} else if ((r.status === 'asked' || r.status === 'failed') && inWindow(settled) && settled) {
-			backToAsk.push(line(r, settled, names))
+			backToAsk.push(line(r, settled, names, timezone))
 		}
-		if (r.droppedAt && inWindow(r.droppedAt)) rowDrops.push(line(r, r.droppedAt, names))
+		if (r.droppedAt && inWindow(r.droppedAt)) rowDrops.push(line(r, r.droppedAt, names, timezone))
 	}
 	const byTime = (a: DigestLine, b: DigestLine) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)
 	for (const list of [done, checked, cancelled, backToAsk, rowDrops]) list.sort(byTime)
@@ -247,4 +267,29 @@ export async function buildAutoActionDigest(
 			row_drops: rowDrops.length,
 		},
 	}
+}
+
+/**
+ * Writes the digest-opened signal: a person opened a digest that listed these actions. Set once,
+ * the first time, and only for actions of this workspace. The digest bet calls it when its mail or
+ * page is opened and reads digest_opened_at back; this bet only keeps the place. Returns how many
+ * actions were marked.
+ */
+export async function markDigestOpened(
+	db: Database,
+	params: { workspaceId: string; actionIds: string[]; at?: Date },
+): Promise<number> {
+	if (params.actionIds.length === 0) return 0
+	const marked = await db
+		.update(heldSends)
+		.set({ digestOpenedAt: params.at ?? new Date() })
+		.where(
+			and(
+				eq(heldSends.workspaceId, params.workspaceId),
+				inArray(heldSends.id, params.actionIds),
+				sql`${heldSends.digestOpenedAt} IS NULL`,
+			),
+		)
+		.returning({ id: heldSends.id })
+	return marked.length
 }

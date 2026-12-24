@@ -1,5 +1,5 @@
 import type { Database } from '@maskin/db'
-import { objects } from '@maskin/db/schema'
+import { capabilityGrants, mandates, objects } from '@maskin/db/schema'
 import { DEFAULT_RELEASE_WINDOW_SECONDS } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import type { AllowedSendHold } from '../mandates/send-rules'
@@ -25,7 +25,13 @@ export class HeldForWindowError extends Error {
 }
 
 /** What the agent is told after the hold: nothing went out, and it must not send it again. */
-export function heldSendMessage(windowSeconds = DEFAULT_RELEASE_WINDOW_SECONDS): string {
+export function heldSendMessage(
+	windowSeconds = DEFAULT_RELEASE_WINDOW_SECONDS,
+	holdUntilDigest = false,
+): string {
+	if (holdUntilDigest) {
+		return 'Held until the next digest, 24 hours at most, so a person can cancel it. Nothing has been sent yet. It goes out on its own when the hold ends unless it is cancelled. Do not call this tool again for the same draft.'
+	}
 	const minutes = Math.max(1, Math.round(windowSeconds / 60))
 	return `Held for ${minutes} minutes so a person can cancel it. Nothing has been sent yet. It goes out on its own when the window ends unless it is cancelled. Do not call this tool again for the same draft.`
 }
@@ -60,10 +66,36 @@ async function objectTypeOf(db: Database, workspaceId: string, objectId: string)
 }
 
 /**
+ * Whether the row that allowed a send holds until the next digest. The held send carries the id of
+ * the row (a mandate row today, or the grant it moved to, which keeps the old row's id), so both
+ * tables are asked. A row that is gone since reads as the 15 minute window.
+ */
+async function rowHoldsUntilDigest(
+	db: Database,
+	workspaceId: string,
+	rowId: string,
+): Promise<boolean> {
+	const [grant] = await db
+		.select({ hold: capabilityGrants.holdUntilDigest })
+		.from(capabilityGrants)
+		.where(and(eq(capabilityGrants.id, rowId), eq(capabilityGrants.workspaceId, workspaceId)))
+		.limit(1)
+	if (grant) return grant.hold
+	const [row] = await db
+		.select({ hold: mandates.holdUntilDigest })
+		.from(mandates)
+		.where(and(eq(mandates.id, rowId), eq(mandates.workspaceId, workspaceId)))
+		.limit(1)
+	return row?.hold ?? false
+}
+
+/**
  * Holds one allowed draft send. Returns the row, so a caller can name the window. Holding the same
  * text twice returns the first hold (holdSend), so a retry cannot start a second window.
  */
 export async function holdAllowedSend(db: Database, p: HoldWindowParams): Promise<HeldSendRow> {
+	const holdUntilDigest =
+		p.windowSeconds === undefined && (await rowHoldsUntilDigest(db, p.workspaceId, p.hold.grantId))
 	return holdSend(db, {
 		workspaceId: p.workspaceId,
 		agentId: p.agentId,
@@ -82,6 +114,7 @@ export async function holdAllowedSend(db: Database, p: HoldWindowParams): Promis
 		identitySlug: p.identitySlug ?? null,
 		target: p.target ?? null,
 		windowSeconds: p.windowSeconds,
+		holdUntilDigest,
 	})
 }
 
@@ -90,6 +123,6 @@ export async function holdAllowedSend(db: Database, p: HoldWindowParams): Promis
  * catches HeldForWindowError and answers with the message as an ordinary result, not an error.
  */
 export async function holdOrThrow(db: Database, p: HoldWindowParams): Promise<never> {
-	await holdAllowedSend(db, p)
-	throw new HeldForWindowError(heldSendMessage(p.windowSeconds))
+	const held = await holdAllowedSend(db, p)
+	throw new HeldForWindowError(heldSendMessage(held.windowSeconds, held.holdUntilDigest))
 }
