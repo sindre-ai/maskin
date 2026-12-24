@@ -35,8 +35,9 @@ export const config: ProviderConfig = {
 	// same form serves every access-change tool, so no one sendTool is named.
 	deliverables: [
 		// A reply to a customer's direct message on Messenger, Instagram or WhatsApp. The text is the
-		// body. The channel, the account that sends (Page id, Instagram account id or WhatsApp phone
-		// number id) and who it goes to are on the card, so the approval covers them. A WhatsApp
+		// body. The channel, the account that sends (the Facebook Page id for Messenger and for
+		// Instagram too, since Instagram DMs go through the Page, or the WhatsApp phone number id)
+		// and who it goes to are on the card, so the approval covers them. A WhatsApp
 		// reply outside the 24-hour window is a template: template_name, its language and the
 		// variables (separated by |) are details of the card too.
 		{

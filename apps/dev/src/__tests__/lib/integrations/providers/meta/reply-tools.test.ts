@@ -19,6 +19,15 @@ const recordSendOutcome = vi.hoisted(() =>
 	vi.fn(async () => ({ delivered: true, task_closed: true })),
 )
 vi.mock('../../../../../lib/send-closure', () => ({ recordSendOutcome }))
+// The claim itself needs a real database; test/integration/meta-send-claim.test.ts proves it.
+const claimMetaSend = vi.hoisted(() => vi.fn(async () => true))
+const settleMetaSend = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('../../../../../lib/integrations/providers/meta/send-claim', async (orig) => ({
+	...(await orig<typeof import('../../../../../lib/integrations/providers/meta/send-claim')>()),
+	claimMetaSend,
+	settleMetaSend,
+	metaSendState: vi.fn(async () => null),
+}))
 
 import { flatLevels } from '../../../../../lib/integrations/agent-access'
 import type { MetaCredentials } from '../../../../../lib/integrations/providers/meta/credentials'
@@ -142,6 +151,9 @@ describe('Meta reply tools', () => {
 		decideSend.mockResolvedValue('needs_approval')
 		recordAutoSent.mockClear()
 		recordSendOutcome.mockClear()
+		claimMetaSend.mockReset()
+		claimMetaSend.mockResolvedValue(true)
+		settleMetaSend.mockClear()
 	})
 
 	it('puts replies at Draft, lists at Read, hide and delete at Full', () => {
@@ -434,6 +446,127 @@ describe('Meta reply tools', () => {
 			expect.anything(),
 			expect.objectContaining({ sent: { kind: 'meta', approved: false } }),
 		)
+	})
+
+	describe('send claim', () => {
+		const dmGraph = (answer: () => Response) =>
+			fakeGraph([PAGE_TOKEN_ROUTE, when('POST', '/1234567/messages', answer)])
+		const sendDm = async (graph: ReturnType<typeof fakeGraph>, level?: 'draft' | 'read_write') => {
+			const { client } = await connect({
+				object: draftObject(MESSENGER),
+				graph,
+				level,
+				lastCustomerMessage: async () => ago(1),
+			})
+			return client.callTool({ name: 'messenger_reply', arguments: { object_id: OBJECT } })
+		}
+		const sendCalls = (graph: ReturnType<typeof fakeGraph>) =>
+			graph.mock.calls.filter(([, init]) => init?.method === 'POST')
+
+		it('does not send, and writes no audit row, when another call holds the claim', async () => {
+			decideSend.mockResolvedValue('send_now')
+			buildApprovalPreview.mockResolvedValue(previewOf('meta_dm'))
+			findCurrentApproval.mockResolvedValue(null)
+			claimMetaSend.mockResolvedValue(false)
+			const graph = dmGraph(() => json({ message_id: 'm_x' }))
+			const res = await sendDm(graph, 'read_write')
+			expect(payload(res).error.code).toBe('SEND_CLAIMED')
+			expect(sendCalls(graph)).toHaveLength(0)
+			expect(recordAutoSent).not.toHaveBeenCalled()
+			expect(recordSendOutcome).not.toHaveBeenCalled()
+		})
+
+		it('claims under the approval id, and under the content for an unapproved send', async () => {
+			approved()
+			buildApprovalPreview.mockResolvedValue(previewOf('meta_dm'))
+			await sendDm(dmGraph(() => json({ message_id: 'm_1' })))
+			expect(claimMetaSend).toHaveBeenLastCalledWith(
+				expect.anything(),
+				expect.objectContaining({ key: 'approval:5' }),
+			)
+			decideSend.mockResolvedValue('send_now')
+			findCurrentApproval.mockResolvedValue(null)
+			await sendDm(
+				dmGraph(() => json({ message_id: 'm_2' })),
+				'read_write',
+			)
+			expect(claimMetaSend).toHaveBeenLastCalledWith(
+				expect.anything(),
+				expect.objectContaining({ key: 'direct:hash-1' }),
+			)
+		})
+
+		it('keeps the claim locked as unknown when Meta cannot be reached', async () => {
+			approved()
+			buildApprovalPreview.mockResolvedValue(previewOf('meta_dm'))
+			const res = await sendDm(
+				dmGraph(() => {
+					throw new Error('timeout')
+				}),
+			)
+			expect(settleMetaSend).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'unknown')
+			expect(payload(res).error.message).toMatch(/may or may not have delivered/)
+			expect(recordSendOutcome).not.toHaveBeenCalled()
+		})
+
+		it('keeps the claim locked as unknown after a Meta server error', async () => {
+			approved()
+			buildApprovalPreview.mockResolvedValue(previewOf('meta_dm'))
+			await sendDm(dmGraph(() => json({ error: { code: 2, message: 'x' } }, 503)))
+			expect(settleMetaSend).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'unknown')
+		})
+
+		it('frees the claim when Meta refuses the request, so the approval can be used again', async () => {
+			approved()
+			buildApprovalPreview.mockResolvedValue(previewOf('meta_dm'))
+			await sendDm(dmGraph(() => json({ error: { code: 100, message: 'bad recipient' } }, 400)))
+			expect(settleMetaSend).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'released')
+		})
+
+		it('does not claim when a guard refuses first', async () => {
+			approved()
+			buildApprovalPreview.mockResolvedValue(previewOf('meta_dm'))
+			const { client } = await connect({
+				object: draftObject(MESSENGER),
+				graph: dmGraph(() => json({ message_id: 'm_x' })),
+				lastCustomerMessage: async () => ago(24 * 8),
+			})
+			await client.callTool({ name: 'messenger_reply', arguments: { object_id: OBJECT } })
+			expect(claimMetaSend).not.toHaveBeenCalled()
+		})
+
+		it('claims before a WhatsApp send and a comment reply too', async () => {
+			approved()
+			buildApprovalPreview.mockResolvedValue(previewOf('meta_comment_reply', 'Tak!'))
+			claimMetaSend.mockResolvedValue(false)
+			const ig = fakeGraph([when('POST', '/C1/replies', () => json({ id: 'R1' }))])
+			const { client } = await connect({
+				object: draftObject({ channel: 'instagram', comment_id: 'C1' }),
+				graph: ig,
+			})
+			const res = await client.callTool({
+				name: 'instagram_comment_reply',
+				arguments: { object_id: OBJECT },
+			})
+			expect(payload(res).error.code).toBe('SEND_CLAIMED')
+			expect(sendCalls(ig)).toHaveLength(0)
+
+			buildApprovalPreview.mockResolvedValue(previewOf('meta_dm'))
+			const wa = fakeGraph([
+				when('POST', '/555/messages', () => json({ messages: [{ id: 'w1' }] })),
+			])
+			const waClient = await connect({
+				object: draftObject({ channel: 'whatsapp', recipient: '4512345678', account_id: '555' }),
+				graph: wa,
+				lastCustomerMessage: async () => ago(1),
+			})
+			const waRes = await waClient.client.callTool({
+				name: 'whatsapp_send',
+				arguments: { object_id: OBJECT },
+			})
+			expect(payload(waRes).error.code).toBe('SEND_CLAIMED')
+			expect(sendCalls(wa)).toHaveLength(0)
+		})
 	})
 
 	it('replies to an Instagram comment with the system token and to a Page comment with a Page token', async () => {

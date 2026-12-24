@@ -6,8 +6,16 @@ import { findCurrentApproval, hasDelivered } from '../../../object-delivery'
 import { buildApprovalPreview } from '../../../object-preview'
 import { recordSendOutcome } from '../../../send-closure'
 import { decideSend, recordAutoSent } from '../../../send-gate'
-import { type GraphRequest, graphRequest } from './graph'
+import { type GraphRequest, type MetaApiError, graphRequest } from './graph'
 import { type MetaMcpContext, metaToken } from './mcp-server'
+import {
+	type MetaClaimRef,
+	claimMetaSend,
+	metaClaimKey,
+	metaClaimRefusal,
+	metaSendState,
+	settleMetaSend,
+} from './send-claim'
 import { type MetaToolOutcome, metaError, ok, refused, runMetaTool } from './tool-call'
 import { type ReplyChannel, decideWindow } from './window'
 
@@ -48,7 +56,9 @@ const listOf = (res: {
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '')
 
-type Called<T> = Promise<{ ok: true; data: T } | { ok: false; outcome: MetaToolOutcome }>
+type Called<T> = Promise<
+	{ ok: true; data: T } | { ok: false; outcome: MetaToolOutcome; error: MetaApiError }
+>
 
 export function registerReplyTools(server: McpServer, ctx: MetaMcpContext) {
 	async function call<T>(
@@ -57,7 +67,9 @@ export function registerReplyTools(server: McpServer, ctx: MetaMcpContext) {
 		input: Omit<GraphRequest, 'token' | 'appSecret' | 'fetchImpl'>,
 	): Called<T> {
 		const res = await graphRequest<T>({ ...input, token, appSecret, fetchImpl: ctx.fetchImpl })
-		return res.ok ? { ok: true, data: res.data } : { ok: false, outcome: metaError(res.error) }
+		return res.ok
+			? { ok: true, data: res.data }
+			: { ok: false, outcome: metaError(res.error), error: res.error }
 	}
 
 	/** A Page token made from the system token. Page comments and Messenger need one. */
@@ -131,6 +143,8 @@ export function registerReplyTools(server: McpServer, ctx: MetaMcpContext) {
 		meta: Record<string, unknown>
 		contentHash: string
 		approved: boolean
+		/** What a send claim is taken under: the person's approval, or the content for Full. */
+		claimKey: string
 	}
 
 	/** Loads the draft, checks it is complete, approved as the send gate demands and not sent. */
@@ -208,13 +222,6 @@ export function registerReplyTools(server: McpServer, ctx: MetaMcpContext) {
 					),
 				}
 			}
-			await recordAutoSent(ctx.db, {
-				workspaceId: ctx.workspaceId,
-				agentId: ctx.actorId,
-				object,
-				kind: preview.kind,
-				contentHash: preview.content_hash,
-			})
 		}
 		return {
 			ok: true,
@@ -224,7 +231,63 @@ export function registerReplyTools(server: McpServer, ctx: MetaMcpContext) {
 				meta: (object.metadata ?? {}) as Record<string, unknown>,
 				contentHash: preview.content_hash,
 				approved: Boolean(approval),
+				claimKey: metaClaimKey({ approval, contentHash: preview.content_hash }),
 			},
+		}
+	}
+
+	/**
+	 * Sends once per approval. Meta has no idempotency key, so the claim is taken after every
+	 * guard has passed and right before the send: a second call, or a retry after a timeout,
+	 * cannot send the same reply again. A clean refusal by Meta frees the claim; a timeout,
+	 * network failure or 5xx keeps it locked as unknown, because Meta may have delivered.
+	 * The audit row for an agent on Full is written only once the claim is won.
+	 */
+	async function sendOnce<T>(
+		draft: Draft,
+		kind: 'meta_dm' | 'meta_comment_reply',
+		send: () => Called<T>,
+	): Promise<{ ok: true; data: T } | { ok: false; outcome: MetaToolOutcome }> {
+		const ref: MetaClaimRef = {
+			workspaceId: ctx.workspaceId,
+			actorId: ctx.actorId,
+			object: { id: draft.object.id, type: draft.object.type },
+			key: draft.claimKey,
+		}
+		if (!(await claimMetaSend(ctx.db, ref))) {
+			return {
+				ok: false,
+				outcome: refused('SEND_CLAIMED', metaClaimRefusal(await metaSendState(ctx.db, ref))),
+			}
+		}
+		if (!draft.approved) {
+			await recordAutoSent(ctx.db, {
+				workspaceId: ctx.workspaceId,
+				agentId: ctx.actorId,
+				object: draft.object,
+				kind,
+				contentHash: draft.contentHash,
+			})
+		}
+		let sent: Awaited<Called<T>>
+		try {
+			sent = await send()
+		} catch (err) {
+			// Anything thrown after the claim: Meta may have been reached, so stay locked.
+			await settleMetaSend(ctx.db, ref, 'unknown')
+			throw err
+		}
+		if (sent.ok) return sent
+		const unclear = sent.error.kind === 'unavailable' || sent.error.kind === 'other'
+		await settleMetaSend(ctx.db, ref, unclear ? 'unknown' : 'released')
+		return {
+			ok: false,
+			outcome: unclear
+				? metaError({
+						...sent.error,
+						message: `${sent.error.message} Meta may or may not have delivered it. Do not send this draft again; a person has to check the conversation.`,
+					})
+				: sent.outcome,
 		}
 	}
 
@@ -294,11 +357,13 @@ export function registerReplyTools(server: McpServer, ctx: MetaMcpContext) {
 									message: { text: draft.text },
 									messaging_type: 'RESPONSE',
 								}
-					const sent = await call<{ message_id?: string }>(page.token, secret, {
-						method: 'POST',
-						path: `${account}/messages`,
-						body,
-					})
+					const sent = await sendOnce(draft, 'meta_dm', () =>
+						call<{ message_id?: string }>(page.token, secret, {
+							method: 'POST',
+							path: `${account}/messages`,
+							body,
+						}),
+					)
 					if (!sent.ok) return sent.outcome
 					const object = await recordSent(draft, {
 						surface: channel,
@@ -376,11 +441,13 @@ export function registerReplyTools(server: McpServer, ctx: MetaMcpContext) {
 					}
 					message = { type: 'text', text: { body: draft.text, preview_url: false } }
 				}
-				const sent = await call<{ messages?: { id?: string }[] }>(loaded.token, secret, {
-					method: 'POST',
-					path: `${phoneNumberId}/messages`,
-					body: { messaging_product: 'whatsapp', to, ...message },
-				})
+				const sent = await sendOnce(draft, 'meta_dm', () =>
+					call<{ messages?: { id?: string }[] }>(loaded.token, secret, {
+						method: 'POST',
+						path: `${phoneNumberId}/messages`,
+						body: { messaging_product: 'whatsapp', to, ...message },
+					}),
+				)
 				if (!sent.ok) return sent.outcome
 				const messageId = sent.data.messages?.[0]?.id ?? null
 				const object = await recordSent(draft, {
@@ -552,11 +619,13 @@ export function registerReplyTools(server: McpServer, ctx: MetaMcpContext) {
 					const t = await tokenFor(input.page_id)
 					if (!t.ok) return t.outcome
 					const comment = str(draft.meta.comment_id)
-					const sent = await call<{ id?: string }>(t.token, t.secret, {
-						method: 'POST',
-						path: `${comment}/${s.replyEdge}`,
-						body: { message: draft.text },
-					})
+					const sent = await sendOnce(draft, 'meta_comment_reply', () =>
+						call<{ id?: string }>(t.token, t.secret, {
+							method: 'POST',
+							path: `${comment}/${s.replyEdge}`,
+							body: { message: draft.text },
+						}),
+					)
 					if (!sent.ok) return sent.outcome
 					const object = await recordSent(draft, {
 						surface: s.key,

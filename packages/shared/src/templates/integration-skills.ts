@@ -260,7 +260,7 @@ Why this exists: these tools speak in our name to customers and decide who can a
 ## Posts and replies come from a draft
 
 - Posts, replies and comment replies are sent from a saved draft (object_id), never from text in the call. The text, files, customer and sending account on the draft are what a person approves. An edit withdraws the approval.
-- Draft kinds: instagram_post and facebook_post for posts (files attached to the draft), meta_dm for Messenger, Instagram and WhatsApp messages (channel, recipient, account_id), meta_comment_reply for comments (channel, comment_id).
+- Draft kinds: instagram_post and facebook_post for posts (files attached to the draft), meta_dm for Messenger, Instagram and WhatsApp messages (channel, recipient, account_id: the Facebook Page id for Messenger and Instagram, the phone number id for WhatsApp), meta_comment_reply for comments (channel, comment_id).
 - With Draft access nothing goes out until a person approved the exact text. One approval sends once.
 
 ## Windows
