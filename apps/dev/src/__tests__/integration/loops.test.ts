@@ -310,6 +310,7 @@ describe('Loops read API integration', () => {
 					target: number
 					ownerActorId?: string
 					pace_policy?: string
+					period_unit?: string
 				}> | null
 			}>
 		}
@@ -403,6 +404,44 @@ describe('Loops read API integration', () => {
 
 			const [row] = (await listTargets(loop.id)) ?? []
 			expect(row).toMatchObject({ actual: 7, target: 12, pace_policy: 'strict' })
+		})
+
+		it('passes the period unit on, from the object or the old row, and ignores an unknown one', async () => {
+			const loop = await insertObject(db, workspaceId, actorId, {
+				type: 'loop',
+				title: 'Flow',
+				metadata: {
+					targets: [
+						{ label: 'Replies', source: 'replies', actual: 1, target: 2, period_unit: 'month' },
+					],
+				},
+			})
+			await targetOf(loop.id, {
+				title: 'Calls',
+				metadata: { source: 'calls', target: 10, period_unit: 'day' },
+			})
+			await targetOf(loop.id, {
+				title: 'Replies',
+				metadata: { source: 'replies', target: 3 },
+			})
+			await targetOf(loop.id, {
+				title: 'Meetings',
+				metadata: { source: 'meetings', actual: 0, target: 4, period_unit: 'year' },
+			})
+			await targetOf(loop.id, {
+				title: 'Posts',
+				metadata: { source: 'posts', actual: 0, target: 5 },
+			})
+
+			const byLabel = Object.fromEntries(
+				((await listTargets(loop.id)) ?? []).map((t) => [t.label, t.period_unit]),
+			)
+			expect(byLabel).toEqual({
+				Calls: 'day',
+				Replies: 'month',
+				Meetings: undefined,
+				Posts: undefined,
+			})
 		})
 
 		it('falls back to the old rows for a flow with no target objects, per flow', async () => {

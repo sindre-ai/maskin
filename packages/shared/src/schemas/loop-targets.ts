@@ -28,6 +28,21 @@ export const loopTargetSourceSchema = z
 	})
 export type LoopTargetSource = z.infer<typeof loopTargetSourceSchema>
 
+/** The span a target's number is for: per day, per week or per month. */
+export const LOOP_TARGET_PERIOD_UNITS = ['day', 'week', 'month'] as const
+export const loopTargetPeriodUnitSchema = z.enum(LOOP_TARGET_PERIOD_UNITS)
+export type LoopTargetPeriodUnit = z.infer<typeof loopTargetPeriodUnitSchema>
+
+/** A target with no period unit reads as per week. */
+export const DEFAULT_LOOP_TARGET_PERIOD_UNIT: LoopTargetPeriodUnit = 'week'
+
+/** The period unit of a target, with the default applied. */
+export function targetPeriodUnit(target: {
+	period_unit?: LoopTargetPeriodUnit | undefined
+}): LoopTargetPeriodUnit {
+	return target.period_unit ?? DEFAULT_LOOP_TARGET_PERIOD_UNIT
+}
+
 /**
  * A single row inside `metadata.targets` on a loop (bet SPEC D5). Zod-locked
  * so an ad-hoc metadata write from an MCP tool or a legacy client can't
@@ -40,6 +55,9 @@ export type LoopTargetSource = z.infer<typeof loopTargetSourceSchema>
  * verdict rule ("strict" — behind unless `actual >= target`; "window" — allow
  * a rolling tolerance). Absent means the default "behind unless caught up"
  * verdict.
+ *
+ * `period_unit` is optional: whether `target` is per day, per week or per month. Absent reads as
+ * week (see `targetPeriodUnit`), so rows stored before the field existed need no rewrite.
  */
 export const loopTargetSchema = z.object({
 	label: z.string().min(1).max(120),
@@ -48,6 +66,7 @@ export const loopTargetSchema = z.object({
 	target: z.number(),
 	ownerActorId: z.string().uuid().optional(),
 	pace_policy: z.enum(['strict', 'window']).optional(),
+	period_unit: loopTargetPeriodUnitSchema.optional(),
 })
 export type LoopTarget = z.infer<typeof loopTargetSchema>
 
