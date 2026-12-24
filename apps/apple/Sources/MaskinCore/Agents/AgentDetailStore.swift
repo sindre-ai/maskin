@@ -241,6 +241,25 @@ public final class AgentDetailStore {
 		return await save(AgentEdit(tools: profile.tools.filter { $0.name != name }))
 	}
 
+	/// Add one tag. Returns why it was refused (blank, already there, too many) without calling the
+	/// server, or nil once it is saved: the chip shows at once and is taken back if the save fails.
+	@discardableResult
+	public func addTag(_ raw: String) async -> AgentTagRules.Failure? {
+		guard let tags = profile?.tags, busy == nil else { return .blank }
+		switch AgentTagRules.adding(raw, to: tags) {
+		case .failure(let failure): return failure
+		case .success(let next):
+			_ = await save(AgentEdit(tags: next))
+			return nil
+		}
+	}
+
+	@discardableResult
+	public func removeTag(_ tag: String) async -> Bool {
+		guard let tags = profile?.tags, tags.contains(tag) else { return false }
+		return await save(AgentEdit(tags: tags.filter { $0 != tag }))
+	}
+
 	public var canDelete: Bool { !(profile?.isSystem ?? true) && busy == nil && !isDeleted }
 
 	/// Delete the agent for good. `isDeleted` flips only once the server agrees, so the screen

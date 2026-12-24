@@ -2861,6 +2861,8 @@ export interface UpdateActorInput {
 	default_workspace_id?: string | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
+	/** Agents only. Replaces the whole list: up to 10 tags of 40 characters. */
+	tags?: string[]
 }
 
 export interface RunAgentInput {

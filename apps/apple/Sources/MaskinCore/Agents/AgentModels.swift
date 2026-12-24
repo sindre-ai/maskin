@@ -218,13 +218,17 @@ public struct AgentProfile: Identifiable, Hashable, Sendable {
 	public var storedState: AgentStatus
 	public var createdAt: Date?
 	public var updatedAt: Date?
+	/// The agent's tags, in the order saved. Nil while they could not be read, so the screen leaves
+	/// the field out instead of showing an empty list a save would then overwrite.
+	public var tags: [String]?
 
 	public init(
 		id: String, name: String, description: String? = nil, systemPrompt: String? = nil,
 		llmProvider: String? = nil, tools: [AgentTool] = [], skills: [String] = [],
 		isSystem: Bool = false, storedState: AgentStatus = .idle, createdAt: Date? = nil,
-		updatedAt: Date? = nil
+		updatedAt: Date? = nil, tags: [String]? = nil
 	) {
+		self.tags = tags
 		self.id = id
 		self.name = name
 		self.description = description

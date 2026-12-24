@@ -134,6 +134,12 @@ export function trackAgentsRosterRendered(p: {
 	trackEvent('agents_roster_rendered', p)
 }
 
+// A person added a tag to an agent on its page. Counts only: `tag_count_after` is how many tags
+// the agent has now. Never the tag text, because tags are free text and can name customers.
+export function trackAgentTeamTagAdded(p: { tag_count_after: number; source: 'agent_page' }): void {
+	trackEvent('agent_team_tag_added', p)
+}
+
 export function trackAgentSessionStarted(
 	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
 ): void {
