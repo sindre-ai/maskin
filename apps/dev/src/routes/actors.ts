@@ -50,6 +50,7 @@ import type { StorageProvider } from '@maskin/storage'
 import { and, asc, count, countDistinct, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from '../lib/actor-llm-config-redaction'
 import { toActorWithKeyResponse } from '../lib/actor-response'
+import { actorTagsSql } from '../lib/actor-tags-sql'
 import { redactActorToolsForCaller, restoreMaskedToolValues } from '../lib/actor-tools-redaction'
 import {
 	DELETION_APPROVAL_TTL_MS,
@@ -148,11 +149,6 @@ function actorEventData(actor: { id: string; type: string; name: string; isSyste
 const actorAvatarUrlSql = sql<
 	string | null
 >`CASE WHEN ${actors.metadata}->>'avatar_version' IS NOT NULL THEN '/api/actors/' || ${actors.id} || '/avatar?v=' || (${actors.metadata}->>'avatar_version') END`
-
-/** The actor's tags off its metadata. Anything that is not an array reads as none. Writes go through PATCH, which stores a clean list. */
-const actorTagsSql = sql<
-	string[]
->`CASE WHEN jsonb_typeof(${actors.metadata}->'tags') = 'array' THEN ${actors.metadata}->'tags' ELSE '[]'::jsonb END`
 
 /**
  * The agent's starter prompts off its metadata, cleaned on the way out. Writes go through PATCH,
