@@ -66,12 +66,13 @@ const OBJ = {
 	content: 'x',
 	metadata: {},
 }
-const fileRow = (id: string, mimeType: string, sizeBytes = 1000) => ({
+const fileRow = (id: string, mimeType: string, sizeBytes = 1000, updatedAt = new Date(0)) => ({
 	id,
 	name: `${id}.bin`,
 	mimeType,
 	sizeBytes,
 	storageKey: `k/${id}`,
+	updatedAt,
 })
 const previewOf = (kind: string, ids: string[], missing: string[] = []) => ({
 	kind,
@@ -309,6 +310,24 @@ describe('Meta publish tools', () => {
 			expect.anything(),
 			expect.objectContaining({ sent: { kind: 'meta', approved: false } }),
 		)
+	})
+
+	it('refuses a file written after the approval, and an approval with no time, with no call to Meta', async () => {
+		buildApprovalPreview.mockResolvedValue(previewOf('instagram_post', ['f1']))
+		const approvedAt = new Date('2026-12-01T10:00:00Z')
+		const swapped = fileRow('f1', 'image/jpeg', 1000, new Date('2026-12-01T10:00:01Z'))
+		for (const approval of [
+			{ id: 5, actorId: 'p', createdAt: approvedAt },
+			{ id: 5, actorId: 'p', createdAt: null },
+		]) {
+			findCurrentApproval.mockResolvedValue(approval)
+			const graph = fakeGraph([])
+			const { client } = await connect({ db: fakeDb(OBJ, [swapped]), graph })
+			const res = await client.callTool({ name: 'instagram_publish', arguments: IG_ARGS })
+			expect(payload(res).error).toMatchObject({ code: 'FILE_CHANGED', refused_by: 'maskin' })
+			expect(payload(res).error.message).toContain('Nothing was posted')
+			expect(graph).not.toHaveBeenCalled()
+		}
 	})
 
 	it('refuses a PNG before Meta is asked for anything', async () => {

@@ -158,6 +158,7 @@ export function registerPublishTools(server: McpServer, ctx: MetaMcpContext) {
 						mimeType: filesTable.mimeType,
 						sizeBytes: filesTable.sizeBytes,
 						storageKey: filesTable.storageKey,
+						updatedAt: filesTable.updatedAt,
 					})
 					.from(filesTable)
 					.where(and(eq(filesTable.workspaceId, ctx.workspaceId), inArray(filesTable.id, ids)))
@@ -167,6 +168,23 @@ export function registerPublishTools(server: McpServer, ctx: MetaMcpContext) {
 			const row = byId.get(fileId)
 			return row ? [row] : []
 		})
+		// An approval covers the file ids, not what the files hold. A file written after the
+		// approval, or an approval with no time, cannot show the file is unchanged, so it does not
+		// pass (same rule as the LinkedIn post). Full has no approval to protect.
+		if (approval) {
+			const changed = ordered.find(
+				(f) => !approval.createdAt || f.updatedAt.getTime() > approval.createdAt.getTime(),
+			)
+			if (changed) {
+				return {
+					ok: false,
+					outcome: refused(
+						'FILE_CHANGED',
+						`File "${changed.name}" changed after it was approved. Ask a person to approve it again. Nothing was posted.`,
+					),
+				}
+			}
+		}
 		return {
 			ok: true,
 			post: {
