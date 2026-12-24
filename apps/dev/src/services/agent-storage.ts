@@ -437,6 +437,7 @@ export class AgentStorageManager {
 		actorId: string,
 		workspaceId: string,
 		extraSkillNames: string[],
+		keepAttached: ((skillName: string) => boolean) | null = null,
 	): Promise<{ id: string; name: string; storageKey: string; isFolder: boolean }[]> {
 		const columns = {
 			id: workspaceSkills.id,
@@ -444,7 +445,7 @@ export class AgentStorageManager {
 			storageKey: workspaceSkills.storageKey,
 			isFolder: workspaceSkills.isFolder,
 		}
-		const attached = await this.db
+		const allAttached = await this.db
 			.select(columns)
 			.from(agentSkills)
 			.innerJoin(workspaceSkills, eq(workspaceSkills.id, agentSkills.workspaceSkillId))
@@ -455,6 +456,17 @@ export class AgentStorageManager {
 					eq(workspaceSkills.isValid, true),
 				),
 			)
+		// `keepAttached` narrows the agent's own skills only; the integration skills in
+		// `extraSkillNames` are added below either way.
+		const attached = keepAttached ? allAttached.filter((r) => keepAttached(r.name)) : allAttached
+		if (keepAttached) {
+			logger.info('Staging fewer attached skills for a wake session', {
+				actorId,
+				workspaceId,
+				attached: allAttached.length,
+				staged: attached.length,
+			})
+		}
 		if (extraSkillNames.length === 0) return attached
 		const named = await this.db
 			.select(columns)
@@ -497,10 +509,21 @@ export class AgentStorageManager {
 		actorId: string,
 		workspaceId: string,
 		localDir: string,
-		options: { overwrite?: boolean; sessionId?: string; extraSkillNames?: string[] } = {},
+		options: {
+			overwrite?: boolean
+			sessionId?: string
+			extraSkillNames?: string[]
+			/** Stage only the attached skills that pass this test (a wake session). Absent: all. */
+			keepAttached?: ((skillName: string) => boolean) | null
+		} = {},
 	): Promise<PullWorkspaceSkillsResult> {
 		const extraSkillNames = options.extraSkillNames ?? []
-		const rows = await this.selectSessionSkills(actorId, workspaceId, extraSkillNames)
+		const rows = await this.selectSessionSkills(
+			actorId,
+			workspaceId,
+			extraSkillNames,
+			options.keepAttached,
+		)
 
 		if (rows.length === 0) {
 			logger.info('No workspace skills attached to agent', { actorId, workspaceId })
@@ -625,8 +648,9 @@ export class AgentStorageManager {
 		actorId: string,
 		workspaceId: string,
 		extraSkillNames: string[] = [],
+		keepAttached: ((skillName: string) => boolean) | null = null,
 	): Promise<WorkspaceSkillManifestEntry[]> {
-		const rows = await this.selectSessionSkills(actorId, workspaceId, extraSkillNames)
+		const rows = await this.selectSessionSkills(actorId, workspaceId, extraSkillNames, keepAttached)
 
 		if (rows.length === 0) return []
 
