@@ -26,7 +26,7 @@ struct TVLogicTests {
 
 	@Test func profileRowsSplitIntoWorkspaceAndYou() {
 		#expect(TVProfileRow.rows(in: .workspace).map(\.title) == ["Agents", "Marketplace", "Artefacts"])
-		#expect(TVProfileRow.rows(in: .you).map(\.title) == ["Settings", "Autonomy"])
+		#expect(TVProfileRow.rows(in: .you).map(\.title) == ["Settings"])
 	}
 
 	@Test func confirmCopyFallsBackWhenTheOptionHasNoConsequences() {

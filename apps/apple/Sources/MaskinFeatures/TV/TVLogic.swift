@@ -34,7 +34,7 @@ public enum TVSearchGuide {
 
 /// The Profile screen: which rows exist and what they open.
 public enum TVProfileRow: String, CaseIterable, Identifiable, Sendable {
-	case agents, marketplace, artefacts, settings, autonomy
+	case agents, marketplace, artefacts, settings
 
 	public var id: String { rawValue }
 
@@ -43,7 +43,7 @@ public enum TVProfileRow: String, CaseIterable, Identifiable, Sendable {
 	public var section: Section {
 		switch self {
 		case .agents, .marketplace, .artefacts: .workspace
-		case .settings, .autonomy: .you
+		case .settings: .you
 		}
 	}
 
@@ -53,7 +53,6 @@ public enum TVProfileRow: String, CaseIterable, Identifiable, Sendable {
 		case .marketplace: "Marketplace"
 		case .artefacts: "Artefacts"
 		case .settings: "Settings"
-		case .autonomy: "Autonomy"
 		}
 	}
 
@@ -63,7 +62,6 @@ public enum TVProfileRow: String, CaseIterable, Identifiable, Sendable {
 		case .marketplace: "square.grid.2x2"
 		case .artefacts: "doc.text"
 		case .settings: "gearshape"
-		case .autonomy: "slider.horizontal.3"
 		}
 	}
 
