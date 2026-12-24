@@ -3,6 +3,7 @@ import { objects, relationships } from '@maskin/db/schema'
 import type { LoopTargetView } from '@maskin/shared'
 import { type SQL, and, eq, inArray, sql } from 'drizzle-orm'
 import { logger } from './logger'
+import { openLinks } from './relationship-links'
 
 /** Call days (today, this week, last 30 days) start at midnight in this zone. */
 const CALL_DAY_TIME_ZONE = 'Europe/Copenhagen'
@@ -117,6 +118,7 @@ export async function applyLiveTargets(
 			FROM ${relationships}
 			JOIN ${objects} ON ${objects.id} = ${relationships.targetId}
 			WHERE ${and(
+				openLinks,
 				eq(relationships.type, LOOP_MEMBERSHIP_RELATIONSHIP_TYPE),
 				inArray(relationships.sourceId, Array.from(wanted.keys())),
 				eq(objects.workspaceId, workspaceId),

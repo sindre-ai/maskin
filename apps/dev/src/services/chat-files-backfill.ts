@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { conversations, files, messages, relationships } from '@maskin/db/schema'
 import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 
 /**
  * One-off backfill of the `conversation -> file` `has_file` edges for messages stored before the
@@ -145,9 +146,7 @@ export async function backfillChatAttachedFiles(
 							createdBy: c.actorId,
 						})),
 					)
-					.onConflictDoNothing({
-						target: [relationships.sourceId, relationships.targetId, relationships.type],
-					})
+					.onConflictDoNothing(openLinkConflictTarget)
 					.returning({ id: relationships.id })
 				counts.linksAdded += inserted.length
 				counts.alreadyLinked += ok.length - inserted.length
@@ -157,6 +156,7 @@ export async function backfillChatAttachedFiles(
 					.from(relationships)
 					.where(
 						and(
+							openLinks,
 							eq(relationships.type, 'has_file'),
 							inArray(relationships.sourceId, [...new Set(ok.map((c) => c.conversationId))]),
 							inArray(relationships.targetId, [...new Set(ok.map((c) => c.fileId))]),

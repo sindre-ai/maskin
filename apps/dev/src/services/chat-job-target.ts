@@ -8,6 +8,7 @@ import {
 	stripTrailingSlash,
 } from '@maskin/shared'
 import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm'
+import { openLinks } from '../lib/relationship-links'
 
 /** Hard cap on the block, in characters. It rides in every chat, so it stays small. */
 export const CHAT_JOB_TARGET_MAX = 2500
@@ -182,6 +183,7 @@ export async function buildChatJobTargetBlock(
 					.innerJoin(objects, eq(objects.id, relationships.sourceId))
 					.where(
 						and(
+							openLinks,
 							eq(relationships.type, IN_LOOP),
 							eq(relationships.targetId, subject.id),
 							eq(objects.workspaceId, session.workspaceId),
@@ -225,6 +227,7 @@ export async function buildChatJobTargetBlock(
 				.innerJoin(objects, eq(objects.id, relationships.sourceId))
 				.where(
 					and(
+						openLinks,
 						eq(relationships.type, TARGET_OF_RELATIONSHIP_TYPE),
 						inArray(
 							relationships.targetId,
@@ -246,6 +249,7 @@ export async function buildChatJobTargetBlock(
 				.innerJoin(objects, eq(objects.id, relationships.sourceId))
 				.where(
 					and(
+						openLinks,
 						eq(relationships.type, BREAKS_INTO),
 						inArray(
 							relationships.targetId,
@@ -272,7 +276,7 @@ export async function buildChatJobTargetBlock(
 				eq(objects.workspaceId, session.workspaceId),
 				eq(objects.type, TARGET_TYPE),
 				eq(objects.status, 'open'),
-				sql`not exists (select 1 from ${relationships} where ${relationships.sourceId} = ${objects.id} and ${relationships.type} = ${TARGET_OF_RELATIONSHIP_TYPE})`,
+				sql`not exists (select 1 from ${relationships} where ${relationships.sourceId} = ${objects.id} and ${relationships.type} = ${TARGET_OF_RELATIONSHIP_TYPE} and ${relationships.endedAt} is null)`,
 			),
 		)
 		.orderBy(sql`${objects.metadata}->>'deadline' asc nulls last`)

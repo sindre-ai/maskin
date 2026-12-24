@@ -2,7 +2,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import { conversations, files, objects, relationships, sessions } from '@maskin/db/schema'
 import { createRelationshipSchema, relationshipQuerySchema } from '@maskin/shared'
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { maybeEmitKnowledgeReferenceFromEdge } from '../lib/analytics/knowledge-events'
 import {
 	buildCreatedAtCursorConditions,
@@ -12,18 +12,21 @@ import {
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { capturePosthogRelationshipCreated, recordEvent } from '../lib/events/record-event'
 import { resolveEndpointTitles } from '../lib/graph/endpoint-titles'
+import { checkLinksAgainstTypeRules } from '../lib/link-pair-check'
 import {
 	errorSchema,
 	idParamSchema,
 	relationshipResponseSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import {
 	derivePairEndpointKinds,
 	findEndpointIdsInWorkspace,
 } from '../lib/relationships-endpoint-kind'
 import { serialize } from '../lib/serialize'
 import { moveToTrash } from '../lib/trash'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
 import {
 	assertWorkspaceWriterRole,
 	isWorkspaceMember,
@@ -98,6 +101,21 @@ app.openapi(createRelationshipRoute, async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Source or target not found'), 404)
 	}
 
+	// A type may list the types it can link to. The source type's list decides, and the links the
+	// system writes itself are exempt. The refusal names the allowed types.
+	const linkRefusals = await checkLinksAgainstTypeRules(db, workspaceId, [
+		{ sourceId: body.source_id, targetId: body.target_id, type: body.type },
+	])
+	if (linkRefusals.length > 0) {
+		reportTypeRuleRefusals(linkRefusals, {
+			workspaceId,
+			actorId,
+			actorType: c.get('actorType'),
+			header: (name) => c.req.header(name),
+		})
+		return c.json(typeRuleRefusalBody(linkRefusals), 400)
+	}
+
 	// Resolve sourceType/targetType server-side per T1 convention B:
 	// 'file' when the endpoint id lives in files, 'object' otherwise.
 	// Caller-supplied type labels are ignored. Centralised in
@@ -125,9 +143,7 @@ app.openapi(createRelationshipRoute, async (c) => {
 			type: body.type,
 			createdBy: actorId,
 		})
-		.onConflictDoNothing({
-			target: [relationships.sourceId, relationships.targetId, relationships.type],
-		})
+		.onConflictDoNothing(openLinkConflictTarget)
 		.returning()
 
 	let created = insertedRows[0]
@@ -138,6 +154,7 @@ app.openapi(createRelationshipRoute, async (c) => {
 			.from(relationships)
 			.where(
 				and(
+					openLinks,
 					eq(relationships.sourceId, body.source_id),
 					eq(relationships.targetId, body.target_id),
 					eq(relationships.type, body.type),
@@ -272,6 +289,8 @@ app.openapi(listRelationshipsRoute, (async (c) => {
 		),
 	]
 	conditions.push(targetNotInOtherWorkspace(workspaceId))
+	// Closed links (an end date) stay out unless the caller asks for them.
+	if (!query.include_closed) conditions.push(openLinks)
 	if (query.object_id) {
 		conditions.push(
 			or(eq(relationships.sourceId, query.object_id), eq(relationships.targetId, query.object_id)),
@@ -379,6 +398,78 @@ function bucket(
 	else if (kind === 'session') sessionIds.add(id)
 	else objectIds.add(id) // 'object', any legacy label
 }
+
+// POST /api/relationships/:id/close
+const closeRelationshipRoute = createRoute({
+	method: 'post',
+	path: '/{id}/close',
+	'x-viewer-policy': 'writer',
+	tags: ['relationships'],
+	summary: 'Close relationship',
+	description:
+		'Gives the link an end date instead of deleting it. A closed link drops out of lists, graph walks and search results unless include_closed is set, and the same link (source, target, type) can be added again. Closing an already closed link returns it unchanged.',
+	request: {
+		params: idParamSchema,
+	},
+	responses: {
+		200: {
+			description: 'Relationship closed',
+			content: { 'application/json': { schema: relationshipResponseSchema } },
+		},
+		404: {
+			description: 'Relationship not found',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(closeRelationshipRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const workspaceId = c.req.header('X-Workspace-Id')
+	const { id } = c.req.valid('param')
+
+	const [existing] = await db.select().from(relationships).where(eq(relationships.id, id)).limit(1)
+	if (!existing) return c.json(createApiError('NOT_FOUND', 'Relationship not found'), 404)
+
+	// Same ownership rule as DELETE: the actor must write in the workspace that owns the source.
+	const [sourceObjectRows, sourceFileRows] = await Promise.all([
+		db
+			.select({ workspaceId: objects.workspaceId })
+			.from(objects)
+			.where(eq(objects.id, existing.sourceId))
+			.limit(1),
+		db
+			.select({ workspaceId: files.workspaceId })
+			.from(files)
+			.where(eq(files.id, existing.sourceId))
+			.limit(1),
+	])
+	const sourceWorkspaceId = sourceObjectRows[0]?.workspaceId ?? sourceFileRows[0]?.workspaceId
+	if (!sourceWorkspaceId || !(await isWorkspaceWriter(db, actorId, sourceWorkspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Relationship not found'), 404)
+	}
+
+	// Only an open link is closed, so a repeat call keeps the first end date.
+	const [closed] = await db
+		.update(relationships)
+		.set({ endedAt: new Date() })
+		.where(and(eq(relationships.id, id), isNull(relationships.endedAt)))
+		.returning()
+
+	if (closed && workspaceId) {
+		await recordEvent(db, {
+			workspaceId,
+			actorId,
+			action: 'updated',
+			entityType: 'relationship',
+			entityId: id,
+			data: closed,
+		})
+	}
+
+	return c.json(serialize(closed ?? existing) as z.infer<typeof relationshipResponseSchema>)
+}) as RouteHandler<typeof closeRelationshipRoute, Env>)
 
 // DELETE /api/relationships/:id
 const deleteRelationshipRoute = createRoute({

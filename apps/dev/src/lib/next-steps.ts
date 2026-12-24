@@ -802,7 +802,7 @@ export async function findObjectsNeedingNextStep(
 		sql`EXISTS (
 			SELECT 1 FROM ${relationships} r
 			INNER JOIN ${objects} l ON l.id = r.source_id
-			WHERE r.type = 'in_loop' AND r.target_id = ${objects.id}
+			WHERE r.ended_at IS NULL AND r.type = 'in_loop' AND r.target_id = ${objects.id}
 				AND l.type = 'loop' AND l.status IN (${sql.join(
 					LIVE_FLOW_STATUSES.map((st) => sql`${st}`),
 					sql`, `,

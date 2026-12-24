@@ -12,6 +12,7 @@ import { secretOf } from '../lib/integrations/header-mint'
 import { getCredential, getIntegrationCredential } from '../lib/integrations/lookup'
 import { logger } from '../lib/logger'
 import { applyObjectUpdate } from '../lib/object-update'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import type { HandlerResult } from './types'
 
 /**
@@ -519,6 +520,7 @@ export function createSignupSyncStore(db: Database, settings: SignupSyncSettings
 			.from(relationships)
 			.where(
 				and(
+					openLinks,
 					eq(relationships.sourceId, settings.salesLoopId),
 					eq(relationships.type, 'in_loop'),
 					inArray(
@@ -601,9 +603,7 @@ export function createSignupSyncStore(db: Database, settings: SignupSyncSettings
 					type: 'in_loop',
 					createdBy: actorId,
 				})
-				.onConflictDoNothing({
-					target: [relationships.sourceId, relationships.targetId, relationships.type],
-				})
+				.onConflictDoNothing(openLinkConflictTarget)
 		},
 		async comment({ entityId, content, attention, mentions }) {
 			await postComment(db, {
