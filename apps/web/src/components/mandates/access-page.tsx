@@ -1,11 +1,13 @@
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RouteError } from '@/components/shared/route-error'
-import { useGrantsPage, useWhoMay } from '@/hooks/use-mandates'
+import { useGrantsPage, useProtections, useWhoMay } from '@/hooks/use-mandates'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import {
 	MandatPage,
+	type MandatProtection,
 	type MandatStrings,
+	type ProtectionChange,
 	type RuleChange,
 	type RuleRemoval,
 	type Rung,
@@ -88,6 +90,33 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'initiator.agent': 'Another agent',
 	'initiator.unknown': 'Not known',
 	'error.caps': 'Limits must be above zero, and the daily limit a whole number.',
+	'protections.title': 'New protections',
+	'protections.why':
+		'Each one starts by counting only: it stops nothing yet. Turn one on when the count looks right.',
+	'protections.counting':
+		'Counting only. {count} calls in the last 30 days would have been stopped.',
+	'protections.on': 'On. It stops calls now.',
+	'protections.lockedOn':
+		'On from the start. It cannot change what runs today, so there is no switch back.',
+	'protections.decideBy': 'Decide by {date}.',
+	'protections.stateOn': 'On',
+	'protections.stateCounting': 'Counting only',
+	'protections.turnAllOn': 'Turn all on',
+	'protection.outside_content.name': 'Outside content ceiling',
+	'protection.outside_content.line':
+		'A run started by something from outside the workspace can send only after a check and change only after a yes.',
+	'protection.handoff_cap.name': 'Handoff cap',
+	'protection.handoff_cap.line':
+		'An agent started by another agent never goes above the agent that started it.',
+	'protection.daily_cap.name': 'Daily caps',
+	'protection.daily_cap.line':
+		'At the day count for sends, changes or deletes, the rest of the day asks first.',
+	'protection.batch_hold.name': 'Big batch hold',
+	'protection.batch_hold.line': 'A batch of more than 10 items waits on one card.',
+	'protection.person_only_changes.name': 'Person-only access changes',
+	'protection.person_only_changes.line':
+		'Only a person changes a rung, a credential or a tool connection. An agent is refused.',
+	'a11y.protection': 'Switch {name}',
 	readonly: 'Only a person who is an admin or owner can change this.',
 	'error.save': 'Could not save that. Nothing changed.',
 	'stop.all': 'Stop all agents',
@@ -124,6 +153,8 @@ const ACCESS_OF_RUNG: Partial<Record<Rung, 'none' | 'read' | 'draft' | 'read_wri
  */
 export function AccessPage({ workspaceId }: { workspaceId: string }) {
 	const query = useGrantsPage(workspaceId)
+	// The switches are for a person who is an admin or owner. Others never ask for them.
+	const protectionsQuery = useProtections(workspaceId, query.data?.canEdit === true)
 	const queryClient = useQueryClient()
 	const [whoMayThing, setWhoMayThing] = useState<string | null>(null)
 	const whoMay = useWhoMay(workspaceId, whoMayThing)
@@ -207,6 +238,43 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 		return { ok: true as const }
 	}
 
+	const refreshProtections = () =>
+		queryClient.invalidateQueries({ queryKey: queryKeys.mandates.protections(workspaceId) })
+
+	const changeProtection = async (change: ProtectionChange) => {
+		try {
+			await api.mandates.setProtection(workspaceId, {
+				protection: change.protection,
+				mode: change.to,
+			})
+		} catch (err) {
+			return { ok: false as const, reason: err instanceof Error ? err.message : 'error' }
+		}
+		await refreshProtections()
+		return { ok: true as const }
+	}
+
+	const turnAllOn = async () => {
+		try {
+			await api.mandates.turnAllProtectionsOn(workspaceId)
+		} catch (err) {
+			return { ok: false as const, reason: err instanceof Error ? err.message : 'error' }
+		}
+		await refreshProtections()
+		return { ok: true as const }
+	}
+
+	// Stop is a person's own command with its own button, not a switch.
+	const protections: MandatProtection[] | undefined = protectionsQuery.data?.protections
+		.filter((p) => p.protection !== 'stopped')
+		.map((p) => ({
+			id: p.protection,
+			mode: p.mode,
+			wouldHaveStopped: p.would_have_stopped_30_days,
+			decideByLabel: p.decide_by ? new Date(p.decide_by).toLocaleDateString() : null,
+			locked: p.locked,
+		}))
+
 	return (
 		<div
 			className={
@@ -220,6 +288,9 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 				onOpenWhoMay={(thing) => setWhoMayThing(thing.id)}
 				onStop={press('stop')}
 				onResume={press('resume')}
+				protections={protections}
+				onProtectionChange={changeProtection}
+				onTurnAllOn={turnAllOn}
 			/>
 			{whoMayThing && whoMay.data ? (
 				<div data-mandat="">

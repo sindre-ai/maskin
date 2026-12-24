@@ -278,6 +278,11 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 		'/api/access/protections',
 		'person only, checked in the handler: a human admin or owner turns a protection on',
 	],
+	[
+		'POST',
+		'/api/access/protections/turn-all-on',
+		'person only, checked in the handler: a human admin or owner turns every protection on',
+	],
 	['POST', '/api/integrations/deepdots/mcp', 'MCP endpoint, tools read as the workspace'],
 	[
 		'POST',

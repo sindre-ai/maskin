@@ -9,6 +9,10 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	var failStop = false
 	private(set) var stopped: [String?] = []
 	private(set) var resumed: [String?] = []
+	var protectionRows: [AccessProtection] = []
+	var failProtection = false
+	private(set) var protectionCalls: [(String, Bool)] = []
+	private(set) var turnedAllOn = 0
 	private(set) var saved: [(thing: String, agent: String, rung: AccessRung)] = []
 	var sheet = WhoMaySheetData(canEdit: true, agents: [], capabilities: [])
 	private(set) var savedRules: [WhoMayRuleDraft] = []
@@ -26,6 +30,27 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	}
 
 	func removeRule(id: String) async throws { removedRules.append(id) }
+	func protections() async throws -> [AccessProtection] { protectionRows }
+
+	func setProtection(_ protection: String, on: Bool) async throws {
+		if failProtection { throw AccessPageError("Couldn't save that. Nothing changed.") }
+		protectionCalls.append((protection, on))
+		protectionRows = protectionRows.map { row in
+			guard row.protection == protection else { return row }
+			var changed = row
+			changed.mode = on ? "on" : "shadow"
+			return changed
+		}
+	}
+
+	func turnAllProtectionsOn() async throws {
+		turnedAllOn += 1
+		protectionRows = protectionRows.map { row in
+			var changed = row
+			changed.mode = "on"
+			return changed
+		}
+	}
 
 	func stop(agent: String?) async throws {
 		if failStop { throw AccessPageError("Couldn't save that. Nothing changed.") }
@@ -257,5 +282,71 @@ struct AccessPageStoreTests {
 	func stopDate() {
 		#expect(AccessStop(agent: nil, by: nil, at: "2026-12-24T08:00:00.123Z").date != nil)
 		#expect(AccessStop(agent: nil, by: nil, at: "2026-12-24T08:00:00Z").date != nil)
+	}
+
+	@Test("the switches load with their counts, and Stop is not one of them")
+	func switchesLoad() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.protectionRows = [
+			AccessProtection(protection: "stopped", mode: "on"),
+			AccessProtection(protection: "outside_content", mode: "shadow", wouldHaveStopped30Days: 7),
+		]
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		#expect(store.protections.map(\.protection) == ["outside_content"])
+		#expect(store.protections.first?.wouldHaveStopped30Days == 7)
+	}
+
+	@Test("a caller who cannot edit never asks for the switches")
+	func switchesNeedEdit() async {
+		var snapshot = sample()
+		snapshot.canEdit = false
+		let remote = FakeAccessRemote(snapshot: snapshot)
+		remote.protectionRows = [AccessProtection(protection: "handoff_cap", mode: "shadow")]
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		#expect(store.protections.isEmpty)
+	}
+
+	@Test("a flip is saved once, and a refused flip puts the old state back")
+	func flips() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.protectionRows = [AccessProtection(protection: "handoff_cap", mode: "shadow")]
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.setProtection(store.protections[0], on: true)
+		#expect(remote.protectionCalls.count == 1)
+		#expect(store.protections[0].isOn)
+		remote.failProtection = true
+		await store.setProtection(store.protections[0], on: false)
+		#expect(store.protections[0].isOn)
+		#expect(store.actionError == "Couldn't save that. Nothing changed.")
+	}
+
+	@Test("a protection that is on from day one has no switch back")
+	func lockedStaysOn() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.protectionRows = [
+			AccessProtection(protection: "person_only_changes", mode: "on", locked: true)
+		]
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.setProtection(store.protections[0], on: false)
+		#expect(remote.protectionCalls.isEmpty)
+		#expect(store.protections[0].isOn)
+	}
+
+	@Test("Turn all on asks the server once")
+	func turnAllOn() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.protectionRows = [
+			AccessProtection(protection: "handoff_cap", mode: "shadow"),
+			AccessProtection(protection: "daily_cap", mode: "shadow"),
+		]
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.turnAllProtectionsOn()
+		#expect(remote.turnedAllOn == 1)
+		#expect(store.protections.allSatisfy(\.isOn))
 	}
 }

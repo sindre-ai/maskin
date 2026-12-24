@@ -1593,6 +1593,17 @@ export const api = {
 				body: { agent_id: agentId },
 				workspaceId,
 			}),
+		/** The switches of the new protections, each with its last-30-day would-have-stopped count. */
+		protections: (workspaceId: string) =>
+			request<AccessProtectionsResponse>('/access/protections', { workspaceId }),
+		setProtection: (workspaceId: string, body: { protection: string; mode: 'shadow' | 'on' }) =>
+			request<{ ok: true }>('/access/protections', { method: 'PUT', body, workspaceId }),
+		turnAllProtectionsOn: (workspaceId: string) =>
+			request<{ ok: true; turned_on: number }>('/access/protections/turn-all-on', {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4680,6 +4691,20 @@ export interface MandateOverviewGrant {
 	agentId: string
 	access: 'none' | 'read' | 'draft' | 'read_write'
 	groupLevels: Record<string, 'read' | 'draft' | 'read_write'>
+}
+
+/** Same shape as GET /api/access/protections (apps/dev/src/routes/access-stops.ts). */
+export interface AccessProtectionsResponse {
+	protections: Array<{
+		protection: string
+		mode: 'shadow' | 'on'
+		shadow_started_at: string | null
+		decide_by: string | null
+		would_have_stopped_30_days: number
+		set_by: string | null
+		set_at: string | null
+		locked: boolean
+	}>
 }
 
 /** Same shape as apps/dev/src/lib/mandates/grants-page.ts and the Mandat page's snapshot. */
