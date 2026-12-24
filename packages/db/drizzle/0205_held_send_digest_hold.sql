@@ -9,7 +9,7 @@
 --
 -- All four are added columns with a constant default or no default, a catalog change on current
 -- Postgres, so no lock or backfill concern.
--- Down: drizzle/down/0204_held_send_digest_hold_down.sql.
+-- Down: drizzle/down/0205_held_send_digest_hold_down.sql.
 ALTER TABLE "mandates" ADD COLUMN IF NOT EXISTS "hold_until_digest" boolean DEFAULT false NOT NULL;
 --> statement-breakpoint
 ALTER TABLE "capability_grants" ADD COLUMN IF NOT EXISTS "hold_until_digest" boolean DEFAULT false NOT NULL;
