@@ -226,6 +226,8 @@ export const relationshipResponseSchema = z.object({
 	metadata: jsonbField,
 	createdBy: z.string().uuid(),
 	createdAt: z.string().nullable(),
+	/** End date of a closed link; null or absent while the link is open. */
+	endedAt: z.string().nullable().optional(),
 })
 
 export const eventResponseSchema = z.object({

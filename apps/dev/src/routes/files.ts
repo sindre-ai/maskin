@@ -54,6 +54,7 @@ import {
 import { htmlViewerWarning } from '../lib/html-viewer-warning'
 import { logger } from '../lib/logger'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import { serialize, serializeArray } from '../lib/serialize'
 import { insertStoredFile, recordFileCreated } from '../lib/stored-file'
 import { moveToTrash } from '../lib/trash'
@@ -125,6 +126,7 @@ async function findSourceObjectId(db: Database, fileId: string): Promise<string 
 		.from(relationships)
 		.where(
 			and(
+				openLinks,
 				inArray(relationships.type, ['derived_from', 'relates_to']),
 				or(
 					and(eq(relationships.sourceType, 'file'), eq(relationships.sourceId, fileId)),
@@ -336,9 +338,7 @@ app.openapi(createFileRoute, (async (c) => {
 					type: 'attached',
 					createdBy: actorId,
 				})
-				.onConflictDoNothing({
-					target: [relationships.sourceId, relationships.targetId, relationships.type],
-				})
+				.onConflictDoNothing(openLinkConflictTarget)
 		} catch (err) {
 			logger.warn('file attach to work item failed', {
 				workspaceId,

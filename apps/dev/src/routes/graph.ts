@@ -2,7 +2,7 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { objects, relationships, workspaces } from '@maskin/db/schema'
 import { getAllValidTypes, getEnabledModuleIds } from '@maskin/module-sdk'
-import { createGraphSchema } from '@maskin/shared'
+import { type TypeRules, createGraphSchema } from '@maskin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
 import {
 	CLIENT_SOURCE_HEADER,
@@ -27,6 +27,7 @@ import {
 	isKnowledgeTitleUniqueViolation,
 	normalizeTitle,
 } from '../lib/knowledge-dedup'
+import { checkLinksAgainstTypeRules } from '../lib/link-pair-check'
 import { logger } from '../lib/logger'
 import { draftMailboxWarning } from '../lib/mailbox-gap'
 import {
@@ -35,6 +36,7 @@ import {
 	relationshipResponseSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import { deriveEndpointKinds, findEndpointIdsInWorkspace } from '../lib/relationships-endpoint-kind'
 import { runLimited } from '../lib/run-limited'
 import { serialize } from '../lib/serialize'
@@ -44,6 +46,7 @@ import {
 	insertPendingDuplicateLink,
 } from '../lib/similar-items'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
 import type { WorkspaceSettings } from '../lib/types'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import { autoSubscribe } from '../services/subscriptions'
@@ -397,6 +400,25 @@ app.openapi(createGraphRoute, async (c) => {
 		}),
 	)
 
+	// A type may list the types it can link to. Checked before anything is written, so a refused
+	// edge leaves no node behind. A node made in this batch is known by its $id and its type.
+	const linkRefusals = await checkLinksAgainstTypeRules(
+		db,
+		workspaceId,
+		body.edges.map((e) => ({ sourceId: e.source, targetId: e.target, type: e.type })),
+		new Map(body.nodes.map((n) => [n.$id, n.type])),
+		(workspace.settings as { type_rules?: TypeRules } | null)?.type_rules ?? {},
+	)
+	if (linkRefusals.length > 0) {
+		reportTypeRuleRefusals(linkRefusals, {
+			workspaceId,
+			actorId,
+			actorType: c.get('actorType'),
+			header: (name) => c.req.header(name),
+		})
+		return c.json(typeRuleRefusalBody(linkRefusals), 400)
+	}
+
 	// Execute everything in a transaction
 	let result: {
 		nodes: (typeof objects.$inferSelect & { $id: string })[]
@@ -501,9 +523,7 @@ app.openapi(createGraphRoute, async (c) => {
 						type: edge.type,
 						createdBy: actorId,
 					})
-					.onConflictDoNothing({
-						target: [relationships.sourceId, relationships.targetId, relationships.type],
-					})
+					.onConflictDoNothing(openLinkConflictTarget)
 					.returning()
 
 				let created = insertedEdges[0]
@@ -514,6 +534,7 @@ app.openapi(createGraphRoute, async (c) => {
 						.from(relationships)
 						.where(
 							and(
+								openLinks,
 								eq(relationships.sourceId, sourceId),
 								eq(relationships.targetId, targetId),
 								eq(relationships.type, edge.type),

@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { objects, relationships } from '@maskin/db/schema'
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { logger } from './logger'
+import { openLinkConflictTarget } from './relationship-links'
 import { TITLE_HIT_WEIGHT, tokenIlikePattern } from './search-rank'
 import { tokenizeSearchQuery } from './search-tokens'
 
@@ -117,9 +118,7 @@ export async function insertPendingDuplicateLink(
 			metadata: { [PENDING_DUPLICATE_FLAG]: true },
 			createdBy: p.actorId,
 		})
-		.onConflictDoNothing({
-			target: [relationships.sourceId, relationships.targetId, relationships.type],
-		})
+		.onConflictDoNothing(openLinkConflictTarget)
 		.returning()
 	return link
 }

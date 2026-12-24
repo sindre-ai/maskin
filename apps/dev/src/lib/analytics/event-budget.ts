@@ -43,6 +43,9 @@ const TIER1_EXACT = new Set([
 	// Success event of the duplicate-warning bet: it fires on every create and is read as a share
 	// of object_created, so it must not be sampled or capped.
 	'duplicate_candidates_returned',
+	// Type rules bet: a new custom type and a refused write are rare and are the success and stall measures.
+	'custom_type_created',
+	'type_rule_refused',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',
