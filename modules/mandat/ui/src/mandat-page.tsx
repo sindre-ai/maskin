@@ -19,6 +19,10 @@ export interface MandatPageProps {
 	initialAgent?: string
 	/** When given, each thing gets a Who may button. The host draws the sheet (see WhoMaySheet). */
 	onOpenWhoMay?: (thing: MandatThing) => void
+	/** Stop one agent (its id) or the whole workspace (null). Left out: the page shows no Stop. */
+	onStop?: (agent: string | null) => Promise<RungAnswer>
+	/** Resume one agent or the whole workspace. Left out: the page shows no Resume. */
+	onResume?: (agent: string | null) => Promise<RungAnswer>
 }
 
 const alone = (rung: Rung): boolean => rung === 'tell' || rung === 'do'
@@ -30,11 +34,16 @@ export function MandatPage({
 	onRungChange,
 	initialAgent,
 	onOpenWhoMay,
+	onStop,
+	onResume,
 }: MandatPageProps) {
 	const t = (key: string, vars?: Record<string, string>) => text(strings, key, vars)
 	const [agentId, setAgentId] = useState(initialAgent ?? data.agents[0]?.id ?? '')
 	const [editing, setEditing] = useState<MandatThing | null>(null)
 	const [notice, setNotice] = useState('')
+	const [confirmResumeAll, setConfirmResumeAll] = useState(false)
+	const [stopFailed, setStopFailed] = useState(false)
+	const [stopPending, setStopPending] = useState(false)
 	const agent = data.agents.find((a) => a.id === agentId) ?? data.agents[0]
 	const headingId = useId()
 
@@ -54,6 +63,29 @@ export function MandatPage({
 	}
 
 	// Only the things this agent has a grant for. Sorted A to Z by name.
+	const workspaceStop = data.stops?.find((s) => s.agent === null)
+	const agentStop = data.stops?.find((s) => s.agent === agent.id)
+	const stoppedIds = new Set((data.stops ?? []).flatMap((s) => (s.agent ? [s.agent] : [])))
+	const stopsOn = Boolean(onStop && onResume && data.canEdit)
+
+	// One press at a time. A failed press says so and changes nothing on screen.
+	const press = async (
+		action: ((agent: string | null) => Promise<RungAnswer>) | undefined,
+		target: string | null,
+	) => {
+		if (!action) return
+		setStopPending(true)
+		setStopFailed(false)
+		try {
+			const answer = await action(target)
+			if (!answer.ok) setStopFailed(true)
+		} catch {
+			setStopFailed(true)
+		} finally {
+			setStopPending(false)
+		}
+	}
+
 	const rows = data.things
 		.filter((th) => grantOf.has(`${agent.id}:${th.id}`))
 		.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }))
@@ -81,9 +113,90 @@ export function MandatPage({
 						onClick={() => setAgentId(a.id)}
 					>
 						{a.name}
+						{workspaceStop || stoppedIds.has(a.id) ? (
+							<span className="mandat-stopped-tag">{t('stop.tag')}</span>
+						) : null}
 					</button>
 				))}
 			</div>
+
+			{workspaceStop ? (
+				<section className="mandat-stop" data-stop="workspace" aria-label={t('stop.allTitle')}>
+					<output className="mandat-stop-line">
+						{t('stop.allOn', { by: whoOf(workspaceStop.by, t), when: whenOf(workspaceStop.at) })}
+					</output>
+					<p className="mandat-hint">{t('stop.what')}</p>
+					{stopsOn ? (
+						<button
+							type="button"
+							className="mandat-button mandat-primary"
+							disabled={stopPending}
+							onClick={() => setConfirmResumeAll(true)}
+						>
+							{t('stop.resumeAll')}
+						</button>
+					) : null}
+				</section>
+			) : stopsOn ? (
+				<div className="mandat-stop-bar">
+					{agentStop ? null : (
+						<button
+							type="button"
+							className="mandat-button mandat-danger"
+							disabled={stopPending}
+							onClick={() => press(onStop, agent.id)}
+						>
+							{t('stop.agent', { agent: agent.name })}
+						</button>
+					)}
+					<button
+						type="button"
+						className="mandat-button mandat-danger"
+						disabled={stopPending}
+						onClick={() => press(onStop, null)}
+					>
+						{t('stop.all')}
+					</button>
+				</div>
+			) : null}
+
+			{agentStop && !workspaceStop ? (
+				<section
+					className="mandat-stop"
+					data-stop="agent"
+					aria-label={t('stop.agentTitle', { agent: agent.name })}
+				>
+					<output className="mandat-stop-line">
+						{t('stop.agentOn', {
+							agent: agent.name,
+							by: whoOf(agentStop.by, t),
+							when: whenOf(agentStop.at),
+						})}
+					</output>
+					<p className="mandat-hint">{t('stop.what')}</p>
+					<p className="mandat-hint">{t('stop.resumeRungs')}</p>
+					{stopsOn ? (
+						<button
+							type="button"
+							className="mandat-button mandat-primary"
+							disabled={stopPending}
+							onClick={() => press(onResume, agent.id)}
+						>
+							{t('stop.resume', { agent: agent.name })}
+						</button>
+					) : null}
+				</section>
+			) : null}
+
+			{agentStop && workspaceStop ? (
+				<p className="mandat-hint">{t('stop.agentAlso', { agent: agent.name })}</p>
+			) : null}
+
+			{stopFailed ? (
+				<p className="mandat-error" role="alert">
+					{t('stop.error')}
+				</p>
+			) : null}
 
 			<p className="mandat-summary" aria-live="polite">
 				{t('page.summary', {
@@ -154,6 +267,20 @@ export function MandatPage({
 
 			<output className="mandat-notice">{notice}</output>
 
+			{confirmResumeAll ? (
+				<ConfirmSheet
+					title={t('stop.confirmTitle')}
+					body={t('stop.confirmBody')}
+					confirm={t('stop.resumeAll')}
+					cancel={t('action.cancel')}
+					onClose={() => setConfirmResumeAll(false)}
+					onConfirm={async () => {
+						setConfirmResumeAll(false)
+						await press(onResume, null)
+					}}
+				/>
+			) : null}
+
 			{editing ? (
 				<RungSheet
 					key={editing.id}
@@ -180,6 +307,46 @@ export function MandatPage({
 				/>
 			) : null}
 		</div>
+	)
+}
+
+const whoOf = (by: string | null, t: (key: string) => string): string => by ?? t('stop.someone')
+
+const whenOf = (iso: string): string => {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return ''
+	return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(d)
+}
+
+interface ConfirmProps {
+	title: string
+	body: string
+	confirm: string
+	cancel: string
+	onClose: () => void
+	onConfirm: () => void | Promise<void>
+}
+
+/** A yes or no sheet: a modal dialog with a sentence and two buttons. */
+function ConfirmSheet({ title, body, confirm, cancel, onClose, onConfirm }: ConfirmProps) {
+	const ref = useRef<HTMLDialogElement>(null)
+	useEffect(() => {
+		const dialog = ref.current
+		if (dialog && !dialog.open) dialog.showModal()
+	}, [])
+	return (
+		<dialog ref={ref} className="mandat-sheet" aria-label={title} onClose={onClose}>
+			<h3 className="mandat-subtitle">{title}</h3>
+			<p className="mandat-sentence">{body}</p>
+			<div className="mandat-sheet-actions">
+				<button type="button" className="mandat-button" onClick={() => ref.current?.close()}>
+					{cancel}
+				</button>
+				<button type="button" className="mandat-button mandat-primary" onClick={() => onConfirm()}>
+					{confirm}
+				</button>
+			</div>
+		</dialog>
 	)
 }
 

@@ -34,9 +34,20 @@ export interface MandatFloor {
 	name: string
 }
 
+/** One Stop that is on now. agent null is the Stop of the whole workspace. */
+export interface MandatStop {
+	agent: string | null
+	/** The person who pressed it, by name. Null when that person is gone. */
+	by: string | null
+	/** ISO time of the press. */
+	at: string
+}
+
 export interface MandatSnapshot {
 	v: 1
 	canEdit: boolean
+	/** Every Stop that has not been resumed. A host that has no Stop leaves it out. */
+	stops?: MandatStop[]
 	agents: MandatAgent[]
 	things: MandatThing[]
 	grants: MandatGrant[]

@@ -14,6 +14,7 @@ export {
 	type MandatFloor,
 	type MandatGrant,
 	type MandatSnapshot,
+	type MandatStop,
 	type MandatStrings,
 	type MandatThing,
 	type Rung,
