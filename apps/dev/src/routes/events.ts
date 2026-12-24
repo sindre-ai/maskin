@@ -23,6 +23,18 @@ import type { StorageProvider } from '@maskin/storage'
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, or, sql } from 'drizzle-orm'
 import { streamSSE } from 'hono/streaming'
 import {
+	type AccessCardTap,
+	recordAccessCardAnswer,
+	resolveAccessCardTap,
+} from '../lib/access-cards/access-card'
+import { applyCancelCardTap, resolveCancelCardTap } from '../lib/access-cards/cancel-card'
+import {
+	type CardGrantChange,
+	CardGrantError,
+	captureGrantChanged,
+	setGrantFromCard,
+} from '../lib/access-cards/set-grant'
+import {
 	findAgentDeletionViolations,
 	recordAgentDeletionApproval,
 	resolveAgentDeletionTap,
@@ -602,6 +614,42 @@ app.openapi(createCommentRoute, (async (c) => {
 			})
 		: null
 	let youtubeDecision: Awaited<ReturnType<typeof decideYoutubeAction>> | undefined
+	let grantChange: CardGrantChange | undefined
+
+	// A person tapping Allow it on an access card gives that agent that access, as themselves, in
+	// the same transaction as their reply. Not now only records the answer.
+	const accessCardTap: AccessCardTap | null = mayApprove
+		? await resolveAccessCardTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
+
+	// A person tapping Cancel it or Send now on a cancel card acts on that held send before their
+	// reply is written, and a send that already went answers with a plain line and keeps the card.
+	const cancelCardTap = mayApprove
+		? await resolveCancelCardTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
+	if (cancelCardTap) {
+		const outcome = await applyCancelCardTap(db, {
+			workspaceId,
+			personId: actorId,
+			tap: cancelCardTap,
+		})
+		if (!outcome.ok) {
+			return c.json(
+				createApiError(outcome.code, outcome.message),
+				(outcome.code === 'FORBIDDEN' ? 403 : 409) as never,
+			)
+		}
+	}
 
 	const post = (writer: typeof db) =>
 		postComment(writer, {
@@ -627,6 +675,7 @@ app.openapi(createCommentRoute, (async (c) => {
 			!statusTap &&
 			!deletionTap &&
 			!flowCallTap &&
+			!accessCardTap &&
 			!doneWhenTap &&
 			!youtubeTap &&
 			!lessonTap &&
@@ -646,6 +695,35 @@ app.openapi(createCommentRoute, (async (c) => {
 								approverId: actorId,
 								tap: flowCallTap,
 							})
+							// Make it automatic moves the row in the same transaction as the answer, so the
+							// two commit together or not at all.
+							if (flowCallTap.automateIntegrationId) {
+								grantChange = await setGrantFromCard(db, tx, {
+									workspaceId,
+									integrationId: flowCallTap.automateIntegrationId,
+									agentId: flowCallTap.requestedBy,
+									access: 'read_write',
+									personId: actorId,
+									via: 'ask_card',
+								})
+							}
+						}
+						if (accessCardTap) {
+							await recordAccessCardAnswer(tx, {
+								workspaceId,
+								personId: actorId,
+								tap: accessCardTap,
+							})
+							if (accessCardTap.answer === 'allow') {
+								grantChange = await setGrantFromCard(db, tx, {
+									workspaceId,
+									integrationId: accessCardTap.integrationId,
+									agentId: accessCardTap.agentId,
+									access: accessCardTap.access,
+									personId: actorId,
+									via: 'access_card',
+								})
+							}
 						}
 						if (doneWhenTap) {
 							await approveDraftDoneWhen(tx, {
@@ -717,6 +795,14 @@ app.openapi(createCommentRoute, (async (c) => {
 						return posted
 					})
 	} catch (err) {
+		// Make it automatic could not move the row: the answer rolled back with it, so the card stays.
+		if (err instanceof CardGrantError) {
+			const status = err.reason === 'forbidden' ? 403 : err.reason === 'not_found' ? 404 : 400
+			return c.json(
+				createApiError(err.reason === 'forbidden' ? 'FORBIDDEN' : 'BAD_REQUEST', err.message),
+				status as never,
+			)
+		}
 		// A tap on a card the agent has since replaced approves nothing and says so.
 		if (err instanceof DoneWhenError) {
 			const status = err.code === 'FORBIDDEN' ? 403 : err.code === 'NOT_FOUND' ? 404 : 400
@@ -730,6 +816,15 @@ app.openapi(createCommentRoute, (async (c) => {
 		return c.json(createApiError(refused.code, refused.message), refused.status as never)
 	}
 	const { comment, unresolvedMentions } = result
+	const grantedAgentId = flowCallTap?.requestedBy ?? accessCardTap?.agentId
+	if (grantChange && grantedAgentId) {
+		captureGrantChanged({
+			workspaceId,
+			personId: actorId,
+			agentId: grantedAgentId,
+			change: grantChange,
+		})
+	}
 
 	// The approvals have committed: store what the checker would have said about each (shadow check).
 	for (const approval of replyApprovals) {

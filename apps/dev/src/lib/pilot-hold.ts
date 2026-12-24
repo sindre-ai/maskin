@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { rungSentence, rungStandingLine } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import {
 	events,
@@ -43,6 +44,8 @@ export const FLOW_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000
 
 export const APPROVE_LABEL = 'Approve'
 export const REJECT_LABEL = 'Reject'
+/** Approve this call and move the row up to Do, in one tap. Not offered on a floor. */
+export const AUTOMATE_LABEL = 'Make it automatic'
 
 /** pilot: the flow is in pilot. rule: a mandate rule asks, in a flow or outside one. */
 export type HoldStep = 'pilot' | 'rule'
@@ -57,6 +60,22 @@ export interface PilotHoldInput {
 	/** The tool as the agent calls it. */
 	tool: string
 	args: unknown
+	/**
+	 * What the card needs to offer Make it automatic: the integration whose grant the tap moves and
+	 * the plain name of the thing. Left out where raising the grant would change nothing (a flow in
+	 * pilot) or is not allowed (a floor).
+	 */
+	access?: HoldAccess
+}
+
+export interface HoldAccess {
+	integrationId: string
+	/** The thing as a person calls it: "Email". */
+	thing: string
+	/** The agent's rung for this thing now. Make it automatic is offered from Ask only. */
+	rung: 'ask'
+	/** Set when a hard floor made the call ask. A floor is never lifted by a setting. */
+	floorId: string | null
 }
 
 function stable(value: unknown): unknown {
@@ -95,8 +114,10 @@ function cannotCheckMessage(step: HoldStep = 'pilot'): string {
 	return `${leadOf(step)}. This call could not be checked just now, so it was held. Nothing was done. Try again shortly.`
 }
 
-function gateCardOptions(): CommentDecision['options'] {
-	return [
+function gateCardOptions(automate?: {
+	sentence: string
+}): CommentDecision['options'] {
+	const options: CommentDecision['options'] = [
 		{
 			label: APPROVE_LABEL,
 			destructive: true,
@@ -109,6 +130,14 @@ function gateCardOptions(): CommentDecision['options'] {
 			consequences: ['Nothing goes out', 'The agent is told it was rejected'],
 		},
 	]
+	if (automate) {
+		options.push({
+			label: AUTOMATE_LABEL,
+			destructive: true,
+			consequences: [automate.sentence, 'This call goes through once, as asked'],
+		})
+	}
+	return options
 }
 
 /** Builds the card. Plain words, one clause per line, nothing a person has to decode. */
@@ -122,6 +151,8 @@ export function buildGateCard(input: {
 	argLines?: readonly string[]
 	/** pilot: the flow is in pilot. rule: a rule asks, in or outside a flow. Default pilot. */
 	step?: 'pilot' | 'rule'
+	/** For a rule card: the row the card can move. Absent or on a floor, no automatic option. */
+	access?: HoldAccess
 }): { content: string; decision: CommentDecision } {
 	const step = input.tool.replace(/_/g, ' ')
 	const flow = input.flowUrl ? `[${input.flowTitle}](${input.flowUrl})` : input.flowTitle
@@ -130,12 +161,27 @@ export function buildGateCard(input: {
 			? `\n\nThe call:\n${input.argLines.map((line) => `- ${line}`).join('\n')}`
 			: ''
 	if (input.step === 'rule') {
+		const access = input.access
+		const floorLine = access?.floorId ? 'No setting lifts this.' : null
+		const standing = access
+			? rungStandingLine({ thing: access.thing, agent: input.agentName, rung: access.rung })
+			: null
+		const automate =
+			access && !access.floorId
+				? {
+						sentence: rungSentence({
+							agent: input.agentName,
+							verb: step,
+							rung: 'do',
+						}),
+					}
+				: undefined
 		return {
-			content: `Held for a person: ${step}. A rule in this workspace asks before this step. After a person answers, repeat the same call.${call}\n\nAbout: ${flow}`,
+			content: `Held for a person: ${step}. ${standing ?? 'A rule in this workspace asks before this step.'}${floorLine ? ` ${floorLine}` : ''} After a person answers, repeat the same call.${call}\n\nAbout: ${flow}`,
 			decision: {
 				title: 'Allow this step?',
-				summary: `${input.agentName} wants to run "${step}". A rule in this workspace asks a person first.`,
-				options: gateCardOptions(),
+				summary: `${input.agentName} wants to run "${step}". ${standing ?? 'A rule in this workspace asks a person first.'}`,
+				options: gateCardOptions(automate),
 				no_draft_needed: true,
 			},
 		}
@@ -285,7 +331,7 @@ async function cardState(db: Database, input: PilotHoldInput, hash: string): Pro
  * administers the workspace. Anyone of them can approve, so the card reaches whoever is there to
  * answer, not only the longest-standing owner.
  */
-async function cardRecipient(
+export async function cardRecipient(
 	db: Database,
 	workspaceId: string,
 	flow: { driver: string | null },
@@ -352,9 +398,13 @@ export async function checkPilotHold(
  * calls find it and repeated calls do not pile up tasks. The agent drives it, so the answer wakes
  * the agent that asked. Returns null when the session does not exist.
  */
-async function anchorForSession(
+export async function anchorForSession(
 	db: Database,
-	input: PilotHoldInput & { sessionId: string },
+	input: PilotHoldInput & {
+		sessionId: string
+		/** Words for the task when it has to be made: a card about access is not about a step. */
+		anchor?: { title: string; content: string }
+	},
 ): Promise<string | null> {
 	return db.transaction(async (tx) => {
 		// Two calls at once from one session must not each make a task.
@@ -374,8 +424,9 @@ async function anchorForSession(
 			.values({
 				workspaceId: input.workspaceId,
 				type: 'task',
-				title: `Approve ${input.tool}`.slice(0, 120),
+				title: input.anchor?.title ?? `Approve ${input.tool}`.slice(0, 120),
 				content:
+					input.anchor?.content ??
 					'A rule in this workspace asks a person before this step. The card for it is in the comments. Once a person answers, the agent repeats the call or stops.',
 				status: 'backlog',
 				driver: input.agentId,
@@ -461,6 +512,10 @@ async function holdOnObject(
 					step,
 					hash,
 					...(cardEventId ? { card_event_id: String(cardEventId) } : {}),
+					// Only where the card offers Make it automatic: the one grant that tap may move.
+					...(input.access && !input.access.floorId && step === 'rule'
+						? { automate_integration_id: input.access.integrationId }
+						: {}),
 				},
 			})
 			await capture('flow_gate_refused', input, {
@@ -500,6 +555,7 @@ async function holdOnObject(
 				flowUrl: flowUrl(input.workspaceId, flow.id),
 				argLines: argsForCard(input.args),
 				step,
+				access: input.access,
 			})
 			const posted = await postComment(txDb, {
 				workspaceId: input.workspaceId,
@@ -527,7 +583,7 @@ async function holdOnObject(
 /** The decision a person's reply on a gate card makes, from the reply text. */
 export function answerOf(content: string): 'approve' | 'reject' | null {
 	const text = content.trim()
-	if (text === APPROVE_LABEL) return 'approve'
+	if (text === APPROVE_LABEL || text === AUTOMATE_LABEL) return 'approve'
 	if (text === REJECT_LABEL) return 'reject'
 	return null
 }
@@ -539,6 +595,8 @@ export interface FlowCallTap {
 	tool: string
 	requestedBy: string
 	answer: 'approve' | 'reject'
+	/** The grant this tap also moves up to Do, or null for a plain Approve or Reject. */
+	automateIntegrationId: string | null
 }
 
 /**
@@ -570,8 +628,15 @@ export async function resolveFlowCallTap(
 			),
 		)
 		.limit(1)
-	const data = refused?.data as { hash?: string; tool?: string } | null | undefined
+	const data = refused?.data as
+		| { hash?: string; tool?: string; automate_integration_id?: string }
+		| null
+		| undefined
 	if (!refused || !data?.hash || !data.tool) return null
+	const automate = params.content.trim() === AUTOMATE_LABEL
+	// Make it automatic counts only on a card Maskin recorded as offering it. Anywhere else the
+	// word moves nothing and answers nothing.
+	if (automate && !data.automate_integration_id) return null
 	return {
 		cardEventId: params.parentEventId,
 		flowId: params.entityId,
@@ -579,6 +644,7 @@ export async function resolveFlowCallTap(
 		tool: data.tool,
 		requestedBy: refused.actorId,
 		answer,
+		automateIntegrationId: automate ? (data.automate_integration_id ?? null) : null,
 	}
 }
 
@@ -627,6 +693,7 @@ export async function recordFlowCallAnswer(
 			hash: tap.hash,
 			tool: tap.tool,
 			requested_by: tap.requestedBy,
+			...(tap.automateIntegrationId ? { automate: true } : {}),
 		},
 	})
 }
