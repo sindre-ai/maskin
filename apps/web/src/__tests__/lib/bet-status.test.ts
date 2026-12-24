@@ -215,3 +215,35 @@ describe('classifyBetStatus', () => {
 		expect(result.state).toBe('idle')
 	})
 })
+
+describe('classifyBetStatus work-state popover data', () => {
+	it('lists the tasks with a live session, with the session id, for the popover', () => {
+		const tasks = [
+			task({ id: 't1', status: 'in_progress', activeSessionId: 's1' }),
+			task({ id: 't2', status: 'in_progress', activeSessionId: null }),
+			task({ id: 't3', status: 'in_review', activeSessionId: 's3' }),
+		]
+		const result = classifyBetStatus(BET, tasks, NOW)
+		expect(result.state).toBe('progressing')
+		expect(result.runningTasks?.map((t) => [t.id, t.activeSessionId])).toEqual([
+			['t1', 's1'],
+			['t3', 's3'],
+		])
+	})
+
+	it('names the task that moved last, so a stalled bet can open its last session', () => {
+		const old = new Date(NOW.getTime() - STALLED_THRESHOLD_MS - 2 * 3600_000).toISOString()
+		const older = new Date(NOW.getTime() - STALLED_THRESHOLD_MS - 5 * 3600_000).toISOString()
+		const result = classifyBetStatus(
+			BET,
+			[
+				task({ id: 't1', status: 'in_progress', updatedAt: older }),
+				task({ id: 't2', status: 'in_review', updatedAt: old }),
+			],
+			NOW,
+		)
+		expect(result.state).toBe('stalled')
+		expect(result.latestTask?.id).toBe('t2')
+		expect(result.runningTasks).toEqual([])
+	})
+})

@@ -20,10 +20,22 @@ export interface DecisionEntry {
 	decidedAt: string | null
 }
 
+/** A child task as the work-state popover needs it: who is on it, and when it last moved. */
+export interface WorkTaskRef {
+	id: string
+	title: string | null
+	activeSessionId: string | null
+	updatedAt: string | null
+}
+
 export interface BetStatusResult {
 	state: BetStatusState
 	pendingAction: PendingAction | null
 	decisionsSoFar: DecisionEntry[]
+	/** Child tasks with a live session, for the work-state popover. Absent on results built by hand. */
+	runningTasks?: WorkTaskRef[]
+	/** The child task that moved last, for the stalled popover's "Open last session". */
+	latestTask?: WorkTaskRef | null
 }
 
 export interface BetLike {
@@ -60,6 +72,29 @@ function toPendingTask(task: ChildTaskLike): PendingActionTask {
 		driver: task.driver,
 		status: task.status,
 	}
+}
+
+function toWorkTaskRef(task: ChildTaskLike): WorkTaskRef {
+	return {
+		id: task.id,
+		title: task.title,
+		activeSessionId: task.activeSessionId,
+		updatedAt: task.updatedAt,
+	}
+}
+
+function latestTaskOf(tasks: ChildTaskLike[]): WorkTaskRef | null {
+	let latest: ChildTaskLike | null = null
+	let latestTs = Number.NEGATIVE_INFINITY
+	for (const task of tasks) {
+		const ts = task.updatedAt ? Date.parse(task.updatedAt) : Number.NaN
+		if (Number.isNaN(ts)) continue
+		if (ts > latestTs) {
+			latest = task
+			latestTs = ts
+		}
+	}
+	return latest ? toWorkTaskRef(latest) : null
 }
 
 function latestUpdatedAt(tasks: ChildTaskLike[]): number | null {
@@ -113,11 +148,17 @@ export function classifyBetStatus(
 			return tb - ta
 		})
 
+	const tasksOnly = childTasks.filter((t) => t.type === 'task')
+	const runningTasks = wipTasks.map(toWorkTaskRef)
+	const latestTask = latestTaskOf(tasksOnly)
+
 	if (openHumanDecisions.length > 0) {
 		return {
 			state: 'waiting_on_human',
 			pendingAction: { kind: 'waiting_on_human', tasks: openHumanDecisions.map(toPendingTask) },
 			decisionsSoFar,
+			runningTasks,
+			latestTask,
 		}
 	}
 
@@ -126,15 +167,17 @@ export function classifyBetStatus(
 			state: 'progressing',
 			pendingAction: { kind: 'progressing', tasks: wipTasks.map(toPendingTask) },
 			decisionsSoFar,
+			runningTasks,
+			latestTask,
 		}
 	}
 
-	const latest = latestUpdatedAt(childTasks.filter((t) => t.type === 'task'))
+	const latest = latestUpdatedAt(tasksOnly)
 	if (latest !== null && now.getTime() - latest > STALLED_THRESHOLD_MS) {
-		return { state: 'stalled', pendingAction: null, decisionsSoFar }
+		return { state: 'stalled', pendingAction: null, decisionsSoFar, runningTasks, latestTask }
 	}
 
-	return { state: 'idle', pendingAction: null, decisionsSoFar }
+	return { state: 'idle', pendingAction: null, decisionsSoFar, runningTasks, latestTask }
 }
 
 export interface BetProgress {

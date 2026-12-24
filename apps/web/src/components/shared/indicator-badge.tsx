@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn'
 import { Link } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
 
-const STATE_LABEL: Record<BetStatusState, string> = {
+export const STATE_LABEL: Record<BetStatusState, string> = {
 	waiting_on_human: 'waiting',
 	progressing: 'progressing',
 	stalled: 'stalled',
@@ -18,14 +18,14 @@ const CHIP_LABEL: Record<BetStatusState, string> = {
 	idle: 'idle',
 }
 
-const DOT_COLOR: Record<BetStatusState, string> = {
+export const DOT_COLOR: Record<BetStatusState, string> = {
 	waiting_on_human: 'bg-error',
 	progressing: 'bg-success animate-pulse',
 	stalled: 'bg-warning',
 	idle: 'bg-muted-foreground opacity-70',
 }
 
-const ROW_TEXT: Record<BetStatusState, string> = {
+export const ROW_TEXT: Record<BetStatusState, string> = {
 	waiting_on_human: 'text-status-blocked-text font-semibold',
 	progressing: 'text-status-active-text',
 	stalled: 'text-status-in_review-text',

@@ -4,6 +4,7 @@ import { IndicatorBadgeRow } from '@/components/shared/indicator-badge'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { TypeBadge } from '@/components/shared/type-badge'
+import { WorkStatePopover } from '@/components/shared/work-state-popover'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useStar } from '@/hooks/use-star'
 import { isActive, isRunning } from '@/lib/agent-status'
@@ -47,6 +48,8 @@ export interface ListRowProps {
 	/** Done-of-total for a bet row. Only passed with the work-state-roll-up flag on. */
 	betProgress?: BetProgress
 	showBetStatusIndicator?: boolean
+	/** Work-state popover flag, read once by the list. On: the work state is a button that opens the popover. */
+	workStatePopover?: boolean
 	columnVisibility: VisibilityState
 	/** True once any row in the list is selected. Flips the whole list from the
 	 *  resting star affordance to an explicit checkbox column (mockup 756–758's
@@ -73,6 +76,7 @@ export function ListRow({
 	betStatus,
 	betProgress,
 	showBetStatusIndicator,
+	workStatePopover,
 	columnVisibility,
 	anySelected,
 	typeLabel,
@@ -286,9 +290,14 @@ export function ListRow({
 					>
 						{object.title ? highlightText(object.title, query) : 'Untitled'}
 					</Link>
-					{betStatus && showBetStatusIndicator && betStatus.state !== 'idle' && (
-						<IndicatorBadgeRow result={betStatus} className="shrink-0" />
-					)}
+					{betStatus &&
+						showBetStatusIndicator &&
+						betStatus.state !== 'idle' &&
+						(workStatePopover ? (
+							<WorkStatePopover result={betStatus} object={object} workspaceId={workspaceId} />
+						) : (
+							<IndicatorBadgeRow result={betStatus} className="shrink-0" />
+						))}
 				</div>
 				{hasPendingAsk && (
 					// Ask line under the title (v16): the asking agent's avatar, then the
