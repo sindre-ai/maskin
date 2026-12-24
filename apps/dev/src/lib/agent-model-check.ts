@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
+import { customEndpointServesAllSessions } from './device-route'
 import { isEnterprise } from './enterprise'
 import { hasConfiguredOAuthSlot } from './llm-routing'
 import { getCatalogModel, listPickerModels } from './model-catalog'
@@ -34,6 +35,9 @@ export function modelRefusal(params: {
 	}
 	if (entry.route === 'openrouter' && enterprise) {
 		return `${entry.displayName} runs on Maskin's funded route, which enterprise workspaces do not use. Models this workspace can run: ${modelList(enterprise)}.`
+	}
+	if (entry.route === 'device' && !enterprise) {
+		return `${entry.displayName} runs through a workspace's own custom endpoint, which only enterprise workspaces have. Models this workspace can run: ${modelList(enterprise)}.`
 	}
 	if (entry.route === 'subscription' && !enterprise) {
 		return `${entry.displayName} needs a connected Claude subscription, which only enterprise workspaces have. Models this workspace can run: ${modelList(enterprise)}.`
@@ -96,7 +100,7 @@ export async function checkAgentModelForWorkspace(
 	const workspaceKeyFirst =
 		Boolean(settings.llm_keys?.anthropic) &&
 		!hasConfiguredOAuthSlot(settings.claude_oauth) &&
-		!settings.custom_llm?.enabled
+		!customEndpointServesAllSessions(settings.custom_llm)
 	return modelRefusal({
 		model,
 		enterprise,

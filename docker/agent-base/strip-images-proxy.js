@@ -24,6 +24,9 @@
 // the agent runs the call, and swaps the agent's error for a reverted call with one
 // that names the bad field (tool-arg-repair.js). Every repair is logged with the
 // arguments before and after, and appended to MASKIN_REPAIR_LOG_FILE when set.
+// With MASKIN_DEVICE_ROUTE=1 (a session that named a model on a person's laptop) it also guards
+// the laptop: it ends the session when the machine is gone, stops a call repeated five times in a
+// row, and counts fake tool calls (device-guard.js).
 //
 // Usage: node strip-images-proxy.js <localPort> <upstreamBaseUrl>
 
@@ -38,6 +41,7 @@ const {
 	createRepairStream,
 	schemasFromRequest,
 } = require('./tool-arg-repair.js')
+const { createDeviceGuard, readDeviceConfig } = require('./device-guard.js')
 
 const LISTEN_HOST = '127.0.0.1'
 const PLACEHOLDER = '[image omitted: this model cannot read images]'
@@ -418,8 +422,10 @@ function createProxyServer(
 	ttft = readTtftConfig(),
 	toolLoader = process.env.MASKIN_TOOL_LOADER === '1',
 	repair = readRepairConfig(),
+	deviceConfig = readDeviceConfig(),
 ) {
 	const target = new URL(upstreamBaseUrl)
+	const device = deviceConfig ? createDeviceGuard(deviceConfig) : null
 	return http.createServer((req, res) => {
 		const chunks = []
 		req.on('data', (chunk) => chunks.push(chunk))
@@ -427,6 +433,22 @@ function createProxyServer(
 		req.on('end', () => {
 			try {
 				const bytes = Buffer.concat(chunks)
+				if (
+					device &&
+					req.method === 'POST' &&
+					/\/v1\/messages$/.test((req.url || '').split('?')[0])
+				) {
+					let parsed = null
+					try {
+						parsed = JSON.parse(bytes.toString('utf8'))
+					} catch {
+						// Not JSON: nothing to check, forwarded below like any other body.
+					}
+					const stopped = device.checkRequest(parsed)
+					if (stopped) return device.answerStopped(res, stopped)
+					const body = rewriteBody(req, bytes, providerPrefs, toolLoader)
+					return device.forward(req, res, body, upstreamOptions(req, body, target), target)
+				}
 				if (ttft.timeoutMs > 0 && isStreamingMessagesRequest(req, bytes)) {
 					const start = Math.floor(Math.random() * 1000)
 					const plan = buildAttemptPlan(providerPrefs, ttft.attemptsPerProvider, start)

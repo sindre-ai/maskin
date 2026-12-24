@@ -112,6 +112,12 @@ import {
 	isClaudeAuthDeathText,
 	isCreditBalanceLowText,
 } from '../lib/credit-classifier'
+import {
+	agentHoldsSendOrCredential,
+	customEndpointServesAllSessions,
+	laptopEventProps,
+	readDeviceFakeCallCount,
+} from '../lib/device-route'
 import { readEmptyTurnFallbackModel } from '../lib/empty-turn-fallback'
 import { isEnterprise } from '../lib/enterprise'
 import { recordEvent, writeSpawnedEdge } from '../lib/events/record-event'
@@ -213,6 +219,7 @@ import {
 	checkPlanCap,
 	creditBalanceCents,
 	effectivePeriodEnd,
+	findNamedDeviceModel,
 	getWorkspacePlanCap,
 	getWorkspacePlanTokenUsage,
 	getWorkspacePlanUsdCentsUsage,
@@ -646,9 +653,11 @@ export function mergeLaunchRouteConfig(
 	nextOauthSlot: string | undefined,
 	nextOauthExpiresAt?: number,
 	modelSource?: ModelSource,
+	location?: string,
 ): Record<string, unknown> | null {
 	const needsUpdate =
 		existingConfig.llm_route !== routeTaken ||
+		(location && existingConfig.llm_location !== location) ||
 		(nextOauthSlot && existingConfig.llm_oauth_slot !== nextOauthSlot) ||
 		(modelSource && existingConfig.llm_model_source !== modelSource) ||
 		existingConfig[SESSION_OAUTH_EXPIRES_AT_KEY] !== nextOauthExpiresAt
@@ -659,6 +668,8 @@ export function mergeLaunchRouteConfig(
 		llm_route: routeTaken,
 		...(nextOauthSlot ? { llm_oauth_slot: nextOauthSlot } : {}),
 		...(modelSource ? { llm_model_source: modelSource } : {}),
+		// Where the model ran, when it is not Maskin's to host: "ran on your machine".
+		...(location ? { llm_location: location } : {}),
 	}
 	if (nextOauthExpiresAt === undefined) {
 		delete updatedConfig[SESSION_OAUTH_EXPIRES_AT_KEY]
@@ -1092,7 +1103,8 @@ export class SessionManager extends EventEmitter {
 		const enterprise = ws ? isEnterprise(ws) : false
 		const hasByoCredentials =
 			enterprise &&
-			((wsSettings.custom_llm?.enabled && !!wsSettings.custom_llm?.base_url) ||
+			((customEndpointServesAllSessions(wsSettings.custom_llm) &&
+				!!wsSettings.custom_llm?.base_url) ||
 				!!wsSettings.llm_keys?.anthropic ||
 				!!(await getValidOAuthToken(this.db, workspaceId).catch(() => null)))
 		if (!hasByoCredentials) {
@@ -3369,6 +3381,7 @@ ${cont.continues_prompt}
 		let oauthExpiresAtTaken: number | undefined
 		let routeModelName: string | undefined
 		let routeModelSource: ModelSource | undefined
+		let routeLocation: string | undefined
 		// A launch that already has a stamped model is a resume (or relaunch): it
 		// stays on the model it started on, whatever the agent says now.
 		const startedModelSource = (session.config as Record<string, unknown> | null)?.llm_model_source
@@ -3381,6 +3394,16 @@ ${cont.continues_prompt}
 		// A model the trigger that fired (or the session start) asked for. Only read when nothing is
 		// pinned yet: a resumed session keeps the model it started on, whatever the trigger says now.
 		const requestedModel = readRequestedModel(session.config)
+		// Looked up only when the session names a laptop model, so no other session pays for it.
+		// The check runs at every start, so an agent that gained a send tool or a saved credential
+		// since it went on the allow list is refused.
+		const holdsSendOrCredential = findNamedDeviceModel(
+			pinnedModel,
+			requestedModel,
+			(llmConfig.model as string | undefined)?.trim() || null,
+		)
+			? await agentHoldsSendOrCredential(this.db, session.workspaceId, session.actorId)
+			: undefined
 		try {
 			// Bounded by wall-clock: the fetch timeouts inside resolution cover
 			// sockets only, so a stuck DB step would otherwise leave the row in
@@ -3396,6 +3419,7 @@ ${cont.continues_prompt}
 					requested: requestedModel,
 					personStarted:
 						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
+					agentHoldsSendOrCredential: holdsSendOrCredential,
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
@@ -3413,6 +3437,7 @@ ${cont.continues_prompt}
 				oauthExpiresAtTaken = resolved.oauthExpiresAt
 				routeModelName = resolved.modelName
 				routeModelSource = resolved.modelSource
+				routeLocation = resolved.location
 				Object.assign(envVars, resolved.envVars)
 			}
 		} catch (err) {
@@ -3504,6 +3529,7 @@ ${cont.continues_prompt}
 				nextOauthSlot,
 				routeTaken === LLM_ROUTE_OAUTH ? oauthExpiresAtTaken : undefined,
 				routeModelSource,
+				routeLocation,
 			)
 			const modelNameToPersist =
 				routeModelName && routeModelName !== session.modelName ? routeModelName : undefined
@@ -5292,8 +5318,9 @@ ${cont.continues_prompt}
 		const usage = await this.accumulateSessionUsage(sessionId)
 
 		const stdoutTail = this.activeSessions.get(sessionId)?.stdoutTail ?? ''
+		const deviceRoute = await this.recordDeviceFakeCalls(sessionId, stdoutTail)
 		const classifiedFailureReason =
-			exitCode !== null ? classifySessionExit(stdoutTail, exitCode) : null
+			exitCode !== null ? classifySessionExit(stdoutTail, exitCode, { deviceRoute }) : null
 		if (classifiedFailureReason) {
 			logger.info('Session credit-exhaustion classified', {
 				sessionId,
@@ -5401,7 +5428,7 @@ ${cont.continues_prompt}
 		// PostHog outage must not block the terminal path. A user stop has no
 		// outcome in that event's vocabulary; settle's unified event carries it.
 		if (!userStopped) {
-			void this.emitCompletedWithSkills(session, status)
+			void this.emitCompletedWithSkills(session, status, failureReason?.reason_code)
 		}
 
 		if (status === 'failed' && !userStopped && endsInClaudeAuthDeath(stdoutTail)) {
@@ -7383,6 +7410,38 @@ ${cont.continues_prompt}
 	}
 
 	/**
+	 * For a session that ran on the laptop route (its config carries llm_location), reads the fake
+	 * tool-call count the proxy printed and stores it on the session record, where
+	 * agent_session_completed picks it up. Returns whether the session ran on the laptop route.
+	 * Counts only: nothing here blocks or changes the session. Best-effort, never throws.
+	 */
+	private async recordDeviceFakeCalls(sessionId: string, tail: string): Promise<boolean> {
+		// Only the laptop route's proxy prints these lines (agent-run.sh). Without one there is
+		// nothing to read or classify, so every other session skips the lookup and its extra read.
+		if (!tail.includes('[maskin-device]')) return false
+		try {
+			const [row] = await this.db
+				.select({ config: sessions.config })
+				.from(sessions)
+				.where(eq(sessions.id, sessionId))
+				.limit(1)
+			const config = (row?.config as Record<string, unknown> | null) ?? null
+			if (!config?.llm_location) return false
+			const count = readDeviceFakeCallCount(tail)
+			if (count !== undefined && config.device_fake_call_count !== count) {
+				await this.db
+					.update(sessions)
+					.set({ config: { ...config, device_fake_call_count: count } })
+					.where(eq(sessions.id, sessionId))
+			}
+			return true
+		} catch (err) {
+			logger.warn('Failed to record laptop fake-call count', { sessionId, error: String(err) })
+			return false
+		}
+	}
+
+	/**
 	 * Fire the dev-side `agent_session_completed` PostHog event carrying the
 	 * G1 skill-provisioning counts recorded at start + updated on staging.
 	 * Reads directly from `session.config.skill_staging` so a session that
@@ -7396,6 +7455,7 @@ ${cont.continues_prompt}
 	private async emitCompletedWithSkills(
 		session: typeof sessions.$inferSelect,
 		outcome: 'completed' | 'failed' | 'timeout',
+		failureReasonCode?: string | null,
 	): Promise<void> {
 		try {
 			const config = (session.config as Record<string, unknown>) ?? {}
@@ -7432,6 +7492,7 @@ ${cont.continues_prompt}
 					route: typeof config.llm_route === 'string' ? config.llm_route : null,
 				},
 				durationMs,
+				...laptopEventProps(config, outcome === 'completed' ? null : (failureReasonCode ?? null)),
 			})
 		} catch (err) {
 			// Never propagate — completion path must not be blocked by analytics.
@@ -7829,9 +7890,10 @@ ${cont.continues_prompt}
 		// Tail read is best-effort: stopSession() calls this after the sandbox is
 		// already dead, so a throw would surface as a spurious "stop failed" 400.
 		const stdoutTail = stoppedByUser ? '' : stdoutChunks.join('')
+		const deviceRoute = await this.recordDeviceFakeCalls(sessionId, stdoutTail)
 		const failureReason: SessionResultFailureReason | null =
 			!stoppedByUser && exitCode !== null
-				? (classifySessionExit(stdoutTail, exitCode) ??
+				? (classifySessionExit(stdoutTail, exitCode, { deviceRoute }) ??
 					// Same rule as handleCompletion: a non-zero exit nothing recognised gets an explicit
 					// reason, unless a person asked for the stop.
 					(exitCode !== 0 && !this.stopRequested.has(sessionId)
@@ -8095,7 +8157,7 @@ ${cont.continues_prompt}
 		// at start (and updated by `recordSkillStagingResult`) reach PostHog
 		// on both the started and completed events. Best-effort. A user stop has
 		// no outcome in that event's vocabulary; settle's unified event carries it.
-		if (!userStopped) void this.emitCompletedWithSkills(updated, status)
+		if (!userStopped) void this.emitCompletedWithSkills(updated, status, failureReason?.reason_code)
 
 		if (status === 'failed' && !userStopped && endsInClaudeAuthDeath(stdoutTail)) {
 			reportClaudeSessionAuthDeath({

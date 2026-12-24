@@ -10,6 +10,10 @@
  *   - openrouter: a model served by Maskin's funded OpenRouter account
  *     (never reachable from an enterprise workspace — the billing guard in
  *     llm-routing.ts stays as it is).
+ *   - device: a model on a person's own machine, reached through the workspace's
+ *     custom endpoint. Never part of a tier default and never picked by the
+ *     routing order: a session gets it only by naming it, and only from an agent
+ *     on the workspace's allow list (see device-route.ts).
  *
  * Tiers are aliases into the catalog: one entry per tier and route kind.
  */
@@ -20,7 +24,7 @@ export type ModelTier = (typeof MODEL_TIERS)[number]
 /** The tier an agent runs on when it names no model. */
 export const DEFAULT_MODEL_TIER: ModelTier = 'standard'
 
-export type CatalogRoute = 'subscription' | 'openrouter'
+export type CatalogRoute = 'subscription' | 'openrouter' | 'device'
 
 export interface CatalogModel {
 	/** The id sent as ANTHROPIC_MODEL, and the value stored in llm_config.model. */
@@ -43,6 +47,8 @@ export interface CatalogModel {
 	smallFastModel: string
 	/** Passed to the CLI as --effort. Unset leaves the CLI default. Open models set it on their profile. */
 	effort?: Effort
+	/** Send MAX_THINKING_TOKENS=0 for an entry with no profile (the laptop entry). An open model sets it on its profile. */
+	thinkingOff?: boolean
 	/** Funded route: restrict serving to MASKIN_FALLBACK_PROVIDER_ONLY hosts. */
 	providerAllowList?: boolean
 	/**
@@ -63,6 +69,16 @@ export interface CatalogModel {
 	 * proven and must still show.
 	 */
 	hiddenFromPicker?: boolean
+	 * Where the model runs, in plain words, for a route kind that is not Maskin's
+	 * to host ("your machine"). The session record shows it as "ran on your machine".
+	 */
+	location?: string
+	/**
+	 * The context window the model server must run with, and the one the session is
+	 * told, so Claude Code compacts there and not at the size it assumes for an id it
+	 * does not know.
+	 */
+	contextWindow?: number
 }
 
 export type Effort = 'low' | 'medium' | 'high'
@@ -284,6 +300,27 @@ export const MODEL_CATALOG: readonly CatalogModel[] = [
 			selfHosted: QWEN_SELF_HOSTED,
 		},
 	},
+	{
+		// The laptop model (slice 2 of the open models bet). The server, quantization and
+		// runtime are pinned and written down by the laptop test, not here: this entry says
+		// how Maskin reaches the model, not which build of it a lender runs.
+		id: 'qwen3.6-35b-a3b',
+		displayName: 'Qwen3.6 35B A3B (your machine)',
+		route: 'device',
+		// One entry per tier and route kind. No other entry has the device kind, so this
+		// cannot collide with the funded DeepSeek entry at standard.
+		tier: 'efficient',
+		// Not proven until the laptop test passes (task: run the laptop test and record the route).
+		toolUseProven: false,
+		dataHandling:
+			"Sent through the workspace's own tunnel to a machine a person owns. Prompts and tool results sit on that machine and pass through the tunnel provider.",
+		priceSource: 'No price: it runs on hardware the workspace owns.',
+		smallFastModel: 'qwen3.6-35b-a3b',
+		location: 'your machine',
+		// The least context the model server must be set to (spec, slice 1 profile).
+		contextWindow: 65_536,
+		thinkingOff: true,
+	},
 ]
 
 /**
@@ -304,9 +341,9 @@ export function effortFor(entry: CatalogModel): Effort | undefined {
 	return entry.profile ? entry.profile.effort : entry.effort
 }
 
-/** True when the entry's profile turns thinking off (MAX_THINKING_TOKENS=0). */
+/** True when thinking is off for the entry (MAX_THINKING_TOKENS=0): its profile for an open model, else its own setting. */
 export function thinkingOffFor(entry: CatalogModel): boolean {
-	return entry.profile?.thinkingOff === true
+	return (entry.profile ? entry.profile.thinkingOff : entry.thinkingOff) === true
 }
 
 /** The CLI window for a model it does not know; 1M is only reached with the [1m] suffix. */
@@ -314,6 +351,9 @@ export const EXTENDED_CONTEXT_TOKENS = 1_000_000
 
 /** The context window Maskin knows for a model id, or undefined when it does not. */
 export function knownContextWindow(id: string | null | undefined): number | undefined {
+	if (!id) return undefined
+	const entryWindow = getCatalogModel(id)?.contextWindow
+	if (entryWindow) return entryWindow
 	return profileForModelId(id)?.contextWindow
 }
 
@@ -339,8 +379,17 @@ export function tierModel(tier: ModelTier, route: CatalogRoute): CatalogModel | 
 	return MODEL_CATALOG.find((m) => m.tier === tier && m.route === route)
 }
 
-/** The route kind a workspace can reach: enterprise never reaches the funded route. */
-export function routeKindFor(enterprise: boolean): CatalogRoute {
+/** The catalog entry for a model id when it is a device (laptop) model, else undefined. */
+export function deviceModel(id: string | null | undefined): CatalogModel | undefined {
+	const entry = getCatalogModel(id)
+	return entry?.route === 'device' ? entry : undefined
+}
+
+/**
+ * The route kind a workspace can reach by default: enterprise never reaches the funded route.
+ * A device model is reachable only by name (deviceModel above), so it is in neither kind.
+ */
+export function routeKindFor(enterprise: boolean): 'subscription' | 'openrouter' {
 	return enterprise ? 'subscription' : 'openrouter'
 }
 
