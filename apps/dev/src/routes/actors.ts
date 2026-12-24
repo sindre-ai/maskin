@@ -58,6 +58,7 @@ import {
 } from '../lib/agent-deletion-approval'
 import { checkAgentModelForWorkspace } from '../lib/agent-model-check'
 import { withHumanPauseMarker, withoutHumanPauseMarker } from '../lib/agent-pause'
+import { trackLockSet } from '../lib/analytics/edit-lock-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { resolveBearerCaller } from '../lib/bearer-caller'
@@ -67,6 +68,7 @@ import {
 	msCreatedAt,
 	useKeysetSeek,
 } from '../lib/cursor-pagination'
+import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { describeAgentAccess } from '../lib/integrations/agent-access-view'
@@ -171,6 +173,9 @@ const actorStarterPromptsSql = sql<
 const actorInitialsSql = sql<string | null>`${actors.metadata}->>'initials'`.mapWith(
 	(value: unknown) => normalizeActorInitials(value),
 )
+
+/** Whether a person has Lock on for this agent. Anything but a literal true reads as off. */
+const actorEditLockedSql = sql<boolean>`COALESCE((${actors.metadata}->>'edit_locked')::boolean, false)`
 
 function parseJson(text: string): unknown {
 	try {
@@ -1155,6 +1160,7 @@ app.openapi(getActorRoute, (async (c) => {
 				tags: actorTagsSql,
 				starter_prompts: actorStarterPromptsSql,
 				initials: actorInitialsSql,
+				edit_locked: actorEditLockedSql,
 			})
 			.from(actors)
 			.where(eq(actors.id, id))
@@ -1427,6 +1433,7 @@ app.openapi(updateActorRoute, (async (c) => {
 	const { id } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	const body = c.req.valid('json')
+	let lockChangedTo: boolean | null = null
 
 	const [existing] = await db
 		.select({
@@ -1434,6 +1441,7 @@ app.openapi(updateActorRoute, (async (c) => {
 			tools: actors.tools,
 			llmProvider: actors.llmProvider,
 			llmConfig: actors.llmConfig,
+			metadata: actors.metadata,
 		})
 		.from(actors)
 		.where(eq(actors.id, id))
@@ -1594,6 +1602,26 @@ app.openapi(updateActorRoute, (async (c) => {
 		await assertActorWriterAccess(db, actorId, id, workspaceId, c.get('workspaceRole'))
 	}
 
+	// The lock. Only an agent can be locked. An agent that would change the lock is refused here,
+	// on a locked or an unlocked agent, and any other agent change on a locked agent is refused.
+	if (existing.type === 'agent') {
+		const guard = await guardEdit(db, {
+			kind: 'agent',
+			id,
+			caller: { actorId, actorType: c.get('actorType'), workspaceId },
+			operation: 'update',
+			payload: body,
+			entity: { workspaceId: null, metadata: existing.metadata },
+		})
+		if (guard.refusal) return c.json(guard.refusal.body, guard.refusal.status)
+		lockChangedTo = guard.lockChangedTo
+	} else if (body.edit_locked !== undefined) {
+		return c.json(createApiError('BAD_REQUEST', 'Only an agent can be locked'), 400)
+	}
+	if (body.edit_locked !== undefined && !workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Lock needs the X-Workspace-Id header'), 400)
+	}
+
 	// Tags group agents, for example by team. Only agents carry them. They live on the actor's
 	// metadata, the same place a flow keeps its tags, and the whole list is replaced.
 	let tags: string[] | undefined
@@ -1722,7 +1750,8 @@ app.openapi(updateActorRoute, (async (c) => {
 			...((mailbox !== undefined ||
 				tags !== undefined ||
 				starterPrompts !== undefined ||
-				initials !== undefined) && {
+				initials !== undefined ||
+				body.edit_locked !== undefined) && {
 				// One metadata write for every key, so sending a mailbox, tags, starters and initials together keeps all.
 				// Clearing a key removes it: the merge below can not remove one, so it is taken out first.
 				metadata: sql`${clearedMetadataKeys.reduce((metadata, key) => sql`${metadata} - ${sql.raw(`'${key}'`)}`, sql`coalesce(${actors.metadata}, '{}'::jsonb)`)} || ${JSON.stringify(
@@ -1731,6 +1760,7 @@ app.openapi(updateActorRoute, (async (c) => {
 						...(tags !== undefined ? { tags } : {}),
 						...(starterPrompts !== undefined ? { starter_prompts: starterPrompts } : {}),
 						...(initials ? { initials } : {}),
+						...(body.edit_locked !== undefined ? { edit_locked: body.edit_locked } : {}),
 					},
 				)}::jsonb`,
 			}),
@@ -1758,6 +1788,7 @@ app.openapi(updateActorRoute, (async (c) => {
 			tags: actorTagsSql,
 			starter_prompts: actorStarterPromptsSql,
 			initials: actorInitialsSql,
+			edit_locked: actorEditLockedSql,
 			default_workspace_id: actors.defaultWorkspaceId,
 		})
 
@@ -1773,6 +1804,24 @@ app.openapi(updateActorRoute, (async (c) => {
 			entityType: 'actor',
 			entityId: id,
 			data: { ...actorEventData(updated), tags },
+		})
+	}
+
+	if (lockChangedTo !== null && workspaceId) {
+		await recordEvent(db, {
+			workspaceId,
+			actorId,
+			action: 'actor_lock_updated',
+			entityType: 'actor',
+			entityId: id,
+			data: { ...actorEventData(updated), edit_locked: lockChangedTo },
+		})
+		void trackLockSet({
+			workspaceId,
+			actorId,
+			kind: 'agent',
+			entityId: id,
+			locked: lockChangedTo,
 		})
 	}
 
@@ -1909,6 +1958,15 @@ app.openapi(resetActorRoute, (async (c) => {
 		return c.json(createApiError('FORBIDDEN', 'Only system actors can be reset to defaults'), 403)
 	}
 
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id,
+		caller: { actorId, actorType: c.get('actorType'), workspaceId },
+		operation: 'reset',
+		entity: { workspaceId: null, metadata: existing.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
+
 	// Whether the reset is about to clear starters someone could see, so it can be audited like the
 	// PATCH that set them. Read before the update, from the row as it was.
 	const hadStarters =
@@ -1953,6 +2011,7 @@ app.openapi(resetActorRoute, (async (c) => {
 			tags: actorTagsSql,
 			starter_prompts: actorStarterPromptsSql,
 			initials: actorInitialsSql,
+			edit_locked: actorEditLockedSql,
 		})
 
 	if (!updated) {
@@ -2056,6 +2115,15 @@ app.openapi(deleteActorRoute, (async (c) => {
 	if (existing.type !== 'agent') {
 		return c.json(createApiError('FORBIDDEN', 'Only agent actors can be deleted'), 403)
 	}
+
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id,
+		caller: { actorId, actorType: c.get('actorType'), workspaceId },
+		operation: 'delete',
+		entity: { workspaceId: null, metadata: existing.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 
 	// An agent may delete another agent only after a person said yes, on a decision card (a
 	// `delete_agent` option) or in a chat the agent is in (the agent names that message). Either
@@ -2363,6 +2431,15 @@ app.openapi(pauseAgentRoute, (async (c) => {
 		return c.json(createApiError('BAD_REQUEST', 'Actor is not an agent'), 400)
 	}
 
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id,
+		caller: { actorId, actorType: c.get('actorType'), workspaceId },
+		operation: 'pause',
+		entity: { workspaceId: null, metadata: existing.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
+
 	// Pause any currently-running session for this agent. Only `running`
 	// sessions can be snapshotted — sessions in pending/starting/queued are
 	// stopped instead so we don't leave orphaned containers behind.
@@ -2645,6 +2722,15 @@ app.openapi(enableAgentRoute, (async (c) => {
 	if (existing.type !== 'agent') {
 		return c.json(createApiError('BAD_REQUEST', 'Actor is not an agent'), 400)
 	}
+
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id,
+		caller: { actorId, actorType: c.get('actorType'), workspaceId },
+		operation: 'enable',
+		entity: { workspaceId: null, metadata: existing.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 
 	// Only a paused agent changes. Compare-and-set on the state so a session that
 	// finished and wrote its own state meanwhile is not overwritten.

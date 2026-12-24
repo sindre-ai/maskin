@@ -31,6 +31,8 @@ export const ApiErrorCode = {
 	NAME_TAKEN: 'NAME_TAKEN',
 	// Keychain: a credential name matched a high-confidence secret pattern.
 	NAME_LOOKS_LIKE_SECRET: 'NAME_LOOKS_LIKE_SECRET',
+	// A person locked this item against agent changes, so an agent's change is refused. 423.
+	LOCKED: 'LOCKED',
 } as const
 
 export type ApiErrorCode = (typeof ApiErrorCode)[keyof typeof ApiErrorCode]
@@ -79,6 +81,8 @@ export function mapStatusToCode(status: number): ApiErrorCode {
 			return ApiErrorCode.NOT_FOUND
 		case 409:
 			return ApiErrorCode.CONFLICT
+		case 423:
+			return ApiErrorCode.LOCKED
 		case 429:
 			return ApiErrorCode.RATE_LIMITED
 		default:

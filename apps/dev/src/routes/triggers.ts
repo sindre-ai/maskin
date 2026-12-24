@@ -15,6 +15,7 @@ import {
 	checkAgentModelForWorkspace,
 	listRunnableModelsForWorkspace,
 } from '../lib/agent-model-check'
+import { trackLockSet } from '../lib/analytics/edit-lock-events'
 import { CLIENT_SOURCE_HEADER, resolveCreatedVia } from '../lib/analytics/knowledge-events'
 import { trackTriggerCreated } from '../lib/analytics/trigger-created-event'
 import {
@@ -26,6 +27,7 @@ import {
 	msCreatedAt,
 	useKeysetSeek,
 } from '../lib/cursor-pagination'
+import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent, recordEvents } from '../lib/events/record-event'
 import {
@@ -37,7 +39,7 @@ import {
 import { serialize, serializeArray } from '../lib/serialize'
 import { moveToTrash } from '../lib/trash'
 import { stampEnabledChange } from '../lib/trigger-enabled-change'
-import { removeTriggerMetadataKey } from '../lib/trigger-metadata'
+import { buildTriggerMetadataUpdate } from '../lib/trigger-metadata'
 import {
 	fetchActiveBackoff,
 	fetchLastRunAt,
@@ -593,6 +595,17 @@ app.openapi(updateTriggerRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Trigger not found'), 404)
 	}
 
+	// The lock: an agent cannot change a locked trigger, and cannot turn the lock on or off.
+	const guard = await guardEdit(db, {
+		kind: 'trigger',
+		id,
+		caller: { actorId, actorType: c.get('actorType') },
+		operation: 'update',
+		payload: body,
+		entity: { workspaceId: trigger.workspaceId, metadata: trigger.metadata },
+	})
+	if (guard.refusal) return c.json(guard.refusal.body, guard.refusal.status)
+
 	const modelRouteKey = await findModelRouteKeyInConfig(c)
 	if (modelRouteKey) return c.json(modelRouteConfigError(modelRouteKey), 400)
 
@@ -671,14 +684,12 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	// rendering even after the trigger is re-enabled. Sibling metadata keys
 	// (notably PR B's `slack_setup`) are preserved by picking off only
 	// `auto_paused` from the existing object. Safe when metadata is null/empty.
-	if (body.clear_auto_paused === true) {
-		// Removal happens in SQL (`metadata - 'auto_paused'`, see
-		// `lib/trigger-metadata.ts`) rather than as a spread of the `trigger` row
-		// read before the transaction — that read is already stale by the time
-		// the UPDATE runs, so spreading it would clobber a `slack_setup` written
-		// by the in-flight setup service.
-		updateData.metadata = removeTriggerMetadataKey('auto_paused')
-	}
+	// One metadata write for every key this PATCH touches, so Resume and Lock sent together keep both.
+	const metadataUpdate = buildTriggerMetadataUpdate({
+		clearAutoPaused: body.clear_auto_paused === true,
+		editLocked: body.edit_locked,
+	})
+	if (metadataUpdate) updateData.metadata = metadataUpdate
 
 	const updated = await db.transaction(async (tx) => {
 		// The stored value under the row lock, not the pre-transaction read: whether
@@ -730,6 +741,15 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	// uses the trigger name). Body.enabled toggles don't need a re-run, but
 	// we skip via the empty-channel-list short-circuit anyway.
 	kickOffSlackSetup(db, actorId, updated)
+	if (guard.lockChangedTo !== null) {
+		void trackLockSet({
+			workspaceId: trigger.workspaceId,
+			actorId,
+			kind: 'trigger',
+			entityId: id,
+			locked: guard.lockChangedTo,
+		})
+	}
 	// Re-check for suspicious filter shapes only when the config actually
 	// changed — otherwise a plain enable/disable would spam PostHog with the
 	// same suspicious entry every toggle.
@@ -769,6 +789,15 @@ app.openapi(deleteTriggerRoute, (async (c) => {
 	if (!existing || !(await isWorkspaceWriter(db, actorId, existing.workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Trigger not found'), 404)
 	}
+
+	const guard = await guardEdit(db, {
+		kind: 'trigger',
+		id,
+		caller: { actorId, actorType: c.get('actorType') },
+		operation: 'delete',
+		entity: { workspaceId: existing.workspaceId, metadata: existing.metadata },
+	})
+	if (guard.refusal) return c.json(guard.refusal.body, guard.refusal.status)
 
 	await db.transaction(async (tx) => {
 		// Capture the flows whose step list the prune below will drop this trigger from, so

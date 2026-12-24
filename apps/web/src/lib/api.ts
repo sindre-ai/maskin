@@ -2855,6 +2855,8 @@ export interface UpdateActorInput {
 	default_workspace_id?: string | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
+	/** The Lock switch: while true an agent cannot change this agent. Only a person can set it. */
+	edit_locked?: boolean
 }
 
 export interface RunAgentInput {
@@ -3032,6 +3034,8 @@ export interface UpdateTriggerInput {
 	action_prompt?: string
 	target_actor_id?: string
 	enabled?: boolean
+	/** The Lock switch: while true an agent cannot change this trigger. Only a person can set it. */
+	edit_locked?: boolean
 }
 
 /** One DNS record the customer must add to verify the sending / receiving

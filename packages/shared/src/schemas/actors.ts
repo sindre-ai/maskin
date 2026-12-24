@@ -110,6 +110,9 @@ export const updateActorSchema = z.object({
 	// Agents only. The 1 to 3 letters on the agent's avatar, saved upper case. An empty string or null
 	// clears it and the letters go back to being worked out from the name.
 	initials: actorInitialsSchema.nullable().optional(),
+	// Agents only. The Lock switch (stored at metadata.edit_locked). While on, an agent cannot
+	// change this agent. Only a person can set it: an agent that sends it is refused.
+	edit_locked: z.boolean().optional(),
 })
 
 export const actorParamsSchema = z.object({
@@ -160,6 +163,8 @@ export const actorResponseSchema = z.object({
 	starter_prompts: z.array(z.string()).optional(),
 	// Projected from actors.metadata->>'initials'; null when the agent has not chosen any.
 	initials: z.string().nullable().optional(),
+	// Projected from actors.metadata->>'edit_locked'. True while a person has Lock on for this agent.
+	edit_locked: z.boolean().optional(),
 })
 
 export type ActorResponse = z.infer<typeof actorResponseSchema>
