@@ -20,6 +20,22 @@ export {
 	viewGrants,
 } from './grants'
 export { RUNG_ABOVE_TEXT, buildGrantsLine } from './grants-line'
+export {
+	WRONG_OUTCOMES,
+	buildStepUpEvidence,
+	checkerAgreed,
+	wasWrong,
+	type AnswerFacts,
+	type CardVerdict,
+	type CheckerVerdict,
+	type SeenAnswerOptions,
+} from './seen-answers'
+export {
+	SEEN_ANSWERS_MAX_DECISIONS,
+	SEEN_ANSWERS_WINDOW_DAYS,
+	loadStepUpEvidence,
+	type LoadSeenAnswersParams,
+} from './seen-answers-store'
 export { loadCapabilityGrants } from './store'
 export {
 	DONE_WHEN_CHECKERS,
