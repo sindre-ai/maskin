@@ -10,6 +10,7 @@ import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { type AgentLevels, flatLevels, loadAgentLevels } from '../lib/integrations/agent-access'
 import { resolveCallerChat } from '../lib/integrations/chat-lift'
+import { type RowCount, UNCOUNTED, countRowsInResponse } from '../lib/integrations/count-rows'
 import {
 	CustomerValueError,
 	fillCustomerValue,
@@ -564,7 +565,7 @@ export async function proxyMcp(
 		allowed = true
 	}
 	// One count per call let through, with the vendor's answer. Never the arguments or result.
-	const countToolCall = (errorCode: string | null) => {
+	const countToolCall = (errorCode: string | null, answer: RowCount = UNCOUNTED) => {
 		if (!toolName || !allowed) return
 		void trackIntegrationToolCalled({
 			provider,
@@ -575,6 +576,8 @@ export async function proxyMcp(
 			sessionId: null,
 			workspaceId,
 			accessLevel: accessLevelForEvent(access),
+			rows: answer.rows,
+			empty: answer.empty,
 		})
 	}
 
@@ -669,7 +672,15 @@ export async function proxyMcp(
 		countToolCall('UNREACHABLE')
 		return jsonRpcError(502, -32002, `${label} could not be reached. Try again shortly.`)
 	}
-	countToolCall(upstream.ok ? null : `HTTP_${upstream.status}`)
+	if (upstream.ok && toolName && allowed && rpc?.method === 'tools/call') {
+		// The row count comes from a clone, so the agent's answer is never delayed or altered. The
+		// event goes out once the clone is read, and always goes out: not countable is null.
+		void countRowsInResponse(upstream.clone(), rpc?.id).then((answer) =>
+			countToolCall(null, answer),
+		)
+	} else {
+		countToolCall(upstream.ok ? null : `HTTP_${upstream.status}`)
+	}
 	// A provider that refuses the token we sent. Google's hosted MCP answers 401 with its whole tool
 	// list in the body, so passing it on made the agent's client drop every tool while the server
 	// still showed as connected. Say what happened instead, and log the vendor's reason (never the token).

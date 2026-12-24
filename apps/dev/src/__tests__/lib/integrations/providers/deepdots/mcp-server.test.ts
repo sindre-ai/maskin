@@ -333,7 +333,27 @@ describe('Deepdots MCP server', () => {
 			actorId: 'agent-1',
 			sessionId: 'sess-1',
 			workspaceId: 'ws-1',
+			rows: 2,
+			empty: false,
 		})
+	})
+
+	it('reports an empty list as rows 0 and empty true, and a failed read as not countable', async () => {
+		const empty = await connect({
+			fetchImpl: (async () => new Response('[]', { status: 200 })) as unknown as typeof fetch,
+		})
+		await empty.client.callTool({ name: 'deepdots_list_insights', arguments: {} })
+		expect(empty.trackToolCalled).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'success', rows: 0, empty: true }),
+		)
+
+		const failed = await connect({
+			fetchImpl: (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch,
+		})
+		await failed.client.callTool({ name: 'deepdots_list_insights', arguments: {} })
+		expect(failed.trackToolCalled).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'error', rows: null, empty: null }),
+		)
 	})
 
 	it('refuses a caller with no access, and never reaches Deepdots', async () => {
