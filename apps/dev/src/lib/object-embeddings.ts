@@ -235,8 +235,8 @@ export interface CatchUpResult {
 
 /**
  * Makes copies for items that have none or whose text changed. Restartable: it reads what is
- * missing or stale each time, so a rerun picks up where the last one stopped. Archived and
- * empty items are skipped like everything else without text.
+ * missing or stale each time, so a rerun picks up where the last one stopped. Archived items
+ * are included (they stay searchable); only items with no title and no body text are skipped.
  */
 export async function runEmbeddingCatchUp(
 	db: Database,
