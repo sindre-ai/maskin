@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { languageChoiceSchema } from '../i18n/languages'
 import { actorInitialsSchema } from './actor-initials'
 import { type FirstStep, firstStepSchema } from './first-steps'
 import { mcpServerSchema } from './sessions'
@@ -102,6 +103,9 @@ export const updateActorSchema = z.object({
 	// The caller's own default workspace; null clears it. Only accepted when the
 	// target actor is the caller, and only for a workspace the caller belongs to.
 	default_workspace_id: z.string().uuid().nullable().optional(),
+	// The caller's own interface language: 'da' or 'en'; null means Device (follow the browser or
+	// phone). Only accepted when the target actor is the caller.
+	language: languageChoiceSchema.nullable().optional(),
 	// Labels for grouping agents, for example a team name. Agents only. Replaces the whole list.
 	tags: tagListSchema.optional(),
 	// Agents only. One-tap openers offered in a new chat with this agent; each is the chip label and
@@ -154,6 +158,9 @@ export const actorResponseSchema = z.object({
 	// Where the actor's uploaded picture is served (POST /actors/:id/avatar), null until one is set.
 	avatar_url: z.string().nullable().optional(),
 	default_workspace_id: z.string().uuid().nullable().optional(),
+	// The saved interface language: 'da', 'en' or null for Device. Read on actor detail and on the
+	// result of a profile update.
+	language: languageChoiceSchema.nullable().optional(),
 	// Projected from actors.metadata->'tags'. Optional so existing fixtures stay valid.
 	tags: z.array(z.string()).optional(),
 	// Projected from actors.metadata->'starter_prompts'; agents only, empty when none.

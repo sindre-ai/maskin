@@ -2859,6 +2859,8 @@ export interface UpdateActorInput {
 	llm_config?: Record<string, unknown>
 	/** Your own default workspace; null clears it. */
 	default_workspace_id?: string | null
+	/** Your own interface language: 'da' or 'en'; null means Device. */
+	language?: 'da' | 'en' | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
 }
