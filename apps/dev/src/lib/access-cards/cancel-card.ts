@@ -11,6 +11,7 @@ import type { HeldSendRow } from '../held-sends/hold'
 import { logger } from '../logger'
 import { cardRecipient } from '../pilot-hold'
 import { isWorkspaceHumanNonViewer } from '../workspace-auth'
+import { ensurePutBackCard } from './put-back-card'
 
 /**
  * The Cancel card (the access page design, For You cards). When a send is allowed and held for its
@@ -48,6 +49,7 @@ export function buildCancelCard(input: {
 		agent: input.agentName,
 		verb: `send ${kind}`,
 		rung: 'check_then_do',
+		windowMinutes: minutes,
 	})
 	return {
 		content: `${goes}. It passed its check. Cancel it before then, or send it now.\n\n${sentence}\n\nAbout: ${input.itemLine}`,
@@ -206,7 +208,11 @@ export async function applyCancelCardTap(
 			heldSendId: tap.heldSendId,
 			actorId: params.personId,
 		})
-		if (outcome.ok) return { ok: true }
+		if (outcome.ok) {
+			// A cancel counts as a correction and drops the row to Ask: offer Put it back.
+			if (outcome.drop.result === 'dropped') await ensurePutBackCard(db, outcome.held.id)
+			return { ok: true }
+		}
 		if (outcome.reason === 'not_allowed') {
 			return { ok: false, code: 'FORBIDDEN', message: 'Only a person who can write may cancel.' }
 		}

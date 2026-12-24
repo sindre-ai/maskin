@@ -28,6 +28,7 @@ import {
 	resolveAccessCardTap,
 } from '../lib/access-cards/access-card'
 import { applyCancelCardTap, resolveCancelCardTap } from '../lib/access-cards/cancel-card'
+import { applyPutBackCardTap, resolvePutBackCardTap } from '../lib/access-cards/put-back-card'
 import {
 	type CardGrantChange,
 	CardGrantError,
@@ -642,6 +643,29 @@ app.openapi(createCommentRoute, (async (c) => {
 			workspaceId,
 			personId: actorId,
 			tap: cancelCardTap,
+		})
+		if (!outcome.ok) {
+			return c.json(
+				createApiError(outcome.code, outcome.message),
+				(outcome.code === 'FORBIDDEN' ? 403 : 409) as never,
+			)
+		}
+	}
+
+	// Put it back on the card a cancel offered restores the dropped row; Leave it changes nothing.
+	const putBackTap = mayApprove
+		? await resolvePutBackCardTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
+	if (putBackTap) {
+		const outcome = await applyPutBackCardTap(db, {
+			workspaceId,
+			personId: actorId,
+			tap: putBackTap,
 		})
 		if (!outcome.ok) {
 			return c.json(

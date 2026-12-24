@@ -14,6 +14,7 @@ import { and, asc, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from './analytics/posthog'
 import { postComment } from './comments'
 import { recordEventReturning } from './events/record-event'
+import { FLAGS, isFlagEnabledForWorkspace } from './feature-flags'
 import { frontendBaseUrl } from './file-urls'
 import { logger } from './logger'
 import { argsForCard } from './mandates/tool-call'
@@ -499,7 +500,7 @@ async function holdOnObject(
 			return { held: false }
 		}
 
-		const refuse = async (state: CardState | 'new', cardEventId?: number) => {
+		const refuse = async (state: CardState | 'new', cardEventId?: number, offered?: HoldAccess) => {
 			await recordEventReturning(db, {
 				workspaceId: input.workspaceId,
 				actorId: input.agentId,
@@ -513,8 +514,8 @@ async function holdOnObject(
 					hash,
 					...(cardEventId ? { card_event_id: String(cardEventId) } : {}),
 					// Only where the card offers Make it automatic: the one grant that tap may move.
-					...(input.access && !input.access.floorId && step === 'rule'
-						? { automate_integration_id: input.access.integrationId }
+					...(offered && !offered.floorId && step === 'rule'
+						? { automate_integration_id: offered.integrationId }
 						: {}),
 				},
 			})
@@ -548,6 +549,16 @@ async function holdOnObject(
 				.from(objects)
 				.where(eq(objects.id, flow.id))
 				.limit(1)
+			const people = await cardRecipient(txDb, input.workspaceId, {
+				driver: flowRow?.driver ?? null,
+			})
+			// Make it automatic is part of the access page: offered only when someone who gets the
+			// card has it.
+			const offered = people.some((id) =>
+				isFlagEnabledForWorkspace(input.workspaceId, FLAGS.ACCESS_PAGE, { actorId: id }),
+			)
+				? input.access
+				: undefined
 			const card = buildGateCard({
 				agentName: agent?.name ?? 'An agent',
 				flowTitle: flowRow?.title ?? 'this flow',
@@ -555,19 +566,19 @@ async function holdOnObject(
 				flowUrl: flowUrl(input.workspaceId, flow.id),
 				argLines: argsForCard(input.args),
 				step,
-				access: input.access,
+				access: offered,
 			})
 			const posted = await postComment(txDb, {
 				workspaceId: input.workspaceId,
 				actorId: input.agentId,
 				entityId: flow.id,
 				content: card.content,
-				mentions: await cardRecipient(txDb, input.workspaceId, { driver: flowRow?.driver ?? null }),
+				mentions: people,
 				decision: card.decision,
 				attention: 3,
 				authorSessionId: input.sessionId ?? undefined,
 			})
-			return refuse('new', Number(posted.comment.id))
+			return refuse('new', Number(posted.comment.id), offered)
 		})
 	} catch (err) {
 		// Not being able to ask must never let a covered call through.

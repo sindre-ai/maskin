@@ -48,7 +48,7 @@ export function buildAccessCard(input: {
 		content: `${input.agentName} wants to use ${input.thing}.${why}\n\n${sentence}`,
 		decision: {
 			title: `Let ${input.agentName} use ${input.thing}?`,
-			summary: `${input.agentName} has no access to ${input.thing} for this job and asked for it.${why}`,
+			summary: `${input.agentName} asked for ${input.thing} and has no access to it yet.`,
 			options: [
 				{
 					label: ALLOW_LABEL,

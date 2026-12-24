@@ -24,6 +24,8 @@ export interface RungSentenceInput {
 	perDay?: number | null
 	/** True when a hard floor still asks a person at this rung. */
 	floorsAsk?: boolean
+	/** The cancel window for this hold, when it is not the default. */
+	windowMinutes?: number
 }
 
 const FLOORS_STILL_ASK = 'Floors still ask you.'
@@ -43,7 +45,7 @@ export function rungSentence(input: RungSentenceInput): string {
 			return `${agent} will prepare to ${verb} and wait for your yes each time.`
 		case 'check_then_do':
 			return join(
-				`${agent} will now ${verb} after a check, with ${CANCEL_WINDOW_MINUTES} minutes for you to cancel.`,
+				`${agent} will now ${verb} after a check, with ${input.windowMinutes ?? CANCEL_WINDOW_MINUTES} minutes for you to cancel.`,
 			)
 		case 'do_and_tell':
 			return join(`${agent} will now ${verb} without asking, and list it in your daily summary.`)
