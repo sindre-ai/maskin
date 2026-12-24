@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto'
  * versions (v26 deprecates some Page fields and Page reach insights), so a version change is a
  * deliberate edit here, after reading the changelog, never a silent drift.
  */
-export const META_GRAPH_VERSION = 'v25.0'
+export const META_GRAPH_VERSION = 'v27.0'
 export const META_GRAPH_HOST = 'https://graph.facebook.com'
 export const META_FETCH_TIMEOUT_MS = 20_000
 
