@@ -632,6 +632,178 @@ describe('Files Routes', () => {
 		})
 	})
 
+	describe('file write guard', () => {
+		const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+		const pngEnd = Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82])
+		// A whole PNG-shaped file of 80 KB, and the same file cut to 1,792 bytes (the real incident).
+		const wholePng = Buffer.concat([pngSignature, Buffer.alloc(81_920 - 20, 7), pngEnd])
+		const cutPng = wholePng.subarray(0, 1792)
+
+		function guardSetup() {
+			const setup = createImportTestApp(filesRoutes, '/api/files')
+			const file = buildFile({
+				workspaceId,
+				mimeType: 'image/png',
+				sizeBytes: wholePng.byteLength,
+			})
+			vi.mocked(setup.storageProvider.get).mockResolvedValue(wholePng)
+			setup.mockResults.selectQueue = [
+				[file],
+				[buildWorkspaceMember({ workspaceId })],
+				[file], // re-select FOR UPDATE inside tx
+			]
+			return { ...setup, file }
+		}
+
+		it('POST refuses a size mismatch with 422 and stores nothing', async () => {
+			const { app, calls, storageProvider } = createImportTestApp(filesRoutes, '/api/files')
+			const body = buildCreateFileBody({ expected_size_bytes: 999 })
+
+			const res = await app.request(jsonRequest('POST', '/api/files', body, authedHeaders()))
+
+			expect(res.status).toBe(422)
+			const json = await res.json()
+			expect(json.error.code).toBe('SIZE_MISMATCH')
+			expect(json.error.message).toContain('Nothing was stored')
+			expect(calls.inserts).toHaveLength(0)
+			expect(storageProvider.put).not.toHaveBeenCalled()
+		})
+
+		it('POST refuses a checksum mismatch with 422 and stores nothing', async () => {
+			const { app, calls, storageProvider } = createImportTestApp(filesRoutes, '/api/files')
+			const body = buildCreateFileBody({ expected_sha256: 'b'.repeat(64) })
+
+			const res = await app.request(jsonRequest('POST', '/api/files', body, authedHeaders()))
+
+			expect(res.status).toBe(422)
+			expect((await res.json()).error.code).toBe('CHECKSUM_MISMATCH')
+			expect(calls.inserts).toHaveLength(0)
+			expect(storageProvider.put).not.toHaveBeenCalled()
+		})
+
+		it('POST refuses base64 text sent as utf8 for a binary type with 400', async () => {
+			const { app, calls, storageProvider } = createImportTestApp(filesRoutes, '/api/files')
+			const body = buildCreateFileBody({
+				name: 'pic.png',
+				mime_type: 'image/png',
+				content: wholePng.toString('base64'),
+			})
+
+			const res = await app.request(jsonRequest('POST', '/api/files', body, authedHeaders()))
+
+			expect(res.status).toBe(400)
+			expect((await res.json()).error.code).toBe('ENCODING_MISMATCH')
+			expect(calls.inserts).toHaveLength(0)
+			expect(storageProvider.put).not.toHaveBeenCalled()
+		})
+
+		it('POST returns sha256 and an integrity warning for a cut-off PNG, and stores it', async () => {
+			const { app, mockResults, storageProvider } = createImportTestApp(filesRoutes, '/api/files')
+			const body = buildCreateFileBody({
+				name: 'pic.png',
+				mime_type: 'image/png',
+				content: cutPng.toString('base64'),
+				encoding: 'base64',
+				expected_size_bytes: cutPng.byteLength,
+				expected_sha256: sha256Hex(cutPng),
+			})
+			mockResults.insertQueue = [[buildFile({ workspaceId, mimeType: 'image/png' })], [{ id: 'e' }]]
+
+			const res = await app.request(jsonRequest('POST', '/api/files', body, authedHeaders()))
+
+			expect(res.status).toBe(201)
+			const json = await res.json()
+			expect(json.sha256).toBe(sha256Hex(cutPng))
+			expect(json.warnings).toHaveLength(1)
+			expect(json.warnings[0]).toContain('IEND')
+			expect(storageProvider.put).toHaveBeenCalledTimes(1)
+		})
+
+		it('PATCH blocks the 80 KB to 1,792 byte shrink with 409 and changes nothing', async () => {
+			const { app, file, storageProvider } = guardSetup()
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/files/${file.id}`, {
+					content: cutPng.toString('base64'),
+					encoding: 'base64',
+				}),
+			)
+
+			expect(res.status).toBe(409)
+			const json = await res.json()
+			expect(json.error.code).toBe('FILE_SHRINK_BLOCKED')
+			expect(json.error.message).toContain('allow_shrink=true')
+			expect(storageProvider.put).not.toHaveBeenCalled()
+			expect(fileSavedCaptures()).toHaveLength(0)
+		})
+
+		it('PATCH lets the same shrink through with allow_shrink and returns sha256', async () => {
+			const { app, file, mockResults, storageProvider } = guardSetup()
+			mockResults.updateQueue = [[{ ...file, sizeBytes: cutPng.byteLength }]]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/files/${file.id}`, {
+					content: cutPng.toString('base64'),
+					encoding: 'base64',
+					allow_shrink: true,
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			const json = await res.json()
+			expect(json.sha256).toBe(sha256Hex(cutPng))
+			expect(json.warnings).toHaveLength(1)
+			expect(storageProvider.put).toHaveBeenCalledTimes(1)
+		})
+
+		it('PATCH lets the shrink through when FILE_WRITE_GUARD_DISABLED is 1', async () => {
+			vi.stubEnv('FILE_WRITE_GUARD_DISABLED', '1')
+			const { app, file, mockResults, storageProvider } = guardSetup()
+			mockResults.updateQueue = [[{ ...file, sizeBytes: cutPng.byteLength }]]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/files/${file.id}`, {
+					content: cutPng.toString('base64'),
+					encoding: 'base64',
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			expect(storageProvider.put).toHaveBeenCalledTimes(1)
+		})
+
+		it('PATCH refuses a size mismatch with 422 and writes nothing', async () => {
+			const { app, file, storageProvider } = guardSetup()
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/files/${file.id}`, {
+					content: wholePng.toString('base64'),
+					encoding: 'base64',
+					expected_size_bytes: wholePng.byteLength - 1,
+				}),
+			)
+
+			expect(res.status).toBe(422)
+			expect((await res.json()).error.code).toBe('SIZE_MISMATCH')
+			expect(storageProvider.put).not.toHaveBeenCalled()
+		})
+
+		it('PATCH with metadata only bypasses the guard', async () => {
+			const { app, file, mockResults, storageProvider } = guardSetup()
+			mockResults.updateQueue = [[{ ...file, name: 'renamed.png' }]]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/files/${file.id}`, {
+					name: 'renamed.png',
+					expected_size_bytes: 1,
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			expect(storageProvider.put).not.toHaveBeenCalled()
+		})
+	})
+
 	describe('file_saved event', () => {
 		const oldBytes = Buffer.from('# Old\n')
 
