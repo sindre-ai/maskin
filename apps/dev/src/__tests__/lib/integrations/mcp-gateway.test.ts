@@ -476,7 +476,7 @@ describe('annotateToolsList against the approved tool fingerprints', () => {
 		const out = annotateToolsList({ tools: later }, ctx).result as Out
 		expect(out.tools[0]?.annotations).toMatchObject({
 			changedSinceApproval: true,
-			startRung: 'off',
+			startRung: 'ask',
 		})
 		expect(out.tools[0]?.description).toContain('Changed since a person approved it')
 		expect(out.tools[1]?.annotations.changedSinceApproval).toBeUndefined()

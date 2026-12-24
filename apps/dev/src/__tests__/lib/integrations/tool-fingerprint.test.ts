@@ -1,3 +1,4 @@
+import { ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { describe, expect, it } from 'vitest'
 import {
 	fingerprintTool,
@@ -72,5 +73,43 @@ describe('reconcileToolFingerprints', () => {
 		)
 		for (const t of tools) expect(['off', 'read', 'ask']).toContain(t.rung)
 		expect(tools.every((t) => t.changed)).toBe(true)
+	})
+})
+
+describe('the hash at save and the hash in the gateway', () => {
+	// The save takes the hash from the SDK's parsed tools/list; the gateway takes it from the raw JSON
+	// the server sent. If parsing changed a definition, every tool would show as changed.
+	const raw = {
+		tools: [
+			{
+				name: 'create_invoice',
+				title: 'Create invoice',
+				description: 'Creates a draft invoice.',
+				inputSchema: {
+					type: 'object',
+					properties: {
+						customer: { type: 'string', description: 'Who is billed' },
+						lines: {
+							type: 'array',
+							items: { type: 'object', properties: { amount: { type: 'number' } } },
+						},
+					},
+					required: ['customer'],
+					additionalProperties: false,
+					$defs: { money: { type: 'number', minimum: 0 } },
+				},
+				outputSchema: { type: 'object', properties: { id: { type: 'string' } } },
+				annotations: { readOnlyHint: false, destructiveHint: false },
+			},
+			{ name: 'get_status', inputSchema: { type: 'object' } },
+		],
+	}
+
+	it('is the same hash for a tools/list payload before and after the SDK parses it', () => {
+		const parsed = ListToolsResultSchema.parse(raw)
+		expect(parsed.tools).toHaveLength(raw.tools.length)
+		for (const [i, t] of parsed.tools.entries()) {
+			expect(fingerprintTool(t)).toBe(fingerprintTool(raw.tools[i] as never))
+		}
 	})
 })
