@@ -27,14 +27,15 @@ function pick(row: unknown, keys: readonly string[]): Record<string, unknown> {
 }
 
 /**
- * create_objects: id, $id, type, title, status, url and any warnings per created object,
- * no bodies. A warning is what the API says about the row it just saved (an email draft an
+ * create_objects: id, $id, type, title, status, url, the similar items and any warnings per created
+ * object, no bodies. The similar items are the closest existing objects of the same type (at most 5,
+ * id, title, status and url): the point of the reply, so a big batch keeps them. A warning is what the API says about the row it just saved (an email draft an
  * agent with no mailbox cannot send, for example), so dropping it in a big batch would silently
  * lose the one thing the caller needs to act on. It is short and usually absent.
  */
 export function slimCreatedNodes(nodes: unknown[]): Array<Record<string, unknown>> {
 	return nodes.map((node) =>
-		pick(node, ['id', '$id', 'type', 'title', 'status', 'url', 'warnings']),
+		pick(node, ['id', '$id', 'type', 'title', 'status', 'url', 'similar_items', 'warnings']),
 	)
 }
 

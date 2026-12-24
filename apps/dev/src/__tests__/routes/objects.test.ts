@@ -62,6 +62,134 @@ describe('Objects Routes', () => {
 			expect(body.type).toBe('task')
 		})
 
+		it('lists the closest items in the answer and reports how many to analytics', async () => {
+			capturePosthogEventMock.mockClear()
+			const ws = buildWorkspace({ id: wsId })
+			const obj = buildObject({ workspaceId: wsId })
+			const close = [
+				{ id: randomUUID(), title: 'Similar one', status: 'todo' },
+				{ id: randomUUID(), title: 'Similar two', status: 'done' },
+			]
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			// workspace lookup, then the similar-item lookup
+			mockResults.selectQueue = [[ws], close]
+			mockResults.insert = [obj]
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/objects', buildCreateObjectBody(), {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(201)
+			expect((await res.json()).similar_items).toEqual(close)
+			expect(capturePosthogEventMock).toHaveBeenCalledWith(
+				'duplicate_candidates_returned',
+				expect.any(String),
+				expect.objectContaining({ object_id: obj.id, object_type: obj.type, match_count: 2 }),
+			)
+		})
+
+		it('answers with an empty similar_items list when nothing is close', async () => {
+			const ws = buildWorkspace({ id: wsId })
+			const obj = buildObject({ workspaceId: wsId })
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[ws], []]
+			mockResults.insert = [obj]
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/objects', buildCreateObjectBody(), {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(201)
+			expect((await res.json()).similar_items).toEqual([])
+		})
+
+		it('still creates the object when the similar-item lookup fails', async () => {
+			const ws = buildWorkspace({ id: wsId })
+			const obj = buildObject({ workspaceId: wsId })
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[ws]]
+			mockResults.selectErrorQueue = [undefined, new Error('db hiccup')]
+			mockResults.insert = [obj]
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/objects', buildCreateObjectBody(), {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(201)
+			expect((await res.json()).similar_items).toEqual([])
+		})
+
+		it('writes a pending duplicates link when possible_duplicate_of names a same-type object', async () => {
+			const ws = buildWorkspace({ id: wsId })
+			const obj = buildObject({ workspaceId: wsId })
+			const existingId = randomUUID()
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			// workspace, the possible duplicate's type, the similar-item lookup
+			mockResults.selectQueue = [[ws], [{ type: 'task' }], []]
+			mockResults.insert = [obj]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects',
+					buildCreateObjectBody({ possible_duplicate_of: existingId }),
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(201)
+			expect(calls.inserts).toContainEqual(
+				expect.objectContaining({
+					sourceId: obj.id,
+					targetId: existingId,
+					type: 'duplicates',
+					metadata: { pending: true },
+				}),
+			)
+		})
+
+		it('refuses possible_duplicate_of of another type with 400 and creates nothing', async () => {
+			const ws = buildWorkspace({ id: wsId })
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[ws], [{ type: 'insight' }]]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects',
+					buildCreateObjectBody({ possible_duplicate_of: randomUUID() }),
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(400)
+			expect(calls.inserts).toHaveLength(0)
+		})
+
+		it('answers 404 for a possible_duplicate_of that does not exist, creating nothing', async () => {
+			const ws = buildWorkspace({ id: wsId })
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[ws], []]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects',
+					buildCreateObjectBody({ possible_duplicate_of: randomUUID() }),
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(404)
+			expect(calls.inserts).toHaveLength(0)
+		})
+
 		it('returns 404 when workspace not found', async () => {
 			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
 			mockResults.selectQueue = [[]]

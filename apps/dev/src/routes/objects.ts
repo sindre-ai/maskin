@@ -71,7 +71,10 @@ import {
 	trackKnowledgeObjectCreated,
 	trackKnowledgeObjectRead,
 } from '../lib/analytics/knowledge-events'
-import { trackObjectCreated } from '../lib/analytics/object-events'
+import {
+	trackDuplicateCandidatesReturned,
+	trackObjectCreated,
+} from '../lib/analytics/object-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
@@ -105,7 +108,13 @@ import {
 	TITLE_PHRASE_PREFIX_BONUS,
 	tokenIlikePattern,
 } from '../lib/search-rank'
+import { MAX_SEARCH_TOKENS, tokenizeSearchQuery } from '../lib/search-tokens'
 import { serialize, serializeArray } from '../lib/serialize'
+import {
+	checkPossibleDuplicateTarget,
+	findSimilarItems,
+	insertPendingDuplicateLink,
+} from '../lib/similar-items'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
 import { moveToTrash } from '../lib/trash'
 import type { WorkspaceSettings } from '../lib/types'
@@ -391,104 +400,8 @@ function buildCursorConditions(
 	return conditions
 }
 
-// Shared stopword set for `q` tokenization — kept verbatim in sync with the
-// offline eval harness so a post-merge run against the seeded fixtures returns
-// the same rows in the same order as the pre-merge T1 numbers.
-const SEARCH_STOPWORDS: ReadonlySet<string> = new Set([
-	'a',
-	'an',
-	'and',
-	'are',
-	'as',
-	'at',
-	'be',
-	'been',
-	'but',
-	'by',
-	'can',
-	'could',
-	'did',
-	'do',
-	'does',
-	'for',
-	'from',
-	'has',
-	'have',
-	'how',
-	'i',
-	'if',
-	'in',
-	'into',
-	'is',
-	'it',
-	'its',
-	'just',
-	'not',
-	'of',
-	'on',
-	'or',
-	'over',
-	'past',
-	'per',
-	'should',
-	'so',
-	'than',
-	'that',
-	'the',
-	'their',
-	'them',
-	'then',
-	'there',
-	'they',
-	'this',
-	'to',
-	'up',
-	'was',
-	'we',
-	'were',
-	'what',
-	'when',
-	'where',
-	'which',
-	'while',
-	'who',
-	'why',
-	'will',
-	'with',
-	'you',
-	'your',
-])
-
-/**
- * Tokenizer for the `q` search parameter. Ports the offline-eval harness rule
- * verbatim so a post-merge run reproduces T1's numbers against the same seeded
- * fixtures:
- *   lowercase → replace `[^a-z0-9\s_-]+` with space → split on whitespace →
- *   drop tokens shorter than 3 chars or in the shared stopword set → dedupe
- *   preserving first-seen order.
- * then keep only the first MAX_SEARCH_TOKENS distinct words (the rest are ignored,
- * not an error): every word adds an ILIKE pair to the WHERE and to the rank
- * ORDER BY, so a 10-word query cost 9.5 s on production against 0.8 s for two.
- * Empty / whitespace / punctuation-only / all-stopword inputs collapse to `[]`,
- * which the caller uses to fall through to an unfiltered result set.
- */
-export const MAX_SEARCH_TOKENS = 6
-
-export function tokenizeSearchQuery(q: string): string[] {
-	if (!q) return []
-	const normalized = q.toLowerCase().replace(/[^a-z0-9\s_-]+/g, ' ')
-	const seen = new Set<string>()
-	const tokens: string[] = []
-	for (const token of normalized.split(/\s+/)) {
-		if (token.length < 3) continue
-		if (SEARCH_STOPWORDS.has(token)) continue
-		if (seen.has(token)) continue
-		seen.add(token)
-		tokens.push(token)
-		if (tokens.length >= MAX_SEARCH_TOKENS) break
-	}
-	return tokens
-}
+// The tokenizer lives in lib/search-tokens.ts (the create path shares it); re-exported for its tests.
+export { MAX_SEARCH_TOKENS, tokenizeSearchQuery }
 
 function phraseWordPrefixPatterns(q: string): [string, string] | null {
 	const phrase = q.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -775,6 +688,33 @@ app.openapi(createObjectRoute, async (c) => {
 
 	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
 
+	if (body.possible_duplicate_of) {
+		const target = await checkPossibleDuplicateTarget(db, {
+			workspaceId,
+			targetId: body.possible_duplicate_of,
+			type: body.type,
+		})
+		if (!target.ok && target.reason === 'not_found') {
+			return c.json(createApiError('NOT_FOUND', 'possible_duplicate_of: object not found'), 404)
+		}
+		if (!target.ok && target.reason === 'type_mismatch') {
+			return c.json(
+				createApiError(
+					'BAD_REQUEST',
+					`possible_duplicate_of must be an existing '${body.type}', not a '${target.actualType}'`,
+					[
+						{
+							field: 'possible_duplicate_of',
+							message: 'The item this one may repeat must be of the same type',
+							received: `'${target.actualType}'`,
+						},
+					],
+				),
+				400,
+			)
+		}
+	}
+
 	// A flow is an object of type 'loop'; the plan caps how many a workspace holds.
 	if (body.type === 'loop') {
 		try {
@@ -818,6 +758,14 @@ app.openapi(createObjectRoute, async (c) => {
 			)
 		}
 	}
+
+	// The closest existing items of the same type, found before the insert so the new item cannot
+	// match itself. Listed in the answer; the create goes ahead whatever it finds.
+	const similarItems = await findSimilarItems(db, {
+		workspaceId,
+		type: body.type,
+		title: body.title,
+	})
 
 	let created: typeof objects.$inferSelect | undefined
 	try {
@@ -904,6 +852,13 @@ app.openapi(createObjectRoute, async (c) => {
 		objectType: created.type,
 		createdVia: resolveCreatedVia(c.req.header(CLIENT_SOURCE_HEADER), actorType),
 	})
+	void trackDuplicateCandidatesReturned({
+		workspaceId,
+		actorId,
+		objectId: created.id,
+		objectType: created.type,
+		matchCount: similarItems.length,
+	})
 	void trackSupportItemOpened({
 		workspaceId,
 		actorId,
@@ -965,7 +920,38 @@ app.openapi(createObjectRoute, async (c) => {
 		}
 	}
 
-	return c.json(serialize(created) as z.infer<typeof objectResponseSchema>, 201)
+	// A person confirms or removes the link later. The object is saved either way, so a failure here
+	// is logged, not turned into an error on a create that worked.
+	if (body.possible_duplicate_of) {
+		try {
+			const link = await insertPendingDuplicateLink(db, {
+				newId: created.id,
+				existingId: body.possible_duplicate_of,
+				actorId,
+			})
+			if (link) {
+				await recordEvent(db, {
+					workspaceId,
+					actorId,
+					action: 'created',
+					entityType: 'relationship',
+					entityId: link.id,
+					data: link,
+				})
+			}
+		} catch (err) {
+			logger.error('Failed to link possible duplicate', {
+				workspaceId,
+				objectId: created.id,
+				error: String(err),
+			})
+		}
+	}
+
+	return c.json(
+		{ ...serialize(created), similar_items: similarItems } as z.infer<typeof objectResponseSchema>,
+		201,
+	)
 })
 
 // GET / - List objects
