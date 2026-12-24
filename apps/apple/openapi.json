@@ -393,6 +393,249 @@
 		"parameters": {}
 	},
 	"paths": {
+		"/api/github-link-lookup": {
+			"get": {
+				"tags": [
+					"GitHub links"
+				],
+				"summary": "Look up the state of a GitHub pull request or issue",
+				"description": "Answers only for an owner this workspace has an active GitHub connection for. Every other case is { ok: false }, with no reason given.",
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 39,
+							"pattern": "^[A-Za-z0-9._-]+$"
+						},
+						"required": true,
+						"name": "owner",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 100,
+							"pattern": "^[A-Za-z0-9._-]+$"
+						},
+						"required": true,
+						"name": "repo",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"enum": [
+								"pull",
+								"issue"
+							]
+						},
+						"required": true,
+						"name": "kind",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^[1-9][0-9]{0,8}$"
+						},
+						"required": true,
+						"name": "number",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"maxLength": 32
+						},
+						"required": false,
+						"name": "client",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"required": true,
+						"name": "x-workspace-id",
+						"in": "header"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The pull request or issue, or { ok: false } when it cannot be shown",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"ok": {
+											"type": "boolean"
+										},
+										"kind": {
+											"type": "string",
+											"enum": [
+												"pull",
+												"issue"
+											]
+										},
+										"repo": {
+											"type": "string"
+										},
+										"number": {
+											"type": "integer"
+										},
+										"title": {
+											"type": "string"
+										},
+										"state": {
+											"type": "string",
+											"enum": [
+												"open",
+												"merged",
+												"closed",
+												"draft"
+											]
+										},
+										"author": {
+											"type": "string"
+										},
+										"headBranch": {
+											"type": "string"
+										},
+										"baseBranch": {
+											"type": "string"
+										},
+										"updatedAt": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"ok"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Invalid input",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string"
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"field": {
+																"type": "string"
+															},
+															"message": {
+																"type": "string"
+															},
+															"expected": {
+																"type": "string"
+															},
+															"received": {
+																"type": "string"
+															}
+														},
+														"required": [
+															"field",
+															"message"
+														]
+													}
+												},
+												"suggestion": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Not a member of the workspace",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "object",
+											"properties": {
+												"code": {
+													"type": "string"
+												},
+												"message": {
+													"type": "string"
+												},
+												"details": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"field": {
+																"type": "string"
+															},
+															"message": {
+																"type": "string"
+															},
+															"expected": {
+																"type": "string"
+															},
+															"received": {
+																"type": "string"
+															}
+														},
+														"required": [
+															"field",
+															"message"
+														]
+													}
+												},
+												"suggestion": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"code",
+												"message"
+											]
+										}
+									},
+									"required": [
+										"error"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/objects/{id}/approval": {
 			"post": {
 				"x-viewer-policy": "writer",
