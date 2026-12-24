@@ -249,6 +249,7 @@ export function createMockStorageProvider(overrides?: Record<string, unknown>) {
 		put: vi.fn().mockResolvedValue(undefined),
 		get: vi.fn().mockResolvedValue(Buffer.from('')),
 		getStream: vi.fn().mockImplementation(async () => Readable.from(Buffer.from(''))),
+		copy: vi.fn().mockResolvedValue(undefined),
 		list: vi.fn().mockResolvedValue([]),
 		listWithMetadata: vi.fn().mockResolvedValue([]),
 		delete: vi.fn().mockResolvedValue(undefined),

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
+import { Readable } from 'node:stream'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { fileUploads, files, relationships } from '@maskin/db/schema'
 import {
+	MAX_FILE_SIZE_BYTES,
 	MAX_INLINE_FILE_SIZE_BYTES,
 	completeFileUploadSchema,
 	createFileSchema,
@@ -19,6 +21,8 @@ import {
 	mergeFileTagsSchema,
 	parseFileTagFilter,
 	planFileUploadParts,
+	rawFileUploadQuerySchema,
+	rawFileUploadResponseSchema,
 	renameFileTagSchema,
 	startFileUploadSchema,
 	updateFileSchema,
@@ -57,6 +61,14 @@ import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-sc
 import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import { serialize, serializeArray } from '../lib/serialize'
 import { insertStoredFile, recordFileCreated } from '../lib/stored-file'
+import {
+	UploadIncompleteError,
+	UploadTooLargeError,
+	inferMimeType,
+	removePartialObject,
+	streamBodyToStorage,
+	uploadMaxFileBytes,
+} from '../lib/stream-upload'
 import { moveToTrash } from '../lib/trash'
 import {
 	assertWorkspaceWriterRole,
@@ -155,18 +167,33 @@ function isLargeFile(row: { sizeBytes: number }): boolean {
 	return row.sizeBytes > MAX_INLINE_FILE_SIZE_BYTES
 }
 
+/**
+ * A read returns metadata and a way to fetch the bytes instead of the content when the file is
+ * above 10 MB, so a read never holds a large file in memory or sends it as one JSON string.
+ * Editing keeps its own, higher limit (isLargeFile).
+ */
+function readOmitsContent(row: { sizeBytes: number }): boolean {
+	return row.sizeBytes > MAX_FILE_SIZE_BYTES
+}
+
 // Media the browser plays or shows in place; everything else downloads.
 function opensInline(mimeType: string): boolean {
 	return /^(video|audio|image)\//.test(mimeType) || mimeType === 'application/pdf'
 }
 
-function contentDispositionFor(name: string, mimeType: string): string {
+function contentDispositionFor(
+	name: string,
+	mimeType: string,
+	disposition: 'inline' | 'attachment' | 'auto' = 'auto',
+): string {
 	// RFC 5987 encoding keeps the header ASCII-only, which storage requires.
 	const encoded = encodeURIComponent(name).replace(
 		/['()*]/g,
 		(ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
 	)
-	return `${opensInline(mimeType) ? 'inline' : 'attachment'}; filename*=UTF-8''${encoded}`
+	const kind =
+		disposition === 'auto' ? (opensInline(mimeType) ? 'inline' : 'attachment') : disposition
+	return `${kind}; filename*=UTF-8''${encoded}`
 }
 
 /**
@@ -189,6 +216,9 @@ async function buildLargeFileResponse(
 		encoding: 'base64' as const,
 		contentOmitted: true as const,
 		downloadUrl,
+		// The API's own streaming route, relative to the API address. Needs the same
+		// Authorization and X-Workspace-Id headers as any other call.
+		rawUrl: `/api/files/${row.id}/raw`,
 		annotations: row.annotations ?? [],
 		url: fileViewerUrl(frontendUrl, row.workspaceId, row.id),
 	}
@@ -390,6 +420,296 @@ app.openapi(createFileRoute, (async (c) => {
 		201,
 	)
 }) as RouteHandler<typeof createFileRoute, Env>)
+
+// -- POST /upload — Create a file from a raw request body ---------------------
+
+// The cap is read per request so UPLOAD_MAX_FILE_BYTES can change with an env change and a restart.
+// hono/body-limit is not used: with no Content-Length it reads the whole body ahead of the handler
+// (no backpressure), which is the buffering this route exists to avoid. The Content-Length check
+// and the counting stream in streamBodyToStorage enforce the cap instead.
+function uploadTooLargeBody() {
+	return createApiError(
+		'FILE_TOO_LARGE',
+		`The upload is larger than the ${uploadMaxFileBytes()} byte limit`,
+	)
+}
+
+const rawUploadRoute = createRoute({
+	method: 'post',
+	path: '/upload',
+	'x-viewer-policy': 'writer',
+	tags: ['Files'],
+	summary: 'Create a file from a raw request body (curl --data-binary @file)',
+	description:
+		'The body is the file itself, streamed to storage without being held in memory. The file name and an optional MIME type go in the query: when mime_type is left out it is inferred from the extension of name (the request Content-Type is not used). Send expected_size_bytes and expected_sha256 to have a damaged upload refused. multipart/form-data is not accepted.',
+	request: {
+		headers: workspaceIdHeader,
+		query: rawFileUploadQuerySchema,
+	},
+	responses: {
+		201: {
+			content: { 'application/json': { schema: rawFileUploadResponseSchema } },
+			description: 'File created',
+		},
+		400: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Invalid query, unknown extension without mime_type, or a body cut short',
+		},
+		413: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The body is larger than UPLOAD_MAX_FILE_BYTES (default 100 MB)',
+		},
+		415: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'multipart/form-data: send the bytes as the request body',
+		},
+		422: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The size or sha256 of the body does not match the expected value',
+		},
+		500: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Internal server error',
+		},
+	},
+})
+
+app.openapi(rawUploadRoute, (async (c) => {
+	const db = c.get('db')
+	const storage = c.get('storageProvider')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+
+	if ((c.req.header('content-type') ?? '').toLowerCase().startsWith('multipart/form-data')) {
+		return c.json(
+			createApiError(
+				'UNSUPPORTED_MEDIA_TYPE',
+				'multipart/form-data is not accepted. Send the file as the request body: curl --data-binary @file "<url>?name=file.ext"',
+			),
+			415,
+		)
+	}
+
+	const query = c.req.valid('query')
+	const mimeType = query.mime_type ?? inferMimeType(query.name)
+	if (!mimeType) {
+		return c.json(
+			createApiError(
+				'VALIDATION_ERROR',
+				`Cannot tell the MIME type of "${query.name}" from its extension. Pass mime_type.`,
+				[{ field: 'mime_type', message: 'Required for this file extension' }],
+			),
+			400,
+		)
+	}
+
+	const maxBytes = uploadMaxFileBytes()
+	if (query.expected_size_bytes !== undefined && query.expected_size_bytes > maxBytes) {
+		return c.json(uploadTooLargeBody(), 413)
+	}
+
+	// Resolve the frontend URL before any side effect, like create does.
+	let frontendUrl: string
+	try {
+		frontendUrl = frontendBaseUrl()
+	} catch (err) {
+		logger.error('Cannot mint file URL', { error: String(err) })
+		return c.json(createApiError('INTERNAL_ERROR', 'File URL not configured'), 500)
+	}
+
+	const announced = Number(c.req.header('content-length'))
+	const announcedBytes = Number.isSafeInteger(announced) && announced >= 0 ? announced : undefined
+	if (announcedBytes !== undefined && announcedBytes > maxBytes) {
+		return c.json(uploadTooLargeBody(), 413)
+	}
+	const body =
+		c.req.raw.body ??
+		new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.close()
+			},
+		})
+
+	const fileId = randomUUID()
+	const storageKey = fileStorageKey(workspaceId, fileId)
+
+	let streamed: { sizeBytes: number; sha256: string }
+	try {
+		streamed = await streamBodyToStorage(storage, storageKey, body, { maxBytes, announcedBytes })
+	} catch (err) {
+		if (err instanceof UploadTooLargeError) {
+			return c.json(uploadTooLargeBody(), 413)
+		}
+		if (err instanceof UploadIncompleteError) {
+			return c.json(
+				createApiError(
+					'BAD_REQUEST',
+					`The upload ended after ${err.received} of ${err.announced} bytes. Nothing was saved.`,
+				),
+				400,
+			)
+		}
+		logger.error('Streaming upload to storage failed', {
+			workspaceId,
+			fileId,
+			storageKey,
+			error: String(err),
+		})
+		return c.json(createApiError('INTERNAL_ERROR', 'Failed to store file bytes'), 500)
+	}
+
+	// The bytes are stored under their final key. Anything the caller expected differently
+	// is thrown away before a row exists.
+	const mismatch =
+		query.expected_size_bytes !== undefined && query.expected_size_bytes !== streamed.sizeBytes
+			? {
+					field: 'expected_size_bytes',
+					message: 'The uploaded size does not match the expected size',
+					expected: String(query.expected_size_bytes),
+					received: String(streamed.sizeBytes),
+				}
+			: query.expected_sha256 !== undefined && query.expected_sha256 !== streamed.sha256
+				? {
+						field: 'expected_sha256',
+						message: 'The uploaded bytes do not match the expected sha256',
+						expected: query.expected_sha256,
+						received: streamed.sha256,
+					}
+				: undefined
+	if (mismatch) {
+		await removePartialObject(storage, storageKey)
+		return c.json(
+			createApiError('VALIDATION_ERROR', `${mismatch.message}. Nothing was saved.`, [mismatch]),
+			422,
+		)
+	}
+
+	let created: typeof files.$inferSelect
+	try {
+		created = await insertStoredFile(db, {
+			id: fileId,
+			workspaceId,
+			name: query.name,
+			description: query.description ?? null,
+			kind: null,
+			tags: [],
+			mimeType,
+			sizeBytes: streamed.sizeBytes,
+			storageKey,
+			contentHash: streamed.sha256,
+			createdBy: actorId,
+		})
+	} catch (err) {
+		logger.error('Failed to create file row for streamed upload; removing the object', {
+			workspaceId,
+			fileId,
+			error: String(err),
+		})
+		await removePartialObject(storage, storageKey)
+		return c.json(createApiError('INTERNAL_ERROR', 'Failed to create file'), 500)
+	}
+
+	try {
+		await recordFileCreated(db, {
+			file: created,
+			actorId,
+			sessionId: producingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+		})
+	} catch (err) {
+		logger.error('Failed to record file created audit event', {
+			workspaceId,
+			fileId: created.id,
+			error: String(err),
+		})
+	}
+
+	return c.json(
+		{
+			id: fileId,
+			name: query.name,
+			mimeType,
+			sizeBytes: streamed.sizeBytes,
+			sha256: streamed.sha256,
+			url: fileViewerUrl(frontendUrl, created.workspaceId, created.id),
+			// The bytes were never read into memory, so there is nothing to scan for viewer warnings.
+			warnings: [],
+		},
+		201,
+	)
+}) as RouteHandler<typeof rawUploadRoute, Env>)
+
+// -- GET /:id/raw — Stream the stored bytes -----------------------------------
+
+const rawDownloadRoute = createRoute({
+	method: 'get',
+	path: '/{id}/raw',
+	tags: ['Files'],
+	summary: 'Download the stored bytes of a file',
+	description:
+		'Streams the object straight from storage, so the size is not limited by memory. No Range support.',
+	request: { params: idParamSchema },
+	responses: {
+		200: {
+			content: { 'application/octet-stream': { schema: z.string().openapi({ format: 'binary' }) } },
+			description: 'The file bytes, with the stored Content-Type, Content-Length and an ETag',
+		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The caller is not a member of the workspace that owns the file',
+		},
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'File not found',
+		},
+		500: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Internal server error',
+		},
+	},
+})
+
+app.openapi(rawDownloadRoute, (async (c) => {
+	const db = c.get('db')
+	const storage = c.get('storageProvider')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+
+	const [row] = await db.select().from(files).where(eq(files.id, id)).limit(1)
+	if (!row) return c.json(createApiError('NOT_FOUND', 'File not found'), 404)
+	if (!(await isWorkspaceMember(db, actorId, row.workspaceId))) {
+		return c.json(createApiError('FORBIDDEN', 'Not a member of this workspace'), 403)
+	}
+
+	let stream: Readable
+	try {
+		stream = await storage.getStream(row.storageKey)
+	} catch (err) {
+		const name = (err as { name?: string } | null)?.name
+		if (name === 'NoSuchKey' || name === 'NotFound') {
+			return c.json(createApiError('NOT_FOUND', 'File bytes not found'), 404)
+		}
+		logger.error('Failed to open file bytes in storage', {
+			fileId: row.id,
+			storageKey: row.storageKey,
+			error: String(err),
+		})
+		return c.json(createApiError('INTERNAL_ERROR', 'Failed to read file bytes'), 500)
+	}
+
+	const headers: Record<string, string> = {
+		'Content-Type': row.mimeType,
+		'Content-Length': String(row.sizeBytes),
+		'Content-Disposition': contentDispositionFor(row.name, row.mimeType, 'attachment'),
+		'X-Content-Type-Options': 'nosniff',
+		'Cache-Control': 'private, no-cache',
+	}
+	// A row nobody has hashed yet has no ETag: hashing it would mean reading the whole object.
+	if (row.contentHash) headers.ETag = `"${row.contentHash}"`
+
+	// Readable.toWeb cancels the storage read when the client goes away.
+	return c.body(Readable.toWeb(stream) as ReadableStream, 200, headers)
+}) as RouteHandler<typeof rawDownloadRoute, Env>)
 
 // -- GET / — List files -------------------------------------------------------
 
@@ -695,7 +1015,7 @@ app.openapi(getFileRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'File not found'), 404)
 	}
 
-	if (isLargeFile(row)) {
+	if (readOmitsContent(row)) {
 		try {
 			return c.json(
 				(await buildLargeFileResponse(storage, row, frontendUrl)) as z.infer<

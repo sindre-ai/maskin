@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 import {
+	CopyObjectCommand,
 	CreateBucketCommand,
 	DeleteObjectCommand,
 	GetObjectCommand,
@@ -289,6 +290,58 @@ describe('S3StorageProvider', () => {
 			const keys = await provider.list('')
 
 			expect(keys).toEqual(['a.txt', 'c.txt'])
+		})
+	})
+
+	describe('getStream', () => {
+		it('returns the response body as a stream', async () => {
+			const { provider, send, getCommand } = getProvider()
+			send.mockResolvedValueOnce({
+				Body: Readable.from([Buffer.from('big-'), Buffer.from('file')]),
+			})
+
+			const stream = await provider.getStream('my-key')
+
+			const chunks: Buffer[] = []
+			for await (const chunk of stream) chunks.push(chunk as Buffer)
+			expect(Buffer.concat(chunks).toString()).toBe('big-file')
+			const command = getCommand(0)
+			expect(command).toBeInstanceOf(GetObjectCommand)
+			expect(command.input).toEqual({ Bucket: 'test-bucket', Key: 'my-key' })
+		})
+
+		it('throws when the response body is not a stream', async () => {
+			const { provider, send } = getProvider()
+			send.mockResolvedValueOnce({ Body: undefined })
+
+			await expect(provider.getStream('missing-key')).rejects.toThrow(
+				'Empty response for key: missing-key',
+			)
+		})
+	})
+
+	describe('copy', () => {
+		it('sends CopyObjectCommand with the bucket-qualified, encoded source', async () => {
+			const { provider, send, getCommand } = getProvider()
+			send.mockResolvedValueOnce({})
+
+			await provider.copy('workspaces/ws/files/a b.mp4', 'workspaces/ws/versions/v1')
+
+			expect(send).toHaveBeenCalledTimes(1)
+			const command = getCommand(0)
+			expect(command).toBeInstanceOf(CopyObjectCommand)
+			expect(command.input).toEqual({
+				Bucket: 'test-bucket',
+				Key: 'workspaces/ws/versions/v1',
+				CopySource: 'test-bucket/workspaces/ws/files/a%20b.mp4',
+			})
+		})
+
+		it('rejects when storage refuses the copy', async () => {
+			const { provider, send } = getProvider()
+			send.mockRejectedValueOnce(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' }))
+
+			await expect(provider.copy('missing', 'dest')).rejects.toThrow('NoSuchKey')
 		})
 	})
 
