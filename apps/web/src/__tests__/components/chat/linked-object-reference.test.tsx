@@ -267,6 +267,30 @@ describe('GithubCardOrLink', () => {
 		expect(card).toHaveTextContent('octo')
 		expect(card).toHaveTextContent('Updated')
 	})
+
+	it('tells Merged from Open by tone, and keeps the card from taking the chat link style', async () => {
+		githubReply = {
+			ok: true,
+			kind: 'pull',
+			repo: 'sindre-ai/maskin',
+			number: 2637,
+			title: 'Add the lookup route',
+			state: 'merged',
+			author: 'octo',
+			headBranch: 'feat/lookup',
+			baseBranch: 'main',
+			updatedAt: '2026-12-01T10:00:00Z',
+		}
+		render(<GithubCardOrLink workspaceId={WS} link={link} fallback={plain} />)
+		expect(screen.getByText('Merged').className).toContain('text-status-validated-text')
+		await userEvent.click(screen.getByRole('button', { name: /Unfold card/ }))
+		const card = screen.getByRole('link', { name: /Pull request, Merged: Add the lookup route/ })
+		expect(card.className).toContain('no-underline!')
+		expect(card.className).toContain('text-foreground!')
+		expect(screen.getAllByText('Add the lookup route').pop()?.className).toContain(
+			'group-hover:underline',
+		)
+	})
 })
 
 describe('ObjectReferenceChip plate', () => {

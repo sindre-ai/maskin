@@ -645,7 +645,7 @@ export function ObjectReferenceChip({
 /** Colours of the state dot and badge: the workspace's own status tones, no new ones. */
 const GITHUB_STATE_TONE: Record<GithubLinkOk['state'], string> = {
 	open: 'active',
-	merged: 'done',
+	merged: 'validated',
 	closed: 'archived',
 	draft: 'archived',
 }
@@ -738,6 +738,10 @@ export function GithubReferenceChip({
 	)
 }
 
+// The chat's link style (brand colour, underline) reaches every line inside a card that is one link.
+// Here the card keeps its own colours and only the title is underlined, on hover.
+const GITHUB_CARD_LINK = 'text-foreground! no-underline! hover:no-underline!'
+
 /**
  * The card of a GitHub pull request or issue the server has read: its kind and state, title,
  * "{repo}, {head} into {base}" (pull requests), the repo and branches, the author's GitHub login
@@ -793,7 +797,13 @@ export function GithubReferenceCard({
 			sheet={sheet}
 			link={
 				// biome-ignore lint/a11y/useAnchorContent: CardFace gives the link its content (the card)
-				<a href={href} target="_blank" rel="noopener noreferrer" aria-label={githubOkName(data)} />
+				<a
+					href={href}
+					target="_blank"
+					rel="noopener noreferrer"
+					aria-label={githubOkName(data)}
+					className={GITHUB_CARD_LINK}
+				/>
 			}
 		>
 			<LinkedCardFace
@@ -803,6 +813,7 @@ export function GithubReferenceCard({
 				state={state}
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={data.title}
+				titleClassName="group-hover:underline"
 				summary={githubSummary(data)}
 				facts={facts}
 				actions={actions}
@@ -1067,7 +1078,7 @@ function CardFace({
 }) {
 	// The hover preview and the phone sheet are plain boxes: their Open and Copy link are buttons.
 	if (preview || sheet) return <span className={cn(shell, 'border-border p-3')}>{children}</span>
-	return cloneElement(link, { className: OPEN_CARD_LINK }, children)
+	return cloneElement(link, { className: cn(OPEN_CARD_LINK, link.props.className) }, children)
 }
 
 /** The workspace's own name for a type, on the type's own colours. */
