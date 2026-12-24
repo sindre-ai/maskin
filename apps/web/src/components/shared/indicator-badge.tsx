@@ -45,7 +45,7 @@ const CHIP_BG: Record<BetStatusState, string> = {
 	done: 'bg-status-done-bg text-status-done-text',
 }
 
-// Work-state mode (bet-work-state flag on): the same enum value reads "working" and the dot is
+// Work-state mode (work-state-roll-up flag on): the same enum value reads "working" and the dot is
 // static. Off, nothing below applies and the chip renders exactly as before.
 function rowLabel(result: BetStatusResult): string {
 	if (result.workState && result.state === 'progressing') return 'working'
