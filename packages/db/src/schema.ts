@@ -2445,6 +2445,8 @@ export const workItems = pgTable(
 		// What the running agent said it did and what is left (report_work). Survives the close, so
 		// a retry can read it. Added in migration 0206.
 		progress: jsonb('progress').$type<WorkItemProgress>(),
+		// Fingerprint of the facts of the last attempt that got a continue verdict. Added in 0207.
+		continueSig: text('continue_sig'),
 		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
 		closedAt: timestamp('closed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2470,7 +2472,7 @@ export const workItems = pgTable(
 		check('work_items_mode_check', sql`${t.mode} IN ('shadow', 'enforce')`),
 		check(
 			'work_items_cause_check',
-			sql`${t.cause} IN ('trigger_event', 'trigger_cron', 'trigger_reminder', 'mention', 'human_comment', 'human_gate', 'handoff', 'manual', 'notification_response', 'sla_stale', 'no_dispatch_path', 'backfill')`,
+			sql`${t.cause} IN ('trigger_event', 'trigger_cron', 'trigger_reminder', 'mention', 'human_comment', 'human_gate', 'handoff', 'manual', 'notification_response', 'sla_stale', 'no_dispatch_path', 'backfill', 'continue')`,
 		),
 	],
 )

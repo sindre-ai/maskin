@@ -93,12 +93,41 @@ export function withRetryContext(actionPrompt: string, context: RetryContext): s
 	return `${buildRetryContextBlock(context)}\n\n${base}`
 }
 
+const CONTINUE_HEADER =
+	'Before you start: the attempt before this one made progress but did not finish.'
+
 /**
- * A retry of a retry starts from a prompt that already carries the last block. Drop it so the
- * newest failure replaces the old one instead of piling up.
+ * The block for a run that starts because the judge said the last attempt should go on. It carries
+ * the progress note and nothing about a failure, because nothing failed.
+ */
+export function buildContinueContextBlock(note: ProgressNote | null | undefined): string {
+	const lines = [CONTINUE_HEADER]
+	const noteText = noteLines(note)
+	if (noteText.length > 0) {
+		lines.push(...noteText)
+	} else {
+		lines.push('The earlier attempt left no progress note.')
+	}
+	lines.push('Carry on from there. Do not start over, and do not repeat what is done.')
+	return lines.join('\n')
+}
+
+/** The original prompt with the continue block in front of it. Applying it twice does not stack blocks. */
+export function withContinueContext(
+	actionPrompt: string,
+	note: ProgressNote | null | undefined,
+): string {
+	return `${buildContinueContextBlock(note)}\n\n${stripRetryContext(actionPrompt)}`
+}
+
+/**
+ * A retry or a continue of an earlier retry or continue starts from a prompt that already carries
+ * the last block. Drop it so the newest one replaces the old one instead of piling up.
  */
 export function stripRetryContext(actionPrompt: string): string {
-	if (!actionPrompt.startsWith(HEADER)) return actionPrompt
+	if (!actionPrompt.startsWith(HEADER) && !actionPrompt.startsWith(CONTINUE_HEADER)) {
+		return actionPrompt
+	}
 	const end = actionPrompt.indexOf('\n\n')
 	return end === -1 ? '' : actionPrompt.slice(end + 2)
 }

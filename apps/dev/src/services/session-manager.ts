@@ -91,6 +91,7 @@ import { claimLoopActiveDay, trackLoopActiveDay, utcDayString } from '../lib/ana
 import { trackFirstRunStarted } from '../lib/analytics/onboarding-funnel'
 import { trackPlanLimitReached } from '../lib/analytics/plan-limit-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
+import { trackWorkWoken } from '../lib/analytics/work-events'
 import { markApiKeyOutOfCredit } from '../lib/api-key-credit-mark'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import {
@@ -1173,8 +1174,13 @@ export class SessionManager extends EventEmitter {
 		// A retry runs on the failed item only with work_judge at enforce; otherwise it is recorded as
 		// a new item, as every start was before.
 		const workItem =
-			params.workItem?.retryOfWorkItemId && readWorkJudgeMode(wsSettings) !== 'enforce'
-				? { ...params.workItem, retryOfWorkItemId: undefined }
+			(params.workItem?.retryOfWorkItemId || params.workItem?.continueOfWorkItemId) &&
+			readWorkJudgeMode(wsSettings) !== 'enforce'
+				? {
+						...params.workItem,
+						retryOfWorkItemId: undefined,
+						continueOfWorkItemId: undefined,
+					}
 				: params.workItem
 		const workParams = { ...params, workItem }
 		const hasByoCredentials =
@@ -1282,7 +1288,11 @@ export class SessionManager extends EventEmitter {
 					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
 				})
 				.returning()
-			return { session: inserted, deduped: false as const }
+			return {
+				session: inserted,
+				deduped: false as const,
+				wokenWorkItemId: recorded?.woken ? recorded.workItemId : null,
+			}
 		})
 
 		if (created.deduped) {
@@ -1308,6 +1318,16 @@ export class SessionManager extends EventEmitter {
 		}
 
 		void trackFirstRunStarted(this.db, session)
+
+		// A person's reply woke an item that waited on a person: say so once the start is committed.
+		if ('wokenWorkItemId' in created && created.wokenWorkItemId) {
+			void trackWorkWoken({
+				workspaceId,
+				actorId: params.actorId,
+				workItemId: created.wokenWorkItemId,
+				cause: 'human_comment',
+			})
+		}
 
 		await recordEvent(this.db, {
 			workspaceId,
