@@ -42,6 +42,7 @@ const EXACT: Record<string, FeatureArea> = {
 	question_answered: 'chats',
 	foryou_card_action: 'for_you',
 	foryou_card_default_applied: 'for_you',
+	ask_reposted: 'for_you',
 	mark_read_clicked: 'for_you',
 	ask_banner_decide_clicked: 'for_you',
 	object_updated: 'objects',

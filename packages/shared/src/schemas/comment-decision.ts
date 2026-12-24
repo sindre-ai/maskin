@@ -339,6 +339,23 @@ function contentTokens(value: string): string[] {
 		.filter((token) => token.length > 0 && !STOPWORDS.has(token))
 }
 
+/** Two titles this much alike are the same ask. */
+export const REPOST_TITLE_SIMILARITY = 0.8
+
+/**
+ * How alike two card titles are, from 0 to 1: the share of their content words (the same word
+ * measure that compares a card's title with its summary) that both carry, over the longer of the two.
+ */
+export function titleSimilarity(a: string, b: string): number {
+	const left = new Set(contentTokens(a))
+	const right = new Set(contentTokens(b))
+	const longer = Math.max(left.size, right.size)
+	if (longer === 0) return 0
+	let shared = 0
+	for (const token of left) if (right.has(token)) shared++
+	return shared / longer
+}
+
 /**
  * The rules that cannot be expressed as Zod structure. Returns every violation
  * rather than throwing on the first: an agent handed one nit at a time burns a
