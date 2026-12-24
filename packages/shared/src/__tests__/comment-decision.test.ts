@@ -3,6 +3,7 @@ import {
 	type CommentDecision,
 	type CommentDecisionOption,
 	commentDecisionSchema,
+	defaultCardEndsAt,
 	findDefaultOnSilenceOption,
 	findStatusActionViolations,
 	isDecisionExpired,
@@ -429,6 +430,19 @@ describe('expires_at', () => {
 			validateDecisionProse(buildDecision({ expires_at: '2026-11-05T17:00:00Z' }), now),
 		).toEqual([])
 		expect(validateDecisionProse(buildDecision(), now)).toEqual([])
+	})
+
+	it('refuses a date more than 14 days away and accepts exactly 14', () => {
+		const tooFar = validateDecisionProse(buildDecision({ expires_at: '2026-11-16T12:00:01Z' }), now)
+		expect(tooFar.map((v) => v.path)).toEqual(['expires_at'])
+		expect(tooFar[0]?.message).toContain('14 days')
+		expect(
+			validateDecisionProse(buildDecision({ expires_at: '2026-11-16T12:00:00Z' }), now),
+		).toEqual([])
+	})
+
+	it('gives a card with no end date one 48 hours out', () => {
+		expect(defaultCardEndsAt(now)).toBe('2026-11-04T12:00:00.000Z')
 	})
 
 	it('treats a card as expired only once the date has passed', () => {

@@ -13,6 +13,7 @@ import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import {
 	ANSWER_REASONS,
 	createCommentSchema,
+	defaultCardEndsAt,
 	eventQuerySchema,
 	isSkipOrHoldLabel,
 	parseCommentDecision,
@@ -445,7 +446,13 @@ app.openapi(createCommentRoute, (async (c) => {
 		}
 		// Every card carries its kind. A card posted without one is a decision.
 		const posted = decision ?? body.decision
-		decision = { ...posted, kind: kindOf(posted) }
+		// Every card ends. One posted without an end date gets one 48 hours out, so nothing waits
+		// for ever and the lapse scans have a date to act on.
+		decision = {
+			...posted,
+			kind: kindOf(posted),
+			expires_at: posted.expires_at ?? defaultCardEndsAt(),
+		}
 	}
 
 	// Validate any attached file IDs belong to this workspace before we

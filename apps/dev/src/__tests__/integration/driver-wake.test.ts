@@ -3,7 +3,7 @@
 // made itself wakes nobody, the same reason wakes it once an hour, and wakes that arrive together
 // are merged into one session. Off unless the workspace has the driver-wake flag.
 
-import { events, objects, sessions } from '@maskin/db/schema'
+import { events, actors, objects, sessions } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +25,7 @@ const { startSessionMock, captureMock } = vi.hoisted(() => ({
 	startSessionMock: vi.fn(
 		async (_input: {
 			actionPrompt?: string
+			actorId?: string
 			config?: Record<string, unknown>
 			initiatedFromObjectId: string | null
 		}) => ({ sessionId: '', state: 'queued', createdAt: new Date() }),
@@ -720,7 +721,15 @@ describe('DriverWaker', () => {
 	describe('decision cards', () => {
 		// A card the schema accepts: a summary, and 2 to 3 consequences on every option. A card
 		// without them does not parse, so the scan would skip it.
-		const card = (objectId: string, expiresAt: Date, actorId = driverId) =>
+		const card = (
+			objectId: string,
+			expiresAt: Date,
+			actorId = driverId,
+			options: Record<string, unknown>[] = [
+				{ label: 'A', recommended: true, consequences: ['Ships today', 'Costs a day'] },
+				{ label: 'B', consequences: ['Ships Friday', 'Costs nothing'] },
+			],
+		) =>
 			recordEventReturning(db, {
 				workspaceId,
 				actorId,
@@ -732,10 +741,7 @@ describe('DriverWaker', () => {
 					decision: {
 						title: 'Which way should we go?',
 						summary: 'Two ways forward are open.',
-						options: [
-							{ label: 'A', recommended: true, consequences: ['Ships today', 'Costs a day'] },
-							{ label: 'B', consequences: ['Ships Friday', 'Costs nothing'] },
-						],
+						options,
 						expires_at: expiresAt.toISOString(),
 					},
 				},
@@ -800,6 +806,138 @@ describe('DriverWaker', () => {
 			scanner.stop()
 
 			expect(startSessionMock).not.toHaveBeenCalled()
+		})
+
+		const scannerAt = (minutesLater: number) =>
+			new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, {
+				settleMs: 60 * MINUTE,
+				now: () => new Date(Date.now() + minutesLater * MINUTE),
+			})
+
+		it('tells the writer of the card, whoever drives the object, in the words of the lapse', async () => {
+			const bet = await makeObject('bet', 'active', driverId)
+			await card(bet.id, new Date(Date.now() + 10 * MINUTE), otherAgentId)
+			const scanner = scannerAt(20)
+
+			await scanner.scanExpiredDecisions()
+			await scanner.flush(`${otherAgentId}:${bet.id}`)
+			scanner.stop()
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			const input = startSessionMock.mock.calls[0]?.[0]
+			expect(input?.actorId).toBe(otherAgentId)
+			expect(input?.actionPrompt).toContain('no answer came')
+			expect(input?.actionPrompt).toContain('Nothing was sent, spent or moved')
+			expect(input?.actionPrompt).toContain('Do not ask again')
+			expect(input?.actionPrompt).toContain('hand it to the Chief of Staff')
+		})
+
+		it('tells the writer when the object has no driver at all', async () => {
+			const bet = await makeObject('bet', 'active', null)
+			await card(bet.id, new Date(Date.now() + 10 * MINUTE), otherAgentId)
+			const scanner = scannerAt(20)
+
+			await scanner.scanExpiredDecisions()
+			await scanner.flush(`${otherAgentId}:${bet.id}`)
+			scanner.stop()
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			expect(startSessionMock.mock.calls[0]?.[0].actorId).toBe(otherAgentId)
+		})
+
+		it('does not count another agent commenting as an answer', async () => {
+			const bet = await makeObject('bet', 'active')
+			await card(bet.id, new Date(Date.now() + 10 * MINUTE))
+			await recordEventReturning(db, {
+				workspaceId,
+				actorId: otherAgentId,
+				action: 'commented',
+				entityType: 'object',
+				entityId: bet.id,
+				data: { content: 'Looking at it.' },
+			})
+			const scanner = scannerAt(20)
+
+			await scanner.scanExpiredDecisions()
+			await scanner.flush(`${driverId}:${bet.id}`)
+			scanner.stop()
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+		})
+
+		it('lets a lapsed send, spend, delete and status card cause none of those, and wakes each writer once', async () => {
+			const draft = await insertObject(db, workspaceId, ownerId, { type: 'task', status: 'todo' })
+			const doomed = await insertActor(db, { type: 'agent', name: 'Doomed' })
+			await ensureWorkspaceMember(db, workspaceId, doomed.id)
+			const consequences = ['Happens now', 'Cannot be undone']
+			const kinds: Array<{ name: string; options: Record<string, unknown>[]; extra?: object }> = [
+				{
+					name: 'send',
+					options: [
+						{ label: 'Send it', recommended: true, destructive: true, consequences },
+						{ label: 'Hold', consequences: ['Nothing changes', 'Waits'] },
+					],
+				},
+				{
+					name: 'spend',
+					options: [
+						{ label: 'Pay 40 dollars', recommended: true, destructive: true, consequences },
+						{ label: 'Hold', consequences: ['Nothing changes', 'Waits'] },
+					],
+				},
+				{
+					name: 'delete',
+					options: [
+						{
+							label: 'Delete agent',
+							recommended: true,
+							destructive: true,
+							delete_agent: { actor_id: doomed.id },
+							consequences,
+						},
+						{ label: 'Hold', consequences: ['Nothing changes', 'Waits'] },
+					],
+				},
+				{
+					name: 'status',
+					options: [
+						{
+							label: 'Mark done',
+							recommended: true,
+							set_status: { status: 'done' },
+							consequences: ['Task closes', 'Reopen by hand'],
+						},
+						{ label: 'Hold', consequences: ['Nothing changes', 'Waits'] },
+					],
+				},
+			]
+			const targets: Array<{ id: string; status: string }> = []
+			for (const kind of kinds) {
+				const task = await makeObject('task', 'in_progress')
+				targets.push({ id: task.id, status: task.status })
+				await card(task.id, new Date(Date.now() + 10 * MINUTE), driverId, kind.options)
+			}
+			const scanner = scannerAt(20)
+
+			await scanner.scanExpiredDecisions()
+			for (const target of targets) await scanner.flush(`${driverId}:${target.id}`)
+			// A second pass finds every card already claimed.
+			await scanner.scanExpiredDecisions()
+			for (const target of targets) await scanner.flush(`${driverId}:${target.id}`)
+			scanner.stop()
+
+			expect(startSessionMock).toHaveBeenCalledTimes(4)
+			expect(
+				new Set(startSessionMock.mock.calls.map((call) => call[0].initiatedFromObjectId)),
+			).toEqual(new Set(targets.map((target) => target.id)))
+			for (const target of targets) {
+				const [after] = await db.select().from(objects).where(eq(objects.id, target.id))
+				expect(after?.status).toBe(target.status)
+			}
+			const [draftAfter] = await db.select().from(objects).where(eq(objects.id, draft.id))
+			expect(draftAfter?.status).toBe('todo')
+			const [stillThere] = await db.select().from(actors).where(eq(actors.id, doomed.id))
+			expect(stillThere).toBeDefined()
 		})
 
 		it('does not read any events when no workspace has the flag', async () => {

@@ -170,7 +170,8 @@ const REASON_TEXT: Record<DriverWakeReason, string> = {
 		'Every task under this object has closed, or one of them failed or was discarded.',
 	blocker_cleared: 'The last open object that was blocking this one has closed.',
 	decision_answered: 'A decision card you posted was answered.',
-	decision_expired: 'A decision card you posted expired with no answer.',
+	decision_expired:
+		'A decision card you posted ran out and no answer came. Nothing was sent, spent or moved. Do not ask again. Do one safe step you can undo, or park it with a dated check, or hand it to the Chief of Staff with your recommendation.',
 	status_changed: 'Someone else moved this object to a new status.',
 	task_ready:
 		'This task is ready for you: it was moved to todo, or created as todo, by someone else, or it is due within 24 hours. It is yours to start.',
@@ -583,13 +584,12 @@ export class DriverWaker {
 				id: objects.id,
 				type: objects.type,
 				status: objects.status,
-				driver: objects.driver,
 			})
 			.from(objects)
 			.where(eq(objects.id, card.entityId))
 			.limit(1)
-		// Only the driver's own card, on an object still open.
-		if (!obj || obj.driver !== card.actorId || isClosedStatus(obj.type, obj.status)) return
+		// The writer is told, whoever drives the object. An object that is closed needs nothing.
+		if (!obj || isClosedStatus(obj.type, obj.status)) return
 		if (!(await this.agentIds([card.actorId])).has(card.actorId)) return
 
 		const [withdrawn] = await this.db
@@ -598,16 +598,18 @@ export class DriverWaker {
 			.where(eq(forYouWithdrawals.sourceCommentId, card.id))
 			.limit(1)
 		if (withdrawn) return
-		// Anyone but the driver commenting after the card counts as an answer.
+		// A person commenting after the card counts as an answer. Another agent's comment does not:
+		// on a busy object that would hide almost every lapse.
 		const [answer] = await this.db
 			.select({ id: events.id })
 			.from(events)
+			.innerJoin(actors, eq(actors.id, events.actorId))
 			.where(
 				and(
 					eq(events.entityId, card.entityId),
 					eq(events.action, 'commented'),
 					gt(events.id, card.id),
-					sql`${events.actorId} <> ${card.actorId}`,
+					eq(actors.type, 'human'),
 				),
 			)
 			.limit(1)
@@ -622,7 +624,7 @@ export class DriverWaker {
 				sourceCommentId: card.id,
 				workspaceId: card.workspaceId,
 				withdrawnBy: card.actorId,
-				reason: 'Deadline passed with no answer, the driver was woken once',
+				reason: 'Deadline passed with no answer, the writer was woken once',
 			})
 			.onConflictDoNothing()
 			.returning({ id: forYouWithdrawals.sourceCommentId })
