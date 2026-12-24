@@ -2,8 +2,8 @@
 // Builds the iPhone app's string catalogs from the wording files, so nothing is copied by hand.
 //
 //   Apps/Maskin/Localizable.xcstrings  <- packages/shared/i18n/shared.{en,da}.json (text shared with the web)
-//                                         + i18n/app.da.json (Danish for the iPhone's own text, keyed by the
-//                                           English text SwiftUI looks up) + i18n/app.en.json (English for
+//                                         + i18n/app/*.da.json (Danish for the iPhone's own text, keyed by the
+//                                           English text SwiftUI looks up) + i18n/app/*.en.json (English for
 //                                           keys that are not themselves English text, and plural forms)
 //   Apps/Maskin/InfoPlist.xcstrings    <- i18n/infoplist.{en,da}.json (the permission prompts)
 //
@@ -12,7 +12,7 @@
 //
 // A value is a string, or { "one": "...", "other": "..." } for a key with a number in it
 // (a SwiftUI interpolation like "\(count) tasks" is the key "%lld tasks").
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -53,12 +53,31 @@ function build(en, da) {
 
 const sharedEn = read(join(shared, 'shared.en.json'))
 const sharedDa = read(join(shared, 'shared.da.json'))
-const appEn = read(join(apple, 'i18n', 'app.en.json'))
-const appDa = read(join(apple, 'i18n', 'app.da.json'))
+// i18n/app/<area>.{en,da}.json: one pair per area, so parallel work never edits the same file.
+// The same key in two files must carry the same text.
+function readArea(language) {
+	const dir = join(apple, 'i18n', 'app')
+	const merged = {}
+	const files = existsSync(dir)
+		? readdirSync(dir).filter((name) => name.endsWith(`.${language}.json`)).sort()
+		: []
+	for (const name of files) {
+		for (const [key, value] of Object.entries(read(join(dir, name)))) {
+			if (key in merged && JSON.stringify(merged[key]) !== JSON.stringify(value)) {
+				console.error(`${name}: "${key}" is already set to different ${language} text`)
+				process.exit(1)
+			}
+			merged[key] = value
+		}
+	}
+	return merged
+}
+const appEn = readArea('en')
+const appDa = readArea('da')
 
 const clash = Object.keys(appDa).filter((key) => key in sharedDa)
 if (clash.length) {
-	console.error(`i18n/app.da.json repeats shared wording (use the shared file): ${clash.join(', ')}`)
+	console.error(`i18n/app/*.da.json repeats shared wording (use the shared file): ${clash.join(', ')}`)
 	process.exit(1)
 }
 for (const key of Object.keys(sharedEn)) {

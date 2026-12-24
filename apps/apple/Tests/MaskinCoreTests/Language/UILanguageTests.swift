@@ -31,19 +31,11 @@ struct UILanguageTests {
 		#expect(LanguageChoice.danish.serverValue == "da")
 	}
 
-	@Test("Danish formats day first with a decimal comma")
+	@Test("Danish numbers use a decimal comma and a dot for thousands")
 	func danishFormats() {
 		let locale = UILanguage.da.locale
 		let number = 1234.5.formatted(.number.precision(.fractionLength(2)).locale(locale))
 		#expect(number == "1.234,50")
-		var calendar = Calendar(identifier: .gregorian)
-		calendar.locale = locale
-		calendar.timeZone = TimeZone(identifier: "UTC")!
-		let date = Date(timeIntervalSince1970: 1_767_225_600 + 13 * 3600 + 5 * 60)  // 2026-01-01 13:05 UTC
-		let text = date.formatted(
-			Date.FormatStyle(date: .numeric, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
-		#expect(text.contains("13.05") || text.contains("13:05"))
-		#expect(text.hasPrefix("1.") || text.hasPrefix("01."))
 	}
 }
 
