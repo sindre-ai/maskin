@@ -333,6 +333,14 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 			// session — otherwise every mounted `useSession` refetches on every event for
 			// every other session in the workspace.
 			const urgent = isUrgentSessionAction(event.action)
+			// The structured timeline rows read sessions through one request per object page;
+			// a session starting or ending refreshes the mounted ones once per window.
+			scheduleTrailingRefetch(
+				queryClient,
+				`session-activity:${workspaceId}`,
+				{ queryKey: ['objects', 'session-activity'] },
+				GRAPH_REFETCH_MS,
+			)
 			invalidate(queryClient, {
 				queryKey: ['sessions'],
 				predicate: (query) => {

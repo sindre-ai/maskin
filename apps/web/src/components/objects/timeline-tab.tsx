@@ -2,6 +2,7 @@ import { ActivityComment } from '@/components/activity/activity-comment'
 import { computeUnreadEventIds } from '@/components/activity/object-activity'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EmptyState } from '@/components/shared/empty-state'
+import { LastOutputBox } from '@/components/shared/last-output-box'
 import { ObjectReference } from '@/components/shared/object-reference'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { COMPACT_CAPTURE_DELAY_MS, reportRouteError } from '@/components/shared/route-error'
@@ -16,6 +17,8 @@ import { type LifecyclePhase, phaseForStatus } from '@/components/timeline/phase
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useActors } from '@/hooks/use-actors'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
+import { useObjectSessionActivity } from '@/hooks/use-object-session-activity'
 import { useObjectGraph } from '@/hooks/use-objects'
 import { useOriginDeepLinkScroll } from '@/hooks/use-origin-deep-link-scroll'
 import { useSession } from '@/hooks/use-sessions'
@@ -26,11 +29,24 @@ import type { ActorListItem, EventResponse, GraphFileSummary, ObjectResponse } f
 import { cn } from '@/lib/cn'
 import { hasDecision } from '@/lib/comment-decision'
 import { relationshipTypeLabel } from '@/lib/constants'
+import {
+	SESSION_ROW_SENTENCE,
+	type SessionTimelineRow,
+	sessionActivityToRows,
+	sessionEventToRow,
+} from '@/lib/session-timeline-rows'
 import { useWorkspace } from '@/lib/workspace-context'
 import { OBJECT_DIFF_FIELDS, findChange, getChangesFromEventData } from '@maskin/shared'
 import { formatEventDescription } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
-import { ArrowDown, ChevronDown, File as FileIcon } from 'lucide-react'
+import {
+	AlertCircle,
+	ArrowDown,
+	CheckCircle2,
+	ChevronDown,
+	File as FileIcon,
+	Play,
+} from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -67,6 +83,7 @@ function formatTabCount(value: number): string {
  * stream, not the Activity/Timeline split this surface used to carry.
  */
 type TimelineEntry =
+	| SessionTimelineRow
 	| {
 			kind: 'comment'
 			key: string
@@ -353,6 +370,13 @@ export function TimelineTab({
 	const relationships = graph?.relationships
 	const connectedObjects = graph?.connected_objects
 
+	// The one read of the work-state flag for the timeline. Off: the rows below are built exactly
+	// as before and the session-activity request is never made.
+	const structuredRows = useFeatureFlag('work-state-roll-up')
+	const { data: sessionActivity } = useObjectSessionActivity(workspaceId, object.id, {
+		enabled: structuredRows,
+	})
+
 	const { data: actors } = useActors(workspaceId)
 	const actorsById = useMemo(() => {
 		const map = new Map<string, ActorListItem>()
@@ -398,6 +422,13 @@ export function TimelineTab({
 		const rows: TimelineEntry[] = []
 
 		for (const event of events ?? []) {
+			if (structuredRows && event.entityType === 'session') {
+				// A session event with no object of its own (a flow page folds these in): the
+				// agent and a Session chip. Starts and other session events are not rows.
+				const sessionRow = sessionEventToRow(event)
+				if (sessionRow) rows.push(sessionRow)
+				continue
+			}
 			if (event.action === 'commented') {
 				// Replies render inside their parent's row, never as their own entry.
 				if (event.data?.parentEventId) continue
@@ -476,11 +507,23 @@ export function TimelineTab({
 			})
 		}
 
+		if (structuredRows) rows.push(...sessionActivityToRows(sessionActivity?.sessions ?? []))
+
 		// Newest first — mirrors both /api/objects/:id/graph's event order and
 		// the prototype's descending spine.
 		rows.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? ''))
 		return rows
-	}, [events, relationships, actorsById, objectsById, filesById, object.id, workspaceId])
+	}, [
+		events,
+		relationships,
+		actorsById,
+		objectsById,
+		filesById,
+		object.id,
+		workspaceId,
+		structuredRows,
+		sessionActivity,
+	])
 
 	const counts = useMemo(() => {
 		let comments = 0
@@ -689,6 +732,8 @@ export function TimelineTab({
 								/>
 							)
 						})()
+					) : entry.kind === 'session' ? (
+						<SessionRow entry={entry} actorsById={actorsById} workspaceId={workspaceId} />
 					) : (
 						<EventRow entry={entry} actorsById={actorsById} workspaceId={workspaceId} />
 					)}
@@ -913,6 +958,103 @@ function EarlierDivider() {
 				EARLIER
 			</span>
 			<span className="h-px w-3 bg-muted" />
+		</div>
+	)
+}
+
+/**
+ * A structured session row (work-state-roll-up flag): icon on the rail, time, the agent, what it
+ * did, a Session chip that opens the session, and for a finished session the comment it left
+ * ("Result posted"). The newest session also carries the Last output box. A session with no
+ * linked object shows the agent and the chip with no object link; nothing here reads "unknown".
+ */
+function SessionRow({
+	entry,
+	actorsById,
+	workspaceId,
+}: {
+	entry: SessionTimelineRow
+	actorsById: Map<string, ActorListItem>
+	workspaceId: string
+}) {
+	const agent = entry.agentId ? actorsById.get(entry.agentId) : undefined
+	const failed = entry.phase === 'ended-without-result'
+	const Icon = failed ? AlertCircle : entry.phase === 'finished' ? CheckCircle2 : Play
+	return (
+		<div className="relative py-[3px] pl-9" data-testid="session-row" data-phase={entry.phase}>
+			<span
+				aria-hidden="true"
+				className={cn(
+					'absolute left-[6px] top-[5px] flex size-4 items-center justify-center rounded-full bg-background',
+					failed ? 'text-destructive' : 'text-muted-foreground',
+				)}
+			>
+				<Icon size={12} />
+			</span>
+			<div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[12.5px] leading-[1.45]">
+				{entry.time && (
+					<RelativeTime
+						date={entry.time}
+						compact
+						className="w-[46px] shrink-0 text-[10px] uppercase tabular-nums text-muted-foreground"
+					/>
+				)}
+				{failed ? (
+					<span className="min-w-0 text-muted-foreground">
+						<span className="font-bold text-foreground">{agent?.name ?? 'Agent'}</span>
+						{"'s "}
+						{SESSION_ROW_SENTENCE[entry.phase]}
+					</span>
+				) : (
+					<>
+						<span className="font-bold text-foreground">{agent?.name ?? 'Agent'}</span>
+						<span className="min-w-0 text-muted-foreground">
+							{SESSION_ROW_SENTENCE[entry.phase]}
+						</span>
+					</>
+				)}
+				{entry.object && (
+					<span className="flex min-w-0 items-baseline gap-1.5">
+						<span className="shrink-0 text-xs text-muted-foreground">on</span>
+						<Link
+							to="/$workspaceId/objects/$objectId"
+							params={{ workspaceId, objectId: entry.object.id }}
+							className="min-w-0 truncate text-xs text-foreground hover:underline"
+						>
+							{entry.object.title || 'Open item'}
+						</Link>
+					</span>
+				)}
+				<Link
+					to="/$workspaceId/sessions/$sessionId"
+					params={{ workspaceId, sessionId: entry.sessionId }}
+					className="inline-flex min-w-0 items-center gap-1.5 rounded-[7px] border border-border bg-background px-2 py-[2px] text-[11.5px] font-semibold text-secondary-foreground transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{agent && <ActorAvatar name={agent.name} type={agent.type} size="sm" />}
+					<span className="truncate">Session</span>
+				</Link>
+			</div>
+			{entry.failureReason && (
+				<p className="mt-1 sm:pl-[56px] text-xs text-muted-foreground">{entry.failureReason}</p>
+			)}
+			{entry.result && (
+				<div className="mt-1 sm:ml-[56px] min-w-0 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
+					<span className="font-semibold text-foreground">Result posted on this item</span>
+					<span className="mx-1.5" aria-hidden="true">
+						·
+					</span>
+					<span className="break-words">{entry.result.text}</span>
+				</div>
+			)}
+			{entry.carriesLastOutput && (
+				<LastOutputBox
+					sessionId={entry.sessionId}
+					workspaceId={workspaceId}
+					logsKept={entry.logsKept}
+					live={entry.phase === 'started'}
+					className="mt-1 sm:ml-[56px]"
+				/>
+			)}
 		</div>
 	)
 }
