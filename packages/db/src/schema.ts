@@ -445,6 +445,12 @@ export const events = pgTable(
 				sql`(${t.data} -> 'metadata' ->> 'dedupe_key')`,
 			)
 			.where(sql`${t.entityType} = 'notification' AND ${t.action} = 'created'`),
+		// Comment edits and answer reasons are new rows that point at the comment (history is
+		// append-only). Folding them back in looks them up by object. Built CONCURRENTLY in
+		// migration 0208.
+		index('events_comment_amendments_idx')
+			.on(t.entityId, t.id)
+			.where(sql`${t.action} IN ('comment_edited', 'comment_answer_reason')`),
 	],
 )
 
