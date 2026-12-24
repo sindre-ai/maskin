@@ -37,7 +37,10 @@ import {
 	DEFAULT_MODEL_TIER,
 	FUNDED_DEFAULT_MODEL,
 	deviceModel,
+	effortFor,
 	getCatalogModel,
+	profileForModelId,
+	thinkingOffFor,
 	tierModel,
 	withContextWindow,
 } from './model-catalog'
@@ -180,8 +183,9 @@ export interface FallbackConfig {
 	model?: string
 	smallModel?: string
 	/**
-	 * Lower-case substrings of model ids that cannot read images. Unset means
-	 * DEFAULT_TEXT_ONLY_MODEL_PATTERNS; an empty list turns image stripping off.
+	 * Lower-case substrings of model ids that cannot read images. Unset means the
+	 * model's catalog profile decides (textOnly); an empty list turns image
+	 * stripping off.
 	 */
 	textOnlyModels?: string[]
 	/**
@@ -239,14 +243,13 @@ export interface AgentLlmConfig {
 	model?: string | null
 }
 
-/**
- * Model ids containing any of these (case-insensitive) get image blocks swapped
- * for a text note by the strip-images proxy in the agent container. Hardcoded
- * list, no capability table: a new text-only model is a code change.
- * MASKIN_TEXT_ONLY_MODELS (comma separated) overrides it when set; empty or
- * "none" is the kill switch that turns stripping off.
+/*
+ * Which models get image blocks swapped for a text note by the strip-images
+ * proxy in the agent container is decided by the model's catalog profile
+ * (textOnly in model-catalog.ts): a new text-only model is a catalog change.
+ * MASKIN_TEXT_ONLY_MODELS (comma separated substrings of model ids) overrides the
+ * profile when set; empty or "none" is the kill switch that turns stripping off.
  */
-export const DEFAULT_TEXT_ONLY_MODEL_PATTERNS = ['deepseek']
 
 /**
  * OpenRouter providers (slugs, as OpenRouter spells them in provider.only) that
@@ -287,9 +290,9 @@ function readOnlyProviders(env: NodeJS.ProcessEnv): string[] {
 		.filter(Boolean)
 }
 
-function readTextOnlyModels(env: NodeJS.ProcessEnv): string[] {
+function readTextOnlyModels(env: NodeJS.ProcessEnv): string[] | undefined {
 	const raw = env.MASKIN_TEXT_ONLY_MODELS
-	if (raw === undefined) return DEFAULT_TEXT_ONLY_MODEL_PATTERNS
+	if (raw === undefined) return undefined
 	if (raw.trim().toLowerCase() === 'none') return []
 	return raw
 		.split(',')
@@ -972,7 +975,7 @@ async function resolveDeviceRoute(params: {
 	// reporting 70k tokens is compacted, one reporting 30k is not). CLAUDE_CODE_AUTO_COMPACT_WINDOW
 	// is not used: that version treats anything under 100k as 100k.
 	if (entry.contextWindow) env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(entry.contextWindow)
-	if (entry.thinkingOff) env.MAX_THINKING_TOKENS = '0'
+	if (thinkingOffFor(entry)) env.MAX_THINKING_TOKENS = '0'
 	return {
 		route: LLM_ROUTE_CUSTOM,
 		envVars: env,
@@ -1128,12 +1131,16 @@ function buildMaskinPlanEnv(
 	}
 	// Effort and thinking are tuned per model (see the DeepSeek entry in
 	// model-catalog.ts): an entry that sets neither leaves the CLI default.
-	if (entry.effort) env.MASKIN_CLAUDE_EFFORT = entry.effort
-	if (entry.thinkingOff) env.MAX_THINKING_TOKENS = '0'
+	const effort = effortFor(entry)
+	if (effort) env.MASKIN_CLAUDE_EFFORT = effort
+	if (thinkingOffFor(entry)) env.MAX_THINKING_TOKENS = '0'
 	// Decided on the main model only: the small-fast model can differ, and the
-	// proxy strips for the whole session either way.
-	const textOnly = fallback.textOnlyModels ?? DEFAULT_TEXT_ONLY_MODEL_PATTERNS
-	if (textOnly.some((pattern) => model.toLowerCase().includes(pattern))) {
+	// proxy strips for the whole session either way. MASKIN_TEXT_ONLY_MODELS wins
+	// when set; otherwise the model's profile says.
+	const stripImages = fallback.textOnlyModels
+		? fallback.textOnlyModels.some((pattern) => model.toLowerCase().includes(pattern))
+		: profileForModelId(model)?.textOnly === true
+	if (stripImages) {
 		env.MASKIN_STRIP_IMAGES = '1'
 	}
 	// The Claude CLI builds its own request body, so the agent-container proxy
@@ -1141,13 +1148,14 @@ function buildMaskinPlanEnv(
 	// routing (allow and block lists) goes here: zdr stays chat-only, as it was
 	// before. The allow list is the hosts measured for the default model; a model
 	// whose entry does not opt in is not pinned to them, or OpenRouter would
-	// answer "no endpoints found".
-	const { only, ignore } =
-		buildProviderPrefs({
-			...fallback,
-			zdr: false,
-			onlyProviders: entry.providerAllowList ? fallback.onlyProviders : [],
-		}) ?? {}
+	// answer "no endpoints found". An entry with its own host list (providerOnly)
+	// is pinned to that list alone, whatever MASKIN_FALLBACK_PROVIDER_ONLY says.
+	const onlyProviders = entry.providerOnly
+		? [...entry.providerOnly]
+		: entry.providerAllowList
+			? fallback.onlyProviders
+			: []
+	const { only, ignore } = buildProviderPrefs({ ...fallback, zdr: false, onlyProviders }) ?? {}
 	if (only || ignore) {
 		env.MASKIN_PROVIDER_PREFS = JSON.stringify({ ...(only && { only }), ...(ignore && { ignore }) })
 	}
@@ -1157,6 +1165,11 @@ function buildMaskinPlanEnv(
 	}
 	// And sends MCP tools by name, with a load_tool tool, instead of every definition.
 	if (fallback.toolLoader) env.MASKIN_TOOL_LOADER = '1'
+	// And repairs bad tool arguments in the reply, for a model whose profile asks for it.
+	if (entry.profile?.repair.enabled) {
+		env.MASKIN_TOOL_REPAIR = '1'
+		env.MASKIN_TOOL_REPAIR_RETRIES = String(entry.profile.repair.maxRetriesPerCall)
+	}
 	return { env, resolved }
 }
 
@@ -1378,7 +1391,8 @@ export async function resolveLlmRoute(params: {
 				const resolved = resolveSubscriptionModel(agent.model, pinned, requested)
 				envVars.ANTHROPIC_MODEL = resolved.model
 				envVars.ANTHROPIC_SMALL_FAST_MODEL = resolved.entry.smallFastModel
-				if (resolved.entry.effort) envVars.MASKIN_CLAUDE_EFFORT = resolved.entry.effort
+				const effort = effortFor(resolved.entry)
+				if (effort) envVars.MASKIN_CLAUDE_EFFORT = effort
 				return {
 					route: LLM_ROUTE_OAUTH,
 					envVars,

@@ -19,6 +19,11 @@
 // it also sends MCP tools by name only, with a load_tool tool to bring in the
 // ones the agent needs (tool-loader.js).
 //
+// With MASKIN_TOOL_REPAIR=1 (set by llm-routing.ts for a model whose catalog profile
+// turns repair on) it also repairs bad tool arguments in the model's reply before
+// the agent runs the call, and swaps the agent's error for a reverted call with one
+// that names the bad field (tool-arg-repair.js). Every repair is logged with the
+// arguments before and after, and appended to MASKIN_REPAIR_LOG_FILE when set.
 // With MASKIN_DEVICE_ROUTE=1 (a session that named a model on a person's laptop) it also guards
 // the laptop: it ends the session when the machine is gone, stops a call repeated five times in a
 // row, and counts fake tool calls (device-guard.js).
@@ -28,6 +33,14 @@
 const http = require('node:http')
 const https = require('node:https')
 const { applyToolLoader } = require('./tool-loader.js')
+const fs = require('node:fs')
+const {
+	DEFAULT_MAX_RETRIES,
+	applyRevertErrors,
+	createRepairState,
+	createRepairStream,
+	schemasFromRequest,
+} = require('./tool-arg-repair.js')
 const { createDeviceGuard, readDeviceConfig } = require('./device-guard.js')
 
 const LISTEN_HOST = '127.0.0.1'
@@ -84,15 +97,20 @@ function readProviderPrefs(raw) {
 // Body to send upstream: rewritten JSON when it holds images, provider
 // preferences are configured or the tool loader trims the tool list, else the
 // original bytes untouched.
-function rewriteBody(req, bytes, providerPrefs = null, toolLoader = false) {
+function rewriteBody(req, bytes, providerPrefs = null, toolLoader = false, repair = null) {
 	const pathname = (req.url || '').split('?')[0]
 	if (req.method !== 'POST' || !MESSAGES_PATH.test(pathname)) return bytes
 	if (req.headers['content-encoding'] || bytes.length > MAX_PARSE_BYTES) return bytes
 	try {
 		let { payload, count } = stripImages(JSON.parse(bytes.toString('utf8')))
 		const withLoader = toolLoader ? applyToolLoader(payload) : payload
-		if (count === 0 && !providerPrefs && withLoader === payload) return bytes
-		payload = withLoader
+		const fixed = repair
+			? applyRevertErrors(withLoader, repair.state)
+			: { payload: withLoader, count: 0 }
+		if (fixed.count > 0)
+			console.log(`strip-images-proxy: rewrote ${fixed.count} tool error(s) for reverted calls`)
+		if (count === 0 && !providerPrefs && fixed.payload === payload) return bytes
+		payload = fixed.payload
 		if (providerPrefs) payload = { ...payload, provider: { ...payload.provider, ...providerPrefs } }
 		if (count > 0) console.log(`strip-images-proxy: stripped ${count} image(s)`)
 		return Buffer.from(JSON.stringify(payload))
@@ -230,18 +248,65 @@ function logUpstreamError(req, bytes, upstreamRes) {
 
 // Send an upstream reply on to the client. `head` is any part of the body
 // already read (the time-to-first-token guard holds the start of a stream back).
-function relay(req, res, bytes, upstreamRes, head) {
+function relay(req, res, bytes, upstreamRes, head, repair = null) {
 	res.writeHead(upstreamRes.statusCode, upstreamRes.headers)
-	if (head?.length) res.write(head)
 	upstreamRes.on('error', () => res.destroy())
+	if (repair && isRepairableReply(req, upstreamRes)) {
+		// Streams the reply through the repair step: it holds a reply only from its first tool call.
+		const stream = createRepairStream({
+			schemas: schemasFromRequest(bytes),
+			state: repair.state,
+			maxRetries: repair.maxRetries,
+			onRecord: repair.onRecord,
+		})
+		stream.on('error', () => res.destroy())
+		if (head?.length) stream.write(head)
+		upstreamRes.pipe(stream).pipe(res)
+		return
+	}
+	if (head?.length) res.write(head)
 	upstreamRes.pipe(res)
 	if (upstreamRes.statusCode >= 400) logUpstreamError(req, bytes, upstreamRes)
 }
 
-function forward(req, res, bytes, target) {
+// A 200 event stream answering /v1/messages, not compressed.
+function isRepairableReply(req, upstreamRes) {
+	const pathname = (req.url || '').split('?')[0]
+	return (
+		req.method === 'POST' &&
+		/\/v1\/messages$/.test(pathname) &&
+		upstreamRes.statusCode === 200 &&
+		String(upstreamRes.headers['content-type']).includes('text/event-stream') &&
+		!upstreamRes.headers['content-encoding']
+	)
+}
+
+// Repair config from the environment, or null when MASKIN_TOOL_REPAIR is not 1.
+function readRepairConfig(env = process.env) {
+	if (env.MASKIN_TOOL_REPAIR !== '1') return null
+	const retries = Number(env.MASKIN_TOOL_REPAIR_RETRIES)
+	const logFile = env.MASKIN_REPAIR_LOG_FILE || ''
+	return {
+		state: createRepairState(),
+		maxRetries: Number.isInteger(retries) && retries >= 0 ? retries : DEFAULT_MAX_RETRIES,
+		onRecord: (record) => {
+			const line = JSON.stringify({ at: new Date().toISOString(), ...record })
+			console.log(`strip-images-proxy: tool_repair ${line}`)
+			if (logFile) {
+				try {
+					fs.appendFileSync(logFile, `${line}\n`)
+				} catch (err) {
+					console.error(`strip-images-proxy: could not write ${logFile}: ${err.message}`)
+				}
+			}
+		},
+	}
+}
+
+function forward(req, res, bytes, target, repair = null) {
 	const lib = target.protocol === 'https:' ? https : http
 	const upstream = lib.request(upstreamOptions(req, bytes, target), (upstreamRes) => {
-		relay(req, res, bytes, upstreamRes)
+		relay(req, res, bytes, upstreamRes, undefined, repair)
 	})
 	upstream.on('error', (err) => {
 		console.error(`strip-images-proxy: upstream error: ${err.message}`)
@@ -263,7 +328,7 @@ const ERROR_EVENT = /event: error/
 // is timed; the last is a plain forward(), so a request that is slow on every
 // provider (a huge prompt after compaction) is served as it was before the guard
 // instead of failing the same way each time.
-function forwardGuarded(req, res, bodyFor, plan, target, timeoutMs) {
+function forwardGuarded(req, res, bodyFor, plan, target, timeoutMs, repair = null) {
 	const lib = target.protocol === 'https:' ? https : http
 	let current = null
 	let finished = false
@@ -282,7 +347,7 @@ function forwardGuarded(req, res, bodyFor, plan, target, timeoutMs) {
 		const bytes = bodyFor(prefs)
 		if (index === plan.length - 1) {
 			console.error('strip-images-proxy: last attempt, no first-token timeout')
-			return forward(req, res, bytes, target)
+			return forward(req, res, bytes, target, repair)
 		}
 		const label = prefs?.only ? ` (provider only=${prefs.only.join(',')})` : ''
 		let settled = false
@@ -316,7 +381,7 @@ function forwardGuarded(req, res, bodyFor, plan, target, timeoutMs) {
 			settled = true
 			clearTimeout(timer)
 			if (onData) upstreamRes.removeListener('data', onData)
-			relay(req, res, bytes, upstreamRes, head)
+			relay(req, res, bytes, upstreamRes, head, repair)
 		}
 
 		function retry(reason) {
@@ -357,6 +422,7 @@ function createProxyServer(
 	ttft = readTtftConfig(),
 	toolLoader = process.env.MASKIN_TOOL_LOADER === '1',
 	deviceConfig = readDeviceConfig(),
+	repair = readRepairConfig(),
 ) {
 	const target = new URL(upstreamBaseUrl)
 	const device = deviceConfig ? createDeviceGuard(deviceConfig) : null
@@ -389,14 +455,21 @@ function createProxyServer(
 					forwardGuarded(
 						req,
 						res,
-						(prefs) => rewriteBody(req, bytes, prefs, toolLoader),
+						(prefs) => rewriteBody(req, bytes, prefs, toolLoader, repair),
 						plan,
 						target,
 						ttft.timeoutMs,
+						repair,
 					)
 					return
 				}
-				forward(req, res, rewriteBody(req, bytes, providerPrefs, toolLoader), target)
+				forward(
+					req,
+					res,
+					rewriteBody(req, bytes, providerPrefs, toolLoader, repair),
+					target,
+					repair,
+				)
 			} catch (err) {
 				console.error(`strip-images-proxy: request failed: ${err.message}`)
 				if (res.headersSent) res.destroy()
@@ -429,5 +502,6 @@ module.exports = {
 	stripImages,
 	createProxyServer,
 	readTtftConfig,
+	readRepairConfig,
 	buildAttemptPlan,
 }

@@ -4,11 +4,11 @@ import { eq } from 'drizzle-orm'
 import { customEndpointServesAllSessions } from './device-route'
 import { isEnterprise } from './enterprise'
 import { hasConfiguredOAuthSlot } from './llm-routing'
-import { getCatalogModel, listRoutableModels } from './model-catalog'
+import { getCatalogModel, listPickerModels } from './model-catalog'
 import type { WorkspaceSettings } from './types'
 
 function modelList(enterprise: boolean): string {
-	return listRoutableModels(enterprise)
+	return listPickerModels(enterprise)
 		.map((m) => m.id)
 		.join(', ')
 }
@@ -46,7 +46,7 @@ export function modelRefusal(params: {
 }
 
 /**
- * The models a trigger in this workspace can be set to: the same list the refusal message prints.
+ * The models a trigger in this workspace can be set to: the same list the refusal message prints. Hidden candidates are left out but stay valid by id.
  * Empty when the workspace is unknown. Own-key enterprise routes take any model as typed, but the
  * picker only offers what Maskin knows how to run.
  */
@@ -64,7 +64,7 @@ export async function listRunnableModelsForWorkspace(
 		.where(eq(workspaces.id, workspaceId))
 		.limit(1)
 	if (!ws) return []
-	return listRoutableModels(isEnterprise(ws)).map((m) => ({ id: m.id, displayName: m.displayName }))
+	return listPickerModels(isEnterprise(ws)).map((m) => ({ id: m.id, displayName: m.displayName }))
 }
 
 /**

@@ -1911,6 +1911,54 @@ describe('resolveLlmRoute model choice', () => {
 			})
 		})
 
+		it('changes nothing for DeepSeek: images stripped, no repair, same effort and thinking', async () => {
+			const env = (await resolveLlmRoute(fundedParams({})))?.envVars
+			expect(env?.MASKIN_STRIP_IMAGES).toBe('1')
+			expect(env?.MASKIN_CLAUDE_EFFORT).toBe('low')
+			expect(env?.MAX_THINKING_TOKENS).toBe('0')
+			expect(env).not.toHaveProperty('MASKIN_TOOL_REPAIR')
+			expect(env).not.toHaveProperty('MASKIN_TOOL_REPAIR_RETRIES')
+		})
+
+		it('runs a hosted Qwen from its profile: sees images, thinking off, repair on', async () => {
+			const result = await resolveLlmRoute(fundedParams({ model: 'qwen/qwen3.6-35b-a3b' }))
+			expect(result).toMatchObject({ modelName: 'qwen/qwen3.6-35b-a3b', modelSource: 'agent' })
+			const env = result?.envVars
+			expect(env?.ANTHROPIC_MODEL).toBe('qwen/qwen3.6-35b-a3b')
+			expect(env?.ANTHROPIC_SMALL_FAST_MODEL).toBe('qwen/qwen3.6-35b-a3b')
+			expect(env?.MAX_THINKING_TOKENS).toBe('0')
+			expect(env?.MASKIN_TOOL_REPAIR).toBe('1')
+			expect(env?.MASKIN_TOOL_REPAIR_RETRIES).toBe('3')
+			expect(env).not.toHaveProperty('MASKIN_STRIP_IMAGES')
+			expect(env).not.toHaveProperty('MASKIN_CLAUDE_EFFORT')
+			// Not pinned to the hosts measured for DeepSeek, or OpenRouter would answer "no endpoints found".
+			expect(JSON.parse(env?.MASKIN_PROVIDER_PREFS ?? '{}')).not.toEqual({ only: ['digitalocean'] })
+		})
+
+		it.each([
+			['qwen/qwen3.6-35b-a3b', ['deepinfra/fp8']],
+			['qwen/qwen4-35b-a3b', ['primeintellect/fp8']],
+		])(
+			'sends %s to its own host only, not the DeepSeek list or any other',
+			async (model, hosts) => {
+				// Neither the default list nor an operator override may widen or replace the pin.
+				for (const operatorList of [undefined, 'digitalocean,gmicloud', 'none']) {
+					if (operatorList === undefined) {
+						Reflect.deleteProperty(process.env, 'MASKIN_FALLBACK_PROVIDER_ONLY')
+					} else {
+						process.env.MASKIN_FALLBACK_PROVIDER_ONLY = operatorList
+					}
+					const result = await resolveLlmRoute(fundedParams({ model }))
+					expect(JSON.parse(result?.envVars.MASKIN_PROVIDER_PREFS ?? '{}')).toEqual({ only: hosts })
+				}
+			},
+		)
+
+		it('marks the 1M-token Qwen4 for the CLI', async () => {
+			const result = await resolveLlmRoute(fundedParams({ model: 'qwen/qwen4-35b-a3b' }))
+			expect(result?.envVars.ANTHROPIC_MODEL).toBe('qwen/qwen4-35b-a3b[1m]')
+		})
+
 		it('says tier, not agent, when the agent names a model this route cannot run', async () => {
 			// A Claude subscription model is not served by Maskin's OpenRouter account.
 			const result = await resolveLlmRoute(fundedParams({ model: 'claude-sonnet-5-5' }))
