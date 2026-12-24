@@ -2554,6 +2554,17 @@ export interface ObjectResponse {
 	// surfaces (e.g. board) that don't hydrate it — clients read both as "no
 	// ring".
 	active_session_state?: string | null
+	// Newest session started for this object. Detail endpoint only (the graph's connected objects
+	// omit it); null when there is none or the caller may not read it.
+	last_session?: {
+		id: string
+		status: string
+		agent_id: string
+		started_at: string | null
+		failure_reason: string | null
+		chat_id: string | null
+		created_by_actor_id: string
+	} | null
 	createdBy: string
 	createdAt: string | null
 	updatedAt: string | null

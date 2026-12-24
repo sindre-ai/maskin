@@ -270,6 +270,7 @@ export function ObjectDetailPills({
 	creditsState,
 	onStatusChange,
 	onDriverChange,
+	workStateChip,
 }: {
 	object: ObjectResponse
 	statuses: string[]
@@ -278,6 +279,8 @@ export function ObjectDetailPills({
 	creditsState?: 'empty' | 'ok' | 'unknown'
 	onStatusChange: (status: string) => void
 	onDriverChange: (driver: string | null) => void
+	/** The work state chip of the shared object page, drawn after the session chip. */
+	workStateChip?: ReactNode
 }) {
 	return (
 		<>
@@ -294,6 +297,7 @@ export function ObjectDetailPills({
 			)}
 			{creditsState === 'empty' && <PausedNoCreditsChip workspaceId={workspaceId} />}
 			<SessionStateChip object={object} workspaceId={workspaceId} />
+			{workStateChip}
 			<OwnerSelect
 				members={members}
 				currentOwnerId={object.driver ?? null}
@@ -315,7 +319,10 @@ export function ObjectDetailIdentity({
 	onTitleChange,
 	showPills = true,
 	metaEnd,
+	workStateChip,
 }: {
+	/** The work state chip of the shared object page (after the Status pill and session chip). */
+	workStateChip?: ReactNode
 	/** Turns the status and owner pills off on the meta line, for a host that draws them itself. */
 	showPills?: boolean
 	/** Sits after the pills on the meta line (the page puts the quiet Origin text here). It drops
@@ -375,6 +382,7 @@ export function ObjectDetailIdentity({
 							creditsState={creditsState}
 							onStatusChange={onStatusChange}
 							onDriverChange={onDriverChange}
+							workStateChip={workStateChip}
 						/>
 					)}
 				</div>
