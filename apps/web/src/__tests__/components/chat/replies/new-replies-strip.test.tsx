@@ -1,5 +1,5 @@
 import type { MessageResponse, ReplyThreadListItem } from '@/lib/api'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../../setup'
@@ -86,10 +86,23 @@ describe('NewRepliesStrip', () => {
 		expect(screen.queryByTestId('new-replies-strip')).not.toBeInTheDocument()
 	})
 
-	it('shows a placeholder while the threads load', () => {
-		vi.mocked(api.conversations.replyThreads).mockReturnValue(new Promise(() => {}))
-		renderStrip()
-		expect(screen.getByTestId('new-replies-strip-loading')).toBeInTheDocument()
+	it('shows nothing at first, then a placeholder once loading takes a while', () => {
+		vi.useFakeTimers()
+		try {
+			vi.mocked(api.conversations.replyThreads).mockReturnValue(new Promise(() => {}))
+			renderStrip()
+			expect(screen.queryByTestId('new-replies-strip-loading')).not.toBeInTheDocument()
+			act(() => {
+				vi.advanceTimersByTime(299)
+			})
+			expect(screen.queryByTestId('new-replies-strip-loading')).not.toBeInTheDocument()
+			act(() => {
+				vi.advanceTimersByTime(1)
+			})
+			expect(screen.getByTestId('new-replies-strip-loading')).toBeInTheDocument()
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 
 	it('says it could not load, with Retry', async () => {

@@ -5,11 +5,14 @@ import { trackEvent } from '@/lib/analytics'
 import { cn } from '@/lib/cn'
 import { nextUnreadThread, unreadThreadsOldestFirst } from '@/lib/message-threads'
 import { Check, ChevronDown, MessageSquare } from 'lucide-react'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /** How long the ring on a chip stays before it fades (the fade itself is the chip's own 1s). */
 const RING_HOLD_MS = 800
 const RING_CLASSES = ['ring-[3px]', 'ring-brand']
+
+/** A load faster than this shows nothing, so a chat without unread threads does not jump on open. */
+const LOADING_DELAY_MS = 300
 
 /**
  * Rings the chip once so the eye lands on it: three px of brand ring that fades out. Nothing under
@@ -41,8 +44,18 @@ export function NewRepliesStrip({
 	const markRead = useMarkThreadRead(conversationId, workspaceId)
 	const lastVisited = useRef<number | null>(null)
 	const unread = unreadThreadsOldestFirst(data?.threads ?? [])
+	const [showLoading, setShowLoading] = useState(false)
+	useEffect(() => {
+		if (!isLoading) {
+			setShowLoading(false)
+			return
+		}
+		const timer = window.setTimeout(() => setShowLoading(true), LOADING_DELAY_MS)
+		return () => window.clearTimeout(timer)
+	}, [isLoading])
 
 	if (isLoading) {
+		if (!showLoading) return null
 		return (
 			<div
 				aria-hidden
