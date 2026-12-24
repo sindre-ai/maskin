@@ -289,6 +289,14 @@ public final class Analytics {
 		track("screen_viewed", props)
 	}
 
+	/// The person switched the language the screens show (Settings, or the phone's own language while
+	/// the choice is Device). `source` is `device` or `setting`. Codes only, never text.
+	public func languageChanged(from: UILanguage, to: UILanguage, source: String) {
+		track("language_changed", [
+			"from": .string(from.rawValue), "to": .string(to.rawValue), "source": .string(source),
+		])
+	}
+
 	/// A For you card came on screen: `foryou_card_shown`, once per card per launch (the web's
 	/// denominator for `foryou_card_action`). `cardKind` is `decision` or `thread`.
 	public func foryouCardShown(cardKind: String, cardId: String) {
@@ -419,6 +427,10 @@ public final class Analytics {
 		result["actor_id"] = .string(actorId)
 		result["actor_type"] = "human"
 		result["surface"] = "iphone"
+		// The language the screens are shown in, on the two events that count people by screen.
+		if event == "app_opened" || event == "screen_viewed" {
+			result["ui_language"] = .string(UILanguageState.current.rawValue)
+		}
 		return result
 	}
 

@@ -10,14 +10,18 @@ struct WorkspaceSettingsView: View {
 	@State private var newName = ""
 	/// Nil without a workspace: there is nothing to switch.
 	let general: GeneralSettingsStore?
+	/// The person's language choice (Device, Danish or English), saved on the person.
+	let language: LanguageSettingsStore?
 	let workspaceId: String
 	let currentName: String
 	let role: MemberRole
 
 	init(
-		store: WorkspaceSettingsStore, general: GeneralSettingsStore? = nil, workspaceId: String,
+		store: WorkspaceSettingsStore, general: GeneralSettingsStore? = nil,
+		language: LanguageSettingsStore? = nil, workspaceId: String,
 		currentName: String, role: MemberRole
 	) {
+		self.language = language
 		_store = State(initialValue: store)
 		self.general = general
 		_name = State(initialValue: currentName)
@@ -55,6 +59,7 @@ struct WorkspaceSettingsView: View {
 			} footer: {
 				Text("You'll be the owner and the app switches to it.")
 			}
+			if let language { LanguageSection(store: language) }
 			if let general {
 				GeneralSwitches(store: general)
 			}
@@ -113,5 +118,45 @@ private struct GeneralSwitches: View {
 		}
 		.disabled(!enabled || store.isSaving)
 		.frame(minHeight: MaskinSpace.touchMin)
+	}
+}
+
+/// The web's Settings > General language row: Device (default), Danish or English. The pick is
+/// saved on the person, so the web shows the same one.
+private struct LanguageSection: View {
+	let store: LanguageSettingsStore
+
+	var body: some View {
+		// Read here so the labels are built again when the language changes.
+		let _ = store.language.language
+		Section {
+			Picker(
+				selection: Binding(
+					get: { store.choice }, set: { choice in Task { await store.choose(choice) } })
+			) {
+				ForEach(LanguageChoice.allCases, id: \.self) { choice in
+					Text(Self.label(choice)).tag(choice)
+				}
+			} label: {
+				Text(L10n.tr("language.label"))
+			}
+			.disabled(store.isSaving)
+			.frame(minHeight: MaskinSpace.touchMin)
+			if store.failed { FormError(L10n.tr("error.saveFailed")) }
+		} header: {
+			Text(L10n.tr("language.label"))
+		} footer: {
+			Text(
+				L10n.tr(
+					"language.description", ["deviceKind": L10n.tr("settings.language.deviceKind")]))
+		}
+	}
+
+	static func label(_ choice: LanguageChoice) -> String {
+		switch choice {
+		case .device: return L10n.tr("language.choice.device")
+		case .danish: return L10n.tr("language.choice.danish")
+		case .english: return L10n.tr("language.choice.english")
+		}
 	}
 }

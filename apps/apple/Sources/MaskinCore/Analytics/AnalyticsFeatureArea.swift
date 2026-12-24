@@ -28,6 +28,7 @@ public enum AnalyticsFeatureArea: String, CaseIterable, Sendable {
 		"object_created": .objects,
 		"command_palette_opened": .search,
 		"live_call_started": .voice,
+		"language_changed": .settings,
 	]
 
 	/// Checked in order, so the narrow prefix (`agent_chat_`) comes before the wide one (`agent_`).

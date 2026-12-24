@@ -137,6 +137,11 @@ struct SettingsServices {
 			selectWorkspace: { workspaces.select($0) })
 	}
 
+	/// The Language row: the saved choice on the person, shown on web and iPhone alike.
+	func languageSettingsStore() -> LanguageSettingsStore {
+		LanguageSettingsStore(api: APIProfileLanguageSource(http: http), actorId: actorId)
+	}
+
 	/// The General switches. Nil without a workspace.
 	func generalSettingsStore() -> GeneralSettingsStore? {
 		guard let workspace else { return nil }

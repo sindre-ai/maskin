@@ -42,6 +42,8 @@ struct MaskinApp: App {
 
 	init() {
 		Perf.event("app.init")
+		// Reads the saved language before the first screen or event needs it.
+		_ = UILanguageStore.shared
 		// Crash and error reports (Sentry, project maskin-ios). Nil in debug builds, tests and any build
 		// without an address; then every report is a no-op. Started first so a crash during launch counts.
 		let errorSink = SentrySink.forThisBuild()

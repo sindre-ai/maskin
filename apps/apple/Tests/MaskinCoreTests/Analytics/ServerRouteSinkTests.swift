@@ -230,7 +230,7 @@ struct ServerRouteSinkTests {
 		let byName = Dictionary(grouping: rig.queued, by: \.name)
 		#expect(byName["object_updated"]?.first?.properties.count == 4)
 		#expect(byName["chat_session_started"]?.first?.properties.count == 5)
-		#expect(byName["screen_viewed"]?.first?.properties.count == 2)
+		#expect(byName["screen_viewed"]?.first?.properties.count == 3)
 		#expect(byName["push_notification_opened"]?.first?.properties.count == 2)
 		#expect(byName["chat_opened_from_list"]?.first?.properties.count == 4)
 		#expect(byName["chat_row_action"]?.first?.properties.count == 2)
