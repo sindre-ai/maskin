@@ -150,7 +150,7 @@ export const dataQueryFiltersSchema = z
 			})
 			.optional()
 			.describe(
-				'Count only objects whose date field inside metadata falls in a window of calendar days, both ends included, in `timezone`. A day is "2026-12-07" or "today", "today-7d". The field holds YYYY-MM-DD or an ISO datetime (its first ten characters are the day); anything else never matches. e.g. { "call_at": { "on_or_after": "2026-12-01", "on_or_before": "today" } }.',
+				'A date field in metadata inside a window of days, both ends included, in `timezone`: { "call_at": { "on_or_after": "2026-12-01", "on_or_before": "today" } }. Days: YYYY-MM-DD, today, today-7d.',
 			),
 		created_after: dateBound().optional(),
 		created_before: dateBound().optional(),
