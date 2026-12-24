@@ -233,8 +233,8 @@ describe('the Cancel card', () => {
 		expect(outcome.ok).toBe(true)
 		// The drop is a rung change from a card: it is reported so grant_changed can be sent.
 		expect(outcome.ok && outcome.change).toMatchObject({
-			oldRung: 'check_then_do',
-			newRung: 'ask',
+			oldRung: 'do_and_tell',
+			newRung: 'check_then_do',
 		})
 		const [held] = await db.select().from(heldSends).where(eq(heldSends.id, s.held.id))
 		expect(held?.status).toBe('cancelled')
@@ -258,7 +258,7 @@ describe('the Cancel card', () => {
 		})
 		expect(restored.ok).toBe(true)
 		expect(restored.ok && restored.change).toMatchObject({
-			oldRung: 'ask',
+			oldRung: 'check_then_do',
 			newRung: 'do_and_tell',
 		})
 		const [after] = await db.select().from(mandates).where(eq(mandates.id, s.rowId))
