@@ -18,6 +18,11 @@ export interface MandatPageProps {
 	strings: MandatStrings
 	/** The host saves the change and answers. Until it answers the control shows pending. */
 	onRungChange: (change: RungChange) => Promise<RungAnswer>
+	/**
+	 * A person approves the changed tool definitions of one thing (by thing id). Missing: the page
+	 * shows the changed line without the Approve action. It never changes a rung.
+	 */
+	onApproveToolChange?: (thing: string) => Promise<RungAnswer>
 	/** Which agent is open first. Defaults to the first agent. */
 	initialAgent?: string
 	/** Which tab is open first: the agents (default) or the tools. */
@@ -45,6 +50,7 @@ export function MandatPage({
 	data,
 	strings,
 	onRungChange,
+	onApproveToolChange,
 	initialAgent,
 	initialTab = 'agents',
 	initialTool,
@@ -246,6 +252,18 @@ export function MandatPage({
 						canEdit={data.canEdit}
 						onBack={() => setOpenTool(null)}
 						onChange={() => setEditing(openToolThing)}
+						onApprove={
+							onApproveToolChange
+								? async () => {
+										const answer = await onApproveToolChange(openToolThing.id)
+										setNotice(
+											answer.ok
+												? t('changed.approved', { thing: openToolThing.name })
+												: t('changed.error'),
+										)
+									}
+								: undefined
+						}
 					/>
 				) : (
 					<ToolsTab

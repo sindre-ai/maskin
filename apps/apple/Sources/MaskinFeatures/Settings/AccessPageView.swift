@@ -183,6 +183,10 @@ struct AccessPageView: View {
 							Text(thing.name)
 							Text(Self.toolCountLine(thing.tools.count))
 								.font(.footnote).foregroundStyle(.secondary)
+							if !thing.changedTools.isEmpty {
+								Text("Changed since you approved it")
+									.font(.footnote).foregroundStyle(.secondary)
+							}
 						}
 						Spacer()
 						if let grant = store.grant(of: thing) {
@@ -365,6 +369,19 @@ struct AccessToolView: View {
 					Text("\(agent) has no access to it yet.").foregroundStyle(.secondary)
 				}
 			}
+			if !thing.changedTools.isEmpty {
+				Section {
+					Text("Changed since you approved it")
+					Text("What changed: \(Self.changedNames(store.changedTools(of: thing)))")
+						.font(.footnote).foregroundStyle(.secondary)
+					Text("Until you approve it, it stays at Ask. Leaving it keeps it there.")
+						.font(.footnote).foregroundStyle(.secondary)
+					Button("Approve the change") {
+						Task { await store.approveToolChanges(of: thing) }
+					}
+					.disabled(!store.canEdit)
+				}
+			}
 			Section("Scope and caps") {
 				if let grant, !grant.limits.isEmpty {
 					ForEach(Array(grant.limits.enumerated()), id: \.offset) { _, limit in Text(limit.line) }
@@ -395,6 +412,11 @@ struct AccessToolView: View {
 		}
 		.settingsListStyle()
 		.rungDialog(store: store, target: $target)
+	}
+
+	/// "Delete report, Get report": the changed tools' names read aloud, as on the web page.
+	static func changedNames(_ names: [String]) -> String {
+		names.map { AccessTool.plainName(of: $0) }.joined(separator: ", ")
 	}
 
 	/// "Sends · Posts": the tag, then the group it sits in.

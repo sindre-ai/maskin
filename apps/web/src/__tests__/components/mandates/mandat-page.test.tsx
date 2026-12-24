@@ -254,6 +254,101 @@ describe('MandatPage', () => {
 			)
 			expect(screen.getByText('No tools are listed for this one.')).toBeTruthy()
 		})
+		describe('Changed since you approved it', () => {
+			const changed: MandatSnapshot = {
+				...data,
+				things: [
+					{
+						id: 't-c',
+						name: 'Books server',
+						only: ['off', 'read', 'ask', 'do'],
+						hasGroupLevels: false,
+						tools: [],
+						changedTools: ['delete_report'],
+					},
+					{
+						id: 't-ok',
+						name: 'Calendar server',
+						only: ['off', 'read', 'ask', 'do'],
+						hasGroupLevels: false,
+						tools: [],
+					},
+				],
+				grants: [
+					{ agent: 'a1', thing: 't-c', rung: 'ask', narrowedBy: 0 },
+					{ agent: 'a1', thing: 't-ok', rung: 'ask', narrowedBy: 0 },
+				],
+			}
+
+			it('shows the line on the Tools tab for a changed tool and not for an unchanged one', () => {
+				render(<MandatPage data={changed} strings={ACCESS_STRINGS} onRungChange={vi.fn()} />)
+				fireEvent.click(screen.getByRole('tab', { name: 'Tools' }))
+				const items = screen.getAllByRole('listitem')
+				expect(items[0]?.textContent).toContain('Books server')
+				expect(items[0]?.textContent).toContain('Changed since you approved it')
+				expect(items[1]?.textContent).not.toContain('Changed since you approved it')
+			})
+
+			it('shows the line and the changed names on the tool page, and nothing on an unchanged one', () => {
+				const { unmount } = render(
+					<MandatPage
+						data={changed}
+						strings={ACCESS_STRINGS}
+						onRungChange={vi.fn()}
+						initialTab="tools"
+						initialTool="t-c"
+					/>,
+				)
+				expect(screen.getByRole('status').textContent).toBe('Changed since you approved it')
+				expect(screen.getByText(/Delete report/)).toBeTruthy()
+				unmount()
+				render(
+					<MandatPage
+						data={changed}
+						strings={ACCESS_STRINGS}
+						onRungChange={vi.fn()}
+						initialTab="tools"
+						initialTool="t-ok"
+					/>,
+				)
+				expect(screen.queryByText('Changed since you approved it')).toBeNull()
+			})
+
+			it('only the Approve the change tap asks the host, and it changes no rung', async () => {
+				const onApprove = vi.fn().mockResolvedValue({ ok: true })
+				const onRungChange = vi.fn()
+				render(
+					<MandatPage
+						data={changed}
+						strings={ACCESS_STRINGS}
+						onRungChange={onRungChange}
+						onApproveToolChange={onApprove}
+						initialTab="tools"
+						initialTool="t-c"
+					/>,
+				)
+				fireEvent.click(screen.getByRole('button', { name: 'Approve the change' }))
+				await waitFor(() => expect(onApprove).toHaveBeenCalledWith('t-c'))
+				expect(onRungChange).not.toHaveBeenCalled()
+			})
+
+			it('does not offer Approve to someone who cannot edit', () => {
+				render(
+					<MandatPage
+						data={{ ...changed, canEdit: false }}
+						strings={ACCESS_STRINGS}
+						onRungChange={vi.fn()}
+						onApproveToolChange={vi.fn()}
+						initialTab="tools"
+						initialTool="t-c"
+					/>,
+				)
+				expect(
+					(screen.getByRole('button', { name: 'Approve the change' }) as HTMLButtonElement)
+						.disabled,
+				).toBe(true)
+			})
+		})
 	})
 
 	describe('protection switches', () => {

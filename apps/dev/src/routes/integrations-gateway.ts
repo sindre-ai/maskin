@@ -301,6 +301,8 @@ export interface ProxyContext {
 	toolLevels?: Readonly<Record<string, ToolLevel>>
 	/** A custom server's approved tool fingerprints: a listed tool that differs is marked changed. */
 	toolFingerprints?: Readonly<Record<string, string>>
+	/** Told which listed tools changed since approval, so the mark can be kept. A failure here never breaks the list. */
+	onChangedTools?: (names: string[]) => Promise<unknown>
 	/** The headers that sign in upstream. Throws GatewayUpstreamError when it cannot. */
 	upstreamHeaders: () => Promise<Record<string, string>>
 }
@@ -764,6 +766,9 @@ export async function proxyMcp(
 			account: ctx.account,
 		})
 		rememberAnnotations(cacheKey, out.upstreamAnnotations)
+		if (out.changedTools.length > 0 && ctx.onChangedTools) {
+			void ctx.onChangedTools(out.changedTools).catch(() => undefined)
+		}
 		rememberToolNames(
 			cacheKey,
 			new Set(

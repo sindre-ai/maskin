@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type {
 	MandatGrant,
 	MandatLimit,
@@ -70,6 +71,11 @@ export function ToolsTab({ data, agentId, agentName, t, onOpen }: ToolsTabProps)
 										? t('tools.noneListed')
 										: t(count === 1 ? 'tools.line.one' : 'tools.line', { count: String(count) })}
 								</span>
+								{(th.changedTools?.length ?? 0) > 0 ? (
+									<span className="mandat-thing-note" data-changed="">
+										{t('changed.line')}
+									</span>
+								) : null}
 							</div>
 							{grant ? (
 								<span className="mandat-pill" data-zone={zoneOf(grant.rung)}>
@@ -101,6 +107,8 @@ interface ToolPageProps {
 	t: T
 	onBack: () => void
 	onChange: () => void
+	/** Approves the changed definitions. Missing: the line shows without the action. */
+	onApprove?: () => Promise<void>
 	canEdit: boolean
 }
 
@@ -114,7 +122,18 @@ function limitLine(l: MandatLimit, t: T): string {
 }
 
 /** One tool: what each of its tools does, its tag, the rung the agent has on it, scope and caps. */
-export function ToolPage({ thing, grant, agentName, t, onBack, onChange, canEdit }: ToolPageProps) {
+export function ToolPage({
+	thing,
+	grant,
+	agentName,
+	t,
+	onBack,
+	onChange,
+	onApprove,
+	canEdit,
+}: ToolPageProps) {
+	const [approving, setApproving] = useState(false)
+	const changed = [...(thing.changedTools ?? [])].sort((a, b) => a.localeCompare(b))
 	const tools = [...(thing.tools ?? [])].sort(byName)
 	const groupLabel = new Map((thing.groups ?? []).map((g) => [g.key, g.label]))
 	return (
@@ -143,6 +162,34 @@ export function ToolPage({ thing, grant, agentName, t, onBack, onChange, canEdit
 			) : (
 				<p className="mandat-hint">{t('tools.noRow', { agent: agentName })}</p>
 			)}
+
+			{changed.length > 0 ? (
+				<section className="mandat-changed" aria-label={t('changed.line')}>
+					<output className="mandat-hint">{t('changed.line')}</output>
+					<p className="mandat-thing-note">
+						{t('changed.names', { names: changed.map(plainName).join(', ') })}
+					</p>
+					<p className="mandat-thing-note">{t('changed.keep')}</p>
+					{onApprove ? (
+						<button
+							type="button"
+							className="mandat-button"
+							disabled={!canEdit || approving}
+							title={canEdit ? undefined : t('readonly')}
+							onClick={async () => {
+								setApproving(true)
+								try {
+									await onApprove()
+								} finally {
+									setApproving(false)
+								}
+							}}
+						>
+							{t('changed.approve')}
+						</button>
+					) : null}
+				</section>
+			) : null}
 
 			<section aria-label={t('toolpage.limits')}>
 				<h4 className="mandat-subtitle">{t('toolpage.limits')}</h4>

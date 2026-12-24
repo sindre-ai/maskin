@@ -37,6 +37,8 @@ export interface MandatThing {
 	/** The tools the host names for this thing. Missing or empty: the page says none are listed. */
 	tools?: MandatTool[]
 	groups?: MandatToolGroup[]
+	/** Tools whose definition changed since a person approved them. Missing or empty: none did. */
+	changedTools?: string[]
 }
 
 /** One rule that narrows a grant. Scope is a word the host strings can name; caps are numbers. */

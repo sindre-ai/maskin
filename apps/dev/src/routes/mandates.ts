@@ -3,6 +3,7 @@ import type { Database } from '@maskin/db'
 import { MANDATE_AUDIENCES, MANDATE_INITIATORS, MANDATE_TIERS } from '@maskin/shared'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { approveToolChanges } from '../lib/integrations/tool-changes'
 import { buildGrantsPage } from '../lib/mandates/grants-page'
 import { buildMandatesOverview } from '../lib/mandates/overview'
 import { previewRowEdit } from '../lib/mandates/replay'
@@ -112,6 +113,53 @@ app.get('/who-may', async (c) => {
 	const sheet = await buildWhoMay(db, workspaceId, actorId, thing)
 	if (!sheet) return c.json(createApiError('NOT_FOUND', 'No such thing'), 404)
 	return c.json(sheet)
+})
+
+const approveToolChangesRoute = createRoute({
+	method: 'post',
+	path: '/tools/{id}/approve-changes',
+	'x-viewer-policy': 'writer',
+	tags: ['Mandates'],
+	summary: 'Approve the changed tools of one tool server',
+	description:
+		'The server is probed again with its own saved headers. What it lists now becomes the new baseline (not necessarily what the person saw listed) and the "changed since you approved it" mark is cleared. Only a human admin or owner. It never changes a rung: Keep on Ask is simply not tapping this.',
+	request: { params: z.object({ id: z.string().uuid() }) },
+	responses: {
+		200: {
+			description: 'Approved',
+			content: { 'application/json': { schema: z.object({ cleared: z.array(z.string()) }) } },
+		},
+		400: {
+			description: 'Could not approve',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+		404: {
+			description: 'No such tool server',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(approveToolChangesRoute, async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const { id } = c.req.valid('param')
+	const actorId = c.get('actorId')
+	if (!(await isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId))) {
+		return c.json(createApiError('FORBIDDEN', 'Only a person who is an admin or owner'), 403)
+	}
+	const result = await approveToolChanges(db, { workspaceId, integrationId: id, callerId: actorId })
+	if (!result.ok) {
+		const notFound = result.reason === 'Tool server not found'
+		return notFound
+			? c.json(createApiError('NOT_FOUND', result.reason), 404)
+			: c.json(createApiError('BAD_REQUEST', result.reason), 400)
+	}
+	return c.json({ cleared: result.cleared }, 200)
 })
 
 const setRowRoute = createRoute({
