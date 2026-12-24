@@ -10,7 +10,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { Button } from '@/components/ui/button'
 import { GROUP_PAGE_SIZE } from '@/hooks/use-objects'
 import type { ActorListItem, NotificationResponse, ObjectResponse } from '@/lib/api'
-import type { BetStatusResult } from '@/lib/bet-status'
+import type { BetProgress, BetStatusResult } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { NO_VALUE_GROUP, getObjectGroupLabel, getObjectGroupValue } from '@/lib/objects-grouping'
 import { useNavigate } from '@tanstack/react-router'
@@ -50,6 +50,8 @@ interface ListViewProps {
 	columnVisibility: VisibilityState
 	grouping?: GroupingState
 	betStatuses?: Map<string, BetStatusResult>
+	/** betId -> done-of-total; present only with the bet-work-state flag on. */
+	betProgress?: Map<string, BetProgress>
 	showBetStatusIndicator?: boolean
 	/** Pending asks keyed by the object they target, threaded from the Objects
 	 *  route. The row renders its ask line + pill from the entry for its id. */
@@ -118,6 +120,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 		columnVisibility,
 		grouping,
 		betStatuses,
+		betProgress,
 		showBetStatusIndicator,
 		asksByObjectId,
 		pendingAskCountByObjectId,
@@ -379,6 +382,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 					extendSelectionRange(groupBy ? getObjectGroupValue(object, groupBy) : null, id)
 				}
 				betStatus={object.type === 'bet' ? betStatuses?.get(object.id) : undefined}
+				betProgress={object.type === 'bet' ? betProgress?.get(object.id) : undefined}
 				showBetStatusIndicator={showBetStatusIndicator}
 				ask={asksByObjectId?.get(object.id)}
 				pendingAskCount={pendingAskCountByObjectId?.get(object.id)}
