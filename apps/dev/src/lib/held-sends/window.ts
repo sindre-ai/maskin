@@ -74,6 +74,7 @@ export async function holdAllowedSend(db: Database, p: HoldWindowParams): Promis
 		authorActorId: p.hold.authorActorId,
 		sessionId: p.sessionId ?? null,
 		mandateId: p.hold.mandateId,
+		grantId: p.hold.grantId,
 		tier: p.hold.tier,
 		audience: p.hold.audience,
 		initiator: p.hold.initiator,

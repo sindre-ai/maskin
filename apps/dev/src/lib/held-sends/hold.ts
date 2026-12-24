@@ -33,6 +33,8 @@ export interface HoldSendParams {
 	sessionId?: string | null
 	/** The mandate row that allowed the send, so a cancel can drop it. */
 	mandateId: string | null
+	/** The grant that allowed the send, so a held send carries the grant, not only the old row. */
+	grantId?: string | null
 	tier: 'check_then_do' | 'do_and_tell'
 	audience?: MandateAudience | null
 	initiator?: MandateInitiator | null
@@ -77,6 +79,7 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 				authorActorId: p.authorActorId,
 				sessionId: p.sessionId ?? null,
 				mandateId: p.mandateId,
+				grantId: p.grantId ?? null,
 				tier: p.tier,
 				audience: p.audience ?? null,
 				initiator: p.initiator ?? null,
@@ -102,6 +105,7 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 					content_hash: p.contentHash,
 					tier: p.tier,
 					mandate_id: p.mandateId,
+					grant_id: p.grantId ?? null,
 					release_at: created.releaseAt.toISOString(),
 				},
 			})

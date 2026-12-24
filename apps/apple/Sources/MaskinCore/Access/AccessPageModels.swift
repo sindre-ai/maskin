@@ -1,0 +1,257 @@
+import Foundation
+
+/// The rungs of the one access page, in order. Same words as the web page. A direct tool call can
+/// only be Off, Read, Ask or Do today, so the server lists those in `only` for each thing.
+public enum AccessRung: String, CaseIterable, Sendable {
+	case off, read, ask, check, tell, `do`
+
+	public var label: String {
+		switch self {
+		case .off: "Off"
+		case .read: "Read"
+		case .ask: "Ask"
+		case .check: "Check then do"
+		case .tell: "Do and tell"
+		case .do: "Do"
+		}
+	}
+
+	public var line: String {
+		switch self {
+		case .off: "Cannot use it. The tools are not given to the agent."
+		case .read: "Can look, never change anything."
+		case .ask: "Prepares the change. A person says yes first."
+		case .check: "Does it once a check passes."
+		case .tell: "Does it, then tells a person."
+		case .do: "Does it alone."
+		}
+	}
+
+	/// The integration level this rung is saved as today, until the grants table takes over.
+	/// Check then do and Do and tell have no level of their own on a tool call.
+	var integrationAccess: String? {
+		switch self {
+		case .off: "none"
+		case .read: "read"
+		case .ask: "draft"
+		case .do: "read_write"
+		case .check, .tell: nil
+		}
+	}
+}
+
+/// `GET /api/mandates/grants-page`. Same shape as `apps/dev/src/lib/mandates/grants-page.ts`.
+public struct AccessPageSnapshot: Decodable, Equatable, Sendable {
+	public var canEdit: Bool
+	public var agents: [AccessAgent]
+	public var things: [AccessThing]
+	public var grants: [AccessGrant]
+	public var floors: [AccessFloor]
+
+	public init(
+		canEdit: Bool, agents: [AccessAgent], things: [AccessThing], grants: [AccessGrant],
+		floors: [AccessFloor]
+	) {
+		self.canEdit = canEdit
+		self.agents = agents
+		self.things = things
+		self.grants = grants
+		self.floors = floors
+	}
+}
+
+public struct AccessAgent: Decodable, Equatable, Identifiable, Sendable {
+	public var id: String
+	public var name: String
+	public init(id: String, name: String) {
+		self.id = id
+		self.name = name
+	}
+}
+
+public struct AccessThing: Decodable, Equatable, Identifiable, Sendable {
+	public var id: String
+	public var name: String
+	/// The rung names a person may pick here.
+	public var only: [String]
+	public var hasGroupLevels: Bool
+	public init(id: String, name: String, only: [String], hasGroupLevels: Bool = false) {
+		self.id = id
+		self.name = name
+		self.only = only
+		self.hasGroupLevels = hasGroupLevels
+	}
+
+	public var choices: [AccessRung] { only.compactMap { AccessRung(rawValue: $0) } }
+}
+
+public struct AccessGrant: Decodable, Equatable, Sendable {
+	public var agent: String
+	public var thing: String
+	public var rung: String
+	public var narrowedBy: Int
+	public init(agent: String, thing: String, rung: String, narrowedBy: Int = 0) {
+		self.agent = agent
+		self.thing = thing
+		self.rung = rung
+		self.narrowedBy = narrowedBy
+	}
+}
+
+public struct AccessFloor: Decodable, Equatable, Identifiable, Sendable {
+	public var id: String
+	public var name: String
+	public init(id: String, name: String) {
+		self.id = id
+		self.name = name
+	}
+}
+
+/// `GET /api/mandates/who-may?thing=`. Same shape as `apps/dev/src/lib/mandates/who-may.ts`.
+public struct WhoMaySheetData: Decodable, Equatable, Sendable {
+	public var canEdit: Bool
+	public var agents: [AccessAgent]
+	public var capabilities: [WhoMayCapability]
+
+	public init(canEdit: Bool, agents: [AccessAgent], capabilities: [WhoMayCapability]) {
+		self.canEdit = canEdit
+		self.agents = agents
+		self.capabilities = capabilities
+	}
+}
+
+/// One capability a thing covers (its tool calls, or one kind of send) with the rules that narrow it.
+public struct WhoMayCapability: Decodable, Equatable, Identifiable, Sendable {
+	public struct Scopes: Decodable, Equatable, Sendable {
+		public var audience: Bool
+		public var initiator: Bool
+		public init(audience: Bool, initiator: Bool) {
+			self.audience = audience
+			self.initiator = initiator
+		}
+	}
+
+	public var kind: String
+	public var label: String
+	/// The steps a rule on this capability may take, as the server names them.
+	public var tiers: [String]
+	public var scopes: Scopes
+	/// false when the rules for this capability moved to the new store: shown, not changed here.
+	public var editable: Bool
+	public var rules: [WhoMayRule]
+	public var id: String { kind }
+
+	public init(
+		kind: String, label: String, tiers: [String], scopes: Scopes, editable: Bool,
+		rules: [WhoMayRule]
+	) {
+		self.kind = kind
+		self.label = label
+		self.tiers = tiers
+		self.scopes = scopes
+		self.editable = editable
+		self.rules = rules
+	}
+}
+
+/// One rule: who it covers, to whom, who started the run, the caps, and the one sentence the
+/// For You card uses for it. The words come from the server, so both screens say the same thing.
+public struct WhoMayRule: Decodable, Equatable, Identifiable, Sendable {
+	public var id: String
+	public var agentId: String?
+	public var agentName: String?
+	public var audience: String?
+	public var initiator: String?
+	public var tier: String
+	public var maxAmount: Double?
+	public var maxPerDay: Int?
+	public var sentence: String
+
+	public init(
+		id: String, agentId: String? = nil, agentName: String? = nil, audience: String? = nil,
+		initiator: String? = nil, tier: String, maxAmount: Double? = nil, maxPerDay: Int? = nil,
+		sentence: String
+	) {
+		self.id = id
+		self.agentId = agentId
+		self.agentName = agentName
+		self.audience = audience
+		self.initiator = initiator
+		self.tier = tier
+		self.maxAmount = maxAmount
+		self.maxPerDay = maxPerDay
+		self.sentence = sentence
+	}
+}
+
+/// What a person typed in the rule editor, before it is saved.
+public struct WhoMayRuleDraft: Equatable, Sendable {
+	public var kind: String
+	public var agentId: String?
+	public var tier: String
+	public var audience: String?
+	public var initiator: String?
+	public var maxAmount: Double?
+	public var maxPerDay: Int?
+	/// The rule being changed, when there is one.
+	public var replaces: WhoMayRule?
+
+	public init(
+		kind: String, agentId: String? = nil, tier: String, audience: String? = nil,
+		initiator: String? = nil, maxAmount: Double? = nil, maxPerDay: Int? = nil,
+		replaces: WhoMayRule? = nil
+	) {
+		self.kind = kind
+		self.agentId = agentId
+		self.tier = tier
+		self.audience = audience
+		self.initiator = initiator
+		self.maxAmount = maxAmount
+		self.maxPerDay = maxPerDay
+		self.replaces = replaces
+	}
+
+	/// A rule is keyed on its scope. When the scope moved, saving writes a new rule and the old one goes.
+	var scopeMoved: Bool {
+		guard let old = replaces else { return false }
+		return old.agentId != agentId || old.audience != audience || old.initiator != initiator
+	}
+}
+
+/// The words for the steps and scopes, the same as the web sheet.
+public enum WhoMayWords {
+	public static func tier(_ raw: String) -> String {
+		switch raw {
+		case "ask": "Ask a person first"
+		case "check_then_do": "Check, then do"
+		case "do_and_tell": "Do, then tell a person"
+		default: raw
+		}
+	}
+
+	public static func audience(_ raw: String) -> String {
+		switch raw {
+		case "internal": "Inside the workspace"
+		case "existing_thread": "An existing thread"
+		case "warm_contact": "Someone we know"
+		case "first_contact": "Someone new"
+		case "public": "In public"
+		default: raw
+		}
+	}
+
+	public static func initiator(_ raw: String) -> String {
+		switch raw {
+		case "person": "A person"
+		case "routine": "A routine"
+		case "agent": "Another agent"
+		case "unknown": "Not known"
+		default: raw
+		}
+	}
+
+	public static let audiences = [
+		"internal", "existing_thread", "warm_contact", "first_contact", "public",
+	]
+	public static let initiators = ["person", "routine", "agent", "unknown"]
+}

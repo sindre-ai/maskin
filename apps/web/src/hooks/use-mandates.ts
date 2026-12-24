@@ -57,3 +57,22 @@ export function useMandatePreview(workspaceId: string, body: MandateRowBody | nu
 		staleTime: 0,
 	})
 }
+
+/** Everything the one access page shows, read once. */
+export function useGrantsPage(workspaceId: string) {
+	return useQuery({
+		queryKey: queryKeys.mandates.grantsPage(workspaceId),
+		queryFn: () => api.mandates.grantsPage(workspaceId),
+		enabled: Boolean(workspaceId),
+	})
+}
+
+/** The Who may sheet for one thing. Runs only while a thing is open. */
+export function useWhoMay(workspaceId: string, thingId: string | null) {
+	return useQuery({
+		queryKey: queryKeys.mandates.whoMay(workspaceId, thingId ?? ''),
+		queryFn: () => api.mandates.whoMay(workspaceId, thingId as string),
+		enabled: Boolean(workspaceId && thingId),
+		staleTime: 0,
+	})
+}

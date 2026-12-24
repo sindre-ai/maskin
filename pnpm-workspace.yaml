@@ -3,3 +3,4 @@ packages:
   - "packages/*"
   - "extensions/*"
   - "modules/*/api"
+  - "modules/*/ui"

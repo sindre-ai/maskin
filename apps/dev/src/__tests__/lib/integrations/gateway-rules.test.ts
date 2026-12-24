@@ -3,6 +3,14 @@ import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { row } from '../mandates/helpers'
 
+vi.mock('../../../lib/mandates/resolver', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/resolver')>()),
+	...(await import('../mandates/resolver-mocks')).noProtections,
+}))
+vi.mock('../../../lib/mandates/record', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/record')>()),
+	...(await import('../mandates/resolver-mocks')).noRecords,
+}))
 vi.mock('../../../lib/events/record-event', () => ({ recordEvent: vi.fn(async () => {}) }))
 vi.mock('../../../lib/analytics/integration-events', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../../lib/analytics/integration-events')>()),

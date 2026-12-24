@@ -1,0 +1,150 @@
+import Foundation
+import Observation
+
+/// The one access page: pick an agent, see every thing it may use with its rung, change a rung.
+@MainActor
+@Observable
+public final class AccessPageStore {
+	public enum Phase: Equatable, Sendable {
+		case idle, loading, loaded
+		case failed(String)
+	}
+
+	public private(set) var phase: Phase = .idle
+	public private(set) var snapshot: AccessPageSnapshot?
+	public var selectedAgentId: String?
+	public private(set) var actionError: String?
+	/// The Who may sheet that is open, and the thing it is for.
+	public private(set) var whoMay: WhoMaySheetData?
+	public private(set) var whoMayThing: AccessThing?
+	public private(set) var whoMayError: String?
+
+	@ObservationIgnored private let remote: any AccessPageRemote
+
+	public init(remote: any AccessPageRemote) { self.remote = remote }
+
+	public var canEdit: Bool { snapshot?.canEdit ?? false }
+
+	public var agents: [AccessAgent] { snapshot?.agents ?? [] }
+
+	public var selectedAgent: AccessAgent? {
+		agents.first { $0.id == selectedAgentId } ?? agents.first
+	}
+
+	public var floors: [AccessFloor] { snapshot?.floors ?? [] }
+
+	/// The things the selected agent has a grant for, A to Z by name.
+	public var rows: [AccessThing] {
+		guard let snapshot, let agent = selectedAgent else { return [] }
+		let ids = Set(snapshot.grants.filter { $0.agent == agent.id }.map(\.thing))
+		return snapshot.things.filter { ids.contains($0.id) }
+			.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+	}
+
+	public func rung(of thing: AccessThing) -> AccessRung {
+		guard let agent = selectedAgent,
+			let grant = snapshot?.grants.first(where: { $0.agent == agent.id && $0.thing == thing.id })
+		else { return .off }
+		return AccessRung(rawValue: grant.rung) ?? .off
+	}
+
+	public func narrowedBy(_ thing: AccessThing) -> Int {
+		guard let agent = selectedAgent else { return 0 }
+		return snapshot?.grants.first(where: { $0.agent == agent.id && $0.thing == thing.id })?
+			.narrowedBy ?? 0
+	}
+
+	public func load() async {
+		if snapshot == nil { phase = .loading }
+		do {
+			snapshot = try await remote.page()
+			phase = .loaded
+		} catch {
+			// A refresh that fails keeps the page it has.
+			if snapshot == nil { phase = .failed(Self.text(error)) }
+		}
+	}
+
+	/// Shows the new rung at once and puts the old one back if the server refuses.
+	public func set(_ rung: AccessRung, for thing: AccessThing) async {
+		guard let agent = selectedAgent, let before = snapshot else { return }
+		let from = self.rung(of: thing)
+		guard rung != from else { return }
+		actionError = nil
+		replace(rung, agent: agent.id, thing: thing.id)
+		do {
+			try await remote.setRung(thing: thing.id, agent: agent.id, rung: rung)
+			await load()
+		} catch {
+			snapshot = before
+			actionError = Self.text(error)
+		}
+	}
+
+	/// Opens the Who may sheet for one thing, read from the server.
+	public func openWhoMay(_ thing: AccessThing) async {
+		whoMayError = nil
+		whoMayThing = thing
+		whoMay = nil
+		do {
+			whoMay = try await remote.whoMay(thing: thing.id)
+		} catch {
+			whoMayError = Self.text(error)
+		}
+	}
+
+	public func closeWhoMay() {
+		whoMay = nil
+		whoMayThing = nil
+		whoMayError = nil
+	}
+
+	/// Saves one rule. When its scope moved, the old rule goes too. Returns true when it saved.
+	@discardableResult
+	public func saveRule(_ draft: WhoMayRuleDraft) async -> Bool {
+		whoMayError = nil
+		do {
+			try await remote.saveRule(draft)
+			if draft.scopeMoved, let old = draft.replaces { try await remote.removeRule(id: old.id) }
+		} catch {
+			whoMayError = Self.text(error)
+			await reloadWhoMay()
+			return false
+		}
+		await reloadWhoMay()
+		return true
+	}
+
+	public func removeRule(_ rule: WhoMayRule) async {
+		whoMayError = nil
+		do {
+			try await remote.removeRule(id: rule.id)
+		} catch {
+			whoMayError = Self.text(error)
+		}
+		await reloadWhoMay()
+	}
+
+	/// Reads the sheet again, and the page behind it, so the count of rules that narrow a thing is right.
+	private func reloadWhoMay() async {
+		if let thing = whoMayThing, let fresh = try? await remote.whoMay(thing: thing.id) {
+			whoMay = fresh
+		}
+		await load()
+	}
+
+	private func replace(_ rung: AccessRung, agent: String, thing: String) {
+		guard var current = snapshot else { return }
+		current.grants = current.grants.map { grant in
+			guard grant.agent == agent, grant.thing == thing else { return grant }
+			var changed = grant
+			changed.rung = rung.rawValue
+			return changed
+		}
+		snapshot = current
+	}
+
+	static func text(_ error: any Error) -> String {
+		(error as? AccessPageError)?.message ?? "Couldn't load the page."
+	}
+}

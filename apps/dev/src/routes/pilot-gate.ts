@@ -4,6 +4,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { createApiError } from '../lib/errors'
 import { classifyTool } from '../lib/integrations/tool-kinds'
+import { isAgentStopped } from '../lib/mandates/resolver'
 import { checkPilotHold } from '../lib/pilot-hold'
 import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../lib/rehearsal/capture'
 
@@ -17,6 +18,9 @@ type Env = {
 }
 
 const app = new Hono<Env>()
+
+const STOPPED_MESSAGE =
+	'A person stopped this agent, so nothing it does outside the workspace goes out. Nothing was done. Do not try another way. A person can resume it from the access page.'
 
 const checkSchema = z.object({
 	tool: z.string().min(1).max(200),
@@ -50,7 +54,12 @@ app.post('/check', async (c) => {
 		return c.json(createApiError('BAD_REQUEST', 'Send a tool name and its arguments.'), 400)
 	}
 	const sessionId = c.get('maskinSessionId')
-	if (c.get('actorType') !== 'agent' || !sessionId) return c.json({ held: false })
+	if (c.get('actorType') !== 'agent') return c.json({ held: false })
+	// A stopped agent runs nothing outbound, with or without a session header.
+	if (await isAgentStopped(db, workspaceId, c.get('actorId'))) {
+		return c.json({ held: true, message: STOPPED_MESSAGE })
+	}
+	if (!sessionId) return c.json({ held: false })
 
 	const { tool, provider } = parsed.data
 	// The relay sends the prefixed name; classification and the card read the tool's own name.

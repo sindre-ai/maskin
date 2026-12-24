@@ -109,6 +109,8 @@ export const WORKSPACE_PURGE_EXPLICIT = [
 
 /** Tables with ON DELETE CASCADE from a purged table; the database removes them. */
 export const WORKSPACE_PURGE_CASCADE = [
+	'access_protections',
+	'access_stops',
 	'agent_skills',
 	'api_keys',
 	'blocked_tool_calls',

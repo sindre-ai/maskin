@@ -1,0 +1,302 @@
+/*
+ * The Mandat page. Plain CSS, styled only through --mandat-* variables with neutral defaults, so
+ * a host maps its own tokens to them. No brand, no class name a host needs to know.
+ */
+[data-mandat] {
+	--mandat-bg: #ffffff;
+	--mandat-surface: #ffffff;
+	--mandat-surface-sunken: #f4f4f5;
+	--mandat-border: #e4e4e7;
+	--mandat-fg: #18181b;
+	--mandat-fg-muted: #71717a;
+	--mandat-alone-bg: #eff6ff;
+	--mandat-alone-fg: #1d4ed8;
+	--mandat-ask-bg: #fffbeb;
+	--mandat-ask-fg: #92400e;
+	--mandat-look-bg: #f4f4f5;
+	--mandat-look-fg: #3f3f46;
+	--mandat-danger-fg: #b91c1c;
+	--mandat-primary-bg: #18181b;
+	--mandat-primary-fg: #fafafa;
+	--mandat-focus: #2563eb;
+	--mandat-radius-sm: 6px;
+	--mandat-radius-md: 8px;
+	--mandat-font: inherit;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	font-family: var(--mandat-font);
+	color: var(--mandat-fg);
+}
+
+[data-mandat] button:focus-visible,
+[data-mandat] input:focus-visible {
+	outline: 2px solid var(--mandat-focus);
+	outline-offset: 2px;
+}
+
+.mandat-title {
+	font-size: 18px;
+	font-weight: 600;
+	margin: 0;
+}
+
+.mandat-subtitle {
+	font-size: 14px;
+	font-weight: 600;
+	margin: 0;
+}
+
+.mandat-hint,
+.mandat-summary,
+.mandat-thing-note {
+	color: var(--mandat-fg-muted);
+	font-size: 13px;
+	margin: 0;
+}
+
+.mandat-agents {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.mandat-agent {
+	min-height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.mandat-agent[aria-selected="true"] {
+	background: var(--mandat-primary-bg);
+	color: var(--mandat-primary-fg);
+	border-color: var(--mandat-primary-bg);
+}
+
+.mandat-things {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface);
+}
+
+.mandat-thing {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px;
+	border-bottom: 1px solid var(--mandat-border);
+}
+
+.mandat-thing:last-child {
+	border-bottom: 0;
+}
+
+.mandat-thing-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.mandat-thing-name {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.mandat-pill {
+	padding: 2px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+	background: var(--mandat-look-bg);
+	color: var(--mandat-look-fg);
+}
+
+.mandat-pill[data-zone="alone"] {
+	background: var(--mandat-alone-bg);
+	color: var(--mandat-alone-fg);
+}
+
+.mandat-pill[data-zone="ask"] {
+	background: var(--mandat-ask-bg);
+	color: var(--mandat-ask-fg);
+}
+
+.mandat-button {
+	min-height: 44px;
+	padding: 0 14px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.mandat-button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.mandat-primary {
+	background: var(--mandat-primary-bg);
+	color: var(--mandat-primary-fg);
+	border-color: var(--mandat-primary-bg);
+}
+
+.mandat-floors,
+.mandat-empty {
+	padding: 12px;
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface-sunken);
+}
+
+.mandat-floor-list {
+	margin: 8px 0 0;
+	padding-left: 18px;
+	font-size: 13px;
+}
+
+.mandat-notice {
+	min-height: 1em;
+	margin: 0;
+	font-size: 13px;
+	color: var(--mandat-fg-muted);
+}
+
+.mandat-sheet {
+	width: min(480px, calc(100vw - 32px));
+	padding: 16px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface);
+	color: var(--mandat-fg);
+	box-shadow: 0 24px 70px rgba(0, 0, 0, 0.3);
+}
+
+.mandat-sheet::backdrop {
+	background: rgba(0, 0, 0, 0.4);
+}
+
+.mandat-ladder {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 12px 0;
+	padding: 0;
+	border: 0;
+}
+
+.mandat-rung {
+	display: grid;
+	grid-template-columns: auto auto 1fr;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 6px 10px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-sm);
+	cursor: pointer;
+}
+
+.mandat-rung[data-checked="true"] {
+	border-color: var(--mandat-focus);
+}
+
+.mandat-rung-word {
+	font-weight: 600;
+}
+
+.mandat-rung-line {
+	color: var(--mandat-fg-muted);
+	font-size: 13px;
+}
+
+.mandat-sentence {
+	margin: 0 0 12px;
+	font-size: 14px;
+}
+
+.mandat-error {
+	margin: 0 0 12px;
+	color: var(--mandat-danger-fg);
+	font-size: 14px;
+}
+
+.mandat-sheet-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.mandat-agent,
+	.mandat-button {
+		transition: background-color 150ms ease;
+	}
+}
+
+.mandat-whomay {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-height: calc(100vh - 48px);
+	overflow-y: auto;
+}
+
+.mandat-whomay-cap {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.mandat-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 12px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface-sunken);
+}
+
+.mandat-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 13px;
+}
+
+.mandat-field select,
+.mandat-field input {
+	min-height: 36px;
+	padding: 0 8px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-sm);
+	background: var(--mandat-surface);
+	color: var(--mandat-fg);
+	font: inherit;
+}
+
+[data-mandat] select:focus-visible,
+.mandat-whomay select:focus-visible,
+.mandat-whomay input:focus-visible {
+	outline: 2px solid var(--mandat-focus);
+	outline-offset: 2px;
+}
+
+output.mandat-notice,
+output.mandat-sentence {
+	display: block;
+}
