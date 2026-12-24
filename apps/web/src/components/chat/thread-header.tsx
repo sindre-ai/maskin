@@ -341,11 +341,7 @@ export function ThreadHeader({
 			{liveCall ? (
 				<LiveCapsule />
 			) : voiceAgent ? (
-				isMobile ? (
-					<AgentCallButton agent={voiceAgent} variant="icon" />
-				) : (
-					<AgentCallButton agent={voiceAgent} variant="thread" tooltip="Talk live with this chat" />
-				)
+				<AgentCallButton agent={voiceAgent} variant="thread" tooltip="Talk live with this chat" />
 			) : null}
 			<DropdownMenu>
 				{tip(

@@ -148,6 +148,20 @@ describe('FeedCard', () => {
 		expect(screen.getByRole('link', { name: 'Open the task to decide' })).toBeInTheDocument()
 	})
 
+	it('says only Open the task, with no decide wording, on a mention with no decision', () => {
+		renderCard(buildItem(null))
+		expect(screen.getByRole('link', { name: 'Open the task' })).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Open the task to decide' })).not.toBeInTheDocument()
+		expect(screen.getByTestId('chat-composer')).toBeInTheDocument()
+	})
+
+	it('shows no open link on a decision card that has its buttons', () => {
+		renderCard(buildItem())
+		expect(screen.getByRole('button', { name: 'Send to Alan' })).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Open the task' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Open the task to decide' })).not.toBeInTheDocument()
+	})
+
 	it('tells the card a reply was sent', async () => {
 		const { props } = renderCard(buildItem())
 		await userEvent.click(screen.getByRole('button', { name: 'mock send' }))

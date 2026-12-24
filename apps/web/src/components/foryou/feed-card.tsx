@@ -206,8 +206,11 @@ export function FeedCard({
 		return () => observer.disconnect()
 	}, [expanded, options, scrollRootRef])
 
-	// A card with nothing to tap still gives the reader a way to act on it.
-	const openTheTask = !objectless && options.length === 0
+	// A decision that somehow arrived with no buttons still gives the reader a way to decide it.
+	const openTheTask = !objectless && Boolean(decision) && options.length === 0
+	// A card with no decision asks nothing to decide: it is a plain mention, so the link only opens
+	// the item, as a secondary button next to the message box.
+	const openTheItem = !objectless && !decision
 	// A card that asks to send something must show the message. When the agent attached none, say
 	// so and point at the task, so the card is never only a question and buttons.
 	const messageMissing = !objectless && sendsWithoutMessage(item)
@@ -524,6 +527,18 @@ export function FeedCard({
 					>
 						<Link to="/$workspaceId/objects/$objectId" params={{ workspaceId, objectId }}>
 							{object?.type === 'task' ? 'Open the task to decide' : 'Open the item to decide'}
+						</Link>
+					</Button>
+				)}
+
+				{openTheItem && (
+					<Button
+						asChild
+						variant="secondary"
+						className="h-auto min-h-12 w-full rounded-xl px-4 py-3 text-[14px] font-bold"
+					>
+						<Link to="/$workspaceId/objects/$objectId" params={{ workspaceId, objectId }}>
+							{object?.type === 'task' ? 'Open the task' : 'Open the item'}
 						</Link>
 					</Button>
 				)}
