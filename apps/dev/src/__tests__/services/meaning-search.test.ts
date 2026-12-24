@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { type MeaningSearchDeps, mergeWithMeaning } from '../../services/meaning-search'
+import {
+	type MeaningSearchDeps,
+	isMeaningSearchSettingOn,
+	mergeWithMeaning,
+} from '../../services/meaning-search'
 import { buildObject } from '../factories'
 import { createTestContext } from '../setup'
 
