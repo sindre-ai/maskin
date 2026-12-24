@@ -743,6 +743,8 @@ export async function checkPlanCap(params: {
 	 * may the plan-used-up mail go out; a background run refused again every hour never mails.
 	 */
 	personStarted?: boolean
+	/** A cron or event trigger started this. Its refusal mails the owner once, if a person was active lately. */
+	triggerStarted?: boolean
 }): Promise<void> {
 	const billing = params.wsSettings.billing
 	const plan = (billing?.plan ?? 'trial') as MaskinPlan | 'enterprise'
@@ -823,6 +825,7 @@ export async function checkPlanCap(params: {
 		plan: maskinPlan,
 		periodEnd,
 		personStarted: params.personStarted === true,
+		triggerStarted: params.triggerStarted === true,
 	})
 	throw new PlanCapExceededError({
 		plan: maskinPlan,
@@ -1180,6 +1183,8 @@ export async function resolveLlmRoute(params: {
 	enterprise: boolean
 	/** A person started the session; passed to checkPlanCap for the plan-used-up mail. */
 	personStarted?: boolean
+	/** A cron or event trigger started the session; passed to checkPlanCap for the plan-used-up mail. */
+	triggerStarted?: boolean
 	/**
 	 * The model a resumed session started on. When it is still runnable on the
 	 * route that resolves, it wins over the agent's current setting, so editing
@@ -1478,6 +1483,7 @@ export async function resolveLlmRoute(params: {
 			wsSettings,
 			enterprise,
 			personStarted: params.personStarted,
+			triggerStarted: params.triggerStarted,
 		})
 		return {
 			route: LLM_ROUTE_MASKIN_PLAN,

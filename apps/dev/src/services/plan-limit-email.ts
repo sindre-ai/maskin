@@ -5,9 +5,13 @@
  * session is stopped at 100% (the two places that already call trackPlanLimitReached). That event
  * is analytics only and remembers in memory; this is a separate call beside it.
  *
- * Only a refusal or stop a person started counts (config.start_reason 'person': a chat turn or a
- * manual run). A background run on a dormant trial is refused again every hour and must never mail
- * its owner, so the caller says whether a person started it and the default is no.
+ * Two kinds of start count. A refusal or stop a person started (config.start_reason 'person': a
+ * chat turn or a manual run) always counts. A refusal of a scheduled or event-started run (cron or
+ * event trigger) counts only when a person started a session in this workspace in the last 14 days
+ * (BACKGROUND_ACTIVE_DAYS): a dormant trial is refused again every hour and must never mail its
+ * owner. That check is one query, run after the flag and in-memory checks, so a repeated refusal
+ * costs none. The mail for it says the automations are paused. Any other start sends nothing, and
+ * the default is no.
  *
  * Off unless the workspace has the plan-limit-email flag. The flag is checked first, before a row
  * is stored or anything is sent, so a workspace that is already over its limit when this ships gets
@@ -23,9 +27,10 @@
  * nothing is claimed. Percent only in the wording, never a token count, no prices, no top-up offer.
  */
 import type { Database } from '@maskin/db'
-import { actors, planLimitEmails, workspaceMembers, workspaces } from '@maskin/db/schema'
+import { actors, planLimitEmails, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { isEmailConfigured, sendEmail } from '@maskin/email'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq, gt, isNotNull, sql } from 'drizzle-orm'
+import { trackCapNoticeSent } from '../lib/analytics/cap-notice-events'
 import { isInternalWorkspace } from '../lib/analytics/team-member'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
@@ -39,6 +44,19 @@ const MAX_OWNER_RECIPIENTS = 5
 // In-memory guard in front of the database: a refused start repeats on every trigger and chat
 // message, so the common repeat must not cost a query. The row is what makes it once-only.
 const handled = new Set<string>()
+// A scheduled run refused in a workspace nobody has used lately: remembered for a while so the
+// repeat costs no query, but not in `handled`, so a person-started refusal later in the same
+// period can still send. Expires, so a person who comes back is noticed within the hour.
+const DORMANT_RECHECK_MS = 60 * 60_000
+const dormant = new Map<string, number>()
+
+/** A person must have started a session in the workspace within this many days for a scheduled refusal to mail. */
+export const BACKGROUND_ACTIVE_DAYS = 14
+
+/** True for the start reasons of a scheduled (cron) or event-started trigger run. */
+export function isTriggerStartReason(reason: unknown): boolean {
+	return reason === 'trigger_cron' || reason === 'trigger_event'
+}
 
 const PLAN_NAME: Record<string, string> = {
 	trial: 'Trial',
@@ -57,6 +75,8 @@ export interface PlanLimitEmailInput {
 	periodEnd: number
 	/** The plan picker in the app. */
 	planUrl: string
+	/** What was refused: something a person started (default), or the workspace's scheduled and event-started runs. */
+	kind?: 'person' | 'background'
 }
 
 export interface PlanLimitEmail {
@@ -79,23 +99,38 @@ function renewalDate(periodEnd: number): string {
 	})
 }
 
-/** The mail, as pure text: a paid plan and the trial each have their own wording. */
+/** The mail, as pure text: a paid plan and the trial each have their own wording, and so does a refused background run. */
 export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail {
 	const isTrial = input.plan === 'trial'
+	const background = input.kind === 'background'
 	const planName = PLAN_NAME[input.plan] ?? input.plan
 	const greeting = `Hey ${input.firstName},`
-	const subject = isTrial
-		? 'Your Maskin trial usage is used up'
-		: 'Your Maskin plan is used up for this month'
-	const body = isTrial
-		? [
-				`Your ${input.workspaceName} workspace has used all of the usage that comes with the free trial, so new work is paused. Everything you have built is still there.`,
-				'To keep going, pick a plan. Work starts again as soon as you do.',
-			]
-		: [
-				`Your ${input.workspaceName} workspace has used 100% of its ${planName} plan. New work waits until your plan renews on ${renewalDate(input.periodEnd)}. Nothing is lost, and everything already done stays where it is.`,
-				'If you want to keep going before then, you can change plan.',
-			]
+	const subject = background
+		? isTrial
+			? 'Your Maskin automations are paused'
+			: 'Your Maskin automations are paused until your plan renews'
+		: isTrial
+			? 'Your Maskin trial usage is used up'
+			: 'Your Maskin plan is used up for this month'
+	const body = background
+		? isTrial
+			? [
+					`Your ${input.workspaceName} workspace has used all of the usage that comes with the free trial, so your scheduled automations are paused. Nothing is lost, and everything you have built is still there.`,
+					'To get them running again, pick a plan. They start again as soon as you do.',
+				]
+			: [
+					`Your ${input.workspaceName} workspace has used 100% of its ${planName} plan, so your scheduled automations are paused until your plan renews on ${renewalDate(input.periodEnd)}. Nothing is lost, and everything already done stays where it is.`,
+					'If you want them running before then, you can change plan.',
+				]
+		: isTrial
+			? [
+					`Your ${input.workspaceName} workspace has used all of the usage that comes with the free trial, so new work is paused. Everything you have built is still there.`,
+					'To keep going, pick a plan. Work starts again as soon as you do.',
+				]
+			: [
+					`Your ${input.workspaceName} workspace has used 100% of its ${planName} plan. New work waits until your plan renews on ${renewalDate(input.periodEnd)}. Nothing is lost, and everything already done stays where it is.`,
+					'If you want to keep going before then, you can change plan.',
+				]
 	const buttonLabel = isTrial ? 'Choose a plan' : 'Change plan'
 	const text = [
 		greeting,
@@ -108,9 +143,13 @@ export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail 
 		'Maskin',
 	].join('\n')
 	const html = renderEmail({
-		preheader: isTrial
-			? 'New work is paused until you pick a plan.'
-			: 'New work waits until your plan renews.',
+		preheader: background
+			? isTrial
+				? 'Your automations are paused until you pick a plan.'
+				: 'Your automations are paused until your plan renews.'
+			: isTrial
+				? 'New work is paused until you pick a plan.'
+				: 'New work waits until your plan renews.',
 		blocks: [
 			headline(greeting),
 			...body.map(paragraph),
@@ -171,8 +210,27 @@ export interface NotifyPlanLimitInput {
 	plan: string
 	/** Unix milliseconds of the period end, or null when none is known. */
 	periodEnd: number | null
-	/** True only when a person started the refused start or the stopped run. Anything else sends nothing. */
+	/** True when a person started the refused start or the stopped run. Always counts. */
 	personStarted?: boolean
+	/** True when a cron or event trigger started the refused run. Counts only if a person was active in the last 14 days. */
+	triggerStarted?: boolean
+}
+
+/** One cheap query: did a person start a session in this workspace within the active window? */
+async function hasRecentPersonActivity(db: Database, workspaceId: string): Promise<boolean> {
+	const since = new Date(Date.now() - BACKGROUND_ACTIVE_DAYS * 24 * 60 * 60_000)
+	const [row] = await db
+		.select({ id: sessions.id })
+		.from(sessions)
+		.where(
+			and(
+				eq(sessions.workspaceId, workspaceId),
+				gt(sessions.createdAt, since),
+				sql`${sessions.config}->>'start_reason' = 'person'`,
+			),
+		)
+		.limit(1)
+	return Boolean(row)
 }
 
 /**
@@ -188,18 +246,38 @@ export async function notifyPlanLimitReached(
 		send = sendEmail,
 	}: { env?: NodeJS.ProcessEnv; send?: typeof sendEmail } = {},
 ): Promise<void> {
-	const { db, workspaceId, plan, periodEnd, personStarted } = input
+	const { db, workspaceId, plan, periodEnd, personStarted, triggerStarted } = input
 	if (periodEnd === null) return
-	// Before the flag and before the in-memory mark: a background refusal must not use up the
-	// once-per-period slot a later person-started refusal needs.
-	if (personStarted !== true) return
+	// Any other start (an agent's own, a retry, a sweep) sends nothing. Checked before the flag
+	// and before any in-memory mark, so such a refusal never uses up the once-per-period slot.
+	const background = personStarted !== true
+	if (background && triggerStarted !== true) return
 	// Cheapest checks first, before any query.
 	if (!isFlagEnabledForWorkspace(workspaceId, FLAGS.PLAN_LIMIT_EMAIL)) return
 	const key = `${workspaceId}:${periodEnd}`
 	if (handled.has(key)) return
+	if (isInternalWorkspace(workspaceId)) return
+	if (background) {
+		// A scheduled run is refused again on every tick. Only a workspace a person used lately is
+		// told; a dormant one is remembered for an hour so the repeat costs no query. Neither path
+		// touches `handled`: a later person-started refusal in the same period still sends.
+		const dormantUntil = dormant.get(key)
+		if (dormantUntil !== undefined && dormantUntil > Date.now()) return
+		try {
+			if (!(await hasRecentPersonActivity(db, workspaceId))) {
+				if (dormant.size >= MAX_REMEMBERED) dormant.clear()
+				dormant.set(key, Date.now() + DORMANT_RECHECK_MS)
+				return
+			}
+		} catch (err) {
+			logger.warn('Plan limit email activity check failed', { workspaceId, error: String(err) })
+			return
+		}
+		// Someone else may have claimed the slot while the check ran.
+		if (handled.has(key)) return
+	}
 	if (handled.size >= MAX_REMEMBERED) handled.clear()
 	handled.add(key)
-	if (isInternalWorkspace(workspaceId)) return
 
 	let claimed = false
 	const releaseClaim = async () => {
@@ -257,6 +335,7 @@ export async function notifyPlanLimitReached(
 				plan,
 				periodEnd,
 				planUrl,
+				kind: background ? 'background' : 'person',
 			})
 			try {
 				if (await send({ to: person.email, ...mail })) delivered++
@@ -266,6 +345,7 @@ export async function notifyPlanLimitReached(
 		}
 		if (delivered === 0) throw new Error('no plan limit email was delivered')
 		logger.info('Plan limit email sent', { workspaceId, plan, recipients: delivered })
+		void trackCapNoticeSent({ workspaceId, plan })
 	} catch (err) {
 		logger.warn('Plan limit email not sent', { workspaceId, error: String(err) })
 		// Release the claim and the in-memory mark so the next refusal can try again.
@@ -277,4 +357,5 @@ export async function notifyPlanLimitReached(
 /** Test hook: forget what was handled. */
 export function resetPlanLimitEmailForTest(): void {
 	handled.clear()
+	dormant.clear()
 }

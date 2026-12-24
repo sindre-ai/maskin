@@ -2,18 +2,23 @@
 // uses up its plan"). Off unless the workspace has the plan-limit-email flag; once per workspace
 // and billing period, kept across restarts by a plan_limit_emails row.
 
-import { actors, planLimitEmails, workspaces } from '@maskin/db/schema'
+import { actors, planLimitEmails, sessions, workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { notifyPlanLimitReached, resetPlanLimitEmailForTest } from '../../services/plan-limit-email'
-import { ensureWorkspaceMember, insertActor, insertWorkspace } from '../factories'
+import { ensureWorkspaceMember, insertActor, insertSession, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
-const { sendEmailMock } = vi.hoisted(() => ({
+const { sendEmailMock, capNoticeMock } = vi.hoisted(() => ({
+	capNoticeMock: vi.fn(async (_p: { workspaceId: string; plan: string }) => {}),
 	sendEmailMock: vi.fn(
 		async (_p: { to: string; subject: string; text: string; html: string }) => true,
 	),
+}))
+
+vi.mock('../../lib/analytics/cap-notice-events', () => ({
+	trackCapNoticeSent: capNoticeMock,
 }))
 
 const PERIOD_END = Date.UTC(2026, 11, 3)
@@ -28,7 +33,12 @@ describe('notifyPlanLimitReached', () => {
 	const rows = () =>
 		db.select().from(planLimitEmails).where(eq(planLimitEmails.workspaceId, workspaceId))
 	const notify = (
-		over: Partial<{ plan: string; periodEnd: number | null; personStarted: boolean }> = {},
+		over: Partial<{
+			plan: string
+			periodEnd: number | null
+			personStarted: boolean
+			triggerStarted: boolean
+		}> = {},
 	) =>
 		notifyPlanLimitReached(
 			{ db, workspaceId, plan: 'pro', periodEnd: PERIOD_END, personStarted: true, ...over },
@@ -42,6 +52,7 @@ describe('notifyPlanLimitReached', () => {
 
 	beforeEach(async () => {
 		sendEmailMock.mockClear()
+		capNoticeMock.mockClear()
 		sendEmailMock.mockResolvedValue(true)
 		resetPlanLimitEmailForTest()
 		previousFeatures = process.env.FF_WORKSPACE_FEATURES
@@ -185,5 +196,113 @@ describe('notifyPlanLimitReached', () => {
 				kind: 'plan_used_up',
 			}),
 		).rejects.toThrow()
+	})
+
+	describe('a refused scheduled or event-started run', () => {
+		// A person started a session in the workspace this many days ago.
+		async function personSession(daysAgo: number) {
+			const row = await insertSession(db, workspaceId, ownerId, ownerId, {
+				config: { start_reason: 'person' },
+			})
+			await db
+				.update(sessions)
+				.set({ createdAt: new Date(Date.now() - daysAgo * 24 * 60 * 60_000) })
+				.where(eq(sessions.id, row.id))
+		}
+		const background = (over: Parameters<typeof notify>[0] = {}) =>
+			notify({ personStarted: false, triggerStarted: true, ...over })
+
+		it('mails once with the paused wording when a person was active in the last 14 days', async () => {
+			await personSession(3)
+
+			await background()
+			await background()
+
+			expect(sendEmailMock).toHaveBeenCalledTimes(1)
+			expect(sendEmailMock.mock.calls[0]?.[0].subject).toBe(
+				'Your Maskin automations are paused until your plan renews',
+			)
+			expect(await rows()).toHaveLength(1)
+			expect(capNoticeMock).toHaveBeenCalledTimes(1)
+			expect(capNoticeMock).toHaveBeenCalledWith({ workspaceId, plan: 'pro' })
+		})
+
+		it('uses the trial wording on a trial', async () => {
+			await personSession(1)
+
+			await background({ plan: 'trial' })
+
+			expect(sendEmailMock.mock.calls[0]?.[0].subject).toBe('Your Maskin automations are paused')
+		})
+
+		it('mails nothing in a dormant workspace, and stores nothing', async () => {
+			await personSession(20)
+
+			await background()
+
+			expect(sendEmailMock).not.toHaveBeenCalled()
+			expect(await rows()).toHaveLength(0)
+			expect(capNoticeMock).not.toHaveBeenCalled()
+		})
+
+		it('mails nothing when only an agent started sessions', async () => {
+			await insertSession(db, workspaceId, ownerId, ownerId, {
+				config: { start_reason: 'trigger_cron' },
+			})
+
+			await background()
+
+			expect(sendEmailMock).not.toHaveBeenCalled()
+		})
+
+		it('mails nothing when the same period was already mailed', async () => {
+			await personSession(2)
+			await notify()
+			resetPlanLimitEmailForTest()
+
+			await background()
+
+			expect(sendEmailMock).toHaveBeenCalledTimes(1)
+		})
+
+		it('mails nothing with the flag off', async () => {
+			await personSession(2)
+			setFlag(false)
+
+			await background()
+
+			expect(sendEmailMock).not.toHaveBeenCalled()
+			expect(await rows()).toHaveLength(0)
+		})
+
+		it('does not use up the slot a later person-started refusal needs, even when dormant', async () => {
+			await background()
+			await notify({ personStarted: true })
+
+			expect(sendEmailMock).toHaveBeenCalledTimes(1)
+			expect(sendEmailMock.mock.calls[0]?.[0].subject).toBe(
+				'Your Maskin plan is used up for this month',
+			)
+		})
+
+		it('does not query again for a repeated refusal in a dormant workspace', async () => {
+			await background()
+			await personSession(1)
+
+			// Still remembered as dormant, so no new query and no mail until the recheck time.
+			await background()
+
+			expect(sendEmailMock).not.toHaveBeenCalled()
+		})
+
+		it('keeps a person-started refusal exactly as before', async () => {
+			await notify({ personStarted: true })
+
+			expect(sendEmailMock).toHaveBeenCalledTimes(1)
+			expect(sendEmailMock.mock.calls[0]?.[0].subject).toBe(
+				'Your Maskin plan is used up for this month',
+			)
+			expect(capNoticeMock).toHaveBeenCalledTimes(1)
+		})
 	})
 })
