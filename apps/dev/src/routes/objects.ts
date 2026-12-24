@@ -115,6 +115,7 @@ import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-re
 import {
 	type TypeRuleViolation,
 	checkTypeRules,
+	normalizeLooseEnums,
 	typeKeyForEvent,
 	typeRuleRefusal,
 	typeRuleRefusalLine,
@@ -806,6 +807,14 @@ app.openapi(createObjectRoute, async (c) => {
 	})
 	if (taskStatusError) return c.json(taskStatusError, 400)
 
+	// A category sent as "product" or "how-we-sell" is saved with the listed spelling.
+	if (body.metadata !== undefined) {
+		body.metadata = normalizeLooseEnums({
+			type: body.type,
+			settings: settings as Record<string, unknown>,
+			metadata: body.metadata as Record<string, unknown>,
+		})
+	}
 	const ruleViolations = checkTypeRules({
 		type: body.type,
 		settings: settings as Record<string, unknown>,
@@ -2419,6 +2428,13 @@ app.openapi(updateObjectRoute, async (c) => {
 	// Type rules: only the metadata this write sets is checked, and a status is checked only for
 	// the move to a status a field is required for (summary, to validate).
 	if ((body.metadata !== undefined || body.status) && updateWorkspace) {
+		if (body.metadata !== undefined) {
+			body.metadata = normalizeLooseEnums({
+				type: existing.type,
+				settings: updateWorkspace.settings as Record<string, unknown>,
+				metadata: body.metadata as Record<string, unknown>,
+			})
+		}
 		const ruleViolations = checkTypeRules({
 			type: existing.type,
 			settings: updateWorkspace.settings as Record<string, unknown>,
@@ -3294,11 +3310,17 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 
 		// Type rules: only the metadata this patch sets (and a move to validated) is checked, row by row, so one broken row
 		// does not hold back the others.
-		if (patch.metadata !== undefined || patch.status !== undefined) {
+		let patchMetadata = patch.metadata as Record<string, unknown> | undefined
+		if (patchMetadata !== undefined || patch.status !== undefined) {
+			patchMetadata = normalizeLooseEnums({
+				type: existing.type,
+				settings: workspaceSettings as Record<string, unknown> | undefined,
+				metadata: patchMetadata,
+			})
 			const ruleViolations = checkTypeRules({
 				type: existing.type,
 				settings: workspaceSettings as Record<string, unknown> | undefined,
-				metadata: patch.metadata as Record<string, unknown> | undefined,
+				metadata: patchMetadata,
 				mode: 'update',
 				status: patch.status,
 				currentStatus: existing.status,
@@ -3336,10 +3358,10 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		if (patch.content !== undefined) updateData.content = patch.content
 		if (patch.status !== undefined) updateData.status = patch.status
 		if (patch.driver !== undefined) updateData.driver = patch.driver
-		if (patch.metadata !== undefined) {
+		if (patchMetadata !== undefined) {
 			updateData.metadata = existing.metadata
-				? { ...(existing.metadata as Record<string, unknown>), ...patch.metadata }
-				: patch.metadata
+				? { ...(existing.metadata as Record<string, unknown>), ...patchMetadata }
+				: patchMetadata
 		}
 
 		const resultEntry: ResultEntry = { id, ok: true }

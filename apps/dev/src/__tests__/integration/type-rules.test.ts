@@ -227,3 +227,69 @@ describe('type rules: field limit and allowed links', () => {
 		})
 	})
 })
+
+describe('type rules: knowledge confidence and category', () => {
+	let workspaceId: string
+	let key: string
+
+	beforeEach(async () => {
+		const owner = await insertActor(db, { name: 'Owner' })
+		key = owner.apiKey
+		const ws = await insertWorkspace(db, owner.id, {
+			settings: {
+				enabled_modules: ['work', 'knowledge'],
+				display_names: { knowledge: 'Knowledge' },
+				statuses: { knowledge: ['draft', 'validated', 'deprecated'] },
+				field_definitions: {},
+				relationship_types: ['relates_to'],
+			},
+		})
+		workspaceId = ws.id
+	})
+
+	const headers = () => ({ Authorization: `Bearer ${key}`, 'x-workspace-id': workspaceId })
+
+	const create = (metadata: Record<string, unknown>) =>
+		createApp().request(
+			jsonRequest(
+				'POST',
+				'/api/objects',
+				{ type: 'knowledge', title: 'A page', status: 'draft', metadata },
+				headers(),
+			),
+		)
+
+	it('saves a confidence that carries a reason', async () => {
+		const res = await create({ summary: 'ok', confidence: 'medium: read live' })
+		expect(res.status).toBe(201)
+		const body = (await res.json()) as { metadata: Record<string, unknown> }
+		expect(body.metadata.confidence).toBe('medium: read live')
+	})
+
+	it('saves category "product" as "Product", on create and on update', async () => {
+		const res = await create({ summary: 'ok', category: 'product' })
+		expect(res.status).toBe(201)
+		const body = (await res.json()) as { id: string; metadata: Record<string, unknown> }
+		expect(body.metadata.category).toBe('Product')
+
+		const patched = await createApp().request(
+			jsonRequest(
+				'PATCH',
+				`/api/objects/${body.id}`,
+				{ metadata: { category: 'how-we-sell' } },
+				headers(),
+			),
+		)
+		expect(patched.status).toBe(200)
+		const after = (await patched.json()) as { metadata: Record<string, unknown> }
+		expect(after.metadata.category).toBe('How we sell')
+	})
+
+	it('refuses category "Workspace" and lists the allowed values', async () => {
+		const res = await create({ summary: 'ok', category: 'Workspace' })
+		expect(res.status).toBe(400)
+		const body = (await res.json()) as { error: { message: string } }
+		expect(body.error.message).toContain('category must be one of')
+		expect(body.error.message).toContain('Product')
+	})
+})
