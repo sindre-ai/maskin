@@ -3,6 +3,7 @@ import type { Database } from '@maskin/db'
 import { MANDATE_AUDIENCES, MANDATE_INITIATORS, MANDATE_TIERS } from '@maskin/shared'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { buildGrantsPage } from '../lib/mandates/grants-page'
+import { OldTablesReadOnly } from '../lib/mandates/moved-marker'
 import { buildMandatesOverview } from '../lib/mandates/overview'
 import { previewRowEdit } from '../lib/mandates/replay'
 import { MandateWriteRefused, removeMandateRow, setMandateRow } from '../lib/mandates/rows'
@@ -126,6 +127,9 @@ app.openapi(setRowRoute, async (c) => {
 		if (err instanceof MandateWriteRefused) {
 			return c.json(createApiError('FORBIDDEN', err.message), 403)
 		}
+		if (err instanceof OldTablesReadOnly) {
+			return c.json(createApiError('CONFLICT', err.message), 409)
+		}
 		throw err
 	}
 })
@@ -168,6 +172,9 @@ app.openapi(revokeRowRoute, async (c) => {
 	} catch (err) {
 		if (err instanceof MandateWriteRefused) {
 			return c.json(createApiError('FORBIDDEN', err.message), 403)
+		}
+		if (err instanceof OldTablesReadOnly) {
+			return c.json(createApiError('CONFLICT', err.message), 409)
 		}
 		throw err
 	}
