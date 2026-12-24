@@ -245,10 +245,53 @@ description: How to work on a WordPress site without breaking it or putting text
 `,
 }
 
+export const META_ACCOUNTS_SKILL: SeedSkill = {
+	name: 'meta-accounts',
+	integration: 'meta',
+	content: `---
+name: meta-accounts
+description: How to post, answer customers and manage access on our Instagram, Facebook Page, Messenger and WhatsApp through the Meta tools. Load before any Meta post, reply, comment action or access change.
+---
+
+# Meta accounts
+
+Why this exists: these tools speak in our name to customers and decide who can act on our Pages. Almost every mistake is a reply sent outside its window, a post that was not the approved text, or an access change nobody approved.
+
+## Posts and replies come from a draft
+
+- Posts, replies and comment replies are sent from a saved draft (object_id), never from text in the call. The text, files, customer and sending account on the draft are what a person approves. An edit withdraws the approval.
+- Draft kinds: instagram_post and facebook_post for posts (files attached to the draft), meta_dm for Messenger, Instagram and WhatsApp messages (channel, recipient, account_id), meta_comment_reply for comments (channel, comment_id).
+- With Draft access nothing goes out until a person approved the exact text. One approval sends once.
+
+## Windows
+
+- A customer who writes opens a 24-hour window. Messenger and Instagram allow a reply up to 7 days later with the Human Agent tag, set for you. After that, nothing.
+- WhatsApp: free text inside 24 hours. Outside it only an approved template: put template_name, template_language and template_variables (separated by |) on the draft and list templates first. Only approved templates send.
+- Reply only to someone who wrote to us. Never start a conversation.
+
+## Files for posts
+
+- Instagram pictures must be JPEG. A carousel holds 2 to 20 items, a reel is one video up to 300 MB, a caption up to 2200 characters. 100 API posts per 24 hours per account.
+- Files go to Meta through a public address. If publishing says the address is not public, tell a person: storage must be reachable from the internet.
+
+## Access changes always need an owner or admin
+
+- Page roles, business people, assets and system users are never changed on your word. Save a task with metadata.kind meta_access_change (action, target, role, asset), say the change in plain words in the text, and ask a person who is an owner or admin to approve it. Then pass its id as object_id. The tool refuses anything else, whatever your access level is.
+- One approval covers one change. Ask again for the next.
+
+## Reading what Meta says
+
+- A refusal from us says what to do. An error from Meta carries its code: read the kind. A dead token or missing permission is for a person (reconnect in Settings or fix the role in Meta Business settings). Do not retry those.
+- Never repeat a write after an error without checking whether it went through: list comments, roles or conversations first.
+- Tokens are never shown to you and never go in a message.
+`,
+}
+
 /** Every skill that is staged for an agent with access to its integration. */
 export const INTEGRATION_SKILLS: readonly SeedSkill[] = [
 	GMAIL_MAIL_SKILL,
 	HUBSPOT_CRM_SKILL,
 	MICROSOFT_365_SKILL,
 	WORDPRESS_SITE_SKILL,
+	META_ACCOUNTS_SKILL,
 ]
