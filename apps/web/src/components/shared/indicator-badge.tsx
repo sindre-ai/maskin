@@ -2,6 +2,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import type { BetStatusResult, BetStatusState } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { Link } from '@tanstack/react-router'
+import { Check } from 'lucide-react'
 import { useCallback, useState } from 'react'
 
 const STATE_LABEL: Record<BetStatusState, string> = {
@@ -9,6 +10,7 @@ const STATE_LABEL: Record<BetStatusState, string> = {
 	progressing: 'progressing',
 	stalled: 'stalled',
 	idle: 'idle',
+	done: 'done',
 }
 
 const CHIP_LABEL: Record<BetStatusState, string> = {
@@ -16,6 +18,7 @@ const CHIP_LABEL: Record<BetStatusState, string> = {
 	progressing: 'progressing',
 	stalled: 'stalled',
 	idle: 'idle',
+	done: 'done',
 }
 
 const DOT_COLOR: Record<BetStatusState, string> = {
@@ -23,6 +26,7 @@ const DOT_COLOR: Record<BetStatusState, string> = {
 	progressing: 'bg-success animate-pulse',
 	stalled: 'bg-warning',
 	idle: 'bg-muted-foreground opacity-70',
+	done: 'bg-success',
 }
 
 const ROW_TEXT: Record<BetStatusState, string> = {
@@ -30,6 +34,7 @@ const ROW_TEXT: Record<BetStatusState, string> = {
 	progressing: 'text-status-active-text',
 	stalled: 'text-status-in_review-text',
 	idle: 'text-muted-foreground',
+	done: 'text-status-done-text',
 }
 
 const CHIP_BG: Record<BetStatusState, string> = {
@@ -37,6 +42,14 @@ const CHIP_BG: Record<BetStatusState, string> = {
 	progressing: 'bg-status-active-bg text-status-active-text',
 	stalled: 'bg-status-in_review-bg text-status-in_review-text',
 	idle: 'bg-transparent text-muted-foreground',
+	done: 'bg-status-done-bg text-status-done-text',
+}
+
+// Work-state mode (bet-work-state flag on): the same enum value reads "working" and the dot is
+// static. Off, nothing below applies and the chip renders exactly as before.
+function rowLabel(result: BetStatusResult): string {
+	if (result.workState && result.state === 'progressing') return 'working'
+	return STATE_LABEL[result.state]
 }
 
 // Row variant — dot + lowercase word. Used inline in the objects-overview Title cell.
@@ -49,24 +62,35 @@ export function IndicatorBadgeRow({
 	className?: string
 }) {
 	const state = result.state
+	const label = rowLabel(result)
+	const staticDot = result.workState && state === 'progressing'
 	return (
 		<span
 			className={cn(
-				'inline-flex items-center gap-1.5 text-xs leading-none',
+				'inline-flex min-w-0 items-center gap-1.5 text-xs leading-none',
 				ROW_TEXT[state],
 				className,
 			)}
-			aria-label={`Status: ${STATE_LABEL[state]}`}
+			aria-label={
+				result.mutedLine ? `Work state: ${label}. ${result.mutedLine}` : `Status: ${label}`
+			}
 		>
-			<span
-				aria-hidden="true"
-				className={cn(
-					'inline-block h-2 w-2 shrink-0 rounded-full',
-					DOT_COLOR[state],
-					state === 'waiting_on_human' && 'ring-2 ring-error/25',
-				)}
-			/>
-			{STATE_LABEL[state]}
+			{result.workState && state === 'done' ? (
+				<Check aria-hidden="true" className="h-3 w-3 shrink-0" />
+			) : (
+				<span
+					aria-hidden="true"
+					className={cn(
+						'inline-block h-2 w-2 shrink-0 rounded-full',
+						staticDot ? 'bg-success' : DOT_COLOR[state],
+						state === 'waiting_on_human' && 'ring-2 ring-error/25',
+					)}
+				/>
+			)}
+			{label}
+			{result.workState && result.mutedLine && (
+				<span className="truncate font-normal text-muted-foreground">{result.mutedLine}</span>
+			)}
 		</span>
 	)
 }
@@ -149,6 +173,7 @@ const HEADER_LABEL: Record<BetStatusState, string> = {
 	progressing: 'Progressing',
 	stalled: 'Stalled',
 	idle: 'Idle',
+	done: 'Done',
 }
 
 function IndicatorPopoverBody({

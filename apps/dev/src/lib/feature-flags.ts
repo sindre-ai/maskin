@@ -28,6 +28,15 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates the work state on a bet row in the Objects list (bet [People can't tell whether agents
+	 * are working on a bet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d33b109b-4113-4b8e-9373-8a98d2c4eb98)).
+	 * Actor-scoped, frontend only: read once, in the Objects route. Off means the bet chip renders
+	 * as it does today (72 hour rule, "progressing"). On means one state rolled up from the bet's
+	 * tasks (working, waiting, stalled, idle, done) with a muted line. Retire once it is on for
+	 * everyone.
+	 */
+	BET_WORK_STATE: 'bet-work-state',
+	/**
 	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
 	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
 	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and

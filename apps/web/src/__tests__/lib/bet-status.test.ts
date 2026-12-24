@@ -1,8 +1,11 @@
 import {
 	type BetLike,
 	type ChildTaskLike,
+	STALLED_CLAIMED_TASK_MS,
 	STALLED_THRESHOLD_MS,
+	buildBetStatuses,
 	classifyBetStatus,
+	rollUpBetWorkState,
 } from '@/lib/bet-status'
 import { describe, expect, it } from 'vitest'
 
@@ -22,7 +25,8 @@ function task(overrides: Partial<ChildTaskLike> & { id: string }): ChildTaskLike
 	}
 }
 
-describe('classifyBetStatus', () => {
+// Flag off (bet-work-state): the rule that shipped before the flag, kept as is (72 hours, no done).
+describe('classifyBetStatus (flag off, 72 hour rule)', () => {
 	it('returns idle when there are no child tasks', () => {
 		const result = classifyBetStatus(BET, [], NOW)
 		expect(result.state).toBe('idle')
@@ -213,5 +217,157 @@ describe('classifyBetStatus', () => {
 		const tasks = [task({ id: 't1', status: 'todo', updatedAt: null })]
 		const result = classifyBetStatus(BET, tasks, NOW)
 		expect(result.state).toBe('idle')
+	})
+})
+
+const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 60 * 60 * 1000).toISOString()
+
+describe('rollUpBetWorkState (flag on)', () => {
+	it('reads idle with "No tasks yet" for a bet with no tasks', () => {
+		const result = rollUpBetWorkState([], NOW)
+		expect(result.state).toBe('idle')
+		expect(result.mutedLine).toBe('No tasks yet')
+		expect(result.workState).toBe(true)
+	})
+
+	it('reads working when any task has a live session, whatever its status', () => {
+		const result = rollUpBetWorkState(
+			[
+				task({ id: 't1', status: 'todo', activeSessionId: 's1' }),
+				task({ id: 't2', status: 'in_progress', activeSessionId: 's2' }),
+				task({ id: 't3', status: 'done' }),
+			],
+			NOW,
+		)
+		expect(result.state).toBe('progressing')
+		expect(result.mutedLine).toBe('2 tasks running')
+	})
+
+	it('says "1 task running" for a single live session', () => {
+		const result = rollUpBetWorkState([task({ id: 't1', activeSessionId: 's1' })], NOW)
+		expect(result.mutedLine).toBe('1 task running')
+	})
+
+	it('reads done with "All 3 tasks done" when every task is done', () => {
+		const result = rollUpBetWorkState(
+			[
+				task({ id: 't1', status: 'done' }),
+				task({ id: 't2', status: 'completed' }),
+				task({ id: 't3', status: 'done' }),
+			],
+			NOW,
+		)
+		expect(result.state).toBe('done')
+		expect(result.mutedLine).toBe('All 3 tasks done')
+	})
+
+	it('ignores discarded and archived tasks when deciding done', () => {
+		const result = rollUpBetWorkState(
+			[task({ id: 't1', status: 'done' }), task({ id: 't2', status: 'discarded' })],
+			NOW,
+		)
+		expect(result.state).toBe('done')
+		expect(result.mutedLine).toBe('All 1 task done')
+	})
+
+	it('reads waiting when a task holds an open human decision and nothing is running', () => {
+		const result = rollUpBetWorkState(
+			[
+				task({
+					id: 't1',
+					status: 'todo',
+					metadata: { human_decision: true },
+					updatedAt: hoursAgo(3),
+				}),
+			],
+			NOW,
+		)
+		expect(result.state).toBe('waiting_on_human')
+		expect(result.mutedLine).toBe('Waiting 3 h')
+	})
+
+	it('reads stalled for a claimed task with no session and no update for more than 24 hours', () => {
+		const stale = new Date(NOW.getTime() - STALLED_CLAIMED_TASK_MS - 1000).toISOString()
+		const result = rollUpBetWorkState(
+			[task({ id: 't1', status: 'in_progress', updatedAt: stale })],
+			NOW,
+		)
+		expect(result.state).toBe('stalled')
+		expect(result.mutedLine).toBe('Silent for 1 day')
+	})
+
+	it('reads stalled for an in_review task silent for 3 days', () => {
+		const result = rollUpBetWorkState(
+			[task({ id: 't1', status: 'in_review', updatedAt: hoursAgo(80) })],
+			NOW,
+		)
+		expect(result.state).toBe('stalled')
+		expect(result.mutedLine).toBe('Silent for 3 days')
+	})
+
+	it('does not stall a claimed task at exactly 24 hours', () => {
+		const boundary = new Date(NOW.getTime() - STALLED_CLAIMED_TASK_MS).toISOString()
+		const result = rollUpBetWorkState(
+			[task({ id: 't1', status: 'in_progress', updatedAt: boundary })],
+			NOW,
+		)
+		expect(result.state).toBe('idle')
+	})
+
+	it('never stalls on backlog or todo tasks, however old', () => {
+		const result = rollUpBetWorkState(
+			[
+				task({ id: 't1', status: 'backlog', updatedAt: hoursAgo(500) }),
+				task({ id: 't2', status: 'todo', updatedAt: hoursAgo(500) }),
+			],
+			NOW,
+		)
+		expect(result.state).toBe('idle')
+		expect(result.mutedLine).toBe('Not claimed')
+	})
+
+	it('a live session wins over a stale claimed task', () => {
+		const result = rollUpBetWorkState(
+			[
+				task({ id: 't1', status: 'in_progress', updatedAt: hoursAgo(200) }),
+				task({ id: 't2', status: 'in_progress', activeSessionId: 's1' }),
+			],
+			NOW,
+		)
+		expect(result.state).toBe('progressing')
+	})
+
+	it('skips non-task children', () => {
+		const result = rollUpBetWorkState([task({ id: 'i1', type: 'insight', status: 'done' })], NOW)
+		expect(result.state).toBe('idle')
+		expect(result.mutedLine).toBe('No tasks yet')
+	})
+})
+
+describe('classifyBetStatus and buildBetStatuses with the work-state option', () => {
+	it('keeps the old rule when the option is off (72 hours, not 24)', () => {
+		const tasks = [task({ id: 't1', status: 'in_progress', updatedAt: hoursAgo(30) })]
+		expect(classifyBetStatus(BET, tasks, NOW).state).toBe('idle')
+		expect(classifyBetStatus(BET, tasks, NOW, { workState: true }).state).toBe('stalled')
+	})
+
+	it('groups tasks per bet from one task list and one relationship list', () => {
+		const bets: BetLike[] = [BET, { id: 'bet-2', type: 'bet', status: 'active' }]
+		const tasks = [
+			task({ id: 't1', status: 'in_progress', activeSessionId: 's1' }),
+			task({ id: 't2', status: 'done' }),
+		]
+		const map = buildBetStatuses(
+			bets,
+			tasks,
+			[
+				{ sourceId: 'bet-1', targetId: 't1' },
+				{ sourceId: 'bet-2', targetId: 't2' },
+			],
+			NOW,
+			{ workState: true },
+		)
+		expect(map.get('bet-1')?.state).toBe('progressing')
+		expect(map.get('bet-2')?.state).toBe('done')
 	})
 })

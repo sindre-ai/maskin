@@ -828,6 +828,9 @@ function ObjectsRoute() {
 	// misclassify any bet whose child tasks fell into the second page as
 	// `idle`) and are gated on whether any bets are actually visible so tabs
 	// like `insight` never pay for tasks + rels they don't render.
+	// The one read of the bet-work-state flag: off keeps the bet chip as it shipped (72 hour rule,
+	// "progressing"), on rolls the state up from the tasks (working, waiting, stalled, idle, done).
+	const betWorkStateFlag = useFeatureFlag('bet-work-state')
 	const hasVisibleBets = useMemo(
 		() => visibleObjects.some((o) => o.type === 'bet'),
 		[visibleObjects],
@@ -859,8 +862,10 @@ function ObjectsRoute() {
 	const betStatuses = useMemo<Map<string, BetStatusResult>>(() => {
 		if (!hasVisibleBets || !workspaceTasks || !breaksIntoRels) return new Map()
 		const bets = visibleObjects.filter((o) => o.type === 'bet')
-		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date())
-	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
+		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date(), {
+			workState: betWorkStateFlag,
+		})
+	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects, betWorkStateFlag])
 	// Done-of-total on bet rows (work-state-roll-up flag). Reads the task and
 	// breaks_into sets loaded above, so it adds no query. Flag off: undefined,
 	// and the rows render as before.
