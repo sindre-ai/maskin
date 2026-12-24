@@ -86,6 +86,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType?: string
 		apiKeySessionId?: string | null
 		maskinSessionId?: string
 	}
@@ -482,6 +483,8 @@ export async function proxyMcp(
 				annotations: annotationCache.get(cacheKey)?.get(toolName),
 				access,
 				sessionId,
+				// An agent's own key with no session is a harness outside Maskin: the same rules apply.
+				outside: !sessionId && c.get('actorType') === 'agent',
 				door: 'gateway',
 			})
 			if (answer.answer !== 'allow') {

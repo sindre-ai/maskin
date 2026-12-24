@@ -313,6 +313,25 @@
 	gap: 8px;
 }
 
+.mandat-card {
+	padding: 12px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface);
+}
+
+.mandat-card-text {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.mandat-card-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
 	.mandat-agent,
 	.mandat-button {

@@ -145,3 +145,24 @@ export interface RuleRemoval {
 	kind: string
 	via: 'who_may'
 }
+
+/** One call waiting for a person: the card an outside host shows. The text is the card in plain words. */
+export interface MandatHold {
+	id: string
+	agent: string
+	tool: string
+	text: string
+	at: string
+}
+
+/**
+ * One tap on a card. The host sends requestId as the idempotency key, so a retry answers once, and
+ * checks again on its server that this person may answer (and may make a call automatic).
+ */
+export interface HoldAnswer {
+	requestId: string
+	hold: string
+	answer: 'approve' | 'reject'
+	/** Approve only: this kind of call is automatic for the agent from now on. */
+	makeAutomatic?: { to: 'tell' }
+}
