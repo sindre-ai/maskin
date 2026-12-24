@@ -1,4 +1,5 @@
 import type { Database } from '@maskin/db'
+import type { StorageProvider } from '@maskin/storage'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { logger } from '../../../logger'
 import { getCredential } from '../../lookup'
@@ -11,6 +12,7 @@ import {
 } from './credentials'
 import { META_GRAPH_HOST, META_GRAPH_VERSION } from './graph'
 import { registerPeopleTools } from './people-tools'
+import { registerPublishTools } from './publish-tools'
 import { type MetaToolContext, type MetaToolOutcome, ok, refused, runMetaTool } from './tool-call'
 
 /**
@@ -30,6 +32,12 @@ export interface MetaMcpContext extends MetaToolContext {
 	loadCredentials?: () => Promise<MetaCredentials>
 	/** Overridable in tests. */
 	fetchImpl?: typeof fetch
+	/** File storage, to make addresses Meta can fetch for the files of a post. */
+	storage?: Pick<StorageProvider, 'presignDownload'>
+	/** How long to wait between checks of an Instagram media container, and in total. Tests set these. */
+	sleep?: (ms: number) => Promise<void>
+	pollMs?: number
+	maxWaitMs?: number
 }
 
 export type TokenResult =
@@ -131,5 +139,6 @@ export function createMetaMcpServer(
 	)
 
 	registerPeopleTools(server, ctx)
+	registerPublishTools(server, ctx)
 	return server
 }

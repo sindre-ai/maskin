@@ -232,7 +232,13 @@ const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
 	// Meta: tools are added here by exact name with each tool module (publish and reply tools, and
 	// the access-change tools, which refuse on their own whatever the level, see
 	// providers/meta/access-change.ts). Every other Meta write stays full.
-	meta: new Set(['page_role_assign', 'page_role_remove', 'business_person_invite']),
+	meta: new Set([
+		'page_role_assign',
+		'page_role_remove',
+		'business_person_invite',
+		'instagram_publish',
+		'page_publish',
+	]),
 	// Resend and Numina, by exact name (tool-levels-resend-numina.ts).
 	...RESEND_NUMINA_DRAFT_TOOLS,
 	// A purchase voucher draft, a receipt in the archive, and a group voucher with book false (the
