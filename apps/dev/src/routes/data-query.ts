@@ -11,6 +11,7 @@ import {
 	createApiError,
 	dataQueryResultSchema,
 	dataQuerySpecSchema,
+	parseDayBound,
 	parseRelativeBound,
 } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
@@ -66,6 +67,16 @@ function boundSql(value: string, tz: string): SqlFragment {
 	return sql`(${base} - ${intervalSql(rel)})`
 }
 
+/** A day bound as SQL text `YYYY-MM-DD`: the day itself, or `today` minus N units in `tz`. */
+function daySql(value: string, tz: string): SqlFragment {
+	const parsed = parseDayBound(value)
+	if (parsed && 'iso' in parsed) return sql`${parsed.iso}::text`
+	const rel = parsed?.relative
+	const today = sql`date_trunc('day', now() AT TIME ZONE ${tz})`
+	const day = rel && rel.amount > 0 ? sql`(${today} - ${intervalSql(rel)})` : today
+	return sql`to_char(${day}, 'YYYY-MM-DD')`
+}
+
 function intervalSql(rel: RelativeBound): SqlFragment {
 	const n = rel.amount
 	if (rel.unit === 'h') return sql`make_interval(hours => ${n}::int)`
@@ -103,13 +114,21 @@ function fromAndWhere(workspaceId: string, spec: DataQuerySpec) {
 	for (const [field, value] of Object.entries(filters.metadata ?? {})) {
 		where.push(sql`o.metadata -> ${field}::text = ${JSON.stringify(value)}::jsonb`)
 	}
+	const tz = spec.timezone ?? 'UTC'
+	for (const [field, window] of Object.entries(filters.metadata_date ?? {})) {
+		// The day is the first ten characters of the stored text, so a plain date and an ISO
+		// datetime both work and compare as text. Anything not shaped like a day never matches.
+		const day = sql`left(o.metadata ->> ${field}::text, 10)`
+		where.push(sql`${day} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`)
+		if (window.on_or_after) where.push(sql`${day} >= ${daySql(window.on_or_after, tz)}`)
+		if (window.on_or_before) where.push(sql`${day} <= ${daySql(window.on_or_before, tz)}`)
+	}
 	where.push(
 		...buildObjectFieldFilterConditions(
 			{ metadata_empty: filters.metadata_empty, metadata_not_empty: filters.metadata_not_empty },
 			ALIASED_OBJECT_REFS,
 		),
 	)
-	const tz = spec.timezone ?? 'UTC'
 	if (filters.created_after) where.push(sql`o.created_at >= ${boundSql(filters.created_after, tz)}`)
 	if (filters.created_before)
 		where.push(sql`o.created_at < ${boundSql(filters.created_before, tz)}`)
@@ -147,9 +166,13 @@ export function buildNextChangeSql(workspaceId: string, spec: DataQuerySpec): Sq
 	}
 
 	const bucket = timeBucket(spec.group_by)
-	const usesToday = Object.values(filters).some(
-		(v) => typeof v === 'string' && parseRelativeBound(v)?.base === 'today',
-	)
+	const usesToday =
+		Object.values(filters).some(
+			(v) => typeof v === 'string' && parseRelativeBound(v)?.base === 'today',
+		) ||
+		Object.values(filters.metadata_date ?? {}).some((w) =>
+			[w.on_or_after, w.on_or_before].some((v) => v && parseRelativeBound(v)?.base === 'today'),
+		)
 	if (bucket?.unit === 'hour') {
 		candidates.push(
 			sql`((date_trunc('hour', now() AT TIME ZONE ${tz}) + interval '1 hour') AT TIME ZONE ${tz})`,
@@ -328,7 +351,7 @@ const dataQueryParamsSchema = querySchema.extend({
 const DATA_QUERY_TIMEOUT_MS = 15_000
 
 /** Runs the aggregation under its own statement timeout and shapes the whole answer. */
-async function runDataQuery(
+export async function runDataQuery(
 	db: Database,
 	workspaceId: string,
 	spec: DataQuerySpec,
@@ -373,7 +396,7 @@ const MAX_CONCURRENT_DATA_QUERIES = 3
 let activeDataQueries = 0
 const waitingDataQueries: Array<() => void> = []
 
-async function withDataQuerySlot<T>(work: () => Promise<T>): Promise<T> {
+export async function withDataQuerySlot<T>(work: () => Promise<T>): Promise<T> {
 	if (activeDataQueries >= MAX_CONCURRENT_DATA_QUERIES) {
 		await new Promise<void>((resolve) => waitingDataQueries.push(resolve))
 	}
