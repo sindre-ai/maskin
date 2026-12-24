@@ -1,4 +1,5 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { PendingChangeBadge } from '@/components/shared/pending-change-count'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { readEventStatusTransition } from '@/components/triggers/trigger-form'
 import { Switch } from '@/components/ui/switch'
@@ -104,7 +105,10 @@ export function TriggerRow({
 			</span>
 
 			<div className="pointer-events-none relative min-w-0 flex-1 leading-[1.4]">
-				<p className="truncate text-[13px] font-bold text-foreground">{trigger.name}</p>
+				<p className="flex items-center gap-2">
+					<span className="truncate text-[13px] font-bold text-foreground">{trigger.name}</span>
+					<PendingChangeBadge kind="trigger" id={trigger.id} />
+				</p>
 				<p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">{description}</p>
 			</div>
 

@@ -1,0 +1,176 @@
+import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
+import { Button } from '@/components/ui/button'
+import { useCanWrite } from '@/hooks/use-can-write'
+import { usePendingChange, useResolvePendingChange } from '@/hooks/use-pending-item-changes'
+import { ApiError, type PendingItemChange, type PendingItemKind } from '@/lib/api'
+import { useWorkspace } from '@/lib/workspace-context'
+import { Lock } from 'lucide-react'
+import { toast } from 'sonner'
+
+const FIELD_LABELS: Record<string, string> = {
+	name: 'Name',
+	email: 'Email',
+	description: 'Outcome',
+	system_prompt: 'Instructions',
+	tools: 'Tools',
+	memory: 'Memory',
+	llm_provider: 'Provider',
+	llm_config: 'Model settings',
+	default_workspace_id: 'Default workspace',
+	mailbox: 'Mailbox',
+	tags: 'Tags',
+	starter_prompts: 'Starter prompts',
+	initials: 'Initials',
+	type: 'Type',
+	config: 'Settings',
+	action_prompt: 'Prompt',
+	target_actor_id: 'Agent to start',
+	enabled: 'On or off',
+	clear_auto_paused: 'Resume after Slack pause',
+}
+
+function fieldLabel(field: string): string {
+	return FIELD_LABELS[field] ?? field.replace(/_/g, ' ')
+}
+
+/** A stored value as text: a string as it is, anything else as indented JSON, empty as a dash. */
+function showValue(value: unknown): string {
+	if (value === null || value === undefined || value === '') return 'Nothing set'
+	if (typeof value === 'string') return value
+	return JSON.stringify(value, null, 2)
+}
+
+function ValueBox({ label, value, tone }: { label: string; value: unknown; tone: 'old' | 'new' }) {
+	return (
+		<div className="min-w-0 flex-1">
+			<div className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-muted-foreground">
+				{label}
+			</div>
+			<pre
+				className={
+					tone === 'old'
+						? 'max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-subtle bg-muted/50 p-2 text-[12.5px] text-muted-foreground'
+						: 'max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-brand/30 bg-brand-subtle p-2 text-[12.5px] text-foreground'
+				}
+			>
+				{showValue(value)}
+			</pre>
+		</div>
+	)
+}
+
+function describeWhen(iso: string): string {
+	const at = new Date(iso)
+	return Number.isNaN(at.getTime())
+		? ''
+		: at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+/**
+ * What an agent asked for on a locked agent or trigger, old value and new value per field, with
+ * Approve and Reject. Approving applies it once, as the person. Nothing is drawn while the
+ * `item-lock` flag is off, or while the item is unlocked with nothing waiting; a locked item with
+ * nothing waiting says so, so the empty state is known to be empty and not broken.
+ */
+export function PendingChangeCard({
+	kind,
+	id,
+	locked,
+}: {
+	kind: PendingItemKind
+	id: string
+	locked: boolean
+}) {
+	const { workspaceId } = useWorkspace()
+	const canWrite = useCanWrite()
+	const { data: change, isError } = usePendingChange(workspaceId, kind, id)
+	const resolve = useResolvePendingChange(workspaceId, kind)
+
+	if (isError) return null
+	if (!change) {
+		if (!locked) return null
+		return (
+			<p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+				<Lock size={12} aria-hidden />
+				Locked. No change is waiting for approval.
+			</p>
+		)
+	}
+
+	const act = (decision: 'approve' | 'reject') =>
+		resolve.mutate(
+			{ id: change.id, decision },
+			{
+				onSuccess: () =>
+					toast.success(decision === 'approve' ? 'Change applied' : 'Change rejected'),
+				onError: (err) =>
+					toast.error(
+						err instanceof ApiError
+							? err.message
+							: `Couldn't ${decision === 'approve' ? 'approve' : 'reject'} the change`,
+					),
+			},
+		)
+
+	return (
+		<section
+			aria-label="Change waiting for approval"
+			className="flex flex-col gap-3 rounded-lg border border-brand/40 bg-card p-4"
+		>
+			<header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+				<div className="flex flex-col gap-0.5">
+					<h2 className="text-[15px] font-semibold text-foreground">Change waiting for approval</h2>
+					<p className="text-[13px] text-muted-foreground">
+						{change.proposed_by_name ?? 'An agent'} asked for this
+						{change.proposed_at ? ` on ${describeWhen(change.proposed_at)}` : ''}. Approving applies
+						it once.
+					</p>
+				</div>
+				<div className="flex items-center gap-2">
+					<ViewerTooltip>
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={!canWrite || resolve.isPending}
+							onClick={() => act('reject')}
+						>
+							Reject
+						</Button>
+					</ViewerTooltip>
+					<ViewerTooltip>
+						<Button
+							size="sm"
+							disabled={!canWrite || resolve.isPending}
+							onClick={() => act('approve')}
+						>
+							Approve
+						</Button>
+					</ViewerTooltip>
+				</div>
+			</header>
+			<PendingChangeFields change={change} />
+		</section>
+	)
+}
+
+function PendingChangeFields({ change }: { change: PendingItemChange }) {
+	const isReset = change.operation === 'reset'
+	return (
+		<div className="flex flex-col gap-3">
+			{isReset && (
+				<p className="text-[13px] text-foreground">
+					Put this agent back to its factory settings. These fields change:
+				</p>
+			)}
+			{change.changes.map((c) => (
+				<div key={c.field} className="flex flex-col gap-1.5">
+					<div className="text-[13px] font-semibold text-foreground">{fieldLabel(c.field)}</div>
+					<div className="flex flex-col gap-2 sm:flex-row">
+						<ValueBox label="Now" value={c.old} tone="old" />
+						{!isReset && <ValueBox label="Asked for" value={c.new} tone="new" />}
+					</div>
+				</div>
+			))}
+		</div>
+	)
+}

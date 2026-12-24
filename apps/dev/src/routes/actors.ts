@@ -85,6 +85,12 @@ import {
 	idParamSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import {
+	AGENT_RESET_FIELDS,
+	type ApplyResult,
+	proposeChange,
+	voidPendingIfStale,
+} from '../lib/pending-item-changes'
 import { resolveClientSourceTag } from '../lib/sentry'
 import { serialize, serializeArray } from '../lib/serialize'
 import {
@@ -1427,13 +1433,32 @@ const updateActorRoute = createRoute({
 	},
 })
 
-app.openapi(updateActorRoute, (async (c) => {
-	const db = c.get('db')
-	const actorId = c.get('actorId')
-	const { id } = c.req.valid('param')
-	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
-	const body = c.req.valid('json')
+export interface ActorUpdateContext {
+	/** The caller. For an approval, the person who tapped Approve. */
+	actorId: string
+	actorType: string | undefined
+	workspaceRole: string | undefined
+	id: string
+	workspaceId: string | undefined
+	body: z.infer<typeof updateActorSchema>
+	/** True when a person's approval is applying a stored proposal: it must not void itself. */
+	approval?: boolean
+}
+
+/**
+ * The whole of PATCH /api/actors/:id, authorisation included, as a function. The route calls it for
+ * the caller; an approval calls it for the approver with the stored proposal as the body, so the
+ * same per-field checks run for the person who approves (only an admin may change tools,
+ * llm_config, envFrom, a mailbox and so on) and a plain member's tap cannot let one through.
+ */
+export async function applyActorUpdate(
+	db: Database,
+	ctx: ActorUpdateContext,
+): Promise<ApplyResult> {
+	const { actorId, id, workspaceId, body } = ctx
+	const reply = (payload: unknown, status = 200): ApplyResult => ({ status, body: payload })
 	let lockChangedTo: boolean | null = null
+	let proposeInstead = false
 
 	const [existing] = await db
 		.select({
@@ -1448,16 +1473,16 @@ app.openapi(updateActorRoute, (async (c) => {
 		.limit(1)
 
 	if (!existing) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
 	}
 
 	if (existing.type === 'agent' && !(await actorsShareWorkspace(db, actorId, id, workspaceId))) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
 	}
 
 	if (existing.type === 'human' && id !== actorId) {
 		if (!workspaceId) {
-			return c.json(createApiError('FORBIDDEN', 'Workspace context is required'), 403)
+			return reply(createApiError('FORBIDDEN', 'Workspace context is required'), 403)
 		}
 
 		const [callerMembership] = await db
@@ -1469,11 +1494,11 @@ app.openapi(updateActorRoute, (async (c) => {
 			.limit(1)
 
 		if (!callerMembership || !['owner', 'admin'].includes(callerMembership.role)) {
-			return c.json(createApiError('FORBIDDEN', 'Only workspace admins can update humans'), 403)
+			return reply(createApiError('FORBIDDEN', 'Only workspace admins can update humans'), 403)
 		}
 
 		if (!(await isWorkspaceMember(db, id, workspaceId))) {
-			return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+			return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
 		}
 	}
 
@@ -1485,7 +1510,7 @@ app.openapi(updateActorRoute, (async (c) => {
 		id !== actorId &&
 		!(await isAdminOfSharedWorkspace(db, actorId, id, workspaceId))
 	) {
-		return c.json(
+		return reply(
 			createApiError(
 				'FORBIDDEN',
 				"Only workspace admins can change another actor's tools or llm_config",
@@ -1501,7 +1526,7 @@ app.openapi(updateActorRoute, (async (c) => {
 		id !== actorId &&
 		!(await isAdminOfSharedWorkspace(db, actorId, id, workspaceId))
 	) {
-		return c.json(
+		return reply(
 			createApiError(
 				'FORBIDDEN',
 				"Only workspace admins can change another actor's starter prompts",
@@ -1517,7 +1542,7 @@ app.openapi(updateActorRoute, (async (c) => {
 		id !== actorId &&
 		!(await isAdminOfSharedWorkspace(db, actorId, id, workspaceId))
 	) {
-		return c.json(
+		return reply(
 			createApiError('FORBIDDEN', "Only workspace admins can change another actor's initials"),
 			403,
 		)
@@ -1531,7 +1556,7 @@ app.openapi(updateActorRoute, (async (c) => {
 		!sameEnvFrom(body.tools.envFrom, (existing.tools as { envFrom?: unknown } | null)?.envFrom) &&
 		!(await isAdminOfSharedWorkspace(db, actorId, id, workspaceId, { humanOnly: true }))
 	) {
-		return c.json(
+		return reply(
 			createApiError('FORBIDDEN', 'Only a human workspace admin can change tools.envFrom'),
 			403,
 		)
@@ -1543,10 +1568,10 @@ app.openapi(updateActorRoute, (async (c) => {
 	let mailbox: string | null | undefined
 	if (body.mailbox !== undefined) {
 		if (existing.type !== 'agent') {
-			return c.json(createApiError('BAD_REQUEST', 'Only an agent has a mailbox'), 400)
+			return reply(createApiError('BAD_REQUEST', 'Only an agent has a mailbox'), 400)
 		}
 		if (!(await isAdminOfSharedWorkspace(db, actorId, id, workspaceId, { humanOnly: true }))) {
-			return c.json(
+			return reply(
 				createApiError('FORBIDDEN', 'Only a human workspace admin can set an agent mailbox'),
 				403,
 			)
@@ -1556,7 +1581,7 @@ app.openapi(updateActorRoute, (async (c) => {
 		} else {
 			mailbox = normalizeMailbox(body.mailbox)
 			if (!mailbox) {
-				return c.json(
+				return reply(
 					createApiError('BAD_REQUEST', 'The mailbox must be one plain email address', [
 						{ field: 'mailbox', message: 'Use an address like name@example.com' },
 					]),
@@ -1564,7 +1589,7 @@ app.openapi(updateActorRoute, (async (c) => {
 				)
 			}
 			if (await mailboxTakenBy(db, mailbox, id)) {
-				return c.json(
+				return reply(
 					createApiError('CONFLICT', 'Another agent already uses that mailbox', [
 						{ field: 'mailbox', message: 'Already in use' },
 					]),
@@ -1578,7 +1603,7 @@ app.openapi(updateActorRoute, (async (c) => {
 	// it, and only to a workspace it belongs to (null clears it).
 	if (body.default_workspace_id !== undefined) {
 		if (id !== actorId) {
-			return c.json(
+			return reply(
 				createApiError('FORBIDDEN', 'Only an actor can change its own default workspace'),
 				403,
 			)
@@ -1587,7 +1612,7 @@ app.openapi(updateActorRoute, (async (c) => {
 			body.default_workspace_id !== null &&
 			!(await isWorkspaceMember(db, id, body.default_workspace_id))
 		) {
-			return c.json(
+			return reply(
 				createApiError('BAD_REQUEST', 'You are not a member of that workspace', [
 					{ field: 'default_workspace_id', message: 'Not a member of this workspace' },
 				]),
@@ -1599,7 +1624,7 @@ app.openapi(updateActorRoute, (async (c) => {
 	// A viewer is read-only, but the default workspace is the caller's own preference
 	// (the settings toggle), not workspace data, so a body of only that key stays open.
 	if (Object.keys(body).some((key) => key !== 'default_workspace_id')) {
-		await assertActorWriterAccess(db, actorId, id, workspaceId, c.get('workspaceRole'))
+		await assertActorWriterAccess(db, actorId, id, workspaceId, ctx.workspaceRole)
 	}
 
 	// The lock. Only an agent can be locked. An agent that would change the lock is refused here,
@@ -1608,18 +1633,20 @@ app.openapi(updateActorRoute, (async (c) => {
 		const guard = await guardEdit(db, {
 			kind: 'agent',
 			id,
-			caller: { actorId, actorType: c.get('actorType'), workspaceId },
+			caller: { actorId, actorType: ctx.actorType, workspaceId },
 			operation: 'update',
 			payload: body,
 			entity: { workspaceId: null, metadata: existing.metadata },
+			deferProposal: true,
 		})
-		if (guard.refusal) return c.json(guard.refusal.body, guard.refusal.status)
+		if (guard.refusal) return reply(guard.refusal.body, guard.refusal.status)
 		lockChangedTo = guard.lockChangedTo
+		proposeInstead = guard.propose === true
 	} else if (body.edit_locked !== undefined) {
-		return c.json(createApiError('BAD_REQUEST', 'Only an agent can be locked'), 400)
+		return reply(createApiError('BAD_REQUEST', 'Only an agent can be locked'), 400)
 	}
 	if (body.edit_locked !== undefined && !workspaceId) {
-		return c.json(createApiError('BAD_REQUEST', 'Lock needs the X-Workspace-Id header'), 400)
+		return reply(createApiError('BAD_REQUEST', 'Lock needs the X-Workspace-Id header'), 400)
 	}
 
 	// Tags group agents, for example by team. Only agents carry them. They live on the actor's
@@ -1627,10 +1654,10 @@ app.openapi(updateActorRoute, (async (c) => {
 	let tags: string[] | undefined
 	if (body.tags !== undefined) {
 		if (existing.type !== 'agent') {
-			return c.json(createApiError('BAD_REQUEST', 'Only an agent carries tags'), 400)
+			return reply(createApiError('BAD_REQUEST', 'Only an agent carries tags'), 400)
 		}
 		if (!workspaceId) {
-			return c.json(createApiError('BAD_REQUEST', 'Tags need the X-Workspace-Id header'), 400)
+			return reply(createApiError('BAD_REQUEST', 'Tags need the X-Workspace-Id header'), 400)
 		}
 		tags = normalizeTags(body.tags)
 	}
@@ -1640,7 +1667,7 @@ app.openapi(updateActorRoute, (async (c) => {
 	let starterPrompts: string[] | undefined
 	if (body.starter_prompts !== undefined) {
 		if (existing.type !== 'agent') {
-			return c.json(createApiError('BAD_REQUEST', 'Only an agent carries starter prompts'), 400)
+			return reply(createApiError('BAD_REQUEST', 'Only an agent carries starter prompts'), 400)
 		}
 		// No workspace header is fine: the write is the agent's own metadata, like the mailbox. Only
 		// the audit event below is per workspace, so it is recorded when the header is there.
@@ -1652,11 +1679,11 @@ app.openapi(updateActorRoute, (async (c) => {
 	let initials: string | null | undefined
 	if (body.initials !== undefined) {
 		if (existing.type !== 'agent') {
-			return c.json(createApiError('BAD_REQUEST', 'Only an agent carries initials'), 400)
+			return reply(createApiError('BAD_REQUEST', 'Only an agent carries initials'), 400)
 		}
 		initials = body.initials === null ? null : normalizeActorInitials(body.initials)
 		if (body.initials !== null && body.initials.trim() !== '' && initials === null) {
-			return c.json(
+			return reply(
 				createApiError('BAD_REQUEST', 'Initials must be 1 to 3 letters or digits', [
 					{ field: 'initials', message: 'Use 1 to 3 letters or digits' },
 				]),
@@ -1670,7 +1697,7 @@ app.openapi(updateActorRoute, (async (c) => {
 	if (tools !== undefined) {
 		const restored = restoreMaskedToolValues(tools, existing.tools)
 		if (restored.unresolved.length > 0) {
-			return c.json(
+			return reply(
 				createApiError(
 					'BAD_REQUEST',
 					'Masked tool config values have no stored value to keep; send the real value or leave the entry unchanged',
@@ -1694,7 +1721,7 @@ app.openapi(updateActorRoute, (async (c) => {
 			body.llm_provider !== undefined && body.llm_provider !== existing.llmProvider
 		const restored = restoreMaskedLlmConfig(llmConfig, providerChanged ? null : existing.llmConfig)
 		if (restored.unresolved.length > 0) {
-			return c.json(
+			return reply(
 				createApiError(
 					'BAD_REQUEST',
 					providerChanged
@@ -1721,11 +1748,25 @@ app.openapi(updateActorRoute, (async (c) => {
 			hasAgentKey: Boolean(llmConfig?.api_key),
 		})
 		if (refusal) {
-			return c.json(
+			return reply(
 				createApiError('BAD_REQUEST', refusal, [{ field: 'llm_config.model', message: refusal }]),
 				400,
 			)
 		}
+	}
+
+	// A locked agent and an agent caller: everything above passed, so keep the change as a pending
+	// change a person can approve instead of writing it.
+	if (proposeInstead) {
+		const refusal = await proposeChange(db, {
+			kind: 'agent',
+			id,
+			workspaceId,
+			proposedBy: actorId,
+			operation: 'update',
+			payload: body,
+		})
+		return reply(refusal.body, refusal.status)
 	}
 
 	const clearedMetadataKeys = [
@@ -1793,7 +1834,21 @@ app.openapi(updateActorRoute, (async (c) => {
 		})
 
 	if (!updated) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
+	}
+
+	// A person's own write that makes a waiting proposal stale (the lock turned off, or a field it
+	// changes edited) voids it. The write an approval makes is not that.
+	if (!ctx.approval) {
+		await voidPendingIfStale(db, {
+			kind: 'agent',
+			id,
+			actorId,
+			writtenFields: Object.keys(body).filter(
+				(key) => body[key as keyof typeof body] !== undefined,
+			),
+			lockTurnedOff: lockChangedTo === false,
+		})
 	}
 
 	if (tags !== undefined && workspaceId) {
@@ -1838,7 +1893,19 @@ app.openapi(updateActorRoute, (async (c) => {
 
 	updated.tools = await redactActorToolsForCaller(db, actorId, id, updated.tools)
 	updated.llm_config = maskLlmConfigSecrets(updated.llm_config)
-	return c.json(serialize(updated) as z.infer<typeof actorResponseSchema>)
+	return reply(serialize(updated) as z.infer<typeof actorResponseSchema>)
+}
+
+app.openapi(updateActorRoute, (async (c) => {
+	const result = await applyActorUpdate(c.get('db'), {
+		actorId: c.get('actorId'),
+		actorType: c.get('actorType'),
+		workspaceRole: c.get('workspaceRole'),
+		id: c.req.valid('param').id,
+		workspaceId: c.req.valid('header')['x-workspace-id'],
+		body: c.req.valid('json'),
+	})
+	return c.json(result.body as never, result.status as never)
 }) as RouteHandler<typeof updateActorRoute, Env>)
 
 // POST /:id/api-keys - Regenerate API key
@@ -1933,39 +2000,62 @@ const resetActorRoute = createRoute({
 	},
 })
 
-app.openapi(resetActorRoute, (async (c) => {
-	assertWorkspaceWriterRole(c.get('workspaceRole'))
-	const db = c.get('db')
-	const actorId = c.get('actorId')
-	const { id } = c.req.valid('param')
-	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+export interface ActorResetContext {
+	/** The caller. For an approval, the person who tapped Approve. */
+	actorId: string
+	actorType: string | undefined
+	workspaceRole: string | undefined
+	id: string
+	workspaceId: string
+	/** True when a person's approval is applying a stored reset: it must not void itself. */
+	approval?: boolean
+}
+
+/** POST /api/actors/:id/reset as a function, shared with an approval of a stored reset. */
+export async function applyActorReset(db: Database, ctx: ActorResetContext): Promise<ApplyResult> {
+	assertWorkspaceWriterRole(ctx.workspaceRole)
+	const { actorId, id, workspaceId } = ctx
+	const reply = (payload: unknown, status = 200): ApplyResult => ({ status, body: payload })
 
 	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
 	}
 
 	const [existing] = await db.select().from(actors).where(eq(actors.id, id)).limit(1)
 
 	if (!existing) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
 	}
 
 	if (!(await isWorkspaceMember(db, id, workspaceId))) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
 	}
 
 	if (!existing.isSystem) {
-		return c.json(createApiError('FORBIDDEN', 'Only system actors can be reset to defaults'), 403)
+		return reply(createApiError('FORBIDDEN', 'Only system actors can be reset to defaults'), 403)
 	}
 
 	const lock = await guardEdit(db, {
 		kind: 'agent',
 		id,
-		caller: { actorId, actorType: c.get('actorType'), workspaceId },
+		caller: { actorId, actorType: ctx.actorType, workspaceId },
 		operation: 'reset',
 		entity: { workspaceId: null, metadata: existing.metadata },
+		deferProposal: true,
 	})
-	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
+	if (lock.refusal) return reply(lock.refusal.body, lock.refusal.status)
+	// A locked agent and an agent caller: keep the reset as a pending change a person can approve.
+	if (lock.propose) {
+		const refusal = await proposeChange(db, {
+			kind: 'agent',
+			id,
+			workspaceId,
+			proposedBy: actorId,
+			operation: 'reset',
+			payload: {},
+		})
+		return reply(refusal.body, refusal.status)
+	}
 
 	// Whether the reset is about to clear starters someone could see, so it can be audited like the
 	// PATCH that set them. Read before the update, from the row as it was.
@@ -2015,7 +2105,18 @@ app.openapi(resetActorRoute, (async (c) => {
 		})
 
 	if (!updated) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
+	}
+
+	// A person's own reset changes the fields a waiting proposal may change, so it voids it.
+	if (!ctx.approval) {
+		await voidPendingIfStale(db, {
+			kind: 'agent',
+			id,
+			actorId,
+			writtenFields: [...AGENT_RESET_FIELDS],
+			lockTurnedOff: false,
+		})
 	}
 
 	await recordEvent(db, {
@@ -2041,7 +2142,18 @@ app.openapi(resetActorRoute, (async (c) => {
 	}
 
 	updated.llm_config = maskLlmConfigSecrets(updated.llm_config)
-	return c.json(serialize(updated) as z.infer<typeof actorResponseSchema>)
+	return reply(serialize(updated) as z.infer<typeof actorResponseSchema>)
+}
+
+app.openapi(resetActorRoute, (async (c) => {
+	const result = await applyActorReset(c.get('db'), {
+		actorId: c.get('actorId'),
+		actorType: c.get('actorType'),
+		workspaceRole: c.get('workspaceRole'),
+		id: c.req.valid('param').id,
+		workspaceId: c.req.valid('header')['x-workspace-id'],
+	})
+	return c.json(result.body as never, result.status as never)
 }) as RouteHandler<typeof resetActorRoute, Env>)
 
 // DELETE /:id - Delete actor (agents only)
