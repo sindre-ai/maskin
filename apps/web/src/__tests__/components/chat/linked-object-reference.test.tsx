@@ -9,6 +9,9 @@ let fieldDefinitions: Record<string, { name: string; type: string }[]> = {}
 
 vi.mock('sonner', () => ({ toast: (...args: unknown[]) => toast(...args) }))
 vi.mock('@/hooks/use-objects', () => ({ useObject: (id: string) => useObject(id) }))
+// What the server's GitHub read says: undefined while it loads.
+let githubReply: unknown
+vi.mock('@/hooks/use-github-link', () => ({ useGithubLink: () => githubReply }))
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: () => ({ data: [{ id: 'actor-1', name: 'Developer', type: 'agent' }] }),
 }))
@@ -38,6 +41,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 import {
+	GithubCardOrLink,
 	GithubReferenceChip,
 	ObjectReferenceCard,
 	ObjectReferenceChip,
@@ -129,8 +133,8 @@ describe('ObjectReferenceChip', () => {
 })
 
 describe('GithubReferenceChip', () => {
-	const pull = { type: 'pull', repo: 'maskin', number: 2637 } as const
-	const issue = { type: 'issue', repo: 'maskin', number: 12 } as const
+	const pull = { type: 'pull', owner: 'sindre-ai', repo: 'maskin', number: 2637 } as const
+	const issue = { type: 'issue', owner: 'sindre-ai', repo: 'maskin', number: 12 } as const
 
 	it('draws a pull request as an icon, repo and number, and opens GitHub in a new tab', () => {
 		const href = 'https://github.com/sindre-ai/maskin/pull/2637'
@@ -159,6 +163,109 @@ describe('GithubReferenceChip', () => {
 	it('wears the same plate as every other chip', () => {
 		render(<GithubReferenceChip target={pull} href="https://github.com/a/maskin/pull/2637" />)
 		expect(screen.getByRole('link')).toHaveClass('bg-muted', 'rounded-md', 'box-decoration-clone')
+	})
+})
+
+describe('GithubReferenceChip with a lookup', () => {
+	const pull = { type: 'pull', owner: 'sindre-ai', repo: 'maskin', number: 2637 } as const
+	const href = 'https://github.com/sindre-ai/maskin/pull/2637'
+	const ok = {
+		status: 'ok',
+		kind: 'pull',
+		repo: 'sindre-ai/maskin',
+		number: 2637,
+		title: 'Add the lookup route',
+		state: 'merged',
+		author: 'octo',
+		headBranch: 'feat/lookup',
+		baseBranch: 'main',
+		updatedAt: '2026-12-01T10:00:00Z',
+	}
+
+	afterEach(() => {
+		githubReply = undefined
+	})
+
+	it('shows the state as a dot once the server has read it, and says it in the name', () => {
+		githubReply = ok
+		render(<GithubReferenceChip target={pull} href={href} workspaceId={WS} lookup />)
+		const chip = screen.getByRole('link', {
+			name: 'Pull request, Merged: Add the lookup route, opens GitHub',
+		})
+		expect(chip).toHaveAttribute('href', href)
+		expect(chip).toHaveAttribute('target', '_blank')
+		expect(chip.querySelector('[data-github-state="merged"]')).not.toBeNull()
+	})
+
+	it.each([
+		['still loading', undefined],
+		['not readable', { status: 'unavailable' }],
+	])('is exactly the plain chip while %s', (_, reply) => {
+		githubReply = reply
+		render(<GithubReferenceChip target={pull} href={href} workspaceId={WS} lookup />)
+		const chip = screen.getByRole('link', { name: 'Pull request maskin #2637, opens GitHub' })
+		expect(chip.querySelector('span.rounded-full')).toBeNull()
+		expect(chip.querySelectorAll('svg')).toHaveLength(2)
+	})
+
+	it('never looks up a link the message did not allow', () => {
+		githubReply = ok
+		render(<GithubReferenceChip target={pull} href={href} />)
+		expect(
+			screen.getByRole('link', { name: 'Pull request maskin #2637, opens GitHub' }),
+		).toBeTruthy()
+	})
+})
+
+describe('GithubCardOrLink', () => {
+	const href = 'https://github.com/sindre-ai/maskin/pull/2637'
+	const link = {
+		href,
+		target: { type: 'pull', owner: 'sindre-ai', repo: 'maskin', number: 2637 },
+	} as const
+	const plain = <a href={href}>the plain chip</a>
+
+	afterEach(() => {
+		githubReply = undefined
+	})
+
+	it.each([
+		['while the state loads', undefined],
+		['when the state cannot be read', { status: 'unavailable' }],
+	])('keeps the plain chip %s, with no card', (_, reply) => {
+		githubReply = reply
+		render(<GithubCardOrLink workspaceId={WS} link={link} fallback={plain} />)
+		expect(screen.getByText('the plain chip')).toBeInTheDocument()
+		expect(document.querySelector('[data-linked-card]')).toBeNull()
+	})
+
+	it('draws the card in place of the chip when the state is read: kind, state, title, author and branches', async () => {
+		githubReply = {
+			status: 'ok',
+			kind: 'pull',
+			repo: 'sindre-ai/maskin',
+			number: 2637,
+			title: 'Add the lookup route',
+			state: 'open',
+			author: 'octo',
+			headBranch: 'feat/lookup',
+			baseBranch: 'main',
+			updatedAt: '2026-12-01T10:00:00Z',
+		}
+		render(<GithubCardOrLink workspaceId={WS} link={link} fallback={plain} />)
+		expect(screen.queryByText('the plain chip')).not.toBeInTheDocument()
+		// Cards start folded: kind, title and state on one row.
+		expect(screen.getByText('Add the lookup route')).toBeInTheDocument()
+		expect(screen.getByText('Open')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: /Unfold card/ }))
+		const card = screen.getByRole('link', { name: /Pull request, Open: Add the lookup route/ })
+		expect(card).toHaveAttribute('href', href)
+		expect(card).toHaveAttribute('target', '_blank')
+		expect(card).toHaveTextContent('PULL REQUEST')
+		expect(card).toHaveTextContent('sindre-ai/maskin, feat/lookup into main')
+		expect(card).toHaveTextContent('Branches')
+		expect(card).toHaveTextContent('octo')
+		expect(card).toHaveTextContent('Updated')
 	})
 })
 

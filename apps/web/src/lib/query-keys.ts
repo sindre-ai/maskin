@@ -272,6 +272,9 @@ export const queryKeys = {
 		all: (workspaceId: string) => ['installed-loops', workspaceId] as const,
 		list: (workspaceId: string) => ['installed-loops', workspaceId, 'list'] as const,
 	},
+	githubLinks: {
+		detail: (workspaceId: string, ref: string) => ['github-links', workspaceId, ref] as const,
+	},
 	trash: {
 		all: (workspaceId: string) => ['trash', workspaceId] as const,
 		list: (workspaceId: string) => ['trash', workspaceId, 'list'] as const,
