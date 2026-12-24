@@ -246,6 +246,56 @@
 	}
 }
 
+.mandat-whomay {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-height: calc(100vh - 48px);
+	overflow-y: auto;
+}
+
+.mandat-whomay-cap {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.mandat-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 12px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface-sunken);
+}
+
+.mandat-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 13px;
+}
+
+.mandat-field select,
+.mandat-field input {
+	min-height: 36px;
+	padding: 0 8px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-sm);
+	background: var(--mandat-surface);
+	color: var(--mandat-fg);
+	font: inherit;
+}
+
+[data-mandat] select:focus-visible,
+.mandat-whomay select:focus-visible,
+.mandat-whomay input:focus-visible {
+	outline: 2px solid var(--mandat-focus);
+	outline-offset: 2px;
+}
+
 output.mandat-notice,
 output.mandat-sentence {
 	display: block;

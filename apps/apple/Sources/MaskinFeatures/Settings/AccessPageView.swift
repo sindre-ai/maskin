@@ -93,6 +93,12 @@ struct AccessPageView: View {
 					.disabled(!store.canEdit)
 					.accessibilityLabel(
 						"Change what \(store.selectedAgent?.name ?? "the agent") may do with \(thing.name)")
+					.swipeActions {
+						Button("Who may") { Task { await store.openWhoMay(thing) } }
+					}
+					.accessibilityAction(named: "Who may use \(thing.name)") {
+						Task { await store.openWhoMay(thing) }
+					}
 				}
 			} footer: {
 				Text(
@@ -113,6 +119,12 @@ struct AccessPageView: View {
 		}
 		.settingsListStyle()
 		.refreshable { await store.load() }
+		.sheet(
+			isPresented: Binding(
+				get: { store.whoMayThing != nil }, set: { if !$0 { store.closeWhoMay() } })
+		) {
+			if let thing = store.whoMayThing { WhoMaySheetView(store: store, thing: thing) }
+		}
 		.confirmationDialog(
 			target.map { "How far \(store.selectedAgent?.name ?? "the agent") goes with \($0.name)" } ?? "Access",
 			isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),

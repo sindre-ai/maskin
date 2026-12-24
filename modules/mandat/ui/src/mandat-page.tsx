@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { text } from './strings'
 import type {
 	MandatGrant,
 	MandatSnapshot,
@@ -16,18 +17,20 @@ export interface MandatPageProps {
 	onRungChange: (change: RungChange) => Promise<RungAnswer>
 	/** Which agent is open first. Defaults to the first agent. */
 	initialAgent?: string
-}
-
-const text = (strings: MandatStrings, key: string, vars: Record<string, string> = {}): string => {
-	const raw = strings[key]
-	if (raw === undefined) return key
-	return raw.replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? '')
+	/** When given, each thing gets a Who may button. The host draws the sheet (see WhoMaySheet). */
+	onOpenWhoMay?: (thing: MandatThing) => void
 }
 
 const alone = (rung: Rung): boolean => rung === 'tell' || rung === 'do'
 
 /** The page: pick an agent, see every thing it may use with its rung, change a rung. */
-export function MandatPage({ data, strings, onRungChange, initialAgent }: MandatPageProps) {
+export function MandatPage({
+	data,
+	strings,
+	onRungChange,
+	initialAgent,
+	onOpenWhoMay,
+}: MandatPageProps) {
 	const t = (key: string, vars?: Record<string, string>) => text(strings, key, vars)
 	const [agentId, setAgentId] = useState(initialAgent ?? data.agents[0]?.id ?? '')
 	const [editing, setEditing] = useState<MandatThing | null>(null)
@@ -123,6 +126,16 @@ export function MandatPage({ data, strings, onRungChange, initialAgent }: Mandat
 								>
 									{t('action.change')}
 								</button>
+								{onOpenWhoMay ? (
+									<button
+										type="button"
+										className="mandat-button"
+										aria-label={t('a11y.whoMay', { thing: th.name })}
+										onClick={() => onOpenWhoMay(th)}
+									>
+										{t('action.whoMay')}
+									</button>
+								) : null}
 							</li>
 						)
 					})}

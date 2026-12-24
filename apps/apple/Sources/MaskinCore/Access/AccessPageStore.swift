@@ -14,6 +14,10 @@ public final class AccessPageStore {
 	public private(set) var snapshot: AccessPageSnapshot?
 	public var selectedAgentId: String?
 	public private(set) var actionError: String?
+	/// The Who may sheet that is open, and the thing it is for.
+	public private(set) var whoMay: WhoMaySheetData?
+	public private(set) var whoMayThing: AccessThing?
+	public private(set) var whoMayError: String?
 
 	@ObservationIgnored private let remote: any AccessPageRemote
 
@@ -75,6 +79,58 @@ public final class AccessPageStore {
 			snapshot = before
 			actionError = Self.text(error)
 		}
+	}
+
+	/// Opens the Who may sheet for one thing, read from the server.
+	public func openWhoMay(_ thing: AccessThing) async {
+		whoMayError = nil
+		whoMayThing = thing
+		whoMay = nil
+		do {
+			whoMay = try await remote.whoMay(thing: thing.id)
+		} catch {
+			whoMayError = Self.text(error)
+		}
+	}
+
+	public func closeWhoMay() {
+		whoMay = nil
+		whoMayThing = nil
+		whoMayError = nil
+	}
+
+	/// Saves one rule. When its scope moved, the old rule goes too. Returns true when it saved.
+	@discardableResult
+	public func saveRule(_ draft: WhoMayRuleDraft) async -> Bool {
+		whoMayError = nil
+		do {
+			try await remote.saveRule(draft)
+			if draft.scopeMoved, let old = draft.replaces { try await remote.removeRule(id: old.id) }
+		} catch {
+			whoMayError = Self.text(error)
+			await reloadWhoMay()
+			return false
+		}
+		await reloadWhoMay()
+		return true
+	}
+
+	public func removeRule(_ rule: WhoMayRule) async {
+		whoMayError = nil
+		do {
+			try await remote.removeRule(id: rule.id)
+		} catch {
+			whoMayError = Self.text(error)
+		}
+		await reloadWhoMay()
+	}
+
+	/// Reads the sheet again, and the page behind it, so the count of rules that narrow a thing is right.
+	private func reloadWhoMay() async {
+		if let thing = whoMayThing, let fresh = try? await remote.whoMay(thing: thing.id) {
+			whoMay = fresh
+		}
+		await load()
 	}
 
 	private func replace(_ rung: AccessRung, agent: String, thing: String) {

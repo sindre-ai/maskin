@@ -1574,6 +1574,11 @@ export const api = {
 		/** The one access page: agents, things, one rung per agent and thing, the floors. */
 		grantsPage: (workspaceId: string) =>
 			request<GrantsPageResponse>('/mandates/grants-page', { workspaceId }),
+		/** The Who may sheet for one thing: its rules with scope, caps and the card's sentence. */
+		whoMay: (workspaceId: string, thingId: string) =>
+			request<WhoMayResponse>(`/mandates/who-may?thing=${encodeURIComponent(thingId)}`, {
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4684,6 +4689,33 @@ export interface GrantsPageResponse {
 		narrowedBy: number
 	}>
 	floors: Array<{ id: string; name: string }>
+}
+
+/** Same shape as apps/dev/src/lib/mandates/who-may.ts and the Mandat module's WhoMayData. */
+export interface WhoMayResponse {
+	v: 1
+	canEdit: boolean
+	thing: { id: string; name: string; provider: string }
+	agents: Array<{ id: string; name: string }>
+	capabilities: Array<{
+		kind: string
+		label: string
+		tiers: Array<'ask' | 'check_then_do' | 'do_and_tell'>
+		scopes: { audience: boolean; initiator: boolean }
+		editable: boolean
+		rules: Array<{
+			id: string
+			agentId: string | null
+			agentName: string | null
+			audience: 'internal' | 'existing_thread' | 'warm_contact' | 'first_contact' | 'public' | null
+			initiator: 'person' | 'routine' | 'agent' | 'unknown' | null
+			tier: 'ask' | 'check_then_do' | 'do_and_tell'
+			maxAmount: number | null
+			maxPerDay: number | null
+			source: string
+			sentence: string
+		}>
+	}>
 }
 
 export interface MandatesOverviewResponse {
