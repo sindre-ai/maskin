@@ -35,14 +35,20 @@ describe('captureToolBaseline', () => {
 		})
 		const out = await captureToolBaseline(db, input(HTTP))
 		expect(out).toEqual({ get_a: 'a'.repeat(64), update_b: 'b'.repeat(64) })
-		expect(probe).toHaveBeenCalledWith('https://tools.example.com/mcp', { 'X-Key': 'k' })
+		expect(probe).toHaveBeenCalledWith('https://tools.example.com/mcp', { 'X-Key': 'k' }, undefined)
+	})
+
+	it('hands the caller timeout to the probe, so a save can cap it', async () => {
+		probe.mockResolvedValue({ ok: true, tools: [{ name: 'get_a', fingerprint: 'a'.repeat(64) }] })
+		await captureToolBaseline(db, { ...input(HTTP), timeoutMs: 5000 })
+		expect(probe).toHaveBeenCalledWith('https://tools.example.com/mcp', { 'X-Key': 'k' }, 5000)
 	})
 
 	it('drops a header that still holds a placeholder', async () => {
 		fill.mockResolvedValue({ 'X-Key': 'k', 'X-Other': '${SOMETHING}' })
 		probe.mockResolvedValue({ ok: true, tools: [{ name: 'get_a', fingerprint: 'a'.repeat(64) }] })
 		await captureToolBaseline(db, input(HTTP))
-		expect(probe).toHaveBeenCalledWith('https://tools.example.com/mcp', { 'X-Key': 'k' })
+		expect(probe).toHaveBeenCalledWith('https://tools.example.com/mcp', { 'X-Key': 'k' }, undefined)
 	})
 
 	it('returns nothing, without throwing, when the probe fails', async () => {

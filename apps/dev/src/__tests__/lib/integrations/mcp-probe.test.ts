@@ -27,9 +27,8 @@ vi.mock('node:dns/promises', () => ({
 	),
 }))
 
-const { ProbeRefusedError, fetchWithCheckedRedirects, probeMcpTools } = await import(
-	'../../../lib/integrations/mcp-probe'
-)
+const { ProbeRefusedError, fetchWithCheckedRedirects, probeMcpTools, probeMcpToolsWithHeaders } =
+	await import('../../../lib/integrations/mcp-probe')
 
 describe('probeMcpTools', () => {
 	beforeEach(() => {
@@ -147,6 +146,37 @@ function chainFetch(chain: Record<string, Hop>) {
 }
 
 const START = 'https://api.example.com/mcp'
+
+describe('probeMcpToolsWithHeaders timeout', () => {
+	beforeEach(() => {
+		connect.mockReset()
+		listTools.mockReset()
+	})
+
+	it('gives up when the server is slower than the cap, and aborts what it started', async () => {
+		let seen: AbortSignal | undefined
+		connect.mockImplementation(
+			(_transport: unknown, options?: { signal?: AbortSignal }) =>
+				new Promise((_resolve, reject) => {
+					seen = options?.signal
+					options?.signal?.addEventListener('abort', () => reject(new Error('Request aborted')))
+				}),
+		)
+		const result = await probeMcpToolsWithHeaders('https://slow.example.com/mcp', {}, 20)
+		expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
+		expect(seen?.aborted).toBe(true)
+		expect(listTools).not.toHaveBeenCalled()
+	})
+
+	it('passes the cap to both calls as one deadline', async () => {
+		connect.mockResolvedValue(undefined)
+		listTools.mockResolvedValue({ tools: [] })
+		await probeMcpToolsWithHeaders('https://api.example.com/mcp', {}, 5000)
+		expect(connect.mock.calls[0]?.[1]).toMatchObject({ timeout: 5000 })
+		expect(listTools.mock.calls[0]?.[1]).toMatchObject({ timeout: 5000 })
+		expect(connect.mock.calls[0]?.[1].signal).toBe(listTools.mock.calls[0]?.[1].signal)
+	})
+})
 
 describe('fetchWithCheckedRedirects', () => {
 	it.each([

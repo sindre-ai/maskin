@@ -14,7 +14,14 @@ import { probeMcpToolsWithHeaders } from './mcp-probe'
  */
 export async function captureToolBaseline(
 	db: Database,
-	input: { workspaceId: string; callerId: string; label: string; server: CustomMcpServer },
+	input: {
+		workspaceId: string
+		callerId: string
+		label: string
+		server: CustomMcpServer
+		/** Cap on the whole probe. A save passes 5000 so a slow server never holds it up. */
+		timeoutMs?: number
+	},
 ): Promise<Record<string, string> | undefined> {
 	const { server } = input
 	if (!isGatewayable(server) || !server.url) return undefined
@@ -34,7 +41,7 @@ export async function captureToolBaseline(
 		const headers = Object.fromEntries(
 			Object.entries(filled).filter(([, v]) => !/\$\{[^}]*\}/.test(v)),
 		)
-		const probe = await probeMcpToolsWithHeaders(server.url, headers)
+		const probe = await probeMcpToolsWithHeaders(server.url, headers, input.timeoutMs)
 		if (!probe.ok) return undefined
 		const baseline = Object.fromEntries(probe.tools.map((t) => [t.name, t.fingerprint]))
 		return Object.keys(baseline).length > 0 ? baseline : undefined

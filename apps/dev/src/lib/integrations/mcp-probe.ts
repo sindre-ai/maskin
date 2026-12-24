@@ -114,7 +114,10 @@ export function fetchWithCheckedRedirects(
 	}
 }
 
-function describeFailure(err: unknown): McpProbeResult & { ok: false } {
+function describeFailure(
+	err: unknown,
+	timeoutMs: number = MCP_PROBE_TIMEOUT_MS,
+): McpProbeResult & { ok: false } {
 	const code = (err as { code?: number }).code
 	const message = err instanceof Error ? err.message : String(err)
 	if (code === 401 || code === 403 || /\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(message)) {
@@ -124,7 +127,7 @@ function describeFailure(err: unknown): McpProbeResult & { ok: false } {
 		return {
 			ok: false,
 			reason: 'unreachable',
-			message: `The server did not answer within ${MCP_PROBE_TIMEOUT_MS / 1000} seconds.`,
+			message: `The server did not answer within ${timeoutMs / 1000} seconds.`,
 		}
 	}
 	if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|certificate/i.test(message)) {
@@ -150,10 +153,15 @@ export async function probeMcpTools(serverUrl: string, apiKey?: string): Promise
 	)
 }
 
-/** The same probe with a server's own saved headers, as the save route needs. */
+/**
+ * The same probe with a server's own saved headers, as the save route needs. The optional timeout
+ * caps the whole probe (connect and list together), and aborts both calls when it runs out, so
+ * nothing keeps running behind a caller that has moved on.
+ */
 export async function probeMcpToolsWithHeaders(
 	serverUrl: string,
 	headers?: Record<string, string>,
+	timeoutMs: number = MCP_PROBE_TIMEOUT_MS,
 ): Promise<McpProbeResult> {
 	let url: URL
 	try {
@@ -173,8 +181,9 @@ export async function probeMcpToolsWithHeaders(
 		{ capabilities: {} },
 	)
 	try {
-		await client.connect(transport, { timeout: MCP_PROBE_TIMEOUT_MS })
-		const listed = await client.listTools(undefined, { timeout: MCP_PROBE_TIMEOUT_MS })
+		const requestOptions = { timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs) }
+		await client.connect(transport, requestOptions)
+		const listed = await client.listTools(undefined, requestOptions)
 		const tools = (listed.tools ?? []).slice(0, MAX_PROBED_TOOLS).map((t) => {
 			const { tag, rung } = tagTool({
 				provider: CUSTOM_MCP_PROVIDER,
@@ -196,7 +205,7 @@ export async function probeMcpToolsWithHeaders(
 		if (err instanceof ProbeRefusedError) {
 			return { ok: false, reason: 'blocked', message: err.message }
 		}
-		return describeFailure(err)
+		return describeFailure(err, timeoutMs)
 	} finally {
 		await client.close().catch(() => {})
 	}

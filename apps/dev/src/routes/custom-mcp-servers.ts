@@ -54,6 +54,9 @@ const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
 const nameSchema = z.string().trim().min(1).max(60)
 
+/** A save waits at most this long for the baseline probe, then saves with no baseline. */
+const SAVE_PROBE_TIMEOUT_MS = 5000
+
 const serverResponseSchema = z.object({
 	id: z.string().uuid(),
 	name: z.string(),
@@ -220,6 +223,7 @@ app.openapi(addServerRoute, (async (c) => {
 		callerId,
 		label: name,
 		server,
+		timeoutMs: SAVE_PROBE_TIMEOUT_MS,
 	})
 	const toStore: CustomMcpServer = baseline ? { ...server, tool_fingerprints: baseline } : server
 
@@ -428,7 +432,13 @@ app.openapi(updateServerRoute, (async (c) => {
 	const baseline =
 		kept && transportKey(stored) === transportKey(server)
 			? kept
-			: await captureToolBaseline(db, { workspaceId, callerId, label: name, server })
+			: await captureToolBaseline(db, {
+					workspaceId,
+					callerId,
+					label: name,
+					server,
+					timeoutMs: SAVE_PROBE_TIMEOUT_MS,
+				})
 	const toStore: CustomMcpServer = baseline ? { ...server, tool_fingerprints: baseline } : server
 
 	await db.transaction(async (tx) => {
