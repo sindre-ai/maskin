@@ -61,6 +61,19 @@ export interface MandatGrant {
 	limits?: MandatLimit[]
 }
 
+/** A step up the card offers for one grant. Every number has a source, or it is left out. */
+export interface MandatStepUp {
+	agent: string
+	thing: string
+	to: Rung
+	/** Answers a person saw that nothing went wrong with. */
+	clean: number
+	/** How many of those the checker agreed with. Null: no checker ran, so no number is shown. */
+	checkerAgreed: number | null
+	/** The 95 percent upper bound on the share of answers that are wrong, in percent. */
+	boundPercent: number
+}
+
 export interface MandatFloor {
 	id: string
 	name: string
@@ -83,6 +96,8 @@ export interface MandatSnapshot {
 	agents: MandatAgent[]
 	things: MandatThing[]
 	grants: MandatGrant[]
+	/** Absent or empty: nothing to offer, no card. */
+	stepUps?: MandatStepUp[]
 	floors: MandatFloor[]
 }
 
@@ -93,7 +108,7 @@ export interface RungChange {
 	thing: string
 	from: Rung
 	to: Rung
-	via: 'sheet'
+	via: 'sheet' | 'card'
 }
 
 /** One switch of a new protection. The host formats the date, the module never reads a clock. */

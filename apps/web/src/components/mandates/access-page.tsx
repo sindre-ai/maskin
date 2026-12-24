@@ -81,6 +81,12 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'sentence.sessions.new': 'Applies to sessions started after this.',
 	'sheet.legend': 'How far {agent} goes',
 	'sheet.same': 'That is the current rung.',
+	'stepup.title': 'Offers to give an agent more freedom',
+	'stepup.heading': '{agent} could do more with {thing}',
+	'stepup.clean': '{n} clean answers so far.',
+	'stepup.checker': 'The checker agreed with {n} of them.',
+	'stepup.bound': 'Under {percent} percent wrong, 95 percent sure.',
+	'stepup.accept': 'Move to {rung}',
 	'floors.title': 'Always asks, whatever the rung',
 	'floors.why': 'These stay with a person. No rung lifts them.',
 	'action.change': 'Change',
@@ -179,6 +185,8 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'stop.error': 'Could not do that. Nothing changed.',
 }
 
+// A card tap uses this same save. Check then do and Do and tell are not here: a tool call cannot be
+// held for them yet, so the server never offers a step to those two on a tool.
 const ACCESS_OF_RUNG: Partial<Record<Rung, 'none' | 'read' | 'draft' | 'read_write'>> = {
 	off: 'none',
 	read: 'read',

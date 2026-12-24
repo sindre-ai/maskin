@@ -4745,6 +4745,14 @@ export interface GrantsPageResponse {
 			actionTypes: string[] | null
 		}>
 	}>
+	stepUps: Array<{
+		agent: string
+		thing: string
+		to: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+		clean: number
+		checkerAgreed: number | null
+		boundPercent: number
+	}>
 	floors: Array<{ id: string; name: string }>
 }
 
