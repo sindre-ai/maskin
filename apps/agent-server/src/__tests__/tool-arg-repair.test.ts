@@ -65,6 +65,7 @@ const { createProxyServer } = require_('../../../../docker/agent-base/strip-imag
 		prefs?: null,
 		ttft?: { timeoutMs: number; attemptsPerProvider: number },
 		toolLoader?: boolean,
+		device?: unknown,
 		repair?: unknown,
 	) => Server
 }
@@ -626,6 +627,7 @@ describe('repair through the proxy over HTTP', () => {
 				null,
 				{ timeoutMs: 0, attemptsPerProvider: 0 },
 				false,
+				undefined,
 				{
 					state,
 					maxRetries: 3,

@@ -421,8 +421,8 @@ function createProxyServer(
 	providerPrefs = readProviderPrefs(process.env.MASKIN_PROVIDER_PREFS),
 	ttft = readTtftConfig(),
 	toolLoader = process.env.MASKIN_TOOL_LOADER === '1',
-	repair = readRepairConfig(),
 	deviceConfig = readDeviceConfig(),
+	repair = readRepairConfig(),
 ) {
 	const target = new URL(upstreamBaseUrl)
 	const device = deviceConfig ? createDeviceGuard(deviceConfig) : null
