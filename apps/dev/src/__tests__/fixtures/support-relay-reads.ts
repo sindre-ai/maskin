@@ -35,6 +35,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/lib/integrations/providers/slack/mention.ts',
 	'apps/dev/src/lib/integrations/providers/slack/unfurl.ts',
 	'apps/dev/src/lib/integrations/tool-use-seed.ts',
+	'apps/dev/src/lib/mandates/agents-of-workspace.ts',
 	'apps/dev/src/lib/mandates/overview.ts',
 	'apps/dev/src/lib/mandates/send-rules.ts',
 	'apps/dev/src/lib/membership-facts.ts',

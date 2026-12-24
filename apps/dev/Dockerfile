@@ -23,6 +23,7 @@ COPY extensions/notetaker/package.json extensions/notetaker/package.json
 COPY extensions/targets/package.json extensions/targets/package.json
 COPY extensions/work/package.json extensions/work/package.json
 COPY modules/mandat/api/package.json modules/mandat/api/package.json
+COPY modules/mandat/ui/package.json modules/mandat/ui/package.json
 COPY apps/dev/package.json apps/dev/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY apps/e2e/package.json apps/e2e/package.json
@@ -48,6 +49,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 COPY packages/ packages/
 COPY extensions/ extensions/
 COPY modules/mandat/api/ modules/mandat/api/
+COPY modules/mandat/ui/ modules/mandat/ui/
 RUN --mount=type=cache,id=turbo,target=/app/.turbo \
 	NODE_OPTIONS=--max-old-space-size=1536 pnpm exec turbo run build --filter='./packages/*'
 

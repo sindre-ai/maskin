@@ -241,6 +241,9 @@ importers:
       '@grafana/faro-web-sdk':
         specifier: ^2.11.0
         version: 2.11.0
+      '@mandat/ui':
+        specifier: workspace:*
+        version: link:../../modules/mandat/ui
       '@maskin/ext-crm':
         specifier: workspace:*
         version: link:../../extensions/crm
@@ -503,6 +506,19 @@ importers:
         specifier: ^0.45.2
         version: 0.45.2(@opentelemetry/api@1.9.1)(gel@2.2.0)(kysely@0.28.14)(postgres@3.4.9)
     devDependencies:
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
+  modules/mandat/ui:
+    dependencies:
+      react:
+        specifier: ^19.0.0
+        version: 19.2.5
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.2.14
       typescript:
         specifier: ^5.7.0
         version: 5.9.3

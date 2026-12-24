@@ -142,6 +142,15 @@ export const FLAGS = {
 	 */
 	MANDATES_PAGE: 'mandates-page',
 	/**
+	 * Gates the one access page in Settings (bet [One access system for agents](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/da90d7d4-3972-4d00-9f41-c341f137fd4b),
+	 * task [Build one page and its For You cards](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/628d1d4c-149f-4414-9e86-5f82484ab84a)):
+	 * per agent, every connected thing with its rung, and a change of rung. Web and iOS, actor-scoped:
+	 * the route and the Settings nav read it once on web, the screen reads it once on iOS. Off means
+	 * no page and no nav item. The route behind it is a read, safe with the flag off. Retire once
+	 * the page is on for everyone.
+	 */
+	ACCESS_PAGE: 'access-page',
+	/**
 	 * Caps the pushes an agent causes at 5 a day for the person (bet Mandates, autonomy and trace
 	 * for every actor, task 5). Ask cards (needs_you) and a person's own messages are never
 	 * counted or held back. Backend only, actor-scoped on the person the push is for: read once per

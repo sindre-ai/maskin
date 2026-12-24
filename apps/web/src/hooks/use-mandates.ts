@@ -57,3 +57,12 @@ export function useMandatePreview(workspaceId: string, body: MandateRowBody | nu
 		staleTime: 0,
 	})
 }
+
+/** Everything the one access page shows, read once. */
+export function useGrantsPage(workspaceId: string) {
+	return useQuery({
+		queryKey: queryKeys.mandates.grantsPage(workspaceId),
+		queryFn: () => api.mandates.grantsPage(workspaceId),
+		enabled: Boolean(workspaceId),
+	})
+}
