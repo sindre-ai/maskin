@@ -225,6 +225,29 @@ jobs:
         with:
           fetch-depth: 0
 
+      # A real S3-compatible store (the same image production uses) for the workspace delete
+      # proof, which lists a whole bucket after the delete. Same start and readiness wait as the
+      # end-to-end job, with the bucket the test makes for itself.
+      - name: Start SeaweedFS (S3-compatible store for the delete proof)
+        run: |
+          set -euo pipefail
+          docker run -d --name seaweedfs \
+            -p 8333:8333 -p 9333:9333 \
+            -v "$PWD/seaweedfs-s3.json":/etc/seaweedfs/s3.json:ro \
+            chrislusf/seaweedfs \
+            server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
+          for i in $(seq 1 60); do
+            if curl -sf --aws-sigv4 "aws:amz:us-east-1:s3" --user "admin:admin" \
+              -X PUT http://localhost:8333/seaweedfs-ready; then
+              echo "SeaweedFS ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::SeaweedFS never accepted a bucket PUT after 60s."
+          docker logs seaweedfs || true
+          exit 1
+
       - uses: pnpm/action-setup@v5
         with:
           version: 9.15.0
