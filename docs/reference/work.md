@@ -81,7 +81,7 @@ The lock in `createSession` that drops a second live start stays in place under 
 - `sessions.work_item_id`, `sessions.attempt`: nullable. The index on `sessions.work_item_id` is its own concurrent migration.
 - `notifications.work_item_id`: nullable column, index in its own concurrent migration. Nothing writes it yet.
 
-Migrations 0202 to 0205, down files under `drizzle/down/`. 0205 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table.
+Migrations 0202 to 0205 (work items), down files under `drizzle/down/`. 0205 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table. 0206 holds the trigger settings.
 
 ## Starts that bypass the lifecycle
 
@@ -113,6 +113,22 @@ An attempt in state `coalesced` is never `current` or `last`: in shadow mode it 
 
 The session's attempt id is also in its container environment as `WORK_ITEM_ID` (left out when the session has none), so an agent can call `get_work` on its own attempt.
 
+## Shadow report and the enforce gate
+
+After the shadow week, `scripts/work-shadow-report.ts --workspace=<id> [--days=7] [--json]` prints what switching on would have stopped. It is read only. It reads the `coalesced` items written in shadow mode and groups them:
+
+- per **cron** (cause `trigger_cron`, grouped by trigger): would-coalesce count **N** and follow-up count **M**.
+- per **trigger pair** (the starting trigger and the trigger of the live item it merged into): N, M and would-drop.
+- **other** starts with no trigger (mentions, comments), by cause. Shown, never blocking.
+
+N is the coalesced items. M is the follow-ups that would run: one per live item that absorbed starts, so M is the number of distinct items the group merged into. A start whose live item is unknown counts as its own follow-up and is shown as unlinked. A **would-drop** row is a start of one trigger merged into the run of a different trigger, where the starting trigger is not on `dedup_scope = 'trigger'`: two different jobs for one agent would have become one run.
+
+**Enforce is refused** (PATCH of `work_items_mode` to `enforce` answers 409 and names the reason, the script exits with code 2) while any cron shows M below N, any would-drop row exists, or the report hit its row cap. The report window is the last 7 days.
+
+### Trigger settings
+
+`dedup_scope`, `stale_after_ms`, `wait_for_blockers`, `backfill_policy` and `concurrency` are real columns on `triggers` (migration 0206), because a template push replaces `triggers.metadata` as a whole. A template push no longer forces triggers on or resets these. `scripts/set-trigger-dedup-scope.ts [--workspace=<id>] [--dry-run]` sets `dedup_scope = 'trigger'` on every enabled event trigger that shares an agent with a sibling on the same transition; run it with `--dry-run` first and read the list. Nothing reads the columns yet: the queue task makes the claim key honour `dedup_scope`.
+
 ## Not built yet
 
-The shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; nothing built so far needs it).
+The owner and loop checks, and `objects.status_changed_at` (it does not exist yet; nothing built so far needs it).

@@ -939,6 +939,15 @@ export const triggers = pgTable('triggers', {
 	// The last time an escalation comment was posted for this step. The
 	// escalation reconciler that wrote it has been removed; the column remains.
 	lastEscalatedAt: timestamp('last_escalated_at', { withTimezone: true }),
+	// How a repeat start on the same work is treated. Real columns, not metadata, because a
+	// template push replaces the whole metadata. NULL means the platform default.
+	// dedup_scope: NULL or 'assignee' (one claim per agent and object) or 'trigger' (one claim
+	// per trigger, so two different jobs for one agent never merge into one run).
+	dedupScope: text('dedup_scope'),
+	staleAfterMs: integer('stale_after_ms'),
+	waitForBlockers: boolean('wait_for_blockers').notNull().default(false),
+	backfillPolicy: text('backfill_policy'),
+	concurrency: integer('concurrency'),
 	// Per-row marker keys for managed-package installs; nullable everywhere.
 	metadata: jsonb('metadata'),
 	createdBy: uuid('created_by')
