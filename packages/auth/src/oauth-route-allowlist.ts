@@ -200,6 +200,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/objects/:id/star',
 	'POST /api/objects/:id/star',
 	'POST /api/objects/:id/undo-write',
+	// Confirming a possible duplicate is a button on the item page, and no MCP tool calls it.
+	'POST /api/relationships/:id/confirm',
 	'POST /api/objects/:id/verification',
 	'GET /api/objects/board',
 	'POST /api/objects/bulk-update',
