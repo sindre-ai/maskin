@@ -6,9 +6,8 @@ import type { ConversationListItemResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { MessageCircle } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ConversationListRow } from './conversation-list-row'
-
-export const EXTERNAL_EMPTY_COPY = 'No chats with people outside this workspace yet.'
 
 /**
  * The support chats with people outside the workspace: the customer's copy for a customer, our copy
@@ -47,6 +46,7 @@ export function ExternalPill({
 	active: boolean
 	onToggle: () => void
 }) {
+	const { t } = useTranslation('chats')
 	const { rows, unread } = useExternalChats(workspaceId)
 	if (rows.length === 0 && !active) return null
 	return (
@@ -61,11 +61,11 @@ export function ExternalPill({
 					active ? 'bg-foreground text-background' : 'bg-secondary text-foreground hover:bg-accent',
 				)}
 			>
-				External
+				{t('externalChats.external')}
 				{!active && unread ? (
 					<span
 						role="img"
-						aria-label="Unread"
+						aria-label={t('externalChats.unread')}
 						data-testid="external-unread-dot"
 						className="size-[7px] rounded-full bg-brand"
 					/>
@@ -77,6 +77,7 @@ export function ExternalPill({
 
 /** The list under the External pill: the support chats, newest first. */
 export function ExternalChatList({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('chats')
 	const { query, rows } = useExternalChats(workspaceId)
 	const { data: replyThreads } = useReplyThreads(workspaceId)
 	const threadUnreadByChat = new Map<string, number>()
@@ -98,10 +99,10 @@ export function ExternalChatList({ workspaceId }: { workspaceId: string }) {
 			) : rows.length === 0 ? (
 				<EmptyState
 					icon={<MessageCircle size={24} aria-hidden="true" />}
-					title={EXTERNAL_EMPTY_COPY}
+					title={t('externalChats.noChatsWithPeopleOutside')}
 				/>
 			) : (
-				<section aria-label="External" className="flex flex-col gap-px">
+				<section aria-label={t('externalChats.external')} className="flex flex-col gap-px">
 					{rows.map((c) => (
 						<ConversationListRow
 							key={c.id}

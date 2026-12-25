@@ -8,14 +8,11 @@ import { type ChatRowActionVia, trackChatRowAction } from '@/lib/analytics'
 import { type ConversationListItemResponse, type ConversationListResponse, api } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query'
+import i18n from 'i18next'
 import { toast } from 'sonner'
 
 /** How long a toast keeps its Undo. */
 export const UNDO_MS = 6000
-
-export const DONE_TOAST = 'Archived'
-export const LATER_TOAST = 'Moved to Later. A new message brings it back.'
-export const RETRY_TOAST = 'Retrying'
 
 export function useChatRowActions(workspaceId: string) {
 	const updateMe = useUpdateConversationMe(workspaceId)
@@ -24,10 +21,10 @@ export function useChatRowActions(workspaceId: string) {
 	const done = (c: ConversationListItemResponse, via: ChatRowActionVia) => {
 		trackChatRowAction({ action: 'done', via })
 		updateMe.mutate({ id: c.id, data: { archived: true } })
-		toast(DONE_TOAST, {
+		toast(i18n.t('chats:useChatRowActions.archived'), {
 			duration: UNDO_MS,
 			action: {
-				label: 'Undo',
+				label: i18n.t('chats:useChatRowActions.undo'),
 				onClick: () => {
 					trackChatRowAction({ action: 'undo', via })
 					updateMe.mutate({ id: c.id, data: { archived: false } })
@@ -39,10 +36,10 @@ export function useChatRowActions(workspaceId: string) {
 	const later = (c: ConversationListItemResponse, via: ChatRowActionVia) => {
 		trackChatRowAction({ action: 'later', via })
 		updateMe.mutate({ id: c.id, data: { later: true } })
-		toast(LATER_TOAST, {
+		toast(i18n.t('chats:useChatRowActions.movedToLater'), {
 			duration: UNDO_MS,
 			action: {
-				label: 'Undo',
+				label: i18n.t('chats:useChatRowActions.undo'),
 				onClick: () => {
 					trackChatRowAction({ action: 'undo', via })
 					updateMe.mutate({ id: c.id, data: { later: false } })
@@ -71,12 +68,12 @@ export function useChatRowActions(workspaceId: string) {
 				})),
 			})
 		}
-		toast(RETRY_TOAST)
+		toast(i18n.t('chats:useChatRowActions.retrying'))
 		try {
 			await api.conversations.retryMessage(c.id, workspaceId, messageId)
 		} catch {
 			for (const [k, cache] of snapshots) queryClient.setQueryData(k, cache)
-			toast.error('Failed to retry')
+			toast.error(i18n.t('chats:useChatRowActions.failedToRetry'))
 		}
 	}
 
@@ -88,7 +85,7 @@ export function useChatRowActions(workspaceId: string) {
 			if (newest > 0)
 				await updateMe.mutateAsync({ id: c.id, data: { last_read_message_id: newest } })
 		} catch {
-			toast.error("Couldn't mark this chat as read")
+			toast.error(i18n.t('chats:useChatRowActions.couldntMarkRead'))
 		}
 	}
 

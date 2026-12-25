@@ -11,6 +11,7 @@ import { queryKeys } from '@/lib/query-keys'
 import { sortByName } from '@/lib/sort'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
+import i18n from 'i18next'
 import { Bell, Bot, Box, Check, Sparkles } from 'lucide-react'
 import {
 	type KeyboardEvent,
@@ -20,6 +21,7 @@ import {
 	useMemo,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * `<SlashPicker>` — Popover + cmdk-based picker for the chat composer.
@@ -74,6 +76,8 @@ export interface SlashSearchContext {
 export interface SlashKindDef<TItem = unknown> {
 	id: SlashKindId
 	label: string
+	/** Spoken name of the search box; falls back to the label. */
+	searchLabel?: string
 	icon: ReactNode
 	placeholder: string
 	emptyCopy: string
@@ -97,16 +101,29 @@ export interface SlashKindDef<TItem = unknown> {
 
 const OBJECT_PAGE_SIZE = 20
 
+// Kind definitions live at module level, so their words are looked up when read (render or
+// event time), never at load: the language can change after this file is imported.
+const tc = (key: string) => i18n.t(key, { ns: 'chats' })
+
 // ---------------------------------------------------------------------------
 // Built-in kinds
 // ---------------------------------------------------------------------------
 
 const agentKind: SlashKindDef<ActorListItem> = {
 	id: 'agent',
-	label: 'Agent',
+	get label() {
+		return tc('slashPicker.agent')
+	},
+	get searchLabel() {
+		return tc('slashPicker.searchAgents')
+	},
 	icon: <Bot size={14} aria-hidden />,
-	placeholder: 'Search agents…',
-	emptyCopy: 'No agent by that name',
+	get placeholder() {
+		return tc('slashPicker.searchAgentsPlaceholder')
+	},
+	get emptyCopy() {
+		return tc('slashPicker.noAgentByThatName')
+	},
 	// Multi-select — the composer's `agents` list is a mentions array, so the
 	// `+` menu's Mention-an-agent path stacks additional picks the same way
 	// the inline `@` picker does.
@@ -127,16 +144,25 @@ const agentKind: SlashKindDef<ActorListItem> = {
 		return filtered.slice(0, 20)
 	},
 	keyOf: (a) => a.id,
-	renderItem: (a) => ({ primary: a.name || 'Unnamed agent', secondary: a.email }),
+	renderItem: (a) => ({ primary: a.name || tc('slashPicker.unnamedAgent'), secondary: a.email }),
 	toResult: (a) => ({ kind: 'agent', ref: { id: a.id, name: a.name } }),
 }
 
 const itemKind: SlashKindDef<ItemSearchResult> = {
 	id: 'item',
-	label: 'Item',
+	get label() {
+		return tc('slashPicker.item')
+	},
+	get searchLabel() {
+		return tc('slashPicker.searchItems')
+	},
 	icon: <Box size={14} aria-hidden />,
-	placeholder: 'Search items…',
-	emptyCopy: 'No items found.',
+	get placeholder() {
+		return tc('slashPicker.searchItemsPlaceholder')
+	},
+	get emptyCopy() {
+		return tc('slashPicker.noItemsFound')
+	},
 	multi: true,
 	// Fetch objects + notifications in parallel and show notifications first
 	// so the freshest signal is easiest to grab; objects fill the rest of the
@@ -160,14 +186,14 @@ const itemKind: SlashKindDef<ItemSearchResult> = {
 	renderItem: (item) => {
 		if (item.kind === 'object') {
 			return {
-				primary: item.object.title || 'Untitled',
+				primary: item.object.title || tc('slashPicker.untitled'),
 				secondary: item.object.type,
 				icon: <Box size={12} aria-hidden />,
 			}
 		}
 		return {
-			primary: item.notification.title || 'Untitled notification',
-			secondary: 'notification',
+			primary: item.notification.title || tc('slashPicker.untitledNotification'),
+			secondary: tc('slashPicker.notification'),
 			icon: <Bell size={12} aria-hidden />,
 		}
 	},
@@ -234,30 +260,48 @@ export interface CreateKindItem {
 const CREATE_ITEMS: CreateKindItem[] = [
 	{
 		objectType: 'task',
-		label: 'Task',
-		sub: 'A piece of work to track through to done',
+		get label() {
+			return tc('slashPicker.task')
+		},
+		get sub() {
+			return tc('slashPicker.aPieceOfWorkToTrack')
+		},
 	},
 	{
 		objectType: 'bet',
-		label: 'Bet',
-		sub: 'A shaped, time-boxed outcome',
+		get label() {
+			return tc('slashPicker.bet')
+		},
+		get sub() {
+			return tc('slashPicker.aShapedTimeBoxedOutcome')
+		},
 	},
 	{
 		objectType: 'insight',
-		label: 'Insight',
-		sub: 'A signal from the world worth capturing',
+		get label() {
+			return tc('slashPicker.insight')
+		},
+		get sub() {
+			return tc('slashPicker.aSignalFromTheWorldWorth')
+		},
 	},
 ]
 
 const createKind: SlashKindDef<CreateKindItem> = {
 	id: 'create',
-	label: 'Create new',
+	get label() {
+		return tc('slashPicker.createNew')
+	},
 	icon: <Sparkles size={14} aria-hidden />,
-	placeholder: 'Create new…',
+	get placeholder() {
+		return tc('slashPicker.createNewPlaceholder')
+	},
 	// Never dead-ends — Create-new always renders at least the seeded row from
 	// the current query, so the empty-copy string is only surfaced when the
 	// registry itself is filtered to zero items (currently impossible).
-	emptyCopy: 'No create options.',
+	get emptyCopy() {
+		return tc('slashPicker.noCreateOptions')
+	},
 	multi: false,
 	search: async (query) => {
 		const needle = query.trim().toLowerCase()
@@ -400,6 +444,7 @@ function SlashPickerBody({
 	onPick,
 	onRequestClose,
 }: SlashPickerBodyProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	const activeKind = useMemo(
 		() => kinds.find((k) => k.id === activeKindId) ?? null,
@@ -436,7 +481,7 @@ function SlashPickerBody({
 				})
 				.catch((err) => {
 					if (controller.signal.aborted) return
-					setError(err instanceof Error ? err : new Error('Search failed'))
+					setError(err instanceof Error ? err : new Error(tc('slashPicker.searchFailed')))
 					setItems([])
 					setHasMore(false)
 				})
@@ -462,7 +507,7 @@ function SlashPickerBody({
 			setItems((prev) => prev.concat(next))
 			setHasMore(next.length >= OBJECT_PAGE_SIZE)
 		} catch (err) {
-			setError(err instanceof Error ? err : new Error('Load more failed'))
+			setError(err instanceof Error ? err : new Error(tc('slashPicker.loadMoreFailed')))
 		} finally {
 			setLoadingMore(false)
 		}
@@ -490,12 +535,12 @@ function SlashPickerBody({
 			shouldFilter={false}
 			className="flex w-full flex-col text-popover-foreground"
 			onKeyDown={handleKeyDown}
-			label={activeKind ? `Search ${activeKind.label.toLowerCase()}s` : 'Pick a kind'}
+			label={activeKind ? (activeKind.searchLabel ?? activeKind.label) : t('slashPicker.pickAKind')}
 		>
 			<Command.Input
 				value={query}
 				onValueChange={setQuery}
-				placeholder={activeKind?.placeholder ?? 'Choose a kind…'}
+				placeholder={activeKind?.placeholder ?? t('slashPicker.chooseAKind')}
 				autoFocus
 				className="w-full border-b border-border bg-transparent px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none"
 			/>
@@ -532,14 +577,19 @@ interface KindMenuProps {
 }
 
 function KindMenu({ kinds, query, onPick }: KindMenuProps) {
+	const { t } = useTranslation('chats')
 	const needle = query.trim().toLowerCase()
 	const visible = needle ? kinds.filter((k) => k.label.toLowerCase().includes(needle)) : kinds
 	if (visible.length === 0) {
-		return <div className="px-3 py-3 text-sm text-muted-foreground">No kinds match “{query}”.</div>
+		return (
+			<div className="px-3 py-3 text-sm text-muted-foreground">
+				{t('slashPicker.noKindsMatch', { query })}
+			</div>
+		)
 	}
 	return (
 		<Command.Group
-			heading="Pick a kind"
+			heading={t('slashPicker.pickAKind')}
 			className={cn(
 				'px-1 py-1 text-xs text-muted-foreground',
 				'[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1',
@@ -592,8 +642,13 @@ function ActiveKindList({
 	onLoadMore,
 	onPick,
 }: ActiveKindListProps) {
+	const { t } = useTranslation('chats')
 	if (error) {
-		return <div className="px-3 py-3 text-sm text-error">{error.message || 'Search failed'}</div>
+		return (
+			<div className="px-3 py-3 text-sm text-error">
+				{error.message || t('slashPicker.searchFailed')}
+			</div>
+		)
 	}
 	if (loading && items.length === 0) {
 		return (
@@ -634,7 +689,9 @@ function ActiveKindList({
 									</span>
 								) : null}
 							</span>
-							{kind.multi && isSelected ? <Check size={14} aria-label="Selected" /> : null}
+							{kind.multi && isSelected ? (
+								<Check size={14} aria-label={t('slashPicker.selected')} />
+							) : null}
 						</Command.Item>
 					)
 				})}
@@ -647,7 +704,7 @@ function ActiveKindList({
 					className="flex w-full items-center justify-center gap-2 rounded px-2 py-2 text-muted-foreground text-xs hover:bg-accent disabled:opacity-60"
 				>
 					{loadingMore ? <Spinner /> : null}
-					{loadingMore ? 'Loading…' : 'Load more'}
+					{loadingMore ? t('slashPicker.loading') : t('slashPicker.loadMore')}
 				</button>
 			) : null}
 		</>

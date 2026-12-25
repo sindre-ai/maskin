@@ -82,6 +82,7 @@ import {
 	useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Trans, useTranslation } from 'react-i18next'
 
 export type ChatSurface = 'sheet' | 'pulse-bar'
 
@@ -270,9 +271,7 @@ export interface ComposerProps {
 
 const DRAFT_PREFIX = 'composer-draft:'
 
-// The full-screen view's copy and text column (the design's web copy, sizes and widths).
-const EXPANDED_LABEL = 'Message this conversation, full screen'
-const EXPANDED_PLACEHOLDER = 'Write or paste your message…'
+// The full-screen view's text column (the design's sizes and widths).
 const EXPANDED_COLUMN = 'mx-auto w-full max-w-[720px] flex-1 px-4 py-6 md:px-8 md:py-10'
 const EXPANDED_FIELD = 'max-h-none min-h-full text-base leading-7'
 
@@ -395,6 +394,7 @@ export function Composer({
 	onEscape,
 	expandable,
 }: ComposerProps) {
+	const { t } = useTranslation('chats')
 	const inlineTags = inlineTagsProp || richText
 	// Every send from a composer is a write, so a viewer gets the box switched off.
 	const canWrite = useCanWrite()
@@ -634,7 +634,9 @@ export function Composer({
 	// the page body, over the content area. Nothing is mounted twice: one editor, one draft, one
 	// set of chips and one send path.
 	const isExpandable = expandable !== undefined
-	const expandTitle = expandable?.title ?? 'Message'
+	const expandTitle = expandable?.title ?? t('chat.message')
+	const expandedLabel = t('chat.messageThisConversationFullScreen')
+	const expandedPlaceholder = t('chat.writeOrPasteYourMessage')
 	const titleId = useId()
 	const slotRef = useRef<HTMLDivElement | null>(null)
 	const [host] = useState(() => document.createElement('div'))
@@ -875,9 +877,9 @@ export function Composer({
 	const failedUploads = pendingUploads.filter((p) => p.status === 'failed').length
 	const uploadBlockReason =
 		failedUploads > 0
-			? `Remove the failed upload${failedUploads === 1 ? '' : 's'} to send`
+			? t('chat.removeFailedUploadsToSend', { count: failedUploads })
 			: pendingUploads.length > 0
-				? `Waiting for ${pendingUploads.length} upload${pendingUploads.length === 1 ? '' : 's'} to finish`
+				? t('chat.waitingForUploads', { count: pendingUploads.length })
 				: null
 
 	// Text over the cap is uploaded whole as a .txt file and the message carries a short body.
@@ -936,7 +938,7 @@ export function Composer({
 				await sendContent(content)
 				sent = true
 			} catch (err) {
-				setSendError(err instanceof Error ? err.message : 'Failed to send')
+				setSendError(err instanceof Error ? err.message : t('chat.failedToSend'))
 			} finally {
 				setSending(false)
 			}
@@ -951,7 +953,7 @@ export function Composer({
 				setValue('')
 			}
 		},
-		[canSend, draftKey, onDismissExternalError, sendContent, setValue, value, workspaceId],
+		[canSend, draftKey, onDismissExternalError, sendContent, setValue, value, workspaceId, t],
 	)
 
 	// Commits the picker's highlighted row into a mention pill: strips the
@@ -1202,7 +1204,7 @@ export function Composer({
 					? VIEWER_READ_ONLY_MESSAGE
 					: err instanceof Error
 						? err.message
-						: 'Upload failed'
+						: t('chat.uploadFailed')
 				// Mirror the comment input: the failed chip stays put so the user
 				// can see which attachment broke and remove it. Send stays blocked
 				// (via canSend) until every pending row is resolved or removed.
@@ -1213,7 +1215,7 @@ export function Composer({
 				abortControllersRef.current.delete(tempId)
 			}
 		},
-		[uploadFile, onDispatchSelection],
+		[uploadFile, onDispatchSelection, t],
 	)
 
 	// The one entry point for files into the composer: the picker and a clipboard
@@ -1352,7 +1354,7 @@ export function Composer({
 					variant="ghost"
 					className="shrink-0 rounded-full text-muted-foreground max-md:size-11"
 					disabled={disabled}
-					aria-label="Attach file"
+					aria-label={t('chat.attachFile')}
 				>
 					<Plus size={20} aria-hidden />
 				</Button>
@@ -1366,17 +1368,18 @@ export function Composer({
 				}}
 			>
 				<DropdownMenuItem onSelect={() => photoInputRef.current?.click()}>
-					<Image aria-hidden /> Photo
+					<Image aria-hidden /> {t('chat.photo')}
 				</DropdownMenuItem>
 				<DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-					<FileText aria-hidden /> File
+					<FileText aria-hidden /> {t('chat.file')}
 				</DropdownMenuItem>
 				<DropdownMenuItem onSelect={startMention}>
-					<AtSign aria-hidden /> Person or agent
+					<AtSign aria-hidden /> {t('chat.personOrAgent')}
 				</DropdownMenuItem>
 				{richText ? (
 					<DropdownMenuItem onSelect={() => setShowFormatting(!showFormatting)}>
-						<Type aria-hidden /> {showFormatting ? 'Hide formatting' : 'Show formatting'}
+						<Type aria-hidden />{' '}
+						{showFormatting ? t('chat.hideFormatting') : t('chat.showFormatting')}
 					</DropdownMenuItem>
 				) : null}
 			</DropdownMenuContent>
@@ -1417,12 +1420,12 @@ export function Composer({
 										size="icon"
 										className="rounded-lg max-[640px]:size-11"
 										onClick={closeExpanded}
-										aria-label="Close"
+										aria-label={t('chat.close')}
 									>
 										<X size={18} aria-hidden />
 									</Button>
 								</TooltipTrigger>
-								<TooltipContent>Close (Esc)</TooltipContent>
+								<TooltipContent>{t('chat.closeEsc')}</TooltipContent>
 							</Tooltip>
 							<h2
 								id={titleId}
@@ -1434,10 +1437,10 @@ export function Composer({
 								type="submit"
 								className="rounded-full font-semibold text-[13px] max-[640px]:size-11 max-[640px]:px-0"
 								disabled={!canSend}
-								aria-label="Send message"
+								aria-label={t('chat.sendMessage')}
 							>
 								{showSpinner ? <Spinner /> : <ArrowUp size={16} aria-hidden />}
-								<span className="max-[640px]:hidden">Send</span>
+								<span className="max-[640px]:hidden">{t('chat.send')}</span>
 							</Button>
 						</div>
 					</TooltipProvider>
@@ -1478,12 +1481,12 @@ export function Composer({
 							onApply={(href) => {
 								richRef.current?.setLink(href)
 								setLinkBar({ href, autoClose: false })
-								setLinkNote(`Link updated to ${href}.`)
+								setLinkNote(t('chat.linkUpdatedTo', { href }))
 							}}
 							onRemove={() => {
 								richRef.current?.removeLink()
 								setLinkBar(null)
-								setLinkNote('Link removed.')
+								setLinkNote(t('chat.linkRemoved'))
 							}}
 							onClose={() => {
 								setLinkBar(null)
@@ -1519,7 +1522,7 @@ export function Composer({
 							onKeyDownCapture={(e) => {
 								// Ctrl or Cmd+Z while the link bar is up undoes the paste: say so.
 								if (linkBar && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z')
-									setLinkNote('Undone.')
+									setLinkNote(t('chat.undone'))
 							}}
 							onClick={(e) => {
 								// A click on linked words brings the bar back, once the caret has moved into the link.
@@ -1538,12 +1541,12 @@ export function Composer({
 								selfActorId={selfActorId}
 								value={value}
 								tags={richTags()}
-								ariaLabel={expanded ? EXPANDED_LABEL : (textareaLabel ?? placeholder)}
+								ariaLabel={expanded ? expandedLabel : (textareaLabel ?? placeholder)}
 								ariaDescribedBy={hint === undefined ? undefined : hintId}
 								placeholder={
 									canWrite
 										? expanded
-											? EXPANDED_PLACEHOLDER
+											? expandedPlaceholder
 											: placeholder
 										: VIEWER_READ_ONLY_MESSAGE
 								}
@@ -1558,7 +1561,7 @@ export function Composer({
 								// The link bar over the box, after an address is pasted over words or a click in a link.
 								onLinkPasted={(href) => {
 									setLinkBar({ href, autoClose: true })
-									setLinkNote(`Linked to ${href}. Press Control Z to undo.`)
+									setLinkNote(t('chat.linkedToPressUndo', { href }))
 								}}
 								onAttachFile={() => fileInputRef.current?.click()}
 							/>
@@ -1581,14 +1584,14 @@ export function Composer({
 								selfActorId={selfActorId}
 								initialSegments={initialTagContent.segments}
 								surface="card"
-								ariaLabel={expanded ? EXPANDED_LABEL : (textareaLabel ?? placeholder)}
+								ariaLabel={expanded ? expandedLabel : (textareaLabel ?? placeholder)}
 								ariaDescribedBy={hint === undefined ? undefined : hintId}
 								placeholder={
 									canWrite
 										? expanded
-											? EXPANDED_PLACEHOLDER
+											? expandedPlaceholder
 											: dictation.recording
-												? 'Listening'
+												? t('chat.listening')
 												: placeholder
 										: VIEWER_READ_ONLY_MESSAGE
 								}
@@ -1609,9 +1612,9 @@ export function Composer({
 							placeholder={
 								canWrite
 									? expanded
-										? EXPANDED_PLACEHOLDER
+										? expandedPlaceholder
 										: dictation.recording
-											? 'Listening'
+											? t('chat.listening')
 											: placeholder
 									: VIEWER_READ_ONLY_MESSAGE
 							}
@@ -1623,7 +1626,7 @@ export function Composer({
 							)}
 							disabled={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
 							rows={1}
-							aria-label={expanded ? EXPANDED_LABEL : textareaLabel}
+							aria-label={expanded ? expandedLabel : textareaLabel}
 							aria-describedby={hint === undefined ? undefined : hintId}
 							aria-controls={mentionTrigger !== null ? 'mention-picker-listbox' : undefined}
 							aria-expanded={mentionTrigger !== null || undefined}
@@ -1646,12 +1649,14 @@ export function Composer({
 										size="icon"
 										className="absolute top-2.5 right-3 size-7 rounded-full text-muted-foreground/70 hover:bg-secondary hover:text-foreground max-md:size-11 [&_svg]:size-3"
 										onClick={openExpanded}
-										aria-label="Expand to full screen"
+										aria-label={t('chat.expandToFullScreen')}
 									>
 										<Maximize2 aria-hidden />
 									</Button>
 								</TooltipTrigger>
-								<TooltipContent>Full screen ({shortcutLabel})</TooltipContent>
+								<TooltipContent>
+									{t('chat.fullScreenShortcut', { shortcut: shortcutLabel })}
+								</TooltipContent>
 							</Tooltip>
 						</TooltipProvider>
 					) : null}
@@ -1665,7 +1670,7 @@ export function Composer({
 								canSend ? '' : 'bg-muted text-muted-foreground hover:bg-muted',
 							)}
 							disabled={!canSend}
-							aria-label="Send message"
+							aria-label={t('chat.sendMessage')}
 						>
 							{showSpinner ? <Spinner /> : <ArrowUp size={18} aria-hidden />}
 						</Button>
@@ -1681,10 +1686,10 @@ export function Composer({
 							aria-busy={dictation.transcribing}
 							aria-label={
 								actionMode === 'transcribing'
-									? 'Transcribing'
+									? t('chat.transcribing')
 									: actionMode === 'listening'
-										? 'Stop dictating'
-										: 'Dictate a message'
+										? t('chat.stopDictating')
+										: t('chat.dictateAMessage')
 							}
 						>
 							{actionMode === 'transcribing' ? (
@@ -1703,7 +1708,7 @@ export function Composer({
 				</div>
 				{!expanded && (sendError || externalError) ? (
 					<p role="alert" className="mt-2 px-4 text-error text-xs" aria-live="polite">
-						{sendError ?? externalError} — your message is preserved; try again.
+						{t('chat.messagePreserved', { error: sendError ?? externalError })}
 					</p>
 				) : null}
 				{hint === undefined ? null : (
@@ -1723,7 +1728,7 @@ export function Composer({
 				)}
 				{longPaste && !expanded ? (
 					<output className="mt-2 block px-4 text-muted-foreground text-xs">
-						This is long. It will be sent as a file attached to your message.
+						{t('chat.thisIsLongItWill')}
 					</output>
 				) : null}
 				{expanded ? (
@@ -1731,13 +1736,12 @@ export function Composer({
 						<div className="mx-auto flex max-w-[720px] flex-col gap-1.5">
 							{sendError || externalError ? (
 								<p role="alert" className="text-error text-xs" aria-live="polite">
-									{sendError ?? externalError} — your message is preserved; try again.
+									{t('chat.messagePreserved', { error: sendError ?? externalError })}
 								</p>
 							) : null}
 							{overCap ? (
 								<p className="text-muted-foreground text-xs">
-									Over {MESSAGE_MAX_LENGTH.toLocaleString(uiLocale('en-US'))} characters. The full
-									message will be attached as a file.
+									{t('chat.overCap', { max: MESSAGE_MAX_LENGTH.toLocaleString(uiLocale('en-US')) })}
 								</p>
 							) : null}
 							<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
@@ -1751,14 +1755,23 @@ export function Composer({
 									selfActorId={selfActorId}
 								/>
 								<span className="ml-auto hidden md:inline">
-									<kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px]">
-										Esc
-									</kbd>{' '}
-									close <span className="mx-1">·</span>{' '}
-									<kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px]">
-										{modLabel} Enter
-									</kbd>{' '}
-									send
+									<Trans
+										i18nKey="chat.closeAndSendShortcuts"
+										ns="chats"
+										components={{
+											esc: (
+												<kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px]">
+													{t('chat.esc')}
+												</kbd>
+											),
+											sep: <span className="mx-1">·</span>,
+											mod: (
+												<kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px]">
+													{modLabel} Enter
+												</kbd>
+											),
+										}}
+									/>
 								</span>
 							</div>
 						</div>
@@ -1818,7 +1831,7 @@ export function Composer({
 			{pendingUploads.length > 0 && (
 				<ul
 					className="flex list-none flex-wrap items-center gap-1 p-0"
-					aria-label="Uploading attachments"
+					aria-label={t('chat.uploadingAttachments')}
 				>
 					{pendingUploads.map((p) => (
 						<li
@@ -1842,8 +1855,8 @@ export function Composer({
 								onClick={() => handleRemovePending(p.tempId)}
 								aria-label={
 									p.status === 'failed'
-										? `Remove failed upload ${p.name}`
-										: `Cancel upload ${p.name}`
+										? t('chat.removeFailedUpload', { name: p.name })
+										: t('chat.cancelUpload', { name: p.name })
 								}
 								className="-mr-0.5 inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 							>

@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn'
 import { hasReacted } from '@/lib/message-reactions'
 import { Copy, MessageSquareReply, MoreHorizontal, Pencil, RotateCcw } from 'lucide-react'
 import type { Ref } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ReactButton } from './message-reactions'
 
 /** The three quick reactions the toolbar shows. The picker behind Add reaction keeps all five. */
@@ -106,12 +107,13 @@ export function MessageToolbar({
 	onMenuOpenChange: (open: boolean) => void
 	className?: string
 }) {
+	const { t } = useTranslation('chats')
 	if (!canReact && !onReply && !onCopy && !onEdit && !onRetry) return null
 	return (
 		<TooltipProvider delayDuration={300}>
 			<div
 				role="toolbar"
-				aria-label="Message actions"
+				aria-label={t('messageToolbar.messageActions')}
 				className={cn(
 					// Sits on the message's top edge, not over it. `-mb-px` overlaps that edge by
 					// one pixel so the pointer can travel from the message to the bar without
@@ -132,7 +134,11 @@ export function MessageToolbar({
 							return (
 								<ViewerTooltip key={emoji}>
 									<ToolbarButton
-										label={mine ? `Take back ${emoji}` : `React with ${emoji}`}
+										label={
+											mine
+												? t('messageToolbar.takeBackEmoji', { emoji })
+												: t('messageToolbar.reactWithEmoji', { emoji })
+										}
 										pressed={mine}
 										disabled={!canWrite}
 										onClick={() => onToggleReaction(emoji)}
@@ -158,19 +164,19 @@ export function MessageToolbar({
 					</ViewerTooltip>
 				) : null}
 				{onReply ? (
-					<ToolbarButton label="Reply in thread" onClick={onReply}>
+					<ToolbarButton label={t('messageToolbar.replyInThread')} onClick={onReply}>
 						<MessageSquareReply size={15} aria-hidden />
 					</ToolbarButton>
 				) : null}
 				{onCopy ? (
-					<ToolbarButton label="Copy text" onClick={onCopy}>
+					<ToolbarButton label={t('messageToolbar.copyText')} onClick={onCopy}>
 						<Copy size={15} aria-hidden />
 					</ToolbarButton>
 				) : null}
 				{onEdit ? (
 					<ViewerTooltip>
 						<ToolbarButton
-							label="Edit message"
+							label={t('messageToolbar.editMessage')}
 							onClick={onEdit}
 							disabled={!canWrite}
 							buttonRef={editButtonRef}
@@ -185,7 +191,7 @@ export function MessageToolbar({
 							<DropdownMenuTrigger asChild>
 								<button
 									type="button"
-									aria-label="More"
+									aria-label={t('messageToolbar.more')}
 									disabled={!canWrite}
 									className={BUTTON_CLASS}
 								>

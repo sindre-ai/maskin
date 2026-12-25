@@ -5,6 +5,7 @@ import type { ChatEvent, UserAttachmentView } from '@/lib/chat-stream'
 import { cn } from '@/lib/cn'
 import { Bell, Bot, Box, ChevronDown, ChevronRight, FileText, Wrench } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface ChatTranscriptProps {
 	workspaceId: string
@@ -55,17 +56,18 @@ export function ChatTranscript({
 }
 
 function EmptyTranscript({ starting }: { starting: boolean }) {
+	const { t } = useTranslation('chats')
 	if (starting) {
 		return (
 			<div className="flex h-full items-center justify-center gap-2 text-muted-foreground">
 				<Spinner />
-				<span>Connecting to agent…</span>
+				<span>{t('chatTranscript.connectingToAgent')}</span>
 			</div>
 		)
 	}
 	return (
 		<div className="flex h-full items-center justify-center text-center text-muted-foreground">
-			Ask the agents about your workspace — notifications, items, bets, or how to get started.
+			{t('chatTranscript.askTheAgentsAboutYour')}
 		</div>
 	)
 }
@@ -79,6 +81,7 @@ function TranscriptError({ error }: { error: Error }) {
 }
 
 function TranscriptRow({ event, workspaceId }: { event: ChatEvent; workspaceId: string }) {
+	const { t } = useTranslation('chats')
 	switch (event.kind) {
 		case 'user':
 			return (
@@ -97,7 +100,9 @@ function TranscriptRow({ event, workspaceId }: { event: ChatEvent; workspaceId: 
 		case 'result':
 			if (event.isError) {
 				return (
-					<div className="text-error text-xs">{event.text ?? `Run failed (${event.subtype})`}</div>
+					<div className="text-error text-xs">
+						{event.text ?? t('chatTranscript.runFailed', { subtype: event.subtype })}
+					</div>
 				)
 			}
 			return null
@@ -118,6 +123,7 @@ function UserMessageBlock({
 	attachments?: UserAttachmentView[]
 	workspaceId: string
 }) {
+	const { t } = useTranslation('chats')
 	const fileAttachments = attachments?.filter(
 		(a): a is Extract<UserAttachmentView, { kind: 'file' }> => a.kind === 'file',
 	)
@@ -127,7 +133,7 @@ function UserMessageBlock({
 		<div className="flex justify-end">
 			<div className="flex max-w-[85%] flex-col gap-1 rounded-md bg-accent px-3 py-2 text-accent-foreground text-sm">
 				{contextAttachments && contextAttachments.length > 0 ? (
-					<ul className="flex flex-wrap gap-1" aria-label="Attached context">
+					<ul className="flex flex-wrap gap-1" aria-label={t('chatTranscript.attachedContext')}>
 						{contextAttachments.map((a) => (
 							<li
 								key={attachmentKey(a)}
@@ -140,7 +146,7 @@ function UserMessageBlock({
 					</ul>
 				) : null}
 				{fileAttachments && fileAttachments.length > 0 ? (
-					<ul className="flex flex-col gap-1" aria-label="Attached files">
+					<ul className="flex flex-col gap-1" aria-label={t('chatTranscript.attachedFiles')}>
 						{fileAttachments.map((f) => (
 							<li key={attachmentKey(f)}>
 								<AttachedFileCard
@@ -217,11 +223,10 @@ function ToolUseBlock({ name, input }: { name: string; input: unknown }) {
 }
 
 function ThinkingBlock({ text, redacted }: { text: string; redacted?: boolean }) {
+	const { t } = useTranslation('chats')
 	const [open, setOpen] = useState(false)
-	const label = 'Thinking'
-	const body = redacted
-		? 'Anthropic withheld the internal reasoning for this turn. The agent still thought about the problem — the content just isn’t available here.'
-		: text
+	const label = t('chatTranscript.thinking')
+	const body = redacted ? t('chatTranscript.reasoningWithheld') : text
 	return (
 		<div className="rounded-md border border-border bg-muted text-xs">
 			<button

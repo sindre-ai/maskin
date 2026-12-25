@@ -12,11 +12,21 @@ import {
 	type VoiceReceiptRow,
 	type VoiceReceiptSummary,
 	formatCallClock,
-	voiceReceiptLabel,
 } from '@/lib/voice-receipts'
 import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+
+// Key per event, resolved with t() at render time.
+const EVENT_LABEL_KEY: Record<VoiceReceiptEvent, string> = {
+	created_bet: 'voiceReceipts.createdBet',
+	created_task: 'voiceReceipts.createdTask',
+	opened_task: 'voiceReceipts.openedTask',
+	moved_to_review: 'voiceReceipts.movedToReview',
+	decided: 'voiceReceipts.decided',
+	other: 'voiceReceipts.changed',
+}
 
 // Left offset lines the row up with message text, past the 28px avatar and gap.
 const ROW_OFFSET = 'ml-[39px]'
@@ -66,6 +76,7 @@ export function VoiceEventRow({
 	receipt: VoiceReceiptRow
 	workspaceId: string
 }) {
+	const { t } = useTranslation('chats')
 	const failed = receipt.outcome !== 'ran'
 	return (
 		<ObjectLink
@@ -86,9 +97,9 @@ export function VoiceEventRow({
 			<span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
 				{failed
 					? receipt.outcome === 'failed'
-						? 'Failed'
-						: 'Not done'
-					: voiceReceiptLabel(receipt.event)}
+						? t('voiceReceipts.failed')
+						: t('voiceReceipts.notDone')
+					: t(EVENT_LABEL_KEY[receipt.event])}
 			</span>
 			<span className={cn('min-w-0 flex-1', failed && 'text-muted-foreground')}>
 				{receipt.text}
@@ -143,9 +154,10 @@ export function VoiceSummaryCard({
 	/** Opens the full Transcript view. */
 	onReadTranscript: (trigger: HTMLButtonElement) => void
 }) {
+	const { t } = useTranslation('chats')
 	return (
 		<article
-			aria-label="Live meeting summary"
+			aria-label={t('voiceReceipts.liveMeetingSummary')}
 			className={cn(
 				ROW_OFFSET,
 				'flex max-w-115 flex-col gap-3 rounded-2xl border border-border bg-card p-4',
@@ -153,19 +165,19 @@ export function VoiceSummaryCard({
 		>
 			<header className="flex items-center justify-between gap-3">
 				<span className="rounded-full bg-brand-subtle px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground">
-					Live meeting
+					{t('voiceReceipts.liveMeeting')}
 				</span>
 				<span className="font-mono text-[13px] font-semibold text-muted-foreground">
 					{formatCallClock(summary.durationSeconds)}
 				</span>
 			</header>
 			{summary.decided.length > 0 ? (
-				<SummarySection label={`Decided · ${summary.decided.length}`}>
+				<SummarySection label={t('voiceReceipts.decidedCount', { count: summary.decided.length })}>
 					<CheckList items={summary.decided} />
 				</SummarySection>
 			) : null}
 			{summary.created.length > 0 ? (
-				<SummarySection label={`Created · ${summary.created.length}`}>
+				<SummarySection label={t('voiceReceipts.createdCount', { count: summary.created.length })}>
 					<ul className="flex flex-wrap gap-1.5">
 						{summary.created.map((c, i) => (
 							<li key={c.objectId ?? `${c.type}-${c.title}-${i}`}>
@@ -182,12 +194,12 @@ export function VoiceSummaryCard({
 				</SummarySection>
 			) : null}
 			{summary.next.length > 0 ? (
-				<SummarySection label="Next">
+				<SummarySection label={t('voiceReceipts.next')}>
 					<CheckList items={summary.next} />
 				</SummarySection>
 			) : null}
 			{summary.notDone.length > 0 ? (
-				<SummarySection label={`Not done · ${summary.notDone.length}`}>
+				<SummarySection label={t('voiceReceipts.notDoneCount', { count: summary.notDone.length })}>
 					<ul className="flex flex-col gap-1">
 						{keyed(summary.notDone).map(({ key, text }) => (
 							<li key={key} className="text-[13.5px] text-muted-foreground">
@@ -204,7 +216,7 @@ export function VoiceSummaryCard({
 						className="h-[34px] rounded-full px-4 text-[13px] font-semibold"
 						onClick={(e) => onReadTranscript(e.currentTarget)}
 					>
-						Read transcript
+						{t('voiceReceipts.readTranscript')}
 					</Button>
 				</footer>
 			) : null}

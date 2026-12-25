@@ -50,6 +50,7 @@ import {
 } from '@/lib/linked-objects'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
+import i18n, { type TFunction } from 'i18next'
 import {
 	ArrowUpRight,
 	Bot,
@@ -79,6 +80,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /** The object in this workspace, or null while it loads (`undefined`) or when it is gone (`null`). */
@@ -177,7 +179,7 @@ type ChipSheetContent = {
 async function copyLink(path: string) {
 	try {
 		await navigator.clipboard.writeText(`${window.location.origin}${path}`)
-		toast('Link copied', { duration: 1800 })
+		toast(i18n.t('linkedObjectReference.linkCopied', { ns: 'chats' }), { duration: 1800 })
 	} catch {
 		// No clipboard here.
 	}
@@ -188,11 +190,12 @@ const PREVIEW_BUTTON =
 
 /** The preview's two buttons: Copy link (an icon) and Open. The same address the chip links to. */
 function PreviewActions({ openLink, path }: Pick<ChipSheetContent, 'openLink' | 'path'>) {
+	const { t } = useTranslation('chats')
 	return (
 		<span className="flex shrink-0 items-center gap-1.5">
 			<button
 				type="button"
-				aria-label="Copy link"
+				aria-label={t('linkedObjectReference.copyLink')}
 				onClick={() => copyLink(path)}
 				className={cn(PREVIEW_BUTTON, 'size-7 text-muted-foreground hover:text-foreground')}
 			>
@@ -207,7 +210,7 @@ function PreviewActions({ openLink, path }: Pick<ChipSheetContent, 'openLink' | 
 					),
 				},
 				<ExternalLink size={12} aria-hidden />,
-				'Open',
+				t('linkedObjectReference.open'),
 			)}
 		</span>
 	)
@@ -239,6 +242,7 @@ function ChipPreview({
 	enabled: boolean
 	children: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const inEditor = useContext(EditorChipContext) !== null
 	const enabled = enabledByChip && !inEditor
 	const capable = usePreviewCapable()
@@ -351,7 +355,7 @@ function ChipPreview({
 					<span
 						role="dialog"
 						ref={previewRef}
-						aria-label="Item preview"
+						aria-label={t('linkedObjectReference.itemPreview')}
 						data-linked-preview=""
 						style={{
 							...(place.alignEnd ? { right: place.shift } : { left: place.shift }),
@@ -396,13 +400,14 @@ function ChipSheet({
 	openLink,
 	path,
 }: ChipSheetContent & { open: boolean; onClose: () => void; returnFocus: () => void }) {
+	const { t } = useTranslation('chats')
 	return (
 		<Sheet open={open} onOpenChange={(next) => !next && onClose()}>
 			<SheetContent
 				side="bottom"
 				hideCloseButton
 				aria-modal="true"
-				aria-label="Item preview"
+				aria-label={t('linkedObjectReference.itemPreview')}
 				aria-describedby={undefined}
 				overlayClassName="bg-black/40 chip-sheet-fade"
 				className="chip-sheet-rise flex flex-col gap-3 rounded-t-2xl bg-popover p-4 pb-6 motion-reduce:animate-none"
@@ -411,7 +416,7 @@ function ChipSheet({
 					returnFocus()
 				}}
 			>
-				<SheetTitle className="sr-only">Item preview</SheetTitle>
+				<SheetTitle className="sr-only">{t('linkedObjectReference.itemPreview')}</SheetTitle>
 				<span aria-hidden="true" className="mx-auto h-1 w-9 rounded-full bg-border-strong" />
 				{card}
 				<div className="mt-1 flex items-center gap-2">
@@ -423,17 +428,19 @@ function ChipSheet({
 							onClick: onClose,
 						},
 						<ExternalLink size={14} aria-hidden />,
-						'Open',
+						t('linkedObjectReference.open'),
 					)}
 					<button
 						type="button"
-						aria-label="Copy link"
+						aria-label={t('linkedObjectReference.copyLink')}
 						onClick={() => copyLink(path)}
 						className={cn(SHEET_BUTTON, 'size-10 text-muted-foreground hover:text-foreground')}
 					>
 						<Link2 size={16} aria-hidden />
 					</button>
-					<SheetClose className={cn(SHEET_BUTTON, 'bg-background px-3.5')}>Close</SheetClose>
+					<SheetClose className={cn(SHEET_BUTTON, 'bg-background px-3.5')}>
+						{t('linkedObjectReference.close')}
+					</SheetClose>
 				</div>
 			</SheetContent>
 		</Sheet>
@@ -539,6 +546,7 @@ export function ObjectReferenceChip({
 	/** Opens the object in a new tab (your own message). */
 	newTab?: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const object = useLinkedObject(workspaceId, objectId)
 	const driver = useDriver(workspaceId, object)
 	const typeLabel = useObjectTypeLabel()
@@ -574,12 +582,18 @@ export function ObjectReferenceChip({
 		)
 	}
 
-	const title = object.title?.trim() || 'Untitled'
+	const title = object.title?.trim() || t('linkedObjectReference.untitled')
 	const owner = driver.state === 'known' ? driver.actor : null
 	const status = statusLabel(object.status)
-	const name = `${typeLabel(object.type)}, ${status.charAt(0).toUpperCase()}${status.slice(1)}: ${title}${
-		owner ? `, ${owner.name}` : ''
-	}`
+	const labelParts = {
+		type: typeLabel(object.type),
+		status: `${status.charAt(0).toUpperCase()}${status.slice(1)}`,
+		title,
+		owner: owner?.name,
+	}
+	const name = owner
+		? t('linkedObjectReference.objectLabelWithOwner', labelParts)
+		: t('linkedObjectReference.objectLabel', labelParts)
 	const TypeIcon = typeIconOf(object.type)
 	return (
 		<ChipPreview
@@ -748,6 +762,7 @@ function FoldableCard({
 	/** The card's link, drawn without a shell of its own. */
 	children: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	// A card starts as one row, one tap opens it.
 	const [folded, setFolded] = useState(true)
 	const root = useRef<HTMLSpanElement>(null)
@@ -780,7 +795,7 @@ function FoldableCard({
 				<button
 					type="button"
 					aria-expanded={false}
-					aria-label={`Unfold card: ${title}`}
+					aria-label={t('linkedObjectReference.unfoldCard', { title })}
 					onClick={toggle}
 					className="flex size-full items-center gap-1.5 rounded-xl px-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				>
@@ -797,7 +812,7 @@ function FoldableCard({
 					<button
 						type="button"
 						aria-expanded
-						aria-label="Fold card"
+						aria-label={t('linkedObjectReference.foldCard')}
 						onClick={toggle}
 						className={FOLD_BUTTON}
 					>
@@ -875,6 +890,7 @@ export function ObjectReferenceCard({
 	/** Added to the card's shell, e.g. to change its width or margin. */
 	className?: string
 }) {
+	const { t } = useTranslation('chats')
 	const object = useLinkedObject(workspaceId, objectId)
 	const driver = useDriver(workspaceId, object)
 	const typeLabel = useObjectTypeLabel()
@@ -899,7 +915,7 @@ export function ObjectReferenceCard({
 		return <UnavailableCard shell={shell} marker={marker} kind="object" />
 	}
 
-	const title = object.title?.trim() || 'Untitled'
+	const title = object.title?.trim() || t('linkedObjectReference.untitled')
 	const snippet = plainSnippet(object.content)
 	const fieldDefs = (
 		workspace.settings as
@@ -949,16 +965,16 @@ export function ObjectReferenceCard({
 									<span className="truncate">{driver.actor.name}</span>
 								</>
 							) : driver.state === 'none' ? (
-								'Unassigned'
+								t('linkedObjectReference.unassigned')
 							) : driver.state === 'gone' ? (
-								'Unknown'
+								t('linkedObjectReference.unknown')
 							) : (
 								<Bar className="h-3 w-16" />
 							)}
 						</span>
 						{object.updatedAt ? (
 							<span>
-								Updated <RelativeTime date={object.updatedAt} />
+								{t('linkedObjectReference.updated')} <RelativeTime date={object.updatedAt} />
 							</span>
 						) : null}
 						{working ? (
@@ -967,7 +983,7 @@ export function ObjectReferenceCard({
 									aria-hidden="true"
 									className="size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
 								/>
-								Working now
+								{t('linkedObjectReference.workingNow')}
 							</span>
 						) : null}
 					</>
@@ -1017,6 +1033,7 @@ function AgentLabel({ agent }: { agent: { id: string; name: string; type: string
 
 /** The open arrow at the end of a card's first row, with room left for the fold button. */
 function OpenArrow() {
+	const { t } = useTranslation('chats')
 	return (
 		<span
 			className={cn(
@@ -1024,7 +1041,7 @@ function OpenArrow() {
 				FOLD_ROOM,
 			)}
 		>
-			<span className="sr-only">Open</span>
+			<span className="sr-only">{t('linkedObjectReference.open')}</span>
 			<ArrowUpRight size={14} aria-hidden />
 		</span>
 	)
@@ -1059,10 +1076,10 @@ function useLoopAgents(workspaceId: string, loop: LoopSummary | null | undefined
  * the app cannot put into words (`describeTrigger` then echoes the raw cron expression) reads
  * "Runs on a schedule": the raw expression is never shown here.
  */
-function whenItFires(trigger: TriggerResponse): string {
+function whenItFires(trigger: TriggerResponse, t: TFunction): string {
 	const text = describeTrigger(trigger)
 	const expression = trigger.type === 'cron' ? String(trigger.config?.expression ?? '') : ''
-	return expression && text.includes(expression) ? 'Runs on a schedule' : text
+	return expression && text.includes(expression) ? t('linkedObjectReference.runsOnASchedule') : text
 }
 
 /** The agent a trigger wakes: `loading` until the actor list is in, `gone` when it is not on it. */
@@ -1089,6 +1106,7 @@ export function LoopReferenceChip({
 	loopId: string
 	fallback: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const loop = useLinkedLoop(workspaceId, loopId)
 	const card = (actions: ReactNode) => (
 		<LoopReferenceCard workspaceId={workspaceId} loopId={loopId} preview actions={actions} />
@@ -1108,14 +1126,14 @@ export function LoopReferenceChip({
 		)
 	}
 
-	const name = loop.name?.trim() || 'Untitled flow'
+	const name = loop.name?.trim() || t('linkedObjectReference.untitledFlow')
 	const state = loopPillStyle(loop.pill).label.toLowerCase()
 	return (
 		<ChipPreview card={card} sheet={sheet} enabled>
 			<Link
 				to="/$workspaceId/loops/$loopId"
 				params={{ workspaceId, loopId: loop.id }}
-				aria-label={`Flow, ${state}: ${name}`}
+				aria-label={t('linkedObjectReference.flowLabel', { state, name })}
 				className={CHIP}
 			>
 				<ChipText
@@ -1148,6 +1166,7 @@ export function LoopReferenceCard({
 	/** The preview's Copy link and Open, at the right end of the footer. */
 	actions?: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const loop = useLinkedLoop(workspaceId, loopId)
 	const agents = useLoopAgents(workspaceId, loop)
 	const shell = sheet ? SHEET_SHELL : preview ? PREVIEW_SHELL : CARD_SHELL
@@ -1163,14 +1182,14 @@ export function LoopReferenceCard({
 	const activity = loopActivityLine(loop)
 	const agentNames = agents.map((agent) => agent.name).join(', ')
 	const facts: CardFact[] = [
-		...(agentNames ? [{ label: 'Agents', value: agentNames }] : []),
-		...(activity ? [{ label: 'Activity', value: activity }] : []),
+		...(agentNames ? [{ label: t('linkedObjectReference.agents'), value: agentNames }] : []),
+		...(activity ? [{ label: t('linkedObjectReference.activity'), value: activity }] : []),
 	]
-	const name = loop.name?.trim() || 'Untitled flow'
+	const name = loop.name?.trim() || t('linkedObjectReference.untitledFlow')
 	const head = (
 		<span className={KIND_TAG}>
 			<RefreshCw size={11} aria-hidden />
-			Flow
+			{t('linkedObjectReference.flow')}
 		</span>
 	)
 	const state = (
@@ -1189,7 +1208,7 @@ export function LoopReferenceCard({
 			<LinkedCardFace
 				icon={<RefreshCw size={14} aria-hidden />}
 				tile={KIND_TILE}
-				eyebrow="Flow"
+				eyebrow={t('linkedObjectReference.flow')}
 				state={state}
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={name}
@@ -1201,7 +1220,7 @@ export function LoopReferenceCard({
 						{agents[0] ? <AgentLabel agent={agents[0]} /> : null}
 						{loop.updatedAt ? (
 							<span>
-								Updated <RelativeTime date={loop.updatedAt} />
+								{t('linkedObjectReference.updated')} <RelativeTime date={loop.updatedAt} />
 							</span>
 						) : null}
 					</>
@@ -1233,6 +1252,7 @@ export function TriggerReferenceChip({
 	triggerId: string
 	fallback: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const trigger = useLinkedTrigger(workspaceId, triggerId)
 	const card = (actions: ReactNode) => (
 		<TriggerReferenceCard
@@ -1258,13 +1278,15 @@ export function TriggerReferenceChip({
 	}
 
 	const Icon = TRIGGER_TYPE_ICON[trigger.type] ?? Zap
-	const state = trigger.enabled ? 'on' : 'off'
+	const state = trigger.enabled
+		? t('linkedObjectReference.stateOn')
+		: t('linkedObjectReference.stateOff')
 	return (
 		<ChipPreview card={card} sheet={sheet} enabled>
 			<Link
 				to="/$workspaceId/triggers/$triggerId"
 				params={{ workspaceId, triggerId: trigger.id }}
-				aria-label={`Trigger, ${state}: ${trigger.name}`}
+				aria-label={t('linkedObjectReference.triggerLabel', { state, name: trigger.name })}
 				className={CHIP}
 			>
 				<ChipText
@@ -1297,6 +1319,7 @@ export function TriggerReferenceCard({
 	/** The preview's Copy link and Open, at the right end of the footer. */
 	actions?: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const trigger = useLinkedTrigger(workspaceId, triggerId)
 	const agent = useTriggerAgent(workspaceId, trigger)
 	const shell = sheet ? SHEET_SHELL : preview ? PREVIEW_SHELL : CARD_SHELL
@@ -1311,11 +1334,16 @@ export function TriggerReferenceCard({
 	const facts: CardFact[] =
 		agent.state === 'loading'
 			? []
-			: [{ label: 'Wakes', value: agent.state === 'known' ? agent.actor.name : 'Unknown' }]
+			: [
+					{
+						label: t('linkedObjectReference.wakes'),
+						value: agent.state === 'known' ? agent.actor.name : t('linkedObjectReference.unknown'),
+					},
+				]
 	const head = (
 		<span className={KIND_TAG}>
 			<Icon size={11} aria-hidden />
-			Trigger
+			{t('linkedObjectReference.trigger')}
 		</span>
 	)
 	const state = (
@@ -1325,7 +1353,7 @@ export function TriggerReferenceCard({
 				trigger.enabled ? 'text-success' : 'text-muted-foreground',
 			)}
 		>
-			{trigger.enabled ? 'On' : 'Off'}
+			{trigger.enabled ? t('linkedObjectReference.on') : t('linkedObjectReference.off')}
 		</span>
 	)
 	const link = (
@@ -1343,18 +1371,18 @@ export function TriggerReferenceCard({
 			<LinkedCardFace
 				icon={<Icon size={14} aria-hidden />}
 				tile={KIND_TILE}
-				eyebrow="Trigger"
+				eyebrow={t('linkedObjectReference.trigger')}
 				state={state}
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={trigger.name}
-				summary={whenItFires(trigger)}
+				summary={whenItFires(trigger, t)}
 				facts={facts}
 				actions={actions}
 				footer={
 					agent.state === 'known' ? (
 						<AgentLabel agent={agent.actor} />
 					) : agent.state === 'gone' ? (
-						<span>Unknown</span>
+						<span>{t('linkedObjectReference.unknown')}</span>
 					) : (
 						<Bar className="h-3 w-16" />
 					)
@@ -1402,7 +1430,8 @@ function useLinkedAgent(workspaceId: string, agentId: string) {
 	}
 }
 
-const agentName = (actor: ActorListItem) => actor.name?.trim() || 'Untitled agent'
+const agentName = (actor: ActorListItem, t: TFunction) =>
+	actor.name?.trim() || t('linkedObjectReference.untitledAgent')
 
 /**
  * A link to an agent inside a sentence: bot icon and name, on the same plate as the object chip.
@@ -1420,6 +1449,7 @@ export function AgentReferenceChip({
 	agentId: string
 	fallback: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const agent = useLinkedAgent(workspaceId, agentId)
 	const card = (actions: ReactNode) => (
 		<AgentReferenceCard workspaceId={workspaceId} agentId={agentId} preview actions={actions} />
@@ -1440,13 +1470,18 @@ export function AgentReferenceChip({
 		)
 	}
 
-	const name = agentName(agent.actor)
+	const name = agentName(agent.actor, t)
 	return (
 		<ChipPreview card={card} sheet={sheet} enabled>
 			<Link
 				to="/$workspaceId/agents/$agentId"
 				params={{ workspaceId, agentId: agent.actor.id }}
-				aria-label={`Agent, ${agent.working ? 'Working now' : 'Idle'}: ${name}`}
+				aria-label={t('linkedObjectReference.agentLabel', {
+					state: agent.working
+						? t('linkedObjectReference.workingNow')
+						: t('linkedObjectReference.idle'),
+					name,
+				})}
 				className={CHIP}
 			>
 				<ChipText
@@ -1480,6 +1515,7 @@ export function AgentReferenceCard({
 	/** The preview's Copy link and Open, at the right end of the footer. */
 	actions?: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const agent = useLinkedAgent(workspaceId, agentId)
 	const shell = sheet ? SHEET_SHELL : preview ? PREVIEW_SHELL : CARD_SHELL
 	const marker = preview || sheet ? undefined : ''
@@ -1491,16 +1527,23 @@ export function AgentReferenceCard({
 	}
 
 	const { actor, working, lastActive } = agent
-	const name = agentName(actor)
+	const name = agentName(actor, t)
 	const skills = actor.skills?.length ?? 0
 	const facts: CardFact[] = [
-		...(lastActive ? [{ label: 'Last active', value: formatRelative(new Date(lastActive)) }] : []),
-		...(skills > 0 ? [{ label: 'Skills', value: String(skills) }] : []),
+		...(lastActive
+			? [
+					{
+						label: t('linkedObjectReference.lastActive'),
+						value: formatRelative(new Date(lastActive)),
+					},
+				]
+			: []),
+		...(skills > 0 ? [{ label: t('linkedObjectReference.skills'), value: String(skills) }] : []),
 	]
 	const head = (
 		<span className={KIND_TAG}>
 			<Bot size={11} aria-hidden />
-			Agent
+			{t('linkedObjectReference.agent')}
 		</span>
 	)
 	const state = working ? (
@@ -1509,10 +1552,12 @@ export function AgentReferenceCard({
 				aria-hidden="true"
 				className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
 			/>
-			Working now
+			{t('linkedObjectReference.workingNow')}
 		</span>
 	) : (
-		<span className="text-[11px] font-semibold text-muted-foreground">Idle</span>
+		<span className="text-[11px] font-semibold text-muted-foreground">
+			{t('linkedObjectReference.idle')}
+		</span>
 	)
 	const link = (
 		<CardFace
@@ -1523,14 +1568,19 @@ export function AgentReferenceCard({
 				<Link
 					to="/$workspaceId/agents/$agentId"
 					params={{ workspaceId, agentId: actor.id }}
-					aria-label={`Agent, ${working ? 'Working now' : 'Idle'}: ${name}`}
+					aria-label={t('linkedObjectReference.agentLabel', {
+						state: working
+							? t('linkedObjectReference.workingNow')
+							: t('linkedObjectReference.idle'),
+						name,
+					})}
 				/>
 			}
 		>
 			<LinkedCardFace
 				icon={<Bot size={14} aria-hidden />}
 				tile={KIND_TILE}
-				eyebrow="Agent"
+				eyebrow={t('linkedObjectReference.agent')}
 				state={state}
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={name}
@@ -1553,7 +1603,7 @@ export function AgentReferenceCard({
 						</span>
 						{lastActive ? (
 							<span>
-								Last active <RelativeTime date={lastActive} />
+								{t('linkedObjectReference.lastActive')} <RelativeTime date={lastActive} />
 							</span>
 						) : null}
 					</>
@@ -1573,12 +1623,13 @@ export function AgentReferenceCard({
 /** What a link into another workspace points at, for the placeholder's words and its address. */
 type OtherWorkspaceKind = 'object' | 'loop' | 'trigger' | 'agent' | 'chat'
 
-const OTHER_WORKSPACE_KIND: Record<OtherWorkspaceKind, string> = {
-	object: 'Item',
-	loop: 'Flow',
-	trigger: 'Trigger',
-	agent: 'Agent',
-	chat: 'Chat',
+// Key per kind, resolved with t() at render time.
+const OTHER_WORKSPACE_KIND_KEY: Record<OtherWorkspaceKind, string> = {
+	object: 'linkedObjectReference.item',
+	loop: 'linkedObjectReference.flow',
+	trigger: 'linkedObjectReference.trigger',
+	agent: 'linkedObjectReference.agent',
+	chat: 'linkedObjectReference.chat',
 }
 
 /**
@@ -1586,11 +1637,15 @@ const OTHER_WORKSPACE_KIND: Record<OtherWorkspaceKind, string> = {
  * switcher's list), else "{Kind} in another workspace". Nothing is fetched from that workspace.
  */
 export function useOtherWorkspaceLabel(kind: OtherWorkspaceKind, otherWorkspaceId: string): string {
+	const { t } = useTranslation('chats')
 	const { data: workspaces } = useWorkspaces()
 	const name = workspaces
 		?.find((w) => w.id.toLowerCase() === otherWorkspaceId.toLowerCase())
 		?.name?.trim()
-	return `${OTHER_WORKSPACE_KIND[kind]} in ${name || 'another workspace'}`
+	const kindLabel = t(OTHER_WORKSPACE_KIND_KEY[kind])
+	return name
+		? t('linkedObjectReference.kindInWorkspace', { kind: kindLabel, workspace: name })
+		: t('linkedObjectReference.kindInAnotherWorkspace', { kind: kindLabel })
 }
 
 /** The link to the target in the other workspace, without children; the placeholders give it their look. */
@@ -1720,6 +1775,7 @@ export function ChatReferenceChip({
 	chatId: string
 	fallback: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const chat = useLinkedChat(workspaceId, chatId)
 	const card = (actions: ReactNode) => (
 		<ChatReferenceCard workspaceId={workspaceId} chatId={chatId} preview actions={actions} />
@@ -1744,13 +1800,13 @@ export function ChatReferenceChip({
 		)
 	}
 
-	const title = chat.title.trim() || 'Untitled chat'
+	const title = chat.title.trim() || t('linkedObjectReference.untitledChat')
 	return (
 		<ChipPreview card={card} sheet={sheet} enabled>
 			<Link
 				to="/$workspaceId/chats/$conversationId"
 				params={{ workspaceId, conversationId: chat.id }}
-				aria-label={`Chat: ${title}`}
+				aria-label={t('linkedObjectReference.chatLabel', { title })}
 				className={CHIP}
 			>
 				<ChipText
@@ -1823,6 +1879,7 @@ export function ChatReferenceCard({
 	/** The preview's Copy link and Open, at the right end of the footer. */
 	actions?: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const chat = useLinkedChat(workspaceId, chatId)
 	const shell = sheet ? SHEET_SHELL : preview ? PREVIEW_SHELL : CARD_SHELL
 	const marker = preview || sheet ? undefined : ''
@@ -1832,7 +1889,7 @@ export function ChatReferenceCard({
 		return <UnavailableCard shell={shell} marker={marker} kind="chat" />
 	}
 
-	const title = chat.title.trim() || 'Untitled chat'
+	const title = chat.title.trim() || t('linkedObjectReference.untitledChat')
 	// You are named "You" in the summary, as the chat list does, and last in the People row.
 	const selfId = getStoredActor()?.id
 	const author = chat.lastMessage
@@ -1850,13 +1907,19 @@ export function ChatReferenceCard({
 	const others = chat.participants.filter((p) => p.actorId !== selfId)
 	const me = chat.participants.filter((p) => p.actorId === selfId)
 	const people = peopleLine([...others, ...me].map((p) => p.actorName))
-	const facts: CardFact[] = people ? [{ label: 'People', value: people }] : []
+	const facts: CardFact[] = people
+		? [{ label: t('linkedObjectReference.people'), value: people }]
+		: []
 	const lastAuthor = chat.participants.find((p) => p.actorId === chat.lastMessage?.authorId)
-	const badge = chat.archived ? 'Archived' : chat.pinned ? 'Pinned' : null
+	const badge = chat.archived
+		? t('linkedObjectReference.archived')
+		: chat.pinned
+			? t('linkedObjectReference.pinned')
+			: null
 	const head = (
 		<span className={KIND_TAG}>
 			<MessageCircle size={11} aria-hidden />
-			Chat
+			{t('linkedObjectReference.chat')}
 		</span>
 	)
 	const state = badge ? (
@@ -1877,7 +1940,7 @@ export function ChatReferenceCard({
 			<LinkedCardFace
 				icon={<MessageCircle size={14} aria-hidden />}
 				tile={typeTileClass('conversation')}
-				eyebrow="Chat"
+				eyebrow={t('linkedObjectReference.chat')}
 				state={state}
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={title}
@@ -1897,7 +1960,7 @@ export function ChatReferenceCard({
 						) : null}
 						{chat.updatedAt ? (
 							<span>
-								Updated <RelativeTime date={chat.updatedAt} />
+								{t('linkedObjectReference.updated')} <RelativeTime date={chat.updatedAt} />
 							</span>
 						) : null}
 					</>

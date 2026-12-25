@@ -2,6 +2,7 @@ import { trackHandedOffStripRowClicked, trackHandedOffStripShown } from '@/lib/a
 import type { SpawnedSession } from '@/lib/api'
 import { resolveDepNames, statusToPill } from '@/lib/handed-off-strip'
 import { useEffect, useMemo, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { SubAgentRow } from './sub-agent-row'
 
 interface HandedOffStripProps {
@@ -24,6 +25,7 @@ interface HandedOffStripProps {
  * impression numerator.
  */
 export function HandedOffStrip({ workspaceId, messageId, spawnedSessions }: HandedOffStripProps) {
+	const { t } = useTranslation('chats')
 	// Drop v1-out-of-scope statuses BEFORE the render decision — a strip with
 	// only BLOCKED rows must render nothing, not an empty container.
 	const visible = useMemo(
@@ -44,10 +46,10 @@ export function HandedOffStrip({ workspaceId, messageId, spawnedSessions }: Hand
 	return (
 		<section
 			className="mt-2 max-w-md rounded-lg border border-border bg-muted px-2 py-1.5"
-			aria-label="Handed off to sub-agents"
+			aria-label={t('handedOffStrip.handedOffToSubAgents')}
 		>
 			<div className="mb-1 flex items-center gap-1 px-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-				<span>Handed off · {visible.length}</span>
+				<span>{t('handedOffStrip.handedOffTotal', { total: visible.length })}</span>
 			</div>
 			<ul className="flex flex-col gap-0.5">
 				{visible.map((session) => {

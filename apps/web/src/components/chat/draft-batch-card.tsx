@@ -14,6 +14,7 @@ import { queryKeys } from '@/lib/query-keys'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** A tap this soon after "Read all drafts to approve" opened the text is the same double tap, not a yes. */
 const REVEAL_SETTLE_MS = 500
@@ -40,6 +41,7 @@ export function DraftBatchCard({
 	agentId,
 	objectIds,
 }: DraftBatchCardProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	const objects = useQueries({
 		queries: objectIds.map((id) => ({
@@ -137,9 +139,9 @@ export function DraftBatchCard({
 			className="@container not-prose mt-2 max-w-[660px] overflow-hidden rounded-xl border border-border bg-card"
 		>
 			<p className="border-b border-border px-3 py-2 text-sm font-semibold text-foreground">
-				{rows.length} drafts
+				{t('draftBatchCard.drafts', { count: rows.length })}
 				<span className="font-normal text-muted-foreground">
-					{settledCount > 0 ? ` · ${settledCount} done` : ''}
+					{settledCount > 0 ? ` · ${t('draftBatchCard.countDone', { count: settledCount })}` : ''}
 				</span>
 			</p>
 			<ul className="divide-y divide-border">
@@ -149,20 +151,26 @@ export function DraftBatchCard({
 					const note = settled
 						? null
 						: changed.has(object.id)
-							? 'Changed after this card was shown. Not approved. Read it again.'
+							? t('draftBatchCard.changedAfterThisCardWasShown')
 							: failed.has(object.id)
-								? 'Could not approve. Try again.'
+								? t('draftBatchCard.couldNotApproveTryAgain')
 								: preview.missing.length > 0
-									? `Cannot be approved yet. Missing: ${preview.missing.join(', ')}.`
+									? t('draftBatchCard.cannotBeApprovedYetMissing', {
+											missing: preview.missing.join(', '),
+										})
 									: null
 					return (
 						<li key={object.id} className="flex flex-col gap-1 px-3 py-2">
 							<p className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
 								{settled ? <Check size={14} aria-hidden className="shrink-0" /> : null}
-								<span className="min-w-0 break-words">{object.title || 'Untitled'}</span>
+								<span className="min-w-0 break-words">
+									{object.title || t('draftBatchCard.untitled')}
+								</span>
 								{settled ? (
 									<span className="shrink-0 text-xs font-normal text-muted-foreground">
-										{state === 'sent' ? 'Sent' : 'Approved, waiting for send'}
+										{state === 'sent'
+											? t('draftBatchCard.sent')
+											: t('draftBatchCard.approvedWaitingForSend')}
 									</span>
 								) : null}
 							</p>
@@ -193,13 +201,13 @@ export function DraftBatchCard({
 				>
 					{error ? (
 						<span role="alert" className="mr-auto text-xs text-destructive">
-							Could not approve. Try again.
+							{t('draftBatchCard.couldNotApproveTryAgain')}
 						</span>
 					) : null}
 					<Button type="button" size="sm" disabled={pending} onClick={approveAll}>
 						{gated
-							? 'Read all drafts to approve'
-							: `Approve ${waiting.length === 1 ? '1 draft' : `all ${waiting.length} drafts`}`}
+							? t('draftBatchCard.readAllDraftsToApprove')
+							: t('draftBatchCard.approveDrafts', { count: waiting.length })}
 						<ArrowRight size={14} aria-hidden />
 					</Button>
 				</div>
