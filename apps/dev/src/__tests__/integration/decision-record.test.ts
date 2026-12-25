@@ -103,14 +103,18 @@ describe('decision records', () => {
 	const task = () => insertObject(db, workspaceId, humanId, { type: 'task', status: 'in_progress' })
 
 	// A card as an agent left it, with a deadline that can already be near.
-	const storedCard = (objectId: string, decision: Record<string, unknown> = card()) =>
+	const storedCard = (
+		objectId: string,
+		decision: Record<string, unknown> = card(),
+		parentEventId?: number,
+	) =>
 		recordEventReturning(db, {
 			workspaceId,
 			actorId: agentId,
 			action: 'commented',
 			entityType: 'object',
 			entityId: objectId,
-			data: { content: 'Need a call.', mentions: [humanId], decision },
+			data: { content: 'Need a call.', mentions: [humanId], decision, parentEventId },
 		})
 
 	const reply = (objectId: string, parentEventId: number, content: string, as = humanId) =>
@@ -256,7 +260,7 @@ describe('decision records', () => {
 		it('does not fall back to an older real choice in the same thread', async () => {
 			const obj = await task()
 			const first = await storedCard(obj.id)
-			await storedCard(obj.id, sendCard())
+			await storedCard(obj.id, sendCard(), Number(first.id))
 			await reply(obj.id, Number(first.id), 'Send it')
 			expect(await records()).toHaveLength(0)
 		})
