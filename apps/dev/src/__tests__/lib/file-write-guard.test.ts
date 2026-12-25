@@ -6,6 +6,7 @@ import {
 	SHRINK_BLOCK_PCT_TEXT,
 	SHRINK_MIN_PREV_BYTES,
 	evaluateFileWrite,
+	evaluateStreamedFileWrite,
 } from '../../lib/file-write-guard'
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -359,5 +360,76 @@ describe('evaluateFileWrite integrity and override flags', () => {
 		expect(
 			okVerdict(write({ ...blocked, allowShrink: true, guardDisabled: true })).shrinkOverridden,
 		).toBe(false)
+	})
+})
+
+describe('evaluateStreamedFileWrite', () => {
+	const sha = 'a'.repeat(64)
+	const base = {
+		sizeBytes: 90_000,
+		sha256: sha,
+		mimeType: 'video/mp4',
+		previous: { sizeBytes: 100_000 },
+	}
+
+	function refusal(input: Parameters<typeof evaluateStreamedFileWrite>[0]) {
+		const verdict = evaluateStreamedFileWrite(input)
+		if (verdict.ok) throw new Error('expected the write to be refused')
+		return verdict.failure
+	}
+
+	it('accepts a write that matches what the caller expected', () => {
+		expect(
+			evaluateStreamedFileWrite({
+				...base,
+				expectedSizeBytes: 90_000,
+				expectedSha256: sha.toUpperCase(),
+			}),
+		).toEqual({ ok: true })
+	})
+
+	it('refuses a size mismatch with the same message as the in-memory guard', () => {
+		const failure = refusal({ ...base, expectedSizeBytes: 90_001 })
+		expect(failure).toMatchObject({ code: 'SIZE_MISMATCH', status: 422 })
+		const bytes = Buffer.alloc(90_000, 1)
+		const inMemory = failureOf(write({ bytes, expectedSizeBytes: 90_001 }))
+		expect(failure.message).toBe(inMemory.message)
+	})
+
+	it('refuses a hash mismatch and names both hashes', () => {
+		const failure = refusal({ ...base, expectedSha256: 'b'.repeat(64) })
+		expect(failure).toMatchObject({ code: 'CHECKSUM_MISMATCH', status: 422 })
+		expect(failure.details?.[0]).toMatchObject({ expected: 'b'.repeat(64), received: sha })
+	})
+
+	it('reports a size mismatch before a hash mismatch', () => {
+		const failure = refusal({ ...base, expectedSizeBytes: 1, expectedSha256: 'b'.repeat(64) })
+		expect(failure.code).toBe('SIZE_MISMATCH')
+	})
+
+	it('blocks a binary shrink of 50% and lets 49.9% through, like evaluateFileWrite', () => {
+		expect(refusal({ ...base, sizeBytes: 50_000 }).code).toBe('FILE_SHRINK_BLOCKED')
+		expect(evaluateStreamedFileWrite({ ...base, sizeBytes: 50_001 })).toEqual({ ok: true })
+	})
+
+	it('holds a text file to the 90% line', () => {
+		const text = { ...base, mimeType: 'text/csv' }
+		expect(evaluateStreamedFileWrite({ ...text, sizeBytes: 11_000 })).toEqual({ ok: true })
+		expect(refusal({ ...text, sizeBytes: 10_000 }).code).toBe('FILE_SHRINK_BLOCKED')
+	})
+
+	it('never blocks a previous file under 4096 bytes', () => {
+		expect(
+			evaluateStreamedFileWrite({ ...base, sizeBytes: 10, previous: { sizeBytes: 4_095 } }),
+		).toEqual({ ok: true })
+	})
+
+	it('allow_shrink and the kill switch lift the shrink check but not the mismatch checks', () => {
+		const shrink = { ...base, sizeBytes: 1_000 }
+		expect(evaluateStreamedFileWrite({ ...shrink, allowShrink: true })).toEqual({ ok: true })
+		expect(evaluateStreamedFileWrite({ ...shrink, guardDisabled: true })).toEqual({ ok: true })
+		expect(
+			refusal({ ...shrink, allowShrink: true, guardDisabled: true, expectedSizeBytes: 5 }).code,
+		).toBe('SIZE_MISMATCH')
 	})
 })

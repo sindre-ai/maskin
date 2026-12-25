@@ -1,13 +1,13 @@
 import { ViewerStage } from '@/components/files/viewer-stage'
 import { trackFileViewerPageNavigated, trackFileViewerZoomUsed } from '@/lib/analytics'
-import type { FileDetail } from '@/lib/api'
+import { type FileDetail, api } from '@/lib/api'
 import {
 	VIEWER_DOC_SIZE_MESSAGE,
 	VIEWER_GOTO_PAGE_MESSAGE,
 	VIEWER_PAGE_MESSAGE,
 	VIEWER_WHEEL_MESSAGE,
 } from '@/lib/mini-app'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // analytics goes through posthog + a console fallback; silence both for the
@@ -771,6 +771,32 @@ describe('ViewerStage — PDF and unsupported types', () => {
 		})
 		render(<ViewerStage file={file} />)
 		expect(screen.getByText('Preview not available')).toBeInTheDocument()
+	})
+})
+
+describe('ViewerStage — a file too large to inline', () => {
+	it('shows its name, its size and a Download button that fetches the raw route', async () => {
+		const raw = vi.spyOn(api.files, 'raw').mockResolvedValue(new ArrayBuffer(1))
+		const createUrl = vi.fn(() => 'blob:big')
+		vi.stubGlobal('URL', { ...URL, createObjectURL: createUrl, revokeObjectURL: vi.fn() })
+		const file = buildHtmlFile({
+			id: 'big-1',
+			name: 'quarterly.pdf',
+			mimeType: 'application/pdf',
+			sizeBytes: 12 * 1024 * 1024,
+			content: '',
+			contentOmitted: true,
+		})
+		render(<ViewerStage file={file} />)
+
+		expect(screen.getByText('quarterly.pdf')).toBeInTheDocument()
+		expect(screen.getByText(/12\.0 MB/)).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: /download/i }))
+
+		await waitFor(() => expect(raw).toHaveBeenCalledWith(file.workspaceId, 'big-1'))
+		await waitFor(() => expect(createUrl).toHaveBeenCalled())
+		vi.unstubAllGlobals()
+		raw.mockRestore()
 	})
 })
 

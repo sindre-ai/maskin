@@ -233,6 +233,19 @@ export const rawFileUploadQuerySchema = z.object({
 
 export type RawFileUploadQuery = z.infer<typeof rawFileUploadQuerySchema>
 
+// -- Raw replace: PUT /files/:id/upload --------------------------------------
+// Same shape as the create query, but the file already has a name and a type, so both are optional.
+// allow_shrink lifts the overwrite guard for a replace that is meant to make the file much smaller.
+export const rawFileReplaceQuerySchema = rawFileUploadQuerySchema.extend({
+	name: fileNameSchema.optional(),
+	allow_shrink: z
+		.enum(['true', 'false'])
+		.transform((value) => value === 'true')
+		.optional(),
+})
+
+export type RawFileReplaceQuery = z.infer<typeof rawFileReplaceQuerySchema>
+
 export const rawFileUploadResponseSchema = z.object({
 	id: z.string().uuid(),
 	name: z.string(),
