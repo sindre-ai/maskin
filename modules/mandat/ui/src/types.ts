@@ -12,6 +12,21 @@ export interface MandatAgent {
 	name: string
 }
 
+/** What a tool does, in one word. */
+export type ToolTag = 'read' | 'change' | 'send' | 'spend' | 'delete'
+
+export interface MandatTool {
+	name: string
+	tag: ToolTag
+	/** The key of the group the tool is in, or null when it follows the thing's rung. */
+	group: string | null
+}
+
+export interface MandatToolGroup {
+	key: string
+	label: string
+}
+
 export interface MandatThing {
 	id: string
 	name: string
@@ -19,6 +34,18 @@ export interface MandatThing {
 	only: Rung[]
 	/** The thing also holds levels for single action groups, which this page does not edit. */
 	hasGroupLevels: boolean
+	/** The tools the host names for this thing. Missing or empty: the page says none are listed. */
+	tools?: MandatTool[]
+	groups?: MandatToolGroup[]
+}
+
+/** One rule that narrows a grant. Scope is a word the host strings can name; caps are numbers. */
+export interface MandatLimit {
+	rung: Rung
+	audience: string | null
+	initiator: string | null
+	maxAmount: number | null
+	maxPerDay: number | null
 }
 
 export interface MandatGrant {
@@ -27,6 +54,9 @@ export interface MandatGrant {
 	rung: Rung
 	/** How many rules narrow this grant (a cap, an audience, who started the run). */
 	narrowedBy: number
+	/** The rung of a group of tools for this agent, where the host holds one. Others follow rung. */
+	groupRungs?: Record<string, Rung>
+	limits?: MandatLimit[]
 }
 
 export interface MandatFloor {

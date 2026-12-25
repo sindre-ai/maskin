@@ -123,6 +123,7 @@ export function ProviderRow({
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
 	const ownerEnabled = useFeatureFlag('integration-owner-card')
+	const accessPageOn = useFeatureFlag('access-page')
 	const isConnected = !!integration
 	const { data: ownerActors } = useActors(workspaceId, {
 		enabled: ownerEnabled && !!integration?.ownerActorId,
@@ -329,6 +330,16 @@ export function ProviderRow({
 				isConnected ? (
 					<div className="flex shrink-0 items-center gap-2">
 						{driveDetailsLink}
+						{accessPageOn && variant === 'settings' && integration ? (
+							<Link
+								to="/$workspaceId/settings/access"
+								params={{ workspaceId }}
+								search={{ tab: 'tools', tool: integration.id }}
+								className="text-xs text-muted-foreground underline underline-offset-2"
+							>
+								What agents may do
+							</Link>
+						) : null}
 						{needsReconnect && (
 							<ViewerTooltip>
 								<Button

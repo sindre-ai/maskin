@@ -4721,6 +4721,12 @@ export interface GrantsPageResponse {
 		provider: string
 		only: Array<'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
 		hasGroupLevels: boolean
+		tools: Array<{
+			name: string
+			tag: 'read' | 'change' | 'send' | 'spend' | 'delete'
+			group: string | null
+		}>
+		groups: Array<{ key: string; label: string }>
 	}>
 	grants: Array<{
 		agent: string
@@ -4728,6 +4734,14 @@ export interface GrantsPageResponse {
 		rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
 		store: 'grants' | 'level'
 		narrowedBy: number
+		groupRungs: Record<string, 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
+		limits: Array<{
+			rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+			audience: string | null
+			initiator: string | null
+			maxAmount: number | null
+			maxPerDay: number | null
+		}>
 	}>
 	floors: Array<{ id: string; name: string }>
 }
