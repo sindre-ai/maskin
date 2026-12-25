@@ -23,6 +23,7 @@ import {
 	XCircle,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const TERMINAL_STATUSES = new Set(['completed', 'failed', 'timeout', 'user_stopped', 'paused'])
 
@@ -71,6 +72,7 @@ function ActiveCard({
 	workspaceId: string
 	onOpen: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const [collapsed, setCollapsed] = useState(true)
 	const { data: actor } = useActor(session.actorId)
 	const { data: logs } = useSessionLogs(session.id, workspaceId, true, { live: true })
@@ -81,9 +83,10 @@ function ActiveCard({
 	const preview = useMemo(() => getLatestActivityPreview(logs ?? []), [logs])
 	const activities = useMemo(() => extractSemanticActivities(logs ?? []), [logs])
 
+	const name = actor?.name ?? t('related.session.agent')
 	const label = idle
-		? `${actor?.name ?? 'Agent'} is waiting`
-		: `${actor?.name ?? 'Agent'} is working`
+		? t('related.session.waiting', { name })
+		: t('related.session.working', { name })
 
 	return (
 		<div className="rounded-lg border border-border bg-card animate-in fade-in slide-in-from-bottom-1 duration-200">
@@ -107,8 +110,8 @@ function ActiveCard({
 							}}
 							disabled={stopMutation.isPending || !canWrite}
 							className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors disabled:opacity-50"
-							aria-label="Stop session"
-							title="Stop session"
+							aria-label={t('related.session.stop')}
+							title={t('related.session.stop')}
 						>
 							{stopMutation.isPending ? (
 								<Loader2 size={12} className="animate-spin" />
@@ -125,7 +128,9 @@ function ActiveCard({
 								setCollapsed((v) => !v)
 							}}
 							className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-							aria-label={collapsed ? 'Show activity' : 'Hide activity'}
+							aria-label={
+								collapsed ? t('related.session.showActivity') : t('related.session.hideActivity')
+							}
 							aria-expanded={!collapsed}
 						>
 							{collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
@@ -139,7 +144,7 @@ function ActiveCard({
 						}}
 						className="rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
 					>
-						logs
+						{t('related.session.logs')}
 					</button>
 				</div>
 			</div>
@@ -162,7 +167,10 @@ function ActiveCard({
 
 interface SemanticActivity {
 	id: number
+	/** English name; also what neighbouring repeats are compared on. */
 	label: string
+	/** Wording key under related.session.activity; none for a tool name shown as written. */
+	key?: string
 	kind: 'thinking' | 'tool' | 'text' | 'waiting'
 }
 
@@ -188,31 +196,34 @@ function extractSemanticActivities(logs: SessionLogResponse[]): SemanticActivity
 function eventToSemanticActivity(event: ChatEvent): Omit<SemanticActivity, 'id'> | null {
 	switch (event.kind) {
 		case 'thinking':
-			return { label: 'Thinking', kind: 'thinking' }
+			return { label: 'Thinking', key: 'thinking', kind: 'thinking' }
 		case 'tool_use':
-			return { label: friendlyToolName(event.name), kind: 'tool' }
+			return { ...friendlyToolName(event.name), kind: 'tool' }
 		case 'text':
-			return event.text.trim() ? { label: 'Writing response', kind: 'text' } : null
+			return event.text.trim() ? { label: 'Writing response', key: 'writing', kind: 'text' } : null
 		case 'result':
-			return { label: event.isError ? 'Errored' : 'Waiting for input', kind: 'waiting' }
+			return event.isError
+				? { label: 'Errored', key: 'errored', kind: 'waiting' }
+				: { label: 'Waiting for input', key: 'waitingForInput', kind: 'waiting' }
 		default:
 			return null
 	}
 }
 
-function friendlyToolName(name: string): string {
+function friendlyToolName(name: string): { label: string; key?: string } {
 	const lower = name.toLowerCase()
 	if (lower.includes('read') || lower.includes('glob') || lower.includes('grep'))
-		return 'Reading files'
+		return { label: 'Reading files', key: 'reading' }
 	if (lower.includes('write') || lower.includes('edit') || lower.includes('notebook'))
-		return 'Editing files'
+		return { label: 'Editing files', key: 'editing' }
 	if (lower.includes('bash') || lower.includes('run') || lower.includes('exec'))
-		return 'Running commands'
-	if (lower.includes('agent') || lower.includes('spawn')) return 'Running agent'
+		return { label: 'Running commands', key: 'running' }
+	if (lower.includes('agent') || lower.includes('spawn'))
+		return { label: 'Running agent', key: 'runningAgent' }
 	if (lower.includes('web') || lower.includes('fetch') || lower.includes('search'))
-		return 'Searching'
-	if (lower.includes('todo')) return 'Updating plan'
-	return formatToolName(name)
+		return { label: 'Searching', key: 'searching' }
+	if (lower.includes('todo')) return { label: 'Updating plan', key: 'updatingPlan' }
+	return { label: formatToolName(name) }
 }
 
 function ActivityRow({
@@ -222,6 +233,7 @@ function ActivityRow({
 	activity: SemanticActivity
 	isCurrent: boolean
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<div className="flex items-center gap-2 text-xs">
 			{isCurrent ? (
@@ -232,7 +244,7 @@ function ActivityRow({
 				<CheckCircle2 size={10} className="shrink-0 text-muted-foreground/50" />
 			)}
 			<span className={cn(isCurrent ? 'text-foreground' : 'text-muted-foreground')}>
-				{activity.label}
+				{activity.key ? t(`related.session.activity.${activity.key}`) : activity.label}
 			</span>
 		</div>
 	)
@@ -245,6 +257,7 @@ function TerminalCard({
 	session: SessionResponse
 	onOpen: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const { data: actor } = useActor(session.actorId)
 	const duration = formatDurationBetween(session.startedAt, session.completedAt)
 	const status = getTerminalStatus(session.status)
@@ -257,8 +270,12 @@ function TerminalCard({
 		>
 			<status.Icon size={14} className={cn('shrink-0', status.iconClass)} />
 			{actor && <ActorAvatar name={actor.name} type={actor.type} size="sm" />}
-			<span className="text-sm font-medium shrink-0">{status.label}</span>
-			<span className="text-sm text-muted-foreground shrink-0">· view session logs</span>
+			<span className="text-sm font-medium shrink-0">
+				{t(`related.session.activity.${status.key}`)}
+			</span>
+			<span className="text-sm text-muted-foreground shrink-0">
+				{t('related.session.viewLogs')}
+			</span>
 			{duration && (
 				<span className="ml-auto text-xs text-muted-foreground shrink-0">{duration}</span>
 			)}
@@ -272,14 +289,13 @@ function TerminalCard({
 
 function getTerminalStatus(status: SessionResponse['status']): {
 	Icon: typeof CheckCircle2
-	label: string
+	key: string
 	iconClass: string
 } {
-	if (status === 'failed') return { Icon: XCircle, label: 'Failed', iconClass: 'text-error' }
-	if (status === 'timeout') return { Icon: Clock, label: 'Timed out', iconClass: 'text-error' }
-	if (status === 'paused')
-		return { Icon: Clock, label: 'Paused', iconClass: 'text-muted-foreground' }
+	if (status === 'failed') return { Icon: XCircle, key: 'failed', iconClass: 'text-error' }
+	if (status === 'timeout') return { Icon: Clock, key: 'timedOut', iconClass: 'text-error' }
+	if (status === 'paused') return { Icon: Clock, key: 'paused', iconClass: 'text-muted-foreground' }
 	if (status === 'user_stopped')
-		return { Icon: XCircle, label: 'Stopped', iconClass: 'text-muted-foreground' }
-	return { Icon: CheckCircle2, label: 'Finished', iconClass: 'text-success' }
+		return { Icon: XCircle, key: 'stopped', iconClass: 'text-muted-foreground' }
+	return { Icon: CheckCircle2, key: 'finished', iconClass: 'text-success' }
 }

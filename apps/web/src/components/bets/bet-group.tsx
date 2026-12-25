@@ -1,5 +1,7 @@
 import type { ObjectResponse } from '@/lib/api'
 import type { RelationshipResponse } from '@/lib/api'
+import { statusLabel } from '@/lib/constants'
+import { useTranslation } from 'react-i18next'
 import { BetCard } from './bet-card'
 
 export function BetGroup({
@@ -13,12 +15,13 @@ export function BetGroup({
 	relationships: RelationshipResponse[]
 	workspaceId: string
 }) {
+	useTranslation('objects')
 	if (bets.length === 0) return null
 
 	return (
 		<div className="space-y-3">
 			<h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-				{status.replace(/_/g, ' ')}
+				{statusLabel(status).toLowerCase()}
 			</h2>
 			<div className="space-y-2">
 				{bets.map((bet) => {

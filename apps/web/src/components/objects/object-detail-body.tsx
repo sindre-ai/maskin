@@ -4,6 +4,7 @@ import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { ChevronRight } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { MarkdownContent } from '../shared/markdown-content'
 import { SocialPostCard, isPostPreview } from '../shared/social-post-card'
 import { getDocumentFold, getEvidence } from './object-detail-fixtures'
@@ -28,6 +29,7 @@ export function ObjectDetailBody({
 	// rejection reopens the editor with the draft intact.
 	onContentChange?: (content: string) => unknown
 }) {
+	const { t } = useTranslation('objects')
 	const fold = getDocumentFold(object)
 	const evidence = getEvidence(object)
 	const showsPostCard = Boolean(object.preview && isPostPreview(object.preview))
@@ -39,7 +41,7 @@ export function ObjectDetailBody({
 			className="max-w-[75ch]!"
 			editable={Boolean(onContentChange)}
 			onChange={onContentChange}
-			editorLabel="Description"
+			editorLabel={t('detail.body.description')}
 			preserveSource
 			surface="description"
 			objectId={object.id}
@@ -63,7 +65,7 @@ export function ObjectDetailBody({
 			    the card is the one place the post reads, so the body folds under Item notes. */}
 			{object.content || onContentChange ? (
 				showsPostCard ? (
-					<FoldPill title="Item notes">{body}</FoldPill>
+					<FoldPill title={t('detail.body.notes')}>{body}</FoldPill>
 				) : (
 					body
 				)

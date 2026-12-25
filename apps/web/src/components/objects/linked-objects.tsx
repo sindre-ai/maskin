@@ -33,6 +33,7 @@ import { relationshipTypeLabel } from '@/lib/constants'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Plus } from 'lucide-react'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { StatusBadge } from '../shared/status-badge'
 import { TypeBadge } from '../shared/type-badge'
 import { DataTableControls } from './data-table/data-table-controls'
@@ -116,6 +117,7 @@ export function LinkedObjectsView({
 	 */
 	openPickerSignal?: { kind: 'object' | 'file'; nonce: number } | null
 }) {
+	const { t } = useTranslation('objects')
 	const [activeFilter, setActiveFilter] = useState<string>('all')
 	const [addLinkKind, setAddLinkKind] = useState<'object' | 'file' | null>(null)
 	const canWrite = useCanWrite()
@@ -210,18 +212,20 @@ export function LinkedObjectsView({
 			{/* Header */}
 			<div className="flex items-center gap-2 mb-2">
 				<h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-					{heading ?? 'Related'} ({totalCount})
+					{heading ?? t('related.linked.related')} ({totalCount})
 				</h3>
 				{showTabCounts && (
 					<div
 						className="flex items-center gap-1.5 text-[10.5px] font-mono uppercase tracking-wider text-muted-foreground"
-						aria-label="Type counts"
+						aria-label={t('related.linked.typeCounts')}
 					>
 						<span>
-							Items ({typeCounts.file ? totalCount - (typeCounts.file ?? 0) : totalCount})
+							{t('related.linked.items', {
+								count: typeCounts.file ? totalCount - (typeCounts.file ?? 0) : totalCount,
+							})}
 						</span>
 						<span aria-hidden="true">·</span>
-						<span>Files ({typeCounts.file ?? 0})</span>
+						<span>{t('related.linked.files', { count: typeCounts.file ?? 0 })}</span>
 					</div>
 				)}
 				<div className="flex-1" />
@@ -241,8 +245,8 @@ export function LinkedObjectsView({
 								variant="ghost"
 								size="icon"
 								className="h-8 w-8"
-								title="Add link"
-								aria-label="Add link"
+								title={t('related.linked.addLink')}
+								aria-label={t('related.linked.addLink')}
 								disabled={!canWrite}
 							>
 								<Plus size={14} />
@@ -269,7 +273,9 @@ export function LinkedObjectsView({
 								openLinkTo(menuLabels?.primary.kind ?? 'object')
 							}}
 						>
-							<span className="flex-1">{menuLabels?.primary.label ?? 'Link to item'}</span>
+							<span className="flex-1">
+								{menuLabels?.primary.label ?? t('related.linked.linkToItem')}
+							</span>
 							<span className="ml-3 font-mono text-[10px] text-muted-foreground">
 								{(menuLabels?.primary.kind ?? 'object') === 'object' ? 'O' : 'F'}
 							</span>
@@ -281,7 +287,9 @@ export function LinkedObjectsView({
 									openLinkTo(menuLabels?.secondary?.kind ?? 'file')
 								}}
 							>
-								<span className="flex-1">{menuLabels?.secondary?.label ?? 'Link to file'}</span>
+								<span className="flex-1">
+									{menuLabels?.secondary?.label ?? t('related.linked.linkToFile')}
+								</span>
 								<span className="ml-3 font-mono text-[10px] text-muted-foreground">
 									{(menuLabels?.secondary?.kind ?? 'file') === 'file' ? 'F' : 'O'}
 								</span>
@@ -396,6 +404,7 @@ export function LinkedObjectsForFile({
 	 */
 	openPickerSignal?: { kind: 'object' | 'file'; nonce: number } | null
 }) {
+	const { t } = useTranslation('objects')
 	const { workspaceId, workspace } = useWorkspace()
 	const relQuery = useRelationships(workspaceId, { object_id: fileId })
 	const { data: allObjects } = useObjects(workspaceId)
@@ -476,7 +485,7 @@ export function LinkedObjectsForFile({
 			isError={relQuery.isError}
 			errorStatus={relQuery.error instanceof Error ? relQuery.error.message : undefined}
 			onRetry={() => relQuery.refetch()}
-			heading="Linked"
+			heading={t('related.linked.linked')}
 			showTabCounts
 			// File-detail's primary link CTA is `Link to item`, defaulting the
 			// picker to the Objects tab — inverse of object-detail's `Link to
@@ -484,7 +493,7 @@ export function LinkedObjectsForFile({
 			// row). File→file linking stays available via the MCP tool, so the
 			// UI keeps a single CTA.
 			menuLabels={{
-				primary: { label: 'Link to item', kind: 'object' },
+				primary: { label: t('related.linked.linkToItem'), kind: 'object' },
 				secondary: null,
 			}}
 			openPickerSignal={openPickerSignal}
@@ -493,11 +502,12 @@ export function LinkedObjectsForFile({
 }
 
 function RelatedLoadingSkeleton() {
+	const { t } = useTranslation('objects')
 	// 5 shimmer rows keeping the same 32px height a real row takes; matches
 	// Designer spec §4 (4–6 rows, `--muted` → `--secondary` gradient). Reuses
 	// the animate-pulse token stack already in the app.
 	return (
-		<ul aria-label="Loading related items" className="m-0 list-none p-0">
+		<ul aria-label={t('related.linked.loadingAria')} className="m-0 list-none p-0">
 			{Array.from({ length: 5 }).map((_, i) => (
 				<li
 					// biome-ignore lint/suspicious/noArrayIndexKey: skeleton row list is fixed length + order
@@ -522,14 +532,18 @@ function RelatedErrorCard({
 	status?: number | string
 	onRetry?: () => void
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<div
 			role="alert"
 			className="rounded-lg border border-status-failed-text/30 bg-status-failed-bg p-3 text-sm text-status-failed-text"
 		>
-			<div className="font-medium">Couldn't load related items.</div>
+			<div className="font-medium">{t('related.linked.loadFailed')}</div>
 			<div className="mt-1 font-mono text-[10.5px] opacity-90">
-				GET /api/objects/{objectId}/graph failed · {status ?? 'error'}
+				{t('related.linked.requestFailed', {
+					id: objectId,
+					status: status ?? t('related.linked.error'),
+				})}
 			</div>
 			{onRetry && (
 				<Button
@@ -538,7 +552,7 @@ function RelatedErrorCard({
 					className="mt-2 h-7 border-status-failed-text/30 text-[12px] text-status-failed-text"
 					onClick={onRetry}
 				>
-					Retry
+					{t('shared:action.retry')}
 				</Button>
 			)}
 		</div>
@@ -552,22 +566,21 @@ function RelatedEmptyState({
 	onLinkObject: () => void
 	onLinkFile: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const canWrite = useCanWrite()
 	return (
 		<div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-6 text-center">
-			<div className="text-sm font-medium text-foreground">No links yet</div>
-			<p className="mt-1 text-xs text-muted-foreground">
-				Attach a file, link to another item, or drag a file here.
-			</p>
+			<div className="text-sm font-medium text-foreground">{t('related.linked.noLinks')}</div>
+			<p className="mt-1 text-xs text-muted-foreground">{t('related.linked.noLinksHint')}</p>
 			<div className="mt-3 flex flex-wrap items-center justify-center gap-2">
 				<ViewerTooltip>
 					<Button variant="outline" size="sm" disabled={!canWrite} onClick={onLinkObject}>
-						Link to item
+						{t('related.linked.linkToItem')}
 					</Button>
 				</ViewerTooltip>
 				<ViewerTooltip>
 					<Button variant="outline" size="sm" disabled={!canWrite} onClick={onLinkFile}>
-						Link to file
+						{t('related.linked.linkToFile')}
 					</Button>
 				</ViewerTooltip>
 			</div>
@@ -623,6 +636,7 @@ export function AddLinkForm({
 	onCreateRelationship: (data: CreateRelationshipInput, context?: { targetTitle?: string }) => void
 	onClose: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const initialTab: PickerTab =
 		defaultKind === 'file' || defaultKind === 'files' ? 'files' : 'objects'
 	const [tab, setTab] = useState<PickerTab>(initialTab)
@@ -710,10 +724,10 @@ export function AddLinkForm({
 	// re-filter or tab switch), publish "N result(s)" into the polite live
 	// region so screen readers hear one summary per pause, not per keystroke.
 	useEffect(() => {
-		const label = `${rowsCount} result${rowsCount === 1 ? '' : 's'}`
-		const t = setTimeout(() => setAnnouncement(label), 220)
-		return () => clearTimeout(t)
-	}, [rowsCount])
+		const label = t('related.linked.results', { count: rowsCount })
+		const timer = setTimeout(() => setAnnouncement(label), 220)
+		return () => clearTimeout(timer)
+	}, [rowsCount, t])
 
 	const handleLinkObject = useCallback(
 		(target: ObjectResponse) => {
@@ -734,12 +748,12 @@ export function AddLinkForm({
 							target_id: target.id,
 							type: pill?.type ?? relType,
 						},
-				{ targetTitle: target.title ?? 'Untitled' },
+				{ targetTitle: target.title ?? t('related.tab.untitled') },
 			)
 			onClose()
 			setSearch('')
 		},
-		[objectType, objectId, relType, activePill, onCreateRelationship, onClose],
+		[objectType, objectId, relType, activePill, onCreateRelationship, onClose, t],
 	)
 
 	const handleLinkFile = useCallback(
@@ -819,19 +833,19 @@ export function AddLinkForm({
 					active={tab === 'objects'}
 					onClick={() => setTab('objects')}
 					shortcut="O"
-					label="Items"
+					label={t('related.linked.tabItems')}
 				/>
 				<TabPill
 					active={tab === 'files'}
 					onClick={() => setTab('files')}
 					shortcut="F"
-					label="Files"
+					label={t('related.linked.tabFiles')}
 				/>
 				<div className="flex-1" />
 				{!(directionPills && tab === 'objects') && (
 					<>
 						<Label htmlFor="rel-type-select" className="text-xs">
-							Type:
+							{t('related.linked.typeLabel')}
 						</Label>
 						<Select value={relType} onValueChange={setRelType}>
 							<SelectTrigger id="rel-type-select">
@@ -840,10 +854,10 @@ export function AddLinkForm({
 							<SelectContent>
 								{[
 									DEFAULT_FILE_RELATIONSHIP_TYPE,
-									...relationshipTypes.filter((t) => t !== DEFAULT_FILE_RELATIONSHIP_TYPE),
-								].map((t) => (
-									<SelectItem key={t} value={t}>
-										{relationshipTypeLabel(t)}
+									...relationshipTypes.filter((type) => type !== DEFAULT_FILE_RELATIONSHIP_TYPE),
+								].map((type) => (
+									<SelectItem key={type} value={type}>
+										{relationshipTypeLabel(type)}
 									</SelectItem>
 								))}
 							</SelectContent>
@@ -853,7 +867,11 @@ export function AddLinkForm({
 			</div>
 
 			{directionPills && tab === 'objects' && (
-				<div role="radiogroup" aria-label="Link type" className="flex flex-wrap gap-1.5">
+				<div
+					role="radiogroup"
+					aria-label={t('related.linked.linkType')}
+					className="flex flex-wrap gap-1.5"
+				>
 					{directionPills.map((pill) => (
 						<button
 							key={pill.id}
@@ -881,8 +899,14 @@ export function AddLinkForm({
 				value={search}
 				onChange={(e) => setSearch(e.target.value)}
 				onKeyDown={onKeyDown}
-				placeholder={tab === 'files' ? 'Search files by name…' : 'Search items…'}
-				aria-label={tab === 'files' ? 'Search files' : 'Search items'}
+				placeholder={
+					tab === 'files'
+						? t('related.linked.searchFilesPlaceholder')
+						: t('related.linked.searchItemsPlaceholder')
+				}
+				aria-label={
+					tab === 'files' ? t('related.linked.searchFiles') : t('related.linked.searchItems')
+				}
 				aria-controls={listboxId}
 				aria-activedescendant={rows.length > 0 ? `${listboxId}-opt-${activeIndex}` : undefined}
 				className="w-full rounded border border-border bg-background px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring outline-none"
@@ -898,7 +922,7 @@ export function AddLinkForm({
 				// biome-ignore lint/a11y/useSemanticElements: focus lives on the search input via aria-activedescendant; a native <select> can't hold rich content
 				role="listbox"
 				tabIndex={-1}
-				aria-label={tab === 'files' ? 'Files' : 'Items'}
+				aria-label={tab === 'files' ? t('related.linked.tabFiles') : t('related.linked.tabItems')}
 				className="max-h-32 overflow-auto space-y-0.5"
 			>
 				{tab === 'objects' &&
@@ -917,7 +941,7 @@ export function AddLinkForm({
 								i === activeIndex ? 'bg-muted' : 'hover:bg-muted/60',
 							)}
 						>
-							<span className="flex-1 truncate">{obj.title || 'Untitled'}</span>
+							<span className="flex-1 truncate">{obj.title || t('related.tab.untitled')}</span>
 							<TypeBadge type={obj.type} />
 							<StatusBadge status={obj.status} />
 						</button>
@@ -947,12 +971,12 @@ export function AddLinkForm({
 					))}
 				{rows.length === 0 && (
 					<p className="text-xs text-muted-foreground py-1 px-2">
-						{tab === 'files' ? 'No files match' : 'No items found'}
+						{tab === 'files' ? t('related.linked.noFiles') : t('related.linked.noItems')}
 					</p>
 				)}
 			</div>
 			<Button variant="ghost" size="sm" onClick={onClose}>
-				Cancel
+				{t('shared:action.cancel')}
 			</Button>
 		</div>
 	)

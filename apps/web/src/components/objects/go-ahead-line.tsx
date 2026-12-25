@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { queryKeys } from '@/lib/query-keys'
 import { uiLocale } from '@/lib/ui-language'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 function formatDate(iso: string): string {
@@ -27,14 +28,15 @@ export function GoAheadLine({
 	workspaceId: string
 	className?: string
 }) {
+	const { t } = useTranslation('objects')
 	const queryClient = useQueryClient()
 	const takeBack = useMutation({
 		mutationFn: () => api.objects.takeBackGoAhead(objectId, workspaceId),
 		onSuccess: () => {
-			toast.success('Go-ahead taken back')
+			toast.success(t('detail.doneWhen.takenBack'))
 		},
 		onError: () => {
-			toast.error('Could not take the go-ahead back')
+			toast.error(t('detail.doneWhen.takeBackFailed'))
 		},
 		onSettled: () => {
 			void queryClient.invalidateQueries({ queryKey: queryKeys.objects.detail(objectId) })
@@ -51,8 +53,15 @@ export function GoAheadLine({
 			)}
 		>
 			<span>
-				Go-ahead from <span className="font-medium text-foreground">{goAhead.granted_by_name}</span>
-				, <time dateTime={goAhead.granted_at}>{formatDate(goAhead.granted_at)}</time>.
+				<Trans
+					i18nKey="detail.doneWhen.goAhead"
+					ns="objects"
+					values={{ name: goAhead.granted_by_name, date: formatDate(goAhead.granted_at) }}
+					components={{
+						name: <span className="font-medium text-foreground" />,
+						date: <time dateTime={goAhead.granted_at} />,
+					}}
+				/>
 			</span>
 			<Button
 				type="button"
@@ -62,7 +71,7 @@ export function GoAheadLine({
 				disabled={takeBack.isPending}
 				onClick={() => takeBack.mutate()}
 			>
-				Take back
+				{t('detail.doneWhen.takeBack')}
 			</Button>
 		</p>
 	)

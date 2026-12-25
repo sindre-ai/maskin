@@ -33,6 +33,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { Plus, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { MimeTile, formatBytes } from './file-tile'
 import { AddLinkForm, type LinkDirectionPill } from './linked-objects'
 import { RelatedMap } from './related-map'
@@ -45,6 +46,7 @@ import {
 	groupProgress,
 	groupRowsBy,
 	mergeRelatedRows,
+	relatedGroupLabel,
 	resolveRelatedRows,
 	rowWorkState,
 	unfinishedBlockerCount,
@@ -68,7 +70,13 @@ function buildPills(relationshipTypes: string[]): LinkDirectionPill[] {
 	const known = new Set(KNOWN_PILLS.map((p) => p.base))
 	const pills: LinkDirectionPill[] = KNOWN_PILLS.filter((p) =>
 		relationshipTypes.includes(p.base),
-	).map(({ id, label, type, reversed }) => ({ id, label, type, reversed }))
+	).map(({ id, type, reversed }) => ({
+		id,
+		// The same names the group headings use, in the interface language.
+		label: relatedGroupLabel(id),
+		type,
+		reversed,
+	}))
 	// A custom type has no known direction, so it keeps one pill with its own label.
 	for (const type of relationshipTypes) {
 		if (known.has(type) || type === 'attached') continue
@@ -85,6 +93,9 @@ function buildPills(relationshipTypes: string[]): LinkDirectionPill[] {
  * row with one removable chip per link. One Add button replaces the dashed buttons.
  */
 export function RelatedTab({ object }: { object: ObjectResponse }) {
+	const { t, i18n } = useTranslation('objects')
+	// The headings and link names below are built from the language, so they are rebuilt on a switch.
+	const language = i18n.language
 	const { workspaceId, workspace } = useWorkspace()
 	const {
 		data: graph,
@@ -119,14 +130,16 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 	const settings = workspace.settings as Record<string, unknown>
 	const relationshipTypes =
 		(settings?.relationship_types as string[] | undefined) ?? DEFAULT_RELATIONSHIP_TYPES
-	const pills = useMemo(() => buildPills(relationshipTypes), [relationshipTypes])
+	// biome-ignore lint/correctness/useExhaustiveDependencies: language rebuilds the translated names
+	const pills = useMemo(() => buildPills(relationshipTypes), [relationshipTypes, language])
 
 	const resolved = useMemo(
 		() => resolveRelatedRows(graph, allObjects, object.id),
 		[graph, allObjects, object.id],
 	)
 	const mergedRows = useMemo(() => mergeRelatedRows(resolved, object.id), [resolved, object.id])
-	const groups = useMemo(() => groupRowsBy(mergedRows, groupBy), [mergedRows, groupBy])
+	// biome-ignore lint/correctness/useExhaustiveDependencies: language rebuilds the translated headings
+	const groups = useMemo(() => groupRowsBy(mergedRows, groupBy), [mergedRows, groupBy, language])
 	const linkedCount = mergedRows.length
 	// The Blocked by strip always reads the relationship view, whatever the lens.
 	const blockerCount = useMemo(
@@ -147,22 +160,22 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 					role="alert"
 					className="rounded-xl border border-status-failed-text/30 bg-status-failed-bg px-4 py-3 text-status-failed-text"
 				>
-					<div className="text-sm font-semibold">Couldn't load related items</div>
-					<p className="mt-1 text-xs">The request failed. Your links are safe.</p>
+					<div className="text-sm font-semibold">{t('related.tab.loadFailed')}</div>
+					<p className="mt-1 text-xs">{t('related.tab.requestFailed')}</p>
 					<Button
 						variant="outline"
 						size="sm"
 						className="mt-2 h-7 border-status-failed-text/30 text-[12px] text-status-failed-text"
 						onClick={() => void refetchGraph()}
 					>
-						Try again
+						{t('shared:action.retry')}
 					</Button>
 				</div>
 			) : (
 				<>
 					<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
 						<span className="text-[12px] text-muted-foreground">
-							{linkedCount === 1 ? '1 linked item' : `${linkedCount} linked items`}
+							{t('related.tab.linkedItems', { count: linkedCount })}
 						</span>
 						<div className="ml-auto flex items-center gap-2">
 							{linkedCount > 0 && (
@@ -175,21 +188,23 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 										>
 											<SelectTrigger
 												size="chip"
-												aria-label="Group by"
+												aria-label={t('related.tab.groupBy')}
 												className="h-7 w-auto gap-1.5 text-[12px]"
 											>
-												<span className="text-muted-foreground">Group by</span>
+												<span className="text-muted-foreground">{t('related.tab.groupBy')}</span>
 												<SelectValue />
 											</SelectTrigger>
 											<SelectContent>
-												<SelectItem value="relationship">Relationship</SelectItem>
-												<SelectItem value="type">Type</SelectItem>
-												<SelectItem value="status">Status</SelectItem>
+												<SelectItem value="relationship">
+													{t('related.tab.groupBy.relationship')}
+												</SelectItem>
+												<SelectItem value="type">{t('related.tab.groupBy.type')}</SelectItem>
+												<SelectItem value="status">{t('related.tab.groupBy.status')}</SelectItem>
 											</SelectContent>
 										</Select>
 									)}
 									{/* Below md the map is off, so the List/Map toggle has nothing to switch between. */}
-									<ButtonGroup aria-label="View" className="hidden md:inline-flex">
+									<ButtonGroup aria-label={t('related.tab.view')} className="hidden md:inline-flex">
 										<Button
 											type="button"
 											variant="outline"
@@ -198,10 +213,10 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 											onClick={() => setView('list')}
 											className={cn('h-7 text-[12px]', !mapShown && 'bg-muted font-semibold')}
 										>
-											List
+											{t('related.tab.list')}
 										</Button>
 										<span
-											title={canShowMap ? undefined : 'Map needs a wider screen'}
+											title={canShowMap ? undefined : t('related.tab.mapNeedsWider')}
 											className={cn('inline-flex', !canShowMap && 'hidden md:inline-flex')}
 										>
 											<Button
@@ -221,7 +236,7 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 												}}
 												className={cn('h-7 text-[12px]', mapShown && 'bg-muted font-semibold')}
 											>
-												Map
+												{t('related.tab.map')}
 											</Button>
 										</span>
 									</ButtonGroup>
@@ -238,7 +253,7 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 											className="h-7 gap-1 text-[12px]"
 										>
 											<Plus size={13} aria-hidden="true" />
-											{isUploading ? 'Uploading…' : 'Add'}
+											{isUploading ? t('related.tab.uploading') : t('related.tab.add')}
 										</Button>
 									</DropdownMenuTrigger>
 									<DropdownMenuContent
@@ -257,17 +272,19 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 											}}
 										>
 											<div>
-												<div className="text-[12.5px] font-medium">Link an item</div>
+												<div className="text-[12.5px] font-medium">{t('related.tab.linkItem')}</div>
 												<div className="text-[11px] text-muted-foreground">
-													A task, bet, insight or any other item
+													{t('related.tab.linkItemHint')}
 												</div>
 											</div>
 										</DropdownMenuItem>
 										<DropdownMenuItem onSelect={openUpload}>
 											<div>
-												<div className="text-[12.5px] font-medium">Upload a file</div>
+												<div className="text-[12.5px] font-medium">
+													{t('related.tab.uploadFile')}
+												</div>
 												<div className="text-[11px] text-muted-foreground">
-													Attached to this item
+													{t('related.tab.uploadFileHint')}
 												</div>
 											</div>
 										</DropdownMenuItem>
@@ -302,22 +319,18 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 					{blockerCount > 0 && (
 						<output className="flex flex-wrap items-center gap-x-2 rounded-xl bg-status-blocked-bg px-3 py-2 text-status-blocked-text">
 							<span className="whitespace-nowrap text-[12.5px] font-semibold">
-								Blocked by {blockerCount}
+								{t('related.tab.blockedBy', { count: blockerCount })}
 							</span>
 							<span className="text-[12px]">
-								{blockerCount === 1
-									? 'This item cannot move until this is done'
-									: 'This item cannot move until these are done'}
+								{t('related.tab.cannotMove', { count: blockerCount })}
 							</span>
 						</output>
 					)}
 
 					{groups.length === 0 ? (
 						<div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-6 text-center">
-							<div className="text-sm font-medium text-foreground">No links yet</div>
-							<p className="mt-1 text-xs text-muted-foreground">
-								Break this item into tasks, link the insights behind it, or attach a spec.
-							</p>
+							<div className="text-sm font-medium text-foreground">{t('related.tab.noLinks')}</div>
+							<p className="mt-1 text-xs text-muted-foreground">{t('related.tab.noLinksHint')}</p>
 							<div className="mt-3 flex flex-wrap items-center justify-center gap-2">
 								<ViewerTooltip>
 									<Button
@@ -326,7 +339,7 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 										disabled={!canWrite}
 										onClick={() => setPicker({})}
 									>
-										Link an item
+										{t('related.tab.linkItem')}
 									</Button>
 								</ViewerTooltip>
 								<ViewerTooltip>
@@ -336,7 +349,7 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 										disabled={!canWrite || isUploading}
 										onClick={openUpload}
 									>
-										Upload a file
+										{t('related.tab.uploadFile')}
 									</Button>
 								</ViewerTooltip>
 							</div>
@@ -410,6 +423,7 @@ function GroupSection({
 	onAdd: () => void
 	onRemove: (relationshipId: string) => void
 }) {
+	const { t } = useTranslation('objects')
 	const progress =
 		relationshipView && group.key === 'breaks_into' ? groupProgress(group.rows) : null
 	// Done rows fold away only where there is a progress count to explain them.
@@ -430,7 +444,7 @@ function GroupSection({
 					<span className="flex items-center gap-1.5">
 						<span
 							role="progressbar"
-							aria-label="Progress"
+							aria-label={t('related.tab.progress')}
 							aria-valuemin={0}
 							aria-valuemax={progress.total}
 							aria-valuenow={progress.done}
@@ -443,7 +457,7 @@ function GroupSection({
 							/>
 						</span>
 						<span className="text-[11px] tabular-nums text-muted-foreground">
-							{progress.done} of {progress.total} done
+							{t('related.tab.progressDone', { done: progress.done, total: progress.total })}
 						</span>
 					</span>
 				)}
@@ -452,7 +466,7 @@ function GroupSection({
 					<ViewerTooltip>
 						<button
 							type="button"
-							aria-label={`Add to ${group.label}`}
+							aria-label={t('related.tab.addTo', { group: group.label })}
 							disabled={!canWrite}
 							onClick={onAdd}
 							className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
@@ -484,7 +498,9 @@ function GroupSection({
 							shownRows.length > 0 && 'border-t border-border',
 						)}
 					>
-						{foldOpen ? 'Hide done' : `Show ${doneRows.length} done`}
+						{foldOpen
+							? t('related.tab.hideDone')
+							: t('related.tab.showDone', { count: doneRows.length })}
 					</button>
 				)}
 			</div>
@@ -510,17 +526,20 @@ function RelatedRow({
 	canWrite: boolean
 	onRemove: (relationshipId: string) => void
 }) {
+	const { t } = useTranslation('objects')
 	const merged = row.edges.length > 1 || showChips
 	const resolved = row.resolved
 	const title =
-		resolved.kind === 'file' ? resolved.file.name : (resolved.object.title ?? 'Untitled')
+		resolved.kind === 'file'
+			? resolved.file.name
+			: (resolved.object.title ?? t('related.tab.untitled'))
 
 	const removeButton = (relationshipId: string, label: string, className?: string) => (
 		<ViewerTooltip>
 			<button
 				type="button"
 				aria-label={label}
-				title="Remove link"
+				title={t('related.tab.removeLink')}
 				disabled={!canWrite}
 				onClick={() => onRemove(relationshipId)}
 				className={cn(
@@ -543,7 +562,7 @@ function RelatedRow({
 					{edge.label}
 					<button
 						type="button"
-						aria-label={`Remove ${edge.label} link to ${title}`}
+						aria-label={t('related.tab.removeEdgeLink', { label: edge.label, title })}
 						disabled={!canWrite}
 						onClick={() => onRemove(edge.rel.id)}
 						className="rounded-full p-0.5 text-border-strong transition-colors hover:text-destructive focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
@@ -586,7 +605,7 @@ function RelatedRow({
 				{!merged &&
 					removeButton(
 						row.edges[0].rel.id,
-						`Remove link to ${file.name}`,
+						t('related.tab.removeLinkTo', { title: file.name }),
 						'absolute right-3 top-2.5 md:static',
 					)}
 				{chips}
@@ -650,7 +669,7 @@ function RelatedRow({
 			{!merged &&
 				removeButton(
 					row.edges[0].rel.id,
-					`Remove link to ${title}`,
+					t('related.tab.removeLinkTo', { title }),
 					'absolute right-3 top-2.5 md:static',
 				)}
 			{chips}

@@ -7,11 +7,13 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useUpdateObject } from '@/hooks/use-objects'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import type { ObjectResponse, WorkspaceWithRole } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { SafeJsonValue, SafeMetadata } from '@maskin/shared'
 import { Calendar, CheckSquare, Hash, List, Type, X } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export function MetadataPropertiesView({
 	object,
@@ -31,6 +33,7 @@ export function MetadataPropertiesView({
 		updatedSettings: Record<string, unknown>,
 	) => void
 }) {
+	const { t } = useTranslation('objects')
 	const [showAddMenu, setShowAddMenu] = useState(false)
 	const [showCreateForm, setShowCreateForm] = useState(false)
 	const canWrite = useCanWrite()
@@ -103,7 +106,7 @@ export function MetadataPropertiesView({
 	if (metaEntries.length === 0 && unsetFields.length === 0 && !showAddMenu) {
 		return (
 			<div className="space-y-1">
-				<p className="text-xs text-muted-foreground">No custom fields on this item.</p>
+				<p className="text-xs text-muted-foreground">{t('detail.props.noFields')}</p>
 				<ViewerTooltip>
 					<Button
 						ref={addButtonRef}
@@ -113,7 +116,7 @@ export function MetadataPropertiesView({
 						disabled={!canWrite}
 						onClick={() => setShowAddMenu(true)}
 					>
-						+ Add property
+						{t('detail.props.addProperty')}
 					</Button>
 				</ViewerTooltip>
 			</div>
@@ -164,7 +167,7 @@ export function MetadataPropertiesView({
 						disabled={!canWrite}
 						onClick={() => setShowAddMenu(true)}
 					>
-						+ Add property
+						{t('detail.props.addProperty')}
 					</Button>
 				</ViewerTooltip>
 			)}
@@ -222,6 +225,7 @@ function PropertyRow({
 	onUpdate: (value: SafeJsonValue) => void
 	onRemove: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const [editing, setEditing] = useState(false)
 	const canWrite = useCanWrite()
 	const type = fieldDef?.type ?? inferType(value)
@@ -275,8 +279,8 @@ function PropertyRow({
 				   there is no hover to reveal it. */
 					className="size-5 shrink-0 text-border opacity-100 transition-opacity hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
 					onClick={onRemove}
-					title="Remove property"
-					aria-label={`Remove ${name}`}
+					title={t('detail.props.removeProperty')}
+					aria-label={t('detail.props.removeNamed', { name })}
 				>
 					<X className="h-3 w-3" />
 				</Button>
@@ -298,6 +302,7 @@ function PropertyEditor({
 	onSave: (value: SafeJsonValue) => void
 	onCancel: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const [draft, setDraft] = useState(String(value ?? ''))
 
 	const commit = (raw: string) => {
@@ -331,7 +336,7 @@ function PropertyEditor({
 			type={type as FieldDefinition['type']}
 			value={draft}
 			fieldDef={fieldDef}
-			placeholder="Select..."
+			placeholder={t('detail.props.selectPlaceholder')}
 			onChange={(v) => {
 				setDraft(v)
 				if (commitsOnChange) commit(v)
@@ -380,6 +385,7 @@ function AddPropertyMenu({
 	onFieldCreated: (field: FieldDefinition) => void
 	onSaveField?: (field: FieldDefinition) => void
 }) {
+	const { t } = useTranslation('objects')
 	const menuRef = useRef<HTMLDivElement>(null)
 
 	// The + Add property button unmounts when the menu opens, so move focus into
@@ -410,7 +416,7 @@ function AddPropertyMenu({
 			{unsetFields.length > 0 && (
 				<>
 					<p className="text-muted-foreground px-1 text-[10px] uppercase tracking-wider">
-						Defined fields
+						{t('detail.props.definedFields')}
 					</p>
 					{unsetFields.map((field) => (
 						<Button
@@ -421,17 +427,19 @@ function AddPropertyMenu({
 						>
 							<FieldTypeIcon type={field.type} />
 							<span>{field.name}</span>
-							<span className="text-muted-foreground text-[10px]">({field.type})</span>
+							<span className="text-muted-foreground text-[10px]">
+								({t(`detail.props.fieldType.${field.type}`, { defaultValue: field.type })})
+							</span>
 						</Button>
 					))}
 					<Separator className="my-1" />
 				</>
 			)}
 			<Button variant="ghost" className="justify-start text-primary" onClick={onCreateNew}>
-				+ Create new property
+				{t('detail.props.createNewPlus')}
 			</Button>
 			<Button variant="ghost" size="sm" onClick={onClose}>
-				Cancel
+				{t('detail.props.cancel')}
 			</Button>
 		</div>
 	)
@@ -450,6 +458,7 @@ function CreateFieldForm({
 	onCancel: () => void
 	onSaveField?: (field: FieldDefinition) => void
 }) {
+	const { t } = useTranslation('objects')
 	const [name, setName] = useState('')
 	const [type, setType] = useState<FieldDefinition['type']>('text')
 	const [enumValues, setEnumValues] = useState('')
@@ -498,26 +507,26 @@ function CreateFieldForm({
 			className="rounded border border-border bg-card p-2 text-xs space-y-2"
 		>
 			<p className="text-muted-foreground text-[10px] uppercase tracking-wider px-1">
-				Create new property
+				{t('detail.props.createNew')}
 			</p>
 			<Input
 				type="text"
 				value={name}
 				onChange={(e) => setName(e.target.value)}
 				onKeyDown={createOnEnter}
-				placeholder="Property name (e.g. Due Date)"
+				placeholder={t('detail.props.namePlaceholder')}
 				className="h-7 text-xs"
 				autoFocus
 			/>
 			<div className="flex gap-1 flex-wrap">
-				{(['text', 'number', 'date', 'boolean', 'enum'] as const).map((t) => (
+				{(['text', 'number', 'date', 'boolean', 'enum'] as const).map((fieldType) => (
 					<Button
-						key={t}
-						variant={type === t ? 'default' : 'secondary'}
+						key={fieldType}
+						variant={type === fieldType ? 'default' : 'secondary'}
 						size="sm"
-						onClick={() => setType(t)}
+						onClick={() => setType(fieldType)}
 					>
-						{t}
+						{t(`detail.props.fieldType.${fieldType}`)}
 					</Button>
 				))}
 			</div>
@@ -527,16 +536,16 @@ function CreateFieldForm({
 					value={enumValues}
 					onChange={(e) => setEnumValues(e.target.value)}
 					onKeyDown={createOnEnter}
-					placeholder="Options (comma-separated)"
+					placeholder={t('detail.props.optionsPlaceholder')}
 					className="h-7 text-xs"
 				/>
 			)}
 			<div className="flex justify-end gap-2">
 				<Button variant="ghost" size="sm" onClick={onCancel}>
-					Cancel
+					{t('detail.props.cancel')}
 				</Button>
 				<Button size="sm" disabled={!name.trim() || isPending} onClick={handleCreate}>
-					{isPending ? 'Creating...' : 'Create'}
+					{isPending ? t('detail.props.creating') : t('detail.props.create')}
 				</Button>
 			</div>
 		</div>
@@ -591,8 +600,9 @@ function inferType(value: unknown): string {
 }
 
 function formatDisplay(value: unknown, type: string): string {
-	if (value === null || value === undefined) return 'Empty'
-	if (type === 'boolean') return value ? 'Yes' : 'No'
+	if (value === null || value === undefined) return i18n.t('objects:detail.props.empty')
+	if (type === 'boolean')
+		return value ? i18n.t('objects:detail.value.yes') : i18n.t('objects:detail.value.no')
 	if (type === 'date' && typeof value === 'string') {
 		try {
 			return new Date(value).toLocaleDateString(uiLocale())

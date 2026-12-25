@@ -1,5 +1,6 @@
 import type { UnreadItem } from '@/lib/api'
 import { isInformational } from '@/lib/foryou-card-kind'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 
 /**
@@ -18,12 +19,12 @@ export function compactTime(iso: string | null | undefined, now: number = Date.n
 	const then = new Date(iso).getTime()
 	if (!Number.isFinite(then)) return ''
 	const minutes = Math.floor((now - then) / 60_000)
-	if (minutes < 1) return 'NOW'
-	if (minutes < 60) return `${minutes}M`
+	if (minutes < 1) return i18n.t('objects:foryou.time.now')
+	if (minutes < 60) return i18n.t('objects:foryou.time.minutes', { count: minutes })
 	const hours = Math.floor(minutes / 60)
-	if (hours < 24) return `${hours}H`
+	if (hours < 24) return i18n.t('objects:foryou.time.hours', { count: hours })
 	const days = Math.floor(hours / 24)
-	if (days < 7) return `${days}D`
+	if (days < 7) return i18n.t('objects:foryou.time.days', { count: days })
 	return new Date(then)
 		.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 		.toUpperCase()
@@ -44,8 +45,8 @@ export function heldNote(iso: string | null | undefined, now: number = Date.now(
 	if (!Number.isFinite(then)) return ''
 	const days = Math.floor((now - then) / 86_400_000)
 	if (days < 2) return ''
-	if (days >= 7) return 'held over a week'
-	return `held ${days} ${days === 1 ? 'day' : 'days'}`
+	if (days >= 7) return i18n.t('objects:foryou.held.overWeek')
+	return i18n.t('objects:foryou.held.days', { count: days })
 }
 
 /**
@@ -89,8 +90,10 @@ export function feedTailLabel({
 	filtered,
 	kindLabel,
 }: { filtered: boolean; kindLabel?: string }): string {
-	if (!filtered) return "You're caught up"
-	return kindLabel ? `Nothing in ${kindLabel}` : 'Nothing here'
+	if (!filtered) return i18n.t('objects:foryou.tail.caughtUp')
+	return kindLabel
+		? i18n.t('objects:foryou.tail.nothingInKind', { kind: kindLabel })
+		: i18n.t('objects:foryou.tail.nothingHere')
 }
 
 /**
@@ -104,6 +107,11 @@ export const FEED_KIND_LABEL: Record<FeedKind, string> = {
 	decision: 'Decisions',
 	draft: 'Drafts',
 	update: 'Updates',
+}
+
+/** The kind's name in the interface language. */
+export function feedKindLabel(kind: FeedKind): string {
+	return i18n.t(`objects:foryou.kind.${kind}`)
 }
 
 /**

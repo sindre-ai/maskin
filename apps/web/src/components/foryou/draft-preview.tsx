@@ -9,6 +9,7 @@ import {
 import type { LatestMentionDecisionDraft } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { NO_PICTURE_MESSAGE, overLimitMessage, useDraftPostLimit } from '@/lib/post-limit'
+import { useTranslation } from 'react-i18next'
 
 interface DraftPreviewProps {
 	workspaceId: string
@@ -26,6 +27,7 @@ interface DraftPreviewProps {
  * the same place: the reader decides on what the file looks like, not on its name.
  */
 export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
+	const { t } = useTranslation('objects')
 	const postLimit = useDraftPostLimit(draft)
 	if (draft.file) {
 		return (
@@ -62,13 +64,15 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 
 	return (
 		<section
-			aria-label={draft.label ?? 'Draft'}
+			aria-label={draft.label ?? t('foryou.draft.label')}
 			className="flex max-w-[58ch] flex-col gap-1.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5"
 		>
 			<div className="flex items-baseline gap-2">
-				<span className="eyebrow shrink-0">{draft.label ?? 'Draft'}</span>
+				<span className="eyebrow shrink-0">{draft.label ?? t('foryou.draft.label')}</span>
 				{draft.to && !draft.preview ? (
-					<span className="min-w-0 truncate text-[12px] text-muted-foreground">To {draft.to}</span>
+					<span className="min-w-0 truncate text-[12px] text-muted-foreground">
+						{t('foryou.draft.to', { to: draft.to })}
+					</span>
 				) : null}
 			</div>
 			{draft.preview ? <ObjectPreviewMeta preview={withoutMediaDetails(draft.preview)} /> : null}
@@ -114,10 +118,11 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 
 /** Says the text is a box when it is one: the hint is never shown for a post that cannot be edited. */
 function PostEditHint({ workspaceId, objectId }: { workspaceId: string; objectId: string }) {
+	const { t } = useTranslation('objects')
 	if (!useDraftTextEditable(workspaceId, objectId)) return null
 	return (
 		<p data-post-edit-hint="" className="text-xs text-muted-foreground">
-			Click the text to change it. Nothing is saved until you approve.
+			{t('foryou.draft.editHint')}
 		</p>
 	)
 }

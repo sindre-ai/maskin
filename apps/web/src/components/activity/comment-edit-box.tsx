@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useEditComment } from '@/hooks/use-edit-comment'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface CommentEditBoxProps {
 	workspaceId: string
@@ -19,6 +20,7 @@ export function CommentEditBox({
 	initialContent,
 	onDone,
 }: CommentEditBoxProps) {
+	const { t } = useTranslation('objects')
 	const [text, setText] = useState(initialContent)
 	const edit = useEditComment(workspaceId, objectId)
 	const trimmed = text.trim()
@@ -38,7 +40,7 @@ export function CommentEditBox({
 			<Textarea
 				autoResize
 				autoFocus
-				aria-label="Edit your comment"
+				aria-label={t('related.comments.editAria')}
 				value={text}
 				onChange={(event) => setText(event.target.value)}
 				onKeyDown={(event) => {
@@ -49,10 +51,10 @@ export function CommentEditBox({
 			/>
 			<div className="flex justify-end gap-1.5">
 				<Button type="button" variant="ghost" size="sm" onClick={onDone}>
-					Cancel
+					{t('shared:action.cancel')}
 				</Button>
 				<Button type="button" size="sm" onClick={save} disabled={!trimmed || edit.isPending}>
-					Save
+					{t('shared:action.save')}
 				</Button>
 			</div>
 		</div>

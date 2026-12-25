@@ -4,6 +4,7 @@ import { useMarkRead } from '@/hooks/use-subscriptions'
 import type { UnreadItem } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface OnboardingPromptCardProps {
 	workspaceId: string
@@ -13,6 +14,7 @@ interface OnboardingPromptCardProps {
 const PREFETCH_ROOT_MARGIN = '400px'
 
 export function OnboardingPromptCard({ workspaceId, item }: OnboardingPromptCardProps) {
+	const { t } = useTranslation('objects')
 	const objectId = item.entity_id
 
 	const cardRef = useRef<HTMLDivElement>(null)
@@ -70,7 +72,7 @@ export function OnboardingPromptCard({ workspaceId, item }: OnboardingPromptCard
 			? latestPrompt.data.content
 			: null
 
-	const sessionTitle = item.object?.title ?? 'Getting your workspace ready'
+	const sessionTitle = item.object?.title ?? t('foryou.onboarding.title')
 
 	return (
 		<div
@@ -88,7 +90,7 @@ export function OnboardingPromptCard({ workspaceId, item }: OnboardingPromptCard
 				{promptText ? (
 					<p className="text-lg font-medium tracking-[-0.013em] leading-snug">{promptText}</p>
 				) : (
-					<p className="text-sm text-muted-foreground">Loading…</p>
+					<p className="text-sm text-muted-foreground">{t('shared:state.loading')}</p>
 				)}
 			</div>
 
