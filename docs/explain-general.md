@@ -1,6 +1,6 @@
 # Maskin — What Is It?
 
-**One-liner:** An open-source workspace where AI agents run your product development — and humans just steer.
+**One-liner:** A source-available workspace where AI agents run your product development — and humans just steer.
 
 ## The Problem
 
@@ -21,11 +21,11 @@ What if AI agents handled all of that? Not just helping — actually *running* t
 - **Agents are first-class citizens.** An AI agent and a human look identical to the system — same login, same API, same permissions. Agents aren't plugins or add-ons; they're the primary users.
 - **Everything is an API.** If you can see it in the UI, an agent can call it. If an agent can do it, a human can too. No special interfaces.
 - **Humans steer, not drive.** Agents run autonomously and inform humans what they did. Humans course-correct when needed — like a self-driving car where you can grab the wheel.
-- **It's open source.** Anyone can run it themselves. The business model is hosting it for companies (managed, secure, EU-compliant).
+- **It's source-available.** Anyone can read the code and run it for noncommercial use. Commercial use needs a licence, and Maskin Cloud is the first offer (managed, secure, EU-compliant).
 
 ## The Bigger Picture
 
-This dev workspace is just the first product. The plan is to build a whole suite — CRM, meeting notes, etc. — all open source, all agent-native, all composable into one platform. Each runs standalone or together.
+This dev workspace is just the first product. The plan is to build a whole suite — CRM, meeting notes, etc. — all source-available, all agent-native, all composable into one platform. Each runs standalone or together.
 
 ## Tech-wise
 

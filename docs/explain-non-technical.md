@@ -35,13 +35,13 @@ Think of it like a self-driving car: it drives itself, but you can always grab t
 ## What Makes This Different From Jira, Linear, Asana, etc.?
 
 - **AI agents are the main users**, not humans. The whole system is designed for AI to operate. Humans get a dashboard to see what's happening and steer when needed.
-- **It's open source.** You can download it and run it yourself for free. No vendor lock-in.
+- **It's source-available.** You can read the code and run it yourself for noncommercial use. Commercial use needs a licence.
 - **It's real-time.** Everything updates live. No refreshing, no waiting.
 
 ## The Business Model
 
-The software itself is free and open source. We make money by hosting it for companies — we handle the servers, security, and compliance (especially important for European companies under GDPR). Think of it like WordPress: the software is free, but lots of companies pay someone to host and manage it.
+The code is source-available under a noncommercial licence. Using it in a business needs a licence, and Maskin Cloud is the first offer: we host it for companies and handle the servers, security, and compliance (especially important for European companies under GDPR).
 
 ## The Bigger Picture
 
-This product development tool is just the beginning. We're planning to build a whole suite of AI-powered business tools — a CRM, a meeting note-taker, and more. Each one will be open source and designed the same way: AI agents do the work, humans steer. They can all run independently or together as one unified platform.
+This product development tool is just the beginning. We're planning to build a whole suite of AI-powered business tools — a CRM, a meeting note-taker, and more. Each one will be source-available and designed the same way: AI agents do the work, humans steer. They can all run independently or together as one unified platform.

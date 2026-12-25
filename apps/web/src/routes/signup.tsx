@@ -26,11 +26,11 @@ export const Route = createFileRoute('/signup')({
 	},
 	head: () => ({
 		meta: [
-			{ title: 'Sign up for Maskin — Open-source AI-native workspace' },
+			{ title: 'Sign up for Maskin — Source-available AI-native workspace' },
 			{
 				name: 'description',
 				content:
-					'Create your free Maskin workspace. Open-source, MCP-native workspace where humans and agents ship bets together.',
+					'Create your free Maskin workspace. Source-available, MCP-native workspace where humans and agents ship bets together.',
 			},
 		],
 	}),
