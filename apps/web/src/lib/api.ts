@@ -1575,6 +1575,34 @@ export const api = {
 			request<GateReplayResult>(`/gate-records/${eventId}/replay`, { workspaceId }),
 	},
 
+	// The decision trail page and its export. The export call without confirmHash is a preview.
+	decisionTrail: {
+		list: (workspaceId: string, params?: { cursor?: string | null; signal?: AbortSignal }) => {
+			const qs = new URLSearchParams()
+			if (params?.cursor) qs.set('cursor', params.cursor)
+			const query = qs.toString()
+			return request<DecisionTrailResponse>(`/decision-trail${query ? `?${query}` : ''}`, {
+				workspaceId,
+				signal: params?.signal,
+			})
+		},
+		exportPreview: (workspaceId: string, body: DecisionTrailExportOptions) =>
+			request<DecisionTrailPreview>('/decision-trail/export', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
+		exportFile: (
+			workspaceId: string,
+			body: DecisionTrailExportOptions & { confirm_hash: string },
+		) =>
+			request<DecisionTrailFile>('/decision-trail/export', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
+	},
+
 	// The one autonomy page: the ladder, exception rows and the read-only edit preview.
 	mandates: {
 		overview: (workspaceId: string) =>
@@ -4439,6 +4467,65 @@ export interface GateRecordListItem {
 export interface GateRecordListResponse {
 	items: GateRecordListItem[]
 	next_cursor: number | null
+}
+
+// --- Decision trail. Same shapes as apps/dev/src/lib/decision-trail.ts.
+
+export type DecisionTrailSource = 'card_answer' | 'agent_reported' | 'protokol'
+
+export interface DecisionTrailLink {
+	type: string
+	id: string
+}
+
+export interface DecisionTrailRow {
+	id: string
+	title: string
+	status: string
+	source: DecisionTrailSource | null
+	selfReported: boolean
+	deciderId: string | null
+	deciderName: string | null
+	deciderType: 'human' | 'agent' | null
+	outcome: string | null
+	reviewDate: string | null
+	colour: string | null
+	factors: string | null
+	askedInProtokol: boolean
+	links: DecisionTrailLink[]
+	createdAt: string
+	what: string | null
+	assumptions: string | null
+	reversalCriteria: string | null
+	allowedBy: string | null
+}
+
+export interface DecisionTrailResponse {
+	note: string
+	items: DecisionTrailRow[]
+	next_cursor: string | null
+	total: number
+}
+
+export interface DecisionTrailExportOptions {
+	format: 'markdown' | 'csv'
+	include_free_text: boolean
+	confirm_hash?: string
+}
+
+export interface DecisionTrailPreview {
+	preview: string
+	filename: string
+	row_count: number
+	cut: boolean
+	confirm_hash: string
+}
+
+export interface DecisionTrailFile {
+	filename: string
+	mime_type: string
+	content: string
+	row_count: number
 }
 
 export interface GateWhyOutcome {

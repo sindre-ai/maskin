@@ -733,7 +733,9 @@ app.openapi(createObjectRoute, async (c) => {
 	}
 	// A decision record an agent writes is about its own call: always marked agent_reported.
 	if (body.type === DECISION_TYPE && actorType === 'agent') {
-		body.metadata = ensureAgentReportedSource(body.metadata as Record<string, unknown> | undefined)
+		body.metadata = ensureAgentReportedSource(
+			body.metadata as Record<string, unknown> | undefined,
+		) as typeof body.metadata
 	}
 	const ruleViolations = checkTypeRules({
 		type: body.type,

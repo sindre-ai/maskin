@@ -52,6 +52,7 @@ import conversationsRoutes from './routes/conversations'
 // import desktopTeachRoutes from './routes/desktop-teach'
 import customMcpServersRoutes from './routes/custom-mcp-servers'
 import dataQueryRoutes from './routes/data-query'
+import decisionTrailRoutes from './routes/decision-trail'
 import desktopRoutes from './routes/desktop'
 import deviceAuthRoutes from './routes/device-auth'
 import devicesRoutes from './routes/devices'
@@ -713,6 +714,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/rehearsal', rehearsalRoutes)
 	// The records of every gate decision, the Why view and the Replay. Reads only.
 	app.route('/api/gate-records', gateRecordsRoutes)
+	// The decision trail page and its export (preview first, then the file). Reads only.
+	app.route('/api/decision-trail', decisionTrailRoutes)
 	// The one autonomy page: the ladder, the exception rows, floors, offers and the replay preview.
 	app.route('/api/mandates', mandatesRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)
