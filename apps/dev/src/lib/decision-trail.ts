@@ -162,7 +162,7 @@ async function loadRows(
 		const decider = deciderId ? byId.get(deciderId) : undefined
 		return {
 			id: r.id,
-			title: r.title,
+			title: r.title ?? '',
 			status: r.status ?? 'decided',
 			source,
 			selfReported: source !== 'card_answer',
