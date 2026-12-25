@@ -48,7 +48,9 @@ import { createMcpServer } from '../server'
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
 // Raised 24 Dec 2026 for the metadata_date filter on query_data and the query: target source:
 // 245,561 bytes measured here on the PR branch, so the budget is 245,800.
-const WIRE_TOOL_LIST_BUDGET = 245_800
+// Raised 25 Dec 2026 on the period picker bet branch, where those two raises met: 245,907 bytes
+// measured by running this test on the bet branch head, so the budget is 246,200.
+const WIRE_TOOL_LIST_BUDGET = 246_200
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
