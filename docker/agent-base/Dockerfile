@@ -29,23 +29,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Brand fonts (Open Font License) for Pillow and cairosvg: Geist, Instrument
 # Serif and Schibsted Grotesk. Fetched from google/fonts at a pinned commit and
 # checked against each sha256, so a changed upstream file fails the build.
-# URL-encode the square brackets in the variable font names.
+# URL-encode the square brackets in the variable font names. Each curl retries,
+# because raw.githubusercontent.com rate-limits (HTTP error, curl exit 22) when
+# many CI builds fetch at once.
 ARG GOOGLE_FONTS_REF=99c71a05dd6b9e1224bd42d3ecef52ad91f72f65
 ARG GEIST_SHA256=73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659
 ARG INSTRUMENT_SERIF_REGULAR_SHA256=498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88
 ARG INSTRUMENT_SERIF_ITALIC_SHA256=08939b8bdf534afec24ae0ef5e03f948940cd9a8fe08e7fecbad040e62327385
 ARG SCHIBSTED_GROTESK_SHA256=6ceeadf6be8e1fd7687011c7fa38ed0edd1abe967a0b73d97caec183552e823d
 RUN mkdir -p /usr/share/fonts/truetype/maskin \
-    && curl -fsSL -o "/usr/share/fonts/truetype/maskin/Geist[wght].ttf" \
+    && curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "/usr/share/fonts/truetype/maskin/Geist[wght].ttf" \
        "https://raw.githubusercontent.com/google/fonts/${GOOGLE_FONTS_REF}/ofl/geist/Geist%5Bwght%5D.ttf" \
     && echo "${GEIST_SHA256}  /usr/share/fonts/truetype/maskin/Geist[wght].ttf" | sha256sum -c - \
-    && curl -fsSL -o "/usr/share/fonts/truetype/maskin/InstrumentSerif-Regular.ttf" \
+    && curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "/usr/share/fonts/truetype/maskin/InstrumentSerif-Regular.ttf" \
        "https://raw.githubusercontent.com/google/fonts/${GOOGLE_FONTS_REF}/ofl/instrumentserif/InstrumentSerif-Regular.ttf" \
     && echo "${INSTRUMENT_SERIF_REGULAR_SHA256}  /usr/share/fonts/truetype/maskin/InstrumentSerif-Regular.ttf" | sha256sum -c - \
-    && curl -fsSL -o "/usr/share/fonts/truetype/maskin/InstrumentSerif-Italic.ttf" \
+    && curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "/usr/share/fonts/truetype/maskin/InstrumentSerif-Italic.ttf" \
        "https://raw.githubusercontent.com/google/fonts/${GOOGLE_FONTS_REF}/ofl/instrumentserif/InstrumentSerif-Italic.ttf" \
     && echo "${INSTRUMENT_SERIF_ITALIC_SHA256}  /usr/share/fonts/truetype/maskin/InstrumentSerif-Italic.ttf" | sha256sum -c - \
-    && curl -fsSL -o "/usr/share/fonts/truetype/maskin/SchibstedGrotesk[wght].ttf" \
+    && curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "/usr/share/fonts/truetype/maskin/SchibstedGrotesk[wght].ttf" \
        "https://raw.githubusercontent.com/google/fonts/${GOOGLE_FONTS_REF}/ofl/schibstedgrotesk/SchibstedGrotesk%5Bwght%5D.ttf" \
     && echo "${SCHIBSTED_GROTESK_SHA256}  /usr/share/fonts/truetype/maskin/SchibstedGrotesk[wght].ttf" | sha256sum -c - \
     && fc-cache -f
