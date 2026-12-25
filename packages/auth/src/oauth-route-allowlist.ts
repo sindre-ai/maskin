@@ -270,6 +270,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/auth/reset-password',
 	'GET /api/health',
 	'GET /api/health/db',
+	'GET /api/ready',
 	'GET /api/integrations/:provider/callback',
 	'GET /api/integrations/linkedin-unipile/callback',
 	'POST /api/integrations/linkedin-unipile/webhook',
