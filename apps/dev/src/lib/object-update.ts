@@ -214,7 +214,7 @@ export async function applyObjectUpdate(
 	// A released send's text edited afterwards is one of the signals that drops its mandate row one
 	// tier (spec section 5b.2). Only an edit that changes what would be sent matters.
 	if (updateData.content !== undefined || body.metadata) {
-		await dropRowsForEditAfterRelease(tx, { before: current, after: row })
+		await dropRowsForEditAfterRelease(tx, { before: current, after: row, actorId })
 	}
 
 	if (action === 'status_changed' && current.type === 'task') {

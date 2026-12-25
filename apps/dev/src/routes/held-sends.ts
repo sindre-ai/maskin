@@ -272,8 +272,18 @@ const notGoneRoute = createRoute({
 	tags: ['Held sends'],
 	summary: 'Mark a released send wrong',
 	description:
-		'The Mark wrong tap. A person says a send that already went out should not have. The rule row it came from drops one tier, once per action (a cancel, a bounce or a complaint on the same action does not drop it twice).',
-	request: { params: idParam },
+		'The Mark wrong tap. A person says a send that already went out should not have. The rule row it came from drops one tier, once per action (a cancel, a bounce or a complaint on the same action does not drop it twice). The optional reason (wrong or changed_mind) is kept on the decision record.',
+	request: {
+		params: idParam,
+		body: {
+			content: {
+				'application/json': {
+					schema: z.object({ reason: z.enum(HELD_SEND_CANCEL_REASONS).optional() }).strict(),
+				},
+			},
+			required: false,
+		},
+	},
 	responses: {
 		200: {
 			description: 'Dropped, or already dropped',
@@ -301,7 +311,13 @@ app.openapi(notGoneRoute, async (c) => {
 	if (!workspaceId || !(await isWorkspaceMember(db, actorId, workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Held send not found'), 404)
 	}
-	const outcome = await markNotGone(db, { workspaceId, heldSendId: id, actorId })
+	const body = c.req.valid('json')
+	const outcome = await markNotGone(db, {
+		workspaceId,
+		heldSendId: id,
+		actorId,
+		reason: body?.reason ?? null,
+	})
 	if (outcome.ok) {
 		return c.json(
 			{

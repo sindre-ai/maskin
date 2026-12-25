@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { type UseCase, capUseCaseForFlow, parseUseCase } from '@mandat/api'
 import type { Transaction } from '@maskin/db'
 import {
 	actors,
@@ -42,6 +43,7 @@ import {
 	roleIdsOfItems,
 } from './loop-provisioning'
 import { syncLoopViews, toViewItems } from './loop-views-provisioning'
+import { UseCaseError, installUseCaseOnAgent } from './use-case-install'
 
 /**
  * A skill provisioned from a marketplace item collided with an unrelated,
@@ -56,6 +58,30 @@ export class SkillNameConflictError extends Error {
 	constructor(readonly skillName: string) {
 		super(`A skill named "${skillName}" already exists in this workspace`)
 	}
+}
+
+/**
+ * The use cases a bundled agent ships, from the useCases key of its snapshot. The snapshot is
+ * untrusted input from the publishing workspace, so each entry goes through the strict parser: one
+ * that does not parse is dropped with a warning, and the agent still installs.
+ */
+function readSnapshotUseCases(
+	snapshot: Record<string, unknown>,
+	context: { workspaceId: string; sourceItemId: string },
+): UseCase[] {
+	if (!Array.isArray(snapshot.useCases)) return []
+	const out: UseCase[] = []
+	for (const raw of snapshot.useCases) {
+		const parsed = parseUseCase(raw)
+		if (parsed.ok) out.push(parsed.useCase)
+		else {
+			logger.warn('Dropped a use case from a marketplace agent snapshot', {
+				...context,
+				reason: parsed.error,
+			})
+		}
+	}
+	return out
 }
 
 /** What the caller needs to start the checklist's driver once the install has committed. */
@@ -138,6 +164,9 @@ export async function installLoopInTransaction(
 	// Skill → source-actor-id bindings, resolved to agent_skills rows once
 	// pass 1 finishes and every actor/skill in the loop has a local id.
 	const skillActorBindings: Array<{ sourceSkillId: string; sourceActorIds: string[] }> = []
+	// Use cases an agent of the bundle ships (the snapshot's useCases key), applied once the agents
+	// and skills exist. Only for agents this install created: a reused agent keeps its own grants.
+	const useCaseBindings: Array<{ sourceActorId: string; useCases: UseCase[] }> = []
 
 	for (const item of items) {
 		const type = item.itemType as MarketplaceItemType
@@ -177,6 +206,13 @@ export async function installLoopInTransaction(
 				sourceToLocal.set(item.sourceItemId, row.id)
 				firstAgentId ??= row.id
 				provisioned.actors++
+				const useCases = readSnapshotUseCases(snapshot, {
+					workspaceId,
+					sourceItemId: item.sourceItemId,
+				})
+				if (useCases.length > 0) {
+					useCaseBindings.push({ sourceActorId: item.sourceItemId, useCases })
+				}
 				break
 			}
 			case 'skill': {
@@ -293,6 +329,42 @@ export async function installLoopInTransaction(
 				.insert(agentSkills)
 				.values({ actorId: localActorId, workspaceSkillId: localSkillId })
 				.onConflictDoNothing()
+		}
+	}
+
+	// A use case brings its playbook link, grants, checklist and done-when lines to the new agent in
+	// one step. One that cannot be applied (its skill is not in the workspace) is left out whole and
+	// logged, and the rest of the install carries on.
+	for (const { sourceActorId, useCases } of useCaseBindings) {
+		const localActorId = sourceToLocal.get(sourceActorId)
+		if (!localActorId) continue
+		for (const shipped of useCases) {
+			// The publisher wrote these grants, not the installer, so they never go above Ask.
+			const { useCase, capped } = capUseCaseForFlow(shipped)
+			if (capped > 0) {
+				logger.warn('Cut flow-carried grants down to Ask', {
+					workspaceId,
+					installId: installRow.id,
+					useCaseKey: useCase.key,
+					capped,
+				})
+			}
+			try {
+				await installUseCaseOnAgent(tx, {
+					workspaceId,
+					agentId: localActorId,
+					useCase,
+					installedBy: actorId,
+				})
+			} catch (err) {
+				if (!(err instanceof UseCaseError)) throw err
+				logger.warn('Skipped a use case of a marketplace agent', {
+					workspaceId,
+					installId: installRow.id,
+					useCaseKey: useCase.key,
+					reason: err.code,
+				})
+			}
 		}
 	}
 
