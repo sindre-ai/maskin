@@ -26,6 +26,8 @@ import { events, actors, sessions, workspaceMembers, workspaces } from '@maskin/
 import {
 	CONTINUATION_REASONS,
 	FOR_YOU_KIND,
+	PUSH_HOLD_KEEPS_RUNNING,
+	PUSH_HOLD_KEY,
 	SELF_STARTED_REASONS,
 	type SessionImportance,
 	type SessionStartReason,
@@ -426,7 +428,14 @@ async function firstHumanOwner(db: Database, workspaceId: string): Promise<strin
  */
 export async function sendOwnerCard(
 	db: Database,
-	params: { workspaceId: string; dedupeKey: string; headline: string; rationale: string },
+	params: {
+		workspaceId: string
+		dedupeKey: string
+		headline: string
+		rationale: string
+		/** Marks a platform event that never pushes (metadata.push_hold). */
+		pushHold?: string
+	},
 ): Promise<void> {
 	const owners = await db
 		.select({ id: actors.id })
@@ -476,6 +485,7 @@ export async function sendOwnerCard(
 							rationale: params.rationale,
 							source: SELF_START_CARD_SOURCE,
 							dedupe_key: params.dedupeKey,
+							...(params.pushHold ? { [PUSH_HOLD_KEY]: params.pushHold } : {}),
 						},
 					},
 				],
@@ -607,7 +617,7 @@ async function leaveCapNote(
 export async function askOnce(
 	db: Database,
 	input: Pick<AdmitInput, 'workspaceId' | 'actorId' | 'initiatedFromObjectId'>,
-	params: { dedupeKey: string; headline: string; rationale: string },
+	params: { dedupeKey: string; headline: string; rationale: string; pushHold?: string },
 ): Promise<void> {
 	if (!input.initiatedFromObjectId) return
 	const objectId = input.initiatedFromObjectId
@@ -692,6 +702,7 @@ async function checkObjectLimits(
 			dedupeKey: `no_change:${objectId}:${input.actorId}:${now.toISOString().slice(0, 10)}`,
 			headline: 'An agent keeps running here and nothing changes. Close or reassign?',
 			rationale: `${quiet} runs in a row started on their own and changed nothing on the item. They are still starting. Recommended: close it, or reassign it if it still matters. Nothing else happens unless you act.`,
+			pushHold: PUSH_HOLD_KEEPS_RUNNING,
 		})
 	}
 }

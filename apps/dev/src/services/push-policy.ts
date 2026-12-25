@@ -16,6 +16,9 @@
  *                       of a person creates.
  *   from_human          true when a person wrote the chat message; exempt from the rate limits.
  *   due_at              ISO time a needs_you item expires; the push text leads with it.
+ *   push_hold           'permission_hold' | 'keeps_running': a platform event that never pushes
+ *                       once the push-floors-only flag is on (a permission hold carries it on the
+ *                       card's comment metadata, read into `card.hold`).
  *
  * ── The "recent pushes" ledger ──────────────────────────────────────────────
  * Rate limits and the For You rollup need to know what was recently pushed. The ledger is an
@@ -28,7 +31,16 @@
  * ledger is empty and a rate limit resets, which errs towards delivering, never towards
  * dropping a needs_you.
  */
-import { FOR_YOU_KIND, type PushCategory } from '@maskin/shared'
+import {
+	type DecisionKind,
+	FOR_YOU_KIND,
+	PUSH_DUE_SOON_MS,
+	PUSH_FLOOR_CARD_KINDS,
+	PUSH_HOLD_KEEPS_RUNNING,
+	PUSH_HOLD_KEY,
+	PUSH_HOLD_PERMISSION,
+	type PushCategory,
+} from '@maskin/shared'
 import type { PushInterruption } from './push-types'
 
 export type { PushCategory }
@@ -105,6 +117,19 @@ export type PushAction = 'send' | 'skip' | 'delay' | 'rollup'
 /** Verdict reason when the day cap held a push back (it stays in the app). */
 export const PUSH_DAY_CAP_REASON = 'rate-limit-push-day'
 
+/**
+ * Why a push was held back from the phone while the card stays in For You, for the push_sent
+ * count. The day cap is one reason, the floors-only rule the others.
+ */
+export type PushHeldReason =
+	| 'day_cap'
+	| 'not_floor_or_due_soon'
+	| 'permission_hold'
+	| 'keeps_running'
+
+/** Verdict reason prefix when the floors-only rule held a push back. */
+export const PUSH_HELD_REASON_PREFIX = 'push-held-'
+
 export interface PushVerdict {
 	action: PushAction
 	interruption: PushInterruption
@@ -117,6 +142,8 @@ export interface PushVerdict {
 	collapseKey?: string
 	/** True when the day cap held this push back: the cap_hit signal for the push counts. */
 	capHit?: boolean
+	/** Set when a push was held back from the phone on purpose (the card stays in For You). */
+	heldReason?: PushHeldReason
 }
 
 /** Verdict reason for the roll-up of agent chat replies held back by the hourly cap. */
@@ -257,6 +284,45 @@ export interface EvaluatePushInput {
 	hasDecision?: boolean
 	/** The day cap on pushes (Ask cards included, chat replies and a person's own messages not) is on (push-day-cap flag). */
 	dayCap?: boolean
+	/** The Ask card behind an @mention, when it carries a decision block. */
+	card?: PushCard | null
+	/** Pushes only for a floor card or a card ending within 24 hours (push-floors-only flag). */
+	floorsOnly?: boolean
+}
+
+/** What the push policy reads off the decision block of an Ask card. */
+export interface PushCard {
+	kind: DecisionKind
+	/** The card's end date (decision.expires_at), ISO. */
+	expiresAt: string | null
+	/** The card was posted at attention 5. */
+	critical: boolean
+	/** metadata.push_hold on the card's comment: a permission hold, say. */
+	hold: string | null
+}
+
+/**
+ * Whether the floors-only rule holds this notification back from the phone, and why. Applies to
+ * an Ask card (an @mention with a decision block) and to the two platform events that are never
+ * asks. A chat reply, a person's message, a critical or blocking card, a floor card and a card
+ * ending within 24 hours are never held. Pure.
+ */
+export function floorsOnlyHold(
+	n: Pick<PolicyNotification, 'metadata'>,
+	card: PushCard | null | undefined,
+	nowMs: number,
+): PushHeldReason | null {
+	const meta = n.metadata
+	if (meta.from_human === true) return null
+	const hold = meta[PUSH_HOLD_KEY] ?? card?.hold
+	if (hold === PUSH_HOLD_PERMISSION) return 'permission_hold'
+	if (hold === PUSH_HOLD_KEEPS_RUNNING) return 'keeps_running'
+	if (meta.source !== 'comment_mention' || !card) return null
+	if (card.critical || isCriticalCard(meta)) return null
+	if ((PUSH_FLOOR_CARD_KINDS as readonly string[]).includes(card.kind)) return null
+	const due = card.expiresAt ? new Date(card.expiresAt) : dueAtOf(meta)
+	if (due && !Number.isNaN(due.getTime()) && due.getTime() - nowMs <= PUSH_DUE_SOON_MS) return null
+	return 'not_floor_or_due_soon'
 }
 
 /**
@@ -288,6 +354,8 @@ export function evaluatePush({
 	recentPushes,
 	hasDecision = false,
 	dayCap = false,
+	card = null,
+	floorsOnly = false,
 }: EvaluatePushInput): PushVerdict {
 	const nowMs = now.getTime()
 	const meta = n.metadata
@@ -319,6 +387,14 @@ export function evaluatePush({
 		return skip('digest-only')
 	}
 
+	// Only a hard floor or a near deadline buzzes a phone. A held card stays in For You, and the
+	// daily sheet lists it.
+	if (floorsOnly && category === 'needs_you') {
+		const held = floorsOnlyHold(n, card, nowMs)
+		if (held)
+			return { ...skip(`${PUSH_HELD_REASON_PREFIX}${held.replace(/_/g, '-')}`), heldReason: held }
+	}
+
 	const delayMs = delaySecondsOf(meta) * 1000 - (nowMs - n.createdAt.getTime())
 	if (delayMs > 0) {
 		return { action: 'delay', interruption: 'active', reason: 'delayed', delayMs, collapseKey }
@@ -341,7 +417,7 @@ export function evaluatePush({
 		meta.from_human !== true &&
 		countDayPushes(mine, nowMs) >= LIMITS.pushesPerDay
 	) {
-		return { ...skip(PUSH_DAY_CAP_REASON), capHit: true }
+		return { ...skip(PUSH_DAY_CAP_REASON), capHit: true, heldReason: 'day_cap' }
 	}
 
 	// A person wrote this to another person: the rate limits exist to quiet agent chatter and

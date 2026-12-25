@@ -93,13 +93,16 @@ interface PushSentProps {
 	category: string
 	/** True when the push is the "N things need you" rollup, not the notification's own text. */
 	rollup: boolean
-	/** The daily cap held this push back: it stayed in the app and no push left the server. */
+	/** A push was held back on purpose (the daily cap or the floors-only rule): it stayed in the app and no push left the server. */
 	capHit: boolean
+	/** Why it was held: day_cap, not_floor_or_due_soon, permission_hold or keeps_running. Absent when sent. */
+	heldReason?: string
 }
 
 /**
  * Fires `push_sent` once per push that goes out to a person's devices, and once for a push the
- * daily cap held back (`cap_hit: true`, nothing was sent). Count the pushes a person got as
+ * daily cap or the floors-only rule held back (`cap_hit: true`, nothing was sent, `held_reason`
+ * says why). Count the pushes a person got as
  * `cap_hit = false`. It is the bet's push count: `notification_sent` stays as it was, and a chart
  * that splits it by `rollup` shows about one a day, which is why this event exists. Ids and
  * categories only: never the title or the text. Best-effort, never throws.
@@ -116,6 +119,7 @@ export async function trackPushSent(p: PushSentProps): Promise<void> {
 			category: p.category,
 			rollup: p.rollup,
 			cap_hit: p.capHit,
+			...(p.heldReason ? { held_reason: p.heldReason } : {}),
 		})
 	} catch (err) {
 		logger.warn('Failed to emit push_sent', {

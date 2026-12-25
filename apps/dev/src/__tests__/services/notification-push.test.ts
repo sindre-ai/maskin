@@ -74,6 +74,85 @@ describe('NotificationPushFanout for human decisions only', () => {
 	})
 })
 
+describe('NotificationPushFanout with the floors-only rule', () => {
+	const askCard = (kind: 'decision' | 'exception') => ({
+		id: 7,
+		data: {
+			content: 'World',
+			mentions: ['human'],
+			attention: 3,
+			decision: {
+				title: 'Send the note to Acme?',
+				summary: 'The note is written and the date is Friday.',
+				kind,
+				expires_at: new Date(Date.now() + 48 * 60 * 60_000).toISOString(),
+				options: [
+					{ label: 'Send it', recommended: true, consequences: ['It goes out', 'It is final'] },
+					{ label: 'Hold', consequences: ['Nothing goes out', 'It waits'] },
+				],
+			},
+		},
+	})
+	const mentionRow = () =>
+		notif({
+			type: 'needs_input',
+			metadata: { source: 'comment_mention', from_agent: true },
+		})
+
+	afterEach(() => {
+		Reflect.deleteProperty(process.env, 'FF_TESTER_ACTOR_IDS')
+		Reflect.deleteProperty(process.env, 'FF_TESTER_FEATURES')
+		_resetFeatureFlagConfig()
+	})
+
+	it('holds a routine card with push_sent cap_hit true and the reason, and sends nothing', async () => {
+		process.env.FF_TESTER_ACTOR_IDS = 'human'
+		process.env.FF_TESTER_FEATURES = 'push-floors-only'
+		_resetFeatureFlagConfig()
+		vi.mocked(trackPushSent).mockClear()
+		const { fanout, sender } = setup([], true, [
+			[mentionRow()],
+			[], // preferences
+			[askCard('decision')], // decision lookup
+		])
+		await fanout.handleEvent(event)
+		expect(sender.sendToActor).not.toHaveBeenCalled()
+		expect(trackPushSent).toHaveBeenCalledTimes(1)
+		expect(trackPushSent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				notificationId: 'n-1',
+				capHit: true,
+				heldReason: 'not_floor_or_due_soon',
+			}),
+		)
+	})
+
+	it('still sends a floor card', async () => {
+		process.env.FF_TESTER_ACTOR_IDS = 'human'
+		process.env.FF_TESTER_FEATURES = 'push-floors-only'
+		_resetFeatureFlagConfig()
+		const { fanout, sender } = setup([], true, [
+			[mentionRow()],
+			[], // preferences
+			[askCard('exception')], // decision lookup
+			[{ value: 1 }],
+		])
+		await fanout.handleEvent(event)
+		expect(sender.sendToActor).toHaveBeenCalledTimes(1)
+	})
+
+	it('sends the routine card when the flag is off', async () => {
+		const { fanout, sender } = setup([], true, [
+			[mentionRow()],
+			[], // preferences
+			[askCard('decision')], // decision lookup
+			[{ value: 1 }],
+		])
+		await fanout.handleEvent(event)
+		expect(sender.sendToActor).toHaveBeenCalledTimes(1)
+	})
+})
+
 describe('NotificationPushFanout', () => {
 	it('sends notification_sent once for a push that goes out, and carries the type on the message', async () => {
 		vi.mocked(trackNotificationSent).mockClear()

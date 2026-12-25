@@ -8,6 +8,26 @@ import { z } from 'zod'
 export const FOR_YOU_KIND = 'for_you'
 
 /**
+ * What a card must be to buzz a phone (bet Fewer asks that learn from answers). The one place the
+ * list lives. A card kind in this list is a hard floor or a failure (first contact, money, a call,
+ * access: see DECISION_KINDS, where `exception` is "a failure or a hard floor"), so it always
+ * pushes. Any other card pushes only when it ends within PUSH_DUE_SOON_MS.
+ */
+export const PUSH_FLOOR_CARD_KINDS = ['exception'] as const
+
+/** A card whose end date is this close, or already past, still pushes (24 hours). */
+export const PUSH_DUE_SOON_MS = 24 * 60 * 60_000
+
+/**
+ * Marker for a platform event that is never an ask to a person and never pushes: it stays in For
+ * You and the daily sheet lists it. Written on a card's comment metadata (the permission hold) or
+ * on the notification metadata (the keep-running notice) under this key.
+ */
+export const PUSH_HOLD_KEY = 'push_hold'
+export const PUSH_HOLD_PERMISSION = 'permission_hold'
+export const PUSH_HOLD_KEEPS_RUNNING = 'keeps_running'
+
+/**
  * An agent that "clears" an optional field writes null (or an empty list) instead of leaving
  * the key out. A strict optional rejected that and the whole card vanished from the list
  * without an error, so null and an empty list mean the same as absent.
