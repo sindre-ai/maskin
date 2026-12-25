@@ -410,6 +410,57 @@ describe('TokenManager', () => {
 			expect(updateSets.find((set) => 'credentials' in set)).toBeUndefined()
 		})
 
+		it('records why the provider refused the refresh, without leaking the rest of the body', async () => {
+			const creds = makeCredentials({ expiresAt: Date.now() - 1000 })
+			const { db, insertValues } = createMockDb(makeIntegration(creds))
+
+			mockRefreshToken.mockRejectedValue(
+				new TokenRequestError(
+					400,
+					JSON.stringify({
+						error: 'invalid_grant',
+						error_description: 'Token has been expired or revoked.',
+						refresh_token: 'secret-refresh-token',
+					}),
+					'invalid_grant',
+				),
+			)
+
+			await expect(
+				manager.getValidToken(db, 'integration-1', oauth2Provider),
+			).rejects.toBeInstanceOf(IntegrationAuthRevokedError)
+
+			const event = insertValues.find((v) => v.entityType === 'integration')
+			expect(event?.data).toEqual({
+				status: 'revoked',
+				reason: 'token_revoked',
+				detail:
+					'status 400 error=invalid_grant error_description=Token has been expired or revoked.',
+			})
+			expect(JSON.stringify(insertValues)).not.toContain('secret-refresh-token')
+		})
+
+		it('caps the refusal detail length', async () => {
+			const creds = makeCredentials({ expiresAt: Date.now() - 1000 })
+			const { db, insertValues } = createMockDb(makeIntegration(creds))
+
+			mockRefreshToken.mockRejectedValue(
+				new TokenRequestError(
+					400,
+					JSON.stringify({ error: 'invalid_grant', error_description: 'x'.repeat(2000) }),
+					'invalid_grant',
+				),
+			)
+
+			await expect(
+				manager.getValidToken(db, 'integration-1', oauth2Provider),
+			).rejects.toBeInstanceOf(IntegrationAuthRevokedError)
+
+			const event = insertValues.find((v) => v.entityType === 'integration')
+			const detail = (event?.data as { detail: string }).detail
+			expect(detail.length).toBeLessThanOrEqual(301)
+		})
+
 		it('re-throws non-invalid_grant TokenRequestError without flipping status', async () => {
 			const creds = makeCredentials({ expiresAt: Date.now() - 1000 })
 			const { db, updateSets } = createMockDb(makeIntegration(creds))
