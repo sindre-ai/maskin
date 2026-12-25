@@ -8,8 +8,8 @@ import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { createWindowLimiter } from '../lib/fixed-window-limiter'
 import { logger } from '../lib/logger'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { errorSchema } from '../lib/openapi-schemas'
-import { extractClientIp } from '../lib/trusted-proxy'
 
 type Env = {
 	Variables: {
@@ -28,11 +28,6 @@ const unregisterLimiter = createWindowLimiter({ limit: 20, windowMs: 60_000 })
 /** Exposed so integration tests do not poison each other through shared limiter state. */
 export function resetUnregisterLimiterForTests() {
 	unregisterLimiter.reset()
-}
-
-function callerIp(c: { req: { raw: Request; header(name: string): string | undefined } }): string {
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	return extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
 }
 
 const hashSecret = (secret: string) => createHash('sha256').update(secret).digest('hex')
@@ -216,7 +211,7 @@ app.openapi(unregisterDeviceRoute, async (c) => {
 	const db = c.get('db')
 	const body = c.req.valid('json')
 
-	const limit = unregisterLimiter.hit(callerIp(c))
+	const limit = unregisterLimiter.hit(requestClientIp(c))
 	if (!limit.allowed) {
 		c.header('Retry-After', String(Math.ceil(limit.retryAfterMs / 1000)))
 		return c.json(
