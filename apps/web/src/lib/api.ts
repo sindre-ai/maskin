@@ -606,6 +606,8 @@ export const api = {
 		get: (id: string) => request<ObjectResponse>(`/objects/${id}`),
 		graph: (id: string, workspaceId: string) =>
 			request<ObjectGraphResponse>(`/objects/${id}/graph`, { workspaceId }),
+		sessionActivity: (id: string, workspaceId: string) =>
+			request<ObjectSessionActivityResponse>(`/objects/${id}/session-activity`, { workspaceId }),
 		references: (id: string, workspaceId: string) =>
 			request<KnowledgeReferencesResponse>(`/objects/${id}/references`, { workspaceId }),
 		create: (workspaceId: string, data: CreateObjectInput) =>
@@ -2983,6 +2985,25 @@ export interface RelationshipResponse {
 	metadata?: Record<string, unknown> | null
 	createdBy: string
 	createdAt: string | null
+}
+
+/** One session started for an object (GET /objects/:id/session-activity), newest first. */
+export interface ObjectSessionActivityRow {
+	session_id: string
+	agent_id: string
+	status: string
+	started_at: string | null
+	finished_at: string | null
+	outcome: 'completed' | 'failed' | 'timeout' | 'stopped' | null
+	failure_reason: string | null
+	/** The latest comment the session posted on the object. Null when it posted none. */
+	result: { event_id: number; text: string } | null
+	/** False once the session's logs are past the 30 day cleanup. */
+	logs_kept: boolean
+}
+
+export interface ObjectSessionActivityResponse {
+	sessions: ObjectSessionActivityRow[]
 }
 
 export interface ObjectGraphResponse {

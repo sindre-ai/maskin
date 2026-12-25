@@ -93,6 +93,7 @@ import { withDeliveryState } from '../lib/object-delivery'
 import { scheduleObjectEmbedding } from '../lib/object-embeddings'
 import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
+import { loadObjectSessionActivity } from '../lib/object-session-activity'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
 import { postSignupWelcomeComment } from '../lib/onboarding/signup-welcome'
 import {
@@ -1867,6 +1868,65 @@ app.openapi(getObjectGraphRoute, async (c) => {
 		} as z.infer<typeof objectGraphResponseSchema>,
 		200,
 	)
+})
+
+// GET /{id}/session-activity - Sessions started for an object, for the structured timeline rows
+const sessionActivityResponseSchema = z.object({
+	sessions: z.array(
+		z.object({
+			session_id: z.string().uuid(),
+			agent_id: z.string().uuid(),
+			status: z.string(),
+			started_at: z.string().nullable(),
+			finished_at: z.string().nullable(),
+			outcome: z.enum(['completed', 'failed', 'timeout', 'stopped']).nullable(),
+			failure_reason: z.string().nullable(),
+			result: z.object({ event_id: z.number(), text: z.string() }).nullable(),
+			logs_kept: z.boolean(),
+		}),
+	),
+})
+
+const getObjectSessionActivityRoute = createRoute({
+	method: 'get',
+	path: '/{id}/session-activity',
+	tags: ['Objects'],
+	summary: 'Sessions started for an object, with how each ended',
+	request: {
+		headers: workspaceIdHeader,
+		params: idParamSchema,
+	},
+	responses: {
+		200: {
+			content: { 'application/json': { schema: sessionActivityResponseSchema } },
+			description: 'Sessions started for the object, newest first',
+		},
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Object not found',
+		},
+	},
+})
+
+app.openapi(getObjectSessionActivityRoute, async (c) => {
+	const db = c.get('db')
+	const { id } = c.req.valid('param')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+
+	const [object] = await db
+		.select({ id: objects.id, workspaceId: objects.workspaceId })
+		.from(objects)
+		.where(and(eq(objects.id, id), eq(objects.workspaceId, workspaceId)))
+		.limit(1)
+	if (!object) {
+		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
+	}
+
+	const rows = await loadObjectSessionActivity(db, object, {
+		actorId: c.get('actorId'),
+		workspaceRole: c.get('workspaceRole'),
+	})
+	return c.json({ sessions: rows }, 200)
 })
 
 // GET /{id}/graph/traverse - Bounded multi-hop BFS across the relationships
