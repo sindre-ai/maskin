@@ -105,6 +105,13 @@ vi.mock('@mandat/api', async (importOriginal) => ({
 	loadCapabilityGrants: vi.fn(async () => []),
 }))
 
+// The launch also reads the agent's recent corrections, a query of its own that would take a queued
+// select, so it is stubbed here as well.
+vi.mock('../../../lib/mandates/corrections', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/corrections')>()),
+	loadCorrectionsBlock: vi.fn(async () => ''),
+}))
+
 vi.mock('../../../lib/crypto', () => ({
 	decrypt: vi.fn().mockReturnValue('decrypted'),
 }))
