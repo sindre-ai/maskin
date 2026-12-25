@@ -57,6 +57,11 @@ export interface PilotHoldInput {
 	/** The tool as the agent calls it. */
 	tool: string
 	args: unknown
+	/**
+	 * What Maskin checked before asking, as short lines for the card (for a Dinero booking:
+	 * the voucher and its checks). Shown above the call's arguments. Not part of the call's hash.
+	 */
+	checkLines?: readonly string[]
 }
 
 function stable(value: unknown): unknown {
@@ -120,15 +125,22 @@ export function buildGateCard(input: {
 	flowUrl?: string | null
 	/** The call's arguments as short lines (argsForCard), so a person can judge the call itself. */
 	argLines?: readonly string[]
+	/** What was checked before the card was raised, as short lines. Shown above the call. */
+	checkLines?: readonly string[]
 	/** pilot: the flow is in pilot. rule: a rule asks, in or outside a flow. Default pilot. */
 	step?: 'pilot' | 'rule'
 }): { content: string; decision: CommentDecision } {
 	const step = input.tool.replace(/_/g, ' ')
 	const flow = input.flowUrl ? `[${input.flowTitle}](${input.flowUrl})` : input.flowTitle
-	const call =
-		input.argLines && input.argLines.length > 0
-			? `\n\nThe call:\n${input.argLines.map((line) => `- ${line}`).join('\n')}`
+	const checks =
+		input.checkLines && input.checkLines.length > 0
+			? `\n\nWhat was checked first:\n${input.checkLines.map((line) => `- ${line}`).join('\n')}`
 			: ''
+	const call =
+		checks +
+		(input.argLines && input.argLines.length > 0
+			? `\n\nThe call:\n${input.argLines.map((line) => `- ${line}`).join('\n')}`
+			: '')
 	if (input.step === 'rule') {
 		return {
 			content: `Held for a person: ${step}. A rule in this workspace asks before this step. After a person answers, repeat the same call.${call}\n\nAbout: ${flow}`,
@@ -499,6 +511,7 @@ async function holdOnObject(
 				tool: input.tool,
 				flowUrl: flowUrl(input.workspaceId, flow.id),
 				argLines: argsForCard(input.args),
+				checkLines: input.checkLines,
 				step,
 			})
 			const posted = await postComment(txDb, {
