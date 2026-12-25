@@ -18,7 +18,7 @@
 	"nav.collapseSidebar": "Collapse sidebar",
 	"nav.for-you": "For you",
 	"nav.itemCurrent": "{{label}}, current page",
-	"nav.itemGo": "{{label}}, go to page",
+	"nav.itemGo": "{{label}}, navigate to",
 	"nav.loops": "Flows",
 	"nav.marketplace": "Marketplace",
 	"nav.more": "More",
