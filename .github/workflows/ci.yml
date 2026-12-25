@@ -275,6 +275,9 @@ jobs:
         run: |
           set -e
           pnpm db:migrate
+          # The server boots on the runtime login, as production does once RUNTIME_DATABASE_URL is
+          # set (docs/runbooks/tenant-isolation.md). The migration creates the role with no password.
+          docker exec pg psql -U postgres -d maskin_test -c "ALTER ROLE maskin_runtime PASSWORD 'ci-runtime-password'"
           node apps/dev/dist/index.js &
           SERVER_PID=$!
           trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
@@ -293,6 +296,7 @@ jobs:
           exit 1
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/maskin_test
+          RUNTIME_DATABASE_URL: postgresql://maskin_runtime:ci-runtime-password@localhost:5432/maskin_test
           INTEGRATION_ENCRYPTION_KEY: 1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef
 
       # Real-container check for the MCP guard wrapper (maskin-mcp-guard): the
@@ -337,6 +341,9 @@ jobs:
       - run: pnpm --filter @maskin/dev test:integration -- --run
         env:
           INTEGRATION_WORKERS: 4
+          # Every request a test sends runs on the maskin_runtime login with the workspace set, as in
+          # production; seeding and assertions stay on the owner login (runtime-login.ts).
+          INTEGRATION_RUNTIME_LOGIN: 1
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/maskin_test
           INTEGRATION_ENCRYPTION_KEY: 1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef
           # Empty means the in-container case is skipped.
@@ -556,7 +563,11 @@ jobs:
 
       - name: Run database migrations
         if: needs.changes.outputs.e2e == 'true'
-        run: pnpm db:migrate
+        run: |
+          pnpm db:migrate
+          # The API under test connects on the runtime login (RUNTIME_DATABASE_URL below). The
+          # migration creates the role with no password.
+          PGPASSWORD=postgres psql -h localhost -U postgres -d maskin_e2e -c "ALTER ROLE maskin_runtime PASSWORD 'ci-runtime-password'"
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/maskin_e2e
 
@@ -638,6 +649,7 @@ jobs:
           node apps/e2e/scripts/assert-results.mjs apps/e2e/playwright-report/e2e-results.json
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/maskin_e2e
+          RUNTIME_DATABASE_URL: postgresql://maskin_runtime:ci-runtime-password@localhost:5432/maskin_e2e
           INTEGRATION_ENCRYPTION_KEY: 1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef
           # Mounts POST /api/test-grants so specs can obtain a paid tier / the
           # BYO-LLM entitlement, neither of which is self-service in the product.

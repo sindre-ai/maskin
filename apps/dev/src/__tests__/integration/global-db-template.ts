@@ -14,6 +14,9 @@ import postgres from 'postgres'
 
 export const TEMPLATE_DB = 'maskin_it_template'
 
+// Kept here, not in runtime-login.ts, so the vitest global setup does not load app code.
+export const RUNTIME_LOGIN_PASSWORD = 'runtime-test-password'
+
 export function withDatabase(url: string, database: string): string {
 	const u = new URL(url)
 	u.pathname = `/${database}`
@@ -59,6 +62,10 @@ export async function setup() {
 			}
 			await sql`INSERT INTO "_migrations" ("name") VALUES (${file}) ON CONFLICT DO NOTHING`
 		}
+		// The runtime login is created by a migration with no password. Roles belong to the
+		// cluster, so one password serves every cloned database. Only INTEGRATION_RUNTIME_LOGIN=1
+		// logs in with it (runtime-login.ts).
+		await sql.unsafe(`ALTER ROLE maskin_runtime PASSWORD '${RUNTIME_LOGIN_PASSWORD}'`)
 	} finally {
 		// CREATE DATABASE ... TEMPLATE fails while anyone is connected to the template.
 		await sql.end()
