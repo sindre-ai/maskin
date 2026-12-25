@@ -159,6 +159,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 		verdict: 'fine',
 		why: 'deletes chats; purgeSupportChatsForWorkspace removes the relay actor',
 	},
+	'routes/account.ts': {
+		verdict: 'fine',
+		why: "account delete removes the deleting person's own participant rows; a relay actor never calls the API",
+	},
 	'routes/actors.ts': { verdict: 'fine', why: 'deleting an agent clears its participant rows' },
 	'routes/conversations.ts': {
 		verdict: 'fine',
