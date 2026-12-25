@@ -385,7 +385,7 @@ describe('evaluateStreamedFileWrite', () => {
 				expectedSizeBytes: 90_000,
 				expectedSha256: sha.toUpperCase(),
 			}),
-		).toEqual({ ok: true })
+		).toEqual({ ok: true, shrinkOverridden: false })
 	})
 
 	it('refuses a size mismatch with the same message as the in-memory guard', () => {
@@ -409,25 +409,37 @@ describe('evaluateStreamedFileWrite', () => {
 
 	it('blocks a binary shrink of 50% and lets 49.9% through, like evaluateFileWrite', () => {
 		expect(refusal({ ...base, sizeBytes: 50_000 }).code).toBe('FILE_SHRINK_BLOCKED')
-		expect(evaluateStreamedFileWrite({ ...base, sizeBytes: 50_001 })).toEqual({ ok: true })
+		expect(evaluateStreamedFileWrite({ ...base, sizeBytes: 50_001 })).toEqual({
+			ok: true,
+			shrinkOverridden: false,
+		})
 	})
 
 	it('holds a text file to the 90% line', () => {
 		const text = { ...base, mimeType: 'text/csv' }
-		expect(evaluateStreamedFileWrite({ ...text, sizeBytes: 11_000 })).toEqual({ ok: true })
+		expect(evaluateStreamedFileWrite({ ...text, sizeBytes: 11_000 })).toEqual({
+			ok: true,
+			shrinkOverridden: false,
+		})
 		expect(refusal({ ...text, sizeBytes: 10_000 }).code).toBe('FILE_SHRINK_BLOCKED')
 	})
 
 	it('never blocks a previous file under 4096 bytes', () => {
 		expect(
 			evaluateStreamedFileWrite({ ...base, sizeBytes: 10, previous: { sizeBytes: 4_095 } }),
-		).toEqual({ ok: true })
+		).toEqual({ ok: true, shrinkOverridden: false })
 	})
 
 	it('allow_shrink and the kill switch lift the shrink check but not the mismatch checks', () => {
 		const shrink = { ...base, sizeBytes: 1_000 }
-		expect(evaluateStreamedFileWrite({ ...shrink, allowShrink: true })).toEqual({ ok: true })
-		expect(evaluateStreamedFileWrite({ ...shrink, guardDisabled: true })).toEqual({ ok: true })
+		expect(evaluateStreamedFileWrite({ ...shrink, allowShrink: true })).toEqual({
+			ok: true,
+			shrinkOverridden: true,
+		})
+		expect(evaluateStreamedFileWrite({ ...shrink, guardDisabled: true })).toEqual({
+			ok: true,
+			shrinkOverridden: false,
+		})
 		expect(
 			refusal({ ...shrink, allowShrink: true, guardDisabled: true, expectedSizeBytes: 5 }).code,
 		).toBe('SIZE_MISMATCH')

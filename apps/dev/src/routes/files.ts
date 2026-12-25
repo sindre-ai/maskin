@@ -31,7 +31,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 import { trackFileSaved } from '../lib/analytics/file-events'
-import { fileWriteTrace, noteFileWrite } from '../lib/analytics/file-write-trace'
+import { fileUploadTrace, fileWriteTrace, noteFileWrite } from '../lib/analytics/file-write-trace'
 import { linkFilesToConversation } from '../lib/conversation-file-links'
 import {
 	buildCreatedAtCursorConditions,
@@ -298,6 +298,9 @@ const createFileRoute = createRoute({
 // One file_write_integrity event per create or content update attempt, see lib/analytics/file-write-trace.ts.
 app.post('/', fileWriteTrace('create'))
 app.patch('/:id', fileWriteTrace('update'))
+// The raw upload routes emit the same event with path upload, without reading their streamed body.
+app.post('/upload', fileUploadTrace('create'))
+app.put('/:id/upload', fileUploadTrace('update'))
 
 app.openapi(createFileRoute, (async (c) => {
 	const db = c.get('db')
@@ -675,6 +678,15 @@ app.openapi(rawUploadRoute, (async (c) => {
 		return c.json(createApiError('INTERNAL_ERROR', 'Failed to create file'), 500)
 	}
 
+	noteFileWrite(c, {
+		fileId: created.id,
+		workspaceId,
+		fileName: created.name,
+		mimeType: created.mimeType,
+		newSizeBytes: streamed.sizeBytes,
+		storedSha256: streamed.sha256,
+	})
+
 	try {
 		await recordFileCreated(db, {
 			file: created,
@@ -765,7 +777,12 @@ const rawReplaceRoute = createRoute({
 })
 
 type ReplaceOutcome =
-	| { kind: 'replaced'; row: typeof files.$inferSelect; previous: typeof files.$inferSelect }
+	| {
+			kind: 'replaced'
+			row: typeof files.$inferSelect
+			previous: typeof files.$inferSelect
+			shrinkOverridden: boolean
+	  }
 	| { kind: 'rejected'; failure: FileWriteFailure }
 	| { kind: 'gone' }
 
@@ -782,6 +799,13 @@ app.openapi(rawReplaceRoute, (async (c) => {
 		return c.json(createApiError('FORBIDDEN', 'Not a member of this workspace'), 403)
 	}
 	assertWorkspaceWriterRole(role)
+	noteFileWrite(c, {
+		fileId: existing.id,
+		workspaceId: existing.workspaceId,
+		fileName: existing.name,
+		mimeType: existing.mimeType,
+		previousSizeBytes: existing.sizeBytes,
+	})
 
 	if ((c.req.header('content-type') ?? '').toLowerCase().startsWith('multipart/form-data')) {
 		return c.json(
@@ -859,6 +883,7 @@ app.openapi(rawReplaceRoute, (async (c) => {
 					.for('update')
 					.limit(1)
 				if (!locked) return { kind: 'gone' }
+				noteFileWrite(c, { previousSizeBytes: locked.sizeBytes })
 
 				const verdict = evaluateStreamedFileWrite({
 					sizeBytes: streamed.sizeBytes,
@@ -888,7 +913,12 @@ app.openapi(rawReplaceRoute, (async (c) => {
 
 				await storage.copy(tempKey, locked.storageKey)
 				copied = true
-				return { kind: 'replaced', row, previous: locked }
+				return {
+					kind: 'replaced',
+					row,
+					previous: locked,
+					shrinkOverridden: verdict.shrinkOverridden,
+				}
 			})
 		} catch (err) {
 			if (copied) {
@@ -926,6 +956,13 @@ app.openapi(rawReplaceRoute, (async (c) => {
 		}
 
 		const { row, previous } = outcome
+		noteFileWrite(c, {
+			fileName: row.name,
+			mimeType: row.mimeType,
+			newSizeBytes: row.sizeBytes,
+			storedSha256: streamed.sha256,
+			shrinkOverridden: outcome.shrinkOverridden,
+		})
 		if (row.contentHash !== previous.contentHash) {
 			void trackFileSaved({
 				workspaceId: row.workspaceId,

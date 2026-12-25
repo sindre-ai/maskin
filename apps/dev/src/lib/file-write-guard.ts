@@ -183,18 +183,22 @@ export interface StreamedFileWriteInput {
  */
 export function evaluateStreamedFileWrite(
 	input: StreamedFileWriteInput,
-): { ok: true } | { ok: false; failure: FileWriteFailure } {
+): { ok: true; shrinkOverridden: boolean } | { ok: false; failure: FileWriteFailure } {
 	if (input.expectedSizeBytes !== undefined && input.expectedSizeBytes !== input.sizeBytes) {
 		return fail(sizeMismatchFailure(input.expectedSizeBytes, input.sizeBytes))
 	}
 	if (input.expectedSha256 !== undefined && input.expectedSha256.toLowerCase() !== input.sha256) {
 		return fail(checksumMismatchFailure(input.expectedSha256, input.sha256))
 	}
-	if (!input.guardDisabled && !input.allowShrink) {
+	let shrinkOverridden = false
+	if (!input.guardDisabled) {
 		const blocked = shrinkFailure(input.previous.sizeBytes, input.sizeBytes, input.mimeType)
-		if (blocked) return fail(blocked)
+		if (blocked) {
+			if (!input.allowShrink) return fail(blocked)
+			shrinkOverridden = true
+		}
 	}
-	return { ok: true }
+	return { ok: true, shrinkOverridden }
 }
 
 function looksLikeRetypedBase64(input: FileWriteInput, mimeType: string): boolean {

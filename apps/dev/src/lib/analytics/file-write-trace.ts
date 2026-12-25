@@ -2,6 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono'
 import { resolveClientSourceLabel } from '../request-timing'
 import {
 	type FileWriteOp,
+	type FileWritePath,
 	classifyFileWriteError,
 	fileExtensionOf,
 	fileWriteOutcome,
@@ -140,22 +141,72 @@ export function fileWriteTrace(op: FileWriteOp): MiddlewareHandler {
 		// autosaves annotations, so counting those would bury the metric.
 		if (op === 'update' && !facts.carriesContent) return next()
 
-		const note: FileWriteNote = {}
-		notes.set(c.req.raw, note)
-		let escaped: { error: unknown } | undefined
+		return traced(c, next, op, facts)
+	}
+}
+
+/**
+ * Same event for the raw upload routes, POST /upload (create) and PUT /:id/upload (replace).
+ * The body is the file itself and is streamed, so this never reads it: everything it knows comes
+ * from the query and the Content-Length header. Mount before the route:
+ * app.post('/upload', fileUploadTrace('create')) and app.put('/:id/upload', fileUploadTrace('update')).
+ */
+export function fileUploadTrace(op: FileWriteOp): MiddlewareHandler {
+	const method = op === 'create' ? 'POST' : 'PUT'
+	return async (c, next) => {
+		if (c.req.method !== method) return next()
+		if (op === 'update' && !UUID_RE.test(c.req.param('id') ?? '')) return next()
+		return traced(c, next, op, readUploadFacts(c), 'upload')
+	}
+}
+
+/** What an upload request says before its body is read. Query values are only trusted when well formed. */
+function readUploadFacts(c: Context): RequestFacts {
+	const announced = Number(c.req.header('content-length'))
+	const declared = c.req.query('expected_size_bytes')
+	const sha = c.req.query('expected_sha256')
+	return {
+		requestBytes: Number.isSafeInteger(announced) && announced >= 0 ? announced : null,
+		carriesContent: true,
+		receivedChars: null,
+		declaredEncoding: null,
+		declaredBytes: declared && /^\d{1,15}$/.test(declared) ? Number(declared) : null,
+		decodedBytes: null,
+		expectedSha256: sha && /^[0-9a-f]{64}$/i.test(sha) ? sha : null,
+		name: str(c.req.query('name')),
+		mimeType: str(c.req.query('mime_type')),
+	}
+}
+
+async function traced(
+	c: Context,
+	next: () => Promise<void>,
+	op: FileWriteOp,
+	facts: RequestFacts,
+	path?: FileWritePath,
+): Promise<void> {
+	const note: FileWriteNote = {}
+	notes.set(c.req.raw, note)
+	let escaped: { error: unknown } | undefined
+	try {
+		await next()
+	} catch (err) {
+		escaped = { error: err }
+		throw err
+	} finally {
 		try {
-			await next()
-		} catch (err) {
-			escaped = { error: err }
-			throw err
-		} finally {
-			try {
-				await emit(c, op, facts, note, escaped ? { error: escaped.error, status: 500 } : undefined)
-			} catch {
-				// Analytics never fails a write.
-			}
-			notes.delete(c.req.raw)
+			await emit(
+				c,
+				op,
+				facts,
+				note,
+				escaped ? { error: escaped.error, status: 500 } : undefined,
+				path,
+			)
+		} catch {
+			// Analytics never fails a write.
 		}
+		notes.delete(c.req.raw)
 	}
 }
 
@@ -165,6 +216,7 @@ async function emit(
 	facts: RequestFacts,
 	note: FileWriteNote,
 	escaped: { error: unknown; status: number } | undefined,
+	pathOverride?: FileWritePath,
 ): Promise<void> {
 	// An error that left the handler unhandled is a 500 whatever the default response says. One
 	// the app's onError turned into a response is still on c.error.
@@ -198,7 +250,7 @@ async function emit(
 		clientSource,
 		outcome,
 		op,
-		path: clientSource === 'mcp' ? 'mcp_inline' : 'json',
+		path: pathOverride ?? (clientSource === 'mcp' ? 'mcp_inline' : 'json'),
 		fileId: note.fileId ?? null,
 		fileExtension: fileExtensionOf(note.fileName ?? facts.name),
 		mimeType: note.mimeType ?? facts.mimeType,

@@ -213,7 +213,8 @@ export function classifyFileWriteError(input: ClassifyInput): FileWriteErrorClas
 	if (/would shrink/i.test(text)) return 'shrink_blocked'
 	if (/Failed to store file bytes/i.test(text)) return 'storage_put_failed'
 	if (/Failed to create file|Failed to update file/i.test(text)) return 'db_error'
-	if (status === 400 || status === 409 || status === 422) return 'validation_other'
+	if (status === 400 || status === 409 || status === 415 || status === 422)
+		return 'validation_other'
 	return 'unknown'
 }
 
