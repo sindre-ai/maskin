@@ -43,7 +43,13 @@ export function usePendingCount(workspaceId: string, kind: PendingItemKind) {
 export function useResolvePendingChange(workspaceId: string, kind: PendingItemKind) {
 	const queryClient = useQueryClient()
 	return useMutation({
-		mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) =>
+		mutationFn: ({
+			id,
+			decision,
+		}: { id: string; decision: 'approve' | 'reject' }): Promise<{
+			id: string
+			status: 'approved' | 'rejected'
+		}> =>
 			decision === 'approve'
 				? api.pendingItemChanges.approve(id, workspaceId)
 				: api.pendingItemChanges.reject(id, workspaceId),
