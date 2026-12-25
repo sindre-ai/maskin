@@ -6,6 +6,7 @@ import {
 	AgentReferenceChip,
 	ChatReferenceCard,
 	ChatReferenceChip,
+	GithubCardOrLink,
 	GithubReferenceChip,
 	LoopReferenceCard,
 	LoopReferenceChip,
@@ -46,6 +47,7 @@ import { cn } from '@/lib/cn'
 import { statusLabel } from '@/lib/constants'
 import { clearDraftEdit } from '@/lib/draft-edits'
 import {
+	type GithubCardLink,
 	type GithubTarget,
 	type LinkedTarget,
 	type SettingsTarget,
@@ -977,9 +979,32 @@ export function outsideChatLinkedCards(
 	}
 }
 
-/** `MarkdownContent`'s `linkedCards.renderGithubChip`: a link to a GitHub pull request or issue, as a chip that opens GitHub. */
-export function renderLinkedGithubChip(target: GithubTarget, href: string): ReactNode {
-	return <GithubReferenceChip target={target} href={href} />
+/**
+ * `MarkdownContent`'s `linkedCards.renderGithubChip`: a link to a GitHub pull request or issue, as a
+ * chip that opens GitHub. With `lookup` (chat, when the flag is on) the chip also shows the state once read.
+ */
+export function renderLinkedGithubChip(
+	target: GithubTarget,
+	href: string,
+	context?: { workspaceId: string; lookup: boolean },
+): ReactNode {
+	return (
+		<GithubReferenceChip
+			target={target}
+			href={href}
+			workspaceId={context?.workspaceId}
+			lookup={context?.lookup}
+		/>
+	)
+}
+
+/** `MarkdownContent`'s `linkedCards.renderGithubCard`: a GitHub link alone on its line, as its card once the state is read. */
+export function renderLinkedGithubCard(
+	link: GithubCardLink,
+	fallback: ReactNode,
+	context: { workspaceId: string },
+): ReactNode {
+	return <GithubCardOrLink workspaceId={context.workspaceId} link={link} fallback={fallback} />
 }
 
 /** `MarkdownContent`'s `linkedCards.renderSettingsChip`: a link to a settings page, as a chip wherever it stands. */

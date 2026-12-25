@@ -1,3 +1,4 @@
+import { githubLinkRef } from '@/lib/github-link'
 import { MAX_WEB_CARDS, isBareAddress } from '@/lib/web-links'
 
 const UUID_SRC = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -141,11 +142,12 @@ function isAppHost(host: string): boolean {
 /** A GitHub pull request or issue, read from its address alone. Nothing is fetched. */
 export interface GithubTarget {
 	type: 'pull' | 'issue'
+	owner: string
 	repo: string
 	number: number
 }
 
-const GITHUB_PATH = /^\/[\w.-]+\/([\w.-]+)\/(pull|issues)\/(\d+)\/?$/
+const GITHUB_PATH = /^\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\/(\d+)\/?$/
 
 /**
  * The settings sections a link can name, as the settings menu lists them. `path` is the segment
@@ -226,7 +228,12 @@ export function githubTargetOf(href: unknown): GithubTarget | null {
 	if (url.username || url.password) return null
 	const match = GITHUB_PATH.exec(url.pathname)
 	if (!match) return null
-	return { type: match[2] === 'pull' ? 'pull' : 'issue', repo: match[1], number: Number(match[3]) }
+	return {
+		type: match[3] === 'pull' ? 'pull' : 'issue',
+		owner: match[1],
+		repo: match[2],
+		number: Number(match[4]),
+	}
 }
 
 /** A link to a page on the web: its address as written and the domain it names. */
@@ -628,6 +635,46 @@ function linksIn(nodes: HastNode[]): LinkedTarget[] {
 	return found
 }
 
+/** The key one GitHub pull request or issue has among the lookups of a message. */
+const githubKey = (target: GithubTarget) => `github:${githubLinkRef(target)}`
+
+/** A GitHub link that is a paragraph or line of its own, as `placeLinkedCards` records it (`data.githubCard`). */
+export interface GithubCardLink {
+	target: GithubTarget
+	href: string
+}
+
+/**
+ * Every lookup a message asks for, in reading order, without repeats: the objects, loops, triggers,
+ * agents and chats it links (not files, and not a link into another workspace) and, when GitHub
+ * lookups are on, its pull requests and issues. One list, so they share one cap.
+ */
+function lookupKeysIn(
+	nodes: HastNode[],
+	isOther: (t: LinkedTarget) => boolean,
+	githubLookups: boolean,
+): string[] {
+	const keys: string[] = []
+	const add = (key: string) => {
+		if (!keys.includes(key)) keys.push(key)
+	}
+	const visit = (node: HastNode) => {
+		if (node.tagName === 'a') {
+			const href = node.properties?.href
+			const target = targetOfHref(href)
+			if (target) {
+				if (isLookedUp(target) && !isOther(target)) add(`${target.kind}:${target.id}`)
+			} else if (githubLookups) {
+				const github = githubTargetOf(href)
+				if (github) add(githubKey(github))
+			}
+		}
+		for (const child of node.children ?? []) visit(child)
+	}
+	for (const node of nodes) visit(node)
+	return keys
+}
+
 /** A paragraph's content as lines: a soft break (a `<br>` or a newline in the text) ends a line. */
 function linesOf(nodes: HastNode[]): HastNode[][] {
 	const lines: HastNode[][] = [[]]
@@ -688,9 +735,20 @@ export function placeLinkedCards(
 		/** Chat only: an address on the web is a card on a line of its own, else a chip. */
 		webLinks?: boolean
 		enterprise?: boolean
+		/**
+		 * A GitHub pull request or issue is looked up (it costs one of the ten lookups, like an
+		 * object) and, on a line of its own, takes one of the three cards. Off: the plain chip.
+		 */
+		githubLookups?: boolean
 	} = {},
 ): void {
-	const { chipsOnly = false, draftsAndFiles = true, webLinks = false, enterprise } = options
+	const {
+		chipsOnly = false,
+		draftsAndFiles = true,
+		webLinks = false,
+		enterprise,
+		githubLookups = false,
+	} = options
 	const drawn = new Set<string>()
 	// Pages on the web: the addresses already given a card, and how many cards that is.
 	const webDrawn = new Set<string>()
@@ -708,10 +766,7 @@ export function placeLinkedCards(
 	// is neither looked up nor counted toward the lookup cap.
 	const other = (t: LinkedTarget) => isOtherWorkspace(t, workspaceId)
 	const fetchable = new Set(
-		linksIn(tree.children ?? [])
-			.filter((t) => isLookedUp(t) && !other(t))
-			.slice(0, MAX_OBJECT_FETCHES)
-			.map(key),
+		lookupKeysIn(tree.children ?? [], other, githubLookups).slice(0, MAX_OBJECT_FETCHES),
 	)
 	const available = (t: LinkedTarget) =>
 		!drawn.has(key(t)) &&
@@ -774,6 +829,34 @@ export function placeLinkedCards(
 		const web = webLinkOf(links[0].properties?.href, workspaceId, enterprise)
 		return web && isBareAddress(textOf(links[0]), web.address) ? web : null
 	}
+	// The GitHub pull request or issue a paragraph or line consists of and nothing else, whatever
+	// its words say (the card has the title).
+	const githubAlone = (node: HastNode): GithubCardLink | null => {
+		if (!githubLookups) return null
+		const parts = flatten(node.children ?? []).filter((child) => child.tagName !== 'br')
+		const links = parts.filter((part) => part.tagName === 'a')
+		if (links.length !== 1) return null
+		const at = parts.indexOf(links[0])
+		if (!parts.slice(0, at).every(isBlank)) return null
+		const after = parts.slice(at + 1)
+		if (!after.every((part) => part.type === 'text')) return null
+		if (!TRAILING_PUNCTUATION.test(after.map(textOf).join(''))) return null
+		const href = links[0].properties?.href
+		const target = githubTargetOf(href)
+		return target && typeof href === 'string' ? { target, href } : null
+	}
+	// A GitHub card takes one of the three cards a message has, like an object's card. Whether the
+	// link is readable is the renderer's call; until it says yes the link shows.
+	const markGithub = (node: HastNode, link: GithubCardLink): boolean => {
+		const k = githubKey(link.target)
+		if (chipsOnly || !fetchable.has(k) || drawn.has(k) || placed.object >= MAX_OBJECT_CARDS) {
+			return false
+		}
+		node.data = { ...node.data, githubCard: link }
+		drawn.add(k)
+		placed.object += 1
+		return true
+	}
 	const markWeb = (node: HastNode, web: WebLink): boolean => {
 		if (webDrawn.has(web.address) || webCards >= MAX_WEB_CARDS) return false
 		node.data = { ...node.data, webCard: web }
@@ -809,6 +892,13 @@ export function placeLinkedCards(
 		}
 		for (const line of lines) {
 			const probe = paragraph(line)
+			const github = githubAlone(probe)
+			if (github && markGithub(probe, github)) {
+				flush()
+				pieces.push(probe)
+				found = true
+				continue
+			}
 			const web = webAlone(probe)
 			if (web && markWeb(probe, web)) {
 				flush()
@@ -831,6 +921,8 @@ export function placeLinkedCards(
 	}
 
 	const placeParagraph = (p: HastNode, inItem: boolean): HastNode[] => {
+		const github = inItem ? null : githubAlone(p)
+		if (github && markGithub(p, github)) return [p]
 		const web = inItem ? null : webAlone(p)
 		if (web && markWeb(p, web)) return [p]
 		const hit = standaloneLink(p, { allowLabel: true })
@@ -925,6 +1017,12 @@ export function placeLinkedCards(
 					...node.data,
 					[isBareAddress(textOf(node), web.address) ? 'webChip' : 'webWords']: true,
 				}
+			}
+		}
+		if (node.tagName === 'a' && githubLookups) {
+			const github = githubTargetOf(node.properties?.href)
+			if (github && fetchable.has(githubKey(github))) {
+				node.data = { ...node.data, githubLookup: true }
 			}
 		}
 		if (node.tagName === 'a') {
