@@ -199,4 +199,28 @@ describe('Dinero action log', () => {
 		})
 		expect(recordEvent.mock.calls[0][1].data.voucher_before_delete).toEqual(voucher)
 	})
+
+	it('logs the attach call with the voucher it read, under its own key', async () => {
+		const voucher = { Status: 'Draft', Timestamp: 'ts-2', FileGuid: null }
+		const answer = { jsonrpc: '2.0', id: 5, result: { content: [{ type: 'text', text: 'ok' }] } }
+		await recordDineroAction({
+			db: {} as Database,
+			upstream: new Response(JSON.stringify(answer), { status: 200 }),
+			requestId: 5,
+			tool: 'attach_file_to_purchase_draft',
+			args: { organizationId: 1, voucherGuid: 'g', fileGuid: 'f' },
+			full: false,
+			integrationId: 'i-1',
+			workspaceId: 'w-1',
+			actorId: 'a-1',
+			sessionId: undefined,
+			voucherBefore: voucher,
+		})
+		expect(isDineroLoggedTool('attach_file_to_purchase_draft')).toBe(true)
+		const data = recordEvent.mock.calls[0][1].data
+		expect(data.tool).toBe('attach_file_to_purchase_draft')
+		expect(data.access_level).toBe('draft')
+		expect(data.voucher_before_change).toEqual(voucher)
+		expect(data).not.toHaveProperty('voucher_before_delete')
+	})
 })
