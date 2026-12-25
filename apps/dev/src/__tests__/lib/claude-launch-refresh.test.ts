@@ -167,15 +167,20 @@ describe('launch refresh policy', () => {
 	])(
 		'caps the effective buffer at $effectiveH h for a $lifetimeH h token',
 		async ({ lifetimeH, effectiveH }) => {
+			// 1 h left: inside the 3 h buffer, so the first launch refreshes and
+			// teaches the slot's real lifetime.
 			const { db } = createMockDb({
-				settings: { claude_oauth: { primary: slot() } satisfies OAuthSlotStorage },
+				settings: {
+					claude_oauth: {
+						primary: slot({ expiresAt: Date.now() + HOUR }),
+					} satisfies OAuthSlotStorage,
+				},
 			})
 			const fetchMock = tokenEndpoint(lifetimeH * 3600)
 			vi.stubGlobal('fetch', fetchMock)
 			vi.useFakeTimers({ toFake: ['Date'] })
 			const start = Date.now()
 
-			// First launch: lifetime unknown, so one forced refresh teaches it.
 			await launch(db)
 			expect(fetchMock).toHaveBeenCalledTimes(1)
 
@@ -191,11 +196,32 @@ describe('launch refresh policy', () => {
 		},
 	)
 
-	it('refreshes a slot with unknown lifetime exactly once, not on every launch, and not at the 10 minute buffer', async () => {
-		// 7 h left is far outside the old 10 minute buffer, so only the forced
-		// refresh can explain a POST here.
+	it('does not refresh a token with hours left when the lifetime is unknown (after a restart)', async () => {
+		// The lifetime map is empty after every restart (resetClaudeSlotLifetimes
+		// in beforeEach). A refresh here revokes the access token every running
+		// session holds, so a deploy must not trigger one for a token with 7 h left.
 		const { db, getClaudeOAuth } = createMockDb({
 			settings: { claude_oauth: { primary: slot() } satisfies OAuthSlotStorage },
+		})
+		const fetchMock = tokenEndpoint(8 * 3600)
+		vi.stubGlobal('fetch', fetchMock)
+
+		const first = await launch(db)
+		const second = await launch(db)
+
+		expect(fetchMock).not.toHaveBeenCalled()
+		expect(first?.tokens.accessToken).toBe('access-1')
+		expect(second?.tokens.accessToken).toBe('access-1')
+		expect(getClaudeOAuth().primary?.encryptedRefreshToken).toBe('refresh-1')
+	})
+
+	it('still refreshes a slot with unknown lifetime once it is inside the launch buffer, exactly once', async () => {
+		const { db, getClaudeOAuth } = createMockDb({
+			settings: {
+				claude_oauth: {
+					primary: slot({ expiresAt: Date.now() + HOUR }),
+				} satisfies OAuthSlotStorage,
+			},
 		})
 		const fetchMock = tokenEndpoint(8 * 3600)
 		vi.stubGlobal('fetch', fetchMock)
@@ -205,15 +231,19 @@ describe('launch refresh policy', () => {
 		expect(first?.tokens.accessToken).toBe('access-2')
 		expect(getClaudeOAuth().primary?.encryptedRefreshToken).toBe('refresh-2')
 
-		// Second launch on the same slot: lifetime now known, 8 h left, no POST.
+		// Second launch: the new token has about 8 h left, so no POST.
 		const second = await launch(db)
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 		expect(second?.tokens.accessToken).toBe('access-2')
 	})
 
-	it('sends one POST for two parallel launches on a slot with unknown lifetime', async () => {
+	it('sends one POST for two parallel launches on a slot inside the launch buffer', async () => {
 		const { db } = createMockDb({
-			settings: { claude_oauth: { primary: slot() } satisfies OAuthSlotStorage },
+			settings: {
+				claude_oauth: {
+					primary: slot({ expiresAt: Date.now() + HOUR }),
+				} satisfies OAuthSlotStorage,
+			},
 		})
 		const fetchMock = tokenEndpoint(8 * 3600)
 		vi.stubGlobal('fetch', fetchMock)
@@ -227,7 +257,7 @@ describe('launch refresh policy', () => {
 
 	it('hands back a token that outlives the 2 hour session cap', async () => {
 		const { db } = createMockDb({
-			// 1 h left: inside the 3 h buffer, but the lifetime is unknown anyway.
+			// 1 h left: inside the 3 h buffer, so it is refreshed.
 			settings: {
 				claude_oauth: {
 					primary: slot({ expiresAt: Date.now() + HOUR }),
@@ -241,11 +271,11 @@ describe('launch refresh policy', () => {
 		expect(result?.tokens.expiresAt).toBeGreaterThan(Date.now() + 3 * HOUR)
 	})
 
-	it('takes the slot-failure path once, with no retry, when the forced refresh fails', async () => {
+	it('takes the slot-failure path once, with no retry, when the refresh fails', async () => {
 		const { db, eventInserts } = createMockDb({
 			settings: {
 				claude_oauth: {
-					primary: slot(),
+					primary: slot({ expiresAt: Date.now() + HOUR }),
 					backup: slot({
 						encryptedAccessToken: 'backup-access',
 						encryptedRefreshToken: 'backup-refresh',
@@ -325,7 +355,11 @@ describe('resolveLlmRoute env for the container', () => {
 
 	it('flag on: the container gets an access token and no refresh token, and the expiry is reported', async () => {
 		const { db } = createMockDb({
-			settings: { claude_oauth: { primary: slot() } satisfies OAuthSlotStorage },
+			settings: {
+				claude_oauth: {
+					primary: slot({ expiresAt: Date.now() + HOUR }),
+				} satisfies OAuthSlotStorage,
+			},
 		})
 		vi.stubGlobal('fetch', tokenEndpoint(8 * 3600))
 
@@ -339,11 +373,15 @@ describe('resolveLlmRoute env for the container', () => {
 
 	it('flag on: honours CLAUDE_LAUNCH_BUFFER_MS from the env it is given', async () => {
 		const { db } = createMockDb({
-			settings: { claude_oauth: { primary: slot() } satisfies OAuthSlotStorage },
+			settings: {
+				claude_oauth: {
+					primary: slot({ expiresAt: Date.now() + HOUR }),
+				} satisfies OAuthSlotStorage,
+			},
 		})
 		const fetchMock = tokenEndpoint(8 * 3600)
 		vi.stubGlobal('fetch', fetchMock)
-		await route(db, FLAG_ON) // learns the 8 h lifetime, token now has about 8 h left
+		await route(db, FLAG_ON) // 1 h left: refreshes, token now has about 8 h left
 
 		// 1 h buffer: 8 h left is outside it. 9 h buffer is capped at half of 8 h = 4 h, still outside.
 		await route(db, { ...FLAG_ON, [CLAUDE_LAUNCH_BUFFER_ENV]: String(HOUR) })
