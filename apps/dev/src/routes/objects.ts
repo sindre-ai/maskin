@@ -15,6 +15,7 @@ import {
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
+import { DECISION_TYPE } from '@maskin/ext-decisions/shared'
 import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import { getAllValidTypes, getEnabledModuleIds } from '@maskin/module-sdk'
 import {
@@ -78,6 +79,7 @@ import {
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
 import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytics/type-rule-events'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
+import { ensureAgentReportedSource } from '../lib/decision-record'
 import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
 import { recordEvent, recordEvents } from '../lib/events/record-event'
@@ -728,6 +730,10 @@ app.openapi(createObjectRoute, async (c) => {
 			settings: settings as Record<string, unknown>,
 			metadata: body.metadata,
 		})
+	}
+	// A decision record an agent writes is about its own call: always marked agent_reported.
+	if (body.type === DECISION_TYPE && actorType === 'agent') {
+		body.metadata = ensureAgentReportedSource(body.metadata as Record<string, unknown> | undefined)
 	}
 	const ruleViolations = checkTypeRules({
 		type: body.type,
@@ -2445,6 +2451,18 @@ app.openapi(updateObjectRoute, async (c) => {
 		}
 	}
 
+	// An agent cannot change where a decision record came from, so it cannot turn its own record
+	// into a card answer.
+	if (
+		c.get('actorType') === 'agent' &&
+		existing.type === DECISION_TYPE &&
+		body.metadata &&
+		'source' in body.metadata
+	) {
+		const { source: _kept, ...rest } = body.metadata as Record<string, unknown>
+		body.metadata = rest as typeof body.metadata
+	}
+
 	// An agent closing a job that has an approved done-when list is held for the outcome check.
 	// The check runs here, before the write, and the write refuses a close that skipped it.
 	let outcomeCheckId: string | undefined
@@ -3350,6 +3368,17 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 					'This job has an approved done-when list, so it only closes after the outcome check. Close it with a single update (update_objects) and the check runs.',
 			})
 			continue
+		}
+
+		// Same rule as the single update: an agent cannot change where a decision record came from.
+		if (
+			c.get('actorType') === 'agent' &&
+			existing.type === DECISION_TYPE &&
+			patchMetadata &&
+			'source' in patchMetadata
+		) {
+			const { source: _kept, ...rest } = patchMetadata
+			patchMetadata = rest
 		}
 
 		const updateData: Partial<typeof objects.$inferInsert> = { updatedAt: now }

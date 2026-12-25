@@ -206,7 +206,7 @@ describe('Workspaces Integration', () => {
 			expect(body.settings.display_names).toBeDefined()
 		})
 
-		it('enables the work, knowledge and crm extensions with their defaults', async () => {
+		it('enables the work, knowledge, crm and decisions extensions with their defaults', async () => {
 			const app = createApp()
 
 			const res = await app.request(
@@ -215,7 +215,7 @@ describe('Workspaces Integration', () => {
 
 			expect(res.status).toBe(201)
 			const body = await res.json()
-			expect(body.settings.enabled_modules).toEqual(['work', 'knowledge', 'crm'])
+			expect(body.settings.enabled_modules).toEqual(['work', 'knowledge', 'crm', 'decisions'])
 
 			// The row that actually landed in Postgres carries each enabled
 			// module's own defaults, so the Knowledge/People/Companies tabs have
@@ -231,7 +231,7 @@ describe('Workspaces Integration', () => {
 				field_definitions: Record<string, Array<{ name: string }>>
 				relationship_types: string[]
 			}
-			expect(settings.enabled_modules).toEqual(['work', 'knowledge', 'crm'])
+			expect(settings.enabled_modules).toEqual(['work', 'knowledge', 'crm', 'decisions'])
 			expect(settings.display_names).toMatchObject({
 				knowledge: 'Knowledge',
 				contact: 'Person',

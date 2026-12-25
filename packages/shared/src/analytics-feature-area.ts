@@ -49,6 +49,7 @@ const EXACT: Record<string, FeatureArea> = {
 	ask_banner_decide_clicked: 'for_you',
 	object_updated: 'objects',
 	object_created: 'objects',
+	decision_created: 'objects',
 	outcome_checked: 'objects',
 	type_rule_refused: 'objects',
 	object_attached_file: 'objects',

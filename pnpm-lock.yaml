@@ -93,6 +93,9 @@ importers:
       '@maskin/ext-crm':
         specifier: workspace:*
         version: link:../../extensions/crm
+      '@maskin/ext-decisions':
+        specifier: workspace:*
+        version: link:../../extensions/decisions
       '@maskin/ext-knowledge':
         specifier: workspace:*
         version: link:../../extensions/knowledge
@@ -448,6 +451,16 @@ importers:
         specifier: ^5.7.0
         version: 5.9.3
 
+  extensions/decisions:
+    dependencies:
+      '@maskin/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+    devDependencies:
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
   extensions/knowledge:
     dependencies:
       '@maskin/module-sdk':
@@ -674,6 +687,9 @@ importers:
       '@maskin/ext-crm':
         specifier: workspace:*
         version: link:../../extensions/crm
+      '@maskin/ext-decisions':
+        specifier: workspace:*
+        version: link:../../extensions/decisions
       '@maskin/ext-knowledge':
         specifier: workspace:*
         version: link:../../extensions/knowledge

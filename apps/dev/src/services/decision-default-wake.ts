@@ -34,6 +34,7 @@ import {
 import { and, eq, gt, gte, inArray, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackCardAnsweredByDefault } from '../lib/analytics/card-events'
+import { recordDecisionForDefault } from '../lib/decision-record'
 import { FLAGS, getFeatureFlagConfig } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { SessionNotAdmittedError } from './self-start-limits'
@@ -220,6 +221,11 @@ export class DecisionDefaultWake {
 				workspaceId: card.workspaceId,
 				agentId: card.actorId,
 				cardId: card.id,
+			})
+			// The default is the answer: one decision record for the card, written once like the claim.
+			await recordDecisionForDefault(this.db, {
+				workspaceId: card.workspaceId,
+				card: { id: card.id, actorId: card.actorId, decision },
 			})
 		} catch (err) {
 			if (err instanceof SessionNotAdmittedError) {
