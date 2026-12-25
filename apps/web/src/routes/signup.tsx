@@ -1,3 +1,4 @@
+import { EmailLinkSignIn } from '@/components/auth/email-link-sign-in'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -337,6 +338,8 @@ function SignupPage() {
 						{loading ? 'Creating...' : 'Create account'}
 					</Button>
 				</form>
+
+				<EmailLinkSignIn />
 
 				<p className="text-center text-xs text-muted-foreground">
 					Already have an account?{' '}

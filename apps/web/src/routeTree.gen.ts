@@ -13,6 +13,7 @@ import { Route as TvRouteImport } from './routes/tv'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as LinkSignInRouteImport } from './routes/link-sign-in'
 import { Route as InviteRouteImport } from './routes/invite'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as AuthedRouteImport } from './routes/_authed'
@@ -87,6 +88,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LinkSignInRoute = LinkSignInRouteImport.update({
+  id: '/link-sign-in',
+  path: '/link-sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InviteRoute = InviteRouteImport.update({
@@ -410,6 +416,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
+  '/link-sign-in': typeof LinkSignInRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
@@ -469,6 +476,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
+  '/link-sign-in': typeof LinkSignInRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
@@ -527,6 +535,7 @@ export interface FileRoutesById {
   '/_authed': typeof AuthedRouteWithChildren
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
+  '/link-sign-in': typeof LinkSignInRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
@@ -590,6 +599,7 @@ export interface FileRouteTypes {
     | '/'
     | '/forgot-password'
     | '/invite'
+    | '/link-sign-in'
     | '/login'
     | '/reset-password'
     | '/signup'
@@ -649,6 +659,7 @@ export interface FileRouteTypes {
   to:
     | '/forgot-password'
     | '/invite'
+    | '/link-sign-in'
     | '/login'
     | '/reset-password'
     | '/signup'
@@ -706,6 +717,7 @@ export interface FileRouteTypes {
     | '/_authed'
     | '/forgot-password'
     | '/invite'
+    | '/link-sign-in'
     | '/login'
     | '/reset-password'
     | '/signup'
@@ -768,6 +780,7 @@ export interface RootRouteChildren {
   AuthedRoute: typeof AuthedRouteWithChildren
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   InviteRoute: typeof InviteRoute
+  LinkSignInRoute: typeof LinkSignInRoute
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
@@ -807,6 +820,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/link-sign-in': {
+      id: '/link-sign-in'
+      path: '/link-sign-in'
+      fullPath: '/link-sign-in'
+      preLoaderRoute: typeof LinkSignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invite': {
@@ -1368,6 +1388,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthedRoute: AuthedRouteWithChildren,
   ForgotPasswordRoute: ForgotPasswordRoute,
   InviteRoute: InviteRoute,
+  LinkSignInRoute: LinkSignInRoute,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,

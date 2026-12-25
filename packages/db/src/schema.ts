@@ -1240,15 +1240,27 @@ export const passwordResetTokens = pgTable(
 	'password_reset_tokens',
 	{
 		id: uuid('id').defaultRandom().primaryKey(),
-		actorId: uuid('actor_id')
-			.references(() => actors.id, { onDelete: 'cascade' })
-			.notNull(),
+		// Null only for a 'link' token sent to an address that has no account yet (migration 0207).
+		actorId: uuid('actor_id').references(() => actors.id, { onDelete: 'cascade' }),
 		tokenHash: text('token_hash').notNull().unique(),
+		// What the token may be spent on: 'reset' (a new password) or 'link' (signing in). A token
+		// never works for the other purpose, so a reset link cannot sign anyone in and the other way round.
+		purpose: text('purpose').notNull().default('reset'),
+		// The address a 'link' token was sent to, lowercased. Null for 'reset'.
+		email: text('email'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		usedAt: timestamp('used_at', { withTimezone: true }),
 	},
-	(t) => [index('password_reset_tokens_actor_idx').on(t.actorId)],
+	(t) => [
+		index('password_reset_tokens_actor_idx').on(t.actorId),
+		index('password_reset_tokens_link_email_idx').on(t.email),
+		check('password_reset_tokens_purpose_enum', sql`${t.purpose} IN ('reset', 'link')`),
+		check(
+			'password_reset_tokens_target',
+			sql`(${t.purpose} = 'reset' AND ${t.actorId} IS NOT NULL) OR (${t.purpose} = 'link' AND ${t.email} IS NOT NULL)`,
+		),
+	],
 )
 export type PasswordResetToken = typeof passwordResetTokens.$inferSelect
 

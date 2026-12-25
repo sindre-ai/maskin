@@ -683,6 +683,16 @@ export const api = {
 			request<{ ok: true }>('/auth/forgot-password', { method: 'POST', body: { email } }),
 		resetPassword: (data: { token: string; password: string }) =>
 			request<{ ok: true }>('/auth/reset-password', { method: 'POST', body: data }),
+		// Which extra sign-in methods are on (signed out). Read by the "Email me a link" component only.
+		methods: () => request<{ link: boolean }>('/auth/methods'),
+		requestSignInLink: (email: string) =>
+			request<{ ok: true }>('/auth/link/request', { method: 'POST', body: { email } }),
+		// Answers needs_details for an address with no account until a name is sent.
+		verifySignInLink: (data: { token: string; name?: string; card_step?: boolean }) =>
+			request<ActorWithKey | { status: 'needs_details' }>('/auth/link/verify', {
+				method: 'POST',
+				body: data,
+			}),
 	},
 
 	// Signing a keyboard-less device (Apple TV) in: the person types the code the TV shows. These

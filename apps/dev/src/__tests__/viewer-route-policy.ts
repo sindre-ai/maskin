@@ -38,6 +38,16 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	],
 	[
 		'POST',
+		'/api/auth/link/request',
+		'signed out by nature; always answers the same 200, and 404 while the flag is off',
+	],
+	[
+		'POST',
+		'/api/auth/link/verify',
+		'signed out by nature; the emailed one-time token is the credential',
+	],
+	[
+		'POST',
 		'/api/email/stop',
 		'the stop link in an email, opened signed out and authenticated by its signed token',
 	],

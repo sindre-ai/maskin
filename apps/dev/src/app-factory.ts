@@ -471,6 +471,10 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	//   - POST /api/auth/login: pre-auth credential exchange
 	//   - POST /api/auth/forgot-password and /reset-password: signed out by nature. Both are rate
 	//     limited per IP inside the handler; the emailed one-time token is the credential.
+	//   - GET /api/auth/methods and POST /api/auth/link/request and /link/verify: the emailed sign-in
+	//     link, signed out by nature. Both link routes are rate limited per IP inside the handler,
+	//     answer 404 while the email-link-signin flag is off, and the emailed one-time token is the
+	//     credential.
 	//   - POST /api/device-auth/start and /token: a keyboard-less device (Apple TV) asking to be
 	//     signed in. Both are rate limited per IP inside the handler; the sign-in itself only
 	//     completes after a signed-in person approves the code (/preview, /approve, /deny, which
@@ -512,6 +516,13 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		if (
 			method === 'POST' &&
 			(path === '/api/auth/forgot-password' || path === '/api/auth/reset-password')
+		) {
+			return next()
+		}
+		if (path === '/api/auth/methods' && method === 'GET') return next()
+		if (
+			method === 'POST' &&
+			(path === '/api/auth/link/request' || path === '/api/auth/link/verify')
 		) {
 			return next()
 		}

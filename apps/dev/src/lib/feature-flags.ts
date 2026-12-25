@@ -28,6 +28,16 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates "Email me a link" on the sign-up and login pages (bet
+	 * [Social and passkey sign-in](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e6d0f0e1-6af1-4b3b-b51a-713ed3aa3b73)).
+	 * Sign-up scoped, not actor scoped: a signed-out visitor has no actor, so the flag is read from
+	 * FF_SIGNUP_FEATURES with isSignupFlagEnabled. Read in one place on the server
+	 * (routes/auth.ts, GET /api/auth/methods and both link routes, which answer 404 when off) and
+	 * once on the web, in the one component that draws the button. Off means neither page changes
+	 * and the link routes do not exist. Retire once the link is on for everyone.
+	 */
+	EMAIL_LINK_SIGNIN: 'email-link-signin',
+	/**
 	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
 	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
 	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and

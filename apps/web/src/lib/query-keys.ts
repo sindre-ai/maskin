@@ -1,4 +1,7 @@
 export const queryKeys = {
+	authMethods: {
+		all: () => ['auth-methods'] as const,
+	},
 	oauthGrants: {
 		all: () => ['oauthGrants'] as const,
 	},

@@ -1,3 +1,4 @@
+import { EmailLinkSignIn } from '@/components/auth/email-link-sign-in'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -106,6 +107,8 @@ function LoginPage() {
 						{loading ? 'Signing in...' : 'Sign in'}
 					</Button>
 				</form>
+
+				<EmailLinkSignIn />
 
 				<div className="space-y-1 text-center text-xs text-muted-foreground">
 					<p>
