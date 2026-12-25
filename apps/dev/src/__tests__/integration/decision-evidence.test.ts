@@ -171,6 +171,42 @@ describe('decision evidence', () => {
 			expect(metaOf(rows[0]).evidence).toBe('edited')
 			expect(metaOf(rows[0]).source).toBe('agent_reported')
 		})
+
+		it('marks the card record, and writes no second one, when the approval answered a card', async () => {
+			const d = await draft()
+			await edit(d.id, humanId)
+			const host = await insertObject(db, workspaceId, agentId, { type: 'task', status: 'todo' })
+			const card = await event(agentId, 'commented', 'task', host.id, {
+				content: 'Send it?',
+				decision: { title: 'Send it?', draft: { object_id: d.id } },
+			})
+			await event(humanId, 'approved', 'task', d.id, {
+				content_hash: 'h2',
+				kind: 'email',
+				via: 'reply',
+				reply_to_event_id: card.id,
+			})
+			const [cardRecord] = await db
+				.insert(objects)
+				.values({
+					workspaceId,
+					type: 'decision',
+					title: 'Send it?',
+					status: 'decided',
+					metadata: { source: 'card_answer', card_id: String(card.id) },
+					driver: humanId,
+					createdBy: humanId,
+				})
+				.returning()
+
+			expect(await markEditedApprovals(db, { workspaceId, since: longAgo() })).toBe(1)
+			expect(await markEditedApprovals(db, { workspaceId, since: longAgo() })).toBe(0)
+			const rows = await records()
+			expect(rows).toHaveLength(1)
+			expect(rows[0].id).toBe(cardRecord.id)
+			expect(metaOf(rows[0]).evidence).toBe('edited')
+			expect(metaOf(rows[0]).source).toBe('card_answer')
+		})
 	})
 
 	describe('ignored', () => {
