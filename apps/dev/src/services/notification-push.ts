@@ -10,7 +10,7 @@ import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { FOR_YOU_KIND, parseCommentDecision } from '@maskin/shared'
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { trackNotificationSent } from '../lib/analytics/notification-events'
-import { FLAGS, isFlagEnabled } from '../lib/feature-flags'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import {
 	DEFAULT_PUSH_PREFS,
@@ -295,7 +295,11 @@ export class NotificationPushFanout {
 			now,
 			recentPushes,
 			hasDecision: earlyDecision !== null,
-			dayCap: isFlagEnabled(targetActorId, FLAGS.PUSH_DAY_CAP),
+			// Workspace-wide: on for everyone in a workspace named in FF_WORKSPACE_FEATURES, and still
+			// on for a tester named in FF_TESTER_ACTOR_IDS.
+			dayCap: isFlagEnabledForWorkspace(n.workspaceId, FLAGS.PUSH_DAY_CAP, {
+				actorId: targetActorId,
+			}),
 		})
 
 		if (verdict.action === 'skip') {
@@ -307,6 +311,7 @@ export class NotificationPushFanout {
 				targetActorId,
 				category,
 				reason: verdict.reason,
+				capHit: verdict.capHit === true,
 				conversationId: typeof meta.conversation_id === 'string' ? meta.conversation_id : null,
 				messageId: typeof meta.message_id === 'number' ? meta.message_id : null,
 			})
