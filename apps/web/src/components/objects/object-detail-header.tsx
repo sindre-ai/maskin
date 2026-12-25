@@ -320,9 +320,13 @@ export function ObjectDetailIdentity({
 	showPills = true,
 	metaEnd,
 	workStateChip,
+	wrapMeta = false,
 }: {
 	/** The work state chip of the shared object page (after the Status pill and session chip). */
 	workStateChip?: ReactNode
+	/** The shared object page puts this line in a column that sits beside the Details panel. On, the
+	 *  pills wrap inside that column at every width instead of running under the panel. */
+	wrapMeta?: boolean
 	/** Turns the status and owner pills off on the meta line, for a host that draws them itself. */
 	showPills?: boolean
 	/** Sits after the pills on the meta line (the page puts the quiet Origin text here). It drops
@@ -360,8 +364,16 @@ export function ObjectDetailIdentity({
 			{/* One meta line under the title: star, type, status, owner, then origin. The first
 			    four stay together and wrap only on a phone; origin drops below them when the row
 			    is full. */}
-			<div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
-				<div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:shrink-0">
+			<div
+				data-object-meta={wrapMeta ? '' : undefined}
+				className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground"
+			>
+				<div
+					className={cn(
+						'flex flex-wrap items-center gap-2',
+						wrapMeta ? 'min-w-0 max-w-full' : 'sm:flex-nowrap sm:shrink-0',
+					)}
+				>
 					{/* SPEC §D5: the star leads the meta row. The -3px lines its 14px glyph up
 					    with the title's left edge. */}
 					<span className="-ml-[3px] inline-flex">

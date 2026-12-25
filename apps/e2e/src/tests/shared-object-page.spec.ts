@@ -51,6 +51,17 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 					await expect(panel).toBeVisible()
 					const box = await panel.boundingBox()
 					expect(Math.round(box?.width ?? 0)).toBe(280)
+					// The meta line (type, Status, chips, owner) wraps inside the column and never runs
+					// under the panel: every child ends left of the panel's edge.
+					const meta = await page
+						.locator('[data-object-meta]')
+						.first()
+						.evaluate((el) =>
+							[...el.querySelectorAll('*')].map((child) => child.getBoundingClientRect().right),
+						)
+					const panelLeft = box?.x ?? 0
+					for (const right of meta) expect(right).toBeLessThanOrEqual(panelLeft)
+					await expect(panel.getByText('Session')).toBeVisible()
 					await expect(inline).toBeHidden()
 				} else {
 					await expect(panel).toBeHidden()

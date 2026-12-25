@@ -672,6 +672,7 @@ export function ObjectDetailShell({
 								onStatusChange={handleUpdateStatus}
 								onDriverChange={handleUpdateDriver}
 								onTitleChange={handleUpdateTitle}
+								wrapMeta={sharedPage}
 								workStateChip={
 									sharedPage &&
 									(object.type === 'bet' ||
