@@ -22,7 +22,7 @@ function fakeDb(...results: unknown[][]): Database {
 	const queue = [...results]
 	const chain = (): unknown => {
 		const node: Record<string, unknown> = Promise.resolve(queue.shift() ?? []) as never
-		for (const m of ['from', 'where', 'limit', 'innerJoin']) node[m] = () => node
+		for (const m of ['from', 'where', 'orderBy', 'limit', 'innerJoin']) node[m] = () => node
 		return node
 	}
 	return { select: () => chain() } as unknown as Database
