@@ -97,7 +97,10 @@ export const OBJECT_WRITE_PATHS: Record<string, ObjectWritePath[]> = {
 			note: 'The shared write behind PATCH /objects/{id}. The route checks an agent before it opens the transaction; the other callers are listed in OBJECT_UPDATE_CALLERS.',
 		},
 	],
-	'lib/pilot-hold.ts :: insert': [create('Creates the anchor object for a held pilot send.')],
+	'lib/pilot-hold.ts :: insert': [
+		create('Creates the anchor object for a held pilot send.'),
+		create('Creates the one task kept per agent for held calls from a tool outside Maskin.'),
+	],
 	'lib/send-closure.ts :: update': [
 		platform(
 			'Closes a job after a person-approved send. An agent’s own close goes through the outcome check.',

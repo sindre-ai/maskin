@@ -191,6 +191,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/access/protections/turn-all-on',
 	'POST /api/access/resume',
 	'POST /api/access/stop',
+	'GET /api/mandates/holds',
+	'POST /api/mandates/holds/:id/answer',
 	'GET /api/mandates/overview',
 	'POST /api/mandates/rows',
 	'DELETE /api/mandates/rows/:id',

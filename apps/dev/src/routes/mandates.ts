@@ -1,8 +1,10 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { MANDATE_AUDIENCES, MANDATE_INITIATORS, MANDATE_TIERS } from '@maskin/shared'
+import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { answerHeldCall, listOpenHolds } from '../lib/mandates/answer-hold'
 import { buildGrantsPage } from '../lib/mandates/grants-page'
 import { buildMandatesOverview } from '../lib/mandates/overview'
 import { previewRowEdit } from '../lib/mandates/replay'
@@ -20,6 +22,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType?: string
 	}
 }
 
@@ -84,7 +87,119 @@ app.get('/grants-page', async (c) => {
 	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
-	return c.json(await buildGrantsPage(db, workspaceId, actorId))
+	const agentId = z.string().uuid().safeParse(c.req.query('agent_id'))
+	return c.json(
+		await buildGrantsPage(db, workspaceId, actorId, agentId.success ? agentId.data : undefined),
+	)
+})
+
+/**
+ * GET /api/mandates/holds
+ *
+ * The calls waiting for a person, as JSON for a host that shows the card itself (the outside host
+ * of the access page). Optional agent_id narrows it to one agent. Reads only. Any member may read.
+ */
+app.get('/holds', async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	if (!(await isWorkspaceMember(db, c.get('actorId'), workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	const agentId = z.string().uuid().safeParse(c.req.query('agent_id'))
+	return c.json({
+		holds: await listOpenHolds(db, {
+			workspaceId,
+			agentId: agentId.success ? agentId.data : null,
+		}),
+	})
+})
+
+const answerHoldRoute = createRoute({
+	method: 'post',
+	path: '/holds/{id}/answer',
+	'x-viewer-policy': 'writer',
+	tags: ['Mandates'],
+	summary: 'Answer a held call',
+	description:
+		'A person approves or rejects the exact call a card holds, from a host outside Maskin. make_automatic also makes this kind of call automatic for the agent, in the same transaction: both happen or neither. A person only, and only a human admin or owner may make a call automatic. The host sends its request id as the Idempotency-Key header, so a retry answers once.',
+	request: {
+		params: z.object({ id: z.string().regex(/^\d{1,18}$/) }),
+		body: {
+			content: {
+				'application/json': {
+					schema: z.object({
+						answer: z.enum(['approve', 'reject']),
+						make_automatic: z.boolean().optional(),
+					}),
+				},
+			},
+			required: true,
+		},
+	},
+	responses: {
+		200: {
+			description: 'Answered',
+			content: {
+				'application/json': {
+					schema: z.object({
+						answer: z.enum(['approve', 'reject']),
+						automatic: z.boolean(),
+					}),
+				},
+			},
+		},
+		400: { description: 'Bad request', content: { 'application/json': { schema: errorSchema } } },
+		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+		404: { description: 'No such card', content: { 'application/json': { schema: errorSchema } } },
+		409: {
+			description: 'Already answered',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(answerHoldRoute, async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const actorId = c.get('actorId')
+	// Only a person's own client answers a card: an agent, or a tool call made on a person's behalf
+	// through the MCP, decides nothing (the same rule as a reply on the card).
+	if (c.get('actorType') === 'agent' || c.req.header(CLIENT_SOURCE_HEADER) === 'mcp') {
+		return c.json(createApiError('FORBIDDEN', 'Only a person can answer a held call.'), 403)
+	}
+	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	const { id } = c.req.valid('param')
+	const body = c.req.valid('json')
+	try {
+		const result = await answerHeldCall(db, {
+			workspaceId,
+			approverId: actorId,
+			cardEventId: Number(id),
+			answer: body.answer,
+			makeAutomatic: body.make_automatic,
+		})
+		if (result.ok) return c.json({ answer: result.answer, automatic: result.automatic }, 200)
+		if (result.reason === 'not_found') {
+			return c.json(createApiError('NOT_FOUND', result.message), 404)
+		}
+		if (result.reason === 'already_answered') {
+			return c.json(createApiError('CONFLICT', result.message), 409)
+		}
+		return c.json(createApiError('BAD_REQUEST', result.message), 400)
+	} catch (err) {
+		if (err instanceof MandateWriteRefused) {
+			return c.json(createApiError('FORBIDDEN', err.message), 403)
+		}
+		throw err
+	}
 })
 
 /**

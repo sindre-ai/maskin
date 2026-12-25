@@ -1,3 +1,4 @@
+export { MandatCard, type MandatCardProps } from './mandat-card'
 export { MandatPage, type MandatPageProps } from './mandat-page'
 export { WhoMaySheet, type WhoMaySheetProps } from './who-may-sheet'
 export {
@@ -14,6 +15,8 @@ export {
 	type MandatFloor,
 	type MandatGrant,
 	type MandatProtection,
+	type HoldAnswer,
+	type MandatHold,
 	type MandatSnapshot,
 	type MandatStop,
 	type MandatStrings,

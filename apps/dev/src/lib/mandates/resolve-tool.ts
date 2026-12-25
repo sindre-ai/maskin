@@ -2,6 +2,7 @@ import { loadCapabilityGrants } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { isPilotHeldIntegrationTool } from '@maskin/shared'
 import type { AgentAccess } from '../integrations/agent-access'
+import type { ToolLevel } from '../integrations/tool-kinds'
 import { logger } from '../logger'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
 import { batchItemCount } from './batch-items'
@@ -27,7 +28,8 @@ import { wordDecision } from './wording'
  * each ask it once, where they used to run the rule check and the pilot hold one after another.
  *
  *   - Stop is read first, with or without a session, so a stopped agent is refused at every door.
- *   - A call with no session (a person chatting) is not held by anything else.
+ *   - A call with no session (a person chatting) is not held by anything else. A call from an
+ *     agent's own key with no session is a harness outside Maskin: it is judged like any other.
  *   - Today's decision comes next (the level, the grants and rows, the hard floors last, so a floor
  *     wins), then the new ceilings lower it, never raise it.
  *   - A call that is allowed and sits in a flow in pilot is held for a person: the flow stage is a
@@ -55,7 +57,15 @@ export interface ToolAccessInput {
 	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null
 	/** The agent's level for this tool, from its saved level and groups. */
 	access: AgentAccess
+	/** The level the tool itself needs, where the door knows it (a custom server's placed tools). */
+	toolLevel?: ToolLevel | null
 	sessionId?: string | null
+	/**
+	 * The call came from a harness outside Maskin: an agent's own key and no session. It is judged
+	 * by the same rules as a call inside a session, with the card on a task kept for the agent. A
+	 * person's own call with no session is not outside: only a stop holds it.
+	 */
+	outside?: boolean
 	door: AccessDoor
 	/** Items one call holds: a batch counts its items. Read from the arguments when a door leaves it out. */
 	items?: number
@@ -136,7 +146,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 	const { db, workspaceId, actorId, provider, sessionId } = input
 	// A call with no session (a person chatting) is held by nothing but a stop. A stop that cannot
 	// be read does not turn a person's own call into an error: it is logged, and the call goes on.
-	if (!sessionId) {
+	if (!sessionId && !input.outside) {
 		try {
 			if (await isAgentStopped(db, workspaceId, actorId)) {
 				const wording = wordDecision(
@@ -182,6 +192,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			args: input.args,
 			annotations: input.annotations,
 			access: input.access,
+			toolLevel: input.toolLevel,
 			agentId: actorId,
 			rows,
 			grants,
@@ -251,6 +262,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			workspaceId,
 			agentId: actorId,
 			sessionId,
+			outside: input.outside,
 			tool: input.tool,
 			args: input.args,
 		})

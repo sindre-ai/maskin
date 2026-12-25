@@ -54,6 +54,12 @@ export interface PilotHoldInput {
 	agentId: string
 	/** From X-Maskin-Session-Id. A call with none (a person chatting with the agent) is not held. */
 	sessionId?: string | null
+	/**
+	 * The call came from a harness outside Maskin: an agent's own key with no session. There is no
+	 * session to link a card to, so the card goes on one task kept for that agent, and the agent is
+	 * not woken: the harness repeats the call itself once a person has answered.
+	 */
+	outside?: boolean
 	/** The tool as the agent calls it. */
 	tool: string
 	args: unknown
@@ -83,7 +89,10 @@ export function callHash(tool: string, args: unknown): string {
 const leadOf = (step: HoldStep): string =>
 	step === 'rule' ? 'A rule in this workspace asks a person first' : PILOT_REFUSAL
 
-export function waitingMessage(step: HoldStep = 'pilot'): string {
+export function waitingMessage(step: HoldStep = 'pilot', outside = false): string {
+	if (outside) {
+		return `${leadOf(step)}. A card is waiting for a person to approve this exact call. Nothing was done. You are not woken: once a person has answered, repeat the same call and it goes through once.`
+	}
 	return `${leadOf(step)}. A card is waiting for a person to approve this exact call. Nothing was done. End your turn: you are woken after they answer, then repeat the same call and it goes through once.`
 }
 
@@ -400,11 +409,70 @@ async function anchorForSession(
 	})
 }
 
+/** The title of the one task a card for a call from an outside harness is posted on. */
+export const OUTSIDE_ANCHOR_TITLE = 'Approve calls from outside tools'
+export const OUTSIDE_ANCHOR_KEY = 'outside_calls'
+
+/**
+ * The task a card is posted on when the call came from a harness outside Maskin and so has no
+ * session to link to. One per agent: the first call makes it, later calls find it, so a busy
+ * harness does not pile up tasks. The agent drives it, as with a chat anchor.
+ */
+async function anchorForOutsideAgent(
+	db: Database,
+	input: { workspaceId: string; agentId: string },
+): Promise<string> {
+	return db.transaction(async (tx) => {
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtext(${`outside-anchor:${input.agentId}`}))`,
+		)
+		const [found] = await tx
+			.select({ id: objects.id })
+			.from(objects)
+			.where(
+				and(
+					eq(objects.workspaceId, input.workspaceId),
+					eq(objects.type, 'task'),
+					eq(objects.driver, input.agentId),
+					sql`${objects.metadata}->>'anchor' = ${OUTSIDE_ANCHOR_KEY}`,
+				),
+			)
+			.limit(1)
+		if (found) return found.id
+		const [task] = await tx
+			.insert(objects)
+			.values({
+				workspaceId: input.workspaceId,
+				type: 'task',
+				title: OUTSIDE_ANCHOR_TITLE,
+				content:
+					'This agent runs in a tool outside Maskin. A rule in this workspace asks a person before some of its calls. The cards for them are in the comments. Once a person answers, the tool repeats the call or stops.',
+				status: 'backlog',
+				driver: input.agentId,
+				createdBy: input.agentId,
+				metadata: { source: 'other', anchor: OUTSIDE_ANCHOR_KEY },
+			})
+			.returning({ id: objects.id })
+		if (!task) throw new Error('outside anchor task insert returned no row')
+		await recordEventReturning(tx, {
+			workspaceId: input.workspaceId,
+			actorId: input.agentId,
+			action: 'created',
+			entityType: 'task',
+			entityId: task.id,
+			data: { type: 'task', status: 'backlog', source: 'approval_anchor' },
+		})
+		return task.id
+	})
+}
+
 /**
  * A call a mandate rule asks about, outside a flow in pilot. The card goes on the item the session
  * started from, with the call's arguments on it. A session that started from no item (a person
- * chatting) gets a small task made for it, so the card still has somewhere to go. A call with no
- * session at all has nothing to link, so it is refused with the reason and nothing is done.
+ * chatting) gets a small task made for it, so the card still has somewhere to go. A call from a
+ * harness outside Maskin (outside) has no session either: its card goes on the one task kept for
+ * the agent. Any other call with no session has nothing to link, so it is refused with the reason
+ * and nothing is done.
  */
 export async function holdOutsideFlow(
 	db: Database,
@@ -414,9 +482,11 @@ export async function holdOutsideFlow(
 		held: true as const,
 		message: `${leadOf('rule')}, but there is no session to post a card for. Nothing was done. Ask the person to approve the exact call, then repeat it.`,
 	}
-	if (!input.sessionId) return noCard
+	if (!input.sessionId && !input.outside) return noCard
 	try {
-		const anchor = await anchorForSession(db, { ...input, sessionId: input.sessionId })
+		const anchor = input.sessionId
+			? await anchorForSession(db, { ...input, sessionId: input.sessionId })
+			: await anchorForOutsideAgent(db, input)
 		if (!anchor) return noCard
 		return holdOnObject(db, input, { id: anchor, step: 'rule' })
 	} catch (err) {
@@ -470,7 +540,7 @@ async function holdOnObject(
 			})
 			return {
 				held: true as const,
-				message: state === 'rejected' ? rejectedMessage(step) : waitingMessage(step),
+				message: state === 'rejected' ? rejectedMessage(step) : waitingMessage(step, input.outside),
 			}
 		}
 

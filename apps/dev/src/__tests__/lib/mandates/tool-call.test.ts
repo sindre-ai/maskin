@@ -46,6 +46,20 @@ describe('levelOfTool', () => {
 		).toBe('ask')
 	})
 
+	it('does not ask a Draft agent for a tool a custom server placed at Draft, and still asks for the rest', () => {
+		const placed = { ...base, toolName: 'create_voucher_draft', access: 'draft' } as const
+		expect(decideToolCallByRules(placed).outcome).toBe('ask')
+		expect(decideToolCallByRules({ ...placed, toolLevel: 'draft' }).outcome).toBe('allow')
+		expect(decideToolCallByRules({ ...placed, toolLevel: 'full' }).outcome).toBe('ask')
+		expect(
+			decideToolCallByRules({
+				...placed,
+				toolLevel: 'draft',
+				rows: [row({ kind: toolRowKind('acme'), tier: 'ask' })],
+			}).outcome,
+		).toBe('ask')
+	})
+
 	it('ships with no group map, so no provider has an unplaced tool yet', () => {
 		expect(TOOL_GROUP_LEVELS).toEqual({})
 	})
