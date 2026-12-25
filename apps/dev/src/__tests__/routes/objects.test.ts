@@ -2403,7 +2403,7 @@ describe('type rules on write', () => {
 				metadata: { success_event: 'more people sign up' },
 			})
 			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
-			mockResults.selectQueue = [[bet], [buildWorkspaceMember()], [bet]]
+			mockResults.selectQueue = [[bet], [buildWorkspaceMember()], [buildRulesWorkspace()], [bet]]
 			mockResults.update = [{ ...bet, status: 'live' }]
 			mockResults.insert = [{}]
 
