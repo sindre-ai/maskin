@@ -806,18 +806,80 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
 	})
 
-	it('(hand-built) plan change: takes the period from the plan line, not from the proration lines', async () => {
+	it('(hand-built) plan change with a plan line: leaves the stored period alone, the subscription update owns it', async () => {
+		// Before the gate, this plan line moved the start to the change instant.
 		const midCycle = { start: 1_797_000_000, end: PERIOD_NOV.end }
 		const { billing } = await deliver(
 			'invoice.paid',
-			stored(PERIOD_OCT),
+			stored(PERIOD_NOV),
 			invoice2019('subscription_update', { start: 1_797_000_000, end: 1_797_000_000 }, [
 				line2019('price_starter_seat', midCycle, true),
 				line2019('price_pro_seat', midCycle, true),
-				planLine(PERIOD_NOV),
+				line2019('price_pro_seat', midCycle),
 			]),
 		)
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	// 15 Dec: Mesh Firm changed plan mid-cycle (sub_1Uiwn9K6EV92oY0mHGDwET9c, in_1UmuQbK6EV92oY0mXZFyg7vI,
+	// evt_1UmuQcK6EV92oY0mSZivYMGE paid, evt_1UmuQcK6EV92oY0mkJyMVK3n subscription updated). The Stripe
+	// event log was not readable from this session, so both bodies are HAND-BUILT from the audit row and
+	// the facts on the task: the one plan line has proration false and runs from the change instant to
+	// the end of the running cycle, and the stored period is the one that began on 4 Dec.
+	const PERIOD_DEC = { start: 1_796_391_891, end: 1_798_714_341 } // 4 Dec 13:44:51 to 31 Dec 10:52:21
+	const DEC_15_CHANGE = { start: 1_797_336_117, end: 1_798_714_341 } // 15 Dec 12:01:57 to 31 Dec 10:52:21
+	const planChangeInvoice = () => ({
+		...invoice2019(
+			'subscription_update',
+			{ start: DEC_15_CHANGE.start, end: DEC_15_CHANGE.start },
+			[planLine(DEC_15_CHANGE)],
+		),
+		id: 'in_1UmuQbK6EV92oY0mXZFyg7vI',
+	})
+
+	it('(hand-built) 15 Dec plan-change invoice: the stored period stays 4 Dec to 31 Dec and the audit shows no move', async () => {
+		const { billing, audit } = await deliver(
+			'invoice.paid',
+			stored(PERIOD_DEC),
+			planChangeInvoice(),
+		)
+		expect(billing).toMatchObject({
+			status: 'active',
+			period_start: 1_796_391_891,
+			period_end: 1_798_714_341,
+		})
+		expect(audit).toMatchObject({
+			period_start_before: 1_796_391_891,
+			period_start_after: 1_796_391_891,
+			period_end_before: 1_798_714_341,
+			period_end_after: 1_798_714_341,
+		})
+	})
+
+	it('(hand-built) 15 Dec plan-change invoice with no stored period: stores none, it never invents one', async () => {
+		const { billing } = await deliver('invoice.paid', {}, planChangeInvoice())
+		expect(billing.period_start).toBeUndefined()
+		expect(billing.period_end).toBeUndefined()
+	})
+
+	it('(hand-built) 15 Dec subscription update: keeps the period of the running cycle', async () => {
+		const { billing } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_DEC),
+			subscription2019(PERIOD_DEC),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_391_891, period_end: 1_798_714_341 })
+	})
+
+	it('(hand-built) manual and threshold invoices: leave the stored period alone, like a plan change', async () => {
+		for (const reason of ['manual', 'subscription_threshold', 'upcoming']) {
+			const { billing } = await deliver(
+				'invoice.paid',
+				stored(PERIOD_OCT),
+				invoice2019(reason, PERIOD_OCT, [planLine(PERIOD_NOV)]),
+			)
+			expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
+		}
 	})
 
 	it('(hand-built) plan change with proration lines only: leaves the stored period unchanged', async () => {

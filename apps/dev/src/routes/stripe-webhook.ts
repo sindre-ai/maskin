@@ -690,7 +690,14 @@ async function applyEvent(
 				// usage meter counted two periods of spend and read 100%. The period of the
 				// plan comes from the invoice's plan line, and only moves the stored one
 				// forward, so an event that arrives late or twice changes nothing.
-				const linePeriod = planLinePeriod(invoice, next.stripe_subscription_id, stripeEnv)
+				// Only a renewal or a first invoice starts a period. A plan change
+				// (subscription_update) is billed from the change instant to the end of the
+				// cycle that is already running, so its plan line would move the start to
+				// the change and the usage meter would count from there. That period belongs
+				// to customer.subscription.updated, so any other reason leaves it alone.
+				const linePeriod = PERIOD_STARTING_INVOICE_REASONS.has(invoice.billing_reason ?? '')
+					? planLinePeriod(invoice, next.stripe_subscription_id, stripeEnv)
+					: null
 				planMutated = true
 				next = {
 					...next,
@@ -768,6 +775,12 @@ async function applyEvent(
 }
 
 const DAY_SECONDS = 24 * 60 * 60
+
+/** The invoice reasons whose plan line is a new billing period: a renewal and a first invoice. */
+const PERIOD_STARTING_INVOICE_REASONS: ReadonlySet<string> = new Set([
+	'subscription_cycle',
+	'subscription_create',
+])
 
 /** A billing period we can store: whole numbers, and the end after the start. */
 interface BillingPeriod {
