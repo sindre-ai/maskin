@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
-import { conversations, messages, sessionLogs, sessions } from '@maskin/db/schema'
+import {
+	actors,
+	conversationParticipants,
+	conversations,
+	messages,
+	sessionLogs,
+	sessions,
+} from '@maskin/db/schema'
 import {
 	MESSAGE_MAX_LENGTH,
 	classifyTurnLine,
@@ -9,7 +16,7 @@ import {
 	splitLines,
 } from '@maskin/shared'
 import * as Sentry from '@sentry/node'
-import { and, asc, desc, eq, gt, gte, isNull, like, lte, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, gte, isNull, like, lte, or, sql } from 'drizzle-orm'
 import {
 	trackTurnCheckCapHit,
 	trackTurnCheckReadFailed,
@@ -24,6 +31,7 @@ import {
 	isCreditBalanceLowText,
 } from '../lib/credit-classifier'
 import { parseEndStateCheck } from '../lib/end-state-check'
+import { splitGroupReply } from '../lib/group-reply-split'
 import { LLM_ROUTE_API_KEY, LLM_ROUTE_MASKIN_PLAN } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { detectPseudoToolCalls } from '../lib/pseudo-tool-call'
@@ -1633,12 +1641,26 @@ export class InteractiveTurnFinalizer {
 			turnMessageId,
 		})
 
+		// A long reply in a group chat: the first paragraph stays in the chat, the rest goes in a
+		// thread under it. Only a normal reply, and only top-level (a thread session or a reply to
+		// a thread message already answers in a thread).
+		const isNormalReply =
+			!result.isError &&
+			!('error_kind' in extraMetadata) &&
+			!('pseudo_tool_calls' in extraMetadata) &&
+			!('empty_completion' in extraMetadata) &&
+			!('retry' in extraMetadata)
+		const groupSplit =
+			threadRootId === null && isNormalReply
+				? await this.planGroupReplySplit(conversationId, content)
+				: null
+
 		const created = await insertConversationMessage(this.db, {
 			conversationId,
 			workspaceId: gate.workspaceId,
 			actorId: gate.actorId,
 			threadRootId,
-			content,
+			content: groupSplit ? groupSplit.head : content,
 			metadata: {
 				source: 'final_output',
 				...messageMetadata,
@@ -1655,6 +1677,13 @@ export class InteractiveTurnFinalizer {
 		})
 
 		this.rememberKey(dedupeKey)
+
+		if (created && groupSplit) {
+			await this.postReplyThreadRest(sessionId, gate, conversationId, created.id, groupSplit.rest, {
+				dedupe_key: `${dedupeKey}-thread`,
+				message_id: turnMessageId,
+			})
+		}
 
 		// Anchor the handed-off strip: every sub-agent spawned inside this turn
 		// carries source_session_id = primarySessionId but was inserted with
@@ -1702,6 +1731,70 @@ export class InteractiveTurnFinalizer {
 		const failed =
 			result.isError || 'error_kind' in extraMetadata || 'pseudo_tool_calls' in extraMetadata
 		this.turnFinished(sessionId, failed ? 'failed' : 'done')
+	}
+
+	/**
+	 * The split for a long reply, or null to post it as one message: only in a chat with two
+	 * or more agents in it. A lookup failure posts the reply whole rather than losing it.
+	 */
+	private async planGroupReplySplit(
+		conversationId: string,
+		content: string,
+	): Promise<{ head: string; rest: string } | null> {
+		const split = splitGroupReply(content)
+		if (!split) return null
+		try {
+			const [row] = await this.db
+				.select({ value: count() })
+				.from(conversationParticipants)
+				.innerJoin(actors, eq(actors.id, conversationParticipants.actorId))
+				.where(
+					and(
+						eq(conversationParticipants.conversationId, conversationId),
+						isNull(conversationParticipants.leftAt),
+						eq(actors.type, 'agent'),
+					),
+				)
+			return (row?.value ?? 0) >= 2 ? split : null
+		} catch (err) {
+			logger.warn(`Could not count agents in conversation ${conversationId}: ${describeError(err)}`)
+			return null
+		}
+	}
+
+	/**
+	 * The detail of a long group chat reply, as a thread reply under its short head. Its dedupe
+	 * key is the head's plus a suffix, and a thread reply pushes only to the thread's people, so
+	 * it is not a new chat message. It is not tracked as a reply of its own. A failure here keeps the head: the
+	 * reader loses the detail but not the answer, so it is logged, not thrown.
+	 */
+	private async postReplyThreadRest(
+		sessionId: string,
+		gate: SessionGate,
+		conversationId: string,
+		headMessageId: number,
+		rest: string,
+		finalOutput: { dedupe_key: string; message_id: number | null },
+	): Promise<void> {
+		try {
+			const truncated = rest.length > MESSAGE_MAX_LENGTH
+			await insertConversationMessage(this.db, {
+				conversationId,
+				workspaceId: gate.workspaceId,
+				actorId: gate.actorId,
+				threadRootId: headMessageId,
+				content: truncated ? rest.slice(0, MESSAGE_MAX_LENGTH) : rest,
+				metadata: {
+					source: 'final_output',
+					final_output: { ...finalOutput, ...(truncated ? { truncated: true } : {}) },
+				},
+				sessionId,
+			})
+		} catch (err) {
+			logger.error(
+				`Interactive session ${sessionId} posted a group reply head but not its thread: ${describeError(err)}`,
+			)
+		}
 	}
 
 	/**
