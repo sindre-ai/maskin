@@ -3370,6 +3370,17 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			continue
 		}
 
+		// Same rule as the single update: an agent cannot change where a decision record came from.
+		if (
+			c.get('actorType') === 'agent' &&
+			existing.type === DECISION_TYPE &&
+			patchMetadata &&
+			'source' in patchMetadata
+		) {
+			const { source: _kept, ...rest } = patchMetadata
+			patchMetadata = rest
+		}
+
 		const updateData: Partial<typeof objects.$inferInsert> = { updatedAt: now }
 		if (patch.title !== undefined) updateData.title = patch.title
 		if (patch.content !== undefined) updateData.content = patch.content
