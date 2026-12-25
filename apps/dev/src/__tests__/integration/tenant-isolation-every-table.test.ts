@@ -34,6 +34,9 @@ const OVERRIDES: Record<string, Record<string, string>> = {
 // Tables a trigger keeps append-only: updating or deleting their rows is an error for anyone, so
 // only reads and cross-workspace attempts (which touch zero rows) are checked.
 const APPEND_ONLY = new Set(['credential_chain_snapshots', 'readings'])
+// Tables whose policy reaches the workspace through workspace_members (actors) or through actors
+// (api_keys, migration 0208). Their rows are not tied to a workspace by a column.
+const MEMBER_KEYED = ['actors', 'api_keys', 'slack_user_links', 'support_relay_pairs']
 
 type Column = { name: string; type: string; typtype: string; category: string; required: boolean }
 type Target = {
@@ -202,19 +205,22 @@ async function loadTargets(): Promise<Target[]> {
 		WHERE n.nspname = 'public' AND p.polname = 'workspace_isolation'
 		ORDER BY c.relname
 	`
-	return rows.map((r) => {
-		const parent = r.qual.match(
-			/FROM\s+(?:public\.)?(\w+)\s+p\s+WHERE\s+\(?p\.id\s*=\s*(\w+)\.(\w+)\)?/,
-		)
-		if (parent) {
-			return {
-				table: r.table,
-				scopeColumn: parent[3],
-				parent: { table: parent[1], linkColumn: parent[3] },
+	// actors and api_keys are keyed through workspace_members, not a column: the next describe covers them.
+	return rows
+		.filter((r) => !MEMBER_KEYED.includes(r.table))
+		.map((r) => {
+			const parent = r.qual.match(
+				/FROM\s+(?:public\.)?(\w+)\s+p\s+WHERE\s+\(?p\.id\s*=\s*(\w+)\.(\w+)\)?/,
+			)
+			if (parent) {
+				return {
+					table: r.table,
+					scopeColumn: parent[3],
+					parent: { table: parent[1], linkColumn: parent[3] },
+				}
 			}
-		}
-		return { table: r.table, scopeColumn: r.table === 'workspaces' ? 'id' : 'workspace_id' }
-	})
+			return { table: r.table, scopeColumn: r.table === 'workspaces' ? 'id' : 'workspace_id' }
+		})
 }
 
 beforeAll(async () => {
@@ -318,4 +324,150 @@ describe('every table that holds workspace data, on the runtime login', () => {
 		}
 		expect(failures).toEqual([])
 	}, 300_000)
+})
+
+describe('actors and api_keys, on the runtime login (migration 0208)', () => {
+	type Seeded = { actorId: string; keyId: string }
+
+	async function seedAgent(workspaceId: string, name: string): Promise<Seeded> {
+		const [actor] = await sql<{ id: string }[]>`
+			INSERT INTO actors (type, name, system_prompt, tools)
+			VALUES ('agent', ${name}, ${`secret prompt of ${name}`}, '{}'::jsonb) RETURNING id`
+		await sql`INSERT INTO workspace_members (workspace_id, actor_id, role) VALUES (${workspaceId}, ${actor.id}, 'member')`
+		const [key] = await sql<{ id: string }[]>`
+			INSERT INTO api_keys (actor_id, key_hash, last4, kind)
+			VALUES (${actor.id}, ${`hash-${actor.id}`}, 'abcd', 'primary') RETURNING id`
+		return { actorId: actor.id, keyId: key.id }
+	}
+
+	it('shows workspace A its own agents and keys, and never B s, for read, update and delete', async () => {
+		const a = await seedAgent(wsA, 'agent-a')
+		const b = await seedAgent(wsB, 'agent-b')
+
+		const result = await asRuntime(wsA, async (tx) => {
+			const readOwn = await tx`SELECT 1 FROM actors WHERE id = ${a.actorId}`
+			const readOther = await tx`SELECT system_prompt FROM actors WHERE id = ${b.actorId}`
+			const updateOwn = await tx`UPDATE actors SET description = 'x' WHERE id = ${a.actorId}`
+			const updateOther =
+				await tx`UPDATE actors SET system_prompt = 'changed' WHERE id = ${b.actorId}`
+			const deleteOther = await tx`DELETE FROM actors WHERE id = ${b.actorId}`
+			const keyOwn = await tx`SELECT 1 FROM api_keys WHERE id = ${a.keyId}`
+			const keyOther = await tx`SELECT 1 FROM api_keys WHERE id = ${b.keyId}`
+			const keyUpdateOther = await tx`UPDATE api_keys SET last4 = 'zzzz' WHERE id = ${b.keyId}`
+			const keyDeleteOther = await tx`DELETE FROM api_keys WHERE id = ${b.keyId}`
+			return {
+				readOwn: readOwn.length,
+				readOther: readOther.length,
+				updateOwn: updateOwn.count,
+				updateOther: updateOther.count,
+				deleteOther: deleteOther.count,
+				keyOwn: keyOwn.length,
+				keyOther: keyOther.length,
+				keyUpdateOther: keyUpdateOther.count,
+				keyDeleteOther: keyDeleteOther.count,
+			}
+		})
+		expect(result).toEqual({
+			readOwn: 1,
+			readOther: 0,
+			updateOwn: 1,
+			updateOther: 0,
+			deleteOther: 0,
+			keyOwn: 1,
+			keyOther: 0,
+			keyUpdateOther: 0,
+			keyDeleteOther: 0,
+		})
+		// B's agent and key are untouched.
+		const [still] =
+			await sql`SELECT system_prompt, (SELECT last4 FROM api_keys WHERE id = ${b.keyId}) AS last4 FROM actors WHERE id = ${b.actorId}`
+		expect(still).toEqual({ system_prompt: 'secret prompt of agent-b', last4: 'abcd' })
+	})
+
+	it('refuses a key for B s agent written as A, and shows nothing with no workspace set', async () => {
+		const a = await seedAgent(wsA, 'agent-a2')
+		const b = await seedAgent(wsB, 'agent-b2')
+		await expect(
+			asRuntime(
+				wsA,
+				(tx) =>
+					tx`INSERT INTO api_keys (actor_id, key_hash, last4, kind) VALUES (${b.actorId}, 'forged', 'zzzz', 'primary')`,
+			),
+		).rejects.toThrow(/row-level security/i)
+		const none = await asRuntime(null, (tx) => tx`SELECT 1 FROM actors WHERE id = ${a.actorId}`)
+		expect(none.length).toBe(0)
+		const noneKeys = await asRuntime(null, (tx) => tx`SELECT 1 FROM api_keys WHERE id = ${a.keyId}`)
+		expect(noneKeys.length).toBe(0)
+	})
+
+	it('lets a request create an agent, its key and its membership in one transaction, and see it', async () => {
+		const created = await asRuntime(wsA, async (tx) => {
+			const [actor] = await tx`
+				INSERT INTO actors (type, name) VALUES ('agent', 'new-agent') RETURNING id`
+			await tx`INSERT INTO api_keys (actor_id, key_hash, last4, kind) VALUES (${actor.id}, ${`hash-${actor.id}`}, 'abcd', 'primary')`
+			await tx`INSERT INTO workspace_members (workspace_id, actor_id, role) VALUES (${wsA}, ${actor.id}, 'member')`
+			const seen = await tx`SELECT 1 FROM actors WHERE id = ${actor.id}`
+			return { id: actor.id as string, seen: seen.length }
+		})
+		expect(created.seen).toBe(1)
+		// After commit it is visible to A by membership, and to B not at all.
+		const asA = await asRuntime(wsA, (tx) => tx`SELECT 1 FROM actors WHERE id = ${created.id}`)
+		const asB = await asRuntime(wsB, (tx) => tx`SELECT 1 FROM actors WHERE id = ${created.id}`)
+		expect([asA.length, asB.length]).toEqual([1, 0])
+	})
+
+	it('does not show an actor created earlier to a workspace it is not a member of', async () => {
+		const [orphan] = await sql<
+			{ id: string }[]
+		>`INSERT INTO actors (type, name) VALUES ('human', 'no-member') RETURNING id`
+		const seen = await asRuntime(wsA, (tx) => tx`SELECT 1 FROM actors WHERE id = ${orphan.id}`)
+		expect(seen.length).toBe(0)
+	})
+
+	it('shows each workspace only the Slack links of its own actors and the relay pairs it is part of', async () => {
+		const a = await seedAgent(wsA, 'slack-a')
+		const b = await seedAgent(wsB, 'slack-b')
+		const wsC = (await insertWorkspace(db, getTestActorId())).id
+		await sql`INSERT INTO slack_user_links (slack_team_id, slack_user_id, actor_id, default_workspace_id)
+			VALUES ('T1', 'U-a', ${a.actorId}, ${wsA}), ('T1', 'U-b', ${b.actorId}, ${wsB})`
+		// A pair between B and C, and one between A and C. Foreign keys are off for seeding only.
+		const pair = (customer: string, internal: string) =>
+			sql.begin(async (tx) => {
+				await tx.unsafe('SET LOCAL session_replication_role = replica')
+				await tx.unsafe(
+					await insertSql('support_relay_pairs', {
+						customer_workspace_id: `'${customer}'`,
+						internal_workspace_id: `'${internal}'`,
+					}),
+				)
+			})
+		await pair(wsB, wsC)
+		await pair(wsA, wsC)
+
+		const seen = await asRuntime(wsA, async (tx) => ({
+			slackOwn: (await tx`SELECT 1 FROM slack_user_links WHERE actor_id = ${a.actorId}`).length,
+			slackOther: (await tx`SELECT 1 FROM slack_user_links WHERE actor_id = ${b.actorId}`).length,
+			slackUpdateOther: (
+				await tx`UPDATE slack_user_links SET updated_at = now() WHERE actor_id = ${b.actorId}`
+			).count,
+			pairOwn: (await tx`SELECT 1 FROM support_relay_pairs WHERE customer_workspace_id = ${wsA}`)
+				.length,
+			pairOther: (await tx`SELECT 1 FROM support_relay_pairs WHERE customer_workspace_id = ${wsB}`)
+				.length,
+			pairDeleteOther: (
+				await tx`DELETE FROM support_relay_pairs WHERE customer_workspace_id = ${wsB}`
+			).count,
+		}))
+		expect(seen).toEqual({
+			slackOwn: 1,
+			slackOther: 0,
+			slackUpdateOther: 0,
+			pairOwn: 1,
+			pairOther: 0,
+			pairDeleteOther: 0,
+		})
+		// The internal side sees the pair too: C is part of both.
+		const internal = await asRuntime(wsC, (tx) => tx`SELECT 1 FROM support_relay_pairs`)
+		expect(internal.length).toBe(2)
+	})
 })
