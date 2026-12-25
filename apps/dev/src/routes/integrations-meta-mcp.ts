@@ -1,5 +1,6 @@
 import type { Database } from '@maskin/db'
 import { INTEGRATION_STATUS_ACTIVE, integrations } from '@maskin/db/schema'
+import type { StorageProvider } from '@maskin/storage'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { and, desc, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -24,6 +25,7 @@ type Env = {
 		db: Database
 		actorId: string
 		maskinSessionId?: string
+		storageProvider: StorageProvider
 	}
 }
 
@@ -76,7 +78,14 @@ app.post('/', async (c) => {
 		sessionId: c.req.header('x-maskin-session-id') || undefined,
 	})
 	const mcpServer = createMetaMcpServer(
-		{ db, workspaceId, actorId, sessionId: c.get('maskinSessionId'), integrationId },
+		{
+			db,
+			workspaceId,
+			actorId,
+			sessionId: c.get('maskinSessionId'),
+			integrationId,
+			storage: c.get('storageProvider'),
+		},
 		gate,
 	)
 
