@@ -162,6 +162,38 @@ describe('records written with each action', () => {
 		expect(await records()).toHaveLength(0)
 	})
 
+	it('a session id from another workspace or another agent is not trusted', async () => {
+		// The session id is a request header the caller sets, so it only counts when the session is
+		// this agent's own, in this workspace.
+		const otherWorkspace = (await insertWorkspace(db, humanId)).id
+		const otherAgent = await insertActor(db, { type: 'agent', name: 'Other agent' })
+		const foreign = await insertSession(db, otherWorkspace, agentId, humanId)
+		const othersOwn = await insertSession(db, workspaceId, otherAgent.id, humanId)
+		for (const sessionId of [foreign.id, othersOwn.id]) {
+			const conversation = await insertConversation(db, workspaceId, humanId)
+			const [message] = await db
+				.insert(messages)
+				.values({ conversationId: conversation.id, actorId: humanId, content: 'Go.' })
+				.returning()
+			await db
+				.update(sessions)
+				.set({ conversationId: conversation.id })
+				.where(eq(sessions.id, sessionId))
+			await db.insert(relationships).values({
+				sourceType: 'conversation',
+				sourceId: conversation.id,
+				targetType: 'session',
+				targetId: sessionId,
+				type: 'spawned',
+				createdBy: humanId,
+				metadata: { messageId: message?.id },
+			})
+			const b = await bet()
+			await move(b.id, 'active', { actorId: agentId, actorType: 'agent', sessionId })
+		}
+		expect(await records()).toHaveLength(0)
+	})
+
 	it('a person moving a bet themselves gives a record with no allowed-by', async () => {
 		const b = await bet()
 		await move(b.id, 'active', { actorId: humanId, actorType: 'human' })

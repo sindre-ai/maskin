@@ -56,7 +56,8 @@ export interface StartedBy {
 
 /**
  * The person whose message started this session, or null. Read from the records of the session
- * and never from anything the agent says:
+ * and never from anything the agent says. The session id arrives in a request header the caller
+ * sets, so it only counts when the session is this agent's own, in this workspace:
  *   - a chat message: the conversation's spawned edge points at it (metadata.messageId);
  *   - a comment that mentioned the agent: sessions.config.source_comment_event_id.
  * A session another agent started, a schedule, or an event trigger has no such message: null.
@@ -64,11 +65,14 @@ export interface StartedBy {
 export async function findStartedByPerson(
 	db: Writer,
 	sessionId: string | null | undefined,
+	caller: { workspaceId: string; actorId: string },
 ): Promise<StartedBy | null> {
 	if (!sessionId) return null
 	const [session] = await db
 		.select({
 			id: sessions.id,
+			workspaceId: sessions.workspaceId,
+			actorId: sessions.actorId,
 			config: sessions.config,
 			conversationId: sessions.conversationId,
 			spawnedBySessionId: sessions.spawnedBySessionId,
@@ -77,6 +81,7 @@ export async function findStartedByPerson(
 		.where(eq(sessions.id, sessionId))
 		.limit(1)
 	if (!session || session.spawnedBySessionId) return null
+	if (session.workspaceId !== caller.workspaceId || session.actorId !== caller.actorId) return null
 
 	if (session.conversationId) {
 		const [edge] = await db
@@ -219,7 +224,12 @@ export async function recordActionDecision(db: Writer, facts: ActionFacts): Prom
 			)
 			const actorType = await actorTypeOf(tx, facts)
 			const startedBy =
-				actorType === 'agent' ? await findStartedByPerson(tx, facts.sessionId) : null
+				actorType === 'agent'
+					? await findStartedByPerson(tx, facts.sessionId, {
+							workspaceId: facts.workspaceId,
+							actorId: facts.actorId,
+						})
+					: null
 			const plan = planRecord({ facts, actorType, startedBy })
 			if (!plan) return null
 			const [existing] = await tx
