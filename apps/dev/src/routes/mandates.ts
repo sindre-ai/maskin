@@ -1,12 +1,19 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { MANDATE_AUDIENCES, MANDATE_INITIATORS, MANDATE_TIERS } from '@maskin/shared'
+import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { buildGrantsPage } from '../lib/mandates/grants-page'
 import { OldTablesReadOnly } from '../lib/mandates/moved-marker'
 import { buildMandatesOverview } from '../lib/mandates/overview'
 import { previewRowEdit } from '../lib/mandates/replay'
-import { MandateWriteRefused, removeMandateRow, setMandateRow } from '../lib/mandates/rows'
+import {
+	MandateWriteRefused,
+	loadMandateRows,
+	removeMandateRow,
+	setMandateRow,
+} from '../lib/mandates/rows'
+import { buildWhoMay } from '../lib/mandates/who-may'
 import { errorSchema } from '../lib/openapi-schemas'
 import { isWorkspaceHumanAdminOrOwner, isWorkspaceMember } from '../lib/workspace-auth'
 
@@ -81,6 +88,33 @@ app.get('/grants-page', async (c) => {
 	return c.json(await buildGrantsPage(db, workspaceId, actorId))
 })
 
+/**
+ * GET /api/mandates/who-may?thing=<integration id>
+ *
+ * The Who may sheet for one thing: for each capability it covers, the rules that narrow it, each
+ * with its scope (agent or every agent, audience, who started the run), its caps and the sentence
+ * the For You card uses. Reads only. Any member may read it; canEdit says whether this caller may
+ * change a rule.
+ */
+app.get('/who-may', async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const thing = c.req.query('thing')
+	if (!thing || !z.string().uuid().safeParse(thing).success) {
+		return c.json(createApiError('BAD_REQUEST', 'thing must be an integration id'), 400)
+	}
+	const actorId = c.get('actorId')
+	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	const sheet = await buildWhoMay(db, workspaceId, actorId, thing)
+	if (!sheet) return c.json(createApiError('NOT_FOUND', 'No such thing'), 404)
+	return c.json(sheet)
+})
+
 const setRowRoute = createRoute({
 	method: 'post',
 	path: '/rows',
@@ -110,6 +144,13 @@ app.openapi(setRowRoute, async (c) => {
 	}
 	const body = c.req.valid('json')
 	try {
+		const before = (await loadMandateRows(db, workspaceId)).find(
+			(r) =>
+				r.kind === body.kind &&
+				r.agentId === (body.agent_id ?? null) &&
+				r.audience === (body.audience ?? null) &&
+				r.initiator === (body.initiator ?? null),
+		)
 		const id = await setMandateRow(db, {
 			workspaceId,
 			actorId: c.get('actorId'),
@@ -122,6 +163,16 @@ app.openapi(setRowRoute, async (c) => {
 			maxPerDay: body.max_per_day ?? null,
 			source: body.source,
 		})
+		// One rung change, ids and counts only: no names, no text. Not sent when nothing moved.
+		if (before?.tier !== body.tier) {
+			void capturePosthogEvent('grant_changed', c.get('actorId'), {
+				workspace_id: workspaceId,
+				agent_id: body.agent_id ?? null,
+				capability: body.kind,
+				old_rung: before?.tier ?? null,
+				new_rung: body.tier,
+			})
+		}
 		return c.json({ id }, 201)
 	} catch (err) {
 		if (err instanceof MandateWriteRefused) {
@@ -162,12 +213,22 @@ app.openapi(revokeRowRoute, async (c) => {
 	}
 	const { id } = c.req.valid('param')
 	try {
+		const before = (await loadMandateRows(db, workspaceId)).find((r) => r.id === id)
 		const removed = await removeMandateRow(db, {
 			workspaceId,
 			rowId: id,
 			actorId: c.get('actorId'),
 		})
 		if (!removed) return c.json(createApiError('NOT_FOUND', 'No such rule.'), 404)
+		if (before) {
+			void capturePosthogEvent('grant_changed', c.get('actorId'), {
+				workspace_id: workspaceId,
+				agent_id: before.agentId,
+				capability: before.kind,
+				old_rung: before.tier,
+				new_rung: null,
+			})
+		}
 		return c.json({ ok: true as const }, 200)
 	} catch (err) {
 		if (err instanceof MandateWriteRefused) {

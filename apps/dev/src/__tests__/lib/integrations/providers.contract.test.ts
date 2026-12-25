@@ -99,8 +99,22 @@ vi.mock('../../../lib/integrations/agent-access', async (importOriginal) => ({
 	listAgentAccess: vi.fn(async () => []),
 }))
 
+// The launch also reads the agent's grants, a query of its own that would take a queued select.
+vi.mock('@mandat/api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@mandat/api')>()),
+	loadCapabilityGrants: vi.fn(async () => []),
+}))
+
 vi.mock('../../../lib/crypto', () => ({
 	decrypt: vi.fn().mockReturnValue('decrypted'),
+}))
+
+// The launch also reads the workspace's capability grants for the agent's grants block, with a
+// query of its own that would take a queued select result. Covered against real Postgres in
+// integration/grants-line-table.test.ts.
+vi.mock('@mandat/api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@mandat/api')>()),
+	loadCapabilityGrants: vi.fn(async () => []),
 }))
 
 // NOTE — deliberately NOT mocking `../../../lib/integrations/registry`.

@@ -1,9 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { text } from './strings'
 import type {
 	MandatGrant,
+	MandatProtection,
 	MandatSnapshot,
 	MandatStrings,
 	MandatThing,
+	ProtectionChange,
 	Rung,
 	RungAnswer,
 	RungChange,
@@ -16,22 +19,42 @@ export interface MandatPageProps {
 	onRungChange: (change: RungChange) => Promise<RungAnswer>
 	/** Which agent is open first. Defaults to the first agent. */
 	initialAgent?: string
-}
-
-const text = (strings: MandatStrings, key: string, vars: Record<string, string> = {}): string => {
-	const raw = strings[key]
-	if (raw === undefined) return key
-	return raw.replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? '')
+	/** When given, each thing gets a Who may button. The host draws the sheet (see WhoMaySheet). */
+	onOpenWhoMay?: (thing: MandatThing) => void
+	/** Stop one agent (its id) or the whole workspace (null). Left out: the page shows no Stop. */
+	onStop?: (agent: string | null) => Promise<RungAnswer>
+	/** Resume one agent or the whole workspace. Left out: the page shows no Resume. */
+	onResume?: (agent: string | null) => Promise<RungAnswer>
+	/** The switches of the new protections. Left out, the section is not drawn. */
+	protections?: MandatProtection[]
+	/** The host saves one flip and answers. */
+	onProtectionChange?: (change: ProtectionChange) => Promise<RungAnswer>
+	/** The host turns every protection that only counts on, and answers. */
+	onTurnAllOn?: () => Promise<RungAnswer>
 }
 
 const alone = (rung: Rung): boolean => rung === 'tell' || rung === 'do'
 
 /** The page: pick an agent, see every thing it may use with its rung, change a rung. */
-export function MandatPage({ data, strings, onRungChange, initialAgent }: MandatPageProps) {
+export function MandatPage({
+	data,
+	strings,
+	onRungChange,
+	initialAgent,
+	onOpenWhoMay,
+	onStop,
+	onResume,
+	protections,
+	onProtectionChange,
+	onTurnAllOn,
+}: MandatPageProps) {
 	const t = (key: string, vars?: Record<string, string>) => text(strings, key, vars)
 	const [agentId, setAgentId] = useState(initialAgent ?? data.agents[0]?.id ?? '')
 	const [editing, setEditing] = useState<MandatThing | null>(null)
 	const [notice, setNotice] = useState('')
+	const [confirmResumeAll, setConfirmResumeAll] = useState(false)
+	const [stopFailed, setStopFailed] = useState(false)
+	const [stopPending, setStopPending] = useState(false)
 	const agent = data.agents.find((a) => a.id === agentId) ?? data.agents[0]
 	const headingId = useId()
 
@@ -51,6 +74,29 @@ export function MandatPage({ data, strings, onRungChange, initialAgent }: Mandat
 	}
 
 	// Only the things this agent has a grant for. Sorted A to Z by name.
+	const workspaceStop = data.stops?.find((s) => s.agent === null)
+	const agentStop = data.stops?.find((s) => s.agent === agent.id)
+	const stoppedIds = new Set((data.stops ?? []).flatMap((s) => (s.agent ? [s.agent] : [])))
+	const stopsOn = Boolean(onStop && onResume && data.canEdit)
+
+	// One press at a time. A failed press says so and changes nothing on screen.
+	const press = async (
+		action: ((agent: string | null) => Promise<RungAnswer>) | undefined,
+		target: string | null,
+	) => {
+		if (!action) return
+		setStopPending(true)
+		setStopFailed(false)
+		try {
+			const answer = await action(target)
+			if (!answer.ok) setStopFailed(true)
+		} catch {
+			setStopFailed(true)
+		} finally {
+			setStopPending(false)
+		}
+	}
+
 	const rows = data.things
 		.filter((th) => grantOf.has(`${agent.id}:${th.id}`))
 		.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }))
@@ -78,9 +124,90 @@ export function MandatPage({ data, strings, onRungChange, initialAgent }: Mandat
 						onClick={() => setAgentId(a.id)}
 					>
 						{a.name}
+						{workspaceStop || stoppedIds.has(a.id) ? (
+							<span className="mandat-stopped-tag">{t('stop.tag')}</span>
+						) : null}
 					</button>
 				))}
 			</div>
+
+			{workspaceStop ? (
+				<section className="mandat-stop" data-stop="workspace" aria-label={t('stop.allTitle')}>
+					<output className="mandat-stop-line">
+						{t('stop.allOn', { by: whoOf(workspaceStop.by, t), when: whenOf(workspaceStop.at) })}
+					</output>
+					<p className="mandat-hint">{t('stop.what')}</p>
+					{stopsOn ? (
+						<button
+							type="button"
+							className="mandat-button mandat-primary"
+							disabled={stopPending}
+							onClick={() => setConfirmResumeAll(true)}
+						>
+							{t('stop.resumeAll')}
+						</button>
+					) : null}
+				</section>
+			) : stopsOn ? (
+				<div className="mandat-stop-bar">
+					{agentStop ? null : (
+						<button
+							type="button"
+							className="mandat-button mandat-danger"
+							disabled={stopPending}
+							onClick={() => press(onStop, agent.id)}
+						>
+							{t('stop.agent', { agent: agent.name })}
+						</button>
+					)}
+					<button
+						type="button"
+						className="mandat-button mandat-danger"
+						disabled={stopPending}
+						onClick={() => press(onStop, null)}
+					>
+						{t('stop.all')}
+					</button>
+				</div>
+			) : null}
+
+			{agentStop && !workspaceStop ? (
+				<section
+					className="mandat-stop"
+					data-stop="agent"
+					aria-label={t('stop.agentTitle', { agent: agent.name })}
+				>
+					<output className="mandat-stop-line">
+						{t('stop.agentOn', {
+							agent: agent.name,
+							by: whoOf(agentStop.by, t),
+							when: whenOf(agentStop.at),
+						})}
+					</output>
+					<p className="mandat-hint">{t('stop.what')}</p>
+					<p className="mandat-hint">{t('stop.resumeRungs')}</p>
+					{stopsOn ? (
+						<button
+							type="button"
+							className="mandat-button mandat-primary"
+							disabled={stopPending}
+							onClick={() => press(onResume, agent.id)}
+						>
+							{t('stop.resume', { agent: agent.name })}
+						</button>
+					) : null}
+				</section>
+			) : null}
+
+			{agentStop && workspaceStop ? (
+				<p className="mandat-hint">{t('stop.agentAlso', { agent: agent.name })}</p>
+			) : null}
+
+			{stopFailed ? (
+				<p className="mandat-error" role="alert">
+					{t('stop.error')}
+				</p>
+			) : null}
 
 			<p className="mandat-summary" aria-live="polite">
 				{t('page.summary', {
@@ -123,6 +250,16 @@ export function MandatPage({ data, strings, onRungChange, initialAgent }: Mandat
 								>
 									{t('action.change')}
 								</button>
+								{onOpenWhoMay ? (
+									<button
+										type="button"
+										className="mandat-button"
+										aria-label={t('a11y.whoMay', { thing: th.name })}
+										onClick={() => onOpenWhoMay(th)}
+									>
+										{t('action.whoMay')}
+									</button>
+								) : null}
 							</li>
 						)
 					})}
@@ -139,7 +276,31 @@ export function MandatPage({ data, strings, onRungChange, initialAgent }: Mandat
 				</ul>
 			</section>
 
+			{protections && protections.length > 0 && onProtectionChange && onTurnAllOn ? (
+				<ProtectionSwitches
+					protections={protections}
+					canEdit={data.canEdit}
+					t={t}
+					onChange={onProtectionChange}
+					onTurnAllOn={onTurnAllOn}
+				/>
+			) : null}
+
 			<output className="mandat-notice">{notice}</output>
+
+			{confirmResumeAll ? (
+				<ConfirmSheet
+					title={t('stop.confirmTitle')}
+					body={t('stop.confirmBody')}
+					confirm={t('stop.resumeAll')}
+					cancel={t('action.cancel')}
+					onClose={() => setConfirmResumeAll(false)}
+					onConfirm={async () => {
+						setConfirmResumeAll(false)
+						await press(onResume, null)
+					}}
+				/>
+			) : null}
 
 			{editing ? (
 				<RungSheet
@@ -167,6 +328,46 @@ export function MandatPage({ data, strings, onRungChange, initialAgent }: Mandat
 				/>
 			) : null}
 		</div>
+	)
+}
+
+const whoOf = (by: string | null, t: (key: string) => string): string => by ?? t('stop.someone')
+
+const whenOf = (iso: string): string => {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return ''
+	return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(d)
+}
+
+interface ConfirmProps {
+	title: string
+	body: string
+	confirm: string
+	cancel: string
+	onClose: () => void
+	onConfirm: () => void | Promise<void>
+}
+
+/** A yes or no sheet: a modal dialog with a sentence and two buttons. */
+function ConfirmSheet({ title, body, confirm, cancel, onClose, onConfirm }: ConfirmProps) {
+	const ref = useRef<HTMLDialogElement>(null)
+	useEffect(() => {
+		const dialog = ref.current
+		if (dialog && !dialog.open) dialog.showModal()
+	}, [])
+	return (
+		<dialog ref={ref} className="mandat-sheet" aria-label={title} onClose={onClose}>
+			<h3 className="mandat-subtitle">{title}</h3>
+			<p className="mandat-sentence">{body}</p>
+			<div className="mandat-sheet-actions">
+				<button type="button" className="mandat-button" onClick={() => ref.current?.close()}>
+					{cancel}
+				</button>
+				<button type="button" className="mandat-button mandat-primary" onClick={() => onConfirm()}>
+					{confirm}
+				</button>
+			</div>
+		</dialog>
 	)
 }
 
@@ -259,5 +460,99 @@ function RungSheet({ agentName, thing, from, t, onClose, onSave }: SheetProps) {
 				</button>
 			</div>
 		</dialog>
+	)
+}
+
+interface SwitchesProps {
+	protections: MandatProtection[]
+	canEdit: boolean
+	t: (key: string, vars?: Record<string, string>) => string
+	onChange: (change: ProtectionChange) => Promise<RungAnswer>
+	onTurnAllOn: () => Promise<RungAnswer>
+}
+
+/**
+ * One switch for each new protection. Off means it only counts: the line under it says how many
+ * calls it would have stopped in the last 30 days, so the cost is known before it goes on.
+ */
+function ProtectionSwitches({ protections, canEdit, t, onChange, onTurnAllOn }: SwitchesProps) {
+	const [busy, setBusy] = useState<string | null>(null)
+	const [failed, setFailed] = useState(false)
+	const headingId = useId()
+	const counting = protections.filter((p) => p.mode === 'shadow')
+
+	const run = async (key: string, act: () => Promise<RungAnswer>) => {
+		setBusy(key)
+		setFailed(false)
+		try {
+			const answer = await act()
+			if (!answer.ok) setFailed(true)
+		} catch {
+			setFailed(true)
+		} finally {
+			setBusy(null)
+		}
+	}
+
+	return (
+		<section className="mandat-protections" aria-labelledby={headingId}>
+			<h3 id={headingId} className="mandat-subtitle">
+				{t('protections.title')}
+			</h3>
+			<p className="mandat-hint">{t('protections.why')}</p>
+			<ul className="mandat-protection-list">
+				{protections.map((p) => {
+					const on = p.mode === 'on'
+					return (
+						<li key={p.id} className="mandat-protection">
+							<div className="mandat-thing-main">
+								<span className="mandat-thing-name">{t(`protection.${p.id}.name`)}</span>
+								<span className="mandat-thing-note">{t(`protection.${p.id}.line`)}</span>
+								<span className="mandat-thing-note">
+									{on
+										? p.locked
+											? t('protections.lockedOn')
+											: t('protections.on')
+										: t('protections.counting', { count: String(p.wouldHaveStopped) })}
+								</span>
+								{!on && p.decideByLabel ? (
+									<span className="mandat-thing-note">
+										{t('protections.decideBy', { date: p.decideByLabel })}
+									</span>
+								) : null}
+							</div>
+							<button
+								type="button"
+								role="switch"
+								aria-checked={on}
+								className="mandat-switch"
+								data-on={on}
+								disabled={!canEdit || busy !== null || (on && p.locked)}
+								title={canEdit ? undefined : t('readonly')}
+								aria-label={t('a11y.protection', { name: t(`protection.${p.id}.name`) })}
+								onClick={() =>
+									run(p.id, () => onChange({ protection: p.id, to: on ? 'shadow' : 'on' }))
+								}
+							>
+								{on ? t('protections.stateOn') : t('protections.stateCounting')}
+							</button>
+						</li>
+					)
+				})}
+			</ul>
+			<button
+				type="button"
+				className="mandat-button"
+				disabled={!canEdit || busy !== null || counting.length === 0}
+				onClick={() => run('all', onTurnAllOn)}
+			>
+				{t('protections.turnAllOn')}
+			</button>
+			{failed ? (
+				<p className="mandat-error" role="alert">
+					{t('error.save')}
+				</p>
+			) : null}
+		</section>
 	)
 }

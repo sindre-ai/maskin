@@ -14,6 +14,12 @@ public final class AccessPageStore {
 	public private(set) var snapshot: AccessPageSnapshot?
 	public var selectedAgentId: String?
 	public private(set) var actionError: String?
+	/// The Who may sheet that is open, and the thing it is for.
+	public private(set) var whoMay: WhoMaySheetData?
+	public private(set) var whoMayThing: AccessThing?
+	public private(set) var whoMayError: String?
+	/// The switches of the new protections. Empty for a caller who cannot edit.
+	public private(set) var protections: [AccessProtection] = []
 
 	@ObservationIgnored private let remote: any AccessPageRemote
 
@@ -50,6 +56,44 @@ public final class AccessPageStore {
 			.narrowedBy ?? 0
 	}
 
+	/// The Stop of the whole workspace, if it is on.
+	public var workspaceStop: AccessStop? { snapshot?.stops.first { $0.agent == nil } }
+
+	/// The Stop of the selected agent on its own, if it is on.
+	public var agentStop: AccessStop? {
+		guard let agent = selectedAgent else { return nil }
+		return snapshot?.stops.first { $0.agent == agent.id }
+	}
+
+	/// Whether an agent shows as stopped: on its own or through the workspace Stop.
+	public func isStopped(_ agent: AccessAgent) -> Bool {
+		workspaceStop != nil || snapshot?.stops.contains { $0.agent == agent.id } == true
+	}
+
+	/// Resume of one agent is not offered while the workspace Stop is on.
+	public var canResumeAgent: Bool { canEdit && agentStop != nil && workspaceStop == nil }
+
+	/// Stop one agent, or every agent when `agent` is nil. Says so and changes nothing if refused.
+	public func stop(agent: AccessAgent?) async {
+		await press { try await self.remote.stop(agent: agent?.id) }
+	}
+
+	/// Resume one agent, or the workspace Stop when `agent` is nil. Grants were never touched, so
+	/// the rungs from before come back as they were.
+	public func resume(agent: AccessAgent?) async {
+		await press { try await self.remote.resume(agent: agent?.id) }
+	}
+
+	private func press(_ action: () async throws -> Void) async {
+		actionError = nil
+		do {
+			try await action()
+			await load()
+		} catch {
+			actionError = Self.text(error)
+		}
+	}
+
 	public func load() async {
 		if snapshot == nil { phase = .loading }
 		do {
@@ -58,6 +102,52 @@ public final class AccessPageStore {
 		} catch {
 			// A refresh that fails keeps the page it has.
 			if snapshot == nil { phase = .failed(Self.text(error)) }
+		}
+		await loadProtections()
+	}
+
+	/// The switches are for a person who is an admin or owner. Others never ask for them, and a
+	/// failed read leaves the section out rather than the page.
+	func loadProtections() async {
+		guard canEdit else {
+			protections = []
+			return
+		}
+		if let fresh = try? await remote.protections() {
+			protections = fresh.filter { $0.words != nil }
+		}
+	}
+
+	/// Flips one switch. Shows the new state at once and puts the old one back if the server refuses.
+	public func setProtection(_ protection: AccessProtection, on: Bool) async {
+		guard protection.isOn != on, !(protection.locked && !on) else { return }
+		let before = protections
+		actionError = nil
+		protections = protections.map { item in
+			guard item.protection == protection.protection else { return item }
+			var changed = item
+			changed.mode = on ? "on" : "shadow"
+			return changed
+		}
+		do {
+			try await remote.setProtection(protection.protection, on: on)
+			await loadProtections()
+		} catch {
+			protections = before
+			actionError = Self.text(error)
+		}
+	}
+
+	/// One tap turns every switch that only counts on.
+	public func turnAllProtectionsOn() async {
+		let before = protections
+		actionError = nil
+		do {
+			try await remote.turnAllProtectionsOn()
+			await loadProtections()
+		} catch {
+			protections = before
+			actionError = Self.text(error)
 		}
 	}
 
@@ -75,6 +165,58 @@ public final class AccessPageStore {
 			snapshot = before
 			actionError = Self.text(error)
 		}
+	}
+
+	/// Opens the Who may sheet for one thing, read from the server.
+	public func openWhoMay(_ thing: AccessThing) async {
+		whoMayError = nil
+		whoMayThing = thing
+		whoMay = nil
+		do {
+			whoMay = try await remote.whoMay(thing: thing.id)
+		} catch {
+			whoMayError = Self.text(error)
+		}
+	}
+
+	public func closeWhoMay() {
+		whoMay = nil
+		whoMayThing = nil
+		whoMayError = nil
+	}
+
+	/// Saves one rule. When its scope moved, the old rule goes too. Returns true when it saved.
+	@discardableResult
+	public func saveRule(_ draft: WhoMayRuleDraft) async -> Bool {
+		whoMayError = nil
+		do {
+			try await remote.saveRule(draft)
+			if draft.scopeMoved, let old = draft.replaces { try await remote.removeRule(id: old.id) }
+		} catch {
+			whoMayError = Self.text(error)
+			await reloadWhoMay()
+			return false
+		}
+		await reloadWhoMay()
+		return true
+	}
+
+	public func removeRule(_ rule: WhoMayRule) async {
+		whoMayError = nil
+		do {
+			try await remote.removeRule(id: rule.id)
+		} catch {
+			whoMayError = Self.text(error)
+		}
+		await reloadWhoMay()
+	}
+
+	/// Reads the sheet again, and the page behind it, so the count of rules that narrow a thing is right.
+	private func reloadWhoMay() async {
+		if let thing = whoMayThing, let fresh = try? await remote.whoMay(thing: thing.id) {
+			whoMay = fresh
+		}
+		await load()
 	}
 
 	private func replace(_ rung: AccessRung, agent: String, thing: String) {

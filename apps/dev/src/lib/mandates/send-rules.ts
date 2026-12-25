@@ -171,6 +171,8 @@ export interface SendRuleCall {
  */
 export interface AllowedSendHold {
 	mandateId: string
+	/** The grant that allowed the send. For a grant moved from a row, its id is that row's id. */
+	grantId: string
 	tier: 'check_then_do' | 'do_and_tell'
 	audience: MandateAudience
 	initiator: MandateInitiator
@@ -297,6 +299,7 @@ function allowedHold(
 	if (cause.tier !== 'check_then_do' && cause.tier !== 'do_and_tell') return null
 	return {
 		mandateId: cause.rowId,
+		grantId: cause.rowId,
 		tier: cause.tier,
 		audience: description.audience,
 		initiator: description.initiator,

@@ -1,0 +1,190 @@
+import type { CapabilityGrantRung } from '@maskin/db/schema'
+import { GRANT_RUNGS } from './grants'
+
+/**
+ * The pure part of the one resolver: the ceilings that sit on top of an agent's grant, in one
+ * place. It reads no database and no clock. The host (apps/dev/src/lib/mandates/resolver.ts) loads
+ * the facts, calls this, and applies the answer to the decision it already makes, so the hard
+ * floors keep winning: a ceiling only ever lowers a rung, never raises one.
+ *
+ * Every protection here is new, so each starts in shadow (spec v3.1, 12.6): it does not enforce,
+ * but it says "would have stopped" so the record and the page can count it. A person turns each on.
+ */
+
+/** What a call does, as a tag. Read is never stopped by a ceiling. */
+export type CapabilityTag = 'read' | 'send' | 'change' | 'spend' | 'delete'
+
+/** The new protections, in the order they are applied. */
+export const PROTECTION_IDS = [
+	'stopped',
+	'outside_content',
+	'handoff_cap',
+	'daily_cap',
+	'batch_hold',
+	'person_only_changes',
+] as const
+export type ProtectionId = (typeof PROTECTION_IDS)[number]
+
+export type ProtectionMode = 'shadow' | 'on'
+
+/**
+ * Daily count caps for a grant above Ask (ASSUMED defaults from the spec, 12.4). Kept here and
+ * nowhere else, so the CTO can change them in one place. Spend keeps the amount caps on its row.
+ */
+export const DAILY_COUNT_CAPS: Readonly<Partial<Record<CapabilityTag, number>>> = {
+	send: 20,
+	change: 50,
+	delete: 5,
+}
+
+/** A batch over this many items is held as one card (12.4). */
+export const BATCH_HELD_OVER = 10
+
+/** Days a protection may stay in shadow before the CTO and Sebastian decide (12.6). */
+export const SHADOW_DECIDE_BY_DAYS = 30
+
+/** The last day a protection that started in shadow on `startedAt` may stay there. */
+export function decideByDate(startedAt: Date): Date {
+	return new Date(startedAt.getTime() + SHADOW_DECIDE_BY_DAYS * 24 * 60 * 60 * 1000)
+}
+
+const rank = (rung: CapabilityGrantRung): number => GRANT_RUNGS.indexOf(rung)
+
+/** The lower of two rungs. */
+export function lowerRung(a: CapabilityGrantRung, b: CapabilityGrantRung): CapabilityGrantRung {
+	return rank(a) <= rank(b) ? a : b
+}
+
+/**
+ * The highest rung a session that started from content written outside the workspace may use
+ * (12.1). Send is held at most to Check then do and change at most to Ask. Delete and spend are
+ * refused: a direct tool call has no check, so Check then do cannot be honoured there and fails
+ * closed (CTO, 23 Dec 17:06). A read is not limited.
+ */
+export function outsideContentCeiling(tag: CapabilityTag): CapabilityGrantRung {
+	switch (tag) {
+		case 'read':
+			return 'do'
+		case 'send':
+			return 'check_then_do'
+		case 'change':
+			return 'ask'
+		default:
+			return 'off'
+	}
+}
+
+export interface ProtectionFacts {
+	tag: CapabilityTag
+	/** The rung the grants and today's level give for this call, before any new protection. */
+	rung: CapabilityGrantRung
+	/** The agent or the whole workspace is stopped. */
+	stopped: boolean
+	/** The session started from outside content, or from a session that did. */
+	outsideContent: boolean
+	/**
+	 * The effective rung of the agent that started this session, for the same capability, after its
+	 * own ceilings. Null when no agent started it, or the starter is not recorded.
+	 */
+	starterRung: CapabilityGrantRung | null
+	/** Calls of this grant today before this one (items, not calls: a batch counts its items). */
+	countToday: number
+	/** How many items this call holds. 1 for a single call. */
+	items: number
+}
+
+export interface ProtectionEffect {
+	id: ProtectionId
+	/** The highest rung this protection allows for this call. */
+	ceiling: CapabilityGrantRung
+	/** true when the protection is on, false when it only counts (shadow). */
+	enforced: boolean
+	/** true when the ceiling is below the rung the call had. */
+	lowers: boolean
+}
+
+export interface ProtectionResult {
+	/** The rung after every enforced protection. */
+	rung: CapabilityGrantRung
+	/** Every protection that would lower the rung, enforced or not. */
+	effects: ProtectionEffect[]
+	/** The protections that would have stopped or lowered this call but are in shadow. */
+	shadowed: ProtectionId[]
+	/** The protections that lowered it. */
+	enforced: ProtectionId[]
+}
+
+/**
+ * Applies the new protections to one call. `modes` says which are on: a protection that is missing
+ * from it counts as shadow. A protection that does not lower the rung leaves no effect, so the
+ * record only names what mattered.
+ */
+export function applyProtections(
+	facts: ProtectionFacts,
+	modes: Partial<Record<ProtectionId, ProtectionMode>>,
+): ProtectionResult {
+	const effects: ProtectionEffect[] = []
+	const add = (id: ProtectionId, ceiling: CapabilityGrantRung) => {
+		const lowers = rank(ceiling) < rank(facts.rung)
+		if (!lowers) return
+		effects.push({ id, ceiling, enforced: modes[id] === 'on', lowers })
+	}
+
+	if (facts.tag !== 'read') {
+		// Stop: every write, send, spend and delete is refused. Reads stay on.
+		if (facts.stopped) add('stopped', 'off')
+		if (facts.outsideContent) add('outside_content', outsideContentCeiling(facts.tag))
+		// A session started by another agent cannot go above that agent's rung.
+		if (facts.starterRung !== null) add('handoff_cap', facts.starterRung)
+		// Above Ask, a grant has a daily count cap. At the cap the rung drops to Ask for the day.
+		const cap = DAILY_COUNT_CAPS[facts.tag]
+		if (
+			cap !== undefined &&
+			rank(facts.rung) > rank('ask') &&
+			facts.countToday + facts.items > cap
+		) {
+			add('daily_cap', 'ask')
+		}
+		// One batch over the limit is held as one card, whatever the rung.
+		if (facts.items > BATCH_HELD_OVER && rank(facts.rung) > rank('ask')) add('batch_hold', 'ask')
+	}
+
+	let rung = facts.rung
+	for (const e of effects) if (e.enforced) rung = lowerRung(rung, e.ceiling)
+	return {
+		rung,
+		effects,
+		shadowed: effects.filter((e) => !e.enforced).map((e) => e.id),
+		enforced: effects.filter((e) => e.enforced).map((e) => e.id),
+	}
+}
+
+/**
+ * The protections that switch on from day one because they cannot change what runs today (12.6):
+ * a protection on things created after migration, and the person-only rule on grant changes when
+ * its shadow count is zero. Stop is on from the moment a person presses it: it is a person's own
+ * command, not a protection that could surprise anyone, so it is never in shadow.
+ */
+export function defaultModes(): Partial<Record<ProtectionId, ProtectionMode>> {
+	return { stopped: 'on' }
+}
+
+/**
+ * What a rung means for a call that has no draft and no check (a direct tool call), as the answer
+ * the resolver gives. Off and Read refuse a write. Ask holds it for a person's card. Check then do
+ * cannot be honoured with no check, so it is held too (stricter, never looser). Do and tell and Do
+ * let it go on.
+ */
+export function directCallOutcome(rung: CapabilityGrantRung): 'refuse' | 'ask' | 'allow' {
+	if (rung === 'off' || rung === 'read') return 'refuse'
+	if (rung === 'ask' || rung === 'check_then_do') return 'ask'
+	return 'allow'
+}
+
+/** The rung one outcome of today's decision stands for, so a ceiling can be compared with it. */
+export function rungOfOutcome(outcome: 'allow' | 'check' | 'ask' | 'refuse'): CapabilityGrantRung {
+	if (outcome === 'refuse') return 'off'
+	if (outcome === 'ask') return 'ask'
+	if (outcome === 'check') return 'check_then_do'
+	return 'do'
+}
