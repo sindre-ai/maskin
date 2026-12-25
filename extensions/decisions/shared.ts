@@ -33,6 +33,10 @@ export type DecisionSource = (typeof DECISION_SOURCES)[number]
 export const DECISION_OUTCOMES = ['good', 'bad', 'mixed']
 export const DECISION_COLOURS = ['green', 'amber', 'red']
 
+/** What a person did that counts as evidence of a decision. See DECISION_FIELDS. */
+export const DECISION_EVIDENCE_MARKS = ['edited', 'ignored', 'reverted'] as const
+export type DecisionEvidenceMark = (typeof DECISION_EVIDENCE_MARKS)[number]
+
 /**
  * Fields live in metadata. decider is an actor id. answered_via and card_id say which card answer
  * made a card_answer record, and how. A card that ended with no offered option picked has a reason
@@ -42,6 +46,9 @@ export const DECISION_COLOURS = ['green', 'amber', 'red']
  * followed_recommendation says whether the chosen option was the recommended one. Labels and ids
  * only, never card or thread text. colour and factors are only set on records
  * from Protokol: factors holds five low, medium or high ratings, comma separated, no free text.
+ *
+ * evidence lists what a person did that counts as evidence without words: edited, ignored,
+ * reverted, comma separated, never any text. reverted_by is an actor id and reverted_at a date.
  */
 export const DECISION_FIELDS: FieldDefinition[] = [
 	{ name: 'what', type: 'text' },
@@ -73,6 +80,9 @@ export const DECISION_FIELDS: FieldDefinition[] = [
 	{ name: 'acted_by', type: 'text' },
 	{ name: 'colour', type: 'enum', values: DECISION_COLOURS },
 	{ name: 'factors', type: 'text' },
+	{ name: 'evidence', type: 'text' },
+	{ name: 'reverted_by', type: 'text' },
+	{ name: 'reverted_at', type: 'date' },
 ]
 
 export const DECISIONS_DEFAULT_SETTINGS: ModuleDefaultSettings = {

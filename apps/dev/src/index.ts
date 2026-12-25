@@ -72,6 +72,7 @@ import { CapabilityScanner } from './services/capability-scanner'
 import { DailyBudgetCardScheduler } from './services/daily-budget-card-scheduler'
 import { DailyBudgetSummaryScheduler } from './services/daily-budget-events'
 import { DecisionDefaultWake } from './services/decision-default-wake'
+import { DecisionEvidenceSweep } from './services/decision-evidence-sweep'
 import { handleDesktopStreamUpgrade, isDesktopStreamRequest } from './services/desktop-relay'
 import { DriveWatchRenewer } from './services/drive-watch-renewer'
 import { DriverWaker } from './services/driver-wake'
@@ -327,6 +328,11 @@ nextStepSweep.start()
 // Does nothing unless the workspace has the decision-default flag.
 const decisionDefaultWake = new DecisionDefaultWake(db)
 decisionDefaultWake.start()
+
+// Marks edits, ignored drafts and reverted moves on the decision record. Plain code over events,
+// no model call. Only looks at workspaces with the decisions module.
+const decisionEvidenceSweep = new DecisionEvidenceSweep(db)
+decisionEvidenceSweep.start()
 
 const apnsSender = new ApnsSender(db)
 const webPushSender = new WebPushSender(db)
@@ -762,6 +768,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	stageTaskCreator.stop()
 	nextStepSweep.stop()
 	decisionDefaultWake.stop()
+	decisionEvidenceSweep.stop()
 	stopMcpRateLimit()
 	purgeIdempotencyJob.stop()
 	youtubeActionsSweepJob.stop()
