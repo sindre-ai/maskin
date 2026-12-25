@@ -5,7 +5,7 @@ import { headerMenuItem } from '../helpers/chat-header'
 import { SHIP_GATE_VIEWPORTS, VIEWPORTS } from '../helpers/viewports'
 
 /**
- * E2E coverage for the v2 Chats surface: the header filter menu, the grouped
+ * E2E coverage for the v2 Chats surface: the header Display panel, the grouped
  * conversation list, the two-row thread header (focus mode + close), the
  * participants popover, and the new-chat zero state.
  *
@@ -51,12 +51,18 @@ async function expectNoHorizontalOverflow(page: Page) {
 	expect(overflow).toBeLessThanOrEqual(1)
 }
 
+// The Show choices live in the Display panel's Show section, which opens collapsed. The panel is
+// closed again so the next call opens it fresh.
 async function openFilter(page: Page, label: string) {
-	await page.getByRole('button', { name: 'Group and filter chats' }).click()
-	await page.getByRole('menuitem', { name: label }).click()
+	await page.getByRole('button', { name: /^Display/ }).click()
+	const panel = page.getByRole('dialog')
+	await panel.getByRole('button', { name: /^Show filter/ }).click()
+	await panel.getByRole('button', { name: label, exact: true }).click()
+	await page.keyboard.press('Escape')
+	await expect(panel).toBeHidden()
 }
 
-test.describe('Chats v2 — filter menu', () => {
+test.describe('Chats v2 — Show filter', () => {
 	test('filters the list, writes the URL, and survives a reload', async ({ page, account }) => {
 		const chats = await seedChats(account.api, account.workspaceId)
 		const list = page.getByTestId('chat-list-v2')
@@ -76,7 +82,7 @@ test.describe('Chats v2 — filter menu', () => {
 		await expect(archivedList.getByText(chats.archived)).toBeVisible({ timeout: 15_000 })
 		await expect(archivedList.getByText(chats.plain)).toBeHidden()
 
-		await openFilter(page, 'All chats')
+		await openFilter(page, 'All')
 		await expect(page).not.toHaveURL(/filter=/)
 		await expect(page.getByTestId('chat-list-v2').getByText(chats.plain)).toBeVisible({
 			timeout: 15_000,
@@ -204,8 +210,8 @@ test.describe('Chats v2 — layout', () => {
 		expect(newButton).not.toBeNull()
 		expect(Math.abs((newButton?.y ?? 0) - (title?.y ?? 0))).toBeLessThan(24)
 
-		// The Group and filter button stays named for assistive tech and inside the viewport.
-		const filter = page.getByRole('button', { name: 'Group and filter chats' })
+		// The Display button stays named for assistive tech and inside the viewport.
+		const filter = page.getByRole('button', { name: /^Display/ })
 		await expect(filter).toBeVisible()
 		const box = await filter.boundingBox()
 		expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(VIEWPORTS.mobile.width)
@@ -231,21 +237,23 @@ test.describe('Chats v2 — layout', () => {
 	})
 })
 
-test.describe('Chats v2 — group and filter menu', () => {
+test.describe('Chats v2 — Display panel', () => {
 	for (const vp of SHIP_GATE_VIEWPORTS) {
-		test(`the group and filter menu opens at ${vp.label}`, async ({ page, account }) => {
+		test(`the Display panel opens at ${vp.label}`, async ({ page, account }) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
 			const chats = await seedChats(account.api, account.workspaceId)
 			await page.goto(`/${account.workspaceId}/chats`)
 			await expect(page.getByTestId('chat-list-v2').getByText(chats.plain)).toBeVisible({
 				timeout: 15_000,
 			})
-			const button = page.getByRole('button', { name: 'Group and filter chats' })
+			const button = page.getByRole('button', { name: /^Display/ })
 			const box = await button.boundingBox()
 			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(vp.width)
 			await button.click()
-			await expect(page.getByRole('menuitemradio', { name: 'Date' })).toBeVisible()
-			await expect(page.getByRole('menuitem', { name: 'Archived' })).toBeVisible()
+			const panel = page.getByRole('dialog')
+			await expect(panel.getByText('Group by', { exact: true })).toBeVisible()
+			await panel.getByRole('button', { name: /^Show filter/ }).click()
+			await expect(panel.getByRole('button', { name: 'Archived', exact: true })).toBeVisible()
 		})
 	}
 })
