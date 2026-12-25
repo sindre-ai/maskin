@@ -51,6 +51,11 @@ export const OBJECT_WRITE_PATHS: Record<string, ObjectWritePath[]> = {
 		platform('Server sync of Google Meet recording data onto a meeting object. Not an agent call.'),
 	],
 	'lib/integrations/providers/google-meet/synth-event.ts :: insert': [create()],
+	'lib/mandates/lessons.ts :: insert': [
+		create(
+			'A person tapping Save as knowledge on a lesson card creates one draft knowledge page. Creating is not checked.',
+		),
+	],
 	'lib/integrations/providers/google-search-console/index-status.ts :: insert': [
 		create('Server sync creates an index-status object.'),
 	],

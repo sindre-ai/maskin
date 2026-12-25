@@ -91,7 +91,7 @@ function SettingsLayout() {
 		{
 			label: 'Access',
 			items: [
-				...(autonomyEnabled ? [autonomyNavItem] : []),
+				...(autonomyEnabled && !accessEnabled ? [autonomyNavItem] : []),
 				...(accessEnabled ? [accessNavItem] : []),
 				...ACCESS_NAV,
 				keychainNavItem,
