@@ -8,6 +8,10 @@ export const ApiErrorCode = {
 	BAD_REQUEST: 'BAD_REQUEST',
 	INTERNAL_ERROR: 'INTERNAL_ERROR',
 	PLAN_CAP_EXCEEDED: 'PLAN_CAP_EXCEEDED',
+	// A raw file upload went past UPLOAD_MAX_FILE_BYTES. 413.
+	FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+	// A raw file upload arrived as multipart/form-data; it takes the bytes as the request body. 415.
+	UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
 	// The workspace signed up through the card step and has not put a card down yet, so nothing
 	// runs. 402 like PLAN_CAP_EXCEEDED; the client offers "Add card".
 	TRIAL_NOT_STARTED: 'TRIAL_NOT_STARTED',
