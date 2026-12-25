@@ -22,7 +22,8 @@ export const DECISION_COLOURS = ['green', 'amber', 'red']
 
 /**
  * Fields live in metadata. decider is an actor id. answered_via and card_id say which card answer
- * made a card_answer record, and how. For a card_answer record, asked_by is the asking agent,
+ * made a card_answer record, and how. A card that ended with no offered option picked has a reason
+ * (dismissed, withdrawn or lapsed) instead of answered_via, and asked_at, the date it was asked. For a card_answer record, asked_by is the asking agent,
  * card_object_id the object the card sat on, options_offered a JSON list of the option labels,
  * recommended_option and chosen_option one label each (chosen is empty for a typed reply), and
  * followed_recommendation says whether the chosen option was the recommended one. Labels and ids
@@ -40,6 +41,8 @@ export const DECISION_FIELDS: FieldDefinition[] = [
 	{ name: 'source', type: 'enum', values: [...DECISION_SOURCES] },
 	{ name: 'answered_via', type: 'enum', values: ['tap', 'typed', 'default'] },
 	{ name: 'card_id', type: 'text' },
+	{ name: 'reason', type: 'enum', values: ['dismissed', 'withdrawn', 'lapsed'] },
+	{ name: 'asked_at', type: 'text' },
 	{ name: 'asked_by', type: 'text' },
 	{ name: 'card_object_id', type: 'text' },
 	{ name: 'options_offered', type: 'text' },

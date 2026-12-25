@@ -34,7 +34,7 @@ import {
 import { and, eq, gt, gte, inArray, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackCardAnsweredByDefault } from '../lib/analytics/card-events'
-import { recordDecisionForDefault } from '../lib/decision-record'
+import { recordCardWithNoAnswer, recordDecisionForDefault } from '../lib/decision-record'
 import { FLAGS, getFeatureFlagConfig } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { SessionNotAdmittedError } from './self-start-limits'
@@ -118,14 +118,74 @@ export class DecisionDefaultWake {
 		return ids
 	}
 
-	/** One pass. A pass that is still running is not started twice. */
+	/**
+	 * One pass. A pass that is still running is not started twice. Defaults are carried out first,
+	 * so a card whose default was just taken has its answer record before the lapse pass looks.
+	 */
 	async tick(): Promise<void> {
 		if (this.running) return
 		this.running = true
 		try {
+			const now = this.now()
+			await this.carryOutDefaults(now)
+			await this.recordLapsedCards(now).catch((err) =>
+				logger.error('Lapsed card records failed', { error: String(err) }),
+			)
+		} finally {
+			this.running = false
+		}
+	}
+
+	/**
+	 * Cards whose deadline passed with no answer and no record at all get one record with reason
+	 * lapsed, in every workspace (not only flagged ones: this writes a record, it wakes nobody). A
+	 * card whose deadline passed more than 14 days ago is not looked at.
+	 */
+	private async recordLapsedCards(now: Date): Promise<void> {
+		const expiresAt = sql`CASE WHEN ${events.data}->'decision'->>'expires_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+			THEN (${events.data}->'decision'->>'expires_at')::timestamptz END`
+		const rows = await this.db
+			.select({ id: events.id, workspaceId: events.workspaceId, actorId: events.actorId })
+			.from(events)
+			.innerJoin(actors, and(eq(actors.id, events.actorId), eq(actors.type, 'agent')))
+			.where(
+				and(
+					eq(events.action, 'commented'),
+					eq(events.entityType, 'object'),
+					gte(events.createdAt, new Date(now.getTime() - CARD_MAX_AGE_MS)),
+					sql`${events.data}->'decision' IS NOT NULL`,
+					sql`${expiresAt} < ${now.toISOString()}::timestamptz`,
+					// No record for the card yet, whatever its kind.
+					sql`NOT EXISTS (
+						SELECT 1 FROM ${objects} o
+						WHERE o.type = 'decision' AND o.workspace_id = ${events.workspaceId}
+						AND o.metadata->>'card_id' = ${events.id}::text
+					)`,
+					// No person has replied in the card's thread.
+					sql`NOT EXISTS (
+						SELECT 1 FROM ${events} r JOIN ${actors} a ON a.id = r.actor_id AND a.type = 'human'
+						WHERE r.workspace_id = ${events.workspaceId} AND r.entity_id = ${events.entityId}
+						AND r.action = 'commented' AND r.id > ${events.id}
+						AND r.data->>'parentEventId' = COALESCE(${events.data}->>'parentEventId', ${events.id}::text)
+					)`,
+				),
+			)
+			.limit(CARDS_PER_TICK)
+		for (const row of rows) {
+			await recordCardWithNoAnswer(this.db, {
+				workspaceId: row.workspaceId,
+				commentId: Number(row.id),
+				reason: 'lapsed',
+				deciderId: row.actorId,
+				deciderType: 'agent',
+			})
+		}
+	}
+
+	private async carryOutDefaults(now: Date): Promise<void> {
+		{
 			const workspaceIds = this.flaggedWorkspaceIds()
 			if (workspaceIds.length === 0) return
-			const now = this.now()
 			const rows = await this.db
 				.select({
 					id: events.id,
@@ -154,8 +214,6 @@ export class DecisionDefaultWake {
 					}),
 				)
 			}
-		} finally {
-			this.running = false
 		}
 	}
 

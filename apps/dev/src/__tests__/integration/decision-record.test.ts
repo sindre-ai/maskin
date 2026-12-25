@@ -8,6 +8,7 @@ import { objects, workspaces } from '@maskin/db/schema'
 import { DECISIONS_DEFAULT_SETTINGS } from '@maskin/ext-decisions/shared'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { postComment } from '../../lib/comments'
 import { recordEventReturning } from '../../lib/events/record-event'
 import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { DecisionDefaultWake } from '../../services/decision-default-wake'
@@ -30,6 +31,7 @@ vi.mock('../../services/session-lifecycle', async (importOriginal) => ({
 
 const { default: eventsRoutes } = await import('../../routes/events')
 const { default: objectsRoutes } = await import('../../routes/objects')
+const { default: forYouRoutes } = await import('../../routes/for-you')
 
 const MINUTE = 60_000
 
@@ -354,6 +356,187 @@ describe('decision records', () => {
 			recommended_option: 'Use the short title',
 			chosen_option: 'Use the short title',
 			followed_recommendation: 'yes',
+		})
+	})
+
+	describe('a card that ends with no offered option picked', () => {
+		const noPick = {
+			asked_by: undefined as string | undefined,
+			chosen_option: '',
+			recommended_option: 'Use the short title',
+			options_offered: JSON.stringify(['Use the short title', 'Hold']),
+		}
+
+		const dismiss = (commentId: number) =>
+			appAs(humanId, 'human', forYouRoutes, '/api/for-you').request(
+				jsonRequest(
+					'POST',
+					'/api/for-you/dismissals',
+					{ source_comment_id: commentId },
+					{ 'X-Workspace-Id': workspaceId },
+				),
+			)
+
+		it('writes one record with reason dismissed when a person dismisses the card', async () => {
+			const obj = await task()
+			const posted = await storedCard(obj.id)
+			expect((await dismiss(Number(posted.id))).status).toBe(200)
+			// Dismissing again, or after an undo, writes nothing more.
+			await dismiss(Number(posted.id))
+
+			const rows = await records()
+			expect(rows).toHaveLength(1)
+			expect(rows[0]?.metadata).toMatchObject({
+				source: 'card_answer',
+				reason: 'dismissed',
+				card_id: String(posted.id),
+				decider: humanId,
+				asked_by: agentId,
+				card_object_id: obj.id,
+				options_offered: noPick.options_offered,
+				recommended_option: noPick.recommended_option,
+				chosen_option: '',
+			})
+			const metadata = rows[0]?.metadata as Record<string, unknown>
+			expect(metadata.answered_via).toBeUndefined()
+			expect(metadata.followed_recommendation).toBeUndefined()
+			expect(typeof metadata.asked_at).toBe('string')
+			expect(JSON.stringify(metadata)).not.toContain('The page is built')
+		})
+
+		it('writes nothing when a person dismisses a card that only approves a send', async () => {
+			const obj = await task()
+			const posted = await storedCard(
+				obj.id,
+				card({
+					draft: { body: 'Hi Sarah, the invoice is attached.' },
+					options: [
+						{
+							label: 'Send it',
+							recommended: true,
+							destructive: true,
+							consequences: ['The message goes out now', 'It cannot be recalled'],
+						},
+						{ label: 'Skip', consequences: ['Nothing is sent', 'The draft stays'] },
+					],
+					expires_at: undefined,
+				}),
+			)
+			await dismiss(Number(posted.id))
+			expect(await records()).toHaveLength(0)
+		})
+
+		it('still records the answer when a card was dismissed first', async () => {
+			const obj = await task()
+			const posted = await storedCard(obj.id)
+			await dismiss(Number(posted.id))
+			await reply(obj.id, Number(posted.id), 'Hold')
+
+			const rows = await records()
+			expect(rows).toHaveLength(2)
+			expect(rows.map((r) => (r.metadata as Record<string, unknown>).answered_via)).toContain('tap')
+		})
+
+		it('writes one record with reason withdrawn when the asking agent withdraws the card', async () => {
+			const obj = await task()
+			const posted = await storedCard(obj.id)
+			const withdraw = () =>
+				appAs(agentId, 'agent', forYouRoutes, '/api/for-you').request(
+					jsonRequest(
+						'POST',
+						'/api/for-you/withdrawals',
+						{ comment_id: Number(posted.id), reason: 'No longer needed' },
+						{ 'X-Workspace-Id': workspaceId },
+					),
+				)
+			expect((await withdraw()).status).toBe(200)
+			expect((await withdraw()).status).toBe(200)
+
+			const rows = await records()
+			expect(rows).toHaveLength(1)
+			expect(rows[0]?.metadata).toMatchObject({
+				source: 'card_answer',
+				reason: 'withdrawn',
+				card_id: String(posted.id),
+				decider: agentId,
+				chosen_option: '',
+			})
+		})
+
+		it('writes one record with reason withdrawn when a newer card replaces it', async () => {
+			const obj = await task()
+			const first = await storedCard(obj.id)
+			await postComment(db, {
+				workspaceId,
+				actorId: agentId,
+				entityId: obj.id,
+				content: 'A better question.',
+				mentions: [humanId],
+				decision: card({ title: 'Which date do we pick?' }) as never,
+			})
+
+			const rows = await records()
+			expect(rows).toHaveLength(1)
+			expect(rows[0]?.metadata).toMatchObject({
+				reason: 'withdrawn',
+				card_id: String(first.id),
+				decider: agentId,
+			})
+		})
+
+		it('writes one record with reason lapsed when the deadline passes with no answer', async () => {
+			const obj = await task()
+			// No default on silence, so only the lapse pass can see this card.
+			const posted = await storedCard(
+				obj.id,
+				card({
+					expires_at: new Date(Date.now() + 10 * MINUTE).toISOString(),
+					options: [
+						{
+							label: 'Use the short title',
+							recommended: true,
+							consequences: ['Registration page goes live today', 'Title can still be changed'],
+						},
+						{ label: 'Hold', consequences: ['Nothing changes', 'Registration waits'] },
+					],
+				}),
+			)
+			const later = new DecisionDefaultWake(db, { now: () => new Date(Date.now() + 15 * MINUTE) })
+			await later.tick()
+			await later.tick()
+
+			const rows = await records()
+			expect(rows).toHaveLength(1)
+			expect(rows[0]?.metadata).toMatchObject({
+				source: 'card_answer',
+				reason: 'lapsed',
+				card_id: String(posted.id),
+				decider: agentId,
+				asked_by: agentId,
+				card_object_id: obj.id,
+				options_offered: noPick.options_offered,
+				chosen_option: '',
+			})
+			expect(typeof (rows[0]?.metadata as Record<string, unknown>).asked_at).toBe('string')
+		})
+
+		it('writes no lapsed record before the deadline, or after the card was answered', async () => {
+			const obj = await task()
+			await storedCard(obj.id)
+			const answered = await storedCard(
+				obj.id,
+				card({
+					title: 'Which date do we pick?',
+					expires_at: new Date(Date.now() + MINUTE).toISOString(),
+				}),
+			)
+			await reply(obj.id, Number(answered.id), 'Hold')
+			const early = new DecisionDefaultWake(db, { now: () => new Date(Date.now() + 5 * MINUTE) })
+			await early.tick()
+			// The first card is still open and its deadline is an hour away; the second has its tap record.
+			const rows = await records()
+			expect(rows).toHaveLength(1)
+			expect(rows[0]?.metadata).toMatchObject({ card_id: String(answered.id), answered_via: 'tap' })
 		})
 	})
 

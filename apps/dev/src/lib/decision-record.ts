@@ -8,8 +8,18 @@
  *   - typed: a person's plain reply in the card's thread;
  *   - default: the card ran out and its default on silence was carried out
  *     (services/decision-default-wake.ts).
+ * A card can also end with no offered option picked. Each of these leaves one record marked
+ * source card_answer with a metadata.reason and the date it was asked (asked_at), and no chosen
+ * option:
+ *   - dismissed: a person hid the card without answering;
+ *   - withdrawn: the asking agent, the Chief of Staff or a newer card from the same agent retired it;
+ *   - lapsed: its deadline passed with no answer (see services/decision-default-wake.ts).
+ * A typed reply is a record with no chosen option and answered_via typed. Answered in another place
+ * (a chat, a comment elsewhere, or the person doing the thing themselves) is not recorded: the
+ * server cannot tell that cheaply, and a guess would be worse than a gap.
  * The card is the key (metadata.card_id), so a second reply in the same thread, a retry or a second
- * server instance finds the record and writes nothing.
+ * server instance finds the record and writes nothing. A no-answer record is written once per card
+ * and only while the card has no record at all; an answer is still recorded after a no-answer one.
  *
  * Agents write their own records through the objects API. Those are always marked agent_reported:
  * a record the agent wrote about itself is not an audit trail (see ensureAgentReportedSource).
@@ -30,6 +40,7 @@ import { recordEvent } from './events/record-event'
 import { logger } from './logger'
 
 export type AnsweredVia = 'tap' | 'typed' | 'default'
+export type NoAnswerReason = 'dismissed' | 'withdrawn' | 'lapsed'
 
 /** Longest answer text kept on a record. A typed reply can be long. */
 const ANSWER_MAX = 500
@@ -41,6 +52,8 @@ export interface DecisionCard {
 	/** The object the card sat on. */
 	objectId: string
 	decision: CommentDecision
+	/** When the card was posted. Set when the card is read back from its comment. */
+	askedAt?: Date
 }
 
 /**
@@ -88,13 +101,55 @@ export async function findAnsweredCard(
 }
 
 /**
+ * A decision card by its comment id: a real decision (not an exception card, not a plain approval
+ * of a prepared message) posted by an agent. Null otherwise.
+ */
+export async function loadDecisionCard(
+	db: Database,
+	params: { workspaceId: string; commentId: number },
+): Promise<DecisionCard | null> {
+	const [row] = await db
+		.select({
+			id: events.id,
+			actorId: events.actorId,
+			entityId: events.entityId,
+			data: events.data,
+			createdAt: events.createdAt,
+		})
+		.from(events)
+		.innerJoin(actors, and(eq(actors.id, events.actorId), eq(actors.type, 'agent')))
+		.where(
+			and(
+				eq(events.id, params.commentId),
+				eq(events.workspaceId, params.workspaceId),
+				eq(events.entityType, 'object'),
+				eq(events.action, 'commented'),
+				sql`${events.data}->'decision' IS NOT NULL`,
+			),
+		)
+		.limit(1)
+	if (!row) return null
+	const decision = parseCommentDecision((row.data as { decision?: unknown } | null)?.decision)
+	if (!decision || kindOf(decision) !== 'decision') return null
+	if (isPlainSendApproval(decision)) return null
+	return {
+		id: Number(row.id),
+		actorId: row.actorId,
+		objectId: row.entityId,
+		decision,
+		askedAt: row.createdAt,
+	}
+}
+
+/**
  * What the card offered and what came of it, as labels only: no summary, ask text or thread text.
  * chosen is empty for a typed reply. followed_recommendation is yes or no for a chosen option and
- * typed for a typed reply, and is left out when the card named no recommended option.
+ * typed for a typed reply, and is left out when the card named no recommended option. Pass null
+ * when the card ended with no answer at all: chosen is empty and followed_recommendation is left out.
  */
 export function cardTrail(
 	card: DecisionCard,
-	chosen: string,
+	chosen: string | null,
 ): {
 	asked_by: string
 	card_object_id: string
@@ -104,19 +159,22 @@ export function cardTrail(
 	followed_recommendation?: 'yes' | 'no' | 'typed'
 } {
 	const recommended = card.decision.options.find((option) => option.recommended)?.label ?? ''
-	const followed = !chosen
-		? ('typed' as const)
-		: recommended
-			? chosen === recommended
-				? ('yes' as const)
-				: ('no' as const)
-			: undefined
+	const followed =
+		chosen === null
+			? undefined
+			: !chosen
+				? ('typed' as const)
+				: recommended
+					? chosen === recommended
+						? ('yes' as const)
+						: ('no' as const)
+					: undefined
 	return {
 		asked_by: card.actorId,
 		card_object_id: card.objectId,
 		options_offered: JSON.stringify(card.decision.options.map((option) => option.label)),
 		recommended_option: recommended,
-		chosen_option: chosen,
+		chosen_option: chosen ?? '',
 		...(followed ? { followed_recommendation: followed } : {}),
 	}
 }
@@ -138,7 +196,10 @@ export function answerOf(
 export interface RecordCardDecisionParams {
 	workspaceId: string
 	card: DecisionCard
-	via: AnsweredVia
+	/** How the card was answered. Null (with a reason) when it ended with no answer. */
+	via: AnsweredVia | null
+	/** Why no offered option was picked. Set only when via is null. */
+	reason?: NoAnswerReason
 	/** The option label tapped or the text typed. For a default, the default option's label. */
 	answer: string
 	/** The label of the option chosen. Empty for a typed reply. */
@@ -152,6 +213,12 @@ const ALLOWED_BY: Record<AnsweredVia, string> = {
 	tap: 'A person tapped an option on the card',
 	typed: 'A person answered the card in their own words',
 	default: 'The card ran out with no answer and its default was carried out',
+}
+
+const NO_ANSWER_ALLOWED_BY: Record<NoAnswerReason, string> = {
+	dismissed: 'A person dismissed the card without answering',
+	withdrawn: 'The card was withdrawn with no answer',
+	lapsed: 'The card ran out with no answer',
 }
 
 /**
@@ -176,6 +243,9 @@ export async function recordCardDecision(
 						eq(objects.workspaceId, params.workspaceId),
 						eq(objects.type, DECISION_TYPE),
 						sql`${objects.metadata}->>'card_id' = ${String(params.card.id)}`,
+						// A card with no answer gets one such record, and only while it has none at all. An
+						// answer is recorded even if the card was dismissed or lapsed before.
+						...(params.reason ? [] : [sql`${objects.metadata}->>'reason' IS NULL`]),
 					),
 				)
 				.limit(1)
@@ -187,7 +257,7 @@ export async function recordCardDecision(
 			workspaceId: params.workspaceId,
 			actorId: params.deciderId,
 			source: 'card_answer',
-			via: params.via,
+			via: params.via ?? undefined,
 			deciderType: params.deciderType,
 		})
 		return created
@@ -204,6 +274,7 @@ export async function recordCardDecision(
 async function insertRecord(tx: Transaction, params: RecordCardDecisionParams): Promise<string> {
 	const { card } = params
 	const source: DecisionSource = 'card_answer'
+	const noAnswer = params.via === null ? params.reason : undefined
 	const [record] = await tx
 		.insert(objects)
 		.values({
@@ -213,12 +284,17 @@ async function insertRecord(tx: Transaction, params: RecordCardDecisionParams): 
 			status: 'decided',
 			metadata: {
 				source,
-				answered_via: params.via,
+				...(params.via ? { answered_via: params.via } : {}),
+				...(noAnswer
+					? { reason: noAnswer, ...(card.askedAt ? { asked_at: card.askedAt.toISOString() } : {}) }
+					: {}),
 				card_id: String(card.id),
 				what: `${card.decision.title}: ${params.answer}`.slice(0, ANSWER_MAX * 2),
 				decider: params.deciderId,
-				allowed_by: ALLOWED_BY[params.via],
-				...cardTrail(card, params.chosen),
+				allowed_by: params.via
+					? ALLOWED_BY[params.via]
+					: NO_ANSWER_ALLOWED_BY[noAnswer ?? 'lapsed'],
+				...cardTrail(card, noAnswer ? null : params.chosen),
 			},
 			driver: params.deciderId,
 			createdBy: params.deciderId,
@@ -231,7 +307,12 @@ async function insertRecord(tx: Transaction, params: RecordCardDecisionParams): 
 		action: 'created',
 		entityType: DECISION_TYPE,
 		entityId: record.id,
-		data: { source, answered_via: params.via, card_id: String(card.id) },
+		data: {
+			source,
+			card_id: String(card.id),
+			...(params.via ? { answered_via: params.via } : {}),
+			...(noAnswer ? { reason: noAnswer } : {}),
+		},
 	})
 	return record.id
 }
@@ -289,6 +370,48 @@ export async function recordDecisionForDefault(
 		deciderId: params.card.actorId,
 		deciderType: 'agent',
 	})
+}
+
+/**
+ * Writes the record for a card that ended with no offered option picked, once (see the header).
+ * The decider is the person or agent who ended it; for a lapse, the asking agent. Does nothing when
+ * the card has any record already, or is not a real decision card.
+ */
+export async function recordCardWithNoAnswer(
+	db: Database,
+	params: {
+		workspaceId: string
+		commentId: number
+		reason: NoAnswerReason
+		deciderId: string
+		deciderType: 'human' | 'agent'
+		/** The card, when the caller already has it. */
+		card?: DecisionCard
+	},
+): Promise<string | null> {
+	try {
+		const card =
+			params.card ??
+			(await loadDecisionCard(db, { workspaceId: params.workspaceId, commentId: params.commentId }))
+		if (!card) return null
+		return await recordCardDecision(db, {
+			workspaceId: params.workspaceId,
+			card,
+			via: null,
+			reason: params.reason,
+			answer: `no answer (${params.reason})`,
+			chosen: '',
+			deciderId: params.deciderId,
+			deciderType: params.deciderType,
+		})
+	} catch (err) {
+		logger.warn('Decision record not written for a card with no answer', {
+			workspaceId: params.workspaceId,
+			cardId: params.commentId,
+			error: String(err),
+		})
+		return null
+	}
 }
 
 /**

@@ -4,6 +4,7 @@ import { events, forYouDismissals, forYouWithdrawals, notifications } from '@mas
 import { FOR_YOU_KIND, parseCommentDecision } from '@maskin/shared'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { findChiefOfStaffId } from '../lib/chief-of-staff'
+import { recordCardWithNoAnswer } from '../lib/decision-record'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { buildForYouItems, forYouItemSchema } from '../lib/for-you-items'
@@ -221,6 +222,7 @@ async function setDismissed(
 	actorId: string,
 	body: DismissBody,
 	dismissed: boolean,
+	actorType?: string,
 ): Promise<boolean> {
 	const card = body.notification_id
 		? await findOwnCard(db, workspaceId, actorId, body.notification_id)
@@ -260,6 +262,16 @@ async function setDismissed(
 				.insert(forYouDismissals)
 				.values({ workspaceId, actorId, sourceCommentId: body.source_comment_id })
 				.onConflictDoNothing()
+			// A person hiding a decision card without answering it leaves a record with that reason.
+			if (actorType === 'human') {
+				await recordCardWithNoAnswer(db, {
+					workspaceId,
+					commentId: body.source_comment_id,
+					reason: 'dismissed',
+					deciderId: actorId,
+					deciderType: 'human',
+				})
+			}
 		} else {
 			await db
 				.delete(forYouDismissals)
@@ -282,6 +294,7 @@ app.openapi(dismissRoute, async (c) => {
 		c.get('actorId'),
 		c.req.valid('json'),
 		true,
+		c.get('actorType'),
 	)
 	if (!ok) return c.json(createApiError('NOT_FOUND', 'Card not found'), 404)
 	return c.json({ ok: true as const }, 200)
@@ -389,10 +402,21 @@ app.openapi(withdrawRoute, async (c) => {
 	}
 
 	// Withdrawing twice is fine: the first reason stays, and is what comes back.
-	await db
+	const [withdrawnNow] = await db
 		.insert(forYouWithdrawals)
 		.values({ sourceCommentId: commentId, workspaceId, withdrawnBy: callerId, reason })
 		.onConflictDoNothing()
+		.returning({ id: forYouWithdrawals.sourceCommentId })
+	if (withdrawnNow) {
+		// The card ends with no answer: one record with the reason, written once.
+		await recordCardWithNoAnswer(db, {
+			workspaceId,
+			commentId,
+			reason: 'withdrawn',
+			deciderId: callerId,
+			deciderType: c.get('actorType') === 'human' ? 'human' : 'agent',
+		})
+	}
 	const [stored] = await db
 		.select({ reason: forYouWithdrawals.reason })
 		.from(forYouWithdrawals)
