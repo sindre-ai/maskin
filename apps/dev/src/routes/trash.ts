@@ -258,9 +258,14 @@ app.openapi(restoreTrashRoute, (async (c) => {
 				for (const edge of extra.loop_membership) {
 					await tx
 						.insert(relationships)
-						.values(
-							reviveDates('relationship', edge) as unknown as typeof relationships.$inferInsert,
-						)
+						.values({
+							...(reviveDates(
+								'relationship',
+								edge,
+							) as unknown as typeof relationships.$inferInsert),
+							// Edges trashed before the workspace column have none; the trash entry knows it.
+							workspaceId: entry.workspaceId,
+						})
 						.onConflictDoNothing()
 				}
 			}
@@ -310,7 +315,11 @@ app.openapi(restoreTrashRoute, (async (c) => {
 		} else if (kind === 'relationship') {
 			const [inserted] = await tx
 				.insert(relationships)
-				.values(reviveDates(kind, row) as unknown as typeof relationships.$inferInsert)
+				.values({
+					...(reviveDates(kind, row) as unknown as typeof relationships.$inferInsert),
+					// Edges trashed before the workspace column have none; the trash entry knows it.
+					workspaceId: entry.workspaceId,
+				})
 				.onConflictDoNothing()
 				.returning({ id: relationships.id })
 			restored = !!inserted

@@ -22,6 +22,7 @@ import {
 	insertActor,
 	insertConversation,
 	insertObject,
+	insertRelationship,
 	insertWorkspace,
 } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
@@ -98,13 +99,12 @@ async function insertFile(
 }
 
 async function attachFileToObject(fileId: string, objectId: string, actorId: string) {
-	await db.insert(relationships).values({
+	await insertRelationship(db, actorId, {
 		sourceType: 'object',
 		sourceId: objectId,
 		targetType: 'file',
 		targetId: fileId,
 		type: 'attached',
-		createdBy: actorId,
 	})
 }
 
