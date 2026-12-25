@@ -21,11 +21,13 @@ import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import type { FileCommentDraft } from '@/lib/file-comments-context'
 import { summarizeOpenComments } from '@/lib/file-review-summary'
+import i18n from '@/lib/i18n'
 import { textCommentCardId } from '@/lib/text-comments-context'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
 import type { DesignMark, FileCommentAttachments } from '@maskin/shared'
 import { Check, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 // The review panel — 344px fixed-width right rail, per spec §Solution sketch.
 // Owns:
@@ -103,10 +105,14 @@ export interface ReviewPanelProps {
 	onClose?: () => void
 }
 
-const FILTER_LABELS: Record<ReviewFilter, string> = {
-	open: 'Open',
-	resolved: 'Resolved',
-	all: 'All',
+// The wording of the review panel, for code that is not a component.
+const tr = (key: string, options?: Record<string, unknown>): string =>
+	i18n.t(key, { ns: 'filereview', ...options })
+
+const FILTER_KEYS: Record<ReviewFilter, string> = {
+	open: 'review.filter.open',
+	resolved: 'review.filter.resolved',
+	all: 'review.filter.all',
 }
 
 export function ReviewPanel(props: ReviewPanelProps) {
@@ -141,6 +147,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		onClose,
 	} = props
 
+	const { t, i18n: translator } = useTranslation('filereview')
+	const language = translator.language
 	const { data: actors } = useActors(workspaceId, { enabled: true })
 	const actorsById = useMemo(() => {
 		const map = new Map<string, ActorListItem>()
@@ -180,10 +188,12 @@ export function ReviewPanel(props: ReviewPanelProps) {
 	// Group by page — comments carrying `page: null` (unpaged files, or legacy
 	// pins that lost their page during migration) get their own "No page" bucket
 	// pinned at the end.
+	// The page names are written in the language on screen, so a switch rebuilds them.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: language is read through tr()
 	const groups = useMemo(() => {
 		const byPage = groupByPage(pinned, currentDesignPageId, missingDesignPageIds)
 		return textGroup ? [textGroup, ...byPage] : byPage
-	}, [pinned, textGroup, currentDesignPageId, missingDesignPageIds])
+	}, [pinned, textGroup, currentDesignPageId, missingDesignPageIds, language])
 
 	const emptyCopy = emptyStateCopy(filter, roundComments.length, roundFilter !== null, textMode)
 
@@ -236,7 +246,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 				'flex h-full flex-col bg-card',
 				layout === 'inline' ? 'w-[344px] flex-shrink-0 border-l' : 'min-h-0 w-full',
 			)}
-			aria-label="Review panel"
+			aria-label={t('review.panelLabel')}
 		>
 			<PanelHeader
 				filter={filter}
@@ -328,12 +338,13 @@ function PanelHeader({
 	onClearRoundFilter: () => void
 	onClose?: () => void
 }) {
+	const { t } = useTranslation('filereview')
 	const counts: Record<ReviewFilter, number> = { open, resolved, all: total }
 	return (
 		<div className="flex flex-col gap-2 border-b p-3">
 			<div className="flex items-start justify-between gap-2">
 				<div className="flex flex-col gap-0.5">
-					<span className="eyebrow">Review</span>
+					<span className="eyebrow">{t('review.eyebrow')}</span>
 					<span className="text-sm font-semibold text-foreground" data-testid="panel-summary">
 						{summary}
 					</span>
@@ -344,7 +355,7 @@ function PanelHeader({
 						variant="ghost"
 						size="icon"
 						className="-mr-1 -mt-1 h-8 w-8 shrink-0 max-md:h-11 max-md:w-11"
-						aria-label="Close review panel"
+						aria-label={t('review.close')}
 						data-testid="review-panel-close"
 						onClick={onClose}
 					>
@@ -352,8 +363,8 @@ function PanelHeader({
 					</Button>
 				)}
 			</div>
-			<div className="flex items-center gap-1" role="tablist" aria-label="Review filter">
-				{(Object.keys(FILTER_LABELS) as ReviewFilter[]).map((key) => (
+			<div className="flex items-center gap-1" role="tablist" aria-label={t('review.filterLabel')}>
+				{(Object.keys(FILTER_KEYS) as ReviewFilter[]).map((key) => (
 					<button
 						type="button"
 						role="tab"
@@ -367,13 +378,13 @@ function PanelHeader({
 								: 'text-muted-foreground hover:bg-muted',
 						)}
 					>
-						{FILTER_LABELS[key]} <span className="tabular-nums opacity-70">{counts[key]}</span>
+						{t(FILTER_KEYS[key])} <span className="tabular-nums opacity-70">{counts[key]}</span>
 					</button>
 				))}
 			</div>
 			{roundFilter && (
 				<div className="flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-xs">
-					<span className="text-muted-foreground">Round filter active</span>
+					<span className="text-muted-foreground">{t('review.roundFilterActive')}</span>
 					<Button
 						type="button"
 						variant="ghost"
@@ -381,7 +392,7 @@ function PanelHeader({
 						className="ml-auto h-6 px-2 text-xs max-md:h-11"
 						onClick={onClearRoundFilter}
 					>
-						Clear
+						{t('review.clear')}
 					</Button>
 				</div>
 			)}
@@ -410,7 +421,7 @@ function splitTextComments(comments: FileCommentDto[]): {
 	if (inText.length === 0) return { textGroup: null, pinned: comments }
 	const inTextIds = new Set(inText.map((c) => c.id))
 	return {
-		textGroup: { key: '__text', pageLabel: 'In text', comments: inText },
+		textGroup: { key: '__text', pageLabel: tr('review.group.inText'), comments: inText },
 		pinned: comments.filter((c) => !inTextIds.has(c.id)),
 	}
 }
@@ -458,7 +469,7 @@ function groupByPage(
 		if (key === '__nopage' || key === PAGE_MISSING_KEY || key.startsWith('design:')) continue
 		groups.push({
 			key,
-			pageLabel: `Page ${Number(key) + 1}`,
+			pageLabel: tr('review.group.page', { page: Number(key) + 1 }),
 			comments: list,
 		})
 	}
@@ -469,7 +480,7 @@ function groupByPage(
 		if (!key.startsWith('design:')) continue
 		design.push({
 			key,
-			pageLabel: designNames.get(key) ?? 'Page',
+			pageLabel: designNames.get(key) ?? tr('review.group.pageFallback'),
 			comments: list,
 			current: currentDesignPageId != null && key === `design:${currentDesignPageId}`,
 		})
@@ -484,13 +495,13 @@ function groupByPage(
 	if (missing)
 		groups.splice(design.length, 0, {
 			key: PAGE_MISSING_KEY,
-			pageLabel: 'Page not found',
+			pageLabel: tr('review.group.pageNotFound'),
 			comments: missing,
 		})
 	if (byPage.has('__nopage')) {
 		groups.push({
 			key: '__nopage',
-			pageLabel: 'No page',
+			pageLabel: tr('review.group.noPage'),
 			// biome-ignore lint/style/noNonNullAssertion: guarded by the has() check
 			comments: byPage.get('__nopage')!,
 		})
@@ -519,6 +530,7 @@ function PageGroup({
 	missingElementIds?: ReadonlySet<string>
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 }) {
+	const { t } = useTranslation('filereview')
 	// Thread rendering: any comment with `parentId === null` is a root; its
 	// replies are children (recursively). We flatten only one level here — the
 	// panel-only threading in the spec allows nested threads but the UI in
@@ -541,7 +553,7 @@ function PageGroup({
 							className="rounded-sm bg-secondary px-1.5 py-0.5 text-[9px] font-medium text-secondary-foreground"
 							data-testid="current-page-label"
 						>
-							Current page
+							{t('review.currentPage')}
 						</span>
 					)}
 				</div>
@@ -603,6 +615,7 @@ function CommentCard({
 	elementMissing?: boolean
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 }) {
+	const { t } = useTranslation('filereview')
 	const author = actorsById.get(comment.authorId)
 	const resolvedActor = comment.resolvedBy ? actorsById.get(comment.resolvedBy) : null
 	const isResolved = Boolean(comment.resolvedAt)
@@ -640,11 +653,11 @@ function CommentCard({
 			<header className="flex items-center gap-2">
 				<ActorAvatar
 					id={author?.id}
-					name={author?.name ?? 'Unknown'}
+					name={author?.name ?? t('review.unknown')}
 					type={author?.type ?? 'human'}
 					size="sm"
 				/>
-				<span className="font-medium text-foreground">{author?.name ?? 'Unknown'}</span>
+				<span className="font-medium text-foreground">{author?.name ?? t('review.unknown')}</span>
 				<RelativeTime
 					date={comment.createdAt}
 					className="text-[11px] text-muted-foreground"
@@ -654,9 +667,9 @@ function CommentCard({
 					<span
 						className="ml-auto rounded-sm bg-secondary px-1.5 py-0.5 text-[9px] font-medium uppercase text-secondary-foreground"
 						data-testid="comment-sent-badge"
-						title={`Sent to ${resolvedActor?.name ?? 'driver'}`}
+						title={t('review.sentTo', { name: resolvedActor?.name ?? t('review.driver') })}
 					>
-						Sent
+						{t('review.sent')}
 					</span>
 				) : null}
 			</header>
@@ -669,7 +682,7 @@ function CommentCard({
 			)}
 			{designMark && (
 				<DesignTarget
-					label={designMark.elementText || comment.selector || 'Element'}
+					label={designMark.elementText || comment.selector || t('review.elementFallback')}
 					missing={elementMissing ?? false}
 					onGo={() => onActivate?.(comment.id)}
 				/>
@@ -680,7 +693,9 @@ function CommentCard({
 				{isResolved ? (
 					<>
 						<span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-							Resolved {resolvedActor?.name ? `· ${resolvedActor.name}` : ''}
+							{resolvedActor?.name
+								? t('review.resolvedBy', { name: resolvedActor.name })
+								: t('review.resolved')}
 						</span>
 						<ViewerTooltip className="ml-auto inline-flex">
 							<Button
@@ -691,7 +706,7 @@ function CommentCard({
 								disabled={!canWrite}
 								onClick={() => onReopen(comment)}
 							>
-								Reopen
+								{t('review.reopen')}
 							</Button>
 						</ViewerTooltip>
 					</>
@@ -705,7 +720,7 @@ function CommentCard({
 							disabled={!canWrite}
 							onClick={() => onResolve(comment)}
 						>
-							<Check size={12} /> Resolve
+							<Check size={12} /> {t('review.resolve')}
 						</Button>
 					</ViewerTooltip>
 				)}
@@ -754,12 +769,6 @@ function CommentAttachments({
 	)
 }
 
-// A draft on selected text reuses the compose box's own line; the pin draft's
-// line speaks of what the driver sees, which a text comment does not promise.
-const TEXT_DRAFT_PLACEHOLDER = 'Add a comment…'
-
-export const ORPHANED_NOTE = 'The commented text was edited. The comment is kept here.'
-
 const QUOTE_CLASS =
 	'line-clamp-2 w-full rounded-md bg-secondary px-2 py-1 text-left text-[11px] text-muted-foreground'
 
@@ -775,20 +784,21 @@ function CommentQuote({
 	orphaned: boolean
 	onGo: () => void
 }) {
+	const { t } = useTranslation('filereview')
 	if (orphaned) {
 		return (
 			<>
 				<p className={cn(QUOTE_CLASS, 'line-through')} data-testid="comment-quote-orphaned">
 					{quote}
 				</p>
-				<p className="text-[11px] text-warning">{ORPHANED_NOTE}</p>
+				<p className="text-[11px] text-warning">{t('review.orphanedNote')}</p>
 			</>
 		)
 	}
 	return (
 		<button
 			type="button"
-			aria-label="Go to commented text"
+			aria-label={t('review.goToText')}
 			title={quote}
 			onClick={onGo}
 			className={cn(
@@ -812,11 +822,12 @@ function DesignTarget({
 	missing: boolean
 	onGo: () => void
 }) {
+	const { t } = useTranslation('filereview')
 	return (
 		<>
 			<button
 				type="button"
-				aria-label="Show in mockup"
+				aria-label={t('review.showInMockup')}
 				title={label}
 				onClick={onGo}
 				className={cn(
@@ -828,7 +839,7 @@ function DesignTarget({
 			</button>
 			{missing && (
 				<p className="text-[11px] text-warning" data-testid="element-not-found">
-					Element not found on this page
+					{t('review.elementNotFound')}
 				</p>
 			)}
 		</>
@@ -860,13 +871,14 @@ function DraftGroup({
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
 }) {
+	const { t } = useTranslation('filereview')
 	return (
 		<div className="border-b bg-warning/5 last:border-b-0" data-viewer-state="draft-in-progress">
 			<div className="sticky top-0 z-10 flex items-center justify-between border-b bg-warning/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-warning">
-				<span>Drafts</span>
+				<span>{t('review.drafts')}</span>
 				<span
 					className="tabular-nums"
-					aria-label={`${drafts.length} unsent draft${drafts.length === 1 ? '' : 's'}`}
+					aria-label={t('review.unsentDrafts', { count: drafts.length })}
 				>
 					{drafts.length}
 				</span>
@@ -894,10 +906,10 @@ function DraftGroup({
 	)
 }
 
-const DESIGN_CHANGE_LABEL = {
-	edit: 'Text change',
-	remove: 'Delete',
-	duplicate: 'Duplicate',
+const DESIGN_CHANGE_KEY = {
+	edit: 'review.change.edit',
+	remove: 'review.change.remove',
+	duplicate: 'review.change.duplicate',
 } as const
 
 function DesignChangeSummary({
@@ -907,6 +919,7 @@ function DesignChangeSummary({
 	mark: DesignMark
 	selector: string | null
 }) {
+	const { t } = useTranslation('filereview')
 	return (
 		<div className="flex flex-col gap-0.5 text-xs">
 			{mark.kind === 'edit' ? (
@@ -920,7 +933,7 @@ function DesignChangeSummary({
 				<p className="break-words text-foreground">{mark.elementText || selector}</p>
 			)}
 			{mark.kind === 'remove' && (
-				<p className="text-[11px] text-muted-foreground">Agent will also close the leftover gap.</p>
+				<p className="text-[11px] text-muted-foreground">{t('review.removeGapNote')}</p>
 			)}
 		</div>
 	)
@@ -951,6 +964,7 @@ function DraftCard({
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
 }) {
+	const { t } = useTranslation('filereview')
 	const isMobile = useIsMobile()
 	const cardRef = useRef<HTMLElement | null>(null)
 	// A new draft opens at the end of a list that can be long: bring it into view.
@@ -973,9 +987,11 @@ function DraftCard({
 			>
 				<header className="flex items-center gap-2 text-[11px] text-muted-foreground">
 					<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
-						{DESIGN_CHANGE_LABEL[mark.kind]}
+						{t(DESIGN_CHANGE_KEY[mark.kind])}
 					</span>
-					<span className="min-w-0 truncate">{mark.pageName || mark.pageId || 'No page'}</span>
+					<span className="min-w-0 truncate">
+						{mark.pageName || mark.pageId || t('review.group.noPage')}
+					</span>
 				</header>
 				<DesignChangeSummary mark={mark} selector={draft.selector} />
 				<div className="flex items-center gap-1">
@@ -986,7 +1002,7 @@ function DraftCard({
 						className="h-7 px-2 text-xs max-md:h-11"
 						onClick={() => onRemoveDraft(draft.tempId)}
 					>
-						Discard
+						{t('review.discard')}
 					</Button>
 				</div>
 			</article>
@@ -1012,17 +1028,25 @@ function DraftCard({
 		>
 			<header className="flex items-center gap-2 text-[11px] text-muted-foreground">
 				<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
-					Draft
+					{t('review.draft')}
 				</span>
 				{!textAnchor && draft.designMark && (
 					<span className="min-w-0 truncate">
-						{draft.designMark.pageName || draft.designMark.pageId || 'No page'}
+						{draft.designMark.pageName || draft.designMark.pageId || t('review.group.noPage')}
 					</span>
 				)}
 				{!textAnchor && !draft.designMark && (
 					<span>
-						{draft.page !== null ? `Page ${draft.page + 1}` : 'Unpaged'} · pin (
-						{Math.round(draft.positionDoc.x * 100)}%, {Math.round(draft.positionDoc.y * 100)}%)
+						{draft.page !== null
+							? t('review.draftPin', {
+									page: draft.page + 1,
+									x: Math.round(draft.positionDoc.x * 100),
+									y: Math.round(draft.positionDoc.y * 100),
+								})
+							: t('review.draftPinUnpaged', {
+									x: Math.round(draft.positionDoc.x * 100),
+									y: Math.round(draft.positionDoc.y * 100),
+								})}
 					</span>
 				)}
 			</header>
@@ -1049,13 +1073,13 @@ function DraftCard({
 				autoFocus
 				placeholder={
 					textAnchor
-						? TEXT_DRAFT_PLACEHOLDER
+						? t('review.draftPlaceholder.text')
 						: isMobile
-							? 'What should change here?'
-							: 'What should change here? Use @ to mention an agent'
+							? t('review.draftPlaceholder.mobile')
+							: t('review.draftPlaceholder.desktop')
 				}
-				hint={isMobile ? 'Tap ↑ to add' : 'Enter to add · + to attach'}
-				submitLabel="Add comment"
+				hint={isMobile ? t('review.draftHint.mobile') : t('review.draftHint.desktop')}
+				submitLabel={t('review.addComment')}
 				touchTargets
 				initialText={draft.body}
 				onTextChange={(text) => onUpdateDraftBody(draft.tempId, text)}
@@ -1092,7 +1116,7 @@ function DraftCard({
 					className="h-7 px-2 text-xs max-md:h-11"
 					onClick={() => onRemoveDraft(draft.tempId)}
 				>
-					Discard
+					{t('review.discard')}
 				</Button>
 			</div>
 		</article>
@@ -1120,6 +1144,7 @@ function PanelFoot({
 	onSelectTarget?: (targetId: string | null) => void
 	actorsById: Map<string, ActorListItem>
 }) {
+	const { t } = useTranslation('filereview')
 	// The Send button's enabled/disabled rule follows the spec's provenance
 	// contract: 'enabled' fires immediately; 'picker-required' means the many-
 	// variant user hasn't picked a target yet; 'disabled' covers 0-attach,
@@ -1149,16 +1174,16 @@ function PanelFoot({
 				data-viewer-state="post-send"
 			>
 				<div className="flex items-center gap-2 font-medium text-foreground">
-					<span>Sent · {sendState.lockedDriverName ?? 'driver'}</span>
+					<span>
+						{t('review.foot.sent', { name: sendState.lockedDriverName ?? t('review.driver') })}
+					</span>
 					{sendState.lockedDriverType === 'agent' && (
 						<span className="ml-auto rounded-sm bg-secondary px-1.5 py-0.5 text-[9px] font-medium uppercase text-secondary-foreground">
-							🔒 Awaiting agent response
+							{t('review.foot.awaiting')}
 						</span>
 					)}
 				</div>
-				<p className="text-[11px] text-muted-foreground">
-					Round locked for this session. Start a new draft to open a fresh round.
-				</p>
+				<p className="text-[11px] text-muted-foreground">{t('review.foot.locked')}</p>
 			</div>
 		)
 	}
@@ -1176,19 +1201,19 @@ function PanelFoot({
 			)}
 			<div className="text-[11px] text-muted-foreground" data-testid="panel-foot-status">
 				{unsentCount === 0
-					? 'Add comments on the stage, then send the round.'
-					: `${unsentCount} comment${unsentCount === 1 ? '' : 's'} ready to send.`}
+					? t('review.foot.statusEmpty')
+					: t('review.foot.ready', { count: unsentCount })}
 			</div>
 			{receivers.length > 1 && onSelectTarget && (
 				<div className="flex items-center gap-2 text-xs text-muted-foreground">
-					<span className="shrink-0">Send to</span>
+					<span className="shrink-0">{t('review.foot.sendTo')}</span>
 					<Select value={target?.id ?? ''} onValueChange={(id) => onSelectTarget(id)}>
 						<SelectTrigger
 							className="min-w-0 flex-1 max-md:h-11"
-							aria-label="Where to send the round"
+							aria-label={t('review.foot.sendToLabel')}
 							data-testid="panel-send-to"
 						>
-							<SelectValue placeholder="Pick where to send it" />
+							<SelectValue placeholder={t('review.foot.sendToPlaceholder')} />
 						</SelectTrigger>
 						<SelectContent>
 							{receivers.map((r) => (
@@ -1223,11 +1248,14 @@ function PanelFoot({
 			<div className="flex items-center gap-2">
 				<div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
 					{hasReceiver ? (
-						<>
-							Send round to <b className="font-semibold text-foreground">{receiverLabel}</b>
-						</>
+						<Trans
+							ns="filereview"
+							i18nKey="review.foot.sendRoundTo"
+							values={{ name: receiverLabel }}
+							components={{ b: <b className="font-semibold text-foreground" /> }}
+						/>
 					) : (
-						'Send round'
+						t('review.foot.sendRound')
 					)}
 				</div>
 				<ViewerTooltip className="flex flex-col">
@@ -1246,10 +1274,14 @@ function PanelFoot({
 							if (id) onSendRound(id)
 						}}
 						title={receiver ? undefined : (disabledReason ?? undefined)}
-						aria-label={hasReceiver ? `Send round to ${receiverLabel}` : 'Send round'}
+						aria-label={
+							hasReceiver
+								? t('review.foot.sendRoundToLabel', { name: receiverLabel })
+								: t('review.foot.sendRound')
+						}
 						data-testid="panel-send-round"
 					>
-						{isSending ? 'Sending…' : 'Send'}
+						{isSending ? t('review.foot.sending') : t('review.foot.send')}
 					</Button>
 				</ViewerTooltip>
 			</div>
@@ -1273,46 +1305,44 @@ function emptyStateCopy(
 	if (roundScoped) {
 		if (totalCommentCount === 0) {
 			return {
-				title: 'No comments in this round',
-				description: 'Clear the round filter to see the rest of the file.',
+				title: tr('review.empty.round.none.title'),
+				description: tr('review.empty.round.none.description'),
 			}
 		}
 		if (filter === 'open') {
 			return {
-				title: 'No open comments in this round',
-				description: 'Every comment in this round has been resolved.',
+				title: tr('review.empty.round.open.title'),
+				description: tr('review.empty.round.open.description'),
 			}
 		}
 		if (filter === 'resolved') {
 			return {
-				title: 'No resolved comments in this round',
-				description: 'Resolved comments show up here once you check them off.',
+				title: tr('review.empty.round.resolved.title'),
+				description: tr('review.empty.resolved.description'),
 			}
 		}
 	}
 	if (totalCommentCount === 0) {
 		return {
-			title: 'No review comments yet',
-			description: textMode
-				? 'Select text in the document to comment on it.'
-				: 'Click on the stage to place a pin and start a round.',
+			title: tr('review.empty.none.title'),
+			description: textMode ? tr('review.empty.none.text') : tr('review.empty.none.stage'),
 		}
 	}
 	if (filter === 'resolved') {
 		return {
-			title: 'No resolved comments yet',
-			description: 'Resolved comments show up here once you check them off.',
+			title: tr('review.empty.resolved.title'),
+			description: tr('review.empty.resolved.description'),
 		}
 	}
 	if (filter === 'open') {
 		return {
-			title: 'No open comments',
-			description: 'Every comment on this file has been resolved.',
+			title: tr('review.empty.open.title'),
+			description: tr('review.empty.open.description'),
 		}
 	}
 	return {
-		title: 'No comments match',
-		description: 'Change the filter to see comments in other states.',
+		title: tr('review.empty.filtered.title'),
+		description: tr('review.empty.filtered.description'),
 	}
 }
 
@@ -1324,13 +1354,13 @@ function deriveDisabledReason(
 	// A flow or chat can make a file with no attached item sendable, so the variant only explains
 	// a refusal when Send really is off.
 	if (provenance.send === 'disabled') {
-		if (provenance.variant === 'zero') return "This file isn't linked to a bet, task, flow or chat"
-		if (provenance.variant === 'archived') return 'The attached item is archived'
-		if (provenance.variant === 'orphaned') return 'The attached item was archived mid-review'
+		if (provenance.variant === 'zero') return tr('review.disabled.zero')
+		if (provenance.variant === 'archived') return tr('review.disabled.archived')
+		if (provenance.variant === 'orphaned') return tr('review.disabled.orphaned')
 	}
-	if (provenance.send === 'picker-required') return 'Pick a target item first'
-	if (unsentCount === 0) return 'Nothing to send yet'
-	if (!target) return 'No target item'
+	if (provenance.send === 'picker-required') return tr('review.disabled.picker')
+	if (unsentCount === 0) return tr('review.disabled.nothing')
+	if (!target) return tr('review.disabled.noTarget')
 	return null
 }
 

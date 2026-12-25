@@ -40,6 +40,7 @@ import {
 	readDesignSelection,
 } from '@/lib/design-mode'
 import { base64ToBytes, decodeBase64Utf8, downloadFile } from '@/lib/file-utils'
+import i18n from '@/lib/i18n'
 import { handleBridgeMessage } from '@/lib/loop-view-bridge'
 import {
 	ISOLATION_LOAD_MESSAGE,
@@ -97,6 +98,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { EditableMarkdownStage, useEditableMarkdown } from './editable-markdown-stage'
 import {
 	MediaPlayer,
@@ -280,12 +282,13 @@ export function ViewerStage({
 }
 
 function PreviewUnavailableStage({ file }: { file: FileDetail }) {
+	const { t } = useTranslation('fileview')
 	return (
 		<StageFrame>
 			<div className="flex h-full w-full items-center justify-center p-8">
 				<EmptyState
-					title="Preview not available"
-					description={`Files of type ${file.mimeType} can't be previewed here. Use the download action to open them locally.`}
+					title={t('stage.noPreviewTitle')}
+					description={t('stage.noPreviewDescription', { type: file.mimeType })}
 				/>
 			</div>
 		</StageFrame>
@@ -410,6 +413,7 @@ function HtmlViewerStage({
 	onDesignScreens?: (ids: string[]) => void
 	onDesignLocated?: (result: DesignLocated) => void
 }) {
+	const { t } = useTranslation('fileview')
 	const navigate = useNavigate()
 	const html = useMemo(() => fileText(file), [file])
 	// Variant resolution (viewer-detect.ts) decides which render path applies:
@@ -627,7 +631,11 @@ function HtmlViewerStage({
 				setSelection(null)
 				if (change.kind === 'remove') {
 					const what = change.text ? `"${change.text.slice(0, 40)}"` : `<${change.tag}>`
-					setToast({ id: change.id, label: `Deleted ${what}`, restored: false })
+					setToast({
+						id: change.id,
+						label: i18n.t('stage.deleted', { ns: 'fileview', what }),
+						restored: false,
+					})
 				}
 			}
 		}
@@ -1186,7 +1194,7 @@ function HtmlViewerStage({
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: role="application" is a focusable keyboard-driven region — the stage owns the shortcut set and is focused on mount
 				tabIndex={0}
 				onKeyDown={handleKeyDown}
-				aria-label={`Viewer for ${file.name}`}
+				aria-label={t('stage.viewerFor', { name: file.name })}
 				data-viewer-state={blocked ? 'iframe-blocked' : fitSize ? 'ready' : 'loading'}
 			>
 				{showRefreshBar && (
@@ -1256,7 +1264,7 @@ function HtmlViewerStage({
 									// A Refresh replaces the frame so the view asks again and draws the new rows.
 									key={bridged ? refresh.generation : undefined}
 									ref={iframeRef}
-									title={`Preview of ${file.name}`}
+									title={t('body.previewOf', { name: file.name })}
 									srcDoc={srcDoc}
 									// No `allow-same-origin`, so the frame's fetch/XHR sees a
 									// null origin and same-origin checks against the app fail
@@ -1346,6 +1354,7 @@ function PageControls({
 	onPrev: () => void
 	onNext: () => void
 }) {
+	const { t } = useTranslation('fileview')
 	return (
 		<div
 			className="pointer-events-none absolute bottom-20 left-4 z-10 flex items-center gap-1 rounded-md border border-border bg-card p-1 shadow-md sm:bottom-4 xl:hidden"
@@ -1358,7 +1367,7 @@ function PageControls({
 					size="sm"
 					onClick={onPrev}
 					disabled={index <= 0}
-					aria-label="Previous page"
+					aria-label={t('stage.previousPage')}
 				>
 					<ChevronLeft size={14} />
 				</Button>
@@ -1374,7 +1383,7 @@ function PageControls({
 					size="sm"
 					onClick={onNext}
 					disabled={index >= total - 1}
-					aria-label="Next page"
+					aria-label={t('stage.nextPage')}
 				>
 					<ChevronRight size={14} />
 				</Button>
@@ -1394,6 +1403,7 @@ function ZoomControls({
 	onStep: (dir: 'in' | 'out') => void
 	canFit: boolean
 }) {
+	const { t } = useTranslation('fileview')
 	const percent = Math.round(zoom * 100)
 	return (
 		<div className="pointer-events-none absolute bottom-4 right-4 z-10 flex items-center gap-1 rounded-md border border-border bg-card p-1 shadow-md">
@@ -1404,7 +1414,7 @@ function ZoomControls({
 					size="sm"
 					onClick={() => onStep('out')}
 					disabled={zoom <= ZOOM_MIN}
-					aria-label="Zoom out"
+					aria-label={t('stage.zoomOut')}
 				>
 					<Minus size={14} />
 				</Button>
@@ -1420,7 +1430,7 @@ function ZoomControls({
 					size="sm"
 					onClick={() => onStep('in')}
 					disabled={zoom >= ZOOM_MAX}
-					aria-label="Zoom in"
+					aria-label={t('stage.zoomIn')}
 				>
 					<Plus size={14} />
 				</Button>
@@ -1430,8 +1440,8 @@ function ZoomControls({
 					size="sm"
 					onClick={onFit}
 					disabled={!canFit}
-					aria-label="Fit to width"
-					title="Fit to width (0)"
+					aria-label={t('stage.fitToWidth')}
+					title={t('stage.fitToWidthShortcut')}
 				>
 					<Maximize2 size={14} />
 				</Button>
@@ -1441,6 +1451,7 @@ function ZoomControls({
 }
 
 function IframeBlockedFallback({ file }: { file: FileDetail }) {
+	const { t } = useTranslation('fileview')
 	// The blocked tile is the one surface a user reaches when the sandbox never
 	// reported a doc size, so it has to offer a way forward that doesn't depend on
 	// the frame rendering. View source opens the raw text as a text/plain blob —
@@ -1460,21 +1471,23 @@ function IframeBlockedFallback({ file }: { file: FileDetail }) {
 				<div className="mx-auto mb-3 flex h-8 w-8 items-center justify-center rounded-full bg-warning/10 text-warning">
 					<AlertTriangle size={16} />
 				</div>
-				<h2 className="text-sm font-semibold text-foreground">Preview didn't load</h2>
+				<h2 className="text-sm font-semibold text-foreground">{t('stage.blockedTitle')}</h2>
 				<p className="mt-1 text-xs text-muted-foreground">
-					The document didn't respond within 8 seconds — it may be blocked by its own
-					content-security policy or otherwise fail to render inside the sandbox. Open the source or
-					download <span className="font-medium text-foreground">{file.name}</span> to read it
-					locally.
+					<Trans
+						t={t}
+						i18nKey="stage.blockedBody"
+						values={{ name: file.name }}
+						components={{ name: <span className="font-medium text-foreground" /> }}
+					/>
 				</p>
 				<div className="mt-4 flex items-center justify-center gap-2">
 					<Button type="button" variant="outline" size="sm" onClick={handleViewSource}>
 						<Code size={14} />
-						View source
+						{t('stage.viewSource')}
 					</Button>
 					<Button type="button" variant="default" size="sm" onClick={() => downloadFile(file)}>
 						<Download size={14} />
-						Download
+						{t('stage.download')}
 					</Button>
 				</div>
 			</div>
@@ -1578,13 +1591,14 @@ function DesignToolbar({
 	onDuplicate: () => void
 	onDelete: () => void
 }) {
+	const { t } = useTranslation('fileview')
 	const { x, y, h } = selection.bounds
 	const above = y * zoom - 40
 	const top = above >= 0 ? above : (y + h) * zoom + 4
 	return (
 		<div
 			role="toolbar"
-			aria-label="Element actions"
+			aria-label={t('toolbar.elementActions')}
 			data-testid="design-toolbar"
 			className="absolute z-10 flex items-center gap-1 rounded-md border border-border bg-popover p-1 shadow-lg"
 			style={{ left: Math.max(0, x * zoom), top }}
@@ -1595,10 +1609,10 @@ function DesignToolbar({
 				size="sm"
 				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
 				onClick={onComment}
-				aria-label="Comment"
+				aria-label={t('toolbar.comment')}
 			>
 				<MessageSquarePlus size={14} />
-				<span className="hidden sm:inline">Comment</span>
+				<span className="hidden sm:inline">{t('toolbar.comment')}</span>
 			</Button>
 			<Button
 				type="button"
@@ -1606,10 +1620,10 @@ function DesignToolbar({
 				size="sm"
 				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
 				onClick={onParent}
-				aria-label="Select parent"
+				aria-label={t('toolbar.selectParent')}
 			>
 				<CornerLeftUp size={14} />
-				<span className="hidden sm:inline">Select parent</span>
+				<span className="hidden sm:inline">{t('toolbar.selectParent')}</span>
 			</Button>
 			<Button
 				type="button"
@@ -1618,11 +1632,11 @@ function DesignToolbar({
 				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
 				onClick={onEdit}
 				disabled={!selection.editable}
-				aria-label="Edit text"
-				title={selection.editable ? undefined : 'Select an element that holds only text'}
+				aria-label={t('toolbar.editText')}
+				title={selection.editable ? undefined : t('toolbar.editTextHint')}
 			>
 				<Pencil size={14} />
-				<span className="hidden sm:inline">Edit text</span>
+				<span className="hidden sm:inline">{t('toolbar.editText')}</span>
 			</Button>
 			<Button
 				type="button"
@@ -1631,10 +1645,10 @@ function DesignToolbar({
 				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
 				onClick={onDuplicate}
 				disabled={selection.isRoot}
-				aria-label="Duplicate"
+				aria-label={t('toolbar.duplicate')}
 			>
 				<Copy size={14} />
-				<span className="hidden sm:inline">Duplicate</span>
+				<span className="hidden sm:inline">{t('toolbar.duplicate')}</span>
 			</Button>
 			<Button
 				type="button"
@@ -1643,10 +1657,10 @@ function DesignToolbar({
 				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
 				onClick={onDelete}
 				disabled={selection.isRoot}
-				aria-label="Delete"
+				aria-label={t('toolbar.delete')}
 			>
 				<Trash2 size={14} />
-				<span className="hidden sm:inline">Delete</span>
+				<span className="hidden sm:inline">{t('toolbar.delete')}</span>
 			</Button>
 		</div>
 	)
@@ -1663,13 +1677,14 @@ function DesignToast({
 	restored: boolean
 	onUndo: () => void
 }) {
+	const { t } = useTranslation('fileview')
 	return (
 		<output
 			aria-live="polite"
 			data-testid="design-toast"
 			className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-md border border-border bg-popover px-3 py-2 text-sm shadow-lg motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
 		>
-			<span className="max-w-[60vw] truncate">{restored ? 'Restored' : label}</span>
+			<span className="max-w-[60vw] truncate">{restored ? t('toolbar.restored') : label}</span>
 			{!restored && (
 				<Button
 					type="button"
@@ -1678,7 +1693,7 @@ function DesignToast({
 					className="h-7 px-2 max-md:h-11"
 					onClick={onUndo}
 				>
-					Undo
+					{t('toolbar.undo')}
 				</Button>
 			)}
 		</output>

@@ -11,8 +11,10 @@ import { cn } from '@/lib/cn'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
 import { pickTarget, resolveProvenance } from '@/lib/viewer-provenance'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { ChevronDown } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // The strip renders one row under the top bar. Its six shapes come from
 // `resolveProvenance` (see viewer-provenance.ts §The 6 variants) plus the
@@ -45,6 +47,7 @@ export function ProvenanceStrip({
 	onSelectTarget,
 	onReattach,
 }: ProvenanceStripProps) {
+	const { t } = useTranslation('fileview')
 	const resolved = useMemo<ProvenanceResolution>(() => {
 		const base = resolveProvenance(attachers)
 		// If the caller already picked (persisted in the URL or panel state),
@@ -73,18 +76,27 @@ export function ProvenanceStrip({
 						: 'bg-muted',
 			)}
 		>
-			{renderStripContent({ workspaceId, resolved, selectedTargetId, onSelectTarget, onReattach })}
+			{renderStripContent({
+				t,
+				workspaceId,
+				resolved,
+				selectedTargetId,
+				onSelectTarget,
+				onReattach,
+			})}
 		</div>
 	)
 }
 
 function renderStripContent({
+	t,
 	workspaceId,
 	resolved,
 	selectedTargetId,
 	onSelectTarget,
 	onReattach,
 }: {
+	t: TFunction
 	workspaceId: string
 	resolved: ProvenanceResolution
 	selectedTargetId: string | null
@@ -96,7 +108,7 @@ function renderStripContent({
 		const [only] = resolved.strip.objects
 		return (
 			<>
-				<span className="text-muted-foreground">Attached to</span>
+				<span className="text-muted-foreground">{t('strip.attachedTo')}</span>
 				<AttacherLink workspaceId={workspaceId} attacher={only} />
 				<span className="text-muted-foreground">·</span>
 				<span className="text-muted-foreground">{only.attacherName}</span>
@@ -117,7 +129,7 @@ function renderStripContent({
 		const other = resolved.pickerOptions.find((o) => o.id !== picked.id) ?? null
 		return (
 			<>
-				<span className="text-muted-foreground">Attached to</span>
+				<span className="text-muted-foreground">{t('strip.attachedTo')}</span>
 				<AttacherLink workspaceId={workspaceId} attacher={picked} />
 				{other && (
 					<Button
@@ -126,9 +138,9 @@ function renderStripContent({
 						size="sm"
 						className="h-6 px-2 text-xs max-md:h-11"
 						onClick={() => onSelectTarget(other.id)}
-						aria-label={`Switch context to ${other.title}`}
+						aria-label={t('strip.switchContextTo', { title: other.title })}
 					>
-						Switch context
+						{t('strip.switchContext')}
 					</Button>
 				)}
 				<DriverTypeMarker driverType={picked.driverType} />
@@ -142,7 +154,7 @@ function renderStripContent({
 		const picked = pickedId ? (resolved.pickerOptions.find((o) => o.id === pickedId) ?? null) : null
 		return (
 			<>
-				<span className="text-muted-foreground">Attached to</span>
+				<span className="text-muted-foreground">{t('strip.attachedTo')}</span>
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
 						<Button
@@ -150,9 +162,9 @@ function renderStripContent({
 							variant="ghost"
 							size="sm"
 							className="h-6 gap-1 px-2 text-xs max-md:h-11"
-							aria-label="Pick target item for the review round"
+							aria-label={t('strip.pickTarget')}
 						>
-							{picked ? picked.title : `${resolved.pickerOptions.length} items`}
+							{picked ? picked.title : t('strip.items', { count: resolved.pickerOptions.length })}
 							<ChevronDown size={12} />
 						</Button>
 					</DropdownMenuTrigger>
@@ -179,7 +191,7 @@ function renderStripContent({
 		const [archived] = resolved.strip.objects
 		return (
 			<>
-				<span>Attached to (archived):</span>
+				<span>{t('strip.attachedToArchived')}</span>
 				<AttacherLink workspaceId={workspaceId} attacher={archived} muted />
 			</>
 		)
@@ -191,7 +203,7 @@ function renderStripContent({
 		const [orphan] = resolved.strip.objects
 		return (
 			<>
-				<span>Orphaned:</span>
+				<span>{t('strip.orphaned')}</span>
 				<AttacherLink workspaceId={workspaceId} attacher={orphan} muted />
 				{onReattach && (
 					<Button
@@ -201,7 +213,7 @@ function renderStripContent({
 						className="h-6 px-1 text-xs max-md:h-11"
 						onClick={onReattach}
 					>
-						Re-attach
+						{t('strip.reattach')}
 					</Button>
 				)}
 			</>
@@ -245,13 +257,14 @@ function DriverTypeMarker({
 }: {
 	driverType: 'human' | 'agent' | null
 }) {
+	const { t } = useTranslation('fileview')
 	if (driverType !== 'agent') return null
 	return (
 		<span
 			data-testid="strip-agent-driver-marker"
 			className="ml-auto rounded-sm bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground"
 		>
-			Agent driver
+			{t('strip.agentDriver')}
 		</span>
 	)
 }

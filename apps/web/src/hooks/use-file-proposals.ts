@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
 // Open change proposals an agent made on a markdown file. Read-only for any
@@ -65,7 +66,7 @@ export function useRejectChange(workspaceId: string, fileId: string) {
 	return useDecide(
 		({ proposalId, changeId }: DecideInput) =>
 			api.fileProposals.reject(workspaceId, fileId, proposalId, changeId),
-		"Couldn't reject this change. Try again.",
+		i18n.t('proposals.error.rejectOne', { ns: 'filereview' }),
 	)
 }
 
@@ -88,6 +89,6 @@ export function useRejectAll(workspaceId: string, fileId: string) {
 	return useDecide(
 		({ proposalId, changeIds }: DecideAllInput) =>
 			api.fileProposals.rejectAll(workspaceId, fileId, proposalId, changeIds),
-		"Couldn't reject these changes. Try again.",
+		i18n.t('proposals.error.rejectMany', { ns: 'filereview' }),
 	)
 }

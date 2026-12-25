@@ -3,6 +3,7 @@ import { useCreateRelationship } from '@/hooks/use-relationships'
 import type { RelationshipCreatedSource } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import { readFileAsBase64 } from '@/lib/file-utils'
+import i18n from '@/lib/i18n'
 import { assertUploadable, isLargeFile } from '@/lib/large-file-upload'
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
@@ -62,7 +63,7 @@ export function useObjectFileAttachments({
 							type: ATTACHED_REL_TYPE,
 							source: options?.source,
 						})
-						toast.success(`Uploaded ${file.name}`)
+						toast.success(i18n.t('upload.done', { ns: 'files', name: file.name }))
 					} catch {
 						failed.push(file.name)
 						// The row exists but nothing points at it — an upload the user
@@ -72,9 +73,16 @@ export function useObjectFileAttachments({
 						if (createdId) await api.files.delete(workspaceId, createdId).catch(() => {})
 					}
 				}
-				if (failed.length === 1) toast.error(`Failed to upload ${failed[0]}`)
+				if (failed.length === 1)
+					toast.error(i18n.t('upload.failedOne', { ns: 'files', name: failed[0] }))
 				else if (failed.length > 1)
-					toast.error(`Failed to upload ${failed.length} files: ${failed.join(', ')}`)
+					toast.error(
+						i18n.t('upload.failedMany', {
+							ns: 'files',
+							total: failed.length,
+							names: failed.join(', '),
+						}),
+					)
 			} finally {
 				setIsUploading(false)
 			}

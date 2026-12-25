@@ -1,5 +1,6 @@
 import type { FileDetail } from '@/lib/api'
 import { isMarkdownFile } from '@maskin/shared'
+import i18n from './i18n'
 import { getUiLanguage } from './ui-language'
 
 export function base64ToBytes(base64: string): Uint8Array {
@@ -102,7 +103,9 @@ export function fileTypeLabel(file: { mimeType: string; name: string }): string 
 	if (isMarkdownFile(file)) return 'Markdown'
 	if (mime === 'text/html' || mime === 'application/xhtml+xml') return 'HTML'
 	if (mime === 'application/pdf') return 'PDF'
-	if (mime.startsWith('image/')) return 'Image'
+	if (mime.startsWith('image/')) return i18n.t('fileType.image', { ns: 'fileview' })
 	const dot = file.name.lastIndexOf('.')
-	return dot > 0 && dot < file.name.length - 1 ? file.name.slice(dot + 1).toUpperCase() : 'File'
+	return dot > 0 && dot < file.name.length - 1
+		? file.name.slice(dot + 1).toUpperCase()
+		: i18n.t('fileType.file', { ns: 'fileview' })
 }

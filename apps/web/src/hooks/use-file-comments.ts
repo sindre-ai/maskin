@@ -14,6 +14,7 @@ import {
 	type UpdateFileCommentInput,
 	api,
 } from '../lib/api'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 import type { AttachingObject } from '../lib/viewer-provenance'
 
@@ -117,22 +118,24 @@ export function useUpdateFileComment(workspaceId: string, fileId: string) {
 // Plain-language message for each way sending a round can fail. Anything else
 // (network down, server error) gets the generic line.
 function sendRoundErrorMessage(err: unknown): string {
-	if (!(err instanceof ApiError)) return "Couldn't send your comments. Please try again."
+	const t = (key: string, options?: Record<string, unknown>) =>
+		i18n.t(key, { ns: 'filereview', ...options })
+	if (!(err instanceof ApiError)) return t('send.error.generic')
 	switch (err.code) {
 		case 'RATE_LIMITED': {
 			const seconds = Math.max(1, Math.ceil((err.retryAfterMs ?? 0) / 1000))
-			return `You're sending too quickly. Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`
+			return t('send.error.rateLimited', { count: seconds })
 		}
 		case 'NO_ATTACHER':
-			return "This file isn't linked to anything yet, so there's nowhere to send it."
+			return t('send.error.noAttacher')
 		case 'WRONG_TARGET':
-			return "That item isn't linked to this file. Pick another one."
+			return t('send.error.wrongTarget')
 		case 'TARGET_ARCHIVED':
-			return 'That item was archived. Pick another one to send to.'
+			return t('send.error.targetArchived')
 		case 'STALE_COMMENTS':
-			return 'Some comments have changed. Reload the page and try again.'
+			return t('send.error.staleComments')
 		default:
-			return "Couldn't send your comments. Please try again."
+			return t('send.error.generic')
 	}
 }
 
@@ -167,7 +170,7 @@ export function useSendFileCommentsRound(workspaceId: string, fileId: string) {
 			queryClient.invalidateQueries({
 				queryKey: queryKeys.events.byEntity(variables.targetObjectId),
 			})
-			toast.success(`Round sent — ${result.count} comment${result.count === 1 ? '' : 's'}`)
+			toast.success(i18n.t('send.success', { ns: 'filereview', count: result.count }))
 		},
 		onError: (err: unknown) => {
 			toast.error(sendRoundErrorMessage(err))

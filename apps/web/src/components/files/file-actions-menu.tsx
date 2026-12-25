@@ -22,19 +22,21 @@ import {
 } from '@/lib/viewer-detect'
 import { Download, Link2, MessageSquare, MoreHorizontal, PanelRight, Tag } from 'lucide-react'
 import { type Ref, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const VIEW_AS_AUTO = 'auto'
 
-const VIEW_AS_OPTIONS: Array<{ value: string; label: string; override: ViewerVariantOverride }> = [
-	{ value: VIEW_AS_AUTO, label: 'Auto (detect)', override: null },
-	{ value: 'deck', label: 'Deck', override: 'deck' },
-	{ value: 'mockup', label: 'Mockup', override: 'mockup' },
-]
+const VIEW_AS_OPTIONS: Array<{ value: string; labelKey: string; override: ViewerVariantOverride }> =
+	[
+		{ value: VIEW_AS_AUTO, labelKey: 'actions.viewAuto', override: null },
+		{ value: 'deck', labelKey: 'actions.viewDeck', override: 'deck' },
+		{ value: 'mockup', labelKey: 'actions.viewMockup', override: 'mockup' },
+	]
 
-const PRESET_LABELS: Record<MockupViewportPreset, string> = {
-	desktop: 'Desktop',
-	tablet: 'Tablet',
-	phone: 'Phone',
+const PRESET_LABEL_KEYS: Record<MockupViewportPreset, string> = {
+	desktop: 'actions.presetDesktop',
+	tablet: 'actions.presetTablet',
+	phone: 'actions.presetPhone',
 }
 
 /**
@@ -67,6 +69,7 @@ export function FileActionsMenu({
 	onVariantOverrideChange: (next: ViewerVariantOverride) => void
 	onMockupPresetChange: (next: MockupViewportPreset) => void
 }) {
+	const { t } = useTranslation('files')
 	const canWrite = useCanWrite()
 	const [tagsOpen, setTagsOpen] = useState(false)
 	// An item that opens something else (the drawer, the tag editor, the linked panel) takes focus
@@ -99,8 +102,8 @@ export function FileActionsMenu({
 							variant="ghost"
 							size="icon"
 							className="relative size-8 text-muted-foreground max-md:size-11"
-							aria-label="File actions"
-							title="File actions"
+							aria-label={t('actions.menu')}
+							title={t('actions.menu')}
 						>
 							<MoreHorizontal size={14} />
 							{hasOpenComments && (
@@ -122,28 +125,30 @@ export function FileActionsMenu({
 					>
 						<DropdownMenuItem onSelect={() => downloadFile(file)}>
 							<Download size={14} className="text-muted-foreground" />
-							Download
+							{t('actions.download')}
 						</DropdownMenuItem>
 						<DropdownMenuItem onSelect={opens(onToggleComments)}>
 							<MessageSquare size={14} className="text-muted-foreground" />
-							{commentCount === null ? 'Comments' : `Comments ${commentCount}`}
+							{commentCount === null
+								? t('actions.comments')
+								: t('actions.commentsCount', { count: commentCount })}
 						</DropdownMenuItem>
 						<DropdownMenuItem onSelect={opens(onOpenProperties)}>
 							<PanelRight size={14} className="text-muted-foreground" />
-							Properties
+							{t('actions.properties')}
 						</DropdownMenuItem>
 						<DropdownMenuItem disabled={!canWrite} onSelect={opens(() => setTagsOpen(true))}>
 							<Tag size={14} className="text-muted-foreground" />
-							Edit tags
+							{t('actions.editTags')}
 						</DropdownMenuItem>
 						<DropdownMenuItem onSelect={opens(onOpenLinked)}>
 							<Link2 size={14} className="text-muted-foreground" />
-							Linked items and files
+							{t('actions.linked')}
 						</DropdownMenuItem>
 						{html && (
 							<>
 								<DropdownMenuSeparator />
-								<DropdownMenuLabel>View as</DropdownMenuLabel>
+								<DropdownMenuLabel>{t('actions.viewAs')}</DropdownMenuLabel>
 								<DropdownMenuRadioGroup
 									value={viewAsValue}
 									onValueChange={(value) => {
@@ -153,14 +158,14 @@ export function FileActionsMenu({
 								>
 									{VIEW_AS_OPTIONS.map((option) => (
 										<DropdownMenuRadioItem key={option.value} value={option.value}>
-											{option.label}
+											{t(option.labelKey)}
 										</DropdownMenuRadioItem>
 									))}
 								</DropdownMenuRadioGroup>
 								{resolvedVariant === 'mockup' && (
 									<>
 										<DropdownMenuSeparator />
-										<DropdownMenuLabel>Viewport</DropdownMenuLabel>
+										<DropdownMenuLabel>{t('actions.viewport')}</DropdownMenuLabel>
 										<DropdownMenuRadioGroup
 											value={mockupPreset}
 											onValueChange={(value) => {
@@ -174,7 +179,7 @@ export function FileActionsMenu({
 													const dims = MOCKUP_VIEWPORT_PRESETS[preset]
 													return (
 														<DropdownMenuRadioItem key={preset} value={preset}>
-															<span>{PRESET_LABELS[preset]}</span>
+															<span>{t(PRESET_LABEL_KEYS[preset])}</span>
 															<span className="ml-auto pl-4 font-mono text-xs text-muted-foreground tabular-nums">
 																{dims.w}×{dims.h}
 															</span>
