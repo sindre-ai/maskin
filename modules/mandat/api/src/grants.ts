@@ -233,6 +233,11 @@ const OBJECT_WRITE_KIND_CAPABILITY: Record<string, string> = {
 	edit_others_work: OBJECT_WRITE_CAPABILITY,
 }
 
+/** The capabilities an object write of these kinds is granted under. */
+export const objectWriteCapabilities = (kinds: readonly string[]): string[] => [
+	...new Set(kinds.flatMap((k) => OBJECT_WRITE_KIND_CAPABILITY[k] ?? [])),
+]
+
 /**
  * The rung an agent has for a risky object write: for each kind of change in the write, the agent's
  * own grant on its capability, and the lowest of them when a write is several kinds at once. An
