@@ -14,8 +14,11 @@
  */
 import type { Database } from '@maskin/db'
 import { actors, conversations, workspaceMembers, workspaces } from '@maskin/db/schema'
-import { FOR_YOU_KIND } from '@maskin/shared'
+import { FOR_YOU_KIND, type UiLanguage } from '@maskin/shared'
 import { and, asc, eq, sql } from 'drizzle-orm'
+import { messageLanguage } from '../lib/i18n/language'
+import { withLocalizedText } from '../lib/i18n/localized-text'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
 import { resolveSourceActor } from './push-schedule-shared'
@@ -28,8 +31,11 @@ export interface RunDeathAlert {
 	workspaceId: string
 	/** What went wrong, stable across runs: 'unclassified:<fingerprint>' or 'retry_cap:<actor id>'. */
 	causeKey: string
+	/** The English words, kept for logs and for an owner whose language is English. */
 	headline: string
 	rationale: string
+	/** The words in a given language. Left out, every owner gets headline and rationale as written. */
+	localized?: (language: UiLanguage) => { headline: string; rationale: string }
 	/** The run that triggered it, so the card can open it. */
 	sessionId?: string | null
 }
@@ -47,7 +53,7 @@ export async function alertOwnersOncePerDay(
 ): Promise<boolean> {
 	try {
 		const owners = await db
-			.select({ id: actors.id })
+			.select({ id: actors.id, language: actors.language })
 			.from(workspaceMembers)
 			.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
 			.where(
@@ -58,10 +64,16 @@ export async function alertOwnersOncePerDay(
 				),
 			)
 			.orderBy(asc(actors.id))
-		const targets: Array<{ ownerId: string; sourceActorId: string }> = []
+		const targets: Array<{ ownerId: string; sourceActorId: string; language: UiLanguage }> = []
 		for (const owner of owners) {
 			const sourceActorId = await resolveSourceActor(db, alert.workspaceId, owner.id)
-			if (sourceActorId) targets.push({ ownerId: owner.id, sourceActorId })
+			if (sourceActorId) {
+				targets.push({
+					ownerId: owner.id,
+					sourceActorId,
+					language: messageLanguage(owner.language),
+				})
+			}
 		}
 		if (targets.length === 0) {
 			logger.warn('Run death alert skipped: no owner, or no agent to send it from', {
@@ -89,7 +101,8 @@ export async function alertOwnersOncePerDay(
 			if (taken.length > 0) return false
 
 			let created = 0
-			for (const { ownerId, sourceActorId } of targets) {
+			for (const { ownerId, sourceActorId, language } of targets) {
+				const text = alert.localized?.(language) ?? alert
 				const rows = await insertNotificationsWithEvents(tx, {
 					workspaceId: alert.workspaceId,
 					actorId: sourceActorId,
@@ -97,8 +110,8 @@ export async function alertOwnersOncePerDay(
 						{
 							workspaceId: alert.workspaceId,
 							type: 'needs_input',
-							title: alert.headline,
-							content: alert.rationale,
+							title: text.headline,
+							content: text.rationale,
 							sourceActorId,
 							targetActorId: ownerId,
 							sessionId: alert.sessionId ?? null,
@@ -106,8 +119,8 @@ export async function alertOwnersOncePerDay(
 							metadata: {
 								kind: FOR_YOU_KIND,
 								rank: RUN_DEATH_CARD_RANK,
-								headline: alert.headline,
-								rationale: alert.rationale,
+								headline: text.headline,
+								rationale: text.rationale,
 								source: RUN_DEATH_SOURCE,
 								cause_key: alert.causeKey,
 								alert_day: day,
@@ -155,14 +168,29 @@ export async function alertOwnersOnChatFailure(
 			.from(conversations)
 			.where(eq(conversations.id, args.conversationId))
 			.limit(1)
-		const reason = args.humanMessage?.replace(/\s+/g, ' ').trim() || 'The run ended with an error.'
-		return await alertOwnersOncePerDay(db, {
-			workspaceId: args.workspaceId,
-			causeKey: `chat_failed:${args.reasonCode}`,
-			headline: `A chat in ${workspace?.name ?? 'your workspace'} could not be answered`,
-			rationale: `${reason} The agent did not answer in the chat "${chat?.title ?? 'untitled'}", and it will not try again by itself. You get one note per reason per day; later chats that fail the same way today are not repeated.`,
-			sessionId: args.sessionId,
-		})
+		const workspaceName = workspace?.name
+		const chatTitle = chat?.title
+		// The reason is the classifier's own sentence, kept as it was stored.
+		const reasonText = args.humanMessage?.replace(/\s+/g, ' ').trim()
+		return await alertOwnersOncePerDay(
+			db,
+			withLocalizedText(
+				{
+					workspaceId: args.workspaceId,
+					causeKey: `chat_failed:${args.reasonCode}`,
+					sessionId: args.sessionId,
+				},
+				(language) => ({
+					headline: t(language, 'card.run.chatFailed.headline', {
+						workspace: workspaceName ?? t(language, 'card.run.chatFailed.workspaceFallback'),
+					}),
+					rationale: t(language, 'card.run.chatFailed.rationale', {
+						reason: reasonText || t(language, 'card.run.chatFailed.reasonFallback'),
+						chat: chatTitle ?? t(language, 'card.run.chatFailed.untitled'),
+					}),
+				}),
+			),
+		)
 	} catch (err) {
 		logger.warn('Chat failure alert failed', { workspaceId: args.workspaceId, error: String(err) })
 		return false

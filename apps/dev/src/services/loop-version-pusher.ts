@@ -29,6 +29,8 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { recordEvent } from '../lib/events/record-event'
+import { languageOfActor } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { loopIdentityPatch } from '../lib/marketplace-loops/loop-identity'
 import { loopSettingsPatch, readLoopSettings } from '../lib/marketplace-loops/loop-settings'
@@ -1065,11 +1067,15 @@ export class LoopVersionPusher {
 			return
 		}
 
+		// One notice for the whole workspace, so it has no single reader. It follows the language of
+		// the workspace's first owner, the person this is for (English when there is none).
+		const ownerId = await this.firstOwner(install.workspaceId)
+		const language = ownerId ? await languageOfActor(this.db, ownerId) : 'en'
 		await this.db.insert(notifications).values({
 			workspaceId: install.workspaceId,
 			type: NOTIFICATION_TYPE,
-			title: 'Flow update available',
-			content: `Version ${targetVersion} is available for a forked install.`,
+			title: t(language, 'notice.flowUpdate.title'),
+			content: t(language, 'notice.flowUpdate.body', { version: targetVersion }),
 			sourceActorId,
 			status: 'pending',
 			metadata: {
@@ -1085,6 +1091,23 @@ export class LoopVersionPusher {
 			fromVersion: install.installedVersion,
 			toVersion: targetVersion,
 		})
+	}
+
+	private async firstOwner(workspaceId: string): Promise<string | null> {
+		const [owner] = await this.db
+			.select({ id: actors.id })
+			.from(workspaceMembers)
+			.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
+			.where(
+				and(
+					eq(workspaceMembers.workspaceId, workspaceId),
+					eq(workspaceMembers.role, 'owner'),
+					eq(actors.type, 'human'),
+				),
+			)
+			.orderBy(actors.id)
+			.limit(1)
+		return owner?.id ?? null
 	}
 
 	// Resolve an actor to attribute cron-side writes to (notification source,

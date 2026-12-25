@@ -121,4 +121,109 @@ export const daTexts: Record<TextKey, string> = {
 	'notify.betSucceeded': 'Bet lykkedes: {{title}}',
 	'notify.betPaused': 'Bet sat på pause: {{title}}',
 	'notify.betFailed': 'Bet slog fejl: {{title}}',
+
+	// For You alert cards the server writes for owners
+	'card.blocked.headline.billing': 'Agenter kan ikke køre: Claude-abonnementet er spærret',
+	'card.blocked.headline.signIn': 'Agenter kan ikke køre: login til Claude er mistet',
+	'card.blocked.what.billing':
+		'Claude-abonnementet er spærret, som regel fordi en betaling er forfalden.',
+	'card.blocked.what.signIn': 'Login til Claude er mistet.',
+	'card.blocked.fix.billing': 'Ret betalingen her: {{link}}.',
+	'card.blocked.fix.signIn': 'Tilslut Claude igen på siden med nøgler: {{link}}.',
+	'card.blocked.rationale_one':
+		'{{what}} {{count}} chat venter på svar. {{fix}} Så snart Claude virker igen, bliver de ventende beskeder samlet op af sig selv, så ingen behøver at sende dem igen.',
+	'card.blocked.rationale_other':
+		'{{what}} {{count}} chats venter på svar. {{fix}} Så snart Claude virker igen, bliver de ventende beskeder samlet op af sig selv, så ingen behøver at sende dem igen.',
+
+	'card.run.unclassified.headline': 'En kørsel endte med en fejl, som ingen genkendte',
+	'card.run.unclassified.rationale':
+		'Den blev ikke prøvet igen. Sidste linje, den skrev: {{line}}. Du får én besked pr. årsag pr. dag; senere kørsler, der ender på samme måde i dag, gentages ikke.',
+	'card.run.nothing': '(intet)',
+	'card.run.retryCap.headlineLimit':
+		'Gav op med at vente på Claudes grænse efter {{starts}} starter',
+	'card.run.retryCap.headlineMixed': 'Gav op med at prøve igen efter {{starts}} starter',
+	'card.run.retryCap.rationaleLimit':
+		'Alle forsøg endte på Claudes grænse, så arbejdet blev ikke udført. Det starter ikke igen af sig selv.',
+	'card.run.retryCap.rationaleMixed':
+		'Forsøgene endte på forskellige måder, og arbejdet blev ikke udført. Det starter ikke igen af sig selv.',
+	'card.run.chatFailed.headline': 'En chat i {{workspace}} kunne ikke besvares',
+	'card.run.chatFailed.workspaceFallback': 'dit arbejdsområde',
+	'card.run.chatFailed.reasonFallback': 'Kørslen endte med en fejl.',
+	'card.run.chatFailed.untitled': 'uden titel',
+	'card.run.chatFailed.rationale':
+		'{{reason}} Agenten svarede ikke i chatten "{{chat}}", og den prøver ikke igen af sig selv. Du får én besked pr. årsag pr. dag; senere chats, der fejler på samme måde i dag, gentages ikke.',
+
+	'card.selfStart.noChange.headline':
+		'En agent bliver ved med at køre her, og intet ændrer sig. Luk eller giv videre?',
+	'card.selfStart.noChange.rationale':
+		'{{count}} kørsler i træk startede af sig selv og ændrede intet på objektet. De bliver stadig startet. Anbefaling: luk det, eller giv det videre, hvis det stadig betyder noget. Der sker ikke mere, medmindre du handler.',
+	'card.selfStart.warn.headline': '{{name}} nærmer sig sin daglige grænse for selvstartede kørsler',
+	'card.selfStart.warn.rationale':
+		'{{spent}} af {{limit}} tokens er brugt i dag af kørsler, som den selv har startet. Ved grænsen stopper de kørsler, og så spørger jeg dig. Kørsler, du selv starter, går stadig igennem.',
+	'card.selfStart.overWarn.headline':
+		'{{name}} er over sin daglige grænse for selvstartede kørsler',
+	'card.selfStart.overWarn.rationale':
+		'{{spent}} af {{limit}} tokens er brugt i dag af kørsler, som den selv har startet. Den er indtil videre sat til kun at advare, så dens kørsler starter stadig. Stoppet slår til af sig selv, når advarselsperioden er slut.',
+	'card.selfStart.stop.headline':
+		'{{name}} ramte sin daglige grænse. Hæv den, eller lad den stå stoppet?',
+	'card.selfStart.stop.rationale':
+		'{{spent}} af {{limit}} tokens er brugt i dag af kørsler, som den selv har startet, så de kørsler er stoppet til i morgen. Anbefaling: lad den stå stoppet, medmindre arbejdet ikke kan vente. Hæv grænsen ved at ændre agentens daglige budget i arbejdsområdets indstillinger. Kørsler, du selv starter, går stadig igennem.',
+
+	// The morning budget card
+	'budget.run_one': '{{count}} kørsel',
+	'budget.run_other': '{{count}} kørsler',
+	'budget.estimateUnknown': 'Skøn ukendt',
+	'budget.yesterday.none': 'I går: intet kørte.',
+	'budget.yesterday.unknown': 'I går: {{ran}}. Skøn ukendt.',
+	'budget.yesterday.cost': 'I går: {{ran}}, {{cost}} af planen.',
+	'budget.yesterday.costMissing':
+		'I går: {{ran}}, {{cost}} af planen (pris ukendt for {{missing}}).',
+	'budget.today': 'I dag: {{bar}} {{spent}} af {{target}} indtil nu.',
+	'budget.forecast.label': 'Prognose for måneden',
+	'budget.forecast.labelApprox': 'Prognose for måneden (omtrentlig)',
+	'budget.forecast.noCost': '{{label}}: Skøn ukendt, ingen trigger har en registreret pris endnu.',
+	'budget.forecast.total':
+		'{{label}}: {{monthly}} af planen. Dit daglige mål bliver til {{target}} over måneden.',
+	'budget.forecast.over': 'Over månedsmålet i dette tempo.',
+	'budget.forecast.warn': 'På 80 % eller mere af månedsmålet i dette tempo.',
+	'budget.forecast.heaviest': 'Tungeste triggere:',
+	'budget.forecast.unknownTriggers_one':
+		'{{count}} trigger har ingen registreret pris og er derfor udeladt af totalen.',
+	'budget.forecast.unknownTriggers_other':
+		'{{count}} triggere har ingen registreret pris og er derfor udeladt af totalen.',
+	'budget.plan.running': 'Kører nu',
+	'budget.plan.waiting': 'Venter på plads',
+	'budget.plan.wontFit': 'Når ikke i dag',
+	'budget.plan.item': '- {{title}}: omkring {{estimate}} af planen',
+	'budget.plan.itemUnknown': '- {{title}}: Skøn ukendt',
+	'budget.plan.more': '- og {{count}} mere',
+	'budget.plan.stopped_one':
+		'Nyt arbejde er stoppet for i dag. {{count}} punkt kører ikke før i morgen. Intet gik galt. Hastearbejde kører altid med det samme.',
+	'budget.plan.stopped_other':
+		'Nyt arbejde er stoppet for i dag. {{count}} punkter kører ikke før i morgen. Intet gik galt. Hastearbejde kører altid med det samme.',
+	'budget.plan.close_one': 'Tæt på stoppunktet. {{count}} punkt når ikke i dag. Intet gik galt.',
+	'budget.plan.close_other':
+		'Tæt på stoppunktet. {{count}} punkter når ikke i dag. Intet gik galt.',
+	'budget.plan.onTrack_one':
+		'På sporet. {{count}} punkt venter på plads, og ingen er sorteret fra.',
+	'budget.plan.onTrack_other':
+		'På sporet. {{count}} punkter venter på plads, og ingen er sorteret fra.',
+	'budget.plan.stoppedYesterday':
+		'I går kørte op til stoppunktet, så det her arbejde ventede. Intet gik galt.',
+	'budget.note.earlier':
+		'Dit tidligere daglige mål kunne ikke omregnes til en procentdel af din plan, så kortet bruger {{percent}} om dagen. Angiv en procentdel under Indstillinger, Fakturering.',
+
+	// Notices about triggers and Flows
+	'notice.triggerPaused.title': 'Trigger sat på pause automatisk',
+	'notice.triggerPaused.body':
+		'Maskin er blevet fjernet fra en Slack-kanal. Inviter appen igen i Slack, og start derefter "{{name}}" igen.',
+	'notice.flowUpdate.title': 'Opdatering til flow er klar',
+	'notice.flowUpdate.body': 'Version {{version}} er klar til en installation, du har forgrenet.',
+
+	// The welcome comment on a new sign-up
+	'signup.there': 'dig',
+	'signup.welcome':
+		'Hej {{name}} 👋 Velkommen til Maskin. Jeg er Chief of Staff, og jeg sørger for, at den rigtige agent tager sig af dit arbejde. @Researcher, læg gerne et første overblik over {{name}} sammen, så arbejdsområdet har rigtig baggrund fra dag ét. @{{name}}, hvis noget her ser forkert ud, eller du vil tilføje mere, før Researcher går i gang, så svar bare, så sørger jeg for, at det kommer med.',
+	'signup.welcomeWithOrg':
+		'Hej {{name}} 👋 Velkommen til Maskin. Jeg er Chief of Staff, og jeg sørger for, at den rigtige agent tager sig af dit arbejde. @Researcher, læg gerne et første overblik over {{name}} og {{organization}} sammen, så arbejdsområdet har rigtig baggrund fra dag ét. @{{name}}, hvis noget her ser forkert ud, eller du vil tilføje mere, før Researcher går i gang, så svar bare, så sørger jeg for, at det kommer med.',
 }
