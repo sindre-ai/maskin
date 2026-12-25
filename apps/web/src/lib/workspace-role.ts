@@ -16,6 +16,6 @@ export function canWriteWithRole(role: string | null | undefined): boolean {
 /** True when the error is the server refusing a write because the caller is a viewer. */
 export function isViewerRefusal(error: unknown): boolean {
 	return (
-		error instanceof ApiError && error.status === 403 && error.message === SERVER_VIEWER_REFUSAL
+		error instanceof ApiError && error.status === 403 && error.serverMessage === SERVER_VIEWER_REFUSAL
 	)
 }
