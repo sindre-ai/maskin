@@ -2392,6 +2392,86 @@ describe('type rules on write', () => {
 		})
 	})
 
+	describe('success event on a move to active or live', () => {
+		const valid = 'signup_completed | threshold: >= 10'
+
+		it('refuses a single move of a bet to live with prose, and writes nothing', async () => {
+			const bet = buildObject({
+				workspaceId: wsId,
+				type: 'bet',
+				status: 'active',
+				metadata: { success_event: 'more people sign up' },
+			})
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[bet], [buildWorkspaceMember()], [bet]]
+			mockResults.update = [{ ...bet, status: 'live' }]
+			mockResults.insert = [{}]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/objects/${bet.id}`, { status: 'live' }),
+			)
+
+			expect(res.status).toBe(400)
+			expect((await res.json()).error.message).toContain('none, internal | guard:')
+			expect(calls.inserts).toHaveLength(0)
+		})
+
+		it('does not touch an edit to a bet already live', async () => {
+			const bet = buildObject({
+				workspaceId: wsId,
+				type: 'bet',
+				status: 'live',
+				metadata: { success_event: 'more people sign up' },
+			})
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[bet], [buildWorkspaceMember()], [bet]]
+			mockResults.update = [{ ...bet, title: 'New title' }]
+			mockResults.insert = [{}]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/objects/${bet.id}`, { title: 'New title' }),
+			)
+
+			expect(res.status).toBe(200)
+		})
+
+		it('refuses a bulk move with prose and accepts a patch that fixes the field and moves the bet', async () => {
+			const stuck = buildObject({
+				workspaceId: wsId,
+				type: 'bet',
+				status: 'define',
+				metadata: { success_event: 'prose' },
+			})
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[stuck], [buildRulesWorkspace()]]
+			mockResults.update = [{ ...stuck, status: 'active' }]
+			mockResults.insert = [{}]
+
+			const refused = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects/bulk-update',
+					{ ids: [stuck.id], patch: { status: 'active' } },
+					{ 'x-workspace-id': wsId },
+				),
+			)
+			expect((await refused.json()).results[0]).toMatchObject({ ok: false })
+			expect(calls.updates).toHaveLength(0)
+
+			mockResults.selectQueue = [[stuck], [buildRulesWorkspace()]]
+			const fixed = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects/bulk-update',
+					{ ids: [stuck.id], patch: { status: 'active', metadata: { success_event: valid } } },
+					{ 'x-workspace-id': wsId },
+				),
+			)
+			expect((await fixed.json()).results[0]).toMatchObject({ ok: true })
+			expect(calls.updates).toHaveLength(1)
+		})
+	})
+
 	describe('POST /api/objects/bulk-update', () => {
 		it('refuses the move to validated for the row without a summary and still updates the others', async () => {
 			const bad = buildObject({
