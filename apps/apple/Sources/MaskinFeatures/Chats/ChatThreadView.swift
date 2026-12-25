@@ -866,7 +866,7 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource, replyLine: replyLine, offersExpand: true),
+				slash: slashSource, offersExpand: true),
 			busy: composerBusy,
 			onStop: {
 				trackStop()
@@ -874,18 +874,6 @@ struct ChatThreadView: View {
 			},
 			onSend: send
 		)
-	}
-
-	/// The line under the box that says who will reply: the server's wake rule, read from the
-	/// loaded chat. Nil while older pages that could change the answer are not loaded.
-	private var replyLine: String? {
-		let real = store.messages.filter { $0.kind == "message" }
-		let lastOther = real.last { $0.actorID != store.currentActorID }
-		return ReplyCue.line(
-			selfID: store.currentActorID, participants: store.participants, tagged: composer.mentions,
-			lastOther: lastOther.map { ReplyCue.Speaker(id: $0.actorID, kind: $0.author) },
-			isFirstMessage: real.isEmpty && !store.hasEarlier,
-			historyComplete: lastOther != nil || !store.hasEarlier)
 	}
 
 	/// Stop was pressed: one `chat_stop_clicked` per run that is about to be stopped, carrying whether
