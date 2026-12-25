@@ -11,7 +11,11 @@ vi.mock('sonner', () => ({ toast: (...args: unknown[]) => toast(...args) }))
 vi.mock('@/hooks/use-objects', () => ({ useObject: (id: string) => useObject(id) }))
 // What the server's GitHub read says: undefined while it loads.
 let githubReply: unknown
-vi.mock('@/hooks/use-github-link', () => ({ useGithubLink: () => githubReply }))
+// Like the real hook: nothing at all when the chip was not allowed to look up.
+vi.mock('@/hooks/use-github-link', () => ({
+	useGithubLink: (_workspaceId: string, _target: unknown, enabled: boolean) =>
+		enabled ? githubReply : undefined,
+}))
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: () => ({ data: [{ id: 'actor-1', name: 'Developer', type: 'agent' }] }),
 }))
