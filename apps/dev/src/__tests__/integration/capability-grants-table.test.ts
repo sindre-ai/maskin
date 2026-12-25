@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { loadCapabilityGrants } from '@mandat/api'
-import { events, actors, capabilityGrants, workspaceMembers } from '@maskin/db/schema'
+import { loadCapabilityGrants, viewGrants } from '@mandat/api'
+import {
+	events,
+	actors,
+	capabilityGrants,
+	conversations,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import { GATE_DECISION_ACTION } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { replayParity } from '../../lib/mandates/grants-replay'
 import { decideToolCallByRules, toolRowKind } from '../../lib/mandates/tool-call'
-import { insertActor, insertWorkspace } from '../factories'
+import { insertActor, insertConversation, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 async function insertAgent(workspaceId: string) {
@@ -155,6 +161,125 @@ describe('the capability grants table', () => {
 				.where(eq(capabilityGrants.id, created?.id ?? ''))
 			expect(await attempt()).toBe(outcome)
 		}
+	})
+})
+
+describe('the default row and the chat lift', () => {
+	async function newChat(workspaceId: string) {
+		return (await insertConversation(db, workspaceId, getTestActorId()))?.id ?? ''
+	}
+	const future = () => new Date(Date.now() + 3_600_000)
+
+	it('holds one default row per capability, with no agent and nothing else set', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const dflt = {
+			workspaceId: ws.id,
+			capability: 'email',
+			rung: 'ask' as const,
+			source: 'starting' as const,
+		}
+		await db.insert(capabilityGrants).values(dflt)
+		await expect(db.insert(capabilityGrants).values(dflt)).rejects.toThrow()
+		expect(await loadCapabilityGrants(db, ws.id)).toHaveLength(1)
+	})
+
+	it('refuses a default row with a scope, a cap, a chat or an expiry', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const chat = await newChat(ws.id)
+		const dflt = {
+			workspaceId: ws.id,
+			capability: 'email',
+			rung: 'ask' as const,
+			source: 'starting' as const,
+		}
+		for (const extra of [
+			{ audience: 'public' as const },
+			{ initiator: 'agent' as const },
+			{ maxPerDay: 1 },
+			{ maxAmount: '5' },
+			{ expiresAt: future() },
+			{ conversationId: chat, expiresAt: future() },
+		]) {
+			await expect(db.insert(capabilityGrants).values({ ...dflt, ...extra })).rejects.toThrow()
+		}
+	})
+
+	it('never lets the default row answer for an agent that exists', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		await db
+			.insert(capabilityGrants)
+			.values({ workspaceId: ws.id, capability: 'email', rung: 'do', source: 'starting' })
+		const grants = await loadCapabilityGrants(db, ws.id)
+		const view = viewGrants(agent.id, 'email', grants, [])
+		expect(view).toEqual({ own: null, rows: [], fromGrants: false })
+	})
+
+	it('holds a lift beside the own grant, and refuses a lift with no expiry', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		const chat = await newChat(ws.id)
+		await db.insert(capabilityGrants).values(own(ws.id, agent.id))
+		const lift = { ...own(ws.id, agent.id), rung: 'do' as const, conversationId: chat }
+		await expect(db.insert(capabilityGrants).values(lift)).rejects.toThrow()
+		await db.insert(capabilityGrants).values({ ...lift, expiresAt: future() })
+		await expect(
+			db.insert(capabilityGrants).values({ ...lift, expiresAt: future() }),
+		).rejects.toThrow()
+		expect(await loadCapabilityGrants(db, ws.id)).toHaveLength(2)
+	})
+
+	it('refuses an expiry on any row that is not a chat lift', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		const base = own(ws.id, agent.id)
+		await expect(
+			db.insert(capabilityGrants).values({ ...base, expiresAt: future() }),
+		).rejects.toThrow()
+		await expect(
+			db
+				.insert(capabilityGrants)
+				.values({ ...base, narrows: true, rung: 'ask', expiresAt: future() }),
+		).rejects.toThrow()
+		expect(await loadCapabilityGrants(db, ws.id)).toHaveLength(0)
+	})
+
+	it('refuses a lift that is an exception or has no agent', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		const chat = await newChat(ws.id)
+		const lift = { ...own(ws.id, agent.id), conversationId: chat, expiresAt: future() }
+		await expect(db.insert(capabilityGrants).values({ ...lift, narrows: true })).rejects.toThrow()
+		await expect(db.insert(capabilityGrants).values({ ...lift, agentId: null })).rejects.toThrow()
+	})
+
+	it('does not read a lift whose expiry has passed', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		const chat = await newChat(ws.id)
+		await db.insert(capabilityGrants).values(own(ws.id, agent.id))
+		await db.insert(capabilityGrants).values({
+			...own(ws.id, agent.id),
+			rung: 'do',
+			conversationId: chat,
+			expiresAt: new Date(Date.now() - 1000),
+		})
+		const grants = await loadCapabilityGrants(db, ws.id)
+		expect(grants).toHaveLength(1)
+		expect(grants[0]?.conversationId).toBeNull()
+	})
+
+	it('removes a lift with its chat', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		const chat = await newChat(ws.id)
+		await db.insert(capabilityGrants).values({
+			...own(ws.id, agent.id),
+			conversationId: chat,
+			expiresAt: future(),
+		})
+		await db.delete(conversations).where(eq(conversations.id, chat))
+		expect(await loadCapabilityGrants(db, ws.id)).toEqual([])
 	})
 })
 

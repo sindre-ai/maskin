@@ -1,4 +1,11 @@
-import { type Grant, grantsFromToday, levelOfRung, rungOfLevel, viewGrants } from '@mandat/api'
+import {
+	type Grant,
+	type GrantContext,
+	grantsFromToday,
+	levelOfRung,
+	rungOfLevel,
+	viewGrants,
+} from '@mandat/api'
 import { decideAction } from './decide'
 import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } from './types'
 
@@ -18,8 +25,9 @@ export function decideByGrants(
 	oldRows: readonly MandateRowInput[],
 	oldLevel: GroupLevel,
 	grants: readonly Grant[],
+	context: GrantContext = {},
 ): GateDecision {
-	const view = viewGrants(description.agentId, description.kind, grants, oldRows)
+	const view = viewGrants(description.agentId, description.kind, grants, oldRows, context)
 	const level = view.own && oldLevel !== 'unplaced' ? levelOfRung(view.own) : oldLevel
 	return decideAction(description, view.rows, level)
 }

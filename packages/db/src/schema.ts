@@ -712,6 +712,9 @@ export type CapabilityGrantRung = 'off' | 'read' | 'ask' | 'check_then_do' | 'do
  * caps. A row with narrows true is an exception to it: a scope (audience, initiator), a cap (an
  * amount, a count per day), or every agent when agent_id is null. An exception only asks, checks
  * or does and tells, and only ever tightens. Read on every try and never cached.
+ * Two shapes sit beside these: the default row (an own grant with no agent, for agents added
+ * later; never read for an agent that exists) and a chat lift (an own-type grant with a chat and an
+ * expiry, which holds only in that chat until it expires).
  */
 export const capabilityGrants = pgTable(
 	'capability_grants',
@@ -734,6 +737,12 @@ export const capabilityGrants = pgTable(
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		cause: text('cause'),
 		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+		// A chat lift: the grant holds only in this chat and only until it expires. A row with a chat
+		// must have an expiry, so a lift is never permanent.
+		expiresAt: timestamp('expires_at', { withTimezone: true }),
+		conversationId: uuid('conversation_id').references((): AnyPgColumn => conversations.id, {
+			onDelete: 'cascade',
+		}),
 	},
 	(t) => [
 		uniqueIndex('capability_grants_scope_uniq').on(
@@ -743,6 +752,7 @@ export const capabilityGrants = pgTable(
 			t.narrows,
 			sql`coalesce(${t.audience}, '')`,
 			sql`coalesce(${t.initiator}, '')`,
+			sql`coalesce(${t.conversationId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
 		),
 		index('capability_grants_workspace_capability_idx').on(t.workspaceId, t.capability),
 		check(
@@ -763,7 +773,20 @@ export const capabilityGrants = pgTable(
 		),
 		check(
 			'capability_grants_own_shape',
-			sql`${t.narrows} OR (${t.agentId} IS NOT NULL AND ${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL)`,
+			sql`${t.narrows} OR (${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL AND (${t.agentId} IS NOT NULL OR (${t.conversationId} IS NULL AND ${t.expiresAt} IS NULL)))`,
+		),
+		check(
+			'capability_grants_lift_expires',
+			sql`${t.conversationId} IS NULL OR ${t.expiresAt} IS NOT NULL`,
+		),
+		check(
+			'capability_grants_lift_shape',
+			sql`${t.conversationId} IS NULL OR (NOT ${t.narrows} AND ${t.agentId} IS NOT NULL)`,
+		),
+		// Only a chat lift may expire, so an own grant never lapses and falls back to the old level.
+		check(
+			'capability_grants_only_lift_expires',
+			sql`${t.expiresAt} IS NULL OR ${t.conversationId} IS NOT NULL`,
 		),
 		check(
 			'capability_grants_narrows_rung',

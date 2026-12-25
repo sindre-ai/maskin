@@ -3,6 +3,7 @@ import { mandates } from '@maskin/db/schema'
 import type { MandateSource, MandateTier } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
+import { assertOldTablesWritable } from './moved-marker'
 import type { MandateRowInput } from './types'
 
 /**
@@ -12,7 +13,7 @@ import type { MandateRowInput } from './types'
  */
 
 export async function loadMandateRows(
-	db: Database,
+	db: Database | Transaction,
 	workspaceId: string,
 ): Promise<MandateRowInput[]> {
 	const rows = await db.select().from(mandates).where(eq(mandates.workspaceId, workspaceId))
@@ -55,6 +56,8 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 	if (!(await isWorkspaceHumanAdminOrOwner(db, p.actorId, p.workspaceId))) {
 		throw new MandateWriteRefused('Only a human admin or owner can change the mandate rules')
 	}
+	// After the move to grants the rules table is read-only.
+	await assertOldTablesWritable(db, p.workspaceId)
 	const values = {
 		workspaceId: p.workspaceId,
 		agentId: p.agentId,
@@ -115,6 +118,7 @@ export async function lowerMandateRowTraced(
 ): Promise<LowerTrace> {
 	const [row] = await db.select().from(mandates).where(eq(mandates.id, params.rowId))
 	if (!row) return { result: 'unchanged' }
+	await assertOldTablesWritable(db, row.workspaceId)
 	if (TIER_RANK[row.tier] >= TIER_RANK.ask) return { result: 'unchanged' }
 	const next: MandateTier = row.tier === 'do_and_tell' ? 'check_then_do' : 'ask'
 	await db
@@ -149,6 +153,7 @@ export async function removeMandateRow(
 	if (!(await isWorkspaceHumanAdminOrOwner(db, p.actorId, p.workspaceId))) {
 		throw new MandateWriteRefused('Only a human admin or owner can change the mandate rules')
 	}
+	await assertOldTablesWritable(db, p.workspaceId)
 	const removed = await db
 		.delete(mandates)
 		.where(and(eq(mandates.id, p.rowId), eq(mandates.workspaceId, p.workspaceId)))
