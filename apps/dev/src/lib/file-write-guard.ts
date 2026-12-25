@@ -31,7 +31,15 @@ export interface FileWriteFailure {
 }
 
 export type FileWriteVerdict =
-	| { ok: true; sha256: string; warnings: string[] }
+	| {
+			ok: true
+			sha256: string
+			warnings: string[]
+			/** true or false when the type has a header and tail check, null when it is not checked. */
+			integrityOk: boolean | null
+			/** allow_shrink let through a write the guard would otherwise have blocked. */
+			shrinkOverridden: boolean
+	  }
 	| { ok: false; failure: FileWriteFailure }
 
 export interface FileWriteInput {
@@ -121,12 +129,23 @@ export function evaluateFileWrite(input: FileWriteInput): FileWriteVerdict {
 		})
 	}
 
-	if (!input.guardDisabled && !input.allowShrink && input.previous) {
+	let shrinkOverridden = false
+	if (!input.guardDisabled && input.previous) {
 		const blocked = shrinkFailure(input.previous.sizeBytes, bytes.byteLength, mimeType)
-		if (blocked) return fail(blocked)
+		if (blocked) {
+			if (!input.allowShrink) return fail(blocked)
+			shrinkOverridden = true
+		}
 	}
 
-	return { ok: true, sha256, warnings: integrityWarnings(bytes, mimeType) }
+	const warnings = integrityWarnings(bytes, mimeType)
+	return {
+		ok: true,
+		sha256,
+		warnings,
+		integrityOk: isIntegrityChecked(mimeType) ? warnings.length === 0 : null,
+		shrinkOverridden,
+	}
 }
 
 function fail(failure: FileWriteFailure): FileWriteVerdict {
@@ -191,6 +210,18 @@ function startsWith(bytes: Buffer, prefix: Buffer): boolean {
 
 function truncated(label: string, bytes: Buffer, what: string): string {
 	return `This ${label} looks incomplete (${bytes.byteLength} bytes): ${what}. It was stored anyway. If it was meant to be complete, it was probably cut off: upload it from the sandbox with the upload-binary-file skill.`
+}
+
+/** Whether integrityWarnings has a header and tail check for this type. */
+function isIntegrityChecked(mimeType: string): boolean {
+	const mime = mimeType.toLowerCase()
+	return (
+		mime === 'image/png' ||
+		mime === 'image/jpeg' ||
+		mime === 'image/gif' ||
+		mime === 'application/pdf' ||
+		ZIP_MIME_TYPES.has(mime)
+	)
 }
 
 /** Strings describing a file that is not a whole file of its declared type. Empty when fine or unchecked. */
