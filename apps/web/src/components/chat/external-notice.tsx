@@ -1,7 +1,8 @@
 import { useConversation } from '@/hooks/use-conversation'
 import { Info } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
-/** The fixed line at the top of the customer's copy of the support chat. Same words on the iPhone. */
+/** The fixed line at the top of the customer's copy of the support chat (English source). Same words on the iPhone. */
 export const EXTERNAL_NOTICE_COPY =
 	'People from Maskin in this chat can read it, and nothing else in your workspace.'
 
@@ -16,6 +17,7 @@ export function ExternalNotice({
 	workspaceId: string
 	conversationId: string
 }) {
+	const { t } = useTranslation('chats')
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	if (conversation?.external !== 'customer') return null
 	return (
@@ -24,7 +26,7 @@ export function ExternalNotice({
 			className="mx-[var(--chat-gut)] mb-2 flex items-center gap-2 rounded-lg bg-secondary px-3 py-1.5 text-[13px] text-muted-foreground"
 		>
 			<Info size={14} aria-hidden className="shrink-0" />
-			<span className="min-w-0 flex-1">{EXTERNAL_NOTICE_COPY}</span>
+			<span className="min-w-0 flex-1">{t('externalNotice.notice')}</span>
 		</div>
 	)
 }

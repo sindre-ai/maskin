@@ -2,6 +2,7 @@ import { cn } from '@/lib/cn'
 import type { SuggestedStep } from '@maskin/shared'
 import { ArrowUp, Pencil } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface SuggestedStepsProps {
 	steps: SuggestedStep[]
@@ -29,6 +30,7 @@ export function SuggestedSteps({
 	onPickStep,
 	disabled = false,
 }: SuggestedStepsProps) {
+	const { t } = useTranslation('chats')
 	// Set synchronously in the click handler: the optimistic message only exists
 	// after an await, so a second tap in the same tick would otherwise post twice.
 	const sentRef = useRef(false)
@@ -53,7 +55,7 @@ export function SuggestedSteps({
 			className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
 			data-testid="suggested-steps"
 		>
-			<legend className="sr-only">Suggested first steps</legend>
+			<legend className="sr-only">{t('suggestedSteps.suggestedFirstSteps')}</legend>
 			{steps.map((step, index) => {
 				const sends = step.action === 'send'
 				const Icon = sends ? ArrowUp : Pencil
@@ -65,7 +67,11 @@ export function SuggestedSteps({
 						key={index}
 						type="button"
 						// One explicit name: "{label}, sends now" or "{label}…, fills the message box".
-						aria-label={`${step.label}${sends ? '' : '…'}, ${sends ? 'sends now' : 'fills the message box'}`}
+						aria-label={
+							sends
+								? t('suggestedSteps.sendsNow', { label: step.label })
+								: t('suggestedSteps.fillsMessageBox', { label: step.label })
+						}
 						disabled={disabled || (sends && sending)}
 						onClick={() => tap(step, index)}
 						className={cn(

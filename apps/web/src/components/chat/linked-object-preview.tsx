@@ -56,6 +56,7 @@ import {
 import { describeObjectProperties } from '@/lib/object-properties'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, PanelRight } from 'lucide-react'
 import {
 	type ReactNode,
@@ -66,6 +67,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** A tap this soon after "Read full draft to approve" opened the text is the same double tap, not a yes. */
 const REVEAL_SETTLE_MS = 500
@@ -114,6 +116,7 @@ export function LinkedObjectCard({
 	standalone = false,
 	onAction,
 }: PreviewProps) {
+	const { t } = useTranslation('chats')
 	const { data: object } = useObject(objectId)
 	// One header row; a card starts folded unless it is a draft to approve, and the driver and
 	// working state show on the row.
@@ -380,7 +383,7 @@ export function LinkedObjectCard({
 									data-linked-card-updated=""
 									className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
 								>
-									Updated
+									{t('linkedObjectPreview.updated')}
 								</span>
 							) : null}
 						</span>
@@ -402,14 +405,14 @@ export function LinkedObjectCard({
 									expanded ? 'break-words' : 'line-clamp-2 @sm:line-clamp-1',
 								)}
 							>
-								{object.title || 'Untitled'}
+								{object.title || t('linkedObjectPreview.untitled')}
 							</span>
 							{updated ? (
 								<span
 									data-linked-card-updated=""
 									className="shrink-0 rounded-md bg-brand-subtle px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
 								>
-									Updated
+									{t('linkedObjectPreview.updated')}
 								</span>
 							) : null}
 						</span>
@@ -444,8 +447,8 @@ export function LinkedObjectCard({
 					{linkedPanel ? (
 						<button
 							type="button"
-							aria-label="Show in panel"
-							title="Show in panel"
+							aria-label={t('linkedObjectPreview.showInPanel')}
+							title={t('linkedObjectPreview.showInPanel')}
 							onClick={(e) => {
 								e.stopPropagation()
 								linkedPanel.openLinked({ kind: 'object', id: object.id })
@@ -468,13 +471,17 @@ export function LinkedObjectCard({
 							!expanded && 'hidden @sm:inline-flex',
 						)}
 					>
-						<span className="sr-only @sm:not-sr-only">Open</span>
+						<span className="sr-only @sm:not-sr-only">{t('linkedObjectPreview.open')}</span>
 						<ArrowUpRight size={13} aria-hidden />
 					</Link>
 					<button
 						type="button"
 						aria-expanded={expanded}
-						aria-label={expanded ? 'Contract preview' : 'Expand preview'}
+						aria-label={
+							expanded
+								? t('linkedObjectPreview.contractPreview')
+								: t('linkedObjectPreview.expandPreview')
+						}
 						className="inline-flex shrink-0 items-center rounded p-1 text-muted-foreground hover:text-foreground"
 					>
 						<ChevronDown
@@ -489,13 +496,13 @@ export function LinkedObjectCard({
 						<CardPropertiesLine
 							className="px-3 pt-3"
 							items={[
-								driverText(driver),
+								driverText(driver, t),
 								object.updatedAt ? <RelativeTime key="age" date={object.updatedAt} /> : null,
 								working ? <WorkingNow key="working" /> : null,
 							]}
 						/>
 						<p className="px-3 pt-1 text-sm! font-semibold leading-snug! text-foreground break-words">
-							{object.title || 'Untitled'}
+							{object.title || t('linkedObjectPreview.untitled')}
 						</p>
 					</>
 				) : null}
@@ -535,7 +542,7 @@ export function LinkedObjectCard({
 									size="card"
 									chatStyle="card"
 									editable={canEditBody}
-									editorLabel="Edit the text"
+									editorLabel={t('linkedObjectPreview.editTheText')}
 									onChange={async (value) => {
 										await update.mutateAsync({ id: object.id, data: { content: value } })
 									}}
@@ -584,7 +591,7 @@ export function LinkedObjectCard({
 										size="sm"
 										chatStyle="card"
 										editable={canEditBody}
-										editorLabel="Edit the text"
+										editorLabel={t('linkedObjectPreview.editTheText')}
 										onChange={async (value) => {
 											await update.mutateAsync({ id: object.id, data: { content: value } })
 										}}
@@ -601,7 +608,9 @@ export function LinkedObjectCard({
 										aria-expanded={showFullDraft}
 										onClick={() => setShowFullDraft((value) => !value)}
 									>
-										{showFullDraft ? 'Hide draft' : 'Show full draft'}
+										{showFullDraft
+											? t('linkedObjectPreview.hideDraft')
+											: t('linkedObjectPreview.showFullDraft')}
 									</Button>
 								</div>
 							) : null}
@@ -619,7 +628,7 @@ export function LinkedObjectCard({
 											setRevealedHash(gated ? (draftHash ?? null) : null)
 										}}
 									>
-										{gated ? 'Show all' : 'Show less'}
+										{gated ? t('linkedObjectPreview.showAll') : t('linkedObjectPreview.showLess')}
 									</Button>
 								</div>
 							) : null}
@@ -630,7 +639,7 @@ export function LinkedObjectCard({
 							aria-live="polite"
 							className="flex flex-wrap items-center justify-end gap-2 px-3 pb-3 pt-1"
 						>
-							<CopyButton text={copied} label ariaLabel="Copy the text" />
+							<CopyButton text={copied} label ariaLabel={t('linkedObjectPreview.copyTheText')} />
 							{settled ? (
 								<DraftStatusLine
 									state={delivery === 'sent' ? 'sent' : approved ? 'approved' : 'declined'}
@@ -643,15 +652,17 @@ export function LinkedObjectCard({
 							) : delivery === 'sent' ? (
 								<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
 									<Check size={13} aria-hidden />
-									Sent
+									{t('linkedObjectPreview.sent')}
 								</span>
 							) : approved ? (
 								<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
 									<Check size={13} aria-hidden />
-									Approved, waiting for send
+									{t('linkedObjectPreview.approvedWaitingForSend')}
 								</span>
 							) : skipped ? (
-								<span className="text-xs text-muted-foreground">Skipped</span>
+								<span className="text-xs text-muted-foreground">
+									{t('linkedObjectPreview.skipped')}
+								</span>
 							) : (
 								<>
 									{inChat ? (
@@ -662,7 +673,7 @@ export function LinkedObjectCard({
 											disabled={sendMessage.isPending || approve.isPending || update.isPending}
 											onClick={skipDraft}
 										>
-											Skip
+											{t('linkedObjectPreview.skip')}
 										</Button>
 									) : null}
 									<Button
@@ -677,7 +688,9 @@ export function LinkedObjectCard({
 										}
 										onClick={approveDraft}
 									>
-										{gated ? 'Read full draft to approve' : 'Approve draft'}
+										{gated
+											? t('linkedObjectPreview.readFullDraftToApprove')
+											: t('linkedObjectPreview.approveDraft')}
 										<ArrowRight size={14} aria-hidden />
 									</Button>
 								</>
@@ -685,32 +698,34 @@ export function LinkedObjectCard({
 						</div>
 					) : canAct && nextStatus ? (
 						<div className="flex items-center justify-end gap-2 px-3 pb-3 pt-1">
-							{shown ? <CopyButton text={shown} label ariaLabel="Copy the text" /> : null}
+							{shown ? (
+								<CopyButton text={shown} label ariaLabel={t('linkedObjectPreview.copyTheText')} />
+							) : null}
 							<Button
 								type="button"
 								size="sm"
 								disabled={update.isPending}
 								onClick={() => moveTo(nextStatus)}
 							>
-								Move to {statusLabel(nextStatus)}
+								{t('linkedObjectPreview.moveTo', { status: statusLabel(nextStatus) })}
 								<ArrowRight size={14} aria-hidden />
 							</Button>
 						</div>
 					) : shown ? (
 						<div className="flex items-center justify-end px-3 pb-3 pt-1">
-							<CopyButton text={shown} label ariaLabel="Copy the text" />
+							<CopyButton text={shown} label ariaLabel={t('linkedObjectPreview.copyTheText')} />
 						</div>
 					) : null}
 				</>
 			) : null}
 			{update.error ? (
 				<p role="alert" className="px-3 pb-2 text-xs text-destructive">
-					Could not save: {update.error.message}
+					{t('linkedObjectPreview.couldNotSave', { message: update.error.message })}
 				</p>
 			) : null}
 			{approve.error ? (
 				<p role="alert" className="px-3 pb-2 text-xs text-destructive">
-					Could not approve: {approve.error.message}
+					{t('linkedObjectPreview.couldNotApprove', { message: approve.error.message })}
 				</p>
 			) : null}
 		</div>
@@ -728,16 +743,26 @@ function DraftStatusLine({
 	state: 'approved' | 'sent' | 'declined'
 	at: string | null
 }) {
+	const { t } = useTranslation('chats')
 	const time = answeredTime(at)
-	const chip = state === 'sent' ? 'Sent' : state === 'approved' ? 'Approved' : 'Declined'
+	const chip =
+		state === 'sent'
+			? t('linkedObjectPreview.sent')
+			: state === 'approved'
+				? t('linkedObjectPreview.approved')
+				: t('linkedObjectPreview.declined')
 	const line =
 		state === 'sent'
 			? time
-				? `Sent at ${time}`
-				: 'Sent'
+				? t('linkedObjectPreview.sentAt', { time })
+				: t('linkedObjectPreview.sent')
 			: state === 'approved'
-				? `Sending…${time ? ` Approved at ${time}` : ''}`
-				: `Not sent${time ? `. You declined at ${time}` : ''}`
+				? time
+					? t('linkedObjectPreview.sendingApprovedAt', { time })
+					: t('linkedObjectPreview.sending')
+				: time
+					? t('linkedObjectPreview.notSentDeclinedAt', { time })
+					: t('linkedObjectPreview.notSent')
 	return (
 		<output className="mr-auto inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
 			<span className="shrink-0 rounded-md bg-secondary px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
@@ -752,18 +777,20 @@ type Driver = ReturnType<typeof useDriver>
 
 /** The words "Working now" with the small pulsing dot, and nothing else: no ring on the avatar. */
 function WorkingNow({ className }: { className?: string }) {
+	const { t } = useTranslation('chats')
 	return (
 		<span className={cn('inline-flex items-center gap-1 font-semibold text-brand', className)}>
 			<span
 				aria-hidden="true"
 				className="size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
 			/>
-			Working now
+			{t('linkedObjectPreview.workingNow')}
 		</span>
 	)
 }
 
 function DriverAvatar({ driver }: { driver: Driver }) {
+	const { t } = useTranslation('chats')
 	if (driver.state === 'known') {
 		return (
 			<ActorAvatar
@@ -779,7 +806,7 @@ function DriverAvatar({ driver }: { driver: Driver }) {
 		return (
 			<span
 				role="img"
-				aria-label="Unassigned"
+				aria-label={t('linkedObjectPreview.unassigned')}
 				className="size-4 shrink-0 rounded-full border border-dashed border-border-strong"
 			/>
 		)
@@ -801,10 +828,11 @@ function FoldedDriver({ driver, working }: { driver: Driver; working: boolean })
 }
 
 /** The driver as the open card's quiet line says it. */
-function driverText(driver: Driver): string | null {
-	if (driver.state === 'known') return `Driver ${driver.actor.name}`
-	if (driver.state === 'none') return 'Unassigned'
-	if (driver.state === 'gone') return 'Driver unknown'
+function driverText(driver: Driver, t: TFunction): string | null {
+	if (driver.state === 'known')
+		return t('linkedObjectPreview.driverName', { name: driver.actor.name })
+	if (driver.state === 'none') return t('linkedObjectPreview.unassigned')
+	if (driver.state === 'gone') return t('linkedObjectPreview.driverUnknown')
 	return null
 }
 

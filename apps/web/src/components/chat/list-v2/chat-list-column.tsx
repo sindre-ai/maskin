@@ -6,9 +6,18 @@ import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { splitChatQuery } from '@/lib/chat-search-pills'
 import { type ListSection, wordsWithoutMention } from '@/lib/list-search'
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ChatsFilter } from '../chats-filter-menu'
 import { ChatListV2 } from './chat-list'
 import { ChatListHeader } from './chat-list-header'
+
+// Key per pill value, resolved with t() at render time (the labels live in lib/chat-list-v2).
+const PILL_LABEL_KEY: Partial<Record<ChatPill, string>> = {
+	direct: 'chatListColumn.pillDirect',
+	unread: 'chatListColumn.pillUnread',
+	working: 'chatListColumn.pillWorking',
+	later: 'chatListColumn.pillLater',
+}
 
 const GROUP_BY_KEY = 'chat-list-group-by'
 const GROUP_BY_VALUES: ChatListGroupBy[] = ['date', 'status', 'agent', 'tag', 'type', 'none']
@@ -67,6 +76,7 @@ export function ChatListColumn({
 	/** Replaces the list while set: the External list. */
 	listOverride?: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const [selecting, setSelecting] = useState(false)
 	const [groupBy, setGroupBy] = usePersistedGroupBy()
 	// A link that still says ?filter=unread lands on the Unread pill.
@@ -78,20 +88,20 @@ export function ChatListColumn({
 	const showSection = useMemo<ListSection>(
 		() => ({
 			id: 'show',
-			heading: 'Show',
+			heading: t('chatListColumn.show'),
 			options: [
 				...CHAT_PILLS.filter((p) => p.value !== 'all').map((p) => ({
 					id: p.value,
-					label: p.label,
+					label: PILL_LABEL_KEY[p.value] ? t(PILL_LABEL_KEY[p.value]) : p.label,
 				})),
-				{ id: 'archived', label: 'Archived' },
+				{ id: 'archived', label: t('chatListColumn.archived') },
 			],
 			selected: filter === 'archived' ? ['archived'] : activePill !== 'all' ? [activePill] : [],
 			onSelect: (id) =>
 				id === 'archived' ? onFilterChange('archived') : onPillChange(id as ChatPill),
 			onRemove: (id) => (id === 'archived' ? onFilterChange('all') : onPillChange('all')),
 		}),
-		[filter, activePill, onFilterChange, onPillChange],
+		[filter, activePill, onFilterChange, onPillChange, t],
 	)
 
 	// What is narrowing the list besides the words: the Show pill and the with: and team: pills.

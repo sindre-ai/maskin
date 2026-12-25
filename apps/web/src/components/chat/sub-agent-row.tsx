@@ -12,6 +12,15 @@ import {
 import type { StripPill } from '@/lib/handed-off-strip'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+// The pill's text stays upper case for the tests and screen readers; the key holds the word.
+const PILL_KEYS: Record<StripPill, string> = {
+	QUEUED: 'subAgentRow.queued',
+	WORKING: 'subAgentRow.working',
+	DONE: 'subAgentRow.done',
+	FAILED: 'subAgentRow.failed',
+}
 
 interface SubAgentRowProps {
 	workspaceId: string
@@ -31,6 +40,7 @@ interface SubAgentRowProps {
  * motion, per the design spec's Interaction details.
  */
 export function SubAgentRow({ workspaceId, session, depNames, onClick }: SubAgentRowProps) {
+	const { t } = useTranslation('chats')
 	const pill = statusToPill(session.status)
 	// The row owns both dep forms: full names for desktop + the hover tooltip,
 	// the count for the mobile rule (`· behind 2`). Deriving them here keeps one
@@ -53,8 +63,8 @@ export function SubAgentRow({ workspaceId, session, depNames, onClick }: SubAgen
 		previousPillRef.current = pill
 		if (previous === 'WORKING' && pill === 'DONE') {
 			setFlash(true)
-			const t = setTimeout(() => setFlash(false), 900)
-			return () => clearTimeout(t)
+			const timer = setTimeout(() => setFlash(false), 900)
+			return () => clearTimeout(timer)
 		}
 	}, [pill])
 
@@ -74,7 +84,10 @@ export function SubAgentRow({ workspaceId, session, depNames, onClick }: SubAgen
 					'hover:bg-muted focus-visible:bg-muted focus-visible:outline-none',
 					flash && 'bg-brand/10',
 				)}
-				aria-label={`Sub-agent ${session.actorName}: ${pill}`}
+				aria-label={t('subAgentRow.ariaLabel', {
+					name: session.actorName,
+					status: t(PILL_KEYS[pill]),
+				})}
 			>
 				<ActorAvatar
 					id={session.actorId}
@@ -94,10 +107,10 @@ export function SubAgentRow({ workspaceId, session, depNames, onClick }: SubAgen
 								{/* Desktop: full names. Phones truncate the list to a bare count, swapped
 								    at the same `md:` boundary as the rest of the chat. */}
 								<span className={cn(clauseClass, 'hidden md:inline')} title={depClause}>
-									· after {depClause}
+									{t('subAgentRow.afterNames', { names: depClause })}
 								</span>
 								<span className={cn(clauseClass, 'md:hidden')} title={depClause}>
-									· after {depNames.length}
+									{t('subAgentRow.afterCount', { number: depNames.length })}
 								</span>
 							</>
 						) : null}
@@ -123,7 +136,7 @@ export function SubAgentRow({ workspaceId, session, depNames, onClick }: SubAgen
 						flash && 'ring-2 ring-brand',
 					)}
 				>
-					{pill}
+					{t(PILL_KEYS[pill])}
 				</span>
 			</Link>
 		</li>

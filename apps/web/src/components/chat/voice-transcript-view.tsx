@@ -9,12 +9,16 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { uiLocale } from '@/lib/ui-language'
 import { formatCallClock } from '@/lib/voice-receipts'
 import type { VoiceTranscriptEntry } from '@/lib/voice-transcript'
+import type { TFunction } from 'i18next'
 import type { RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** "12 min" for the subtitle; a call under a minute says so rather than reading "0 min". */
-function formatCallLength(totalSeconds: number): string {
+function formatCallLength(totalSeconds: number, t: TFunction): string {
 	const minutes = Math.round(totalSeconds / 60)
-	return minutes < 1 ? 'under 1 min' : `${minutes} min`
+	return minutes < 1
+		? t('voiceTranscriptView.under1Min')
+		: t('voiceTranscriptView.minutesShort', { minutes })
 }
 
 /** Consecutive lines from the same speaker, so the name is shown once per run. */
@@ -50,10 +54,13 @@ export function VoiceTranscriptView({
 	/** What opened the view: it gets focus back when the view closes. */
 	returnFocusTo?: RefObject<HTMLElement | null>
 }) {
+	const { t } = useTranslation('chats')
 	const when = startedAt ? new Date(startedAt) : null
 	const subtitle = [
-		agentName ? `Call with ${agentName}` : 'Call',
-		durationSeconds ? formatCallLength(durationSeconds) : null,
+		agentName
+			? t('voiceTranscriptView.callWithName', { name: agentName })
+			: t('voiceTranscriptView.call'),
+		durationSeconds ? formatCallLength(durationSeconds, t) : null,
 		when && !Number.isNaN(when.getTime())
 			? when.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 			: null,
@@ -67,7 +74,7 @@ export function VoiceTranscriptView({
 				// Full screen below 700px (the sheet's own sm:max-w-sm would cap it at
 				// 384px from 640), a drawer from there up.
 				className="flex w-full flex-col gap-0 p-0 sm:max-w-none min-[43.75rem]:max-w-md"
-				aria-label="Transcript"
+				aria-label={t('voiceTranscriptView.transcript')}
 				onCloseAutoFocus={(e) => {
 					if (!returnFocusTo?.current) return
 					e.preventDefault()
@@ -75,12 +82,14 @@ export function VoiceTranscriptView({
 				}}
 			>
 				<header className="flex flex-col gap-1 px-5 pb-4 pt-6 pr-16">
-					<SheetTitle className="text-xl font-semibold tracking-tight">Transcript</SheetTitle>
+					<SheetTitle className="text-xl font-semibold tracking-tight">
+						{t('voiceTranscriptView.transcript')}
+					</SheetTitle>
 					<SheetDescription className="text-sm text-muted-foreground">{subtitle}</SheetDescription>
 				</header>
 				{lines.length === 0 ? (
 					<p className="px-5 py-6 text-sm text-muted-foreground">
-						No spoken lines were saved for this call.
+						{t('voiceTranscriptView.noSpokenLinesWereSaved')}
 					</p>
 				) : (
 					<ol className="mx-5 flex flex-1 flex-col gap-4 overflow-y-auto border-t border-border pt-4 pb-6">

@@ -1,10 +1,11 @@
 import sharedEn from '@maskin/shared/i18n/shared.en.json'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import chatsEn from '../../locales/chats.en.json'
 import webEn from '../../locales/web.en.json'
 import { getUiLanguage, onUiLanguageChange } from '../ui-language'
 
-// Two namespaces. "web" is the text only the web app shows; "shared" is the wording web and the
+// Namespaces. "web" is the text only the web app shows, "chats" is the chat screens' own wording; "shared" is the wording web and the
 // iPhone app both show (packages/shared/i18n), so the two do not drift. Keys are flat and the
 // separator is off, so a key like "action.save" is looked up as one string.
 export const DEFAULT_NS = 'web'
@@ -17,11 +18,13 @@ function syncDocument(language: string): void {
 // when Danish is shown, so English people never download it.
 async function loadDanish(): Promise<void> {
 	if (i18n.hasResourceBundle('da', 'web')) return
-	const [web, shared] = await Promise.all([
+	const [web, chats, shared] = await Promise.all([
 		import('../../locales/web.da.json'),
+		import('../../locales/chats.da.json'),
 		import('@maskin/shared/i18n/shared.da.json'),
 	])
 	i18n.addResourceBundle('da', 'web', web.default)
+	i18n.addResourceBundle('da', 'chats', chats.default)
 	i18n.addResourceBundle('da', 'shared', shared.default)
 }
 
@@ -39,13 +42,13 @@ async function showLanguage(wanted: string): Promise<void> {
 
 void i18n.use(initReactI18next).init({
 	resources: {
-		en: { web: webEn, shared: sharedEn },
+		en: { web: webEn, chats: chatsEn, shared: sharedEn },
 	},
 	lng: 'en',
 	fallbackLng: 'en',
 	supportedLngs: ['da', 'en'],
 	defaultNS: DEFAULT_NS,
-	ns: ['web', 'shared'],
+	ns: ['web', 'chats', 'shared'],
 	keySeparator: false,
 	nsSeparator: ':',
 	interpolation: { escapeValue: false },

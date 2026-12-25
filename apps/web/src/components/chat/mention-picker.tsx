@@ -6,6 +6,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import type { ConversationListItemResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * `<MentionPicker>` — the `@`-in-composer picker for chat.tsx.
@@ -71,7 +72,9 @@ export interface MentionPickerProps {
 }
 
 interface Section {
+	/** English name of the section: a stable key for tests and React. The picker draws `kind`. */
 	heading: string
+	kind: 'conversation' | 'recent' | 'everyone' | 'matches'
 	rows: MentionPickerActor[]
 }
 
@@ -89,6 +92,7 @@ export function MentionPicker({
 	onHighlightChange,
 	header,
 }: MentionPickerProps) {
+	const { t } = useTranslation('chats')
 	const isMobile = useIsMobile()
 	const { data: conversationPages } = useConversationsInfinite(workspaceId)
 	// Flattened conversation list — walked to derive "Recent collaborators" via
@@ -150,7 +154,7 @@ export function MentionPicker({
 					side="bottom"
 					className="flex max-h-[75dvh] flex-col gap-2 rounded-t-lg rounded-b-none p-3"
 				>
-					<SheetTitle className="sr-only">Mention actor</SheetTitle>
+					<SheetTitle className="sr-only">{t('mentionPicker.mentionActor')}</SheetTitle>
 					<div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/40" aria-hidden />
 					{header}
 					<PickerBody
@@ -183,7 +187,7 @@ export function MentionPicker({
 				{header}
 				<ul
 					ref={listboxRef}
-					aria-label="Mention actor"
+					aria-label={t('mentionPicker.mentionActor')}
 					className="flex max-h-72 flex-col overflow-auto p-1 text-popover-foreground"
 				>
 					<PickerBody
@@ -220,6 +224,7 @@ function PickerBody({
 	query,
 	variant,
 }: PickerBodyProps) {
+	const { t } = useTranslation('chats')
 	if (flatRows.length === 0) {
 		return (
 			<div
@@ -233,7 +238,7 @@ function PickerBody({
 				aria-selected={false}
 				aria-live="polite"
 			>
-				{`No one matches \u201c${query}\u201d`}
+				{t('mentionPicker.noOneMatches', { query })}
 			</div>
 		)
 	}
@@ -253,7 +258,13 @@ function PickerBody({
 								'text-xs tracking-normal normal-case',
 							)}
 						>
-							{section.heading}
+							{section.kind === 'matches'
+								? t('mentionPicker.matches', { query: query.trim() })
+								: section.kind === 'conversation'
+									? t('mentionPicker.inThisConversation')
+									: section.kind === 'recent'
+										? t('mentionPicker.recentCollaborators')
+										: t('mentionPicker.everyone')}
 						</div>
 						{section.rows.map((row, idx) => {
 							const index = startIndex + idx
@@ -287,7 +298,7 @@ function PickerBody({
 										) : null}
 									</span>
 									<span className="shrink-0 text-xs text-muted-foreground">
-										{row.type === 'agent' ? 'Agent' : 'Person'}
+										{row.type === 'agent' ? t('mentionPicker.agent') : t('mentionPicker.person')}
 									</span>
 								</button>
 							)
@@ -392,18 +403,20 @@ export function buildMentionSections(input: BuildMentionSectionsInput): Section[
 		const ranked = [...inConversation, ...recent, ...remaining].sort(
 			(a, b) => matchRank(a.name, needle) - matchRank(b.name, needle),
 		)
-		return ranked.length > 0 ? [{ heading: `Matches — "${query.trim()}"`, rows: ranked }] : []
+		return ranked.length > 0
+			? [{ heading: `Matches — "${query.trim()}"`, kind: 'matches', rows: ranked }]
+			: []
 	}
 
 	const sections: Section[] = []
 	if (inConversation.length > 0) {
-		sections.push({ heading: 'In this conversation', rows: inConversation })
+		sections.push({ heading: 'In this conversation', kind: 'conversation', rows: inConversation })
 	}
 	if (recent.length > 0) {
-		sections.push({ heading: 'Recent collaborators', rows: recent })
+		sections.push({ heading: 'Recent collaborators', kind: 'recent', rows: recent })
 	}
 	if (remaining.length > 0) {
-		sections.push({ heading: 'Everyone', rows: remaining })
+		sections.push({ heading: 'Everyone', kind: 'everyone', rows: remaining })
 	}
 	return sections
 }

@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { CREDENTIAL_NAME_MAX_LENGTH } from '@maskin/shared'
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 export interface ScopeAgent {
 	id: string
@@ -62,6 +63,7 @@ export function InlineScopePicker({
 	onSaveUnassigned,
 	onVault,
 }: InlineScopePickerProps) {
+	const { t } = useTranslation('chats')
 	const nameId = useId()
 	const serviceId = useId()
 	const nameNoteId = useId()
@@ -81,11 +83,15 @@ export function InlineScopePicker({
 
 	return (
 		<div className="flex flex-col gap-3">
-			<h3 className="text-sm font-semibold">Who can use {credentialName || 'this key'}?</h3>
+			<h3 className="text-sm font-semibold">
+				{credentialName
+					? t('inlineScopePicker.whoCanUseName', { name: credentialName })
+					: t('inlineScopePicker.whoCanUseThisKey')}
+			</h3>
 
 			<div className="grid gap-3 sm:grid-cols-2">
 				<div className="flex flex-col gap-1.5">
-					<Label htmlFor={nameId}>Name</Label>
+					<Label htmlFor={nameId}>{t('inlineScopePicker.name')}</Label>
 					<Input
 						ref={nameRef}
 						id={nameId}
@@ -102,18 +108,25 @@ export function InlineScopePicker({
 						</p>
 					) : envVar ? (
 						<p id={nameNoteId} className="break-words text-xs text-muted-foreground">
-							Env var <code className="font-mono">{envVar}</code>
+							<Trans
+								i18nKey="inlineScopePicker.envVar"
+								ns="chats"
+								values={{ envVar }}
+								components={{ code: <code className="font-mono" /> }}
+							/>
 						</p>
 					) : null}
 				</div>
 				<div className="flex flex-col gap-1.5">
-					<Label htmlFor={onServiceChange ? serviceId : undefined}>Service</Label>
+					<Label htmlFor={onServiceChange ? serviceId : undefined}>
+						{t('inlineScopePicker.service')}
+					</Label>
 					{onServiceChange ? (
 						<>
 							<Input
 								id={serviceId}
 								value={service}
-								placeholder="e.g. Linear"
+								placeholder={t('inlineScopePicker.eGLinear')}
 								maxLength={CREDENTIAL_NAME_MAX_LENGTH}
 								disabled={busy}
 								aria-invalid={serviceError ? true : undefined}
@@ -126,7 +139,7 @@ export function InlineScopePicker({
 								</p>
 							) : serviceMissing ? (
 								<p id={serviceNoteId} className="text-xs text-muted-foreground">
-									Add the service name to continue.
+									{t('inlineScopePicker.addTheServiceNameTo')}
 								</p>
 							) : null}
 						</>
@@ -140,19 +153,20 @@ export function InlineScopePicker({
 
 			<output className="block text-xs text-muted-foreground" aria-live="polite">
 				{count === 0
-					? 'No agent can use this key yet.'
-					: `Only the agents you pick can use it. Picked: ${count} ${count === 1 ? 'agent' : 'agents'}.`}
+					? t('inlineScopePicker.noAgentCanUseThisKey')
+					: t('inlineScopePicker.onlyPickedAgents', { count })}
 			</output>
 			<p className="text-xs text-muted-foreground">
-				{sessionAgent.name} is in this chat and is ticked, so this session can continue right after
-				you save. Untick it to keep the key unassigned.
+				{t('inlineScopePicker.agentIsInThisChat', { name: sessionAgent.name })}
 			</p>
 
 			<fieldset className="flex flex-col gap-1.5">
-				<legend className="mb-1 text-xs font-medium text-muted-foreground">In this chat</legend>
+				<legend className="mb-1 text-xs font-medium text-muted-foreground">
+					{t('inlineScopePicker.inThisChat')}
+				</legend>
 				<AgentRow
 					agent={sessionAgent}
-					eyebrow="this chat"
+					eyebrow={t('inlineScopePicker.thisChat')}
 					checked={selectedIds.has(sessionAgent.id)}
 					disabled={busy}
 					onToggle={onToggle}
@@ -164,7 +178,7 @@ export function InlineScopePicker({
 					<CollapsibleTrigger asChild>
 						<Button type="button" variant="ghost" size="sm" className="gap-1.5">
 							<ChevronDown aria-hidden />
-							Pick other agents
+							{t('inlineScopePicker.pickOtherAgents')}
 						</Button>
 					</CollapsibleTrigger>
 					<CollapsibleContent className="mt-1 flex max-h-48 flex-col gap-1.5 overflow-y-auto">
@@ -192,16 +206,14 @@ export function InlineScopePicker({
 
 			<div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
 				<Button type="button" variant="outline" disabled={!canVault} onClick={onSaveUnassigned}>
-					Save unassigned
+					{t('inlineScopePicker.saveUnassigned')}
 				</Button>
 				<Button type="button" disabled={!canVault} onClick={onVault}>
 					{busy ? <Spinner /> : null}
-					Save and continue chat
+					{t('inlineScopePicker.saveAndContinueChat')}
 				</Button>
 			</div>
-			<p className="text-xs text-muted-foreground">
-				Pick who can use the key to continue this session.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('inlineScopePicker.pickWhoCanUseThe')}</p>
 		</div>
 	)
 }

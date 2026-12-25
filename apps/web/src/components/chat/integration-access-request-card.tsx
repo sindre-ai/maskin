@@ -35,6 +35,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { KeyRound } from 'lucide-react'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 interface IntegrationAccessRequestCardProps {
 	workspaceId: string
@@ -76,6 +77,7 @@ export function IntegrationAccessRequestCard({
 	askingAgentId,
 	request,
 }: IntegrationAccessRequestCardProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	const { workspace } = useWorkspace()
 	const { data: integrations } = useIntegrations(workspaceId)
@@ -86,7 +88,12 @@ export function IntegrationAccessRequestCard({
 	const sendInput = useSendSessionInput(workspaceId)
 	// Allowing access and declining both answer the agent, which a viewer cannot do.
 	const canWrite = useCanWrite()
-	const agentName = useAskingAgentName(conversationId, workspaceId, askingAgentId)
+	const agentName = useAskingAgentName(
+		conversationId,
+		workspaceId,
+		askingAgentId,
+		t('integrationAccessRequestCard.thisAgent'),
+	)
 
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
@@ -185,7 +192,9 @@ export function IntegrationAccessRequestCard({
 			})
 		} catch (err) {
 			setError(
-				err instanceof ApiError ? `Couldn't allow: ${err.message}` : "Couldn't allow. Try again.",
+				err instanceof ApiError
+					? t('integrationAccessRequestCard.couldntAllowWithReason', { message: err.message })
+					: t('integrationAccessRequestCard.couldntAllow'),
 			)
 		} finally {
 			setBusy(false)
@@ -236,11 +245,7 @@ export function IntegrationAccessRequestCard({
 		return (
 			<RequestCardSummary
 				icon={KeyRound}
-				note={
-					agentStillRunning
-						? 'The agent is still running with its old access. Stop it from the chat, then send a message to start it again.'
-						: null
-				}
+				note={agentStillRunning ? t('integrationAccessRequestCard.agentStillRunning') : null}
 				actions={
 					allowed || chatAllowed ? (
 						<Link
@@ -254,33 +259,44 @@ export function IntegrationAccessRequestCard({
 							}}
 							className={REQUEST_CARD_LINK}
 						>
-							Manage
+							{t('integrationAccessRequestCard.manage')}
 						</Link>
 					) : declined && canWrite ? (
 						<button type="button" className={REQUEST_CARD_LINK} onClick={askAgain}>
-							Ask again
+							{t('integrationAccessRequestCard.askAgain')}
 						</button>
 					) : null
 				}
 			>
 				{allowed ? (
-					<>
-						Allowed <strong>{request.display_name}</strong> for {agentName}. It stays until you
-						remove it.
-					</>
+					<Trans
+						i18nKey="integrationAccessRequestCard.allowedAlways"
+						ns="chats"
+						values={{ name: request.display_name, agent: agentName }}
+						components={{ b: <strong /> }}
+					/>
 				) : chatAllowed ? (
-					<>
-						Allowed <strong>{request.display_name}</strong> for {agentName} in this chat for{' '}
-						{lift?.hours} hours.
-					</>
+					<Trans
+						i18nKey="integrationAccessRequestCard.allowedInChat"
+						ns="chats"
+						count={lift?.hours}
+						values={{ name: request.display_name, agent: agentName }}
+						components={{ b: <strong /> }}
+					/>
 				) : declined ? (
-					<>
-						Declined <strong>{request.display_name}</strong> for {agentName}.
-					</>
+					<Trans
+						i18nKey="integrationAccessRequestCard.declinedFor"
+						ns="chats"
+						values={{ name: request.display_name, agent: agentName }}
+						components={{ b: <strong /> }}
+					/>
 				) : (
-					<>
-						<strong>{request.display_name}</strong> is no longer connected.
-					</>
+					<Trans
+						i18nKey="integrationAccessRequestCard.noLongerConnected"
+						ns="chats"
+						values={{ name: request.display_name }}
+						components={{ b: <strong /> }}
+					/>
 				)}
 			</RequestCardSummary>
 		)
@@ -288,34 +304,65 @@ export function IntegrationAccessRequestCard({
 
 	if (!canWrite || !canAllow) {
 		return (
-			<RequestCardReadOnly icon={KeyRound} title={`Allow ${request.display_name} for ${agentName}`}>
+			<RequestCardReadOnly
+				icon={KeyRound}
+				title={t('integrationAccessRequestCard.allowFor', {
+					name: request.display_name,
+					agent: agentName,
+				})}
+			>
 				{canWrite
-					? 'Only the person who connected this or a workspace admin can allow it.'
-					: 'Only a person with edit access can allow it.'}
+					? t('integrationAccessRequestCard.onlyConnectorOrAdmin')
+					: t('integrationAccessRequestCard.onlyEditors')}
 			</RequestCardReadOnly>
 		)
 	}
 
 	return (
-		<fieldset aria-label={`Allow ${request.display_name}`} className={REQUEST_CARD}>
-			<RequestCardHeader icon={KeyRound} title={`Allow ${request.display_name} for ${agentName}`}>
+		<fieldset
+			aria-label={t('integrationAccessRequestCard.allowName', { name: request.display_name })}
+			className={REQUEST_CARD}
+		>
+			<RequestCardHeader
+				icon={KeyRound}
+				title={t('integrationAccessRequestCard.allowFor', {
+					name: request.display_name,
+					agent: agentName,
+				})}
+			>
 				{lift
 					? lift.text
 					: request.reason
 						? `${request.reason}`
-						: `${capFirst(agentName)} needs it to carry on.`}
-				{` Lasts ${lift ? `${lift.hours} hours in this chat, or until you remove it in Integrations.` : 'until you remove it in Integrations.'}`}
+						: t('integrationAccessRequestCard.needsItToCarryOn', { agent: capFirst(agentName) })}
+				{` ${
+					lift
+						? t('integrationAccessRequestCard.lastsInChat', { count: lift.hours })
+						: t('integrationAccessRequestCard.lastsUntilRemoved')
+				}`}
 			</RequestCardHeader>
-			{lift?.tool ? <RequestCardRow label="Tool asked for">{lift.tool}</RequestCardRow> : null}
-			{lift && request.reason ? (
-				<RequestCardRow label="The agent says">{request.reason}</RequestCardRow>
+			{lift?.tool ? (
+				<RequestCardRow label={t('integrationAccessRequestCard.toolAskedFor')}>
+					{lift.tool}
+				</RequestCardRow>
 			) : null}
-			<RequestCardRow label={askedGroups.length > 0 ? 'Everything else' : 'Access'}>
+			{lift && request.reason ? (
+				<RequestCardRow label={t('integrationAccessRequestCard.theAgentSays')}>
+					{request.reason}
+				</RequestCardRow>
+			) : null}
+			<RequestCardRow
+				label={
+					askedGroups.length > 0
+						? t('integrationAccessRequestCard.everythingElse')
+						: t('integrationAccessRequestCard.access')
+				}
+			>
 				{lowerChoices(request.provider, asked).length > 1 ? (
 					<RadioGroup
 						value={chosen}
 						onValueChange={(v) => setChosen(v as RequestLevel)}
-						aria-label="Access level"
+						aria-label={t('integrationAccessRequestCard.accessLevel')}
 						className="flex flex-col gap-y-1"
 					>
 						{lowerChoices(request.provider, asked).map((level) => (
@@ -356,7 +403,7 @@ export function IntegrationAccessRequestCard({
 						disabled={busy}
 						onClick={() => void allow('chat')}
 					>
-						Allow in this chat for {lift.hours} hours
+						{t('integrationAccessRequestCard.allowInChatForHours', { count: lift.hours })}
 					</Button>
 				) : null}
 				<Button
@@ -366,7 +413,9 @@ export function IntegrationAccessRequestCard({
 					disabled={busy}
 					onClick={() => void allow()}
 				>
-					{lift ? 'Always allow' : 'Allow'}
+					{lift
+						? t('integrationAccessRequestCard.alwaysAllow')
+						: t('integrationAccessRequestCard.allow')}
 				</Button>
 				<Button
 					type="button"
@@ -375,7 +424,7 @@ export function IntegrationAccessRequestCard({
 					disabled={busy}
 					onClick={() => void decline()}
 				>
-					Not now
+					{t('integrationAccessRequestCard.notNow')}
 				</Button>
 			</RequestCardActions>
 		</fieldset>

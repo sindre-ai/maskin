@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button'
 import { useConversation } from '@/hooks/use-conversation'
 import { useUpdateConversationMe } from '@/hooks/use-conversations'
 import { Archive } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Shown above an archived chat: it was found by search (or opened by a link) and is not in the
@@ -14,6 +15,7 @@ export function ArchivedBar({
 	workspaceId: string
 	conversationId: string
 }) {
+	const { t } = useTranslation('chats')
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const updateMe = useUpdateConversationMe(workspaceId)
 	if (!conversation?.archived) return null
@@ -23,7 +25,7 @@ export function ArchivedBar({
 			className="mx-[var(--chat-gut)] mb-2 flex items-center gap-2 rounded-lg bg-secondary px-3 py-1.5 text-[13px] text-muted-foreground"
 		>
 			<Archive size={14} aria-hidden className="shrink-0" />
-			<span className="min-w-0 flex-1 truncate">Archived.</span>
+			<span className="min-w-0 flex-1 truncate">{t('archivedBar.archived')}</span>
 			<Button
 				type="button"
 				variant="link"
@@ -32,7 +34,7 @@ export function ArchivedBar({
 				disabled={updateMe.isPending}
 				onClick={() => updateMe.mutate({ id: conversationId, data: { archived: false } })}
 			>
-				Unarchive
+				{t('archivedBar.unarchive')}
 			</Button>
 		</div>
 	)

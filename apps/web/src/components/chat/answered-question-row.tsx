@@ -8,6 +8,7 @@ import { splitQuestionText } from '@/lib/question-text-split'
 import { uiLocale } from '@/lib/ui-language'
 import { Check, X } from 'lucide-react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const DISMISSED = 'Dismissed'
 
@@ -40,6 +41,7 @@ export function AnsweredQuestionRow({
 	question: MessageQuestion
 	answer: QuestionAnswer
 }) {
+	const { t } = useTranslation('chats')
 	const [open, setOpen] = useState(false)
 	const detailId = useId()
 	const selfId = getStoredActor()?.id
@@ -49,12 +51,20 @@ export function AnsweredQuestionRow({
 	const typed = answer.picks.length === 0 ? answer.text : null
 	const when = answeredTime(answer.createdAt)
 	const youAnswered = answer.actorId !== null && answer.actorId === selfId
-	const who = youAnswered ? 'you' : (answeredBy?.name ?? answer.actorName ?? 'someone')
+	const who = youAnswered
+		? t('answeredQuestionRow.you')
+		: (answeredBy?.name ?? answer.actorName ?? t('answeredQuestionRow.someone'))
 	const asked = question.questions.map((q) => splitQuestionText(q.question).lead).join(' ')
 	const hasOptions =
 		!dismissed && typed === null && question.questions.some((q) => q.options.length)
-	const answerLabel = dismissed ? DISMISSED : typed !== null ? `“${typed}”` : picked.join(', ')
-	const spoken = dismissed ? `Question dismissed: ${asked}` : `Answered: ${asked}, ${answerLabel}`
+	const answerLabel = dismissed
+		? t('answeredQuestionRow.dismissed')
+		: typed !== null
+			? `“${typed}”`
+			: picked.join(', ')
+	const spoken = dismissed
+		? t('answeredQuestionRow.questionDismissed', { question: asked })
+		: t('answeredQuestionRow.answeredSpoken', { question: asked, answer: answerLabel })
 
 	const face = (
 		<>
@@ -143,7 +153,9 @@ export function AnsweredQuestionRow({
 													<span aria-hidden className="size-3 shrink-0" />
 												)}
 												<span className="min-w-0 break-words">{option.label}</span>
-												{isChosen ? <span className="sr-only">(your choice)</span> : null}
+												{isChosen ? (
+													<span className="sr-only">{t('answeredQuestionRow.yourChoice')}</span>
+												) : null}
 											</li>
 										)
 									})}
@@ -153,7 +165,7 @@ export function AnsweredQuestionRow({
 					})}
 					{when ? (
 						<p className="text-[11px] text-muted-foreground">
-							Answered by {who} at {when}
+							{t('answeredQuestionRow.answeredByAt', { who, when })}
 						</p>
 					) : null}
 				</div>

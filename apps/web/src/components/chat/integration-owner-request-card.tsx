@@ -32,7 +32,6 @@ import {
 import { getStoredActor } from '@/lib/auth'
 import {
 	accessChanges,
-	accessLabel,
 	currentAccess,
 	fitsIntegration,
 	wideningChanges,
@@ -44,6 +43,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { UserCheck } from 'lucide-react'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 interface IntegrationOwnerRequestCardProps {
 	workspaceId: string
@@ -67,6 +67,7 @@ export function IntegrationOwnerRequestCard({
 	messageId,
 	request,
 }: IntegrationOwnerRequestCardProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	const { data: integrations } = useIntegrations(workspaceId)
 	const { data: actors } = useActors(workspaceId)
@@ -104,7 +105,20 @@ export function IntegrationOwnerRequestCard({
 		current,
 	)
 	const widening = wideningChanges(changes)
-	const nameOf = (id: string) => agents.find((a) => a.id === id)?.name ?? 'An agent'
+	const nameOf = (id: string) =>
+		agents.find((a) => a.id === id)?.name ?? t('integrationOwnerRequestCard.anAgent')
+	const accessLabel = (access: AgentGrantAccess) => {
+		switch (access) {
+			case 'none':
+				return t('integrationOwnerRequestCard.accessNone')
+			case 'read':
+				return t('integrationOwnerRequestCard.accessRead')
+			case 'draft':
+				return t('integrationOwnerRequestCard.accessDraft')
+			case 'read_write':
+				return t('integrationOwnerRequestCard.accessFull')
+		}
+	}
 
 	const me = getStoredActor()
 	const forMe = me?.type === 'human' && me.id === request.for_actor_id
@@ -147,7 +161,9 @@ export function IntegrationOwnerRequestCard({
 		} catch (err) {
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 			setError(
-				err instanceof ApiError ? `Couldn't save: ${err.message}` : "Couldn't save. Try again.",
+				err instanceof ApiError
+					? t('integrationOwnerRequestCard.couldntSaveWithReason', { message: err.message })
+					: t('integrationOwnerRequestCard.couldntSave'),
 			)
 		} finally {
 			setBusy(false)
@@ -176,24 +192,35 @@ export function IntegrationOwnerRequestCard({
 							}}
 							className={REQUEST_CARD_LINK}
 						>
-							Manage
+							{t('integrationOwnerRequestCard.manage')}
 						</Link>
 					) : null
 				}
 			>
 				{done ? (
-					<>
-						<strong>{ownerName ?? 'An agent'}</strong> owns <strong>{request.display_name}</strong>.
-					</>
+					<Trans
+						i18nKey="integrationOwnerRequestCard.ownsIntegration"
+						ns="chats"
+						values={{
+							owner: ownerName ?? t('integrationOwnerRequestCard.anAgent'),
+							name: request.display_name,
+						}}
+						components={{ b: <strong /> }}
+					/>
 				) : skipped ? (
-					<>
-						No owner picked for <strong>{request.display_name}</strong> yet. You can set one in
-						Settings.
-					</>
+					<Trans
+						i18nKey="integrationOwnerRequestCard.noOwnerPicked"
+						ns="chats"
+						values={{ name: request.display_name }}
+						components={{ b: <strong /> }}
+					/>
 				) : (
-					<>
-						<strong>{request.display_name}</strong> is no longer connected.
-					</>
+					<Trans
+						i18nKey="integrationOwnerRequestCard.noLongerConnected"
+						ns="chats"
+						values={{ name: request.display_name }}
+						components={{ b: <strong /> }}
+					/>
 				)}
 			</RequestCardSummary>
 		)
@@ -201,17 +228,25 @@ export function IntegrationOwnerRequestCard({
 
 	if (!canWrite || !forMe) {
 		return (
-			<RequestCardReadOnly icon={UserCheck} title={`Pick an owner for ${request.display_name}`}>
-				Only the person who connected it can pick the owner here. Anyone with edit access can set it
-				in Settings.
+			<RequestCardReadOnly
+				icon={UserCheck}
+				title={t('integrationOwnerRequestCard.pickAnOwner', { name: request.display_name })}
+			>
+				{t('integrationOwnerRequestCard.onlyThePersonWhoConnected')}
 			</RequestCardReadOnly>
 		)
 	}
 
 	return (
-		<fieldset aria-label={`Owner of ${request.display_name}`} className={REQUEST_CARD}>
-			<RequestCardHeader icon={UserCheck} title={`Who owns ${request.display_name}?`}>
-				Pick the one agent that owns it, then set what each agent may do with it.
+		<fieldset
+			aria-label={t('integrationOwnerRequestCard.ownerOf', { name: request.display_name })}
+			className={REQUEST_CARD}
+		>
+			<RequestCardHeader
+				icon={UserCheck}
+				title={t('integrationOwnerRequestCard.whoOwns', { name: request.display_name })}
+			>
+				{t('integrationOwnerRequestCard.pickTheOneAgentThat')}
 			</RequestCardHeader>
 			<div className="flex max-h-[28rem] flex-col gap-1 overflow-y-auto sm:max-h-72">
 				{listed.map((agent) => (
@@ -224,7 +259,10 @@ export function IntegrationOwnerRequestCard({
 							value={levelOf(agent.id)}
 							onValueChange={(v) => setPicked((p) => ({ ...p, [agent.id]: v as AgentGrantAccess }))}
 						>
-							<SelectTrigger size="pill" aria-label={`Access for ${agent.name}`}>
+							<SelectTrigger
+								size="pill"
+								aria-label={t('integrationOwnerRequestCard.accessFor', { name: agent.name })}
+							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
@@ -242,7 +280,9 @@ export function IntegrationOwnerRequestCard({
 							aria-pressed={owner === agent.id}
 							onClick={() => setOwner(agent.id)}
 						>
-							{owner === agent.id ? 'Owner' : 'Make owner'}
+							{owner === agent.id
+								? t('integrationOwnerRequestCard.owner')
+								: t('integrationOwnerRequestCard.makeOwner')}
 						</Button>
 					</div>
 				))}
@@ -255,16 +295,22 @@ export function IntegrationOwnerRequestCard({
 					className="self-start"
 					onClick={() => setShowAll(true)}
 				>
-					Show all agents ({hiddenCount} more)
+					{t('integrationOwnerRequestCard.showAllAgents', { hidden: hiddenCount })}
 				</Button>
 			) : null}
 			{widening.length > 0 ? (
 				<output className="block rounded-lg bg-muted px-2.5 py-[7px] text-[12.5px]">
-					<p className="font-semibold">Applying gives these agents more access:</p>
+					<p className="font-semibold">
+						{t('integrationOwnerRequestCard.applyingGivesTheseAgentsMore')}
+					</p>
 					<ul className="mt-1 list-disc pl-4">
 						{widening.map((c) => (
 							<li key={c.actorId}>
-								{nameOf(c.actorId)}: {accessLabel(c.from)} to {accessLabel(c.to)}
+								{t('integrationOwnerRequestCard.accessChange', {
+									name: nameOf(c.actorId),
+									from: accessLabel(c.from),
+									to: accessLabel(c.to),
+								})}
 							</li>
 						))}
 					</ul>
@@ -278,7 +324,9 @@ export function IntegrationOwnerRequestCard({
 					disabled={busy || owner === NO_OWNER}
 					onClick={() => void apply()}
 				>
-					{widening.length > 0 ? 'Apply and widen access' : 'Apply'}
+					{widening.length > 0
+						? t('integrationOwnerRequestCard.applyAndWiden')
+						: t('integrationOwnerRequestCard.apply')}
 				</Button>
 				<Button
 					type="button"
@@ -287,7 +335,7 @@ export function IntegrationOwnerRequestCard({
 					disabled={busy}
 					onClick={skip}
 				>
-					Not now
+					{t('integrationOwnerRequestCard.notNow')}
 				</Button>
 			</RequestCardActions>
 		</fieldset>

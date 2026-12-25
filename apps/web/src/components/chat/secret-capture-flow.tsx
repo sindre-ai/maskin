@@ -14,23 +14,60 @@ import { queryKeys } from '@/lib/query-keys'
 import { scanComposerText } from '@/lib/secret-scanner'
 import { type SecretMatch, redactSecrets, redactionMarker } from '@maskin/shared'
 import { useQueryClient } from '@tanstack/react-query'
+import type { TFunction } from 'i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
-const PROVIDER_LABEL: Record<ChatCaptureProvider, string> = {
-	cloudflare: 'Cloudflare',
-	github: 'GitHub',
-	stripe: 'Stripe',
-	slack: 'Slack',
-	'openai-style': 'API key',
+function providerLabel(t: TFunction, provider: ChatCaptureProvider): string {
+	switch (provider) {
+		case 'cloudflare':
+			return 'Cloudflare'
+		case 'github':
+			return 'GitHub'
+		case 'stripe':
+			return 'Stripe'
+		case 'slack':
+			return 'Slack'
+		case 'openai-style':
+			return t('secretCaptureFlow.apiKey')
+	}
 }
 
 /** What the key is called until the person renames it: "API key", never "API key key". */
-const DEFAULT_KEY_NAME: Record<ChatCaptureProvider, string> = {
-	cloudflare: 'Cloudflare token',
-	github: 'GitHub token',
-	stripe: 'Stripe key',
-	slack: 'Slack token',
-	'openai-style': 'API key',
+function defaultKeyName(t: TFunction, provider: ChatCaptureProvider): string {
+	switch (provider) {
+		case 'cloudflare':
+			return t('secretCaptureFlow.cloudflareToken')
+		case 'github':
+			return t('secretCaptureFlow.githubToken')
+		case 'stripe':
+			return t('secretCaptureFlow.stripeKey')
+		case 'slack':
+			return t('secretCaptureFlow.slackToken')
+		case 'openai-style':
+			return t('secretCaptureFlow.apiKey')
+	}
+}
+
+/** The scanner's card copy ("a Stripe secret key") in the interface language. */
+function matchDescription(t: TFunction, match: SecretMatch): string {
+	switch (match.patternId) {
+		case 'stripe':
+			return t('secretCaptureFlow.descStripe')
+		case 'cloudflare':
+			return t('secretCaptureFlow.descCloudflare')
+		case 'github':
+			return t('secretCaptureFlow.descGithub')
+		case 'slack':
+			return t('secretCaptureFlow.descSlack')
+		case 'openai-style':
+			return t('secretCaptureFlow.descApiKey')
+		case 'cf-ray':
+		case 'long-blob':
+			return t('secretCaptureFlow.descLongString')
+		default:
+			return match.description
+	}
 }
 
 /** First and last characters only: the whole value never renders. */
@@ -91,6 +128,7 @@ export function SecretCaptureFlow({
 	onDone,
 	onMute,
 }: SecretCaptureFlowProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	// Vaulting stops the session this card was opened for, so the live capture target goes
 	// away mid-flow. The card keeps the one it started with: the server only needs the
@@ -147,8 +185,8 @@ export function SecretCaptureFlow({
 	const currentTarget = current.high[0] ?? null
 	const currentProvider = (currentTarget?.provider ?? null) as ChatCaptureProvider | null
 	useEffect(() => {
-		if (currentProvider) setName(DEFAULT_KEY_NAME[currentProvider])
-	}, [currentProvider])
+		if (currentProvider) setName(defaultKeyName(t, currentProvider))
+	}, [currentProvider, t])
 
 	// Ticks only while an undo window is open, so the button disappears on time.
 	const nextExpiry = Math.max(
@@ -157,8 +195,8 @@ export function SecretCaptureFlow({
 	)
 	useEffect(() => {
 		if (nextExpiry <= Date.now()) return
-		const t = setInterval(() => setNow(Date.now()), 1000)
-		return () => clearInterval(t)
+		const timer = setInterval(() => setNow(Date.now()), 1000)
+		return () => clearInterval(timer)
 	}, [nextExpiry])
 
 	const clearResuming = useCallback((integrationId: string) => {
@@ -198,13 +236,13 @@ export function SecretCaptureFlow({
 			} catch (err) {
 				setError(
 					err instanceof Error
-						? `Saved, but the message didn't send: ${err.message}`
-						: 'Failed to send',
+						? t('secretCaptureFlow.savedButNotSentWithReason', { message: err.message })
+						: t('secretCaptureFlow.failedToSend'),
 				)
 				return false
 			}
 		},
-		[onSend],
+		[onSend, t],
 	)
 
 	const vault = useCallback(
@@ -263,8 +301,8 @@ export function SecretCaptureFlow({
 			} catch (err) {
 				setError(
 					err instanceof ApiError
-						? `Couldn't vault — ${err.message}. Retry, or cancel the message.`
-						: "Couldn't vault. Retry, or cancel the message.",
+						? t('secretCaptureFlow.couldntVaultWithReason', { message: err.message })
+						: t('secretCaptureFlow.couldntVault'),
 				)
 			} finally {
 				setBusy(false)
@@ -282,6 +320,7 @@ export function SecretCaptureFlow({
 			sendBody,
 			onDone,
 			startResuming,
+			t,
 		],
 	)
 
@@ -296,11 +335,11 @@ export function SecretCaptureFlow({
 			await onSend(content)
 			onDone(false)
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Failed to send')
+			setError(err instanceof Error ? err.message : t('secretCaptureFlow.failedToSend'))
 		} finally {
 			setBusy(false)
 		}
-	}, [content, matches, onDone, onMute, onSend])
+	}, [content, matches, onDone, onMute, onSend, t])
 
 	const undo = useCallback(
 		async (record: VaultRecord) => {
@@ -319,12 +358,12 @@ export function SecretCaptureFlow({
 				)
 				queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 			} catch {
-				setCardError("Couldn't undo. The undo window has closed.")
+				setCardError(t('secretCaptureFlow.couldntUndo'))
 			} finally {
 				setUndoingId(null)
 			}
 		},
-		[queryClient, workspaceId],
+		[queryClient, workspaceId, t],
 	)
 
 	/** Retry on 7c-3: repeat stop and wait; on success send the held message, which respawns. */
@@ -406,7 +445,7 @@ export function SecretCaptureFlow({
 					<InlineScopePicker
 						credentialName={name}
 						onCredentialNameChange={setName}
-						service={PROVIDER_LABEL[currentProvider]}
+						service={providerLabel(t, currentProvider)}
 						sessionAgent={capture.agent}
 						otherAgents={otherAgents}
 						selectedIds={selected}
@@ -432,11 +471,16 @@ export function SecretCaptureFlow({
 				variant={isHigh ? 'high' : 'low'}
 				diagnostic={
 					isHigh
-						? `Looks like ${shown.description}${extra > 0 ? ` (and ${extra} more in this message; vault them one at a time)` : ''}`
-						: `looks like ${shown.description}`
+						? extra > 0
+							? t('secretCaptureFlow.looksLikeWithMore', {
+									description: matchDescription(t, shown),
+									count: extra,
+								})
+							: t('secretCaptureFlow.looksLike', { description: matchDescription(t, shown) })
+						: t('secretCaptureFlow.looksLikeLower', { description: matchDescription(t, shown) })
 				}
 				mask={maskSecret(shown.value)}
-				service={currentProvider ? PROVIDER_LABEL[currentProvider] : undefined}
+				service={currentProvider ? providerLabel(t, currentProvider) : undefined}
 				agentName={agentName}
 				canVault={!!capture && isHigh}
 				restarting={restarting}

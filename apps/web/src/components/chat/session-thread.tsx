@@ -21,8 +21,10 @@ import { getStoredActor } from '@/lib/auth'
 import { EMPTY_CHAT_SELECTION, chatSelectionReducer } from '@/lib/chat-selection'
 import { failureText, statusToPill } from '@/lib/handed-off-strip'
 import { buildThreadChat } from '@/lib/session-thread'
+import type { TFunction } from 'i18next'
 import { Lock } from 'lucide-react'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const OLD_FOLLOW_UP_MARK = 'What the person says now:\n'
 
@@ -54,6 +56,7 @@ export function SessionThread({
 	/** Who the first message is from when no chat message carries it, such as a trigger. */
 	promptAuthorName?: string
 }) {
+	const { t } = useTranslation('chats')
 	const pill = statusToPill(thread.status)
 	const live = pill === 'WORKING' || pill === 'QUEUED'
 	// The newest session is the one a message goes into and whose state the thread shows.
@@ -84,8 +87,8 @@ export function SessionThread({
 	// Whoever handed the work off wrote the message the thread hangs from: that is who
 	// the first bubble belongs to.
 	const author = useMemo(
-		() => ({ id: me?.id ?? '', name: me?.name ?? 'You', type: 'human' as const }),
-		[me?.id, me?.name],
+		() => ({ id: me?.id ?? '', name: me?.name ?? t('sessionThread.you'), type: 'human' as const }),
+		[me?.id, me?.name, t],
 	)
 	// Whoever handed the work off wrote the message the thread hangs from: that is who the
 	// first bubble belongs to.
@@ -93,8 +96,12 @@ export function SessionThread({
 		const from = flattenMessagesOldestFirst(pages).find((m) => m.id === thread.messageId)
 		return from
 			? { id: from.actorId, name: from.actorName, type: from.actorType }
-			: { id: '', name: promptAuthorName ?? 'Background run', type: 'agent' as const }
-	}, [pages, thread.messageId, promptAuthorName])
+			: {
+					id: '',
+					name: promptAuthorName ?? t('sessionThread.backgroundRun'),
+					type: 'agent' as const,
+				}
+	}, [pages, thread.messageId, promptAuthorName, t])
 
 	// One conversation: the first session, then each follow-up the person wrote, all in order.
 	const chainData = chainLogs.map((q) => q.data)
@@ -194,11 +201,13 @@ export function SessionThread({
 				{isLoading ? (
 					<div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
 						<Spinner />
-						<span>Loading this session…</span>
+						<span>{t('sessionThread.loadingThisSession')}</span>
 					</div>
 				) : loadFailed ? (
 					<div role="alert" className="flex flex-col items-start gap-2">
-						<p className="text-[13px] text-muted-foreground">Couldn't load this session.</p>
+						<p className="text-[13px] text-muted-foreground">
+							{t('sessionThread.couldntLoadThisSession')}
+						</p>
 						<Button
 							type="button"
 							variant="outline"
@@ -207,11 +216,14 @@ export function SessionThread({
 								for (const q of chainLogs) if (q.isError) q.refetch()
 							}}
 						>
-							Try again
+							{t('sessionThread.tryAgain')}
 						</Button>
 					</div>
 				) : chat.items.length === 0 && !working ? (
-					<EmptyState title="No messages yet" description="Nothing has been written here yet." />
+					<EmptyState
+						title={t('sessionThread.noMessagesYet')}
+						description={t('sessionThread.nothingHasBeenWrittenHere')}
+					/>
 				) : null}
 				{chat.items.map(({ message, steps }) => (
 					<MessageBubble
@@ -253,7 +265,7 @@ export function SessionThread({
 				) : null}
 				{thread.awaiting && conversationId ? (
 					<div className="rounded-lg border border-border bg-card px-3 py-2">
-						<span className="eyebrow">Waiting on you</span>
+						<span className="eyebrow">{t('sessionThread.waitingOnYou')}</span>
 						<QuestionOptions
 							conversationId={conversationId}
 							workspaceId={workspaceId}
@@ -274,7 +286,7 @@ export function SessionThread({
 						className="pointer-events-auto rounded-full shadow-md"
 						onClick={jumpToLatest}
 					>
-						{newLines} new {newLines === 1 ? 'line' : 'lines'}
+						{t('sessionThread.newLines', { count: newLines })}
 					</Button>
 				</div>
 			) : null}
@@ -316,6 +328,7 @@ function SessionComposer({
 	/** The session is queued or just started, so it cannot take a message yet. */
 	starting: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const [selection, dispatch] = useReducer(chatSelectionReducer, EMPTY_CHAT_SELECTION)
 	const [error, setError] = useState<string | null>(null)
 	const send = useSendSessionInput(workspaceId)
@@ -326,7 +339,7 @@ function SessionComposer({
 			{mode === 'closed' && !starting ? (
 				<p className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
 					<Lock size={13} aria-hidden className="shrink-0" />
-					You can read this session. Only the person who started it can write to it.
+					{t('sessionThread.youCanReadThisSession')}
 				</p>
 			) : null}
 			<Composer
@@ -340,14 +353,14 @@ function SessionComposer({
 							await carryOn.mutateAsync({ id: thread.latestId, content })
 						}
 					} catch (err) {
-						setError(err instanceof Error ? err.message : 'Failed to send message')
+						setError(err instanceof Error ? err.message : t('sessionThread.failedToSendMessage'))
 						throw err
 					}
 				}}
 				disabled={mode === 'closed'}
 				pending={send.isPending || carryOn.isPending}
 				surface="sheet"
-				placeholder={composerPlaceholder(mode, starting, thread.actorName)}
+				placeholder={composerPlaceholder(mode, starting, thread.actorName, t)}
 				selection={selection}
 				onDispatchSelection={dispatch}
 				onRemoveAgent={(id) => dispatch({ type: 'remove_agent', id })}
@@ -356,7 +369,7 @@ function SessionComposer({
 				onRemoveFile={(fileId) => dispatch({ type: 'remove_file', fileId })}
 				externalError={error}
 				onDismissExternalError={() => setError(null)}
-				textareaLabel={`Message ${thread.actorName}`}
+				textareaLabel={t('sessionThread.messageAgent', { name: thread.actorName })}
 				draftKey={`session:${thread.id}`}
 			/>
 		</FloatingFooter>
@@ -364,10 +377,15 @@ function SessionComposer({
 }
 
 /** Each state says what a message will do, so the box never promises the wrong thing. */
-function composerPlaceholder(mode: ComposerMode, starting: boolean, agentName: string): string {
-	if (mode === 'live') return `Message ${agentName}. It reads this now.`
-	if (mode === 'continue') {
-		return `Start a follow-up with ${agentName}. It begins a new session.`
-	}
-	return starting ? `${agentName} is starting. You can write once it is running.` : 'Read only'
+function composerPlaceholder(
+	mode: ComposerMode,
+	starting: boolean,
+	agentName: string,
+	t: TFunction,
+): string {
+	if (mode === 'live') return t('sessionThread.placeholderLive', { name: agentName })
+	if (mode === 'continue') return t('sessionThread.placeholderContinue', { name: agentName })
+	return starting
+		? t('sessionThread.placeholderStarting', { name: agentName })
+		: t('sessionThread.readOnly')
 }

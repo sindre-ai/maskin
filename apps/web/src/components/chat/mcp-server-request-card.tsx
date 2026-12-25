@@ -38,6 +38,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Plug } from 'lucide-react'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 interface McpServerRequestCardProps {
 	workspaceId: string
@@ -88,6 +89,7 @@ export function McpServerRequestCard({
 	askingAgentId,
 	request,
 }: McpServerRequestCardProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	const { data: integrations } = useIntegrations(workspaceId)
 	const sendMessage = useSendMessage(conversationId, workspaceId)
@@ -134,7 +136,7 @@ export function McpServerRequestCard({
 	const nameOf = (id: string) =>
 		id === askingAgentId
 			? askingAgentName
-			: (actors?.find((a) => a.id === id)?.name ?? 'the chosen agent')
+			: (actors?.find((a) => a.id === id)?.name ?? t('mcpServerRequestCard.theChosenAgent'))
 	const agentName = nameOf(givenToEarlier ?? targetAgentId)
 	// Saved but not given: only the grant is left, so no secrets are asked for again.
 	const savedServerId = savedId ?? (addedEarlier && !givenEarlier ? addedEarlier.id : null)
@@ -207,7 +209,9 @@ export function McpServerRequestCard({
 			})
 		} catch (err) {
 			setError(
-				err instanceof ApiError ? `Couldn't add: ${err.message}` : "Couldn't add. Try again.",
+				err instanceof ApiError
+					? t('mcpServerRequestCard.couldntAddWithReason', { message: err.message })
+					: t('mcpServerRequestCard.couldntAddTryAgain'),
 			)
 		} finally {
 			setBusy(false)
@@ -250,11 +254,7 @@ export function McpServerRequestCard({
 		return (
 			<RequestCardSummary
 				icon={Plug}
-				note={
-					agentStillRunning
-						? 'The agent is still running without it. Stop it from the chat, then send a message to start it again with the server.'
-						: null
-				}
+				note={agentStillRunning ? t('mcpServerRequestCard.agentStillRunning') : null}
 				actions={
 					doneName ? (
 						<Link
@@ -268,23 +268,29 @@ export function McpServerRequestCard({
 							}}
 							className={REQUEST_CARD_LINK}
 						>
-							Manage
+							{t('mcpServerRequestCard.manage')}
 						</Link>
 					) : canWrite ? (
 						<button type="button" className={REQUEST_CARD_LINK} onClick={askAgain}>
-							Ask again
+							{t('mcpServerRequestCard.askAgain')}
 						</button>
 					) : null
 				}
 			>
 				{doneName ? (
-					<>
-						Added <strong>{doneName}</strong> and gave it to {agentName}.
-					</>
+					<Trans
+						i18nKey="mcpServerRequestCard.addedAndGaveIt"
+						ns="chats"
+						values={{ name: doneName, agent: agentName }}
+						components={{ b: <strong /> }}
+					/>
 				) : (
-					<>
-						Declined <strong>{request.name}</strong> for {askingAgentName}.
-					</>
+					<Trans
+						i18nKey="mcpServerRequestCard.declinedFor"
+						ns="chats"
+						values={{ name: request.name, agent: askingAgentName }}
+						components={{ b: <strong /> }}
+					/>
 				)}
 			</RequestCardSummary>
 		)
@@ -292,8 +298,8 @@ export function McpServerRequestCard({
 
 	if (!canWrite) {
 		return (
-			<RequestCardReadOnly icon={Plug} title="Viewer role">
-				Only a person with edit access can add a tool server.
+			<RequestCardReadOnly icon={Plug} title={t('mcpServerRequestCard.viewerRole')}>
+				{t('mcpServerRequestCard.onlyAPersonWithEdit')}
 			</RequestCardReadOnly>
 		)
 	}
@@ -318,21 +324,26 @@ export function McpServerRequestCard({
 	return (
 		<form
 			className={REQUEST_CARD}
-			aria-label={`Add ${request.name}`}
+			aria-label={t('mcpServerRequestCard.addName', { name: request.name })}
 			onSubmit={(e) => {
 				e.preventDefault()
 				void add()
 			}}
 		>
-			<RequestCardHeader icon={Plug} title={`Add the ${request.name} tool server?`}>
-				{request.hint ? `${request.hint} ` : `${capFirst(askingAgentName)} asked for it. `}It is
-				saved for this workspace and given to the agent you pick, and no one else.
+			<RequestCardHeader
+				icon={Plug}
+				title={t('mcpServerRequestCard.addTheToolServer', { name: request.name })}
+			>
+				{request.hint
+					? request.hint
+					: t('mcpServerRequestCard.askedForIt', { name: capFirst(askingAgentName) })}{' '}
+				{t('mcpServerRequestCard.savedForThisWorkspace')}
 			</RequestCardHeader>
 
 			<div className="space-y-1.5">
 				{command ? (
 					<>
-						<p className="text-xs font-semibold">Runs inside the agent</p>
+						<p className="text-xs font-semibold">{t('mcpServerRequestCard.runsInsideTheAgent')}</p>
 						<code className="block break-all rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs">
 							{command}
 						</code>
@@ -340,7 +351,7 @@ export function McpServerRequestCard({
 				) : null}
 				{request.url ? (
 					<>
-						<p className="text-xs font-semibold">Connects to</p>
+						<p className="text-xs font-semibold">{t('mcpServerRequestCard.connectsTo')}</p>
 						<code className="block break-all rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs">
 							{request.url}
 						</code>
@@ -358,10 +369,12 @@ export function McpServerRequestCard({
 			</div>
 
 			{/* A server that runs inside the agent cannot be limited to reading. */}
-			<RequestCardRow label="Access">Full access</RequestCardRow>
-			<RequestCardRow label="Give to">
+			<RequestCardRow label={t('mcpServerRequestCard.access')}>
+				{t('mcpServerRequestCard.fullAccess')}
+			</RequestCardRow>
+			<RequestCardRow label={t('mcpServerRequestCard.giveTo')}>
 				<Select value={targetAgentId} onValueChange={setPickedAgentId} disabled={busy}>
-					<SelectTrigger aria-label="Give to agent" className="w-full">
+					<SelectTrigger aria-label={t('mcpServerRequestCard.giveToAgent')} className="w-full">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -376,12 +389,12 @@ export function McpServerRequestCard({
 
 			{savedServerId ? (
 				<p className="text-xs text-muted-foreground">
-					The server is added. Give it to the agent you picked to finish; nothing more to type.
+					{t('mcpServerRequestCard.theServerIsAddedGive')}
 				</p>
 			) : (
 				<>
 					<div className="space-y-1.5">
-						<Label htmlFor={`mcp-name-${messageId}`}>Name</Label>
+						<Label htmlFor={`mcp-name-${messageId}`}>{t('mcpServerRequestCard.name')}</Label>
 						<Input
 							id={`mcp-name-${messageId}`}
 							value={name}
@@ -403,26 +416,32 @@ export function McpServerRequestCard({
 									id={id}
 									value={values[field.name] ?? ''}
 									onChange={(v) => setValues((prev) => ({ ...prev, [field.name]: v }))}
-									placeholder="Paste the key"
+									placeholder={t('mcpServerRequestCard.pasteTheKey')}
 								/>
 							</div>
 						)
 					})}
 					{secretFields.length > 0 ? (
 						<p className="text-xs text-muted-foreground">
-							What you type goes into the server settings. The agent never sees it.
+							{t('mcpServerRequestCard.whatYouTypeGoesInto')}
 						</p>
 					) : null}
 				</>
 			)}
 
 			{!canAdd ? (
-				<p className="text-xs text-muted-foreground">Only a person can add a tool server.</p>
+				<p className="text-xs text-muted-foreground">
+					{t('mcpServerRequestCard.onlyAPersonCanAdd')}
+				</p>
 			) : null}
 			<FormError error={error ?? undefined} />
 			<RequestCardActions>
 				<Button type="submit" className={REQUEST_CARD_PRIMARY} disabled={!canSubmit}>
-					{busy ? 'Adding…' : savedServerId ? 'Give access' : 'Add'}
+					{busy
+						? t('mcpServerRequestCard.adding')
+						: savedServerId
+							? t('mcpServerRequestCard.giveAccess')
+							: t('mcpServerRequestCard.add')}
 				</Button>
 				<Button
 					type="button"
@@ -431,7 +450,7 @@ export function McpServerRequestCard({
 					disabled={busy}
 					onClick={decline}
 				>
-					Not now
+					{t('mcpServerRequestCard.notNow')}
 				</Button>
 			</RequestCardActions>
 		</form>

@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { type TagSegment, type TagValue, editSegments } from '@/lib/tag-input-model'
 import { MESSAGE_MAX_LENGTH } from '@maskin/shared'
 import { useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // The counter shows from here, so it does not nag on every short message.
 const COUNTER_FROM = 7500
@@ -40,6 +41,7 @@ export function EditMessageCard({
 	onSave,
 	onCancel,
 }: EditMessageCardProps) {
+	const { t } = useTranslation('chats')
 	// Opening the card fixes its starting content. Tags that sat outside an old message's text
 	// come in as chips at the start.
 	const [initialSegments] = useState<TagSegment[]>(() => editSegments(content, mentions, labelOf))
@@ -82,8 +84,8 @@ export function EditMessageCard({
 					conversationParticipantIds={conversationParticipantIds}
 					selfActorId={selfActorId}
 					initialSegments={initialSegments}
-					ariaLabel="Edit message"
-					placeholder="Edit your message"
+					ariaLabel={t('editMessageCard.editMessage')}
+					placeholder={t('editMessageCard.editYourMessage')}
 					disabled={saving}
 					autoFocus
 					className={cn('min-h-[84px] max-h-64', saving && 'opacity-60')}
@@ -102,7 +104,7 @@ export function EditMessageCard({
 				/>
 				<div className="flex flex-wrap items-center justify-end gap-2 px-3 pt-1 pb-2.5">
 					<span className="hidden min-w-0 flex-1 text-[11px] leading-snug text-muted-foreground @sm:block">
-						@ tags · Enter saves · Shift+Enter new line · Esc cancels
+						{t('editMessageCard.tagsEnterSavesShiftEnter')}
 					</span>
 					<div className="ml-auto flex items-center gap-2">
 						{length >= COUNTER_FROM ? (
@@ -122,16 +124,16 @@ export function EditMessageCard({
 							onClick={onCancel}
 							disabled={saving}
 						>
-							Cancel
+							{t('editMessageCard.cancel')}
 						</Button>
 						<Button size="sm" onClick={save} disabled={!canSave} className="hover:bg-primary/90">
 							{saving ? (
 								<>
 									<Spinner aria-hidden />
-									Saving…
+									{t('editMessageCard.saving')}
 								</>
 							) : (
-								'Save'
+								t('editMessageCard.save')
 							)}
 						</Button>
 					</div>
@@ -139,17 +141,17 @@ export function EditMessageCard({
 			</div>
 			{failed ? (
 				<p role="alert" className="text-[11.5px] text-error">
-					Couldn't save your edit. Your text is still here.
+					{t('editMessageCard.couldntSaveYourEditYour')}
 				</p>
 			) : null}
 			{notified.length > 2 ? (
 				<p className="text-[11.5px] text-muted-foreground">
-					{notified.length} agents will get this when you save.
+					{t('editMessageCard.agentsWillGetThis', { count: notified.length })}
 				</p>
 			) : (
 				notified.map((name) => (
 					<p key={name} className="text-[11.5px] text-muted-foreground">
-						{name} will get this when you save.
+						{t('editMessageCard.nameWillGetThis', { name })}
 					</p>
 				))
 			)}

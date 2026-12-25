@@ -11,6 +11,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** How long the bar stays open after a paste when nobody touches it. */
 export const LINK_BAR_CLOSE_MS = 5000
@@ -44,6 +45,7 @@ export function ComposerLinkBar({
 	onRemove,
 	onClose,
 }: ComposerLinkBarProps) {
+	const { t } = useTranslation('chats')
 	const [editing, setEditing] = useState(false)
 	const [url, setUrl] = useState(href)
 	const [invalid, setInvalid] = useState(false)
@@ -87,7 +89,7 @@ export function ComposerLinkBar({
 	return (
 		<fieldset
 			ref={barRef}
-			aria-label="Link"
+			aria-label={t('composerLinkBar.link')}
 			onKeyDown={onKeyDown}
 			onMouseEnter={() => setHeld(true)}
 			onMouseLeave={() => setHeld(false)}
@@ -113,14 +115,14 @@ export function ComposerLinkBar({
 							setInvalid(false)
 						}}
 						onFocus={(e) => e.currentTarget.select()}
-						placeholder="Paste or type a link"
-						aria-label="Link address"
+						placeholder={t('composerLinkBar.pasteOrTypeALink')}
+						aria-label={t('composerLinkBar.linkAddress')}
 						aria-invalid={invalid || undefined}
 						autoFocus
 					/>
 					{invalid ? (
 						<p role="alert" className="text-error text-xs">
-							Enter a web address or an email link.
+							{t('composerLinkBar.enterAWebAddressOr')}
 						</p>
 					) : null}
 					<div className="flex justify-end gap-2">
@@ -133,10 +135,10 @@ export function ComposerLinkBar({
 								setEditing(false)
 							}}
 						>
-							Remove link
+							{t('composerLinkBar.removeLink')}
 						</Button>
 						<Button type="submit" size="sm">
-							Apply
+							{t('composerLinkBar.apply')}
 						</Button>
 					</div>
 				</form>
@@ -150,16 +152,16 @@ export function ComposerLinkBar({
 						href={href}
 						target="_blank"
 						rel="noopener noreferrer"
-						aria-label="Open link"
-						title="Open link"
+						aria-label={t('composerLinkBar.openLink')}
+						title={t('composerLinkBar.openLink')}
 						className={BUTTON}
 					>
 						<ExternalLink size={14} aria-hidden />
 					</a>
 					<button
 						type="button"
-						aria-label="Edit link"
-						title="Edit link"
+						aria-label={t('composerLinkBar.editLink')}
+						title={t('composerLinkBar.editLink')}
 						className={BUTTON}
 						onClick={() => {
 							setUrl(href)
@@ -171,8 +173,8 @@ export function ComposerLinkBar({
 					</button>
 					<button
 						type="button"
-						aria-label="Remove link"
-						title="Remove link"
+						aria-label={t('composerLinkBar.removeLink')}
+						title={t('composerLinkBar.removeLink')}
 						className={BUTTON}
 						onClick={onRemove}
 					>

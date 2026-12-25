@@ -1,11 +1,13 @@
 import { startOfDay } from '@/lib/conversation-groups'
 import { uiLocale } from '@/lib/ui-language'
+import type { TFunction } from 'i18next'
+import { useTranslation } from 'react-i18next'
 
-function formatDayLabel(date: Date): string {
+function formatDayLabel(date: Date, t: TFunction): string {
 	const now = new Date()
 	const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
-	if (diffDays === 0) return 'Today'
-	if (diffDays === 1) return 'Yesterday'
+	if (diffDays === 0) return t('messageDivider.today')
+	if (diffDays === 1) return t('messageDivider.yesterday')
 	return date.toLocaleDateString(uiLocale(), {
 		month: 'long',
 		day: 'numeric',
@@ -19,7 +21,8 @@ function formatDayLabel(date: Date): string {
  * mockup line 628). One component so the two never drift apart.
  */
 export function MessageDivider({ date, label }: { date?: string | null; label?: string }) {
-	const text = label ?? formatDayLabel(date ? new Date(date) : new Date())
+	const { t } = useTranslation('chats')
+	const text = label ?? formatDayLabel(date ? new Date(date) : new Date(), t)
 	return (
 		<div className="flex items-center gap-2.5 py-2">
 			<div className="h-px flex-1 bg-border" />

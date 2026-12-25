@@ -5,6 +5,7 @@ import { flattenMessagesOldestFirst, useConversationMessages } from '@/hooks/use
 import { findChatMatches } from '@/lib/chat-search'
 import { ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** Older pages are pulled in while a search runs, up to this many, so it finds more than the screen holds. */
 const MAX_PAGES = 30
@@ -26,6 +27,7 @@ export function ChatSearchBar({
 	onJump: (messageId: number) => void
 	onClose: () => void
 }) {
+	const { t } = useTranslation('chats')
 	const [query, setQuery] = useState('')
 	const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useConversationMessages(
 		conversationId,
@@ -75,13 +77,13 @@ export function ChatSearchBar({
 			? ''
 			: total === 0
 				? reading
-					? 'Searching…'
-					: 'No matches'
-				: `${shown} of ${total}${reading ? '+' : ''}`
+					? t('chatSearchBar.searching')
+					: t('chatSearchBar.noMatches')
+				: t('chatSearchBar.shownOfTotal', { shown, total: `${total}${reading ? '+' : ''}` })
 
 	return (
 		<search
-			aria-label="Search in chat"
+			aria-label={t('chatSearchBar.searchInChat')}
 			className="flex items-center gap-2 px-[var(--chat-gut)] pb-2"
 			onKeyDown={(e) => {
 				if (e.key === 'Escape') {
@@ -110,8 +112,8 @@ export function ChatSearchBar({
 							step(e.shiftKey ? 'newer' : 'older')
 						}
 					}}
-					placeholder="Search in this chat"
-					aria-label="Search in this chat"
+					placeholder={t('chatSearchBar.searchInThisChat')}
+					aria-label={t('chatSearchBar.searchInThisChat')}
 					className="h-8 rounded-full bg-secondary pl-8 text-[13px] pointer-coarse:h-11"
 				/>
 			</div>
@@ -130,12 +132,12 @@ export function ChatSearchBar({
 						className="size-8 shrink-0 rounded-full pointer-coarse:size-11"
 						onClick={() => step('older')}
 						disabled={total === 0}
-						aria-label="Older match"
+						aria-label={t('chatSearchBar.olderMatch')}
 					>
 						<ChevronUp size={14} />
 					</Button>
 				</TooltipTrigger>
-				<TooltipContent>Older match · Enter</TooltipContent>
+				<TooltipContent>{t('chatSearchBar.olderMatchEnter')}</TooltipContent>
 			</Tooltip>
 			<Tooltip>
 				<TooltipTrigger asChild>
@@ -146,15 +148,15 @@ export function ChatSearchBar({
 						className="size-8 shrink-0 rounded-full pointer-coarse:size-11"
 						onClick={() => step('newer')}
 						disabled={total === 0}
-						aria-label="Newer match"
+						aria-label={t('chatSearchBar.newerMatch')}
 					>
 						<ChevronDown size={14} />
 					</Button>
 				</TooltipTrigger>
-				<TooltipContent>Newer match · Shift+Enter</TooltipContent>
+				<TooltipContent>{t('chatSearchBar.newerMatchShiftEnter')}</TooltipContent>
 			</Tooltip>
 			<Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={onClose}>
-				Done
+				{t('chatSearchBar.done')}
 			</Button>
 		</search>
 	)

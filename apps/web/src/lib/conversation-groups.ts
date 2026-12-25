@@ -1,4 +1,5 @@
 import type { ConversationListItemResponse } from '@/lib/api'
+import i18n from 'i18next'
 
 /** Midnight of `d` in the viewer's local timezone, as epoch ms. */
 export function startOfDay(d: Date): number {
@@ -42,10 +43,12 @@ export function groupConversations(
 	if (conversations.length === 0) return []
 
 	if (mode === 'archived') {
-		return [{ key: 'archived', label: 'Archived', items: conversations }]
+		return [
+			{ key: 'archived', label: i18n.t('chats:conversationGroups.archived'), items: conversations },
+		]
 	}
 	if (mode === 'search') {
-		const label = `${conversations.length} ${conversations.length === 1 ? 'result' : 'results'}`
+		const label = i18n.t('chats:conversationGroups.results', { count: conversations.length })
 		return [{ key: 'results', label, items: conversations }]
 	}
 
@@ -54,7 +57,7 @@ export function groupConversations(
 	const topical = conversations.filter((c) => !c.directPairKey)
 	const directGroup: ConversationGroup = {
 		key: 'direct',
-		label: 'Direct messages',
+		label: i18n.t('chats:conversationGroups.directMessages'),
 		items: direct,
 	}
 
@@ -66,9 +69,17 @@ export function groupConversations(
 			c.unread_count > 0 || !!keepUnread?.has(c.id)
 		return [
 			directGroup,
-			{ key: 'pinned', label: 'Pinned', items: pinned },
-			{ key: 'unread', label: 'Unread', items: rest.filter((c) => isUnread(c)) },
-			{ key: 'earlier', label: 'Earlier', items: rest.filter((c) => !isUnread(c)) },
+			{ key: 'pinned', label: i18n.t('chats:conversationGroups.pinned'), items: pinned },
+			{
+				key: 'unread',
+				label: i18n.t('chats:conversationGroups.unread'),
+				items: rest.filter((c) => isUnread(c)),
+			},
+			{
+				key: 'earlier',
+				label: i18n.t('chats:conversationGroups.earlier'),
+				items: rest.filter((c) => !isUnread(c)),
+			},
 		].filter((g) => g.items.length > 0)
 	}
 
@@ -102,11 +113,11 @@ export function groupConversations(
 	}
 
 	const order: Array<[string, string]> = [
-		['pinned', 'Pinned'],
-		['today', 'Today'],
-		['yesterday', 'Yesterday'],
-		['week', 'This week'],
-		['earlier', 'Earlier'],
+		['pinned', i18n.t('chats:conversationGroups.pinned')],
+		['today', i18n.t('chats:conversationGroups.today')],
+		['yesterday', i18n.t('chats:conversationGroups.yesterday')],
+		['week', i18n.t('chats:conversationGroups.thisWeek')],
+		['earlier', i18n.t('chats:conversationGroups.earlier')],
 	]
 	return [
 		directGroup,

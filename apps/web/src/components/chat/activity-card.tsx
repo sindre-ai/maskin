@@ -15,6 +15,7 @@ import type { MessageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDurationMs } from '@/lib/format-duration'
 import { type StepIcon, plainStateLine, plainStepRow, plainTurnSummary } from '@/lib/plain-activity'
+import type { TFunction } from 'i18next'
 import {
 	AlertTriangle,
 	Brain,
@@ -35,6 +36,7 @@ import {
 	Wrench,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface ActivityCardProps {
 	workspaceId: string
@@ -83,8 +85,9 @@ export function ActivityCard({
 	retry,
 	groupChat = false,
 }: ActivityCardProps) {
+	const { t } = useTranslation('chats')
 	const { data: actor } = useActor(turn.actorId)
-	const name = actor?.name ?? 'Agent'
+	const name = actor?.name ?? t('activityCard.agent')
 	const rows = stepRows(turn.steps)
 
 	if (turn.inProgress) {
@@ -104,8 +107,8 @@ export function ActivityCard({
 				turn={turn}
 				name={name}
 				tone="error"
-				headline={`${name} couldn’t finish.`}
-				detail={turn.steps[0]?.text || 'The session could not be started.'}
+				headline={t('activityCard.couldntFinish', { name })}
+				detail={turn.steps[0]?.text || t('activityCard.sessionCouldNotStart')}
 				rows={rows}
 				workspaceId={workspaceId}
 				retry={retry}
@@ -117,8 +120,8 @@ export function ActivityCard({
 			<EndedCard
 				turn={turn}
 				name={name}
-				headline={`You stopped ${name}.`}
-				detail="Send another message to continue."
+				headline={t('activityCard.youStopped', { name })}
+				detail={t('activityCard.sendAnotherToContinue')}
 				workspaceId={workspaceId}
 			/>
 		)
@@ -128,7 +131,7 @@ export function ActivityCard({
 			<EndedCard
 				turn={turn}
 				name={name}
-				detail="Send another message to continue. The next one starts a fresh session with the recent history."
+				detail={t('activityCard.sendAnotherFreshSession')}
 				workspaceId={workspaceId}
 			/>
 		)
@@ -138,7 +141,7 @@ export function ActivityCard({
 			<EndedCard
 				turn={turn}
 				name={name}
-				detail="Couldn't load what the agent is doing. Trying again."
+				detail={t('activityCard.couldntLoadActivity')}
 				workspaceId={workspaceId}
 			/>
 		)
@@ -190,14 +193,17 @@ function WorkingRow({
 	rows: Row[]
 	groupChat: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const stopSession = useStopSession(workspaceId)
 	const canWrite = useCanWrite()
 	// Only a live turn needs its session row: `startedAt` makes the timer a real number.
 	const { data: session } = useSession(turn.sessionId, workspaceId)
 	const elapsed = useDuration(session?.startedAt)
 	const [open, setOpen] = useState(false)
-	const doing = workingDetail(plainStateLine(turn.steps), turn.starting === true)
-	const line = [groupChat ? name : 'Working', doing, elapsed].filter(Boolean).join(' · ')
+	const doing = workingDetail(plainStateLine(turn.steps), turn.starting === true, t)
+	const line = [groupChat ? name : t('activityCard.working'), doing, elapsed]
+		.filter(Boolean)
+		.join(' · ')
 
 	return (
 		<Collapsible open={open} onOpenChange={setOpen} data-testid="message-activity-live">
@@ -205,7 +211,9 @@ function WorkingRow({
 				<Avatar actorId={turn.actorId} name={name} drift />
 				<CollapsibleTrigger
 					disabled={rows.length === 0}
-					aria-label={rows.length > 0 ? `Steps · ${rows.length}` : undefined}
+					aria-label={
+						rows.length > 0 ? t('activityCard.stepsCount', { number: rows.length }) : undefined
+					}
 					className="min-h-11 min-w-0 flex-1 cursor-pointer truncate text-left text-[12.5px] text-muted-foreground disabled:cursor-default md:min-h-7"
 				>
 					{line}
@@ -218,7 +226,7 @@ function WorkingRow({
 							type="button"
 							variant="ghost"
 							size="sm"
-							aria-label={`Stop ${name}`}
+							aria-label={t('activityCard.stopName', { name })}
 							className="min-h-11 px-2 text-[11px] font-bold text-muted-foreground hover:bg-transparent hover:text-foreground md:min-h-6"
 							onClick={() => {
 								trackChatStopClicked({
@@ -229,13 +237,13 @@ function WorkingRow({
 							}}
 							disabled={stopSession.isPending || !canWrite}
 						>
-							Stop
+							{t('activityCard.stop')}
 						</Button>
 					</ViewerTooltip>
 				)}
 				{rows.length > 0 ? (
 					<CollapsibleTrigger
-						aria-label="Toggle steps"
+						aria-label={t('activityCard.toggleSteps')}
 						className="grid min-h-11 min-w-8 shrink-0 cursor-pointer place-items-center text-muted-foreground hover:opacity-65 md:min-h-7"
 					>
 						<ChevronDown
@@ -250,14 +258,14 @@ function WorkingRow({
 				<StepList rows={rows} live className="mt-1 pl-[39px]" />
 			</CollapsibleContent>
 			{/* Said only when the state changes, never per step or per second. */}
-			<output className="sr-only">{`${name} is on it`}</output>
+			<output className="sr-only">{t('activityCard.isOnIt', { name })}</output>
 		</Collapsible>
 	)
 }
 
 /** "Reading files" becomes "reading files" in the line; a bare "Working" says nothing more than the line already does. */
-function workingDetail(stateLine: string, starting: boolean): string | null {
-	if (starting) return 'starting'
+function workingDetail(stateLine: string, starting: boolean, t: TFunction): string | null {
+	if (starting) return t('activityCard.starting')
 	if (stateLine === 'Working') return null
 	return stateLine.charAt(0).toLowerCase() + stateLine.slice(1)
 }
@@ -285,6 +293,7 @@ function EndedCard({
 	workspaceId: string
 	retry?: RetryTarget
 }) {
+	const { t } = useTranslation('chats')
 	const failed = tone === 'error'
 	return (
 		<div
@@ -317,7 +326,7 @@ function EndedCard({
 				<StepsRow
 					rows={rows}
 					live={false}
-					label={`Steps · ${rows.length}`}
+					label={t('activityCard.stepsCount', { number: rows.length })}
 					action={
 						failed && retry ? (
 							<TryAgain
@@ -346,6 +355,7 @@ function TryAgain({
 	name: string
 	retry: RetryTarget
 }) {
+	const { t } = useTranslation('chats')
 	const canWrite = useCanWrite()
 	const retryMessage = useRetryMessage(retry.conversationId, workspaceId)
 	return (
@@ -354,7 +364,7 @@ function TryAgain({
 				type="button"
 				variant="outline"
 				size="sm"
-				aria-label={`Try ${name} again`}
+				aria-label={t('activityCard.tryNameAgain', { name })}
 				className="min-h-11 min-w-0 max-w-full whitespace-normal md:min-h-8"
 				disabled={retryMessage.isPending || !canWrite}
 				onClick={() =>
@@ -365,7 +375,7 @@ function TryAgain({
 				}
 			>
 				<RotateCcw aria-hidden />
-				<span className="min-w-0 truncate">Try again</span>
+				<span className="min-w-0 truncate">{t('activityCard.tryAgain')}</span>
 			</Button>
 		</ViewerTooltip>
 	)
@@ -387,8 +397,9 @@ function FinishedLine({
 	seconds?: number
 	indented: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const [open, setOpen] = useState(false)
-	const summary = plainTurnSummary(rows.map((row) => row.icon)) ?? 'Worked'
+	const summary = plainTurnSummary(rows.map((row) => row.icon)) ?? t('activityCard.worked')
 	// A turn under a second has no time worth saying.
 	const line =
 		seconds === undefined || seconds < 1
@@ -403,7 +414,7 @@ function FinishedLine({
 		>
 			<CollapsibleTrigger
 				className="flex min-h-11 w-full max-w-full cursor-pointer items-center gap-1.5 rounded-sm py-px text-left text-[11.5px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
-				aria-label={`Toggle ${name} steps`}
+				aria-label={t('activityCard.toggleNameSteps', { name })}
 			>
 				<ListChecks size={12} className="shrink-0" aria-hidden />
 				<span className="min-w-0 truncate">{line}</span>
@@ -487,8 +498,12 @@ function StepList({
 	toolAtEnd?: boolean
 	className?: string
 }) {
+	const { t } = useTranslation('chats')
 	return (
-		<ul className={cn('flex list-none flex-col gap-0.5', className)} aria-label="Steps">
+		<ul
+			className={cn('flex list-none flex-col gap-0.5', className)}
+			aria-label={t('activityCard.steps')}
+		>
 			{rows.map((row, index) => (
 				<StepItem
 					key={row.id}
@@ -502,6 +517,7 @@ function StepList({
 }
 
 function StepItem({ row, current, toolAtEnd }: { row: Row; current: boolean; toolAtEnd: boolean }) {
+	const { t } = useTranslation('chats')
 	const [open, setOpen] = useState(false)
 	const failed = row.icon === 'error'
 	const Icon = STEP_ICONS[row.icon]
@@ -529,16 +545,16 @@ function StepItem({ row, current, toolAtEnd }: { row: Row; current: boolean; too
 						className="shrink-0 animate-spin motion-reduce:animate-none"
 						aria-hidden
 					/>
-					<span className="sr-only">in progress</span>
+					<span className="sr-only">{t('activityCard.inProgress')}</span>
 				</>
 			) : failed ? (
-				<span className="sr-only">failed</span>
+				<span className="sr-only">{t('activityCard.failed')}</span>
 			) : toolAtEnd ? (
-				<span className="sr-only">done</span>
+				<span className="sr-only">{t('activityCard.done')}</span>
 			) : (
 				<>
 					<Check size={12} className="shrink-0 text-success" aria-hidden />
-					<span className="sr-only">done</span>
+					<span className="sr-only">{t('activityCard.done')}</span>
 				</>
 			)}
 		</>
@@ -554,7 +570,7 @@ function StepItem({ row, current, toolAtEnd }: { row: Row; current: boolean; too
 				<button
 					type="button"
 					aria-expanded={open}
-					aria-label={`${row.sentence}, ${row.tool}`}
+					aria-label={t('activityCard.stepAriaLabel', { sentence: row.sentence, tool: row.tool })}
 					onClick={() => setOpen((value) => !value)}
 					className={cn(rowClass, 'cursor-pointer hover:opacity-65')}
 				>
@@ -621,9 +637,10 @@ export function WaitingCard({
 	/** Under the words of its own turn: no avatar or name (the words carry them), only "Waiting for you". */
 	docked?: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const question = message.metadata?.question
 	if (!question) return null
-	const name = message.actorName ?? 'Agent'
+	const name = message.actorName ?? t('activityCard.agent')
 	return (
 		<div
 			className={cn(
@@ -634,14 +651,14 @@ export function WaitingCard({
 		>
 			{docked ? (
 				<output className="block text-left text-[11px] font-bold text-foreground">
-					Waiting for you
+					{t('activityCard.waitingForYou')}
 				</output>
 			) : (
 				<div className="flex items-center gap-2">
 					<Avatar actorId={message.actorId} name={name} />
 					<span className="min-w-0 truncate text-[13px] font-bold text-foreground">{name}</span>
 					<output className="ml-auto shrink-0 text-[11px] font-bold text-foreground">
-						Waiting for you
+						{t('activityCard.waitingForYou')}
 					</output>
 				</div>
 			)}

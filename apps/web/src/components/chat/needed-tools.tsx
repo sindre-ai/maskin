@@ -8,6 +8,7 @@ import type { NeededTool } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import { useContext } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const MAX_ROWS = 3
 const MAIL_PROVIDERS = ['gmail', 'microsoft']
@@ -35,6 +36,7 @@ export function NeededTools({
 	agentName,
 	tools,
 }: NeededToolsProps) {
+	const { t } = useTranslation('chats')
 	const providersQuery = useProviders()
 	const integrationsQuery = useIntegrations(workspaceId)
 	const { data: providers } = providersQuery
@@ -47,7 +49,7 @@ export function NeededTools({
 	if (providersQuery.isError || integrationsQuery.isError) {
 		return (
 			<div role="alert" className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-				<span>Couldn't check tools</span>
+				<span>{t('neededTools.couldntCheckTools')}</span>
 				<Button
 					type="button"
 					variant="ghost"
@@ -57,7 +59,7 @@ export function NeededTools({
 						if (integrationsQuery.isError) integrationsQuery.refetch()
 					}}
 				>
-					Try again
+					{t('neededTools.tryAgain')}
 				</Button>
 			</div>
 		)
@@ -103,7 +105,10 @@ export function NeededTools({
 			<p className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
 				<Check size={13} aria-hidden className="shrink-0 text-success" />
 				<span>
-					Ready for {agentName}: {ready.map((row) => row.info.displayName).join(', ')}
+					{t('neededTools.readyForNameTools', {
+						name: agentName,
+						tools: ready.map((row) => row.info.displayName).join(', '),
+					})}
 				</span>
 			</p>
 		) : null
@@ -116,7 +121,7 @@ export function NeededTools({
 
 	return (
 		<section className="flex flex-col gap-1" data-testid="needed-tools">
-			<h3 className="eyebrow">Tools for this job</h3>
+			<h3 className="eyebrow">{t('neededTools.toolsForThisJob')}</h3>
 			{readyLine}
 			{shown.map(({ info, state }) => (
 				<IntegrationConnectCard
@@ -129,19 +134,19 @@ export function NeededTools({
 			))}
 			{hidden > 0 ? (
 				<p className="text-[12.5px] text-muted-foreground">
-					{hidden} more {hidden === 1 ? 'tool needs' : 'tools need'} setup
+					{t('neededTools.moreToolsNeedSetup', { count: hidden })}
 				</p>
 			) : null}
 			{needsSetup ? (
 				<Button asChild variant="outline" size="lg" className="mt-1 self-start md:h-9">
 					<Link to="/$workspaceId/agents/$agentId" params={{ workspaceId, agentId }}>
-						Set up {agentName}'s tools
+						{t('neededTools.setUpNamesTools', { name: agentName })}
 					</Link>
 				</Button>
 			) : null}
 			{sharingOff ? (
 				<p className="mt-1 text-[12.5px] text-muted-foreground">
-					Connected, but agents are not allowed to use it.{' '}
+					{t('neededTools.connectedButAgentsAreNotAllowed')}{' '}
 					{isAdmin ? (
 						<Link
 							to="/$workspaceId/settings/integrations"
@@ -154,10 +159,10 @@ export function NeededTools({
 							}}
 							className="font-semibold text-foreground hover:underline"
 						>
-							Change this in Integrations settings
+							{t('neededTools.changeThisInIntegrationsSettings')}
 						</Link>
 					) : (
-						'Ask an admin to allow it.'
+						t('neededTools.askAnAdminToAllowIt')
 					)}
 				</p>
 			) : null}

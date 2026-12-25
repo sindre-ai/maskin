@@ -14,6 +14,7 @@ import type { QuestionAnswer } from '@/lib/question-answers'
 import { QUESTION_DETAIL_LINES, splitQuestionText } from '@/lib/question-text-split'
 import { Check, ChevronDown, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface QuestionOptionsProps {
 	conversationId: string
@@ -56,6 +57,7 @@ export function QuestionOptions({
 	trailingAction,
 	onSoftCard = false,
 }: QuestionOptionsProps) {
+	const { t } = useTranslation('chats')
 	// question index -> chosen labels. Deliberately NOT keyed by header: nothing
 	// makes headers unique (the schema validates each one independently, and the
 	// hook defaults every unheadered question to the literal "Question"), so two
@@ -267,7 +269,9 @@ export function QuestionOptions({
 							</ul>
 						</ViewerTooltip>
 						{q.multi_select ? (
-							<p className="text-[10.5px] text-muted-foreground">Pick as many as apply</p>
+							<p className="text-[10.5px] text-muted-foreground">
+								{t('questionOptions.pickAsManyAsApply')}
+							</p>
 						) : null}
 					</fieldset>
 				)
@@ -280,7 +284,7 @@ export function QuestionOptions({
 						onClick={submit}
 						disabled={!allAnswered || isPending || !canWrite}
 					>
-						{isPending ? 'Sending…' : 'Send answer'}
+						{isPending ? t('questionOptions.sending') : t('questionOptions.sendAnswer')}
 					</Button>
 					{/* Answering is optional — the agent is waiting on a turn, not blocked
 					    on this widget, so typing a reply instead has to stay obviously
@@ -295,7 +299,7 @@ export function QuestionOptions({
 							onClick={() => setTyping(true)}
 							disabled={!canWrite}
 						>
-							or type your reply
+							{t('questionOptions.orTypeYourReply')}
 						</Button>
 					)}
 				</ViewerTooltip>
@@ -305,7 +309,7 @@ export function QuestionOptions({
 						variant="ghost"
 						size="icon"
 						className="size-7 text-muted-foreground hover:text-foreground"
-						aria-label="Dismiss question"
+						aria-label={t('questionOptions.dismissQuestion')}
 						onClick={dismiss}
 						disabled={!canWrite || isPending}
 					>
@@ -335,9 +339,9 @@ export function QuestionOptions({
 								submitTyped()
 							}
 						}}
-						placeholder="Type your reply…"
+						placeholder={t('questionOptions.typeYourReply')}
 						rows={1}
-						aria-label="Your reply"
+						aria-label={t('questionOptions.yourReply')}
 						className="min-h-0 flex-1 resize-none"
 					/>
 					<Button
@@ -346,12 +350,14 @@ export function QuestionOptions({
 						onClick={submitTyped}
 						disabled={!typed.trim() || isPending}
 					>
-						Send
+						{t('questionOptions.send')}
 					</Button>
 				</div>
 			) : null}
 			{isError ? (
-				<p className="text-[10.5px] text-destructive">Couldn't send that. Try again.</p>
+				<p className="text-[10.5px] text-destructive">
+					{t('questionOptions.couldntSendThatTryAgain')}
+				</p>
 			) : null}
 		</div>
 	)
@@ -372,6 +378,7 @@ export function CutText({
 	/** Added to the text itself, e.g. to draw it in mono. */
 	className?: string
 }) {
+	const { t } = useTranslation('chats')
 	const [expanded, setExpanded] = useState(false)
 	const [isCut, setIsCut] = useState(false)
 	const ref = useRef<HTMLParagraphElement>(null)
@@ -423,7 +430,7 @@ export function CutText({
 					aria-expanded={expanded}
 					onClick={() => setExpanded((open) => !open)}
 				>
-					{expanded ? 'Show less' : 'Show all'}
+					{expanded ? t('questionOptions.showLess') : t('questionOptions.showAll')}
 					<ChevronDown
 						size={12}
 						aria-hidden
