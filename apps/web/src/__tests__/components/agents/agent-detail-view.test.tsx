@@ -29,6 +29,7 @@ vi.mock('@/hooks/use-sessions', async (importOriginal) => ({
 	useActorSessions: () => ({ data: sessionsMock.data }),
 	useCreateSession: () => ({ mutate: createSessionMutate, isPending: false }),
 	useStopSession: () => ({ mutate: vi.fn(), isPending: false }),
+	useActiveWorkspaceSessions: () => ({ data: undefined }),
 }))
 vi.mock('@/hooks/use-triggers', () => ({ useTriggers: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-loops', () => ({ useLoops: () => ({ data: [] }) }))
@@ -72,6 +73,16 @@ vi.mock('@/components/agents/agent-computer-section', () => ({
 }))
 vi.mock('@/components/agents/agent-call-button', () => ({
 	AgentCallButton: ({ label }: { label?: string }) => <button type="button">{label}</button>,
+}))
+vi.mock('@/components/agents/agent-overview', () => ({
+	AgentOverview: () => <p>Overview section</p>,
+}))
+vi.mock('@/components/agents/agent-setup-line', () => ({
+	AgentSetupLine: ({ onOpen }: { onOpen: (section: 'skills') => void }) => (
+		<button type="button" onClick={() => onOpen('skills')}>
+			Setup line
+		</button>
+	),
 }))
 vi.mock('@/components/agents/agent-composer', () => ({
 	AgentComposer: () => <textarea aria-label="Message composer" />,
@@ -365,5 +376,71 @@ describe('AgentDetailView disable action', () => {
 
 		await user.click(screen.getByRole('button', { name: 'Disable agent' }))
 		expect(toast.error).toHaveBeenCalledWith("Couldn't disable Planner")
+	})
+})
+
+describe('AgentDetailView simpler page', () => {
+	const renderSimpler = (props: Partial<React.ComponentProps<typeof AgentDetailView>> = {}) => {
+		const agent = buildActorResponse({ id: 'agent-9', type: 'agent', name: 'Planner' })
+		return render(<AgentDetailView agent={agent} simplified tab="overview" {...props} />, {
+			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
+		})
+	}
+
+	it('draws Overview, Setup, Triggers, Items and Computer as tabs, with no Sessions tab and no counts', () => {
+		sessionsMock.data = [
+			buildSessionResponse({ id: 's1', actorId: 'agent-9', status: 'completed' }),
+		]
+		renderSimpler()
+		const tabs = within(screen.getByRole('tablist', { name: 'Agent sections' }))
+			.getAllByRole('tab')
+			.map((t) => t.textContent)
+		expect(tabs).toEqual(['Overview', 'Setup', 'Triggers', 'Items', 'Computer'])
+		expect(screen.getByText('Overview section')).toBeInTheDocument()
+	})
+
+	it('keeps the current tabs, with no Overview, when the page is not simplified', () => {
+		const agent = buildActorResponse({ id: 'agent-9', type: 'agent', name: 'Planner' })
+		render(<AgentDetailView agent={agent} tab="setup" />, {
+			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
+		})
+		const tabs = within(screen.getByRole('tablist', { name: 'Agent sections' }))
+			.getAllByRole('tab')
+			.map((t) => t.textContent)
+		expect(tabs.map((t) => t?.replace(/\d+$/, ''))).toEqual([
+			'Setup',
+			'Triggers',
+			'Items',
+			'Sessions',
+			'Computer',
+		])
+		expect(screen.queryByText('Setup line')).toBeNull()
+	})
+
+	it('opens Setup from the setup line under the name', async () => {
+		const user = userEvent.setup()
+		const onTabChange = vi.fn()
+		renderSimpler({ onTabChange })
+		await user.click(screen.getByRole('button', { name: 'Setup line' }))
+		expect(onTabChange).toHaveBeenCalledWith('setup')
+	})
+
+	it('moves Disable and Delete into the ··· menu', async () => {
+		const user = userEvent.setup()
+		renderSimpler()
+		expect(screen.queryByRole('button', { name: 'Delete agent' })).toBeNull()
+		await user.click(screen.getByRole('button', { name: 'More actions' }))
+		await user.click(await screen.findByRole('menuitem', { name: 'Disable agent' }))
+		expect(pauseMutate).toHaveBeenCalledTimes(1)
+		expect(pauseMutate.mock.calls[0][0]).toBe('agent-9')
+	})
+
+	it('asks before deleting from the menu', async () => {
+		const user = userEvent.setup()
+		renderSimpler()
+		await user.click(screen.getByRole('button', { name: 'More actions' }))
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete agent' }))
+		expect(screen.getByText('Delete this agent?')).toBeInTheDocument()
+		expect(deleteMutate).not.toHaveBeenCalled()
 	})
 })
