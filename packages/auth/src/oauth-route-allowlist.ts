@@ -388,6 +388,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/gate-records',
 	'GET /api/gate-records/:eventId/replay',
 	'GET /api/gate-records/why/:entityId',
+	// The decision trail page and its export. No MCP tool calls them. The record holds who decided what and why, and the export is a person's own file, so a delegated Claude token does not read or export it in v1.
+	'GET /api/decision-trail',
+	'POST /api/decision-trail/export',
 	'GET /api/guardrails',
 	'GET /api/integrations/:id/audit-log',
 	'GET /api/integrations/:id/grants',
