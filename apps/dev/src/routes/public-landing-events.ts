@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { createApiError, formatZodError } from '../lib/errors'
 import { LANDING_GUESTS_ACTOR_ID, LANDING_GUESTS_WORKSPACE_ID } from '../lib/landing-guests'
 import { logger } from '../lib/logger'
-import { extractClientIp } from '../lib/trusted-proxy'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 
 // Public, no-auth endpoint for the landing-page funnel emitter (T8). Receives
 // small batches of structured analytics events from the prompt-bar page and
@@ -123,8 +123,7 @@ app.post('/', async (c) => {
 		return c.json(createApiError('VALIDATION_ERROR', 'Body must be JSON'), 400)
 	}
 
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	const ip = extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
+	const ip = requestClientIp(c)
 	const ua = c.req.header('User-Agent') ?? null
 	const now = Date.now()
 
