@@ -156,7 +156,7 @@ describe('ChatListV2', () => {
 		mockList({
 			recent: [
 				chat({ id: 'dm', snippet: 'Direct preview', directPairKey: 'a1:me' }),
-				chat({ id: 'topic', title: 'Billing topic' }),
+				chat({ id: 'topic', title: 'Billing topic', subjectType: 'object', subjectId: 'bet-1' }),
 			],
 		})
 		const { unmount } = renderList()
@@ -168,6 +168,43 @@ describe('ChatListV2', () => {
 		renderList({ pill: 'direct' })
 		expect(await screen.findByText('Direct preview')).toBeInTheDocument()
 		expect(screen.queryByText('Billing topic')).not.toBeInTheDocument()
+	})
+
+	it('asks the server for the selected types and teams on every fetch', async () => {
+		mockList({ recent: [chat({ id: 'a' })] })
+		renderList({ types: ['direct', 'group'], teams: ['growth', 'tech'] })
+		await screen.findByRole('heading', { name: 'Today' })
+		const calls = vi.mocked(api.conversations.list).mock.calls
+		const scoped = calls.filter(([, params]) => params?.scope)
+		expect(scoped.length).toBeGreaterThan(0)
+		for (const [, params] of scoped) {
+			expect(params?.type).toBe('direct,group')
+			expect(params?.team).toBe('growth,tech')
+		}
+	})
+
+	it('names the filter in the empty state and clears it from View all chats', async () => {
+		const user = userEvent.setup()
+		const onClear = vi.fn()
+		mockList({})
+		renderList({ types: ['group'], teams: ['tech'], onClearDisplayFilters: onClear })
+		expect(await screen.findByText('No group chats with the tech team')).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: 'View all chats →' }))
+		expect(onClear).toHaveBeenCalledTimes(1)
+	})
+
+	it('groups by type with a count in each heading', async () => {
+		mockList({
+			recent: [
+				chat({ id: 'a' }),
+				chat({ id: 'b', subjectType: 'loop', subjectId: 'loop-1' }),
+				chat({ id: 'c', subjectType: 'object', subjectId: 'bet-1' }),
+			],
+		})
+		renderList({ groupBy: 'type' })
+		expect(await screen.findByRole('heading', { name: 'Direct chats · 1' })).toBeInTheDocument()
+		expect(screen.getByRole('heading', { name: 'Topic chats · 2' })).toBeInTheDocument()
+		expect(screen.queryByRole('heading', { name: /Group chats/ })).not.toBeInTheDocument()
 	})
 
 	it.each([

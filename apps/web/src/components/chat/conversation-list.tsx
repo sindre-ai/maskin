@@ -11,125 +11,19 @@ import {
 	trackChatOpenedFromList,
 } from '@/lib/analytics'
 import { type ConversationListItemResponse, api } from '@/lib/api'
+import { chatEmptyCopy } from '@/lib/chat-display'
+import type { ChatsFilter } from '@/lib/chats-filter'
 import { cn } from '@/lib/cn'
 import { groupConversations } from '@/lib/conversation-groups'
 import { type LoadedList, activityTime } from '@/lib/conversation-search'
-import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
+import type { ChatType } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
-import { ChevronDown, MessageCircle, MessageCircleWarning, Plus, Search } from 'lucide-react'
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, MessageCircle, MessageCircleWarning } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { type ChatsFilter, ChatsFilterMenu } from './chats-filter-menu'
 import { ConversationListRow } from './conversation-list-row'
 import { ConversationSearchResults } from './conversation-search-results'
 import { ReplyThreadList } from './replies/reply-thread-list'
-
-/**
- * The list column's head (v3): the 34px "Chats" title, then a search pill that is
- * a round icon until it is focused or holds text (it then takes the whole row and
- * the title and buttons step aside), the filter icon and the black New chat
- * button. Below md the shared nav row still carries the title and New chat, so
- * the head keeps the plain search field and filter pill there.
- */
-export function ConversationListHeader({
-	filter,
-	onFilterChange,
-	query,
-	onQueryChange,
-	workspaceId,
-	titled,
-	pageTitle = true,
-}: {
-	filter: ChatsFilter
-	onFilterChange: (next: ChatsFilter) => void
-	query: string
-	onQueryChange: (next: string) => void
-	workspaceId: string
-	/** Draw the title and New chat here (desktop); false leaves them to the nav row. */
-	titled: boolean
-	/** The list's title is the page's `h1`. False on the new-chat screen, where the nav row
-	 *  keeps "New chat" as the `h1`. */
-	pageTitle?: boolean
-}) {
-	const searchRef = useRef<HTMLInputElement>(null)
-	const [focused, setFocused] = useState(false)
-	usePageSearchShortcut(() => focusField(searchRef.current))
-	// Esc clears the text and leaves the field (type=search never blurs on its own).
-	const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-		if (e.key !== 'Escape') return
-		onQueryChange('')
-		searchRef.current?.blur()
-	}
-	const expanded = focused || query !== ''
-	if (!titled) {
-		return (
-			<div className="flex flex-none flex-col gap-3 px-4 pt-3 pb-3 lg:pl-7">
-				<div className="flex flex-col items-start gap-2">
-					<label className="flex h-[34px] w-full min-w-0 items-center gap-2 rounded-full bg-secondary max-md:min-h-11 pointer-coarse:min-h-11 px-3 text-muted-foreground">
-						<Search size={14} aria-hidden className="shrink-0" />
-						<input
-							ref={searchRef}
-							type="search"
-							value={query}
-							onChange={(e) => onQueryChange(e.target.value)}
-							onKeyDown={onSearchKeyDown}
-							placeholder="Search chats"
-							aria-label="Search chats"
-							className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-						/>
-					</label>
-					<ChatsFilterMenu value={filter} onChange={onFilterChange} />
-				</div>
-			</div>
-		)
-	}
-	const Heading = pageTitle ? 'h1' : 'h2'
-	return (
-		<div className="flex flex-none items-center gap-2 pr-5 pb-4 pl-7">
-			{/* Always in the DOM so the page keeps its heading; while the search is open it is only
-			    visually hidden. */}
-			<Heading
-				className={cn('page-title min-w-0 flex-1 truncate', expanded && 'sr-only flex-none')}
-			>
-				Chats
-			</Heading>
-			<label
-				className={cn(
-					'flex h-8 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-full bg-background px-[9px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] transition-[flex] duration-300',
-					expanded ? 'flex-1 cursor-text' : 'w-8 flex-none',
-				)}
-			>
-				<Search size={14} aria-hidden className="shrink-0" />
-				<input
-					ref={searchRef}
-					type="search"
-					value={query}
-					onChange={(e) => onQueryChange(e.target.value)}
-					onKeyDown={onSearchKeyDown}
-					onFocus={() => setFocused(true)}
-					onBlur={() => setFocused(false)}
-					placeholder="Search chats"
-					aria-label="Search chats"
-					className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-				/>
-			</label>
-			<div className={cn('flex flex-none items-center gap-2', expanded && 'hidden')}>
-				<ChatsFilterMenu value={filter} onChange={onFilterChange} iconOnly />
-				<Button
-					asChild
-					size="icon"
-					className="size-8 rounded-full"
-					aria-label="New chat"
-					title="New chat"
-				>
-					<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
-						<Plus size={14} strokeWidth={2.6} aria-hidden />
-					</Link>
-				</Button>
-			</div>
-		</div>
-	)
-}
 
 interface ConversationListProps {
 	workspaceId: string
@@ -143,6 +37,11 @@ interface ConversationListProps {
 	/** Hide the "Start a new one" link in the empty state — set beside the new
 	 *  chat screen, where the link would point at the page the reader is on. */
 	hideStartLink?: boolean
+	/** The Type and Team filters. The server narrows every page to them. */
+	types?: ChatType[]
+	teams?: string[]
+	/** The empty state's "View all chats →" under a Type or Team filter: clears both. */
+	onClearDisplayFilters?: () => void
 }
 
 const EMPTY_COPY: Record<ChatsFilter, { title: string; description: string }> = {
@@ -199,7 +98,15 @@ function ChatConversationList({
 	className,
 	expanded,
 	hideStartLink,
+	types,
+	teams,
+	onClearDisplayFilters,
 }: ConversationListProps) {
+	const narrow = {
+		...(types?.length ? { type: types } : {}),
+		...(teams?.length ? { team: teams } : {}),
+	}
+	const narrowCopy = chatEmptyCopy({ types: types ?? [], teams: teams ?? [] })
 	// Omit `archived` unless it's the active filter — the backend already
 	// defaults the list to non-archived conversations (see
 	// `useConversationsInfinite`'s param-building note on why `archived: false`
@@ -215,6 +122,7 @@ function ChatConversationList({
 			...(filter === 'pinned' ? { pinned: true } : {}),
 			...(filter === 'archived' ? { archived: true } : {}),
 			...(filter === 'unread' ? { unread_only: true } : {}),
+			...narrow,
 		},
 		{ enabled: !scoped },
 	)
@@ -222,12 +130,12 @@ function ChatConversationList({
 	// (still found by search and shown again by a new message).
 	const priority = useConversationsInfinite(
 		workspaceId,
-		{ scope: 'priority', hide_quiet: true },
+		{ scope: 'priority', hide_quiet: true, ...narrow },
 		{ enabled: scoped },
 	)
 	const recent = useConversationsInfinite(
 		workspaceId,
-		{ scope: 'recent', hide_quiet: true },
+		{ scope: 'recent', hide_quiet: true, ...narrow },
 		{ enabled: scoped },
 	)
 	const { fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = scoped
@@ -466,10 +374,14 @@ function ChatConversationList({
 					) : conversations.length === 0 ? (
 						<EmptyState
 							icon={<MessageCircle size={24} aria-hidden="true" />}
-							title={EMPTY_COPY[filter].title}
-							description={EMPTY_COPY[filter].description}
+							title={narrowCopy?.title ?? EMPTY_COPY[filter].title}
+							description={narrowCopy?.body ?? EMPTY_COPY[filter].description}
 							action={
-								// Under a filter, "Start a new one" was a trap: the new chat
+								narrowCopy ? (
+									<Button variant="link" size="sm" onClick={onClearDisplayFilters}>
+										View all chats →
+									</Button>
+								) : // Under a filter, "Start a new one" was a trap: the new chat
 								// is unarchived/unpinned/read, so it lands outside the list
 								// the reader is looking at. Clearing the filter is the only
 								// action that shows anything.

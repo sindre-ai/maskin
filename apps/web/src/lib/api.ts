@@ -3482,6 +3482,9 @@ export interface ConversationListItemResponse {
 	workspaceId: string
 	title: string
 	createdBy: string
+	/** What the chat is about. A chat with a subject is a Topic chat. Null on a chat with none. */
+	subjectType?: 'object' | 'loop' | null
+	subjectId?: string | null
 	/** Labels for grouping chats, for example a team name. Shared by every participant. */
 	tags?: string[]
 	/** Set on the direct message (DM) of a pair, null on every topical chat. The list tells the two apart by this alone. */
