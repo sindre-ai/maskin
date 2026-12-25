@@ -25,7 +25,8 @@ import {
 	type DecisionSource,
 } from '@maskin/ext-decisions/shared'
 import { OBJECT_DIFF_FIELDS, computeChanges, readChanges } from '@maskin/shared'
-import { and, asc, eq, gt, gte, inArray, lt, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, gte, inArray, lt, notExists, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { capturePosthogEvent } from './analytics/posthog'
 import { recordEvent } from './events/record-event'
 import { logger } from './logger'
@@ -81,6 +82,8 @@ export interface AddEvidenceParams {
 	actionKey: string
 	/** A status move's own record, written by the action itself, found by what it touched. */
 	statusMove?: { targetType: string; targetId: string; from: string; to: string; at: Date }
+	/** The decision card a person answered with this act. Its record (metadata.card_id) is the one marked. */
+	cardId?: number
 	mark: DecisionEvidenceMark
 	/** The person whose act this is (the one who edited, left it, or moved the status back). */
 	actorId: string
@@ -130,7 +133,10 @@ export async function addEvidence(
 	}
 }
 
-/** The record for the action: by its own key, else a status move's record by what it touched. */
+/**
+ * The record for the action: by its own key, else the answered card's record, else a status move's
+ * record by what it touched.
+ */
 async function findRecord(
 	tx: Transaction,
 	params: AddEvidenceParams,
@@ -141,8 +147,17 @@ async function findRecord(
 		.from(objects)
 		.where(and(base, sql`${objects.metadata}->>'action_key' = ${params.actionKey}`))
 		.limit(1)
+	if (byKey) return byKey
+	if (params.cardId !== undefined) {
+		const [byCard] = await tx
+			.select()
+			.from(objects)
+			.where(and(base, sql`${objects.metadata}->>'card_id' = ${String(params.cardId)}`))
+			.limit(1)
+		if (byCard) return byCard
+	}
 	const move = params.statusMove
-	if (byKey || !move) return byKey
+	if (!move) return undefined
 	// The action's own record is written in the same step as the move, so it is made within a minute.
 	const [byMove] = await tx
 		.select()
@@ -305,6 +320,12 @@ export function touchesDraftText(data: unknown): boolean {
 	})
 }
 
+/** The decision card an approval answered, when the person approved by replying to a card. */
+function replyToEventId(data: unknown): number | undefined {
+	const id = (data as { reply_to_event_id?: unknown } | null)?.reply_to_event_id
+	return typeof id === 'number' && Number.isInteger(id) ? id : undefined
+}
+
 /**
  * Approvals (by a person, since the given time) of a draft that a person had edited since the
  * draft's last approval or rejection. Marks each one edited.
@@ -346,6 +367,7 @@ export async function markEditedApprovals(
 		const result = await addEvidence(db, {
 			workspaceId: params.workspaceId,
 			actionKey: `evidence:approval:${approval.id}`,
+			cardId: replyToEventId(approval.data),
 			mark: 'edited',
 			actorId: approval.actorId,
 			at: approval.createdAt ?? new Date(),
@@ -447,6 +469,7 @@ export async function markIgnoredDrafts(
 ): Promise<number> {
 	const newest = new Date(params.now.getTime() - IGNORED_AFTER_MS)
 	const oldest = new Date(params.now.getTime() - 3 * IGNORED_AFTER_MS)
+	const existing = alias(objects, 'existing_record')
 	const cards = await db
 		.select({
 			id: events.id,
@@ -461,36 +484,40 @@ export async function markIgnoredDrafts(
 				eq(events.workspaceId, params.workspaceId),
 				eq(events.action, 'commented'),
 				sql`${events.data}->'decision' IS NOT NULL`,
+				// Only cards that carry a draft and have no deadline (running out is the card record's business).
+				sql`(${events.data}->'decision'->'draft' IS NOT NULL OR ${events.data}->'decision'->'drafts' IS NOT NULL)`,
+				sql`${events.data}->'decision'->>'expires_at' IS NULL`,
 				gte(events.createdAt, oldest),
 				lt(events.createdAt, newest),
+				// A card already marked or already recorded takes no slot of the 500 and no further queries.
+				notExists(
+					db
+						.select({ id: existing.id })
+						.from(existing)
+						.where(
+							and(
+								eq(existing.workspaceId, params.workspaceId),
+								eq(existing.type, DECISION_TYPE),
+								sql`(${existing.metadata}->>'action_key' = 'evidence:card:' || ${events.id}::text
+									OR ${existing.metadata}->>'card_id' = ${events.id}::text)`,
+							),
+						),
+				),
 			),
 		)
-		.orderBy(asc(events.id))
+		// Newest first, so a busy workspace marks the cards that just crossed 7 days before older ones.
+		.orderBy(sql`${events.id} desc`)
 		.limit(500)
 	let marked = 0
 	for (const card of cards) {
 		const drafts = draftObjectIds(card.data)
 		if (drafts.length === 0) continue
-		const decision = (card.data as { decision?: { expires_at?: unknown } }).decision
-		if (decision?.expires_at) continue
 		const [withdrawn] = await db
 			.select({ id: forYouWithdrawals.sourceCommentId })
 			.from(forYouWithdrawals)
 			.where(eq(forYouWithdrawals.sourceCommentId, card.id))
 			.limit(1)
 		if (withdrawn) continue
-		const [cardRecord] = await db
-			.select({ id: objects.id })
-			.from(objects)
-			.where(
-				and(
-					eq(objects.workspaceId, params.workspaceId),
-					eq(objects.type, DECISION_TYPE),
-					sql`${objects.metadata}->>'card_id' = ${String(card.id)}`,
-				),
-			)
-			.limit(1)
-		if (cardRecord) continue
 		const [answer] = await db
 			.select({ id: events.id })
 			.from(events)
