@@ -8,12 +8,17 @@ export interface TurnCheckProps {
 	agentId: string
 	/** Only chat turns are checked today; unattended runs are handled by the task restart. */
 	surface: 'chat' | 'unattended'
-	/** `phrase_check` now; `state_check` once the next step is read from state. */
-	stage: 'phrase_check' | 'state_check'
+	/** `phrase_check` reads the closing words, `state_check` a registered end state, `backstop_check` a long turn with nothing registered. */
+	stage: 'phrase_check' | 'state_check' | 'backstop_check'
 	/** 1 or 2 for a send-back; the number of send-backs already spent for a cap hit. */
 	sendBackNumber: number
 	/** Which ending was found. A category, never the text. */
 	reason: WorkLeftKind
+	/**
+	 * The kinds of check behind a state_check event (gmail_inbox_count, objects_count, work_list),
+	 * unique and sorted, joined with a plus. Left out for the phrase and backstop stages.
+	 */
+	checkKind?: string
 }
 
 async function emit(event: string, p: TurnCheckProps): Promise<void> {
@@ -25,6 +30,7 @@ async function emit(event: string, p: TurnCheckProps): Promise<void> {
 			stage: p.stage,
 			send_back_number: p.sendBackNumber,
 			reason: p.reason,
+			...(p.checkKind ? { check_kind: p.checkKind } : {}),
 		})
 	} catch (err) {
 		logger.warn(`Failed to emit ${event}`, { agentId: p.agentId, error: String(err) })
@@ -48,3 +54,28 @@ export const trackTurnCheckCapHit = (p: TurnCheckProps): Promise<void> =>
  */
 export const trackTurnCheckReadFailed = (p: TurnCheckProps): Promise<void> =>
 	emit('turn_check_read_failed', p)
+
+/** The kinds an agent can register. A category, never anything it wrote. */
+export type EndStateKind = 'gmail_inbox_count' | 'objects_count' | 'work_list'
+
+/**
+ * One event each time an agent registers an end state, with its kind. Read next to the send-back
+ * events, it shows how often the agent registers on its own and how often the platform had to
+ * send a turn back. Best-effort: never throws, so callers fire it without awaiting.
+ */
+export async function trackTurnCheckRegistered(p: {
+	workspaceId: string
+	agentId: string
+	kind: EndStateKind
+}): Promise<void> {
+	try {
+		await capturePosthogEvent('turn_check_registered', p.agentId, {
+			workspace_id: p.workspaceId,
+			agent_id: p.agentId,
+			surface: 'chat',
+			check_kind: p.kind,
+		})
+	} catch (err) {
+		logger.warn('Failed to emit turn_check_registered', { agentId: p.agentId, error: String(err) })
+	}
+}

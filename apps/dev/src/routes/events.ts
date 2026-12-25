@@ -63,6 +63,7 @@ import { alreadySentMessage, settleDraftsAlreadySent } from '../lib/sent-folder-
 import { serializeArray } from '../lib/serialize'
 import { canReadSession } from '../lib/session-access'
 import { applyStatusTap, prepareStatusActions, resolveStatusTap } from '../lib/status-actions'
+import { SuccessEventRefusedError } from '../lib/success-event'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import { decideYoutubeAction } from '../lib/youtube/actions'
 import { resolveYoutubeActionTap } from '../lib/youtube/approval'
@@ -694,6 +695,10 @@ app.openapi(createCommentRoute, (async (c) => {
 						return posted
 					})
 	} catch (err) {
+		// A status tap on a bet that has no countable success event changes nothing and says why.
+		if (err instanceof SuccessEventRefusedError) {
+			return c.json(createApiError('BAD_REQUEST', err.message), 400)
+		}
 		// A tap on a card the agent has since replaced approves nothing and says so.
 		if (err instanceof DoneWhenError) {
 			const status = err.code === 'FORBIDDEN' ? 403 : err.code === 'NOT_FOUND' ? 404 : 400

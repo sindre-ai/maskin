@@ -232,7 +232,7 @@ const loopTargetsSchema = z
 	.array(loopTargetSchema)
 	.max(50)
 	.describe(
-		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). A row replaces the current one with the same label and a new label adds one; targets not sent stay as they are, and [] clears them all. `source` is any text of 1 to 500 characters: a metric key, or a line such as "Week of 23 Nov: 2 of 26 kept" that the flow page shows on the card. A bad row is rejected with its position and field. Where the flow already has target objects (what its page shows), update_loop saves each row onto the target object with the same label (source, actual, target, and the owner when sent) and leaves the other targets alone; a row with no matching label, [] and pace_policy are refused with a message and nothing is written.',
+		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId, period_unit ("day" | "week" | "month": what `target` is per, week when left out) and pace_policy ("strict" | "window"). A row replaces the current one with the same label and a new label adds one; targets not sent stay as they are, and [] clears them all. `source` is any text of 1 to 500 characters: a metric key, query:<query_data spec without scope> (counted live in this flow), or a line such as "Week of 23 Nov: 2 of 26 kept" that the flow page shows on the card. A bad row is rejected with its position and field. Where the flow already has target objects (what its page shows), update_loop saves each row onto the target object with the same label (source, actual, target, period_unit when sent, and the owner when sent) and leaves the other targets alone; a row with no matching label, [] and pace_policy are refused with a message and nothing is written.',
 	)
 
 const loopDriverIdSchema = z
@@ -623,7 +623,7 @@ export const tools = {
 	},
 	set_next_step: {
 		description:
-			'Give an object you drive its next step: what happens, who does it, by when. At most one open or blocked step per object; a second is refused (409) unless replace: true, which closes the old one as skipped. Pass action (one short sentence), due_at (ISO time with timezone) and optionally owner_id (defaults to you). If it waits on something, pass exactly one of blocked_on_object_id, blocked_on_actor_id (blocked_reason holds the question) or blocked_on_decision_comment_id. Stores the step and wakes no one. Change or close it with update_next_step.',
+			'Give an object you drive its next step: what, who, when. At most one open or blocked step per object; a second is refused (409) unless replace: true (closes the old one). Pass action, due_at (ISO time with timezone) and optionally owner_id (defaults to you). If it waits, pass exactly one of blocked_on_object_id, blocked_on_actor_id (an agent; blocked_reason holds the question) or blocked_on_decision_comment_id. Waiting on a person needs your own live decision card (attention 3+, mentions them): pass its comment id here. Stores the step and wakes no one. Change or close it with update_next_step.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -632,7 +632,7 @@ export const tools = {
 	},
 	update_next_step: {
 		description:
-			"Change or close an object's open or blocked next step; pass only what changes (action, due_at, owner_id, status). done or skipped closes it and needs evidence (link or result; reason for skipped). blocked needs exactly one of blocked_on_object_id, blocked_on_actor_id (with blocked_reason) or blocked_on_decision_comment_id; open clears it. 404 when there is no open or blocked step: use set_next_step. To close and plan the next, set done, then call set_next_step.",
+			"Change or close an object's open or blocked next step; pass only what changes. done or skipped closes it and needs evidence (link or result; reason for skipped). blocked needs exactly one of blocked_on_object_id, blocked_on_actor_id (an agent, with blocked_reason) or blocked_on_decision_comment_id (your live decision card; required for a person); open clears it. 404 when there is no step: use set_next_step.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -641,7 +641,7 @@ export const tools = {
 	},
 	schedule_next_step: {
 		description:
-			'End a turn with a next step that is backed by something, instead of promising to check back. Pass object_id, action (one short sentence) and due_at (ISO time with timezone, at least 5 minutes away). By default you own it: the step is stored and you are woken at due_at on that object. With owner_id for another agent, a task is created with that agent as driver and the step waits on it; no timer is set. A person as owner is stored and nobody is woken. update_next_step or replace: true cancels the wake-up. Refused (409) while an open or blocked step exists unless replace is true; refused (429) when a self-started run already has its limit of wake-ups waiting. A wake-up more than 1 hour late does nothing. Use set_next_step when nobody should be woken.',
+			'End a turn with a next step that is backed by something, instead of promising to check back. Pass object_id, action (one short sentence) and due_at (ISO time with timezone, at least 5 minutes away). By default you own it: it is stored and you are woken at due_at. With owner_id for another agent, a task is created with that agent as driver and the step waits on it; no timer is set. A person as owner is stored and nobody is woken; to wait on a person use a decision card (set_next_step). update_next_step or replace: true cancels the wake-up. Refused (409) while an open or blocked step exists unless replace is true; refused (429) at the self-started wake-up limit. A wake-up over 1 hour late does nothing. Use set_next_step to wake no one.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -2697,17 +2697,26 @@ export const tools = {
 	},
 	register_end_state: {
 		description:
-			'Call first when a person asks for a result you can count ("inbox zero", "clean up my inbox"). Pass the Gmail account and a target count (0 for zero). When each of your turns ends the platform reads the real inbox count and sends the turn back with it while it is above target, even after a question card. Keep working until it is reached, or end by naming each thread you could not archive and why. One per chat; a new call replaces it. Needs Gmail Read access. Archives nothing.',
+			'Call first when a request has a finish line, and again as items are done. kind work_list: items [{text, state open|done|needs_person, person}], the whole list each time. kind objects_count: object_type, statuses, driver "self", comparison, target. kind gmail_inbox_count (default): account, target. Each turn end is read against the real state and sent back while a count is short or an item is open. needs_person (name them) only for an item waiting on them. Max 5.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
-			account: z.string().min(3).describe('Gmail address to count.'),
-			target: z
-				.number()
-				.int()
-				.min(0)
-				.max(100000)
-				.optional()
-				.describe('Count that means done. Default 0.'),
+			kind: z.enum(['work_list', 'objects_count', 'gmail_inbox_count']).optional(),
+			account: z.string().min(3).optional(),
+			target: z.number().int().min(0).max(100000).optional(),
+			object_type: z.string().min(1).optional(),
+			statuses: z.array(z.string().min(1)).max(10).optional(),
+			driver: z.string().optional(),
+			comparison: z.enum(['at_most', 'at_least']).optional(),
+			items: z
+				.array(
+					z.object({
+						text: z.string().min(1).max(200),
+						state: z.enum(['open', 'done', 'needs_person']),
+						person: z.string().optional(),
+					}),
+				)
+				.max(40)
+				.optional(),
 		}),
 	},
 	gmail_archive_threads: {

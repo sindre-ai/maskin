@@ -72,6 +72,15 @@ export interface SendRuleInput {
  * The pure part: the description the gate computes and the decision on it. No clock, database or
  * setting is read, so this and the replay of a recorded decision cannot disagree.
  */
+/**
+ * A connection request at Full (always_allow) skips the first contact floor: the owner set the
+ * Connection requests group to Full, which is the choice to send invitations without a person on
+ * each note. A message, an InMail or a post keeps the floor, and so does a connection request at
+ * Draft. The price floor and the rows still apply, and a row can only tighten.
+ */
+export const isWaivedInvitation = (input: Pick<SendRuleInput, 'kind' | 'mode'>): boolean =>
+	input.kind === 'linkedin_connection_request' && input.mode === 'always_allow'
+
 export function evaluateSendRules(
 	input: SendRuleInput,
 	rows: readonly MandateRowInput[],
@@ -82,6 +91,7 @@ export function evaluateSendRules(
 		kind: input.kind,
 		audience: input.audience,
 		isSend: true,
+		firstContactWaived: isWaivedInvitation(input),
 		text: input.text,
 		offerOrInvoiceLinked: input.offerOrInvoiceLinked,
 	})

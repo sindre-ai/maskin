@@ -867,8 +867,15 @@ export const api = {
 	loops: {
 		list: (workspaceId: string) => request<ListLoopsResponse>('/loops', { workspaceId }),
 		/** One flow, worked out on its own: the server skips the stats of every other flow. */
-		get: (id: string, workspaceId: string) =>
-			request<ListLoopsResponse>(`/loops?id=${encodeURIComponent(id)}`, { workspaceId }),
+		get: (id: string, workspaceId: string, period?: { from: string; to: string }) =>
+			request<ListLoopsResponse>(
+				`/loops?id=${encodeURIComponent(id)}${
+					period
+						? `&period_from=${encodeURIComponent(period.from)}&period_to=${encodeURIComponent(period.to)}`
+						: ''
+				}`,
+				{ workspaceId },
+			),
 		activity: (id: string, workspaceId: string) =>
 			request<{ events: EventResponse[] }>(`/loops/${id}/activity`, { workspaceId }),
 	},
@@ -2195,6 +2202,14 @@ export const api = {
 				body: data,
 				workspaceId,
 			}),
+		/** Signs a PDF with a drawn signature and saves the signed copy next to it. Never changes the original. */
+		sign: (workspaceId: string, id: string, signaturePng: string) =>
+			request<SignedFile>(`/files/${id}/sign`, {
+				method: 'POST',
+				body: { signature_png: signaturePng },
+				workspaceId,
+				keepServerErrorMessage: true,
+			}),
 		get: (workspaceId: string, id: string) => request<FileDetail>(`/files/${id}`, { workspaceId }),
 		create: (workspaceId: string, data: CreateFileInput) =>
 			request<FileDetail>('/files', { method: 'POST', body: data, workspaceId }),
@@ -3412,6 +3427,15 @@ export type FileTagMatch = 'all' | 'any'
 export interface FileTagCount {
 	tag: string
 	count: number
+}
+
+/** The signed copy of a PDF, as POST /files/:id/sign returns it. */
+export interface SignedFile {
+	id: string
+	name: string
+	/** Signature pages in the signed copy, one per signing. */
+	signature_pages: number
+	url: string
 }
 
 export interface FileTagChangeResult {

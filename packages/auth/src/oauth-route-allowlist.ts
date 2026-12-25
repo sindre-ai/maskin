@@ -153,6 +153,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/files/:id/comments',
 	'PATCH /api/files/:id/comments/:cid',
 	'POST /api/files/:id/comments/rounds',
+	// Signing is a person's own act on their own screen. A connected Claude client is a model holding a person's key, so it never signs, and no MCP tool calls it.
+	'POST /api/files/:id/sign',
 	'GET /api/imports',
 	'POST /api/imports',
 	'GET /api/imports/:id',

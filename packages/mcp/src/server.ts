@@ -973,6 +973,7 @@ type FlowTargetRow = {
 	target: number
 	ownerActorId?: string
 	pace_policy?: string
+	period_unit?: string
 }
 
 /** The target objects a flow shows (linked with target_of), in the order they were linked. */
@@ -1072,7 +1073,12 @@ function planTargetObjectWrites(
 			continue
 		}
 		const body: Record<string, unknown> = {
-			metadata: { source: row.source, actual: row.actual, target: row.target },
+			metadata: {
+				source: row.source,
+				actual: row.actual,
+				target: row.target,
+				...(row.period_unit !== undefined ? { period_unit: row.period_unit } : {}),
+			},
 		}
 		if (row.ownerActorId !== undefined) body.driver = row.ownerActorId
 		updates.push({ id: object.id, label: row.label, body })
@@ -9664,7 +9670,16 @@ export function createMcpServer(config: McpConfig) {
 					config,
 					'POST',
 					'/api/integrations/gmail/end-state',
-					{ account: args.account, target: args.target },
+					{
+						kind: args.kind,
+						account: args.account,
+						target: args.target,
+						object_type: args.object_type,
+						statuses: args.statuses,
+						driver: args.driver,
+						comparison: args.comparison,
+						items: args.items,
+					},
 					{ workspaceId: args.workspace_id },
 				)
 				return reply(JSON.stringify(registered))
