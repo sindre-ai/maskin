@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback } from 'react'
-import { type CreateActorInput, type LoginInput, api } from '../lib/api'
+import { type CreateActorInput, type LoginInput, type SocialCompleteInput, api } from '../lib/api'
 import {
 	clearAuth,
 	getApiKey,
@@ -44,6 +44,20 @@ export function useAuth() {
 		return result
 	}, [])
 
+	// Finishes a provider sign-in (Continue with Google): the server spends its sign-in cookie and
+	// returns the key, which is stored exactly as login and signup store it.
+	const completeSocial = useCallback(async (data: SocialCompleteInput) => {
+		const result = await api.auth.socialComplete(data)
+		setApiKey(result.api_key)
+		setStoredActor({
+			id: result.id,
+			name: result.name,
+			type: result.type,
+			email: result.email,
+		})
+		return result
+	}, [])
+
 	const logout = useCallback(() => {
 		clearAuth()
 		navigate({ to: '/login' })
@@ -55,6 +69,7 @@ export function useAuth() {
 		actor: getStoredActor(),
 		login,
 		signup,
+		completeSocial,
 		logout,
 	}
 }

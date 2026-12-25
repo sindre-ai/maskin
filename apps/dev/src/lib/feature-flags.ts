@@ -212,6 +212,17 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	/**
+	 * Gates Continue with Google on the sign-up and login pages (bet [Social and passkey sign-in](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e6d0f0e1-6af1-4b3b-b51a-713ed3aa3b73),
+	 * task Let people sign in with Google). Signed-out scope: nobody is signed in when the page
+	 * decides, so it is read with isSignupFlagEnabled (FF_SIGNUP_FEATURES), once, in
+	 * routes/auth-google.ts. The web pages ask GET /api/auth/google/config and the start and
+	 * callback routes answer 404 while it is off. Off means both pages look as they do today. The
+	 * identity table behind it is the groundwork task's and is inert until a Google sign-in links a
+	 * row. Needs GOOGLE_SIGNIN_CLIENT_ID and GOOGLE_SIGNIN_CLIENT_SECRET too. Retire once Google
+	 * sign-in is on for everyone.
+	 */
+	GOOGLE_SIGN_IN: 'google-sign-in',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
