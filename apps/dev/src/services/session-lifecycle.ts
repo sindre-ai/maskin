@@ -32,6 +32,8 @@ import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import { unclassifiedFingerprint } from '../lib/credit-classifier'
 import { recordEvent } from '../lib/events/record-event'
+import { withLocalizedText } from '../lib/i18n/localized-text'
+import { t } from '../lib/i18n/translate'
 import { LLM_ROUTE_MASKIN_PLAN, readRequestedModel } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { getSessionContextSize } from '../lib/session-context-size'
@@ -1306,13 +1308,22 @@ export async function settleSession(
 			exitCode: outcome.exitCode,
 			verbatim,
 		})
-		await alertOwnersOncePerDay(deps.db, {
-			workspaceId: row.workspaceId,
-			causeKey: `unclassified:${unclassifiedFingerprint(verbatim)}`,
-			headline: 'A run ended with an error nobody recognised',
-			rationale: `It was not retried. Last line it printed: ${verbatim ?? '(nothing)'}. You get one note per cause per day; later runs that end the same way today are not repeated.`,
-			sessionId,
-		})
+		await alertOwnersOncePerDay(
+			deps.db,
+			withLocalizedText(
+				{
+					workspaceId: row.workspaceId,
+					causeKey: `unclassified:${unclassifiedFingerprint(verbatim)}`,
+					sessionId,
+				},
+				(language) => ({
+					headline: t(language, 'card.run.unclassified.headline'),
+					rationale: t(language, 'card.run.unclassified.rationale', {
+						line: verbatim ?? t(language, 'card.run.nothing'),
+					}),
+				}),
+			),
+		)
 	}
 
 	// Tell the session that started this one how it ended. Fire-and-forget:

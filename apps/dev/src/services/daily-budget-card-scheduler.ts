@@ -26,7 +26,7 @@
  */
 import type { Database } from '@maskin/db'
 import { actors, sessions, triggers, workspaceMembers, workspaces } from '@maskin/db/schema'
-import { FOR_YOU_KIND } from '@maskin/shared'
+import { DEFAULT_UI_LANGUAGE, FOR_YOU_KIND, type UiLanguage } from '@maskin/shared'
 import { and, asc, desc, eq, gt, gte, lt, sql } from 'drizzle-orm'
 import { resolveWorkspaceCapCents } from '../lib/daily-budget'
 import {
@@ -39,6 +39,7 @@ import {
 	projectMonth,
 	readBudgetSettings,
 } from '../lib/daily-budget-card'
+import { languagesOfActors } from '../lib/i18n/language'
 import { localClock, localTimeReached } from '../lib/local-time'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
@@ -245,22 +246,28 @@ export class DailyBudgetCardScheduler {
 			stopAt,
 			stoppedYesterday: yesterdayTotals.spent >= stopAt,
 		})
-		const card = buildBudgetCard({
-			target: cfg.target,
-			yesterday: yesterdayTotals,
-			today: todayTotals,
-			forecast: projectMonth(
-				forecastStats,
-				cfg.target,
-				FORECAST_LOOKBACK_DAYS,
-				daysInMonthOf(clock.date),
-			),
-			approximate: FORECAST_APPROXIMATE,
-			note: cfg.note ?? undefined,
-			plan: dayPlan,
-		})
+		const forecast = projectMonth(
+			forecastStats,
+			cfg.target,
+			FORECAST_LOOKBACK_DAYS,
+			daysInMonthOf(clock.date),
+		)
+		// The facts are the same for every owner; the words follow each owner's saved language.
+		const cardFor = (language: UiLanguage) =>
+			buildBudgetCard(
+				{
+					target: cfg.target,
+					yesterday: yesterdayTotals,
+					today: todayTotals,
+					forecast,
+					approximate: FORECAST_APPROXIMATE,
+					note: cfg.noteFor(language) ?? undefined,
+					plan: dayPlan,
+				},
+				language,
+			)
 
-		const sent = await this.claimAndSend(workspaceId, clock.date, card)
+		const sent = await this.claimAndSend(workspaceId, clock.date, cardFor)
 		this.handled.set(workspaceId, clock.date)
 		return sent
 	}
@@ -382,7 +389,7 @@ export class DailyBudgetCardScheduler {
 	private async claimAndSend(
 		workspaceId: string,
 		localDate: string,
-		card: { headline: string; rationale: string },
+		cardFor: (language: UiLanguage) => { headline: string; rationale: string },
 	): Promise<boolean> {
 		const owners = await this.db
 			.select({ id: actors.id })
@@ -408,6 +415,11 @@ export class DailyBudgetCardScheduler {
 			return false
 		}
 
+		const languages = await languagesOfActors(
+			this.db,
+			targets.map((tg) => tg.ownerId),
+		)
+
 		return this.db.transaction(async (tx) => {
 			await tx.execute(
 				sql`SELECT pg_advisory_xact_lock(hashtext(${`${CARD_SOURCE}:${workspaceId}`}))`,
@@ -425,6 +437,7 @@ export class DailyBudgetCardScheduler {
 
 			let created = 0
 			for (const { ownerId, sourceActorId } of targets) {
+				const card = cardFor(languages.get(ownerId) ?? DEFAULT_UI_LANGUAGE)
 				const rows = await insertNotificationsWithEvents(tx, {
 					workspaceId,
 					actorId: sourceActorId,

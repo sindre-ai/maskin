@@ -14,9 +14,11 @@
  */
 import type { Database } from '@maskin/db'
 import { actors, messages, notifications, sessions, workspaceMembers } from '@maskin/db/schema'
-import { FOR_YOU_KIND } from '@maskin/shared'
+import { FOR_YOU_KIND, type UiLanguage } from '@maskin/shared'
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm'
 import { recordEvents } from '../lib/events/record-event'
+import { messageLanguage } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
 import { resolveSourceActor } from './push-schedule-shared'
@@ -60,22 +62,16 @@ function fixLink(cause: BlockedCause, workspaceId: string): string {
 	return `${base}/${workspaceId}/settings/keys`
 }
 
-function cardText(cause: BlockedCause, workspaceId: string, waiting: number) {
+function cardText(cause: BlockedCause, workspaceId: string, waiting: number, language: UiLanguage) {
 	const link = fixLink(cause, workspaceId)
-	const what =
-		cause === 'billing'
-			? 'The Claude subscription is blocked, usually because a payment is past due.'
-			: 'The sign-in with Claude was lost.'
-	const fix =
-		cause === 'billing'
-			? `Fix the payment at ${link}.`
-			: `Connect Claude again on the keys page: ${link}.`
+	const which = cause === 'billing' ? 'billing' : 'signIn'
 	return {
-		headline:
-			cause === 'billing'
-				? 'Agents cannot run: the Claude subscription is blocked'
-				: 'Agents cannot run: the Claude sign-in was lost',
-		rationale: `${what} ${waiting} ${waiting === 1 ? 'chat is' : 'chats are'} waiting for an answer. ${fix} Once Claude works again the waiting messages are picked up by themselves, so nobody has to send them again.`,
+		headline: t(language, `card.blocked.headline.${which}`),
+		rationale: t(language, 'card.blocked.rationale', {
+			count: waiting,
+			what: t(language, `card.blocked.what.${which}`),
+			fix: t(language, `card.blocked.fix.${which}`, { link }),
+		}),
 	}
 }
 
@@ -135,7 +131,7 @@ export async function raiseBlockedLoginAlert(
 	try {
 		const { workspaceId, cause } = args
 		const owners = await db
-			.select({ id: actors.id })
+			.select({ id: actors.id, language: actors.language })
 			.from(workspaceMembers)
 			.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
 			.where(
@@ -147,7 +143,7 @@ export async function raiseBlockedLoginAlert(
 			)
 			.orderBy(asc(actors.id))
 		const waiting = Math.max(1, await countWaiting(db, workspaceId, cause))
-		const text = cardText(cause, workspaceId, waiting)
+		const languageOf = new Map(owners.map((o) => [o.id, messageLanguage(o.language)]))
 
 		return await db.transaction(async (tx) => {
 			await tx.execute(
@@ -157,7 +153,14 @@ export async function raiseBlockedLoginAlert(
 			const have = new Set(open.map((c) => c.targetActorId))
 			let result: 'created' | 'updated' | 'skipped' = 'skipped'
 
+			// A card that is already open is reworded in its owner's language as the count changes.
 			for (const card of open) {
+				const text = cardText(
+					cause,
+					workspaceId,
+					waiting,
+					languageOf.get(card.targetActorId as string) ?? 'en',
+				)
 				await tx
 					.update(notifications)
 					.set({
@@ -186,6 +189,7 @@ export async function raiseBlockedLoginAlert(
 
 			for (const owner of owners) {
 				if (have.has(owner.id)) continue
+				const text = cardText(cause, workspaceId, waiting, languageOf.get(owner.id) ?? 'en')
 				const sourceActorId = await resolveSourceActor(
 					tx as unknown as Database,
 					workspaceId,
