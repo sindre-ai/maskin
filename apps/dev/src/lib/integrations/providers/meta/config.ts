@@ -34,6 +34,36 @@ export const config: ProviderConfig = {
 	// both, and the tool compares its own arguments with these fields (access-change.ts). The
 	// same form serves every access-change tool, so no one sendTool is named.
 	deliverables: [
+		// A reply to a customer's direct message on Messenger, Instagram or WhatsApp. The text is the
+		// body. The channel, the account that sends (the Facebook Page id for Messenger and for
+		// Instagram too, since Instagram DMs go through the Page, or the WhatsApp phone number id)
+		// and who it goes to are on the card, so the approval covers them. A WhatsApp
+		// reply outside the 24-hour window is a template: template_name, its language and the
+		// variables (separated by |) are details of the card too.
+		{
+			kind: 'meta_dm',
+			label: 'Meta message',
+			bodyMaxLength: 2_000,
+			fields: [
+				{ key: 'channel', label: 'Channel', type: 'text', required: true },
+				{ key: 'recipient', label: 'To', type: 'text', required: true },
+				{ key: 'account_id', label: 'Sent from', type: 'text', required: true },
+				{ key: 'template_name', label: 'Template', type: 'text' },
+				{ key: 'template_language', label: 'Template language', type: 'text' },
+				{ key: 'template_variables', label: 'Template variables', type: 'text' },
+			],
+		},
+		// A public reply to a comment on a Facebook Page post or an Instagram post.
+		{
+			kind: 'meta_comment_reply',
+			label: 'Meta comment reply',
+			bodyMaxLength: 2_000,
+			fields: [
+				{ key: 'channel', label: 'Channel', type: 'text', required: true },
+				{ key: 'comment_id', label: 'Replying to comment', type: 'text', required: true },
+				{ key: 'comment_text', label: 'Their comment', type: 'text', slot: 'context' },
+			],
+		},
 		{
 			kind: 'meta_access_change',
 			label: 'Meta access change',

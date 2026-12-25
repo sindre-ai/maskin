@@ -46,6 +46,11 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'business_people_list',
 		'business_assets_list',
 		'system_users_list',
+		'whatsapp_templates_list',
+		'messenger_conversations_list',
+		'instagram_conversations_list',
+		'instagram_comments_list',
+		'page_comments_list',
 	]),
 	slack: new Set([
 		'slack_list_channels',
@@ -238,6 +243,11 @@ const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
 		'business_person_invite',
 		'instagram_publish',
 		'page_publish',
+		'messenger_reply',
+		'instagram_dm_reply',
+		'whatsapp_send',
+		'instagram_comment_reply',
+		'page_comment_reply',
 	]),
 	// Resend and Numina, by exact name (tool-levels-resend-numina.ts).
 	...RESEND_NUMINA_DRAFT_TOOLS,
