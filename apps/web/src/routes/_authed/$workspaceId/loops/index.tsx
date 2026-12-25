@@ -45,22 +45,18 @@ import {
 import { getActiveAgentSessions } from '@/lib/agent-status'
 import type { DisplaySettingsBody, LoopSummary } from '@/lib/api'
 import { type ListSection, sectionsFromDisplay } from '@/lib/list-search'
+import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronRight, LayoutList, Plus, RefreshCw, Rows3 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // Display settings are keyed by object type; `loop` is a real object type, so
 // the loops list persists its ordering in the same store Objects uses.
 const LOOP_SETTINGS_KEY = 'loop'
 const DEFAULT_SORT = 'updatedAt'
 const DEFAULT_ORDER: 'asc' | 'desc' = 'desc'
-
-const LOOP_ORDER_COLUMNS = [
-	{ id: 'updatedAt', label: 'Last activity', canHide: false },
-	{ id: 'name', label: 'Name', canHide: false },
-	{ id: 'inProgressCount', label: 'Open', canHide: false },
-]
 
 // Below md the label gives way to the plus alone, so the title still fits beside search,
 // Display and New chat at phone width.
@@ -82,12 +78,6 @@ function readSavedView(): FlowsView | null {
 type LoopTab = 'all' | 'to-decide' | 'running'
 
 const NO_AREA = '__none'
-const NO_AREA_LABEL = 'No team'
-const areaLabel = (key: string) => (key === NO_AREA ? NO_AREA_LABEL : key)
-const TAB_LABEL: Record<Exclude<LoopTab, 'all'>, string> = {
-	'to-decide': 'Needs you',
-	running: 'Running',
-}
 
 /** Every typed word must appear in the flow's name, description or tags. */
 function matchesQuery(loop: LoopSummary, words: string[]): boolean {
@@ -103,7 +93,7 @@ function matchesTab(loop: LoopSummary, tab: LoopTab): boolean {
 }
 
 function compareLoops(a: LoopSummary, b: LoopSummary, sort: string): number {
-	if (sort === 'name') return (a.name ?? '').localeCompare(b.name ?? '')
+	if (sort === 'name') return (a.name ?? '').localeCompare(b.name ?? '', uiLocale())
 	if (sort === 'inProgressCount') return a.inProgressCount - b.inProgressCount
 	return new Date(a.updatedAt ?? 0).getTime() - new Date(b.updatedAt ?? 0).getTime()
 }
@@ -114,8 +104,9 @@ export const Route = createFileRoute('/_authed/$workspaceId/loops/')({
 })
 
 function LoopsRoute() {
+	const { t } = useTranslation('agents')
 	const isMobile = useIsMobile()
-	useDocumentTitle('Flows')
+	useDocumentTitle(t('flow.index.title'))
 	const { workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const {
@@ -129,6 +120,26 @@ function LoopsRoute() {
 	const { data: actors } = useActors(workspaceId)
 	const { data: sessions } = useWorkspaceSessions(workspaceId)
 	const updateTrigger = useUpdateTrigger(workspaceId)
+	const noTeamLabel = t('flow.index.noTeam')
+	const allLabel = t('flow.index.all')
+	const needsYouLabel = t('flow.index.needsYou')
+	const runningLabel = t('flow.index.running')
+	const areaLabel = useCallback(
+		(key: string) => (key === NO_AREA ? noTeamLabel : key),
+		[noTeamLabel],
+	)
+	const tabLabel = useCallback(
+		(id: Exclude<LoopTab, 'all'>) => (id === 'to-decide' ? needsYouLabel : runningLabel),
+		[needsYouLabel, runningLabel],
+	)
+	const orderColumns = useMemo(
+		() => [
+			{ id: 'updatedAt', label: t('flow.index.sortLastActivity'), canHide: false },
+			{ id: 'name', label: t('flow.index.sortName'), canHide: false },
+			{ id: 'inProgressCount', label: t('flow.index.sortOpen'), canHide: false },
+		],
+		[t],
+	)
 	const [createPickerOpen, setCreatePickerOpen] = useState(false)
 	// Collapsed by default: the automations are background plumbing, not what the page is for.
 	const [automationsOpen, setAutomationsOpen] = useState(false)
@@ -247,7 +258,7 @@ function LoopsRoute() {
 		}
 		const ordered = [...counts.keys()].sort((a, b) => {
 			if (a === NO_AREA || b === NO_AREA) return a === NO_AREA ? 1 : -1
-			return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
+			return a.localeCompare(b, uiLocale(), { sensitivity: 'base', numeric: true })
 		})
 		return { areaCounts: counts, areas: ordered }
 	}, [sortedLoops])
@@ -255,14 +266,18 @@ function LoopsRoute() {
 	const hasAreas = areas.some((key) => key !== NO_AREA)
 	const areaTabs = useMemo(
 		() => [
-			{ label: 'All', value: undefined as string | undefined, count: sortedLoops.length },
+			{
+				label: allLabel,
+				value: undefined as string | undefined,
+				count: sortedLoops.length,
+			},
 			...areas.map((key) => ({
 				label: areaLabel(key),
 				value: key as string | undefined,
 				count: areaCounts.get(key),
 			})),
 		],
-		[areas, areaCounts, sortedLoops.length],
+		[areas, areaCounts, sortedLoops.length, allLabel, areaLabel],
 	)
 
 	// The Display menu's Show and Area rows.
@@ -270,12 +285,12 @@ function LoopsRoute() {
 		const sections: DisplayFilterSectionModel[] = [
 			{
 				id: 'show',
-				label: 'Show',
-				summary: tab === 'all' ? 'All' : TAB_LABEL[tab],
+				label: t('flow.index.show'),
+				summary: tab === 'all' ? allLabel : tabLabel(tab),
 				pinnable: false,
 				options: (['to-decide', 'running'] as const).map((id) => ({
 					id,
-					label: TAB_LABEL[id],
+					label: tabLabel(id),
 					count: sortedLoops.filter((l) => matchesTab(l, id)).length,
 					active: tab === id,
 					onToggle: () => setTab(tab === id ? 'all' : id),
@@ -285,8 +300,8 @@ function LoopsRoute() {
 		if (hasAreas) {
 			sections.push({
 				id: 'area',
-				label: 'Area',
-				summary: areaFilter === undefined ? 'All' : areaLabel(areaFilter),
+				label: t('flow.index.area'),
+				summary: areaFilter === undefined ? allLabel : areaLabel(areaFilter),
 				pinnable: false,
 				options: areas.map((key) => ({
 					id: key,
@@ -298,7 +313,7 @@ function LoopsRoute() {
 			})
 		}
 		return sections
-	}, [sortedLoops, tab, areaFilter, areas, areaCounts, hasAreas])
+	}, [sortedLoops, tab, areaFilter, areas, areaCounts, hasAreas, t, allLabel, tabLabel, areaLabel])
 	const activeFilterCount = (tab !== 'all' ? 1 : 0) + (areaFilter !== undefined ? 1 : 0)
 	// The @ menu: Show and Area, built from the same models as the Display menu and the chips, so a
 	// pill and a chip are one filter.
@@ -321,7 +336,7 @@ function LoopsRoute() {
 		return [...byTag.entries()]
 			.sort(([a], [b]) => {
 				if (!a || !b) return a ? -1 : b ? 1 : 0
-				return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
+				return a.localeCompare(b, uiLocale(), { sensitivity: 'base', numeric: true })
 			})
 			.map(([label, items]) => ({ label, items }))
 	}, [visibleLoops, rank])
@@ -330,32 +345,40 @@ function LoopsRoute() {
 	return (
 		<div>
 			<PageHeader
-				title="Flows"
+				title={t('flow.index.title')}
 				actions={
 					<>
 						<PageSearchInput
 							value={query}
 							onChange={setQuery}
-							label="Search flows"
+							label={t('flow.index.search')}
 							sections={searchSections}
 						/>
 						<DisplayPanel
 							viewChoices={[
-								{ id: 'cards', label: 'Cards', icon: <LayoutList size={15} aria-hidden="true" /> },
-								{ id: 'list', label: 'List', icon: <Rows3 size={15} aria-hidden="true" /> },
+								{
+									id: 'cards',
+									label: t('flow.index.viewCards'),
+									icon: <LayoutList size={15} aria-hidden="true" />,
+								},
+								{
+									id: 'list',
+									label: t('flow.index.viewList'),
+									icon: <Rows3 size={15} aria-hidden="true" />,
+								},
 							]}
 							viewChoice={view}
 							onViewChoiceChange={(id) => chooseView(id === 'list' ? 'list' : 'cards')}
 							filterSections={filterSections}
 							activeFilterCount={activeFilterCount}
-							filtersLabel="Filters"
-							resetFiltersLabel="Reset filters"
-							resetLabel="Reset display"
+							filtersLabel={t('flow.index.filters')}
+							resetFiltersLabel={t('flow.index.resetFilters')}
+							resetLabel={t('flow.index.resetDisplay')}
 							onResetFilters={() => {
 								setTab('all')
 								setAreaFilter(undefined)
 							}}
-							columns={LOOP_ORDER_COLUMNS}
+							columns={orderColumns}
 							sort={sort}
 							order={order}
 							onSortChange={(value) => writeSettings({ sort: value })}
@@ -369,16 +392,20 @@ function LoopsRoute() {
 						/>
 						{canWrite ? (
 							<Button size="sm" variant="outline" className={NEW_FLOW_BUTTON_CLASS} asChild>
-								<Link to="/$workspaceId/loops/new" params={{ workspaceId }} title="New flow">
+								<Link
+									to="/$workspaceId/loops/new"
+									params={{ workspaceId }}
+									title={t('flow.index.newFlow')}
+								>
 									<Plus size={14} aria-hidden />
-									<span className="max-md:sr-only">New flow</span>
+									<span className="max-md:sr-only">{t('flow.index.newFlow')}</span>
 								</Link>
 							</Button>
 						) : (
 							<ViewerTooltip>
 								<Button size="sm" variant="outline" className={NEW_FLOW_BUTTON_CLASS} disabled>
 									<Plus size={14} aria-hidden />
-									<span className="max-md:sr-only">New flow</span>
+									<span className="max-md:sr-only">{t('flow.index.newFlow')}</span>
 								</Button>
 							</ViewerTooltip>
 						)}
@@ -399,7 +426,7 @@ function LoopsRoute() {
 				<div className="mb-6 flex min-h-8 flex-nowrap items-center gap-2 overflow-x-auto md:flex-wrap md:overflow-visible">
 					<FilterTabs
 						variant="chip-outline"
-						aria-label="Filter flows by tag"
+						aria-label={t('flow.index.filterByTag')}
 						className="shrink-0 md:shrink md:flex-wrap md:overflow-visible"
 						tabs={areaTabs}
 						value={areaFilter}
@@ -409,7 +436,7 @@ function LoopsRoute() {
 			)}
 			{hasLoops && !loopsLoading && (
 				<ListCountLine
-					noun={{ singular: 'flow', plural: 'flows' }}
+					noun={{ singular: t('flow.index.nounSingular'), plural: t('flow.index.nounPlural') }}
 					shown={visibleLoops.length}
 					total={sortedLoops.length}
 					narrowed={narrowed}
@@ -422,8 +449,8 @@ function LoopsRoute() {
 				// A failed fetch must not fall through to "No loops running here
 				// yet" — that would claim the workspace is empty when it isn't.
 				<QueryStateError
-					title="Couldn't load flows"
-					error={loopsError ?? new Error('Something went wrong.')}
+					title={t('flow.index.loadError')}
+					error={loopsError ?? new Error(t('flow.index.wentWrong'))}
 					onRetry={() => refetchLoops()}
 				/>
 			) : (
@@ -431,7 +458,10 @@ function LoopsRoute() {
 					<section className="flex flex-col">
 						{hasLoops && visibleLoops.length === 0 ? (
 							<ListEmptyState
-								noun={{ singular: 'flow', plural: 'flows' }}
+								noun={{
+									singular: t('flow.index.nounSingular'),
+									plural: t('flow.index.nounPlural'),
+								}}
 								words={query}
 								hasPills={activeFilterCount > 0}
 								onClearFilters={() => {
@@ -446,7 +476,7 @@ function LoopsRoute() {
 									<div key={group.label || 'untagged'} className="flex flex-col">
 										{hasTaggedLoops && (
 											<h2 className="px-1 pt-3.5 pb-3 text-[15px] font-semibold text-foreground">
-												{group.label || 'No team'}
+												{group.label || noTeamLabel}
 											</h2>
 										)}
 										{view === 'cards' ? (
@@ -496,26 +526,26 @@ function LoopsRoute() {
 						) : (
 							<EmptyState
 								icon={<RefreshCw size={22} aria-hidden="true" />}
-								title="No flows yet"
-								description="Ask the Chief of Staff to set one up."
+								title={t('flow.index.emptyTitle')}
+								description={t('flow.index.emptyDescription')}
 								action={
 									<div className="flex items-center gap-2">
 										{canWrite ? (
 											<Button size="sm" asChild>
 												<Link to="/$workspaceId/loops/new" params={{ workspaceId }}>
-													Start a flow
+													{t('flow.index.startFlow')}
 												</Link>
 											</Button>
 										) : (
 											<ViewerTooltip>
 												<Button size="sm" disabled>
-													Start a flow
+													{t('flow.index.startFlow')}
 												</Button>
 											</ViewerTooltip>
 										)}
 										<Button size="sm" variant="outline" asChild>
 											<Link to="/$workspaceId/marketplace" params={{ workspaceId }}>
-												Browse the Marketplace
+												{t('flow.index.browseMarketplace')}
 											</Link>
 										</Button>
 									</div>
@@ -533,19 +563,17 @@ function LoopsRoute() {
 											aria-hidden="true"
 											className="size-3.5 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
 										/>
-										Not tied to a flow
+										{t('flow.index.notTied')}
 									</CollapsibleTrigger>
 								</h2>
-								<p className="text-[11px] text-muted-foreground">
-									workspace-wide automations that run on their own
-								</p>
+								<p className="text-[11px] text-muted-foreground">{t('flow.index.notTiedHint')}</p>
 								<span aria-hidden="true" className="h-px flex-1 bg-border" />
 							</header>
 							<CollapsibleContent>
 								{standaloneTriggers.length === 0 ? (
 									<EmptyState
-										title="No workspace-wide automations yet"
-										description="Automations that run on their own — outside any flow — show up here."
+										title={t('flow.index.noAutomationsTitle')}
+										description={t('flow.index.noAutomationsDescription')}
 									/>
 								) : (
 									<div className="flex flex-col pt-3">
@@ -558,7 +586,7 @@ function LoopsRoute() {
 													workspaceId={workspaceId}
 													agentId={agent?.id}
 													agentType={agent?.type}
-													agentName={agent?.name ?? 'Unknown'}
+													agentName={agent?.name ?? t('flow.index.unknownAgent')}
 													isToggling={updateTrigger.isPending}
 													onToggleEnabled={(next) => {
 														if (!canWrite) return
