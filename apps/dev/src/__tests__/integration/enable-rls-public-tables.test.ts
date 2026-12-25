@@ -21,6 +21,8 @@ const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', '..', '..', 'packages',
 const MIGRATION_FILE = '0111_enable_rls_public_tables.sql'
 const DOWN_FILE = join('down', '0111_enable_rls_public_tables_down.sql')
 const ROLES = ['anon', 'authenticated'] as const
+// Policies added by 0206 (the runtime login) are not 0111's, and the 0111 down file leaves them.
+const RUNTIME_POLICY_NAMES = ['workspace_isolation', 'system_access', 'runtime_interim_all']
 
 async function runSqlFile(relativePath: string) {
 	const content = readFileSync(join(MIGRATIONS_DIR, relativePath), 'utf-8')
@@ -209,7 +211,8 @@ describe('migration 0111_enable_rls_public_tables (integration)', () => {
 	it('creates only the two keychain-role policies, nothing for any other role', async () => {
 		await runSqlFile(MIGRATION_FILE)
 		const policies = await sql<{ tablename: string; cmd: string; roles: string[] }[]>`
-			SELECT tablename, cmd, roles::text[] AS roles FROM pg_policies WHERE schemaname = 'public'
+			SELECT tablename, cmd, roles::text[] AS roles FROM pg_policies
+			WHERE schemaname = 'public' AND policyname <> ALL(${RUNTIME_POLICY_NAMES})
 		`
 		expect(policies.map((p) => p.cmd).sort()).toEqual(['INSERT', 'SELECT'])
 		for (const p of policies) {
@@ -223,7 +226,8 @@ describe('migration 0111_enable_rls_public_tables (integration)', () => {
 		await runSqlFile(DOWN_FILE)
 		expect((await rlsCounts()).enabled).toBe(0)
 		const [policies] = await sql<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'public'
+			SELECT count(*)::int AS n FROM pg_policies
+			WHERE schemaname = 'public' AND policyname <> ALL(${RUNTIME_POLICY_NAMES})
 		`
 		expect(policies.n).toBe(0)
 		for (const role of ROLES) {
