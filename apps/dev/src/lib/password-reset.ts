@@ -22,10 +22,17 @@ export async function createPasswordResetToken(
 	await db.transaction(async (tx) => {
 		await tx
 			.delete(passwordResetTokens)
-			.where(and(eq(passwordResetTokens.actorId, actorId), isNull(passwordResetTokens.usedAt)))
+			.where(
+				and(
+					eq(passwordResetTokens.actorId, actorId),
+					eq(passwordResetTokens.purpose, 'reset'),
+					isNull(passwordResetTokens.usedAt),
+				),
+			)
 		await tx.insert(passwordResetTokens).values({
 			actorId,
 			tokenHash: hash,
+			purpose: 'reset',
 			expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
 		})
 	})
@@ -48,6 +55,8 @@ export async function consumePasswordResetToken(
 		.where(
 			and(
 				eq(passwordResetTokens.tokenHash, sha256Hex(rawToken)),
+				// A sign-in link token can never reset a password.
+				eq(passwordResetTokens.purpose, 'reset'),
 				isNull(passwordResetTokens.usedAt),
 				gt(passwordResetTokens.expiresAt, now),
 			),

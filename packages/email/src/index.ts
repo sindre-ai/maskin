@@ -200,3 +200,41 @@ export async function sendPasswordResetEmail(
 	].join('\n')
 	return sendEmail({ to: params.to, subject: 'Reset your Maskin password', text, html })
 }
+
+export interface SendSignInLinkEmailParams {
+	to: string
+	signInUrl: string
+}
+
+/**
+ * The "Email me a link" mail. The link carries the one-time token, so like the reset mail this
+ * never logs the message when no key is set. Returns false when nothing was sent (no key).
+ */
+export async function sendSignInLinkEmail(params: SendSignInLinkEmailParams): Promise<boolean> {
+	const safeUrl = escapeHtml(params.signInUrl)
+	const text = [
+		'Hi,',
+		'',
+		'Use this link to sign in to Maskin:',
+		params.signInUrl,
+		'',
+		"This link works once and expires in 15 minutes. If you didn't ask for it, you can",
+		'ignore this email and nothing happens.',
+		'',
+		'The Maskin team',
+	].join('\n')
+	const html = [
+		'<!doctype html>',
+		'<html>',
+		'<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; color: #111; max-width: 560px; margin: 0 auto; padding: 24px;">',
+		'<p>Hi,</p>',
+		'<p>Use this link to sign in to Maskin.</p>',
+		`<p><a href="${safeUrl}" style="display: inline-block; background: #111; color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none;">Sign in</a></p>`,
+		`<p style="color: #666; font-size: 13px;">Or paste this URL into your browser:<br><a href="${safeUrl}">${safeUrl}</a></p>`,
+		'<p style="color: #666; font-size: 13px;">This link works once and expires in 15 minutes. If you didn\'t ask for it, you can ignore this email and nothing happens.</p>',
+		'<p style="color: #666; font-size: 13px;">The Maskin team</p>',
+		'</body>',
+		'</html>',
+	].join('\n')
+	return sendEmail({ to: params.to, subject: 'Your Maskin sign-in link', text, html })
+}

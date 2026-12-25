@@ -87,6 +87,18 @@ export const resetPasswordSchema = z.object({
 	password: z.string().min(8),
 })
 
+export const signInLinkRequestSchema = z.object({
+	email: z.string().trim().email(),
+})
+
+export const signInLinkVerifySchema = z.object({
+	token: z.string().min(1).max(200),
+	// Only for an address that has no account yet: the short step before the account is made.
+	name: z.string().trim().min(1).max(200).optional(),
+	// Same meaning as on createActorSchema.
+	card_step: z.boolean().optional(),
+})
+
 export const updateActorSchema = z.object({
 	name: z.string().min(1).optional(),
 	email: z.string().email().optional(),
