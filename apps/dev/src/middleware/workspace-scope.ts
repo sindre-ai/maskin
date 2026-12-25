@@ -1,10 +1,14 @@
 import type { Database } from '@maskin/db'
-import { withWorkspaceScope } from '@maskin/db'
+import { perCallWorkspaceDb, withWorkspaceScope } from '@maskin/db'
+import { sql } from 'drizzle-orm'
 import type { Context, MiddlewareHandler } from 'hono'
+import { isWorkspaceMember } from '../lib/workspace-auth'
+import { PER_CALL_ROUTES, matchResourceRoute, pathStartsWith } from './workspace-scope-routes'
 
 /**
  * Paths whose response outlives the handler (a stream, a socket) or that answer to something
- * other than a workspace member. They keep the system connection; each is listed with the reason
+ * other than a workspace member. They keep the system connection, except streams (isStreamPath),
+ * which are scoped per database call when the workspace is known; each is listed with the reason
  * in docs/runbooks/tenant-isolation.md. A transaction cannot stay open for a stream: it would
  * commit before the first byte is read, or hold one of the pool's connections for as long as the
  * client stays connected.
@@ -21,16 +25,61 @@ export function isSystemPath(path: string) {
 	)
 }
 
+/**
+ * A response that outlives the handler. A transaction cannot stay open for it, so when the workspace
+ * is known it is scoped per database call (perCallWorkspaceDb); with none it stays on the system
+ * connection.
+ */
+export function isStreamPath(path: string) {
+	return path === '/api/events' || path.endsWith('/stream')
+}
+
+/** Routes that wait on something between queries: scoped per database call, not per request. */
+export function isPerCallPath(path: string) {
+	return isStreamPath(path) || PER_CALL_ROUTES.some((r) => pathStartsWith(path, r.prefix))
+}
+
 /** Thrown inside the request transaction to roll it back; never leaves this file. */
 class RollbackRequest extends Error {}
 
 /**
+ * The workspace a request with no X-Workspace-Id belongs to, or undefined when there is none to
+ * find: the route is not in RESOURCE_ROUTES, the resource does not exist, or nobody is signed in.
+ * `null` means the resource exists in a workspace the caller is not a member of: that request
+ * runs scoped to no workspace, so the database shows it nothing. The one lookup runs on the
+ * system connection, because no workspace is known yet.
+ */
+async function workspaceOfResource(
+	c: Context,
+	systemDb: Database,
+): Promise<string | null | undefined> {
+	const actorId = c.get('actorId') as string | undefined
+	if (!actorId) return undefined
+	const match = matchResourceRoute(c.req.path)
+	if (!match) return undefined
+	let workspaceId: string | undefined
+	if (match.rule.table === 'workspaces') {
+		workspaceId = match.id
+	} else {
+		// The table name comes from RESOURCE_ROUTES, never from the request.
+		const rows = await systemDb.execute<{ workspace_id: string }>(
+			sql`select workspace_id from ${sql.identifier(match.rule.table)} where id = ${match.id} limit 1`,
+		)
+		workspaceId = rows[0]?.workspace_id
+	}
+	if (!workspaceId) return undefined
+	return (await isWorkspaceMember(systemDb, actorId, workspaceId)) ? workspaceId : null
+}
+
+/**
  * Runs each workspace request in one transaction on the runtime login, with the workspace set for
  * that transaction only, and hands the transaction to the route as `db`. Needs to run after
- * auth: it scopes only when auth has proven the caller is a member of the workspace in
- * X-Workspace-Id (that is what sets `workspaceRole`), so a header auth did not check is never
- * trusted. A request with no workspace header (a route that derives the workspace from the
- * resource, a public route) keeps the system connection; these are the named gap in
+ * auth. The workspace comes from one of two places:
+ *  - X-Workspace-Id, once auth has proven the caller is a member (that is what sets
+ *    `workspaceRole`), so a header auth did not check is never trusted;
+ *  - with no header, the resource named in the path (RESOURCE_ROUTES): its workspace is looked up
+ *    on the system connection and the caller's membership is checked before the transaction opens.
+ * Everything else keeps the system connection, and is named with its reason in OWNER_ROUTES and
  * docs/runbooks/tenant-isolation.md.
  *
  * Off unless a runtime connection was configured (RUNTIME_DATABASE_URL): without one this is not
@@ -45,10 +94,26 @@ export function workspaceScope(
 ): MiddlewareHandler {
 	const systemPath = options.isSystemPath ?? isSystemPath
 	return async (c: Context, next) => {
-		if (systemPath(c.req.path)) return next()
-		const workspaceId = c.req.header('X-Workspace-Id')
-		if (!workspaceId || !c.get('workspaceRole')) return next()
+		const path = c.req.path
+		if (systemPath(path) && !isStreamPath(path)) return next()
 		const systemDb = c.get('db')
+		let workspaceId: string | null
+		if (c.req.header('X-Workspace-Id')) {
+			if (!c.get('workspaceRole')) return next()
+			workspaceId = c.req.header('X-Workspace-Id') as string
+		} else {
+			const resolved = await workspaceOfResource(c, systemDb)
+			if (resolved === undefined) return next()
+			workspaceId = resolved
+		}
+		if (isPerCallPath(path)) {
+			c.set('db', perCallWorkspaceDb(runtimeDb, workspaceId))
+			try {
+				return await next()
+			} finally {
+				c.set('db', systemDb)
+			}
+		}
 		try {
 			await withWorkspaceScope(runtimeDb, workspaceId, async (tx) => {
 				c.set('db', tx as unknown as Database)
