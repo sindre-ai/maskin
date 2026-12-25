@@ -1774,6 +1774,100 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing.linkedin_addon_subscription_id).toBeUndefined()
 	})
 
+	// ── LinkedIn add-on item id on plan events ───────────────────────────
+	// The item id the quantity sync updates or deletes. The 4 Dec 2026 Mesh Firm
+	// subscription was created with a plan price, so only this branch ran, and the
+	// id of the old, canceled subscription's item stayed stored. The events below
+	// are hand-built from the ids in the task (no Stripe access), not real bodies.
+	describe('LinkedIn add-on item id on plan events', () => {
+		const STALE_ITEM = 'si_VYTJ21066nXWvw'
+		const LIVE_ITEM = 'si_VkRgHt2OeID7V1'
+		const LIVE_SUB = 'sub_1Uiwn9K6EV92oY0mHGDwET9c'
+
+		async function deliverPlanEvent(
+			billing: Record<string, unknown>,
+			items: Array<{ id: string; quantity?: number; price: { id: string } }>,
+		) {
+			const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
+			const workspaceId = randomUUID()
+			mockResults.insertQueue = [[{ id: 'claim-addon-item' }]]
+			mockResults.select = STRIPE_SYSTEM_ACTOR
+			mockResults.selectQueue = [
+				[
+					{
+						id: workspaceId,
+						settings: { billing: { plan: 'standard', status: 'active', ...billing } },
+					},
+				],
+			]
+			vi.mocked(verifyStripeWebhook).mockReturnValue({
+				id: `evt_${randomUUID()}`,
+				type: 'customer.subscription.created',
+				data: {
+					object: {
+						id: LIVE_SUB,
+						customer: 'cus_mesh',
+						status: 'active',
+						current_period_start: 1_796_391_891,
+						current_period_end: 1_798_714_341,
+						metadata: { workspace_id: workspaceId },
+						items: { data: items },
+					},
+				},
+			} as unknown as Stripe.Event)
+			const res = await postWebhook(app, {})
+			expect(res.status).toBe(200)
+			return findWorkspaceUpdate(calls.updates).settings.billing
+		}
+
+		const planItem = { id: 'si_plan', quantity: 2, price: { id: 'price_standard_seat' } }
+		const addonItem = { id: LIVE_ITEM, quantity: 1, price: { id: 'price_linkedin' } }
+
+		it('4 Dec created event: replaces the stale stored item id with the live subscription add-on item', async () => {
+			const billing = await deliverPlanEvent(
+				{
+					stripe_subscription_id: 'sub_1UASp7K6EV92oY0mDuWUReyz',
+					linkedin_addon_item_id: STALE_ITEM,
+				},
+				[planItem, addonItem],
+			)
+			expect(billing.stripe_subscription_id).toBe(LIVE_SUB)
+			expect(billing.linkedin_addon_item_id).toBe(LIVE_ITEM)
+		})
+
+		it('a plan subscription event refreshes the item id on an update too', async () => {
+			const billing = await deliverPlanEvent(
+				{ stripe_subscription_id: LIVE_SUB, linkedin_addon_item_id: STALE_ITEM },
+				[planItem, addonItem],
+			)
+			expect(billing.linkedin_addon_item_id).toBe(LIVE_ITEM)
+		})
+
+		it('a workspace without the add-on keeps the item id null', async () => {
+			const billing = await deliverPlanEvent({}, [planItem])
+			expect(billing.linkedin_addon_item_id ?? null).toBeNull()
+		})
+
+		it('clears a stored item id when the plan subscription carries no add-on item', async () => {
+			const billing = await deliverPlanEvent({ linkedin_addon_item_id: STALE_ITEM }, [planItem])
+			expect(billing.linkedin_addon_item_id).toBeNull()
+		})
+
+		it('keeps the item id of an add-on that lives on its own subscription', async () => {
+			const billing = await deliverPlanEvent(
+				{ linkedin_addon_subscription_id: 'sub_addon', linkedin_addon_item_id: 'si_addon' },
+				[planItem],
+			)
+			expect(billing.linkedin_addon_item_id).toBe('si_addon')
+			expect(billing.linkedin_addon_subscription_id).toBe('sub_addon')
+		})
+
+		it('leaves the period logic alone: the plan period is still written', async () => {
+			const billing = await deliverPlanEvent({}, [planItem, addonItem])
+			expect(billing).toMatchObject({ period_start: 1_796_391_891, period_end: 1_798_714_341 })
+		})
+	})
+
 	it('logs a loud error and leaves the plan and cap unchanged for an unknown price', async () => {
 		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
 		const workspaceId = randomUUID()
