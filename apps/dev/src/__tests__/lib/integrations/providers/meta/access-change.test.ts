@@ -82,6 +82,15 @@ describe('checkAccessChangeApproval', () => {
 		expect(res.ok).toBe(true)
 	})
 
+	it('treats several tasks as one role whatever their order', async () => {
+		const filed = { ...FILED, role: 'MODERATE, CREATE_CONTENT' }
+		expect((await run(draft(filed), { ...CHANGE, role: 'CREATE_CONTENT,MODERATE' })).ok).toBe(true)
+		expect(await run(draft(filed), { ...CHANGE, role: 'MODERATE' })).toMatchObject({
+			ok: false,
+			reason: 'CHANGE_MISMATCH',
+		})
+	})
+
 	it('refuses a missing object, another kind of object, an incomplete draft and a used approval', async () => {
 		expect(await run(null)).toMatchObject({ ok: false, reason: 'NO_OBJECT' })
 		expect(await run(draft({ kind: 'email' }))).toMatchObject({ ok: false, reason: 'WRONG_KIND' })
