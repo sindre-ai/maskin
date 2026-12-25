@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { trackNotificationSent } from '../../lib/analytics/notification-events'
+import { trackNotificationSent, trackPushSent } from '../../lib/analytics/notification-events'
+import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { NotificationPushFanout } from '../../services/notification-push'
 import { PushLedger, type RecentPush } from '../../services/push-policy'
 import type { PushChannel } from '../../services/push-types'
@@ -8,6 +9,7 @@ import { createTestContext } from '../setup'
 
 vi.mock('../../lib/analytics/notification-events', () => ({
 	trackNotificationSent: vi.fn(),
+	trackPushSent: vi.fn(),
 }))
 
 const event = {
@@ -89,6 +91,90 @@ describe('NotificationPushFanout', () => {
 			notificationType: 'message',
 			category: 'conversation',
 			rollup: false,
+		})
+	})
+
+	it('sends push_sent once for a push that goes out, and not again for a repeated event', async () => {
+		vi.mocked(trackPushSent).mockClear()
+		const { fanout } = setup([notif()])
+		await fanout.handleEvent(event)
+		await fanout.handleEvent(event)
+		expect(trackPushSent).toHaveBeenCalledTimes(1)
+		expect(trackPushSent).toHaveBeenCalledWith({
+			workspaceId: 'ws',
+			actorId: 'human',
+			notificationId: 'n-1',
+			notificationType: 'message',
+			category: 'conversation',
+			rollup: false,
+			capHit: false,
+		})
+	})
+
+	it('sends no push_sent for a notification the policy keeps in the app', async () => {
+		vi.mocked(trackPushSent).mockClear()
+		const { fanout } = setup([notif({ targetActorId: 'agent' })])
+		await fanout.handleEvent(event)
+		expect(trackPushSent).not.toHaveBeenCalled()
+	})
+
+	describe('the daily cap', () => {
+		const flowNote = (id: string) =>
+			notif({ id, type: 'flow_activity', metadata: { push_category: 'flow_activity' } })
+		const flowPrefs = {
+			timezone: null,
+			quietHoursStart: null,
+			quietHoursEnd: null,
+			categories: { flow_activity: true },
+			mutedWorkspaceIds: [],
+		}
+		const earlier = Array.from({ length: 5 }, (_, i) => ({
+			notificationId: `old-${i}`,
+			actorId: 'human',
+			workspaceId: 'ws',
+			category: 'flow_activity' as const,
+			collapseKey: null,
+			at: Date.now() - (i + 1) * 60_000,
+			sent: true,
+			forYou: false,
+			critical: false,
+			rollup: false,
+		}))
+
+		afterEach(() => {
+			Reflect.deleteProperty(process.env, 'FF_TESTER_ACTOR_IDS')
+			Reflect.deleteProperty(process.env, 'FF_TESTER_FEATURES')
+			_resetFeatureFlagConfig()
+		})
+
+		it('sends push_sent with cap_hit true once for a push the cap held back, and sends nothing', async () => {
+			process.env.FF_TESTER_ACTOR_IDS = 'human'
+			process.env.FF_TESTER_FEATURES = 'push-day-cap'
+			_resetFeatureFlagConfig()
+			vi.mocked(trackPushSent).mockClear()
+			const { db, mockResults } = createTestContext()
+			mockResults.selectQueue = [
+				[flowNote('n-1')],
+				[flowPrefs],
+				[flowNote('n-1')], // the same event again
+				[flowPrefs],
+			]
+			const ledger = new PushLedger()
+			for (const e of earlier) ledger.record({ ...e })
+			const sender = { isEnabled: () => true, sendToActor: vi.fn() }
+			const fanout = new NotificationPushFanout(
+				db,
+				new EventEmitter() as never,
+				[sender as unknown as PushChannel],
+				ledger,
+			)
+			await fanout.handleEvent(event)
+			await fanout.handleEvent(event)
+			expect(sender.sendToActor).not.toHaveBeenCalled()
+			expect(trackPushSent).toHaveBeenCalledTimes(1)
+			expect(trackPushSent).toHaveBeenCalledWith(
+				expect.objectContaining({ notificationId: 'n-1', capHit: true }),
+			)
 		})
 	})
 

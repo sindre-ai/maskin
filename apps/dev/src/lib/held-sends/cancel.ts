@@ -2,7 +2,10 @@ import type { Database, Transaction } from '@maskin/db'
 import { checkEvalCases, checkResults, heldSends, mandates, objects } from '@maskin/db/schema'
 import type { HeldSendCancelReason } from '@maskin/shared'
 import { and, desc, eq, sql } from 'drizzle-orm'
-import { trackAutoActionCancelled } from '../analytics/auto-action-events'
+import {
+	trackAutoActionCancelled,
+	trackAutonomousActionUndone,
+} from '../analytics/auto-action-events'
 import { recordEvent } from '../events/record-event'
 import { lowerMandateRowTraced } from '../mandates/rows'
 import { isWorkspaceHumanAdminOrOwner, isWorkspaceHumanNonViewer } from '../workspace-auth'
@@ -236,6 +239,15 @@ export async function cancelHeldSend(
 			actionId: outcome.held.id,
 			reason,
 		})
+		void trackAutonomousActionUndone({
+			workspaceId: outcome.held.workspaceId,
+			actorId: outcome.held.agentId,
+			actionKind: outcome.held.kind,
+			ruleId: outcome.held.mandateId ?? 'none',
+			tier: outcome.held.tier,
+			actionId: outcome.held.id,
+			via: 'cancel',
+		})
 	}
 	return outcome
 }
@@ -299,7 +311,7 @@ export async function putBackRow(
 	if (!(await isWorkspaceHumanAdminOrOwner(db, params.actorId, params.workspaceId))) {
 		return { ok: false, reason: 'not_allowed' }
 	}
-	return db.transaction(async (tx) => {
+	const outcome = await db.transaction(async (tx) => {
 		// Serialised per action, so two taps cannot both restore.
 		await tx.execute(
 			sql`select pg_advisory_xact_lock(hashtext(${`put-back:${params.heldSendId}`}))`,
@@ -347,6 +359,20 @@ export async function putBackRow(
 				to: held.droppedFromTier,
 			},
 		})
-		return { ok: true as const, tier: held.droppedFromTier }
+		return { ok: true as const, tier: held.droppedFromTier, held }
 	})
+	// After the commit, once per action: the advisory lock and put_back_at above refuse a second tap.
+	if (outcome.ok) {
+		void trackAutonomousActionUndone({
+			workspaceId: outcome.held.workspaceId,
+			actorId: outcome.held.agentId,
+			actionKind: outcome.held.kind,
+			ruleId: outcome.held.mandateId ?? 'none',
+			tier: outcome.held.tier,
+			actionId: outcome.held.id,
+			via: 'put_back',
+		})
+		return { ok: true, tier: outcome.tier }
+	}
+	return outcome
 }

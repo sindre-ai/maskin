@@ -83,3 +83,44 @@ export async function trackNotificationSent(p: NotificationSentProps): Promise<v
 		})
 	}
 }
+
+interface PushSentProps {
+	workspaceId: string
+	/** The person the push is for. */
+	actorId: string
+	notificationId: string
+	notificationType: string
+	category: string
+	/** True when the push is the "N things need you" rollup, not the notification's own text. */
+	rollup: boolean
+	/** The daily cap held this push back: it stayed in the app and no push left the server. */
+	capHit: boolean
+}
+
+/**
+ * Fires `push_sent` once per push that goes out to a person's devices, and once for a push the
+ * daily cap held back (`cap_hit: true`, nothing was sent). Count the pushes a person got as
+ * `cap_hit = false`. It is the bet's push count: `notification_sent` stays as it was, and a chart
+ * that splits it by `rollup` shows about one a day, which is why this event exists. Ids and
+ * categories only: never the title or the text. Best-effort, never throws.
+ */
+export async function trackPushSent(p: PushSentProps): Promise<void> {
+	try {
+		await capturePosthogEvent('push_sent', p.actorId, {
+			workspace_id: p.workspaceId,
+			actor_id: p.actorId,
+			// We sent the push, the person did not act: keep it out of human activity.
+			actor_type: 'system',
+			notification_id: p.notificationId,
+			type: p.notificationType,
+			category: p.category,
+			rollup: p.rollup,
+			cap_hit: p.capHit,
+		})
+	} catch (err) {
+		logger.warn('Failed to emit push_sent', {
+			notificationId: p.notificationId,
+			error: String(err),
+		})
+	}
+}
