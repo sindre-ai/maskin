@@ -186,6 +186,8 @@ export async function loadMoveInput(
 		if (!access || !caps) continue
 		const keychain = isKeychainMode(access.providerMode)
 		const targets: LiftInput['targets'] = []
+		// What the old Allow lifted, per group, with the same function the gate uses.
+		const lifted = new Map<string, GrantRung>()
 		for (const cap of caps) {
 			const tool = cap.groupKey === '' ? null : groupTool(access.provider, cap.groupKey)
 			const base = {
@@ -198,8 +200,24 @@ export async function loadMoveInput(
 			const before = effectiveLevel({ ...base, chatAllowed: false }, tool)
 			const after = effectiveLevel({ ...base, chatAllowed: true }, tool)
 			if (RANK[after] <= RANK[before]) continue
-			const rung: GrantRung = rungForLevelAndRow(after, null, cap).rung
-			for (const kind of cap.kinds) targets.push({ capability: kind, rung })
+			lifted.set(capKey(cap), rungForLevelAndRow(after, null, cap).rung)
+		}
+		for (const cap of caps) {
+			const rung = lifted.get(capKey(cap))
+			if (!rung) continue
+			for (const kind of cap.kinds) {
+				// A grant is per agent and kind, in every integration. If any group on this kind (in this
+				// integration or another) was not lifted, a lift stored here would raise it too.
+				const sharedWithUnlifted = [...capabilities.values()].some((list) =>
+					list.some(
+						(other) =>
+							capKey(other) !== capKey(cap) &&
+							other.kinds.includes(kind) &&
+							!(other.integrationId === chat.integrationId && lifted.has(capKey(other))),
+					),
+				)
+				targets.push({ capability: kind, rung, sharedWithUnlifted })
+			}
 		}
 		lifts.push({
 			sourceId: `agent_chat_grants:${chat.id}`,

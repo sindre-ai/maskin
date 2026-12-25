@@ -135,7 +135,7 @@ describe('the replay against the frozen answers of the old gate', () => {
 
 	it('answers a direct tool call on a group with no draft path the way the old gate did', () => {
 		// A tool call is never via a draft. The old gate refused a Check then do or Do and tell row there.
-		for (const c of fixture.cases.filter((x) => !x.viaDraft && x.level !== 'draft')) {
+		for (const c of fixture.cases.filter((x) => !x.viaDraft)) {
 			const rows = c.tier
 				? [
 						row({
@@ -180,10 +180,16 @@ describe('rungForLevelAndRow', () => {
 		expect(rungForLevelAndRow('read_write', 'do_and_tell', send).rung).toBe('do_and_tell')
 	})
 
-	it('writes Read and flags it where the old gate refused', () => {
-		expect(rungForLevelAndRow('draft', null, tools)).toEqual({
-			rung: 'read',
-			flags: ['draft_without_path_is_read'],
+	it('keeps Draft as Ask on a group with no draft path, a delete included', () => {
+		expect(rungForLevelAndRow('draft', null, tools)).toEqual({ rung: 'ask', flags: [] })
+		expect(rungForLevelAndRow('draft', 'do_and_tell', tools)).toEqual({ rung: 'ask', flags: [] })
+		expect(rungForLevelAndRow('draft', 'ask', tools)).toEqual({ rung: 'ask', flags: [] })
+	})
+
+	it('writes Off and flags it where the old gate refused', () => {
+		expect(rungForLevelAndRow('draft', 'check_then_do', tools)).toEqual({
+			rung: 'off',
+			flags: ['row_refused_direct_calls_is_off'],
 		})
 		// A direct call under Check then do or Do and tell lands on Off, never Ask (CTO, 24 Dec).
 		expect(rungForLevelAndRow('read_write', 'do_and_tell', tools)).toEqual({

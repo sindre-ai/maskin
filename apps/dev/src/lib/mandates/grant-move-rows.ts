@@ -57,14 +57,29 @@ export interface LiftInput {
 	/** null: no end (a saved key's chat Allow). A lift must end, so it is not carried. */
 	expiresAt: Date | null
 	/** Where the old Allow lifted: the capabilities of the integration it applied to, and to what. */
-	targets: Array<{ capability: string; rung: GrantRung }>
+	targets: Array<{
+		capability: string
+		rung: GrantRung
+		/**
+		 * true when another group of the same integration shares this kind and the old Allow did not
+		 * lift it. The grant is per kind, so a lift stored here would raise that group too.
+		 */
+		sharedWithUnlifted?: boolean
+	}>
 }
 
 export type SkippedLift = {
 	source: string
 	agentId: string
 	capability: string
-	because: 'no_end_date' | 'expired' | 'read_not_lifted' | 'no_own_grant' | 'no_effect'
+	because:
+		| 'no_end_date'
+		| 'expired'
+		| 'read_not_lifted'
+		| 'no_own_grant'
+		| 'no_effect'
+		| 'lowered_by_rule'
+		| 'kind_shared_with_unlifted_group'
 }
 
 export interface BuiltGrants {
@@ -78,6 +93,21 @@ export const FLAG_DUPLICATE_SCOPE = 'duplicate_scope_strictest'
 
 const rungIndex = (r: GrantRung): number => GRANT_RUNGS.indexOf(r)
 const strictest = (a: GrantRung, b: GrantRung): GrantRung => (rungIndex(a) <= rungIndex(b) ? a : b)
+
+/** The lower of two caps, where no cap (null) is the highest. */
+const lowerCap = (a: number | null, b: number | null): number | null =>
+	a === null ? b : b === null ? a : Math.min(a, b)
+
+/** [kept, other]: the stricter rung; on a tie the lower id, and a grant with an id before one without. */
+function stricterOf(a: PlannedGrant, b: PlannedGrant): [PlannedGrant, PlannedGrant] {
+	if (rungIndex(a.rung) !== rungIndex(b.rung)) {
+		return rungIndex(a.rung) < rungIndex(b.rung) ? [a, b] : [b, a]
+	}
+	if (a.id === undefined || b.id === undefined) {
+		return a.id === undefined && b.id !== undefined ? [b, a] : [a, b]
+	}
+	return a.id <= b.id ? [a, b] : [b, a]
+}
 
 const EXCEPTION_RUNGS: readonly GrantRung[] = ['ask', 'check_then_do', 'do_and_tell']
 
@@ -196,8 +226,12 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 				exceptions.set(key, candidate)
 				continue
 			}
-			// Two rows that land on one scope: keep the stricter, and say so.
-			const keep = rungIndex(candidate.rung) < rungIndex(prior.rung) ? candidate : prior
+			// Two rows that land on one scope: keep the stricter rung, and on a tie the lower id so the
+			// answer never depends on load order. A cap is never dropped: the lower of the two caps
+			// stands, so the merged grant asks wherever either row would have.
+			const [keep, other] = stricterOf(prior, candidate)
+			keep.maxAmount = lowerCap(keep.maxAmount, other.maxAmount)
+			keep.maxPerDay = lowerCap(keep.maxPerDay, other.maxPerDay)
 			keep.flags = [...new Set([...prior.flags, ...candidate.flags, FLAG_DUPLICATE_SCOPE])]
 			keep.origin = [...new Set([...prior.origin, ...candidate.origin])]
 			exceptions.set(key, keep)
@@ -219,6 +253,17 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 			const base = own.get(ownKey(lift.agentId, target.capability))
 			if (!base) {
 				skip('no_own_grant')
+				continue
+			}
+			// An own grant a rule lowered to Off stays Off in a chat: the old gate kept the row under the
+			// Allow, and a lift sits above the own grant, so it would open what the row held shut.
+			if (base.flags.includes(FLAG_ROW_SEED_OFF)) {
+				skip('lowered_by_rule')
+				continue
+			}
+			// One grant per kind: a lift worked out for one group would raise the others on that kind.
+			if (target.sharedWithUnlifted) {
+				skip('kind_shared_with_unlifted_group')
 				continue
 			}
 			if (lift.expiresAt === null) {

@@ -1,12 +1,16 @@
+import { randomUUID } from 'node:crypto'
 import { loadCapabilityGrants } from '@mandat/api'
 import {
+	events,
 	agentGrants,
 	capabilityGrants,
 	integrations,
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
+import { GATE_DECISION_ACTION } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
+import { decideAction } from '../../lib/mandates/decide'
 import {
 	GATE_READS_GRANTS,
 	MoveRefused,
@@ -22,7 +26,34 @@ import {
 } from '../../lib/mandates/named-row'
 import { loadMandateRows, setMandateRow } from '../../lib/mandates/rows'
 import { insertActor, insertWorkspace } from '../factories'
+import { describeAction } from '../lib/mandates/helpers'
 import { db, getTestActorId } from './global-setup'
+
+/** One stored gate decision at Full, in the shape the replay reads, with the old gate's own answer. */
+async function seedDecision(
+	workspaceId: string,
+	agentId: string,
+	rows: Parameters<typeof decideAction>[1],
+	call: { amount?: number | null } = {},
+) {
+	const description = describeAction({ agentId, amount: call.amount ?? null })
+	const decision = decideAction(description, rows, 'full')
+	await db.insert(events).values({
+		workspaceId,
+		actorId: agentId,
+		action: GATE_DECISION_ACTION,
+		entityType: 'object',
+		entityId: randomUUID(),
+		data: {
+			description,
+			inputs: decision.inputs,
+			outcome: decision.outcome,
+			cause: decision.cause,
+			policy: { rowId: decision.inputs.rowId, rule: decision.cause.source, tier: null },
+			wording: { text: 'Test.' },
+		} as never,
+	})
+}
 
 async function setup() {
 	const human = getTestActorId()
@@ -76,7 +107,14 @@ describe('the move into grants', () => {
 		expect(
 			planned.built.grants.some((g) => g.capability === 'email' && g.agentId === agent.id),
 		).toBe(true)
+		// Real decisions, so the replay has something to compare: a test with none would pass empty.
+		const rows = await loadMandateRows(db, ws.id)
+		await seedDecision(ws.id, agent.id, rows)
+		await seedDecision(ws.id, agent.id, rows, { amount: 500 })
 		const report = await buildMoveReport(db, { workspaceId: ws.id })
+		expect(report.replay.total).toBe(2)
+		expect(report.replay.replayed).toBe(2)
+		expect(report.replay.same + report.replay.tighter.length).toBe(2)
 		expect(report.ok).toBe(true)
 		expect(report.replay.looser).toEqual([])
 		expect(await loadCapabilityGrants(db, ws.id)).toEqual([])

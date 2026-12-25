@@ -256,7 +256,6 @@ export function shadowCounts(p: {
 }
 
 const FLAG_WORDS: Record<string, string> = {
-	draft_without_path_is_read: 'Draft on a group with no draft path acted as Read; now Read.',
 	row_refused_direct_calls_is_off:
 		'A Check then do or Do and tell row refused direct calls; now Off, never Ask.',
 	ungrouped_draft_needs_tagging: 'Draft on writes in no group; tagging must keep that.',
@@ -340,9 +339,11 @@ export function renderMoveReport(r: MoveReport): string {
 		`# Move to grants, workspace ${r.workspaceId}`,
 		'',
 		`Replay of the last ${r.replay.days} days: ${r.replay.total} decisions, ${r.replay.replayed} replayed, ${r.replay.same} the same, ${r.replay.tighter.length} stricter, ${r.replay.looser.length} looser, ${r.replay.levelChangedSince} at a level that has changed since.`,
-		r.ok
-			? 'Result: nothing came out looser.'
-			: 'Result: FAILED, some answers came out looser. Do not move.',
+		!r.ok
+			? 'Result: FAILED, some answers came out looser. Do not move.'
+			: r.replay.replayed === 0
+				? 'Result: nothing could be compared, no decision of the window was replayed. This is not proof that nothing opens.'
+				: 'Result: nothing came out looser.',
 		'',
 		'## Rows that needed the fallback',
 		...(r.fallbackRows.length > 0 ? r.fallbackRows : ['None.']),

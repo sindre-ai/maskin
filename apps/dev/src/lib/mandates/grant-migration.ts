@@ -24,8 +24,6 @@ export type LegacyLevel = 'none' | 'read' | 'draft' | 'read_write'
 
 /** What a seed needs a person to look at. */
 export type SeedFlag =
-	/** The group has no draft path, so Draft refused every write there; the seed is Read. */
-	| 'draft_without_path_is_read'
 	/** A Check then do or Do and tell row on a call with no saved draft was refused; the seed is Off, never Ask (CTO, 24 Dec). */
 	| 'row_refused_direct_calls_is_off'
 	/** Draft on writes outside any group: some tools need Full and were refused, tagging must keep that. */
@@ -114,10 +112,15 @@ export function rungForLevelAndRow(
 	// Nothing lifts Read: not a row, not a standing approval.
 	if (level === 'read') return { rung: 'read', flags: [] }
 	if (level === 'draft') {
-		if (!capability.draftPath) return { rung: 'read', flags: ['draft_without_path_is_read'] }
-		// A Check then do row on a Draft group is the owner's standing approval. Any other row leaves
-		// the person's tap in charge.
-		return { rung: tier === 'check_then_do' ? 'check_then_do' : 'ask', flags: [] }
+		// Draft asks today on every write, a delete included (decideAction: level Draft, no row, asks).
+		// A Check then do row on a Draft group is the owner's standing approval, but only for a saved
+		// draft: a direct tool call under it was refused, so that lands on Off, never Ask.
+		if (tier === 'check_then_do') {
+			return capability.draftPath
+				? { rung: 'check_then_do', flags: [] }
+				: { rung: 'off', flags: ['row_refused_direct_calls_is_off'] }
+		}
+		return { rung: 'ask', flags: [] }
 	}
 	if (tier === null) return { rung: 'do', flags: [] }
 	if (tier === 'ask') return { rung: 'ask', flags: [] }

@@ -191,9 +191,95 @@ describe('chat lifts', () => {
 		for (const r of [a, b, c]) expect(r.grants.some((g) => g.conversationId)).toBe(false)
 	})
 
+	it('does not lift an own grant that a rule lowered to Off, so one chat gets no more than before', () => {
+		// Old gate in the chat: Full plus the row. After the move: Off from the rule, so a lift above
+		// it would allow everything. The lift is not carried and the decision stays refused.
+		const r = row({ id: 'row-t', agentId: 'agent-1', kind: 'tool:github', tier: 'check_then_do' })
+		const withRow = build({
+			cells: [cell('read_write', github('issues'))],
+			rows: [r],
+			lifts: [lift({ targets: [{ capability: 'tool:github', rung: 'do' }] })],
+		})
+		expect(withRow.skippedLifts.map((s) => s.because)).toEqual(['lowered_by_rule'])
+		expect(withRow.grants.some((g) => g.conversationId)).toBe(false)
+		const description = describeAction({ kind: 'tool:github', viaDraft: false })
+		const after = decideByGrants(description, [r], 'full', plannedAsGrants(withRow), {
+			conversationId: 'chat-1',
+			now: NOW,
+		})
+		expect(after.outcome).toBe('refuse')
+	})
+
+	it('does not store a lift on a kind that another group shares and the Allow did not lift', () => {
+		const { grants, skippedLifts } = build({
+			cells: [cell('draft', github('issues'))],
+			lifts: [
+				lift({
+					targets: [{ capability: 'tool:github', rung: 'do', sharedWithUnlifted: true }],
+				}),
+			],
+		})
+		expect(skippedLifts.map((s) => s.because)).toEqual(['kind_shared_with_unlifted_group'])
+		expect(grants.some((g) => g.conversationId)).toBe(false)
+	})
+
 	it('does not store a lift that raises nothing', () => {
 		const { skippedLifts } = build({ cells: [cell('read_write', send)], lifts: [lift()] })
 		expect(skippedLifts[0]?.because).toBe('no_effect')
+	})
+})
+
+describe('two rows on one scope', () => {
+	it('keeps the lower cap when the rungs tie, whichever row loads first', () => {
+		const wide = row({ id: 'row-w', agentId: null, tier: 'do_and_tell', maxAmount: null })
+		const named = row({ id: 'row-x', agentId: 'agent-1', tier: 'do_and_tell', maxAmount: 100 })
+		const cells = [cell('read_write', send)]
+		for (const rows of [
+			[wide, named],
+			[named, wide],
+		]) {
+			const { grants } = build({ cells, rows })
+			const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
+			expect(ex).toHaveLength(1)
+			expect(ex[0]?.maxAmount).toBe(100)
+			// The real decision: 500 is over the cap of the more specific row, so it asks, as today.
+			const description = describeAction({ amount: 500 })
+			const old = decideAction(description, rows, 'full')
+			const after = decideByGrants(description, rows, 'full', plannedAsGrants({ grants }))
+			expect(old.outcome).toBe('ask')
+			expect(after.outcome).toBe('ask')
+		}
+	})
+})
+
+describe('deletes and floors', () => {
+	const slackDelete: LegacyCapability = {
+		integrationId: 'int-slack',
+		provider: 'slack',
+		groupKey: 'deletes',
+		kinds: ['tool:slack'],
+		draftPath: false,
+	}
+
+	it('keeps Draft on a delete as Ask, as the old gate asks', () => {
+		const { grants } = build({ cells: [cell('draft', slackDelete)] })
+		const own = grants.find((g) => g.capability === 'tool:slack' && g.agentId === 'agent-1')
+		expect(own?.rung).toBe('ask')
+		expect(own?.flags).toEqual([])
+		const description = describeAction({ kind: 'tool:slack', viaDraft: false })
+		expect(decideAction(description, [], 'draft').outcome).toBe('ask')
+		expect(decideByGrants(description, [], 'draft', plannedAsGrants({ grants })).outcome).toBe(
+			'ask',
+		)
+	})
+
+	it('never lifts a floor or Read, whatever the moved grants say', () => {
+		const { grants } = build({ cells: [cell('read_write', send), cell('read', github('admin'))] })
+		const floor = describeAction({ floor: 'first_contact' })
+		expect(decideAction(floor, [], 'full').outcome).toBe('ask')
+		expect(decideByGrants(floor, [], 'full', plannedAsGrants({ grants })).outcome).toBe('ask')
+		const read = describeAction({ kind: 'tool:github', viaDraft: false })
+		expect(decideByGrants(read, [], 'read', plannedAsGrants({ grants })).outcome).toBe('refuse')
 	})
 })
 
