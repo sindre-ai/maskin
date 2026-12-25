@@ -1,4 +1,5 @@
 import { startOfDay } from '@/lib/conversation-groups'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 import { useEffect, useState } from 'react'
 
@@ -12,10 +13,10 @@ export function formatCompact(date: Date, dayLimit: number): string {
 	const hours = Math.floor(minutes / 60)
 	const days = Math.floor(hours / 24)
 
-	if (minutes < 1) return 'now'
-	if (minutes < 60) return `${minutes}m`
-	if (hours < 24) return `${hours}h`
-	if (days < dayLimit) return `${days}d`
+	if (minutes < 1) return i18n.t('shared.time.now', { ns: 'leftovers' })
+	if (minutes < 60) return i18n.t('shared.time.minutesShort', { ns: 'leftovers', count: minutes })
+	if (hours < 24) return i18n.t('shared.time.hoursShort', { ns: 'leftovers', count: hours })
+	if (days < dayLimit) return i18n.t('shared.time.daysShort', { ns: 'leftovers', count: days })
 	return date.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' })
 }
 
@@ -47,11 +48,11 @@ export function formatRelative(date: Date): string {
 	const hours = Math.floor(minutes / 60)
 	const days = Math.floor(hours / 24)
 
-	if (seconds < 10) return 'now'
-	if (seconds < 60) return `${seconds}s ago`
-	if (minutes < 60) return `${minutes}m ago`
-	if (hours < 24) return `${hours}h ago`
-	if (days < 30) return `${days}d ago`
+	if (seconds < 10) return i18n.t('shared.time.now', { ns: 'leftovers' })
+	if (seconds < 60) return i18n.t('shared.time.secondsAgo', { ns: 'leftovers', count: seconds })
+	if (minutes < 60) return i18n.t('shared.time.minutesAgo', { ns: 'leftovers', count: minutes })
+	if (hours < 24) return i18n.t('shared.time.hoursAgo', { ns: 'leftovers', count: hours })
+	if (days < 30) return i18n.t('shared.time.daysAgo', { ns: 'leftovers', count: days })
 	return date.toLocaleDateString(uiLocale())
 }
 

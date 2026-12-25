@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { capture } from '@/lib/posthog'
 import type { MarkdownParseErrorInfo } from '@maskin/markdown/react/editor'
 import { Suspense, lazy, useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // Dynamic-imported so Tiptap never bundles into a read-only route (pulse
 // notifications render through this file). The Vite chunk-name CI assertion
@@ -72,10 +73,12 @@ function coerceOptions(raw: unknown): InputOption[] | undefined {
 }
 
 export function NotificationInput({ metadata, onSubmit }: NotificationInputProps) {
+	const { t } = useTranslation('leftovers')
 	const inputType = metadata.input_type as string
 	const question = metadata.question as string | undefined
 	const options = coerceOptions(metadata.options)
 	const placeholder = metadata.placeholder as string | undefined
+	const responsePlaceholder = placeholder ?? t('home.pulse.input.placeholder')
 	const handleParseError = useCallback((info: MarkdownParseErrorInfo) => {
 		capture('editor_markdown_parse_error', {
 			error_class: info.errorClass,
@@ -102,7 +105,9 @@ export function NotificationInput({ metadata, onSubmit }: NotificationInputProps
 		<Card className="mt-3">
 			<CardContent className="pt-4 pb-4">
 				<p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
-					{inputType === 'confirmation' ? 'Confirmation' : 'Decision point'}
+					{inputType === 'confirmation'
+						? t('home.pulse.input.confirmation')
+						: t('home.pulse.input.decisionPoint')}
 				</p>
 				{question && <p className="text-sm font-medium mb-3">{question}</p>}
 
@@ -132,7 +137,7 @@ export function NotificationInput({ metadata, onSubmit }: NotificationInputProps
 							))}
 						</RadioGroup>
 						<Button size="sm" disabled={!singleValue} onClick={() => onSubmit(singleValue)}>
-							Confirm
+							{t('home.pulse.input.confirm')}
 						</Button>
 					</>
 				)}
@@ -168,7 +173,7 @@ export function NotificationInput({ metadata, onSubmit }: NotificationInputProps
 							disabled={multiValues.size === 0}
 							onClick={() => onSubmit([...multiValues])}
 						>
-							Confirm
+							{t('home.pulse.input.confirm')}
 						</Button>
 					</>
 				)}
@@ -183,7 +188,7 @@ export function NotificationInput({ metadata, onSubmit }: NotificationInputProps
 										<Textarea
 											value={textValue}
 											onChange={(e) => setTextValue(e.target.value)}
-											placeholder={placeholder ?? 'Type your response...'}
+											placeholder={responsePlaceholder}
 											rows={3}
 										/>
 									}
@@ -194,7 +199,7 @@ export function NotificationInput({ metadata, onSubmit }: NotificationInputProps
 										value={textValue}
 										variant="notification"
 										surface="notification"
-										placeholder={placeholder ?? 'Type your response...'}
+										placeholder={responsePlaceholder}
 										onChange={setTextValue}
 										onChangeInternal={setTextValue}
 										onParseError={handleParseError}
@@ -206,12 +211,12 @@ export function NotificationInput({ metadata, onSubmit }: NotificationInputProps
 							<Input
 								value={textValue}
 								onChange={(e) => setTextValue(e.target.value)}
-								placeholder={placeholder ?? 'Type your response...'}
+								placeholder={responsePlaceholder}
 								className="mb-3"
 							/>
 						)}
 						<Button size="sm" disabled={!textValue.trim()} onClick={() => onSubmit(textValue)}>
-							Submit
+							{t('home.pulse.input.submit')}
 						</Button>
 					</>
 				)}
@@ -220,10 +225,10 @@ export function NotificationInput({ metadata, onSubmit }: NotificationInputProps
 				{inputType === 'confirmation' && (
 					<div className="flex gap-2">
 						<Button size="sm" onClick={() => onSubmit(true)}>
-							Yes
+							{t('home.pulse.input.yes')}
 						</Button>
 						<Button size="sm" variant="outline" onClick={() => onSubmit(false)}>
-							No
+							{t('home.pulse.input.no')}
 						</Button>
 					</div>
 				)}

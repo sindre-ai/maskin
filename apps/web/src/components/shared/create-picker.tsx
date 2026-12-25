@@ -35,7 +35,7 @@ import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { TYPE_LABELS, getTypeColor } from '@/lib/constants'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { deriveConversationTitle } from '@maskin/shared'
 import { LOOP_STATUSES, type LoopStatus } from '@maskin/shared'
 import { useNavigate } from '@tanstack/react-router'
@@ -52,6 +52,7 @@ import {
 	Zap,
 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export type CreatableType = 'object' | 'agent' | 'trigger' | 'loop'
@@ -78,36 +79,45 @@ interface CreatePickerProps {
  *  `handleSubmit`), not by this form. */
 type EntityKind = Exclude<CreatableType, 'object'>
 
-const ENTITY_KINDS: { value: EntityKind; label: string; description: string; icon: typeof Bot }[] =
-	[
-		{
-			value: 'loop',
-			label: 'Flow',
-			description: 'A new outcome for agents to own',
-			icon: RefreshCw,
-		},
-		{ value: 'agent', label: 'Agent', description: 'A new teammate with one job to do', icon: Bot },
-		{
-			value: 'trigger',
-			label: 'Trigger',
-			description: 'A schedule or event that starts work',
-			icon: Zap,
-		},
-	]
+const ENTITY_KINDS: {
+	value: EntityKind
+	labelKey: string
+	descriptionKey: string
+	icon: typeof Bot
+}[] = [
+	{
+		value: 'loop',
+		labelKey: 'shared.create.entity.loop.label',
+		descriptionKey: 'shared.create.entity.loop.description',
+		icon: RefreshCw,
+	},
+	{
+		value: 'agent',
+		labelKey: 'shared.create.entity.agent.label',
+		descriptionKey: 'shared.create.entity.agent.description',
+		icon: Bot,
+	},
+	{
+		value: 'trigger',
+		labelKey: 'shared.create.entity.trigger.label',
+		descriptionKey: 'shared.create.entity.trigger.description',
+		icon: Zap,
+	},
+]
 
 // Type copy for the three built-in object types (mockup NEWKINDS). Module and
 // custom types deliberately have no entry — we describe a type only when the
 // product actually defines it, and fall back to the bare label otherwise.
 const OBJECT_TYPE_DESCRIPTION: Record<string, string> = {
-	insight: 'A structured finding, linked to its evidence',
-	bet: 'A hypothesis to run across cycles',
-	task: 'A piece of work to track through to done',
+	insight: 'shared.create.typeDescription.insight',
+	bet: 'shared.create.typeDescription.bet',
+	task: 'shared.create.typeDescription.task',
 }
 
 const OBJECT_TYPE_PLACEHOLDER: Record<string, string> = {
-	insight: 'State the finding in one line…',
-	bet: 'What outcome are you betting on?',
-	task: 'Name the task, then say what needs to happen…',
+	insight: 'shared.create.typePlaceholder.insight',
+	bet: 'shared.create.typePlaceholder.bet',
+	task: 'shared.create.typePlaceholder.task',
 }
 
 // The 5px spine is a text-free indicator, so it needs a saturated fill that
@@ -119,8 +129,6 @@ const SPINE_CLASS: Record<string, string> = {
 	bet: 'bg-type-bet-text',
 	task: 'bg-type-task-text',
 }
-
-const ENTITY_PLACEHOLDER = 'What are you creating?'
 
 interface AgentOption {
 	id: string
@@ -142,6 +150,7 @@ export function CreatePicker({
 	defaultObjectSubtype,
 	defaultText,
 }: CreatePickerProps) {
+	const { t: tr } = useTranslation('leftovers')
 	const { workspaceId, workspace } = useWorkspace()
 	const navigate = useNavigate()
 	const createObject = useCreateObject(workspaceId)
@@ -161,7 +170,7 @@ export function CreatePicker({
 	const canWrite = useCanWrite()
 	useEffect(() => {
 		if (!open || canWrite) return
-		toast.info(VIEWER_READ_ONLY_MESSAGE, { id: 'viewer-read-only' })
+		toast.info(viewerReadOnlyMessage(), { id: 'viewer-read-only' })
 		onOpenChange(false)
 	}, [open, canWrite, onOpenChange])
 
@@ -233,6 +242,21 @@ export function CreatePicker({
 		return agentOptions[0] ?? null
 	}, [agentId, agentOptions, defaultAgent])
 
+	const typeDescription = (type: string): string | undefined => {
+		const key = OBJECT_TYPE_DESCRIPTION[type]
+		return key ? tr(key) : undefined
+	}
+	const typePlaceholder = (type: string): string | undefined => {
+		const key = OBJECT_TYPE_PLACEHOLDER[type]
+		return key ? tr(key) : undefined
+	}
+	const entityKinds = ENTITY_KINDS.map((k) => ({
+		value: k.value,
+		icon: k.icon,
+		label: tr(k.labelKey),
+		description: tr(k.descriptionKey),
+	}))
+
 	const trimmed = text.trim()
 	const commandOpen =
 		entityKind === null && objectType === null && text.startsWith('/') && !commandDismissed
@@ -251,10 +275,12 @@ export function CreatePicker({
 			key: `object:${t.value}`,
 			group: 'ITEMS' as const,
 			label: objectTypeLabel(t.value),
-			description: OBJECT_TYPE_DESCRIPTION[t.value] ?? `Create ${article(t.value)} ${t.value}`,
+			description:
+				typeDescription(t.value) ??
+				tr('shared.create.createType', { article: article(t.value), type: t.value }),
 			select: () => selectObjectType(t.value),
 		})),
-		...ENTITY_KINDS.map((k) => ({
+		...entityKinds.map((k) => ({
 			key: `entity:${k.value}`,
 			group: 'WORKSPACE' as const,
 			label: k.label,
@@ -315,14 +341,15 @@ export function CreatePicker({
 		return first && first.length > 0 ? first : 'todo'
 	}
 
-	const activeEntity = entityKind
-		? (ENTITY_KINDS.find((k) => k.value === entityKind) ?? null)
-		: null
+	const activeEntity = entityKind ? (entityKinds.find((k) => k.value === entityKind) ?? null) : null
 	const activeLabel = objectType ? objectTypeLabel(objectType) : (activeEntity?.label ?? '')
 
 	const contextLabel = activeLabel
-		? `Creating ${article(activeLabel)} ${activeLabel.toLowerCase()}`
-		: 'Create something — or type freely and it becomes a chat'
+		? tr('shared.create.creating', {
+				article: article(activeLabel),
+				type: activeLabel.toLowerCase(),
+			})
+		: tr('shared.create.contextDefault')
 
 	const spineClass = objectType
 		? (SPINE_CLASS[objectType] ?? 'bg-border-strong')
@@ -333,23 +360,27 @@ export function CreatePicker({
 				: 'bg-border'
 
 	const placeholder = objectType
-		? (OBJECT_TYPE_PLACEHOLDER[objectType] ?? `Describe the ${activeLabel.toLowerCase()}…`)
+		? (typePlaceholder(objectType) ??
+			tr('shared.create.describeType', { type: activeLabel.toLowerCase() }))
 		: entityKind
-			? ENTITY_PLACEHOLDER
-			: 'Describe it — or press / to pick a type'
+			? tr('shared.create.entityPlaceholder')
+			: tr('shared.create.describeDefault')
 
 	// Object types are structured by an agent, so they need a routing target.
 	// Entity kinds are created directly from the name they're given.
 	const needsAgent = entityKind === null
 	const messageContent = objectType
-		? `Create ${article(activeLabel)} ${activeLabel.toLowerCase()} from this:\n\n${trimmed}`
+		? `${tr('shared.create.messageIntro', {
+				article: article(activeLabel),
+				type: activeLabel.toLowerCase(),
+			})}\n\n${trimmed}`
 		: trimmed
 
 	const sendLabel = entityKind
-		? `Create ${activeLabel.toLowerCase()}`
+		? tr('shared.create.createLabel', { type: activeLabel.toLowerCase() })
 		: routedAgent
-			? `Send to ${routedAgent.name}`
-			: 'Send'
+			? tr('shared.create.sendTo', { name: routedAgent.name })
+			: tr('shared.create.send')
 
 	const canSubmit =
 		trimmed.length > 0 && !submitting && !commandOpen && (!needsAgent || routedAgent !== null)
@@ -428,7 +459,7 @@ export function CreatePicker({
 			// the trigger has a meaningful starting value the user can rewrite.
 			const currentActorId = getStoredActor()?.id
 			if (!currentActorId) {
-				toast.error('Sign in required to create a trigger')
+				toast.error(tr('shared.create.signInRequired'))
 				return
 			}
 			const created = await createTrigger.mutateAsync({
@@ -447,10 +478,10 @@ export function CreatePicker({
 		} catch (err) {
 			toast.error(
 				err instanceof ApiError && err.code === 'FLOW_CAP_EXCEEDED'
-					? 'Your plan has no room for another flow. Upgrade to create more.'
+					? tr('shared.create.flowCap')
 					: err instanceof Error
 						? err.message
-						: 'Failed to create',
+						: tr('shared.create.failed'),
 			)
 		} finally {
 			setSubmitting(false)
@@ -488,13 +519,15 @@ export function CreatePicker({
 
 	const routingBlock = needsAgent ? (
 		<div className="overflow-hidden rounded-xl border border-border">
-			<div className="eyebrow border-b border-border px-4 py-2.5">Routing</div>
+			<div className="eyebrow border-b border-border px-4 py-2.5">
+				{tr('shared.create.routing')}
+			</div>
 			{routedAgent ? (
 				<div className="flex items-center gap-3 p-3">
 					<ActorAvatar id={routedAgent.id} name={routedAgent.name} type="agent" size="lg" />
 					<div className="flex min-w-0 flex-1 flex-col gap-1">
 						<Select value={routedAgent.id} onValueChange={setAgentId}>
-							<SelectTrigger className="w-full" aria-label="Agent that picks this up">
+							<SelectTrigger className="w-full" aria-label={tr('shared.create.agentPicksUp')}>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
@@ -505,14 +538,20 @@ export function CreatePicker({
 								))}
 							</SelectContent>
 						</Select>
-						<span className="text-xs text-muted-foreground">picks this up when you send</span>
+						<span className="text-xs text-muted-foreground">
+							{tr('shared.create.picksUpOnSend')}
+						</span>
 					</div>
 				</div>
 			) : (
 				<p className="p-3 text-xs leading-relaxed text-muted-foreground">
-					This workspace has no agent to pick it up yet. Create an agent first — press{' '}
-					<kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">/</kbd> and choose
-					Agent.
+					<Trans
+						i18nKey="shared.create.noAgent"
+						ns="leftovers"
+						components={{
+							kbd: <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]" />,
+						}}
+					/>
 				</p>
 			)}
 		</div>
@@ -543,7 +582,9 @@ export function CreatePicker({
 				<div className="flex min-w-0 flex-1 flex-col">
 					<div className="flex shrink-0 items-center gap-2.5 border-b border-border py-3 pl-4 pr-14">
 						<ResponsiveDialogTitle className="flex min-w-0 items-center gap-2.5 text-sm font-semibold">
-							<span className="eyebrow shrink-0 tracking-[0.16em] text-foreground">New</span>
+							<span className="eyebrow shrink-0 tracking-[0.16em] text-foreground">
+								{tr('shared.create.new')}
+							</span>
 							<span aria-hidden className="shrink-0 text-border-strong">
 								/
 							</span>
@@ -556,7 +597,9 @@ export function CreatePicker({
 							variant="ghost"
 							size="icon"
 							className="ml-auto hidden shrink-0 md:inline-flex"
-							aria-label={full ? 'Exit full page' : 'Open in full page'}
+							aria-label={
+								full ? tr('shared.create.exitFullPage') : tr('shared.create.openFullPage')
+							}
 							onClick={() => setFull((v) => !v)}
 						>
 							{full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
@@ -564,7 +607,7 @@ export function CreatePicker({
 					</div>
 
 					<ResponsiveDialogDescription className="sr-only">
-						Pick a type and describe what you want, or type freely to start a chat.
+						{tr('shared.create.description')}
 					</ResponsiveDialogDescription>
 
 					<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
@@ -581,20 +624,19 @@ export function CreatePicker({
 									</span>
 									<span className="min-w-0 flex-1">
 										<span className="block text-[13px] font-bold">
-											Just want to talk? Open a chat
+											{tr('shared.create.justTalk')}
 										</span>
 										<span className="mt-0.5 block text-xs font-normal leading-relaxed text-muted-foreground">
-											Conversations live in Chats — searchable, resumable, already grounded in your
-											work
+											{tr('shared.create.justTalkHint')}
 										</span>
 									</span>
 									<ArrowRight size={14} className="shrink-0 text-muted-foreground" aria-hidden />
 								</Button>
 
 								<div className="mt-3 flex items-center gap-2.5">
-									<span className="eyebrow shrink-0">Create</span>
+									<span className="eyebrow shrink-0">{tr('shared.create.create')}</span>
 									<span className="shrink-0 text-xs text-muted-foreground">
-										— pick a type, then describe it; an agent structures it
+										{tr('shared.create.createHint')}
 									</span>
 									<div aria-hidden className="h-px flex-1 bg-border" />
 								</div>
@@ -602,7 +644,7 @@ export function CreatePicker({
 									value={objectType ?? ''}
 									onValueChange={selectObjectType}
 									className="flex flex-wrap gap-2"
-									aria-label="Type"
+									aria-label={tr('shared.create.type')}
 								>
 									{objectTypes.map((t) => {
 										const itemId = `${typeGroupId}-${t.value}`
@@ -630,10 +672,12 @@ export function CreatePicker({
 								<div className="flex items-center gap-3">
 									<TypeBadge type={objectType} variant="tile" size="lg" />
 									<div className="min-w-0">
-										<div className="text-sm font-bold">New {activeLabel.toLowerCase()}</div>
-										{OBJECT_TYPE_DESCRIPTION[objectType] && (
+										<div className="text-sm font-bold">
+											{tr('shared.create.newType', { type: activeLabel.toLowerCase() })}
+										</div>
+										{typeDescription(objectType) && (
 											<div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-												{OBJECT_TYPE_DESCRIPTION[objectType]}
+												{typeDescription(objectType)}
 											</div>
 										)}
 									</div>
@@ -644,16 +688,16 @@ export function CreatePicker({
 											{messageContent}
 										</div>
 										<span className="text-[10.5px] text-muted-foreground">
-											exactly what gets sent
+											{tr('shared.create.exactlySent')}
 										</span>
 									</div>
 								)}
 								{objectFields.length > 0 && (
 									<div className="overflow-hidden rounded-xl border border-border">
 										<div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-											<span className="eyebrow">Properties</span>
+											<span className="eyebrow">{tr('shared.create.properties')}</span>
 											<span className="text-[10.5px] text-muted-foreground">
-												fields this workspace defines
+												{tr('shared.create.propertiesHint')}
 											</span>
 										</div>
 										{objectFields.map((field) => (
@@ -673,10 +717,10 @@ export function CreatePicker({
 								)}
 								{routingBlock}
 								<p className="px-0.5 text-xs leading-relaxed text-muted-foreground">
-									Sending asks {routedAgent?.name ?? 'an agent'} to create the{' '}
-									{activeLabel.toLowerCase()} from what you wrote. It reads this workspace's own
-									types, statuses and fields first. You'll land in the chat and can steer it from
-									there.
+									{tr('shared.create.sendingAsks', {
+										agent: routedAgent?.name ?? tr('shared.create.anAgent'),
+										type: activeLabel.toLowerCase(),
+									})}
 								</p>
 							</>
 						)}
@@ -687,7 +731,9 @@ export function CreatePicker({
 									<activeEntity.icon size={18} aria-hidden />
 								</span>
 								<div className="min-w-0">
-									<div className="text-sm font-bold">New {activeLabel.toLowerCase()}</div>
+									<div className="text-sm font-bold">
+										{tr('shared.create.newType', { type: activeLabel.toLowerCase() })}
+									</div>
 									<div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
 										{activeEntity.description}
 									</div>
@@ -701,15 +747,20 @@ export function CreatePicker({
 									<div className="max-w-[88%] whitespace-pre-wrap rounded-[15px] rounded-br-[4px] bg-foreground px-4 py-2.5 text-sm leading-relaxed text-background">
 										{messageContent}
 									</div>
-									<span className="text-[10.5px] text-muted-foreground">you</span>
+									<span className="text-[10.5px] text-muted-foreground">
+										{tr('shared.create.you')}
+									</span>
 								</div>
 								{routingBlock}
 								<p className="px-0.5 text-xs leading-relaxed text-muted-foreground">
-									Sending this opens it as a chat in{' '}
-									<span className="font-semibold text-foreground">Chats</span> — kept in full,
-									searchable later, and it can still become an item any time. Press{' '}
-									<kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">/</kbd> to
-									pick a type instead.
+									<Trans
+										i18nKey="shared.create.opensAsChat"
+										ns="leftovers"
+										components={{
+											hl: <span className="font-semibold text-foreground" />,
+											kbd: <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]" />,
+										}}
+									/>
 								</p>
 							</>
 						)}
@@ -722,7 +773,7 @@ export function CreatePicker({
 								// biome-ignore lint/a11y/useSemanticElements: a listbox is the correct role for a combobox popup
 								role="listbox"
 								tabIndex={-1}
-								aria-label="Pick a type"
+								aria-label={tr('shared.create.pickType')}
 								className="absolute inset-x-4 bottom-[calc(100%-0.5rem)] z-10 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-lg"
 							>
 								{commandRows.map((row, index) => {
@@ -730,7 +781,13 @@ export function CreatePicker({
 									const showHeading = !previous || previous.group !== row.group
 									return (
 										<div key={row.key}>
-											{showHeading && <div className="eyebrow px-2.5 pb-1 pt-2">{row.group}</div>}
+											{showHeading && (
+												<div className="eyebrow px-2.5 pb-1 pt-2">
+													{row.group === 'ITEMS'
+														? tr('shared.create.groupItems')
+														: tr('shared.create.groupWorkspace')}
+												</div>
+											)}
 											<Button
 												type="button"
 												variant="ghost"
@@ -779,7 +836,9 @@ export function CreatePicker({
 											type="button"
 											variant="ghost"
 											size="icon"
-											aria-label={`Remove ${activeLabel.toLowerCase()} type`}
+											aria-label={tr('shared.create.removeType', {
+												type: activeLabel.toLowerCase(),
+											})}
 											onClick={clearType}
 											className="size-4 rounded-sm text-current opacity-60 hover:bg-transparent hover:opacity-100"
 										>
@@ -797,7 +856,7 @@ export function CreatePicker({
 									}}
 									onKeyDown={handleKeyDown}
 									placeholder={placeholder}
-									aria-label="Title"
+									aria-label={tr('shared.create.title')}
 									autoComplete="off"
 									role={commandOpen ? 'combobox' : undefined}
 									aria-expanded={commandOpen || undefined}
@@ -818,7 +877,7 @@ export function CreatePicker({
 											type="button"
 											variant="outline"
 											size="icon"
-											aria-label="Pick a type"
+											aria-label={tr('shared.create.pickType')}
 											className="size-7 shrink-0 rounded-full"
 										>
 											<Plus size={15} />
@@ -835,7 +894,7 @@ export function CreatePicker({
 											</DropdownMenuItem>
 										))}
 										<DropdownMenuSeparator />
-										{ENTITY_KINDS.map((k) => (
+										{entityKinds.map((k) => (
 											<DropdownMenuItem key={k.value} onSelect={() => selectEntityKind(k.value)}>
 												<k.icon size={14} className="text-muted-foreground" />
 												{k.label}

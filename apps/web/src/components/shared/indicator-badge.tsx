@@ -3,19 +3,20 @@ import type { BetStatusResult, BetStatusState } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { Link } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const STATE_LABEL: Record<BetStatusState, string> = {
-	waiting_on_human: 'waiting',
-	progressing: 'progressing',
-	stalled: 'stalled',
-	idle: 'idle',
+	waiting_on_human: 'shared.indicator.row.waiting_on_human',
+	progressing: 'shared.indicator.row.progressing',
+	stalled: 'shared.indicator.row.stalled',
+	idle: 'shared.indicator.row.idle',
 }
 
 const CHIP_LABEL: Record<BetStatusState, string> = {
-	waiting_on_human: 'waiting on human',
-	progressing: 'progressing',
-	stalled: 'stalled',
-	idle: 'idle',
+	waiting_on_human: 'shared.indicator.chip.waiting_on_human',
+	progressing: 'shared.indicator.chip.progressing',
+	stalled: 'shared.indicator.chip.stalled',
+	idle: 'shared.indicator.chip.idle',
 }
 
 const DOT_COLOR: Record<BetStatusState, string> = {
@@ -48,6 +49,7 @@ export function IndicatorBadgeRow({
 	result: BetStatusResult
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const state = result.state
 	return (
 		<span
@@ -56,7 +58,7 @@ export function IndicatorBadgeRow({
 				ROW_TEXT[state],
 				className,
 			)}
-			aria-label={`Status: ${STATE_LABEL[state]}`}
+			aria-label={t('shared.indicator.status', { status: t(STATE_LABEL[state]) })}
 		>
 			<span
 				aria-hidden="true"
@@ -66,7 +68,7 @@ export function IndicatorBadgeRow({
 					state === 'waiting_on_human' && 'ring-2 ring-error/25',
 				)}
 			/>
-			{STATE_LABEL[state]}
+			{t(STATE_LABEL[state])}
 		</span>
 	)
 }
@@ -82,9 +84,10 @@ export function IndicatorBadgeChip({
 	workspaceId: string
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const [open, setOpen] = useState(false)
 	const state = result.state
-	const label = CHIP_LABEL[state]
+	const label = t(CHIP_LABEL[state])
 
 	const handleMouseEnter = useCallback(() => setOpen(true), [])
 	const handleMouseLeave = useCallback(() => setOpen(false), [])
@@ -106,7 +109,7 @@ export function IndicatorBadgeChip({
 						CHIP_BG[state],
 						className,
 					)}
-					aria-label={`Status: ${label}`}
+					aria-label={t('shared.indicator.status', { status: label })}
 					aria-expanded={open}
 					aria-haspopup="dialog"
 					onClick={handleClick}
@@ -145,10 +148,10 @@ export function IndicatorBadgeChip({
 }
 
 const HEADER_LABEL: Record<BetStatusState, string> = {
-	waiting_on_human: 'Waiting on human',
-	progressing: 'Progressing',
-	stalled: 'Stalled',
-	idle: 'Idle',
+	waiting_on_human: 'shared.indicator.header.waiting_on_human',
+	progressing: 'shared.indicator.header.progressing',
+	stalled: 'shared.indicator.header.stalled',
+	idle: 'shared.indicator.header.idle',
 }
 
 function IndicatorPopoverBody({
@@ -158,22 +161,21 @@ function IndicatorPopoverBody({
 	result: BetStatusResult
 	workspaceId: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const { state, pendingAction, decisionsSoFar } = result
 	const firstPending = pendingAction?.tasks[0]
 	const headerTitle =
 		state === 'waiting_on_human' && firstPending?.title
-			? `Waiting: ${firstPending.title}`
-			: HEADER_LABEL[state]
+			? t('shared.indicator.waitingTitle', { title: firstPending.title })
+			: t(HEADER_LABEL[state])
 
 	if (state === 'idle' && decisionsSoFar.length === 0 && !pendingAction) {
 		return (
 			<div>
 				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">
-					Idle
+					{t('shared.indicator.header.idle')}
 				</div>
-				<p className="text-xs text-muted-foreground">
-					No open human decisions and no in-flight tasks. Bet is shaped but not being worked.
-				</p>
+				<p className="text-xs text-muted-foreground">{t('shared.indicator.idleBody')}</p>
 			</div>
 		)
 	}
@@ -182,21 +184,25 @@ function IndicatorPopoverBody({
 		<div className="space-y-3">
 			<div>
 				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">
-					{HEADER_LABEL[state]}
+					{t(HEADER_LABEL[state])}
 				</div>
 				<h3 className="text-sm font-semibold leading-snug text-foreground">{headerTitle}</h3>
 			</div>
 
 			{decisionsSoFar.length > 0 && (
 				<div>
-					<div className="text-xs font-medium text-foreground mb-1.5">Decisions so far</div>
+					<div className="text-xs font-medium text-foreground mb-1.5">
+						{t('shared.indicator.decisionsSoFar')}
+					</div>
 					<ul className="space-y-1">
 						{decisionsSoFar.slice(0, 5).map((d) => (
 							<li key={d.taskId} className="flex items-start gap-2 text-xs text-foreground">
 								<span aria-hidden="true" className="text-success font-bold leading-tight">
 									✓
 								</span>
-								<span className="min-w-0 flex-1 break-words">{d.title ?? 'Untitled'}</span>
+								<span className="min-w-0 flex-1 break-words">
+									{d.title ?? t('shared.editableTitle.untitled')}
+								</span>
 							</li>
 						))}
 					</ul>
@@ -206,7 +212,9 @@ function IndicatorPopoverBody({
 			{pendingAction && firstPending && (
 				<div className="border-t border-border pt-3">
 					<div className="text-xs font-medium text-foreground mb-1">
-						{pendingAction.kind === 'progressing' ? 'In flight' : 'Pending'}
+						{pendingAction.kind === 'progressing'
+							? t('shared.indicator.inFlight')
+							: t('shared.indicator.pending')}
 					</div>
 					<div className="text-xs text-muted-foreground break-words">{firstPending.title}</div>
 					<Link
@@ -214,10 +222,10 @@ function IndicatorPopoverBody({
 						params={{ workspaceId, objectId: firstPending.id }}
 						className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
 					>
-						→ Open task
+						{t('shared.indicator.openTask')}
 					</Link>
 					<div className="mt-2 text-[11px] italic text-muted-foreground">
-						Read-only — the link deep-links to the task, no action fires from here.
+						{t('shared.indicator.readOnly')}
 					</div>
 				</div>
 			)}

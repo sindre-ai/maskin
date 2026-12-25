@@ -11,6 +11,7 @@ import { fitChips } from '@/lib/fit-chips'
 import { uiLocale } from '@/lib/ui-language'
 import { ChevronDown } from 'lucide-react'
 import { Fragment, type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface FilterTabItem<T> {
 	label: string
@@ -203,6 +204,7 @@ function FoldablePillTabs<T extends string | undefined>({
 	'aria-label': ariaLabel,
 	variant = 'pill',
 }: Omit<FilterTabsProps<T>, 'variant' | 'foldable'> & { variant?: 'pill' | 'chip' }) {
+	const { t: translate } = useTranslation('leftovers')
 	const isChip = variant === 'chip'
 	const wrapRef = useRef<HTMLDivElement>(null)
 	const measureRef = useRef<HTMLDivElement>(null)
@@ -267,7 +269,7 @@ function FoldablePillTabs<T extends string | undefined>({
 						<DropdownMenuTrigger asChild>
 							<button
 								type="button"
-								aria-label={`More (${folded.length})`}
+								aria-label={translate('shared.filterTabs.moreCount', { count: folded.length })}
 								className={cn(
 									PILL_TRIGGER_CLASS,
 									'inline-flex duration-150',
@@ -275,7 +277,7 @@ function FoldablePillTabs<T extends string | undefined>({
 										'border-primary bg-primary text-primary-foreground hover:border-primary',
 								)}
 							>
-								{activeFolded ? activeFolded.label : 'More'}
+								{activeFolded ? activeFolded.label : translate('shared.filterTabs.more')}
 								<span
 									aria-hidden="true"
 									className={cn('tabular-nums', 'text-[13px] font-medium opacity-60')}
@@ -329,7 +331,7 @@ function FoldablePillTabs<T extends string | undefined>({
 					</span>
 				))}
 				<span className={cn(PILL_TRIGGER_CLASS, 'inline-flex')}>
-					More <span className="text-[13px]">000</span>
+					{translate('shared.filterTabs.more')} <span className="text-[13px]">000</span>
 					<ChevronDown className="size-3.5" />
 				</span>
 			</div>

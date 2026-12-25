@@ -18,6 +18,7 @@ import {
 	X,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 // The consent page for "Connect" in Claude (docs/reference/mcp-oauth.md). Claude sends the person here with an
 // authorize request; the page asks the server to check it (preview), shows who is asking and what they would get,
@@ -153,6 +154,7 @@ function StatusScreen({
 	reference?: string
 	live?: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const headingRef = useHeadingFocus(screen)
 	return (
 		<Shell>
@@ -180,7 +182,7 @@ function StatusScreen({
 			{action && <div className="space-y-2">{action}</div>}
 			{reference && (
 				<p className="text-center font-mono text-xs text-muted-foreground">
-					Reference: {reference}
+					{t('entry.oauth.reference', { reference })}
 				</p>
 			)}
 		</Shell>
@@ -188,17 +190,19 @@ function StatusScreen({
 }
 
 function CheckingScreen() {
+	const { t } = useTranslation('leftovers')
 	return (
 		<Shell>
 			<output className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
 				<Spinner />
-				Checking this request...
+				{t('entry.oauth.checking')}
 			</output>
 		</Shell>
 	)
 }
 
 function ErrorView({ error, onRetry }: { error: ErrorScreen; onRetry: () => void }) {
+	const { t } = useTranslation('leftovers')
 	switch (error.kind) {
 		case 'unknown_app':
 			return (
@@ -206,10 +210,10 @@ function ErrorView({ error, onRetry }: { error: ErrorScreen; onRetry: () => void
 					screen="unknown_app"
 					tone="red"
 					icon={<OctagonAlert size={20} />}
-					title="Maskin doesn't recognise this app"
+					title={t('entry.oauth.unknownAppTitle')}
 					reference="client_not_allowlisted"
 				>
-					Only apps Maskin has approved can ask for access. Nothing was shared.
+					{t('entry.oauth.unknownApp')}
 				</StatusScreen>
 			)
 		case 'redirect_mismatch':
@@ -218,11 +222,10 @@ function ErrorView({ error, onRetry }: { error: ErrorScreen; onRetry: () => void
 					screen="redirect_mismatch"
 					tone="red"
 					icon={<OctagonAlert size={20} />}
-					title="This link doesn't match the app"
+					title={t('entry.oauth.mismatchTitle')}
 					reference="bad_redirect_uri"
 				>
-					The address this app asked to return to isn't one it registered with Maskin. For your
-					safety nothing was shared and you weren't sent back.
+					{t('entry.oauth.mismatch')}
 				</StatusScreen>
 			)
 		case 'incomplete':
@@ -231,18 +234,17 @@ function ErrorView({ error, onRetry }: { error: ErrorScreen; onRetry: () => void
 					screen="incomplete"
 					tone="amber"
 					icon={<CircleAlert size={20} />}
-					title="Claude's request is incomplete"
+					title={t('entry.oauth.incompleteTitle')}
 					reference={error.code}
 					action={
 						error.backUrl ? (
 							<Button asChild className="w-full">
-								<a href={error.backUrl}>Back to Claude</a>
+								<a href={error.backUrl}>{t('entry.oauth.backToClaude')}</a>
 							</Button>
 						) : undefined
 					}
 				>
-					Maskin can't accept what it sent. Nothing was shared. Go back to Claude and try connecting
-					again.
+					{t('entry.oauth.incomplete')}
 				</StatusScreen>
 			)
 		case 'cannot_check':
@@ -251,14 +253,14 @@ function ErrorView({ error, onRetry }: { error: ErrorScreen; onRetry: () => void
 					screen="cannot_check"
 					tone="amber"
 					icon={<CircleAlert size={20} />}
-					title="Maskin couldn't check this request"
+					title={t('entry.oauth.cannotCheckTitle')}
 					action={
 						<Button type="button" className="w-full" onClick={onRetry}>
-							Try again
+							{t('entry.oauth.tryAgain')}
 						</Button>
 					}
 				>
-					We couldn't check the request just now. Nothing was shared. Try again in a minute.
+					{t('entry.oauth.cannotCheck')}
 				</StatusScreen>
 			)
 		case 'unavailable':
@@ -267,9 +269,9 @@ function ErrorView({ error, onRetry }: { error: ErrorScreen; onRetry: () => void
 					screen="unavailable"
 					tone="muted"
 					icon={<ShieldOff size={20} />}
-					title="Not available for your account yet"
+					title={t('entry.oauth.unavailableTitle')}
 				>
-					Connecting apps to Maskin isn't switched on for you yet. Nothing was shared.
+					{t('entry.oauth.unavailable')}
 				</StatusScreen>
 			)
 	}
@@ -295,6 +297,7 @@ function ConsentView({
 	preview,
 	params,
 }: { preview: OauthPreviewResponse; params: OauthAuthorizeParams }) {
+	const { t } = useTranslation('leftovers')
 	const navigate = useNavigate()
 	const { client, workspaces } = preview
 	const actor = getStoredActor()
@@ -360,28 +363,29 @@ function ConsentView({
 				live
 				tone={connected ? 'green' : 'muted'}
 				icon={connected ? <Check size={20} /> : <X size={20} />}
-				title={connected ? 'Connected' : 'Request denied'}
+				title={connected ? t('entry.oauth.connected') : t('entry.oauth.denied')}
 				action={
 					<p className="text-center text-xs text-muted-foreground">
-						Nothing happening?{' '}
+						{t('entry.oauth.nothingHappening')}{' '}
 						<a
 							href={outcome.url}
 							className="rounded-sm font-medium text-primary underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
 							rel="noopener noreferrer"
 						>
-							Continue to {client.redirect_host}
+							{t('entry.oauth.continueTo', { host: client.redirect_host })}
 						</a>
 					</p>
 				}
 			>
 				{connected ? (
-					<>
-						{client.client_name} can now use{' '}
-						<span className="font-medium text-foreground">{outcome.workspaceName}</span>. Going back
-						to {client.client_name}. You can close this page.
-					</>
+					<Trans
+						i18nKey="entry.oauth.connectedBody"
+						ns="leftovers"
+						values={{ client: client.client_name, workspace: outcome.workspaceName }}
+						components={{ ws: <span className="font-medium text-foreground" /> }}
+					/>
 				) : (
-					`Nothing was shared. Going back to ${client.client_name}. You can close this page.`
+					t('entry.oauth.deniedBody', { client: client.client_name })
 				)}
 			</StatusScreen>
 		)
@@ -396,17 +400,16 @@ function ConsentView({
 						tabIndex={-1}
 						className="text-2xl font-semibold tracking-tight outline-none"
 					>
-						No workspace to connect
+						{t('entry.oauth.noWorkspaceTitle')}
 					</h1>
 					<p className="text-sm text-muted-foreground">
-						You're not a member of any workspace. Ask a teammate to invite you, then press Connect
-						in {client.client_name} again.
+						{t('entry.oauth.noWorkspace', { client: client.client_name })}
 					</p>
 				</div>
 				<div className="space-y-2">
 					{failed && (
 						<p role="alert" className="text-center text-xs text-error">
-							We couldn't send your answer. Check your connection and try again.
+							{t('entry.oauth.sendFailed')}
 						</p>
 					)}
 					<Button
@@ -416,18 +419,14 @@ function ConsentView({
 						disabled={busy !== null}
 						onClick={deny}
 					>
-						Deny
+						{t('entry.oauth.deny')}
 					</Button>
 				</div>
 			</Shell>
 		)
 	}
 
-	const workspaceLabel = selected ? (
-		<strong className="font-semibold">{selected.name}</strong>
-	) : (
-		'the workspace you choose'
-	)
+	const wsComponents = { ws: <strong className="font-semibold" /> }
 	const viewerRole = selected?.role === 'viewer' ? selected.role : null
 
 	return (
@@ -438,16 +437,18 @@ function ConsentView({
 					tabIndex={-1}
 					className="text-2xl font-semibold tracking-tight outline-none"
 				>
-					Connect {client.client_name} to Maskin
+					{t('entry.oauth.connectTitle', { client: client.client_name })}
 				</h1>
 				<p className="mt-1 text-sm text-muted-foreground">
-					Signed in as {actor?.email ?? actor?.name ?? 'you'}.{' '}
+					{t('entry.oauth.signedInAs', {
+						who: actor?.email ?? actor?.name ?? t('entry.oauth.you'),
+					})}{' '}
 					<button
 						type="button"
 						onClick={notYou}
 						className="text-primary hover:text-primary-hover focus-visible:underline"
 					>
-						Not you?
+						{t('entry.oauth.notYou')}
 					</button>
 				</p>
 			</div>
@@ -465,7 +466,7 @@ function ConsentView({
 							<span className="text-sm font-semibold text-foreground">{client.client_name}</span>
 							<span className="inline-flex items-center gap-1 rounded-md bg-status-live-bg px-2 py-0.5 text-[11px] font-semibold text-status-live-text">
 								<ShieldCheck size={12} aria-hidden="true" />
-								Approved by Maskin
+								{t('entry.oauth.approved')}
 							</span>
 						</div>
 						<div className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
@@ -476,29 +477,35 @@ function ConsentView({
 				<div className="flex items-center gap-2 border-t border-border-subtle px-4 py-2.5 text-xs text-muted-foreground">
 					<CornerDownRight size={14} aria-hidden="true" className="shrink-0" />
 					<span>
-						After you choose, you go back to{' '}
-						<span className="font-mono text-foreground">{client.redirect_host}</span>
+						<Trans
+							i18nKey="entry.oauth.afterChoose"
+							ns="leftovers"
+							values={{ host: client.redirect_host }}
+							components={{ host: <span className="font-mono text-foreground" /> }}
+						/>
 					</span>
 				</div>
 			</div>
 
 			{only ? (
 				<div className="space-y-2">
-					<h2 className="text-sm font-semibold text-foreground">Workspace</h2>
+					<h2 className="text-sm font-semibold text-foreground">{t('entry.oauth.workspace')}</h2>
 					<div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-3.5">
 						<span className="min-w-0 truncate text-sm font-medium text-foreground">
 							{only.name}
 						</span>
-						<span className="shrink-0 text-xs text-muted-foreground">Your only workspace</span>
+						<span className="shrink-0 text-xs text-muted-foreground">
+							{t('entry.oauth.onlyWorkspace')}
+						</span>
 					</div>
 				</div>
 			) : (
 				<div className="space-y-2">
 					<h2 id="workspace-heading" className="text-sm font-semibold text-foreground">
-						Choose a workspace
+						{t('entry.oauth.chooseWorkspace')}
 					</h2>
 					<p className="text-xs text-muted-foreground">
-						{client.client_name} connects to one workspace at a time.
+						{t('entry.oauth.oneAtATime', { client: client.client_name })}
 					</p>
 					<RadioGroup
 						aria-labelledby="workspace-heading"
@@ -527,37 +534,43 @@ function ConsentView({
 
 			<section aria-labelledby="access-heading" className="space-y-2">
 				<h2 id="access-heading" className="text-sm font-semibold text-foreground">
-					What {client.client_name} can do
+					{t('entry.oauth.canDo', { client: client.client_name })}
 				</h2>
 				<div className="rounded-xl border border-border bg-surface-sunken">
 					<ul className="space-y-2 p-4">
 						<AccessItem allowed>
-							See everything you can see in {workspaceLabel}: objects, files, comments and agents.
+							{selected ? (
+								<Trans
+									i18nKey="entry.oauth.seeSelected"
+									ns="leftovers"
+									values={{ workspace: selected.name }}
+									components={wsComponents}
+								/>
+							) : (
+								t('entry.oauth.seeUnselected')
+							)}
 						</AccessItem>
 						{viewerRole ? (
 							<AccessItem allowed={false}>
-								Can't change anything: you're a {inviteRoleLabel(viewerRole).toLowerCase()} in{' '}
-								{workspaceLabel}, so {client.client_name} can't either.
+								<Trans
+									i18nKey="entry.oauth.viewer"
+									ns="leftovers"
+									values={{
+										role: inviteRoleLabel(viewerRole).toLowerCase(),
+										workspace: selected?.name,
+										client: client.client_name,
+									}}
+									components={wsComponents}
+								/>
 							</AccessItem>
 						) : (
-							<AccessItem allowed>
-								Create and change things as you, including deleting them. Changes show under your
-								name.
-							</AccessItem>
+							<AccessItem allowed>{t('entry.oauth.write')}</AccessItem>
 						)}
-						<AccessItem allowed={false}>
-							Never gets your password or your other workspaces.
-						</AccessItem>
+						<AccessItem allowed={false}>{t('entry.oauth.never')}</AccessItem>
 					</ul>
 					<div className="space-y-1.5 border-t border-border-subtle px-4 py-2.5 text-xs text-muted-foreground">
-						<p>
-							It stays connected until you disconnect it in Settings &gt; MCP. It also disconnects
-							itself after 30 days unused.
-						</p>
-						<p>
-							Removing Maskin inside {client.client_name} may not end access. Disconnect it in
-							Settings &gt; MCP too.
-						</p>
+						<p>{t('entry.oauth.stays')}</p>
+						<p>{t('entry.oauth.removing', { client: client.client_name })}</p>
 					</div>
 				</div>
 			</section>
@@ -566,8 +579,8 @@ function ConsentView({
 				{failed && (
 					<p role="alert" className="text-center text-xs text-error">
 						{failed === 'allow'
-							? `We couldn't connect ${client.client_name}. Check your connection and try again.`
-							: "We couldn't send your answer. Check your connection and try again."}
+							? t('entry.oauth.connectFailed', { client: client.client_name })
+							: t('entry.oauth.sendFailed')}
 					</p>
 				)}
 				<Button
@@ -580,10 +593,10 @@ function ConsentView({
 					{busy === 'allow' ? (
 						<output className="inline-flex items-center gap-2">
 							<Spinner />
-							Connecting...
+							{t('entry.oauth.connecting')}
 						</output>
 					) : (
-						'Allow'
+						t('entry.oauth.allow')
 					)}
 				</Button>
 				<Button
@@ -593,11 +606,11 @@ function ConsentView({
 					disabled={busy !== null}
 					onClick={deny}
 				>
-					Deny
+					{t('entry.oauth.deny')}
 				</Button>
 				{!selected && (
 					<p id="allow-helper" className="text-center text-xs text-muted-foreground">
-						Choose a workspace to continue.
+						{t('entry.oauth.chooseToContinue')}
 					</p>
 				)}
 			</div>

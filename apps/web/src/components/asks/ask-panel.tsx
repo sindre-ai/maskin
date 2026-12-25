@@ -14,6 +14,7 @@ import { Separator } from '@/components/ui/separator'
 import type { ActorListItem, NotificationResponse } from '@/lib/api'
 import { Check, Clock, X } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export type AskResponse = 'approve' | 'hold'
 
@@ -28,32 +29,42 @@ interface AskPanelProps {
 	onRespond: (id: string, response: AskResponse) => void
 }
 
-function doneLabel(notification: NotificationResponse, override?: AskResponse): string {
+type DoneState = 'approved' | 'held' | 'dismissed' | 'resolved'
+
+const DONE_KEYS: Record<DoneState, string> = {
+	approved: 'home.asks.done.approved',
+	held: 'home.asks.done.held',
+	dismissed: 'home.asks.done.dismissed',
+	resolved: 'home.asks.done.resolved',
+}
+
+function doneState(notification: NotificationResponse, override?: AskResponse): DoneState {
 	const response = override ?? notification.metadata?.response
-	if (response === 'approve') return 'Approved'
-	if (response === 'hold') return 'Held'
-	if (notification.status === 'dismissed') return 'Dismissed'
-	return 'Resolved'
+	if (response === 'approve') return 'approved'
+	if (response === 'hold') return 'held'
+	if (notification.status === 'dismissed') return 'dismissed'
+	return 'resolved'
 }
 
 function DonePill({
 	notification,
 	override,
 }: { notification: NotificationResponse; override?: AskResponse }) {
-	const label = doneLabel(notification, override)
+	const { t } = useTranslation('leftovers')
+	const state = doneState(notification, override)
 	const tone =
-		label === 'Approved'
+		state === 'approved'
 			? 'border-transparent bg-success/15 text-success'
-			: label === 'Held'
+			: state === 'held'
 				? 'border-transparent bg-warning/10 text-warning'
 				: 'border-transparent bg-muted text-muted-foreground'
-	const Icon = label === 'Approved' ? Check : label === 'Held' ? Clock : undefined
+	const Icon = state === 'approved' ? Check : state === 'held' ? Clock : undefined
 	return (
 		<span
 			className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${tone}`}
 		>
 			{Icon && <Icon className="size-3" />}
-			{label}
+			{t(DONE_KEYS[state])}
 		</span>
 	)
 }
@@ -67,6 +78,7 @@ export function AskPanel({
 	actorsById,
 	onRespond,
 }: AskPanelProps) {
+	const { t } = useTranslation('leftovers')
 	// Optimistically record which way a human answered so the done label is
 	// correct the instant a button is pressed, before the refetch lands.
 	const [localResponse, setLocalResponse] = useState<Record<string, AskResponse>>({})
@@ -86,7 +98,8 @@ export function AskPanel({
 	}
 
 	const askText = (a: NotificationResponse) => a.content ?? a.title
-	const actorName = (a: NotificationResponse) => actorsById.get(a.sourceActorId)?.name ?? 'Agent'
+	const actorName = (a: NotificationResponse) =>
+		actorsById.get(a.sourceActorId)?.name ?? t('home.asks.agent')
 
 	return (
 		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
@@ -106,7 +119,7 @@ export function AskPanel({
 							variant="ghost"
 							size="sm"
 							className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
-							aria-label="Close"
+							aria-label={t('home.asks.close')}
 						>
 							<X className="size-4" />
 						</Button>
@@ -117,8 +130,8 @@ export function AskPanel({
 
 				{asks.length === 0 ? (
 					<EmptyState
-						title="Nothing waiting here"
-						description="Agents will surface an ask here when they need your input."
+						title={t('home.asks.empty.title')}
+						description={t('home.asks.empty.description')}
 					/>
 				) : (
 					<ul className="min-h-0 divide-y divide-border">
@@ -138,7 +151,7 @@ export function AskPanel({
 								<div className="flex shrink-0 items-center gap-1.5">
 									<Button type="button" size="sm" onClick={() => handleRespond(a, 'approve')}>
 										<Check className="mr-1 size-3" />
-										Approve
+										{t('home.asks.approve')}
 									</Button>
 								</div>
 							</li>
@@ -165,15 +178,13 @@ export function AskPanel({
 				<ResponsiveDialogFooter className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
 					{pendingCount > 1 ? (
 						<Button type="button" size="sm" variant="outline" onClick={handleApproveAll}>
-							Approve all {pendingCount}
+							{t('home.asks.approveAll', { total: pendingCount })}
 						</Button>
 					) : (
 						<span aria-hidden="true" />
 					)}
 					<span className="text-xs text-muted-foreground">
-						{pendingCount > 0
-							? 'Each agent replies in its own thread'
-							: 'Nothing left waiting here'}
+						{pendingCount > 0 ? t('home.asks.footerPending') : t('home.asks.footerDone')}
 					</span>
 				</ResponsiveDialogFooter>
 			</ResponsiveDialogContent>

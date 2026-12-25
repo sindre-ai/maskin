@@ -1,5 +1,6 @@
 import type * as PopoverPrimitive from '@radix-ui/react-popover'
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -62,7 +63,8 @@ type ResponsivePopoverContentProps = React.ComponentPropsWithoutRef<
 const ResponsivePopoverContent = React.forwardRef<
 	React.ElementRef<typeof PopoverPrimitive.Content>,
 	ResponsivePopoverContentProps
->(({ className, children, accessibleTitle = 'Options', hideCloseButton, ...props }, ref) => {
+>(({ className, children, accessibleTitle, hideCloseButton, ...props }, ref) => {
+	const { t } = useTranslation('leftovers')
 	if (useMode() === 'sheet') {
 		return (
 			<SheetContent
@@ -76,7 +78,7 @@ const ResponsivePopoverContent = React.forwardRef<
 				)}
 				{...props}
 			>
-				<SheetTitle className="sr-only">{accessibleTitle}</SheetTitle>
+				<SheetTitle className="sr-only">{accessibleTitle ?? t('shared.ui.options')}</SheetTitle>
 				{children}
 			</SheetContent>
 		)

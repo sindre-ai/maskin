@@ -1,7 +1,9 @@
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
+import i18n from '@/lib/i18n'
 import { Fragment } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * One option of an agent's decision, as the reader taps it.
@@ -27,7 +29,10 @@ export function suggestedLine(options: readonly DecisionOption[]): string | null
 		const trimmed = line.trim()
 		return trimmed.endsWith('.') ? trimmed : `${trimmed}.`
 	})
-	return [`Suggested: ${option.label}.`, ...reasons].join(' ')
+	return [
+		i18n.t('shared.decision.suggested', { ns: 'leftovers', label: option.label }),
+		...reasons,
+	].join(' ')
 }
 
 /**
@@ -62,6 +67,7 @@ export function DecisionOptions({
 	/** Options that cannot be taken right now (a post over its limit cannot be approved). */
 	disabledIds?: readonly string[]
 }) {
+	const { t } = useTranslation('leftovers')
 	// Answering posts a comment, which a viewer cannot do.
 	const canWrite = useCanWrite()
 	// A lone option is the bar, recommended or not, when the caller drops the tag for it.
@@ -90,7 +96,7 @@ export function DecisionOptions({
 							{/* Out of the accessible name on purpose: the button is its label. */}
 							{!alone && (
 								<span aria-hidden className="shrink-0 text-[11px] font-semibold opacity-70">
-									Recommended
+									{t('shared.decision.recommended')}
 								</span>
 							)}
 						</Button>

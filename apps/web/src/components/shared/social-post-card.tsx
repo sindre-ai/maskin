@@ -18,6 +18,7 @@ import {
 	ThumbsUp,
 } from 'lucide-react'
 import { type ReactNode, useCallback, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export type PostNetwork = 'linkedin' | 'instagram' | 'facebook'
 
@@ -63,10 +64,11 @@ const NETWORK_NAME: Record<PostNetwork, string> = {
 
 /** The author row: the name the draft gives, else the person looking at it. Never a provider id. */
 function useAuthor(preview: ObjectPreview): { name: string; headline: string | null } {
+	const { t } = useTranslation('leftovers')
 	const named = preview.author?.name?.trim()
 	const viewer = getStoredActor()?.name?.trim()
 	return {
-		name: named || viewer || 'You',
+		name: named || viewer || t('shared.post.you'),
 		headline: preview.author?.headline?.trim() || null,
 	}
 }
@@ -125,6 +127,7 @@ function MediaItem({
 	/** Instagram draws every slide in the same box (4:5) so a carousel does not jump in height. */
 	frame?: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const { data: file, isError } = useFile(workspaceId, media.file_id)
 	const box = cn(
 		'flex w-full items-center justify-center bg-muted',
@@ -133,7 +136,7 @@ function MediaItem({
 	if (isError) {
 		return (
 			<div role="alert" className={cn(box, 'px-3 text-center text-xs text-destructive')}>
-				{`Could not load ${media.name}.`}
+				{t('shared.post.mediaFailed', { name: media.name })}
 			</div>
 		)
 	}
@@ -179,6 +182,7 @@ function PostMedia({
 	media: PreviewMedia[]
 	network: PostNetwork
 }) {
+	const { t } = useTranslation('leftovers')
 	const track = useRef<HTMLUListElement>(null)
 	const [index, setIndex] = useState(0)
 	const frame = network === 'instagram'
@@ -210,7 +214,7 @@ function PostMedia({
 			// biome-ignore lint/a11y/useSemanticElements: a fieldset would bring its own border and legend styling
 			role="group"
 			aria-roledescription="carousel"
-			aria-label={`${media.length} slides`}
+			aria-label={t('shared.post.slides', { count: media.length })}
 			className="relative"
 		>
 			<ul
@@ -223,7 +227,7 @@ function PostMedia({
 					<li
 						key={item.file_id}
 						aria-roledescription="slide"
-						aria-label={`${i + 1} of ${media.length}`}
+						aria-label={t('shared.post.slideOf', { index: i + 1, total: media.length })}
 						className="m-0! w-full shrink-0 snap-center p-0!"
 					>
 						<MediaItem workspaceId={workspaceId} media={item} frame={frame} />
@@ -239,7 +243,7 @@ function PostMedia({
 			{index > 0 ? (
 				<button
 					type="button"
-					aria-label="Previous slide"
+					aria-label={t('shared.post.previousSlide')}
 					onClick={() => go(index - 1)}
 					className="absolute left-2 top-1/2 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-background/90 text-foreground shadow md:flex"
 				>
@@ -249,7 +253,7 @@ function PostMedia({
 			{index < media.length - 1 ? (
 				<button
 					type="button"
-					aria-label="Next slide"
+					aria-label={t('shared.post.nextSlide')}
 					onClick={() => go(index + 1)}
 					className="absolute right-2 top-1/2 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-background/90 text-foreground shadow md:flex"
 				>
@@ -265,6 +269,7 @@ function PostMedia({
  * pressed, and there are no likes, counts or post time, because none of them exist yet.
  */
 function ReactionBar({ network }: { network: PostNetwork }) {
+	const { t } = useTranslation('leftovers')
 	if (network === 'instagram') {
 		return (
 			<div aria-hidden data-post-actions="instagram" className="flex items-center gap-4 px-3 py-2">
@@ -278,15 +283,15 @@ function ReactionBar({ network }: { network: PostNetwork }) {
 	const items =
 		network === 'linkedin'
 			? [
-					{ icon: ThumbsUp, label: 'Like' },
-					{ icon: MessageSquare, label: 'Comment' },
-					{ icon: Repeat2, label: 'Repost' },
-					{ icon: Send, label: 'Send' },
+					{ icon: ThumbsUp, label: t('shared.post.like') },
+					{ icon: MessageSquare, label: t('shared.post.comment') },
+					{ icon: Repeat2, label: t('shared.post.repost') },
+					{ icon: Send, label: t('shared.post.send') },
 				]
 			: [
-					{ icon: ThumbsUp, label: 'Like' },
-					{ icon: MessageCircle, label: 'Comment' },
-					{ icon: Share2, label: 'Share' },
+					{ icon: ThumbsUp, label: t('shared.post.like') },
+					{ icon: MessageCircle, label: t('shared.post.comment') },
+					{ icon: Share2, label: t('shared.post.share') },
 				]
 	return (
 		<div
@@ -338,6 +343,7 @@ export function SocialPostCard({
 	ringOnFocus = false,
 	className,
 }: SocialPostCardProps) {
+	const { t } = useTranslation('leftovers')
 	const network = postNetworkOf(preview.kind)
 	const author = useAuthor(preview)
 	if (!network) return <>{children}</>
@@ -385,7 +391,7 @@ export function SocialPostCard({
 	return (
 		<article
 			data-social-post={network}
-			aria-label={`${NETWORK_NAME[network]} post preview`}
+			aria-label={t('shared.post.preview', { network: NETWORK_NAME[network] })}
 			className={cn(
 				'@container overflow-hidden rounded-lg border border-border bg-card',
 				className,
@@ -421,18 +427,19 @@ export function PostMoreButton({
 	onClick: () => void
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<button
 			type="button"
 			aria-expanded={open}
-			aria-label={open ? 'Show less of the post' : 'Show the full post'}
+			aria-label={open ? t('shared.post.showLessAria') : t('shared.post.showFullAria')}
 			onClick={onClick}
 			className={cn(
 				'block py-1 text-[13px] font-semibold text-muted-foreground hover:text-foreground hover:underline max-md:min-h-11',
 				className,
 			)}
 		>
-			{open ? 'Show less' : '…more'}
+			{open ? t('shared.previewMeta.showLess') : t('shared.post.more')}
 		</button>
 	)
 }

@@ -11,6 +11,7 @@ import type {
 	MarketplaceLoopItem,
 } from '@/lib/api'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ROW_ACTION_CLASS, RowPill } from './marketplace-row'
 
 interface ItemInstallControlsProps {
@@ -35,6 +36,7 @@ export function ItemInstallControls({
 	installedEntity,
 	row = false,
 }: ItemInstallControlsProps) {
+	const { t } = useTranslation('leftovers')
 	const installMutation = useInstallMarketplaceItem(workspaceId)
 	const uninstallMutation = useUninstallMarketplaceItem(workspaceId)
 	const [removeOpen, setRemoveOpen] = useState(false)
@@ -48,14 +50,14 @@ export function ItemInstallControls({
 	if (row) {
 		return isCurrentlyInstalled ? (
 			<>
-				<RowPill>Added</RowPill>
+				<RowPill>{t('marketplace.status.added')}</RowPill>
 				<Button
 					size="sm"
 					variant="outline"
 					className={ROW_ACTION_CLASS}
 					onClick={() => setRemoveOpen(true)}
 				>
-					Remove
+					{t('marketplace.action.remove')}
 				</Button>
 				<UninstallDialog
 					open={removeOpen}
@@ -88,7 +90,7 @@ export function ItemInstallControls({
 					installMutation.mutate(item.id)
 				}}
 			>
-				{installMutation.isPending ? 'Adding…' : 'Add'}
+				{installMutation.isPending ? t('marketplace.action.adding') : t('marketplace.action.add')}
 			</Button>
 		)
 	}
@@ -101,7 +103,7 @@ export function ItemInstallControls({
 			{isCurrentlyInstalled ? (
 				<>
 					<Badge variant="secondary" className="text-[11px] font-medium">
-						Installed
+						{t('marketplace.status.installed')}
 					</Badge>
 					<Button
 						size="sm"
@@ -109,7 +111,7 @@ export function ItemInstallControls({
 						className="relative h-7 text-xs text-muted-foreground hover:text-destructive"
 						onClick={() => setRemoveOpen(true)}
 					>
-						Remove
+						{t('marketplace.action.remove')}
 					</Button>
 					<UninstallDialog
 						open={removeOpen}
@@ -146,7 +148,9 @@ export function ItemInstallControls({
 						installMutation.mutate(item.id)
 					}}
 				>
-					{installMutation.isPending ? 'Installing…' : 'Install'}
+					{installMutation.isPending
+						? t('marketplace.action.installing')
+						: t('marketplace.action.install')}
 				</Button>
 			)}
 		</div>

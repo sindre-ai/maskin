@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useActors, useDefaultChatAgent } from '@/hooks/use-actors'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const LAST_AGENT_KEY = 'desktop-teach-agent'
 
@@ -56,6 +57,7 @@ export function TeachDialog({
 	workspaceId: string
 	onStart: (input: TeachStartInput) => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const { data: actors } = useActors(workspaceId, { enabled: open })
 	const defaultAgent = useDefaultChatAgent()
 	const agents = useMemo(
@@ -93,19 +95,20 @@ export function TeachDialog({
 			<DialogContent className="sm:max-w-lg">
 				<form onSubmit={handleStart} className="flex flex-col gap-4">
 					<DialogHeader>
-						<DialogTitle>Teach a task</DialogTitle>
-						<DialogDescription>
-							Show an agent how to do something once, on this desktop. It turns what you do into a
-							skill it can run on its own later.
-						</DialogDescription>
+						<DialogTitle>{t('home.desktop.teach.title')}</DialogTitle>
+						<DialogDescription>{t('home.desktop.teach.description')}</DialogDescription>
 					</DialogHeader>
 
 					<div className="flex flex-col gap-1.5">
-						<Label htmlFor="teach-agent">Which agent should learn it?</Label>
+						<Label htmlFor="teach-agent">{t('home.desktop.teach.agentLabel')}</Label>
 						<Select value={agentId} onValueChange={setPicked} disabled={agents.length === 0}>
 							<SelectTrigger id="teach-agent">
 								<SelectValue
-									placeholder={agents.length === 0 ? 'No agents yet' : 'Pick an agent'}
+									placeholder={
+										agents.length === 0
+											? t('home.desktop.teach.noAgents')
+											: t('home.desktop.teach.pickAgent')
+									}
 								/>
 							</SelectTrigger>
 							<SelectContent>
@@ -119,23 +122,18 @@ export function TeachDialog({
 					</div>
 
 					<div className="flex flex-col gap-1.5">
-						<Label htmlFor="teach-description">What are you about to show?</Label>
+						<Label htmlFor="teach-description">{t('home.desktop.teach.whatLabel')}</Label>
 						<Textarea
 							id="teach-description"
 							value={description}
 							onChange={(e) => setDescription(e.target.value)}
-							placeholder="e.g. Export last week's report from the dashboard as a PDF"
+							placeholder={t('home.desktop.teach.placeholder')}
 							rows={3}
 							maxLength={2000}
 						/>
 					</div>
 
-					<p className="text-[13px] text-muted-foreground">
-						Everything you click and type on the desktop is recorded, including anything you type
-						into a password field, and the agent will see it. Don't enter real credentials while
-						teaching. Screenshots are deleted once the agent has finished learning, and recording
-						stops by itself after 10 minutes.
-					</p>
+					<p className="text-[13px] text-muted-foreground">{t('home.desktop.teach.warning')}</p>
 
 					<DialogFooter>
 						<Button
@@ -144,10 +142,10 @@ export function TeachDialog({
 							className={PILL_BUTTON}
 							onClick={() => onOpenChange(false)}
 						>
-							Cancel
+							{t('home.desktop.teach.cancel')}
 						</Button>
 						<Button type="submit" className={PILL_BUTTON} disabled={!canStart}>
-							Start recording
+							{t('home.desktop.teach.start')}
 						</Button>
 					</DialogFooter>
 				</form>

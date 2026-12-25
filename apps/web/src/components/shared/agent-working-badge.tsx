@@ -9,6 +9,7 @@ import { useDuration } from '@/hooks/use-duration'
 import { useSession, useSessionLogs } from '@/hooks/use-sessions'
 import { PauseCircle } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from './actor-avatar'
 
 interface AgentWorkingBadgeProps {
@@ -22,13 +23,16 @@ export function AgentWorkingBadge({
 	workspaceId,
 	variant = 'compact',
 }: AgentWorkingBadgeProps) {
+	const { t } = useTranslation('leftovers')
 	const { data: session } = useSession(sessionId, workspaceId)
 	const { data: actor } = useActor(session?.actorId ?? '')
 	const { data: logs } = useSessionLogs(sessionId, workspaceId, true, { live: true })
 	const duration = useDuration(session?.startedAt)
 	const idle = useMemo(() => isSessionIdleAwaitingInput(logs ?? []), [logs])
 	const preview = useMemo(() => getLatestActivityPreview(logs ?? []), [logs])
-	const label = idle ? (actor?.name ?? 'Agent') : (actor?.name ?? 'Agent working')
+	const label = idle
+		? (actor?.name ?? t('shared.agentWorking.agent'))
+		: (actor?.name ?? t('shared.agentWorking.working'))
 
 	const Icon = idle ? (
 		<PauseCircle size={14} className="shrink-0 text-muted-foreground" />

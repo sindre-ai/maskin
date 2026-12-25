@@ -12,9 +12,11 @@ import {
 } from '@/components/ui/responsive-dialog'
 import { useCreateWorkspace } from '@/hooks/use-workspaces'
 import { ApiError } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { workspaceAwaitsCard } from '@/lib/welcome-landing'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The cap rejection is a plan limit, not a fault: a trial actor may own exactly
@@ -25,9 +27,9 @@ import { useState } from 'react'
 export function createErrorMessage(error: unknown): string | undefined {
 	if (!error) return undefined
 	if (error instanceof ApiError && error.code === 'OWNERSHIP_CAP_EXCEEDED') {
-		return `${error.message} Upgrade your plan in Settings → Billing to own more.`
+		return i18n.t('entry.newWorkspace.capReached', { ns: 'leftovers', message: error.message })
 	}
-	return "Couldn't create the workspace — try again"
+	return i18n.t('entry.newWorkspace.failed', { ns: 'leftovers' })
 }
 
 /**
@@ -44,6 +46,7 @@ export function NewWorkspaceDialog({
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const [name, setName] = useState('')
 	const navigate = useNavigate()
 	const createMutation = useCreateWorkspace()
@@ -81,19 +84,18 @@ export function NewWorkspaceDialog({
 			<ResponsiveDialogContent className="sm:max-w-md">
 				<form onSubmit={handleSubmit}>
 					<ResponsiveDialogHeader>
-						<ResponsiveDialogTitle>New workspace</ResponsiveDialogTitle>
+						<ResponsiveDialogTitle>{t('entry.newWorkspace.title')}</ResponsiveDialogTitle>
 						<ResponsiveDialogDescription>
-							A workspace has its own people, agents, flows and items. Your default agent crew comes
-							with it.
+							{t('entry.newWorkspace.description')}
 						</ResponsiveDialogDescription>
 					</ResponsiveDialogHeader>
 					<div className="mt-4 grid gap-2">
-						<Label htmlFor="new-workspace-name">Name</Label>
+						<Label htmlFor="new-workspace-name">{t('entry.newWorkspace.name')}</Label>
 						<Input
 							id="new-workspace-name"
 							value={name}
 							onChange={(e) => setName(e.target.value)}
-							placeholder="e.g. Acme"
+							placeholder={t('entry.newWorkspace.placeholder')}
 							className="max-md:h-11"
 							autoFocus
 						/>
@@ -107,7 +109,7 @@ export function NewWorkspaceDialog({
 							className="md:h-10 md:px-4"
 							onClick={() => handleOpenChange(false)}
 						>
-							Cancel
+							{t('entry.newWorkspace.cancel')}
 						</Button>
 						<Button
 							type="submit"
@@ -115,7 +117,9 @@ export function NewWorkspaceDialog({
 							className="md:h-10 md:px-4"
 							disabled={!trimmed || createMutation.isPending}
 						>
-							{createMutation.isPending ? 'Creating…' : 'Create workspace'}
+							{createMutation.isPending
+								? t('entry.newWorkspace.creating')
+								: t('entry.newWorkspace.create')}
 						</Button>
 					</ResponsiveDialogFooter>
 				</form>

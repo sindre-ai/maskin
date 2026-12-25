@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import type { MessagesListResponse } from '../lib/api'
 import { api } from '../lib/api'
 import { queryKeys } from '../lib/query-keys'
-import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from '../lib/workspace-role'
+import { isViewerRefusal, viewerReadOnlyMessage } from '../lib/workspace-role'
 
 type Status = 'removed' | 'ready'
 
@@ -72,7 +72,7 @@ export function useLinkPreviewStatus(conversationId: string, workspaceId: string
 		},
 		onError: (error, { messageId, url }, context) => {
 			if (context) applyStatus(queryClient, conversationId, messageId, url, context.undo)
-			if (isViewerRefusal(error)) toast.error(VIEWER_READ_ONLY_MESSAGE, { id: 'viewer-read-only' })
+			if (isViewerRefusal(error)) toast.error(viewerReadOnlyMessage(), { id: 'viewer-read-only' })
 			else toast.error('Could not change the preview')
 		},
 	})

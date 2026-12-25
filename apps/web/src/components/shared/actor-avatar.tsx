@@ -5,6 +5,7 @@ import { queryKeys } from '@/lib/query-keys'
 import { useWorkspace } from '@/lib/workspace-context'
 import { QueryClientContext, useQuery } from '@tanstack/react-query'
 import { type CSSProperties, useContext, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const AVATAR_PALETTE = [
 	'bg-[var(--st-in_progress-bg)] text-[var(--st-in_progress-text)]',
@@ -292,10 +293,11 @@ function WorkingRing({
 	queued: boolean
 	children: React.ReactNode
 }) {
+	const { t } = useTranslation('leftovers')
 	if (!working && queued) {
 		return (
 			<span
-				aria-label="Agent queued on this item"
+				aria-label={t('shared.avatar.queued')}
 				className="actor-avatar-queued-ring relative inline-flex shrink-0 items-center justify-center"
 			>
 				{children}
@@ -305,7 +307,7 @@ function WorkingRing({
 	if (!working) return <>{children}</>
 	return (
 		<span
-			aria-label="Agent working on this item"
+			aria-label={t('shared.avatar.working')}
 			className="actor-avatar-working-ring relative inline-flex shrink-0 items-center justify-center"
 		>
 			{children}

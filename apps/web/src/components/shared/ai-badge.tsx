@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 /**
  * A small "AI" marker shown next to an agent's name wherever an agent speaks to
@@ -6,16 +7,17 @@ import { cn } from '@/lib/cn'
  * agent's page to learn the author is an AI system (Art. 50(1) AI Act).
  */
 export function AiBadge({ className }: { className?: string }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<span
-			title="AI agent"
+			title={t('shared.aiBadge.title')}
 			data-testid="ai-badge"
 			className={cn(
 				'inline-flex shrink-0 items-center rounded border border-border px-1 text-[10px] font-medium leading-4 text-muted-foreground',
 				className,
 			)}
 		>
-			AI<span className="sr-only"> agent</span>
+			AI<span className="sr-only"> {t('shared.aiBadge.agent')}</span>
 		</span>
 	)
 }
