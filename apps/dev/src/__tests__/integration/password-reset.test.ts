@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { hashApiKey, hashPassword, issueApiKey, validateApiKey } from '@maskin/auth'
-import { passwordResetTokens } from '@maskin/db/schema'
+import { actorIdentities, passwordResetTokens } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { insertActor } from '../factories'
@@ -33,6 +33,7 @@ vi.mock('@maskin/auth', async (importOriginal) => {
 
 const { default: authRoutes, _resetPasswordResetLimiters } = await import('../../routes/auth')
 const { createPasswordResetToken, PASSWORD_RESET_TTL_MS } = await import('../../lib/password-reset')
+const { resolveProviderIdentity } = await import('../../lib/account-identities')
 
 const OLD_PASSWORD = 'old password 123'
 const NEW_PASSWORD = 'new password 456'
@@ -181,6 +182,44 @@ describe('Forgot password (real Postgres)', () => {
 		expect(await unknownRes.text()).toBe(knownBody)
 		await new Promise((r) => setTimeout(r, 100))
 		expect(sendPasswordResetEmailMock).not.toHaveBeenCalled()
+	})
+
+	describe('when a sign-in method joins a password account', () => {
+		const joinWith = (email: string, providerUserId = `g-${randomUUID()}`) =>
+			resolveProviderIdentity(db, {
+				provider: 'google',
+				providerUserId,
+				email,
+				emailVerified: true,
+			})
+
+		it('refuses the old password, still resets by email, and leaves a repeat sign-in alone', async () => {
+			const p = await person()
+			const email = p.email as string
+			expect((await login(email, OLD_PASSWORD)).status).toBe(200)
+
+			const providerUserId = `g-${randomUUID()}`
+			expect(await joinWith(email, providerUserId)).toEqual({ outcome: 'joined', actorId: p.id })
+
+			// The attacker's password no longer signs in.
+			expect((await login(email, OLD_PASSWORD)).status).toBe(401)
+
+			// Forgot password still sends a link, and it sets a new password.
+			sendPasswordResetEmailMock.mockClear()
+			expect((await post('/forgot-password', { email })).status).toBe(200)
+			const token = await tokenSentTo(email)
+			expect((await post('/reset-password', { token, password: NEW_PASSWORD })).status).toBe(200)
+			expect((await login(email, NEW_PASSWORD)).status).toBe(200)
+
+			// A returning sign-in with the same identity changes nothing: the new password stays.
+			expect(await joinWith(email, providerUserId)).toEqual({ outcome: 'existing', actorId: p.id })
+			expect((await login(email, NEW_PASSWORD)).status).toBe(200)
+			const identities = await db
+				.select()
+				.from(actorIdentities)
+				.where(eq(actorIdentities.actorId, p.id))
+			expect(identities).toHaveLength(1)
+		})
 	})
 
 	it('sends nothing for an account with no password, with the same answer', async () => {

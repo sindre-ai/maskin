@@ -11,7 +11,9 @@ vi.mock('@maskin/auth', async (importOriginal) => ({
 	evictApiKeyHash: mocks.evictApiKeyHash,
 }))
 
-const { linkIdentity, resolveProviderIdentity } = await import('../../lib/account-identities')
+const { canRequestPasswordReset, linkIdentity, resolveProviderIdentity } = await import(
+	'../../lib/account-identities'
+)
 const { createTestContext } = await import('../setup')
 
 const google = {
@@ -29,12 +31,13 @@ describe('resolveProviderIdentity', () => {
 	})
 
 	it('signs in the account that already holds the identity, without looking at the email', async () => {
-		const { db, mockResults } = createTestContext()
+		const { db, mockResults, calls } = createTestContext()
 		mockResults.selectQueue = [[{ actorId: 'actor-1' }]]
 		expect(await resolveProviderIdentity(db, { ...google, email: 'changed@else.com' })).toEqual({
 			outcome: 'existing',
 			actorId: 'actor-1',
 		})
+		expect(calls.updates).toEqual([])
 		expect(mocks.revokeActorKeys).not.toHaveBeenCalled()
 	})
 
@@ -111,6 +114,7 @@ describe('resolveProviderIdentity', () => {
 			email: 'ann@test.com',
 			emailVerified: true,
 		})
+		expect(calls.updates).toEqual([{ passwordHash: null }])
 		expect(mocks.revokeActorKeys).toHaveBeenCalledWith(expect.anything(), actor.id, [
 			'primary',
 			'login',
@@ -121,7 +125,7 @@ describe('resolveProviderIdentity', () => {
 	})
 
 	it('does not revoke keys when the insert loses a race for the same identity', async () => {
-		const { db, mockResults } = createTestContext()
+		const { db, mockResults, calls } = createTestContext()
 		const actor = buildActor({ email: 'ann@test.com' })
 		mockResults.selectQueue = [[], [actor], [], [{ actorId: actor.id }]]
 		mockResults.insertErrorQueue = [Object.assign(new Error('dup'), { code: '23505' })]
@@ -129,6 +133,7 @@ describe('resolveProviderIdentity', () => {
 			outcome: 'existing',
 			actorId: actor.id,
 		})
+		expect(calls.updates).toEqual([])
 		expect(mocks.evictApiKeyHash).not.toHaveBeenCalled()
 	})
 })
@@ -145,5 +150,24 @@ describe('linkIdentity', () => {
 		const { db, mockResults } = createTestContext()
 		mockResults.insert = []
 		expect(await linkIdentity(db, 'actor-1', google)).toBe(false)
+	})
+})
+
+describe('canRequestPasswordReset', () => {
+	it('allows an account that has a password, without a lookup', async () => {
+		const { db } = createTestContext()
+		expect(await canRequestPasswordReset(db, { id: 'a1', passwordHash: 'hash' })).toBe(true)
+	})
+
+	it('allows an account that lost its password to a joined sign-in method', async () => {
+		const { db, mockResults } = createTestContext()
+		mockResults.selectQueue = [[{ id: 'identity-1' }]]
+		expect(await canRequestPasswordReset(db, { id: 'a1', passwordHash: null })).toBe(true)
+	})
+
+	it('refuses an account with no password and no identity', async () => {
+		const { db, mockResults } = createTestContext()
+		mockResults.selectQueue = [[]]
+		expect(await canRequestPasswordReset(db, { id: 'a1', passwordHash: null })).toBe(false)
 	})
 })
