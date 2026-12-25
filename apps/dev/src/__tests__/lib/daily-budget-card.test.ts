@@ -211,6 +211,7 @@ describe('readBudgetSettings', () => {
 			timezone: 'Europe/Oslo',
 			stopShare: 100,
 			note: null,
+			noteFor: expect.any(Function),
 		})
 	})
 
