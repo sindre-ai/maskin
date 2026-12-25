@@ -8,7 +8,12 @@ import {
 	sessions,
 	workspaceMembers,
 } from '@maskin/db/schema'
-import { type CommentDecision, PILOT_REFUSAL } from '@maskin/shared'
+import {
+	type CommentDecision,
+	PILOT_REFUSAL,
+	PUSH_HOLD_KEY,
+	PUSH_HOLD_PERMISSION,
+} from '@maskin/shared'
 import { and, asc, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from './analytics/posthog'
 import { postComment } from './comments'
@@ -509,6 +514,9 @@ async function holdOnObject(
 				mentions: await cardRecipient(txDb, input.workspaceId, { driver: flowRow?.driver ?? null }),
 				decision: card.decision,
 				attention: 3,
+				// A permission hold is a platform event, not an ask: it stays in For You, never pushes,
+				// and the daily sheet lists it.
+				metadata: { [PUSH_HOLD_KEY]: PUSH_HOLD_PERMISSION },
 				authorSessionId: input.sessionId ?? undefined,
 			})
 			return refuse('new', Number(posted.comment.id))

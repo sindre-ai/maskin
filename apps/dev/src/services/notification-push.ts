@@ -7,7 +7,7 @@ import {
 	notifications,
 } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
-import { FOR_YOU_KIND, parseCommentDecision } from '@maskin/shared'
+import { FOR_YOU_KIND, PUSH_HOLD_KEY, parseCommentDecision } from '@maskin/shared'
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { trackNotificationSent, trackPushSent } from '../lib/analytics/notification-events'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
@@ -15,6 +15,7 @@ import { logger } from '../lib/logger'
 import {
 	DEFAULT_PUSH_PREFS,
 	LIMITS,
+	type PushCard,
 	PushLedger,
 	type PushPrefs,
 	type PushVerdict,
@@ -296,6 +297,11 @@ export class NotificationPushFanout {
 			now,
 			recentPushes,
 			hasDecision: earlyDecision !== null,
+			card: earlyDecision?.card ?? null,
+			// Workspace-wide, like the day cap below: only a floor card or a card ending within 24 hours buzzes.
+			floorsOnly: isFlagEnabledForWorkspace(n.workspaceId, FLAGS.PUSH_FLOORS_ONLY, {
+				actorId: targetActorId,
+			}),
 			// Workspace-wide: on for everyone in a workspace named in FF_WORKSPACE_FEATURES, and still
 			// on for a tester named in FF_TESTER_ACTOR_IDS.
 			dayCap: isFlagEnabledForWorkspace(n.workspaceId, FLAGS.PUSH_DAY_CAP, {
@@ -304,8 +310,10 @@ export class NotificationPushFanout {
 		})
 
 		if (verdict.action === 'skip') {
-			// A push the daily cap held back: counted once, flagged cap_hit, nothing was sent.
-			if (verdict.capHit === true && this.noteCapHeld(n.id)) {
+			// A push held back on purpose (the day cap, or the floors-only rule): counted once, flagged
+			// cap_hit with the reason, nothing was sent. The card stays in For You; the row is marked
+			// so the daily sheet lists it.
+			if (verdict.heldReason !== undefined && this.noteCapHeld(n.id)) {
 				void trackPushSent({
 					workspaceId: n.workspaceId,
 					actorId: targetActorId,
@@ -314,7 +322,9 @@ export class NotificationPushFanout {
 					category,
 					rollup: false,
 					capHit: true,
+					heldReason: verdict.heldReason,
 				})
+				if (verdict.heldReason !== 'day_cap') await this.markHeld(n.id, verdict.heldReason)
 			}
 			// Info for the categories a person waits on, so a missing push can be traced.
 			const log =
@@ -410,6 +420,20 @@ export class NotificationPushFanout {
 		}
 		// allSettled: a channel that throws (sendToActor should not) must not starve the others.
 		await Promise.allSettled(targets.map((c) => c.sendToActor(targetActorId, message)))
+	}
+
+	/** Marks a notification the floors-only rule held from push, so the daily sheet picks it up. */
+	private async markHeld(notificationId: string, reason: string): Promise<void> {
+		try {
+			await this.db
+				.update(notifications)
+				.set({
+					metadata: sql`coalesce(${notifications.metadata}, '{}'::jsonb) || ${JSON.stringify({ push_held: reason })}::jsonb`,
+				})
+				.where(eq(notifications.id, notificationId))
+		} catch (err) {
+			logger.warn('Could not mark a held push', { notificationId, error: String(err) })
+		}
 	}
 
 	/** True the first time a cap-held notification is seen, so a repeated event counts it once. */
@@ -617,6 +641,14 @@ export class NotificationPushFanout {
 				if (!decision) continue
 				const parent = Number(data.parentEventId)
 				const idx = decision.options.findIndex((o) => o.recommended)
+				const commentMeta = (data.metadata ?? {}) as Record<string, unknown>
+				const hold = commentMeta[PUSH_HOLD_KEY]
+				const card: PushCard = {
+					kind: decision.kind ?? 'decision',
+					expiresAt: decision.expires_at ?? null,
+					critical: data.attention === 5,
+					hold: typeof hold === 'string' ? hold : null,
+				}
 				const push: PushDecision = {
 					eventId: row.id,
 					parentEventId: Number.isSafeInteger(parent) && parent > 0 ? parent : null,
@@ -624,7 +656,7 @@ export class NotificationPushFanout {
 					options: decision.options.map((o) => ({ label: o.label, destructive: o.destructive })),
 					recommended: idx >= 0 ? idx : null,
 				}
-				return { title: decision.title, ask: decision.ask, push }
+				return { title: decision.title, ask: decision.ask, push, card }
 			}
 		} catch (err) {
 			logger.warn('Decision lookup for push failed', { notificationId: n.id, error: String(err) })
