@@ -1,6 +1,7 @@
 import sharedEn from '@maskin/shared/i18n/shared.en.json'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import leftoversEn from '../../locales/leftovers.en'
 import webEn from '../../locales/web.en.json'
 import { getUiLanguage, onUiLanguageChange } from '../ui-language'
 
@@ -36,12 +37,14 @@ function syncDocument(language: string): void {
 // when Danish is shown, so English people never download it.
 async function loadDanish(): Promise<void> {
 	if (i18n.hasResourceBundle('da', 'web') && i18n.hasResourceBundle('da', AREA_NS)) return
-	const [web, shared, area] = await Promise.all([
+	const [web, leftovers, shared, area] = await Promise.all([
 		import('../../locales/web.da.json'),
+		import('../../locales/leftovers.da'),
 		import('@maskin/shared/i18n/shared.da.json'),
 		Promise.all(Object.values(areaDaLoaders).map((load) => load())),
 	])
 	i18n.addResourceBundle('da', 'web', web.default)
+	i18n.addResourceBundle('da', 'leftovers', leftovers.default)
 	i18n.addResourceBundle('da', 'shared', shared.default)
 	i18n.addResourceBundle('da', AREA_NS, Object.assign({}, ...area))
 }
@@ -60,13 +63,13 @@ async function showLanguage(wanted: string): Promise<void> {
 
 void i18n.use(initReactI18next).init({
 	resources: {
-		en: { web: webEn, shared: sharedEn, [AREA_NS]: areaEn },
+		en: { web: webEn, leftovers: leftoversEn, shared: sharedEn, [AREA_NS]: areaEn },
 	},
 	lng: 'en',
 	fallbackLng: 'en',
 	supportedLngs: ['da', 'en'],
 	defaultNS: DEFAULT_NS,
-	ns: ['web', 'shared', AREA_NS],
+	ns: ['web', 'leftovers', 'shared', AREA_NS],
 	keySeparator: false,
 	nsSeparator: ':',
 	interpolation: { escapeValue: false },
