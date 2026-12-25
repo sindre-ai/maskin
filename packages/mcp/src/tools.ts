@@ -1351,7 +1351,7 @@ export const tools = {
 	// ─── Files ───────────────────────────────────────────────
 	create_file: {
 		description:
-			'Create a file in the workspace (design docs, notes, reports). The response has a `url` that any workspace member can open in a browser. Text content: pass `content` as a raw string. Binary content (images, PDFs, archives): set `encoding` to "base64" and pass base64 bytes. Max 10 MB after decoding (50 MB for `video/*`). Use the real `mime_type`; markdown renders inline, other types download. The file is linked to the chat you are in; pass `conversation_id` to link another chat and `object_id` to attach it to a work item.',
+			'Create a file in the workspace (design docs, notes, reports). The response has a `url` that any workspace member can open in a browser. Text content: pass `content` as a raw string. Binary content (images, PDFs, archives): set `encoding` to "base64" and pass base64 bytes. Max 10 MB after decoding (50 MB for `video/*`). Use the real `mime_type`; markdown renders inline, other types download. The file is linked to the chat you are in; pass `conversation_id` to link another chat and `object_id` to attach it to a work item. Pass `expected_size_bytes` and `expected_sha256` (of the decoded bytes) to have a short write refused with a 422. The reply has `sha256` and `warnings` (a file that looks cut off); for base64 the content is not echoed back (`content_omitted`). Do not retype base64 above about 15,000 characters. Upload from the sandbox with the upload-binary-file skill instead.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			name: z
@@ -1387,6 +1387,19 @@ export const tools = {
 				.enum(['base64', 'utf8'])
 				.optional()
 				.describe('Default "utf8". Use "base64" for binary files.'),
+			expected_size_bytes: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe('Size in bytes of the decoded content. A different size is refused (422).'),
+			expected_sha256: z
+				.string()
+				.regex(/^[0-9a-f]{64}$/, 'Expected a sha256 hex digest')
+				.optional()
+				.describe(
+					'sha256 of the decoded content, lowercase hex. A different hash is refused (422).',
+				),
 			conversation_id: z
 				.string()
 				.uuid()
@@ -1499,7 +1512,7 @@ export const tools = {
 	},
 	update_file: {
 		description:
-			'Update a file. Pass any subset of name, description, kind, mime_type, content (at least one). Updating content re-uploads the bytes; other fields update metadata only. Text: pass `content` as a raw string; binary: `encoding` "base64". To avoid overwriting a save made since you read the file, pass the `contentHash` from get_file as `if_match`: a stale hash fails with a 409, writes nothing and returns the current hash; re-read, merge, retry. Without `if_match` the last write wins. To change part of a text file pass `edits` instead of `content`: a list of `{old, new, replace_all?}` applied in order on the server. `old` must match exactly once (add context to be unique) unless `replace_all` is true; an edit that matches nothing or more than once fails with a 400 and nothing is written. `edits` and `content` cannot be combined. `edits` works with `if_match`. Copy `old` from the raw text of get_file, not the `format: "text"` extract.',
+			'Update a file. Pass any subset of name, description, kind, mime_type, content (at least one). Updating content re-uploads the bytes; other fields update metadata only. Text: pass `content` as a raw string; binary: `encoding` "base64". To avoid overwriting a save made since you read the file, pass the `contentHash` from get_file as `if_match`: a stale hash fails with a 409, writes nothing and returns the current hash; re-read, merge, retry. Without `if_match` the last write wins. To change part of a text file pass `edits` instead of `content`: a list of `{old, new, replace_all?}` applied in order on the server. `old` must match exactly once (add context to be unique) unless `replace_all` is true; an edit that matches nothing or more than once fails with a 400 and nothing is written. `edits` and `content` cannot be combined. `edits` works with `if_match`. Copy `old` from the raw text of get_file, not the `format: "text"` extract. A `content` write that shrinks a file of 4 KB or more by 50% (binary) or 90% (text) or more is refused with a 409 and nothing is written; pass `allow_shrink: true` if that is intended. `expected_size_bytes` and `expected_sha256` (of the decoded content) refuse a short write with a 422. The reply has `sha256` and `warnings`; base64 content is not echoed back (`content_omitted`). Do not retype base64 above about 15,000 characters. Upload from the sandbox with the upload-binary-file skill instead.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			id: z.string().uuid(),
@@ -1560,6 +1573,25 @@ export const tools = {
 				.optional()
 				.describe(
 					'The `contentHash` from get_file. If the file changed since, the update is refused with a 409 and nothing is written.',
+				),
+			expected_size_bytes: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe('Size in bytes of the decoded `content`. A different size is refused (422).'),
+			expected_sha256: z
+				.string()
+				.regex(/^[0-9a-f]{64}$/, 'Expected a sha256 hex digest')
+				.optional()
+				.describe(
+					'sha256 of the decoded `content`, lowercase hex. A different hash is refused (422).',
+				),
+			allow_shrink: z
+				.boolean()
+				.optional()
+				.describe(
+					'Set true to let `content` replace a file with a much smaller one. Default false.',
 				),
 		}),
 	},

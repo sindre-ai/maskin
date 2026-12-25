@@ -74,6 +74,7 @@ import {
 	toSnapshotAt,
 } from './cursor.js'
 import { explainIgnoredUpdateKeys } from './explain-ignored-keys.js'
+import { omitBase64Content } from './file-write-result.js'
 import {
 	type IntegrationRow,
 	integrationSortKey,
@@ -6822,6 +6823,10 @@ export function createMcpServer(config: McpConfig) {
 					mime_type: args.mime_type,
 					content: args.content,
 					...(args.encoding !== undefined ? { encoding: args.encoding } : {}),
+					...(args.expected_size_bytes !== undefined
+						? { expected_size_bytes: args.expected_size_bytes }
+						: {}),
+					...(args.expected_sha256 !== undefined ? { expected_sha256: args.expected_sha256 } : {}),
 					...(args.conversation_id !== undefined ? { conversation_id: args.conversation_id } : {}),
 					...(args.object_id !== undefined ? { object_id: args.object_id } : {}),
 				},
@@ -6829,7 +6834,7 @@ export function createMcpServer(config: McpConfig) {
 			)
 			return {
 				_meta: meta('create_file', config, (args as { workspace_id?: string }).workspace_id),
-				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				content: [{ type: 'text' as const, text: JSON.stringify(omitBase64Content(result)) }],
 			}
 		},
 	)
@@ -7070,12 +7075,16 @@ export function createMcpServer(config: McpConfig) {
 			if (args.encoding !== undefined) body.encoding = args.encoding
 			if (args.edits !== undefined) body.edits = args.edits
 			if (args.if_match !== undefined) body.if_match = args.if_match
+			if (args.expected_size_bytes !== undefined)
+				body.expected_size_bytes = args.expected_size_bytes
+			if (args.expected_sha256 !== undefined) body.expected_sha256 = args.expected_sha256
+			if (args.allow_shrink !== undefined) body.allow_shrink = args.allow_shrink
 			const result = await apiCall(config, 'PATCH', `/api/files/${args.id}`, body, {
 				workspaceId: wsId,
 			})
 			return {
 				_meta: meta('update_file', config, (args as { workspace_id?: string }).workspace_id),
-				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				content: [{ type: 'text' as const, text: JSON.stringify(omitBase64Content(result)) }],
 			}
 		},
 	)

@@ -44,11 +44,16 @@ import {
 	FileVersionConflictError,
 	ensureContentHash,
 	saveFile,
-	sha256Hex,
 } from '../lib/file-save'
 import { FileTagExistsError, FileTagNotFoundError, changeFileTag } from '../lib/file-tag-change'
 import { abortStoredUpload, classifyCompleteFailure, deleteStoredObject } from '../lib/file-uploads'
 import { fileStorageKey, fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
+import {
+	type FileWriteFailure,
+	FileWriteRejectedError,
+	evaluateFileWrite,
+	isFileWriteGuardDisabled,
+} from '../lib/file-write-guard'
 import {
 	HtmlTooDeepError,
 	MAX_HTML_TEXT_INPUT_BYTES,
@@ -114,6 +119,8 @@ function buildResponse(
 	warning?: string,
 	/** Set on a raw read: points a reader of a mostly-embedded-data HTML file at format=text. */
 	readableWith?: string | null,
+	/** Set on create and update: the sha256 of the stored bytes and the guard's integrity warnings. */
+	written?: { sha256: string; warnings: string[] },
 ) {
 	const encoding = isTextMimeType(row.mimeType) ? 'utf8' : 'base64'
 	return {
@@ -125,8 +132,14 @@ function buildResponse(
 		...(readableWith ? { readable_with: readableWith } : {}),
 		content: bytes.toString(encoding),
 		encoding,
+		...(written ? { sha256: written.sha256, warnings: written.warnings } : {}),
 		...(warning ? { warning } : {}),
 	}
+}
+
+/** The error response for a write the guard refused. */
+function fileWriteFailureBody(failure: FileWriteFailure) {
+	return createApiError(failure.code, failure.message, failure.details, failure.suggestion)
 }
 
 const HTML_MIME_TYPES = new Set(['text/html', 'application/xhtml+xml'])
@@ -261,7 +274,13 @@ const createFileRoute = createRoute({
 		},
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: 'Invalid request',
+			description:
+				'Invalid request, or ENCODING_MISMATCH: base64 text sent as utf8 for a binary type',
+		},
+		422: {
+			content: { 'application/json': { schema: errorSchema } },
+			description:
+				'SIZE_MISMATCH or CHECKSUM_MISMATCH: the content does not match expected_size_bytes or expected_sha256; nothing was stored',
 		},
 		500: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -301,6 +320,20 @@ app.openapi(createFileRoute, (async (c) => {
 	const bytes = Buffer.from(body.content, body.encoding)
 	const sizeBytes = bytes.byteLength
 
+	// Refuse a short, altered or mis-encoded write before anything is stored.
+	const verdict = evaluateFileWrite({
+		content: body.content,
+		encoding: body.encoding,
+		bytes,
+		mimeType: body.mime_type,
+		expectedSizeBytes: body.expected_size_bytes,
+		expectedSha256: body.expected_sha256,
+		guardDisabled: isFileWriteGuardDisabled(),
+	})
+	if (!verdict.ok) {
+		return c.json(fileWriteFailureBody(verdict.failure), verdict.failure.status)
+	}
+
 	// Insert + commit first, then S3 put. Keeping the put outside the tx
 	// avoids holding row locks and a DB connection open for the upload
 	// duration. If the put fails we compensate by deleting the row; the
@@ -318,7 +351,7 @@ app.openapi(createFileRoute, (async (c) => {
 			mimeType: body.mime_type,
 			sizeBytes,
 			storageKey,
-			contentHash: sha256Hex(bytes),
+			contentHash: verdict.sha256,
 			createdBy: actorId,
 		})
 		.returning()
@@ -416,6 +449,8 @@ app.openapi(createFileRoute, (async (c) => {
 			bytes,
 			frontendUrl,
 			htmlViewerWarning(created.mimeType, bytes.toString('utf8')),
+			undefined,
+			{ sha256: verdict.sha256, warnings: verdict.warnings },
 		) as z.infer<typeof fileDetailSchema>,
 		201,
 	)
@@ -1150,7 +1185,13 @@ const updateFileRoute = createRoute({
 		},
 		409: {
 			content: { 'application/json': { schema: versionConflictSchema } },
-			description: 'if_match does not match the stored content hash; nothing was written',
+			description:
+				'if_match does not match the stored content hash, or FILE_SHRINK_BLOCKED (the content would shrink the file sharply and allow_shrink is not true); nothing was written',
+		},
+		422: {
+			content: { 'application/json': { schema: errorSchema } },
+			description:
+				'SIZE_MISMATCH or CHECKSUM_MISMATCH: the content does not match expected_size_bytes or expected_sha256; nothing was written',
 		},
 		503: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -1205,6 +1246,30 @@ app.openapi(updateFileRoute, (async (c) => {
 	const newBytes =
 		body.content !== undefined ? Buffer.from(body.content, body.encoding ?? 'utf8') : null
 
+	// The guard runs inside saveFile, under the row lock, so the shrink check compares with
+	// the stored file as it is at that moment. Metadata-only and edits saves skip it.
+	const guardResult: { sha256?: string; warnings: string[] } = { warnings: [] }
+	const guardContent = body.content
+	const beforeReplace =
+		newBytes !== null && guardContent !== undefined
+			? (locked: typeof existing) => {
+					const verdict = evaluateFileWrite({
+						content: guardContent,
+						encoding: body.encoding ?? 'utf8',
+						bytes: newBytes,
+						mimeType: body.mime_type ?? locked.mimeType,
+						expectedSizeBytes: body.expected_size_bytes,
+						expectedSha256: body.expected_sha256,
+						previous: { sizeBytes: locked.sizeBytes },
+						allowShrink: body.allow_shrink,
+						guardDisabled: isFileWriteGuardDisabled(),
+					})
+					if (!verdict.ok) throw new FileWriteRejectedError(verdict.failure)
+					guardResult.sha256 = verdict.sha256
+					guardResult.warnings = verdict.warnings
+				}
+			: undefined
+
 	// Lock, version check, upload and commit happen inside saveFile (see
 	// lib/file-save.ts), so the bytes are never uploaded after the lock is gone.
 	let saved: Awaited<ReturnType<typeof saveFile>>
@@ -1222,9 +1287,13 @@ app.openapi(updateFileRoute, (async (c) => {
 				tags: body.tags,
 				mimeType: body.mime_type,
 				annotations: body.annotations,
+				beforeReplace,
 			},
 		)
 	} catch (err) {
+		if (err instanceof FileWriteRejectedError) {
+			return c.json(fileWriteFailureBody(err.failure), err.failure.status)
+		}
 		if (err instanceof FileVersionConflictError) {
 			return c.json(
 				{
@@ -1364,6 +1433,13 @@ app.openapi(updateFileRoute, (async (c) => {
 			frontendUrl,
 			contentWritten
 				? htmlViewerWarning(updated.mimeType, responseBytes.toString('utf8'))
+				: undefined,
+			undefined,
+			(guardResult.sha256 ?? responseRow.contentHash)
+				? {
+						sha256: (guardResult.sha256 ?? responseRow.contentHash) as string,
+						warnings: guardResult.warnings,
+					}
 				: undefined,
 		) as z.infer<typeof fileDetailSchema>,
 		200,
