@@ -142,12 +142,13 @@ export const FLAGS = {
 	 */
 	MANDATES_PAGE: 'mandates-page',
 	/**
-	 * Caps the pushes an agent causes at 5 a day for the person (bet Mandates, autonomy and trace
-	 * for every actor, task 5). Ask cards (needs_you) and a person's own messages are never
-	 * counted or held back. Backend only, actor-scoped on the person the push is for: read once per
-	 * notification in services/notification-push.ts and passed into evaluatePush. Off means the
-	 * pushes behave exactly as before. A held push stays in the app. Retire once it is on for
-	 * everyone.
+	 * Caps the pushes a person gets at 3 in 24 hours (bets Mandates, autonomy and trace for every
+	 * actor, and [Fewer asks that learn from answers](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/9fe146fa-b559-419c-bc8b-dace0c32dd88)).
+	 * Ask cards count and are held like any other push. A chat reply and a person's own message are
+	 * never counted or held back. Backend only, workspace-scoped: read once per notification with
+	 * isFlagEnabledForWorkspace in services/notification-push.ts (a tester actor also gets it) and
+	 * passed into evaluatePush. Off means the pushes behave exactly as before. A held push stays in
+	 * the app. Retire once it is on for everyone.
 	 */
 	PUSH_DAY_CAP: 'push-day-cap',
 	/**

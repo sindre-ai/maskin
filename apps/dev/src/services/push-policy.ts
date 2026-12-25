@@ -102,6 +102,9 @@ export interface RecentPush {
 
 export type PushAction = 'send' | 'skip' | 'delay' | 'rollup'
 
+/** Verdict reason when the day cap held a push back (it stays in the app). */
+export const PUSH_DAY_CAP_REASON = 'rate-limit-push-day'
+
 export interface PushVerdict {
 	action: PushAction
 	interruption: PushInterruption
@@ -112,6 +115,8 @@ export interface PushVerdict {
 	rollupCount?: number
 	/** The key to collapse on (always set for a rollup). */
 	collapseKey?: string
+	/** True when the day cap held this push back: the cap_hit signal for the push counts. */
+	capHit?: boolean
 }
 
 /** Verdict reason for the roll-up of agent chat replies held back by the hourly cap. */
@@ -126,8 +131,12 @@ export const LIMITS = {
 	conversationPerHour: 20,
 	conversationPerKeyMs: 2 * 60_000,
 	tipsPerDay: 2,
-	/** Pushes an agent starts on its own (not an Ask card, not a chat reply), per person per 24 h (ASSUMED 5, spec section 8). */
-	pushesPerDay: 5,
+	/**
+	 * Pushes per person per 24 h, Ask cards included (bet Fewer asks that learn from answers: at
+	 * most 3 on any day). Chat replies and a person's own messages are not counted. The one place
+	 * the number lives.
+	 */
+	pushesPerDay: 3,
 	rollupMinCards: 3,
 	rollupWindowMs: 10 * 60_000,
 	maxDelaySeconds: 3600,
@@ -246,8 +255,29 @@ export interface EvaluatePushInput {
 	recentPushes: RecentPush[]
 	/** The notification is an @mention comment that carries a decision block. */
 	hasDecision?: boolean
-	/** The day cap on unprompted pushes (not Ask cards, not chat replies) is on for this person (push-day-cap flag). */
+	/** The day cap on pushes (Ask cards included, chat replies and a person's own messages not) is on (push-day-cap flag). */
 	dayCap?: boolean
+}
+
+/**
+ * Pushes that left the server for one person in the last 24 hours, for the day cap. Chat replies
+ * are not counted. A For You rollup that only refreshes the banner a rollup in the previous
+ * window already put on the device is the same buzz, so it is not counted twice.
+ */
+function countDayPushes(mine: RecentPush[], nowMs: number): number {
+	const day = mine.filter((r) => r.sent && r.category !== 'conversation' && nowMs - r.at < DAY_MS)
+	return day.filter(
+		(r) =>
+			!r.rollup ||
+			!day.some(
+				(o) =>
+					o !== r &&
+					o.rollup &&
+					o.collapseKey === r.collapseKey &&
+					o.at < r.at &&
+					r.at - o.at <= LIMITS.rollupWindowMs,
+			),
+	).length
 }
 
 export function evaluatePush({
@@ -299,23 +329,25 @@ export function evaluatePush({
 	let interruption: PushInterruption =
 		category === 'needs_you' ? (muted ? 'active' : 'time-sensitive') : 'active'
 
+	// The day cap counts every push that left the server for this person in 24 hours, an Ask card
+	// included, and holds the next one. Chat replies are outside it both ways (a reply to what a
+	// person just wrote must always arrive; the hourly chat limit below still applies), and so is a
+	// message a person wrote to another person. A held push stays in the app, so nothing is lost,
+	// only the buzz. A push for a deadline inside a few hours is not special: it goes out while
+	// the cap has room.
+	if (
+		dayCap &&
+		category !== 'conversation' &&
+		meta.from_human !== true &&
+		countDayPushes(mine, nowMs) >= LIMITS.pushesPerDay
+	) {
+		return { ...skip(PUSH_DAY_CAP_REASON), capHit: true }
+	}
+
 	// A person wrote this to another person: the rate limits exist to quiet agent chatter and
 	// must never swallow it.
 	if (category !== 'needs_you' && meta.from_human !== true) {
 		const sent = mine.filter((r) => r.sent)
-		// The day cap counts the pushes an agent starts on its own, in any category except an Ask
-		// card or a chat reply (a reply to what a person just wrote must always arrive; the hourly
-		// chat limit below still applies to those). A skipped push stays in the app, so nothing is
-		// lost, only the buzz.
-		if (
-			dayCap &&
-			category !== 'conversation' &&
-			sent.filter(
-				(r) => r.category !== 'needs_you' && r.category !== 'conversation' && nowMs - r.at < DAY_MS,
-			).length >= LIMITS.pushesPerDay
-		) {
-			return skip('rate-limit-push-day')
-		}
 		if (category === 'conversation') {
 			const lastHour = sent.filter((r) => r.category === 'conversation' && nowMs - r.at < HOUR_MS)
 			// Past the cap, agent chatter is summarised, never silently dropped: one banner per
