@@ -17,6 +17,11 @@ vi.mock('@/lib/api', () => ({
 		objects: { create: vi.fn() },
 		conversations: { list: vi.fn().mockResolvedValue({ conversations: [], has_more: false }) },
 		billing: { usage: vi.fn().mockResolvedValue({ trial_state: null }) },
+		// The provider buttons ask the server whether they are on; off keeps the page as it was.
+		auth: {
+			googleConfig: vi.fn().mockResolvedValue({ enabled: false }),
+			microsoftConfig: vi.fn().mockResolvedValue({ enabled: false }),
+		},
 	},
 }))
 

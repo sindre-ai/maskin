@@ -1,6 +1,7 @@
 /** Why a provider sign-in came back to the login page. Keys match the server's reasons. */
 export const SOCIAL_ERROR_MESSAGES: Record<string, string> = {
-	email_unverified: 'Google has not confirmed this email address, so we cannot sign you in.',
+	email_unverified:
+		'Your sign-in provider has not confirmed this email address, so we cannot sign you in.',
 	ambiguous_email:
 		'More than one account matches this email. Sign in with your password or ask for help.',
 	not_a_person: 'This email belongs to an account that cannot sign in this way.',

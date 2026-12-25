@@ -1,5 +1,5 @@
 import { EmailLinkSignIn } from '@/components/auth/email-link-sign-in'
-import { GoogleSignInButton } from '@/components/auth/google-sign-in-button'
+import { SocialSignInButtons } from '@/components/auth/social-sign-in-buttons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -77,7 +77,7 @@ function LoginPage() {
 					</p>
 				</div>
 
-				<GoogleSignInButton redirect={redirect} className={PILL_BUTTON} />
+				<SocialSignInButtons redirect={redirect} className={PILL_BUTTON} />
 
 				<form onSubmit={handleSubmit} className="space-y-4">
 					<div>
