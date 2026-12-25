@@ -27,10 +27,11 @@ function row(
 }
 
 describe('integration skills', () => {
-	it('ships gmail-mail, hubspot-crm, microsoft-365 and wordpress-site, each naming one provider', () => {
+	it('ships gmail-mail, hubspot-crm, icloud-mail, microsoft-365 and wordpress-site, each naming one provider', () => {
 		expect(INTEGRATION_SKILLS.map((s) => [s.name, s.integration])).toEqual([
 			['gmail-mail', 'gmail'],
 			['hubspot-crm', 'hubspot'],
+			['icloud-mail', 'icloud'],
 			['microsoft-365', 'microsoft'],
 			['wordpress-site', 'wordpress-self-hosted'],
 		])
