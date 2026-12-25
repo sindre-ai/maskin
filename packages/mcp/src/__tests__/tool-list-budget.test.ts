@@ -64,7 +64,14 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
 // Raised 23 Dec 2026 for similar_items wording and possible_duplicate_of on create_objects:
 // 224,759 characters measured by CI on the PR branch, so the budget is 225,000.
-const TOOL_LIST_BUDGET = 225_000
+// Raised 24 Dec 2026 for period_unit on update_loop targets (the wording of the targets argument):
+// 225,105 characters measured by CI on the PR branch, so the budget is 225,300.
+// Raised again 24 Dec 2026 for the metadata_date filter on query_data (a date field inside an item) and
+// the query: target source: 225,365 characters measured on that PR branch before period_unit landed
+// (about 111 more with it), so the budget is 225,600.
+// Raised 25 Dec 2026 on the period picker bet branch, where those two raises met: 225,711 characters
+// measured by running this test on the bet branch head, so the budget is 226,000.
+const TOOL_LIST_BUDGET = 226_000
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

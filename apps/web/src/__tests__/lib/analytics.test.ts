@@ -53,6 +53,7 @@ import {
 	trackObjectViewed,
 	trackObjectsListArrived,
 	trackObjectsListGroupToggled,
+	trackPeriodPickerChanged,
 	trackQuestionAnswered,
 	trackRelationshipCreated,
 	trackScrollToTop,
@@ -705,6 +706,19 @@ describe('v1 taxonomy helpers', () => {
 			action: 'status_change',
 			object_type: 'bet',
 			loop_id: 'l-1',
+		})
+	})
+
+	it('period_picker_changed carries the flow, the period name and where it was picked, no dates', () => {
+		const capture = captureSpy()
+
+		trackPeriodPickerChanged({ flow_id: 'l-1', period: 'last_week', location: 'targets' })
+
+		expect(capture).toHaveBeenCalledWith('period_picker_changed', {
+			flow_id: 'l-1',
+			period: 'last_week',
+			location: 'targets',
+			feature_area: 'loops_triggers',
 		})
 	})
 

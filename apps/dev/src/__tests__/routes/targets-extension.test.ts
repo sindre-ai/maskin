@@ -74,7 +74,11 @@ describe('Targets extension', () => {
 				['source', 'text'],
 				['actual', 'number'],
 				['target', 'number'],
+				['period_unit', 'enum'],
 			])
+			expect(
+				defaults?.field_definitions?.target?.find((f) => f.name === 'period_unit')?.values,
+			).toEqual(['day', 'week', 'month'])
 		})
 
 		it('lists the flow link type so it is picked from the workspace link types', () => {
