@@ -174,6 +174,16 @@ const db = createDb(databaseUrl, {
 	},
 })
 
+// Optional second login for workspace requests: a role with no owner rights and no BYPASSRLS, so
+// the workspace policies on the core tables apply (docs/runbooks/tenant-isolation.md). Unset, every
+// request uses the owner connection above, as before. Pointing it back at the owner login, or
+// unsetting it, is the whole rollback.
+const runtimeDatabaseUrl = process.env.RUNTIME_DATABASE_URL
+const runtimeDb = runtimeDatabaseUrl
+	? createDb(runtimeDatabaseUrl, { poolSize: dbPoolSize, onQuery: recordDbTime })
+	: undefined
+if (runtimeDb) logger.info('Workspace requests run on the runtime database login')
+
 // A malformed KEYCHAIN_MASTER_KEY must stop the process here, not surface on the
 // first credential read.
 assertKeychainKeyConfig()
@@ -275,6 +285,7 @@ const app = createApp(
 		sessionManager,
 		agentStorage,
 		storageProvider,
+		runtimeDb,
 		dbBackedUp: () => countStalledQueries(dbLoad, STALLED_QUERY_AFTER_MS, dbShedAt) >= dbShedAt,
 	},
 	{

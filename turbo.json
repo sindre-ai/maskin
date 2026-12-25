@@ -3,6 +3,7 @@
 	"globalPassThroughEnv": [
 		"DATABASE_URL",
 		"DATABASE_URL_DIRECT",
+		"RUNTIME_DATABASE_URL",
 		"POSTGRES_URL",
 		"PORT",
 		"METRICS_PORT",

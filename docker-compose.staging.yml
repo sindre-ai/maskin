@@ -51,6 +51,7 @@ services:
       retries: 6
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-maskin}
+      RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:-}
       PORT: "3000"
       NODE_ENV: production
       STATIC_DIR: /app/apps/web/dist
