@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { heldSends } from '@maskin/db/schema'
 import {
 	DEFAULT_RELEASE_WINDOW_SECONDS,
+	HOLD_UNTIL_DIGEST_SECONDS,
 	type MandateAudience,
 	type MandateInitiator,
 } from '@maskin/shared'
@@ -49,8 +50,10 @@ export interface HoldSendParams {
 	 * reply's parent message ts. Stored so the sender at release makes the same call the tool would.
 	 */
 	target?: string | null
-	/** Seconds to wait. Defaults to 15 minutes. */
+	/** Seconds to wait. Defaults to 15 minutes, or 24 hours when the row holds until the digest. */
 	windowSeconds?: number
+	/** The row that allowed the send holds until the next digest (24 hours at most). */
+	holdUntilDigest?: boolean
 }
 
 export const HELD_SEND_HELD_ACTION = 'send_held'
@@ -62,7 +65,10 @@ export const HELD_SEND_HELD_ACTION = 'send_held'
  * answered with the post's hold, and a Resend send is never answered with the Gmail one.
  */
 export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSendRow> {
-	const windowSeconds = p.windowSeconds ?? DEFAULT_RELEASE_WINDOW_SECONDS
+	const holdUntilDigest = p.holdUntilDigest ?? false
+	const windowSeconds =
+		p.windowSeconds ??
+		(holdUntilDigest ? HOLD_UNTIL_DIGEST_SECONDS : DEFAULT_RELEASE_WINDOW_SECONDS)
 	if (!Number.isInteger(windowSeconds) || windowSeconds < 0) {
 		throw new Error('The undo window must be a whole number of seconds, 0 or more')
 	}
@@ -87,6 +93,7 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 				identitySlug: p.identitySlug ?? null,
 				target: p.target ?? null,
 				windowSeconds,
+				holdUntilDigest,
 				// The database clock, the same one the sweep and the cancel read.
 				releaseAt: sql`now() + make_interval(secs => ${windowSeconds})`,
 			})
@@ -107,6 +114,7 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 					mandate_id: p.mandateId,
 					grant_id: p.grantId ?? null,
 					release_at: created.releaseAt.toISOString(),
+					hold_until_digest: holdUntilDigest,
 				},
 			})
 			return created
