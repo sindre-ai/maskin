@@ -9,6 +9,7 @@ import { OwnershipCapExceededError, SeatCapExceededError } from '../../lib/works
 import type { AgentStorageManager } from '../../services/agent-storage'
 import type { SessionManager } from '../../services/session-manager'
 import { TEMPLATE_DB, withDatabase } from './global-db-template'
+import { closeRuntimeLogin, installRuntimeScope, openRuntimeLogin } from './runtime-login'
 
 type Env = {
 	Variables: {
@@ -174,6 +175,9 @@ beforeAll(async () => {
 
 	sql = postgres(fileUrl, { onnotice: () => {} })
 	db = createDb(fileUrl)
+	// Only with INTEGRATION_RUNTIME_LOGIN=1: requests then run on the maskin_runtime login.
+	installRuntimeScope()
+	openRuntimeLogin(fileUrl, sql)
 
 	// Create a test actor to use across all integration tests
 	const [actor] = await sql`
@@ -230,6 +234,7 @@ afterAll(async () => {
 	// Close every connection (`createDb()` opens its own independent postgres.js
 	// client, separate pool from `sql` — see known-pitfalls.md), then drop this
 	// file's database so clones don't accumulate across the run.
+	await closeRuntimeLogin()
 	if (sql) await sql.end()
 	if (db) await db.$client.end()
 	if (baseUrl && dbName) {
