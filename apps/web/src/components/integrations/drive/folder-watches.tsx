@@ -7,11 +7,11 @@ import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useDriveWatches, useStopDriveWatch } from '@/hooks/use-integrations'
 import type { DriveWatch } from '@/lib/api'
-import { DRIVE_COPY } from '@/lib/drive-copy'
 import { folderDisplayPath, truncatePathAtSeparator } from '@/lib/drive-watches'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Folder } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 /** Folder watches on the Drive detail page: read and stop only. Adding a watch
  *  stays in an agent's trigger settings. Every value shown comes from the watch
@@ -22,6 +22,7 @@ export function FolderWatches({
 	/** The human a Google account belongs to, as the page already names them. */
 	nameForAccount: (account: string) => string
 }) {
+	const { t } = useTranslation('area')
 	const { workspaceId } = useWorkspace()
 	const { data: watches, isLoading, isError, refetch } = useDriveWatches(workspaceId)
 	const stop = useStopDriveWatch(workspaceId)
@@ -33,7 +34,7 @@ export function FolderWatches({
 			data-testid="folder-watches"
 		>
 			<h3 id="folder-watches-label" className="text-sm font-medium text-foreground">
-				{DRIVE_COPY.foldersLabel}
+				{t('tools.drive.watches.label')}
 			</h3>
 			{isLoading ? (
 				<div data-testid="folder-watches-loading">
@@ -44,9 +45,9 @@ export function FolderWatches({
 					role="alert"
 					className="flex items-center justify-between gap-3 rounded-md border border-border bg-bg-surface p-3 text-sm text-muted-foreground"
 				>
-					{DRIVE_COPY.foldersError}
+					{t('tools.drive.watches.error')}
 					<Button size="sm" variant="outline" onClick={() => refetch()}>
-						Retry
+						{t('tools.drive.watches.retry')}
 					</Button>
 				</div>
 			) : watches.length === 0 ? (
@@ -56,14 +57,14 @@ export function FolderWatches({
 				>
 					<EmptyState
 						className="py-8"
-						title={DRIVE_COPY.foldersEmptyTitle}
-						description={DRIVE_COPY.foldersEmptyDescription}
+						title={t('tools.drive.watches.empty_title')}
+						description={t('tools.drive.watches.empty_description')}
 					/>
 				</div>
 			) : (
 				<ul
 					className="space-y-2"
-					aria-label={DRIVE_COPY.foldersLabel}
+					aria-label={t('tools.drive.watches.label')}
 					data-testid="folder-watch-list"
 				>
 					{watches.map((watch) => (
@@ -92,20 +93,24 @@ function WatchRow({
 	stopping: boolean
 	onStop: () => void
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const fullPath = folderDisplayPath(watch)
 	const triggerNames = watch.triggers.map((t) => t.name).join(', ')
 
 	const meta: { key: string; node: ReactNode }[] = []
 	if (human) meta.push({ key: 'human', node: human })
-	if (triggerNames) meta.push({ key: 'triggers', node: `triggers ${triggerNames}` })
+	if (triggerNames)
+		meta.push({ key: 'triggers', node: t('tools.drive.watches.triggers', { names: triggerNames }) })
 	if (watch.lastFiredAt) {
 		meta.push({
 			key: 'fired',
 			node: (
-				<>
-					last fired <RelativeTime date={watch.lastFiredAt} />
-				</>
+				<Trans
+					t={t}
+					i18nKey="tools.drive.watches.last_fired"
+					components={{ reltime: <RelativeTime date={watch.lastFiredAt} /> }}
+				/>
 			),
 		})
 	}
@@ -145,9 +150,9 @@ function WatchRow({
 							variant="outline"
 							onClick={onStop}
 							disabled={stopping || !canWrite}
-							aria-label={DRIVE_COPY.stopWatchLabel(fullPath)}
+							aria-label={t('tools.drive.watches.stop_aria', { folder: fullPath })}
 						>
-							{DRIVE_COPY.stopWatch}
+							{t('tools.drive.watches.stop')}
 						</Button>
 					</ViewerTooltip>
 				</div>

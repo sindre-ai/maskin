@@ -9,8 +9,10 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { CustomMcpServerSpec } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The servers in a pasted .mcp.json, or an error message to show. */
 export function parseMcpJson(
@@ -20,11 +22,11 @@ export function parseMcpJson(
 		const parsed = JSON.parse(json)
 		const servers = parsed?.mcpServers
 		if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
-			return { error: 'Expected { "mcpServers": { ... } } format' }
+			return { error: i18n.t('area:integrations.import.expectedFormat') }
 		}
 		return { servers: servers as Record<string, CustomMcpServerSpec> }
 	} catch {
-		return { error: 'Invalid JSON' }
+		return { error: i18n.t('area:integrations.import.invalidJson') }
 	}
 }
 
@@ -42,6 +44,7 @@ export function ImportMcpDialog({
 	onClose: () => void
 	onImport: (servers: Record<string, CustomMcpServerSpec>) => void
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const [json, setJson] = useState('')
 	const [parseError, setParseError] = useState<string | null>(null)
@@ -69,12 +72,8 @@ export function ImportMcpDialog({
 		<Dialog open={open} onOpenChange={(v) => !v && close()}>
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
-					<DialogTitle>Import from Claude</DialogTitle>
-					<DialogDescription>
-						Paste the contents of the .mcp.json file from your Claude project (or the mcpServers
-						block of ~/.claude.json). Each server is added to the workspace; choose which agents get
-						it afterwards.
-					</DialogDescription>
+					<DialogTitle>{t('integrations.import.title')}</DialogTitle>
+					<DialogDescription>{t('integrations.import.description')}</DialogDescription>
 				</DialogHeader>
 				<Textarea
 					value={json}
@@ -87,14 +86,14 @@ export function ImportMcpDialog({
 				{shown && <p className="text-xs text-error">{shown}</p>}
 				<div className="flex justify-end gap-2">
 					<Button variant="ghost" className={PILL_BUTTON} onClick={close} disabled={saving}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button
 						className={PILL_BUTTON}
 						onClick={handleImport}
 						disabled={!json.trim() || saving || !canWrite}
 					>
-						Import
+						{t('integrations.import.action')}
 					</Button>
 				</div>
 			</DialogContent>

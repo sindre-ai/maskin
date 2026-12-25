@@ -1,6 +1,8 @@
 import { StatusPill } from '@/components/integrations/drive/status-pill'
 import type { ToolServerHealth } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
+import { useTranslation } from 'react-i18next'
 
 /** The time a session reported the failure, in the reader's locale. */
 export function formatToolServerFailureTime(at: string): string {
@@ -11,7 +13,10 @@ export function formatToolServerFailureTime(at: string): string {
 
 /** The reason and when, in one line for a tooltip or a note. */
 export function toolServerFailureSummary(health: ToolServerHealth): string {
-	return `${health.reason} Last seen ${formatToolServerFailureTime(health.at)}.`
+	return i18n.t('area:integrations.toolServer.failureSummary', {
+		reason: health.reason,
+		time: formatToolServerFailureTime(health.at),
+	})
 }
 
 /**
@@ -20,10 +25,11 @@ export function toolServerFailureSummary(health: ToolServerHealth): string {
  * actually found, so a connected integration can still show it.
  */
 export function ToolServerFailedBadge({ health }: { health: ToolServerHealth }) {
+	const { t } = useTranslation('area')
 	return (
 		<span title={toolServerFailureSummary(health)} className="shrink-0">
 			<StatusPill soft tone="err">
-				Failed
+				{t('integrations.toolServer.failed')}
 			</StatusPill>
 		</span>
 	)
@@ -31,6 +37,7 @@ export function ToolServerFailedBadge({ health }: { health: ToolServerHealth }) 
 
 /** The same failure spelled out under the card's name. */
 export function ToolServerFailedNote({ health }: { health: ToolServerHealth }) {
+	useTranslation('area')
 	return (
 		<p className="text-xs text-error" data-testid="tool-server-failed-note">
 			{toolServerFailureSummary(health)}

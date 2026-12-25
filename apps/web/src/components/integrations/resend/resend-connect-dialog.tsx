@@ -19,9 +19,11 @@ import type { ResendDnsRecord } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Copy, Info } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
-// The 4-step Resend self-serve connect Dialog. Every user-visible string is
-// verbatim from the design spec attached to the parent bet; do not paraphrase.
+// The 4-step Resend self-serve connect Dialog. The English wording is verbatim from the
+// design spec attached to the parent bet; do not paraphrase it. It lives in
+// locales/area/connect.en.json, with the Danish next to it.
 
 export type ResendConnectScene =
 	| 's1'
@@ -53,9 +55,16 @@ interface Props {
 	prefill?: ResendConnectPrefill | null
 }
 
-const STEP_LABELS = ['API key', 'Domain', 'DNS + webhook', 'Done']
+// Wording keys, not text: the dialog translates them when it draws.
+const STEP_LABEL_KEYS = [
+	'connect.resend.step.apiKey',
+	'connect.resend.step.domain',
+	'connect.resend.step.dns',
+	'shared:action.done',
+]
 
 export function ResendConnectDialog({ workspaceId, open, onClose, prefill }: Props) {
+	const { t } = useTranslation('area')
 	const [scene, setScene] = useState<ResendConnectScene>('s1')
 	const [apiKey, setApiKey] = useState('')
 	const [domain, setDomain] = useState('')
@@ -114,8 +123,8 @@ export function ResendConnectDialog({ workspaceId, open, onClose, prefill }: Pro
 	}, [open, scene])
 
 	const activeStep = sceneToStep(scene)
-	const steps: ConnectStepperStep[] = STEP_LABELS.map((label, i) => ({
-		label,
+	const steps: ConnectStepperStep[] = STEP_LABEL_KEYS.map((labelKey, i) => ({
+		label: t(labelKey),
 		status: activeStep === i ? 'active' : activeStep > i ? 'done' : 'pending',
 	}))
 
@@ -211,6 +220,7 @@ export function ResendConnectDialog({ workspaceId, open, onClose, prefill }: Pro
 	}
 
 	const dialogTitleId = 'resend-connect-dialog-title'
+	const sceneText = useSceneText(scene, domain)
 
 	return (
 		<Dialog open={open} onOpenChange={(next) => !next && closeAndReset()}>
@@ -218,11 +228,11 @@ export function ResendConnectDialog({ workspaceId, open, onClose, prefill }: Pro
 				<DialogHeader>
 					<div className="mb-3">
 						<span className="text-[8px] font-bold tracking-[0.11em] uppercase text-muted-foreground font-mono">
-							CONNECT INTEGRATION · STEP {activeStep + 1} OF 4
+							{t('connect.resend.eyebrow', { step: activeStep + 1, total: 4 })}
 						</span>
 					</div>
-					<DialogTitle id={dialogTitleId}>{titleForScene(scene, domain)}</DialogTitle>
-					<DialogDescription>{descriptionForScene(scene, domain)}</DialogDescription>
+					<DialogTitle id={dialogTitleId}>{sceneText.title}</DialogTitle>
+					<DialogDescription>{sceneText.description}</DialogDescription>
 					<div className="pt-4">
 						<ConnectStepper steps={steps} />
 					</div>
@@ -265,7 +275,7 @@ export function ResendConnectDialog({ workspaceId, open, onClose, prefill }: Pro
 					<div className="flex-1">
 						{isStep3Scene(scene) && scene !== 's4-done' && (
 							<Button variant="ghost" onClick={closeAndReset}>
-								Save and come back later
+								{t('connect.resend.footer.later')}
 							</Button>
 						)}
 					</div>
@@ -273,10 +283,10 @@ export function ResendConnectDialog({ workspaceId, open, onClose, prefill }: Pro
 						{(scene === 's1' || scene === 's1-err') && (
 							<>
 								<Button variant="ghost" onClick={closeAndReset}>
-									Cancel
+									{t('shared:action.cancel')}
 								</Button>
 								<Button onClick={handleApiKeyNext} disabled={nextDisabled}>
-									{scene === 's1-err' ? 'Try again' : 'Next'}
+									{scene === 's1-err' ? t('shared:action.retry') : t('connect.common.next')}
 									<ArrowRight className="ml-1 h-3.5 w-3.5" />
 								</Button>
 							</>
@@ -285,26 +295,34 @@ export function ResendConnectDialog({ workspaceId, open, onClose, prefill }: Pro
 							<>
 								<Button variant="ghost" onClick={() => setScene('s1')}>
 									<ArrowLeft className="mr-1 h-3.5 w-3.5" />
-									Back
+									{t('shared:action.back')}
 								</Button>
 								<Button onClick={handleDomainSubmit} disabled={registerDisabled}>
-									{scene === 's2-err' ? 'Try another domain' : 'Register domain'}
+									{scene === 's2-err'
+										? t('connect.resend.footer.tryAnotherDomain')
+										: t('connect.resend.footer.registerDomain')}
 								</Button>
 							</>
 						)}
-						{scene === 's3-loading' && <Button disabled>Registering…</Button>}
+						{scene === 's3-loading' && (
+							<Button disabled>{t('connect.resend.footer.registering')}</Button>
+						)}
 						{scene === 's3-pending' && (
 							<Button onClick={handleComplete} disabled={finishDisabled}>
-								{isVerified(dnsRecords) ? 'Finish connecting' : 'Waiting on DNS…'}
+								{isVerified(dnsRecords)
+									? t('connect.resend.footer.finish')
+									: t('connect.resend.footer.waitingDns')}
 							</Button>
 						)}
 						{scene === 's3-root-mx' && (
 							<Button variant="outline" onClick={() => setScene('s2')}>
 								<ArrowLeft className="mr-1 h-3.5 w-3.5" />
-								Pick a subdomain
+								{t('connect.resend.footer.pickSubdomain')}
 							</Button>
 						)}
-						{scene === 's4-done' && <Button onClick={closeAndReset}>Done</Button>}
+						{scene === 's4-done' && (
+							<Button onClick={closeAndReset}>{t('shared:action.done')}</Button>
+						)}
 					</div>
 				</div>
 			</DialogContent>
@@ -384,45 +402,56 @@ function parseConnectError(err: unknown): {
 	return { code: 'UNKNOWN' }
 }
 
-function titleForScene(scene: ResendConnectScene, domain: string): string {
+/** The dialog's title and description for the scene it is on. */
+function useSceneText(
+	scene: ResendConnectScene,
+	domain: string,
+): { title: string; description: string } {
+	const { t } = useTranslation('area')
 	switch (scene) {
 		case 's1':
 		case 's1-err':
-			return 'Connect Resend'
+			return {
+				title: t('connect.resend.title.connect'),
+				description: t('connect.resend.desc.connect'),
+			}
 		case 's2':
 		case 's2-err':
-			return 'Which domain will your agents send from?'
+			return {
+				title: t('connect.resend.title.domain'),
+				description: t('connect.resend.desc.domain'),
+			}
 		case 's3-loading':
-			return `Registering ${domain || 'your domain'}…`
+			return {
+				title: t('connect.resend.title.loading', {
+					domain: domain || t('connect.resend.yourDomain'),
+				}),
+				description: t('connect.resend.desc.loading'),
+			}
 		case 's3-root-mx':
-			return `Wait — ${domain || 'this domain'} looks like your human inbox`
+			return {
+				title: t('connect.resend.title.rootMx', {
+					domain: domain || t('connect.resend.thisDomain'),
+				}),
+				description: t('connect.resend.desc.rootMx'),
+			}
 		case 's3-partial':
-			return 'Almost there — MX still missing'
+			return {
+				title: t('connect.resend.title.partial'),
+				description: t('connect.resend.desc.partial'),
+			}
 		case 's3-pending':
-			return 'Verify DNS + finish the webhook'
+			return {
+				title: t('connect.resend.title.pending'),
+				description: t('connect.resend.desc.pending'),
+			}
 		case 's4-done':
-			return 'Resend is connected'
-	}
-}
-
-function descriptionForScene(scene: ResendConnectScene, domain: string): string {
-	switch (scene) {
-		case 's1':
-		case 's1-err':
-			return 'Your workspace connects its own Resend account. Send and receive belong to this workspace, not to you.'
-		case 's2':
-		case 's2-err':
-			return 'Pick a subdomain of a domain you own. Your agents will send from *@that-domain and receive there.'
-		case 's3-loading':
-			return 'Asking Resend to mint sending + receiving keys for this domain.'
-		case 's3-root-mx':
-			return 'We checked your DNS before you copy anything. Adding these records here would break the mail you and your team read today.'
-		case 's3-partial':
-			return 'Sending is verified. Agents can send from this domain right now. Receiving needs the MX record.'
-		case 's3-pending':
-			return 'Add the DNS records to your registrar, add the webhook inside Resend, and paste the signing secret Resend gives you.'
-		case 's4-done':
-			return `Your workspace can now send from and receive on ${domain || 'your domain'}.`
+			return {
+				title: t('connect.resend.title.done'),
+				description: t('connect.resend.desc.done', {
+					domain: domain || t('connect.resend.yourDomain'),
+				}),
+			}
 	}
 }
 
@@ -437,6 +466,7 @@ function StepOne({
 	error: { code: string; message?: string } | null
 	apiKeyInputRef: React.RefObject<HTMLInputElement | null>
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="space-y-4">
 			<div className="rounded-md border border-brand/40 bg-brand-subtle p-3">
@@ -446,22 +476,20 @@ function StepOne({
 						aria-hidden="true"
 					/>
 					<p className="text-xs text-brand-subtle-foreground">
-						Create a key in your Resend dashboard under <strong>API Keys → Create</strong>. Give it{' '}
-						<strong>Full access</strong> — the agent needs to both send mail and fetch inbound
-						bodies.{' '}
+						<Trans t={t} i18nKey="connect.resend.s1.help" components={{ bold: <strong /> }} />{' '}
 						<a
 							href="https://resend.com/api-keys"
 							target="_blank"
 							rel="noreferrer"
 							className="underline underline-offset-2 hover:text-brand"
 						>
-							Where to find it →
+							{t('connect.resend.s1.helpLink')}
 						</a>
 					</p>
 				</div>
 			</div>
 			<div className="space-y-2">
-				<Label htmlFor="resend-api-key">Resend API key</Label>
+				<Label htmlFor="resend-api-key">{t('connect.resend.s1.label')}</Label>
 				<Input
 					ref={apiKeyInputRef}
 					id="resend-api-key"
@@ -473,9 +501,7 @@ function StepOne({
 					className={cn(error && 'border-error')}
 				/>
 				<p className="text-xs text-muted-foreground">
-					{error
-						? 'Resend rejected this key.'
-						: 'Encrypted and stored per workspace. Only agents running in this workspace can read it.'}
+					{error ? t('connect.resend.s1.rejectedHint') : t('connect.resend.s1.storageHint')}
 				</p>
 			</div>
 			{error && (
@@ -483,17 +509,18 @@ function StepOne({
 					role="alert"
 					className="rounded-md border border-error bg-error/5 p-3 text-xs text-error"
 				>
-					<p className="font-medium">Resend rejected that key.</p>
+					<p className="font-medium">{t('connect.resend.s1.rejectedTitle')}</p>
 					<p className="mt-1">
-						The API returned {error.message ?? 'an unknown error'}. Check the key was copied whole
-						(they start with re_) and that it has not been revoked.{' '}
+						{t('connect.resend.s1.rejectedBody', {
+							message: error.message ?? t('connect.resend.unknownError'),
+						})}{' '}
 						<a
 							href="https://resend.com/api-keys"
 							target="_blank"
 							rel="noreferrer"
 							className="underline underline-offset-2"
 						>
-							Get a fresh key →
+							{t('connect.resend.s1.freshKey')}
 						</a>
 					</p>
 				</div>
@@ -511,10 +538,11 @@ function StepTwo({
 	onDomainChange: (v: string) => void
 	error: { code: string } | null
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="space-y-4">
 			<div className="space-y-2">
-				<Label htmlFor="resend-domain">Receiving domain</Label>
+				<Label htmlFor="resend-domain">{t('connect.resend.s2.label')}</Label>
 				<Input
 					id="resend-domain"
 					type="text"
@@ -525,8 +553,7 @@ function StepTwo({
 					className={cn('font-mono', error && 'border-error')}
 				/>
 				<p className="text-xs text-muted-foreground">
-					<strong>Use a subdomain</strong> like mail. or agents., not your bare domain — the MX
-					record we ask for takes over inbound mail for whatever you enter here.
+					<Trans t={t} i18nKey="connect.resend.s2.hint" components={{ bold: <strong /> }} />
 				</p>
 			</div>
 			<div className="rounded-md border border-brand/40 bg-brand-subtle p-3">
@@ -536,12 +563,8 @@ function StepTwo({
 						aria-hidden="true"
 					/>
 					<div className="text-xs text-brand-subtle-foreground">
-						<p className="font-medium">Why a subdomain.</p>
-						<p className="mt-1">
-							If your root domain already carries human mail (Gmail, Workspace, iCloud), adding the
-							MX record we need there would break it. A subdomain isolates the agents cleanly.
-							Maskin runs its own agents on mail.maskin.io the same way — no special case.
-						</p>
+						<p className="font-medium">{t('connect.resend.s2.whyTitle')}</p>
+						<p className="mt-1">{t('connect.resend.s2.whyBody')}</p>
 					</div>
 				</div>
 			</div>
@@ -550,11 +573,8 @@ function StepTwo({
 					role="alert"
 					className="rounded-md border border-error bg-error/5 p-3 text-xs text-error"
 				>
-					<p className="font-medium">That domain already receives mail.</p>
-					<p className="mt-1">
-						Registering it here would reroute everyone&apos;s mail on it. Use a dedicated subdomain
-						instead, such as mail.example.com.
-					</p>
+					<p className="font-medium">{t('connect.resend.s2.errBareTitle')}</p>
+					<p className="mt-1">{t('connect.resend.s2.errBareBody')}</p>
 				</div>
 			)}
 			{error?.code === 'INVALID_DOMAIN' && (
@@ -562,8 +582,8 @@ function StepTwo({
 					role="alert"
 					className="rounded-md border border-error bg-error/5 p-3 text-xs text-error"
 				>
-					<p className="font-medium">That doesn&apos;t look like a valid domain.</p>
-					<p className="mt-1">Enter a hostname such as mail.example.com.</p>
+					<p className="font-medium">{t('connect.resend.s2.errInvalidTitle')}</p>
+					<p className="mt-1">{t('connect.resend.s2.errInvalidBody')}</p>
 				</div>
 			)}
 			{error?.code === 'DOMAIN_ALREADY_CLAIMED' && (
@@ -571,12 +591,8 @@ function StepTwo({
 					role="alert"
 					className="rounded-md border border-error bg-error/5 p-3 text-xs text-error"
 				>
-					<p className="font-medium">That domain is already connected somewhere else.</p>
-					<p className="mt-1">
-						Resend refuses to add the same domain twice. If it belongs to your organisation but sits
-						on a different Resend account, delete it there first and register it here — one Maskin
-						workspace, one Resend account.
-					</p>
+					<p className="font-medium">{t('connect.resend.s2.errClaimedTitle')}</p>
+					<p className="mt-1">{t('connect.resend.s2.errClaimedBody')}</p>
 				</div>
 			)}
 		</div>
@@ -584,6 +600,7 @@ function StepTwo({
 }
 
 function StepThreeLoading({ domain }: { domain: string }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="space-y-4">
 			<div className="space-y-2">
@@ -594,10 +611,8 @@ function StepThreeLoading({ domain }: { domain: string }) {
 					/>
 				))}
 			</div>
-			<p className="text-xs text-muted-foreground">
-				Usually 2–3 seconds. Do not close this window.
-			</p>
-			<span className="sr-only">Registering {domain}. Please wait.</span>
+			<p className="text-xs text-muted-foreground">{t('connect.resend.s3.slow')}</p>
+			<span className="sr-only">{t('connect.resend.s3.srRegistering', { domain })}</span>
 		</div>
 	)
 }
@@ -615,6 +630,7 @@ function StepThreePending({
 	onSigningSecretChange: (v: string) => void
 	capabilities?: { sending?: string; receiving?: string }
 }) {
+	const { t } = useTranslation('area')
 	const pendingCount = dnsRecords.filter((r) => r.status !== 'verified').length
 	return (
 		<div className="space-y-5">
@@ -622,11 +638,9 @@ function StepThreePending({
 				<div className="flex items-start justify-between gap-3">
 					<div>
 						<p className="text-[8px] font-bold tracking-[0.11em] uppercase text-muted-foreground font-mono">
-							1 · ADD THREE RECORDS TO YOUR DNS
+							{t('connect.resend.s3.dnsHeading')}
 						</p>
-						<p className="mt-1 text-xs text-muted-foreground">
-							SPF + DKIM let agents send from your domain. MX lets them receive.
-						</p>
+						<p className="mt-1 text-xs text-muted-foreground">{t('connect.resend.s3.dnsIntro')}</p>
 					</div>
 					<CopyAllAsZoneFileButton records={dnsRecords} />
 				</div>
@@ -640,16 +654,19 @@ function StepThreePending({
 			<div className="space-y-3 border-t border-border pt-4">
 				<div>
 					<p className="text-[8px] font-bold tracking-[0.11em] uppercase text-muted-foreground font-mono">
-						2 · ADD THIS WEBHOOK INSIDE RESEND
+						{t('connect.resend.s3.webhookHeading')}
 					</p>
 					<p className="mt-1 text-xs text-muted-foreground">
-						In your Resend dashboard: <strong>Webhooks → Add Endpoint</strong>. Subscribe to
-						email.received, email.bounced and email.complained.
+						<Trans
+							t={t}
+							i18nKey="connect.resend.s3.webhookIntro"
+							components={{ bold: <strong /> }}
+						/>
 					</p>
 				</div>
 				<WebhookUrlTrough url={webhookUrl} />
 				<div className="space-y-2">
-					<Label htmlFor="resend-signing-secret">Webhook signing secret</Label>
+					<Label htmlFor="resend-signing-secret">{t('connect.resend.s3.secretLabel')}</Label>
 					<Input
 						id="resend-signing-secret"
 						type="password"
@@ -657,10 +674,7 @@ function StepThreePending({
 						onChange={(e) => onSigningSecretChange(e.target.value)}
 						placeholder="whsec_XXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 					/>
-					<p className="text-xs text-muted-foreground">
-						Paste the whsec_… secret Resend shows after you create the endpoint. Used to verify
-						every inbound message.
-					</p>
+					<p className="text-xs text-muted-foreground">{t('connect.resend.s3.secretHint')}</p>
 				</div>
 			</div>
 
@@ -670,6 +684,7 @@ function StepThreePending({
 }
 
 function DnsRecordRow({ record }: { record: ResendDnsRecord }) {
+	const { t } = useTranslation('area')
 	const [copied, setCopied] = useState(false)
 	const label = record.record
 	const caption = captionForRecord(label)
@@ -692,7 +707,7 @@ function DnsRecordRow({ record }: { record: ResendDnsRecord }) {
 					{record.value}
 				</p>
 				<p className="mt-0.5 text-[11px] text-muted-foreground">
-					<strong>{caption.prefix}</strong> {caption.rest}
+					<strong>{t(caption.prefix)}</strong> {t(caption.rest)}
 				</p>
 			</div>
 			<Button
@@ -700,41 +715,34 @@ function DnsRecordRow({ record }: { record: ResendDnsRecord }) {
 				size="sm"
 				className="h-8 w-8 p-0"
 				onClick={handleCopy}
-				aria-label={`Copy ${label} value`}
-				title={`Copy ${label} value`}
+				aria-label={t('connect.resend.dns.copyValue', { record: label })}
+				title={t('connect.resend.dns.copyValue', { record: label })}
 			>
 				{copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
 			</Button>
 			{copied && (
 				<span className="sr-only" aria-live="assertive">
-					Copied
+					{t('connect.resend.dns.copied')}
 				</span>
 			)}
 		</div>
 	)
 }
 
+// Wording keys for the caption under each record; the row translates them when it draws.
 function captionForRecord(record: 'SPF' | 'DKIM' | 'MX'): { prefix: string; rest: string } {
 	switch (record) {
 		case 'SPF':
-			return {
-				prefix: 'Sending half.',
-				rest: 'Tells recipients that mail from your domain via Resend is legitimate.',
-			}
+			return { prefix: 'connect.resend.dns.sendingHalf', rest: 'connect.resend.dns.spf' }
 		case 'DKIM':
-			return {
-				prefix: 'Sending half.',
-				rest: "Signs each outgoing message so it isn't spoofable.",
-			}
+			return { prefix: 'connect.resend.dns.sendingHalf', rest: 'connect.resend.dns.dkim' }
 		case 'MX':
-			return {
-				prefix: 'Receiving half.',
-				rest: 'Routes inbound mail on this domain to Resend, which forwards it here as an event.',
-			}
+			return { prefix: 'connect.resend.dns.receivingHalf', rest: 'connect.resend.dns.mx' }
 	}
 }
 
 function CopyAllAsZoneFileButton({ records }: { records: ResendDnsRecord[] }) {
+	const { t } = useTranslation('area')
 	const [copied, setCopied] = useState(false)
 	const handleCopy = () => {
 		const lines = records.map((r) => {
@@ -757,10 +765,10 @@ function CopyAllAsZoneFileButton({ records }: { records: ResendDnsRecord[] }) {
 			size="sm"
 			className="shrink-0"
 			onClick={handleCopy}
-			aria-label="Copy all DNS records as a zone file"
+			aria-label={t('connect.resend.dns.copyAllAria')}
 		>
 			{copied ? <Check className="mr-1 h-3.5 w-3.5" /> : <Copy className="mr-1 h-3.5 w-3.5" />}
-			Copy all as zone file
+			{t('connect.resend.dns.copyAll')}
 		</Button>
 	)
 }
@@ -772,12 +780,13 @@ function StatusDot({
 	status: 'pending' | 'verified' | 'failed'
 	recordType: string
 }) {
+	const { t } = useTranslation('area')
 	const label =
 		status === 'verified'
-			? `${recordType} verified`
+			? t('connect.resend.dns.statusVerified', { record: recordType })
 			: status === 'failed'
-				? `${recordType} verification failed`
-				: `${recordType} not verified yet`
+				? t('connect.resend.dns.statusFailed', { record: recordType })
+				: t('connect.resend.dns.statusPending', { record: recordType })
 	if (status === 'verified') {
 		return (
 			<span
@@ -808,6 +817,7 @@ function StatusDot({
 }
 
 function WebhookUrlTrough({ url }: { url: string }) {
+	const { t } = useTranslation('area')
 	const [copied, setCopied] = useState(false)
 	const [showAmberDot, setShowAmberDot] = useState(false)
 	const handleCopy = () => {
@@ -830,10 +840,10 @@ function WebhookUrlTrough({ url }: { url: string }) {
 					size="sm"
 					className="shrink-0 relative"
 					onClick={handleCopy}
-					aria-label="Copy webhook URL value"
+					aria-label={t('connect.resend.webhook.copyAria')}
 				>
 					{copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-					<span>Copy URL</span>
+					<span>{t('connect.resend.webhook.copy')}</span>
 					{showAmberDot && (
 						<span
 							className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warning"
@@ -843,14 +853,14 @@ function WebhookUrlTrough({ url }: { url: string }) {
 				</Button>
 			</div>
 			<p className="text-[11px] text-muted-foreground">
-				<strong>Webhook URL — treat this like a password.</strong> Anyone who has it can push events
-				onto your workspace.
+				<Trans t={t} i18nKey="connect.resend.webhook.warning" components={{ bold: <strong /> }} />
 			</p>
 		</div>
 	)
 }
 
 function PollStrip({ pendingCount }: { pendingCount: number }) {
+	const { t } = useTranslation('area')
 	const [lastCheckedAt] = useState(() => Date.now())
 	const [now, setNow] = useState(() => Date.now())
 	useEffect(() => {
@@ -864,14 +874,14 @@ function PollStrip({ pendingCount }: { pendingCount: number }) {
 		<div className="flex items-center gap-2 rounded-md border border-border bg-muted/50 p-2.5 text-xs">
 			<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning animate-pulse motion-reduce:animate-none" />
 			<span className="flex-1 text-muted-foreground">
-				<strong className="text-foreground">Checking every 15 seconds.</strong> Waiting on{' '}
-				{pendingCount} record{pendingCount === 1 ? '' : 's'}.{' '}
+				<strong className="text-foreground">{t('connect.resend.poll.checking')}</strong>{' '}
+				{t('connect.resend.poll.waiting', { count: pendingCount })}{' '}
 				<span aria-live="polite">
-					last checked {mm}:{ss} ago
+					{t('connect.resend.poll.lastChecked', { time: `${mm}:${ss}` })}
 				</span>
 			</span>
 			<Button variant="ghost" size="sm" className="h-6 text-xs">
-				Check now
+				{t('connect.resend.poll.checkNow')}
 			</Button>
 		</div>
 	)
@@ -884,7 +894,8 @@ function StepThreeRootMx({
 	domain: string
 	existingMxHost: string | null
 }) {
-	const mxHostLabel = existingMxHost ?? 'another provider'
+	const { t } = useTranslation('area')
+	const mxHostLabel = existingMxHost ?? t('connect.resend.anotherProvider')
 	return (
 		<div className="space-y-4">
 			<div
@@ -895,17 +906,17 @@ function StepThreeRootMx({
 					<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
 					<div className="space-y-2">
 						<p>
-							<strong>
-								{domain || 'this domain'} already routes mail via {mxHostLabel}.
-							</strong>{' '}
-							The MX record for the agent inbox will replace that one and inbound to <em>every</em>{' '}
-							address on your domain — including yours — will start arriving here instead of{' '}
-							{mxHostLabel}. Almost nobody wants that.
+							<Trans
+								t={t}
+								i18nKey="connect.resend.rootMx.body1"
+								values={{ domain: domain || t('connect.resend.thisDomain'), host: mxHostLabel }}
+								components={{ bold: <strong />, emph: <em /> }}
+							/>
 						</p>
 						<p>
-							Use a subdomain like mail.{domain || 'your-domain.com'} or agents.
-							{domain || 'your-domain.com'} and only that subdomain&apos;s mail comes here; your
-							human mail keeps flowing.
+							{t('connect.resend.rootMx.body2', {
+								domain: domain || t('connect.resend.yourDomainExample'),
+							})}
 						</p>
 					</div>
 				</div>
@@ -923,6 +934,7 @@ function StepThreePartial({
 	webhookUrl: string
 	domain: string
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="space-y-4">
 			<div
@@ -933,10 +945,12 @@ function StepThreePartial({
 					<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
 					<div>
 						<p>
-							<strong>MX not visible yet.</strong> DNS says no MX record at{' '}
-							<strong>{domain || 'your domain'}</strong>. Double-check the priority is 10 and the
-							value has no trailing dot in your registrar&apos;s UI (Cloudflare adds one
-							automatically, GoDaddy asks you to add it — either can trip you up).
+							<Trans
+								t={t}
+								i18nKey="connect.resend.partial.body"
+								values={{ domain: domain || t('connect.resend.yourDomain') }}
+								components={{ bold: <strong /> }}
+							/>
 						</p>
 					</div>
 				</div>
@@ -952,23 +966,28 @@ function StepThreePartial({
 }
 
 function StepFourDone({ domain, workspaceId }: { domain: string; workspaceId: string }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="space-y-4">
 			<div className="rounded-md border border-success bg-success/5 p-4">
 				<div className="flex gap-2">
 					<Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
 					<div>
-						<p className="text-sm font-semibold text-foreground">All records verified</p>
-						<p className="mt-1 text-xs text-muted-foreground">
-							SPF, DKIM, and MX all resolve. The webhook is signed and receiving.
+						<p className="text-sm font-semibold text-foreground">
+							{t('connect.resend.done.title')}
 						</p>
+						<p className="mt-1 text-xs text-muted-foreground">{t('connect.resend.done.body')}</p>
 					</div>
 				</div>
 			</div>
 			<div className="rounded-md border border-border bg-bg-surface p-3 text-xs text-foreground">
 				<p>
-					<strong>What agents can do now:</strong> Send from any *@{domain} address. Receive on any
-					*@{domain} address — inbound arrives as an event within seconds.
+					<Trans
+						t={t}
+						i18nKey="connect.resend.done.can"
+						values={{ domain }}
+						components={{ bold: <strong /> }}
+					/>
 				</p>
 			</div>
 			<div className="grid gap-3 md:grid-cols-2">
@@ -976,29 +995,33 @@ function StepFourDone({ domain, workspaceId }: { domain: string; workspaceId: st
 					href={`/${workspaceId}/settings/actors`}
 					className="rounded-md border border-border bg-card p-3 hover:border-border-strong transition-colors"
 				>
-					<p className="text-sm font-medium text-foreground">Give your agents email addresses</p>
-					<p className="mt-1 text-xs text-muted-foreground">
-						Assign an address to each agent in{' '}
-						<strong>Actors → &lt;agent&gt; → Email surfaces</strong>. That&apos;s what makes inbound
-						mail actually reach one.
+					<p className="text-sm font-medium text-foreground">
+						{t('connect.resend.done.addressTitle')}
 					</p>
-					<p className="mt-2 text-xs text-brand">Open Actors →</p>
+					<p className="mt-1 text-xs text-muted-foreground">
+						<Trans
+							t={t}
+							i18nKey="connect.resend.done.addressBody"
+							components={{ bold: <strong /> }}
+							shouldUnescape
+						/>
+					</p>
+					<p className="mt-2 text-xs text-brand">{t('connect.resend.done.openActors')}</p>
 				</a>
 				<a
 					href={`/${workspaceId}/triggers`}
 					className="rounded-md border border-border bg-card p-3 hover:border-border-strong transition-colors"
 				>
-					<p className="text-sm font-medium text-foreground">Wire an email trigger</p>
-					<p className="mt-1 text-xs text-muted-foreground">
-						Point a flow or a trigger at email.received — for example, the outbound-sales flow can
-						now wake within seconds of a reply.
+					<p className="text-sm font-medium text-foreground">
+						{t('connect.resend.done.triggerTitle')}
 					</p>
-					<p className="mt-2 text-xs text-brand">New trigger →</p>
+					<p className="mt-1 text-xs text-muted-foreground">
+						{t('connect.resend.done.triggerBody')}
+					</p>
+					<p className="mt-2 text-xs text-brand">{t('connect.resend.done.newTrigger')}</p>
 				</a>
 			</div>
-			<p className="text-[11px] text-muted-foreground">
-				Connected 2 minutes ago · Workspace credential
-			</p>
+			<p className="text-[11px] text-muted-foreground">{t('connect.resend.done.connectedNote')}</p>
 		</div>
 	)
 }

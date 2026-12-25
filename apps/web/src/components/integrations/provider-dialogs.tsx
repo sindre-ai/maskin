@@ -26,6 +26,7 @@ import {
 import type { ProviderInfo } from '@/lib/api'
 import { Check, Copy, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export function ApiKeyDialog({
 	workspaceId,
@@ -43,6 +44,7 @@ export function ApiKeyDialog({
 	/** Where to land once the key is saved; absent means stay on the current page. */
 	returnTo?: string
 }) {
+	const { t } = useTranslation('area')
 	const connect = useConnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
 	const [projectId, setProjectId] = useState('')
@@ -73,9 +75,11 @@ export function ApiKeyDialog({
 		<Dialog open={open} onOpenChange={(next) => !next && onClose()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Connect {provider?.displayName}</DialogTitle>
+					<DialogTitle>
+						{t('connect.common.connectTitle', { name: provider?.displayName ?? '' })}
+					</DialogTitle>
 					<DialogDescription>
-						Enter your {provider?.displayName} API key to store it for this workspace only.
+						{t('connect.apiKey.description', { name: provider?.displayName ?? '' })}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -86,30 +90,30 @@ export function ApiKeyDialog({
 					}}
 				>
 					<div className="space-y-2">
-						<Label htmlFor="provider-api-key">API key</Label>
+						<Label htmlFor="provider-api-key">{t('connect.apiKey.label')}</Label>
 						<Input
 							id="provider-api-key"
 							type="password"
 							value={apiKey}
 							onChange={(e) => onApiKeyChange(e.target.value)}
-							placeholder="Paste your API key"
+							placeholder={t('connect.apiKey.placeholder')}
 						/>
 					</div>
 					{takesProject && (
 						<div className="space-y-2">
-							<Label htmlFor="provider-project-id">Project id (optional)</Label>
+							<Label htmlFor="provider-project-id">{t('connect.apiKey.projectId')}</Label>
 							<Input
 								id="provider-project-id"
 								inputMode="numeric"
 								value={projectId}
 								onChange={(e) => setProjectId(e.target.value)}
-								placeholder="For example 12345"
+								placeholder={t('connect.apiKey.projectIdPlaceholder')}
 								aria-invalid={projectIdInvalid}
 							/>
 							<p className="text-xs text-muted-foreground">
 								{projectIdInvalid
-									? 'The project id is a number, like 12345.'
-									: 'Agents start in this project. Leave it empty to use the one PostHog picks. You can find the number in the PostHog address after /project/.'}
+									? t('connect.apiKey.projectIdInvalid')
+									: t('connect.apiKey.projectIdHelp')}
 							</p>
 						</div>
 					)}
@@ -122,13 +126,13 @@ export function ApiKeyDialog({
 								onClose()
 							}}
 						>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button
 							type="submit"
 							disabled={!apiKey.trim() || connect.isPending || !canWrite || projectIdInvalid}
 						>
-							Connect
+							{t('connect.common.connect')}
 						</Button>
 					</div>
 				</form>
@@ -148,6 +152,7 @@ export function DeepdotsConnectDialog({
 	open: boolean
 	onClose: () => void
 }) {
+	const { t } = useTranslation('area')
 	const connect = useConnectDeepdots(workspaceId)
 	const canWrite = useCanWrite()
 	const [email, setEmail] = useState('')
@@ -168,11 +173,8 @@ export function DeepdotsConnectDialog({
 		<Dialog open={open} onOpenChange={(next) => !next && close()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Connect Deepdots</DialogTitle>
-					<DialogDescription>
-						Enter the Deepdots email and password. Maskin signs in now to check them and keeps the
-						sign-in alive. We suggest a Deepdots user made only for Maskin, with read rights.
-					</DialogDescription>
+					<DialogTitle>{t('connect.common.connectTitle', { name: 'Deepdots' })}</DialogTitle>
+					<DialogDescription>{t('connect.deepdots.description')}</DialogDescription>
 				</DialogHeader>
 				<form
 					className="space-y-3"
@@ -182,7 +184,7 @@ export function DeepdotsConnectDialog({
 					}}
 				>
 					<div className="space-y-2">
-						<Label htmlFor="deepdots-email">Email</Label>
+						<Label htmlFor="deepdots-email">{t('connect.common.email')}</Label>
 						<Input
 							id="deepdots-email"
 							type="email"
@@ -193,7 +195,7 @@ export function DeepdotsConnectDialog({
 						/>
 					</div>
 					<div className="space-y-2">
-						<Label htmlFor="deepdots-password">Password</Label>
+						<Label htmlFor="deepdots-password">{t('connect.common.password')}</Label>
 						<Input
 							id="deepdots-password"
 							type="password"
@@ -209,13 +211,13 @@ export function DeepdotsConnectDialog({
 					)}
 					<div className="flex justify-end gap-2">
 						<Button type="button" variant="ghost" onClick={close}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button
 							type="submit"
 							disabled={!email.trim() || !password || connect.isPending || !canWrite}
 						>
-							{connect.isPending ? 'Checking…' : 'Connect'}
+							{connect.isPending ? t('connect.common.checking') : t('connect.common.connect')}
 						</Button>
 					</div>
 				</form>
@@ -236,6 +238,7 @@ export function WordPressConnectDialog({
 	open: boolean
 	onClose: () => void
 }) {
+	const { t } = useTranslation('area')
 	const connect = useConnectWordPress(workspaceId)
 	const canWrite = useCanWrite()
 	const [siteUrl, setSiteUrl] = useState('')
@@ -262,14 +265,8 @@ export function WordPressConnectDialog({
 		<Dialog open={open} onOpenChange={(next) => !next && close()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Connect a WordPress site</DialogTitle>
-					<DialogDescription>
-						For a site you host yourself. Create an application password under Users, Profile in
-						WordPress, and paste it here with the username. The site must be reachable over https.
-						Some hosts and security plugins block the REST address or application passwords. New
-						posts and pages agents write are always drafts. We suggest a user made only for Maskin,
-						for example an Editor.
-					</DialogDescription>
+					<DialogTitle>{t('connect.wordpress.title')}</DialogTitle>
+					<DialogDescription>{t('connect.wordpress.description')}</DialogDescription>
 				</DialogHeader>
 				<form
 					className="space-y-3"
@@ -279,7 +276,7 @@ export function WordPressConnectDialog({
 					}}
 				>
 					<div className="space-y-2">
-						<Label htmlFor="wordpress-site">Site address</Label>
+						<Label htmlFor="wordpress-site">{t('connect.wordpress.siteAddress')}</Label>
 						<Input
 							id="wordpress-site"
 							type="url"
@@ -290,7 +287,7 @@ export function WordPressConnectDialog({
 						/>
 					</div>
 					<div className="space-y-2">
-						<Label htmlFor="wordpress-username">Username</Label>
+						<Label htmlFor="wordpress-username">{t('connect.wordpress.username')}</Label>
 						<Input
 							id="wordpress-username"
 							autoComplete="off"
@@ -299,7 +296,7 @@ export function WordPressConnectDialog({
 						/>
 					</div>
 					<div className="space-y-2">
-						<Label htmlFor="wordpress-password">Application password</Label>
+						<Label htmlFor="wordpress-password">{t('connect.wordpress.appPassword')}</Label>
 						<Input
 							id="wordpress-password"
 							type="password"
@@ -316,10 +313,10 @@ export function WordPressConnectDialog({
 					)}
 					<div className="flex justify-end gap-2">
 						<Button type="button" variant="ghost" onClick={close}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button type="submit" disabled={!ready || connect.isPending || !canWrite}>
-							{connect.isPending ? 'Checking…' : 'Connect'}
+							{connect.isPending ? t('connect.common.checking') : t('connect.common.connect')}
 						</Button>
 					</div>
 				</form>
@@ -349,6 +346,7 @@ export function OwnAppDialog({
 	/** The tool is already signed in: saving replaces the app and does not start a new sign-in. */
 	connected: boolean
 }) {
+	const { t } = useTranslation('area')
 	const { data: app } = useOAuthApp(workspaceId, provider.name, { enabled: open })
 	const save = useSaveOAuthApp(workspaceId, provider.name)
 	const remove = useDeleteOAuthApp(workspaceId, provider.name)
@@ -425,17 +423,22 @@ export function OwnAppDialog({
 				<DialogHeader>
 					<DialogTitle>
 						{replacing
-							? `Change the ${provider.displayName} app`
-							: `Connect ${provider.displayName}`}
+							? t('connect.ownApp.titleChange', { name: provider.displayName })
+							: t('connect.common.connectTitle', { name: provider.displayName })}
 					</DialogTitle>
 					<DialogDescription>
-						{provider.displayName} lets only your own admin create the app that signs in. Create it
-						in your {provider.displayName} account, then paste its id
-						{needsSecret ? ' and secret' : ''} here.
-						{needsSecret ? ' The secret is stored encrypted and is never shown again.' : ''}
-						{replacing && connected
-							? ' If you change to a different app, reconnect afterwards.'
-							: ''}
+						{[
+							t(
+								needsSecret ? 'connect.ownApp.descriptionIdSecret' : 'connect.ownApp.descriptionId',
+								{
+									name: provider.displayName,
+								},
+							),
+							needsSecret ? t('connect.ownApp.secretNote') : '',
+							replacing && connected ? t('connect.ownApp.reconnectNote') : '',
+						]
+							.filter(Boolean)
+							.join(' ')}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -447,7 +450,7 @@ export function OwnAppDialog({
 				>
 					{app?.callbackUrl && (
 						<div className="space-y-2">
-							<Label htmlFor="own-app-callback">Callback URL to give the app</Label>
+							<Label htmlFor="own-app-callback">{t('connect.ownApp.callbackUrl')}</Label>
 							<div className="flex items-center gap-2">
 								<Input id="own-app-callback" readOnly value={app.callbackUrl} />
 								<Button
@@ -456,7 +459,7 @@ export function OwnAppDialog({
 									size="sm"
 									className="shrink-0"
 									onClick={handleCopy}
-									aria-label="Copy callback URL"
+									aria-label={t('connect.ownApp.copyCallback')}
 								>
 									{copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
 								</Button>
@@ -464,25 +467,29 @@ export function OwnAppDialog({
 						</div>
 					)}
 					<div className="space-y-2">
-						<Label htmlFor="own-app-id">App ID</Label>
+						<Label htmlFor="own-app-id">{t('connect.ownApp.appId')}</Label>
 						<Input
 							id="own-app-id"
 							autoComplete="off"
 							value={clientId}
 							onChange={(e) => setClientId(e.target.value)}
-							placeholder={app?.clientId ?? 'Consumer key'}
+							placeholder={app?.clientId ?? t('connect.ownApp.appIdPlaceholder')}
 						/>
 					</div>
 					{needsSecret && (
 						<div className="space-y-2">
-							<Label htmlFor="own-app-secret">App secret</Label>
+							<Label htmlFor="own-app-secret">{t('connect.ownApp.appSecret')}</Label>
 							<Input
 								id="own-app-secret"
 								type="password"
 								autoComplete="new-password"
 								value={clientSecret}
 								onChange={(e) => setClientSecret(e.target.value)}
-								placeholder={replacing ? 'Paste the secret again to replace it' : 'Consumer secret'}
+								placeholder={
+									replacing
+										? t('connect.ownApp.secretReplacePlaceholder')
+										: t('connect.ownApp.secretPlaceholder')
+								}
 							/>
 						</div>
 					)}
@@ -507,8 +514,7 @@ export function OwnAppDialog({
 					{confirmingRemove ? (
 						<div className="space-y-3 rounded-md border p-3">
 							<p className="text-sm">
-								Remove the saved {provider.displayName} app? Its id and secret are deleted, and you
-								will paste them again to connect.
+								{t('connect.ownApp.removeConfirm', { name: provider.displayName })}
 							</p>
 							<div className="flex justify-end gap-2">
 								<Button
@@ -517,7 +523,7 @@ export function OwnAppDialog({
 									onClick={() => setConfirmingRemove(false)}
 									disabled={remove.isPending}
 								>
-									Keep
+									{t('connect.ownApp.keep')}
 								</Button>
 								<Button
 									type="button"
@@ -525,7 +531,7 @@ export function OwnAppDialog({
 									onClick={handleRemove}
 									disabled={remove.isPending || !canWrite}
 								>
-									{remove.isPending ? 'Removing…' : 'Remove app'}
+									{remove.isPending ? t('connect.common.removing') : t('connect.ownApp.removeApp')}
 								</Button>
 							</div>
 						</div>
@@ -542,14 +548,18 @@ export function OwnAppDialog({
 									}}
 									disabled={pending || !canWrite}
 								>
-									Remove
+									{t('connect.ownApp.remove')}
 								</Button>
 							)}
 							<Button type="button" variant="ghost" onClick={close}>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
 							<Button type="submit" disabled={!ready || pending || !canWrite}>
-								{pending ? 'Saving…' : connected || replacing ? 'Save' : 'Save and connect'}
+								{pending
+									? t('connect.common.saving')
+									: connected || replacing
+										? t('shared:action.save')
+										: t('connect.ownApp.saveAndConnect')}
 							</Button>
 						</div>
 					)}
@@ -563,17 +573,18 @@ export function OwnAppDialog({
 // workspace (routes/connect.skjald.tsx) and hands the app its webhook URL and secret. Maskin cannot
 // start that flow itself (the app holds the PKCE verifier), so the dialog says where to tap. The
 // URL-and-secret steps stay behind "Set up manually" for anything that is not the app.
-const SKJALD_APP_STEPS = [
-	'Open Skjald and go to Settings → Send to.',
-	'Tap Connect with Maskin.',
-	'Sign in if asked, pick this workspace and press Connect. There is nothing to copy or paste.',
+// The two step lists are wording keys; the dialog translates them when it draws.
+const SKJALD_APP_STEP_KEYS = [
+	'connect.skjald.appStep1',
+	'connect.skjald.appStep2',
+	'connect.skjald.appStep3',
 ]
 
-const SKJALD_SETUP_STEPS = [
-	'In Skjald, go to Settings → Webhooks → Add Webhook and paste the URL below.',
-	'Subscribe to the transcription.completed event.',
-	'Set payload mode to "Full content" so the transcript is included.',
-	'Copy the secret Skjald generates and paste it below to finish connecting.',
+const SKJALD_SETUP_STEP_KEYS = [
+	'connect.skjald.setupStep1',
+	'connect.skjald.setupStep2',
+	'connect.skjald.setupStep3',
+	'connect.skjald.setupStep4',
 ]
 
 export function SkjaldConnectDialog({
@@ -585,6 +596,7 @@ export function SkjaldConnectDialog({
 	open: boolean
 	onClose: () => void
 }) {
+	const { t } = useTranslation('area')
 	const connect = useConnectIntegration(workspaceId)
 	const complete = useCompleteIntegration(workspaceId)
 	const canWrite = useCanWrite()
@@ -638,20 +650,20 @@ export function SkjaldConnectDialog({
 		<Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Connect Skjald</DialogTitle>
+					<DialogTitle>{t('connect.common.connectTitle', { name: 'Skjald' })}</DialogTitle>
 					<DialogDescription>
 						{step === 'app'
-							? 'Skjald connects from its own app.'
+							? t('connect.skjald.appIntro')
 							: step === 1
-								? 'Set up a webhook in Skjald pointing at this URL.'
-								: 'Paste the secret Skjald generated to finish connecting.'}
+								? t('connect.skjald.webhookDescription')
+								: t('connect.skjald.secretDescription')}
 					</DialogDescription>
 				</DialogHeader>
 				{step === 'app' ? (
 					<div className="space-y-3">
 						<ol className="list-decimal list-inside space-y-1.5 text-sm text-muted-foreground">
-							{SKJALD_APP_STEPS.map((instruction) => (
-								<li key={instruction}>{instruction}</li>
+							{SKJALD_APP_STEP_KEYS.map((key) => (
+								<li key={key}>{t(key)}</li>
 							))}
 						</ol>
 						<div className="flex justify-end gap-2">
@@ -660,15 +672,15 @@ export function SkjaldConnectDialog({
 								onClick={handleManual}
 								disabled={connect.isPending || !canWrite}
 							>
-								Set up manually
+								{t('connect.skjald.manual')}
 							</Button>
-							<Button onClick={handleClose}>Done</Button>
+							<Button onClick={handleClose}>{t('shared:action.done')}</Button>
 						</div>
 					</div>
 				) : step === 1 ? (
 					<div className="space-y-3">
 						<div className="space-y-2">
-							<Label>Webhook URL</Label>
+							<Label>{t('connect.skjald.webhookUrl')}</Label>
 							<div className="flex gap-2">
 								<div className="flex-1 min-w-0 rounded-md border border-border bg-bg-surface px-3 py-2 font-mono text-xs break-all select-all">
 									{manual?.webhookUrl}
@@ -679,15 +691,15 @@ export function SkjaldConnectDialog({
 							</div>
 						</div>
 						<ol className="list-decimal list-inside space-y-1.5 text-xs text-muted-foreground">
-							{SKJALD_SETUP_STEPS.map((instruction) => (
-								<li key={instruction}>{instruction}</li>
+							{SKJALD_SETUP_STEP_KEYS.map((key) => (
+								<li key={key}>{t(key)}</li>
 							))}
 						</ol>
 						<div className="flex justify-end gap-2">
 							<Button variant="ghost" onClick={handleClose}>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
-							<Button onClick={() => setStep(2)}>Next</Button>
+							<Button onClick={() => setStep(2)}>{t('connect.common.next')}</Button>
 						</div>
 					</div>
 				) : (
@@ -699,21 +711,21 @@ export function SkjaldConnectDialog({
 						}}
 					>
 						<div className="space-y-2">
-							<Label htmlFor="skjald-secret">Webhook secret</Label>
+							<Label htmlFor="skjald-secret">{t('connect.skjald.secretLabel')}</Label>
 							<Input
 								id="skjald-secret"
 								type="password"
 								value={secret}
 								onChange={(e) => setSecret(e.target.value)}
-								placeholder="Paste the secret from Skjald"
+								placeholder={t('connect.skjald.secretPlaceholder')}
 							/>
 						</div>
 						<div className="flex justify-end gap-2">
 							<Button type="button" variant="ghost" onClick={() => setStep(1)}>
-								Back
+								{t('shared:action.back')}
 							</Button>
 							<Button type="submit" disabled={!secret.trim() || complete.isPending || !canWrite}>
-								Connect
+								{t('connect.common.connect')}
 							</Button>
 						</div>
 					</form>
@@ -733,6 +745,7 @@ export function InstallGithubOrgButton({
 	workspaceId: string
 	returnTo?: string
 }) {
+	const { t } = useTranslation('area')
 	const connect = useConnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
 	return (
@@ -745,7 +758,7 @@ export function InstallGithubOrgButton({
 				disabled={connect.isPending || !canWrite}
 			>
 				<Plus className="h-3.5 w-3.5 mr-1" />
-				Install on another organization
+				{t('connect.github.installOtherOrg')}
 			</Button>
 		</ViewerTooltip>
 	)
@@ -758,12 +771,10 @@ export function InstallGithubOrgSection({
 	workspaceId: string
 	returnTo?: string
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="space-y-2 border-t border-border pt-3">
-			<p className="text-xs text-muted-foreground">
-				Don&apos;t see your organization? Install the Maskin GitHub App on it first. You&apos;ll
-				come back with it connected.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('connect.github.notListed')}</p>
 			<InstallGithubOrgButton workspaceId={workspaceId} returnTo={returnTo} />
 		</div>
 	)
@@ -784,6 +795,7 @@ export function LinkGithubDialog({
 	/** Where "install on another organization" should land afterwards. */
 	returnTo?: string
 }) {
+	const { t } = useTranslation('area')
 	const { data, isLoading } = useLinkableGithubInstallations(workspaceId)
 	const link = useLinkGithubInstallation(workspaceId)
 	const canWrite = useCanWrite()
@@ -793,18 +805,15 @@ export function LinkGithubDialog({
 		<Dialog open={open} onOpenChange={(next) => !next && onClose()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Add an existing GitHub organization</DialogTitle>
-					<DialogDescription>
-						These organizations already have the Maskin GitHub App installed from another of your
-						workspaces. Adding one here reuses that installation — nothing changes on GitHub.
-					</DialogDescription>
+					<DialogTitle>{t('connect.github.linkTitle')}</DialogTitle>
+					<DialogDescription>{t('connect.github.linkDescription')}</DialogDescription>
 				</DialogHeader>
 				{isLoading ? (
 					<ListSkeleton />
 				) : options.length === 0 ? (
 					<EmptyState
-						title="Nothing to add"
-						description="Every organization you've connected is already in this workspace"
+						title={t('connect.github.nothingTitle')}
+						description={t('connect.github.nothingDescription')}
 					/>
 				) : (
 					<div className="space-y-2">
@@ -815,10 +824,11 @@ export function LinkGithubDialog({
 							>
 								<div className="min-w-0 flex-1">
 									<p className="truncate text-sm font-medium text-foreground">
-										{installation.ownerLogin ?? `Installation ${installation.installationId}`}
+										{installation.ownerLogin ??
+											t('connect.common.installation', { id: installation.installationId })}
 									</p>
 									<p className="truncate text-xs text-muted-foreground">
-										Installation {installation.installationId}
+										{t('connect.common.installation', { id: installation.installationId })}
 									</p>
 								</div>
 								<Button
@@ -833,7 +843,7 @@ export function LinkGithubDialog({
 									}
 									disabled={link.isPending || !canWrite}
 								>
-									Add
+									{t('shared:action.add')}
 								</Button>
 							</div>
 						))}
@@ -842,7 +852,7 @@ export function LinkGithubDialog({
 				<InstallGithubOrgSection workspaceId={workspaceId} returnTo={returnTo} />
 				<div className="flex justify-end">
 					<Button variant="ghost" onClick={onClose}>
-						Done
+						{t('shared:action.done')}
 					</Button>
 				</div>
 			</DialogContent>

@@ -38,6 +38,7 @@ import type { IntegrationResponse, ProviderInfo, ToolServerHealth } from '@/lib/
 import { cn } from '@/lib/cn'
 import { DRIVE_COPY } from '@/lib/drive-copy'
 import { DRIVE_PROVIDER } from '@/lib/drive-humans'
+import { formatMoney } from '@/lib/format-number'
 import { categoryFor, descriptionFor, logoDomainFor } from '@/lib/integration-catalog'
 import type { IntegrationToolState } from '@/lib/integration-tool-state'
 import { PILL_BUTTON } from '@/lib/pill-button'
@@ -45,6 +46,7 @@ import { MULTI_INSTALL_PROVIDERS } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Check, ChevronDown, Link2, Plus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const SLACK_HISTORY_SCOPES: readonly string[] = [
 	'channels:history',
@@ -52,12 +54,22 @@ export const SLACK_HISTORY_SCOPES: readonly string[] = [
 	'mpim:history',
 ]
 
-const INTRO_SUBTITLES: Record<IntegrationToolState, string> = {
-	ready: 'Connected, ready to use',
-	connected_not_on_agent: 'Connected to the workspace',
-	sharing_off: 'Connected to the workspace',
-	needs_reconnect: 'Needs reconnecting',
-	missing: 'Not connected yet',
+// Wording keys, not text: the row translates them when it draws.
+const INTRO_SUBTITLE_KEYS: Record<IntegrationToolState, string> = {
+	ready: 'connect.row.introReady',
+	connected_not_on_agent: 'connect.row.introWorkspace',
+	sharing_off: 'connect.row.introWorkspace',
+	needs_reconnect: 'connect.row.introNeedsReconnect',
+	missing: 'connect.row.introMissing',
+}
+
+// The per-identity add-on price, written in the reader's own number format ($49 in English).
+const IDENTITY_ADDON_PRICE_USD = 49
+function identityAddonPrice(): string {
+	return formatMoney(IDENTITY_ADDON_PRICE_USD, 'USD', {
+		minimumFractionDigits: 0,
+		maximumFractionDigits: 0,
+	})
 }
 
 export function ProviderRow({
@@ -118,6 +130,7 @@ export function ProviderRow({
 	/** A link named this provider: open the card and its agent access so the person lands on it. */
 	focused?: boolean
 }) {
+	const { t } = useTranslation('area')
 	const showReadme = useFeatureFlag('integration-readme')
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
@@ -136,7 +149,7 @@ export function ProviderRow({
 	const driveDetailsLink = isDrive ? (
 		<Button asChild variant="outline" size="sm" className={PILL_BUTTON}>
 			<Link to="/$workspaceId/settings/integrations/google-drive" params={{ workspaceId }}>
-				Details
+				{t('connect.row.details')}
 			</Link>
 		</Button>
 	) : null
@@ -178,7 +191,7 @@ export function ProviderRow({
 					onClick={onRequestOwnApp}
 					disabled={!canWrite}
 				>
-					Change app
+					{t('connect.row.changeApp')}
 				</button>
 			</ViewerTooltip>
 		) : null
@@ -220,36 +233,39 @@ export function ProviderRow({
 	const connectedLabel = isConnected
 		? needsReconnect
 			? missingSlackHistoryScopes
-				? 'Reconnect required — Slack agents need history access to read channel backlog.'
-				: `Update needed — reconnect to grant ${missingCount} new permission${missingCount === 1 ? '' : 's'}`
+				? t('connect.row.reconnectSlack')
+				: t('connect.row.updateNeeded', { count: missingCount })
 			: provider.externalIdDisplay === 'email' && integration.externalId
-				? `Connected as ${integration.externalId}`
+				? t('connect.row.connectedAs', { account: integration.externalId })
 				: integration.externalId
-					? `Connected · Installation ${integration.externalId}`
-					: tagline || 'Connected'
+					? t('connect.row.connectedInstallation', { id: integration.externalId })
+					: tagline || t('connect.common.connected')
 		: layout === 'row'
 			? (tagline ?? (showCategory ? categoryFor(provider.name) : undefined))
 			: tagline
 				? tagline
 				: provider.events.length > 0
-					? `${provider.events.length} event types available`
-					: 'Available to connect'
+					? t('connect.row.eventTypes', { total: provider.events.length })
+					: t('connect.row.available')
 
 	// The intro's quiet row says plainly where the tool stands for this agent, in
 	// place of the event count and the install id.
 	const introSubtitle =
 		introState !== undefined
 			? connect.isPending
-				? 'Connecting…'
-				: INTRO_SUBTITLES[introState]
+				? t('connect.common.connecting')
+				: t(INTRO_SUBTITLE_KEYS[introState])
 			: undefined
 	const introNeedsReconnect = introState === 'needs_reconnect' || reconnect
-	const connectLabel = reconnect ? 'Reconnect' : 'Connect'
+	const connectLabel = reconnect ? t('connect.common.reconnect') : t('connect.common.connect')
 	const disconnectAccount = integration?.externalId
 		? provider.externalIdDisplay === 'email'
 			? integration.externalId
-			: `Installation ${integration.externalId}`
+			: t('connect.common.installation', { id: integration.externalId })
 		: undefined
+	const connectAriaLabel = reconnect
+		? t('connect.common.reconnectNamed', { name: provider.displayName })
+		: t('connect.common.connectTitle', { name: provider.displayName })
 
 	return (
 		<ProviderCard
@@ -265,7 +281,7 @@ export function ProviderRow({
 								integration.defaultAgentAccess ?? 'read',
 								integration.agentGrants ?? [],
 							),
-							ownerName ? `Owner: ${ownerName}` : null,
+							ownerName ? t('connect.row.ownerChip', { name: ownerName }) : null,
 						]
 							.filter(Boolean)
 							.join(' · ')
@@ -296,8 +312,8 @@ export function ProviderRow({
 			status={
 				isConnected
 					? needsReconnect
-						? { tone: 'warn', label: 'Reconnect needed' }
-						: { tone: 'ok', label: 'Connected' }
+						? { tone: 'warn', label: t('connect.common.reconnectNeeded') }
+						: { tone: 'ok', label: t('connect.common.connected') }
 					: undefined
 			}
 			notes={
@@ -312,15 +328,13 @@ export function ProviderRow({
 						</>
 					)}
 					{isFreeIdentityAddon && (
-						<p className="text-xs text-muted-foreground">
-							Included in your enterprise plan — no per-identity charge.
-						</p>
+						<p className="text-xs text-muted-foreground">{t('connect.row.enterpriseFree')}</p>
 					)}
 					{isPaidIdentityAddon && (
 						<p className="text-xs text-muted-foreground">
 							{isConnected
-								? '$49/month per connected identity, billed on your Maskin subscription. Disconnecting stops the charge at the end of the current period.'
-								: '$49/month per connected identity, added to your Maskin subscription.'}
+								? t('connect.row.identityPriceBilledStop', { price: identityAddonPrice() })
+								: t('connect.row.identityPriceAdded', { price: identityAddonPrice() })}
 						</p>
 					)}
 				</>
@@ -338,7 +352,7 @@ export function ProviderRow({
 									onClick={handleConnect}
 									disabled={connect.isPending || !canWrite}
 								>
-									Reconnect
+									{t('connect.common.reconnect')}
 								</Button>
 							</ViewerTooltip>
 						)}
@@ -372,7 +386,7 @@ export function ProviderRow({
 									disabled={!canWrite}
 								>
 									<Link2 className="mr-1 h-3.5 w-3.5" />
-									Add existing
+									{t('connect.row.addExisting')}
 								</Button>
 							</ViewerTooltip>
 						)}
@@ -386,12 +400,12 @@ export function ProviderRow({
 								variant={introState ? 'outline' : variant === 'settings' ? 'ghost' : undefined}
 								onClick={handleConnect}
 								disabled={connect.isPending || !canWrite}
-								aria-label={introState ? `${connectLabel} ${provider.displayName}` : undefined}
+								aria-label={introState ? connectAriaLabel : undefined}
 							>
 								{introState && connect.isPending ? (
 									<>
 										<Spinner className="mr-1" />
-										Connecting…
+										{t('connect.common.connecting')}
 									</>
 								) : (
 									connectLabel
@@ -448,6 +462,7 @@ export function GroupedProviderRow({
 	/** A link named this provider: start expanded, with each install's agent access open. */
 	focused?: boolean
 }) {
+	const { t } = useTranslation('area')
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
@@ -471,17 +486,20 @@ export function GroupedProviderRow({
 	const hasOwnInstall =
 		isActorScoped && installations.some((i) => i.actorId && i.actorId === currentActorId)
 	const canAdd = isActorScoped ? Boolean(currentActorId) && !hasOwnInstall : true
-	const addLabel = isActorScoped ? 'Connect your account' : 'Add another'
+	const addLabel = isActorScoped ? t('connect.row.connectAccount') : t('connect.row.addAnother')
 	// Settings spells out what is being added; the chat card keeps the short "+ Add another".
 	// A mailbox is an account, not an installation: the Gmail row is labelled by its address.
 	const isEmailAccount = provider.externalIdDisplay === 'email'
 	const settingsAddLabel = isActorScoped
 		? addLabel
 		: isEmailAccount
-			? 'Connect another account'
-			: 'Connect another installation'
+			? t('connect.row.connectAnotherAccount')
+			: t('connect.row.connectAnotherInstallation')
 
-	const unitLabel = isActorScoped || isEmailAccount ? 'connected account' : 'active installation'
+	const countLabel =
+		isActorScoped || isEmailAccount
+			? t('connect.group.accounts', { count })
+			: t('connect.group.installations', { count })
 
 	// The install lists are collapsed by default, so a failure on any one of them shows on the
 	// header too (the most recent report, since the reader can open the list for each install).
@@ -511,19 +529,17 @@ export function GroupedProviderRow({
 		return (
 			<ProviderCard
 				name={`${provider.displayName} · ${count}`}
-				subtitle={`${count} ${unitLabel}${count === 1 ? '' : 's'}`}
+				subtitle={countLabel}
 				tone="connected"
 				chat
 				notes={
 					<>
 						{isFreeIdentityAddon && (
-							<p className="text-xs text-muted-foreground">
-								Included in your enterprise plan — no per-identity charge.
-							</p>
+							<p className="text-xs text-muted-foreground">{t('connect.row.enterpriseFree')}</p>
 						)}
 						{isPaidIdentityAddon && (
 							<p className="text-xs text-muted-foreground">
-								$49/month per connected identity, billed on your Maskin subscription.
+								{t('connect.row.identityPriceBilled', { price: identityAddonPrice() })}
 							</p>
 						)}
 					</>
@@ -554,7 +570,7 @@ export function GroupedProviderRow({
 									disabled={!canWrite}
 								>
 									<Link2 className="mr-1 h-3.5 w-3.5" />
-									Add existing
+									{t('connect.row.addExisting')}
 								</Button>
 							</ViewerTooltip>
 						)}
@@ -578,19 +594,13 @@ export function GroupedProviderRow({
 					<p className="text-base font-semibold text-foreground truncate">
 						{provider.displayName} · {count}
 					</p>
-					<p className="text-[13px] text-muted-foreground truncate">
-						{count} {unitLabel}
-						{count === 1 ? '' : 's'}
-					</p>
+					<p className="text-[13px] text-muted-foreground truncate">{countLabel}</p>
 					{isFreeIdentityAddon && (
-						<p className="text-xs text-muted-foreground">
-							Included in your enterprise plan — no per-identity charge.
-						</p>
+						<p className="text-xs text-muted-foreground">{t('connect.row.enterpriseFree')}</p>
 					)}
 					{isPaidIdentityAddon && (
 						<p className="text-xs text-muted-foreground">
-							$49/month per connected identity, billed on your Maskin subscription. Disconnecting
-							stops the charge at the end of the current period.
+							{t('connect.row.identityPriceBilledStop', { price: identityAddonPrice() })}
 						</p>
 					)}
 				</div>
@@ -648,7 +658,7 @@ export function GroupedProviderRow({
 									disabled={!canWrite}
 								>
 									<Link2 className="h-3.5 w-3.5 mr-1" />
-									Add existing
+									{t('connect.row.addExisting')}
 								</Button>
 							</ViewerTooltip>
 						)}
@@ -699,6 +709,7 @@ function NestedInstallationRow({
 	/** Start with the agent access panel open. */
 	agentAccessOpen?: boolean
 }) {
+	const { t } = useTranslation('area')
 	const showReadme = useFeatureFlag('integration-readme')
 	const canWrite = useCanWrite()
 	// Same rule as the single row: a token that predates a scope the provider now asks for
@@ -710,13 +721,24 @@ function NestedInstallationRow({
 	// An actor-scoped install is identified by the member who connected it —
 	// the provider gives us only an opaque account id, which is meaningless to
 	// read but is still the stable id worth showing underneath.
-	const noun = actorScoped || emailAccount ? 'Account' : 'Installation'
 	const label = actorScoped
-		? (actorName ?? (isOwn ? 'You' : 'Workspace member'))
+		? (actorName ?? (isOwn ? t('connect.nested.you') : t('connect.nested.workspaceMember')))
 		: emailAccount && integration.externalId
 			? integration.externalId
 			: (ownerLogin ??
-				(integration.externalId ? `Installation ${integration.externalId}` : 'Installation'))
+				(integration.externalId
+					? t('connect.common.installation', { id: integration.externalId })
+					: t('connect.common.installationBare')))
+	const idLine = integration.externalId
+		? actorScoped || emailAccount
+			? t('connect.nested.account', { id: integration.externalId })
+			: t('connect.common.installation', { id: integration.externalId })
+		: undefined
+	const disconnectName = actorScoped
+		? isOwn
+			? t('connect.nested.disconnectOwn', { provider: providerName })
+			: t('connect.nested.disconnectOther', { provider: providerName, label })
+		: t('connect.nested.disconnectInstall', { provider: providerName, label })
 
 	return (
 		<div className="flex flex-wrap items-center gap-3 px-4 py-3.5">
@@ -724,17 +746,17 @@ function NestedInstallationRow({
 				<p className="text-[15px] font-semibold text-foreground truncate">
 					{label}
 					{actorScoped && isOwn && (
-						<span className="ml-1 font-normal text-muted-foreground">(you)</span>
+						<span className="ml-1 font-normal text-muted-foreground">
+							{t('connect.nested.youTag')}
+						</span>
 					)}
 				</p>
 				{integration.externalId && integration.externalId !== label && (
-					<p className="text-[13px] text-muted-foreground truncate">
-						{noun} {integration.externalId}
-					</p>
+					<p className="text-[13px] text-muted-foreground truncate">{idLine}</p>
 				)}
 			</div>
 			<StatusPill soft tone={needsReconnect ? 'warn' : 'ok'}>
-				{needsReconnect ? 'Reconnect needed' : 'Active'}
+				{needsReconnect ? t('connect.common.reconnectNeeded') : t('connect.nested.active')}
 			</StatusPill>
 			{integration.toolServerHealth && (
 				<ToolServerFailedBadge health={integration.toolServerHealth} />
@@ -749,12 +771,12 @@ function NestedInstallationRow({
 						disabled={reconnecting || !canWrite}
 						title={integration.missingScopes?.join(', ')}
 					>
-						Reconnect
+						{t('connect.common.reconnect')}
 					</Button>
 				</ViewerTooltip>
 			)}
 			<DisconnectControl
-				name={`${providerName} (${actorScoped ? (isOwn ? 'your account' : `${label}'s account`) : label})`}
+				name={disconnectName}
 				billingNote={billingNote}
 				pending={disconnecting}
 				className="shrink-0 text-muted-foreground hover:text-error"
@@ -776,10 +798,11 @@ function NestedInstallationRow({
 
 /** The read-only state a chat card shows once a provider is connected. */
 function ConnectedButton() {
+	const { t } = useTranslation('area')
 	return (
 		<Button variant="outline" size="sm" disabled>
 			<Check className="mr-1 h-3.5 w-3.5" />
-			Connected
+			{t('connect.common.connected')}
 		</Button>
 	)
 }

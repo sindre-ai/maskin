@@ -52,6 +52,7 @@ import {
 	groupByCategory,
 	integrationNeedsReconnect,
 	isFiltered,
+	isVendorPill,
 	matchesPill,
 	matchesSearch,
 	newShelf,
@@ -62,8 +63,10 @@ import { safeReturnPath } from '@/lib/return-path'
 import { sortBy } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { ChevronDown, Plus, Search } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/integrations')({
 	component: IntegrationsPage,
@@ -82,21 +85,18 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/integration
 	}),
 })
 
-/** Plain copy for the error codes the connect callback redirects here with.
+/** The wording keys for the error codes the connect callback redirects here with.
  *  The raw code is never shown; anything not listed gets the generic line. */
-const CONNECT_ERROR_COPY: Record<string, string> = {
-	token_exchange_failed:
-		"We couldn't finish connecting. The provider didn't accept the sign-in, so nothing was connected. Try again.",
-	people_id_fetch_failed:
-		"We couldn't read your account details from Google, so nothing was connected. Try again.",
-	post_install_failed:
-		'The sign-in worked, but setting up the connection failed. Try connecting again.',
-	admin_approval_needed:
-		"Your company's IT admin has to approve this app before you can connect. Ask them to approve it, then try again.",
+const CONNECT_ERROR_KEYS: Record<string, string> = {
+	token_exchange_failed: 'integrations.connectError.token_exchange_failed',
+	people_id_fetch_failed: 'integrations.connectError.people_id_fetch_failed',
+	post_install_failed: 'integrations.connectError.post_install_failed',
+	admin_approval_needed: 'integrations.connectError.admin_approval_needed',
 }
-const GENERIC_CONNECT_ERROR = "Connecting didn't work. Try again."
+const GENERIC_CONNECT_ERROR_KEY = 'integrations.connectError.generic'
 
 function IntegrationsPage() {
+	const { t } = useTranslation('area')
 	const { workspaceId } = useWorkspace()
 	const {
 		data: integrations,
@@ -133,10 +133,10 @@ function IntegrationsPage() {
 		})
 	// A failed connect lands here with ?error=<code>. Keep the message in state and
 	// drop the param, so a refresh doesn't bring the alert back.
-	const [connectError, setConnectError] = useState<string | null>(null)
+	const [connectErrorKey, setConnectErrorKey] = useState<string | null>(null)
 	useEffect(() => {
 		if (!errorCode) return
-		setConnectError(CONNECT_ERROR_COPY[errorCode] ?? GENERIC_CONNECT_ERROR)
+		setConnectErrorKey(CONNECT_ERROR_KEYS[errorCode] ?? GENERIC_CONNECT_ERROR_KEY)
 		navigate({ search: (prev) => ({ ...prev, error: undefined }), replace: true })
 	}, [errorCode, navigate])
 	// The org is bound once picked; send the user on to the chat they started in.
@@ -234,9 +234,15 @@ function IntegrationsPage() {
 	const collapsed = !showAll && yours.length > YOUR_INTEGRATIONS_VISIBLE
 	const shownYours = collapsed ? yours.slice(0, YOUR_INTEGRATIONS_VISIBLE) : yours
 	const nothingConnected = connectedNames.size === 0 && !(integrations ?? []).some(isActiveServer)
-	const pillLabel = pill === 'all' ? 'All' : pill
+	const pillLabel =
+		pill === 'all'
+			? t('integrations.filter.all')
+			: isVendorPill(pill)
+				? pill
+				: t(`integrations.category.${pill}`)
 
 	const attention = buildAttentionItems({
+		t,
 		providers: visibleProviders,
 		activeByProvider,
 		resendRows: resendAwaitingSecret,
@@ -254,9 +260,7 @@ function IntegrationsPage() {
 		setShowAll(true)
 		setAddingTool(true)
 	}
-	const noMatchCopy = needle
-		? 'No integration matches that search'
-		: 'No integration matches that filter'
+	const noMatchCopy = needle ? t('integrations.noMatch.search') : t('integrations.noMatch.filter')
 	const nothingMatches =
 		filtered && yoursCount === 0 && !showTools && availableMatching.length === 0
 
@@ -287,25 +291,25 @@ function IntegrationsPage() {
 							e.currentTarget.blur()
 						}
 					}}
-					placeholder="Search integrations and tools"
-					aria-label="Search integrations and tools"
+					placeholder={t('integrations.search.label')}
+					aria-label={t('integrations.search.label')}
 					className="h-11 rounded-xl bg-muted pl-10"
 				/>
 			</div>
 			<FilterTabs
 				variant="chip-outline"
-				aria-label="Filter integrations"
+				aria-label={t('integrations.filter.label')}
 				value={pill}
 				onChange={setPill}
 				tabs={[
-					{ label: 'All', value: 'all' as IntegrationPill },
+					{ label: t('integrations.filter.all'), value: 'all' as IntegrationPill },
 					...VENDOR_PILLS.map((v, i) => ({
 						label: v,
 						value: v as IntegrationPill,
 						dividerBefore: i === 0,
 					})),
 					...INTEGRATION_CATEGORIES.map((c, i) => ({
-						label: c,
+						label: t(`integrations.category.${c}`),
 						value: c as IntegrationPill,
 						dividerBefore: i === 0,
 					})),
@@ -320,8 +324,8 @@ function IntegrationsPage() {
 			<div className="flex flex-wrap items-start justify-between gap-x-3">
 				<div className="min-w-0 flex-1 basis-60">
 					<SettingsPageTitle
-						title="Integrations"
-						subtitle="Connect the tools your agents work with. Everyone in this workspace shares the same connections."
+						title={t('integrations.title')}
+						subtitle={t('integrations.subtitle')}
 					/>
 				</div>
 				{isHuman && (
@@ -333,36 +337,36 @@ function IntegrationsPage() {
 							onClick={startAdding}
 						>
 							<Plus className="mr-1 size-3.5" aria-hidden="true" />
-							Add your own
+							{t('integrations.addYourOwn')}
 						</Button>
 					</ViewerTooltip>
 				)}
 			</div>
-			{connectError && (
+			{connectErrorKey && (
 				<EditorBanner
 					tone="danger"
 					className="mb-3"
 					actions={
-						<Button size="sm" variant="ghost" onClick={() => setConnectError(null)}>
-							Dismiss
+						<Button size="sm" variant="ghost" onClick={() => setConnectErrorKey(null)}>
+							{t('integrations.dismiss')}
 						</Button>
 					}
 				>
-					{connectError}
+					{t(connectErrorKey)}
 				</EditorBanner>
 			)}
 			{isLoading ? (
 				<>
 					{pinnedBar}
 					<output className="block">
-						<span className="sr-only">Loading integrations</span>
+						<span className="sr-only">{t('integrations.loading')}</span>
 						<ListSkeleton />
 					</output>
 				</>
 			) : loadFailed ? (
 				<EmptyState
-					title="Couldn't load integrations"
-					description="Check your connection and try again. Your connected tools are not affected."
+					title={t('integrations.loadFailed.title')}
+					description={t('integrations.loadFailed.description')}
 					action={
 						<Button
 							size="sm"
@@ -373,14 +377,14 @@ function IntegrationsPage() {
 								void refetchProviders?.()
 							}}
 						>
-							Try again
+							{t('shared:action.retry')}
 						</Button>
 					}
 				/>
 			) : !visibleProviders.length ? (
 				<EmptyState
-					title="No providers available"
-					description="No integration providers are configured on the server"
+					title={t('integrations.noProviders.title')}
+					description={t('integrations.noProviders.description')}
 				/>
 			) : (
 				<>
@@ -389,7 +393,7 @@ function IntegrationsPage() {
 					{nothingMatches ? (
 						<EmptyState
 							title={noMatchCopy}
-							description="Can't find the tool? Add it with a link to its server."
+							description={t('integrations.noMatch.description')}
 							action={
 								<div className="flex flex-wrap justify-center gap-2">
 									<Button
@@ -398,7 +402,7 @@ function IntegrationsPage() {
 										className={PILL_BUTTON}
 										onClick={clearFilters}
 									>
-										{needle ? 'Clear search' : 'Clear filter'}
+										{needle ? t('integrations.clearSearch') : t('integrations.clearFilter')}
 									</Button>
 									{isHuman && (
 										<Button
@@ -408,7 +412,7 @@ function IntegrationsPage() {
 											disabled={!canWrite}
 											onClick={startAdding}
 										>
-											Add your own
+											{t('integrations.addYourOwn')}
 										</Button>
 									)}
 								</div>
@@ -417,16 +421,17 @@ function IntegrationsPage() {
 					) : (
 						<div className="space-y-8">
 							{(yoursCount > 0 || showTools || !filtered) && (
-								<section aria-label="Your integrations" className="space-y-3">
-									<h2 className="text-lg font-semibold text-foreground">Your integrations</h2>
+								<section aria-label={t('integrations.yours.title')} className="space-y-3">
+									<h2 className="text-lg font-semibold text-foreground">
+										{t('integrations.yours.title')}
+									</h2>
 									{nothingConnected && !filtered && (
 										<div className="rounded-2xl border border-dashed border-border p-[18px]">
 											<p className="text-base font-semibold text-foreground">
-												Nothing connected yet
+												{t('integrations.empty.title')}
 											</p>
 											<p className="text-[13px] text-muted-foreground">
-												Connect a tool below so your agents can read and act in it. Email and
-												calendar are a good first pair.
+												{t('integrations.empty.description')}
 											</p>
 										</div>
 									)}
@@ -465,7 +470,9 @@ function IntegrationsPage() {
 											aria-expanded={!collapsed}
 											onClick={() => setShowAll((v) => !v)}
 										>
-											{collapsed ? `Show all ${yoursCount}` : 'Show fewer'}
+											{collapsed
+												? t('integrations.showAll', { total: yoursCount })
+												: t('integrations.showFewer')}
 											<ChevronDown
 												aria-hidden="true"
 												className={cn(
@@ -480,7 +487,7 @@ function IntegrationsPage() {
 							{filtered ? (
 								availableMatching.length > 0 && (
 									<Shelf
-										title={needle ? `Results for “${query.trim()}”` : pillLabel}
+										title={needle ? t('integrations.results', { query: query.trim() }) : pillLabel}
 										count={availableMatching.length}
 									>
 										<RowGrid
@@ -494,21 +501,21 @@ function IntegrationsPage() {
 							) : (
 								<>
 									{popular.length > 0 && (
-										<Shelf title="Popular">
+										<Shelf title={t('integrations.shelf.popular')}>
 											<RowGrid providers={popular} workspaceId={workspaceId} showCategory />
 										</Shelf>
 									)}
 									{fresh.length > 0 && (
-										<Shelf title="New">
+										<Shelf title={t('integrations.shelf.new')}>
 											<RowGrid providers={fresh} workspaceId={workspaceId} showCategory />
 										</Shelf>
 									)}
-									<Shelf title="All integrations">
+									<Shelf title={t('integrations.shelf.all')}>
 										<div className="space-y-6">
 											{groups.map((group) => (
 												<div key={group.category} className="space-y-1">
 													<h3 className="text-[13px] font-semibold text-muted-foreground">
-														{group.category}{' '}
+														{t(`integrations.category.${group.category}`)}{' '}
 														<span className="tabular-nums font-medium opacity-70">
 															{group.providers.length}
 														</span>
@@ -623,6 +630,7 @@ const isActiveServer = (i: IntegrationResponse) =>
 
 /** One line per tool the workspace has to fix: a token that needs more permissions, or a Resend setup left half done. */
 function buildAttentionItems({
+	t,
 	providers,
 	activeByProvider,
 	resendRows,
@@ -630,6 +638,7 @@ function buildAttentionItems({
 	reconnecting,
 	finishResend,
 }: {
+	t: TFunction<'area'>
 	providers: ProviderInfo[]
 	activeByProvider: Map<string, IntegrationResponse[]>
 	resendRows: IntegrationResponse[]
@@ -649,9 +658,13 @@ function buildAttentionItems({
 				name: provider.displayName,
 				domain: logoDomainFor(provider.name),
 				line: slackHistory
-					? "Slack needs to be reconnected. Agents can't read channel history until you do."
-					: `${provider.displayName}: update needed. Reconnect to grant ${missing.length} new permission${missing.length === 1 ? '' : 's'}.`,
-				actionLabel: 'Reconnect',
+					? t('integrations.attention.slackReconnect')
+					: t('integrations.attention.reconnectNeeded', {
+							name: provider.displayName,
+							count: missing.length,
+						}),
+				actionLabel: t('integrations.attention.reconnect'),
+				actionAriaLabel: t('integrations.attention.reconnectAria', { name: provider.displayName }),
 				onAction: () => reconnect(provider.name),
 				pending: reconnecting,
 			})
@@ -665,8 +678,9 @@ function buildAttentionItems({
 			key: row.id,
 			name: resendName,
 			domain: logoDomainFor('resend'),
-			line: "Resend setup isn't finished. It's waiting for the webhook signing secret.",
-			actionLabel: 'Finish setup',
+			line: t('integrations.attention.resendUnfinished'),
+			actionLabel: t('integrations.attention.finishSetup'),
+			actionAriaLabel: t('integrations.attention.finishSetupAria', { name: resendName }),
 			onAction: () => finishResend(prefill),
 		})
 	}
@@ -725,6 +739,7 @@ function SelectGithubInstallationDialog({
 	onSelected: () => void
 	returnTo?: string
 }) {
+	const { t } = useTranslation('area')
 	const { data, isLoading } = useGithubPendingSelection(workspaceId, integrationId)
 	const select = useSelectGithubInstallation(workspaceId)
 	const canWrite = useCanWrite()
@@ -734,18 +749,15 @@ function SelectGithubInstallationDialog({
 		<Dialog open={!!integrationId} onOpenChange={(next) => !next && onClose()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Choose a GitHub organization</DialogTitle>
-					<DialogDescription>
-						You have access to the Maskin GitHub App in more than one organization. Pick the one
-						this workspace should use — nothing changes on GitHub.
-					</DialogDescription>
+					<DialogTitle>{t('integrations.github.title')}</DialogTitle>
+					<DialogDescription>{t('integrations.github.description')}</DialogDescription>
 				</DialogHeader>
 				{isLoading ? (
 					<ListSkeleton />
 				) : options.length === 0 ? (
 					<EmptyState
-						title="Nothing to choose"
-						description="This connection attempt has already been completed or has expired"
+						title={t('integrations.github.empty.title')}
+						description={t('integrations.github.empty.description')}
 					/>
 				) : (
 					<div className="space-y-2">
@@ -756,10 +768,11 @@ function SelectGithubInstallationDialog({
 							>
 								<div className="min-w-0 flex-1">
 									<p className="truncate text-sm font-medium text-foreground">
-										{installation.ownerLogin ?? `Installation ${installation.installationId}`}
+										{installation.ownerLogin ??
+											t('integrations.github.installation', { id: installation.installationId })}
 									</p>
 									<p className="truncate text-xs text-muted-foreground">
-										Installation {installation.installationId}
+										{t('integrations.github.installation', { id: installation.installationId })}
 									</p>
 								</div>
 								<Button
@@ -774,7 +787,7 @@ function SelectGithubInstallationDialog({
 									}
 									disabled={select.isPending || !canWrite}
 								>
-									Connect
+									{t('integrations.github.connect')}
 								</Button>
 							</div>
 						))}
@@ -783,7 +796,7 @@ function SelectGithubInstallationDialog({
 				<InstallGithubOrgSection workspaceId={workspaceId} returnTo={returnTo} />
 				<div className="flex justify-end">
 					<Button variant="ghost" onClick={onClose}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 				</div>
 			</DialogContent>

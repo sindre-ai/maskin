@@ -17,6 +17,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { byoApiKeyEnvName, byoLoginEnvNames } from '@maskin/shared'
 import { Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type Pair = { id: number; key: string; value: string }
 
@@ -29,6 +30,7 @@ export interface CredentialOption {
 
 /** The workspace's saved API keys and logins, as things a value can refer to. */
 export function useCredentialOptions(): CredentialOption[] {
+	const { t } = useTranslation('area')
 	const { workspaceId } = useWorkspace()
 	const { data } = useIntegrations(workspaceId)
 	const options: CredentialOption[] = []
@@ -40,8 +42,14 @@ export function useCredentialOptions(): CredentialOption[] {
 		} else if (row.providerMode === 'byo_login') {
 			const names = byoLoginEnvNames(row.displayName)
 			if (names) {
-				options.push({ label: `${row.displayName} · username`, envName: names.username })
-				options.push({ label: `${row.displayName} · password`, envName: names.password })
+				options.push({
+					label: t('tools.form.credential_username', { name: row.displayName }),
+					envName: names.username,
+				})
+				options.push({
+					label: t('tools.form.credential_password', { name: row.displayName }),
+					envName: names.password,
+				})
 			}
 		}
 	}
@@ -85,6 +93,7 @@ export function ToolServerForm({
 	onSave: (name: string, server: CustomMcpServerSpec) => void
 	onCancel: () => void
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const [name, setName] = useState(initialName)
 	const [transport, setTransport] = useState<'stdio' | 'http'>(
@@ -132,19 +141,19 @@ export function ToolServerForm({
 		>
 			<div className="flex flex-wrap gap-2">
 				<div className="min-w-0 flex-1 basis-40">
-					<Label htmlFor="tool-server-name">Name</Label>
+					<Label htmlFor="tool-server-name">{t('tools.form.name')}</Label>
 					<Input
 						id="tool-server-name"
 						autoFocus
 						value={name}
 						onChange={(e) => setName(e.target.value)}
-						placeholder="e.g. Docs search"
+						placeholder={t('tools.form.name_placeholder')}
 					/>
 				</div>
 				<div className="w-full sm:w-32">
-					<Label>Transport</Label>
+					<Label>{t('tools.form.transport')}</Label>
 					<Select value={transport} onValueChange={(v) => setTransport(v as 'stdio' | 'http')}>
-						<SelectTrigger aria-label="Transport">
+						<SelectTrigger aria-label={t('tools.form.transport')}>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
@@ -158,29 +167,29 @@ export function ToolServerForm({
 			{transport === 'stdio' ? (
 				<>
 					<div>
-						<Label htmlFor="tool-server-command">Command</Label>
+						<Label htmlFor="tool-server-command">{t('tools.form.command')}</Label>
 						<Input
 							id="tool-server-command"
 							value={command}
 							onChange={(e) => setCommand(e.target.value)}
-							placeholder="e.g. npx"
+							placeholder={t('tools.form.command_placeholder')}
 						/>
 					</div>
 					<div>
-						<Label htmlFor="tool-server-args">Args (comma-separated)</Label>
+						<Label htmlFor="tool-server-args">{t('tools.form.args')}</Label>
 						<Input
 							id="tool-server-args"
 							value={args}
 							onChange={(e) => setArgs(e.target.value)}
-							placeholder="e.g. -y, @modelcontextprotocol/server-filesystem"
+							placeholder={t('tools.form.args_placeholder')}
 						/>
 					</div>
 					<PairEditor
-						label="Environment variables"
+						label={t('tools.form.env_label')}
 						pairs={envPairs}
 						onChange={setEnvPairs}
 						keyPlaceholder="KEY"
-						valuePlaceholder="value"
+						valuePlaceholder={t('tools.form.value_placeholder')}
 					/>
 				</>
 			) : (
@@ -191,15 +200,15 @@ export function ToolServerForm({
 							id="tool-server-url"
 							value={url}
 							onChange={(e) => setUrl(e.target.value)}
-							placeholder="e.g. https://example.com/mcp"
+							placeholder={t('tools.form.url_placeholder')}
 						/>
 					</div>
 					<PairEditor
-						label="Headers"
+						label={t('tools.form.headers_label')}
 						pairs={headerPairs}
 						onChange={setHeaderPairs}
 						keyPlaceholder="Header-Name"
-						valuePlaceholder="value"
+						valuePlaceholder={t('tools.form.value_placeholder')}
 					/>
 				</>
 			)}
@@ -215,11 +224,11 @@ export function ToolServerForm({
 					onClick={onCancel}
 					disabled={saving}
 				>
-					Cancel
+					{t('shared:action.cancel')}
 				</Button>
 				<ViewerTooltip>
 					<Button type="submit" size="sm" className={PILL_BUTTON} disabled={!canSave || saving}>
-						Save
+						{t('shared:action.save')}
 					</Button>
 				</ViewerTooltip>
 			</div>
@@ -240,6 +249,7 @@ function PairEditor({
 	keyPlaceholder: string
 	valuePlaceholder: string
 }) {
+	const { t } = useTranslation('area')
 	const credentials = useCredentialOptions()
 	const nextId = pairs.reduce((max, p) => Math.max(max, p.id + 1), 0)
 	const patch = (id: number, change: Partial<Pair>) =>
@@ -255,7 +265,7 @@ function PairEditor({
 					onClick={() => onChange([...pairs, { id: nextId, key: '', value: '' }])}
 				>
 					<Plus className="mr-1 h-3 w-3" />
-					Add
+					{t('shared:action.add')}
 				</Button>
 			</div>
 			{pairs.map((pair) => (
@@ -264,14 +274,14 @@ function PairEditor({
 						value={pair.key}
 						onChange={(e) => patch(pair.id, { key: e.target.value })}
 						placeholder={keyPlaceholder}
-						aria-label={`${label} name`}
+						aria-label={t('tools.form.pair_name_aria', { label })}
 						className="min-w-0 flex-1 font-mono text-xs"
 					/>
 					<Input
 						value={pair.value}
 						onChange={(e) => patch(pair.id, { value: e.target.value })}
 						placeholder={valuePlaceholder}
-						aria-label={`${label} value`}
+						aria-label={t('tools.form.pair_value_aria', { label })}
 						className="min-w-0 flex-1 font-mono text-xs"
 					/>
 					{credentials.length > 0 && (
@@ -284,10 +294,13 @@ function PairEditor({
 							}
 						>
 							<SelectTrigger
-								aria-label={`Use a saved credential for ${label.toLowerCase()} ${pair.key || 'row'}`}
+								aria-label={t('tools.form.credential_aria', {
+									label: label.toLowerCase(),
+									row: pair.key || t('tools.form.row'),
+								})}
 								className="w-full sm:w-44"
 							>
-								<SelectValue placeholder="Saved credential" />
+								<SelectValue placeholder={t('tools.form.credential_placeholder')} />
 							</SelectTrigger>
 							<SelectContent>
 								{credentials.map((c) => (
@@ -303,7 +316,7 @@ function PairEditor({
 						size="icon"
 						variant="ghost"
 						className="shrink-0 text-muted-foreground hover:text-error"
-						aria-label={`Remove ${label.toLowerCase()} row`}
+						aria-label={t('tools.form.remove_row_aria', { label: label.toLowerCase() })}
 						onClick={() => onChange(pairs.filter((p) => p.id !== pair.id))}
 					>
 						<Trash2 className="h-3 w-3" />
