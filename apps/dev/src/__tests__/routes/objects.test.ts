@@ -2116,6 +2116,7 @@ describe('type rules on write', () => {
 				enabled_modules: ['work', 'knowledge'],
 				statuses: {
 					...base.settings.statuses,
+					bet: [...base.settings.statuses.bet, 'live'],
 					knowledge: ['draft', 'validated', 'deprecated'],
 					content: ['new'],
 				},
