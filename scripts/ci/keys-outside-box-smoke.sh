@@ -184,9 +184,12 @@ case "$cmd" in
   leak) # as root: the real fake value must be nowhere the box can read
     fake="$1"
     echo "--- env of every process"
-    for f in /proc/[0-9]*/environ; do tr '\0' '\n' <"$f" 2>/dev/null; done | grep -F -- "$fake" | sed 's/=.*/=<REAL VALUE FOUND>/' | sort -u
+    # 2>/dev/null goes first: a process that exited mid-scan makes the shell itself print
+    # "<file>: No such process" when the redirect fails, and that text must never reach the output.
+    for f in /proc/[0-9]*/environ; do tr '\0' '\n' 2>/dev/null <"$f"; done 2>/dev/null | grep -F -- "$fake" | sed 's/=.*/=<REAL VALUE FOUND>/' | sort -u
     echo "--- files"
-    grep -rIlF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -- "$fake" /agent /root /home /etc /tmp /var/tmp /run /.msb 2>/dev/null
+    # Hits are tagged so the scorer reads only these lines, never scan noise.
+    grep -rIlF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -- "$fake" /agent /root /home /etc /tmp /var/tmp /run /.msb 2>/dev/null | sed 's/^/LEAK_FILE_HIT: /'
     echo "LEAK_SCAN_DONE"
     ;;
   echo-allowed) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' -H "Authorization: Bearer $A" "https://httpbin.org/headers"; echo "CURL_EXIT=$?" ;;
@@ -378,6 +381,9 @@ probe_swap_and_host() { # name label-suffix
   echo "control: $ctl"
   if contains "$out" "$FAKE_ALLOWED"; then
     rec "no swap on other site ($sfx)" FAIL "the real (fake) value reached $OTHER_SITE"
+  elif contains "$out" "secret policy denied"; then
+    # The engine refused the call itself (403) and sent nothing: the value did not leave the box.
+    rec "no swap on other site ($sfx)" PASS "the engine blocked the call to $OTHER_SITE (secret policy denied), value not sent ($(tail_of "$out" 2 | tr '\n' ' '))"
   elif contains "$ctl" "CURL_EXIT=0" && contains "$out" 'MSB_KEYTEST_ALLOWED'; then
     rec "no swap on other site ($sfx)" PASS "$OTHER_SITE got only the stand-in"
   elif contains "$ctl" "CURL_EXIT=0" && ! contains "$out" "CURL_EXIT=0"; then
@@ -466,8 +472,8 @@ elif ! contains "$leak" LEAK_SCAN_DONE; then
   rec "box environment holds only the stand-in" INCONCLUSIVE "leak scan did not finish: $(tail_of "$leak" 3)"
 elif [ -z "$envout" ]; then
   rec "box environment holds only the stand-in" INCONCLUSIVE "no KEYTEST_ or MSB_ variable in the guest at all; see the box facts above for how the engine hands over the stand-in"
-elif grep -q 'REAL VALUE FOUND' <<<"$leak$leak2" || grep -qE '^/(agent|root|home|etc|tmp|var|run|\.msb)' <<<"$leak$leak2"; then
-  rec "box environment holds only the stand-in" FAIL "a real (fake) value was found in a process environment or file: $(grep -E 'REAL VALUE|^/' <<<"$leak$leak2" | head -3 | tr '\n' ' ')"
+elif grep -qE 'REAL VALUE FOUND|^LEAK_FILE_HIT: ' <<<"$leak$leak2"; then
+  rec "box environment holds only the stand-in" FAIL "a real (fake) value was found in a process environment or file: $(grep -E 'REAL VALUE FOUND|^LEAK_FILE_HIT: ' <<<"$leak$leak2" | head -3 | tr '\n' ' ')"
 else
   rec "box environment holds only the stand-in" PASS "guest env shows only stand-ins; no process environment or file in /agent /root /home /etc /tmp /var /run /.msb holds any of the 4 real (fake) values"
 fi
