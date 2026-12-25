@@ -392,8 +392,8 @@ function statusMoveOf(event: EventRow): StatusMove | null {
 
 /**
  * Status moves back by a person, since the given time, that undo the move before them within 7
- * days. Bets: any move. Tasks: only a move that finished the task (done or discarded). Marks the
- * first move's record reversed, or writes one when there is none.
+ * days. Bets: the exact reverse move. Tasks: a finished task (done or discarded) reopened to any
+ * open status. Marks the first move's record reversed, or writes one when there is none.
  */
 export async function markRevertedMoves(
 	db: Database,
@@ -420,8 +420,15 @@ export async function markRevertedMoves(
 			.limit(1)
 		if (!first) continue
 		const firstMove = statusMoveOf(first)
-		if (!firstMove || firstMove.to !== back.from || firstMove.from !== back.to) continue
-		if (event.entityType === 'task' && !FINISHED_TASK_STATUSES.has(firstMove.to ?? '')) continue
+		if (!firstMove || firstMove.to !== back.from) continue
+		if (event.entityType === 'task') {
+			// A finished task counts as reverted when a person reopens it to any open status.
+			if (!FINISHED_TASK_STATUSES.has(firstMove.to ?? '')) continue
+			if (FINISHED_TASK_STATUSES.has(back.to)) continue
+		} else if (firstMove.from !== back.to) {
+			// A bet only counts when the move goes back to exactly where it came from.
+			continue
+		}
 		const gap = (event.createdAt?.getTime() ?? 0) - (first.createdAt?.getTime() ?? 0)
 		if (gap > REVERT_WINDOW_MS) continue
 		const result = await addEvidence(db, {
