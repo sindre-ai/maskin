@@ -232,6 +232,17 @@ export const FLAGS = {
 	 * sign-in is on for everyone.
 	 */
 	GOOGLE_SIGN_IN: 'google-sign-in',
+	/**
+	 * Gates Continue with Microsoft on the sign-up and login pages (bet [Social and passkey sign-in](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e6d0f0e1-6af1-4b3b-b51a-713ed3aa3b73),
+	 * task Let people sign in with Microsoft). Signed-out scope, same as google-sign-in: read with
+	 * isSignupFlagEnabled (FF_SIGNUP_FEATURES), once, in routes/auth-microsoft.ts. The web pages ask
+	 * GET /api/auth/microsoft/config and the start and callback routes answer 404 while it is off.
+	 * Off means both pages look as they do today. Needs MICROSOFT_SIGNIN_CLIENT_ID and
+	 * MICROSOFT_SIGNIN_CLIENT_SECRET too, and the app registration must add the xms_edov optional
+	 * claim to the ID token: without it no Microsoft email counts as verified, so nobody can sign up
+	 * or join an account. Retire once Microsoft sign-in is on for everyone.
+	 */
+	MICROSOFT_SIGN_IN: 'microsoft-sign-in',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

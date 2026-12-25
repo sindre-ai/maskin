@@ -124,6 +124,13 @@ services:
       FF_TESTER_FEATURES: ${FF_TESTER_FEATURES:-}
       FF_WORKSPACE_FEATURES: ${FF_WORKSPACE_FEATURES:-}
       FF_SIGNUP_FEATURES: ${FF_SIGNUP_FEATURES:-}
+      # Sign in with Google and Microsoft. Same rule as above: not listed here
+      # means never in the container. Empty keeps the provider off even when its
+      # flag is on.
+      GOOGLE_SIGNIN_CLIENT_ID: ${GOOGLE_SIGNIN_CLIENT_ID:-}
+      GOOGLE_SIGNIN_CLIENT_SECRET: ${GOOGLE_SIGNIN_CLIENT_SECRET:-}
+      MICROSOFT_SIGNIN_CLIENT_ID: ${MICROSOFT_SIGNIN_CLIENT_ID:-}
+      MICROSOFT_SIGNIN_CLIENT_SECRET: ${MICROSOFT_SIGNIN_CLIENT_SECRET:-}
       # POST /mcp rate limit (apps/dev/src/lib/mcp-rate-limit.ts). Read once at
       # boot, so a change needs a restart. MODE is log-only, enforce or off; empty
       # or anything else is log-only. The boot line mcp_rate_limit_config shows the
