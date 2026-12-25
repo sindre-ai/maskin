@@ -24,6 +24,7 @@ import type {
 } from '@maskin/shared'
 import { and, asc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm'
 import { postComment } from './comments'
+import { isDecisionCardLive } from './decision-card-live'
 import { recordEvent } from './events/record-event'
 
 type NextStepRow = typeof nextSteps.$inferSelect
@@ -171,6 +172,89 @@ async function assertBlockedOnExists(
 				'blocked_on_decision_comment_id is not a comment in this workspace',
 			)
 		}
+	}
+}
+
+const MIN_BLOCK_CARD_ATTENTION = 3
+
+const NO_CARD_FOR_PERSON =
+	'A step blocked on a person must point at a decision card for that person. Post a comment on this object with a decision block (see the for-you-format skill), mention the person, set attention 3 or 4, then set the step blocked on that comment with blocked_on_decision_comment_id.'
+
+/**
+ * An agent that blocks a step on a person must name a live decision card for them, not the
+ * person alone: a block the person never sees as a decision is a stall nobody can clear. Applies
+ * to agent callers only. Blocking on another agent or on an object, and a person writing through
+ * the web app, are not checked. The card must be the caller's own, on this object, still live
+ * (the same reading as the sweep), attention 3 or higher, with a person in its mentions.
+ */
+async function assertAgentBlockHasCard(
+	tx: Transaction,
+	object: { id: string; workspaceId: string },
+	actorId: string,
+	blockedOn: BlockedOn,
+) {
+	if (blockedOn.objectId) return
+	const [caller] = await tx
+		.select({ type: actors.type })
+		.from(actors)
+		.where(eq(actors.id, actorId))
+		.limit(1)
+	if (caller?.type !== 'agent') return
+
+	if (blockedOn.actorId) {
+		const [target] = await tx
+			.select({ type: actors.type })
+			.from(actors)
+			.where(eq(actors.id, blockedOn.actorId))
+			.limit(1)
+		if (target?.type === 'human') {
+			throw new NextStepError(
+				'BAD_REQUEST',
+				`blocked_on_actor_id names a person. ${NO_CARD_FOR_PERSON}`,
+			)
+		}
+		return
+	}
+
+	if (blockedOn.decisionCommentId === null) return
+	const [card] = await tx
+		.select({
+			id: events.id,
+			actorId: events.actorId,
+			entityId: events.entityId,
+			data: events.data,
+			createdAt: events.createdAt,
+		})
+		.from(events)
+		.where(and(eq(events.id, blockedOn.decisionCommentId), eq(events.action, 'commented')))
+		.limit(1)
+	if (!card) return // assertBlockedOnExists has already refused a missing comment
+	const refuse = (why: string) => {
+		throw new NextStepError(
+			'BAD_REQUEST',
+			`blocked_on_decision_comment_id ${why}. ${NO_CARD_FOR_PERSON}`,
+		)
+	}
+	const data = (card.data ?? {}) as { decision?: unknown; attention?: unknown; mentions?: unknown }
+	if (card.entityId !== object.id) refuse('is a comment on another object')
+	if (card.actorId !== actorId) refuse('is a card written by someone else')
+	if (!data.decision || typeof data.decision !== 'object') refuse('is not a decision card')
+	if (typeof data.attention !== 'number' || data.attention < MIN_BLOCK_CARD_ATTENTION) {
+		refuse(`has attention below ${MIN_BLOCK_CARD_ATTENTION}`)
+	}
+	const mentioned = Array.isArray(data.mentions)
+		? data.mentions.filter((m): m is string => typeof m === 'string')
+		: []
+	const [person] = mentioned.length
+		? await tx
+				.select({ id: actors.id })
+				.from(actors)
+				.where(and(inArray(actors.id, mentioned), eq(actors.type, 'human')))
+				.limit(1)
+		: []
+	if (!person) refuse('is a card that mentions no person')
+	if (!(await isDecisionCardLive(tx, card, new Date()))) {
+		refuse('is a card that is no longer live (expired, withdrawn, or already answered)')
 	}
 }
 
@@ -326,7 +410,10 @@ export async function setNextStep(
 	const blockedOn = readBlockedOn(input)
 	const ownerId = input.owner_id ?? ctx.actorId
 	await assertWorkspaceActor(tx, object.workspaceId, ownerId, 'owner_id')
-	if (blockedOn) await assertBlockedOnExists(tx, object, blockedOn)
+	if (blockedOn) {
+		await assertBlockedOnExists(tx, object, blockedOn)
+		await assertAgentBlockHasCard(tx, object, ctx.actorId, blockedOn)
+	}
 
 	const now = new Date()
 	const live = await getLiveNextStep(tx, object.id)
@@ -426,7 +513,10 @@ export async function updateNextStep(
 			'A blocked step waits on exactly one thing: give one of blocked_on_object_id, blocked_on_actor_id or blocked_on_decision_comment_id',
 		)
 	}
-	if (blockedOn) await assertBlockedOnExists(tx, object, blockedOn)
+	if (blockedOn) {
+		await assertBlockedOnExists(tx, object, blockedOn)
+		await assertAgentBlockHasCard(tx, object, ctx.actorId, blockedOn)
+	}
 	if (input.owner_id) {
 		await assertWorkspaceActor(tx, object.workspaceId, input.owner_id, 'owner_id')
 		// The wake-up is set for the owner, so a new owner would leave the old one woken and the
