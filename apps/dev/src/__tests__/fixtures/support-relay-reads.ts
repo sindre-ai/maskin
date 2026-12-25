@@ -208,6 +208,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 		verdict: 'fine',
 		why: 'direct chats are made between workspace members; the relay is not one',
 	},
+	'services/interactive-turn-finalizer.ts': {
+		verdict: 'fine',
+		why: 'counts the agent participants (type agent) to decide whether a long reply is split into a thread: the relay is human-type, so it is never counted',
+	},
 	'services/loop-personalization-chat.ts': {
 		verdict: 'fine',
 		why: 'inserts participants of a new chat',
