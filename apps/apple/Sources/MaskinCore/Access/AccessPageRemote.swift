@@ -97,6 +97,7 @@ public struct URLSessionAccessPage: AccessPageRemote {
 		object["initiator"] = draft.initiator ?? NSNull()
 		object["max_amount"] = draft.maxAmount ?? NSNull()
 		object["max_per_day"] = draft.maxPerDay ?? NSNull()
+		object["action_types"] = draft.actionTypes ?? NSNull()
 		let body = try JSONSerialization.data(withJSONObject: object)
 		_ = try await send(path: "api/mandates/rows", method: "POST", body: body)
 	}

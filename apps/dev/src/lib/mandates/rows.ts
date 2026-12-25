@@ -25,6 +25,7 @@ export async function loadMandateRows(
 		tier: r.tier,
 		maxAmount: r.maxAmount === null ? null : Number(r.maxAmount),
 		maxPerDay: r.maxPerDay,
+		actionTypes: r.actionTypes,
 		source: r.source,
 	}))
 }
@@ -40,6 +41,11 @@ export interface SetMandateParams {
 	tier: MandateRowInput['tier']
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	/**
+	 * The action types the row covers. Null or empty covers every type. Left out, a row that already
+	 * exists keeps its list, so a screen that does not know the field cannot wipe it.
+	 */
+	actionTypes?: string[] | null
 	/** 'earned' is a person accepting the digest's standing-rule offer. Defaults to 'person'. */
 	source?: 'person' | 'earned'
 }
@@ -64,6 +70,7 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 		tier: p.tier,
 		maxAmount: p.maxAmount == null ? null : String(p.maxAmount),
 		maxPerDay: p.maxPerDay ?? null,
+		actionTypes: p.actionTypes && p.actionTypes.length > 0 ? p.actionTypes : null,
 		source: p.source ?? ('person' as const),
 		setBy: p.actorId,
 		cause: null,
@@ -79,9 +86,10 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 			r.initiator === p.initiator,
 	)
 	if (match) {
+		const kept = p.actionTypes === undefined ? { actionTypes: match.actionTypes } : {}
 		await db
 			.update(mandates)
-			.set({ ...values, setAt: new Date() })
+			.set({ ...values, ...kept, setAt: new Date() })
 			.where(eq(mandates.id, match.id))
 		return match.id
 	}

@@ -52,6 +52,7 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'limit.initiator.unknown': 'When the start is not known',
 	'limit.maxAmount': 'Up to {amount}',
 	'limit.maxPerDay': 'At most {count} a day',
+	'limit.actionTypes': 'Only {types}',
 	'action.open': 'Open',
 	'a11y.openTool': 'Open {thing}',
 	'page.summary': '{alone} on their own, {ask} ask first, {none} off or read only',
@@ -106,6 +107,13 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'field.initiator': 'Who started the run',
 	'field.maxAmount': 'Most for one action (leave empty for no limit)',
 	'field.maxPerDay': 'Most a day (leave empty for no limit)',
+	'field.actionTypes': 'Only these actions (tick none for every action)',
+	'actionType.create': 'Create',
+	'actionType.update': 'Update',
+	'actionType.send': 'Send',
+	'actionType.post': 'Post',
+	'actionType.delete': 'Delete',
+	'actionType.remove': 'Remove',
 	'scope.everyAgent': 'Every agent',
 	'scope.anyAudience': 'Anyone',
 	'scope.anyInitiator': 'Whoever started it',
@@ -236,6 +244,7 @@ export function AccessPage({
 				tier: change.tier,
 				max_amount: change.maxAmount,
 				max_per_day: change.maxPerDay,
+				action_types: change.actionTypes,
 			})
 			// A rule is keyed on its scope. Moving the scope saved a new rule, so the old one goes.
 			const old = whoMay.data?.capabilities

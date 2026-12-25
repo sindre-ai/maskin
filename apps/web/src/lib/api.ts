@@ -4623,6 +4623,7 @@ export interface MandateRow {
 	source: string
 	maxAmount: number | null
 	maxPerDay: number | null
+	actionTypes: string[] | null
 	effective: MandateRowEffective[]
 	history: MandateRowHistory[]
 	/** Where this row's kind stands against the fixed rehearsal bar. */
@@ -4741,6 +4742,7 @@ export interface GrantsPageResponse {
 			initiator: string | null
 			maxAmount: number | null
 			maxPerDay: number | null
+			actionTypes: string[] | null
 		}>
 	}>
 	floors: Array<{ id: string; name: string }>
@@ -4767,6 +4769,7 @@ export interface WhoMayResponse {
 			tier: 'ask' | 'check_then_do' | 'do_and_tell'
 			maxAmount: number | null
 			maxPerDay: number | null
+			actionTypes: string[] | null
 			source: string
 			sentence: string
 		}>
@@ -4809,6 +4812,7 @@ export interface MandateRowBody {
 	tier: MandateTierValue
 	max_amount: number | null
 	max_per_day: number | null
+	action_types?: string[] | null
 	source?: 'person' | 'earned'
 }
 

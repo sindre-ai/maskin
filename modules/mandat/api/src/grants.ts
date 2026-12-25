@@ -44,6 +44,7 @@ export interface Grant {
 	initiator: MandateInitiator | null
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	actionTypes?: string[] | null
 	source: MandateSource
 }
 
@@ -60,6 +61,7 @@ export interface GrantRow {
 	tier: MandateTier
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	actionTypes?: string[] | null
 	source: MandateSource
 }
 
@@ -128,6 +130,7 @@ function rowOfGrant(g: Grant, tier: MandateTier): GrantRow {
 		tier,
 		maxAmount: g.maxAmount ?? null,
 		maxPerDay: g.maxPerDay ?? null,
+		actionTypes: g.actionTypes ?? null,
 		source: g.source,
 	}
 }
@@ -215,6 +218,7 @@ export function grantsFromToday(params: {
 			initiator: r.initiator,
 			maxAmount: r.maxAmount ?? null,
 			maxPerDay: r.maxPerDay ?? null,
+			actionTypes: r.actionTypes ?? null,
 			source: r.source,
 		}))
 	return [...own, ...exceptions]

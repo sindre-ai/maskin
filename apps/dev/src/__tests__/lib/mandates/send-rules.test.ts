@@ -85,6 +85,24 @@ describe('evaluateSendRules: a row only tightens', () => {
 	})
 })
 
+describe('evaluateSendRules: the count and action type limits', () => {
+	it('asks from the count that is the limit, and names the volume limit', () => {
+		const rows = [row({ tier: 'do_and_tell', maxPerDay: 2 })]
+		expect(word(send({ viaDraft: true, volumeToday: 1 }), rows)).toBe('send_now')
+		const over = evaluateSendRules(send({ viaDraft: true, volumeToday: 2 }), rows, 'person')
+		expect(over.decision).toMatchObject({ outcome: 'ask', cause: { limit: 'volume' } })
+	})
+
+	it('reads a send as the send action type, and asks when the row lists other types', () => {
+		const rows = [row({ tier: 'do_and_tell', actionTypes: ['post'] })]
+		const r = evaluateSendRules(send({ viaDraft: true }), rows, 'person')
+		expect(r.description.actionType).toBe('send')
+		expect(r.decision).toMatchObject({ outcome: 'ask', cause: { limit: 'action_type' } })
+		const ok = [row({ tier: 'do_and_tell', actionTypes: ['send'] })]
+		expect(word(send({ viaDraft: true }), ok)).toBe('send_now')
+	})
+})
+
 describe('evaluateSendRules and the replay share one function', () => {
 	it('returns exactly what decideAction returns for the description it computed', () => {
 		const rows = [row({ tier: 'check_then_do' })]

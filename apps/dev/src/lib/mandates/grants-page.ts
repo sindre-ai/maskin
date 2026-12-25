@@ -70,6 +70,7 @@ export interface PageLimit {
 	initiator: string | null
 	maxAmount: number | null
 	maxPerDay: number | null
+	actionTypes: string[] | null
 }
 
 export interface PageGrant {
@@ -187,6 +188,7 @@ export function composeGrantsPage(input: {
 					initiator: r.initiator ?? null,
 					maxAmount: r.maxAmount ?? null,
 					maxPerDay: r.maxPerDay ?? null,
+					actionTypes: r.actionTypes ?? null,
 				})),
 			})
 		}

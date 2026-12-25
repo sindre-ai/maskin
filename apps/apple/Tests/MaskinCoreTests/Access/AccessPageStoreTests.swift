@@ -146,6 +146,13 @@ struct AccessPageStoreTests {
 		#expect(store.actionError == "Couldn't save that. Nothing changed.")
 	}
 
+	@Test("a rule's line says which action types it covers, in the web page's words")
+	func limitLineNamesActionTypes() {
+		let limit = AccessLimit(rung: "tell", maxPerDay: 3, actionTypes: ["create", "update"])
+		#expect(limit.line.hasSuffix("At most 3 a day · Only Create, Update"))
+		#expect(!AccessLimit(rung: "tell").line.contains("Only"))
+	}
+
 	@Test("only the four tool rungs map to an integration level")
 	func levels() {
 		#expect(AccessRung.off.integrationAccess == "none")

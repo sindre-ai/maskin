@@ -110,6 +110,11 @@ function limitLine(l: MandatLimit, t: T): string {
 	if (l.initiator) parts.push(t(`limit.initiator.${l.initiator}`))
 	if (l.maxAmount !== null) parts.push(t('limit.maxAmount', { amount: String(l.maxAmount) }))
 	if (l.maxPerDay !== null) parts.push(t('limit.maxPerDay', { count: String(l.maxPerDay) }))
+	if (l.actionTypes && l.actionTypes.length > 0) {
+		parts.push(
+			t('limit.actionTypes', { types: l.actionTypes.map((x) => t(`actionType.${x}`)).join(', ') }),
+		)
+	}
 	return parts.join(' · ')
 }
 

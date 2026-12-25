@@ -1,9 +1,10 @@
 import { type Grant, accessFromView, viewGrants } from '@mandat/api'
 import type { AgentAccess } from '../integrations/agent-access'
 import { classifyLevel, classifyTool } from '../integrations/tool-kinds'
+import { amountOfArgs } from './call-amount'
 import { decideAction } from './decide'
 import { detectFloor } from './floors'
-import { classifyUnplacedTool } from './tool-verb'
+import { classifyUnplacedTool, firstWordOf } from './tool-verb'
 import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } from './types'
 
 /**
@@ -54,6 +55,12 @@ export interface ToolCallFacts {
 	/** true when a card can be posted for a person to approve this exact call. */
 	approvalPath: boolean
 	groups?: ToolGroupLevels
+	/**
+	 * How many actions of this provider's tools the agent already did today without a person's yes.
+	 * Read from the daily counter by the door and passed in, so this file stays free of the clock
+	 * and the database. Left out it counts as none.
+	 */
+	volumeToday?: number
 	/**
 	 * The workspace's capability grants. Left out or empty, the answer is the one the access level
 	 * and the rows give, which is today's. A grant for this provider's tools speaks for them instead.
@@ -122,6 +129,9 @@ export function describeToolCall(f: ToolCallFacts): {
 			floor,
 			viaDraft: false,
 			approvalPath: f.approvalPath,
+			amount: amountOfArgs(f.args),
+			volumeToday: f.volumeToday ?? 0,
+			actionType: firstWordOf(f.toolName) || null,
 		},
 	}
 }

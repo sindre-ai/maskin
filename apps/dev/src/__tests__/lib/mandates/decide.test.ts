@@ -78,6 +78,69 @@ describe('decideAction: the strictest of level and row', () => {
 	})
 })
 
+describe('decideAction: the three limits of a row', () => {
+	const full = 'full' as const
+
+	it('asks over the amount and names the amount limit, and allows at or under it', () => {
+		const r = row({ tier: 'do_and_tell', maxAmount: 100 })
+		expect(decideAction(describeAction({ amount: 100 }), [r], full).outcome).toBe('allow')
+		expect(decideAction(describeAction({ amount: 100.01 }), [r], full)).toMatchObject({
+			outcome: 'ask',
+			cause: { source: 'row', rowId: 'row-1', limit: 'amount' },
+		})
+	})
+
+	it('asks from the count that is the limit, and allows one below it', () => {
+		const r = row({ tier: 'do_and_tell', maxPerDay: 3 })
+		expect(decideAction(describeAction({ volumeToday: 2 }), [r], full).outcome).toBe('allow')
+		expect(decideAction(describeAction({ volumeToday: 3 }), [r], full)).toMatchObject({
+			outcome: 'ask',
+			cause: { source: 'row', limit: 'volume' },
+		})
+	})
+
+	it('asks for an action type the row does not list, and names the action type limit', () => {
+		const r = row({ tier: 'do_and_tell', actionTypes: ['create', 'update'] })
+		expect(decideAction(describeAction({ actionType: 'create' }), [r], full).outcome).toBe('allow')
+		expect(decideAction(describeAction({ actionType: 'delete' }), [r], full)).toMatchObject({
+			outcome: 'ask',
+			cause: { source: 'row', rowId: 'row-1', limit: 'action_type' },
+		})
+	})
+
+	it('never raises a level: an action inside every limit is still only what the row says', () => {
+		const r = row({ tier: 'ask', maxAmount: 100, maxPerDay: 3, actionTypes: ['create'] })
+		const d = describeAction({ amount: 1, volumeToday: 0, actionType: 'create' })
+		expect(decideAction(d, [r], full).outcome).toBe('ask')
+		expect(decideAction(d, [r], 'draft').outcome).toBe('ask')
+		expect(decideAction(d, [r], 'read').outcome).toBe('refuse')
+	})
+
+	it('does not let a limit lift a floor, and a floor still asks inside every limit', () => {
+		const r = row({ tier: 'do_and_tell', maxAmount: 100, actionTypes: ['send'] })
+		const d = describeAction({ amount: 1, actionType: 'send', floor: 'price' })
+		expect(decideAction(d, [r], full)).toMatchObject({ outcome: 'ask', cause: { source: 'floor' } })
+	})
+
+	it('behaves as before for a row with no limits, and for an action the door could not read', () => {
+		const plain = row({ tier: 'do_and_tell' })
+		expect(
+			decideAction(
+				describeAction({ amount: 1e9, volumeToday: 999, actionType: 'delete' }),
+				[plain],
+				full,
+			).outcome,
+		).toBe('allow')
+		const limited = row({ tier: 'do_and_tell', maxAmount: 1, actionTypes: ['create'] })
+		expect(decideAction(describeAction(), [limited], full).outcome).toBe('allow')
+	})
+
+	it('treats an empty list of action types as a list that covers nothing, so the route never stores one', () => {
+		const r = row({ tier: 'do_and_tell', actionTypes: [] })
+		expect(decideAction(describeAction({ actionType: 'create' }), [r], full).outcome).toBe('ask')
+	})
+})
+
 describe('decideAction: a direct call with text', () => {
 	it('is refused for Do and tell and Check then do rows', () => {
 		for (const tier of ['do_and_tell', 'check_then_do'] as const) {
