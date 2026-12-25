@@ -2,6 +2,8 @@ import type { Database } from '@maskin/db'
 import { events, actors, sessions } from '@maskin/db/schema'
 import {
 	type CheckResult,
+	type CorrectionHow,
+	type CorrectionReason,
 	type DoneLevel,
 	GATE_DECISION_ACTION,
 	GATE_FOLLOW_UP_ACTION,
@@ -296,6 +298,19 @@ export type GateFollowUpPayload =
 	| { kind: 'shadow'; verdict: ShadowVerdict }
 	| { kind: 'row_dropped'; rowId: string; from: MandateTier; to: MandateTier; cause: string }
 	| { kind: 'row_restored'; rowId: string; tier: MandateTier }
+	| {
+			kind: 'overridden'
+			/** The decision's outcome after the tap. Always overridden. */
+			outcome: 'overridden'
+			how: CorrectionHow
+			/** The one reason given at the tap, or null when the tap carries none (an edit). */
+			reason: CorrectionReason | null
+			/** The agent whose action was overridden. */
+			agentId: string
+			/** The capability (row kind) and object type the action was about. */
+			capability: string
+			objectType: string
+	  }
 
 export interface GateFollowUpData {
 	v: typeof GATE_RECORD_VERSION

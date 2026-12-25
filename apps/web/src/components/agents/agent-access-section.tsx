@@ -1,6 +1,7 @@
 import { AgentSectionHeading } from '@/components/agents/agent-section-heading'
 import { ActionGroupRows } from '@/components/integrations/action-group-rows'
 import { accessOrderFor } from '@/components/integrations/agent-access'
+import { MovedToAccess } from '@/components/mandates/moved-to-access'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +15,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { useUpdateActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useAgentAccess, useRemoveAgentGrant, useSetAgentGrant } from '@/hooks/use-integrations'
 import {
 	type ActorResponse,
@@ -265,6 +267,8 @@ function CredentialRow({
 export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 	const { workspace, workspaceId } = useWorkspace()
 	const { data } = useAgentAccess(workspaceId, agent.id)
+	// The one access page replaces the tool and credential rows; the flag decides which one shows.
+	const onePage = useFeatureFlag('access-page')
 	if (!data) return null
 	// A tool server Maskin cannot sit in front of (one that runs in the container) is on or off;
 	// everything else, custom servers included, has Read / Full access / No access.
@@ -295,57 +299,63 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 					{canSetMailbox && <MailboxField agentId={agent.id} workspaceId={workspaceId} />}
 				</div>
 			)}
-			<div className="rounded-xl border border-border bg-card px-4 py-2">
-				<p className="settings-label pb-1 pt-1">Tools</p>
-				<ul className="divide-y divide-border" aria-label="Tools">
-					{/* On every agent and not changeable: without it an agent cannot do anything in Maskin. */}
-					<li className="flex items-center gap-2 py-2">
-						<p className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-							{data.maskin_mcp.name}
-						</p>
-						<span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-							<Lock className="h-3.5 w-3.5" aria-hidden="true" />
-							{AGENT_ACCESS_LABELS[data.maskin_mcp.access]}
-						</span>
-					</li>
-					{toolRows.map((row) =>
-						isSwitchRow(row) ? (
-							<ToolServerRow
-								key={row.integration_id}
-								row={row}
-								agentId={agent.id}
-								workspaceId={workspaceId}
-							/>
-						) : (
-							<IntegrationRow
-								key={row.integration_id}
-								row={row}
-								agentId={agent.id}
-								workspaceId={workspaceId}
-							/>
-						),
-					)}
-				</ul>
-				{data.credentials.length > 0 && (
-					<>
-						<p className="settings-label pb-1 pt-3">Keychain</p>
-						<ul className="divide-y divide-border" aria-label="Keychain credentials">
-							{credentialRows.map((row) => (
-								<CredentialRow
+			{onePage ? (
+				<div className="rounded-xl border border-border bg-card px-4 py-2">
+					<MovedToAccess />
+				</div>
+			) : (
+				<div className="rounded-xl border border-border bg-card px-4 py-2">
+					<p className="settings-label pb-1 pt-1">Tools</p>
+					<ul className="divide-y divide-border" aria-label="Tools">
+						{/* On every agent and not changeable: without it an agent cannot do anything in Maskin. */}
+						<li className="flex items-center gap-2 py-2">
+							<p className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+								{data.maskin_mcp.name}
+							</p>
+							<span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+								<Lock className="h-3.5 w-3.5" aria-hidden="true" />
+								{AGENT_ACCESS_LABELS[data.maskin_mcp.access]}
+							</span>
+						</li>
+						{toolRows.map((row) =>
+							isSwitchRow(row) ? (
+								<ToolServerRow
 									key={row.integration_id}
 									row={row}
 									agentId={agent.id}
 									workspaceId={workspaceId}
 								/>
-							))}
-						</ul>
-					</>
-				)}
-				<p className="pb-2 pt-2 text-xs text-muted-foreground">
-					Applies to new sessions. Add or edit custom tools under Settings → Integrations; the same
-					access is shown there and under Keychain.
-				</p>
-			</div>
+							) : (
+								<IntegrationRow
+									key={row.integration_id}
+									row={row}
+									agentId={agent.id}
+									workspaceId={workspaceId}
+								/>
+							),
+						)}
+					</ul>
+					{data.credentials.length > 0 && (
+						<>
+							<p className="settings-label pb-1 pt-3">Keychain</p>
+							<ul className="divide-y divide-border" aria-label="Keychain credentials">
+								{credentialRows.map((row) => (
+									<CredentialRow
+										key={row.integration_id}
+										row={row}
+										agentId={agent.id}
+										workspaceId={workspaceId}
+									/>
+								))}
+							</ul>
+						</>
+					)}
+					<p className="pb-2 pt-2 text-xs text-muted-foreground">
+						Applies to new sessions. Add or edit custom tools under Settings → Integrations; the
+						same access is shown there and under Keychain.
+					</p>
+				</div>
+			)}
 		</section>
 	)
 }

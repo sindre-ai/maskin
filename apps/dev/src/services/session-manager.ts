@@ -232,6 +232,7 @@ import {
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { loadCorrectionsBlock } from '../lib/mandates/corrections'
 import { loadMandateRows } from '../lib/mandates/rows'
 import { decideServerAttach, serverRefusedNote } from '../lib/mandates/server-attach'
 import {
@@ -4558,15 +4559,24 @@ ${cont.continues_prompt}
 
 	/**
 	 * The grants block for this agent (rungs and capability names only), read from the grants table
-	 * at launch so a changed rung shows in the next session. Empty with no grants. Best effort: a
-	 * failed lookup leaves it out and the session starts as it did before.
+	 * at launch so a changed rung shows in the next session, then its recent corrections (at most 5
+	 * lines, codes and names only). Empty with no grants and no corrections. Best effort: a failed
+	 * lookup leaves it out and the session starts as it did before.
 	 */
 	private async loadGrantsBlock(session: typeof sessions.$inferSelect): Promise<string> {
 		try {
-			return buildGrantsLine(
-				session.actorId,
-				await loadCapabilityGrants(this.db, session.workspaceId),
-			)
+			const grants = await loadCapabilityGrants(this.db, session.workspaceId)
+			// The agent's recent corrections come right after the grants line, matched by capability.
+			const corrections = await loadCorrectionsBlock(this.db, {
+				workspaceId: session.workspaceId,
+				agentId: session.actorId,
+				grantedCapabilities: new Set(
+					grants
+						.filter((g) => g.agentId === session.actorId || g.agentId === null)
+						.map((g) => g.capability),
+				),
+			})
+			return `${buildGrantsLine(session.actorId, grants)}${corrections}`
 		} catch (err) {
 			logger.warn('Could not load the agent grants', {
 				sessionId: session.id,

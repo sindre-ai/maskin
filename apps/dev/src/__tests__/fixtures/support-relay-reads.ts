@@ -54,6 +54,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/routes/actors.ts',
 	'apps/dev/src/routes/agent-skill-attachments.ts',
 	'apps/dev/src/routes/agent-skills.ts',
+	'apps/dev/src/routes/agent-use-cases.ts',
 	'apps/dev/src/routes/claude-oauth.ts',
 	'apps/dev/src/routes/conversations.ts',
 	'apps/dev/src/routes/desktop-teach.ts',
