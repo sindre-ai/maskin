@@ -1,11 +1,16 @@
 import { events, objects } from '@maskin/db/schema'
+import { parseCommentDecision, validateDecisionProse } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const captureMock = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: captureMock }))
 
-import { maybeRecordReviewAnswer, runDecisionReview } from '../../lib/decision-review/review'
+import {
+	findDueDecisions,
+	maybeRecordReviewAnswer,
+	runDecisionReview,
+} from '../../lib/decision-review/review'
 import { applyObjectUpdate } from '../../lib/object-update'
 import { ensureWorkspaceMember, insertActor, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
@@ -65,7 +70,11 @@ describe('daily review', () => {
 		const cards = await commentsOn(record.id)
 		expect(cards).toHaveLength(1)
 		const data = cards[0].data as Record<string, unknown>
-		expect((data.decision as { options: unknown[] }).options).toHaveLength(3)
+		// The card must pass the shared schema, or For You shows it as a plain comment, no buttons.
+		const card = parseCommentDecision(data.decision)
+		expect(card).not.toBeNull()
+		expect(card?.options).toHaveLength(3)
+		expect(validateDecisionProse(card as never, NOW, { allowNoRecommended: true })).toEqual([])
 		expect(data.mentions).toEqual([deciderId])
 		expect(data.decision_review_id).toBe(record.id)
 		expect((await statusOf(record.id)).status).toBe('review_due')
@@ -82,6 +91,21 @@ describe('daily review', () => {
 		const data = comments[0].data as Record<string, unknown>
 		expect(data.decision).toBeUndefined()
 		expect(data.mentions).toEqual([deciderId])
+	})
+
+	it('does not let records that cannot be asked take a place in the batch', async () => {
+		// Oldest review dates sort first. Without the filter these would sit in front of the
+		// askable record and, past the batch limit, block it for ever.
+		const noDecider = await setup({ reviewDate: '2020-01-01' })
+		await db
+			.update(objects)
+			.set({ metadata: { review_date: '2020-01-01', source: 'card_answer' } })
+			.where(eq(objects.id, noDecider.record.id))
+		const askable = await setup({})
+		const due = await findDueDecisions(db, NOW)
+		const ids = due.map((r) => r.id)
+		expect(ids).toContain(askable.record.id)
+		expect(ids).not.toContain(noDecider.record.id)
 	})
 
 	it('leaves a protokol record and a record not yet due alone', async () => {

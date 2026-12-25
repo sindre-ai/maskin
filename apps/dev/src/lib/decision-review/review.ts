@@ -38,7 +38,8 @@ export function reviewDay(now: Date): string {
  * Records whose review date has come and that nobody has asked yet. A protokol record is never in
  * the list: Protokol asks the person in its own app and sends the answer back as an update. A
  * record already asked (status review_due) or checked is not in it either, so each record is
- * asked once.
+ * asked once. A record with no decider, a decider outside the workspace or no agent to post the
+ * ask stays decided and is left out here, so it cannot take a place in the batch.
  */
 export async function findDueDecisions(db: Database, now: Date): Promise<DecisionRow[]> {
 	return db
@@ -50,6 +51,22 @@ export async function findDueDecisions(db: Database, now: Date): Promise<Decisio
 				eq(objects.status, DECISION_STATUS.decided),
 				sql`left(${objects.metadata}->>${DECISION_FIELD.reviewDate}, 10) <= ${reviewDay(now)}`,
 				inArray(sql`${objects.metadata}->>${DECISION_FIELD.source}`, [...LEDGER_ASKED_SOURCES]),
+				// Only records that can be asked, so ones that cannot never fill the batch and block
+				// newer ones: the decider is a member of the workspace, and the workspace has an
+				// agent other than the decider to post the ask. Columns are written out qualified:
+				// Drizzle column objects render unqualified inside a correlated subquery.
+				sql`exists (
+					select 1 from workspace_members dm
+					where dm.workspace_id = objects.workspace_id
+					and dm.actor_id::text = objects.metadata->>${DECISION_FIELD.decider}
+				)`,
+				sql`exists (
+					select 1 from workspace_members am
+					inner join actors aa on aa.id = am.actor_id
+					where am.workspace_id = objects.workspace_id
+					and aa.type = 'agent'
+					and aa.id::text <> objects.metadata->>${DECISION_FIELD.decider}
+				)`,
 			),
 		)
 		.orderBy(sql`${objects.metadata}->>${DECISION_FIELD.reviewDate}`, asc(objects.createdAt))
@@ -91,7 +108,7 @@ export function reviewCard(): { content: string; decision: CommentDecision } {
 			summary: 'Your answer is saved on the decision record and the record is marked checked.',
 			options: OUTCOMES.map((outcome) => ({
 				label: OUTCOME_LABELS[outcome],
-				consequences: [`The record is marked ${outcome}`],
+				consequences: [`The outcome is saved as ${outcome}`, 'The record is marked checked'],
 			})),
 			keep_on_status_change: true,
 		},
