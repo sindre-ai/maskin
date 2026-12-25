@@ -4,6 +4,7 @@ import { relationshipTypeLabel } from '@/lib/constants'
 import { Link } from '@tanstack/react-router'
 import { Trash2 } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { StatusBadge } from '../shared/status-badge'
 import { TypeBadge } from '../shared/type-badge'
 import { ViewerTooltip } from '../shared/viewer-tooltip'
@@ -36,6 +37,7 @@ export function RelationshipsTable({
 	workspaceId,
 	onDelete,
 }: RelationshipsTableProps) {
+	const { t } = useTranslation('objects')
 	const canWrite = useCanWrite()
 	const grouped = useMemo(() => {
 		const seen = new Set<string>()
@@ -52,13 +54,17 @@ export function RelationshipsTable({
 		}
 		// Stable display order: known types first, then the rest alphabetically.
 		const knownOrder = ['informs', 'breaks_into', 'blocks', 'relates_to', 'duplicates', 'attached']
-		const known = knownOrder.filter((t) => byType.has(t))
-		const others = [...byType.keys()].filter((t) => !knownOrder.includes(t)).sort()
+		const known = knownOrder.filter((type) => byType.has(type))
+		const others = [...byType.keys()].filter((type) => !knownOrder.includes(type)).sort()
 		return [...known, ...others].map((type) => ({ type, rows: byType.get(type) ?? [] }))
 	}, [relationships, objectId, objectsById])
 
 	if (grouped.length === 0) {
-		return <p className="text-sm text-muted-foreground py-4 text-center">No related items yet</p>
+		return (
+			<p className="text-sm text-muted-foreground py-4 text-center">
+				{t('related.noRelatedItems')}
+			</p>
+		)
 	}
 
 	return (
@@ -81,12 +87,12 @@ export function RelationshipsTable({
 										params={{ workspaceId, objectId: linked.id }}
 										className="text-foreground hover:underline truncate min-w-0 flex-1"
 									>
-										{linked.title || 'Untitled'}
+										{linked.title || t('related.untitled')}
 									</Link>
 								) : (
 									<span className="text-muted-foreground line-through truncate flex-1 min-w-0">
 										{(direction === 'outbound' ? rel.targetTitle : rel.sourceTitle) ??
-											'Item removed'}
+											t('related.itemRemoved')}
 									</span>
 								)}
 								{linked && <TypeBadge type={linked.type} />}
@@ -97,8 +103,8 @@ export function RelationshipsTable({
 											variant="ghost"
 											size="icon"
 											className="h-6 w-6 opacity-0 group-hover:opacity-100"
-											aria-label="Remove link"
-											title="Remove link"
+											aria-label={t('related.removeLink')}
+											title={t('related.removeLink')}
 											disabled={!canWrite}
 											onClick={() => onDelete(rel.id)}
 										>

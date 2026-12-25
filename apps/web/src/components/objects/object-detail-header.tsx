@@ -13,6 +13,7 @@ import { deriveObjectSessionBadge } from '@/lib/object-session-badge'
 import { Link } from '@tanstack/react-router'
 import { Clock, PanelRight } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { AuxiliaryActionMenu } from './auxiliary-action-menu'
 import { DetailMetaStar } from './detail-meta-row'
 import { OwnerSelect, StatusSelect } from './property-selects'
@@ -42,6 +43,7 @@ export function ObjectDetailBarActions({
 	onTogglePropertiesRequest,
 	propertiesOpen,
 }: ObjectDetailBarActionsProps) {
+	const { t } = useTranslation('objects')
 	const [menuOpen, setMenuOpen] = useState(false)
 	const createView = useCreateViewWithAgent()
 
@@ -68,7 +70,7 @@ export function ObjectDetailBarActions({
 						propertiesOpen && 'bg-secondary text-foreground',
 					)}
 					onClick={onTogglePropertiesRequest}
-					aria-label="Properties"
+					aria-label={t('detail.header.properties')}
 					aria-expanded={propertiesOpen}
 				>
 					<PanelRight className="size-3.5" />
@@ -90,13 +92,14 @@ export function ObjectDetailBarActions({
  * control — the object still says what state it is in.
  */
 function StatusPill({ status }: { status: string }) {
+	const { t } = useTranslation('objects')
 	const tone = getStatusColor(status)
 	return (
 		<span className="inline-flex items-center gap-1.5 rounded-[7px] border border-transparent px-2 py-[3px]">
 			<span className={cn('shrink-0', tone.text)}>
 				<span aria-hidden="true" className="block size-[7px] rounded-full bg-current" />
 			</span>
-			<span className="text-muted-foreground">Status</span>
+			<span className="text-muted-foreground">{t('detail.header.status')}</span>
 			<span className="font-semibold capitalize text-secondary-foreground">
 				{statusLabel(status)}
 			</span>
@@ -114,6 +117,7 @@ function StatusPill({ status }: { status: string }) {
  * subsequent re-renders without a page reload.
  */
 export function PausedNoCreditsChip({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('objects')
 	return (
 		<Link
 			to="/$workspaceId/settings/billing"
@@ -123,8 +127,8 @@ export function PausedNoCreditsChip({ workspaceId }: { workspaceId: string }) {
 			// contract without changing the element.
 			role="status"
 			aria-live="polite"
-			aria-label="Paused. Upgrade your plan in Billing."
-			title="New sessions are paused. Upgrade your plan in Billing."
+			aria-label={t('detail.header.pausedLabel')}
+			title={t('detail.header.pausedTitle')}
 			className={cn(
 				'inline-flex items-center gap-1 rounded-[7px] px-2 py-[3px] font-semibold',
 				// Amber chip, no border — matches the retired trial-expired banner
@@ -136,7 +140,7 @@ export function PausedNoCreditsChip({ workspaceId }: { workspaceId: string }) {
 			{/* The leading U+23F8 double-vertical-bar stays inline with the label so
 			    screen readers announce the aria-label rather than the glyph. */}
 			<span aria-hidden="true">⏸</span>
-			<span>PAUSED · UPGRADE</span>
+			<span>{t('detail.header.pausedChip')}</span>
 		</Link>
 	)
 }
@@ -160,6 +164,7 @@ const RUNNING_CHIP =
  * and never waits on the session: if the session does not load, the link stays.
  */
 function RunningChip({ sessionId, workspaceId }: { sessionId: string; workspaceId: string }) {
+	const { t } = useTranslation('objects')
 	const { data: session } = useSession(sessionId, workspaceId)
 	const time = useDuration(session?.startedAt, formatRunningTime)
 	// The panel (and its log fetches) is only mounted once someone has opened it.
@@ -171,12 +176,12 @@ function RunningChip({ sessionId, workspaceId }: { sessionId: string; workspaceI
 			<Link
 				to="/$workspaceId/sessions/$sessionId"
 				params={{ workspaceId, sessionId }}
-				title="Open the live session"
+				title={t('detail.header.openSession')}
 				className={cn(CHIP_BASE, RUNNING_CHIP)}
 			>
 				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
-				<span className="sr-only">Status: </span>
-				Running
+				<span className="sr-only">{t('detail.header.statusPrefix')}</span>
+				{t('detail.header.running')}
 			</Link>
 		)
 	}
@@ -185,7 +190,7 @@ function RunningChip({ sessionId, workspaceId }: { sessionId: string; workspaceI
 		<>
 			<button
 				type="button"
-				title="Watch the live session"
+				title={t('detail.header.watchSession')}
 				aria-haspopup="dialog"
 				onClick={() => {
 					setPanelMounted(true)
@@ -194,8 +199,8 @@ function RunningChip({ sessionId, workspaceId }: { sessionId: string; workspaceI
 				className={cn(CHIP_BASE, RUNNING_CHIP)}
 			>
 				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
-				<span className="sr-only">Status: </span>
-				Running
+				<span className="sr-only">{t('detail.header.statusPrefix')}</span>
+				{t('detail.header.running')}
 				{/* The time changes every 30 seconds. Hidden from assistive tech so the polite live region
 				    announces the state, not a new time every minute. */}
 				{time && <span aria-hidden="true">· {time}</span>}
@@ -228,21 +233,22 @@ export function SessionStateChip({
 	object: Pick<ObjectResponse, 'activeSessionId' | 'active_session_state'>
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const badge = deriveObjectSessionBadge(object)
 
 	let chip: ReactNode = null
 	if (badge?.display === 'Queued') {
 		chip = (
 			<span
-				title="Waiting for a free runner"
+				title={t('detail.header.waitingRunner')}
 				className={cn(
 					CHIP_BASE,
 					'border-dashed border-border bg-status-todo-bg text-status-todo-text',
 				)}
 			>
 				<Clock aria-hidden="true" className="size-3 shrink-0" />
-				<span className="sr-only">Status: </span>
-				Queued
+				<span className="sr-only">{t('detail.header.statusPrefix')}</span>
+				{t('detail.header.queued')}
 			</span>
 		)
 	} else if (badge) {
@@ -337,6 +343,7 @@ export function ObjectDetailIdentity({
 	// user's draft intact rather than silently reverting to the old title.
 	onTitleChange?: (title: string) => unknown
 }) {
+	const { t } = useTranslation('objects')
 	const Icon = typeIcons[object.type]
 	const typeColor = getTypeColor(object.type)
 
@@ -346,7 +353,7 @@ export function ObjectDetailIdentity({
 				value={object.title}
 				entityId={object.id}
 				onChange={onTitleChange}
-				ariaLabel="Item title"
+				ariaLabel={t('detail.header.itemTitle')}
 				className="text-[clamp(24px,3vw,30px)]"
 			/>
 

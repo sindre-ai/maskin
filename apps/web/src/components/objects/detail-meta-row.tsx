@@ -2,6 +2,7 @@ import { useStar } from '@/hooks/use-star'
 import { cn } from '@/lib/cn'
 import { Star } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface DetailMetaStarProps {
 	objectId: string
@@ -17,6 +18,7 @@ interface DetailMetaStarProps {
  *  `aria-pressed` reflects the current state; `aria-label` flips between
  *  "Star this item" and "Starred (click to remove)". */
 export function DetailMetaStar({ objectId }: DetailMetaStarProps) {
+	const { t } = useTranslation('objects')
 	const { isStarred, isSaving, toggle } = useStar(objectId)
 
 	const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -32,7 +34,7 @@ export function DetailMetaStar({ objectId }: DetailMetaStarProps) {
 		<button
 			type="button"
 			aria-pressed={isStarred}
-			aria-label={isStarred ? 'Starred (click to remove)' : 'Star this item'}
+			aria-label={isStarred ? t('detail.star.starred') : t('detail.star.star')}
 			onClick={(e) => {
 				e.preventDefault()
 				e.stopPropagation()

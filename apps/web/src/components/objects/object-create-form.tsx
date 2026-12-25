@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { useAvailableObjectTypes } from '@/hooks/use-available-object-types'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { MarkdownContent } from '../shared/markdown-content'
 import { LinkedObjects } from './linked-objects'
 import { MetadataProperties } from './metadata-properties'
@@ -24,6 +25,7 @@ export function ObjectCreateForm({
 	isPending = false,
 	error,
 }: ObjectCreateFormProps) {
+	const { t } = useTranslation('objects')
 	const availableTypes = useAvailableObjectTypes()
 
 	const [type, setType] = useState('')
@@ -42,10 +44,7 @@ export function ObjectCreateForm({
 	if (availableTypes.length === 0) {
 		return (
 			<div className="max-w-3xl mx-auto">
-				<EmptyState
-					title="No item types available"
-					description="Enable an extension in workspace settings to create items."
-				/>
+				<EmptyState title={t('list.create.noTypes')} description={t('list.create.noTypesHint')} />
 			</div>
 		)
 	}
@@ -83,7 +82,7 @@ export function ObjectCreateForm({
 				}}
 				onBlur={handleTitleBlur}
 				onKeyDown={handleTitleKeyDown}
-				placeholder="Untitled"
+				placeholder={t('list.create.untitled')}
 				// biome-ignore lint/a11y/noAutofocus: focus title on create
 				autoFocus
 				rows={1}
@@ -99,16 +98,16 @@ export function ObjectCreateForm({
 			{/* Type selector */}
 			<div className="mb-6">
 				<ButtonGroup>
-					{availableTypes.map((t) => (
+					{availableTypes.map((option) => (
 						<Button
-							key={t.value}
+							key={option.value}
 							type="button"
-							variant={type === t.value ? 'secondary' : 'ghost'}
+							variant={type === option.value ? 'secondary' : 'ghost'}
 							size="sm"
-							onClick={() => setType(t.value)}
+							onClick={() => setType(option.value)}
 							disabled={hasAutoCreatedRef.current}
 						>
-							{t.label}
+							{option.label}
 						</Button>
 					))}
 				</ButtonGroup>
@@ -120,7 +119,7 @@ export function ObjectCreateForm({
 					<MetadataProperties object={object} />
 				) : (
 					<Button variant="ghost" size="sm" disabled>
-						+ Add property
+						{t('list.create.addProperty')}
 					</Button>
 				)}
 			</div>
@@ -146,11 +145,11 @@ export function ObjectCreateForm({
 				/>
 			</div>
 
-			{isPending && <p className="text-xs text-muted-foreground">Creating...</p>}
+			{isPending && <p className="text-xs text-muted-foreground">{t('list.create.creating')}</p>}
 
 			{error && (
 				<div className="rounded bg-error/10 px-3 py-2 text-sm text-error">
-					{error.message || 'Failed to create item'}
+					{error.message || t('list.create.failed')}
 				</div>
 			)}
 		</div>

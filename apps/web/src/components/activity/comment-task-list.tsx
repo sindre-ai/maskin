@@ -2,9 +2,11 @@ import { useActor } from '@/hooks/use-actors'
 import { useObject } from '@/hooks/use-objects'
 import { type EventResponse, api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { statusLabel } from '@/lib/constants'
 import { queryKeys } from '@/lib/query-keys'
 import { useQueries } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { Skeleton } from '../shared/loading-skeleton'
 import { Checkbox } from '../ui/checkbox'
@@ -41,12 +43,13 @@ interface CommentTaskListProps {
 }
 
 export function CommentTaskList({ event, workspaceId, className }: CommentTaskListProps) {
+	const { t } = useTranslation('objects')
 	const taskIds = extractTasks(event)
 	if (taskIds.length === 0) return null
 	return (
 		<section
 			className={cn('mt-1.5 rounded-lg border border-border bg-card', className)}
-			aria-label="Tasks referenced by this comment"
+			aria-label={t('related.comments.tasks.aria')}
 		>
 			<TaskProgress taskIds={taskIds} />
 			<ul className="divide-y divide-border">
@@ -61,6 +64,7 @@ export function CommentTaskList({ event, workspaceId, className }: CommentTaskLi
 /** "2 of 4 done" with one segment per task. Reads the same cache entries the
  *  rows do, so it costs no extra requests; hidden until a task has loaded. */
 function TaskProgress({ taskIds }: { taskIds: string[] }) {
+	const { t } = useTranslation('objects')
 	const results = useQueries({
 		queries: taskIds.map((id) => ({
 			queryKey: queryKeys.objects.detail(id),
@@ -74,7 +78,7 @@ function TaskProgress({ taskIds }: { taskIds: string[] }) {
 	return (
 		<div className="flex items-center gap-2.5 border-b border-border px-3 py-2">
 			<span className="text-xs font-semibold text-foreground">
-				{done} of {taskIds.length} done
+				{t('related.comments.tasks.progress', { done, total: taskIds.length })}
 			</span>
 			<div aria-hidden="true" className="flex h-1 min-w-0 flex-1 gap-0.5">
 				{doneFlags.map((isDone, i) => (
@@ -90,6 +94,7 @@ function TaskProgress({ taskIds }: { taskIds: string[] }) {
 }
 
 function TaskRow({ taskId, workspaceId }: { taskId: string; workspaceId: string }) {
+	const { t } = useTranslation('objects')
 	const { data: task, isLoading } = useObject(taskId)
 
 	if (isLoading) {
@@ -105,10 +110,10 @@ function TaskRow({ taskId, workspaceId }: { taskId: string; workspaceId: string 
 		return (
 			<li
 				className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground italic opacity-60"
-				title="This task was deleted or is unavailable"
+				title={t('related.comments.tasks.deletedTitle')}
 			>
-				<Checkbox checked={false} disabled aria-label="Deleted task" />
-				<span className="line-through">deleted task</span>
+				<Checkbox checked={false} disabled aria-label={t('related.comments.tasks.deletedAria')} />
+				<span className="line-through">{t('related.comments.tasks.deleted')}</span>
 			</li>
 		)
 	}
@@ -118,7 +123,14 @@ function TaskRow({ taskId, workspaceId }: { taskId: string; workspaceId: string 
 
 	return (
 		<li className="flex items-center gap-2 px-3 py-2 text-xs max-md:min-h-11">
-			<Checkbox checked={isDone} disabled aria-label={`Task ${task.title} is ${task.status}`} />
+			<Checkbox
+				checked={isDone}
+				disabled
+				aria-label={t('related.comments.tasks.rowAria', {
+					title: task.title,
+					status: statusLabel(task.status),
+				})}
+			/>
 			<Link
 				to="/$workspaceId/objects/$objectId"
 				params={{ workspaceId, objectId: task.id }}
@@ -128,7 +140,7 @@ function TaskRow({ taskId, workspaceId }: { taskId: string; workspaceId: string 
 					isDone && !isMuted && 'text-muted-foreground',
 				)}
 			>
-				{task.title || 'Untitled task'}
+				{task.title || t('related.comments.tasks.untitled')}
 			</Link>
 			<TaskDriver driverId={task.driver} />
 		</li>
@@ -136,12 +148,13 @@ function TaskRow({ taskId, workspaceId }: { taskId: string; workspaceId: string 
 }
 
 function TaskDriver({ driverId }: { driverId: string | null | undefined }) {
+	const { t } = useTranslation('objects')
 	const { data: actor } = useActor(driverId ?? '')
 	if (!driverId || !actor) return null
 	return (
 		<span
 			className="flex items-center gap-1 shrink-0 text-[11px] text-muted-foreground"
-			title={`Driver: ${actor.name}`}
+			title={t('related.comments.tasks.driver', { name: actor.name })}
 		>
 			<span aria-hidden>→</span>
 			<ActorAvatar name={actor.name} type={actor.type} size="sm" />

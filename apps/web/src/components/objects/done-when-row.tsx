@@ -2,6 +2,7 @@ import type { DoneWhen, GoAhead } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { ChevronRight } from 'lucide-react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DoneWhenProgress } from './done-when-lines'
 import { GoAheadLine } from './go-ahead-line'
 
@@ -42,13 +43,14 @@ export function DoneWhenRow({
 	objectId: string
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const [open, setOpen] = useState(false)
 	const panelId = useId()
 	if (!doneWhen && !goAhead) return null
 	const approved = doneWhen?.status === 'approved'
 
 	return (
-		<section data-done-when-row aria-label="Done when" className="mt-3">
+		<section data-done-when-row aria-label={t('detail.doneWhen.title')} className="mt-3">
 			<div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
 				{doneWhen && (
 					<button
@@ -67,8 +69,8 @@ export function DoneWhenRow({
 						/>
 						<span className={approved ? 'text-foreground' : 'text-warning'}>
 							{approved
-								? `Done when: ${doneWhen.true_count} of ${doneWhen.total} true`
-								: `Done when: waiting for your approval, ${doneWhen.total} lines`}
+								? t('detail.doneWhen.summary', { done: doneWhen.true_count, total: doneWhen.total })
+								: t('detail.doneWhen.waiting', { count: doneWhen.total })}
 						</span>
 						{approved && <SegmentBar doneWhen={doneWhen} />}
 					</button>

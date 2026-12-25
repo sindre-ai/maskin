@@ -3,10 +3,12 @@ import { LiveCapsule } from '@/components/agents/live-call-surface'
 import { DisplayPanel } from '@/components/objects/data-table/display-panel'
 import { useDefaultChatAgent } from '@/hooks/use-actors'
 import { typeLabel } from '@/lib/constants'
-import { FEED_KIND_LABEL, type FeedKind } from '@/lib/foryou-feed'
+import { FEED_KIND_LABEL, type FeedKind, feedKindLabel } from '@/lib/foryou-feed'
+import i18n from '@/lib/i18n'
 import { useVoiceCallView } from '@/lib/voice-call-view'
 import { LayoutList, Rows3 } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export type FeedMode = 'cards' | 'list'
 
@@ -33,13 +35,15 @@ export function forYouTypeOptions(
 	const entries = Array.from(typeCounts.entries())
 	if (activeKind && !typeCounts.has(activeKind)) entries.push([activeKind, 0])
 	return [
-		{ value: undefined, label: 'Everything', count: unreadCount },
+		{ value: undefined, label: i18n.t('objects:foryou.display.everything'), count: unreadCount },
 		...entries
 			.filter(([key, count]) => count > 0 || key === activeKind)
 			.sort(([a], [b]) => rank(a) - rank(b))
 			.map(([key, count]) => ({
 				value: key,
-				label: FEED_KIND_LABEL[key as FeedKind] ?? `${typeLabel(key)}s`,
+				label: Object.hasOwn(FEED_KIND_LABEL, key)
+					? feedKindLabel(key as FeedKind)
+					: i18n.t('objects:foryou.display.typePlural', { type: typeLabel(key) }),
 				count,
 			})),
 	]
@@ -71,6 +75,7 @@ export function ForYouDisplay({
 	filterPills,
 	onFilterPillsChange,
 }: ForYouDisplayProps) {
+	const { t } = useTranslation('objects')
 	const typeOptions = useMemo(
 		() => forYouTypeOptions(unreadCount, typeCounts, typeFilter),
 		[unreadCount, typeCounts, typeFilter],
@@ -80,20 +85,28 @@ export function ForYouDisplay({
 	return (
 		<DisplayPanel
 			viewChoices={[
-				{ id: 'cards', label: 'Cards', icon: <LayoutList size={15} aria-hidden="true" /> },
-				{ id: 'list', label: 'List', icon: <Rows3 size={15} aria-hidden="true" /> },
+				{
+					id: 'cards',
+					label: t('foryou.display.cards'),
+					icon: <LayoutList size={15} aria-hidden="true" />,
+				},
+				{
+					id: 'list',
+					label: t('foryou.display.list'),
+					icon: <Rows3 size={15} aria-hidden="true" />,
+				},
 			]}
 			viewChoice={mode}
 			onViewChoiceChange={(id) => onModeChange(id === 'list' ? 'list' : 'cards')}
-			filtersLabel="Show"
-			resetFiltersLabel="Reset filters"
-			resetLabel="Reset display"
+			filtersLabel={t('foryou.display.show')}
+			resetFiltersLabel={t('foryou.display.resetFilters')}
+			resetLabel={t('foryou.display.resetDisplay')}
 			activeFilterCount={typeFilter ? 1 : 0}
 			filterSections={[
 				{
 					id: 'type',
-					label: 'Kind',
-					summary: activeLabel ?? 'Everything',
+					label: t('foryou.display.kind'),
+					summary: activeLabel ?? t('foryou.display.everything'),
 					pinnable: false,
 					defaultExpanded: true,
 					options: typeOptions.map((option) => ({
@@ -107,13 +120,13 @@ export function ForYouDisplay({
 				},
 				{
 					id: 'bar',
-					label: 'Filter bar',
-					summary: filterPills ? 'On' : 'Off',
+					label: t('foryou.display.filterBar'),
+					summary: filterPills ? t('foryou.display.on') : t('foryou.display.off'),
 					pinnable: false,
 					options: [
 						{
 							id: 'under-header',
-							label: 'Show under the header',
+							label: t('foryou.display.showUnderHeader'),
 							active: filterPills,
 							onToggle: () => onFilterPillsChange(!filterPills),
 						},
@@ -136,6 +149,7 @@ export function ForYouDisplay({
  * it is the same capsule every other page shows.
  */
 export function ForYouLive() {
+	const { t } = useTranslation('objects')
 	const agent = useDefaultChatAgent()
 	const liveCall = useVoiceCallView()
 	if (liveCall) return <LiveCapsule />
@@ -144,7 +158,7 @@ export function ForYouLive() {
 		<AgentCallButton
 			agent={{ id: agent.id, name: agent.name, type: 'agent' }}
 			variant="detail"
-			label="Live"
+			label={t('foryou.display.live')}
 			shortcut={false}
 		/>
 	)

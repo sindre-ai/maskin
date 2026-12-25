@@ -5,6 +5,7 @@ import type { ActorListItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import type { VisibilityState } from '@tanstack/react-table'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ColumnInfo } from './data-table-controls'
 import type { DisplayFilterSectionModel } from './display-filter-section'
 import { DisplayPanel, type DisplayPanelView } from './display-panel'
@@ -128,6 +129,7 @@ export function DataTableToolbar({
 	onViewChange,
 	boardSupported,
 }: DataTableToolbarProps) {
+	const { t } = useTranslation('objects')
 	// "Clear all" only earns its place once more than one pill is active —
 	// with a single pill its own × already does the job (mockup 920).
 	const showClearAll = !!onClearAllFilters && filterPills.length > 1
@@ -173,11 +175,11 @@ export function DataTableToolbar({
 				<Button
 					variant="ghost"
 					size="sm"
-					title="Clear all filters"
+					title={t('list.toolbar.clearAllFilters')}
 					className="h-[26px] shrink-0 px-1 text-[11.5px] font-semibold text-muted-foreground hover:text-foreground"
 					onClick={onClearAllFilters}
 				>
-					Clear all
+					{t('list.toolbar.clearAll')}
 				</Button>
 			)}
 
@@ -242,11 +244,11 @@ export function DataTableToolbar({
 						<Button
 							variant="ghost"
 							size="sm"
-							title="Clear all filters"
+							title={t('list.toolbar.clearAllFilters')}
 							className="h-8 shrink-0 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
 							onClick={onClearAllFilters}
 						>
-							Clear all
+							{t('list.toolbar.clearAll')}
 						</Button>
 					)}
 				</div>

@@ -1,3 +1,4 @@
+import i18n from '@/lib/i18n'
 import {
 	Container,
 	FileText,
@@ -104,14 +105,20 @@ export const TYPE_LABELS: Record<string, string> = {
 	session: 'Session',
 }
 
+/** The type's name in the interface language. Types without Danish wording show the English name. */
 export function typeLabel(type: string): string {
-	return TYPE_LABELS[type] ?? type
+	const fallback = TYPE_LABELS[type] ?? type
+	return i18n.t([`shared:objectType.${type}`, `objects:objectType.${type}`], {
+		defaultValue: fallback,
+	})
 }
 
 /** Plain-words label for a relationship type, e.g. breaks_into -> "breaks into". The
  *  in_loop type is shown as "in flow" because people read Flow, not loop. */
 export function relationshipTypeLabel(type: string): string {
-	return type.replace(/_/g, ' ').replace(/\bloop\b/g, 'flow')
+	return i18n.t(`objects:relationship.${type}`, {
+		defaultValue: type.replace(/_/g, ' ').replace(/\bloop\b/g, 'flow'),
+	})
 }
 
 // Human-readable labels for the workflow statuses the /search view ships with.
@@ -128,8 +135,12 @@ export const STATUS_LABELS: Record<string, string> = {
 	validated: 'Validated',
 }
 
+/** The status name in the interface language. The stored value stays the English code; a status
+ *  without wording (a workspace's own) shows as written. */
 export function statusLabel(status: string): string {
-	return STATUS_LABELS[status] ?? status.replace(/_/g, ' ')
+	return i18n.t([`shared:status.${status}`, `objects:status.${status}`], {
+		defaultValue: STATUS_LABELS[status] ?? status.replace(/_/g, ' '),
+	})
 }
 
 export type StatusStage =

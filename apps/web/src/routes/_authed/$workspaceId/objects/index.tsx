@@ -76,9 +76,15 @@ import {
 	joinValues,
 	operatorFor,
 	pillValueLabel,
-	pluralNoun,
 	splitValues,
+	statusOptionLabel,
+	statusPhrase,
+	statusValueText,
 	toggleValue,
+	translateTypeName,
+	typePluralNoun,
+	typeTabLabel,
+	updatedBucketLabel,
 	valueText,
 } from '@/lib/items-filter-bar'
 import { type ListActor, type ListSection, sectionsFromDisplay } from '@/lib/list-search'
@@ -95,7 +101,6 @@ import type { ObjectsFilterModel } from '@/lib/objects-filter-model'
 import { NO_VALUE_GROUP } from '@/lib/objects-grouping'
 import {
 	UPDATED_BUCKETS,
-	UPDATED_BUCKET_LABELS,
 	type UpdatedBucket,
 	isUpdatedBucket,
 	isUpdatedWithinWeek,
@@ -121,6 +126,7 @@ import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import type { GroupingState, RowSelectionState, VisibilityState } from '@tanstack/react-table'
 import { Filter, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/objects/')({
@@ -228,7 +234,9 @@ function ObjectsRoute() {
 	const isMobile = useIsMobile()
 	// The one read of the Items filter bar flag: Filter button, pill row and slimmer Display.
 	const filterBarOn = useFeatureFlag('items-filter-bar')
-	useDocumentTitle('Items')
+	const { t, i18n: i18nInstance } = useTranslation('objects')
+	const language = i18nInstance.language
+	useDocumentTitle(t('list.page.title'))
 	const { workspaceId, workspace } = useWorkspace()
 	const navigate = useNavigate()
 	const searchParams = useSearch({ from: '/_authed/$workspaceId/objects/' })
@@ -277,7 +285,12 @@ function ObjectsRoute() {
 	// keep the existing panel shape until archive lands for their type.
 	const supportsIncludeArchived = typeFilter === 'bet'
 
-	const objectTypeLabel = useObjectTypeLabel()
+	const rawObjectTypeLabel = useObjectTypeLabel()
+	// The workspace's own name for a type, or the product's default name in the interface language.
+	const objectTypeLabel = useCallback(
+		(type: string) => translateTypeName(type, rawObjectTypeLabel(type), language),
+		[rawObjectTypeLabel, language],
+	)
 	// Which Display-panel filter options are promoted to the toolbar chip row.
 	// Per-actor and per-tab, so it rides the same persisted DisplaySettings row
 	// as the rest of the panel rather than a second store the panel can drift
@@ -452,11 +465,17 @@ function ObjectsRoute() {
 		const moduleTabs = getEnabledObjectTypeTabs(enabledModules)
 		const customTabs = customExtensions.filter((ext) => ext.enabled).flatMap((ext) => ext.tabs)
 		return [
-			{ label: 'All', value: undefined as string | undefined },
-			...moduleTabs.map((t) => ({ label: t.label, value: t.value as string | undefined })),
-			...customTabs.map((t) => ({ label: t.label, value: t.value as string | undefined })),
+			{ label: t('list.tab.all'), value: undefined as string | undefined },
+			...moduleTabs.map((tab) => ({
+				label: typeTabLabel(tab.label, tab.value, t),
+				value: tab.value as string | undefined,
+			})),
+			...customTabs.map((tab) => ({
+				label: typeTabLabel(tab.label, tab.value, t),
+				value: tab.value as string | undefined,
+			})),
 		]
-	}, [enabledModules, customExtensions])
+	}, [enabledModules, customExtensions, t])
 
 	// `searchParams` is a fresh object every render (TanStack Router doesn't
 	// give it referential stability here — every other filter in this file
@@ -695,7 +714,7 @@ function ObjectsRoute() {
 	// so the rule applies from the first paint; the open tab always stays.
 	const tabsWithCounts = useMemo(() => {
 		// Files are not counted by the objects facets, so the tab carries no number.
-		const filesTabItem = { label: 'Files', value: FILES_TAB_VALUE, count: undefined }
+		const filesTabItem = { label: t('list.tab.file'), value: FILES_TAB_VALUE, count: undefined }
 		if (!countsByType) return [...tabs.map((t) => ({ ...t, count: undefined })), filesTabItem]
 		const withCounts = tabs.map((t) => ({
 			...t,
@@ -705,7 +724,7 @@ function ObjectsRoute() {
 			...withCounts.filter((t) => !t.value || (t.count ?? 0) > 0 || t.value === typeFilter),
 			filesTabItem,
 		]
-	}, [tabs, countsByType, typeFilter])
+	}, [tabs, countsByType, typeFilter, t])
 
 	// Derive available statuses grouped by type (scoped to enabled types only)
 	const statusesByType = useMemo(() => {
@@ -883,12 +902,12 @@ function ObjectsRoute() {
 	// Column info for the controls popover
 	const columnInfo: ColumnInfo[] = useMemo(() => {
 		const staticNames: Record<string, string> = {
-			status: 'Status',
-			type: 'Type',
-			driver: 'Driver',
-			createdBy: 'Created by',
-			createdAt: 'Created',
-			updatedAt: 'Updated',
+			status: t('list.column.status'),
+			type: t('list.column.type'),
+			driver: t('list.column.driver'),
+			createdBy: t('list.column.createdBy'),
+			createdAt: t('list.column.createdAt'),
+			updatedAt: t('list.column.updatedAt'),
 		}
 		const base = columns
 			.filter((col) => {
@@ -907,10 +926,10 @@ function ObjectsRoute() {
 		// column of its own. Only surface the toggle on tabs where bets can appear
 		// — hiding it on `insight` / `task` tabs where it would do nothing.
 		if (!typeFilter || typeFilter === 'bet') {
-			base.push({ id: 'betStatusIndicator', label: 'Bet status', canHide: true })
+			base.push({ id: 'betStatusIndicator', label: t('list.column.betStatus'), canHide: true })
 		}
 		return base
-	}, [columns, typeFilter])
+	}, [columns, typeFilter, t])
 
 	// Grouping state derives from the shared model.
 	const groupingState: GroupingState = filterModel.groupBy ? [filterModel.groupBy] : []
@@ -1207,12 +1226,13 @@ function ObjectsRoute() {
 	)
 	const statusChipValue =
 		activeStatuses.length === 1
-			? (activeStatuses[0]?.replace(/_/g, ' ') ?? '')
-			: `${activeStatuses.length} statuses`
+			? statusPhrase(activeStatuses[0] ?? '')
+			: t('list.display.statusCount', { count: activeStatuses.length })
 	const driverChipValue =
 		activeDrivers.length === 1
-			? (actors?.find((a) => a.id === activeDrivers[0])?.name ?? '1 driver')
-			: `${activeDrivers.length} drivers`
+			? (actors?.find((a) => a.id === activeDrivers[0])?.name ??
+				t('list.display.driverCount', { count: 1 }))
+			: t('list.display.driverCount', { count: activeDrivers.length })
 	// Include-archived is the third chip source. Bet-only per T5 — non-bet tabs
 	// never see the toggle or the chip. `supportsIncludeArchived` already gates
 	// the toggle in DisplayPanel; mirroring it here keeps the chip in lockstep
@@ -1287,36 +1307,40 @@ function ObjectsRoute() {
 		return [
 			{
 				id: 'quick',
-				label: 'Quick',
+				label: t('list.filter.quick'),
 				summary:
-					[fresh && 'New last 7 days', starred && 'Starred', attention === 'working' && 'Working']
+					[
+						fresh && t('list.filter.fresh'),
+						starred && t('list.filter.starred'),
+						attention === 'working' && t('list.filter.working'),
+					]
 						.filter(Boolean)
-						.join(', ') || 'None',
+						.join(', ') || t('list.filter.none'),
 				options: [
 					{
 						id: 'fresh',
-						label: 'New last 7 days',
+						label: t('list.filter.fresh'),
 						count: freshCount,
 						active: fresh,
 						onToggle: () => updateSearch({ fresh: fresh ? undefined : 1 }),
 					},
 					{
 						id: 'starred',
-						label: 'Starred',
+						label: t('list.filter.starred'),
 						count: starredCount,
 						active: starred,
 						onToggle: () => updateSearch({ starred: starred ? undefined : 1 }),
 					},
 					{
 						id: 'working',
-						label: 'Working',
+						label: t('list.filter.working'),
 						count: attentionCounts.working,
 						active: attention === 'working',
 						onToggle: () => toggleAttention('working'),
 					},
 					{
 						id: 'waiting',
-						label: 'To decide',
+						label: t('list.filter.toDecide'),
 						count: attentionCounts.waiting,
 						active: attention === 'waiting',
 						onToggle: () => toggleAttention('waiting'),
@@ -1325,11 +1349,11 @@ function ObjectsRoute() {
 			},
 			{
 				id: 'updated',
-				label: 'Updated',
-				summary: updated ? UPDATED_BUCKET_LABELS[updated] : 'Any time',
+				label: t('list.filter.updated'),
+				summary: updated ? updatedBucketLabel(updated) : t('list.filter.anyTime'),
 				options: UPDATED_BUCKETS.map((bucket) => ({
 					id: bucket,
-					label: UPDATED_BUCKET_LABELS[bucket],
+					label: updatedBucketLabel(bucket),
 					count: updatedCounts.get(bucket) ?? 0,
 					active: updated === bucket,
 					onToggle: () => updateSearch({ updated: updated === bucket ? undefined : bucket }),
@@ -1337,11 +1361,11 @@ function ObjectsRoute() {
 			},
 			{
 				id: 'status',
-				label: 'Status',
-				summary: activeStatuses.length > 0 ? statusChipValue : 'Any status',
+				label: t('list.filter.status'),
+				summary: activeStatuses.length > 0 ? statusChipValue : t('list.filter.anyStatus'),
 				options: statuses.map((status) => ({
 					id: status,
-					label: status.replace(/_/g, ' '),
+					label: statusPhrase(status),
 					count: statusCounts.get(status) ?? 0,
 					active: activeStatuses.includes(status),
 					onToggle: () => toggleStatus(status),
@@ -1349,8 +1373,8 @@ function ObjectsRoute() {
 			},
 			{
 				id: 'driver',
-				label: 'Driver',
-				summary: activeDrivers.length > 0 ? driverChipValue : 'Anyone',
+				label: t('list.filter.driver'),
+				summary: activeDrivers.length > 0 ? driverChipValue : t('list.filter.anyone'),
 				options: driverOptions.map((actor) => ({
 					id: actor.id,
 					label: actor.name,
@@ -1381,6 +1405,7 @@ function ObjectsRoute() {
 		toggleStatus,
 		toggleDriver,
 		toggleAttention,
+		t,
 	])
 
 	// ---- Items filter bar (flag items-filter-bar) -------------------------------------------
@@ -1475,7 +1500,7 @@ function ObjectsRoute() {
 					active: selected.length > 0,
 					summary:
 						selected.length > 0
-							? `${negate ? 'not ' : ''}${pillValueLabel(selected, labelOf)}`
+							? `${negate ? `${t('list.filter.not')} ` : ''}${pillValueLabel(selected, labelOf)}`
 							: '',
 					options: raw.map((value) => ({
 						id: value,
@@ -1520,6 +1545,7 @@ function ObjectsRoute() {
 		fieldCountsQuery,
 		setMetadataValues,
 		updateSearch,
+		t,
 	])
 	const filterBarFields = useMemo(
 		() => [...itemFieldModels, ...metadataFieldModels],
@@ -1565,7 +1591,7 @@ function ObjectsRoute() {
 				onRemove,
 			})
 		}
-		staticPill('status', activeStatuses, valueText, () => updateSearch({ status: undefined }))
+		staticPill('status', activeStatuses, statusValueText, () => updateSearch({ status: undefined }))
 		staticPill(
 			'driver',
 			activeDrivers,
@@ -1575,7 +1601,7 @@ function ObjectsRoute() {
 		staticPill(
 			'updated',
 			updated ? [updated] : [],
-			(bucket) => UPDATED_BUCKET_LABELS[bucket as UpdatedBucket],
+			(bucket) => updatedBucketLabel(bucket as UpdatedBucket),
 			() => updateSearch({ updated: undefined }),
 		)
 		const names = [
@@ -1608,7 +1634,7 @@ function ObjectsRoute() {
 				operator: operatorFor(values.length, negate),
 				valueLabel: pillValueLabel(values, valueLabelFor(def)),
 				supportsNegate: multi,
-				tag: typeFilter ? undefined : 'Companies',
+				tag: typeFilter ? undefined : t('list.tab.company'),
 				onOperatorChange: multi
 					? (operator: FilterOperator) => {
 							if (operator === 'is_not') setMetadataValues(name, values, true)
@@ -1634,6 +1660,7 @@ function ObjectsRoute() {
 		typeFilter,
 		setMetadataValues,
 		updateSearch,
+		t,
 	])
 
 	// The badge on the Filter button counts filters, pinned or not.
@@ -1674,10 +1701,12 @@ function ObjectsRoute() {
 			onTogglePin: handleTogglePinnedFilter,
 			onFieldView: setCountsFieldId,
 			onApplied: (fieldId, surface) => appliedHandlerRef.current(fieldId, surface),
-			footerHint: typeFilter ? undefined : 'More fields on Companies and People',
-			companyGroupLabel: typeFilter ? `${objectTypeLabel(typeFilter)} fields` : undefined,
+			footerHint: typeFilter ? undefined : t('list.filterMenu.moreFields'),
+			companyGroupLabel: typeFilter
+				? t('list.filterMenu.typeFields', { type: objectTypeLabel(typeFilter) })
+				: undefined,
 		}),
-		[filterBarFields, pinnedTokens, handleTogglePinnedFilter, typeFilter, objectTypeLabel],
+		[filterBarFields, pinnedTokens, handleTogglePinnedFilter, typeFilter, objectTypeLabel, t],
 	)
 
 	// F opens Filter, except while typing in a field or inside an open menu.
@@ -1715,7 +1744,7 @@ function ObjectsRoute() {
 					// value is not, so it carries its axis into the chip row.
 					label:
 						section.id !== 'quick'
-							? `${section.label}: ${option.label}`
+							? t('list.chip.axis', { axis: section.label, value: option.label })
 							: option.id === 'starred'
 								? `★ ${option.label}`
 								: option.label,
@@ -1727,7 +1756,7 @@ function ObjectsRoute() {
 		return pinnedFilters
 			.map((token) => byToken.get(token))
 			.filter((c): c is ToolbarQuickChip => !!c)
-	}, [quickChipSections, pinnedFilters])
+	}, [quickChipSections, pinnedFilters, t])
 
 	const clearAllFilters = useCallback(() => {
 		const cleared: Record<string, string | number | undefined> = {
@@ -1760,7 +1789,7 @@ function ObjectsRoute() {
 		) {
 			pills.push({
 				id: 'status',
-				label: 'Status',
+				label: t('list.filter.status'),
 				value: statusChipValue,
 				onRemove: () => updateSearch({ status: undefined }),
 			})
@@ -1772,7 +1801,7 @@ function ObjectsRoute() {
 		) {
 			pills.push({
 				id: 'driver',
-				label: 'Driver',
+				label: t('list.filter.driver'),
 				value: driverChipValue,
 				onRemove: () => updateSearch({ driver: undefined }),
 			})
@@ -1780,32 +1809,32 @@ function ObjectsRoute() {
 		if (attention && !pinnedSet.has(`quick:${attention}`)) {
 			pills.push({
 				id: 'attention',
-				label: 'Attention',
-				value: attention === 'waiting' ? 'waiting on you' : 'agent working',
+				label: t('list.filter.attention'),
+				value: attention === 'waiting' ? t('list.pill.waiting') : t('list.pill.working'),
 				onRemove: () => updateSearch({ attention: undefined }),
 			})
 		}
 		if (fresh && !pinnedSet.has('quick:fresh')) {
 			pills.push({
 				id: 'fresh',
-				label: 'Quick',
-				value: 'new last 7 days',
+				label: t('list.filter.quick'),
+				value: t('list.pill.fresh'),
 				onRemove: () => updateSearch({ fresh: undefined }),
 			})
 		}
 		if (starred && !pinnedSet.has('quick:starred')) {
 			pills.push({
 				id: 'starred',
-				label: 'Quick',
-				value: 'starred',
+				label: t('list.filter.quick'),
+				value: t('list.pill.starred'),
 				onRemove: () => updateSearch({ starred: undefined }),
 			})
 		}
 		if (!filterBarOn && updated && !pinnedSet.has(`updated:${updated}`)) {
 			pills.push({
 				id: 'updated',
-				label: 'Updated',
-				value: UPDATED_BUCKET_LABELS[updated].toLowerCase(),
+				label: t('list.filter.updated'),
+				value: updatedBucketLabel(updated).toLowerCase(),
 				onRemove: () => updateSearch({ updated: undefined }),
 			})
 		}
@@ -1821,15 +1850,15 @@ function ObjectsRoute() {
 		if (archivedChipActive) {
 			pills.push({
 				id: 'archived',
-				label: 'Include',
-				value: 'archived',
+				label: t('list.pill.include'),
+				value: t('list.pill.archived'),
 				onRemove: () => updateSearch({ includeArchived: undefined }),
 			})
 		}
 		if (q) {
 			pills.push({
 				id: 'q',
-				label: 'Search',
+				label: t('list.pill.search'),
 				value: q,
 				onRemove: () => updateSearch({ q: undefined }),
 			})
@@ -1850,6 +1879,7 @@ function ObjectsRoute() {
 		driverChipValue,
 		pinnedSet,
 		updateSearch,
+		t,
 	])
 
 	// Whether the list is narrowed at all. Deliberately NOT `filterPills.length`:
@@ -1870,24 +1900,29 @@ function ObjectsRoute() {
 
 	// Filtered-empty sentence, built from what is actually applied (mockup 1021).
 	const filteredEmptyTitle = useMemo(() => {
-		if (!hasAnyActiveFilter) return 'No items yet'
+		if (!hasAnyActiveFilter) return t('list.view.noItems')
 		const noun = typeFilter
 			? filterBarOn
-				? pluralNoun(objectTypeLabel(typeFilter).toLowerCase())
+				? typePluralNoun(typeFilter, rawObjectTypeLabel(typeFilter).toLowerCase(), t)
 				: `${typeFilter}s`
-			: 'objects'
+			: t('list.empty.objects')
 		const clauses: string[] = []
-		if (attention === 'waiting') clauses.push('waiting on you')
-		if (attention === 'working') clauses.push('with an agent working')
-		if (starred) clauses.push('you starred')
-		if (fresh) clauses.push('touched in the last 7 days')
-		if (updated) clauses.push(`updated ${UPDATED_BUCKET_LABELS[updated].toLowerCase()}`)
-		if (activeStatuses.length > 0) clauses.push(`in ${statusChipValue}`)
-		if (activeDrivers.length > 0) clauses.push(`driven by ${driverChipValue}`)
-		if (q) clauses.push(`matching “${q}”`)
+		if (attention === 'waiting') clauses.push(t('list.empty.waiting'))
+		if (attention === 'working') clauses.push(t('list.empty.working'))
+		if (starred) clauses.push(t('list.empty.starred'))
+		if (fresh) clauses.push(t('list.empty.fresh'))
+		if (updated) {
+			clauses.push(t('list.empty.updated', { bucket: updatedBucketLabel(updated).toLowerCase() }))
+		}
+		if (activeStatuses.length > 0)
+			clauses.push(t('list.empty.inStatus', { status: statusChipValue }))
+		if (activeDrivers.length > 0) {
+			clauses.push(t('list.empty.drivenBy', { driver: driverChipValue }))
+		}
+		if (q) clauses.push(t('list.empty.matching', { query: q }))
 		return clauses.length === 0
-			? `No ${noun} match these filters.`
-			: `No ${noun} ${clauses.join(' ')} right now.`
+			? t('list.empty.noMatch', { noun })
+			: t('list.empty.noneWithClauses', { noun, clauses: clauses.join(' ') })
 	}, [
 		hasAnyActiveFilter,
 		typeFilter,
@@ -1901,7 +1936,8 @@ function ObjectsRoute() {
 		driverChipValue,
 		q,
 		filterBarOn,
-		objectTypeLabel,
+		rawObjectTypeLabel,
+		t,
 	])
 
 	// Archived rows only exist in the totals while the toggle is on, so the count
@@ -1933,13 +1969,13 @@ function ObjectsRoute() {
 						const result = Array.isArray(data?.results)
 							? data.results.find((item) => item.id === objectId)
 							: undefined
-						if (!result?.ok) toast.error(result?.error ?? 'Failed to move item')
+						if (!result?.ok) toast.error(result?.error ?? t('list.toast.moveFailed'))
 					},
-					onError: () => toast.error('Failed to move item'),
+					onError: () => toast.error(t('list.toast.moveFailed')),
 				},
 			)
 		},
-		[bulkUpdate],
+		[bulkUpdate, t],
 	)
 
 	// Matches the handleBulkDelete pattern: on partial success, prune selection
@@ -1961,11 +1997,11 @@ function ObjectsRoute() {
 						retainOnlyFailed(data)
 						reportBulkResult(data, ids.length, 'updated')
 					},
-					onError: () => toast.error('Failed to update items'),
+					onError: () => toast.error(t('list.toast.updateFailed')),
 				},
 			)
 		},
-		[selectedIds, bulkUpdate, reportBulkResult, retainOnlyFailed],
+		[selectedIds, bulkUpdate, reportBulkResult, retainOnlyFailed, t],
 	)
 
 	const handleBulkOwnerChange = useCallback(
@@ -1979,11 +2015,11 @@ function ObjectsRoute() {
 						retainOnlyFailed(data)
 						reportBulkResult(data, ids.length, 'updated')
 					},
-					onError: () => toast.error('Failed to update items'),
+					onError: () => toast.error(t('list.toast.updateFailed')),
 				},
 			)
 		},
-		[selectedIds, bulkUpdate, reportBulkResult, retainOnlyFailed],
+		[selectedIds, bulkUpdate, reportBulkResult, retainOnlyFailed, t],
 	)
 
 	// Archive is a dedicated bulk action because 'archived' is never among the
@@ -1999,10 +2035,10 @@ function ObjectsRoute() {
 					retainOnlyFailed(data)
 					reportBulkResult(data, ids.length, 'updated')
 				},
-				onError: () => toast.error('Failed to archive items'),
+				onError: () => toast.error(t('list.toast.archiveFailed')),
 			},
 		)
-	}, [selectedIds, bulkUpdate, reportBulkResult, retainOnlyFailed])
+	}, [selectedIds, bulkUpdate, reportBulkResult, retainOnlyFailed, t])
 
 	// Build the path the app uses for object detail pages — kept relative so we can
 	// resolve to an absolute URL for clipboard payloads but pass the path directly
@@ -2035,7 +2071,7 @@ function ObjectsRoute() {
 		const carried = selectedIds.slice(0, MAX_CHAT_OBJECT_REFERENCES)
 		if (selectedIds.length > carried.length) {
 			toast.warning(
-				`Only the first ${carried.length} of ${selectedIds.length} selected items were attached to the chat.`,
+				t('list.toast.onlyFirst', { carried: carried.length, selected: selectedIds.length }),
 			)
 		}
 		navigate({
@@ -2043,7 +2079,7 @@ function ObjectsRoute() {
 			params: { workspaceId },
 			search: { objectIds: carried.join(',') },
 		})
-	}, [selectedIds, navigate, workspaceId])
+	}, [selectedIds, navigate, workspaceId, t])
 
 	// Selected objects we have loaded data for. Titles aren't available for rows
 	// outside the current pages, so copy-title actions warn when any selected id
@@ -2064,19 +2100,19 @@ function ObjectsRoute() {
 		if (types.size !== 1) return []
 		const [type] = types
 		const statuses = statusesByType[type as string] ?? []
-		return statuses.map((s) => ({ value: s, label: s }))
-	}, [selectedIds, selectedObjectsLoaded, statusesByType])
+		return statuses.map((s) => ({ value: s, label: statusOptionLabel(s, t) }))
+	}, [selectedIds, selectedObjectsLoaded, statusesByType, t])
 
 	const handleCopyLinks = useCallback(async () => {
 		if (selectedIds.length === 0) return
 		const text = selectedIds.map((id) => `${window.location.origin}${objectPath(id)}`).join('\n')
 		try {
 			await navigator.clipboard.writeText(text)
-			toast.success(`Copied ${selectedIds.length} link${selectedIds.length === 1 ? '' : 's'}`)
+			toast.success(t('list.toast.copiedLinks', { count: selectedIds.length }))
 		} catch {
-			toast.error('Failed to copy to clipboard')
+			toast.error(t('list.toast.copyFailed'))
 		}
-	}, [selectedIds, objectPath])
+	}, [selectedIds, objectPath, t])
 
 	const handleCopyTitles = useCallback(async () => {
 		if (selectedObjectsLoaded.length === 0) return
@@ -2085,14 +2121,13 @@ function ObjectsRoute() {
 			await navigator.clipboard.writeText(text)
 			const n = selectedObjectsLoaded.length
 			const missing = selectedIds.length - n
-			toast.success(`Copied ${n} title${n === 1 ? '' : 's'}`, {
-				description:
-					missing > 0 ? `${missing} not loaded yet — scroll to load them first.` : undefined,
+			toast.success(t('list.toast.copiedTitles', { count: n }), {
+				description: missing > 0 ? t('list.toast.notLoaded', { count: missing }) : undefined,
 			})
 		} catch {
-			toast.error('Failed to copy to clipboard')
+			toast.error(t('list.toast.copyFailed'))
 		}
-	}, [selectedObjectsLoaded, selectedIds.length])
+	}, [selectedObjectsLoaded, selectedIds.length, t])
 
 	const handleCopyTitlesAsLinks = useCallback(async () => {
 		if (selectedObjectsLoaded.length === 0) return
@@ -2106,14 +2141,13 @@ function ObjectsRoute() {
 			await navigator.clipboard.writeText(text)
 			const n = selectedObjectsLoaded.length
 			const missing = selectedIds.length - n
-			toast.success(`Copied ${n} link${n === 1 ? '' : 's'} as Markdown`, {
-				description:
-					missing > 0 ? `${missing} not loaded yet — scroll to load them first.` : undefined,
+			toast.success(t('list.toast.copiedMarkdown', { count: n }), {
+				description: missing > 0 ? t('list.toast.notLoaded', { count: missing }) : undefined,
 			})
 		} catch {
-			toast.error('Failed to copy to clipboard')
+			toast.error(t('list.toast.copyFailed'))
 		}
-	}, [selectedObjectsLoaded, selectedIds.length, objectPath])
+	}, [selectedObjectsLoaded, selectedIds.length, objectPath, t])
 
 	const handleOpenLinks = useCallback(() => {
 		for (const id of selectedIds) {
@@ -2235,11 +2269,11 @@ function ObjectsRoute() {
 			]),
 		)
 		const typeOptions = tabs
-			.filter((t) => t.value)
-			.map((t) => ({ id: t.value as string, label: t.label }))
+			.filter((tab) => tab.value)
+			.map((tab) => ({ id: tab.value as string, label: tab.label }))
 		const type: ListSection = {
 			id: 'type',
-			heading: 'Type',
+			heading: t('list.filter.type'),
 			options: typeOptions,
 			selected: typeFilter && !filesTab ? [typeFilter] : [],
 			onSelect: (id) => handleTypeFilterChange(id),
@@ -2252,7 +2286,7 @@ function ObjectsRoute() {
 				{ id: 'driver', actors: actorMap },
 			]),
 		]
-	}, [actors, tabs, typeFilter, filesTab, filterSections, handleTypeFilterChange])
+	}, [actors, tabs, typeFilter, filesTab, filterSections, handleTypeFilterChange, t])
 	const searchEverything = useSearchEverything(workspaceId)
 	const searchNarrowed = hasAnyActiveFilter || (!!typeFilter && !filesTab)
 	const searchEverythingFromItems = useCallback(
@@ -2278,10 +2312,15 @@ function ObjectsRoute() {
 	// Caption with the filter bar: "304 of 542 companies" on a type, "items" on All. The total
 	// is that type's own count, not every item in the workspace.
 	const captionNoun = useMemo(() => {
-		if (!filterBarOn || !typeFilter) return { singular: 'item', plural: 'items' }
+		if (!filterBarOn || !typeFilter) {
+			return { singular: t('list.view.itemOne'), plural: t('list.view.itemOther') }
+		}
 		const singular = objectTypeLabel(typeFilter).toLowerCase()
-		return { singular, plural: pluralNoun(singular) }
-	}, [filterBarOn, typeFilter, objectTypeLabel])
+		return {
+			singular,
+			plural: typePluralNoun(typeFilter, rawObjectTypeLabel(typeFilter).toLowerCase(), t),
+		}
+	}, [filterBarOn, typeFilter, objectTypeLabel, rawObjectTypeLabel, t])
 	const typeTotal = typeFilter ? everythingFacets.data?.by_type?.[typeFilter] : everythingCount
 
 	const typeTabs = (
@@ -2290,7 +2329,7 @@ function ObjectsRoute() {
 			tabs={tabsWithCounts}
 			value={typeFilter}
 			onChange={handleTypeFilterChange}
-			aria-label="Type filter"
+			aria-label={t('list.page.typeFilter')}
 			foldable
 			className="shrink-0"
 		/>
@@ -2405,7 +2444,7 @@ function ObjectsRoute() {
 			    active type tab (`All 1,063`), not beside the <h1> — printing it in
 			    both places states the same number twice, three characters apart. */}
 			<PageHeader
-				title="Items"
+				title={t('list.page.title')}
 				actions={
 					<>
 						{/* The page's own search (wires the URL `q`); the workspace search
@@ -2413,7 +2452,7 @@ function ObjectsRoute() {
 						<PageSearchInput
 							value={q ?? ''}
 							onChange={(next) => updateSearch({ q: next.trim() ? next : undefined })}
-							label="Search items"
+							label={t('list.page.searchItems')}
 							debounceMs={250}
 							sections={searchSections}
 						/>
@@ -2429,7 +2468,7 @@ function ObjectsRoute() {
 							<DisplayPanel
 								{...displayPanelProps}
 								hideFilters={filterBarOn}
-								resetLabel={filterBarOn ? 'Reset display' : undefined}
+								resetLabel={filterBarOn ? t('list.page.resetDisplay') : undefined}
 							/>
 						)}
 						{!filesTab && <ItemsMoreMenu filters={filterModel} />}
@@ -2441,11 +2480,12 @@ function ObjectsRoute() {
 				<div className="mb-3 flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
 					<Filter className="h-4 w-4 text-muted-foreground shrink-0" />
 					<span className="text-muted-foreground">
-						Showing{' '}
-						<Badge variant="secondary" className="mx-0.5">
-							{idsCount}
-						</Badge>{' '}
-						{idsCount === 1 ? 'object' : 'objects'} from notification
+						<Trans
+							t={t}
+							i18nKey="list.page.idsShowing"
+							count={idsCount}
+							components={{ badge: <Badge variant="secondary" className="mx-0.5" /> }}
+						/>
 					</span>
 					<Button
 						variant="ghost"
@@ -2454,7 +2494,7 @@ function ObjectsRoute() {
 						onClick={clearIdsFilter}
 					>
 						<X className="h-3 w-3 mr-1" />
-						Clear filter
+						{t('list.page.clearFilter')}
 					</Button>
 				</div>
 			)}
@@ -2462,9 +2502,9 @@ function ObjectsRoute() {
 			{viewTabs.length > 0 && (
 				<div className="mb-3 flex-none">
 					<LoopDetailTabs
-						ariaLabel="List views"
+						ariaLabel={t('list.page.listViews')}
 						tabs={[
-							{ value: LIST_TAB, label: 'List' },
+							{ value: LIST_TAB, label: t('list.page.listTab') },
 							...viewTabs.map((v) => ({ value: v.value, label: v.name })),
 						]}
 						value={activeView?.value ?? LIST_TAB}
@@ -2510,7 +2550,7 @@ function ObjectsRoute() {
 				matchingCount === undefined &&
 				facetsQuery.isLoading && (
 					<p aria-live="polite" className="mb-2 flex-none text-[12.5px] text-muted-foreground">
-						Loading {captionNoun.plural}…
+						{t('list.page.loadingNoun', { noun: captionNoun.plural })}
 					</p>
 				)}
 
@@ -2633,12 +2673,8 @@ function ObjectsRoute() {
 			<AskPanel
 				open={asksOpen}
 				onOpenChange={setAsksOpen}
-				title="Asks"
-				subtitle={
-					askCount > 0
-						? `${askCount} agent${askCount === 1 ? '' : 's'} waiting on a decision`
-						: undefined
-				}
+				title={t('list.page.asks')}
+				subtitle={askCount > 0 ? t('list.page.agentsWaiting', { count: askCount }) : undefined}
 				asks={selectedAsks}
 				actorsById={actorsById}
 				onRespond={handleRespond}

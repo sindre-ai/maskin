@@ -4,6 +4,7 @@ import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { BadgeCheck, ShieldCheck } from 'lucide-react'
 import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // A knowledge object counts as a Knowledge Author write when its `provenance`
 // metadata field lists "writer" as one of its comma-separated tags. This is
@@ -53,6 +54,7 @@ interface VerifiedChipProps {
 // tone). Humans with admin/owner role get a clickable toggle; everyone else
 // sees the same chip as a read-only badge.
 export function VerifiedChip({ object, members, onToggle, isPending }: VerifiedChipProps) {
+	const { t } = useTranslation('objects')
 	const verified = isObjectVerified(object)
 	const canStamp = canStampVerification(members)
 
@@ -61,7 +63,7 @@ export function VerifiedChip({ object, members, onToggle, isPending }: VerifiedC
 		onToggle(!verified)
 	}, [canStamp, isPending, onToggle, verified])
 
-	const label = verified ? 'Verified' : 'Unverified'
+	const label = verified ? t('detail.verify.verified') : t('detail.verify.unverified')
 	const Icon = verified ? BadgeCheck : ShieldCheck
 
 	const chipClass = cn(
@@ -74,8 +76,8 @@ export function VerifiedChip({ object, members, onToggle, isPending }: VerifiedC
 	)
 
 	const commonProps = {
-		'aria-label': verified ? 'Verified — click to remove' : 'Not verified — click to stamp',
-		title: verified ? 'Verified by a workspace admin/owner' : 'Not yet verified',
+		'aria-label': verified ? t('detail.verify.verifiedAria') : t('detail.verify.unverifiedAria'),
+		title: verified ? t('detail.verify.verifiedTitle') : t('detail.verify.unverifiedTitle'),
 	}
 
 	if (!canStamp) {

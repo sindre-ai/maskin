@@ -10,9 +10,11 @@ import type { ActorListItem, NotificationResponse, ObjectResponse } from '@/lib/
 import type { BetStatusResult } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { statusStage } from '@/lib/constants'
+import { statusPhrase } from '@/lib/items-filter-bar'
 import { highlightText } from '@/lib/search-highlight'
 import { Link } from '@tanstack/react-router'
 import type { VisibilityState } from '@tanstack/react-table'
+import { useTranslation } from 'react-i18next'
 
 // Ask-line title truncation. The SPEC calls for `~90 chars` — 90 is the exact
 // count, tuned to fit one line at the row's title-column width on desktop
@@ -74,6 +76,7 @@ export function ListRow({
 	typeLabel,
 	query = '',
 }: ListRowProps) {
+	const { t } = useTranslation('objects')
 	const { isStarred, isSaving: isStarSaving, toggle: toggleStar } = useStar(object.id)
 	const driver = object.driver ? actors?.find((a) => a.id === object.driver) : null
 	const isArchived = object.status === 'archived'
@@ -84,7 +87,7 @@ export function ListRow({
 	const priorStatus = isArchived && typeof priorStatusRaw === 'string' ? priorStatusRaw : null
 	const hasPendingAsk = ask?.status === 'pending'
 	const askActor = hasPendingAsk ? actors?.find((a) => a.id === ask.sourceActorId) : undefined
-	const askActorName = hasPendingAsk ? (askActor?.name ?? 'Agent') : null
+	const askActorName = hasPendingAsk ? (askActor?.name ?? t('list.row.agent')) : null
 	// Ask-line text: SPEC copy is `{who} asks — "{text}"` where `{text}` is
 	// the notification's title, ellipsis at ~90 chars. `content` is a longer
 	// free-form body only some notifications carry — falls back to `title` so
@@ -170,7 +173,7 @@ export function ListRow({
 				{showStar && (
 					<button
 						type="button"
-						aria-label={isStarred ? 'Starred (click to remove)' : 'Star this item'}
+						aria-label={isStarred ? t('list.row.starredRemove') : t('list.row.star')}
 						aria-pressed={isStarred}
 						onClick={(e) => {
 							e.preventDefault()
@@ -215,7 +218,7 @@ export function ListRow({
 						checked={isSelected}
 						onCheckedChange={(value) => onSelect(!!value)}
 						onClick={(e) => e.stopPropagation()}
-						aria-label="Select row"
+						aria-label={t('list.row.select')}
 						className={cn(
 							'shrink-0 touch-none select-none',
 							// Touch: the visible box stays 16px; the wrapper reaches 44px. `relative`
@@ -280,7 +283,7 @@ export function ListRow({
 						// `truncate` stays on both so the mobile-QA gate sees the clip as intended.
 						className="min-w-0 truncate break-words text-[15px] font-medium text-foreground hover:underline max-sm:line-clamp-2 max-sm:whitespace-normal"
 					>
-						{object.title ? highlightText(object.title, query) : 'Untitled'}
+						{object.title ? highlightText(object.title, query) : t('list.row.untitled')}
 					</Link>
 					{betStatus && showBetStatusIndicator && betStatus.state !== 'idle' && (
 						<IndicatorBadgeRow result={betStatus} className="shrink-0" />
@@ -294,21 +297,23 @@ export function ListRow({
 					<p className="flex min-w-0 items-center gap-1.5 text-[12.5px] leading-snug text-muted-foreground">
 						<ActorAvatar
 							id={askActor?.id}
-							name={askActorName ?? 'Agent'}
+							name={askActorName ?? t('list.row.agent')}
 							type={askActor?.type ?? 'agent'}
 							className="shrink-0"
 							tile
 						/>
-						<span className="sr-only">{askActorName} asks</span>
+						<span className="sr-only">{t('list.row.asks', { name: askActorName })}</span>
 						<span className="truncate">{askText}</span>
 						{extraAskCount > 0 && (
-							<span className="shrink-0 text-muted-foreground/80">+ {extraAskCount} more</span>
+							<span className="shrink-0 text-muted-foreground/80">
+								{t('list.row.moreAsks', { count: extraAskCount })}
+							</span>
 						)}
 					</p>
 				)}
 				{priorStatus && (
 					<p className="truncate text-xs leading-snug text-muted-foreground">
-						was {priorStatus.replace(/_/g, ' ')}
+						{t('list.row.was', { status: statusPhrase(priorStatus) })}
 					</p>
 				)}
 			</div>

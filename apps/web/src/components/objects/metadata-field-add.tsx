@@ -15,6 +15,7 @@ import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { SafeJsonValue } from '@maskin/shared'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface FieldDefinition {
 	name: string
@@ -66,6 +67,7 @@ export function MetadataFieldAdd({
 	object: ObjectResponse
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const { workspace } = useWorkspace()
 	const [open, setOpen] = useState(false)
 	const [mode, setMode] = useState<'defined' | 'custom'>('defined')
@@ -129,7 +131,7 @@ export function MetadataFieldAdd({
 	if (!open) {
 		return (
 			<Button variant="ghost" size="sm" className="max-md:min-h-11" onClick={() => setOpen(true)}>
-				+ add field
+				{t('detail.fieldAdd.addField')}
 			</Button>
 		)
 	}
@@ -149,10 +151,10 @@ export function MetadataFieldAdd({
 				>
 					<TabsList className="h-auto p-0.5">
 						<TabsTrigger value="defined" className="text-[11px] px-1.5 py-0.5">
-							Defined fields
+							{t('detail.fieldAdd.defined')}
 						</TabsTrigger>
 						<TabsTrigger value="custom" className="text-[11px] px-1.5 py-0.5">
-							Custom
+							{t('detail.fieldAdd.custom')}
 						</TabsTrigger>
 					</TabsList>
 				</Tabs>
@@ -175,7 +177,9 @@ export function MetadataFieldAdd({
 									}}
 								>
 									<span>{field.name}</span>
-									<span className="text-muted-foreground">({field.type})</span>
+									<span className="text-muted-foreground">
+										({t(`detail.fieldAdd.fieldType.${field.type}`)})
+									</span>
 									{field.required && <span className="text-error">*</span>}
 								</Button>
 							))}
@@ -190,7 +194,7 @@ export function MetadataFieldAdd({
 								onSubmit={handleAdd}
 							/>
 							<Button variant="ghost" size="sm" onClick={handleAdd}>
-								Add
+								{t('detail.fieldAdd.add')}
 							</Button>
 						</div>
 					)}
@@ -199,39 +203,39 @@ export function MetadataFieldAdd({
 				<div className="flex flex-col gap-2.5">
 					<div className="flex flex-col gap-1">
 						<label htmlFor="property-name" className="eyebrow">
-							NAME
+							{t('detail.fieldAdd.name')}
 						</label>
 						<Input
 							id="property-name"
 							type="text"
 							value={customKey}
 							onChange={(e) => setCustomKey(e.target.value)}
-							placeholder="key"
+							placeholder={t('detail.fieldAdd.keyPlaceholder')}
 							aria-invalid={duplicate}
 							aria-describedby={duplicate ? 'property-name-error' : undefined}
 							className="max-md:h-11"
 						/>
 						{duplicate && (
 							<p id="property-name-error" role="alert" className="text-xs text-error">
-								A property called {trimmedKey} already exists here.
+								{t('detail.fieldAdd.duplicate', { name: trimmedKey })}
 							</p>
 						)}
 					</div>
 					<div className="flex min-w-0 flex-col gap-1">
-						<span className="eyebrow">TYPE</span>
+						<span className="eyebrow">{t('detail.fieldAdd.type')}</span>
 						<PropertyTypeGrid
 							value={customType}
-							aria-label="Property type"
-							onChange={(t) => {
-								setCustomType(t)
-								setValue(t === 'boolean' ? 'true' : '')
+							aria-label={t('detail.fieldAdd.typeLabel')}
+							onChange={(next) => {
+								setCustomType(next)
+								setValue(next === 'boolean' ? 'true' : '')
 							}}
 						/>
 					</div>
 					{customType === 'enum' && (
 						<div className="flex flex-col gap-1">
 							<label htmlFor="property-options" className="eyebrow">
-								OPTIONS
+								{t('detail.fieldAdd.options')}
 							</label>
 							<Input
 								id="property-options"
@@ -241,20 +245,20 @@ export function MetadataFieldAdd({
 									setOptionsRaw(e.target.value)
 									setValue('')
 								}}
-								placeholder="Low, Medium, High"
+								placeholder={t('detail.fieldAdd.optionsPlaceholder')}
 								className="max-md:h-11"
 							/>
 						</div>
 					)}
 					<div className="flex flex-col gap-1">
-						<span className="eyebrow">VALUE</span>
+						<span className="eyebrow">{t('detail.fieldAdd.value')}</span>
 						<div className="flex flex-wrap items-center gap-2">
 							{customType === 'text' ? (
 								<Input
 									type="text"
 									value={value}
 									onChange={(e) => setValue(e.target.value)}
-									placeholder="value"
+									placeholder={t('detail.fieldAdd.valuePlaceholder')}
 									className="min-w-0 flex-1 max-md:h-11"
 									onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
 								/>
@@ -272,7 +276,7 @@ export function MetadataFieldAdd({
 								onClick={handleAdd}
 								disabled={!trimmedKey || duplicate}
 							>
-								Add
+								{t('detail.fieldAdd.add')}
 							</Button>
 						</div>
 					</div>
@@ -280,7 +284,7 @@ export function MetadataFieldAdd({
 			)}
 
 			<Button variant="ghost" size="sm" className="self-start max-md:min-h-11" onClick={resetForm}>
-				Cancel
+				{t('detail.fieldAdd.cancel')}
 			</Button>
 		</div>
 	)
@@ -297,12 +301,13 @@ function FieldInput({
 	onChange: (v: string) => void
 	onSubmit: () => void
 }) {
+	const { t } = useTranslation('objects')
 	switch (field.type) {
 		case 'enum':
 			return (
 				<Select value={value} onValueChange={onChange}>
 					<SelectTrigger>
-						<SelectValue placeholder="Select..." />
+						<SelectValue placeholder={t('detail.fieldAdd.select')} />
 					</SelectTrigger>
 					<SelectContent>
 						{(field.values ?? []).map((v) => (
@@ -320,8 +325,8 @@ function FieldInput({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="true">Yes</SelectItem>
-						<SelectItem value="false">No</SelectItem>
+						<SelectItem value="true">{t('detail.value.yes')}</SelectItem>
+						<SelectItem value="false">{t('detail.value.no')}</SelectItem>
 					</SelectContent>
 				</Select>
 			)

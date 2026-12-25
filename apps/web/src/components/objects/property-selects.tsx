@@ -12,6 +12,7 @@ import type { MemberResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { getStatusColor, statusLabel } from '@/lib/constants'
 import { User } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { ViewerTooltip } from '../shared/viewer-tooltip'
 
@@ -38,6 +39,7 @@ export function StatusSelect({
 	variant?: PropertySelectVariant
 	heroAnchor?: boolean
 }) {
+	const { t } = useTranslation('objects')
 	const isChip = variant === 'chip'
 	const isRow = variant === 'row'
 	const dot = getStatusColor(current)
@@ -52,7 +54,7 @@ export function StatusSelect({
 					// the value — so the meta line reads as one row of like controls.
 					className={cn(isRow && 'w-full justify-between rounded-lg px-[7px] py-1 text-[12.5px]')}
 					data-hero-status-trigger={heroAnchor ? '' : undefined}
-					title={isChip ? 'Change status' : undefined}
+					title={isChip ? t('detail.select.changeStatus') : undefined}
 				>
 					{isRow ? (
 						<span className={cn('min-w-0 truncate font-semibold', dot.text)}>
@@ -63,9 +65,9 @@ export function StatusSelect({
 							<span className={cn('shrink-0', dot.text)}>
 								<span aria-hidden="true" className="block size-[7px] rounded-full bg-current" />
 							</span>
-							<span className="sr-only">Status</span>
+							<span className="sr-only">{t('detail.select.status')}</span>
 							<span className="font-semibold capitalize text-secondary-foreground">
-								{current.replace(/_/g, ' ')}
+								{statusLabel(current)}
 							</span>
 						</span>
 					) : (
@@ -74,10 +76,10 @@ export function StatusSelect({
 				</SelectTrigger>
 				<SelectContent>
 					<SelectGroup>
-						<SelectLabel className="eyebrow">Set status</SelectLabel>
+						<SelectLabel className="eyebrow">{t('detail.select.setStatus')}</SelectLabel>
 						{options.map((status) => (
 							<SelectItem key={status} value={status}>
-								{status.replace(/_/g, ' ')}
+								{statusLabel(status)}
 							</SelectItem>
 						))}
 					</SelectGroup>
@@ -105,6 +107,7 @@ export function OwnerSelect({
 	variant?: PropertySelectVariant
 	compact?: boolean
 }) {
+	const { t } = useTranslation('objects')
 	const current = members.find((m) => m.actorId === currentOwnerId)
 	// Integrations are system actors and never pick work up, so they are not
 	// offered as a driver. A driver that is already a system actor stays in the
@@ -132,7 +135,7 @@ export function OwnerSelect({
 						isChip && 'pl-2',
 						isRow && 'w-full justify-between rounded-lg px-[7px] py-1 text-[12.5px]',
 					)}
-					title={isChip ? 'Change who drives this' : undefined}
+					title={isChip ? t('detail.select.changeDriver') : undefined}
 				>
 					<SelectValue>
 						{current ? (
@@ -151,7 +154,7 @@ export function OwnerSelect({
 								/>
 								{!compact && (
 									<span className={isChip ? 'sr-only' : 'text-muted-foreground'}>
-										{isChip ? 'Driver' : 'Driver:'}
+										{isChip ? t('detail.select.driver') : t('detail.select.driverColon')}
 									</span>
 								)}
 								<span
@@ -163,24 +166,28 @@ export function OwnerSelect({
 								</span>
 							</span>
 						) : currentOwnerId ? (
-							<span className="italic text-muted-foreground">Owner removed</span>
+							<span className="italic text-muted-foreground">
+								{t('detail.select.ownerRemoved')}
+							</span>
 						) : isChip ? (
 							<span className="inline-flex items-center gap-1.5">
-								<span className="sr-only">Driver</span>
-								<span className="font-semibold text-secondary-foreground">Unassigned</span>
+								<span className="sr-only">{t('detail.select.driver')}</span>
+								<span className="font-semibold text-secondary-foreground">
+									{t('detail.select.unassigned')}
+								</span>
 							</span>
 						) : (
 							<span className="text-muted-foreground">
-								{compact ? 'Unassigned' : 'Driver: Unassigned'}
+								{compact ? t('detail.select.unassigned') : t('detail.select.driverUnassigned')}
 							</span>
 						)}
 					</SelectValue>
 				</SelectTrigger>
 				<SelectContent>
 					<SelectGroup>
-						<SelectLabel className="eyebrow">Who drives this</SelectLabel>
+						<SelectLabel className="eyebrow">{t('detail.select.whoDrives')}</SelectLabel>
 						<SelectItem value={UNASSIGNED_OWNER}>
-							<span className="text-muted-foreground">Unassigned</span>
+							<span className="text-muted-foreground">{t('detail.select.unassigned')}</span>
 						</SelectItem>
 						{choices.map((m) => (
 							<SelectItem key={m.actorId} value={m.actorId}>

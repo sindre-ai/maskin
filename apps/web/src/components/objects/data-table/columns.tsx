@@ -7,6 +7,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import type { ActorListItem, ObjectResponse } from '@/lib/api'
 import type { BetStatusResult } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
+import { statusPhrase } from '@/lib/items-filter-bar'
 import { Link } from '@tanstack/react-router'
 import type { ColumnDef, Table } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
@@ -102,7 +104,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 						(table.getIsSomePageRowsSelected() && 'indeterminate')
 					}
 					onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-					aria-label="Select all"
+					aria-label={i18n.t('objects:list.column.selectAll')}
 				/>
 			),
 			cell: ({ row }) => (
@@ -111,7 +113,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 					data-drag-checkbox=""
 					checked={row.getIsSelected()}
 					onCheckedChange={(value) => row.toggleSelected(!!value)}
-					aria-label="Select row"
+					aria-label={i18n.t('objects:list.row.select')}
 					onClick={(e) => e.stopPropagation()}
 					className="touch-none select-none"
 				/>
@@ -122,7 +124,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 		},
 		{
 			accessorKey: 'title',
-			header: sortableHeader('Title', 'title'),
+			header: sortableHeader(i18n.t('objects:list.column.title'), 'title'),
 			cell: ({ row, table }) => {
 				const meta = table.options.meta as ObjectsTableMeta | undefined
 				const isBet = row.original.type === 'bet'
@@ -137,7 +139,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 							className="font-medium truncate min-w-0 flex-1 text-foreground hover:underline"
 							onClick={(e) => e.stopPropagation()}
 						>
-							{row.getValue('title') || 'Untitled'}
+							{row.getValue('title') || i18n.t('objects:list.row.untitled')}
 						</Link>
 						{betStatus && <IndicatorBadgeRow result={betStatus} />}
 						{row.original.activeSessionId && (
@@ -153,7 +155,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 		},
 		{
 			accessorKey: 'status',
-			header: sortableHeader('Status', 'status'),
+			header: sortableHeader(i18n.t('objects:list.column.status'), 'status'),
 			cell: ({ row }) => {
 				const status = row.getValue('status') as string
 				const priorRaw = row.original.metadata?.previous_status
@@ -163,7 +165,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 						<StatusBadge status={status} />
 						{status === 'archived' && priorStatus && (
 							<span className="truncate text-xs text-muted-foreground">
-								was {priorStatus.replace(/_/g, ' ')}
+								{i18n.t('objects:list.row.was', { status: statusPhrase(priorStatus) })}
 							</span>
 						)}
 					</div>
@@ -172,13 +174,13 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 		},
 		{
 			accessorKey: 'type',
-			header: 'Type',
+			header: i18n.t('objects:list.column.type'),
 			cell: ({ row }) => <TypeBadge type={row.getValue('type')} />,
 			enableSorting: false,
 		},
 		{
 			accessorKey: 'driver',
-			header: 'Driver',
+			header: i18n.t('objects:list.column.driver'),
 			cell: ({ row }) => {
 				const driverId = row.getValue('driver') as string | null
 				if (!driverId) return <span className="text-muted-foreground">—</span>
@@ -189,7 +191,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 		},
 		{
 			accessorKey: 'createdBy',
-			header: 'Created by',
+			header: i18n.t('objects:list.column.createdBy'),
 			cell: ({ row }) => {
 				const createdById = row.getValue('createdBy') as string
 				const actor = actors?.find((a) => a.id === createdById)
@@ -199,7 +201,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 		},
 		{
 			accessorKey: 'createdAt',
-			header: sortableHeader('Created', 'createdAt'),
+			header: sortableHeader(i18n.t('objects:list.column.createdAt'), 'createdAt'),
 			cell: ({ row }) => (
 				<RelativeTime date={row.getValue('createdAt')} className="text-sm text-muted-foreground" />
 			),
@@ -207,7 +209,7 @@ export function getStaticColumns(options: ColumnOptions): ColumnDef<ObjectRespon
 		},
 		{
 			accessorKey: 'updatedAt',
-			header: sortableHeader('Updated', 'updatedAt'),
+			header: sortableHeader(i18n.t('objects:list.column.updatedAt'), 'updatedAt'),
 			cell: ({ row }) => (
 				<RelativeTime date={row.getValue('updatedAt')} className="text-sm text-muted-foreground" />
 			),
