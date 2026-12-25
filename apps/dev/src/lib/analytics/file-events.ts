@@ -124,7 +124,6 @@ export const FILE_WRITE_INTEGRITY_EVENT = 'file_write_integrity'
 /** Closed list. Every non-2xx on the file routes gets exactly one of these. */
 export const FILE_WRITE_ERROR_CLASSES = [
 	'invalid_base64',
-	'truncated_suspected',
 	'size_mismatch',
 	'checksum_mismatch',
 	'shrink_blocked',

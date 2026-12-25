@@ -391,6 +391,7 @@ app.openapi(createFileRoute, (async (c) => {
 		mimeType: created.mimeType,
 		newSizeBytes: sizeBytes,
 		storedSha256: created.contentHash ?? undefined,
+		integrityOk: verdict.integrityOk ?? undefined,
 	})
 
 	// The chat or work item the caller named. Best effort, like the provenance links: the
@@ -1269,7 +1270,12 @@ app.openapi(updateFileRoute, (async (c) => {
 
 	// The guard runs inside saveFile, under the row lock, so the shrink check compares with
 	// the stored file as it is at that moment. Metadata-only and edits saves skip it.
-	const guardResult: { sha256?: string; warnings: string[] } = { warnings: [] }
+	const guardResult: {
+		sha256?: string
+		warnings: string[]
+		integrityOk?: boolean
+		shrinkOverridden?: boolean
+	} = { warnings: [] }
 	const guardContent = body.content
 	const beforeReplace =
 		newBytes !== null && guardContent !== undefined
@@ -1288,6 +1294,8 @@ app.openapi(updateFileRoute, (async (c) => {
 					if (!verdict.ok) throw new FileWriteRejectedError(verdict.failure)
 					guardResult.sha256 = verdict.sha256
 					guardResult.warnings = verdict.warnings
+					guardResult.integrityOk = verdict.integrityOk ?? undefined
+					guardResult.shrinkOverridden = verdict.shrinkOverridden
 				}
 			: undefined
 
@@ -1380,6 +1388,8 @@ app.openapi(updateFileRoute, (async (c) => {
 		mimeType: updated.mimeType,
 		newSizeBytes: updated.sizeBytes,
 		storedSha256: updated.contentHash ?? undefined,
+		integrityOk: guardResult.integrityOk,
+		shrinkOverridden: guardResult.shrinkOverridden,
 	})
 
 	if (saved.contentChanged) {

@@ -321,3 +321,43 @@ describe('evaluateFileWrite integrity warnings', () => {
 		expect(warningsFor(Buffer.alloc(10, 1), 'video/mp4')).toEqual([])
 	})
 })
+
+describe('evaluateFileWrite integrity and override flags', () => {
+	function okVerdict(input: FileWriteInput) {
+		const verdict = evaluateFileWrite(input)
+		if (!verdict.ok) throw new Error('expected the write to go through')
+		return verdict
+	}
+
+	it('reports integrityOk true for a whole PNG, false for a cut one, null for an unchecked type', () => {
+		expect(okVerdict(write({ bytes: fakePng(5000), mimeType: 'image/png' })).integrityOk).toBe(true)
+		expect(
+			okVerdict(write({ bytes: fakePng(5000).subarray(0, 1792), mimeType: 'image/png' }))
+				.integrityOk,
+		).toBe(false)
+		expect(
+			okVerdict(write({ bytes: Buffer.alloc(10, 1), mimeType: 'video/mp4' })).integrityOk,
+		).toBe(null)
+	})
+
+	it('reports shrinkOverridden only when allow_shrink let a blocked shrink through', () => {
+		const blocked = {
+			bytes: fakePng(1792),
+			mimeType: 'image/png',
+			previous: { sizeBytes: 81_920 },
+		}
+		expect(okVerdict(write({ ...blocked, allowShrink: true })).shrinkOverridden).toBe(true)
+		// allow_shrink on a write the guard would not have blocked is not an override.
+		expect(
+			okVerdict(write({ ...blocked, previous: { sizeBytes: 2000 }, allowShrink: true }))
+				.shrinkOverridden,
+		).toBe(false)
+		expect(okVerdict(write({ ...blocked, previous: { sizeBytes: 2000 } })).shrinkOverridden).toBe(
+			false,
+		)
+		// With the guard off nothing is blocked, so nothing is overridden.
+		expect(
+			okVerdict(write({ ...blocked, allowShrink: true, guardDisabled: true })).shrinkOverridden,
+		).toBe(false)
+	})
+})

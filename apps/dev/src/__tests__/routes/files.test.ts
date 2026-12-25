@@ -1070,6 +1070,94 @@ describe('file_write_integrity', () => {
 		})
 	})
 
+	describe('guard fields', () => {
+		const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+		const pngEnd = Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82])
+		const wholePng = Buffer.concat([pngSignature, Buffer.alloc(81_920 - 20, 7), pngEnd])
+		const cutPng = wholePng.subarray(0, 1792)
+
+		function pngUpdateSetup(sizeAfter: number) {
+			const setup = createImportTestApp(filesRoutes, '/api/files')
+			const file = buildFile({ workspaceId, mimeType: 'image/png', sizeBytes: wholePng.byteLength })
+			vi.mocked(setup.storageProvider.get).mockResolvedValue(wholePng)
+			setup.mockResults.selectQueue = [[file], [buildWorkspaceMember({ workspaceId })], [file]]
+			setup.mockResults.updateQueue = [[{ ...file, sizeBytes: sizeAfter }]]
+			return { ...setup, file }
+		}
+
+		it('sets shrink_overridden and integrity_ok false on a cut PNG written with allow_shrink', async () => {
+			const { app, file } = pngUpdateSetup(cutPng.byteLength)
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/files/${file.id}`, {
+					content: cutPng.toString('base64'),
+					encoding: 'base64',
+					allow_shrink: true,
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			expect(integrityCaptures()).toHaveLength(1)
+			expect(lastProps()).toMatchObject({
+				outcome: 'written',
+				integrity_ok: false,
+				shrink_overridden: true,
+			})
+		})
+
+		it('leaves shrink_overridden false and sets integrity_ok true for a whole PNG', async () => {
+			const { app, file } = pngUpdateSetup(wholePng.byteLength)
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/files/${file.id}`, {
+					content: wholePng.toString('base64'),
+					encoding: 'base64',
+					allow_shrink: true,
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			expect(lastProps()).toMatchObject({ integrity_ok: true, shrink_overridden: false })
+		})
+
+		it('sets integrity_ok false on a create of a cut PNG, and null for an unchecked type', async () => {
+			const { app, mockResults } = createImportTestApp(filesRoutes, '/api/files')
+			const cutBody = buildCreateFileBody({
+				name: 'pic.png',
+				mime_type: 'image/png',
+				content: cutPng.toString('base64'),
+				encoding: 'base64',
+			})
+			mockResults.insertQueue = [[buildFile({ workspaceId, mimeType: 'image/png' })], [{ id: 'e' }]]
+			await app.request(jsonRequest('POST', '/api/files', cutBody, authedHeaders()))
+			expect(lastProps()).toMatchObject({ outcome: 'written', integrity_ok: false })
+
+			vi.mocked(capturePosthogEvent).mockClear()
+			mockResults.insertQueue = [[buildFile({ workspaceId })], [{ id: 'e2' }]]
+			await app.request(jsonRequest('POST', '/api/files', buildCreateFileBody(), authedHeaders()))
+			expect(lastProps()).toMatchObject({ outcome: 'written', integrity_ok: null })
+		})
+
+		it('leaves both guard fields at their defaults when the guard rejects the write', async () => {
+			const { app, file } = pngUpdateSetup(cutPng.byteLength)
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/files/${file.id}`, {
+					content: cutPng.toString('base64'),
+					encoding: 'base64',
+				}),
+			)
+
+			expect(res.status).toBe(409)
+			expect(lastProps()).toMatchObject({
+				outcome: 'rejected',
+				error_class: 'shrink_blocked',
+				integrity_ok: null,
+				shrink_overridden: false,
+			})
+		})
+	})
+
 	it('emits nothing for a metadata-only update', async () => {
 		const { app, mockResults } = createImportTestApp(filesRoutes, '/api/files')
 		const file = buildFile({ workspaceId, name: 'old.md' })
