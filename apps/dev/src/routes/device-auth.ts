@@ -1,5 +1,4 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
-import { issueLoginKey } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import { actors, deviceAuthCodes } from '@maskin/db/schema'
 import {
@@ -22,6 +21,7 @@ import { logger } from '../lib/logger'
 import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { actorWithKeySchema, errorSchema } from '../lib/openapi-schemas'
 import { serialize } from '../lib/serialize'
+import { issueSignInKey } from '../lib/sign-in'
 
 // Device sign-in (RFC 8628): a TV with no keyboard shows a short code, a signed-in person approves
 // it at /tv on a phone or laptop, and the TV, polling, is handed the same session
@@ -218,7 +218,7 @@ app.openapi(tokenRoute, async (c) => {
 	} = actor
 	// Keys are stored hashed, so the TV gets a key minted for it. It takes the Apple-device kind so
 	// web logins can never revoke a TV that is signed in.
-	const apiKey = await issueLoginKey(db, actor.id, 'login_ios')
+	const apiKey = await issueSignInKey(db, actor.id, 'login_ios')
 	return c.json(
 		{
 			status: 'approved' as const,

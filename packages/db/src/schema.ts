@@ -40,42 +40,46 @@ import {
 
 // ── Actors ──────────────────────────────────────────────────────────────────
 
-export const actors = pgTable('actors', {
-	id: uuid('id').defaultRandom().primaryKey(),
-	type: text('type').notNull(),
-	name: text('name').notNull(),
-	email: text('email').unique(),
-	// Legacy plaintext column. Nullable and no longer written (migration 0112); keys live
-	// hashed in api_keys. Emptied and dropped by the contract step.
-	apiKey: text('api_key').unique(),
-	passwordHash: text('password_hash'),
-	description: text('description'),
-	systemPrompt: text('system_prompt'),
-	tools: jsonb('tools'),
-	memory: jsonb('memory'),
-	llmProvider: text('llm_provider'),
-	llmConfig: jsonb('llm_config'),
-	isSystem: boolean('is_system').notNull().default(false),
-	agentState: text('agent_state').notNull().default('idle').$type<AgentState>(),
-	agentStateUpdatedAt: timestamp('agent_state_updated_at', { withTimezone: true }),
-	// Per-row marker keys for managed-loop installs. Nullable everywhere;
-	// install-provisioned rows carry { installed_loop_id, source_item_id }
-	// so the T5 version-push cron can find them. See marketplaceLoops comment.
-	metadata: jsonb('metadata'),
-	// The workspace this human prefers to land in. Nullable: NULL means "no
-	// preference". Only ever set for the actor itself, and only to a workspace it
-	// is a member of (enforced in PATCH /api/actors/:id). A stale value (membership
-	// removed later) is harmless: readers match it against the actor's current
-	// memberships. SET NULL when the workspace itself is deleted.
-	// biome-ignore lint/suspicious/noExplicitAny: workspaces is declared below this table
-	defaultWorkspaceId: uuid('default_workspace_id').references((): any => workspaces.id, {
-		onDelete: 'set null',
-	}),
-	// biome-ignore lint/suspicious/noExplicitAny: self-referential FK requires type escape
-	createdBy: uuid('created_by').references((): any => actors.id),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
-	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
-})
+export const actors = pgTable(
+	'actors',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		type: text('type').notNull(),
+		name: text('name').notNull(),
+		email: text('email').unique(),
+		// Legacy plaintext column. Nullable and no longer written (migration 0112); keys live
+		// hashed in api_keys. Emptied and dropped by the contract step.
+		apiKey: text('api_key').unique(),
+		passwordHash: text('password_hash'),
+		description: text('description'),
+		systemPrompt: text('system_prompt'),
+		tools: jsonb('tools'),
+		memory: jsonb('memory'),
+		llmProvider: text('llm_provider'),
+		llmConfig: jsonb('llm_config'),
+		isSystem: boolean('is_system').notNull().default(false),
+		agentState: text('agent_state').notNull().default('idle').$type<AgentState>(),
+		agentStateUpdatedAt: timestamp('agent_state_updated_at', { withTimezone: true }),
+		// Per-row marker keys for managed-loop installs. Nullable everywhere;
+		// install-provisioned rows carry { installed_loop_id, source_item_id }
+		// so the T5 version-push cron can find them. See marketplaceLoops comment.
+		metadata: jsonb('metadata'),
+		// The workspace this human prefers to land in. Nullable: NULL means "no
+		// preference". Only ever set for the actor itself, and only to a workspace it
+		// is a member of (enforced in PATCH /api/actors/:id). A stale value (membership
+		// removed later) is harmless: readers match it against the actor's current
+		// memberships. SET NULL when the workspace itself is deleted.
+		// biome-ignore lint/suspicious/noExplicitAny: workspaces is declared below this table
+		defaultWorkspaceId: uuid('default_workspace_id').references((): any => workspaces.id, {
+			onDelete: 'set null',
+		}),
+		// biome-ignore lint/suspicious/noExplicitAny: self-referential FK requires type escape
+		createdBy: uuid('created_by').references((): any => actors.id),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+	},
+	(t) => [index('actors_email_lower_idx').on(sql`lower(${t.email})`)],
+)
 
 // ── Workspaces ──────────────────────────────────────────────────────────────
 
@@ -1247,6 +1251,34 @@ export const passwordResetTokens = pgTable(
 	(t) => [index('password_reset_tokens_actor_idx').on(t.actorId)],
 )
 export type PasswordResetToken = typeof passwordResetTokens.$inferSelect
+
+/**
+ * One row per way a person signs in to an account: the provider name (google, microsoft, apple,
+ * link, passkey) and the provider's own user id. Sign-in looks an account up here first and joins
+ * by email only when the provider says the email is verified. See migration 0206. Password
+ * accounts have no row. The email is what the provider reported when the row was made, and never
+ * moves or splits an account when it later changes.
+ */
+export const actorIdentities = pgTable(
+	'actor_identities',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		actorId: uuid('actor_id')
+			.references(() => actors.id, { onDelete: 'cascade' })
+			.notNull(),
+		provider: text('provider').notNull(),
+		providerUserId: text('provider_user_id').notNull(),
+		email: text('email'),
+		emailVerified: boolean('email_verified').notNull().default(false),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		unique('actor_identities_provider_user_unique').on(t.provider, t.providerUserId),
+		unique('actor_identities_actor_provider_unique').on(t.actorId, t.provider),
+		index('actor_identities_actor_idx').on(t.actorId),
+	],
+)
+export type ActorIdentity = typeof actorIdentities.$inferSelect
 
 // ── Comment Responder Claims ───────────────────────────────────────────────
 // One responder session per (comment event, actor). The thread-reply spawn and the

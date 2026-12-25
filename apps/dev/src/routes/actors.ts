@@ -48,6 +48,7 @@ import {
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, count, countDistinct, desc, eq, inArray, or, sql } from 'drizzle-orm'
+import { isEmailTaken, normalizeEmail } from '../lib/account-email'
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from '../lib/actor-llm-config-redaction'
 import { toActorWithKeyResponse } from '../lib/actor-response'
 import { redactActorToolsForCaller, restoreMaskedToolValues } from '../lib/actor-tools-redaction'
@@ -85,6 +86,7 @@ import {
 } from '../lib/openapi-schemas'
 import { resolveClientSourceTag } from '../lib/sentry'
 import { serialize, serializeArray } from '../lib/serialize'
+import { trackAuthCompleted } from '../lib/sign-in'
 import {
 	actorsShareWorkspace,
 	assertActorWriterAccess,
@@ -402,6 +404,18 @@ app.openapi(createActorRoute, async (c) => {
 		}
 	}
 
+	// Humans are stored under the trimmed, lower-case email. The unique index is case sensitive, so
+	// an account that predates this rule under a mixed-case spelling is looked up regardless of case.
+	const email = body.type === 'human' && body.email ? normalizeEmail(body.email) : body.email
+	if (body.type === 'human' && email && (await isEmailTaken(db, email))) {
+		return c.json(
+			createApiError('CONFLICT', 'Email already exists', [
+				{ field: 'email', message: 'An account with this email already exists' },
+			]),
+			409,
+		)
+	}
+
 	// Hash password if provided
 	const passwordHash = body.password ? await hashPassword(body.password) : undefined
 
@@ -423,7 +437,7 @@ app.openapi(createActorRoute, async (c) => {
 				...(body.id && { id: body.id }),
 				type: body.type,
 				name: body.name,
-				email: body.email,
+				email,
 				passwordHash,
 				description: body.description,
 				systemPrompt: body.system_prompt,
@@ -600,6 +614,11 @@ app.openapi(createActorRoute, async (c) => {
 
 		if (created) workspaceId = created.id
 		else if (!atOwnershipCap) workspaceProvisioningFailed = true
+	}
+
+	// One server event per successful password sign-up, counted by method. Ids and two words only.
+	if (actor.type === 'human') {
+		trackAuthCompleted(actor.id, { kind: 'signup', method: 'password' })
 	}
 
 	// Baseline for the invite conversion metric: a human who signs up and lands
@@ -1709,7 +1728,7 @@ app.openapi(updateActorRoute, (async (c) => {
 		.update(actors)
 		.set({
 			...(body.name && { name: body.name }),
-			...(body.email && { email: body.email }),
+			...(body.email && { email: normalizeEmail(body.email) }),
 			...(body.description !== undefined && { description: body.description }),
 			...(body.system_prompt !== undefined && { systemPrompt: body.system_prompt }),
 			...(tools !== undefined && { tools }),

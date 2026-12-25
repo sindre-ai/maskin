@@ -1,16 +1,11 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
-import {
-	evictApiKeyHash,
-	hashPassword,
-	issueLoginKey,
-	revokeActorKeys,
-	verifyPassword,
-} from '@maskin/auth'
+import { evictApiKeyHash, hashPassword, revokeActorKeys, verifyPassword } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import { actors } from '@maskin/db/schema'
 import { sendPasswordResetEmail } from '@maskin/email'
 import { forgotPasswordSchema, loginSchema, resetPasswordSchema } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
+import { findActorByEmail, normalizeEmail } from '../lib/account-email'
 import { toActorWithKeyResponse } from '../lib/actor-response'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
@@ -22,6 +17,7 @@ import {
 	createPasswordResetToken,
 	resolvePasswordResetUrl,
 } from '../lib/password-reset'
+import { completeLogin } from '../lib/sign-in'
 import { extractClientIp } from '../lib/trusted-proxy'
 
 type Env = {
@@ -81,7 +77,7 @@ app.openapi(loginRoute, async (c) => {
 	const db = c.get('db')
 	const body = c.req.valid('json')
 
-	const [actor] = await db.select().from(actors).where(eq(actors.email, body.email)).limit(1)
+	const actor = await findActorByEmail(db, body.email)
 
 	if (!actor || !actor.passwordHash) {
 		return c.json(createApiError('UNAUTHORIZED', 'Invalid credentials'), 401)
@@ -96,7 +92,10 @@ app.openapi(loginRoute, async (c) => {
 	// names itself in X-Client-Source and gets its own kind, which keeps web logins from ever
 	// revoking it through the per-kind cap. The header only picks a bucket; it grants nothing.
 	const fromIos = c.req.header(CLIENT_SOURCE_HEADER)?.trim().toLowerCase() === 'ios'
-	const key = await issueLoginKey(db, actor.id, fromIos ? 'login_ios' : 'login')
+	const key = await completeLogin(db, actor.id, {
+		method: 'password',
+		keyKind: fromIos ? 'login_ios' : 'login',
+	})
 
 	return c.json(toActorWithKeyResponse(actor, key), 200)
 })
@@ -133,12 +132,12 @@ app.openapi(forgotPasswordRoute, async (c) => {
 	if (!forgotIpLimiter.hit(ip).allowed) {
 		return c.json(createApiError('RATE_LIMITED', 'Too many requests, try again later'), 429)
 	}
-	const withinEmailLimit = forgotEmailLimiter.hit(body.email.trim().toLowerCase()).allowed
+	const withinEmailLimit = forgotEmailLimiter.hit(normalizeEmail(body.email)).allowed
 
-	const [actor] = await db.select().from(actors).where(eq(actors.email, body.email)).limit(1)
+	const actor = await findActorByEmail(db, body.email)
 
 	if (withinEmailLimit && actor?.passwordHash) {
-		const to = body.email
+		const to = normalizeEmail(body.email)
 		const actorId = actor.id
 		// Not awaited: the token write and the send would make an existing account answer slower
 		// than an unknown one. Failures are logged without the address or the token.
