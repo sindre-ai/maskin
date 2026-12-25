@@ -869,12 +869,11 @@ function ObjectsRoute() {
 	// Done-of-total on bet rows (work-state-roll-up flag). Reads the task and
 	// breaks_into sets loaded above, so it adds no query. Flag off: undefined,
 	// and the rows render as before.
-	const betWorkState = useFeatureFlag('work-state-roll-up')
 	const betProgress = useMemo(() => {
-		if (!betWorkState || !hasVisibleBets || !workspaceTasks || !breaksIntoRels) return undefined
+		if (!betWorkStateFlag || !hasVisibleBets || !workspaceTasks || !breaksIntoRels) return undefined
 		const bets = visibleObjects.filter((o) => o.type === 'bet')
 		return buildBetProgress(bets, workspaceTasks, breaksIntoRels)
-	}, [betWorkState, hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
+	}, [betWorkStateFlag, hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
 
 	// Bet status is rendered beside the title (not as its own column), so
 	// its show/hide toggle lives in the same `columnVisibility` map as the real
