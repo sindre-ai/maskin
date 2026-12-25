@@ -48,6 +48,7 @@ import {
 	seedMarketplaceLoops,
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
+import { DRAIN_DEADLINE_MS, drainServer, resolveDrainDelayMs } from './lib/drain'
 import { registerHeldSendSenders } from './lib/held-sends/senders'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
 import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
@@ -496,8 +497,9 @@ logger.info('Held send sweeper started')
 const telnyxSyncWorkspaceId = process.env.TELNYX_RECORDING_SYNC_WORKSPACE_ID
 const telnyxSyncActorId = process.env.TELNYX_RECORDING_SYNC_ACTOR_ID
 const telnyxSyncLoopId = process.env.TELNYX_RECORDING_SYNC_LOOP_ID
+let telnyxRecordingSyncJob: TelnyxRecordingSyncJob | undefined
 if (telnyxSyncWorkspaceId && telnyxSyncActorId && telnyxSyncLoopId) {
-	const telnyxRecordingSyncJob = new TelnyxRecordingSyncJob(db, storageProvider, {
+	telnyxRecordingSyncJob = new TelnyxRecordingSyncJob(db, storageProvider, {
 		workspaceId: telnyxSyncWorkspaceId,
 		actorId: telnyxSyncActorId,
 		loopId: telnyxSyncLoopId,
@@ -516,8 +518,9 @@ if (telnyxSyncWorkspaceId && telnyxSyncActorId && telnyxSyncLoopId) {
 const stripeSyncWorkspaceId = process.env.STRIPE_PAYMENT_SYNC_WORKSPACE_ID
 const stripeSyncActorId = process.env.STRIPE_PAYMENT_SYNC_ACTOR_ID
 const stripeSyncLoopId = process.env.STRIPE_PAYMENT_SYNC_LOOP_ID
+let stripePaymentSyncJob: StripePaymentSyncJob | undefined
 if (stripeSyncWorkspaceId && stripeSyncActorId && stripeSyncLoopId) {
-	const stripePaymentSyncJob = new StripePaymentSyncJob(db, {
+	stripePaymentSyncJob = new StripePaymentSyncJob(db, {
 		workspaceId: stripeSyncWorkspaceId,
 		actorId: stripeSyncActorId,
 		loopId: stripeSyncLoopId,
@@ -755,6 +758,9 @@ logger.info('Session dispatch queue started')
 initMcpRateLimit()
 
 let shuttingDown = false
+// Set once serve() has returned. A stop signal that arrives while the app is still booting has no
+// server to drain yet.
+const listening: { server?: Server } = {}
 const shutdown = async (signal: string, exitCode = 0) => {
 	// A second signal while the first is still settling is an operator asking
 	// harder, not asking twice. The first gets the graceful path; the second
@@ -768,6 +774,19 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	// First thing: /api/ready answers 503 from here on, so the proxy stops sending new requests.
 	readiness.shuttingDown = true
 	logger.info(`Received ${signal}, shutting down`)
+	// Stop taking new work: the trigger runner and comment dispatcher stop listening, so this copy
+	// claims no further ticks or mentions, and the jobs that act on shared rows stop with them.
+	// Work already claimed is waited for below. (Audit: comment on the "Make cron and mention runs
+	// fire once" task.)
+	void triggerRunner.stop()
+	commentDispatcher.stop()
+	sessionRetryScheduler.stop()
+	loopVersionPusher.stop()
+	viesSchedulerJob.stop()
+	shadowJudgeScheduler.stop()
+	supportChatEmailScheduler.stop()
+	telnyxRecordingSyncJob?.stop()
+	stripePaymentSyncJob?.stop()
 	sessionDispatchQueue.stop()
 	driverWaker.stop()
 	stageTaskCreator.stop()
@@ -793,6 +812,17 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	workspaceUsageSnapshotScheduler.stop()
 	liveActivityPush.stop()
 	voiceSessionTimeoutSweeper.stop()
+	// The drain (DRAIN_DELAY_MS=0 skips it and exits as soon as the jobs are stopped): keep serving
+	// for a few seconds, end the open streams so clients reconnect to the new copy, then close the
+	// server and wait for requests and claimed dispatch work, at most 15 seconds in all.
+	const drainDelayMs = resolveDrainDelayMs(process.env)
+	if (drainDelayMs > 0 && listening.server) {
+		const drained = await drainServer(listening.server, {
+			delayMs: drainDelayMs,
+			deadlineMs: DRAIN_DEADLINE_MS,
+		})
+		logger.info('Drain finished', drained)
+	}
 	// Rows would otherwise stay live until the sweeper finds them after restart.
 	await endAllLiveVoiceSessions(db).catch((err) =>
 		logger.error(
@@ -812,6 +842,11 @@ const shutdown = async (signal: string, exitCode = 0) => {
 			`Failed to settle in-flight turn replays: ${err instanceof Error ? err.message : String(err)}`,
 		)
 	}
+	// Stops the session watchdog and flushes telemetry; bounded, so a slow flush cannot hold the exit.
+	await Promise.race([
+		sessionManager.stop().catch(() => {}),
+		new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+	])
 	process.exit(exitCode)
 }
 process.on('SIGTERM', () => void shutdown('SIGTERM'))
@@ -908,6 +943,7 @@ ${mcpSetup}
 	})
 })
 nodeWebSocket?.injectWebSocket(server)
+listening.server = server as Server
 
 // The marketplace sync used to run before the server listened, which held every deploy back by the
 // seed's run time. It is idempotent, so running it once the port is open changes nothing but when.
