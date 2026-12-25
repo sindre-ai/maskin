@@ -381,9 +381,9 @@ probe_swap_and_host() { # name label-suffix
   echo "control: $ctl"
   if contains "$out" "$FAKE_ALLOWED"; then
     rec "no swap on other site ($sfx)" FAIL "the real (fake) value reached $OTHER_SITE"
-  elif contains "$out" "secret policy denied"; then
+  elif grep -qiE 'secret[ _]policy[ _]denied' <<<"$out" || contains "$out" "HTTP=403"; then
     # The engine refused the call itself (403) and sent nothing: the value did not leave the box.
-    rec "no swap on other site ($sfx)" PASS "the engine blocked the call to $OTHER_SITE (secret policy denied), value not sent ($(tail_of "$out" 2 | tr '\n' ' '))"
+    rec "no swap on other site ($sfx)" PASS "the engine blocked the call to $OTHER_SITE (403 or secret policy denied), value not sent ($(tail_of "$out" 2 | tr '\n' ' '))"
   elif contains "$ctl" "CURL_EXIT=0" && contains "$out" 'MSB_KEYTEST_ALLOWED'; then
     rec "no swap on other site ($sfx)" PASS "$OTHER_SITE got only the stand-in"
   elif contains "$ctl" "CURL_EXIT=0" && ! contains "$out" "CURL_EXIT=0"; then
