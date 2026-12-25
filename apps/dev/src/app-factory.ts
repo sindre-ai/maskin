@@ -45,6 +45,8 @@ import agentSkillAttachmentsRoutes from './routes/agent-skill-attachments'
 import agentSkillsRoutes from './routes/agent-skills'
 import apiKeysRoutes from './routes/api-keys'
 import authRoutes from './routes/auth'
+import authGoogleRoutes from './routes/auth-google'
+import authSocialRoutes from './routes/auth-social'
 import billingRoutes from './routes/billing'
 import briefingRoutes from './routes/briefing'
 import claudeOauthRoutes from './routes/claude-oauth'
@@ -469,6 +471,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	//   - /api/health, /api/openapi.json: public discovery endpoints
 	//   - POST /api/actors: signup bootstrap, mints the first API key
 	//   - POST /api/auth/login: pre-auth credential exchange
+	//   - /api/auth/google/* and /api/auth/social/*: Continue with Google, signed out by nature (see
+	//     the exemption below for what each route trusts)
 	//   - POST /api/auth/forgot-password and /reset-password: signed out by nature. Both are rate
 	//     limited per IP inside the handler; the emailed one-time token is the credential.
 	//   - GET /api/auth/methods and POST /api/auth/link/request and /link/verify: the emailed sign-in
@@ -513,6 +517,20 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		// Link preview pictures load through <img> too. Picture bytes only, addressed by a random token (routes/link-preview-images.ts).
 		if (method === 'GET' && /^\/api\/link-previews\/[0-9a-f-]{36}$/i.test(path)) return next()
 		if (path === '/api/auth/login' && method === 'POST') return next()
+		// Continue with Google: signed out by nature. The config route is public. Start and callback
+		// are browser navigations (no API key); the one-time state and PKCE verifier sealed in a
+		// cookie bound to the browser are the credential. The sign-in cookie is read and spent by the
+		// pending and complete routes (routes/auth-google.ts, routes/auth-social.ts).
+		if (
+			(method === 'GET' &&
+				(path === '/api/auth/google/config' ||
+					path === '/api/auth/google/start' ||
+					path === '/api/auth/google/callback' ||
+					path === '/api/auth/social/pending')) ||
+			(method === 'POST' && path === '/api/auth/social/complete')
+		) {
+			return next()
+		}
 		if (
 			method === 'POST' &&
 			(path === '/api/auth/forgot-password' || path === '/api/auth/reset-password')
@@ -653,6 +671,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/actors', actorsRoutes)
 	app.route('/api/actors', actorCheckerRoleRoutes)
 	app.route('/api/auth', authRoutes)
+	app.route('/api/auth', authGoogleRoutes)
+	app.route('/api/auth', authSocialRoutes)
 	app.route('/api/device-auth', deviceAuthRoutes)
 	app.route('/api/account', accountRoutes)
 	app.route('/api/account/api-keys', apiKeysRoutes)

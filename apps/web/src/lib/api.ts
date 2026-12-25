@@ -693,6 +693,18 @@ export const api = {
 				method: 'POST',
 				body: data,
 			}),
+		// Continue with Google. The sign-in cookie is HttpOnly and host-only, so these calls go to the
+		// page's own host (credentials), like the OAuth connect call.
+		googleConfig: () =>
+			request<{ enabled: boolean }>('/auth/google/config', { credentials: 'same-origin' }),
+		socialPending: () =>
+			request<SocialPending>('/auth/social/pending', { credentials: 'same-origin' }),
+		socialComplete: (data: SocialCompleteInput) =>
+			request<ActorWithKey>('/auth/social/complete', {
+				method: 'POST',
+				body: data,
+				credentials: 'same-origin',
+			}),
 	},
 
 	// Signing a keyboard-less device (Apple TV) in: the person types the code the TV shows. These
@@ -2838,6 +2850,22 @@ export interface ActorWithKey extends ActorResponse {
 export interface LoginInput {
 	email: string
 	password: string
+}
+
+/** What a provider sign-in that just came back needs next. */
+export interface SocialPending {
+	kind: 'login' | 'signup'
+	provider: string
+	/** The name the provider gave, for a first-time person. */
+	name?: string
+	/** A path inside the app to land on after sign-in. */
+	redirect?: string
+}
+
+export interface SocialCompleteInput {
+	organization?: string
+	role?: string
+	card_step?: boolean
 }
 
 export interface CreateActorInput {

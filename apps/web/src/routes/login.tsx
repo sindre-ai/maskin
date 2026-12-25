@@ -1,4 +1,5 @@
 import { EmailLinkSignIn } from '@/components/auth/email-link-sign-in'
+import { GoogleSignInButton } from '@/components/auth/google-sign-in-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -6,14 +7,22 @@ import { useAuth } from '@/hooks/use-auth'
 import { cn } from '@/lib/cn'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { safeInternalPath } from '@/lib/safe-redirect'
+import { SOCIAL_ERROR_MESSAGES, socialErrorMessage } from '@/lib/social-errors'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 
 export const Route = createFileRoute('/login')({
 	// Where to go after logging in, when a page sent the person here (the Skjald connect page).
-	validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+	validateSearch: (
+		search: Record<string, unknown>,
+	): { redirect?: string; social_error?: string } => {
 		const redirect = safeInternalPath(search.redirect)
-		return redirect ? { redirect } : {}
+		// Why a provider sign-in came back here. Only the reasons we send are kept.
+		const social_error =
+			typeof search.social_error === 'string' && search.social_error in SOCIAL_ERROR_MESSAGES
+				? search.social_error
+				: undefined
+		return { ...(redirect && { redirect }), ...(social_error && { social_error }) }
 	},
 	head: () => ({
 		meta: [
@@ -30,10 +39,10 @@ export const Route = createFileRoute('/login')({
 
 function LoginPage() {
 	const { login } = useAuth()
-	const { redirect } = Route.useSearch()
+	const { redirect, social_error } = Route.useSearch()
 	const [email, setEmail] = useState('')
 	const [password, setPassword] = useState('')
-	const [error, setError] = useState('')
+	const [error, setError] = useState(socialErrorMessage(social_error) ?? '')
 	const [loading, setLoading] = useState(false)
 
 	const handleSubmit = async (e: React.FormEvent) => {
@@ -67,6 +76,8 @@ function LoginPage() {
 							: 'Sign in with your email and password'}
 					</p>
 				</div>
+
+				<GoogleSignInButton redirect={redirect} className={PILL_BUTTON} />
 
 				<form onSubmit={handleSubmit} className="space-y-4">
 					<div>

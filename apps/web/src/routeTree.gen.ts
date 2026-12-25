@@ -23,6 +23,7 @@ import { Route as PrototypesAboveTitleHeaderRouteImport } from './routes/prototy
 import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 import { Route as InstallSlugRouteImport } from './routes/install.$slug'
 import { Route as ConnectSkjaldRouteImport } from './routes/connect.skjald'
+import { Route as AuthCompleteRouteImport } from './routes/auth.complete'
 import { Route as AuthedWorkspacesRouteImport } from './routes/_authed/workspaces'
 import { Route as AuthedWorkspaceIdRouteImport } from './routes/_authed/$workspaceId'
 import { Route as AuthedWorkspaceIdIndexRouteImport } from './routes/_authed/$workspaceId/index'
@@ -138,6 +139,11 @@ const InstallSlugRoute = InstallSlugRouteImport.update({
 const ConnectSkjaldRoute = ConnectSkjaldRouteImport.update({
   id: '/connect/skjald',
   path: '/connect/skjald',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthCompleteRoute = AuthCompleteRouteImport.update({
+  id: '/auth/complete',
+  path: '/auth/complete',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthedWorkspacesRoute = AuthedWorkspacesRouteImport.update({
@@ -423,6 +429,7 @@ export interface FileRoutesByFullPath {
   '/tv': typeof TvRoute
   '/$workspaceId': typeof AuthedWorkspaceIdRouteWithChildren
   '/workspaces': typeof AuthedWorkspacesRoute
+  '/auth/complete': typeof AuthCompleteRoute
   '/connect/skjald': typeof ConnectSkjaldRoute
   '/install/$slug': typeof InstallSlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -482,6 +489,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/tv': typeof TvRoute
   '/workspaces': typeof AuthedWorkspacesRoute
+  '/auth/complete': typeof AuthCompleteRoute
   '/connect/skjald': typeof ConnectSkjaldRoute
   '/install/$slug': typeof InstallSlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -542,6 +550,7 @@ export interface FileRoutesById {
   '/tv': typeof TvRoute
   '/_authed/$workspaceId': typeof AuthedWorkspaceIdRouteWithChildren
   '/_authed/workspaces': typeof AuthedWorkspacesRoute
+  '/auth/complete': typeof AuthCompleteRoute
   '/connect/skjald': typeof ConnectSkjaldRoute
   '/install/$slug': typeof InstallSlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -606,6 +615,7 @@ export interface FileRouteTypes {
     | '/tv'
     | '/$workspaceId'
     | '/workspaces'
+    | '/auth/complete'
     | '/connect/skjald'
     | '/install/$slug'
     | '/oauth/authorize'
@@ -665,6 +675,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/tv'
     | '/workspaces'
+    | '/auth/complete'
     | '/connect/skjald'
     | '/install/$slug'
     | '/oauth/authorize'
@@ -724,6 +735,7 @@ export interface FileRouteTypes {
     | '/tv'
     | '/_authed/$workspaceId'
     | '/_authed/workspaces'
+    | '/auth/complete'
     | '/connect/skjald'
     | '/install/$slug'
     | '/oauth/authorize'
@@ -785,6 +797,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   TvRoute: typeof TvRoute
+  AuthCompleteRoute: typeof AuthCompleteRoute
   ConnectSkjaldRoute: typeof ConnectSkjaldRoute
   InstallSlugRoute: typeof InstallSlugRoute
   OauthAuthorizeRoute: typeof OauthAuthorizeRoute
@@ -890,6 +903,13 @@ declare module '@tanstack/react-router' {
       path: '/connect/skjald'
       fullPath: '/connect/skjald'
       preLoaderRoute: typeof ConnectSkjaldRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/complete': {
+      id: '/auth/complete'
+      path: '/auth/complete'
+      fullPath: '/auth/complete'
+      preLoaderRoute: typeof AuthCompleteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authed/workspaces': {
@@ -1393,6 +1413,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   TvRoute: TvRoute,
+  AuthCompleteRoute: AuthCompleteRoute,
   ConnectSkjaldRoute: ConnectSkjaldRoute,
   InstallSlugRoute: InstallSlugRoute,
   OauthAuthorizeRoute: OauthAuthorizeRoute,

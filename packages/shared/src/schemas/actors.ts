@@ -77,6 +77,15 @@ export const loginSchema = z.object({
 	password: z.string().min(1),
 })
 
+// Finishing a social sign-in (Google today; Microsoft and Apple reuse it). A person who already has
+// an account sends nothing. A first-time person answers the one short step the sign-up form asks.
+export const socialCompleteSchema = z.object({
+	organization: z.string().trim().min(1).max(200).optional(),
+	role: z.string().trim().min(1).max(200).optional(),
+	// The client shows the card step after sign-up (same meaning as createActorSchema.card_step).
+	card_step: z.boolean().optional(),
+})
+
 export const forgotPasswordSchema = z.object({
 	email: z.string().trim().email(),
 })
