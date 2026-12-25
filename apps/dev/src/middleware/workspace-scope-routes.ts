@@ -182,9 +182,11 @@ export function matchResourceRoute(
 		let id: string | null = null
 		let ok = true
 		for (let i = 0; i < pattern.length; i++) {
-			if (pattern[i].startsWith(':')) {
-				if (pattern[i].slice(1) === rule.param) id = segments[i]
-			} else if (pattern[i] !== segments[i]) {
+			const want = pattern[i] ?? ''
+			const got = segments[i] ?? ''
+			if (want.startsWith(':')) {
+				if (want.slice(1) === rule.param) id = got
+			} else if (want !== got) {
 				ok = false
 				break
 			}
