@@ -631,27 +631,34 @@ function ObjectsRoute() {
 	const listLoading = grouped ? facetsQuery.isLoading : infiniteQuery.isLoading
 
 	// The arrival event waits for the list to show its first rows (or its empty
-	// state) so it can carry how long that took. A hard load counts from the
-	// browser's navigation start (performance.now() is 0 there); an in-app
-	// landing has no navigation start, so it counts from the first render.
+	// state) so it can carry how long that took. One rule for every landing
+	// (direct, link, back): count from the list's first render. "direct" only
+	// means the first list mount of the app session, not a page load, so the
+	// browser's navigation start would turn minutes of other work into a
+	// "load". The tab at that first render is kept too, so a tab click while
+	// loading does not relabel the event.
 	const [arrivalStartMs] = useState(() =>
-		arrivalNavType === 'direct' || typeof performance === 'undefined' ? 0 : performance.now(),
+		typeof performance === 'undefined' ? 0 : performance.now(),
 	)
+	const [arrivalObjectType] = useState(() => typeFilter ?? null)
 	const arrivalTrackedRef = useRef(false)
 	const listSettled = grouped
 		? !facetsQuery.isLoading && !groupedQuery.isLoading
 		: !infiniteQuery.isLoading
 	const listFailed = grouped ? !!groupedQuery.error || facetsQuery.isError : infiniteQuery.isError
-	// biome-ignore lint/correctness/useExhaustiveDependencies: fires once, when the list first settles; typeFilter is read at that moment
+	// biome-ignore lint/correctness/useExhaustiveDependencies: fires once, when the list first settles; the rest is read at that moment
 	useEffect(() => {
 		if (arrivalTrackedRef.current || !listSettled) return
 		arrivalTrackedRef.current = true
+		// No duration when the load failed, or when a Files tab is open: its
+		// object queries stand down, so "settled" there would be a fake instant load.
+		const measurable = !listFailed && !filesTab && arrivalObjectType !== FILES_TAB_VALUE
 		trackObjectsListArrived({
 			nav_type: arrivalNavType,
-			objectType: typeFilter ?? null,
-			...(listFailed
-				? {}
-				: { duration_ms: Math.max(1, Math.round(performance.now() - arrivalStartMs)) }),
+			objectType: arrivalObjectType,
+			...(measurable
+				? { duration_ms: Math.max(1, Math.round(performance.now() - arrivalStartMs)) }
+				: {}),
 		})
 	}, [listSettled])
 
