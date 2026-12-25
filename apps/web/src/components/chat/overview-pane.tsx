@@ -9,6 +9,7 @@ import type { LinkedItem } from '@/hooks/use-conversation-linked'
 import type { ProducedFileItem, ProducedObjectItem } from '@/hooks/use-conversation-produced'
 import { cn } from '@/lib/cn'
 import { MessageSquare, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 /** 'replies' is the reply threads of this chat (the reply threads of this chat); 'threads' is background sessions. */
 export type OverviewTab = 'replies' | 'threads' | 'produced' | 'computers'
@@ -77,6 +78,7 @@ export function OverviewPane({
 	onClose,
 	className,
 }: OverviewPaneProps) {
+	const { t } = useTranslation('chats')
 	// A produced item that a message also links to is one item, not two.
 	const linkedKeys = new Set(linkedItems.map((i) => `${i.kind}:${i.id}`))
 	const itemsCount =
@@ -86,7 +88,7 @@ export function OverviewPane({
 
 	const itemsTab = (
 		<TabsTrigger value="produced" className={TAB_CLASS}>
-			Items
+			{t('overviewPane.items')}
 			<CountPill n={itemsCount} />
 		</TabsTrigger>
 	)
@@ -94,7 +96,7 @@ export function OverviewPane({
 	return (
 		<div
 			className={cn('flex h-full min-h-0 w-full flex-col bg-surface-sunken', className)}
-			aria-label="Overview"
+			aria-label={t('overviewPane.overview')}
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
 				<Tabs
@@ -105,16 +107,16 @@ export function OverviewPane({
 					<TabsList className="w-max">
 						<TabsTrigger value="replies" className={TAB_CLASS}>
 							<MessageSquare size={13} aria-hidden />
-							Threads
+							{t('overviewPane.threads')}
 							{unreadReplyThreads > 0 ? <CountPill n={unreadReplyThreads} /> : null}
 						</TabsTrigger>
 						{itemsTab}
 						<TabsTrigger value="threads" className={TAB_CLASS}>
-							Background
+							{t('overviewPane.background')}
 							<CountPill n={threadsCount} />
 						</TabsTrigger>
 						<TabsTrigger value="computers" className={TAB_CLASS}>
-							Computers
+							{t('overviewPane.computers')}
 							<CountPill n={computersCount} />
 						</TabsTrigger>
 					</TabsList>
@@ -127,12 +129,12 @@ export function OverviewPane({
 							size="icon"
 							className="size-8 shrink-0 rounded-full pointer-coarse:size-11"
 							onClick={onClose}
-							aria-label="Close Overview"
+							aria-label={t('overviewPane.closeOverview')}
 						>
 							<X size={14} />
 						</Button>
 					</TooltipTrigger>
-					<TooltipContent>Close · P</TooltipContent>
+					<TooltipContent>{t('overviewPane.closeP')}</TooltipContent>
 				</Tooltip>
 			</div>
 			{tab === 'replies' ? (

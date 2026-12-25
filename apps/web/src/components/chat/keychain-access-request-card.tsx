@@ -25,6 +25,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Lock } from 'lucide-react'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 interface KeychainAccessRequestCardProps {
 	workspaceId: string
@@ -54,6 +55,7 @@ export function KeychainAccessRequestCard({
 	askingAgentId,
 	request,
 }: KeychainAccessRequestCardProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	const { workspace } = useWorkspace()
 	const { data: integrations } = useIntegrations(workspaceId)
@@ -128,7 +130,9 @@ export function KeychainAccessRequestCard({
 			})
 		} catch (err) {
 			setError(
-				err instanceof ApiError ? `Couldn't allow: ${err.message}` : "Couldn't allow. Try again.",
+				err instanceof ApiError
+					? t('keychainAccessRequestCard.couldntAllowWithReason', { message: err.message })
+					: t('keychainAccessRequestCard.couldntAllow'),
 			)
 		} finally {
 			setBusy(false)
@@ -170,11 +174,7 @@ export function KeychainAccessRequestCard({
 		return (
 			<RequestCardSummary
 				icon={Lock}
-				note={
-					agentStillRunning
-						? 'The agent is still running without it. Stop it from the chat, then send a message to start it again with the credential.'
-						: null
-				}
+				note={agentStillRunning ? t('keychainAccessRequestCard.agentStillRunning') : null}
 				actions={
 					allowed ? (
 						<Link
@@ -182,30 +182,40 @@ export function KeychainAccessRequestCard({
 							params={{ workspaceId }}
 							className={REQUEST_CARD_LINK}
 						>
-							Manage
+							{t('keychainAccessRequestCard.manage')}
 						</Link>
 					) : declined && canWrite ? (
 						<button type="button" className={REQUEST_CARD_LINK} onClick={askAgain}>
-							Ask again
+							{t('keychainAccessRequestCard.askAgain')}
 						</button>
 					) : null
 				}
 			>
 				{allowed ? (
-					<>
-						Allowed <strong>{request.credential_name}</strong>{' '}
-						{allowedScope === 'chat'
-							? 'for this agent in this chat only.'
-							: 'for this agent. It stays until you remove it.'}
-					</>
+					<Trans
+						i18nKey={
+							allowedScope === 'chat'
+								? 'keychainAccessRequestCard.allowedInChat'
+								: 'keychainAccessRequestCard.allowedAlways'
+						}
+						ns="chats"
+						values={{ name: request.credential_name }}
+						components={{ b: <strong /> }}
+					/>
 				) : declined ? (
-					<>
-						Declined <strong>{request.credential_name}</strong>.
-					</>
+					<Trans
+						i18nKey="keychainAccessRequestCard.declinedCredential"
+						ns="chats"
+						values={{ name: request.credential_name }}
+						components={{ b: <strong /> }}
+					/>
 				) : (
-					<>
-						<strong>{request.credential_name}</strong> is no longer in the Keychain.
-					</>
+					<Trans
+						i18nKey="keychainAccessRequestCard.noLongerInKeychain"
+						ns="chats"
+						values={{ name: request.credential_name }}
+						components={{ b: <strong /> }}
+					/>
 				)}
 			</RequestCardSummary>
 		)
@@ -213,19 +223,28 @@ export function KeychainAccessRequestCard({
 
 	if (!canWrite || !canAllow) {
 		return (
-			<RequestCardReadOnly icon={Lock} title={`Use ${request.credential_name}`}>
+			<RequestCardReadOnly
+				icon={Lock}
+				title={t('keychainAccessRequestCard.useName', { name: request.credential_name })}
+			>
 				{canWrite
-					? 'Only the person who saved this or a workspace admin can allow it.'
-					: 'Only a person with edit access can allow it.'}
+					? t('keychainAccessRequestCard.onlySaverOrAdmin')
+					: t('keychainAccessRequestCard.onlyEditors')}
 			</RequestCardReadOnly>
 		)
 	}
 
 	return (
-		<fieldset aria-label={`Allow ${request.credential_name}`} className={REQUEST_CARD}>
-			<RequestCardHeader icon={Lock} title={`Let this agent use ${request.credential_name}?`}>
+		<fieldset
+			aria-label={t('keychainAccessRequestCard.allowName', { name: request.credential_name })}
+			className={REQUEST_CARD}
+		>
+			<RequestCardHeader
+				icon={Lock}
+				title={t('keychainAccessRequestCard.letAgentUse', { name: request.credential_name })}
+			>
 				{request.hint ? `${request.hint} ` : ''}
-				Stays in your vault. The agent never sees the value.
+				{t('keychainAccessRequestCard.staysInVault')}
 			</RequestCardHeader>
 			<FormError error={error ?? undefined} />
 			<RequestCardActions>
@@ -236,7 +255,7 @@ export function KeychainAccessRequestCard({
 						disabled={busy}
 						onClick={() => void allow('chat')}
 					>
-						Allow in this chat
+						{t('keychainAccessRequestCard.allowInThisChat')}
 					</Button>
 				)}
 				<Button
@@ -246,7 +265,7 @@ export function KeychainAccessRequestCard({
 					disabled={busy}
 					onClick={() => void allow('always')}
 				>
-					Always allow
+					{t('keychainAccessRequestCard.alwaysAllow')}
 				</Button>
 				<Button
 					type="button"
@@ -255,7 +274,7 @@ export function KeychainAccessRequestCard({
 					disabled={busy}
 					onClick={decline}
 				>
-					Not now
+					{t('keychainAccessRequestCard.notNow')}
 				</Button>
 			</RequestCardActions>
 		</fieldset>

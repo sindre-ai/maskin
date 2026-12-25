@@ -36,6 +36,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Lock } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 interface KeychainRequestCardProps {
 	workspaceId: string
@@ -84,6 +85,7 @@ export function KeychainRequestCard({
 	askingAgentId,
 	request,
 }: KeychainRequestCardProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	const isLogin = request.kind === 'login'
 	const { data: conversation } = useConversation(conversationId, workspaceId)
@@ -110,8 +112,8 @@ export function KeychainRequestCard({
 		const withTargets = sortByName([...inChat, ...named])
 		return withTargets.some((a) => a.id === askingAgentId)
 			? withTargets
-			: [{ id: askingAgentId, name: 'The agent that asked' }, ...withTargets]
-	}, [conversation?.participants, askingAgentId, request.target_agents])
+			: [{ id: askingAgentId, name: t('keychainRequestCard.theAgentThatAsked') }, ...withTargets]
+	}, [conversation?.participants, askingAgentId, request.target_agents, t])
 
 	const [name, setName] = useState(request.suggested_name ?? '')
 	const [secret, setSecret] = useState('')
@@ -204,8 +206,8 @@ export function KeychainRequestCard({
 		} catch (err) {
 			setError(
 				err instanceof ApiError
-					? `Couldn't save: ${err.message}`
-					: "Couldn't save. Check the name and the value, then try again.",
+					? t('keychainRequestCard.couldntSaveReason', { message: err.message })
+					: t('keychainRequestCard.couldntSaveCheckTheNameAnd'),
 			)
 		} finally {
 			setBusy(false)
@@ -238,7 +240,9 @@ export function KeychainRequestCard({
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		} catch (err) {
 			setError(
-				err instanceof ApiError ? `Couldn't undo: ${err.message}` : "Couldn't undo. Try again.",
+				err instanceof ApiError
+					? t('keychainRequestCard.couldntUndoReason', { message: err.message })
+					: t('keychainRequestCard.couldntUndoTryAgain'),
 			)
 		} finally {
 			setBusy(false)
@@ -269,7 +273,9 @@ export function KeychainRequestCard({
 	// Asking again is a plain message the agent answers with a new card.
 	const askAgain = () => {
 		setDeclinedNow(false)
-		const content = `Please ask me for ${name.trim() || 'the key'} again.`
+		const content = t('keychainRequestCard.pleaseAskMeForAgain', {
+			name: name.trim() || t('keychainRequestCard.theKey'),
+		})
 		if (request.reply_to_session) {
 			sendInput.mutate({ id: request.session_id, content, conversationId })
 			return
@@ -287,11 +293,16 @@ export function KeychainRequestCard({
 						params={{ workspaceId }}
 						className={REQUEST_CARD_LINK}
 					>
-						Manage
+						{t('keychainRequestCard.manage')}
 					</Link>
 				}
 			>
-				Removed <strong>{removedName}</strong> from the Keychain.
+				<Trans
+					i18nKey="keychainRequestCard.removedFromTheKeychain"
+					ns="chats"
+					values={{ name: removedName }}
+					components={{ b: <strong /> }}
+				/>
 			</RequestCardSummary>
 		)
 	}
@@ -303,12 +314,7 @@ export function KeychainRequestCard({
 		return (
 			<RequestCardSummary
 				icon={Lock}
-				note={
-					error ??
-					(agentStillRunning
-						? 'The agent is still running without it. Stop it from the chat, then send a message to start it again with the credential.'
-						: null)
-				}
+				note={error ?? (agentStillRunning ? t('keychainRequestCard.theAgentIsStillRunning') : null)}
 				actions={
 					<>
 						{keyId && canUndo ? (
@@ -318,7 +324,7 @@ export function KeychainRequestCard({
 								disabled={busy}
 								onClick={() => void undo()}
 							>
-								Undo
+								{t('keychainRequestCard.undo')}
 							</button>
 						) : null}
 						<Link
@@ -326,14 +332,19 @@ export function KeychainRequestCard({
 							params={{ workspaceId }}
 							className={REQUEST_CARD_LINK}
 						>
-							Manage
+							{t('keychainRequestCard.manage')}
 						</Link>
 					</>
 				}
 			>
-				Saved <strong>{doneName}</strong> to the Keychain.
+				<Trans
+					i18nKey="keychainRequestCard.savedToTheKeychain"
+					ns="chats"
+					values={{ name: doneName }}
+					components={{ b: <strong /> }}
+				/>
 				{sharedWith > 0
-					? ` Shared with ${sharedWith} ${sharedWith === 1 ? 'agent' : 'agents'}.`
+					? ` ${t('keychainRequestCard.sharedWithAgents', { count: sharedWith })}`
 					: ''}
 			</RequestCardSummary>
 		)
@@ -346,20 +357,25 @@ export function KeychainRequestCard({
 				actions={
 					canWrite ? (
 						<button type="button" className={REQUEST_CARD_LINK} onClick={askAgain}>
-							Ask again
+							{t('keychainRequestCard.askAgain')}
 						</button>
 					) : null
 				}
 			>
-				Declined <strong>{name.trim() || 'the key'}</strong>.
+				<Trans
+					i18nKey="keychainRequestCard.declined"
+					ns="chats"
+					values={{ name: name.trim() || t('keychainRequestCard.theKey') }}
+					components={{ b: <strong /> }}
+				/>
 			</RequestCardSummary>
 		)
 	}
 
 	if (!canWrite) {
 		return (
-			<RequestCardReadOnly icon={Lock} title="Viewer role">
-				Only a person with edit access can save a key.
+			<RequestCardReadOnly icon={Lock} title={t('keychainRequestCard.viewerRole')}>
+				{t('keychainRequestCard.onlyAPersonWithEdit')}
 			</RequestCardReadOnly>
 		)
 	}
@@ -368,12 +384,19 @@ export function KeychainRequestCard({
 	const sharedSummary =
 		sharedNames.length <= 2
 			? sharedNames.join(', ')
-			: `${sharedNames.slice(0, 2).join(', ')}, ${sharedNames.length - 2} more`
+			: t('keychainRequestCard.namesAndMore', {
+					names: sharedNames.slice(0, 2).join(', '),
+					more: sharedNames.length - 2,
+				})
 
 	return (
 		<form
 			className={REQUEST_CARD}
-			aria-label={isLogin ? 'Add a login to the Keychain' : 'Add an API key to the Keychain'}
+			aria-label={
+				isLogin
+					? t('keychainRequestCard.addALoginToTheKeychain')
+					: t('keychainRequestCard.addAnApiKeyToTheKeychain')
+			}
 			onSubmit={(e) => {
 				e.preventDefault()
 				void save()
@@ -381,19 +404,24 @@ export function KeychainRequestCard({
 		>
 			<RequestCardHeader
 				icon={Lock}
-				title={isLogin ? 'Add a login to your Keychain' : 'Add an API key to your Keychain'}
+				title={
+					isLogin
+						? t('keychainRequestCard.addALoginToYourKeychain')
+						: t('keychainRequestCard.addAnApiKeyToYourKeychain')
+				}
 			>
-				{request.hint ? `${request.hint} ` : ''}Goes straight to your encrypted vault.
-				{isLogin ? ' The agent never sees it.' : ''}
+				{request.hint ? `${request.hint} ` : ''}
+				{t('keychainRequestCard.goesStraightToYourEncryptedVault')}
+				{isLogin ? ` ${t('keychainRequestCard.theAgentNeverSeesIt')}` : ''}
 			</RequestCardHeader>
 			{isLogin ? null : (
 				<p className="text-[12.5px] text-muted-foreground">
-					Once saved, the agent can read this key. If it ever leaks, replace the key.
+					{t('keychainRequestCard.onceSavedTheAgentCan')}
 				</p>
 			)}
 
 			<div className="space-y-1.5">
-				<Label htmlFor={`kr-name-${request.session_id}`}>Name</Label>
+				<Label htmlFor={`kr-name-${request.session_id}`}>{t('keychainRequestCard.name')}</Label>
 				<Input
 					id={`kr-name-${request.session_id}`}
 					value={name}
@@ -401,7 +429,9 @@ export function KeychainRequestCard({
 					maxLength={CREDENTIAL_NAME_MAX_LENGTH}
 					autoComplete="off"
 					aria-invalid={nameProblem ? true : undefined}
-					placeholder={isLogin ? 'e.g. e-conomic' : 'e.g. Stripe'}
+					placeholder={
+						isLogin ? t('keychainRequestCard.egEConomic') : t('keychainRequestCard.egStripe')
+					}
 					required
 				/>
 				{nameProblem ? (
@@ -412,7 +442,9 @@ export function KeychainRequestCard({
 			{isLogin ? (
 				<>
 					<div className="space-y-1.5">
-						<Label htmlFor={`kr-user-${request.session_id}`}>Username or email</Label>
+						<Label htmlFor={`kr-user-${request.session_id}`}>
+							{t('keychainRequestCard.usernameOrEmail')}
+						</Label>
 						<Input
 							id={`kr-user-${request.session_id}`}
 							value={username}
@@ -423,7 +455,9 @@ export function KeychainRequestCard({
 						/>
 					</div>
 					<div className="space-y-1.5">
-						<Label htmlFor={`kr-pass-${request.session_id}`}>Password</Label>
+						<Label htmlFor={`kr-pass-${request.session_id}`}>
+							{t('keychainRequestCard.password')}
+						</Label>
 						<SecretInput
 							id={`kr-pass-${request.session_id}`}
 							value={password}
@@ -433,18 +467,20 @@ export function KeychainRequestCard({
 				</>
 			) : (
 				<div className="space-y-1.5">
-					<Label htmlFor={`kr-secret-${request.session_id}`}>Secret</Label>
+					<Label htmlFor={`kr-secret-${request.session_id}`}>
+						{t('keychainRequestCard.secret')}
+					</Label>
 					<SecretInput
 						id={`kr-secret-${request.session_id}`}
 						value={secret}
 						onChange={setSecret}
-						placeholder="Paste the key"
+						placeholder={t('keychainRequestCard.pasteTheKey')}
 					/>
 				</div>
 			)}
 
 			<RequestCardRow
-				label="Shared with"
+				label={t('keychainRequestCard.sharedWith')}
 				action={
 					<button
 						type="button"
@@ -452,15 +488,15 @@ export function KeychainRequestCard({
 						aria-expanded={sharing}
 						onClick={() => setSharing((v) => !v)}
 					>
-						{sharing ? 'Done' : 'Change'}
+						{sharing ? t('keychainRequestCard.done') : t('keychainRequestCard.change')}
 					</button>
 				}
 			>
-				{sharedSummary || 'No one yet'}
+				{sharedSummary || t('keychainRequestCard.noOneYet')}
 			</RequestCardRow>
 			{sharing ? (
 				<fieldset className="space-y-1.5">
-					<legend className="sr-only">Shared with</legend>
+					<legend className="sr-only">{t('keychainRequestCard.sharedWith')}</legend>
 					{agents.map((agent) => (
 						<div key={agent.id} className="flex items-center gap-2 max-md:min-h-11">
 							<Checkbox
@@ -476,9 +512,7 @@ export function KeychainRequestCard({
 						</div>
 					))}
 					<p className="text-xs text-muted-foreground">
-						The agents in this chat, the one that asked and any it named. Saved for the whole
-						workspace; only the ticked agents can use it. You can change that in Settings →
-						Keychain.
+						{t('keychainRequestCard.theAgentsInThisChat')}
 					</p>
 				</fieldset>
 			) : null}
@@ -486,7 +520,7 @@ export function KeychainRequestCard({
 			<FormError error={error ?? undefined} />
 			<RequestCardActions>
 				<Button type="submit" className={REQUEST_CARD_PRIMARY} disabled={!canSave}>
-					{busy ? 'Saving…' : 'Save to Keychain'}
+					{busy ? t('keychainRequestCard.saving') : t('keychainRequestCard.saveToKeychain')}
 				</Button>
 				<Button
 					type="button"
@@ -495,7 +529,7 @@ export function KeychainRequestCard({
 					disabled={busy}
 					onClick={decline}
 				>
-					Not now
+					{t('keychainRequestCard.notNow')}
 				</Button>
 			</RequestCardActions>
 		</form>

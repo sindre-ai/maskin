@@ -3,6 +3,7 @@ import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { Button } from '@/components/ui/button'
 import type { MessageQuestion } from '@/lib/api'
 import { CircleHelp } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 interface HelperQuestionCardProps {
 	workspaceId: string
@@ -34,6 +35,7 @@ export function HelperQuestionCard({
 	answered,
 	onViewThread,
 }: HelperQuestionCardProps) {
+	const { t } = useTranslation('chats')
 	return (
 		<div className="ml-[39px] max-w-[660px] rounded-xl border border-border bg-card px-4 py-3">
 			<div className="flex items-start gap-3">
@@ -41,7 +43,7 @@ export function HelperQuestionCard({
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
 					<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
 						<span className="min-w-0 truncate text-[14px] font-semibold text-foreground">
-							Needs your input
+							{t('helperQuestionCard.needsYourInput')}
 						</span>
 						<span className="flex shrink-0 items-center gap-1.5">
 							<ActorAvatar
@@ -68,7 +70,7 @@ export function HelperQuestionCard({
 									size="sm"
 									onClick={() => onViewThread(question.session_id)}
 								>
-									View background session
+									{t('helperQuestionCard.viewBackgroundSession')}
 								</Button>
 							) : undefined
 						}

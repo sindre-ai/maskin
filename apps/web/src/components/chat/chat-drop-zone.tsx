@@ -1,5 +1,6 @@
 import { useCanWrite } from '@/hooks/use-can-write'
 import { type DragEvent, type ReactNode, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const carriesFiles = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes('Files')
 
@@ -17,6 +18,7 @@ export function ChatDropZone({
 	className?: string
 	children: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	const canWrite = useCanWrite()
 	// dragenter/dragleave fire for every child crossed, so count them instead of toggling.
 	const depth = useRef(0)
@@ -63,7 +65,9 @@ export function ChatDropZone({
 					data-testid="chat-drop-overlay"
 					className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-3xl bg-background/80 outline-2 outline-dashed outline-ring"
 				>
-					<p className="font-medium text-foreground text-sm">Drop files to attach</p>
+					<p className="font-medium text-foreground text-sm">
+						{t('chatDropZone.dropFilesToAttach')}
+					</p>
 				</div>
 			) : null}
 		</div>

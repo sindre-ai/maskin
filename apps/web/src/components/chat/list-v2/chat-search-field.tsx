@@ -16,6 +16,7 @@ import { type ListActor, type ListSection, listPills } from '@/lib/list-search'
 import { CHAT_SEARCH_IS_VALUES } from '@maskin/shared'
 import { Search, X } from 'lucide-react'
 import { type KeyboardEvent, type Ref, useId, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface Suggestion {
 	/** What the list shows. */
@@ -90,6 +91,7 @@ export function ChatSearchField({
 	/** The list's Show filter (Unread, Working, Later, Archived), as the @ menu's first section. */
 	showSection?: ListSection
 }) {
+	const { t } = useTranslation('chats')
 	const [focused, setFocused] = useState(false)
 	const [active, setActive] = useState(0)
 	const listId = useId()
@@ -148,8 +150,12 @@ export function ChatSearchField({
 		const teamOptions = teams.map((t) => ({ id: t, label: t }))
 		return [
 			...(showSection ? [showSection] : []),
-			...(teamOptions.length > 0 ? [tokenSection('team', 'Team', teamOptions)] : []),
-			...(withOptions.length > 0 ? [tokenSection('with', 'With', withOptions)] : []),
+			...(teamOptions.length > 0
+				? [tokenSection('team', t('chatSearchField.team'), teamOptions)]
+				: []),
+			...(withOptions.length > 0
+				? [tokenSection('with', t('chatSearchField.with'), withOptions)]
+				: []),
 		]
 	})()
 	const pills = listPills(sections)
@@ -244,14 +250,16 @@ export function ChatSearchField({
 						setFocused(false)
 						onFocusChange?.(false)
 					}}
-					placeholder={pills.length > 0 ? 'Add words…' : 'Search chats'}
-					aria-label="Search chats"
+					placeholder={
+						pills.length > 0 ? t('chatSearchField.addWords') : t('chatSearchField.searchChats')
+					}
+					aria-label={t('chatSearchField.searchChats')}
 					className={cn(inputClassName, '[&::-webkit-search-cancel-button]:hidden')}
 				/>
 				{hasContent ? (
 					<button
 						type="button"
-						aria-label="Clear search"
+						aria-label={t('chatSearchField.clearSearch')}
 						onClick={(e) => {
 							e.preventDefault()
 							// The Show pill is the list's own filter, so the X lets it go with the words and tokens.
@@ -275,7 +283,7 @@ export function ChatSearchField({
 					// biome-ignore lint/a11y/useSemanticElements: a select cannot hold hints or open under a search field
 					// biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the combobox pattern needs a listbox here
 					role="listbox"
-					aria-label="Search operators"
+					aria-label={t('chatSearchField.searchOperators')}
 					className="absolute top-full right-0 left-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
 				>
 					{suggestions.map((s, i) => (

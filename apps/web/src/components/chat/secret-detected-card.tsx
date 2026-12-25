@@ -4,6 +4,7 @@ import { cn } from '@/lib/cn'
 import { Link } from '@tanstack/react-router'
 import { Lock } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface SecretDetectedCardProps {
 	/** high blocks the send (indigo); low only asks (amber). */
@@ -48,6 +49,7 @@ export function SecretDetectedCard({
 	onEdit,
 	onCancel,
 }: SecretDetectedCardProps) {
+	const { t } = useTranslation('chats')
 	const headingId = useId()
 	const describedById = useId()
 	const primaryRef = useRef<HTMLButtonElement>(null)
@@ -82,8 +84,8 @@ export function SecretDetectedCard({
 				) : null}
 				<h3 id={headingId} className="text-sm font-semibold">
 					{high
-						? 'This looks like a key. It was not sent.'
-						: 'Maybe not a secret — asking to be sure.'}
+						? t('secretDetectedCard.looksLikeAKeyNotSent')
+						: t('secretDetectedCard.maybeNotASecret')}
 				</h3>
 			</div>
 
@@ -91,31 +93,27 @@ export function SecretDetectedCard({
 				{high ? (
 					<>
 						<p>
-							{diagnostic} ({mask}). Your message was hidden from this transcript and nothing has
-							been sent to {agentName}.
+							{t('secretDetectedCard.messageHiddenNothingSent', { diagnostic, mask, agentName })}
 						</p>
 						{canVault ? (
 							<div className="rounded-md border border-border bg-background px-3 py-2 text-xs">
 								<p className="mb-1 font-mono text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-									What will be saved
+									{t('secretDetectedCard.whatWillBeSaved')}
 								</p>
-								<p>Service — {service}</p>
-								<p>Type — API key</p>
-								<p>Value — {mask}</p>
+								<p>{t('secretDetectedCard.serviceName', { service })}</p>
+								<p>{t('secretDetectedCard.typeApiKey')}</p>
+								<p>{t('secretDetectedCard.valueMask', { mask })}</p>
 							</div>
 						) : null}
 					</>
 				) : (
-					<p>
-						{mask} {diagnostic}. I paused the message to double-check. If this isn't a secret, tap
-						"Send as-is" and I'll never flag this shape again in this session.
-					</p>
+					<p>{t('secretDetectedCard.pausedToDoubleCheck', { mask, diagnostic })}</p>
 				)}
 				{high && !canVault ? (
 					<p className="text-xs text-muted-foreground">
 						{restarting
-							? `Messages still send. Saving another key waits until ${agentName} is back.`
-							: "This chat can't save a key yet. Cancel, then add it from a chat with a live session."}
+							? t('secretDetectedCard.messagesStillSend', { agentName })
+							: t('secretDetectedCard.chatCantSaveKeyYet')}
 					</p>
 				) : null}
 			</div>
@@ -134,18 +132,18 @@ export function SecretDetectedCard({
 					canVault ? (
 						<Button ref={primaryRef} type="button" disabled={busy} onClick={onVault}>
 							{busy ? <Spinner /> : null}
-							Save key
+							{t('secretDetectedCard.saveKey')}
 						</Button>
 					) : null
 				) : (
 					<Button ref={primaryRef} type="button" disabled={busy} onClick={onSendAsIs}>
 						{busy ? <Spinner /> : null}
-						Send as-is
+						{t('secretDetectedCard.sendAsIs')}
 					</Button>
 				)}
 				{!high && onEdit ? (
 					<Button type="button" variant="outline" disabled={busy} onClick={onEdit}>
-						Edit message
+						{t('secretDetectedCard.editMessage')}
 					</Button>
 				) : null}
 				{high ? (
@@ -156,22 +154,21 @@ export function SecretDetectedCard({
 						disabled={busy}
 						onClick={onCancel}
 					>
-						Cancel message
+						{t('secretDetectedCard.cancelMessage')}
 					</Button>
 				) : null}
 			</div>
 
 			{high ? (
 				<p className="text-xs text-muted-foreground">
-					Next you can rename the key and pick which agents can use it. No agent can use it until
-					you say so.
+					{t('secretDetectedCard.nextYouCanRenameThe')}
 				</p>
 			) : null}
 			{high && restarting ? null : (
 				<p className="text-xs text-muted-foreground">
 					{high
-						? 'Decide about the key to keep chatting.'
-						: 'Low-confidence match. Choose an option above.'}
+						? t('secretDetectedCard.decideAboutTheKey')
+						: t('secretDetectedCard.lowConfidenceMatch')}
 				</p>
 			)}
 		</div>
@@ -216,20 +213,23 @@ export function VaultedCard({
 	onUndo,
 	onRetry,
 }: VaultedCardProps) {
+	const { t } = useTranslation('chats')
 	// The detail page only exists behind this flag, so the link would 404 without it.
 	if (phase === 'undone') {
 		return (
 			<output className="flex flex-col gap-1 rounded-xl border border-border bg-muted p-4 text-sm">
 				<div className="flex items-center justify-between gap-2">
-					<h3 className="font-semibold">Undone. {credentialName} is removed.</h3>
+					<h3 className="font-semibold">
+						{t('secretDetectedCard.undoneIsRemoved', { name: credentialName })}
+					</h3>
 					<span className={cn(PILL, 'border-border text-muted-foreground')}>
-						{sessionEnded ? 'Ended' : 'Still running'}
+						{sessionEnded ? t('secretDetectedCard.ended') : t('secretDetectedCard.stillRunning')}
 					</span>
 				</div>
 				<p className="text-xs text-muted-foreground">
 					{sessionEnded
-						? 'This session has ended. Your next message starts a new one without the credential.'
-						: `Couldn't stop ${agentName}'s session. The key is removed, but the session may still hold it until it ends.`}
+						? t('secretDetectedCard.sessionHasEnded')
+						: t('secretDetectedCard.couldntStopSession', { agentName })}
 				</p>
 			</output>
 		)
@@ -240,26 +240,27 @@ export function VaultedCard({
 		<output className="flex flex-col gap-2 rounded-xl border border-success/40 bg-success/10 p-4 text-sm">
 			<div className="flex items-center justify-between gap-2">
 				<h3 className="font-semibold">
-					Saved. {credentialName} can now be used by {agentCount}{' '}
-					{agentCount === 1 ? 'agent' : 'agents'}.
+					{t('secretDetectedCard.savedCanBeUsedBy', { name: credentialName, count: agentCount })}
 				</h3>
 				{resuming ? (
-					<span className={cn(PILL, 'border-brand/40 text-brand')}>Restarting</span>
+					<span className={cn(PILL, 'border-brand/40 text-brand')}>
+						{t('secretDetectedCard.restarting')}
+					</span>
 				) : (
-					<span className={cn(PILL, 'border-success/40')}>Live</span>
+					<span className={cn(PILL, 'border-success/40')}>{t('secretDetectedCard.live')}</span>
 				)}
 			</div>
 			<p className="text-xs text-muted-foreground">
-				Encrypted and hidden from this transcript. Every use is logged.
+				{t('secretDetectedCard.encryptedAndHiddenFromThis')}
 			</p>
 			{resuming ? (
 				<output className="flex flex-col gap-0.5" aria-live="polite">
 					<p className="flex items-center gap-2 text-sm">
 						<Spinner />
-						Restarting with the new key…
+						{t('secretDetectedCard.restartingWithTheNewKey')}
 					</p>
 					<p className="text-xs text-muted-foreground">
-						Restarting {agentName}. Your messages still send.
+						{t('secretDetectedCard.restartingAgentMessagesStillSend', { agentName })}
 					</p>
 				</output>
 			) : null}
@@ -268,8 +269,7 @@ export function VaultedCard({
 					role="alert"
 					className="rounded-md border border-error/40 bg-error/10 px-3 py-2 text-xs text-error"
 				>
-					Couldn't restart {agentName}. The key is saved, but the session is still running without
-					it.
+					{t('secretDetectedCard.couldntRestartAgent', { agentName })}
 				</p>
 			) : null}
 			{error ? (
@@ -284,12 +284,12 @@ export function VaultedCard({
 				<div className="flex flex-wrap gap-2">
 					{failed ? (
 						<Button type="button" size="sm" onClick={onRetry}>
-							Retry
+							{t('secretDetectedCard.retry')}
 						</Button>
 					) : null}
 					<Button asChild variant="outline" size="sm">
 						<Link to="/$workspaceId/settings/keychain" params={{ workspaceId }}>
-							View in Keychain
+							{t('secretDetectedCard.viewInKeychain')}
 						</Link>
 					</Button>
 					{undoAvailable ? (
@@ -301,14 +301,13 @@ export function VaultedCard({
 							onClick={onUndo}
 							data-testid="vaulted-undo"
 						>
-							{undoing ? 'Undoing…' : 'Undo'}
+							{undoing ? t('secretDetectedCard.undoing') : t('secretDetectedCard.undo')}
 						</Button>
 					) : null}
 				</div>
 				{undoAvailable ? (
 					<p className="text-xs text-muted-foreground">
-						Undo within 5 min. Undoing ends this session; your next message starts a new one without
-						it.
+						{t('secretDetectedCard.undoWithin5MinUndoing')}
 					</p>
 				) : null}
 			</div>

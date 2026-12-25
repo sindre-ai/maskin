@@ -42,6 +42,7 @@ import {
 	X,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ParticipantsPopover } from './participants-popover'
 
@@ -77,6 +78,7 @@ export function ThreadHeader({
 	onToggleOverview,
 	onSearch,
 }: ThreadHeaderProps) {
+	const { t } = useTranslation('chats')
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
 	const isMobile = useIsMobile()
@@ -161,9 +163,9 @@ export function ThreadHeader({
 		const text = messages.map((m) => `${m.actorName}: ${m.content}`).join('\n\n')
 		try {
 			await navigator.clipboard.writeText(text)
-			toast.success(`Copied ${messages.length} messages`)
+			toast.success(t('threadHeader.copiedMessages', { count: messages.length }))
 		} catch {
-			toast.error('Failed to copy conversation')
+			toast.error(t('threadHeader.failedToCopyConversation'))
 		}
 	}
 
@@ -172,8 +174,8 @@ export function ThreadHeader({
 		updateMe.mutate(
 			{ id: conversationId, data: { mark_unread: true } },
 			{
-				onSuccess: () => toast.success('Marked unread'),
-				onError: () => toast.error("Couldn't mark unread. Try again."),
+				onSuccess: () => toast.success(t('threadHeader.markedUnread')),
+				onError: () => toast.error(t('threadHeader.couldntMarkUnreadTryAgain')),
 			},
 		)
 	}
@@ -200,8 +202,8 @@ export function ThreadHeader({
 	const names = others.map((p) => p.actorName)
 	const roster = includesSelf
 		? names.length > 0
-			? `${names.join(', ')} and you`
-			: 'You'
+			? t('threadHeader.namesAndYou', { names: names.join(', ') })
+			: t('threadHeader.you')
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
@@ -227,14 +229,14 @@ export function ThreadHeader({
 		>
 			{/* Below lg the thread replaces the list, so the way back is always there. */}
 			{tip(
-				'Back to chats',
+				t('threadHeader.backToChats'),
 				<Button
 					type="button"
 					variant="ghost"
 					size="icon"
 					className="-ml-2 size-8 shrink-0 pointer-coarse:size-11 lg:hidden"
 					onClick={handleClose}
-					aria-label="Back to conversations"
+					aria-label={t('threadHeader.backToConversations')}
 				>
 					<ArrowLeft size={16} />
 				</Button>,
@@ -278,7 +280,7 @@ export function ThreadHeader({
 							}
 						}}
 						maxLength={200}
-						aria-label="Conversation title"
+						aria-label={t('threadHeader.conversationTitle')}
 						className="h-7 min-w-0 text-base font-semibold"
 					/>
 				) : (
@@ -288,8 +290,8 @@ export function ThreadHeader({
 							ref={renameButtonRef}
 							type="button"
 							onClick={startEditingTitle}
-							title="Click to rename"
-							aria-label={`Rename conversation: ${conversation.title}`}
+							title={t('threadHeader.clickToRename')}
+							aria-label={t('threadHeader.renameConversationTitle', { title: conversation.title })}
 							className="max-w-full cursor-text truncate rounded-md px-1 py-0.5 -mx-1 text-left hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 						>
 							{conversation.title}
@@ -298,7 +300,7 @@ export function ThreadHeader({
 							<Pin
 								size={12}
 								fill="currentColor"
-								aria-label="Pinned"
+								aria-label={t('threadHeader.pinned')}
 								className="ml-1 inline shrink-0 text-muted-foreground"
 							/>
 						) : null}
@@ -315,7 +317,7 @@ export function ThreadHeader({
 						<button
 							type="button"
 							className="inline-flex min-w-0 items-center gap-1 truncate rounded-md text-left underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-mt-1.5 pointer-coarse:-mb-[22px] pointer-coarse:min-h-11"
-							aria-label={`${participants.length} participants — manage`}
+							aria-label={t('threadHeader.participantsManage', { count: participants.length })}
 						>
 							<Users size={12} aria-hidden className="shrink-0" />
 							<span className="truncate">{roster}</span>
@@ -327,7 +329,7 @@ export function ThreadHeader({
 								<button
 									type="button"
 									onClick={handleLoopChipClick}
-									aria-label={`Flow: ${loopName ?? loopLabel}`}
+									aria-label={t('threadHeader.flowName', { name: loopName ?? loopLabel })}
 									className="hidden h-[22px] shrink-0 items-center rounded-full border border-border bg-card px-2 text-[11px] font-semibold text-foreground hover:border-[color:var(--border-strong)] hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
 								>
 									{loopLabel}
@@ -341,18 +343,22 @@ export function ThreadHeader({
 			{liveCall ? (
 				<LiveCapsule />
 			) : voiceAgent ? (
-				<AgentCallButton agent={voiceAgent} variant="thread" tooltip="Talk live with this chat" />
+				<AgentCallButton
+					agent={voiceAgent}
+					variant="thread"
+					tooltip={t('threadHeader.talkLiveWithThisChat')}
+				/>
 			) : null}
 			<DropdownMenu>
 				{tip(
-					'More',
+					t('threadHeader.more'),
 					<DropdownMenuTrigger asChild>
 						<Button
 							type="button"
 							variant="ghost"
 							size="icon"
 							className={iconButton}
-							aria-label="More actions"
+							aria-label={t('threadHeader.moreActions')}
 						>
 							<MoreHorizontal size={16} />
 						</Button>
@@ -372,15 +378,15 @@ export function ThreadHeader({
 				>
 					<DropdownMenuItem onSelect={startEditingTitle}>
 						<Pencil size={14} />
-						<span>Rename conversation</span>
+						<span>{t('threadHeader.renameConversation')}</span>
 					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={handleCopyConversation}>
 						<Copy size={14} />
-						<span>Copy whole conversation</span>
+						<span>{t('threadHeader.copyWholeConversation')}</span>
 					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={() => void copyChatLink()}>
 						<Link2 size={14} />
-						<span>Copy link</span>
+						<span>{t('threadHeader.copyLink')}</span>
 					</DropdownMenuItem>
 					{onSearch ? (
 						<DropdownMenuItem
@@ -389,7 +395,7 @@ export function ThreadHeader({
 							}}
 						>
 							<Search size={14} />
-							<span>Search in chat</span>
+							<span>{t('threadHeader.searchInChat')}</span>
 						</DropdownMenuItem>
 					) : null}
 					<DropdownMenuItem
@@ -398,11 +404,11 @@ export function ThreadHeader({
 						}
 					>
 						<Pin size={14} fill={conversation.pinned ? 'currentColor' : 'none'} />
-						<span>{conversation.pinned ? 'Unpin' : 'Pin'}</span>
+						<span>{conversation.pinned ? t('threadHeader.unpin') : t('threadHeader.pin')}</span>
 					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={handleMarkUnread}>
 						<EyeOff size={14} />
-						<span>Mark unread</span>
+						<span>{t('threadHeader.markUnread')}</span>
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						onSelect={() =>
@@ -410,17 +416,23 @@ export function ThreadHeader({
 						}
 					>
 						{conversation.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-						<span>{conversation.archived ? 'Unarchive' : 'Archive'}</span>
+						<span>
+							{conversation.archived ? t('threadHeader.unarchive') : t('threadHeader.archive')}
+						</span>
 					</DropdownMenuItem>
 					{isMobile ? null : (
 						<DropdownMenuItem onSelect={toggleWide} className="max-lg:hidden">
 							{wide ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-							<span>{wide ? 'Show conversation list' : 'Hide conversation list'}</span>
+							<span>
+								{wide
+									? t('threadHeader.showConversationList')
+									: t('threadHeader.hideConversationList')}
+							</span>
 						</DropdownMenuItem>
 					)}
 					<DropdownMenuItem onSelect={handleClose}>
 						<X size={14} />
-						<span>Close conversation</span>
+						<span>{t('threadHeader.closeConversation')}</span>
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -436,10 +448,10 @@ export function ThreadHeader({
 							aria-pressed={overviewOpen}
 							aria-label={
 								overviewOpen
-									? 'Close Overview'
+									? t('threadHeader.closeOverview')
 									: unreadThreadCount > 0
-										? `Threads, ${unreadThreadCount} with new replies`
-										: 'Open Overview'
+										? t('threadHeader.threadsWithNewReplies', { count: unreadThreadCount })
+										: t('threadHeader.openOverview')
 							}
 							className={cn(
 								'relative inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -456,7 +468,10 @@ export function ThreadHeader({
 									className="absolute top-1 right-1 h-2 w-2 rounded-full bg-brand"
 								/>
 							) : overviewHasNew ? (
-								<output className="absolute top-1 right-1 flex h-2 w-2" aria-label="New activity">
+								<output
+									className="absolute top-1 right-1 flex h-2 w-2"
+									aria-label={t('threadHeader.newActivity')}
+								>
 									<span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75 motion-reduce:animate-none" />
 									<span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
 								</output>
@@ -464,7 +479,7 @@ export function ThreadHeader({
 						</button>
 					</TooltipTrigger>
 					<TooltipContent>
-						{overviewOpen ? 'Hide Overview' : 'Show Overview · press P'}
+						{overviewOpen ? t('threadHeader.hideOverview') : t('threadHeader.showOverviewPressP')}
 					</TooltipContent>
 				</Tooltip>
 			) : null}

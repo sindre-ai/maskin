@@ -47,6 +47,7 @@ import {
 } from '@/lib/voice-transcript'
 import { ArrowDown } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { MessageActivity } from './message-activity'
 import { MessageBubble } from './message-bubble'
 import { MessageDivider, isNewDay } from './message-divider'
@@ -102,6 +103,7 @@ export function ThreadMessages({
 	onOpenReplies,
 	editRequest,
 }: ThreadMessagesProps) {
+	const { t } = useTranslation('chats')
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useConversationMessages(conversationId, workspaceId)
 	const { data: conversation } = useConversation(conversationId, workspaceId)
@@ -408,11 +410,11 @@ export function ThreadMessages({
 			<div className={cn('flex flex-1 flex-col', className)}>
 				<EmptyState
 					className="flex-1"
-					title="Couldn't load this conversation"
-					description="Something went wrong reaching the server. Nothing has been lost — this is only the view."
+					title={t('threadMessages.couldntLoadThisConversation')}
+					description={t('threadMessages.somethingWentWrongReachingThe')}
 					action={
 						<Button variant="link" size="sm" onClick={() => refetch()}>
-							Try again →
+							{t('threadMessages.tryAgain')}
 						</Button>
 					}
 				/>
@@ -436,8 +438,8 @@ export function ThreadMessages({
 			<div className={cn('flex flex-1 flex-col', className)}>
 				<EmptyState
 					className="flex-1"
-					title="No messages yet"
-					description="Send the first message to get the conversation started."
+					title={t('threadMessages.noMessagesYet')}
+					description={t('threadMessages.sendTheFirstMessageTo')}
 				/>
 				{/* Chips need a composer to fill, so they show only where the caller passed one. */}
 				{onPickStarter ? (
@@ -470,7 +472,7 @@ export function ThreadMessages({
 		>
 			{isOldThread(conversation?.lastMessageAt) ? (
 				<p className="text-center text-[10.5px] leading-[1.5] text-muted-foreground">
-					Retrieved from your history · the reasoning is still on file
+					{t('threadMessages.retrievedFromYourHistoryThe')}
 				</p>
 			) : null}
 			<ResumeBanner
@@ -502,14 +504,14 @@ export function ThreadMessages({
 						}}
 						disabled={isFetchingNextPage}
 					>
-						{isFetchingNextPage ? <Spinner /> : 'Load older messages'}
+						{isFetchingNextPage ? <Spinner /> : t('threadMessages.loadOlderMessages')}
 					</Button>
 					{/* The whole-surface error state is reserved for a thread that
 					    loaded nothing, so a page that fails partway has to say so
 					    here — otherwise the button just stops doing anything. */}
 					{isError ? (
 						<p className="text-[10.5px] text-muted-foreground">
-							Couldn't reach the older messages. Try again.
+							{t('threadMessages.couldntReachTheOlderMessages')}
 						</p>
 					) : null}
 				</div>
@@ -749,8 +751,8 @@ export function ThreadMessages({
 					>
 						<ArrowDown size={14} aria-hidden />
 						{newSinceAway > 0
-							? `${newSinceAway} new ${newSinceAway === 1 ? 'message' : 'messages'}`
-							: 'Jump to latest'}
+							? t('threadMessages.newMessages', { count: newSinceAway })
+							: t('threadMessages.jumpToLatest')}
 					</Button>
 				</div>
 			) : null}

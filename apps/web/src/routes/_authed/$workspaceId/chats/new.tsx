@@ -28,6 +28,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { deriveConversationTitle } from '@maskin/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import i18n from 'i18next'
 import { ChevronLeft, X } from 'lucide-react'
 import {
 	type KeyboardEvent,
@@ -39,6 +40,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 interface NewChatSearch {
@@ -83,11 +85,14 @@ interface Recipient {
 const MAX_SUGGESTIONS = 6
 
 function describeSendError(err: unknown) {
-	return err instanceof Error ? err.message : 'Failed to create conversation'
+	return err instanceof Error
+		? err.message
+		: i18n.t('new.failedToCreateConversation', { ns: 'chats' })
 }
 
 function NewChatRoute() {
-	useDocumentTitle('New chat')
+	const { t } = useTranslation('chats')
+	useDocumentTitle(t('new.newChat'))
 	const search = Route.useSearch()
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
@@ -164,11 +169,9 @@ function NewChatRoute() {
 		// quietly shrink.
 		const missing = referencedIds.length - referencedObjects.length
 		if (missing > 0) {
-			toast.warning(
-				`${missing} of ${referencedIds.length} items couldn't be attached — they may have been deleted.`,
-			)
+			toast.warning(t('new.itemsCouldntBeAttached', { missing, count: referencedIds.length }))
 		}
-	}, [referencedIds, referencedObjects])
+	}, [referencedIds, referencedObjects, t])
 
 	// The single-object and notification hand-overs land in the same selection.
 	const seededSingleRef = useRef(false)
@@ -238,7 +241,7 @@ function NewChatRoute() {
 			if (id === search.agentId)
 				extra.push({
 					id,
-					name: search.agentName ?? (search.from ? 'Person' : 'Agent'),
+					name: search.agentName ?? (search.from ? t('new.person') : t('new.agent')),
 					type: search.from ? 'human' : 'agent',
 				})
 			else if (defaultAgent && id === defaultAgent.id) {
@@ -246,7 +249,7 @@ function NewChatRoute() {
 			}
 		}
 		return [...candidates, ...extra]
-	}, [candidates, pickedIds, search.agentId, search.agentName, search.from, defaultAgent])
+	}, [candidates, pickedIds, search.agentId, search.agentName, search.from, defaultAgent, t])
 
 	const picked = useMemo(() => rows.filter((r) => pickedIds.includes(r.id)), [rows, pickedIds])
 
@@ -352,12 +355,12 @@ function NewChatRoute() {
 		if (createConversation.isPending) return
 		if (isHeld) {
 			// Posting a second first message would start a second chat; keep the text in the box.
-			const message = 'Undo your first message, or wait for it to send'
+			const message = t('new.undoYourFirstMessageOrWait')
 			setError(message)
 			throw new Error(message)
 		}
 		if (picked.length === 0) {
-			const message = 'Pick at least one person or agent to start the conversation'
+			const message = t('new.pickAtLeastOnePersonOr')
 			setError(message)
 			throw new Error(message)
 		}
@@ -401,7 +404,7 @@ function NewChatRoute() {
 			}))
 		}
 		const createBody = {
-			title: deriveConversationTitle(content, recipients[0]?.name ?? 'New chat'),
+			title: deriveConversationTitle(content, recipients[0]?.name ?? t('new.newChat')),
 			participant_actor_ids: recipients.map((r) => r.id),
 			// An attachments-only send has empty text; the API accepts that when attachments ride along.
 			...(content || metadata.attachments ? { initial_message: content } : {}),
@@ -468,18 +471,18 @@ function NewChatRoute() {
 					className="-ml-1.5 inline-flex h-8 items-center gap-2 rounded-full pr-3 pl-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
 				>
 					<ChevronLeft size={14} strokeWidth={2.4} aria-hidden />
-					Chats
+					{t('new.chats')}
 				</Link>
 			</div>
-			<h1 className="page-title mt-2 max-md:sr-only">New chat</h1>
+			<h1 className="page-title mt-2 max-md:sr-only">{t('new.newChat')}</h1>
 
-			<section aria-label="To" className="relative mt-8 flex flex-col">
+			<section aria-label={t('new.to2')} className="relative mt-8 flex flex-col">
 				{/* biome-ignore lint/a11y/useKeyWithClickEvents: a click anywhere in the field focuses its input; the input itself is the keyboard path */}
 				<div
 					onClick={() => toInputRef.current?.focus()}
 					className="flex min-h-12 flex-wrap items-center gap-1.5 border-b border-border py-2.5"
 				>
-					<span className="pr-1 text-sm text-muted-foreground">To:</span>
+					<span className="pr-1 text-sm text-muted-foreground">{t('new.to')}</span>
 					{picked.map((r) => (
 						<span
 							key={r.id}
@@ -489,7 +492,7 @@ function NewChatRoute() {
 							{r.name}
 							<button
 								type="button"
-								aria-label={`Remove ${r.name}`}
+								aria-label={t('new.removeName', { name: r.name })}
 								onClick={(e) => {
 									e.stopPropagation()
 									remove(r.id)
@@ -503,7 +506,7 @@ function NewChatRoute() {
 					<Input
 						ref={toInputRef}
 						role="combobox"
-						aria-label="Add a person or agent"
+						aria-label={t('new.addAPersonOrAgent')}
 						aria-expanded={listOpen}
 						aria-controls={listboxId}
 						aria-activedescendant={
@@ -519,7 +522,7 @@ function NewChatRoute() {
 						onKeyDown={onToKeyDown}
 						onFocus={() => setToFocused(true)}
 						onBlur={() => setToFocused(false)}
-						placeholder={picked.length > 0 ? 'Add another' : 'Type a name'}
+						placeholder={picked.length > 0 ? t('new.addAnother') : t('new.typeAName')}
 						autoComplete="off"
 						className="h-7 min-w-36 flex-1 border-0 bg-transparent px-0 text-[15px] shadow-none focus-visible:ring-0"
 					/>
@@ -527,14 +530,14 @@ function NewChatRoute() {
 				{listOpen ? (
 					<div className="absolute top-full right-0 left-0 z-10 flex flex-col gap-0.5 rounded-b-xl bg-popover p-1.5 shadow-lg ring-1 ring-border">
 						<div className="px-2.5 pt-1.5 pb-0.5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-							{trimmedQuery ? 'Matches' : 'Suggested'}
+							{trimmedQuery ? t('new.matches') : t('new.suggested')}
 						</div>
 						{/* biome-ignore lint/a11y/useFocusableInteractive: focus stays in the To input, the listbox is never tabbed to */}
 						<div
 							id={listboxId}
 							// biome-ignore lint/a11y/useSemanticElements: an ARIA listbox the To input controls (aria-activedescendant); <select> is for form values
 							role="listbox"
-							aria-label="Suggested"
+							aria-label={t('new.suggested')}
 						>
 							{suggestions.map((r) => (
 								<div
@@ -560,7 +563,7 @@ function NewChatRoute() {
 										{r.name}
 									</span>
 									<span className="text-[12.5px] text-muted-foreground">
-										{r.type === 'agent' ? 'Agent' : 'Person'}
+										{r.type === 'agent' ? t('new.agent') : t('new.person')}
 									</span>
 								</div>
 							))}
@@ -582,9 +585,7 @@ function NewChatRoute() {
 				pending={createConversation.isPending}
 				surface="sheet"
 				placeholder={
-					picked.length > 0
-						? 'Write your first message'
-						: 'Pick an agent, then write your first message'
+					picked.length > 0 ? t('new.writeYourFirstMessage') : t('new.pickAnAgentThenWriteYour')
 				}
 				selection={selection}
 				onDispatchSelection={onDispatchSelection}
@@ -595,7 +596,7 @@ function NewChatRoute() {
 				onRemoveFile={(fileId) => dispatchSelection({ type: 'remove_file', fileId })}
 				externalError={error}
 				onDismissExternalError={() => setError(null)}
-				textareaLabel="First message"
+				textareaLabel={t('new.firstMessage')}
 				value={draft}
 				onValueChange={setDraft}
 				fillRequest={fillRequest}

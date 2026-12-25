@@ -1,4 +1,5 @@
 import type { ConversationListItemResponse } from '@/lib/api'
+import i18n from 'i18next'
 
 type SnippetFields = Pick<
 	ConversationListItemResponse,
@@ -35,7 +36,8 @@ export function snippetAuthorLabel(
 	displayedTitle: string,
 	selfId: string | undefined,
 ): string | null {
-	if (selfId && conversation.snippet_actor_id === selfId) return 'You'
+	if (selfId && conversation.snippet_actor_id === selfId)
+		return i18n.t('chats:conversationSnippet.you')
 	const who = conversation.snippet_actor_name?.trim()
 	if (!who) return null
 	const isDirect =

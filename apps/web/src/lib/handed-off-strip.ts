@@ -1,4 +1,5 @@
 import { sessionTitleFromPrompt } from '@maskin/shared'
+import i18n from 'i18next'
 import type { SpawnedSession } from './api'
 
 /**
@@ -77,8 +78,13 @@ export function resolveDepNames(
 export function formatDepNames(names: readonly string[]): string {
 	if (names.length === 0) return ''
 	if (names.length === 1) return names[0]
-	if (names.length === 2) return `${names[0]} and ${names[1]}`
-	return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`
+	if (names.length === 2) {
+		return i18n.t('chats:handedOffStrip.depNamesTwo', { first: names[0], second: names[1] })
+	}
+	return i18n.t('chats:handedOffStrip.depNamesMany', {
+		list: names.slice(0, -1).join(', '),
+		last: names[names.length - 1],
+	})
 }
 
 /**
@@ -95,7 +101,7 @@ export function failureText(result: unknown): string {
 			if (typeof value === 'string' && value.length > 0) return value
 		}
 	}
-	return 'Sub-agent stopped before finishing'
+	return i18n.t('chats:handedOffStrip.subAgentStopped')
 }
 
 /**

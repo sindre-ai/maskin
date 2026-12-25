@@ -10,24 +10,80 @@ import type {
 } from '@/lib/analytics'
 import type { ConversationListItemResponse } from '@/lib/api'
 import { startOfDay } from '@/lib/conversation-groups'
+import i18n from 'i18next'
 
 export type ChatPill = ChatListFilter
 
 export const CHAT_PILLS: Array<{ value: ChatPill; label: string }> = [
-	{ value: 'all', label: 'All' },
-	{ value: 'direct', label: 'Direct' },
-	{ value: 'unread', label: 'Unread' },
-	{ value: 'working', label: 'Working' },
-	{ value: 'later', label: 'Later' },
+	{
+		value: 'all',
+		get label() {
+			return i18n.t('chats:chatListV2.pillAll')
+		},
+	},
+	{
+		value: 'direct',
+		get label() {
+			return i18n.t('chats:chatListV2.pillDirect')
+		},
+	},
+	{
+		value: 'unread',
+		get label() {
+			return i18n.t('chats:chatListV2.pillUnread')
+		},
+	},
+	{
+		value: 'working',
+		get label() {
+			return i18n.t('chats:chatListV2.pillWorking')
+		},
+	},
+	{
+		value: 'later',
+		get label() {
+			return i18n.t('chats:chatListV2.pillLater')
+		},
+	},
 ]
 
 export const CHAT_GROUP_BY: Array<{ value: ChatListGroupBy; label: string }> = [
-	{ value: 'date', label: 'Date' },
-	{ value: 'status', label: 'Status' },
-	{ value: 'agent', label: 'Agent' },
-	{ value: 'tag', label: 'Tag' },
-	{ value: 'type', label: 'Type' },
-	{ value: 'none', label: 'None' },
+	{
+		value: 'date',
+		get label() {
+			return i18n.t('chats:chatListV2.groupByDate')
+		},
+	},
+	{
+		value: 'status',
+		get label() {
+			return i18n.t('chats:chatListV2.groupByStatus')
+		},
+	},
+	{
+		value: 'agent',
+		get label() {
+			return i18n.t('chats:chatListV2.groupByAgent')
+		},
+	},
+	{
+		value: 'tag',
+		get label() {
+			return i18n.t('chats:chatListV2.groupByTag')
+		},
+	},
+	{
+		value: 'type',
+		get label() {
+			return i18n.t('chats:chatListV2.groupByType')
+		},
+	},
+	{
+		value: 'none',
+		get label() {
+			return i18n.t('chats:chatListV2.groupByNone')
+		},
+	},
 ]
 
 /** The one marker the preview line carries: error first, then working. */
@@ -143,10 +199,10 @@ export function groupChats(
 		return buckets(
 			rows,
 			[
-				{ key: 'pinned', label: 'Pinned', section: 'pinned' },
-				{ key: 'today', label: 'Today', section: 'today' },
-				{ key: 'yesterday', label: 'Yesterday', section: 'yesterday' },
-				{ key: 'earlier', label: 'Earlier', section: 'earlier' },
+				{ key: 'pinned', label: i18n.t('chats:chatListV2.pinned'), section: 'pinned' },
+				{ key: 'today', label: i18n.t('chats:chatListV2.today'), section: 'today' },
+				{ key: 'yesterday', label: i18n.t('chats:chatListV2.yesterday'), section: 'yesterday' },
+				{ key: 'earlier', label: i18n.t('chats:chatListV2.earlier'), section: 'earlier' },
 			],
 			(c) => (c.pinned ? 'pinned' : dateBucket(c, now)),
 		)
@@ -156,10 +212,10 @@ export function groupChats(
 		return buckets(
 			rows,
 			[
-				{ key: 'pinned', label: 'Pinned', section: 'pinned' },
-				{ key: 'working', label: 'Working', section: 'working' },
-				{ key: 'unread', label: 'Unread', section: 'unread' },
-				{ key: 'earlier', label: 'Earlier', section: 'earlier' },
+				{ key: 'pinned', label: i18n.t('chats:chatListV2.pinned'), section: 'pinned' },
+				{ key: 'working', label: i18n.t('chats:chatListV2.working'), section: 'working' },
+				{ key: 'unread', label: i18n.t('chats:chatListV2.unread'), section: 'unread' },
+				{ key: 'earlier', label: i18n.t('chats:chatListV2.earlier'), section: 'earlier' },
 			],
 			(c) => {
 				if (c.pinned) return 'pinned'
@@ -173,9 +229,9 @@ export function groupChats(
 		return buckets(
 			rows,
 			[
-				{ key: 'direct', label: 'Direct', section: 'type_direct' },
-				{ key: 'topic', label: 'Topic', section: 'type_topic' },
-				{ key: 'group', label: 'Group', section: 'type_group' },
+				{ key: 'direct', label: i18n.t('chats:chatListV2.typeDirect'), section: 'type_direct' },
+				{ key: 'topic', label: i18n.t('chats:chatListV2.typeTopic'), section: 'type_topic' },
+				{ key: 'group', label: i18n.t('chats:chatListV2.typeGroup'), section: 'type_group' },
 			],
 			(c) => chatType(c, viewerId),
 		)
@@ -196,7 +252,8 @@ export function groupChats(
 		if (name === null) {
 			unnamed ??= {
 				key: 'unnamed',
-				label: groupBy === 'tag' ? 'No tag' : 'No agent',
+				label:
+					groupBy === 'tag' ? i18n.t('chats:chatListV2.noTag') : i18n.t('chats:chatListV2.noAgent'),
 				section,
 				items: [],
 			}
@@ -232,11 +289,46 @@ export function operatorBeingTyped(text: string): OperatorToken | null {
 
 /** The operators listed when the field has focus and is empty, each with its hint. */
 export const SEARCH_OPERATOR_HINTS: Array<{ token: string; hint: string }> = [
-	{ token: 'agent:', hint: 'Chats with that agent' },
-	{ token: 'from:', hint: 'Chats with a message from them' },
-	{ token: 'with:', hint: 'Chats they are in' },
-	{ token: 'team:', hint: 'Chats tagged with a team' },
-	{ token: 'is:', hint: 'unread, working, later or archived' },
-	{ token: '"phrase"', hint: 'Exact words' },
-	{ token: '-word', hint: 'Leave out chats with that word' },
+	{
+		token: 'agent:',
+		get hint() {
+			return i18n.t('chats:chatListV2.hintAgent')
+		},
+	},
+	{
+		token: 'from:',
+		get hint() {
+			return i18n.t('chats:chatListV2.hintFrom')
+		},
+	},
+	{
+		token: 'with:',
+		get hint() {
+			return i18n.t('chats:chatListV2.hintWith')
+		},
+	},
+	{
+		token: 'team:',
+		get hint() {
+			return i18n.t('chats:chatListV2.hintTeam')
+		},
+	},
+	{
+		token: 'is:',
+		get hint() {
+			return i18n.t('chats:chatListV2.hintIs')
+		},
+	},
+	{
+		token: '"phrase"',
+		get hint() {
+			return i18n.t('chats:chatListV2.hintPhrase')
+		},
+	},
+	{
+		token: '-word',
+		get hint() {
+			return i18n.t('chats:chatListV2.hintWord')
+		},
+	},
 ]

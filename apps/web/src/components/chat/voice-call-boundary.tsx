@@ -9,6 +9,8 @@
 
 import { cn } from '@/lib/cn'
 import { uiLocale } from '@/lib/ui-language'
+import type { TFunction } from 'i18next'
+import { useTranslation } from 'react-i18next'
 
 export type VoiceCallBoundaryVariant = 'start' | 'end'
 
@@ -51,7 +53,8 @@ export function VoiceCallBoundary({
 	endedAt,
 	className,
 }: VoiceCallBoundaryProps) {
-	const label = buildLabel(variant, { durationMs, startedAt, endedAt })
+	const { t } = useTranslation('chats')
+	const label = buildLabel(variant, { durationMs, startedAt, endedAt }, t)
 	return (
 		<div
 			className={cn('flex items-center gap-2.5 py-2', className)}
@@ -74,15 +77,20 @@ function buildLabel(
 		startedAt,
 		endedAt,
 	}: { durationMs?: number; startedAt?: string | Date; endedAt?: string | Date },
+	t: TFunction,
 ): string {
 	// v3: "LIVE MEETING · STARTED 14:02" / "LIVE MEETING · ENDED 15:02" (the
 	// eyebrow class uppercases). The duration lives on the summary card.
 	if (variant === 'end') {
 		const end = toDate(endedAt)
-		return end ? `Live meeting · ended ${formatClock(end)}` : 'Live meeting · ended'
+		return end
+			? t('voiceCallBoundary.liveMeetingEndedAt', { time: formatClock(end) })
+			: t('voiceCallBoundary.liveMeetingEnded')
 	}
 	const start = toDate(startedAt)
-	return start ? `Live meeting · started ${formatClock(start)}` : 'Live meeting'
+	return start
+		? t('voiceCallBoundary.liveMeetingStartedAt', { time: formatClock(start) })
+		: t('voiceCallBoundary.liveMeeting')
 }
 
 /**
@@ -91,13 +99,14 @@ function buildLabel(
  * a scanner reads "voice" as a source-of-message hint, not a distinct chip.
  */
 export function VoiceMessageMetaTag({ className }: { className?: string } = {}) {
+	const { t } = useTranslation('chats')
 	return (
 		<span
 			className={cn('eyebrow shrink-0', className)}
-			aria-label="Sent by voice"
+			aria-label={t('voiceCallBoundary.sentByVoice')}
 			data-testid="voice-message-meta-tag"
 		>
-			voice
+			{t('voiceCallBoundary.voice')}
 		</span>
 	)
 }

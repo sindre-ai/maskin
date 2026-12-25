@@ -3,6 +3,7 @@ import type { SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDurationBetween } from '@/lib/format-duration'
 import { CheckCircle2, Clock, PauseCircle, XCircle } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * S2 · Spawn indicator (bet 34706e2f, task 5) — the persistent marker on any
@@ -72,18 +73,19 @@ const STATUS_ICON: Record<string, React.ElementType> = {
 	waiting_for_input: Clock,
 }
 
-const STATUS_LABEL: Record<string, string> = {
-	pending: 'starting',
-	starting: 'starting',
-	queued: 'starting',
-	snapshotting: 'running',
-	running: 'running',
-	completed: 'completed',
-	failed: 'failed',
-	timeout: 'timed out',
-	user_stopped: 'stopped',
-	paused: 'paused',
-	waiting_for_input: 'waiting',
+// Key per status, resolved with t() at render time.
+const STATUS_LABEL_KEY: Record<string, string> = {
+	pending: 'spawnIndicator.statusStarting',
+	starting: 'spawnIndicator.statusStarting',
+	queued: 'spawnIndicator.statusStarting',
+	snapshotting: 'spawnIndicator.statusRunning',
+	running: 'spawnIndicator.statusRunning',
+	completed: 'spawnIndicator.statusCompleted',
+	failed: 'spawnIndicator.statusFailed',
+	timeout: 'spawnIndicator.statusTimedOut',
+	user_stopped: 'spawnIndicator.statusStopped',
+	paused: 'spawnIndicator.statusPaused',
+	waiting_for_input: 'spawnIndicator.statusWaiting',
 }
 
 // A session that is up and working is already visible through the agent's tool
@@ -97,11 +99,8 @@ const REDUNDANT_STATUSES = new Set([
 	'waiting_for_input',
 ])
 
-function statusLabel(status: string): string {
-	return STATUS_LABEL[status] ?? status
-}
-
 export function SpawnChip({ info, className }: { info: MessageSpawnInfo; className?: string }) {
+	const { t } = useTranslation('chats')
 	if (REDUNDANT_STATUSES.has(info.status)) return null
 	const duration = formatDurationBetween(info.startedAt, info.completedAt)
 	const Icon = STATUS_ICON[info.status] ?? Spinner
@@ -125,10 +124,13 @@ export function SpawnChip({ info, className }: { info: MessageSpawnInfo; classNa
 				<Icon size={11} aria-hidden className="text-muted-foreground" />
 			)}
 			<span>
-				Session started
-				{duration ? <> · {duration}</> : null}
-				{' · '}
-				{statusLabel(info.status)}
+				{t(
+					duration ? 'spawnIndicator.sessionStartedWithDuration' : 'spawnIndicator.sessionStarted',
+					{
+						duration,
+						status: STATUS_LABEL_KEY[info.status] ? t(STATUS_LABEL_KEY[info.status]) : info.status,
+					},
+				)}
 			</span>
 		</span>
 	)

@@ -18,6 +18,7 @@ import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
 import { Link } from '@tanstack/react-router'
 import { ListFilter, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ChatsFilter } from '../chats-filter-menu'
 import { ChatSearchField } from './chat-search-field'
 
@@ -37,12 +38,13 @@ function ChatListMenu({
 	iconOnly?: boolean
 	onSelect?: () => void
 }) {
+	const { t } = useTranslation('chats')
 	const trigger = (
 		<Button
 			type="button"
 			variant="ghost"
 			size="icon"
-			aria-label="Group and filter chats"
+			aria-label={t('chatListHeader.groupAndFilterChats')}
 			className={cn(
 				'relative size-8 rounded-full bg-background shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary touch-hit',
 				!iconOnly && 'max-md:size-11',
@@ -56,10 +58,10 @@ function ChatListMenu({
 		<DropdownMenu>
 			<Tooltip>
 				<TooltipTrigger asChild>{menuTrigger}</TooltipTrigger>
-				<TooltipContent>Group and filter</TooltipContent>
+				<TooltipContent>{t('chatListHeader.groupAndFilter')}</TooltipContent>
 			</Tooltip>
 			<DropdownMenuContent align="end" className="w-48">
-				<DropdownMenuLabel>Group by</DropdownMenuLabel>
+				<DropdownMenuLabel>{t('chatListHeader.groupBy')}</DropdownMenuLabel>
 				<DropdownMenuRadioGroup
 					value={groupBy}
 					onValueChange={(next) => onGroupByChange(next as ChatListGroupBy)}
@@ -72,14 +74,22 @@ function ChatListMenu({
 				</DropdownMenuRadioGroup>
 				<DropdownMenuSeparator />
 				{filter !== 'all' ? (
-					<DropdownMenuItem onSelect={() => onFilterChange('all')}>All chats</DropdownMenuItem>
+					<DropdownMenuItem onSelect={() => onFilterChange('all')}>
+						{t('chatListHeader.allChats')}
+					</DropdownMenuItem>
 				) : null}
-				<DropdownMenuItem onSelect={() => onFilterChange('archived')}>Archived</DropdownMenuItem>
-				<DropdownMenuItem onSelect={() => onFilterChange('threads')}>Threads</DropdownMenuItem>
+				<DropdownMenuItem onSelect={() => onFilterChange('archived')}>
+					{t('chatListHeader.archived')}
+				</DropdownMenuItem>
+				<DropdownMenuItem onSelect={() => onFilterChange('threads')}>
+					{t('chatListHeader.threads')}
+				</DropdownMenuItem>
 				{onSelect ? (
 					<>
 						<DropdownMenuSeparator />
-						<DropdownMenuItem onSelect={onSelect}>Select chats</DropdownMenuItem>
+						<DropdownMenuItem onSelect={onSelect}>
+							{t('chatListHeader.selectChats')}
+						</DropdownMenuItem>
 					</>
 				) : null}
 			</DropdownMenuContent>
@@ -121,6 +131,7 @@ export function ChatListHeader({
 	/** The Show filter for the search's @ menu. */
 	showSection?: ListSection
 }) {
+	const { t } = useTranslation('chats')
 	const searchRef = useRef<HTMLInputElement>(null)
 	const [focused, setFocused] = useState(false)
 	usePageSearchShortcut(() => focusField(searchRef.current))
@@ -153,7 +164,12 @@ export function ChatListHeader({
 		)
 	}
 	const newChat = (
-		<Button asChild size="icon" className="size-8 rounded-full" aria-label="New chat">
+		<Button
+			asChild
+			size="icon"
+			className="size-8 rounded-full"
+			aria-label={t('chatListHeader.newChat')}
+		>
 			<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
 				<Plus size={14} strokeWidth={2.6} aria-hidden />
 			</Link>
@@ -165,7 +181,7 @@ export function ChatListHeader({
 			<Heading
 				className={cn('page-title min-w-0 flex-1 truncate', expanded && 'sr-only flex-none')}
 			>
-				Chats
+				{t('chatListHeader.chats')}
 			</Heading>
 			<ChatSearchField
 				workspaceId={workspaceId}
@@ -185,7 +201,7 @@ export function ChatListHeader({
 				{menu}
 				<Tooltip>
 					<TooltipTrigger asChild>{newChat}</TooltipTrigger>
-					<TooltipContent>New chat</TooltipContent>
+					<TooltipContent>{t('chatListHeader.newChat')}</TooltipContent>
 				</Tooltip>
 			</div>
 		</div>

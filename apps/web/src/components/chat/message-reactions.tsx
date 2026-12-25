@@ -6,6 +6,7 @@ import { QUICK_REACTIONS, hasReacted, reactionLabel } from '@/lib/message-reacti
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { SmilePlus } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // Padded to a 32px target on phones and wherever any coarse pointer exists (an iPad with a
 // trackpad reports a fine primary pointer), the same rule the Reply button follows.
@@ -35,6 +36,7 @@ export function ReactButton({
 	className?: string
 	iconSize?: number
 }) {
+	const { t } = useTranslation('chats')
 	const [open, setOpenState] = useState(false)
 	const setOpen = (next: boolean) => {
 		setOpenState(next)
@@ -45,7 +47,7 @@ export function ReactButton({
 			<PopoverTrigger asChild>
 				<button
 					type="button"
-					aria-label="Add reaction"
+					aria-label={t('messageReactions.addReaction')}
 					disabled={disabled}
 					className={cn(REACT_BUTTON_CLASS, className)}
 				>
@@ -56,7 +58,7 @@ export function ReactButton({
 				align="start"
 				side="top"
 				className="flex w-auto items-center gap-0.5 p-1"
-				aria-label="React with an emoji"
+				aria-label={t('messageReactions.reactWithAnEmoji')}
 			>
 				{QUICK_REACTIONS.map((emoji) => {
 					const mine = hasReacted(reactions, emoji)
@@ -65,7 +67,11 @@ export function ReactButton({
 							key={emoji}
 							type="button"
 							aria-pressed={mine}
-							aria-label={mine ? `Take back ${emoji}` : `React with ${emoji}`}
+							aria-label={
+								mine
+									? t('messageReactions.takeBackEmoji', { emoji })
+									: t('messageReactions.reactWithEmoji', { emoji })
+							}
 							onClick={() => {
 								onToggle(emoji)
 								setOpen(false)
@@ -102,6 +108,7 @@ export function ReactionChips({
 	disabled?: boolean
 	className?: string
 }) {
+	const { t } = useTranslation('chats')
 	if (!reactions || reactions.length === 0) return null
 	return (
 		<TooltipProvider delayDuration={150}>
@@ -112,7 +119,11 @@ export function ReactionChips({
 						<button
 							type="button"
 							aria-pressed={reaction.reactedByMe}
-							aria-label={`${label}. ${reaction.reactedByMe ? 'Press to take it back' : 'Press to add yours'}`}
+							aria-label={
+								reaction.reactedByMe
+									? t('messageReactions.labelPressToTakeItBack', { label })
+									: t('messageReactions.labelPressToAddYours', { label })
+							}
 							disabled={disabled}
 							onClick={() => onToggle(reaction.emoji)}
 							className={cn(

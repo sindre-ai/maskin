@@ -1,5 +1,6 @@
 import type { MessageResponse, ReplyThreadParticipant, ReplyThreadSummary } from '@/lib/api'
 import { uiLocale } from '@/lib/ui-language'
+import i18n from 'i18next'
 
 /**
  * Whether a message belongs in the main timeline. The server returns replies
@@ -62,7 +63,7 @@ export function threadParticipantIds(
 
 /** The reply count a person has not seen, or the total when nothing is new. */
 function replyCountWord(count: number): string {
-	return `${count} ${count === 1 ? 'reply' : 'replies'}`
+	return i18n.t('chats:messageThreads.replies', { count })
 }
 
 /**
@@ -77,12 +78,12 @@ export function threadStateLabel(
 ): string {
 	const unread = summary.unreadCount > 0
 	const head = unread
-		? `${summary.unreadCount} new ${summary.unreadCount === 1 ? 'reply' : 'replies'}`
+		? i18n.t('chats:messageThreads.newReplies', { count: summary.unreadCount })
 		: replyCountWord(summary.replyCount)
 	if (!time) return head
 	return unread || options.lastWord === false
-		? `${head} \u00b7 ${time}`
-		: `${head} \u00b7 last ${time}`
+		? i18n.t('chats:messageThreads.headAndTime', { head, time })
+		: i18n.t('chats:messageThreads.headAndLastTime', { head, time })
 }
 
 /** Replies the person has not seen across a set of threads, as the number of threads with news. */
