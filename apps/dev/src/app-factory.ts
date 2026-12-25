@@ -90,6 +90,7 @@ import integrationsLinkedinRoutes from './routes/integrations-linkedin-unipile'
 import integrationsLinkedinMcpRoutes from './routes/integrations-linkedin-unipile-mcp'
 import integrationsMicrosoftMcpRoutes from './routes/integrations-microsoft-mcp'
 import integrationsOAuthAppRoutes from './routes/integrations-oauth-app'
+import integrationsProtokolRoutes, { protokolWebhookApp } from './routes/integrations-protokol'
 import integrationsReadmeRoutes from './routes/integrations-readme'
 import integrationsResendRoutes from './routes/integrations-resend'
 import integrationsSkjaldConnectRoutes from './routes/integrations-skjald-connect'
@@ -546,6 +547,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		// The Skjald app trades its one-time connect code here. It has no API key, so the code and its PKCE
 		// verifier are the credential (routes/integrations-skjald-connect.ts).
 		if (path === '/api/integrations/skjald/exchange' && method === 'POST') return next()
+		// Protokol Cloud does the same with its one-time code (routes/integrations-protokol.ts).
+		if (path === '/api/integrations/protokol/exchange' && method === 'POST') return next()
 		// R11-C · linkedin-unipile fan-out webhook. Unipile POSTs the
 		// `account.reconnect` event from outside our network, so it cannot
 		// carry a Maskin API key — authenticated by Unipile v2's per-endpoint
@@ -668,6 +671,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// more specific prefix wins the trie — same ordering as Slack's below.
 	// Skjald's one-click connect has its own two routes under /skjald; mounted before the generic catch-all.
 	app.route('/api/integrations/skjald', integrationsSkjaldConnectRoutes)
+	// Protokol Cloud's link: authorize, exchange and unlink, also before the generic catch-all.
+	app.route('/api/integrations/protokol', integrationsProtokolRoutes)
 	// Deepdots connects from an email and password form, not an OAuth redirect.
 	app.route('/api/integrations/deepdots', integrationsDeepdotsRoutes)
 	// A self-hosted WordPress site connects from a site address and application password form.
@@ -723,6 +728,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// catchall (`/api/webhooks/:provider`) so the more-specific match wins.
 	// Stripe is billing, not an integration provider.
 	app.route('/api/webhooks/stripe', stripeWebhookRoutes)
+	// Protokol's signed deliveries, before the generic /api/webhooks/:provider catch-all.
+	app.route('/api/webhooks/protokol', protokolWebhookApp)
 	app.route('/api/marketplace', marketplaceLoopsRoutes)
 	app.route('/api/mini-apps', miniAppRegenRoutes)
 	// Receipt email delivery, signed by Resend. More specific than the catchall below, mounted first.

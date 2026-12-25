@@ -1198,6 +1198,24 @@ export const api = {
 				body,
 				workspaceId,
 			}),
+		/** Protokol Cloud's link: approve it for this workspace and get the redirect that carries the one-time code back. */
+		protokolAuthorize: (
+			workspaceId: string,
+			body: {
+				state: string
+				redirect_uri: string
+				code_challenge: string
+				code_challenge_method: 'S256'
+			},
+		) =>
+			request<{ redirect_url: string; workspace_name: string }>(
+				'/integrations/protokol/authorize',
+				{
+					method: 'POST',
+					body,
+					workspaceId,
+				},
+			),
 		resendDnsPrecheck: (workspaceId: string, domain: string) =>
 			request<{ existing_mx: string[]; is_subdomain: boolean; warn: boolean }>(
 				'/integrations/resend/dns-precheck',

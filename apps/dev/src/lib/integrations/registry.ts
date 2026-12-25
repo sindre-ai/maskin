@@ -105,6 +105,7 @@ import { config as pipedriveConfig } from './providers/pipedrive/config'
 import { config as planetscaleConfig } from './providers/planetscale/config'
 import { config as posthogConfig } from './providers/posthog/config'
 import { config as powerBiConfig } from './providers/power-bi/config'
+import { config as protokolConfig } from './providers/protokol/config'
 import { config as rampConfig } from './providers/ramp/config'
 import { config as resendConfig } from './providers/resend/config'
 import { config as retoolConfig } from './providers/retool/config'
@@ -536,6 +537,10 @@ providers.set('resend', {
 
 providers.set('custom-mcp', {
 	config: customMcpConfig,
+})
+
+providers.set('protokol', {
+	config: protokolConfig,
 })
 
 providers.set('skjald', {
