@@ -419,7 +419,7 @@ describe('Loops read API integration', () => {
 			})
 			await targetOf(loop.id, {
 				title: 'Calls',
-				metadata: { source: 'calls', target: 10, period_unit: 'day' },
+				metadata: { source: 'calls', actual: 0, target: 10, period_unit: 'day' },
 			})
 			await targetOf(loop.id, {
 				title: 'Replies',
