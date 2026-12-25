@@ -972,6 +972,23 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
+	it('objects_list_arrived carries duration_ms when given, and omits it otherwise', () => {
+		const capture = captureSpy()
+
+		trackObjectsListArrived({ nav_type: 'direct', objectType: 'bet', duration_ms: 420 })
+		trackObjectsListArrived({ nav_type: 'direct', objectType: 'bet' })
+
+		expect(capture).toHaveBeenNthCalledWith(1, 'objects_list_arrived', {
+			nav_type: 'direct',
+			objectType: 'bet',
+			duration_ms: 420,
+		})
+		expect(capture).toHaveBeenNthCalledWith(2, 'objects_list_arrived', {
+			nav_type: 'direct',
+			objectType: 'bet',
+		})
+	})
+
 	it('objects_list_arrived accepts direct and link for the always-emit path', () => {
 		const capture = captureSpy()
 
