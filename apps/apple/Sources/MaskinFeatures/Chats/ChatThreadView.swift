@@ -85,19 +85,11 @@ struct ChatThreadView: View {
 	/// The thread open on top of this chat (a pushed screen).
 	@State private var threadRoute: ThreadRoute?
 	@State private var showingLinked = false
-	/// Threads for this chat: the list sheet, and the thread pushed inside it.
-	@State private var showingThreads = false
-	@State private var listThreadRoute: ThreadRoute?
 	@State private var selectingText: ChatMessage?
 	/// Tells a reply that arrived after the thread opened from the history it opened with.
 	@State private var handsFreeTracker = HandsFreeTracker()
 	/// A sent message waits out its Undo window here (undo send).
 	@State private var undoSend = UndoSendHold()
-	/// Threads in this chat with replies the person has not seen: the header button's dot.
-	private var unreadThreads: Int {
-		guard let conversations else { return 0 }
-		return ThreadStateText.unreadThreadCount(conversations.threads, conversationID: store.conversationID)
-	}
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
 
 	private static let bottomID = "thread-bottom"
@@ -274,22 +266,6 @@ struct ChatThreadView: View {
 					}
 					.presentationDetents([.large])
 				}
-				.sheet(isPresented: $showingThreads) {
-					NavigationStack {
-						if let conversations {
-							ChatThreadsListScreen(
-								store: conversations, conversationID: store.conversationID, chatTitle: store.title
-							) { item in
-								if let rootID = item.root.serverID { listThreadRoute = ThreadRoute(rootID: rootID) }
-							}
-							.toolbar {
-								ToolbarItem(placement: .confirmationAction) { Button("Done") { showingThreads = false } }
-							}
-							.navigationDestination(item: $listThreadRoute) { route in threadDestination(route) }
-						}
-					}
-					.presentationDetents([.large])
-				}
 				.task { if let conversations { await conversations.refreshThreads() } }
 				.linkedItems(runtime)
 				.sheet(item: $caughtSecret) { caught in
@@ -333,50 +309,32 @@ struct ChatThreadView: View {
 	@ToolbarContentBuilder
 	private var toolbarContent: some ToolbarContent {
 		ToolbarItem(placement: .principal) {
-			// The people's pictures sit beside the name, not in the button capsule on the right.
-			HStack(spacing: MaskinSpace.s5) {
-				if !memberStack.isEmpty {
-					if ThreadNav.showsMemberStack(participants: store.participants, flow: flow) {
-						Button(action: onShowParticipants) {
-							ThreadNavAvatars(participants: memberStack, leadID: flow?.leadID, limit: flow == nil ? 4 : 3)
-						}
-						.buttonStyle(.maskinPressed)
-						.accessibilityHint("Opens People")
-					} else {
-						ThreadNavAvatars(participants: Array(memberStack.prefix(1)), leadID: nil, limit: 1)
-					}
-				}
-				VStack(spacing: 0) {
-					ThreadNavTitle(
-						title: navTitle,
-						pinned: conversations?.conversation(id: store.conversationID)?.pinned ?? false,
-						onTap: titleAction ?? {
-							newTitle = store.title
-							renaming = true
-						},
-						hint: titleAction == nil ? "Renames the chat" : nil)
-					ThreadMetaLine(
-						people: ThreadNav.peopleLine(
-							participants: store.participants, currentActorID: store.currentActorID),
-						status: navStatus, onPeople: onShowParticipants)
-				}
+			// The title and the people line get the whole width: no pictures beside them. People opens
+			// from the people line and from the menu.
+			VStack(spacing: 0) {
+				ThreadNavTitle(
+					title: navTitle,
+					pinned: conversations?.conversation(id: store.conversationID)?.pinned ?? false,
+					onTap: titleAction ?? {
+						newTitle = store.title
+						renaming = true
+					},
+					hint: titleAction == nil ? "Renames the chat" : nil)
+				ThreadMetaLine(
+					people: ThreadNav.peopleLine(
+						participants: store.participants, currentActorID: store.currentActorID),
+					status: navStatus, onPeople: onShowParticipants)
 			}
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
-			if conversations != nil {
-				Button { showingThreads = true } label: {
-					Image(systemName: "bubble.left.and.text.bubble.right")
+			if let runtime {
+				// All agents in the workspace: the same Agents screen as the profile menu, over this chat.
+				Button { runtime.showAgents = true } label: {
+					Image(systemName: "sparkles")
 						.foregroundStyle(MaskinColor.ink)
-						// A dot, not a number, when any thread in this chat has replies you have not seen.
-						.overlay(alignment: .topTrailing) {
-							if unreadThreads > 0 {
-								Circle().fill(MaskinColor.sigInk).frame(width: MaskinSpace.s3, height: MaskinSpace.s3)
-									.offset(x: MaskinSpace.s2, y: -MaskinSpace.s2)
-							}
-						}
 				}
-				.accessibilityLabel(ThreadStateText.headerLabel(unreadThreads: unreadThreads))
+				.accessibilityLabel("Agents")
 			}
 			Menu {
 				// The bar holds only this menu and Live (v3); what used to sit beside them lives here.
@@ -446,12 +404,12 @@ struct ChatThreadView: View {
 				Button {
 					liveMeeting.present(.thread(chat: store, lead: lead))
 				} label: {
-					// The primary action of the bar: a filled inverse disc, like the profile avatar.
+					// The primary action of the bar: a black disc (white glyph; inverse in dark mode).
 					Image(systemName: "waveform")
 						.maskinSymbol(16, weight: .semibold)
-						.foregroundStyle(MaskinSurface.onNavInk)
+						.foregroundStyle(MaskinSurface.onInverse)
 						.frame(width: MaskinSpace.s14 + MaskinSpace.s2, height: MaskinSpace.s14 + MaskinSpace.s2)
-						.background(Circle().fill(MaskinSurface.navInk))
+						.background(Circle().fill(MaskinSurface.inverse))
 						.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)
 						.contentShape(Circle())
 						.accessibilityLabel("Live")
@@ -513,13 +471,6 @@ struct ChatThreadView: View {
 	private var chatLink: URL? {
 		guard let workspaceID = runtime?.environment.workspaceId else { return nil }
 		return DeepLink.chat(workspaceId: workspaceID, id: store.conversationID).universalURL()
-	}
-
-	/// Members for the nav stack: in a flow the lead first, then the rest; in a group, everyone else.
-	private var memberStack: [ChatParticipant] {
-		let others = store.participants.filter { $0.id != store.currentActorID }
-		guard let leadID = flow?.leadID, let lead = others.first(where: { $0.id == leadID }) else { return others }
-		return [lead] + others.filter { $0.id != leadID }
 	}
 
 	// MARK: Content

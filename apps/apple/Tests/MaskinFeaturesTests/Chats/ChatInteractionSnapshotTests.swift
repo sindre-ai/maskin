@@ -224,8 +224,6 @@ struct ChatInteractionSnapshotTests {
 		#expect(ThreadNav.status(presences: [], flow: flow) == .quiet("Q4 launch flow"))
 		#expect(ThreadNav.status(presences: [(relay, .typing)], flow: flow) == .live("Relay working"))
 		#expect(ThreadNav.status(presences: [(relay, .working), (forge, .working)], flow: flow) == .live("2 working"))
-		#expect(!ThreadNav.showsMemberStack(participants: [relay, sam], flow: nil))
-		#expect(ThreadNav.showsMemberStack(participants: [relay, sam, forge], flow: nil))
 	}
 
 	@Test("jump-to-latest, pinned strip, and quick replies render", arguments: [false, true])

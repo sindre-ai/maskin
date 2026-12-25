@@ -76,11 +76,6 @@ enum ThreadNav {
 		default: return "\(others.prefix(2).map(\.name).joined(separator: ", ")) +\(others.count - 2)"
 		}
 	}
-
-	/// Group chats (3+ members) show the member stack on the right; 1:1 shows no avatar.
-	static func showsMemberStack(participants: [ChatParticipant], flow: ChatFlowContext?) -> Bool {
-		flow != nil || participants.count >= 3
-	}
 }
 
 /// The centred nav-bar title: 16pt bold name with the 12pt status line under it.
