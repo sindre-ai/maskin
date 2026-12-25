@@ -7,14 +7,27 @@ export const MODULE_NAME = 'Decisions'
 export const DECISION_TYPE = 'decision' as const
 export const DECISION_DISPLAY_NAME = 'Decision'
 
-export const DECISION_STATUSES = ['decided', 'review due', 'checked', 'reversed']
+/**
+ * proposed: written from what was seen, waiting for a person to confirm it (becomes decided) or
+ * drop it (becomes discarded, what was shown is kept).
+ */
+export const DECISION_STATUSES = [
+	'proposed',
+	'decided',
+	'review due',
+	'checked',
+	'reversed',
+	'discarded',
+]
 
 /**
  * Where a record came from. card_answer is written by the server when a person answers a
- * decision card (tap, typed reply) or when a card's default is taken on silence. agent_reported
+ * decision card (tap, typed reply) or when a card's default is taken on silence. action is written
+ * by the server from what was done (a status move, a merge, a trigger switched), with the message
+ * of the person who asked linked in allowed_by_kind and allowed_by_id. agent_reported
  * and protokol are written by the one who made the call, so they are self-reported.
  */
-export const DECISION_SOURCES = ['card_answer', 'agent_reported', 'protokol'] as const
+export const DECISION_SOURCES = ['card_answer', 'action', 'agent_reported', 'protokol'] as const
 export type DecisionSource = (typeof DECISION_SOURCES)[number]
 
 export const DECISION_OUTCOMES = ['good', 'bad', 'mixed']
@@ -49,6 +62,15 @@ export const DECISION_FIELDS: FieldDefinition[] = [
 	{ name: 'recommended_option', type: 'text' },
 	{ name: 'chosen_option', type: 'text' },
 	{ name: 'followed_recommendation', type: 'enum', values: ['yes', 'no', 'typed'] },
+	{ name: 'action_kind', type: 'enum', values: ['status_move', 'merge', 'trigger_toggle'] },
+	{ name: 'action_key', type: 'text' },
+	{ name: 'target_type', type: 'text' },
+	{ name: 'target_id', type: 'text' },
+	{ name: 'from_status', type: 'text' },
+	{ name: 'to_status', type: 'text' },
+	{ name: 'allowed_by_kind', type: 'enum', values: ['chat_message', 'comment'] },
+	{ name: 'allowed_by_id', type: 'text' },
+	{ name: 'acted_by', type: 'text' },
 	{ name: 'colour', type: 'enum', values: DECISION_COLOURS },
 	{ name: 'factors', type: 'text' },
 ]

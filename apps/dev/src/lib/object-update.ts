@@ -10,6 +10,7 @@ import {
 } from '@maskin/shared'
 import { and, eq, ne } from 'drizzle-orm'
 import type { z } from 'zod'
+import { recordStatusMove } from './action-decision-record'
 import { trackAgentOnboardingDone } from './analytics/agent-onboarding-events'
 import { trackSupportItemResolved } from './analytics/support-events'
 import { recordEvent } from './events/record-event'
@@ -40,6 +41,8 @@ export interface ApplyObjectUpdateInput {
 	 * approved done-when list is refused without it (see lib/outcome-check.ts).
 	 */
 	outcomeCheckId?: string
+	/** The change is a tap on a decision card: the card answer holds the record, so none is written here. */
+	viaCard?: boolean
 }
 
 export interface ApplyObjectUpdateResult {
@@ -210,6 +213,23 @@ export async function applyObjectUpdate(
 		data: { changes },
 		provenance: { sessionId, entityKind: 'object' },
 	})
+
+	// A bet's move, or a task's move to done or discarded, leaves a decision record in the same step.
+	// It never fails the update: the write runs in its own savepoint and a failure is only logged.
+	if (action === 'status_changed') {
+		await recordStatusMove(tx, {
+			workspaceId: current.workspaceId,
+			actorId,
+			actorType: input.actorType,
+			sessionId,
+			viaCard: input.viaCard,
+			objectId: id,
+			objectType: current.type,
+			fromStatus: current.status,
+			toStatus: row.status,
+			at: row.updatedAt ?? new Date(),
+		})
+	}
 
 	// A released send's text edited afterwards is one of the signals that drops its mandate row one
 	// tier (spec section 5b.2). Only an edit that changes what would be sent matters.
