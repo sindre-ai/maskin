@@ -31,6 +31,10 @@ const event = (n: number, extra: Record<string, unknown> = {}) => ({
 	...extra,
 })
 
+/** Matches a count or null, for loops over tools whose fake data this check does not depend on. */
+const maybeNumber = { asymmetricMatch: (v: unknown) => v === null || typeof v === 'number' }
+const maybeBoolean = { asymmetricMatch: (v: unknown) => v === null || typeof v === 'boolean' }
+
 const json = (body: unknown, status = 200) =>
 	new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -296,6 +300,8 @@ describe('Microsoft MCP server', () => {
 			actorId: 'agent-1',
 			sessionId: 'sess-1',
 			workspaceId: 'ws-1',
+			rows: 2,
+			empty: false,
 		})
 	})
 
@@ -319,6 +325,8 @@ describe('Microsoft MCP server', () => {
 				actorId: 'agent-1',
 				sessionId: 'sess-1',
 				workspaceId: 'ws-1',
+				rows: maybeNumber,
+				empty: maybeBoolean,
 			})
 		}
 		expect(trackToolCalled).toHaveBeenCalledTimes(4)
@@ -337,6 +345,8 @@ describe('Microsoft MCP server', () => {
 			actorId: 'agent-1',
 			sessionId: 'sess-1',
 			workspaceId: 'ws-1',
+			rows: null,
+			empty: null,
 		})
 	})
 
@@ -985,6 +995,8 @@ describe('Microsoft MCP server: files', () => {
 				actorId: 'agent-1',
 				sessionId: 'sess-1',
 				workspaceId: 'ws-1',
+				rows: maybeNumber,
+				empty: maybeBoolean,
 			})
 		}
 	})
@@ -1008,6 +1020,8 @@ describe('Microsoft MCP server: files', () => {
 				actorId: 'agent-1',
 				sessionId: 'sess-1',
 				workspaceId: 'ws-1',
+				rows: maybeNumber,
+				empty: maybeBoolean,
 			})
 		}
 	})

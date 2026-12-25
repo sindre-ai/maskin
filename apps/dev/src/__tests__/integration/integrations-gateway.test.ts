@@ -135,6 +135,8 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 	it('counts a call let through with the tool and outcome but no arguments, and a refused one as denied', async () => {
 		const s = await setup()
 		await post(appFor(s.reader.id), s.ws.id, call('list_issues'))
+		// The success event goes out once the answer has been read for its row count.
+		await vi.waitFor(() => expect(toolCalledMock).toHaveBeenCalledTimes(1))
 		await post(appFor(s.reader.id), s.ws.id, call('create_issue'))
 
 		expect(toolCalledMock).toHaveBeenCalledTimes(2)
@@ -147,6 +149,9 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 			sessionId: null,
 			workspaceId: s.ws.id,
 			accessLevel: 'read',
+			// The answer was plain text: not countable, so null and never zero.
+			rows: null,
+			empty: null,
 		})
 		// One event per refusal: the refusal code and the agent's level, never text.
 		expect(toolCalledMock).toHaveBeenNthCalledWith(2, {
@@ -158,6 +163,96 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 			sessionId: null,
 			workspaceId: s.ws.id,
 			accessLevel: 'read',
+		})
+	})
+
+	describe('row count on the tool call event', () => {
+		const answer = (result: unknown, contentType = 'application/json') => {
+			const body = JSON.stringify({ jsonrpc: '2.0', id: 1, result })
+			fetchMock.mockImplementation(
+				async () =>
+					new Response(
+						contentType.includes('event-stream') ? `event: message\ndata: ${body}\n\n` : body,
+						{
+							status: 200,
+							headers: { 'content-type': contentType },
+						},
+					),
+			)
+		}
+		const text = (payload: unknown) => ({
+			content: [{ type: 'text', text: JSON.stringify(payload) }],
+		})
+		const counted = async () => {
+			const s = await setup()
+			const res = await post(appFor(s.reader.id), s.ws.id, call('list_issues'))
+			// The agent still gets the whole answer.
+			expect(res.status).toBe(200)
+			expect(await res.text()).toContain('"result"')
+			await vi.waitFor(() => expect(toolCalledMock).toHaveBeenCalledTimes(1))
+			const { rows, empty, outcome } = toolCalledMock.mock.calls[0]?.[0] ?? {}
+			return { rows, empty, outcome }
+		}
+
+		it('counts an answer that is a JSON array', async () => {
+			answer(text([{ id: 1 }, { id: 2 }, { id: 3 }]))
+			expect(await counted()).toEqual({ outcome: 'success', rows: 3, empty: false })
+		})
+
+		it('counts an object with a results list, and says empty for an empty one', async () => {
+			answer(text({ results: [{ id: 1 }], next: null }))
+			expect(await counted()).toEqual({ outcome: 'success', rows: 1, empty: false })
+			toolCalledMock.mockClear()
+			answer(text({ results: [] }))
+			expect(await counted()).toEqual({ outcome: 'success', rows: 0, empty: true })
+		})
+
+		it('counts structured content', async () => {
+			answer({
+				content: [{ type: 'text', text: 'see structured' }],
+				structuredContent: { items: [] },
+			})
+			expect(await counted()).toEqual({ outcome: 'success', rows: 0, empty: true })
+		})
+
+		it('reads an answer sent as an event stream', async () => {
+			answer(text({ results: [{ id: 1 }, { id: 2 }] }), 'text/event-stream')
+			expect(await counted()).toEqual({ outcome: 'success', rows: 2, empty: false })
+		})
+
+		it('reports null, never zero, for plain text, an object with no list and a failed tool result', async () => {
+			answer({ content: [{ type: 'text', text: 'No issues found.' }] })
+			expect(await counted()).toEqual({ outcome: 'success', rows: null, empty: null })
+			toolCalledMock.mockClear()
+			answer(text({ id: 7, title: 'One record' }))
+			expect(await counted()).toEqual({ outcome: 'success', rows: null, empty: null })
+			toolCalledMock.mockClear()
+			answer({ isError: true, content: [{ type: 'text', text: JSON.stringify([{ id: 1 }]) }] })
+			expect(await counted()).toEqual({ outcome: 'success', rows: null, empty: null })
+		})
+
+		it('reports null when the provider answers with something that is not JSON-RPC', async () => {
+			fetchMock.mockImplementation(async () => new Response('<html>nope</html>', { status: 200 }))
+			expect(await counted()).toEqual({ outcome: 'success', rows: null, empty: null })
+		})
+
+		it('still reports an upstream failure as an error with no count', async () => {
+			fetchMock.mockImplementation(async () => new Response('{}', { status: 500 }))
+			const s = await setup()
+			await post(appFor(s.reader.id), s.ws.id, call('list_issues'))
+			expect(toolCalledMock).toHaveBeenCalledOnce()
+			expect(toolCalledMock.mock.calls[0]?.[0]).toMatchObject({
+				outcome: 'error',
+				errorCode: 'HTTP_500',
+				rows: null,
+				empty: null,
+			})
+		})
+
+		it('does not count anything for a call that is not a tool call', async () => {
+			const s = await setup()
+			await post(appFor(s.reader.id), s.ws.id, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
+			expect(toolCalledMock).not.toHaveBeenCalled()
 		})
 	})
 

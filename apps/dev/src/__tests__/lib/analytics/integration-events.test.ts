@@ -197,6 +197,8 @@ describe('trackIntegrationToolCalled', () => {
 			workspace_id: 'ws-1',
 			access_level: null,
 			integration_id: null,
+			rows: null,
+			empty: null,
 		})
 		expect(INTEGRATION_TOOL_CALLED).toBe('integration_tool_called')
 	})
@@ -223,7 +225,37 @@ describe('trackIntegrationToolCalled', () => {
 			workspace_id: 'ws-1',
 			access_level: 'draft',
 			integration_id: null,
+			rows: null,
+			empty: null,
 		})
+	})
+
+	it('carries the number of rows and whether the answer was empty, and nothing else about it', async () => {
+		await trackIntegrationToolCalled({
+			provider: 'linear',
+			tool: 'list_issues',
+			outcome: 'success',
+			errorCode: null,
+			actorId: 'actor-1',
+			sessionId: null,
+			workspaceId: 'ws-1',
+			rows: 0,
+			empty: true,
+		})
+		expect(capturePosthogEventMock.mock.calls.at(-1)?.[2]).toMatchObject({ rows: 0, empty: true })
+
+		await trackIntegrationToolCalled({
+			provider: 'linear',
+			tool: 'list_issues',
+			outcome: 'success',
+			errorCode: null,
+			actorId: 'actor-1',
+			sessionId: null,
+			workspaceId: 'ws-1',
+			rows: 3,
+			empty: false,
+		})
+		expect(capturePosthogEventMock.mock.calls.at(-1)?.[2]).toMatchObject({ rows: 3, empty: false })
 	})
 
 	it('carries the integration id when the caller has it', async () => {

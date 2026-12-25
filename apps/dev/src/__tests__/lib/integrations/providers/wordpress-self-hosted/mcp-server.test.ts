@@ -331,6 +331,8 @@ describe('WordPress MCP server', () => {
 				actorId: 'agent-1',
 				sessionId: 'sess-1',
 				workspaceId: 'ws-1',
+				rows: null,
+				empty: null,
 			})
 		})
 
