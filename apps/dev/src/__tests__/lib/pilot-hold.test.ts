@@ -70,6 +70,34 @@ describe('buildGateCard', () => {
 		expect(card.content).toContain('The call:\n- id: 7c1\n- force: true')
 	})
 
+	it('lists what was checked above the call, and the card keeps its two buttons', () => {
+		const card = buildGateCard({
+			agentName: 'Bookkeeper',
+			flowTitle: 'Bookkeeping',
+			tool: 'BookVoucher',
+			step: 'rule',
+			argLines: ['voucherGuid: a4cf2618'],
+			checkLines: ['Date: 2026-07-08', 'Checked: Receipt: a file is attached to the voucher.'],
+		})
+		const content = card.content
+		expect(content).toContain(
+			'What was checked first:\n- Date: 2026-07-08\n- Checked: Receipt: a file is attached to the voucher.',
+		)
+		expect(content.indexOf('What was checked first:')).toBeLessThan(content.indexOf('The call:'))
+		expect(card.decision.options.map((option) => option.label)).toEqual(['Approve', 'Reject'])
+	})
+
+	it('has no checked block when nothing was checked', () => {
+		const card = buildGateCard({
+			agentName: 'Bookkeeper',
+			flowTitle: 'Bookkeeping',
+			tool: 'BookVoucher',
+			step: 'rule',
+			checkLines: [],
+		})
+		expect(card.content).not.toContain('What was checked first')
+	})
+
 	it('leaves the call block out when there are no arguments', () => {
 		const card = buildGateCard({
 			agentName: 'Site editor',
