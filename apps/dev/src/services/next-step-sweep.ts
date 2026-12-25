@@ -251,6 +251,8 @@ export async function findObjectsWithLiveDecisionCard(
 export interface NextStepSweepOptions {
 	intervalMs?: number
 	now?: () => Date
+	/** Looked at every tick, flagged workspace or not: runs that ended with the decision to continue still unmade. */
+	continuation?: { catchUp(now: Date): Promise<void> }
 }
 
 export class NextStepSweep {
@@ -258,6 +260,7 @@ export class NextStepSweep {
 	private running = false
 	private now: () => Date
 	private intervalMs: number
+	private continuation: NextStepSweepOptions['continuation'] | null
 
 	constructor(
 		private db: Database,
@@ -265,6 +268,7 @@ export class NextStepSweep {
 	) {
 		this.intervalMs = opts.intervalMs ?? SWEEP_INTERVAL_MS
 		this.now = opts.now ?? (() => new Date())
+		this.continuation = opts.continuation ?? null
 	}
 
 	start(): void {
@@ -296,6 +300,11 @@ export class NextStepSweep {
 		if (this.running) return
 		this.running = true
 		try {
+			await this.continuation
+				?.catchUp(this.now())
+				.catch((err) =>
+					logger.error('Session continuation catch-up failed', { error: String(err) }),
+				)
 			for (const workspaceId of this.flaggedWorkspaceIds()) {
 				await this.sweepWorkspace(workspaceId).catch((err) =>
 					logger.error('Next step sweep failed for a workspace', {

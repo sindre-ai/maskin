@@ -93,6 +93,7 @@ import { OrphanThreadDetector } from './services/orphan-thread-detector'
 import { PosthogAccountSync } from './services/posthog-account-sync'
 import { ResendDomainVerifier } from './services/resend-domain-verifier'
 import { RuntimeTelemetry } from './services/runtime-telemetry'
+import { SessionContinuation } from './services/session-continuation'
 import { SessionDispatchQueue } from './services/session-dispatch-queue'
 import { SessionDispatcher } from './services/session-dispatcher'
 import { configureSessionLifecycle } from './services/session-lifecycle'
@@ -309,7 +310,10 @@ commentDispatcher.start()
 
 // Wakes the driver when its child tasks close, a blocker clears, its object is moved by someone
 // else or a decision card expires. Does nothing unless the workspace has the driver-wake flag.
-const driverWaker = new DriverWaker(db, notifyBridge)
+// It also hands every run that ended to the continuation, which starts the next run on a task that
+// still has an open, due next step (FEATURE_SESSION_CONTINUE=0 turns that off).
+const sessionContinuation = new SessionContinuation(db)
+const driverWaker = new DriverWaker(db, notifyBridge, { sessionEnd: sessionContinuation })
 driverWaker.start()
 
 // Creates a flow stage's standard tasks (metadata.stage_tasks on the flow) when an object enters the
@@ -320,7 +324,7 @@ stageTaskCreator.start()
 // Finds objects with an overdue or missing next step and wakes their driver. Only looks at
 // workspaces with the next-step-sweep flag, and is record-only there until the workspace has been
 // swept for 3 days and has the next-step-sweep-wake flag.
-const nextStepSweep = new NextStepSweep(db)
+const nextStepSweep = new NextStepSweep(db, { continuation: sessionContinuation })
 nextStepSweep.start()
 
 // Carries out the default on silence of a decision card whose deadline passed with no answer.

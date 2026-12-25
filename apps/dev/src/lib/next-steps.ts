@@ -13,6 +13,7 @@ import {
 import {
 	LIVE_FLOW_STATUSES,
 	MIN_WAKE_LEAD_MINUTES,
+	NEXT_STEP_WAIT_HOURS,
 	TERMINAL_STATUSES_BY_TYPE,
 } from '@maskin/shared'
 import type {
@@ -23,6 +24,7 @@ import type {
 	UpdateNextStepInput,
 } from '@maskin/shared'
 import { and, asc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm'
+import { selfStartedRunReason } from '../services/self-start-limits'
 import { postComment } from './comments'
 import { isDecisionCardLive } from './decision-card-live'
 import { recordEvent } from './events/record-event'
@@ -30,6 +32,62 @@ import { recordEvent } from './events/record-event'
 type NextStepRow = typeof nextSteps.$inferSelect
 
 const LIVE_STATUSES = ['open', 'blocked'] as const
+
+/** Env switch for the whole feature: 0 turns off the next-run decision and the waits_for rule. */
+export const SESSION_CONTINUE_KILLSWITCH_ENV_VAR = 'FEATURE_SESSION_CONTINUE'
+
+/**
+ * Steps made before this time count as waits, whatever they say, so nothing that was set before the
+ * platform began starting the next run starts running by itself. Set to the first day the rule is
+ * live: move it forward if the deploy slips.
+ */
+export const SESSION_CONTINUE_STARTS_AT = new Date('2026-12-26T00:00:00Z')
+
+const FAR_DUE_MS = NEXT_STEP_WAIT_HOURS * 60 * 60_000
+
+/** Due further away than a wait must be explained for. */
+export function isFarDue(dueAt: Date, now: Date): boolean {
+	return dueAt.getTime() - now.getTime() > FAR_DUE_MS
+}
+
+/**
+ * Whether a step is a wait, so no run starts for it: it is blocked, or it is open, due more than
+ * NEXT_STEP_WAIT_HOURS away and says what it waits on, or it was made before the rule went live.
+ */
+export function isNextStepWait(
+	step: { status: string; dueAt: Date; createdAt: Date; waitsFor: string | null },
+	now: Date,
+): boolean {
+	if (step.status === 'blocked') return true
+	if (step.createdAt < SESSION_CONTINUE_STARTS_AT) return true
+	return isFarDue(step.dueAt, now) && Boolean(step.waitsFor)
+}
+
+const WAITS_FOR_REFUSAL =
+	'This step is due more than 4 hours from now, so say what you are waiting for in waits_for (one plain sentence), or do the step now. Without a stated reason a run that ends with this step open starts the next run on its own.'
+
+/**
+ * A step an agent writes for itself on a task, from a run that started on its own, that is due far
+ * away must say what it waits on. Refused otherwise, so a far date is never a way to hide work.
+ * A person's run, a blocked step, a step for someone else and other objects are not checked.
+ */
+async function assertWaitStated(
+	tx: Transaction,
+	ctx: WriteContext,
+	object: { type: string; workspaceId: string },
+	step: { ownerId: string; status: string; dueAt: Date; waitsFor: string | null | undefined },
+	env: NodeJS.ProcessEnv = process.env,
+) {
+	if (env[SESSION_CONTINUE_KILLSWITCH_ENV_VAR] === '0') return
+	if (object.type !== 'task' || step.status !== 'open' || step.waitsFor) return
+	if (step.ownerId !== ctx.actorId || !isFarDue(step.dueAt, new Date())) return
+	const reason = await selfStartedRunReason(tx, {
+		workspaceId: object.workspaceId,
+		actorId: ctx.actorId,
+		sessionId: ctx.sessionId ?? undefined,
+	})
+	if (reason) throw new NextStepError('BAD_REQUEST', WAITS_FOR_REFUSAL)
+}
 
 /** A write the caller got wrong or cannot make. The route maps the code to a status. */
 export class NextStepError extends Error {
@@ -54,6 +112,7 @@ export function serializeNextStep(row: NextStepRow): NextStepResponse {
 		blocked_on_actor_id: row.blockedOnActorId,
 		blocked_on_decision_comment_id: row.blockedOnDecisionCommentId,
 		blocked_reason: row.blockedReason,
+		waits_for: row.waitsFor,
 		evidence: row.evidence,
 		wake_count: row.wakeCount,
 		created_by: row.createdBy,
@@ -414,6 +473,12 @@ export async function setNextStep(
 		await assertBlockedOnExists(tx, object, blockedOn)
 		await assertAgentBlockHasCard(tx, object, ctx.actorId, blockedOn)
 	}
+	await assertWaitStated(tx, ctx, object, {
+		ownerId,
+		status: blockedOn ? 'blocked' : 'open',
+		dueAt: new Date(input.due_at),
+		waitsFor: input.waits_for,
+	})
 
 	const now = new Date()
 	const live = await getLiveNextStep(tx, object.id)
@@ -446,6 +511,7 @@ export async function setNextStep(
 			ownerActorId: ownerId,
 			dueAt: new Date(input.due_at),
 			status: blockedOn ? 'blocked' : 'open',
+			waitsFor: input.waits_for ?? null,
 			...blockedColumns(blockedOn),
 			createdBy: ctx.actorId,
 			sessionId: await knownSessionId(tx, object.workspaceId, ctx.sessionId),
@@ -551,11 +617,22 @@ export async function updateNextStep(
 		blocked = blockedColumns(null)
 	}
 
+	const waitsFor = input.waits_for ?? live.waitsFor
+	if (status === 'open' && (input.due_at !== undefined || live.status !== 'open')) {
+		await assertWaitStated(tx, ctx, object, {
+			ownerId: input.owner_id ?? live.ownerActorId ?? '',
+			status,
+			dueAt: input.due_at ? new Date(input.due_at) : live.dueAt,
+			waitsFor,
+		})
+	}
+
 	const now = new Date()
 	const [row] = await tx
 		.update(nextSteps)
 		.set({
 			status,
+			waitsFor,
 			action: input.action ?? live.action,
 			ownerActorId: input.owner_id ?? live.ownerActorId,
 			dueAt: input.due_at ? new Date(input.due_at) : live.dueAt,
@@ -649,7 +726,12 @@ export async function scheduleNextStep(
 		.where(eq(actors.id, ownerId))
 	if (!owner) throw new NextStepError('BAD_REQUEST', 'owner_id is not an agent or person')
 
-	const base = { action: input.action, due_at: input.due_at, replace: input.replace }
+	const base = {
+		action: input.action,
+		due_at: input.due_at,
+		replace: input.replace,
+		waits_for: input.waits_for,
+	}
 	const now = new Date()
 	const dueAt = new Date(input.due_at)
 

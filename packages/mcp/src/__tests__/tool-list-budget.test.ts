@@ -78,7 +78,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // expected_sha256 and allow_shrink to create_file and update_file (+1,602 characters over main's
 // 226,164), so about 227,766 on the merged list. Budget 228,000, set from the measured wire size
 // (248,086 bytes) and the guard's own measured delta, not from adding the two raises.
-const TOOL_LIST_BUDGET = 228_000
+// Raised 26 Dec 2026 for waits_for on set_next_step, update_next_step and schedule_next_step (about
+// 200 characters of wording each, estimated): main's 228,000 plus 600, so 228,600.
+const TOOL_LIST_BUDGET = 228_600
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

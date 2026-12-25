@@ -1349,6 +1349,9 @@ export const nextSteps = pgTable(
 			mode: 'number',
 		}).references(() => events.id, { onDelete: 'cascade' }),
 		blockedReason: text('blocked_reason'),
+		// What an open step due more than 4 hours away waits on, in one plain sentence. A step with
+		// it set is a wait: the platform does not start the next run for it. See 0206.
+		waitsFor: text('waits_for'),
 		evidence: text('evidence'),
 		wakeTriggerId: uuid('wake_trigger_id').references(() => triggers.id, {
 			onDelete: 'set null',

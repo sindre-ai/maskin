@@ -55,7 +55,9 @@ import { createMcpServer } from '../server'
 // Raised 26 Dec 2026 where the binary upload bet met main: the guard PR's create_file and update_file
 // params (expected_size_bytes, expected_sha256, allow_shrink) on top of main's iCloud mail raise.
 // 248,086 bytes measured on the merged list, so the budget is 248,300 (not the two raises added).
-const WIRE_TOOL_LIST_BUDGET = 248_300
+// Raised 26 Dec 2026 for waits_for on the three next-step tools (about 250 bytes each, estimated):
+// main's 248,300 plus 800, so 249,100.
+const WIRE_TOOL_LIST_BUDGET = 249_100
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
