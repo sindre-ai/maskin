@@ -69,7 +69,7 @@ describe('YouTube action card', () => {
 		targetVideoId: 'vid1',
 		channelLabel: 'Maskin channel',
 		agentNote: 'Please approve, it is safe.',
-		expiresAt: new Date('2099-01-01T00:00:00Z'),
+		expiresAt: new Date('2026-01-08T00:00:00Z'),
 	}
 
 	it.each(YOUTUBE_ACTION_KINDS)('is a valid decision that follows the house style (%s)', (kind) => {

@@ -36,6 +36,19 @@ export function isSkipOrHoldLabel(label: string): boolean {
 	return /^(skip|hold)\b/i.test(label.trim())
 }
 
+/**
+ * Every card ends. A card posted without `expires_at` gets one this long after posting (ASSUMED
+ * number, one constant), and a date further out than the maximum is refused, because the lapse
+ * scans only look back this far.
+ */
+export const DEFAULT_CARD_LIFETIME_MS = 48 * 60 * 60_000
+export const MAX_CARD_LIFETIME_MS = 14 * 24 * 60 * 60_000
+
+/** The end date a card gets when its writer left `expires_at` out. */
+export function defaultCardEndsAt(now: Date = new Date()): string {
+	return new Date(now.getTime() + DEFAULT_CARD_LIFETIME_MS).toISOString()
+}
+
 export const DRAFTS_MAX = 10
 export const OPTIONS_MIN = 2
 export const OPTIONS_MAX = 3
@@ -258,7 +271,7 @@ export const commentDecisionSchema = z
 			.datetime({ offset: true })
 			.optional()
 			.describe(
-				'ISO 8601 date-time after which the ask is moot. Set it whenever an option or the ask names a deadline; the card then leaves For You. Must be in the future.',
+				'ISO 8601 date-time after which the ask is moot, within 14 days; left out, 48 hours after posting. Set it when an option or the ask names a deadline.',
 			),
 		no_status_action: z
 			.boolean()
@@ -383,6 +396,16 @@ export function validateDecisionProse(
 		add(
 			'expires_at',
 			`expires_at must be in the future, or the card would never show. Got: "${decision.expires_at}"`,
+		)
+	}
+
+	if (
+		decision.expires_at &&
+		new Date(decision.expires_at).getTime() > now.getTime() + MAX_CARD_LIFETIME_MS
+	) {
+		add(
+			'expires_at',
+			`expires_at is more than 14 days away. A card that long would outlive every check for a lapsed card. Pick a date within 14 days, or leave it out and the card ends 48 hours after posting. Got: "${decision.expires_at}"`,
 		)
 	}
 
