@@ -1,5 +1,6 @@
 import type { Database, Transaction } from '@maskin/db'
 import { type Integration, integrations, workspaceMembers } from '@maskin/db/schema'
+import { deregisterLinkedInMcpInstancesForIntegration } from '@maskin/mcp/linkedin'
 import { and, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { decrypt } from './crypto'
 import { recordEvent } from './events/record-event'
@@ -7,6 +8,8 @@ import { requireCredentials } from './integrations/credential-column'
 import { detachProviderMcpServers } from './integrations/mcp-detach'
 import { getProvider } from './integrations/registry'
 import type { StoredCredentials } from './integrations/types'
+import { LINKEDIN_IDENTITY_PROVIDER } from './linkedin-addon'
+import { syncLinkedInAddonQuantity } from './linkedin-addon-billing'
 import { logger } from './logger'
 import { insertNotificationsWithEvents } from './notifications'
 
@@ -15,6 +18,11 @@ export const ACCOUNT_DELETED_REASON = 'connected_by_deleted_account'
 
 /** What the owners' notification is filed under. */
 export const INTEGRATION_DISCONNECTED_NOTIFICATION = 'integration.disconnected_account_deleted'
+
+/** Statuses that are already off: only the leftover secret is wiped, nothing is revoked or announced. */
+const ALREADY_OFF_STATUSES = ['revoked', 'inactive', 'pending']
+
+const isAlreadyOff = (row: Integration) => ALREADY_OFF_STATUSES.includes(row.status)
 
 export type DisconnectedIntegration = {
 	row: Integration
@@ -34,6 +42,8 @@ export type DisconnectedIntegration = {
  *   - the row, its config and other people's agent access settings stay, so an owner can
  *     reconnect with their own login,
  *   - the workspace owners get one notification naming what was disconnected.
+ * A row that was already off (revoked, inactive, pending) only loses its secret: no audit event,
+ * no provider revoke and no mention in the notice.
  *
  * Left alone: a workspace's own sign-in app (provider mode 'oauth_app'; it is settings, not a
  * person's login) and rows with nothing to wipe. Rows in workspaces erased with the account are
@@ -72,8 +82,8 @@ export async function disconnectIntegrationsOfDeletedActor(
 		.set({
 			credentials: '',
 			dekCiphertext: null,
-			// A row that is already off (revoked, inactive) keeps its status; only its secret goes.
-			status: sql`CASE WHEN ${integrations.status} IN ('revoked', 'inactive') THEN ${integrations.status} ELSE 'inactive' END`,
+			// A row that is already off (revoked, inactive, pending) keeps its status; only its secret goes.
+			status: sql`CASE WHEN ${integrations.status} IN ('revoked', 'inactive', 'pending') THEN ${integrations.status} ELSE 'inactive' END`,
 			updatedAt: new Date(),
 		})
 		.where(
@@ -83,7 +93,9 @@ export async function disconnectIntegrationsOfDeletedActor(
 			),
 		)
 
-	for (const { row } of disconnected) {
+	// Only rows that were live are switched off, audited and announced.
+	const switchedOff = kept.filter((r) => !isAlreadyOff(r))
+	for (const row of switchedOff) {
 		await recordEvent(tx, {
 			workspaceId: row.workspaceId,
 			actorId,
@@ -94,7 +106,7 @@ export async function disconnectIntegrationsOfDeletedActor(
 		})
 	}
 
-	await notifyOwners(tx, actorId, kept)
+	await notifyOwners(tx, actorId, switchedOff)
 	return disconnected
 }
 
@@ -149,10 +161,12 @@ export async function finishIntegrationDisconnects(
 	actorId: string,
 	disconnected: DisconnectedIntegration[],
 ): Promise<void> {
+	const linkedInWorkspaceIds = new Set<string>()
 	for (const { row, credentials } of disconnected) {
+		if (isAlreadyOff(row)) continue
 		try {
 			const provider = getProvider(row.provider)
-			if (credentials && provider.preDisconnect && row.status !== 'pending') {
+			if (credentials && provider.preDisconnect) {
 				await provider.preDisconnect({
 					db,
 					integrationId: row.id,
@@ -169,5 +183,23 @@ export async function finishIntegrationDisconnects(
 			})
 		}
 		await detachProviderMcpServers(db, row, actorId)
+		if (row.provider === LINKEDIN_IDENTITY_PROVIDER) {
+			// Same as a normal disconnect: drop the identity's fan-out MCP instances.
+			deregisterLinkedInMcpInstancesForIntegration(row.id)
+			linkedInWorkspaceIds.add(row.workspaceId)
+		}
+	}
+
+	// The add-on quantity is recomputed from the count of active rows, so this runs after the
+	// commit, once per workspace, or the deleted person's identity stays billed.
+	for (const workspaceId of linkedInWorkspaceIds) {
+		try {
+			await syncLinkedInAddonQuantity(db, workspaceId)
+		} catch (err) {
+			logger.warn('account: LinkedIn add-on sync failed', {
+				workspaceId,
+				error: err instanceof Error ? err.message : String(err),
+			})
+		}
 	}
 }

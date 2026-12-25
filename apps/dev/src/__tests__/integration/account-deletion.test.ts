@@ -39,6 +39,15 @@ import {
 import { jsonGet, jsonRequest } from '../helpers'
 import { db, sql } from './global-setup'
 
+// The LinkedIn add-on is billed per active identity; the real sync calls Stripe.
+const { syncLinkedInAddonQuantity } = vi.hoisted(() => ({
+	syncLinkedInAddonQuantity: vi.fn(async () => ({ outcome: 'noop' })),
+}))
+vi.mock('../../lib/linkedin-addon-billing', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/linkedin-addon-billing')>()),
+	syncLinkedInAddonQuantity,
+}))
+
 const { default: accountRoutes } = await import('../../routes/account')
 
 // Deleting an account runs against real Postgres: what matters is that the person is erased while
@@ -64,6 +73,7 @@ describe('account deletion (integration)', () => {
 	}
 
 	beforeEach(async () => {
+		syncLinkedInAddonQuantity.mockClear()
 		const row = await insertActor(db, {
 			type: 'human',
 			email: `ada-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`,
@@ -535,6 +545,17 @@ describe('account deletion (integration)', () => {
 				createdBy: me.id,
 			})
 			.returning()
+		// A LinkedIn identity is billed per active row. No account id, so nothing is asked of Unipile.
+		const [linkedin] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'linkedin-unipile',
+				status: 'active',
+				credentials: secret(),
+				createdBy: me.id,
+			})
+			.returning()
 		// Not the person's: connected by the colleague. Also a sign-in app the person created.
 		const [theirs] = await db
 			.insert(integrations)
@@ -563,7 +584,7 @@ describe('account deletion (integration)', () => {
 
 		const byId = async (id: string) =>
 			(await db.select().from(integrations).where(eq(integrations.id, id)))[0]
-		for (const row of [mail, scoped]) {
+		for (const row of [mail, scoped, linkedin]) {
 			const after = await byId(row.id)
 			// The row stays (reconnect, agent access); the login does not, and nothing reads it.
 			expect(after?.status).toBe('inactive')
@@ -574,6 +595,7 @@ describe('account deletion (integration)', () => {
 		const revokedAfter = await byId(revoked.id)
 		expect(revokedAfter?.status).toBe('revoked')
 		expect(revokedAfter?.credentials).toBe('')
+		expect(revokedAfter?.dekCiphertext).toBeNull()
 		// Other people's connections and the sign-in app are untouched.
 		expect((await byId(theirs.id))?.status).toBe('active')
 		expect((await byId(theirs.id))?.credentials).toBe(theirs.credentials)
@@ -593,10 +615,21 @@ describe('account deletion (integration)', () => {
 		expect(notes[0]?.targetActorId).toBe(colleague.id)
 		expect(notes[0]?.content).toContain('google-calendar')
 		expect(notes[0]?.content).toContain('google-meet')
-		expect(notes[0]?.content).toContain('slack')
+		expect(notes[0]?.content).toContain('linkedin-unipile')
+		// A row that was already revoked is wiped but not announced as disconnected.
+		expect(notes[0]?.content).not.toContain('slack')
 		expect((notes[0]?.metadata as { integration_ids: string[] }).integration_ids.sort()).toEqual(
-			[mail.id, scoped.id, revoked.id].sort(),
+			[mail.id, scoped.id, linkedin.id].sort(),
 		)
+		const audits = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityType, 'integration'), eq(events.workspaceId, ws.id)))
+		expect(audits.map((e) => e.entityId).sort()).toEqual([mail.id, scoped.id, linkedin.id].sort())
+
+		// The deleted identity leaves the LinkedIn add-on: one recount for the workspace.
+		expect(syncLinkedInAddonQuantity).toHaveBeenCalledTimes(1)
+		expect(syncLinkedInAddonQuantity).toHaveBeenCalledWith(expect.anything(), ws.id)
 	})
 
 	it('leaves the integrations of a workspace erased with the account to the purge', async () => {
