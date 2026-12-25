@@ -306,25 +306,49 @@ struct ChatThreadView: View {
 		return nil
 	}
 
+	private var navTitleTap: ThreadNav.TitleTap {
+		ThreadNav.titleTap(
+			canOpenFlow: flow != nil && onOpenFlow != nil, counterpart: counterpart, canOpenAgent: runtime != nil)
+	}
+
+	private var navTitleAction: () -> Void {
+		switch navTitleTap {
+		case .openFlow, .openAgent: titleAction ?? {}
+		case .people: onShowParticipants
+		case .rename:
+			{
+				newTitle = store.title
+				renaming = true
+			}
+		}
+	}
+
+	private var navTitleHint: String {
+		switch navTitleTap {
+		case .openFlow: "Opens the flow"
+		case .openAgent: "Opens the agent page"
+		case .people: "Opens People"
+		case .rename: "Renames the chat"
+		}
+	}
+
 	@ToolbarContentBuilder
 	private var toolbarContent: some ToolbarContent {
 		ToolbarItem(placement: .principal) {
 			// The title and the people line get the whole width: no pictures beside them. People opens
 			// from the people line and from the menu.
-			VStack(spacing: 0) {
+			// The name is a 44pt target (text at the top); the people line sits over its lower part.
+			ZStack(alignment: .bottom) {
 				ThreadNavTitle(
 					title: navTitle,
 					pinned: conversations?.conversation(id: store.conversationID)?.pinned ?? false,
-					onTap: titleAction ?? {
-						newTitle = store.title
-						renaming = true
-					},
-					hint: titleAction == nil ? "Renames the chat" : nil)
+					onTap: navTitleAction, hint: navTitleHint, tapHeight: MaskinSpace.touchMin)
 				ThreadMetaLine(
 					people: ThreadNav.peopleLine(
 						participants: store.participants, currentActorID: store.currentActorID),
 					status: navStatus, onPeople: onShowParticipants)
 			}
+			.frame(height: MaskinSpace.touchMin)
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
