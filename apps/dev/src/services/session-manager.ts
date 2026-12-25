@@ -118,6 +118,7 @@ import { isEnterprise } from '../lib/enterprise'
 import { EU_ONLY_RESERVED_ENV_KEYS, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent, writeSpawnedEdge } from '../lib/events/record-event'
 import { frontendBaseUrl } from '../lib/file-urls'
+import { firstRoutineSkipsCardStep } from '../lib/first-routine-window'
 import { buildAgentGitIdentity } from '../lib/git-identity'
 import { githubBackupOwners, preflightWithBackup } from '../lib/github/backup-install'
 import {
@@ -1149,6 +1150,11 @@ export class SessionManager extends EventEmitter {
 				wsSettings,
 				enterprise,
 				personStarted: config.start_reason === 'person',
+				firstRoutineWindowOpen: await firstRoutineSkipsCardStep(this.db, {
+					workspaceId,
+					wsSettings,
+					triggerId: params.triggerId,
+				}),
 			})
 		}
 
@@ -3470,6 +3476,11 @@ ${cont.continues_prompt}
 					requested: requestedModel,
 					personStarted:
 						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
+					firstRoutineWindowOpen: await firstRoutineSkipsCardStep(this.db, {
+						workspaceId: session.workspaceId,
+						wsSettings,
+						triggerId: session.triggerId,
+					}),
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
