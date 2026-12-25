@@ -40,6 +40,7 @@ const rowSchema = z.object({
 	max_per_day: z.number().int().positive().nullable().optional(),
 	action_types: z
 		.array(z.enum(MANDATE_ACTION_TYPES))
+		.min(1)
 		.max(MANDATE_ACTION_TYPES.length)
 		.nullable()
 		.optional(),
@@ -56,6 +57,7 @@ const previewSchema = z.object({
 	max_per_day: z.number().int().positive().nullable().optional(),
 	action_types: z
 		.array(z.enum(MANDATE_ACTION_TYPES))
+		.min(1)
 		.max(MANDATE_ACTION_TYPES.length)
 		.nullable()
 		.optional(),
