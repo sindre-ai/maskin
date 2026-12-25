@@ -42,7 +42,7 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 	const [error, setError] = useState<string | null>(null)
 	const [note, setNote] = useState<string | null>(null)
 	const settledRef = useRef(false)
-	const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>()
+	const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
 	useEffect(() => () => clearTimeout(noteTimer.current), [])
 
