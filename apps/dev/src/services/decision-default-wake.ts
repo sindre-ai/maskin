@@ -24,14 +24,15 @@
  * (see scanExpiredDecisions), so the agent is woken once, not twice.
  */
 import type { Database } from '@maskin/db'
-import { events, actors, forYouWithdrawals, objects } from '@maskin/db/schema'
+import { events, actors, forYouDismissals, forYouWithdrawals, objects } from '@maskin/db/schema'
 import {
 	type CommentDecision,
 	TERMINAL_STATUSES_BY_TYPE,
 	findDefaultOnSilenceOption,
+	isPlainSendApproval,
 	parseCommentDecision,
 } from '@maskin/shared'
-import { and, eq, gt, gte, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, gte, inArray, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackCardAnsweredByDefault } from '../lib/analytics/card-events'
 import { recordCardWithNoAnswer, recordDecisionForDefault } from '../lib/decision-record'
@@ -46,6 +47,10 @@ export const DEFAULT_MAX_LATE_MS = 60 * 60_000
 /** A card older than this is not looked at. Cards expire within days. */
 const CARD_MAX_AGE_MS = 14 * 24 * 60 * 60_000
 const CARDS_PER_TICK = 200
+/** The lapse pass only looks at cards whose deadline passed within this long. */
+const LAPSE_MAX_LATE_MS = 2 * 24 * 60 * 60_000
+/** Most pages of cards one lapse pass reads. */
+const LAPSE_MAX_PAGES = 20
 const CLAIM_REASON = 'Deadline passed with no answer, default carried out by the asking agent'
 
 /** What the agent is told. Names the default and what the person was shown it would mean. */
@@ -138,47 +143,84 @@ export class DecisionDefaultWake {
 
 	/**
 	 * Cards whose deadline passed with no answer and no record at all get one record with reason
-	 * lapsed, in every workspace (not only flagged ones: this writes a record, it wakes nobody). A
-	 * card whose deadline passed more than 14 days ago is not looked at.
+	 * lapsed, in every workspace (not only flagged ones: this writes a record, it wakes nobody).
+	 *
+	 * Only cards whose deadline passed in the last 2 days are looked at, so the first pass after a
+	 * deploy does not write records for old cards. A card that was dismissed or withdrawn is never a
+	 * lapse, whenever that happened: a withdrawn card has a row in for_you_withdrawals and a
+	 * dismissed one has a row in for_you_dismissals, so cards ended before the records existed are
+	 * skipped and not given the wrong reason. A card that can never get a record (an exception card,
+	 * a plain send approval) is skipped in the query or before the write, and the scan pages by card
+	 * id, so those cards cannot crowd out a real lapsed card.
 	 */
 	private async recordLapsedCards(now: Date): Promise<void> {
 		const expiresAt = sql`CASE WHEN ${events.data}->'decision'->>'expires_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
 			THEN (${events.data}->'decision'->>'expires_at')::timestamptz END`
-		const rows = await this.db
-			.select({ id: events.id, workspaceId: events.workspaceId, actorId: events.actorId })
-			.from(events)
-			.innerJoin(actors, and(eq(actors.id, events.actorId), eq(actors.type, 'agent')))
-			.where(
-				and(
-					eq(events.action, 'commented'),
-					eq(events.entityType, 'object'),
-					gte(events.createdAt, new Date(now.getTime() - CARD_MAX_AGE_MS)),
-					sql`${events.data}->'decision' IS NOT NULL`,
-					sql`${expiresAt} < ${now.toISOString()}::timestamptz`,
-					// No record for the card yet, whatever its kind.
-					sql`NOT EXISTS (
-						SELECT 1 FROM ${objects} o
-						WHERE o.type = 'decision' AND o.workspace_id = ${events.workspaceId}
-						AND o.metadata->>'card_id' = ${events.id}::text
-					)`,
-					// No person has replied in the card's thread.
-					sql`NOT EXISTS (
-						SELECT 1 FROM ${events} r JOIN ${actors} a ON a.id = r.actor_id AND a.type = 'human'
-						WHERE r.workspace_id = ${events.workspaceId} AND r.entity_id = ${events.entityId}
-						AND r.action = 'commented' AND r.id > ${events.id}
-						AND r.data->>'parentEventId' = COALESCE(${events.data}->>'parentEventId', ${events.id}::text)
-					)`,
-				),
-			)
-			.limit(CARDS_PER_TICK)
-		for (const row of rows) {
-			await recordCardWithNoAnswer(this.db, {
-				workspaceId: row.workspaceId,
-				commentId: Number(row.id),
-				reason: 'lapsed',
-				deciderId: row.actorId,
-				deciderType: 'agent',
-			})
+		let afterId = 0
+		for (let page = 0; page < LAPSE_MAX_PAGES; page++) {
+			const rows = await this.db
+				.select({
+					id: events.id,
+					workspaceId: events.workspaceId,
+					actorId: events.actorId,
+					entityId: events.entityId,
+					data: events.data,
+					createdAt: events.createdAt,
+				})
+				.from(events)
+				.innerJoin(actors, and(eq(actors.id, events.actorId), eq(actors.type, 'agent')))
+				.where(
+					and(
+						eq(events.action, 'commented'),
+						eq(events.entityType, 'object'),
+						gt(events.id, afterId),
+						gte(events.createdAt, new Date(now.getTime() - CARD_MAX_AGE_MS)),
+						sql`${events.data}->'decision' IS NOT NULL`,
+						// Cards of kind decision only. A card posted without a kind is a decision.
+						sql`COALESCE(${events.data}->'decision'->>'kind', 'decision') = 'decision'`,
+						sql`${expiresAt} < ${now.toISOString()}::timestamptz`,
+						sql`${expiresAt} >= ${new Date(now.getTime() - LAPSE_MAX_LATE_MS).toISOString()}::timestamptz`,
+						// Not withdrawn and not dismissed by anyone: those cards did not lapse.
+						sql`NOT EXISTS (SELECT 1 FROM ${forYouWithdrawals} w WHERE w.source_comment_id = ${events.id})`,
+						sql`NOT EXISTS (SELECT 1 FROM ${forYouDismissals} d WHERE d.source_comment_id = ${events.id})`,
+						// No record for the card yet, whatever its kind.
+						sql`NOT EXISTS (
+							SELECT 1 FROM ${objects} o
+							WHERE o.type = 'decision' AND o.workspace_id = ${events.workspaceId}
+							AND o.metadata->>'card_id' = ${events.id}::text
+						)`,
+						// No person has replied in the card's thread.
+						sql`NOT EXISTS (
+							SELECT 1 FROM ${events} r JOIN ${actors} a ON a.id = r.actor_id AND a.type = 'human'
+							WHERE r.workspace_id = ${events.workspaceId} AND r.entity_id = ${events.entityId}
+							AND r.action = 'commented' AND r.id > ${events.id}
+							AND r.data->>'parentEventId' = COALESCE(${events.data}->>'parentEventId', ${events.id}::text)
+						)`,
+					),
+				)
+				.orderBy(asc(events.id))
+				.limit(CARDS_PER_TICK)
+			for (const row of rows) {
+				const decision = parseCommentDecision((row.data as { decision?: unknown } | null)?.decision)
+				// A plain send approval never gets a record (see recordCardWithNoAnswer).
+				if (!decision || isPlainSendApproval(decision)) continue
+				await recordCardWithNoAnswer(this.db, {
+					workspaceId: row.workspaceId,
+					commentId: Number(row.id),
+					reason: 'lapsed',
+					deciderId: row.actorId,
+					deciderType: 'agent',
+					card: {
+						id: Number(row.id),
+						actorId: row.actorId,
+						objectId: row.entityId,
+						decision,
+						askedAt: row.createdAt ?? undefined,
+					},
+				})
+			}
+			if (rows.length < CARDS_PER_TICK) return
+			afterId = Number(rows[rows.length - 1]?.id)
 		}
 	}
 

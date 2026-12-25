@@ -4,7 +4,7 @@
 
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { objects, workspaces } from '@maskin/db/schema'
+import { events, forYouDismissals, forYouWithdrawals, objects, workspaces } from '@maskin/db/schema'
 import { DECISIONS_DEFAULT_SETTINGS } from '@maskin/ext-decisions/shared'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -518,6 +518,84 @@ describe('decision records', () => {
 				chosen_option: '',
 			})
 			expect(typeof (rows[0]?.metadata as Record<string, unknown>).asked_at).toBe('string')
+		})
+
+		const noDefaultOptions = [
+			{
+				label: 'Use the short title',
+				recommended: true,
+				consequences: ['Registration page goes live today', 'Title can still be changed'],
+			},
+			{ label: 'Hold', consequences: ['Nothing changes', 'Registration waits'] },
+		]
+
+		it('writes no lapsed record for a card that was dismissed or withdrawn before records existed', async () => {
+			const obj = await task()
+			// No default on silence, so only the lapse pass can see these cards.
+			const soon = () => ({
+				expires_at: new Date(Date.now() + 10 * MINUTE).toISOString(),
+				options: noDefaultOptions,
+			})
+			const withdrawn = await storedCard(obj.id, card({ ...soon(), title: 'Which title?' }))
+			const dismissed = await storedCard(obj.id, card({ ...soon(), title: 'Which date?' }))
+			const open = await storedCard(obj.id, card({ ...soon(), title: 'Which venue?' }))
+			// Rows as an older server left them: the card ended, and no record was written.
+			await db.insert(forYouWithdrawals).values({
+				sourceCommentId: Number(withdrawn.id),
+				workspaceId,
+				withdrawnBy: agentId,
+				reason: 'No longer needed',
+			})
+			await db
+				.insert(forYouDismissals)
+				.values({ workspaceId, actorId: humanId, sourceCommentId: Number(dismissed.id) })
+
+			const later = new DecisionDefaultWake(db, { now: () => new Date(Date.now() + 15 * MINUTE) })
+			await later.tick()
+
+			const rows = await records()
+			expect(rows).toHaveLength(1)
+			expect(rows[0]?.metadata).toMatchObject({ reason: 'lapsed', card_id: String(open.id) })
+		})
+
+		it('still records a lapsed card when many cards ahead of it can never get a record', async () => {
+			const obj = await task()
+			const deadline = new Date(Date.now() + 10 * MINUTE).toISOString()
+			const sendApproval = card({
+				draft: { body: 'Hi Sarah, the invoice is attached.' },
+				options: [
+					{
+						label: 'Send it',
+						recommended: true,
+						destructive: true,
+						consequences: ['The message goes out now', 'It cannot be recalled'],
+					},
+					{ label: 'Skip', consequences: ['Nothing is sent', 'The draft stays'] },
+				],
+				expires_at: deadline,
+			})
+			// More than one page of cards ahead of the real one, none of which is ever recorded.
+			await db.insert(events).values(
+				Array.from({ length: 250 }, () => ({
+					workspaceId,
+					actorId: agentId,
+					action: 'commented',
+					entityType: 'object',
+					entityId: obj.id,
+					data: { content: 'Please approve.', mentions: [humanId], decision: sendApproval },
+				})),
+			)
+			const real = await storedCard(
+				obj.id,
+				card({ expires_at: deadline, options: noDefaultOptions }),
+			)
+
+			const later = new DecisionDefaultWake(db, { now: () => new Date(Date.now() + 15 * MINUTE) })
+			await later.tick()
+
+			const rows = await records()
+			expect(rows).toHaveLength(1)
+			expect(rows[0]?.metadata).toMatchObject({ reason: 'lapsed', card_id: String(real.id) })
 		})
 
 		it('writes no lapsed record before the deadline, or after the card was answered', async () => {
