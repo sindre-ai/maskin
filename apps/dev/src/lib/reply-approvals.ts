@@ -1,6 +1,6 @@
 import type { Database } from '@maskin/db'
 import { events, objects } from '@maskin/db/schema'
-import { type ObjectPreview, parseCommentDecision } from '@maskin/shared'
+import { type CommentDecision, type ObjectPreview, parseCommentDecision } from '@maskin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
 import { checkApprovalOwner } from './approval-owner'
 import { findCurrentApproval } from './object-delivery'
@@ -27,6 +27,31 @@ export interface ReplyApproval {
 	preview: ObjectPreview
 	/** The decision comment that was answered. */
 	cardEventId: number
+}
+
+/**
+ * The draft object ids a reply says yes to on a card, by the shapes in the header above. Empty
+ * when the reply is not a send answer. Says nothing about whether the draft could be approved.
+ */
+export function draftIdsForReply(
+	decision: Pick<CommentDecision, 'options' | 'draft' | 'drafts'>,
+	reply: string,
+): string[] {
+	const approved: string[] = []
+	if (decision.drafts?.length) {
+		if (!reply.startsWith('Send: ')) return []
+		for (const draft of decision.drafts) {
+			if (draft.object_id && draft.id && reply.endsWith(` (${draft.id})`)) {
+				approved.push(draft.object_id)
+			}
+		}
+	} else if (decision.draft?.object_id) {
+		const sends = decision.options.filter((o) => o.destructive)
+		if (sends.length === 1 && sends[0]?.label.trim() === reply) {
+			approved.push(decision.draft.object_id)
+		}
+	}
+	return approved
 }
 
 export async function resolveReplyApprovals(
@@ -59,20 +84,7 @@ export async function resolveReplyApprovals(
 	const decision = parseCommentDecision((card?.data as { decision?: unknown } | null)?.decision)
 	if (!card || !decision) return []
 
-	// The draft object ids this reply says yes to.
-	const approved: string[] = []
-	if (decision.drafts?.length) {
-		if (!reply.startsWith('Send: ')) return []
-		for (const draft of decision.drafts) {
-			if (draft.object_id && draft.id && reply.endsWith(` (${draft.id})`)) {
-				approved.push(draft.object_id)
-			}
-		}
-	} else if (decision.draft?.object_id) {
-		const sends = decision.options.filter((o) => o.destructive)
-		if (sends.length === 1 && sends[0]?.label.trim() === reply)
-			approved.push(decision.draft.object_id)
-	}
+	const approved = draftIdsForReply(decision, reply)
 	if (approved.length === 0) return []
 
 	const rows = await db

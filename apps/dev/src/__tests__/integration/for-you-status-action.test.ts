@@ -1,7 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, objects } from '@maskin/db/schema'
-import { desc, eq } from 'drizzle-orm'
+import { events, objects, relationships } from '@maskin/db/schema'
+import { and, desc, eq } from 'drizzle-orm'
 import { createApiError, formatZodError } from '../../lib/errors'
 import { insertActor, insertObject, insertWorkspace } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
@@ -277,6 +277,34 @@ describe('decision cards with a status button', () => {
 			expect((await tap(loop.id, cardId)).status).toBe(201)
 			expect(await statusOf(b.id)).toBe('active')
 			expect(await statusOf(loop.id)).toBe('running')
+		})
+
+		it('links the decision record to the object whose status the tap changed', async () => {
+			const loop = await insertObject(db, workspaceId, humanId, { type: 'loop', status: 'running' })
+			const b = await bet()
+			const cardId = await cardOn(loop.id, withAction(b.id))
+			expect((await tap(loop.id, cardId)).status).toBe(201)
+
+			const [record] = await db
+				.select({ id: objects.id })
+				.from(objects)
+				.where(and(eq(objects.workspaceId, workspaceId), eq(objects.type, 'decision')))
+			expect(record).toBeDefined()
+			const links = await db
+				.select()
+				.from(relationships)
+				.where(and(eq(relationships.sourceId, record?.id ?? ''), eq(relationships.type, 'informs')))
+			expect(links).toHaveLength(1)
+			expect(links[0]?.targetId).toBe(b.id)
+		})
+
+		it('links nothing when the object had moved on and the status did not change', async () => {
+			const b = await bet()
+			const cardId = await cardOn(b.id, withAction())
+			await db.update(objects).set({ status: 'paused' }).where(eq(objects.id, b.id))
+			expect((await tap(b.id, cardId)).status).toBe(201)
+			const links = await db.select().from(relationships).where(eq(relationships.targetId, b.id))
+			expect(links.filter((l) => l.type === 'informs')).toHaveLength(0)
 		})
 
 		it('does nothing and says so when the object has moved on since the card', async () => {
