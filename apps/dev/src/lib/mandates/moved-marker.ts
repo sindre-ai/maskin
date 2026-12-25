@@ -11,6 +11,9 @@ import { eq } from 'drizzle-orm'
 export const GRANTS_MOVED_KEY = 'grants_moved_at'
 
 export class OldTablesReadOnly extends Error {
+	/** Read by the routes that map a service error to a response, and by the app's error handler. */
+	readonly code = 'CONFLICT' as const
+	readonly status = 409 as const
 	constructor() {
 		super(
 			'This workspace has moved to grants, so the old access levels and rules are read-only. Change the grant instead.',

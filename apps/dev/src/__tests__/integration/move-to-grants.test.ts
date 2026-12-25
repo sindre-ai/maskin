@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { loadCapabilityGrants } from '@mandat/api'
 import {
 	events,
+	actors,
 	agentGrants,
 	capabilityGrants,
 	integrations,
@@ -10,6 +11,8 @@ import {
 } from '@maskin/db/schema'
 import { GATE_DECISION_ACTION } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
+import { insertKeychainGrants, upsertAgentGrant } from '../../lib/integrations/agent-grants'
+import { seedToolGrants } from '../../lib/integrations/tool-use-seed'
 import { decideAction } from '../../lib/mandates/decide'
 import {
 	GATE_READS_GRANTS,
@@ -224,5 +227,102 @@ describe('the move into grants', () => {
 		expect(await readNamedRowTier(db, { workspaceId: ws.id, agentId: agent.id, rowId })).toBe(
 			'do_and_tell',
 		)
+	})
+
+	it('keeps the link to the old row when a cancel lowers a grant, so a second send still finds it', async () => {
+		const { ws, agent } = await setup()
+		const rowId = randomUUID()
+		await applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: true })
+		await db.insert(capabilityGrants).values({
+			workspaceId: ws.id,
+			agentId: agent.id,
+			capability: 'email',
+			rung: 'do_and_tell',
+			narrows: true,
+			source: 'person',
+			cause: `Moved from mandates:${rowId}`,
+			setAt: new Date(),
+		})
+		const lower = (cause: string) =>
+			db.transaction((tx) => lowerNamedRowTraced(tx, { workspaceId: ws.id, rowId, cause }))
+		expect(await lower('cancelled')).toMatchObject({ from: 'do_and_tell', to: 'check_then_do' })
+		// Before the fix the first cancel overwrote the cause, and this found nothing.
+		expect(await lower('cancelled (wrong content)')).toMatchObject({
+			result: 'lowered',
+			from: 'check_then_do',
+			to: 'ask',
+		})
+		const restored = await db.transaction((tx) =>
+			restoreNamedRow(tx, {
+				workspaceId: ws.id,
+				rowId,
+				fromTier: 'check_then_do',
+				toTier: 'ask',
+				previousSource: 'person',
+				actorId: getTestActorId(),
+			}),
+		)
+		expect(restored).toBe(true)
+		const [grant] = await db
+			.select({ cause: capabilityGrants.cause })
+			.from(capabilityGrants)
+			.where(eq(capabilityGrants.workspaceId, ws.id))
+		expect(grant?.cause ?? '').toContain(`mandates:${rowId}`)
+	})
+
+	describe('the old tables stay read-only on every writer after the move', () => {
+		it('refuses new keychain grants with a 409 error, writes nothing, and leaves other workspaces alone', async () => {
+			const moved = await setup()
+			const open = await setup()
+			await applyWorkspaceMove(db, { workspaceId: moved.ws.id, gateReadsGrants: true })
+			const grant = (w: Awaited<ReturnType<typeof setup>>) =>
+				insertKeychainGrants(db, {
+					workspaceId: w.ws.id,
+					integrationId: w.gmail.id,
+					actorIds: [w.agent.id],
+					createdBy: w.human,
+				})
+			const err = await grant(moved).catch((e: unknown) => e)
+			expect(err).toBeInstanceOf(OldTablesReadOnly)
+			expect(err).toMatchObject({ status: 409, code: 'CONFLICT' })
+			await expect(grant(open)).resolves.toBeUndefined()
+		})
+
+		it('refuses a new tool server migration and any one-agent grant write', async () => {
+			const { ws, agent, gmail, human } = await setup()
+			await applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: true })
+			await expect(
+				db.transaction((tx) =>
+					upsertAgentGrant(tx, {
+						workspaceId: ws.id,
+						integrationId: gmail.id,
+						actorId: agent.id,
+						access: 'read',
+						createdBy: human,
+					}),
+				),
+			).rejects.toMatchObject({ status: 409 })
+			const [row] = await db.select().from(agentGrants).where(eq(agentGrants.actorId, agent.id))
+			expect(row?.access).toBe('read_write')
+		})
+
+		it('refuses the tool-use seed for a moved workspace named by id, and writes no old rows', async () => {
+			const { ws, agent, gmail } = await setup()
+			await db.delete(agentGrants).where(eq(agentGrants.actorId, agent.id))
+			await db
+				.update(integrations)
+				.set({ defaultAgentAccess: 'read' })
+				.where(eq(integrations.id, gmail.id))
+			await db
+				.update(actors)
+				.set({ tools: { mcpServers: { gmail: {} } } })
+				.where(eq(actors.id, agent.id))
+			await applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: true })
+			await expect(
+				seedToolGrants(db, { workspaceId: ws.id, eventUsage: { [agent.id]: ['gmail'] } }),
+			).rejects.toBeInstanceOf(OldTablesReadOnly)
+			const rows = await db.select().from(agentGrants).where(eq(agentGrants.actorId, agent.id))
+			expect(rows).toHaveLength(0)
+		})
 	})
 })

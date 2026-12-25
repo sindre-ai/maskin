@@ -22,6 +22,22 @@ const TIER_OF: Record<string, MandateTier | undefined> = {
 }
 const STRICT: Record<MandateTier, number> = { do_and_tell: 0, check_then_do: 1, ask: 2 }
 
+/** The column holding a grant's cause is 500 characters (the move writes it that way). */
+const CAUSE_MAX = 500
+const LINK = /mandates:[0-9a-f-]{36}/g
+
+/**
+ * The cause of a grant that a held send lowered. The cause is also how a held send finds the grant
+ * (the move writes "mandates:<id>" into it), so the links stay: a second held send on the same
+ * workspace-wide row must still find the grants, and Put back must still be able to name them.
+ */
+function causeKeepingLinks(cause: string, previous: string | null): string {
+	const links = [...new Set(previous?.match(LINK) ?? [])]
+	if (links.length === 0) return cause.slice(0, CAUSE_MAX)
+	const tail = ` (${links.join(', ')})`
+	return `${cause.slice(0, Math.max(0, CAUSE_MAX - tail.length))}${tail}`
+}
+
 async function namedGrants(db: Database | Transaction, workspaceId: string, rowId: string) {
 	return db
 		.select()
@@ -70,7 +86,13 @@ export async function lowerNamedRowTraced(
 		const to: MandateTier = from === 'do_and_tell' ? 'check_then_do' : 'ask'
 		await tx
 			.update(capabilityGrants)
-			.set({ rung: to, source: 'system', setBy: null, cause: p.cause, setAt: new Date() })
+			.set({
+				rung: to,
+				source: 'system',
+				setBy: null,
+				cause: causeKeepingLinks(p.cause, g.cause),
+				setAt: new Date(),
+			})
 			.where(eq(capabilityGrants.id, g.id))
 		// Put back reads the first one lowered; every copy of one row had the same tier unless the
 		// agent's level changed it, and restoring checks each grant's rung against what the drop left.
@@ -111,7 +133,9 @@ export async function restoreNamedRow(
 				rung: p.fromTier,
 				source: p.previousSource ?? 'person',
 				setBy: p.actorId,
-				cause: g.cause?.includes(`mandates:${p.rowId}`) ? `Moved from mandates:${p.rowId}` : null,
+				cause: (g.cause?.match(LINK) ?? []).length
+					? `Moved from ${[...new Set(g.cause?.match(LINK))].join(', ')}`.slice(0, CAUSE_MAX)
+					: null,
 				setAt: new Date(),
 			})
 			.where(eq(capabilityGrants.id, g.id))
