@@ -53,6 +53,10 @@ interface ListViewProps {
 	/** betId -> done-of-total; present only with the work-state-roll-up flag on. */
 	betProgress?: Map<string, BetProgress>
 	showBetStatusIndicator?: boolean
+	/** With a work-state chip pressed: what to say when nothing matches once every row is loaded. */
+	workStateEmpty?: { title: string; description?: string; onClear: () => void }
+	/** Announce the list narrowing to screen readers (the work-state chips are on). */
+	live?: boolean
 	/** Pending asks keyed by the object they target, threaded from the Objects
 	 *  route. The row renders its ask line + pill from the entry for its id. */
 	asksByObjectId?: Map<string, NotificationResponse>
@@ -122,6 +126,8 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 		betStatuses,
 		betProgress,
 		showBetStatusIndicator,
+		workStateEmpty,
+		live,
 		asksByObjectId,
 		pendingAskCountByObjectId,
 		groupTotals,
@@ -381,7 +387,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 				onShiftClick={(id) =>
 					extendSelectionRange(groupBy ? getObjectGroupValue(object, groupBy) : null, id)
 				}
-				betStatus={object.type === 'bet' ? betStatuses?.get(object.id) : undefined}
+				betStatus={betStatuses?.get(object.id)}
 				betProgress={object.type === 'bet' ? betProgress?.get(object.id) : undefined}
 				showBetStatusIndicator={showBetStatusIndicator}
 				ask={asksByObjectId?.get(object.id)}
@@ -411,6 +417,41 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 	}
 
 	if (isEmpty) {
+		// A work-state chip narrows the rows already loaded, so "nothing matches" is only true once every
+		// page is in. Until then keep the sentinel mounted and show the loading rows, never good news.
+		if (workStateEmpty && (hasNextPage || isFetchingNextPage)) {
+			return (
+				<div
+					ref={scrollRef}
+					aria-live={live ? 'polite' : undefined}
+					className={cn('min-h-0 flex-1 overflow-auto', 'touch-pan-y')}
+				>
+					<ListSkeleton rows={4} />
+					<div ref={sentinelRef} className="h-1" />
+				</div>
+			)
+		}
+		if (workStateEmpty) {
+			return (
+				<div
+					ref={scrollRef}
+					aria-live={live ? 'polite' : undefined}
+					className={cn('min-h-0 flex-1 overflow-auto', 'touch-pan-y')}
+				>
+					<EmptyState
+						icon={<Layers size={24} aria-hidden="true" />}
+						title={workStateEmpty.title}
+						description={workStateEmpty.description}
+						action={
+							<Button variant="outline" size="sm" onClick={workStateEmpty.onClear}>
+								Clear filters
+							</Button>
+						}
+					/>
+					<div ref={sentinelRef} className="h-1" />
+				</div>
+			)
+		}
 		// The sentinel stays mounted even with nothing to show. Client-side
 		// narrowing (the Attention axis) can empty the loaded pages while
 		// matches remain unloaded — dropping the sentinel here would stop the
@@ -455,7 +496,11 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 	}
 
 	return (
-		<div ref={scrollRef} className={cn('min-h-0 flex-1 overflow-auto', 'touch-pan-y')}>
+		<div
+			ref={scrollRef}
+			aria-live={live ? 'polite' : undefined}
+			className={cn('min-h-0 flex-1 overflow-auto', 'touch-pan-y')}
+		>
 			<ul className="m-0 list-none p-0" aria-label="Items">
 				{groups === null
 					? renderRows(rows)
