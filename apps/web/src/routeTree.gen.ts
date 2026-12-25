@@ -22,6 +22,7 @@ import { Route as PrototypesAboveTitleHeaderRouteImport } from './routes/prototy
 import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 import { Route as InstallSlugRouteImport } from './routes/install.$slug'
 import { Route as ConnectSkjaldRouteImport } from './routes/connect.skjald'
+import { Route as ConnectProtokolRouteImport } from './routes/connect.protokol'
 import { Route as AuthedWorkspacesRouteImport } from './routes/_authed/workspaces'
 import { Route as AuthedWorkspaceIdRouteImport } from './routes/_authed/$workspaceId'
 import { Route as AuthedWorkspaceIdIndexRouteImport } from './routes/_authed/$workspaceId/index'
@@ -132,6 +133,11 @@ const InstallSlugRoute = InstallSlugRouteImport.update({
 const ConnectSkjaldRoute = ConnectSkjaldRouteImport.update({
   id: '/connect/skjald',
   path: '/connect/skjald',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectProtokolRoute = ConnectProtokolRouteImport.update({
+  id: '/connect/protokol',
+  path: '/connect/protokol',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthedWorkspacesRoute = AuthedWorkspacesRouteImport.update({
@@ -416,6 +422,7 @@ export interface FileRoutesByFullPath {
   '/tv': typeof TvRoute
   '/$workspaceId': typeof AuthedWorkspaceIdRouteWithChildren
   '/workspaces': typeof AuthedWorkspacesRoute
+  '/connect/protokol': typeof ConnectProtokolRoute
   '/connect/skjald': typeof ConnectSkjaldRoute
   '/install/$slug': typeof InstallSlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -474,6 +481,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/tv': typeof TvRoute
   '/workspaces': typeof AuthedWorkspacesRoute
+  '/connect/protokol': typeof ConnectProtokolRoute
   '/connect/skjald': typeof ConnectSkjaldRoute
   '/install/$slug': typeof InstallSlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -533,6 +541,7 @@ export interface FileRoutesById {
   '/tv': typeof TvRoute
   '/_authed/$workspaceId': typeof AuthedWorkspaceIdRouteWithChildren
   '/_authed/workspaces': typeof AuthedWorkspacesRoute
+  '/connect/protokol': typeof ConnectProtokolRoute
   '/connect/skjald': typeof ConnectSkjaldRoute
   '/install/$slug': typeof InstallSlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -596,6 +605,7 @@ export interface FileRouteTypes {
     | '/tv'
     | '/$workspaceId'
     | '/workspaces'
+    | '/connect/protokol'
     | '/connect/skjald'
     | '/install/$slug'
     | '/oauth/authorize'
@@ -654,6 +664,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/tv'
     | '/workspaces'
+    | '/connect/protokol'
     | '/connect/skjald'
     | '/install/$slug'
     | '/oauth/authorize'
@@ -712,6 +723,7 @@ export interface FileRouteTypes {
     | '/tv'
     | '/_authed/$workspaceId'
     | '/_authed/workspaces'
+    | '/connect/protokol'
     | '/connect/skjald'
     | '/install/$slug'
     | '/oauth/authorize'
@@ -772,6 +784,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   TvRoute: typeof TvRoute
+  ConnectProtokolRoute: typeof ConnectProtokolRoute
   ConnectSkjaldRoute: typeof ConnectSkjaldRoute
   InstallSlugRoute: typeof InstallSlugRoute
   OauthAuthorizeRoute: typeof OauthAuthorizeRoute
@@ -870,6 +883,13 @@ declare module '@tanstack/react-router' {
       path: '/connect/skjald'
       fullPath: '/connect/skjald'
       preLoaderRoute: typeof ConnectSkjaldRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect/protokol': {
+      id: '/connect/protokol'
+      path: '/connect/protokol'
+      fullPath: '/connect/protokol'
+      preLoaderRoute: typeof ConnectProtokolRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authed/workspaces': {
@@ -1372,6 +1392,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   TvRoute: TvRoute,
+  ConnectProtokolRoute: ConnectProtokolRoute,
   ConnectSkjaldRoute: ConnectSkjaldRoute,
   InstallSlugRoute: InstallSlugRoute,
   OauthAuthorizeRoute: OauthAuthorizeRoute,
