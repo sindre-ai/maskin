@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildActorResponse } from '../../factories'
 
 const mockUseActor = vi.fn()
+const mockPasskeysOn = vi.hoisted(() => ({ value: false }))
 const updateMutate = vi.fn()
 const uploadMutateAsync = vi.fn()
 
@@ -15,6 +16,14 @@ vi.mock('@/hooks/use-actors', () => ({
 }))
 
 const mockWebPush = vi.hoisted(() => ({ state: 'unavailable' as string }))
+vi.mock('@/hooks/use-passkeys', () => ({
+	usePasskeysAvailable: () => mockPasskeysOn.value,
+}))
+
+vi.mock('@/components/profile/passkeys-section', () => ({
+	PasskeysSection: () => <div>Passkeys section</div>,
+}))
+
 vi.mock('@/hooks/use-web-push', () => ({
 	useWebPush: () => ({
 		state: mockWebPush.state,
@@ -178,6 +187,19 @@ describe('ProfileView', () => {
 
 		expect(updateMutate).not.toHaveBeenCalled()
 		expect(screen.getByRole('button', { name: /Edit full name/ })).toHaveTextContent('Alice')
+	})
+
+	it('shows the passkeys section only when passkeys are switched on', () => {
+		mockPasskeysOn.value = false
+		renderProfile()
+		expect(screen.queryByText('Passkeys section')).not.toBeInTheDocument()
+	})
+
+	it('shows the passkeys section when passkeys are switched on', () => {
+		mockPasskeysOn.value = true
+		renderProfile()
+		expect(screen.getByText('Passkeys section')).toBeInTheDocument()
+		mockPasskeysOn.value = false
 	})
 
 	it('exposes the actor id for copying', () => {

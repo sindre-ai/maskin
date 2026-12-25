@@ -1,9 +1,11 @@
 import { BrowserNotificationsToggle } from '@/components/profile/browser-notifications-row'
 import { DeleteAccountDialog } from '@/components/profile/delete-account-dialog'
+import { PasskeysSection } from '@/components/profile/passkeys-section'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useActor, useUpdateActor, useUploadActorAvatar } from '@/hooks/use-actors'
+import { usePasskeysAvailable } from '@/hooks/use-passkeys'
 import { useWebPush } from '@/hooks/use-web-push'
 import { type ActorResponse, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -263,6 +265,8 @@ function AccountSection({
 	workspaceId: string
 	workspaceName: string
 }) {
+	// The one place the passkey switch is read on this page.
+	const passkeysOn = usePasskeysAvailable()
 	return (
 		<>
 			<SectionHeading title="Account" />
@@ -285,6 +289,7 @@ function AccountSection({
 				/>
 				<AccountRow label="Workspace" value={workspaceName} />
 			</div>
+			{passkeysOn && <PasskeysSection />}
 			<ActorIdRow id={actor.id} />
 			<DeleteAccountRow />
 		</>

@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/hooks/use-auth'
+import { usePasskeysAvailable } from '@/hooks/use-passkeys'
 import { cn } from '@/lib/cn'
+import { isPasskeyCancelled } from '@/lib/passkey-client'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { safeInternalPath } from '@/lib/safe-redirect'
 import { SOCIAL_ERROR_MESSAGES, socialErrorMessage } from '@/lib/social-errors'
@@ -38,12 +40,29 @@ export const Route = createFileRoute('/login')({
 })
 
 function LoginPage() {
-	const { login } = useAuth()
+	const { login, loginWithPasskey } = useAuth()
 	const { redirect, social_error } = Route.useSearch()
 	const [email, setEmail] = useState('')
 	const [password, setPassword] = useState('')
 	const [error, setError] = useState(socialErrorMessage(social_error) ?? '')
 	const [loading, setLoading] = useState(false)
+	// Flag passkey-sign-in: the one read on this page. Off, the page is as it was.
+	const passkeysOn = usePasskeysAvailable()
+
+	const handlePasskey = async () => {
+		setError('')
+		setLoading(true)
+		try {
+			await loginWithPasskey(redirect)
+		} catch (err) {
+			// Closing the device prompt is a choice, not a failure.
+			if (!isPasskeyCancelled(err)) {
+				setError(err instanceof Error ? err.message : 'Passkey sign-in failed')
+			}
+		} finally {
+			setLoading(false)
+		}
+	}
 
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault()
@@ -117,6 +136,17 @@ function LoginPage() {
 					<Button type="submit" disabled={loading} className={cn(PILL_BUTTON, 'w-full')}>
 						{loading ? 'Signing in...' : 'Sign in'}
 					</Button>
+					{passkeysOn && (
+						<Button
+							type="button"
+							variant="outline"
+							disabled={loading}
+							onClick={handlePasskey}
+							className={cn(PILL_BUTTON, 'w-full')}
+						>
+							Sign in with a passkey
+						</Button>
+					)}
 				</form>
 
 				<EmailLinkSignIn />

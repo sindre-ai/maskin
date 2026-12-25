@@ -38,6 +38,15 @@ export const FLAGS = {
 	 */
 	EMAIL_LINK_SIGNIN: 'email-link-signin',
 	/**
+	 * Gates passkeys: Sign in with a passkey on the login page, email plus a new passkey on sign-up,
+	 * and Add a passkey in Settings (bet [Social and passkey sign-in](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e6d0f0e1-6af1-4b3b-b51a-713ed3aa3b73)).
+	 * Read from FF_SIGNUP_FEATURES, not the tester list: a person on the login page has no actor
+	 * yet. The passkey routes answer 404 and GET /api/auth/passkeys/config says off while it is off.
+	 * Scope: signed-out visitors and signed-in people alike (one switch for the whole feature).
+	 * Retire once passkeys are on for everyone.
+	 */
+	PASSKEY_SIGN_IN: 'passkey-sign-in',
+	/**
 	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
 	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
 	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and

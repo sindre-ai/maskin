@@ -122,6 +122,7 @@ import objectNextStepRoutes from './routes/object-next-step'
 import objectOutcomeRoutes from './routes/object-outcome'
 import objectsRoutes from './routes/objects'
 import openaiAppsChallengeRoutes from './routes/openai-apps-challenge'
+import passkeyRoutes from './routes/passkeys'
 import pilotGateRoutes from './routes/pilot-gate'
 import publicBetStrategistRoutes from './routes/public-bet-strategist'
 import publicLandingEventsRoutes from './routes/public-landing-events'
@@ -473,6 +474,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	//   - POST /api/auth/login: pre-auth credential exchange
 	//   - /api/auth/google/* and /api/auth/social/*: Continue with Google, signed out by nature (see
 	//     the exemption below for what each route trusts)
+	//   - GET /api/auth/passkey/config and POST /api/auth/passkey/{sign-in,sign-up}/{options,verify}:
+	//     signed out by nature (flag passkey-sign-in). Per IP rate limited in the handlers.
 	//   - POST /api/auth/forgot-password and /reset-password: signed out by nature. Both are rate
 	//     limited per IP inside the handler; the emailed one-time token is the credential.
 	//   - GET /api/auth/methods and POST /api/auth/link/request and /link/verify: the emailed sign-in
@@ -544,6 +547,15 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		) {
 			return next()
 		}
+		// Passkey sign-in and sign-up, signed out by nature. Rate limited per IP inside the handlers;
+		// the one-time challenge and the passkey signature are the credential. Off (404) unless the
+		// passkey-sign-in flag is on.
+		if (path === '/api/auth/passkey/config' && method === 'GET') return next()
+		if (
+			method === 'POST' &&
+			/^\/api\/auth\/passkey\/(sign-in|sign-up)\/(options|verify)$/.test(path)
+		)
+			return next()
 		if (
 			method === 'POST' &&
 			(path === '/api/device-auth/start' || path === '/api/device-auth/token')
@@ -673,6 +685,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/auth', authRoutes)
 	app.route('/api/auth', authGoogleRoutes)
 	app.route('/api/auth', authSocialRoutes)
+	app.route('/api/auth', passkeyRoutes)
 	app.route('/api/device-auth', deviceAuthRoutes)
 	app.route('/api/account', accountRoutes)
 	app.route('/api/account/api-keys', apiKeysRoutes)

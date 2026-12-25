@@ -4,8 +4,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/hooks/use-auth'
+import { usePasskeysAvailable } from '@/hooks/use-passkeys'
 import { trackEvent } from '@/lib/analytics'
 import { api } from '@/lib/api'
+import { createPasskeyForSignUp, isPasskeyCancelled } from '@/lib/passkey-client'
 import {
 	firstTouchFromPosthog,
 	identifyForWorkspace,
@@ -50,6 +52,8 @@ function SignupPage() {
 	const [confirmPassword, setConfirmPassword] = useState('')
 	const [error, setError] = useState('')
 	const [loading, setLoading] = useState(false)
+	// Flag passkey-sign-in: the one read on this page. Off, the page is as it was.
+	const passkeysOn = usePasskeysAvailable()
 
 	// Wide screens keep the cursor on Name. On a phone it stays off, so the keyboard does not
 	// open on load and hide the other fields.
@@ -90,7 +94,7 @@ function SignupPage() {
 		window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
 	}, [])
 
-	const handleSubmit = async (e: React.FormEvent) => {
+	const handleSubmit = async (e: React.SyntheticEvent, withPasskey = false) => {
 		e.preventDefault()
 		const trimmedName = name.trim()
 		const trimmedOrg = organization.trim()
@@ -111,22 +115,27 @@ function SignupPage() {
 			setError('Email is required')
 			return
 		}
-		if (password.length < 8) {
+		if (!withPasskey && password.length < 8) {
 			setError('Password must be at least 8 characters')
 			return
 		}
-		if (password !== confirmPassword) {
+		if (!withPasskey && password !== confirmPassword) {
 			setError('Passwords do not match')
 			return
 		}
 		setLoading(true)
 		try {
 			const anonId = localStorage.getItem('maskin_anon_id')
+			// With a passkey the device makes it first, and the server hands back a one-time ticket
+			// that stands in for the password.
+			const passkeyTicket = withPasskey
+				? await createPasskeyForSignUp({ email: email.trim(), name: trimmedName })
+				: undefined
 			const result = await signup({
 				type: 'human',
 				name: trimmedName,
 				email: email.trim(),
-				password,
+				...(passkeyTicket ? { passkey_ticket: passkeyTicket } : { password }),
 				card_step: true,
 			})
 			const actorId = result?.id
@@ -210,7 +219,8 @@ function SignupPage() {
 			}
 			window.location.assign(landing)
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Signup failed')
+			// Closing the device prompt is a choice, not a failure.
+			if (!isPasskeyCancelled(err)) setError(err instanceof Error ? err.message : 'Signup failed')
 		} finally {
 			setLoading(false)
 		}
@@ -340,6 +350,17 @@ function SignupPage() {
 					<Button type="submit" disabled={loading} className="w-full">
 						{loading ? 'Creating...' : 'Create account'}
 					</Button>
+					{passkeysOn && (
+						<Button
+							type="button"
+							variant="outline"
+							disabled={loading}
+							className="w-full"
+							onClick={(e) => handleSubmit(e, true)}
+						>
+							Sign up with a passkey instead
+						</Button>
+					)}
 				</form>
 
 				<EmailLinkSignIn />

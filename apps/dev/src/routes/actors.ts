@@ -3,6 +3,7 @@ import { evictActor, hashPassword, issueApiKey, revokeActorKeys } from '@maskin/
 import type { Database, Transaction } from '@maskin/db'
 import {
 	events,
+	actorPasskeys,
 	actors,
 	agentFiles,
 	agentSkills,
@@ -84,6 +85,7 @@ import {
 	idParamSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { consumeSignUpTicket } from '../lib/passkeys'
 import { resolveClientSourceTag } from '../lib/sentry'
 import { serialize, serializeArray } from '../lib/serialize'
 import { trackAuthCompleted } from '../lib/sign-in'
@@ -265,7 +267,7 @@ app.openapi(createActorRoute, async (c) => {
 				400,
 			)
 		}
-		if (!body.password) {
+		if (!body.password && !body.passkey_ticket) {
 			return c.json(
 				createApiError('BAD_REQUEST', 'Password is required for human accounts', [
 					{ field: 'password', message: 'Required for human accounts' },
@@ -416,6 +418,21 @@ app.openapi(createActorRoute, async (c) => {
 		)
 	}
 
+	// A sign-up with a passkey brings the one-time ticket the passkey check issued, for this email.
+	// Spent here, before the insert: a failed sign-up needs a new ticket.
+	let newPasskey: ReturnType<typeof consumeSignUpTicket> = null
+	if (body.type === 'human' && !body.password && body.passkey_ticket) {
+		newPasskey = email ? consumeSignUpTicket(body.passkey_ticket, normalizeEmail(email)) : null
+		if (!newPasskey) {
+			return c.json(
+				createApiError('BAD_REQUEST', 'The passkey step expired. Start the sign-up again.', [
+					{ field: 'passkey_ticket', message: 'Invalid or expired' },
+				]),
+				400,
+			)
+		}
+	}
+
 	// Hash password if provided
 	const passwordHash = body.password ? await hashPassword(body.password) : undefined
 
@@ -457,6 +474,15 @@ app.openapi(createActorRoute, async (c) => {
 		if (!inserted) return undefined
 		key = (await issueApiKey(tx, { actorId: inserted.id, kind: 'primary' })).key
 		if (inserted.type === 'human') await createEmailOnPreferences(tx, inserted.id)
+		if (newPasskey) {
+			await tx.insert(actorPasskeys).values({
+				actorId: inserted.id,
+				credentialId: newPasskey.credentialId,
+				publicKey: newPasskey.publicKey,
+				counter: newPasskey.counter,
+				transports: newPasskey.transports,
+			})
+		}
 		return inserted
 	}
 
@@ -618,7 +644,7 @@ app.openapi(createActorRoute, async (c) => {
 
 	// One server event per successful password sign-up, counted by method. Ids and two words only.
 	if (actor.type === 'human') {
-		trackAuthCompleted(actor.id, { kind: 'signup', method: 'password' })
+		trackAuthCompleted(actor.id, { kind: 'signup', method: newPasskey ? 'passkey' : 'password' })
 	}
 
 	// Baseline for the invite conversion metric: a human who signs up and lands
