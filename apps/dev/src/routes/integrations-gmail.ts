@@ -1,11 +1,23 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, conversations } from '@maskin/db/schema'
+import { events } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, gt, sql } from 'drizzle-orm'
 import { trackSendExecuted } from '../lib/analytics/send-events'
+import { trackTurnCheckRegistered } from '../lib/analytics/turn-check-events'
 import { checkRefusalMessage } from '../lib/check/results'
-import { type EndStateCheck, GMAIL_INBOX_COUNT } from '../lib/end-state-check'
+import {
+	COUNT_COMPARISONS,
+	GMAIL_INBOX_COUNT,
+	MAX_END_STATE_CHECKS,
+	MAX_WORK_ITEMS,
+	OBJECTS_COUNT,
+	WORK_LIST,
+	readWorkList,
+	workItemSchema,
+} from '../lib/end-state-check'
+import { readObjectsCount } from '../lib/end-state-objects'
+import { storeEndStateCheck } from '../lib/end-state-register'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
@@ -1339,9 +1351,24 @@ app.openapi(changeLabelsRoute, async (c) => {
 	}
 })
 
+// One flat body for every kind of check, so the tool schema stays small. Which fields a kind needs
+// is checked in the handler, where a missing one gets a message the agent can act on.
 const endStateBodySchema = z.object({
-	account: z.string().trim().min(3).max(320),
-	target: z.number().int().min(0).max(100_000).default(0),
+	kind: z.enum([GMAIL_INBOX_COUNT, OBJECTS_COUNT, WORK_LIST]).default(GMAIL_INBOX_COUNT),
+	/** gmail_inbox_count: the Gmail address to count. */
+	account: z.string().trim().min(3).max(320).optional(),
+	/** gmail_inbox_count and objects_count: the count that means done. Default 0. */
+	target: z.number().int().min(0).max(100_000).optional(),
+	/** objects_count: the object type, for example task or insight. */
+	object_type: z.string().trim().min(1).max(60).optional(),
+	/** objects_count: an object counts when its status is any of these. */
+	statuses: z.array(z.string().trim().min(1).max(60)).min(1).max(10).optional(),
+	/** objects_count: "self" counts only objects this agent drives, an actor id that actor's. Omit for any driver. */
+	driver: z.union([z.literal('self'), z.string().uuid()]).optional(),
+	/** objects_count: done when the count is at_most (default) or at_least the target. */
+	comparison: z.enum(COUNT_COMPARISONS).optional(),
+	/** work_list: every item, with its state. Sending it again replaces the list. */
+	items: z.array(workItemSchema).min(1).max(MAX_WORK_ITEMS).optional(),
 })
 
 const endStateRoute = createRoute({
@@ -1349,9 +1376,8 @@ const endStateRoute = createRoute({
 	path: '/end-state',
 	'x-viewer-policy': 'writer',
 	tags: ['integrations'],
-	summary: 'Register the inbox count this chat was asked to reach',
-	description:
-		'Stores, on the chat the call comes from, one check: the inbox of one Gmail account holds at most `target` threads (0 for inbox zero). At the end of each turn in that chat the platform reads the real count and sends the turn back while it is above the target. One check per chat; a new one replaces the old. Needs "Read" access to Gmail and a chat session.',
+	summary: 'Register what this chat was asked to reach',
+	description: `Stores, on the chat the call comes from, one check the platform reads at the end of each turn. Kinds: gmail_inbox_count (the inbox of one Gmail account holds at most target threads; needs "Read" access to Gmail), objects_count (the workspace holds at most or at least target objects of a type, in some statuses, with a driver), work_list (items you wrote, each open, done or needs_person with the person named). The turn is sent back while a check is short or a work_list item is open. A chat holds up to ${MAX_END_STATE_CHECKS} checks; registering the same check again replaces it, and a work_list is replaced as a whole. Needs a chat session. The gmail kind keeps this path for the tool that already uses it.`,
 	request: {
 		headers: workspaceIdHeader,
 		body: { content: { 'application/json': { schema: endStateBodySchema } }, required: true },
@@ -1359,16 +1385,7 @@ const endStateRoute = createRoute({
 	responses: {
 		200: {
 			description: 'Registered',
-			content: {
-				'application/json': {
-					schema: z.object({
-						account: z.string(),
-						target: z.number().int(),
-						current_count: z.number().int(),
-						reached: z.boolean(),
-					}),
-				},
-			},
+			content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } },
 		},
 		...errorResponses,
 	},
@@ -1394,6 +1411,77 @@ app.openapi(endStateRoute, async (c) => {
 		)
 		return c.json(f.body, f.status)
 	}
+	const where = { workspaceId, conversationId: chat.conversationId }
+	const full = () => {
+		const f = fail(
+			409,
+			'CONFLICT',
+			`This chat already has ${MAX_END_STATE_CHECKS} checks. Finish one first: a check is cleared when it is reached, and every check ends after a day.`,
+		)
+		return c.json(f.body, f.status)
+	}
+	const missing = (what: string) => {
+		const f = fail(400, 'BAD_REQUEST', `${input.kind} needs ${what}.`)
+		return c.json(f.body, f.status)
+	}
+
+	if (input.kind === WORK_LIST) {
+		if (!input.items) return missing('items')
+		if ((await storeEndStateCheck(db, where, { kind: WORK_LIST, items: input.items })) === 'full')
+			return full()
+		void trackTurnCheckRegistered({ workspaceId, agentId: actorId, kind: WORK_LIST })
+		const { open, waiting } = readWorkList({
+			kind: WORK_LIST,
+			items: input.items,
+			registered_at: '',
+		})
+		return c.json(
+			{
+				kind: WORK_LIST,
+				items: input.items.length,
+				open: open.length,
+				done: input.items.filter((i) => i.state === 'done').length,
+				waiting_on: waiting,
+			},
+			200,
+		)
+	}
+
+	if (input.kind === OBJECTS_COUNT) {
+		if (!input.object_type) return missing('object_type')
+		if (!input.statuses) return missing('statuses')
+		const check = {
+			kind: OBJECTS_COUNT,
+			object_type: input.object_type,
+			statuses: input.statuses,
+			driver: input.driver === 'self' ? actorId : (input.driver ?? null),
+			comparison: input.comparison ?? 'at_most',
+			target: input.target ?? 0,
+		} as const
+		const count = await readObjectsCount(db, {
+			workspaceId,
+			objectType: check.object_type,
+			statuses: check.statuses,
+			driver: check.driver,
+		})
+		if ((await storeEndStateCheck(db, where, check)) === 'full') return full()
+		void trackTurnCheckRegistered({ workspaceId, agentId: actorId, kind: OBJECTS_COUNT })
+		return c.json(
+			{
+				kind: OBJECTS_COUNT,
+				object_type: check.object_type,
+				statuses: check.statuses,
+				comparison: check.comparison,
+				target: check.target,
+				current_count: count,
+				reached: check.comparison === 'at_least' ? count >= check.target : count <= check.target,
+			},
+			200,
+		)
+	}
+
+	if (!input.account) return missing('account')
+	const target = input.target ?? 0
 
 	// Registering reads the inbox once, as the agent, through the same gate as the search tool.
 	// That proves the account is one it may read before a check is stored that it could not meet,
@@ -1417,25 +1505,22 @@ app.openapi(endStateRoute, async (c) => {
 		return c.json(f.body, f.status)
 	}
 
-	const check: EndStateCheck = {
-		kind: GMAIL_INBOX_COUNT,
-		account: input.account,
-		target: input.target,
-		registered_at: new Date().toISOString(),
-	}
-	await db
-		.update(conversations)
-		.set({ endStateCheck: check })
-		.where(
-			and(eq(conversations.id, chat.conversationId), eq(conversations.workspaceId, workspaceId)),
-		)
+	if (
+		(await storeEndStateCheck(db, where, {
+			kind: GMAIL_INBOX_COUNT,
+			account: input.account,
+			target,
+		})) === 'full'
+	)
+		return full()
+	void trackTurnCheckRegistered({ workspaceId, agentId: actorId, kind: GMAIL_INBOX_COUNT })
 
 	return c.json(
 		{
 			account: input.account,
-			target: input.target,
+			target,
 			current_count: count,
-			reached: count <= input.target,
+			reached: count <= target,
 		},
 		200,
 	)
