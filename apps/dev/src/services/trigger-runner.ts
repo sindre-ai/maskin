@@ -46,6 +46,7 @@ import { trackTriggerSkipped } from '../lib/analytics/trigger-skipped-events'
 import { findChiefOfStaffId } from '../lib/chief-of-staff'
 import {
 	claimCommentResponder,
+	getCommentResponderClaimHolder,
 	releaseCommentResponderClaim,
 } from '../lib/comment-responder-claims'
 import { findDecisionCardAsker } from '../lib/decision-card-asker'
@@ -3317,6 +3318,9 @@ export class CommentDispatcher {
 					parentEventId: ctx.parentEventId,
 				}),
 			})
+			// Another copy of the app holds the claim and reports this comment: stay quiet, so a
+			// rolling deploy does not count it twice.
+			if (dispatched === 'lost_claim') return
 			// Only claim the case when a session actually exists — otherwise the
 			// metric reads as "driver was dispatched" for a comment nobody
 			// answered, which is precisely the failure the bet is measuring.
@@ -3324,8 +3328,8 @@ export class CommentDispatcher {
 				ctx.event,
 				ctx.eventIdNum,
 				ctx.commenterId,
-				dispatched ? 'case_2_driver_fallback' : 'noop_no_responder',
-				dispatched ? driverId : null,
+				dispatched === 'dispatched' ? 'case_2_driver_fallback' : 'noop_no_responder',
+				dispatched === 'dispatched' ? driverId : null,
 			)
 			return
 		}
@@ -3374,12 +3378,13 @@ export class CommentDispatcher {
 				parentEventId: ctx.parentEventId,
 			}),
 		})
+		if (dispatched === 'lost_claim') return
 		await this.emitResolved(
 			ctx.event,
 			ctx.eventIdNum,
 			ctx.commenterId,
-			dispatched ? 'case_3_cos_fallback' : 'noop_no_responder',
-			dispatched ? cosActorId : null,
+			dispatched === 'dispatched' ? 'case_3_cos_fallback' : 'noop_no_responder',
+			dispatched === 'dispatched' ? cosActorId : null,
 		)
 	}
 
@@ -3393,7 +3398,7 @@ export class CommentDispatcher {
 		sourceCommentEventId: number
 		entityId: string
 		actionPrompt: string
-	}): Promise<boolean> {
+	}): Promise<'dispatched' | 'lost_claim' | 'not_dispatched'> {
 		// A person's Pause holds against the fallback too, for the driver and the Chief of Staff.
 		if (await isActorHumanPaused(this.db, ctx.actorId)) {
 			logger.info('Comment fallback held: agent is paused by a person', {
@@ -3402,7 +3407,7 @@ export class CommentDispatcher {
 				object_id: ctx.entityId,
 				source_comment_event_id: ctx.sourceCommentEventId,
 			})
-			return false
+			return 'not_dispatched'
 		}
 		// The fallback is the responder of last resort: it stands down when the thread-reply
 		// auto-spawn (routes/events.ts) has claimed, or is claiming, this actor for this comment.
@@ -3419,8 +3424,15 @@ export class CommentDispatcher {
 				object_id: ctx.entityId,
 				source_comment_event_id: ctx.sourceCommentEventId,
 			})
-			// A responder exists for this comment, so it is not an unanswered one.
-			return true
+			// A responder exists for this comment, so it is not an unanswered one. If the claim is
+			// held by another copy of this dispatcher, that copy reports the comment as resolved, so
+			// this one must not. If the thread-reply spawn holds it, nobody else reports, so this
+			// copy does, as before.
+			const holder = await getCommentResponderClaimHolder(this.db, {
+				sourceCommentEventId: ctx.sourceCommentEventId,
+				actorId: ctx.actorId,
+			})
+			return holder === 'comment_fallback' ? 'lost_claim' : 'dispatched'
 		}
 		try {
 			const initiatedFrom = await loadInitiatedFromObject(this.db, ctx.entityId)
@@ -3441,7 +3453,7 @@ export class CommentDispatcher {
 				...initiatedFrom,
 				await: 'none',
 			})
-			return true
+			return 'dispatched'
 		} catch (err) {
 			logger.error('Failed to create comment-fallback session', {
 				workspaceId: ctx.workspaceId,
@@ -3453,7 +3465,7 @@ export class CommentDispatcher {
 				sourceCommentEventId: ctx.sourceCommentEventId,
 				actorId: ctx.actorId,
 			})
-			return false
+			return 'not_dispatched'
 		}
 	}
 

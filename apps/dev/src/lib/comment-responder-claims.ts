@@ -72,3 +72,34 @@ export async function releaseCommentResponderClaim(
 		})
 	}
 }
+
+/**
+ * Which path holds the claim for this comment and actor, or null when there is none or it cannot be
+ * read. The comment fallback uses it to tell "another copy of the dispatcher holds it and will report
+ * the comment as resolved" from "the thread-reply spawn holds it and nobody else will".
+ */
+export async function getCommentResponderClaimHolder(
+	db: Database,
+	ctx: { sourceCommentEventId: number; actorId: string },
+): Promise<CommentResponderClaimedBy | null> {
+	try {
+		const [row] = await db
+			.select({ claimedBy: commentResponderClaims.claimedBy })
+			.from(commentResponderClaims)
+			.where(
+				and(
+					eq(commentResponderClaims.sourceCommentEventId, ctx.sourceCommentEventId),
+					eq(commentResponderClaims.actorId, ctx.actorId),
+				),
+			)
+			.limit(1)
+		return row?.claimedBy ?? null
+	} catch (err) {
+		logger.warn('Failed to read comment responder claim holder', {
+			source_comment_event_id: ctx.sourceCommentEventId,
+			actor_id: ctx.actorId,
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return null
+	}
+}

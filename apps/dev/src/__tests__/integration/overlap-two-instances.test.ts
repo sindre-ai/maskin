@@ -152,6 +152,10 @@ describe('two app instances during a rolling deploy', () => {
 			await awaitIdle(3000)
 
 			expect(startedBy(fakes)).toBe(1)
+			// The copy that lost the claim says nothing: one comment is reported once.
+			const resolved = captureMock.mock.calls.filter((c) => c[0] === 'comment_responder_resolved')
+			expect(resolved).toHaveLength(1)
+			expect(resolved[0][2]).toMatchObject({ case: 'case_2_driver_fallback' })
 		})
 	})
 })
