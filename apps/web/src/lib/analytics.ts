@@ -975,11 +975,22 @@ export function trackBulkEditCommit(p: {
 // tab so the metric can be sliced per type without joining super properties.
 export type ObjectsListNavType = 'back' | 'direct' | 'link'
 
+//
+// `duration_ms` is the list load time: from the list's first render to the
+// list showing its first rows (or its empty state), for every nav_type. It is
+// left out when the load failed or the Files tab is open, so a fast error or a
+// list that loads nothing never reads as a fast list. The same measure applies
+// before and after any list change, so the 75th percentile stays comparable.
 export function trackObjectsListArrived(p: {
 	nav_type: ObjectsListNavType
 	objectType: string | null
+	duration_ms?: number
 }): void {
-	trackEvent('objects_list_arrived', { nav_type: p.nav_type, objectType: p.objectType })
+	trackEvent('objects_list_arrived', {
+		nav_type: p.nav_type,
+		objectType: p.objectType,
+		...(p.duration_ms !== undefined ? { duration_ms: p.duration_ms } : {}),
+	})
 }
 
 export type ObjectsListGroupToggleSource = 'user' | 'system'
