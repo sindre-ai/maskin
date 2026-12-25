@@ -6966,7 +6966,14 @@ ${cont.continues_prompt}
 				.from(sessions)
 				.where(
 					and(
-						eq(sessions.sessionState, 'queued'),
+						// A row at status 'queued' is waiting for a workspace slot and has not
+						// begun to launch, whichever session_state it carries. _driveToRunning
+						// writes 'starting' before the capacity check, so a driver that died
+						// in between (restart, deploy, a hang) leaves exactly that pair behind.
+						or(
+							eq(sessions.sessionState, 'queued'),
+							and(eq(sessions.sessionState, 'starting'), eq(sessions.status, 'queued')),
+						),
 						notInArray(sessions.status, [...TERMINAL_STATUSES]),
 						lt(sessions.stateEnteredAt, queuedRescueCutoff),
 						or(
@@ -7168,7 +7175,10 @@ ${cont.continues_prompt}
 						eq(sessions.sessionState, 'starting'),
 						// Excludes running as well as the terminal statuses: a row that
 						// turned running after the heal above is live, never stopped.
-						notInArray(sessions.status, [...TERMINAL_STATUSES, 'running']),
+						// Also excludes 'queued': that row is waiting for a workspace slot
+						// and never began to launch, so it has not stalled. Queued-rescue
+						// above re-drives it. A real launch stall has status 'starting'.
+						notInArray(sessions.status, [...TERMINAL_STATUSES, 'running', 'queued']),
 						lt(sessions.stateEnteredAt, bootStallCutoff),
 					),
 				)
