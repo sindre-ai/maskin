@@ -11,6 +11,7 @@ import { featureAreaForEvent } from '@maskin/shared'
 import {
 	trackAutoActionCancelled,
 	trackAutoActionReleased,
+	trackAutonomousActionUndone,
 } from '../../../lib/analytics/auto-action-events'
 import {
 	__resetPosthogEventBudgetForTesting,
@@ -67,9 +68,35 @@ describe('trackAutoActionCancelled', () => {
 	})
 })
 
+describe('trackAutonomousActionUndone', () => {
+	it.each(['cancel', 'put_back'] as const)('sends exactly the ids and %s as via', async (via) => {
+		await trackAutonomousActionUndone({ ...base, via })
+		expect(capturePosthogEventMock).toHaveBeenCalledWith('autonomous_action_undone', 'agent-1', {
+			workspace_id: 'ws-1',
+			actor_id: 'agent-1',
+			action_kind: 'email_reply',
+			rule_id: 'rule-1',
+			tier: 'check_then_do',
+			action_id: 'act-1',
+			via,
+		})
+	})
+
+	it('never throws when the capture fails', async () => {
+		capturePosthogEventMock.mockRejectedValueOnce(new Error('network'))
+		await expect(trackAutonomousActionUndone({ ...base, via: 'cancel' })).resolves.toBeUndefined()
+	})
+})
+
 describe('event plumbing', () => {
 	it('is never sampled or capped', () => {
-		for (const name of ['auto_action_released', 'auto_action_cancelled']) {
+		for (const name of [
+			'auto_action_released',
+			'auto_action_cancelled',
+			'autonomous_action_undone',
+			'push_sent',
+			'sheet_line_answered',
+		]) {
 			expect(admitPosthogEvent(name)).toEqual({ send: true })
 		}
 	})
@@ -77,5 +104,8 @@ describe('event plumbing', () => {
 	it('has a product area', () => {
 		expect(featureAreaForEvent('auto_action_released')).toBe('for_you')
 		expect(featureAreaForEvent('auto_action_cancelled')).toBe('for_you')
+		for (const name of ['autonomous_action_undone', 'push_sent', 'sheet_line_answered']) {
+			expect(featureAreaForEvent(name)).toBe('for_you')
+		}
 	})
 })

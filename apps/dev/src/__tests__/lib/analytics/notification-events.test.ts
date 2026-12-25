@@ -11,6 +11,7 @@ vi.mock('../../../lib/analytics/posthog', () => ({
 import {
 	trackCreateNotificationCalled,
 	trackNotificationSent,
+	trackPushSent,
 } from '../../../lib/analytics/notification-events'
 
 function stubDb(agentName: string | null): Database {
@@ -130,5 +131,47 @@ describe('trackNotificationSent', () => {
 		capturePosthogEventMock.mockRejectedValueOnce(new Error('posthog down'))
 
 		await expect(trackNotificationSent(sent)).resolves.toBeUndefined()
+	})
+})
+
+describe('trackPushSent', () => {
+	const push = {
+		workspaceId: 'ws-1',
+		actorId: 'person-1',
+		notificationId: 'notif-6',
+		notificationType: 'needs_input',
+		category: 'needs_you',
+		rollup: false,
+		capHit: false,
+	}
+
+	it('sends ids, the type, the category and cap_hit, and nothing else', async () => {
+		await trackPushSent(push)
+
+		expect(capturePosthogEventMock).toHaveBeenCalledWith('push_sent', 'person-1', {
+			workspace_id: 'ws-1',
+			actor_id: 'person-1',
+			actor_type: 'system',
+			notification_id: 'notif-6',
+			type: 'needs_input',
+			category: 'needs_you',
+			rollup: false,
+			cap_hit: false,
+		})
+	})
+
+	it('flags a push the daily cap held back', async () => {
+		await trackPushSent({ ...push, capHit: true })
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(
+			'push_sent',
+			'person-1',
+			expect.objectContaining({ cap_hit: true }),
+		)
+	})
+
+	it('swallows capture failures so the push is never held up', async () => {
+		capturePosthogEventMock.mockRejectedValueOnce(new Error('posthog down'))
+
+		await expect(trackPushSent(push)).resolves.toBeUndefined()
 	})
 })

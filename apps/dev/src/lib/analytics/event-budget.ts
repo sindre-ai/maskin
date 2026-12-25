@@ -28,6 +28,10 @@ const TIER1_EXACT = new Set([
 	'trigger_skipped',
 	'meeting_transcript_landed',
 	'notification_sent',
+	// Bet "Fewer asks that learn from answers": the push count, the success event and the undo count.
+	'push_sent',
+	'sheet_line_answered',
+	'autonomous_action_undone',
 	'receipt_draft_booked',
 	'send_executed',
 	'auto_action_released',
