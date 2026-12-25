@@ -10,6 +10,7 @@ import {
 } from '@maskin/db/schema'
 import { InviteEmailSendError, sendInviteEmail } from '@maskin/email'
 import { and, count, desc, eq, gt, lte, min, sql } from 'drizzle-orm'
+import { normalizeEmail } from '../lib/account-email'
 import { maskLlmConfigSecrets } from '../lib/actor-llm-config-redaction'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isEnterprise } from '../lib/enterprise'
@@ -48,7 +49,7 @@ const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 // on presence of `email` + `password`. An empty body means authenticated-accept
 // (requires `Authorization: Bearer …`).
 const acceptBodySchema = z.object({
-	email: z.string().email().optional(),
+	email: z.string().trim().email().optional(),
 	password: z.string().min(8).optional(),
 	name: z.string().min(1).max(200).optional(),
 })
@@ -346,7 +347,7 @@ app.post('/:token/accept', async (c) => {
 					.values({
 						type: 'human',
 						name: displayName,
-						email: body.email,
+						email: normalizeEmail(body.email ?? ''),
 						passwordHash,
 						createdBy: null,
 					})

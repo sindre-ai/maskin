@@ -50,7 +50,7 @@ export const createActorSchema = z.object({
 	id: z.string().uuid().optional(),
 	type: actorTypeSchema,
 	name: z.string().min(1),
-	email: z.string().email().optional(),
+	email: z.string().trim().email().optional(),
 	password: z.string().min(8).optional(),
 	description: z.string().max(ACTOR_DESCRIPTION_MAX_STORED_LENGTH).optional(),
 	system_prompt: z.string().optional(),
@@ -73,12 +73,12 @@ export const createActorSchema = z.object({
 })
 
 export const loginSchema = z.object({
-	email: z.string().email(),
+	email: z.string().trim().email(),
 	password: z.string().min(1),
 })
 
 export const forgotPasswordSchema = z.object({
-	email: z.string().email(),
+	email: z.string().trim().email(),
 })
 
 export const resetPasswordSchema = z.object({

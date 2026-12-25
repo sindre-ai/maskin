@@ -14,11 +14,18 @@ vi.mock('@maskin/auth', async (importOriginal) => {
 	}
 })
 
+const authEvents = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/analytics/posthog', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/analytics/posthog')>()),
+	capturePosthogEvent: authEvents,
+}))
+
 const { default: authRoutes } = await import('../../routes/auth')
 
 describe('Auth Routes', () => {
 	beforeEach(() => {
 		mockVerifyPassword.mockReset()
+		authEvents.mockReset()
 	})
 
 	describe('POST /api/auth/login', () => {
@@ -87,6 +94,75 @@ describe('Auth Routes', () => {
 
 			expect(res.status).toBe(200)
 			expect(calls.inserts[0]).toMatchObject({ actorId: actor.id, kind: 'login_ios' })
+		})
+
+		it('counts a successful login by method, with no email or name in the event', async () => {
+			const actor = buildActor({ passwordHash: 'hashed-password' })
+			const { app, mockResults } = createTestApp(authRoutes, '/api/auth')
+			mockResults.selectQueue = [[actor], []]
+			mockVerifyPassword.mockResolvedValue(true)
+
+			await app.request(
+				jsonRequest('POST', '/api/auth/login', {
+					email: actor.email,
+					password: 'correct-password',
+				}),
+			)
+
+			expect(authEvents).toHaveBeenCalledTimes(1)
+			expect(authEvents).toHaveBeenCalledWith('auth_completed', actor.id, {
+				kind: 'login',
+				method: 'password',
+			})
+		})
+
+		it('counts nothing when the password is wrong', async () => {
+			const actor = buildActor({ passwordHash: 'hashed-password' })
+			const { app, mockResults } = createTestApp(authRoutes, '/api/auth')
+			mockResults.select = [actor]
+			mockVerifyPassword.mockResolvedValue(false)
+
+			await app.request(
+				jsonRequest('POST', '/api/auth/login', { email: actor.email, password: 'wrong-password' }),
+			)
+
+			expect(authEvents).not.toHaveBeenCalled()
+		})
+
+		it('finds the account when the email is typed in another case or with spaces', async () => {
+			const actor = buildActor({ passwordHash: 'hashed-password', email: 'ann@test.com' })
+			const { app, mockResults } = createTestApp(authRoutes, '/api/auth')
+			mockResults.selectQueue = [[actor], []]
+			mockVerifyPassword.mockResolvedValue(true)
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/auth/login', {
+					email: 'Ann@Test.com',
+					password: 'correct-password',
+				}),
+			)
+
+			expect(res.status).toBe(200)
+		})
+
+		it('answers like a wrong password when two accounts differ only by case and neither is the typed address', async () => {
+			const a = buildActor({ passwordHash: 'hash-a', email: 'Ann@test.com' })
+			const b = buildActor({ passwordHash: 'hash-b', email: 'ANN@test.com' })
+			const { app, mockResults, calls } = createTestApp(authRoutes, '/api/auth')
+			mockResults.select = [a, b]
+			mockVerifyPassword.mockResolvedValue(true)
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/auth/login', {
+					email: 'ann@test.com',
+					password: 'correct-password',
+				}),
+			)
+
+			expect(res.status).toBe(401)
+			expect((await res.json()).error.message).toBe('Invalid credentials')
+			expect(mockVerifyPassword).not.toHaveBeenCalled()
+			expect(calls.inserts).toEqual([])
 		})
 
 		it('does not mint a key when the password is wrong', async () => {

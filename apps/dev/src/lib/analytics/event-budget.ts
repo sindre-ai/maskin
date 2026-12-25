@@ -46,6 +46,8 @@ const TIER1_EXACT = new Set([
 	// Type rules bet: a new custom type and a refused write are rare and are the success and stall measures.
 	'custom_type_created',
 	'type_rule_refused',
+	// Success event of the social and passkey sign-in bet: about 6 sign-ups a month, one per login.
+	'auth_completed',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',

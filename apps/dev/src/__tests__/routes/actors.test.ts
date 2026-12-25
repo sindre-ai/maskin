@@ -14,6 +14,12 @@ vi.mock('../../services/workspace-desktop', async (importOriginal) => ({
 	createWorkspaceDesktopService: () => ({ remove: desktopRemove }),
 }))
 
+const authEvents = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/sign-in', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/sign-in')>()),
+	trackAuthCompleted: authEvents,
+}))
+
 const { default: actorsRoutes } = await import('../../routes/actors')
 
 describe('Actors Routes', () => {
@@ -31,6 +37,50 @@ describe('Actors Routes', () => {
 			expect(body.id).toBe(actor.id)
 			expect(body.api_key).toBeDefined()
 			expect(body.type).toBe('human')
+		})
+
+		it('saves a human email trimmed and lower-case', async () => {
+			const actor = buildActor()
+			const { app, mockResults, calls } = createTestApp(actorsRoutes, '/api/actors')
+			mockResults.insert = [actor]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/actors',
+					buildCreateActorBody({ email: 'Ann@Test.COM', auto_create_workspace: false }),
+				),
+			)
+
+			expect(res.status).toBe(201)
+			expect(calls.inserts[0]).toMatchObject({ email: 'ann@test.com' })
+		})
+
+		it('refuses a human sign-up when the email exists in another case', async () => {
+			const { app, mockResults, calls } = createTestApp(actorsRoutes, '/api/actors')
+			mockResults.select = [{ id: randomUUID() }]
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/actors', buildCreateActorBody({ email: 'ann@test.com' })),
+			)
+
+			expect(res.status).toBe(409)
+			expect(calls.inserts).toHaveLength(0)
+		})
+
+		it('counts a password sign-up once, with kind and method only', async () => {
+			authEvents.mockReset()
+			const actor = buildActor()
+			const { app, mockResults } = createTestApp(actorsRoutes, '/api/actors')
+			mockResults.insert = [actor]
+
+			const res = await app.request(
+				jsonRequest('POST', '/api/actors', buildCreateActorBody({ auto_create_workspace: false })),
+			)
+
+			expect(res.status).toBe(201)
+			expect(authEvents).toHaveBeenCalledTimes(1)
+			expect(authEvents).toHaveBeenCalledWith(actor.id, { kind: 'signup', method: 'password' })
 		})
 
 		it('stores only the hash of the primary key it returns', async () => {
