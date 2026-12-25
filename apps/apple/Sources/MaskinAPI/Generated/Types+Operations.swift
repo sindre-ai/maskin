@@ -11,6 +11,529 @@ public import struct Foundation.Date
 #endif
 /// API operations, with input and output types, generated from `#/paths` in the OpenAPI document.
 public enum Operations {
+    /// Look up the state of a GitHub pull request or issue
+    ///
+    /// Answers only for an owner this workspace has an active GitHub connection for. Every other case is { ok: false }, with no reason given.
+    ///
+    /// - Remark: HTTP `GET /api/github-link-lookup`.
+    /// - Remark: Generated from `#/paths//api/github-link-lookup/get`.
+    public enum get_sol_api_sol_github_hyphen_link_hyphen_lookup {
+        public static let id: Swift.String = "get/api/github-link-lookup"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/query/owner`.
+                public var owner: Swift.String
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/query/repo`.
+                public var repo: Swift.String
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/query/kind`.
+                @frozen public enum kindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case pull = "pull"
+                    case issue = "issue"
+                }
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/query/kind`.
+                public var kind: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Query.kindPayload
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/query/number`.
+                public var number: Swift.String
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/query/client`.
+                public var client: Swift.String?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - owner:
+                ///   - repo:
+                ///   - kind:
+                ///   - number:
+                ///   - client:
+                public init(
+                    owner: Swift.String,
+                    repo: Swift.String,
+                    kind: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Query.kindPayload,
+                    number: Swift.String,
+                    client: Swift.String? = nil
+                ) {
+                    self.owner = owner
+                    self.repo = repo
+                    self.kind = kind
+                    self.number = number
+                    self.client = client
+                }
+            }
+            public var query: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Query
+            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/header/x-workspace-id`.
+                public var x_hyphen_workspace_hyphen_id: Swift.String
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - x_hyphen_workspace_hyphen_id:
+                ///   - accept:
+                public init(
+                    x_hyphen_workspace_hyphen_id: Swift.String,
+                    accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.AcceptableContentType>] = .defaultValues()
+                ) {
+                    self.x_hyphen_workspace_hyphen_id = x_hyphen_workspace_hyphen_id
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            public init(
+                query: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Query,
+                headers: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Headers
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json`.
+                    public struct jsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/ok`.
+                        public var ok: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/kind`.
+                        @frozen public enum kindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case pull = "pull"
+                            case issue = "issue"
+                        }
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/kind`.
+                        public var kind: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok.Body.jsonPayload.kindPayload?
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/repo`.
+                        public var repo: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/number`.
+                        public var number: Swift.Int?
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/title`.
+                        public var title: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/state`.
+                        @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case open = "open"
+                            case merged = "merged"
+                            case closed = "closed"
+                            case draft = "draft"
+                        }
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/state`.
+                        public var state: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok.Body.jsonPayload.statePayload?
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/author`.
+                        public var author: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/headBranch`.
+                        public var headBranch: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/baseBranch`.
+                        public var baseBranch: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/json/updatedAt`.
+                        public var updatedAt: Swift.String?
+                        /// Creates a new `jsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - ok:
+                        ///   - kind:
+                        ///   - repo:
+                        ///   - number:
+                        ///   - title:
+                        ///   - state:
+                        ///   - author:
+                        ///   - headBranch:
+                        ///   - baseBranch:
+                        ///   - updatedAt:
+                        public init(
+                            ok: Swift.Bool,
+                            kind: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok.Body.jsonPayload.kindPayload? = nil,
+                            repo: Swift.String? = nil,
+                            number: Swift.Int? = nil,
+                            title: Swift.String? = nil,
+                            state: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok.Body.jsonPayload.statePayload? = nil,
+                            author: Swift.String? = nil,
+                            headBranch: Swift.String? = nil,
+                            baseBranch: Swift.String? = nil,
+                            updatedAt: Swift.String? = nil
+                        ) {
+                            self.ok = ok
+                            self.kind = kind
+                            self.repo = repo
+                            self.number = number
+                            self.title = title
+                            self.state = state
+                            self.author = author
+                            self.headBranch = headBranch
+                            self.baseBranch = baseBranch
+                            self.updatedAt = updatedAt
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case ok
+                            case kind
+                            case repo
+                            case number
+                            case title
+                            case state
+                            case author
+                            case headBranch
+                            case baseBranch
+                            case updatedAt
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/200/content/application\/json`.
+                    case json(Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok.Body.jsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok.Body.jsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The pull request or issue, or { ok: false } when it cannot be shown
+            ///
+            /// - Remark: Generated from `#/paths//api/github-link-lookup/get/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json`.
+                    public struct jsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error`.
+                        public struct errorPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/code`.
+                            public var code: Swift.String
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/detailsPayload`.
+                            public struct detailsPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/detailsPayload/field`.
+                                public var field: Swift.String
+                                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/detailsPayload/message`.
+                                public var message: Swift.String
+                                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/detailsPayload/expected`.
+                                public var expected: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/detailsPayload/received`.
+                                public var received: Swift.String?
+                                /// Creates a new `detailsPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - field:
+                                ///   - message:
+                                ///   - expected:
+                                ///   - received:
+                                public init(
+                                    field: Swift.String,
+                                    message: Swift.String,
+                                    expected: Swift.String? = nil,
+                                    received: Swift.String? = nil
+                                ) {
+                                    self.field = field
+                                    self.message = message
+                                    self.expected = expected
+                                    self.received = received
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case field
+                                    case message
+                                    case expected
+                                    case received
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/details`.
+                            public typealias detailsPayload = [Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body.jsonPayload.errorPayload.detailsPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/details`.
+                            public var details: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body.jsonPayload.errorPayload.detailsPayload?
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error/suggestion`.
+                            public var suggestion: Swift.String?
+                            /// Creates a new `errorPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - details:
+                            ///   - suggestion:
+                            public init(
+                                code: Swift.String,
+                                message: Swift.String,
+                                details: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body.jsonPayload.errorPayload.detailsPayload? = nil,
+                                suggestion: Swift.String? = nil
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.details = details
+                                self.suggestion = suggestion
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case details
+                                case suggestion
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/json/error`.
+                        public var error: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body.jsonPayload.errorPayload
+                        /// Creates a new `jsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        public init(error: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body.jsonPayload.errorPayload) {
+                            self.error = error
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/400/content/application\/json`.
+                    case json(Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body.jsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body.jsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid input
+            ///
+            /// - Remark: Generated from `#/paths//api/github-link-lookup/get/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json`.
+                    public struct jsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error`.
+                        public struct errorPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/code`.
+                            public var code: Swift.String
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/detailsPayload`.
+                            public struct detailsPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/detailsPayload/field`.
+                                public var field: Swift.String
+                                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/detailsPayload/message`.
+                                public var message: Swift.String
+                                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/detailsPayload/expected`.
+                                public var expected: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/detailsPayload/received`.
+                                public var received: Swift.String?
+                                /// Creates a new `detailsPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - field:
+                                ///   - message:
+                                ///   - expected:
+                                ///   - received:
+                                public init(
+                                    field: Swift.String,
+                                    message: Swift.String,
+                                    expected: Swift.String? = nil,
+                                    received: Swift.String? = nil
+                                ) {
+                                    self.field = field
+                                    self.message = message
+                                    self.expected = expected
+                                    self.received = received
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case field
+                                    case message
+                                    case expected
+                                    case received
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/details`.
+                            public typealias detailsPayload = [Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/details`.
+                            public var details: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayload?
+                            /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error/suggestion`.
+                            public var suggestion: Swift.String?
+                            /// Creates a new `errorPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - details:
+                            ///   - suggestion:
+                            public init(
+                                code: Swift.String,
+                                message: Swift.String,
+                                details: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayload? = nil,
+                                suggestion: Swift.String? = nil
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.details = details
+                                self.suggestion = suggestion
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case details
+                                case suggestion
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/json/error`.
+                        public var error: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body.jsonPayload.errorPayload
+                        /// Creates a new `jsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        public init(error: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body.jsonPayload.errorPayload) {
+                            self.error = error
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/github-link-lookup/GET/responses/403/content/application\/json`.
+                    case json(Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body.jsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body.jsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Not a member of the workspace
+            ///
+            /// - Remark: Generated from `#/paths//api/github-link-lookup/get/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// List objects
     ///
     /// - Remark: HTTP `GET /api/objects`.
