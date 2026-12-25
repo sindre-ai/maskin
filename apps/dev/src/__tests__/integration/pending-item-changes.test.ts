@@ -373,7 +373,15 @@ describe('Pending changes on a locked trigger', () => {
 		const proposer = await addMember(workspace.id, 'agent', 'member')
 		const trigger = await insertTrigger(db, workspace.id, getTestActorId(), target.id, {
 			name: 'Nightly check',
-			metadata: { edit_locked: true, slack_setup: { joined: ['C1'] } },
+			metadata: {
+				edit_locked: true,
+				slack_setup: {
+					channel_ids: ['C1'],
+					join_attempts: [],
+					confirmation_posted_at: { C1: '2026-01-01T00:00:00.000Z' },
+					last_setup_at: '2026-01-01T00:00:00.000Z',
+				},
+			},
 		})
 		const person = appAs(getTestActorId(), 'human')
 		const agent = appAs(proposer.id, 'agent')
@@ -386,7 +394,12 @@ describe('Pending changes on a locked trigger', () => {
 		expect(pending?.entityType).toBe('trigger')
 		const [stillLocked] = await db.select().from(triggers).where(eq(triggers.id, trigger.id))
 		expect(stillLocked?.name).toBe('Nightly check')
-		expect(stillLocked?.metadata).toMatchObject({ slack_setup: { joined: ['C1'] } })
+		expect(stillLocked?.metadata).toMatchObject({
+			slack_setup: {
+				channel_ids: ['C1'],
+				confirmation_posted_at: { C1: '2026-01-01T00:00:00.000Z' },
+			},
+		})
 
 		const res = await person.request(
 			jsonRequest('POST', `/api/pending-item-changes/${pending?.id}/approve`, {}, ws(workspace.id)),
@@ -394,7 +407,12 @@ describe('Pending changes on a locked trigger', () => {
 		expect(res.status).toBe(200)
 		const [after] = await db.select().from(triggers).where(eq(triggers.id, trigger.id))
 		expect(after?.name).toBe('Renamed')
-		expect(after?.metadata).toMatchObject({ edit_locked: true, slack_setup: { joined: ['C1'] } })
+		// The apply runs the normal update path, which rewrites slack_setup in its own shape but
+		// must keep the confirmation stamp, and must not drop the lock flag.
+		expect(after?.metadata).toMatchObject({
+			edit_locked: true,
+			slack_setup: { confirmation_posted_at: { C1: '2026-01-01T00:00:00.000Z' } },
+		})
 	})
 })
 
