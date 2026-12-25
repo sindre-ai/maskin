@@ -151,11 +151,14 @@ describe('what the API says about a held action', () => {
 		// No sender is registered for the kind, so the sweep sends it back to Ask: the digest must not
 		// claim it went out.
 		await releaseDueSends(db)
+		const [forced] = await db.select().from(heldSends).where(eq(heldSends.id, held.id))
 		const digest = await buildAutoActionDigest(db, { workspaceId: s.workspace.id })
 		const line = digest.back_to_ask[0]
 		expect(line?.status_line).toBe('Not sent, back to a person')
 		expect(line?.actions).toEqual({ cancel: false, mark_wrong: false })
-		expect(line?.release_at).toBe(held.releaseAt.toISOString())
+		// The line carries the release time on the record now (moved to the past above), not the
+		// one the hold started with.
+		expect(line?.release_at).toBe(forced?.releaseAt.toISOString())
 	})
 })
 
