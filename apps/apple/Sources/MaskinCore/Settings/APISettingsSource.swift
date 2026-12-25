@@ -181,11 +181,18 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 					missingScopes: $0.missingScopes?.count ?? 0, needsReconnect: $0.needsReconnect ?? false,
 					displayName: $0.displayName,
 					note: $0.config?.additionalProperties["status_note"]?.value as? String,
+					firstReadLine: Self.firstReadLine(
+						$0.config?.additionalProperties["first_read"]?.value as? [String: Any]),
 					missingScopeNames: $0.missingScopes ?? [])
 			}
 		default:
 			throw SettingsError("Couldn't load integrations.")
 		}
+	}
+
+	/// The saved first-read result (`config.first_read`) as the line a row shows.
+	static func firstReadLine(_ saved: [String: Any]?) -> String? {
+		SettingsRowRules.firstReadLine(result: saved?["result"] as? String, message: saved?["message"] as? String)
 	}
 
 	public func disconnect(id: String, idempotencyKey: String) async throws {
