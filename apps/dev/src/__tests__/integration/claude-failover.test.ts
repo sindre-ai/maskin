@@ -308,9 +308,11 @@ describe('Claude failover — session-start credential resolver against Postgres
 		expect(claudeOAuth.failover?.failures?.primary?.reason).toBe('auth_failed')
 	})
 
-	// The launch buffer path: a slot whose token is nowhere near expiry is still
-	// refreshed once (unknown lifetime), under the per-slot lock, and the rotated
-	// refresh token is what ends up in the row. Real Postgres, stubbed token endpoint.
+	// The launch buffer path: a slot whose token is inside the launch buffer is
+	// refreshed once, under the per-slot lock, and the rotated refresh token is
+	// what ends up in the row. (A token with hours left is not refreshed even when
+	// the lifetime is unknown: see claude-launch-refresh.test.ts.)
+	// Real Postgres, stubbed token endpoint.
 	describe('platform refresh at launch', () => {
 		afterEach(() => {
 			vi.unstubAllGlobals()
@@ -325,7 +327,7 @@ describe('Claude failover — session-start credential resolver against Postgres
 					claude_oauth: {
 						primary: futureBlob({
 							encryptedRefreshToken: encrypt('refresh-1'),
-							expiresAt: Date.now() + 7 * 60 * 60 * 1000,
+							expiresAt: Date.now() + 60 * 60 * 1000,
 						}),
 					},
 				},

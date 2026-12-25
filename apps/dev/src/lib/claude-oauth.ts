@@ -60,15 +60,30 @@ export function readClaudeLaunchBufferMs(env: NodeJS.ProcessEnv = process.env): 
 /**
  * How far ahead of expiry a slot must be refreshed. A number is a fixed buffer.
  * `{ launchMs }` is the session-launch policy: the setting, capped at half the
- * slot's known access-token lifetime, and a slot with no known lifetime is
- * refreshed once so the lifetime becomes known.
+ * slot's access-token lifetime. A slot whose lifetime is not known yet (the map
+ * below is empty after every restart) is judged against
+ * ASSUMED_CLAUDE_ACCESS_TOKEN_LIFETIME_MS instead of being refreshed.
  */
 export type RefreshBuffer = number | { launchMs: number }
 
 /**
+ * Access-token lifetime assumed for a slot that has not refreshed since the api
+ * started: the 8 hours observed on real tokens. Forcing a refresh here instead
+ * (to learn the real lifetime) made every deploy refresh a token with hours
+ * left, and a refresh revokes the access token every running session holds, so
+ * each deploy killed the sessions then running ("OAuth token revoked").
+ *
+ * Safe if the real lifetime is shorter: the half-life cap then still lands at
+ * the launch buffer for any lifetime of 6 h or less, so the slot refreshes at
+ * least as early as it would with the lifetime known, and the first refresh
+ * replaces this guess with the real value.
+ */
+export const ASSUMED_CLAUDE_ACCESS_TOKEN_LIFETIME_MS = 8 * 60 * 60 * 1000
+
+/**
  * Access-token lifetime per workspace+slot, in memory only (no extra storage).
- * Set by every refresh through refreshSlotSingleFlight, so only the first
- * launch per slot after a restart pays for a forced refresh.
+ * Set by every refresh through refreshSlotSingleFlight. Empty after a restart,
+ * where ASSUMED_CLAUDE_ACCESS_TOKEN_LIFETIME_MS stands in until a slot refreshes.
  */
 const slotLifetimesMs = new Map<string, number>()
 
@@ -79,8 +94,7 @@ export function resetClaudeSlotLifetimes(): void {
 
 function needsRefresh(key: string, expiresAt: number, buffer: RefreshBuffer): boolean {
 	if (typeof buffer === 'number') return expiresAt <= Date.now() + buffer
-	const lifetime = slotLifetimesMs.get(key)
-	if (lifetime === undefined) return true
+	const lifetime = slotLifetimesMs.get(key) ?? ASSUMED_CLAUDE_ACCESS_TOKEN_LIFETIME_MS
 	return expiresAt <= Date.now() + Math.min(buffer.launchMs, lifetime / 2)
 }
 
