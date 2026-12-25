@@ -6,6 +6,7 @@ import {
 	findDefaultOnSilenceOption,
 	findStatusActionViolations,
 	isDecisionExpired,
+	isPlainSendApproval,
 	validateDecisionProse,
 } from '../schemas/comment-decision'
 import { createCommentSchema } from '../schemas/events'
@@ -668,5 +669,73 @@ describe('done_when on a decision', () => {
 		expect(
 			commentDecisionSchema.safeParse(withApprove({ done_when: { lines: many } })).success,
 		).toBe(false)
+	})
+})
+
+describe('isPlainSendApproval', () => {
+	const send: CommentDecisionOption = {
+		label: 'Send it',
+		recommended: true,
+		destructive: true,
+		consequences: ['The message goes out now', 'It cannot be recalled'],
+	}
+	const skip: CommentDecisionOption = {
+		label: 'Skip',
+		consequences: ['Nothing is sent', 'The draft stays'],
+	}
+	const hold: CommentDecisionOption = {
+		label: 'Hold',
+		consequences: ['Nothing is sent', 'The draft waits'],
+	}
+	const draft = { object_id: '11111111-1111-4111-8111-111111111111' }
+
+	it('is true for one draft with a send and a skip', () => {
+		expect(isPlainSendApproval(buildDecision({ draft, options: [send, skip] }))).toBe(true)
+	})
+
+	it('is true for a batch of drafts with a send, a skip and a hold', () => {
+		expect(
+			isPlainSendApproval(
+				buildDecision({
+					drafts: [
+						{ ...draft, id: 'a' },
+						{ body: 'Hi', id: 'b' },
+					],
+					options: [send, skip, hold],
+				}),
+			),
+		).toBe(true)
+	})
+
+	it('is false for a real choice with no draft', () => {
+		expect(isPlainSendApproval(buildDecision())).toBe(false)
+		expect(isPlainSendApproval(buildDecision({ options: [send, skip] }))).toBe(false)
+	})
+
+	it('is false when an option is a choice other than send, skip or hold', () => {
+		const later: CommentDecisionOption = {
+			...send,
+			label: 'Send tomorrow instead',
+			recommended: false,
+		}
+		expect(isPlainSendApproval(buildDecision({ draft, options: [send, later] }))).toBe(false)
+		const other: CommentDecisionOption = { label: 'Change the text', consequences: ['a', 'b'] }
+		expect(isPlainSendApproval(buildDecision({ draft, options: [send, other] }))).toBe(false)
+	})
+
+	it('is false when the send also moves a status, deletes an agent or approves a list', () => {
+		for (const extra of [
+			{ set_status: { status: 'done' } },
+			{ delete_agent: { actor_id: '22222222-2222-4222-8222-222222222222' } },
+			{ approve_done_when: true },
+		]) {
+			expect(
+				isPlainSendApproval(buildDecision({ draft, options: [{ ...send, ...extra }, skip] })),
+			).toBe(false)
+		}
+	})
+
+	it('is false when no option sends', () => {
+		expect(isPlainSendApproval(buildDecision({ draft, options: [skip, hold] }))).toBe(false)
 	})
 })

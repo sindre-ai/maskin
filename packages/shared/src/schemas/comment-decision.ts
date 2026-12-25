@@ -36,6 +36,29 @@ export function isSkipOrHoldLabel(label: string): boolean {
 	return /^(skip|hold)\b/i.test(label.trim())
 }
 
+/**
+ * A card whose only job is to get a yes to a prepared message: it carries a draft (or drafts), at
+ * least one destructive option that does nothing else, and every other option is a Skip or a Hold.
+ * The gate already records that send, so the decision record skips it (bet "Protokol decision
+ * record", rule 1 in "Boundary with Mandates"). Decided on the card's shape, never on a reply.
+ * Anything else is a real choice, for example "Send tomorrow instead" or an option that moves a
+ * status. When unsure this is false, because a duplicate record is cheap and a lost one is not.
+ */
+export function isPlainSendApproval(
+	decision: Pick<CommentDecision, 'options' | 'draft' | 'drafts'>,
+): boolean {
+	const hasDraft = decision.draft !== undefined || (decision.drafts?.length ?? 0) > 0
+	if (!hasDraft) return false
+	const sends = decision.options.filter((option) => option.destructive)
+	if (sends.length === 0) return false
+	if (
+		sends.some((option) => option.set_status || option.delete_agent || option.approve_done_when)
+	) {
+		return false
+	}
+	return decision.options.every((option) => option.destructive || isSkipOrHoldLabel(option.label))
+}
+
 export const DRAFTS_MAX = 10
 export const OPTIONS_MIN = 2
 export const OPTIONS_MAX = 3
