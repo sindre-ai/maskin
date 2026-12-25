@@ -71,7 +71,10 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // (about 111 more with it), so the budget is 225,600.
 // Raised 25 Dec 2026 on the period picker bet branch, where those two raises met: 225,711 characters
 // measured by running this test on the bet branch head, so the budget is 226,000.
-const TOOL_LIST_BUDGET = 226_000
+// Raised 25 Dec 2026 for the end-state list: register_end_state takes a kind, a work list and an
+// objects count. 226,164 characters measured by CI on the PR branch (453 over main's 225,711), so
+// the budget is 226,400.
+const TOOL_LIST_BUDGET = 226_400
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,
