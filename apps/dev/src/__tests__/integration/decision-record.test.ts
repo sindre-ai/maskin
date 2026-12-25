@@ -150,6 +150,38 @@ describe('decision records', () => {
 		})
 	})
 
+	it('keeps who asked and what was offered on a tap, labels and ids only', async () => {
+		const obj = await task()
+		const posted = await storedCard(obj.id)
+		await reply(obj.id, Number(posted.id), 'Hold')
+
+		const [row] = await records()
+		expect(row?.metadata).toMatchObject({
+			asked_by: agentId,
+			card_object_id: obj.id,
+			options_offered: JSON.stringify(['Use the short title', 'Hold']),
+			recommended_option: 'Use the short title',
+			chosen_option: 'Hold',
+			followed_recommendation: 'no',
+		})
+		// No summary, ask text or thread text beyond the labels and ids above.
+		const stored = JSON.stringify(row?.metadata)
+		expect(stored).not.toContain('The page is built')
+		expect(stored).not.toContain('Registration waits')
+	})
+
+	it('marks a tap on the recommended option as followed', async () => {
+		const obj = await task()
+		const posted = await storedCard(obj.id)
+		await reply(obj.id, Number(posted.id), 'Use the short title')
+
+		const [row] = await records()
+		expect(row?.metadata).toMatchObject({
+			chosen_option: 'Use the short title',
+			followed_recommendation: 'yes',
+		})
+	})
+
 	it('writes one card_answer record when a person types a plain reply', async () => {
 		const obj = await task()
 		const posted = await storedCard(obj.id)
@@ -158,6 +190,21 @@ describe('decision records', () => {
 		const rows = await records()
 		expect(rows).toHaveLength(1)
 		expect(rows[0]?.metadata).toMatchObject({ source: 'card_answer', answered_via: 'typed' })
+	})
+
+	it('keeps the asker and options on a typed reply, with no option chosen', async () => {
+		const obj = await task()
+		await reply(obj.id, Number((await storedCard(obj.id)).id), 'Neither, ask me on Monday')
+
+		const [row] = await records()
+		expect(row?.metadata).toMatchObject({
+			asked_by: agentId,
+			card_object_id: obj.id,
+			options_offered: JSON.stringify(['Use the short title', 'Hold']),
+			recommended_option: 'Use the short title',
+			chosen_option: '',
+			followed_recommendation: 'typed',
+		})
 	})
 
 	it('writes nothing more for later replies in the same thread', async () => {
@@ -301,6 +348,12 @@ describe('decision records', () => {
 			answered_via: 'default',
 			card_id: String(posted.id),
 			decider: agentId,
+			asked_by: agentId,
+			card_object_id: obj.id,
+			options_offered: JSON.stringify(['Use the short title', 'Hold']),
+			recommended_option: 'Use the short title',
+			chosen_option: 'Use the short title',
+			followed_recommendation: 'yes',
 		})
 	})
 

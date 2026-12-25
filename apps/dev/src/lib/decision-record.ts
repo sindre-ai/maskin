@@ -38,6 +38,8 @@ const ANSWER_MAX = 500
 export interface DecisionCard {
 	id: number
 	actorId: string
+	/** The object the card sat on. */
+	objectId: string
 	decision: CommentDecision
 }
 
@@ -82,17 +84,55 @@ export async function findAnsweredCard(
 	const decision = parseCommentDecision((row.data as { decision?: unknown } | null)?.decision)
 	if (!decision || kindOf(decision) !== 'decision') return null
 	if (isPlainSendApproval(decision)) return null
-	return { id: Number(row.id), actorId: row.actorId, decision }
+	return { id: Number(row.id), actorId: row.actorId, objectId: params.entityId, decision }
+}
+
+/**
+ * What the card offered and what came of it, as labels only: no summary, ask text or thread text.
+ * chosen is empty for a typed reply. followed_recommendation is yes or no for a chosen option and
+ * typed for a typed reply, and is left out when the card named no recommended option.
+ */
+export function cardTrail(
+	card: DecisionCard,
+	chosen: string,
+): {
+	asked_by: string
+	card_object_id: string
+	options_offered: string
+	recommended_option: string
+	chosen_option: string
+	followed_recommendation?: 'yes' | 'no' | 'typed'
+} {
+	const recommended = card.decision.options.find((option) => option.recommended)?.label ?? ''
+	const followed = !chosen
+		? ('typed' as const)
+		: recommended
+			? chosen === recommended
+				? ('yes' as const)
+				: ('no' as const)
+			: undefined
+	return {
+		asked_by: card.actorId,
+		card_object_id: card.objectId,
+		options_offered: JSON.stringify(card.decision.options.map((option) => option.label)),
+		recommended_option: recommended,
+		chosen_option: chosen,
+		...(followed ? { followed_recommendation: followed } : {}),
+	}
 }
 
 /** Whether the reply is the exact label of one of the card's options (a tap) or typed text. */
 export function answerOf(
 	decision: Pick<CommentDecision, 'options'>,
 	content: string,
-): { via: 'tap' | 'typed'; text: string } {
+): { via: 'tap' | 'typed'; text: string; chosen: string } {
 	const text = content.trim()
-	const tapped = decision.options.some((option) => option.label.trim() === text)
-	return { via: tapped ? 'tap' : 'typed', text: text.slice(0, ANSWER_MAX) }
+	const tapped = decision.options.find((option) => option.label.trim() === text)
+	return {
+		via: tapped ? 'tap' : 'typed',
+		text: text.slice(0, ANSWER_MAX),
+		chosen: tapped ? tapped.label : '',
+	}
 }
 
 export interface RecordCardDecisionParams {
@@ -101,6 +141,8 @@ export interface RecordCardDecisionParams {
 	via: AnsweredVia
 	/** The option label tapped or the text typed. For a default, the default option's label. */
 	answer: string
+	/** The label of the option chosen. Empty for a typed reply. */
+	chosen: string
 	/** The person who answered, or the asking agent when the default was carried out. */
 	deciderId: string
 	deciderType: 'human' | 'agent'
@@ -176,6 +218,7 @@ async function insertRecord(tx: Transaction, params: RecordCardDecisionParams): 
 				what: `${card.decision.title}: ${params.answer}`.slice(0, ANSWER_MAX * 2),
 				decider: params.deciderId,
 				allowed_by: ALLOWED_BY[params.via],
+				...cardTrail(card, params.chosen),
 			},
 			driver: params.deciderId,
 			createdBy: params.deciderId,
@@ -224,6 +267,7 @@ export async function recordDecisionForReply(
 		card,
 		via: answer.via,
 		answer: answer.text,
+		chosen: answer.chosen,
 		deciderId: params.actorId,
 		deciderType: 'human',
 	})
@@ -241,6 +285,7 @@ export async function recordDecisionForDefault(
 		card: params.card,
 		via: 'default',
 		answer: chosen.label,
+		chosen: chosen.label,
 		deciderId: params.card.actorId,
 		deciderType: 'agent',
 	})

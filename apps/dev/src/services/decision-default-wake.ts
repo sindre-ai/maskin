@@ -225,7 +225,7 @@ export class DecisionDefaultWake {
 			// The default is the answer: one decision record for the card, written once like the claim.
 			await recordDecisionForDefault(this.db, {
 				workspaceId: card.workspaceId,
-				card: { id: card.id, actorId: card.actorId, decision },
+				card: { id: card.id, actorId: card.actorId, objectId: object.id, decision },
 			})
 		} catch (err) {
 			if (err instanceof SessionNotAdmittedError) {
