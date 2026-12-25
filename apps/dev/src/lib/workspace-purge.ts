@@ -169,6 +169,7 @@ export const WORKSPACE_PURGE_CASCADE = [
 	'workspace_onboarding_prompts',
 	'workspace_skills',
 	'workspace_suppressions',
+	'workspace_usage_snapshot_claims',
 	'youtube_action_audit',
 	'youtube_pending_actions',
 ] as const

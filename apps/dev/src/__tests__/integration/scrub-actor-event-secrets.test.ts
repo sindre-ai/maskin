@@ -3,7 +3,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { splitStatements } from '@maskin/db/migrate-utils'
 import { describe, expect, it } from 'vitest'
-import { getTestActorId, sql } from './global-setup'
+import { db, getTestActorId, sql } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 // Migration 0093 reduces old "agent deleted" and "actor reset" events to the
 // identity-only shape: id, type, name, is_system. Every value below is an obviously
@@ -16,9 +17,11 @@ async function runMigration(): Promise<void> {
 	const here = dirname(fileURLToPath(import.meta.url))
 	const migrationsDir = join(here, '..', '..', '..', '..', '..', 'packages', 'db', 'drizzle')
 	const content = readFileSync(join(migrationsDir, MIGRATION), 'utf-8')
-	for (const statement of splitStatements(content)) {
-		await sql.unsafe(statement)
-	}
+	await withHistoryUnlocked(db, async () => {
+		for (const statement of splitStatements(content)) {
+			await sql.unsafe(statement)
+		}
+	})
 }
 
 async function insertWorkspace(): Promise<string> {
