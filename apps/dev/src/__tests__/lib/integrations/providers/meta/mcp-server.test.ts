@@ -80,7 +80,7 @@ describe('Meta MCP server', () => {
 	it('lists the status tool, classified as a read', async () => {
 		const { client } = await connect()
 		const { tools } = await client.listTools()
-		expect(tools.map((t) => t.name)).toEqual(['meta_connection_status'])
+		expect(tools.map((t) => t.name)).toContain('meta_connection_status')
 		expect(classifyTool('meta', 'meta_connection_status', undefined)).toBe('read')
 	})
 

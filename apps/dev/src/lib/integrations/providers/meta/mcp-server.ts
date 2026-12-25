@@ -10,6 +10,7 @@ import {
 	parseMetaCredentials,
 } from './credentials'
 import { META_GRAPH_HOST, META_GRAPH_VERSION } from './graph'
+import { registerPeopleTools } from './people-tools'
 import { type MetaToolContext, type MetaToolOutcome, ok, refused, runMetaTool } from './tool-call'
 
 /**
@@ -27,6 +28,8 @@ export interface MetaMcpContext extends MetaToolContext {
 	db: Database
 	/** Overridable in tests. */
 	loadCredentials?: () => Promise<MetaCredentials>
+	/** Overridable in tests. */
+	fetchImpl?: typeof fetch
 }
 
 export type TokenResult =
@@ -127,5 +130,6 @@ export function createMetaMcpServer(
 			}),
 	)
 
+	registerPeopleTools(server, ctx)
 	return server
 }

@@ -53,6 +53,14 @@ export type AccessChangeRefusal =
 	| 'ALREADY_USED'
 
 const norm = (v: string | undefined | null) => (v ?? '').trim().toLowerCase()
+/** A role field may hold several tasks (MANAGE, MODERATE): same set in any order and separator is the same role. */
+const normRole = (v: string | undefined | null) =>
+	(v ?? '')
+		.toLowerCase()
+		.split(/[\s,]+/)
+		.filter(Boolean)
+		.sort()
+		.join(',')
 
 const HOWTO =
 	'Save the change as a task with metadata.kind meta_access_change (fields action, target, role, asset; the text says it in plain words). An owner or admin approves it from its card or says yes in the chat. Then call the tool again with that object_id.'
@@ -111,7 +119,7 @@ export async function checkAccessChangeApproval(
 	const same =
 		norm(filed('action')) === norm(change.action) &&
 		norm(filed('target')) === norm(change.target) &&
-		norm(filed('role')) === norm(change.role) &&
+		normRole(filed('role')) === normRole(change.role) &&
 		norm(filed('asset')) === norm(change.asset)
 	if (!same) {
 		return refuse(
