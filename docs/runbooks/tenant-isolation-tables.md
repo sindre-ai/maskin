@@ -24,7 +24,7 @@ Kinds:
 | `notification_preferences` | person | Settings of one person (`/api/notification-preferences`, an owner route). No workspace content. |
 | `slack_user_links` | parent | Through `actors` (`actor_id`): it names the person's default workspace, so it is visible only with its actor. Slack webhooks read it on the owner login. |
 | `support_relay_pairs` | linked | Pairs a customer workspace with the internal one, so a pair is visible to either of its two workspaces (customer or internal id equals the current one). |
-| `relationships` | gap | Edges between objects, sessions and actors, with no workspace column and no single parent. Closed by [Give relationships a workspace column](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e04fb7cb-0697-45ed-80ad-d29604129cff). Until then the routes check both ends (`routes/relationships.ts`) and the database does not. |
+| `relationships_orphaned` | system | Edges that no workspace could be found for, set aside by migration 0212 before `relationships.workspace_id` became NOT NULL. Owner login only; the runtime login has no grant. |
 | `agent_servers` | global | Which agent hosts exist. Written by the boot-time sync, which runs as the owner. |
 | `marketplace_loops` | global | The Marketplace catalogue. |
 | `marketplace_loop_items` | global | Rows of the Marketplace catalogue. |
