@@ -743,6 +743,12 @@ export async function checkPlanCap(params: {
 	 * may the plan-used-up mail go out; a background run refused again every hour never mails.
 	 */
 	personStarted?: boolean
+	/**
+	 * True when this run is a scheduled run of the workspace's first flow inside its first 14 days
+	 * and under its spend ceiling (lib/first-routine-window.ts). Only then is the sign-up card step
+	 * not enforced. Decided by the caller, which has the trigger id; absent means enforce.
+	 */
+	firstRoutineWindowOpen?: boolean
 }): Promise<void> {
 	const billing = params.wsSettings.billing
 	const plan = (billing?.plan ?? 'trial') as MaskinPlan | 'enterprise'
@@ -750,7 +756,11 @@ export async function checkPlanCap(params: {
 	if (params.enterprise) return
 
 	// Signed up through the card step and no card yet: nothing runs until the trial has started.
-	if (plan === 'trial' && billing?.trial_state === 'awaiting_card') {
+	if (
+		plan === 'trial' &&
+		billing?.trial_state === 'awaiting_card' &&
+		params.firstRoutineWindowOpen !== true
+	) {
 		throw new TrialNotStartedError()
 	}
 
@@ -1180,6 +1190,8 @@ export async function resolveLlmRoute(params: {
 	enterprise: boolean
 	/** A person started the session; passed to checkPlanCap for the plan-used-up mail. */
 	personStarted?: boolean
+	/** Passed to checkPlanCap: the card step is not enforced for the first flow's first 14 days. */
+	firstRoutineWindowOpen?: boolean
 	/**
 	 * The model a resumed session started on. When it is still runnable on the
 	 * route that resolves, it wins over the agent's current setting, so editing
@@ -1478,6 +1490,7 @@ export async function resolveLlmRoute(params: {
 			wsSettings,
 			enterprise,
 			personStarted: params.personStarted,
+			firstRoutineWindowOpen: params.firstRoutineWindowOpen,
 		})
 		return {
 			route: LLM_ROUTE_MASKIN_PLAN,

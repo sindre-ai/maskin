@@ -5,8 +5,9 @@ import { capturePosthogEvent } from './posthog'
  * Why a scheduled trigger did not start a session. Categories only, no text:
  * - scope_matched_zero: the trigger's scope gate found no work.
  * - workspace_idle: skip_when_idle found no person active since the last run.
+ * - first_routine_ceiling: the first flow's scheduled runs reached their spend ceiling.
  */
-export type TriggerSkipReason = 'scope_matched_zero' | 'workspace_idle'
+export type TriggerSkipReason = 'scope_matched_zero' | 'workspace_idle' | 'first_routine_ceiling'
 
 /**
  * `trigger_skipped`, fired when a scheduled trigger's gate stops a session from starting.
