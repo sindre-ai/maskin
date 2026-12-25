@@ -61,7 +61,7 @@ A start whose dedup key already exists is a replay. The existing item is reused,
 - `sessions.work_item_id`, `sessions.attempt`: nullable. The index on `sessions.work_item_id` is its own concurrent migration.
 - `notifications.work_item_id`: nullable column, index in its own concurrent migration. Nothing writes it yet.
 
-Migrations 0202 to 0205 (0206 and 0207 are listed below), down files under `drizzle/down/`. 0205 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table.
+Migrations 0202 to 0205 (0206 and 0209 are listed below), down files under `drizzle/down/`. 0205 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table.
 
 ## Starts that bypass the lifecycle
 
@@ -166,7 +166,7 @@ Ids and codes only. Both are for the Product tracking plan alongside `work_settl
 
 ### Tables and columns
 
-- Migration 0207: `work_items.cause` accepts `continue` (the check is swapped NOT VALID, then validated, so no long lock) and `work_items.continue_sig` (nullable text). Down file under `drizzle/down/`.
+- Migration 0209: `work_items.cause` accepts `continue` (the check is swapped NOT VALID, then validated, so no long lock) and `work_items.continue_sig` (nullable text). Down file under `drizzle/down/`.
 - Migration 0206 (earlier): `work_items.progress`.
 
 ## Not built yet

@@ -2445,7 +2445,7 @@ export const workItems = pgTable(
 		// What the running agent said it did and what is left (report_work). Survives the close, so
 		// a retry can read it. Added in migration 0206.
 		progress: jsonb('progress').$type<WorkItemProgress>(),
-		// Fingerprint of the facts of the last attempt that got a continue verdict. Added in 0207.
+		// Fingerprint of the facts of the last attempt that got a continue verdict. Added in 0209.
 		continueSig: text('continue_sig'),
 		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
 		closedAt: timestamp('closed_at', { withTimezone: true }),

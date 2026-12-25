@@ -12,7 +12,7 @@
 -- progress note). Two continue verdicts with the same fingerprint in a row block the item instead
 -- of starting a third run.
 --
--- Down: drizzle/down/0207_work_items_continue_down.sql.
+-- Down: drizzle/down/0209_work_items_continue_down.sql.
 
 ALTER TABLE "work_items" ADD CONSTRAINT "work_items_cause_check_v2" CHECK ("cause" IN
 	('trigger_event', 'trigger_cron', 'trigger_reminder', 'mention', 'human_comment',

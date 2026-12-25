@@ -1,4 +1,4 @@
--- Rollback for 0207_work_items_continue.sql. Items written with cause continue are moved to
+-- Rollback for 0209_work_items_continue.sql. Items written with cause continue are moved to
 -- handoff first, because the old check does not know the value. Nothing else is lost: the
 -- fingerprint is a working field.
 --
