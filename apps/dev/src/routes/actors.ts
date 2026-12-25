@@ -70,6 +70,10 @@ import {
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { describeAgentAccess } from '../lib/integrations/agent-access-view'
+import {
+	assertIcloudSendRule,
+	assertIcloudSendRuleForTools,
+} from '../lib/integrations/providers/icloud/send-rule'
 import { mailboxTakenBy, normalizeMailbox } from '../lib/integrations/providers/resend/mailbox'
 import { PlanCapExceededError } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -469,6 +473,8 @@ app.openapi(createActorRoute, async (c) => {
 				})
 				if (inserted.type === 'agent') {
 					await addDefaultHeartbeat(tx, { workspaceId, actorId: inserted.id })
+					// An iCloud default of Read reaches a new agent, and it must not arrive with a way to send.
+					await assertIcloudSendRule(tx, workspaceId, [inserted.id])
 				}
 				return inserted
 			})
@@ -1655,6 +1661,8 @@ app.openapi(updateActorRoute, (async (c) => {
 			)
 		}
 		tools = restored.tools as typeof tools
+		// An agent that holds iCloud Read cannot be given a tool server of its own to send through.
+		await assertIcloudSendRuleForTools(db, id, tools)
 	}
 
 	// Same for llm_config: its api key is read back masked. The stored key belongs

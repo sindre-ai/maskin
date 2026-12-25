@@ -6,6 +6,7 @@ import {
 	integrations,
 } from '@maskin/db/schema'
 import { and, eq, notInArray, sql } from 'drizzle-orm'
+import { assertIcloudSendRule } from './providers/icloud/send-rule'
 
 /**
  * Writers for agent_grants. Reads and the access decision live in agent-access.ts.
@@ -35,6 +36,8 @@ export async function insertKeychainGrants(
 			})),
 		)
 		.onConflictDoNothing({ target: [agentGrants.integrationId, agentGrants.actorId] })
+	// A saved key is a way to send, so an agent that holds iCloud Read cannot be given one.
+	await assertIcloudSendRule(tx, input.workspaceId, ids)
 }
 
 /**
@@ -96,6 +99,12 @@ export async function replaceAgentGrants(
 	}))
 	if (after.length === 0) {
 		await tx.delete(agentGrants).where(eq(agentGrants.integrationId, input.integrationId))
+		// Agents fall back to the default, which may be a way to send.
+		await assertIcloudSendRule(
+			tx,
+			input.workspaceId,
+			before.map((g) => g.actorId),
+		)
 		return { before, after }
 	}
 	await tx.delete(agentGrants).where(
@@ -127,6 +136,11 @@ export async function replaceAgentGrants(
 				updatedAt: new Date(),
 			},
 		})
+	// Throws, and so rolls the caller's transaction back, when an agent now holds iCloud Read and can send.
+	await assertIcloudSendRule(tx, input.workspaceId, [
+		...before.map((g) => g.actorId),
+		...after.map((g) => g.actorId),
+	])
 	return { before, after }
 }
 
@@ -177,6 +191,8 @@ export async function upsertAgentGrant(
 			target: [agentGrants.integrationId, agentGrants.actorId],
 			set: { access: input.access, groupLevels, updatedAt: new Date() },
 		})
+	// Throws, and so rolls the caller's transaction back, when the agent now holds iCloud Read and can send.
+	await assertIcloudSendRule(tx, input.workspaceId, [input.actorId])
 	return existing?.access ?? null
 }
 
