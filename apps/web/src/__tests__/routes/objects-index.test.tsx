@@ -110,6 +110,10 @@ vi.mock('@/hooks/use-user-display-settings', () => ({
 	useUpdateUserDisplaySettings: () => ({ mutate: vi.fn() }),
 }))
 
+vi.mock('@/components/files/files-list', () => ({
+	FilesList: () => <div data-testid="files-list" />,
+}))
+
 vi.mock('@/components/objects/bulk-action-bar', () => ({
 	BulkActionBar: () => null,
 }))
