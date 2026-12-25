@@ -9,7 +9,7 @@ import {
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { FOR_YOU_KIND, parseCommentDecision } from '@maskin/shared'
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
-import { trackNotificationSent } from '../lib/analytics/notification-events'
+import { trackNotificationSent, trackPushSent } from '../lib/analytics/notification-events'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import {
@@ -73,6 +73,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export class NotificationPushFanout {
 	private handler: ((event: PgEvent) => void) | null = null
 	private timers = new Map<string, ReturnType<typeof setTimeout>>()
+	private capHeldSeen = new Set<string>()
 
 	constructor(
 		private db: Database,
@@ -303,6 +304,18 @@ export class NotificationPushFanout {
 		})
 
 		if (verdict.action === 'skip') {
+			// A push the daily cap held back: counted once, flagged cap_hit, nothing was sent.
+			if (verdict.capHit === true && this.noteCapHeld(n.id)) {
+				void trackPushSent({
+					workspaceId: n.workspaceId,
+					actorId: targetActorId,
+					notificationId: n.id,
+					notificationType: n.type,
+					category,
+					rollup: false,
+					capHit: true,
+				})
+			}
 			// Info for the categories a person waits on, so a missing push can be traced.
 			const log =
 				category === 'conversation' || category === 'needs_you' ? logger.info : logger.debug
@@ -366,6 +379,8 @@ export class NotificationPushFanout {
 			}
 		}
 
+		// A second event for the same notification must not count a second push.
+		const alreadySent = this.ledger.hasSent(targetActorId, n.id)
 		this.record(n, meta, category, verdict, nowMs)
 		const wanted = channelsWanted(prefs, category)
 		const targets = channels.filter((c) => c.channelKind === undefined || wanted[c.channelKind])
@@ -382,8 +397,30 @@ export class NotificationPushFanout {
 				rollup: verdict.action === 'rollup',
 			})
 		}
+		if (targets.length > 0 && !alreadySent) {
+			void trackPushSent({
+				workspaceId: n.workspaceId,
+				actorId: targetActorId,
+				notificationId: n.id,
+				notificationType: n.type,
+				category,
+				rollup: verdict.action === 'rollup',
+				capHit: false,
+			})
+		}
 		// allSettled: a channel that throws (sendToActor should not) must not starve the others.
 		await Promise.allSettled(targets.map((c) => c.sendToActor(targetActorId, message)))
+	}
+
+	/** True the first time a cap-held notification is seen, so a repeated event counts it once. */
+	private noteCapHeld(notificationId: string): boolean {
+		if (this.capHeldSeen.has(notificationId)) return false
+		this.capHeldSeen.add(notificationId)
+		if (this.capHeldSeen.size > 500) {
+			const oldest = this.capHeldSeen.values().next().value
+			if (oldest !== undefined) this.capHeldSeen.delete(oldest)
+		}
+		return true
 	}
 
 	private record(

@@ -72,3 +72,41 @@ export async function trackAutoActionCancelled(p: AutoActionCancelledProps): Pro
 		})
 	}
 }
+
+export type AutonomousActionUndoneVia = 'cancel' | 'put_back'
+
+export interface AutonomousActionUndoneProps extends AutoActionBase {
+	/**
+	 * Which tap undid it. cancel: the person cancelled inside the cancel window. put_back: the
+	 * person tapped Put back, which restores the tier a drop took from a mandate row. Only cancel
+	 * is an action that never went out, so a reader of the undo rate decides whether to count
+	 * put_back.
+	 */
+	via: AutonomousActionUndoneVia
+}
+
+/**
+ * One event per undo of something an agent did alone, the bet "Fewer asks that learn from
+ * answers" reads as the share of done-alone actions undone. Fires after the undo committed, and
+ * the cancel and the put back are each guarded in their own transaction so a repeated tap never
+ * reaches here twice. Ids and categories only: never message text, a recipient or a title.
+ * Best-effort: never throws, so callers fire it without awaiting.
+ */
+export async function trackAutonomousActionUndone(p: AutonomousActionUndoneProps): Promise<void> {
+	try {
+		await capturePosthogEvent('autonomous_action_undone', p.actorId, {
+			workspace_id: p.workspaceId,
+			actor_id: p.actorId,
+			action_kind: p.actionKind,
+			rule_id: p.ruleId,
+			tier: p.tier,
+			action_id: p.actionId,
+			via: p.via,
+		})
+	} catch (err) {
+		logger.warn('Failed to emit autonomous_action_undone', {
+			actionId: p.actionId,
+			error: String(err),
+		})
+	}
+}

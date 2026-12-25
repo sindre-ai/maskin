@@ -31,6 +31,7 @@ import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackAgentCommentPosted } from '../lib/analytics/comment-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingResearchAnswered } from '../lib/analytics/onboarding-events'
+import { maybeTrackSheetLineAnswered } from '../lib/analytics/sheet-events'
 import { checkCardAgainstRules, kindOf } from '../lib/ask-settlement'
 import { recordShadowForApproval } from '../lib/check/shadow'
 import {
@@ -855,6 +856,15 @@ app.openapi(createCommentRoute, (async (c) => {
 			actorId,
 			objectId: body.entity_id,
 			parentEventId,
+			content: body.content,
+		})
+		void maybeTrackSheetLineAnswered(db, {
+			workspaceId,
+			actorId,
+			objectId: body.entity_id,
+			parentEventId,
+			commentId: Number(comment.id),
+			commentAt: comment.createdAt ?? new Date(),
 			content: body.content,
 		})
 	}
