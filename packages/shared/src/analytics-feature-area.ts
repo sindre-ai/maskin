@@ -55,6 +55,7 @@ const EXACT: Record<string, FeatureArea> = {
 	comment_posted: 'objects',
 	bulk_edit_commit: 'objects',
 	task_created_invalid_initial_status: 'objects',
+	period_picker_changed: 'loops_triggers',
 	agent_created: 'agents',
 	agent_membership_added: 'agents',
 	workspace_skill_attached: 'agents',

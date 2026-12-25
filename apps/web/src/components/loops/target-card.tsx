@@ -1,7 +1,8 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { cn } from '@/lib/cn'
+import { type PeriodId, periodMatchesUnit } from '@/lib/flow-period'
 import { formatFigure } from '@/lib/format-number'
-import type { ActorListItem, LoopSummary } from '@maskin/shared'
+import { type ActorListItem, type LoopSummary, targetPeriodUnit } from '@maskin/shared'
 
 /**
  * A single row inside the loop-detail `<TargetsAndOwners>` section
@@ -80,6 +81,18 @@ export interface TargetCardProps {
 	 *  renders with the actor's real name and identity color; missing owners
 	 *  render nothing (the card still shows the pace pill + numbers). */
 	owner?: ActorListItem | null
+	/** The period the page is showing. With it, a count taken over a different span than the target's own reads as a plain number. */
+	period?: PeriodId
+}
+
+/**
+ * True when this card shows a count for a period that is not the span the target is set for (7 calls
+ * today against a target of 40 per week). Only a number counted over the period can mismatch: a
+ * hand-typed or checked number ignores the picker. Such a number is not on or behind pace, and
+ * scaling the target down would be a guess, so the card shows the count and the target as it is.
+ */
+export function periodMismatch(target: LoopTarget, period: PeriodId | undefined): boolean {
+	return Boolean(period && target.windowed && !periodMatchesUnit(period, targetPeriodUnit(target)))
 }
 
 /**
@@ -115,9 +128,12 @@ export function targetReadDate(
 	}
 }
 
-export function TargetCard({ target, owner }: TargetCardProps) {
+export function TargetCard({ target, owner, period }: TargetCardProps) {
 	const verdict = paceVerdict(target)
-	const basis = targetBasis(target)
+	const mismatch = periodMismatch(target, period)
+	const basis = mismatch
+		? `Target ${formatFigure(target.target)} per ${targetPeriodUnit(target)}`
+		: targetBasis(target)
 	const readDate = targetReadDate(target)
 	const percent =
 		target.target > 0 ? Math.min(100, Math.max(0, (target.actual / target.target) * 100)) : 0
@@ -136,20 +152,24 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 				</span>
 				<span className="flex shrink-0 items-center gap-2">
 					{owner && <ActorAvatar id={owner.id} name={owner.name} type={owner.type} size="sm" />}
-					<span
-						aria-label={verdict.description}
-						className={cn(
-							'inline-flex h-[22px] w-fit items-center rounded-full px-2.5',
-							'text-[11.5px] font-bold',
-							verdict.pillClass,
-						)}
-					>
-						{verdict.label}
-					</span>
+					{!mismatch && (
+						<span
+							aria-label={verdict.description}
+							className={cn(
+								'inline-flex h-[22px] w-fit items-center rounded-full px-2.5',
+								'text-[11.5px] font-bold',
+								verdict.pillClass,
+							)}
+						>
+							{verdict.label}
+						</span>
+					)}
 				</span>
 			</div>
 			<p className="text-[26px] font-bold leading-[1.05] tracking-tight text-foreground">
-				{formatFigure(target.actual)} of {formatFigure(target.target)}
+				{mismatch
+					? formatFigure(target.actual)
+					: `${formatFigure(target.actual)} of ${formatFigure(target.target)}`}
 				{target.manual && !readDate && (
 					<span
 						title="Typed in by hand, not counted live. It can be out of date."
@@ -159,7 +179,7 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 					</span>
 				)}
 			</p>
-			{(basis || readDate) && (
+			{(basis || (!mismatch && readDate)) && (
 				<p className="flex items-baseline gap-1 text-[12px] leading-snug text-muted-foreground">
 					{basis && (
 						<span data-testid="target-basis" title={basis} className="line-clamp-2 min-w-0">
@@ -177,20 +197,22 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 					)}
 				</p>
 			)}
-			<div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-border">
-				<div
-					className={cn(
-						'h-full rounded-full',
-						verdict.label === 'Missed'
-							? 'bg-destructive'
-							: verdict.label === 'Behind pace'
-								? 'bg-brand'
-								: 'bg-success',
-					)}
-					// Data-driven width: the one value a Tailwind class cannot carry.
-					style={{ width: `${percent}%` }}
-				/>
-			</div>
+			{!mismatch && (
+				<div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-border">
+					<div
+						className={cn(
+							'h-full rounded-full',
+							verdict.label === 'Missed'
+								? 'bg-destructive'
+								: verdict.label === 'Behind pace'
+									? 'bg-brand'
+									: 'bg-success',
+						)}
+						// Data-driven width: the one value a Tailwind class cannot carry.
+						style={{ width: `${percent}%` }}
+					/>
+				</div>
+			)}
 		</div>
 	)
 }

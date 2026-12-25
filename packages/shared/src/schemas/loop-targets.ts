@@ -101,5 +101,11 @@ export const loopTargetViewSchema = loopTargetSchema.extend({
 	 */
 	readAt: z.string().optional(),
 	reading: loopTargetReadingSchema.optional(),
+	/**
+	 * True when `actual` was counted over the period the caller asked for (period_from and period_to
+	 * on the flows list), so the card can tell a count for one week from the number it was asked for.
+	 * Never stored; absent when no period was asked for, and for counts that have no period.
+	 */
+	windowed: z.boolean().optional(),
 })
 export type LoopTargetView = z.infer<typeof loopTargetViewSchema>
