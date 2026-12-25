@@ -1371,6 +1371,32 @@ const endStateBodySchema = z.object({
 	items: z.array(workItemSchema).min(1).max(MAX_WORK_ITEMS).optional(),
 })
 
+// One shape per kind. A loose record schema types the 200 body as never, so the handler would not compile.
+const endStateResponseSchema = z.union([
+	z.object({
+		kind: z.string(),
+		items: z.number().int(),
+		open: z.number().int(),
+		done: z.number().int(),
+		waiting_on: z.array(z.object({ text: z.string(), person: z.string() })),
+	}),
+	z.object({
+		kind: z.string(),
+		object_type: z.string(),
+		statuses: z.array(z.string()),
+		comparison: z.string(),
+		target: z.number().int(),
+		current_count: z.number().int(),
+		reached: z.boolean(),
+	}),
+	z.object({
+		account: z.string(),
+		target: z.number().int(),
+		current_count: z.number().int(),
+		reached: z.boolean(),
+	}),
+])
+
 const endStateRoute = createRoute({
 	method: 'post',
 	path: '/end-state',
@@ -1385,7 +1411,7 @@ const endStateRoute = createRoute({
 	responses: {
 		200: {
 			description: 'Registered',
-			content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } },
+			content: { 'application/json': { schema: endStateResponseSchema } },
 		},
 		...errorResponses,
 	},
