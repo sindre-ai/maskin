@@ -43,14 +43,12 @@ async function setup() {
 		})
 		.returning()
 	if (!gmail) throw new Error('no integration')
-	await db
-		.insert(agentGrants)
-		.values({
-			workspaceId: ws.id,
-			integrationId: gmail.id,
-			actorId: agent.id,
-			access: 'read_write',
-		})
+	await db.insert(agentGrants).values({
+		workspaceId: ws.id,
+		integrationId: gmail.id,
+		actorId: agent.id,
+		access: 'read_write',
+	})
 	return { human, ws, agent, gmail }
 }
 
@@ -114,15 +112,13 @@ describe('the move into grants', () => {
 
 	it('refuses a workspace that already has grants', async () => {
 		const { ws, agent } = await setup()
-		await db
-			.insert(capabilityGrants)
-			.values({
-				workspaceId: ws.id,
-				agentId: agent.id,
-				capability: 'email',
-				rung: 'ask',
-				source: 'person',
-			})
+		await db.insert(capabilityGrants).values({
+			workspaceId: ws.id,
+			agentId: agent.id,
+			capability: 'email',
+			rung: 'ask',
+			source: 'person',
+		})
 		await expect(
 			applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: true }),
 		).rejects.toBeInstanceOf(MoveRefused)
