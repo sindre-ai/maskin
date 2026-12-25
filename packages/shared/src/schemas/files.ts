@@ -215,6 +215,36 @@ export const createFileSchema = z
 
 export type CreateFileInput = z.infer<typeof createFileSchema>
 
+// -- Raw upload: POST /files/upload ------------------------------------------
+// The request body is the file's bytes (curl --data-binary @file); everything else is in the query.
+export const rawFileUploadQuerySchema = z.object({
+	name: fileNameSchema,
+	// Left out, inferred from the extension of `name`. The request's Content-Type is never used.
+	mime_type: mimeTypeSchema.optional(),
+	description: z.string().max(1000).optional(),
+	// When given, a body with a different size or hash is refused and nothing is kept.
+	expected_size_bytes: z.coerce.number().int().nonnegative().optional(),
+	expected_sha256: z
+		.string()
+		.regex(/^[0-9a-fA-F]{64}$/, 'Expected a sha256 hex digest')
+		.transform((hash) => hash.toLowerCase())
+		.optional(),
+})
+
+export type RawFileUploadQuery = z.infer<typeof rawFileUploadQuerySchema>
+
+export const rawFileUploadResponseSchema = z.object({
+	id: z.string().uuid(),
+	name: z.string(),
+	mimeType: z.string(),
+	sizeBytes: z.number().int().nonnegative(),
+	sha256: contentHashSchema,
+	url: z.string().url(),
+	warnings: z.array(z.string()),
+})
+
+export type RawFileUploadResponse = z.infer<typeof rawFileUploadResponseSchema>
+
 // -- Partial edits ------------------------------------------------------------
 // A text file is changed by naming the exact text to replace, instead of
 // re-sending the whole file. Each edit applies to the result of the one before.
