@@ -3,6 +3,7 @@ import {
 	type CommentDecision,
 	type CommentDecisionOption,
 	commentDecisionSchema,
+	defaultCardEndsAt,
 	findDefaultOnSilenceOption,
 	findStatusActionViolations,
 	isDecisionExpired,
@@ -431,6 +432,19 @@ describe('expires_at', () => {
 		expect(validateDecisionProse(buildDecision(), now)).toEqual([])
 	})
 
+	it('refuses a date more than 14 days away and accepts exactly 14', () => {
+		const tooFar = validateDecisionProse(buildDecision({ expires_at: '2026-11-16T12:00:01Z' }), now)
+		expect(tooFar.map((v) => v.path)).toEqual(['expires_at'])
+		expect(tooFar[0]?.message).toContain('14 days')
+		expect(
+			validateDecisionProse(buildDecision({ expires_at: '2026-11-16T12:00:00Z' }), now),
+		).toEqual([])
+	})
+
+	it('gives a card with no end date one 48 hours out', () => {
+		expect(defaultCardEndsAt(now)).toBe('2026-11-04T12:00:00.000Z')
+	})
+
 	it('treats a card as expired only once the date has passed', () => {
 		expect(isDecisionExpired(buildDecision({ expires_at: '2026-11-02T11:59:59Z' }), now)).toBe(true)
 		expect(isDecisionExpired(buildDecision({ expires_at: '2026-11-02T12:00:01Z' }), now)).toBe(
@@ -442,7 +456,8 @@ describe('expires_at', () => {
 })
 
 describe('default_on_silence', () => {
-	const future = '2999-01-01T00:00:00Z'
+	// Inside the 14 day limit, counted from the real clock that violate() uses.
+	const future = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
 	const withDefault = (overrides: Partial<CommentDecision> = {}) => {
 		const [first, second] = buildDecision().options as [
 			CommentDecisionOption,
@@ -456,7 +471,7 @@ describe('default_on_silence', () => {
 	}
 
 	it('accepts one reversible default with a deadline', () => {
-		expect(validateDecisionProse(withDefault(), new Date('2026-11-02T12:00:00Z'))).toEqual([])
+		expect(validateDecisionProse(withDefault())).toEqual([])
 		expect(findDefaultOnSilenceOption(withDefault())?.label).toBe('7-day window')
 	})
 
