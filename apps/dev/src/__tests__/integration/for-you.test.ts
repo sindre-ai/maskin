@@ -1201,6 +1201,9 @@ describe('GET /api/for-you', () => {
 			const { cardId } = await liveCard()
 			const cos = await chiefOfStaff()
 			expect((await withdraw(cardId, cos)).status).toBe(200)
+			// Withdrawing also writes a decision record event with the withdrawer as actor. Deleting an
+			// agent clears its events first (routes/actors.ts), so do the same here.
+			await db.delete(events).where(eq(events.actorId, cos))
 			await db.delete(workspaceMembers).where(eq(workspaceMembers.actorId, cos))
 			await db.delete(actors).where(eq(actors.id, cos))
 			const [row] = await db
