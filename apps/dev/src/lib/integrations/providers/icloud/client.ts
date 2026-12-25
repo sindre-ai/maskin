@@ -8,9 +8,12 @@ import type { ICloudCredentials } from './credentials'
 export const ICLOUD_IMAP_HOST = 'imap.mail.me.com'
 export const ICLOUD_IMAP_PORT = 993
 export const ICLOUD_CALDAV_URL = 'https://caldav.icloud.com/'
-// Unconfirmed against a real account (the spec lists it as expected). Checked at connect, so a
-// wrong address shows up as "contacts: unreachable", never as a silent success.
-export const ICLOUD_CARDDAV_URL = 'https://contacts.icloud.com/'
+// The host is real: contacts.icloud.com answers CardDAV (OPTIONS lists the addressbook feature, and
+// the well-known path asks for a login with a 401). A bare PROPFIND on "/" answers 404 without a
+// login, so the entry point is the well-known path. Whether it accepts an app password is still
+// unconfirmed against a real account. Checked at connect, so a wrong address shows up as
+// "contacts: unreachable", never as a silent success.
+export const ICLOUD_CARDDAV_URL = 'https://contacts.icloud.com/.well-known/carddav'
 
 const TIMEOUT_MS = 15_000
 
@@ -21,6 +24,8 @@ export type ICloudErrorCode =
 	/** Apple could not be reached, or answered in a way that says nothing about the login. */
 	| 'NOT_REACHABLE'
 	| 'NOT_FOUND'
+	/** The question itself was wrong (a bad date, an id that is not one). Nothing was sent to Apple. */
+	| 'INVALID_INPUT'
 
 export class ICloudError extends Error {
 	constructor(

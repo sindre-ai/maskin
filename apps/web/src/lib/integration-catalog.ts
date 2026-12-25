@@ -278,7 +278,7 @@ const CATALOG: Record<string, CatalogEntry> = {
 	icloud: {
 		category: 'Email & calendar',
 		domain: 'icloud.com',
-		description: 'Search and read your iCloud mail',
+		description: 'Search and read your iCloud mail, calendar and contacts',
 	},
 	'wordpress-self-hosted': {
 		category: 'Docs & data',
