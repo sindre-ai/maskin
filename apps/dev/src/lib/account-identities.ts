@@ -1,6 +1,6 @@
 import { evictApiKeyHash, revokeActorKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
-import { actorIdentities } from '@maskin/db/schema'
+import { actorIdentities, actors } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { lookupActorByEmail, normalizeEmail } from './account-email'
 
@@ -99,9 +99,11 @@ export async function linkIdentity(
  *
  * Joining by email is the one risky step. Password sign-up does not verify the email, so someone
  * could register a victim's address and keep the password. When the victim later signs in with a
- * provider, the join would hand them the attacker's account. So a join revokes every primary and
- * login key of that account (the same kinds a password reset ends), which signs out whoever held
- * the password. Personal and agent session keys are left alone.
+ * provider, the join would hand them the attacker's account. So a join removes the password and
+ * revokes every primary and login key of that account (the same kinds a password reset ends),
+ * which signs out whoever held the password and stops them signing in again. The person sets a
+ * new password with Forgot password (see canRequestPasswordReset). Personal and agent session
+ * keys are left alone. A returning sign-in ('existing') changes nothing.
  */
 export async function resolveProviderIdentity(
 	db: Database,
@@ -139,6 +141,7 @@ export async function resolveProviderIdentity(
 				email: normalizeEmail(identity.email as string),
 				emailVerified: true,
 			})
+			await tx.update(actors).set({ passwordHash: null }).where(eq(actors.id, account.id))
 			return revokeActorKeys(tx, account.id, ['primary', 'login', 'login_ios'])
 		})
 	} catch (err) {
@@ -153,4 +156,22 @@ export async function resolveProviderIdentity(
 	// and caches the still-live key again. Evict once more now that the revocation is visible.
 	for (const keyHash of revokedKeyHashes) evictApiKeyHash(keyHash)
 	return { outcome: 'joined', actorId: account.id }
+}
+
+/**
+ * Whether Forgot password may email a reset link for this account: it has a password, or it lost
+ * it when a sign-in method joined it (see resolveProviderIdentity) and has an identity row.
+ * Accounts with neither stay refused, so the answer on the page never changes.
+ */
+export async function canRequestPasswordReset(
+	db: Database,
+	account: { id: string; passwordHash: string | null },
+): Promise<boolean> {
+	if (account.passwordHash) return true
+	const [row] = await db
+		.select({ id: actorIdentities.id })
+		.from(actorIdentities)
+		.where(eq(actorIdentities.actorId, account.id))
+		.limit(1)
+	return Boolean(row)
 }

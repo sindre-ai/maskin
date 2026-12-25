@@ -13,7 +13,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { eq } from 'drizzle-orm'
 import { findActorByEmail, lookupActorByEmail, normalizeEmail } from '../lib/account-email'
-import { resolveProviderIdentity } from '../lib/account-identities'
+import { canRequestPasswordReset, resolveProviderIdentity } from '../lib/account-identities'
 import { toActorWithKeyResponse } from '../lib/actor-response'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
@@ -170,7 +170,7 @@ app.openapi(forgotPasswordRoute, async (c) => {
 
 	const actor = await findActorByEmail(db, body.email)
 
-	if (withinEmailLimit && actor?.passwordHash) {
+	if (withinEmailLimit && actor && (await canRequestPasswordReset(db, actor))) {
 		const to = normalizeEmail(body.email)
 		const actorId = actor.id
 		// Not awaited: the token write and the send would make an existing account answer slower
