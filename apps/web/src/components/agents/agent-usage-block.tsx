@@ -6,45 +6,51 @@ import { useBillingUsage } from '@/hooks/use-billing'
 import { pickBucket, useSessionUsage } from '@/hooks/use-session-usage'
 import type { ActorResponse, SessionUsageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { costPercentOfPlan, formatPlanPercent } from '@/lib/plan-usage'
 import { uiLocale } from '@/lib/ui-language'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type Preset = '24h' | '7d' | '30d' | '90d' | 'all'
 
 const DAY_MS = 86_400_000
-const PRESETS: { id: Preset; label: string; days: number | 'all' }[] = [
-	{ id: '24h', label: '24h', days: 1 },
-	{ id: '7d', label: '7d', days: 7 },
-	{ id: '30d', label: '30d', days: 30 },
-	{ id: '90d', label: '90d', days: 90 },
-	{ id: 'all', label: 'All', days: 'all' },
+const PRESETS: { id: Preset; labelKey: string; days: number | 'all' }[] = [
+	{ id: '24h', labelKey: 'usage.preset.24h', days: 1 },
+	{ id: '7d', labelKey: 'usage.preset.7d', days: 7 },
+	{ id: '30d', labelKey: 'usage.preset.30d', days: 30 },
+	{ id: '90d', labelKey: 'usage.preset.90d', days: 90 },
+	{ id: 'all', labelKey: 'usage.preset.all', days: 'all' },
 ]
 
-const CHART_LABEL_BY_PRESET: Record<Preset, string> = {
-	'24h': 'TOKENS / DAY',
-	'7d': 'TOKENS / WEEK',
-	'30d': 'TOKENS / MONTH',
-	'90d': 'TOKENS / QUARTER',
-	all: 'TOKENS / RANGE',
+const CHART_LABEL_KEY_BY_PRESET: Record<Preset, string> = {
+	'24h': 'usage.tokensChart.24h',
+	'7d': 'usage.tokensChart.7d',
+	'30d': 'usage.tokensChart.30d',
+	'90d': 'usage.tokensChart.90d',
+	all: 'usage.tokensChart.all',
 }
 
-const PERCENT_CHART_LABEL_BY_PRESET: Record<Preset, string> = {
-	'24h': 'PLAN USED / DAY',
-	'7d': 'PLAN USED / WEEK',
-	'30d': 'PLAN USED / MONTH',
-	'90d': 'PLAN USED / QUARTER',
-	all: 'PLAN USED / RANGE',
+const PERCENT_CHART_LABEL_KEY_BY_PRESET: Record<Preset, string> = {
+	'24h': 'usage.planChart.24h',
+	'7d': 'usage.planChart.7d',
+	'30d': 'usage.planChart.30d',
+	'90d': 'usage.planChart.90d',
+	all: 'usage.planChart.all',
 }
 
 /** Trailing-30-day window the budget reads, independent of the selected period. */
 const BUDGET_WINDOW_DAYS = 30
 
-const compact = new Intl.NumberFormat(uiLocale('en-US'), {
-	notation: 'compact',
-	maximumFractionDigits: 1,
-})
-const full = new Intl.NumberFormat(uiLocale('en-US'))
+// Built per call so a language change shows at once.
+const compact = {
+	format: (value: number) =>
+		new Intl.NumberFormat(uiLocale('en-US'), {
+			notation: 'compact',
+			maximumFractionDigits: 1,
+		}).format(value),
+}
+const full = { format: (value: number) => new Intl.NumberFormat(uiLocale('en-US')).format(value) }
 
 function presetRange(preset: Preset, createdAt?: string | null): { from: Date; to: Date } {
 	const to = new Date()
@@ -76,7 +82,7 @@ function formatDelta(
 ): { text: string; tone: 'up' | 'down' | 'flat' } {
 	if (prior === 0) {
 		if (current === 0) return { text: '±0%', tone: 'flat' }
-		return { text: 'New', tone: 'up' }
+		return { text: i18n.t('agents:usage.deltaNew'), tone: 'up' }
 	}
 	const pct = ((current - prior) / prior) * 100
 	if (Math.abs(pct) < 1) return { text: '±0%', tone: 'flat' }
@@ -86,15 +92,20 @@ function formatDelta(
 
 function formatPeriodStart(from: Date, bucket: 'hour' | 'day' | 'week'): string {
 	if (bucket === 'hour') {
-		return `since ${from.toLocaleTimeString(uiLocale(), { hour: 'numeric', minute: '2-digit' })}`
+		return i18n.t('agents:usage.since', {
+			when: from.toLocaleTimeString(uiLocale(), { hour: 'numeric', minute: '2-digit' }),
+		})
 	}
-	return `since ${from.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })}`
+	return i18n.t('agents:usage.since', {
+		when: from.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' }),
+	})
 }
 
-function formatAverage(count: number, buckets: number, unit: string): string {
-	if (buckets === 0) return `${full.format(0)} ${unit}/day avg`
+function formatAverage(count: number, buckets: number, unit: 'tokens' | 'sessions'): string {
+	const key = unit === 'tokens' ? 'agents:usage.avg.tokens' : 'agents:usage.avg.sessions'
+	if (buckets === 0) return i18n.t(key, { value: full.format(0) })
 	const per = count / buckets
-	return `${compact.format(per)} ${unit}/day avg`
+	return i18n.t(key, { value: compact.format(per) })
 }
 
 /**
@@ -112,9 +123,13 @@ export function readTokenBudget(llmConfig: Record<string, unknown> | null): numb
 }
 
 export function describeBudget(monthTokens: number, budget: number | null): string {
-	if (budget === null) return `No cap — ${compact.format(monthTokens)} this month`
-	if (monthTokens > budget) return `Over budget — ${compact.format(monthTokens)} this month`
-	return `${Math.round((monthTokens / budget) * 100)}% of the monthly budget used`
+	if (budget === null) {
+		return i18n.t('agents:usage.budget.noCap', { value: compact.format(monthTokens) })
+	}
+	if (monthTokens > budget) {
+		return i18n.t('agents:usage.budget.over', { value: compact.format(monthTokens) })
+	}
+	return i18n.t('agents:usage.budget.used', { percent: Math.round((monthTokens / budget) * 100) })
 }
 
 const DELTA_TONE_CLASS: Record<'up' | 'down' | 'flat', string> = {
@@ -130,6 +145,7 @@ export function AgentUsageBlock({
 	agent: ActorResponse
 	workspaceId: string
 }) {
+	const { t } = useTranslation('agents')
 	const [preset, setPreset] = useState<Preset>('30d')
 	const range = useMemo(() => presetRange(preset, agent.createdAt), [preset, agent.createdAt])
 	// Fixed trailing-30-day window so switching the period tab never changes the
@@ -174,34 +190,42 @@ export function AgentUsageBlock({
 		if (percentOn) {
 			return buckets.map((b) => ({
 				value: b.total_cost_usd,
-				label: `${new Date(b.bucket).toLocaleDateString(uiLocale())}: ${formatPlanPercent(
-					costPercentOfPlan(b.total_cost_usd, capCents),
-				)} of plan`,
+				label: t('usage.bar.plan', {
+					date: new Date(b.bucket).toLocaleDateString(uiLocale()),
+					value: formatPlanPercent(costPercentOfPlan(b.total_cost_usd, capCents)),
+				}),
 			}))
 		}
 		return buckets.map((b) => ({
 			value: b.input_tokens + b.output_tokens + b.cache_tokens,
-			label: `${new Date(b.bucket).toLocaleDateString(uiLocale())}: ${full.format(
-				b.input_tokens + b.output_tokens + b.cache_tokens,
-			)} tokens`,
+			label: t('usage.bar.tokens', {
+				date: new Date(b.bucket).toLocaleDateString(uiLocale()),
+				value: full.format(b.input_tokens + b.output_tokens + b.cache_tokens),
+			}),
 		}))
-	}, [currentQuery.data, percentOn, capCents])
+	}, [currentQuery.data, percentOn, capCents, t])
 
 	const sessionBars = useMemo(() => {
 		const buckets = currentQuery.data?.buckets ?? []
 		return buckets.map((b) => ({
 			value: b.session_count,
-			label: `${new Date(b.bucket).toLocaleDateString(uiLocale())}: ${b.session_count} sessions`,
+			label: t('usage.bar.sessions', {
+				date: new Date(b.bucket).toLocaleDateString(uiLocale()),
+				count: b.session_count,
+			}),
 		}))
-	}, [currentQuery.data])
+	}, [currentQuery.data, t])
 
 	const periodStart = formatPeriodStart(range.from, bucket)
 	const isLoading = currentQuery.isLoading
 
 	return (
-		<section aria-label="Usage" className="overflow-hidden rounded-xl border border-border bg-card">
+		<section
+			aria-label={t('usage.title')}
+			className="overflow-hidden rounded-xl border border-border bg-card"
+		>
 			<div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
-				<span className="eyebrow">Usage</span>
+				<span className="eyebrow">{t('usage.title')}</span>
 				<div className="ml-auto inline-flex items-center gap-1 rounded-md bg-muted p-0.5">
 					{PRESETS.map((p) => (
 						<Button
@@ -213,7 +237,7 @@ export function AgentUsageBlock({
 							aria-pressed={preset === p.id}
 							onClick={() => setPreset(p.id)}
 						>
-							{p.label}
+							{t(p.labelKey)}
 						</Button>
 					))}
 				</div>
@@ -221,29 +245,33 @@ export function AgentUsageBlock({
 
 			<div className="grid grid-cols-1 md:grid-cols-2">
 				<UsageColumn
-					title={percentOn ? 'of plan used' : 'tokens used'}
+					title={percentOn ? t('usage.ofPlanUsed') : t('usage.tokensUsed')}
 					isLoading={isLoading}
 					total={currentTokens}
 					totalText={percentOn ? formatPlanPercent(planPercent(currentCost)) : undefined}
 					delta={tokenDelta}
 					bars={tokenBars}
-					chartLabel={(percentOn ? PERCENT_CHART_LABEL_BY_PRESET : CHART_LABEL_BY_PRESET)[preset]}
+					chartLabel={t(
+						(percentOn ? PERCENT_CHART_LABEL_KEY_BY_PRESET : CHART_LABEL_KEY_BY_PRESET)[preset],
+					)}
 					periodStart={periodStart}
 					averageLine={
 						percentOn
-							? `${formatPlanPercent(planPercent(currentCost / bucketCount))}/day avg`
+							? t('usage.avg.plan', {
+									value: formatPlanPercent(planPercent(currentCost / bucketCount)),
+								})
 							: formatAverage(currentTokens, bucketCount, 'tokens')
 					}
 					budget={percentOn ? undefined : { cap: budget, monthTokens }}
 					className="border-b border-border md:border-b-0 md:border-r"
 				/>
 				<UsageColumn
-					title="sessions"
+					title={t('usage.sessions')}
 					isLoading={isLoading}
 					total={currentSessions}
 					delta={sessionDelta}
 					bars={sessionBars}
-					chartLabel="SESSIONS / RANGE"
+					chartLabel={t('usage.sessionsChart')}
 					periodStart={periodStart}
 					averageLine={formatAverage(currentSessions, bucketCount, 'sessions')}
 				/>
@@ -278,6 +306,7 @@ function UsageColumn({
 	budget?: { cap: number | null; monthTokens: number }
 	className?: string
 }) {
+	const { t } = useTranslation('agents')
 	return (
 		<div className={cn('flex flex-col gap-3 px-4 py-4', className)}>
 			<div className="flex items-baseline gap-2">
@@ -291,7 +320,7 @@ function UsageColumn({
 				<span className="text-xs text-muted-foreground">{title}</span>
 				<span
 					className={cn('ml-auto text-xs font-medium tabular-nums', DELTA_TONE_CLASS[delta.tone])}
-					aria-label={`change vs prior period ${delta.text}`}
+					aria-label={t('usage.deltaLabel', { delta: delta.text })}
 				>
 					{delta.text}
 				</span>
@@ -302,9 +331,11 @@ function UsageColumn({
 				{isLoading ? (
 					<Skeleton className="h-12 w-full" />
 				) : bars.length === 0 ? (
-					<div className="flex h-12 items-center text-xs text-muted-foreground">No usage yet</div>
+					<div className="flex h-12 items-center text-xs text-muted-foreground">
+						{t('usage.empty')}
+					</div>
 				) : (
-					<MiniBarChart bars={bars} aria-label={`${title} over time`} />
+					<MiniBarChart bars={bars} aria-label={t('usage.overTime', { title })} />
 				)}
 			</div>
 

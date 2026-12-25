@@ -9,6 +9,7 @@ import { Command } from 'cmdk'
 import { Check, ChevronDown, X } from 'lucide-react'
 import type * as React from 'react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface MultiSelectItem {
 	id: string
@@ -40,14 +41,17 @@ export function SearchableMultiSelect({
 	items,
 	selectedIds,
 	onChange,
-	placeholder = 'Select...',
-	emptyText = 'No options',
+	placeholder,
+	emptyText,
 	loading = false,
 	disabled = false,
 	trailing,
 	footer,
 	renderSelected,
 }: SearchableMultiSelectProps) {
+	const { t } = useTranslation('agents')
+	const placeholderText = placeholder ?? t('trigger.multiSelect.placeholder')
+	const emptyLabel = emptyText ?? t('trigger.multiSelect.empty')
 	const [open, setOpen] = useState(false)
 	const [search, setSearch] = useState('')
 
@@ -86,7 +90,7 @@ export function SearchableMultiSelect({
 									type="button"
 									className="rounded-sm hover:bg-accent"
 									onClick={() => remove(id)}
-									aria-label={`Remove ${item?.label ?? id}`}
+									aria-label={t('trigger.multiSelect.remove', { name: item?.label ?? id })}
 								>
 									<X size={12} />
 								</button>
@@ -104,26 +108,32 @@ export function SearchableMultiSelect({
 						disabled={disabled}
 						className="w-fit gap-1.5"
 					>
-						+ Add
+						{t('trigger.multiSelect.add')}
 						<ChevronDown size={12} />
 					</Button>
 				</ResponsivePopoverTrigger>
-				<ResponsivePopoverContent align="start" className="w-72 p-0" accessibleTitle={placeholder}>
-					<Command shouldFilter={false} label={placeholder}>
+				<ResponsivePopoverContent
+					align="start"
+					className="w-72 p-0"
+					accessibleTitle={placeholderText}
+				>
+					<Command shouldFilter={false} label={placeholderText}>
 						<div className="border-b border-border p-2">
 							<Command.Input
 								autoFocus
 								value={search}
 								onValueChange={setSearch}
-								placeholder={placeholder}
+								placeholder={placeholderText}
 								className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-2 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
 							/>
 						</div>
 						<Command.List className="max-h-64 overflow-y-auto p-1">
 							{loading ? (
-								<div className="px-2 py-1.5 text-xs text-muted-foreground">Loading…</div>
+								<div className="px-2 py-1.5 text-xs text-muted-foreground">
+									{t('trigger.multiSelect.loading')}
+								</div>
 							) : filtered.length === 0 ? (
-								<div className="px-2 py-1.5 text-xs text-muted-foreground">{emptyText}</div>
+								<div className="px-2 py-1.5 text-xs text-muted-foreground">{emptyLabel}</div>
 							) : (
 								filtered.map((item) => (
 									<Command.Item

@@ -1,16 +1,61 @@
 import type { LoopSummary } from '@/lib/api'
+import i18n from '@/lib/i18n'
 
+// The labels are getters so they are looked up when they are read (at render), in the language
+// the interface shows then, not once when this file loads.
 export const LOOP_PILL_STYLES: Record<
 	LoopSummary['pill'],
 	{ label: string; dot: string; text: string }
 > = {
-	draft: { label: 'Draft', dot: 'bg-muted-foreground', text: 'text-muted-foreground' },
-	pilot: { label: 'Pilot', dot: 'bg-success', text: 'text-foreground' },
-	supervised: { label: 'Supervised', dot: 'bg-success', text: 'text-foreground' },
-	live: { label: 'Live', dot: 'bg-success', text: 'text-success' },
-	archived: { label: 'Archived', dot: 'bg-muted-foreground', text: 'text-muted-foreground' },
-	paused: { label: 'Paused', dot: 'bg-muted-foreground', text: 'text-muted-foreground' },
-	waiting_on_you: { label: 'Waiting on you', dot: 'bg-warning', text: 'text-warning' },
+	draft: {
+		get label() {
+			return i18n.t('agents:flow.pill.draft')
+		},
+		dot: 'bg-muted-foreground',
+		text: 'text-muted-foreground',
+	},
+	pilot: {
+		get label() {
+			return i18n.t('agents:flow.pill.pilot')
+		},
+		dot: 'bg-success',
+		text: 'text-foreground',
+	},
+	supervised: {
+		get label() {
+			return i18n.t('agents:flow.pill.supervised')
+		},
+		dot: 'bg-success',
+		text: 'text-foreground',
+	},
+	live: {
+		get label() {
+			return i18n.t('agents:flow.pill.live')
+		},
+		dot: 'bg-success',
+		text: 'text-success',
+	},
+	archived: {
+		get label() {
+			return i18n.t('agents:flow.pill.archived')
+		},
+		dot: 'bg-muted-foreground',
+		text: 'text-muted-foreground',
+	},
+	paused: {
+		get label() {
+			return i18n.t('agents:flow.pill.paused')
+		},
+		dot: 'bg-muted-foreground',
+		text: 'text-muted-foreground',
+	},
+	waiting_on_you: {
+		get label() {
+			return i18n.t('agents:flow.pill.waitingOnYou')
+		},
+		dot: 'bg-warning',
+		text: 'text-warning',
+	},
 }
 
 /**
@@ -59,11 +104,19 @@ export function isLiveLoopPill(pill: LoopSummary['pill']): boolean {
  * opens the same place (Billing). Same words with the percent flag on or off.
  */
 export const UPGRADE_PILL = {
-	label: 'Upgrade',
-	mobileLabel: 'Upgrade',
-	ariaLabel: 'Paused. Upgrade your plan.',
-	tooltip: 'Paused. Upgrade your plan in Billing.',
-} as const
+	get label() {
+		return i18n.t('agents:flow.pill.upgrade')
+	},
+	get mobileLabel() {
+		return i18n.t('agents:flow.pill.upgrade')
+	},
+	get ariaLabel() {
+		return i18n.t('agents:flow.pill.upgradeAria')
+	},
+	get tooltip() {
+		return i18n.t('agents:flow.pill.upgradeTooltip')
+	},
+}
 
 /**
  * Predicate for whether the NO CREDITS pill should render alongside a row's

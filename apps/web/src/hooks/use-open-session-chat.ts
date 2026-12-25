@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -20,7 +21,7 @@ export function useOpenSessionChat(workspaceId: string, sessionId: string) {
 				params: { workspaceId, conversationId: conversation_id },
 			})
 		} catch {
-			toast.error("Couldn't open this as a chat")
+			toast.error(i18n.t('agents:openSessionChat.failed'))
 		} finally {
 			setOpening(false)
 		}

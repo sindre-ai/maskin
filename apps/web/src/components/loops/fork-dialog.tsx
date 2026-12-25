@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { useForkInstalledLoop } from '@/hooks/use-installed-loops'
+import { useTranslation } from 'react-i18next'
 
 interface ForkDialogProps {
 	open: boolean
@@ -29,25 +30,30 @@ export function ForkDialog({
 	installedVersion,
 	pendingVersion,
 }: ForkDialogProps) {
+	const { t } = useTranslation('agents')
 	const fork = useForkInstalledLoop(workspaceId)
 	const isForking = fork.isPending
 	const hasPending = Boolean(pendingVersion && pendingVersion !== installedVersion)
 
 	const body = hasPending
-		? `You'll get an independent copy of ${loopName} at v${installedVersion}. v${pendingVersion} is ready to install — fork now and you skip it. Future updates appear as a banner, but won't be pushed.`
-		: `You'll get an independent copy of ${loopName} at v${installedVersion}. Future updates from Maskin will appear as a banner, but won't be pushed to a fork.`
+		? t('flow.fork.bodyPending', {
+				name: loopName,
+				version: installedVersion,
+				pending: pendingVersion,
+			})
+		: t('flow.fork.body', { name: loopName, version: installedVersion })
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Fork this flow?</DialogTitle>
+					<DialogTitle>{t('flow.fork.title')}</DialogTitle>
 					<DialogDescription>{body}</DialogDescription>
 				</DialogHeader>
-				<p className="text-sm text-muted-foreground">Forking can't be undone.</p>
+				<p className="text-sm text-muted-foreground">{t('flow.fork.irreversible')}</p>
 				<DialogFooter className="gap-2">
 					<Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isForking}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button
 						onClick={() =>
@@ -58,10 +64,10 @@ export function ForkDialog({
 						{isForking ? (
 							<>
 								<Spinner className="h-3 w-3" />
-								Forking…
+								{t('flow.fork.forking')}
 							</>
 						) : (
-							'Fork'
+							t('flow.fork.fork')
 						)}
 					</Button>
 				</DialogFooter>

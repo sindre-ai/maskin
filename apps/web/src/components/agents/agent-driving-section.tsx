@@ -5,32 +5,38 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The Items tab (v3's "Driving"): the items this agent is the driver of (the objects list's
  * `driver` filter), A to Z by title. An agent that drives nothing says so.
  */
 export function AgentDrivingSection({ agent }: { agent: ActorResponse }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const { data: objects, isLoading } = useObjects(workspaceId, { driver: agent.id, limit: '100' })
 
 	const items = useMemo(
 		() =>
 			(objects ?? [])
-				.map((o) => ({ id: o.id, title: o.title?.trim() || 'Untitled', status: o.status }))
+				.map((o) => ({
+					id: o.id,
+					title: o.title?.trim() || t('agentDriving.untitled'),
+					status: o.status,
+				}))
 				.sort((a, b) =>
 					a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }),
 				),
-		[objects],
+		[objects, t],
 	)
 
 	if (items.length === 0) {
 		if (isLoading) return null
-		return <p className="px-1 text-[15px] text-muted-foreground">Not driving any items yet.</p>
+		return <p className="px-1 text-[15px] text-muted-foreground">{t('agentDriving.empty')}</p>
 	}
 
 	return (
-		<section aria-label="Items" className="flex flex-col">
+		<section aria-label={t('agentDriving.items')} className="flex flex-col">
 			<ul className="flex flex-col border-t border-border">
 				{items.map((item) => (
 					<li key={item.id}>

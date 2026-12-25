@@ -9,28 +9,16 @@ import { cn } from '@/lib/cn'
 import { useCommandPalette } from '@/lib/command-palette-context'
 import { publishVoiceCallView } from '@/lib/voice-call-view'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import type { TFunction } from 'i18next'
 import { ExternalLink, MicOff, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The slice of an actor the call dialog needs; agent rows pass list items, the detail header passes the full record. */
 export type VoiceCallAgent = Pick<ActorResponse, 'id' | 'name' | 'type'>
 
-// Verbatim strings — the SPEC's §Copy table is authoritative. A prototype
-// string not listed there is a bug.
-const COPY = {
-	permissionBody:
-		'Your microphone will only be used while this call is running. Transcript saves to this workspace.',
-	permissionAllow: 'Allow microphone & start call',
-	permissionCancel: 'Cancel',
-	connectingBody: 'Starting the call…',
-	micBlockedTitle: 'Microphone blocked',
-	micBlockedBody: "Enable microphone access in your browser's site settings, then try again.",
-	micBlockedAction: 'How to enable →',
-	noMicTitle: 'No microphone found',
-	noMicBody:
-		'Connect a microphone (or check that headphones with a mic are plugged in), then try again.',
-	noMicAction: 'Retry',
-} as const
+// The wording lives in locales/agents.*.json under the call. keys. The SPEC's §Copy table is
+// authoritative for the English text.
 
 // External help page for the Mic-blocked state's "How to enable →" link.
 const MIC_HELP_URL = 'https://support.google.com/chrome/answer/2693767'
@@ -44,6 +32,7 @@ export function VoiceCallDialog({
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
+	const { t } = useTranslation('agents')
 	const isMobile = useIsMobile()
 	const call = useVoiceCall(agent.id, agent.name, open)
 	const { setOpen: setPaletteOpen } = useCommandPalette()
@@ -158,7 +147,7 @@ export function VoiceCallDialog({
 					side="bottom"
 					hideCloseButton
 					className="inset-0 flex h-full max-h-none w-full max-w-none flex-col rounded-none border-none bg-background p-0"
-					aria-label={`Call ${agent.name}`}
+					aria-label={t('call.callName', { name: agent.name })}
 				>
 					<VoiceCallDialogBody
 						agent={agent}
@@ -180,7 +169,7 @@ export function VoiceCallDialog({
 			<DialogPortal>
 				<DialogPrimitive.Content
 					onInteractOutside={(e) => e.preventDefault()}
-					aria-label={`Call ${agent.name}`}
+					aria-label={t('call.callName', { name: agent.name })}
 					className="fixed inset-y-4 right-4 z-50 flex w-[520px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-background p-0 shadow-xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right"
 				>
 					<VoiceCallDialogBody
@@ -206,7 +195,9 @@ function VoiceCallDialogBody({
 	onClose: () => void
 	variant: 'mobile' | 'desktop'
 }) {
+	const { t } = useTranslation('agents')
 	const { state, notice, start, retryMic } = call
+
 	const isDesktop = variant === 'desktop'
 	const isMicError = state === 'mic-blocked' || state === 'no-mic'
 
@@ -218,22 +209,22 @@ function VoiceCallDialogBody({
 				<DialogTitle asChild>
 					{state === 'permission' ? (
 						<h2 className="text-lg font-semibold tracking-tight text-foreground">
-							Call {agent.name}
+							{t('call.callName', { name: agent.name })}
 						</h2>
 					) : state === 'connecting' ? (
 						<h2 className="text-lg font-semibold tracking-tight text-foreground">
-							Connecting to {agent.name}…
+							{t('call.connecting.title', { name: agent.name })}
 						</h2>
 					) : state === 'mic-blocked' ? (
 						<h2 className="text-lg font-semibold tracking-tight text-foreground">
-							{COPY.micBlockedTitle}
+							{t('call.micBlocked.title')}
 						</h2>
 					) : state === 'no-mic' ? (
 						<h2 className="text-lg font-semibold tracking-tight text-foreground">
-							{COPY.noMicTitle}
+							{t('call.noMic.title')}
 						</h2>
 					) : (
-						<h2 className="sr-only">Call with {agent.name}</h2>
+						<h2 className="sr-only">{t('call.withName', { name: agent.name })}</h2>
 					)}
 				</DialogTitle>
 			</div>
@@ -261,23 +252,23 @@ function VoiceCallDialogBody({
 				    readers without stealing focus. Rendered here so it's present in
 				    the DOM from the first paint. */}
 				<div aria-live="polite" className="sr-only">
-					{ariaLiveMessageFor(state, agent.name)}
+					{ariaLiveMessageFor(state, agent.name, t)}
 				</div>
 
 				{state === 'permission' && (
 					<>
 						<p className="max-w-md text-center text-sm text-muted-foreground">
-							{COPY.permissionBody}
+							{t('call.permission.body')}
 						</p>
 						{notice && (
 							<output className="block max-w-md text-center text-sm text-error">{notice}</output>
 						)}
 						<div className="flex flex-col items-stretch gap-2 sm:flex-row">
 							<Button type="button" onClick={start} className="min-h-[44px]">
-								{COPY.permissionAllow}
+								{t('call.permission.allow')}
 							</Button>
 							<Button type="button" variant="ghost" onClick={onClose} className="min-h-[44px]">
-								{COPY.permissionCancel}
+								{t('shared:action.cancel')}
 							</Button>
 						</div>
 					</>
@@ -286,17 +277,17 @@ function VoiceCallDialogBody({
 				{state === 'mic-blocked' && (
 					<>
 						<p className="max-w-md text-center text-sm text-muted-foreground">
-							{COPY.micBlockedBody}
+							{t('call.micBlocked.body')}
 						</p>
 						<div className="flex flex-col items-stretch gap-2 sm:flex-row">
 							<Button asChild className="min-h-[44px]">
 								<a href={MIC_HELP_URL} target="_blank" rel="noopener noreferrer">
-									{COPY.micBlockedAction}
+									{t('call.micBlocked.action')}
 									<ExternalLink aria-hidden="true" />
 								</a>
 							</Button>
 							<Button type="button" variant="ghost" onClick={onClose} className="min-h-[44px]">
-								{COPY.permissionCancel}
+								{t('shared:action.cancel')}
 							</Button>
 						</div>
 					</>
@@ -304,13 +295,15 @@ function VoiceCallDialogBody({
 
 				{state === 'no-mic' && (
 					<>
-						<p className="max-w-md text-center text-sm text-muted-foreground">{COPY.noMicBody}</p>
+						<p className="max-w-md text-center text-sm text-muted-foreground">
+							{t('call.noMic.body')}
+						</p>
 						<div className="flex flex-col items-stretch gap-2 sm:flex-row">
 							<Button type="button" onClick={retryMic} className="min-h-[44px]">
-								{COPY.noMicAction}
+								{t('call.noMic.action')}
 							</Button>
 							<Button type="button" variant="ghost" onClick={onClose} className="min-h-[44px]">
-								{COPY.permissionCancel}
+								{t('shared:action.cancel')}
 							</Button>
 						</div>
 					</>
@@ -318,9 +311,9 @@ function VoiceCallDialogBody({
 
 				{state === 'connecting' && (
 					<>
-						<p className="text-center text-sm text-muted-foreground">{COPY.connectingBody}</p>
+						<p className="text-center text-sm text-muted-foreground">{t('call.connecting.body')}</p>
 						<Button type="button" variant="ghost" onClick={onClose} className="min-h-[44px]">
-							{COPY.permissionCancel}
+							{t('shared:action.cancel')}
 						</Button>
 					</>
 				)}
@@ -330,7 +323,7 @@ function VoiceCallDialogBody({
 			<button
 				type="button"
 				onClick={onClose}
-				aria-label="Close call"
+				aria-label={t('call.close')}
 				className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<X size={16} />
@@ -383,17 +376,17 @@ export function AgentAvatar({
 	)
 }
 
-function ariaLiveMessageFor(state: VoiceCallState, agentName: string): string {
+function ariaLiveMessageFor(state: VoiceCallState, agentName: string, t: TFunction): string {
 	switch (state) {
 		case 'permission':
-			return `Voice call with ${agentName} awaiting microphone permission.`
+			return t('call.live.permission', { name: agentName })
 		case 'mic-blocked':
-			return 'Microphone blocked.'
+			return t('call.live.micBlocked')
 		case 'no-mic':
-			return 'No microphone found.'
+			return t('call.live.noMic')
 		case 'connecting':
-			return `Connecting to ${agentName}.`
+			return t('call.live.connecting', { name: agentName })
 		default:
-			return `Call with ${agentName} is live.`
+			return t('call.live.live', { name: agentName })
 	}
 }

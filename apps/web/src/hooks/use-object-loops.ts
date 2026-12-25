@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 import { useLoops } from './use-loops'
 
@@ -84,7 +85,7 @@ export function useObjectLoops(workspaceId: string, objectIds: string[]): UseObj
 			if (byObjectId.has(edge.targetId)) continue
 			byObjectId.set(edge.targetId, {
 				id: loop.id,
-				name: loop.name ?? 'Flow',
+				name: loop.name ?? i18n.t('agents:flow.fallbackName'),
 			})
 		}
 	})

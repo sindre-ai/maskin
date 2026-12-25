@@ -50,8 +50,10 @@ import {
 	usesItemDriverTarget,
 } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { Bell, Clock, Plus, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import type { z } from 'zod'
 import {
 	ActorAutocomplete,
@@ -109,8 +111,9 @@ interface FieldDefinition {
 	values?: string[]
 }
 
-/** Built-in condition field for object triggers. The value is the driver's actor id. */
-const DRIVER_FIELD: FieldDefinition = { name: 'driver', label: 'Driver', type: 'actor' }
+/** Built-in condition field for object triggers. The value is the driver's actor id.
+ *  Its label is looked up at render time (see ConditionEditor), so the label here stays unused. */
+const DRIVER_FIELD: FieldDefinition = { name: 'driver', type: 'actor' }
 
 interface ConditionRow {
 	id: string
@@ -141,14 +144,13 @@ const DEFAULT_OBJECT_ACTIONS = ['created', 'updated', 'status_changed', 'comment
 const ITEM_DRIVER_OPTION = '__item_driver__'
 /** Select value for "no model set on the trigger": the agent's own setting applies. */
 const AGENT_DEFAULT_MODEL = '__agent_default__'
-const ITEM_DRIVER_LABEL = "The item's driver"
 
-/** Human-readable label for each object action option in the "Changes to" dropdown. */
-const OBJECT_ACTION_LABEL: Record<(typeof DEFAULT_OBJECT_ACTIONS)[number], string> = {
-	created: 'created',
-	updated: 'updated',
-	status_changed: 'status_changed',
-	commented: 'On comment posted',
+/** Wording key for each object action option in the "Changes to" dropdown. */
+const OBJECT_ACTION_LABEL_KEY: Record<(typeof DEFAULT_OBJECT_ACTIONS)[number], string> = {
+	created: 'triggerForm.action.created',
+	updated: 'triggerForm.action.updated',
+	status_changed: 'triggerForm.action.statusChanged',
+	commented: 'triggerForm.action.commented',
 }
 
 /**
@@ -160,45 +162,42 @@ const OBJECT_ACTION_LABEL: Record<(typeof DEFAULT_OBJECT_ACTIONS)[number], strin
  */
 const NEW_RIBBON_ACTIONS = new Set<string>(['commented'])
 
-const OPERATORS_BY_TYPE: Record<string, { value: ConditionOperator; label: string }[]> = {
+// The label of each operator is looked up at render time: triggerForm.operator.<value>.
+const OPERATORS_BY_TYPE: Record<string, { value: ConditionOperator }[]> = {
 	text: [
-		{ value: 'equals', label: 'equals' },
-		{ value: 'not_equals', label: 'does not equal' },
-		{ value: 'contains', label: 'contains' },
-		{ value: 'is_set', label: 'is set' },
-		{ value: 'is_not_set', label: 'is not set' },
+		{ value: 'equals' },
+		{ value: 'not_equals' },
+		{ value: 'contains' },
+		{ value: 'is_set' },
+		{ value: 'is_not_set' },
 	],
 	number: [
-		{ value: 'equals', label: 'equals' },
-		{ value: 'not_equals', label: 'does not equal' },
-		{ value: 'greater_than', label: 'greater than' },
-		{ value: 'less_than', label: 'less than' },
-		{ value: 'is_set', label: 'is set' },
-		{ value: 'is_not_set', label: 'is not set' },
+		{ value: 'equals' },
+		{ value: 'not_equals' },
+		{ value: 'greater_than' },
+		{ value: 'less_than' },
+		{ value: 'is_set' },
+		{ value: 'is_not_set' },
 	],
 	date: [
-		{ value: 'before', label: 'before' },
-		{ value: 'after', label: 'after' },
-		{ value: 'within_days', label: 'within days from today' },
-		{ value: 'is_set', label: 'is set' },
-		{ value: 'is_not_set', label: 'is not set' },
+		{ value: 'before' },
+		{ value: 'after' },
+		{ value: 'within_days' },
+		{ value: 'is_set' },
+		{ value: 'is_not_set' },
 	],
 	enum: [
-		{ value: 'equals', label: 'equals' },
-		{ value: 'not_equals', label: 'does not equal' },
-		{ value: 'is_set', label: 'is set' },
-		{ value: 'is_not_set', label: 'is not set' },
+		{ value: 'equals' },
+		{ value: 'not_equals' },
+		{ value: 'is_set' },
+		{ value: 'is_not_set' },
 	],
-	boolean: [
-		{ value: 'equals', label: 'equals' },
-		{ value: 'is_set', label: 'is set' },
-		{ value: 'is_not_set', label: 'is not set' },
-	],
+	boolean: [{ value: 'equals' }, { value: 'is_set' }, { value: 'is_not_set' }],
 	actor: [
-		{ value: 'equals', label: 'equals' },
-		{ value: 'not_equals', label: 'does not equal' },
-		{ value: 'is_set', label: 'is set' },
-		{ value: 'is_not_set', label: 'is not set' },
+		{ value: 'equals' },
+		{ value: 'not_equals' },
+		{ value: 'is_set' },
+		{ value: 'is_not_set' },
 	],
 }
 
@@ -206,10 +205,10 @@ const NO_VALUE_OPERATORS = new Set(['is_set', 'is_not_set'])
 
 // Dashed suggestion chips above the language bar, shown when there is nothing
 // to say yet (mockup 1822–1828).
-const UTTERANCE_SUGGESTIONS = [
-	'Run it weekly instead',
-	'Ask me before it acts',
-	'Hand it to a different agent',
+const UTTERANCE_SUGGESTION_KEYS = [
+	'triggerForm.suggestion.weekly',
+	'triggerForm.suggestion.askFirst',
+	'triggerForm.suggestion.otherAgent',
 ]
 
 const HOURS = Array.from({ length: 24 }, (_, i) => ({
@@ -222,15 +221,15 @@ const MINUTES = Array.from({ length: 60 }, (_, i) => ({
 	label: String(i).padStart(2, '0'),
 }))
 
-const DAYS_OF_WEEK = [
-	{ value: '1', label: 'Monday' },
-	{ value: '2', label: 'Tuesday' },
-	{ value: '3', label: 'Wednesday' },
-	{ value: '4', label: 'Thursday' },
-	{ value: '5', label: 'Friday' },
-	{ value: '6', label: 'Saturday' },
-	{ value: '0', label: 'Sunday' },
-]
+/** Weekday options, Monday first; the names follow the interface language. 7 Jan 2024 is a Sunday. */
+function daysOfWeek(): { value: string; label: string }[] {
+	return [1, 2, 3, 4, 5, 6, 0].map((day) => ({
+		value: String(day),
+		label: new Date(2024, 0, 7 + day, 12).toLocaleDateString(uiLocale('en-US'), {
+			weekday: 'long',
+		}),
+	}))
+}
 
 const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, i) => ({
 	value: String(i + 1),
@@ -239,27 +238,22 @@ const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, i) => ({
 
 // --- Trigger type descriptions ---
 
+// The label and description of each type are looked up at render time:
+// triggerForm.type.<type>.label and triggerForm.type.<type>.description.
 const TRIGGER_TYPE_INFO: Record<
 	'event' | 'cron' | 'reminder',
-	{ icon: typeof Zap; label: string; description: string; tagline: string }
+	{ icon: typeof Zap; tagline: string }
 > = {
 	event: {
 		icon: Zap,
-		label: 'Event',
-		description:
-			'Fires when something happens — e.g., an item is created, updated, or changes status.',
 		tagline: 'Something happens',
 	},
 	cron: {
 		icon: Clock,
-		label: 'Schedule',
-		description: 'Fires on a recurring schedule — e.g., every day at 9 AM or every Monday.',
 		tagline: 'Recurring schedule',
 	},
 	reminder: {
 		icon: Bell,
-		label: 'Reminder',
-		description: 'Fires once at a specific date and time.',
 		tagline: 'Once — date & time',
 	},
 }
@@ -285,11 +279,34 @@ export function readEventStatusTransition(config: Record<string, unknown> | null
 	return { fromStatus, toStatus: '__any__' }
 }
 
-function withArticle(word: string): string {
-	return `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`
+/** A type id in words for a sentence: the three built-in item types follow the language, others stay as they are. */
+function entityTypeLabel(entityType: string, t: TFunction<'agents'>): string {
+	return entityType === 'bet' || entityType === 'task' || entityType === 'insight'
+		? t(`shared:objectType.${entityType}`).toLowerCase()
+		: entityType
+}
+
+/** "a task" / "an insight" in English; the Danish wording has its own article. */
+function withArticle(word: string, t: TFunction<'agents'>): string {
+	return t(
+		/^[aeiou]/i.test(word) ? 'triggerForm.summary.subjectAn' : 'triggerForm.summary.subjectA',
+		{
+			entity: entityTypeLabel(word, t),
+		},
+	)
+}
+
+/** The reminder date in the interface language. English keeps the stored yyyy-mm-dd text. */
+function formatSummaryDate(isoDate: string): string {
+	const locale = uiLocale()
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate)
+	if (!locale || !match) return isoDate
+	const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12)
+	return date.toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
 function buildTriggerSummary({
+	t,
 	type,
 	name,
 	entityType,
@@ -308,6 +325,7 @@ function buildTriggerSummary({
 	commentAuthorName,
 	commentMentionedActorName,
 }: {
+	t: TFunction<'agents'>
 	type: 'cron' | 'event' | 'reminder'
 	name: string
 	entityType?: string
@@ -326,7 +344,7 @@ function buildTriggerSummary({
 	commentAuthorName?: string
 	commentMentionedActorName?: string
 }): string {
-	const agent = agentName ? `"${agentName}"` : 'the assigned agent'
+	const agent = agentName ? `"${agentName}"` : t('triggerForm.summary.assignedAgent')
 
 	if (type === 'event') {
 		if (action === 'commented' && commentFilter) {
@@ -335,24 +353,35 @@ function buildTriggerSummary({
 			// deliberate firehose copy renders when nothing is set.
 			const clauses: string[] = []
 			if (commentFilter.onTargetType !== 'any')
-				clauses.push(`on a **${commentFilter.onTargetType}**`)
-			if (commentAuthorName) clauses.push(`by **${commentAuthorName}**`)
+				clauses.push(
+					t('triggerForm.summary.clauseOnType', {
+						type: entityTypeLabel(commentFilter.onTargetType, t),
+					}),
+				)
+			if (commentAuthorName)
+				clauses.push(t('triggerForm.summary.clauseByAuthor', { name: commentAuthorName }))
 			if (commentFilter.attention !== null) {
-				clauses.push(`with attention **${commentFilter.attention} or higher**`)
+				clauses.push(
+					t('triggerForm.summary.clauseAttention', { attention: commentFilter.attention }),
+				)
 			}
-			if (commentMentionedActorName) clauses.push(`that mentions **${commentMentionedActorName}**`)
+			if (commentMentionedActorName)
+				clauses.push(t('triggerForm.summary.clauseMentions', { name: commentMentionedActorName }))
 			if (clauses.length === 0) {
-				return `When any comment is posted anywhere in the workspace, ${agent} will be prompted to act.`
+				return t('triggerForm.summary.commentAny', { agent })
 			}
-			return `When a comment is posted ${clauses.join(' ')}, ${agent} will be prompted to act.`
+			return t('triggerForm.summary.commentFiltered', { clauses: clauses.join(' '), agent })
 		}
-		let when = `${withArticle(entityType ?? 'item')} is ${action ?? 'modified'}`
+		const subject = withArticle(entityType ?? 'item', t)
 		if (action === 'status_changed') {
-			const from = fromStatus && fromStatus !== '__any__' ? fromStatus : 'any status'
-			const to = toStatus && toStatus !== '__any__' ? toStatus : 'any status'
-			when = `${withArticle(entityType ?? 'item')} changes from ${from} to ${to}`
+			const anyStatus = t('triggerForm.summary.anyStatus')
+			const from = fromStatus && fromStatus !== '__any__' ? fromStatus : anyStatus
+			const to = toStatus && toStatus !== '__any__' ? toStatus : anyStatus
+			return t('triggerForm.summary.statusChanged', { subject, from, to, agent })
 		}
-		return `When ${when}, ${agent} will be prompted to act.`
+		if (action === 'created') return t('triggerForm.summary.created', { subject, agent })
+		if (action === 'updated') return t('triggerForm.summary.updated', { subject, agent })
+		return t('triggerForm.summary.otherAction', { subject, action: action ?? 'modified', agent })
 	}
 
 	if (type === 'cron') {
@@ -371,17 +400,19 @@ function buildTriggerSummary({
 					dayOfWeek: dayOfWeek ?? '1',
 					dayOfMonth: dayOfMonth ?? '1',
 				})
-			: 'on a schedule'
-		return `Runs ${schedule} — ${agent} will be prompted to act.`
+			: t('triggerForm.summary.onSchedule')
+		return t('triggerForm.summary.cron', { schedule, agent })
 	}
 
 	if (type === 'reminder' && scheduledDate) {
-		return `On ${scheduledDate} at ${scheduledTime ?? '09:00'}, ${agent} will be prompted to act.`
+		return t('triggerForm.summary.reminder', {
+			date: formatSummaryDate(scheduledDate),
+			time: scheduledTime ?? '09:00',
+			agent,
+		})
 	}
 
-	return name
-		? `"${name}" will prompt ${agent} when triggered.`
-		: 'Configure the trigger details above.'
+	return name ? t('triggerForm.summary.named', { name, agent }) : t('triggerForm.summary.configure')
 }
 
 // --- Main form ---
@@ -421,6 +452,7 @@ export function TriggerForm({
 	error?: Error | null
 	isCreated?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const navigate = useNavigate()
 	const canWrite = useCanWrite()
 	const { data: integrations } = useIntegrations(workspaceId)
@@ -958,9 +990,12 @@ export function TriggerForm({
 	const scheduleFailed = enabled && Boolean(registrationFailed)
 	const inBackoff = enabled && !scheduleFailed && Boolean(backoffUntil)
 	const firedLine =
-		firedCount === 0 ? 'never fired' : `fired ${firedCount} time${firedCount === 1 ? '' : 's'}`
+		firedCount === 0
+			? t('triggerForm.meta.neverFired')
+			: t('triggerForm.meta.fired', { count: firedCount })
+	const itemDriverLabel = t('triggerForm.itemDriver')
 	const agentName = usesItemDriver
-		? ITEM_DRIVER_LABEL
+		? itemDriverLabel
 		: agents.find((a) => a.id === targetActorId)?.name
 	const sourceLabel = isSlack ? 'Slack' : null
 
@@ -986,6 +1021,7 @@ export function TriggerForm({
 		: undefined
 
 	const summary = buildTriggerSummary({
+		t,
 		type,
 		name,
 		entityType,
@@ -1043,7 +1079,7 @@ export function TriggerForm({
 		>
 			{agents.length === 0 && (
 				<div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
-					No agents available. Create an agent first before setting up triggers.
+					{t('triggerForm.noAgents')}
 				</div>
 			)}
 
@@ -1059,8 +1095,8 @@ export function TriggerForm({
 						e.target.style.height = 'auto'
 						e.target.style.height = `${e.target.scrollHeight}px`
 					}}
-					placeholder="Trigger name"
-					aria-label="Trigger name"
+					placeholder={t('triggerForm.name.label')}
+					aria-label={t('triggerForm.name.label')}
 					// biome-ignore lint/a11y/noAutofocus: focus title on create
 					autoFocus={!initialValues}
 					rows={1}
@@ -1077,7 +1113,7 @@ export function TriggerForm({
 			{/* Meta row (mockup 1604–1609) */}
 			<div className="mt-3 flex flex-wrap items-center gap-2">
 				<span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-md bg-brand-subtle px-2.5 font-mono text-[9px] font-bold uppercase tracking-[0.09em] text-brand-subtle-foreground">
-					{TRIGGER_TYPE_INFO[type].label}
+					{t(`triggerForm.type.${type}.label`)}
 				</span>
 				{sourceLabel && (
 					<span className="inline-flex h-[22px] shrink-0 items-center rounded-md bg-secondary px-2.5 font-mono text-[9px] font-bold uppercase tracking-[0.09em] text-secondary-foreground">
@@ -1091,11 +1127,14 @@ export function TriggerForm({
 					</span>
 				)}
 				<span className="text-[11.5px] text-muted-foreground">
-					{isCreated ? firedLine : 'not created yet'}
+					{isCreated ? firedLine : t('triggerForm.meta.notCreated')}
 					{initialValues?.updatedAt && (
 						<>
-							{' · updated '}
-							<RelativeTime date={initialValues.updatedAt} />
+							{' · '}
+							<Trans
+								i18nKey="agents:triggerForm.meta.updated"
+								components={{ rel: <RelativeTime date={initialValues.updatedAt} /> }}
+							/>
 						</>
 					)}
 					{' · '}
@@ -1105,31 +1144,31 @@ export function TriggerForm({
 							params={{ workspaceId, loopId: ownerFlow.id }}
 							className="font-semibold text-foreground hover:underline"
 						>
-							{ownerFlow.name ?? 'Untitled flow'}
+							{ownerFlow.name ?? t('triggerForm.meta.untitledFlow')}
 						</Link>
 					) : (
-						'not tied to a flow'
+						t('triggerForm.meta.noFlow')
 					)}
 				</span>
 			</div>
 
 			{/* TRIGGER TYPE */}
 			<section className="mt-6">
-				<h2 className="eyebrow">TRIGGER TYPE</h2>
+				<h2 className="eyebrow">{t('triggerForm.section.type')}</h2>
 				<RadioGroup
 					value={type}
 					onValueChange={(v) => setType(v as 'cron' | 'event' | 'reminder')}
-					aria-label="Trigger type"
+					aria-label={t('triggerForm.type.ariaLabel')}
 					className="mt-2.5 inline-flex max-w-full flex-wrap overflow-hidden rounded-lg border border-border bg-card"
 				>
-					{(['event', 'cron', 'reminder'] as const).map((t) => {
-						const info = TRIGGER_TYPE_INFO[t]
+					{(['event', 'cron', 'reminder'] as const).map((triggerType) => {
+						const info = TRIGGER_TYPE_INFO[triggerType]
 						const Icon = info.icon
-						const selected = type === t
-						const id = `trigger-type-${t}`
+						const selected = type === triggerType
+						const id = `trigger-type-${triggerType}`
 						return (
 							<label
-								key={t}
+								key={triggerType}
 								htmlFor={id}
 								className={cn(
 									'inline-flex min-h-11 cursor-pointer items-center gap-1.5 border-r border-border px-3.5 text-[12.5px] font-semibold transition-colors last:border-r-0 sm:min-h-8',
@@ -1138,15 +1177,15 @@ export function TriggerForm({
 										: 'bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
 								)}
 							>
-								<RadioGroupItem id={id} value={t} className="sr-only" />
+								<RadioGroupItem id={id} value={triggerType} className="sr-only" />
 								<Icon size={14} aria-hidden="true" />
-								{info.label}
+								{t(`triggerForm.type.${triggerType}.label`)}
 							</label>
 						)
 					})}
 				</RadioGroup>
 				<p className="mt-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
-					{TRIGGER_TYPE_INFO[type].description}
+					{t(`triggerForm.type.${type}.description`)}
 				</p>
 			</section>
 
@@ -1163,14 +1202,14 @@ export function TriggerForm({
 					i
 				</span>
 				<div>
-					<p className="eyebrow mb-1">What happens</p>
+					<p className="eyebrow mb-1">{t('triggerForm.summary.title')}</p>
 					<p className="text-[12.5px] leading-relaxed text-foreground">{summary}</p>
 				</div>
 			</section>
 
 			{type === 'cron' && (
 				<section className="mt-6">
-					<h2 className="eyebrow">SCHEDULE</h2>
+					<h2 className="eyebrow">{t('triggerForm.section.schedule')}</h2>
 					<CronScheduleBuilder
 						frequency={frequency}
 						minute={minute}
@@ -1188,25 +1227,25 @@ export function TriggerForm({
 
 			{type === 'reminder' && (
 				<section className="mt-6">
-					<h2 className="eyebrow">WHEN TO FIRE</h2>
+					<h2 className="eyebrow">{t('triggerForm.section.whenToFire')}</h2>
 					<div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
 						<Input
 							type="date"
 							value={scheduledDate}
 							onChange={(e) => setScheduledDate(e.target.value)}
-							aria-label="Date"
+							aria-label={t('triggerForm.reminder.date')}
 							className="min-h-11 flex-1 sm:min-h-10"
 						/>
 						<Input
 							type="time"
 							value={scheduledTime}
 							onChange={(e) => setScheduledTime(e.target.value)}
-							aria-label="Time"
+							aria-label={t('triggerForm.reminder.time')}
 							className="min-h-11 w-full sm:min-h-10 sm:w-[130px]"
 						/>
 					</div>
 					<p className="mt-2.5 text-[11.5px] text-muted-foreground">
-						Fires once, then stops. Nothing repeats.
+						{t('triggerForm.reminder.once')}
 					</p>
 				</section>
 			)}
@@ -1214,22 +1253,22 @@ export function TriggerForm({
 			{type === 'event' && (
 				<>
 					<section className="mt-6">
-						<h2 className="eyebrow">WHEN THIS HAPPENS</h2>
+						<h2 className="eyebrow">{t('triggerForm.section.whenThisHappens')}</h2>
 						<div className="mt-2.5 flex max-w-[500px] flex-wrap gap-2.5">
-							<FieldColumn label="Subject" htmlFor="trigger-subject">
+							<FieldColumn label={t('triggerForm.event.subject')} htmlFor="trigger-subject">
 								{isCommentedAction ? (
 									<div
 										id="trigger-subject"
-										title="Comment triggers fire on any item type; use the on-target-type filter below to narrow."
-										aria-label="Subject pinned to Any item"
+										title={t('triggerForm.event.pinnedTitle')}
+										aria-label={t('triggerForm.event.pinnedLabel')}
 										className="flex min-h-11 w-full items-center rounded-md border border-border bg-muted px-3 text-[12.5px] font-semibold text-muted-foreground sm:min-h-9"
 									>
-										Any item
+										{t('triggerForm.event.anyItem')}
 									</div>
 								) : (
 									<Select value={entityType} onValueChange={handleEntityTypeChange}>
 										<SelectTrigger id="trigger-subject" className="min-h-11 w-full sm:min-h-9">
-											<SelectValue placeholder="Select an entity type" />
+											<SelectValue placeholder={t('triggerForm.event.subjectPlaceholder')} />
 										</SelectTrigger>
 										<SelectContent className="max-h-[300px]">
 											{eventGroups.map((group) => (
@@ -1246,22 +1285,24 @@ export function TriggerForm({
 									</Select>
 								)}
 							</FieldColumn>
-							<FieldColumn label="Changes to" htmlFor="trigger-action">
+							<FieldColumn label={t('triggerForm.event.action')} htmlFor="trigger-action">
 								<Select value={action} onValueChange={handleActionChange}>
 									<SelectTrigger id="trigger-action" className="min-h-11 w-full sm:min-h-9">
-										<SelectValue placeholder="Select an action" />
+										<SelectValue placeholder={t('triggerForm.event.actionPlaceholder')} />
 									</SelectTrigger>
 									<SelectContent>
 										{availableActions.map((a) => (
 											<SelectItem key={a} value={a}>
 												<span className="inline-flex items-center gap-2">
-													{OBJECT_ACTION_LABEL[a as keyof typeof OBJECT_ACTION_LABEL] ?? a}
+													{OBJECT_ACTION_LABEL_KEY[a as keyof typeof OBJECT_ACTION_LABEL_KEY]
+														? t(OBJECT_ACTION_LABEL_KEY[a as keyof typeof OBJECT_ACTION_LABEL_KEY])
+														: a}
 													{NEW_RIBBON_ACTIONS.has(a) && (
 														<span
-															aria-label="NEW"
+															aria-label={t('triggerForm.event.new')}
 															className="inline-flex h-4 items-center rounded-sm bg-brand-subtle px-1 font-mono text-[9px] font-bold uppercase tracking-[0.09em] text-brand-subtle-foreground"
 														>
-															NEW
+															{t('triggerForm.event.new')}
 														</span>
 													)}
 												</span>
@@ -1276,8 +1317,7 @@ export function TriggerForm({
 								role="note"
 								className="mt-2.5 rounded-xl border border-ask-border bg-ask-surface px-3.5 py-3 text-[12.5px] leading-relaxed text-foreground"
 							>
-								Comments where an agent is @mentioned already auto-dispatch that agent. This trigger
-								runs in addition, not instead.
+								{t('triggerForm.event.commentNote')}
 							</div>
 						)}
 					</section>
@@ -1292,15 +1332,15 @@ export function TriggerForm({
 
 					{action === 'status_changed' && statuses.length > 0 && (
 						<section className="mt-5">
-							<h2 className="eyebrow">STATUS TRANSITION</h2>
+							<h2 className="eyebrow">{t('triggerForm.section.statusTransition')}</h2>
 							<div className="mt-2.5 flex max-w-[500px] flex-col gap-2.5 sm:flex-row">
-								<FieldColumn label="From" htmlFor="trigger-from-status">
+								<FieldColumn label={t('triggerForm.status.from')} htmlFor="trigger-from-status">
 									<Select value={fromStatus} onValueChange={setFromStatus}>
 										<SelectTrigger id="trigger-from-status" className="min-h-11 w-full sm:min-h-9">
-											<SelectValue placeholder="From status (any)" />
+											<SelectValue placeholder={t('triggerForm.status.fromPlaceholder')} />
 										</SelectTrigger>
 										<SelectContent>
-											<SelectItem value="__any__">Any status</SelectItem>
+											<SelectItem value="__any__">{t('triggerForm.status.any')}</SelectItem>
 											{statuses.map((s) => (
 												<SelectItem key={s} value={s}>
 													{s}
@@ -1309,13 +1349,13 @@ export function TriggerForm({
 										</SelectContent>
 									</Select>
 								</FieldColumn>
-								<FieldColumn label="To" htmlFor="trigger-to-status">
+								<FieldColumn label={t('triggerForm.status.to')} htmlFor="trigger-to-status">
 									<Select value={toStatus} onValueChange={setToStatus}>
 										<SelectTrigger id="trigger-to-status" className="min-h-11 w-full sm:min-h-9">
-											<SelectValue placeholder="To status (any)" />
+											<SelectValue placeholder={t('triggerForm.status.toPlaceholder')} />
 										</SelectTrigger>
 										<SelectContent>
-											<SelectItem value="__any__">Any status</SelectItem>
+											<SelectItem value="__any__">{t('triggerForm.status.any')}</SelectItem>
 											{statuses.map((s) => (
 												<SelectItem key={s} value={s}>
 													{s}
@@ -1331,7 +1371,7 @@ export function TriggerForm({
 					{/* Any event trigger gets conditions (mockup 1698–1710), not just
 					    the ones backed by workspace field definitions. */}
 					<section className="mt-5">
-						<h2 className="eyebrow">ADDITIONAL CONDITIONS</h2>
+						<h2 className="eyebrow">{t('triggerForm.section.conditions')}</h2>
 						<div className="mt-2.5 flex flex-col gap-2">
 							{conditions.length > 0 && (
 								<div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
@@ -1354,13 +1394,13 @@ export function TriggerForm({
 								className="min-h-11 w-fit border border-dashed border-border font-semibold text-muted-foreground hover:border-border-strong hover:text-foreground sm:min-h-8"
 							>
 								<Plus size={14} className="mr-1.5" />
-								Add condition
+								{t('triggerForm.conditions.add')}
 							</Button>
 							{fieldDefs.length === 0 && (
 								<p className="text-xs text-muted-foreground">
 									{isInternal
-										? `No properties defined for ${entityType}s — configure properties in settings.`
-										: 'Name a field on the event payload, e.g. action or pull_request.merged.'}
+										? t('triggerForm.conditions.noProperties', { entityType })
+										: t('triggerForm.conditions.payloadHint')}
 								</p>
 							)}
 						</div>
@@ -1371,7 +1411,7 @@ export function TriggerForm({
 			{/* WHERE IT LISTENS */}
 			{type === 'event' && isSlack && (
 				<section className="mt-6">
-					<h2 className="eyebrow">WHERE IT LISTENS</h2>
+					<h2 className="eyebrow">{t('triggerForm.section.whereItListens')}</h2>
 					<SlackTriggerSetupStatus
 						trigger={initialValues}
 						integrationId={slackIntegrationId}
@@ -1386,10 +1426,12 @@ export function TriggerForm({
 									slackIntegrationId ? 'text-success' : 'text-muted-foreground',
 								)}
 							>
-								{slackIntegrationId ? 'connected' : 'not connected'}
+								{slackIntegrationId
+									? t('triggerForm.slack.connected')
+									: t('triggerForm.slack.notConnected')}
 							</span>
 							<span className="min-w-0 text-[11.5px] text-muted-foreground">
-								Only matching Slack events are forwarded to the agent.
+								{t('triggerForm.slack.forwarded')}
 							</span>
 						</div>
 						<div className="mt-3 border-t border-border pt-3">
@@ -1408,18 +1450,18 @@ export function TriggerForm({
 			{/* DO THIS */}
 			<section className="mt-6">
 				<div className="flex flex-wrap items-center gap-2.5">
-					<h2 className="eyebrow">DO THIS</h2>
+					<h2 className="eyebrow">{t('triggerForm.section.doThis')}</h2>
 					{skillName && (
 						<span className="rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-							skill · {skillName}
+							{t('triggerForm.skillChip', { name: skillName })}
 						</span>
 					)}
 				</div>
 				<Textarea
 					value={prompt}
 					onChange={(e) => setPrompt(e.target.value)}
-					placeholder="Describe what the agent should do when this trigger fires..."
-					aria-label="What the agent should do"
+					placeholder={t('triggerForm.prompt.placeholder')}
+					aria-label={t('triggerForm.prompt.label')}
 					className="mt-2.5 min-h-[104px]"
 				/>
 			</section>
@@ -1427,9 +1469,9 @@ export function TriggerForm({
 			{/* USING THIS AGENT */}
 			{agents.length > 0 && (
 				<section className="mt-5">
-					<h2 className="eyebrow">USING THIS AGENT</h2>
+					<h2 className="eyebrow">{t('triggerForm.section.agent')}</h2>
 					<div className="mt-2.5 max-w-[280px]">
-						<FieldColumn label="Agent" htmlFor="trigger-agent">
+						<FieldColumn label={t('triggerForm.agent.label')} htmlFor="trigger-agent">
 							<Select
 								value={usesItemDriver ? ITEM_DRIVER_OPTION : targetActorId}
 								onValueChange={(value) => {
@@ -1438,11 +1480,11 @@ export function TriggerForm({
 								}}
 							>
 								<SelectTrigger id="trigger-agent" className="min-h-11 w-full sm:min-h-9">
-									<SelectValue placeholder="Select an agent..." />
+									<SelectValue placeholder={t('triggerForm.agent.placeholder')} />
 								</SelectTrigger>
 								<SelectContent>
 									{itemDriverAllowed && (
-										<SelectItem value={ITEM_DRIVER_OPTION}>{ITEM_DRIVER_LABEL}</SelectItem>
+										<SelectItem value={ITEM_DRIVER_OPTION}>{itemDriverLabel}</SelectItem>
 									)}
 									{agents.map((a) => (
 										<SelectItem key={a.id} value={a.id}>
@@ -1459,15 +1501,17 @@ export function TriggerForm({
 			{/* MODEL */}
 			{showModelField && agents.length > 0 && (
 				<section className="mt-5">
-					<h2 className="eyebrow">MODEL</h2>
+					<h2 className="eyebrow">{t('triggerForm.section.model')}</h2>
 					<div className="mt-2.5 max-w-[280px]">
-						<FieldColumn label="Model" htmlFor="trigger-model">
+						<FieldColumn label={t('triggerForm.model.label')} htmlFor="trigger-model">
 							<Select value={model} onValueChange={setModel}>
 								<SelectTrigger id="trigger-model" className="min-h-11 w-full sm:min-h-9">
-									<SelectValue placeholder="Agent default" />
+									<SelectValue placeholder={t('triggerForm.model.default')} />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value={AGENT_DEFAULT_MODEL}>Agent default</SelectItem>
+									<SelectItem value={AGENT_DEFAULT_MODEL}>
+										{t('triggerForm.model.default')}
+									</SelectItem>
 									{/* A stored model the workspace can no longer run still shows, so it can be cleared. */}
 									{model !== AGENT_DEFAULT_MODEL &&
 										!runnableModels?.some((m) => m.id === model) && (
@@ -1488,7 +1532,7 @@ export function TriggerForm({
 			{/* WHAT IT WRITES */}
 			{writes.length > 0 && (
 				<section className="mt-5">
-					<h2 className="eyebrow">WHAT IT WRITES</h2>
+					<h2 className="eyebrow">{t('triggerForm.section.writes')}</h2>
 					<div className="mt-2.5 flex flex-wrap gap-2">
 						{writes.map((w, i) => (
 							<span
@@ -1508,7 +1552,7 @@ export function TriggerForm({
 			{/* IT STOPS FOR YOU WHEN */}
 			{stopsForYou && (
 				<section className="mt-5">
-					<h2 className="eyebrow">IT STOPS FOR YOU WHEN</h2>
+					<h2 className="eyebrow">{t('triggerForm.section.stopsForYou')}</h2>
 					<p className="mt-2.5 rounded-xl border border-ask-border bg-ask-surface px-3.5 py-3 text-[12.5px] leading-relaxed text-foreground">
 						{stopsForYou}
 					</p>
@@ -1548,17 +1592,19 @@ export function TriggerForm({
 							)}
 						/>
 						{scheduleFailed
-							? 'Schedule not registered'
+							? t('triggerForm.status.notRegistered')
 							: inBackoff
-								? `In backoff until ${new Date(backoffUntil as string).toLocaleString(uiLocale(), {
-										month: 'short',
-										day: 'numeric',
-										hour: '2-digit',
-										minute: '2-digit',
-									})}`
+								? t('triggerForm.status.backoff', {
+										time: new Date(backoffUntil as string).toLocaleString(uiLocale(), {
+											month: 'short',
+											day: 'numeric',
+											hour: '2-digit',
+											minute: '2-digit',
+										}),
+									})
 								: enabled
-									? 'Enabled'
-									: 'Disabled'}
+									? t('triggerForm.status.enabled')
+									: t('triggerForm.status.disabled')}
 					</span>
 					<ViewerTooltip>
 						<Button
@@ -1571,7 +1617,7 @@ export function TriggerForm({
 								onToggleEnabled?.()
 							}}
 						>
-							{enabled ? 'Disable' : 'Enable'}
+							{enabled ? t('triggerForm.status.disable') : t('triggerForm.status.enable')}
 						</Button>
 					</ViewerTooltip>
 				</div>
@@ -1579,7 +1625,7 @@ export function TriggerForm({
 
 			{shownError && (
 				<div className="mt-4 rounded-lg bg-error/10 px-3 py-2 text-sm text-error">
-					{shownError.message || 'Something went wrong'}
+					{shownError.message || t('triggerForm.error.generic')}
 				</div>
 			)}
 
@@ -1587,17 +1633,20 @@ export function TriggerForm({
 			<div className={`pointer-events-none sticky bottom-0 z-10 mt-7 ${FLOATING_CONTROLS}`}>
 				<div className="pb-[max(0.625rem,env(safe-area-inset-bottom))]">
 					{isCreated && !hasChanges && (
-						<div className="flex flex-wrap gap-1.5 pb-2.5" aria-label="Suggested changes">
-							{UTTERANCE_SUGGESTIONS.map((suggestion) => (
-								<ViewerTooltip key={suggestion}>
+						<div
+							className="flex flex-wrap gap-1.5 pb-2.5"
+							aria-label={t('triggerForm.suggestion.label')}
+						>
+							{UTTERANCE_SUGGESTION_KEYS.map((suggestionKey) => (
+								<ViewerTooltip key={suggestionKey}>
 									<Button
 										variant="ghost"
 										size="sm"
 										className="h-[26px] rounded-full border border-dashed border-border px-3 text-[11.5px] font-semibold text-muted-foreground hover:border-border-strong hover:text-foreground"
 										disabled={!canWrite}
-										onClick={() => void handleUtterance(suggestion)}
+										onClick={() => void handleUtterance(t(suggestionKey))}
 									>
-										{suggestion}
+										{t(suggestionKey)}
 									</Button>
 								</ViewerTooltip>
 							))}
@@ -1610,18 +1659,16 @@ export function TriggerForm({
 							disabled={!isCreated || !canWrite}
 							pending={false}
 							surface="pulse-bar"
-							placeholder={canWrite ? 'Say what should change…' : VIEWER_READ_ONLY_MESSAGE}
+							placeholder={canWrite ? t('triggerForm.bar.placeholder') : VIEWER_READ_ONLY_MESSAGE}
 							selection={EMPTY_CHAT_SELECTION}
 							onRemoveAgent={() => {}}
 							onRemoveObject={() => {}}
 							onRemoveNotification={() => {}}
 							onRemoveFile={() => {}}
-							textareaLabel="Say what should change about this trigger"
+							textareaLabel={t('triggerForm.bar.textareaLabel')}
 						/>
 					</ViewerTooltip>
-					<p className="mt-1.5 text-[11px] text-muted-foreground">
-						Say what should change — it edits the trigger above
-					</p>
+					<p className="mt-1.5 text-[11px] text-muted-foreground">{t('triggerForm.bar.hint')}</p>
 				</div>
 			</div>
 		</fieldset>
@@ -1659,6 +1706,7 @@ function ConditionEditor({
 	onChange: (updates: Partial<ConditionRow>) => void
 	onRemove: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const fieldDef = fieldDefs.find((f) => f.name === condition.field)
 	const fieldType = fieldDef?.type ?? 'text'
 	const operators = OPERATORS_BY_TYPE[fieldType] ?? OPERATORS_BY_TYPE.text
@@ -1677,19 +1725,22 @@ function ConditionEditor({
 				<Input
 					value={condition.field}
 					onChange={(e) => onChange({ field: e.target.value })}
-					placeholder="event field"
-					aria-label="Condition field"
+					placeholder={t('triggerForm.conditions.eventField')}
+					aria-label={t('triggerForm.conditions.fieldLabel')}
 					className="min-h-11 w-40 font-mono text-xs sm:min-h-8"
 				/>
 			) : (
 				<Select value={condition.field} onValueChange={handleFieldChange}>
-					<SelectTrigger aria-label="Condition field" className="min-h-11 sm:min-h-8">
+					<SelectTrigger
+						aria-label={t('triggerForm.conditions.fieldLabel')}
+						className="min-h-11 sm:min-h-8"
+					>
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
 						{fieldDefs.map((f) => (
 							<SelectItem key={f.name} value={f.name}>
-								{f.label ?? f.name}
+								{f === DRIVER_FIELD ? t('triggerForm.conditions.driver') : (f.label ?? f.name)}
 							</SelectItem>
 						))}
 					</SelectContent>
@@ -1706,7 +1757,7 @@ function ConditionEditor({
 				<SelectContent>
 					{operators.map((op) => (
 						<SelectItem key={op.value} value={op.value}>
-							{op.label}
+							{t(`triggerForm.operator.${op.value}`)}
 						</SelectItem>
 					))}
 				</SelectContent>
@@ -1728,7 +1779,7 @@ function ConditionEditor({
 				size="icon"
 				className="min-h-11 min-w-11 shrink-0 text-muted-foreground hover:text-error sm:min-h-9 sm:min-w-9"
 				onClick={onRemove}
-				aria-label="Remove condition"
+				aria-label={t('triggerForm.conditions.remove')}
 			>
 				<X size={14} />
 			</Button>
@@ -1751,6 +1802,7 @@ function ConditionValueInput({
 	value: SafeJsonValue
 	onChange: (value: SafeJsonValue) => void
 }) {
+	const { t } = useTranslation('agents')
 	const fieldType = fieldDef?.type ?? 'text'
 
 	if (operator === 'within_days') {
@@ -1760,7 +1812,7 @@ function ConditionValueInput({
 				min={1}
 				value={String(value ?? '')}
 				onChange={(e) => onChange(Number(e.target.value))}
-				placeholder="days"
+				placeholder={t('triggerForm.conditions.days')}
 				className="min-h-11 w-20 text-xs sm:min-h-8"
 			/>
 		)
@@ -1773,8 +1825,8 @@ function ConditionValueInput({
 					id={`condition-actor-${conditionId}`}
 					actors={actors}
 					selectedId={typeof value === 'string' && value ? value : null}
-					placeholder="Pick a person or agent"
-					ariaLabel="Pick a person or agent"
+					placeholder={t('triggerForm.conditions.pickActor')}
+					ariaLabel={t('triggerForm.conditions.pickActor')}
 					onChange={(id) => onChange(id ?? '')}
 				/>
 			</div>
@@ -1785,7 +1837,7 @@ function ConditionValueInput({
 		return (
 			<Select value={String(value ?? '')} onValueChange={onChange}>
 				<SelectTrigger className="min-h-11 sm:min-h-8">
-					<SelectValue placeholder="Select..." />
+					<SelectValue placeholder={t('triggerForm.conditions.select')} />
 				</SelectTrigger>
 				<SelectContent>
 					{fieldDef.values.map((v) => (
@@ -1805,8 +1857,8 @@ function ConditionValueInput({
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
-					<SelectItem value="true">Yes</SelectItem>
-					<SelectItem value="false">No</SelectItem>
+					<SelectItem value="true">{t('triggerForm.conditions.yes')}</SelectItem>
+					<SelectItem value="false">{t('triggerForm.conditions.no')}</SelectItem>
 				</SelectContent>
 			</Select>
 		)
@@ -1839,7 +1891,7 @@ function ConditionValueInput({
 			type="text"
 			value={String(value ?? '')}
 			onChange={(e) => onChange(e.target.value)}
-			placeholder="value"
+			placeholder={t('triggerForm.conditions.value')}
 			className="min-h-11 w-32 text-xs sm:min-h-8"
 		/>
 	)
@@ -1868,6 +1920,7 @@ function CronScheduleBuilder({
 	onDayOfWeekChange: (v: string) => void
 	onDayOfMonthChange: (v: string) => void
 }) {
+	const { t } = useTranslation('agents')
 	return (
 		<div className="space-y-3">
 			<div className="flex flex-wrap gap-2">
@@ -1879,7 +1932,7 @@ function CronScheduleBuilder({
 						className="min-h-11 sm:min-h-9"
 						onClick={() => onFrequencyChange(f)}
 					>
-						{f.charAt(0).toUpperCase() + f.slice(1)}
+						{t(`triggerForm.cron.${f}`)}
 					</Button>
 				))}
 			</div>
@@ -1887,7 +1940,7 @@ function CronScheduleBuilder({
 			<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
 				{frequency === 'monthly' && (
 					<>
-						<span>on day</span>
+						<span>{t('triggerForm.cron.onDay')}</span>
 						<Select value={dayOfMonth} onValueChange={onDayOfMonthChange}>
 							<SelectTrigger className="min-h-11 sm:min-h-8">
 								<SelectValue />
@@ -1905,13 +1958,13 @@ function CronScheduleBuilder({
 
 				{frequency === 'weekly' && (
 					<>
-						<span>on</span>
+						<span>{t('triggerForm.cron.on')}</span>
 						<Select value={dayOfWeek} onValueChange={onDayOfWeekChange}>
 							<SelectTrigger className="min-h-11 sm:min-h-8">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								{DAYS_OF_WEEK.map((d) => (
+								{daysOfWeek().map((d) => (
 									<SelectItem key={d.value} value={d.value}>
 										{d.label}
 									</SelectItem>
@@ -1923,7 +1976,7 @@ function CronScheduleBuilder({
 
 				{frequency !== 'hourly' && (
 					<>
-						<span>at</span>
+						<span>{t('triggerForm.cron.at')}</span>
 						<Select value={hour} onValueChange={onHourChange}>
 							<SelectTrigger className="min-h-11 sm:min-h-8">
 								<SelectValue />
@@ -1941,7 +1994,7 @@ function CronScheduleBuilder({
 
 				{frequency === 'hourly' && (
 					<>
-						<span>at minute</span>
+						<span>{t('triggerForm.cron.atMinute')}</span>
 						<Select value={minute} onValueChange={onMinuteChange}>
 							<SelectTrigger className="min-h-11 sm:min-h-8">
 								<SelectValue />

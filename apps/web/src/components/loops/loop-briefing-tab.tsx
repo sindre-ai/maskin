@@ -9,6 +9,7 @@ import {
 import type { FileListItem } from '@/lib/api'
 import { uiLocale } from '@/lib/ui-language'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 function briefingLabel(file: FileListItem): string {
 	const date = new Date(file.createdAt).toLocaleDateString(uiLocale(), {
@@ -30,6 +31,7 @@ export function LoopBriefingTab({
 	workspaceId: string
 	pages: FileListItem[]
 }) {
+	const { t } = useTranslation('agents')
 	const [pickedId, setPickedId] = useState<string | null>(null)
 	const active = pages.find((page) => page.id === pickedId) ?? pages[0]
 	if (!active) return null
@@ -38,14 +40,15 @@ export function LoopBriefingTab({
 			{pages.length > 1 && (
 				<div className="mb-4 px-1">
 					<Select value={active.id} onValueChange={setPickedId}>
-						<SelectTrigger size="pill" aria-label="Briefing version">
+						<SelectTrigger size="pill" aria-label={t('flowView.briefing.version')}>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
 							{pages.map((page, i) => (
 								<SelectItem key={page.id} value={page.id}>
-									{briefingLabel(page)}
-									{i === 0 ? ' (latest)' : ''}
+									{i === 0
+										? t('flowView.briefing.latest', { label: briefingLabel(page) })
+										: briefingLabel(page)}
 								</SelectItem>
 							))}
 						</SelectContent>

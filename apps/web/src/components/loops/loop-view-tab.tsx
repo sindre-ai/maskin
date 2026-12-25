@@ -28,6 +28,7 @@ import {
 import { MAX_LOOP_VIEW_NAME_LENGTH } from '@maskin/shared'
 import { Download, MoreHorizontal, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const EXPORT_CHOICES: { format: ExportFormat; label: string }[] = [
 	{ format: 'markdown', label: 'Markdown' },
@@ -75,6 +76,7 @@ export function LoopViewTab({
 	onRemove?: () => void
 	busy?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const [failure, setFailure] = useState<string | null>(null)
 	const [openId, setOpenId] = useState<string | null>(null)
 	const [proposed, setProposed] = useState<ProposedChange | null>(null)
@@ -130,15 +132,15 @@ export function LoopViewTab({
 						autoFocus
 						value={draft}
 						maxLength={MAX_LOOP_VIEW_NAME_LENGTH}
-						aria-label="View name"
+						aria-label={t('flowView.viewTab.viewName')}
 						onChange={(e) => setDraft(e.target.value)}
 						className="w-52"
 					/>
 					<Button type="submit" size="sm" disabled={!trimmed || busy}>
-						Save
+						{t('shared:action.save')}
 					</Button>
 					<Button type="button" size="sm" variant="ghost" onClick={() => setRenaming(false)}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 				</form>
 			) : (
@@ -156,7 +158,7 @@ export function LoopViewTab({
 						variant="ghost"
 						size="icon"
 						className="h-7 w-7 text-muted-foreground"
-						aria-label="View actions"
+						aria-label={t('flowView.viewTab.viewActions')}
 						disabled={busy}
 					>
 						<MoreHorizontal size={15} />
@@ -171,11 +173,11 @@ export function LoopViewTab({
 							setReloadToken((n) => n + 1)
 						}}
 					>
-						<RefreshCw size={14} /> Refresh
+						<RefreshCw size={14} /> {t('flowView.viewTab.refresh')}
 					</DropdownMenuItem>
 					<DropdownMenuSub>
 						<DropdownMenuSubTrigger disabled={!file || Boolean(failure) || exporting}>
-							<Download size={14} /> Export
+							<Download size={14} /> {t('flowView.viewTab.export')}
 						</DropdownMenuSubTrigger>
 						<DropdownMenuSubContent>
 							{EXPORT_CHOICES.map(({ format, label }) => (
@@ -192,12 +194,12 @@ export function LoopViewTab({
 								setRenaming(true)
 							}}
 						>
-							<Pencil size={14} /> Rename
+							<Pencil size={14} /> {t('flowView.viewTab.rename')}
 						</DropdownMenuItem>
 					)}
 					{onRemove && (
 						<DropdownMenuItem onSelect={onRemove} className="text-error focus:text-error">
-							<Trash2 size={14} /> Remove view
+							<Trash2 size={14} /> {t('flowView.viewTab.removeView')}
 						</DropdownMenuItem>
 					)}
 				</DropdownMenuContent>
@@ -226,7 +228,7 @@ export function LoopViewTab({
 			<>
 				{header}
 				<p role="alert" className="text-sm text-muted-foreground">
-					This view can't be shown: {failure}
+					{t('flowView.viewTab.cantShow', { reason: failure })}
 				</p>
 			</>
 		)
@@ -268,9 +270,9 @@ export function LoopViewTab({
 							hideCloseButton
 							className="w-full overflow-y-auto p-4 sm:max-w-none"
 						>
-							<SheetTitle className="sr-only">Item</SheetTitle>
+							<SheetTitle className="sr-only">{t('flowView.viewTab.item')}</SheetTitle>
 							<SheetDescription className="sr-only">
-								The item you opened from the view
+								{t('flowView.viewTab.itemDescription')}
 							</SheetDescription>
 							{panel}
 						</SheetContent>

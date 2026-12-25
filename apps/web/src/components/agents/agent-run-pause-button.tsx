@@ -2,6 +2,7 @@ import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { cn } from '@/lib/cn'
 import { PauseCircle, Play } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '../ui/button'
 
 export function AgentRunPauseButton({
@@ -10,8 +11,8 @@ export function AgentRunPauseButton({
 	onPause,
 	isRunPending = false,
 	isPausePending = false,
-	runLabel = 'Run',
-	pauseLabel = 'Pause',
+	runLabel,
+	pauseLabel,
 	tone = 'default',
 	fullWidth = false,
 	density = 'default',
@@ -32,6 +33,7 @@ export function AgentRunPauseButton({
 	density?: 'default' | 'nav'
 }) {
 	// Starting and pausing an agent are writes; a viewer sees the button switched off.
+	const { t } = useTranslation('agents')
 	const canWrite = useCanWrite()
 	// The nav row is built on a 30px scale (NewMenu's
 	// h-[30px]) rather than shadcn's sm (h-9/36px), so a nav-density button opts
@@ -64,7 +66,7 @@ export function AgentRunPauseButton({
 					disabled={isPausePending || !canWrite}
 				>
 					{density !== 'nav' && <PauseCircle size={14} aria-hidden="true" />}
-					{isPausePending ? 'Pausing…' : pauseLabel}
+					{isPausePending ? t('agentRunPause.pausing') : (pauseLabel ?? t('agentRunPause.pause'))}
 				</Button>
 			</ViewerTooltip>
 		)
@@ -85,7 +87,7 @@ export function AgentRunPauseButton({
 				disabled={isRunPending || !canWrite}
 			>
 				{density !== 'nav' && <Play size={14} aria-hidden="true" />}
-				{isRunPending ? 'Starting…' : runLabel}
+				{isRunPending ? t('agentRunPause.starting') : (runLabel ?? t('agentRunPause.run'))}
 			</Button>
 		</ViewerTooltip>
 	)

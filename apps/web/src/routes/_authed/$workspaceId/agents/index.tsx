@@ -21,6 +21,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
 import { Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/agents/')({
 	component: AgentsRoute,
@@ -28,7 +29,8 @@ export const Route = createFileRoute('/_authed/$workspaceId/agents/')({
 })
 
 function AgentsRoute() {
-	useDocumentTitle('Agents')
+	const { t } = useTranslation('agents')
+	useDocumentTitle(t('agentList.title'))
 	const { workspaceId } = useWorkspace()
 	const {
 		data: actors,
@@ -84,7 +86,7 @@ function AgentsRoute() {
 	if (isLoading) {
 		return (
 			<div>
-				<PageHeader title="Agents" />
+				<PageHeader title={t('agentList.title')} />
 				<ListSkeleton />
 				<CreatePicker
 					open={createPickerOpen}
@@ -99,9 +101,9 @@ function AgentsRoute() {
 	if (actorsFailed && !actors) {
 		return (
 			<div>
-				<PageHeader title="Agents" />
+				<PageHeader title={t('agentList.title')} />
 				<QueryStateError
-					title="Couldn't load agents"
+					title={t('agentList.loadFailed')}
 					error={actorsError}
 					onRetry={() => refetchActors()}
 				/>
@@ -113,17 +115,17 @@ function AgentsRoute() {
 		<div>
 			{/* The list owns its header (search + Display need its state); the empty
 			    state publishes the bare title. */}
-			{agents.length === 0 && <PageHeader title="Agents" />}
+			{agents.length === 0 && <PageHeader title={t('agentList.title')} />}
 			{agents.length === 0 ? (
 				<EmptyState
 					emphasis="page"
 					icon={<Users size={28} aria-hidden />}
-					title="Nobody on this team yet."
-					description="Agents own one outcome each and run on their own. Add the first one to get started."
+					title={t('agentList.emptyTitle')}
+					description={t('agentList.emptyDescription')}
 					action={
 						<ViewerTooltip>
 							<Button disabled={!canWrite} onClick={() => setCreatePickerOpen(true)}>
-								Create an agent
+								{t('agentList.createAgent')}
 							</Button>
 						</ViewerTooltip>
 					}

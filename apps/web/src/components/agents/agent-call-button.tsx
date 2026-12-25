@@ -8,6 +8,7 @@ import { startVoiceCall } from '@/lib/voice-active-call'
 import { VOICE_UNAVAILABLE_TOOLTIP, useVoiceUnavailable } from '@/lib/voice-availability'
 import { AudioLines } from 'lucide-react'
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export function AgentCallButton({
 	agent,
@@ -34,6 +35,7 @@ export function AgentCallButton({
 	/** Tooltip of the `thread` variant (the round icon), e.g. "Talk live with this chat". */
 	tooltip?: string
 }) {
+	const { t } = useTranslation('agents')
 	const unavailable = useVoiceUnavailable()
 	// Starting a call reserves a voice session, which a viewer cannot do.
 	const canWrite = useCanWrite()
@@ -91,11 +93,11 @@ export function AgentCallButton({
 			)}
 			onClick={() => startVoiceCall(agent)}
 			disabled={unavailable || !canWrite}
-			aria-label={`Call ${agent.name}`}
+			aria-label={t('agentCall.call', { name: agent.name })}
 		>
 			{variant !== 'row' && <AudioLines size={variant === 'thread' ? 16 : 14} aria-hidden="true" />}
-			{variant === 'detail' && (label ?? `Call ${agent.name}`)}
-			{variant === 'row' && 'Call'}
+			{variant === 'detail' && (label ?? t('agentCall.call', { name: agent.name }))}
+			{variant === 'row' && t('agentCall.callShort')}
 		</Button>
 	)
 
@@ -119,7 +121,9 @@ export function AgentCallButton({
 				<Tooltip>
 					<TooltipTrigger asChild>{button}</TooltipTrigger>
 					<TooltipContent>
-						{variant === 'thread' ? (tooltip ?? 'Talk live') : `Call ${agent.name} · V`}
+						{variant === 'thread'
+							? (tooltip ?? t('agentCall.talkLive'))
+							: t('agentCall.callShortcut', { name: agent.name })}
 					</TooltipContent>
 				</Tooltip>
 			) : (

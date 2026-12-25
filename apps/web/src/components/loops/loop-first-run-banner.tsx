@@ -1,5 +1,7 @@
 import { describeTrigger } from '@/components/triggers/trigger-row'
 import type { TriggerResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Pre-first-run banner (mockup 1882–1887): "Built from what you said — nothing
@@ -12,6 +14,7 @@ import type { TriggerResponse } from '@/lib/api'
  * one.
  */
 export function LoopFirstRunBanner({ triggers }: { triggers: TriggerResponse[] }) {
+	const { t } = useTranslation('agents')
 	return (
 		<div className="flex items-start gap-3 rounded-xl border border-brand-subtle-foreground/30 bg-brand-subtle px-3.5 py-3">
 			<span
@@ -21,8 +24,7 @@ export function LoopFirstRunBanner({ triggers }: { triggers: TriggerResponse[] }
 				✦
 			</span>
 			<p className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-brand-subtle-foreground">
-				Built from what you said — nothing has fired yet. The first cycle opens{' '}
-				{describeFirstFire(triggers)}.
+				{t('flow.firstRun.text', { when: describeFirstFire(triggers) })}
 			</p>
 		</div>
 	)
@@ -33,7 +35,7 @@ export function LoopFirstRunBanner({ triggers }: { triggers: TriggerResponse[] }
 export function describeFirstFire(triggers: TriggerResponse[]): string {
 	const enabled = triggers.filter((t) => t.enabled)
 	const first = enabled[0] ?? triggers[0]
-	if (!first) return 'as soon as a trigger is attached to it'
+	if (!first) return i18n.t('agents:flow.firstRun.noTrigger')
 	return lowerFirst(describeTrigger(first))
 }
 

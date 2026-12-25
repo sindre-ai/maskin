@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import type { z } from 'zod'
 import { api } from '../lib/api'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
 type CreateTriggerInput = z.input<typeof createTriggerSchema>
@@ -111,7 +112,7 @@ export function useDeleteTrigger(workspaceId: string) {
 	return useMutation({
 		mutationFn: (id: string) => api.triggers.delete(id, workspaceId),
 		onSuccess: () => {
-			toast.success('Trigger deleted')
+			toast.success(i18n.t('agents:trigger.hook.deleted'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.triggers.all(workspaceId) })
 		},
 	})

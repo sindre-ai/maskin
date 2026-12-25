@@ -4,8 +4,10 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import type { ActorListItem, LoopSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatFigure } from '@/lib/format-number'
+import i18n from '@/lib/i18n'
 import { highlightText } from '@/lib/search-highlight'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { UPGRADE_PILL, isLiveLoopPill, loopPillStyle } from './loop-pill'
 import { paceVerdict } from './target-card'
 
@@ -18,16 +20,16 @@ import { paceVerdict } from './target-card'
 export function loopActivityLine(loop: LoopSummary): string | null {
 	switch (loop.pill) {
 		case 'waiting_on_you':
-			return 'Waiting on you'
+			return i18n.t('agents:flow.pill.waitingOnYou')
 		case 'paused':
-			return 'Paused — not running'
+			return i18n.t('agents:flow.activity.paused')
 		case 'draft':
-			return 'Draft — not live yet'
+			return i18n.t('agents:flow.activity.draft')
 		default:
 			if (loop.inProgressCount > 0)
-				return `${loop.inProgressCount} item${loop.inProgressCount === 1 ? '' : 's'} open`
+				return i18n.t('agents:flow.activity.open', { count: loop.inProgressCount })
 			if (loop.closedCount > 0)
-				return `${loop.closedCount} item${loop.closedCount === 1 ? '' : 's'} completed`
+				return i18n.t('agents:flow.activity.completed', { count: loop.closedCount })
 			return null
 	}
 }
@@ -46,7 +48,10 @@ export function loopProgress(loop: LoopSummary): {
 	if (!target || !(target.target > 0)) return null
 	const percent = Math.max(0, Math.min(100, (target.actual / target.target) * 100))
 	return {
-		text: `${formatFigure(target.actual)} of ${formatFigure(target.target)} ${target.label}`.trim(),
+		text: `${i18n.t('agents:flow.figures', {
+			actual: formatFigure(target.actual),
+			total: formatFigure(target.target),
+		})} ${target.label}`.trim(),
 		percent,
 		missed: paceVerdict(target).label === 'Missed',
 	}
@@ -81,6 +86,7 @@ export function LoopRow({
 	 *  the same place the left-nav Upgrade button goes. */
 	onNoCreditsClick?: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const pill = loopPillStyle(loop.pill)
 	const agentCards = loop.agentIds
 		.map((id) => actors?.find((a) => a.id === id))
@@ -110,7 +116,7 @@ export function LoopRow({
 			/>
 			<div className="min-w-0 flex-1 leading-[1.35]">
 				<p className="truncate text-[15px] font-bold tracking-[-0.01em] text-foreground">
-					{loop.name ? highlightText(loop.name, query) : 'Untitled flow'}
+					{loop.name ? highlightText(loop.name, query) : t('flow.untitled')}
 				</p>
 				{loop.content && (
 					<p className="mt-0.5 truncate text-[13px] text-muted-foreground">
@@ -188,7 +194,7 @@ export function LoopRow({
 				)}
 				{progress?.missed && (
 					<span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
-						Missed
+						{t('flow.pace.missed')}
 					</span>
 				)}
 				<div>
@@ -200,7 +206,7 @@ export function LoopRow({
 					</p>
 					{busyAgentCount > 0 && (
 						<p className="mt-0.5 whitespace-nowrap text-[11px] text-success">
-							{busyAgentCount} busy now
+							{t('flow.row.busyNow', { busy: busyAgentCount })}
 						</p>
 					)}
 				</div>

@@ -11,10 +11,12 @@ import {
 import { useUpdateObject } from '@/hooks/use-objects'
 import { trackLoopViewCardAction } from '@/lib/analytics'
 import { api } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import type { ProposedChange } from '@/lib/loop-view-bridge'
 import { queryKeys } from '@/lib/query-keys'
 import { uiLocale } from '@/lib/ui-language'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 
 interface LoopViewChangePromptProps {
 	workspaceId: string
@@ -43,12 +45,13 @@ export function formatDay(value: string): string {
 
 function question(change: ProposedChange): string {
 	return change.field === 'post_time'
-		? `Set post time to ${change.value}?`
-		: `Move to ${formatDay(change.value)}?`
+		? i18n.t('agents:flowView.changePrompt.setPostTime', { value: change.value })
+		: i18n.t('agents:flowView.changePrompt.moveTo', { date: formatDay(change.value) })
 }
 
 function shown(field: ProposedChange['field'], value: unknown): string {
-	if (typeof value !== 'string' || value === '') return 'not set'
+	if (typeof value !== 'string' || value === '')
+		return i18n.t('agents:flowView.changePrompt.notSet')
 	return field === 'scheduled_date' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDay(value) : value
 }
 
@@ -65,6 +68,7 @@ export function LoopViewChangePrompt({
 	onCancel,
 	onSaved,
 }: LoopViewChangePromptProps) {
+	const { t } = useTranslation('agents')
 	const id = change?.id ?? ''
 	// Read again each time it opens: the "from" value must be what is saved now, not what the page cached.
 	const { data: object, isLoading } = useQuery({
@@ -112,25 +116,27 @@ export function LoopViewChangePrompt({
 							<Skeleton className="h-4 w-48" />
 						) : found ? (
 							<>
-								{found.title ?? 'This item'}
-								{before ? ` (now ${before})` : ''}
+								{found.title ?? t('flowView.changePrompt.thisItem')}
+								{before ? ` ${t('flowView.changePrompt.now', { value: before })}` : ''}
 							</>
 						) : (
-							"Can't find this item. It may have been deleted."
+							t('flowView.changePrompt.notFound')
 						)}
 					</DialogDescription>
 				</DialogHeader>
 				{update.error ? (
 					<p role="alert" className="text-xs text-destructive">
-						Could not save: {update.error.message}
+						{t('flowView.changePrompt.saveFailed', { message: update.error.message })}
 					</p>
 				) : null}
 				<DialogFooter>
 					<Button type="button" variant="ghost" onClick={close}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button type="button" onClick={confirm} disabled={!found || update.isPending}>
-						{change?.field === 'post_time' ? 'Set time' : 'Move'}
+						{change?.field === 'post_time'
+							? t('flowView.changePrompt.setTime')
+							: t('flowView.changePrompt.move')}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

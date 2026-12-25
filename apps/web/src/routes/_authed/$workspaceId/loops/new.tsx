@@ -11,13 +11,18 @@ import { trackLoopCreatedViaLanguage } from '@/lib/analytics'
 import { ApiError } from '@/lib/api'
 import { EMPTY_CHAT_SELECTION } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
-import { type LoopPlan, parseLoopDescription } from '@/lib/loop-plan'
+import i18n from '@/lib/i18n'
+import { type LoopPlan, joinWithAnd, parseLoopDescription } from '@/lib/loop-plan'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
 import { AlertCircle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+// The sentences below are read by the flow parser, which understands English cue words. They are
+// therefore sent as written, in English, in every interface language. Only the label a person
+// reads on a chip is translated; the clause the chip adds to the sentence is not.
 const EXAMPLE_SENTENCES = [
 	'Notify me weekly with a summary of new customer feedback, and triage anything at risk.',
 	'Have a triage agent review every new feedback item when it comes in.',
@@ -28,23 +33,23 @@ const EXAMPLE_SENTENCES = [
 // be drawn as a flow — these chips name the two things that are missing and
 // append the clause so the parser can re-read the sentence.
 const FILL_IN_CHIPS = [
-	{ label: '…when it comes in', clause: 'when it comes in' },
-	{ label: '…when it changes state', clause: 'when it changes status' },
-	{ label: '…and ask me before it goes out', clause: 'and ask me before it goes out' },
-]
+	{ labelKey: 'flow.new.fillComesIn', clause: 'when it comes in' },
+	{ labelKey: 'flow.new.fillChangesState', clause: 'when it changes status' },
+	{ labelKey: 'flow.new.fillAskBefore', clause: 'and ask me before it goes out' },
+] as const
 
 // Refine chips — offered once a plan exists, so the next utterance is still
 // language rather than a form.
 const REFINE_CHIPS = [
-	{ label: 'Add a weekly summary', clause: 'and send me a weekly summary' },
-	{ label: 'Ask me before it publishes', clause: 'and ask me before it publishes' },
-	{ label: 'Tell me when it closes', clause: 'and notify me when it closes' },
-]
+	{ labelKey: 'flow.new.refineSummary', clause: 'and send me a weekly summary' },
+	{ labelKey: 'flow.new.refineAsk', clause: 'and ask me before it publishes' },
+	{ labelKey: 'flow.new.refineClose', clause: 'and notify me when it closes' },
+] as const
 
 const PRIMER = [
-	{ label: 'What starts it', body: 'a new item, or an item changing state' },
-	{ label: 'Who does the work', body: 'one of your agents' },
-	{ label: 'When it stops for you', body: 'the moments you want to decide yourself' },
+	{ labelKey: 'flow.new.primerStartsLabel', bodyKey: 'flow.new.primerStartsBody' },
+	{ labelKey: 'flow.new.primerWorkLabel', bodyKey: 'flow.new.primerWorkBody' },
+	{ labelKey: 'flow.new.primerStopsLabel', bodyKey: 'flow.new.primerStopsBody' },
 ] as const
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/new')({
@@ -58,7 +63,8 @@ interface ThreadItem {
 }
 
 function LoopBuilderPage() {
-	useDocumentTitle('New flow')
+	const { t } = useTranslation('agents')
+	useDocumentTitle(t('flow.new.title'))
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const createObject = useCreateObject(workspaceId)
@@ -105,7 +111,7 @@ function LoopBuilderPage() {
 						setPlan(null)
 						setReading(false)
 						setReadFailed(true)
-						reject(new Error('We could not read that. Nothing was created.'))
+						reject(new Error(i18n.t('agents:flow.new.readError')))
 					}
 				}, 0)
 			}),
@@ -181,15 +187,15 @@ function LoopBuilderPage() {
 		} catch (err) {
 			toast.error(
 				err instanceof ApiError && err.code === 'FLOW_CAP_EXCEEDED'
-					? 'Your plan has no room for another flow. Upgrade to create more.'
+					? t('flow.new.capExceeded')
 					: err instanceof Error
 						? err.message
-						: 'Failed to create flow',
+						: t('flow.new.createFailed'),
 			)
 		} finally {
 			setCreating(false)
 		}
-	}, [plan, creating, canWrite, createObject, workspaceId, utterance])
+	}, [plan, creating, canWrite, createObject, workspaceId, utterance, t])
 
 	// A sentence Maskin can't draw: it named no source it listens to and no end
 	// it reports to, so there is nothing to wire between.
@@ -212,28 +218,28 @@ function LoopBuilderPage() {
 	// contain is a dash, not a tick.
 	const steps = useMemo(() => {
 		if (!plan || reading || needsClarifying) return []
-		const list: { text: string; done: boolean }[] = [{ text: 'Read your sentence', done: true }]
+		const list: { text: string; done: boolean }[] = [{ text: t('flow.new.stepRead'), done: true }]
 		list.push(
 			plan.triggers.length > 0
-				? { text: 'Found what starts it', done: true }
-				: { text: 'No start in this sentence', done: false },
+				? { text: t('flow.new.stepStartFound'), done: true }
+				: { text: t('flow.new.stepStartMissing'), done: false },
 		)
 		if (plan.agents.length > 0) {
 			list.push({
-				text: `Chose ${plan.agents.map((a) => a.name).join(' and ')} to do the work`,
+				text: t('flow.new.stepAgent', { names: joinWithAnd(plan.agents.map((a) => a.name)) }),
 				done: true,
 			})
 		}
 		list.push(
 			plan.stopForOperator
-				? { text: 'Found where it stops for you', done: true }
-				: { text: 'No stop for you in this sentence', done: false },
+				? { text: t('flow.new.stepStopFound'), done: true }
+				: { text: t('flow.new.stepStopMissing'), done: false },
 		)
 		return list
-	}, [plan, reading, needsClarifying])
+	}, [plan, reading, needsClarifying, t])
 
 	const examples = (
-		<div className="mt-2.5 flex flex-col gap-2" aria-label="Example prompts">
+		<div className="mt-2.5 flex flex-col gap-2" aria-label={t('flow.new.examplesAria')}>
 			{EXAMPLE_SENTENCES.map((sentence) => (
 				<button
 					key={sentence}
@@ -253,49 +259,47 @@ function LoopBuilderPage() {
 			    at 375 wide: the route-derived breadcrumb is hidden below md. The compact
 			    crumb bar has no room for a subtitle, so "Nothing created yet" is dropped. */}
 			<PageHeader
-				title="New flow"
+				title={t('flow.new.title')}
 				crumb={{
-					parentLabel: 'Flows',
+					parentLabel: t('flow.index.title'),
 					parentTo: '/$workspaceId/loops',
 					parentParams: { workspaceId },
-					label: 'New flow',
+					label: t('flow.new.title'),
 				}}
 			/>
 			<div className="mx-auto flex w-full max-w-[1300px] flex-col gap-6 md:flex-row md:items-start md:gap-8 xl:gap-11">
 				{/* Left — conversation */}
 				<section
-					aria-label="Describe your flow"
+					aria-label={t('flow.new.describeAria')}
 					className="flex min-w-0 flex-1 flex-col md:sticky md:top-0 md:basis-[340px] md:self-start"
 				>
 					{asking ? (
 						<>
 							<h1 className="text-2xl font-bold tracking-tight text-foreground md:text-[1.6875rem]">
-								What should the flow do?
+								{t('flow.new.heading')}
 							</h1>
 							<p className="mt-3 max-w-prose text-sm leading-relaxed text-muted-foreground">
-								Say it the way you would say it to a colleague. Maskin works out what starts the
-								flow, who does the work and when it stops for you. You read it back before anything
-								is created.
+								{t('flow.new.intro')}
 							</p>
 
 							<div className="mt-5 flex flex-col overflow-hidden rounded-xl border border-border">
 								{PRIMER.map((row) => (
 									<div
-										key={row.label}
+										key={row.labelKey}
 										className="flex flex-col gap-0.5 border-b border-border bg-muted px-3.5 py-3 last:border-b-0 sm:flex-row sm:items-baseline sm:gap-2.5"
 									>
 										<span className="w-[132px] shrink-0 text-xs font-semibold text-foreground">
-											{row.label}
+											{t(row.labelKey)}
 										</span>
 										<span className="text-xs leading-relaxed text-muted-foreground">
-											{row.body}
+											{t(row.bodyKey)}
 										</span>
 									</div>
 								))}
 							</div>
 
 							<div className="mt-6 text-xs font-semibold text-muted-foreground">
-								Or start from one of these
+								{t('flow.new.orStart')}
 							</div>
 							{examples}
 						</>
@@ -317,7 +321,7 @@ function LoopBuilderPage() {
 											<div className="max-w-[90%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
 												{item.content}
 											</div>
-											<span className="text-xs text-muted-foreground">you</span>
+											<span className="text-xs text-muted-foreground">{t('flow.new.you')}</span>
 										</>
 									) : (
 										<div className="flex gap-2.5">
@@ -328,7 +332,7 @@ function LoopBuilderPage() {
 												✦
 											</span>
 											<p className="min-w-0 flex-1 text-sm leading-relaxed text-foreground">
-												{item.content}
+												{t('flow.new.drafted')}
 											</p>
 										</div>
 									)}
@@ -339,7 +343,7 @@ function LoopBuilderPage() {
 
 					{reading && (
 						<ul
-							aria-label="What Maskin is doing with your sentence"
+							aria-label={t('flow.new.doingAria')}
 							className="mt-4 flex flex-col gap-2 border-l-2 border-border pl-3.5"
 						>
 							<li
@@ -350,14 +354,14 @@ function LoopBuilderPage() {
 									aria-hidden
 									className="size-[7px] shrink-0 animate-pulse rounded-full bg-muted-foreground motion-reduce:animate-none"
 								/>
-								Reading your sentence
+								{t('flow.new.reading')}
 							</li>
 						</ul>
 					)}
 
 					{needsClarifying && (
 						<>
-							<div className="mt-4 flex flex-wrap gap-2" aria-label="Fill in what is missing">
+							<div className="mt-4 flex flex-wrap gap-2" aria-label={t('flow.new.fillAria')}>
 								{FILL_IN_CHIPS.map((chip) => (
 									<Button
 										key={chip.clause}
@@ -366,12 +370,12 @@ function LoopBuilderPage() {
 										className="rounded-full border-foreground max-md:min-h-11"
 										onClick={() => extendUtterance(chip.clause)}
 									>
-										{chip.label}
+										{t(chip.labelKey)}
 									</Button>
 								))}
 							</div>
 							<div className="mt-5 text-xs font-semibold text-muted-foreground">
-								Or start from one of these
+								{t('flow.new.orStart')}
 							</div>
 							{examples}
 						</>
@@ -379,7 +383,7 @@ function LoopBuilderPage() {
 
 					{steps.length > 0 && (
 						<ul
-							aria-label="What Maskin did with your sentence"
+							aria-label={t('flow.new.didAria')}
 							className="mt-4 flex flex-col gap-2 border-l-2 border-border pl-3.5"
 						>
 							{steps.map((step) => (
@@ -400,7 +404,7 @@ function LoopBuilderPage() {
 					)}
 
 					{showBlueprint && !createdId && (
-						<div className="mt-4 flex flex-wrap gap-2" aria-label="Refine this flow">
+						<div className="mt-4 flex flex-wrap gap-2" aria-label={t('flow.new.refineAria')}>
 							{REFINE_CHIPS.map((chip) => (
 								<Button
 									key={chip.clause}
@@ -409,7 +413,7 @@ function LoopBuilderPage() {
 									className="rounded-full max-md:min-h-11"
 									onClick={() => extendUtterance(chip.clause)}
 								>
-									{chip.label}
+									{t(chip.labelKey)}
 								</Button>
 							))}
 						</div>
@@ -424,7 +428,7 @@ function LoopBuilderPage() {
 							onClick={() => setEditingSentence(true)}
 							disabled={!!createdId}
 						>
-							Change your sentence
+							{t('flow.new.changeSentence')}
 						</Button>
 					)}
 
@@ -435,29 +439,28 @@ function LoopBuilderPage() {
 							disabled={!!createdId}
 							pending={reading}
 							surface="pulse-bar"
+							// The example is read by the English flow parser, so it stays in English.
 							placeholder="e.g. Notify me weekly with a summary of customer feedback…"
 							selection={EMPTY_CHAT_SELECTION}
 							onRemoveAgent={() => {}}
 							onRemoveObject={() => {}}
 							onRemoveNotification={() => {}}
 							onRemoveFile={() => {}}
-							textareaLabel="Describe your flow"
+							textareaLabel={t('flow.new.describeAria')}
 						/>
-						<p className="mt-2 text-[11px] text-muted-foreground">
-							You describe it in words. Nothing is created until you press Create flow.
-						</p>
+						<p className="mt-2 text-[11px] text-muted-foreground">{t('flow.new.hint')}</p>
 					</div>
 				</section>
 
 				{/* Right — proposed flow / empty state */}
 				<section
-					aria-label="Proposed flow"
+					aria-label={t('flow.new.proposedAria')}
 					className="flex min-w-0 flex-1 flex-col md:basis-[430px] md:grow-[1.1]"
 				>
 					{reading ? (
 						<div
 							aria-busy="true"
-							aria-label="Reading your sentence"
+							aria-label={t('flow.new.reading')}
 							className="flex flex-col gap-2 rounded-2xl border border-dashed border-border bg-muted p-6"
 						>
 							<div className="h-12 animate-pulse rounded-lg bg-background motion-reduce:animate-none" />
@@ -472,15 +475,15 @@ function LoopBuilderPage() {
 							<div className="flex items-center gap-2">
 								<AlertCircle size={16} className="shrink-0 text-destructive" aria-hidden />
 								<h3 className="text-base font-semibold tracking-tight text-foreground">
-									We could not read that
+									{t('flow.new.cannotRead')}
 								</h3>
 							</div>
 							<p className="text-sm leading-relaxed text-muted-foreground">
-								Nothing was created. Try again.
+								{t('flow.new.cannotReadHint')}
 							</p>
 							<div>
 								<Button size="sm" className="max-md:min-h-11" onClick={retryRead}>
-									Try again
+									{t('shared:action.retry')}
 								</Button>
 							</div>
 						</div>
@@ -499,25 +502,21 @@ function LoopBuilderPage() {
 						</>
 					) : needsClarifying ? (
 						<div
-							aria-label="Not enough to draw a flow yet"
+							aria-label={t('flow.new.notEnough')}
 							className="max-w-[46ch] rounded-2xl border border-dashed border-border bg-muted px-5 py-6"
 						>
-							<h3 className="text-sm font-semibold text-foreground">
-								Not enough to draw a flow yet
-							</h3>
+							<h3 className="text-sm font-semibold text-foreground">{t('flow.new.notEnough')}</h3>
 							<p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-								A flow needs something that starts it and a place where it reports back to you. Name
-								both, or pick one of the suggestions.
+								{t('flow.new.notEnoughHint')}
 							</p>
 						</div>
 					) : (
 						<div
-							aria-label="No flow drafted yet"
+							aria-label={t('flow.new.emptyAria')}
 							className="flex flex-col gap-3.5 rounded-2xl border border-dashed border-border bg-muted p-6"
 						>
 							<p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-								Your flow appears here as Maskin reads your sentence: what starts it, who does the
-								work, and when it stops for you. Nothing is created until you say so.
+								{t('flow.new.emptyHint')}
 							</p>
 							<div className="flex flex-col gap-2" aria-hidden>
 								<div className="h-12 rounded-lg bg-background" />

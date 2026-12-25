@@ -8,6 +8,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { useQueryClient } from '@tanstack/react-query'
 import { Monitor } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The agent's own computer, on its page. Every agent has one, created the first
@@ -20,6 +21,7 @@ import { useState } from 'react'
  * is the shared ExpandableDesktop.
  */
 export function AgentComputerSection({ agent }: { agent: ActorResponse }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const queryClient = useQueryClient()
 	const { data } = useDesktops(workspaceId)
@@ -27,7 +29,11 @@ export function AgentComputerSection({ agent }: { agent: ActorResponse }) {
 
 	const status = data?.desktops.find((d) => d.agent_id === agent.id)?.status
 	const live = started || status === 'running'
-	const note = live ? 'Running' : status === 'suspended' ? 'Asleep' : 'Not started yet'
+	const note = live
+		? t('agentComputer.running')
+		: status === 'suspended'
+			? t('agentComputer.asleep')
+			: t('agentComputer.notStarted')
 
 	const start = () => {
 		setStarted(true)
@@ -35,8 +41,8 @@ export function AgentComputerSection({ agent }: { agent: ActorResponse }) {
 	}
 
 	return (
-		<section aria-label="Computer" className="flex flex-col gap-3">
-			<AgentSectionHeading title="Computer" note={note} />
+		<section aria-label={t('agentComputer.title')} className="flex flex-col gap-3">
+			<AgentSectionHeading title={t('agentComputer.title')} note={note} />
 
 			{live ? (
 				<ExpandableDesktop
@@ -50,11 +56,11 @@ export function AgentComputerSection({ agent }: { agent: ActorResponse }) {
 					<Monitor size={20} className="text-muted-foreground" aria-hidden />
 					<p className="max-w-sm text-sm text-muted-foreground">
 						{status === 'suspended'
-							? `${agent.name}'s computer is asleep. It wakes in a few seconds, exactly as it was left.`
-							: `${agent.name} has its own computer. It is created the first time it is opened.`}
+							? t('agentComputer.asleepBody', { name: agent.name })
+							: t('agentComputer.notStartedBody', { name: agent.name })}
 					</p>
 					<Button variant="outline" size="sm" onClick={start}>
-						{status === 'suspended' ? 'Wake up' : 'Start computer'}
+						{status === 'suspended' ? t('agentComputer.wake') : t('agentComputer.start')}
 					</Button>
 				</div>
 			)}

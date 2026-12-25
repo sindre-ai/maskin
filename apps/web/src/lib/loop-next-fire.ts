@@ -1,5 +1,6 @@
 import type { TriggerResponse } from '@/lib/api'
 import { nextCronFire } from '@/lib/cron'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 
 /** The earliest instant strictly after `now` any of `triggers` will fire, or
@@ -32,10 +33,10 @@ export function nextFireLabel(at: Date | null, now: Date = new Date()): string |
 	const ms = at.getTime() - now.getTime()
 	if (ms <= 0) return null
 	const minutes = Math.round(ms / 60_000)
-	if (minutes < 60) return `in ${minutes}m`
+	if (minutes < 60) return i18n.t('agents:flow.nextFire.minutes', { n: minutes })
 	const hours = Math.round(ms / 3_600_000)
-	if (hours < 24) return `in ${hours}h`
+	if (hours < 24) return i18n.t('agents:flow.nextFire.hours', { n: hours })
 	const days = Math.round(ms / 86_400_000)
-	if (days < 7) return `in ${days}d`
+	if (days < 7) return i18n.t('agents:flow.nextFire.days', { n: days })
 	return at.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 }

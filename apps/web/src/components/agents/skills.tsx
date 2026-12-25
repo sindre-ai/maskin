@@ -50,6 +50,7 @@ import {
 	User,
 } from 'lucide-react'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 interface SkillsProps {
@@ -61,6 +62,7 @@ interface SkillsProps {
 }
 
 export function Skills({ actorId, readOnly = false, attachedFirst = false }: SkillsProps) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const { data: skills, isLoading } = useSkills(actorId, workspaceId)
 	const deleteSkill = useDeleteSkill(actorId, workspaceId)
@@ -91,14 +93,14 @@ export function Skills({ actorId, readOnly = false, attachedFirst = false }: Ski
 	const handleDelete = useCallback(
 		(name: string) => {
 			deleteSkill.mutate(name, {
-				onError: () => toast.error(`Couldn't delete ${name}`),
+				onError: () => toast.error(t('skills.deleteFailed', { name })),
 			})
 		},
-		[deleteSkill],
+		[deleteSkill, t],
 	)
 
 	if (isLoading) {
-		return <p className="text-xs text-muted-foreground">Loading skills...</p>
+		return <p className="text-xs text-muted-foreground">{t('skills.loading')}</p>
 	}
 
 	const skillList = skills ?? []
@@ -112,7 +114,13 @@ export function Skills({ actorId, readOnly = false, attachedFirst = false }: Ski
 				attachedFirst={attachedFirst}
 			/>
 
-			<SkillsSectionHeader icon={User} label="Personal" count={skillList.length} className="mt-4" />
+			<SkillsSectionHeader
+				icon={User}
+				label={t('skills.section.personal')}
+				countLabel={t('skills.section.personalCount', { count: skillList.length })}
+				count={skillList.length}
+				className="mt-4"
+			/>
 
 			{skillList.length > 0 ? (
 				<div className="space-y-2 mb-3">
@@ -137,9 +145,7 @@ export function Skills({ actorId, readOnly = false, attachedFirst = false }: Ski
 				</div>
 			) : (
 				<p className="text-xs text-muted-foreground mb-3">
-					{readOnly
-						? 'No personal skills yet.'
-						: 'No personal skills configured. Add skills to extend what this agent can do.'}
+					{readOnly ? t('skills.empty.personalReadOnly') : t('skills.empty.personal')}
 				</p>
 			)}
 
@@ -158,7 +164,7 @@ export function Skills({ actorId, readOnly = false, attachedFirst = false }: Ski
 									onClick={() => setAddingSkill(true)}
 								>
 									<Plus className="h-3.5 w-3.5 mr-1" />
-									Add Skill
+									{t('skills.add')}
 								</Button>
 							</ViewerTooltip>
 							<ViewerTooltip>
@@ -169,7 +175,7 @@ export function Skills({ actorId, readOnly = false, attachedFirst = false }: Ski
 									onClick={() => setImportOpen(true)}
 								>
 									<FileText className="h-3.5 w-3.5 mr-1" />
-									Import SKILL.md
+									{t('skills.importButton')}
 								</Button>
 							</ViewerTooltip>
 						</div>
@@ -202,6 +208,7 @@ function WorkspaceSkillsSection({
 	const attachSkill = useAttachSkill(actorId)
 	const detachSkill = useDetachSkill(actorId)
 	const canWrite = useCanWrite()
+	const { t } = useTranslation('agents')
 
 	const [open, setOpen] = useState(false)
 	const [query, setQuery] = useState('')
@@ -225,7 +232,7 @@ function WorkspaceSkillsSection({
 						skill={skill}
 						onRemove={() =>
 							detachSkill.mutate(skill.id, {
-								onError: () => toast.error(`Couldn't detach ${skill.name}`),
+								onError: () => toast.error(t('skills.detachFailed', { name: skill.name })),
 							})
 						}
 						readOnly={readOnly}
@@ -254,30 +261,36 @@ function WorkspaceSkillsSection({
 		<div>
 			<SkillsSectionHeader
 				icon={Building2}
-				label="Workspace"
+				label={t('skills.section.workspace')}
+				countLabel={t('skills.section.workspaceCount', { count: attached.length })}
 				count={isLoading ? undefined : attached.length}
 			/>
 
-			{isLoading && <p className="text-xs text-muted-foreground">Loading workspace skills...</p>}
+			{isLoading && (
+				<p className="text-xs text-muted-foreground">{t('skills.workspace.loading')}</p>
+			)}
 
 			{/* Read-only is how agent detail renders this block, so the section
 			    cannot just fall silent when there is nothing attached (mockup 2482). */}
 			{readOnly && !isLoading && attached.length === 0 && (
-				<p className="text-xs text-muted-foreground">No workspace skills attached.</p>
+				<p className="text-xs text-muted-foreground">{t('skills.workspace.noneAttached')}</p>
 			)}
 
 			{showEmptyState && !readOnly && (
 				<p className="text-xs text-muted-foreground">
-					No workspace skills in this workspace yet. Create one in{' '}
-					<Link
-						to="/$workspaceId/settings/skills"
-						params={{ workspaceId }}
-						search={{ sort: 'name', order: 'asc', skill: undefined }}
-						className="text-primary underline underline-offset-2 hover:opacity-80"
-					>
-						Settings → Skills
-					</Link>
-					.
+					<Trans
+						i18nKey="agents:skills.workspace.empty"
+						components={{
+							settingsLink: (
+								<Link
+									to="/$workspaceId/settings/skills"
+									params={{ workspaceId }}
+									search={{ sort: 'name', order: 'asc', skill: undefined }}
+									className="text-primary underline underline-offset-2 hover:opacity-80"
+								/>
+							),
+						}}
+					/>
 				</p>
 			)}
 
@@ -290,30 +303,30 @@ function WorkspaceSkillsSection({
 							<Button
 								size="sm"
 								variant="outline"
-								aria-label="Attach workspace skill"
+								aria-label={t('skills.workspace.attach')}
 								aria-expanded={open}
 								disabled={!canWrite}
 							>
 								<Plus className="h-3.5 w-3.5 mr-1" />
-								Attach workspace skill
+								{t('skills.workspace.attach')}
 							</Button>
 						</ResponsivePopoverTrigger>
 					</ViewerTooltip>
 					<ResponsivePopoverContent
 						className="md:w-72 md:p-0"
 						align="start"
-						accessibleTitle="Attach workspace skill"
+						accessibleTitle={t('skills.workspace.attach')}
 					>
 						<Command shouldFilter={false}>
 							<Command.Input
 								value={query}
 								onValueChange={setQuery}
-								placeholder="Search workspace skills..."
+								placeholder={t('skills.workspace.searchPlaceholder')}
 								className="w-full border-b border-border bg-transparent px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none"
 							/>
 							<Command.List className="max-h-60 overflow-auto p-1">
 								<Command.Empty className="py-4 text-center text-xs text-muted-foreground">
-									No workspace skills match.
+									{t('skills.workspace.noMatch')}
 								</Command.Empty>
 								{filtered.map((skill) => {
 									const isAttached = attachedIds.has(skill.id)
@@ -324,11 +337,13 @@ function WorkspaceSkillsSection({
 											onSelect={() => {
 												if (isAttached) {
 													detachSkill.mutate(skill.id, {
-														onError: () => toast.error(`Couldn't detach ${skill.name}`),
+														onError: () =>
+															toast.error(t('skills.detachFailed', { name: skill.name })),
 													})
 												} else {
 													attachSkill.mutate(skill.id, {
-														onError: () => toast.error(`Couldn't attach ${skill.name}`),
+														onError: () =>
+															toast.error(t('skills.attachFailed', { name: skill.name })),
 													})
 												}
 												setOpen(false)
@@ -370,11 +385,13 @@ function WorkspaceSkillsSection({
 function SkillsSectionHeader({
 	icon: Icon,
 	label,
+	countLabel,
 	count,
 	className,
 }: {
 	icon: LucideIcon
 	label: string
+	countLabel: string
 	count?: number
 	className?: string
 }) {
@@ -387,9 +404,7 @@ function SkillsSectionHeader({
 		>
 			<Icon className="h-3.5 w-3.5" aria-hidden="true" />
 			<span>{label}</span>
-			{count !== undefined && (
-				<span aria-label={`${count} ${label.toLowerCase()} skills`}>· {count}</span>
-			)}
+			{count !== undefined && <span aria-label={countLabel}>· {count}</span>}
 		</h3>
 	)
 }
@@ -404,6 +419,7 @@ function AttachedSkillRow({
 	readOnly?: boolean
 }) {
 	const canWrite = useCanWrite()
+	const { t } = useTranslation('agents')
 	const isFolder = skill.isFolder === true
 	const fileCount = skill.fileCount ?? 0
 	return (
@@ -426,9 +442,9 @@ function AttachedSkillRow({
 						className="text-muted-foreground shrink-0"
 						disabled={!canWrite}
 						onClick={onRemove}
-						aria-label={`Remove ${skill.name}`}
+						aria-label={t('skills.row.removeLabel', { name: skill.name })}
 					>
-						Remove
+						{t('skills.row.remove')}
 					</Button>
 				</ViewerTooltip>
 			)}
@@ -437,15 +453,14 @@ function AttachedSkillRow({
 }
 
 function FolderBadge({ fileCount }: { fileCount: number }) {
+	const { t } = useTranslation('agents')
 	return (
 		<span
 			className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0"
-			aria-label={`Folder skill with ${fileCount} file${fileCount === 1 ? '' : 's'}`}
+			aria-label={t('skills.folder.label', { count: fileCount })}
 		>
 			<span aria-hidden="true">📁</span>
-			<span>
-				{fileCount} {fileCount === 1 ? 'file' : 'files'}
-			</span>
+			<span>{t('skills.folder.files', { count: fileCount })}</span>
 		</span>
 	)
 }
@@ -461,6 +476,7 @@ function SkillCard({
 	onDelete: () => void
 	readOnly?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const [confirmDelete, setConfirmDelete] = useState(false)
 	const canWrite = useCanWrite()
 	const deleteTriggerRef = useRef<HTMLButtonElement>(null)
@@ -491,11 +507,11 @@ function SkillCard({
 						}}
 					>
 						<Button size="sm" variant="destructive" onClick={onDelete}>
-							Delete
+							{t('shared:action.delete')}
 						</Button>
 						{/* Focus lands on the safe choice so Esc works at once and Enter cannot delete. */}
 						<Button size="sm" variant="ghost" onClick={cancelDelete} autoFocus>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 					</div>
 				) : (
@@ -508,7 +524,7 @@ function SkillCard({
 								disabled={!canWrite}
 								data-skill-trigger={`edit:${skill.name}`}
 								onClick={onEdit}
-								aria-label="Edit skill"
+								aria-label={t('skills.card.editLabel')}
 							>
 								<Pencil className="h-3.5 w-3.5" />
 							</Button>
@@ -521,7 +537,7 @@ function SkillCard({
 								className="text-muted-foreground hover:text-error"
 								disabled={!canWrite}
 								onClick={() => setConfirmDelete(true)}
-								aria-label="Delete skill"
+								aria-label={t('skills.card.deleteLabel')}
 							>
 								<Trash2 className="h-3.5 w-3.5" />
 							</Button>
@@ -541,6 +557,7 @@ function SkillForm({
 	editingName?: string
 	onDone: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const saveSkill = useSaveSkill(actorId, workspaceId)
 	const { data: existing } = useSkill(actorId, editingName ?? null, workspaceId)
@@ -598,7 +615,9 @@ function SkillForm({
 			{
 				onSuccess: onDone,
 				onError: (err) =>
-					toast.error(err instanceof Error ? err.message : `Couldn't save ${name.trim()}`),
+					toast.error(
+						err instanceof Error ? err.message : t('skills.saveFailed', { name: name.trim() }),
+					),
 			},
 		)
 	}
@@ -627,11 +646,11 @@ function SkillForm({
 		>
 			<div className="flex gap-2">
 				<div className="flex-1">
-					<Label>Name</Label>
+					<Label>{t('skills.form.name')}</Label>
 					<Input
 						value={name}
 						onChange={(e) => setName(e.target.value)}
-						placeholder="e.g. deploy, review-pr"
+						placeholder={t('skills.form.namePlaceholder')}
 						className="h-8 text-sm"
 						disabled={!!editingName}
 					/>
@@ -639,67 +658,67 @@ function SkillForm({
 			</div>
 
 			<div>
-				<Label>Description</Label>
+				<Label>{t('skills.form.description')}</Label>
 				<Input
 					value={description}
 					onChange={(e) => setDescription(e.target.value)}
-					placeholder="What this skill does and when to use it"
+					placeholder={t('skills.form.descriptionPlaceholder')}
 					className="h-8 text-sm"
 				/>
 			</div>
 
 			<div>
-				<Label>Instructions</Label>
+				<Label>{t('skills.form.instructions')}</Label>
 				<Textarea
 					value={content}
 					onChange={(e) => setContent(e.target.value)}
-					placeholder="Markdown instructions for the agent..."
+					placeholder={t('skills.form.instructionsPlaceholder')}
 					className="min-h-[120px] font-mono text-sm"
 				/>
 			</div>
 
 			{/* Advanced settings toggle */}
 			<Button variant="ghost" size="sm" onClick={() => setShowAdvanced(!showAdvanced)}>
-				{showAdvanced ? 'Hide' : 'Show'} advanced options
+				{showAdvanced ? t('skills.form.hideAdvanced') : t('skills.form.showAdvanced')}
 			</Button>
 
 			{showAdvanced && (
 				<div className="space-y-2 border-t border-border pt-2">
 					<div className="flex items-center justify-between">
-						<Label>Manual invocation only</Label>
+						<Label>{t('skills.form.manualOnly')}</Label>
 						<Switch checked={disableModelInvocation} onCheckedChange={setDisableModelInvocation} />
 					</div>
 
 					<div>
-						<Label>Allowed Tools</Label>
+						<Label>{t('skills.form.allowedTools')}</Label>
 						<Input
 							value={allowedTools}
 							onChange={(e) => setAllowedTools(e.target.value)}
-							placeholder="e.g. Read, Grep, Glob"
+							placeholder={t('skills.form.allowedToolsPlaceholder')}
 							className="h-8 text-sm"
 						/>
 					</div>
 
 					<div className="flex gap-2">
 						<div className="flex-1">
-							<Label>Context</Label>
+							<Label>{t('skills.form.context')}</Label>
 							<Select value={context} onValueChange={(v) => setContext(v as 'none' | 'fork')}>
 								<SelectTrigger>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="none">Inline</SelectItem>
-									<SelectItem value="fork">Fork (subagent)</SelectItem>
+									<SelectItem value="none">{t('skills.form.contextInline')}</SelectItem>
+									<SelectItem value="fork">{t('skills.form.contextFork')}</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
 						{context === 'fork' && (
 							<div className="flex-1">
-								<Label>Agent Type</Label>
+								<Label>{t('skills.form.agentType')}</Label>
 								<Input
 									value={agent}
 									onChange={(e) => setAgent(e.target.value)}
-									placeholder="e.g. Explore, Plan"
+									placeholder={t('skills.form.agentTypePlaceholder')}
 									className="h-8 text-sm"
 								/>
 							</div>
@@ -707,11 +726,11 @@ function SkillForm({
 					</div>
 
 					<div>
-						<Label>Model Override</Label>
+						<Label>{t('skills.form.modelOverride')}</Label>
 						<Input
 							value={model}
 							onChange={(e) => setModel(e.target.value)}
-							placeholder="e.g. sonnet, opus"
+							placeholder={t('skills.form.modelOverridePlaceholder')}
 							className="h-8 text-sm"
 						/>
 					</div>
@@ -720,10 +739,10 @@ function SkillForm({
 
 			<div className="flex justify-end gap-2 pt-1">
 				<Button size="sm" variant="ghost" onClick={onDone}>
-					Cancel
+					{t('shared:action.cancel')}
 				</Button>
 				<Button size="sm" onClick={handleSave} disabled={!canSave || saveSkill.isPending}>
-					{saveSkill.isPending ? 'Saving...' : 'Save'}
+					{saveSkill.isPending ? t('skills.form.saving') : t('shared:action.save')}
 				</Button>
 			</div>
 		</div>
@@ -739,6 +758,7 @@ function ImportSkillDialog({
 	open: boolean
 	onClose: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const saveSkill = useSaveSkill(actorId, workspaceId)
 	const [raw, setRaw] = useState('')
@@ -748,7 +768,7 @@ function ImportSkillDialog({
 		try {
 			const parsed = parseSkillMd(raw)
 			if (!parsed.name) {
-				setError('SKILL.md must have a "name" field in frontmatter.')
+				setError(t('skills.import.missingName'))
 				return
 			}
 
@@ -772,11 +792,11 @@ function ImportSkillDialog({
 						onClose()
 					},
 					onError: (err) =>
-						setError(err instanceof Error ? err.message : 'Could not save the imported skill.'),
+						setError(err instanceof Error ? err.message : t('skills.import.saveFailed')),
 				},
 			)
 		} catch {
-			setError('Invalid SKILL.md format. Expected YAML frontmatter between --- delimiters.')
+			setError(t('skills.import.invalid'))
 		}
 	}
 
@@ -793,18 +813,13 @@ function ImportSkillDialog({
 		>
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
-					<DialogTitle>Import SKILL.md</DialogTitle>
-					<DialogDescription>
-						Paste the contents of a SKILL.md file. It must contain YAML frontmatter with at least a
-						"name" field.
-					</DialogDescription>
+					<DialogTitle>{t('skills.importButton')}</DialogTitle>
+					<DialogDescription>{t('skills.import.description')}</DialogDescription>
 				</DialogHeader>
 				<Textarea
 					value={raw}
 					onChange={(e) => setRaw(e.target.value)}
-					placeholder={
-						'---\nname: my-skill\ndescription: What this skill does\n---\n\nInstructions for the agent...'
-					}
+					placeholder={t('skills.import.placeholder')}
 					className="min-h-[200px] font-mono text-sm"
 				/>
 				{error && <p className="text-xs text-error">{error}</p>}
@@ -817,10 +832,10 @@ function ImportSkillDialog({
 							onClose()
 						}}
 					>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button onClick={handleImport} disabled={!raw.trim() || saveSkill.isPending}>
-						{saveSkill.isPending ? 'Importing...' : 'Import'}
+						{saveSkill.isPending ? t('skills.import.pending') : t('skills.import.action')}
 					</Button>
 				</div>
 			</DialogContent>
