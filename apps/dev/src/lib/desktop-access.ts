@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { actors, workspaceMembers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
+import { builtinOffFromMetadata } from './agent-builtin-tools'
 
 // Who may reach WHICH agent's desktop. Every agent has its own computer, and
 // what is logged in on it (a bookkeeping account, say) belongs to that agent
@@ -63,6 +64,21 @@ export async function resolveDesktopAgent(
 	if (caller.actorType === 'agent') {
 		if (requested !== undefined && requested !== caller.actorId.toLowerCase()) {
 			return { ok: false, status: 403, message: 'An agent can only use its own computer' }
+		}
+		// The agent's own switch for its computer. Only the agent is turned away: a person can still
+		// watch or recreate the computer from the app.
+		const [self] = await db
+			.select({ metadata: actors.metadata })
+			.from(actors)
+			.where(eq(actors.id, caller.actorId))
+			.limit(1)
+		if (builtinOffFromMetadata(self?.metadata).includes('computer')) {
+			return {
+				ok: false,
+				status: 403,
+				message:
+					'This agent has its computer switched off. A person can switch it on from the agent page.',
+			}
 		}
 		return { ok: true, agentId: caller.actorId.toLowerCase() }
 	}

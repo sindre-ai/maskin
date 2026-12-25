@@ -25,17 +25,35 @@ describe('resolveDesktopAgent', () => {
 	describe('an agent caller', () => {
 		const agent = { actorId: AGENT, actorType: 'agent', workspaceId: WS }
 
-		it('gets its own desktop without naming it, and no lookup is needed', async () => {
-			const { db, selects } = fakeDb()
+		it('gets its own desktop without naming it, after one look at its own switch', async () => {
+			const { db, selects } = fakeDb([{ metadata: null }])
 			expect(await resolveDesktopAgent(db, { ...agent, requestedAgentId: undefined })).toEqual({
 				ok: true,
 				agentId: AGENT,
 			})
-			expect(selects()).toBe(0)
+			expect(selects()).toBe(1)
+		})
+
+		it('is refused with 403 when its computer is switched off', async () => {
+			const { db } = fakeDb([{ metadata: { builtin_tools_off: ['computer'] } }])
+			expect(await resolveDesktopAgent(db, { ...agent, requestedAgentId: undefined })).toEqual({
+				ok: false,
+				status: 403,
+				message:
+					'This agent has its computer switched off. A person can switch it on from the agent page.',
+			})
+		})
+
+		it('keeps its computer when only the web switches are off', async () => {
+			const { db } = fakeDb([{ metadata: { builtin_tools_off: ['web_fetch', 'web_search'] } }])
+			expect(await resolveDesktopAgent(db, { ...agent, requestedAgentId: undefined })).toEqual({
+				ok: true,
+				agentId: AGENT,
+			})
 		})
 
 		it('may name itself, in any letter case', async () => {
-			const { db } = fakeDb()
+			const { db } = fakeDb([{ metadata: null }])
 			expect(
 				await resolveDesktopAgent(db, { ...agent, requestedAgentId: AGENT.toUpperCase() }),
 			).toEqual({ ok: true, agentId: AGENT })
@@ -54,6 +72,20 @@ describe('resolveDesktopAgent', () => {
 	})
 
 	describe('a human caller', () => {
+		it('still reaches the computer of an agent whose computer is switched off', async () => {
+			// Only one lookup (is the agent in the workspace): the switch is not read for a person.
+			const { db, selects } = fakeDb([{ id: OTHER }])
+			expect(
+				await resolveDesktopAgent(db, {
+					actorId: HUMAN,
+					actorType: 'human',
+					workspaceId: WS,
+					requestedAgentId: OTHER,
+				}),
+			).toEqual({ ok: true, agentId: OTHER })
+			expect(selects()).toBe(1)
+		})
+
 		const human = { actorId: HUMAN, actorType: 'human', workspaceId: WS }
 
 		it('must say whose computer it is', async () => {

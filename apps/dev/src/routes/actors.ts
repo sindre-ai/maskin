@@ -51,6 +51,7 @@ import { and, asc, count, countDistinct, desc, eq, inArray, or, sql } from 'driz
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from '../lib/actor-llm-config-redaction'
 import { toActorWithKeyResponse } from '../lib/actor-response'
 import { redactActorToolsForCaller, restoreMaskedToolValues } from '../lib/actor-tools-redaction'
+import { BUILTIN_OFF_KEY, type BuiltinTool, normalizeBuiltinOff } from '../lib/agent-builtin-tools'
 import {
 	DELETION_APPROVAL_TTL_MS,
 	hasAgentDeletionApproval,
@@ -72,6 +73,7 @@ import { recordEvent } from '../lib/events/record-event'
 import { describeAgentAccess } from '../lib/integrations/agent-access-view'
 import {
 	assertIcloudSendRule,
+	assertIcloudSendRuleForBuiltins,
 	assertIcloudSendRuleForTools,
 } from '../lib/integrations/providers/icloud/send-rule'
 import { mailboxTakenBy, normalizeMailbox } from '../lib/integrations/providers/resend/mailbox'
@@ -174,6 +176,13 @@ const actorStarterPromptsSql = sql<
 /** The letters the agent chose for its avatar, or null. Cleaned on the way out like the starter prompts. */
 const actorInitialsSql = sql<string | null>`${actors.metadata}->>'initials'`.mapWith(
 	(value: unknown) => normalizeActorInitials(value),
+)
+
+/** The built-in tools switched off for the agent, cleaned on the way out like the starter prompts. */
+const actorBuiltinOffSql = sql<
+	string[]
+>`CASE WHEN jsonb_typeof(${actors.metadata}->'builtin_tools_off') = 'array' THEN ${actors.metadata}->'builtin_tools_off' ELSE '[]'::jsonb END`.mapWith(
+	(value: unknown) => normalizeBuiltinOff(typeof value === 'string' ? parseJson(value) : value),
 )
 
 function parseJson(text: string): unknown {
@@ -869,6 +878,7 @@ app.openapi(listActorsRoute, (async (c) => {
 					tags: actorTagsSql,
 					starter_prompts: actorStarterPromptsSql,
 					initials: actorInitialsSql,
+					builtin_tools_off: actorBuiltinOffSql,
 				})
 				.from(workspaceMembers)
 				.innerJoin(actors, eq(workspaceMembers.actorId, actors.id))
@@ -927,6 +937,7 @@ app.openapi(listActorsRoute, (async (c) => {
 					tags: actorTagsSql,
 					starter_prompts: actorStarterPromptsSql,
 					initials: actorInitialsSql,
+					builtin_tools_off: actorBuiltinOffSql,
 				})
 				.from(workspaceMembers)
 				.innerJoin(actors, eq(workspaceMembers.actorId, actors.id))
@@ -1161,6 +1172,7 @@ app.openapi(getActorRoute, (async (c) => {
 				tags: actorTagsSql,
 				starter_prompts: actorStarterPromptsSql,
 				initials: actorInitialsSql,
+				builtin_tools_off: actorBuiltinOffSql,
 			})
 			.from(actors)
 			.where(eq(actors.id, id))
@@ -1643,6 +1655,18 @@ app.openapi(updateActorRoute, (async (c) => {
 		}
 	}
 
+	// The built-in tools switched off for this agent (web fetch, web search, its computer). Only agents
+	// carry them. They live on the actor's metadata and the whole list is replaced; they apply from the
+	// agent's next session start. An agent that holds iCloud Read cannot have one switched on.
+	let builtinOff: BuiltinTool[] | undefined
+	if (body.builtin_tools_off !== undefined) {
+		if (existing.type !== 'agent') {
+			return c.json(createApiError('BAD_REQUEST', 'Only an agent carries tool switches'), 400)
+		}
+		builtinOff = normalizeBuiltinOff(body.builtin_tools_off)
+		await assertIcloudSendRuleForBuiltins(db, id, builtinOff)
+	}
+
 	// A config read back masked must not overwrite the stored secrets with the mask.
 	let tools = body.tools
 	if (tools !== undefined) {
@@ -1730,6 +1754,7 @@ app.openapi(updateActorRoute, (async (c) => {
 			...((mailbox !== undefined ||
 				tags !== undefined ||
 				starterPrompts !== undefined ||
+				builtinOff !== undefined ||
 				initials !== undefined) && {
 				// One metadata write for every key, so sending a mailbox, tags, starters and initials together keeps all.
 				// Clearing a key removes it: the merge below can not remove one, so it is taken out first.
@@ -1738,6 +1763,7 @@ app.openapi(updateActorRoute, (async (c) => {
 						...(mailbox ? { mailbox } : {}),
 						...(tags !== undefined ? { tags } : {}),
 						...(starterPrompts !== undefined ? { starter_prompts: starterPrompts } : {}),
+						...(builtinOff !== undefined ? { [BUILTIN_OFF_KEY]: builtinOff } : {}),
 						...(initials ? { initials } : {}),
 					},
 				)}::jsonb`,
@@ -1766,6 +1792,7 @@ app.openapi(updateActorRoute, (async (c) => {
 			tags: actorTagsSql,
 			starter_prompts: actorStarterPromptsSql,
 			initials: actorInitialsSql,
+			builtin_tools_off: actorBuiltinOffSql,
 			default_workspace_id: actors.defaultWorkspaceId,
 		})
 
@@ -1792,6 +1819,17 @@ app.openapi(updateActorRoute, (async (c) => {
 			entityType: 'actor',
 			entityId: id,
 			data: { ...actorEventData(updated), starter_prompts: starterPrompts },
+		})
+	}
+
+	if (builtinOff !== undefined && workspaceId) {
+		await recordEvent(db, {
+			workspaceId,
+			actorId,
+			action: 'actor_builtin_tools_updated',
+			entityType: 'actor',
+			entityId: id,
+			data: { ...actorEventData(updated), builtin_tools_off: builtinOff },
 		})
 	}
 
@@ -1961,6 +1999,7 @@ app.openapi(resetActorRoute, (async (c) => {
 			tags: actorTagsSql,
 			starter_prompts: actorStarterPromptsSql,
 			initials: actorInitialsSql,
+			builtin_tools_off: actorBuiltinOffSql,
 		})
 
 	if (!updated) {

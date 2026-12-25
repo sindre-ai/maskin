@@ -727,6 +727,10 @@ run_agent() {
       if [ "${MASKIN_DISABLE_WEB_SEARCH:-}" = "1" ]; then
         disallowed="WebSearch"
       fi
+      # The agent's own switch for web fetch (apps/dev sets it from the agent's tool switches).
+      if [ "${MASKIN_DISABLE_WEB_FETCH:-}" = "1" ]; then
+        disallowed="${disallowed:+$disallowed,}WebFetch"
+      fi
       # Lean context: Claude Code has a switch for its bundled skills
       # (CLAUDE_CODE_DISABLE_BUNDLED_SKILLS) that leaves workspace skills alone. Two
       # bundled skills survive it (design, doctor), so they are switched off by name

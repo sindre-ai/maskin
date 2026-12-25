@@ -110,6 +110,12 @@ export const updateActorSchema = z.object({
 	// Agents only. The 1 to 3 letters on the agent's avatar, saved upper case. An empty string or null
 	// clears it and the letters go back to being worked out from the name.
 	initials: actorInitialsSchema.nullable().optional(),
+	// Agents only. The built-in tools switched OFF for this agent: web_fetch, web_search, computer.
+	// Replaces the whole list; [] puts all three back on. Applies from the next session start.
+	builtin_tools_off: z
+		.array(z.enum(['web_fetch', 'web_search', 'computer']))
+		.max(3)
+		.optional(),
 })
 
 export const actorParamsSchema = z.object({
@@ -160,6 +166,8 @@ export const actorResponseSchema = z.object({
 	starter_prompts: z.array(z.string()).optional(),
 	// Projected from actors.metadata->>'initials'; null when the agent has not chosen any.
 	initials: z.string().nullable().optional(),
+	// Projected from actors.metadata->'builtin_tools_off'; agents only, empty when all are on.
+	builtin_tools_off: z.array(z.string()).optional(),
 })
 
 export type ActorResponse = z.infer<typeof actorResponseSchema>
@@ -195,6 +203,8 @@ export const actorListItemSchema = z.object({
 	starter_prompts: z.array(z.string()).optional(),
 	// Projected from actors.metadata->>'initials'; null when the actor has not chosen any.
 	initials: z.string().nullable().optional(),
+	// Projected from actors.metadata->'builtin_tools_off'; agents only, empty when all are on.
+	builtin_tools_off: z.array(z.string()).optional(),
 	workspaces: z
 		.array(z.object({ id: z.string().uuid(), name: z.string(), role: z.string() }))
 		.optional(),

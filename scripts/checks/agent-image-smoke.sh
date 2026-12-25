@@ -132,6 +132,15 @@ check "$label" -e MASKIN_CLAUDE_EFFORT=low -e MASKIN_DISABLE_WEB_SEARCH=1
 expect "$label" "--effort low"
 expect "$label" "--disallowedTools=WebSearch"
 
+# An agent's own switches: web fetch off, alone and together with web search.
+label="web fetch off"
+check "$label" -e MASKIN_DISABLE_WEB_FETCH=1
+expect "$label" "--disallowedTools=WebFetch"
+
+label="web fetch and web search off"
+check "$label" -e MASKIN_DISABLE_WEB_FETCH=1 -e MASKIN_DISABLE_WEB_SEARCH=1
+expect "$label" "--disallowedTools=WebSearch,WebFetch"
+
 # Only the first-token guard set (no strip flag, no provider prefs): it still needs the proxy.
 label="first-token guard only"
 check "$label" -e MASKIN_TTFT_TIMEOUT_MS=5000 -e ANTHROPIC_BASE_URL=https://openrouter.ai/api
