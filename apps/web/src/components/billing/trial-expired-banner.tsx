@@ -12,10 +12,12 @@ import { useBillingCancel, useBillingUsage, useStripeCheckout } from '@/hooks/us
 import { useHeightVar } from '@/hooks/use-height-var'
 import { trackCreditLowShown, trackUpgradeClicked } from '@/lib/analytics'
 import type { BillingPlan } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { PAID_PLANS, type PaidPlan } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { AlertTriangle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const EXPIRED_PLANS = new Set<BillingPlan>(['trial', ...PAID_PLANS])
 
@@ -24,20 +26,25 @@ function planName(plan: BillingPlan): string {
 }
 
 function bannerText(plan: BillingPlan): string {
-	if (plan === 'trial') return "Your trial has expired. Upgrade to keep using Maskin's hosted LLM."
-	return `Your ${planName(plan)} plan period has ended. Renew to continue.`
+	if (plan === 'trial') return i18n.t('area:billing.expired.trialBanner')
+	return i18n.t('area:billing.expired.paidBanner', { plan: planName(plan) })
 }
 
 /** Why the plan picker was opened: the period ended, or the plan is used up (100%). */
 export type PlanDialogReason = 'expired' | 'limit'
 
 function dialogTitle(plan: BillingPlan, reason: PlanDialogReason): string {
-	if (reason === 'limit') return plan === 'trial' ? 'Choose a plan' : 'Change plan'
-	if (plan === 'trial') return 'Your trial has expired'
-	return `Your ${planName(plan)} plan period has ended`
+	if (reason === 'limit') {
+		return plan === 'trial'
+			? i18n.t('area:billing.action.choosePlan')
+			: i18n.t('area:billing.action.changePlan')
+	}
+	if (plan === 'trial') return i18n.t('area:billing.expired.trialTitle')
+	return i18n.t('area:billing.expired.paidTitle', { plan: planName(plan) })
 }
 
 export function TrialExpiredBanner({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const { data: usage } = useBillingUsage(workspaceId)
 	const [expiredPlan, setExpiredPlan] = useState<BillingPlan | null>(null)
 	const [dialogOpen, setDialogOpen] = useState(false)
@@ -85,7 +92,7 @@ export function TrialExpiredBanner({ workspaceId }: { workspaceId: string }) {
 					onClick={() => setDialogOpen(true)}
 					className="shrink-0"
 				>
-					Check billing
+					{t('billing.expired.checkBilling')}
 				</Button>
 			</ExpiredBar>
 			<PlanExpiredDialog
@@ -128,6 +135,7 @@ export function PlanExpiredDialog({
 	onOpenChange: (open: boolean) => void
 	reason?: PlanDialogReason
 }) {
+	const { t } = useTranslation('area')
 	const checkout = useStripeCheckout(workspaceId)
 	const cancel = useBillingCancel(workspaceId)
 
@@ -161,10 +169,10 @@ export function PlanExpiredDialog({
 					<DialogTitle>{dialogTitle(plan, reason)}</DialogTitle>
 					<DialogDescription>
 						{reason === 'limit'
-							? 'Your plan is used up. Pick a plan to start work again.'
+							? t('billing.expired.limitDescription')
 							: plan === 'trial'
-								? "Choose a plan to keep using Maskin's hosted LLM."
-								: "Choose a plan to keep using Maskin's hosted LLM, or downgrade to Free and connect your own."}
+								? t('billing.expired.trialDescription')
+								: t('billing.expired.paidDescription')}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -180,13 +188,13 @@ export function PlanExpiredDialog({
 						onClick={handleDowngrade}
 						disabled={isPending}
 					>
-						{cancel.isPending ? 'Downgrading…' : 'Downgrade to Free'}
+						{cancel.isPending ? t('billing.downgrading') : t('billing.action.downgradeToFree')}
 					</Button>
 				)}
 
 				{(checkout.isError || cancel.isError) && (
 					<p className="text-xs text-error">
-						{checkout.error?.message ?? cancel.error?.message ?? 'Something went wrong.'}
+						{checkout.error?.message ?? cancel.error?.message ?? t('billing.error.generic')}
 					</p>
 				)}
 
@@ -197,7 +205,7 @@ export function PlanExpiredDialog({
 						onClick={() => onOpenChange(false)}
 						className="text-xs text-muted-foreground hover:text-foreground"
 					>
-						Go to billing settings →
+						{t('billing.expired.goToSettings')}
 					</Link>
 				</DialogFooter>
 			</DialogContent>
