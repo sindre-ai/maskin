@@ -623,7 +623,7 @@ export const tools = {
 	},
 	set_next_step: {
 		description:
-			'Give an object you drive its next step: what happens, who does it, by when. At most one open or blocked step per object; a second is refused (409) unless replace: true, which closes the old one as skipped. Pass action (one short sentence), due_at (ISO time with timezone) and optionally owner_id (defaults to you). If it waits on something, pass exactly one of blocked_on_object_id, blocked_on_actor_id (blocked_reason holds the question) or blocked_on_decision_comment_id. A step that waits on a person needs a decision card for them: post a comment on the object with a decision block, mention the person, attention 3 or 4, then pass its id as blocked_on_decision_comment_id. blocked_on_actor_id naming a person is refused for an agent, and so is a card that is not yours, not on this object, below attention 3, without a person mentioned, expired, withdrawn or answered. Stores the step and wakes no one. Change or close it with update_next_step.',
+			'Give an object you drive its next step: what, who, when. At most one open or blocked step per object; a second is refused (409) unless replace: true (closes the old one). Pass action, due_at (ISO time with timezone) and optionally owner_id (defaults to you). If it waits, pass exactly one of blocked_on_object_id, blocked_on_actor_id (an agent; blocked_reason holds the question) or blocked_on_decision_comment_id. Waiting on a person needs your own live decision card (attention 3+, mentions them): pass its comment id here. Stores the step and wakes no one. Change or close it with update_next_step.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -632,7 +632,7 @@ export const tools = {
 	},
 	update_next_step: {
 		description:
-			"Change or close an object's open or blocked next step; pass only what changes (action, due_at, owner_id, status). done or skipped closes it and needs evidence (link or result; reason for skipped). blocked needs exactly one of blocked_on_object_id, blocked_on_actor_id (with blocked_reason) or blocked_on_decision_comment_id; open clears it. A step that waits on a person needs a decision card for them: post a comment on the object with a decision block, mention the person, attention 3 or 4, then pass its id as blocked_on_decision_comment_id. blocked_on_actor_id naming a person is refused for an agent, and so is a card that is not yours, not on this object, below attention 3, without a person mentioned, expired, withdrawn or answered. 404 when there is no open or blocked step: use set_next_step. To close and plan the next, set done, then call set_next_step.",
+			"Change or close an object's open or blocked next step; pass only what changes. done or skipped closes it and needs evidence (link or result; reason for skipped). blocked needs exactly one of blocked_on_object_id, blocked_on_actor_id (an agent, with blocked_reason) or blocked_on_decision_comment_id (your live decision card; required for a person); open clears it. 404 when there is no step: use set_next_step.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -641,7 +641,7 @@ export const tools = {
 	},
 	schedule_next_step: {
 		description:
-			'End a turn with a next step that is backed by something, instead of promising to check back. Pass object_id, action (one short sentence) and due_at (ISO time with timezone, at least 5 minutes away). By default you own it: the step is stored and you are woken at due_at on that object. With owner_id for another agent, a task is created with that agent as driver and the step waits on it; no timer is set. A person as owner is stored and nobody is woken. A question for a person is not a next step: to wait on one, post a decision card for them (attention 3 or higher) and block the step on that card with set_next_step or update_next_step. update_next_step or replace: true cancels the wake-up. Refused (409) while an open or blocked step exists unless replace is true; refused (429) when a self-started run already has its limit of wake-ups waiting. A wake-up more than 1 hour late does nothing. Use set_next_step when nobody should be woken.',
+			'End a turn with a next step that is backed by something, instead of promising to check back. Pass object_id, action (one short sentence) and due_at (ISO time with timezone, at least 5 minutes away). By default you own it: it is stored and you are woken at due_at. With owner_id for another agent, a task is created with that agent as driver and the step waits on it; no timer is set. A person as owner is stored and nobody is woken; to wait on a person use a decision card (set_next_step). update_next_step or replace: true cancels the wake-up. Refused (409) while an open or blocked step exists unless replace is true; refused (429) at the self-started wake-up limit. A wake-up over 1 hour late does nothing. Use set_next_step to wake no one.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
