@@ -23,6 +23,7 @@ import { deriveConversationTitle } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Pause, Play } from 'lucide-react'
 import { useCallback, useMemo, useReducer, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface BriefDrawerProps {
 	workspaceId: string
@@ -81,6 +82,7 @@ export function briefSpokenText(markdown: string): string {
 const WAVE_BARS = Array.from({ length: 34 }, (_, i) => 7 + ((i * 7) % 17))
 
 function BriefPlayer({ playback }: { playback: BriefPlayback }) {
+	const { t } = useTranslation('objects')
 	const filled = Math.round(playback.progress * WAVE_BARS.length)
 	return (
 		<div
@@ -93,7 +95,7 @@ function BriefPlayer({ playback }: { playback: BriefPlayback }) {
 				className="size-[42px] shrink-0 rounded-full"
 				onClick={playback.toggle}
 				aria-pressed={playback.playing}
-				aria-label={playback.playing ? 'Stop reading the brief' : 'Read the brief aloud'}
+				aria-label={playback.playing ? t('foryou.brief.stop') : t('foryou.brief.read')}
 			>
 				{playback.playing ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}
 			</Button>
@@ -132,6 +134,7 @@ function BriefPlayer({ playback }: { playback: BriefPlayback }) {
  * deep-linkable full page.
  */
 export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProps) {
+	const { t } = useTranslation('objects')
 	const { data, isLoading, isError, error, refetch } = useBriefing(workspaceId)
 	const defaultChatAgent = useDefaultChatAgent()
 	const createConversation = useCreateConversation(workspaceId)
@@ -169,7 +172,7 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 		async (content: string) => {
 			setSendError(null)
 			if (!agent) {
-				const err = new Error('No agent available to start a chat')
+				const err = new Error(t('foryou.brief.noAgent'))
 				setSendError(err.message)
 				throw err
 			}
@@ -186,7 +189,7 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 					)
 				: content
 			const conversation = await createConversation.mutateAsync({
-				title: deriveConversationTitle(content, agent.name ?? 'New chat'),
+				title: deriveConversationTitle(content, agent.name ?? t('foryou.brief.newChat')),
 				participant_actor_ids: [agent.id],
 				initial_message: initialMessage,
 			})
@@ -197,7 +200,7 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 				params: { workspaceId, conversationId: conversation.id },
 			})
 		},
-		[agent, selection, createConversation, navigate, workspaceId, onOpenChange],
+		[agent, selection, createConversation, navigate, workspaceId, onOpenChange, t],
 	)
 
 	return (
@@ -209,10 +212,8 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 			>
 				<div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-4 pr-14">
 					<div className="min-w-0">
-						<SheetTitle className="text-[13.5px] font-bold">Your brief</SheetTitle>
-						<p className="text-[11px] text-muted-foreground">
-							The workspace snapshot that opens every agent session
-						</p>
+						<SheetTitle className="text-[13.5px] font-bold">{t('foryou.brief.title')}</SheetTitle>
+						<p className="text-[11px] text-muted-foreground">{t('foryou.brief.subtitle')}</p>
 					</div>
 				</div>
 
@@ -224,8 +225,8 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 						<CardSkeleton />
 					) : isError ? (
 						<QueryStateError
-							title="Couldn't load briefing"
-							error={error instanceof Error ? error : new Error('Unknown error')}
+							title={t('foryou.brief.loadFailed')}
+							error={error instanceof Error ? error : new Error(t('foryou.brief.unknownError'))}
 							onRetry={() => refetch()}
 						/>
 					) : (
@@ -244,7 +245,7 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 										onClick={() => setListenMode((prev) => !prev)}
 										className="mt-3 inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-brand hover:text-brand-hover"
 									>
-										{readMode ? 'Listen instead' : 'Read instead'}
+										{readMode ? t('foryou.brief.listenInstead') : t('foryou.brief.readInstead')}
 									</button>
 								</>
 							)}
@@ -261,7 +262,7 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 							{mentioned.length > 0 && (
 								<>
 									<div className="mb-2.5 mt-5 flex items-center gap-2.5">
-										<span className="eyebrow">Mentioned</span>
+										<span className="eyebrow">{t('foryou.brief.mentioned')}</span>
 										<div className="h-px flex-1 bg-border" />
 									</div>
 									<ul className="flex flex-wrap gap-1.5">
@@ -275,7 +276,7 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 												>
 													<TypeBadge type={object.type} variant="mono" />
 													<span className="max-w-[12rem] truncate font-semibold text-foreground">
-														{object.title || 'Untitled'}
+														{object.title || t('foryou.untitled')}
 													</span>
 													<span className="border-l border-border pl-2">
 														<StatusBadge status={object.status} variant="dot-word" />
@@ -297,8 +298,12 @@ export function BriefDrawer({ workspaceId, open, onOpenChange }: BriefDrawerProp
 						disabled={false}
 						pending={false}
 						surface="pulse-bar"
-						placeholder={`Ask ${agent?.name ?? 'an agent'} to turn any of this into a task…`}
-						textareaLabel="Ask about this brief"
+						placeholder={
+							agent?.name
+								? t('foryou.brief.placeholderNamed', { name: agent.name })
+								: t('foryou.brief.placeholderAnon')
+						}
+						textareaLabel={t('foryou.brief.textareaLabel')}
 						selection={selection}
 						onDispatchSelection={dispatchSelection}
 						onRemoveAgent={(id) => dispatchSelection({ type: 'remove_agent', id })}

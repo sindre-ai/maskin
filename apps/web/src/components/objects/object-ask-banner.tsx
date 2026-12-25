@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import { ArrowDown, MessageCircleQuestion } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface ObjectAskBannerProps {
 	question: string
@@ -32,6 +33,7 @@ export function ObjectAskBanner({
 	actorType,
 	variant = 'card',
 }: ObjectAskBannerProps) {
+	const { t } = useTranslation('objects')
 	const textRef = useRef<HTMLParagraphElement>(null)
 	const [expanded, setExpanded] = useState(false)
 	const [overflows, setOverflows] = useState(false)
@@ -55,7 +57,9 @@ export function ObjectAskBanner({
 				<MessageCircleQuestion aria-hidden className="size-4 shrink-0 text-muted-foreground" />
 				<p className="line-clamp-2 min-w-0 flex-1">
 					<span className="font-semibold">
-						{actorName ? `${actorName} asks:` : 'Open question:'}
+						{actorName
+							? t('detail.ask.asks', { name: actorName })
+							: t('detail.ask.openQuestionColon')}
 					</span>{' '}
 					<span className="text-muted-foreground">{question}</span>
 				</p>
@@ -65,7 +69,7 @@ export function ObjectAskBanner({
 					className="h-7 shrink-0 rounded-lg px-3 text-[12px] font-semibold"
 					data-ask-answer
 				>
-					Answer
+					{t('detail.ask.answer')}
 				</Button>
 			</div>
 		)
@@ -90,7 +94,8 @@ export function ObjectAskBanner({
 				)}
 			>
 				<span className="font-bold text-foreground">
-					{actorName ? `${actorName} asks` : 'Open question'} ·{' '}
+					{actorName ? t('detail.ask.asksCard', { name: actorName }) : t('detail.ask.openQuestion')}{' '}
+					·{' '}
 				</span>
 				{question}
 			</p>
@@ -101,7 +106,7 @@ export function ObjectAskBanner({
 					aria-expanded={expanded}
 					className="shrink-0 text-[11.5px] font-semibold text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 				>
-					{expanded ? 'Show less' : 'Show all'}
+					{expanded ? t('detail.ask.showLess') : t('detail.ask.showAll')}
 				</button>
 			)}
 			<Button
@@ -110,7 +115,7 @@ export function ObjectAskBanner({
 				className="h-[26px] shrink-0 gap-1.5 rounded-lg px-[11px] text-[11.5px] font-semibold"
 				data-ask-answer
 			>
-				Answer it
+				{t('detail.ask.answerIt')}
 				<ArrowDown size={12} />
 			</Button>
 		</div>

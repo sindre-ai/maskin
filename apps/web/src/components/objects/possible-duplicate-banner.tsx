@@ -4,6 +4,7 @@ import { useConfirmRelationship, useDeleteRelationship } from '@/hooks/use-relat
 import type { ObjectResponse, RelationshipResponse } from '@/lib/api'
 import { Link } from '@tanstack/react-router'
 import { CopyCheck } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 interface PossibleDuplicateBannerProps {
 	workspaceId: string
@@ -22,6 +23,7 @@ export function PossibleDuplicateBanner({
 	objectId,
 	rows,
 }: PossibleDuplicateBannerProps) {
+	const { t } = useTranslation('objects')
 	const canWrite = useCanWrite()
 	const confirm = useConfirmRelationship(workspaceId, objectId)
 	const remove = useDeleteRelationship(workspaceId, objectId)
@@ -30,7 +32,7 @@ export function PossibleDuplicateBanner({
 	return (
 		<div className="mt-3 flex flex-col gap-2">
 			{rows.map(({ rel, other }) => {
-				const title = other.title ?? 'Untitled'
+				const title = other.title ?? t('detail.duplicate.untitled')
 				return (
 					<div
 						key={rel.id}
@@ -38,7 +40,7 @@ export function PossibleDuplicateBanner({
 					>
 						<CopyCheck aria-hidden className="size-4 shrink-0 text-muted-foreground" />
 						<p className="line-clamp-2 min-w-0 flex-1">
-							<span className="font-semibold">Possible duplicate of</span>{' '}
+							<span className="font-semibold">{t('detail.duplicate.possible')}</span>{' '}
 							<Link
 								to="/$workspaceId/objects/$objectId"
 								params={{ workspaceId, objectId: other.id }}
@@ -51,20 +53,20 @@ export function PossibleDuplicateBanner({
 							size="sm"
 							disabled={!canWrite || confirm.isPending || remove.isPending}
 							onClick={() => confirm.mutate(rel.id)}
-							aria-label={`Confirm duplicate of ${title}`}
+							aria-label={t('detail.duplicate.confirmLabel', { title })}
 							className="h-7 shrink-0 rounded-lg px-3 text-[12px] font-semibold"
 						>
-							Confirm
+							{t('detail.duplicate.confirm')}
 						</Button>
 						<Button
 							size="sm"
 							variant="outline"
 							disabled={!canWrite || confirm.isPending || remove.isPending}
 							onClick={() => remove.mutate(rel.id)}
-							aria-label={`Remove duplicate mark for ${title}`}
+							aria-label={t('detail.duplicate.removeLabel', { title })}
 							className="h-7 shrink-0 rounded-lg px-3 text-[12px] font-semibold"
 						>
-							Remove
+							{t('detail.duplicate.remove')}
 						</Button>
 					</div>
 				)

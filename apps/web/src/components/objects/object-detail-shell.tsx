@@ -42,6 +42,7 @@ import { CHROME_KEY, readLoopViews, toLoopViewsMetadata } from '@maskin/shared'
 import { useNavigate } from '@tanstack/react-router'
 import { ChevronsUpDown, Pencil } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { DoneWhenRow } from './done-when-row'
 import { NextStepBlock } from './next-step-block'
@@ -93,6 +94,7 @@ function ItemComposer({
 	/** Fires once a comment is on the server. */
 	onPosted?: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const isMobile = useIsMobile()
 	const { data: actors } = useActors(workspaceId)
 	const { data: session } = useSession(object.activeSessionId, workspaceId)
@@ -113,7 +115,7 @@ function ItemComposer({
 			type="button"
 			variant="secondary"
 			size="sm"
-			aria-label="Switch between comment and message"
+			aria-label={t('detail.shell.switchMode')}
 			onClick={() => onModeChange(mode === 'comment' ? 'message' : 'comment')}
 			className="h-8 min-w-0 shrink-0 gap-1.5 rounded-lg px-2.5 text-[12.5px] font-semibold"
 		>
@@ -122,10 +124,13 @@ function ItemComposer({
 			<span className="max-w-[9rem] truncate">
 				{mode === 'message' ? (
 					<>
-						Message<span className="max-sm:hidden"> {agent.name}</span>
+						{t('detail.shell.chipMessage')}
+						<span className="max-sm:hidden">
+							{t('detail.shell.chipMessageTo', { name: agent.name })}
+						</span>
 					</>
 				) : (
-					'Comment'
+					t('detail.shell.chipComment')
 				)}
 			</span>
 			<ChevronsUpDown aria-hidden className="size-3 shrink-0 text-muted-foreground" />
@@ -137,7 +142,11 @@ function ItemComposer({
 			agent={agent}
 			leading={modeChip}
 			// The chip already names the agent, and a phone bar has no room for both.
-			placeholder={isMobile ? 'Message' : `Message ${agent.name}`}
+			placeholder={
+				isMobile
+					? t('detail.shell.placeholderMessage')
+					: t('detail.shell.placeholderMessageAgent', { name: agent.name })
+			}
 			attachAtEnd
 		/>
 	) : (
@@ -150,7 +159,9 @@ function ItemComposer({
 			leading={modeChip}
 			// The full prompt wraps to three lines in a 375px bar, so the
 			// phone gets the short form.
-			placeholder={isMobile ? 'Type / or @' : 'Type / for commands or @ to mention'}
+			placeholder={
+				isMobile ? t('detail.shell.placeholderCommentShort') : t('detail.shell.placeholderComment')
+			}
 		/>
 	)
 }
@@ -168,6 +179,7 @@ export function ObjectDetailShell({
 	/** Event id from the route's `?comment=`, handed to the timeline to scroll to. */
 	focusCommentId?: number
 }) {
+	const { t } = useTranslation('objects')
 	const { workspaceId, workspace } = useWorkspace()
 	const [ownTab, setOwnTab] = useState<ObjectDetailTab>('overview')
 	// When the route owns the tab, a missing `?tab=` means Overview — never the
@@ -292,7 +304,7 @@ export function ObjectDetailShell({
 	// Three levels (v16): Items › <flow, else the item's type> › <title>.
 	const crumb = useMemo(
 		() => ({
-			parentLabel: 'Items',
+			parentLabel: t('detail.shell.crumbItems'),
 			parentTo: '/$workspaceId/objects',
 			parentParams: { workspaceId },
 			middle: flow
@@ -302,9 +314,9 @@ export function ObjectDetailShell({
 						params: { workspaceId, loopId: flow.id },
 					}
 				: { label: typeLabel(object.type) },
-			label: object.title ?? 'Untitled',
+			label: object.title ?? t('detail.shell.untitled'),
 		}),
-		[workspaceId, object.title, object.type, flow],
+		[workspaceId, object.title, object.type, flow, t],
 	)
 
 	const answerRef = useRef<TagInputHandle>(null)
@@ -322,10 +334,10 @@ export function ObjectDetailShell({
 	tabRef.current = tab
 	const handleCommentPosted = useCallback(() => {
 		if (tabRef.current === 'activity') return
-		toast('Comment posted', {
-			action: { label: 'View', onClick: () => changeTab('activity') },
+		toast(t('detail.shell.commentPosted'), {
+			action: { label: t('detail.shell.view'), onClick: () => changeTab('activity') },
 		})
-	}, [changeTab])
+	}, [changeTab, t])
 	const [confirmDelete, setConfirmDelete] = useState(false)
 	const confirmedDeleteRef = useRef(false)
 
@@ -353,14 +365,14 @@ export function ObjectDetailShell({
 	const newMenuPrimaryOverride = useMemo(() => {
 		if (!liveAsk) return undefined
 		return {
-			label: 'Answer this ask',
-			ariaLabel: 'Answer the pending ask on this item',
-			title: 'Answer this ask — jump to the composer at the pending ask',
+			label: t('detail.shell.answerAsk'),
+			ariaLabel: t('detail.shell.answerAskLabel'),
+			title: t('detail.shell.answerAskTitle'),
 			icon: <Pencil aria-hidden className="size-[13px]" />,
 			onClick: handleAnswerLatestAsk,
 			disabled: isReadOnly,
 		}
-	}, [liveAsk, handleAnswerLatestAsk, isReadOnly])
+	}, [liveAsk, handleAnswerLatestAsk, isReadOnly, t])
 
 	// Right-side properties drawer (mockup 1371–1499). Desktop pushes the app
 	// shell aside via `contentPush`; mobile opens the primitive's Sheet.
@@ -485,10 +497,10 @@ export function ObjectDetailShell({
 		(status: string) => {
 			updateObject.mutate(
 				{ id: object.id, data: { status } },
-				{ onError: () => toast.error('Could not update status') },
+				{ onError: () => toast.error(t('detail.shell.statusFailed')) },
 			)
 		},
-		[object.id, updateObject],
+		[object.id, updateObject, t],
 	)
 
 	// Archive route shared by the overflow menu: sets status = archived and
@@ -500,9 +512,9 @@ export function ObjectDetailShell({
 				id: object.id,
 				data: { status: 'archived', metadata: { previous_status: object.status } },
 			},
-			{ onError: () => toast.error('Could not archive this bet') },
+			{ onError: () => toast.error(t('detail.shell.archiveFailed')) },
 		)
-	}, [object.id, object.status, object.type, updateObject])
+	}, [object.id, object.status, object.type, updateObject, t])
 
 	// Title and body edits commit through the same `updateObject` mutation as
 	// status and owner, and toast on failure for the same reason —
@@ -515,11 +527,11 @@ export function ObjectDetailShell({
 			try {
 				await updateObject.mutateAsync({ id: object.id, data: { title } })
 			} catch (err) {
-				toast.error('Could not save your changes')
+				toast.error(t('detail.shell.saveFailed'))
 				throw err
 			}
 		},
-		[object.id, updateObject],
+		[object.id, updateObject, t],
 	)
 
 	const handleUpdateContent = useCallback(
@@ -527,21 +539,21 @@ export function ObjectDetailShell({
 			try {
 				await updateObject.mutateAsync({ id: object.id, data: { content } })
 			} catch (err) {
-				toast.error('Could not save your changes')
+				toast.error(t('detail.shell.saveFailed'))
 				throw err
 			}
 		},
-		[object.id, updateObject],
+		[object.id, updateObject, t],
 	)
 
 	const handleUpdateDriver = useCallback(
 		(driver: string | null) => {
 			updateObject.mutate(
 				{ id: object.id, data: { driver } },
-				{ onError: () => toast.error('Could not update owner') },
+				{ onError: () => toast.error(t('detail.shell.ownerFailed')) },
 			)
 		},
-		[object.id, updateObject],
+		[object.id, updateObject, t],
 	)
 
 	const handleDelete = useCallback(() => {
@@ -690,18 +702,18 @@ export function ObjectDetailShell({
 						>
 							<TabsList
 								variant="default"
-								aria-label="Item sections"
+								aria-label={t('detail.shell.sections')}
 								className="h-auto w-full justify-start gap-6 overflow-x-auto rounded-none border-b border-border bg-transparent p-0 px-1"
 							>
 								<TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
-									Overview
+									{t('detail.shell.tabOverview')}
 								</TabsTrigger>
 								<TabsTrigger value="related" className={TAB_TRIGGER_CLASS}>
-									Related
+									{t('detail.shell.tabRelated')}
 									<TabCount count={relatedCount} />
 								</TabsTrigger>
 								<TabsTrigger value="activity" className={TAB_TRIGGER_CLASS}>
-									Activity
+									{t('detail.shell.tabActivity')}
 									<TabCount count={activityCount} />
 								</TabsTrigger>
 								{viewTabs.map((view) => (

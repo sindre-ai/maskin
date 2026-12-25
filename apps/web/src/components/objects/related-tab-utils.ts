@@ -1,5 +1,6 @@
 import type { GraphFileSummary, ObjectResponse, RelationshipResponse } from '@/lib/api'
 import { relationshipTypeLabel, statusStage, typeLabel } from '@/lib/constants'
+import i18n from '@/lib/i18n'
 import type { ResolvedRelationship, ResolvedRow } from './related-objects-table'
 
 interface RelatedGraphSlice {
@@ -75,17 +76,17 @@ export const RELATED_GROUP_ORDER = [
 
 export const FILES_GROUP = 'files'
 
-const GROUP_LABELS: Record<string, string> = {
-	blocked_by: 'Blocked by',
-	breaks_into: 'Breaks into',
-	part_of: 'Part of',
-	informed_by: 'Informed by',
-	informs: 'Informs',
-	blocks: 'Blocks',
-	relates_to: 'Relates to',
-	duplicates: 'Duplicates',
-	files: 'Files',
-}
+const GROUP_LABEL_KEYS = new Set([
+	'blocked_by',
+	'breaks_into',
+	'part_of',
+	'informed_by',
+	'informs',
+	'blocks',
+	'relates_to',
+	'duplicates',
+	'files',
+])
 
 // Link types with a direction: the group depends on whether this item is the source.
 const DIRECTIONAL: Record<string, { out: string; in: string }> = {
@@ -97,14 +98,14 @@ const DIRECTIONAL: Record<string, { out: string; in: string }> = {
 const SYMMETRIC = new Set(['relates_to', 'duplicates'])
 
 export function relatedGroupLabel(key: string): string {
-	if (GROUP_LABELS[key]) return GROUP_LABELS[key]
+	if (GROUP_LABEL_KEYS.has(key)) return i18n.t(`objects:related.group.${key}`)
 	const raw = key.startsWith('custom:') ? key.slice('custom:'.length) : key
 	return relationshipTypeLabel(raw)
 }
 
 /** The chip label for a file link: "Attached", the group name for a known type, else the raw type. */
 function fileEdgeLabel(type: string, isSource: boolean): string {
-	if (type === 'attached') return 'Attached'
+	if (type === 'attached') return i18n.t('objects:related.group.attached')
 	return relatedGroupLabel(relatedGroupKey(type, isSource))
 }
 
@@ -207,7 +208,10 @@ export function groupRowsByType(rows: RelatedWorkRow[]): RelatedGroup[] {
 	const groups = new Map<string, RelatedGroup>()
 	for (const row of rows) {
 		const key = row.resolved.kind === 'file' ? FILES_GROUP : row.resolved.object.type
-		const label = key === FILES_GROUP ? 'Files' : `${typeLabel(key)}s`
+		const label =
+			key === FILES_GROUP
+				? i18n.t('objects:related.group.files')
+				: i18n.t(`objects:related.group.types.${key}`, { defaultValue: `${typeLabel(key)}s` })
 		const group = groups.get(key)
 		if (group) group.rows.push(row)
 		else groups.set(key, { key, label, rows: [row] })
@@ -218,13 +222,6 @@ export function groupRowsByType(rows: RelatedWorkRow[]): RelatedGroup[] {
 }
 
 export const STATUS_GROUP_ORDER = ['needs_person', 'in_progress', 'not_started', 'done'] as const
-
-const STATUS_GROUP_LABELS: Record<string, string> = {
-	needs_person: 'Needs a person',
-	in_progress: 'In progress',
-	not_started: 'Not started',
-	done: 'Done',
-}
 
 const NEEDS_PERSON_STATUSES = ['in_review', 'review', 'reviewing', 'ready_for_review']
 
@@ -248,7 +245,10 @@ export function groupRowsByStatus(rows: RelatedWorkRow[]): RelatedGroup[] {
 			row.resolved.kind === 'file'
 				? FILES_GROUP
 				: statusGroupKey(row.resolved.object.type, row.resolved.object.status)
-		const label = key === FILES_GROUP ? 'Files' : STATUS_GROUP_LABELS[key]
+		const label =
+			key === FILES_GROUP
+				? i18n.t('objects:related.group.files')
+				: i18n.t(`objects:related.group.status.${key}`)
 		const group = groups.get(key)
 		if (group) group.rows.push(row)
 		else groups.set(key, { key, label, rows: [row] })

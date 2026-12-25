@@ -1,4 +1,7 @@
+import { statusLabel } from '@/lib/constants'
 import { uiLocale } from '@/lib/ui-language'
+import { useTranslation } from 'react-i18next'
+
 interface PhaseDividerProps {
 	status: string
 	startedAt: string | null
@@ -6,17 +9,16 @@ interface PhaseDividerProps {
 	onToggle: () => void
 }
 
-const dateFormatter = new Intl.DateTimeFormat(uiLocale(), {
-	weekday: 'long',
-	month: 'long',
-	day: 'numeric',
-})
-
 function formatPhaseDate(value: string | null): string | null {
 	if (!value) return null
 	const date = new Date(value)
 	if (Number.isNaN(date.getTime())) return null
-	return dateFormatter.format(date)
+	// Built per call so a language switch changes the date at once.
+	return new Intl.DateTimeFormat(uiLocale(), {
+		weekday: 'long',
+		month: 'long',
+		day: 'numeric',
+	}).format(date)
 }
 
 /**
@@ -26,8 +28,9 @@ function formatPhaseDate(value: string | null): string | null {
  * sitting centred between two rules.
  */
 export function PhaseDivider({ status, startedAt, isOpen, onToggle }: PhaseDividerProps) {
+	useTranslation('objects')
 	const formattedDate = formatPhaseDate(startedAt)
-	const label = status.replace(/_/g, ' ')
+	const label = statusLabel(status).toLowerCase()
 
 	return (
 		<button

@@ -3,6 +3,7 @@ import type { EventResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { ArrowDown, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 
 interface ActionBannerProps {
@@ -37,6 +38,7 @@ function extractDecisions(events: EventResponse[]): DecisionItem[] {
 }
 
 export function ActionBanner({ events, workspaceId: _workspaceId }: ActionBannerProps) {
+	const { t } = useTranslation('objects')
 	const [dismissed, setDismissed] = useState<Set<number>>(new Set())
 
 	const decisions = useMemo(() => extractDecisions(events ?? []), [events])
@@ -64,7 +66,9 @@ export function ActionBanner({ events, workspaceId: _workspaceId }: ActionBanner
 			)}
 		>
 			<div className="max-w-3xl mx-auto flex flex-wrap items-center gap-2">
-				<span className="text-xs text-muted-foreground shrink-0">Needs your decision</span>
+				<span className="text-xs text-muted-foreground shrink-0">
+					{t('related.comments.needsDecision')}
+				</span>
 				{visible.map((item) => (
 					<DecisionPill key={item.eventId} item={item} onDismiss={() => dismiss(item.eventId)} />
 				))}
@@ -80,6 +84,7 @@ function DecisionPill({
 	item: DecisionItem
 	onDismiss: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const { data: actor } = useActor(item.actorId)
 
 	const jumpToComment = () => {
@@ -91,14 +96,14 @@ function DecisionPill({
 	return (
 		<div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs">
 			{actor && <ActorAvatar name={actor.name} type={actor.type} size="sm" />}
-			<span className="font-medium">{actor?.name ?? 'Agent'}</span>
+			<span className="font-medium">{actor?.name ?? t('related.comments.agent')}</span>
 			<span className="text-muted-foreground">·</span>
 			<span className="max-w-[120px] truncate text-muted-foreground">{item.label}</span>
 			<button
 				type="button"
 				onClick={jumpToComment}
 				className="ml-0.5 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
-				aria-label="Jump to comment"
+				aria-label={t('related.comments.jumpToComment')}
 			>
 				<ArrowDown size={10} />
 			</button>
@@ -106,7 +111,9 @@ function DecisionPill({
 				type="button"
 				onClick={onDismiss}
 				className="rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
-				aria-label={`Dismiss ${actor?.name ?? 'agent'} decision`}
+				aria-label={t('related.comments.dismissDecision', {
+					name: actor?.name ?? t('related.comments.agentLower'),
+				})}
 			>
 				<X size={10} />
 			</button>

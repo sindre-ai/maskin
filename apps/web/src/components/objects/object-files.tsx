@@ -19,9 +19,11 @@ import { trackEvent } from '@/lib/analytics'
 import type { FileListItem, RelationshipResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatSize } from '@/lib/file-utils'
+import i18n from '@/lib/i18n'
 import { Link } from '@tanstack/react-router'
 import { Check, Columns3, File as FileIcon, Loader2, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 const ATTACHED_REL_TYPE = 'attached'
@@ -55,14 +57,14 @@ const DEFAULT_VISIBLE: Record<ToggleableProperty, boolean> = {
 
 function deriveKind(file: Pick<FileListItem, 'name' | 'mimeType'>): string {
 	const mime = file.mimeType?.toLowerCase() ?? ''
-	if (mime.startsWith('image/')) return 'Image'
+	if (mime.startsWith('image/')) return i18n.t('objects:detail.files.kindImage')
 	if (mime === 'application/pdf') return 'PDF'
 	if (mime === 'text/markdown') return 'Markdown'
 	if (mime === 'text/html') return 'HTML'
 	if (mime === 'text/csv') return 'CSV'
 	if (mime === 'application/json') return 'JSON'
 	const ext = file.name.split('.').pop()
-	return ext && ext !== file.name ? ext.toUpperCase() : 'File'
+	return ext && ext !== file.name ? ext.toUpperCase() : i18n.t('objects:detail.files.kindFile')
 }
 
 interface ObjectFilesProps {
@@ -78,6 +80,7 @@ export function ObjectFiles({
 	objectType,
 	relationships,
 }: ObjectFilesProps) {
+	const { t } = useTranslation('objects')
 	// Collect endpoint ids from `attached` relationships in either direction,
 	// then let `useFiles` resolve them against the `files` table. We deliberately
 	// do NOT filter by `sourceType`/`targetType === 'file'`: some legacy edges
@@ -244,7 +247,7 @@ export function ObjectFiles({
 			className={cn('rounded-md transition-colors', isDragging && 'bg-accent/5 ring-2 ring-ring')}
 		>
 			<div className="mb-2 flex items-center gap-2 px-2">
-				<h3 className="eyebrow">Files</h3>
+				<h3 className="eyebrow">{t('detail.files.title')}</h3>
 				<div className="flex-1" />
 				<ResponsivePopover>
 					<ResponsivePopoverTrigger asChild>
@@ -252,11 +255,11 @@ export function ObjectFiles({
 							variant="ghost"
 							size="sm"
 							className="relative h-6 gap-1 px-1.5 text-muted-foreground"
-							title="File properties"
-							aria-label="File properties"
+							title={t('detail.files.fileProps')}
+							aria-label={t('detail.files.fileProps')}
 						>
 							<Columns3 size={13} />
-							<span className="hidden text-xs sm:inline">Columns</span>
+							<span className="hidden text-xs sm:inline">{t('detail.files.columns')}</span>
 							{hasActiveOverrides && (
 								<span
 									aria-hidden="true"
@@ -267,21 +270,26 @@ export function ObjectFiles({
 					</ResponsivePopoverTrigger>
 					<ResponsivePopoverContent
 						align="end"
-						accessibleTitle="File properties"
+						accessibleTitle={t('detail.files.fileProps')}
 						className="w-60 p-0"
 					>
 						<div className="px-3 pt-2.5 pb-1.5">
 							<span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-								Show properties
+								{t('detail.files.showProps')}
 							</span>
 						</div>
 						<div className="flex flex-col gap-px p-1" role="menu">
-							<MenuRow checked label="Filename" hint="Always" locked />
+							<MenuRow
+								checked
+								label={t('detail.files.filename')}
+								hint={t('detail.files.always')}
+								locked
+							/>
 							{TOGGLEABLE_PROPERTIES.map((prop) => (
 								<MenuRow
 									key={prop.id}
 									checked={visible[prop.id]}
-									label={prop.label}
+									label={t(`detail.files.prop.${prop.id}`, { defaultValue: prop.label })}
 									onToggle={(next) => toggleProperty(prop.id, next)}
 								/>
 							))}
@@ -292,7 +300,7 @@ export function ObjectFiles({
 								onClick={resetDefaults}
 								className="rounded-sm px-1.5 py-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
 							>
-								Reset to defaults
+								{t('detail.files.reset')}
 							</button>
 						</div>
 					</ResponsivePopoverContent>
@@ -302,8 +310,8 @@ export function ObjectFiles({
 						variant="ghost"
 						size="icon"
 						className="size-6 text-muted-foreground"
-						title="Attach file"
-						aria-label="Attach file"
+						title={t('detail.files.attach')}
+						aria-label={t('detail.files.attach')}
 						onClick={() => inputRef.current?.click()}
 						disabled={isUploading || !canWrite}
 					>
@@ -313,9 +321,7 @@ export function ObjectFiles({
 			</div>
 
 			{isDragging && (
-				<p className="px-2 pb-1.5 text-xs font-medium text-foreground">
-					Drop to attach to this item
-				</p>
+				<p className="px-2 pb-1.5 text-xs font-medium text-foreground">{t('detail.files.drop')}</p>
 			)}
 
 			<input ref={inputRef} type="file" multiple className="hidden" onChange={handleFileChange} />
@@ -337,7 +343,7 @@ export function ObjectFiles({
 										{name}
 									</span>
 									<span className="mt-px block text-[10.5px] text-muted-foreground">
-										Uploading…
+										{t('detail.files.uploading')}
 									</span>
 								</span>
 							</div>
@@ -357,7 +363,7 @@ export function ObjectFiles({
 				// Mockup 1495 — plain copy, not a dropzone. Attaching still runs
 				// through the header's `+` (or a drag onto this whole section).
 				<p className="px-2 py-0.5 text-xs text-muted-foreground">
-					{isUploading ? 'Uploading…' : 'Nothing attached.'}
+					{isUploading ? t('detail.files.uploading') : t('detail.files.none')}
 				</p>
 			)}
 		</div>
@@ -408,6 +414,7 @@ interface FileRowProps {
 }
 
 function FileRow({ workspaceId, file, visible, uploaderName }: FileRowProps) {
+	useTranslation('objects')
 	const metaCells: { key: ToggleableProperty; node: React.ReactNode }[] = []
 	if (visible.kind) {
 		metaCells.push({

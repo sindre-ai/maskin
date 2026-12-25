@@ -1,5 +1,6 @@
 import { cn } from '@/lib/cn'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** One selectable value inside a filter section — a status, a driver, a date
  *  bucket, a quick toggle. */
@@ -55,6 +56,7 @@ export function DisplayFilterSection({
 	pinnedTokens,
 	onTogglePin,
 }: DisplayFilterSectionProps) {
+	const { t } = useTranslation('objects')
 	const [expanded, setExpanded] = useState(section.defaultExpanded ?? false)
 
 	return (
@@ -64,7 +66,10 @@ export function DisplayFilterSection({
 				aria-expanded={expanded}
 				// Spoken as "Status filter, Any status" rather than letting the caret
 				// glyph and the summary run together into the computed name.
-				aria-label={`${section.label} filter, ${section.summary}`}
+				aria-label={t('list.filterSection.aria', {
+					label: section.label,
+					summary: section.summary,
+				})}
 				onClick={() => setExpanded((v) => !v)}
 				className="flex h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted md:h-9"
 			>
@@ -115,14 +120,19 @@ export function DisplayFilterSection({
 								<button
 									type="button"
 									aria-pressed={pinned}
-									aria-label={`${pinned ? 'Unpin' : 'Pin'} ${option.label}`}
+									aria-label={t(
+										pinned ? 'list.filterSection.unpinLabel' : 'list.filterSection.pinLabel',
+										{
+											label: option.label,
+										},
+									)}
 									onClick={() => onTogglePin(token)}
 									className={cn(
 										'shrink-0 rounded px-1 py-0.5 text-[10.5px] font-semibold transition-colors hover:bg-border hover:text-foreground',
 										pinned ? 'text-brand' : 'text-border-strong',
 									)}
 								>
-									{pinned ? 'Unpin' : 'Pin'}
+									{pinned ? t('list.filterSection.unpin') : t('list.filterSection.pin')}
 								</button>
 							)}
 						</div>

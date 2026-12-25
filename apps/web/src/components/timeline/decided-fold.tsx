@@ -4,6 +4,7 @@ import type { EventResponse } from '@/lib/api'
 import { decisionOfEvent } from '@/lib/comment-decision'
 import { Check, ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const FOLD_STORAGE_PREFIX = 'timeline-decided-fold:'
 
@@ -86,6 +87,7 @@ export function DecidedFold({
 	/** The comment a `?comment=` link points at; a fold holding it opens. */
 	focusEventId?: number
 }) {
+	const { t } = useTranslation('objects')
 	const decision = decisionOfEvent(event)
 	const storageKey = `${FOLD_STORAGE_PREFIX}${event.id}`
 	const holdsFocus =
@@ -111,7 +113,7 @@ export function DecidedFold({
 					className="absolute -top-1 right-0 z-[1] inline-flex h-6 items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
 				>
 					<ChevronDown size={12} aria-hidden="true" className="rotate-180 transition-transform" />
-					<span>Fold</span>
+					<span>{t('related.timeline.fold')}</span>
 				</button>
 				<ActivityComment
 					event={event}
@@ -136,11 +138,13 @@ export function DecidedFold({
 			type="button"
 			onClick={toggle}
 			aria-expanded="false"
-			aria-label={`Expand decided: ${decision.title}`}
+			aria-label={t('related.timeline.expandDecided', { title: decision.title })}
 			className="group flex min-h-10 w-full items-center gap-2 rounded-md bg-muted px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/70"
 		>
 			<Check size={12} aria-hidden="true" className="shrink-0" />
-			<span className="shrink-0 font-semibold text-foreground">Decided</span>
+			<span className="shrink-0 font-semibold text-foreground">
+				{t('related.timeline.decided')}
+			</span>
 			<span className="min-w-0 flex-1 truncate">
 				{'· '}
 				{answerText ? `${decision.title} ${answerText}` : decision.title}
@@ -148,7 +152,7 @@ export function DecidedFold({
 				<RelativeTime date={answer.createdAt ?? null} />
 			</span>
 			<span className="shrink-0 font-semibold group-hover:text-foreground">
-				Show {commentCount} {commentCount === 1 ? 'comment' : 'comments'}
+				{t('related.timeline.showComments', { count: commentCount })}
 			</span>
 		</button>
 	)

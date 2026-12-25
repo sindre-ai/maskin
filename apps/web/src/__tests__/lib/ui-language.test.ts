@@ -1,4 +1,6 @@
 import { getLanguageChoice, getUiLanguage, setLanguageChoice, uiLocale } from '@/lib/ui-language'
+import objectsDa from '@/locales/objects.da.json'
+import objectsEn from '@/locales/objects.en.json'
 import webDa from '@/locales/web.da.json'
 import webEn from '@/locales/web.en.json'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -44,6 +46,17 @@ describe('web wording', () => {
 		for (const [key, text] of Object.entries(da)) {
 			expect(slots(text), key).toEqual(slots(en[key] ?? ''))
 			expect(text.trim(), key).not.toBe('')
+		}
+	})
+
+	it('has the same keys and slots in the Danish and English object wording', () => {
+		const en = objectsEn as Record<string, string>
+		const da = objectsDa as Record<string, string>
+		expect(Object.keys(da).sort()).toEqual(Object.keys(en).sort())
+		for (const [key, text] of Object.entries(da)) {
+			expect(slots(text), key).toEqual(slots(en[key] ?? ''))
+			expect(text.trim(), key).not.toBe('')
+			expect(text, key).not.toMatch(/[\u2013\u2014]/)
 		}
 	})
 })

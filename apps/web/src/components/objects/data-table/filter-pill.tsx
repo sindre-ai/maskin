@@ -7,9 +7,10 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/cn'
-import { type FilterOperator, OPERATOR_LABEL } from '@/lib/items-filter-bar'
+import { type FilterOperator, operatorLabel } from '@/lib/items-filter-bar'
 import { Plus, SlidersHorizontal, X } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FilterMenu, type FilterMenuField } from './filter-menu'
 
 const SEGMENT_CLS =
@@ -46,6 +47,7 @@ export interface FilterPillModel {
  * value never means reopening a panel and finding the field again.
  */
 export function FilterPill({ pill, shared }: { pill: FilterPillModel; shared: FilterMenuShared }) {
+	const { t } = useTranslation('objects')
 	const [fieldOpen, setFieldOpen] = useState(false)
 	const [valueOpen, setValueOpen] = useState(false)
 	const { field } = pill
@@ -63,7 +65,7 @@ export function FilterPill({ pill, shared }: { pill: FilterPillModel; shared: Fi
 		<span
 			// biome-ignore lint/a11y/useSemanticElements: a pill of separate controls, not a form fieldset
 			role="group"
-			aria-label={`${field.label} filter`}
+			aria-label={t('list.pill.filter', { field: field.label })}
 			className="inline-flex h-8 shrink-0 items-stretch overflow-hidden rounded-full bg-muted text-xs font-medium text-foreground"
 		>
 			<FilterMenu
@@ -74,7 +76,7 @@ export function FilterPill({ pill, shared }: { pill: FilterPillModel; shared: Fi
 				trigger={
 					<button
 						type="button"
-						aria-label={`Change ${field.label} field`}
+						aria-label={t('list.pill.changeField', { field: field.label })}
 						className={cn(SEGMENT_CLS, 'pl-3 text-muted-foreground hover:text-foreground')}
 					>
 						{field.label}
@@ -86,10 +88,13 @@ export function FilterPill({ pill, shared }: { pill: FilterPillModel; shared: Fi
 					<DropdownMenuTrigger asChild>
 						<button
 							type="button"
-							aria-label={`${field.label} operator, ${OPERATOR_LABEL[pill.operator]}`}
+							aria-label={t('list.pill.operator', {
+								field: field.label,
+								operator: operatorLabel(pill.operator),
+							})}
 							className={cn(SEGMENT_CLS, 'text-muted-foreground hover:text-foreground')}
 						>
-							{OPERATOR_LABEL[pill.operator]}
+							{operatorLabel(pill.operator)}
 						</button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start">
@@ -97,15 +102,19 @@ export function FilterPill({ pill, shared }: { pill: FilterPillModel; shared: Fi
 							value={pill.operator}
 							onValueChange={(next) => pill.onOperatorChange?.(next as FilterOperator)}
 						>
-							<DropdownMenuRadioItem value="is">is</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="is_any_of">is any of</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="is_not">is not</DropdownMenuRadioItem>
+							<DropdownMenuRadioItem value="is">{operatorLabel('is')}</DropdownMenuRadioItem>
+							<DropdownMenuRadioItem value="is_any_of">
+								{operatorLabel('is_any_of')}
+							</DropdownMenuRadioItem>
+							<DropdownMenuRadioItem value="is_not">
+								{operatorLabel('is_not')}
+							</DropdownMenuRadioItem>
 						</DropdownMenuRadioGroup>
 					</DropdownMenuContent>
 				</DropdownMenu>
 			) : (
 				<span className="inline-flex h-8 shrink-0 items-center px-2.5 text-muted-foreground">
-					{OPERATOR_LABEL[pill.operator]}
+					{operatorLabel(pill.operator)}
 				</span>
 			)}
 			<FilterMenu
@@ -117,7 +126,7 @@ export function FilterPill({ pill, shared }: { pill: FilterPillModel; shared: Fi
 				trigger={
 					<button
 						type="button"
-						aria-label={`${field.label} value, ${pill.valueLabel}`}
+						aria-label={t('list.pill.value', { field: field.label, value: pill.valueLabel })}
 						className={cn(SEGMENT_CLS, 'max-w-56')}
 					>
 						<span className="truncate">{pill.valueLabel}</span>
@@ -131,8 +140,8 @@ export function FilterPill({ pill, shared }: { pill: FilterPillModel; shared: Fi
 			)}
 			<button
 				type="button"
-				aria-label={`Remove ${field.label} filter`}
-				title={`Remove ${field.label} filter`}
+				aria-label={t('list.pill.remove', { field: field.label })}
+				title={t('list.pill.remove', { field: field.label })}
 				onClick={pill.onRemove}
 				className={cn(SEGMENT_CLS, 'px-2 text-muted-foreground hover:text-foreground')}
 			>
@@ -154,6 +163,7 @@ export function FilterButton({
 	onOpenChange: (open: boolean) => void
 	activeCount: number
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<FilterMenu
 			fields={shared.fields}
@@ -169,12 +179,12 @@ export function FilterButton({
 				<Button
 					variant="ghost"
 					className="relative h-8 shrink-0 gap-1.5 rounded-full border border-border bg-background px-2.5 text-[13px] font-medium text-foreground hover:bg-accent max-md:w-8 max-md:px-0"
-					title="Filter (F)"
-					aria-label="Filter"
+					title={t('list.pill.filterShortcut')}
+					aria-label={t('list.pill.filterButton')}
 					aria-keyshortcuts="F"
 				>
 					<SlidersHorizontal size={14} aria-hidden="true" />
-					<span className="max-md:hidden">Filter</span>
+					<span className="max-md:hidden">{t('list.pill.filterButton')}</span>
 					{activeCount > 0 && (
 						<span className="min-w-3.5 rounded-full bg-primary px-1 py-0.5 text-center text-[10px] leading-none text-primary-foreground max-md:absolute max-md:-right-0.5 max-md:-top-0.5">
 							{activeCount}
@@ -188,6 +198,7 @@ export function FilterButton({
 
 /** "+ Filter" at the end of the pill row: the same menu, opened on the fields. */
 export function AddFilterButton({ shared }: { shared: FilterMenuShared }) {
+	const { t } = useTranslation('objects')
 	const [open, setOpen] = useState(false)
 	return (
 		<FilterMenu
@@ -208,7 +219,7 @@ export function AddFilterButton({ shared }: { shared: FilterMenuShared }) {
 					className="h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
 				>
 					<Plus size={12} aria-hidden="true" />
-					Filter
+					{t('list.pill.filterButton')}
 				</Button>
 			}
 		/>

@@ -23,6 +23,7 @@ import {
 } from '@maskin/shared'
 import { Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface PropertyRow {
 	key: number
@@ -71,6 +72,7 @@ export function AddItemTypeDialog({
 	initial?: ItemTypeProposal
 	onCreated: (typeId: string, displayName: string) => void
 }) {
+	const { t } = useTranslation('objects')
 	const createType = useCreateItemType(workspaceId)
 	const [step, setStep] = useState<'form' | 'confirm'>('form')
 	const [name, setName] = useState('')
@@ -128,7 +130,7 @@ export function AddItemTypeDialog({
 			onOpenChange(false)
 			onCreated(created.id, created.display_name)
 		} catch (err) {
-			setServerError(err instanceof ApiError ? err.message : 'Could not add the item type.')
+			setServerError(err instanceof ApiError ? err.message : t('list.addType.failed'))
 			setStep('form')
 		}
 	}
@@ -138,12 +140,14 @@ export function AddItemTypeDialog({
 			<ResponsiveDialogContent>
 				<ResponsiveDialogHeader>
 					<ResponsiveDialogTitle>
-						{step === 'form' ? 'Add item type' : `Add ${plan?.displayName ?? 'item type'}?`}
+						{step === 'form'
+							? t('list.addType.title')
+							: plan
+								? t('list.addType.confirmTitle', { name: plan.displayName })
+								: t('list.addType.confirmTitleFallback')}
 					</ResponsiveDialogTitle>
 					<ResponsiveDialogDescription className={step === 'form' ? 'sr-only' : undefined}>
-						{step === 'form'
-							? 'Name the type and, if you like, give it its own statuses and properties.'
-							: 'Check what will be created. Nothing changes until you confirm.'}
+						{step === 'form' ? t('list.addType.formHint') : t('list.addType.confirmHint')}
 					</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 
@@ -156,30 +160,32 @@ export function AddItemTypeDialog({
 						}}
 					>
 						<div className="space-y-1.5">
-							<Label htmlFor="item-type-name">Name</Label>
+							<Label htmlFor="item-type-name">{t('list.addType.name')}</Label>
 							<Input
 								id="item-type-name"
 								type="text"
 								value={name}
 								onChange={(e) => setName(e.target.value)}
-								placeholder="e.g. Products"
+								placeholder={t('list.addType.namePlaceholder')}
 								maxLength={50}
 								autoFocus
 							/>
 							{problem && <p className="text-xs text-error">{problem}</p>}
 						</div>
 						<div className="space-y-1.5">
-							<Label htmlFor="item-type-statuses">Statuses</Label>
+							<Label htmlFor="item-type-statuses">{t('list.addType.statuses')}</Label>
 							<Input
 								id="item-type-statuses"
 								type="text"
 								value={statuses}
 								onChange={(e) => setStatuses(e.target.value)}
-								placeholder={`Comma-separated. Default: ${ITEM_TYPE_DEFAULT_STATUSES.join(', ')}`}
+								placeholder={t('list.addType.statusesPlaceholder', {
+									statuses: ITEM_TYPE_DEFAULT_STATUSES.join(', '),
+								})}
 							/>
 						</div>
 						<div className="space-y-2">
-							<span className="settings-label block">Properties</span>
+							<span className="settings-label block">{t('list.addType.properties')}</span>
 							{rows.map((row) => (
 								<div key={row.key} className="space-y-2 rounded-lg border border-border p-2.5">
 									<div className="flex items-center gap-2">
@@ -187,14 +193,14 @@ export function AddItemTypeDialog({
 											type="text"
 											value={row.name}
 											onChange={(e) => updateRow(row.key, { name: e.target.value })}
-											placeholder="Property name"
-											aria-label="Property name"
+											placeholder={t('list.addType.propertyName')}
+											aria-label={t('list.addType.propertyName')}
 										/>
 										<Button
 											type="button"
 											variant="ghost"
 											size="icon"
-											aria-label="Remove property"
+											aria-label={t('list.addType.removeProperty')}
 											onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
 										>
 											<X size={14} aria-hidden />
@@ -203,15 +209,15 @@ export function AddItemTypeDialog({
 									<PropertyTypeGrid
 										value={row.type}
 										onChange={(type) => updateRow(row.key, { type })}
-										aria-label="Property type"
+										aria-label={t('list.addType.propertyType')}
 									/>
 									{row.type === 'enum' && (
 										<Input
 											type="text"
 											value={row.options}
 											onChange={(e) => updateRow(row.key, { options: e.target.value })}
-											placeholder="Options, comma-separated, e.g. low, medium, high"
-											aria-label="Property options"
+											placeholder={t('list.addType.optionsPlaceholder')}
+											aria-label={t('list.addType.propertyOptions')}
 										/>
 									)}
 								</div>
@@ -229,16 +235,16 @@ export function AddItemTypeDialog({
 								}}
 							>
 								<Plus size={14} aria-hidden className="mr-1" />
-								Add property
+								{t('list.addType.addProperty')}
 							</Button>
 						</div>
 						{serverError && <p className="text-xs text-error">{serverError}</p>}
 						<ResponsiveDialogFooter>
 							<Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
 							<Button type="submit" disabled={!plan}>
-								Review
+								{t('list.addType.review')}
 							</Button>
 						</ResponsiveDialogFooter>
 					</form>
@@ -247,18 +253,18 @@ export function AddItemTypeDialog({
 						<div className="space-y-4">
 							<dl className="space-y-3 text-sm">
 								<div>
-									<dt className="settings-label">Name</dt>
+									<dt className="settings-label">{t('list.addType.name')}</dt>
 									<dd>{plan.displayName}</dd>
 								</div>
 								<div>
-									<dt className="settings-label">Statuses</dt>
+									<dt className="settings-label">{t('list.addType.statuses')}</dt>
 									<dd>{plan.statuses.join(', ')}</dd>
 								</div>
 								<div>
-									<dt className="settings-label">Properties</dt>
+									<dt className="settings-label">{t('list.addType.properties')}</dt>
 									<dd>
 										{plan.properties.length === 0
-											? 'None yet. You can add them later.'
+											? t('list.addType.noProperties')
 											: plan.properties
 													.map(
 														(p) =>
@@ -269,15 +275,14 @@ export function AddItemTypeDialog({
 								</div>
 							</dl>
 							<p className="text-sm text-muted-foreground">
-								{plan.displayName} will appear in the create menu and the Items list, and you can
-								create the first one right away.
+								{t('list.addType.willAppear', { name: plan.displayName })}
 							</p>
 							<ResponsiveDialogFooter>
 								<Button type="button" variant="ghost" onClick={() => setStep('form')}>
-									Back
+									{t('shared:action.back')}
 								</Button>
 								<Button type="button" onClick={handleCreate} disabled={createType.isPending}>
-									Add {plan.displayName}
+									{t('list.addType.add', { name: plan.displayName })}
 								</Button>
 							</ResponsiveDialogFooter>
 						</div>

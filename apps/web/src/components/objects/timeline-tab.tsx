@@ -25,14 +25,16 @@ import { ApiError } from '@/lib/api'
 import type { ActorListItem, EventResponse, GraphFileSummary, ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { hasDecision } from '@/lib/comment-decision'
-import { relationshipTypeLabel } from '@/lib/constants'
+import { relationshipTypeLabel, statusLabel } from '@/lib/constants'
+import { formatEventDescription } from '@/lib/format-event-description'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { OBJECT_DIFF_FIELDS, findChange, getChangesFromEventData } from '@maskin/shared'
-import { formatEventDescription } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { ArrowDown, ChevronDown, File as FileIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /** Above this many entries in a tab, the count pill renders as `{cutoff}+`.
@@ -191,11 +193,11 @@ type ChipTone = 'status' | 'session' | 'link' | 'update' | 'created' | 'signal'
  */
 type StreamFilter = 'all' | 'comments' | 'decisions' | 'changes'
 
-const FILTERS: Array<{ id: StreamFilter; label: string }> = [
-	{ id: 'all', label: 'All' },
-	{ id: 'comments', label: 'Comments' },
-	{ id: 'decisions', label: 'Decisions' },
-	{ id: 'changes', label: 'Changes' },
+const FILTERS: Array<{ id: StreamFilter }> = [
+	{ id: 'all' },
+	{ id: 'comments' },
+	{ id: 'decisions' },
+	{ id: 'changes' },
 ]
 
 /**
@@ -209,18 +211,19 @@ function isDecisionComment(event: EventResponse): boolean {
 
 // Past-participle inverses for inbound relationships (matches
 // activity/relationship-node.tsx's INBOUND_VERB).
-const INBOUND_VERB: Record<string, string> = {
-	informs: 'informed by',
-	breaks_into: 'part of',
-	blocks: 'blocked by',
-	relates_to: 'related to',
-	duplicates: 'duplicated by',
-	attached: 'attached to',
-}
+const INBOUND_VERB_TYPES = new Set([
+	'informs',
+	'breaks_into',
+	'blocks',
+	'relates_to',
+	'duplicates',
+	'attached',
+])
 
 function relationshipVerb(type: string, direction: 'outbound' | 'inbound'): string {
 	if (direction === 'outbound') return relationshipTypeLabel(type)
-	return INBOUND_VERB[type] ?? `← ${relationshipTypeLabel(type)}`
+	if (INBOUND_VERB_TYPES.has(type)) return i18n.t(`objects:related.inbound.${type}`)
+	return `← ${relationshipTypeLabel(type)}`
 }
 
 const OBJECT_ENTITY_TYPES = new Set(['bet', 'task', 'insight', 'knowledge'])
@@ -245,16 +248,18 @@ const DOT_TONE_CLASSES: Record<ChipTone, string> = {
 
 function eventChip(event: EventResponse): { label: string; tone: ChipTone } {
 	const { action } = event
-	if (action === 'status_changed') return { label: 'Status', tone: 'status' }
+	const chip = (key: string) => i18n.t(`objects:related.timeline.chip.${key}`)
+	if (action === 'status_changed') return { label: chip('status'), tone: 'status' }
 	if (action.startsWith('session_')) {
 		const failed = action === 'session_failed' || action === 'session_timeout'
-		return { label: 'Session', tone: failed ? 'signal' : 'session' }
+		return { label: chip('session'), tone: failed ? 'signal' : 'session' }
 	}
-	if (action === 'trigger_fired') return { label: 'Trigger', tone: 'session' }
-	if (action === 'created') return { label: 'Created', tone: 'created' }
-	if (action === 'deleted') return { label: 'Deleted', tone: 'signal' }
-	if (action === 'verified' || action === 'unverified') return { label: 'Verified', tone: 'update' }
-	return { label: 'Update', tone: 'update' }
+	if (action === 'trigger_fired') return { label: chip('trigger'), tone: 'session' }
+	if (action === 'created') return { label: chip('created'), tone: 'created' }
+	if (action === 'deleted') return { label: chip('deleted'), tone: 'signal' }
+	if (action === 'verified' || action === 'unverified')
+		return { label: chip('verified'), tone: 'update' }
+	return { label: chip('update'), tone: 'update' }
 }
 
 /**
@@ -268,7 +273,11 @@ function eventReference(
 ): { verb: string; objectId: string } | undefined {
 	if (!OBJECT_ENTITY_TYPES.has(event.entityType)) return undefined
 	if (event.entityId === pageObjectId) return undefined
-	const verb = event.action === 'deleted' ? 'from' : 'on'
+	const verb = i18n.t(
+		event.action === 'deleted'
+			? 'objects:related.timeline.verbFrom'
+			: 'objects:related.timeline.verbOn',
+	)
 	return { verb, objectId: event.entityId }
 }
 
@@ -327,6 +336,7 @@ export function TimelineTab({
 	 * Deduped against the graph events by event id. */
 	additionalEvents?: EventResponse[]
 }) {
+	const { t } = useTranslation('objects')
 	const { workspaceId } = useWorkspace()
 	const {
 		data: graph,
@@ -438,7 +448,7 @@ export function TimelineTab({
 				key: `rel-${rel.id}`,
 				time: rel.createdAt,
 				actorId: rel.createdBy,
-				text: 'linked this',
+				text: t('related.timeline.linkedThis'),
 				chipLabel: 'Link',
 				chipTone: 'link',
 				eventType: 'link',
@@ -481,7 +491,7 @@ export function TimelineTab({
 		// the prototype's descending spine.
 		rows.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? ''))
 		return rows
-	}, [events, relationships, actorsById, objectsById, filesById, object.id, workspaceId])
+	}, [events, relationships, actorsById, objectsById, filesById, object.id, workspaceId, t])
 
 	const counts = useMemo(() => {
 		let comments = 0
@@ -546,11 +556,11 @@ export function TimelineTab({
 			{
 				onError: () => {
 					setUnreadDismissed(false)
-					toast.error('Failed to mark as read')
+					toast.error(t('related.timeline.markReadFailed'))
 				},
 			},
 		)
-	}, [markRead, object.id, latestCommentEventId, loopUnread, unreadCount])
+	}, [markRead, object.id, latestCommentEventId, loopUnread, unreadCount, t])
 	const firstUnreadId = useMemo(() => {
 		if (unreadEventIds.size === 0) return null
 		let min: number | null = null
@@ -715,7 +725,9 @@ export function TimelineTab({
 						className="inline-flex h-6 items-center gap-2 rounded-full border border-dashed border-border px-[11px] transition-colors hover:border-border-strong hover:bg-muted/40"
 					>
 						<span className="text-[11.5px] font-semibold text-muted-foreground">
-							{open ? `Hide ${row.rows.length} updates` : `${row.rows.length} agent updates`}
+							{open
+								? t('related.timeline.hideUpdates', { count: row.rows.length })
+								: t('related.timeline.agentUpdates', { count: row.rows.length })}
 						</span>
 						{/* The span the fold covers, oldest → newest (mockup 1211). */}
 						{!open && foldRange(row.rows) && (
@@ -761,7 +773,7 @@ export function TimelineTab({
 			 */}
 			{loopUnread && (
 				<output className="sr-only" aria-live="polite" aria-atomic="true">
-					{showUnreadDivider ? `${unreadCount} unread activity items` : ''}
+					{showUnreadDivider ? t('related.timeline.unreadActivity', { count: unreadCount }) : ''}
 				</output>
 			)}
 			<div className="flex flex-wrap items-center gap-1.5 pb-2 pt-2.5">
@@ -774,7 +786,10 @@ export function TimelineTab({
 							key={f.id}
 							type="button"
 							aria-pressed={active}
-							aria-label={`${f.label} (${rawCount})`}
+							aria-label={t('related.timeline.filterAria', {
+								label: t(`related.timeline.filter.${f.id}`),
+								count: rawCount,
+							})}
 							onClick={() => setFilter(f.id)}
 							className={cn(
 								'inline-flex h-[26px] items-center gap-1.5 rounded-full border border-border px-[11px] text-[11.5px] font-semibold transition-colors',
@@ -783,7 +798,7 @@ export function TimelineTab({
 									: 'text-muted-foreground hover:border-border-hover hover:text-foreground',
 							)}
 						>
-							{f.label}
+							{t(`related.timeline.filter.${f.id}`)}
 							<span
 								aria-hidden="true"
 								className={cn(
@@ -807,11 +822,11 @@ export function TimelineTab({
 						type="button"
 						onClick={() => {
 							setFilter('all')
-							setJumpTick((t) => t + 1)
+							setJumpTick((tick) => tick + 1)
 						}}
 						className="ml-auto inline-flex h-[26px] items-center gap-1.5 rounded-full bg-brand-subtle px-[11px] text-[11.5px] font-bold text-brand-subtle-foreground transition-colors hover:bg-brand/20"
 					>
-						{unreadCount} {unreadCount === 1 ? 'new update' : 'new updates'}
+						{t('related.timeline.newUpdates', { count: unreadCount })}
 						<ArrowDown size={12} aria-hidden="true" />
 					</button>
 				)}
@@ -822,27 +837,29 @@ export function TimelineTab({
 				// composer lives outside this tab (object-detail-shell), so only the
 				// list area carries the error.
 				<EmptyState
-					title="Activity did not load"
+					title={t('related.timeline.loadFailedTitle')}
 					description={
 						graphNetworkError
-							? 'Your connection dropped. Nothing was lost.'
-							: 'Something went wrong on our side. Nothing was lost.'
+							? t('related.timeline.networkDropped')
+							: t('related.timeline.serverError')
 					}
 					className="py-8"
 					action={
 						<Button variant="outline" size="sm" onClick={() => refetchGraph()}>
-							Try again
+							{t('shared:action.retry')}
 						</Button>
 					}
 				/>
 			) : visible.length === 0 ? (
 				<div className="flex flex-col items-center gap-2.5 px-3 py-8 text-center">
 					<p className="text-[12.5px] text-muted-foreground">
-						{filter === 'all' ? 'No activity yet.' : 'Nothing in this view yet.'}
+						{filter === 'all'
+							? t('related.timeline.noActivity')
+							: t('related.timeline.nothingInView')}
 					</p>
 					{filter !== 'all' && (
 						<Button variant="outline" size="sm" onClick={() => setFilter('all')}>
-							Show all activity
+							{t('related.timeline.showAll')}
 						</Button>
 					)}
 				</div>
@@ -873,6 +890,7 @@ export function TimelineTab({
  * `@/components/timeline/new-divider` instead.
  */
 function PolishUnreadDivider({ count, onMarkRead }: { count: number; onMarkRead: () => void }) {
+	const { t } = useTranslation('objects')
 	return (
 		<div className="relative z-[3] flex items-center gap-2.5 pb-1.5 pt-2">
 			<span aria-hidden="true" className="h-px flex-1 bg-destructive/40" />
@@ -880,14 +898,14 @@ function PolishUnreadDivider({ count, onMarkRead }: { count: number; onMarkRead:
 				data-testid="loops-v4-unread-divider"
 				className="rounded-full bg-destructive/10 px-2.5 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.11em] text-destructive"
 			>
-				NEW · {count} unread
+				{t('related.timeline.polishUnread', { count })}
 			</span>
 			<button
 				type="button"
 				onClick={onMarkRead}
 				className="text-[10.5px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
 			>
-				Mark read
+				{t('related.timeline.markRead')}
 			</button>
 			<span aria-hidden="true" className="h-px w-3 bg-destructive/40" />
 		</div>
@@ -904,6 +922,7 @@ function PolishUnreadDivider({ count, onMarkRead }: { count: number; onMarkRead:
  * behind it already has its own rail so the divider only needs to punctuate.
  */
 function EarlierDivider() {
+	const { t } = useTranslation('objects')
 	return (
 		<div aria-hidden="true" className="relative z-[3] flex items-center gap-2.5 pb-1.5 pt-2">
 			<span className="h-px flex-1 bg-muted" />
@@ -911,7 +930,7 @@ function EarlierDivider() {
 				data-testid="loops-v4-earlier-divider"
 				className="rounded-full bg-muted px-2.5 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.11em] text-muted-foreground"
 			>
-				EARLIER
+				{t('related.timeline.earlier')}
 			</span>
 			<span className="h-px w-3 bg-muted" />
 		</div>
@@ -927,8 +946,9 @@ function EventRow({
 	actorsById: Map<string, ActorListItem>
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const actor = entry.actorId ? actorsById.get(entry.actorId) : undefined
-	const who = actor?.name ?? 'Someone'
+	const who = actor?.name ?? t('related.timeline.someone')
 
 	// An edge row is not a sentence — the mockup reads it as `<when> <verb>
 	// <object>` behind a square node (1258–1272), so the linked object is the
@@ -1002,7 +1022,7 @@ function EventRow({
 							CHIP_TONE_CLASSES[entry.chipTone],
 						)}
 					>
-						{entry.newStatus.replace(/_/g, ' ')}
+						{statusLabel(entry.newStatus).toLowerCase()}
 					</Badge>
 				)}
 				{entry.reference && (
@@ -1073,9 +1093,12 @@ function SessionReferenceChip({
 	workspaceId: string
 	actorsById: Map<string, ActorListItem>
 }) {
+	const { t } = useTranslation('objects')
 	const { data: session } = useSession(sessionId, workspaceId)
 	const actor = session ? actorsById.get(session.actorId) : undefined
-	const label = actor ? `${actor.name} session` : 'Session'
+	const label = actor
+		? t('related.timeline.sessionOf', { name: actor.name })
+		: t('related.timeline.chip.session')
 	const className =
 		'inline-flex min-w-0 items-center gap-1.5 rounded px-1 -mx-1 py-0.5 text-xs text-foreground'
 

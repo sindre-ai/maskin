@@ -1,4 +1,5 @@
 import type { EventResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 import {
 	type CommentDecision,
@@ -76,5 +77,5 @@ export function defaultOnSilenceLine(
 		hour: '2-digit',
 		minute: '2-digit',
 	})
-	return `If nobody answers by ${when}, the default is "${option.label}".`
+	return i18n.t('objects:foryou.silenceDefault', { when, option: option.label })
 }

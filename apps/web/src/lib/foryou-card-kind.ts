@@ -4,6 +4,7 @@ import type {
 	LatestMentionDecisionDraft,
 	UnreadItem,
 } from '@/lib/api'
+import i18n from '@/lib/i18n'
 
 // The two action-UI weights a For You card renders.
 // - `decision` → the agent asked for a call, and authored the options
@@ -126,7 +127,7 @@ export function cardHeadline(item: UnreadItem): string {
 	// A curated item with no source comment still says what is needed from the person.
 	if (item.curated?.headline.trim()) return item.curated.headline.trim()
 
-	return item.object?.title?.trim() || 'Untitled'
+	return item.object?.title?.trim() || i18n.t('objects:foryou.untitled')
 }
 
 /**

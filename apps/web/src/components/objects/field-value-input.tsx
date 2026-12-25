@@ -7,6 +7,7 @@ import {
 	SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 export interface FieldDefinition {
 	name: string
@@ -41,7 +42,7 @@ export function FieldValueInput({
 	value,
 	fieldDef,
 	onChange,
-	placeholder = 'Any',
+	placeholder,
 	className,
 	autoFocus,
 	onBlur,
@@ -49,6 +50,8 @@ export function FieldValueInput({
 	selectDefaultOpen,
 	onSelectOpenChange,
 }: FieldValueInputProps) {
+	const { t } = useTranslation('objects')
+	placeholder ??= t('detail.value.any')
 	switch (type) {
 		case 'boolean':
 			return (
@@ -62,8 +65,8 @@ export function FieldValueInput({
 						<SelectValue placeholder={placeholder} />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="true">Yes</SelectItem>
-						<SelectItem value="false">No</SelectItem>
+						<SelectItem value="true">{t('detail.value.yes')}</SelectItem>
+						<SelectItem value="false">{t('detail.value.no')}</SelectItem>
 					</SelectContent>
 				</Select>
 			)

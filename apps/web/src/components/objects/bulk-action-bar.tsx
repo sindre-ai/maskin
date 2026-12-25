@@ -25,6 +25,7 @@ import {
 import { cn } from '@/lib/cn'
 import { Archive, Brackets, ExternalLink, Link, MessageSquare, Trash2, Type, X } from 'lucide-react'
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface BulkActionBarOption {
 	value: string
@@ -123,6 +124,7 @@ export function BulkActionBar({
 	onDelete,
 	onClear,
 }: BulkActionBarProps) {
+	const { t } = useTranslation('objects')
 	const visible = selectedCount > 0
 	// Selecting is reading; everything this bar does to the selection is a write.
 	const canWrite = useCanWrite()
@@ -191,16 +193,18 @@ export function BulkActionBar({
 		if (!visible && confirmOpen) setConfirmOpen(false)
 	}, [visible, confirmOpen])
 
-	const plural = selectedCount === 1 ? '' : 's'
-	const copyLinkLabel = `Copy link${plural}`
-	const copyTitleLabel = `Copy title${plural}`
-	const copyTitleAsLinkLabel = `Copy title${plural} as link${plural}`
-	const openLinksLabel = `Open in new tab${plural}`
+	const copyLinkLabel = t('list.bulk.copyLink', { count: selectedCount })
+	const copyTitleLabel = t('list.bulk.copyTitle', { count: selectedCount })
+	const copyTitleAsLinkLabel = t('list.bulk.copyTitleAsLink', { count: selectedCount })
+	const copyTitleAsLinkMarkdownLabel = t('list.bulk.copyTitleAsLinkMarkdown', {
+		count: selectedCount,
+	})
+	const openLinksLabel = t('list.bulk.openLinks', { count: selectedCount })
 
 	return (
 		<TooltipProvider delayDuration={150}>
 			<section
-				aria-label="Bulk actions"
+				aria-label={t('list.bulk.region')}
 				aria-hidden={!visible}
 				inert={!visible || undefined}
 				className={cn(
@@ -216,20 +220,22 @@ export function BulkActionBar({
 				<div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
 					<span
 						className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-accent px-2 text-xs font-medium text-accent-foreground"
-						aria-label={`${selectedCount} selected`}
+						aria-label={t('list.bulk.selectedAria', { count: selectedCount })}
 					>
 						{selectedCount}
 					</span>
-					<span className="hidden text-sm text-muted-foreground sm:inline">selected</span>
+					<span className="hidden text-sm text-muted-foreground sm:inline">
+						{t('list.bulk.selected')}
+					</span>
 
 					{canSelectAll && (
 						<button
 							type="button"
 							onClick={onSelectAll}
-							title="Select all (a)"
+							title={t('list.bulk.selectAllTitle')}
 							className="shrink-0 whitespace-nowrap text-xs font-semibold text-brand hover:underline"
 						>
-							Select all {totalCount}
+							{t('list.bulk.selectAll', { count: totalCount })}
 						</button>
 					)}
 
@@ -242,10 +248,10 @@ export function BulkActionBar({
 							size="sm"
 							className="shrink-0"
 							onClick={onAskAgent}
-							title="Send these to a new chat as references"
+							title={t('list.bulk.askAgentTitle')}
 						>
 							<MessageSquare className="size-4" />
-							Ask an agent
+							{t('list.bulk.askAgent')}
 						</Button>
 					)}
 
@@ -257,9 +263,9 @@ export function BulkActionBar({
 								className="shrink-0"
 								disabled={!canWrite}
 								onClick={onAnswerAsks}
-								aria-label={`Answer ${askCount} asks`}
+								aria-label={t('list.bulk.answerAsksAria', { count: askCount })}
 							>
-								Answer {askCount} {askCount === 1 ? 'ask' : 'asks'}
+								{t('list.bulk.answerAsks', { count: askCount })}
 							</Button>
 						</ViewerTooltip>
 					)}
@@ -277,10 +283,10 @@ export function BulkActionBar({
 							>
 								<SelectTrigger
 									size="pill"
-									aria-label="Set status"
+									aria-label={t('list.bulk.setStatus')}
 									className="data-[placeholder]:text-foreground"
 								>
-									<SelectValue placeholder="Status" />
+									<SelectValue placeholder={t('list.bulk.status')} />
 								</SelectTrigger>
 								<SelectContent>
 									{statusOptions.map((opt) => (
@@ -307,10 +313,10 @@ export function BulkActionBar({
 						>
 							<SelectTrigger
 								size="pill"
-								aria-label="Set driver"
+								aria-label={t('list.bulk.setDriver')}
 								className="data-[placeholder]:text-foreground"
 							>
-								<SelectValue placeholder="Driver" />
+								<SelectValue placeholder={t('list.bulk.driver')} />
 							</SelectTrigger>
 							<SelectContent>
 								{ownerOptions.map((opt) => (
@@ -380,7 +386,7 @@ export function BulkActionBar({
 										<Brackets className="size-4" />
 									</Button>
 								</TooltipTrigger>
-								<TooltipContent>{`${copyTitleAsLinkLabel} (Markdown)`}</TooltipContent>
+								<TooltipContent>{copyTitleAsLinkMarkdownLabel}</TooltipContent>
 							</Tooltip>
 						)}
 						{onOpenLinks && (
@@ -418,11 +424,11 @@ export function BulkActionBar({
 									emitCommit('archive')
 									onArchive()
 								}}
-								aria-label="Archive selected"
-								title="Archive (e)"
+								aria-label={t('list.bulk.archiveSelected')}
+								title={t('list.bulk.archiveTitle')}
 							>
 								<Archive className="size-4" />
-								Archive
+								{t('list.bulk.archive')}
 							</Button>
 						</ViewerTooltip>
 					)}
@@ -435,10 +441,10 @@ export function BulkActionBar({
 								className="text-destructive hover:bg-destructive/10 hover:text-destructive"
 								disabled={!canWrite}
 								onClick={() => setConfirmOpen(true)}
-								aria-label="Delete selected"
+								aria-label={t('list.bulk.deleteSelected')}
 							>
 								<Trash2 className="size-4" />
-								Delete
+								{t('shared:action.delete')}
 							</Button>
 						</ViewerTooltip>
 					)}
@@ -448,7 +454,7 @@ export function BulkActionBar({
 						size="icon"
 						className="size-8 rounded-full"
 						onClick={onClear}
-						aria-label="Clear selection"
+						aria-label={t('list.bulk.clearSelection')}
 					>
 						<X className="size-4" />
 					</Button>
@@ -458,14 +464,12 @@ export function BulkActionBar({
 			<Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Delete {selectedCount} selected?</DialogTitle>
-						<DialogDescription>
-							This permanently removes the selected items. This action cannot be undone.
-						</DialogDescription>
+						<DialogTitle>{t('list.bulk.deleteTitle', { count: selectedCount })}</DialogTitle>
+						<DialogDescription>{t('list.bulk.deleteBody')}</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
 						<Button type="button" variant="outline" onClick={() => setConfirmOpen(false)}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button
 							type="button"
@@ -478,7 +482,7 @@ export function BulkActionBar({
 								}
 							}}
 						>
-							Delete
+							{t('shared:action.delete')}
 						</Button>
 					</DialogFooter>
 				</DialogContent>

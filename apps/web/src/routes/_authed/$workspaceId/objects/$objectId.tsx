@@ -13,6 +13,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { getDefaultStatusForType } from '@maskin/module-sdk'
 import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -31,6 +32,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/objects/$objectId')(
 })
 
 function ObjectDetailPage() {
+	const { t } = useTranslation('objects')
 	const { objectId } = Route.useParams()
 	const { tab, comment: focusCommentId } = Route.useSearch()
 	const navigateTab = Route.useNavigate()
@@ -90,10 +92,10 @@ function ObjectDetailPage() {
 				title: data.title,
 				status: getDefaultStatus(data.type),
 			})
-			toast.success('Item created')
+			toast.success(t('detail.route.created'))
 		} catch (err) {
 			isCreatedRef.current = false
-			toast.error(err instanceof Error ? err.message : 'Failed to create item')
+			toast.error(err instanceof Error ? err.message : t('detail.route.createFailed'))
 		}
 	}
 
@@ -101,10 +103,10 @@ function ObjectDetailPage() {
 		(data: { title?: string; content?: string; status?: string }) => {
 			updateObject.mutate(
 				{ id: objectId, data },
-				{ onError: () => toast.error('Could not save your changes') },
+				{ onError: () => toast.error(t('detail.route.saveFailed')) },
 			)
 		},
-		[objectId, updateObject],
+		[objectId, updateObject, t],
 	)
 
 	if (isLoading && !isCreated) {
@@ -126,7 +128,7 @@ function ObjectDetailPage() {
 		return (
 			<div className="max-w-3xl mx-auto">
 				<QueryStateError
-					title="Couldn't load this item"
+					title={t('detail.route.loadFailed')}
 					error={nonNotFoundError}
 					onRetry={() => refetch()}
 				/>

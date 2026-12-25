@@ -18,10 +18,12 @@ import type {
 } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { fileTypeLabel, formatSize } from '@/lib/file-utils'
+import i18n from '@/lib/i18n'
 import { readDue } from '@/lib/object-detail-meta'
 import { Link } from '@tanstack/react-router'
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { MetadataProperties } from './metadata-properties'
 import { ObjectFiles } from './object-files'
 import { OwnerSelect, StatusSelect } from './property-selects'
@@ -56,6 +58,7 @@ export function ObjectPropertiesSidebar({
 	onUpdateStatus?: (status: string) => void
 	onUpdateDriver: (driver: string | null) => void
 }) {
+	const { t } = useTranslation('objects')
 	const { data: actors } = useActors(workspaceId)
 	const flow = useObjectFlow(workspaceId, object.id)
 	const due = readDue(object)
@@ -80,7 +83,7 @@ export function ObjectPropertiesSidebar({
 			className="pointer-events-auto"
 		>
 			<SidebarHeader className="flex-row items-center justify-between gap-2 border-b border-border px-3 py-2">
-				<span className="eyebrow">Properties</span>
+				<span className="eyebrow">{t('detail.sidebar.title')}</span>
 				<CollapseToggle />
 			</SidebarHeader>
 			<SidebarContent className="min-h-0 flex-1 overflow-y-auto px-3 py-3.5">
@@ -90,7 +93,7 @@ export function ObjectPropertiesSidebar({
 					    so neither repeats here. A row whose data is missing is not drawn. */}
 					<CorePropertyRow label="type">
 						<span className="text-[12.5px] font-semibold text-secondary-foreground">
-							{object.type}
+							{t(`detail.typeName.${object.type}`, { defaultValue: object.type })}
 						</span>
 					</CorePropertyRow>
 					{members && (
@@ -121,7 +124,9 @@ export function ObjectPropertiesSidebar({
 					{/* `attention` says who the object is waiting on (mockup `odCore`). */}
 					{needsYou && (
 						<CorePropertyRow label="attention">
-							<span className="text-[12.5px] font-semibold text-warning">Needs you</span>
+							<span className="text-[12.5px] font-semibold text-warning">
+								{t('detail.sidebar.needsYou')}
+							</span>
 						</CorePropertyRow>
 					)}
 					{flow && (
@@ -163,7 +168,7 @@ export function ObjectPropertiesSidebar({
 				</div>
 
 				<div className="mt-5 border-t border-border pt-5">
-					<SectionLabel>Custom fields</SectionLabel>
+					<SectionLabel>{t('detail.sidebar.customFields')}</SectionLabel>
 					<div className="mt-2">
 						<MetadataProperties object={object} />
 					</div>
@@ -198,6 +203,7 @@ function SubscribedSection({
 	object: ObjectResponse
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const { data: subscribers } = useSubscribers(workspaceId, 'object', object.id)
 	const { data: graph } = useObjectGraph(workspaceId, object.id)
 	const { data: actors } = useActors(workspaceId)
@@ -232,9 +238,11 @@ function SubscribedSection({
 	return (
 		<div className="flex flex-col">
 			<div className="flex items-center gap-2">
-				<SectionLabel>Subscribed</SectionLabel>
+				<SectionLabel>{t('detail.sidebar.subscribed')}</SectionLabel>
 				<span className="min-w-0 flex-1 truncate text-[10.5px] text-muted-foreground">
-					{object.is_subscribed ? 'everyone here gets timeline updates' : 'you are not on this one'}
+					{object.is_subscribed
+						? t('detail.sidebar.subscribedAll')
+						: t('detail.sidebar.subscribedNot')}
 				</span>
 			</div>
 			{rows.length > 0 && (
@@ -273,7 +281,7 @@ function SubscribedSection({
 						: subscribe.mutate({ entityType: 'object', entityId: object.id })
 				}
 			>
-				{object.is_subscribed ? 'Unsubscribe' : 'Subscribe'}
+				{object.is_subscribed ? t('detail.sidebar.unsubscribe') : t('detail.sidebar.subscribe')}
 			</Button>
 		</div>
 	)
@@ -285,10 +293,10 @@ function subscriberReason(
 	object: ObjectResponse,
 	currentActorId: string | undefined,
 ): string {
-	if (actorId === currentActorId) return 'you own the outcome'
-	if (actorId === object.driver) return 'drives this item'
-	if (actorId === object.createdBy) return 'created it'
-	return 'posts to this timeline'
+	if (actorId === currentActorId) return i18n.t('objects:detail.sidebar.reasonOwn')
+	if (actorId === object.driver) return i18n.t('objects:detail.sidebar.reasonDrives')
+	if (actorId === object.createdBy) return i18n.t('objects:detail.sidebar.reasonCreated')
+	return i18n.t('objects:detail.sidebar.reasonPosts')
 }
 
 // The drawer's mono section markers (mockup 1437, 1479, 1490).
@@ -298,10 +306,11 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 
 // 84px label column, mockup 1383.
 export function CorePropertyRow({ label, children }: { label: string; children: React.ReactNode }) {
+	const { t } = useTranslation('objects')
 	return (
 		<div className="flex items-center gap-2.5 py-1">
 			<span className="w-[84px] shrink-0 truncate text-[11.5px] text-muted-foreground">
-				{label}
+				{t(`detail.sidebar.row.${label.replace(' ', '_')}`, { defaultValue: label })}
 			</span>
 			<div className="min-w-0 flex-1">{children}</div>
 		</div>
@@ -311,6 +320,7 @@ export function CorePropertyRow({ label, children }: { label: string; children: 
 // A rail-friendly toggle in the sidebar header: PanelRight icon button that
 // collapses the sidebar fully off-canvas (no persistent rail).
 export function CollapseToggle({ buttonRef }: { buttonRef?: React.Ref<HTMLButtonElement> }) {
+	const { t } = useTranslation('objects')
 	const { toggleSidebar, state, isMobile, openMobile } = useSidebar()
 	// A phone opens the drawer as a sheet, which has its own open bit.
 	const expanded = isMobile ? openMobile : state === 'expanded'
@@ -322,7 +332,7 @@ export function CollapseToggle({ buttonRef }: { buttonRef?: React.Ref<HTMLButton
 			size="icon"
 			className="size-7 text-muted-foreground"
 			onClick={toggleSidebar}
-			aria-label={expanded ? 'Collapse properties' : 'Expand properties'}
+			aria-label={expanded ? t('detail.sidebar.collapse') : t('detail.sidebar.expand')}
 			aria-expanded={expanded}
 		>
 			<X size={16} />
@@ -355,6 +365,7 @@ export function FilePropertiesSidebar({
 	open: boolean
 	onEscape: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const closeRef = useRef<HTMLButtonElement>(null)
 	const { isMobile } = useSidebar()
 	useEffect(() => {
@@ -366,7 +377,7 @@ export function FilePropertiesSidebar({
 			{/* On a phone the primitive's Sheet is already the dialog. */}
 			<div
 				role={isMobile ? undefined : 'dialog'}
-				aria-label={isMobile ? undefined : 'Properties'}
+				aria-label={isMobile ? undefined : t('detail.sidebar.title')}
 				className="flex min-h-0 flex-1 flex-col"
 				onKeyDown={(e) => {
 					if (e.key !== 'Escape') return
@@ -375,7 +386,7 @@ export function FilePropertiesSidebar({
 				}}
 			>
 				<SidebarHeader className="flex-row items-center justify-between gap-2 border-b border-border px-3 py-2">
-					<span className="eyebrow">properties</span>
+					<span className="eyebrow">{t('detail.sidebar.titleLower')}</span>
 					<CollapseToggle buttonRef={closeRef} />
 				</SidebarHeader>
 				<SidebarContent className="min-h-0 flex-1 overflow-y-auto px-3 py-3.5">
