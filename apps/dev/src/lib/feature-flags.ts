@@ -132,6 +132,17 @@ export const FLAGS = {
 	 */
 	WHY_PAGE: 'why-page',
 	/**
+	 * Gates the decision trail page and its export (bet
+	 * [Protokol decision record](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d40d4b21-e47b-4896-821a-c20226e6b93b),
+	 * task [Show the trail page and export it](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0ab6e64b-c8d1-4348-beb8-ed7c8aa30fa4)):
+	 * one page listing every decision record with who decided, the outcome, the actions that follow
+	 * and the source, and an export (markdown or CSV) made after a preview. Web, actor-scoped: the
+	 * route reads it once. Off means no page opens. The two routes behind it (GET and POST under
+	 * /api/decision-trail) are additive and safe with the flag off: the first reads, the second
+	 * returns text and writes nothing. Retire once the page is on for everyone.
+	 */
+	DECISION_TRAIL: 'decision-trail',
+	/**
 	 * Gates the one autonomy page in Settings (bet [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
 	 * task [Build one page for the ladder](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/67df0b05-8ad6-4e19-8caf-9bf87d364287)):
 	 * the ladder per tool group, every exception row with its effective answer, the floors, the

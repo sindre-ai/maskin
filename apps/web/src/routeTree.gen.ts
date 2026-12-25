@@ -29,6 +29,7 @@ import { Route as AuthedStartTrialWorkspaceIdRouteImport } from './routes/_authe
 import { Route as AuthedWorkspaceIdSettingsRouteImport } from './routes/_authed/$workspaceId/settings'
 import { Route as AuthedWorkspaceIdSearchRouteImport } from './routes/_authed/$workspaceId/search'
 import { Route as AuthedWorkspaceIdProfileRouteImport } from './routes/_authed/$workspaceId/profile'
+import { Route as AuthedWorkspaceIdDecisionTrailRouteImport } from './routes/_authed/$workspaceId/decision-trail'
 import { Route as AuthedWorkspaceIdChatsRouteImport } from './routes/_authed/$workspaceId/chats'
 import { Route as AuthedWorkspaceIdWhyIndexRouteImport } from './routes/_authed/$workspaceId/why/index'
 import { Route as AuthedWorkspaceIdTriggersIndexRouteImport } from './routes/_authed/$workspaceId/triggers/index'
@@ -170,6 +171,12 @@ const AuthedWorkspaceIdProfileRoute =
   AuthedWorkspaceIdProfileRouteImport.update({
     id: '/profile',
     path: '/profile',
+    getParentRoute: () => AuthedWorkspaceIdRoute,
+  } as any)
+const AuthedWorkspaceIdDecisionTrailRoute =
+  AuthedWorkspaceIdDecisionTrailRouteImport.update({
+    id: '/decision-trail',
+    path: '/decision-trail',
     getParentRoute: () => AuthedWorkspaceIdRoute,
   } as any)
 const AuthedWorkspaceIdChatsRoute = AuthedWorkspaceIdChatsRouteImport.update({
@@ -422,6 +429,7 @@ export interface FileRoutesByFullPath {
   '/prototypes/above-title-header': typeof PrototypesAboveTitleHeaderRoute
   '/prototypes/gallery': typeof PrototypesGalleryRoute
   '/$workspaceId/chats': typeof AuthedWorkspaceIdChatsRouteWithChildren
+  '/$workspaceId/decision-trail': typeof AuthedWorkspaceIdDecisionTrailRoute
   '/$workspaceId/profile': typeof AuthedWorkspaceIdProfileRoute
   '/$workspaceId/search': typeof AuthedWorkspaceIdSearchRoute
   '/$workspaceId/settings': typeof AuthedWorkspaceIdSettingsRouteWithChildren
@@ -480,6 +488,7 @@ export interface FileRoutesByTo {
   '/prototypes/above-title-header': typeof PrototypesAboveTitleHeaderRoute
   '/prototypes/gallery': typeof PrototypesGalleryRoute
   '/': typeof AuthedIndexRoute
+  '/$workspaceId/decision-trail': typeof AuthedWorkspaceIdDecisionTrailRoute
   '/$workspaceId/profile': typeof AuthedWorkspaceIdProfileRoute
   '/$workspaceId/search': typeof AuthedWorkspaceIdSearchRoute
   '/start-trial/$workspaceId': typeof AuthedStartTrialWorkspaceIdRoute
@@ -540,6 +549,7 @@ export interface FileRoutesById {
   '/prototypes/gallery': typeof PrototypesGalleryRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/$workspaceId/chats': typeof AuthedWorkspaceIdChatsRouteWithChildren
+  '/_authed/$workspaceId/decision-trail': typeof AuthedWorkspaceIdDecisionTrailRoute
   '/_authed/$workspaceId/profile': typeof AuthedWorkspaceIdProfileRoute
   '/_authed/$workspaceId/search': typeof AuthedWorkspaceIdSearchRoute
   '/_authed/$workspaceId/settings': typeof AuthedWorkspaceIdSettingsRouteWithChildren
@@ -602,6 +612,7 @@ export interface FileRouteTypes {
     | '/prototypes/above-title-header'
     | '/prototypes/gallery'
     | '/$workspaceId/chats'
+    | '/$workspaceId/decision-trail'
     | '/$workspaceId/profile'
     | '/$workspaceId/search'
     | '/$workspaceId/settings'
@@ -660,6 +671,7 @@ export interface FileRouteTypes {
     | '/prototypes/above-title-header'
     | '/prototypes/gallery'
     | '/'
+    | '/$workspaceId/decision-trail'
     | '/$workspaceId/profile'
     | '/$workspaceId/search'
     | '/start-trial/$workspaceId'
@@ -719,6 +731,7 @@ export interface FileRouteTypes {
     | '/prototypes/gallery'
     | '/_authed/'
     | '/_authed/$workspaceId/chats'
+    | '/_authed/$workspaceId/decision-trail'
     | '/_authed/$workspaceId/profile'
     | '/_authed/$workspaceId/search'
     | '/_authed/$workspaceId/settings'
@@ -919,6 +932,13 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/$workspaceId/profile'
       preLoaderRoute: typeof AuthedWorkspaceIdProfileRouteImport
+      parentRoute: typeof AuthedWorkspaceIdRoute
+    }
+    '/_authed/$workspaceId/decision-trail': {
+      id: '/_authed/$workspaceId/decision-trail'
+      path: '/decision-trail'
+      fullPath: '/$workspaceId/decision-trail'
+      preLoaderRoute: typeof AuthedWorkspaceIdDecisionTrailRouteImport
       parentRoute: typeof AuthedWorkspaceIdRoute
     }
     '/_authed/$workspaceId/chats': {
@@ -1291,6 +1311,7 @@ const AuthedWorkspaceIdSettingsRouteWithChildren =
 
 interface AuthedWorkspaceIdRouteChildren {
   AuthedWorkspaceIdChatsRoute: typeof AuthedWorkspaceIdChatsRouteWithChildren
+  AuthedWorkspaceIdDecisionTrailRoute: typeof AuthedWorkspaceIdDecisionTrailRoute
   AuthedWorkspaceIdProfileRoute: typeof AuthedWorkspaceIdProfileRoute
   AuthedWorkspaceIdSearchRoute: typeof AuthedWorkspaceIdSearchRoute
   AuthedWorkspaceIdSettingsRoute: typeof AuthedWorkspaceIdSettingsRouteWithChildren
@@ -1316,6 +1337,7 @@ interface AuthedWorkspaceIdRouteChildren {
 
 const AuthedWorkspaceIdRouteChildren: AuthedWorkspaceIdRouteChildren = {
   AuthedWorkspaceIdChatsRoute: AuthedWorkspaceIdChatsRouteWithChildren,
+  AuthedWorkspaceIdDecisionTrailRoute: AuthedWorkspaceIdDecisionTrailRoute,
   AuthedWorkspaceIdProfileRoute: AuthedWorkspaceIdProfileRoute,
   AuthedWorkspaceIdSearchRoute: AuthedWorkspaceIdSearchRoute,
   AuthedWorkspaceIdSettingsRoute: AuthedWorkspaceIdSettingsRouteWithChildren,
