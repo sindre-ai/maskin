@@ -243,6 +243,16 @@ export const FLAGS = {
 	 * or join an account. Retire once Microsoft sign-in is on for everyone.
 	 */
 	MICROSOFT_SIGN_IN: 'microsoft-sign-in',
+	/**
+	 * Gates Continue with Apple on the sign-up and login pages (bet [Social and passkey sign-in](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e6d0f0e1-6af1-4b3b-b51a-713ed3aa3b73),
+	 * task Let people sign in with Apple). Signed-out scope, like google-sign-in: read with
+	 * isSignupFlagEnabled (FF_SIGNUP_FEATURES), once, in routes/auth-apple.ts. The web pages ask
+	 * GET /api/auth/apple/config and the start and callback routes answer 404 while it is off. Off
+	 * means both pages look as they do today. Needs APPLE_SIGNIN_SERVICES_ID, APPLE_SIGNIN_TEAM_ID,
+	 * APPLE_SIGNIN_KEY_ID and APPLE_SIGNIN_PRIVATE_KEY too. Retire once Apple sign-in is on for
+	 * everyone.
+	 */
+	APPLE_SIGN_IN: 'apple-sign-in',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

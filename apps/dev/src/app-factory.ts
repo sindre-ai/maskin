@@ -45,6 +45,7 @@ import agentSkillAttachmentsRoutes from './routes/agent-skill-attachments'
 import agentSkillsRoutes from './routes/agent-skills'
 import apiKeysRoutes from './routes/api-keys'
 import authRoutes from './routes/auth'
+import authAppleRoutes from './routes/auth-apple'
 import authGoogleRoutes from './routes/auth-google'
 import authMicrosoftRoutes from './routes/auth-microsoft'
 import authSocialRoutes from './routes/auth-social'
@@ -473,8 +474,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	//   - /api/health, /api/openapi.json: public discovery endpoints
 	//   - POST /api/actors: signup bootstrap, mints the first API key
 	//   - POST /api/auth/login: pre-auth credential exchange
-	//   - /api/auth/google/*, /api/auth/microsoft/* and /api/auth/social/*: Continue with Google and
-	//     Microsoft, signed out by nature (see
+	//   - /api/auth/google/*, /api/auth/microsoft/*, /api/auth/apple/* and /api/auth/social/*: Continue
+	//     with Google, Microsoft and Apple, signed out by nature (see
 	//     the exemption below for what each route trusts)
 	//   - GET /api/auth/passkey/config and POST /api/auth/passkey/{sign-in,sign-up}/{options,verify}:
 	//     signed out by nature (flag passkey-sign-in). Per IP rate limited in the handlers.
@@ -522,10 +523,11 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		// Link preview pictures load through <img> too. Picture bytes only, addressed by a random token (routes/link-preview-images.ts).
 		if (method === 'GET' && /^\/api\/link-previews\/[0-9a-f-]{36}$/i.test(path)) return next()
 		if (path === '/api/auth/login' && method === 'POST') return next()
-		// Continue with Google and Microsoft: signed out by nature. The config route is public. Start and callback
-		// are browser navigations (no API key); the one-time state and PKCE verifier sealed in a
-		// cookie bound to the browser are the credential. The sign-in cookie is read and spent by the
-		// pending and complete routes (routes/auth-google.ts, routes/auth-microsoft.ts, routes/auth-social.ts).
+		// Continue with Google, Microsoft and Apple: signed out by nature. The config routes are public. Start and callback
+		// are browser navigations (no API key); the one-time state (and PKCE verifier or nonce) sealed in a
+		// cookie bound to the browser are the credential. Apple's callback is a form POST from
+		// Apple's page. The sign-in cookie is read and spent by the
+		// pending and complete routes (routes/auth-google.ts, routes/auth-microsoft.ts, routes/auth-apple.ts, routes/auth-social.ts).
 		if (
 			(method === 'GET' &&
 				(path === '/api/auth/google/config' ||
@@ -534,8 +536,11 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 					path === '/api/auth/microsoft/config' ||
 					path === '/api/auth/microsoft/start' ||
 					path === '/api/auth/microsoft/callback' ||
+					path === '/api/auth/apple/config' ||
+					path === '/api/auth/apple/start' ||
 					path === '/api/auth/social/pending')) ||
-			(method === 'POST' && path === '/api/auth/social/complete')
+			(method === 'POST' &&
+				(path === '/api/auth/social/complete' || path === '/api/auth/apple/callback'))
 		) {
 			return next()
 		}
@@ -690,6 +695,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/auth', authRoutes)
 	app.route('/api/auth', authGoogleRoutes)
 	app.route('/api/auth', authMicrosoftRoutes)
+	app.route('/api/auth', authAppleRoutes)
 	app.route('/api/auth', authSocialRoutes)
 	app.route('/api/auth', passkeyRoutes)
 	app.route('/api/device-auth', deviceAuthRoutes)
