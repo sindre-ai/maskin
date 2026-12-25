@@ -68,7 +68,11 @@ export function verifyTimestampSignature(
 	const age = Math.abs(Date.now() / 1000 - Number(timestamp))
 	if (age > maxAge) return false
 
-	const baseString = config.bodyTemplate.replace('{timestamp}', timestamp).replace('{body}', body)
+	// Function replacers: a string replacement would read $&, $' and $$ inside the body as patterns and sign a
+	// different text than the sender did.
+	const baseString = config.bodyTemplate
+		.replace('{timestamp}', () => timestamp)
+		.replace('{body}', () => body)
 	const digest = createHmac('sha256', secret)
 		.update(baseString)
 		.digest(config.digestEncoding ?? 'hex')

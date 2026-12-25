@@ -210,6 +210,15 @@ describe('Protokol link', () => {
 		expect(await decisions(wsB.id)).toHaveLength(0)
 	})
 
+	it('accepts a decision whose text holds replacement patterns such as $& and $$', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const app = buildApp()
+		const linked = await link(app, ws.id)
+		const res = await deliver(app, linked, record({ what: "Pay $& and $' and $$ on the $` deal" }))
+		expect(res.status).toBe(200)
+		expect(await decisions(ws.id)).toHaveLength(1)
+	})
+
 	it('skips an event type it does not know and rejects a malformed record', async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
 		const app = buildApp()
