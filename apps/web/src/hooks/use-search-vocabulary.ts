@@ -11,6 +11,7 @@ import {
 } from '@/lib/search/vocabulary'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export function humanize(key: string): string {
 	const text = key.replace(/_/g, ' ')
@@ -21,6 +22,10 @@ export function useSearchVocabulary() {
 	const objectTypes = useAvailableObjectTypes()
 	const { workspaceId } = useWorkspace()
 	const { data: actors } = useActors(workspaceId)
+	// The shown names follow the language, so the tables are rebuilt when it changes.
+	const { i18n } = useTranslation('search')
+	const language = i18n.language
+	// biome-ignore lint/correctness/useExhaustiveDependencies: language only tells the names to be read again
 	return useMemo(() => {
 		const types: VocabularyType[] = objectTypes.map((t) => ({
 			key: t.value,
@@ -32,5 +37,5 @@ export function useSearchVocabulary() {
 			.filter((a) => a.type === 'human' || a.type === 'agent')
 			.map((a) => ({ id: a.id, name: a.name, type: a.type === 'agent' ? 'agent' : 'human' }))
 		return buildVocabulary(types, participants)
-	}, [objectTypes, actors])
+	}, [objectTypes, actors, language])
 }

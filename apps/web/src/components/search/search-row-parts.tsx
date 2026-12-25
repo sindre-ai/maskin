@@ -2,6 +2,7 @@ import { TypeBadge } from '@/components/shared/type-badge'
 import { cn } from '@/lib/cn'
 import { TYPE_LABELS, statusLabel, typeColors } from '@/lib/constants'
 import { rowSub } from '@/lib/search/row-display'
+import { st } from '@/lib/search/t'
 import {
 	DIRECT_MESSAGE_ROW_TYPE,
 	type SearchResultRow,
@@ -14,21 +15,13 @@ import { statusDotClass } from './search-chips'
 // The parts of one result row, shared by the Search page and the launcher so both
 // draw the same row: a type tile, a meta line (kind, status, sub) and a short age.
 
-const KIND_WORD: Record<SearchSourceGroup, string> = {
-	chats: 'Chat',
-	loops: 'Flow',
-	agents: 'Agent',
-	people: 'Person',
-	objects: 'Item',
-	automations: 'Automation',
-	files: 'File',
-}
+const kindWord = (group: SearchSourceGroup): string => st(`kind.${group}`)
 
 /** The kind word of the meta line: Chat, Direct message, Flow, ... or the item's own type. */
 export function rowKindWord(row: Pick<SearchResultRow, 'group' | 'type'>): string {
-	if (row.type === DIRECT_MESSAGE_ROW_TYPE) return 'Direct message'
-	if (row.group === 'objects') return TYPE_LABELS[row.type] ?? KIND_WORD.objects
-	return KIND_WORD[row.group]
+	if (row.type === DIRECT_MESSAGE_ROW_TYPE) return st('kind.directMessage')
+	if (row.group === 'objects') return TYPE_LABELS[row.type] ?? kindWord('objects')
+	return kindWord(row.group)
 }
 
 /** The glyph tile at the left of a row. */

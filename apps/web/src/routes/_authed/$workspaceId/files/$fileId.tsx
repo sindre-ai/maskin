@@ -51,6 +51,7 @@ import {
 	useFileCommentsContext,
 } from '@/lib/file-comments-context'
 import { decodeBase64Utf8 } from '@/lib/file-utils'
+import i18n from '@/lib/i18n'
 import {
 	type TextCommentScrollRequest,
 	type TextCommentsContextValue,
@@ -68,6 +69,7 @@ import type { TextCommentHighlight } from '@maskin/markdown/react/editor'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Crosshair, MapPin, MoreHorizontal, MousePointer2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // URL search params for the deep-link contract (spec §Solution sketch):
 //   /files/$fileId?round=<uuid>&panel=open
@@ -104,6 +106,7 @@ function FileViewerRoute() {
 }
 
 function FileViewerPage() {
+	const { t } = useTranslation('fileview')
 	const { fileId } = Route.useParams()
 	const search = Route.useSearch()
 	const navigate = useNavigate({ from: Route.fullPath })
@@ -459,10 +462,14 @@ function FileViewerPage() {
 				text.length > n ? `${text.slice(0, n - 1)}…` : text
 			const body =
 				change.kind === 'edit'
-					? `Text changed from "${clip(change.oldText, 200)}" to "${clip(change.newText, 200)}"`
+					? i18n.t('route.changeText', {
+							ns: 'fileview',
+							oldText: clip(change.oldText, 200),
+							newText: clip(change.newText, 200),
+						})
 					: change.kind === 'remove'
-						? 'Removed this element'
-						: 'Duplicated this element'
+						? i18n.t('route.changeRemoved', { ns: 'fileview' })
+						: i18n.t('route.changeDuplicated', { ns: 'fileview' })
 			const draft = addDraft({
 				fileId,
 				page: null,
@@ -535,7 +542,10 @@ function FileViewerPage() {
 		if (changes.length === 0) return { error: null, selectors: none }
 		if (savedForRound.current === roundId) return { error: null, selectors: savedSelectors.current }
 		if (!file || file.contentOmitted)
-			return { error: 'This file cannot be changed here. Your changes are kept.', selectors: none }
+			return {
+				error: i18n.t('route.cannotChange', { ns: 'fileview' }),
+				selectors: none,
+			}
 		const source = file.encoding === 'utf8' ? file.content : decodeBase64Utf8(file.content)
 		// Unsent drafts, and comments already saved with Save draft but not yet in a round.
 		const marked = [
@@ -555,7 +565,7 @@ function FileViewerPage() {
 		)
 		if (!applied.ok) {
 			return {
-				error: `${applied.missing.length} change${applied.missing.length === 1 ? '' : 's'} could not be found in the file, so nothing was saved. Discard ${applied.missing.length === 1 ? 'it' : 'them'} or send them as comments instead.`,
+				error: i18n.t('route.changesNotFound', { ns: 'fileview', count: applied.missing.length }),
 				selectors: none,
 			}
 		}
@@ -572,8 +582,8 @@ function FileViewerPage() {
 			return {
 				error:
 					err instanceof ApiError && err.status === 409
-						? 'The file changed since you opened it. Reload it, then make your changes again.'
-						: 'Could not save your changes to the file. They are kept. Try again.',
+						? i18n.t('route.fileChanged', { ns: 'fileview' })
+						: i18n.t('route.saveFailed', { ns: 'fileview' }),
 				selectors: none,
 			}
 		}
@@ -612,7 +622,7 @@ function FileViewerPage() {
 					try {
 						await updateComment.mutateAsync({ commentId: row.id, data: { selector: next } })
 					} catch {
-						setSendError('Could not update a saved comment. Nothing was sent. Try again.')
+						setSendError(i18n.t('route.commentUpdateFailed', { ns: 'fileview' }))
 						setSendPhase('idle')
 						return
 					}
@@ -670,7 +680,7 @@ function FileViewerPage() {
 					})
 					const driverId = picked?.id ?? target?.driverId
 					const driver = driverId && actors ? actors.find((a) => a.id === driverId) : null
-					setLockedDriverName(driver?.name ?? 'driver')
+					setLockedDriverName(driver?.name ?? i18n.t('route.driverFallback', { ns: 'fileview' }))
 					setLockedDriverType(
 						picked
 							? 'agent'
@@ -836,10 +846,14 @@ function FileViewerPage() {
 				<PageHeader
 					scrollLocked
 					crumb={{
-						parentLabel: 'Files',
+						parentLabel: t('route.files'),
 						parentTo: '/$workspaceId/files',
 						parentParams: { workspaceId },
-						label: failed ? (is404 ? 'Not found' : 'Failed to load') : 'Loading…',
+						label: failed
+							? is404
+								? t('route.notFoundCrumb')
+								: t('route.loadFailedCrumb')
+							: t('route.loading'),
 					}}
 					actions={
 						// The button stays while the file loads, so the bar does not jump when it arrives.
@@ -847,7 +861,7 @@ function FileViewerPage() {
 							variant="ghost"
 							size="icon"
 							className="size-8 text-muted-foreground max-md:size-11"
-							aria-label="File actions"
+							aria-label={t('route.fileActions')}
 							disabled
 						>
 							<MoreHorizontal size={14} />
@@ -871,7 +885,7 @@ function FileViewerPage() {
 			to: '/$workspaceId/chats/new',
 			params: { workspaceId },
 			search: {
-				text: `About ${file.name}: `,
+				text: t('route.aboutFile', { name: file.name }),
 				objectId: first?.id,
 				objectTitle: first?.title,
 				objectType: first?.type,
@@ -948,7 +962,7 @@ function FileViewerPage() {
 			<PageHeader
 				scrollLocked
 				crumb={{
-					parentLabel: 'Files',
+					parentLabel: t('route.files'),
 					parentTo: '/$workspaceId/files',
 					parentParams: { workspaceId },
 					label: file.name,
@@ -1049,20 +1063,20 @@ function FileViewerPage() {
 							// primitive's default 384px.
 							sheetSide === 'right' && 'w-[344px] sm:max-w-none',
 						)}
-						aria-label="Review panel"
+						aria-label={t('route.reviewPanel')}
 					>
 						{/* Radix Sheet (built on Dialog) requires a Title node for
 						    screen-reader users; the visible header lives inside
 						    ReviewPanel's own filter row, so we render an sr-only
 						    title here for a11y parity with ResponsivePopover. */}
-						<SheetTitle className="sr-only">Review panel</SheetTitle>
+						<SheetTitle className="sr-only">{t('route.reviewPanel')}</SheetTitle>
 						<ReviewPanel {...commonPanelProps} layout="sheet" />
 					</SheetContent>
 				</Sheet>
 			)}
 			<Sheet open={linkedOpen} onOpenChange={setLinkedOpen}>
 				<SheetContent side="right" className="w-[640px] max-w-full overflow-y-auto sm:max-w-none">
-					<SheetTitle className="sr-only">Linked items and files</SheetTitle>
+					<SheetTitle className="sr-only">{t('route.linkedItemsAndFiles')}</SheetTitle>
 					<div className="pt-12">
 						<LinkedObjectsForFile fileId={file.id} />
 					</div>
@@ -1117,11 +1131,12 @@ function ModeControl({
 	disabled: boolean
 	onChange: (review: boolean) => void
 }) {
+	const { t } = useTranslation('fileview')
 	const modes = [
 		{
 			id: 'browse',
-			label: 'Browse',
-			hint: 'Browse mode: use the mockup',
+			label: t('mode.browse'),
+			hint: t('modeHint.browse'),
 			key: 'B',
 			Icon: MousePointer2,
 			active: !review,
@@ -1129,8 +1144,8 @@ function ModeControl({
 		},
 		{
 			id: 'review',
-			label: 'Review',
-			hint: 'Review mode: click an element to mark it',
+			label: t('mode.review'),
+			hint: t('mode.reviewHint'),
 			key: 'R',
 			Icon: Crosshair,
 			active: review,
@@ -1140,7 +1155,10 @@ function ModeControl({
 	return (
 		<ViewerTooltip>
 			<TooltipProvider delayDuration={300}>
-				<fieldset aria-label="Mode" className="m-0 flex min-w-0 items-center border-0 p-0">
+				<fieldset
+					aria-label={t('mode.label')}
+					className="m-0 flex min-w-0 items-center border-0 p-0"
+				>
 					{modes.map(({ id, label, hint, key, Icon, active, position }) => (
 						<Tooltip key={id}>
 							<TooltipTrigger asChild>
@@ -1216,6 +1234,7 @@ function TopBarActions({
 	// Only text-first markdown files know their comment count; for the rest it is null.
 	commentCount: number | null
 }) {
+	const { t } = useTranslation('fileview')
 	const canWrite = useCanWrite()
 	return (
 		<div className="flex items-center gap-1">
@@ -1233,11 +1252,11 @@ function TopBarActions({
 						className="max-md:h-11"
 						onClick={onToggleAnnotate}
 						disabled={!canWrite}
-						aria-label="Toggle annotate mode"
+						aria-label={t('route.toggleAnnotate')}
 						aria-pressed={annotateMode}
 					>
 						<MapPin size={14} className="md:hidden" />
-						<span className="hidden lg:inline">Annotate</span>
+						<span className="hidden lg:inline">{t('body.annotate')}</span>
 					</Button>
 				</ViewerTooltip>
 			)}

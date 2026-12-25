@@ -5,6 +5,7 @@ import type { Suggestion } from '@/lib/search/pillify'
 import { type Vocabulary, pillLabel } from '@/lib/search/vocabulary'
 import { Search, X } from 'lucide-react'
 import { type KeyboardEvent, type RefObject, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface SearchFieldProps {
 	/** The page field is 50px tall with 30px pills; the launcher's is a 30px input with 26px pills. */
@@ -60,6 +61,7 @@ export function SearchField({
 	onModEnter,
 	onEscape,
 }: SearchFieldProps) {
+	const { t } = useTranslation('search')
 	const composing = useRef(false)
 	const palette = variant === 'palette'
 	// The search page's form row: a grey pill with the control border at the right of the "Search" label.
@@ -164,7 +166,7 @@ export function SearchField({
 					ref={inputRef}
 					type="text"
 					role="combobox"
-					aria-label={palette ? 'Search or run a command' : 'Search'}
+					aria-label={palette ? t('field.paletteLabel') : t('field.label')}
 					data-search-field={variant}
 					aria-autocomplete="list"
 					aria-expanded={menu?.open || listboxOpen}
@@ -175,12 +177,12 @@ export function SearchField({
 					value={parts.text}
 					placeholder={
 						parts.pills.length > 0
-							? 'Add words…'
+							? t('field.addWords')
 							: palette
-								? 'Search or run a command'
+								? t('field.paletteLabel')
 								: row
-									? 'Search everything'
-									: 'Search everything…'
+									? t('field.everything')
+									: t('field.everythingDots')
 					}
 					onChange={(e) => onTextChange(e.target.value, composing.current)}
 					onCompositionStart={() => {
@@ -206,10 +208,10 @@ export function SearchField({
 							palette ? 'h-[26px]' : 'h-[30px]',
 						)}
 					>
-						Filter by {suggestionLabel}
+						{t('field.filterBy', { label: suggestionLabel })}
 						{/* There is no Tab key on a phone: the label is the tap target there. */}
 						<kbd className="hidden rounded border border-border bg-secondary px-1 font-mono text-[10px] md:inline-block">
-							Tab
+							{t('field.tabKey')}
 						</kbd>
 					</button>
 				) : null}
@@ -218,7 +220,7 @@ export function SearchField({
 			{parts.text || parts.pills.length > 0 ? (
 				<button
 					type="button"
-					aria-label="Clear search"
+					aria-label={t('field.clear')}
 					onClick={() => {
 						onClearText()
 						inputRef.current?.focus()
@@ -231,7 +233,7 @@ export function SearchField({
 
 			{/* Said once when a suggestion appears, so a screen reader hears the hint. */}
 			<output className="sr-only">
-				{suggestion ? `Press Tab to filter by ${suggestionLabel}` : ''}
+				{suggestion ? t('field.pressTab', { label: suggestionLabel }) : ''}
 			</output>
 		</div>
 	)
@@ -249,7 +251,7 @@ function PillButton({
 	size: 26 | 30
 	onRemove: () => void
 }) {
-	const typed = pill.word ? `, typed as ${pill.word}` : ''
+	const { t } = useTranslation('search')
 	return (
 		<span
 			className={cn(
@@ -259,10 +261,14 @@ function PillButton({
 				pill.kind === 'participant' && 'bg-accent',
 			)}
 		>
-			{pill.kind === 'type' ? `Type: ${label}` : label}
+			{pill.kind === 'type' ? t('pill.type', { label }) : label}
 			<button
 				type="button"
-				aria-label={`Remove filter: ${label}${typed}`}
+				aria-label={
+					pill.word
+						? t('pill.removeTyped', { label, word: pill.word })
+						: t('pill.remove', { label })
+				}
 				onClick={onRemove}
 				className={cn(
 					'grid place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground max-[1024.02px]:size-11',
