@@ -1,5 +1,6 @@
 import type { FileDetail } from '@/lib/api'
 import { isMarkdownFile } from '@maskin/shared'
+import { getUiLanguage } from './ui-language'
 
 export function base64ToBytes(base64: string): Uint8Array {
 	if (typeof atob === 'undefined') return new Uint8Array()
@@ -36,10 +37,15 @@ export function readFileAsBase64(file: File): Promise<string> {
 	})
 }
 
+// The decimal sign follows the language: 1,5 MB in Danish, 1.5 MB in English. The unit stays as is.
+export function decimalForLanguage(text: string): string {
+	return getUiLanguage() === 'da' ? text.replace('.', ',') : text
+}
+
 export function formatSize(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+	if (bytes < 1024 * 1024) return `${decimalForLanguage((bytes / 1024).toFixed(1))} KB`
+	return `${decimalForLanguage((bytes / (1024 * 1024)).toFixed(1))} MB`
 }
 
 // Save the file's bytes to disk under its own name. Shared by the top-bar
