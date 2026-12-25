@@ -33,7 +33,12 @@ function safeProviderMcp(provider: string) {
 		return undefined
 	}
 }
-import { buildGrantsLine, loadCapabilityGrants } from '@mandat/api'
+import {
+	buildGrantsLine,
+	buildUseCaseLine,
+	loadCapabilityGrants,
+	readInstalledUseCases,
+} from '@mandat/api'
 import { issueApiKey, revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import {
@@ -227,6 +232,7 @@ import {
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { loadCorrectionsBlock } from '../lib/mandates/corrections'
 import { loadMandateRows } from '../lib/mandates/rows'
 import { decideServerAttach, serverRefusedNote } from '../lib/mandates/server-attach'
 import {
@@ -3210,6 +3216,9 @@ export class SessionManager extends EventEmitter {
 		const accessRows = await this.loadAgentAccess(session)
 		// What the agent's grants say it may do, right after who it is.
 		const grantsBlock = await this.loadGrantsBlock(session)
+		// The checklist and done-when lines of the use cases installed on the agent, next to what
+		// its grants say.
+		const useCaseBlock = this.useCaseBlockOf(agent.metadata)
 		// A person can answer a card in a chat, and for a helper started from one.
 		const personReachable =
 			Boolean(sessionConfig.conversation) ||
@@ -3229,7 +3238,7 @@ export class SessionManager extends EventEmitter {
 			sessionConfig.conversation || sessionConfig.stop_on_result === true
 				? `\n\n## Asking the person\nWhen you want the person to choose, confirm or decide something that fits in 2 to 4 options, never write that question in your reply. Call the ask_user_question tool instead, with your recommended option first and the reason in its description, and end your turn without repeating the question. This overrides any instruction above to ask a follow-up question in your reply. A question that needs a free-text answer can still be written.${readablePrompt ? ' Do not ask at all when you can reasonably decide yourself.' : ''}`
 				: ''
-		const resolvedSystemPrompt = `${identityPreamble}${grantsBlock}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
+		const resolvedSystemPrompt = `${identityPreamble}${grantsBlock}${useCaseBlock}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
 
 ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
 
@@ -4550,15 +4559,24 @@ ${cont.continues_prompt}
 
 	/**
 	 * The grants block for this agent (rungs and capability names only), read from the grants table
-	 * at launch so a changed rung shows in the next session. Empty with no grants. Best effort: a
-	 * failed lookup leaves it out and the session starts as it did before.
+	 * at launch so a changed rung shows in the next session, then its recent corrections (at most 5
+	 * lines, codes and names only). Empty with no grants and no corrections. Best effort: a failed
+	 * lookup leaves it out and the session starts as it did before.
 	 */
 	private async loadGrantsBlock(session: typeof sessions.$inferSelect): Promise<string> {
 		try {
-			return buildGrantsLine(
-				session.actorId,
-				await loadCapabilityGrants(this.db, session.workspaceId),
-			)
+			const grants = await loadCapabilityGrants(this.db, session.workspaceId)
+			// The agent's recent corrections come right after the grants line, matched by capability.
+			const corrections = await loadCorrectionsBlock(this.db, {
+				workspaceId: session.workspaceId,
+				agentId: session.actorId,
+				grantedCapabilities: new Set(
+					grants
+						.filter((g) => g.agentId === session.actorId || g.agentId === null)
+						.map((g) => g.capability),
+				),
+			})
+			return `${buildGrantsLine(session.actorId, grants)}${corrections}`
 		} catch (err) {
 			logger.warn('Could not load the agent grants', {
 				sessionId: session.id,
@@ -4585,6 +4603,15 @@ ${cont.continues_prompt}
 	 * characters is skipped, and so is a later credential whose name an earlier one
 	 * already took (oldest wins), each with a warning that carries no value.
 	 */
+	/** The checklist block for the use cases installed on an agent. Never throws: a bad entry is left out. */
+	private useCaseBlockOf(metadata: unknown): string {
+		try {
+			return buildUseCaseLine(readInstalledUseCases(metadata))
+		} catch {
+			return ''
+		}
+	}
+
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,

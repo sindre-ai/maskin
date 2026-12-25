@@ -17,10 +17,19 @@ export const GATE_FOLLOW_UP_ACTION = 'gate_follow_up'
  *   shadow        the checker's verdict on an Ask a person answered, stored next to the answer
  *   row_dropped   a row went one tier down, with its cause
  *   row_restored  the row was put back
- * A correction is not a follow-up: it is a new decision record whose corrects field names the old
- * one.
+ *   overridden    a person corrected the action: the outcome of the decision becomes overridden, with
+ *                 the one reason captured at the tap (see CORRECTION_HOWS, CORRECTION_REASONS)
+ * A person's correction of an action is an overridden follow-up on the decision it concerns. A
+ * correction that changes what is decided (a new answer) is a new decision record whose corrects
+ * field names the old one.
  */
-export const GATE_FOLLOW_UP_KINDS = ['outcome', 'shadow', 'row_dropped', 'row_restored'] as const
+export const GATE_FOLLOW_UP_KINDS = [
+	'outcome',
+	'shadow',
+	'row_dropped',
+	'row_restored',
+	'overridden',
+] as const
 export type GateFollowUpKind = (typeof GATE_FOLLOW_UP_KINDS)[number]
 
 /**
@@ -53,3 +62,33 @@ export type ReplayControl = (typeof REPLAY_CONTROLS)[number]
 
 /** Initiators of the Nobody watching filter: every run no person started or watched. */
 export const NOBODY_WATCHING_INITIATORS = ['routine', 'agent', 'unknown'] as const
+
+/**
+ * How a person overrode an action (correction memory, spec section 7):
+ *   cancelled  stopped it inside the undo window
+ *   undone     tapped that a released action should not have gone
+ *   edited     edited the text after it went out
+ *   put_back   put a dropped row back, which says the system's drop was wrong, not the agent
+ */
+export const CORRECTION_HOWS = ['cancelled', 'undone', 'edited', 'put_back'] as const
+export type CorrectionHow = (typeof CORRECTION_HOWS)[number]
+
+/** The one reason a person gives at the tap. A code, never free text, so no message text is stored. */
+export const CORRECTION_REASONS = ['wrong', 'changed_mind'] as const
+export type CorrectionReason = (typeof CORRECTION_REASONS)[number]
+
+/** Three corrections on one capability and object type inside 14 days make one proposal (ASSUMED). */
+export const CORRECTION_PROPOSAL_THRESHOLD = 3
+export const CORRECTION_WINDOW_DAYS = 14
+
+/** The most correction lines handed to an agent at the start of a session. */
+export const CORRECTION_SESSION_LINES_MAX = 5
+
+/** Where a lesson can land. One tap picks one; nothing is applied alone. */
+export const LESSON_DESTINATIONS = ['grant', 'knowledge', 'skill'] as const
+export type LessonDestination = (typeof LESSON_DESTINATIONS)[number]
+
+/** The event action of a lesson proposal: one per agent, capability and object type while open. */
+export const LESSON_PROPOSAL_ACTION = 'lesson_proposed'
+/** The event action written when a person sends a proposal to one of the destinations. */
+export const LESSON_APPLIED_ACTION = 'lesson_applied'

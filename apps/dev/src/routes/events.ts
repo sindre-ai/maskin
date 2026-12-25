@@ -50,6 +50,7 @@ import { createApiError, validationFailureHook } from '../lib/errors'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { approvedSendHashFor } from '../lib/integrations/providers/gmail/approval-hash'
 import { logger } from '../lib/logger'
+import { applyLessonTap, resolveLessonTap } from '../lib/mandates/lessons'
 import { recordObjectApproval } from '../lib/object-delivery'
 import {
 	createCommentResponseSchema,
@@ -67,6 +68,7 @@ import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import { decideYoutubeAction } from '../lib/youtube/actions'
 import { resolveYoutubeActionTap } from '../lib/youtube/approval'
 import { scheduleYoutubeExecution } from '../lib/youtube/executor'
+import type { AgentStorageManager } from '../services/agent-storage'
 import {
 	type CommentRoutingPlan,
 	deliverRoutedComment,
@@ -90,6 +92,7 @@ type Env = {
 		sessionManager: SessionManager
 		maskinSessionId?: string
 		storageProvider?: StorageProvider
+		agentStorage: AgentStorageManager
 	}
 }
 
@@ -564,6 +567,17 @@ app.openapi(createCommentRoute, (async (c) => {
 			})
 		: null
 
+	// A person tapping one of the three buttons of a lesson card sends that lesson to its home, as
+	// themselves, in the same transaction as their reply. Only a person's own client counts, as above.
+	const lessonTap = mayApprove
+		? await resolveLessonTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
+
 	// A person tapping Approve on a done-when card approves the draft as themselves, in the same
 	// transaction as their reply. Only a person's own client counts, as above.
 	const doneWhenTap = mayApprove
@@ -615,6 +629,7 @@ app.openapi(createCommentRoute, (async (c) => {
 			!flowCallTap &&
 			!doneWhenTap &&
 			!youtubeTap &&
+			!lessonTap &&
 			!doneWhenDraft
 				? await post(db)
 				: await db.transaction(async (tx) => {
@@ -650,6 +665,14 @@ app.openapi(createCommentRoute, (async (c) => {
 							// A refused decision posts no reply, so the card stays and the person is told why.
 							// The transaction still commits, so the refusal's audit row is kept.
 							if (!youtubeDecision.ok) return null
+						}
+						if (lessonTap) {
+							await applyLessonTap(tx, {
+								tap: lessonTap,
+								workspaceId,
+								personId: actorId,
+								storage: c.get('agentStorage'),
+							})
 						}
 						if (statusTap) {
 							statusAction = await applyStatusTap(tx, {

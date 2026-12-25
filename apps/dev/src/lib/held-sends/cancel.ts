@@ -4,6 +4,7 @@ import type { HeldSendCancelReason } from '@maskin/shared'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { trackAutoActionCancelled } from '../analytics/auto-action-events'
 import { recordEvent } from '../events/record-event'
+import { recordOverrideSafely } from '../mandates/corrections'
 import { isWorkspaceMoved } from '../mandates/moved-marker'
 import { lowerNamedRowTraced, restoreNamedRow } from '../mandates/named-row'
 import { isWorkspaceHumanAdminOrOwner, isWorkspaceHumanNonViewer } from '../workspace-auth'
@@ -232,6 +233,16 @@ export async function cancelHeldSend(
 	})
 	// After the commit, so an event is only sent for a cancel that stuck. Best-effort.
 	if (outcome.ok) {
+		await recordOverrideSafely(db, {
+			workspaceId: outcome.held.workspaceId,
+			personId: params.actorId,
+			agentId: outcome.held.agentId,
+			objectId: outcome.held.objectId,
+			objectType: outcome.held.objectType,
+			capability: outcome.held.kind,
+			how: 'cancelled',
+			reason,
+		})
 		void trackAutoActionCancelled({
 			workspaceId: outcome.held.workspaceId,
 			actorId: outcome.held.agentId,
@@ -256,14 +267,19 @@ export type NotGoneOutcome =
  */
 export async function markNotGone(
 	db: Database,
-	params: { workspaceId: string; heldSendId: string; actorId: string },
+	params: {
+		workspaceId: string
+		heldSendId: string
+		actorId: string
+		reason?: HeldSendCancelReason | null
+	},
 ): Promise<NotGoneOutcome> {
 	if (!(await isWorkspaceHumanNonViewer(db, params.actorId, params.workspaceId))) {
 		return { ok: false, reason: 'not_allowed' }
 	}
-	return db.transaction(async (tx) => {
+	const result = await db.transaction(async (tx) => {
 		const [held] = await tx
-			.select({ id: heldSends.id, status: heldSends.status })
+			.select()
 			.from(heldSends)
 			.where(
 				and(eq(heldSends.id, params.heldSendId), eq(heldSends.workspaceId, params.workspaceId)),
@@ -275,8 +291,21 @@ export async function markNotGone(
 			heldSendId: held.id,
 			cause: 'tapped: should not have gone',
 		})
-		return { ok: true as const, drop }
+		return { ok: true as const, drop, held }
 	})
+	if (!result.ok) return result
+	// The person's reason stays on the decision record of the action, whether or not the row dropped.
+	await recordOverrideSafely(db, {
+		workspaceId: params.workspaceId,
+		personId: params.actorId,
+		agentId: result.held.agentId,
+		objectId: result.held.objectId,
+		objectType: result.held.objectType,
+		capability: result.held.kind,
+		how: 'undone',
+		reason: params.reason ?? null,
+	})
+	return { ok: true, drop: result.drop }
 }
 
 export type PutBackOutcome =
@@ -304,7 +333,7 @@ export async function putBackRow(
 	if (!(await isWorkspaceHumanAdminOrOwner(db, params.actorId, params.workspaceId))) {
 		return { ok: false, reason: 'not_allowed' }
 	}
-	return db.transaction(async (tx) => {
+	const result = await db.transaction(async (tx) => {
 		// Serialised per action, so two taps cannot both restore.
 		await tx.execute(
 			sql`select pg_advisory_xact_lock(hashtext(${`put-back:${params.heldSendId}`}))`,
@@ -365,6 +394,20 @@ export async function putBackRow(
 				to: held.droppedFromTier,
 			},
 		})
-		return { ok: true as const, tier: held.droppedFromTier }
+		return { ok: true as const, tier: held.droppedFromTier, held }
 	})
+	if (!result.ok) return result
+	// A put back overrides the system's drop. It is kept on the record but never counts as a
+	// correction of the agent.
+	await recordOverrideSafely(db, {
+		workspaceId: params.workspaceId,
+		personId: params.actorId,
+		agentId: result.held.agentId,
+		objectId: result.held.objectId,
+		objectType: result.held.objectType,
+		capability: result.held.kind,
+		how: 'put_back',
+		reason: null,
+	})
+	return { ok: true, tier: result.tier }
 }
