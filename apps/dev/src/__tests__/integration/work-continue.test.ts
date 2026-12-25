@@ -116,7 +116,14 @@ describe('the verdict acts (Integration)', () => {
 			.orderBy(sql`${sessions.createdAt} desc`)
 			.limit(1)
 		await db.update(sessions).set({ status: 'running' }).where(eq(sessions.id, latest.id))
-		await settleSession(latest.id, COMPLETE, deps)
+		// Settling hands the real verdict to actOnVerdict. With the judge on, the real judge would
+		// start a run of its own before the test's act() call, so it is off while the run settles.
+		await setSettings({ work_judge: 'off' })
+		try {
+			await settleSession(latest.id, COMPLETE, deps)
+		} finally {
+			await setSettings({ work_judge: 'enforce' })
+		}
 		return latest.id
 	}
 
