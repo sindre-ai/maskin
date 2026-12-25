@@ -147,10 +147,10 @@ describe('Events Integration — edit your own comment', () => {
 		const allRows = (await all.json()) as Array<{ action: string }>
 		expect(allRows.some((r) => r.action === 'comment_edited')).toBe(false)
 
-		// The object page reads the comment through the objects route.
+		// The object page reads the comment through the graph route (the plain object read has no events).
 		const objectsApp = createIntegrationApp({ path: '/api/objects', module: objectsRoutes })
 		const detail = await objectsApp.request(
-			jsonGet(`/api/objects/${objectId}`, { 'x-workspace-id': workspaceId }),
+			jsonGet(`/api/objects/${objectId}/graph`, { 'x-workspace-id': workspaceId }),
 		)
 		expect(detail.status).toBe(200)
 		const detailBody = (await detail.json()) as {
