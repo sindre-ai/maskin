@@ -27,6 +27,7 @@ import {
 import { chatLiftExpiry, isChatLiftable } from '../lib/integrations/chat-lift'
 import { insertCredentialAccessLog } from '../lib/integrations/credential-audit'
 import { hasDraftRow, isGatedRow } from '../lib/integrations/custom-mcp'
+import { assertIcloudSendRule } from '../lib/integrations/providers/icloud/send-rule'
 import {
 	checkGroupLevels,
 	effectiveGroupLevels,
@@ -670,6 +671,8 @@ app.openapi(deleteGrantRoute, (async (c) => {
 		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
 		if (!target.ok) return target.reason
 		const previous = await removeAgentGrant(tx, { integrationId: id, actorId })
+		// Without its own row the agent falls back to the default, which may be a way to send.
+		await assertIcloudSendRule(tx, workspaceId, [actorId])
 		// Turning a saved credential off for an agent also ends every chat-scoped Allow.
 		const chatRemoved = await tx
 			.delete(agentChatGrants)
@@ -879,6 +882,9 @@ app.openapi(putDefaultRoute, (async (c) => {
 			.update(integrations)
 			.set({ defaultAgentAccess, defaultGroupLevels: savedGroups, updatedAt: new Date() })
 			.where(eq(integrations.id, id))
+		// The default reaches every agent with no row of its own: iCloud Read must not open to one that
+		// can send, and a new way to send must not reach one that holds iCloud Read.
+		await assertIcloudSendRule(tx, workspaceId, 'all')
 		// A saved key's default decides which agents may read the secret, so it is audited
 		// the same way a per-agent change is.
 		if (isKeychainMode(target.providerMode as never)) {
@@ -1009,6 +1015,7 @@ app.openapi(allowFromChatRoute, (async (c) => {
 					createdBy: callerId,
 				})
 				.onConflictDoNothing()
+			await assertIcloudSendRule(tx, workspaceId, [session.actorId])
 		} else {
 			previous = await upsertAgentGrant(tx, {
 				workspaceId,
@@ -1329,6 +1336,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 					],
 					set: { expiresAt, createdBy: callerId },
 				})
+			await assertIcloudSendRule(tx, workspaceId, [targetActorId])
 			await recordEvent(tx, {
 				workspaceId,
 				actorId: callerId,
