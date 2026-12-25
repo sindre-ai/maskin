@@ -251,6 +251,11 @@ export const OPEN_ROUTES: OpenRoute[] = [
 		'/api/workspaces/:id/members/:actorId',
 		'Group D, a member may remove themselves (leave); removing anyone else needs a human admin or owner',
 	],
+	[
+		'POST',
+		'/api/decision-trail/export',
+		'a read: a preview, or the file the preview hashed. It writes nothing and any member may read the trail; a person only, an agent is refused in the handler',
+	],
 	// The MCP endpoint: its tools call the REST API with the caller's key, so the
 	// route gates above apply (the test below checks packages/mcp has no db access).
 	['POST', '/mcp', 'tools reach data only through the gated REST routes'],
