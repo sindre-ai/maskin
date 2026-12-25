@@ -1,74 +1,88 @@
 import type { GateInitiator, GateOutcomeValue, GateReplayControl } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { FLOOR_LABELS, type FloorId, MANDATE_TIER_LABELS, type MandateTier } from '@maskin/shared'
+
+const tx = (key: string): string => i18n.t(key, { ns: 'leftovers' })
+
+// A code the records send, shown in plain words. A code with no wording shows as it came.
+function word(map: Record<string, string>, code: string): string {
+	const key = map[code]
+	return key ? tx(key) : code
+}
 
 /**
  * The words of the Why page. The iOS screen uses the same words (WhyWording.swift).
  * "Not recorded" is what any link the records do not hold reads: never an empty field.
+ * The maps hold wording keys and are read when the text is shown, so a language change applies.
  */
-export const NOT_RECORDED = 'Not recorded'
+export const notRecorded = (): string => tx('home.why.notRecorded')
 
-export const OUTCOME_LABEL: Record<GateOutcomeValue, string> = {
-	allow: 'Went ahead',
-	check: 'Went ahead after the check',
-	ask: 'Asked a person',
-	refuse: 'Refused',
+const OUTCOME_KEY: Record<GateOutcomeValue, string> = {
+	allow: 'home.why.outcome.allow',
+	check: 'home.why.outcome.check',
+	ask: 'home.why.outcome.ask',
+	refuse: 'home.why.outcome.refuse',
 }
 
 /** Unknown is its own value and never reads as a person. */
-export const INITIATOR_LABEL: Record<GateInitiator, string> = {
-	person: 'A person',
-	routine: 'A routine',
-	agent: 'Another agent',
-	unknown: 'Unknown (not a person)',
+const INITIATOR_KEY: Record<GateInitiator, string> = {
+	person: 'home.why.initiator.person',
+	routine: 'home.why.initiator.routine',
+	agent: 'home.why.initiator.agent',
+	unknown: 'home.why.initiator.unknown',
 }
 
-export const CONTROL_LABEL: Record<GateReplayControl, string> = {
-	level: 'Access level',
-	row: 'Rule',
-	floor: 'Fixed rule',
-	own_work: 'Own work',
-	initiator: 'What started it',
-	checker: 'Check',
-	window: 'Wait window',
+const CONTROL_KEY: Record<GateReplayControl, string> = {
+	level: 'home.why.control.level',
+	row: 'home.why.control.row',
+	floor: 'home.why.control.floor',
+	own_work: 'home.why.control.ownWork',
+	initiator: 'home.why.control.initiator',
+	checker: 'home.why.control.checker',
+	window: 'home.why.control.window',
 }
 
-const RULE_LABEL: Record<string, string> = {
-	read: 'The tool group is on Read',
-	floor: 'A fixed rule',
-	own_work: 'Own work, not yet sent',
-	direct_call: 'A rule that only works on a saved draft',
-	row: 'A rule row',
-	level: 'The access level',
-	unplaced: 'The tool is in no group',
-	no_rule: 'No rule permits it',
-	not_a_write: 'The action only reads',
+const RULE_KEY: Record<string, string> = {
+	read: 'home.why.rule.read',
+	floor: 'home.why.rule.floor',
+	own_work: 'home.why.rule.ownWork',
+	direct_call: 'home.why.rule.directCall',
+	row: 'home.why.rule.row',
+	level: 'home.why.rule.level',
+	unplaced: 'home.why.rule.unplaced',
+	no_rule: 'home.why.rule.noRule',
+	not_a_write: 'home.why.rule.notAWrite',
 }
 
-const CHECK_LABEL: Record<string, string> = {
-	passed: 'Passed',
-	failed: 'Failed',
-	not_run: 'Not run',
+const CHECK_KEY: Record<string, string> = {
+	passed: 'home.why.check.passed',
+	failed: 'home.why.check.failed',
+	not_run: 'home.why.check.notRun',
 }
 
-const SHADOW_LABEL: Record<string, string> = {
-	pass: 'The checker would have passed it',
-	block: 'The checker would have stopped it',
-	unknown: 'The checker did not look (daily limit reached)',
+const SHADOW_KEY: Record<string, string> = {
+	pass: 'home.why.shadow.pass',
+	block: 'home.why.shadow.block',
+	unknown: 'home.why.shadow.unknown',
 }
 
-const DONE_LABEL: Record<string, string> = {
-	unverified: 'unverified',
-	reported: 'reported by the agent',
-	confirmed: 'confirmed by the tool',
-	verified: 'verified by a check',
+const DONE_KEY: Record<string, string> = {
+	unverified: 'home.why.done.unverified',
+	reported: 'home.why.done.reported',
+	confirmed: 'home.why.done.confirmed',
+	verified: 'home.why.done.verified',
 }
+
+export const outcomeLabel = (outcome: GateOutcomeValue): string => word(OUTCOME_KEY, outcome)
+export const initiatorLabel = (initiator: GateInitiator): string => word(INITIATOR_KEY, initiator)
+export const controlLabel = (control: GateReplayControl): string => word(CONTROL_KEY, control)
 
 export function ruleText(rule: {
 	rule: string
 	tier: string | null
 	floorId: string | null
 }): string {
-	const base = RULE_LABEL[rule.rule] ?? rule.rule
+	const base = word(RULE_KEY, rule.rule)
 	if (rule.floorId && rule.floorId in FLOOR_LABELS) {
 		return `${base}: ${FLOOR_LABELS[rule.floorId as FloorId]}`
 	}
@@ -78,17 +92,17 @@ export function ruleText(rule: {
 	return base
 }
 
-export const checkText = (result: string): string => CHECK_LABEL[result] ?? result
-export const shadowText = (verdict: string): string => SHADOW_LABEL[verdict] ?? verdict
-export const doneText = (done: string): string => DONE_LABEL[done] ?? done
+export const checkText = (result: string): string => word(CHECK_KEY, result)
+export const shadowText = (verdict: string): string => word(SHADOW_KEY, verdict)
+export const doneText = (done: string): string => word(DONE_KEY, done)
 
 /** A Replay cell: the value in plain words. Initiator and floor values arrive as codes. */
 export function replayValue(control: GateReplayControl, value: string): string {
-	if (control === 'initiator' && value in INITIATOR_LABEL) {
-		return INITIATOR_LABEL[value as GateInitiator]
+	if (control === 'initiator' && value in INITIATOR_KEY) {
+		return initiatorLabel(value as GateInitiator)
 	}
 	if (control === 'floor' && value in FLOOR_LABELS) return FLOOR_LABELS[value as FloorId]
-	if (control === 'checker' && value in CHECK_LABEL) return CHECK_LABEL[value] as string
-	if (value === 'not recorded') return NOT_RECORDED
+	if (control === 'checker' && value in CHECK_KEY) return checkText(value)
+	if (value === 'not recorded') return notRecorded()
 	return value
 }

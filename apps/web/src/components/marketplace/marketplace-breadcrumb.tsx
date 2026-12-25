@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/breadcrumb'
 import { Link } from '@tanstack/react-router'
 import { Fragment } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface Crumb {
 	label: string
@@ -25,8 +26,9 @@ export function MarketplaceBreadcrumb({
 	workspaceId: string
 	items: Crumb[]
 }) {
+	const { t } = useTranslation('leftovers')
 	const all: Crumb[] = [
-		{ label: 'Marketplace', to: '/$workspaceId/marketplace', params: { workspaceId } },
+		{ label: t('marketplace.title'), to: '/$workspaceId/marketplace', params: { workspaceId } },
 		...items,
 	]
 

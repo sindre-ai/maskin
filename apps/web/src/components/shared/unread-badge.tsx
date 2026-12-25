@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 export function UnreadBadge({
 	count,
@@ -15,11 +16,12 @@ export function UnreadBadge({
 	overflow?: boolean
 	variant?: 'pill' | 'plain'
 }) {
+	const { t } = useTranslation('leftovers')
 	if (count <= 0) return null
 	const label = overflow ? `${count}+` : `${count}`
 	return (
 		<span
-			aria-label={`${label} unread`}
+			aria-label={t('shared.unread.label', { label })}
 			className={cn(
 				'tabular-nums',
 				variant === 'pill'

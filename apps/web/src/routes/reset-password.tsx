@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/reset-password')({
 	validateSearch: (search: Record<string, unknown>) => ({
@@ -30,6 +31,7 @@ export const Route = createFileRoute('/reset-password')({
 const MIN_PASSWORD_LENGTH = 8
 
 function ResetPasswordPage() {
+	const { t } = useTranslation('leftovers')
 	const { token: urlToken } = Route.useSearch()
 	const [token] = useState(urlToken ?? '')
 	const navigate = useNavigate()
@@ -47,11 +49,11 @@ function ResetPasswordPage() {
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault()
 		if (password.length < MIN_PASSWORD_LENGTH) {
-			setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`)
+			setError(t('entry.reset.tooShort', { min: MIN_PASSWORD_LENGTH }))
 			return
 		}
 		if (password !== confirm) {
-			setError('Passwords do not match')
+			setError(t('entry.reset.mismatch'))
 			return
 		}
 		setLoading(true)
@@ -61,8 +63,8 @@ function ResetPasswordPage() {
 		} catch (err) {
 			setError(
 				err instanceof ApiError && err.status === 400
-					? 'This reset link is invalid or has expired. Ask for a new one.'
-					: 'Something went wrong. Try again in a few minutes.',
+					? t('entry.reset.invalidLink')
+					: t('entry.reset.error'),
 			)
 		} finally {
 			setLoading(false)
@@ -73,14 +75,16 @@ function ResetPasswordPage() {
 		<div className="flex min-h-screen items-center justify-center px-4">
 			<div className="w-full max-w-sm space-y-6">
 				<div className="text-center">
-					<h1 className="text-[26px] font-bold tracking-tight">Choose a new password</h1>
-					<p className="mt-1 text-sm text-muted-foreground">You'll sign in with it next.</p>
+					<h1 className="text-[26px] font-bold tracking-tight">{t('entry.reset.title')}</h1>
+					<p className="mt-1 text-sm text-muted-foreground">{t('entry.reset.intro')}</p>
 				</div>
 
 				{token ? (
 					<form onSubmit={handleSubmit} className="space-y-4">
 						<div>
-							<Label className="mb-1 text-[13px] font-semibold text-foreground">New password</Label>
+							<Label className="mb-1 text-[13px] font-semibold text-foreground">
+								{t('entry.reset.newPassword')}
+							</Label>
 							<Input
 								type="password"
 								value={password}
@@ -88,14 +92,14 @@ function ResetPasswordPage() {
 									setPassword(e.target.value)
 									setError('')
 								}}
-								placeholder="At least 8 characters"
+								placeholder={t('entry.reset.newPlaceholder')}
 								autoComplete="new-password"
 								autoFocus
 							/>
 						</div>
 						<div>
 							<Label className="mb-1 text-[13px] font-semibold text-foreground">
-								Confirm password
+								{t('entry.reset.confirm')}
 							</Label>
 							<Input
 								type="password"
@@ -104,7 +108,7 @@ function ResetPasswordPage() {
 									setConfirm(e.target.value)
 									setError('')
 								}}
-								placeholder="Type it again"
+								placeholder={t('entry.reset.confirmPlaceholder')}
 								autoComplete="new-password"
 							/>
 						</div>
@@ -112,22 +116,20 @@ function ResetPasswordPage() {
 						{error && <p className="text-xs text-error">{error}</p>}
 
 						<Button type="submit" disabled={loading} className={cn(PILL_BUTTON, 'w-full')}>
-							{loading ? 'Saving...' : 'Set new password'}
+							{loading ? t('entry.reset.saving') : t('entry.reset.save')}
 						</Button>
 					</form>
 				) : (
-					<p className="text-center text-sm text-muted-foreground">
-						This reset link is incomplete. Ask for a new one.
-					</p>
+					<p className="text-center text-sm text-muted-foreground">{t('entry.reset.incomplete')}</p>
 				)}
 
 				<p className="text-center text-xs text-muted-foreground">
 					<Link to="/forgot-password" className="text-primary hover:text-primary-hover">
-						Send a new link
+						{t('entry.reset.newLink')}
 					</Link>
 					{' · '}
 					<Link to="/login" className="text-primary hover:text-primary-hover">
-						Back to sign in
+						{t('entry.reset.back')}
 					</Link>
 				</p>
 			</div>

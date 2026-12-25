@@ -1,6 +1,8 @@
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/cn'
-import { defaultStatusColor, statusColors, statusLabel, statusStage } from '@/lib/constants'
+import { defaultStatusColor, statusColors, statusStage } from '@/lib/constants'
+import i18n from '@/lib/i18n'
+import { useTranslation } from 'react-i18next'
 
 type StatusBadgeVariant = 'default' | 'dot-word' | 'word' | 'ring'
 
@@ -34,8 +36,9 @@ export function StatusBadge({
 	// configurable, and the old fallback was light text sized for a dark pill.
 	// The `word` and `dot-word` variants drop the pill and render `text` on the
 	// surface itself, where `text-zinc-300` is unreadable in light mode.
+	const { t } = useTranslation('leftovers')
 	const colors = statusColors[status] ?? defaultStatusColor
-	const label = status.replace(/_/g, ' ')
+	const label = statusWord(status)
 
 	// The v3 row and group-header status: a small ring that fills as the work
 	// moves on (dashed, a quarter, half, three quarters, solid with a tick), a cross for
@@ -52,7 +55,7 @@ export function StatusBadge({
 				viewBox="0 0 18 18"
 				fill="none"
 				role="img"
-				aria-label={`Status ${label}`}
+				aria-label={t('shared.status.label', { status: label })}
 				className={cn(
 					'shrink-0',
 					stage === 'blocked'
@@ -63,7 +66,7 @@ export function StatusBadge({
 					className,
 				)}
 			>
-				<title>{capitalize(statusLabel(status))}</title>
+				<title>{statusTitle(status)}</title>
 				<circle
 					cx="9"
 					cy="9"
@@ -126,9 +129,9 @@ export function StatusBadge({
 		return (
 			<span
 				className={cn('shrink-0 whitespace-nowrap font-medium', colors.text, className)}
-				aria-label={`Status ${label}`}
+				aria-label={t('shared.status.label', { status: label })}
 			>
-				{capitalize(statusLabel(status))}
+				{statusTitle(status)}
 			</span>
 		)
 	}
@@ -152,7 +155,7 @@ export function StatusBadge({
 				}
 				role={onClick ? 'button' : undefined}
 				tabIndex={onClick ? 0 : undefined}
-				aria-label={`Status ${label}`}
+				aria-label={t('shared.status.label', { status: label })}
 			>
 				<span
 					aria-hidden="true"
@@ -187,6 +190,24 @@ export function StatusBadge({
 			{label}
 		</Badge>
 	)
+}
+
+// The status as a lowercase word ("in progress"). The stored value is never changed, only what is
+// drawn: a status the product knows has Danish wording, any other (a custom one) is drawn as it is.
+function statusWord(status: string): string {
+	const key = `shared.status.${status}`
+	return i18n.exists(key, { ns: 'leftovers' })
+		? i18n.t(key, { ns: 'leftovers' })
+		: status.replace(/_/g, ' ')
+}
+
+// The status as a sentence-cased title ("In progress"): the shared wording for the eight statuses
+// the product ships, the lowercase word capitalised for the rest.
+function statusTitle(status: string): string {
+	const key = `status.${status}`
+	return i18n.exists(key, { ns: 'shared' })
+		? i18n.t(key, { ns: 'shared' })
+		: capitalize(statusWord(status))
 }
 
 // Status words are sentence-cased at the point of display ("In review",

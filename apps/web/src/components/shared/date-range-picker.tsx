@@ -6,12 +6,22 @@ import {
 	ResponsivePopoverTrigger,
 } from '@/components/ui/responsive-popover'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { format } from 'date-fns'
+import { uiLocale } from '@/lib/ui-language'
 import { CalendarIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { DateRange } from 'react-day-picker'
+import { useTranslation } from 'react-i18next'
 
 export type DateRangeValue = { from: Date; to: Date }
+
+// "Jan 5, 2026" in English, "5. jan. 2026" in Danish; the year is left off the start of a range.
+function formatDay(date: Date, withYear: boolean): string {
+	return date.toLocaleDateString(uiLocale('en-US'), {
+		month: 'short',
+		day: 'numeric',
+		year: withYear ? 'numeric' : undefined,
+	})
+}
 
 export function DateRangePicker({
 	value,
@@ -24,12 +34,13 @@ export function DateRangePicker({
 	maxDays?: number
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const [open, setOpen] = useState(false)
 	const isMobile = useIsMobile()
 	const label =
 		value.from.toDateString() === value.to.toDateString()
-			? format(value.from, 'LLL d, yyyy')
-			: `${format(value.from, 'LLL d')} – ${format(value.to, 'LLL d, yyyy')}`
+			? formatDay(value.from, true)
+			: `${formatDay(value.from, false)} – ${formatDay(value.to, true)}`
 
 	const handleSelect = (range: DateRange | undefined) => {
 		if (!range?.from || !range?.to) return
@@ -47,7 +58,7 @@ export function DateRangePicker({
 			</ResponsivePopoverTrigger>
 			<ResponsivePopoverContent
 				align="end"
-				accessibleTitle="Date range"
+				accessibleTitle={t('shared.dateRange.title')}
 				className="md:w-auto md:p-0"
 			>
 				<Calendar

@@ -19,6 +19,7 @@ import { type Stripe, loadStripe } from '@stripe/stripe-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // The card step of sign-up (bet "A card to start a trial"). A workspace made through it
 // waits here until a card is saved with Stripe, with no charge.
@@ -42,6 +43,7 @@ const CARD_TRIAL_DAYS = 14
 const DAY_MS = 24 * 60 * 60 * 1000
 
 function StartTrialPage() {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId } = Route.useParams()
 	const queryClient = useQueryClient()
 	const { data: usage, isPending: usagePending } = useBillingUsage(workspaceId)
@@ -93,26 +95,24 @@ function StartTrialPage() {
 				{started ? (
 					<div className="space-y-6 text-center">
 						<div>
-							<h1 className="text-2xl font-semibold tracking-tight">Your trial has started</h1>
+							<h1 className="text-2xl font-semibold tracking-tight">
+								{t('entry.trial.startedTitle')}
+							</h1>
 							<p className="mt-1 text-sm text-muted-foreground">
-								You have {startedDays} days. We show how much of your plan you have used, so you can
-								pick a plan before it runs out.
+								{t('entry.trial.startedBody', { count: startedDays })}
 							</p>
 						</div>
 						<Button className="w-full" onClick={openMaskin}>
-							Open Maskin
+							{t('entry.trial.open')}
 						</Button>
 					</div>
 				) : (
 					<>
 						<div className="text-center">
 							<h1 className="text-2xl font-semibold tracking-tight">
-								Start your {trialDays}-day trial
+								{t('entry.trial.title', { days: trialDays })}
 							</h1>
-							<p className="mt-1 text-sm text-muted-foreground">
-								Add a card to begin. Nothing is charged today. When the trial ends, you pick a plan
-								or stop.
-							</p>
+							<p className="mt-1 text-sm text-muted-foreground">{t('entry.trial.intro')}</p>
 						</div>
 
 						{step.kind === 'used' && (
@@ -120,10 +120,10 @@ function StartTrialPage() {
 								role="alert"
 								className="space-y-2 rounded-lg border border-ask-border bg-ask-surface px-3.5 py-3 text-[12.5px] leading-[1.55] text-foreground"
 							>
-								<p className="font-semibold">This card has already started a free trial.</p>
-								<p>Choose a plan to keep going, or add a different card.</p>
+								<p className="font-semibold">{t('entry.trial.usedTitle')}</p>
+								<p>{t('entry.trial.usedBody')}</p>
 								<Button size="sm" variant="outline" onClick={() => setPickerOpen(true)}>
-									Choose a plan
+									{t('entry.trial.choosePlan')}
 								</Button>
 							</div>
 						)}
@@ -148,7 +148,7 @@ function StartTrialPage() {
 							</div>
 						) : setup.isError || !stripePromise || !setup.data ? (
 							<p role="alert" className="text-center text-xs text-error">
-								We could not open the card form. Reload the page to try again.
+								{t('entry.trial.cardFormFailed')}
 							</p>
 						) : (
 							<Elements
@@ -176,7 +176,7 @@ function StartTrialPage() {
 
 						{promo.kind === 'none' && (
 							<p className="text-center text-xs text-muted-foreground">
-								We allow one free trial per card.
+								{t('entry.trial.oncePerCard')}
 							</p>
 						)}
 					</>
@@ -200,6 +200,7 @@ function PromoCodeBox({
 	onPromo: (promo: Promo) => void
 	onDone: () => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const [value, setValue] = useState('')
 	const [checking, setChecking] = useState(false)
 	const [starting, setStarting] = useState(false)
@@ -207,9 +208,9 @@ function PromoCodeBox({
 
 	const messageFor = (err: unknown) => {
 		if (err instanceof ApiError && err.status === 429) {
-			return 'Too many tries. Wait a minute and try again.'
+			return t('entry.trial.tooManyTries')
 		}
-		return err instanceof Error ? err.message : 'Something went wrong.'
+		return err instanceof Error ? err.message : t('entry.trial.error')
 	}
 
 	const apply = async (e: React.FormEvent) => {
@@ -221,7 +222,7 @@ function PromoCodeBox({
 		try {
 			const { valid, trial_days } = await api.billing.trial.checkPromo(workspaceId, code)
 			if (valid && trial_days) onPromo({ kind: 'applied', code, trialDays: trial_days })
-			else setMessage('This promo code is not valid, or it has been used up.')
+			else setMessage(t('entry.trial.promoInvalid'))
 		} catch (err) {
 			setMessage(messageFor(err))
 		} finally {
@@ -246,7 +247,7 @@ function PromoCodeBox({
 			if (err instanceof ApiError && err.code === 'TRIAL_PROMO_CODE_INVALID') {
 				// The code was used up or expired between Apply and Start: the card form comes back.
 				onPromo({ kind: 'none' })
-				setMessage('This promo code is no longer valid. Add a card to start your trial.')
+				setMessage(t('entry.trial.promoGone'))
 			} else {
 				setMessage(messageFor(err))
 			}
@@ -260,11 +261,13 @@ function PromoCodeBox({
 			<div className="space-y-4">
 				<div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-3 text-[12.5px] leading-[1.55]">
 					<div>
-						<p>Promo code applied, no card needed.</p>
-						<p className="text-muted-foreground">Your trial lasts {promo.trialDays} days.</p>
+						<p>{t('entry.trial.promoApplied')}</p>
+						<p className="text-muted-foreground">
+							{t('entry.trial.promoLasts', { count: promo.trialDays })}
+						</p>
 					</div>
 					<Button size="sm" variant="ghost" onClick={remove} disabled={starting}>
-						Remove
+						{t('entry.trial.remove')}
 					</Button>
 				</div>
 				{message && (
@@ -273,7 +276,7 @@ function PromoCodeBox({
 					</p>
 				)}
 				<Button className="w-full" onClick={start} disabled={starting}>
-					{starting ? 'Starting trial...' : `Start ${promo.trialDays}-day trial`}
+					{starting ? t('entry.trial.starting') : t('entry.trial.start', { days: promo.trialDays })}
 				</Button>
 			</div>
 		)
@@ -282,7 +285,7 @@ function PromoCodeBox({
 	return (
 		<form onSubmit={apply} className="space-y-1.5">
 			<Label htmlFor="promo-code" className="text-muted-foreground">
-				Promo code
+				{t('entry.trial.promoCode')}
 			</Label>
 			<div className="flex gap-2">
 				<Input
@@ -295,7 +298,7 @@ function PromoCodeBox({
 					maxLength={100}
 				/>
 				<Button type="submit" variant="outline" disabled={!value.trim() || checking}>
-					{checking ? 'Checking...' : 'Apply'}
+					{checking ? t('entry.trial.checking') : t('entry.trial.apply')}
 				</Button>
 			</div>
 			{message && (
@@ -318,13 +321,14 @@ function ChoosePlanDialog({
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const checkout = useStripeCheckout(workspaceId)
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Choose a plan</DialogTitle>
-					<DialogDescription>Pick a plan to keep going without a free trial.</DialogDescription>
+					<DialogTitle>{t('entry.trial.choosePlan')}</DialogTitle>
+					<DialogDescription>{t('entry.trial.choosePlanBody')}</DialogDescription>
 				</DialogHeader>
 				<PlanPicker
 					current="trial"
@@ -364,6 +368,7 @@ function CardForm({
 	onUsed: () => void
 	onDone: () => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const stripe = useStripe()
 	const elements = useElements()
 	const [saving, setSaving] = useState(false)
@@ -383,12 +388,12 @@ function CardForm({
 				// A card Stripe refused. Incomplete or mistyped fields show inline in the field.
 				if (error.type === 'card_error') onStep({ kind: 'declined' })
 				else if (error.type !== 'validation_error') {
-					onStep({ kind: 'failed', message: error.message ?? 'Something went wrong.' })
+					onStep({ kind: 'failed', message: error.message ?? t('entry.trial.error') })
 				}
 				return
 			}
 			if (!setupIntent) {
-				onStep({ kind: 'failed', message: 'Something went wrong.' })
+				onStep({ kind: 'failed', message: t('entry.trial.error') })
 				return
 			}
 			await api.billing.trial.start(workspaceId, setupIntent.id)
@@ -399,7 +404,7 @@ function CardForm({
 			} else {
 				onStep({
 					kind: 'failed',
-					message: err instanceof Error ? err.message : 'Something went wrong.',
+					message: err instanceof Error ? err.message : t('entry.trial.error'),
 				})
 			}
 		} finally {
@@ -410,13 +415,13 @@ function CardForm({
 	return (
 		<form onSubmit={handleSubmit} className="space-y-4">
 			<div>
-				<Label className="mb-1 text-muted-foreground">Card</Label>
+				<Label className="mb-1 text-muted-foreground">{t('entry.trial.card')}</Label>
 				<PaymentElement options={{ readOnly: saving }} />
 			</div>
 
 			{step.kind === 'declined' && (
 				<p role="alert" className="text-xs text-error">
-					Your card was declined. Check the details or try another card.
+					{t('entry.trial.declined')}
 				</p>
 			)}
 			{step.kind === 'failed' && (
@@ -426,7 +431,7 @@ function CardForm({
 			)}
 
 			<Button type="submit" disabled={!stripe || !elements || saving} className="w-full">
-				{saving ? 'Starting trial...' : 'Start 14-day trial'}
+				{saving ? t('entry.trial.starting') : t('entry.trial.start', { days: CARD_TRIAL_DAYS })}
 			</Button>
 		</form>
 	)

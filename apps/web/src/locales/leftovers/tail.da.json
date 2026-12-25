@@ -1,0 +1,10 @@
+{
+	"tail.imports.complete": "Importen er færdig: {{parts}}",
+	"tail.imports.created": "{{count}} emner oprettet",
+	"tail.imports.errors": "{{count}} mislykkedes",
+	"tail.imports.failed": "Importen mislykkedes: {{count}} fejl",
+	"tail.imports.importing": "Importerer {{fileName}}... {{progress}}%",
+	"tail.imports.skipped": "{{count}} fandtes allerede",
+	"tail.imports.updated": "{{count}} eksisterende opdateret",
+	"tail.viewerReadOnly": "Seere kan læse, men ikke ændre dette"
+}

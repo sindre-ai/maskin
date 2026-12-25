@@ -1,6 +1,6 @@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import type { ReactNode } from 'react'
 
 /**
@@ -25,7 +25,7 @@ export function ViewerTooltip({
 				<TooltipTrigger asChild>
 					<span className={className}>{children}</span>
 				</TooltipTrigger>
-				<TooltipContent>{VIEWER_READ_ONLY_MESSAGE}</TooltipContent>
+				<TooltipContent>{viewerReadOnlyMessage()}</TooltipContent>
 			</Tooltip>
 		</TooltipProvider>
 	)

@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 const COPIED_MS = 1800
@@ -51,6 +52,7 @@ export function CodeBlock({
 	onCopy,
 	className,
 }: CodeBlockProps) {
+	const { t } = useTranslation('leftovers')
 	const [copied, setCopied] = useState(false)
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -77,7 +79,7 @@ export function CodeBlock({
 					disabled={copyDisabled}
 					onClick={handleCopy}
 				>
-					{copied ? 'Copied' : 'Copy'}
+					{copied ? t('shared.codeBlock.copied') : t('shared.codeBlock.copy')}
 				</Button>
 			</div>
 			<pre className="bg-surface-sunken px-3 py-2.5 font-mono text-xs leading-[1.6] text-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">

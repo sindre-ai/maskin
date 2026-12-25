@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { type ComputerViewFrom, createComputerViewFlow } from '@/lib/computer-view-flow'
 import { Minimize2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // The popup zooms and slides in for 200ms (ui/dialog). noVNC fits the picture to
 // its container when it connects, so connecting mid-animation fits a size that is
@@ -42,6 +43,7 @@ export function ExpandableDesktop({
 	 */
 	controlLine?: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const [expanded, setExpanded] = useState(false)
 	const [settled, setSettled] = useState(false)
 	// Held here, not in the viewer, so the line above the picture can read and flip it.
@@ -74,7 +76,7 @@ export function ExpandableDesktop({
 				variant="ghost"
 				size="icon"
 				className="size-7 sm:size-6"
-				aria-label="Close popup"
+				aria-label={t('home.desktop.expand.closePopup')}
 				onClick={() => setExpanded(false)}
 			>
 				<Minimize2 size={15} />
@@ -90,10 +92,10 @@ export function ExpandableDesktop({
 				<div className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2">
 					<p aria-live="polite" className="min-w-0 text-[12.5px] text-muted-foreground">
 						{actions
-							? `Waiting for you. ${agentName} has paused.`
+							? t('home.desktop.expand.waiting', { name: agentName })
 							: controlling
-								? 'You have control.'
-								: `${agentName} has control.`}
+								? t('home.desktop.expand.youControl')
+								: t('home.desktop.expand.agentControls', { name: agentName })}
 					</p>
 					{actions ?? (
 						<Button
@@ -110,7 +112,7 @@ export function ExpandableDesktop({
 								setExpanded(true)
 							}}
 						>
-							{controlling ? 'Hand back' : 'Take control'}
+							{controlling ? t('home.desktop.expand.handBack') : t('home.desktop.takeControl')}
 						</Button>
 					)}
 				</div>
@@ -130,7 +132,9 @@ export function ExpandableDesktop({
 							{...lifted}
 						/>
 					</div>
-					<p className="text-center text-sm text-muted-foreground">{agentName}'s screen</p>
+					<p className="text-center text-sm text-muted-foreground">
+						{t('home.desktop.expand.screen', { name: agentName })}
+					</p>
 					{actions && !controlLine ? <div className="flex justify-center">{actions}</div> : null}
 				</div>
 			)}
@@ -138,10 +142,10 @@ export function ExpandableDesktop({
 			{expanded && (
 				<div className="flex flex-col items-center gap-3 rounded-lg border bg-card px-4 py-8 text-center">
 					<p className="text-sm text-muted-foreground">
-						{agentName}'s computer is open in a popup.
+						{t('home.desktop.expand.openInPopup', { name: agentName })}
 					</p>
 					<Button variant="outline" size="sm" onClick={() => setExpanded(false)}>
-						Bring it back here
+						{t('home.desktop.expand.bringBack')}
 					</Button>
 				</div>
 			)}
@@ -155,9 +159,11 @@ export function ExpandableDesktop({
 					closeClassName="sm:right-2 sm:top-2"
 					className="gap-2 p-3 pt-2.5 max-sm:top-0 max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 max-sm:px-0 sm:gap-1 sm:p-1 sm:max-w-[min(98vw,calc((100dvh_-_3rem)*16/9))]"
 				>
-					<DialogTitle className="sr-only">{agentName}'s computer</DialogTitle>
+					<DialogTitle className="sr-only">
+						{t('home.desktop.expand.computer', { name: agentName })}
+					</DialogTitle>
 					<DialogDescription className="sr-only">
-						Live view of {agentName}'s computer. Use Take control to control it.
+						{t('home.desktop.expand.liveView', { name: agentName })}
 					</DialogDescription>
 					{/* min-w-0: the dialog is a grid, and a grid item will not shrink below its
 					    content (the 1600px noVNC canvas) unless told it may. */}

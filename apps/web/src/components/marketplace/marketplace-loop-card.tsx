@@ -8,7 +8,9 @@ import type {
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { Link } from '@tanstack/react-router'
-import { ITEM_TYPE_LABEL } from './item-type-label'
+import type { TFunction } from 'i18next'
+import { useTranslation } from 'react-i18next'
+import { kindKey } from './item-type-label'
 import { LoopInstallControls } from './loop-install-controls'
 import { MarketplaceRow } from './marketplace-row'
 
@@ -30,6 +32,7 @@ export function MarketplaceLoopCard({
 	install,
 	items,
 }: MarketplaceLoopCardProps) {
+	const { t } = useTranslation('leftovers')
 	const isBundle = loop.item_types.length >= 2
 
 	return (
@@ -41,7 +44,7 @@ export function MarketplaceLoopCard({
 					to="/$workspaceId/marketplace/$loopId"
 					params={{ workspaceId, loopId: loop.id }}
 					className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-					aria-label={`Open ${loop.name}`}
+					aria-label={t('marketplace.item.openAria', { name: loop.name })}
 				/>
 			}
 			// The chip buttons (given `relative`) paint above the overlay link to
@@ -67,12 +70,12 @@ type CompositionChip =
 	| { key: string; kind: 'count'; itemKind: 'agent' | 'trigger'; count: number; names: string[] }
 	| { key: string; kind: 'integration'; name: string; label: string; initial: string }
 
-function itemName(item: MarketplaceLoopItem): string {
+function itemName(item: MarketplaceLoopItem, t: TFunction<'leftovers'>): string {
 	const raw = (item.item_snapshot as { name?: unknown } | null)?.name
-	return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : 'Untitled'
+	return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : t('marketplace.untitled')
 }
 
-function buildChips(items: MarketplaceLoopItem[]): CompositionChip[] {
+function buildChips(items: MarketplaceLoopItem[], t: TFunction<'leftovers'>): CompositionChip[] {
 	const chips: CompositionChip[] = []
 	const actorNames: string[] = []
 	const triggerNames: string[] = []
@@ -80,9 +83,9 @@ function buildChips(items: MarketplaceLoopItem[]): CompositionChip[] {
 	for (const item of items) {
 		const type = item.item_type as MarketplaceItemType
 		if (type === 'actor') {
-			actorNames.push(itemName(item))
+			actorNames.push(itemName(item, t))
 		} else if (type === 'integration') {
-			const name = itemName(item)
+			const name = itemName(item, t)
 			chips.push({
 				key: `integration-${item.id}`,
 				kind: 'integration',
@@ -91,7 +94,7 @@ function buildChips(items: MarketplaceLoopItem[]): CompositionChip[] {
 				initial: (name[0] ?? '?').toUpperCase(),
 			})
 		} else if (type === 'trigger') {
-			triggerNames.push(itemName(item))
+			triggerNames.push(itemName(item, t))
 		}
 	}
 
@@ -128,26 +131,27 @@ function buildChips(items: MarketplaceLoopItem[]): CompositionChip[] {
 }
 
 function CompositionChipRow({ items }: { items: MarketplaceLoopItem[] }) {
-	const chips = buildChips(items)
+	const { t } = useTranslation('leftovers')
+	const chips = buildChips(items, t)
 	if (chips.length === 0) return null
 
 	return (
 		<TooltipProvider delayDuration={150}>
 			<div
 				className="flex flex-wrap gap-1"
-				aria-label="Bundle composition"
+				aria-label={t('marketplace.card.bundleComposition')}
 				data-testid="composition-chip-row"
 			>
 				{chips.map((chip) => {
 					const tip =
 						chip.kind === 'actor'
-							? `Agent · ${chip.name}`
+							? t('marketplace.chip.agentTip', { name: chip.name })
 							: chip.kind === 'integration'
-								? `Integration · ${chip.name}`
+								? t('marketplace.chip.integrationTip', { name: chip.name })
 								: chip.names.join(' · ')
 					const label =
 						chip.kind === 'count'
-							? `${chip.count} ${chip.itemKind}${chip.count === 1 ? '' : 's'}`
+							? t(`marketplace.chip.${chip.itemKind}s`, { count: chip.count })
 							: chip.label
 					return (
 						<Tooltip key={chip.key}>
@@ -171,10 +175,15 @@ function CompositionChipRow({ items }: { items: MarketplaceLoopItem[] }) {
 }
 
 function KindChipRow({ itemTypes }: { itemTypes: MarketplaceItemType[] }) {
+	const { t } = useTranslation('leftovers')
 	if (itemTypes.length === 0) return null
 
 	return (
-		<div className="flex flex-wrap gap-1" aria-label="Card composition" data-testid="kind-chip-row">
+		<div
+			className="flex flex-wrap gap-1"
+			aria-label={t('marketplace.card.composition')}
+			data-testid="kind-chip-row"
+		>
 			{itemTypes.map((type) => (
 				<span
 					key={type}
@@ -186,7 +195,7 @@ function KindChipRow({ itemTypes }: { itemTypes: MarketplaceItemType[] }) {
 					>
 						◆
 					</span>
-					<span className="truncate">{ITEM_TYPE_LABEL[type]}</span>
+					<span className="truncate">{t(kindKey(type))}</span>
 				</span>
 			))}
 		</div>

@@ -8,6 +8,7 @@ import { useInstalledLoops } from '@/hooks/use-installed-loops'
 import { useInstalledMarketplaceItems, useMarketplaceLoop } from '@/hooks/use-marketplace-loops'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/marketplace/$loopId/$itemId')({
 	component: MarketplaceItemDetailRoute,
@@ -15,6 +16,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/marketplace/$loopId/
 })
 
 function MarketplaceItemDetailRoute() {
+	const { t } = useTranslation('leftovers')
 	const { loopId, itemId } = Route.useParams()
 	const { workspaceId } = useWorkspace()
 	const { data, isLoading, isError } = useMarketplaceLoop(loopId)
@@ -40,8 +42,8 @@ function MarketplaceItemDetailRoute() {
 		return (
 			<div className="max-w-3xl mx-auto">
 				<EmptyState
-					title="Couldn't load this item"
-					description="Something went wrong loading the catalog. Try refreshing."
+					title={t('marketplace.error.itemLoadFailed')}
+					description={t('marketplace.error.catalogRefresh')}
 				/>
 			</div>
 		)
@@ -51,8 +53,8 @@ function MarketplaceItemDetailRoute() {
 		return (
 			<div className="max-w-3xl mx-auto">
 				<EmptyState
-					title="Not found"
-					description="This marketplace item may have been removed from the catalog."
+					title={t('marketplace.notFound.title')}
+					description={t('marketplace.notFound.description')}
 				/>
 			</div>
 		)

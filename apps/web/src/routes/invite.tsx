@@ -8,6 +8,7 @@ import { clearAuth, getApiKey, getStoredActor, setApiKey, setStoredActor } from 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/invite')({
 	validateSearch: (search: Record<string, unknown>) => ({
@@ -47,6 +48,7 @@ function enterWorkspace(workspaceId: string) {
 }
 
 function InvitePage() {
+	const { t } = useTranslation('leftovers')
 	const { token } = Route.useSearch()
 	const preview = useQuery({
 		queryKey: ['invites', 'preview', token],
@@ -63,7 +65,7 @@ function InvitePage() {
 			<InviteShell>
 				<output className="flex flex-col items-center gap-3 py-8">
 					<Spinner />
-					<p className="text-sm text-muted-foreground">Loading invite…</p>
+					<p className="text-sm text-muted-foreground">{t('entry.invite.loading')}</p>
 				</output>
 			</InviteShell>
 		)
@@ -73,10 +75,10 @@ function InvitePage() {
 		const rateLimited = preview.error instanceof ApiError && preview.error.status === 429
 		return (
 			<InviteShell>
-				<InviteHeading title={rateLimited ? 'Too many attempts' : 'This invite has expired'}>
-					{rateLimited
-						? 'Wait a minute, then open the link from your email again.'
-						: 'The link has expired or been revoked. Ask the person who invited you to send a new one.'}
+				<InviteHeading
+					title={rateLimited ? t('entry.invite.rateLimitedTitle') : t('entry.invite.expiredTitle')}
+				>
+					{rateLimited ? t('entry.invite.rateLimited') : t('entry.invite.expired')}
 				</InviteHeading>
 			</InviteShell>
 		)
@@ -88,7 +90,9 @@ function InvitePage() {
 		return (
 			<InviteShell>
 				<output className="flex flex-col items-center gap-3">
-					<InviteHeading title="You're in.">Taking you to {invite.workspaceName}…</InviteHeading>
+					<InviteHeading title={t('entry.invite.joinedTitle')}>
+						{t('entry.invite.joined', { workspace: invite.workspaceName })}
+					</InviteHeading>
 					<Spinner />
 				</output>
 			</InviteShell>
@@ -98,9 +102,8 @@ function InvitePage() {
 	if (outcome === 'full') {
 		return (
 			<InviteShell>
-				<InviteHeading title={`${invite.workspaceName} is at capacity`}>
-					All seats on this plan are filled. Ask {invite.inviterName} to upgrade the plan, then open
-					the invite link again.
+				<InviteHeading title={t('entry.invite.fullTitle', { workspace: invite.workspaceName })}>
+					{t('entry.invite.full', { inviter: invite.inviterName })}
 				</InviteHeading>
 			</InviteShell>
 		)
@@ -156,6 +159,7 @@ function AuthenticatedAccept({
 	onFull: () => void
 	onSignedOut: () => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const [error, setError] = useState('')
 	const [loading, setLoading] = useState(false)
 
@@ -174,7 +178,7 @@ function AuthenticatedAccept({
 				clearAuth()
 				onSignedOut()
 			} else {
-				setError(err instanceof Error ? err.message : 'Could not accept the invite')
+				setError(err instanceof Error ? err.message : t('entry.invite.acceptFailed'))
 			}
 		} finally {
 			setLoading(false)
@@ -189,22 +193,29 @@ function AuthenticatedAccept({
 	return (
 		<InviteShell>
 			{matches ? (
-				<InviteHeading title={`Join ${invite.workspaceName}?`}>
-					{invite.inviterName} invited you. You're signed in as{' '}
-					<span className="font-medium text-foreground">{actorEmail}</span>.
+				<InviteHeading title={t('entry.invite.joinTitle', { workspace: invite.workspaceName })}>
+					<Trans
+						i18nKey="entry.invite.invitedSignedInAs"
+						ns="leftovers"
+						values={{ inviter: invite.inviterName, email: actorEmail }}
+						components={{ email: <span className="font-medium text-foreground" /> }}
+					/>
 				</InviteHeading>
 			) : (
 				<>
-					<InviteHeading title="Different email on this invite">
-						{invite.inviterName} invited you to {invite.workspaceName}.
+					<InviteHeading title={t('entry.invite.differentTitle')}>
+						{t('entry.invite.invitedTo', {
+							inviter: invite.inviterName,
+							workspace: invite.workspaceName,
+						})}
 					</InviteHeading>
 					<dl className="space-y-3 rounded-lg border border-border p-4 text-sm">
 						<div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-							<dt className="text-muted-foreground">Invite is for</dt>
+							<dt className="text-muted-foreground">{t('entry.invite.inviteFor')}</dt>
 							<dd className="min-w-0 break-all font-medium">{invite.inviteEmail}</dd>
 						</div>
 						<div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-							<dt className="text-muted-foreground">You're signed in as</dt>
+							<dt className="text-muted-foreground">{t('entry.invite.signedInAs')}</dt>
 							<dd className="min-w-0 break-all font-medium">{actorEmail}</dd>
 						</div>
 					</dl>
@@ -219,7 +230,11 @@ function AuthenticatedAccept({
 					disabled={loading}
 				>
 					<span className="break-all">
-						{loading ? 'Joining…' : matches ? 'Accept invite' : `Accept as ${actorEmail}`}
+						{loading
+							? t('entry.invite.joining')
+							: matches
+								? t('entry.invite.accept')
+								: t('entry.invite.acceptAs', { email: actorEmail })}
 					</span>
 				</Button>
 				{matches ? (
@@ -230,7 +245,7 @@ function AuthenticatedAccept({
 						onClick={() => window.location.assign('/')}
 						disabled={loading}
 					>
-						Decline
+						{t('entry.invite.decline')}
 					</Button>
 				) : (
 					<>
@@ -241,10 +256,12 @@ function AuthenticatedAccept({
 							onClick={handleSignOut}
 							disabled={loading}
 						>
-							<span className="break-all">Sign out to use {invite.inviteEmail}</span>
+							<span className="break-all">
+								{t('entry.invite.signOutToUse', { email: invite.inviteEmail })}
+							</span>
 						</Button>
 						<p className="text-center text-xs text-muted-foreground">
-							Signing out will end your current session.
+							{t('entry.invite.signOutNote')}
 						</p>
 					</>
 				)}
@@ -267,6 +284,7 @@ function SignedOutAccept({
 	onJoined: (workspaceId: string) => void
 	onFull: () => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const [mode, setMode] = useState<'signup' | 'signin'>('signup')
 	const [notice, setNotice] = useState('')
 	const [name, setName] = useState('')
@@ -285,16 +303,16 @@ function SignedOutAccept({
 		if (err instanceof ApiError && err.status === 403 && err.code === 'SEAT_CAP_EXCEEDED') {
 			onFull()
 		} else if (err instanceof ApiError && err.status === 409 && mode === 'signup') {
-			switchMode('signin', 'You already have a Maskin account. Sign in to accept the invite.')
+			switchMode('signin', t('entry.invite.haveAccount'))
 		} else {
-			setError(err instanceof Error ? err.message : 'Something went wrong')
+			setError(err instanceof Error ? err.message : t('entry.invite.error'))
 		}
 	}
 
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault()
 		if (password.length < 8) {
-			setError('Password must be at least 8 characters')
+			setError(t('entry.invite.passwordShort'))
 			return
 		}
 		setLoading(true)
@@ -342,29 +360,34 @@ function SignedOutAccept({
 	return (
 		<InviteShell>
 			<InviteHeading
-				title={signup ? `Join ${invite.workspaceName} on Maskin` : 'Sign in to accept'}
+				title={
+					signup
+						? t('entry.invite.signupTitle', { workspace: invite.workspaceName })
+						: t('entry.invite.signinTitle')
+				}
 			>
 				{signup
-					? `${invite.inviterName} invited you.`
-					: `${invite.inviterName} invited you to ${invite.workspaceName}.`}
+					? t('entry.invite.invited', { inviter: invite.inviterName })
+					: t('entry.invite.invitedTo', {
+							inviter: invite.inviterName,
+							workspace: invite.workspaceName,
+						})}
 			</InviteHeading>
 			<form onSubmit={handleSubmit} className="space-y-4">
 				{notice && <p className="text-sm text-muted-foreground">{notice}</p>}
 				<div>
 					<Label htmlFor="invite-accept-email" className="mb-1 text-muted-foreground">
-						Email
+						{t('entry.invite.email')}
 					</Label>
 					<Input id="invite-accept-email" type="email" value={invite.inviteEmail} disabled />
 					{signup && (
-						<p className="mt-1 text-xs text-muted-foreground">
-							The invite is tied to this address.
-						</p>
+						<p className="mt-1 text-xs text-muted-foreground">{t('entry.invite.tiedToAddress')}</p>
 					)}
 				</div>
 				{signup && (
 					<div>
 						<Label htmlFor="invite-accept-name" className="mb-1 text-muted-foreground">
-							Your name
+							{t('entry.invite.name')}
 						</Label>
 						<Input
 							id="invite-accept-name"
@@ -378,7 +401,7 @@ function SignedOutAccept({
 				)}
 				<div>
 					<Label htmlFor="invite-accept-password" className="mb-1 text-muted-foreground">
-						Password
+						{t('entry.invite.password')}
 					</Label>
 					<Input
 						id="invite-accept-password"
@@ -388,7 +411,11 @@ function SignedOutAccept({
 							setPassword(e.target.value)
 							setError('')
 						}}
-						placeholder={signup ? 'At least 8 characters' : 'Your password'}
+						placeholder={
+							signup
+								? t('entry.invite.newPasswordPlaceholder')
+								: t('entry.invite.passwordPlaceholder')
+						}
 						autoFocus={!signup}
 					/>
 				</div>
@@ -396,21 +423,21 @@ function SignedOutAccept({
 				<Button type="submit" disabled={loading} className="w-full">
 					{loading
 						? signup
-							? 'Creating...'
-							: 'Signing in...'
+							? t('entry.invite.creating')
+							: t('entry.invite.signingIn')
 						: signup
-							? 'Create account & join'
-							: 'Sign in & join workspace'}
+							? t('entry.invite.createAndJoin')
+							: t('entry.invite.signInAndJoin')}
 				</Button>
 			</form>
 			<p className="text-center text-xs text-muted-foreground">
-				{signup ? 'Already have a Maskin account? ' : "Don't have an account yet? "}
+				{signup ? t('entry.invite.haveAccountQ') : t('entry.invite.noAccountQ')}{' '}
 				<button
 					type="button"
 					className="text-primary hover:text-primary-hover"
 					onClick={() => switchMode(signup ? 'signin' : 'signup')}
 				>
-					{signup ? 'Sign in instead' : 'Create one'}
+					{signup ? t('entry.invite.signInInstead') : t('entry.invite.createOne')}
 				</button>
 			</p>
 		</InviteShell>

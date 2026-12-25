@@ -6,18 +6,20 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import type { ActorListItem, NotificationResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { resolveNavigationTarget } from '@/lib/navigation'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowUpRight, Bot, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { NotificationInput } from './notification-input'
 
-const typeLabels: Record<string, string> = {
-	needs_input: 'Agent needs you',
-	recommendation: 'Pattern detected',
-	good_news: 'Good news',
-	alert: 'Alert',
+const typeLabelKeys: Record<string, string> = {
+	needs_input: 'home.pulse.type.needs_input',
+	recommendation: 'home.pulse.type.recommendation',
+	good_news: 'home.pulse.type.good_news',
+	alert: 'home.pulse.type.alert',
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -92,11 +94,12 @@ export function resolveActions(
 	if (metadata.input_type) return []
 
 	const hasObject = !!notification.objectId
+	const text = (key: string) => i18n.t(key, { ns: 'leftovers' })
 	switch (notification.type) {
 		case 'recommendation':
 			return [
 				{
-					label: hasObject ? 'View item' : 'View items',
+					label: text(hasObject ? 'home.pulse.action.viewItem' : 'home.pulse.action.viewItems'),
 					response: 'view_object',
 					navigate: { to: hasObject ? 'object' : 'objects' },
 				},
@@ -104,14 +107,20 @@ export function resolveActions(
 		case 'alert':
 			return [
 				{
-					label: hasObject ? 'Review' : 'Review tasks',
+					label: text(hasObject ? 'home.pulse.action.review' : 'home.pulse.action.reviewTasks'),
 					response: 'acknowledged',
 					navigate: { to: hasObject ? 'object' : 'objects' },
 				},
 			]
 		case 'good_news':
 			return hasObject
-				? [{ label: 'View', response: 'acknowledged', navigate: { to: 'object' } }]
+				? [
+						{
+							label: text('home.pulse.action.view'),
+							response: 'acknowledged',
+							navigate: { to: 'object' },
+						},
+					]
 				: []
 		default:
 			return []
@@ -130,6 +139,7 @@ interface PulseCardProps {
 }
 
 export function PulseCard({ notification, actorsById, onAction, onDismiss }: PulseCardProps) {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
 	const metadata = notification.metadata ?? {}
@@ -189,10 +199,16 @@ export function PulseCard({ notification, actorsById, onAction, onDismiss }: Pul
 			<CardHeader className="pb-2">
 				<div className="flex items-center justify-between">
 					<div className="flex items-center gap-2">
-						<Badge variant="secondary">{typeLabels[notification.type] ?? notification.type}</Badge>
+						<Badge variant="secondary">
+							{typeLabelKeys[notification.type]
+								? t(typeLabelKeys[notification.type])
+								: notification.type}
+						</Badge>
 						{isResolved && (
 							<Badge variant="outline">
-								{notification.status === 'resolved' ? 'Resolved' : 'Dismissed'}
+								{notification.status === 'resolved'
+									? t('home.pulse.status.resolved')
+									: t('home.pulse.status.dismissed')}
 							</Badge>
 						)}
 					</div>
@@ -288,7 +304,7 @@ export function PulseCard({ notification, actorsById, onAction, onDismiss }: Pul
 						))}
 						<Button size="sm" variant="outline" onClick={handleChatWithAgents}>
 							<Bot className="mr-1 h-3 w-3" />
-							Chat with agents
+							{t('home.pulse.chatWithAgents')}
 						</Button>
 						<Separator orientation="vertical" className="h-4" />
 						<Button
@@ -297,7 +313,7 @@ export function PulseCard({ notification, actorsById, onAction, onDismiss }: Pul
 							className="text-muted-foreground"
 							onClick={() => onDismiss(notification.id)}
 						>
-							Dismiss
+							{t('home.pulse.dismiss')}
 						</Button>
 					</div>
 				)}
@@ -312,21 +328,21 @@ export function PulseCard({ notification, actorsById, onAction, onDismiss }: Pul
 								className="h-auto p-0 text-xs text-muted-foreground hover:text-foreground"
 								onClick={() => setReplyOpen(true)}
 							>
-								Reply to agent...
+								{t('home.pulse.reply.open')}
 							</Button>
 						) : (
 							<div className="flex gap-2">
 								<Input
 									value={replyText}
 									onChange={(e) => setReplyText(e.target.value)}
-									placeholder="Type a reply..."
+									placeholder={t('home.pulse.reply.placeholder')}
 									className="h-8 text-sm"
 									onKeyDown={(e) => {
 										if (e.key === 'Enter') handleReplySubmit()
 									}}
 								/>
 								<Button size="sm" disabled={!replyText.trim()} onClick={handleReplySubmit}>
-									Send
+									{t('home.pulse.reply.send')}
 								</Button>
 							</div>
 						)}
@@ -347,7 +363,7 @@ export function PulseCard({ notification, actorsById, onAction, onDismiss }: Pul
 				{notification.sessionId && (
 					<>
 						<span>&middot;</span>
-						<span>Session</span>
+						<span>{t('home.pulse.session')}</span>
 					</>
 				)}
 				{primaryObjectId && (
@@ -359,7 +375,7 @@ export function PulseCard({ notification, actorsById, onAction, onDismiss }: Pul
 							className="inline-flex items-center gap-1 text-primary hover:underline"
 						>
 							<ExternalLink className="h-3 w-3" />
-							Linked item
+							{t('home.pulse.linkedItem')}
 						</Link>
 					</>
 				)}

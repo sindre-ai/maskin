@@ -5,6 +5,7 @@ import { captureException } from '@/lib/sentry'
 import { isChunkLoadError, reloadForChunkLoadError } from '@/lib/stale-build-reload'
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // Compact variant is used inline in retry flows (see `QueryStateError`) — an
 // error that a refetch resolves inside this window is never reported.
@@ -15,10 +16,6 @@ export const COMPACT_CAPTURE_DELAY_MS = 3000
 // this class of error can be reported from. Both SDKs are notified here for
 // the same reason they both run in main.tsx: the Faro-vs-Sentry comparison is
 // only meaningful if they see the same errors. See lib/faro.ts.
-export const DEFAULT_ERROR_TITLE = 'This page could not load'
-export const DEFAULT_ERROR_MESSAGE =
-	'Something went wrong on our side. Try again, or reload the page.'
-
 export function reportRouteError(error: Error): void {
 	captureException(error)
 	pushFaroError(error)
@@ -27,8 +24,8 @@ export function reportRouteError(error: Error): void {
 export function RouteError({
 	error,
 	compact,
-	title = DEFAULT_ERROR_TITLE,
-	message = DEFAULT_ERROR_MESSAGE,
+	title,
+	message,
 	onRetry,
 	reset,
 	className,
@@ -45,6 +42,7 @@ export function RouteError({
 	reset?: () => void
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const router = useRouter()
 	const capturedRef = useRef<Error | null>(null)
 
@@ -85,9 +83,11 @@ export function RouteError({
 	}
 
 	// The raw code error stays reachable for support and bug reports, but not in the first line.
+	const shownTitle = title ?? t('shared.routeError.title')
+	const shownMessage = message ?? t('shared.routeError.message')
 	const details = error.message ? (
 		<details className="text-xs text-muted-foreground">
-			<summary className="cursor-pointer select-none">Details</summary>
+			<summary className="cursor-pointer select-none">{t('shared.routeError.details')}</summary>
 			<p className="mt-1 break-words">{error.message}</p>
 		</details>
 	) : null
@@ -95,11 +95,11 @@ export function RouteError({
 	if (compact) {
 		return (
 			<div className={cn('py-8 text-center', className)}>
-				<p className="text-sm font-medium text-foreground">{title}</p>
-				<p className="mt-1 text-xs text-muted-foreground">{message}</p>
+				<p className="text-sm font-medium text-foreground">{shownTitle}</p>
+				<p className="mt-1 text-xs text-muted-foreground">{shownMessage}</p>
 				{details && <div className="mt-2">{details}</div>}
 				<Button variant="outline" size="sm" onClick={handleRetry} className="mt-3">
-					Try again
+					{t('shared.action.tryAgain')}
 				</Button>
 			</div>
 		)
@@ -108,10 +108,10 @@ export function RouteError({
 	return (
 		<div className={cn('flex min-h-[50vh] items-center justify-center', className)}>
 			<div className="text-center space-y-4 max-w-md">
-				<h2 className="text-lg font-semibold text-foreground">{title}</h2>
-				<p className="text-sm text-muted-foreground">{message}</p>
+				<h2 className="text-lg font-semibold text-foreground">{shownTitle}</h2>
+				<p className="text-sm text-muted-foreground">{shownMessage}</p>
 				{details}
-				<Button onClick={handleRetry}>Try again</Button>
+				<Button onClick={handleRetry}>{t('shared.action.tryAgain')}</Button>
 			</div>
 		</div>
 	)

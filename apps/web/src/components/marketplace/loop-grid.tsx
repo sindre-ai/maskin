@@ -1,4 +1,4 @@
-import { groupLoopsByUseCase } from '@/components/marketplace/group-loops'
+import { OTHER_GROUP, groupLoopsByUseCase } from '@/components/marketplace/group-loops'
 import { ItemCard } from '@/components/marketplace/item-card'
 import { MarketplaceLoopCard } from '@/components/marketplace/marketplace-loop-card'
 import type {
@@ -9,16 +9,17 @@ import type {
 	MarketplaceLoopSummary,
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 type TypeFilter = 'all' | 'loops' | MarketplaceItemType
 
 const SECTION_ORDER: MarketplaceItemType[] = ['actor', 'trigger', 'skill', 'integration']
 
-const SECTION_TITLE: Record<MarketplaceItemType, string> = {
-	actor: 'Agents',
-	trigger: 'Triggers',
-	skill: 'Skills',
-	integration: 'Integrations',
+const SECTION_TITLE_KEY: Record<MarketplaceItemType, string> = {
+	actor: 'marketplace.section.actor',
+	trigger: 'marketplace.section.trigger',
+	skill: 'marketplace.section.skill',
+	integration: 'marketplace.section.integration',
 }
 
 export function LoopGrid({
@@ -41,6 +42,7 @@ export function LoopGrid({
 	installedItemLookup?: (itemId: string) => MarketplaceItemInstalledEntry | undefined
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const filter = typeFilter ?? 'all'
 
 	// Multi-type loops (bundles) go in the "Flows" section.
@@ -74,13 +76,17 @@ export function LoopGrid({
 	return (
 		<div className={cn('space-y-1', className)}>
 			{hasLoops && (
-				<section aria-label="Flows">
-					<SectionHeader title="Flows" count={multiTypeLoops.length} />
+				<section aria-label={t('marketplace.section.flows')}>
+					<SectionHeader title={t('marketplace.section.flows')} count={multiTypeLoops.length} />
 					<div>
 						{flowGroups.map((group) => (
 							<div key={group.name} data-testid="flow-group">
 								{flowGroups.length > 1 ? (
-									<SectionHeader title={group.name} count={group.loops.length} as="span" />
+									<SectionHeader
+										title={group.name === OTHER_GROUP ? t('marketplace.group.other') : group.name}
+										count={group.loops.length}
+										as="span"
+									/>
 								) : null}
 								{group.loops.map((loop) => (
 									<MarketplaceLoopCard
@@ -97,8 +103,11 @@ export function LoopGrid({
 				</section>
 			)}
 			{typedSections.map(({ type, loopCards, itemCards }) => (
-				<section key={type} aria-label={SECTION_TITLE[type]}>
-					<SectionHeader title={SECTION_TITLE[type]} count={loopCards.length + itemCards.length} />
+				<section key={type} aria-label={t(SECTION_TITLE_KEY[type])}>
+					<SectionHeader
+						title={t(SECTION_TITLE_KEY[type])}
+						count={loopCards.length + itemCards.length}
+					/>
 					<div>
 						{loopCards.map((loop) => (
 							<MarketplaceLoopCard

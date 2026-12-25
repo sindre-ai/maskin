@@ -17,10 +17,12 @@ import { useFile, useFiles } from '@/hooks/use-files'
 import type { FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { decodeBase64Utf8, formatSize } from '@/lib/file-utils'
+import i18n from '@/lib/i18n'
 import { prepareMiniAppHtml } from '@/lib/mini-app'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, ChevronDown, PanelRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface FilePreviewMeta {
 	name: string
@@ -47,12 +49,12 @@ const MAX_TEXT_BYTES = 1_500_000
 const MAX_IMAGE_BYTES = 8_000_000
 
 function typeLabel(mimeType: string): string {
-	if (isHtml(mimeType)) return 'HTML page'
-	if (isMarkdown(mimeType)) return 'Markdown'
-	if (isInlineImage(mimeType)) return 'Image'
-	if (isPlainText(mimeType)) return 'Text'
-	if (isAudio(mimeType)) return 'Audio'
-	return 'File'
+	if (isHtml(mimeType)) return i18n.t('shared.filePreview.html', { ns: 'leftovers' })
+	if (isMarkdown(mimeType)) return i18n.t('shared.filePreview.markdown', { ns: 'leftovers' })
+	if (isInlineImage(mimeType)) return i18n.t('shared.filePreview.image', { ns: 'leftovers' })
+	if (isPlainText(mimeType)) return i18n.t('shared.filePreview.text', { ns: 'leftovers' })
+	if (isAudio(mimeType)) return i18n.t('shared.filePreview.audio', { ns: 'leftovers' })
+	return i18n.t('shared.filePreview.file', { ns: 'leftovers' })
 }
 
 /** Whether a card can draw this type at all. The rest show a header and a link to the viewer. */
@@ -83,6 +85,7 @@ export function FilePreview({
 	defaultExpanded = false,
 	className,
 }: FilePreviewProps) {
+	const { t } = useTranslation('leftovers')
 	const [open, setOpen] = useState(defaultExpanded)
 	const linkedPanel = useLinkedPanel()
 	// Without metadata from the caller, look the file up by id first: a list row is a few
@@ -124,7 +127,9 @@ export function FilePreview({
 					<button
 						type="button"
 						aria-expanded={open}
-						aria-label={`${open ? 'Contract' : 'Expand'} preview of ${name}`}
+						aria-label={t(open ? 'shared.filePreview.contract' : 'shared.filePreview.expand', {
+							name,
+						})}
 						onClick={() => setOpen((value) => !value)}
 						className="flex min-w-0 flex-1 items-center gap-2 text-left"
 					>
@@ -158,8 +163,8 @@ export function FilePreview({
 				{linkedPanel ? (
 					<button
 						type="button"
-						aria-label="Show in panel"
-						title="Show in panel"
+						aria-label={t('shared.filePreview.showInPanel')}
+						title={t('shared.filePreview.showInPanel')}
 						onClick={(e) => {
 							e.stopPropagation()
 							linkedPanel.openLinked({ kind: 'file', id: fileId })
@@ -176,7 +181,7 @@ export function FilePreview({
 					rel="noopener noreferrer"
 					className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
 				>
-					<span className="sr-only @sm:not-sr-only">Open</span>
+					<span className="sr-only @sm:not-sr-only">{t('shared.filePreview.open')}</span>
 					<ArrowUpRight size={13} aria-hidden />
 				</Link>
 			</div>
@@ -229,10 +234,11 @@ function FileBodyPreview({
 	workspaceId: string
 	fileId: string
 }) {
+	const { t } = useTranslation('leftovers')
 	if (failed) {
 		return (
 			<p role="alert" className="px-3 py-3 text-xs text-destructive">
-				Could not load this file.
+				{t('shared.filePreview.loadFailed')}
 			</p>
 		)
 	}
@@ -251,9 +257,7 @@ function FileBodyPreview({
 			: MAX_TEXT_BYTES
 	if ((sizeBytes ?? file.sizeBytes) > limit) {
 		return (
-			<p className="px-3 py-3 text-xs text-muted-foreground">
-				This file is too large to preview here. Open it to read it.
-			</p>
+			<p className="px-3 py-3 text-xs text-muted-foreground">{t('shared.filePreview.tooLarge')}</p>
 		)
 	}
 	return (
@@ -280,6 +284,7 @@ function LoadedBody({
 	workspaceId: string
 	fileId: string
 }) {
+	const { t } = useTranslation('leftovers')
 	// Hooks first: the body below branches on type, and the text is only needed for some.
 	const binary = isInlineImage(mimeType) || isAudio(mimeType)
 	const text = useMemo(() => (binary ? '' : fileText(file)), [file, binary])
@@ -311,7 +316,7 @@ function LoadedBody({
 		// stay out of reach, and the platform CSP closes network egress from the frame.
 		return (
 			<iframe
-				title={`Preview of ${name}`}
+				title={t('shared.filePreview.previewOf', { name })}
 				srcDoc={srcDoc}
 				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 				className="block h-72 w-full border-0 bg-muted md:h-96"
@@ -351,6 +356,7 @@ function FileCardProperties({
 	fileId: string
 	updatedAt: string | null
 }) {
+	const { t } = useTranslation('leftovers')
 	const { data: attachers } = useAttachingObjects(workspaceId, fileId)
 	const { data: actors } = useActors(workspaceId)
 	const attacher = attachers?.find((a) => !a.archived && !a.targetArchived)
@@ -359,8 +365,8 @@ function FileCardProperties({
 		<CardPropertiesLine
 			className="mb-2"
 			items={[
-				driver ? `Driver ${driver}` : null,
-				attacher ? `Attached to ${attacher.title}` : null,
+				driver ? t('shared.filePreview.driver', { name: driver }) : null,
+				attacher ? t('shared.filePreview.attachedTo', { title: attacher.title }) : null,
 				updatedAt ? <RelativeTime key="age" date={updatedAt} /> : null,
 			]}
 		/>

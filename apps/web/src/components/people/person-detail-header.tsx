@@ -8,9 +8,14 @@ import type { ActorResponse, MemberResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import { ACTOR_DESCRIPTION_MAX_LENGTH } from '@maskin/shared'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
+const ROLE_KEYS: Record<string, string> = {
+	owner: 'home.people.role.owner',
+	admin: 'home.people.role.admin',
+	member: 'home.people.role.member',
+}
 
 /** Picture, name, role, email and the click-to-edit focus line: the agent page's header, for a person. */
 export function PersonDetailHeader({
@@ -22,6 +27,7 @@ export function PersonDetailHeader({
 	member: MemberResponse | undefined
 	isSelf: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId } = useWorkspace()
 	const updateActor = useUpdateActor(workspaceId)
 	const { data: members } = useWorkspaceMembers(workspaceId)
@@ -49,12 +55,12 @@ export function PersonDetailHeader({
 					</h1>
 					{isSelf && (
 						<span className="rounded-full border border-border px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
-							You
+							{t('home.people.header.you')}
 						</span>
 					)}
 					{member && (
 						<StatusPill soft tone="ok">
-							{ROLE_LABELS[member.role] ?? member.role}
+							{ROLE_KEYS[member.role] ? t(ROLE_KEYS[member.role]) : member.role}
 						</StatusPill>
 					)}
 				</div>
@@ -62,17 +68,20 @@ export function PersonDetailHeader({
 					<p className="truncate text-[15px] text-muted-foreground">{person.email}</p>
 				)}
 				<p className="flex items-baseline gap-1.5 text-[15px] text-muted-foreground">
-					<span className="shrink-0">Focus</span>
+					<span className="shrink-0">{t('home.people.header.focus')}</span>
 					<EditableField
 						value={person.description ?? ''}
-						displayValue={focus || 'No focus set yet'}
-						label="Focus"
+						displayValue={focus || t('home.people.header.noFocus')}
+						label={t('home.people.header.focus')}
 						maxLength={ACTOR_DESCRIPTION_MAX_LENGTH}
-						placeholder="What is this person focused on?"
+						placeholder={t('home.people.header.focusPlaceholder')}
 						onSave={(next) =>
 							updateActor.mutate(
 								{ id: person.id, data: { description: next } },
-								{ onError: () => toast.error(`Couldn't save focus for ${person.name}`) },
+								{
+									onError: () =>
+										toast.error(t('home.people.header.focusSaveFailed', { name: person.name })),
+								},
 							)
 						}
 						fill

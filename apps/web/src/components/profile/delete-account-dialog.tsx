@@ -16,23 +16,20 @@ import { useAccountDeletionPreview, useDeleteAccount } from '@/hooks/use-account
 import { ApiError } from '@/lib/api'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const BLOCKER_COPY = {
 	transfer_ownership: {
-		text: 'You pay for this workspace and other people use it. Transfer ownership first.',
+		text: 'home.profile.delete.blockerTransfer',
 		to: '/$workspaceId/settings/members',
-		action: 'Open members',
+		action: 'home.profile.delete.openMembers',
 	},
 	cancel_plan: {
-		text: 'You pay for a plan on this workspace. Cancel it first.',
+		text: 'home.profile.delete.blockerCancelPlan',
 		to: '/$workspaceId/settings/billing',
-		action: 'Open billing',
+		action: 'home.profile.delete.openBilling',
 	},
 } as const
-
-function plural(count: number, one: string, many: string) {
-	return count === 1 ? `${count} ${one}` : `${count} ${many}`
-}
 
 export function DeleteAccountDialog({
 	open,
@@ -41,6 +38,7 @@ export function DeleteAccountDialog({
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const navigate = useNavigate()
 	const [password, setPassword] = useState('')
 	const [deleteSole, setDeleteSole] = useState(false)
@@ -79,7 +77,7 @@ export function DeleteAccountDialog({
 	const error = deleteAccount.error
 	const errorMessage =
 		error instanceof ApiError && error.status === 401
-			? 'Wrong password.'
+			? t('home.profile.delete.wrongPassword')
 			: error
 				? error.message
 				: undefined
@@ -89,11 +87,8 @@ export function DeleteAccountDialog({
 			<DialogContent className="max-h-[90dvh] overflow-y-auto">
 				<form onSubmit={handleDelete} className="contents">
 					<DialogHeader>
-						<DialogTitle>Delete your account</DialogTitle>
-						<DialogDescription>
-							This permanently deletes your account and signs you out everywhere. It cannot be
-							undone.
-						</DialogDescription>
+						<DialogTitle>{t('home.profile.delete.title')}</DialogTitle>
+						<DialogDescription>{t('home.profile.delete.description')}</DialogDescription>
 					</DialogHeader>
 
 					{preview.isLoading && (
@@ -101,9 +96,7 @@ export function DeleteAccountDialog({
 							<Spinner />
 						</div>
 					)}
-					{preview.isError && (
-						<FormError error="Could not check whether your account can be deleted." />
-					)}
+					{preview.isError && <FormError error={t('home.profile.delete.checkFailed')} />}
 
 					{preview.data && (
 						<div className="space-y-3 text-sm">
@@ -114,14 +107,14 @@ export function DeleteAccountDialog({
 										return (
 											<li key={`${blocker.code}-${blocker.workspace_id}`}>
 												<span className="font-semibold">{blocker.workspace_name}</span>
-												<span className="text-error"> {copy.text}</span>{' '}
+												<span className="text-error"> {t(copy.text)}</span>{' '}
 												<Link
 													to={copy.to}
 													params={{ workspaceId: blocker.workspace_id }}
 													onClick={() => handleOpenChange(false)}
 													className="text-brand hover:text-brand-hover"
 												>
-													{copy.action}
+													{t(copy.action)}
 												</Link>
 											</li>
 										)
@@ -131,13 +124,13 @@ export function DeleteAccountDialog({
 
 							{sharedWorkspaces.length > 0 && (
 								<div>
-									<p className="text-muted-foreground">You will leave these workspaces:</p>
+									<p className="text-muted-foreground">{t('home.profile.delete.leaving')}</p>
 									<ul className="mt-1 list-disc pl-5">
 										{sharedWorkspaces.map((w) => (
 											<li key={w.workspace_id}>
 												{w.workspace_name}{' '}
 												<span className="text-muted-foreground">
-													({plural(w.other_members, 'other member', 'other members')})
+													({t('home.profile.delete.otherMembers', { count: w.other_members })})
 												</span>
 											</li>
 										))}
@@ -148,8 +141,7 @@ export function DeleteAccountDialog({
 							{soleWorkspaces.length > 0 && (
 								<div className="space-y-2">
 									<p className="text-muted-foreground">
-										You are the only person in{' '}
-										{plural(soleWorkspaces.length, 'workspace', 'workspaces')}:
+										{t('home.profile.delete.soleHeading', { count: soleWorkspaces.length })}
 									</p>
 									<ul className="list-disc pl-5">
 										{soleWorkspaces.map((w) => (
@@ -163,11 +155,7 @@ export function DeleteAccountDialog({
 											onCheckedChange={(checked) => setDeleteSole(checked === true)}
 										/>
 										<Label htmlFor="delete-sole-workspaces" className="font-normal">
-											Also permanently delete{' '}
-											{soleWorkspaces.length === 1 ? 'this workspace' : 'these workspaces'}.
-											Otherwise {soleWorkspaces.length === 1 ? 'it stays' : 'they stay'}, with no
-											one able to open
-											{soleWorkspaces.length === 1 ? ' it' : ' them'}.
+											{t('home.profile.delete.alsoDelete', { count: soleWorkspaces.length })}
 										</Label>
 									</div>
 								</div>
@@ -176,7 +164,7 @@ export function DeleteAccountDialog({
 							{preview.data.can_delete && (
 								<div>
 									<Label htmlFor="delete-account-password" className="mb-1">
-										Enter your password to confirm
+										{t('home.profile.delete.passwordLabel')}
 									</Label>
 									<Input
 										id="delete-account-password"
@@ -199,10 +187,12 @@ export function DeleteAccountDialog({
 							onClick={() => handleOpenChange(false)}
 							disabled={deleteAccount.isPending}
 						>
-							Cancel
+							{t('home.profile.delete.cancel')}
 						</Button>
 						<Button type="submit" variant="destructive" disabled={!canSubmit}>
-							{deleteAccount.isPending ? 'Deleting…' : 'Delete account'}
+							{deleteAccount.isPending
+								? t('home.profile.delete.deleting')
+								: t('home.profile.delete.confirm')}
 						</Button>
 					</DialogFooter>
 				</form>

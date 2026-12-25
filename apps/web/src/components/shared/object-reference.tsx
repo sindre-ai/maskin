@@ -2,6 +2,7 @@ import { useObject } from '@/hooks/use-objects'
 import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { Skeleton } from './loading-skeleton'
 import { StatusBadge } from './status-badge'
 import { TypeBadge } from './type-badge'
@@ -27,6 +28,7 @@ export function ObjectReference({
 	showType = true,
 	className,
 }: ObjectReferenceProps) {
+	const { t } = useTranslation('leftovers')
 	const query = useObject(objectId, { enabled: !providedObject })
 	const object = providedObject ?? query.data
 	const isLoading = !providedObject && query.isLoading
@@ -55,14 +57,14 @@ export function ObjectReference({
 					'items-center gap-1.5 align-middle text-muted-foreground italic opacity-60',
 					className,
 				)}
-				title="This item was deleted or is unavailable"
+				title={t('shared.objectRef.unavailable')}
 			>
-				deleted item
+				{t('shared.objectRef.deleted')}
 			</span>
 		)
 	}
 
-	const title = object.title || 'Untitled'
+	const title = object.title || t('shared.editableTitle.untitled')
 
 	// The citation chip: a bordered pill that leads with the type as a dot so
 	// the object's own name is the thing you read (mockup 440). The badge-led

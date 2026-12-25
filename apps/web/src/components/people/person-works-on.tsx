@@ -7,6 +7,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** Rows shown before the list collapses behind "Show all": a person can drive many items. */
 const COLLAPSED_ROWS = 4
@@ -16,6 +17,7 @@ const COLLAPSED_ROWS = 4
  * title. Same rows as the agent page's Items tab, capped at four with a Show all.
  */
 export function PersonWorksOn({ person }: { person: ActorResponse }) {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId } = useWorkspace()
 	const { data: objects, isLoading } = useObjects(workspaceId, { driver: person.id, limit: '100' })
 	const { data: facets } = useObjectFacets(workspaceId, { driver: person.id })
@@ -24,11 +26,15 @@ export function PersonWorksOn({ person }: { person: ActorResponse }) {
 	const items = useMemo(
 		() =>
 			(objects ?? [])
-				.map((o) => ({ id: o.id, title: o.title?.trim() || 'Untitled', status: o.status }))
+				.map((o) => ({
+					id: o.id,
+					title: o.title?.trim() || t('home.people.worksOn.untitled'),
+					status: o.status,
+				}))
 				.sort((a, b) =>
 					a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }),
 				),
-		[objects],
+		[objects, t],
 	)
 	const total = Math.max(facets?.total ?? 0, items.length)
 	const shown = expanded ? items : items.slice(0, COLLAPSED_ROWS)
@@ -37,12 +43,12 @@ export function PersonWorksOn({ person }: { person: ActorResponse }) {
 		<section aria-labelledby="person-works-on-heading" className="flex flex-col gap-2.5">
 			<AgentSectionHeading
 				id="person-works-on-heading"
-				title="Works on"
+				title={t('home.people.worksOn.title')}
 				note={total > 0 ? total : undefined}
 			/>
 			{items.length === 0 ? (
 				isLoading ? null : (
-					<p className="px-1 text-[15px] text-muted-foreground">Not driving any items yet.</p>
+					<p className="px-1 text-[15px] text-muted-foreground">{t('home.people.worksOn.empty')}</p>
 				)
 			) : (
 				<>
@@ -71,7 +77,9 @@ export function PersonWorksOn({ person }: { person: ActorResponse }) {
 							aria-expanded={expanded}
 							onClick={() => setExpanded((v) => !v)}
 						>
-							{expanded ? 'Show less' : `Show all ${total}`}
+							{expanded
+								? t('home.people.worksOn.showLess')
+								: t('home.people.worksOn.showAll', { total })}
 						</Button>
 					)}
 				</>

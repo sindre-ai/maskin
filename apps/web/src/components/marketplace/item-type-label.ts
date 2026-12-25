@@ -1,12 +1,5 @@
 import type { MarketplaceItemType } from '@/lib/api'
 
-export const ITEM_TYPE_LABEL: Record<MarketplaceItemType, string> = {
-	actor: 'Agent',
-	trigger: 'Trigger',
-	skill: 'Skill',
-	integration: 'Integration',
-}
-
 /** A loop bundle sits alongside the four item types wherever a kind is shown. */
 export type MarketplaceKind = MarketplaceItemType | 'loop'
 
@@ -31,6 +24,8 @@ export function loopKind(itemTypes: MarketplaceItemType[]): MarketplaceKind {
 	return itemTypes.length === 1 ? itemTypes[0] : 'loop'
 }
 
-export function kindLabel(kind: MarketplaceKind): string {
-	return kind === 'loop' ? 'Flow' : ITEM_TYPE_LABEL[kind]
+/** The wording key for a kind's label (Agent, Trigger, Skill, Integration, Flow). Components
+ *  read it with t(), so the label follows the language. */
+export function kindKey(kind: MarketplaceKind): string {
+	return `marketplace.kind.${kind}`
 }
