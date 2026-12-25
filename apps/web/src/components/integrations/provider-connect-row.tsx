@@ -36,7 +36,6 @@ import {
 } from '@/hooks/use-integrations'
 import type { IntegrationResponse, ProviderInfo, ToolServerHealth } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { DRIVE_COPY } from '@/lib/drive-copy'
 import { DRIVE_PROVIDER } from '@/lib/drive-humans'
 import { formatMoney } from '@/lib/format-number'
 import { categoryFor, descriptionFor, logoDomainFor } from '@/lib/integration-catalog'
@@ -291,7 +290,7 @@ export function ProviderRow({
 			badge={
 				isDrive || toolServerHealth ? (
 					<>
-						{isDrive && <StatusPill tone="new">{DRIVE_COPY.providerCard.pill}</StatusPill>}
+						{isDrive && <StatusPill tone="new">{t('connect.drive.pill')}</StatusPill>}
 						{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
 					</>
 				) : undefined
@@ -323,8 +322,8 @@ export function ProviderRow({
 					{changeAppLink}
 					{isDrive && (
 						<>
-							<p className="text-xs text-muted-foreground">{DRIVE_COPY.providerCard.description}</p>
-							<p className="text-xs text-muted-foreground">{DRIVE_COPY.providerCard.meta}</p>
+							<p className="text-xs text-muted-foreground">{t('connect.drive.description')}</p>
+							<p className="text-xs text-muted-foreground">{t('connect.drive.meta')}</p>
 						</>
 					)}
 					{isFreeIdentityAddon && (
