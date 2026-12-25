@@ -31,6 +31,9 @@ public protocol AccessPageRemote: Sendable {
 	func setProtection(_ protection: String, on: Bool) async throws
 	/// `POST /api/access/protections/turn-all-on`.
 	func turnAllProtectionsOn() async throws
+	/// `POST /api/mandates/tools/:thing/approve-changes`: a person approves the changed tool
+	/// definitions of one tool server. It changes no rung.
+	func approveToolChanges(thing: String) async throws
 }
 
 /// Production `AccessPageRemote`. Hand-rolled over `URLSession` because the generated client does
@@ -131,6 +134,10 @@ public struct URLSessionAccessPage: AccessPageRemote {
 	public func turnAllProtectionsOn() async throws {
 		let body = try JSONSerialization.data(withJSONObject: [String: String]())
 		_ = try await send(path: "api/access/protections/turn-all-on", method: "POST", body: body)
+	}
+
+	public func approveToolChanges(thing: String) async throws {
+		_ = try await send(path: "api/mandates/tools/\(thing)/approve-changes", method: "POST", body: nil)
 	}
 
 	private func send(

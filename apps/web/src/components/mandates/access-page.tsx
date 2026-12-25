@@ -52,6 +52,12 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'limit.initiator.unknown': 'When the start is not known',
 	'limit.maxAmount': 'Up to {amount}',
 	'limit.maxPerDay': 'At most {count} a day',
+	'changed.line': 'Changed since you approved it',
+	'changed.names': 'What changed: {names}',
+	'changed.keep': 'Until you approve it, it stays at Ask. Leaving it keeps it there.',
+	'changed.approve': 'Approve the change',
+	'changed.approved': 'The change to {thing} is approved.',
+	'changed.error': 'Could not approve that. Nothing changed.',
 	'action.open': 'Open',
 	'a11y.openTool': 'Open {thing}',
 	'page.summary': '{alone} on their own, {ask} ask first, {none} off or read only',
@@ -278,6 +284,16 @@ export function AccessPage({
 		return { ok: true as const }
 	}
 
+	const approve = async (thing: string) => {
+		try {
+			await api.mandates.approveToolChanges(workspaceId, thing)
+		} catch (err) {
+			return { ok: false as const, reason: err instanceof Error ? err.message : 'error' }
+		}
+		await queryClient.invalidateQueries({ queryKey: queryKeys.mandates.grantsPage(workspaceId) })
+		return { ok: true as const }
+	}
+
 	const refreshProtections = () =>
 		queryClient.invalidateQueries({ queryKey: queryKeys.mandates.protections(workspaceId) })
 
@@ -328,6 +344,7 @@ export function AccessPage({
 				onOpenWhoMay={(thing) => setWhoMayThing(thing.id)}
 				onStop={press('stop')}
 				onResume={press('resume')}
+				onApproveToolChange={approve}
 				initialTab={initialTab}
 				initialTool={initialTool}
 				protections={protections}

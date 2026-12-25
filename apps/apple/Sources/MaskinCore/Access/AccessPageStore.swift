@@ -78,6 +78,23 @@ public final class AccessPageStore {
 	/// The thing as the latest snapshot holds it, so an open tool page follows a refresh.
 	public func thing(id: String) -> AccessThing? { snapshot?.things.first { $0.id == id } }
 
+	/// The changed tools of a thing, A to Z by name.
+	public func changedTools(of thing: AccessThing) -> [String] {
+		thing.changedTools.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+	}
+
+	/// Approves the changed definitions of a thing, then reloads. It changes no rung. If the server
+	/// refuses, the mark stays and the error shows.
+	public func approveToolChanges(of thing: AccessThing) async {
+		actionError = nil
+		do {
+			try await remote.approveToolChanges(thing: thing.id)
+			await load()
+		} catch {
+			actionError = Self.text(error)
+		}
+	}
+
 	public func narrowedBy(_ thing: AccessThing) -> Int {
 		guard let agent = selectedAgent else { return 0 }
 		return snapshot?.grants.first(where: { $0.agent == agent.id && $0.thing == thing.id })?

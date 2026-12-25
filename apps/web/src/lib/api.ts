@@ -1604,6 +1604,12 @@ export const api = {
 				body: {},
 				workspaceId,
 			}),
+		/** A person approves the changed tool definitions of one tool server. Never changes a rung. */
+		approveToolChanges: (workspaceId: string, integrationId: string) =>
+			request<{ cleared: string[] }>(`/mandates/tools/${integrationId}/approve-changes`, {
+				method: 'POST',
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4727,6 +4733,7 @@ export interface GrantsPageResponse {
 			group: string | null
 		}>
 		groups: Array<{ key: string; label: string }>
+		changedTools: string[]
 	}>
 	grants: Array<{
 		agent: string

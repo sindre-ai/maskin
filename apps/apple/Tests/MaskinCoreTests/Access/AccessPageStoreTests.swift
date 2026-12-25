@@ -13,6 +13,8 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	var failProtection = false
 	private(set) var protectionCalls: [(String, Bool)] = []
 	private(set) var turnedAllOn = 0
+	var failApprove = false
+	private(set) var approved: [String] = []
 	private(set) var saved: [(thing: String, agent: String, rung: AccessRung)] = []
 	var sheet = WhoMaySheetData(canEdit: true, agents: [], capabilities: [])
 	private(set) var savedRules: [WhoMayRuleDraft] = []
@@ -61,6 +63,17 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	func resume(agent: String?) async throws {
 		resumed.append(agent)
 		snapshot.stops.removeAll { $0.agent == agent }
+	}
+
+	func approveToolChanges(thing: String) async throws {
+		if failApprove { throw AccessPageError("Couldn't save that. Nothing changed.") }
+		approved.append(thing)
+		snapshot.things = snapshot.things.map { t in
+			guard t.id == thing else { return t }
+			var cleared = t
+			cleared.changedTools = []
+			return cleared
+		}
 	}
 
 	func setRung(thing: String, agent: String, rung: AccessRung) async throws {
@@ -408,5 +421,55 @@ struct AccessPageStoreTests {
 		await store.turnAllProtectionsOn()
 		#expect(remote.turnedAllOn == 1)
 		#expect(store.protections.allSatisfy(\.isOn))
+	}
+
+	@Test("a snapshot with changed tools carries them, and an older one has none")
+	func changedToolsDecode() throws {
+		let json = """
+			{"canEdit":true,"agents":[{"id":"a1","name":"Alma"}],
+			 "things":[{"id":"t","name":"Books","only":["off"],"hasGroupLevels":false,
+			 "changedTools":["get_report","delete_report"]},
+			 {"id":"u","name":"Calendar","only":["off"],"hasGroupLevels":false}],
+			 "grants":[],"floors":[]}
+			"""
+		let snapshot = try JSONDecoder().decode(AccessPageSnapshot.self, from: Data(json.utf8))
+		#expect(snapshot.things[0].changedTools == ["get_report", "delete_report"])
+		#expect(snapshot.things[1].changedTools.isEmpty)
+	}
+
+	@Test("approving the change clears the mark, asks the server once and changes no rung")
+	func approvesTheChange() async {
+		var snapshot = sample()
+		snapshot.things[1].changedTools = ["delete_report", "get_report"]
+		let remote = FakeAccessRemote(snapshot: snapshot)
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		let gmail = store.allThings.first { $0.id == "t-gmail" }
+		#expect(gmail.map { store.changedTools(of: $0) } == ["delete_report", "get_report"])
+		let rungBefore = gmail.map { store.rung(of: $0) }
+		await store.approveToolChanges(of: gmail!)
+		#expect(remote.approved == ["t-gmail"])
+		#expect(remote.saved.isEmpty)
+		#expect(store.thing(id: "t-gmail")?.changedTools.isEmpty == true)
+		#expect(store.thing(id: "t-gmail").map { store.rung(of: $0) } == rungBefore)
+		#expect(store.actionError == nil)
+	}
+
+	@Test("when the server refuses, the mark stays and the error shows")
+	func refusedApproval() async {
+		var snapshot = sample()
+		snapshot.things[1].changedTools = ["delete_report"]
+		let remote = FakeAccessRemote(snapshot: snapshot)
+		remote.failApprove = true
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.approveToolChanges(of: store.allThings.first { $0.id == "t-gmail" }!)
+		#expect(store.thing(id: "t-gmail")?.changedTools == ["delete_report"])
+		#expect(store.actionError == "Couldn't save that. Nothing changed.")
+	}
+
+	@Test("a changed tool's name is read aloud like any tool's")
+	func changedNamesRead() {
+		#expect(AccessTool.plainName(of: "mcp__books__delete_report") == "Delete report")
 	}
 }
