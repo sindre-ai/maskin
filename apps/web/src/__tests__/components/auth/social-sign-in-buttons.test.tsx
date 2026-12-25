@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockGoogleConfig = vi.fn()
 const mockMicrosoftConfig = vi.fn()
+const mockAppleConfig = vi.fn()
 
 vi.mock('@/lib/api', () => ({
 	api: {
 		auth: {
 			googleConfig: () => mockGoogleConfig(),
 			microsoftConfig: () => mockMicrosoftConfig(),
+			appleConfig: () => mockAppleConfig(),
 		},
 	},
 }))
@@ -17,6 +19,7 @@ vi.mock('@/lib/api', () => ({
 describe('SocialSignInButtons', () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
+		mockAppleConfig.mockResolvedValue({ enabled: false })
 	})
 
 	it('draws nothing while both are off', async () => {
@@ -47,5 +50,23 @@ describe('SocialSignInButtons', () => {
 		expect(wrapper?.lastElementChild?.classList.contains('or-divider')).toBe(true)
 		// The earlier line is hidden by the wrapper's own class, so the page shows one "or".
 		expect(wrapper?.className).toContain('[&>.or-divider:not(:last-child)]:hidden')
+	})
+
+	it('puts Apple first, and keeps one "or" line after the last button', async () => {
+		mockAppleConfig.mockResolvedValue({ enabled: true })
+		mockGoogleConfig.mockResolvedValue({ enabled: true })
+		mockMicrosoftConfig.mockResolvedValue({ enabled: true })
+		const { container } = render(<SocialSignInButtons />)
+		await screen.findByRole('button', { name: /continue with apple/i })
+		await screen.findByRole('button', { name: /continue with microsoft/i })
+		const labels = screen.getAllByRole('button').map((b) => b.textContent)
+		expect(labels).toEqual([
+			'Continue with Apple',
+			'Continue with Google',
+			'Continue with Microsoft',
+		])
+		expect(container.firstElementChild?.lastElementChild?.classList.contains('or-divider')).toBe(
+			true,
+		)
 	})
 })

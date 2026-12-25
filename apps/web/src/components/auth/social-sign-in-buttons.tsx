@@ -1,3 +1,4 @@
+import { AppleSignInButton } from '@/components/auth/apple-sign-in-button'
 import { GoogleSignInButton } from '@/components/auth/google-sign-in-button'
 import { MicrosoftSignInButton } from '@/components/auth/microsoft-sign-in-button'
 
@@ -13,6 +14,7 @@ export function SocialSignInButtons({
 }: { redirect?: string; className?: string }) {
 	return (
 		<div className="flex flex-col gap-3 empty:hidden [&>.or-divider:not(:last-child)]:hidden">
+			<AppleSignInButton redirect={redirect} className={className} />
 			<GoogleSignInButton redirect={redirect} className={className} />
 			<MicrosoftSignInButton redirect={redirect} className={className} />
 		</div>

@@ -162,6 +162,13 @@ services:
       # default.
       MASKIN_CLAUDE_PLATFORM_REFRESH_ENABLED: ${MASKIN_CLAUDE_PLATFORM_REFRESH_ENABLED:-}
       CLAUDE_LAUNCH_BUFFER_MS: ${CLAUDE_LAUNCH_BUFFER_MS:-}
+      # Sign in with Apple. Same rule as above: not listed here means never in the
+      # container. Empty keeps Apple off even when its flag is on. The private key
+      # is the .p8 file contents (newlines may be written as \n).
+      APPLE_SIGNIN_SERVICES_ID: ${APPLE_SIGNIN_SERVICES_ID:-}
+      APPLE_SIGNIN_TEAM_ID: ${APPLE_SIGNIN_TEAM_ID:-}
+      APPLE_SIGNIN_KEY_ID: ${APPLE_SIGNIN_KEY_ID:-}
+      APPLE_SIGNIN_PRIVATE_KEY: ${APPLE_SIGNIN_PRIVATE_KEY:-}
       # GitHub integration (optional)
       INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:-}
       GITHUB_APP_ID: ${GITHUB_APP_ID:-}

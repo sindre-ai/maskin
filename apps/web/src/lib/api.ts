@@ -705,6 +705,8 @@ export const api = {
 			request<{ enabled: boolean }>('/auth/google/config', { credentials: 'same-origin' }),
 		microsoftConfig: () =>
 			request<{ enabled: boolean }>('/auth/microsoft/config', { credentials: 'same-origin' }),
+		appleConfig: () =>
+			request<{ enabled: boolean }>('/auth/apple/config', { credentials: 'same-origin' }),
 		socialPending: () =>
 			request<SocialPending>('/auth/social/pending', { credentials: 'same-origin' }),
 		socialComplete: (data: SocialCompleteInput) =>

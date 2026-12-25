@@ -21,6 +21,7 @@ vi.mock('@/lib/api', () => ({
 		auth: {
 			googleConfig: vi.fn().mockResolvedValue({ enabled: false }),
 			microsoftConfig: vi.fn().mockResolvedValue({ enabled: false }),
+			appleConfig: vi.fn().mockResolvedValue({ enabled: false }),
 		},
 	},
 }))
