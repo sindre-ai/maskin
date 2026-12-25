@@ -26,6 +26,8 @@ describe('migration 0167_enable_rls_ai_usage_trial_tables (integration)', () => 
 			SELECT count(*)::int AS n FROM pg_policies
 			WHERE schemaname = 'public'
 				AND tablename IN ('workspace_ai_usage', 'trial_cards', 'trial_promo_codes')
+				-- 0206's interim allow-all for the runtime login is not a workspace policy; task 2 replaces it.
+				AND policyname <> 'runtime_interim_all'
 		`
 		expect(policies.n).toBe(0)
 	})
