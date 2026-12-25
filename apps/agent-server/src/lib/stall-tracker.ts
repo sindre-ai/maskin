@@ -32,9 +32,10 @@
  *
  *   undelivered   A turn was enqueued and the guest's acked high-water mark
  *                 never advanced past it. This is the dead-socket shape. Also
- *                 near-silent: a healthy guest re-dials on its own idle
- *                 timeout (IDLE_TIMEOUT_MS = 90s in input-stream.js) and acks
- *                 on every (re)connect.
+ *                 near-silent: a healthy guest acks right after it feeds
+ *                 a turn (POST /input/ack) and again on every (re)connect.
+ *                 Re-dials alone are not enough: the server heartbeats every
+ *                 30s, so a healthy connection is never re-dialled.
  *
  *   no_output     The guest acked the turn — it reached the CLI's stdin — and
  *                 no output has arrived since. This is the noisiest arm: a
