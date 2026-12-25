@@ -386,15 +386,13 @@ describe('account deletion (integration)', () => {
 			via: 'card',
 			recordedBy: stranger.id,
 		})
-		await db
-			.insert(voiceSessions)
-			.values({
-				workspaceId: ws.id,
-				agentActorId: agent.id,
-				humanActorId: actorId,
-				status: 'ended',
-				timeoutAt: new Date(Date.now() + 15 * 60_000),
-			})
+		await db.insert(voiceSessions).values({
+			workspaceId: ws.id,
+			agentActorId: agent.id,
+			humanActorId: actorId,
+			status: 'ended',
+			timeoutAt: new Date(Date.now() + 15 * 60_000),
+		})
 		await db.insert(workspaceInvitations).values({
 			workspaceId: ws.id,
 			email,
@@ -433,12 +431,10 @@ describe('account deletion (integration)', () => {
 		const mine = await activityRowsFor(me.id, email.toUpperCase())
 		// Someone else's rows in the same tables, and an invitation to another address, must survive.
 		const other = await insertActor(db, { type: 'human', email: 'other-person@example.com' })
-		await db
-			.insert(conversationParticipants)
-			.values({
-				conversationId: (await insertConversation(db, mine.ws.id, other.id)).id,
-				actorId: other.id,
-			})
+		await db.insert(conversationParticipants).values({
+			conversationId: (await insertConversation(db, mine.ws.id, other.id)).id,
+			actorId: other.id,
+		})
 		await db
 			.insert(messageReactions)
 			.values({ messageId: mine.root.id, actorId: other.id, emoji: 'y' })
