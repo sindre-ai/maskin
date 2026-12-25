@@ -36,14 +36,16 @@ const blockedOnFields = {
 		.uuid()
 		.optional()
 		.describe(
-			'Blocked on an answer from this agent or person. Needs blocked_reason holding the question.',
+			'Blocked on an answer from this agent or person. Needs blocked_reason holding the question. An agent cannot name a person here: use blocked_on_decision_comment_id with a decision card for them.',
 		),
 	blocked_on_decision_comment_id: z
 		.number()
 		.int()
 		.positive()
 		.optional()
-		.describe('Blocked on this decision card (the comment id create_comment returned).'),
+		.describe(
+			'Blocked on this decision card (the comment id create_comment returned). For an agent the card must be its own, on this object, live, attention 3 or higher, and mention a person.',
+		),
 	blocked_reason: z
 		.string()
 		.trim()
