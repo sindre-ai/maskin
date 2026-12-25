@@ -22,7 +22,12 @@ const MIGRATION_FILE = '0111_enable_rls_public_tables.sql'
 const DOWN_FILE = join('down', '0111_enable_rls_public_tables_down.sql')
 const ROLES = ['anon', 'authenticated'] as const
 // Policies added by 0206 (the runtime login) are not 0111's, and the 0111 down file leaves them.
-const RUNTIME_POLICY_NAMES = ['workspace_isolation', 'system_access', 'runtime_interim_all']
+const RUNTIME_POLICY_NAMES = [
+	'workspace_isolation',
+	'system_access',
+	'runtime_interim_all',
+	'runtime_unscoped',
+]
 
 async function runSqlFile(relativePath: string) {
 	const content = readFileSync(join(MIGRATIONS_DIR, relativePath), 'utf-8')

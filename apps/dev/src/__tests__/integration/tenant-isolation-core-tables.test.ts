@@ -125,9 +125,9 @@ describe('the runtime login (migration 0206)', () => {
 		expect(who.name).toBe('maskin_keychain_app')
 	})
 
-	it('still reads tables with no workspace policy yet (interim policy), so the app keeps working', async () => {
-		const [row] = await asRuntime(wsA, (tx) => tx`select count(*)::int as n from workspaces`)
-		expect(row.n).toBeGreaterThanOrEqual(2)
+	it('still reads tables with no workspace data of their own (runtime_unscoped), so the app keeps working', async () => {
+		const [row] = await asRuntime(wsA, (tx) => tx`select count(*)::int as n from actors`)
+		expect(row.n).toBeGreaterThanOrEqual(1)
 	})
 })
 
