@@ -393,6 +393,7 @@ describe('account deletion (integration)', () => {
 				agentActorId: agent.id,
 				humanActorId: actorId,
 				status: 'ended',
+				timeoutAt: new Date(Date.now() + 15 * 60_000),
 			})
 		await db.insert(workspaceInvitations).values({
 			workspaceId: ws.id,
