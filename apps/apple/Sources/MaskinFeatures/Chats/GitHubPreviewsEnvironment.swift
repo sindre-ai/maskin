@@ -24,9 +24,7 @@ enum GitHubPreviewStores {
 		}
 		if let held = cache[workspaceId] { return held }
 		let store = GitHubPreviewStore(
-			reader: APIGitHubPreviews(
-				baseURL: environment.baseURL, clientSource: environment.clientSource,
-				credentials: environment.auth.credentialsProvider))
+			reader: APIGitHubPreviews(client: environment.client, workspaceID: workspaceId))
 		cache[workspaceId] = store
 		return store
 	}
