@@ -1292,6 +1292,35 @@ export const actorIdentities = pgTable(
 )
 export type ActorIdentity = typeof actorIdentities.$inferSelect
 
+/**
+ * One row per passkey (WebAuthn credential) a person added to their account. A person can hold
+ * several, so this is its own table and not an actor_identities row (that table allows one row per
+ * account and provider, and has no public key or counter). Sign-in looks the credential id up here
+ * first. The public key is base64url text. The counter only moves up: a sign-in that does not raise
+ * it is refused as a replay. See migration 0208.
+ */
+export const actorPasskeys = pgTable(
+	'actor_passkeys',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		actorId: uuid('actor_id')
+			.references(() => actors.id, { onDelete: 'cascade' })
+			.notNull(),
+		credentialId: text('credential_id').notNull(),
+		publicKey: text('public_key').notNull(),
+		counter: bigint('counter', { mode: 'number' }).notNull().default(0),
+		transports: text('transports').array(),
+		label: text('label'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+	},
+	(t) => [
+		unique('actor_passkeys_credential_id_unique').on(t.credentialId),
+		index('actor_passkeys_actor_idx').on(t.actorId),
+	],
+)
+export type ActorPasskey = typeof actorPasskeys.$inferSelect
+
 // ── Comment Responder Claims ───────────────────────────────────────────────
 // One responder session per (comment event, actor). The thread-reply spawn and the
 // CommentDispatcher fallback ladder both claim here before starting a session; the INSERT that

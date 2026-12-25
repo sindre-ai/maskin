@@ -52,6 +52,9 @@ export const createActorSchema = z.object({
 	name: z.string().min(1),
 	email: z.string().trim().email().optional(),
 	password: z.string().min(8).optional(),
+	// Humans only: a sign-up with a passkey sends this one-time ticket (from
+	// POST /api/auth/passkey/sign-up/verify) instead of a password.
+	passkey_ticket: z.string().min(1).max(200).optional(),
 	description: z.string().max(ACTOR_DESCRIPTION_MAX_STORED_LENGTH).optional(),
 	system_prompt: z.string().optional(),
 	tools: actorToolsSchema.optional(),

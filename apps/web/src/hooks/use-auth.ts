@@ -9,6 +9,7 @@ import {
 	setApiKey,
 	setStoredActor,
 } from '../lib/auth'
+import { signInWithPasskey } from '../lib/passkey-client'
 
 export function useAuth() {
 	const navigate = useNavigate()
@@ -25,6 +26,24 @@ export function useAuth() {
 			})
 			// Sent here from a page that needed a login (the Skjald connect page): go back to it, in full, so
 			// its query string survives. `redirectTo` has already been checked by `safeInternalPath`.
+			if (redirectTo) window.location.assign(redirectTo)
+			else navigate({ to: '/' })
+			return result
+		},
+		[navigate],
+	)
+
+	// Sign in with a passkey: the device asks for it, the server answers like a password login.
+	const loginWithPasskey = useCallback(
+		async (redirectTo?: string | null) => {
+			const result = await signInWithPasskey()
+			setApiKey(result.api_key)
+			setStoredActor({
+				id: result.id,
+				name: result.name,
+				type: result.type,
+				email: result.email,
+			})
 			if (redirectTo) window.location.assign(redirectTo)
 			else navigate({ to: '/' })
 			return result
@@ -68,6 +87,7 @@ export function useAuth() {
 		apiKey: getApiKey(),
 		actor: getStoredActor(),
 		login,
+		loginWithPasskey,
 		signup,
 		completeSocial,
 		logout,

@@ -1,6 +1,6 @@
 import { evictApiKeyHash, revokeActorKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
-import { actorIdentities, actors } from '@maskin/db/schema'
+import { actorIdentities, actorPasskeys, actors } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { lookupActorByEmail, normalizeEmail } from './account-email'
 
@@ -101,9 +101,10 @@ export async function linkIdentity(
  * could register a victim's address and keep the password. When the victim later signs in with a
  * provider, the join would hand them the attacker's account. So a join removes the password and
  * revokes every primary and login key of that account (the same kinds a password reset ends),
- * which signs out whoever held the password and stops them signing in again. The person sets a
- * new password with Forgot password (see canRequestPasswordReset). Personal and agent session
- * keys are left alone. A returning sign-in ('existing') changes nothing.
+ * which signs out whoever held the password and stops them signing in again. It also deletes the
+ * account's passkeys in the same transaction. The person sets a new password with Forgot password
+ * (see canRequestPasswordReset) and adds their own passkey again in settings. Personal and agent
+ * session keys are left alone. A returning sign-in ('existing') changes nothing.
  */
 export async function resolveProviderIdentity(
 	db: Database,
@@ -142,6 +143,9 @@ export async function resolveProviderIdentity(
 				emailVerified: true,
 			})
 			await tx.update(actors).set({ passwordHash: null }).where(eq(actors.id, account.id))
+			// A passkey on an account that was only password-registered could belong to whoever
+			// registered the address, so a join removes them with the keys and the password.
+			await tx.delete(actorPasskeys).where(eq(actorPasskeys.actorId, account.id))
 			return revokeActorKeys(tx, account.id, ['primary', 'login', 'login_ios'])
 		})
 	} catch (err) {

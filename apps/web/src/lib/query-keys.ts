@@ -5,6 +5,9 @@ export const queryKeys = {
 	oauthGrants: {
 		all: () => ['oauthGrants'] as const,
 	},
+	passkeys: {
+		list: () => ['passkeys', 'list'] as const,
+	},
 	account: {
 		deletionPreview: (deleteSoleWorkspaces: boolean) =>
 			['account', 'deletion-preview', { deleteSoleWorkspaces }] as const,

@@ -48,6 +48,41 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	],
 	[
 		'POST',
+		'/api/auth/passkey/sign-in/options',
+		'signed out by nature; 404 while the passkey flag is off, a one-time challenge is the credential',
+	],
+	[
+		'POST',
+		'/api/auth/passkey/sign-in/verify',
+		'signed out by nature; the one-time challenge and the passkey signature are the credential',
+	],
+	[
+		'POST',
+		'/api/auth/passkey/sign-up/options',
+		'signed out by nature; 404 while the passkey flag is off, writes nothing',
+	],
+	[
+		'POST',
+		'/api/auth/passkey/sign-up/verify',
+		'signed out by nature; checks the passkey and hands back a one-time ticket, writes nothing',
+	],
+	[
+		'POST',
+		'/api/auth/passkeys/options',
+		'a person’s own passkeys are account-level, not workspace data: every role, viewers included, may start adding one; it acts only on the caller',
+	],
+	[
+		'POST',
+		'/api/auth/passkeys',
+		'a person’s own passkeys are account-level, not workspace data: every role, viewers included, may add one; it acts only on the caller',
+	],
+	[
+		'DELETE',
+		'/api/auth/passkeys/:id',
+		'removing your own passkey must work for every role, viewers included; it acts only on the caller’s own passkeys',
+	],
+	[
+		'POST',
 		'/api/email/stop',
 		'the stop link in an email, opened signed out and authenticated by its signed token',
 	],

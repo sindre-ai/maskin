@@ -3,12 +3,16 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 const mockLogin = vi.fn()
+const mockLoginWithPasskey = vi.fn()
+const passkeys = vi.hoisted(() => ({ on: false }))
 // What `Route.useSearch()` returns: the page's validated query string.
 let mockSearch: { redirect?: string } = {}
 
 vi.mock('@/hooks/use-auth', () => ({
-	useAuth: () => ({ login: mockLogin }),
+	useAuth: () => ({ login: mockLogin, loginWithPasskey: mockLoginWithPasskey }),
 }))
+
+vi.mock('@/hooks/use-passkeys', () => ({ usePasskeysAvailable: () => passkeys.on }))
 
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../mocks/router')
@@ -29,6 +33,36 @@ describe('LoginPage', () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
 		mockSearch = {}
+		passkeys.on = false
+	})
+
+	it('hides Sign in with a passkey while passkeys are off', () => {
+		render(<LoginPage />)
+		expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument()
+	})
+
+	it('signs in with a passkey, following the return path', async () => {
+		passkeys.on = true
+		mockSearch = { redirect: '/oauth/authorize?x=1' }
+		mockLoginWithPasskey.mockResolvedValue({})
+		const user = userEvent.setup()
+		render(<LoginPage />)
+		await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }))
+		expect(mockLoginWithPasskey).toHaveBeenCalledWith('/oauth/authorize?x=1')
+	})
+
+	it('shows the error when the passkey is not accepted, and stays quiet on cancel', async () => {
+		passkeys.on = true
+		const user = userEvent.setup()
+		mockLoginWithPasskey.mockRejectedValueOnce(new Error('Passkey not accepted'))
+		render(<LoginPage />)
+		await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }))
+		expect(await screen.findByText('Passkey not accepted')).toBeInTheDocument()
+		mockLoginWithPasskey.mockRejectedValueOnce(
+			Object.assign(new Error('The operation was cancelled'), { name: 'NotAllowedError' }),
+		)
+		await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }))
+		await waitFor(() => expect(screen.queryByText('The operation was cancelled')).toBeNull())
 	})
 
 	it('renders login form with email and password fields', () => {

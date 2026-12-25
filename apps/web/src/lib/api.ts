@@ -29,6 +29,12 @@ import type {
 	UpdateFileCommentInput,
 	WorkspaceDeletionPreview,
 } from '@maskin/shared'
+import type {
+	AuthenticationResponseJSON,
+	PublicKeyCredentialCreationOptionsJSON,
+	PublicKeyCredentialRequestOptionsJSON,
+	RegistrationResponseJSON,
+} from '@simplewebauthn/browser'
 
 export type {
 	AccountDeletionPreview,
@@ -705,6 +711,41 @@ export const api = {
 				body: data,
 				credentials: 'same-origin',
 			}),
+		// Passkeys. The first five are signed out; the rest run as the signed-in person.
+		passkeyConfig: () => request<{ enabled: boolean }>('/auth/passkey/config'),
+		passkeySignInOptions: () =>
+			request<PasskeyCeremony<PublicKeyCredentialRequestOptionsJSON>>(
+				'/auth/passkey/sign-in/options',
+				{ method: 'POST', body: {} },
+			),
+		passkeySignIn: (challengeId: string, response: AuthenticationResponseJSON) =>
+			request<ActorWithKey>('/auth/passkey/sign-in/verify', {
+				method: 'POST',
+				body: { challenge_id: challengeId, response },
+			}),
+		passkeySignUpOptions: (data: { email: string; name: string }) =>
+			request<PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON>>(
+				'/auth/passkey/sign-up/options',
+				{ method: 'POST', body: data },
+			),
+		passkeySignUpVerify: (challengeId: string, response: RegistrationResponseJSON) =>
+			request<{ ticket: string }>('/auth/passkey/sign-up/verify', {
+				method: 'POST',
+				body: { challenge_id: challengeId, response },
+			}),
+		passkeys: () => request<PasskeyRow[]>('/auth/passkeys'),
+		passkeyAddOptions: () =>
+			request<PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON>>('/auth/passkeys/options', {
+				method: 'POST',
+				body: {},
+			}),
+		passkeyAdd: (challengeId: string, response: RegistrationResponseJSON, label?: string) =>
+			request<{ id: string }>('/auth/passkeys', {
+				method: 'POST',
+				body: { challenge_id: challengeId, response, ...(label ? { label } : {}) },
+			}),
+		passkeyRemove: (id: string) =>
+			request<{ ok: true }>(`/auth/passkeys/${id}`, { method: 'DELETE' }),
 	},
 
 	// Signing a keyboard-less device (Apple TV) in: the person types the code the TV shows. These
@@ -2847,6 +2888,18 @@ export interface ActorWithKey extends ActorResponse {
 	workspace_id?: string
 }
 
+export interface PasskeyCeremony<O> {
+	challenge_id: string
+	options: O
+}
+
+export interface PasskeyRow {
+	id: string
+	label: string | null
+	created_at: string
+	last_used_at: string | null
+}
+
 export interface LoginInput {
 	email: string
 	password: string
@@ -2884,6 +2937,8 @@ export interface CreateActorInput {
 	workspace_id?: string
 	// Humans only: this client shows the card step after sign-up.
 	card_step?: boolean
+	// Humans only: a sign-up with a passkey sends this one-time ticket instead of a password.
+	passkey_ticket?: string
 }
 
 export interface UpdateActorInput {
