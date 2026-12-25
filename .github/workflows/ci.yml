@@ -9,8 +9,9 @@ on:
     branches: [main, 'bet/**']
   # GitHub merge queue: runs the required checks on a temporary branch holding
   # main plus the queued PRs. Without this trigger the checks never report on
-  # that branch and every queued PR times out. The `changes` job only diffs on
-  # pull_request, so a queue run falls through to "run everything".
+  # that branch and every queued PR times out. The `changes` job diffs a queue run
+  # against the base of the queue entry, so a change that cannot affect a suite
+  # skips it there too.
   merge_group:
     types: [checks_requested]
 
@@ -23,8 +24,8 @@ jobs:
   # Lint, type-check and unit tests always run: they are cheap and cover every package.
   # Integration tests and e2e are skipped only when every changed file is one the script
   # lists as unable to affect them (docs, the Apple app, other apps' workflows, ...);
-  # anything unknown, a push to main, a merge_group run, or a diff that cannot be computed
-  # runs everything.
+  # anything unknown, or a diff that cannot be computed, runs everything. The diff is taken
+  # on pull_request, merge_group and push alike.
   changes:
     runs-on: ubuntu-latest
     # actions: write is for the cancel step below, and only that.
@@ -73,13 +74,30 @@ jobs:
 
       - name: Which areas changed?
         id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
         run: |
           : > changed.txt
-          # Only a pull_request has a base_ref (it is empty on merge_group). push and
-          # merge_group leave the list empty on purpose, which runs every area.
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git diff --name-only "origin/${{ github.base_ref }}...HEAD" > changed.txt || : > changed.txt
-          fi
+          # Any diff that cannot be computed (a force push, a base that is not in the
+          # history, an all-zero "before") leaves the list empty, which runs every area.
+          case "$EVENT" in
+            pull_request)
+              git diff --name-only "origin/$BASE_REF...HEAD" > changed.txt || : > changed.txt
+              ;;
+            merge_group)
+              # Main plus every queued PR, so a skippable PR queued behind a code PR still
+              # sees the code PR's files and runs everything.
+              git diff --name-only "$MERGE_GROUP_BASE" "$MERGE_GROUP_HEAD" > changed.txt || : > changed.txt
+              ;;
+            push)
+              git diff --name-only "$PUSH_BEFORE" "$PUSH_AFTER" > changed.txt || : > changed.txt
+              ;;
+          esac
           bash scripts/ci/changed-areas.sh < changed.txt | tee -a "$GITHUB_OUTPUT"
 
   # Config-only gate. The Alloy configs and Grafana alert rules under
