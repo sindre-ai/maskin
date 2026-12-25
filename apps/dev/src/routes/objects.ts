@@ -119,6 +119,7 @@ import {
 	findSimilarItems,
 	insertPendingDuplicateLink,
 } from '../lib/similar-items'
+import { SuccessEventRefusedError, successEventRefusal } from '../lib/success-event'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
 import { moveToTrash } from '../lib/trash'
 import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
@@ -2492,7 +2493,7 @@ app.openapi(updateObjectRoute, async (c) => {
 		if (err instanceof OutcomeCheckError) {
 			return c.json(createApiError('CONFLICT', err.message), 409)
 		}
-		if (err instanceof BodyEditError) {
+		if (err instanceof BodyEditError || err instanceof SuccessEventRefusedError) {
 			return c.json(createApiError('BAD_REQUEST', err.message), 400)
 		}
 		throw err
@@ -3349,6 +3350,19 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 				error:
 					'This job has an approved done-when list, so it only closes after the outcome check. Close it with a single update (update_objects) and the check runs.',
 			})
+			continue
+		}
+
+		// A bet moves to active or live only with a countable success event, read as it will be
+		// after this patch so one call can fix the field and move the bet.
+		const successEventMessage = successEventRefusal({
+			type: existing.type,
+			fromStatus: existing.status,
+			toStatus: patch.status,
+			metadata: { ...(existing.metadata as Record<string, unknown> | null), ...patchMetadata },
+		})
+		if (successEventMessage) {
+			results.push({ id, ok: false, error: successEventMessage })
 			continue
 		}
 
