@@ -4,19 +4,28 @@ import {
 	type ProtectionId,
 	type ProtectionMode,
 	type ProtectionResult,
+	allProtectionsOn,
 	applyProtections,
 	decideByDate,
 	defaultModes,
 	directCallOutcome,
+	isUseCaseGrantFromFirstCall,
 	lowerRung,
 	rungOfAccess,
 	rungOfOutcome,
 } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import type { CapabilityGrantRung } from '@maskin/db/schema'
-import { events, accessProtections, accessStops, actors, sessions } from '@maskin/db/schema'
+import {
+	events,
+	accessProtections,
+	accessStops,
+	actors,
+	capabilityGrants,
+	sessions,
+} from '@maskin/db/schema'
 import type { GateOutcome } from '@maskin/shared'
-import { and, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, like, sql } from 'drizzle-orm'
 import { recordEventReturning } from '../events/record-event'
 import { loadAgentLevels } from '../integrations/agent-access'
 import { classifyTool } from '../integrations/tool-kinds'
@@ -115,6 +124,43 @@ export async function loadProtectionModes(
 		}
 	}
 	return modes
+}
+
+/**
+ * Whether a call stands on a grant that a use case install wrote after the migration (12.6). Such a
+ * grant gets every new protection on from its first call, whatever the workspace switches say. Read
+ * from the grant rows on every call: source starting, a use-case cause, set-at not before the
+ * migration start (when this workspace's protections began counting). No new column.
+ */
+export async function standsOnUseCaseGrant(
+	db: Database,
+	p: { workspaceId: string; agentId: string; capabilities: string[] },
+): Promise<boolean> {
+	if (p.capabilities.length === 0) return false
+	const grants = await db
+		.select({
+			source: capabilityGrants.source,
+			cause: capabilityGrants.cause,
+			setAt: capabilityGrants.setAt,
+		})
+		.from(capabilityGrants)
+		.where(
+			and(
+				eq(capabilityGrants.workspaceId, p.workspaceId),
+				eq(capabilityGrants.agentId, p.agentId),
+				inArray(capabilityGrants.capability, p.capabilities),
+				eq(capabilityGrants.source, 'starting'),
+				like(capabilityGrants.cause, 'use\\_case:%'),
+			),
+		)
+	if (grants.length === 0) return false
+	const [first] = await db
+		.select({ at: accessProtections.shadowStartedAt })
+		.from(accessProtections)
+		.where(eq(accessProtections.workspaceId, p.workspaceId))
+		.orderBy(asc(accessProtections.shadowStartedAt))
+		.limit(1)
+	return grants.some((g) => isUseCaseGrantFromFirstCall(g, first?.at ?? null))
 }
 
 /**
@@ -575,13 +621,22 @@ export async function protectionsFor(
 		integrationId?: string | null
 		tool?: string | null
 		capability: string
+		/** The grant capabilities this call stands on, when they differ from `capability`. */
+		grantCapabilities?: string[]
 		tag: CapabilityTag
 		rung: CapabilityGrantRung
 		items?: number
 		door: AccessDoor
 	},
 ): Promise<CallProtections> {
-	const modes = await loadProtectionModes(db, p.workspaceId)
+	const switches = await loadProtectionModes(db, p.workspaceId)
+	// A grant a use case installed is enforced from its first call, whatever the switches say.
+	const fromFirstCall = await standsOnUseCaseGrant(db, {
+		workspaceId: p.workspaceId,
+		agentId: p.agentId,
+		capabilities: p.grantCapabilities ?? [p.capability],
+	})
+	const modes = fromFirstCall ? allProtectionsOn() : switches
 	const stopped = await isAgentStopped(db, p.workspaceId, p.agentId)
 	const origin = p.sessionId
 		? await resolveSessionOrigin(db, p.sessionId)
@@ -592,7 +647,7 @@ export async function protectionsFor(
 		integrationId: p.integrationId ?? null,
 		tool: p.tool ?? null,
 		tag: p.tag,
-		modes,
+		modes: switches,
 	})
 	const items = p.items ?? 1
 	const today =

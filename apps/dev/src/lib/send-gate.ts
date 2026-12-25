@@ -10,6 +10,7 @@ import { type AgentAccess, resolveEffectiveLevel } from './integrations/agent-ac
 import { resolveCallerChat } from './integrations/chat-lift'
 import { logger } from './logger'
 import { countAllowedCall, protectionsFor, recordProtectionStop } from './mandates/resolver'
+import { SEND_KINDS } from './mandates/send-kinds'
 import { AUTO_SENT_ACTION } from './object-delivery'
 import { isSessionInPilot } from './session-flow'
 
@@ -134,6 +135,7 @@ export async function decideSendWithCause(
 			integrationId: params.integrationId,
 			tool: params.tool,
 			capability: `send:${params.tool}`,
+			grantCapabilities: [...SEND_KINDS],
 			tag: 'send',
 			rung,
 			door: 'send',
