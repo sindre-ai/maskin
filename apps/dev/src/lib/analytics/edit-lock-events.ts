@@ -1,7 +1,7 @@
 import { logger } from '../logger'
 import { capturePosthogEvent } from './posthog'
 
-type LockKind = 'agent' | 'trigger'
+type LockKind = 'agent' | 'trigger' | 'skill'
 
 /**
  * Server-side events for the lock. Emitted from the guard and the routes, never from the web app,

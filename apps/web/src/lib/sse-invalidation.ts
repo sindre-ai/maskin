@@ -92,7 +92,7 @@ function invalidate(
 }
 
 /**
- * A change an agent asked for on a locked agent or trigger was proposed, approved, rejected or voided:
+ * A change an agent asked for on a locked agent, trigger or skill was proposed, approved, rejected or voided:
  * the card on the item page and the counts on the lists look again. Only those events, so the burst of
  * actor events an agent writes as it works does not refetch them.
  */
@@ -432,6 +432,10 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 		case 'workspace_skill':
 			// all() is a prefix of detail() so this covers both list and detail queries
 			invalidate(queryClient, { queryKey: queryKeys.workspaceSkills.all(workspaceId) })
+			break
+		case 'skill':
+			// The audit rows of a change waiting on a locked skill (entity_type skill).
+			invalidatePendingChanges(queryClient, workspaceId, event.action)
 			break
 		case 'agent_skill':
 			// The event's entity_id is the workspace-skill id; the target actorId is not in the

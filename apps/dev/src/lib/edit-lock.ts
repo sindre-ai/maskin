@@ -1,5 +1,5 @@
 import type { Database } from '@maskin/db'
-import { actors, triggers } from '@maskin/db/schema'
+import { actors, triggers, workspaceSkills } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { trackLockWriteAllowed } from './analytics/edit-lock-events'
 import { type ApiErrorResponse, createApiError } from './errors'
@@ -7,8 +7,8 @@ import { type ApiErrorResponse, createApiError } from './errors'
 /**
  * The lock: a person switches it on for an item and from then on an agent cannot change it
  * (bet "Lock items against agent changes", spec section 0). One guard decides every case, and one
- * small adapter per kind of item tells it how to read the item. Agents and triggers are the first
- * two kinds; items, flows and skills register their own adapter later and reuse the guard.
+ * small adapter per kind of item tells it how to read the item. Agents, triggers and skills have an
+ * adapter; items and flows register their own later and reuse the guard.
  *
  * The flag lives at metadata.edit_locked. It is not called locked or is_locked: installed_loops
  * already has an is_locked column that means "managed by the marketplace".
@@ -19,7 +19,7 @@ import { type ApiErrorResponse, createApiError } from './errors'
 
 export const EDIT_LOCK_KEY = 'edit_locked'
 
-export type LockKind = 'agent' | 'trigger'
+export type LockKind = 'agent' | 'trigger' | 'skill'
 
 /** What a caller is trying to do to the item. */
 export type EditOperation =
@@ -32,6 +32,7 @@ export type EditOperation =
 	| 'skill_file_delete'
 	| 'skill_attach'
 	| 'skill_detach'
+	| 'skill_upload'
 
 /** The row the guard reads, whatever table it came from. */
 export interface LockedEntity {
@@ -84,9 +85,23 @@ export const triggerLockAdapter: EditLockAdapter = {
 	touchedFields: definedKeys,
 }
 
+export const skillLockAdapter: EditLockAdapter = {
+	kind: 'skill',
+	async load(db, id) {
+		const [row] = await db
+			.select({ workspaceId: workspaceSkills.workspaceId, metadata: workspaceSkills.metadata })
+			.from(workspaceSkills)
+			.where(eq(workspaceSkills.id, id))
+			.limit(1)
+		return row ? { workspaceId: row.workspaceId, metadata: row.metadata } : null
+	},
+	touchedFields: definedKeys,
+}
+
 const ADAPTERS: Record<LockKind, EditLockAdapter> = {
 	agent: agentLockAdapter,
 	trigger: triggerLockAdapter,
+	skill: skillLockAdapter,
 }
 
 /** True when a person has switched the lock on. Anything but a literal true reads as unlocked. */
@@ -125,7 +140,7 @@ export type GuardOutcome =
 			propose?: boolean
 	  }
 
-const KIND_LABEL: Record<LockKind, string> = { agent: 'agent', trigger: 'trigger' }
+const KIND_LABEL: Record<LockKind, string> = { agent: 'agent', trigger: 'trigger', skill: 'skill' }
 
 function lockedRefusal(kind: LockKind) {
 	return {
