@@ -9,6 +9,7 @@ import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { type AgentLevels, flatLevels, loadAgentLevels } from '../lib/integrations/agent-access'
 import { resolveCallerChat } from '../lib/integrations/chat-lift'
+import { placedToolLevel } from '../lib/integrations/custom-mcp'
 import {
 	CustomerValueError,
 	fillCustomerValue,
@@ -482,6 +483,9 @@ export async function proxyMcp(
 				args: rpc?.params?.arguments,
 				annotations: annotationCache.get(cacheKey)?.get(toolName),
 				access,
+				// A custom server's own tool levels place its draft tool at Draft: a Draft agent is
+				// covered for it, as for a Gmail draft, so it is not asked a second time.
+				toolLevel: placedToolLevel(ctx.toolLevels, toolName),
 				sessionId,
 				// An agent's own key with no session is a harness outside Maskin: the same rules apply.
 				outside: !sessionId && c.get('actorType') === 'agent',

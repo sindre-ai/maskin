@@ -2,6 +2,7 @@ import { loadCapabilityGrants } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { isPilotHeldIntegrationTool } from '@maskin/shared'
 import type { AgentAccess } from '../integrations/agent-access'
+import type { ToolLevel } from '../integrations/tool-kinds'
 import { logger } from '../logger'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
 import { batchItemCount } from './batch-items'
@@ -56,6 +57,8 @@ export interface ToolAccessInput {
 	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null
 	/** The agent's level for this tool, from its saved level and groups. */
 	access: AgentAccess
+	/** The level the tool itself needs, where the door knows it (a custom server's placed tools). */
+	toolLevel?: ToolLevel | null
 	sessionId?: string | null
 	/**
 	 * The call came from a harness outside Maskin: an agent's own key and no session. It is judged
@@ -189,6 +192,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			args: input.args,
 			annotations: input.annotations,
 			access: input.access,
+			toolLevel: input.toolLevel,
 			agentId: actorId,
 			rows,
 			grants,
