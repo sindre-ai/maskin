@@ -63,6 +63,7 @@ import extensionsRoutes from './routes/extensions'
 import featureFlagsRoutes from './routes/feature-flags'
 import fileCommentsRoutes from './routes/file-comments'
 import fileProposalsRoutes from './routes/file-proposals'
+import fileSignRoutes from './routes/file-sign'
 import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
 import gateRecordsRoutes from './routes/gate-records'
@@ -758,6 +759,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// surface without touching files.ts.
 	app.route('/api/files', fileCommentsRoutes)
 	app.route('/api/files', fileProposalsRoutes)
+	app.route('/api/files', fileSignRoutes)
 	app.route('/api/extensions', extensionsRoutes)
 	app.route('/api/claude-oauth', claudeOauthRoutes)
 	// The consent and connections API for the Claude connector. Behind authMiddleware like the rest
