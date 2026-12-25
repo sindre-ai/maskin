@@ -15,9 +15,8 @@
  */
 import type { Database } from '@maskin/db'
 import { events, objects, relationships } from '@maskin/db/schema'
-import { DECISION_TYPE } from '@maskin/ext-decisions/shared'
 import { parseCommentDecision } from '@maskin/shared'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { capturePosthogEvent } from './analytics/posthog'
 import { logger } from './logger'
 import { findCurrentApproval } from './object-delivery'
@@ -75,6 +74,8 @@ export async function linkDecisionToActions(
 		workspaceId: string
 		actorId: string
 		entityId: string
+		/** The decision record the reply left behind, or null when it wrote none. */
+		decisionId: string | null
 		/** The card the person answered, as the reply named it. */
 		cardEventId: number | undefined
 		content: string
@@ -82,7 +83,8 @@ export async function linkDecisionToActions(
 		statusChangedObjectId?: string
 	},
 ): Promise<string[]> {
-	if (params.cardEventId === undefined) return []
+	if (!params.decisionId || params.cardEventId === undefined) return []
+	const decisionId = params.decisionId
 	const cardEventId = params.cardEventId
 	try {
 		const actions: Array<{ id: string; kind: ActionLinkKind }> = []
@@ -94,22 +96,9 @@ export async function linkDecisionToActions(
 		}
 		if (actions.length === 0) return []
 
-		const [record] = await db
-			.select({ id: objects.id })
-			.from(objects)
-			.where(
-				and(
-					eq(objects.workspaceId, params.workspaceId),
-					eq(objects.type, DECISION_TYPE),
-					sql`${objects.metadata}->>'card_id' = ${String(cardEventId)}`,
-				),
-			)
-			.limit(1)
-		if (!record) return []
-
 		const linked: string[] = []
 		for (const action of actions) {
-			if (action.id === record.id) continue
+			if (action.id === decisionId) continue
 			const [target] = await db
 				.select({ type: objects.type })
 				.from(objects)
@@ -120,7 +109,7 @@ export async function linkDecisionToActions(
 				.insert(relationships)
 				.values({
 					sourceType: 'object',
-					sourceId: record.id,
+					sourceId: decisionId,
 					targetType: 'object',
 					targetId: action.id,
 					type: 'informs',
@@ -133,7 +122,7 @@ export async function linkDecisionToActions(
 			await trackDecisionActionLinked({
 				workspaceId: params.workspaceId,
 				actorId: params.actorId,
-				decisionId: record.id,
+				decisionId,
 				actionId: action.id,
 				actionType: target.type,
 				kind: action.kind,

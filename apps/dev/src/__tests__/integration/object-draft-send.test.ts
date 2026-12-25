@@ -416,6 +416,19 @@ describe('approving by answering a decision card', () => {
 		expect(await approvals(s.draft.id)).toHaveLength(1)
 	})
 
+	// A card that chooses between real options, so the answer leaves a decision record. A card that
+	// only sends or holds is a plain send approval, which the gate records and Protokol does not.
+	const choiceBase = {
+		...decisionBase,
+		options: [
+			...options,
+			{
+				label: 'Send next week',
+				consequences: ['Goes out on Monday', 'Ada waits six more days'],
+			},
+		],
+	}
+
 	// The decision record the answer left behind, and the informs links it holds to actions.
 	const linksFromDecision = async (s: S) => {
 		const records = await db
@@ -434,7 +447,7 @@ describe('approving by answering a decision card', () => {
 
 	it('links the decision record to the draft the person said yes to', async () => {
 		const s = await setup('draft')
-		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
+		const card = await postCard(s, { ...choiceBase, draft: { object_id: s.draft.id } })
 		expect((await reply(s, card, 'Send it')).status).toBe(201)
 
 		const { records, links } = await linksFromDecision(s)
@@ -449,7 +462,7 @@ describe('approving by answering a decision card', () => {
 
 	it('links when the Approve call came first, and once for a repeated yes', async () => {
 		const s = await setup('draft')
-		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
+		const card = await postCard(s, { ...choiceBase, draft: { object_id: s.draft.id } })
 		const shown = await previewOf(s)
 		await approve(s.human, s.workspace.id, s.draft.id, shown.content_hash)
 		await reply(s, card, 'Send it')
@@ -459,7 +472,7 @@ describe('approving by answering a decision card', () => {
 
 	it('links nothing when the person picks another option or the draft is not approved', async () => {
 		const s = await setup('draft')
-		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
+		const card = await postCard(s, { ...choiceBase, draft: { object_id: s.draft.id } })
 		await reply(s, card, 'Hold')
 		const held = await linksFromDecision(s)
 		expect(held.records).toHaveLength(1)
@@ -470,9 +483,19 @@ describe('approving by answering a decision card', () => {
 			content: 'Hello',
 			metadata: { kind: 'email', subject: 'Hi' },
 		})
-		const incomplete = await postCard(s, { ...decisionBase, draft: { object_id: bare.id } })
+		const incomplete = await postCard(s, { ...choiceBase, draft: { object_id: bare.id } })
 		await reply(s, incomplete, 'Send it')
 		expect((await linksFromDecision(s)).links).toHaveLength(0)
+	})
+
+	it('writes no record and no link for a card that only sends or holds a prepared message', async () => {
+		const s = await setup('draft')
+		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
+		expect((await reply(s, card, 'Send it')).status).toBe(201)
+		expect(await approvals(s.draft.id)).toHaveLength(1)
+		const { records, links } = await linksFromDecision(s)
+		expect(records).toHaveLength(0)
+		expect(links).toHaveLength(0)
 	})
 
 	it('links only the message of a stacked card the person sent', async () => {
@@ -483,7 +506,7 @@ describe('approving by answering a decision card', () => {
 			metadata: { kind: 'email', to: 'dan@example.com', subject: 'Hello Dan' },
 		})
 		const card = await postCard(s, {
-			...decisionBase,
+			...choiceBase,
 			drafts: [
 				{ id: 'ada', object_id: s.draft.id, label: 'Email', to: 'Ada' },
 				{ id: 'dan', object_id: second.id, label: 'Email', to: 'Dan' },

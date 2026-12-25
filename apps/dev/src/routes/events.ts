@@ -724,7 +724,7 @@ app.openapi(createCommentRoute, (async (c) => {
 	// or typed a reply. Only a person's own client counts, as for approvals above. It never fails the
 	// reply: the record is written after the answer has committed.
 	if (mayApprove) {
-		await recordDecisionForReply(db, {
+		const decisionId = await recordDecisionForReply(db, {
 			workspaceId,
 			entityId: body.entity_id,
 			threadRootEventId: parentEventId,
@@ -738,6 +738,7 @@ app.openapi(createCommentRoute, (async (c) => {
 			workspaceId,
 			actorId,
 			entityId: body.entity_id,
+			decisionId,
 			cardEventId: body.parent_event_id,
 			content: body.content,
 			statusChangedObjectId: statusAction?.applied ? statusAction.object_id : undefined,
