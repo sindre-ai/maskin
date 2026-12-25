@@ -23,11 +23,13 @@ import {
 	type GroupLevels,
 } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import i18n from '@/lib/i18n'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
-import { AGENT_ACCESS_LABELS, agentAccessEffectLine } from '@maskin/shared'
+import { agentAccessEffectLine } from '@maskin/shared'
 import { Lock, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type IntegrationRowData = AgentAccessView['integrations'][number]
 type CredentialRowData = AgentAccessView['credentials'][number]
@@ -47,17 +49,16 @@ function useCanChange(createdBy: string): boolean {
 /** What the server's refusal means for the person typing the address. */
 function mailboxErrorMessage(error: unknown): string {
 	if (error instanceof ApiError) {
-		if (error.status === 400)
-			return 'That is not a valid address. Use one plain address like name@example.com.'
-		if (error.status === 409)
-			return 'Another agent already uses that address. Pick a different one.'
-		if (error.status === 403) return 'Only a workspace admin or owner can set a mailbox.'
+		if (error.status === 400) return i18n.t('agents:agentAccess.mailboxInvalid')
+		if (error.status === 409) return i18n.t('agents:agentAccess.mailboxTaken')
+		if (error.status === 403) return i18n.t('agents:agentAccess.mailboxForbidden')
 	}
-	return 'Could not save the mailbox. Try again.'
+	return i18n.t('agents:agentAccess.mailboxFailed')
 }
 
 /** Admin-only: link the agent to the address it sends email from. The server enforces the same rule. */
 function MailboxField({ agentId, workspaceId }: { agentId: string; workspaceId: string }) {
+	const { t } = useTranslation('agents')
 	const updateActor = useUpdateActor(workspaceId)
 	const [address, setAddress] = useState('')
 	const [error, setError] = useState<string | null>(null)
@@ -82,14 +83,14 @@ function MailboxField({ agentId, workspaceId }: { agentId: string; workspaceId: 
 			<div className="flex flex-wrap items-center gap-2">
 				<Input
 					type="email"
-					aria-label="Mailbox address"
+					aria-label={t('agentAccess.mailboxAddress')}
 					placeholder="name@example.com"
 					value={address}
 					onChange={(e) => setAddress(e.target.value)}
 					className="min-w-0 flex-1 basis-56"
 				/>
 				<Button type="submit" disabled={!address.trim() || updateActor.isPending}>
-					{updateActor.isPending ? 'Saving…' : 'Save mailbox'}
+					{updateActor.isPending ? t('agentAccess.saving') : t('agentAccess.saveMailbox')}
 				</Button>
 			</div>
 			{error && (
@@ -110,6 +111,7 @@ function IntegrationRow({
 	agentId: string
 	workspaceId: string
 }) {
+	const { t } = useTranslation('agents')
 	const setGrant = useSetAgentGrant(workspaceId, row.integration_id)
 	const removeGrant = useRemoveAgentGrant(workspaceId, row.integration_id)
 	const canChange = useCanChange(row.created_by)
@@ -137,7 +139,10 @@ function IntegrationRow({
 					}
 					disabled={!canChange || busy}
 				>
-					<SelectTrigger aria-label={`Access to ${row.name}`} className="w-full sm:w-44">
+					<SelectTrigger
+						aria-label={t('agentAccess.accessTo', { name: row.name })}
+						className="w-full sm:w-44"
+					>
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -145,7 +150,9 @@ function IntegrationRow({
 							value="default"
 							description={agentAccessEffectLine(row.default_access, row.provider)}
 						>
-							Default ({AGENT_ACCESS_LABELS[row.default_access]})
+							{t('agentAccess.default', {
+								level: t(`agentAccess.level.${row.default_access}`),
+							})}
 						</SelectItem>
 						{accessOrderFor(row.provider, row.source === 'grant' ? row.access : undefined).map(
 							(level) => (
@@ -154,7 +161,7 @@ function IntegrationRow({
 									value={level}
 									description={agentAccessEffectLine(level, row.provider)}
 								>
-									{AGENT_ACCESS_LABELS[level]}
+									{t(`agentAccess.level.${level}`)}
 								</SelectItem>
 							),
 						)}
@@ -173,7 +180,7 @@ function IntegrationRow({
 					})
 				}
 				disabled={!canChange || busy}
-				subject="this agent"
+				subject={t('agentAccess.thisAgent')}
 			/>
 		</li>
 	)
@@ -192,6 +199,7 @@ function ToolServerRow({
 	agentId: string
 	workspaceId: string
 }) {
+	const { t } = useTranslation('agents')
 	const setGrant = useSetAgentGrant(workspaceId, row.integration_id)
 	const removeGrant = useRemoveAgentGrant(workspaceId, row.integration_id)
 	const canChange = useCanChange(row.created_by)
@@ -209,7 +217,7 @@ function ToolServerRow({
 				<Switch
 					checked={on}
 					disabled={!canChange || busy}
-					aria-label={`${row.name} for this agent`}
+					aria-label={t('agentAccess.forThisAgent', { name: row.name })}
 					onCheckedChange={(next) =>
 						matchesDefault(next)
 							? removeGrant.mutate(agentId)
@@ -230,6 +238,7 @@ function CredentialRow({
 	agentId: string
 	workspaceId: string
 }) {
+	const { t } = useTranslation('agents')
 	const setGrant = useSetAgentGrant(workspaceId, row.integration_id)
 	const removeGrant = useRemoveAgentGrant(workspaceId, row.integration_id)
 	const canChange = useCanChange(row.created_by)
@@ -244,7 +253,7 @@ function CredentialRow({
 				<Switch
 					checked={row.has_access}
 					disabled={!canChange || busy}
-					aria-label={`${row.name} for this agent`}
+					aria-label={t('agentAccess.forThisAgent', { name: row.name })}
 					onCheckedChange={(on) =>
 						// Back to the key's default when the choice matches it; otherwise an entry of its own.
 						on === (row.default_access === 'read')
@@ -263,6 +272,7 @@ function CredentialRow({
  * integration's grants, so the other pages and the agent's next session see it too.
  */
 export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
+	const { t } = useTranslation('agents')
 	const { workspace, workspaceId } = useWorkspace()
 	const { data } = useAgentAccess(workspaceId, agent.id)
 	if (!data) return null
@@ -279,7 +289,7 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 
 	return (
 		<section aria-labelledby="agent-access-heading" className="flex flex-col gap-2.5">
-			<AgentSectionHeading id="agent-access-heading" title="Access" quiet />
+			<AgentSectionHeading id="agent-access-heading" title={t('agentAccess.title')} quiet />
 			{data.mailbox_missing && (
 				<div className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground">
 					<output className="flex items-start gap-2">
@@ -287,17 +297,14 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 							className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
 							aria-hidden="true"
 						/>
-						<span>
-							No mailbox is set for this agent, so it cannot send email from its own address. A
-							workspace admin needs to set one before an approved email can go out.
-						</span>
+						<span>{t('agentAccess.mailboxMissing')}</span>
 					</output>
 					{canSetMailbox && <MailboxField agentId={agent.id} workspaceId={workspaceId} />}
 				</div>
 			)}
 			<div className="rounded-xl border border-border bg-card px-4 py-2">
-				<p className="settings-label pb-1 pt-1">Tools</p>
-				<ul className="divide-y divide-border" aria-label="Tools">
+				<p className="settings-label pb-1 pt-1">{t('agentAccess.tools')}</p>
+				<ul className="divide-y divide-border" aria-label={t('agentAccess.tools')}>
 					{/* On every agent and not changeable: without it an agent cannot do anything in Maskin. */}
 					<li className="flex items-center gap-2 py-2">
 						<p className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
@@ -305,7 +312,7 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 						</p>
 						<span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
 							<Lock className="h-3.5 w-3.5" aria-hidden="true" />
-							{AGENT_ACCESS_LABELS[data.maskin_mcp.access]}
+							{t(`agentAccess.level.${data.maskin_mcp.access}`)}
 						</span>
 					</li>
 					{toolRows.map((row) =>
@@ -328,8 +335,11 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 				</ul>
 				{data.credentials.length > 0 && (
 					<>
-						<p className="settings-label pb-1 pt-3">Keychain</p>
-						<ul className="divide-y divide-border" aria-label="Keychain credentials">
+						<p className="settings-label pb-1 pt-3">{t('agentAccess.keychain')}</p>
+						<ul
+							className="divide-y divide-border"
+							aria-label={t('agentAccess.keychainCredentials')}
+						>
 							{credentialRows.map((row) => (
 								<CredentialRow
 									key={row.integration_id}
@@ -341,10 +351,7 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 						</ul>
 					</>
 				)}
-				<p className="pb-2 pt-2 text-xs text-muted-foreground">
-					Applies to new sessions. Add or edit custom tools under Settings → Integrations; the same
-					access is shown there and under Keychain.
-				</p>
+				<p className="pb-2 pt-2 text-xs text-muted-foreground">{t('agentAccess.footer')}</p>
 			</div>
 		</section>
 	)

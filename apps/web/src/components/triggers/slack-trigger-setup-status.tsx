@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn'
 import type { SlackSetupJoinAttempt, SlackSetupMetadata } from '@maskin/shared'
 import { AlertTriangle } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { slackMemberLeftCopy, slackSetupCopyForStatus } from './slack-setup-copy'
 
@@ -54,6 +55,7 @@ export function SlackTriggerSetupStatus({
 	integrationId,
 	workspaceId,
 }: SlackTriggerSetupStatusProps) {
+	const { t } = useTranslation('agents')
 	const autoPaused = readAutoPaused(trigger)
 	const slackSetup = readSlackSetup(trigger)
 	// PR D — the Resume button now performs the real resume (clears
@@ -93,9 +95,9 @@ export function SlackTriggerSetupStatus({
 			// still fire the toast; a duplicate is preferable to a missed one.
 		}
 		toast.warning(slackMemberLeftCopy(autoPausedChannelName), {
-			description: `Trigger "${trigger.name}" is paused until you reinvite Maskin.`,
+			description: t('trigger.slackStatus.pausedToast', { name: trigger.name }),
 		})
-	}, [autoPaused, trigger, autoPausedChannelName])
+	}, [autoPaused, trigger, autoPausedChannelName, t])
 
 	if (autoPaused && trigger && autoPausedChannelName) {
 		return (
@@ -128,7 +130,7 @@ export function SlackTriggerSetupStatus({
 							)}
 							data-testid="slack-auto-pause-resume"
 						>
-							Resume trigger
+							{t('trigger.slackStatus.resume')}
 						</button>
 					</ViewerTooltip>
 				</div>

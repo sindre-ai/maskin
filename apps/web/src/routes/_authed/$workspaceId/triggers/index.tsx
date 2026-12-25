@@ -19,6 +19,7 @@ import { usesItemDriverTarget } from '@maskin/shared'
 import { createFileRoute } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Settings -> Workspace tools -> Triggers: every trigger in the workspace, the
@@ -31,7 +32,8 @@ export const Route = createFileRoute('/_authed/$workspaceId/triggers/')({
 })
 
 function TriggersRoute() {
-	useDocumentTitle('Triggers')
+	const { t } = useTranslation('agents')
+	useDocumentTitle(t('trigger.list.title'))
 	const { workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const triggersQuery = useTriggers(workspaceId)
@@ -59,7 +61,10 @@ function TriggersRoute() {
 				agentId={agent?.id}
 				agentType={agent?.type}
 				agentName={
-					agent?.name ?? (usesItemDriverTarget(trigger.config) ? "The item's driver" : 'Unknown')
+					agent?.name ??
+					(usesItemDriverTarget(trigger.config)
+						? t('trigger.list.itemDriver')
+						: t('trigger.list.unknownAgent'))
 				}
 				isToggling={updateTrigger.isPending}
 				onToggleEnabled={(next) => {
@@ -76,19 +81,19 @@ function TriggersRoute() {
 	return (
 		<div className="mx-auto w-full max-w-190">
 			<PageHeader
-				title="Triggers"
-				subtitle="Schedule times are in Copenhagen time."
+				title={t('trigger.list.title')}
+				subtitle={t('trigger.list.subtitle')}
 				crumb={{
-					parentLabel: 'Settings',
+					parentLabel: t('trigger.list.crumbSettings'),
 					parentTo: '/$workspaceId/settings',
 					parentParams: { workspaceId },
-					label: 'Triggers',
+					label: t('trigger.list.title'),
 				}}
 				actions={
 					<ViewerTooltip>
 						<Button size="sm" disabled={!canWrite} onClick={() => setCreateOpen(true)}>
 							<Plus size={14} aria-hidden />
-							New trigger
+							{t('trigger.list.new')}
 						</Button>
 					</ViewerTooltip>
 				}
@@ -100,25 +105,28 @@ function TriggersRoute() {
 				</div>
 			) : triggersQuery.isError ? (
 				<QueryStateError
-					title="Couldn't load triggers"
-					error={triggersQuery.error ?? new Error('Something went wrong.')}
+					title={t('trigger.list.loadError')}
+					error={triggersQuery.error ?? new Error(t('trigger.common.somethingWrong'))}
 					onRetry={() => triggersQuery.refetch()}
 				/>
 			) : loopsQuery.isError ? (
 				// Without the flows every trigger would read as "not tied to a flow".
 				<QueryStateError
-					title="Couldn't load flows"
-					error={loopsQuery.error ?? new Error('Something went wrong.')}
+					title={t('trigger.list.flowsLoadError')}
+					error={loopsQuery.error ?? new Error(t('trigger.common.somethingWrong'))}
 					onRetry={() => loopsQuery.refetch()}
 				/>
 			) : (
 				<div className="flex flex-col gap-8">
-					<TriggerGroup title="In flows" emptyText="No flow has a trigger yet">
+					<TriggerGroup
+						title={t('trigger.list.inFlows')}
+						emptyText={t('trigger.list.inFlowsEmpty')}
+					>
 						{inFlows.map(renderRow)}
 					</TriggerGroup>
 					<TriggerGroup
-						title="Not tied to a flow"
-						emptyText="Every trigger belongs to a flow. A trigger made from an agent or an event appears here."
+						title={t('trigger.list.standalone')}
+						emptyText={t('trigger.list.standaloneEmpty')}
 					>
 						{standalone.map(renderRow)}
 					</TriggerGroup>

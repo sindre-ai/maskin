@@ -1,4 +1,5 @@
 import { type DataQueryResult, dataQueryResultSchema } from '@maskin/shared'
+import { uiLocale } from './ui-language'
 
 // The last answer to each query a loop's custom view asked for, kept in this browser so the
 // next visit can draw the view at once and refresh behind it. An answer is only ever a
@@ -71,9 +72,18 @@ function ordinal(day: number): string {
 	return `${day}${suffix}`
 }
 
-/** `4th Nov 09:05` in the viewer's own time zone. */
+/** `4th Nov 09:05` in the viewer's own time zone; in Danish the day, month and 24 hour time as Danish writes them. */
 export function formatUpdatedAt(epochMs: number): string {
 	const d = new Date(epochMs)
+	const locale = uiLocale()
+	if (locale) {
+		return new Intl.DateTimeFormat(locale, {
+			day: 'numeric',
+			month: 'short',
+			hour: '2-digit',
+			minute: '2-digit',
+		}).format(d)
+	}
 	const pad = (n: number) => String(n).padStart(2, '0')
 	return `${ordinal(d.getDate())} ${MONTHS[d.getMonth()]} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }

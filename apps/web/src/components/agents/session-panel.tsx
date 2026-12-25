@@ -10,6 +10,7 @@ import type { ConversationThread } from '@/hooks/use-conversation-threads'
 import { useIsDesktopViewport } from '@/hooks/use-mobile'
 import { usePageHeader } from '@/lib/page-header-context'
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The chat's right rail is 400px, 440px from xl; the page makes room for the same width. */
 const PANEL_WIDTH = 'clamp(400px, 30vw, 440px)'
@@ -30,6 +31,7 @@ export function SessionPanel({
 	title: string
 	onClose: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const isDesktop = useIsDesktopViewport()
 	const { setContentPush } = usePageHeader()
 
@@ -40,14 +42,17 @@ export function SessionPanel({
 	}, [isDesktop, setContentPush])
 
 	const view = (
-		<div className="flex h-full min-h-0 w-full flex-col bg-surface-sunken" aria-label="Session">
+		<div
+			className="flex h-full min-h-0 w-full flex-col bg-surface-sunken"
+			aria-label={t('sessionPanel.ariaLabel')}
+		>
 			<ThreadView
 				workspaceId={workspaceId}
 				conversationId={null}
 				thread={thread}
 				title={title}
 				onClose={onClose}
-				closeLabel="Close session"
+				closeLabel={t('sessionPanel.closeLabel')}
 			/>
 		</div>
 	)
@@ -55,7 +60,7 @@ export function SessionPanel({
 	if (isDesktop) {
 		return (
 			<aside
-				aria-label="Session panel"
+				aria-label={t('sessionPanel.asideLabel')}
 				style={{ width: PANEL_WIDTH }}
 				className="duration-slide ease-emphasized fixed inset-y-0 right-0 z-30 border-l border-border motion-safe:animate-in motion-safe:slide-in-from-right motion-reduce:animate-none"
 			>
@@ -69,7 +74,7 @@ export function SessionPanel({
 			<SheetContent side="bottom" className="h-[85dvh] rounded-t-lg p-0" hideCloseButton>
 				<SheetHeader className="sr-only">
 					<SheetTitle>{title}</SheetTitle>
-					<SheetDescription>The agent's work on this run, as a chat.</SheetDescription>
+					<SheetDescription>{t('sessionPanel.description')}</SheetDescription>
 				</SheetHeader>
 				{view}
 			</SheetContent>

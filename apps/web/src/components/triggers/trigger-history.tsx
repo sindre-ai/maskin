@@ -5,6 +5,7 @@ import { useWorkspaceSessions } from '@/hooks/use-sessions'
 import { isTriggerChange } from '@/lib/triggers'
 import { formatEventDescription } from '@maskin/shared'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const MAX_RUNS = 5
 const MAX_CHANGES = 8
@@ -21,6 +22,7 @@ export function TriggerHistory({
 	workspaceId: string
 	triggerId: string
 }) {
+	const { t } = useTranslation('agents')
 	const { data: sessions } = useWorkspaceSessions(workspaceId)
 	const { data: events } = useEntityEvents(workspaceId, triggerId)
 	const { data: actors } = useActors(workspaceId)
@@ -53,7 +55,7 @@ export function TriggerHistory({
 		<>
 			{runs.length > 0 && (
 				<section className="mt-6">
-					<h2 className="eyebrow">RECENT RUNS</h2>
+					<h2 className="eyebrow">{t('trigger.history.recentRuns')}</h2>
 					<ul className="mt-3 flex flex-col gap-2">
 						{runs.map((run) => (
 							<li key={run.id} className="flex items-baseline gap-3">
@@ -71,7 +73,7 @@ export function TriggerHistory({
 
 			{changes.length > 0 && (
 				<section className="mt-6">
-					<h2 className="eyebrow">CHANGES</h2>
+					<h2 className="eyebrow">{t('trigger.history.changes')}</h2>
 					<ul className="mt-3 flex flex-col gap-2">
 						{changes.map((event) => {
 							const actor = actorsById.get(event.actorId)

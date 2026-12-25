@@ -5,9 +5,11 @@ import { useCreateSession } from '@/hooks/use-sessions'
 import type { LoopSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatFigure } from '@/lib/format-number'
+import i18n from '@/lib/i18n'
 import { highlightText } from '@/lib/search-highlight'
 import { toastSessionCreateError } from '@/lib/session-errors'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import type { FailedAgent } from './loop-brief'
 import { LOOP_PILL_STYLES, isLiveLoopPill, loopPillStyle } from './loop-pill'
 import { loopActivityLine, loopProgress } from './loop-row'
@@ -15,7 +17,11 @@ import { paceVerdict } from './target-card'
 
 /** The word at the card's top right: "Needs you" while the flow waits on the viewer. */
 export function loopStatusWord(loop: Pick<LoopSummary, 'pill' | 'status'>, needsYou: boolean) {
-	if (needsYou) return { label: 'Needs you', text: LOOP_PILL_STYLES.waiting_on_you.text }
+	if (needsYou)
+		return {
+			label: i18n.t('agents:flow.card.needsYou'),
+			text: LOOP_PILL_STYLES.waiting_on_you.text,
+		}
 	const pill = loopPillStyle(loop.pill)
 	return { label: pill.label, text: pill.text }
 }
@@ -38,6 +44,7 @@ export function LoopCard({
 	/** The words typed in the list's search, marked in the title. */
 	query?: string
 }) {
+	const { t } = useTranslation('agents')
 	const navigate = useNavigate()
 	const canWrite = useCanWrite()
 	const createSession = useCreateSession(loop.workspaceId)
@@ -55,15 +62,15 @@ export function LoopCard({
 					label: target.label,
 					percent: progress.percent,
 					missed: progress.missed,
-					footnote: paceVerdict(target).label as string,
+					footnote: paceVerdict(target).text,
 				}
 			: {
 					actual: loop.closedCount,
 					total: taken,
-					label: 'items completed',
+					label: t('flow.card.itemsCompleted'),
 					percent: taken > 0 ? (loop.closedCount / taken) * 100 : 0,
 					missed: false,
-					footnote: loopActivityLine(loop) ?? 'Nothing in this flow yet',
+					footnote: loopActivityLine(loop) ?? t('flow.card.empty'),
 				}
 
 	const restart = () => {
@@ -98,7 +105,7 @@ export function LoopCard({
 						params={{ workspaceId: loop.workspaceId, loopId: loop.id }}
 						className="truncate text-[13px] font-semibold text-foreground after:absolute after:inset-0 after:rounded-[20px] after:content-['']"
 					>
-						{loop.name ? highlightText(loop.name, query) : 'Untitled flow'}
+						{loop.name ? highlightText(loop.name, query) : t('flow.untitled')}
 					</Link>
 				</div>
 				<span data-testid="loop-pill" className={cn('shrink-0 text-xs font-semibold', status.text)}>
@@ -113,7 +120,10 @@ export function LoopCard({
 				<div>
 					<p className="text-4xl font-bold leading-[1.1] tracking-tighter tabular-nums text-foreground">
 						{metric.total > 0
-							? `${formatFigure(metric.actual)} of ${formatFigure(metric.total)}`
+							? t('flow.figures', {
+									actual: formatFigure(metric.actual),
+									total: formatFigure(metric.total),
+								})
 							: '0'}
 					</p>
 					<p className="mt-1.5 text-[12.5px] text-muted-foreground">{metric.label}</p>
@@ -146,7 +156,7 @@ export function LoopCard({
 					className="relative z-10 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3.5 py-2.5"
 				>
 					<span className="min-w-0 text-[12.5px] font-semibold text-foreground">
-						{failed.agent.name} stopped on its last run
+						{t('flow.card.failed', { name: failed.agent.name })}
 					</span>
 					{prompt.length > 0 && (
 						<ViewerTooltip>
@@ -156,7 +166,9 @@ export function LoopCard({
 								onClick={restart}
 								disabled={createSession.isPending || !canWrite}
 							>
-								{createSession.isPending ? 'Restarting…' : `Restart ${failed.agent.name}`}
+								{createSession.isPending
+									? t('flow.card.restarting')
+									: t('flow.card.restart', { name: failed.agent.name })}
 							</Button>
 						</ViewerTooltip>
 					)}

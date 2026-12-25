@@ -17,6 +17,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link, useMatches, useNavigate, useRouter } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { Fragment, useLayoutEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface RouteConfig {
 	label: string
@@ -121,6 +122,15 @@ const routeConfig: Record<string, RouteConfig> = {
 	},
 }
 
+const ROUTE_LABEL_KEYS: Record<string, string> = {
+	Agents: 'header.route.agents',
+	'Flow Details': 'header.route.flowDetails',
+	Flows: 'header.route.flows',
+	'New flow': 'header.route.newFlow',
+	'Trigger Details': 'header.route.triggerDetails',
+	Triggers: 'header.route.triggers',
+}
+
 const OBJECT_DETAIL_ROUTE_ID = '/_authed/$workspaceId/objects/$objectId'
 
 /**
@@ -151,8 +161,16 @@ const FLOATING_BAR = `pointer-events-none absolute inset-x-0 top-[var(--app-bann
  * away with it, while the header keeps only the buttons, floating over the content.
  */
 function useHeaderModel() {
+	const { t } = useTranslation('agents')
 	const matches = useMatches()
 	const { title, crumb, stickyIdentity, titleTabs } = usePageHeader()
+
+	// The labels of the agent, flow and trigger routes have Danish wording; the other routes show
+	// their label as written.
+	const labelOf = (label: string) => {
+		const key = ROUTE_LABEL_KEYS[label]
+		return key ? t(key) : label
+	}
 
 	// Find the leaf (last non-hidden) match
 	const leafMatch = [...matches].reverse().find((m) => !isHiddenRouteId(m.routeId))
@@ -171,17 +189,17 @@ function useHeaderModel() {
 			const parentPath = parentId
 				.replace('/_authed', '')
 				.replace('$workspaceId', params.workspaceId)
-			crumbs.unshift({ label: parentConfig.label, path: parentPath })
+			crumbs.unshift({ label: labelOf(parentConfig.label), path: parentPath })
 			parentId = parentConfig.parent
 		}
 		// Add current page. Prefer the page's own published title over the static
 		// route label so a detail crumb reads the record's name ("SEO content")
 		// rather than the generic route name ("Loop Details").
-		crumbs.push({ label: title ?? leafConfig.label, path: leafMatch.pathname })
+		crumbs.push({ label: title ?? labelOf(leafConfig.label), path: leafMatch.pathname })
 	}
 
 	const isDetail = crumbs.length > 1
-	const headingText = title ?? leafConfig?.label
+	const headingText = title ?? (leafConfig ? labelOf(leafConfig.label) : undefined)
 	const scrollsAway = !crumb && !stickyIdentity && !titleTabs && !isDetail && !!headingText
 	return { leafMatch, crumbs, isDetail, headingText, scrollsAway }
 }

@@ -1,3 +1,5 @@
+import i18n from '@/lib/i18n'
+
 /** The catch-all team for an agent with no tags. */
 export const NO_TEAM = 'No team'
 
@@ -79,8 +81,12 @@ export function buildAgentFilterPills({
 }): AgentFilterPill[] {
 	const pills: AgentFilterPill[] = []
 	if (statuses.length > 0) {
-		pills.push({ id: 'status', label: 'Status', value: statuses.map(statusLabel).join(', ') })
+		pills.push({
+			id: 'status',
+			label: i18n.t('agents:agentList.filterStatus'),
+			value: statuses.map(statusLabel).join(', '),
+		})
 	}
-	if (team) pills.push({ id: 'team', label: 'Team', value: team })
+	if (team) pills.push({ id: 'team', label: i18n.t('agents:agentList.filterTeam'), value: team })
 	return pills
 }

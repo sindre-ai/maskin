@@ -1,6 +1,7 @@
 import type { LoopSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatLoopDurationMs } from '@/lib/loop-duration'
+import { useTranslation } from 'react-i18next'
 import { isLiveLoopPill } from './loop-pill'
 
 interface Tile {
@@ -21,6 +22,7 @@ interface LoopStatsProps {
 }
 
 export function LoopStats({ loop, cyclesRunning, asksWaiting, nextFire }: LoopStatsProps) {
+	const { t } = useTranslation('agents')
 	const isWaiting = loop.pill === 'waiting_on_you'
 	const inProgressColor = isWaiting
 		? 'text-warning'
@@ -39,12 +41,12 @@ export function LoopStats({ loop, cyclesRunning, asksWaiting, nextFire }: LoopSt
 		const stats: Tile[] = [
 			{
 				value: String(loop.inProgressCount),
-				label: 'open',
+				label: t('flow.stats.open'),
 				className: inProgressColor,
 				live: isLiveLoopPill(loop.pill) && loop.inProgressCount > 0,
 			},
-			{ value: String(loop.closedCount), label: 'closed' },
-			{ value: median, label: 'median to close' },
+			{ value: String(loop.closedCount), label: t('flow.stats.closed') },
+			{ value: median, label: t('flow.stats.medianToClose') },
 		]
 		return (
 			<div
@@ -68,18 +70,21 @@ export function LoopStats({ loop, cyclesRunning, asksWaiting, nextFire }: LoopSt
 	// explicit count rather than `inProgressCount`).
 	const runningTile: Tile = {
 		value: String(runningValue),
-		label: 'Cycles running',
+		label: t('flow.stats.cyclesRunning'),
 		className: inProgressColor,
 		live: isLiveLoopPill(loop.pill) && runningValue > 0,
 	}
-	const closedTile: Tile = { value: String(loop.closedCount), label: 'Closed this month' }
-	const medianTile: Tile = { value: median, label: 'Median cycle time' }
+	const closedTile: Tile = {
+		value: String(loop.closedCount),
+		label: t('flow.stats.closedThisMonth'),
+	}
+	const medianTile: Tile = { value: median, label: t('flow.stats.medianCycleTime') }
 	const asksTile: Tile = {
 		value: String(asksValue),
-		label: 'Asks waiting',
+		label: t('flow.stats.asksWaiting'),
 		className: asksValue > 0 ? 'text-warning' : undefined,
 	}
-	const nextFireTile: Tile = { value: nextFire ?? '—', label: 'Next fire' }
+	const nextFireTile: Tile = { value: nextFire ?? '—', label: t('flow.stats.nextFire') }
 
 	// Grid layout carries the SPEC's responsive rules directly:
 	// - mobile (<640px): 2×2 with Next fire spanning both columns on its own row

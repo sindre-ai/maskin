@@ -5,22 +5,25 @@ import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useIntegrations, useProviders } from '@/hooks/use-integrations'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import {
 	type LoopPlan,
 	describeLoopPlan,
 	describeStop,
 	describeTriggerActions,
 	describeTriggerStart,
+	joinWithAnd,
 	summariseLoopPlan,
 } from '@/lib/loop-plan'
 import { getRequiredIntegrationsForPlan } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Check, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export function defaultLoopName(plan: LoopPlan): string {
-	const base = plan.objectTypes[0]?.name ?? 'Flow'
-	return `${base} flow`
+	const base = plan.objectTypes[0]?.name ?? i18n.t('agents:flow.plan.baseName')
+	return i18n.t('agents:flow.plan.defaultName', { name: base })
 }
 
 /** Plain section title: sentence case, 12px semibold, a real h4. */
@@ -30,11 +33,9 @@ function SectionTitle({ children, className }: { children: string; className?: s
 
 // Creating a flow persists the flow object and the plan snapshot it was drawn
 // from. It does not yet attach the item type, steps and agent the card lists,
-// so this copy must not claim the flow is running: a flow with no trigger
+// so the "created" copy must not claim the flow is running: a flow with no trigger
 // attached will never fire, and `LoopFirstRunBanner` on the detail page says
 // exactly that.
-const CREATED_DESCRIPTION =
-	'Saved, along with the plan it was drawn from. Nothing runs yet: the item type, steps and agent below are a preview until they are attached to the flow.'
 
 /** Providers the plan needs that this workspace has not connected yet, by
  *  display name. Shared by the pinned row, the footer line and the Create gate
@@ -74,11 +75,12 @@ export function LoopPlanCard({
 	createdId,
 	workspaceId,
 }: LoopPlanCardProps) {
+	const { t } = useTranslation('agents')
 	const canWrite = useCanWrite()
 	const { missing } = useMissingIntegrations(plan, workspaceId)
 	const [skipped, setSkipped] = useState(false)
 	const blocked = missing.length > 0 && !skipped
-	const title = created ? 'Flow created' : defaultLoopName(plan)
+	const title = created ? t('flow.plan.created') : defaultLoopName(plan)
 	const stop = describeStop(plan)
 	const newTypes = plan.objectTypes.filter((t) => t.isNew && !t.readOnly)
 	// Below md the footer is a bar fixed to the bottom of the screen, so the card
@@ -95,10 +97,10 @@ export function LoopPlanCard({
 				<div className="flex items-center gap-2">
 					{created ? <Check size={14} className="shrink-0 text-success" aria-hidden /> : null}
 					<span className="text-xs font-semibold text-muted-foreground">
-						{created ? 'Flow created' : 'Proposed flow'}
+						{created ? t('flow.plan.created') : t('flow.plan.proposed')}
 					</span>
 					<span className="ml-auto text-[11px] text-muted-foreground">
-						{created ? 'Created' : 'Not created yet'}
+						{created ? t('flow.plan.createdShort') : t('flow.plan.notCreatedYet')}
 					</span>
 				</div>
 				<h3
@@ -109,30 +111,30 @@ export function LoopPlanCard({
 					{title}
 				</h3>
 				<p className="text-xs leading-relaxed text-muted-foreground">
-					{created ? CREATED_DESCRIPTION : describeLoopPlan(plan)}
+					{created ? t('flow.plan.createdDescription') : describeLoopPlan(plan)}
 				</p>
 				{created && (
 					<p className="text-xs font-semibold leading-relaxed text-foreground">
 						{missing.length > 0
-							? `Next: connect ${missing.join(', ')} so the triggers can fire.`
-							: 'Next: open the flow and attach its triggers.'}
+							? t('flow.plan.nextConnect', { list: missing.join(', ') })
+							: t('flow.plan.nextOpen')}
 					</p>
 				)}
 			</div>
 
 			<div className="flex flex-col gap-5 px-5 py-4 md:max-h-[50vh] md:overflow-y-auto lg:max-h-[60vh]">
 				<section>
-					<SectionTitle>What starts it</SectionTitle>
+					<SectionTitle>{t('flow.plan.whatStarts')}</SectionTitle>
 					<div className="mt-2 flex flex-col gap-1.5">
 						{plan.triggers.length === 0 ? (
-							<p className="text-sm text-muted-foreground">Nothing starts this flow yet.</p>
+							<p className="text-sm text-muted-foreground">{t('flow.plan.nothingStarts')}</p>
 						) : (
-							plan.triggers.map((t, i) => (
+							plan.triggers.map((trigger, i) => (
 								// biome-ignore lint/suspicious/noArrayIndexKey: plan-derived triggers have no stable id and order is deterministic
 								<p key={i} className="text-sm leading-relaxed text-foreground">
-									{describeTriggerStart(t)}
-									{t.kindLabel === 'EVENT' && (
-										<span className="text-muted-foreground"> Your words, from the sentence.</span>
+									{describeTriggerStart(trigger)}
+									{trigger.kindLabel === 'EVENT' && (
+										<span className="text-muted-foreground"> {t('flow.plan.yourWords')}</span>
 									)}
 								</p>
 							))
@@ -141,17 +143,17 @@ export function LoopPlanCard({
 				</section>
 
 				<section>
-					<SectionTitle>Who does the work</SectionTitle>
+					<SectionTitle>{t('flow.plan.whoWorks')}</SectionTitle>
 					<div className="mt-2 flex flex-col gap-2.5">
 						{plan.agents.length === 0 ? (
-							<p className="text-sm text-muted-foreground">No agent assigned yet.</p>
+							<p className="text-sm text-muted-foreground">{t('flow.plan.noAgent')}</p>
 						) : (
 							plan.agents.map((a, i) => {
 								const actions = Array.from(
 									new Set(
 										plan.triggers
-											.filter((t) => t.targetAgent === a.name)
-											.flatMap((t) => describeTriggerActions(t, plan)),
+											.filter((trigger) => trigger.targetAgent === a.name)
+											.flatMap((trigger) => describeTriggerActions(trigger, plan)),
 									),
 								)
 								const role = `${a.role.charAt(0).toUpperCase()}${a.role.slice(1)}`
@@ -166,9 +168,9 @@ export function LoopPlanCard({
 											<p className="text-sm font-semibold text-foreground">{a.name}</p>
 											<p className="text-xs leading-relaxed text-muted-foreground">
 												{actions.length > 0
-													? `${role}, then ${actions.join(' and ')}.`
+													? t('flow.plan.roleThen', { role, actions: joinWithAnd(actions) })
 													: `${role}.`}{' '}
-												{a.count} {a.count === 1 ? 'step' : 'steps'}.
+												{t('flow.count.steps', { count: a.count })}.
 											</p>
 										</div>
 									</div>
@@ -179,18 +181,16 @@ export function LoopPlanCard({
 				</section>
 
 				<section>
-					<SectionTitle>When it stops for you</SectionTitle>
+					<SectionTitle>{t('flow.plan.whenStops')}</SectionTitle>
 					{stop ? (
 						<div className="mt-2 rounded-xl border border-ask-border bg-ask-surface px-3 py-2.5">
 							<p className="text-sm leading-relaxed text-foreground">{stop}</p>
 						</div>
 					) : (
 						<div className="mt-2 flex flex-col gap-1">
-							<p className="text-sm leading-relaxed text-foreground">
-								It does not stop for you. It runs on its own.
-							</p>
+							<p className="text-sm leading-relaxed text-foreground">{t('flow.plan.noStop')}</p>
 							<p className="text-xs leading-relaxed text-muted-foreground">
-								Want to decide something first? Try “Ask me before it publishes”.
+								{t('flow.plan.noStopHint')}
 							</p>
 						</div>
 					)}
@@ -198,20 +198,22 @@ export function LoopPlanCard({
 
 				{newTypes.length > 0 && (
 					<section>
-						<SectionTitle>This adds a new type of item</SectionTitle>
+						<SectionTitle>{t('flow.plan.newTypeTitle')}</SectionTitle>
 						<div className="mt-2 flex flex-col gap-3">
-							{newTypes.map((t, i) => (
-								<div key={`${t.type}-${i}`} className="flex flex-col gap-2">
+							{newTypes.map((newType, i) => (
+								<div key={`${newType.type}-${i}`} className="flex flex-col gap-2">
 									<p className="text-sm leading-relaxed text-foreground">
-										{t.name} does not exist in your workspace yet. Creating this flow adds it, with{' '}
-										{t.stateChain.length} {t.stateChain.length === 1 ? 'state' : 'states'}.
+										{t('flow.plan.newType', {
+											name: newType.name,
+											count: newType.stateChain.length,
+										})}
 									</p>
-									{t.stateChain.length > 0 && (
+									{newType.stateChain.length > 0 && (
 										<div className="flex flex-wrap items-center gap-1.5">
-											{t.stateChain.map((state, si) => (
+											{newType.stateChain.map((state, si) => (
 												<span key={state} className="inline-flex items-center gap-1.5">
 													<StatusBadge status={state} />
-													{si < t.stateChain.length - 1 && (
+													{si < newType.stateChain.length - 1 && (
 														<span aria-hidden className="text-xs text-muted-foreground">
 															→
 														</span>
@@ -250,11 +252,11 @@ export function LoopPlanCard({
 								to="/$workspaceId/loops/$loopId"
 								params={{ workspaceId, loopId: createdId ?? '' }}
 							>
-								Open flow
+								{t('flow.plan.openFlow')}
 							</Link>
 						</Button>
 						<Button size="sm" variant="ghost" className="max-md:min-h-11" onClick={onStartOver}>
-							Start over
+							{t('flow.plan.startOver')}
 						</Button>
 					</>
 				) : (
@@ -267,7 +269,7 @@ export function LoopPlanCard({
 							onClick={onStartOver}
 							disabled={creating}
 						>
-							Start over
+							{t('flow.plan.startOver')}
 						</Button>
 						<ViewerTooltip>
 							<Button
@@ -277,11 +279,11 @@ export function LoopPlanCard({
 								disabled={creating || !canWrite || blocked}
 							>
 								{creating ? (
-									'Creating…'
+									t('flow.plan.creating')
 								) : (
 									<>
 										<Plus size={14} className="mr-1" aria-hidden />
-										Create flow
+										{t('flow.plan.createFlow')}
 									</>
 								)}
 							</Button>
@@ -315,6 +317,7 @@ function NeedsConnectedSection({
 	skipped: boolean
 	onSkip: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const { known, missing, providerByName, connectedNames } = useMissingIntegrations(
 		plan,
 		workspaceId,
@@ -322,30 +325,36 @@ function NeedsConnectedSection({
 
 	if (known.length === 0) {
 		return (
-			<section aria-label="Integrations required" className="border-t border-border px-5 py-3.5">
-				<SectionTitle>Needs connecting first</SectionTitle>
+			<section
+				aria-label={t('flow.plan.integrationsAria')}
+				className="border-t border-border px-5 py-3.5"
+			>
+				<SectionTitle>{t('flow.plan.needsConnecting')}</SectionTitle>
 				<p className="mt-2 text-xs leading-snug text-muted-foreground">
-					Nothing to connect. This flow runs on Maskin alone.
+					{t('flow.plan.nothingToConnect')}
 				</p>
 			</section>
 		)
 	}
 
 	return (
-		<section aria-label="Integrations required" className="border-t border-border px-5 py-3.5">
+		<section
+			aria-label={t('flow.plan.integrationsAria')}
+			className="border-t border-border px-5 py-3.5"
+		>
 			<div className="flex items-center gap-2">
-				<SectionTitle>Needs connecting first</SectionTitle>
+				<SectionTitle>{t('flow.plan.needsConnecting')}</SectionTitle>
 				{missing.length > 0 && !skipped && (
 					<Button size="sm" variant="ghost" className="ml-auto max-md:min-h-11" onClick={onSkip}>
-						Skip for now
+						{t('flow.plan.skip')}
 					</Button>
 				)}
 			</div>
 			{missing.length > 0 && (
 				<p className="mt-1.5 text-xs leading-snug text-muted-foreground">
 					{skipped
-						? 'Skipped. The flow is created, but these steps cannot run until they are connected.'
-						: `Connect ${joinList(missing)}, or skip it, to create the flow.`}
+						? t('flow.plan.skipped')
+						: t('flow.plan.connectOrSkip', { list: joinList(missing) })}
 				</p>
 			)}
 			<ul className="mt-2 flex flex-col gap-1.5">
@@ -364,18 +373,18 @@ function NeedsConnectedSection({
 							{connected ? (
 								<span
 									className="inline-flex shrink-0 items-center gap-1 rounded-md bg-success/10 px-1.5 py-1 text-xs font-semibold text-success"
-									aria-label={`${label} connected`}
+									aria-label={t('flow.plan.connectedAria', { name: label })}
 								>
 									<Check size={12} aria-hidden />
-									Connected
+									{t('flow.plan.connected')}
 								</span>
 							) : (
 								<>
 									<span
 										className="inline-flex shrink-0 items-center gap-1 rounded-md bg-warning/10 px-1.5 py-1 text-xs font-semibold text-warning"
-										aria-label={`${label} not connected`}
+										aria-label={t('flow.plan.notConnectedAria', { name: label })}
 									>
-										Not connected
+										{t('flow.plan.notConnected')}
 									</span>
 									{/* Opens in a new tab so /loops/new stays mounted; the window-focus
 									 *  refetch flips the row to connected on return. Plain `<a>`: the typed
@@ -386,7 +395,7 @@ function NeedsConnectedSection({
 											target="_blank"
 											rel="noreferrer"
 										>
-											Connect
+											{t('flow.plan.connect')}
 										</a>
 									</Button>
 								</>
@@ -410,17 +419,18 @@ function FooterSummary({
 	workspaceId: string
 	blocked: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const { missing } = useMissingIntegrations(plan, workspaceId)
 	const connectList = joinList(missing)
 	return (
 		<>
 			<span className="mr-auto min-w-[180px] flex-1 text-[11px] leading-relaxed text-muted-foreground max-md:hidden">
-				{blocked ? `Connect ${connectList} to enable this flow.` : summariseLoopPlan(plan)}
+				{blocked ? t('flow.plan.connectToEnable', { list: connectList }) : summariseLoopPlan(plan)}
 			</span>
 			<span className="basis-full text-[11px] leading-relaxed text-muted-foreground md:hidden">
 				{blocked
-					? `Connect ${connectList} or skip it first.`
-					: 'Nothing is created until you press Create flow.'}
+					? t('flow.plan.connectOrSkipFirst', { list: connectList })
+					: t('flow.plan.nothingCreated')}
 			</span>
 		</>
 	)
@@ -428,5 +438,8 @@ function FooterSummary({
 
 function joinList(names: string[]): string {
 	if (names.length <= 1) return names[0] ?? ''
-	return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+	return i18n.t('agents:flow.listAnd', {
+		rest: names.slice(0, -1).join(', '),
+		last: names[names.length - 1],
+	})
 }

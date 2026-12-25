@@ -18,6 +18,42 @@ const DAY_NAMES: Record<string, string> = {
 	'6': 'Saturday',
 }
 
+/** The language a schedule is described in. English is the default, so tools and agents keep
+ * their wording; the web app passes the language the interface shows. */
+export type ScheduleLanguage = 'en' | 'da'
+
+const DAY_NAMES_DA = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag']
+
+const FULL_MONTH_NAMES_DA = [
+	'januar',
+	'februar',
+	'marts',
+	'april',
+	'maj',
+	'juni',
+	'juli',
+	'august',
+	'september',
+	'oktober',
+	'november',
+	'december',
+]
+
+const MONTH_NAMES_DA = [
+	'jan.',
+	'feb.',
+	'mar.',
+	'apr.',
+	'maj',
+	'jun.',
+	'jul.',
+	'aug.',
+	'sep.',
+	'okt.',
+	'nov.',
+	'dec.',
+]
+
 function isFieldInRange(field: string | undefined, min: number, max: number): field is string {
 	if (field === undefined || !/^\d+$/.test(field)) return false
 	const n = Number(field)
@@ -69,8 +105,23 @@ function formatTime(hour: string, minute: string): string {
 	return `${String(Number(hour ?? 9)).padStart(2, '0')}:${String(Number(minute ?? 0)).padStart(2, '0')}`
 }
 
-export function describeCronSchedule(parsed: ParsedCron): string {
+export function describeCronSchedule(
+	parsed: ParsedCron,
+	language: ScheduleLanguage = 'en',
+): string {
 	const timeStr = formatTime(parsed.hour, parsed.minute)
+	if (language === 'da') {
+		switch (parsed.frequency) {
+			case 'hourly':
+				return `hver time i minut ${Number(parsed.minute ?? 0)}`
+			case 'daily':
+				return `hver dag kl. ${timeStr}`
+			case 'weekly':
+				return `hver ${DAY_NAMES_DA[Number(parsed.dayOfWeek)] ?? 'mandag'} kl. ${timeStr}`
+			case 'monthly':
+				return `den ${parsed.dayOfMonth}. i hver måned kl. ${timeStr}`
+		}
+	}
 	switch (parsed.frequency) {
 		case 'hourly':
 			return `every hour at minute ${Number(parsed.minute ?? 0)}`
@@ -134,9 +185,14 @@ export function copenhagenParts(date: Date): CopenhagenParts {
 }
 
 /** `3 Nov at 09:00` in Copenhagen time. The year is added only when it is not the current one. */
-export function describeCopenhagenDateTime(date: Date, now: Date = new Date()): string {
+export function describeCopenhagenDateTime(
+	date: Date,
+	now: Date = new Date(),
+	language: ScheduleLanguage = 'en',
+): string {
 	const at = copenhagenParts(date)
 	const year = at.year === copenhagenParts(now).year ? '' : ` ${at.year}`
+	if (language === 'da') return `${at.day}. ${MONTH_NAMES_DA[at.month - 1]}${year} kl. ${at.time}`
 	return `${at.day} ${MONTH_NAMES[at.month - 1]}${year} at ${at.time}`
 }
 
@@ -232,30 +288,39 @@ function everyNth(values: number[], size: number): number | null {
 }
 
 /** "Monday, Wednesday and Friday", with a run of three or more as "Monday to Friday". */
-function describeRuns(positions: number[], nameOf: (position: number) => string): string {
+function describeRuns(
+	positions: number[],
+	nameOf: (position: number) => string,
+	language: ScheduleLanguage = 'en',
+): string {
+	const to = language === 'da' ? 'til' : 'to'
+	const and = language === 'da' ? 'og' : 'and'
 	const words: string[] = []
 	for (let i = 0; i < positions.length; ) {
 		let end = i
 		const at = (index: number) => positions[index] ?? 0
 		while (end + 1 < positions.length && at(end + 1) === at(end) + 1) end++
-		if (end - i >= 2) words.push(`${nameOf(at(i))} to ${nameOf(at(end))}`)
+		if (end - i >= 2) words.push(`${nameOf(at(i))} ${to} ${nameOf(at(end))}`)
 		else for (let k = i; k <= end; k++) words.push(nameOf(at(k)))
 		i = end + 1
 	}
 	return words.length < 2
 		? (words[0] ?? '')
-		: `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+		: `${words.slice(0, -1).join(', ')} ${and} ${words.at(-1)}`
 }
 
-const dayName = (day: number) => FULL_DAY_NAMES[day % 7] ?? ''
+const dayName = (day: number, language: ScheduleLanguage = 'en') =>
+	(language === 'da' ? DAY_NAMES_DA : FULL_DAY_NAMES)[day % 7] ?? ''
 
 /** Weekdays (0 is Sunday) as a person says them. A lone day reads "every Monday". */
-function describeWeekdays(days: number[]): string {
-	if (days.length === 7) return 'every day'
-	if (days.length === 1) return `every ${dayName(days[0] ?? 0)}`
+function describeWeekdays(days: number[], language: ScheduleLanguage = 'en'): string {
+	if (days.length === 7) return language === 'da' ? 'hver dag' : 'every day'
+	if (days.length === 1) {
+		return `${language === 'da' ? 'hver' : 'every'} ${dayName(days[0] ?? 0, language)}`
+	}
 	// Monday first, so Monday to Friday and Saturday and Sunday read as runs.
 	const positions = days.map((day) => (day + 6) % 7).sort((a, b) => a - b)
-	return describeRuns(positions, (position) => dayName(position + 1))
+	return describeRuns(positions, (position) => dayName(position + 1, language), language)
 }
 
 /** Minutes Copenhagen is ahead of UTC in the given months (1 to 12): 60 when all of them are
@@ -272,7 +337,12 @@ function restrictedMonthsOffset(months: number[]): number | null {
  * names some. `null` for anything it will not put into words: a day of month together with a
  * day of week, a step inside a restricted day, a month list that mixes summer and winter time,
  * a time it cannot read as a few clock times. */
-function describeCronShapes(expr: string, now: Date): string | null {
+function describeCronShapes(
+	expr: string,
+	now: Date,
+	language: ScheduleLanguage = 'en',
+): string | null {
+	const da = language === 'da'
 	const parts = expr.trim().split(/\s+/)
 	const fields = parts.length === 6 ? parts.slice(1) : parts
 	if (fields.length !== 5) return null
@@ -290,9 +360,10 @@ function describeCronShapes(expr: string, now: Date): string | null {
 	if (!anyMonthDay && !anyWeekDay) return null
 	const monthText = anyMonth
 		? ''
-		: ` in ${describeRuns(
+		: ` ${da ? 'i' : 'in'} ${describeRuns(
 				months.map((month) => month - 1),
-				(position) => FULL_MONTH_NAMES[position] ?? '',
+				(position) => (da ? FULL_MONTH_NAMES_DA : FULL_MONTH_NAMES)[position] ?? '',
+				language,
 			)}`
 
 	// Steps that run through the whole day, with no day or month restriction.
@@ -300,11 +371,18 @@ function describeCronShapes(expr: string, now: Date): string | null {
 	const hourStep = hours.length > 1 ? everyNth(hours, 24) : null
 	if (anyMonthDay && anyWeekDay && anyMonth) {
 		if (minuteStep && hours.length === 24) {
+			if (da) return minuteStep === 1 ? 'hvert minut' : `hvert ${minuteStep}. minut`
 			return minuteStep === 1 ? 'every minute' : `every ${minuteStep} minutes`
 		}
 		if (minutes.length === 1 && hourStep) {
-			const unit = hourStep === 1 ? 'every hour' : `every ${hourStep} hours`
-			return minutes[0] === 0 ? unit : `${unit} at minute ${minutes[0]}`
+			const unit = da
+				? hourStep === 1
+					? 'hver time'
+					: `hver ${hourStep}. time`
+				: hourStep === 1
+					? 'every hour'
+					: `every ${hourStep} hours`
+			return minutes[0] === 0 ? unit : `${unit} ${da ? 'i minut' : 'at minute'} ${minutes[0]}`
 		}
 	}
 
@@ -319,20 +397,26 @@ function describeCronShapes(expr: string, now: Date): string | null {
 	const timeText = [...new Set(times.map((total) => total - dayShift * 1440))]
 		.sort((a, b) => a - b)
 		.map((within) => formatTime(String(Math.floor(within / 60)), String(within % 60)))
-	const at = `${timeText.slice(0, -1).join(', ')}${timeText.length > 1 ? ' and ' : ''}${timeText.at(-1)}`
+	const and = da ? ' og ' : ' and '
+	const clock = `${timeText.slice(0, -1).join(', ')}${timeText.length > 1 ? and : ''}${timeText.at(-1)}`
+	const at = da ? `kl. ${clock}` : `at ${clock}`
 
 	if (!anyWeekDay) {
 		const shifted = weekDays.map((day) => (((day + dayShift) % 7) + 7) % 7)
-		return `${describeWeekdays(shifted)} at ${at}${monthText}`
+		return `${describeWeekdays(shifted, language)} ${at}${monthText}`
 	}
 	if (!anyMonthDay) {
 		const shifted = monthDays.map((day) => day + dayShift)
 		if (shifted.some((day) => day < 1 || day > 28)) return null
+		if (da) {
+			const label = describeRuns(shifted, (day) => `${day}.`, language)
+			return `den ${label} i hver måned ${at}${monthText}`
+		}
 		const label =
 			shifted.length === 1 ? `day ${shifted[0]}` : `days ${describeRuns(shifted, String)}`
-		return `on ${label} of each month at ${at}${monthText}`
+		return `on ${label} of each month ${at}${monthText}`
 	}
-	return `every day at ${at}${monthText}`
+	return `${da ? 'hver dag' : 'every day'} ${at}${monthText}`
 }
 
 /** Human-readable schedule from a raw cron expression, e.g. "0 17 * * 0" -> "every Sunday at 18:00",
@@ -342,29 +426,40 @@ function describeCronShapes(expr: string, now: Date): string | null {
  * land on another day after the conversion; the weekday or day number follows it.
  * Returns the raw expression when it cannot be put into words without guessing, so a caller can
  * tell (`result === expr`) and show its own neutral text. */
-export function describeCronExpression(expr: string, now: Date = new Date()): string {
+export function describeCronExpression(
+	expr: string,
+	now: Date = new Date(),
+	language: ScheduleLanguage = 'en',
+): string {
+	const da = language === 'da'
 	const parsed = parseCronExpression(expr)
 	if (parsed) {
-		if (parsed.frequency === 'hourly') return describeCronSchedule(parsed)
+		if (parsed.frequency === 'hourly') return describeCronSchedule(parsed, language)
 		const next = nextCronFire(expr, now)
 		if (!next) return expr
 		const at = copenhagenParts(next)
 		switch (parsed.frequency) {
 			case 'daily':
-				return `every day at ${at.time}`
-			case 'weekly':
-				return `every ${at.weekday} at ${at.time}`
+				return da ? `hver dag kl. ${at.time}` : `every day at ${at.time}`
+			case 'weekly': {
+				if (!da) return `every ${at.weekday} at ${at.time}`
+				const index = FULL_DAY_NAMES.indexOf(at.weekday)
+				return `hver ${DAY_NAMES_DA[index] ?? at.weekday} kl. ${at.time}`
+			}
 			case 'monthly':
-				return `on day ${at.day} of each month at ${at.time}`
+				return da
+					? `den ${at.day}. i hver måned kl. ${at.time}`
+					: `on day ${at.day} of each month at ${at.time}`
 		}
 	}
 	const oneTime = parseOneTimeCron(expr)
 	if (oneTime) {
 		const next = nextOneTimeFire(oneTime, now)
 		if (!next) return expr
-		return `once on ${describeCopenhagenDateTime(next, now)}`
+		const when = describeCopenhagenDateTime(next, now, language)
+		return da ? `én gang den ${when}` : `once on ${when}`
 	}
-	return describeCronShapes(expr, now) ?? expr
+	return describeCronShapes(expr, now, language) ?? expr
 }
 
 /** Next firing instant strictly after `from` for a cron expression this app

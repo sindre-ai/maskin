@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 /** Shown in place of one block of the loop page when its calls failed or are too slow. */
 export function LoopBlockError({
@@ -11,6 +12,7 @@ export function LoopBlockError({
 	onRetry: () => void
 	className?: string
 }) {
+	const { t } = useTranslation('agents')
 	return (
 		<div
 			role="alert"
@@ -22,7 +24,7 @@ export function LoopBlockError({
 		>
 			<p className="text-xs text-muted-foreground">{message}</p>
 			<Button variant="outline" size="sm" onClick={onRetry} className="h-7 text-xs">
-				Try again
+				{t('shared:action.retry')}
 			</Button>
 		</div>
 	)

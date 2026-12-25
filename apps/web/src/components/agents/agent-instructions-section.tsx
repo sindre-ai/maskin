@@ -15,16 +15,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { useUpdateActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { ActorResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { useWorkspace } from '@/lib/workspace-context'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { Link } from '@tanstack/react-router'
 import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-const RUNNING_SESSIONS_WARNING =
-	'Running sessions finish on the old prompt. New sessions pick this up.'
-const EMPTY_PROMPT_PLACEHOLDER = 'No instructions set yet.'
 /** Paragraphs shown before the prompt collapses (mockup 2502–2504). */
 const COLLAPSED_PARAGRAPHS = 2
 
@@ -39,12 +38,14 @@ function splitParagraphs(prompt: string): string[] {
 export function describeDraft(draft: string): string {
 	const paragraphs = splitParagraphs(draft).length
 	const words = draft.trim() ? draft.trim().split(/\s+/).length : 0
-	return `${paragraphs} paragraph${paragraphs === 1 ? '' : 's'} · ${words} word${
-		words === 1 ? '' : 's'
-	}`
+	return i18n.t('agents:agentInstructions.draftMeta', {
+		paragraphs: i18n.t('agents:agentInstructions.paragraphs', { count: paragraphs }),
+		words: i18n.t('agents:agentInstructions.words', { count: words }),
+	})
 }
 
 export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const [open, setOpen] = useState(false)
 	const [expanded, setExpanded] = useState(false)
@@ -61,7 +62,7 @@ export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
 		<section aria-labelledby="agent-instructions-heading" className="flex flex-col gap-2.5">
 			<AgentSectionHeading
 				id="agent-instructions-heading"
-				title="Instructions"
+				title={t('agentInstructions.title')}
 				action={
 					<div className="flex items-center gap-1">
 						<ViewerTooltip>
@@ -72,7 +73,7 @@ export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
 								disabled={!canWrite}
 								onClick={() => setOpen(true)}
 							>
-								Edit
+								{t('shared:action.edit')}
 							</Button>
 						</ViewerTooltip>
 						{/* v3: instructions are changed by telling the agent in chat. */}
@@ -82,11 +83,11 @@ export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
 							search={{
 								agentId: agent.id,
 								agentName: agent.name,
-								text: 'Change your instructions: ',
+								text: t('agentInstructions.changePrompt'),
 							}}
 							className="px-2 text-[13px] font-semibold text-brand hover:text-brand-hover"
 						>
-							Change in chat
+							{t('agentInstructions.changeInChat')}
 						</Link>
 					</div>
 				}
@@ -110,13 +111,15 @@ export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
 								aria-expanded={expanded}
 								onClick={() => setExpanded((v) => !v)}
 							>
-								{expanded ? 'Show less' : `Show all ${lineCount} lines`}
+								{expanded
+									? t('agentInstructions.showLess')
+									: t('agentInstructions.showAllLines', { lines: lineCount })}
 								{expanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
 							</Button>
 						)}
 					</div>
 				) : (
-					<span className="italic text-muted-foreground">{EMPTY_PROMPT_PLACEHOLDER}</span>
+					<span className="italic text-muted-foreground">{t('agentInstructions.empty')}</span>
 				)}
 			</div>
 			<AgentInstructionsEditModal agent={agent} open={open} onOpenChange={setOpen} />
@@ -131,6 +134,7 @@ interface EditModalProps {
 }
 
 export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditModalProps) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const updateActor = useUpdateActor(workspaceId)
 	const canWrite = useCanWrite()
@@ -153,10 +157,10 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 			{ id: agent.id, data: { system_prompt: draft } },
 			{
 				onSuccess: () => {
-					toast.success('Instructions saved')
+					toast.success(t('agentInstructions.saved'))
 					onOpenChange(false)
 				},
-				onError: () => toast.error(`Couldn't save instructions for ${agent.name}`),
+				onError: () => toast.error(t('agentInstructions.saveFailed', { name: agent.name })),
 			},
 		)
 	}
@@ -174,10 +178,10 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 					/>
 					<div className="flex min-w-0 flex-1 flex-col">
 						<ResponsiveDialogTitle className="truncate text-base font-semibold">
-							Instructions
+							{t('agentInstructions.title')}
 						</ResponsiveDialogTitle>
 						<ResponsiveDialogDescription className="truncate text-xs text-muted-foreground">
-							{agent.name} · system prompt
+							{t('agentInstructions.systemPromptLine', { name: agent.name })}
 						</ResponsiveDialogDescription>
 					</div>
 					{/* There is no stored "default" prompt to diff against, so this badge
@@ -187,22 +191,18 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 							variant="outline"
 							className="border-warning/40 bg-warning/10 font-mono text-[10px] font-bold uppercase tracking-widest text-warning"
 						>
-							Unsaved
+							{t('agentInstructions.unsaved')}
 						</Badge>
 					)}
 				</ResponsiveDialogHeader>
 
 				<div className="flex-1 overflow-y-auto px-6 py-4">
 					<Textarea
-						aria-label="System prompt"
+						aria-label={t('agentInstructions.systemPrompt')}
 						value={draft}
 						onChange={(e) => setDraft(e.target.value)}
 						disabled={!canWrite}
-						placeholder={
-							canWrite
-								? 'Describe what this agent should always do — one idea per paragraph.'
-								: VIEWER_READ_ONLY_MESSAGE
-						}
+						placeholder={canWrite ? t('agentInstructions.placeholder') : VIEWER_READ_ONLY_MESSAGE}
 						className="min-h-[240px] text-[12.5px] leading-[1.7]"
 					/>
 				</div>
@@ -215,7 +215,7 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 					</span>
 					<span className="flex min-w-[140px] flex-1 items-start gap-2">
 						<AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden />
-						<span>{RUNNING_SESSIONS_WARNING}</span>
+						<span>{t('agentInstructions.runningWarning')}</span>
 					</span>
 				</div>
 
@@ -227,11 +227,11 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 						onClick={() => setDraft(saved)}
 						disabled={!isDirty}
 					>
-						Revert changes
+						{t('agentInstructions.revert')}
 					</Button>
 					<div className="flex items-center gap-2">
 						<Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<ViewerTooltip>
 							<Button
@@ -239,7 +239,7 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 								onClick={handleSave}
 								disabled={!canWrite || !isDirty || updateActor.isPending}
 							>
-								{updateActor.isPending ? 'Saving…' : 'Save'}
+								{updateActor.isPending ? t('agentInstructions.saving') : t('shared:action.save')}
 							</Button>
 						</ViewerTooltip>
 					</div>

@@ -1,5 +1,6 @@
 import { deriveAgentFocus } from '@/lib/agent-detail'
 import type { ActorListItem, LoopSummary, SessionResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
 
 /** An agent of a flow whose newest run failed, with that run (Restart reruns its prompt). */
 export interface FailedAgent {
@@ -53,7 +54,7 @@ export function buildFlowsBrief(
 	).length
 	const lead =
 		needYou === 0
-			? 'No flows need you.'
-			: `${needYou} of ${total} ${total === 1 ? 'flow needs' : 'flows need'} you.`
+			? i18n.t('agents:flow.brief.none')
+			: i18n.t('agents:flow.brief.needYou', { needYou, count: total })
 	return { total, needYou, lead }
 }

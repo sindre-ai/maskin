@@ -1,4 +1,6 @@
 import { getActorInitials } from '@/components/shared/actor-avatar'
+import i18n from '@/lib/i18n'
+import { getUiLanguage } from '@/lib/ui-language'
 import { z } from 'zod'
 
 /**
@@ -521,10 +523,11 @@ function hasWord(text: string, word: string): boolean {
 }
 
 /** One-line read-back of the drafted flow, shown under the card title. Plain
- *  words from the plan itself, never fixed copy. */
+ *  words from the plan itself, never fixed copy. The parsed pieces (item type
+ *  names, agent names, the stop clause) stay as the sentence gave them. */
 export function describeLoopPlan(plan: LoopPlan): string {
 	if (plan.objectTypes.length === 0 && plan.triggers.length === 0) {
-		return 'Nothing is drafted yet. Say what should happen.'
+		return i18n.t('agents:flow.planText.nothingDrafted')
 	}
 	const sentences: string[] = []
 	const primary = plan.objectTypes[0]
@@ -532,18 +535,24 @@ export function describeLoopPlan(plan: LoopPlan): string {
 		const chain = primary.stateChain
 		sentences.push(
 			chain.length > 1
-				? `Moves ${primary.name} from ${humanState(chain[0])} to ${humanState(chain[chain.length - 1])}.`
-				: `Tracks ${primary.name}.`,
+				? i18n.t('agents:flow.planText.moves', {
+						name: primary.name,
+						from: humanState(chain[0]),
+						to: humanState(chain[chain.length - 1]),
+					})
+				: i18n.t('agents:flow.planText.tracks', { name: primary.name }),
 		)
 	}
 	if (plan.triggers.length > 0) {
 		const agents = Array.from(new Set(plan.triggers.map((t) => t.targetAgent)))
-		sentences.push(`${joinNames(agents)} ${agents.length === 1 ? 'does' : 'do'} the work.`)
+		sentences.push(
+			i18n.t('agents:flow.planText.doesWork', { names: joinNames(agents), count: agents.length }),
+		)
 	}
 	sentences.push(
 		plan.stopForOperator
-			? `It stops for you ${plan.stopForOperator}.`
-			: 'It does not stop for you.',
+			? i18n.t('agents:flow.planText.stops', { stop: plan.stopForOperator })
+			: i18n.t('agents:flow.planText.noStop'),
 	)
 	return sentences.join(' ')
 }
@@ -552,16 +561,20 @@ export function describeLoopPlan(plan: LoopPlan): string {
 export function summariseLoopPlan(plan: LoopPlan): string {
 	const newTypes = plan.objectTypes.filter((t) => t.isNew).length
 	const counts = [
-		...(newTypes > 0 ? [countLabel(newTypes, 'new item type')] : []),
-		countLabel(plan.triggers.length, 'step'),
-		countLabel(plan.agents.length, 'agent'),
+		...(newTypes > 0 ? [i18n.t('agents:flow.count.newItemTypes', { count: newTypes })] : []),
+		i18n.t('agents:flow.count.steps', { count: plan.triggers.length }),
+		i18n.t('agents:flow.count.agents', { count: plan.agents.length }),
 	]
-	return `${counts.join(', ')}. Nothing is created until you press Create flow.`
+	return i18n.t('agents:flow.planText.summary', { counts: counts.join(', ') })
 }
 
 /** "new" -> "New", "at_risk" -> "At risk". The workspace's own status names,
- *  said the way a person would say them. */
+ *  said the way a person would say them. In Danish a status the app knows
+ *  (backlog, in progress, ...) is said in Danish; any other stays as written. */
 export function humanState(state: string): string {
+	if (getUiLanguage() === 'da' && i18n.exists(`shared:status.${state}`)) {
+		return i18n.t(`shared:status.${state}`)
+	}
 	const words = state.replace(/_/g, ' ').trim()
 	return words.charAt(0).toUpperCase() + words.slice(1)
 }
@@ -580,13 +593,15 @@ export function describeTriggerStart(trigger: PlanTrigger): string {
  *  Approved". */
 export function describeTriggerActions(trigger: PlanTrigger, plan: LoopPlan): string[] {
 	const nameOf = (type?: string) =>
-		plan.objectTypes.find((t) => t.type === type)?.name ?? (type ? humanState(type) : 'item')
+		plan.objectTypes.find((t) => t.type === type)?.name ??
+		(type ? humanState(type) : i18n.t('agents:flow.action.item'))
 	// A move stays where its first state change sat; later ones join it.
 	const parts: Array<string | { type?: string; states: string[] }> = []
 	for (const w of trigger.thenWrites) {
-		if (w.act === 'notify') parts.push('tells you')
-		else if (w.act === 'create') parts.push(`creates a ${nameOf(w.type)}`)
-		else if (!w.state) parts.push(`moves ${nameOf(w.type)}`)
+		if (w.act === 'notify') parts.push(i18n.t('agents:flow.action.tellsYou'))
+		else if (w.act === 'create')
+			parts.push(i18n.t('agents:flow.action.creates', { name: nameOf(w.type) }))
+		else if (!w.state) parts.push(i18n.t('agents:flow.action.moves', { name: nameOf(w.type) }))
 		else {
 			const move = parts.find((p) => typeof p !== 'string' && p.type === w.type)
 			if (move && typeof move !== 'string') move.states.push(humanState(w.state))
@@ -594,7 +609,14 @@ export function describeTriggerActions(trigger: PlanTrigger, plan: LoopPlan): st
 		}
 	}
 	return parts.map((p) =>
-		typeof p === 'string' ? p : `moves ${nameOf(p.type)} to ${p.states.join(', then ')}`,
+		typeof p === 'string'
+			? p
+			: i18n.t('agents:flow.action.movesTo', {
+					name: nameOf(p.type),
+					states: p.states.reduce((all, state) =>
+						i18n.t('agents:flow.action.thenJoin', { first: all, next: state }),
+					),
+				}),
 	)
 }
 
@@ -605,12 +627,17 @@ export function describeStop(plan: LoopPlan): string | null {
 	return `${stop.charAt(0).toUpperCase()}${stop.slice(1)}.`
 }
 
-function countLabel(n: number, noun: string): string {
-	return `${n} ${noun}${n === 1 ? '' : 's'}`
+function joinNames(names: string[]): string {
+	if (names.length === 0) return i18n.t('agents:flow.planText.anAgent')
+	if (names.length === 1) return names[0]
+	return i18n.t('agents:flow.listAnd', {
+		rest: names.slice(0, -1).join(', '),
+		last: names[names.length - 1],
+	})
 }
 
-function joinNames(names: string[]): string {
-	if (names.length === 0) return 'an agent'
-	if (names.length === 1) return names[0]
-	return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+/** "a and b and c": the pieces of a sentence joined with the language's own "and". */
+export function joinWithAnd(items: string[]): string {
+	if (items.length === 0) return ''
+	return items.reduce((all, item) => i18n.t('agents:flow.joinAnd', { first: all, next: item }))
 }

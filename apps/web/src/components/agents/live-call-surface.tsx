@@ -17,6 +17,7 @@ import {
 	voiceCallStatus,
 } from '@/lib/voice-call-view'
 import { formatCallClock } from '@/lib/voice-receipts'
+import type { TFunction } from 'i18next'
 import {
 	Captions,
 	ChevronDown,
@@ -28,7 +29,9 @@ import {
 	VolumeX,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 
 // Set by the minimise button so the bar that replaces the panel takes focus;
 // without it focus falls to the page body when the button unmounts. Not set by
@@ -99,13 +102,15 @@ export function LiveCapsule({ className }: { className?: string }) {
 }
 
 function LiveCapsuleInner({ view, className }: { view: VoiceCallView; className?: string }) {
+	const { t } = useTranslation('agents')
 	const elapsed = useElapsed(view.liveSince)
 	// The clock changes every second, so it is hidden from assistive tech; the
 	// label states the time in whole minutes and so changes once a minute.
 	const minutes = Math.floor(elapsed / 60)
-	const label = `Live call with ${view.agent.name}, ${
-		minutes === 0 ? 'under a minute' : `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
-	}`
+	const label =
+		minutes === 0
+			? t('call.capsule.underMinute', { name: view.agent.name })
+			: t('call.capsule.minutes', { name: view.agent.name, count: minutes })
 	return (
 		<span
 			role="timer"
@@ -124,11 +129,12 @@ function LiveCapsuleInner({ view, className }: { view: VoiceCallView; className?
 
 /** What the status line alone does not explain: a dropped connection, a muted mic. */
 function Notice({ view }: { view: VoiceCallView }) {
+	const { t } = useTranslation('agents')
 	const text =
 		view.state === 'reconnecting'
-			? 'Network dipped, retrying for 15s. The call auto-resumes if we get back.'
+			? t('call.notice.reconnecting')
 			: view.state === 'live-muted'
-				? 'Muted. The agent still hears silence.'
+				? t('call.notice.muted')
 				: null
 	if (!text) return null
 	return (
@@ -146,14 +152,14 @@ function Notice({ view }: { view: VoiceCallView }) {
 }
 
 /** What the status line says. Nothing while the agent is simply talking or listening. */
-function callStatusLine(state: VoiceCallView['state']): string {
+function callStatusLine(state: VoiceCallView['state'], t: TFunction): string {
 	switch (state) {
 		case 'live-muted':
-			return 'Muted'
+			return t('call.status.muted')
 		case 'connecting':
-			return 'Connecting'
+			return t('call.status.connecting')
 		case 'reconnecting':
-			return 'Reconnecting'
+			return t('call.status.reconnecting')
 		default:
 			return ''
 	}
@@ -165,12 +171,13 @@ function callStatusLine(state: VoiceCallView['state']): string {
  * captions and the controls.
  */
 function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' | 'full' }) {
+	const { t } = useTranslation('agents')
 	const elapsed = useElapsed(view.liveSince)
 	const muted = view.state === 'live-muted'
 	const collapse = (
 		<button
 			type="button"
-			aria-label="Minimise call"
+			aria-label={t('call.minimise')}
 			onClick={() => {
 				focusBarNext = true
 				view.setMinimized(true)
@@ -192,7 +199,7 @@ function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' 
 					<AgentAvatar agent={view.agent} state={view.state} sizeClass="size-40 text-5xl" />
 				</div>
 				<p aria-live="polite" className="min-h-5 text-sm text-muted-foreground">
-					{callStatusLine(view.state)}
+					{callStatusLine(view.state, t)}
 				</p>
 				<div className="flex w-full max-w-sm flex-col gap-2">
 					<Notice view={view} />
@@ -208,7 +215,7 @@ function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' 
 								: 'text-base text-muted-foreground',
 						)}
 					>
-						{view.caption ?? `Captions appear here when ${view.agent.name} speaks.`}
+						{view.caption ?? t('call.captionsPlaceholder', { name: view.agent.name })}
 					</p>
 				)}
 				<PanelControls view={view} />
@@ -221,7 +228,7 @@ function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' 
 	if (layout === 'full') {
 		return (
 			<section
-				aria-label={`Call with ${view.agent.name}`}
+				aria-label={t('call.withName', { name: view.agent.name })}
 				data-voice-call-surface="full"
 				className="dark fixed inset-0 z-50 flex flex-col bg-background text-foreground"
 			>
@@ -232,7 +239,7 @@ function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' 
 
 	return (
 		<aside
-			aria-label={`Call with ${view.agent.name}`}
+			aria-label={t('call.withName', { name: view.agent.name })}
 			data-voice-call-surface="panel"
 			className="dark relative flex w-[300px] shrink-0 flex-col border-l border-border bg-background text-foreground lg:w-[340px]"
 		>
@@ -243,21 +250,27 @@ function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' 
 
 /** Mute and End are the two calls to action; the rest sit quietly above them. */
 function PanelControls({ view }: { view: VoiceCallView }) {
+	const { t } = useTranslation('agents')
 	const muted = view.state === 'live-muted'
 	const quiet = [
 		{
-			label: view.speakerOn ? 'Speaker off' : 'Speaker on',
+			label: view.speakerOn ? t('call.speakerOff') : t('call.speakerOn'),
 			node: view.speakerOn ? <Volume2 size={16} /> : <VolumeX size={16} />,
 			onClick: view.toggleSpeaker,
 			pressed: !view.speakerOn,
 		},
 		{
-			label: view.captionsOn ? 'Hide captions' : 'Show captions',
+			label: view.captionsOn ? t('call.hideCaptions') : t('call.showCaptions'),
 			node: <Captions size={16} />,
 			onClick: view.toggleCaptions,
 			pressed: false,
 		},
-		{ label: 'Search', node: <Search size={16} />, onClick: view.pullUp, pressed: undefined },
+		{
+			label: t('shared:action.search'),
+			node: <Search size={16} />,
+			onClick: view.pullUp,
+			pressed: undefined,
+		},
 	]
 	return (
 		<div className="flex flex-col items-center gap-3">
@@ -280,20 +293,20 @@ function PanelControls({ view }: { view: VoiceCallView }) {
 				<Button
 					type="button"
 					variant="secondary"
-					aria-label={muted ? 'Unmute' : 'Mute'}
+					aria-label={muted ? t('call.unmute') : t('call.mute')}
 					aria-pressed={muted}
 					onClick={view.toggleMute}
 					className="h-11 rounded-full px-6 text-base font-semibold"
 				>
-					{muted ? 'Unmute' : 'Mute'}
+					{muted ? t('call.unmute') : t('call.mute')}
 				</Button>
 				<Button
 					type="button"
-					aria-label="End call"
+					aria-label={t('call.end')}
 					onClick={view.end}
 					className="h-11 rounded-full px-6 text-base font-semibold"
 				>
-					End
+					{t('call.endShort')}
 				</Button>
 			</div>
 		</div>
@@ -302,6 +315,7 @@ function PanelControls({ view }: { view: VoiceCallView }) {
 
 /** The minimised call: a 56px pill that follows the person across pages. */
 function LiveCallBar({ view, floating }: { view: VoiceCallView; floating: boolean }) {
+	const { t } = useTranslation('agents')
 	const elapsed = useElapsed(view.liveSince)
 	const muted = view.state === 'live-muted'
 	const expandRef = useRef<HTMLButtonElement>(null)
@@ -312,7 +326,7 @@ function LiveCallBar({ view, floating }: { view: VoiceCallView; floating: boolea
 	}, [])
 	return (
 		<section
-			aria-label={`Call with ${view.agent.name}`}
+			aria-label={t('call.withName', { name: view.agent.name })}
 			data-voice-call-surface="bar"
 			className={cn(
 				'flex h-14 items-center gap-3 rounded-full border border-border bg-card pl-4 pr-2 shadow-md',
@@ -323,12 +337,12 @@ function LiveCallBar({ view, floating }: { view: VoiceCallView; floating: boolea
 			<button
 				ref={expandRef}
 				type="button"
-				aria-label="Expand call"
+				aria-label={t('call.expand')}
 				onClick={() => view.setMinimized(false)}
 				className="flex min-w-0 flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<span className="truncate text-[15px] font-bold leading-tight text-foreground">
-					Live · {view.agent.name}
+					{t('call.liveBar', { name: view.agent.name })}
 				</span>
 				<span
 					aria-live="polite"
@@ -341,14 +355,14 @@ function LiveCallBar({ view, floating }: { view: VoiceCallView; floating: boolea
 				{formatCallClock(elapsed)}
 			</span>
 			<RoundButton
-				label={muted ? 'Unmute' : 'Mute'}
+				label={muted ? t('call.unmute') : t('call.mute')}
 				onClick={view.toggleMute}
 				pressed={muted}
 				size="sm"
 			>
 				{muted ? <MicOff size={16} /> : <Mic size={16} />}
 			</RoundButton>
-			<RoundButton label="End call" onClick={view.end} danger size="sm">
+			<RoundButton label={t('call.end')} onClick={view.end} danger size="sm">
 				<PhoneOff size={16} />
 			</RoundButton>
 		</section>

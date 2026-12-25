@@ -7,10 +7,12 @@ import { useUpdateTrigger } from '@/hooks/use-triggers'
 import type { ActorListItem, LoopSummary, TriggerResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { statusLabel, typeLabel } from '@/lib/constants'
+import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /** Triggers that fire when an item reaches one status, in the order the flow names them. */
@@ -54,7 +56,8 @@ function placeTriggers(
 		return at === -1 ? Number.MAX_SAFE_INTEGER : at
 	}
 	const ordered = [...triggers].sort(
-		(a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+		(a, b) =>
+			rank(a) - rank(b) || a.name.localeCompare(b.name, uiLocale(), { sensitivity: 'base' }),
 	)
 	const rows = new Map<string, Map<string, TriggerResponse[]>>()
 	const scheduled: StripEntry[] = []
@@ -105,9 +108,10 @@ function TriggerCard({
 	/** Extra line on the card, for example the status it fires from. */
 	note?: string
 }) {
+	const { t } = useTranslation('agents')
 	const canWrite = useCanWrite()
 	const update = useUpdateTrigger(workspaceId)
-	const kind = trigger.type === 'cron' ? 'Schedule' : 'Event'
+	const kind = trigger.type === 'cron' ? t('flow.flow.kindSchedule') : t('flow.flow.kindEvent')
 	// The card reads as what happens: the trigger's name, then the first line of what it asks the
 	// agent to do. A trigger with neither says when it fires, so no card is ever blank.
 	const when = describeTrigger(trigger)
@@ -148,24 +152,26 @@ function TriggerCard({
 				<span className="mt-0.5 flex items-center gap-1.5">
 					<ActorAvatar
 						id={trigger.targetActorId}
-						name={agent?.name ?? 'Unknown agent'}
+						name={agent?.name ?? t('flow.flow.unknownAgent')}
 						type={agent?.type ?? 'agent'}
 						size="sm"
 						className="shrink-0"
 					/>
 					<span className="min-w-0 truncate text-[12px] text-muted-foreground">
-						{agent?.name ?? 'Unknown agent'}
+						{agent?.name ?? t('flow.flow.unknownAgent')}
 					</span>
 				</span>
 			</Link>
 			<Switch
 				checked={trigger.enabled}
 				disabled={!canWrite || update.isPending}
-				aria-label={`${trigger.enabled ? 'Pause' : 'Turn on'} ${title}`}
+				aria-label={t(trigger.enabled ? 'flow.flow.pauseTrigger' : 'flow.flow.turnOnTrigger', {
+					title,
+				})}
 				onCheckedChange={(enabled) =>
 					update.mutate(
 						{ id: trigger.id, data: { enabled } },
-						{ onError: () => toast.error('Could not update the trigger') },
+						{ onError: () => toast.error(t('flow.flow.updateFailed')) },
 					)
 				}
 				className="absolute right-3 top-2.5 data-[state=checked]:bg-brand"
@@ -191,6 +197,7 @@ export function LoopFlow({
 	/** A trigger is being added; the control waits so a double click adds one. */
 	addingTrigger?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const { workspace } = useWorkspace()
 	const statusesByType =
 		((workspace.settings as Record<string, unknown> | null)?.statuses as
@@ -198,12 +205,12 @@ export function LoopFlow({
 			| undefined) ?? {}
 	const actorsById = new Map((actors ?? []).map((a) => [a.id, a]))
 	const { rows, scheduled, anyChange } = placeTriggers(triggers, statusesByType, loop?.triggerIds)
-	const card = (t: TriggerResponse, note?: string) => (
+	const card = (trigger: TriggerResponse, note?: string) => (
 		<TriggerCard
-			key={t.id}
+			key={trigger.id}
 			workspaceId={workspaceId}
-			trigger={t}
-			agent={actorsById.get(t.targetActorId)}
+			trigger={trigger}
+			agent={actorsById.get(trigger.targetActorId)}
 			note={note}
 		/>
 	)
@@ -212,11 +219,13 @@ export function LoopFlow({
 		<section
 			id="loop-flow"
 			data-loop-flow-root
-			aria-label="How it runs"
+			aria-label={t('flow.flow.title')}
 			className="flex flex-col gap-3.5"
 		>
 			<div className="flex items-baseline gap-3 px-1">
-				<h2 className="flex-1 text-[13px] font-semibold text-muted-foreground">How it runs</h2>
+				<h2 className="flex-1 text-[13px] font-semibold text-muted-foreground">
+					{t('flow.flow.title')}
+				</h2>
 				{onAddTrigger && (
 					<button
 						type="button"
@@ -224,7 +233,7 @@ export function LoopFlow({
 						disabled={addingTrigger}
 						className="text-[12.5px] font-semibold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
 					>
-						+ Add trigger
+						{t('flow.flow.addTrigger')}
 					</button>
 				)}
 			</div>
@@ -261,9 +270,14 @@ export function LoopFlow({
 											<span className="rounded-lg border border-border px-3 py-1 text-[12.5px] font-semibold first-letter:uppercase text-foreground">
 												{statusLabel(column.status)}
 											</span>
-											{column.triggers.map((t) => {
-												const { fromStatus } = readEventStatusTransition(t.config)
-												return card(t, fromStatus === '__any__' ? undefined : `from ${fromStatus}`)
+											{column.triggers.map((trigger) => {
+												const { fromStatus } = readEventStatusTransition(trigger.config)
+												return card(
+													trigger,
+													fromStatus === '__any__'
+														? undefined
+														: t('flow.flow.fromStatus', { status: fromStatus }),
+												)
 											})}
 										</div>
 									</Fragment>
@@ -274,14 +288,17 @@ export function LoopFlow({
 					{(anyChange.length > 0 || scheduled.length > 0) && (
 						<div className="flex flex-col gap-3.5 px-4 pb-4 pt-[18px]">
 							{anyChange.length > 0 && (
-								<TriggerStrip label="Any change">
+								<TriggerStrip label={t('flow.flow.anyChange')}>
 									{anyChange.map(({ trigger, rawStatus }) =>
-										card(trigger, rawStatus ? `fires on ${rawStatus}` : undefined),
+										card(
+											trigger,
+											rawStatus ? t('flow.flow.firesOn', { status: rawStatus }) : undefined,
+										),
 									)}
 								</TriggerStrip>
 							)}
 							{scheduled.length > 0 && (
-								<TriggerStrip label="Runs on a schedule">
+								<TriggerStrip label={t('flow.flow.runsOnSchedule')}>
 									{scheduled.map(({ trigger }) => card(trigger))}
 								</TriggerStrip>
 							)}
@@ -291,7 +308,7 @@ export function LoopFlow({
 			)}
 
 			{triggers.length === 0 && (
-				<p className="px-1 text-sm text-muted-foreground">This flow runs when you ask.</p>
+				<p className="px-1 text-sm text-muted-foreground">{t('flow.flow.runsWhenAsked')}</p>
 			)}
 		</section>
 	)
