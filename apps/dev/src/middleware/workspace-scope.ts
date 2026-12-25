@@ -1,13 +1,14 @@
 import type { Database } from '@maskin/db'
-import { withWorkspaceScope } from '@maskin/db'
+import { perCallWorkspaceDb, withWorkspaceScope } from '@maskin/db'
 import { sql } from 'drizzle-orm'
 import type { Context, MiddlewareHandler } from 'hono'
 import { isWorkspaceMember } from '../lib/workspace-auth'
-import { matchResourceRoute } from './workspace-scope-routes'
+import { PER_CALL_ROUTES, matchResourceRoute, pathStartsWith } from './workspace-scope-routes'
 
 /**
  * Paths whose response outlives the handler (a stream, a socket) or that answer to something
- * other than a workspace member. They keep the system connection; each is listed with the reason
+ * other than a workspace member. They keep the system connection, except streams (isStreamPath),
+ * which are scoped per database call when the workspace is known; each is listed with the reason
  * in docs/runbooks/tenant-isolation.md. A transaction cannot stay open for a stream: it would
  * commit before the first byte is read, or hold one of the pool's connections for as long as the
  * client stays connected.
@@ -22,6 +23,20 @@ export function isSystemPath(path: string) {
 		path.endsWith('/stream') ||
 		path.startsWith('/api/voice')
 	)
+}
+
+/**
+ * A response that outlives the handler. A transaction cannot stay open for it, so when the workspace
+ * is known it is scoped per database call (perCallWorkspaceDb); with none it stays on the system
+ * connection.
+ */
+export function isStreamPath(path: string) {
+	return path === '/api/events' || path.endsWith('/stream')
+}
+
+/** Routes that wait on something between queries: scoped per database call, not per request. */
+export function isPerCallPath(path: string) {
+	return isStreamPath(path) || PER_CALL_ROUTES.some((r) => pathStartsWith(path, r.prefix))
 }
 
 /** Thrown inside the request transaction to roll it back; never leaves this file. */
@@ -79,7 +94,8 @@ export function workspaceScope(
 ): MiddlewareHandler {
 	const systemPath = options.isSystemPath ?? isSystemPath
 	return async (c: Context, next) => {
-		if (systemPath(c.req.path)) return next()
+		const path = c.req.path
+		if (systemPath(path) && !isStreamPath(path)) return next()
 		const systemDb = c.get('db')
 		let workspaceId: string | null
 		if (c.req.header('X-Workspace-Id')) {
@@ -89,6 +105,14 @@ export function workspaceScope(
 			const resolved = await workspaceOfResource(c, systemDb)
 			if (resolved === undefined) return next()
 			workspaceId = resolved
+		}
+		if (isPerCallPath(path)) {
+			c.set('db', perCallWorkspaceDb(runtimeDb, workspaceId))
+			try {
+				return await next()
+			} finally {
+				c.set('db', systemDb)
+			}
 		}
 		try {
 			await withWorkspaceScope(runtimeDb, workspaceId, async (tx) => {

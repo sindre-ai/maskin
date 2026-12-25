@@ -151,6 +151,23 @@ export const OWNER_ROUTES: OwnerRoute[] = [
 	{ prefix: '/api/test-grants', reason: 'Only mounted for the end-to-end test stack.' },
 ]
 
+/**
+ * Routes that wait on something between their queries (an outside service, a desktop that is
+ * restarting). They are scoped like any other, but per database call instead of for the whole
+ * request, so a slow wait never holds a pooled connection idle in a transaction. Streams are
+ * handled the same way (see isStreamPath in workspace-scope.ts).
+ */
+export const PER_CALL_ROUTES: OwnerRoute[] = [
+	{
+		prefix: '/api/integrations',
+		reason: 'Calls the provider (for example Resend) between queries.',
+	},
+	{
+		prefix: '/api/desktop',
+		reason: 'Polls the desktop helper while it restarts.',
+	},
+]
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** The rule a path matches and the id it names, or null. A path with an id that is not a UUID matches nothing. */
