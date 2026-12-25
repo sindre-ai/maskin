@@ -202,6 +202,15 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	/**
+	 * Gates the Meta tile in Settings, Integrations and everything behind it (bet [Agents run our Meta accounts](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/5bece056-886d-4da8-9894-e5759ca2f966)).
+	 * Actor-scoped, backend: read with isFlagEnabled in routes/integrations.ts (the provider list
+	 * leaves Meta out for anyone else) and in routes/integrations-meta.ts (connect is refused). Off
+	 * by default, so other workspaces cannot connect a Standard Access Meta app and hit its
+	 * role-user limit. The webhook and tool routes only act on an existing connection. Retire once
+	 * the tile is on for everyone.
+	 */
+	META_INTEGRATION: 'meta-integration',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

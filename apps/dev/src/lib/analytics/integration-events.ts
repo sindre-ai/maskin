@@ -95,8 +95,12 @@ export async function trackIntegrationSyncCompleted(
 export interface IntegrationToolCalledProps {
 	provider: string
 	tool: string
-	/** 'denied' is a call the gate refused: it never reached the provider. */
-	outcome: 'success' | 'error' | 'denied'
+	/**
+	 * 'denied' is a call the access gate refused: it never reached the provider. Meta also uses
+	 * 'refused_by_guard' (our own rule said no: window, media, rate cap, missing approval) and
+	 * 'error_from_meta' (Meta answered with an error), so a count can tell the three apart.
+	 */
+	outcome: 'success' | 'error' | 'denied' | 'refused_by_guard' | 'error_from_meta'
 	/** The vendor's code for an error, or the gate's refusal code for a denied call. Never text. */
 	errorCode: string | null
 	actorId: string

@@ -60,6 +60,7 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	['POST', '/api/webhooks/google-drive', 'provider webhook, authenticated by channel token'],
 	['POST', '/api/webhooks/resend/:token', 'provider webhook, authenticated by token'],
 	['POST', '/api/webhooks/skjald/:token', 'provider webhook, authenticated by token'],
+	['POST', '/api/webhooks/meta/:token', 'provider webhook, signed with the app secret'],
 	['POST', '/api/webhooks/x/:token', 'custom extension webhook, signed with the extension secret'],
 	[
 		'POST',
@@ -109,6 +110,7 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	['POST', '/oauth/token', 'public, the one-time code or refresh token is the credential'],
 	// Group B leftovers: no handler logic or no workspace data.
 	['DELETE', '/api/integrations/deepdots/mcp', 'always answers 405, no handler'],
+	['DELETE', '/api/integrations/meta/mcp', 'always answers 405, no handler'],
 	['DELETE', '/api/integrations/wordpress-self-hosted/mcp', 'always answers 405, no handler'],
 	['DELETE', '/api/integrations/google-drive/mcp', 'always answers 405, no handler'],
 	['DELETE', '/api/integrations/google-meet/mcp', 'always answers 405, no handler'],
@@ -264,6 +266,7 @@ export const OPEN_ROUTES: OpenRoute[] = [
  */
 export const HAND_GATED_ROUTES: OpenRoute[] = [
 	['POST', '/api/integrations/deepdots/mcp', 'MCP endpoint, tools read as the workspace'],
+	['POST', '/api/integrations/meta/mcp', 'MCP endpoint, tools act as the workspace'],
 	[
 		'POST',
 		'/api/integrations/wordpress-self-hosted/mcp',

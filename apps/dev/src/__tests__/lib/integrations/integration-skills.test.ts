@@ -27,12 +27,13 @@ function row(
 }
 
 describe('integration skills', () => {
-	it('ships gmail-mail, hubspot-crm, microsoft-365 and wordpress-site, each naming one provider', () => {
+	it('ships gmail-mail, hubspot-crm, microsoft-365, wordpress-site and meta-accounts, each naming one provider', () => {
 		expect(INTEGRATION_SKILLS.map((s) => [s.name, s.integration])).toEqual([
 			['gmail-mail', 'gmail'],
 			['hubspot-crm', 'hubspot'],
 			['microsoft-365', 'microsoft'],
 			['wordpress-site', 'wordpress-self-hosted'],
+			['meta-accounts', 'meta'],
 		])
 		for (const skill of INTEGRATION_SKILLS) {
 			const parsed = parseSkillMd(skill.content)

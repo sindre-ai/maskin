@@ -16,6 +16,7 @@ import {
 	useCompleteIntegration,
 	useConnectDeepdots,
 	useConnectIntegration,
+	useConnectMeta,
 	useConnectWordPress,
 	useDeleteOAuthApp,
 	useLinkGithubInstallation,
@@ -219,6 +220,176 @@ export function DeepdotsConnectDialog({
 						</Button>
 					</div>
 				</form>
+			</DialogContent>
+		</Dialog>
+	)
+}
+
+// Meta connects from the app id and secret of the Meta app we own and two system user tokens (one
+// for posting and messages, one admin token used only to manage people and assets). Maskin asks
+// Meta about both tokens on the spot and refuses a wrong one. Once saved, the dialog shows the
+// callback address and verify token to paste into the Meta app, so customer messages come in.
+export function MetaConnectDialog({
+	workspaceId,
+	open,
+	onClose,
+}: {
+	workspaceId: string
+	open: boolean
+	onClose: () => void
+}) {
+	const connect = useConnectMeta(workspaceId)
+	const canWrite = useCanWrite()
+	const [appId, setAppId] = useState('')
+	const [appSecret, setAppSecret] = useState('')
+	const [systemToken, setSystemToken] = useState('')
+	const [adminToken, setAdminToken] = useState('')
+	const [copied, setCopied] = useState<'url' | 'token' | null>(null)
+
+	const close = () => {
+		setAppId('')
+		setAppSecret('')
+		setSystemToken('')
+		setAdminToken('')
+		setCopied(null)
+		connect.reset()
+		onClose()
+	}
+	const ready = appId.trim() && appSecret.trim() && systemToken.trim() && adminToken.trim()
+	const handleConnect = () => {
+		if (!canWrite || !ready) return
+		connect.mutate({
+			app_id: appId.trim(),
+			app_secret: appSecret.trim(),
+			system_token: systemToken.trim(),
+			admin_token: adminToken.trim(),
+		})
+	}
+	const copy = async (which: 'url' | 'token', value: string) => {
+		await navigator.clipboard.writeText(value)
+		setCopied(which)
+		setTimeout(() => setCopied(null), 1500)
+	}
+	const done = connect.isSuccess ? connect.data : null
+
+	return (
+		<Dialog open={open} onOpenChange={(next) => !next && close()}>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Connect Meta</DialogTitle>
+					<DialogDescription>
+						{done
+							? 'Meta is connected. In the Meta app, open Webhooks and paste the callback address and verify token below, then subscribe to messages and comments.'
+							: 'Enter the app id and secret of our Meta app, and two system user tokens: one for posting and messages, one admin token that is only used to manage people and assets. Maskin checks both with Meta before saving.'}
+					</DialogDescription>
+				</DialogHeader>
+				{done ? (
+					<div className="space-y-3">
+						<div className="space-y-2">
+							<Label htmlFor="meta-callback">Callback address</Label>
+							<div className="flex gap-2">
+								<Input id="meta-callback" readOnly value={done.webhook_url ?? ''} />
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => copy('url', done.webhook_url ?? '')}
+								>
+									{copied === 'url' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+								</Button>
+							</div>
+						</div>
+						<div className="space-y-2">
+							<Label htmlFor="meta-verify">Verify token</Label>
+							<div className="flex gap-2">
+								<Input id="meta-verify" readOnly value={done.verify_token ?? ''} />
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => copy('token', done.verify_token ?? '')}
+								>
+									{copied === 'token' ? (
+										<Check className="h-4 w-4" />
+									) : (
+										<Copy className="h-4 w-4" />
+									)}
+								</Button>
+							</div>
+						</div>
+						{done.tokens?.map((t) => (
+							<p key={t.kind} className="text-sm text-muted-foreground">
+								{t.kind === 'system' ? 'System user token' : 'Admin system user token'}:{' '}
+								{t.days_left === null ? 'does not expire' : `expires in ${t.days_left} days`}.
+								Maskin warns 14 days before.
+							</p>
+						))}
+						<div className="flex justify-end">
+							<Button type="button" onClick={close}>
+								Done
+							</Button>
+						</div>
+					</div>
+				) : (
+					<form
+						className="space-y-3"
+						onSubmit={(e) => {
+							e.preventDefault()
+							handleConnect()
+						}}
+					>
+						<div className="space-y-2">
+							<Label htmlFor="meta-app-id">App id</Label>
+							<Input
+								id="meta-app-id"
+								autoComplete="off"
+								value={appId}
+								onChange={(e) => setAppId(e.target.value)}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label htmlFor="meta-app-secret">App secret</Label>
+							<Input
+								id="meta-app-secret"
+								type="password"
+								autoComplete="new-password"
+								value={appSecret}
+								onChange={(e) => setAppSecret(e.target.value)}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label htmlFor="meta-system-token">System user token</Label>
+							<Input
+								id="meta-system-token"
+								type="password"
+								autoComplete="new-password"
+								value={systemToken}
+								onChange={(e) => setSystemToken(e.target.value)}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label htmlFor="meta-admin-token">Admin system user token</Label>
+							<Input
+								id="meta-admin-token"
+								type="password"
+								autoComplete="new-password"
+								value={adminToken}
+								onChange={(e) => setAdminToken(e.target.value)}
+							/>
+						</div>
+						{connect.isError && (
+							<p role="alert" className="text-sm text-destructive">
+								{connect.error.message}
+							</p>
+						)}
+						<div className="flex justify-end gap-2">
+							<Button type="button" variant="ghost" onClick={close}>
+								Cancel
+							</Button>
+							<Button type="submit" disabled={!ready || connect.isPending || !canWrite}>
+								{connect.isPending ? 'Checking…' : 'Connect'}
+							</Button>
+						</div>
+					</form>
+				)}
 			</DialogContent>
 		</Dialog>
 	)

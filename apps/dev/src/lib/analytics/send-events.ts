@@ -1,7 +1,7 @@
 import { logger } from '../logger'
 import { capturePosthogEvent } from './posthog'
 
-export type SendKind = 'email' | 'linkedin' | 'slack'
+export type SendKind = 'email' | 'linkedin' | 'slack' | 'meta'
 
 export interface SendExecutedProps {
 	workspaceId: string

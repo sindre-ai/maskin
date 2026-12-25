@@ -95,6 +95,22 @@ export function useConnectDeepdots(workspaceId: string) {
 	})
 }
 
+/** Connect Meta: the backend checks both tokens with Meta and stores them only if both are valid. */
+export function useConnectMeta(workspaceId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (input: {
+			app_id: string
+			app_secret: string
+			system_token: string
+			admin_token: string
+		}) => api.integrations.connect(workspaceId, 'meta', input),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
+		},
+	})
+}
+
 /** Connect a self-hosted WordPress site: the backend checks the site and the login and stores them only if both work. */
 export function useConnectWordPress(workspaceId: string) {
 	const queryClient = useQueryClient()

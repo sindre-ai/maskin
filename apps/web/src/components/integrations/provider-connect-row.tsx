@@ -9,6 +9,7 @@ import {
 	DeepdotsConnectDialog,
 	InstallGithubOrgButton,
 	LinkGithubDialog,
+	MetaConnectDialog,
 	OwnAppDialog,
 	SkjaldConnectDialog,
 	WordPressConnectDialog,
@@ -68,6 +69,7 @@ export function ProviderRow({
 	onRequestSkjaldConnect,
 	onRequestResendConnect,
 	onRequestDeepdotsConnect,
+	onRequestMetaConnect,
 	onRequestWordPressConnect,
 	onRequestOwnApp,
 	ownAppSaved = false,
@@ -94,6 +96,8 @@ export function ProviderRow({
 	onRequestResendConnect?: () => void
 	/** Deepdots signs in with an email and password, so Connect opens a two-field form. */
 	onRequestDeepdotsConnect?: () => void
+	/** Meta takes an app id, a secret and two system user tokens, so Connect opens a form. */
+	onRequestMetaConnect?: () => void
 	/** A self-hosted WordPress site signs in with its address and an application password. */
 	onRequestWordPressConnect?: () => void
 	/** The tool signs in with the workspace's own app (customerApp). Opens the paste form. */
@@ -155,6 +159,10 @@ export function ProviderRow({
 		}
 		if (provider.name === 'deepdots' && onRequestDeepdotsConnect) {
 			onRequestDeepdotsConnect()
+			return
+		}
+		if (provider.name === 'meta' && onRequestMetaConnect) {
+			onRequestMetaConnect()
 			return
 		}
 		if (provider.name === 'wordpress-self-hosted' && onRequestWordPressConnect) {
@@ -881,6 +889,7 @@ export function ProviderConnectRow({
 	const [linkGithubOpen, setLinkGithubOpen] = useState(false)
 	const [resendOpen, setResendOpen] = useState(false)
 	const [deepdotsOpen, setDeepdotsOpen] = useState(false)
+	const [metaOpen, setMetaOpen] = useState(false)
 	const [wordpressOpen, setWordpressOpen] = useState(false)
 
 	// GitHub only installs its App once per org, so a workspace that wants an org
@@ -933,6 +942,7 @@ export function ProviderConnectRow({
 							onRequestDeepdotsConnect={
 								provider.name === 'deepdots' ? () => setDeepdotsOpen(true) : undefined
 							}
+							onRequestMetaConnect={provider.name === 'meta' ? () => setMetaOpen(true) : undefined}
 							onRequestWordPressConnect={
 								provider.name === 'wordpress-self-hosted' ? () => setWordpressOpen(true) : undefined
 							}
@@ -983,6 +993,13 @@ export function ProviderConnectRow({
 					workspaceId={workspaceId}
 					open={deepdotsOpen}
 					onClose={() => setDeepdotsOpen(false)}
+				/>
+			)}
+			{provider.name === 'meta' && (
+				<MetaConnectDialog
+					workspaceId={workspaceId}
+					open={metaOpen}
+					onClose={() => setMetaOpen(false)}
 				/>
 			)}
 			{provider.name === 'wordpress-self-hosted' && (

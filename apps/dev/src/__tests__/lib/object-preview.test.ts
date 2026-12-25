@@ -497,6 +497,7 @@ describe('deliverables declarations, matching', () => {
 			'linkedin_post',
 			'linkedin_post_edit',
 			'manual_message',
+			'meta_access_change',
 			'slack_message',
 		])
 	})

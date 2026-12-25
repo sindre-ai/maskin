@@ -87,6 +87,8 @@ import integrationsGrantsRoutes from './routes/integrations-grants'
 import integrationsKeychainRoutes from './routes/integrations-keychain'
 import integrationsLinkedinRoutes from './routes/integrations-linkedin-unipile'
 import integrationsLinkedinMcpRoutes from './routes/integrations-linkedin-unipile-mcp'
+import integrationsMetaRoutes from './routes/integrations-meta'
+import integrationsMetaMcpRoutes from './routes/integrations-meta-mcp'
 import integrationsMicrosoftMcpRoutes from './routes/integrations-microsoft-mcp'
 import integrationsOAuthAppRoutes from './routes/integrations-oauth-app'
 import integrationsReadmeRoutes from './routes/integrations-readme'
@@ -140,6 +142,7 @@ import triggersRoutes from './routes/triggers'
 import userDisplaySettingsRoutes from './routes/user-display-settings'
 import voiceSessionsRoutes from './routes/voice-sessions'
 import webPushRoutes from './routes/web-push'
+import webhooksMetaRoutes from './routes/webhooks-meta'
 import workspaceInvitationsRoutes from './routes/workspace-invitations'
 import workspaceSkillsRoutes from './routes/workspace-skills'
 import workspacesRoutes from './routes/workspaces'
@@ -669,6 +672,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations/skjald', integrationsSkjaldConnectRoutes)
 	// Deepdots connects from an email and password form, not an OAuth redirect.
 	app.route('/api/integrations/deepdots', integrationsDeepdotsRoutes)
+	// Meta connects from a form of tokens, not an OAuth redirect. Behind the meta-integration flag.
+	app.route('/api/integrations/meta', integrationsMetaRoutes)
 	// A self-hosted WordPress site connects from a site address and application password form.
 	app.route('/api/integrations/wordpress-self-hosted', integrationsWordpressSelfHostedRoutes)
 	app.route('/api/integrations/linkedin-unipile/mcp', integrationsLinkedinMcpRoutes)
@@ -683,6 +688,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// generic /api/integrations/{provider}/... routes never see these paths.
 	app.route('/api/integrations/google-drive', integrationsGoogleDriveRoutes)
 	app.route('/api/integrations/deepdots/mcp', integrationsDeepdotsMcpRoutes)
+	app.route('/api/integrations/meta/mcp', integrationsMetaMcpRoutes)
 	app.route('/api/integrations/wordpress-self-hosted/mcp', integrationsWordpressSelfHostedMcpRoutes)
 	app.route('/api/integrations/microsoft/mcp', integrationsMicrosoftMcpRoutes)
 	app.route('/api/integrations/google-search-console/mcp', integrationsGoogleSearchConsoleMcpRoutes)
@@ -720,6 +726,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// catchall (`/api/webhooks/:provider`) so the more-specific match wins.
 	// Stripe is billing, not an integration provider.
 	app.route('/api/webhooks/stripe', stripeWebhookRoutes)
+	// Meta's webhook needs a GET handshake and the app secret of one connection, so it has its own
+	// route, mounted before the catch-all like Stripe.
+	app.route('/api/webhooks/meta', webhooksMetaRoutes)
 	app.route('/api/marketplace', marketplaceLoopsRoutes)
 	app.route('/api/mini-apps', miniAppRegenRoutes)
 	// Receipt email delivery, signed by Resend. More specific than the catchall below, mounted first.

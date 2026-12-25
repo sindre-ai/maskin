@@ -39,6 +39,7 @@ import { markSlackMention } from '../lib/analytics/slack-attribution'
 import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { FLAGS, isFlagEnabled } from '../lib/feature-flags'
 import { dropRowForResendSignal } from '../lib/held-sends/signals'
 import { readToolServerHealth } from '../lib/integration-tool-health'
 import { levelForClient } from '../lib/integrations/access-level'
@@ -353,9 +354,12 @@ const providerAppReady = (providerName: string): boolean => {
 export const providerVisible = (providerName: string): boolean => providerAppReady(providerName)
 
 app.openapi(listProvidersRoute, (async (c) => {
+	const actorId = c.get('actorId')
 	const providers = listProviders()
 		.filter((p) => p.config.name !== CUSTOM_MCP_PROVIDER)
 		.filter((p) => providerVisible(p.config.name))
+		// The Meta tile is for testers only: anyone else cannot connect a Standard Access app.
+		.filter((p) => p.config.name !== 'meta' || isFlagEnabled(actorId, FLAGS.META_INTEGRATION))
 		.map((p) => ({
 			name: p.config.name,
 			displayName: p.config.displayName,

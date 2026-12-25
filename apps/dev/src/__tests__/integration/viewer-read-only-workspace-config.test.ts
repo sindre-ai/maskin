@@ -20,6 +20,7 @@ const { default: oauthAppRoutes } = await import('../../routes/integrations-oaut
 const { default: googleMeetMcpRoutes } = await import('../../routes/integrations-google-meet-mcp')
 const { default: deepdotsMcpRoutes } = await import('../../routes/integrations-deepdots-mcp')
 const { default: microsoftMcpRoutes } = await import('../../routes/integrations-microsoft-mcp')
+const { default: metaMcpRoutes } = await import('../../routes/integrations-meta-mcp')
 const { default: wordpressMcpRoutes } = await import(
 	'../../routes/integrations-wordpress-self-hosted-mcp'
 )
@@ -65,6 +66,7 @@ function createApp() {
 	app.route('/api/integrations/google-meet/mcp', googleMeetMcpRoutes as never)
 	app.route('/api/integrations/deepdots/mcp', deepdotsMcpRoutes as never)
 	app.route('/api/integrations/microsoft/mcp', microsoftMcpRoutes as never)
+	app.route('/api/integrations/meta/mcp', metaMcpRoutes as never)
 	app.route('/api/integrations/wordpress-self-hosted/mcp', wordpressMcpRoutes as never)
 	app.route('/api/integrations/google-search-console/mcp', googleSearchConsoleMcpRoutes as never)
 	app.route('/api/integrations', integrationsRoutes as never)
@@ -171,6 +173,7 @@ describe('Viewer role is read-only on workspace configuration (Group B)', () => 
 			['google meet mcp', 'POST', `${ig}/google-meet/mcp`, mcp],
 			['deepdots mcp', 'POST', `${ig}/deepdots/mcp`, mcp],
 			['microsoft mcp', 'POST', `${ig}/microsoft/mcp`, mcp],
+			['meta mcp', 'POST', `${ig}/meta/mcp`, mcp],
 			['wordpress mcp', 'POST', `${ig}/wordpress-self-hosted/mcp`, mcp],
 			['google search console mcp', 'POST', `${ig}/google-search-console/mcp`, mcp],
 			['mcp gateway', 'POST', `${ig}/linear/gateway`, mcp],
