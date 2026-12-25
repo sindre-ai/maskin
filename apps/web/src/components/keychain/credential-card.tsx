@@ -18,6 +18,7 @@ import type { IntegrationResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * One saved credential, drawn like a connected integration: dot, name, what it is, Remove,
@@ -31,13 +32,14 @@ export function CredentialCard({
 	/** Runs once the secret is gone, so the list can put keyboard focus somewhere sensible. */
 	onRemoved?: (id: string) => void
 }) {
+	const { t } = useTranslation('area')
 	const { workspace, workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const remove = useRemoveCredential(workspaceId)
 	const [confirming, setConfirming] = useState(false)
 	const [editing, setEditing] = useState(false)
 
-	const name = credentialName(credential)
+	const name = credentialName(credential, t)
 	const isSavedSecret =
 		credential.providerMode === 'byo_apikey' || credential.providerMode === 'byo_login'
 	const me = getStoredActor()
@@ -56,8 +58,8 @@ export function CredentialCard({
 	const assignable = isSavedSecret && credential.status === 'active'
 	const assigned = (credential.agentGrants ?? []).length > 0
 	const subtitle = [
-		credentialTypeLabel(credential.providerMode),
-		credential.source === 'chat_capture' ? 'Captured via chat' : null,
+		credentialTypeLabel(credential.providerMode, t),
+		credential.source === 'chat_capture' ? t('access.keychain.capturedViaChat') : null,
 	]
 		.filter(Boolean)
 		.join(' · ')
@@ -77,11 +79,11 @@ export function CredentialCard({
 										variant="ghost"
 										size="sm"
 										className="text-muted-foreground"
-										aria-label={`Edit ${name}`}
+										aria-label={t('access.keychain.editName', { name })}
 										disabled={!canWrite}
 										onClick={() => setEditing(true)}
 									>
-										Edit
+										{t('shared:action.edit')}
 									</Button>
 								</ViewerTooltip>
 							)}
@@ -90,14 +92,14 @@ export function CredentialCard({
 									variant="ghost"
 									size="sm"
 									className="shrink-0 text-muted-foreground hover:text-error"
-									aria-label={`Remove ${name}`}
+									aria-label={t('access.keychain.removeName', { name })}
 									disabled={!canWrite}
 									onClick={() => {
 										remove.reset()
 										setConfirming(true)
 									}}
 								>
-									Remove
+									{t('access.members.remove')}
 								</Button>
 							</ViewerTooltip>
 						</div>
@@ -125,21 +127,21 @@ export function CredentialCard({
 				<ResponsiveDialog open={confirming} onOpenChange={setConfirming}>
 					<ResponsiveDialogContent>
 						<ResponsiveDialogHeader>
-							<ResponsiveDialogTitle>Remove {name}?</ResponsiveDialogTitle>
+							<ResponsiveDialogTitle>
+								{t('access.keychain.removeTitle', { name })}
+							</ResponsiveDialogTitle>
 							<ResponsiveDialogDescription>
-								The secret is destroyed and can't be recovered. Agents that use it can no longer
-								start with it, and an agent that is running now keeps it until its session ends. You
-								can add it again at any time.
+								{t('access.keychain.removeDescription')}
 							</ResponsiveDialogDescription>
 						</ResponsiveDialogHeader>
 						{remove.isError && (
 							<p className="text-sm text-error" role="alert">
-								Could not remove this credential. Try again.
+								{t('access.keychain.removeFailed')}
 							</p>
 						)}
 						<ResponsiveDialogFooter>
 							<Button variant="ghost" onClick={() => setConfirming(false)}>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
 							<Button
 								variant="destructive"
@@ -153,7 +155,7 @@ export function CredentialCard({
 									})
 								}
 							>
-								{remove.isPending ? 'Removing…' : 'Remove'}
+								{remove.isPending ? t('access.keychain.removing') : t('access.members.remove')}
 							</Button>
 						</ResponsiveDialogFooter>
 					</ResponsiveDialogContent>

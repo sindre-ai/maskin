@@ -41,17 +41,19 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 type Reveal = { webhookUrl: string; secret?: string }
 
 export function ExtensionDetail({ extId }: { extId: string }) {
+	const { t } = useTranslation('area')
 	const { workspaceId } = useWorkspace()
 	const { data: ext, isLoading, isError } = useExtension(workspaceId, extId)
 
 	if (isLoading) return <ListSkeleton rows={4} />
 	if (isError || !ext) {
-		return <p className="text-sm text-error">This extension could not be loaded.</p>
+		return <p className="text-sm text-error">{t('extensions.detail.loadFailed')}</p>
 	}
 	return <ExtensionDetailBody ext={ext} workspaceId={workspaceId} />
 }
@@ -60,6 +62,7 @@ function ExtensionDetailBody({
 	ext,
 	workspaceId,
 }: { ext: ExtensionResponse; workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const update = useUpdateExtension(workspaceId, ext.id)
 	const regenerate = useRegenerateExtensionToken(workspaceId, ext.id)
@@ -103,7 +106,7 @@ function ExtensionDetailBody({
 			const { secret } = await generateSecret.mutateAsync()
 			setForm((f) => ({ ...f, signingSecret: secret }))
 		} catch {
-			toast.error('Could not generate a secret')
+			toast.error(t('extensions.detail.generateFailed'))
 		}
 	}
 
@@ -127,10 +130,10 @@ function ExtensionDetailBody({
 			if (secret && updated.webhookUrl) {
 				setReveal({ webhookUrl: updated.webhookUrl, secret })
 			} else {
-				toast.success('Webhook saved')
+				toast.success(t('extensions.detail.webhookSaved'))
 			}
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Could not save the webhook')
+			toast.error(err instanceof Error ? err.message : t('extensions.detail.saveFailed'))
 		}
 	}
 
@@ -141,7 +144,7 @@ function ExtensionDetailBody({
 			setConfirmRegenerate(false)
 			if (updated.webhookUrl) setReveal({ webhookUrl: updated.webhookUrl })
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Could not regenerate the token')
+			toast.error(err instanceof Error ? err.message : t('extensions.detail.regenerateFailed'))
 		}
 	}
 
@@ -154,7 +157,7 @@ function ExtensionDetailBody({
 					className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
 				>
 					<ArrowLeft size={12} aria-hidden />
-					Extensions
+					{t('extensions.detail.back')}
 				</Link>
 				<div className="flex items-center gap-3">
 					<h1 className="min-w-0 truncate text-lg font-bold">{ext.name}</h1>
@@ -186,12 +189,12 @@ function ExtensionDetailBody({
 					<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
 						{saved && (
 							<Button type="button" variant="ghost" onClick={cancelEditing}>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
 						)}
 						<ViewerTooltip>
 							<Button type="button" onClick={handleSave} disabled={update.isPending || !canWrite}>
-								{saved ? 'Save changes' : 'Save + generate URL'}
+								{saved ? t('extensions.detail.saveChanges') : t('extensions.detail.saveGenerate')}
 							</Button>
 						</ViewerTooltip>
 					</div>
@@ -226,15 +229,14 @@ function ExtensionDetailBody({
 			<Dialog open={confirmRegenerate} onOpenChange={setConfirmRegenerate}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Regenerate the webhook token?</DialogTitle>
+						<DialogTitle>{t('extensions.detail.regenerateTitle')}</DialogTitle>
 						<DialogDescription>
-							The current URL stops working immediately. {ext.name} will get a 404 until you paste
-							the new URL into its webhook form.
+							{t('extensions.detail.regenerateDescription', { name: ext.name })}
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter className="gap-2 sm:gap-0">
 						<Button variant="ghost" onClick={() => setConfirmRegenerate(false)}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<ViewerTooltip>
 							<Button
@@ -242,7 +244,7 @@ function ExtensionDetailBody({
 								onClick={handleRegenerate}
 								disabled={regenerate.isPending || !canWrite}
 							>
-								Regenerate token
+								{t('extensions.detail.regenerateToken')}
 							</Button>
 						</ViewerTooltip>
 					</DialogFooter>
@@ -258,17 +260,18 @@ function describePath(v: { literal: string } | { path: string }): string {
 
 /** Read-only view of the saved mapping, shown while the form is closed. */
 function MappingSummary({ ext }: { ext: ExtensionResponse }) {
+	const { t } = useTranslation('area')
 	const map = ext.webhookConfig?.eventMap
 	if (!map) return null
 	const rows = [
-		{ from: map.externalIdPath, to: 'External ID (dedup key)' },
-		{ from: describePath(map.entityType), to: 'Entity type' },
-		{ from: describePath(map.action), to: 'Action' },
+		{ from: map.externalIdPath, to: t('extensions.mapping.externalId') },
+		{ from: describePath(map.entityType), to: t('extensions.mapping.entityType') },
+		{ from: describePath(map.action), to: t('extensions.mapping.action') },
 	]
 	return (
 		<section aria-labelledby="mapping-summary-heading">
 			<h2 id="mapping-summary-heading" className="settings-label px-1 pb-1.5">
-				Field mapping
+				{t('extensions.detail.fieldMapping')}
 			</h2>
 			<ul className="divide-y divide-border-subtle rounded-xl border border-border bg-card">
 				{rows.map((row) => (

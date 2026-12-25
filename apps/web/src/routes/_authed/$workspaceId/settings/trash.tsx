@@ -7,6 +7,7 @@ import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/trash')({
 	component: TrashPage,
@@ -26,6 +27,7 @@ function TrashPage() {
 }
 
 function TrashView({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const { data, isLoading, isError } = useTrash(workspaceId)
 	const restore = useRestoreFromTrash(workspaceId)
 	const [restoringId, setRestoringId] = useState<string | null>(null)
@@ -46,16 +48,16 @@ function TrashView({ workspaceId }: { workspaceId: string }) {
 	return (
 		<div className="flex flex-col gap-6">
 			<SettingsPageTitle
-				title="Trash"
-				subtitle={`Deleted items stay here for ${retentionDays} days, then they are removed for good. Restoring puts one back where it was.`}
+				title={t('skills.trash.title')}
+				subtitle={t('skills.trash.subtitle', { count: retentionDays })}
 			/>
 
 			{isLoading ? (
-				<p className="text-sm text-muted-foreground">Loading…</p>
+				<p className="text-sm text-muted-foreground">{t('shared:state.loading')}</p>
 			) : isError ? (
-				<p className="text-sm text-destructive">The trash could not be loaded. Try again.</p>
+				<p className="text-sm text-destructive">{t('skills.trash.loadFailed')}</p>
 			) : rows.length === 0 ? (
-				<p className="text-sm text-muted-foreground">Nothing has been deleted recently.</p>
+				<p className="text-sm text-muted-foreground">{t('skills.trash.empty')}</p>
 			) : (
 				<ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
 					{rows.map((row) => (
@@ -70,16 +72,18 @@ function TrashView({ workspaceId }: { workspaceId: string }) {
 								</div>
 								<p className="mt-1 text-sm text-muted-foreground">
 									{row.subtitle ? `${row.subtitle} · ` : ''}
-									Deleted {formatWhen(row.deletedAt)}
-									{row.deletedBy ? ` by ${row.deletedBy.name}` : ''}
+									{row.deletedBy
+										? t('skills.trash.deletedBy', {
+												when: formatWhen(row.deletedAt),
+												name: row.deletedBy.name,
+											})
+										: t('skills.trash.deleted', { when: formatWhen(row.deletedAt) })}
 								</p>
 								<p className="text-xs text-muted-foreground">
-									Removed for good on {formatWhen(row.purgeAt)}
+									{t('skills.trash.purgeAt', { when: formatWhen(row.purgeAt) })}
 								</p>
 								{failedId === row.id ? (
-									<p className="mt-1 text-xs text-destructive">
-										Could not restore this one. Something with the same name or id may exist.
-									</p>
+									<p className="mt-1 text-xs text-destructive">{t('skills.trash.restoreFailed')}</p>
 								) : null}
 							</div>
 							<Button
@@ -89,7 +93,7 @@ function TrashView({ workspaceId }: { workspaceId: string }) {
 								disabled={restoringId === row.id}
 								onClick={() => onRestore(row.id)}
 							>
-								{restoringId === row.id ? 'Restoring…' : 'Restore'}
+								{restoringId === row.id ? t('skills.trash.restoring') : t('skills.trash.restore')}
 							</Button>
 						</li>
 					))}

@@ -10,6 +10,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { getAllWebModules, getWebModule, mergeModuleDefaultSettings } from '@maskin/module-sdk'
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 interface PendingRemoval {
@@ -28,6 +29,7 @@ interface PendingRemoval {
  * exactly one place.
  */
 export function ExtensionsManager() {
+	const { t } = useTranslation('area')
 	const { workspace, workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const updateWorkspace = useUpdateWorkspace(workspaceId)
@@ -47,7 +49,7 @@ export function ExtensionsManager() {
 
 		updateWorkspace.mutate(
 			{ settings: mergedSettings },
-			{ onError: () => toast.error('Failed to update extensions') },
+			{ onError: () => toast.error(t('extensions.manager.updateAllFailed')) },
 		)
 	}
 
@@ -85,7 +87,7 @@ export function ExtensionsManager() {
 		if (enabled) {
 			// Direct toggle with nothing destructive before it, so a toast is enough.
 			persistCustomExtensionEnabled(extId, true).catch(() =>
-				toast.error('Failed to update extension'),
+				toast.error(t('extensions.manager.updateFailed')),
 			)
 			return
 		}
@@ -179,7 +181,7 @@ export function ExtensionsManager() {
 								<Button
 									variant="ghost"
 									size="icon"
-									aria-label={`Delete ${ext.name}`}
+									aria-label={t('extensions.manager.delete', { name: ext.name })}
 									onClick={() => handleDeleteCustomExtension(ext.id, ext.types)}
 									disabled={!canWrite}
 									className="text-muted-foreground hover:text-error"

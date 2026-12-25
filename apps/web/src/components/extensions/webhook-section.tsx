@@ -1,3 +1,4 @@
+import { useFormText } from '@/components/extensions/form-text'
 import {
 	PRESET_SCHEMES,
 	SIGNATURE_SCHEMES,
@@ -23,6 +24,7 @@ import {
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { ExtensionResponse, ExtensionSignatureScheme, VendorRecipe } from '@/lib/api'
 import { RefreshCw, Wand2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 const CUSTOM_RECIPE = 'custom'
 
@@ -50,6 +52,8 @@ export function WebhookSection({
 	generatingSecret: boolean
 	onRegenerateToken: () => void
 }) {
+	const { t } = useTranslation('area')
+	const formText = useFormText()
 	const canWrite = useCanWrite()
 	const saved = !!ext.webhookConfig
 	const set = <K extends keyof WebhookFormState>(key: K, value: WebhookFormState[K]) =>
@@ -64,7 +68,7 @@ export function WebhookSection({
 			<section aria-labelledby="webhook-heading">
 				<div className="flex items-center justify-between gap-3 px-1 pb-1.5">
 					<h2 id="webhook-heading" className="settings-label">
-						Webhook
+						{t('extensions.webhook.title')}
 					</h2>
 					<ViewerTooltip>
 						<Button
@@ -74,36 +78,46 @@ export function WebhookSection({
 							onClick={onEdit}
 							className="max-md:h-11"
 						>
-							Edit
+							{t('shared:action.edit')}
 						</Button>
 					</ViewerTooltip>
 				</div>
 
 				<dl className="divide-y divide-border-subtle rounded-xl border border-border bg-card">
 					<div className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
-						<dt className="text-[13px] text-muted-foreground sm:w-28 sm:shrink-0">Endpoint</dt>
+						<dt className="text-[13px] text-muted-foreground sm:w-28 sm:shrink-0">
+							{t('extensions.webhook.endpoint')}
+						</dt>
 						<dd className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
 							<code className="block min-w-0 flex-1 break-all rounded-md bg-muted px-2 py-1 font-mono text-xs">
 								{ext.webhookUrl}
 							</code>
 							{ext.webhookUrl && (
-								<CopyButton text={ext.webhookUrl} label ariaLabel="Copy webhook URL" />
+								<CopyButton
+									text={ext.webhookUrl}
+									label={t('shared:action.copy')}
+									ariaLabel={t('extensions.webhook.copyUrl')}
+								/>
 							)}
 						</dd>
 					</div>
 					<div className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
-						<dt className="text-[13px] text-muted-foreground sm:w-28 sm:shrink-0">Secret</dt>
+						<dt className="text-[13px] text-muted-foreground sm:w-28 sm:shrink-0">
+							{t('extensions.webhook.secret')}
+						</dt>
 						<dd className="min-w-0 flex-1">
-							<MaskedSecret aria-label="Signing secret (hidden)" />
+							<MaskedSecret aria-label={t('extensions.webhook.secretHidden')} />
 							<p className="mt-1 text-xs text-muted-foreground">
-								Shown once, when you save it. Edit the webhook to set a new one.
+								{t('extensions.webhook.secretNote')}
 							</p>
 						</dd>
 					</div>
 					<div className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
-						<dt className="text-[13px] text-muted-foreground sm:w-28 sm:shrink-0">Signature</dt>
+						<dt className="text-[13px] text-muted-foreground sm:w-28 sm:shrink-0">
+							{t('extensions.webhook.signature')}
+						</dt>
 						<dd className="min-w-0 flex-1 text-[13px]">
-							{scheme?.label}
+							{scheme ? formText.scheme(scheme.value, scheme.label) : null}
 							{cfg?.signatureHeader ? (
 								<>
 									{' · '}
@@ -122,7 +136,7 @@ export function WebhookSection({
 								className="-ml-3 text-muted-foreground max-md:h-11"
 							>
 								<RefreshCw size={14} />
-								Regenerate token
+								{t('extensions.detail.regenerateToken')}
 							</Button>
 						</ViewerTooltip>
 					</div>
@@ -143,23 +157,23 @@ export function WebhookSection({
 			aria-labelledby="webhook-heading"
 		>
 			<h2 id="webhook-heading" className="text-[13px] font-bold">
-				Incoming webhook
+				{t('extensions.webhook.incoming')}
 			</h2>
-			<p className="text-xs text-muted-foreground">
-				The vendor pushes events into this workspace. The URL is generated when you save.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('extensions.webhook.incomingHint')}</p>
 
 			{/* A viewer sees the form filled in but cannot change it. */}
 			<fieldset disabled={!canWrite} className="mt-4 grid min-w-0 gap-4 border-0 p-0">
 				{!saved && recipes.length > 0 && (
 					<div className="grid gap-1.5">
-						<Label htmlFor="recipe">Start from a recipe</Label>
+						<Label htmlFor="recipe">{t('extensions.webhook.recipe')}</Label>
 						<Select defaultValue={CUSTOM_RECIPE} onValueChange={applyRecipe}>
 							<SelectTrigger id="recipe" className="sm:max-w-xs">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value={CUSTOM_RECIPE}>Custom</SelectItem>
+								<SelectItem value={CUSTOM_RECIPE}>
+									{t('extensions.webhook.recipeCustom')}
+								</SelectItem>
 								{recipes.map((r) => (
 									<SelectItem key={r.slug} value={r.slug}>
 										{r.displayName}
@@ -171,7 +185,7 @@ export function WebhookSection({
 				)}
 
 				<div className="grid gap-1.5">
-					<Label htmlFor="signature-scheme">Signature scheme</Label>
+					<Label htmlFor="signature-scheme">{t('extensions.webhook.scheme')}</Label>
 					<Select
 						value={form.scheme}
 						onValueChange={(v) => set('scheme', v as ExtensionSignatureScheme)}
@@ -185,21 +199,17 @@ export function WebhookSection({
 								...PRESET_SCHEMES.filter((s) => s.value === form.kept?.scheme),
 							].map((s) => (
 								<SelectItem key={s.value} value={s.value}>
-									{s.label}
+									{formText.scheme(s.value, s.label)}
 								</SelectItem>
 							))}
 						</SelectContent>
 					</Select>
-					<p className="text-xs text-muted-foreground">
-						Which family of signature the vendor signs requests with. HMAC-SHA256 raw body is the
-						most common (Fireflies, GitHub). Timestamp + body is the Stripe and Slack style. Ed25519
-						is for vendors that sign with a private key and publish a public key (Telnyx).
-					</p>
+					<p className="text-xs text-muted-foreground">{t('extensions.webhook.schemeHint')}</p>
 				</div>
 
 				<div className="grid items-start gap-4 sm:grid-cols-2">
 					<div className="grid gap-1.5">
-						<Label htmlFor="signature-header">Signature header</Label>
+						<Label htmlFor="signature-header">{t('extensions.webhook.signatureHeader')}</Label>
 						<Input
 							id="signature-header"
 							value={form.signatureHeader}
@@ -207,24 +217,26 @@ export function WebhookSection({
 							placeholder="X-Hub-Signature"
 							aria-invalid={!!errors.signatureHeader}
 						/>
-						<FormError error={errors.signatureHeader} />
+						<FormError error={formText.error(errors.signatureHeader)} />
 					</div>
 					<div className="grid gap-1.5">
-						<Label htmlFor="signature-prefix">Signature prefix</Label>
+						<Label htmlFor="signature-prefix">{t('extensions.webhook.signaturePrefix')}</Label>
 						<Input
 							id="signature-prefix"
 							value={form.signaturePrefix}
 							onChange={(e) => set('signaturePrefix', e.target.value)}
 							placeholder="sha256="
 						/>
-						<p className="text-xs text-muted-foreground">Optional. Text before the signature.</p>
+						<p className="text-xs text-muted-foreground">
+							{t('extensions.webhook.signaturePrefixHint')}
+						</p>
 					</div>
 				</div>
 
 				{usesTimestamp(form.scheme) && (
 					<div className="grid items-start gap-4 sm:grid-cols-2">
 						<div className="grid gap-1.5">
-							<Label htmlFor="timestamp-header">Timestamp header</Label>
+							<Label htmlFor="timestamp-header">{t('extensions.webhook.timestampHeader')}</Label>
 							<Input
 								id="timestamp-header"
 								value={form.timestampHeader}
@@ -232,10 +244,10 @@ export function WebhookSection({
 								placeholder="X-Slack-Request-Timestamp"
 								aria-invalid={!!errors.timestampHeader}
 							/>
-							<FormError error={errors.timestampHeader} />
+							<FormError error={formText.error(errors.timestampHeader)} />
 						</div>
 						<div className="grid gap-1.5">
-							<Label htmlFor="timestamp-template">Signed text</Label>
+							<Label htmlFor="timestamp-template">{t('extensions.webhook.signedText')}</Label>
 							<Input
 								id="timestamp-template"
 								value={form.timestampBodyTemplate}
@@ -245,14 +257,16 @@ export function WebhookSection({
 								}
 								aria-invalid={!!errors.timestampBodyTemplate}
 							/>
-							<FormError error={errors.timestampBodyTemplate} />
+							<FormError error={formText.error(errors.timestampBodyTemplate)} />
 						</div>
 					</div>
 				)}
 
 				<div className="grid gap-1.5">
 					<Label htmlFor="signing-secret">
-						{form.scheme === 'ed25519' ? 'Vendor public key' : 'Signing secret'}
+						{form.scheme === 'ed25519'
+							? t('extensions.webhook.vendorKey')
+							: t('extensions.webhook.signingSecret')}
 					</Label>
 					<div className="flex flex-col gap-2 sm:flex-row">
 						<Input
@@ -264,11 +278,11 @@ export function WebhookSection({
 							placeholder={
 								form.scheme === 'ed25519'
 									? saved
-										? 'Leave blank to keep the current key'
-										: 'Paste the public key (base64)'
+										? t('extensions.webhook.keepKey')
+										: t('extensions.webhook.pasteKey')
 									: saved
-										? 'Leave blank to keep the current secret'
-										: 'Paste or generate a secret'
+										? t('extensions.webhook.keepSecret')
+										: t('extensions.webhook.pasteSecret')
 							}
 							aria-invalid={!!errors.signingSecret}
 							className="sm:flex-1"
@@ -281,16 +295,16 @@ export function WebhookSection({
 								disabled={generatingSecret}
 							>
 								<Wand2 size={14} />
-								Generate one
+								{t('extensions.webhook.generate')}
 							</Button>
 						)}
 					</div>
 					<p className="text-xs text-muted-foreground">
 						{form.scheme === 'ed25519'
-							? "Copy the public key from the vendor's portal (32 bytes, base64). Stored encrypted."
-							: 'Choose your own with Generate, then paste it into the vendor. If the vendor issues its own secret, paste that instead. Stored encrypted.'}
+							? t('extensions.webhook.keyHint')
+							: t('extensions.webhook.secretHint')}
 					</p>
-					<FormError error={errors.signingSecret} />
+					<FormError error={formText.error(errors.signingSecret)} />
 				</div>
 			</fieldset>
 		</section>

@@ -22,6 +22,7 @@ import { useMigrateObjectType } from '@/hooks/use-objects'
 import { api } from '@/lib/api'
 import { useQueries } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 type Choice =
@@ -51,6 +52,7 @@ export function ExtensionRemovalDialog({
 	settings,
 	onConfirmed,
 }: ExtensionRemovalDialogProps) {
+	const { t } = useTranslation('area')
 	const displayNames = (settings?.display_names as Record<string, string>) ?? {}
 	const statuses = (settings?.statuses as Record<string, string[]>) ?? {}
 	const allTypes = useAvailableObjectTypes()
@@ -58,7 +60,7 @@ export function ExtensionRemovalDialog({
 
 	// Target types must NOT include any of the types being removed.
 	const targetTypes = useMemo(
-		() => allTypes.filter((t) => !affectedTypes.includes(t.value)),
+		() => allTypes.filter((type) => !affectedTypes.includes(type.value)),
 		[allTypes, affectedTypes],
 	)
 
@@ -85,9 +87,12 @@ export function ExtensionRemovalDialog({
 	const formatCount = (data: { count: number; hasMore: boolean } | undefined) => {
 		// No data means the count never came back — say so rather than showing a
 		// "0 items" that reads as "safe to remove".
-		if (!data) return 'Unknown number of items'
-		const suffix = data.hasMore ? '+' : ''
-		return `${data.count}${suffix} item${data.count === 1 && !data.hasMore ? '' : 's'}`
+		if (!data) return t('extensions.removal.unknownCount')
+		// A full page reads as "100+", which is never singular.
+		return t('extensions.removal.count', {
+			count: data.hasMore ? Math.max(data.count, 2) : data.count,
+			shown: `${data.count}${data.hasMore ? '+' : ''}`,
+		})
 	}
 
 	const [choices, setChoices] = useState<Record<string, Choice>>({})
@@ -134,7 +139,7 @@ export function ExtensionRemovalDialog({
 			await onConfirmed()
 			onOpenChange(false)
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Failed to apply changes')
+			toast.error(err instanceof Error ? err.message : t('extensions.removal.failed'))
 		} finally {
 			setSubmitting(false)
 		}
@@ -144,11 +149,11 @@ export function ExtensionRemovalDialog({
 		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
 			<ResponsiveDialogContent className="md:max-w-xl">
 				<ResponsiveDialogHeader>
-					<ResponsiveDialogTitle>Remove extension</ResponsiveDialogTitle>
+					<ResponsiveDialogTitle>{t('extensions.removal.title')}</ResponsiveDialogTitle>
 					<ResponsiveDialogDescription>
 						{affectedTypes.length === 1
-							? 'This extension defines an item type that has existing data. Choose what to do with it.'
-							: 'This extension defines item types that have existing data. Choose what to do with each.'}
+							? t('extensions.removal.descriptionOne')
+							: t('extensions.removal.descriptionMany')}
 					</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 
@@ -169,15 +174,13 @@ export function ExtensionRemovalDialog({
 									<div>
 										<div className="text-sm font-medium capitalize">{label}</div>
 										<div className="text-xs text-muted-foreground">
-											{countQuery?.isLoading ? 'Counting…' : formatCount(data)}
+											{countQuery?.isLoading ? t('extensions.removal.counting') : formatCount(data)}
 										</div>
 									</div>
 								</div>
 
 								{isEmpty ? (
-									<p className="text-xs text-muted-foreground">
-										No items to migrate. The extension will be removed.
-									</p>
+									<p className="text-xs text-muted-foreground">{t('extensions.removal.empty')}</p>
 								) : (
 									<RadioGroup
 										value={choice?.kind ?? ''}
@@ -197,13 +200,13 @@ export function ExtensionRemovalDialog({
 											<RadioGroupItem value="migrate" id={`${type}-migrate`} className="mt-1" />
 											<div className="flex-1">
 												<Label htmlFor={`${type}-migrate`} className="text-sm font-normal">
-													Migrate to a different type
+													{t('extensions.removal.migrate')}
 												</Label>
 												{choice?.kind === 'migrate' && (
 													<div className="mt-2 space-y-3">
 														{targetTypes.length === 0 ? (
 															<p className="text-xs text-error">
-																No remaining item types to migrate to.
+																{t('extensions.removal.noTargets')}
 															</p>
 														) : (
 															<Select
@@ -213,12 +216,12 @@ export function ExtensionRemovalDialog({
 																}
 															>
 																<SelectTrigger>
-																	<SelectValue placeholder="Pick a type" />
+																	<SelectValue placeholder={t('extensions.removal.pickType')} />
 																</SelectTrigger>
 																<SelectContent>
-																	{targetTypes.map((t) => (
-																		<SelectItem key={t.value} value={t.value}>
-																			{t.label}
+																	{targetTypes.map((target) => (
+																		<SelectItem key={target.value} value={target.value}>
+																			{target.label}
 																		</SelectItem>
 																	))}
 																</SelectContent>
@@ -228,7 +231,7 @@ export function ExtensionRemovalDialog({
 														{choice.toType && unmappedStatuses.length > 0 && (
 															<div className="space-y-2">
 																<p className="text-xs text-muted-foreground">
-																	Map statuses that don't exist on the target type:
+																	{t('extensions.removal.mapStatuses')}
 																</p>
 																<div className="space-y-1">
 																	{unmappedStatuses.map((srcStatus) => (
@@ -275,16 +278,21 @@ export function ExtensionRemovalDialog({
 										<div className="flex items-start gap-2">
 											<RadioGroupItem value="delete" id={`${type}-delete`} className="mt-1" />
 											<Label htmlFor={`${type}-delete`} className="text-sm font-normal">
-												Delete {formatCount(data)} <span className="text-error">(permanent)</span>
+												<Trans
+													t={t}
+													i18nKey="extensions.removal.delete"
+													values={{ items: formatCount(data) }}
+													components={{ permanent: <span className="text-error" /> }}
+												/>
 											</Label>
 										</div>
 
 										<div className="flex items-start gap-2">
 											<RadioGroupItem value="keep" id={`${type}-keep`} className="mt-1" />
 											<Label htmlFor={`${type}-keep`} className="text-sm font-normal">
-												Keep as orphans
+												{t('extensions.removal.keep')}
 												<span className="block text-xs text-muted-foreground">
-													Items stay but won't load until the type is restored.
+													{t('extensions.removal.keepHint')}
 												</span>
 											</Label>
 										</div>
@@ -297,10 +305,10 @@ export function ExtensionRemovalDialog({
 
 				<ResponsiveDialogFooter>
 					<Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button onClick={handleConfirm} disabled={!allResolved || submitting || stillCounting}>
-						{submitting ? <Spinner /> : 'Confirm removal'}
+						{submitting ? <Spinner /> : t('extensions.removal.confirm')}
 					</Button>
 				</ResponsiveDialogFooter>
 			</ResponsiveDialogContent>

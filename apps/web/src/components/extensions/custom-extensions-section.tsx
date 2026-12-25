@@ -7,10 +7,12 @@ import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useExtensions } from '@/hooks/use-extensions'
 import type { ExtensionResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronRight, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * One status chip per row: Live beats Listening beats Not configured. An
@@ -21,11 +23,15 @@ export function extensionRowStatus(ext: ExtensionResponse): {
 	variant: 'live' | 'outline'
 } {
 	if (!ext.webhookConfig && ext.mcpConfig && ext.status === 'active' && mcpReady(ext)) {
-		return { label: `On, ${mcpToolCount(ext)} tools`, variant: 'live' }
+		return {
+			label: i18n.t('area:extensions.status.on', { count: mcpToolCount(ext) }),
+			variant: 'live',
+		}
 	}
-	if (ext.lastDeliveryAt) return { label: 'Live', variant: 'live' }
-	if (ext.webhookConfig && ext.status === 'active') return { label: 'Listening', variant: 'live' }
-	return { label: 'Not configured', variant: 'outline' }
+	if (ext.lastDeliveryAt) return { label: i18n.t('area:extensions.status.live'), variant: 'live' }
+	if (ext.webhookConfig && ext.status === 'active')
+		return { label: i18n.t('area:extensions.status.listening'), variant: 'live' }
+	return { label: i18n.t('area:extensions.status.notConfigured'), variant: 'outline' }
 }
 
 function extensionKinds(ext: ExtensionResponse): string {
@@ -38,6 +44,7 @@ function extensionKinds(ext: ExtensionResponse): string {
  * Live means at least one committed delivery in the last 14 days.
  */
 export function CustomExtensionsSection() {
+	const { t } = useTranslation('area')
 	const { workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const navigate = useNavigate()
@@ -49,10 +56,10 @@ export function CustomExtensionsSection() {
 			<div className="flex items-start justify-between gap-4">
 				<div className="min-w-0">
 					<h2 id="custom-extensions-heading" className="text-[13px] font-bold">
-						Custom
+						{t('extensions.custom.title')}
 					</h2>
 					<p className="text-xs leading-relaxed text-muted-foreground">
-						Custom MCPs and webhooks a workspace can wire up without a code change.
+						{t('extensions.custom.description')}
 					</p>
 				</div>
 				<ViewerTooltip>
@@ -63,7 +70,7 @@ export function CustomExtensionsSection() {
 						className="shrink-0"
 					>
 						<Plus size={14} />
-						Add extension
+						{t('extensions.custom.add')}
 					</Button>
 				</ViewerTooltip>
 			</div>
@@ -71,7 +78,7 @@ export function CustomExtensionsSection() {
 			{isLoading ? (
 				<ListSkeleton rows={2} />
 			) : isError ? (
-				<p className="text-xs text-error">Could not load your custom extensions.</p>
+				<p className="text-xs text-error">{t('extensions.custom.loadFailed')}</p>
 			) : (
 				<ul className="space-y-2">
 					{(extensions ?? []).map((ext) => {
@@ -106,9 +113,11 @@ export function CustomExtensionsSection() {
 								className="flex w-full items-center justify-between gap-4 rounded-xl border border-dashed border-border bg-card p-3 text-left transition-colors hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								<div className="min-w-0">
-									<span className="block truncate text-[13px] font-semibold">Add an extension</span>
+									<span className="block truncate text-[13px] font-semibold">
+										{t('extensions.add.title')}
+									</span>
 									<span className="block truncate text-xs text-muted-foreground">
-										Paste an MCP URL, wire a webhook, or both.
+										{t('extensions.custom.addHint')}
 									</span>
 								</div>
 								<Plus size={14} className="shrink-0 text-muted-foreground" aria-hidden />

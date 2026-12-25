@@ -9,6 +9,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 interface FieldDefinition {
 	name: string
@@ -26,6 +27,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/objects/$pr
 })
 
 function PropertyDetailPage() {
+	const { t } = useTranslation('area')
 	const { propertyName } = Route.useParams()
 	const { type: objectType } = Route.useSearch()
 	const { workspace, workspaceId } = useWorkspace()
@@ -48,7 +50,7 @@ function PropertyDetailPage() {
 	if (!field) {
 		return (
 			<div className="flex items-center justify-center py-16">
-				<p className="text-sm text-muted-foreground">Property not found</p>
+				<p className="text-sm text-muted-foreground">{t('skills.property.notFound')}</p>
 			</div>
 		)
 	}
@@ -126,11 +128,16 @@ function PropertyDetailPage() {
 			<div className="max-w-3xl mx-auto">
 				<h1 className="text-2xl font-semibold tracking-tight text-foreground mb-2">{field.name}</h1>
 				<p className="text-xs text-muted-foreground mb-6">
-					Applies to <span className="capitalize">{objectType}s</span>
+					<Trans
+						t={t}
+						i18nKey="skills.property.appliesTo"
+						values={{ type: objectType }}
+						components={{ type: <span className="capitalize" /> }}
+					/>
 				</p>
 
 				{/* Name */}
-				<Section title="Name">
+				<Section title={t('skills.property.name')}>
 					<Input
 						type="text"
 						value={name}
@@ -141,19 +148,19 @@ function PropertyDetailPage() {
 				</Section>
 
 				{/* Type */}
-				<Section title="Type">
+				<Section title={t('skills.property.type')}>
 					<ViewerTooltip className="flex">
 						<div className="flex gap-1 flex-wrap">
-							{(['text', 'number', 'date', 'boolean', 'enum'] as const).map((t) => (
+							{(['text', 'number', 'date', 'boolean', 'enum'] as const).map((kind) => (
 								<Button
-									key={t}
+									key={kind}
 									type="button"
-									variant={type === t ? 'default' : 'secondary'}
+									variant={type === kind ? 'default' : 'secondary'}
 									size="sm"
 									disabled={!canWrite}
-									onClick={() => setType(t)}
+									onClick={() => setType(kind)}
 								>
-									{t}
+									{t(`skills.property.kind.${kind}`)}
 								</Button>
 							))}
 						</div>
@@ -162,15 +169,13 @@ function PropertyDetailPage() {
 
 				{/* Enum values */}
 				{type === 'enum' && (
-					<Section title="Options">
+					<Section title={t('skills.property.options')}>
 						<Input
 							type="text"
 							value={enumValues}
 							onChange={(e) => setEnumValues(e.target.value)}
 							placeholder={
-								canWrite
-									? 'Options (comma-separated, e.g. low, medium, high)'
-									: VIEWER_READ_ONLY_MESSAGE
+								canWrite ? t('skills.property.optionsPlaceholder') : VIEWER_READ_ONLY_MESSAGE
 							}
 							disabled={!canWrite}
 						/>
@@ -178,7 +183,7 @@ function PropertyDetailPage() {
 				)}
 
 				{/* Required */}
-				<Section title="Required">
+				<Section title={t('skills.property.requiredSection')}>
 					<ViewerTooltip>
 						<Button
 							type="button"
@@ -187,7 +192,7 @@ function PropertyDetailPage() {
 							disabled={!canWrite}
 							onClick={() => setRequired(!required)}
 						>
-							{required ? 'Required' : 'Optional'}
+							{required ? t('skills.property.requiredOn') : t('skills.property.requiredOff')}
 						</Button>
 					</ViewerTooltip>
 				</Section>
@@ -200,7 +205,9 @@ function PropertyDetailPage() {
 								onClick={handleSave}
 								disabled={!name.trim() || updateWorkspace.isPending || !canWrite}
 							>
-								{updateWorkspace.isPending ? 'Saving...' : 'Save changes'}
+								{updateWorkspace.isPending
+									? t('skills.property.saving')
+									: t('skills.property.save')}
 							</Button>
 						</ViewerTooltip>
 					</div>
@@ -216,7 +223,7 @@ function PropertyDetailPage() {
 							onClick={handleDelete}
 							disabled={updateWorkspace.isPending || !canWrite}
 						>
-							Delete property
+							{t('skills.property.delete')}
 						</Button>
 					</ViewerTooltip>
 				</div>

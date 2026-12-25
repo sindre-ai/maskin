@@ -19,6 +19,7 @@ import {
 } from '@maskin/shared'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/keychain/new')({
 	component: AddCredentialPage,
@@ -26,7 +27,8 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/keychain/ne
 })
 
 function AddCredentialPage() {
-	useDocumentTitle('Add a credential')
+	const { t } = useTranslation('area')
+	useDocumentTitle(t('access.keychain.add.title'))
 	const { workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const navigate = useNavigate()
@@ -75,34 +77,38 @@ function AddCredentialPage() {
 					(err.code === 'NAME_TAKEN' || err.code === 'NAME_LOOKS_LIKE_SECRET')
 					? err.message
 					: isLogin
-						? 'Could not save this login. Check the name, username or email, and password, then try again.'
-						: 'Could not save this credential. Check the name and secret, then try again.',
+						? t('access.keychain.add.loginFailed')
+						: t('access.keychain.add.keyFailed'),
 			)
 		}
 	}
 
 	return (
 		<div className="max-w-[640px]">
-			<KeychainBreadcrumb workspaceId={workspaceId} current="Add credential" />
-			<h2 className="settings-label">Add a credential</h2>
+			<KeychainBreadcrumb workspaceId={workspaceId} current={t('access.keychain.add.crumb')} />
+			<h2 className="settings-label">{t('access.keychain.add.title')}</h2>
 			<p className="mt-1 mb-4 text-[13px] text-muted-foreground">
-				Save a key or a login. Pick which agents can use it on the Keychain page.
+				{t('access.keychain.add.intro')}
 			</p>
 
 			<form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-border p-4">
 				<Tabs value={kind} onValueChange={(v) => setKind(v as 'api_key' | 'login')}>
-					<TabsList variant="segmented" aria-label="Credential type">
-						<TabsTrigger value="api_key">API key</TabsTrigger>
-						<TabsTrigger value="login">Login</TabsTrigger>
+					<TabsList variant="segmented" aria-label={t('access.keychain.add.type')}>
+						<TabsTrigger value="api_key">{t('access.keychain.type.apiKey')}</TabsTrigger>
+						<TabsTrigger value="login">{t('access.keychain.type.login')}</TabsTrigger>
 					</TabsList>
 				</Tabs>
 				<div className="space-y-1.5">
-					<Label htmlFor="keychain-name">Name</Label>
+					<Label htmlFor="keychain-name">{t('access.keychain.name')}</Label>
 					<Input
 						id="keychain-name"
 						value={name}
 						onChange={(e) => setName(e.target.value)}
-						placeholder={isLogin ? 'e.g. "e-conomic"' : 'e.g. "Stripe"'}
+						placeholder={
+							isLogin
+								? t('access.keychain.add.namePlaceholderLogin')
+								: t('access.keychain.add.namePlaceholderKey')
+						}
 						maxLength={CREDENTIAL_NAME_MAX_LENGTH}
 						autoComplete="off"
 						aria-invalid={nameProblem ? true : undefined}
@@ -111,13 +117,13 @@ function AddCredentialPage() {
 					{nameProblem ? (
 						<p className="text-xs text-error">{credentialNameMessage(nameProblem)}</p>
 					) : (
-						<p className="text-xs text-muted-foreground">What agents will see.</p>
+						<p className="text-xs text-muted-foreground">{t('access.keychain.nameHelp')}</p>
 					)}
 				</div>
 				{isLogin ? (
 					<>
 						<div className="space-y-1.5">
-							<Label htmlFor="keychain-username">Username or email</Label>
+							<Label htmlFor="keychain-username">{t('access.keychain.add.usernameOrEmail')}</Label>
 							<Input
 								id="keychain-username"
 								value={username}
@@ -128,32 +134,28 @@ function AddCredentialPage() {
 							/>
 						</div>
 						<div className="space-y-1.5">
-							<Label htmlFor="keychain-password">Password</Label>
+							<Label htmlFor="keychain-password">{t('access.keychain.add.password')}</Label>
 							<SecretInput id="keychain-password" value={password} onChange={setPassword} />
-							<p className="text-xs text-muted-foreground">
-								Encrypted at rest. Never displayed after save.
-							</p>
+							<p className="text-xs text-muted-foreground">{t('access.keychain.add.encrypted')}</p>
 						</div>
 					</>
 				) : (
 					<div className="space-y-1.5">
-						<Label htmlFor="keychain-secret">Secret</Label>
+						<Label htmlFor="keychain-secret">{t('access.keychain.add.secret')}</Label>
 						<SecretInput id="keychain-secret" value={secret} onChange={setSecret} />
-						<p className="text-xs text-muted-foreground">
-							Encrypted at rest. Never displayed after save.
-						</p>
+						<p className="text-xs text-muted-foreground">{t('access.keychain.add.encrypted')}</p>
 					</div>
 				)}
 				<FormError error={error ?? undefined} />
 				<div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
 					<Button asChild type="button" variant="ghost">
 						<Link to="/$workspaceId/settings/keychain" params={{ workspaceId }}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Link>
 					</Button>
 					<ViewerTooltip>
 						<Button type="submit" disabled={!canSave}>
-							{pending ? 'Saving…' : 'Save'}
+							{pending ? t('access.keychain.saving') : t('shared:action.save')}
 						</Button>
 					</ViewerTooltip>
 				</div>

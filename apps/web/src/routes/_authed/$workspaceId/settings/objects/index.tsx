@@ -29,6 +29,7 @@ import { type ItemTypeSettings, type TypeRules, resolveFields } from '@maskin/sh
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronRight, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 interface FieldDefinition {
@@ -37,8 +38,6 @@ interface FieldDefinition {
 	required?: boolean
 	values?: string[]
 }
-
-const ADD_TYPE_ADMIN_ONLY = 'Only owners and admins can add item types'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/objects/')({
 	validateSearch: (search: Record<string, unknown>): { type?: string; proposal?: string } => ({
@@ -57,6 +56,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/objects/')(
 })
 
 function ObjectsPage() {
+	const { t } = useTranslation('area')
 	const { workspace, workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const updateWorkspace = useUpdateWorkspace(workspaceId)
@@ -67,9 +67,9 @@ function ObjectsPage() {
 
 	// A to Z by the label people see, not by registration order.
 	const objectTypes = useAvailableObjectTypes()
-		.map((t) => ({ value: t.value, label: t.label }))
+		.map((type) => ({ value: type.value, label: type.label }))
 		.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
-	const typeValues = objectTypes.map((t) => t.value)
+	const typeValues = objectTypes.map((type) => type.value)
 	// No ?type= shows the list of types; a type opens its properties (mockup: Item types).
 	const { type: typeParam, proposal: proposalParam } = Route.useSearch()
 	const activeType = typeParam && typeValues.includes(typeParam) ? typeParam : undefined
@@ -89,11 +89,12 @@ function ObjectsPage() {
 	// A child type shows its parent's properties first, marked as inherited, then its own.
 	const typeRules = (settings?.type_rules as TypeRules | undefined) ?? {}
 	const inheritedFields = activeType
-		? resolveFields(activeType, (t) => fieldDefs[t] ?? [], typeRules).inherited
+		? resolveFields(activeType, (ty) => fieldDefs[ty] ?? [], typeRules).inherited
 		: []
 	const inheritedFrom = activeType ? typeRules[activeType]?.parent_type : undefined
-	const inheritedLabel = objectTypes.find((t) => t.value === inheritedFrom)?.label ?? inheritedFrom
-	const activeLabel = objectTypes.find((t) => t.value === activeType)?.label ?? ''
+	const inheritedLabel =
+		objectTypes.find((type) => type.value === inheritedFrom)?.label ?? inheritedFrom
+	const activeLabel = objectTypes.find((type) => type.value === activeType)?.label ?? ''
 	const trimmedName = newName.trim()
 	const isDuplicate = currentFields.some((f) => f.name === trimmedName)
 
@@ -129,7 +130,9 @@ function ObjectsPage() {
 			{
 				// The server refuses a property past the type's limit and says so.
 				onError: (err) =>
-					toast.error(err instanceof ApiError ? err.message : 'Could not add the property.'),
+					toast.error(
+						err instanceof ApiError ? err.message : t('skills.objects.addPropertyFailed'),
+					),
 			},
 		)
 		resetForm()
@@ -154,7 +157,9 @@ function ObjectsPage() {
 			{activeType ? (
 				<>
 					<SettingsPageTitle title={activeLabel} />
-					<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">Properties</h2>
+					<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">
+						{t('skills.objects.properties')}
+					</h2>
 					{inheritedFields.length > 0 && (
 						<ul className="mb-3 divide-y divide-border-subtle border-y border-border-subtle">
 							{inheritedFields.map((field) => (
@@ -164,11 +169,13 @@ function ObjectsPage() {
 								>
 									<span className="text-[15px] font-medium leading-tight">
 										{field.name}
-										{field.required ? ' (required)' : ''}
+										{field.required ? ` ${t('skills.objects.required')}` : ''}
 									</span>
 									<span className="text-[13px] text-muted-foreground">
-										{propertyTypeLabel(field.type as FieldDefinition['type'])} · inherited from{' '}
-										{inheritedLabel}
+										{t('skills.objects.inheritedFrom', {
+											type: propertyTypeLabel(field.type as FieldDefinition['type']),
+											parent: inheritedLabel,
+										})}
 									</span>
 								</li>
 							))}
@@ -177,8 +184,8 @@ function ObjectsPage() {
 					{currentFields.length === 0 ? (
 						<div className="border-y border-border-subtle">
 							<EmptyState
-								title={`No properties for ${activeLabel.toLowerCase()} items`}
-								description="Create a property to add structured data to your items"
+								title={t('skills.objects.noProperties', { type: activeLabel.toLowerCase() })}
+								description={t('skills.objects.noPropertiesDescription')}
 							/>
 						</div>
 					) : (
@@ -200,12 +207,12 @@ function ObjectsPage() {
 						<ViewerTooltip className="inline-flex shrink-0">
 							<Button className={PILL_BUTTON} disabled={!canWrite} onClick={() => setShowAdd(true)}>
 								<Plus size={14} aria-hidden className="mr-1" />
-								Add property
+								{t('skills.objects.addProperty')}
 							</Button>
 						</ViewerTooltip>
 						<Button asChild variant="outline" className={PILL_BUTTON}>
 							<Link to="/$workspaceId/settings/objects" params={{ workspaceId }} search={{}}>
-								All item types
+								{t('skills.objects.allTypes')}
 							</Link>
 						</Button>
 					</div>
@@ -221,22 +228,27 @@ function ObjectsPage() {
 				</>
 			) : (
 				<>
-					<SettingsPageTitle title="Item types" subtitle="What your agents can create and track." />
-					<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">Types</h2>
+					<SettingsPageTitle
+						title={t('skills.objects.title')}
+						subtitle={t('skills.objects.subtitle')}
+					/>
+					<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">
+						{t('skills.objects.types')}
+					</h2>
 					<ul className="divide-y divide-border-subtle border-y border-border-subtle">
-						{objectTypes.map((t) => {
-							const count = (fieldDefs[t.value] ?? []).length
+						{objectTypes.map((type) => {
+							const count = (fieldDefs[type.value] ?? []).length
 							return (
-								<li key={t.value}>
+								<li key={type.value}>
 									<Link
 										to="/$workspaceId/settings/objects"
 										params={{ workspaceId }}
-										search={{ type: t.value }}
+										search={{ type: type.value }}
 										className="flex min-h-11 items-center justify-between gap-4 px-2 py-3.5 transition-colors hover:bg-secondary/60"
 									>
-										<span className="text-[15px] font-medium leading-tight">{t.label}</span>
+										<span className="text-[15px] font-medium leading-tight">{type.label}</span>
 										<span className="flex items-center gap-2 text-[13px] text-muted-foreground">
-											{count} {count === 1 ? 'property' : 'properties'}
+											{t('skills.objects.propertyCount', { count })}
 											<ChevronRight size={18} aria-hidden />
 										</span>
 									</Link>
@@ -249,16 +261,16 @@ function ObjectsPage() {
 							<Button
 								className={PILL_BUTTON}
 								disabled={!canAddType}
-								title={canWrite && !isAdmin ? ADD_TYPE_ADMIN_ONLY : undefined}
+								title={canWrite && !isAdmin ? t('skills.objects.addTypeAdminOnly') : undefined}
 								onClick={() => setShowAddType(true)}
 							>
 								<Plus size={14} aria-hidden className="mr-1" />
-								Add type
+								{t('skills.objects.addType')}
 							</Button>
 						</ViewerTooltip>
 						{canWrite && !isAdmin && (
 							<p className="mt-2 text-xs text-muted-foreground">
-								{ADD_TYPE_ADMIN_ONLY}. Ask an owner or admin to add one, or to change your role.
+								{t('skills.objects.addTypeAdminOnlyHelp')}
 							</p>
 						)}
 					</div>
@@ -267,11 +279,13 @@ function ObjectsPage() {
 
 			{!activeType && (
 				<>
-					<h2 className="px-2 pt-8 pb-1.5 text-[15px] font-semibold text-foreground">Extensions</h2>
+					<h2 className="px-2 pt-8 pb-1.5 text-[15px] font-semibold text-foreground">
+						{t('skills.objects.extensions')}
+					</h2>
 					<div className="border-y border-border-subtle">
 						<SettingsLinkRow
-							title="Extensions"
-							description="Calendar, webhooks, CRM and MCP add types and fields."
+							title={t('skills.objects.extensions')}
+							description={t('skills.objects.extensionsDescription')}
 							to="/$workspaceId/settings/extensions"
 							params={{ workspaceId }}
 						/>
@@ -287,7 +301,7 @@ function ObjectsPage() {
 				takenTypeIds={typeValues}
 				initial={proposal}
 				onCreated={(typeId, displayName) => {
-					toast.success(`${displayName} added`)
+					toast.success(t('skills.objects.typeAdded', { name: displayName }))
 					navigate({
 						to: '/$workspaceId/settings/objects',
 						params: { workspaceId },
@@ -306,9 +320,9 @@ function ObjectsPage() {
 			>
 				<ResponsiveDialogContent>
 					<ResponsiveDialogHeader>
-						<ResponsiveDialogTitle>Add property</ResponsiveDialogTitle>
+						<ResponsiveDialogTitle>{t('skills.objects.addProperty')}</ResponsiveDialogTitle>
 						<ResponsiveDialogDescription className="sr-only">
-							Name the property and pick what kind of value it holds.
+							{t('skills.objects.propertyDialogDescription')}
 						</ResponsiveDialogDescription>
 					</ResponsiveDialogHeader>
 					<form
@@ -319,46 +333,50 @@ function ObjectsPage() {
 						}}
 					>
 						<div className="space-y-1.5">
-							<Label htmlFor="property-name">Name</Label>
+							<Label htmlFor="property-name">{t('skills.objects.name')}</Label>
 							<Input
 								id="property-name"
 								type="text"
 								value={newName}
 								onChange={(e) => setNewName(e.target.value)}
-								placeholder="e.g. Budget"
+								placeholder={t('skills.objects.namePlaceholder')}
 								autoFocus
 							/>
 							{isDuplicate && (
 								<p className="text-xs text-error">
-									{activeLabel} already has a property called {trimmedName}.
+									{t('skills.objects.duplicate', { type: activeLabel, name: trimmedName })}
 								</p>
 							)}
 						</div>
 						<div className="space-y-1.5">
-							<span className="settings-label block">Type</span>
-							<PropertyTypeGrid value={newType} onChange={setNewType} />
+							<span className="settings-label block">{t('skills.objects.type')}</span>
+							<PropertyTypeGrid
+								value={newType}
+								onChange={setNewType}
+								aria-label={t('skills.objects.type')}
+							/>
 						</div>
 						{newType === 'enum' && (
 							<div className="space-y-1.5">
-								<Label htmlFor="property-options">Options</Label>
+								<Label htmlFor="property-options">{t('skills.objects.options')}</Label>
 								<Input
 									id="property-options"
 									type="text"
 									value={newEnumValues}
 									onChange={(e) => setNewEnumValues(e.target.value)}
-									placeholder="Comma-separated, e.g. low, medium, high"
+									placeholder={t('skills.objects.optionsPlaceholder')}
 								/>
 							</div>
 						)}
 						<ResponsiveDialogFooter>
 							<Button type="button" variant="ghost" onClick={() => setShowAdd(false)}>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
 							<Button
 								type="submit"
 								disabled={!trimmedName || isDuplicate || updateWorkspace.isPending || !canWrite}
 							>
-								Add property
+								{t('skills.objects.addProperty')}
 							</Button>
 						</ResponsiveDialogFooter>
 					</form>
@@ -382,6 +400,7 @@ function RelationshipTypesEditor({
 	workspace: import('@/lib/api').WorkspaceWithRole
 	workspaceId: string
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const updateWorkspace = useUpdateWorkspace(workspaceId)
 	const [newType, setNewType] = useState('')
@@ -407,7 +426,7 @@ function RelationshipTypesEditor({
 
 	const handleRemove = (type: string) => {
 		if (!canWrite) return
-		const updated = relationshipTypes.filter((t) => t !== type)
+		const updated = relationshipTypes.filter((rt) => rt !== type)
 		updateWorkspace.mutate({
 			settings: { ...settings, relationship_types: updated },
 		})
@@ -415,7 +434,7 @@ function RelationshipTypesEditor({
 
 	return (
 		<div>
-			<h2 className="settings-label mb-3">Relationship types</h2>
+			<h2 className="settings-label mb-3">{t('skills.objects.relationshipTypes')}</h2>
 			<div className="flex flex-wrap gap-1.5 mb-2">
 				{relationshipTypes.map((type) => (
 					<span
@@ -428,7 +447,7 @@ function RelationshipTypesEditor({
 							className="text-muted-foreground hover:text-error ml-0.5 disabled:pointer-events-none disabled:opacity-50"
 							onClick={() => handleRemove(type)}
 							disabled={!canWrite}
-							title={canWrite ? `Remove ${type}` : VIEWER_READ_ONLY_MESSAGE}
+							title={canWrite ? t('skills.objects.removeType', { type }) : VIEWER_READ_ONLY_MESSAGE}
 						>
 							×
 						</button>
@@ -441,7 +460,9 @@ function RelationshipTypesEditor({
 					value={newType}
 					onChange={(e) => setNewType(e.target.value)}
 					onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
-					placeholder={canWrite ? 'New relationship type' : VIEWER_READ_ONLY_MESSAGE}
+					placeholder={
+						canWrite ? t('skills.objects.newRelationshipType') : VIEWER_READ_ONLY_MESSAGE
+					}
 					disabled={!canWrite}
 					className="flex-1"
 				/>
@@ -451,7 +472,7 @@ function RelationshipTypesEditor({
 						onClick={handleAdd}
 						disabled={!newType.trim() || updateWorkspace.isPending || !canWrite}
 					>
-						Add
+						{t('shared:action.add')}
 					</Button>
 				</ViewerTooltip>
 			</div>

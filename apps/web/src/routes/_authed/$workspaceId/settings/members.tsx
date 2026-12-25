@@ -44,6 +44,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Bot, MessageSquare, Plus, Trash2, UserPlus } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/members')({
@@ -57,6 +58,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/members')({
 const ROLE_OPTIONS = ['admin', 'member'] as const
 
 function MembersPage() {
+	const { t } = useTranslation('area')
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const { data: allMembers, isLoading } = useWorkspaceMembers(workspaceId)
@@ -80,9 +82,9 @@ function MembersPage() {
 	const handleResend = async (invite: PendingInviteListItem) => {
 		try {
 			await resendInvite.mutateAsync(invite.id)
-			toast.success(`Invite re-sent to ${invite.email}.`)
+			toast.success(t('access.members.resent', { email: invite.email }))
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Failed to resend invite')
+			toast.error(err instanceof Error ? err.message : t('access.members.resendFailed'))
 		}
 	}
 
@@ -93,7 +95,7 @@ function MembersPage() {
 			await revokeInvite.mutateAsync(pendingRevoke.id)
 			setPendingRevoke(null)
 		} catch (err) {
-			setRevokeError(err instanceof Error ? err.message : 'Failed to revoke invite')
+			setRevokeError(err instanceof Error ? err.message : t('access.members.revokeFailed'))
 		}
 	}
 
@@ -110,7 +112,7 @@ function MembersPage() {
 		try {
 			await updateRole.mutateAsync({ actorId: member.actorId, role: nextRole })
 		} catch (err) {
-			setRoleError(err instanceof Error ? err.message : 'Failed to update role')
+			setRoleError(err instanceof Error ? err.message : t('access.members.roleFailed'))
 		}
 	}
 
@@ -121,14 +123,16 @@ function MembersPage() {
 			await removeMember.mutateAsync(pendingRemoval.actorId)
 			setPendingRemoval(null)
 		} catch (err) {
-			setRemoveError(err instanceof Error ? err.message : 'Failed to remove member')
+			setRemoveError(err instanceof Error ? err.message : t('access.members.removeFailed'))
 		}
 	}
 
 	return (
 		<div className="max-w-[760px]">
-			<SettingsPageTitle title="Members" />
-			<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">People</h2>
+			<SettingsPageTitle title={t('access.members.title')} />
+			<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">
+				{t('access.members.people')}
+			</h2>
 
 			{roleError && (
 				<p className="mb-3 text-sm text-error" role="alert">
@@ -140,8 +144,8 @@ function MembersPage() {
 				<ListSkeleton />
 			) : !members?.length ? (
 				<EmptyState
-					title="No members"
-					description="Invite a teammate or create an agent to get started."
+					title={t('access.members.empty.title')}
+					description={t('access.members.empty.description')}
 				/>
 			) : (
 				<div className="flex flex-col divide-y divide-border-subtle border-y border-border-subtle">
@@ -173,7 +177,7 @@ function MembersPage() {
 									<span className="min-w-0 flex-1">
 										<span className="block truncate text-[15px] font-semibold">{member.name}</span>
 										<span className="block truncate text-[13px] capitalize text-muted-foreground">
-											{member.type}
+											{t(`access.members.type.${member.type}`, { defaultValue: member.type })}
 										</span>
 									</span>
 								</button>
@@ -185,7 +189,7 @@ function MembersPage() {
 									// owner moved first), so render the role and drop the remove control
 									// rather than offer two buttons that can only fail.
 									<span className="shrink-0 px-3 text-[13.5px] font-semibold capitalize text-muted-foreground">
-										{member.role}
+										{t(`access.role.${member.role}`, { defaultValue: member.role })}
 									</span>
 								) : (
 									<ViewerTooltip>
@@ -194,13 +198,16 @@ function MembersPage() {
 											onValueChange={(value) => handleRoleChange(member, value)}
 											disabled={updateRole.isPending || !canWrite}
 										>
-											<SelectTrigger size="pill" aria-label={`Role for ${member.name}`}>
+											<SelectTrigger
+												size="pill"
+												aria-label={t('access.members.roleFor', { name: member.name })}
+											>
 												<SelectValue />
 											</SelectTrigger>
 											<SelectContent>
 												{ROLE_OPTIONS.map((role) => (
 													<SelectItem key={role} value={role}>
-														{role}
+														{t(`access.role.${role}`)}
 													</SelectItem>
 												))}
 											</SelectContent>
@@ -213,8 +220,8 @@ function MembersPage() {
 											variant="ghost"
 											size="icon"
 											className="shrink-0"
-											aria-label={`Message ${member.name}`}
-											title={`Message ${member.name}`}
+											aria-label={t('access.members.message', { name: member.name })}
+											title={t('access.members.message', { name: member.name })}
 											disabled={!canWrite}
 											onClick={() =>
 												navigate(
@@ -235,7 +242,7 @@ function MembersPage() {
 										variant="ghost"
 										size="icon"
 										className={cn('shrink-0', isOwner && 'invisible')}
-										aria-label={`Remove ${member.name}`}
+										aria-label={t('access.members.removeName', { name: member.name })}
 										disabled={isOwner || !canWrite}
 										onClick={() => {
 											setRemoveError(null)
@@ -257,27 +264,27 @@ function MembersPage() {
 						<DropdownMenuTrigger asChild>
 							<Button className={PILL_BUTTON} disabled={!canWrite}>
 								<Plus size={14} className="mr-1" />
-								Add member
+								{t('access.members.add')}
 							</Button>
 						</DropdownMenuTrigger>
 					</ViewerTooltip>
 					<DropdownMenuContent align="start">
 						<DropdownMenuItem onClick={() => setShowInviteDialog(true)}>
 							<UserPlus size={14} className="mr-2" />
-							Invite member
+							{t('access.members.invite')}
 						</DropdownMenuItem>
 						<DropdownMenuItem onClick={handleCreateAgent}>
 							<Bot size={14} className="mr-2" />
-							Create agent
+							{t('access.members.createAgent')}
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
 			</div>
 
 			{!!pendingInvites?.length && (
-				<section className="mt-6" aria-label="Pending invites">
+				<section className="mt-6" aria-label={t('access.members.pendingInvites')}>
 					<h3 className="mb-1 px-2 text-[15px] font-semibold text-foreground">
-						Pending — {pendingInvites.length}
+						{t('access.members.pending', { number: pendingInvites.length })}
 					</h3>
 					<div className="flex flex-col divide-y divide-border-subtle border-y border-border-subtle">
 						{pendingInvites.map((invite) => (
@@ -314,9 +321,9 @@ function MembersPage() {
 			>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Remove member</DialogTitle>
+						<DialogTitle>{t('access.members.removeTitle')}</DialogTitle>
 						<DialogDescription>
-							Remove {pendingRemoval?.name} from this workspace? They will lose access immediately.
+							{t('access.members.removeConfirm', { name: pendingRemoval?.name ?? '' })}
 						</DialogDescription>
 					</DialogHeader>
 					{removeError && (
@@ -326,7 +333,7 @@ function MembersPage() {
 					)}
 					<DialogFooter>
 						<Button type="button" variant="ghost" onClick={() => setPendingRemoval(null)}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button
 							type="button"
@@ -334,7 +341,7 @@ function MembersPage() {
 							onClick={handleRemove}
 							disabled={removeMember.isPending}
 						>
-							Remove
+							{t('access.members.remove')}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -351,10 +358,9 @@ function MembersPage() {
 			>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Revoke this invite?</DialogTitle>
+						<DialogTitle>{t('access.members.revokeTitle')}</DialogTitle>
 						<DialogDescription>
-							The link sent to {pendingRevoke?.email} will stop working. You can invite them again
-							later.
+							{t('access.members.revokeConfirm', { email: pendingRevoke?.email ?? '' })}
 						</DialogDescription>
 					</DialogHeader>
 					{revokeError && (
@@ -364,7 +370,7 @@ function MembersPage() {
 					)}
 					<DialogFooter>
 						<Button type="button" variant="ghost" onClick={() => setPendingRevoke(null)}>
-							Keep invite
+							{t('access.members.keepInvite')}
 						</Button>
 						<Button
 							type="button"
@@ -372,7 +378,7 @@ function MembersPage() {
 							onClick={handleRevoke}
 							disabled={revokeInvite.isPending}
 						>
-							Revoke
+							{t('access.members.revoke')}
 						</Button>
 					</DialogFooter>
 				</DialogContent>

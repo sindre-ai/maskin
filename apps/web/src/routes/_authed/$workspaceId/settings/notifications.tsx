@@ -16,6 +16,7 @@ import { useWorkspaces } from '@/hooks/use-workspaces'
 import { sortBy } from '@/lib/sort'
 import type { PushCategory, UpdateNotificationPreferencesInput } from '@maskin/shared'
 import { createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/notifications')({
@@ -66,6 +67,7 @@ function SwitchCell({
 	channel: ChannelSwitch
 	labelClass: string
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="flex w-16 flex-col items-center gap-1">
 			<span className={`text-[11px] text-muted-foreground ${labelClass}`}>{label}</span>
@@ -76,7 +78,11 @@ function SwitchCell({
 				disabled={channel.locked}
 				className={SWITCH_CLASS}
 			/>
-			{channel.notAsked && <span className="text-[11px] text-muted-foreground">Not asked</span>}
+			{channel.notAsked && (
+				<span className="text-[11px] text-muted-foreground">
+					{t('access.notifications.notAsked')}
+				</span>
+			)}
 		</div>
 	)
 }
@@ -104,6 +110,7 @@ function PreferenceRow({
 	/** Part of the Email, Push, Browser table: keeps the switches in line when a row has fewer. */
 	columns?: boolean
 }) {
+	const { t } = useTranslation('area')
 	// Three fixed-width columns leave the text too little room at tablet width, so the table
 	// layout starts at lg. A row without columns has one switch and can go side by side sooner.
 	const labelClass = columns ? 'lg:hidden' : 'sm:hidden'
@@ -125,8 +132,8 @@ function PreferenceRow({
 			>
 				{email ? (
 					<SwitchCell
-						label="Email"
-						ariaLabel={`${title} by email`}
+						label={t('access.notifications.email')}
+						ariaLabel={t('access.notifications.byEmail', { title })}
 						channel={email}
 						labelClass={labelClass}
 					/>
@@ -134,15 +141,15 @@ function PreferenceRow({
 					columns && empty
 				)}
 				<SwitchCell
-					label="Push"
+					label={t('access.notifications.push')}
 					ariaLabel={title}
 					channel={{ checked, onChange, locked }}
 					labelClass={labelClass}
 				/>
 				{browser ? (
 					<SwitchCell
-						label="Browser"
-						ariaLabel={`${title} in the browser`}
+						label={t('access.notifications.browser')}
+						ariaLabel={t('access.notifications.inBrowser', { title })}
 						channel={browser}
 						labelClass={labelClass}
 					/>
@@ -162,18 +169,21 @@ function MarketplacePicksRow({
 	checked: boolean
 	onChange: (next: boolean) => void
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="flex flex-col gap-3 px-2 py-3.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
 			<div className="min-w-0">
-				<span className="block text-[15px] font-medium leading-tight">Marketplace picks</span>
+				<span className="block text-[15px] font-medium leading-tight">
+					{t('access.notifications.picks.title')}
+				</span>
 				<span className="block text-[13px] text-muted-foreground">
-					One suggested flow under your summary email, at most once a week.
+					{t('access.notifications.picks.description')}
 				</span>
 			</div>
 			<div className="flex shrink-0 items-start gap-1 lg:items-center">
 				<SwitchCell
-					label="Email"
-					ariaLabel="Marketplace picks by email"
+					label={t('access.notifications.email')}
+					ariaLabel={t('access.notifications.picks.aria')}
 					channel={{ checked, onChange }}
 					labelClass="lg:hidden"
 				/>
@@ -191,19 +201,20 @@ function MarketplacePicksRow({
  * switch the person never touched shows "Not asked" and follows that category's Push switch.
  */
 function NotificationsPage() {
-	useDocumentTitle('Notifications')
+	const { t } = useTranslation('area')
+	useDocumentTitle(t('access.notifications.title'))
 	const { data: prefs, isLoading, isError, error, refetch } = useNotificationPreferences()
 	const update = useUpdateNotificationPreferences()
 	const save: SaveFn = (data) =>
 		update.mutate(data, {
-			onError: () => toast.error('Failed to save your notification settings'),
+			onError: () => toast.error(t('access.notifications.saveFailed')),
 		})
 
 	if (isLoading) return <ListSkeleton />
 	if (isError || !prefs) {
 		return (
 			<QueryStateError
-				title="Couldn't load your notification settings"
+				title={t('access.notifications.loadFailed')}
 				error={error}
 				onRetry={() => refetch()}
 			/>
@@ -220,19 +231,22 @@ function NotificationsPage() {
 
 	return (
 		<div className="max-w-[760px]">
-			<SettingsPageTitle title="Notifications" subtitle="Choose what reaches you, and where." />
+			<SettingsPageTitle
+				title={t('access.notifications.title')}
+				subtitle={t('access.notifications.subtitle')}
+			/>
 			<div className="flex items-center justify-between px-2 pb-1.5 text-[15px] font-semibold text-foreground">
-				<span>Notify me about</span>
+				<span>{t('access.notifications.notifyAbout')}</span>
 				<div className="hidden items-center gap-1 lg:flex">
-					<span className="w-16 text-center">Email</span>
-					<span className="w-16 text-center">Push</span>
-					<span className="w-16 text-center">Browser</span>
+					<span className="w-16 text-center">{t('access.notifications.email')}</span>
+					<span className="w-16 text-center">{t('access.notifications.push')}</span>
+					<span className="w-16 text-center">{t('access.notifications.browser')}</span>
 				</div>
 			</div>
 			<div className="divide-y divide-border-subtle border-y border-border-subtle">
 				<PreferenceRow
-					title="Needs you"
-					description="Decisions and questions. Ignores quiet hours."
+					title={t('access.notifications.needsYou.title')}
+					description={t('access.notifications.needsYou.description')}
 					// Greyed while on; a saved-off value stays editable so it can never get stuck off.
 					locked={prefs.categories.needs_you}
 					checked={prefs.categories.needs_you}
@@ -241,23 +255,25 @@ function NotificationsPage() {
 					columns
 				/>
 				<PreferenceRow
-					title="Chat replies"
-					description="When someone answers you in a chat."
+					title={t('access.notifications.chatReplies.title')}
+					description={t('access.notifications.chatReplies.description')}
 					checked={prefs.categories.conversation}
 					onChange={(next) => save({ categories: { conversation: next } })}
 					browser={browserSwitch('conversation')}
 					columns
 				/>
 				<PreferenceRow
-					title={`Daily briefing at ${formatMinuteOfDay(prefs.briefing_time)}`}
-					description="One message each morning, separate from Digests."
+					title={t('access.notifications.briefing.title', {
+						time: formatMinuteOfDay(prefs.briefing_time),
+					})}
+					description={t('access.notifications.briefing.description')}
 					checked={prefs.briefing_enabled}
 					onChange={(next) => save({ briefing_enabled: next })}
 					columns
 				/>
 				<PreferenceRow
-					title="Digests"
-					description="Summaries of what your agents got done."
+					title={t('access.notifications.digests.title')}
+					description={t('access.notifications.digests.description')}
 					checked={prefs.categories.digest}
 					onChange={(next) => save({ categories: { digest: next } })}
 					email={{
@@ -272,8 +288,8 @@ function NotificationsPage() {
 					onChange={(next) => save({ marketplace_picks_enabled: next })}
 				/>
 				<PreferenceRow
-					title="Flow activity"
-					description="When one of your flows finishes a run. Off until you switch it on."
+					title={t('access.notifications.flowActivity.title')}
+					description={t('access.notifications.flowActivity.description')}
 					checked={prefs.categories.flow_activity}
 					onChange={(next) => save({ categories: { flow_activity: next } })}
 					email={{
@@ -294,8 +310,8 @@ function NotificationsPage() {
 					}
 				/>
 				<PreferenceRow
-					title="Tips and updates"
-					description="What is new in Maskin."
+					title={t('access.notifications.tips.title')}
+					description={t('access.notifications.tips.description')}
 					checked={prefs.categories.tips}
 					onChange={(next) => save({ categories: { tips: next } })}
 					browser={browserSwitch('tips')}
@@ -311,7 +327,7 @@ function NotificationsPage() {
 			<BrowserSection />
 			<WorkspaceMutes muted={prefs.muted_workspace_ids} onSave={save} />
 			<p className="px-2 pt-4.5 text-[13px] leading-normal text-muted-foreground">
-				Needs you ignores quiet hours. Muting a workspace never mutes its decisions.
+				{t('access.notifications.footnote')}
 			</p>
 		</div>
 	)
@@ -328,6 +344,7 @@ function QuietHoursRow({
 	timezone: string | null
 	onSave: SaveFn
 }) {
+	const { t } = useTranslation('area')
 	const zone = timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 	const change = (which: 'start' | 'end', value: string) => {
 		const minutes = parseTimeInput(value)
@@ -341,9 +358,11 @@ function QuietHoursRow({
 	return (
 		<div className="flex flex-wrap items-center justify-between gap-3 px-2 py-3.5">
 			<div className="min-w-0">
-				<span className="block text-[15px] font-medium leading-tight">Quiet hours</span>
+				<span className="block text-[15px] font-medium leading-tight">
+					{t('access.notifications.quiet.title')}
+				</span>
 				<span className="block text-[13px] text-muted-foreground">
-					Holds everything except Needs you.
+					{t('access.notifications.quiet.description')}
 				</span>
 			</div>
 			<div className="flex shrink-0 items-center gap-2">
@@ -353,15 +372,17 @@ function QuietHoursRow({
 							type="time"
 							value={formatMinuteOfDay(start)}
 							onChange={(e) => change('start', e.target.value)}
-							aria-label="Quiet hours start"
+							aria-label={t('access.notifications.quiet.start')}
 							className="w-28 rounded-full bg-secondary"
 						/>
-						<span className="text-[13px] text-muted-foreground">to</span>
+						<span className="text-[13px] text-muted-foreground">
+							{t('access.notifications.quiet.to')}
+						</span>
 						<Input
 							type="time"
 							value={formatMinuteOfDay(end)}
 							onChange={(e) => change('end', e.target.value)}
-							aria-label="Quiet hours end"
+							aria-label={t('access.notifications.quiet.end')}
 							className="w-28 rounded-full bg-secondary"
 						/>
 					</>
@@ -379,7 +400,7 @@ function QuietHoursRow({
 								: { quiet_hours_start: null, quiet_hours_end: null },
 						)
 					}
-					aria-label="Quiet hours"
+					aria-label={t('access.notifications.quiet.title')}
 					className={SWITCH_CLASS}
 				/>
 			</div>
@@ -389,16 +410,19 @@ function QuietHoursRow({
 
 /** Per browser, not per account — hidden where this browser cannot do web push at all. */
 function BrowserSection() {
+	const { t } = useTranslation('area')
 	const { state } = useWebPush()
 	if (state === 'unavailable') return null
 	return (
 		<>
-			<h2 className={SECTION_LABEL}>This browser</h2>
+			<h2 className={SECTION_LABEL}>{t('access.notifications.thisBrowser')}</h2>
 			<div className="flex items-center justify-between gap-4 border-y border-border-subtle px-2 py-3.5">
 				<div className="min-w-0">
-					<span className="block text-[15px] font-medium leading-tight">Browser notifications</span>
+					<span className="block text-[15px] font-medium leading-tight">
+						{t('access.notifications.browserNotifications')}
+					</span>
 					<span className="block text-[13px] text-muted-foreground">
-						So decisions reach you when they matter
+						{t('access.notifications.browserHelp')}
 					</span>
 				</div>
 				<div className="flex shrink-0 items-center gap-2">
@@ -410,6 +434,7 @@ function BrowserSection() {
 }
 
 function WorkspaceMutes({ muted, onSave }: { muted: string[]; onSave: SaveFn }) {
+	const { t } = useTranslation('area')
 	const { data: workspaces } = useWorkspaces()
 	const rows = sortBy(
 		workspaces ?? [],
@@ -419,13 +444,13 @@ function WorkspaceMutes({ muted, onSave }: { muted: string[]; onSave: SaveFn }) 
 	if (rows.length === 0) return null
 	return (
 		<>
-			<h2 className={SECTION_LABEL}>Workspaces</h2>
+			<h2 className={SECTION_LABEL}>{t('access.notifications.workspaces')}</h2>
 			<div className="divide-y divide-border-subtle border-y border-border-subtle">
 				{rows.map((w) => (
 					<PreferenceRow
 						key={w.id}
-						title={`Mute chat replies, digests and tips in ${w.name}`}
-						description="Decisions that need you still arrive."
+						title={t('access.notifications.mute.title', { name: w.name })}
+						description={t('access.notifications.mute.description')}
 						checked={muted.includes(w.id)}
 						onChange={(next) =>
 							onSave({
