@@ -45,6 +45,87 @@ public struct CommentDecision: Sendable, Equatable {
 	}
 }
 
+/// The server's record of how a decision card ended (`data.answer`): on the person's reply for a
+/// tap or a typed answer, on the card itself for a default or a lapse. Only the server writes it.
+public struct CardAnswerRecord: Sendable, Equatable {
+	public enum Via: String, Sendable {
+		case tap, typed, `default`, lapsed
+	}
+
+	public var via: Via
+	public var optionLabel: String?
+	public var answeredAt: Date?
+
+	public static func parse(_ value: JSONValue?) -> CardAnswerRecord? {
+		guard case .object(let fields)? = value, let raw = fields["via"]?.stringValue, let via = Via(rawValue: raw)
+		else { return nil }
+		let label = fields["option_label"]?.stringValue
+		return CardAnswerRecord(
+			via: via, optionLabel: (label?.isEmpty == false) ? label : nil,
+			answeredAt: fields["answered_at"]?.stringValue.flatMap(SilenceDefault.date))
+	}
+}
+
+/// A reply under a decision card, as far as the answered row needs it.
+public struct DecisionReply: Sendable, Equatable {
+	public var text: String
+	public var actorId: String?
+	public var date: Date?
+	public var record: CardAnswerRecord?
+
+	public init(text: String, actorId: String?, date: Date?, record: CardAnswerRecord?) {
+		self.text = text
+		self.actorId = actorId
+		self.date = date
+		self.record = record
+	}
+}
+
+/// The quiet row an ended decision card settles into: the answer, who gave it and when.
+public struct DecisionAnswerRow: Sendable, Equatable {
+	/// The option chosen, the first line of a typed answer, or "No answer" for a lapsed card.
+	public var text: String
+	public var isLapsed: Bool
+	/// Null when nobody answered: a lapse, or a default carried out.
+	public var actorId: String?
+	public var date: Date?
+
+	/// "Answered: Hold", or "No answer" for a card that lapsed.
+	public var title: String { isLapsed ? text : "Answered: \(text)" }
+}
+
+extension CommentDecision {
+	/// How this card ended, or nil while it is open. The server's record on a reply wins; a reply
+	/// from before the record existed is matched by its text naming an option; a lapse or a default
+	/// comes from the card's own record. Same reading as the web timeline.
+	public func answerRow(card: CardAnswerRecord?, replies: [DecisionReply]) -> DecisionAnswerRow? {
+		if let reply = replies.first(where: { $0.record?.via == .tap || $0.record?.via == .typed }) {
+			let text: String
+			if reply.record?.via == .typed {
+				text = reply.text.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+			} else {
+				text = reply.record?.optionLabel ?? reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+			}
+			return DecisionAnswerRow(
+				text: text, isLapsed: false, actorId: reply.actorId, date: reply.record?.answeredAt ?? reply.date)
+		}
+		for reply in replies {
+			if let label = answer(in: [reply.text]) {
+				return DecisionAnswerRow(text: label, isLapsed: false, actorId: reply.actorId, date: reply.date)
+			}
+		}
+		switch card?.via {
+		case .lapsed?:
+			return DecisionAnswerRow(text: "No answer", isLapsed: true, actorId: nil, date: card?.answeredAt)
+		case .default?:
+			guard let label = card?.optionLabel else { return nil }
+			return DecisionAnswerRow(text: "\(label) (default)", isLapsed: false, actorId: nil, date: card?.answeredAt)
+		default:
+			return nil
+		}
+	}
+}
+
 public enum CommentTasks {
 	/// Task object ids in `data.metadata.tasks`, unique, at most 25.
 	public static func ids(in data: JSONValue?) -> [String] {

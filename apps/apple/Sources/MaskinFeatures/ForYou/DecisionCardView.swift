@@ -613,6 +613,12 @@ struct DecisionCardView: View {
 						.accessibilityHint("Takes the decision back before it is sent")
 				}
 			}
+			if case .option = record.kind, let question = card.decision?.title, !question.isEmpty {
+				Text(question)
+					.maskinText(.subhead).foregroundStyle(ForYouPalette.receiptSecondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.leading, MaskinSpace.s12 + MaskinSpace.s1)
+			}
 			if !consequences.isEmpty {
 				VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 					ForEach(consequences, id: \.self) {

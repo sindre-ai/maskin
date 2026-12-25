@@ -45,7 +45,9 @@ struct CommentTaskList: View {
 /// label as a reply under the comment; once someone has, the card shows what was chosen.
 struct CommentDecisionCard: View {
 	let decision: CommentDecision
-	var answer: String?
+	var answer: DecisionAnswerRow?
+	/// The name of the person who answered, when there is one.
+	var who: String?
 	var onAnswer: (String) -> Void
 
 	var body: some View {
@@ -58,9 +60,12 @@ struct CommentDecisionCard: View {
 				Text(decision.summary).maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
 			}
 			if let answer {
-				Label("Answered: \(answer)", systemImage: "checkmark.circle.fill")
+				Label(answer.title, systemImage: answer.isLapsed ? "clock" : "checkmark.circle.fill")
 					.maskinText(.subhead).fontWeight(.semibold)
 					.foregroundStyle(MaskinColor.sigInk)
+				if let line = answerLine(answer) {
+					Text(line).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				}
 			} else {
 				ViewThatFits(in: .horizontal) {
 					HStack(spacing: MaskinSpace.s3) { optionButtons }
@@ -75,6 +80,12 @@ struct CommentDecisionCard: View {
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous))
 		.accessibilityElement(children: .contain)
+	}
+
+	/// "Sebastian · 25 Dec, 14:05": who answered and when.
+	private func answerLine(_ answer: DecisionAnswerRow) -> String? {
+		let parts = [who, answer.date?.formatted(date: .abbreviated, time: .shortened)].compactMap { $0 }
+		return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
 	}
 
 	@ViewBuilder private var optionButtons: some View {

@@ -476,6 +476,14 @@ describe('FeedCard — decided state', () => {
 		expect(receipt).toHaveTextContent('Recorded')
 		expect(receipt).not.toHaveTextContent('Sent to')
 	})
+
+	it('keeps the question and who answered on the receipt', () => {
+		renderCard({ item: sendingItem, decided: { id: 'hold', label: 'Hold' } })
+
+		const receipt = screen.getByTestId('decision-receipt')
+		expect(receipt).toHaveTextContent(sendingItem.latest_mention?.decision?.title ?? '')
+		expect(receipt).toHaveTextContent('You, just now')
+	})
 })
 
 // Regression: a comment authored by one actor on an object driven by another
