@@ -12,6 +12,7 @@ import { and, eq, ne } from 'drizzle-orm'
 import type { z } from 'zod'
 import { trackAgentOnboardingDone } from './analytics/agent-onboarding-events'
 import { trackSupportItemResolved } from './analytics/support-events'
+import { trackDecisionCheckedIfDue } from './decision-review/outcome-event'
 import { recordEvent } from './events/record-event'
 import { dropRowsForEditAfterRelease } from './held-sends/signals'
 import { logger } from './logger'
@@ -215,6 +216,10 @@ export async function applyObjectUpdate(
 	// tier (spec section 5b.2). Only an edit that changes what would be sent matters.
 	if (updateData.content !== undefined || body.metadata) {
 		await dropRowsForEditAfterRelease(tx, { before: current, after: row })
+	}
+
+	if (action === 'status_changed' && current.type === 'decision') {
+		await trackDecisionCheckedIfDue(tx, { before: current, after: row, actorId })
 	}
 
 	if (action === 'status_changed' && current.type === 'task') {

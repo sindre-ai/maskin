@@ -50,6 +50,7 @@ const EXACT: Record<string, FeatureArea> = {
 	object_updated: 'objects',
 	object_created: 'objects',
 	outcome_checked: 'objects',
+	decision_outcome_checked: 'objects',
 	type_rule_refused: 'objects',
 	object_attached_file: 'objects',
 	knowledge_object_created: 'objects',
