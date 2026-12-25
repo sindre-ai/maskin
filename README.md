@@ -325,11 +325,11 @@ All endpoints are under `/api`. Most need `Authorization: Bearer <api-key>` and 
 
 ## License
 
-Maskin is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE), copyright Sindre AI. It is not open source.
+Maskin is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE), copyright Mesh Firm ApS. It is not open source.
 
 **What it allows.** You can read, copy, run and modify the code for noncommercial purposes: personal use, study, research, and use by charities, schools and public bodies. The licence text in [LICENSE](LICENSE) is the full rule.
 
-**What needs a licence.** Any commercial use, including running Maskin in a business, needs a written licence from Sindre AI. Maskin Cloud at [maskin.io](https://maskin.io) is the first offer for that. If Cloud does not fit, ask for a commercial licence at licensing@maskin.io.
+**What needs a licence.** Any commercial use, including running Maskin in a business, needs a written licence from Mesh Firm ApS. Maskin Cloud at [maskin.io](https://maskin.io) is the first offer for that. If Cloud does not fit, ask for a commercial licence at licensing@maskin.io.
 
 **Earlier versions.** Versions that were released under Apache 2.0 stay under Apache 2.0 for the people who received them. This licence covers the code from the relicence commit on.
 
