@@ -152,6 +152,17 @@ export const FLAGS = {
 	 */
 	PUSH_DAY_CAP: 'push-day-cap',
 	/**
+	 * Limits pushes to hard floors and near deadlines (bet [Fewer asks that learn from answers](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/9fe146fa-b559-419c-bc8b-dace0c32dd88),
+	 * task [Limit pushes to floors and near deadlines](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/b401ea1d-b9de-48e1-82bc-70b22d0ade2d)):
+	 * an Ask card pushes only if it is a floor card or ends within 24 hours, and the "Allow this
+	 * step?" hold and the "agent keeps running" notice never push. A critical or blocking card and
+	 * a chat reply are never held. Backend only, workspace-scoped: read once per notification with
+	 * isFlagEnabledForWorkspace in services/notification-push.ts (a tester actor also gets it) and
+	 * passed into evaluatePush. Off means the pushes behave exactly as before. A held push stays in
+	 * For You and the daily sheet lists it. Retire once it is on for everyone.
+	 */
+	PUSH_FLOORS_ONLY: 'push-floors-only',
+	/**
 	 * Gates the startup checklist for a newly created agent (bet [Onboarding checklist on
 	 * install](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f5e28544-4ef2-4810-8748-0d9295f69400)):
 	 * after the hello, one parent task and six child tasks are made with the new agent as driver
