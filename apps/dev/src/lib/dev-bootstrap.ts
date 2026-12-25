@@ -442,7 +442,7 @@ export async function maybeBootstrapDev(
 		sessionManager,
 		name: 'My Workspace',
 		ownerActorId: actor.id,
-		settings: { enabled_modules: ['work', 'crm', 'knowledge'] },
+		settings: { enabled_modules: ['work', 'crm', 'knowledge', 'decisions'] },
 	})
 
 	if (!workspace) throw new Error('dev bootstrap: failed to create workspace')
