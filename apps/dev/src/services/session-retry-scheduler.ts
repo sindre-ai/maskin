@@ -25,6 +25,8 @@ import type { Database } from '@maskin/db'
 import { events, sessions } from '@maskin/db'
 import type { SessionResult } from '@maskin/shared'
 
+import { withLocalizedText } from '../lib/i18n/localized-text'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import {
 	MAX_RETRY_ATTEMPTS,
@@ -358,17 +360,23 @@ export class SessionRetryScheduler {
 			const allLimits =
 				codes.length > 0 && codes.every((c) => c !== null && CLAUDE_LIMIT_CODES.has(c))
 			const starts = row.attemptNumber
-			await alertOwnersOncePerDay(this.db, {
-				workspaceId: row.workspaceId,
-				causeKey: `retry_cap:${row.actorId}`,
-				headline: allLimits
-					? `Gave up waiting on Claude's limit after ${starts} starts`
-					: `Gave up retrying after ${starts} starts`,
-				rationale: allLimits
-					? 'Every try ended on the Claude limit, so the work did not run. It will not start again by itself.'
-					: 'The tries ended in different ways and the work did not run. It will not start again by itself.',
-				sessionId: row.id,
-			})
+			await alertOwnersOncePerDay(
+				this.db,
+				withLocalizedText(
+					{ workspaceId: row.workspaceId, causeKey: `retry_cap:${row.actorId}`, sessionId: row.id },
+					(language) => ({
+						headline: t(
+							language,
+							allLimits ? 'card.run.retryCap.headlineLimit' : 'card.run.retryCap.headlineMixed',
+							{ starts },
+						),
+						rationale: t(
+							language,
+							allLimits ? 'card.run.retryCap.rationaleLimit' : 'card.run.retryCap.rationaleMixed',
+						),
+					}),
+				),
+			)
 		} catch (err) {
 			logger.warn('SessionRetryScheduler failed to alert owners on retry cap', {
 				sessionId: row.id,
