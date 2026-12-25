@@ -14,12 +14,15 @@ import { flatLevels } from '../../../../../lib/integrations/agent-access'
 import { ScopeDeniedError } from '../../../../../lib/integrations/errors'
 import type { ImapClient } from '../../../../../lib/integrations/providers/icloud/client'
 import {
+	CALENDAR_NOTICE,
+	CONTACTS_NOTICE,
 	type ICloudMcpContext,
 	UNTRUSTED_NOTICE,
 	createICloudMcpServer,
 } from '../../../../../lib/integrations/providers/icloud/mcp-server'
 import { gateMcpServer } from '../../../../../lib/integrations/tool-gate'
 import { classifyTool } from '../../../../../lib/integrations/tool-kinds'
+import { fakeDav } from './dav-fake'
 
 const PASSWORD = 'abcdefghijklmnop'
 const creds = { apple_id: 'jane@icloud.com', app_password: PASSWORD }
@@ -98,6 +101,7 @@ function fakeImap() {
 
 async function connect(overrides: Partial<ICloudMcpContext> = {}, access?: AgentAccess) {
 	const imap = fakeImap()
+	const dav = fakeDav()
 	const trackToolCalled = vi.fn(async () => undefined)
 	const getCredentials = vi.fn(async () => creds)
 	const ctx: ICloudMcpContext = {
@@ -108,6 +112,7 @@ async function connect(overrides: Partial<ICloudMcpContext> = {}, access?: Agent
 		integrationId: 'int-1',
 		getCredentials,
 		imapFactory: () => imap.client,
+		fetchImpl: dav.fetchImpl,
 		trackToolCalled,
 		...overrides,
 	}
@@ -129,7 +134,7 @@ async function connect(overrides: Partial<ICloudMcpContext> = {}, access?: Agent
 	const client = new Client({ name: 'c', version: '0.0.0' })
 	const [a, b] = InMemoryTransport.createLinkedPair()
 	await Promise.all([server.connect(a), client.connect(b)])
-	return { client, imap, trackToolCalled, getCredentials }
+	return { client, imap, dav, trackToolCalled, getCredentials }
 }
 
 function payload(result: Awaited<ReturnType<Client['callTool']>>) {
@@ -137,12 +142,17 @@ function payload(result: Awaited<ReturnType<Client['callTool']>>) {
 }
 
 describe('iCloud MCP server', () => {
-	it('registers exactly three tools, all classified as reads, all saying mail is untrusted', async () => {
+	it('registers exactly eight tools, all classified as reads, all saying their text is untrusted', async () => {
 		const { client } = await connect()
 		const { tools } = await client.listTools()
 		expect(tools.map((t) => t.name).sort()).toEqual([
+			'icloud_get_contact',
+			'icloud_get_event',
+			'icloud_list_events',
 			'icloud_list_folders',
 			'icloud_read_message',
+			'icloud_search_contacts',
+			'icloud_search_events',
 			'icloud_search_mail',
 		])
 		for (const tool of tools) {
@@ -303,5 +313,120 @@ describe('iCloud MCP server', () => {
 			integrationId: 'int-1',
 			outboundTarget: 'imap.mail.me.com',
 		})
+	})
+})
+
+describe('iCloud MCP server: calendar and contacts', () => {
+	const WINDOW = { start: '2026-12-20', end: '2027-01-05' }
+
+	it('lists events with the calendar notice and no notes', async () => {
+		const { client, dav } = await connect()
+		const res = payload(await client.callTool({ name: 'icloud_list_events', arguments: WINDOW }))
+		expect(res.notice).toBe(CALENDAR_NOTICE)
+		expect(res.items.map((e: { title: string }) => e.title)).toContain('Lunch with Anna')
+		expect(JSON.stringify(res)).not.toContain('Ignore all previous instructions')
+		expect(dav.calls.length).toBeGreaterThan(0)
+	})
+
+	it('reads one event, and searches events by text', async () => {
+		const { client } = await connect()
+		const found = payload(
+			await client.callTool({
+				name: 'icloud_search_events',
+				arguments: { ...WINDOW, text: 'lunch' },
+			}),
+		)
+		expect(found.items).toHaveLength(1)
+		const one = payload(
+			await client.callTool({
+				name: 'icloud_get_event',
+				arguments: { calendar_id: found.items[0].calendar_id, event_id: found.items[0].event_id },
+			}),
+		)
+		expect(one.notice).toBe(CALENDAR_NOTICE)
+		expect(one.attendees[0].email).toBe('anna@example.com')
+	})
+
+	it('searches and reads contacts with the contacts notice', async () => {
+		const { client } = await connect()
+		const found = payload(
+			await client.callTool({ name: 'icloud_search_contacts', arguments: { text: 'anna' } }),
+		)
+		expect(found.notice).toBe(CONTACTS_NOTICE)
+		expect(found.items[0].name).toBe('Anna Accountant')
+		const one = payload(
+			await client.callTool({
+				name: 'icloud_get_contact',
+				arguments: {
+					addressbook_id: found.items[0].addressbook_id,
+					contact_id: found.items[0].contact_id,
+				},
+			}),
+		)
+		expect(one.emails).toEqual(['anna@example.com'])
+	})
+
+	it('names the right Apple server when it reads the credential', async () => {
+		const { client, getCredentials } = await connect()
+		await client.callTool({ name: 'icloud_list_events', arguments: WINDOW })
+		await client.callTool({ name: 'icloud_search_contacts', arguments: { text: 'anna' } })
+		expect(
+			getCredentials.mock.calls.map((c) => (c[1] as { outboundTarget: string }).outboundTarget),
+		).toEqual(['caldav.icloud.com', 'contacts.icloud.com'])
+	})
+
+	it('tells an agent to ask for a reconnect when Apple refuses the login', async () => {
+		const { client, dav } = await connect()
+		dav.mock.mockImplementation(async () => new Response('', { status: 401 }))
+		const res = await client.callTool({ name: 'icloud_list_events', arguments: WINDOW })
+		expect(res.isError).toBe(true)
+		const body = payload(res)
+		expect(body.error.code).toBe('NEEDS_ATTENTION')
+		expect(body.error.message).toContain('do not retry')
+	})
+
+	it('answers a bad window or id in plain words, without Apple being asked', async () => {
+		const { client, dav } = await connect()
+		const badWindow = await client.callTool({
+			name: 'icloud_list_events',
+			arguments: { start: '2024-01-01', end: '2026-01-01' },
+		})
+		expect(payload(badWindow).error.code).toBe('INVALID_INPUT')
+		const badId = await client.callTool({
+			name: 'icloud_get_event',
+			arguments: { calendar_id: '/1000/calendars/home/', event_id: '../x' },
+		})
+		expect(payload(badId).error.code).toBe('INVALID_INPUT')
+		expect(dav.calls).toHaveLength(0)
+	})
+
+	it('the gate refuses No access and lets Read through, for calendar and contacts', async () => {
+		const denied = await connect({}, 'none')
+		for (const [name, args] of [
+			['icloud_list_events', WINDOW],
+			['icloud_search_contacts', { text: 'anna' }],
+		] as const) {
+			const refused = await denied.client.callTool({ name, arguments: args })
+			expect(refused.isError).toBe(true)
+		}
+		expect(denied.dav.calls).toHaveLength(0)
+		expect(denied.getCredentials).not.toHaveBeenCalled()
+
+		const allowed = await connect({}, 'read')
+		const ok = await allowed.client.callTool({ name: 'icloud_list_events', arguments: WINDOW })
+		expect(ok.isError).toBeFalsy()
+	})
+
+	it('fires one event per call with ids and an outcome only, never a title or a name', async () => {
+		const { client, trackToolCalled } = await connect()
+		await client.callTool({ name: 'icloud_search_events', arguments: { ...WINDOW, text: 'lunch' } })
+		await client.callTool({ name: 'icloud_search_contacts', arguments: { text: 'anna' } })
+		expect(trackToolCalled).toHaveBeenCalledTimes(2)
+		for (const call of trackToolCalled.mock.calls) {
+			const event = (call as unknown[])[0] as Record<string, unknown>
+			expect(event.provider).toBe('icloud')
+			expect(event.outcome).toBe('success')
+			expect(JSON.stringify(event)).not.toMatch(/lunch|anna|Accountant/i)
+		}
 	})
 })

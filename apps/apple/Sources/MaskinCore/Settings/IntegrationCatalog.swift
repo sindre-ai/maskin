@@ -166,7 +166,7 @@ public enum IntegrationCatalog {
 			category: .analytics, addedOn: "2026-11-21", description: "Run data notebooks and read their results"),
 		"hubspot": Entry(
 			category: .salesAndPayments, featured: 8, addedOn: "2026-11-22", description: "Read and update contacts, companies and deals"),
-		"icloud": Entry(category: .emailAndCalendar, description: "Search and read your iCloud mail"),
+		"icloud": Entry(category: .emailAndCalendar, description: "Search and read your iCloud mail, calendar and contacts"),
 		"intercom": Entry(
 			category: .chatAndSocial, addedOn: "2026-11-22", description: "Read customer chats and reply to them"),
 		"klaviyo": Entry(
