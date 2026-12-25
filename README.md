@@ -325,7 +325,7 @@ All endpoints are under `/api`. Most need `Authorization: Bearer <api-key>` and 
 
 ## License
 
-Apache 2.0, except `modules/`, which is not open source. See [LICENSE](LICENSE) for the Apache text. Each folder under `modules/` carries its own `LICENSE` (for example [modules/mandat/LICENSE](modules/mandat/LICENSE)) and Apache 2.0 does not apply to it. Anyone who wants to use a `modules/` folder needs a separate written licence from Sindre AI.
+Apache 2.0, except `modules/`, which is not open source. See [LICENSE](LICENSE) for the Apache text. Each folder under `modules/` carries its own `LICENSE` (for example [modules/mandat/LICENSE](modules/mandat/LICENSE)) and Apache 2.0 does not apply to it. Anyone who wants to use a `modules/` folder needs a separate written licence from Mesh Firm ApS.
 
 ### Contributing
 
