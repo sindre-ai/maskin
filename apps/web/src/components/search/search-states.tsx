@@ -3,6 +3,7 @@ import { Skeleton } from '@/components/shared/loading-skeleton'
 import { Button } from '@/components/ui/button'
 import type { EmptyExplanation, WordHit } from '@/lib/search/empty-state'
 import { WifiOff } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 // First load, nothing earlier to show: six rows the height of a result.
 export function ResultsSkeleton() {
@@ -30,13 +31,14 @@ export function ResultsError({
 	offline: boolean
 	onRetry: () => void
 }) {
+	const { t } = useTranslation('search')
 	return (
 		<div role="alert" className="px-3 py-8 text-center md:px-5">
 			<p className="text-sm font-medium text-foreground">
-				{offline ? "You're offline" : "Couldn't run that search"}
+				{offline ? t('error.offlineTitle') : t('error.failedTitle')}
 			</p>
 			<p className="mt-1 text-xs text-muted-foreground">
-				{offline ? 'Reconnect to search.' : 'Your filters are kept. Try again in a moment.'}
+				{offline ? t('error.offlineBody') : t('error.failedBody')}
 			</p>
 			<Button
 				variant="outline"
@@ -45,48 +47,48 @@ export function ResultsError({
 				disabled={offline}
 				onClick={onRetry}
 			>
-				Retry
+				{t('action.retry')}
 			</Button>
 		</div>
 	)
 }
 
 export function OfflineNotice() {
+	const { t } = useTranslation('search')
 	return (
 		<output className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
 			<WifiOff aria-hidden="true" className="size-3.5" />
-			You're offline. These results may be out of date.
+			{t('notice.offline')}
 		</output>
 	)
 }
 
 export function SlowNotice() {
-	return (
-		<output className="block text-[11.5px] text-muted-foreground">
-			Still searching. Results may be incomplete.
-		</output>
-	)
+	const { t } = useTranslation('search')
+	return <output className="block text-[11.5px] text-muted-foreground">{t('notice.slow')}</output>
 }
 
 export function PartialNotice({ onRetry }: { onRetry: () => void }) {
+	const { t } = useTranslation('search')
 	return (
 		<p className="text-[11.5px] text-muted-foreground">
-			Some results couldn't be loaded, so these counts may be incomplete.{' '}
+			{t('notice.partial')}{' '}
 			<button
 				type="button"
 				onClick={onRetry}
 				className="underline underline-offset-2 hover:text-foreground"
 			>
-				Retry
+				{t('action.retry')}
 			</button>
 		</p>
 	)
 }
 
 export function CapNotice({ shown, total }: { shown: number; total: number }) {
+	const { t } = useTranslation('search')
 	return (
 		<p className="px-3 pb-8 text-[11.5px] text-muted-foreground md:px-5">
-			Showing {shown} of {total}. Add a filter to narrow the list.
+			{t('notice.cap', { shown, total })}
 		</p>
 	)
 }
@@ -113,6 +115,7 @@ export function EmptyResults({
 	onAsk,
 	askName,
 }: EmptyResultsProps) {
+	const { t } = useTranslation('search')
 	const { title, wordNotes, hits, filtered, withoutStatuses, everything } = explanation
 	return (
 		<div className="flex flex-col items-center px-3 md:px-5">
@@ -123,12 +126,11 @@ export function EmptyResults({
 					[
 						...wordNotes,
 						withoutStatuses !== null && withoutStatuses > 0
-							? `Clearing the status filter would give ${withoutStatuses} result${withoutStatuses === 1 ? '' : 's'}.`
+							? t('empty.clearStatus', { count: withoutStatuses })
 							: '',
 					]
 						.filter(Boolean)
-						.join(' ') ||
-					'Search looks across chats, flows, agents, people, items and automations. Try a shorter word.'
+						.join(' ') || t('empty.hint')
 				}
 				action={
 					<div className="flex flex-col items-center gap-3">
@@ -143,7 +145,7 @@ export function EmptyResults({
 										className="rounded-full max-[1024.02px]:min-h-11"
 										onClick={() => onApplyWord(hit)}
 									>
-										Filter by {hit.label}
+										{t('field.filterBy', { label: hit.label })}
 									</Button>
 								))}
 							</div>
@@ -156,7 +158,7 @@ export function EmptyResults({
 								className="max-[1024.02px]:min-h-11"
 								onClick={onAsk}
 							>
-								Ask {askName ?? 'Chief of Staff'}
+								{t('empty.ask', { name: askName ?? 'Chief of Staff' })}
 							</Button>
 						) : null}
 						{filtered ? (
@@ -168,7 +170,7 @@ export function EmptyResults({
 									className="max-[1024.02px]:min-h-11"
 									onClick={onClearFilters}
 								>
-									Clear filters
+									{t('filters.clear')}
 								</Button>
 								{everything > 0 && query ? (
 									<Button
@@ -177,8 +179,7 @@ export function EmptyResults({
 										className="max-[1024.02px]:min-h-11"
 										onClick={onClearFilters}
 									>
-										Search “{query}” in everything · {everything} result
-										{everything === 1 ? '' : 's'}
+										{t('empty.searchEverything', { query, count: everything })}
 									</Button>
 								) : null}
 							</div>

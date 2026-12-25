@@ -4,6 +4,7 @@
 // plain data out; the page only renders it.
 
 import { type Pill, type SearchParts, addPill, hasPill } from './parts'
+import { st } from './t'
 import { type Vocabulary, pillLabel } from './vocabulary'
 
 export interface WordHit {
@@ -115,11 +116,11 @@ export function explainEmpty(input: {
 	const hits = findFilterWords(parts, vocab)
 	const hasStatusPill = parts.pills.some((p) => p.kind === 'status')
 	return {
-		title: filtered ? 'No results with these filters' : `Nothing matches “${text}”`,
+		title: filtered ? st('empty.titleFiltered') : st('empty.title', { text }),
 		wordNotes: hits.map((hit) =>
 			hit.kind === 'status'
-				? `“${hit.word}” is a status. Choose it below to filter by status.`
-				: `“${hit.word}” is a type. Choose it below to filter by type.`,
+				? st('empty.noteStatus', { word: hit.word })
+				: st('empty.noteType', { word: hit.word }),
 		),
 		hits,
 		filtered,

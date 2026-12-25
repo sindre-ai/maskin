@@ -1,15 +1,15 @@
-export const BROWSE_HINT = 'Browse mode: use the mockup'
-export const REVIEW_HINT = 'Hold Alt to click through'
+import { useTranslation } from 'react-i18next'
 
 /** One line beside the Browse and Review control that says what the current mode does. */
 export function ModeHint({ review }: { review: boolean }) {
+	const { t } = useTranslation('fileview')
 	return (
 		<span
 			aria-live="polite"
 			className="mr-1 hidden whitespace-nowrap text-xs text-muted-foreground lg:inline"
 			data-testid="mode-hint"
 		>
-			{review ? REVIEW_HINT : BROWSE_HINT}
+			{review ? t('modeHint.review') : t('modeHint.browse')}
 		</span>
 	)
 }

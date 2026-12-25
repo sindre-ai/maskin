@@ -14,6 +14,7 @@ import { getStoredActor } from '@/lib/auth'
 import type { AttachingObject } from '@/lib/viewer-provenance'
 import { Search } from 'lucide-react'
 import { type ChangeEvent, type KeyboardEvent, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // Who receives a review round, and how the reviewer changes it.
 //
@@ -97,6 +98,7 @@ export function RoundToRow({
 	onPick: (agent: ReceiverAgent | null) => void
 	disabled?: boolean
 }) {
+	const { t } = useTranslation('files')
 	const selfActorId = getStoredActor()?.id ?? null
 	const { pool, conversations, participantIds } = usePickerPool(workspaceId, chatId)
 	const [open, setOpen] = useState(false)
@@ -134,7 +136,7 @@ export function RoundToRow({
 
 	return (
 		<div className="relative flex items-center gap-2 text-xs" data-testid="panel-to-row">
-			<span className="shrink-0 text-muted-foreground">To</span>
+			<span className="shrink-0 text-muted-foreground">{t('receiver.to')}</span>
 			<div className="min-w-0 flex-1">
 				{shown ? (
 					<span
@@ -154,7 +156,7 @@ export function RoundToRow({
 					</span>
 				) : (
 					<span className="text-muted-foreground" data-testid="panel-to-empty">
-						Choose who to send to
+						{t('receiver.prompt')}
 					</span>
 				)}
 			</div>
@@ -169,7 +171,7 @@ export function RoundToRow({
 				aria-expanded={open}
 				data-testid="panel-to-change"
 			>
-				{shown ? 'Change' : 'Choose'}
+				{shown ? t('receiver.change') : t('receiver.choose')}
 			</Button>
 			<MentionPicker
 				open={open}
@@ -192,8 +194,8 @@ export function RoundToRow({
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
 							onKeyDown={onKeyDown}
-							placeholder="Search agents"
-							aria-label="Search agents"
+							placeholder={t('receiver.search')}
+							aria-label={t('receiver.search')}
 							className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground max-md:min-h-11"
 						/>
 					</label>

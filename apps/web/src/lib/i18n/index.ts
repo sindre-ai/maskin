@@ -1,12 +1,19 @@
 import sharedEn from '@maskin/shared/i18n/shared.en.json'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import fileviewEn from '../../locales/fileview.en.json'
+import filereviewEn from '../../locales/filereview.en.json'
+import filesEn from '../../locales/files.en.json'
+import searchEn from '../../locales/search.en.json'
 import webEn from '../../locales/web.en.json'
 import { getUiLanguage, onUiLanguageChange } from '../ui-language'
 
-// Two namespaces. "web" is the text only the web app shows; "shared" is the wording web and the
-// iPhone app both show (packages/shared/i18n), so the two do not drift. Keys are flat and the
-// separator is off, so a key like "action.save" is looked up as one string.
+// "web" is the text only the web app shows; "shared" is the wording web and the iPhone app both
+// show (packages/shared/i18n), so the two do not drift. The files and search area has four more,
+// each its own file so people working on them never touch the same one: "files" (the list, tags,
+// upload, actions), "fileview" (the viewer), "filereview" (review and comments on a file) and
+// "search" (the search page and the command palette). Keys are flat and the separator is off, so a
+// key like "action.save" is looked up as one string.
 export const DEFAULT_NS = 'web'
 
 function syncDocument(language: string): void {
@@ -17,11 +24,19 @@ function syncDocument(language: string): void {
 // when Danish is shown, so English people never download it.
 async function loadDanish(): Promise<void> {
 	if (i18n.hasResourceBundle('da', 'web')) return
-	const [web, shared] = await Promise.all([
+	const [web, files, fileview, filereview, search, shared] = await Promise.all([
 		import('../../locales/web.da.json'),
+		import('../../locales/files.da.json'),
+		import('../../locales/fileview.da.json'),
+		import('../../locales/filereview.da.json'),
+		import('../../locales/search.da.json'),
 		import('@maskin/shared/i18n/shared.da.json'),
 	])
 	i18n.addResourceBundle('da', 'web', web.default)
+	i18n.addResourceBundle('da', 'files', files.default)
+	i18n.addResourceBundle('da', 'fileview', fileview.default)
+	i18n.addResourceBundle('da', 'filereview', filereview.default)
+	i18n.addResourceBundle('da', 'search', search.default)
 	i18n.addResourceBundle('da', 'shared', shared.default)
 }
 
@@ -39,13 +54,20 @@ async function showLanguage(wanted: string): Promise<void> {
 
 void i18n.use(initReactI18next).init({
 	resources: {
-		en: { web: webEn, shared: sharedEn },
+		en: {
+			web: webEn,
+			files: filesEn,
+			fileview: fileviewEn,
+			filereview: filereviewEn,
+			search: searchEn,
+			shared: sharedEn,
+		},
 	},
 	lng: 'en',
 	fallbackLng: 'en',
 	supportedLngs: ['da', 'en'],
 	defaultNS: DEFAULT_NS,
-	ns: ['web', 'shared'],
+	ns: ['web', 'files', 'fileview', 'filereview', 'search', 'shared'],
 	keySeparator: false,
 	nsSeparator: ':',
 	interpolation: { escapeValue: false },

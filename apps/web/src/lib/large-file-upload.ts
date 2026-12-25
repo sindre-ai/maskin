@@ -1,6 +1,7 @@
 import { MAX_LARGE_FILE_SIZE_BYTES, maxFileSizeBytesFor } from '@maskin/shared'
 import { ApiError, type FileDetail, api } from './api'
 import { readFileAsBase64 } from './file-utils'
+import i18n from './i18n'
 
 /** What the uploader hands to `useUploadFile`: a file to send in parts, straight to storage. */
 export interface LargeFileUpload {
@@ -35,7 +36,11 @@ export function isLargeFile(file: File): boolean {
 export function assertUploadable(file: File): void {
 	if (file.size > MAX_LARGE_FILE_SIZE_BYTES) {
 		throw new Error(
-			`${file.name} is too large. The limit is ${MAX_LARGE_FILE_SIZE_BYTES / 1024 ** 3} GB.`,
+			i18n.t('upload.tooLarge', {
+				ns: 'files',
+				name: file.name,
+				limit: MAX_LARGE_FILE_SIZE_BYTES / 1024 ** 3,
+			}),
 		)
 	}
 }
@@ -61,7 +66,7 @@ export async function toUploadInput(
 }
 
 function abortError(): Error {
-	return new Error('Upload aborted')
+	return new Error(i18n.t('upload.aborted', { ns: 'files' }))
 }
 
 /** PUTs one part to its presigned URL and returns the ETag storage answered with. */
@@ -86,7 +91,7 @@ function putPart(
 			if (!etag) reject(new Error('Storage did not return an ETag. Check the bucket CORS rule.'))
 			else resolve(etag)
 		}
-		xhr.onerror = () => reject(new Error('Network error while uploading'))
+		xhr.onerror = () => reject(new Error(i18n.t('upload.networkError', { ns: 'files' })))
 		xhr.onabort = () => reject(abortError())
 		if (signal) {
 			if (signal.aborted) {

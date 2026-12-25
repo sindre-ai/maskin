@@ -4,23 +4,27 @@
 
 import { formatCompact } from '@/components/shared/relative-time'
 import type { SearchResultRow } from '@maskin/shared'
+import { st } from './t'
 
 // An automation's sub line is its trigger type. People know these as how it starts.
-const TRIGGER_TYPE_WORDS: Record<string, string> = {
-	cron: 'Schedule',
-	event: 'Event',
-	reminder: 'Reminder',
+const TRIGGER_TYPE_KEYS: Record<string, string> = {
+	cron: 'row.trigger.cron',
+	event: 'row.trigger.event',
+	reminder: 'row.trigger.reminder',
 }
 
 /** An object can have no title; its row still needs something to click. */
 export function rowTitle(row: Pick<SearchResultRow, 'title'>): string {
-	return row.title.trim() === '' ? 'Untitled' : row.title
+	return row.title.trim() === '' ? st('row.untitled') : row.title
 }
 
 /** The muted text after the title, or undefined when there is none. */
 export function rowSub(row: Pick<SearchResultRow, 'group' | 'sub'>): string | undefined {
 	if (!row.sub) return undefined
-	if (row.group === 'automations') return TRIGGER_TYPE_WORDS[row.sub] ?? row.sub
+	if (row.group === 'automations') {
+		const key = TRIGGER_TYPE_KEYS[row.sub]
+		return key ? st(key) : row.sub
+	}
 	return row.sub
 }
 
@@ -35,7 +39,7 @@ export function rowAge(row: Pick<SearchResultRow, 'group' | 'updatedAt'>): strin
  *  week or more is counted here. */
 export function shortAge(date: Date): string {
 	const days = Math.floor((Date.now() - date.getTime()) / 86_400_000)
-	if (days >= 7 && days < 30) return `${Math.floor(days / 7)}w`
+	if (days >= 7 && days < 30) return st('row.weeks', { count: Math.floor(days / 7) })
 	return formatCompact(date, 7)
 }
 

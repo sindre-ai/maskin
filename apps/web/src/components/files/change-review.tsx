@@ -16,8 +16,10 @@ import { getStoredActor } from '@/lib/auth'
 import { ChangeAppliedContext } from '@/lib/change-applied-context'
 import { type ReviewItem, buildReviewItems, wordDiff } from '@/lib/change-review'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { CircleAlert, X } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 type ChangeDto = FileProposalDto['changes'][number]
@@ -32,6 +34,7 @@ function reviewable(proposal: FileProposalDto): ChangeDto[] {
 const BUTTON_TOUCH = 'max-sm:h-10'
 
 function DiffText({ before, after }: { before: string; after: string }) {
+	const { t } = useTranslation('filereview')
 	const parts = useMemo(() => wordDiff(before, after), [before, after])
 	return (
 		<p className="whitespace-pre-wrap break-words text-[15px] leading-[1.7] text-foreground">
@@ -40,14 +43,14 @@ function DiffText({ before, after }: { before: string; after: string }) {
 				if (part.type === 'del')
 					return (
 						<del key={key} className="bg-status-failed-bg text-status-failed-text line-through">
-							<span className="sr-only">removed: </span>
+							<span className="sr-only">{t('change.removed')} </span>
 							{part.text}
 						</del>
 					)
 				if (part.type === 'ins')
 					return (
 						<ins key={key} className="bg-status-done-bg text-status-done-text underline">
-							<span className="sr-only">added: </span>
+							<span className="sr-only">{t('change.added')} </span>
 							{part.text}
 						</ins>
 					)
@@ -87,6 +90,7 @@ function ChangeCard({
 	registerAccept,
 	registerReject,
 }: ChangeCardProps) {
+	const { t } = useTranslation('filereview')
 	const [editing, setEditing] = useState(false)
 	const [draft, setDraft] = useState(change.newText)
 	const edited = draft !== change.newText
@@ -95,7 +99,7 @@ function ChangeCard({
 
 	return (
 		<section
-			aria-label={`Change ${number}`}
+			aria-label={t('change.card', { number })}
 			className={cn(
 				'overflow-hidden rounded-xl border bg-card shadow-xs transition-opacity duration-180',
 				stale ? 'border-border' : 'border-brand/30',
@@ -103,7 +107,7 @@ function ChangeCard({
 			)}
 		>
 			<div className="flex items-center gap-3 border-b border-border-subtle bg-surface-sunken px-3.5 py-2 text-xs">
-				<h3 className="shrink-0 font-bold text-foreground">Change {number}</h3>
+				<h3 className="shrink-0 font-bold text-foreground">{t('change.card', { number })}</h3>
 				{change.reason && (
 					<p title={change.reason} className="min-w-0 flex-1 truncate text-muted-foreground">
 						{change.reason}
@@ -118,7 +122,7 @@ function ChangeCard({
 						className={cn('-my-1 ml-auto h-7 shrink-0 px-2 text-xs', BUTTON_TOUCH)}
 						onClick={() => setEditing((v) => !v)}
 					>
-						{editing ? 'Done' : 'Edit'}
+						{editing ? t('change.done') : t('change.edit')}
 					</Button>
 				)}
 			</div>
@@ -127,7 +131,7 @@ function ChangeCard({
 				{editing && !stale ? (
 					<Textarea
 						autoResize
-						aria-label={`Edit change ${number}`}
+						aria-label={t('change.editLabel', { number })}
 						value={draft}
 						disabled={busy}
 						className="min-h-20 text-sm"
@@ -154,20 +158,18 @@ function ChangeCard({
 					className="mx-3.5 mb-3 flex items-start gap-2 rounded-lg bg-status-failed-bg px-3 py-2 text-xs text-status-failed-text"
 				>
 					<CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-					Couldn't apply this change. Try again.
+					{t('change.applyFailed')}
 				</p>
 			)}
 
 			<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-3.5 py-2.5">
 				{stale ? (
 					<p role="alert" className="text-xs text-warning max-sm:w-full">
-						The text this change applies to has been edited since.
+						{t('change.staleNote')}
 					</p>
 				) : (
 					<p className="text-xs text-muted-foreground max-sm:w-full">
-						{edited
-							? 'Your edit will be applied.'
-							: 'Click Edit to adjust the text before accepting.'}
+						{edited ? t('change.editApplied') : t('change.editHint')}
 					</p>
 				)}
 				<div className="flex items-center gap-2">
@@ -180,7 +182,7 @@ function ChangeCard({
 						className={BUTTON_TOUCH}
 						onClick={onReject}
 					>
-						Reject
+						{t('change.reject')}
 					</Button>
 					<Button
 						ref={registerAccept}
@@ -194,7 +196,13 @@ function ChangeCard({
 							if (!stale) onAccept(edited ? draft : undefined)
 						}}
 					>
-						{applying ? 'Applying…' : stale ? "Can't apply" : failed ? 'Retry' : 'Accept'}
+						{applying
+							? t('change.applying')
+							: stale
+								? t('change.cantApply')
+								: failed
+									? t('change.retry')
+									: t('change.accept')}
 					</Button>
 				</div>
 			</div>
@@ -203,9 +211,10 @@ function ChangeCard({
 }
 
 function BannerSkeleton() {
+	const { t } = useTranslation('filereview')
 	return (
 		<output
-			aria-label="Loading proposed changes"
+			aria-label={t('change.loading')}
 			className="flex items-center gap-3 rounded-xl border border-border bg-surface-sunken px-4 py-3"
 		>
 			<Skeleton className="h-5 w-5 rounded-full" />
@@ -241,14 +250,13 @@ function ActionBar({
 	onRejectAll: () => void
 	onClose: () => void
 }) {
+	const { t } = useTranslation('filereview')
 	return (
 		<section
-			aria-label="Review actions"
+			aria-label={t('change.actions')}
 			className="sticky bottom-5 z-10 mx-auto flex w-full max-w-full flex-wrap items-center justify-between gap-3 rounded-xl bg-primary px-4 py-3 text-primary-foreground shadow-lg ease-brand motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-200 md:w-fit"
 		>
-			<p className="text-sm font-medium">
-				{count} {count === 1 ? 'change' : 'changes'} from {agent}
-			</p>
+			<p className="text-sm font-medium">{t('change.fromAgent', { count, agent })}</p>
 			<div className="flex items-center gap-2">
 				<Button
 					type="button"
@@ -261,7 +269,7 @@ function ActionBar({
 					)}
 					onClick={onRejectAll}
 				>
-					Reject all
+					{t('change.rejectAll')}
 				</Button>
 				<Button
 					type="button"
@@ -271,13 +279,13 @@ function ActionBar({
 					className={BUTTON_TOUCH}
 					onClick={onAcceptAll}
 				>
-					{accepting ? 'Applying…' : 'Accept all'}
+					{accepting ? t('change.applying') : t('change.acceptAll')}
 				</Button>
 				<Button
 					type="button"
 					variant="ghost"
 					size="icon"
-					aria-label="Leave review without deciding"
+					aria-label={t('change.leave')}
 					className="size-9 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground max-sm:size-10"
 					onClick={onClose}
 				>
@@ -299,6 +307,7 @@ export function ChangeReviewView({
 	onClose,
 	onApplied,
 }: ChangeReviewViewProps) {
+	const { t } = useTranslation('filereview')
 	const accept = useAcceptChange(file.workspaceId, file.id)
 	const reject = useRejectChange(file.workspaceId, file.id)
 	const acceptAll = useAcceptAll(file.workspaceId, file.id)
@@ -409,7 +418,7 @@ export function ChangeReviewView({
 					setRefusedStale((s) => new Set([...s, ...staleIds]))
 					setFocusReject(order.find((id) => staleIds.includes(id)) ?? null)
 				} else {
-					toast.error("Couldn't apply these changes. Try again.")
+					toast.error(i18n.t('change.applyAllFailed', { ns: 'filereview' }))
 					void refresh()
 				}
 			} finally {
@@ -443,9 +452,7 @@ export function ChangeReviewView({
 					return (
 						<div key={item.key} className="flex items-center gap-3 text-xs text-muted-foreground">
 							<span aria-hidden="true" className="h-px flex-1 bg-border-subtle" />
-							<span>
-								{item.count} unchanged {item.count === 1 ? 'block' : 'blocks'}
-							</span>
+							<span>{t('change.unchangedBlocks', { count: item.count })}</span>
 							<span aria-hidden="true" className="h-px flex-1 bg-border-subtle" />
 						</div>
 					)
@@ -500,6 +507,7 @@ function ProposalBanner({
 	reviewing: boolean
 	onToggle: () => void
 }) {
+	const { t } = useTranslation('filereview')
 	return (
 		<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-sunken px-4 py-3">
 			<div className="flex min-w-0 items-center gap-3">
@@ -509,12 +517,17 @@ function ProposalBanner({
 					id={proposal.author.id}
 				/>
 				<p className="text-[13px] text-foreground">
-					<span className="font-bold">{proposal.author.name}</span> proposed {count}{' '}
-					{count === 1 ? 'change' : 'changes'} to this text.
+					<Trans
+						ns="filereview"
+						i18nKey="change.proposed"
+						count={count}
+						values={{ name: proposal.author.name }}
+						components={{ b: <span className="font-bold" /> }}
+					/>
 				</p>
 			</div>
 			<Button type="button" size="sm" aria-pressed={reviewing} onClick={onToggle}>
-				Review changes
+				{t('change.review')}
 			</Button>
 		</div>
 	)

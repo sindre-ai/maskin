@@ -1,3 +1,5 @@
+import { st } from './t'
+
 // Words the search field understands: which typed words name an object type and
 // which name a status group. Pure data, built from the workspace's real types, so
 // a workspace without a given type never gets a pill for it.
@@ -9,12 +11,9 @@
 export const STATUS_GROUPS = ['needs_you', 'in_progress', 'new', 'done', 'archived'] as const
 export type StatusGroup = (typeof STATUS_GROUPS)[number]
 
-export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = {
-	needs_you: 'Needs you',
-	in_progress: 'In progress',
-	new: 'New',
-	done: 'Done',
-	archived: 'Archived',
+/** The status group's name for the reader (Needs you, In progress, ...). */
+export function statusGroupLabel(group: StatusGroup): string {
+	return st(`status.${group}`)
 }
 
 export function isStatusGroup(value: string): value is StatusGroup {
@@ -41,12 +40,9 @@ const SCOPE_TYPES: VocabularyType[] = [
 
 // The kinds of file the search tells apart. They have a label for the pill and the chip, but no
 // typed word: "image" or "page" in a query stays a word. The @ menu offers them (@image, @html, @pdf).
-const FILE_KIND_LABELS: ReadonlyArray<[string, string]> = [
-	['file_image', 'Images'],
-	['file_html', 'Pages'],
-	['file_document', 'Documents'],
-	['file_other', 'Other files'],
-]
+const FILE_KIND_KEYS = ['file_image', 'file_html', 'file_document', 'file_other']
+// The scopes whose plural name is ours to translate; a workspace's own item types bring theirs.
+const SCOPE_KEYS = new Set(SCOPE_TYPES.map((t) => t.key))
 
 // Typed synonyms for a type key. They only activate when that key exists.
 const TYPE_SYNONYMS: Record<string, string[]> = {
@@ -127,10 +123,11 @@ export function buildVocabulary(
 	}
 
 	const typeWords = new Map<string, string>()
-	const typeLabels = new Map<string, string>(FILE_KIND_LABELS)
+	// Typed words below stay English (they are what the parser reads); only the shown names follow the language.
+	const typeLabels = new Map<string, string>(FILE_KIND_KEYS.map((key) => [key, st(`type.${key}`)]))
 	for (const t of types.values()) {
 		const plural = t.plural ?? pluralize(t.label)
-		typeLabels.set(t.key, plural)
+		typeLabels.set(t.key, SCOPE_KEYS.has(t.key) ? st(`type.${t.key}`) : plural)
 		// People is a scope with a label for its chip and pill, not a typed word: "person" and
 		// "people" stay synonyms of contact, and only when the workspace has that type. Files are
 		// the same: "file" is too common a word to turn into a pill, the @ menu offers it.
@@ -159,8 +156,8 @@ export type PillKind = 'type' | 'status' | 'participant'
 export function pillLabel(vocab: Vocabulary, kind: PillKind, value: string): string {
 	if (kind === 'participant') {
 		const participant = vocab.participants.get(value)
-		return participant ? `@${participant.name}` : '@Unknown'
+		return participant ? `@${participant.name}` : st('pill.unknown')
 	}
-	if (kind === 'status') return isStatusGroup(value) ? STATUS_GROUP_LABELS[value] : value
+	if (kind === 'status') return isStatusGroup(value) ? statusGroupLabel(value) : value
 	return vocab.typeLabels.get(value) ?? value
 }

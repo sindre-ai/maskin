@@ -12,6 +12,7 @@ import type { AttachingObject } from '@/lib/viewer-provenance'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight, FileQuestion, FileText, MessageCircle } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 function fileText(file: FileDetail): string {
 	return file.encoding === 'utf8' ? file.content : decodeBase64Utf8(file.content)
@@ -89,6 +90,7 @@ export function FileReadView({
 	onOpenEditor: () => void
 	onAsk: () => void
 }) {
+	const { t } = useTranslation('fileview')
 	const { title, body } = useMemo(() => splitHeadingTitle(fileText(file)), [file])
 	const lines = useMemo(() => linesOf(body), [body])
 	const asDocument = useMemo(() => hasBlockStructure(body), [body])
@@ -144,7 +146,7 @@ export function FileReadView({
 										/>
 									)}
 									<span className="min-w-0 flex-1 truncate">
-										<span className="text-muted-foreground">Attached to </span>
+										<span className="text-muted-foreground">{t('read.attachedTo')} </span>
 										<span className="font-semibold text-foreground">{a.title}</span>
 									</span>
 									{driver && (
@@ -172,7 +174,7 @@ export function FileReadView({
 
 				{isEmpty ? (
 					<p className="mt-8 border-t border-border py-3 text-[14px] text-muted-foreground">
-						This file has no text yet. Choose Edit and review to start writing.
+						{t('read.empty')}
 					</p>
 				) : asDocument ? (
 					<div className="mt-8">
@@ -180,7 +182,7 @@ export function FileReadView({
 					</div>
 				) : (
 					<section className="mt-8 flex flex-col gap-2">
-						<SectionLabel>Tap a line to pin a comment</SectionLabel>
+						<SectionLabel>{t('read.tapALine')}</SectionLabel>
 						<ul className="flex flex-col border-t border-border">
 							{lines.map((line, i) => (
 								// Lines can repeat, so the position is part of the identity.
@@ -211,16 +213,17 @@ export function FileReadView({
 							onClick={onAsk}
 						>
 							<MessageCircle aria-hidden="true" className="size-4 shrink-0" />
-							<span className="truncate">Ask about this file</span>
+							<span className="truncate">{t('read.ask')}</span>
 						</Button>
 						<Button
 							type="button"
 							variant="outline"
 							className="h-9 shrink-0 gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold hover:border-border-strong"
-							aria-label="Edit and review"
+							aria-label={t('read.editAndReview')}
 							onClick={onOpenEditor}
 						>
-							Edit<span className="max-sm:hidden"> and review</span>
+							{t('read.edit')}
+							<span className="max-sm:hidden"> {t('read.andReview')}</span>
 						</Button>
 					</div>
 				</div>
@@ -257,6 +260,7 @@ export function FileLoadError({
 	notFound: boolean
 	onRetry: () => void
 }) {
+	const { t } = useTranslation('fileview')
 	return (
 		<div
 			className="flex h-full w-full items-center justify-center p-8"
@@ -264,15 +268,11 @@ export function FileLoadError({
 		>
 			<EmptyState
 				icon={<FileQuestion size={24} aria-hidden="true" />}
-				title={notFound ? 'File not found' : 'Could not load this file'}
-				description={
-					notFound
-						? 'This file may have been deleted, or you might not have access to it.'
-						: 'Check your connection and try again.'
-				}
+				title={notFound ? t('read.notFound') : t('read.loadFailed')}
+				description={notFound ? t('read.notFoundDescription') : t('read.loadFailedDescription')}
 				action={
 					<Button type="button" variant="outline" size="sm" onClick={onRetry}>
-						Try again
+						{t('read.tryAgain')}
 					</Button>
 				}
 			/>
