@@ -17,6 +17,7 @@ import { PgNotifyBridge } from '@maskin/realtime'
 import { S3StorageProvider } from '@maskin/storage'
 import { eq, sql } from 'drizzle-orm'
 import { createApp } from './app-factory'
+import { DecisionReviewJob } from './jobs/decision-review'
 import { FileUploadReaperJob } from './jobs/file-upload-reaper'
 import { HeldSendSweeperJob } from './jobs/held-send-sweeper'
 import { ChainSnapshotJob } from './jobs/keychain-chain-snapshot'
@@ -479,6 +480,12 @@ const heldSendSweeperJob = new HeldSendSweeperJob(db)
 heldSendSweeperJob.start()
 logger.info('Held send sweeper started')
 
+// Decision records: asks the decider once a day whether a decision whose review date has come
+// worked. Does nothing in a workspace with no decision records.
+const decisionReviewJob = new DecisionReviewJob(db)
+decisionReviewJob.start()
+logger.info('Decision review job started')
+
 // Telnyx call recordings: downloads every recording Telnyx holds and saves it as a Maskin
 // file linked to the person and the outbound loop. No model in the path. Off unless
 // TELNYX_RECORDING_SYNC_WORKSPACE_ID, _ACTOR_ID (the agent granted the Telnyx key) and
@@ -767,6 +774,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	youtubeActionsSweepJob.stop()
 	oauthSweeper.stop()
 	keychainUndoSweeperJob.stop()
+	decisionReviewJob.stop()
 	heldSendSweeperJob.stop()
 	fileUploadReaperJob.stop()
 	upgradeLegacyCredentialsJob.stop()

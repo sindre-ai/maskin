@@ -39,6 +39,7 @@ import {
 } from '../lib/comment-responder-claims'
 import { postComment } from '../lib/comments'
 import { findDecisionCardAsker } from '../lib/decision-card-asker'
+import { maybeRecordReviewAnswer } from '../lib/decision-review/review'
 import {
 	DoneWhenError,
 	approveDraftDoneWhen,
@@ -850,6 +851,13 @@ app.openapi(createCommentRoute, (async (c) => {
 	}
 
 	if (actorType === 'human' && parentEventId !== undefined) {
+		void maybeRecordReviewAnswer(db, {
+			workspaceId,
+			actorId,
+			objectId: body.entity_id,
+			parentEventId,
+			content: body.content,
+		})
 		void maybeTrackOnboardingResearchAnswered(db, {
 			workspaceId,
 			actorId,

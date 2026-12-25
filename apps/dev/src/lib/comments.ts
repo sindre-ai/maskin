@@ -51,6 +51,12 @@ export interface PostCommentInput {
 	youtubeActionId?: string
 	/** The hash of the request the card showed, so a tap is checked against what the person saw. */
 	youtubePayloadHash?: string
+	/**
+	 * The decision record this card asks the decider about (see `lib/decision-review`). Set only by
+	 * the server when it draws a review card, never taken from a request body, so a person's tap on
+	 * a card is only ever read as an answer for a record the server asked about.
+	 */
+	decisionReviewId?: string
 }
 
 export interface PostCommentResult {
@@ -145,6 +151,7 @@ export async function postComment(
 				...(input.approvedSendHash ? { approved_send_hash: input.approvedSendHash } : {}),
 				...(input.youtubeActionId ? { youtube_action_id: input.youtubeActionId } : {}),
 				...(input.youtubePayloadHash ? { youtube_payload_hash: input.youtubePayloadHash } : {}),
+				...(input.decisionReviewId ? { decision_review_id: input.decisionReviewId } : {}),
 			},
 		})
 
