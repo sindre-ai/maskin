@@ -27,6 +27,12 @@ struct ForYouUrgencyTests {
 		#expect(u?.isHot == true)
 	}
 
+	@Test func theBlockingCheckLeavesTheTextAlone() {
+		let blocked = card(status: "blocked", summary: "The note is due 15 Oct.")
+		#expect(ForYouUrgency.blocking(for: blocked, agent: "Forge")?.text == "Holding up Forge")
+		#expect(ForYouUrgency.blocking(for: card(summary: "The note is due 15 Oct."), agent: "Forge") == nil)
+	}
+
 	@Test func aDueDateInTheAgentsWordsBecomesTheChip() {
 		let u = ForYouUrgency.make(for: card(summary: "The note is due 15 Oct, before the call."), agent: "Forge")
 		#expect(u?.kind == .due)
