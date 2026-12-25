@@ -4,22 +4,36 @@ import {
 	events,
 	actors,
 	apiKeys,
+	commentMentions,
+	conversationParticipants,
 	deviceAuthCodes,
 	deviceTokens,
+	jobGoAheads,
 	liveActivityCards,
 	liveActivityTokens,
+	messageReactions,
+	messageThreadReads,
+	messages,
 	notificationPreferences,
 	notifications,
 	objects,
 	readState,
 	sessions,
 	subscriptions,
+	voiceSessions,
+	workspaceInvitations,
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
 import { and, eq, isNull } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { insertActor, insertObject, insertSession, insertWorkspace } from '../factories'
+import {
+	insertActor,
+	insertConversation,
+	insertObject,
+	insertSession,
+	insertWorkspace,
+} from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
 import { db, sql } from './global-setup'
 
@@ -341,6 +355,142 @@ describe('account deletion (integration)', () => {
 			settings: { billing: { plan: 'pro', stripe_subscription_id: 'sub_123', status: 'canceled' } },
 		})
 		expect((await del()).status).toBe(200)
+	})
+
+	// Rows of one person in the tables that hold their own activity on content that stays.
+	async function activityRowsFor(actorId: string, email: string) {
+		const stranger = await insertActor(db, { type: 'human' })
+		const ws = await insertWorkspace(db, stranger.id)
+		const agent = await insertActor(db, { type: 'agent' })
+		const job = await insertObject(db, ws.id, stranger.id, { type: 'task' })
+		const convo = await insertConversation(db, ws.id, stranger.id)
+		const [root] = await db
+			.insert(messages)
+			.values({ conversationId: convo.id, actorId: stranger.id, content: 'hello' })
+			.returning()
+		await db.insert(conversationParticipants).values([
+			{ conversationId: convo.id, actorId, addedBy: stranger.id },
+			{ conversationId: convo.id, actorId: stranger.id },
+		])
+		await db.insert(messageThreadReads).values({
+			actorId,
+			rootMessageId: root.id,
+			lastReadMessageId: root.id,
+		})
+		await db.insert(messageReactions).values({ messageId: root.id, actorId, emoji: 'x' })
+		await db.insert(commentMentions).values({ workspaceId: ws.id, actorId, entityId: job.id })
+		await db.insert(jobGoAheads).values({
+			workspaceId: ws.id,
+			objectId: job.id,
+			grantedBy: actorId,
+			via: 'card',
+			recordedBy: stranger.id,
+		})
+		await db
+			.insert(voiceSessions)
+			.values({
+				workspaceId: ws.id,
+				agentActorId: agent.id,
+				humanActorId: actorId,
+				status: 'ended',
+			})
+		await db.insert(workspaceInvitations).values({
+			workspaceId: ws.id,
+			email,
+			role: 'member',
+			tokenHash: `hash-${actorId}`,
+			invitedByActorId: stranger.id,
+			expiresAt: new Date(Date.now() + 60_000),
+		})
+		return { stranger, ws, root }
+	}
+
+	const activityCounts = async (actorId: string) => ({
+		participants: (
+			await db
+				.select()
+				.from(conversationParticipants)
+				.where(eq(conversationParticipants.actorId, actorId))
+		).length,
+		threadReads: (
+			await db.select().from(messageThreadReads).where(eq(messageThreadReads.actorId, actorId))
+		).length,
+		reactions: (
+			await db.select().from(messageReactions).where(eq(messageReactions.actorId, actorId))
+		).length,
+		mentions: (await db.select().from(commentMentions).where(eq(commentMentions.actorId, actorId)))
+			.length,
+		goAheads: (await db.select().from(jobGoAheads).where(eq(jobGoAheads.grantedBy, actorId)))
+			.length,
+		voice: (await db.select().from(voiceSessions).where(eq(voiceSessions.humanActorId, actorId)))
+			.length,
+	})
+
+	it('erases the person’s chat, mention, go-ahead, voice and invitation data, and only theirs', async () => {
+		const [self] = await db.select().from(actors).where(eq(actors.id, me.id))
+		const email = self?.email as string
+		const mine = await activityRowsFor(me.id, email.toUpperCase())
+		// Someone else's rows in the same tables, and an invitation to another address, must survive.
+		const other = await insertActor(db, { type: 'human', email: 'other-person@example.com' })
+		await db
+			.insert(conversationParticipants)
+			.values({
+				conversationId: (await insertConversation(db, mine.ws.id, other.id)).id,
+				actorId: other.id,
+			})
+		await db
+			.insert(messageReactions)
+			.values({ messageId: mine.root.id, actorId: other.id, emoji: 'y' })
+		await db.insert(workspaceInvitations).values({
+			workspaceId: mine.ws.id,
+			email: 'other-person@example.com',
+			role: 'member',
+			tokenHash: `hash-other-${other.id}`,
+			invitedByActorId: mine.stranger.id,
+			expiresAt: new Date(Date.now() + 60_000),
+		})
+		expect(await activityCounts(me.id)).toEqual({
+			participants: 1,
+			threadReads: 1,
+			reactions: 1,
+			mentions: 1,
+			goAheads: 1,
+			voice: 1,
+		})
+
+		expect((await del()).status).toBe(200)
+
+		expect(await activityCounts(me.id)).toEqual({
+			participants: 0,
+			threadReads: 0,
+			reactions: 0,
+			mentions: 0,
+			goAheads: 0,
+			voice: 0,
+		})
+		// What the rows hung on stays.
+		expect(await db.select().from(messages).where(eq(messages.id, mine.root.id))).toHaveLength(1)
+		// Other people's rows stay.
+		expect(
+			await db
+				.select()
+				.from(conversationParticipants)
+				.where(eq(conversationParticipants.actorId, other.id)),
+		).toHaveLength(1)
+		expect(
+			await db.select().from(messageReactions).where(eq(messageReactions.actorId, other.id)),
+		).toHaveLength(1)
+		// The invitation stays, the address does not; the other invitation is untouched.
+		const invites = await db
+			.select()
+			.from(workspaceInvitations)
+			.where(eq(workspaceInvitations.workspaceId, mine.ws.id))
+		expect(invites).toHaveLength(2)
+		expect(
+			invites.map((i) => i.email).filter((e) => e.toLowerCase() === email.toLowerCase()),
+		).toEqual([])
+		expect(invites.some((i) => i.email.endsWith('@deleted.invalid'))).toBe(true)
+		expect(invites.some((i) => i.email === 'other-person@example.com')).toBe(true)
 	})
 
 	describe('with delete_sole_workspaces', () => {
