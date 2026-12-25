@@ -202,6 +202,84 @@ describe('decision records', () => {
 		expect(await records()).toHaveLength(0)
 	})
 
+	describe('a card that only approves a prepared message', () => {
+		const draft = { body: 'Hi Sarah, the invoice is attached.' }
+		const send = {
+			label: 'Send it',
+			recommended: true,
+			destructive: true,
+			consequences: ['The message goes out now', 'It cannot be recalled'],
+		}
+		const skip = { label: 'Skip', consequences: ['Nothing is sent', 'The draft stays'] }
+		const hold = { label: 'Hold', consequences: ['Nothing is sent', 'The draft waits'] }
+		const sendCard = (overrides: Record<string, unknown> = {}) =>
+			card({ draft, options: [send, skip], expires_at: undefined, ...overrides })
+
+		it('writes no record when a person taps Send it', async () => {
+			const obj = await task()
+			const posted = await storedCard(obj.id, sendCard())
+			expect((await reply(obj.id, Number(posted.id), 'Send it')).status).toBe(201)
+			expect(await records()).toHaveLength(0)
+		})
+
+		it('writes no record when a person taps Skip or Hold', async () => {
+			const obj = await task()
+			const posted = await storedCard(obj.id, sendCard({ options: [send, skip, hold] }))
+			await reply(obj.id, Number(posted.id), 'Skip')
+			await reply(obj.id, Number(posted.id), 'Hold')
+			expect(await records()).toHaveLength(0)
+		})
+
+		it('writes no record for a batch of drafts', async () => {
+			const obj = await task()
+			const posted = await storedCard(
+				obj.id,
+				sendCard({
+					draft: undefined,
+					drafts: [
+						{ id: 'a', body: 'One' },
+						{ id: 'b', body: 'Two' },
+					],
+				}),
+			)
+			await reply(obj.id, Number(posted.id), 'Send it')
+			expect(await records()).toHaveLength(0)
+		})
+
+		it('writes no record for a typed reply, such as an edit request', async () => {
+			const obj = await task()
+			const posted = await storedCard(obj.id, sendCard())
+			await reply(obj.id, Number(posted.id), 'Change the greeting first')
+			expect(await records()).toHaveLength(0)
+		})
+
+		it('does not fall back to an older real choice in the same thread', async () => {
+			const obj = await task()
+			const first = await storedCard(obj.id)
+			await storedCard(obj.id, sendCard())
+			await reply(obj.id, Number(first.id), 'Send it')
+			expect(await records()).toHaveLength(0)
+		})
+
+		it('still writes one record when a send sits next to a real option', async () => {
+			const obj = await task()
+			const later = { ...send, label: 'Send tomorrow instead', recommended: false }
+			const posted = await storedCard(obj.id, sendCard({ options: [send, later] }))
+			await reply(obj.id, Number(posted.id), 'Send tomorrow instead')
+			expect(await records()).toHaveLength(1)
+		})
+
+		it('still writes one record when the send also moves a status', async () => {
+			const obj = await task()
+			const posted = await storedCard(
+				obj.id,
+				sendCard({ options: [{ ...send, set_status: { status: 'done' } }, skip] }),
+			)
+			await reply(obj.id, Number(posted.id), 'Send it')
+			expect(await records()).toHaveLength(1)
+		})
+	})
+
 	it('writes one record when the default is taken on silence, once', async () => {
 		const obj = await task()
 		const posted = await storedCard(

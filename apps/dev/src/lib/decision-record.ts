@@ -20,6 +20,7 @@ import { DECISION_TYPE, type DecisionSource } from '@maskin/ext-decisions/shared
 import {
 	type CommentDecision,
 	findDefaultOnSilenceOption,
+	isPlainSendApproval,
 	parseCommentDecision,
 } from '@maskin/shared'
 import { and, desc, eq, or, sql } from 'drizzle-orm'
@@ -43,7 +44,9 @@ export interface DecisionCard {
 /**
  * The card a person's reply answers: the newest decision card by an agent in the thread the reply
  * sits in (the root comment itself or a reply to it) that was posted before the reply. Null when
- * the thread holds none, or only exception cards, which are not decisions.
+ * the thread holds none, only exception cards, which are not decisions, or a newest card that only
+ * approves a prepared message: the gate records that send, so it writes no decision record, and an
+ * older card in the thread is not answered in its place.
  */
 export async function findAnsweredCard(
 	db: Database,
@@ -78,6 +81,7 @@ export async function findAnsweredCard(
 	if (!row) return null
 	const decision = parseCommentDecision((row.data as { decision?: unknown } | null)?.decision)
 	if (!decision || kindOf(decision) !== 'decision') return null
+	if (isPlainSendApproval(decision)) return null
 	return { id: Number(row.id), actorId: row.actorId, decision }
 }
 
