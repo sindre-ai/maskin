@@ -8,6 +8,25 @@ import { getUiLanguage, onUiLanguageChange } from '../ui-language'
 // iPhone app both show (packages/shared/i18n), so the two do not drift. Keys are flat and the
 // separator is off, so a key like "action.save" is looked up as one string.
 export const DEFAULT_NS = 'web'
+// "area" is the wording of integrations, billing and the Settings pages beyond General. It is
+// written as one small file per page group in locales/area/ (area/<group>.en.json and
+// area/<group>.da.json), merged here, so people working on different groups never touch the
+// same file. Keys are prefixed with the group name.
+export const AREA_NS = 'area'
+
+const areaEn = mergeFragments(
+	import.meta.glob<Record<string, string>>('../../locales/area/*.en.json', {
+		eager: true,
+		import: 'default',
+	}),
+)
+const areaDaLoaders = import.meta.glob<Record<string, string>>('../../locales/area/*.da.json', {
+	import: 'default',
+})
+
+function mergeFragments(files: Record<string, Record<string, string>>): Record<string, string> {
+	return Object.assign({}, ...Object.values(files))
+}
 
 function syncDocument(language: string): void {
 	if (typeof document !== 'undefined') document.documentElement.lang = language
@@ -16,13 +35,15 @@ function syncDocument(language: string): void {
 // English is bundled (it is the fallback and the default). Danish is its own chunk, fetched only
 // when Danish is shown, so English people never download it.
 async function loadDanish(): Promise<void> {
-	if (i18n.hasResourceBundle('da', 'web')) return
-	const [web, shared] = await Promise.all([
+	if (i18n.hasResourceBundle('da', 'web') && i18n.hasResourceBundle('da', AREA_NS)) return
+	const [web, shared, area] = await Promise.all([
 		import('../../locales/web.da.json'),
 		import('@maskin/shared/i18n/shared.da.json'),
+		Promise.all(Object.values(areaDaLoaders).map((load) => load())),
 	])
 	i18n.addResourceBundle('da', 'web', web.default)
 	i18n.addResourceBundle('da', 'shared', shared.default)
+	i18n.addResourceBundle('da', AREA_NS, Object.assign({}, ...area))
 }
 
 async function showLanguage(wanted: string): Promise<void> {
@@ -39,13 +60,13 @@ async function showLanguage(wanted: string): Promise<void> {
 
 void i18n.use(initReactI18next).init({
 	resources: {
-		en: { web: webEn, shared: sharedEn },
+		en: { web: webEn, shared: sharedEn, [AREA_NS]: areaEn },
 	},
 	lng: 'en',
 	fallbackLng: 'en',
 	supportedLngs: ['da', 'en'],
 	defaultNS: DEFAULT_NS,
-	ns: ['web', 'shared'],
+	ns: ['web', 'shared', AREA_NS],
 	keySeparator: false,
 	nsSeparator: ':',
 	interpolation: { escapeValue: false },
