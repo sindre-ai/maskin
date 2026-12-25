@@ -11,7 +11,7 @@ import {
 	getWorkspaceDailyDraftCount,
 } from '../lib/landing-guests'
 import { logger } from '../lib/logger'
-import { extractClientIp } from '../lib/trusted-proxy'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { callLlm } from '../services/llm-call'
 
 // Public, no-auth endpoint for the landing-page Bet Strategist prompt bar (T3).
@@ -207,8 +207,7 @@ app.post('/drafts', async (c) => {
 		return c.json(createApiError('VALIDATION_ERROR', 'Body must be JSON'), 400)
 	}
 
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	const ip = extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
+	const ip = requestClientIp(c)
 	const now = Date.now()
 	const caps = readCaps()
 
@@ -330,8 +329,7 @@ app.post('/claim', async (c) => {
 		return c.json(createApiError('VALIDATION_ERROR', 'Body must be JSON'), 400)
 	}
 
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	const ip = extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
+	const ip = requestClientIp(c)
 	const now = Date.now()
 	const caps = readCaps()
 
