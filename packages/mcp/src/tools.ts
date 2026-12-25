@@ -2697,17 +2697,26 @@ export const tools = {
 	},
 	register_end_state: {
 		description:
-			'Call first when a person asks for a result you can count ("inbox zero", "clean up my inbox"). Pass the Gmail account and a target count (0 for zero). When each of your turns ends the platform reads the real inbox count and sends the turn back with it while it is above target, even after a question card. Keep working until it is reached, or end by naming each thread you could not archive and why. One per chat; a new call replaces it. Needs Gmail Read access. Archives nothing.',
+			'Call first when a request has a finish line, and again as items are done. kind work_list: items [{text, state open|done|needs_person, person}], the whole list each time. kind objects_count: object_type, statuses, driver "self", comparison, target. kind gmail_inbox_count (default): account, target. Each turn end is read against the real state and sent back while a count is short or an item is open. needs_person (name them) only for an item waiting on them. Max 5.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
-			account: z.string().min(3).describe('Gmail address to count.'),
-			target: z
-				.number()
-				.int()
-				.min(0)
-				.max(100000)
-				.optional()
-				.describe('Count that means done. Default 0.'),
+			kind: z.enum(['work_list', 'objects_count', 'gmail_inbox_count']).optional(),
+			account: z.string().min(3).optional(),
+			target: z.number().int().min(0).max(100000).optional(),
+			object_type: z.string().min(1).optional(),
+			statuses: z.array(z.string().min(1)).max(10).optional(),
+			driver: z.string().optional(),
+			comparison: z.enum(['at_most', 'at_least']).optional(),
+			items: z
+				.array(
+					z.object({
+						text: z.string().min(1).max(200),
+						state: z.enum(['open', 'done', 'needs_person']),
+						person: z.string().optional(),
+					}),
+				)
+				.max(40)
+				.optional(),
 		}),
 	},
 	gmail_archive_threads: {

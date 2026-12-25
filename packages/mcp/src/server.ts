@@ -9670,7 +9670,16 @@ export function createMcpServer(config: McpConfig) {
 					config,
 					'POST',
 					'/api/integrations/gmail/end-state',
-					{ account: args.account, target: args.target },
+					{
+						kind: args.kind,
+						account: args.account,
+						target: args.target,
+						object_type: args.object_type,
+						statuses: args.statuses,
+						driver: args.driver,
+						comparison: args.comparison,
+						items: args.items,
+					},
 					{ workspaceId: args.workspace_id },
 				)
 				return reply(JSON.stringify(registered))

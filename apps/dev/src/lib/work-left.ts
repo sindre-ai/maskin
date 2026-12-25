@@ -27,6 +27,8 @@ export type WorkLeftKind =
 	| 'nothing_scheduled'
 	// Stage 2: not a phrase. The chat registered an end state and the real state is short of it.
 	| 'end_state_unmet'
+	// Backstop: a long turn ended and nothing was registered to say what done means.
+	| 'no_end_state_registered'
 
 /** What the end-of-turn check read when a registered end state was not reached. */
 export interface EndStateReading {
@@ -38,12 +40,35 @@ export interface EndStateReading {
 	target: number
 }
 
+/** One registered check that is not reached, with what the end-of-turn read said. */
+export type EndStateFinding =
+	| ({ kind: 'gmail_inbox_count' } & EndStateReading)
+	| {
+			kind: 'objects_count'
+			objectType: string
+			statuses: string[]
+			comparison: 'at_most' | 'at_least'
+			count: number
+			target: number
+	  }
+	| {
+			kind: 'work_list'
+			/** Items still open. */
+			open: string[]
+			/** Items that wait on a named person; they do not count as open. */
+			waiting: Array<{ text: string; person: string }>
+	  }
+
 export interface WorkLeftMatch {
 	kind: WorkLeftKind
 	/** True when the phrase is a courtesy that only counts if the turn ran a tool. */
 	needsToolCalls: boolean
-	/** Set only for `end_state_unmet`. */
+	/** A single Gmail reading, written as one sentence. Set only for `end_state_unmet`. */
 	endState?: EndStateReading
+	/** Every registered check that is not reached. Set only for `end_state_unmet`. */
+	endStates?: EndStateFinding[]
+	/** Tool calls the turn made. Set only for `no_end_state_registered`. */
+	toolCalls?: number
 }
 
 /** Only the end of the reply is read: a closing line is what leaves work undone. */
@@ -155,6 +180,7 @@ const SEND_BACK_REASON: Record<WorkLeftKind, string> = {
 	offer_more: 'you closed by offering more work instead of doing the next piece of it',
 	nothing_scheduled: 'you said nothing is started or scheduled, and left it there',
 	end_state_unmet: 'the result you were asked for is not reached',
+	no_end_state_registered: 'you did a long piece of work and never said what done means',
 }
 
 /**
@@ -176,7 +202,50 @@ export function buildEndStateNudge(endState: EndStateReading): string {
 	return `[system correction] You ended the turn, but the result you were asked for is not reached: the inbox of ${account} holds ${count} ${count === 1 ? 'thread' : 'threads'} and the goal is ${goal}. A question card about how far to go does not end this. Keep working with your tools until the count is at the goal. If some threads cannot be archived, end by naming each one and why it was left. Only stop to ask a person when a step sends something in their name, spends money, deletes something, or needs information only they have. End with what you did, in prose, for the human.`
 }
 
-/** The correction to write for a match: the end-state one names the count, the others name the habit. */
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** One sentence per check that is not reached, with the real numbers or the open items. */
+function describeFinding(f: EndStateFinding): string {
+	switch (f.kind) {
+		case 'gmail_inbox_count': {
+			const goal = f.target === 0 ? 'zero' : `${plural(f.target, 'thread', 'threads')} or fewer`
+			return `the inbox of ${f.account} holds ${plural(f.count, 'thread', 'threads')} and the goal is ${goal}`
+		}
+		case 'objects_count': {
+			const side = f.comparison === 'at_least' ? 'or more' : 'or fewer'
+			return `${f.objectType} objects in ${f.statuses.join(' or ')} number ${f.count} and the goal is ${f.target} ${side}`
+		}
+		case 'work_list': {
+			const open = `your list still has ${plural(f.open.length, 'item', 'items')} open: ${f.open.join('; ')}`
+			if (f.waiting.length === 0) return open
+			return `${open} (waiting on a person, so not counted: ${f.waiting.map((w) => `${w.text}, ${w.person}`).join('; ')})`
+		}
+	}
+}
+
+/**
+ * The correction for registered checks that are not reached. Names the real numbers and the open
+ * items, so the model works from them and not from its own sense of having done enough. A question
+ * card is not an exit; the honest exits are a named list of what could not be done and why, and an
+ * item marked as needing a named person.
+ */
+export function buildEndStatesNudge(findings: EndStateFinding[]): string {
+	const lines = findings.map((f) => `- ${describeFinding(f)}`).join('\n')
+	return `[system correction] You ended the turn, but what you were asked for is not reached:\n${lines}\nA question card about how far to go does not end this. Keep working with your tools until each is reached, and update your list as you finish items. If something cannot be done by you, mark that item as needing the named person and say what they must do. Only stop to ask a person when a step sends something in their name, spends money, deletes something, or needs information only they have. End with what you did, in prose, for the human.`
+}
+
+/**
+ * The correction for a long turn that ended with nothing registered. Asks for the list, then the
+ * work, and gives the honest exit: name what is left and who must act.
+ */
+export function buildBackstopNudge(toolCalls: number): string {
+	return `[system correction] You made ${toolCalls} tool calls this turn and ended without saying what done means. Call register_end_state now: a work_list with every thing you were asked for (state open, done, or needs_person with the person named), or a count check if the result is a number. Then carry on until every item is done. If you are finished, mark each item done. If something is left, name what is left and who must act. End with what you did, in prose, for the human.`
+}
+
+/** The correction to write for a match: the end-state ones name the state, the others name the habit. */
 export function buildNudge(match: WorkLeftMatch): string {
-	return match.endState ? buildEndStateNudge(match.endState) : buildSendBackNudge(match.kind)
+	if (match.endStates?.length) return buildEndStatesNudge(match.endStates)
+	if (match.endState) return buildEndStateNudge(match.endState)
+	if (match.kind === 'no_end_state_registered') return buildBackstopNudge(match.toolCalls ?? 0)
+	return buildSendBackNudge(match.kind)
 }

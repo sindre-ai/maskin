@@ -50,7 +50,9 @@ import { createMcpServer } from '../server'
 // 245,561 bytes measured here on the PR branch, so the budget is 245,800.
 // Raised 25 Dec 2026 on the period picker bet branch, where those two raises met: 245,907 bytes
 // measured by running this test on the bet branch head, so the budget is 246,200.
-const WIRE_TOOL_LIST_BUDGET = 246_200
+// Raised 25 Dec 2026 for the end-state list on register_end_state: 246,360 bytes measured by CI on
+// the PR branch (453 over main's 245,907), so the budget is 246,600.
+const WIRE_TOOL_LIST_BUDGET = 246_600
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
