@@ -973,6 +973,7 @@ type FlowTargetRow = {
 	target: number
 	ownerActorId?: string
 	pace_policy?: string
+	period_unit?: string
 }
 
 /** The target objects a flow shows (linked with target_of), in the order they were linked. */
@@ -1072,7 +1073,12 @@ function planTargetObjectWrites(
 			continue
 		}
 		const body: Record<string, unknown> = {
-			metadata: { source: row.source, actual: row.actual, target: row.target },
+			metadata: {
+				source: row.source,
+				actual: row.actual,
+				target: row.target,
+				...(row.period_unit !== undefined ? { period_unit: row.period_unit } : {}),
+			},
 		}
 		if (row.ownerActorId !== undefined) body.driver = row.ownerActorId
 		updates.push({ id: object.id, label: row.label, body })

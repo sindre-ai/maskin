@@ -89,8 +89,11 @@ export const queryKeys = {
 	},
 	loops: {
 		all: (workspaceId: string) => ['loops', workspaceId] as const,
-		detail: (workspaceId: string, loopId: string) =>
-			['loops', workspaceId, 'detail', loopId] as const,
+		/** One flow. With `period` (see lib/flow-period), the flow as counted for that period; invalidating the key without it covers every period. */
+		detail: (workspaceId: string, loopId: string, period?: string) =>
+			period === undefined
+				? (['loops', workspaceId, 'detail', loopId] as const)
+				: (['loops', workspaceId, 'detail', loopId, period] as const),
 		activity: (workspaceId: string, loopId: string) =>
 			['loops', workspaceId, 'activity', loopId] as const,
 	},

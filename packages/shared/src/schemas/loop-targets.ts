@@ -10,6 +10,9 @@ export const LOOP_TARGET_SOURCE_MAX = 500
  * - **`metric:<namespace>.<key>`** — a reference into the workspace's metric
  *   registry, resolved on read by whoever populates `actual` server-side.
  * - **`event:<slug>`** — a reference to a named event stream, same treatment.
+ * - **`query:<json>`** — a count read live through the data query, the same engine the custom
+ *   views use. The JSON is a query spec without its scope (always the flow), e.g.
+ *   `query:{"type":"contact","filters":{"status":"qualified"}}`.
  * - **anything else** — a human line the operator wrote (e.g. "Week of 23 Nov:
  *   2 of 26 commitment-days kept"). The card renders it; nothing on the server
  *   tries to resolve it.
@@ -28,6 +31,21 @@ export const loopTargetSourceSchema = z
 	})
 export type LoopTargetSource = z.infer<typeof loopTargetSourceSchema>
 
+/** The span a target's number is for: per day, per week or per month. */
+export const LOOP_TARGET_PERIOD_UNITS = ['day', 'week', 'month'] as const
+export const loopTargetPeriodUnitSchema = z.enum(LOOP_TARGET_PERIOD_UNITS)
+export type LoopTargetPeriodUnit = z.infer<typeof loopTargetPeriodUnitSchema>
+
+/** A target with no period unit reads as per week. */
+export const DEFAULT_LOOP_TARGET_PERIOD_UNIT: LoopTargetPeriodUnit = 'week'
+
+/** The period unit of a target, with the default applied. */
+export function targetPeriodUnit(target: {
+	period_unit?: LoopTargetPeriodUnit | undefined
+}): LoopTargetPeriodUnit {
+	return target.period_unit ?? DEFAULT_LOOP_TARGET_PERIOD_UNIT
+}
+
 /**
  * A single row inside `metadata.targets` on a loop (bet SPEC D5). Zod-locked
  * so an ad-hoc metadata write from an MCP tool or a legacy client can't
@@ -40,6 +58,9 @@ export type LoopTargetSource = z.infer<typeof loopTargetSourceSchema>
  * verdict rule ("strict" — behind unless `actual >= target`; "window" — allow
  * a rolling tolerance). Absent means the default "behind unless caught up"
  * verdict.
+ *
+ * `period_unit` is optional: whether `target` is per day, per week or per month. Absent reads as
+ * week (see `targetPeriodUnit`), so rows stored before the field existed need no rewrite.
  */
 export const loopTargetSchema = z.object({
 	label: z.string().min(1).max(120),
@@ -48,6 +69,7 @@ export const loopTargetSchema = z.object({
 	target: z.number(),
 	ownerActorId: z.string().uuid().optional(),
 	pace_policy: z.enum(['strict', 'window']).optional(),
+	period_unit: loopTargetPeriodUnitSchema.optional(),
 })
 export type LoopTarget = z.infer<typeof loopTargetSchema>
 
@@ -79,5 +101,11 @@ export const loopTargetViewSchema = loopTargetSchema.extend({
 	 */
 	readAt: z.string().optional(),
 	reading: loopTargetReadingSchema.optional(),
+	/**
+	 * True when `actual` was counted over the period the caller asked for (period_from and period_to
+	 * on the flows list), so the card can tell a count for one week from the number it was asked for.
+	 * Never stored; absent when no period was asked for, and for counts that have no period.
+	 */
+	windowed: z.boolean().optional(),
 })
 export type LoopTargetView = z.infer<typeof loopTargetViewSchema>
