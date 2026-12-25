@@ -242,7 +242,15 @@ describe('every table that holds workspace data, on the runtime login', () => {
 	it('finds the tables from the catalog (a sanity floor, so an empty list cannot pass)', () => {
 		const names = targets.map((t) => t.table)
 		expect(names.length).toBeGreaterThan(80)
-		for (const t of ['objects', 'events', 'sessions', 'workspaces', 'messages', 'session_logs']) {
+		for (const t of [
+			'objects',
+			'events',
+			'sessions',
+			'workspaces',
+			'messages',
+			'session_logs',
+			'relationships',
+		]) {
 			expect(names).toContain(t)
 		}
 		expect(targets.find((t) => t.table === 'messages')?.parent).toEqual({

@@ -90,9 +90,9 @@ app.openapi(createRelationshipRoute, async (c) => {
 
 	const body = c.req.valid('json')
 
-	// Both endpoints must live in the caller's workspace. The table has no
-	// workspace column, so this is the only gate: a foreign id answers 404 before
-	// any row is written or read, and no foreign title can reach the response.
+	// Both endpoints must live in the caller's workspace: a foreign id answers 404 before
+	// any row is written or read, and no foreign title can reach the response. The database
+	// checks it again (a trigger on relationships refuses a link across workspaces).
 	const knownEndpoints = await findEndpointIdsInWorkspace(db, workspaceId, [
 		body.source_id,
 		body.target_id,
@@ -136,6 +136,7 @@ app.openapi(createRelationshipRoute, async (c) => {
 	const insertedRows = await db
 		.insert(relationships)
 		.values({
+			workspaceId,
 			sourceType,
 			sourceId: body.source_id,
 			targetType,

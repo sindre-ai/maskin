@@ -17,7 +17,7 @@ import {
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 
 let counter = 0
 function next() {
@@ -629,7 +629,31 @@ export async function insertRelationship(
 	overrides?: Record<string, unknown>,
 ) {
 	const data = buildRelationship({ createdBy: actorId, ...overrides })
-	const rows = await db.insert(relationships).values(data).returning()
+	// A fixture may join objects of two workspaces on purpose, to prove a route does not leak
+	// the other side. The database refuses that for a new link (trigger on relationships), so the
+	// insert runs with triggers off, as the same row would exist from before the column. The
+	// workspace is the one of the source end unless the test sets it.
+	const rows = await db.transaction(async (tx) => {
+		await tx.execute(sql`SET LOCAL session_replication_role = replica`)
+		let workspaceId = (data as { workspaceId?: string }).workspaceId
+		if (!workspaceId) {
+			const found = await tx.execute(
+				sql`SELECT coalesce(
+					relationship_endpoint_workspace(${data.sourceId}::uuid),
+					relationship_endpoint_workspace(${data.targetId}::uuid)
+				) AS workspace_id`,
+			)
+			workspaceId =
+				(found[0] as { workspace_id: string | null } | undefined)?.workspace_id ?? undefined
+		}
+		if (!workspaceId) {
+			throw new Error('insertRelationship: neither end exists, so pass workspaceId')
+		}
+		return tx
+			.insert(relationships)
+			.values({ ...data, workspaceId })
+			.returning()
+	})
 	return rows[0]
 }
 

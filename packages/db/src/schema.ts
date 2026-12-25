@@ -361,6 +361,12 @@ export const relationships = pgTable(
 		// End date. NULL = open link (every existing row). Closing a link sets it and deletes
 		// nothing; default reads hide closed links (see apps/dev/src/lib/relationship-links.ts).
 		endedAt: timestamp('ended_at', { withTimezone: true }),
+		// The workspace both ends belong to (migrations 0209 to 0212). NOT NULL in the database and
+		// filled by a trigger from the ends when a writer leaves it out, so it is optional on insert
+		// here and writers need not change. The trigger refuses a link whose ends are in another
+		// workspace. No foreign key: edges have none by design. The runtime login's row policy keys
+		// on it.
+		workspaceId: uuid('workspace_id'),
 	},
 	(t) => [
 		// Open links are unique per (source, target, type); a closed link frees the slot so the
@@ -371,6 +377,8 @@ export const relationships = pgTable(
 		// Target-side edge lookups (graph, relationships list, spawned-session lookup); the unique
 		// above leads with source_id. Built CONCURRENTLY in migration 0143.
 		index('relationships_target_type_idx').on(t.targetId, t.type),
+		// Row policy and workspace deletion. Built CONCURRENTLY in migration 0210.
+		index('relationships_workspace_idx').on(t.workspaceId),
 		// S2 · widened to admit `conversation` and `session` endpoint kinds so
 		// the writer hook can persist automatic provenance edges
 		// (conversation→session `spawned`, session→object|file `produced_by`).
