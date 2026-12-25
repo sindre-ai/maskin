@@ -291,8 +291,8 @@ const createFileRoute = createRoute({
 })
 
 // One file_write_integrity event per create or content update attempt, see lib/analytics/file-write-trace.ts.
-app.use('/', fileWriteTrace('create'))
-app.use('/:id', fileWriteTrace('update'))
+app.post('/', fileWriteTrace('create'))
+app.patch('/:id', fileWriteTrace('update'))
 
 app.openapi(createFileRoute, (async (c) => {
 	const db = c.get('db')
