@@ -44,8 +44,12 @@ export const WORK_CAUSES = [
 	'sla_stale',
 	'no_dispatch_path',
 	'backfill',
+	'continue',
 ] as const
 export type WorkCause = (typeof WORK_CAUSES)[number]
+
+/** blocked_reason of an item that waits for a person's answer (the judge said blocked). */
+export const HUMAN_BLOCK_REASON = 'human'
 
 /** The states in which an item still owns its claim. */
 export const LIVE_WORK_STATES = ['queued', 'running', 'deferred', 'blocked'] as const
@@ -63,6 +67,11 @@ export interface WorkItemParams {
 	 * (same claim, one more attempt) instead of a new one. Set only with work_judge at enforce.
 	 */
 	retryOfWorkItemId?: string
+	/**
+	 * The item whose judge verdict was continue. The next attempt runs on that item (same claim,
+	 * one more attempt, cause continue) instead of a new one. Set only with work_judge at enforce.
+	 */
+	continueOfWorkItemId?: string
 }
 
 export interface WorkEnqueueInput extends WorkItemParams {
@@ -81,6 +90,8 @@ export interface WorkEnqueueResult {
 	attempt: number
 	/** Set when the start shares a claim with a live item: in shadow it still runs. */
 	wouldCoalesceInto?: string
+	/** Set when the start was a person's reply that woke an item blocked on a person. */
+	woken?: boolean
 }
 
 // ── Keys ───────────────────────────────────────────────────────────────────
@@ -139,8 +150,28 @@ async function enqueueInSavepoint(
 	const held = input.heldUntil !== undefined
 
 	if (input.retryOfWorkItemId) {
-		const reopened = await reopenForRetry(tx, input, claimKeys, held)
+		const reopened = await reopenItem(tx, input, claimKeys, held, {
+			itemId: input.retryOfWorkItemId,
+			fromStates: ['failed'],
+			cause: null,
+			log: 'work.retry_reopened',
+		})
 		if (reopened) return reopened
+	}
+
+	if (input.continueOfWorkItemId) {
+		const reopened = await reopenItem(tx, input, claimKeys, held, {
+			itemId: input.continueOfWorkItemId,
+			fromStates: ['done', 'failed'],
+			cause: 'continue',
+			log: 'work.continue_reopened',
+		})
+		if (reopened) return reopened
+	}
+
+	if (input.cause === 'human_comment') {
+		const woken = await wakeHumanBlock(tx, input, claimKeys, held)
+		if (woken) return woken
 	}
 
 	const [created] = await tx
@@ -227,27 +258,34 @@ async function enqueueInSavepoint(
 }
 
 /**
- * A retry of a failed attempt runs on the item it failed on: the item goes back to running,
- * takes its claims again and counts one more attempt. That is the only place a retry is counted,
- * so a retry that restores a snapshot (parentSessionId) is one attempt, not two. Returns null
- * when the item cannot be reopened (it is not failed, belongs to another agent, or a live item
- * now holds the claim); the start then records a new item as before.
+ * A retry or a continue runs on the item the earlier attempt ran on: the item goes back to
+ * running, takes its claims again and counts one more attempt. That is the only place such a
+ * start is counted, so a retry that restores a snapshot (parentSessionId) is one attempt, not two.
+ * Returns null when the item cannot be reopened (it is not in one of the allowed states, belongs to
+ * another agent, or a live item now holds the claim); the start then records a new item as before.
  */
-async function reopenForRetry(
+async function reopenItem(
 	tx: Transaction,
 	input: WorkEnqueueInput,
 	claimKeys: string[],
 	held: boolean,
+	how: {
+		itemId: string
+		fromStates: string[]
+		/** The cause the item carries from now on; null keeps the one it had. */
+		cause: WorkCause | null
+		log: string
+	},
 ): Promise<WorkEnqueueResult | null> {
 	const [item] = await tx
 		.select({ id: workItems.id, attemptCount: workItems.attemptCount })
 		.from(workItems)
 		.where(
 			and(
-				eq(workItems.id, input.retryOfWorkItemId as string),
+				eq(workItems.id, how.itemId),
 				eq(workItems.workspaceId, input.workspaceId),
 				eq(workItems.assigneeActorId, input.assigneeActorId),
-				eq(workItems.state, 'failed'),
+				inArray(workItems.state, how.fromStates),
 			),
 		)
 		.limit(1)
@@ -274,18 +312,74 @@ async function reopenForRetry(
 			deferredUntil: held ? new Date(input.heldUntil as string) : null,
 			deferredReason: held ? 'daily_budget' : null,
 			attemptCount: sql`${workItems.attemptCount} + 1`,
+			...(how.cause ? { cause: how.cause } : {}),
 			closedAt: null,
 			updatedAt: new Date(),
 		})
-		.where(and(eq(workItems.id, item.id), eq(workItems.state, 'failed')))
+		.where(and(eq(workItems.id, item.id), inArray(workItems.state, how.fromStates)))
 		.returning({ attemptCount: workItems.attemptCount })
-	if (!reopened) throw new Error('work item could not be reopened for a retry')
-	logger.info('work.retry_reopened', {
+	if (!reopened) throw new Error('work item could not be reopened')
+	logger.info(how.log, {
 		workspaceId: input.workspaceId,
 		workItemId: item.id,
 		attempt: reopened.attemptCount,
 	})
 	return { workItemId: item.id, attempt: reopened.attemptCount }
+}
+
+/**
+ * A person's reply wakes an item that is blocked on a person: the item goes back to running (or
+ * deferred at the daily budget), counts one more attempt and the new session carries it, instead
+ * of the reply being coalesced into the waiting item and lost. Only a start whose cause is
+ * human_comment (the author is a person) does this, and only for the same agent. Returns null when
+ * no such waiting item holds the claim; the start then goes on as before.
+ */
+async function wakeHumanBlock(
+	tx: Transaction,
+	input: WorkEnqueueInput,
+	claimKeys: string[],
+	held: boolean,
+): Promise<WorkEnqueueResult | null> {
+	const [waiting] = await tx
+		.select({ id: workItems.id })
+		.from(workItemClaims)
+		.innerJoin(workItems, eq(workItems.id, workItemClaims.workItemId))
+		.where(
+			and(
+				eq(workItemClaims.workspaceId, input.workspaceId),
+				inArray(workItemClaims.claimKey, claimKeys),
+				eq(workItems.state, 'blocked'),
+				eq(workItems.blockedReason, HUMAN_BLOCK_REASON),
+				eq(workItems.assigneeActorId, input.assigneeActorId),
+			),
+		)
+		.limit(1)
+	if (!waiting) return null
+	const [woken] = await tx
+		.update(workItems)
+		.set({
+			state: held ? 'deferred' : 'running',
+			deferredUntil: held ? new Date(input.heldUntil as string) : null,
+			deferredReason: held ? 'daily_budget' : null,
+			attemptCount: sql`${workItems.attemptCount} + 1`,
+			blockedReason: null,
+			blockedQuestion: null,
+			blockedOnActorId: null,
+			blockedOnObjectId: null,
+			sourceCommentEventId: input.sourceCommentEventId ?? null,
+			closedAt: null,
+			updatedAt: new Date(),
+		})
+		.where(and(eq(workItems.id, waiting.id), eq(workItems.state, 'blocked')))
+		.returning({ attemptCount: workItems.attemptCount })
+	// Another reply won the wake a moment ago: this start is then a plain second start.
+	if (!woken) return null
+	logger.info('work.woken', {
+		workspaceId: input.workspaceId,
+		workItemId: waiting.id,
+		attempt: woken.attemptCount,
+	})
+	return { workItemId: waiting.id, attempt: woken.attemptCount, woken: true }
 }
 
 /**
@@ -442,9 +536,10 @@ export async function reconcileWorkItems(db: Database, now: Date = new Date()): 
 		.where(
 			and(
 				inArray(workItems.state, [...LIVE_WORK_STATES]),
-				// A spending-budget block (services/work-budget.ts) has no session by design: it waits
-				// for a person's comment or its reset time, so it is not a stuck item.
-				sql`${workItems.blockedReason} IS DISTINCT FROM 'budget'`,
+				// A spending-budget block (services/work-budget.ts) and a block on a person's answer
+				// (services/work-continue.ts) have no session by design: they wait for a person, so they
+				// are not stuck items.
+				sql`COALESCE(${workItems.blockedReason}, '') NOT IN ('budget', ${HUMAN_BLOCK_REASON})`,
 				// Give a fresh item time to get its session: the session row is inserted in the
 				// same transaction, so an old live item with no live session is genuinely stuck.
 				sql`${workItems.updatedAt} < ${new Date(now.getTime() - 5 * 60_000).toISOString()}::timestamptz`,

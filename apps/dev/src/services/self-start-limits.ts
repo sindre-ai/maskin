@@ -263,6 +263,7 @@ const REASON_WORDS: Record<SessionStartReason, string> = {
 	sweep: 'sweep',
 	driver_wake: 'wake-on-change',
 	sent_back: 'sent-back',
+	continue: 'continue',
 	internal: 'internal',
 }
 

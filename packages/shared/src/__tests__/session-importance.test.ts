@@ -21,6 +21,7 @@ describe('session importance', () => {
 		['task_restart', 'normal'],
 		['retry', 'normal'],
 		['sent_back', 'normal'],
+		['continue', 'normal'],
 		['driver_wake', 'normal'],
 		['trigger_cron', 'low'],
 		['self_wakeup', 'low'],

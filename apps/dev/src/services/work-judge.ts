@@ -15,8 +15,8 @@
  * judge_source. There is one verdict per item, so a second write updates the same fields. The
  * work_settled event fires once per verdict.
  *
- * In shadow the verdict is written and nothing acts on it. enforce behaves like shadow until the
- * continue and retry tasks land.
+ * In shadow the verdict is written and nothing acts on it. In enforce, finishJudge hands the verdict
+ * to afterVerdict (services/work-continue.ts: start the next attempt, or ask a person once).
  *
  * Docs: docs/reference/work.md.
  */
@@ -393,6 +393,8 @@ export async function finishJudge(
 	db: Database,
 	pending: PendingJudge,
 	classify: (p: PendingJudge) => Promise<JudgeDecision | null> = classifyAttempt,
+	/** Acts on the verdict once it is written (services/work-continue.ts). Never called twice. */
+	afterVerdict?: (decision: JudgeDecision) => Promise<void>,
 ): Promise<void> {
 	try {
 		let decision = pending.decision
@@ -416,6 +418,7 @@ export async function finishJudge(
 			selfReport: pending.facts.selfReport,
 			reason: decision.reason,
 		})
+		if (afterVerdict) await afterVerdict(decision)
 	} catch (err) {
 		logger.error('work.judge_finish_failed', {
 			workItemId: pending.input.workItemId,

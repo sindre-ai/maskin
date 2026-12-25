@@ -45,6 +45,7 @@ import { returnDeferredHelpers, returnToSender } from './helper-return'
 import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
+import { actOnVerdict } from './work-continue'
 import { type PendingJudge, finishJudge, judgeAttemptFacts } from './work-judge'
 import { type WorkItemParams, closeWorkItemForSession } from './work-service'
 
@@ -101,6 +102,8 @@ export interface StartSessionInput {
 	retryOf?: string
 	/** The work item the failed session carried, so the retry runs on the same claim (enforce only). */
 	retryOfWorkItemId?: string
+	/** The work item whose verdict was continue: this start is its next attempt (enforce only). */
+	continueOfWorkItemId?: string
 	attemptNumber?: number
 	await?: AwaitMode
 	awaitTimeoutMs?: number
@@ -407,6 +410,7 @@ export async function startSession(
  * how the start arrived (a comment, a trigger, a plain call).
  */
 export function workCauseFor(input: StartSessionInput, reason: string): WorkItemParams['cause'] {
+	if (reason === 'continue') return 'continue'
 	if (input.triggerType === 'cron') return 'trigger_cron'
 	if (input.triggerType === 'reminder') return 'trigger_reminder'
 	if (input.triggerType === 'event') return 'trigger_event'
@@ -450,6 +454,7 @@ function workItemParamsFor(input: StartSessionInput, reason: string): WorkItemPa
 		sourceCommentEventId: input.sourceCommentEventId,
 		parentSessionId: input.parentSessionId,
 		retryOfWorkItemId: input.retryOfWorkItemId,
+		continueOfWorkItemId: input.continueOfWorkItemId,
 	}
 }
 
@@ -1328,7 +1333,14 @@ export async function settleSession(
 
 	// The verdict on the attempt: the classifier call for a verdict the facts did not settle, and the
 	// work_settled event. After the commit and off the settle path: finishJudge never throws.
-	if (flipped && pendingJudge) void finishJudge(deps.db, pendingJudge)
+	// With work_judge at enforce the verdict then acts: continue starts the next attempt, blocked asks a
+	// person once (work-continue.ts).
+	if (flipped && pendingJudge) {
+		const judged = pendingJudge
+		void finishJudge(deps.db, judged, undefined, (decision) =>
+			actOnVerdict(deps.db, { pending: judged, decision }, { start: (next) => startSession(next) }),
+		)
+	}
 
 	// The eviction inside `recordEvent` runs before the settle transaction
 	// commits, so a usage read landing in between could re-cache the pre-settle

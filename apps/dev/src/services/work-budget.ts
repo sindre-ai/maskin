@@ -533,7 +533,7 @@ async function blockForBudget(
 }
 
 /** The driver of the object when it is a person, else the first human owner of the workspace. */
-async function readWhoToAsk(db: Database, input: BudgetCheckInput): Promise<string | null> {
+export async function readWhoToAsk(db: Database, input: BudgetCheckInput): Promise<string | null> {
 	const rows = (await db.execute(sql`
 		SELECT a.id
 		FROM objects o
