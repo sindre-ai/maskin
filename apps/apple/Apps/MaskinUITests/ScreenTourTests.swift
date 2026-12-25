@@ -336,7 +336,7 @@ final class ScreenTourTests: XCTestCase {
 			capture("11-00-agents", expect: ["Outreach", "Chief of Staff"])
 			guard tap(exactText("Outreach"), "agent-detail") else { return }
 			sleep(3)
-			guard capture("13-agent-detail", expect: ["Setup", "Triggers", "Sessions"]) else { return }
+			guard capture("13-agent-detail", expect: ["Setup", "Triggers", "Objects"]) else { return }
 			let more = app.buttons.matching(
 				NSPredicate(format: "label CONTAINS[c] 'more' OR label CONTAINS[c] 'actions' OR label CONTAINS[c] 'ellipsis'")
 			).firstMatch
