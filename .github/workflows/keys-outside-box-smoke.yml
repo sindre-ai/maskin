@@ -1,0 +1,95 @@
+name: Keys outside the box smoke run
+
+# Manual only, no inputs. Runs scripts/ci/keys-outside-box-smoke.sh on the agent host over the
+# same deploy key as agent-base-rollback.yml. The script creates throwaway sandboxes named
+# keytest-<run id>-..., declares FAKE keys to the engine as secrets, checks from inside the box
+# that only stand-ins are visible and the engine swaps the fake value in on the allowed site only,
+# then removes everything it made (also when a step fails). No real key, no real Claude token.
+# It changes nothing on the live agent-server, its image, network rules or saved keys.
+#
+# Bet: Keys stay outside the agent's box, task 1. The CTO starts this by hand after merge and
+# posts the result on the bet.
+#
+# The network rules the test uses are read from apps/agent-server/src/services/microsandbox.ts in
+# this checkout and passed in, so the test cannot drift from production. If a rule constant is
+# renamed the run stops before touching the host.
+
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: keys-outside-box-smoke
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the production network rules
+        id: rules
+        run: |
+          set -euo pipefail
+          src=apps/agent-server/src/services/microsandbox.ts
+          # export const NAME = 'value'
+          rule() {
+            v="$(sed -nE "s/^export const $1 = '([^']+)'.*/\1/p" "$src" | head -n1)"
+            if [ -z "$v" ]; then
+              echo "::error::could not read $1 from $src"
+              exit 1
+            fi
+            printf '%s' "$v"
+          }
+          {
+            echo "deny_ipv6=$(rule DENY_HOST_ALIAS_IPV6_RESET_RULE)"
+            echo "public=$(rule PUBLIC_EGRESS_RULE)"
+            echo "dns_udp=$(rule DNS_UDP_RULE)"
+            echo "dns_tcp=$(rule DNS_TCP_RULE)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run the smoke script on the agent host
+        env:
+          HOST: ${{ secrets.AGENT_SERVER_HOST }}
+          HOST_USER: ${{ secrets.AGENT_SERVER_USER }}
+          SSH_KEY: ${{ secrets.AGENT_SERVER_SSH_KEY }}
+          IMAGE: ${{ vars.AGENT_BASE_IMAGE }}:latest
+          RUN_TAG: ${{ github.run_id }}
+          DENY_IPV6_RULE: ${{ steps.rules.outputs.deny_ipv6 }}
+          PUBLIC_RULE: ${{ steps.rules.outputs.public }}
+          DNS_UDP_RULE: ${{ steps.rules.outputs.dns_udp }}
+          DNS_TCP_RULE: ${{ steps.rules.outputs.dns_tcp }}
+        run: |
+          set -uo pipefail
+          install -m 600 /dev/null "$RUNNER_TEMP/key"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
+          ssh_opts=(-i "$RUNNER_TEMP/key" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o BatchMode=yes)
+          remote_script="/tmp/keytest-${RUN_TAG}.sh"
+
+          # Copy the fixed script from this checkout. It never reads stdin on the host.
+          ssh "${ssh_opts[@]}" "$HOST_USER@$HOST" "cat > $remote_script && chmod 700 $remote_script" \
+            < scripts/ci/keys-outside-box-smoke.sh
+
+          # A hard 25 minute cap on the host side, on top of the job timeout. The script removes
+          # its own sandboxes on TERM, so the cap still cleans up.
+          set +e
+          ssh "${ssh_opts[@]}" "$HOST_USER@$HOST" \
+            "timeout --signal=TERM --kill-after=60 25m env \
+              IMAGE=$(printf %q "$IMAGE") RUN_TAG=$(printf %q "$RUN_TAG") \
+              DENY_IPV6_RULE=$(printf %q "$DENY_IPV6_RULE") PUBLIC_RULE=$(printf %q "$PUBLIC_RULE") \
+              DNS_UDP_RULE=$(printf %q "$DNS_UDP_RULE") DNS_TCP_RULE=$(printf %q "$DNS_TCP_RULE") \
+              bash $remote_script" 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+
+          # Belt and braces: the script deletes itself, this covers a run that never started it.
+          ssh "${ssh_opts[@]}" "$HOST_USER@$HOST" "rm -f $remote_script" || true
+          rm -f "$RUNNER_TEMP/key"
+
+          sed -n '/^##SUMMARY-BEGIN/,/^##SUMMARY-END/p' "$RUNNER_TEMP/smoke.log" \
+            | grep -v '^##SUMMARY' >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$rc"
