@@ -16,7 +16,7 @@ export const Route = createFileRoute('/login')({
 	},
 	head: () => ({
 		meta: [
-			{ title: 'Log in to Maskin — Open-source AI-native workspace' },
+			{ title: 'Log in to Maskin — Source-available AI-native workspace' },
 			{
 				name: 'description',
 				content:

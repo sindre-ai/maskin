@@ -1,6 +1,6 @@
 # Maskin design system — v2
 
-Maskin is an open-source, MCP-native system where a company's humans and AI agents work in one shared workspace. Everything flows through a single pipeline — **Insights → Bets → Tasks** — that people and agents read and write together. Agents post their work as comments on the objects they touch; humans approve bets; nothing ships without a human in the loop.
+Maskin is a source-available, MCP-native system where a company's humans and AI agents work in one shared workspace. Everything flows through a single pipeline — **Insights → Bets → Tasks** — that people and agents read and write together. Agents post their work as comments on the objects they touch; humans approve bets; nothing ships without a human in the loop.
 
 This skill exists so any Maskin surface — product screens, decks, docs, throwaway mocks — can be built without re-deriving the visual language.
 
