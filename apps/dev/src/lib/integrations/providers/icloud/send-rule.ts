@@ -1,6 +1,12 @@
 import type { Database, Transaction } from '@maskin/db'
 import { actors, agentChatGrants, integrations, workspaceMembers } from '@maskin/db/schema'
 import { and, eq, inArray } from 'drizzle-orm'
+import {
+	BUILTIN_TOOL_LABEL,
+	type BuiltinTool,
+	builtinOffFromMetadata,
+	builtinOn,
+} from '../../../agent-builtin-tools'
 import { isMaskinMcpEntry } from '../../../mcp-session-header'
 import {
 	type AgentAccess,
@@ -26,12 +32,14 @@ import { ICLOUD_PROVIDER } from './config'
  *   any grant counts.
  * - A tool server added to the agent itself (actors.tools.mcpServers), other than Maskin's own.
  * - A custom tool server Maskin does not gate: it can only be on at Full, so it falls under the first.
+ * - The built-in web fetch, web search and the agent's computer, while their switch on the agent is
+ *   on (metadata builtin_tools_off, see agent-builtin-tools.ts). All three are on by default, so an
+ *   agent must have all three switched off before it can hold Read.
  * Maskin's own tools (comments, objects, chats) do not count. Neither does an agent's mailbox: it
  * can only send through the Resend integration, which is counted above.
  *
- * Not checked here, on purpose: the built-in web fetch and search tools and the agent's computer.
- * They are on in every session and nothing in the code can switch them off per agent, so counting
- * them would mean no agent could ever hold Read. The CTO is told in the task.
+ * Not covered, and the switches do not claim to be: a session's shell can still reach the web (curl,
+ * for one). The switches turn off the built-in tools only.
  */
 
 /** Thrown inside a transaction to roll it back. app.onError turns the status into a 400 with this message. */
@@ -52,6 +60,11 @@ export function ownSendWays(tools: unknown): string[] {
 	return Object.entries(servers as Record<string, unknown>)
 		.filter(([, entry]) => !isMaskinMcpEntry(entry))
 		.map(([key]) => `its own tool server ${key}`)
+}
+
+/** The built-in tools still on, as ways to send. Each names the switch to turn off. */
+export function builtinSendWays(off: readonly BuiltinTool[]): string[] {
+	return builtinOn(off).map((tool) => `${BUILTIN_TOOL_LABEL[tool]} (switch it off on the agent)`)
 }
 
 const levelLabel = (level: AgentAccess): string => (level === 'draft' ? 'Draft' : 'Full')
@@ -85,6 +98,7 @@ async function sendState(
 	workspaceId: string,
 	actorId: string,
 	tools: unknown,
+	metadata: unknown,
 ): Promise<{ holdsIcloud: boolean; ways: string[] }> {
 	const rows = await listAgentAccess(db, workspaceId, actorId)
 	const chats = await db
@@ -121,6 +135,7 @@ async function sendState(
 		if (group) ways.push(`${name} (${group[0]} at ${levelLabel(group[1] as AgentAccess)})`)
 	}
 	ways.push(...ownSendWays(tools))
+	ways.push(...builtinSendWays(builtinOffFromMetadata(metadata)))
 	return { holdsIcloud, ways }
 }
 
@@ -148,15 +163,44 @@ export async function assertIcloudSendRule(
 	const ids = actorIds === 'all' ? await workspaceAgentIds(db, workspaceId) : [...new Set(actorIds)]
 	for (const id of ids) {
 		const [agent] = await db
-			.select({ name: actors.name, tools: actors.tools })
+			.select({ name: actors.name, tools: actors.tools, metadata: actors.metadata })
 			.from(actors)
 			.where(eq(actors.id, id))
 			.limit(1)
 		if (!agent) continue
-		const { holdsIcloud, ways } = await sendState(db, workspaceId, id, agent.tools)
+		const { holdsIcloud, ways } = await sendState(db, workspaceId, id, agent.tools, agent.metadata)
 		if (holdsIcloud && ways.length > 0)
 			throw new IcloudSendRuleError(sendRuleMessage(agent.name, ways))
 	}
+}
+
+/**
+ * The agent's workspaces that have an iCloud connection and where it holds Read, with its name:
+ * one read, and none is the usual answer.
+ */
+async function icloudReadMemberships(
+	db: Reader,
+	actorId: string,
+): Promise<{ workspaceId: string; name: string }[]> {
+	const memberships = await db
+		.select({ workspaceId: workspaceMembers.workspaceId, name: actors.name })
+		.from(workspaceMembers)
+		.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
+		.innerJoin(
+			integrations,
+			and(
+				eq(integrations.workspaceId, workspaceMembers.workspaceId),
+				eq(integrations.provider, ICLOUD_PROVIDER),
+				inArray(integrations.status, ['active', 'pending_undo']),
+			),
+		)
+		.where(eq(workspaceMembers.actorId, actorId))
+	const holding: { workspaceId: string; name: string }[] = []
+	for (const m of memberships) {
+		const { holdsIcloud } = await sendState(db, m.workspaceId, actorId, null, null)
+		if (holdsIcloud) holding.push(m)
+	}
+	return holding
 }
 
 /**
@@ -171,22 +215,21 @@ export async function assertIcloudSendRuleForTools(
 ): Promise<void> {
 	const ways = ownSendWays(tools)
 	if (ways.length === 0) return
-	// One read: the agent's workspaces that have an iCloud connection. None is the usual answer.
-	const memberships = await db
-		.select({ workspaceId: workspaceMembers.workspaceId, name: actors.name })
-		.from(workspaceMembers)
-		.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
-		.innerJoin(
-			integrations,
-			and(
-				eq(integrations.workspaceId, workspaceMembers.workspaceId),
-				eq(integrations.provider, ICLOUD_PROVIDER),
-				inArray(integrations.status, ['active', 'pending_undo']),
-			),
-		)
-		.where(eq(workspaceMembers.actorId, actorId))
-	for (const m of memberships) {
-		const { holdsIcloud } = await sendState(db, m.workspaceId, actorId, null)
-		if (holdsIcloud) throw new IcloudSendRuleError(sendRuleMessage(m.name, ways))
-	}
+	const [holding] = await icloudReadMemberships(db, actorId)
+	if (holding) throw new IcloudSendRuleError(sendRuleMessage(holding.name, ways))
+}
+
+/**
+ * Call before saving the built-in tool switches of an agent (the list of tools switched OFF): throws
+ * when the agent holds iCloud Read in any of its workspaces and the new list leaves one switched on.
+ */
+export async function assertIcloudSendRuleForBuiltins(
+	db: Reader,
+	actorId: string,
+	off: readonly BuiltinTool[],
+): Promise<void> {
+	const ways = builtinSendWays(off)
+	if (ways.length === 0) return
+	const [holding] = await icloudReadMemberships(db, actorId)
+	if (holding) throw new IcloudSendRuleError(sendRuleMessage(holding.name, ways))
 }

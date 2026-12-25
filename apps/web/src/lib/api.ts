@@ -2869,6 +2869,8 @@ export interface UpdateActorInput {
 	default_workspace_id?: string | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
+	/** Agents only: the built-in tools switched off (web_fetch, web_search, computer). Replaces the whole list. */
+	builtin_tools_off?: string[]
 }
 
 export interface RunAgentInput {

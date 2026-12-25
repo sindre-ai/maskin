@@ -101,6 +101,74 @@ function MailboxField({ agentId, workspaceId }: { agentId: string; workspaceId: 
 	)
 }
 
+/** The built-in tools an agent can switch, in the order the server keeps them. */
+const BUILTIN_SWITCHES = [
+	{ key: 'web_fetch', label: 'Web fetch', hint: 'Read a web page' },
+	{ key: 'web_search', label: 'Web search', hint: 'Search the web' },
+	{ key: 'computer', label: 'Computer', hint: "Use the agent's own computer" },
+] as const
+
+/** The server refuses with one plain sentence; show it as it is. */
+function builtinErrorMessage(error: unknown): string {
+	return error instanceof ApiError && error.message
+		? error.message
+		: 'Could not save the switch. Try again.'
+}
+
+/**
+ * Web fetch, web search and the computer: on for every agent unless switched off here. An agent that
+ * holds iCloud Read must have all three off, and the server says so when a switch is refused.
+ */
+function BuiltinToolsBlock({ agent, workspaceId }: { agent: ActorResponse; workspaceId: string }) {
+	const updateActor = useUpdateActor(workspaceId)
+	const canWrite = useCanWrite()
+	const [error, setError] = useState<string | null>(null)
+	const off = agent.builtin_tools_off ?? []
+
+	const setOn = (key: string, on: boolean) => {
+		setError(null)
+		const next = on ? off.filter((k) => k !== key) : [...off.filter((k) => k !== key), key]
+		updateActor.mutate(
+			{ id: agent.id, data: { builtin_tools_off: next } },
+			{ onError: (e) => setError(builtinErrorMessage(e)) },
+		)
+	}
+
+	return (
+		<>
+			<p className="settings-label pb-1 pt-3">Built-in tools</p>
+			<ul className="divide-y divide-border" aria-label="Built-in tools">
+				{BUILTIN_SWITCHES.map(({ key, label, hint }) => (
+					<li key={key} className="flex items-center gap-2 py-2">
+						<div className="min-w-0 flex-1">
+							<p className="truncate text-sm font-medium text-foreground">{label}</p>
+							<p className="truncate text-xs text-muted-foreground">{hint}</p>
+						</div>
+						<ViewerTooltip>
+							<Switch
+								checked={!off.includes(key)}
+								disabled={!canWrite || updateActor.isPending}
+								aria-label={`${label} for this agent`}
+								onCheckedChange={(on) => setOn(key, on)}
+							/>
+						</ViewerTooltip>
+					</li>
+				))}
+			</ul>
+			{error && (
+				<p role="alert" className="pt-1 text-xs text-destructive">
+					{error}
+				</p>
+			)}
+			<p className="pb-1 pt-2 text-xs text-muted-foreground">
+				Applies to sessions that start after the change. A session already running keeps the old
+				setting until it restarts. An agent with iCloud Read must have all three off. These switches
+				do not stop a command run in the agent's shell from reaching the web.
+			</p>
+		</>
+	)
+}
+
 function IntegrationRow({
 	row,
 	agentId,
@@ -326,6 +394,7 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 						),
 					)}
 				</ul>
+				<BuiltinToolsBlock agent={agent} workspaceId={workspaceId} />
 				{data.credentials.length > 0 && (
 					<>
 						<p className="settings-label pb-1 pt-3">Keychain</p>

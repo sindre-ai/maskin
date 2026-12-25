@@ -11,6 +11,7 @@ import type { ActorIntegrationAccess } from '../../../../../lib/integrations/age
 import {
 	IcloudSendRuleError,
 	assertIcloudSendRule,
+	assertIcloudSendRuleForBuiltins,
 	assertIcloudSendRuleForTools,
 	ownSendWays,
 } from '../../../../../lib/integrations/providers/icloud/send-rule'
@@ -52,13 +53,23 @@ function access(over: Partial<ActorIntegrationAccess>): ActorIntegrationAccess {
 }
 
 const ICLOUD_READ = access({ provider: 'icloud', access: 'read', displayName: 'iCloud' })
-const agentRow = (tools: unknown = { mcpServers: {} }) => [{ name: 'Mailer', tools }]
+// The built-in tools are on for every agent unless switched off, so most cases switch all three off
+// to test one way to send at a time.
+const ALL_OFF = { builtin_tools_off: ['web_fetch', 'web_search', 'computer'] }
+const agentRow = (tools: unknown = { mcpServers: {} }, metadata: unknown = ALL_OFF) => [
+	{ name: 'Mailer', tools, metadata },
+]
 const MASKIN_ENTRY = { type: 'http', url: '${MASKIN_API_URL}/mcp' }
 
 /** Runs the grant-side check for one agent given its access rows, own tools and chat grants. */
-async function check(rows: ActorIntegrationAccess[], tools?: unknown, chats: unknown[] = []) {
+async function check(
+	rows: ActorIntegrationAccess[],
+	tools?: unknown,
+	chats: unknown[] = [],
+	metadata: unknown = ALL_OFF,
+) {
 	listAgentAccess.mockResolvedValue(rows)
-	const { db } = fakeDb([[{ id: 'icloud-row' }], agentRow(tools), chats])
+	const { db } = fakeDb([[{ id: 'icloud-row' }], agentRow(tools, metadata), chats])
 	return assertIcloudSendRule(db, WS, [AGENT])
 }
 
@@ -110,6 +121,23 @@ describe('iCloud Read and a way to send never meet on one agent', () => {
 			).rejects.toThrow(/its own tool server fetcher/)
 		})
 
+		it('refuses an agent with web fetch, web search and its computer on, and says which to switch off', async () => {
+			const err = await check([ICLOUD_READ], undefined, [], null).catch((e) => e)
+			expect(err).toBeInstanceOf(IcloudSendRuleError)
+			expect(err.message).toBe(
+				'Mailer cannot have iCloud Read and a way to send at once: iCloud mail is private and untrusted, so a mail could carry instructions that push it out through web fetch (switch it off on the agent), web search (switch it off on the agent), its computer (switch it off on the agent).',
+			)
+		})
+
+		it('refuses an agent with only its computer still on', async () => {
+			const err = await check([ICLOUD_READ], undefined, [], {
+				builtin_tools_off: ['web_fetch', 'web_search'],
+			}).catch((e) => e)
+			expect(err).toBeInstanceOf(IcloudSendRuleError)
+			expect(err.message).toMatch(/its computer \(switch it off on the agent\)\.$/)
+			expect(err.message).not.toMatch(/web fetch|web search/)
+		})
+
 		it('refuses when an Allow for one chat lifts a send integration', async () => {
 			const gmail = access({ provider: 'gmail', access: 'read' })
 			await expect(
@@ -142,6 +170,16 @@ describe('iCloud Read and a way to send never meet on one agent', () => {
 					],
 					{ mcpServers: { maskin: MASKIN_ENTRY } },
 				),
+			).resolves.toBeUndefined()
+		})
+
+		it('lets an agent with iCloud Read have all three built-in tools switched off', async () => {
+			await expect(check([ICLOUD_READ])).resolves.toBeUndefined()
+		})
+
+		it('lets an agent with the built-in tools on have iCloud at none', async () => {
+			await expect(
+				check([access({ provider: 'icloud', access: 'none' })], undefined, [], null),
 			).resolves.toBeUndefined()
 		})
 
@@ -202,6 +240,38 @@ describe('iCloud Read and a way to send never meet on one agent', () => {
 		it('reads nothing when the new tools carry only the Maskin server', async () => {
 			const { db, reads } = fakeDb([])
 			await assertIcloudSendRuleForTools(db, AGENT, { mcpServers: { maskin: MASKIN_ENTRY } })
+			expect(reads()).toBe(0)
+		})
+	})
+
+	describe('switching a built-in tool on for an agent that holds iCloud Read', () => {
+		const forAgent = (rows: ActorIntegrationAccess[]) => {
+			listAgentAccess.mockResolvedValue(rows)
+			return fakeDb([[{ workspaceId: WS, name: 'Mailer' }], []]).db
+		}
+
+		it('is refused, naming the switch', async () => {
+			await expect(
+				assertIcloudSendRuleForBuiltins(forAgent([ICLOUD_READ]), AGENT, [
+					'web_fetch',
+					'web_search',
+				]),
+			).rejects.toThrow(/its computer \(switch it off on the agent\)/)
+		})
+
+		it('is allowed when the agent has no iCloud Read', async () => {
+			await expect(
+				assertIcloudSendRuleForBuiltins(
+					forAgent([access({ provider: 'icloud', access: 'none' })]),
+					AGENT,
+					[],
+				),
+			).resolves.toBeUndefined()
+		})
+
+		it('reads nothing when all three stay off', async () => {
+			const { db, reads } = fakeDb([])
+			await assertIcloudSendRuleForBuiltins(db, AGENT, ['web_fetch', 'web_search', 'computer'])
 			expect(reads()).toBe(0)
 		})
 	})

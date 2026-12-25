@@ -76,6 +76,7 @@ import {
 } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { resolveChatIdleCloseMs } from '../config/session-idle'
+import { builtinLaunchEnv } from '../lib/agent-builtin-tools'
 import { notHumanPaused, withoutHumanPauseMarker } from '../lib/agent-pause'
 import {
 	analyticsStartReason,
@@ -4201,6 +4202,7 @@ ${cont.continues_prompt}
 			'MASKIN_CLAUDE_EFFORT',
 			'MAX_THINKING_TOKENS',
 			'MASKIN_DISABLE_WEB_SEARCH',
+			'MASKIN_DISABLE_WEB_FETCH',
 			'OPENAI_API_KEY',
 			'MAX_TURNS',
 			'CODEX_APPROVAL_MODE',
@@ -4247,6 +4249,11 @@ ${cont.continues_prompt}
 				})
 			}
 		}
+
+		// The agent's own switches for the built-in web tools (the computer is gated in the desktop
+		// routes). Set after the user's env vars and never cleared here: a route that switches web
+		// search off for everyone (the Maskin-funded one) stays off.
+		Object.assign(envVars, builtinLaunchEnv(agent.metadata))
 
 		// Actor-level secrets: copy the AGENT_SECRET_* names listed in tools.envFrom
 		// from the API process env, so headers can use ${AGENT_SECRET_X} (expanded by

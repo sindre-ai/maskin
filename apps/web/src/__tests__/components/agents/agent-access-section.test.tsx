@@ -375,3 +375,56 @@ describe('AgentAccessSection action groups', () => {
 		expect(screen.queryByText('Per action')).toBeNull()
 	})
 })
+
+describe('Built-in tools', () => {
+	const withOff = (off: string[]) => ({ ...agent, builtin_tools_off: off }) as ActorResponse
+
+	it('shows web fetch, web search and the computer on for an agent with nothing switched off', () => {
+		render(<AgentAccessSection agent={agent} />)
+		for (const name of ['Web fetch', 'Web search', 'Computer']) {
+			expect(screen.getByRole('switch', { name: `${name} for this agent` })).toBeChecked()
+		}
+	})
+
+	it('shows the ones that are switched off', () => {
+		render(<AgentAccessSection agent={withOff(['web_fetch'])} />)
+		expect(screen.getByRole('switch', { name: 'Web fetch for this agent' })).not.toBeChecked()
+		expect(screen.getByRole('switch', { name: 'Web search for this agent' })).toBeChecked()
+	})
+
+	it('switching one off saves the whole list with it added', async () => {
+		render(<AgentAccessSection agent={withOff(['computer'])} />)
+		await userEvent.setup().click(screen.getByRole('switch', { name: 'Web search for this agent' }))
+		expect(updateActor).toHaveBeenCalledWith(
+			{ id: 'agent-1', data: { builtin_tools_off: ['computer', 'web_search'] } },
+			expect.any(Object),
+		)
+	})
+
+	it('switching one back on saves the list without it', async () => {
+		render(<AgentAccessSection agent={withOff(['web_fetch', 'computer'])} />)
+		await userEvent.setup().click(screen.getByRole('switch', { name: 'Computer for this agent' }))
+		expect(updateActor).toHaveBeenCalledWith(
+			{ id: 'agent-1', data: { builtin_tools_off: ['web_fetch'] } },
+			expect.any(Object),
+		)
+	})
+
+	it("shows the server's one-sentence refusal", async () => {
+		updateActor.mockImplementationOnce((_input, opts) =>
+			opts.onError(
+				new ApiError(400, 'Reviewer cannot have iCloud Read and a way to send at once.'),
+			),
+		)
+		render(<AgentAccessSection agent={withOff(['web_fetch', 'web_search', 'computer'])} />)
+		await userEvent.setup().click(screen.getByRole('switch', { name: 'Computer for this agent' }))
+		expect(await screen.findByRole('alert')).toHaveTextContent(
+			'Reviewer cannot have iCloud Read and a way to send at once.',
+		)
+	})
+
+	it('says a running session keeps the old setting', () => {
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.getByText(/A session already running keeps the old setting/)).toBeInTheDocument()
+	})
+})
