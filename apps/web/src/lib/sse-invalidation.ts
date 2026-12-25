@@ -92,7 +92,7 @@ function invalidate(
 }
 
 /**
- * A change an agent asked for on a locked agent or trigger was proposed, approved, rejected or voided:
+ * A change an agent asked for on a locked agent, trigger, item or flow was proposed, approved, rejected or voided:
  * the card on the item page and the counts on the lists look again. Only those events, so the burst of
  * actor events an agent writes as it works does not refetch them.
  */
@@ -289,6 +289,10 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 		invalidate(queryClient, { queryKey: queryKeys.objects.detail(event.entity_id) })
 		scheduleGraphsRefetch(queryClient, workspaceId)
 	}
+
+	// A pending change on an item or a flow carries the item's own type as its entity type, so it is
+	// read here for every type, not in one case of the switch below.
+	invalidatePendingChanges(queryClient, workspaceId, event.action)
 
 	// Invalidate based on entity type
 	switch (event.entity_type) {

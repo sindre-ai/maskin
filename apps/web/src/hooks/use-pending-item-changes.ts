@@ -5,7 +5,7 @@ import { queryKeys } from '@/lib/query-keys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 /**
- * Changes an agent asked for on a locked agent or trigger, kept until a person approves or rejects
+ * Changes an agent asked for on a locked agent, trigger, item or flow, kept until a person approves or rejects
  * them. Read only while the `item-lock` flag is on for this person: off means nothing is asked of the
  * server and nothing is drawn.
  */
@@ -55,6 +55,13 @@ export function useResolvePendingChange(workspaceId: string, kind: PendingItemKi
 				: api.pendingItemChanges.reject(id, workspaceId),
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.pendingItemChanges.all(workspaceId) })
+			if (kind === 'object') {
+				// An approval changes the item itself: its page, its flow page and the lists.
+				queryClient.invalidateQueries({ queryKey: queryKeys.objects.all(workspaceId) })
+				queryClient.invalidateQueries({ queryKey: ['objects', 'detail'] })
+				queryClient.invalidateQueries({ queryKey: queryKeys.loops.all(workspaceId) })
+				return
+			}
 			queryClient.invalidateQueries({
 				queryKey:
 					kind === 'agent'
