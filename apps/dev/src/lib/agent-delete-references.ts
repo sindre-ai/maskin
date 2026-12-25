@@ -15,7 +15,6 @@ export const AGENT_DELETE_HANDLED_REFERENCES = [
 	'conversation_participants.added_by',
 	'conversation_pending_turns.actor_id',
 	'conversations.created_by',
-	'events.actor_id',
 	'extensions.created_by',
 	'file_comments.author_id',
 	'file_comments.resolved_by',

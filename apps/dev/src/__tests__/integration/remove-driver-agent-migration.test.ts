@@ -25,6 +25,7 @@ import {
 	insertWorkspace,
 } from '../factories'
 import { db, sql } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const drizzleDir = join(here, '..', '..', '..', '..', '..', 'packages', 'db', 'drizzle')
@@ -32,7 +33,10 @@ const UP = '0179_remove_driver_agent.sql'
 
 async function runMigration() {
 	const content = readFileSync(join(drizzleDir, UP), 'utf-8')
-	for (const statement of splitStatements(content)) await sql.unsafe(statement)
+	// The migration clears history rows, which the lock from migration 0207 refuses.
+	await withHistoryUnlocked(db, async () => {
+		for (const statement of splitStatements(content)) await sql.unsafe(statement)
+	})
 }
 
 const DRIVER_NAMES = ['Driver', 'Workspace Driver', 'Development Driver']

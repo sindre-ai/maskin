@@ -35,7 +35,8 @@ const ERASED = new Set([
 const KEPT: Record<string, string> = {
 	// Attribution: the actor stays as a "Deleted user" so what they made keeps its author.
 	actors: 'self-reference (created_by / owner); the row itself is scrubbed, not deleted',
-	events: 'audit log; the actor is shown as a deleted user',
+	// events is not listed: since migration 0207 events.actor_id has no foreign key to actors, so
+	// history stays append-only and attributed to the deleted user without any rule here.
 	objects: 'content authored or driven by the person is kept, attributed to the deleted user',
 	relationships: 'content edge created by the person is kept',
 	messages: 'chat content is kept, attributed to the deleted user',
