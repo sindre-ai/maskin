@@ -1,6 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, integrations, workspaceMembers } from '@maskin/db/schema'
+import { events, integrations, objects, relationships, workspaceMembers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
@@ -414,6 +414,84 @@ describe('approving by answering a decision card', () => {
 		await approve(s.human, s.workspace.id, s.draft.id, shown.content_hash)
 		await reply(s, card, 'Send it')
 		expect(await approvals(s.draft.id)).toHaveLength(1)
+	})
+
+	// The decision record the answer left behind, and the informs links it holds to actions.
+	const linksFromDecision = async (s: S) => {
+		const records = await db
+			.select({ id: objects.id })
+			.from(objects)
+			.where(and(eq(objects.workspaceId, s.workspace.id), eq(objects.type, 'decision')))
+		const rows = await db
+			.select()
+			.from(relationships)
+			.where(and(eq(relationships.type, 'informs'), eq(relationships.sourceType, 'object')))
+		return {
+			records,
+			links: rows.filter((r) => records.some((rec) => rec.id === r.sourceId)),
+		}
+	}
+
+	it('links the decision record to the draft the person said yes to', async () => {
+		const s = await setup('draft')
+		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
+		expect((await reply(s, card, 'Send it')).status).toBe(201)
+
+		const { records, links } = await linksFromDecision(s)
+		expect(records).toHaveLength(1)
+		expect(links).toHaveLength(1)
+		expect(links[0]).toMatchObject({
+			sourceId: records[0]?.id,
+			targetId: s.draft.id,
+			targetType: 'object',
+		})
+	})
+
+	it('links when the Approve call came first, and once for a repeated yes', async () => {
+		const s = await setup('draft')
+		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
+		const shown = await previewOf(s)
+		await approve(s.human, s.workspace.id, s.draft.id, shown.content_hash)
+		await reply(s, card, 'Send it')
+		await reply(s, card, 'Send it')
+		expect((await linksFromDecision(s)).links).toHaveLength(1)
+	})
+
+	it('links nothing when the person picks another option or the draft is not approved', async () => {
+		const s = await setup('draft')
+		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
+		await reply(s, card, 'Hold')
+		const held = await linksFromDecision(s)
+		expect(held.records).toHaveLength(1)
+		expect(held.links).toHaveLength(0)
+
+		const bare = await insertObject(db, s.workspace.id, s.agent.id, {
+			type: 'task',
+			content: 'Hello',
+			metadata: { kind: 'email', subject: 'Hi' },
+		})
+		const incomplete = await postCard(s, { ...decisionBase, draft: { object_id: bare.id } })
+		await reply(s, incomplete, 'Send it')
+		expect((await linksFromDecision(s)).links).toHaveLength(0)
+	})
+
+	it('links only the message of a stacked card the person sent', async () => {
+		const s = await setup('draft')
+		const second = await insertObject(db, s.workspace.id, s.agent.id, {
+			type: 'task',
+			content: 'Hi Dan',
+			metadata: { kind: 'email', to: 'dan@example.com', subject: 'Hello Dan' },
+		})
+		const card = await postCard(s, {
+			...decisionBase,
+			drafts: [
+				{ id: 'ada', object_id: s.draft.id, label: 'Email', to: 'Ada' },
+				{ id: 'dan', object_id: second.id, label: 'Email', to: 'Dan' },
+			],
+		})
+		await reply(s, card, 'Send: Email to Ada (ada)')
+		const { links } = await linksFromDecision(s)
+		expect(links.map((l) => l.targetId)).toEqual([s.draft.id])
 	})
 
 	it('posts the reply but approves nothing for a draft that is not complete', async () => {
