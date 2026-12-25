@@ -3,6 +3,7 @@ import { Switch } from '@/components/ui/switch'
 import { useWebPush } from '@/hooks/use-web-push'
 import { ApiError } from '@/lib/api'
 import { useId } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /**
@@ -12,6 +13,7 @@ import { toast } from 'sonner'
  * control never appears where it cannot work.
  */
 export function BrowserNotificationsToggle() {
+	const { t } = useTranslation('leftovers')
 	const { state, isLoading, enable, disable } = useWebPush()
 	const pending = isLoading || enable.isPending || disable.isPending
 	const blockedHintId = useId()
@@ -21,20 +23,20 @@ export function BrowserNotificationsToggle() {
 			enable.mutate(undefined, {
 				onSuccess: (outcome) => {
 					if (outcome === 'denied') {
-						toast.error(
-							"Notifications are blocked. Allow them for Maskin in your browser's site settings.",
-						)
+						toast.error(t('home.profile.notifications.blocked'))
 					} else if (outcome === 'subscribed') {
-						toast.success('Browser notifications are on')
+						toast.success(t('home.profile.notifications.on'))
 					}
 				},
 				onError: (err) =>
-					toast.error(err instanceof ApiError ? err.message : "Couldn't turn on notifications"),
+					toast.error(
+						err instanceof ApiError ? err.message : t('home.profile.notifications.turnOnFailed'),
+					),
 			})
 		} else {
 			disable.mutate(undefined, {
-				onSuccess: () => toast.success('Browser notifications are off'),
-				onError: () => toast.error("Couldn't turn off notifications"),
+				onSuccess: () => toast.success(t('home.profile.notifications.off')),
+				onError: () => toast.error(t('home.profile.notifications.turnOffFailed')),
 			})
 		}
 	}
@@ -46,7 +48,7 @@ export function BrowserNotificationsToggle() {
 					id={blockedHintId}
 					className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground"
 				>
-					Blocked in site settings
+					{t('home.profile.notifications.blockedHint')}
 				</span>
 			)}
 			{pending && <Spinner className="size-3.5" />}
@@ -54,7 +56,7 @@ export function BrowserNotificationsToggle() {
 				checked={state === 'on'}
 				disabled={pending || state === 'blocked'}
 				onCheckedChange={toggle}
-				aria-label="Browser notifications"
+				aria-label={t('home.profile.notifications.label')}
 				aria-describedby={state === 'blocked' ? blockedHintId : undefined}
 			/>
 		</>

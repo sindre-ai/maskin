@@ -1,4 +1,5 @@
 import type { BillingUsageResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -19,10 +20,19 @@ export function trialCardState(
 	const days = Math.ceil(ms / DAY_MS)
 	if (days <= 1) {
 		return ms < DAY_MS
-			? { title: 'Trial ends today', left: 'Ends today' }
-			: { title: 'Trial ends in 1 day', left: '1 day left' }
+			? {
+					title: i18n.t('entry.trial.endsToday', { ns: 'leftovers' }),
+					left: i18n.t('entry.trial.leftToday', { ns: 'leftovers' }),
+				}
+			: {
+					title: i18n.t('entry.trial.endsIn', { ns: 'leftovers', count: 1 }),
+					left: i18n.t('entry.trial.daysLeft', { ns: 'leftovers', count: 1 }),
+				}
 	}
-	return { title: `Trial ends in ${days} days`, left: `${days} days left` }
+	return {
+		title: i18n.t('entry.trial.endsIn', { ns: 'leftovers', count: days }),
+		left: i18n.t('entry.trial.daysLeft', { ns: 'leftovers', count: days }),
+	}
 }
 
 /**

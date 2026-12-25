@@ -3,6 +3,7 @@ import { useSubscribe, useSubscribers, useUnsubscribe } from '@/hooks/use-subscr
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { BellOff, Plus } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from './actor-avatar'
 
 const MAX_VISIBLE = 4
@@ -30,6 +31,7 @@ export function SubscribeToggle({
 	isSubscribed: boolean | undefined
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const { data: subscribers } = useSubscribers(workspaceId, entityType, entityId)
 	const subscribe = useSubscribe(workspaceId)
 	const unsubscribe = useUnsubscribe(workspaceId)
@@ -54,8 +56,8 @@ export function SubscribeToggle({
 									size="icon"
 									onClick={() => unsubscribe.mutate({ entityType, entityId })}
 									disabled={pending}
-									aria-label={`Unsubscribe from this ${entityType}`}
-									title="Click your avatar to unsubscribe — stop getting unread badges"
+									aria-label={t('shared.subscribe.unsubscribeFrom', { entityType })}
+									title={t('shared.subscribe.clickAvatar')}
 									className={cn(
 										'h-5 w-5 rounded-full p-0 transition-opacity hover:bg-transparent hover:opacity-70',
 										i > 0 && '-ml-1.5',
@@ -93,8 +95,8 @@ export function SubscribeToggle({
 					size="icon"
 					onClick={() => subscribe.mutate({ entityType, entityId })}
 					disabled={pending}
-					aria-label={`Subscribe to this ${entityType}`}
-					title="Subscribe — see unread badges for new comments"
+					aria-label={t('shared.subscribe.subscribeTo', { entityType })}
+					title={t('shared.subscribe.subscribeHint')}
 					className="h-5 w-5 rounded-full border-dashed bg-transparent p-0 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3"
 				>
 					<Plus />
@@ -106,8 +108,8 @@ export function SubscribeToggle({
 					size="icon"
 					onClick={() => unsubscribe.mutate({ entityType, entityId })}
 					disabled={pending}
-					aria-label={`Unsubscribe from this ${entityType}`}
-					title="Unsubscribe — stop getting unread badges"
+					aria-label={t('shared.subscribe.unsubscribeFrom', { entityType })}
+					title={t('shared.subscribe.unsubscribeHint')}
 					className="h-5 w-5 rounded-full p-0 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3"
 				>
 					<BellOff />

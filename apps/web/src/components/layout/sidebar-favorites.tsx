@@ -4,6 +4,7 @@ import { useFiles } from '@/hooks/use-files'
 import { getPinnedFileIds } from '@/lib/pinned-files'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Star } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 // Favorites group: renders pinned mini-apps as references to live file objects.
 // Pinned ids are per-workspace settings; each item links back through the same
@@ -11,6 +12,7 @@ import { Star } from 'lucide-react'
 // a deleted file stops appearing instead of dead-linking, and a freshly regen'd
 // file (same id, new bytes) opens current.
 export function SidebarFavorites() {
+	const { t } = useTranslation('leftovers')
 	const { workspace, workspaceId } = useWorkspace()
 	const pinnedIds = getPinnedFileIds(workspace)
 	const { data: files } = useFiles(workspaceId, { ids: pinnedIds })
@@ -19,7 +21,7 @@ export function SidebarFavorites() {
 
 	return (
 		<SidebarGroup>
-			<SidebarGroupLabel>Favorites</SidebarGroupLabel>
+			<SidebarGroupLabel>{t('entry.favorites.title')}</SidebarGroupLabel>
 			<SidebarMenu>
 				{files.map((file) => (
 					<SidebarNavItem

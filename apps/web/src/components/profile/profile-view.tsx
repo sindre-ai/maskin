@@ -10,6 +10,7 @@ import { cn } from '@/lib/cn'
 import { ACTOR_DESCRIPTION_MAX_STORED_LENGTH } from '@maskin/shared'
 import { Camera, ChevronRight, Copy } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 const ACCEPTED_MIME = new Set(['image/png', 'image/jpeg'])
@@ -60,20 +61,25 @@ function IdentityHeader({
 	workspaceId: string
 	workspaceName: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const upload = useUploadActorAvatar(workspaceId)
 	const inputRef = useRef<HTMLInputElement>(null)
 
 	async function handleFile(file: File | undefined) {
 		if (!file) return
 		if (!ACCEPTED_MIME.has(file.type)) {
-			toast.error('Only PNG or JPG images are supported')
+			toast.error(t('home.profile.photo.unsupported'))
 			return
 		}
 		try {
 			await upload.mutateAsync({ id: actor.id, file })
-			toast.success('Photo updated')
+			toast.success(t('home.profile.photo.updated'))
 		} catch (err) {
-			toast.error(err instanceof ApiError || err instanceof Error ? err.message : 'Upload failed')
+			toast.error(
+				err instanceof ApiError || err instanceof Error
+					? err.message
+					: t('home.profile.photo.uploadFailed'),
+			)
 		}
 	}
 
@@ -82,8 +88,8 @@ function IdentityHeader({
 			<button
 				type="button"
 				onClick={() => inputRef.current?.click()}
-				title="Upload a photo"
-				aria-label="Upload a photo"
+				title={t('home.profile.photo.upload')}
+				aria-label={t('home.profile.photo.upload')}
 				className="relative size-12 shrink-0 overflow-hidden rounded-full transition-opacity duration-150 hover:opacity-85"
 			>
 				<ActorAvatar
@@ -142,6 +148,7 @@ function SectionHeading({
 // record, so it is the honest home for "how to work with me" — no new column,
 // and what you write here genuinely reaches them.
 function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; workspaceId: string }) {
+	const { t } = useTranslation('leftovers')
 	const updateActor = useUpdateActor(workspaceId)
 	const [editing, setEditing] = useState(false)
 	const [draft, setDraft] = useState('')
@@ -165,7 +172,10 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 		}
 		if (next.length > ACTOR_DESCRIPTION_MAX_STORED_LENGTH) {
 			toast.error(
-				`That's ${next.length} characters — ${ACTOR_DESCRIPTION_MAX_STORED_LENGTH} is the limit.`,
+				t('home.profile.work.tooLong', {
+					length: next.length,
+					limit: ACTOR_DESCRIPTION_MAX_STORED_LENGTH,
+				}),
 			)
 			return
 		}
@@ -174,10 +184,10 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 			{
 				onSuccess: () => {
 					setEditing(false)
-					toast.success('Your agents have the update')
+					toast.success(t('home.profile.work.updated'))
 				},
 				onError: (err) =>
-					toast.error(err instanceof ApiError ? err.message : "Couldn't save that — try again"),
+					toast.error(err instanceof ApiError ? err.message : t('home.profile.work.saveFailed')),
 			},
 		)
 	}
@@ -187,8 +197,8 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 	return (
 		<>
 			<SectionHeading
-				title="How to work with me"
-				note="your agents read this"
+				title={t('home.profile.work.title')}
+				note={t('home.profile.work.note')}
 				action={
 					<button
 						type="button"
@@ -200,10 +210,14 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 						disabled={updateActor.isPending}
 						// "Edit" alone is the same name the account rows below already
 						// use, so out of context it says nothing about what it edits.
-						aria-label={editing ? 'Done editing how to work with me' : 'Edit how to work with me'}
+						aria-label={editing ? t('home.profile.work.doneEditing') : t('home.profile.work.edit')}
 						className="text-xs font-semibold text-muted-foreground transition-colors duration-150 hover:text-foreground disabled:opacity-60"
 					>
-						{editing ? (updateActor.isPending ? 'Saving…' : 'Done') : 'Edit'}
+						{editing
+							? updateActor.isPending
+								? t('home.profile.work.saving')
+								: t('home.profile.work.done')
+							: t('home.profile.work.editShort')}
 					</button>
 				}
 			/>
@@ -216,7 +230,7 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 					onChange={(e) => setDraft(e.target.value)}
 					onBlur={save}
 					maxLength={ACTOR_DESCRIPTION_MAX_STORED_LENGTH}
-					aria-label="How to work with me"
+					aria-label={t('home.profile.work.title')}
 					className="min-h-[120px] resize-y rounded-xl px-4 py-3.5 text-[13px] leading-[1.65]"
 				/>
 			) : paragraphs.length > 0 ? (
@@ -229,8 +243,7 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 				</div>
 			) : (
 				<p className="text-[13px] leading-[1.65] text-muted-foreground">
-					Nothing here yet — how you like to be worked with, when to ask before acting, what to
-					never do without you.
+					{t('home.profile.work.empty')}
 				</p>
 			)}
 		</>
@@ -240,13 +253,17 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 // Hidden unless the server has VAPID keys and this browser has the Push API, so the toggle never
 // shows where it cannot work.
 function NotificationsSection() {
+	const { t } = useTranslation('leftovers')
 	const { state } = useWebPush()
 	if (state === 'unavailable') return null
 	return (
 		<>
-			<SectionHeading title="Notifications" note="this browser" />
+			<SectionHeading
+				title={t('home.profile.notifications.title')}
+				note={t('home.profile.notifications.note')}
+			/>
 			<div className="flex flex-col">
-				<AccountRow label="Browser notifications" first>
+				<AccountRow label={t('home.profile.notifications.label')} first>
 					<BrowserNotificationsToggle />
 				</AccountRow>
 			</div>
@@ -263,12 +280,13 @@ function AccountSection({
 	workspaceId: string
 	workspaceName: string
 }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<>
-			<SectionHeading title="Account" />
+			<SectionHeading title={t('home.profile.account.title')} />
 			<div className="flex flex-col">
 				<EditableRow
-					label="Full name"
+					label={t('home.profile.account.fullName')}
 					value={actor.name}
 					actorId={actor.id}
 					workspaceId={workspaceId}
@@ -276,14 +294,14 @@ function AccountSection({
 					first
 				/>
 				<EditableRow
-					label="Email"
+					label={t('home.profile.account.email')}
 					value={actor.email ?? ''}
 					actorId={actor.id}
 					workspaceId={workspaceId}
 					field="email"
 					copyable
 				/>
-				<AccountRow label="Workspace" value={workspaceName} />
+				<AccountRow label={t('home.profile.account.workspace')} value={workspaceName} />
 			</div>
 			<ActorIdRow id={actor.id} />
 			<DeleteAccountRow />
@@ -294,9 +312,10 @@ function AccountSection({
 // Support-only detail: still copyable, but out of the main Account list so it does not read as
 // something to act on.
 function ActorIdRow({ id }: { id: string }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<div className="mt-3 flex items-center gap-2 text-[11px] text-muted-foreground">
-			<span>Actor ID</span>
+			<span>{t('home.profile.account.actorId')}</span>
 			<span className="min-w-0 truncate font-mono">{id}</span>
 			<CopyButton value={id} />
 		</div>
@@ -304,6 +323,7 @@ function ActorIdRow({ id }: { id: string }) {
 }
 
 function DeleteAccountRow() {
+	const { t } = useTranslation('leftovers')
 	const [open, setOpen] = useState(false)
 
 	return (
@@ -313,7 +333,7 @@ function DeleteAccountRow() {
 				onClick={() => setOpen(true)}
 				className="flex w-full items-center justify-between py-3.5 text-left text-[13px] font-medium leading-tight text-destructive"
 			>
-				Delete account
+				{t('home.profile.account.delete')}
 				<ChevronRight size={16} aria-hidden className="text-muted-foreground" />
 			</button>
 			{open && <DeleteAccountDialog open={open} onOpenChange={setOpen} />}
@@ -364,6 +384,7 @@ function EditableRow({
 	copyable?: boolean
 	first?: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const updateActor = useUpdateActor(workspaceId)
 	const [editing, setEditing] = useState(false)
 	const [draft, setDraft] = useState(value)
@@ -378,10 +399,10 @@ function EditableRow({
 		updateActor.mutate(
 			{ id: actorId, data: { [field]: next } },
 			{
-				onSuccess: () => toast.success(`${label} saved`),
+				onSuccess: () => toast.success(t('home.profile.account.saved', { label })),
 				onError: () => {
 					setDraft(value)
-					toast.error(`Couldn't save your ${label.toLowerCase()}`)
+					toast.error(t('home.profile.account.saveFailed', { label: label.toLowerCase() }))
 				},
 			},
 		)
@@ -415,7 +436,7 @@ function EditableRow({
 					}}
 					// The value is the button's text, so an aria-label naming only the
 					// action would drop it for anyone not reading the screen.
-					aria-label={`Edit ${label.toLowerCase()}, currently ${value}`}
+					aria-label={t('home.profile.account.editRow', { label: label.toLowerCase(), value })}
 					className="-mr-1 flex-none rounded px-1 py-px font-mono text-xs font-semibold text-secondary-foreground transition-colors duration-150 hover:bg-muted"
 				>
 					{value}
@@ -426,14 +447,15 @@ function EditableRow({
 }
 
 function CopyButton({ value }: { value: string }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<button
 			type="button"
-			title="Copy"
-			aria-label="Copy"
+			title={t('home.profile.copy.label')}
+			aria-label={t('home.profile.copy.label')}
 			onClick={() => {
 				void navigator.clipboard?.writeText(value)
-				toast.success('Copied')
+				toast.success(t('home.profile.copy.done'))
 			}}
 			className="grid size-6 flex-none place-items-center rounded-md text-border-strong transition-colors duration-150 hover:bg-muted hover:text-foreground"
 		>

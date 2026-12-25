@@ -34,21 +34,22 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { IMPORT_MATCH_ON_RE } from '@maskin/shared'
 import { ChevronDown, ChevronRight, FileUp, Link2, Loader2, Plus, Upload, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type Step = 'upload' | 'mapping'
 
 const DELIMITER_OPTIONS = [
-	{ value: ',', label: 'Comma (,)' },
-	{ value: ';', label: 'Semicolon (;)' },
-	{ value: '\t', label: 'Tab' },
-	{ value: '|', label: 'Pipe (|)' },
+	{ value: ',', labelKey: 'home.imports.delimiter.comma' },
+	{ value: ';', labelKey: 'home.imports.delimiter.semicolon' },
+	{ value: '\t', labelKey: 'home.imports.delimiter.tab' },
+	{ value: '|', labelKey: 'home.imports.delimiter.pipe' },
 ]
 
 const NO_MATCH = '__none__'
 
 const ON_MATCH_OPTIONS = [
-	{ value: 'skip', label: 'Skip it' },
-	{ value: 'update', label: 'Update the existing item' },
+	{ value: 'skip', labelKey: 'home.imports.onMatch.skip' },
+	{ value: 'update', labelKey: 'home.imports.onMatch.update' },
 ]
 
 const ENCODING_OPTIONS = [
@@ -63,6 +64,7 @@ interface ImportDialogProps {
 }
 
 export function ImportDialog({ open, onOpenChange, onImportStarted }: ImportDialogProps) {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId, workspace } = useWorkspace()
 	const [step, setStep] = useState<Step>('upload')
 	const [importId, setImportId] = useState<string | undefined>()
@@ -128,10 +130,10 @@ export function ImportDialog({ open, onOpenChange, onImportStarted }: ImportDial
 		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
 			<ResponsiveDialogContent className="overflow-y-auto md:max-w-2xl md:max-h-[80vh]">
 				<ResponsiveDialogHeader>
-					<ResponsiveDialogTitle>Import Items</ResponsiveDialogTitle>
+					<ResponsiveDialogTitle>{t('home.imports.title')}</ResponsiveDialogTitle>
 					<ResponsiveDialogDescription>
-						{step === 'upload' && 'Upload a CSV or JSON file to import items into your workspace.'}
-						{step === 'mapping' && 'Review and adjust how columns map to item fields.'}
+						{step === 'upload' && t('home.imports.description.upload')}
+						{step === 'mapping' && t('home.imports.description.mapping')}
 					</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 
@@ -164,6 +166,7 @@ function UploadStep({
 	onFileUpload: (file: File) => void
 	isLoading: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const [isDragging, setIsDragging] = useState(false)
 	const inputRef = useRef<HTMLInputElement>(null)
 
@@ -206,14 +209,14 @@ function UploadStep({
 			)}
 			<div className="text-center">
 				<p className="text-sm font-medium">
-					{isLoading ? 'Uploading and parsing...' : 'Drag and drop a file here'}
+					{isLoading ? t('home.imports.upload.parsing') : t('home.imports.upload.drop')}
 				</p>
-				<p className="text-xs text-muted-foreground mt-1">Supports CSV and JSON files</p>
+				<p className="text-xs text-muted-foreground mt-1">{t('home.imports.upload.supports')}</p>
 			</div>
 			{!isLoading && (
 				<Button variant="outline" size="sm" onClick={() => inputRef.current?.click()}>
 					<FileUp size={16} />
-					Browse files
+					{t('home.imports.upload.browse')}
 				</Button>
 			)}
 			<input
@@ -244,6 +247,7 @@ function MappingStep({
 	onCsvOptionsChange: (csvOptions: CsvOptions) => void
 	isUpdating: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const mapping = importRecord.mapping
 	const preview = importRecord.preview
 	const settings = workspace.settings as {
@@ -284,11 +288,11 @@ function MappingStep({
 	const getTargetOptions = useCallback(
 		(objectType: string) => {
 			const options = [
-				{ value: 'title', label: 'Title' },
-				{ value: 'content', label: 'Content' },
-				{ value: 'status', label: 'Status' },
-				{ value: 'owner', label: 'Owner' },
-				{ value: '__skip__', label: 'Skip' },
+				{ value: 'title', label: t('home.imports.field.title') },
+				{ value: 'content', label: t('home.imports.field.content') },
+				{ value: 'status', label: t('home.imports.field.status') },
+				{ value: 'owner', label: t('home.imports.field.owner') },
+				{ value: '__skip__', label: t('home.imports.field.skip') },
 			]
 
 			const fieldDefs = settings.field_definitions ?? {}
@@ -301,7 +305,7 @@ function MappingStep({
 
 			return options
 		},
-		[settings],
+		[settings, t],
 	)
 
 	const handleTargetChange = useCallback(
@@ -481,16 +485,28 @@ function MappingStep({
 
 	if (!mapping || !preview) return null
 
+	// One full sentence per combination, so each language orders the words its own way.
+	const withTypes = typeMappings.length > 1
+	const withRelationships = localRelationships.length > 0
+	const confirmKey = withTypes
+		? withRelationships
+			? 'home.imports.confirm.rowsTypesRels'
+			: 'home.imports.confirm.rowsTypes'
+		: withRelationships
+			? 'home.imports.confirm.rowsRels'
+			: 'home.imports.confirm.rows'
+	const confirmLabel = t(confirmKey, { count: preview.totalRows, types: typeMappings.length })
+
 	return (
 		<div className="space-y-4">
 			{/* Summary */}
 			<div className="flex gap-4 text-sm">
 				<div>
-					<span className="text-muted-foreground">Rows:</span>{' '}
+					<span className="text-muted-foreground">{t('home.imports.summary.rows')}</span>{' '}
 					<span className="font-medium">{preview.totalRows}</span>
 				</div>
 				<div>
-					<span className="text-muted-foreground">File:</span>{' '}
+					<span className="text-muted-foreground">{t('home.imports.summary.file')}</span>{' '}
 					<span className="font-medium">{importRecord.fileName}</span>
 				</div>
 			</div>
@@ -499,7 +515,7 @@ function MappingStep({
 			{importRecord.fileType === 'csv' && (
 				<div className="flex gap-3 items-center text-sm border rounded-lg px-3 py-2 bg-muted/30">
 					<div className="flex items-center gap-2">
-						<span className="text-muted-foreground text-xs">Delimiter:</span>
+						<span className="text-muted-foreground text-xs">{t('home.imports.csv.delimiter')}</span>
 						<Select
 							value={mapping.csvOptions?.delimiter ?? ','}
 							onValueChange={(v) =>
@@ -515,14 +531,14 @@ function MappingStep({
 							<SelectContent>
 								{DELIMITER_OPTIONS.map((opt) => (
 									<SelectItem key={opt.value} value={opt.value}>
-										{opt.label}
+										{t(opt.labelKey)}
 									</SelectItem>
 								))}
 							</SelectContent>
 						</Select>
 					</div>
 					<div className="flex items-center gap-2">
-						<span className="text-muted-foreground text-xs">Encoding:</span>
+						<span className="text-muted-foreground text-xs">{t('home.imports.csv.encoding')}</span>
 						<Select
 							value={mapping.csvOptions?.encoding ?? 'utf-8'}
 							onValueChange={(v) =>
@@ -550,10 +566,10 @@ function MappingStep({
 			{/* Type mappings */}
 			<div className="space-y-3">
 				<div className="flex items-center justify-between">
-					<span className="text-sm font-medium">Item Types</span>
+					<span className="text-sm font-medium">{t('home.imports.types.heading')}</span>
 					<Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={handleAddType}>
 						<Plus size={12} />
-						Add type
+						{t('home.imports.types.add')}
 					</Button>
 				</div>
 
@@ -577,18 +593,18 @@ function MappingStep({
 
 				{anyMatchKey && (
 					<div className="flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm sm:flex-row sm:items-center">
-						<span className="text-muted-foreground">If a row matches an existing item:</span>
+						<span className="text-muted-foreground">{t('home.imports.onMatch.label')}</span>
 						<Select value={onMatch} onValueChange={(v) => setOnMatch(v as 'skip' | 'update')}>
 							<SelectTrigger
 								className="w-full sm:w-fit"
-								aria-label="If a row matches an existing item"
+								aria-label={t('home.imports.onMatch.aria')}
 							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
 								{ON_MATCH_OPTIONS.map((opt) => (
 									<SelectItem key={opt.value} value={opt.value}>
-										{opt.label}
+										{t(opt.labelKey)}
 									</SelectItem>
 								))}
 							</SelectContent>
@@ -607,7 +623,7 @@ function MappingStep({
 					>
 						{relSectionOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
 						<Link2 size={14} />
-						Relationships
+						{t('home.imports.relationships.heading')}
 						{localRelationships.length > 0 && (
 							<span className="text-xs bg-muted px-1.5 py-0.5 rounded">
 								{localRelationships.length}
@@ -621,7 +637,7 @@ function MappingStep({
 						onClick={handleAddRelationship}
 					>
 						<Plus size={12} />
-						Add
+						{t('home.imports.relationships.add')}
 					</Button>
 				</div>
 
@@ -702,7 +718,7 @@ function MappingStep({
 
 				{relSectionOpen && localRelationships.length === 0 && (
 					<div className="border-t px-3 py-4 text-center text-xs text-muted-foreground">
-						No relationships configured. Click "Add" to link items together.
+						{t('home.imports.relationships.empty')}
 					</div>
 				)}
 			</div>
@@ -714,21 +730,17 @@ function MappingStep({
 					isUpdating ? 'text-muted-foreground' : 'invisible',
 				)}
 			>
-				<Loader2 size={12} className="animate-spin" /> Saving mapping...
+				<Loader2 size={12} className="animate-spin" /> {t('home.imports.saving')}
 			</p>
 
 			<ResponsiveDialogFooter>
 				<Button onClick={handleConfirmClick} disabled={isUpdating || isConfirming}>
 					{isConfirming ? (
 						<>
-							<Loader2 size={14} className="animate-spin" /> Importing&hellip;
+							<Loader2 size={14} className="animate-spin" /> {t('home.imports.importing')}
 						</>
 					) : (
-						<>
-							Import {preview.totalRows} rows
-							{typeMappings.length > 1 ? ` \u00d7 ${typeMappings.length} types` : ''}
-							{localRelationships.length > 0 ? ' + relationships' : ''}
-						</>
+						confirmLabel
 					)}
 				</Button>
 			</ResponsiveDialogFooter>
@@ -763,6 +775,7 @@ function TypeMappingSection({
 	onMatchOnChange: (typeMappingIndex: number, matchOn: string) => void
 	onRemove: (index: number) => void
 }) {
+	const { t } = useTranslation('leftovers')
 	// Fields this type maps that can identify an existing object
 	const matchOptions = [
 		...new Set(
@@ -799,16 +812,16 @@ function TypeMappingSection({
 				</Select>
 				{matchOptions.length > 0 && (
 					<div className="flex items-center gap-2 text-xs">
-						<span className="text-muted-foreground">Match existing on</span>
+						<span className="text-muted-foreground">{t('home.imports.match.label')}</span>
 						<Select
 							value={typeMapping.matchOn ?? NO_MATCH}
 							onValueChange={(v) => onMatchOnChange(typeMappingIndex, v)}
 						>
-							<SelectTrigger className="w-fit" aria-label="Match existing on">
+							<SelectTrigger className="w-fit" aria-label={t('home.imports.match.label')}>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value={NO_MATCH}>Nothing (always create)</SelectItem>
+								<SelectItem value={NO_MATCH}>{t('home.imports.match.none')}</SelectItem>
 								{matchOptions.map((opt) => (
 									<SelectItem key={opt.value} value={opt.value}>
 										{opt.label}
@@ -834,9 +847,9 @@ function TypeMappingSection({
 			<table className="w-full text-sm min-w-[400px]">
 				<thead>
 					<tr className="bg-muted/30">
-						<th className="text-left px-3 py-2 font-medium">Source Column</th>
-						<th className="text-left px-3 py-2 font-medium">Maps To</th>
-						<th className="text-left px-3 py-2 font-medium">Sample</th>
+						<th className="text-left px-3 py-2 font-medium">{t('home.imports.table.source')}</th>
+						<th className="text-left px-3 py-2 font-medium">{t('home.imports.table.mapsTo')}</th>
+						<th className="text-left px-3 py-2 font-medium">{t('home.imports.table.sample')}</th>
 					</tr>
 				</thead>
 				<tbody>

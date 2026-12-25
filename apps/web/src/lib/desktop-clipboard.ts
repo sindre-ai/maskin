@@ -1,5 +1,6 @@
 // Plain-text clipboard hand-off between the person's browser and the agent's
 // computer (noVNC). Text only: no images or files.
+import i18n from '@/lib/i18n'
 
 /** The slice of the noVNC client these helpers use. */
 export interface ClipboardRfb {
@@ -10,8 +11,9 @@ export interface ClipboardRfb {
 
 export type ClipboardResult = { ok: true } | { ok: false; message: string }
 
-const NO_TEXT = 'Your clipboard has no text to paste.'
-const BLOCKED = 'Your browser blocked clipboard access. Allow it for this site and try again.'
+// Read when the message is produced, so the language shown is the one chosen now.
+const noText = () => i18n.t('home.desktop.clipboard.noText', { ns: 'leftovers' })
+const blocked = () => i18n.t('home.desktop.clipboard.blocked', { ns: 'leftovers' })
 
 const XK_CONTROL_L = 0xffe3
 const XK_C = 0x63
@@ -27,7 +29,7 @@ const REMOTE_SETTLE_MS = 150
 export const COPY_WINDOW_MS = 5000
 
 /** Shown when the computer answered Ctrl/Cmd+C with nothing, e.g. the text did not change since the last copy. */
-export const NO_NEW_COPY = 'Nothing new was copied on the computer.'
+export const noNewCopy = () => i18n.t('home.desktop.clipboard.noNewCopy', { ns: 'leftovers' })
 
 /** Presses Ctrl+<key> on the computer. The computer is Linux, so this is Ctrl even when the person pressed Cmd. */
 function pressCtrl(rfb: ClipboardRfb, keysym: number, code: string) {
@@ -55,9 +57,9 @@ export async function pasteToDesktop(rfb: ClipboardRfb): Promise<ClipboardResult
 	try {
 		text = await navigator.clipboard.readText()
 	} catch {
-		return { ok: false, message: BLOCKED }
+		return { ok: false, message: blocked() }
 	}
-	if (!text) return { ok: false, message: NO_TEXT }
+	if (!text) return { ok: false, message: noText() }
 
 	await sendPaste(rfb, text)
 	return { ok: true }
@@ -69,7 +71,7 @@ export async function copyFromDesktop(text: string): Promise<ClipboardResult> {
 		await navigator.clipboard.writeText(text)
 		return { ok: true }
 	} catch {
-		return { ok: false, message: BLOCKED }
+		return { ok: false, message: blocked() }
 	}
 }
 
@@ -162,7 +164,7 @@ export function attachClipboardShortcuts(
 		e.preventDefault()
 		const text = e.clipboardData?.getData('text/plain') ?? ''
 		if (!text) {
-			handlers.onPasteFailed(NO_TEXT)
+			handlers.onPasteFailed(noText())
 			return
 		}
 		void sendPaste(rfb, text)

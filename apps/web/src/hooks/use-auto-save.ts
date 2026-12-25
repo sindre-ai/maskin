@@ -1,3 +1,4 @@
+import i18n from '@/lib/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const DEBOUNCE_MS = 500
@@ -57,7 +58,11 @@ export function useAutoSave<T>({
 			// and surface the failure instead of a checkmark.
 			if (lastPayloadRef.current === serialized) lastPayloadRef.current = ''
 			setShowSaved(false)
-			setError(err instanceof Error ? err : new Error('Could not save'))
+			setError(
+				err instanceof Error
+					? err
+					: new Error(i18n.t('shared.autoSave.failed', { ns: 'leftovers' })),
+			)
 		})
 	}, [isActive, isValid, buildPayload])
 

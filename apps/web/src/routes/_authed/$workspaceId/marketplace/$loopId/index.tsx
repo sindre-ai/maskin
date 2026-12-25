@@ -4,6 +4,7 @@ import { QueryStateError } from '@/components/shared/query-state'
 import { RouteError } from '@/components/shared/route-error'
 import { useMarketplaceLoop } from '@/hooks/use-marketplace-loops'
 import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/marketplace/$loopId/')({
 	component: MarketplaceLoopDetailRoute,
@@ -13,6 +14,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/marketplace/$loopId/
 // The in-app flow page is retired. Old links (chats, emails) to it land on the install page
 // for the same flow, which signs in, picks the workspace and installs in one press.
 function MarketplaceLoopDetailRoute() {
+	const { t } = useTranslation('leftovers')
 	const { loopId } = Route.useParams()
 	const { data, isLoading, isError, error, refetch } = useMarketplaceLoop(loopId)
 
@@ -32,8 +34,8 @@ function MarketplaceLoopDetailRoute() {
 		return (
 			<div className="max-w-3xl mx-auto">
 				<QueryStateError
-					title="Couldn't load this flow"
-					error={error ?? new Error('Something went wrong loading the catalog.')}
+					title={t('marketplace.error.flowLoadFailed')}
+					error={error ?? new Error(t('marketplace.error.catalogFailed'))}
 					onRetry={() => refetch()}
 				/>
 			</div>
@@ -43,8 +45,8 @@ function MarketplaceLoopDetailRoute() {
 	return (
 		<div className="max-w-3xl mx-auto">
 			<EmptyState
-				title="Not found"
-				description="This marketplace item may have been removed from the catalog."
+				title={t('marketplace.notFound.title')}
+				description={t('marketplace.notFound.description')}
 			/>
 		</div>
 	)

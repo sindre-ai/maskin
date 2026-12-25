@@ -1,5 +1,6 @@
 import type { ImportMappingInput, ImportResponse } from '@/lib/api'
 import { api } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { queryKeys } from '@/lib/query-keys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -76,7 +77,7 @@ export function useImportToast(workspaceId: string) {
 		const progress = totalRows ? Math.round((processedRows / totalRows) * 100) : 0
 
 		if (status === 'importing') {
-			const message = `Importing ${fileName}... ${progress}%`
+			const message = i18n.t('tail.imports.importing', { ns: 'leftovers', fileName, progress })
 			if (toastId.current) {
 				toast.loading(message, { id: toastId.current })
 			} else {
@@ -91,14 +92,15 @@ export function useImportToast(workspaceId: string) {
 				toastId.current = undefined
 			}
 
+			const tr = (key: string, count: number) => i18n.t(key, { ns: 'leftovers', count })
 			if (status === 'completed') {
-				const parts = [`${successCount} items created`]
-				if (updatedCount > 0) parts.push(`${updatedCount} existing updated`)
-				if (skippedCount > 0) parts.push(`${skippedCount} already existed`)
-				if (errorCount > 0) parts.push(`${errorCount} failed`)
-				toast.success(`Import complete: ${parts.join(', ')}`)
+				const parts = [tr('tail.imports.created', successCount)]
+				if (updatedCount > 0) parts.push(tr('tail.imports.updated', updatedCount))
+				if (skippedCount > 0) parts.push(tr('tail.imports.skipped', skippedCount))
+				if (errorCount > 0) parts.push(tr('tail.imports.errors', errorCount))
+				toast.success(i18n.t('tail.imports.complete', { ns: 'leftovers', parts: parts.join(', ') }))
 			} else {
-				toast.error(`Import failed: ${errorCount} errors`)
+				toast.error(tr('tail.imports.failed', errorCount))
 			}
 
 			setActiveImportId(undefined)

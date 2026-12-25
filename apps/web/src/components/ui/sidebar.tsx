@@ -2,6 +2,7 @@ import { Slot } from '@radix-ui/react-slot'
 import { type VariantProps, cva } from 'class-variance-authority'
 import { type LucideIcon, PanelLeft } from 'lucide-react'
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -279,6 +280,7 @@ const Sidebar = React.forwardRef<
 			throw new Error('Sidebar must be used within a SidebarProvider or SidebarRightProvider.')
 		}
 		const { isMobile, state, openMobile, setOpenMobile } = ctx
+		const { t } = useTranslation('leftovers')
 
 		if (collapsible === 'none') {
 			return (
@@ -310,8 +312,8 @@ const Sidebar = React.forwardRef<
 						side={side}
 					>
 						<SheetHeader className="sr-only">
-							<SheetTitle>Sidebar</SheetTitle>
-							<SheetDescription>Displays the mobile sidebar.</SheetDescription>
+							<SheetTitle>{t('shared.ui.sidebar')}</SheetTitle>
+							<SheetDescription>{t('shared.ui.sidebarMobile')}</SheetDescription>
 						</SheetHeader>
 						<div className="flex h-full w-full flex-col">{children}</div>
 					</SheetContent>
@@ -392,6 +394,7 @@ const SidebarTrigger = React.forwardRef<
 		throw new Error('SidebarTrigger must be used within a SidebarProvider or SidebarRightProvider.')
 	}
 	const { toggleSidebar } = ctx
+	const { t } = useTranslation('leftovers')
 
 	return (
 		<Button
@@ -407,7 +410,7 @@ const SidebarTrigger = React.forwardRef<
 			{...props}
 		>
 			<Icon />
-			<span className="sr-only">Toggle Sidebar</span>
+			<span className="sr-only">{t('shared.ui.toggleSidebar')}</span>
 		</Button>
 	)
 })
@@ -424,15 +427,16 @@ const SidebarRail = React.forwardRef<
 		throw new Error('SidebarRail must be used within a SidebarProvider or SidebarRightProvider.')
 	}
 	const { toggleSidebar } = ctx
+	const { t } = useTranslation('leftovers')
 
 	return (
 		<button
 			ref={ref}
 			data-sidebar="rail"
-			aria-label="Toggle Sidebar"
+			aria-label={t('shared.ui.toggleSidebar')}
 			tabIndex={-1}
 			onClick={toggleSidebar}
-			title="Toggle Sidebar"
+			title={t('shared.ui.toggleSidebar')}
 			className={cn(
 				// Sits inside the sidebar's own box. Straddling the border (w-4,
 				// -translate-x-1/2) pushed 8px past the fixed wrapper, so the wrapper

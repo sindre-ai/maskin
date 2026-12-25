@@ -1,6 +1,7 @@
 import { cn } from '@/lib/cn'
 import { Check } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface UploadProgressProps {
 	/** 0..1 fractional progress. Ignored when status is 'uploaded' or 'failed'. */
@@ -21,6 +22,7 @@ const CHECK_VISIBLE_MS = 4000
  * fades out after a few seconds; on failure by short red error text.
  */
 export function UploadProgress({ progress, status, error, className }: UploadProgressProps) {
+	const { t: tr } = useTranslation('leftovers')
 	const [checkVisible, setCheckVisible] = useState(true)
 
 	useEffect(() => {
@@ -37,7 +39,7 @@ export function UploadProgress({ progress, status, error, className }: UploadPro
 		if (!checkVisible) return null
 		return (
 			<span
-				aria-label="Uploaded"
+				aria-label={tr('shared.upload.uploaded')}
 				className={cn(
 					'inline-flex items-center text-success transition-opacity duration-300',
 					className,
@@ -51,7 +53,7 @@ export function UploadProgress({ progress, status, error, className }: UploadPro
 	if (status === 'failed') {
 		return (
 			<span className={cn('text-xs text-error truncate', className)} title={error}>
-				{error ?? 'Upload failed'}
+				{error ?? tr('shared.upload.failed')}
 			</span>
 		)
 	}
@@ -63,16 +65,16 @@ export function UploadProgress({ progress, status, error, className }: UploadPro
 	if (fraction === 0) {
 		return (
 			<span
-				aria-label="Preparing upload"
+				aria-label={tr('shared.upload.preparingLabel')}
 				className={cn('text-xs text-muted-foreground', className)}
 			>
-				Preparing…
+				{tr('shared.upload.preparing')}
 			</span>
 		)
 	}
 	return (
 		<span
-			aria-label={`Uploading: ${pct}%`}
+			aria-label={tr('shared.upload.uploading', { pct })}
 			className={cn('inline-flex items-center gap-1.5', className)}
 		>
 			<span className="block h-1.5 w-24 overflow-hidden rounded-full bg-muted">

@@ -1,0 +1,10 @@
+{
+	"tail.imports.complete": "Import complete: {{parts}}",
+	"tail.imports.created": "{{count}} items created",
+	"tail.imports.errors": "{{count}} failed",
+	"tail.imports.failed": "Import failed: {{count}} errors",
+	"tail.imports.importing": "Importing {{fileName}}... {{progress}}%",
+	"tail.imports.skipped": "{{count}} already existed",
+	"tail.imports.updated": "{{count}} existing updated",
+	"tail.viewerReadOnly": "Viewers can read but not change this"
+}

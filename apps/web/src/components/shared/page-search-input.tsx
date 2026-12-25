@@ -7,6 +7,7 @@ import { type ListSection, listPills, wordsWithoutMention } from '@/lib/list-sea
 import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
 import { Search, X } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const INPUT_CLASS =
 	'h-8 min-w-[6ch] flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden'
@@ -50,6 +51,7 @@ export function PageSearchInput({
 	/** The page's filters. Without them the field is plain words, as before. */
 	sections?: ListSection[]
 }) {
+	const { t } = useTranslation('leftovers')
 	const [text, setText] = useState(value)
 	const [open, setOpen] = useState(false)
 	const [wideOpen, setWideOpen] = useState(false)
@@ -172,7 +174,7 @@ export function PageSearchInput({
 	const clearButton = hasContent ? (
 		<button
 			type="button"
-			aria-label="Clear search"
+			aria-label={t('shared.pageSearch.clear')}
 			onClick={() => {
 				clearAll()
 				;(wideOpen ? wideInputRef : mobileInputRef).current?.focus()
@@ -199,7 +201,7 @@ export function PageSearchInput({
 							closeNarrow()
 						})
 					}
-					placeholder={pills.length > 0 ? 'Add words…' : label}
+					placeholder={pills.length > 0 ? t('shared.pageSearch.addWords') : label}
 					aria-label={label}
 					autoComplete="off"
 					spellCheck={false}
@@ -248,7 +250,7 @@ export function PageSearchInput({
 								e.currentTarget.blur()
 							})
 						}
-						placeholder={pills.length > 0 ? 'Add words…' : label}
+						placeholder={pills.length > 0 ? t('shared.pageSearch.addWords') : label}
 						aria-label={label}
 						autoComplete="off"
 						spellCheck={false}
@@ -292,7 +294,7 @@ export function PageSearchInput({
 						type="button"
 						variant="ghost"
 						size="icon"
-						aria-label="Close search"
+						aria-label={t('shared.pageSearch.close')}
 						onClick={closeNarrow}
 						className="touch-hit relative size-[30px] shrink-0 rounded-lg text-muted-foreground"
 					>

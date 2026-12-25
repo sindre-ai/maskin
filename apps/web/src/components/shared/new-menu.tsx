@@ -24,6 +24,7 @@ import { defaultTypeColor, objectTypeDescriptions, typeColors } from '@/lib/cons
 import { useWorkspace } from '@/lib/workspace-context'
 import { Bot, ChevronDown, MessageSquare, Plus, RefreshCw, Search, Upload } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface CreateConfig {
 	type: CreatableType
@@ -76,19 +77,19 @@ export type PrimaryKind = 'chat' | 'object' | 'loop' | 'agent'
 // The visible label always reads "New", so the accessible name has to carry the
 // contextual behaviour — E2E specs target the primary half by these names.
 const PRIMARY_LABEL: Record<PrimaryKind, string> = {
-	chat: 'New chat',
-	object: 'New item',
-	loop: 'New flow',
-	agent: 'New agent',
+	chat: 'shared.newMenu.primary.chat',
+	object: 'shared.newMenu.primary.object',
+	loop: 'shared.newMenu.primary.loop',
+	agent: 'shared.newMenu.primary.agent',
 }
 
 // The tooltip is where the outcome gets spelled out — it must name what the
 // action produces, not repeat the label.
 const PRIMARY_TITLE: Record<PrimaryKind, string> = {
-	chat: 'New chat — your agents already have the context',
-	object: 'New insight — capture what you noticed',
-	loop: 'New flow — describe it in a sentence',
-	agent: 'New agent — describe what it should own',
+	chat: 'shared.newMenu.primaryTitle.chat',
+	object: 'shared.newMenu.primaryTitle.object',
+	loop: 'shared.newMenu.primaryTitle.loop',
+	agent: 'shared.newMenu.primaryTitle.agent',
 }
 
 function ImportFlow({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
@@ -106,6 +107,7 @@ export function NewMenu({
 	primaryOverride,
 	disabled,
 }: NewMenuProps) {
+	const { t } = useTranslation('leftovers')
 	const [createConfig, setCreateConfig] = useState<CreateConfig | null>(null)
 	const [importOpen, setImportOpen] = useState(false)
 	const { setOpen: setPaletteOpen } = useCommandPalette()
@@ -134,9 +136,9 @@ export function NewMenu({
 	const primaryLabel = primaryOverride
 		? primaryOverride.label
 		: kind
-			? PRIMARY_LABEL[kind]
+			? t(PRIMARY_LABEL[kind])
 			: undefined
-	const primaryTitle = primaryOverride?.title ?? (kind ? PRIMARY_TITLE[kind] : undefined)
+	const primaryTitle = primaryOverride?.title ?? (kind ? t(PRIMARY_TITLE[kind]) : undefined)
 	const primaryAriaLabel = primaryOverride?.ariaLabel ?? primaryLabel
 	const primaryIcon = primaryOverride ? (
 		primaryOverride.icon
@@ -171,8 +173,8 @@ export function NewMenu({
 						<DropdownMenuTrigger asChild>
 							{hasPrimary ? (
 								<SplitButtonChevron
-									ariaLabel="More ways to start"
-									title="More ways to start"
+									ariaLabel={t('shared.newMenu.moreWays')}
+									title={t('shared.newMenu.moreWays')}
 									disabled={isDisabled}
 									// Hidden at rest so the two halves read as one pill, but a
 									// keyboard user tabbing in must see where focus is: on
@@ -182,14 +184,14 @@ export function NewMenu({
 							) : (
 								<Button
 									size="sm"
-									aria-label="New"
+									aria-label={t('shared.create.new')}
 									disabled={isDisabled}
 									className={cn(
 										'touch-hit relative h-8 gap-1.5 rounded-full px-3.5 text-[13px] font-semibold',
 									)}
 								>
 									<Plus aria-hidden className="size-[13px]" />
-									<span className="hidden sm:inline">New</span>
+									<span className="hidden sm:inline">{t('shared.create.new')}</span>
 									<ChevronDown aria-hidden className="size-3 opacity-70" />
 								</Button>
 							)}
@@ -200,18 +202,22 @@ export function NewMenu({
 									<MessageSquare size={13} />
 								</span>
 								<span className="min-w-0 flex-1">
-									<span className="block text-sm font-medium">New chat</span>
+									<span className="block text-sm font-medium">
+										{t('shared.newMenu.primary.chat')}
+									</span>
 									<span className="block text-xs text-muted-foreground">
-										Talk — your agents have the context
+										{t('shared.newMenu.chatHint')}
 									</span>
 								</span>
 							</DropdownMenuItem>
 							{!hideObjectSection && (
 								<>
 									<DropdownMenuSeparator />
-									<div className="eyebrow px-2 py-1">Create an item</div>
+									<div className="eyebrow px-2 py-1">{t('shared.newMenu.createItem')}</div>
 									{objectTypes.map((item) => {
 										const description = objectTypeDescriptions[item.value]
+											? t(`shared.create.typeDescription.${item.value}`)
+											: undefined
 										return (
 											<DropdownMenuItem
 												key={item.value}
@@ -225,7 +231,9 @@ export function NewMenu({
 													)}
 												/>
 												<span className="min-w-0 flex-1">
-													<span className="block text-sm">New {item.label.toLowerCase()}</span>
+													<span className="block text-sm">
+														{t('shared.create.newType', { type: item.label.toLowerCase() })}
+													</span>
 													{description && (
 														<span className="block truncate text-xs text-muted-foreground">
 															{description}
@@ -240,16 +248,16 @@ export function NewMenu({
 							<DropdownMenuSeparator />
 							<DropdownMenuItem onSelect={() => setCreateConfig({ type: 'loop' })}>
 								<RefreshCw size={14} className="text-muted-foreground" />
-								New flow
+								{t('shared.newMenu.primary.loop')}
 							</DropdownMenuItem>
 							<DropdownMenuItem onSelect={() => setCreateConfig({ type: 'agent' })}>
 								<Bot size={14} className="text-muted-foreground" />
-								New agent
+								{t('shared.newMenu.primary.agent')}
 							</DropdownMenuItem>
 							<DropdownMenuSeparator />
 							<DropdownMenuItem onSelect={() => setPaletteOpen(true)}>
 								<Search size={14} className="text-muted-foreground" />
-								Find a past conversation
+								{t('shared.newMenu.findConversation')}
 								<DropdownMenuShortcut>⌘K</DropdownMenuShortcut>
 							</DropdownMenuItem>
 							{/* Import lives in the New menu, not a page toolbar (mockup 245–247):
@@ -258,9 +266,9 @@ export function NewMenu({
 							<DropdownMenuItem onSelect={() => setImportOpen(true)}>
 								<Upload size={14} className="text-muted-foreground" />
 								<span className="min-w-0 flex-1">
-									<span className="block text-sm">Import</span>
+									<span className="block text-sm">{t('shared.newMenu.import')}</span>
 									<span className="block truncate text-xs text-muted-foreground">
-										Bring files, docs, or a CSV into the workspace
+										{t('shared.newMenu.importHint')}
 									</span>
 								</span>
 							</DropdownMenuItem>

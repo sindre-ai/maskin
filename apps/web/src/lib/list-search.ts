@@ -4,6 +4,7 @@
 // page's own menu lives in search/mention.ts.
 
 import type { DisplayFilterSectionModel } from '@/components/objects/data-table/display-filter-section'
+import i18n from '@/lib/i18n'
 import { findMention } from '@/lib/search/mention'
 
 export const MAX_SECTION_ROWS = 8
@@ -113,8 +114,15 @@ export function listMenu(text: string, sections: ListSection[]): MenuGroup[] | n
 			const empty =
 				rows.length === 0 && needle !== ''
 					? section.options.some((o) => o.actor)
-						? `Nobody named “${mention.query.trim()}”.`
-						: `Nothing in ${section.heading.toLowerCase()} starts with “@${mention.query.trim()}”.`
+						? i18n.t('shared.listSearch.nobodyNamed', {
+								ns: 'leftovers',
+								query: mention.query.trim(),
+							})
+						: i18n.t('shared.listSearch.nothingStarts', {
+								ns: 'leftovers',
+								heading: section.heading.toLowerCase(),
+								query: mention.query.trim(),
+							})
 					: null
 			return { section, rows, empty }
 		})
@@ -151,17 +159,26 @@ export interface Noun {
 /** "5 chats" with nothing typed, "2 of 6 items" with words or pills, "1 of 6 items" for one. */
 export function countLine(noun: Noun, shown: number, total: number, narrowed: boolean): string {
 	const word = (n: number) => (n === 1 ? noun.singular : noun.plural)
-	if (!narrowed) return `${shown} ${word(shown)}`
-	return `${shown} of ${total} ${word(total)}`
+	if (!narrowed)
+		return i18n.t('shared.listSearch.count', { ns: 'leftovers', shown, noun: word(shown) })
+	return i18n.t('shared.listSearch.countOf', {
+		ns: 'leftovers',
+		shown,
+		total,
+		noun: word(total),
+	})
 }
 
-export const EMPTY_HINT =
-	'Check the spelling, use fewer words or clear the filters. Search everything looks in chats, flows, items and people.'
+export function emptyHint(): string {
+	return i18n.t('shared.listSearch.emptyHint', { ns: 'leftovers' })
+}
 
 /** "No chats match “xy”", or "No chats match these filters" when only pills are on. */
 export function emptyTitle(noun: Noun, words: string): string {
 	const text = words.trim()
-	return text ? `No ${noun.plural} match “${text}”` : `No ${noun.plural} match these filters`
+	return text
+		? i18n.t('shared.listSearch.noMatchText', { ns: 'leftovers', noun: noun.plural, text })
+		: i18n.t('shared.listSearch.noMatchFilters', { ns: 'leftovers', noun: noun.plural })
 }
 
 /**

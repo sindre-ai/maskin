@@ -13,9 +13,11 @@ import { getStoredActor } from '@/lib/auth'
 import { personMessageLink } from '@/lib/person-message-link'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, Navigate, useNavigate } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 /** A teammate's own page: who they are, what they drive, what agents know about them. */
 export function PersonDetailView({ actorId }: { actorId: string }) {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
 	const canWrite = useCanWrite()
@@ -27,10 +29,10 @@ export function PersonDetailView({ actorId }: { actorId: string }) {
 	const firstName = person?.name.trim().split(/\s+/)[0] || 'them'
 
 	const crumb = {
-		parentLabel: 'Members',
+		parentLabel: t('home.people.view.members'),
 		parentTo: '/$workspaceId/settings/members',
 		parentParams: { workspaceId },
-		label: person?.name ?? 'Member',
+		label: person?.name ?? t('home.people.view.member'),
 	}
 
 	if (person?.type === 'agent') {
@@ -51,17 +53,19 @@ export function PersonDetailView({ actorId }: { actorId: string }) {
 					role="alert"
 					className="flex w-full max-w-280 flex-col gap-3 rounded-xl border border-border bg-background p-5"
 				>
-					<h1 className="text-[17px] font-semibold text-foreground">Couldn't load this person</h1>
+					<h1 className="text-[17px] font-semibold text-foreground">
+						{t('home.people.view.loadFailed')}
+					</h1>
 					<p className="text-[15px] text-muted-foreground">
-						They may have left the workspace, or the connection dropped.
+						{t('home.people.view.loadFailedHint')}
 					</p>
 					<div className="flex gap-2">
 						<Button className="rounded-full font-semibold" onClick={() => actorQuery.refetch()}>
-							Try again
+							{t('home.people.view.tryAgain')}
 						</Button>
 						<Button variant="ghost" className="rounded-full font-semibold" asChild>
 							<Link to="/$workspaceId/settings/members" params={{ workspaceId }}>
-								Back to members
+								{t('home.people.view.backToMembers')}
 							</Link>
 						</Button>
 					</div>
@@ -105,7 +109,7 @@ export function PersonDetailView({ actorId }: { actorId: string }) {
 					)
 				}
 			>
-				Message
+				{t('home.people.view.message')}
 			</Button>
 		</ViewerTooltip>
 	)

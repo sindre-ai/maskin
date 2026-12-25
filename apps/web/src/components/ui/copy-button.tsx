@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { Check, Copy } from 'lucide-react'
 import { useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Copies `text` to the clipboard and shows a check for 2s. Promoted from
@@ -19,6 +20,7 @@ export function CopyButton({
 	className?: string
 	ariaLabel?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const [copied, setCopied] = useState(false)
 
 	const handleCopy = useCallback(async () => {
@@ -39,16 +41,20 @@ export function CopyButton({
 			{copied ? (
 				<>
 					<Check size={14} />
-					{label && <span className="ml-1">Copied!</span>}
+					{label && <span className="ml-1">{t('shared.ui.copiedBang')}</span>}
 				</>
 			) : (
 				<>
 					<Copy size={14} />
-					{label && <span className="ml-1">{typeof label === 'string' ? label : 'Copy'}</span>}
+					{label && (
+						<span className="ml-1">
+							{typeof label === 'string' ? label : t('shared.codeBlock.copy')}
+						</span>
+					)}
 				</>
 			)}
 			<output className="sr-only" aria-live="polite">
-				{copied ? 'Copied' : ''}
+				{copied ? t('shared.codeBlock.copied') : ''}
 			</output>
 		</Button>
 	)

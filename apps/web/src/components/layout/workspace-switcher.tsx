@@ -21,12 +21,14 @@ import {
 } from '@/lib/analytics'
 import type { WorkspaceWithRole } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { queryKeys } from '@/lib/query-keys'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Check, ChevronDown, PanelLeft } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { getActorAvatarPaletteClass } from '../shared/actor-avatar'
 import { NewWorkspaceDialog } from './new-workspace-dialog'
 
@@ -38,11 +40,12 @@ const DISMISSED_IMMEDIATELY_MS = 200
 // (mockup line 55's `w.sub`) — the menu is for picking a room, and "owner"
 // says nothing about which room this is.
 export function membersLabel(count: number): string {
-	if (count <= 1) return 'just you'
-	return `${count} members`
+	if (count <= 1) return i18n.t('entry.switcher.justYou', { ns: 'leftovers' })
+	return i18n.t('entry.switcher.members', { ns: 'leftovers', count })
 }
 
 export function WorkspaceSwitcher() {
+	const { t } = useTranslation('leftovers')
 	const { workspace, workspaceId } = useWorkspace()
 	const { data: workspaces, isLoading, isError, refetch } = useWorkspaces()
 	const { isMobile, setOpenMobile, state, toggleSidebar } = useSidebar()
@@ -117,8 +120,8 @@ export function WorkspaceSwitcher() {
 			<SidebarMenu>
 				<SidebarMenuItem>
 					<SidebarMenuButton
-						tooltip="Expand sidebar"
-						aria-label="Expand sidebar"
+						tooltip={t('entry.switcher.expand')}
+						aria-label={t('entry.switcher.expand')}
 						onClick={toggleSidebar}
 					>
 						<PanelLeft />
@@ -166,7 +169,7 @@ export function WorkspaceSwitcher() {
 					>
 						<SidebarMenuButton
 							tooltip={displayName}
-							aria-label={`Switch workspace, currently ${displayName}`}
+							aria-label={t('entry.switcher.switch', { name: displayName })}
 							className="h-10 gap-2.5 rounded-[9px] px-2 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
 						>
 							{label}
@@ -179,7 +182,7 @@ export function WorkspaceSwitcher() {
 						sideOffset={4}
 					>
 						<DropdownMenuLabel className="px-2 py-1 text-xs font-semibold text-muted-foreground">
-							Workspaces
+							{t('entry.switcher.workspaces')}
 						</DropdownMenuLabel>
 						{isLoading ? (
 							<DropdownMenuItem disabled>
@@ -187,7 +190,7 @@ export function WorkspaceSwitcher() {
 							</DropdownMenuItem>
 						) : isError ? (
 							<DropdownMenuItem onSelect={() => refetch()} className="gap-2 text-muted-foreground">
-								<span className="truncate">Couldn't load workspaces — retry</span>
+								<span className="truncate">{t('entry.switcher.loadFailed')}</span>
 							</DropdownMenuItem>
 						) : !workspaces || workspaces.length === 0 ? (
 							<DropdownMenuItem disabled>
@@ -223,7 +226,7 @@ export function WorkspaceSwitcher() {
 							}}
 							className="gap-2 pl-8 text-[13px] text-muted-foreground max-md:min-h-11"
 						>
-							<span className="truncate">New workspace</span>
+							<span className="truncate">{t('entry.switcher.new')}</span>
 						</DropdownMenuItem>
 						{/* Closing the drawer is not cosmetic on mobile: the sidebar is a
 						    modal Sheet, so leaving it open after navigating parks an
@@ -237,7 +240,7 @@ export function WorkspaceSwitcher() {
 							}}
 							className="gap-2 pl-8 text-[13px] text-muted-foreground max-md:min-h-11"
 						>
-							<span className="truncate">Workspace settings</span>
+							<span className="truncate">{t('entry.switcher.settings')}</span>
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>

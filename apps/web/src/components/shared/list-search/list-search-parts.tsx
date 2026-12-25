@@ -1,7 +1,8 @@
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
-import { EMPTY_HINT, type ListPill, type Noun, countLine, emptyTitle } from '@/lib/list-search'
+import { type ListPill, type Noun, countLine, emptyHint, emptyTitle } from '@/lib/list-search'
 import { Search, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 /** The filters inside the field, each a real button that removes itself. Same pill as the Search page, with the @ glyph. */
 export function ListSearchPills({
@@ -13,6 +14,7 @@ export function ListSearchPills({
 	onRemove: (pill: ListPill) => void
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<>
 			{pills.map((pill) => (
@@ -29,7 +31,7 @@ export function ListSearchPills({
 					{pill.label}
 					<button
 						type="button"
-						aria-label={`Remove filter: ${pill.label}`}
+						aria-label={t('shared.listSearch.removeFilter', { label: pill.label })}
 						onClick={() => onRemove(pill)}
 						className="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground max-[1024.02px]:size-11"
 					>
@@ -72,6 +74,7 @@ export function SearchEverythingRow({
 	onClick: () => void
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const text = words.trim()
 	return (
 		<button
@@ -85,10 +88,12 @@ export function SearchEverythingRow({
 			<Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
 			<span className="min-w-0 flex-1">
 				<span className="block truncate font-medium text-foreground">
-					{text ? `Search everything for “${text}”` : 'Search everything'}
+					{text
+						? t('shared.listSearch.searchEverythingFor', { text })
+						: t('shared.listSearch.searchEverything')}
 				</span>
 				<span className="block truncate text-[12px] text-muted-foreground">
-					Chats, flows, items and people, with the filters of the Search page
+					{t('shared.listSearch.searchEverythingHint')}
 				</span>
 			</span>
 		</button>
@@ -109,18 +114,19 @@ export function ListEmptyState({
 	onClearFilters: () => void
 	onSearchEverything: () => void
 }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<div className="flex flex-col items-center gap-2 py-9 text-center">
 			<p className="text-[13.5px] font-semibold text-foreground">{emptyTitle(noun, words)}</p>
-			<p className="max-w-[44ch] text-[12.5px] text-muted-foreground">{EMPTY_HINT}</p>
+			<p className="max-w-[44ch] text-[12.5px] text-muted-foreground">{emptyHint()}</p>
 			<div className="mt-1 flex items-center gap-2">
 				{hasPills ? (
 					<Button type="button" size="sm" variant="outline" onClick={onClearFilters}>
-						Clear filters
+						{t('shared.listSearch.clearFilters')}
 					</Button>
 				) : null}
 				<Button type="button" size="sm" variant="outline" onClick={onSearchEverything}>
-					Search everything
+					{t('shared.listSearch.searchEverything')}
 				</Button>
 			</div>
 		</div>
@@ -129,14 +135,17 @@ export function ListEmptyState({
 
 /** The search asked the server and it failed: words and pills are kept. */
 export function ListSearchError({ onRetry }: { onRetry: () => void }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<div role="alert" className="flex flex-col items-center gap-2 py-9 text-center">
-			<p className="text-[13.5px] font-semibold text-foreground">Search did not work</p>
+			<p className="text-[13.5px] font-semibold text-foreground">
+				{t('shared.listSearch.failedTitle')}
+			</p>
 			<p className="max-w-[44ch] text-[12.5px] text-muted-foreground">
-				Your words and filters are kept. Check your connection and try again.
+				{t('shared.listSearch.failedHint')}
 			</p>
 			<Button type="button" size="sm" variant="outline" onClick={onRetry}>
-				Try again
+				{t('shared.action.tryAgain')}
 			</Button>
 		</div>
 	)

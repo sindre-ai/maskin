@@ -8,6 +8,7 @@ import type { ActorResponse } from '@/lib/api'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /** The person's system prompt: what agents read when they are @mentioned in a comment. */
@@ -18,6 +19,7 @@ export function PersonAgentContext({
 	person: ActorResponse
 	firstName: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId } = useWorkspace()
 	const updateActor = useUpdateActor(workspaceId)
 	const canWrite = useCanWrite()
@@ -34,7 +36,7 @@ export function PersonAgentContext({
 			{ id: person.id, data: { system_prompt: draft } },
 			{
 				onSuccess: () => setEditing(false),
-				onError: () => toast.error(`Couldn't save what agents know about ${firstName}`),
+				onError: () => toast.error(t('home.people.context.saveFailed', { firstName })),
 			},
 		)
 	}
@@ -43,7 +45,7 @@ export function PersonAgentContext({
 		<section aria-labelledby="person-context-heading" className="flex flex-col gap-2.5">
 			<AgentSectionHeading
 				id="person-context-heading"
-				title={`What agents know about ${firstName}`}
+				title={t('home.people.context.title', { firstName })}
 				action={
 					!editing && (
 						<ViewerTooltip>
@@ -57,19 +59,19 @@ export function PersonAgentContext({
 									setEditing(true)
 								}}
 							>
-								Edit
+								{t('home.people.context.edit')}
 							</Button>
 						</ViewerTooltip>
 					)
 				}
 			/>
 			<p className="px-1 text-[13px] text-muted-foreground">
-				Agents read this when {firstName} is @mentioned in a comment.
+				{t('home.people.context.hint', { firstName })}
 			</p>
 			{editing ? (
 				<div className="flex flex-col gap-2.5">
 					<Textarea
-						aria-label={`What agents know about ${firstName}`}
+						aria-label={t('home.people.context.title', { firstName })}
 						value={draft}
 						onChange={(e) => setDraft(e.target.value)}
 						className="min-h-[160px] font-mono text-sm"
@@ -82,10 +84,12 @@ export function PersonAgentContext({
 							onClick={() => setEditing(false)}
 							disabled={updateActor.isPending}
 						>
-							Cancel
+							{t('home.people.context.cancel')}
 						</Button>
 						<Button className={PILL_BUTTON} onClick={save} disabled={updateActor.isPending}>
-							{updateActor.isPending ? 'Saving…' : 'Save'}
+							{updateActor.isPending
+								? t('home.people.context.saving')
+								: t('home.people.context.save')}
 						</Button>
 					</div>
 				</div>
@@ -95,7 +99,7 @@ export function PersonAgentContext({
 						<p className="whitespace-pre-wrap">{saved.trim()}</p>
 					) : (
 						<span className="italic text-muted-foreground">
-							Nothing yet. Add what agents should know before they bring something to {firstName}.
+							{t('home.people.context.empty', { firstName })}
 						</span>
 					)}
 				</div>

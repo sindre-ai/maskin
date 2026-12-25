@@ -1,6 +1,16 @@
 import { cn } from '@/lib/cn'
 import type { ObjectPreview } from '@maskin/shared'
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+// The row names the preview builds itself. The logic keys on the English words, so only what is
+// drawn is translated; a label the server sent (a channel, an account) is drawn as it came.
+const ROW_LABEL_KEY: Record<string, string> = {
+	To: 'shared.previewMeta.to',
+	Cc: 'shared.previewMeta.cc',
+	From: 'shared.previewMeta.from',
+	Subject: 'shared.previewMeta.subject',
+}
 
 interface ObjectPreviewMetaProps {
 	preview: ObjectPreview
@@ -28,6 +38,11 @@ export function ObjectPreviewMeta({
 	extraRows,
 	noRecipient = false,
 }: ObjectPreviewMetaProps) {
+	const { t } = useTranslation('leftovers')
+	const rowLabel = (label: string) => {
+		const key = ROW_LABEL_KEY[label]
+		return key ? t(key) : label
+	}
 	const to = preview.recipients.filter((r) => r.role === 'to')
 	const cc = preview.recipients.filter((r) => r.role === 'cc')
 	// `address` rows break only at an address's own separators, never mid-word.
@@ -47,13 +62,15 @@ export function ObjectPreviewMeta({
 	}
 	for (const row of extraRows ?? []) rows.push(row)
 	if (noRecipient && !rows.some((row) => row.label === 'To')) {
-		rows.unshift({ label: 'To', value: 'No recipient' })
+		rows.unshift({ label: 'To', value: t('shared.previewMeta.noRecipient') })
 	}
 	const missing = noRecipient
 		? preview.missing.filter((m) => !/^(to|channel)$/i.test(m))
 		: preview.missing
 	const problems = [
-		...(missing.length > 0 ? [`Missing: ${missing.join(', ')}`] : []),
+		...(missing.length > 0
+			? [t('shared.previewMeta.missing', { fields: missing.join(', ') })]
+			: []),
 		...preview.warnings,
 	]
 	if (rows.length === 0 && problems.length === 0 && !preview.context) return null
@@ -65,14 +82,18 @@ export function ObjectPreviewMeta({
 				<ReplyContext
 					key={preview.context}
 					text={preview.context}
-					label={to[0]?.name ? `${to[0].name} wrote` : 'In reply to'}
+					label={
+						to[0]?.name
+							? t('shared.previewMeta.wrote', { name: to[0].name })
+							: t('shared.previewMeta.inReplyTo')
+					}
 				/>
 			) : null}
 			{rows.length > 0 ? (
 				<dl className="flex flex-col gap-0.5 text-[12.5px]">
 					{rows.map((row) => (
 						<div key={row.label} className="flex gap-2">
-							<dt className="w-20 shrink-0 text-muted-foreground">{row.label}</dt>
+							<dt className="w-20 shrink-0 text-muted-foreground">{rowLabel(row.label)}</dt>
 							<dd className={cn('min-w-0 text-foreground', !row.address && 'break-words')}>
 								{row.address ? breakableAddress(row.value) : row.value}
 							</dd>
@@ -96,6 +117,7 @@ export function ObjectPreviewMeta({
  * says "In reply to" when no recipient is filed.
  */
 function ReplyContext({ text, label }: { text: string; label: string }) {
+	const { t } = useTranslation('leftovers')
 	const quoteRef = useRef<HTMLQuoteElement>(null)
 	const [expanded, setExpanded] = useState(false)
 	const [clamped, setClamped] = useState(false)
@@ -120,14 +142,12 @@ function ReplyContext({ text, label }: { text: string; label: string }) {
 					type="button"
 					aria-expanded={expanded}
 					aria-label={
-						expanded
-							? 'Show less of the message this answers'
-							: 'Show more of the message this answers'
+						expanded ? t('shared.previewMeta.showLessAria') : t('shared.previewMeta.showMoreAria')
 					}
 					onClick={() => setExpanded((open) => !open)}
 					className="mt-0.5 text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
 				>
-					{expanded ? 'Show less' : 'Show more'}
+					{expanded ? t('shared.previewMeta.showLess') : t('shared.previewMeta.showMore')}
 				</button>
 			) : null}
 		</figure>
