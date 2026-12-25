@@ -240,7 +240,8 @@ export function ProviderRow({
 					? t('connect.row.connectedInstallation', { id: integration.externalId })
 					: tagline || t('connect.common.connected')
 		: layout === 'row'
-			? (tagline ?? (showCategory ? categoryFor(provider.name) : undefined))
+			? (tagline ??
+				(showCategory ? t(`integrations.category.${categoryFor(provider.name)}`) : undefined))
 			: tagline
 				? tagline
 				: provider.events.length > 0

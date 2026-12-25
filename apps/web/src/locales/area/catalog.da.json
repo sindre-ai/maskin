@@ -42,6 +42,7 @@
 	"catalog.make": "Start automatiseringer og læs deres kørsler",
 	"catalog.mercury": "Læs banksaldi og transaktioner",
 	"catalog.microsoft": "Søg i Outlook-mails, gem kladder og læs transskriptioner fra Teams-møder",
+	"catalog.miro": "Læs og tilføj til whiteboards",
 	"catalog.monday": "Læs og opdater tavler og emner",
 	"catalog.mural": "Læs og tilføj til delte tavler",
 	"catalog.neon": "Forespørg og administrer Postgres-databaser",

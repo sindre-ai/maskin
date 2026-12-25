@@ -42,6 +42,7 @@
 	"catalog.make": "Start automations and read their runs",
 	"catalog.mercury": "Read bank balances and transactions",
 	"catalog.microsoft": "Search Outlook mail, save drafts and read Teams meeting transcripts",
+	"catalog.miro": "Read and add to whiteboards",
 	"catalog.monday": "Read and update boards and items",
 	"catalog.mural": "Read and add to shared boards",
 	"catalog.neon": "Query and manage Postgres databases",

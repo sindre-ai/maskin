@@ -248,6 +248,8 @@
 	"access.nav.keysAndMcp": "Keys and MCP",
 	"access.nav.members": "Members",
 	"access.nav.notifications": "Notifications",
+	"access.nav.propertyDetails": "Property details",
+	"access.nav.settings": "Settings",
 	"access.nav.skills": "Skills",
 	"access.nav.trash": "Trash",
 	"access.notifications.briefing.description": "One message each morning, separate from Digests.",

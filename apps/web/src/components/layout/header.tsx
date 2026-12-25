@@ -17,9 +17,12 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link, useMatches, useNavigate, useRouter } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { Fragment, useLayoutEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface RouteConfig {
 	label: string
+	/** Wording key in the "area" namespace; the English label stays the default. */
+	key?: string
 	parent?: string
 }
 
@@ -42,23 +45,27 @@ const routeConfig: Record<string, RouteConfig> = {
 	'/_authed/$workspaceId/triggers/': { label: 'Triggers' },
 	'/_authed/$workspaceId/settings/skills': {
 		label: 'Skills',
+		key: 'access.nav.skills',
 		parent: '/_authed/$workspaceId/settings/',
 	},
-	'/_authed/$workspaceId/settings/': { label: 'Settings' },
+	'/_authed/$workspaceId/settings/': { label: 'Settings', key: 'access.nav.settings' },
 	// "Keys", not "Billing": v2 moved billing to its own route below, and this
 	// static map has no flag access, so a shared label would leave two routes
 	// claiming the same crumb. Under the pre-v2 nav this page is still labelled
 	// "Billing" in the sidebar — the crumb names the page's contents instead.
 	'/_authed/$workspaceId/settings/keys': {
 		label: 'Keys',
+		key: 'access.nav.keys',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/members': {
 		label: 'Members',
+		key: 'access.nav.members',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/integrations': {
 		label: 'Integrations',
+		key: 'access.nav.integrations',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/extensions': {
@@ -67,26 +74,32 @@ const routeConfig: Record<string, RouteConfig> = {
 	},
 	'/_authed/$workspaceId/settings/billing': {
 		label: 'Billing',
+		key: 'access.nav.billing',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/notifications': {
 		label: 'Notifications',
+		key: 'access.nav.notifications',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/keychain/': {
 		label: 'Keychain',
+		key: 'access.nav.keychain',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/mcp': {
 		label: 'Keys and MCP',
+		key: 'access.nav.keysAndMcp',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/objects/': {
 		label: 'Item types',
+		key: 'access.nav.itemTypes',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/objects/$propertyName': {
 		label: 'Property Details',
+		key: 'access.nav.propertyDetails',
 		parent: '/_authed/$workspaceId/settings/objects/',
 	},
 	// `/triggers` redirects to `/loops` in v2, so trigger detail hangs off Loops
@@ -151,7 +164,10 @@ const FLOATING_BAR = `pointer-events-none absolute inset-x-0 top-[var(--app-bann
  * away with it, while the header keeps only the buttons, floating over the content.
  */
 function useHeaderModel() {
+	const { t } = useTranslation('area')
 	const matches = useMatches()
+	const labelOf = (config: RouteConfig) =>
+		config.key ? t(config.key, { defaultValue: config.label }) : config.label
 	const { title, crumb, stickyIdentity, titleTabs } = usePageHeader()
 
 	// Find the leaf (last non-hidden) match
@@ -171,17 +187,17 @@ function useHeaderModel() {
 			const parentPath = parentId
 				.replace('/_authed', '')
 				.replace('$workspaceId', params.workspaceId)
-			crumbs.unshift({ label: parentConfig.label, path: parentPath })
+			crumbs.unshift({ label: labelOf(parentConfig), path: parentPath })
 			parentId = parentConfig.parent
 		}
 		// Add current page. Prefer the page's own published title over the static
 		// route label so a detail crumb reads the record's name ("SEO content")
 		// rather than the generic route name ("Loop Details").
-		crumbs.push({ label: title ?? leafConfig.label, path: leafMatch.pathname })
+		crumbs.push({ label: title ?? labelOf(leafConfig), path: leafMatch.pathname })
 	}
 
 	const isDetail = crumbs.length > 1
-	const headingText = title ?? leafConfig?.label
+	const headingText = title ?? (leafConfig ? labelOf(leafConfig) : undefined)
 	const scrollsAway = !crumb && !stickyIdentity && !titleTabs && !isDetail && !!headingText
 	return { leafMatch, crumbs, isDetail, headingText, scrollsAway }
 }
