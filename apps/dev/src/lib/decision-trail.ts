@@ -33,7 +33,7 @@ export const EXPORT_ROW_CAP = 1000
 const PAGE_DEFAULT = 50
 const PAGE_MAX = 200
 
-export type TrailSource = 'card_answer' | 'agent_reported' | 'protokol'
+export type TrailSource = 'card_answer' | 'action' | 'agent_reported' | 'protokol'
 
 export interface TrailLink {
 	type: string
@@ -46,7 +46,7 @@ export interface TrailRow {
 	title: string
 	status: string
 	source: TrailSource | null
-	/** True for every source except card_answer. */
+	/** True for every source except card_answer and action, which the server writes itself. */
 	selfReported: boolean
 	deciderId: string | null
 	deciderName: string | null
@@ -73,7 +73,9 @@ function text(meta: Meta, key: string): string | null {
 }
 
 function asSource(v: string | null): TrailSource | null {
-	return v === 'card_answer' || v === 'agent_reported' || v === 'protokol' ? v : null
+	return v === 'card_answer' || v === 'action' || v === 'agent_reported' || v === 'protokol'
+		? v
+		: null
 }
 
 async function loadRows(
@@ -165,7 +167,7 @@ async function loadRows(
 			title: r.title ?? '',
 			status: r.status ?? 'decided',
 			source,
-			selfReported: source !== 'card_answer',
+			selfReported: source !== 'card_answer' && source !== 'action',
 			deciderId,
 			deciderName: decider?.name ?? null,
 			deciderType: decider ? (decider.type === 'agent' ? 'agent' : 'human') : null,

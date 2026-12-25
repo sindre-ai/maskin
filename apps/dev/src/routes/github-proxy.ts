@@ -4,6 +4,7 @@ import type { Database } from '@maskin/db'
 import { integrations } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { pullRequestFromMergePath, recordMerge } from '../lib/action-decision-record'
 import { isSignedDownloadUrl } from '../lib/integrations/github-download-hosts'
 import {
 	type GithubProxyPath,
@@ -367,6 +368,15 @@ app.all('/*', async (c) => {
 		const rewritten = proxiedLocation(headers.get('location') ?? undefined)
 		if (rewritten) headers.set('location', rewritten)
 		else headers.delete('location')
+	}
+
+	// A merge GitHub accepted leaves a decision record, written here from what was done. It never
+	// fails the call: the merge has happened and the answer goes back as it is.
+	if (upstream.status >= 200 && upstream.status < 300 && c.req.method === 'PUT') {
+		const pullRequest = pullRequestFromMergePath(parsed.upstreamPath)
+		if (pullRequest) {
+			await recordMerge(db, { workspaceId, actorId, sessionId, pullRequest })
+		}
 	}
 
 	// 204 and 304 must not carry a body.

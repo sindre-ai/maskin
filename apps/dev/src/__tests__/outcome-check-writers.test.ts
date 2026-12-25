@@ -35,6 +35,10 @@ const WRITERS: Record<string, Writer> = {
 		via: 'decision-function',
 		note: 'After a person-approved send. An agent send of a gated job leaves it open and stores a pending round.',
 	},
+	'lib/action-decision-record.ts :: { status: p.to, updatedAt: new Date() }': {
+		via: 'not-an-agent-route',
+		note: 'Confirm or drop of a proposed decision record. It only writes the decision type, never a task or bet, so it cannot close a job.',
+	},
 	'routes/objects.ts :: { type: toType, status: newStatus, updatedAt: now }': {
 		via: 'not-an-agent-route',
 		note: 'Migrate type. Human workspace admins and owners only.',
