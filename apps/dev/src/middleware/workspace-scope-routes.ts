@@ -152,6 +152,12 @@ export const OWNER_ROUTES: OwnerRoute[] = [
 ]
 
 /**
+ * The web app fallback (GET /*): serves built files and index.html, and never touches the
+ * database. Only mounted when the built web files exist, so it is listed by path, not by prefix.
+ */
+export const STATIC_FALLBACK_ROUTE = { method: 'GET', path: '/*' } as const
+
+/**
  * Routes that wait on something between their queries (an outside service, a desktop that is
  * restarting). They are scoped like any other, but per database call instead of for the whole
  * request, so a slow wait never holds a pooled connection idle in a transaction. Streams are

@@ -6,6 +6,7 @@ import { isSystemPath, workspaceScope } from '../../middleware/workspace-scope'
 import {
 	OWNER_ROUTES,
 	RESOURCE_ROUTES,
+	STATIC_FALLBACK_ROUTE,
 	findOwnerRoute,
 	matchResourceRoute,
 	pathStartsWith,
@@ -76,6 +77,8 @@ function listRoutes() {
 		else if (matchResourceRoute(sample)) group = 'resource'
 		else if (isSystemPath(sample)) group = 'system'
 		else if (findOwnerRoute(sample)) group = 'owner'
+		else if (r.method === STATIC_FALLBACK_ROUTE.method && r.path === STATIC_FALLBACK_ROUTE.path)
+			group = 'owner'
 		routes.push({ method: r.method, path: r.path, group })
 	}
 	return routes
