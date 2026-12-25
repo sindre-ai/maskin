@@ -41,11 +41,17 @@ vi.mock('@tanstack/react-router', async () => {
 // The address search of the route: which period the page opens on.
 let mockSearch: Record<string, unknown> = {}
 const mockUseLoops = vi.fn()
+const mockRefetchLoop = vi.fn()
 const mockUseLoopActivity = vi.fn()
 vi.mock('@/hooks/use-loops', () => ({
 	useLoop: (id: string) => {
-		const loops = mockUseLoops() as { data?: LoopSummary[] }
-		return { data: loops.data?.find((l) => l.id === id), isLoading: false, isError: false }
+		const loops = mockUseLoops() as { data?: LoopSummary[]; isError?: boolean }
+		return {
+			data: loops.data?.find((l) => l.id === id),
+			isLoading: false,
+			isError: loops.isError ?? false,
+			refetch: mockRefetchLoop,
+		}
 	},
 	useLoops: () => mockUseLoops(),
 	useLoopActivity: () => mockUseLoopActivity(),
@@ -176,17 +182,33 @@ vi.mock('@/components/loops/loop-view-tab', () => ({
 vi.mock('@/components/loops/loop-stats', () => ({
 	LoopStats: () => null,
 }))
-// Only the period picker of the real section: the route passes it the period and the change handler.
+// The period picker and the error line of the real section: the route passes them the period, the change handler and the failed state.
 vi.mock('@/components/loops/targets-and-owners', async () => {
 	const { PeriodPicker } = await import('@/components/loops/period-picker')
 	return {
 		TargetsAndOwners: ({
 			period,
 			onPeriodChange,
+			failed,
+			onRetry,
 		}: {
 			period: FlowPeriod
 			onPeriodChange: (period: FlowPeriod) => void
-		}) => <PeriodPicker value={period} onChange={onPeriodChange} />,
+			failed?: boolean
+			onRetry?: () => void
+		}) => (
+			<>
+				<PeriodPicker value={period} onChange={onPeriodChange} />
+				{failed && (
+					<p role="alert">
+						Couldn't load numbers for this period.
+						<button type="button" onClick={onRetry}>
+							Try again
+						</button>
+					</p>
+				)}
+			</>
+		),
 	}
 })
 vi.mock('@/components/loops/loop-proposed-edit', () => ({
@@ -363,6 +385,42 @@ describe('LoopDetailRoute — period picker', () => {
 		fireEvent.click(screen.getByTestId('period-picker-trigger'))
 		fireEvent.click(screen.getByRole('button', { name: /^Last week/ }))
 		expect(trackPeriodPickerChanged).not.toHaveBeenCalled()
+	})
+})
+
+describe('LoopDetailRoute — a period that fails to load', () => {
+	const live = {
+		label: 'Calls placed',
+		source: 'metric:phone_sales.calls_this_week',
+		actual: 7,
+		target: 40,
+		manual: false,
+		windowed: true,
+	}
+
+	beforeEach(() => {
+		mockSearch = {}
+		mockRefetchLoop.mockClear()
+		mockUseLoops.mockReturnValue({ data: [buildLoopSummary({ id: 'loop-1', targets: [live] })] })
+	})
+
+	it('keeps the last good flow and the picker, and shows Try again under Targets', () => {
+		const { rerender } = render(<LoopDetailRoute />)
+		// The next period fails: the query has no data and an error.
+		mockUseLoops.mockReturnValue({ data: undefined, isError: true })
+		rerender(<LoopDetailRoute />)
+
+		expect(screen.queryByText("Couldn't load flow")).not.toBeInTheDocument()
+		expect(screen.getByTestId('period-picker-trigger')).toBeInTheDocument()
+		expect(screen.getByText("Couldn't load numbers for this period.")).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+		expect(mockRefetchLoop).toHaveBeenCalledOnce()
+	})
+
+	it('still shows the whole-page error when the first load fails', () => {
+		mockUseLoops.mockReturnValue({ data: undefined, isError: true })
+		render(<LoopDetailRoute />)
+		expect(screen.getByText("Couldn't load flow")).toBeInTheDocument()
 	})
 })
 

@@ -168,13 +168,21 @@ function LoopDetailRoute() {
 	const canWrite = useCanWrite()
 	const createView = useCreateViewWithAgent()
 	const {
-		data: loop,
+		data: loopData,
 		isLoading: loopLoading,
 		isError: isLoopError,
 		isPlaceholderData: loopPeriodLoading,
 		error: loopError,
 		refetch: refetchLoop,
 	} = useLoop(loopId, workspaceId, period)
+	// A period that fails to load keeps the last good flow on screen: the Targets block says so
+	// and offers Try again, and the picker stays usable. Only a first load with nothing to show
+	// turns the whole page into the error.
+	const lastGoodLoop = useRef<{ id: string; loop: NonNullable<typeof loopData> } | null>(null)
+	if (loopData) lastGoodLoop.current = { id: loopId, loop: loopData }
+	const loop =
+		loopData ??
+		(isLoopError && lastGoodLoop.current?.id === loopId ? lastGoodLoop.current.loop : undefined)
 	const objectQuery = useObject(loopId)
 	const { data: object } = objectQuery
 	useDocumentTitle(loop?.name)
