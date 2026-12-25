@@ -137,7 +137,7 @@ export async function loadDecisionCard(
 		actorId: row.actorId,
 		objectId: row.entityId,
 		decision,
-		askedAt: row.createdAt,
+		askedAt: row.createdAt ?? undefined,
 	}
 }
 
