@@ -71,9 +71,9 @@ describe('decision trail', () => {
 			title: 'Send the offer to Acme Corp',
 		})
 		await insertRelationship(db, humanId, {
-			sourceType: 'decision',
+			sourceType: 'object',
 			sourceId: older.id,
-			targetType: 'task',
+			targetType: 'object',
 			targetId: task.id,
 			type: 'informs',
 		})
@@ -169,9 +169,9 @@ describe('decision trail', () => {
 			title: 'Mail Jane Doe',
 		})
 		await insertRelationship(db, humanId, {
-			sourceType: 'decision',
+			sourceType: 'object',
 			sourceId: record.id,
-			targetType: 'task',
+			targetType: 'object',
 			targetId: task.id,
 			type: 'informs',
 		})
