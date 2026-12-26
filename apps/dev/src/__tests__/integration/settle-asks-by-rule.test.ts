@@ -7,6 +7,7 @@ import type { Database } from '@maskin/db'
 import { events } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { foldCommentAmendments } from '../../lib/comment-amendments'
 import { recordEventReturning } from '../../lib/events/record-event'
 import { ensureWorkspaceMember, insertActor, insertObject, insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
@@ -255,8 +256,21 @@ describe('settle asks by rule first', () => {
 			const res = await giveReason(id, 'not_now')
 
 			expect(res.status).toBe(200)
+			// The reason is a new row that points at the answer; reads fold it into the answer.
 			const [row] = await db.select().from(events).where(eq(events.id, id))
-			expect((row?.data as { answer_reason?: string }).answer_reason).toBe('not_now')
+			expect((row?.data as { answer_reason?: string }).answer_reason).toBeUndefined()
+			const reasons = await db
+				.select()
+				.from(events)
+				.where(
+					and(eq(events.entityId, row?.entityId ?? ''), eq(events.action, 'comment_answer_reason')),
+				)
+			expect(reasons).toHaveLength(1)
+			const [folded] = await foldCommentAmendments(db, [row as NonNullable<typeof row>])
+			expect((folded?.data as { answer_reason?: string }).answer_reason).toBe('not_now')
+			expect((await res.json()) as { data: { answer_reason?: string } }).toMatchObject({
+				data: { answer_reason: 'not_now' },
+			})
 			const comments = await db
 				.select()
 				.from(events)

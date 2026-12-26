@@ -8,6 +8,7 @@ import type { SessionManager } from '../../services/session-manager'
 import { buildCreateObjectBody, insertActor, insertObject, insertWorkspace } from '../factories'
 import { jsonDelete, jsonGet, jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 type Env = {
 	Variables: {
@@ -1484,8 +1485,10 @@ describe('Subscriptions Integration', () => {
 
 		// Age the comment past the 48h window so the recently-read arm no
 		// longer keeps it in the feed.
-		await db.execute(
-			sql`update events set created_at = now() - interval '72 hours' where id = ${comment.id}`,
+		await withHistoryUnlocked(db, () =>
+			db.execute(
+				sql`update events set created_at = now() - interval '72 hours' where id = ${comment.id}`,
+			),
 		)
 
 		const mixedFeed = await appA

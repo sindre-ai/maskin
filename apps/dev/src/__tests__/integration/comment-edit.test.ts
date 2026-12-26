@@ -4,13 +4,16 @@ import { events } from '@maskin/db/schema'
 import type { PgNotifyBridge } from '@maskin/realtime'
 import { and, eq } from 'drizzle-orm'
 import { vi } from 'vitest'
+import { foldCommentAmendments } from '../../lib/comment-amendments'
 import { postComment } from '../../lib/comments'
 import { createApiError, formatZodError } from '../../lib/errors'
+import { recordEvent } from '../../lib/events/record-event'
 import { insertActor, insertObject, insertWorkspace } from '../factories'
-import { jsonRequest } from '../helpers'
-import { db, getTestActorId } from './global-setup'
+import { jsonGet, jsonRequest } from '../helpers'
+import { createIntegrationApp, db, getTestActorId } from './global-setup'
 
 const { default: eventsRoutes } = await import('../../routes/events')
+const { default: objectsRoutes } = await import('../../routes/objects')
 
 type Env = {
 	Variables: {
@@ -108,9 +111,70 @@ describe('Events Integration — edit your own comment', () => {
 		expect(json.data.content).toBe('second draft')
 		expect(typeof json.data.editedAt).toBe('string')
 
+		// History is append-only: the comment row is untouched and the edit is a new row.
 		const [row] = await db.select().from(events).where(eq(events.id, id))
-		expect((row?.data as CommentData).content).toBe('second draft')
-		expect((row?.data as CommentData).editedAt).toBe(json.data.editedAt)
+		expect((row?.data as CommentData).content).toBe('first draft')
+		expect((row?.data as CommentData).editedAt).toBeUndefined()
+		const edits = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, objectId), eq(events.action, 'comment_edited')))
+		expect(edits).toHaveLength(1)
+		expect((edits[0]?.data as { commentEventId: number }).commentEventId).toBe(id)
+	})
+
+	it('shows the latest edit wherever comments are read', async () => {
+		const id = await seedComment(actorId)
+		const app = createEventsApp()
+		await patchComment(app, workspaceId, id, { content: 'second draft' })
+		await patchComment(app, workspaceId, id, { content: 'third draft' })
+
+		// The history route, which get_comments and the activity list read.
+		const history = await app.request(
+			jsonGet(`/api/events/history?entity_id=${objectId}&action=commented`, {
+				'x-workspace-id': workspaceId,
+			}),
+		)
+		const rows = (await history.json()) as Array<{ id: number; data: CommentData }>
+		const comment = rows.find((r) => r.id === id)
+		expect(comment?.data.content).toBe('third draft')
+		expect(typeof comment?.data.editedAt).toBe('string')
+
+		// Without an action filter the edits are folded in, not listed as events of their own.
+		const all = await app.request(
+			jsonGet(`/api/events/history?entity_id=${objectId}`, { 'x-workspace-id': workspaceId }),
+		)
+		const allRows = (await all.json()) as Array<{ action: string }>
+		expect(allRows.some((r) => r.action === 'comment_edited')).toBe(false)
+
+		// The object page reads the comment through the graph route (the plain object read has no events).
+		const objectsApp = createIntegrationApp({ path: '/api/objects', module: objectsRoutes })
+		const detail = await objectsApp.request(
+			jsonGet(`/api/objects/${objectId}/graph`, { 'x-workspace-id': workspaceId }),
+		)
+		expect(detail.status).toBe(200)
+		const detailBody = (await detail.json()) as {
+			events: Array<{ id: number; action: string; data: CommentData }>
+		}
+		expect(detailBody.events.find((e) => e.id === id)?.data.content).toBe('third draft')
+		expect(detailBody.events.some((e) => e.action === 'comment_edited')).toBe(false)
+	})
+
+	it('ignores an edit row written by someone who did not write the comment', async () => {
+		const other = await insertActor(db, { type: 'human', name: 'Not The Author' })
+		const id = await seedComment(actorId)
+		await recordEvent(db, {
+			workspaceId,
+			actorId: other.id,
+			action: 'comment_edited',
+			entityType: 'object',
+			entityId: objectId,
+			data: { commentEventId: id, content: 'forged' },
+		})
+
+		const [row] = await db.select().from(events).where(eq(events.id, id))
+		const [folded] = await foldCommentAmendments(db, [row as NonNullable<typeof row>])
+		expect((folded?.data as CommentData).content).toBe('first draft')
 	})
 
 	it('keeps who was mentioned and wakes nobody', async () => {
@@ -143,9 +207,11 @@ describe('Events Integration — edit your own comment', () => {
 		const res = await patchComment(createEventsApp(), workspaceId, id, { content: 'hijack' })
 		expect(res.status).toBe(403)
 
-		const [row] = await db.select().from(events).where(eq(events.id, id))
-		expect((row?.data as CommentData).content).toBe('first draft')
-		expect((row?.data as CommentData).editedAt).toBeUndefined()
+		const edits = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, objectId), eq(events.action, 'comment_edited')))
+		expect(edits).toHaveLength(0)
 	})
 
 	it('returns 404 for a comment in another workspace', async () => {

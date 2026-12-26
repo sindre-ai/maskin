@@ -60,6 +60,7 @@ import {
 	inArray,
 	lt,
 	ne,
+	notInArray,
 	or,
 	sql,
 } from 'drizzle-orm'
@@ -77,6 +78,7 @@ import {
 } from '../lib/analytics/object-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
 import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytics/type-rule-events'
+import { COMMENT_AMENDMENT_ACTIONS, foldCommentAmendments } from '../lib/comment-amendments'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
@@ -1675,12 +1677,20 @@ app.openapi(getObjectGraphRoute, async (c) => {
 	// Fetch recent activity + comments for this object. Events use the object's
 	// type (task/bet/insight) as entityType for lifecycle events and 'object' for
 	// comments — filter on entityId alone (scoped by workspace) to capture both.
-	const objectEvents = await db
+	const objectEventRows = await db
 		.select()
 		.from(events)
-		.where(and(eq(events.workspaceId, workspaceId), eq(events.entityId, id)))
+		.where(
+			and(
+				eq(events.workspaceId, workspaceId),
+				eq(events.entityId, id),
+				// Comment edits and answer reasons are folded into their comment, not listed.
+				notInArray(events.action, COMMENT_AMENDMENT_ACTIONS),
+			),
+		)
 		.orderBy(desc(events.id))
 		.limit(100)
+	const objectEvents = await foldCommentAmendments(db, objectEventRows)
 
 	// Resolve actor names referenced by driver-change clauses. Handles both the
 	// new `{changes: [{field: 'driver', old, new}]}` shape and the legacy

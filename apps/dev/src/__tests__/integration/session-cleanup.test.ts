@@ -112,12 +112,8 @@ describe('stopSessionsForActors (Integration)', () => {
 		// The session row is deleted moments later, so a `failure_reason` on it
 		// would never be seen — the events feed is the only surface left.
 		//
-		// The delete transaction ALSO runs
-		// `delete(events).where(eq(events.actorId, <agent>))` (actors.ts,
-		// marketplace-loops.ts). Attributing this event to the agent therefore
-		// wiped it milliseconds after writing it, which is the whole reason it
-		// is attributed to the deleting actor instead. Both deletes are
-		// replayed here so the event has to survive the real cascade.
+		// The agent delete no longer removes history (events is append-only), so the event
+		// survives the session delete on its own.
 		const agent = await insertActor(db, { type: 'agent' })
 		const session = await insertSession(db, workspaceId, agent.id, actorId, {
 			status: 'running',
@@ -130,13 +126,11 @@ describe('stopSessionsForActors (Integration)', () => {
 			actorId,
 		)
 		await db.delete(sessions).where(eq(sessions.id, session.id))
-		await db.delete(events).where(eq(events.actorId, agent.id))
 
 		const recorded = await db.select().from(events).where(eq(events.entityId, session.id))
 		expect(recorded).toHaveLength(1)
 		expect(recorded[0]?.action).toBe('session_failed')
-		// Attributed to the deleter, not the deleted agent — this is what makes
-		// it survive the line above.
+		// Attributed to the deleter, not the deleted agent.
 		expect(recorded[0]?.actorId).toBe(actorId)
 		const data = recorded[0]?.data as {
 			source: string

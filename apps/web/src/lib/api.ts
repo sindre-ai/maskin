@@ -1414,6 +1414,30 @@ export const api = {
 				body: { reason },
 				workspaceId,
 			}),
+		/**
+		 * `GET /events/export`: the workspace's history as one file of JSON lines, for an auditor.
+		 * Owners and admins only. Optional dates are YYYY-MM-DD; whole seals are included.
+		 */
+		exportHistory: async (workspaceId: string, from?: string, to?: string): Promise<Blob> => {
+			const apiKey = getApiKey()
+			const query = new URLSearchParams()
+			if (from) query.set('from', from)
+			if (to) query.set('to', to)
+			const qs = query.toString()
+			const res = await fetch(`${API_BASE}/events/export${qs ? `?${qs}` : ''}`, {
+				headers: {
+					...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+					'X-Workspace-Id': workspaceId,
+				},
+			})
+			if (!res.ok) {
+				const data = await res.json().catch(() => ({ error: res.statusText }))
+				const message =
+					typeof data.error === 'object' ? data.error.message : data.error || res.statusText
+				throw new ApiError(res.status, message)
+			}
+			return res.blob()
+		},
 		/** `PATCH /events/:id`: change the text of a comment you wrote. */
 		update: (workspaceId: string, eventId: number, content: string) =>
 			request<EventResponse>(`/events/${eventId}`, {

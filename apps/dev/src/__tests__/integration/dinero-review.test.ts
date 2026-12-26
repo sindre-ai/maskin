@@ -13,6 +13,7 @@ import {
 import dineroReviewRoutes from '../../routes/dinero-review'
 import { insertActor, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 beforeAll(() => {
 	process.env.INTEGRATION_ENCRYPTION_KEY ??= 'a'.repeat(64)
@@ -341,7 +342,9 @@ describe('The Dinero review screen (Integration)', () => {
 	it('sees a reversal made on a later day than the booking, and refuses a second click', async () => {
 		const s = await setup()
 		const yesterday = new Date(Date.now() - 86_400_000)
-		await db.update(events).set({ createdAt: yesterday }).where(eq(events.id, s.eventId))
+		await withHistoryUnlocked(db, () =>
+			db.update(events).set({ createdAt: yesterday }).where(eq(events.id, s.eventId)),
+		)
 		const day = yesterday.toISOString().slice(0, 10)
 		const sent: unknown[] = []
 		vi.stubGlobal(
@@ -382,7 +385,9 @@ describe('The Dinero review screen (Integration)', () => {
 	it('does not count a reversal Dinero refused, even on a later day', async () => {
 		const s = await setup()
 		const yesterday = new Date(Date.now() - 86_400_000)
-		await db.update(events).set({ createdAt: yesterday }).where(eq(events.id, s.eventId))
+		await withHistoryUnlocked(db, () =>
+			db.update(events).set({ createdAt: yesterday }).where(eq(events.id, s.eventId)),
+		)
 		await db.insert(events).values({
 			workspaceId: s.ws.id,
 			actorId: s.human,

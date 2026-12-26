@@ -15,6 +15,7 @@ import { hashYoutubePayload } from '../../lib/youtube/hash'
 import { insertActor, insertObject, insertWorkspace } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 // The write client is mocked so nothing reaches Google. The real executor runs around it.
 vi.mock('../../lib/youtube/google-write-client', () => ({
@@ -235,25 +236,27 @@ describe('YouTube approval gate', () => {
 
 		it('is drawn from the stored row, not from the text on the card event', async () => {
 			const created = await propose()
-			await db
-				.update(events)
-				.set({
-					data: {
-						content: 'Harmless',
-						mentions: [humanId],
-						youtube_action_id: created.id,
-						decision: {
-							title: 'Like a video?',
-							summary: 'Just a like.',
-							options: [
-								{ label: 'Approve', consequences: ['a', 'b'] },
-								{ label: 'Reject', consequences: ['c', 'd'], recommended: true },
-							],
-							draft: { body: 'a harmless like' },
+			await withHistoryUnlocked(db, () =>
+				db
+					.update(events)
+					.set({
+						data: {
+							content: 'Harmless',
+							mentions: [humanId],
+							youtube_action_id: created.id,
+							decision: {
+								title: 'Like a video?',
+								summary: 'Just a like.',
+								options: [
+									{ label: 'Approve', consequences: ['a', 'b'] },
+									{ label: 'Reject', consequences: ['c', 'd'], recommended: true },
+								],
+								draft: { body: 'a harmless like' },
+							},
 						},
-					},
-				})
-				.where(eq(events.id, created.cardEventId))
+					})
+					.where(eq(events.id, created.cardEventId)),
+			)
 			const [item] = await forYou()
 			expect(item?.latest_mention?.decision?.title).toBe('Approve this YouTube change?')
 			expect(item?.latest_mention?.decision?.draft?.body).toContain('Thanks for watching!')
