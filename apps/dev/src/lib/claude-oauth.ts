@@ -747,7 +747,10 @@ export async function refreshSlotSingleFlight(
 			try {
 				if (!needsRefresh(key, tokens.expiresAt, bufferMs)) return { tokens, refreshed: false }
 				logger.info('Claude OAuth token expiring soon, refreshing...')
+				// Counted just before the call: these are the sessions the refresh revokes.
+				const runningSessions = await countRunningSessionsOnSlot(tx, workspaceId, slot)
 				const refreshedTokens = await refreshClaudeToken(tokens)
+				recordClaudeRefresh({ workspaceId, slot, runningSessions })
 				// Lower bound on the real lifetime (expires_in minus the call's own
 				// latency), so the half-life guard errs on the safe side.
 				const lifetimeMs = refreshedTokens.expiresAt - Date.now()
