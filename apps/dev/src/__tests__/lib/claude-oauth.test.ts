@@ -667,7 +667,7 @@ describe('refresh failure record', () => {
 		expect(statements.some((text) => text.includes('pg_advisory_xact_lock'))).toBe(true)
 	})
 
-	it('records nothing when the refresh succeeds', async () => {
+	it('records no failure when the refresh succeeds', async () => {
 		const fetchImpl = vi.fn().mockResolvedValue({
 			ok: true,
 			json: () => Promise.resolve({ access_token: 'new-access', expires_in: 3600 }),
@@ -675,7 +675,10 @@ describe('refresh failure record', () => {
 
 		await refreshWith(fetchImpl)
 
-		expect(Sentry.captureMessage).not.toHaveBeenCalled()
+		expect(Sentry.captureMessage).not.toHaveBeenCalledWith(
+			'Claude OAuth token refresh failed',
+			expect.anything(),
+		)
 	})
 
 	it('keeps token values and response text out of the record', async () => {

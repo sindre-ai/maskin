@@ -101,7 +101,12 @@ import {
 	recordRuntimeClaudeOAuthFailover,
 	reportClaudeSessionAuthDeath,
 } from '../lib/claude-failover'
-import { getValidOAuthToken } from '../lib/claude-oauth'
+import {
+	getValidOAuthToken,
+	isClaudePlatformRefreshEnabled,
+	readClaudeLaunchBufferMs,
+	waitForRunningSessionsBeforeRefresh,
+} from '../lib/claude-oauth'
 import { debitCreditForSession } from '../lib/credit-billing'
 import {
 	CREDIT_BALANCE_LOW_BANNER,
@@ -3456,6 +3461,15 @@ ${cont.continues_prompt}
 		// pinned yet: a resumed session keeps the model it started on, whatever the trigger says now.
 		const requestedModel = readRequestedModel(session.config)
 		try {
+			// A refresh revokes the access token every running session on the slot
+			// holds. When this launch is about to trigger one, let those sessions
+			// finish first (bounded, shorter than the boot-stall sweep). Deliberately
+			// outside the credential timeout below, which only covers the refresh.
+			if (enterprise && isClaudePlatformRefreshEnabled()) {
+				await waitForRunningSessionsBeforeRefresh(this.db, session.workspaceId, {
+					launchMs: readClaudeLaunchBufferMs(),
+				})
+			}
 			// Bounded by wall-clock: the fetch timeouts inside resolution cover
 			// sockets only, so a stuck DB step would otherwise leave the row in
 			// `starting` until the 10 minute reaper.
