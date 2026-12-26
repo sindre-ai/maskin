@@ -56,7 +56,7 @@ Also: `docs/reference/README.md` for Maskin's primitives (read the matching page
 - **Lists are alphabetical by default**: every list, dropdown, picker and filter option list sorts A→Z by its visible label (locale-aware, case-insensitive, numeric-aware) — never by `createdAt`/`updatedAt` or API order unless the user picks that order or the order is inherent to the data (statuses, timelines, chat/log feeds, wizard steps). Sort a copy with a stable tiebreaker, once in the shared hook/helper that feeds the list
 - **Web and iOS stay aligned**: a user-visible change to one is made in the other in the same PR (`.claude/rules/web-ios-parity.md`)
 - **Responsive**: every UI surface works at 375px, 768px and 1024px (`apps/web/CLAUDE.md`)
-- **Env vars** used at runtime must be listed in `turbo.json` `globalPassThroughEnv`, or they are silently unavailable. Document them in `.env.example`
+- **Env vars** used at runtime must be listed in `turbo.json` `globalPassThroughEnv`, or they are silently unavailable. Document them in `.env.example`; `docker-compose*.yml` passes variables through explicit `environment:` blocks, so add them there for deployments
 - **Feature flags** gate per-actor behaviour, never shared state, and are deleted rather than promoted (`.claude/rules/feature-flags.md`)
 
 ## Principles
