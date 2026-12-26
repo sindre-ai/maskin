@@ -240,3 +240,34 @@ export const SEARCH_OPERATOR_HINTS: Array<{ token: string; hint: string }> = [
 	{ token: '"phrase"', hint: 'Exact words' },
 	{ token: '-word', hint: 'Leave out chats with that word' },
 ]
+
+export interface ChatRowLines {
+	/** The first line: the chat's subject, or the names when it has none. */
+	primary: string
+	/** The second line, or null when there is nothing to add. */
+	secondary: string | null
+	/** The second line is the agent names (a topical chat), not the title. */
+	secondaryIsNames: boolean
+}
+
+const PLACEHOLDER_TITLE = 'new chat'
+
+/**
+ * What a chat row says on its first two lines. A topical chat leads with its subject and puts the
+ * agent names under it; a direct message, or a chat with no subject of its own, leads with the
+ * names. The iPhone list draws the same lines (`ChatListRowLines`).
+ */
+export function chatRowLines(args: {
+	title: string
+	isDirect: boolean
+	names: string[]
+}): ChatRowLines {
+	const joined = args.names.join(', ')
+	if (args.isDirect) return { primary: joined, secondary: null, secondaryIsNames: false }
+	const title = args.title.trim()
+	const repeatsNames = title === '' || args.names.includes(title) || title === joined
+	const isSubject = !repeatsNames && title.toLowerCase() !== PLACEHOLDER_TITLE
+	if (isSubject && joined !== '')
+		return { primary: title, secondary: joined, secondaryIsNames: true }
+	return { primary: joined, secondary: repeatsNames ? null : title, secondaryIsNames: false }
+}
