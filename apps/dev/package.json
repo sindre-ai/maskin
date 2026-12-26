@@ -47,7 +47,7 @@
 		"hono": "^4.12.14",
 		"imapflow": "2.15.2",
 		"mailparser": "3.15.10",
-		"parse5": "^7.3.0",
+		"parse5": "^8.1.1",
 		"postgres": "^3.4.9",
 		"posthog-node": "^4.10.2",
 		"stripe": "17.x",
