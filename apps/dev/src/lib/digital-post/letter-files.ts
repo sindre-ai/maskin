@@ -26,6 +26,7 @@ import { fileStorageKey } from '../file-urls'
 import { logger } from '../logger'
 import { DIGITAL_POST_TAG, type StoredFileSpec, letterFileSpecs, letterTag } from './letter-specs'
 import type { Letter } from './memo'
+import { derivedPdfSpecs } from './pdf'
 import type { LetterSink } from './poller'
 
 export interface LetterFileSinkOptions {
@@ -107,6 +108,18 @@ export function createLetterFileSink(opts: LetterFileSinkOptions): LetterSink {
 		async save(letter) {
 			const tag = letterTag(letter.id)
 			const specs = letterFileSpecs(letter)
+			// The PDF is a convenience. Whatever goes wrong making it must never hold back the receipt.
+			try {
+				const taken = new Set(specs.map((s) => s.name))
+				for (const pdf of await derivedPdfSpecs(letter)) {
+					if (!taken.has(pdf.name)) specs.push(pdf)
+				}
+			} catch (err) {
+				logger.warn('Digital Post: could not make a PDF, storing the letter without it', {
+					letterId: letter.id,
+					error: String(err),
+				})
+			}
 			const names = new Set(specs.map((s) => s.name))
 			if (names.size !== specs.length)
 				throw new LetterStorageError('Two files in a letter share a name')
