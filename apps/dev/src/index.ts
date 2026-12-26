@@ -106,9 +106,10 @@ import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
 import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
+import { heldVoiceCallIds } from './services/voice-realtime-call'
 import {
 	VoiceSessionTimeoutSweeper,
-	endAllLiveVoiceSessions,
+	endHeldVoiceSessions,
 } from './services/voice-session-timeout-sweeper'
 import { VoiceToolCallLogCleaner } from './services/voice-tool-call-log-cleaner'
 import { WebPushSender } from './services/web-push'
@@ -823,8 +824,9 @@ const shutdown = async (signal: string, exitCode = 0) => {
 		})
 		logger.info('Drain finished', drained)
 	}
+	// Only the calls this copy holds: the other copy running during a deploy owns the rest.
 	// Rows would otherwise stay live until the sweeper finds them after restart.
-	await endAllLiveVoiceSessions(db).catch((err) =>
+	await endHeldVoiceSessions(db, heldVoiceCallIds()).catch((err) =>
 		logger.error(
 			`Failed to end live voice sessions on shutdown: ${err instanceof Error ? err.message : String(err)}`,
 		),
