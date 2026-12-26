@@ -10,12 +10,15 @@ private final class StoreProtocol: URLProtocol, @unchecked Sendable {
 		var method: String
 		var path: String
 		var authorization: String?
+		var headers: [String: String]
 		var body: Data
 	}
 	nonisolated(unsafe) static var seen: [Seen] = []
 	/// Statuses to answer the next PUTs with before answering 200.
 	nonisolated(unsafe) static var putFailures: [Int] = []
 	nonisolated(unsafe) static var completeStatus = 201
+	/// What `POST /api/files` (the small-file route) answers with.
+	nonisolated(unsafe) static var filesStatus = 201
 	static let lock = NSLock()
 
 	override class func canInit(with request: URLRequest) -> Bool { true }
@@ -42,7 +45,7 @@ private final class StoreProtocol: URLProtocol, @unchecked Sendable {
 			Self.seen.append(
 				Seen(
 					method: r.httpMethod ?? "", path: path, authorization: r.value(forHTTPHeaderField: "Authorization"),
-					body: body))
+					headers: r.allHTTPHeaderFields ?? [:], body: body))
 			switch (r.httpMethod ?? "", path) {
 			case ("POST", "/api/files/uploads"):
 				status = 201
@@ -58,6 +61,10 @@ private final class StoreProtocol: URLProtocol, @unchecked Sendable {
 				} else {
 					headers["ETag"] = "\"etag-\(path.last.map(String.init) ?? "")\""
 				}
+			case ("POST", "/api/files"):
+				status = Self.filesStatus
+				reply = Data(
+					#"{"id":"file-1","name":"Pic.png","mimeType":"image/png","sizeBytes":3}"#.utf8)
 			case ("POST", "/api/files/uploads/up-1/complete"):
 				status = Self.completeStatus
 				reply = Data(
@@ -76,18 +83,22 @@ private final class StoreProtocol: URLProtocol, @unchecked Sendable {
 
 @Suite("LargeFileUploader", .serialized)
 struct LargeFileUploaderTests {
-	private func uploader() -> LargeFileUploader {
+	private func uploader(
+		onUnauthorized: (@Sendable (String) async -> Void)? = nil, errorReporter: ErrorReporter = ErrorReporter()
+	) -> LargeFileUploader {
 		StoreProtocol.lock.withLock {
 			StoreProtocol.seen = []
 			StoreProtocol.putFailures = []
 			StoreProtocol.completeStatus = 201
+			StoreProtocol.filesStatus = 201
 		}
 		let config = URLSessionConfiguration.ephemeral
 		config.protocolClasses = [StoreProtocol.self]
 		let transport = LargeFileUploadTransport(
 			baseURL: URL(string: "https://api.test")!, clientSource: "test",
 			credentials: { MaskinCredentials(apiKey: "ank_test", workspaceId: "ws-1") },
-			session: URLSession(configuration: config))
+			session: URLSession(configuration: config), onUnauthorized: onUnauthorized,
+			clientBuild: "2612261200", clientVersion: "1.2", errorReporter: errorReporter)
 		return LargeFileUploader(transport: transport, workspaceID: "ws-1", retryDelay: { _ in .milliseconds(1) })
 	}
 
@@ -130,6 +141,76 @@ struct LargeFileUploaderTests {
 		#expect(done["parts"] == [.init(part_number: 1, etag: "\"etag-1\""), .init(part_number: 2, etag: "\"etag-2\"")])
 	}
 
+	@Test("progress is reported after each part as the share of the file stored")
+	func reportsProgressPerPart() async throws {
+		let url = try tempFile("abcdef")
+		defer { try? FileManager.default.removeItem(at: url) }
+		let box = ProgressBox()
+		_ = try await uploader().upload(
+			name: "Report.pdf", mimeType: "application/pdf", fileURL: url, sizeBytes: 6, progress: { box.add($0) })
+		#expect(box.values == [4.0 / 6.0, 1.0])
+	}
+
+	@Test("a small file goes to the JSON route with the same headers the generated client sends")
+	func smallUploadHeaders() async throws {
+		let ref = try await uploader().uploadInline(
+			name: "Pic.png", mimeType: "image/png", data: Data("abc".utf8), progress: { _ in })
+		#expect(ref.fileID == "file-1")
+		let request = try #require(seen.first)
+		#expect(request.path == "/api/files")
+		#expect(request.authorization == "Bearer ank_test")
+		#expect(request.headers["X-Workspace-Id"] == "ws-1")
+		#expect(request.headers["X-Client-Source"] == "test")
+		#expect(request.headers["X-Client-Levels"] == "draft")
+		#expect(request.headers["X-Client-Build"] == "2612261200")
+		#expect(request.headers["X-Client-Version"] == "1.2")
+	}
+
+	@Test("a 401 on a small upload ends the session with the key that was sent")
+	func smallUpload401() async throws {
+		let keys = KeyBox()
+		let upload = uploader(onUnauthorized: { keys.add($0) })
+		StoreProtocol.lock.withLock { StoreProtocol.filesStatus = 401 }
+		await #expect(throws: ChatsError.self) {
+			try await upload.uploadInline(
+				name: "Pic.png", mimeType: "image/png", data: Data("abc".utf8), progress: { _ in })
+		}
+		#expect(keys.values == ["ank_test"])
+	}
+
+	@Test("a 401 on a large upload ends the session the same way")
+	func largeUpload401() async throws {
+		let url = try tempFile("abcdef")
+		defer { try? FileManager.default.removeItem(at: url) }
+		let keys = KeyBox()
+		let upload = uploader(onUnauthorized: { keys.add($0) })
+		StoreProtocol.lock.withLock { StoreProtocol.completeStatus = 401 }
+		await #expect(throws: ChatsError.self) {
+			try await upload.upload(name: "Report.pdf", mimeType: "application/pdf", fileURL: url, sizeBytes: 6)
+		}
+		#expect(keys.values.first == "ank_test")
+	}
+
+	@Test("a 5xx on a small upload is reported, a 4xx is not")
+	func smallUploadReporting() async throws {
+		let sink = ReportBox()
+		let reporter = ErrorReporter()
+		reporter.configure(sink: sink)
+		let upload = uploader(errorReporter: reporter)
+		StoreProtocol.lock.withLock { StoreProtocol.filesStatus = 400 }
+		await #expect(throws: ChatsError.self) {
+			try await upload.uploadInline(
+				name: "Pic.png", mimeType: "image/png", data: Data("abc".utf8), progress: { _ in })
+		}
+		#expect(sink.reports.isEmpty)
+		StoreProtocol.lock.withLock { StoreProtocol.filesStatus = 503 }
+		await #expect(throws: ChatsError.self) {
+			try await upload.uploadInline(
+				name: "Pic.png", mimeType: "image/png", data: Data("abc".utf8), progress: { _ in })
+		}
+		#expect(sink.reports == [ErrorReport(kind: .server, operationID: "post/api/files", statusCode: 503)])
+	}
+
 	@Test("a part that fails is tried again, up to three times")
 	func retriesAPart() async throws {
 		let url = try tempFile("abcdef")
@@ -164,4 +245,26 @@ struct LargeFileUploaderTests {
 		}
 		#expect(seen.isEmpty)
 	}
+}
+
+private final class ProgressBox: @unchecked Sendable {
+	private let lock = NSLock()
+	private var all: [Double] = []
+	func add(_ value: Double) { lock.withLock { all.append(value) } }
+	var values: [Double] { lock.withLock { all } }
+}
+
+private final class KeyBox: @unchecked Sendable {
+	private let lock = NSLock()
+	private var all: [String] = []
+	func add(_ value: String) { lock.withLock { all.append(value) } }
+	var values: [String] { lock.withLock { all } }
+}
+
+private final class ReportBox: ErrorReportSink, @unchecked Sendable {
+	private let lock = NSLock()
+	private var all: [ErrorReport] = []
+	var reports: [ErrorReport] { lock.withLock { all } }
+	func send(_ report: ErrorReport) { lock.withLock { all.append(report) } }
+	func workspaceChanged(_ workspaceId: String?) {}
 }

@@ -637,6 +637,31 @@ extension APIChatsSource: ChatFileUploading {
 			.upload(name: name, mimeType: mimeType, fileURL: fileURL, sizeBytes: sizeBytes)
 	}
 
+	public func upload(
+		name: String, mimeType: String, fileURL: URL, sizeBytes: Int, progress: @escaping ChatUploadProgress
+	) async throws -> ChatAttachmentRef {
+		guard FileUploadLimits.needsDirectUpload(sizeBytes: sizeBytes, mimeType: mimeType) else {
+			return try await upload(
+				name: name, mimeType: mimeType, data: try Data(contentsOf: fileURL, options: .mappedIfSafe),
+				progress: progress)
+		}
+		guard let largeUploads else { throw ChatsError("Files this large can't be attached here.") }
+		return try await LargeFileUploader(transport: largeUploads, workspaceID: workspaceID)
+			.upload(name: name, mimeType: mimeType, fileURL: fileURL, sizeBytes: sizeBytes, progress: progress)
+	}
+
+	public func upload(name: String, mimeType: String, data: Data, progress: @escaping ChatUploadProgress)
+		async throws -> ChatAttachmentRef
+	{
+		guard let largeUploads else {
+			let ref = try await upload(name: name, mimeType: mimeType, data: data)
+			progress(1)
+			return ref
+		}
+		return try await LargeFileUploader(transport: largeUploads, workspaceID: workspaceID)
+			.uploadInline(name: name, mimeType: mimeType, data: data, progress: progress)
+	}
+
 	public func upload(name: String, mimeType: String, data: Data) async throws -> ChatAttachmentRef {
 		let output = try await client.post_sol_api_sol_files(
 			.init(
