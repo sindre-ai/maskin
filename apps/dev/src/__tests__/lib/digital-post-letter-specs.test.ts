@@ -54,6 +54,19 @@ describe('letterFileSpecs', () => {
 		expect(letterTag('M-1')).toBe('digital-post:m-1')
 	})
 
+	it('keeps the tag within the 60 character limit for a long memo id, the same id giving the same tag', () => {
+		const id = 'A'.repeat(64)
+		const tag = letterTag(id)
+		expect(tag.length).toBeLessThanOrEqual(60)
+		expect(letterTag(id)).toBe(tag)
+		expect(letterTag(`${'A'.repeat(63)}B`)).not.toBe(tag)
+	})
+
+	it('keeps the description within the 1000 character limit for a long sender label', () => {
+		const long = parseMemo('y', memoXml({ id: 'y', sender: 'S'.repeat(5000) }))
+		for (const s of letterFileSpecs(long)) expect(s.description.length).toBeLessThanOrEqual(1000)
+	})
+
 	it('keeps names within the file name limit', () => {
 		const long = parseMemo(
 			'x',
