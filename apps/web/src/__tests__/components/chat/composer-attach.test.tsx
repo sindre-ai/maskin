@@ -1,4 +1,10 @@
-import { Composer, canSendMessage, nameClipboardImage } from '@/components/chat/chat'
+import {
+	ATTACHMENT_CAP_MESSAGE,
+	Composer,
+	canSendMessage,
+	fitAttachments,
+	nameClipboardImage,
+} from '@/components/chat/chat'
 import { EMPTY_CHAT_SELECTION } from '@/lib/chat-selection'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -6,6 +12,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createWorkspaceWrapper } from '../../setup'
 
 const uploadFileMock = vi.fn()
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
+
+vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }))
 
 vi.mock('@/hooks/use-files', () => ({
 	useUploadFile: () => uploadFileMock,
@@ -436,5 +445,80 @@ describe('canSendMessage', () => {
 		expect(canSendMessage({ text: '', attachmentCount: 1, uploadsInFlight: 0 })).toBe(true)
 		expect(canSendMessage({ text: '', attachmentCount: 1, uploadsInFlight: 1 })).toBe(false)
 		expect(canSendMessage({ text: 'hi', attachmentCount: 0, uploadsInFlight: 1 })).toBe(false)
+	})
+})
+
+describe('fitAttachments', () => {
+	it('keeps the first files that fit and flags the rest', () => {
+		expect(fitAttachments(['a', 'b', 'c'], 8)).toEqual({ accepted: ['a', 'b'], overCap: true })
+	})
+
+	it('accepts everything that fits exactly', () => {
+		expect(fitAttachments(['a', 'b'], 8)).toEqual({ accepted: ['a', 'b'], overCap: false })
+	})
+
+	it('accepts nothing when the box is already full', () => {
+		expect(fitAttachments(['a'], 10)).toEqual({ accepted: [], overCap: true })
+	})
+})
+
+describe('Composer attachment cap', () => {
+	const files = (n: number) =>
+		Array.from({ length: n }, (_, i) => new File(['x'], `shot-${i}.png`, { type: 'image/png' }))
+	const attached = (n: number) => ({
+		...EMPTY_CHAT_SELECTION,
+		files: Array.from({ length: n }, (_, i) => ({
+			fileId: `f${i}`,
+			name: `old-${i}.png`,
+			sizeBytes: 1,
+		})),
+	})
+
+	beforeEach(() => {
+		uploadFileMock.mockReset()
+		uploadFileMock.mockImplementation(async () => ({ id: 'new' }))
+		toastError.mockClear()
+	})
+
+	it('adds the first 10 of 12 dropped or pasted files and says why the rest were left out', async () => {
+		const onDispatchSelection = vi.fn()
+		renderComposer({ onDispatchSelection })
+
+		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(12) }) })
+
+		await waitFor(() => expect(onDispatchSelection).toHaveBeenCalledTimes(10))
+		expect(uploadFileMock).toHaveBeenCalledTimes(10)
+		expect(toastError).toHaveBeenCalledWith(ATTACHMENT_CAP_MESSAGE)
+		expect(ATTACHMENT_CAP_MESSAGE).toBe('You can attach up to 10 files.')
+	})
+
+	it('counts files already attached against the cap', async () => {
+		const onDispatchSelection = vi.fn()
+		renderComposer({ selection: attached(9), onDispatchSelection })
+
+		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(3) }) })
+
+		await waitFor(() => expect(onDispatchSelection).toHaveBeenCalledTimes(1))
+		expect(uploadFileMock).toHaveBeenCalledTimes(1)
+		expect(toastError).toHaveBeenCalledWith(ATTACHMENT_CAP_MESSAGE)
+	})
+
+	it('uploads nothing and shows the notice when the box already holds 10', () => {
+		renderComposer({ selection: attached(10) })
+
+		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(1) }) })
+
+		expect(uploadFileMock).not.toHaveBeenCalled()
+		expect(toastError).toHaveBeenCalledWith(ATTACHMENT_CAP_MESSAGE)
+	})
+
+	it('stays quiet when the files fit', async () => {
+		const onDispatchSelection = vi.fn()
+		renderComposer({ onDispatchSelection })
+
+		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(10) }) })
+
+		await waitFor(() => expect(onDispatchSelection).toHaveBeenCalledTimes(10))
+		expect(toastError).not.toHaveBeenCalled()
 	})
 })

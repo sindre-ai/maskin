@@ -236,10 +236,12 @@ export function useSendMessage(hookConversationId: string, hookWorkspaceId: stri
 			}
 			return { tempId, snapshots }
 		},
-		onError: (_err, _vars, ctx) => {
+		onError: (err, _vars, ctx) => {
 			if (!ctx) return
 			for (const [key, cache] of ctx.snapshots) queryClient.setQueryData(key, cache)
-			toast.error('Failed to send message')
+			toast.error(
+				err instanceof Error && err.message.trim() ? err.message : 'Failed to send message',
+			)
 		},
 		onSuccess: (message, vars, ctx) => {
 			const { id } = targetOf(vars)
