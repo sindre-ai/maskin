@@ -70,8 +70,14 @@ public struct PreparedChatFile: Sendable {
 @Observable
 public final class ChatComposerModel {
 	public var text = "" {
-		didSet { persistDraft() }
+		didSet {
+			if hasText != !text.isEmpty { hasText = !text.isEmpty }
+			persistDraft()
+		}
 	}
+	/// There is any text. Changes only when the box goes empty or non-empty, so a view that needs
+	/// just that (the thread behind the composer) is not redrawn on every keystroke.
+	public private(set) var hasText = false
 	/// The caret or selection as character offsets, kept by the text field. Nil until the field
 	/// reports one, in which case edits act at the end of the text.
 	public var selection: Range<Int>?

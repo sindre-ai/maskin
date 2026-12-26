@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 
 @testable import MaskinCore
@@ -346,6 +347,46 @@ struct ChatDraftStoreTests {
 		#expect(ChatDraftStore.text(for: "c2") == "")
 	}
 
+	@Test("typing in one conversation does not wake a reader of another conversation's draft")
+	func readersWakeOnlyForTheirOwnDraft() {
+		ChatDraftStore.clearAll()
+		var otherWoke = false
+		var ownWoke = false
+		withObservationTracking { _ = ChatDraftStore.draft(for: "other") } onChange: { otherWoke = true }
+		withObservationTracking { _ = ChatDraftStore.draft(for: "own") } onChange: { ownWoke = true }
+		ChatDraftStore.set("typing here", for: "own")
+		#expect(ownWoke)
+		#expect(!otherWoke, "a keystroke elsewhere must not redraw this row")
+		ChatDraftStore.clearAll()
+	}
+
+	@Test("setting the same draft again wakes nobody")
+	func unchangedDraftIsQuiet() {
+		ChatDraftStore.clearAll()
+		ChatDraftStore.set("same", for: "c5")
+		var woke = false
+		withObservationTracking { _ = ChatDraftStore.draft(for: "c5") } onChange: { woke = true }
+		ChatDraftStore.set("same", for: "c5")
+		#expect(!woke)
+		ChatDraftStore.clearAll()
+	}
+
+	@Test("hasText changes only when the box goes empty or non-empty")
+	func hasTextOnlyOnTransitions() {
+		let m = ChatComposerModel(uploader: nil, selfActorID: "me")
+		#expect(!m.hasText)
+		m.text = "h"
+		#expect(m.hasText)
+		var woke = false
+		withObservationTracking { _ = m.hasText } onChange: { woke = true }
+		m.text = "he"
+		m.text = "hello"
+		#expect(!woke, "later keystrokes leave the thread alone")
+		m.text = ""
+		#expect(woke)
+		#expect(!m.hasText)
+	}
+
 	@Test("a bound composer saves on every keystroke and restores when it binds again")
 	func bindSavesAndRestores() {
 		ChatDraftStore.clearAll()
@@ -398,7 +439,7 @@ struct ChatDraftStoreTests {
 		ChatDraftStore.clearAll()
 		let m = ChatComposerModel(uploader: nil, selfActorID: "me")
 		m.text = "loose"
-		#expect(ChatDraftStore.storage.drafts.isEmpty)
+		#expect(ChatDraftStore.storage.entries.values.allSatisfy { $0.text == nil })
 	}
 }
 
