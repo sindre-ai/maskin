@@ -340,17 +340,17 @@ struct StoryCardFormatLabelTests {
 	}
 
 	@Test func shortBriefingReadsInOneMinute() {
-		#expect(briefing(words: 40).formatLabel == "1 MIN READ")
+		#expect(briefing(words: 40).formatLabel == "Read, 1 min")
 	}
 
 	@Test func longerBriefingRoundsUp() {
-		#expect(briefing(words: 450).formatLabel == "3 MIN READ")
+		#expect(briefing(words: 450).formatLabel == "Read, 3 min")
 	}
 
 	@Test func pageIsLabelledABriefing() {
 		let card = StoryCard(
 			id: "p", unit: "Sales", headline: "Pipeline", updatedAt: nil,
 			content: .page(LoopOutput(id: "f", name: "pipeline.html")))
-		#expect(card.formatLabel == "BRIEFING")
+		#expect(card.formatLabel == "Briefing")
 	}
 }
