@@ -110,9 +110,9 @@ describe('AgentTags', () => {
 		expect(mutate.mock.calls[0][0].data.tags).toEqual(['Growth', 'Ops'])
 	})
 
-	it('says the first tag in A to Z order is the team', () => {
+	it('says the first tag, A to Z, is the team', () => {
 		renderTags(['Growth'])
-		expect(screen.getByText(/first tag in A to Z order/)).toBeInTheDocument()
+		expect(screen.getByText(/The first tag, A to Z, is the team\./)).toBeInTheDocument()
 	})
 
 	it('shows a viewer the chips with no add or remove', () => {

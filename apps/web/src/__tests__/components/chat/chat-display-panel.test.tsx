@@ -87,16 +87,13 @@ describe('ChatDisplayPanel', () => {
 		expect(props.onShowChange).toHaveBeenCalledWith('threads')
 	})
 
-	it('disables Group by, Type and Team under Threads, each with the note', async () => {
+	it('disables Group by, Type and Team under Threads, each with a note', async () => {
 		renderPanel({ show: 'threads' })
 		await open()
-		expect(screen.getAllByText('Not available for threads')).toHaveLength(3)
-		expect(
-			screen.getByRole('button', { name: 'Type filter, Not available for threads' }),
-		).toBeDisabled()
-		expect(
-			screen.getByRole('button', { name: 'Team filter, Not available for threads' }),
-		).toBeDisabled()
+		expect(screen.getAllByText('Not for threads')).toHaveLength(2)
+		expect(screen.getAllByText('Not available for threads')).toHaveLength(1)
+		expect(screen.getByRole('button', { name: 'Type filter, Not for threads' })).toBeDisabled()
+		expect(screen.getByRole('button', { name: 'Team filter, Not for threads' })).toBeDisabled()
 	})
 
 	it('offers Select chats only when the list can select', async () => {
