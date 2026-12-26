@@ -356,9 +356,9 @@ export function ObjectStateBanner({
 				BANNER_SURFACE[state],
 			)}
 		>
-			<div className="flex items-center gap-3">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
 				<Glyph state={state} queued={queued} />
-				<p className="min-w-0 flex-1 line-clamp-2">
+				<p className="min-w-0 flex-1 basis-48 line-clamp-2">
 					<span className="font-semibold">{lead}</span>
 					{text && <span className="text-muted-foreground"> {text}</span>}
 				</p>
