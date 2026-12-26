@@ -1,13 +1,16 @@
 import Foundation
 
 /// How a handed-off session stands, as the web strip shows it (`lib/handed-off-strip.ts`).
+/// `waiting` is only ever the shown state of a live session that asked the person something
+/// (`SpawnedSession.shownPill`), never what the raw status maps to (`SpawnedSession.pill`).
 public enum HandoffPill: String, Equatable, Sendable {
-	case queued, working, done, failed
+	case queued, working, waiting, done, failed
 
 	public var label: String {
 		switch self {
 		case .queued: "Queued"
 		case .working: "Working"
+		case .waiting: "Waiting"
 		case .done: "Done"
 		case .failed: "Failed"
 		}
@@ -31,11 +34,14 @@ public struct SpawnedSession: Identifiable, Equatable, Sendable, Codable {
 	public var outcomeText: String?
 	public var currentActivity: String?
 	public var dependsOn: [String]
+	/// The session asked the person a question and waits for the answer (`awaiting` on the row).
+	public var awaiting: Bool
 
 	public init(
 		id: String, status: String, actorID: String, actorName: String, actionPrompt: String,
 		startedAt: Date? = nil, completedAt: Date? = nil, durationMs: Double? = nil,
-		outcomeText: String? = nil, currentActivity: String? = nil, dependsOn: [String] = []
+		outcomeText: String? = nil, currentActivity: String? = nil, dependsOn: [String] = [],
+		awaiting: Bool = false
 	) {
 		self.id = id
 		self.status = status
@@ -48,6 +54,7 @@ public struct SpawnedSession: Identifiable, Equatable, Sendable, Codable {
 		self.outcomeText = outcomeText
 		self.currentActivity = currentActivity
 		self.dependsOn = dependsOn
+		self.awaiting = awaiting
 	}
 
 	/// Same mapping as the web: anything the strip has no design for (paused, stopped, unknown
@@ -60,6 +67,13 @@ public struct SpawnedSession: Identifiable, Equatable, Sendable, Codable {
 		case "failed", "timeout": .failed
 		default: nil
 		}
+	}
+
+	/// What the row shows: `pill`, except a live session that waits on the person is Waiting.
+	/// Same rule as the web's `threadPill`, so both apps say the same word for the same session.
+	public var shownPill: HandoffPill? {
+		if awaiting, isLive { return .waiting }
+		return pill
 	}
 
 	/// Still has something to report: the thread should keep refreshing while any is live.

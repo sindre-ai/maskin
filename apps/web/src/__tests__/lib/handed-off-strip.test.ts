@@ -8,6 +8,7 @@ import {
 	resolveDepNames,
 	statusToPill,
 	statusToThreadGroup,
+	threadPill,
 } from '@/lib/handed-off-strip'
 import { describe, expect, it } from 'vitest'
 
@@ -204,5 +205,27 @@ describe('handoffTitle', () => {
 	it('truncates long first lines and falls back to the agent name', () => {
 		expect(handoffTitle('x'.repeat(100), 'Writer')).toHaveLength(80)
 		expect(handoffTitle('   ', 'Writer')).toBe('Writer')
+	})
+})
+
+describe('threadPill', () => {
+	// The same rows as "the shown word matches the web" in
+	// apps/apple/Tests/MaskinCoreTests/Chats/SpawnedSessionTests.swift: change one, change both.
+	it.each([
+		['running', false, 'WORKING'],
+		['running', true, 'WAITING'],
+		['pending', false, 'QUEUED'],
+		['pending', true, 'WAITING'],
+		['starting', true, 'WAITING'],
+		['completed', true, 'DONE'],
+		['completed', false, 'DONE'],
+		['failed', true, 'FAILED'],
+		['timeout', false, 'FAILED'],
+	] as const)('%s, awaiting %s shows %s', (status, awaiting, label) => {
+		expect(threadPill(status, awaiting)?.label).toBe(label)
+	})
+
+	it('has no pill for a status the strip does not show', () => {
+		expect(threadPill('paused', true)).toBeNull()
 	})
 })

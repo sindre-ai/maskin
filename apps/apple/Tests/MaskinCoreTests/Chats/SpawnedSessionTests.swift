@@ -21,6 +21,35 @@ struct SpawnedSessionTests {
 		#expect(session(status: raw).pill == pill)
 	}
 
+	/// The same rows as `threadPill` in apps/web/src/__tests__/lib/handed-off-strip.test.ts: change one, change both.
+	@Test("the shown word matches the web for the same status and waiting flag", arguments: [
+		("running", false, "Working"), ("running", true, "Waiting"),
+		("pending", false, "Queued"), ("pending", true, "Waiting"),
+		("starting", true, "Waiting"), ("completed", true, "Done"),
+		("completed", false, "Done"), ("failed", true, "Failed"),
+		("timeout", false, "Failed"),
+	])
+	func shownWord(status: String, awaiting: Bool, word: String) {
+		var s = session(status: status)
+		s.awaiting = awaiting
+		#expect(s.shownPill?.label == word)
+	}
+
+	@Test("waiting never changes what the raw status maps to")
+	func waitingKeepsPill() {
+		var s = session(status: "running")
+		s.awaiting = true
+		#expect(s.pill == .working)
+		#expect(s.isLive)
+	}
+
+	@Test("paused and unknown statuses have no shown pill, even when waiting")
+	func unmappedWaiting() {
+		var s = session(status: "paused")
+		s.awaiting = true
+		#expect(s.shownPill == nil)
+	}
+
 	@Test("paused and unknown statuses have no pill")
 	func unmapped() {
 		#expect(session(status: "paused").pill == nil)

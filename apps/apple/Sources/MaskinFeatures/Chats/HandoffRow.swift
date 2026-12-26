@@ -45,21 +45,32 @@ struct HandoffRow: View {
 	let session: SpawnedSession
 	/// Names of the sessions of the same message this one waits on.
 	var behind: [String] = []
-	@State private var expanded = false
+	/// The person's own tap; until then a row that waits on them is open, as on the web.
+	@State private var toggled: Bool?
+	private var expanded: Bool { toggled ?? (session.shownPill == .waiting) }
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 			Button {
-				withAnimation(MaskinMotion.quick) { expanded.toggle() }
+				withAnimation(MaskinMotion.quick) { toggled = !expanded }
 			} label: {
 				summary
 			}
 			.buttonStyle(.maskinPressed)
+			.accessibilityLabel(accessibilityLabel)
 			.accessibilityHint(expanded ? "Hide details" : "Show details")
 			if expanded { details.transition(.opacity) }
 		}
 		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s2)
 		.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
+	}
+
+	/// "Relay: Draft the note, waiting": who, what, and the state word, as the web row reads.
+	private var accessibilityLabel: String {
+		[
+			session.title.isEmpty ? session.actorName : "\(session.actorName): \(session.title)",
+			session.shownPill?.label.lowercased(),
+		].compactMap { $0 }.joined(separator: ", ")
 	}
 
 	private var summary: some View {
@@ -122,10 +133,11 @@ struct HandoffRow: View {
 		}
 	}
 
-	/// The status as a small pill, as in the design: Working in the signal tint, Done quiet, Failed in warning.
+	/// The status as a small pill, as in the design: Working in the signal tint, Done quiet, Waiting and
+	/// Failed in warning (R4: the two states that need a person).
 	@ViewBuilder
 	private var statusLabel: some View {
-		switch session.pill {
+		switch session.shownPill {
 		case .queued?: pill(HandoffPill.queued.label, fg: MaskinColor.ink4, bg: MaskinSurface.fill)
 		case .working?:
 			HStack(spacing: MaskinSpace.s2) {
@@ -135,6 +147,8 @@ struct HandoffRow: View {
 			.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
 			.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
 			.background(MaskinColor.sigTint, in: Capsule())
+		case .waiting?:
+			pill(HandoffPill.waiting.label, fg: MaskinColor.warningStrong, bg: MaskinColor.warningTint)
 		case .failed?:
 			pill(HandoffPill.failed.label, fg: MaskinColor.warningStrong, bg: MaskinColor.warningTint)
 		case .done?:
