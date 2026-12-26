@@ -1,5 +1,7 @@
-import { type StepUpEvidence, stepUpOffer } from '@mandat/api'
+import { STEP_UP_SAMPLE, type StepUpEvidence, loadStepUpEvidence, stepUpOffer } from '@mandat/api'
+import type { Database } from '@maskin/db'
 import type { CapabilityGrantRung } from '@maskin/db/schema'
+import { logger } from '../logger'
 import type { PageGrant, PageRung, PageThing } from './grants-page'
 
 /**
@@ -21,6 +23,9 @@ export interface StepUpSource {
 
 /** Reads the answers for one grant (agent and capability). The feed task supplies the real one. */
 export type LoadStepUpEvidence = (agentId: string, capability: string) => StepUpSource
+
+/** The same read, from the database. The page builder awaits it before it composes the cards. */
+export type LoadStepUpEvidenceAsync = (agentId: string, capability: string) => Promise<StepUpSource>
 
 /** No feed yet: nothing was seen, so nothing is offered. */
 export const noStepUpEvidence: LoadStepUpEvidence = () => ({ evidence: [], currentEpoch: '' })
@@ -83,4 +88,71 @@ export function stepUpsFor(
 		})
 	}
 	return out
+}
+
+/**
+ * Whether a grant could be offered a step the page can save: its rung has a step in
+ * STEP_UP_SAMPLE (the thresholds stay there) and the thing accepts that step's rung. Only these
+ * grants are read, so a page with many agents does not run the loader for grants that can never
+ * show a card.
+ */
+function couldStepUp(grant: PageGrant, thing: PageThing): boolean {
+	const step = STEP_UP_SAMPLE[RUNG_OF_PAGE[grant.rung]]
+	return step !== undefined && thing.only.includes(PAGE_OF_RUNG[step.to])
+}
+
+/** How many grants are read at once. Each read is a handful of queries, so keep the pool free. */
+const READS_AT_ONCE = 6
+
+/**
+ * Reads the evidence for every grant that could step up and hands back the plain lookup that
+ * stepUpsFor takes. The card's own code stays synchronous; only this loading step waits. A grant
+ * whose read fails has no evidence, so no card shows for it: a number with no source is not shown.
+ */
+export async function prefetchStepUpEvidence(
+	grants: readonly PageGrant[],
+	things: readonly PageThing[],
+	load: LoadStepUpEvidenceAsync,
+): Promise<LoadStepUpEvidence> {
+	const thingById = new Map(things.map((t) => [t.id, t]))
+	const wanted = new Map<string, { agentId: string; capability: string }>()
+	for (const g of grants) {
+		const thing = thingById.get(g.thing)
+		if (!thing || !couldStepUp(g, thing)) continue
+		wanted.set(`${g.agent}|${thing.capability}`, { agentId: g.agent, capability: thing.capability })
+	}
+	const sources = new Map<string, StepUpSource>()
+	const todo = [...wanted.entries()]
+	for (let i = 0; i < todo.length; i += READS_AT_ONCE) {
+		await Promise.all(
+			todo.slice(i, i + READS_AT_ONCE).map(async ([key, w]) => {
+				try {
+					sources.set(key, await load(w.agentId, w.capability))
+				} catch (err) {
+					logger.warn('Could not read the answers a person saw, so no step-up is offered', {
+						agentId: w.agentId,
+						capability: w.capability,
+						error: err instanceof Error ? err.message : String(err),
+					})
+				}
+			}),
+		)
+	}
+	return (agentId, capability) =>
+		sources.get(`${agentId}|${capability}`) ?? { evidence: [], currentEpoch: '' }
+}
+
+/**
+ * The real source for the access page: the answers a person saw for one grant, read from the
+ * decision record by the loader in modules/mandat. The grant's key is the thing's capability
+ * (tool:<provider>), which is also the kind the gate records on a tool call, so a grant on the page
+ * and its rows meet. The object type is left open: a tool call is not about one type of object.
+ *
+ * toolTagsAddedAt is left empty on purpose: nothing records when a tool tag came onto a grant
+ * (tags are worked out from the tool names in code, tool-tags.ts, with no history). The model
+ * change and a wrong answer still restart the count. When tag history exists, pass it here.
+ */
+export function stepUpEvidenceFromDb(db: Database, workspaceId: string): LoadStepUpEvidenceAsync {
+	return (agentId, capability) =>
+		loadStepUpEvidence(db, { workspaceId, agentId, capability, objectType: null })
 }
