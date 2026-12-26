@@ -132,7 +132,11 @@ export function ThreadMessages({
 	const renderHandoffCards = (items: typeof handoffs | undefined) =>
 		items && items.length > 0 && threadsPane ? (
 			<div className="ml-[39px] flex max-w-[660px] flex-col gap-2">
-				<HandoffGroupCard sessions={items} onViewThread={threadsPane.openThread} />
+				<HandoffGroupCard
+					workspaceId={workspaceId}
+					sessions={items}
+					onViewThread={threadsPane.openThread}
+				/>
 			</div>
 		) : null
 	// The main chat draws the main sessions only; a thread's session shows in its own pane.

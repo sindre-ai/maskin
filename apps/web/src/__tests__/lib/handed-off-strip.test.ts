@@ -4,6 +4,7 @@ import {
 	failureText,
 	formatDepNames,
 	groupHandoffsByNextMessage,
+	handoffRequestBody,
 	handoffTitle,
 	resolveDepNames,
 	statusToPill,
@@ -204,5 +205,28 @@ describe('handoffTitle', () => {
 	it('truncates long first lines and falls back to the agent name', () => {
 		expect(handoffTitle('x'.repeat(100), 'Writer')).toHaveLength(80)
 		expect(handoffTitle('   ', 'Writer')).toBe('Writer')
+	})
+})
+
+describe('handoffRequestBody', () => {
+	it('drops the line the row already uses as its title', () => {
+		expect(handoffRequestBody('Draft the note\n\nSee the plan.')).toBe('See the plan.')
+	})
+
+	it('keeps a sender line above the title and drops the title', () => {
+		expect(
+			handoffRequestBody('Sent by Strategist, another agent.\nDraft the note\nSee the plan.'),
+		).toBe('Sent by Strategist, another agent.\nSee the plan.')
+	})
+
+	it('drops a title that was cut short, and returns a one-line prompt as empty', () => {
+		const long = `${'x'.repeat(100)}\nrest`
+		expect(handoffRequestBody(long)).toBe('rest')
+		expect(handoffRequestBody('Only a title')).toBe('')
+	})
+
+	it('returns the prompt whole when its title does not come from the opening line', () => {
+		const prompt = 'Intro line\nComment content:\n"""\nPlease fix the build\n"""'
+		expect(handoffRequestBody(prompt)).toBe(prompt)
 	})
 })
