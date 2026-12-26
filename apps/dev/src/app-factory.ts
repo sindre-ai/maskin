@@ -66,6 +66,7 @@ import fileProposalsRoutes from './routes/file-proposals'
 import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
 import gateRecordsRoutes from './routes/gate-records'
+import githubLinkLookupRoutes from './routes/github-link-lookup'
 import githubProxyRoutes from './routes/github-proxy'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
@@ -647,6 +648,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/account/api-keys', apiKeysRoutes)
 	app.route('/api/actors', actorAvatarRoutes)
 	app.route('/api/link-previews', linkPreviewImageRoutes)
+	// State and author of a GitHub pull request or issue link, for an owner this workspace is connected to.
+	app.route('/api/github-link-lookup', githubLinkLookupRoutes)
 	app.route('/api/actors', agentSkillsRoutes)
 	app.route('/api/actors', agentSkillAttachmentsRoutes)
 	app.route('/api/workspaces', workspacesRoutes)

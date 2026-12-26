@@ -1,63 +1,44 @@
 import Foundation
 import MaskinAPI
+import OpenAPIRuntime
 
 /// Reads a GitHub pull request or issue from `GET /api/github-link-lookup`, which answers from the workspace's own
-/// GitHub connection. The phone never calls GitHub. Plain `URLSession`, like `APILinkPreviews`: the route is newer
-/// than the checked-in generated client, and the sandbox that wrote this had no Swift to regenerate it. Replace this
-/// struct with the generated operation once the client is regenerated from the server task's API spec entry.
+/// GitHub connection. The phone never calls GitHub. The generated operation's name stays inside this file; the store
+/// sees `GitHubPreviewReading`.
 public struct APIGitHubPreviews: GitHubPreviewReading {
-	static let path = "api/github-link-lookup"
+	private let client: Client
+	private let workspaceID: String
 
-	private let baseURL: URL
-	private let clientSource: String
-	private let credentials: MaskinCredentialsProvider
-	private let session: URLSession
-
-	public init(
-		baseURL: URL, clientSource: String, credentials: @escaping MaskinCredentialsProvider,
-		session: URLSession = .shared
-	) {
-		self.baseURL = baseURL
-		self.clientSource = clientSource
-		self.credentials = credentials
-		self.session = session
+	public init(client: Client, workspaceID: String) {
+		self.client = client
+		self.workspaceID = workspaceID
 	}
 
 	public func read(_ link: GitHubLink) async -> GitHubPreviewReply {
-		guard let request = await makeRequest(for: link) else { return .failed }
+		guard let query = Self.query(for: link) else { return .failed }
 		do {
-			let (data, response) = try await session.data(for: request)
-			let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-			// The server answers every refusal with 200 and { ok: false }. A 400 means this address cannot be asked
-			// about; any other code is a failure to get an answer. Either way the plain chip stays.
-			guard status == 200 else { return status == 400 ? .unavailable : .failed }
-			return GitHubPreview.parse(data, for: link).map(GitHubPreviewReply.ok) ?? .unavailable
+			let output = try await client.get_sol_api_sol_github_hyphen_link_hyphen_lookup(
+				.init(query: query, headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
+			switch output {
+			case .ok(let ok):
+				// The server answers every refusal with 200 and { ok: false }, which parses to nothing: the plain chip stays.
+				let data = try JSONEncoder().encode(try ok.body.json)
+				return GitHubPreview.parse(data, for: link).map(GitHubPreviewReply.ok) ?? .unavailable
+			// A 400 means this address cannot be asked about; any other answer is a failure to get one.
+			case .badRequest: return .unavailable
+			default: return .failed
+			}
 		} catch {
 			return .failed
 		}
 	}
 
-	/// Built apart from sending so tests can read the address and headers. The reference goes as parsed parts
-	/// (owner, repo, kind, number), never as an address, and the client label is `ios`.
-	func makeRequest(for link: GitHubLink) async -> URLRequest? {
-		guard var components = URLComponents(url: baseURL.appendingPathComponent(Self.path), resolvingAgainstBaseURL: false)
+	/// Built apart from sending so tests can read it. The reference goes as parsed parts (owner, repo, kind, number),
+	/// never as an address, and the client label is `ios`.
+	static func query(for link: GitHubLink) -> Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Query? {
+		guard let kind = Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Query.kindPayload(
+			rawValue: link.routeKind)
 		else { return nil }
-		components.queryItems = [
-			URLQueryItem(name: "owner", value: link.owner),
-			URLQueryItem(name: "repo", value: link.repo),
-			URLQueryItem(name: "kind", value: link.routeKind),
-			URLQueryItem(name: "number", value: String(link.number)),
-			URLQueryItem(name: "client", value: "ios"),
-		]
-		guard let url = components.url else { return nil }
-		var request = URLRequest(url: url)
-		request.httpMethod = "GET"
-		request.setValue("application/json", forHTTPHeaderField: "Accept")
-		request.setValue(clientSource, forHTTPHeaderField: "X-Client-Source")
-		if let creds = await credentials() {
-			request.setValue("Bearer \(creds.apiKey)", forHTTPHeaderField: "Authorization")
-			if let workspaceId = creds.workspaceId { request.setValue(workspaceId, forHTTPHeaderField: "X-Workspace-Id") }
-		}
-		return request
+		return .init(owner: link.owner, repo: link.repo, kind: kind, number: String(link.number), client: "ios")
 	}
 }

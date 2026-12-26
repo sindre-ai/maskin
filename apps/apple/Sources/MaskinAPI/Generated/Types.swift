@@ -11,6 +11,13 @@ public import struct Foundation.Date
 #endif
 /// A type that performs HTTP operations defined by the OpenAPI document.
 public protocol APIProtocol: Sendable {
+    /// Look up the state of a GitHub pull request or issue
+    ///
+    /// Answers only for an owner this workspace has an active GitHub connection for. Every other case is { ok: false }, with no reason given.
+    ///
+    /// - Remark: HTTP `GET /api/github-link-lookup`.
+    /// - Remark: Generated from `#/paths//api/github-link-lookup/get`.
+    func get_sol_api_sol_github_hyphen_link_hyphen_lookup(_ input: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input) async throws -> Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output
     /// List objects
     ///
     /// - Remark: HTTP `GET /api/objects`.
@@ -772,6 +779,21 @@ public protocol APIProtocol: Sendable {
 
 /// Convenience overloads for operation inputs.
 extension APIProtocol {
+    /// Look up the state of a GitHub pull request or issue
+    ///
+    /// Answers only for an owner this workspace has an active GitHub connection for. Every other case is { ok: false }, with no reason given.
+    ///
+    /// - Remark: HTTP `GET /api/github-link-lookup`.
+    /// - Remark: Generated from `#/paths//api/github-link-lookup/get`.
+    public func get_sol_api_sol_github_hyphen_link_hyphen_lookup(
+        query: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Query,
+        headers: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Headers
+    ) async throws -> Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output {
+        try await get_sol_api_sol_github_hyphen_link_hyphen_lookup(Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input(
+            query: query,
+            headers: headers
+        ))
+    }
     /// List objects
     ///
     /// - Remark: HTTP `GET /api/objects`.
