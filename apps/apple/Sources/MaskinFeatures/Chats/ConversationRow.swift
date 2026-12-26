@@ -291,17 +291,17 @@ struct ConversationAvatar: View {
 	var working = false
 
 	/// How far the second plate sits over the first.
-	static let overlap: CGFloat = 4
+	nonisolated static let overlap: CGFloat = 4
 	/// The group cluster is 1.15 times the single avatar wide, so a row's text starts in the same place.
-	static let clusterScale: CGFloat = 1.15
+	nonisolated static let clusterScale: CGFloat = 1.15
 
 	/// The size of each plate in a group: two plates that overlap by `overlap` fill the cluster width.
-	static func groupPlateSize(for size: CGFloat) -> CGFloat {
+	nonisolated static func groupPlateSize(for size: CGFloat) -> CGFloat {
 		(size * clusterScale + overlap) / 2
 	}
 
 	/// The plate shape for a person (circle) or an agent (rounded square).
-	static func shape(for kind: ChatParticipant.Kind) -> AgentShape {
+	nonisolated static func shape(for kind: ChatParticipant.Kind) -> AgentShape {
 		kind == .agent ? .roundedSquare : .circle
 	}
 

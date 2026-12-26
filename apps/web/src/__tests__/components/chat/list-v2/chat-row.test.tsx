@@ -30,7 +30,13 @@ function chat(overrides: Partial<ConversationListItemResponse> = {}): Conversati
 		snippet_actor_name: 'Forge',
 		working_actor_ids: [],
 		participants: [
-			{ actorId: 'me', actorName: 'Me', actorType: 'human' as const, joinedAt: null, addedBy: null },
+			{
+				actorId: 'me',
+				actorName: 'Me',
+				actorType: 'human' as const,
+				joinedAt: null,
+				addedBy: null,
+			},
 			{ actorId: 'agent-1', actorName: 'Forge', actorType: 'agent', joinedAt: null, addedBy: null },
 		],
 		...overrides,

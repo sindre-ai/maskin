@@ -1,3 +1,4 @@
+import CoreGraphics
 import MaskinCore
 import MaskinUI
 import Testing

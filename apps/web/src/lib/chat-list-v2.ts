@@ -252,10 +252,18 @@ export interface ChatRowLines {
 
 const PLACEHOLDER_TITLE = 'new chat'
 
+/** The title a chat gets from its members alone: the first three names, then how many more. */
+function defaultChatTitle(names: string[]): string {
+	const list = names.slice(0, 3).join(', ')
+	if (names.length > 3) return `${list} +${names.length - 3}`
+	return list === '' ? 'New chat' : list
+}
+
 /**
  * What a chat row says on its first two lines. A topical chat leads with its subject and puts the
  * agent names under it; a direct message, or a chat with no subject of its own, leads with the
- * names. The iPhone list draws the same lines (`ChatListRowLines`).
+ * names. The iPhone list draws the same lines (`ChatListRowLines`), with the same rules for what
+ * counts as no subject: empty, the placeholder, a member's name, or the default title.
  */
 export function chatRowLines(args: {
 	title: string
@@ -265,9 +273,14 @@ export function chatRowLines(args: {
 	const joined = args.names.join(', ')
 	if (args.isDirect) return { primary: joined, secondary: null, secondaryIsNames: false }
 	const title = args.title.trim()
-	const repeatsNames = title === '' || args.names.includes(title) || title === joined
-	const isSubject = !repeatsNames && title.toLowerCase() !== PLACEHOLDER_TITLE
+	const isSubject =
+		title !== '' &&
+		title.toLowerCase() !== PLACEHOLDER_TITLE &&
+		!args.names.includes(title) &&
+		title !== joined &&
+		title !== defaultChatTitle(args.names)
 	if (isSubject && joined !== '')
 		return { primary: title, secondary: joined, secondaryIsNames: true }
+	const repeatsNames = title === '' || args.names.includes(title) || title === joined
 	return { primary: joined, secondary: repeatsNames ? null : title, secondaryIsNames: false }
 }

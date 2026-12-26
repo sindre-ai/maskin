@@ -223,4 +223,13 @@ describe('chatRowLines', () => {
 			secondaryIsNames: false,
 		})
 	})
+
+	it('treats the default title built from the members as no subject, like the iPhone list', () => {
+		const names = ['Relay', 'Sage', 'Forge', 'Atlas']
+		expect(chatRowLines({ title: 'Relay, Sage, Forge +1', isDirect: false, names })).toEqual({
+			primary: 'Relay, Sage, Forge, Atlas',
+			secondary: 'Relay, Sage, Forge +1',
+			secondaryIsNames: false,
+		})
+	})
 })
