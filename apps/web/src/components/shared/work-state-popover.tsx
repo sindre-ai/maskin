@@ -163,7 +163,13 @@ export function WorkStatePopover({
 					if (pinned.current) return
 					closeTimer.current = setTimeout(() => changeOpen(false), 150)
 				}}
-				onInteractOutside={() => {
+				onInteractOutside={(e) => {
+					// A press on the trigger is not outside: without this a hover-opened popover closes on
+					// pointer down and the click reopens it, which counts a second opening.
+					if (triggerRef.current?.contains(e.target as Node)) {
+						e.preventDefault()
+						return
+					}
 					closedOutside.current = true
 				}}
 				onOpenAutoFocus={(e) => {
