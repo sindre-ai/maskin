@@ -47,6 +47,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ChevronsUpDown, Pencil } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AskForUpdateButton } from './ask-for-update-button'
 import { DoneWhenRow } from './done-when-row'
 import { NextStepBlock } from './next-step-block'
 import { ObjectAskBanner } from './object-ask-banner'
@@ -733,6 +734,13 @@ export function ObjectDetailShell({
 												: null
 										}
 										onAnswer={handleAnswerLatestAsk}
+										askForUpdateSlot={
+											<AskForUpdateButton
+												object={object}
+												workspaceId={workspaceId}
+												stalledMs={workState.result?.stalledMs ?? null}
+											/>
+										}
 									/>
 								</div>
 							) : (
