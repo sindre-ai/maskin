@@ -279,7 +279,9 @@ export function MandatPage({
 										<h3 className="mandat-subtitle">
 											{t('stepup.heading', { thing: th.name, agent: agent.name })}
 										</h3>
-										<p className="mandat-offer-line">{t('stepup.clean', { n: String(offer.clean) })}</p>
+										<p className="mandat-offer-line">
+											{t('stepup.clean', { n: String(offer.clean) })}
+										</p>
 										{offer.checkerAgreed === null ? null : (
 											<p className="mandat-offer-line">
 												{t('stepup.checker', { n: String(offer.checkerAgreed) })}
