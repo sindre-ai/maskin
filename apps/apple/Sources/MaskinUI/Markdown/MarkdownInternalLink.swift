@@ -26,8 +26,8 @@ public struct MarkdownLinkInfo: Equatable, Sendable {
 		case deleted
 	}
 
-	/// The link leaves the app (a GitHub pull request): drawn as a chip with a small arrow, and a tap
-	/// asks "Open this link?" first.
+	/// The link leaves the app (a GitHub pull request, a web address): drawn as a chip with a small arrow,
+	/// and a tap opens it at once.
 	public var leavesApp: Bool
 
 	public init(
@@ -178,7 +178,7 @@ public struct MarkdownLinkCard: View {
 	}
 
 	/// A link that leaves the app: the kind's symbol, the name and a small arrow, in a capsule. The
-	/// tap goes to the outside-link path, which asks before it opens anything.
+	/// tap opens it at once.
 	private func outsideChip(_ info: MarkdownLinkInfo, name: String) -> some View {
 		Button(action: open) {
 			HStack(spacing: MaskinSpace.s3) {
