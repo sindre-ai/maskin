@@ -1,4 +1,4 @@
-import { isTextMimeType, type SignErrorCategory } from '@maskin/shared'
+import { type SignErrorCategory, isTextMimeType } from '@maskin/shared'
 import { capturePosthogEvent } from './posthog'
 
 interface FileSavedProps {
