@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { objects, relationships, sessions } from '@maskin/db/schema'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { logger } from './logger'
+import { openLinks } from './relationship-links'
 
 /** Ids per `in_loop` edge lookup, well under Postgres' bind-parameter limit. */
 const EDGE_LOOKUP_CHUNK = 5_000
@@ -68,6 +69,7 @@ export async function loadFlowLookup(
 				.from(relationships)
 				.where(
 					and(
+						openLinks,
 						eq(relationships.type, 'in_loop'),
 						inArray(relationships.targetId, itemIds.slice(i, i + EDGE_LOOKUP_CHUNK)),
 						inArray(relationships.sourceId, [...titles.keys()]),
@@ -177,6 +179,7 @@ export async function flowsOfSession(
 						.innerJoin(objects, eq(objects.id, relationships.sourceId))
 						.where(
 							and(
+								openLinks,
 								eq(relationships.type, 'in_loop'),
 								eq(relationships.targetId, session.initiatedFromObjectId),
 								eq(objects.workspaceId, workspaceId),

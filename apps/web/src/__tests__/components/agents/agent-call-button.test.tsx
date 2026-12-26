@@ -42,12 +42,12 @@ describe('AgentCallButton', () => {
 		expect(screen.getByText('Call dialog for Chief of Staff')).toBeInTheDocument()
 	})
 
-	it('icon variant: icon-only button with the SPEC tooltip, V opens the dialog', async () => {
-		wrap(<AgentCallButton agent={agent} variant="icon" />)
+	it('thread variant: icon-only button with the given tooltip, V opens the dialog', async () => {
+		wrap(<AgentCallButton agent={agent} variant="thread" tooltip="Talk live with this chat" />)
 		const button = screen.getByRole('button', { name: 'Call Chief of Staff' })
 		expect(button).toHaveTextContent('')
 		await userEvent.hover(button)
-		expect((await screen.findAllByText('Call Chief of Staff · V')).length).toBeGreaterThan(0)
+		expect((await screen.findAllByText('Talk live with this chat')).length).toBeGreaterThan(0)
 		await userEvent.keyboard('v')
 		expect(screen.getByText('Call dialog for Chief of Staff')).toBeInTheDocument()
 	})
@@ -92,6 +92,8 @@ describe('AgentCallButton — call outlives the button', () => {
 
 	it('composer variant: a round icon button that starts the call', async () => {
 		wrap(<AgentCallButton agent={agent} variant="composer" shortcut={false} />)
+		expect(document.querySelector('svg.lucide-audio-lines')).not.toBeNull()
+		expect(document.querySelector('svg.lucide-phone')).toBeNull()
 		await userEvent.click(screen.getByRole('button', { name: 'Call Chief of Staff' }))
 		expect(screen.getByText('Call dialog for Chief of Staff')).toBeInTheDocument()
 	})
@@ -99,7 +101,7 @@ describe('AgentCallButton — call outlives the button', () => {
 	it('viewer: the button is off and V does not start a call', async () => {
 		render(
 			<>
-				<AgentCallButton agent={agent} variant="icon" />
+				<AgentCallButton agent={agent} variant="thread" />
 				<VoiceCallHost />
 			</>,
 			{ wrapper: createWorkspaceWrapper({ role: 'viewer' }) },

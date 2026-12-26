@@ -338,4 +338,44 @@ describe('POST /api/devices/unregister', () => {
 		expect(res.status).toBe(429)
 		expect(res.headers.get('Retry-After')).toBeTruthy()
 	})
+
+	// The Node server hands the socket over on c.env.incoming, as the real stack does; the request
+	// object itself carries no address. These pin the limit to that socket address.
+	describe('caller address', () => {
+		const PROXY = '127.0.0.1' // loopback is a trusted proxy by default
+		const callFrom = (socketIp: string, forwardedFor?: string) =>
+			anonymousApp().request(
+				jsonRequest(
+					'POST',
+					'/api/devices/unregister',
+					{ apns_token: token, environment: 'sandbox', unregister_secret: SECRET },
+					forwardedFor ? { 'X-Forwarded-For': forwardedFor } : undefined,
+				),
+				undefined,
+				{ incoming: { socket: { remoteAddress: socketIp } } },
+			)
+		const exhaust = async (socketIp: string, forwardedFor?: () => string) => {
+			for (let i = 0; i < 20; i++) {
+				expect((await callFrom(socketIp, forwardedFor?.())).status).toBe(200)
+			}
+		}
+
+		it('gives two different callers separate limits', async () => {
+			await exhaust('198.51.100.1')
+			expect((await callFrom('198.51.100.1')).status).toBe(429)
+			expect((await callFrom('198.51.100.2')).status).toBe(200)
+		})
+
+		it('ignores a forwarded address from a caller that is not a trusted proxy', async () => {
+			let n = 0
+			await exhaust('198.51.100.3', () => `203.0.113.${++n}`)
+			expect((await callFrom('198.51.100.3', '203.0.113.200')).status).toBe(429)
+		})
+
+		it('uses the forwarded address when the socket is a trusted proxy', async () => {
+			await exhaust(PROXY, () => '203.0.113.50')
+			expect((await callFrom(PROXY, '203.0.113.50')).status).toBe(429)
+			expect((await callFrom(PROXY, '203.0.113.51')).status).toBe(200)
+		})
+	})
 })

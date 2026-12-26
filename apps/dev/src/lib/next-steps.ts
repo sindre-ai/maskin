@@ -13,6 +13,7 @@ import {
 import {
 	LIVE_FLOW_STATUSES,
 	MIN_WAKE_LEAD_MINUTES,
+	NEXT_STEP_WAIT_HOURS,
 	TERMINAL_STATUSES_BY_TYPE,
 } from '@maskin/shared'
 import type {
@@ -23,11 +24,70 @@ import type {
 	UpdateNextStepInput,
 } from '@maskin/shared'
 import { and, asc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm'
+import { selfStartedRunReason } from '../services/self-start-limits'
+import { postComment } from './comments'
+import { isDecisionCardLive } from './decision-card-live'
 import { recordEvent } from './events/record-event'
 
 type NextStepRow = typeof nextSteps.$inferSelect
 
 const LIVE_STATUSES = ['open', 'blocked'] as const
+
+/** Env switch for the whole feature: 0 turns off the next-run decision and the waits_for rule. */
+export const SESSION_CONTINUE_KILLSWITCH_ENV_VAR = 'FEATURE_SESSION_CONTINUE'
+
+/**
+ * Steps made before this time count as waits, whatever they say, so nothing that was set before the
+ * platform began starting the next run starts running by itself. Set to the first day the rule is
+ * live: move it forward if the deploy slips.
+ */
+export const SESSION_CONTINUE_STARTS_AT = new Date('2026-12-26T00:00:00Z')
+
+const FAR_DUE_MS = NEXT_STEP_WAIT_HOURS * 60 * 60_000
+
+/** Due further away than a wait must be explained for. */
+export function isFarDue(dueAt: Date, now: Date): boolean {
+	return dueAt.getTime() - now.getTime() > FAR_DUE_MS
+}
+
+/**
+ * Whether a step is a wait, so no run starts for it: it is blocked, or it is open, due more than
+ * NEXT_STEP_WAIT_HOURS away and says what it waits on, or it was made before the rule went live.
+ */
+export function isNextStepWait(
+	step: { status: string; dueAt: Date; createdAt: Date; waitsFor: string | null },
+	now: Date,
+): boolean {
+	if (step.status === 'blocked') return true
+	if (step.createdAt < SESSION_CONTINUE_STARTS_AT) return true
+	return isFarDue(step.dueAt, now) && Boolean(step.waitsFor)
+}
+
+const WAITS_FOR_REFUSAL =
+	'This step is due more than 4 hours from now, so say what you are waiting for in waits_for (one plain sentence), or do the step now. Without a stated reason a run that ends with this step open starts the next run on its own.'
+
+/**
+ * A step an agent writes for itself on a task, from a run that started on its own, that is due far
+ * away must say what it waits on. Refused otherwise, so a far date is never a way to hide work.
+ * A person's run, a blocked step, a step for someone else and other objects are not checked.
+ */
+async function assertWaitStated(
+	tx: Transaction,
+	ctx: WriteContext,
+	object: { type: string; workspaceId: string },
+	step: { ownerId: string; status: string; dueAt: Date; waitsFor: string | null | undefined },
+	env: NodeJS.ProcessEnv = process.env,
+) {
+	if (env[SESSION_CONTINUE_KILLSWITCH_ENV_VAR] === '0') return
+	if (object.type !== 'task' || step.status !== 'open' || step.waitsFor) return
+	if (step.ownerId !== ctx.actorId || !isFarDue(step.dueAt, new Date())) return
+	const reason = await selfStartedRunReason(tx, {
+		workspaceId: object.workspaceId,
+		actorId: ctx.actorId,
+		sessionId: ctx.sessionId ?? undefined,
+	})
+	if (reason) throw new NextStepError('BAD_REQUEST', WAITS_FOR_REFUSAL)
+}
 
 /** A write the caller got wrong or cannot make. The route maps the code to a status. */
 export class NextStepError extends Error {
@@ -52,6 +112,7 @@ export function serializeNextStep(row: NextStepRow): NextStepResponse {
 		blocked_on_actor_id: row.blockedOnActorId,
 		blocked_on_decision_comment_id: row.blockedOnDecisionCommentId,
 		blocked_reason: row.blockedReason,
+		waits_for: row.waitsFor,
 		evidence: row.evidence,
 		wake_count: row.wakeCount,
 		created_by: row.createdBy,
@@ -173,6 +234,89 @@ async function assertBlockedOnExists(
 	}
 }
 
+const MIN_BLOCK_CARD_ATTENTION = 3
+
+const NO_CARD_FOR_PERSON =
+	'A step blocked on a person must point at a decision card for that person. Post a comment on this object with a decision block (see the for-you-format skill), mention the person, set attention 3 or 4, then set the step blocked on that comment with blocked_on_decision_comment_id.'
+
+/**
+ * An agent that blocks a step on a person must name a live decision card for them, not the
+ * person alone: a block the person never sees as a decision is a stall nobody can clear. Applies
+ * to agent callers only. Blocking on another agent or on an object, and a person writing through
+ * the web app, are not checked. The card must be the caller's own, on this object, still live
+ * (the same reading as the sweep), attention 3 or higher, with a person in its mentions.
+ */
+async function assertAgentBlockHasCard(
+	tx: Transaction,
+	object: { id: string; workspaceId: string },
+	actorId: string,
+	blockedOn: BlockedOn,
+) {
+	if (blockedOn.objectId) return
+	const [caller] = await tx
+		.select({ type: actors.type })
+		.from(actors)
+		.where(eq(actors.id, actorId))
+		.limit(1)
+	if (caller?.type !== 'agent') return
+
+	if (blockedOn.actorId) {
+		const [target] = await tx
+			.select({ type: actors.type })
+			.from(actors)
+			.where(eq(actors.id, blockedOn.actorId))
+			.limit(1)
+		if (target?.type === 'human') {
+			throw new NextStepError(
+				'BAD_REQUEST',
+				`blocked_on_actor_id names a person. ${NO_CARD_FOR_PERSON}`,
+			)
+		}
+		return
+	}
+
+	if (blockedOn.decisionCommentId === null) return
+	const [card] = await tx
+		.select({
+			id: events.id,
+			actorId: events.actorId,
+			entityId: events.entityId,
+			data: events.data,
+			createdAt: events.createdAt,
+		})
+		.from(events)
+		.where(and(eq(events.id, blockedOn.decisionCommentId), eq(events.action, 'commented')))
+		.limit(1)
+	if (!card) return // assertBlockedOnExists has already refused a missing comment
+	const refuse = (why: string) => {
+		throw new NextStepError(
+			'BAD_REQUEST',
+			`blocked_on_decision_comment_id ${why}. ${NO_CARD_FOR_PERSON}`,
+		)
+	}
+	const data = (card.data ?? {}) as { decision?: unknown; attention?: unknown; mentions?: unknown }
+	if (card.entityId !== object.id) refuse('is a comment on another object')
+	if (card.actorId !== actorId) refuse('is a card written by someone else')
+	if (!data.decision || typeof data.decision !== 'object') refuse('is not a decision card')
+	if (typeof data.attention !== 'number' || data.attention < MIN_BLOCK_CARD_ATTENTION) {
+		refuse(`has attention below ${MIN_BLOCK_CARD_ATTENTION}`)
+	}
+	const mentioned = Array.isArray(data.mentions)
+		? data.mentions.filter((m): m is string => typeof m === 'string')
+		: []
+	const [person] = mentioned.length
+		? await tx
+				.select({ id: actors.id })
+				.from(actors)
+				.where(and(inArray(actors.id, mentioned), eq(actors.type, 'human')))
+				.limit(1)
+		: []
+	if (!person) refuse('is a card that mentions no person')
+	if (!(await isDecisionCardLive(tx, card, new Date()))) {
+		refuse('is a card that is no longer live (expired, withdrawn, or already answered)')
+	}
+}
+
 function blockedColumns(blockedOn: BlockedOn | null) {
 	return {
 		blockedOnObjectId: blockedOn?.objectId ?? null,
@@ -185,7 +329,12 @@ function blockedColumns(blockedOn: BlockedOn | null) {
 /** Lock the driven object, so two writers on the same object take turns. */
 async function lockObject(tx: Transaction, objectId: string) {
 	const [object] = await tx
-		.select({ id: objects.id, workspaceId: objects.workspaceId, type: objects.type })
+		.select({
+			id: objects.id,
+			workspaceId: objects.workspaceId,
+			type: objects.type,
+			metadata: objects.metadata,
+		})
 		.from(objects)
 		.where(eq(objects.id, objectId))
 		.for('update')
@@ -274,6 +423,38 @@ async function syncWake(
 	})
 }
 
+/** The object's own deadline (metadata.deadline, a date), as YYYY-MM-DD, or null. */
+function deadlineOf(metadata: unknown): string | null {
+	const d = (metadata as Record<string, unknown> | null)?.deadline
+	return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null
+}
+
+/**
+ * When a step is due after the object's own deadline, leave one note on the object naming both
+ * dates and the owner. Nothing is blocked or moved. No deadline, or a step due on or before the
+ * deadline day, leaves no note. The note mentions nobody, so it wakes nobody.
+ */
+async function flagStepAfterDeadline(
+	tx: Transaction,
+	ctx: WriteContext,
+	object: { id: string; workspaceId: string; metadata: unknown },
+	step: NextStepRow,
+) {
+	const deadline = deadlineOf(object.metadata)
+	if (!deadline) return
+	const dueDay = step.dueAt.toISOString().slice(0, 10)
+	if (dueDay <= deadline) return
+	const [owner] = step.ownerActorId
+		? await tx.select({ name: actors.name }).from(actors).where(eq(actors.id, step.ownerActorId))
+		: []
+	await postComment(tx, {
+		workspaceId: object.workspaceId,
+		actorId: ctx.actorId,
+		entityId: object.id,
+		content: `Heads up: the next step ("${childTaskTitle(step.action)}") is set for ${dueDay}, after this job's deadline of ${deadline}. Owner: ${owner?.name ?? 'unknown'}. Nothing was blocked or moved.`,
+	})
+}
+
 /**
  * Give an object its next step. Refused while it already has an open or blocked one, unless
  * `replace` is set: the old step is then closed as skipped and the new one takes its place. One
@@ -288,7 +469,16 @@ export async function setNextStep(
 	const blockedOn = readBlockedOn(input)
 	const ownerId = input.owner_id ?? ctx.actorId
 	await assertWorkspaceActor(tx, object.workspaceId, ownerId, 'owner_id')
-	if (blockedOn) await assertBlockedOnExists(tx, object, blockedOn)
+	if (blockedOn) {
+		await assertBlockedOnExists(tx, object, blockedOn)
+		await assertAgentBlockHasCard(tx, object, ctx.actorId, blockedOn)
+	}
+	await assertWaitStated(tx, ctx, object, {
+		ownerId,
+		status: blockedOn ? 'blocked' : 'open',
+		dueAt: new Date(input.due_at),
+		waitsFor: input.waits_for,
+	})
 
 	const now = new Date()
 	const live = await getLiveNextStep(tx, object.id)
@@ -321,6 +511,7 @@ export async function setNextStep(
 			ownerActorId: ownerId,
 			dueAt: new Date(input.due_at),
 			status: blockedOn ? 'blocked' : 'open',
+			waitsFor: input.waits_for ?? null,
 			...blockedColumns(blockedOn),
 			createdBy: ctx.actorId,
 			sessionId: await knownSessionId(tx, object.workspaceId, ctx.sessionId),
@@ -343,6 +534,7 @@ export async function setNextStep(
 			replaced_next_step_id: live?.id ?? null,
 		},
 	})
+	await flagStepAfterDeadline(tx, ctx, object, row)
 	return row
 }
 
@@ -387,7 +579,10 @@ export async function updateNextStep(
 			'A blocked step waits on exactly one thing: give one of blocked_on_object_id, blocked_on_actor_id or blocked_on_decision_comment_id',
 		)
 	}
-	if (blockedOn) await assertBlockedOnExists(tx, object, blockedOn)
+	if (blockedOn) {
+		await assertBlockedOnExists(tx, object, blockedOn)
+		await assertAgentBlockHasCard(tx, object, ctx.actorId, blockedOn)
+	}
 	if (input.owner_id) {
 		await assertWorkspaceActor(tx, object.workspaceId, input.owner_id, 'owner_id')
 		// The wake-up is set for the owner, so a new owner would leave the old one woken and the
@@ -422,11 +617,22 @@ export async function updateNextStep(
 		blocked = blockedColumns(null)
 	}
 
+	const waitsFor = input.waits_for ?? live.waitsFor
+	if (status === 'open' && (input.due_at !== undefined || live.status !== 'open')) {
+		await assertWaitStated(tx, ctx, object, {
+			ownerId: input.owner_id ?? live.ownerActorId ?? '',
+			status,
+			dueAt: input.due_at ? new Date(input.due_at) : live.dueAt,
+			waitsFor,
+		})
+	}
+
 	const now = new Date()
 	const [row] = await tx
 		.update(nextSteps)
 		.set({
 			status,
+			waitsFor,
 			action: input.action ?? live.action,
 			ownerActorId: input.owner_id ?? live.ownerActorId,
 			dueAt: input.due_at ? new Date(input.due_at) : live.dueAt,
@@ -470,6 +676,7 @@ export async function updateNextStep(
 			evidence: closing ? row.evidence : null,
 		},
 	})
+	if (!closing && input.due_at) await flagStepAfterDeadline(tx, ctx, object, row)
 	return row
 }
 
@@ -519,7 +726,12 @@ export async function scheduleNextStep(
 		.where(eq(actors.id, ownerId))
 	if (!owner) throw new NextStepError('BAD_REQUEST', 'owner_id is not an agent or person')
 
-	const base = { action: input.action, due_at: input.due_at, replace: input.replace }
+	const base = {
+		action: input.action,
+		due_at: input.due_at,
+		replace: input.replace,
+		waits_for: input.waits_for,
+	}
 	const now = new Date()
 	const dueAt = new Date(input.due_at)
 
@@ -762,7 +974,7 @@ export async function findObjectsNeedingNextStep(
 		sql`EXISTS (
 			SELECT 1 FROM ${relationships} r
 			INNER JOIN ${objects} l ON l.id = r.source_id
-			WHERE r.type = 'in_loop' AND r.target_id = ${objects.id}
+			WHERE r.ended_at IS NULL AND r.type = 'in_loop' AND r.target_id = ${objects.id}
 				AND l.type = 'loop' AND l.status IN (${sql.join(
 					LIVE_FLOW_STATUSES.map((st) => sql`${st}`),
 					sql`, `,

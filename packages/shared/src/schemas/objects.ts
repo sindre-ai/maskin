@@ -138,15 +138,27 @@ export function loopStatusTurnsTriggersOff(status: string | null | undefined): b
 }
 
 export {
+	DEFAULT_LOOP_TARGET_PERIOD_UNIT,
+	LOOP_TARGET_PERIOD_UNITS,
+	loopTargetPeriodUnitSchema,
 	loopTargetReadingSchema,
 	loopTargetSchema,
 	loopTargetSourceSchema,
 	loopTargetViewSchema,
+	targetPeriodUnit,
 	type LoopTarget,
+	type LoopTargetPeriodUnit,
 	type LoopTargetReading,
 	type LoopTargetSource,
 	type LoopTargetView,
 } from './loop-targets'
+
+/**
+ * Id of an existing item of the same type that this new item may repeat. The create answer lists
+ * the closest such items (`similar_items`); naming one here links the new item to it with a
+ * `duplicates` link marked pending, for a person to confirm or remove. Nothing is merged.
+ */
+export const possibleDuplicateOfSchema = z.string().uuid()
 
 export const createObjectSchema = z.object({
 	id: z.string().uuid().optional(),
@@ -156,6 +168,7 @@ export const createObjectSchema = z.object({
 	status: z.string(),
 	metadata: safeMetadataSchema.optional(),
 	driver: z.string().uuid().optional(),
+	possible_duplicate_of: possibleDuplicateOfSchema.optional(),
 })
 
 export const updateObjectSchema = z.object({

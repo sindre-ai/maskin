@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
-import { conversations, messages, sessionLogs, sessions } from '@maskin/db/schema'
+import {
+	actors,
+	conversationParticipants,
+	conversations,
+	messages,
+	sessionLogs,
+	sessions,
+} from '@maskin/db/schema'
 import {
 	MESSAGE_MAX_LENGTH,
 	classifyTurnLine,
@@ -9,7 +16,7 @@ import {
 	splitLines,
 } from '@maskin/shared'
 import * as Sentry from '@sentry/node'
-import { and, asc, desc, eq, gt, gte, isNull, like, lte, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, gte, isNull, like, lte, or, sql } from 'drizzle-orm'
 import {
 	trackTurnCheckCapHit,
 	trackTurnCheckReadFailed,
@@ -23,7 +30,17 @@ import {
 	isClaudeAuthDeathText,
 	isCreditBalanceLowText,
 } from '../lib/credit-classifier'
-import { parseEndStateCheck } from '../lib/end-state-check'
+import {
+	type EndStateCheck,
+	GMAIL_INBOX_COUNT,
+	OBJECTS_COUNT,
+	WORK_LIST,
+	countReached,
+	parseEndStateChecks,
+	readWorkList,
+} from '../lib/end-state-check'
+import { readObjectsCount } from '../lib/end-state-objects'
+import { splitGroupReply } from '../lib/group-reply-split'
 import { LLM_ROUTE_API_KEY, LLM_ROUTE_MASKIN_PLAN } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { detectPseudoToolCalls } from '../lib/pseudo-tool-call'
@@ -32,7 +49,12 @@ import {
 	extractCloudflareRayId,
 	isProviderBlockPage,
 } from '../lib/turn-error-classifier'
-import { type WorkLeftMatch, buildNudge, detectWorkLeft } from '../lib/work-left'
+import {
+	type EndStateFinding,
+	type WorkLeftMatch,
+	buildNudge,
+	detectWorkLeft,
+} from '../lib/work-left'
 import {
 	type BlockedCause,
 	blockedLoginChatMessage,
@@ -200,6 +222,13 @@ export const TURN_CHECK_STATE_KILLSWITCH_ENV_VAR = 'FEATURE_TURN_CHECK_STATE'
  * and the wake, not through more send-backs.
  */
 export const MAX_TURN_SEND_BACKS = 2
+
+/**
+ * A turn that made this many tool calls and ended with no end state registered gets one
+ * send-back, whatever its words. The count is the signal: a turn that long was a job, and a job
+ * has a done. Fewer calls is a quick answer and is left alone.
+ */
+export const BACKSTOP_MIN_TOOL_CALLS = 10
 
 /**
  * The correction written back to the model's stdin as a user turn.
@@ -552,6 +581,8 @@ export class InteractiveTurnFinalizer {
 	 * budget each time. A different `origin` is a new human message and starts its own budget.
 	 */
 	private readonly turnSendBacks = new Map<string, { origin: number | null; count: number }>()
+	/** The chat message each session was last sent the no-end-state backstop for. Once per message. */
+	private readonly backstopSent = new Map<string, number | null>()
 	private readonly retryTurn?: RetryTurnFn
 	private readonly readInboxCount?: InteractiveTurnFinalizerOptions['readInboxCount']
 	private readonly setModel?: InteractiveTurnFinalizerOptions['setModel']
@@ -655,6 +686,7 @@ export class InteractiveTurnFinalizer {
 		this.helperJobNudges.delete(sessionId)
 		this.emptyTurns.delete(sessionId)
 		this.turnSendBacks.delete(sessionId)
+		this.backstopSent.delete(sessionId)
 		this.fallbackActive.delete(sessionId)
 		// A replay was written and its turn never came back; the session going
 		// away is proof it never will. Fire the notice instead of dropping the
@@ -900,12 +932,18 @@ export class InteractiveTurnFinalizer {
 	}
 
 	/**
-	 * Stage 2: the chat registered an end state (inbox count for one Gmail account) and the real
-	 * state is short of it. Reads the stored check, then the live count, as the agent whose turn
-	 * ended. Above the target means the turn goes back with the count in the correction; at or
-	 * below it, the check is done and cleared so later mail cannot send an unrelated turn back.
-	 * Null in every other case: no check, switch off, no reader, a replayed turn, or a read that
-	 * failed (counted, and the turn ends as it did before). Never throws.
+	 * Stage 2: the chat registered end states and the real state is short of them. Reads each live
+	 * check on the chat (an inbox count as the agent, an object count from the database, a list of
+	 * work items as written) and sends the turn back, naming the real numbers and the open items,
+	 * while any is short. A check that is reached is cleared, so later mail or new objects cannot
+	 * send an unrelated turn back. A work list with only items that wait on a named person ends the
+	 * turn: the person is who must act.
+	 *
+	 * With no live check on the chat, a turn that ran BACKSTOP_MIN_TOOL_CALLS or more tool calls is
+	 * sent back once per chat message to say what done means (assessBackstop).
+	 *
+	 * Null in every other case: no check, switch off, a replayed turn, or a read that failed
+	 * (counted, and the turn ends as it did before). Never throws.
 	 */
 	private async assessEndState(
 		sessionId: string,
@@ -915,58 +953,44 @@ export class InteractiveTurnFinalizer {
 	): Promise<{ match: WorkLeftMatch; origin: number | null } | null> {
 		try {
 			if (this.env[TURN_CHECK_STATE_KILLSWITCH_ENV_VAR] === '0') return null
-			if (!this.readInboxCount || !gate.conversationId) return null
+			if (!gate.conversationId) return null
 			const [row] = await this.db
 				.select({ check: conversations.endStateCheck })
 				.from(conversations)
 				.where(eq(conversations.id, gate.conversationId))
 				.limit(1)
-			const check = parseEndStateCheck(row?.check)
-			if (!check) return null
+			const checks = parseEndStateChecks(row?.check)
+			if (checks.length === 0) return await this.assessBackstop(sessionId, result, logId)
 			if (!(await this.isUnpostedNewestTurn(sessionId, logId, result))) return null
 
-			const props = {
-				workspaceId: gate.workspaceId,
-				agentId: gate.actorId,
-				surface: 'chat' as const,
-				stage: 'state_check' as const,
-				reason: 'end_state_unmet' as const,
-			}
-			let count: number
-			try {
-				count = await this.readInboxCount({
-					workspaceId: gate.workspaceId,
-					actorId: gate.actorId,
-					account: check.account,
-				})
-			} catch (err) {
-				logger.warn(
-					`End-state read failed for session ${sessionId}; letting the turn end: ${describeError(err)}`,
-				)
-				void trackTurnCheckReadFailed({ ...props, sendBackNumber: 0 })
-				return null
+			const unmet: EndStateFinding[] = []
+			const met: EndStateCheck[] = []
+			for (const check of checks) {
+				const reading = await this.readEndStateCheck(check, gate)
+				if (reading === 'met') met.push(check)
+				else if (typeof reading === 'object') unmet.push(reading)
 			}
 
-			if (count <= check.target) {
-				// Only this registration is cleared: the agent may have registered a new one this turn.
+			if (met.length > 0) {
+				// Only the checks seen here are cleared, and only if the stored value has not changed
+				// since it was read: the agent may have registered a new one this turn.
+				const remaining = checks.filter((check) => !met.includes(check))
 				await this.db
 					.update(conversations)
-					.set({ endStateCheck: null })
+					.set({ endStateCheck: remaining.length > 0 ? remaining : null })
 					.where(
 						and(
 							eq(conversations.id, gate.conversationId),
-							sql`${conversations.endStateCheck}->>'registered_at' = ${check.registered_at}`,
+							sql`${conversations.endStateCheck} = ${JSON.stringify(row?.check ?? null)}::jsonb`,
 						),
 					)
-				this.turnSendBacks.delete(sessionId)
+			}
+			if (unmet.length === 0) {
+				if (met.length > 0) this.turnSendBacks.delete(sessionId)
 				return null
 			}
 			return {
-				match: {
-					kind: 'end_state_unmet',
-					needsToolCalls: false,
-					endState: { account: check.account, count, target: check.target },
-				},
+				match: { kind: 'end_state_unmet', needsToolCalls: false, endStates: unmet },
 				origin: await this.resolveTurnMessageId(sessionId, logId),
 			}
 		} catch (err) {
@@ -976,15 +1000,108 @@ export class InteractiveTurnFinalizer {
 	}
 
 	/**
-	 * True when the turn that closed at `logId` made at least one tool call. Walks the log
-	 * backwards to the previous turn boundary, like assessBlankTurn. A reply tool is a boundary:
-	 * what came before it was already shown to the human.
+	 * One check, read for real. 'met' means reached, an object is a finding to send back with,
+	 * 'waiting' is a work list that only waits on named people, and 'unread' is a read that failed
+	 * or has no reader (counted, and the turn ends unchecked).
+	 */
+	private async readEndStateCheck(
+		check: EndStateCheck,
+		gate: SessionGate,
+	): Promise<'met' | 'waiting' | 'unread' | EndStateFinding> {
+		if (check.kind === WORK_LIST) {
+			const { open, waiting } = readWorkList(check)
+			if (open.length > 0) return { kind: WORK_LIST, open, waiting }
+			return waiting.length > 0 ? 'waiting' : 'met'
+		}
+		try {
+			if (check.kind === GMAIL_INBOX_COUNT) {
+				if (!this.readInboxCount) return 'unread'
+				const count = await this.readInboxCount({
+					workspaceId: gate.workspaceId,
+					actorId: gate.actorId,
+					account: check.account,
+				})
+				if (count <= check.target) return 'met'
+				return { kind: GMAIL_INBOX_COUNT, account: check.account, count, target: check.target }
+			}
+			const count = await readObjectsCount(this.db, {
+				workspaceId: gate.workspaceId,
+				objectType: check.object_type,
+				statuses: check.statuses,
+				driver: check.driver,
+			})
+			if (countReached(count, check)) return 'met'
+			return {
+				kind: OBJECTS_COUNT,
+				objectType: check.object_type,
+				statuses: check.statuses,
+				comparison: check.comparison,
+				count,
+				target: check.target,
+			}
+		} catch (err) {
+			logger.warn(
+				`End-state read failed for chat ${gate.conversationId}; letting the turn end: ${describeError(err)}`,
+			)
+			void trackTurnCheckReadFailed({
+				workspaceId: gate.workspaceId,
+				agentId: gate.actorId,
+				surface: 'chat',
+				stage: 'state_check',
+				reason: 'end_state_unmet',
+				checkKind: check.kind,
+				sendBackNumber: 0,
+			})
+			return 'unread'
+		}
+	}
+
+	/**
+	 * The backstop for a chat with no live end state: a turn that made BACKSTOP_MIN_TOOL_CALLS or
+	 * more tool calls is sent back once per chat message, to say what done means. Counts calls and
+	 * reads no words. Fewer calls, a replayed turn, or a message already sent back for: left alone.
+	 */
+	private async assessBackstop(
+		sessionId: string,
+		result: ReturnType<typeof parseResultLine> & object,
+		logId: number,
+	): Promise<{ match: WorkLeftMatch; origin: number | null } | null> {
+		if (!(await this.isUnpostedNewestTurn(sessionId, logId, result))) return null
+		const toolCalls = await this.countTurnToolCalls(
+			sessionId,
+			logId,
+			result.raw,
+			BACKSTOP_MIN_TOOL_CALLS,
+		)
+		if (toolCalls < BACKSTOP_MIN_TOOL_CALLS) return null
+		const origin = await this.resolveTurnMessageId(sessionId, logId)
+		if (this.backstopSent.has(sessionId) && this.backstopSent.get(sessionId) === origin) return null
+		this.backstopSent.set(sessionId, origin)
+		return { match: { kind: 'no_end_state_registered', needsToolCalls: false, toolCalls }, origin }
+	}
+
+	/**
+	 * True when the turn that closed at `logId` made at least one tool call. See countTurnToolCalls.
 	 */
 	private async turnRanTools(
 		sessionId: string,
 		logId: number,
 		resultRaw: string,
 	): Promise<boolean> {
+		return (await this.countTurnToolCalls(sessionId, logId, resultRaw, 1)) > 0
+	}
+
+	/**
+	 * How many tool calls the turn that closed at `logId` made, counting no further than `stopAt`.
+	 * Walks the log backwards to the previous turn boundary, like assessBlankTurn. A reply tool is
+	 * a boundary: what came before it was already shown to the human.
+	 */
+	private async countTurnToolCalls(
+		sessionId: string,
+		logId: number,
+		resultRaw: string,
+		stopAt: number,
+	): Promise<number> {
 		const rows = await this.db
 			.select({ id: sessionLogs.id, content: sessionLogs.content })
 			.from(sessionLogs)
@@ -998,6 +1115,7 @@ export class InteractiveTurnFinalizer {
 			.orderBy(desc(sessionLogs.id))
 			.limit(RECOVERY_SCAN_LIMIT)
 
+		let calls = 0
 		for (const row of rows) {
 			let lines = splitRowLines(row.content)
 			if (row.id === logId) {
@@ -1006,11 +1124,14 @@ export class InteractiveTurnFinalizer {
 			}
 			for (let i = lines.length - 1; i >= 0; i--) {
 				const line = classifyTurnLine(lines[i] ?? '')
-				if (line.kind === 'work_tool') return true
-				if (line.kind === 'turn_start' || line.kind === 'reply_tool') return false
+				if (line.kind === 'work_tool') {
+					calls++
+					if (calls >= stopAt) return calls
+				}
+				if (line.kind === 'turn_start' || line.kind === 'reply_tool') return calls
 			}
 		}
-		return false
+		return calls
 	}
 
 	/**
@@ -1031,8 +1152,16 @@ export class InteractiveTurnFinalizer {
 			workspaceId: gate.workspaceId,
 			agentId: gate.actorId,
 			surface: 'chat' as const,
-			stage: match.endState ? ('state_check' as const) : ('phrase_check' as const),
+			stage:
+				match.kind === 'no_end_state_registered'
+					? ('backstop_check' as const)
+					: match.endState || match.endStates
+						? ('state_check' as const)
+						: ('phrase_check' as const),
 			reason: match.kind,
+			...(match.endStates
+				? { checkKind: [...new Set(match.endStates.map((f) => f.kind))].sort().join('+') }
+				: {}),
 		}
 
 		if (spent >= MAX_TURN_SEND_BACKS) {
@@ -1633,12 +1762,26 @@ export class InteractiveTurnFinalizer {
 			turnMessageId,
 		})
 
+		// A long reply in a group chat: the first paragraph stays in the chat, the rest goes in a
+		// thread under it. Only a normal reply, and only top-level (a thread session or a reply to
+		// a thread message already answers in a thread).
+		const isNormalReply =
+			!result.isError &&
+			!('error_kind' in extraMetadata) &&
+			!('pseudo_tool_calls' in extraMetadata) &&
+			!('empty_completion' in extraMetadata) &&
+			!('retry' in extraMetadata)
+		const groupSplit =
+			threadRootId === null && isNormalReply
+				? await this.planGroupReplySplit(conversationId, content)
+				: null
+
 		const created = await insertConversationMessage(this.db, {
 			conversationId,
 			workspaceId: gate.workspaceId,
 			actorId: gate.actorId,
 			threadRootId,
-			content,
+			content: groupSplit ? groupSplit.head : content,
 			metadata: {
 				source: 'final_output',
 				...messageMetadata,
@@ -1655,6 +1798,13 @@ export class InteractiveTurnFinalizer {
 		})
 
 		this.rememberKey(dedupeKey)
+
+		if (created && groupSplit) {
+			await this.postReplyThreadRest(sessionId, gate, conversationId, created.id, groupSplit.rest, {
+				dedupe_key: `${dedupeKey}-thread`,
+				message_id: turnMessageId,
+			})
+		}
 
 		// Anchor the handed-off strip: every sub-agent spawned inside this turn
 		// carries source_session_id = primarySessionId but was inserted with
@@ -1702,6 +1852,70 @@ export class InteractiveTurnFinalizer {
 		const failed =
 			result.isError || 'error_kind' in extraMetadata || 'pseudo_tool_calls' in extraMetadata
 		this.turnFinished(sessionId, failed ? 'failed' : 'done')
+	}
+
+	/**
+	 * The split for a long reply, or null to post it as one message: only in a chat with two
+	 * or more agents in it. A lookup failure posts the reply whole rather than losing it.
+	 */
+	private async planGroupReplySplit(
+		conversationId: string,
+		content: string,
+	): Promise<{ head: string; rest: string } | null> {
+		const split = splitGroupReply(content)
+		if (!split) return null
+		try {
+			const [row] = await this.db
+				.select({ value: count() })
+				.from(conversationParticipants)
+				.innerJoin(actors, eq(actors.id, conversationParticipants.actorId))
+				.where(
+					and(
+						eq(conversationParticipants.conversationId, conversationId),
+						isNull(conversationParticipants.leftAt),
+						eq(actors.type, 'agent'),
+					),
+				)
+			return (row?.value ?? 0) >= 2 ? split : null
+		} catch (err) {
+			logger.warn(`Could not count agents in conversation ${conversationId}: ${describeError(err)}`)
+			return null
+		}
+	}
+
+	/**
+	 * The detail of a long group chat reply, as a thread reply under its short head. Its dedupe
+	 * key is the head's plus a suffix, and a thread reply pushes only to the thread's people, so
+	 * it is not a new chat message. It is not tracked as a reply of its own. A failure here keeps the head: the
+	 * reader loses the detail but not the answer, so it is logged, not thrown.
+	 */
+	private async postReplyThreadRest(
+		sessionId: string,
+		gate: SessionGate,
+		conversationId: string,
+		headMessageId: number,
+		rest: string,
+		finalOutput: { dedupe_key: string; message_id: number | null },
+	): Promise<void> {
+		try {
+			const truncated = rest.length > MESSAGE_MAX_LENGTH
+			await insertConversationMessage(this.db, {
+				conversationId,
+				workspaceId: gate.workspaceId,
+				actorId: gate.actorId,
+				threadRootId: headMessageId,
+				content: truncated ? rest.slice(0, MESSAGE_MAX_LENGTH) : rest,
+				metadata: {
+					source: 'final_output',
+					final_output: { ...finalOutput, ...(truncated ? { truncated: true } : {}) },
+				},
+				sessionId,
+			})
+		} catch (err) {
+			logger.error(
+				`Interactive session ${sessionId} posted a group reply head but not its thread: ${describeError(err)}`,
+			)
+		}
 	}
 
 	/**

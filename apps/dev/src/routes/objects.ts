@@ -71,8 +71,13 @@ import {
 	trackKnowledgeObjectCreated,
 	trackKnowledgeObjectRead,
 } from '../lib/analytics/knowledge-events'
-import { trackObjectCreated } from '../lib/analytics/object-events'
+import {
+	trackDuplicateCandidatesReturned,
+	trackObjectCreated,
+} from '../lib/analytics/object-events'
+import { trackObjectSearchRun } from '../lib/analytics/search-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
+import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytics/type-rule-events'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
@@ -81,10 +86,12 @@ import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { getLiveGoAhead } from '../lib/go-aheads'
 import { resolveEndpointTitles, sessionTitleFrom } from '../lib/graph/endpoint-titles'
 import { findKnowledgeDuplicate, isKnowledgeTitleUniqueViolation } from '../lib/knowledge-dedup'
+import { checkLinksAgainstTypeRules } from '../lib/link-pair-check'
 import { logger } from '../lib/logger'
 import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
+import { scheduleObjectEmbedding } from '../lib/object-embeddings'
 import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
@@ -98,6 +105,7 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { OutcomeCheckError, holdAgentClose, requiresOutcomeCheck } from '../lib/outcome-check'
+import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import { runLimited } from '../lib/run-limited'
 import {
 	TITLE_COVERAGE_SCALE,
@@ -105,9 +113,26 @@ import {
 	TITLE_PHRASE_PREFIX_BONUS,
 	tokenIlikePattern,
 } from '../lib/search-rank'
+import { MAX_SEARCH_TOKENS, tokenizeSearchQuery } from '../lib/search-tokens'
 import { serialize, serializeArray } from '../lib/serialize'
+import {
+	checkPossibleDuplicateTarget,
+	findSimilarItems,
+	insertPendingDuplicateLink,
+} from '../lib/similar-items'
+import { SuccessEventRefusedError, successEventRefusal } from '../lib/success-event'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
 import { moveToTrash } from '../lib/trash'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
+import {
+	type TypeRuleViolation,
+	checkTypeRules,
+	normalizeLooseEnums,
+	typeKeyForEvent,
+	typeRuleRefusal,
+	typeRuleRefusalLine,
+	typeRuleWarnings,
+} from '../lib/type-rules'
 import type { WorkspaceSettings } from '../lib/types'
 import {
 	assertWorkspaceWriterRole,
@@ -122,7 +147,9 @@ import {
 } from '../lib/workspace-capacity'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
+import { mergeWithMeaning } from '../services/meaning-search'
 import { loadObjectLastSession } from '../services/object-last-session'
+import { readContinuationSummary } from '../services/session-continuation'
 import type { SessionManager } from '../services/session-manager'
 import { startSignupWelcomeChat } from '../services/signup-welcome-chat'
 import {
@@ -392,104 +419,8 @@ function buildCursorConditions(
 	return conditions
 }
 
-// Shared stopword set for `q` tokenization — kept verbatim in sync with the
-// offline eval harness so a post-merge run against the seeded fixtures returns
-// the same rows in the same order as the pre-merge T1 numbers.
-const SEARCH_STOPWORDS: ReadonlySet<string> = new Set([
-	'a',
-	'an',
-	'and',
-	'are',
-	'as',
-	'at',
-	'be',
-	'been',
-	'but',
-	'by',
-	'can',
-	'could',
-	'did',
-	'do',
-	'does',
-	'for',
-	'from',
-	'has',
-	'have',
-	'how',
-	'i',
-	'if',
-	'in',
-	'into',
-	'is',
-	'it',
-	'its',
-	'just',
-	'not',
-	'of',
-	'on',
-	'or',
-	'over',
-	'past',
-	'per',
-	'should',
-	'so',
-	'than',
-	'that',
-	'the',
-	'their',
-	'them',
-	'then',
-	'there',
-	'they',
-	'this',
-	'to',
-	'up',
-	'was',
-	'we',
-	'were',
-	'what',
-	'when',
-	'where',
-	'which',
-	'while',
-	'who',
-	'why',
-	'will',
-	'with',
-	'you',
-	'your',
-])
-
-/**
- * Tokenizer for the `q` search parameter. Ports the offline-eval harness rule
- * verbatim so a post-merge run reproduces T1's numbers against the same seeded
- * fixtures:
- *   lowercase → replace `[^a-z0-9\s_-]+` with space → split on whitespace →
- *   drop tokens shorter than 3 chars or in the shared stopword set → dedupe
- *   preserving first-seen order.
- * then keep only the first MAX_SEARCH_TOKENS distinct words (the rest are ignored,
- * not an error): every word adds an ILIKE pair to the WHERE and to the rank
- * ORDER BY, so a 10-word query cost 9.5 s on production against 0.8 s for two.
- * Empty / whitespace / punctuation-only / all-stopword inputs collapse to `[]`,
- * which the caller uses to fall through to an unfiltered result set.
- */
-export const MAX_SEARCH_TOKENS = 6
-
-export function tokenizeSearchQuery(q: string): string[] {
-	if (!q) return []
-	const normalized = q.toLowerCase().replace(/[^a-z0-9\s_-]+/g, ' ')
-	const seen = new Set<string>()
-	const tokens: string[] = []
-	for (const token of normalized.split(/\s+/)) {
-		if (token.length < 3) continue
-		if (SEARCH_STOPWORDS.has(token)) continue
-		if (seen.has(token)) continue
-		seen.add(token)
-		tokens.push(token)
-		if (tokens.length >= MAX_SEARCH_TOKENS) break
-	}
-	return tokens
-}
+// The tokenizer lives in lib/search-tokens.ts (the create path shares it); re-exported for its tests.
+export { MAX_SEARCH_TOKENS, tokenizeSearchQuery }
 
 function phraseWordPrefixPatterns(q: string): [string, string] | null {
 	const phrase = q.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -672,6 +603,27 @@ function toCount(value: unknown) {
 	return 0
 }
 
+/** Fire type_rule_refused for a refused write. Fire and forget; carries names only. */
+function reportTypeRuleRefusal(
+	violations: TypeRuleViolation[],
+	who: {
+		workspaceId: string
+		actorId: string
+		actorType: string
+		type: string
+		clientSource: string | undefined
+	},
+) {
+	void trackTypeRuleRefused({
+		workspaceId: who.workspaceId,
+		actorId: who.actorId,
+		objectType: typeKeyForEvent(who.type),
+		rules: violations.map((v) => v.rule),
+		actorType: who.actorType,
+		createdVia: resolveTypeRuleCreatedVia(who.clientSource),
+	})
+}
+
 // POST / - Create object
 const createObjectRoute = createRoute({
 	method: 'post',
@@ -774,7 +726,66 @@ app.openapi(createObjectRoute, async (c) => {
 	})
 	if (taskStatusError) return c.json(taskStatusError, 400)
 
+	// A category sent as "product" or "how-we-sell" is saved with the listed spelling.
+	if (body.metadata !== undefined) {
+		body.metadata = normalizeLooseEnums({
+			type: body.type,
+			settings: settings as Record<string, unknown>,
+			metadata: body.metadata,
+		})
+	}
+	const ruleViolations = checkTypeRules({
+		type: body.type,
+		settings: settings as Record<string, unknown>,
+		metadata: body.metadata as Record<string, unknown> | undefined,
+		mode: 'create',
+		status: body.status,
+	})
+	if (ruleViolations.length > 0) {
+		reportTypeRuleRefusal(ruleViolations, {
+			workspaceId,
+			actorId,
+			actorType,
+			type: body.type,
+			clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+		})
+		return c.json(typeRuleRefusal(ruleViolations), 400)
+	}
+	// A page that is saved without a field it needs to validate is accepted, with a warning.
+	const typeRuleWarning = typeRuleWarnings({
+		type: body.type,
+		settings: settings as Record<string, unknown>,
+		metadata: body.metadata as Record<string, unknown> | undefined,
+	})
+
 	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
+
+	if (body.possible_duplicate_of) {
+		const target = await checkPossibleDuplicateTarget(db, {
+			workspaceId,
+			targetId: body.possible_duplicate_of,
+			type: body.type,
+		})
+		if (!target.ok && target.reason === 'not_found') {
+			return c.json(createApiError('NOT_FOUND', 'possible_duplicate_of: object not found'), 404)
+		}
+		if (!target.ok && target.reason === 'type_mismatch') {
+			return c.json(
+				createApiError(
+					'BAD_REQUEST',
+					`possible_duplicate_of must be an existing '${body.type}', not a '${target.actualType}'`,
+					[
+						{
+							field: 'possible_duplicate_of',
+							message: 'The item this one may repeat must be of the same type',
+							received: `'${target.actualType}'`,
+						},
+					],
+				),
+				400,
+			)
+		}
+	}
 
 	// A flow is an object of type 'loop'; the plan caps how many a workspace holds.
 	if (body.type === 'loop') {
@@ -819,6 +830,14 @@ app.openapi(createObjectRoute, async (c) => {
 			)
 		}
 	}
+
+	// The closest existing items of the same type, found before the insert so the new item cannot
+	// match itself. Listed in the answer; the create goes ahead whatever it finds.
+	const similarItems = await findSimilarItems(db, {
+		workspaceId,
+		type: body.type,
+		title: body.title,
+	})
 
 	let created: typeof objects.$inferSelect | undefined
 	try {
@@ -898,12 +917,23 @@ app.openapi(createObjectRoute, async (c) => {
 		source: 'author',
 	})
 
+	// Meaning copy for search by meaning. Not awaited: never blocks or fails the save, and does
+	// nothing unless meaning copies are switched on.
+	scheduleObjectEmbedding(db, created.id)
+
 	void trackObjectCreated({
 		workspaceId,
 		actorId,
 		objectId: created.id,
 		objectType: created.type,
 		createdVia: resolveCreatedVia(c.req.header(CLIENT_SOURCE_HEADER), actorType),
+	})
+	void trackDuplicateCandidatesReturned({
+		workspaceId,
+		actorId,
+		objectId: created.id,
+		objectType: created.type,
+		matchCount: similarItems.length,
 	})
 	void trackSupportItemOpened({
 		workspaceId,
@@ -966,7 +996,42 @@ app.openapi(createObjectRoute, async (c) => {
 		}
 	}
 
-	return c.json(serialize(created) as z.infer<typeof objectResponseSchema>, 201)
+	// A person confirms or removes the link later. The object is saved either way, so a failure here
+	// is logged, not turned into an error on a create that worked.
+	if (body.possible_duplicate_of) {
+		try {
+			const link = await insertPendingDuplicateLink(db, {
+				newId: created.id,
+				existingId: body.possible_duplicate_of,
+				actorId,
+			})
+			if (link) {
+				await recordEvent(db, {
+					workspaceId,
+					actorId,
+					action: 'created',
+					entityType: 'relationship',
+					entityId: link.id,
+					data: link,
+				})
+			}
+		} catch (err) {
+			logger.error('Failed to link possible duplicate', {
+				workspaceId,
+				objectId: created.id,
+				error: String(err),
+			})
+		}
+	}
+
+	return c.json(
+		{
+			...serialize(created),
+			similar_items: similarItems,
+			...(typeRuleWarning.length > 0 ? { warnings: typeRuleWarning } : {}),
+		} as z.infer<typeof objectResponseSchema>,
+		201,
+	)
 })
 
 // GET / - List objects
@@ -1467,6 +1532,26 @@ const searchObjectsRoute = createRoute({
 	},
 })
 
+/**
+ * WHERE conditions for the meaning leg of agent search: the workspace and every filter of
+ * the word leg (type, status, driver, archive, metadata, snapshot and the rest) but NOT the
+ * `q` text match. Reusing the word conditions would limit the meaning leg to items that
+ * already contain the search words, so it could never add a meaning-only hit.
+ */
+export function buildMeaningLegConditions(
+	query: Parameters<typeof buildObjectListConditions>[0] &
+		Parameters<typeof buildCursorConditions>[0],
+	metadataFilters: MetadataFilter[],
+	workspaceId: string,
+): SQL[] {
+	const { conditions } = buildObjectListConditions({ ...query, q: undefined }, metadataFilters)
+	return [
+		eq(objects.workspaceId, workspaceId),
+		...conditions,
+		...buildCursorConditions(query, false),
+	]
+}
+
 app.openapi(searchObjectsRoute, async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
@@ -1494,7 +1579,8 @@ app.openapi(searchObjectsRoute, async (c) => {
 
 	const orderBy = searchRankExpr ? tokenRankOrderBy(searchRankExpr) : resolveOrderBy(query)
 
-	const results = await db
+	const startedAt = performance.now()
+	const wordRows = await db
 		.select()
 		.from(objects)
 		.where(and(...conditions))
@@ -1502,7 +1588,29 @@ app.openapi(searchObjectsRoute, async (c) => {
 		.offset(useKeyset ? 0 : query.offset)
 		.orderBy(...orderBy)
 
-	return c.json(serializeArray(results) as z.infer<typeof objectResponseSchema>[], 200)
+	// A first page also gets the meaning match, merged by rank fusion. Later pages, and any
+	// failure or the setting being off, return the word rows as they are.
+	const merged = await mergeWithMeaning({
+		db,
+		workspaceId,
+		q: query.q,
+		limit: query.limit,
+		meaningConditions: buildMeaningLegConditions(query, parsedMetadataFilters.filters, workspaceId),
+		wordRows,
+		firstPage: query.offset === 0 && !isCursorSeekActive(query),
+	})
+	trackObjectSearchRun({
+		workspaceId,
+		actorId: c.get('actorId'),
+		actorType: c.get('actorType'),
+		wordHits: wordRows.length,
+		meaningOnlyHits: merged.meaningOnlyHits,
+		ms: performance.now() - startedAt,
+		meaningEnabled: merged.meaningEnabled,
+		meaningOk: merged.meaningOk,
+	})
+
+	return c.json(serializeArray(merged.rows) as z.infer<typeof objectResponseSchema>[], 200)
 })
 
 // GET /{id}/graph - Get object with relationships and connected objects
@@ -1547,7 +1655,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 	const directRels = await db
 		.select()
 		.from(relationships)
-		.where(or(eq(relationships.sourceId, id), eq(relationships.targetId, id)))
+		.where(and(openLinks, or(eq(relationships.sourceId, id), eq(relationships.targetId, id))))
 
 	// S2 · walk one hop upstream through `produced_by` — the session that
 	// produced this object may itself have been spawned from a chat, and Task
@@ -1568,6 +1676,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 			.from(relationships)
 			.where(
 				and(
+					openLinks,
 					eq(relationships.type, 'spawned'),
 					inArray(relationships.targetId, [...producingSessionIds]),
 				),
@@ -1653,27 +1762,30 @@ app.openapi(getObjectGraphRoute, async (c) => {
 		description: formatEventDescription(event, { actorsById }),
 	}))
 
-	const [subscribed, unreadCount, subscriberCount, activeSession, starredIds] = await Promise.all([
-		isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
-		getUnreadCount(db, { workspaceId, actorId, entityType: 'object', entityId: id }),
-		getSubscriberCount(db, { workspaceId, entityType: 'object', entityId: id }),
-		object.activeSessionId
-			? db
-					.select({ currentActivity: sessions.currentActivity, status: sessions.status })
-					.from(sessions)
-					.where(eq(sessions.id, object.activeSessionId))
-					.limit(1)
-					.then((rows) => rows[0] ?? null)
-			: Promise.resolve(null),
-		// Hydrate the star flag for the primary object plus every connected
-		// object in a single round-trip — the graph payload's connected_objects
-		// array is rendered as list rows on the client, same UX as the top-level
-		// list, so parity is expected.
-		getStarredObjectIds(db, {
-			actorId,
-			objectIds: [id, ...connectedObjects.map((co) => co.id)],
-		}),
-	])
+	const [subscribed, unreadCount, subscriberCount, activeSession, starredIds, continuation] =
+		await Promise.all([
+			isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
+			getUnreadCount(db, { workspaceId, actorId, entityType: 'object', entityId: id }),
+			getSubscriberCount(db, { workspaceId, entityType: 'object', entityId: id }),
+			object.activeSessionId
+				? db
+						.select({ currentActivity: sessions.currentActivity, status: sessions.status })
+						.from(sessions)
+						.where(eq(sessions.id, object.activeSessionId))
+						.limit(1)
+						.then((rows) => rows[0] ?? null)
+				: Promise.resolve(null),
+			// Hydrate the star flag for the primary object plus every connected
+			// object in a single round-trip — the graph payload's connected_objects
+			// array is rendered as list rows on the client, same UX as the top-level
+			// list, so parity is expected.
+			getStarredObjectIds(db, {
+				actorId,
+				objectIds: [id, ...connectedObjects.map((co) => co.id)],
+			}),
+			// The runs the platform started on its own for a task, so agents see why it stopped too.
+			object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
+		])
 
 	// Build a title lookup keyed by endpoint id so each relationship can carry
 	// the titles of its endpoints. Agents reading this payload should reference
@@ -1785,6 +1897,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 				unread_count: unreadCount,
 				subscriber_count: subscriberCount,
 				is_starred_by_me: starredIds.has(object.id),
+				continuation,
 				preview,
 			},
 			// Only edges whose both endpoints resolved inside this workspace: a
@@ -1949,7 +2062,7 @@ app.openapi(traverseGraphRoute, async (c) => {
 				type: relationships.type,
 			})
 			.from(relationships)
-			.where(and(...whereClauses))
+			.where(and(openLinks, ...whereClauses))
 
 		if (rels.length === 0) break
 
@@ -2162,6 +2275,7 @@ app.openapi(getObjectRoute, async (c) => {
 		starred,
 		lastSession,
 		nextStep,
+		continuation,
 		goAhead,
 		doneWhen,
 		work,
@@ -2189,6 +2303,7 @@ app.openapi(getObjectRoute, async (c) => {
 		isObjectStarredByActor(db, { actorId, objectId: id }),
 		loadObjectLastSession(db, object, { actorId, workspaceRole: c.get('workspaceRole') }),
 		getLiveNextStep(db, id),
+		object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
 		getLiveGoAhead(db, id),
 		getDoneWhen(db, id),
 		// The attempts summary is extra: a failed read must never take the object itself down.
@@ -2203,6 +2318,7 @@ app.openapi(getObjectRoute, async (c) => {
 			...serialize(object),
 			work,
 			next_step: nextStep ? serializeNextStep(nextStep) : null,
+			continuation,
 			go_ahead: goAhead,
 			done_when: doneWhen,
 			activeSessionCurrentActivity: activeSession?.currentActivity ?? null,
@@ -2326,13 +2442,15 @@ app.openapi(updateObjectRoute, async (c) => {
 		)
 	}
 
+	// The workspace row is read once, for the status check and for the type rules.
+	const [updateWorkspace] =
+		body.status || body.metadata !== undefined
+			? await db.select().from(workspaces).where(eq(workspaces.id, existing.workspaceId)).limit(1)
+			: []
+
 	// If status is being updated, validate against workspace settings
 	if (body.status) {
-		const [workspace] = await db
-			.select()
-			.from(workspaces)
-			.where(eq(workspaces.id, existing.workspaceId))
-			.limit(1)
+		const workspace = updateWorkspace
 
 		if (workspace) {
 			const settings = workspace.settings as WorkspaceSettings
@@ -2355,6 +2473,37 @@ app.openapi(updateObjectRoute, async (c) => {
 					400,
 				)
 			}
+		}
+	}
+
+	// Type rules: only the metadata this write sets is checked, and a status is checked only for
+	// the move to a status a field is required for (summary, to validate).
+	if ((body.metadata !== undefined || body.status) && updateWorkspace) {
+		if (body.metadata !== undefined) {
+			body.metadata = normalizeLooseEnums({
+				type: existing.type,
+				settings: updateWorkspace.settings as Record<string, unknown>,
+				metadata: body.metadata,
+			})
+		}
+		const ruleViolations = checkTypeRules({
+			type: existing.type,
+			settings: updateWorkspace.settings as Record<string, unknown>,
+			metadata: body.metadata as Record<string, unknown> | undefined,
+			mode: 'update',
+			status: body.status,
+			currentStatus: existing.status,
+			currentMetadata: existing.metadata as Record<string, unknown> | null,
+		})
+		if (ruleViolations.length > 0) {
+			reportTypeRuleRefusal(ruleViolations, {
+				workspaceId: existing.workspaceId,
+				actorId,
+				actorType: c.get('actorType'),
+				type: existing.type,
+				clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+			})
+			return c.json(typeRuleRefusal(ruleViolations), 400)
 		}
 	}
 
@@ -2405,7 +2554,7 @@ app.openapi(updateObjectRoute, async (c) => {
 		if (err instanceof OutcomeCheckError) {
 			return c.json(createApiError('CONFLICT', err.message), 409)
 		}
-		if (err instanceof BodyEditError) {
+		if (err instanceof BodyEditError || err instanceof SuccessEventRefusedError) {
 			return c.json(createApiError('BAD_REQUEST', err.message), 400)
 		}
 		throw err
@@ -2435,6 +2584,16 @@ app.openapi(updateObjectRoute, async (c) => {
 	}
 	if (!updated) {
 		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
+	}
+
+	// Re-make the meaning copy when the text may have changed (only re-made if its hash did).
+	if (
+		body.title !== undefined ||
+		body.content !== undefined ||
+		body.append !== undefined ||
+		body.replace !== undefined
+	) {
+		scheduleObjectEmbedding(db, updated.id)
 	}
 
 	// Moved from a card in a chat: tell the agent behind the card, without posting a message
@@ -3111,6 +3270,31 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	// Dedup so duplicates in the request don't double-write or double-report.
 	const uniqueIds = Array.from(new Set(ids))
 
+	// A type may list the types it can link to (same rule as POST /api/relationships). Checked once
+	// for the whole call, before anything is written: a refused link is a request error.
+	if (addEdges && addEdges.length > 0) {
+		const linkRefusals = await checkLinksAgainstTypeRules(
+			db,
+			workspaceId,
+			uniqueIds.flatMap((id) =>
+				addEdges.map((e) =>
+					e.direction === 'in'
+						? { type: e.type, sourceId: e.target_id, targetId: id }
+						: { type: e.type, sourceId: id, targetId: e.target_id },
+				),
+			),
+		)
+		if (linkRefusals.length > 0) {
+			reportTypeRuleRefusals(linkRefusals, {
+				workspaceId,
+				actorId,
+				actorType: c.get('actorType'),
+				header: (name) => c.req.header(name),
+			})
+			return c.json(typeRuleRefusalBody(linkRefusals), 400)
+		}
+	}
+
 	// Scope the fetch to the header workspace — ids that don't belong here
 	// collapse into "Object not found" without revealing whether they exist
 	// elsewhere. authMiddleware has already verified the caller is a member
@@ -3122,7 +3306,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	const existingById = new Map(existingRows.map((row) => [row.id, row]))
 
 	let workspaceSettings: WorkspaceSettings | undefined
-	if (patch.status !== undefined && existingRows.length > 0) {
+	if ((patch.status !== undefined || patch.metadata !== undefined) && existingRows.length > 0) {
 		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
 		workspaceSettings = ws?.settings as WorkspaceSettings | undefined
 	}
@@ -3185,6 +3369,37 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			}
 		}
 
+		// Type rules: only the metadata this patch sets (and a move to validated) is checked, row by row, so one broken row
+		// does not hold back the others.
+		let patchMetadata = patch.metadata as Record<string, unknown> | undefined
+		if (patchMetadata !== undefined || patch.status !== undefined) {
+			patchMetadata = normalizeLooseEnums({
+				type: existing.type,
+				settings: workspaceSettings as Record<string, unknown> | undefined,
+				metadata: patchMetadata,
+			})
+			const ruleViolations = checkTypeRules({
+				type: existing.type,
+				settings: workspaceSettings as Record<string, unknown> | undefined,
+				metadata: patchMetadata,
+				mode: 'update',
+				status: patch.status,
+				currentStatus: existing.status,
+				currentMetadata: existing.metadata as Record<string, unknown> | null,
+			})
+			if (ruleViolations.length > 0) {
+				reportTypeRuleRefusal(ruleViolations, {
+					workspaceId,
+					actorId,
+					actorType: c.get('actorType'),
+					type: existing.type,
+					clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+				})
+				results.push({ id, ok: false, error: typeRuleRefusalLine(ruleViolations) })
+				continue
+			}
+		}
+
 		// A close behind the outcome check goes through the single update, where the check runs.
 		if (
 			c.get('actorType') === 'agent' &&
@@ -3199,15 +3414,28 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			continue
 		}
 
+		// A bet moves to active or live only with a countable success event, read as it will be
+		// after this patch so one call can fix the field and move the bet.
+		const successEventMessage = successEventRefusal({
+			type: existing.type,
+			fromStatus: existing.status,
+			toStatus: patch.status,
+			metadata: { ...(existing.metadata as Record<string, unknown> | null), ...patchMetadata },
+		})
+		if (successEventMessage) {
+			results.push({ id, ok: false, error: successEventMessage })
+			continue
+		}
+
 		const updateData: Partial<typeof objects.$inferInsert> = { updatedAt: now }
 		if (patch.title !== undefined) updateData.title = patch.title
 		if (patch.content !== undefined) updateData.content = patch.content
 		if (patch.status !== undefined) updateData.status = patch.status
 		if (patch.driver !== undefined) updateData.driver = patch.driver
-		if (patch.metadata !== undefined) {
+		if (patchMetadata !== undefined) {
 			updateData.metadata = existing.metadata
-				? { ...(existing.metadata as Record<string, unknown>), ...patch.metadata }
-				: patch.metadata
+				? { ...(existing.metadata as Record<string, unknown>), ...patchMetadata }
+				: patchMetadata
 		}
 
 		const resultEntry: ResultEntry = { id, ok: true }
@@ -3310,9 +3538,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 							type: edge.type,
 							createdBy: actorId,
 						})
-						.onConflictDoNothing({
-							target: [relationships.sourceId, relationships.targetId, relationships.type],
-						})
+						.onConflictDoNothing(openLinkConflictTarget)
 						.returning()
 					if (!created) continue
 					edgesAdded += 1
@@ -3387,7 +3613,9 @@ app.openapi(deleteObjectRoute, async (c) => {
 				? await tx
 						.select()
 						.from(relationships)
-						.where(and(eq(relationships.sourceId, id), eq(relationships.type, 'in_loop')))
+						.where(
+							and(openLinks, eq(relationships.sourceId, id), eq(relationships.type, 'in_loop')),
+						)
 				: []
 		removedMemberObjectIds = loopMembership.map((edge) => edge.targetId)
 

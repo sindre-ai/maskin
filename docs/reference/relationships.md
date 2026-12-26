@@ -2,12 +2,12 @@
 title: Relationships
 slug: relationships
 description: The relationship primitive — edge types and how to list and create them between objects.
-last_updated: 2026-11-12
+last_updated: 2026-12-23
 ---
 
 # Relationships
 
-A relationship is one row in the `relationships` table: a typed, directed edge from a source to a target. Each end is an object, a file, a chat (`conversation`) or a session. The pair (source, target, type) is unique, so creating the same edge twice returns the existing one.
+A relationship is one row in the `relationships` table: a typed, directed edge from a source to a target. Each end is an object, a file, a chat (`conversation`) or a session. While an edge is open, the pair (source, target, type) is unique, so creating the same edge twice returns the existing one.
 
 ## Edge types
 
@@ -19,6 +19,13 @@ Workspaces start with five types you write yourself: `informs`, `breaks_into`, `
 | `in_loop` | loop → member object | An object is put into a loop. |
 | `spawned` | chat → session | A chat starts an agent session. `metadata.messageId` is the message that started it. |
 | `produced_by` | session → object or file | A session creates an object or file. |
+
+## Closing an edge
+
+Closing an edge gives it an end date (`endedAt`) and deletes nothing. A closed edge drops out of lists, graph walks (`get_objects` with relationships, `traverse_graph`) and every internal read, so it no longer counts as a current fact. The same edge (source, target, type) can then be created again as a new open edge. Existing edges are all open.
+
+- REST: `POST /api/relationships/{id}/close` closes an edge (repeating it keeps the first end date). `GET /api/relationships?include_closed=true` lists closed edges too.
+- The MCP tools do not expose closing or `include_closed` yet.
 
 ## Tools
 

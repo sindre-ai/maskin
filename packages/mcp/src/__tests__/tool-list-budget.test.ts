@@ -62,10 +62,28 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // read was taken; the test passes at this number when run on the merged head.
 // Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
-// Raised 23 Dec 2026 for the list_work and get_work tools (read-only, short wording): about 1,440
-// characters measured on a stand-alone copy of their two schemas with the same schema conversion,
-// not by running this test; CI's first read sets the final number.
-const TOOL_LIST_BUDGET = 226_100
+// Raised 23 Dec 2026 for similar_items wording and possible_duplicate_of on create_objects:
+// 224,759 characters measured by CI on the PR branch, so the budget is 225,000.
+// Raised 24 Dec 2026 for period_unit on update_loop targets (the wording of the targets argument):
+// 225,105 characters measured by CI on the PR branch, so the budget is 225,300.
+// Raised again 24 Dec 2026 for the metadata_date filter on query_data (a date field inside an item) and
+// the query: target source: 225,365 characters measured on that PR branch before period_unit landed
+// (about 111 more with it), so the budget is 225,600.
+// Raised 25 Dec 2026 on the period picker bet branch, where those two raises met: 225,711 characters
+// measured by running this test on the bet branch head, so the budget is 226,000.
+// Raised 25 Dec 2026 for the end-state list: register_end_state takes a kind, a work list and an
+// objects count. 226,164 characters measured by CI on the PR branch (453 over main's 225,711), so
+// the budget is 226,400.
+// Raised 26 Dec 2026 where the binary upload bet met main: the guard PR added expected_size_bytes,
+// expected_sha256 and allow_shrink to create_file and update_file (+1,602 characters over main's
+// 226,164), so about 227,766 on the merged list. Budget 228,000, set from the measured wire size
+// (248,086 bytes) and the guard's own measured delta, not from adding the two raises.
+// Raised 26 Dec 2026 for waits_for on set_next_step, update_next_step and schedule_next_step (about
+// 200 characters of wording each, estimated): main's 228,000 plus 600, so 228,600.
+// Raised 26 Dec 2026 for the list_work and get_work tools (read-only, short wording): about 1,440
+// characters measured on a stand-alone copy of their two schemas, not by running this test, on top of
+// main's 228,600, so 230,100. CI's first read sets the final number.
+const TOOL_LIST_BUDGET = 230_100
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

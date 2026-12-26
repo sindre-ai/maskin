@@ -38,6 +38,7 @@ import {
 	hasActivePaidPlan,
 } from '../lib/llm-source-mutex'
 import { logger } from '../lib/logger'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
@@ -60,7 +61,6 @@ import {
 	promoCodeTrialDays,
 	startTrialWithPromo,
 } from '../lib/trial-promo'
-import { extractClientIp } from '../lib/trusted-proxy'
 import type { WorkspaceSettings } from '../lib/types'
 import { assertWorkspaceWriterRole, isWorkspaceHumanAdminOrOwner } from '../lib/workspace-auth'
 import { countHumanMembers } from '../lib/workspace-capacity'
@@ -979,11 +979,6 @@ app.openapi(trialSetupRoute, async (c) => {
 	}
 })
 
-function promoCallerIp(c: { req: { raw: Request; header(name: string): string | undefined } }) {
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	return extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
-}
-
 function promoRateLimited(retryAfterMs: number) {
 	return {
 		retryAfter: String(Math.ceil(retryAfterMs / 1000)),
@@ -998,7 +993,7 @@ app.openapi(trialPromoCheckRoute, async (c) => {
 	if (!(await isWorkspaceHumanAdminOrOwner(db, c.get('actorId'), workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', TRIAL_FORBIDDEN_MESSAGE), 403)
 	}
-	const limit = hitPromoRateLimit(c.get('actorId'), promoCallerIp(c))
+	const limit = hitPromoRateLimit(c.get('actorId'), requestClientIp(c))
 	if (!limit.allowed) {
 		const limited = promoRateLimited(limit.retryAfterMs)
 		c.header('Retry-After', limited.retryAfter)
@@ -1034,7 +1029,7 @@ app.openapi(trialStartRoute, async (c) => {
 		)
 	}
 	if (promo_code) {
-		const limit = hitPromoRateLimit(c.get('actorId'), promoCallerIp(c))
+		const limit = hitPromoRateLimit(c.get('actorId'), requestClientIp(c))
 		if (!limit.allowed) {
 			const limited = promoRateLimited(limit.retryAfterMs)
 			c.header('Retry-After', limited.retryAfter)

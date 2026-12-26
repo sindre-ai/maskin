@@ -2,6 +2,7 @@ import { events, relationships } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { vi } from 'vitest'
 import { maybeEmitKnowledgeReferenceFromEdge } from '../../lib/analytics/knowledge-events'
+import { openLinkConflictTarget } from '../../lib/relationship-links'
 import { insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
@@ -139,9 +140,7 @@ describe('T2 — derived_from → knowledge auto-emit (integration)', () => {
 				type: 'derived_from',
 				createdBy: getTestActorId(),
 			})
-			.onConflictDoNothing({
-				target: [relationships.sourceId, relationships.targetId, relationships.type],
-			})
+			.onConflictDoNothing(openLinkConflictTarget)
 			.returning()
 
 		// ON CONFLICT DO NOTHING is the shape the route uses — a dup returns

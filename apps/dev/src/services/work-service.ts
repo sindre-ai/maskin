@@ -12,7 +12,7 @@
  * throws, so a bug here cannot stop a session from starting or strand one that has ended.
  * reconcileWorkItems() is the backstop for an item whose close was missed.
  *
- * Docs: docs/reference/work.md. Table: 0202_work_items.sql.
+ * Docs: docs/reference/work.md. Table: 0207_work_items.sql.
  */
 import type { Database, Transaction } from '@maskin/db'
 import { type WorkItemOutcome, sessions, workItemClaims, workItems } from '@maskin/db/schema'

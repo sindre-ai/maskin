@@ -36,7 +36,7 @@ services:
       dockerfile: apps/dev/Dockerfile
       args:
         VITE_MASKIN_COMMIT_SHA: ${SOURCE_COMMIT:-}
-    command: ["sh", "-c", "node packages/db/dist/migrate.js && pnpm --filter @maskin/dev exec tsx scripts/seed-marketplace.ts && node apps/dev/dist/index.js"]
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
     healthcheck:
       test:
         [

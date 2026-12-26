@@ -2,7 +2,10 @@ import { EventEmitter } from 'node:events'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { vi } from 'vitest'
 import { trackCommentResponderResolved } from '../../lib/analytics/comment-responder-events'
-import { claimCommentResponder } from '../../lib/comment-responder-claims'
+import {
+	claimCommentResponder,
+	getCommentResponderClaimHolder,
+} from '../../lib/comment-responder-claims'
 import { PlanCapExceededError } from '../../lib/llm-routing'
 import { configureSessionLifecycle } from '../../services/session-lifecycle'
 import {
@@ -27,6 +30,7 @@ vi.mock('../../lib/workspace-scope', () => ({
 // integration/comment-responder-claims.test.ts. Here it is stubbed so the scripted selects stay put.
 vi.mock('../../lib/comment-responder-claims', () => ({
 	claimCommentResponder: vi.fn().mockResolvedValue(true),
+	getCommentResponderClaimHolder: vi.fn().mockResolvedValue('thread_reply'),
 	releaseCommentResponderClaim: vi.fn().mockResolvedValue(undefined),
 }))
 
@@ -65,6 +69,7 @@ describe('CommentDispatcher', () => {
 		})
 		vi.mocked(trackCommentResponderResolved).mockClear()
 		vi.mocked(claimCommentResponder).mockResolvedValue(true)
+		vi.mocked(getCommentResponderClaimHolder).mockResolvedValue('thread_reply')
 	})
 
 	afterEach(() => {
@@ -356,6 +361,22 @@ describe('CommentDispatcher', () => {
 			'Comment fallback stood down: another responder session holds the claim',
 			expect.objectContaining({ actor_id: 'driver-1', source_comment_event_id: 42 }),
 		)
+	})
+
+	it('reports nothing when another copy of the dispatcher holds the claim', async () => {
+		vi.mocked(claimCommentResponder).mockResolvedValueOnce(false)
+		vi.mocked(getCommentResponderClaimHolder).mockResolvedValueOnce('comment_fallback')
+		mockResults.selectQueue = [
+			[{ actorId: 'human-author', actorType: 'human', data: { content: 'hi', mentions: [] } }],
+			[{ driver: 'driver-1' }],
+		]
+
+		dispatcher.start()
+		await fire(baseEvent({ actor_id: 'human-author' }))
+
+		expect(sessionManager.createSession).not.toHaveBeenCalled()
+		// The copy that holds the claim reports the comment; this one must not report it twice.
+		expect(vi.mocked(trackCommentResponderResolved)).not.toHaveBeenCalled()
 	})
 
 	it('tells a mentioned agent to reply inside the thread it was triggered by', async () => {

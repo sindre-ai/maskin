@@ -27,6 +27,12 @@ export interface StorageProvider {
 	 * through ffmpeg). The caller must consume or destroy it.
 	 */
 	getStream(key: string): Promise<Readable>
+	/**
+	 * Copies an object to a new key inside the bucket, without the bytes passing through the
+	 * caller. Throws when the source does not exist. One request, so it holds for objects up to
+	 * 5 GiB (the storage service's limit for a single copy).
+	 */
+	copy(sourceKey: string, destinationKey: string): Promise<void>
 	list(prefix: string): Promise<string[]>
 	listWithMetadata(prefix: string): Promise<{ key: string; size: number }[]>
 	delete(key: string): Promise<void>

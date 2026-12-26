@@ -1,12 +1,13 @@
 import { useEditableMarkdown } from '@/components/files/editable-markdown-stage'
 import { FileActionsMenu } from '@/components/files/file-actions-menu'
-import { isHtml } from '@/components/files/file-body'
+import { isHtml, isPdf } from '@/components/files/file-body'
 import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/files/file-read-view'
 import { FileTagChips } from '@/components/files/file-tags'
 import { ModeHint } from '@/components/files/mode-hint'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
 import type { ReceiverAgent } from '@/components/files/round-receiver'
+import { SignPdfDialog } from '@/components/files/sign-pdf-dialog'
 import {
 	type DesignFrameApi,
 	type ElementChange,
@@ -66,7 +67,7 @@ import { pickTarget, resolveProvenance, withReceivers } from '@/lib/viewer-prove
 import { useWorkspace } from '@/lib/workspace-context'
 import type { TextCommentHighlight } from '@maskin/markdown/react/editor'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Crosshair, MapPin, MoreHorizontal, MousePointer2 } from 'lucide-react'
+import { Crosshair, MapPin, MoreHorizontal, MousePointer2, PenLine } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // URL search params for the deep-link contract (spec §Solution sketch):
@@ -1217,8 +1218,29 @@ function TopBarActions({
 	commentCount: number | null
 }) {
 	const canWrite = useCanWrite()
+	const [signOpen, setSignOpen] = useState(false)
 	return (
 		<div className="flex items-center gap-1">
+			{isPdf(file.mimeType) && canWrite && (
+				<>
+					<Button
+						variant="ghost"
+						size="sm"
+						className="max-md:h-11"
+						onClick={() => setSignOpen(true)}
+						aria-label="Sign this PDF"
+					>
+						<PenLine size={14} />
+						<span className="hidden lg:inline">Sign</span>
+					</Button>
+					<SignPdfDialog
+						file={file}
+						workspaceId={file.workspaceId}
+						open={signOpen}
+						onOpenChange={setSignOpen}
+					/>
+				</>
+			)}
 			{showAnnotate && designLabel && !mobileMode && (
 				<>
 					<ModeHint review={annotateMode} />

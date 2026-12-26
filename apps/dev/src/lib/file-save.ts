@@ -103,7 +103,7 @@ export class FileSaveTimeoutError extends Error {
 }
 
 // SQLSTATE 55P03 = lock_not_available, raised when lock_timeout expires.
-function isLockTimeout(err: unknown): boolean {
+export function isLockTimeout(err: unknown): boolean {
 	for (let e: unknown = err, depth = 0; e && depth < 3; depth++) {
 		if (typeof e === 'object' && (e as { code?: unknown }).code === '55P03') return true
 		e = e instanceof Error ? e.cause : undefined
@@ -155,6 +155,12 @@ export interface SaveFileInput {
 	 * the if_match check. A throw rolls the save back and nothing is written.
 	 */
 	buildBytes?: (current: Buffer, tx: Transaction) => Promise<Buffer>
+	/**
+	 * Runs under the row lock, after the if_match check and before anything is uploaded,
+	 * when the save replaces the bytes with newBytes. Gets the row as it is now. A throw
+	 * rolls the save back and nothing is written.
+	 */
+	beforeReplace?: (locked: FileRow) => void
 	/**
 	 * Runs in the same transaction after the row is updated and before commit.
 	 * A throw rolls back and the old bytes are put back, like a failed commit.
@@ -242,6 +248,8 @@ export async function saveFile(
 			if (input.ifMatch !== undefined && storedHash !== input.ifMatch) {
 				throw new FileVersionConflictError(storedHash as string)
 			}
+
+			if (input.newBytes !== null) input.beforeReplace?.(locked)
 
 			let newBytes =
 				input.buildBytes && oldBytes ? await input.buildBytes(oldBytes, tx) : input.newBytes

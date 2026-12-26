@@ -7,15 +7,19 @@ import { sql } from './global-setup'
 // purpose with a reason. A new table with an actor column fails this test until someone decides
 // which, which is how the push-token tables were missed the first time.
 
-/** Deleted by routes/account.ts. */
+/** Deleted by routes/account.ts. comment_mentions has no foreign key, so only the deletion test sees it. */
 const ERASED = new Set([
 	'api_keys',
+	'conversation_participants',
 	'device_auth_codes',
 	'device_tokens',
 	'for_you_dismissals',
+	'job_go_aheads',
 	'live_activity_cards',
 	'live_activity_follows',
 	'live_activity_tokens',
+	'message_reactions',
+	'message_thread_reads',
 	'notification_preferences',
 	'notifications',
 	'oauth_grants',
@@ -27,6 +31,7 @@ const ERASED = new Set([
 	'star_state',
 	'subscriptions',
 	'user_display_settings',
+	'voice_sessions',
 	'web_push_subscriptions',
 	'workspace_members',
 ])
@@ -39,10 +44,7 @@ const KEPT: Record<string, string> = {
 	objects: 'content authored or driven by the person is kept, attributed to the deleted user',
 	relationships: 'content edge created by the person is kept',
 	messages: 'chat content is kept, attributed to the deleted user',
-	message_reactions: 'attached to kept messages',
-	message_thread_reads: 'attached to kept threads',
 	conversations: 'created_by on a kept conversation',
-	conversation_participants: 'membership record of a kept conversation',
 	conversation_pending_turns: 'agent turn queue of a kept conversation (agent actor, not a person)',
 	files: 'content authored by the person is kept',
 	file_comments: 'content authored by the person is kept',
@@ -50,8 +52,6 @@ const KEPT: Record<string, string> = {
 	file_proposal_changes: 'decided_by on a kept proposal; the decision stays with the deleted user',
 	next_steps:
 		'owner / created_by / blocked-on actor of a step on a kept object (owner and created_by are ON DELETE SET NULL); the step stays, attributed to the deleted user',
-	job_go_aheads:
-		'granted_by is the person who said yes on a kept job; the row stays as the record of who allowed what (it ends when the job closes), attributed to the deleted user',
 	done_when_lines:
 		'approved_by is the person who approved a kept job\u2019s list (ON DELETE SET NULL); the lines stay as the record of what was agreed',
 	job_outcomes:
@@ -82,7 +82,6 @@ const KEPT: Record<string, string> = {
 		'checker and author are agents; the row holds ids, a content hash and check counts, no message text, and belongs to a kept draft',
 	check_eval_cases:
 		'answered_by is who approved a kept draft; the stored text is a copy of that draft, which account deletion keeps too, attributed to the deleted user',
-	voice_sessions: 'call record in a kept workspace',
 	imports: 'import record in a kept workspace',
 	orphan_thread_detections: 'internal detector state keyed on a kept thread',
 	// Agent-side tables: the actor_id is an agent, not the person.
@@ -95,11 +94,10 @@ const KEPT: Record<string, string> = {
 	blocked_tool_calls: 'audit row of a refused tool call by an agent actor, in a kept workspace',
 	comment_responder_claims:
 		'dedupe ledger of which agent answers a kept comment (agent actor, not a person); cascades with the comment event',
-	// Known gaps, not fixed here (follow-up): these can still carry the person's identity.
 	integrations:
-		'FOLLOW-UP: actor_id = who connected it; may hold a personal credential. Workspace-owned, so not erased here',
+		'created_by / actor_id is who connected it. The route wipes the secret and its key, marks the row inactive (needs a reconnect) and notifies the owners; the row, its config and other people\u2019s agent access stay so an owner can reconnect. owner_actor_id is a pointer to an agent',
 	workspace_invitations:
-		'FOLLOW-UP: invited_by / accepted_by on invites; may keep an invitee email after the account is erased',
+		'invited_by / accepted_by / revoked_by on invites of other workspaces; the row stays, the person\u2019s address on it is blanked by the route',
 }
 
 describe('guard: account deletion answers for every table that references an actor', () => {

@@ -25,6 +25,7 @@ export const HOSTED_GATED_PROVIDERS: ReadonlySet<string> = new Set([
 	'google-drive',
 	'google-meet',
 	'google-search-console',
+	'icloud',
 	'linkedin-unipile',
 	'microsoft',
 	'slack',

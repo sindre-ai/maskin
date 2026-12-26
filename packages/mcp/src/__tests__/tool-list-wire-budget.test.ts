@@ -46,9 +46,20 @@ import { createMcpServer } from '../server'
 // taken; the test passes at this number when run on the merged head.
 // Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
-// Raised 23 Dec 2026 for the list_work and get_work tools: about 1,440 characters of tool list plus
-// their names, estimated at 1,700 and not measured by running this test.
-const WIRE_TOOL_LIST_BUDGET = 247_300
+// Raised 24 Dec 2026 for the metadata_date filter on query_data and the query: target source:
+// 245,561 bytes measured here on the PR branch, so the budget is 245,800.
+// Raised 25 Dec 2026 on the period picker bet branch, where those two raises met: 245,907 bytes
+// measured by running this test on the bet branch head, so the budget is 246,200.
+// Raised 25 Dec 2026 for the end-state list on register_end_state: 246,360 bytes measured by CI on
+// the PR branch (453 over main's 245,907), so the budget is 246,600.
+// Raised 26 Dec 2026 where the binary upload bet met main: the guard PR's create_file and update_file
+// params (expected_size_bytes, expected_sha256, allow_shrink) on top of main's iCloud mail raise.
+// 248,086 bytes measured on the merged list, so the budget is 248,300 (not the two raises added).
+// Raised 26 Dec 2026 for waits_for on the three next-step tools (about 250 bytes each, estimated):
+// main's 248,300 plus 800, so 249,100.
+// Raised 26 Dec 2026 for the list_work and get_work tools: about 1,700 bytes (tool list plus names),
+// estimated and not measured by running this test, on top of main's 249,100, so 250,800.
+const WIRE_TOOL_LIST_BUDGET = 250_800
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

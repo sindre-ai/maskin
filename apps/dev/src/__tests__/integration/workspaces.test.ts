@@ -1582,7 +1582,13 @@ describe('Workspaces Integration', () => {
 			)
 			const ws = await createRes.json()
 
-			for (const name of ['gmail-mail', 'hubspot-crm', 'microsoft-365', 'wordpress-site']) {
+			for (const name of [
+				'gmail-mail',
+				'hubspot-crm',
+				'icloud-mail',
+				'microsoft-365',
+				'wordpress-site',
+			]) {
 				const [skill] = await db
 					.select({ id: workspaceSkills.id, isValid: workspaceSkills.isValid })
 					.from(workspaceSkills)

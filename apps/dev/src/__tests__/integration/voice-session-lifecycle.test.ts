@@ -6,6 +6,8 @@ import voiceSessionsRoutes, { setVoiceInvokeToolFactory } from '../../routes/voi
 import {
 	type CreateRealtimeCallFn,
 	type OpenRealtimeSocketFn,
+	attachVoiceCall,
+	heldVoiceCallIds,
 	setCreateRealtimeCallFn,
 	setOpenRealtimeSocketFn,
 } from '../../services/voice-realtime-call'
@@ -16,7 +18,7 @@ import {
 } from '../../services/voice-session-lifecycle'
 import {
 	VoiceSessionTimeoutSweeper,
-	endAllLiveVoiceSessions,
+	endHeldVoiceSessions,
 } from '../../services/voice-session-timeout-sweeper'
 import { insertActor, insertWorkspace } from '../factories'
 import { createIntegrationApp, db, getTestActorId } from './global-setup'
@@ -227,13 +229,49 @@ describe('VoiceSessionTimeoutSweeper', () => {
 	})
 })
 
-describe('endAllLiveVoiceSessions', () => {
-	it('ends live rows as server_stop', async () => {
+describe('endHeldVoiceSessions', () => {
+	it('ends the calls this copy holds and leaves a call another copy holds running', async () => {
+		// Two copies of the app share this database. This one holds call A through its server socket;
+		// call B was accepted by the other copy, so it has a row but no socket here.
+		// One live call per human (partial unique index), so each call gets its own person.
+		const [heldHuman, otherHuman] = await Promise.all([insertActor(db), insertActor(db)])
+		const { session: held, agent } = await seedCall({ humanId: heldHuman.id })
+		const { session: other } = await seedCall({ humanId: otherHuman.id })
+		let onOpen: (() => void) | undefined
+		const openSocket: OpenRealtimeSocketFn = (_url, _key, handlers) => {
+			onOpen = handlers.onOpen
+			return { send: () => {}, close: () => {} }
+		}
+		const attached = attachVoiceCall({
+			db,
+			session: held,
+			agentName: agent.name,
+			invokeTool: vi.fn(),
+			readOnlyTools: new Set(),
+			callId: 'rtc_held',
+			apiKey: 'sk-test',
+			callsUrl: 'https://api.openai.com/v1/realtime/calls',
+			openSocket,
+		})
+		onOpen?.()
+		expect(await attached).toBe(true)
+		expect(heldVoiceCallIds()).toContain(held.id)
+		expect(heldVoiceCallIds()).not.toContain(other.id)
+
+		await endHeldVoiceSessions(db, heldVoiceCallIds())
+
+		const heldRow = await reload(held.id)
+		expect(heldRow?.status).toBe('ended')
+		expect(heldRow?.endedReason).toBe('server_stop')
+		const otherRow = await reload(other.id)
+		expect(otherRow?.status).toBe('active')
+		expect(otherRow?.endedReason).toBeNull()
+	})
+
+	it('ends nothing when this copy holds no calls', async () => {
 		const { session } = await seedCall()
-		await endAllLiveVoiceSessions(db)
-		const row = await reload(session.id)
-		expect(row?.status).toBe('ended')
-		expect(row?.endedReason).toBe('server_stop')
+		await endHeldVoiceSessions(db, [])
+		expect((await reload(session.id))?.status).toBe('active')
 	})
 })
 

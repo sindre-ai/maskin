@@ -120,7 +120,11 @@ public struct ThreadListSections: Equatable, Sendable {
 	}
 
 	public var isEmpty: Bool { new.isEmpty && earlier.isEmpty }
-	public var unreadCount: Int { new.count }
+	/// Unread replies across every thread: the number on the Threads row and chip. It counts messages,
+	/// not threads, so one busy thread with five new replies reads 5.
+	public var unreadCount: Int { new.reduce(0) { $0 + $1.summary.unreadCount } }
+	/// How many threads have at least one unread reply.
+	public var unreadThreadCount: Int { new.count }
 }
 
 /// The line under a chat's preview that counts replies you have not read in its threads

@@ -25,6 +25,21 @@ const ownerField = z
 	.uuid()
 	.describe('Who does it: an agent or a person in the workspace (actor id).')
 
+/**
+ * A step that is open but due more than this many hours away is a wait, and says what it waits
+ * on (`waits_for`). Sooner than that, the platform starts the next run itself when a run ends
+ * with the step open and due.
+ */
+export const NEXT_STEP_WAIT_HOURS = 4
+
+const waitsForField = z
+	.string()
+	.trim()
+	.min(1)
+	.max(NEXT_STEP_TEXT_MAX_CHARS)
+	.optional()
+	.describe(`What a step due over ${NEXT_STEP_WAIT_HOURS} hours away waits on. One sentence.`)
+
 const blockedOnFields = {
 	blocked_on_object_id: z
 		.string()
@@ -61,6 +76,7 @@ export const setNextStepSchema = z.object({
 		.optional()
 		.describe('Who does it. Defaults to you. Give an agent or a person in the workspace.'),
 	...blockedOnFields,
+	waits_for: waitsForField,
 	replace: z
 		.boolean()
 		.default(false)
@@ -86,6 +102,7 @@ export const scheduleNextStepSchema = z.object({
 		.describe(
 			'Who does it. Defaults to you: you are woken at due_at on this object. Another agent: a task is created for them and the step waits on it. A person: the step is stored and nobody is woken.',
 		),
+	waits_for: waitsForField,
 	replace: z
 		.boolean()
 		.default(false)
@@ -118,6 +135,7 @@ export const updateNextStepSchema = z.object({
 		.optional()
 		.describe('What shows it is done (a link, a result), or why it was skipped.'),
 	...blockedOnFields,
+	waits_for: waitsForField,
 })
 
 export const nextStepResponseSchema = z.object({
@@ -131,6 +149,7 @@ export const nextStepResponseSchema = z.object({
 	blocked_on_actor_id: z.string().uuid().nullable(),
 	blocked_on_decision_comment_id: z.number().nullable(),
 	blocked_reason: z.string().nullable(),
+	waits_for: z.string().nullable(),
 	evidence: z.string().nullable(),
 	wake_count: z.number(),
 	created_by: z.string().uuid().nullable(),
@@ -148,6 +167,35 @@ export const scheduleNextStepResponseSchema = z.object({
 		z.object({ kind: z.literal('none'), reason: z.string() }),
 	]),
 })
+
+/**
+ * Why the platform did or did not start the next run on a task when a run ended. Written on the
+ * `session_continuation` event and read back for the line on the task.
+ */
+export const CONTINUATION_STOP_REASONS = [
+	'done',
+	'blocked_on_person',
+	'blocked_on_object',
+	'waiting_with_reason',
+	'cap_in_a_row',
+	'cap_per_day',
+	'cap_cost',
+	'nothing_changed',
+	'paused',
+	'not_applicable',
+] as const
+export type ContinuationStopReason = (typeof CONTINUATION_STOP_REASONS)[number]
+
+/** What the task shows about the runs the platform started on its own: how often, and why it last stopped. */
+export const nextStepContinuationSchema = z.object({
+	sessions_today: z.number().int().nonnegative(),
+	cost_today_usd: z.number().nonnegative(),
+	last_stop_reason: z.enum(CONTINUATION_STOP_REASONS).nullable(),
+	/** What the last stop waited on, in words: a person's name, or the step's own waits_for. */
+	last_stop_detail: z.string().nullable(),
+	last_decision_at: z.string().nullable(),
+})
+export type NextStepContinuation = z.infer<typeof nextStepContinuationSchema>
 
 export type ScheduleNextStepInput = z.infer<typeof scheduleNextStepSchema>
 export type SetNextStepInput = z.infer<typeof setNextStepSchema>

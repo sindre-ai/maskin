@@ -44,6 +44,7 @@ import { FileSaveTimeoutError, sha256Hex } from '../lib/file-save'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { logger } from '../lib/logger'
 import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
+import { openLinks } from '../lib/relationship-links'
 import {
 	getWorkspaceRole,
 	isWorkspaceHumanNonViewer,
@@ -181,6 +182,7 @@ app.openapi(createProposalRoute, (async (c) => {
 		.innerJoin(objects, eq(objects.id, relationships.sourceId))
 		.where(
 			and(
+				openLinks,
 				eq(relationships.targetId, fileId),
 				eq(relationships.type, 'attached'),
 				eq(relationships.sourceType, 'object'),

@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, objects, relationships, workspaces } from '@maskin/db/schema'
 import { buildWebAppHref, stripTrailingSlash } from '@maskin/shared'
 import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm'
+import { openLinks } from '../lib/relationship-links'
 import type { WorkspaceSettings } from '../lib/types'
 
 const MAX_ACTIVE_BETS = 10
@@ -43,7 +44,8 @@ const UNWATCHED_RUN_GUIDANCE = `Nobody is watching this run and nobody can answe
  * Wording for chats only. A request for a result you can count is not a request for a step, so the
  * agent writes the target down first and the platform reads the real number when each turn ends.
  */
-const CHAT_END_STATE_GUIDANCE = `When a person asks for a result you can count ("inbox zero"), call register_end_state first. Each turn is then checked against the real count and sent back while it is short, so keep going until it is reached, or name each thing you could not do and why.`
+const CHAT_END_STATE_GUIDANCE =
+	'When a request has a finish line, call register_end_state first with a work_list of what you were asked for (or a count). Each turn is checked against it and sent back while an item is open, so keep going; mark an item needs_person only if it waits on them.'
 
 /**
  * Briefing block for every session: prepended to the ACTION_PROMPT of
@@ -312,7 +314,13 @@ export async function collectBriefingFacts(
 		? await db
 				.select()
 				.from(relationships)
-				.where(and(inArray(relationships.sourceId, betIds), eq(relationships.type, 'breaks_into')))
+				.where(
+					and(
+						openLinks,
+						inArray(relationships.sourceId, betIds),
+						eq(relationships.type, 'breaks_into'),
+					),
+				)
 		: []
 
 	const taskIds = childRels.map((r) => r.targetId)
