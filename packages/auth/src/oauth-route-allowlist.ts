@@ -203,6 +203,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/objects/:id/outcome',
 	'GET /api/objects/:id/references',
 	'GET /api/objects/:id/held-sends',
+	// The work-state popover reads this from the web app, and no MCP tool calls it.
+	'GET /api/objects/:id/session-activity',
 	'DELETE /api/objects/:id/star',
 	'POST /api/objects/:id/star',
 	'POST /api/objects/:id/undo-write',
