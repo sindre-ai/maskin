@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, generateKeyPairSync, verify } from 'node:crypto'
+import { createHash, generateKeyPairSync, verify } from 'node:crypto'
 import { actorIdentities, actors, apiKeys, workspaceMembers } from '@maskin/db/schema'
 import { and, eq, isNull } from 'drizzle-orm'
 import { afterEach, beforeEach, vi } from 'vitest'
@@ -143,12 +143,16 @@ async function callback(
 	return res
 }
 
-function complete(jar: Map<string, string>, body: Record<string, unknown> = {}) {
-	return app().request('/api/auth/social/complete', {
+// Reads the response cookies back into the jar, as a browser does: a finished sign-in clears
+// the pending cookie.
+async function complete(jar: Map<string, string>, body: Record<string, unknown> = {}) {
+	const res = await app().request('/api/auth/social/complete', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', ...cookieHeader(jar) },
 		body: JSON.stringify(body),
 	})
+	cookiesFrom(res, jar)
+	return res
 }
 
 async function signInVia(claims: Record<string, unknown>, user?: unknown) {
@@ -183,7 +187,7 @@ describe('the client secret', () => {
 			verify(
 				'sha256',
 				Buffer.from(`${header}.${payload}`),
-				{ key: createPublicKey(publicKey), dsaEncoding: 'ieee-p1363' },
+				{ key: publicKey, dsaEncoding: 'ieee-p1363' },
 				Buffer.from(signature, 'base64url'),
 			),
 		).toBe(true)

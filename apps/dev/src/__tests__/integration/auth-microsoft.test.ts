@@ -109,12 +109,16 @@ async function callback(jar: Map<string, string>, claims: Record<string, unknown
 	return res
 }
 
-function complete(jar: Map<string, string>, body: Record<string, unknown> = {}) {
-	return app().request('/api/auth/social/complete', {
+// Reads the response cookies back into the jar, as a browser does: a finished sign-in clears
+// the pending cookie.
+async function complete(jar: Map<string, string>, body: Record<string, unknown> = {}) {
+	const res = await app().request('/api/auth/social/complete', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', ...cookieHeader(jar) },
 		body: JSON.stringify(body),
 	})
+	cookiesFrom(res, jar)
+	return res
 }
 
 async function signInVia(claims: Record<string, unknown>) {
