@@ -51,7 +51,12 @@ export type {
 	UpdateFileCommentInput,
 	WorkspaceDeletionPreview,
 }
-import { DATA_QUERY_MAX_PAGE_SIZE, type ItemTypeProposal, parseRelativeBound } from '@maskin/shared'
+import {
+	DATA_QUERY_MAX_PAGE_SIZE,
+	type ItemTypeProposal,
+	type NextStepContinuation,
+	parseRelativeBound,
+} from '@maskin/shared'
 import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
@@ -2228,6 +2233,20 @@ export const api = {
 				keepServerErrorMessage: true,
 			}),
 		get: (workspaceId: string, id: string) => request<FileDetail>(`/files/${id}`, { workspaceId }),
+		/** The stored bytes of a file, streamed from the API. Used when `get` left the content out. */
+		raw: async (workspaceId: string, id: string, signal?: AbortSignal): Promise<ArrayBuffer> => {
+			const apiKey = getApiKey()
+			const res = await fetch(`${API_BASE}/files/${id}/raw`, {
+				headers: {
+					...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+					'X-Workspace-Id': workspaceId,
+					'X-Client-Source': 'ui',
+				},
+				...(signal ? { signal } : {}),
+			})
+			if (!res.ok) throw new ApiError(res.status, res.statusText)
+			return res.arrayBuffer()
+		},
 		create: (workspaceId: string, data: CreateFileInput) =>
 			request<FileDetail>('/files', { method: 'POST', body: data, workspaceId }),
 		createWithProgress: (
@@ -2523,6 +2542,8 @@ export interface NextStep {
 	blocked_on_actor_id: string | null
 	blocked_on_decision_comment_id: number | null
 	blocked_reason: string | null
+	/** What an open step due far away waits on, in one sentence. */
+	waits_for?: string | null
 	created_at: string
 	updated_at: string
 }
@@ -2611,6 +2632,9 @@ export interface ObjectResponse {
 	preview?: ObjectPreview | null
 	// Detail endpoint only: the open or blocked next step, null when there is none.
 	next_step?: NextStep | null
+	// Detail endpoint only, tasks: the runs the platform started on its own today and why it last
+	// stopped. Null when it never decided anything for the task.
+	continuation?: NextStepContinuation | null
 	// Detail endpoint only: the job's live go-ahead, null when there is none or the job is closed.
 	go_ahead?: GoAhead | null
 	// Detail endpoint only: the job's done-when list, null when it has none.

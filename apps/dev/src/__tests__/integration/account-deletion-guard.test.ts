@@ -94,9 +94,8 @@ const KEPT: Record<string, string> = {
 	blocked_tool_calls: 'audit row of a refused tool call by an agent actor, in a kept workspace',
 	comment_responder_claims:
 		'dedupe ledger of which agent answers a kept comment (agent actor, not a person); cascades with the comment event',
-	// Known gaps, not fixed here (follow-up): these can still carry the person's identity.
 	integrations:
-		'FOLLOW-UP: actor_id = who connected it; may hold a personal credential. Workspace-owned, so not erased here',
+		'created_by / actor_id is who connected it. The route wipes the secret and its key, marks the row inactive (needs a reconnect) and notifies the owners; the row, its config and other people\u2019s agent access stay so an owner can reconnect. owner_actor_id is a pointer to an agent',
 	workspace_invitations:
 		'invited_by / accepted_by / revoked_by on invites of other workspaces; the row stays, the person\u2019s address on it is blanked by the route',
 }

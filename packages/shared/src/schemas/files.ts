@@ -189,6 +189,10 @@ export const fileAnnotationsSchema = z.array(fileAnnotationSchema).max(MAX_ANNOT
 // only echo it back as if_match.
 export const contentHashSchema = z.string().regex(/^[0-9a-f]{64}$/, 'Expected a sha256 hex digest')
 
+// Optional checks on a content write, so a short or altered write is caught instead of stored.
+// expected_size_bytes is the decoded size; expected_sha256 is the hash of the decoded bytes.
+const expectedSizeBytesSchema = z.number().int().nonnegative().optional()
+
 export const createFileSchema = z
 	.object({
 		name: fileNameSchema,
@@ -198,6 +202,8 @@ export const createFileSchema = z
 		mime_type: mimeTypeSchema,
 		content: z.string(),
 		encoding: fileEncodingSchema.default('utf8'),
+		expected_size_bytes: expectedSizeBytesSchema,
+		expected_sha256: contentHashSchema.optional(),
 		/** A chat to link the file to. Left out, a session links the file to the chat it runs in. */
 		conversation_id: z.string().uuid().optional(),
 		/** A work item to attach the file to. */
@@ -208,6 +214,49 @@ export const createFileSchema = z
 	)
 
 export type CreateFileInput = z.infer<typeof createFileSchema>
+
+// -- Raw upload: POST /files/upload ------------------------------------------
+// The request body is the file's bytes (curl --data-binary @file); everything else is in the query.
+export const rawFileUploadQuerySchema = z.object({
+	name: fileNameSchema,
+	// Left out, inferred from the extension of `name`. The request's Content-Type is never used.
+	mime_type: mimeTypeSchema.optional(),
+	description: z.string().max(1000).optional(),
+	// When given, a body with a different size or hash is refused and nothing is kept.
+	expected_size_bytes: z.coerce.number().int().nonnegative().optional(),
+	expected_sha256: z
+		.string()
+		.regex(/^[0-9a-fA-F]{64}$/, 'Expected a sha256 hex digest')
+		.transform((hash) => hash.toLowerCase())
+		.optional(),
+})
+
+export type RawFileUploadQuery = z.infer<typeof rawFileUploadQuerySchema>
+
+// -- Raw replace: PUT /files/:id/upload --------------------------------------
+// Same shape as the create query, but the file already has a name and a type, so both are optional.
+// allow_shrink lifts the overwrite guard for a replace that is meant to make the file much smaller.
+export const rawFileReplaceQuerySchema = rawFileUploadQuerySchema.extend({
+	name: fileNameSchema.optional(),
+	allow_shrink: z
+		.enum(['true', 'false'])
+		.transform((value) => value === 'true')
+		.optional(),
+})
+
+export type RawFileReplaceQuery = z.infer<typeof rawFileReplaceQuerySchema>
+
+export const rawFileUploadResponseSchema = z.object({
+	id: z.string().uuid(),
+	name: z.string(),
+	mimeType: z.string(),
+	sizeBytes: z.number().int().nonnegative(),
+	sha256: contentHashSchema,
+	url: z.string().url(),
+	warnings: z.array(z.string()),
+})
+
+export type RawFileUploadResponse = z.infer<typeof rawFileUploadResponseSchema>
 
 // -- Partial edits ------------------------------------------------------------
 // A text file is changed by naming the exact text to replace, instead of
@@ -258,9 +307,19 @@ export const updateFileSchema = z
 		// mismatch with the stored hash is refused with 409 and nothing is
 		// written. Omitted = last write wins (MCP update_file, scripts).
 		if_match: contentHashSchema.optional(),
+		// Checks on a `content` write; ignored when no content is sent.
+		expected_size_bytes: expectedSizeBytesSchema,
+		expected_sha256: contentHashSchema.optional(),
+		// Lets a content write shrink the file sharply (see FILE_SHRINK_BLOCKED).
+		allow_shrink: z.boolean().optional(),
 	})
 	.refine(
-		(o) => Object.entries(o).some(([key, v]) => key !== 'if_match' && v !== undefined),
+		(o) =>
+			Object.entries(o).some(
+				([key, v]) =>
+					!['if_match', 'expected_size_bytes', 'expected_sha256', 'allow_shrink'].includes(key) &&
+					v !== undefined,
+			),
 		'At least one field must be provided',
 	)
 	.superRefine((data, ctx) => {
@@ -347,6 +406,10 @@ export const fileDetailSchema = fileListItemSchema.extend({
 	// Current content hash, to be echoed as if_match on the next save. Null only
 	// for a row nobody has hashed yet; GET fills it in on first read.
 	contentHash: contentHashSchema.nullable().optional(),
+	// sha256 of the stored bytes and integrity warnings (a file that looks cut off). Set on
+	// create and update responses.
+	sha256: contentHashSchema.optional(),
+	warnings: z.array(z.string()).optional(),
 	// Set on create/update responses when the save succeeded but the viewer
 	// will not render the content as written (e.g. outside resources in HTML).
 	warning: z.string().optional(),

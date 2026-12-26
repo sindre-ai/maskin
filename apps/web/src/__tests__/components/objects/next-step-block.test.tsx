@@ -1,5 +1,10 @@
-import { NextStepBlock, isNextStepOverdue } from '@/components/objects/next-step-block'
+import {
+	NextStepBlock,
+	continuationLine,
+	isNextStepOverdue,
+} from '@/components/objects/next-step-block'
 import type { NextStep } from '@/lib/api'
+import type { NextStepContinuation } from '@maskin/shared'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -38,6 +43,52 @@ const step = (over: Partial<NextStep> = {}): NextStep => ({
 	created_at: hours(-1),
 	updated_at: hours(-1),
 	...over,
+})
+
+const continuation = (over: Partial<NextStepContinuation> = {}): NextStepContinuation => ({
+	sessions_today: 3,
+	cost_today_usd: 1.2,
+	last_stop_reason: 'blocked_on_person',
+	last_stop_detail: 'Sebastian',
+	last_decision_at: hours(-1),
+	...over,
+})
+
+describe('continuationLine', () => {
+	it('says how often it ran and who it waits on', () => {
+		expect(continuationLine(continuation())).toBe(
+			'Ran 3 times today. Last stopped: waiting on Sebastian.',
+		)
+	})
+
+	it('says the stated reason of a wait', () => {
+		expect(
+			continuationLine(
+				continuation({
+					sessions_today: 1,
+					last_stop_reason: 'waiting_with_reason',
+					last_stop_detail: 'Dinero feed updates after 31 Dec',
+				}),
+			),
+		).toBe('Ran 1 time today. Last stopped: waiting for Dinero feed updates after 31 Dec.')
+	})
+
+	it('names the limit when a cap stopped it', () => {
+		expect(continuationLine(continuation({ last_stop_reason: 'cap_cost' }))).toBe(
+			'Ran 3 times today. Last stopped: reached the daily cost limit.',
+		)
+	})
+
+	it('has no line when nothing ran and the stop does not apply', () => {
+		expect(continuationLine(null)).toBeNull()
+		expect(
+			continuationLine(continuation({ sessions_today: 0, last_stop_reason: 'not_applicable' })),
+		).toBeNull()
+	})
+
+	it('leaves out the stop when the last decision was a start', () => {
+		expect(continuationLine(continuation({ last_stop_reason: null }))).toBe('Ran 3 times today.')
+	})
 })
 
 describe('isNextStepOverdue', () => {
@@ -94,5 +145,18 @@ describe('NextStepBlock', () => {
 			/>,
 		)
 		expect(screen.getByRole('link', { name: 'Fix the sign-up form' })).toBeInTheDocument()
+	})
+
+	it('shows the continuation line under the step when the task has a decision row', () => {
+		render(<NextStepBlock step={step()} continuation={continuation()} workspaceId="w1" />)
+		expect(document.querySelector('[data-continuation]')).toHaveTextContent(
+			'Ran 3 times today. Last stopped: waiting on Sebastian.',
+		)
+	})
+
+	it('shows the line alone when the task has no step left', () => {
+		render(<NextStepBlock step={null} continuation={continuation()} workspaceId="w1" />)
+		expect(document.querySelector('[data-continuation]')).toHaveTextContent('Ran 3 times today.')
+		expect(document.querySelector('[data-next-step]')).toBeNull()
 	})
 })

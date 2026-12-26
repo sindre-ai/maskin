@@ -490,14 +490,17 @@ struct LinkedItemStoreTests {
 	@Test("a second tap while approving does nothing")
 	func approveOnce() async {
 		let objects = FakeDraftsRemote()
-		objects.delay = .milliseconds(80)
 		let (store, _, _, _) = make(objects: objects)
 		objects.set(.success(draft(one, preview: preview())), for: one)
 		await store.resolve([LinkedTarget(kind: .object, uuid: one)])
+		// Set after resolve so only the approval is held open. Long enough that a stalled runner
+		// cannot finish it before the second tap; the test waits for the first tap to be in
+		// flight instead of sleeping a fixed time.
+		objects.delay = .milliseconds(500)
 		objects.queueApproval(.success(preview(hash: "h2", delivery: .approved)))
 		async let first = store.approve(objectID: one, preview: preview())
-		try? await Task.sleep(for: .milliseconds(20))
-		#expect(store.phase(of: one) == .approving)
+		let inFlight = await eventually { store.phase(of: one) == .approving }
+		#expect(inFlight)
 		let second = await store.approve(objectID: one, preview: preview())
 		_ = await first
 		if case .approved = second { Issue.record("second approval went through") }

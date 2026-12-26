@@ -14,6 +14,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { firmLookupsAvailable } from '@prospekt/api/firm-lookup/register-adapter'
 import { eq } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
+import { parseMcpApiError } from '../lib/analytics/file-events'
 import { type McpClient, classifyMcpClient, oauthClientLabel } from '../lib/analytics/mcp-client'
 import {
 	LEGACY_HANDSHAKE_METHOD,
@@ -300,6 +301,7 @@ app.post('/', async (c) => {
 			requestBody: body,
 			userAgent: c.req.header('User-Agent'),
 			responseBytes: captured.consume(),
+			requestBytes: parseContentLength(c.req.header('content-length')),
 			session,
 			elapsedMs,
 			plannedCalls,
@@ -712,6 +714,8 @@ interface EmitMcpTraceArgs {
 	/** Reduced to a client family before it is emitted; never stored raw. */
 	userAgent: string | undefined
 	responseBytes: Buffer
+	/** Content-Length of the POST. Null when the client sent none. */
+	requestBytes: number | null
 	session: McpSessionIdentity
 	/**
 	 * Wall-clock duration of the POST, measured at the request handler rather
@@ -721,6 +725,11 @@ interface EmitMcpTraceArgs {
 	plannedCalls: PlannedTracedCall[]
 	/** Undefined when the classifier faulted; the events then omit the era fields. */
 	era: McpEraClassification | undefined
+}
+
+function parseContentLength(header: string | undefined): number | null {
+	if (!header || !/^\d+$/.test(header.trim())) return null
+	return Number.parseInt(header, 10)
 }
 
 async function emitMcpTrace(args: EmitMcpTraceArgs): Promise<void> {
@@ -766,6 +775,7 @@ async function emitMcpTrace(args: EmitMcpTraceArgs): Promise<void> {
 		const isSingleCall = args.plannedCalls.length === 1
 		const durationMs = isSingleCall ? args.elapsedMs : null
 		const responseBytes = isSingleCall ? args.responseBytes.length : null
+		const requestBytes = isSingleCall ? args.requestBytes : null
 
 		await Promise.all(
 			args.plannedCalls.map(({ request, toolName, seq, tsMs }) => {
@@ -779,6 +789,9 @@ async function emitMcpTrace(args: EmitMcpTraceArgs): Promise<void> {
 				// Bucketed separately from a classified error so the two stay
 				// distinguishable: this is our own blind spot, not the tool's fault.
 				const unpaired = !response
+				// A tool that the API refused rethrows "API error N: message". Read the status and a
+				// class back from that text, so a failed create_file stops being just unclassified.
+				const apiError = error?.message ? parseMcpApiError(error.message) : null
 				return captureMcpToolCall(args.workspaceId, {
 					sessionId: args.session.id,
 					sessionSource: args.session.source,
@@ -790,10 +803,12 @@ async function emitMcpTrace(args: EmitMcpTraceArgs): Promise<void> {
 					errorClass: unpaired
 						? 'no-response'
 						: error
-							? (classifyMcpError(error) ?? 'unclassified')
+							? (classifyMcpError(error) ?? apiError?.errorClass ?? 'unclassified')
 							: null,
 					durationMs,
 					responseBytes,
+					requestBytes,
+					httpStatus: apiError?.httpStatus ?? null,
 					transport: 'http',
 					agentActorId,
 					// Whichever credential actually matched: an unknown caller or a bad

@@ -10,6 +10,7 @@ export function isExempt(path: string) {
 	return (
 		path === '/api/health' ||
 		path === '/api/health/db' ||
+		path === '/api/ready' ||
 		path.startsWith('/api/webhooks/') ||
 		path.startsWith('/api/internal/') ||
 		path === '/api/events' ||

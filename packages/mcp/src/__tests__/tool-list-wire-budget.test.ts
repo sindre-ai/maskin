@@ -52,9 +52,14 @@ import { createMcpServer } from '../server'
 // measured by running this test on the bet branch head, so the budget is 246,200.
 // Raised 25 Dec 2026 for the end-state list on register_end_state: 246,360 bytes measured by CI on
 // the PR branch (453 over main's 245,907), so the budget is 246,600.
-// Raised again 26 Dec 2026 when the Prospekt bet branch met main a second time: the two firm tools (about 3,500 bytes
-// after trimming, plus call_id on both) on top of main's 246,600. Estimated, not measured by running the test.
-const WIRE_TOOL_LIST_BUDGET = 250_300
+// Raised 26 Dec 2026 where the binary upload bet met main: the guard PR's create_file and update_file
+// params (expected_size_bytes, expected_sha256, allow_shrink) on top of main's iCloud mail raise.
+// 248,086 bytes measured on the merged list, so the budget is 248,300 (not the two raises added).
+// Raised 26 Dec 2026 for waits_for on the three next-step tools (about 250 bytes each, estimated):
+// main's 248,300 plus 800, so 249,100.
+// Raised 26 Dec 2026 when the Prospekt bet branch met main a third time: the two firm tools (about 3,700 bytes
+// after trimming, plus call_id on both) on top of main's 249,100. Estimated, not measured by running the test.
+const WIRE_TOOL_LIST_BUDGET = 252_800
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

@@ -1,5 +1,6 @@
 import { agentServers, sessions } from '@maskin/db/schema'
 import { describe, expect, it, vi } from 'vitest'
+import { ClaudeRefreshHoldError } from '../../lib/claude-oauth'
 import { LlmCredentialsUnavailableError } from '../../lib/llm-routing'
 import {
 	AgentServerAuthError,
@@ -768,6 +769,25 @@ describe('SessionDispatcher.dispatch', () => {
 		expect(startSession).not.toHaveBeenCalled()
 		expect(sess.agentServerId).toBeNull()
 	})
+
+	it('parks a launch held for a token refresh with its own retry delay and frees the slot', async () => {
+		const sess: SessionStub = {
+			id: 's-1',
+			status: 'starting',
+			agentServerId: null,
+			containerId: null,
+			startedAt: null,
+		}
+		const startSession = vi.fn()
+		const { dispatcher, buildStartRequest } = setup([sess], { startSession })
+		buildStartRequest.mockRejectedValueOnce(new ClaudeRefreshHoldError(15_000, 2, Date.now()))
+
+		const result = await dispatcher.dispatch('s-1', 'dispatch:s-1')
+
+		expect(result).toEqual({ kind: 'no_capacity', retryInMs: 15_000 })
+		expect(startSession).not.toHaveBeenCalled()
+		expect(sess.agentServerId).toBeNull()
+	})
 })
 
 describe('SessionDispatcher.dispatch — sticky assignment', () => {
@@ -906,5 +926,51 @@ describe('SessionDispatcher.dispatch — sticky assignment', () => {
 		// No active servers exist once the (failed) stale-pin release falls
 		// through to a fresh pick — the call still resolves, it never throws.
 		expect(result).toEqual({ kind: 'no_capacity' })
+	})
+})
+
+describe('SessionDispatcher.stopRun', () => {
+	const SERVERS: ServerStub[] = [
+		{ id: 'a', url: 'https://a.test', secret: 'sa', status: 'active' as never, max: 5 },
+		{ id: 'b', url: 'https://b.test', secret: 'sb', status: 'active' as never, max: 5 },
+	]
+	const unpinned = (): SessionStub => ({
+		id: 's-1',
+		status: 'failed',
+		agentServerId: null,
+		containerId: null,
+		startedAt: null,
+	})
+
+	it('asks every active server to stop a session that is not pinned to one', async () => {
+		const stopSession = vi.fn(async () => ({ stopped: 'sandbox-stopped' as const }))
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: fakeDb(SERVERS, [unpinned()]) as any,
+			buildStartRequest: async () => null,
+			clientFactory: () => makeClient({ stopSession }),
+		})
+
+		await dispatcher.stopRun('s-1')
+
+		expect(stopSession).toHaveBeenCalledTimes(2)
+		expect(stopSession).toHaveBeenCalledWith('s-1', { reason: 'fail', source: 'dispatch-queue' })
+	})
+
+	it('keeps going when one server does not answer', async () => {
+		const stopSession = vi
+			.fn()
+			.mockRejectedValueOnce(new Error('connection refused'))
+			.mockResolvedValueOnce({ stopped: 'sandbox-stopped' })
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: fakeDb(SERVERS, [unpinned()]) as any,
+			buildStartRequest: async () => null,
+			clientFactory: () => makeClient({ stopSession }),
+		})
+
+		await expect(dispatcher.stopRun('s-1')).resolves.toBeUndefined()
+
+		expect(stopSession).toHaveBeenCalledTimes(2)
 	})
 })

@@ -21,16 +21,16 @@
  *
  * Decisions are pure functions over facts read from the database, so each rule is tested apart.
  */
-import type { Database } from '@maskin/db'
+import type { Database, Transaction } from '@maskin/db'
 import { events, actors, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
 import {
 	CONTINUATION_REASONS,
 	FOR_YOU_KIND,
-	MAX_AUTOMATIC_CONTINUATIONS,
 	SELF_STARTED_REASONS,
 	type SessionImportance,
 	type SessionStartReason,
 	agentDailyBudgetSchema,
+	maxContinuationsInARow,
 	sessionImportance,
 	sessionStartReasonSchema,
 } from '@maskin/shared'
@@ -152,8 +152,11 @@ export function continuationStreak(sessions: StreakSession[], reason: SessionSta
 	return n
 }
 
-export function continuationCapReached(streak: number): boolean {
-	return streak >= MAX_AUTOMATIC_CONTINUATIONS
+export function continuationCapReached(
+	streak: number,
+	reason: SessionStartReason = 'self_wakeup',
+): boolean {
+	return streak >= maxContinuationsInARow(reason)
 }
 
 /**
@@ -262,11 +265,12 @@ const REASON_WORDS: Record<SessionStartReason, string> = {
 	sweep: 'sweep',
 	driver_wake: 'wake-on-change',
 	sent_back: 'sent-back',
+	continue: 'continue',
 	internal: 'internal',
 }
 
 export function capNoteText(reason: SessionStartReason): string {
-	return `I stopped starting this agent on its own here. It already ran ${MAX_AUTOMATIC_CONTINUATIONS} ${REASON_WORDS[reason]} runs in a row on this item, which is the limit. Next step for a person: reply to let it continue, hand the item to someone else, or close it.`
+	return `I stopped starting this agent on its own here. It already ran ${maxContinuationsInARow(reason)} ${REASON_WORDS[reason]} runs in a row on this item, which is the limit. Next step for a person: reply to let it continue, hand the item to someone else, or close it.`
 }
 
 // ── Facts from the database ────────────────────────────────────────────────
@@ -292,7 +296,7 @@ function readReason(config: unknown): SessionStartReason | null {
 }
 
 /** The newest sessions of this agent on this object, newest first. */
-async function readRecentSessions(
+export async function readRecentSessions(
 	db: Database,
 	params: { workspaceId: string; actorId: string; objectId: string },
 ): Promise<{ sessions: StreakSession[]; extendCommentIds: Set<number> }> {
@@ -358,7 +362,7 @@ async function readRecentSessions(
  * so the type is not filtered: the id is unique. The gate's own bookkeeping is left out, or its
  * note would count as the change that ends the quiet streak.
  */
-async function readObjectChangeTimes(
+export async function readObjectChangeTimes(
 	db: Database,
 	params: { workspaceId: string; objectId: string; since: Date; ignoreEventIds: Set<number> },
 ): Promise<Date[]> {
@@ -420,7 +424,7 @@ async function firstHumanOwner(db: Database, workspaceId: string): Promise<strin
  * One For You card per `dedupeKey` to the workspace's owners. The key is claimed under an advisory
  * lock against the audit events of cards already made, so a repeat refusal does not repeat the ask.
  */
-async function sendOwnerCard(
+export async function sendOwnerCard(
 	db: Database,
 	params: { workspaceId: string; dedupeKey: string; headline: string; rationale: string },
 ): Promise<void> {
@@ -600,9 +604,9 @@ async function leaveCapNote(
  * Asks the owners once per `dedupeKey`, and marks the object with the time of the ask so that a
  * person's reply afterwards is read as the answer (an extend), not as a change.
  */
-async function askOnce(
+export async function askOnce(
 	db: Database,
-	input: AdmitInput,
+	input: Pick<AdmitInput, 'workspaceId' | 'actorId' | 'initiatedFromObjectId'>,
 	params: { dedupeKey: string; headline: string; rationale: string },
 ): Promise<void> {
 	if (!input.initiatedFromObjectId) return
@@ -650,7 +654,14 @@ async function checkObjectLimits(
 		objectId,
 	})
 
-	if (isContinuation(reason) && continuationCapReached(continuationStreak(recent, reason))) {
+	// `continue` runs have their cap, count and cards in services/session-continuation.ts, which can
+	// see the run that ended even when it was not started for this object (a cron run). Here that
+	// run is invisible, so an older chain of continue runs would wrongly count against a new day.
+	if (
+		isContinuation(reason) &&
+		reason !== 'continue' &&
+		continuationCapReached(continuationStreak(recent, reason), reason)
+	) {
 		await leaveCapNote(db, input, reason, recent[0]?.id).catch((err) =>
 			logger.warn('Failed to leave the continuation cap note', { error: String(err) }),
 		)
@@ -658,7 +669,7 @@ async function checkObjectLimits(
 			refusal: 'continuation_cap',
 			decision: 'blocked',
 			reason,
-			message: `Not started: ${MAX_AUTOMATIC_CONTINUATIONS} automatic ${reason} runs in a row on this object.`,
+			message: `Not started: ${maxContinuationsInARow(reason)} automatic ${reason} runs in a row on this object.`,
 			data: { streak: continuationStreak(recent, reason) },
 		})
 	}
@@ -833,7 +844,7 @@ export async function admitSessionStart(
  * started it. A claim in a header is checked against the session row before it counts.
  */
 export async function selfStartedRunReason(
-	db: Database,
+	db: Database | Transaction,
 	params: { workspaceId: string; actorId: string; sessionId: string | undefined },
 ): Promise<SessionStartReason | null> {
 	if (!params.sessionId) return null

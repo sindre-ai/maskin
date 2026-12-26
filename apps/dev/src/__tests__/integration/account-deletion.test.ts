@@ -8,6 +8,7 @@ import {
 	conversationParticipants,
 	deviceAuthCodes,
 	deviceTokens,
+	integrations,
 	jobGoAheads,
 	liveActivityCards,
 	liveActivityTokens,
@@ -27,6 +28,7 @@ import {
 } from '@maskin/db/schema'
 import { and, eq, isNull } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { encrypt } from '../../lib/crypto'
 import {
 	insertActor,
 	insertConversation,
@@ -36,6 +38,15 @@ import {
 } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
 import { db, sql } from './global-setup'
+
+// The LinkedIn add-on is billed per active identity; the real sync calls Stripe.
+const { syncLinkedInAddonQuantity } = vi.hoisted(() => ({
+	syncLinkedInAddonQuantity: vi.fn(async () => ({ outcome: 'noop' })),
+}))
+vi.mock('../../lib/linkedin-addon-billing', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/linkedin-addon-billing')>()),
+	syncLinkedInAddonQuantity,
+}))
 
 const { default: accountRoutes } = await import('../../routes/account')
 
@@ -62,6 +73,7 @@ describe('account deletion (integration)', () => {
 	}
 
 	beforeEach(async () => {
+		syncLinkedInAddonQuantity.mockClear()
 		const row = await insertActor(db, {
 			type: 'human',
 			email: `ada-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`,
@@ -488,6 +500,159 @@ describe('account deletion (integration)', () => {
 		).toEqual([])
 		expect(invites.some((i) => i.email.endsWith('@deleted.invalid'))).toBe(true)
 		expect(invites.some((i) => i.email === 'other-person@example.com')).toBe(true)
+	})
+
+	it('disconnects the integrations the person connected and tells the owners, leaving the rest', async () => {
+		const colleague = await insertActor(db, { type: 'human' })
+		const ws = await insertWorkspace(db, colleague.id, { name: 'Shared' })
+		await db.insert(workspaceMembers).values({ workspaceId: ws.id, actorId: me.id, role: 'member' })
+		const secret = () => encrypt(JSON.stringify({ accessToken: 'personal-token' }))
+
+		// Connected by the person: a workspace login, one scoped to them, one already revoked. (Providers
+		// without a revoke call of their own, so the test makes no network request.)
+		const [mail] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'google-calendar',
+				status: 'active',
+				externalId: 'mail-1',
+				credentials: secret(),
+				dekCiphertext: 'wrapped-key',
+				createdBy: me.id,
+			})
+			.returning()
+		const [scoped] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'google-meet',
+				status: 'active',
+				externalId: 'acc-1',
+				credentials: secret(),
+				actorId: me.id,
+				createdBy: colleague.id,
+			})
+			.returning()
+		const [revoked] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'slack',
+				status: 'revoked',
+				externalId: 'team-old',
+				credentials: secret(),
+				createdBy: me.id,
+			})
+			.returning()
+		// A LinkedIn identity is billed per active row. No account id, so nothing is asked of Unipile.
+		const [linkedin] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'linkedin-unipile',
+				status: 'active',
+				credentials: secret(),
+				createdBy: me.id,
+			})
+			.returning()
+		// Not the person's: connected by the colleague. Also a sign-in app the person created.
+		const [theirs] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'google-calendar',
+				status: 'active',
+				externalId: 'mail-2',
+				credentials: secret(),
+				createdBy: colleague.id,
+			})
+			.returning()
+		const [signInApp] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'google',
+				providerMode: 'oauth_app',
+				displayName: 'Workspace sign-in app',
+				status: 'active',
+				credentials: secret(),
+				createdBy: me.id,
+			})
+			.returning()
+
+		expect((await del()).status).toBe(200)
+
+		const byId = async (id: string) =>
+			(await db.select().from(integrations).where(eq(integrations.id, id)))[0]
+		for (const row of [mail, scoped, linkedin]) {
+			const after = await byId(row.id)
+			// The row stays (reconnect, agent access); the login does not, and nothing reads it.
+			expect(after?.status).toBe('inactive')
+			expect(after?.credentials).toBe('')
+			expect(after?.dekCiphertext).toBeNull()
+			expect(after?.workspaceId).toBe(ws.id)
+		}
+		const revokedAfter = await byId(revoked.id)
+		expect(revokedAfter?.status).toBe('revoked')
+		expect(revokedAfter?.credentials).toBe('')
+		expect(revokedAfter?.dekCiphertext).toBeNull()
+		// Other people's connections and the sign-in app are untouched.
+		expect((await byId(theirs.id))?.status).toBe('active')
+		expect((await byId(theirs.id))?.credentials).toBe(theirs.credentials)
+		expect((await byId(signInApp.id))?.credentials).toBe(signInApp.credentials)
+
+		// One notice per owner of the workspace, naming what was disconnected, not the person.
+		const notes = await db
+			.select()
+			.from(notifications)
+			.where(
+				and(
+					eq(notifications.workspaceId, ws.id),
+					eq(notifications.type, 'integration.disconnected_account_deleted'),
+				),
+			)
+		expect(notes).toHaveLength(1)
+		expect(notes[0]?.targetActorId).toBe(colleague.id)
+		expect(notes[0]?.content).toContain('google-calendar')
+		expect(notes[0]?.content).toContain('google-meet')
+		expect(notes[0]?.content).toContain('linkedin-unipile')
+		// A row that was already revoked is wiped but not announced as disconnected.
+		expect(notes[0]?.content).not.toContain('slack')
+		expect((notes[0]?.metadata as { integration_ids: string[] }).integration_ids.sort()).toEqual(
+			[mail.id, scoped.id, linkedin.id].sort(),
+		)
+		const audits = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityType, 'integration'), eq(events.workspaceId, ws.id)))
+		expect(audits.map((e) => e.entityId).sort()).toEqual([mail.id, scoped.id, linkedin.id].sort())
+
+		// The deleted identity leaves the LinkedIn add-on: one recount for the workspace.
+		expect(syncLinkedInAddonQuantity).toHaveBeenCalledTimes(1)
+		expect(syncLinkedInAddonQuantity).toHaveBeenCalledWith(expect.anything(), ws.id)
+	})
+
+	it('leaves the integrations of a workspace erased with the account to the purge', async () => {
+		const solo = await insertWorkspace(db, me.id, { name: 'Solo' })
+		await db.insert(integrations).values({
+			workspaceId: solo.id,
+			provider: 'google-calendar',
+			status: 'active',
+			externalId: 'mail-solo',
+			credentials: encrypt('{}'),
+			createdBy: me.id,
+		})
+		const res = await app.request(
+			jsonRequest('POST', '/api/account/delete', {
+				password: PASSWORD,
+				delete_sole_workspaces: true,
+			}),
+		)
+		expect(res.status).toBe(200)
+		expect(
+			await db.select().from(integrations).where(eq(integrations.workspaceId, solo.id)),
+		).toEqual([])
 	})
 
 	describe('with delete_sole_workspaces', () => {

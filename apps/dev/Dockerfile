@@ -119,11 +119,15 @@ COPY docker/agent-base/ docker/agent-base/
 
 ENV NODE_ENV=production
 ENV STATIC_DIR=/app/apps/web/dist
+# The commit this image was built from. The server puts it in the X-Maskin-Commit header of every
+# answer and in /api/ready, so the deploy probe can tell the old copy from the new one. Coolify
+# passes SOURCE_COMMIT as a build arg (declared above); empty reports as "unknown".
+ENV MASKIN_COMMIT_SHA=${SOURCE_COMMIT}
 EXPOSE 3000
 # Coolify's rolling update (Dockerfile build pack) keeps the old container
 # serving until this reports healthy. The container starts the migration before
-# the server listens, so /api/health does not answer until migrate, seed and
-# boot are done. Coolify's start period is a fixed sleep, so it is kept short
+# the server listens, so /api/health does not answer until migrate and
+# boot are done (the marketplace sync runs after the port is open). Coolify's start period is a fixed sleep, so it is kept short
 # (20s) and the wait is made up by retries: 20s + 28 checks x 10s is about 300s,
 # and the deploy goes live on the first passing check. A slow migration (0179,
 # the Driver removal, took about 2 minutes or more) fits inside that. Keep these
@@ -133,4 +137,4 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=28 \
 # `exec` so node replaces sh as PID 1 and receives SIGTERM directly; otherwise
 # the graceful shutdown in apps/dev/src/index.ts never runs and docker SIGKILLs
 # after the stop timeout.
-CMD ["sh", "-c", "node packages/db/dist/migrate.js && pnpm --filter @maskin/dev exec tsx scripts/seed-marketplace.ts && exec node apps/dev/dist/index.js"]
+CMD ["sh", "-c", "node packages/db/dist/migrate.js && exec node apps/dev/dist/index.js"]

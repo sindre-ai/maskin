@@ -10,7 +10,7 @@
 -- New, empty table, additive, not on the hot-tables list (see MIGRATIONS.md), so plain DDL is fine.
 -- The table is written by new code only; nothing reads it until that code ships, so a revert of the
 -- code leaves it unused. Row-level security is on because 0111_enable_rls_public_tables ran first.
--- Down: drizzle/down/0206_lookup_calls_down.sql.
+-- Down: drizzle/down/0207_lookup_calls_down.sql.
 
 CREATE TABLE IF NOT EXISTS "lookup_calls" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,

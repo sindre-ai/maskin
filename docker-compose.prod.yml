@@ -72,6 +72,7 @@ services:
         # outside Coolify) reports as "unknown" rather than silently looking
         # like a real version — see apps/web/src/lib/faro.ts.
         VITE_MASKIN_COMMIT_SHA: ${SOURCE_COMMIT:-}
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
     # No host port publish: Coolify's Traefik proxy routes the domain to this
     # container over the internal network (ports_exposes=3000). Publishing host
     # :3000 collides with the production app when both run on the same server.
@@ -79,7 +80,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
       - "${DOCKER_GID:-999}"
-    command: ["sh", "-c", "node packages/db/dist/migrate.js && pnpm --filter @maskin/dev exec tsx scripts/seed-marketplace.ts && node apps/dev/dist/index.js"]
     healthcheck:
       test:
         [
