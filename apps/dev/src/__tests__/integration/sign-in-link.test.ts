@@ -238,11 +238,19 @@ describe('Emailed sign-in link (real Postgres)', () => {
 		expect((await post('/link/verify', { token: stale, name: 'Someone Else' })).status).toBe(400)
 	})
 
-	it('leaves password login as it was for an account with a password', async () => {
+	it('removes the password when a first link joins a password account', async () => {
+		// Password sign-up does not verify the email, so the password on this account could belong to
+		// whoever registered the address. Joining by link ends it (see resolveProviderIdentity).
 		const p = await person('a password 123')
 		const token = await createSignInLinkToken(db, { email: p.email as string, actorId: p.id })
 		expect((await post('/link/verify', { token })).status).toBe(200)
-		const login = await post('/login', { email: p.email, password: 'a password 123' })
-		expect(login.status).toBe(200)
+
+		const [after] = await db.select().from(actors).where(eq(actors.id, p.id))
+		expect(after.passwordHash).toBeNull()
+		expect((await post('/login', { email: p.email, password: 'a password 123' })).status).toBe(401)
+
+		// A returning link changes nothing further and signs in the same account.
+		const again = await createSignInLinkToken(db, { email: p.email as string, actorId: p.id })
+		expect((await post('/link/verify', { token: again })).status).toBe(200)
 	})
 })
