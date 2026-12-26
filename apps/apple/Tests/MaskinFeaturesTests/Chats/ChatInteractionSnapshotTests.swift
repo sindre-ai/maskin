@@ -218,6 +218,13 @@ struct ChatInteractionSnapshotTests {
 		#expect(ThreadNav.title(participants: [relay, sam], currentActorID: "me", fallback: "Chat", flow: nil) == "Relay, Sam Berg")
 		#expect(ThreadNav.title(participants: [relay], currentActorID: "me", fallback: "Chat", flow: nil) == "Relay")
 		#expect(ThreadNav.title(participants: [], currentActorID: "me", fallback: "Chat", flow: flow) == "Q4 launch")
+		// A group with its own title is titled by it, with the people under it; a title that is only
+		// the list of people is not a topic.
+		#expect(ThreadNav.topic(chatTitle: "Daily Commitments", participants: [relay, sam], currentActorID: "me", flow: nil) == "Daily Commitments")
+		#expect(ThreadNav.topic(chatTitle: "Relay, Sam Berg", participants: [relay, sam], currentActorID: "me", flow: nil) == nil)
+		#expect(ThreadNav.topic(chatTitle: "Sam Berg, Relay", participants: [relay, sam], currentActorID: "me", flow: nil) == nil)
+		#expect(ThreadNav.topic(chatTitle: "Relay, Sam Berg +2", participants: [relay, sam], currentActorID: "me", flow: nil) == nil)
+		#expect(ThreadNav.topic(chatTitle: "Daily Commitments", participants: [relay, sam], currentActorID: "me", flow: flow) == nil)
 		#expect(ThreadNav.status(presences: [], flow: nil) == nil)
 		#expect(ThreadNav.status(presences: [(relay, .working)], flow: nil) == .live("working"))
 		#expect(ThreadNav.status(presences: [(relay, .working), (forge, .typing)], flow: nil) == .live("working"))
