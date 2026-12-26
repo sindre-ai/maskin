@@ -7,7 +7,9 @@ export const CONVERSATION_TITLE_MAX_LENGTH = 200
 // Chat turns are capped separately from object comments (COMMENT_MAX_LENGTH in events.ts).
 export const MESSAGE_MAX_LENGTH = 8000
 export const MAX_CONVERSATION_PARTICIPANTS = 50
-export const MESSAGE_MAX_ATTACHMENTS = 10
+export const MESSAGE_MAX_ATTACHMENTS = 30
+// A design round's files listed on its chat message keep the older, smaller limit.
+export const ROUND_MESSAGE_MAX_ATTACHMENTS = 10
 export const MESSAGE_MAX_MENTIONS = 50
 export const MESSAGE_MAX_CONTEXT_ITEMS = 20
 
