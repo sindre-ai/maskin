@@ -194,6 +194,64 @@ export function rollUpBetWorkState(
 	}
 }
 
+/**
+ * The work state of one row that is not a bet, from the same fields and the same rules as the bet
+ * roll-up (so a Stalled chip and a stalled bet mean the same thing). Reads only what the Objects list
+ * payload already carries: status, activeSessionId, updatedAt, metadata.human_decision. No session read.
+ *
+ * Order, as in the roll-up: a live session is working (a done row is done first), then an open human
+ * decision is waiting, then a claimed task (in progress or in review) silent for STALLED_CLAIMED_TASK_MS
+ * is stalled. Backlog and todo are never stalled. A task in another status reads idle. Other object types
+ * only read working or waiting, because their statuses carry no claim. Discarded and archived rows, and
+ * other types with neither a session nor a decision, have no state (null).
+ */
+export function rowWorkState(row: ChildTaskLike, now: Date = new Date()): BetStatusResult | null {
+	if (EXCLUDED_STATUSES.has(row.status)) return null
+	const base = { decisionsSoFar: [], workState: true }
+	const isTask = row.type === 'task'
+	if (DONE_STATUSES.has(row.status)) {
+		return isTask ? { ...base, state: 'done', pendingAction: null, mutedLine: null } : null
+	}
+	if (row.activeSessionId) {
+		return {
+			...base,
+			state: 'progressing',
+			pendingAction: { kind: 'progressing', tasks: [toPendingTask(row)] },
+			mutedLine: 'Session running',
+		}
+	}
+	const updated = row.updatedAt ? Date.parse(row.updatedAt) : Number.NaN
+	if (isHumanDecision(row) && OPEN_STATUSES.has(row.status)) {
+		return {
+			...base,
+			state: 'waiting_on_human',
+			pendingAction: { kind: 'waiting_on_human', tasks: [toPendingTask(row)] },
+			mutedLine: Number.isNaN(updated)
+				? 'Waiting'
+				: `Waiting ${formatAge(now.getTime() - updated)}`,
+		}
+	}
+	if (!isTask) return null
+	if (WIP_STATUSES.has(row.status)) {
+		const silence = Number.isNaN(updated) ? null : now.getTime() - updated
+		if (silence !== null && silence > STALLED_CLAIMED_TASK_MS) {
+			return {
+				...base,
+				state: 'stalled',
+				pendingAction: null,
+				mutedLine: `Silent for ${formatAge(silence)}`,
+			}
+		}
+		return { ...base, state: 'idle', pendingAction: null, mutedLine: 'No session running' }
+	}
+	return {
+		...base,
+		state: 'idle',
+		pendingAction: null,
+		mutedLine: row.status === 'backlog' || row.status === 'todo' ? 'Not claimed' : null,
+	}
+}
+
 export function classifyBetStatus(
 	_bet: BetLike,
 	childTasks: ChildTaskLike[],
