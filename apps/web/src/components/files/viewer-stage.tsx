@@ -307,6 +307,7 @@ function PreviewUnavailableStage({ file }: { file: FileDetail }) {
 				<div className="flex h-full w-full items-center justify-center p-8">
 					<div className="flex max-w-md flex-col items-center gap-3 text-center">
 						<h2 className="break-all text-sm font-semibold text-foreground">{file.name}</h2>
+						<p className="text-sm font-medium text-foreground">Preview not available</p>
 						<p className="text-xs text-muted-foreground">
 							{formatSize(file.sizeBytes)}. This file is too large to preview here.
 						</p>

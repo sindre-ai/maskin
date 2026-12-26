@@ -783,14 +783,14 @@ describe('ViewerStage — a file too large to inline', () => {
 			id: 'big-1',
 			name: 'quarterly.pdf',
 			mimeType: 'application/pdf',
-			sizeBytes: 12 * 1024 * 1024,
+			sizeBytes: 60 * 1024 * 1024,
 			content: '',
 			contentOmitted: true,
 		})
 		render(<ViewerStage file={file} />)
 
 		expect(screen.getByText('quarterly.pdf')).toBeInTheDocument()
-		expect(screen.getByText(/12\.0 MB/)).toBeInTheDocument()
+		expect(screen.getByText(/60\.0 MB/)).toBeInTheDocument()
 		fireEvent.click(screen.getByRole('button', { name: /download/i }))
 
 		await waitFor(() => expect(raw).toHaveBeenCalledWith(file.workspaceId, 'big-1'))
