@@ -25,6 +25,13 @@ import Testing
 			compactDayLimit: dayLimit, calendar: Self.calendar, locale: Self.locale)
 	}
 
+	@Test func dateFollowsTheLocale() {
+		let day = Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 9))!
+		#expect(RelativeTimeFormatter.date(day, calendar: Self.calendar, locale: Self.locale) == "Nov 25, 2026")
+		#expect(
+			RelativeTimeFormatter.date(day, calendar: Self.calendar, locale: Locale(identifier: "da_DK")) == "25. nov. 2026")
+	}
+
 	@Test func relativeBoundaries() {
 		#expect(relative(0) == "now")
 		#expect(relative(9) == "now")

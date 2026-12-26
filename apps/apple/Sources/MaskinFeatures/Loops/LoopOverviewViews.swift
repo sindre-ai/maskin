@@ -322,10 +322,10 @@ struct LoopPropertiesCard: View {
 						}
 					}
 					if let created = loop.createdAt {
-						row("Created") { Text(created.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(MaskinColor.ink) }
+						row("Created") { Text(RelativeTimeFormatter.date(created)).foregroundStyle(MaskinColor.ink) }
 					}
 					if let updated = loop.updatedAt {
-						row("Last updated") { Text(updated.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(MaskinColor.ink) }
+						row("Last updated") { Text(RelativeTimeFormatter.date(updated)).foregroundStyle(MaskinColor.ink) }
 					}
 				}
 				.padding(MaskinSpace.s9)
