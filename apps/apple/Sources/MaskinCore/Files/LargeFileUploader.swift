@@ -129,9 +129,19 @@ public struct LargeFileUploader: Sendable {
 		var request = await makeRequest(method: "POST", path: "api/files", body: body, idempotencyKey: nil)
 		request.httpBody = nil
 		request.timeoutInterval = 300
-		let (reply, response) = try await transport.session.upload(
-			for: request, from: body, delegate: UploadSendProgress(progress))
+		// The generated client reports a 5xx or a failed request to Sentry; this hand-built one does the same.
+		let operationID = "post/api/files"
+		let reply: Data
+		let response: URLResponse
+		do {
+			(reply, response) = try await transport.session.upload(
+				for: request, from: body, delegate: UploadSendProgress(progress))
+		} catch let error as URLError {
+			ErrorReporter.shared.reportTransport(error, operationID: operationID)
+			throw error
+		}
 		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+		ErrorReporter.shared.reportResponse(status: status, operationID: operationID)
 		guard (200..<300).contains(status) else {
 			throw status >= 500 ? ChatsError("The upload failed on the server. Try again.") : Self.failure(status: status)
 		}
