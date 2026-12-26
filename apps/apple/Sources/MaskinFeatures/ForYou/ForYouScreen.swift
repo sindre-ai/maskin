@@ -177,10 +177,6 @@ struct ForYouFeedView: View {
 						.listRowInsets(EdgeInsets())
 					ForYouGreetingView(text: ForYouHeader.greeting(name: greetingName, at: fixedNow ?? Date()))
 					.modifier(ReadableRow(width: rowWidth, inset: rowInset))
-					if let stories, !stories.cards.isEmpty {
-						StoryRow(stories: stories, open: { card in openBrief = stories.sequence(opening: card) }, metrics: storyMetrics, fadesEdge: ShellIdiom.isPad)
-						.modifier(ReadableRow(width: rowWidth, inset: rowInset))
-					}
 					if store.options.filterBarOn { intentPills }
 					headerRows(entries: entries)
 					feedRows(entries: entries)
@@ -295,7 +291,19 @@ struct ForYouFeedView: View {
 		.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 	}
 
-	/// The intent filter under the briefs: All, Approvals, Questions, Blocking. A kind with
+	/// The briefing cards, as one row. They sit under "Needs you" so the first decision is the first thing in
+	/// view, on every size class (the same order as the open iPhone PR, "Put decisions first").
+	@ViewBuilder private var briefRow: some View {
+		if let stories, !stories.cards.isEmpty {
+			StoryRow(
+				stories: stories, open: { card in openBrief = stories.sequence(opening: card) }, metrics: storyMetrics,
+				fadesEdge: ShellIdiom.isPad
+			)
+			.modifier(ReadableRow(width: rowWidth, inset: rowInset))
+		}
+	}
+
+	/// The intent filter under the greeting: All, Approvals, Questions, Blocking. A kind with
 	/// nothing in it is left out.
 	private var intentPills: some View {
 		ScrollView(.horizontal, showsIndicators: false) {
@@ -370,17 +378,20 @@ struct ForYouFeedView: View {
 			// Cached cards draw in the first frame, so a skeleton only matters for a cold, empty
 			// feed, and only once it has taken longer than 300ms.
 			DelayedSkeleton(after: .milliseconds(300)).modifier(ReadableRow(width: rowWidth, inset: rowInset))
+			briefRow
 		case .failed(let message):
 			EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't load your feed", message: message) {
 				Button("Try again") { Task { await store.load() } }.buttonStyle(.secondaryAction)
 			}
 			.modifier(ReadableRow(width: rowWidth, inset: rowInset))
+			briefRow
 		case .loaded:
 			let open = entries.filter { $0.bucket != .done }
 			// "Needs you N" with its ⋯ menu heads the primary group (v3). Related approvals are
 			// folded into one card inside it.
 			needsHeader
 			needsRows(store.needsItems)
+			briefRow
 			if open.isEmpty {
 				CaughtUp(
 					filtered: store.options.intent != nil, detail: store.caughtUpDetail
