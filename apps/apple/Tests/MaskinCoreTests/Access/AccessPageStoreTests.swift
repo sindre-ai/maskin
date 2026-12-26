@@ -414,6 +414,6 @@ struct AccessPageStoreTests {
 		await store.load()
 		await store.turnAllProtectionsOn()
 		#expect(remote.turnedAllOn == 1)
-		#expect(store.protections.allSatisfy(\.isOn))
+		#expect(store.protections.allSatisfy { $0.isOn })
 	}
 }
