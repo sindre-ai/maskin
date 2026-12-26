@@ -54,6 +54,7 @@ public struct SettingsScreen: View {
 								NavigationLink(value: row.route) {
 									SettingsRow(symbol: row.symbol, title: row.title, detail: detail(for: row))
 								}
+								.listRowBackground(SettingsCardBackground())
 							}
 						}
 						// Only in builds that can send. Off until the person agrees (the first-run question).
@@ -61,7 +62,9 @@ public struct SettingsScreen: View {
 							Toggle(
 								AnalyticsCopy.settingsTitle,
 								isOn: Binding(
-									get: { analytics.consent == .granted }, set: { analytics.setConsent($0) }))
+									get: { analytics.consent == .granted }, set: { analytics.setConsent($0) })
+							)
+							.listRowBackground(SettingsCardBackground())
 						}
 					} header: {
 						if let title = section.title { Text(title) }

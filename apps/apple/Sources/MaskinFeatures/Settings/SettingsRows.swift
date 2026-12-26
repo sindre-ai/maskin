@@ -78,6 +78,20 @@ extension View {
 	}
 }
 
+/// The card surface behind Settings rows: the app card colour in both modes, with a hairline edge so a
+/// white card separates from the page in light mode. `.listRowBackground` set on the `List` itself does
+/// not reach the rows, so the hub applies this to each section.
+struct SettingsCardBackground: View {
+	@Environment(\.displayScale) private var displayScale
+
+	var body: some View {
+		let hairline = 1 / max(displayScale, 1)
+		Rectangle()
+			.fill(MaskinSurface.card)
+			.overlay(Rectangle().strokeBorder(MaskinSurface.line, lineWidth: hairline))
+	}
+}
+
 /// A hub row: tinted symbol, title, optional value, chevron added by `NavigationLink`.
 struct SettingsRow: View {
 	let symbol: String
