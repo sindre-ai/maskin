@@ -8,6 +8,8 @@ import {
 } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import {
+	actorIdentities,
+	actorPasskeys,
 	actors,
 	apiKeys,
 	deviceAuthCodes,
@@ -250,6 +252,11 @@ app.openapi(deleteRoute, async (c) => {
 		// A Claude connection is a credential for this person. The actor row stays, so the grant's
 		// cascade never fires: delete it, and its codes and tokens go with it.
 		await tx.delete(oauthGrants).where(eq(oauthGrants.actorId, actorId))
+		// A linked Google, Apple or Microsoft identity or a passkey is a way to sign in as this
+		// person. The actor row stays, so their cascade never fires: delete them, or the scrubbed
+		// account could still be signed into.
+		await tx.delete(actorIdentities).where(eq(actorIdentities.actorId, actorId))
+		await tx.delete(actorPasskeys).where(eq(actorPasskeys.actorId, actorId))
 		await tx
 			.update(actors)
 			.set({

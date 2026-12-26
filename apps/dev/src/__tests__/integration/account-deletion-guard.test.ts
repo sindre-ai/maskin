@@ -9,6 +9,8 @@ import { sql } from './global-setup'
 
 /** Deleted by routes/account.ts. */
 const ERASED = new Set([
+	'actor_identities',
+	'actor_passkeys',
 	'api_keys',
 	'device_auth_codes',
 	'device_tokens',
