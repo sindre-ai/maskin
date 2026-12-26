@@ -155,6 +155,64 @@ describe('letter file sink (real database, fake storage)', () => {
 		expect(await letterRows('LET-5')).toHaveLength(3)
 	})
 
+	it('repairs a row that has no bytes instead of counting it as stored', async () => {
+		const storage = createStorage()
+		const sink = createLetterFileSink({
+			db,
+			storage: storage as never,
+			workspaceId,
+			actorId: getTestActorId(),
+		})
+		await sink.save(letter('LET-8'))
+		const [row] = await letterRows('LET-8')
+		if (!row) throw new Error('no row')
+		storage.objects.delete(row.storageKey)
+
+		await sink.save(letter('LET-8'))
+
+		const rows = await letterRows('LET-8')
+		expect(rows).toHaveLength(3)
+		for (const r of rows) expect((await storage.get(r.storageKey)).byteLength).toBe(r.sizeBytes)
+	})
+
+	it('repairs a row whose bytes are wrong', async () => {
+		const storage = createStorage()
+		const sink = createLetterFileSink({
+			db,
+			storage: storage as never,
+			workspaceId,
+			actorId: getTestActorId(),
+		})
+		await sink.save(letter('LET-9'))
+		const [row] = await letterRows('LET-9')
+		if (!row) throw new Error('no row')
+		storage.objects.set(row.storageKey, Buffer.from('garbage'))
+
+		await sink.save(letter('LET-9'))
+
+		const rows = await letterRows('LET-9')
+		expect(rows).toHaveLength(3)
+		const fixed = rows.find((r) => r.id === row.id)
+		expect((await storage.get(fixed?.storageKey ?? '')).toString()).not.toBe('garbage')
+	})
+
+	it('does not report success while a row with no bytes cannot be repaired', async () => {
+		const storage = createStorage()
+		const sink = createLetterFileSink({
+			db,
+			storage: storage as never,
+			workspaceId,
+			actorId: getTestActorId(),
+		})
+		await sink.save(letter('LET-10'))
+		const [row] = await letterRows('LET-10')
+		if (!row) throw new Error('no row')
+		storage.objects.delete(row.storageKey)
+		storage.state.breakPut = true
+
+		await expect(sink.save(letter('LET-10'))).rejects.toThrow('storage down')
+	})
+
 	it('stores sender HTML as plain text so it is never rendered', async () => {
 		const storage = createStorage()
 		const sink = createLetterFileSink({
