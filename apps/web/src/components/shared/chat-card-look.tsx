@@ -18,10 +18,13 @@ export function CardBodyClamp({
 	children,
 	resetKey,
 	className,
+	compact = false,
 }: {
 	children: ReactNode
 	resetKey?: string
 	className?: string
+	/** Cut at about 6 lines and sit flush with the host's own padding (the handoff row). */
+	compact?: boolean
 }) {
 	const [open, setOpen] = useState(false)
 	const [editing, setEditing] = useState(false)
@@ -60,7 +63,11 @@ export function CardBodyClamp({
 			<div className="relative">
 				<div
 					ref={boxRef}
-					className={cn('px-4 pt-4', !lifted && 'max-h-76 overflow-hidden')}
+					className={cn(
+						!compact && 'px-4 pt-4',
+						!lifted && (compact ? 'max-h-32' : 'max-h-76'),
+						!lifted && 'overflow-hidden',
+					)}
 					// Only focus inside the text counts: the Show all button sits outside this box, so
 					// pressing it never keeps the cut lifted.
 					onFocus={() => setEditing(true)}
@@ -69,7 +76,7 @@ export function CardBodyClamp({
 						if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setEditing(false)
 					}}
 				>
-					<div ref={innerRef} className="pb-4">
+					<div ref={innerRef} className={compact ? undefined : 'pb-4'}>
 						{children}
 					</div>
 				</div>
@@ -82,7 +89,7 @@ export function CardBodyClamp({
 				) : null}
 			</div>
 			{overflowing || open ? (
-				<div className="px-4 pb-2">
+				<div className={compact ? undefined : 'px-4 pb-2'}>
 					<Button
 						type="button"
 						variant="link"

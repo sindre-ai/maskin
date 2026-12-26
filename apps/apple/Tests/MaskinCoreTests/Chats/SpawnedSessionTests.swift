@@ -35,6 +35,13 @@ struct SpawnedSessionTests {
 		#expect(!session(status: "failed").isLive)
 	}
 
+	@Test("the request is the prompt without the title line, and empty when only a title")
+	func requestBody() {
+		#expect(session(prompt: "\n  ## Draft the note \n\nSee [the plan](https://example.com).\nThen send.").requestBody
+			== "See [the plan](https://example.com).\nThen send.")
+		#expect(session(prompt: "Draft the note").requestBody.isEmpty)
+	}
+
 	@Test("the title is the first non-empty line without heading marks, capped")
 	func title() {
 		#expect(session(prompt: "\n  ## Draft the note \nMore detail").title == "Draft the note")

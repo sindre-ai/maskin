@@ -76,6 +76,15 @@ public struct SpawnedSession: Identifiable, Equatable, Sendable, Codable {
 
 	static let maxTitleLength = 140
 
+	/// The request without its first line, which is the title the row already shows, so the title is
+	/// never printed twice. Empty when the prompt is only the title. Mirrors the web's `handoffRequestBody`.
+	public var requestBody: String {
+		var lines = actionPrompt.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)[...]
+		while let first = lines.first, first.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeFirst() }
+		lines = lines.dropFirst()
+		return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
 	/// The activity line, only while it works (the server clears it on completion anyway).
 	public var liveActivity: String? {
 		guard pill == .working, let text = currentActivity?.trimmingCharacters(in: .whitespacesAndNewlines),

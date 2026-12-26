@@ -3,20 +3,21 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// The markdown body of a card in chat, in the page's look and cut at about 12 lines with a fade.
+/// The markdown body of a card in chat, in the page's look and cut at about 12 lines (`lines`) with a fade.
 /// Show all opens the rest and Show less closes it. A body that fits shows no link and no fade.
 struct LinkedMarkdownBody: View {
 	let text: String
+	/// How many lines show before the cut: 12 for a card's page, 6 for a handoff row's request.
+	var lines: CGFloat = 12
 	@State private var expanded = false
 	/// The height the whole body wants, measured before it is cut.
 	@State private var natural: CGFloat = 0
 	@ScaledMetric(relativeTo: .footnote) private var lineHeight: CGFloat = 21.6
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-	private static let lines: CGFloat = 12
 	private static let fadeHeight: CGFloat = 64
 
-	private var limit: CGFloat { lineHeight * Self.lines }
+	private var limit: CGFloat { lineHeight * lines }
 	/// A body only one line over is shown whole: a link to reveal a single line is worse than the line.
 	private var overflows: Bool { natural > limit + lineHeight }
 	private var clamped: Bool { overflows && !expanded }

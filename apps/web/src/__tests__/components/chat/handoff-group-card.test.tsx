@@ -24,7 +24,9 @@ function session(id: string, overrides: Partial<SpawnedSession> = {}): SpawnedSe
 }
 
 const renderCard = (sessions: SpawnedSession[], onView = vi.fn()) =>
-	render(<HandoffGroupCard sessions={sessions} onViewThread={onView} />, { wrapper: TestWrapper })
+	render(<HandoffGroupCard workspaceId="ws-1" sessions={sessions} onViewThread={onView} />, {
+		wrapper: TestWrapper,
+	})
 
 describe('HandoffGroupCard', () => {
 	it('shows three handoffs as one card with a header and one row each', () => {
@@ -77,5 +79,48 @@ describe('HandoffGroupCard', () => {
 		])
 		expect(screen.getByText('Waiting')).toBeInTheDocument()
 		expect(screen.getByText('Ship it?')).toBeInTheDocument()
+	})
+
+	it('keeps the request hidden until Show full request is tapped, and never repeats the title', () => {
+		renderCard([
+			session('a', {
+				actionPrompt: 'Draft the note\n\nSee [the plan](https://example.com/plan) first.',
+			}),
+		])
+		fireEvent.click(screen.getByRole('button', { name: /done$/ }))
+		expect(screen.queryByTestId('handoff-request')).not.toBeInTheDocument()
+		expect(screen.queryByText(/See/)).not.toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Show full request' }))
+		const request = screen.getByTestId('handoff-request')
+		expect(request).toHaveTextContent('See the plan first.')
+		expect(request).not.toHaveTextContent('Draft the note')
+		expect(request).not.toHaveTextContent('https://example.com/plan')
+		expect(screen.getByRole('link', { name: 'the plan' })).toHaveAttribute(
+			'href',
+			'https://example.com/plan',
+		)
+		fireEvent.click(screen.getByRole('button', { name: 'Hide full request' }))
+		expect(screen.queryByTestId('handoff-request')).not.toBeInTheDocument()
+	})
+
+	it('shows what a working row is doing now above the request line', () => {
+		renderCard([
+			session('a', {
+				status: 'running',
+				startedAt: new Date().toISOString(),
+				currentActivity: 'Reading the brief',
+			}),
+		])
+		fireEvent.click(screen.getByRole('button', { name: /working$/ }))
+		const activity = screen.getAllByText('Reading the brief').at(-1) as HTMLElement
+		const toggle = screen.getByRole('button', { name: 'Show full request' })
+		expect(activity.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	})
+
+	it('keeps the request behind the line on a failed row too', () => {
+		renderCard([session('a', { status: 'failed', result: { error: 'Out of credit' } })])
+		expect(screen.getByText('Out of credit')).toBeInTheDocument()
+		expect(screen.queryByTestId('handoff-request')).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Show full request' })).toBeInTheDocument()
 	})
 })
