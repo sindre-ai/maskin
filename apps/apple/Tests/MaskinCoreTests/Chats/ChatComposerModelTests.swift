@@ -439,7 +439,7 @@ struct ChatDraftStoreTests {
 		ChatDraftStore.clearAll()
 		let m = ChatComposerModel(uploader: nil, selfActorID: "me")
 		m.text = "loose"
-		#expect(ChatDraftStore.storage.drafts.isEmpty)
+		#expect(ChatDraftStore.storage.entries.values.allSatisfy { $0.text == nil })
 	}
 }
 
