@@ -12,6 +12,12 @@ vi.mock('@tanstack/react-router', async () => {
 	}
 })
 
+// The "Change waiting" badge on a trigger row reads a query client; this file tests the page, so it is stubbed.
+vi.mock('@/components/shared/pending-change-count', () => ({
+	PendingChangeCount: () => null,
+	PendingChangeBadge: () => null,
+}))
+
 const mockUseLoops = vi.fn()
 vi.mock('@/hooks/use-loops', () => ({
 	useLoops: () => mockUseLoops(),

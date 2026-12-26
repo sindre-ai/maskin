@@ -12,6 +12,10 @@ vi.mock('@/hooks/use-pending-item-changes', () => ({
 	useResolvePendingChange: () => ({ mutate: state.mutate, isPending: false }),
 }))
 
+vi.mock('@/lib/workspace-context', () => ({
+	useWorkspace: () => ({ workspaceId: 'ws-1', workspace: {} }),
+}))
+
 import { PendingChangeCard } from '@/components/shared/pending-change-card'
 import { TestWrapper } from '../../setup'
 
