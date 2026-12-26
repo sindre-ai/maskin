@@ -636,16 +636,16 @@ struct AppRuntimePresentationTests {
 		#expect(runtime.presentation == .object("obj-1"))
 	}
 
-	@Test("the file browser is a sheet that a late close of another sheet does not dismiss")
-	func filesSheet() async {
+	@Test("a file opens in the one file sheet, and a late close of another sheet does not dismiss it")
+	func fileSheet() async {
 		let (runtime, _) = await makeRuntime()
-		runtime.showFiles = true
-		#expect(runtime.presentation == .files)
+		runtime.openFile("file-1")
+		#expect(runtime.presentation == .file("file-1"))
 
 		runtime.showSettings = false  // a stale dismissal of a sheet that is no longer showing
-		#expect(runtime.showFiles)
+		#expect(runtime.presentedFileId == "file-1")
 
-		runtime.showFiles = false
+		runtime.presentedFileId = nil
 		#expect(runtime.presentation == nil)
 	}
 

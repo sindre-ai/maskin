@@ -7,12 +7,11 @@ import Testing
 @Suite("SettingsCountsStore")
 struct SettingsCountsStoreTests {
 	private func store(
-		_ fake: FakeSettings, triggers: @escaping @Sendable () async throws -> Int = { 3 },
-		files: @escaping @Sendable (Int) async throws -> Int = { _ in 2 }
+		_ fake: FakeSettings, triggers: @escaping @Sendable () async throws -> Int = { 3 }
 	) -> SettingsCountsStore {
 		SettingsCountsStore(
 			workspaceId: "ws", members: fake, integrations: fake, skills: fake, schema: fake, billing: fake,
-			triggerCount: triggers, fileCount: files)
+			triggerCount: triggers)
 	}
 
 	@Test("loads each figure")
@@ -23,7 +22,6 @@ struct SettingsCountsStoreTests {
 		await counts.load()
 		#expect(counts.skills == 1)
 		#expect(counts.triggers == 3)
-		#expect(counts.files == 2)
 		#expect(counts.plan == "Pro")
 		#expect(counts.itemTypes == 1)
 	}
@@ -34,13 +32,6 @@ struct SettingsCountsStoreTests {
 		await counts.load()
 		#expect(counts.triggers == nil)
 		#expect(counts.plan == "Pro")
-	}
-
-	@Test("a full page of files shows no number")
-	func filesCapped() async {
-		let counts = store(FakeSettings(), files: { $0 })
-		await counts.load()
-		#expect(counts.files == nil)
 	}
 
 	@Test("zero and unknown hide the detail")

@@ -126,7 +126,6 @@ extension SettingsPageRow {
 		case .members: .members
 		case .integrations: .integrations
 		case .triggers: .triggers
-		case .files: .files
 		case .skills: .skills
 		case .objectTypes: .objectTypes
 		case .keys: .keys
@@ -145,7 +144,6 @@ extension SettingsPageRow {
 		case .members: "person.2"
 		case .integrations: "puzzlepiece.extension"
 		case .triggers: "bolt"
-		case .files: "doc.text"
 		case .skills: "wand.and.stars"
 		case .objectTypes: "square.stack.3d.up"
 		case .keys: "key"

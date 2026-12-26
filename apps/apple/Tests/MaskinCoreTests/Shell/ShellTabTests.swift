@@ -87,11 +87,17 @@ struct SettingsPageRowTests {
 				== ["Notifications", "Permissions", "App lock", "Sign in a device"])
 		#expect(
 			SettingsPageRow.rows(in: .workspace, hasWorkspace: true).map(\.title)
-				== ["Members", "Integrations", "Triggers", "Files"])
+				== ["Members", "Integrations", "Triggers"])
 		#expect(
 			SettingsPageRow.rows(in: .access, hasWorkspace: true).map(\.title)
 				== ["Skills", "Item types", "Keys and secrets"])
 		#expect(SettingsPageRow.rows(in: .advanced, hasWorkspace: true) == [.advanced])
+	}
+
+	@Test func filesIsNotAPage() {
+		// Files is the Files tab on Items, so neither Settings nor the account menu lists it.
+		#expect(!SettingsPageRow.allCases.contains { $0.title == "Files" })
+		#expect(!ProfileMenuItem.allCases.contains { $0.title == "Files" })
 	}
 }
 

@@ -469,8 +469,6 @@ private struct PresentationContent: View {
 			}
 		case .profile:
 			ProfileSheet(environment: environment, runtime: runtime)
-		case .files:
-			FilesListScreen(environment: environment, onDone: { runtime.showFiles = false })
 		case .agents:
 			AgentsScreen(environment: environment)
 		case .search:
