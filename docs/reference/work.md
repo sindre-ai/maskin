@@ -9,7 +9,7 @@ last_updated: 2026-12-24
 
 A work item is the record of one attempt to do a piece of work: which object, which agent, why it started, what it waits for and how it ended. Before this, a start left only a session row, and a second start on the same work was dropped by a lock that kept no memory of it.
 
-This page covers what is built so far: the record, the way it is written and closed, the workspace switch, the follow-up queue and the read calls. The shadow report and the owner and loop checks are separate tasks of the same bet and are marked **not built yet** below.
+This page covers what is built so far: the record, the way it is written and closed, the workspace switch, the follow-up queue, the read calls and the shadow report with the enforce gate. The owner and loop checks are described in [Loops](loops.md).
 
 ## The switch
 
@@ -127,8 +127,18 @@ N is the coalesced items. M is the follow-ups that would run: one per live item 
 
 ### Trigger settings
 
-`dedup_scope`, `stale_after_ms`, `wait_for_blockers`, `backfill_policy` and `concurrency` are real columns on `triggers` (migration 0211), because a template push replaces `triggers.metadata` as a whole. A template push no longer forces triggers on or resets these. `scripts/set-trigger-dedup-scope.ts [--workspace=<id>] [--dry-run]` sets `dedup_scope = 'trigger'` on every enabled event trigger that shares an agent with a sibling on the same transition; run it with `--dry-run` first and read the list. Nothing reads the columns yet: the queue task makes the claim key honour `dedup_scope`.
+`dedup_scope`, `stale_after_ms`, `wait_for_blockers`, `backfill_policy` and `concurrency` are real columns on `triggers` (migration 0211), because a template push replaces `triggers.metadata` as a whole. A template push no longer forces triggers on or resets these. `scripts/set-trigger-dedup-scope.ts [--workspace=<id>] [--dry-run]` sets `dedup_scope = 'trigger'` on every enabled event trigger that shares an agent with a sibling on the same transition; run it with `--dry-run` first and read the list. Only `dedup_scope` is read so far, by the start path (see below). The other four columns are stored and nothing reads them yet.
+
+### What `dedup_scope` changes
+
+- **Claim key.** A start from a trigger on `dedup_scope = 'trigger'` that has an object claims `<agent>:<object>:<trigger>` (one per covered object) instead of `<agent>:<object>`. Two different jobs for one agent on one object hold two claims, so neither is kept behind the other. This applies in shadow and in enforce, so the shadow report predicts enforce. A start with no object, or with no trigger (a mention, a manual run), keeps its old key. The default scope (empty or `assignee`) is unchanged.
+- **The lock in `createSession`.** It stays under all three modes. In `enforce` only, a start from a trigger on scope `trigger` does not count a live session that another trigger on scope `trigger` started on the same object, so the second job is not dropped or kept behind the first. A live session of the same trigger, a mention, a manual run, or a trigger on the default scope still blocks it, and a start from a trigger on the default scope still sees every live session. In `shadow` the lock is exactly as before, so it still drops the second job there; the report counts that as safe when the starting trigger is on scope `trigger`.
+- **Repeats.** Two starts from the same trigger on scope `trigger` still coalesce: one run, the repeat kept and run once after.
 
 ## Not built yet
 
-The owner and loop checks, and `objects.status_changed_at` (it does not exist yet; nothing built so far needs it).
+`objects.status_changed_at` (it does not exist yet; nothing built so far needs it).
+
+## Owner and loop checks
+
+Built, and documented in [Loops](loops.md): an object keeps its owner (`driver`) until it is finished, guarded by `driver-writers.test.ts`, and `pnpm loops:lint` checks each loop's close statuses and the skills a template names.

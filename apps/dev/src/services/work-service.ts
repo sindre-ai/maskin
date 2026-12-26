@@ -15,8 +15,14 @@
  * Docs: docs/reference/work.md. Table: 0207_work_items.sql.
  */
 import type { Database, Transaction } from '@maskin/db'
-import { type WorkItemOutcome, sessions, workItemClaims, workItems } from '@maskin/db/schema'
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import {
+	type WorkItemOutcome,
+	sessions,
+	triggers,
+	workItemClaims,
+	workItems,
+} from '@maskin/db/schema'
+import { type SQL, and, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import { logger } from '../lib/logger'
 
@@ -115,6 +121,8 @@ export interface WorkEnqueueInput extends WorkItemParams {
 	objectId: string | null
 	/** Every object the start claims (its own plus config.covers_object_ids), sorted. */
 	claimObjectIds: string[]
+	/** The starting trigger's dedup_scope ('trigger' or null); decides the shape of the claim key. */
+	dedupScope?: string | null
 	/** Set when admission parked the start at the daily budget. */
 	heldUntil?: string
 	/** What the start said, stored if it is kept (enforce). */
@@ -164,20 +172,50 @@ export function buildPendingCause(input: WorkEnqueueInput, now: Date = new Date(
 
 /**
  * The claim keys of a start. `<agent>:<object>` is exactly the key of the lock in createSession,
- * so the shadow report lines up with the session.start_deduped log lines. No object: one claim on
- * the trigger. Neither: one claim on the dedup key, so a manual start never coalesces.
+ * so the shadow report lines up with the session.start_deduped log lines. When the trigger sets
+ * dedup_scope = 'trigger' the key adds the trigger, `<agent>:<object>:<trigger>`, so two different
+ * jobs for one agent on one object hold separate claims. No object: one claim on the trigger.
+ * Neither: one claim on the dedup key, so a manual start never coalesces.
  */
 export function claimKeysFor(input: {
 	assigneeActorId: string
 	claimObjectIds: string[]
 	triggerId?: string
 	dedupKey: string
+	dedupScope?: string | null
 }): string[] {
 	if (input.claimObjectIds.length > 0) {
-		return [...new Set(input.claimObjectIds)].sort().map((id) => `${input.assigneeActorId}:${id}`)
+		const suffix = input.dedupScope === 'trigger' && input.triggerId ? `:${input.triggerId}` : ''
+		return [...new Set(input.claimObjectIds)]
+			.sort()
+			.map((id) => `${input.assigneeActorId}:${id}${suffix}`)
 	}
 	if (input.triggerId) return [`${input.assigneeActorId}:trigger:${input.triggerId}`]
 	return [`${input.assigneeActorId}:${input.dedupKey}`]
+}
+
+/** The dedup_scope of a trigger: 'trigger', or null for the default (one claim per agent and object). */
+export async function readTriggerDedupScope(
+	db: Pick<Database, 'select'>,
+	triggerId: string | undefined,
+): Promise<string | null> {
+	if (!triggerId) return null
+	const [row] = await db
+		.select({ dedupScope: triggers.dedupScope })
+		.from(triggers)
+		.where(eq(triggers.id, triggerId))
+		.limit(1)
+	return row?.dedupScope === 'trigger' ? 'trigger' : null
+}
+
+/**
+ * For the lock in createSession in enforce: a live session that another trigger started, where
+ * that trigger is also on dedup_scope = 'trigger', is a different job and does not block this
+ * start. Anything else (a mention, a manual run, a trigger on the default scope) still does.
+ */
+export function isOtherScopedTriggerSession(triggerId: string): SQL {
+	return sql`(${sessions.triggerId} IS NOT NULL AND ${sessions.triggerId} <> ${triggerId}
+		AND EXISTS (SELECT 1 FROM triggers t WHERE t.id = ${sessions.triggerId} AND t.dedup_scope = 'trigger'))`
 }
 
 // ── Enqueue ────────────────────────────────────────────────────────────────
@@ -1055,6 +1093,7 @@ export async function backfillLiveSessions(
 				claimObjectIds,
 				triggerId: session.triggerId ?? undefined,
 				dedupKey,
+				dedupScope: await readTriggerDedupScope(db, session.triggerId ?? undefined),
 			})
 			await db.transaction(async (tx) => {
 				const [item] = await tx

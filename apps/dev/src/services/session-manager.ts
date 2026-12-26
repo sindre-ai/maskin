@@ -70,6 +70,7 @@ import {
 	isNull,
 	lt,
 	ne,
+	not,
 	notInArray,
 	or,
 	sql,
@@ -329,6 +330,8 @@ import {
 	type WorkItemParams,
 	coalesceDroppedStart,
 	findSessionForWorkItem,
+	isOtherScopedTriggerSession,
+	readTriggerDedupScope,
 	readWorkItemsMode,
 	recordBlockedHumanStart,
 	recordDroppedStart,
@@ -376,6 +379,7 @@ function workEnqueueInput(
 	objectId: string | null | undefined,
 	claimObjectIds: string[],
 	config?: Record<string, unknown>,
+	dedupScope?: string | null,
 ): WorkEnqueueInput {
 	const held = (config?.held as { until?: unknown } | undefined)?.until
 	return {
@@ -384,6 +388,7 @@ function workEnqueueInput(
 		assigneeActorId: params.actorId,
 		objectId: objectId ?? null,
 		claimObjectIds,
+		dedupScope,
 		heldUntil: typeof held === 'string' ? held : undefined,
 		// What the start said, stored if it is kept to run after the live session (enforce).
 		actionPrompt: params.actionPrompt,
@@ -1193,6 +1198,12 @@ export class SessionManager extends EventEmitter {
 		const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
 		const workItemsMode = params.workItem ? readWorkItemsMode(wsSettings) : 'off'
+		// A trigger on dedup_scope = 'trigger' is its own job: its claim key carries the trigger
+		// (shadow and enforce), and in enforce the lock below ignores other such triggers' sessions.
+		const dedupScope =
+			workItemsMode !== 'off' && params.workItem
+				? await readTriggerDedupScope(this.db, params.triggerId)
+				: null
 		// Enforce: work assigned to a person is a blocked record, and no session. Chat is exempt.
 		if (workItemsMode === 'enforce' && params.workItem && !conversationId) {
 			const [assignee] = await this.db
@@ -1268,6 +1279,10 @@ export class SessionManager extends EventEmitter {
 							onObject,
 							isNull(sessions.conversationId),
 							inArray(sessions.status, ACTIVE_OBJECT_SESSION_STATUSES),
+							// Enforce only: shadow keeps the lock as it was, so it still drops what it dropped.
+							workItemsMode === 'enforce' && dedupScope === 'trigger' && params.triggerId
+								? not(isOtherScopedTriggerSession(params.triggerId))
+								: undefined,
 						),
 					)
 					.orderBy(asc(sessions.createdAt))
@@ -1278,7 +1293,14 @@ export class SessionManager extends EventEmitter {
 						// that session ended in this instant, nothing is kept and the work starts below.
 						const kept = await coalesceDroppedStart(
 							tx,
-							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+							workEnqueueInput(
+								workspaceId,
+								params,
+								dedupeObjectId,
+								dedupeObjectIds,
+								undefined,
+								dedupScope,
+							),
 							{ id: live.id, workItemId: live.workItemId },
 						)
 						if (kept.coalesced) {
@@ -1296,7 +1318,14 @@ export class SessionManager extends EventEmitter {
 								? await recordDroppedStart(
 										tx,
 										workItemsMode,
-										workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+										workEnqueueInput(
+											workspaceId,
+											params,
+											dedupeObjectId,
+											dedupeObjectIds,
+											undefined,
+											dedupScope,
+										),
 										live.id,
 									)
 								: null
@@ -1311,7 +1340,14 @@ export class SessionManager extends EventEmitter {
 					? await recordWorkItemStart(
 							tx,
 							workItemsMode,
-							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds, config),
+							workEnqueueInput(
+								workspaceId,
+								params,
+								dedupeObjectId,
+								dedupeObjectIds,
+								config,
+								dedupScope,
+							),
 						)
 					: null
 			// Enforce: the start was kept on a live item, or is a replay of one already handled. It
