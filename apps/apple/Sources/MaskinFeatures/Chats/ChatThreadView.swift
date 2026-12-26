@@ -1373,7 +1373,7 @@ struct ThreadTranscript: View {
 	) -> some View {
 		switch item {
 		case .daySeparator(let day):
-			ThreadDivider(label: ThreadLayout.dayLabel(day, now: now).uppercased())
+			ThreadDivider(label: ThreadLayout.dayLabel(day, now: now))
 		case .system(let message):
 			SystemLine(message: message)
 		case .unreadDivider(let count):

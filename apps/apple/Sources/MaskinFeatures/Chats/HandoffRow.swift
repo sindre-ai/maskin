@@ -4,39 +4,101 @@ import MaskinUI
 import SwiftUI
 
 /// The sub-agent sessions a message handed work to, between two messages: one card for the whole
-/// message, a two-line row per agent (who and how it stands, then what it was asked and how long it
-/// took). Tapping a row opens the full task and, once it ended, the note it left. Everything is the
+/// message. Runs are grouped by agent ("Presentation Designer, 9 runs"); the first three agents show
+/// and "Show all" opens the rest. A failed run stays visible without opening its agent. A single run
+/// is its own two-line row (who and how it stands, then what it was asked and how long it took).
+/// Tapping a row opens the full task and, once it ended, the note it left. Everything is the
 /// session's own data (`spawned_sessions` on the message); the server has no step list, so none is shown.
 struct HandoffGroup: View {
 	let entries: [HandoffEntry]
-
-	/// "Handed to 3 agents · 1 working". A single handoff has no header.
-	static func header(for sessions: [SpawnedSession]) -> String? {
-		guard sessions.count > 1 else { return nil }
-		let working = sessions.filter { $0.pill == .working }.count
-		return "Handed to \(sessions.count) agents" + (working > 0 ? " · \(working) working" : "")
-	}
+	@State private var showAll = false
+	@State private var openAgents: Set<String> = []
 
 	var body: some View {
 		let shape = RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
-		let header = Self.header(for: entries.map(\.session))
+		let header = HandoffGrouping.header(for: entries)
+		let groups = HandoffGrouping.groups(entries)
+		let shown = HandoffGrouping.visible(groups, showAll: showAll)
 		VStack(alignment: .leading, spacing: 0) {
 			if let header {
-				Text(header.uppercased()).maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
-					.padding(.horizontal, MaskinSpace.s7).padding(.top, MaskinSpace.s3)
-					.accessibilityAddTraits(.isHeader)
+				SectionLabel(header)
+					.padding(.horizontal, MaskinSpace.s7).padding(.top, MaskinSpace.s4)
+					.padding(.bottom, MaskinSpace.s2)
 			}
-			ForEach(Array(entries.enumerated()), id: \.element.session.id) { index, entry in
+			ForEach(Array(shown.groups.enumerated()), id: \.element.id) { index, group in
 				if index > 0 || header != nil {
 					Rectangle().fill(MaskinSurface.line).frame(height: 1)
 				}
-				HandoffRow(session: entry.session, behind: entry.behind)
+				agentRows(group)
+			}
+			if shown.hidden > 0 || (showAll && groups.count > HandoffGrouping.collapsedLimit) {
+				Rectangle().fill(MaskinSurface.line).frame(height: 1)
+				Button {
+					withAnimation(MaskinMotion.quick) { showAll.toggle() }
+				} label: {
+					Text(showAll ? "Show fewer" : "Show all \(groups.count) agents")
+						.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.ink2)
+						.padding(.horizontal, MaskinSpace.s7)
+						.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
+						.contentShape(Rectangle())
+				}
+				.buttonStyle(.maskinPressed)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(MaskinSurface.cardInset, in: shape)
 		.overlay(shape.strokeBorder(MaskinSurface.line, lineWidth: 1))
 		.accessibilityElement(children: .contain)
+	}
+
+	/// One agent: its single run as the plain row, or several runs as a summary that opens to them.
+	/// Failed runs stay under the summary while it is closed.
+	@ViewBuilder
+	private func agentRows(_ group: HandoffAgentGroup) -> some View {
+		if group.runs == 1, let only = group.entries.first {
+			HandoffRow(session: only.session, behind: only.behind)
+		} else {
+			let open = openAgents.contains(group.id)
+			Button {
+				withAnimation(MaskinMotion.quick) {
+					if open { openAgents.remove(group.id) } else { openAgents.insert(group.id) }
+				}
+			} label: {
+				HStack(spacing: MaskinSpace.s3) {
+					ActorAvatar(
+						name: group.name, kind: .agent, size: MaskinSpace.s11,
+						seed: group.entries.first?.session.actorID, working: false)
+					Text(group.title).maskinText(.caption).fontWeight(.semibold)
+						.foregroundStyle(MaskinColor.ink2).lineLimit(1)
+					Spacer(minLength: MaskinSpace.s3)
+					if group.failed > 0 {
+						Text("\(group.failed) failed").maskinText(.caption).fontWeight(.semibold)
+							.foregroundStyle(MaskinColor.warningStrong)
+							.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
+							.background(MaskinColor.warningTint, in: Capsule())
+					}
+					if group.working > 0 {
+						Text("\(group.working) working").maskinText(.caption).fontWeight(.semibold)
+							.foregroundStyle(MaskinColor.sigInk)
+							.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
+							.background(MaskinColor.sigTint, in: Capsule())
+					}
+					Image(systemName: "chevron.down")
+						.maskinSymbol(MaskinFontSize.t12, weight: .semibold)
+						.foregroundStyle(MaskinColor.ink5)
+						.rotationEffect(.degrees(open ? 180 : 0))
+						.accessibilityHidden(true)
+				}
+				.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s2)
+				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
+				.contentShape(Rectangle())
+			}
+			.buttonStyle(.maskinPressed)
+			.accessibilityHint(open ? "Hides the runs" : "Shows the runs")
+			ForEach(open ? group.entries : group.entries.filter { $0.session.pill == .failed }, id: \.session.id) { entry in
+				HandoffRow(session: entry.session, behind: entry.behind)
+			}
+		}
 	}
 }
 
