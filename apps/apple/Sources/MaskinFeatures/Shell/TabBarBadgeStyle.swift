@@ -38,11 +38,15 @@ enum TabBarBadgeStyle {
 			item.setBadgeTextAttributes(text, for: .normal)
 		}
 		let bar = controller.tabBar
+		// The iPad's pill puts the title beside the icon, so a badge at the default spot sits on the
+		// last letters ("For you" under its 68). Push it out past the label there; the iPhone keeps its place.
+		let shift = UIDevice.current.userInterfaceIdiom == .pad ? UIOffset(horizontal: 12, vertical: 0) : UIOffset.zero
 		for appearance in [bar.standardAppearance, bar.scrollEdgeAppearance].compactMap({ $0 }) {
 			for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
 				for state in [layout.normal, layout.selected] {
 					state.badgeBackgroundColor = color
 					state.badgeTextAttributes = text
+					state.badgePositionAdjustment = shift
 				}
 			}
 		}
