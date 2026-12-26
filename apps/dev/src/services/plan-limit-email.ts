@@ -25,9 +25,13 @@
 import type { Database } from '@maskin/db'
 import { actors, planLimitEmails, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { isEmailConfigured, sendEmail } from '@maskin/email'
+import type { UiLanguage } from '@maskin/shared'
 import { and, eq, isNotNull } from 'drizzle-orm'
 import { isInternalWorkspace } from '../lib/analytics/team-member'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
+import { formatLongDate } from '../lib/i18n/format'
+import { messageLanguage } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { button, headline, paragraph, renderEmail } from './email-layout'
 
@@ -57,6 +61,8 @@ export interface PlanLimitEmailInput {
 	periodEnd: number
 	/** The plan picker in the app. */
 	planUrl: string
+	/** The reader's saved language; English when left out. */
+	language?: UiLanguage
 }
 
 export interface PlanLimitEmail {
@@ -70,33 +76,33 @@ export function firstNameOf(name: string | null | undefined): string {
 	return name?.trim().split(/\s+/)[0] || 'there'
 }
 
-function renewalDate(periodEnd: number): string {
-	return new Date(periodEnd).toLocaleDateString('en-GB', {
-		day: 'numeric',
-		month: 'long',
-		year: 'numeric',
-		timeZone: 'UTC',
-	})
-}
-
 /** The mail, as pure text: a paid plan and the trial each have their own wording. */
 export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail {
+	const language = input.language ?? 'en'
 	const isTrial = input.plan === 'trial'
 	const planName = PLAN_NAME[input.plan] ?? input.plan
-	const greeting = `Hey ${input.firstName},`
-	const subject = isTrial
-		? 'Your Maskin trial usage is used up'
-		: 'Your Maskin plan is used up for this month'
+	// A person with no name gets the plain greeting; firstNameOf says "there" for them.
+	const greeting =
+		language === 'da' && input.firstName === 'there'
+			? t(language, 'planLimit.greetingNoName')
+			: t(language, 'planLimit.greeting', { name: input.firstName })
+	const subject = t(language, isTrial ? 'planLimit.trialSubject' : 'planLimit.paidSubject')
 	const body = isTrial
 		? [
-				`Your ${input.workspaceName} workspace has used all of the usage that comes with the free trial, so new work is paused. Everything you have built is still there.`,
-				'To keep going, pick a plan. Work starts again as soon as you do.',
+				t(language, 'planLimit.trialBody1', { workspace: input.workspaceName }),
+				t(language, 'planLimit.trialBody2'),
 			]
 		: [
-				`Your ${input.workspaceName} workspace has used 100% of its ${planName} plan. New work waits until your plan renews on ${renewalDate(input.periodEnd)}. Nothing is lost, and everything already done stays where it is.`,
-				'If you want to keep going before then, you can change plan.',
+				t(language, 'planLimit.paidBody1', {
+					workspace: input.workspaceName,
+					plan: planName,
+					date: formatLongDate(language, new Date(input.periodEnd), 'UTC'),
+				}),
+				t(language, 'planLimit.paidBody2'),
 			]
-	const buttonLabel = isTrial ? 'Choose a plan' : 'Change plan'
+	const buttonLabel = t(language, isTrial ? 'planLimit.trialButton' : 'planLimit.paidButton')
+	const signoff = t(language, 'mail.signoff')
+	const signature = t(language, 'mail.signature')
 	const text = [
 		greeting,
 		'',
@@ -104,20 +110,19 @@ export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail 
 		`${buttonLabel}:`,
 		input.planUrl,
 		'',
-		'Best,',
-		'Maskin',
+		signoff,
+		signature,
 	].join('\n')
 	const html = renderEmail({
-		preheader: isTrial
-			? 'New work is paused until you pick a plan.'
-			: 'New work waits until your plan renews.',
+		preheader: t(language, isTrial ? 'planLimit.trialPreheader' : 'planLimit.paidPreheader'),
 		blocks: [
 			headline(greeting),
 			...body.map(paragraph),
 			button(input.planUrl, buttonLabel),
-			paragraph('Best,'),
-			paragraph('Maskin'),
+			paragraph(signoff),
+			paragraph(signature),
 		],
+		language,
 	})
 	return { subject, text, html }
 }
@@ -125,6 +130,7 @@ export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail 
 interface Recipient {
 	email: string
 	name: string
+	language: string | null
 }
 
 /** The billing owner; with none (or no address for them), the human owners of the workspace. */
@@ -136,16 +142,16 @@ async function loadRecipients(db: Database, workspaceId: string): Promise<Recipi
 		.limit(1)
 	if (ws?.billingOwnerId) {
 		const [owner] = await db
-			.select({ email: actors.email, name: actors.name })
+			.select({ email: actors.email, name: actors.name, language: actors.language })
 			.from(actors)
 			.where(
 				and(eq(actors.id, ws.billingOwnerId), eq(actors.type, 'human'), isNotNull(actors.email)),
 			)
 			.limit(1)
-		if (owner?.email) return [{ email: owner.email, name: owner.name }]
+		if (owner?.email) return [{ email: owner.email, name: owner.name, language: owner.language }]
 	}
 	const owners = await db
-		.select({ email: actors.email, name: actors.name })
+		.select({ email: actors.email, name: actors.name, language: actors.language })
 		.from(workspaceMembers)
 		.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
 		.where(
@@ -157,7 +163,9 @@ async function loadRecipients(db: Database, workspaceId: string): Promise<Recipi
 			),
 		)
 		.limit(MAX_OWNER_RECIPIENTS)
-	return owners.flatMap((o) => (o.email ? [{ email: o.email, name: o.name }] : []))
+	return owners.flatMap((o) =>
+		o.email ? [{ email: o.email, name: o.name, language: o.language }] : [],
+	)
 }
 
 function sendingAllowed(env: NodeJS.ProcessEnv): boolean {
@@ -257,6 +265,7 @@ export async function notifyPlanLimitReached(
 				plan,
 				periodEnd,
 				planUrl,
+				language: messageLanguage(person.language),
 			})
 			try {
 				if (await send({ to: person.email, ...mail })) delivered++

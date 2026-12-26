@@ -8,6 +8,10 @@
  * short lesson. Then one "Open Maskin" button. The rows come from digest-email-data.ts. No AI
  * call, and no message text: a chat row is the chat's name and how many new messages.
  */
+import type { UiLanguage } from '@maskin/shared'
+import { dayKey, formatClock } from '../lib/i18n/format'
+import { enTexts } from '../lib/i18n/texts.en'
+import { t } from '../lib/i18n/translate'
 import type {
 	DigestData,
 	DigestGroup,
@@ -37,10 +41,12 @@ export type EmailStep = 1 | 2 | 3 | 'daily'
  * every role; nothing here may promise an unbuilt feature. The daily mail carries none.
  */
 export const STEP_LESSON: Record<1 | 2 | 3, string> = {
-	1: 'A card is something an agent needs from you: a decision, a draft to check or an answer. When one is waiting, the button below opens it.',
-	2: 'A flow is a team of agents that keeps working on a job for you, on a schedule or when something happens. The Flows page shows what yours are doing.',
-	3: 'Open any result you have not seen yet. You can reply to the agent in chat.',
+	1: enTexts['digest.lesson1'],
+	2: enTexts['digest.lesson2'],
+	3: enTexts['digest.lesson3'],
 }
+
+const LESSON_KEYS = { 1: 'digest.lesson1', 2: 'digest.lesson2', 3: 'digest.lesson3' } as const
 
 /** Owners and admins get the setup steps; everyone else gets the plain ones. */
 export type EmailRole = 'owner_admin' | 'member'
@@ -67,13 +73,13 @@ export interface NextStepFacts {
  * open it; else nothing. (A rule for "a finished run you have not opened" is left out: the app
  * does not store whether a run was opened.)
  */
-export function pickNextStep(facts: NextStepFacts): string | null {
+export function pickNextStep(facts: NextStepFacts, language: UiLanguage = 'en'): string | null {
 	if (facts.waiting > 0) {
-		return facts.waiting === 1 ? 'Open the card that needs you.' : 'Open the card at the top first.'
+		return t(language, facts.waiting === 1 ? 'digest.step.openCard' : 'digest.step.openTopCard')
 	}
 	if (facts.role !== 'owner_admin') return null
-	if (!facts.hasFlow) return 'Create your first flow, a routine your agents repeat for you.'
-	if (facts.onlyMember) return 'Invite a teammate, so your agents can work for more than just you.'
+	if (!facts.hasFlow) return t(language, 'digest.step.createFlow')
+	if (facts.onlyMember) return t(language, 'digest.step.inviteTeammate')
 	return null
 }
 
@@ -109,6 +115,8 @@ export interface SummaryEmailInput {
 	nextStep: string | null
 	/** Only for someone who switched picks on, never in steps 1 to 3. Absent leaves the block out. */
 	pick?: PickBlock | null
+	/** The reader's saved language; English when left out. */
+	language?: UiLanguage
 }
 
 export interface SummaryEmail {
@@ -118,172 +126,185 @@ export interface SummaryEmail {
 	headers: Record<string, string>
 }
 
-export const BUTTON_LABEL = 'Open Maskin'
-
 /**
  * The subject and the heading. Both parts: "2 need you, 5 other updates". Only updates: "5 updates".
  * Only waiting items: "2 need you". One of a kind reads "1 needs you", "1 update", "1 other update".
  */
-export function digestSubject(waiting: number, updates: number): string {
-	const need = waiting === 1 ? '1 needs you' : `${waiting} need you`
+export function digestSubject(
+	waiting: number,
+	updates: number,
+	language: UiLanguage = 'en',
+): string {
+	const need = t(language, 'digest.need', { count: waiting })
 	if (waiting > 0 && updates > 0) {
-		return `${need}, ${updates} other ${updates === 1 ? 'update' : 'updates'}`
+		return t(language, 'digest.subjectBoth', {
+			need,
+			other: t(language, 'digest.otherUpdate', { count: updates }),
+		})
 	}
 	if (waiting > 0) return need
-	return `${updates} ${updates === 1 ? 'update' : 'updates'}`
+	return t(language, 'digest.update', { count: updates })
 }
 
-function timeParts(at: Date, timezone: string, withWeekday: boolean): string {
-	const options: Intl.DateTimeFormatOptions = {
-		hour: '2-digit',
-		minute: '2-digit',
-		hourCycle: 'h23',
-		...(withWeekday ? { weekday: 'short' } : {}),
-	}
-	try {
-		return new Intl.DateTimeFormat('en-US', { ...options, timeZone: timezone })
-			.format(at)
-			.replace(',', '')
-	} catch {
-		return new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' })
-			.format(at)
-			.replace(',', '')
-	}
+/** "09:12" for today, "Tue 09:12" for another day (Danish: "09.12", "tir. 09.12"). */
+export function clockLabel(
+	at: Date,
+	now: Date,
+	timezone: string,
+	language: UiLanguage = 'en',
+): string {
+	return formatClock(language, at, timezone, dayKey(at, timezone) !== dayKey(now, timezone))
 }
 
-function localDay(at: Date, timezone: string): string {
-	try {
-		return new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(at)
-	} catch {
-		return new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' }).format(at)
-	}
-}
-
-/** "09:12" for today, "Tue 09:12" for another day. */
-export function clockLabel(at: Date, now: Date, timezone: string): string {
-	return timeParts(at, timezone, localDay(at, timezone) !== localDay(now, timezone))
-}
-
-function whenLabel(row: DigestWaitingRow, now: Date, timezone: string): string {
+function whenLabel(
+	row: DigestWaitingRow,
+	now: Date,
+	timezone: string,
+	language: UiLanguage,
+): string {
 	return row.dueAt
-		? `Due ${timeParts(row.dueAt, timezone, true)}`
-		: `Asked ${clockLabel(row.at, now, timezone)}`
+		? t(language, 'digest.due', { when: formatClock(language, row.dueAt, timezone, true) })
+		: t(language, 'digest.asked', { when: clockLabel(row.at, now, timezone, language) })
 }
 
-const GROUP_LABELS: Record<DigestGroup['kind'], string> = {
-	objects: 'Objects',
-	flows: 'Flows',
-	chats: 'Chats',
-}
+const GROUP_LABEL_KEYS = {
+	objects: 'digest.group.objects',
+	flows: 'digest.group.flows',
+	chats: 'digest.group.chats',
+} as const satisfies Record<DigestGroup['kind'], string>
 
 /** The hidden inbox preview: the first waiting item (or update) and how many more are unread. */
-export function digestPreheader(digest: DigestData): string {
+export function digestPreheader(digest: DigestData, language: UiLanguage = 'en'): string {
 	const first = digest.waiting[0]?.title ?? digest.groups[0]?.rows[0]?.title
 	const total = digest.waitingCount + digest.updatesCount
-	if (!first) return 'See what is new in Maskin.'
+	if (!first) return t(language, 'digest.preheaderEmpty')
 	const rest = total - 1
-	return rest > 0 ? `${first}, and ${rest} more unread.` : first
+	return rest > 0 ? t(language, 'digest.preheaderMore', { first, count: rest }) : first
 }
 
 export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 	const { digest, step, appUrl, timezone, now, buttonUrl, stopUrl, nextStep, pick } = input
-	const lesson = step === 'daily' ? null : STEP_LESSON[step]
-	const subject = digestSubject(digest.waitingCount, digest.updatesCount)
+	const language = input.language ?? 'en'
+	const lesson = step === 'daily' ? null : t(language, LESSON_KEYS[step])
+	const subject = digestSubject(digest.waitingCount, digest.updatesCount, language)
+	const when = (row: DigestWaitingRow) => whenLabel(row, now, timezone, language)
+	const clock = (at: Date) => clockLabel(at, now, timezone, language)
+	const groupLabel = (kind: DigestGroup['kind']) => t(language, GROUP_LABEL_KEYS[kind])
+	const buttonLabel = t(language, 'digest.openMaskin')
 	const pickDescription = pick ? clip(pick.description, 140) : ''
 	const homeUrl = (block: string) =>
 		`${appUrl}/${digest.anchorWorkspaceId ?? ''}?surface=email&block=${block}`.replace('//?', '/?')
 	const rowUrl = (path: string, block: string) => `${appUrl}${path}?surface=email&block=${block}`
 	const moreWaiting = digest.waitingCount - digest.waiting.length
-	const period = input.rhythm === 'weekly' ? 'week' : 'day'
-	const footerNote = `One email a ${period} instead of one per notification. It lists what is still unread when it goes out, at ${input.sendTime}.`
+	const footerNote = t(
+		language,
+		input.rhythm === 'weekly' ? 'digest.footerWeekly' : 'digest.footerDaily',
+		{
+			time: input.sendTime,
+		},
+	)
 
 	const text = [
 		subject,
 		...(digest.waitingCount > 0
 			? [
 					'',
-					`Needs you (${digest.waitingCount})`,
+					`${t(language, 'digest.needsYou')} (${digest.waitingCount})`,
 					...digest.waiting.flatMap((r) => [
-						`- ${r.title}${r.line ? `: ${r.line}` : ''} [${r.typeLabel}, ${whenLabel(r, now, timezone)}]`,
+						`- ${r.title}${r.line ? `: ${r.line}` : ''} [${r.typeLabel}, ${when(r)}]`,
 						`  ${r.buttonLabel}: ${rowUrl(r.path, 'waiting')}`,
 					]),
 					...(moreWaiting > 0
-						? [`${moreWaiting} more waiting for you in Maskin: ${homeUrl('waiting')}`]
+						? [
+								`${t(language, 'digest.moreWaiting', { count: moreWaiting })}: ${homeUrl('waiting')}`,
+							]
 						: []),
 				]
 			: []),
 		...(digest.updatesCount > 0
 			? [
 					'',
-					`Updates (${digest.updatesCount})`,
+					`${t(language, 'digest.updates')} (${digest.updatesCount})`,
 					...digest.groups.flatMap((g) => [
 						'',
-						`${GROUP_LABELS[g.kind]} (${g.count})`,
+						`${groupLabel(g.kind)} (${g.count})`,
 						...g.rows.flatMap((r) => [
-							`- ${r.title}: ${r.line}, ${clockLabel(r.at, now, timezone)}`,
+							`- ${r.title}: ${t(language, 'digest.rowLine', { line: r.line, time: clock(r.at) })}`,
 							`  ${rowUrl(r.path, 'updates')}`,
 						]),
 						...(g.count > g.rows.length
-							? [`${g.count - g.rows.length} more in Maskin: ${homeUrl('updates')}`]
+							? [
+									`${t(language, 'digest.moreUpdates', { count: g.count - g.rows.length })}: ${homeUrl('updates')}`,
+								]
 							: []),
 					]),
 				]
 			: []),
-		...(nextStep ? ['', 'Next step', `- ${nextStep}`] : []),
+		...(nextStep ? ['', t(language, 'digest.nextStepHeading'), `- ${nextStep}`] : []),
 		...(lesson ? ['', lesson] : []),
 		'',
-		`${BUTTON_LABEL}: ${buttonUrl}`,
+		`${buttonLabel}: ${buttonUrl}`,
 		...(pick
 			? [
 					'',
-					'Marketplace pick',
+					t(language, 'digest.pickHeading'),
 					`- ${pick.name}: ${pickDescription}`,
-					`- Why you see this: ${pick.why}`,
-					'- Setup and cost are on its Marketplace page.',
-					`See the flow: ${pick.url}`,
-					`Not useful: ${pick.dismissUrl}`,
+					`- ${t(language, 'digest.pickWhyLine', { why: pick.why })}`,
+					`- ${t(language, 'digest.pickCost')}`,
+					`${t(language, 'digest.pickSee')}: ${pick.url}`,
+					`${t(language, 'digest.pickDismiss')}: ${pick.dismissUrl}`,
 				]
 			: []),
 		'',
 		footerNote,
-		`Stop these emails: ${stopUrl}`,
+		`${t(language, 'layout.stop')}: ${stopUrl}`,
 	].join('\n')
 
 	const needsYou =
 		digest.waitingCount > 0
 			? [
-					countHeading('Needs you', digest.waitingCount),
+					countHeading(t(language, 'digest.needsYou'), digest.waitingCount),
 					needBox(
 						digest.waiting.map((r) => ({
 							title: r.title,
 							line: r.line,
 							typeLabel: r.typeLabel,
 							typeKind: r.typeKind,
-							when: whenLabel(r, now, timezone),
+							when: when(r),
 							url: rowUrl(r.path, 'waiting'),
 							buttonLabel: r.buttonLabel,
 						})),
 					),
 					...(moreWaiting > 0
-						? [moreLink(homeUrl('waiting'), `${moreWaiting} more waiting for you in Maskin`)]
+						? [
+								moreLink(
+									homeUrl('waiting'),
+									t(language, 'digest.moreWaiting', { count: moreWaiting }),
+								),
+							]
 						: []),
 				]
 			: []
 	const updates =
 		digest.updatesCount > 0
 			? [
-					countHeading('Updates', digest.updatesCount, true),
+					countHeading(t(language, 'digest.updates'), digest.updatesCount, true),
 					...digest.groups.flatMap((g) => [
-						countHeading(GROUP_LABELS[g.kind], g.count, true),
+						countHeading(groupLabel(g.kind), g.count, true),
 						updateRows(
 							g.rows.map((r: DigestUpdateRow) => ({
 								title: r.title,
-								line: `${r.line}, ${clockLabel(r.at, now, timezone)}`,
+								line: t(language, 'digest.rowLine', { line: r.line, time: clock(r.at) }),
 								url: rowUrl(r.path, 'updates'),
 							})),
 						),
 						...(g.count > g.rows.length
-							? [moreLink(homeUrl('updates'), `${g.count - g.rows.length} more in Maskin`)]
+							? [
+									moreLink(
+										homeUrl('updates'),
+										t(language, 'digest.moreUpdates', { count: g.count - g.rows.length }),
+									),
+								]
 							: []),
 					]),
 				]
@@ -292,30 +313,33 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		headline(subject),
 		...needsYou,
 		...updates,
-		...(nextStep ? [sectionHeading('Next step'), nextStepLine(nextStep)] : []),
+		...(nextStep
+			? [sectionHeading(t(language, 'digest.nextStepHeading')), nextStepLine(nextStep)]
+			: []),
 		...(lesson ? [softBox(lesson)] : []),
 		spacer(),
-		button(buttonUrl, BUTTON_LABEL),
+		button(buttonUrl, buttonLabel),
 		...(pick
 			? [
-					sectionHeading('Marketplace pick'),
+					sectionHeading(t(language, 'digest.pickHeading')),
 					softBox([
 						`${pick.name}: ${pickDescription}`,
-						`Why you see this: ${pick.why}`,
-						'Setup and cost are on its Marketplace page.',
+						t(language, 'digest.pickWhyLine', { why: pick.why }),
+						t(language, 'digest.pickCost'),
 					]),
 					linkRow([
-						{ url: pick.url, label: 'See the flow' },
-						{ url: pick.dismissUrl, label: 'Not useful' },
+						{ url: pick.url, label: t(language, 'digest.pickSee') },
+						{ url: pick.dismissUrl, label: t(language, 'digest.pickDismiss') },
 					]),
 				]
 			: []),
 	]
 	const html = renderEmail({
-		preheader: digestPreheader(digest),
+		preheader: digestPreheader(digest, language),
 		blocks,
 		footerNote,
 		stopUrl,
+		language,
 	})
 
 	return {

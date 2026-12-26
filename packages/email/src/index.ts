@@ -1,11 +1,15 @@
 import { Resend } from 'resend'
 
+/** The languages the two account mails below can be written in. English when left out. */
+export type MailLanguage = 'da' | 'en'
+
 export interface SendInviteEmailParams {
 	to: string
 	workspaceName: string
 	inviterName: string
 	role: string
 	acceptUrl: string
+	language?: MailLanguage
 }
 
 // Thrown when the email provider rejects a send. The provider's message stays on
@@ -34,10 +38,29 @@ export function resolveFrom(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 function buildSubject(params: SendInviteEmailParams): string {
+	if (params.language === 'da') {
+		return `${params.inviterName} har inviteret dig til ${params.workspaceName} i Maskin`
+	}
 	return `${params.inviterName} invited you to ${params.workspaceName} on Maskin`
 }
 
 function buildPlaintext(params: SendInviteEmailParams): string {
+	if (params.language === 'da') {
+		return [
+			'Hej,',
+			'',
+			`${params.inviterName} har inviteret dig til arbejdsområdet ${params.workspaceName} i Maskin`,
+			`som ${params.role}.`,
+			'',
+			'Tag imod invitationen:',
+			params.acceptUrl,
+			'',
+			'Invitationen udløber om 7 dage. Hvis du ikke ventede den, kan du bare lade',
+			'den ligge — der sker ikke noget.',
+			'',
+			'— Maskin-teamet',
+		].join('\n')
+	}
 	return [
 		'Hi,',
 		'',
@@ -55,20 +78,25 @@ function buildPlaintext(params: SendInviteEmailParams): string {
 }
 
 function buildHtml(params: SendInviteEmailParams): string {
+	const da = params.language === 'da'
 	const safeName = escapeHtml(params.inviterName)
 	const safeWorkspace = escapeHtml(params.workspaceName)
 	const safeRole = escapeHtml(params.role)
 	const safeUrl = escapeHtml(params.acceptUrl)
 	return [
 		'<!doctype html>',
-		'<html>',
+		`<html lang="${da ? 'da' : 'en'}">`,
 		'<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; color: #111; max-width: 560px; margin: 0 auto; padding: 24px;">',
-		'<p>Hi,</p>',
-		`<p>${safeName} has invited you to join the <strong>${safeWorkspace}</strong> workspace on Maskin as ${safeRole}.</p>`,
-		`<p><a href="${safeUrl}" style="display: inline-block; background: #111; color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none;">Accept the invite</a></p>`,
-		`<p style="color: #666; font-size: 13px;">Or paste this URL into your browser:<br><a href="${safeUrl}">${safeUrl}</a></p>`,
-		'<p style="color: #666; font-size: 13px;">This invite expires in 7 days. If you weren\'t expecting it, you can ignore this email — nothing will happen.</p>',
-		'<p style="color: #666; font-size: 13px;">— The Maskin team</p>',
+		da ? '<p>Hej,</p>' : '<p>Hi,</p>',
+		da
+			? `<p>${safeName} har inviteret dig til arbejdsområdet <strong>${safeWorkspace}</strong> i Maskin som ${safeRole}.</p>`
+			: `<p>${safeName} has invited you to join the <strong>${safeWorkspace}</strong> workspace on Maskin as ${safeRole}.</p>`,
+		`<p><a href="${safeUrl}" style="display: inline-block; background: #111; color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none;">${da ? 'Tag imod invitationen' : 'Accept the invite'}</a></p>`,
+		`<p style="color: #666; font-size: 13px;">${da ? 'Eller indsæt den her adresse i din browser' : 'Or paste this URL into your browser'}:<br><a href="${safeUrl}">${safeUrl}</a></p>`,
+		da
+			? '<p style="color: #666; font-size: 13px;">Invitationen udløber om 7 dage. Hvis du ikke ventede den, kan du bare lade den ligge — der sker ikke noget.</p>'
+			: '<p style="color: #666; font-size: 13px;">This invite expires in 7 days. If you weren\'t expecting it, you can ignore this email — nothing will happen.</p>',
+		`<p style="color: #666; font-size: 13px;">${da ? '— Maskin-teamet' : '— The Maskin team'}</p>`,
 		'</body>',
 		'</html>',
 	].join('\n')
@@ -163,6 +191,7 @@ export async function sendEmail(params: SendEmailParams): Promise<boolean> {
 export interface SendPasswordResetEmailParams {
 	to: string
 	resetUrl: string
+	language?: MailLanguage
 }
 
 /**
@@ -173,30 +202,52 @@ export interface SendPasswordResetEmailParams {
 export async function sendPasswordResetEmail(
 	params: SendPasswordResetEmailParams,
 ): Promise<boolean> {
+	const da = params.language === 'da'
 	const safeUrl = escapeHtml(params.resetUrl)
-	const text = [
-		'Hi,',
-		'',
-		'Someone asked to reset the password for your Maskin account. Choose a new one here:',
-		params.resetUrl,
-		'',
-		"This link works once and expires in 1 hour. If you didn't ask for it, you can",
-		'ignore this email — your password stays the same.',
-		'',
-		'— The Maskin team',
-	].join('\n')
+	const text = da
+		? [
+				'Hej,',
+				'',
+				'Nogen har bedt om at nulstille adgangskoden til din Maskin-konto. Vælg en ny her:',
+				params.resetUrl,
+				'',
+				'Linket virker én gang og udløber om 1 time. Hvis du ikke har bedt om det, kan du',
+				'bare lade e-mailen ligge — din adgangskode er uændret.',
+				'',
+				'— Maskin-teamet',
+			].join('\n')
+		: [
+				'Hi,',
+				'',
+				'Someone asked to reset the password for your Maskin account. Choose a new one here:',
+				params.resetUrl,
+				'',
+				"This link works once and expires in 1 hour. If you didn't ask for it, you can",
+				'ignore this email — your password stays the same.',
+				'',
+				'— The Maskin team',
+			].join('\n')
 	const html = [
 		'<!doctype html>',
-		'<html>',
+		`<html lang="${da ? 'da' : 'en'}">`,
 		'<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; color: #111; max-width: 560px; margin: 0 auto; padding: 24px;">',
-		'<p>Hi,</p>',
-		'<p>Someone asked to reset the password for your Maskin account.</p>',
-		`<p><a href="${safeUrl}" style="display: inline-block; background: #111; color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none;">Choose a new password</a></p>`,
-		`<p style="color: #666; font-size: 13px;">Or paste this URL into your browser:<br><a href="${safeUrl}">${safeUrl}</a></p>`,
-		'<p style="color: #666; font-size: 13px;">This link works once and expires in 1 hour. If you didn\'t ask for it, you can ignore this email — your password stays the same.</p>',
-		'<p style="color: #666; font-size: 13px;">— The Maskin team</p>',
+		da ? '<p>Hej,</p>' : '<p>Hi,</p>',
+		da
+			? '<p>Nogen har bedt om at nulstille adgangskoden til din Maskin-konto.</p>'
+			: '<p>Someone asked to reset the password for your Maskin account.</p>',
+		`<p><a href="${safeUrl}" style="display: inline-block; background: #111; color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none;">${da ? 'Vælg en ny adgangskode' : 'Choose a new password'}</a></p>`,
+		`<p style="color: #666; font-size: 13px;">${da ? 'Eller indsæt den her adresse i din browser' : 'Or paste this URL into your browser'}:<br><a href="${safeUrl}">${safeUrl}</a></p>`,
+		da
+			? '<p style="color: #666; font-size: 13px;">Linket virker én gang og udløber om 1 time. Hvis du ikke har bedt om det, kan du bare lade e-mailen ligge — din adgangskode er uændret.</p>'
+			: '<p style="color: #666; font-size: 13px;">This link works once and expires in 1 hour. If you didn\'t ask for it, you can ignore this email — your password stays the same.</p>',
+		`<p style="color: #666; font-size: 13px;">${da ? '— Maskin-teamet' : '— The Maskin team'}</p>`,
 		'</body>',
 		'</html>',
 	].join('\n')
-	return sendEmail({ to: params.to, subject: 'Reset your Maskin password', text, html })
+	return sendEmail({
+		to: params.to,
+		subject: da ? 'Nulstil din Maskin-adgangskode' : 'Reset your Maskin password',
+		text,
+		html,
+	})
 }

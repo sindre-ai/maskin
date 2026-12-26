@@ -9,6 +9,8 @@
  * client that drops it still shows the full light layout. Colours are the web app's own tokens
  * (apps/web/src/app.css), light in the inline styles and dark in the <style> block.
  */
+import type { UiLanguage } from '@maskin/shared'
+import { t } from '../lib/i18n/translate'
 
 export function escapeHtml(value: string): string {
 	return value
@@ -248,6 +250,8 @@ export interface EmailLayoutInput {
 	footerNote?: string
 	/** Signed stop link for the footer. Left out for a mail about the account itself, which has no stop link. */
 	stopUrl?: string
+	/** The reader's language: the page language and the footer link text. English when left out. */
+	language?: UiLanguage
 }
 
 /**
@@ -255,14 +259,20 @@ export interface EmailLayoutInput {
  * about 600 px wide with a hairline border, and a quiet footer with the stop link (none when
  * stopUrl is left out).
  */
-export function renderEmail({ preheader, blocks, footerNote, stopUrl }: EmailLayoutInput): string {
+export function renderEmail({
+	preheader,
+	blocks,
+	footerNote,
+	stopUrl,
+	language = 'en',
+}: EmailLayoutInput): string {
 	// Padding after the preheader keeps the client from pulling body text into the inbox preview.
 	const hidden = `<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: ${C.page};">${escapeHtml(preheader)}${'&nbsp;&zwnj;'.repeat(40)}</div>`
 	const header = `<tr><td class="m-pad" style="padding: 0 6px 18px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td valign="middle" style="padding-right: 10px;"><a href="${HOME_URL}" style="text-decoration: none;"><img class="m-logo" src="${LOGO_URL}" width="30" height="30" alt="Maskin" border="0" style="display: block; width: 30px; height: 30px; border: 0; border-radius: 7px;"></a></td><td valign="middle" style="font-family: ${FONT}; font-size: 19px; line-height: 24px; font-weight: 700; letter-spacing: -0.02em;"><a class="m-text" href="${HOME_URL}" style="color: ${C.text}; text-decoration: none;">Maskin</a></td></tr></table></td></tr>`
-	const footer = `<tr><td class="m-pad m-muted" style="padding: 22px 6px 0; font-family: ${FONT}; font-size: 13px; line-height: 20px; color: ${C.muted};">${footerNote ? `${escapeHtml(footerNote)} ` : ''}${stopUrl ? `${quietLink(stopUrl, 'Stop these emails')}<br>` : footerNote ? '<br>' : ''}<a class="m-link" href="${HOME_URL}" style="color: ${C.muted}; text-decoration: underline;">maskin.io</a></td></tr>`
+	const footer = `<tr><td class="m-pad m-muted" style="padding: 22px 6px 0; font-family: ${FONT}; font-size: 13px; line-height: 20px; color: ${C.muted};">${footerNote ? `${escapeHtml(footerNote)} ` : ''}${stopUrl ? `${quietLink(stopUrl, t(language, 'layout.stop'))}<br>` : footerNote ? '<br>' : ''}<a class="m-link" href="${HOME_URL}" style="color: ${C.muted}; text-decoration: underline;">maskin.io</a></td></tr>`
 	return [
 		'<!doctype html>',
-		'<html lang="en">',
+		`<html lang="${language}">`,
 		'<head>',
 		'<meta charset="utf-8">',
 		'<meta name="viewport" content="width=device-width, initial-scale=1">',

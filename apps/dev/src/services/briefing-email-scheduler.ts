@@ -49,12 +49,14 @@
 import type { Database } from '@maskin/db'
 import { actors, objects, workspaceMembers } from '@maskin/db/schema'
 import { EmailSendError, isEmailConfigured, sendEmail } from '@maskin/email'
-import type { EmailRhythm } from '@maskin/shared'
+import type { EmailRhythm, UiLanguage } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { buildEmailPickDismissUrl } from '../lib/email-pick-token'
 import { buildEmailStopUrl } from '../lib/email-stop-link'
 import { isEmailStopConfigured } from '../lib/email-stop-token'
+import { messageLanguage } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { localClock, localTimeReached } from '../lib/local-time'
 import { logger } from '../lib/logger'
 import { buildSummaryEmail, emailRole, pickNextStep } from './briefing-email-text'
@@ -102,6 +104,7 @@ export function emailRecipientRuleSql(
 SELECT
   a.id AS actor_id,
   a.email AS email,
+  a.language AS language,
   a.created_at AS created_at,
   p.actor_id IS NOT NULL AS has_row,
   p.email_digest_enabled AS email_digest_enabled,
@@ -138,6 +141,8 @@ ${extra}`
 export interface EmailRecipientRow {
 	actorId: string
 	email: string
+	/** The person's saved language: da, en or null for Device. */
+	language?: string | null
 	createdAt: Date
 	hasRow: boolean
 	/** True or null here: a saved "off" is never selected. Null means no saved choice. */
@@ -157,6 +162,7 @@ export interface EmailRecipientRow {
 type RawRecipient = {
 	actor_id: string
 	email: string
+	language?: string | null
 	created_at: Date | string
 	has_row: boolean
 	email_digest_enabled: boolean | null
@@ -192,6 +198,7 @@ export async function selectEmailRecipients(
 	return rows.map((r) => ({
 		actorId: r.actor_id,
 		email: r.email,
+		language: r.language ?? null,
 		createdAt: new Date(r.created_at),
 		hasRow: r.has_row,
 		emailDigestEnabled: r.email_digest_enabled,
@@ -363,11 +370,13 @@ export class BriefingEmailScheduler {
 			(row.emailRhythm === 'weekly'
 				? lookbackDays(row.emailRhythm, row.emailLastSentOn, clock.date)
 				: 1) * DAY_MS
+		const language = messageLanguage(row.language)
 		const digest = await loadDigest(this.db, {
 			actorId: row.actorId,
 			mutedWorkspaceIds: row.mutedWorkspaceIds,
 			now,
 			lookbackMs,
+			language,
 		})
 		const anchorWorkspaceId = digest.anchorWorkspaceId
 		if (!anchorWorkspaceId || digest.waitingCount + digest.updatesCount === 0) {
@@ -380,8 +389,16 @@ export class BriefingEmailScheduler {
 			row.actorId,
 			anchorWorkspaceId,
 			digest.waitingCount,
+			language,
 		)
-		const pick = await this.choosePickBlock(row, due.step, clock.date, anchorWorkspaceId, appUrl)
+		const pick = await this.choosePickBlock(
+			row,
+			due.step,
+			clock.date,
+			anchorWorkspaceId,
+			appUrl,
+			language,
+		)
 		const mail = buildSummaryEmail({
 			digest,
 			step: due.step,
@@ -394,6 +411,7 @@ export class BriefingEmailScheduler {
 			stopUrl: buildEmailStopUrl(row.actorId, this.env),
 			nextStep,
 			pick: pick?.block ?? null,
+			language,
 		})
 
 		const pickOn = pick ? clock.date : null
@@ -438,6 +456,7 @@ export class BriefingEmailScheduler {
 		actorId: string,
 		workspaceId: string,
 		waiting: number,
+		language: UiLanguage,
 	): Promise<{ role: EmailRole; nextStep: string | null }> {
 		const [membership] = await this.db
 			.select({ role: workspaceMembers.role })
@@ -450,7 +469,7 @@ export class BriefingEmailScheduler {
 		const needsSetupFacts = role === 'owner_admin' && waiting === 0
 		const hasFlow = needsSetupFacts ? await this.workspaceHasFlow(workspaceId) : true
 		const onlyMember = needsSetupFacts && hasFlow ? await this.isOnlyHuman(workspaceId) : false
-		return { role, nextStep: pickNextStep({ role, waiting, hasFlow, onlyMember }) }
+		return { role, nextStep: pickNextStep({ role, waiting, hasFlow, onlyMember }, language) }
 	}
 
 	/**
@@ -464,6 +483,7 @@ export class BriefingEmailScheduler {
 		localDate: string,
 		workspaceId: string,
 		appUrl: string,
+		language: UiLanguage,
 	): Promise<{ block: PickBlock } | null> {
 		if (!row.marketplacePicksEnabled || step !== 'daily') return null
 		if (!pickWeekOpen(row.marketplacePickLastSentOn, localDate)) return null
@@ -474,7 +494,7 @@ export class BriefingEmailScheduler {
 			block: {
 				name: found.flow.name,
 				description: found.flow.description,
-				why: found.why,
+				why: t(language, 'digest.pickWhy', { have: found.have, useCase: found.useCase }),
 				url: `${appUrl}/install/${found.flow.slug}?surface=email&block=pick`,
 				dismissUrl: buildEmailPickDismissUrl(row.actorId, found.flow.id, this.env),
 			},
