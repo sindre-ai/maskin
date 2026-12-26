@@ -75,7 +75,10 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 	return {
 		...actual,
 		useQuery: (options: { queryKey?: readonly unknown[] }) => ({
-			data: options?.queryKey?.[0] === 'notifications' ? [] : { columns: [] },
+			data:
+				options?.queryKey?.[0] === 'notifications' || options?.queryKey?.[0] === 'files'
+					? []
+					: { columns: [] },
 			isLoading: false,
 			isSuccess: true,
 			isError: false,
@@ -157,7 +160,10 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('@/lib/query-keys', () => ({
 	queryKeys: {
-		files: { all: (workspaceId: string) => ['files', workspaceId] },
+		files: {
+			all: (workspaceId: string) => ['files', workspaceId],
+			tags: (workspaceId: string) => ['files', workspaceId, 'tags'],
+		},
 		objects: {
 			list: (workspaceId: string, filters?: unknown) => ['objects', workspaceId, 'list', filters],
 			listInfinite: () => ['objects'],
