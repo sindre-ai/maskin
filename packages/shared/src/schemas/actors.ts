@@ -61,6 +61,9 @@ export const createActorSchema = z.object({
 	// Humans only: this client shows the card step after sign-up. A client without a card step
 	// (the iPhone app) leaves it out and signs up exactly as before.
 	card_step: z.boolean().optional(),
+	// Humans only: the person signed up from the Claude or ChatGPT consent page. With the outsider
+	// sign-in setting on, no workspace is made until the email is verified; with it off this does nothing.
+	oauth_signup: z.boolean().optional(),
 	// Agents only: the workspace the new agent is born into. The caller must be a
 	// member of it. Never accepted for humans (signup mints its own workspace).
 	workspace_id: z.string().uuid().optional(),

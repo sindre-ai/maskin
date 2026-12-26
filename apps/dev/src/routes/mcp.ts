@@ -11,6 +11,7 @@ import {
 } from '@maskin/mcp'
 import { OAUTH_ACCESS_TOKEN_PREFIX, resolveWebAppBaseUrl } from '@maskin/shared'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { firmLookupsAvailable } from '@prospekt/api/firm-lookup/register-adapter'
 import { eq } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 import { parseMcpApiError } from '../lib/analytics/file-events'
@@ -217,6 +218,8 @@ app.post('/', async (c) => {
 
 	const mcpConfig = {
 		toolGroups: await resolveToolGroups(db, lookup, body),
+		// No register adapter means no firm lookups in the tool list (the routes answer 404 too).
+		firmLookups: firmLookupsAvailable(),
 		apiBaseUrl: `http://localhost:${Number(process.env.PORT) || 3000}`,
 		apiKey,
 		defaultWorkspaceId: workspaceId,

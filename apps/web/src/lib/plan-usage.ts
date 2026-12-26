@@ -72,3 +72,29 @@ export function formatPlanPercent(percent: number | null): string {
 	if (percent > 0 && percent < 1) return '<1%'
 	return `${Math.round(percent)}%`
 }
+
+export interface ProspectingLineState {
+	/** Whole percent of the prospecting tier's included lookups used, 0 to 100. */
+	percent: number
+	tone: PlanUsageTone
+	/** At 100% with no credit left: lookups wait for next month, an upgrade or a top-up. */
+	wait: boolean
+}
+
+/**
+ * The Prospecting line next to the workspace meter. Null on a workspace without a prospecting
+ * tier. Same warning and error points as the plan meter. The tier holds no credits, so the credit
+ * balance is not read here: the server already folded it into `lookups_wait`.
+ */
+export function prospectingLineState(
+	usage: Pick<BillingUsageResponse, 'prospecting'> | undefined,
+): ProspectingLineState | null {
+	const p = usage?.prospecting
+	if (!p || !Number.isFinite(p.percent_used)) return null
+	const percent = Math.min(100, Math.max(0, Math.floor(p.percent_used)))
+	return {
+		percent,
+		tone: percent >= 100 ? 'error' : percent >= PLAN_WARN_PERCENT ? 'warning' : 'primary',
+		wait: p.lookups_wait,
+	}
+}

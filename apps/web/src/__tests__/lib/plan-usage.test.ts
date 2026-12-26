@@ -3,6 +3,7 @@ import {
 	formatPlanPercent,
 	periodEndLabel,
 	planUsageState,
+	prospectingLineState,
 } from '@/lib/plan-usage'
 import { describe, expect, it } from 'vitest'
 
@@ -88,5 +89,35 @@ describe('costPercentOfPlan and formatPlanPercent', () => {
 		expect(formatPlanPercent(0)).toBe('0%')
 		expect(costPercentOfPlan(1, null)).toBeNull()
 		expect(formatPlanPercent(null)).toBe('—')
+	})
+})
+
+describe('prospectingLineState', () => {
+	it('is null without a tier', () => {
+		expect(prospectingLineState(undefined)).toBeNull()
+		expect(prospectingLineState({ prospecting: null })).toBeNull()
+		expect(prospectingLineState({})).toBeNull()
+	})
+
+	it('uses the same warning and error points as the plan meter', () => {
+		const at = (percent_used: number, lookups_wait = false) =>
+			prospectingLineState({ prospecting: { percent_used, lookups_wait } })
+		expect(at(0)).toEqual({ percent: 0, tone: 'primary', wait: false })
+		expect(at(79)).toMatchObject({ tone: 'primary' })
+		expect(at(80)).toMatchObject({ tone: 'warning' })
+		expect(at(100, true)).toEqual({ percent: 100, tone: 'error', wait: true })
+	})
+
+	it('keeps the percent within 0 to 100 and whole', () => {
+		expect(
+			prospectingLineState({ prospecting: { percent_used: 140, lookups_wait: false } }),
+		).toMatchObject({
+			percent: 100,
+		})
+		expect(
+			prospectingLineState({ prospecting: { percent_used: 49.9, lookups_wait: false } }),
+		).toMatchObject({
+			percent: 49,
+		})
 	})
 })

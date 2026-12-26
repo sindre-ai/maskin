@@ -397,7 +397,10 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 				plan: row.plan.rawValue, status: BillingUsage.Status(rawValue: row.status.rawValue) ?? .active,
 				usedCents: row.usd_cents_used, capCents: row.hard_cap_usd_cents,
 				creditBalanceCents: row.credit_balance_cents, resetsInMs: row.period_resets_in_ms,
-				trialState: row.trial_state.flatMap { BillingUsage.TrialState(rawValue: $0.rawValue) })
+				trialState: row.trial_state.flatMap { BillingUsage.TrialState(rawValue: $0.rawValue) },
+				prospecting: row.prospecting.map {
+					BillingUsage.Prospecting(percentUsed: $0.percent_used, lookupsWait: $0.lookups_wait)
+				})
 		default:
 			throw SettingsError("Couldn't load your plan.")
 		}

@@ -1,0 +1,38 @@
+name: virk-cvr-mcp
+
+# The register tool server in modules/prospekt/mcp-server (Prospekt, not open source) is
+# self-contained (own package file, no link to the app's workspace), so it gets its own small
+# check and does not wait on ci.yml.
+on:
+  push:
+    branches: [main]
+    paths: ['modules/prospekt/mcp-server/**', '.github/workflows/virk-cvr-mcp.yml']
+  pull_request:
+    branches: [main, 'bet/**']
+    paths: ['modules/prospekt/mcp-server/**', '.github/workflows/virk-cvr-mcp.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  virk-cvr-mcp:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: modules/prospekt/mcp-server
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: modules/prospekt/mcp-server/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Query, reading and event tests
+        run: npm test
+      - name: Image builds
+        run: docker build -t virk-cvr-mcp:ci .

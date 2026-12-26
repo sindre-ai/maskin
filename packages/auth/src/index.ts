@@ -33,8 +33,10 @@ export {
 	type McpCredential,
 	type McpCredentialLoaders,
 } from './mcp-credential'
+export { isOutsiderAccessEnabled } from './outsider-access'
 export {
 	OAUTH_ALLOWED_ROUTES,
+	OAUTH_SWITCHED_ROUTES,
 	OAUTH_REFUSED_ROUTES,
 	classifyOAuthRoute,
 	isOAuthRequestAllowed,

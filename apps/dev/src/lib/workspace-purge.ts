@@ -142,6 +142,7 @@ export const WORKSPACE_PURGE_CASCADE = [
 	'live_activity_cards',
 	'live_activity_follows',
 	'live_activity_tokens',
+	'lookup_calls',
 	'loop_active_days',
 	'held_sends',
 	'mandates',

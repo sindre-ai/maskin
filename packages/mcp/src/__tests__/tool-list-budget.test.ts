@@ -80,7 +80,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // (248,086 bytes) and the guard's own measured delta, not from adding the two raises.
 // Raised 26 Dec 2026 for waits_for on set_next_step, update_next_step and schedule_next_step (about
 // 200 characters of wording each, estimated): main's 228,000 plus 600, so 228,600.
-const TOOL_LIST_BUDGET = 228_600
+// Raised 26 Dec 2026 when the Prospekt bet branch met main a third time: the two firm tools (about 3,700
+// characters after trimming, plus call_id on both) on top of main's 228,600. Estimated, not measured by running the test.
+const TOOL_LIST_BUDGET = 232_300
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

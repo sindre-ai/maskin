@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
-import { useOauthPreview } from '@/hooks/use-oauth'
+import { useOauthPreview, useOutsiderVerify } from '@/hooks/use-oauth'
 import { ApiError, api } from '@/lib/api'
 import { clearAuth, getStoredActor, isAuthenticated } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -12,12 +12,13 @@ import {
 	Check,
 	CircleAlert,
 	CornerDownRight,
+	Mail,
 	OctagonAlert,
 	ShieldCheck,
 	ShieldOff,
 	X,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 
 // The consent page for "Connect" in Claude (docs/reference/mcp-oauth.md). Claude sends the person here with an
 // authorize request; the page asks the server to check it (preview), shows who is asking and what they would get,
@@ -289,6 +290,107 @@ function AccessItem({ allowed, children }: { allowed: boolean; children: ReactNo
 	)
 }
 
+function OutsiderVerifyView({
+	clientName,
+	email,
+	params,
+	busy,
+	failed,
+	onDeny,
+	headingRef,
+}: {
+	clientName: string
+	email?: string
+	params: OauthAuthorizeParams
+	busy: boolean
+	failed: boolean
+	onDeny: () => void
+	headingRef: RefObject<HTMLHeadingElement | null>
+}) {
+	const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
+
+	const send = async () => {
+		setState('sending')
+		try {
+			await api.oauth.outsiderLink(params)
+			setState('sent')
+		} catch {
+			setState('error')
+		}
+	}
+
+	if (state === 'sent') {
+		return (
+			<StatusScreen
+				screen="outsider_sent"
+				live
+				tone="green"
+				icon={<Mail size={20} />}
+				title="Check your email"
+				action={
+					<Button type="button" variant="outline" className="w-full" onClick={send}>
+						Send it again
+					</Button>
+				}
+			>
+				We sent a link to {email ?? 'your email address'}. Open it to confirm the address and finish
+				connecting {clientName}. The link works for one hour.
+			</StatusScreen>
+		)
+	}
+
+	return (
+		<Shell>
+			<div className="space-y-3 text-center">
+				<h1
+					ref={headingRef}
+					tabIndex={-1}
+					className="text-2xl font-semibold tracking-tight outline-none"
+				>
+					Confirm your email to connect {clientName}
+				</h1>
+				<p className="text-sm text-muted-foreground">
+					You don't have a workspace yet. We'll email {email ?? 'you'} a link. Opening it confirms
+					the address and gives you a workspace for {clientName} to use.
+				</p>
+			</div>
+			<div className="space-y-2">
+				{(state === 'error' || failed) && (
+					<p role="alert" className="text-center text-xs text-error">
+						{state === 'error'
+							? "We couldn't send the link just now. Try again in a minute."
+							: "We couldn't send your answer. Check your connection and try again."}
+					</p>
+				)}
+				<Button
+					type="button"
+					className="w-full"
+					disabled={state === 'sending' || busy}
+					onClick={send}
+				>
+					{state === 'sending' ? (
+						<output className="inline-flex items-center gap-2">
+							<Spinner />
+							Sending...
+						</output>
+					) : (
+						'Email me a link'
+					)}
+				</Button>
+				<Button
+					type="button"
+					variant="outline"
+					className="w-full"
+					disabled={busy || state === 'sending'}
+					onClick={onDeny}
+				>
+					Deny
+				</Button>
+			</div>
+		</Shell>
+	)
+}
+
 type Outcome = { kind: 'success' | 'denied'; url: string; workspaceName?: string }
 
 function ConsentView({
@@ -384,6 +486,20 @@ function ConsentView({
 					`Nothing was shared. Going back to ${client.client_name}. You can close this page.`
 				)}
 			</StatusScreen>
+		)
+	}
+
+	if (workspaces.length === 0 && preview.outsider?.needs_workspace) {
+		return (
+			<OutsiderVerifyView
+				clientName={client.client_name}
+				email={actor?.email ?? undefined}
+				params={params}
+				busy={busy !== null}
+				failed={failed === 'deny'}
+				onDeny={deny}
+				headingRef={headingRef}
+			/>
 		)
 	}
 
@@ -605,10 +721,71 @@ function ConsentView({
 	)
 }
 
+/** The emailed link's token, read raw from the address. Not part of the authorize request. */
+function readVerifyToken(): string | null {
+	return new URLSearchParams(window.location.search).get('verify')
+}
+
+function withoutVerify(address: string): string {
+	const url = new URL(address)
+	url.searchParams.delete('verify')
+	return url.toString()
+}
+
 function AuthorizePage() {
 	const params = useMemo(readParams, [])
-	const preview = useOauthPreview(params)
+	const [token] = useState(readVerifyToken)
+	const [confirmed, setConfirmed] = useState(false)
+	const verify = useOutsiderVerify(token, confirmed)
+	// With a link in the address, the person confirms first, then the workspace is made, then the
+	// request is checked. Opening the link makes nothing: mail scanners open links.
+	const preview = useOauthPreview(params, token === null || verify.isSuccess)
 
+	// The token has done its job once spent: take it out of the address so a refresh does not repeat it.
+	useEffect(() => {
+		if (token === null || !verify.isSuccess) return
+		const url = new URL(window.location.href)
+		url.searchParams.delete('verify')
+		window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+	}, [token, verify.isSuccess])
+
+	if (token !== null && !confirmed) {
+		return (
+			<StatusScreen
+				screen="verify_confirm"
+				tone="green"
+				icon={<Mail size={20} />}
+				title="Confirm your email"
+				action={
+					<Button type="button" className="w-full" onClick={() => setConfirmed(true)}>
+						Confirm and create my workspace
+					</Button>
+				}
+			>
+				Press the button to confirm your address and get a workspace to connect to. Nothing is
+				created until you do.
+			</StatusScreen>
+		)
+	}
+	if (token !== null && verify.isPending) return <CheckingScreen />
+	if (token !== null && verify.isError) {
+		return (
+			<StatusScreen
+				screen="verify_failed"
+				tone="amber"
+				icon={<CircleAlert size={20} />}
+				title="This link didn't work"
+				action={
+					<Button asChild className="w-full">
+						<a href={withoutVerify(window.location.href)}>Start again</a>
+					</Button>
+				}
+			>
+				It may have expired, or it was made for a different account. Nothing was created. Start
+				again to get a new link.
+			</StatusScreen>
+		)
+	}
 	if (preview.isPending) return <CheckingScreen />
 	if (preview.isError) {
 		return <ErrorView error={errorScreenFor(preview.error)} onRetry={() => preview.refetch()} />

@@ -20,6 +20,7 @@ export const OAUTH_EVENTS = {
 	tokenRefreshed: 'mcp_oauth_token_refreshed',
 	tokenRejected: 'mcp_oauth_token_rejected',
 	refreshReuseRevoked: 'oauth_refresh_reuse_revoked',
+	outsiderWorkspaceCreated: 'mcp_oauth_outsider_workspace_created',
 } as const
 
 /** Why preview refused: the seven request codes, or the per-person limit. */
@@ -74,6 +75,17 @@ export function capturePreviewRejected(input: {
 		...clientProps(input.clientId),
 		reason: input.reason,
 	})
+}
+
+/**
+ * A new person's workspace was made after their email was verified. Counts only: the client label
+ * and nothing about the person, the address or the workspace.
+ */
+export function captureOutsiderWorkspaceCreated(input: {
+	actorId: string
+	clientId?: string
+}): void {
+	send(OAUTH_EVENTS.outsiderWorkspaceCreated, input.actorId, clientProps(input.clientId))
 }
 
 export function captureConsentApproved(input: {

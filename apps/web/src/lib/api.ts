@@ -1477,6 +1477,15 @@ export const api = {
 			request<{ redirect_url: string }>('/oauth/authorize/approve', { method: 'POST', body }),
 		deny: (body: OauthAuthorizeParams & { workspace_id?: string }) =>
 			request<{ redirect_url: string }>('/oauth/authorize/deny', { method: 'POST', body }),
+		/** Emails a new person the link that confirms their address and makes their workspace. */
+		outsiderLink: (body: OauthAuthorizeParams) =>
+			request<{ sent: true }>('/oauth/outsider/link', { method: 'POST', body }),
+		/** Spends the emailed link's token: makes the workspace once and returns its id. */
+		outsiderVerify: (token: string) =>
+			request<{ workspace_id: string }>('/oauth/outsider/verify', {
+				method: 'POST',
+				body: { token },
+			}),
 		listGrants: () => request<OauthGrantRow[]>('/oauth/grants'),
 		revokeGrant: (id: string) =>
 			request<{ revoked: true }>(`/oauth/grants/${id}`, { method: 'DELETE' }),
@@ -2508,6 +2517,16 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+	// A prospecting tier's own meter, next to the workspace one. Null (or absent) on a workspace
+	// without a tier. Percent only: included lookups are internal and never shown.
+	prospecting?: ProspectingUsage | null
+}
+
+export interface ProspectingUsage {
+	/** Whole percent of the tier's included lookups used this period, 0 to 100. */
+	percent_used: number
+	/** Tier used up and no credit left to pay for another lookup: lookups wait. */
+	lookups_wait: boolean
 }
 
 // Types derived from backend response schemas
@@ -2893,6 +2912,9 @@ export interface CreateActorInput {
 	workspace_id?: string
 	// Humans only: this client shows the card step after sign-up.
 	card_step?: boolean
+	// Humans only: signed up from the Claude consent page. No workspace is made until the email
+	// is verified, when the server's outsider sign-in setting is on.
+	oauth_signup?: boolean
 }
 
 export interface UpdateActorInput {

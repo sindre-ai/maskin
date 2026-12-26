@@ -313,3 +313,72 @@ describe('useWorkspaceModelUsage', () => {
 		])
 	})
 })
+
+describe('prospecting line', () => {
+	function withTier(prospecting: unknown, creditBalance = 0) {
+		vi.mocked(billingUsage).mockResolvedValue({
+			plan: 'starter',
+			status: 'active',
+			usd_cents_used: 143,
+			hard_cap_usd_cents: 286,
+			credit_balance_cents: creditBalance,
+			period_resets_in_ms: 3 * 86_400_000,
+			prospecting,
+		} as never)
+	}
+
+	function renderSummary() {
+		return render(
+			<PlanPercentProvider value>
+				<BillingUsageSummary usage={buildUsage()} workspaceId="ws-1" />
+			</PlanPercentProvider>,
+			{ wrapper: TestWrapper },
+		)
+	}
+
+	it('shows no Prospecting line on a workspace without a tier, and the plan meter stays', async () => {
+		withTier(null)
+		renderSummary()
+
+		expect(await screen.findByText('of your plan used')).toBeInTheDocument()
+		expect(screen.queryByTestId('prospecting-usage')).not.toBeInTheDocument()
+	})
+
+	it.each([
+		[0, 0],
+		[50, 50],
+		[100, 100],
+	])('shows %i%% of the Prospecting lookups next to the plan meter', async (percent, shown) => {
+		withTier({ percent_used: percent, lookups_wait: false })
+		renderSummary()
+
+		const line = await screen.findByTestId('prospecting-usage')
+		expect(line).toHaveTextContent(`${shown}%`)
+		expect(line).toHaveTextContent('of your Prospecting lookups used')
+		expect(screen.getByText('of your plan used')).toBeInTheDocument()
+		expect(screen.getByRole('progressbar', { name: 'Prospecting usage' })).toHaveAttribute(
+			'aria-valuenow',
+			String(shown),
+		)
+	})
+
+	it('at 100% with no credit says lookups wait, with no kroner and no token counts', async () => {
+		withTier({ percent_used: 100, lookups_wait: true })
+		renderSummary()
+
+		const line = await screen.findByTestId('prospecting-usage')
+		expect(line).toHaveTextContent(
+			'Lookups wait until next month. Upgrade your plan or add credit to keep going.',
+		)
+		expect(line.textContent).not.toMatch(/kr|DKK|\$|token/i)
+	})
+
+	it('at 100% while credit can still pay for a lookup shows the percent and no stop line', async () => {
+		withTier({ percent_used: 100, lookups_wait: false }, 500)
+		renderSummary()
+
+		const line = await screen.findByTestId('prospecting-usage')
+		expect(line).toHaveTextContent('100%')
+		expect(line).not.toHaveTextContent('Lookups wait')
+	})
+})

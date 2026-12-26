@@ -105,6 +105,16 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	// The Claude connector. A token a viewer approves carries the viewer role, so writes through it are refused.
 	['POST', '/api/oauth/authorize/approve', 'approves a Claude connection for the caller only'],
 	['POST', '/api/oauth/authorize/deny', 'declines a Claude connection for the caller only'],
+	[
+		'POST',
+		'/api/oauth/outsider/link',
+		'emails the caller their own address a link, no workspace data',
+	],
+	[
+		'POST',
+		'/api/oauth/outsider/verify',
+		'makes the caller their own first workspace, no existing workspace data',
+	],
 	['DELETE', '/api/oauth/grants/:id', 'ends a Claude connection of the caller only'],
 	['POST', '/oauth/token', 'public, the one-time code or refresh token is the credential'],
 	// Group B leftovers: no handler logic or no workspace data.

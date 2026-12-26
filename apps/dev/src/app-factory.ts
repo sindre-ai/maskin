@@ -19,6 +19,7 @@ import { ApiErrorCode, createApiError, mapStatusToCode, validationFailureHook } 
 import { createHealthHandler } from './lib/health'
 import { PlanCapExceededError, TrialNotStartedError } from './lib/llm-routing'
 import { logger } from './lib/logger'
+import { createFirmLookupRoutes } from './lib/prospekt'
 import { commitSha, createReadyHandler } from './lib/readiness'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
@@ -806,6 +807,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// app.route('/api/desktop/teach', desktopTeachRoutes)
 	app.route('/api/voice-sessions', voiceSessionsRoutes)
 	app.route('/api/transcriptions', transcriptionsRoutes)
+	// Firm lookups for agents already in a workspace: member-only, against the register adapter.
+	app.route('/api/firm-lookups', createFirmLookupRoutes())
 
 	if (options.includeExtensions !== false) {
 		const moduleEnv = { db, notifyBridge, sessionManager, agentStorage, storageProvider }

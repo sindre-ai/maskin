@@ -388,3 +388,48 @@ describe('connections list and disconnect', () => {
 		expect(res.status).toBe(404)
 	})
 })
+
+describe('GET /api/oauth/authorize/preview for a person with no workspace', () => {
+	it('adds no outsider field while the setting is off', async () => {
+		const { app, mockResults } = setup()
+		mockResults.select = []
+
+		const body = await (await app.request(jsonGet(previewPath()))).json()
+
+		expect(body.workspaces).toEqual([])
+		expect(body.outsider).toBeUndefined()
+	})
+
+	it('offers a workspace by email when the setting is on', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', 'preview-test-secret-0123456789abcdef-012')
+		const { app, mockResults } = setup()
+		mockResults.select = []
+
+		const body = await (await app.request(jsonGet(previewPath()))).json()
+
+		expect(body.outsider).toEqual({ needs_workspace: true })
+	})
+
+	it('acts as off while the link secret is not set', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', '')
+		const { app, mockResults } = setup()
+		mockResults.select = []
+
+		const body = await (await app.request(jsonGet(previewPath()))).json()
+
+		expect(body.outsider).toBeUndefined()
+	})
+
+	it('does not offer it to a person who already has a workspace', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', 'preview-test-secret-0123456789abcdef-012')
+		const { app, mockResults } = setup()
+		mockResults.select = [{ id: randomUUID(), name: 'Acme', role: 'owner' }]
+
+		const body = await (await app.request(jsonGet(previewPath()))).json()
+
+		expect(body.outsider).toBeUndefined()
+	})
+})

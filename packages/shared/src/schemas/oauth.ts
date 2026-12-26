@@ -92,6 +92,11 @@ export const oauthPreviewResponseSchema = z.object({
 		}),
 	),
 	scope: z.string(),
+	/**
+	 * Present only when the outsider sign-in setting is on and the person has no workspace yet:
+	 * the page then offers to email a link that creates one. Absent otherwise.
+	 */
+	outsider: z.object({ needs_workspace: z.literal(true) }).optional(),
 })
 export type OauthPreviewResponse = z.infer<typeof oauthPreviewResponseSchema>
 
@@ -127,3 +132,13 @@ export const oauthGrantSchema = z.object({
 })
 export const oauthGrantListSchema = z.array(oauthGrantSchema)
 export type OauthGrantRow = z.infer<typeof oauthGrantSchema>
+
+/** The consent page asks for the verification link to be emailed. The authorize request rides along so the link returns to it. */
+export const oauthOutsiderLinkBodySchema = oauthAuthorizeParamsSchema
+export type OauthOutsiderLinkBody = z.infer<typeof oauthOutsiderLinkBodySchema>
+
+export const oauthOutsiderVerifyBodySchema = z.object({ token: z.string().min(1).max(512) })
+export type OauthOutsiderVerifyBody = z.infer<typeof oauthOutsiderVerifyBodySchema>
+
+export const oauthOutsiderVerifyResponseSchema = z.object({ workspace_id: z.string().uuid() })
+export type OauthOutsiderVerifyResponse = z.infer<typeof oauthOutsiderVerifyResponseSchema>

@@ -27,6 +27,7 @@ import {
 	captureAuthorizeStarted,
 	captureConsentApproved,
 	captureConsentDenied,
+	captureOutsiderWorkspaceCreated,
 	capturePreviewRejected,
 } from '../lib/oauth-server/analytics'
 import {
@@ -36,9 +37,13 @@ import {
 	redirectHost,
 	validateAuthorizeRequest,
 } from '../lib/oauth-server/authorize'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { listGrantsForActor, revokeGrant } from '../lib/oauth-server/grants'
 import { createRateLimiter } from '../lib/oauth-server/rate-limit'
 import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
+import { mountOutsiderSignin, outsiderSigninAvailable } from '../lib/prospekt'
+import { newWorkspaceNeedsCard } from '../lib/trial-card'
+import { AlreadyMemberError, provisionWorkspace } from '../services/workspace-bootstrap'
 
 // The server half of the Claude connector consent page (docs/reference/mcp-oauth.md). The page
 // itself is a web route; it calls these with the person's own API key.
@@ -174,6 +179,10 @@ app.openapi(previewRoute, (async (c) => {
 			},
 			workspaces: memberWorkspaces,
 			scope: OAUTH_SCOPE,
+			// A person with no workspace can get one, but only when the instance setting is on.
+			...(memberWorkspaces.length === 0 && outsiderSigninAvailable()
+				? { outsider: { needs_workspace: true as const } }
+				: {}),
 		},
 		200,
 	)
@@ -366,6 +375,21 @@ app.openapi(denyRoute, (async (c) => {
 	captureConsentDenied({ actorId, clientId: checked.request.client.client_id, workspaceId })
 	return c.json({ redirect_url: buildDenyRedirect(checked.request) }, 200)
 }) as RouteHandler<typeof denyRoute, Env>)
+
+// ── Outsider sign-in (Prospekt module, modules/prospekt) ─────────────
+mountOutsiderSignin(app, {
+	gateAuthorize,
+	authorizeErrorResponses,
+	failureBody,
+	validateAuthorizeRequest,
+	createRateLimiter,
+	requestClientIp,
+	logger,
+	newWorkspaceNeedsCard,
+	provisionWorkspace,
+	isAlreadyMemberError: (err) => err instanceof AlreadyMemberError,
+	captureOutsiderWorkspaceCreated,
+})
 
 // ── GET /api/oauth/grants ────────────────────────────────────────────
 
