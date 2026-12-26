@@ -74,7 +74,7 @@ describe('TvSignInPage', () => {
 		mockGetStoredActor.mockReturnValue(null)
 		renderPage()
 
-		expect(screen.getByText('Sign in a device')).toBeInTheDocument()
+		expect(screen.getByText('Sign in on Apple TV')).toBeInTheDocument()
 		expect(screen.getByLabelText('Email')).toBeInTheDocument()
 		expect(mockPreview).not.toHaveBeenCalled()
 	})
