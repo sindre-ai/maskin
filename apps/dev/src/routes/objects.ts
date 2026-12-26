@@ -149,6 +149,7 @@ import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
 import { mergeWithMeaning } from '../services/meaning-search'
 import { loadObjectLastSession } from '../services/object-last-session'
+import { readContinuationSummary } from '../services/session-continuation'
 import type { SessionManager } from '../services/session-manager'
 import { startSignupWelcomeChat } from '../services/signup-welcome-chat'
 import {
@@ -1760,27 +1761,30 @@ app.openapi(getObjectGraphRoute, async (c) => {
 		description: formatEventDescription(event, { actorsById }),
 	}))
 
-	const [subscribed, unreadCount, subscriberCount, activeSession, starredIds] = await Promise.all([
-		isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
-		getUnreadCount(db, { workspaceId, actorId, entityType: 'object', entityId: id }),
-		getSubscriberCount(db, { workspaceId, entityType: 'object', entityId: id }),
-		object.activeSessionId
-			? db
-					.select({ currentActivity: sessions.currentActivity, status: sessions.status })
-					.from(sessions)
-					.where(eq(sessions.id, object.activeSessionId))
-					.limit(1)
-					.then((rows) => rows[0] ?? null)
-			: Promise.resolve(null),
-		// Hydrate the star flag for the primary object plus every connected
-		// object in a single round-trip — the graph payload's connected_objects
-		// array is rendered as list rows on the client, same UX as the top-level
-		// list, so parity is expected.
-		getStarredObjectIds(db, {
-			actorId,
-			objectIds: [id, ...connectedObjects.map((co) => co.id)],
-		}),
-	])
+	const [subscribed, unreadCount, subscriberCount, activeSession, starredIds, continuation] =
+		await Promise.all([
+			isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
+			getUnreadCount(db, { workspaceId, actorId, entityType: 'object', entityId: id }),
+			getSubscriberCount(db, { workspaceId, entityType: 'object', entityId: id }),
+			object.activeSessionId
+				? db
+						.select({ currentActivity: sessions.currentActivity, status: sessions.status })
+						.from(sessions)
+						.where(eq(sessions.id, object.activeSessionId))
+						.limit(1)
+						.then((rows) => rows[0] ?? null)
+				: Promise.resolve(null),
+			// Hydrate the star flag for the primary object plus every connected
+			// object in a single round-trip — the graph payload's connected_objects
+			// array is rendered as list rows on the client, same UX as the top-level
+			// list, so parity is expected.
+			getStarredObjectIds(db, {
+				actorId,
+				objectIds: [id, ...connectedObjects.map((co) => co.id)],
+			}),
+			// The runs the platform started on its own for a task, so agents see why it stopped too.
+			object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
+		])
 
 	// Build a title lookup keyed by endpoint id so each relationship can carry
 	// the titles of its endpoints. Agents reading this payload should reference
@@ -1892,6 +1896,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 				unread_count: unreadCount,
 				subscriber_count: subscriberCount,
 				is_starred_by_me: starredIds.has(object.id),
+				continuation,
 				preview,
 			},
 			// Only edges whose both endpoints resolved inside this workspace: a
@@ -2269,6 +2274,7 @@ app.openapi(getObjectRoute, async (c) => {
 		starred,
 		lastSession,
 		nextStep,
+		continuation,
 		goAhead,
 		doneWhen,
 	] = await Promise.all([
@@ -2295,6 +2301,7 @@ app.openapi(getObjectRoute, async (c) => {
 		isObjectStarredByActor(db, { actorId, objectId: id }),
 		loadObjectLastSession(db, object, { actorId, workspaceRole: c.get('workspaceRole') }),
 		getLiveNextStep(db, id),
+		object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
 		getLiveGoAhead(db, id),
 		getDoneWhen(db, id),
 	])
@@ -2303,6 +2310,7 @@ app.openapi(getObjectRoute, async (c) => {
 		{
 			...serialize(object),
 			next_step: nextStep ? serializeNextStep(nextStep) : null,
+			continuation,
 			go_ahead: goAhead,
 			done_when: doneWhen,
 			activeSessionCurrentActivity: activeSession?.currentActivity ?? null,

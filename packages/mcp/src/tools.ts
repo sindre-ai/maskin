@@ -623,7 +623,7 @@ export const tools = {
 	},
 	set_next_step: {
 		description:
-			'Give an object you drive its next step: what, who, when. At most one open or blocked step per object; a second is refused (409) unless replace: true (closes the old one). Pass action, due_at (ISO time with timezone) and optionally owner_id (defaults to you). If it waits, pass exactly one of blocked_on_object_id, blocked_on_actor_id (an agent; blocked_reason holds the question) or blocked_on_decision_comment_id. Waiting on a person needs your own live decision card (attention 3+, mentions them): pass its comment id here. Stores the step and wakes no one. Change or close it with update_next_step.',
+			'Give an object you drive its next step: what, who, when. At most one open or blocked step per object; a second is refused (409) unless replace: true (closes the old one). Pass action, due_at (ISO time with timezone) and optionally owner_id (defaults to you). If it waits, pass exactly one of blocked_on_object_id, blocked_on_actor_id (an agent; blocked_reason holds the question) or blocked_on_decision_comment_id. Waiting on a person needs your own live decision card (attention 3+, mentions them): pass its comment id here. Stores the step and wakes no one. A step due over 4 hours away needs waits_for, from a run that started on its own. Change or close it with update_next_step.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -641,7 +641,7 @@ export const tools = {
 	},
 	schedule_next_step: {
 		description:
-			'End a turn with a next step that is backed by something, instead of promising to check back. Pass object_id, action (one short sentence) and due_at (ISO time with timezone, at least 5 minutes away). By default you own it: it is stored and you are woken at due_at. With owner_id for another agent, a task is created with that agent as driver and the step waits on it; no timer is set. A person as owner is stored and nobody is woken; to wait on a person use a decision card (set_next_step). update_next_step or replace: true cancels the wake-up. Refused (409) while an open or blocked step exists unless replace is true; refused (429) at the self-started wake-up limit. A wake-up over 1 hour late does nothing. Use set_next_step to wake no one.',
+			'End a turn with a next step that is backed by something, instead of promising to check back. Pass object_id, action (one short sentence) and due_at (ISO time with timezone, at least 5 minutes away). By default you own it: it is stored and you are woken at due_at. With owner_id for another agent, a task is created with that agent as driver and the step waits on it; no timer is set. A person as owner is stored and nobody is woken; to wait on a person use a decision card (set_next_step). update_next_step or replace: true cancels the wake-up. Refused (409) while an open or blocked step exists unless replace is true; refused (429) at the self-started wake-up limit. A wake-up over 1 hour late does nothing. A step due over 4 hours away needs waits_for (what it waits on) from a run that started on its own. Use set_next_step to wake no one.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
