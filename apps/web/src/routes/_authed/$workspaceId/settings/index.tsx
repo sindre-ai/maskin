@@ -165,7 +165,7 @@ function DevicesSection() {
 	return (
 		<SettingsSection title="Devices">
 			<SettingsLinkRow
-				title="Sign in a device"
+				title="Sign in on Apple TV"
 				description="Apple TV, Mac or a maskin://connect link"
 				to="/tv"
 				search={{ code: '' }}

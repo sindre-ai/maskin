@@ -87,12 +87,12 @@ test.describe('Settings v3 (part 1)', () => {
 				expect(cardBox && marketplaceBox && cardBox.y < marketplaceBox.y).toBe(true)
 			})
 
-			test('General links to Triggers and Sign in a device', async ({ page, account }) => {
+			test('General links to Triggers and Sign in on Apple TV', async ({ page, account }) => {
 				await page.goto(`/${account.workspaceId}/settings`)
 
 				await expect(page.getByRole('heading', { name: 'Workspace tools' })).toBeVisible()
 				await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible()
-				await expect(page.getByRole('link', { name: 'Sign in a device' })).toBeVisible()
+				await expect(page.getByRole('link', { name: 'Sign in on Apple TV' })).toBeVisible()
 				await expectNoHorizontalOverflow(page)
 
 				await page.getByRole('link', { name: 'Triggers' }).first().click()

@@ -175,7 +175,7 @@ describe('GeneralPage', () => {
 			'href',
 			'/$workspaceId/triggers',
 		)
-		expect(screen.getByRole('link', { name: 'Sign in a device' })).toHaveAttribute('href', '/tv')
+		expect(screen.getByRole('link', { name: 'Sign in on Apple TV' })).toHaveAttribute('href', '/tv')
 		expect(screen.getByText('Every trigger, including ones not tied to a flow')).toBeInTheDocument()
 		expect(screen.getByText('Apple TV, Mac or a maskin://connect link')).toBeInTheDocument()
 	})

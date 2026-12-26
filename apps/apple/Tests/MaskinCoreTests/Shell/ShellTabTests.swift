@@ -49,7 +49,7 @@ struct ProfileMenuTests {
 		#expect(ProfileMenuGroup.allCases.map(\.title) == ["Account", "Workspace", "Agents and access", "Admin"])
 		#expect(
 			ProfileMenu.items(in: .account, hasWorkspace: true).map(\.title)
-				== ["Settings", "Account", "Billing", "Notifications", "App lock", "Sign in a device"])
+				== ["Settings", "Account", "Billing", "Notifications", "App lock", "Sign in on Apple TV"])
 		#expect(
 			ProfileMenu.items(in: .workspace, hasWorkspace: true).map(\.title)
 				== ["Agents", "Members", "Integrations", "Triggers"])
@@ -84,7 +84,7 @@ struct SettingsPageRowTests {
 		#expect(SettingsPageRow.rows(in: .account, hasWorkspace: true).map(\.title) == ["Account", "Billing"])
 		#expect(
 			SettingsPageRow.rows(in: .preferences, hasWorkspace: true).map(\.title)
-				== ["Notifications", "Permissions", "App lock", "Sign in a device"])
+				== ["Notifications", "Permissions", "App lock", "Sign in on Apple TV"])
 		#expect(
 			SettingsPageRow.rows(in: .workspace, hasWorkspace: true).map(\.title)
 				== ["Members", "Integrations", "Triggers", "Files"])
