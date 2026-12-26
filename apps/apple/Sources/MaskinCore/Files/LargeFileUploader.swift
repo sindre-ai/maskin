@@ -32,15 +32,29 @@ public struct LargeFileUploadTransport: Sendable {
 	public var clientSource: String
 	public var credentials: MaskinCredentialsProvider
 	public var session: URLSession
+	/// Called with the API key that was sent when the server answers 401, like the generated client's
+	/// hook, so a revoked session ends the same way whichever way the upload went.
+	public var onUnauthorized: (@Sendable (_ apiKey: String) async -> Void)?
+	/// The app build and release, sent like the generated client does. `nil` sends no header.
+	public var clientBuild: String?
+	public var clientVersion: String?
+	public var errorReporter: ErrorReporter
 
 	public init(
 		baseURL: URL, clientSource: String, credentials: @escaping MaskinCredentialsProvider,
-		session: URLSession = .shared
+		session: URLSession = .shared,
+		onUnauthorized: (@Sendable (_ apiKey: String) async -> Void)? = nil,
+		clientBuild: String? = ClientBuild.current, clientVersion: String? = ClientVersion.current,
+		errorReporter: ErrorReporter = .shared
 	) {
 		self.baseURL = baseURL
 		self.clientSource = clientSource
 		self.credentials = credentials
 		self.session = session
+		self.onUnauthorized = onUnauthorized
+		self.clientBuild = clientBuild
+		self.clientVersion = clientVersion
+		self.errorReporter = errorReporter
 	}
 }
 
@@ -137,11 +151,12 @@ public struct LargeFileUploader: Sendable {
 			(reply, response) = try await transport.session.upload(
 				for: request, from: body, delegate: UploadSendProgress(progress))
 		} catch let error as URLError {
-			ErrorReporter.shared.reportTransport(error, operationID: operationID)
+			transport.errorReporter.reportTransport(error, operationID: operationID)
 			throw error
 		}
 		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-		ErrorReporter.shared.reportResponse(status: status, operationID: operationID)
+		transport.errorReporter.reportResponse(status: status, operationID: operationID)
+		await rejectIfUnauthorized(status: status, request: request)
 		guard (200..<300).contains(status) else {
 			throw status >= 500 ? ChatsError("The upload failed on the server. Try again.") : Self.failure(status: status)
 		}
@@ -262,6 +277,10 @@ public struct LargeFileUploader: Sendable {
 		request.setValue("application/json", forHTTPHeaderField: "Accept")
 		request.setValue(transport.clientSource, forHTTPHeaderField: "X-Client-Source")
 		request.setValue(workspaceID, forHTTPHeaderField: "X-Workspace-Id")
+		// Same client headers as the generated client's middleware.
+		request.setValue("draft", forHTTPHeaderField: "X-Client-Levels")
+		if let build = transport.clientBuild { request.setValue(build, forHTTPHeaderField: ClientBuild.headerName) }
+		if let version = transport.clientVersion { request.setValue(version, forHTTPHeaderField: ClientVersion.headerName) }
 		request.setValue(idempotencyKey ?? IdempotencyKey.make(), forHTTPHeaderField: "Idempotency-Key")
 		if let credentials = await transport.credentials() {
 			request.setValue("Bearer \(credentials.apiKey)", forHTTPHeaderField: "Authorization")
@@ -278,7 +297,17 @@ public struct LargeFileUploader: Sendable {
 	) async throws -> (Data, Int) {
 		let request = await makeRequest(method: method, path: path, body: body, idempotencyKey: idempotencyKey)
 		let (data, response) = try await transport.session.data(for: request)
-		return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+		await rejectIfUnauthorized(status: status, request: request)
+		return (data, status)
+	}
+
+	/// A 401 to a request that carried a key means that key is bad: tell the app, as the generated client does.
+	private func rejectIfUnauthorized(status: Int, request: URLRequest) async {
+		guard status == 401, let header = request.value(forHTTPHeaderField: "Authorization"),
+			header.hasPrefix("Bearer ")
+		else { return }
+		await transport.onUnauthorized?(String(header.dropFirst("Bearer ".count)))
 	}
 
 	static func failure(status: Int) -> ChatsError {

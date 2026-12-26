@@ -76,7 +76,8 @@ public final class AppEnvironment {
 	/// What a chat attachment over 10 MB needs to reach storage (the generated client has no such call).
 	public var largeUploads: LargeFileUploadTransport {
 		LargeFileUploadTransport(
-			baseURL: baseURL, clientSource: clientSource, credentials: auth.credentialsProvider)
+			baseURL: baseURL, clientSource: clientSource, credentials: auth.credentialsProvider,
+			onUnauthorized: { [weak auth = self.auth] key in await auth?.sessionRejected(apiKey: key) })
 	}
 
 	/// Called by the shell whenever the signed-in user or workspace changes: points the event
