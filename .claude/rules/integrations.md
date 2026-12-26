@@ -1,3 +1,11 @@
+---
+paths:
+  - "apps/dev/src/lib/integrations/**"
+  - "apps/dev/src/routes/integrations*.ts"
+  - "apps/dev/src/routes/webhooks*.ts"
+  - "apps/web/src/components/agents/**"
+---
+
 # Integration Provider Conventions
 
 ## Adding a New OAuth2 Provider
