@@ -40,4 +40,23 @@ describe('MessageThreadPill', () => {
 			'text-muted-foreground',
 		)
 	})
+
+	it('shows the newest reply as a second line on an unread chip', () => {
+		render(
+			<MessageThreadPill
+				summary={summary({ unreadCount: 2 })}
+				preview="Developer: Pushed the fix."
+				onOpen={vi.fn()}
+			/>,
+		)
+		expect(screen.getByText('Developer: Pushed the fix.')).toBeInTheDocument()
+		expect(screen.getByRole('button')).toHaveAccessibleName(
+			/Open thread\. Developer: Pushed the fix\./,
+		)
+	})
+
+	it('leaves a read chip as it was, even when given a preview', () => {
+		render(<MessageThreadPill summary={summary()} preview="Developer: old news" onOpen={vi.fn()} />)
+		expect(screen.queryByText('Developer: old news')).not.toBeInTheDocument()
+	})
 })

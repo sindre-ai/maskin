@@ -56,7 +56,11 @@ import {
 	trackMessageSentTagged,
 } from '../lib/analytics/chat-tag-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
-import { maybeTrackOnboardingSecondMessage } from '../lib/analytics/onboarding-events'
+import {
+	maybeTrackOnboardingChorePicked,
+	maybeTrackOnboardingJobStarted,
+	maybeTrackOnboardingSecondMessage,
+} from '../lib/analytics/onboarding-events'
 import { trackIntroReply, trackWelcomeReply } from '../lib/analytics/onboarding-funnel'
 import { linkFilesToConversation } from '../lib/conversation-file-links'
 import { createApiError, formatZodError } from '../lib/errors'
@@ -2143,6 +2147,11 @@ app.openapi(postMessageRoute, (async (c) => {
 			conversationId: id,
 			actorId: callerId,
 		})
+		void maybeTrackOnboardingJobStarted(db, {
+			workspaceId,
+			conversationId: id,
+			actorId: callerId,
+		})
 	}
 
 	// A reply under a message that a sub-chat hangs from goes to that sub-chat's agent too,
@@ -2993,6 +3002,7 @@ app.openapi(answerQuestionCardRoute, (async (c) => {
 			callerId,
 			card: { conversation_id: id, agent_id: card.actorId },
 			instruction,
+			cardMessageId: messageId,
 		})
 	}
 
@@ -3004,6 +3014,14 @@ app.openapi(answerQuestionCardRoute, (async (c) => {
 		entityId: id,
 		// Ids and counts only: never the question or the labels picked.
 		data: { message_id: messageId, delivered, answer_count: answers.length },
+	})
+
+	// The sign-up chat's "What eats your week?" card: which pick, as an id.
+	void maybeTrackOnboardingChorePicked({
+		workspaceId,
+		actorId: callerId,
+		cardMetadata: card.metadata,
+		answers,
 	})
 
 	return c.json({ question_answered: answered, delivered })

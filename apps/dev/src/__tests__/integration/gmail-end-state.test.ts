@@ -4,9 +4,15 @@ import { conversations, integrations, workspaceMembers } from '@maskin/db/schema
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
-import { parseEndStateCheck } from '../../lib/end-state-check'
+import { parseEndStateCheck, parseEndStateChecks } from '../../lib/end-state-check'
 import { readGmailInboxCount } from '../../lib/end-state-read'
-import { insertActor, insertAgentGrant, insertSession, insertWorkspace } from '../factories'
+import {
+	insertActor,
+	insertAgentGrant,
+	insertObject,
+	insertSession,
+	insertWorkspace,
+} from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 const { default: gmailRoutes } = await import('../../routes/integrations-gmail')
@@ -212,6 +218,125 @@ describe('POST /api/integrations/gmail/end-state', () => {
 		const res = await register({ account: ADDRESS })
 
 		expect(res.status).toBe(409)
+		expect(await stored()).toBeNull()
+	})
+})
+
+describe('POST /api/integrations/gmail/end-state, other kinds', () => {
+	const items = [
+		{ text: 'File the March receipts', state: 'open' },
+		{ text: 'Pick the supplier', state: 'needs_person', person: 'Magnus' },
+		{ text: 'Archive the old mail', state: 'done' },
+	]
+
+	it('stores a work list, and reports what is open and who it waits on', async () => {
+		const calls = stubInbox(90)
+		// A list reads nothing from Gmail, so an agent with no Gmail access can register one.
+		const { register, stored } = await setup(null)
+
+		const res = await register({ kind: 'work_list', items })
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({
+			kind: 'work_list',
+			items: 3,
+			open: 1,
+			done: 1,
+			waiting_on: [{ text: 'Pick the supplier', person: 'Magnus' }],
+		})
+		expect(parseEndStateChecks(await stored())).toMatchObject([{ kind: 'work_list', items }])
+		expect(calls).toHaveLength(0)
+	})
+
+	it('adds a check next to the others, and replaces the list when it is sent again', async () => {
+		stubInbox(90)
+		const { register, stored } = await setup('read')
+
+		await register({ account: ADDRESS, target: 0 })
+		await register({ kind: 'work_list', items })
+		await register({
+			kind: 'work_list',
+			items: [{ text: 'File the March receipts', state: 'done' }],
+		})
+
+		const checks = parseEndStateChecks(await stored())
+		expect(checks.map((c) => c.kind)).toEqual(['gmail_inbox_count', 'work_list'])
+		expect(checks[1]).toMatchObject({ items: [{ state: 'done' }] })
+	})
+
+	it('refuses an item that needs a person without naming one, and a list with no items', async () => {
+		const { register, stored } = await setup('read')
+
+		const bad = await register({
+			kind: 'work_list',
+			items: [{ text: 'Pick the supplier', state: 'needs_person' }],
+		})
+		const empty = await register({ kind: 'work_list' })
+
+		expect(bad.status).toBe(400)
+		expect(empty.status).toBe(400)
+		expect(await stored()).toBeNull()
+	})
+
+	it('stores an object count, resolving self to the calling agent, and reports the count', async () => {
+		const { register, stored, workspaceId, agentId } = await setup(null)
+		await insertObject(db, workspaceId, agentId, { type: 'task', status: 'todo', driver: agentId })
+		await insertObject(db, workspaceId, agentId, { type: 'task', status: 'done', driver: agentId })
+
+		const res = await register({
+			kind: 'objects_count',
+			object_type: 'task',
+			statuses: ['todo', 'in_progress'],
+			driver: 'self',
+		})
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({
+			kind: 'objects_count',
+			comparison: 'at_most',
+			target: 0,
+			current_count: 1,
+			reached: false,
+		})
+		expect(parseEndStateChecks(await stored())).toMatchObject([
+			{ kind: 'objects_count', driver: agentId, statuses: ['todo', 'in_progress'] },
+		])
+	})
+
+	it('says which field an object count is missing', async () => {
+		const { register, stored } = await setup(null)
+
+		const res = await register({ kind: 'objects_count', statuses: ['todo'] })
+
+		expect(res.status).toBe(400)
+		expect(JSON.stringify(await res.json())).toContain('object_type')
+		expect(await stored()).toBeNull()
+	})
+
+	it('refuses a sixth check and keeps the five', async () => {
+		stubInbox(90)
+		const { register, stored } = await setup(null)
+		for (let i = 0; i < 5; i++) {
+			const res = await register({
+				kind: 'objects_count',
+				object_type: 'task',
+				statuses: [`status_${i}`],
+			})
+			expect(res.status).toBe(200)
+		}
+
+		const res = await register({ kind: 'work_list', items })
+
+		expect(res.status).toBe(409)
+		expect(parseEndStateChecks(await stored())).toHaveLength(5)
+	})
+
+	it('refuses a work list from a call that is not in a chat', async () => {
+		const { register, stored } = await setup(null)
+
+		const res = await register({ kind: 'work_list', items }, null)
+
+		expect(res.status).toBe(400)
 		expect(await stored()).toBeNull()
 	})
 })

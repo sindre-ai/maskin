@@ -1,22 +1,18 @@
 import type { ConversationParticipantResponse, MessageResponse } from '@/lib/api'
 import { MESSAGE_MAX_MENTIONS, decideWakes } from '@maskin/shared'
 
-// The composer cue: the placeholder and one hint line that say who will answer a
-// group-chat message, or that nobody will. The words are formatting only. Who is
-// woken comes from the same decideWakes the server runs, so the two cannot drift.
+// The composer cue: the placeholder that says who will answer a group-chat message.
+// The words are formatting only. Who is woken comes from the same decideWakes the
+// server runs, so the two cannot drift.
 
 /** Placeholder while nothing can be said yet, and when nobody will answer. */
 export const NEUTRAL_PLACEHOLDER = 'Message · @ to mention'
-export const HINT_PEOPLE_ONLY = 'Only people are tagged, so no agent will reply.'
-export const HINT_NOBODY = 'No agent will reply. Tag one with @.'
 
 /** Active participants from 3 up are a group chat; below that the old text stays. */
 const GROUP_MIN_PARTICIPANTS = 3
 
 export interface ComposerCue {
 	placeholder: string
-	/** Null when there is nothing to say under the box. */
-	hint: string | null
 }
 
 type CuePerson = Pick<ConversationParticipantResponse, 'actorId' | 'actorName' | 'actorType'>
@@ -46,46 +42,21 @@ export interface ComposerCueInput {
 /**
  * The cue for the box right now, or null when the cue does not apply (fewer than 3 active
  * participants), in which case the caller keeps today's text. While a needed input is
- * still missing the cue is the neutral placeholder and no hint, and the server decides.
+ * still missing the cue is the neutral placeholder, and the server decides.
  */
 export function deriveComposerCue(input: ComposerCueInput): ComposerCue | null {
 	if (input.participants.length < GROUP_MIN_PARTICIPANTS) return null
 	const wakes = resolveWakes(input)
 	if (!wakes) return neutral()
-	const { woken, mentionCount } = wakes
-	if (woken.length === 1) return { placeholder: `Reply to ${woken[0]}…`, hint: null }
-	if (woken.length === 2)
-		return { placeholder: `Reply to ${woken[0]} and ${woken[1]}…`, hint: null }
-	if (woken.length > 2) return { placeholder: `Reply to ${woken.length} agents…`, hint: null }
-	return {
-		placeholder: NEUTRAL_PLACEHOLDER,
-		hint: mentionCount > 0 ? HINT_PEOPLE_ONLY : HINT_NOBODY,
-	}
-}
-
-/**
- * The line under the message box that always says who will answer (design spec section 26):
- * "Developer will reply", "Developer and Code Reviewer will reply", or, when nobody will, the
- * group-chat hint. It is the same decision as the cue, with no group-size gate, so a chat of two
- * has it too. Null while a needed input is missing (the server decides).
- */
-export function deriveReplyLine(input: ComposerCueInput): string | null {
-	const wakes = resolveWakes(input)
-	if (!wakes) return null
-	const { woken, mentionCount } = wakes
-	if (woken.length === 1) return `${woken[0]} will reply`
-	if (woken.length === 2) return `${woken[0]} and ${woken[1]} will reply`
-	if (woken.length > 2) return `${woken.length} agents will reply`
-	return mentionCount > 0 ? HINT_PEOPLE_ONLY : HINT_NOBODY
-}
-
-/** True for the two lines that say nobody will answer: drawn in the warning colour. */
-export function isNoReplyLine(line: string | null | undefined): boolean {
-	return line === HINT_NOBODY || line === HINT_PEOPLE_ONLY
+	const { woken } = wakes
+	if (woken.length === 1) return { placeholder: `Reply to ${woken[0]}…` }
+	if (woken.length === 2) return { placeholder: `Reply to ${woken[0]} and ${woken[1]}…` }
+	if (woken.length > 2) return { placeholder: `Reply to ${woken.length} agents…` }
+	return { placeholder: NEUTRAL_PLACEHOLDER }
 }
 
 /** Who a message would wake, by the server's own rule. Null while an input is still missing. */
-function resolveWakes(input: ComposerCueInput): { woken: string[]; mentionCount: number } | null {
+function resolveWakes(input: ComposerCueInput): { woken: string[] } | null {
 	const { selfId, participants } = input
 
 	const everyone = [...participants, ...(input.joiningAgents ?? [])]
@@ -132,12 +103,9 @@ function resolveWakes(input: ComposerCueInput): { woken: string[]; mentionCount:
 		maxConsecutiveAgents: 5,
 	})
 
-	return {
-		woken: decision.wakes.map((w) => names.get(w.agentId) ?? 'an agent'),
-		mentionCount: mentions.length,
-	}
+	return { woken: decision.wakes.map((w) => names.get(w.agentId) ?? 'an agent') }
 }
 
 function neutral(): ComposerCue {
-	return { placeholder: NEUTRAL_PLACEHOLDER, hint: null }
+	return { placeholder: NEUTRAL_PLACEHOLDER }
 }

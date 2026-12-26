@@ -38,6 +38,10 @@ import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm'
 import { TERMINAL_STATUSES } from '../services/session-lifecycle'
 import { purgeSupportChatsForWorkspace } from '../services/support-relay'
+import {
+	type WorkspaceDesktopService,
+	removeDesktopsForActors,
+} from '../services/workspace-desktop'
 import { evictBillingUsage } from './billing-usage-cache'
 import { logger } from './logger'
 
@@ -66,6 +70,8 @@ import { logger } from './logger'
 //     removed, the same treatment account deletion gives a person.
 //   - marketplace_loops and its items: global catalog. installed_loops (this workspace's
 //     installs) is deleted; the catalog entry stays.
+//   - Computers (workspace desktops) are not rows: they live on an agent host, keyed by workspace
+//     and agent id. `purgeWorkspaceComputers` asks the hosts to remove them after commit.
 //   - slack_user_links: the database cascades the row away when it names this workspace as the
 //     person's default workspace. The person just re-links Slack; their account is untouched.
 //   - idempotency_records / linkedin_tool_calls: keyed by actor, with a 24h TTL cleaner.
@@ -635,5 +641,29 @@ export async function stopPurgedSessions(
 		await stopper.stopSandboxesForPurge(result.liveSessions)
 	} catch (err) {
 		logger.error('workspace purge: stopping sessions failed', { err })
+	}
+}
+
+/**
+ * Removes the workspace's computers (desktops) from the agent hosts. A computer is not a row: its
+ * state file and sleep snapshot sit on the host's disk, keyed by workspace and agent id, so
+ * deleting the workspace rows leaves them behind. Runs after commit and never throws, like the
+ * storage purge: the rows are already gone, so a host that cannot be reached is logged and the
+ * computer is left for the operator to remove by hand.
+ */
+export async function purgeWorkspaceComputers(
+	service: Pick<WorkspaceDesktopService, 'list' | 'remove'> | undefined,
+	workspaceId: string,
+): Promise<void> {
+	if (!service) return
+	try {
+		const computers = await service.list(workspaceId)
+		await removeDesktopsForActors(
+			workspaceId,
+			computers.map((c) => c.agentId),
+			service,
+		)
+	} catch (err) {
+		logger.error('workspace purge: removing computers failed', { workspaceId, err })
 	}
 }

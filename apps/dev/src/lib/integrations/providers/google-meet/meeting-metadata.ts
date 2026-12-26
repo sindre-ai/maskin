@@ -5,6 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { capturePosthogRelationshipCreated } from '../../../events/record-event'
 import { sha256Hex } from '../../../file-save'
 import { logger } from '../../../logger'
+import { openLinks } from '../../../relationship-links'
 import { derivePairEndpointKinds } from '../../../relationships-endpoint-kind'
 import type { IntegrationConfig } from '../../../types'
 
@@ -187,6 +188,7 @@ export async function attachTranscriptFile(
 		.innerJoin(
 			relationships,
 			and(
+				openLinks,
 				eq(relationships.targetType, 'file'),
 				eq(relationships.targetId, files.id),
 				eq(relationships.sourceType, 'object'),

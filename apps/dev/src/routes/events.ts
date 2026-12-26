@@ -62,7 +62,9 @@ import { resolveReplyApprovals } from '../lib/reply-approvals'
 import { alreadySentMessage, settleDraftsAlreadySent } from '../lib/sent-folder-check'
 import { serializeArray } from '../lib/serialize'
 import { canReadSession } from '../lib/session-access'
+import { registerStream } from '../lib/sse-registry'
 import { applyStatusTap, prepareStatusActions, resolveStatusTap } from '../lib/status-actions'
+import { SuccessEventRefusedError } from '../lib/success-event'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import { decideYoutubeAction } from '../lib/youtube/actions'
 import { resolveYoutubeActionTap } from '../lib/youtube/approval'
@@ -223,9 +225,17 @@ app.get('/', async (c) => {
 		bridge.on('event', handler)
 
 		let aborted = false
+		// A copy of the app that is stopping ends this stream; the client reconnects with its
+		// Last-Event-ID to the new copy (see lib/sse-registry.ts).
+		const unregister = registerStream(() => {
+			aborted = true
+			bridge.off('event', handler)
+			void stream.close()
+		})
 		stream.onAbort(() => {
 			aborted = true
 			bridge.off('event', handler)
+			unregister()
 		})
 
 		// Heartbeat. This loop used to only `sleep()`, writing nothing — an
@@ -249,6 +259,7 @@ app.get('/', async (c) => {
 				break
 			}
 		}
+		unregister()
 	})
 })
 
@@ -694,6 +705,10 @@ app.openapi(createCommentRoute, (async (c) => {
 						return posted
 					})
 	} catch (err) {
+		// A status tap on a bet that has no countable success event changes nothing and says why.
+		if (err instanceof SuccessEventRefusedError) {
+			return c.json(createApiError('BAD_REQUEST', err.message), 400)
+		}
 		// A tap on a card the agent has since replaced approves nothing and says so.
 		if (err instanceof DoneWhenError) {
 			const status = err.code === 'FORBIDDEN' ? 403 : err.code === 'NOT_FOUND' ? 404 : 400

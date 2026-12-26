@@ -232,7 +232,7 @@ const loopTargetsSchema = z
 	.array(loopTargetSchema)
 	.max(50)
 	.describe(
-		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). A row replaces the current one with the same label and a new label adds one; targets not sent stay as they are, and [] clears them all. `source` is any text of 1 to 500 characters: a metric key, or a line such as "Week of 23 Nov: 2 of 26 kept" that the flow page shows on the card. A bad row is rejected with its position and field. Where the flow already has target objects (what its page shows), update_loop saves each row onto the target object with the same label (source, actual, target, and the owner when sent) and leaves the other targets alone; a row with no matching label, [] and pace_policy are refused with a message and nothing is written.',
+		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId, period_unit ("day" | "week" | "month": what `target` is per, week when left out) and pace_policy ("strict" | "window"). A row replaces the current one with the same label and a new label adds one; targets not sent stay as they are, and [] clears them all. `source` is any text of 1 to 500 characters: a metric key, query:<query_data spec without scope> (counted live in this flow), or a line such as "Week of 23 Nov: 2 of 26 kept" that the flow page shows on the card. A bad row is rejected with its position and field. Where the flow already has target objects (what its page shows), update_loop saves each row onto the target object with the same label (source, actual, target, period_unit when sent, and the owner when sent) and leaves the other targets alone; a row with no matching label, [] and pace_policy are refused with a message and nothing is written.',
 	)
 
 const loopDriverIdSchema = z
@@ -408,7 +408,7 @@ export const tools = {
 	// ─── Objects ─────────────────────────────────────────────
 	create_objects: {
 		description:
-			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
+			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Each created node returns `similar_items`: up to 5 close existing objects of its type (id, title, status, url). Reuse one instead of filing a repeat, or pass `possible_duplicate_of` with its id. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			full_reply: fullReplyField,
@@ -446,6 +446,13 @@ export const tools = {
 								'Key-value metadata. Call get_workspace_schema to discover available fields and types.',
 							),
 						driver: z.string().uuid().optional(),
+						possible_duplicate_of: z
+							.string()
+							.uuid()
+							.optional()
+							.describe(
+								'Id of an existing object of the same type this may repeat (from `similar_items`). Adds a pending duplicates link a person confirms or removes.',
+							),
 						file_ids: z
 							.array(z.string().uuid())
 							.optional()
@@ -616,7 +623,7 @@ export const tools = {
 	},
 	set_next_step: {
 		description:
-			'Give an object you drive its next step: what happens, who does it, by when. At most one open or blocked step per object; a second is refused (409) unless replace: true, which closes the old one as skipped. Pass action (one short sentence), due_at (ISO time with timezone) and optionally owner_id (defaults to you). If it waits on something, pass exactly one of blocked_on_object_id, blocked_on_actor_id (blocked_reason holds the question) or blocked_on_decision_comment_id. Stores the step and wakes no one. Change or close it with update_next_step.',
+			'Give an object you drive its next step: what, who, when. At most one open or blocked step per object; a second is refused (409) unless replace: true (closes the old one). Pass action, due_at (ISO time with timezone) and optionally owner_id (defaults to you). If it waits, pass exactly one of blocked_on_object_id, blocked_on_actor_id (an agent; blocked_reason holds the question) or blocked_on_decision_comment_id. Waiting on a person needs your own live decision card (attention 3+, mentions them): pass its comment id here. Stores the step and wakes no one. A step due over 4 hours away needs waits_for, from a run that started on its own. Change or close it with update_next_step.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -625,7 +632,7 @@ export const tools = {
 	},
 	update_next_step: {
 		description:
-			"Change or close an object's open or blocked next step; pass only what changes (action, due_at, owner_id, status). done or skipped closes it and needs evidence (link or result; reason for skipped). blocked needs exactly one of blocked_on_object_id, blocked_on_actor_id (with blocked_reason) or blocked_on_decision_comment_id; open clears it. 404 when there is no open or blocked step: use set_next_step. To close and plan the next, set done, then call set_next_step.",
+			"Change or close an object's open or blocked next step; pass only what changes. done or skipped closes it and needs evidence (link or result; reason for skipped). blocked needs exactly one of blocked_on_object_id, blocked_on_actor_id (an agent, with blocked_reason) or blocked_on_decision_comment_id (your live decision card; required for a person); open clears it. 404 when there is no step: use set_next_step.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -634,7 +641,7 @@ export const tools = {
 	},
 	schedule_next_step: {
 		description:
-			'End a turn with a next step that is backed by something, instead of promising to check back. Pass object_id, action (one short sentence) and due_at (ISO time with timezone, at least 5 minutes away). By default you own it: the step is stored and you are woken at due_at on that object. With owner_id for another agent, a task is created with that agent as driver and the step waits on it; no timer is set. A person as owner is stored and nobody is woken. update_next_step or replace: true cancels the wake-up. Refused (409) while an open or blocked step exists unless replace is true; refused (429) when a self-started run already has its limit of wake-ups waiting. A wake-up more than 1 hour late does nothing. Use set_next_step when nobody should be woken.',
+			'End a turn with a next step that is backed by something, instead of promising to check back. Pass object_id, action (one short sentence) and due_at (ISO time with timezone, at least 5 minutes away). By default you own it: it is stored and you are woken at due_at. With owner_id for another agent, a task is created with that agent as driver and the step waits on it; no timer is set. A person as owner is stored and nobody is woken; to wait on a person use a decision card (set_next_step). update_next_step or replace: true cancels the wake-up. Refused (409) while an open or blocked step exists unless replace is true; refused (429) at the self-started wake-up limit. A wake-up over 1 hour late does nothing. A step due over 4 hours away needs waits_for (what it waits on) from a run that started on its own. Use set_next_step to wake no one.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid(),
@@ -1344,7 +1351,7 @@ export const tools = {
 	// ─── Files ───────────────────────────────────────────────
 	create_file: {
 		description:
-			'Create a file in the workspace (design docs, notes, reports). The response has a `url` that any workspace member can open in a browser. Text content: pass `content` as a raw string. Binary content (images, PDFs, archives): set `encoding` to "base64" and pass base64 bytes. Max 10 MB after decoding (50 MB for `video/*`). Use the real `mime_type`; markdown renders inline, other types download. The file is linked to the chat you are in; pass `conversation_id` to link another chat and `object_id` to attach it to a work item.',
+			'Create a file in the workspace (design docs, notes, reports). The response has a `url` that any workspace member can open in a browser. Text content: pass `content` as a raw string. Binary content (images, PDFs, archives): set `encoding` to "base64" and pass base64 bytes. Max 10 MB after decoding (50 MB for `video/*`). Use the real `mime_type`; markdown renders inline, other types download. The file is linked to the chat you are in; pass `conversation_id` to link another chat and `object_id` to attach it to a work item. Pass `expected_size_bytes` and `expected_sha256` (of the decoded bytes) to have a short write refused with a 422. The reply has `sha256` and `warnings` (a file that looks cut off); for base64 the content is not echoed back (`content_omitted`). Do not retype base64 above about 15,000 characters. Upload from the sandbox with the upload-binary-file skill instead.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			name: z
@@ -1380,6 +1387,19 @@ export const tools = {
 				.enum(['base64', 'utf8'])
 				.optional()
 				.describe('Default "utf8". Use "base64" for binary files.'),
+			expected_size_bytes: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe('Size in bytes of the decoded content. A different size is refused (422).'),
+			expected_sha256: z
+				.string()
+				.regex(/^[0-9a-f]{64}$/, 'Expected a sha256 hex digest')
+				.optional()
+				.describe(
+					'sha256 of the decoded content, lowercase hex. A different hash is refused (422).',
+				),
 			conversation_id: z
 				.string()
 				.uuid()
@@ -1457,7 +1477,7 @@ export const tools = {
 	},
 	get_file: {
 		description:
-			'Get a file with its content and a viewer URL. Over 50 MB: `content` is empty, `contentOmitted: true` and a short-lived `downloadUrl` is given. `encoding` is "utf8" (`content` is the raw string) or "base64". `annotations` are pinned reviewer comments (CSS `selector`, `bounds`, `comment`). Pass `contentHash` as `if_match` to update_file to refuse your write if someone saved in between. HTML pages (deck, website, dashboard, custom view) are mostly embedded fonts and inline CSS or script, so raw `content` is huge: pass `format: "text"` for `content_text`, the page\'s words as markdown (headings, tables, links, labels, slide notes), plus `title`, `meta_description`, `json_ld`, `source_object_id`, `contentHash`, `extracted: true`. A `note` means the page is drawn by script: read the raw file. A large raw HTML read opens with `readable_with`. Other text files are unchanged by format "text"; binary ignores it. There is no offset or limit; use format "text" rather than paging raw bytes.',
+			'Get a file with its content and a viewer URL. Over 10 MB: `content` is empty, `contentOmitted: true` is set, with `sizeBytes`, `contentHash` (sha256), a short-lived `downloadUrl` and `rawUrl` (the API path `/api/files/<id>/raw`, which streams the bytes with your normal API headers). `encoding` is "utf8" (`content` is the raw string) or "base64". `annotations` are pinned reviewer comments (CSS `selector`, `bounds`, `comment`). Pass `contentHash` as `if_match` to update_file to refuse your write if someone saved in between. HTML pages (deck, website, dashboard, custom view) are mostly embedded fonts and inline CSS or script, so raw `content` is huge: pass `format: "text"` for `content_text`, the page\'s words as markdown (headings, tables, links, labels, slide notes), plus `title`, `meta_description`, `json_ld`, `source_object_id`, `contentHash`, `extracted: true`. A `note` means the page is drawn by script: read the raw file. A large raw HTML read opens with `readable_with`. Other text files are unchanged by format "text"; binary ignores it. There is no offset or limit; use format "text" rather than paging raw bytes.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			id: z.string(requiredKey('id', 'the file id', 'get_file({"id":"<file uuid>"})')).uuid(),
@@ -1492,7 +1512,7 @@ export const tools = {
 	},
 	update_file: {
 		description:
-			'Update a file. Pass any subset of name, description, kind, mime_type, content (at least one). Updating content re-uploads the bytes; other fields update metadata only. Text: pass `content` as a raw string; binary: `encoding` "base64". To avoid overwriting a save made since you read the file, pass the `contentHash` from get_file as `if_match`: a stale hash fails with a 409, writes nothing and returns the current hash; re-read, merge, retry. Without `if_match` the last write wins. To change part of a text file pass `edits` instead of `content`: a list of `{old, new, replace_all?}` applied in order on the server. `old` must match exactly once (add context to be unique) unless `replace_all` is true; an edit that matches nothing or more than once fails with a 400 and nothing is written. `edits` and `content` cannot be combined. `edits` works with `if_match`. Copy `old` from the raw text of get_file, not the `format: "text"` extract.',
+			'Update a file. Pass any subset of name, description, kind, mime_type, content (at least one). Updating content re-uploads the bytes; other fields update metadata only. Text: pass `content` as a raw string; binary: `encoding` "base64". To avoid overwriting a save made since you read the file, pass the `contentHash` from get_file as `if_match`: a stale hash fails with a 409, writes nothing and returns the current hash; re-read, merge, retry. Without `if_match` the last write wins. To change part of a text file pass `edits` instead of `content`: a list of `{old, new, replace_all?}` applied in order on the server. `old` must match exactly once (add context to be unique) unless `replace_all` is true; an edit that matches nothing or more than once fails with a 400 and nothing is written. `edits` and `content` cannot be combined. `edits` works with `if_match`. Copy `old` from the raw text of get_file, not the `format: "text"` extract. A `content` write that shrinks a file of 4 KB or more by 50% (binary) or 90% (text) or more is refused with a 409 and nothing is written; pass `allow_shrink: true` if that is intended. `expected_size_bytes` and `expected_sha256` (of the decoded content) refuse a short write with a 422. The reply has `sha256` and `warnings`; base64 content is not echoed back (`content_omitted`). Do not retype base64 above about 15,000 characters. Upload from the sandbox with the upload-binary-file skill instead.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			id: z.string().uuid(),
@@ -1553,6 +1573,25 @@ export const tools = {
 				.optional()
 				.describe(
 					'The `contentHash` from get_file. If the file changed since, the update is refused with a 409 and nothing is written.',
+				),
+			expected_size_bytes: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe('Size in bytes of the decoded `content`. A different size is refused (422).'),
+			expected_sha256: z
+				.string()
+				.regex(/^[0-9a-f]{64}$/, 'Expected a sha256 hex digest')
+				.optional()
+				.describe(
+					'sha256 of the decoded `content`, lowercase hex. A different hash is refused (422).',
+				),
+			allow_shrink: z
+				.boolean()
+				.optional()
+				.describe(
+					'Set true to let `content` replace a file with a much smaller one. Default false.',
 				),
 		}),
 	},
@@ -2722,17 +2761,26 @@ export const tools = {
 	},
 	register_end_state: {
 		description:
-			'Call first when a person asks for a result you can count ("inbox zero", "clean up my inbox"). Pass the Gmail account and a target count (0 for zero). When each of your turns ends the platform reads the real inbox count and sends the turn back with it while it is above target, even after a question card. Keep working until it is reached, or end by naming each thread you could not archive and why. One per chat; a new call replaces it. Needs Gmail Read access. Archives nothing.',
+			'Call first when a request has a finish line, and again as items are done. kind work_list: items [{text, state open|done|needs_person, person}], the whole list each time. kind objects_count: object_type, statuses, driver "self", comparison, target. kind gmail_inbox_count (default): account, target. Each turn end is read against the real state and sent back while a count is short or an item is open. needs_person (name them) only for an item waiting on them. Max 5.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
-			account: z.string().min(3).describe('Gmail address to count.'),
-			target: z
-				.number()
-				.int()
-				.min(0)
-				.max(100000)
-				.optional()
-				.describe('Count that means done. Default 0.'),
+			kind: z.enum(['work_list', 'objects_count', 'gmail_inbox_count']).optional(),
+			account: z.string().min(3).optional(),
+			target: z.number().int().min(0).max(100000).optional(),
+			object_type: z.string().min(1).optional(),
+			statuses: z.array(z.string().min(1)).max(10).optional(),
+			driver: z.string().optional(),
+			comparison: z.enum(['at_most', 'at_least']).optional(),
+			items: z
+				.array(
+					z.object({
+						text: z.string().min(1).max(200),
+						state: z.enum(['open', 'done', 'needs_person']),
+						person: z.string().optional(),
+					}),
+				)
+				.max(40)
+				.optional(),
 		}),
 	},
 	gmail_archive_threads: {

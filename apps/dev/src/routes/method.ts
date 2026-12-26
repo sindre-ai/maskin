@@ -91,6 +91,7 @@ async function loadPublishableChapters(
 					SELECT 1 FROM relationships
 					WHERE relationships.target_id = objects.id
 					  AND relationships.type = 'contradicts'
+					  AND relationships.ended_at IS NULL
 				)`,
 			),
 		)

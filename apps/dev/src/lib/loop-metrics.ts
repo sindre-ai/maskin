@@ -1,14 +1,11 @@
 import type { Database } from '@maskin/db'
-import { objects, relationships } from '@maskin/db/schema'
-import type { LoopTargetView } from '@maskin/shared'
-import { type SQL, and, eq, inArray, sql } from 'drizzle-orm'
+import type { DataQueryInput, DataQueryResult, LoopTargetView } from '@maskin/shared'
+import { dataQuerySpecSchema } from '@maskin/shared'
+import { runDataQuery, withDataQuerySlot } from '../routes/data-query'
 import { logger } from './logger'
 
 /** Call days (today, this week, last 30 days) start at midnight in this zone. */
 const CALL_DAY_TIME_ZONE = 'Europe/Copenhagen'
-
-/** Same membership edge the flows list counts: source is the flow, target the member. */
-const LOOP_MEMBERSHIP_RELATIONSHIP_TYPE = 'in_loop'
 
 type DayBounds = { today: string; weekStart: string; thirtyDaysStart: string }
 
@@ -28,65 +25,127 @@ export function callDayBounds(now: Date): DayBounds {
 	return { today, weekStart: shiftDays(-sinceMonday), thirtyDaysStart: shiftDays(-29) }
 }
 
-/**
- * The fixed list of named metrics a flow target can read live, as
- * `metric:phone_sales.<key>`. Each counts the people (contact objects) linked to
- * the flow with the in_loop edge, from flags the sales agents keep on them.
- *
- * - call_done is a true/false flag and call_at the Copenhagen date of the call
- *   (YYYY-MM-DD, or a longer ISO string whose first ten characters are that date).
- * - calls_total and the call-day metrics are a floor: call_done is one flag per
- *   person, so a redial or a callback counts once. They stay a floor until a call
- *   log is the source.
- */
-const callDone = sql`${objects.metadata}->>'call_done' = 'true'`
-const callAt = sql`coalesce(${objects.metadata}->>'call_at', '')`
+/** The window a call-day metric counts over: first and last calendar day, both included. */
+export type CallWindow = { from: string; to: string }
 
-const PHONE_SALES_METRICS: Record<string, (days: DayBounds) => SQL> = {
-	calls_total: () => sql`count(*) FILTER (WHERE ${callDone})`,
-	calls_today: (d) => sql`count(*) FILTER (WHERE ${callDone} AND left(${callAt}, 10) = ${d.today})`,
-	calls_this_week: (d) =>
-		sql`count(*) FILTER (WHERE ${callDone} AND left(${callAt}, 10) >= ${d.weekStart})`,
-	calls_last_30_days: (d) =>
-		sql`count(*) FILTER (WHERE ${callDone} AND left(${callAt}, 10) >= ${d.thirtyDaysStart})`,
-	call_ready: () =>
-		sql`count(*) FILTER (WHERE ${objects.status} = 'qualified' AND ${objects.metadata}->>'next_channel' = 'call')`,
-	meetings_booked: () =>
-		sql`count(*) FILTER (WHERE ${objects.status} IN ('meeting_booked', 'converted'))`,
+type MetricSpec = Omit<DataQueryInput, 'scope' | 'timezone' | 'aggregate'>
+
+type MetricDefinition = {
+	/** True when the metric counts calls over the window, so a window asked for changes its number. */
+	windowed?: boolean
+	/**
+	 * The queries to run, as the same specs a view sends to the data query. Scope is always the
+	 * flow. The call-day metrics count over the window passed in, the rest ignore it.
+	 */
+	queries: (window: CallWindow) => MetricSpec[]
+	/** The number, from one result per query. The first total unless the metric says otherwise. */
+	count?: (results: DataQueryResult[]) => number
+}
+
+const calls = { type: 'contact', filters: { metadata: { call_done: true } } } as const
+const inWindow = (w: CallWindow): MetricSpec => ({
+	type: 'contact',
+	filters: {
+		metadata: { call_done: true },
+		metadata_date: { call_at: { on_or_after: w.from, on_or_before: w.to } },
+	},
+})
+const BOOKED = ['meeting_booked', 'converted']
+
+/**
+ * The named metrics a flow target can read live, as `metric:phone_sales.<key>`. Each is one or
+ * more data queries over the people (contact objects) linked to the flow, from flags the sales
+ * agents keep on them, so a target and a view asking the same question show the same number.
+ *
+ * - call_done is a true/false flag and call_at the Copenhagen date of the call (YYYY-MM-DD, or a
+ *   longer ISO string whose first ten characters are that date).
+ * - calls_total and the call-day metrics are a floor: call_done is one flag per person, so a
+ *   redial or a callback counts once. They stay a floor until a call log is the source.
+ * - A flag matches only a real true (a text "true" does not), as in a view.
+ */
+const PHONE_SALES_METRICS: Record<string, MetricDefinition> = {
+	calls_total: { queries: () => [calls] },
+	calls_today: { windowed: true, queries: (w) => [inWindow(w)] },
+	calls_this_week: { windowed: true, queries: (w) => [inWindow(w)] },
+	calls_last_30_days: { windowed: true, queries: (w) => [inWindow(w)] },
+	call_ready: {
+		queries: () => [
+			{ type: 'contact', filters: { status: 'qualified', metadata: { next_channel: 'call' } } },
+		],
+	},
+	meetings_booked: {
+		queries: () => [{ type: 'contact', filters: { status: BOOKED } }],
+	},
 	// in_conversation only means someone was contacted (voicemail and no answer included),
-	// so interest is a positive reply, or a booked meeting, which implies one.
-	interested: () =>
-		sql`count(*) FILTER (WHERE ${objects.metadata}->>'reply_class' = 'positive' OR ${objects.status} IN ('meeting_booked', 'converted'))`,
-	owners_reached: () => sql`count(*) FILTER (WHERE ${objects.metadata}->>'owner_reached' = 'true')`,
+	// so interest is a positive reply, or a booked meeting, which implies one. Booked people
+	// who also replied positive are in the first count already, so only the others are added.
+	interested: {
+		queries: () => [
+			{ type: 'contact', filters: { metadata: { reply_class: 'positive' } } },
+			{ type: 'contact', filters: { status: BOOKED }, group_by: 'metadata.reply_class' },
+		],
+		count: ([positive, booked]) =>
+			(positive?.total.count ?? 0) +
+			(booked?.groups ?? []).reduce((n, g) => (g.key === 'positive' ? n : n + g.count), 0),
+	},
+	owners_reached: {
+		queries: () => [{ type: 'contact', filters: { metadata: { owner_reached: true } } }],
+	},
 }
 
 const METRIC_SOURCE_RE = /^metric:phone_sales\.([a-z0-9_]+)$/
 
-function metricKeyOf(source: string): string | null {
+const QUERY_SOURCE_PREFIX = 'query:'
+
+/**
+ * What a target source counts: a named metric, or `query:<json>` holding the same spec a view
+ * sends to the data query, without its scope (always the flow). Null for any other source, or
+ * when the JSON is not a valid query, so the row stays hand-typed.
+ */
+function definitionOf(source: string): MetricDefinition | null {
 	const key = METRIC_SOURCE_RE.exec(source)?.[1]
-	return key !== undefined && key in PHONE_SALES_METRICS ? key : null
+	if (key !== undefined) return PHONE_SALES_METRICS[key] ?? null
+	if (!source.startsWith(QUERY_SOURCE_PREFIX)) return null
+	let json: unknown
+	try {
+		json = JSON.parse(source.slice(QUERY_SOURCE_PREFIX.length))
+	} catch {
+		return null
+	}
+	if (typeof json !== 'object' || json === null || Array.isArray(json)) return null
+	const parsed = dataQuerySpecSchema.safeParse({ ...json, scope: 'workspace' })
+	if (!parsed.success) return null
+	const { scope: _scope, timezone: _timezone, ...spec } = parsed.data
+	return {
+		queries: () => [spec],
+		count: ([result]) => result?.total.value ?? 0,
+	}
 }
 
 type FlowWithTargets = { id: string; targets: LoopTargetView[] | null }
 
 /**
  * Replaces `actual` with a live count on every target whose source is a known
- * `metric:phone_sales.<key>`, ignoring the stored number, and sets `manual` on every
+ * `metric:phone_sales.<key>` or a `query:<json>` data query, ignoring the stored number, and sets `manual` on every
  * row: false for those, true for the rest. A row that already carries a checked
  * `reading` keeps the reading's number (`manual` false), and the live count fills in
- * only where there is none. Runs on the finished
- * targets of each flow, so it does not matter where the rows came from. Other
- * rows (plain-text sources, event: sources, unknown metric keys) keep the stored
- * number. One grouped query covers every flow in the response, and none runs when
- * no row asks for a metric. A failed query is logged and the stored numbers stay.
+ * only where there is none. Runs on the finished targets of each flow, so it does not
+ * matter where the rows came from. Other rows (plain-text sources, event: sources, unknown
+ * metric keys) keep the stored number.
+ *
+ * Each count is a data query scoped to the flow, the same engine the custom views use. The call-day
+ * metrics (today, this week, last 30 days) count over their own window unless `window` is
+ * given: then they count the calls from its first to its last day, both included. A failed query is
+ * logged and that row keeps its stored number.
  */
 export async function applyLiveTargets(
 	db: Database,
 	workspaceId: string,
 	flows: FlowWithTargets[],
 	now: Date = new Date(),
+	window?: CallWindow,
 ): Promise<void> {
-	const wanted = new Map<string, Set<string>>()
+	const wanted: Array<{ flow: FlowWithTargets; row: LoopTargetView; metric: MetricDefinition }> = []
 	for (const flow of flows) {
 		for (const row of flow.targets ?? []) {
 			// Manual until a live count replaces the number below (also if that query fails).
@@ -96,53 +155,65 @@ export async function applyLiveTargets(
 				row.readAt = undefined
 				continue
 			}
-			const key = metricKeyOf(row.source)
-			if (key === null) continue
-			wanted.set(flow.id, (wanted.get(flow.id) ?? new Set()).add(key))
+			const metric = definitionOf(row.source)
+			if (metric !== null) wanted.push({ flow, row, metric })
 		}
 	}
-	if (wanted.size === 0) return
+	if (wanted.length === 0) return
 
 	const days = callDayBounds(now)
-	const keys = Array.from(new Set(Array.from(wanted.values()).flatMap((s) => Array.from(s))))
-	const columns = keys.map(
-		(key) =>
-			sql`${(PHONE_SALES_METRICS[key] as (d: DayBounds) => SQL)(days)} AS ${sql.identifier(key)}`,
-	)
-
-	let rows: Array<Record<string, unknown>>
-	try {
-		rows = await db.execute<Record<string, unknown>>(sql`
-			SELECT ${relationships.sourceId} AS loop_id, ${sql.join(columns, sql`, `)}
-			FROM ${relationships}
-			JOIN ${objects} ON ${objects.id} = ${relationships.targetId}
-			WHERE ${and(
-				eq(relationships.type, LOOP_MEMBERSHIP_RELATIONSHIP_TYPE),
-				inArray(relationships.sourceId, Array.from(wanted.keys())),
-				eq(objects.workspaceId, workspaceId),
-				eq(objects.type, 'contact'),
-			)}
-			GROUP BY ${relationships.sourceId}
-		`)
-	} catch (err) {
-		logger.warn('Live flow target counts failed; showing stored numbers', {
-			workspaceId,
-			error: String(err),
-		})
-		return
+	const fixedWindows: Record<string, CallWindow> = {
+		calls_today: { from: days.today, to: days.today },
+		calls_this_week: { from: days.weekStart, to: days.today },
+		calls_last_30_days: { from: days.thirtyDaysStart, to: days.today },
 	}
 
-	const countsByLoop = new Map(rows.map((r) => [String(r.loop_id), r]))
-	for (const flow of flows) {
-		const counts = countsByLoop.get(flow.id)
-		for (const row of flow.targets ?? []) {
-			if (row.reading) continue
-			const key = metricKeyOf(row.source)
-			if (key === null) continue
-			// A flow with no people linked yet has no group row: its live count is 0.
-			row.actual = Number(counts?.[key] ?? 0)
+	// One count per flow and metric, however many rows ask for it.
+	const counts = new Map<string, Promise<number | null>>()
+	const countFor = (
+		flowId: string,
+		source: string,
+		metric: MetricDefinition,
+	): Promise<number | null> => {
+		const id = `${flowId}\u0000${source}`
+		let pending = counts.get(id)
+		if (!pending) {
+			const key = METRIC_SOURCE_RE.exec(source)?.[1] ?? ''
+			const callWindow = window ?? fixedWindows[key] ?? { from: days.today, to: days.today }
+			pending = Promise.all(
+				metric.queries(callWindow).map((query) => {
+					const spec = dataQuerySpecSchema.parse({
+						...query,
+						scope: flowId,
+						timezone: CALL_DAY_TIME_ZONE,
+					})
+					return withDataQuerySlot(() => runDataQuery(db, workspaceId, spec))
+				}),
+			)
+				.then((results) => (metric.count ? metric.count(results) : (results[0]?.total.count ?? 0)))
+				.catch((err) => {
+					logger.warn('Live flow target count failed; showing the stored number', {
+						workspaceId,
+						flowId,
+						source,
+						error: String(err),
+					})
+					return null
+				})
+			counts.set(id, pending)
+		}
+		return pending
+	}
+
+	await Promise.all(
+		wanted.map(async ({ flow, row, metric }) => {
+			const count = await countFor(flow.id, row.source, metric)
+			if (count === null) return
+			// A flow with no people linked yet has no rows: its live count is 0.
+			row.actual = count
 			row.manual = false
 			row.readAt = undefined
-		}
-	}
+			if (window && metric.windowed) row.windowed = true
+		}),
+	)
 }

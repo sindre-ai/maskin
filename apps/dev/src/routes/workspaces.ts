@@ -6,10 +6,13 @@ import { actors, workspaceMembers, workspaceOnboardingPrompts, workspaces } from
 import { getAllModules } from '@maskin/module-sdk'
 import {
 	type ItemTypeSettings,
+	type TypeRules,
 	WORKSPACE_ADMIN_DIFF_FIELDS,
 	WORKSPACE_COACH_DEFAULT,
 	WORKSPACE_UPDATE_DIFF_FIELDS,
 	applyItemType,
+	checkFieldCaps,
+	checkParentTypes,
 	computeChanges,
 	createWorkspaceSchema,
 	deleteWorkspaceSchema,
@@ -26,6 +29,10 @@ import { and, count, eq, inArray } from 'drizzle-orm'
 import { isPayingWorkspace } from '../lib/analytics/paying-workspace'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isInternalWorkspace, isTeamActor } from '../lib/analytics/team-member'
+import {
+	resolveTypeRuleCreatedVia,
+	trackCustomTypeCreated,
+} from '../lib/analytics/type-rule-events'
 import { isEnterprise, isEnterpriseActor } from '../lib/enterprise'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { euOnlyConfigProblem, isEuOnlyLlm } from '../lib/eu-only-llm'
@@ -46,6 +53,7 @@ import { errorSchema, idParamSchema, workspaceResponseSchema } from '../lib/open
 import { serialize, serializeArray } from '../lib/serialize'
 import { getStripeClient, readStripeEnv } from '../lib/stripe'
 import { newWorkspaceNeedsCard } from '../lib/trial-card'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
 import type { WorkspaceSettings } from '../lib/types'
 import {
 	isWorkspaceHumanAdminOrOwner,
@@ -69,6 +77,7 @@ import {
 	describePurgeFailure,
 	evictPurgedWorkspace,
 	purgeWorkspace,
+	purgeWorkspaceComputers,
 	purgeWorkspaceInBatches,
 	purgeWorkspaceStorage,
 	stopPurgedSessions,
@@ -82,6 +91,10 @@ import { leaveSupportChatsQuietly, syncSupportChatMembersQuietly } from '../serv
 import { backfillLiveSessions, readWorkItemsMode } from '../services/work-service'
 import { buildShadowReport } from '../services/work-shadow-report'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
+import {
+	type WorkspaceDesktopService,
+	createWorkspaceDesktopService,
+} from '../services/workspace-desktop'
 
 type WorkspaceBilling = WorkspaceSettings['billing']
 
@@ -93,6 +106,8 @@ type Env = {
 		agentStorage: AgentStorageManager
 		sessionManager: SessionManager
 		storageProvider?: StorageProvider
+		// Set by tests to point the delete at a stand-in agent host; otherwise built from the database.
+		workspaceDesktops?: Pick<WorkspaceDesktopService, 'list' | 'remove'>
 	}
 }
 
@@ -584,15 +599,21 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		body.settings !== undefined &&
 		'work_items_mode' in body.settings &&
 		body.settings.work_items_mode !== existingSettings.work_items_mode
+	// A type's description, agent rule, field limit and allowed links change what every agent and
+	// member can do, so they are an admin surface too. A value equal to the stored one is not a change.
+	const storedTypeRules = (existingSettings.type_rules ?? {}) as TypeRules
+	const changesTypeRules =
+		body.settings?.type_rules !== undefined &&
+		!isDeepStrictEqual(body.settings.type_rules, storedTypeRules)
 	const callerIsHumanAdminOrOwner = await isWorkspaceHumanAdminOrOwner(db, actorId, id)
 	if (
-		(changesName || changesLlm || changesAgentBudget || changesWorkItemsMode) &&
+		(changesName || changesLlm || changesAgentBudget || changesTypeRules || changesWorkItemsMode) &&
 		!callerIsHumanAdminOrOwner
 	) {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				'Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget or the work items mode',
+				"Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget, a type's rules or the work items mode",
 			),
 			403,
 		)
@@ -669,6 +690,41 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		if (patchSettings) {
 			const { daily_budget: _storedUnchanged, ...withoutDailyBudget } = patchSettings
 			patchSettings = withoutDailyBudget
+		}
+	}
+
+	// A type cannot get more fields than its limit, and the parent rules hold. Types already over
+	// their limit keep every field and only cannot add. The limits that count are the ones after this
+	// save, so a limit can be raised and a field added together. A field a type inherits counts too.
+	if (body.settings?.field_definitions || body.settings?.type_rules) {
+		const afterFieldDefs = (body.settings.field_definitions ??
+			existingSettings.field_definitions) as Record<string, unknown[]> | undefined
+		const afterRules = (body.settings.type_rules ?? storedTypeRules) as TypeRules
+		const refusals = [
+			...checkFieldCaps(
+				existingSettings.field_definitions as Record<string, unknown[]> | undefined,
+				afterFieldDefs,
+				afterRules,
+				storedTypeRules,
+			),
+			...checkParentTypes(
+				{
+					field_definitions: existingSettings.field_definitions as
+						| Record<string, unknown[]>
+						| undefined,
+					type_rules: storedTypeRules,
+				},
+				{ field_definitions: afterFieldDefs, type_rules: afterRules },
+			),
+		]
+		if (refusals.length > 0) {
+			reportTypeRuleRefusals(refusals, {
+				workspaceId: id,
+				actorId,
+				actorType: c.get('actorType'),
+				header: (name) => c.req.header(name),
+			})
+			return c.json(typeRuleRefusalBody(refusals), 400)
 		}
 	}
 
@@ -894,11 +950,19 @@ app.openapi(createItemTypeRoute, (async (c) => {
 		}
 		const planned = planItemType(body, current, moduleTypeIds)
 		if (!planned.ok) return { kind: 'refused' as const, error: planned.error }
+		const patch = applyItemType(current, planned.plan)
+		// A new type's properties count against the field limit like any other field.
+		const capRefusals = checkFieldCaps(
+			current.field_definitions,
+			patch.field_definitions,
+			stored.type_rules as TypeRules | undefined,
+		)
+		if (capRefusals.length > 0) return { kind: 'capped' as const, refusals: capRefusals }
 
 		await tx
 			.update(workspaces)
 			.set({
-				settings: { ...stored, ...applyItemType(current, planned.plan) },
+				settings: { ...stored, ...patch },
 				updatedAt: new Date(),
 			})
 			.where(eq(workspaces.id, id))
@@ -924,6 +988,15 @@ app.openapi(createItemTypeRoute, (async (c) => {
 	if (outcome.kind === 'missing') {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
+	if (outcome.kind === 'capped') {
+		reportTypeRuleRefusals(outcome.refusals, {
+			workspaceId: id,
+			actorId,
+			actorType: c.get('actorType'),
+			header: (name) => c.req.header(name),
+		})
+		return c.json(typeRuleRefusalBody(outcome.refusals), 400)
+	}
 	if (outcome.kind === 'refused') {
 		const status = outcome.error.code === 'clash' ? 409 : 400
 		return c.json(
@@ -935,6 +1008,12 @@ app.openapi(createItemTypeRoute, (async (c) => {
 		)
 	}
 	const { plan } = outcome
+	void trackCustomTypeCreated({
+		workspaceId: id,
+		actorId,
+		actorType: c.get('actorType'),
+		createdVia: resolveTypeRuleCreatedVia(c.req.header('x-client-source')),
+	})
 	return c.json(
 		{
 			id: plan.id,
@@ -1950,6 +2029,10 @@ app.openapi(deleteWorkspaceRoute, (async (c) => {
 			evictPurgedWorkspace(workspaceId, outcome.result)
 			await stopPurgedSessions(c.get('sessionManager'), outcome.result)
 			await purgeWorkspaceStorage(c.get('storageProvider'), workspaceId, outcome.result)
+			await purgeWorkspaceComputers(
+				c.get('workspaceDesktops') ?? createWorkspaceDesktopService(db),
+				workspaceId,
+			)
 			return c.json({ deleted: true as const }, 200)
 	}
 }) as RouteHandler<typeof deleteWorkspaceRoute, Env>)

@@ -5,6 +5,7 @@ import { capturePosthogEvent } from '../analytics/posthog'
 import { evictBillingUsage } from '../billing-usage-cache'
 import { linkFilesToConversation } from '../conversation-file-links'
 import { logger } from '../logger'
+import { openLinkConflictTarget } from '../relationship-links'
 
 // Accepts both a `Database` (top-level connection) and a `Transaction`
 // (inside a `db.transaction((tx) => …)` block), so a caller inside a
@@ -223,9 +224,7 @@ async function writeProducedByEdge(
 			type: 'produced_by',
 			createdBy: session.actorId,
 		})
-		.onConflictDoNothing({
-			target: [relationships.sourceId, relationships.targetId, relationships.type],
-		})
+		.onConflictDoNothing(openLinkConflictTarget)
 		.returning({ id: relationships.id })
 
 	// A file made in a chat session is reachable from that chat. Its own write, so a
@@ -301,9 +300,7 @@ export async function writeSpawnedEdge(
 					params.messageId != null ? ({ messageId: params.messageId } as unknown as never) : null,
 				createdBy: params.sessionActorId,
 			})
-			.onConflictDoNothing({
-				target: [relationships.sourceId, relationships.targetId, relationships.type],
-			})
+			.onConflictDoNothing(openLinkConflictTarget)
 			.returning({ id: relationships.id })
 
 		if (!inserted) return

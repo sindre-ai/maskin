@@ -23,6 +23,7 @@ import {
 	resetPromoRateLimitForTests,
 	startTrialWithPromo,
 } from '../../lib/trial-promo'
+import { _resetTrustedCidrs } from '../../lib/trusted-proxy'
 import billingRoutes from '../../routes/billing'
 import { jsonRequest } from '../helpers'
 import { createTestApp } from '../setup'
@@ -133,5 +134,59 @@ describe('POST /api/billing/trial/start with a promo code', () => {
 		expect(res.status).toBe(200)
 		expect(startTrial).toHaveBeenCalledTimes(1)
 		expect(startTrialWithPromo).not.toHaveBeenCalled()
+	})
+})
+
+// The address limit is shared by all callers behind one address (30 a minute), on top of the 10 a
+// minute each caller has. The Node server hands the socket over on c.env.incoming, as the real
+// stack does. Each caller here is its own actor, so only the address limit can tell them apart.
+describe('promo code tries per caller address', () => {
+	const PROXY = '127.0.0.1' // loopback is a trusted proxy by default
+
+	const tryFrom = (socketIp: string, forwardedFor?: string) => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing', randomUUID())
+		const workspaceId = randomUUID()
+		mockResults.select = [{ id: workspaceId, ...OWNER_CALLER, ...WAITING }]
+		return app.request(
+			jsonRequest(
+				'POST',
+				'/api/billing/trial/promo/check',
+				{ code: 'GUESS-0000' },
+				{
+					'X-Workspace-Id': workspaceId,
+					...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}),
+				},
+			),
+			undefined,
+			{ incoming: { socket: { remoteAddress: socketIp } } },
+		)
+	}
+	const exhaust = async (socketIp: string, forwardedFor?: () => string) => {
+		for (let i = 0; i < 30; i++) {
+			expect((await tryFrom(socketIp, forwardedFor?.())).status).toBe(200)
+		}
+	}
+
+	beforeEach(() => {
+		_resetTrustedCidrs()
+		vi.mocked(promoCodeTrialDays).mockResolvedValue(null)
+	})
+
+	it('gives two different callers separate limits', async () => {
+		await exhaust('198.51.100.1')
+		expect((await tryFrom('198.51.100.1')).status).toBe(429)
+		expect((await tryFrom('198.51.100.2')).status).toBe(200)
+	})
+
+	it('ignores a forwarded address from a caller that is not a trusted proxy', async () => {
+		let n = 0
+		await exhaust('198.51.100.3', () => `203.0.113.${++n}`)
+		expect((await tryFrom('198.51.100.3', '203.0.113.200')).status).toBe(429)
+	})
+
+	it('uses the forwarded address when the socket is a trusted proxy', async () => {
+		await exhaust(PROXY, () => '203.0.113.50')
+		expect((await tryFrom(PROXY, '203.0.113.50')).status).toBe(429)
+		expect((await tryFrom(PROXY, '203.0.113.51')).status).toBe(200)
 	})
 })

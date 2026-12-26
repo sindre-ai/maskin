@@ -478,8 +478,98 @@ export type ViewSourcesResult =
 			sources: Map<string, DataQuerySpec>
 			/** List sources: a name from the app's list allow-list, answered with projected rows. */
 			lists: Map<string, ListSourceEntry>
+			/** True when some source reads $period_start or $period_end, so the page offers its period picker. */
+			usesPeriod: boolean
 	  }
 	| { ok: false; error: string }
+
+/**
+ * The tokens a view writes as date bounds to follow the period picker on its flow page:
+ * $period_start as created_after, updated_after or a metadata_date on_or_after, and $period_end as
+ * created_before, updated_before or a metadata_date on_or_before. While a source is read they stand
+ * in as dates no real item has (so the query still checks), and `applyPeriodToSources` swaps in the
+ * period. A source with no token is not touched.
+ */
+export const PERIOD_START_TOKEN = '$period_start'
+export const PERIOD_END_TOKEN = '$period_end'
+const PLACEHOLDER = {
+	startTime: '1900-01-01T00:00:00.000Z',
+	endTime: '1900-01-02T00:00:00.000Z',
+	startDay: '1900-01-01',
+	endDay: '1900-01-02',
+} as const
+
+const TIME_BOUNDS = [
+	['created_after', PERIOD_START_TOKEN, 'startTime'],
+	['updated_after', PERIOD_START_TOKEN, 'startTime'],
+	['created_before', PERIOD_END_TOKEN, 'endTime'],
+	['updated_before', PERIOD_END_TOKEN, 'endTime'],
+] as const
+
+/** Swaps the period tokens in one declared source for their placeholders. Returns whether any was found. */
+function swapPeriodTokens(value: unknown): boolean {
+	const filters = (value as { filters?: Record<string, unknown> } | null)?.filters
+	if (!filters || typeof filters !== 'object') return false
+	let found = false
+	for (const [key, token, placeholder] of TIME_BOUNDS) {
+		if (filters[key] === token) {
+			filters[key] = PLACEHOLDER[placeholder]
+			found = true
+		}
+	}
+	const dates = filters.metadata_date as Record<string, Record<string, unknown>> | undefined
+	for (const window of dates && typeof dates === 'object' ? Object.values(dates) : []) {
+		if (window?.on_or_after === PERIOD_START_TOKEN) {
+			window.on_or_after = PLACEHOLDER.startDay
+			found = true
+		}
+		if (window?.on_or_before === PERIOD_END_TOKEN) {
+			window.on_or_before = PLACEHOLDER.endDay
+			found = true
+		}
+	}
+	return found
+}
+
+/**
+ * The sources with the period filled in: the placeholders become the start of the first day and the
+ * start of the day after the last (for created and updated times), or the first and last day (for a
+ * date inside an item), each in the workspace time zone.
+ */
+export function applyPeriodToSources(
+	sources: ReadonlyMap<string, DataQuerySpec>,
+	bounds: { start: string; endExclusive: string; from: string; to: string },
+): Map<string, DataQuerySpec> {
+	const out = new Map<string, DataQuerySpec>()
+	for (const [name, spec] of sources) {
+		const filters = spec.filters as Record<string, unknown> | undefined
+		if (!filters) {
+			out.set(name, spec)
+			continue
+		}
+		const next: Record<string, unknown> = { ...filters }
+		for (const [key, , placeholder] of TIME_BOUNDS) {
+			if (next[key] === PLACEHOLDER[placeholder]) {
+				next[key] = placeholder === 'startTime' ? bounds.start : bounds.endExclusive
+			}
+		}
+		const dates = filters.metadata_date as Record<string, Record<string, unknown>> | undefined
+		if (dates) {
+			next.metadata_date = Object.fromEntries(
+				Object.entries(dates).map(([field, window]) => [
+					field,
+					{
+						...window,
+						...(window.on_or_after === PLACEHOLDER.startDay ? { on_or_after: bounds.from } : {}),
+						...(window.on_or_before === PLACEHOLDER.endDay ? { on_or_before: bounds.to } : {}),
+					},
+				]),
+			)
+		}
+		out.set(name, { ...spec, filters: next } as DataQuerySpec)
+	}
+	return out
+}
 
 // Reads the declared sources out of a view document. DOMParser builds an inert
 // document (scripts never run), so this is safe on untrusted HTML. A missing
@@ -487,7 +577,7 @@ export type ViewSourcesResult =
 // error the host shows as a fallback to the default page.
 export function readViewSources(html: string): ViewSourcesResult {
 	const slot = new DOMParser().parseFromString(html, 'text/html').getElementById(SOURCES_SLOT_ID)
-	if (!slot) return { ok: true, sources: new Map(), lists: new Map() }
+	if (!slot) return { ok: true, sources: new Map(), lists: new Map(), usesPeriod: false }
 	let raw: unknown
 	try {
 		raw = JSON.parse(slot.textContent ?? '')
@@ -499,6 +589,7 @@ export function readViewSources(html: string): ViewSourcesResult {
 	}
 	const sources = new Map<string, DataQuerySpec>()
 	const lists = new Map<string, ListSourceEntry>()
+	let usesPeriod = false
 	for (const [name, value] of Object.entries(raw)) {
 		// A list the app does not offer is refused when the view asks for it, not here: the
 		// rest of the view still works.
@@ -506,6 +597,7 @@ export function readViewSources(html: string): ViewSourcesResult {
 			lists.set(name, parseListSource(value))
 			continue
 		}
+		if (swapPeriodTokens(value)) usesPeriod = true
 		const parsed = dataQuerySpecSchema.safeParse(value)
 		if (!parsed.success) {
 			const issue = parsed.error.issues[0]
@@ -520,5 +612,5 @@ export function readViewSources(html: string): ViewSourcesResult {
 		}
 		sources.set(name, parsed.data)
 	}
-	return { ok: true, sources, lists }
+	return { ok: true, sources, lists, usesPeriod }
 }

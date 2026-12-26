@@ -1,11 +1,16 @@
 import {
 	defaultReplyRecipient,
 	isTimelineMessage,
+	newRepliesDividerLabel,
+	newestReplyLine,
+	nextUnreadThread,
 	sortThreadsUnreadFirst,
 	threadParticipantIds,
 	threadRootOfQueryKey,
 	threadStateLabel,
+	unreadPreviewsByRoot,
 	unreadThreadCount,
+	unreadThreadsOldestFirst,
 } from '@/lib/message-threads'
 import { queryKeys } from '@/lib/query-keys'
 import { describe, expect, it } from 'vitest'
@@ -139,5 +144,48 @@ describe('unreadThreadCount and sortThreadsUnreadFirst', () => {
 			'new-read',
 			'old-read',
 		])
+	})
+})
+
+describe('the strip helpers', () => {
+	const item = (rootId: number, unreadCount: number, text = 'hi') => ({
+		root: { id: rootId },
+		thread: { unreadCount },
+		lastReply: { actorName: 'Developer', content: text },
+	})
+	const threads = [item(30, 1), item(10, 2), item(20, 0), item(40, 3)]
+
+	it('lists the threads with news by root, oldest first', () => {
+		expect(unreadThreadsOldestFirst(threads).map((t) => t.root.id)).toEqual([10, 30, 40])
+	})
+
+	it('goes to the oldest unread thread first, then on, then wraps round', () => {
+		expect(nextUnreadThread(threads, null)?.root.id).toBe(10)
+		expect(nextUnreadThread(threads, 10)?.root.id).toBe(30)
+		expect(nextUnreadThread(threads, 30)?.root.id).toBe(40)
+		expect(nextUnreadThread(threads, 40)?.root.id).toBe(10)
+	})
+
+	it('has nowhere to go when every thread is read', () => {
+		expect(nextUnreadThread([item(1, 0)], null)).toBeNull()
+	})
+
+	it('writes the newest reply as "Name: text" on one line', () => {
+		expect(
+			newestReplyLine({ actorName: 'Developer', content: 'Pushed the fix.\n\nCheck it at 375.' }),
+		).toBe('Developer: Pushed the fix. Check it at 375.')
+		expect(newestReplyLine({ actorName: 'Developer', content: '   ' })).toBeNull()
+		expect(newestReplyLine(null)).toBeNull()
+	})
+
+	it('gives a preview only to threads with news', () => {
+		const previews = unreadPreviewsByRoot([item(10, 2, 'one'), item(20, 0, 'two')] as never)
+		expect([...previews.entries()]).toEqual([[10, 'Developer: one']])
+	})
+
+	it('words the divider inside a thread', () => {
+		expect(newRepliesDividerLabel(2, 5)).toBe('2 new')
+		expect(newRepliesDividerLabel(2, 2)).toBe('2 new replies')
+		expect(newRepliesDividerLabel(1, 1)).toBe('1 new reply')
 	})
 })

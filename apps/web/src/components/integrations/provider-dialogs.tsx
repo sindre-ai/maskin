@@ -15,6 +15,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import {
 	useCompleteIntegration,
 	useConnectDeepdots,
+	useConnectICloud,
 	useConnectIntegration,
 	useConnectWordPress,
 	useDeleteOAuthApp,
@@ -23,9 +24,14 @@ import {
 	useOAuthApp,
 	useSaveOAuthApp,
 } from '@/hooks/use-integrations'
-import type { ProviderInfo } from '@/lib/api'
+import {
+	type ICloudServiceCheck,
+	type ICloudServiceChecks,
+	type ProviderInfo,
+	api,
+} from '@/lib/api'
 import { Check, Copy, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export function ApiKeyDialog({
 	workspaceId,
@@ -845,6 +851,172 @@ export function LinkGithubDialog({
 						Done
 					</Button>
 				</div>
+			</DialogContent>
+		</Dialog>
+	)
+}
+
+const APPLE_ACCOUNT_URL = 'https://account.apple.com'
+
+/** Said under Disconnect: taking iCloud out of Maskin does not cancel the password at Apple. */
+export function ICloudRevokeNote() {
+	return (
+		<>
+			Maskin deletes the saved password. Also revoke it on your{' '}
+			<a
+				href={APPLE_ACCOUNT_URL}
+				target="_blank"
+				rel="noreferrer"
+				className="underline underline-offset-2"
+			>
+				Apple Account page
+			</a>{' '}
+			(Sign-In and Security, App-Specific Passwords).
+		</>
+	)
+}
+
+const ICLOUD_SERVICES: { key: keyof ICloudServiceChecks; label: string }[] = [
+	{ key: 'calendar', label: 'Calendar' },
+	{ key: 'contacts', label: 'Contacts' },
+	{ key: 'mail', label: 'Mail' },
+]
+
+const ICLOUD_CHECK_WORDS: Record<ICloudServiceCheck, string> = {
+	ok: 'Logged in',
+	rejected: 'Apple refused the login',
+	unreachable: 'Could not be checked',
+}
+
+// iCloud signs in with an Apple ID and an app-specific password made on the Apple Account page
+// (Apple has no sign-in screen for outside apps). Maskin tries one login each for mail, calendar and
+// contacts, stores the password only if Apple accepts one, and shows which of the three worked.
+// Agents get read-only mail tools; calendar and contacts are checked here but have no tools yet.
+export function ICloudConnectDialog({
+	workspaceId,
+	open,
+	onClose,
+}: {
+	workspaceId: string
+	open: boolean
+	onClose: () => void
+}) {
+	const connect = useConnectICloud(workspaceId)
+	const canWrite = useCanWrite()
+	const [appleId, setAppleId] = useState('')
+	const [password, setPassword] = useState('')
+	const started = useRef(false)
+
+	// The form has no redirect, so opening it is the start of the connect. Once per opening.
+	useEffect(() => {
+		if (!open) {
+			started.current = false
+			return
+		}
+		if (started.current || !canWrite) return
+		started.current = true
+		api.integrations.icloudConnectStarted(workspaceId).catch(() => undefined)
+	}, [open, canWrite, workspaceId])
+
+	const close = () => {
+		setAppleId('')
+		setPassword('')
+		connect.reset()
+		onClose()
+	}
+	const ready = appleId.trim() && password
+	const handleConnect = () => {
+		if (!canWrite || !ready) return
+		connect.mutate({ apple_id: appleId.trim(), app_password: password })
+	}
+	const services = connect.data?.services
+
+	return (
+		<Dialog open={open} onOpenChange={(next) => !next && close()}>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Connect iCloud</DialogTitle>
+					<DialogDescription>
+						On your{' '}
+						<a
+							href={APPLE_ACCOUNT_URL}
+							target="_blank"
+							rel="noreferrer"
+							className="underline underline-offset-2"
+						>
+							Apple Account page
+						</a>
+						, open Sign-In and Security, App-Specific Passwords, make one for Maskin and paste it
+						here with your Apple ID. Your normal Apple password does not work. Agents you allow can
+						search and read your mail. They cannot send, move or delete anything. Changing your
+						Apple Account password cancels this password, and then you reconnect here.
+					</DialogDescription>
+				</DialogHeader>
+				{services ? (
+					<div className="space-y-3">
+						<ul className="space-y-1 text-sm">
+							{ICLOUD_SERVICES.map(({ key, label }) => (
+								<li key={key} className="flex justify-between gap-2">
+									<span>{label}</span>
+									<span
+										className={services[key] === 'ok' ? 'text-foreground' : 'text-muted-foreground'}
+									>
+										{ICLOUD_CHECK_WORDS[services[key]]}
+									</span>
+								</li>
+							))}
+						</ul>
+						<div className="flex justify-end">
+							<Button type="button" onClick={close}>
+								Done
+							</Button>
+						</div>
+					</div>
+				) : (
+					<form
+						className="space-y-3"
+						onSubmit={(e) => {
+							e.preventDefault()
+							handleConnect()
+						}}
+					>
+						<div className="space-y-2">
+							<Label htmlFor="icloud-apple-id">Apple ID</Label>
+							<Input
+								id="icloud-apple-id"
+								type="email"
+								autoComplete="off"
+								value={appleId}
+								onChange={(e) => setAppleId(e.target.value)}
+								placeholder="name@icloud.com"
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label htmlFor="icloud-app-password">App-specific password</Label>
+							<Input
+								id="icloud-app-password"
+								type="password"
+								autoComplete="new-password"
+								value={password}
+								onChange={(e) => setPassword(e.target.value)}
+								placeholder="abcd-efgh-ijkl-mnop"
+							/>
+						</div>
+						{connect.isError && (
+							<p role="alert" className="text-sm text-destructive">
+								{connect.error.message}
+							</p>
+						)}
+						<div className="flex justify-end gap-2">
+							<Button type="button" variant="ghost" onClick={close}>
+								Cancel
+							</Button>
+							<Button type="submit" disabled={!ready || connect.isPending || !canWrite}>
+								{connect.isPending ? 'Checking…' : 'Connect'}
+							</Button>
+						</div>
+					</form>
+				)}
 			</DialogContent>
 		</Dialog>
 	)

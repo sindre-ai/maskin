@@ -8,6 +8,10 @@ export const ApiErrorCode = {
 	BAD_REQUEST: 'BAD_REQUEST',
 	INTERNAL_ERROR: 'INTERNAL_ERROR',
 	PLAN_CAP_EXCEEDED: 'PLAN_CAP_EXCEEDED',
+	// A raw file upload went past UPLOAD_MAX_FILE_BYTES. 413.
+	FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+	// A raw file upload arrived as multipart/form-data; it takes the bytes as the request body. 415.
+	UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
 	// The workspace signed up through the card step and has not put a card down yet, so nothing
 	// runs. 402 like PLAN_CAP_EXCEEDED; the client offers "Add card".
 	TRIAL_NOT_STARTED: 'TRIAL_NOT_STARTED',
@@ -31,6 +35,16 @@ export const ApiErrorCode = {
 	NAME_TAKEN: 'NAME_TAKEN',
 	// Keychain: a credential name matched a high-confidence secret pattern.
 	NAME_LOOKS_LIKE_SECRET: 'NAME_LOOKS_LIKE_SECRET',
+	// File writes (apps/dev/src/lib/file-write-guard.ts). The message of each carries the
+	// recovery step, because the MCP layer rethrows only the message.
+	// A content update would shrink a good file sharply. 409.
+	FILE_SHRINK_BLOCKED: 'FILE_SHRINK_BLOCKED',
+	// The bytes received are not the size the caller said. 422.
+	SIZE_MISMATCH: 'SIZE_MISMATCH',
+	// The bytes received do not hash to the sha256 the caller said. 422.
+	CHECKSUM_MISMATCH: 'CHECKSUM_MISMATCH',
+	// Base64 text sent as utf8 for a binary type, so the text itself would be stored. 400.
+	ENCODING_MISMATCH: 'ENCODING_MISMATCH',
 } as const
 
 export type ApiErrorCode = (typeof ApiErrorCode)[keyof typeof ApiErrorCode]

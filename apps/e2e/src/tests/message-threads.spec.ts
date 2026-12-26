@@ -162,8 +162,8 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 
 			await openChat(page, account.workspaceId, conversationId)
 			await expect(timeline(page).getByText(rootText)).toBeVisible({ timeout: 10_000 })
-			await expect(timeline(page).getByText(loud)).toBeVisible()
-			await expect(timeline(page).getByText(quiet)).toHaveCount(0)
+			await expect(timeline(page).getByText(loud, { exact: true })).toBeVisible()
+			await expect(timeline(page).getByText(quiet, { exact: true })).toHaveCount(0)
 
 			await openChat(page, account.workspaceId, conversationId, rootId)
 			await expect(paneReply(page, quiet)).toBeVisible({ timeout: 10_000 })

@@ -841,7 +841,12 @@ describe('Subscriptions Integration', () => {
 			jsonRequest(
 				'POST',
 				'/api/objects',
-				buildCreateObjectBody({ type: 'bet', title: 'Lifecycle bet', status: 'proposed' }),
+				buildCreateObjectBody({
+					type: 'bet',
+					title: 'Lifecycle bet',
+					status: 'proposed',
+					metadata: { success_event: 'signup_completed | threshold: >= 10' },
+				}),
 				headersA,
 			),
 		)

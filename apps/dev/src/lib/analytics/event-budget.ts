@@ -40,6 +40,17 @@ const TIER1_EXACT = new Set([
 	'design_round_sent',
 	// EU-only refusals: a handful a day at most, and the count is the success measure of the EU-only bet.
 	'eu_only_call_refused',
+	// Success event of the duplicate-warning bet: it fires on every create and is read as a share
+	// of object_created, so it must not be sampled or capped.
+	'duplicate_candidates_returned',
+	// Type rules bet: a new custom type and a refused write are rare and are the success and stall measures.
+	'custom_type_created',
+	'type_rule_refused',
+	// Binary upload bet: the one event per file write is the denominator of the Won line, so it
+	// must not be sampled or capped. A few hundred a day at most.
+	'file_write_integrity',
+	// Success event of the screen signature bet: a handful a month, read as a count and never sampled or capped.
+	'document_signed',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',

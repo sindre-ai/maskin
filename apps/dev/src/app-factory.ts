@@ -14,10 +14,12 @@ import { cors } from 'hono/cors'
 import { logger as honoLogger } from 'hono/logger'
 import { CLIENT_SOURCE_HEADER } from './lib/analytics/knowledge-events'
 import { buildAppleAppSiteAssociation } from './lib/apple-app-site-association'
+import { chatWriteLog } from './lib/chat-write-log'
 import { ApiErrorCode, createApiError, mapStatusToCode, validationFailureHook } from './lib/errors'
 import { createHealthHandler } from './lib/health'
 import { PlanCapExceededError, TrialNotStartedError } from './lib/llm-routing'
 import { logger } from './lib/logger'
+import { commitSha, createReadyHandler } from './lib/readiness'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
@@ -63,6 +65,7 @@ import extensionsRoutes from './routes/extensions'
 import featureFlagsRoutes from './routes/feature-flags'
 import fileCommentsRoutes from './routes/file-comments'
 import fileProposalsRoutes from './routes/file-proposals'
+import fileSignRoutes from './routes/file-sign'
 import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
 import gateRecordsRoutes from './routes/gate-records'
@@ -84,6 +87,8 @@ import integrationsGoogleDriveMcpRoutes from './routes/integrations-google-drive
 import integrationsGoogleMeetMcpRoutes from './routes/integrations-google-meet-mcp'
 import integrationsGoogleSearchConsoleMcpRoutes from './routes/integrations-google-search-console-mcp'
 import integrationsGrantsRoutes from './routes/integrations-grants'
+import integrationsICloudRoutes from './routes/integrations-icloud'
+import integrationsICloudMcpRoutes from './routes/integrations-icloud-mcp'
 import integrationsKeychainRoutes from './routes/integrations-keychain'
 import integrationsLinkedinRoutes from './routes/integrations-linkedin-unipile'
 import integrationsLinkedinMcpRoutes from './routes/integrations-linkedin-unipile-mcp'
@@ -374,6 +379,20 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// webviews vary by origin. Do NOT add `credentials: true` to the /mcp
 	// policy — browsers reject wildcard + credentials together. /api/* uses
 	// the configured-origin policy with credentials for the web app.
+	// Every answer says which commit this copy runs, so the deploy probe can tell the old copy
+	// from the new one. First in line, so refused and shed answers carry it too.
+	const commit = commitSha()
+	app.use('*', async (c, next) => {
+		await next()
+		try {
+			c.res.headers.set('X-Maskin-Commit', commit)
+		} catch {
+			// A response whose headers are read-only (one passed through from fetch): copy it.
+			c.res = new Response(c.res.body, c.res)
+			c.res.headers.set('X-Maskin-Commit', commit)
+		}
+	})
+
 	app.use('/mcp', cors({ origin: '*', exposeHeaders: ['WWW-Authenticate'] }))
 	// The web app can call the API from a second host that skips the Cloudflare Worker
 	// (VITE_API_ORIGIN, e.g. https://api.maskin.io). That makes every call cross-origin, so:
@@ -464,10 +483,13 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// check is /api/health/db (database and file storage), for monitoring.
 	app.get('/api/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString() }))
 	app.get('/api/health/db', createHealthHandler(db, storageProvider))
+	// Readiness: true only when this copy can really answer (see lib/readiness.ts). Coolify's
+	// rolling update and the deploy probe read it; /api/health stays the liveness check.
+	app.get('/api/ready', createReadyHandler(db))
 
 	// Auth allowlist — each exemption has a distinct reason; do not tighten
 	// without checking the corresponding flow:
-	//   - /api/health, /api/openapi.json: public discovery endpoints
+	//   - /api/health, /api/ready, /api/openapi.json: public discovery endpoints
 	//   - POST /api/actors: signup bootstrap, mints the first API key
 	//   - POST /api/auth/login: pre-auth credential exchange
 	//   - POST /api/auth/forgot-password and /reset-password: signed out by nature. Both are rate
@@ -502,7 +524,12 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.use('/api/*', async (c, next) => {
 		const path = c.req.path
 		const method = c.req.method
-		if (path === '/api/health' || path === '/api/health/db' || path === '/api/openapi.json')
+		if (
+			path === '/api/health' ||
+			path === '/api/health/db' ||
+			path === '/api/ready' ||
+			path === '/api/openapi.json'
+		)
 			return next()
 		if (path === '/api/actors' && method === 'POST') return next()
 		// Profile pictures load through <img>, which cannot send an API key. Image bytes only, and only with the current ?v= (routes/actor-avatar.ts).
@@ -594,6 +621,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		await next()
 	})
 
+	// One line per file upload and chat message write: actor, client, chat, status. After auth.
+	app.use('/api/*', chatWriteLog())
+
 	// S2 writer-hook · attribute a mutation to its originating session by
 	// reading the `X-Maskin-Session-Id` header once at the boundary and
 	// stashing it on the context. Any route that then calls `recordEvent`
@@ -672,6 +702,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations/deepdots', integrationsDeepdotsRoutes)
 	// A self-hosted WordPress site connects from a site address and application password form.
 	app.route('/api/integrations/wordpress-self-hosted', integrationsWordpressSelfHostedRoutes)
+	// iCloud connects from an Apple ID and app-specific password form.
+	app.route('/api/integrations/icloud', integrationsICloudRoutes)
 	app.route('/api/integrations/linkedin-unipile/mcp', integrationsLinkedinMcpRoutes)
 	app.route('/api/integrations/linkedin-unipile', integrationsLinkedinRoutes)
 	// google-meet MCP surface — same trie-ordering constraint as linkedin's:
@@ -685,6 +717,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations/google-drive', integrationsGoogleDriveRoutes)
 	app.route('/api/integrations/deepdots/mcp', integrationsDeepdotsMcpRoutes)
 	app.route('/api/integrations/wordpress-self-hosted/mcp', integrationsWordpressSelfHostedMcpRoutes)
+	app.route('/api/integrations/icloud/mcp', integrationsICloudMcpRoutes)
 	app.route('/api/integrations/microsoft/mcp', integrationsMicrosoftMcpRoutes)
 	app.route('/api/integrations/google-search-console/mcp', integrationsGoogleSearchConsoleMcpRoutes)
 	// youtube MCP surface — same ordering constraint as google-meet's above.
@@ -760,6 +793,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// surface without touching files.ts.
 	app.route('/api/files', fileCommentsRoutes)
 	app.route('/api/files', fileProposalsRoutes)
+	app.route('/api/files', fileSignRoutes)
 	app.route('/api/extensions', extensionsRoutes)
 	app.route('/api/claude-oauth', claudeOauthRoutes)
 	// The consent and connections API for the Claude connector. Behind authMiddleware like the rest

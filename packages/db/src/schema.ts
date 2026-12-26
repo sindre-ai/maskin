@@ -35,6 +35,7 @@ import {
 	unique,
 	uniqueIndex,
 	uuid,
+	vector,
 } from 'drizzle-orm/pg-core'
 
 // ── Actors ──────────────────────────────────────────────────────────────────
@@ -357,9 +358,16 @@ export const relationships = pgTable(
 			.references(() => actors.id)
 			.notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+		// End date. NULL = open link (every existing row). Closing a link sets it and deletes
+		// nothing; default reads hide closed links (see apps/dev/src/lib/relationship-links.ts).
+		endedAt: timestamp('ended_at', { withTimezone: true }),
 	},
 	(t) => [
-		unique('relationships_src_tgt_type_uniq').on(t.sourceId, t.targetId, t.type),
+		// Open links are unique per (source, target, type); a closed link frees the slot so the
+		// same link can be added again. Built CONCURRENTLY in migration 0203.
+		uniqueIndex('relationships_open_src_tgt_type_uniq')
+			.on(t.sourceId, t.targetId, t.type)
+			.where(sql`${t.endedAt} IS NULL`),
 		// Target-side edge lookups (graph, relationships list, spawned-session lookup); the unique
 		// above leads with source_id. Built CONCURRENTLY in migration 0143.
 		index('relationships_target_type_idx').on(t.targetId, t.type),
@@ -1361,6 +1369,9 @@ export const nextSteps = pgTable(
 			mode: 'number',
 		}).references(() => events.id, { onDelete: 'cascade' }),
 		blockedReason: text('blocked_reason'),
+		// What an open step due more than 4 hours away waits on, in one plain sentence. A step with
+		// it set is a wait: the platform does not start the next run for it. See 0206.
+		waitsFor: text('waits_for'),
 		evidence: text('evidence'),
 		wakeTriggerId: uuid('wake_trigger_id').references(() => triggers.id, {
 			onDelete: 'set null',
@@ -4532,3 +4543,24 @@ export const checkEvalCases = pgTable(
 		),
 	],
 )
+
+/**
+ * One meaning copy (embedding) per item, for search by meaning. The migration (0205) creates
+ * this table only when the database offers the pgvector extension, so on a plain Postgres it
+ * does not exist: never query it without the on/off check in lib/object-embeddings.ts.
+ * The vector size is fixed by the embedding model; changing the model means a full re-copy.
+ */
+export const OBJECT_EMBEDDING_DIMENSIONS = 1024
+
+export const objectEmbeddings = pgTable('object_embeddings', {
+	objectId: uuid('object_id')
+		.primaryKey()
+		.references(() => objects.id, { onDelete: 'cascade' }),
+	workspaceId: uuid('workspace_id')
+		.references(() => workspaces.id, { onDelete: 'cascade' })
+		.notNull(),
+	embedding: vector('embedding', { dimensions: OBJECT_EMBEDDING_DIMENSIONS }).notNull(),
+	model: text('model').notNull(),
+	textHash: text('text_hash').notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})

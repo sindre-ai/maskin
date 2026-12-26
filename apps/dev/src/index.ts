@@ -45,14 +45,18 @@ import {
 	type DevBootstrapResult,
 	maybeBootstrapDev,
 	seedMarketplaceIfEmpty,
+	seedMarketplaceLoops,
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
+import { DRAIN_DEADLINE_MS, drainServer, resolveDrainDelayMs } from './lib/drain'
 import { registerHeldSendSenders } from './lib/held-sends/senders'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
 import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
+import { moveCopiesOntoIntegrations } from './lib/integrations/move-copies-to-integrations'
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
 import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
+import { readiness } from './lib/readiness'
 import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
 import { withRunTiming } from './lib/run-timing'
@@ -92,6 +96,7 @@ import { OrphanThreadDetector } from './services/orphan-thread-detector'
 import { PosthogAccountSync } from './services/posthog-account-sync'
 import { ResendDomainVerifier } from './services/resend-domain-verifier'
 import { RuntimeTelemetry } from './services/runtime-telemetry'
+import { SessionContinuation } from './services/session-continuation'
 import { SessionDispatchQueue } from './services/session-dispatch-queue'
 import { SessionDispatcher } from './services/session-dispatcher'
 import { configureSessionLifecycle } from './services/session-lifecycle'
@@ -102,9 +107,10 @@ import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
 import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
+import { heldVoiceCallIds } from './services/voice-realtime-call'
 import {
 	VoiceSessionTimeoutSweeper,
-	endAllLiveVoiceSessions,
+	endHeldVoiceSessions,
 } from './services/voice-session-timeout-sweeper'
 import { VoiceToolCallLogCleaner } from './services/voice-tool-call-log-cleaner'
 import { WebPushSender } from './services/web-push'
@@ -218,9 +224,15 @@ repopulateLinkedInMcpRegistryOnBoot(db).catch((err) => {
 // LISTEN/NOTIFY requires a direct (session-mode) connection when using a connection
 // pooler in transaction mode. Set DATABASE_URL_DIRECT to a non-pooled connection string.
 const notifyBridge = new PgNotifyBridge(process.env.DATABASE_URL_DIRECT || databaseUrl)
-notifyBridge.start().then(() => {
+// Awaited: /api/ready must not say ready before the bridge listens (events would be missed).
+try {
+	await notifyBridge.start()
+	readiness.notifyBridgeStarted = true
 	logger.info('PG NOTIFY bridge started')
-})
+} catch (err) {
+	logger.error('PG NOTIFY bridge failed to start — exiting', { error: String(err) })
+	process.exit(1)
+}
 
 // S3-compatible storage (SeaweedFS for dev, any S3 service in production)
 const storageProvider = new S3StorageProvider({
@@ -296,6 +308,7 @@ const triggerRunner = new TriggerRunner(db, notifyBridge, sessionManager)
 triggerRunner
 	.start()
 	.then(() => {
+		readiness.triggerRunnerStarted = true
 		logger.info('Trigger runner started')
 	})
 	.catch((err) => {
@@ -308,7 +321,10 @@ commentDispatcher.start()
 
 // Wakes the driver when its child tasks close, a blocker clears, its object is moved by someone
 // else or a decision card expires. Does nothing unless the workspace has the driver-wake flag.
-const driverWaker = new DriverWaker(db, notifyBridge)
+// It also hands every run that ended to the continuation, which starts the next run on a task that
+// still has an open, due next step (FEATURE_SESSION_CONTINUE=0 turns that off).
+const sessionContinuation = new SessionContinuation(db)
+const driverWaker = new DriverWaker(db, notifyBridge, { sessionEnd: sessionContinuation })
 driverWaker.start()
 
 // Creates a flow stage's standard tasks (metadata.stage_tasks on the flow) when an object enters the
@@ -319,7 +335,7 @@ stageTaskCreator.start()
 // Finds objects with an overdue or missing next step and wakes their driver. Only looks at
 // workspaces with the next-step-sweep flag, and is record-only there until the workspace has been
 // swept for 3 days and has the next-step-sweep-wake flag.
-const nextStepSweep = new NextStepSweep(db)
+const nextStepSweep = new NextStepSweep(db, { continuation: sessionContinuation })
 nextStepSweep.start()
 
 // Carries out the default on silence of a decision card whose deadline passed with no answer.
@@ -486,8 +502,9 @@ logger.info('Held send sweeper started')
 const telnyxSyncWorkspaceId = process.env.TELNYX_RECORDING_SYNC_WORKSPACE_ID
 const telnyxSyncActorId = process.env.TELNYX_RECORDING_SYNC_ACTOR_ID
 const telnyxSyncLoopId = process.env.TELNYX_RECORDING_SYNC_LOOP_ID
+let telnyxRecordingSyncJob: TelnyxRecordingSyncJob | undefined
 if (telnyxSyncWorkspaceId && telnyxSyncActorId && telnyxSyncLoopId) {
-	const telnyxRecordingSyncJob = new TelnyxRecordingSyncJob(db, storageProvider, {
+	telnyxRecordingSyncJob = new TelnyxRecordingSyncJob(db, storageProvider, {
 		workspaceId: telnyxSyncWorkspaceId,
 		actorId: telnyxSyncActorId,
 		loopId: telnyxSyncLoopId,
@@ -506,8 +523,9 @@ if (telnyxSyncWorkspaceId && telnyxSyncActorId && telnyxSyncLoopId) {
 const stripeSyncWorkspaceId = process.env.STRIPE_PAYMENT_SYNC_WORKSPACE_ID
 const stripeSyncActorId = process.env.STRIPE_PAYMENT_SYNC_ACTOR_ID
 const stripeSyncLoopId = process.env.STRIPE_PAYMENT_SYNC_LOOP_ID
+let stripePaymentSyncJob: StripePaymentSyncJob | undefined
 if (stripeSyncWorkspaceId && stripeSyncActorId && stripeSyncLoopId) {
-	const stripePaymentSyncJob = new StripePaymentSyncJob(db, {
+	stripePaymentSyncJob = new StripePaymentSyncJob(db, {
 		workspaceId: stripeSyncWorkspaceId,
 		actorId: stripeSyncActorId,
 		loopId: stripeSyncLoopId,
@@ -571,6 +589,20 @@ migrateAgentToolServers(db)
 		if (servers > 0) logger.info('Moved agent tool servers to the workspace', { servers, agents })
 	})
 	.catch((err) => logger.error('Agent tool server migration failed', { error: String(err) }))
+	// Then a copy of a connected integration's server on an agent becomes a grant on that
+	// integration. Only plans and logs names unless MASKIN_MOVE_TOOL_COPIES=apply.
+	.then(() => moveCopiesOntoIntegrations(db))
+	.then(({ apply, moved, stayed, agents }) => {
+		if (moved + stayed > 0) {
+			logger.info(
+				apply
+					? 'Moved agent tool server copies to integrations'
+					: 'Dry run of the tool server copy move',
+				{ moved, stayed, agents },
+			)
+		}
+	})
+	.catch((err) => logger.error('Tool server copy move failed', { error: String(err) }))
 	// Then a server's old list of allowed tools becomes tool levels (also for the ones just moved).
 	.then(() => migrateCustomServerToolLists(db))
 	.then(({ servers }) => {
@@ -720,6 +752,7 @@ if (process.env.NODE_ENV === 'production') {
 		},
 	})
 	sessionDispatchQueue.setDispatchFn(dispatcher.dispatch)
+	sessionDispatchQueue.setStopRemoteRun(dispatcher.stopRun)
 	sessionManager.setDispatchQueue(sessionDispatchQueue)
 	logger.info('Session dispatcher wired for production — sessions route to agent-servers')
 }
@@ -731,6 +764,9 @@ logger.info('Session dispatch queue started')
 initMcpRateLimit()
 
 let shuttingDown = false
+// Set once serve() has returned. A stop signal that arrives while the app is still booting has no
+// server to drain yet.
+const listening: { server?: Server } = {}
 const shutdown = async (signal: string, exitCode = 0) => {
 	// A second signal while the first is still settling is an operator asking
 	// harder, not asking twice. The first gets the graceful path; the second
@@ -741,7 +777,22 @@ const shutdown = async (signal: string, exitCode = 0) => {
 		process.exit(1)
 	}
 	shuttingDown = true
+	// First thing: /api/ready answers 503 from here on, so the proxy stops sending new requests.
+	readiness.shuttingDown = true
 	logger.info(`Received ${signal}, shutting down`)
+	// Stop taking new work: the trigger runner and comment dispatcher stop listening, so this copy
+	// claims no further ticks or mentions, and the jobs that act on shared rows stop with them.
+	// Work already claimed is waited for below. (Audit: comment on the "Make cron and mention runs
+	// fire once" task.)
+	void triggerRunner.stop()
+	commentDispatcher.stop()
+	sessionRetryScheduler.stop()
+	loopVersionPusher.stop()
+	viesSchedulerJob.stop()
+	shadowJudgeScheduler.stop()
+	supportChatEmailScheduler.stop()
+	telnyxRecordingSyncJob?.stop()
+	stripePaymentSyncJob?.stop()
 	sessionDispatchQueue.stop()
 	driverWaker.stop()
 	stageTaskCreator.stop()
@@ -767,8 +818,20 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	workspaceUsageSnapshotScheduler.stop()
 	liveActivityPush.stop()
 	voiceSessionTimeoutSweeper.stop()
+	// The drain (DRAIN_DELAY_MS=0 skips it and exits as soon as the jobs are stopped): keep serving
+	// for a few seconds, end the open streams so clients reconnect to the new copy, then close the
+	// server and wait for requests and claimed dispatch work, at most 15 seconds in all.
+	const drainDelayMs = resolveDrainDelayMs(process.env)
+	if (drainDelayMs > 0 && listening.server) {
+		const drained = await drainServer(listening.server, {
+			delayMs: drainDelayMs,
+			deadlineMs: DRAIN_DEADLINE_MS,
+		})
+		logger.info('Drain finished', drained)
+	}
+	// Only the calls this copy holds: the other copy running during a deploy owns the rest.
 	// Rows would otherwise stay live until the sweeper finds them after restart.
-	await endAllLiveVoiceSessions(db).catch((err) =>
+	await endHeldVoiceSessions(db, heldVoiceCallIds()).catch((err) =>
 		logger.error(
 			`Failed to end live voice sessions on shutdown: ${err instanceof Error ? err.message : String(err)}`,
 		),
@@ -786,6 +849,11 @@ const shutdown = async (signal: string, exitCode = 0) => {
 			`Failed to settle in-flight turn replays: ${err instanceof Error ? err.message : String(err)}`,
 		)
 	}
+	// Stops the session watchdog and flushes telemetry; bounded, so a slow flush cannot hold the exit.
+	await Promise.race([
+		sessionManager.stop().catch(() => {}),
+		new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+	])
 	process.exit(exitCode)
 }
 process.on('SIGTERM', () => void shutdown('SIGTERM'))
@@ -810,6 +878,7 @@ logger.info(`Starting server on port ${port}`)
 let bootstrap: DevBootstrapResult | null = null
 try {
 	// Before the dev workspace is made: a new workspace installs Knowledge Wiki from the marketplace.
+	// (Local dev only. Production syncs the marketplace after the port is open, below.)
 	await seedMarketplaceIfEmpty(db)
 	bootstrap = await maybeBootstrapDev(db, agentStorage, sessionManager, storageProvider)
 	if (bootstrap) {
@@ -881,6 +950,23 @@ ${mcpSetup}
 	})
 })
 nodeWebSocket?.injectWebSocket(server)
+listening.server = server as Server
+
+// The marketplace sync used to run before the server listened, which held every deploy back by the
+// seed's run time. It is idempotent, so running it once the port is open changes nothing but when.
+// A failure is logged and never stops the app. Local dev already synced before bootstrap above.
+if (process.env.NODE_ENV === 'production') {
+	void seedMarketplaceLoops(db).then(
+		(result) =>
+			logger.info('Marketplace sync', {
+				inserted: result.inserted.length,
+				updated: result.updated.length,
+				unchanged: result.unchanged.length,
+				retired: result.retired.length,
+			}),
+		(err) => logger.error('Marketplace sync failed', { error: String(err) }),
+	)
+}
 
 // Hono has no WebSocket support, so the workspace-desktop stream is handled on
 // the raw http.Server — see services/desktop-relay.ts. Any other upgrade

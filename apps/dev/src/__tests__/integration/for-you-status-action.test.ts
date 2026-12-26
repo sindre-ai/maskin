@@ -80,7 +80,12 @@ describe('decision cards with a status button', () => {
 	})
 
 	const bet = (status = 'proposed') =>
-		insertObject(db, workspaceId, humanId, { type: 'bet', status })
+		insertObject(db, workspaceId, humanId, {
+			type: 'bet',
+			status,
+			// A bet moves to active only with a countable success event.
+			metadata: { success_event: 'signup_completed | threshold: >= 10' },
+		})
 
 	function postAs(actorId: string, actorType: string, body: Record<string, unknown>) {
 		return appAs(actorId, actorType).request(

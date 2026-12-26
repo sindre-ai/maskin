@@ -19,16 +19,19 @@ import {
 	type ObjectPreview,
 	PILOT_REFUSAL,
 	TERMINAL_STATUSES_BY_TYPE,
+	type TypeRules,
 	type WebAppTarget,
 	applyLoopView,
 	buildWebAppHref,
 	defaultClosedStatuses,
+	describeType,
 	formatCopenhagenStamp,
 	isPilotHeldMaskinTool,
 	loopStatusTurnsTriggersOff,
 	normalizeLoopViewName,
 	objectFieldFiltersToQuery,
 	readLoopViews,
+	resolveFields,
 	resolveToolKind,
 	resolveWebAppBaseUrl,
 	slimForYouItems,
@@ -73,6 +76,7 @@ import {
 	toSnapshotAt,
 } from './cursor.js'
 import { explainIgnoredUpdateKeys } from './explain-ignored-keys.js'
+import { omitBase64Content } from './file-write-result.js'
 import {
 	type IntegrationRow,
 	integrationSortKey,
@@ -972,6 +976,7 @@ type FlowTargetRow = {
 	target: number
 	ownerActorId?: string
 	pace_policy?: string
+	period_unit?: string
 }
 
 /** The target objects a flow shows (linked with target_of), in the order they were linked. */
@@ -1071,7 +1076,12 @@ function planTargetObjectWrites(
 			continue
 		}
 		const body: Record<string, unknown> = {
-			metadata: { source: row.source, actual: row.actual, target: row.target },
+			metadata: {
+				source: row.source,
+				actual: row.actual,
+				target: row.target,
+				...(row.period_unit !== undefined ? { period_unit: row.period_unit } : {}),
+			},
 		}
 		if (row.ownerActorId !== undefined) body.driver = row.ownerActorId
 		updates.push({ id: object.id, label: row.label, body })
@@ -4332,7 +4342,14 @@ export function createMcpServer(config: McpConfig) {
 							subscriber_count,
 							...rest
 						} = node as Record<string, unknown>
-						return addUrl(rest, config, workspace_id, { kind: 'object', id: node.id })
+						const withUrl = addUrl(rest, config, workspace_id, { kind: 'object', id: node.id })
+						// Each similar item gets its link too, so the agent can open it or hand it on.
+						if (Array.isArray(withUrl.similar_items)) {
+							withUrl.similar_items = withUrl.similar_items.map((item: { id: string }) =>
+								addUrl(item, config, workspace_id, { kind: 'object', id: item.id }),
+							)
+						}
+						return withUrl
 					})
 				: graphResult.nodes
 			// A big batch echoes ids and titles only, so the reply stays under the tool cap.
@@ -6313,6 +6330,7 @@ export function createMcpServer(config: McpConfig) {
 			const displayNames = (settings.display_names ?? {}) as Record<string, string>
 			const relationshipTypes = (settings.relationship_types ?? []) as string[]
 			const heroCardOverrides = (settings.hero_card ?? {}) as Record<string, HeroCardTypeAnnotation>
+			const typeRules = (settings.type_rules ?? {}) as TypeRules
 			// Workspace settings override built-in defaults so a workspace can rewire
 			// the customer variant (or annotate a new type) without a code change.
 			const heroCardAnnotations: Record<string, HeroCardTypeAnnotation> = {
@@ -6336,8 +6354,18 @@ export function createMcpServer(config: McpConfig) {
 				const typeSchema: Record<string, unknown> = {
 					display_name: displayNames[t] ?? t,
 					statuses: statuses[t] ?? [],
-					fields: fieldDefinitions[t] ?? [],
+					// A child type lists its parent's fields first, so an agent sees what it must fill in.
+					fields: resolveFields(t, (x) => fieldDefinitions[x] ?? [], typeRules).all,
 				}
+				const parentType = typeRules[t]?.parent_type
+				if (parentType) typeSchema.parent_type = parentType
+				// Read the description to pick a type, and follow the agent rule when you write one.
+				const description = describeType(t, typeRules)
+				if (description) typeSchema.description = description
+				const agentRule = typeRules[t]?.agent_rule
+				if (agentRule) typeSchema.agent_rule = agentRule
+				const allowedLinks = typeRules[t]?.allowed_link_types
+				if (allowedLinks?.length) typeSchema.allowed_link_types = allowedLinks
 				const hc = heroCardAnnotations[t]
 				if (hc) typeSchema.hero_card = hc
 				typeSchemas[t] = typeSchema
@@ -6830,6 +6858,10 @@ export function createMcpServer(config: McpConfig) {
 					mime_type: args.mime_type,
 					content: args.content,
 					...(args.encoding !== undefined ? { encoding: args.encoding } : {}),
+					...(args.expected_size_bytes !== undefined
+						? { expected_size_bytes: args.expected_size_bytes }
+						: {}),
+					...(args.expected_sha256 !== undefined ? { expected_sha256: args.expected_sha256 } : {}),
 					...(args.conversation_id !== undefined ? { conversation_id: args.conversation_id } : {}),
 					...(args.object_id !== undefined ? { object_id: args.object_id } : {}),
 				},
@@ -6837,7 +6869,7 @@ export function createMcpServer(config: McpConfig) {
 			)
 			return {
 				_meta: meta('create_file', config, (args as { workspace_id?: string }).workspace_id),
-				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				content: [{ type: 'text' as const, text: JSON.stringify(omitBase64Content(result)) }],
 			}
 		},
 	)
@@ -7078,12 +7110,16 @@ export function createMcpServer(config: McpConfig) {
 			if (args.encoding !== undefined) body.encoding = args.encoding
 			if (args.edits !== undefined) body.edits = args.edits
 			if (args.if_match !== undefined) body.if_match = args.if_match
+			if (args.expected_size_bytes !== undefined)
+				body.expected_size_bytes = args.expected_size_bytes
+			if (args.expected_sha256 !== undefined) body.expected_sha256 = args.expected_sha256
+			if (args.allow_shrink !== undefined) body.allow_shrink = args.allow_shrink
 			const result = await apiCall(config, 'PATCH', `/api/files/${args.id}`, body, {
 				workspaceId: wsId,
 			})
 			return {
 				_meta: meta('update_file', config, (args as { workspace_id?: string }).workspace_id),
-				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				content: [{ type: 'text' as const, text: JSON.stringify(omitBase64Content(result)) }],
 			}
 		},
 	)
@@ -9740,7 +9776,16 @@ export function createMcpServer(config: McpConfig) {
 					config,
 					'POST',
 					'/api/integrations/gmail/end-state',
-					{ account: args.account, target: args.target },
+					{
+						kind: args.kind,
+						account: args.account,
+						target: args.target,
+						object_type: args.object_type,
+						statuses: args.statuses,
+						driver: args.driver,
+						comparison: args.comparison,
+						items: args.items,
+					},
 					{ workspaceId: args.workspace_id },
 				)
 				return reply(JSON.stringify(registered))

@@ -27,6 +27,7 @@ import { recordEvent } from './events/record-event'
 import { logger } from './logger'
 import { type OutcomeChecker, callCheckerModel } from './outcome-checker'
 import { MEASURE_RE, latestReadings, readingKey } from './readings'
+import { openLinks } from './relationship-links'
 
 type LineRow = typeof doneWhenLines.$inferSelect
 type CheckRow = typeof outcomeChecks.$inferSelect
@@ -120,7 +121,7 @@ async function sentBackCount(db: DbOrTx, objectId: string): Promise<number> {
 	return row?.n ?? 0
 }
 
-const COMPARISON_RE = /^(>=|<=|==|=|>|<)\s*(-?\d+(?:\.\d+)?)$/
+export const COMPARISON_RE = /^(>=|<=|==|=|>|<)\s*(-?\d+(?:\.\d+)?)$/
 
 /** Compares a reading with a line's comparison. Null when the comparison cannot be read. */
 export function compareReading(value: number, comparison: string): boolean | null {
@@ -184,6 +185,7 @@ export async function sessionOnlyRead(db: DbOrTx, sessionId: string | undefined)
 		.from(relationships)
 		.where(
 			and(
+				openLinks,
 				eq(relationships.type, 'produced_by'),
 				eq(relationships.sourceType, 'session'),
 				eq(relationships.sourceId, sessionId),
