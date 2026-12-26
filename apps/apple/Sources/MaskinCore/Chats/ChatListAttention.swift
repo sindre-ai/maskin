@@ -170,6 +170,27 @@ public enum ChatListLayout {
 		}
 	}
 
+	/// Pinned chats show at most this many rows until the reader asks for all of them, so today's
+	/// chats are on screen without scrolling past a long pinned list.
+	public static let pinnedLimit = 4
+
+	/// `groups` with the Pinned group cut to `limit` rows unless `expanded`. `hidden` is how many
+	/// pinned rows the cut left out (the "Show all pinned" row says so); 0 when nothing was cut.
+	public static func collapsingPinned(
+		_ groups: [ChatListGroup], expanded: Bool, limit: Int = pinnedLimit
+	) -> (groups: [ChatListGroup], hidden: Int) {
+		guard !expanded else { return (groups, 0) }
+		var hidden = 0
+		let cut = groups.map { group -> ChatListGroup in
+			guard group.section == .pinned, group.items.count > limit else { return group }
+			hidden = group.items.count - limit
+			var copy = group
+			copy.items = Array(group.items.prefix(limit))
+			return copy
+		}
+		return (cut, hidden)
+	}
+
 	/// Where the row with `id` sits among the rows on screen, 1-based, and its group's section.
 	public static func place(of id: String, in groups: [ChatListGroup]) -> (section: ChatListTracking.Section, position: Int)? {
 		var position = 0

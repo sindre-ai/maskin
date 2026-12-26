@@ -130,6 +130,22 @@ struct ChatListGroupTests {
 		#expect(result.map(\.section) == [.pinned, .today, .earlier])
 	}
 
+	@Test("Pinned shows four rows and says how many more; expanding shows them all")
+	func pinnedCollapse() {
+		let rows = (1...6).map { chat("p\($0)", hours: Double($0 + 30), pinned: true) } + [chat("new", hours: 1)]
+		let all = groups(rows, .date)
+		let cut = ChatListLayout.collapsingPinned(all, expanded: false)
+		#expect(ids(cut.groups) == [["p1", "p2", "p3", "p4"], ["new"]])
+		#expect(cut.hidden == 2)
+		let open = ChatListLayout.collapsingPinned(all, expanded: true)
+		#expect(open.groups.first?.items.count == 6)
+		#expect(open.hidden == 0)
+		// Four or fewer is left alone.
+		let few = ChatListLayout.collapsingPinned(groups(Array(rows.prefix(4)), .date), expanded: false)
+		#expect(few.hidden == 0)
+		#expect(few.groups.first?.items.count == 4)
+	}
+
 	@Test("by status: no Needs you group, a stopped chat sits in Earlier, and no chat shows twice")
 	func status() {
 		let rows = [
