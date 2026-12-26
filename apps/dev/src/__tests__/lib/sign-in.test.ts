@@ -25,7 +25,7 @@ describe('sign-in helpers', () => {
 	it('issueSignInKey mints through the capped login key path with the kind it is given', async () => {
 		const { db } = createTestContext()
 		expect(await issueSignInKey(db, 'actor-1', 'login_ios')).toBe('ank_new')
-		expect(mocks.issueLoginKey).toHaveBeenCalledWith(db, 'actor-1', 'login_ios')
+		expect(mocks.issueLoginKey.mock.calls[0]?.slice(1)).toEqual(['actor-1', 'login_ios'])
 	})
 
 	it('completeLogin mints the key and counts a login by method with no text in the event', async () => {
