@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from 'hono'
+import type { Context, MiddlewareHandler } from 'hono'
 import { routePath } from 'hono/route'
 import { logger } from './logger'
 import { parseClientBuild, parseClientVersion, resolveClientSourceLabel } from './request-timing'
@@ -44,6 +44,23 @@ export function chatWriteTarget(method: string, path: string): ChatWriteTarget |
 	return null
 }
 
+const UUID_ONLY = new RegExp(`^${UUID}$`, 'i')
+
+/**
+ * The chat id in the JSON body of a plain file create (POST /api/files), the one upload call that
+ * carries it there instead of in the path. Hono keeps the parsed body, so this does not read the
+ * request twice. Anything that is not a UUID, or a body that cannot be read, gives null.
+ */
+async function bodyConversationId(c: Context): Promise<string | null> {
+	try {
+		const body: unknown = await c.req.json()
+		const id = (body as { conversation_id?: unknown } | null)?.conversation_id
+		return typeof id === 'string' && UUID_ONLY.test(id) ? id : null
+	} catch {
+		return null
+	}
+}
+
 /**
  * One `chat_write_request` line for each file upload and chat message write, so a failed send can
  * be counted afterwards: who sent it (actor id and type), from which client (`ui`, `ios`, `mcp`,
@@ -60,6 +77,12 @@ export function chatWriteLog(): MiddlewareHandler {
 		try {
 			await next()
 		} finally {
+			// A plain file create names its chat in the body; every other call has it in the path.
+			const conversationId =
+				target.conversationId ??
+				(c.req.method === 'POST' && c.req.path === '/api/files'
+					? await bodyConversationId(c)
+					: null)
 			const length = Number.parseInt(c.req.header('content-length') ?? '', 10)
 			logger.info('chat_write_request', {
 				kind: target.kind,
@@ -73,7 +96,7 @@ export function chatWriteLog(): MiddlewareHandler {
 				client_source: resolveClientSourceLabel(c.req.header('x-client-source')),
 				client_build: parseClientBuild(c.req.header('x-client-build')),
 				client_version: parseClientVersion(c.req.header('x-client-version')),
-				conversation_id: target.conversationId ?? null,
+				conversation_id: conversationId,
 				message_id: target.messageId ?? null,
 				file_id: target.fileId ?? null,
 				content_length: Number.isFinite(length) ? length : null,
