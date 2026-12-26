@@ -4094,6 +4094,8 @@ export interface SessionResponse {
 	totalCostUsd?: string | number | null
 	/** Verbose list only: when the session last logged a step. Null or absent means not working now. */
 	last_step_at?: string | null
+	/** The bet, task or insight this run started from. Null for a cron trigger, a direct start or a reply to a notification. */
+	initiatedFromObjectId?: string | null
 }
 
 export interface SessionInputAttachment {
