@@ -10,6 +10,8 @@ vi.mock('@/hooks/use-auth', () => ({
 	useAuth: () => ({ signup: mockSignup }),
 }))
 
+vi.mock('@/hooks/use-auth-methods', () => ({ useAuthMethods: () => ({ link: false }) }))
+
 vi.mock('@/lib/api', () => ({
 	api: {
 		landingEvents: { emit: vi.fn() },
