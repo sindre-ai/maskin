@@ -3,10 +3,12 @@ import { actors, objects, workspaceMembers } from '@maskin/db/schema'
 import type { MandateAudience, MandateInitiator } from '@maskin/shared'
 import { and, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { type CheckGateOutcome, checkGateOutcome, checkRefusalMessage } from '../check/results'
+import { FLAGS, isFlagEnabledForWorkspace } from '../feature-flags'
 import { logger } from '../logger'
 import type { SendCheckSubject } from '../send-gate'
 import { type AudienceFacts, deriveAudience } from './audience'
 import { decideAction } from './decide'
+import { type DecisionColourFacts, loadDecisionColour } from './decision-colour'
 import { detectFloor } from './floors'
 import { resolveInitiator } from './initiator'
 import { recordGateDecision } from './record'
@@ -66,6 +68,11 @@ export interface SendRuleInput {
 	/** true when the call carries a saved draft object, the only path a hold can work on. */
 	viaDraft: boolean
 	offerOrInvoiceLinked?: boolean
+	/**
+	 * What the decision pages linked to the object say. Left out when the colour flag is off, and
+	 * then the gate ignores colour.
+	 */
+	colour?: DecisionColourFacts
 }
 
 /**
@@ -95,6 +102,9 @@ export function evaluateSendRules(
 		floor,
 		viaDraft: input.viaDraft,
 		approvalPath: true,
+		...(input.colour
+			? { decisionColour: input.colour.colour, decisionColourPageId: input.colour.pageId }
+			: {}),
 	}
 	return { description, decision: decideAction(description, rows, levelForMode(input.mode)) }
 }
@@ -211,6 +221,10 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 		// surprise.)
 		if (rows.length === 0) return { decision: 'send_now', gate: null, message: '', hold: null }
 		const initiator = await resolveInitiator(db, call.sessionId)
+		// Colour is read only when the flag is on for this workspace: off means no lookup at all.
+		const colour = isFlagEnabledForWorkspace(call.workspaceId, FLAGS.DECISION_COLOUR_GATE)
+			? await loadDecisionColour(db, call.workspaceId, call.objectId)
+			: undefined
 		const { description, decision } = evaluateSendRules(
 			{
 				agentId: call.agentId,
@@ -220,6 +234,7 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 				text: call.text,
 				viaDraft: call.viaDraft,
 				offerOrInvoiceLinked: call.offerOrInvoiceLinked,
+				colour,
 			},
 			rows,
 			initiator,

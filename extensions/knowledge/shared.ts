@@ -16,6 +16,7 @@ export const KNOWLEDGE_DOC_TYPES = [
 	'changelog',
 	'reference',
 	'note',
+	'decision_record',
 ]
 
 /**

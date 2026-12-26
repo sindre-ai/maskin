@@ -55,6 +55,15 @@ function wordCause(cause: DecisionCause, kindLabel: string): { cause: string; ch
 				cause: `The access level for this tool group is ${cause.level === 'draft' ? 'Draft' : 'Full'}.`,
 				changedBy: `${OWNER} can change the level in the agent's access settings.`,
 			}
+		case 'colour':
+			return {
+				cause:
+					cause.colour === 'red'
+						? 'A decision linked to this action is rated red, so a person decides.'
+						: 'A decision linked to this action is rated amber, so it goes ahead only after the check.',
+				changedBy:
+					'Rate the decision again in Protokol, or ask an owner or admin of the workspace to switch the colour rule off.',
+			}
 		case 'unplaced':
 			return {
 				cause: 'This write tool is in no tool group yet, so it asks.',
