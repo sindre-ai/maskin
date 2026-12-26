@@ -26,7 +26,7 @@ struct FlowSectionHeader<Trailing: View>: View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
 			Text(title.uppercased())
 				.maskinText(.microLabelLarge)
-				.foregroundStyle(MaskinColor.ink5)
+				.foregroundStyle(MaskinColor.ink4)
 				.lineLimit(1)
 			Spacer(minLength: MaskinSpace.s4)
 			trailing
