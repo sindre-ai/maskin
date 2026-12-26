@@ -67,6 +67,10 @@ private struct ChatsContainer: View {
 	@State private var isPortrait = false
 	/// iPad: the panel button hid the list. Kept across chats and relaunch.
 	@AppStorage("chats.padListHidden") private var listHidden = false
+	/// iPad: the chat that was open last, so the detail pane opens on it instead of sitting empty.
+	@AppStorage("chats.padLastOpen") private var lastOpenID = ""
+	/// The detail pane was filled once for this screen; leaving a chat later does not reopen another.
+	@State private var didAutoOpen = false
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@Environment(\.liveMeeting) private var liveMeeting
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -139,24 +143,28 @@ private struct ChatsContainer: View {
 					)
 					.id(selection)
 				} else {
-					EmptyState(
-						symbol: "bubble.left.and.bubble.right", title: "Select a conversation",
-						message: "Chat with your team and your agents.")
+					ChatsEmptyPane(phase: store.phase) { newChat = NewChatRequest() }
 				}
 			}
-			// The panel button sits at the top left (ChatsListToggle) in place of the system's one, at
-			// regular width. A narrow window keeps its own back button.
-			.toolbar(
-				removing: ShellIdiom.isPad && horizontalSizeClass == .regular ? ToolbarDefaultItemKind.sidebarToggle : nil)
+			// One drawer button at the leading edge of the header, where the iPhone has Back. While the list
+			// is open it is ours (ChatsListToggle: the system draws none then). While the list is closed it is
+			// the system's own sidebar button, which the split view always adds; ours steps aside so the two
+			// never sit side by side. Both do the same thing, and `listHidden` follows the system one below.
 			#if os(iOS)
 				.toolbar {
-					if ShellIdiom.isPad && horizontalSizeClass == .regular {
+					if ShellIdiom.isPad && horizontalSizeClass == .regular && !listHidden {
 						ToolbarItem(placement: .topBarLeading) {
-							ChatsListToggle(isShown: !listHidden) { listHidden.toggle() }
+							ChatsListToggle(isShown: true) { listHidden = true }
 						}
 					}
 				}
 			#endif
+			// One hairline between the two panes, whatever the pane holds.
+			.overlay(alignment: .leading) {
+				if ShellIdiom.isPad && horizontalSizeClass == .regular && !listHidden {
+					Rectangle().fill(MaskinSurface.separator).frame(width: 1).ignoresSafeArea()
+				}
+			}
 		}
 		// Portrait pushes the thread aside for the list instead of drawing the list over it.
 		.modifier(PadSplitStyle())
@@ -179,6 +187,16 @@ private struct ChatsContainer: View {
 				portrait: isPortrait, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular,
 				listHidden: listHidden)
 		}
+		// The system's sidebar button changes the column state itself: keep `listHidden` in step with it.
+		.onChange(of: columnVisibility) { _, visibility in
+			guard ShellIdiom.isPad, horizontalSizeClass == .regular else { return }
+			if visibility == .detailOnly { listHidden = true } else if visibility == .all { listHidden = false }
+		}
+		.onChange(of: selection) { _, id in
+			// Remember the last chat that was open (not a flow room) for the next launch.
+			if let id, Self.flowID(from: id) == nil { lastOpenID = id }
+		}
+		.onChange(of: store.phase == .loaded, initial: true) { autoOpenIfNeeded() }
 		.onChange(of: selection) {
 			// Landscape keeps whatever the person chose. In portrait the list stays beside the chat at
 			// regular width; a narrow window gives an open chat the whole width.
@@ -354,6 +372,18 @@ private struct ChatsContainer: View {
 		chatListV2 ? store.listGroupBy != .date : !store.displayOptions.isDefault
 	}
 
+	/// iPad, wide window: once the list has loaded, fill the empty detail pane with the chat that was open
+	/// last, else the newest unread chat, else the newest. Only a workspace with no chats keeps the empty
+	/// state. Done once: a chat the person then leaves is not replaced behind their back.
+	private func autoOpenIfNeeded() {
+		guard ShellIdiom.isPad, horizontalSizeClass == .regular, !didAutoOpen, selection == nil,
+			requestedConversationId == nil, store.phase == .loaded
+		else { return }
+		didAutoOpen = true
+		selection = ChatsPadSelection.chatToOpen(
+			lastOpenID: lastOpenID.isEmpty ? nil : lastOpenID, in: store.conversations)
+	}
+
 	/// A flow row's selection key is `flow:<id>`; everything else is a conversation id.
 	static func flowID(from selection: String) -> String? {
 		let prefix = TeamLayout.flowPinKey("")
@@ -419,6 +449,42 @@ extension ChatsContainer {
 		} catch {
 			newChat = NewChatRequest(prefill: text)
 		}
+	}
+}
+
+/// The detail pane while no chat is open: the list's own background, the header bar an open chat has
+/// (the drawer button in its usual place, no title) and one centred prompt. Loading and failure are one
+/// short line each, in the same place.
+private struct ChatsEmptyPane: View {
+	let phase: ConversationsStore.Phase
+	let onNew: () -> Void
+
+	var body: some View {
+		VStack(spacing: MaskinSpace.s5) {
+			switch phase {
+			case .idle, .loading:
+				Text("Loading chats").maskinText(.body).foregroundStyle(MaskinColor.ink4)
+			case .failed:
+				Text(ChatListCopy.listFailed).maskinText(.body).foregroundStyle(MaskinColor.ink4)
+			case .loaded:
+				Image(systemName: "bubble.left.and.bubble.right")
+					.maskinSymbol(44, weight: .regular)
+					.foregroundStyle(MaskinColor.ink5)
+					.accessibilityHidden(true)
+				Text("Select a chat").maskinText(.headline).foregroundStyle(MaskinColor.ink)
+				Text("Or start a new one").maskinText(.body).foregroundStyle(MaskinColor.ink4)
+				Button("New chat", action: onNew)
+					.buttonStyle(.secondaryAction)
+					.frame(minHeight: MaskinSpace.touchMin)
+					.padding(.top, MaskinSpace.s3)
+			}
+		}
+		.multilineTextAlignment(.center)
+		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.ambientBackground()
+		#if os(iOS)
+			.navigationBarTitleDisplayMode(.inline)
+		#endif
 	}
 }
 

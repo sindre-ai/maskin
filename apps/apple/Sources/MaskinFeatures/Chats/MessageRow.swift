@@ -586,6 +586,9 @@ struct MessageRow: View {
 		}
 	}
 
+	/// The widest a message's words run before they wrap (iPad and Mac); cards and attachments are not capped.
+	static let readableTextWidth: CGFloat = 700
+
 	// MARK: Theirs
 
 	private var theirs: some View {
@@ -632,7 +635,10 @@ struct MessageRow: View {
 							} else if let webParts {
 								webBody(webParts)
 							} else {
+								// Words read in a column no wider than 700 pt, left aligned; cards keep the full width.
+								// (A phone is narrower than that, so this changes nothing there.)
 								MarkdownContent(chipText(markdownText), style: .chat, hardBreaks: message.author == .human)
+									.frame(maxWidth: Self.readableTextWidth, alignment: .leading)
 							}
 						}
 						if let sources = message.answerSources, !message.isErrorReply {
