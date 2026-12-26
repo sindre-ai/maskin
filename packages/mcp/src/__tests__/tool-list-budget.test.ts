@@ -74,9 +74,10 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // Raised 25 Dec 2026 for the end-state list: register_end_state takes a kind, a work list and an
 // objects count. 226,164 characters measured by CI on the PR branch (453 over main's 225,711), so
 // the budget is 226,400.
-// Raised 26 Dec 2026 on the binary upload bet branch: the guard PR added expected_size_bytes,
-// expected_sha256 and allow_shrink to create_file and update_file (+1,602 characters, measured on
-// that branch). Re-set where the bet meets main from a measured size of the merged list.
+// Raised 26 Dec 2026 where the binary upload bet met main: the guard PR added expected_size_bytes,
+// expected_sha256 and allow_shrink to create_file and update_file (+1,602 characters over main's
+// 226,164), so about 227,766 on the merged list. Budget 228,000, set from the measured wire size
+// (248,086 bytes) and the guard's own measured delta, not from adding the two raises.
 const TOOL_LIST_BUDGET = 228_000
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
