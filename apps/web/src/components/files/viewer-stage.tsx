@@ -40,7 +40,7 @@ import {
 	readDesignScreens,
 	readDesignSelection,
 } from '@/lib/design-mode'
-import { base64ToBytes, decodeBase64Utf8, downloadFile } from '@/lib/file-utils'
+import { base64ToBytes, decodeBase64Utf8, downloadFile, formatSize } from '@/lib/file-utils'
 import { handleBridgeMessage } from '@/lib/loop-view-bridge'
 import {
 	ISOLATION_LOAD_MESSAGE,
@@ -300,6 +300,26 @@ function ViewerStageBody({
 }
 
 function PreviewUnavailableStage({ file }: { file: FileDetail }) {
+	// A file too large to inline arrives without its bytes: say what it is and offer the download.
+	if (file.contentOmitted) {
+		return (
+			<StageFrame>
+				<div className="flex h-full w-full items-center justify-center p-8">
+					<div className="flex max-w-md flex-col items-center gap-3 text-center">
+						<h2 className="break-all text-sm font-semibold text-foreground">{file.name}</h2>
+						<p className="text-sm font-medium text-foreground">Preview not available</p>
+						<p className="text-xs text-muted-foreground">
+							{formatSize(file.sizeBytes)}. This file is too large to preview here.
+						</p>
+						<Button type="button" variant="default" size="sm" onClick={() => downloadFile(file)}>
+							<Download size={14} />
+							Download
+						</Button>
+					</div>
+				</div>
+			</StageFrame>
+		)
+	}
 	return (
 		<StageFrame>
 			<div className="flex h-full w-full items-center justify-center p-8">

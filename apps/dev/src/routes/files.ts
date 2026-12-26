@@ -21,6 +21,7 @@ import {
 	mergeFileTagsSchema,
 	parseFileTagFilter,
 	planFileUploadParts,
+	rawFileReplaceQuerySchema,
 	rawFileUploadQuerySchema,
 	rawFileUploadResponseSchema,
 	renameFileTagSchema,
@@ -30,7 +31,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 import { trackFileSaved } from '../lib/analytics/file-events'
-import { fileWriteTrace, noteFileWrite } from '../lib/analytics/file-write-trace'
+import { fileUploadTrace, fileWriteTrace, noteFileWrite } from '../lib/analytics/file-write-trace'
 import { linkFilesToConversation } from '../lib/conversation-file-links'
 import {
 	buildCreatedAtCursorConditions,
@@ -40,10 +41,12 @@ import {
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import {
+	FILE_LOCK_TIMEOUT_MS,
 	FileEditError,
 	FileSaveTimeoutError,
 	FileVersionConflictError,
 	ensureContentHash,
+	isLockTimeout,
 	saveFile,
 } from '../lib/file-save'
 import { FileTagExistsError, FileTagNotFoundError, changeFileTag } from '../lib/file-tag-change'
@@ -53,6 +56,7 @@ import {
 	type FileWriteFailure,
 	FileWriteRejectedError,
 	evaluateFileWrite,
+	evaluateStreamedFileWrite,
 	isFileWriteGuardDisabled,
 } from '../lib/file-write-guard'
 import {
@@ -78,6 +82,7 @@ import {
 import { moveToTrash } from '../lib/trash'
 import {
 	assertWorkspaceWriterRole,
+	getWorkspaceRole,
 	isWorkspaceMember,
 	isWorkspaceWriter,
 } from '../lib/workspace-auth'
@@ -293,6 +298,9 @@ const createFileRoute = createRoute({
 // One file_write_integrity event per create or content update attempt, see lib/analytics/file-write-trace.ts.
 app.post('/', fileWriteTrace('create'))
 app.patch('/:id', fileWriteTrace('update'))
+// The raw upload routes emit the same event with path upload, without reading their streamed body.
+app.post('/upload', fileUploadTrace('create'))
+app.put('/:id/upload', fileUploadTrace('update'))
 
 app.openapi(createFileRoute, (async (c) => {
 	const db = c.get('db')
@@ -484,6 +492,26 @@ function uploadTooLargeBody() {
 	)
 }
 
+/** The response for a body that failed on its way into storage, or undefined for an unexpected failure. */
+function streamFailureResponse(
+	err: unknown,
+):
+	| { status: 413; body: ReturnType<typeof uploadTooLargeBody> }
+	| { status: 400; body: ReturnType<typeof createApiError> }
+	| undefined {
+	if (err instanceof UploadTooLargeError) return { status: 413, body: uploadTooLargeBody() }
+	if (err instanceof UploadIncompleteError) {
+		return {
+			status: 400,
+			body: createApiError(
+				'BAD_REQUEST',
+				`The upload ended after ${err.received} of ${err.announced} bytes. Nothing was saved.`,
+			),
+		}
+	}
+	return undefined
+}
+
 const rawUploadRoute = createRoute({
 	method: 'post',
 	path: '/upload',
@@ -588,18 +616,8 @@ app.openapi(rawUploadRoute, (async (c) => {
 	try {
 		streamed = await streamBodyToStorage(storage, storageKey, body, { maxBytes, announcedBytes })
 	} catch (err) {
-		if (err instanceof UploadTooLargeError) {
-			return c.json(uploadTooLargeBody(), 413)
-		}
-		if (err instanceof UploadIncompleteError) {
-			return c.json(
-				createApiError(
-					'BAD_REQUEST',
-					`The upload ended after ${err.received} of ${err.announced} bytes. Nothing was saved.`,
-				),
-				400,
-			)
-		}
+		const failure = streamFailureResponse(err)
+		if (failure) return c.json(failure.body, failure.status)
 		logger.error('Streaming upload to storage failed', {
 			workspaceId,
 			fileId,
@@ -611,28 +629,16 @@ app.openapi(rawUploadRoute, (async (c) => {
 
 	// The bytes are stored under their final key. Anything the caller expected differently
 	// is thrown away before a row exists.
-	const mismatch =
-		query.expected_size_bytes !== undefined && query.expected_size_bytes !== streamed.sizeBytes
-			? {
-					field: 'expected_size_bytes',
-					message: 'The uploaded size does not match the expected size',
-					expected: String(query.expected_size_bytes),
-					received: String(streamed.sizeBytes),
-				}
-			: query.expected_sha256 !== undefined && query.expected_sha256 !== streamed.sha256
-				? {
-						field: 'expected_sha256',
-						message: 'The uploaded bytes do not match the expected sha256',
-						expected: query.expected_sha256,
-						received: streamed.sha256,
-					}
-				: undefined
-	if (mismatch) {
+	const verdict = evaluateStreamedFileWrite({
+		sizeBytes: streamed.sizeBytes,
+		sha256: streamed.sha256,
+		mimeType,
+		expectedSizeBytes: query.expected_size_bytes,
+		expectedSha256: query.expected_sha256,
+	})
+	if (!verdict.ok) {
 		await removePartialObject(storage, storageKey)
-		return c.json(
-			createApiError('VALIDATION_ERROR', `${mismatch.message}. Nothing was saved.`, [mismatch]),
-			422,
-		)
+		return c.json(fileWriteFailureBody(verdict.failure), verdict.failure.status)
 	}
 
 	let created: typeof files.$inferSelect
@@ -659,6 +665,15 @@ app.openapi(rawUploadRoute, (async (c) => {
 		await removePartialObject(storage, storageKey)
 		return c.json(createApiError('INTERNAL_ERROR', 'Failed to create file'), 500)
 	}
+
+	noteFileWrite(c, {
+		fileId: created.id,
+		workspaceId,
+		fileName: created.name,
+		mimeType: created.mimeType,
+		newSizeBytes: streamed.sizeBytes,
+		storedSha256: streamed.sha256,
+	})
 
 	try {
 		await recordFileCreated(db, {
@@ -688,6 +703,303 @@ app.openapi(rawUploadRoute, (async (c) => {
 		201,
 	)
 }) as RouteHandler<typeof rawUploadRoute, Env>)
+
+// -- PUT /:id/upload — Replace a file from a raw request body ------------------
+
+const rawReplaceRoute = createRoute({
+	method: 'put',
+	path: '/{id}/upload',
+	'x-viewer-policy': 'writer',
+	tags: ['Files'],
+	summary: 'Replace a file from a raw request body (curl -X PUT --data-binary @file)',
+	description:
+		'The body is the new content of the file, streamed to a temporary object and checked before the file itself changes. The overwrite guard from PATCH applies: a replace that shrinks a file of 4096 bytes or more by 50% (binary) or 90% (text) is refused with 409 FILE_SHRINK_BLOCKED unless allow_shrink=true. Send expected_size_bytes and expected_sha256 to have a damaged upload refused. name renames the file and mime_type changes its type; left out, both stay. multipart/form-data is not accepted.',
+	request: {
+		params: idParamSchema,
+		query: rawFileReplaceQuerySchema,
+	},
+	responses: {
+		200: {
+			content: { 'application/json': { schema: rawFileUploadResponseSchema } },
+			description: 'File replaced',
+		},
+		400: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Invalid query, or a body cut short',
+		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The caller is not a member of the workspace that owns the file, or is a viewer',
+		},
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'File not found',
+		},
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description:
+				'FILE_SHRINK_BLOCKED: the new content is much smaller than the stored file and allow_shrink is not true; the stored file is unchanged',
+		},
+		413: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The body is larger than UPLOAD_MAX_FILE_BYTES (default 100 MB)',
+		},
+		415: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'multipart/form-data: send the bytes as the request body',
+		},
+		422: {
+			content: { 'application/json': { schema: errorSchema } },
+			description:
+				'SIZE_MISMATCH or CHECKSUM_MISMATCH: the body does not match expected_size_bytes or expected_sha256; the stored file is unchanged',
+		},
+		500: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Internal server error',
+		},
+		503: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Timed out waiting for the file; nothing was changed, retry is safe',
+		},
+	},
+})
+
+type ReplaceOutcome =
+	| {
+			kind: 'replaced'
+			row: typeof files.$inferSelect
+			previous: typeof files.$inferSelect
+			shrinkOverridden: boolean
+	  }
+	| { kind: 'rejected'; failure: FileWriteFailure }
+	| { kind: 'gone' }
+
+app.openapi(rawReplaceRoute, (async (c) => {
+	const db = c.get('db')
+	const storage = c.get('storageProvider')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+
+	const [existing] = await db.select().from(files).where(eq(files.id, id)).limit(1)
+	if (!existing) return c.json(createApiError('NOT_FOUND', 'File not found'), 404)
+	const role = await getWorkspaceRole(db, actorId, existing.workspaceId)
+	if (role === null) {
+		return c.json(createApiError('FORBIDDEN', 'Not a member of this workspace'), 403)
+	}
+	assertWorkspaceWriterRole(role)
+	noteFileWrite(c, {
+		fileId: existing.id,
+		workspaceId: existing.workspaceId,
+		fileName: existing.name,
+		mimeType: existing.mimeType,
+		previousSizeBytes: existing.sizeBytes,
+	})
+
+	if ((c.req.header('content-type') ?? '').toLowerCase().startsWith('multipart/form-data')) {
+		return c.json(
+			createApiError(
+				'UNSUPPORTED_MEDIA_TYPE',
+				'multipart/form-data is not accepted. Send the file as the request body: curl -X PUT --data-binary @file "<url>"',
+			),
+			415,
+		)
+	}
+
+	const query = c.req.valid('query')
+	const mimeType = query.mime_type ?? existing.mimeType
+
+	const maxBytes = uploadMaxFileBytes()
+	if (query.expected_size_bytes !== undefined && query.expected_size_bytes > maxBytes) {
+		return c.json(uploadTooLargeBody(), 413)
+	}
+
+	let frontendUrl: string
+	try {
+		frontendUrl = frontendBaseUrl()
+	} catch (err) {
+		logger.error('Cannot mint file URL', { error: String(err) })
+		return c.json(createApiError('INTERNAL_ERROR', 'File URL not configured'), 500)
+	}
+
+	const announced = Number(c.req.header('content-length'))
+	const announcedBytes = Number.isSafeInteger(announced) && announced >= 0 ? announced : undefined
+	if (announcedBytes !== undefined && announcedBytes > maxBytes) {
+		return c.json(uploadTooLargeBody(), 413)
+	}
+	const body =
+		c.req.raw.body ??
+		new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.close()
+			},
+		})
+
+	// The bytes land next to the file under a key of their own, so the stored file is not touched
+	// until the guard has seen the counted size and hash. A sibling key, not a child of the file's
+	// key: an object store that maps keys onto folders cannot hold a file and a folder of one name.
+	const tempKey = `${existing.storageKey}.upload-${randomUUID()}`
+	try {
+		let streamed: { sizeBytes: number; sha256: string }
+		try {
+			streamed = await streamBodyToStorage(storage, tempKey, body, { maxBytes, announcedBytes })
+		} catch (err) {
+			const failure = streamFailureResponse(err)
+			if (failure) return c.json(failure.body, failure.status)
+			logger.error('Streaming replace to storage failed', {
+				workspaceId: existing.workspaceId,
+				fileId: existing.id,
+				tempKey,
+				error: String(err),
+			})
+			return c.json(createApiError('INTERNAL_ERROR', 'Failed to store file bytes'), 500)
+		}
+
+		// The shrink check compares with the row as it is under the lock. The copy runs before the
+		// commit, so a failed copy rolls the row back and the stored file is untouched; only a
+		// failed commit after a good copy can leave the bytes ahead of the row (logged below).
+		let outcome: ReplaceOutcome
+		let copied = false
+		try {
+			outcome = await db.transaction(async (tx): Promise<ReplaceOutcome> => {
+				await tx.execute(
+					sql`SELECT set_config('lock_timeout', ${`${FILE_LOCK_TIMEOUT_MS}ms`}, true)`,
+				)
+				const [locked] = await tx
+					.select()
+					.from(files)
+					.where(eq(files.id, existing.id))
+					.for('update')
+					.limit(1)
+				if (!locked) return { kind: 'gone' }
+				noteFileWrite(c, { previousSizeBytes: locked.sizeBytes })
+
+				const verdict = evaluateStreamedFileWrite({
+					sizeBytes: streamed.sizeBytes,
+					sha256: streamed.sha256,
+					mimeType,
+					expectedSizeBytes: query.expected_size_bytes,
+					expectedSha256: query.expected_sha256,
+					previous: { sizeBytes: locked.sizeBytes },
+					allowShrink: query.allow_shrink,
+					guardDisabled: isFileWriteGuardDisabled(),
+				})
+				if (!verdict.ok) return { kind: 'rejected', failure: verdict.failure }
+
+				const [row] = await tx
+					.update(files)
+					.set({
+						name: query.name ?? locked.name,
+						description: query.description ?? locked.description,
+						mimeType,
+						sizeBytes: streamed.sizeBytes,
+						contentHash: streamed.sha256,
+						updatedAt: new Date(),
+					})
+					.where(eq(files.id, locked.id))
+					.returning()
+				if (!row) return { kind: 'gone' }
+
+				await storage.copy(tempKey, locked.storageKey)
+				copied = true
+				return {
+					kind: 'replaced',
+					row,
+					previous: locked,
+					shrinkOverridden: verdict.shrinkOverridden,
+				}
+			})
+		} catch (err) {
+			if (copied) {
+				logger.error(
+					'File bytes were replaced but the row did not commit; storage is ahead of the row',
+					{ workspaceId: existing.workspaceId, fileId: existing.id, error: String(err) },
+				)
+			}
+			if (isLockTimeout(err)) {
+				logger.warn('File replace timed out waiting for the row; nothing changed', {
+					fileId: existing.id,
+				})
+				c.header('Retry-After', '1')
+				return c.json(
+					createApiError(
+						'INTERNAL_ERROR',
+						'Timed out waiting for the file to be free',
+						undefined,
+						'Retry the upload.',
+					),
+					503,
+				)
+			}
+			logger.error('File replace failed', {
+				workspaceId: existing.workspaceId,
+				fileId: existing.id,
+				error: String(err),
+			})
+			return c.json(createApiError('INTERNAL_ERROR', 'Failed to replace file'), 500)
+		}
+
+		if (outcome.kind === 'gone') return c.json(createApiError('NOT_FOUND', 'File not found'), 404)
+		if (outcome.kind === 'rejected') {
+			return c.json(fileWriteFailureBody(outcome.failure), outcome.failure.status)
+		}
+
+		const { row, previous } = outcome
+		noteFileWrite(c, {
+			fileName: row.name,
+			mimeType: row.mimeType,
+			newSizeBytes: row.sizeBytes,
+			storedSha256: streamed.sha256,
+			shrinkOverridden: outcome.shrinkOverridden,
+		})
+		if (row.contentHash !== previous.contentHash) {
+			void trackFileSaved({
+				workspaceId: row.workspaceId,
+				fileId: row.id,
+				actorId,
+				actorType: c.get('actorType') === 'agent' ? 'agent' : 'human',
+				fileType: row.mimeType,
+				sizeBytes: row.sizeBytes,
+			})
+		}
+		try {
+			await recordEvent(db, {
+				workspaceId: row.workspaceId,
+				actorId,
+				action: 'updated',
+				entityType: 'file',
+				entityId: row.id,
+				data: { id: row.id, name: row.name, mimeType: row.mimeType, sizeBytes: row.sizeBytes },
+				provenance: {
+					sessionId: producingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+					entityKind: 'file',
+				},
+			})
+		} catch (err) {
+			logger.error('Failed to record file updated audit event', {
+				workspaceId: row.workspaceId,
+				fileId: row.id,
+				error: String(err),
+			})
+		}
+
+		return c.json(
+			{
+				id: row.id,
+				name: row.name,
+				mimeType: row.mimeType,
+				sizeBytes: row.sizeBytes,
+				sha256: streamed.sha256,
+				url: fileViewerUrl(frontendUrl, row.workspaceId, row.id),
+				// The bytes were never read into memory, so there is nothing to scan for warnings.
+				warnings: [],
+			},
+			200,
+		)
+	} finally {
+		// After a good replace the bytes were copied onto the file; on every other path they are unwanted.
+		await removePartialObject(storage, tempKey)
+	}
+}) as RouteHandler<typeof rawReplaceRoute, Env>)
 
 // -- GET /:id/raw — Stream the stored bytes -----------------------------------
 

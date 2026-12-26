@@ -103,7 +103,7 @@ export class FileSaveTimeoutError extends Error {
 }
 
 // SQLSTATE 55P03 = lock_not_available, raised when lock_timeout expires.
-function isLockTimeout(err: unknown): boolean {
+export function isLockTimeout(err: unknown): boolean {
 	for (let e: unknown = err, depth = 0; e && depth < 3; depth++) {
 		if (typeof e === 'object' && (e as { code?: unknown }).code === '55P03') return true
 		e = e instanceof Error ? e.cause : undefined

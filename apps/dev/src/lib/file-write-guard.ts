@@ -96,37 +96,11 @@ export function evaluateFileWrite(input: FileWriteInput): FileWriteVerdict {
 	}
 
 	if (input.expectedSizeBytes !== undefined && input.expectedSizeBytes !== bytes.byteLength) {
-		return fail({
-			code: 'SIZE_MISMATCH',
-			status: 422,
-			message: `Expected ${input.expectedSizeBytes} bytes but received ${bytes.byteLength}. Nothing was stored. The content was probably cut off: send it again in full, or upload from the sandbox with the upload-binary-file skill.`,
-			details: [
-				{
-					field: 'expected_size_bytes',
-					message: 'size does not match the content',
-					expected: String(input.expectedSizeBytes),
-					received: String(bytes.byteLength),
-				},
-			],
-			suggestion: 'Upload from the sandbox with the upload-binary-file skill.',
-		})
+		return fail(sizeMismatchFailure(input.expectedSizeBytes, bytes.byteLength))
 	}
 
 	if (input.expectedSha256 !== undefined && input.expectedSha256.toLowerCase() !== sha256) {
-		return fail({
-			code: 'CHECKSUM_MISMATCH',
-			status: 422,
-			message: `The sha256 of the received content (${sha256}) does not match expected_sha256. Nothing was stored. The content was changed or cut off on the way: send it again, or upload from the sandbox with the upload-binary-file skill.`,
-			details: [
-				{
-					field: 'expected_sha256',
-					message: 'hash does not match the content',
-					expected: input.expectedSha256,
-					received: sha256,
-				},
-			],
-			suggestion: 'Upload from the sandbox with the upload-binary-file skill.',
-		})
+		return fail(checksumMismatchFailure(input.expectedSha256, sha256))
 	}
 
 	let shrinkOverridden = false
@@ -148,8 +122,83 @@ export function evaluateFileWrite(input: FileWriteInput): FileWriteVerdict {
 	}
 }
 
-function fail(failure: FileWriteFailure): FileWriteVerdict {
+function fail(failure: FileWriteFailure): { ok: false; failure: FileWriteFailure } {
 	return { ok: false, failure }
+}
+
+function sizeMismatchFailure(expected: number, received: number): FileWriteFailure {
+	return {
+		code: 'SIZE_MISMATCH',
+		status: 422,
+		message: `Expected ${expected} bytes but received ${received}. Nothing was stored. The content was probably cut off: send it again in full, or upload from the sandbox with the upload-binary-file skill.`,
+		details: [
+			{
+				field: 'expected_size_bytes',
+				message: 'size does not match the content',
+				expected: String(expected),
+				received: String(received),
+			},
+		],
+		suggestion: 'Upload from the sandbox with the upload-binary-file skill.',
+	}
+}
+
+function checksumMismatchFailure(expected: string, sha256: string): FileWriteFailure {
+	return {
+		code: 'CHECKSUM_MISMATCH',
+		status: 422,
+		message: `The sha256 of the received content (${sha256}) does not match expected_sha256. Nothing was stored. The content was changed or cut off on the way: send it again, or upload from the sandbox with the upload-binary-file skill.`,
+		details: [
+			{
+				field: 'expected_sha256',
+				message: 'hash does not match the content',
+				expected,
+				received: sha256,
+			},
+		],
+		suggestion: 'Upload from the sandbox with the upload-binary-file skill.',
+	}
+}
+
+export interface StreamedFileWriteInput {
+	/** The bytes that were counted and hashed on their way into storage. */
+	sizeBytes: number
+	sha256: string
+	/** The type the file will have after the write. */
+	mimeType: string
+	expectedSizeBytes?: number
+	expectedSha256?: string
+	/** The stored file as it is now, read under the row lock. Left out for a new file: no shrink check. */
+	previous?: { sizeBytes: number }
+	allowShrink?: boolean
+	/** Skips the shrink check (FILE_WRITE_GUARD_DISABLED). */
+	guardDisabled?: boolean
+}
+
+/**
+ * The guard for a replace whose bytes were streamed to storage and never held in memory, so only
+ * their counted size and sha256 are known. Same checks and messages as evaluateFileWrite, in the
+ * same order, minus the two that need the bytes: the base64 look-alike check (the caller sent raw
+ * bytes, not text) and the header and tail integrity check (no warnings are produced).
+ */
+export function evaluateStreamedFileWrite(
+	input: StreamedFileWriteInput,
+): { ok: true; shrinkOverridden: boolean } | { ok: false; failure: FileWriteFailure } {
+	if (input.expectedSizeBytes !== undefined && input.expectedSizeBytes !== input.sizeBytes) {
+		return fail(sizeMismatchFailure(input.expectedSizeBytes, input.sizeBytes))
+	}
+	if (input.expectedSha256 !== undefined && input.expectedSha256.toLowerCase() !== input.sha256) {
+		return fail(checksumMismatchFailure(input.expectedSha256, input.sha256))
+	}
+	let shrinkOverridden = false
+	if (!input.guardDisabled && input.previous) {
+		const blocked = shrinkFailure(input.previous.sizeBytes, input.sizeBytes, input.mimeType)
+		if (blocked) {
+			if (!input.allowShrink) return fail(blocked)
+			shrinkOverridden = true
+		}
+	}
+	return { ok: true, shrinkOverridden }
 }
 
 function looksLikeRetypedBase64(input: FileWriteInput, mimeType: string): boolean {

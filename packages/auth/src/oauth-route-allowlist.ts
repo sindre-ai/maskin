@@ -530,6 +530,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'PUT /api/custom-mcp-servers/:id',
 	'PUT /api/extensions/:id/grants/:agentId',
 	'PUT /api/extensions/:id/grants/:agentId/tools/:toolName',
+	'PUT /api/files/:id/upload',
 	'PUT /api/integrations/:id/default-access',
 	'PUT /api/integrations/:id/grants',
 	'PUT /api/integrations/:id/owner',

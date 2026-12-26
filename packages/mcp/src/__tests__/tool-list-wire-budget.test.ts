@@ -46,7 +46,10 @@ import { createMcpServer } from '../server'
 // taken; the test passes at this number when run on the merged head.
 // Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
-const WIRE_TOOL_LIST_BUDGET = 245_500
+// Raised 26 Dec 2026 on the binary upload bet branch for the guard PR's create_file and update_file
+// params: 246,698 bytes measured by running the test on that branch, so the budget is 246,900.
+// When the bet branch meets main, re-set it from both measured raises (main's iCloud mail tools too).
+const WIRE_TOOL_LIST_BUDGET = 246_900
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
