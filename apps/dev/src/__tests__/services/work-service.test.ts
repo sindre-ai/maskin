@@ -41,6 +41,27 @@ describe('claimKeysFor', () => {
 		).toEqual(['a:o1', 'a:o2'])
 	})
 
+	it('adds the trigger to the key only when the trigger is on dedup_scope trigger', () => {
+		const input = {
+			assigneeActorId: 'a',
+			claimObjectIds: ['o2', 'o1'],
+			triggerId: 't',
+			dedupKey: 'k',
+		}
+		expect(claimKeysFor({ ...input, dedupScope: 'trigger' })).toEqual(['a:o1:t', 'a:o2:t'])
+		expect(claimKeysFor({ ...input, dedupScope: null })).toEqual(['a:o1', 'a:o2'])
+		expect(claimKeysFor(input)).toEqual(['a:o1', 'a:o2'])
+		// Scope trigger with no trigger id (a mention) keeps the agent and object key.
+		expect(
+			claimKeysFor({
+				assigneeActorId: 'a',
+				claimObjectIds: ['o1'],
+				dedupKey: 'k',
+				dedupScope: 'trigger',
+			}),
+		).toEqual(['a:o1'])
+	})
+
 	it('falls back to the trigger, then to the dedup key', () => {
 		expect(
 			claimKeysFor({ assigneeActorId: 'a', claimObjectIds: [], triggerId: 't', dedupKey: 'k' }),
