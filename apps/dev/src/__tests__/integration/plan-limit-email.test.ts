@@ -17,10 +17,6 @@ const { sendEmailMock, capNoticeMock } = vi.hoisted(() => ({
 	),
 }))
 
-vi.mock('../../lib/analytics/cap-notice-events', () => ({
-	trackCapNoticeSent: capNoticeMock,
-}))
-
 const PERIOD_END = Date.UTC(2026, 11, 3)
 const NEXT_PERIOD_END = Date.UTC(2027, 0, 3)
 
@@ -42,7 +38,7 @@ describe('notifyPlanLimitReached', () => {
 	) =>
 		notifyPlanLimitReached(
 			{ db, workspaceId, plan: 'pro', periodEnd: PERIOD_END, personStarted: true, ...over },
-			{ env: { NODE_ENV: 'test' }, send: sendEmailMock },
+			{ env: { NODE_ENV: 'test' }, send: sendEmailMock, trackSent: capNoticeMock },
 		)
 
 	function setFlag(on: boolean) {
@@ -85,7 +81,7 @@ describe('notifyPlanLimitReached', () => {
 		await notify({ plan: 'trial', personStarted: false })
 		await notifyPlanLimitReached(
 			{ db, workspaceId, plan: 'trial', periodEnd: PERIOD_END },
-			{ env: { NODE_ENV: 'test' }, send: sendEmailMock },
+			{ env: { NODE_ENV: 'test' }, send: sendEmailMock, trackSent: capNoticeMock },
 		)
 
 		expect(sendEmailMock).not.toHaveBeenCalled()
