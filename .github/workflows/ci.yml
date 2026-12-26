@@ -33,9 +33,13 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: write
     outputs:
       backend: ${{ steps.areas.outputs.backend }}
-      e2e: ${{ steps.areas.outputs.e2e }}
+      # The browser shards run when the change can affect them and the browser run is not
+      # deferred (see the "Defer browser validation" step).
+      e2e: ${{ steps.areas.outputs.e2e == 'true' && steps.defer.outputs.deferred != 'true' }}
+      browser_deferred: ${{ steps.defer.outputs.deferred == 'true' }}
       apple: ${{ steps.areas.outputs.apple }}
     steps:
       # The concurrency group above cannot do this on the queue: every rebuild of a queue entry
@@ -107,6 +111,35 @@ jobs:
             result=$(echo "$result" | sed -E 's/^(backend|e2e)=.*/\1=false/')
           fi
           echo "$result" | tee -a "$GITHUB_OUTPUT"
+
+      # A task PR into a bet/ branch skips the 7 browser shards. They are about three quarters of
+      # the job-minutes of a full run and would run again on the bet PR into main and on the merge
+      # queue, which still run them in full. The shards still start and report success (see
+      # verify-e2e), so a green check on a deferred PR is NOT browser validation: the note below
+      # says so on the run and on the PR. Decision by the CTO, 26 Dec 2026. Revert: remove this
+      # step and the two outputs that read it.
+      - name: Defer browser validation to the bet PR
+        id: defer
+        if: github.event_name == 'pull_request' && startsWith(github.base_ref, 'bet/') && steps.areas.outputs.e2e == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          echo "deferred=true" >> "$GITHUB_OUTPUT"
+          note="Browser validation deferred to the bet PR. The browser shards were skipped on this PR into $BASE_REF and report success without running. A green verify-e2e here is not a browser pass. The bet PR into main and the merge queue run all 7 shards."
+          echo "::notice title=Browser validation deferred::$note"
+          echo "### Browser validation deferred to the bet PR" >> "$GITHUB_STEP_SUMMARY"
+          echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          # One comment per PR. A missing token scope (fork PR) only loses the comment.
+          marker='<!-- browser-validation-deferred -->'
+          existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | contains(\"$marker\")) | .id" | head -1 || true)
+          if [ -z "$existing" ]; then
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$marker
+          **Browser validation deferred to the bet PR.** $note" > /dev/null || echo "Could not post the PR comment"
+          fi
 
   # Config-only gate. The Alloy configs and Grafana alert rules under
   # observability/ are shipped as text and applied by hand — nothing in the
@@ -579,6 +612,10 @@ jobs:
         run: |
           echo "::error::build-e2e failed, so there is no build output for this shard. See that job."
           exit 1
+      - name: Browser validation deferred to the bet PR
+        if: needs.changes.outputs.browser_deferred == 'true'
+        run: |
+          echo "Skipped on purpose, this PR targets a bet branch. A green result here is not a browser pass. The bet PR into main runs all 7 shards."
 
       - uses: actions/checkout@v6
         if: needs.changes.outputs.e2e == 'true'
