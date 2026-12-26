@@ -116,8 +116,8 @@ public final class ChatComposerModel {
 
 		public var label: String {
 			switch kind {
-			case .reply: "Replying to \(name)"
-			case .edit: "Editing message"
+			case .reply: L10n.tr("Replying to {{name}}", ["name": name])
+			case .edit: L10n.tr("Editing message")
 			}
 		}
 	}
@@ -183,10 +183,10 @@ public final class ChatComposerModel {
 
 	/// Why Send is off, for an accessibility hint.
 	public var sendBlocker: String? {
-		if isSplitting { return "Uploading the full message" }
-		if isUploading { return "Waiting for attachments to upload" }
-		if hasFailedAttachment { return "Remove or retry the attachment that failed" }
-		if isOverLength && !sendsAsFile { return "Message is too long" }
+		if isSplitting { return L10n.tr("Uploading the full message") }
+		if isUploading { return L10n.tr("Waiting for attachments to upload") }
+		if hasFailedAttachment { return L10n.tr("Remove or retry the attachment that failed") }
+		if isOverLength && !sendsAsFile { return L10n.tr("Message is too long") }
 		return nil
 	}
 
@@ -194,13 +194,18 @@ public final class ChatComposerModel {
 	/// without a visible reason.
 	public var lengthNotice: String? {
 		guard isOverLength else { return nil }
-		let limit = ChatLimits.maxMessageLength.formatted(.number.locale(Locale(identifier: "en_US")))
-		if sendsAsFile { return "Over \(limit) characters. The full message will be attached as a file." }
-		if quote?.kind == .edit { return "An edited message can be at most \(limit) characters." }
-		if splitsLongMessages, uploader != nil {
-			return "Remove an attachment to send this as a file, or keep it under \(limit) characters."
+		let limit = UIFormat.number(ChatLimits.maxMessageLength)
+		if sendsAsFile {
+			return L10n.tr("Over {{limit}} characters. The full message will be attached as a file.", ["limit": limit])
 		}
-		return "A message can be at most \(limit) characters."
+		if quote?.kind == .edit {
+			return L10n.tr("An edited message can be at most {{limit}} characters.", ["limit": limit])
+		}
+		if splitsLongMessages, uploader != nil {
+			return L10n.tr(
+				"Remove an attachment to send this as a file, or keep it under {{limit}} characters.", ["limit": limit])
+		}
+		return L10n.tr("A message can be at most {{limit}} characters.", ["limit": limit])
 	}
 
 	/// The message to send, and the composer cleared. Nil when `canSend` is false.
@@ -262,7 +267,7 @@ public final class ChatComposerModel {
 		var fileRef: ChatAttachmentRef?
 		if let split {
 			guard let data = split.fileText.data(using: .utf8), data.count <= ChatLimits.maxTextFileBytes else {
-				notice = "This message is too large to send as a file (over 10 MB)."
+				notice = L10n.tr("This message is too large to send as a file (over 10 MB).")
 				return nil
 			}
 			isSplitting = true
@@ -274,11 +279,11 @@ public final class ChatComposerModel {
 				uploaded.sizeBytes = uploaded.sizeBytes ?? data.count
 				fileRef = uploaded
 			} catch {
-				notice = "Couldn't attach the full message. \(Self.reason(error))"
+				notice = L10n.tr("Couldn't attach the full message. {{reason}}", ["reason": Self.reason(error)])
 				return nil
 			}
 			guard text == snapshot else {
-				notice = "The message changed while it was uploading. Send it again."
+				notice = L10n.tr("The message changed while it was uploading. Send it again.")
 				return nil
 			}
 		}
@@ -549,7 +554,7 @@ public final class ChatComposerModel {
 		name: String, mimeType: String, prepare: @escaping @Sendable () async throws -> PreparedChatFile
 	) -> String? {
 		guard attachments.count < ChatLimits.maxAttachments else {
-			notice = "You can attach up to \(ChatLimits.maxAttachments) files."
+			notice = L10n.tr("You can attach up to {{count}} files.", ["count": String(ChatLimits.maxAttachments)])
 			return nil
 		}
 		let id = UUID().uuidString
@@ -576,7 +581,7 @@ public final class ChatComposerModel {
 
 	private func start(_ id: String, prepare: @escaping @Sendable () async throws -> PreparedChatFile) {
 		guard let uploader else {
-			finish(id, .failed("Attachments aren't available right now."))
+			finish(id, .failed(L10n.tr("Attachments aren't available right now.")))
 			return
 		}
 		jobs[id] = Task { [weak self] in
@@ -586,7 +591,7 @@ public final class ChatComposerModel {
 				// A file on disk is ours to remove once this attempt is over; a retry prepares it again.
 				defer { if let url = file.fileURL { try? FileManager.default.removeItem(at: url) } }
 				guard file.sizeBytes <= ChatLimits.maxFileBytes else {
-					self?.finish(id, .failed("Over the 5 GB limit."))
+					self?.finish(id, .failed(L10n.tr("Over the 5 GB limit.")))
 					return
 				}
 				let ref: ChatAttachmentRef
@@ -628,9 +633,9 @@ public final class ChatComposerModel {
 
 	private static func reason(_ error: any Error) -> String {
 		if let chats = error as? ChatsError { return chats.message }
-		if error is URLError { return "No connection. Retry when you're online." }
+		if error is URLError { return L10n.tr("No connection. Retry when you're online.") }
 		if let prep = error as? ChatAttachmentError { return prep.message }
-		return "Couldn't upload this file."
+		return L10n.tr("Couldn't upload this file.")
 	}
 }
 

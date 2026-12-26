@@ -14,23 +14,26 @@ public enum AddPeople {
 	/// The docked button: "Add" with nothing picked, then "Add 1 person" or "Add N people".
 	public static func buttonTitle(count: Int) -> String {
 		switch count {
-		case ...0: "Add"
-		case 1: "Add 1 person"
-		default: "Add \(count) people"
+		case ...0: L10n.tr("Add")
+		case 1: L10n.tr("Add 1 person")
+		default: L10n.tr("Add {{count}} people", ["count": String(count)])
 		}
 	}
 
 	/// The toast after adding: the name for one person, a count for several.
 	public static func addedToast(names: [String]) -> String {
-		names.count == 1 ? "\(names[0]) added" : "\(names.count) people added"
+		names.count == 1
+			? L10n.tr("{{name}} added", ["name": names[0]])
+			: L10n.tr("{{count}} people added", ["count": String(names.count)])
 	}
 
 	/// The line shown when the list is empty: nothing matches the search, or nobody is left to add.
 	public static func emptyText(query: String) -> String {
 		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 		return trimmed.isEmpty
-			? "Everyone in this workspace is already here." : "No one matches “\(trimmed)”. Try a different name."
+			? L10n.tr("Everyone in this workspace is already here.")
+			: L10n.tr("No one matches “{{query}}”. Try a different name.", ["query": trimmed])
 	}
 
-	public static let failureText = "Couldn’t add people. Your picks are still selected. Try again."
+	public static var failureText: String { L10n.tr("Couldn’t add people. Your picks are still selected. Try again.") }
 }

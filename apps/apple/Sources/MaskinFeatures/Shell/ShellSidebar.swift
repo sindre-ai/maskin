@@ -91,7 +91,7 @@ struct ShellSidebar: View {
 					.background(
 						RoundedRectangle(cornerRadius: MaskinRadius.cardXl, style: .continuous).fill(MaskinSurface.fill))
 				if isExpanded {
-					Text(name ?? "Choose workspace").maskinText(.headline).foregroundStyle(MaskinColor.ink).lineLimit(1)
+					Text(name ?? L10n.tr("Choose workspace")).maskinText(.headline).foregroundStyle(MaskinColor.ink).lineLimit(1)
 					Spacer(minLength: 0)
 					Image(systemName: "chevron.up.chevron.down").maskinSymbol(MaskinFontSize.t13, weight: .semibold)
 						.foregroundStyle(MaskinColor.ink4)
@@ -149,7 +149,7 @@ struct ShellSidebar: View {
 				.contentShape(Rectangle())
 			}
 			.buttonStyle(.plain)
-			.accessibilityLabel(isExpanded ? "Collapse sidebar" : "Expand sidebar")
+			.accessibilityLabel(isExpanded ? L10n.tr("Collapse sidebar") : L10n.tr("Expand sidebar"))
 		}
 	}
 }
@@ -174,7 +174,7 @@ private struct ShellSidebarItem: View {
 						if !isExpanded { RailBadge(badge: badge.asDot).offset(x: MaskinSpace.s2, y: -MaskinSpace.s1) }
 					}
 				if isExpanded {
-					Text(tab.title).maskinText(.body).lineLimit(1)
+					Text(L10n.tr(tab.title)).maskinText(.body).lineLimit(1)
 					Spacer(minLength: MaskinSpace.s3)
 					RailBadge(badge: badge)
 				}
@@ -190,7 +190,7 @@ private struct ShellSidebarItem: View {
 		}
 		.buttonStyle(.plain)
 		.animation(MaskinMotion.standard, value: isSelected)
-		.accessibilityLabel(tab.title)
+		.accessibilityLabel(L10n.tr(tab.title))
 		.accessibilityValue(badge.spokenValue(needsYou: tab == .forYou) ?? "")
 		.accessibilityAddTraits(isSelected ? .isSelected : [])
 	}

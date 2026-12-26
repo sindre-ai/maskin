@@ -12,9 +12,9 @@ public enum StatePreview: String, CaseIterable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .loading: "Loading state"
-		case .empty: "Empty state"
-		case .error: "Error state"
+		case .loading: L10n.tr("Loading state")
+		case .empty: L10n.tr("Empty state")
+		case .error: L10n.tr("Error state")
 		}
 	}
 
@@ -32,31 +32,34 @@ public struct TabStateCopy: Equatable, Sendable {
 	public static func empty(for tab: ShellTab) -> TabStateCopy {
 		switch tab {
 		case .forYou:
-			TabStateCopy(symbol: "checkmark", title: "You're caught up", message: "Nothing needs you right now.")
+			TabStateCopy(
+				symbol: "checkmark", title: L10n.tr("You're caught up"), message: L10n.tr("Nothing needs you right now."))
 		case .chats:
-			TabStateCopy(symbol: "bubble.left", title: "No chats yet", message: "Start one with the Chief of Staff.")
+			TabStateCopy(
+				symbol: "bubble.left", title: L10n.tr("No chats yet"), message: L10n.tr("Start one with the Chief of Staff."))
 		case .loops:
 			TabStateCopy(
-				symbol: "arrow.triangle.2.circlepath", title: "No flows yet",
-				message: "Ask the Chief of Staff to set one up.")
+				symbol: "arrow.triangle.2.circlepath", title: L10n.tr("No flows yet"),
+				message: L10n.tr("Ask the Chief of Staff to set one up."))
 		case .objects:
-			TabStateCopy(symbol: "square.stack.3d.up", title: "No items yet", message: "Ask an agent to create one.")
+			TabStateCopy(
+				symbol: "square.stack.3d.up", title: L10n.tr("No items yet"), message: L10n.tr("Ask an agent to create one."))
 		case .search, .newChat:
-			TabStateCopy(symbol: "magnifyingglass", title: "Nothing here", message: "")
+			TabStateCopy(symbol: "magnifyingglass", title: L10n.tr("Nothing here"), message: "")
 		}
 	}
 
 	public static func error(for tab: ShellTab) -> TabStateCopy {
 		let what: String =
 			switch tab {
-			case .forYou: "your feed"
-			case .chats: "chats"
-			case .loops: "flows"
-			case .objects: "items"
-			case .search, .newChat: "this"
+			case .forYou: L10n.tr("your feed")
+			case .chats: L10n.tr("chats")
+			case .loops: L10n.tr("flows")
+			case .objects: L10n.tr("items")
+			case .search, .newChat: L10n.tr("this")
 			}
 		return TabStateCopy(
-			symbol: "wifi.exclamationmark", title: "Couldn't load \(what)",
-			message: "Check your connection and try again.")
+			symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't load {{what}}", ["what": what]),
+			message: L10n.tr("Check your connection and try again."))
 	}
 }

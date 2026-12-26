@@ -57,7 +57,7 @@ struct LoopCard: View {
 	}
 
 	private var needsYouNow: Bool { needsYou && loop.status.isLive }
-	private var statusWord: String { needsYouNow ? "Needs you" : loop.status.label }
+	private var statusWord: String { needsYouNow ? L10n.tr("Needs you") : loop.status.label }
 	private var dot: Color {
 		if needsYouNow { return MaskinColor.warning }
 		return loop.status.isLive ? MaskinColor.ok : MaskinColor.ink5
@@ -102,7 +102,7 @@ struct LoopCard: View {
 		if let figures { parts.append("\(figures.label), \(figures.value), \(figures.status.label)") }
 		if let work = FlowsOverview.workLine(loop) { parts.append(work) }
 		if let update { parts.append(([update.author, update.text].compactMap { $0 }).joined(separator: " ")) }
-		if hasUpdate { parts.append("update available") }
+		if hasUpdate { parts.append(L10n.tr("update available")) }
 		return parts.joined(separator: ". ")
 	}
 }
@@ -138,5 +138,5 @@ extension LoopSummary {
 	}
 
 	/// "Cycle 3": the cycle now running, one past those already closed.
-	var cycleLabel: String { "Cycle \(closedCount + 1)" }
+	var cycleLabel: String { L10n.tr("Cycle {{number}}", ["number": String(closedCount + 1)]) }
 }

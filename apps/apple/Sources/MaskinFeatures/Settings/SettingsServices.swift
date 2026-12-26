@@ -137,6 +137,11 @@ struct SettingsServices {
 			selectWorkspace: { workspaces.select($0) })
 	}
 
+	/// The Language row: the saved choice on the person, shown on web and iPhone alike.
+	func languageSettingsStore() -> LanguageSettingsStore {
+		LanguageSettingsStore(api: APIProfileLanguageSource(http: http), actorId: actorId)
+	}
+
 	/// The General switches. Nil without a workspace.
 	func generalSettingsStore() -> GeneralSettingsStore? {
 		guard let workspace else { return nil }
@@ -256,7 +261,7 @@ struct SettingsServices {
 struct NoSettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, IntegrationsAPI, APIKeysAPI,
 	SkillsAPI, BillingAPI, SchemaAPI, MCPAPI
 {
-	private var failure: SettingsError { SettingsError("Pick a workspace first.") }
+	private var failure: SettingsError { SettingsError(L10n.tr("Pick a workspace first.")) }
 	func rename(actorId: String, name: String, idempotencyKey: String) async throws -> ProfileInfo {
 		throw failure
 	}

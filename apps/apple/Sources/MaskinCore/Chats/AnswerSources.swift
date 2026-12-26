@@ -57,18 +57,20 @@ public struct AnswerSources: Equatable, Sendable {
 	}
 
 	/// "Sources: Tasks list, done in the last 7 days": the part a narrow phone may cut.
-	public var footerNames: String { "Sources: \(items.map(\.name).joined(separator: "; "))" }
+	public var footerNames: String {
+		L10n.tr("Sources: {{names}}", ["names": items.map(\.name).joined(separator: "; ")])
+	}
 
 	/// " · As of 5 Dec, 20:16": the part that always stays in full, because the date is the reason
 	/// the footer exists.
 	public func footerTime(timeZone: TimeZone = .current) -> String {
-		" · As of \(Self.format(asOf, timeZone: timeZone))"
+		L10n.tr(" · As of {{time}}", ["time": Self.format(asOf, timeZone: timeZone)])
 	}
 
 	/// "5 Dec, 20:16".
 	public static func format(_ date: Date, timeZone: TimeZone = .current) -> String {
 		let formatter = DateFormatter()
-		formatter.locale = Locale(identifier: "en_US_POSIX")
+		formatter.locale = UILanguageState.current == .da ? UIFormat.locale : Locale(identifier: "en_US_POSIX")
 		formatter.timeZone = timeZone
 		formatter.dateFormat = "d MMM, HH:mm"
 		return formatter.string(from: date)

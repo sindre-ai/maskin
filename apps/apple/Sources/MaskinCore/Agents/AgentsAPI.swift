@@ -15,7 +15,7 @@ public protocol AgentsAPI: Sendable {
 extension AgentsAPI {
 	public func latestSession(agentID: String) async throws -> AgentSession? { nil }
 	public func create(draft: AgentDraft, idempotencyKey: String) async throws -> AgentSummary {
-		throw AgentsError("Creating agents isn't available here.")
+		throw AgentsError(L10n.tr("Creating agents isn't available here."))
 	}
 }
 
@@ -41,9 +41,9 @@ extension AgentDetailAPI {
 	public func update(agentID: String, edit: AgentEdit, idempotencyKey: String) async throws
 		-> AgentProfile
 	{
-		throw AgentsError("Editing agents isn't available here.")
+		throw AgentsError(L10n.tr("Editing agents isn't available here."))
 	}
 	public func delete(agentID: String, idempotencyKey: String) async throws {
-		throw AgentsError("Deleting agents isn't available here.")
+		throw AgentsError(L10n.tr("Deleting agents isn't available here."))
 	}
 }

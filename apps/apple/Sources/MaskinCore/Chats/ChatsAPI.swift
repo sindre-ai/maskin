@@ -75,7 +75,7 @@ extension ConversationsAPI {
 	public func latestMessageID(conversationID: String) async throws -> Int? { nil }
 	public func threads(limit: Int) async throws -> [ThreadListItem] { [] }
 	public func setLater(conversationID: String, later: Bool) async throws {
-		throw ChatsError("Later isn't available here.")
+		throw ChatsError(L10n.tr("Later isn't available here."))
 	}
 	public func listLater(limit: Int, offset: Int) async throws -> ConversationPage {
 		ConversationPage(conversations: [], hasMore: false)
@@ -91,7 +91,7 @@ extension ConversationsAPI {
 			limit: limit, offset: offset)
 	}
 	public func retry(conversationID: String, messageID: Int, agentID: String?) async throws {
-		throw ChatsError("Retry isn't available here.")
+		throw ChatsError(L10n.tr("Retry isn't available here."))
 	}
 
 	/// Sources that cannot filter on the server (test doubles) return the whole list.
@@ -111,7 +111,7 @@ extension ConversationsAPI {
 extension ChatAPI {
 	/// Sources that cannot edit (test doubles, read-only mirrors) fail with a plain message.
 	public func edit(conversationID: String, messageID: Int, content: String) async throws -> ChatMessage {
-		throw ChatsError("Editing isn't available here.")
+		throw ChatsError(L10n.tr("Editing isn't available here."))
 	}
 }
 
@@ -168,36 +168,36 @@ extension ChatAPI {
 		conversationID: String, content: String, metadata: ChatSendMetadata?, thread: ChatSendThread?,
 		idempotencyKey: String
 	) async throws -> ChatMessage {
-		guard thread == nil else { throw ChatsError("Threads aren't available here.") }
+		guard thread == nil else { throw ChatsError(L10n.tr("Threads aren't available here.")) }
 		return try await send(
 			conversationID: conversationID, content: content, metadata: metadata,
 			idempotencyKey: idempotencyKey)
 	}
 	public func threadReplies(conversationID: String, rootID: Int) async throws -> [ChatMessage] { [] }
 	public func react(conversationID: String, messageID: Int, emoji: String, add: Bool) async throws {
-		throw ChatsError("Reactions aren't available here.")
+		throw ChatsError(L10n.tr("Reactions aren't available here."))
 	}
 	public func markThreadRead(conversationID: String, rootID: Int, lastMessageID: Int) async throws {}
 	public func removeParticipant(conversationID: String, actorID: String) async throws {
-		throw ChatsError("Removing people isn't available.")
+		throw ChatsError(L10n.tr("Removing people isn't available."))
 	}
 	public func rename(conversationID: String, title: String) async throws {
-		throw ChatsError("Renaming isn't available.")
+		throw ChatsError(L10n.tr("Renaming isn't available."))
 	}
 	public func sessions(conversationID: String) async throws -> [ChatAgentSession] { [] }
 	public func stopSession(sessionID: String) async throws {
-		throw ChatsError("Stopping isn't available.")
+		throw ChatsError(L10n.tr("Stopping isn't available."))
 	}
 	public func resumeSession(sessionID: String) async throws {
-		throw ChatsError("Resuming isn't available.")
+		throw ChatsError(L10n.tr("Resuming isn't available."))
 	}
 	public func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer])
 		async throws -> ChatQuestionStamp
 	{
-		throw ChatsError("Answering from the card isn't available here.", status: 404)
+		throw ChatsError(L10n.tr("Answering from the card isn't available here."), status: 404)
 	}
 	public func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
-		throw ChatsError("Answering a helper isn't available here.")
+		throw ChatsError(L10n.tr("Answering a helper isn't available here."))
 	}
 	public func sessionEvents(after: Date, before: Date?, maxEvents: Int) async throws -> [ChatSessionEvent] { [] }
 }
@@ -206,8 +206,9 @@ extension ChatAPI {
 /// (4xx) from "try again" (5xx, offline).
 public struct ChatsHTTPError: Error, Equatable, Sendable {
 	/// What a send refused for holding a secret says (`RAW_SECRET_DETECTED` on the server).
-	public static let rawSecretMessage =
-		"That message looks like it contains a secret, so it wasn't sent. Cut the secret out, or save it to the Keychain."
+	public static var rawSecretMessage: String {
+		L10n.tr("That message looks like it contains a secret, so it wasn't sent. Cut the secret out, or save it to the Keychain.")
+	}
 
 	public var status: Int
 	public var message: String
@@ -230,7 +231,7 @@ extension ChatFileUploading {
 		-> ChatAttachmentRef
 	{
 		guard !FileUploadLimits.needsDirectUpload(sizeBytes: sizeBytes, mimeType: mimeType) else {
-			throw ChatsError("Large files can't be attached here.")
+			throw ChatsError(L10n.tr("Large files can't be attached here."))
 		}
 		return try await upload(
 			name: name, mimeType: mimeType, data: try Data(contentsOf: fileURL, options: .mappedIfSafe))

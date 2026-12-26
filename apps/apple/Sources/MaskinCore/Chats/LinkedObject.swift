@@ -67,7 +67,7 @@ public struct LinkedObject: Equatable, Sendable {
 	}
 
 	/// The title, or "Untitled".
-	public var displayTitle: String { title ?? "Untitled" }
+	public var displayTitle: String { title ?? L10n.tr("Untitled") }
 
 	/// How many characters of the text are kept; the card shows two lines of it.
 	static let summaryCharacters = 240

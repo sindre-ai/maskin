@@ -39,11 +39,16 @@ public struct AccountDeletionBlocker: Sendable, Equatable, Decodable, Identifiab
 	public var guidance: String {
 		switch code {
 		case .transferOwnership:
-			"You pay for “\(workspaceName)” and other people use it. Make one of them the owner first (Members, on the web), or remove them."
+			L10n.tr(
+				"You pay for “{{name}}” and other people use it. Make one of them the owner first (Members, on the web), or remove them.",
+				["name": workspaceName])
 		case .cancelPlan:
-			"Cancel the plan for “\(workspaceName)” first (Billing, in your profile), so billing doesn't outlive your account."
+			L10n.tr(
+				"Cancel the plan for “{{name}}” first (Billing, in your profile), so billing doesn't outlive your account.",
+				["name": workspaceName])
 		case .other:
-			"“\(workspaceName)” needs your attention before your account can be deleted."
+			L10n.tr(
+				"“{{name}}” needs your attention before your account can be deleted.", ["name": workspaceName])
 		}
 	}
 }
@@ -171,5 +176,5 @@ public struct DeletionError: Error, Equatable, Sendable {
 		self.isWrongPassword = isWrongPassword
 	}
 	public static let wrongPassword = DeletionError(
-		"That password isn't right. Try again.", isWrongPassword: true)
+		L10n.tr("That password isn't right. Try again."), isWrongPassword: true)
 }

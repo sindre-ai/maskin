@@ -347,7 +347,7 @@ public final class ChatStore {
 	public func participant(for actorID: String) -> ChatParticipant {
 		participants.first { $0.id == actorID }
 			?? workspaceActors.first { $0.id == actorID }?.participant
-			?? ChatParticipant(id: actorID, name: "An agent", kind: .agent)
+			?? ChatParticipant(id: actorID, name: L10n.tr("An agent"), kind: .agent)
 	}
 
 	/// Live agent sessions, one per agent (the newest), ignoring ones that have gone quiet and ones
@@ -946,7 +946,7 @@ public final class ChatStore {
 			stoppedAgentIDs = []
 			return "local-\(pending.id)"
 		} catch {
-			notice = "Couldn't queue that message."
+			notice = L10n.tr("Couldn't queue that message.")
 			return nil
 		}
 	}
@@ -961,7 +961,7 @@ public final class ChatStore {
 	public func discard(_ id: String) {
 		sentRows[Self.clientID(of: id)] = nil
 		if !queue.discard(Self.clientID(of: id)) {
-			notice = "That message is already being sent."
+			notice = L10n.tr("That message is already being sent.")
 		}
 	}
 
@@ -1097,7 +1097,7 @@ public final class ChatStore {
 	/// A question with no session id cannot be answered from here; the notice says so.
 	private func answerHelper(_ message: ChatMessage, content: String, answer: ChatQuestionAnswer) {
 		guard let sessionID = message.questionSessionID else {
-			notice = "Couldn't tell the agent. Send it a message instead."
+			notice = L10n.tr("Couldn't tell the agent. Send it a message instead.")
 			return
 		}
 		lastHelperAnswer = Task { [weak self] in

@@ -82,17 +82,20 @@ struct LiveVoicePanel: View {
 
 	private var title: String {
 		switch phase {
-		case .listening: muted ? "Mic is off" : "Listening…"
-		case .thinking: "\(agentName) is working…"
-		case .speaking: "\(agentName) is speaking"
+		case .listening: muted ? L10n.tr("Mic is off") : L10n.tr("Listening…")
+		case .thinking: L10n.tr("{{name}} is working…", ["name": agentName])
+		case .speaking: L10n.tr("{{name}} is speaking", ["name": agentName])
 		}
 	}
 
 	private var subtitle: String {
 		switch phase {
-		case .listening: muted ? "Tap the mic to talk" : (transcript.isEmpty ? "Say something. It sends when you pause." : transcript)
-		case .thinking: transcript.isEmpty ? "Your message is sent" : transcript
-		case .speaking: "Tap to interrupt"
+		case .listening:
+			muted
+				? L10n.tr("Tap the mic to talk")
+				: (transcript.isEmpty ? L10n.tr("Say something. It sends when you pause.") : transcript)
+		case .thinking: transcript.isEmpty ? L10n.tr("Your message is sent") : transcript
+		case .speaking: L10n.tr("Tap to interrupt")
 		}
 	}
 
@@ -111,7 +114,7 @@ struct LiveVoicePanel: View {
 					.background(MaskinSurface.fill, in: Circle())
 			}
 			.buttonStyle(.maskinPressed(.shrink))
-			.accessibilityLabel(muted ? "Turn the microphone on" : "Mute the microphone")
+			.accessibilityLabel(muted ? L10n.tr("Turn the microphone on") : L10n.tr("Mute the microphone"))
 			Spacer(minLength: MaskinSpace.s12)
 			Button {
 				MaskinHaptics.play(.medium)

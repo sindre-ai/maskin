@@ -54,25 +54,26 @@ struct MembersView: View {
 	}
 
 	private func pageContent(_ groups: MembersRoster.Groups) -> some View {
-		WorkspacePage(title: "Members") {
+		WorkspacePage(title: L10n.tr("Members")) {
 			if store.members.isEmpty, groups.agents.isEmpty {
 				switch store.phase {
 				case .failed(let message): PageStatus(text: message)
-				case .loaded: PageStatus(text: "No one here yet.")
-				default: PageStatus(text: "Loading members")
+				case .loaded: PageStatus(text: L10n.tr("No one here yet."))
+				default: PageStatus(text: L10n.tr("Loading members"))
 				}
 			}
 			if !groups.people.isEmpty {
-				PageGroupLabel(text: "People · \(groups.people.count)")
+				PageGroupLabel(text: L10n.tr("People · {{count}}", ["count": String(groups.people.count)]))
 				PageCard(rows: groups.people.map(row))
 			}
 			if let invitations,
 				SettingsRowRules.showsInvitedGroup(canManage: invitations.canManage, pendingCount: invitations.pending.count)
 			{
-				PageGroupLabel(text: "Invited · \(invitations.pending.count)")
+				PageGroupLabel(
+						text: L10n.tr("Invited · {{count}}", ["count": String(invitations.pending.count)]))
 				PageCard(rows: invitations.pending.map { invitationRow($0, invitations) })
 			}
-			PageGroupLabel(text: "Agents · \(groups.agents.count)")
+			PageGroupLabel(text: L10n.tr("Agents · {{count}}", ["count": String(groups.agents.count)]))
 			PageCard(rows: agentRows(groups))
 			if let error = actionError { FormError(error) }
 			if let notice = invitations?.notice { PageFootnote(text: notice) }
@@ -110,7 +111,7 @@ struct MembersView: View {
 	private func invitationDialog(_ view: some View) -> some View {
 		view
 		.confirmationDialog(
-			invitationTarget?.email ?? "Invitation",
+			invitationTarget?.email ?? L10n.tr("Invitation"),
 			isPresented: Binding(get: { invitationTarget != nil }, set: { if !$0 { invitationTarget = nil } }),
 			titleVisibility: .visible, presenting: invitationTarget
 		) { invitation in
@@ -168,7 +169,7 @@ struct MembersView: View {
 			WorkspacePageState.canMessage(member, currentActorId: store.currentActorId)
 		else { return nil }
 		return PageRowModel.MessageAction(
-			label: "Message \(member.name)", isEnabled: canMessage,
+			label: L10n.tr("Message {{name}}", ["name": member.name]), isEnabled: canMessage,
 			action: {
 				onMessage(ChatParticipant(id: member.actorId, name: member.name, kind: .human), "person_message_row")
 			})
@@ -193,7 +194,7 @@ struct MembersView: View {
 	/// The last row of the AGENTS group: a way to get another one.
 	private var hireRow: PageRowModel {
 		PageRowModel(
-			id: "hire", title: "Hire an agent", subtitle: "From the marketplace",
+			id: "hire", title: L10n.tr("Hire an agent"), subtitle: L10n.tr("From the marketplace"),
 			accessory: .state(PageState("Marketplace", .active)), showsChevron: true,
 			action: onHire)
 	}

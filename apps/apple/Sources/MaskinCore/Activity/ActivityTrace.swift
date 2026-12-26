@@ -97,9 +97,13 @@ public struct ActivityTurn: Identifiable, Equatable, Sendable, Codable {
 	/// "3 steps · 8s", "Failed after 2 steps", "No steps": the collapsed one-liner for a finished turn.
 	public var summary: String {
 		let count = steps.count
-		let noun = count == 1 ? "1 step" : "\(count) steps"
-		if failed { return count == 0 ? "Failed" : "Failed after \(noun)" }
-		if count == 0 { return "No steps" }
+		let noun = count == 1 ? L10n.tr("1 step") : L10n.tr("{{count}} steps", ["count": String(count)])
+		if failed {
+			if count == 0 { return L10n.tr("Failed") }
+			return count == 1
+				? L10n.tr("Failed after 1 step") : L10n.tr("Failed after {{count}} steps", ["count": String(count)])
+		}
+		if count == 0 { return L10n.tr("No steps") }
 		if let seconds = duration, seconds >= 1 { return "\(noun) · \(Self.format(seconds))" }
 		return noun
 	}
@@ -121,8 +125,8 @@ public struct ActivityTurn: Identifiable, Equatable, Sendable, Codable {
 
 	public static func format(_ seconds: TimeInterval) -> String {
 		let s = Int(seconds.rounded())
-		if s < 60 { return "\(s)s" }
-		return "\(s / 60)m \(s % 60)s"
+		if s < 60 { return L10n.tr("{{seconds}}s", ["seconds": String(s)]) }
+		return L10n.tr("{{minutes}}m {{seconds}}s", ["minutes": String(s / 60), "seconds": String(s % 60)])
 	}
 }
 

@@ -21,17 +21,20 @@ struct KeychainView: View {
 				case .failed(let message): PageStatus(text: message)
 				case .loaded:
 					PageStatus(
-						text: "No credentials yet. Add a key or a login, or paste one into a chat and Maskin vaults it for you."
+						text: L10n.tr(
+							"No credentials yet. Add a key or a login, or paste one into a chat and Maskin vaults it for you."
+						)
 					)
-				default: PageStatus(text: "Loading your credentials")
+				default: PageStatus(text: L10n.tr("Loading your credentials"))
 				}
 			} else {
 				PageCard(rows: rows)
 			}
 			if let error = store.actionError { FormError(error) }
 			PageFootnote(
-				text:
+				text: L10n.tr(
 					"Credentials your agents use to reach external services. Each is encrypted at rest, shared with specific agents, and every use is logged."
+				)
 			)
 		}
 		.task { await store.load() }
@@ -52,10 +55,10 @@ struct KeychainView: View {
 			PageRowModel(
 				id: credential.id, title: credential.name,
 				subtitle: "\(credential.kindLabel) · \(store.scopeSummary(credential))"
-					+ (credential.capturedViaChat ? " · captured via chat" : ""),
+					+ (credential.capturedViaChat ? " · " + L10n.tr("captured via chat") : ""),
 				accessory: .state(
 					store.agentsWithAccess(credential).isEmpty
-						? PageState("Unassigned", .muted) : PageState("Assigned", .active)),
+						? PageState(L10n.tr("Unassigned"), .muted) : PageState(L10n.tr("Assigned"), .active)),
 				showsChevron: true, action: { selected = credential })
 		}
 	}
@@ -78,10 +81,10 @@ struct KeychainDetailView: View {
 						Section {
 							LabeledContent("Type", value: credential.kindLabel)
 							if let date = credential.createdAt {
-								LabeledContent("Added", value: date.formatted(date: .abbreviated, time: .shortened))
+								LabeledContent("Added", value: UIFormat.date(date, date: .abbreviated, time: .shortened))
 							}
 							if credential.capturedViaChat {
-								LabeledContent("Source", value: "Captured via chat")
+								LabeledContent("Source", value: L10n.tr("Captured via chat"))
 							}
 						}
 						access(credential)
@@ -111,10 +114,10 @@ struct KeychainDetailView: View {
 						Text("The secret is destroyed and can't be recovered.")
 					}
 				} else {
-					PageStatus(text: "This credential is no longer in the Keychain.")
+					PageStatus(text: L10n.tr("This credential is no longer in the Keychain."))
 				}
 			}
-			.navigationTitle(store.credential(credentialID)?.name ?? "Credential")
+			.navigationTitle(store.credential(credentialID)?.name ?? L10n.tr("Credential"))
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 			#endif
@@ -156,13 +159,13 @@ struct KeychainDetailView: View {
 	private func accessFooter(_ credential: KeychainCredential) -> String {
 		if !credential.canEditAccess {
 			return credential.kind == .oauth
-				? "This connection is managed under Integrations."
-				: "You can choose who can use it once it is saved for good."
+				? L10n.tr("This connection is managed under Integrations.")
+				: L10n.tr("You can choose who can use it once it is saved for good.")
 		}
-		if credential.defaultOn { return "Every agent can use this by default. Untick an agent to block it." }
+		if credential.defaultOn { return L10n.tr("Every agent can use this by default. Untick an agent to block it.") }
 		return chosen.isEmpty
-			? "No agents can use this credential yet."
-			: "These agents get read-and-write access to use it, in any chat or run."
+			? L10n.tr("No agents can use this credential yet.")
+			: L10n.tr("These agents get read-and-write access to use it, in any chat or run.")
 	}
 
 	@ViewBuilder
@@ -176,7 +179,7 @@ struct KeychainDetailView: View {
 				VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 					Text(store.sentence(for: entry)).maskinText(.subhead).foregroundStyle(MaskinColor.ink2)
 					if let at = entry.at {
-						Text(at.formatted(date: .abbreviated, time: .shortened))
+						Text(UIFormat.date(at, date: .abbreviated, time: .shortened))
 							.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 					}
 				}
@@ -252,7 +255,8 @@ struct AddCredentialView: View {
 					Section {
 						ForEach(store.agents) { agent in
 							Toggle(
-								chatAgentIDs.contains(agent.id) ? "\(agent.name) (this chat)" : agent.name,
+								chatAgentIDs.contains(agent.id)
+									? L10n.tr("{{name}} (this chat)", ["name": agent.name]) : agent.name,
 								isOn: Binding(
 									get: { sharedWith.contains(agent.id) },
 									set: { on in if on { sharedWith.insert(agent.id) } else { sharedWith.remove(agent.id) } }))

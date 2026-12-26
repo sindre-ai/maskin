@@ -29,13 +29,13 @@ struct DriveWatchesView: View {
 			case .failed(let message):
 				PageStatus(text: message)
 				Button("Retry") { Task { await store.load() } }.buttonStyle(.primaryAction)
-			default: PageStatus(text: "Loading folder watches")
+			default: PageStatus(text: L10n.tr("Loading folder watches"))
 			}
 		}
 		.task { await store.load() }
 		.refreshable { await store.load() }
 		.confirmationDialog(
-			target?.displayPath ?? "Folder",
+			target?.displayPath ?? L10n.tr("Folder"),
 			isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
 			titleVisibility: .visible, presenting: target
 		) { watch in
@@ -55,9 +55,13 @@ struct DriveWatchesView: View {
 	private func meta(_ watch: DriveWatch) -> String? {
 		var parts: [String] = []
 		if let human = watch.humanName { parts.append(human) }
-		if !watch.triggerNames.isEmpty { parts.append("triggers \(watch.triggerNames.joined(separator: ", "))") }
+		if !watch.triggerNames.isEmpty {
+			parts.append(L10n.tr("triggers {{names}}", ["names": watch.triggerNames.joined(separator: ", ")]))
+		}
 		if let fired = watch.lastFiredAt {
-			parts.append("last fired \(RelativeTimeFormatter.string(for: fired, style: .relative))")
+			parts.append(
+				L10n.tr(
+					"last fired {{when}}", ["when": RelativeTimeFormatter.string(for: fired, style: .relative)]))
 		}
 		return parts.isEmpty ? nil : parts.joined(separator: " · ")
 	}

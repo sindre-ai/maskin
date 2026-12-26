@@ -16,47 +16,47 @@ struct ObjectsDisplaySheet: View {
 		DisplaySheet(canReset: store.canResetDisplay, onReset: { run { await store.resetDisplay() } }) {
 			DisplaySection(title: nil, showsDivider: false) {
 				DisplayChoice(
-					label: "View",
+					label: L10n.tr("View"),
 					options: ObjectsLayout.allCases.map { ($0, $0.title) },
 					selection: asyncBinding({ store.display.layout }) { v in await store.setLayout(v) })
 			}
-			DisplaySection(title: "Ordering") {
+			DisplaySection(title: L10n.tr("Ordering")) {
 				DisplayChoice(
-					label: "Sort by",
+					label: L10n.tr("Sort by"),
 					options: ObjectsSort.allCases.map { ($0, $0.title) },
 					selection: asyncBinding({ store.display.sort }) { v in await store.setSort(v) })
 				if let labels = Self.orderLabels(for: store.display.sort) {
 					DisplayChoice(
-						label: "Order",
+						label: L10n.tr("Order"),
 						options: [(false, labels.natural), (true, labels.reversed)],
 						selection: asyncBinding({ store.display.reversed }) { v in await store.setReversed(v) })
 				}
 			}
-			DisplaySection(title: "Grouping") {
+			DisplaySection(title: L10n.tr("Grouping")) {
 				DisplayChoice(
-					label: "Group by",
+					label: L10n.tr("Group by"),
 					options: ObjectsGrouping.allCases.map { ($0, $0.title) },
 					selection: Binding(get: { store.display.groupBy }, set: { store.setGrouping($0) }))
 			}
-			DisplaySection(title: "Filters") {
+			DisplaySection(title: L10n.tr("Filters")) {
 				DisplayChoice(
-					label: "Status",
-					options: [("", "Any")] + store.statusOptions.map { ($0, MaskinStatus.sentenceLabel(for: $0)) },
+					label: L10n.tr("Status"),
+					options: [("", L10n.tr("Any"))] + store.statusOptions.map { ($0, MaskinStatus.sentenceLabel(for: $0)) },
 					selection: asyncBinding({ store.statusFilter ?? "" }) { v in await store.setStatus(v.isEmpty ? nil : v) })
 				if store.typeSummaries.count > 1 {
 					DisplayChoice(
-						label: "Type",
-						options: [("", "Any")] + store.typeSummaries.map { ($0.id, $0.label) },
+						label: L10n.tr("Type"),
+						options: [("", L10n.tr("Any"))] + store.typeSummaries.map { ($0.id, $0.label) },
 						selection: asyncBinding({ store.typeFilter ?? "" }) { v in await store.setType(v.isEmpty ? nil : v) })
 				}
 				DisplayChoice(
-					label: "Needs you",
-					options: [(false, "Everything"), (true, "Needs you")],
+					label: L10n.tr("Needs you"),
+					options: [(false, L10n.tr("Everything")), (true, L10n.tr("Needs you"))],
 					selection: Binding(get: { store.display.needsYouOnly }, set: { store.setNeedsYouOnly($0) }))
 			}
-			DisplaySection(title: "Properties") {
+			DisplaySection(title: L10n.tr("Properties")) {
 				DisplayToggles(
-					label: "Show",
+					label: L10n.tr("Show"),
 					items: ObjectsProperty.allCases.map { property in
 						DisplayToggles.Item(
 							id: property.id, title: property.title,
@@ -65,26 +65,26 @@ struct ObjectsDisplaySheet: View {
 					}
 					+ [
 						DisplayToggles.Item(
-							id: "type-tabs", title: "Type tabs",
+							id: "type-tabs", title: L10n.tr("Type tabs"),
 							isOn: Binding(
 								get: { store.display.showsTypeTabs }, set: { store.setShowsTypeTabs($0) }))
 					])
 			}
 			DisplaySection(title: nil) {
 				HStack(spacing: MaskinSpace.s4) {
-					DisplayChip(title: "Select", isOn: false) {
+					DisplayChip(title: L10n.tr("Select"), isOn: false) {
 						dismiss()
 						picking.enter()
 					}
-					DisplayChip(title: "New item", isOn: false) {
+					DisplayChip(title: L10n.tr("New item"), isOn: false) {
 						dismiss()
 						intents.create()
 					}
-					DisplayChip(title: "Views", isOn: false) {
+					DisplayChip(title: L10n.tr("Views"), isOn: false) {
 						dismiss()
 						intents.showGoTo = true
 					}
-					DisplayChip(title: "Save as view", isOn: false) {
+					DisplayChip(title: L10n.tr("Save as view"), isOn: false) {
 						dismiss()
 						intents.namingView = true
 					}
@@ -119,8 +119,8 @@ struct ObjectsDisplaySheet: View {
 	static func orderLabels(for sort: ObjectsSort) -> (natural: String, reversed: String)? {
 		switch sort {
 		case .needsYou: nil
-		case .updated: ("Newest first", "Oldest first")
-		case .name: ("A to Z", "Z to A")
+		case .updated: (L10n.tr("Newest first"), L10n.tr("Oldest first"))
+		case .name: (L10n.tr("A to Z"), L10n.tr("Z to A"))
 		}
 	}
 }

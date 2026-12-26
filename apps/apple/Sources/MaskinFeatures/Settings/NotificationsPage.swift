@@ -23,11 +23,11 @@ struct NotificationsPage: View {
 	enum Status { case unknown, on, off, notAsked }
 
 	var body: some View {
-		WorkspacePage(title: "Notifications") {
+		WorkspacePage(title: L10n.tr("Notifications")) {
 			PageCard(rows: [
 				PageRowModel(
-					id: "decisions", title: "Decisions and replies",
-					subtitle: "So decisions reach you when they matter",
+					id: "decisions", title: L10n.tr("Decisions and replies"),
+					subtitle: L10n.tr("So decisions reach you when they matter"),
 					accessory: .state(stateText))
 			])
 			if let store = runtime?.notificationPreferences {
@@ -39,13 +39,14 @@ struct NotificationsPage: View {
 					rows: followable.map { flow in
 						PageRowModel(
 							id: flow.id, title: flow.displayName,
-							subtitle: "Follow each cycle on the Lock Screen",
+							subtitle: L10n.tr("Follow each cycle on the Lock Screen"),
 							accessory: .toggle(isOn: cycles.isOn(flow.id), set: { cycles.setOn($0, flowId: flow.id) }))
 					})
-				PageFootnote(text: "A card shows the cycle running now and turns to Needs you when it is waiting on you. It updates while Maskin is open.")
+				PageFootnote(
+					text: L10n.tr("A card shows the cycle running now and turns to Needs you when it is waiting on you. It updates while Maskin is open."))
 			}
 			if status == .off {
-				PageFootnote(text: "Notifications are off for Maskin on this device.")
+				PageFootnote(text: L10n.tr("Notifications are off for Maskin on this device."))
 			}
 			if status == .notAsked {
 				Button("Turn on notifications") { askForPermission() }
@@ -64,9 +65,9 @@ struct NotificationsPage: View {
 
 	private var stateText: PageState {
 		switch status {
-		case .on: PageState("On", .active)
-		case .off: PageState("Off", .muted)
-		case .notAsked: PageState("Not asked", .muted)
+		case .on: PageState(L10n.tr("On"), .active)
+		case .off: PageState(L10n.tr("Off"), .muted)
+		case .notAsked: PageState(L10n.tr("Not asked"), .muted)
 		case .unknown: PageState("", .plain)
 		}
 	}

@@ -37,8 +37,10 @@ struct KeychainAccessCard: View {
 				if stillRunning {
 					Text(
 						request.replyToSession
-							? "Saved, but the agent didn't pick it up. Ask it to carry on from its own thread."
-							: "The agent is still running without it. Stop it from the chat, then send a message to start it again with the credential.")
+							? L10n.tr("Saved, but the agent didn't pick it up. Ask it to carry on from its own thread.")
+							: L10n.tr(
+								"The agent is still running without it. Stop it from the chat, then send a message to start it again with the credential."
+							))
 						.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 				}
 			} else {
@@ -77,17 +79,19 @@ struct KeychainAccessCard: View {
 
 	private var explanation: String {
 		let hint = request.hint.map { $0 + " " } ?? ""
-		return hint + "It stays in your encrypted vault and the agent never sees the value in the chat."
+		return hint + L10n.tr("It stays in your encrypted vault and the agent never sees the value in the chat.")
 	}
 
 	/// What to say once the card has been answered (or its credential is gone); nil while it asks.
 	private var settledLine: String? {
-		if declined { return "Declined \(request.credentialName)." }
+		if declined { return L10n.tr("Declined {{name}}.", ["name": request.credentialName]) }
 		switch state {
-		case .allowed(.chat): return "Allowed \(request.credentialName) for this agent in this chat only."
+		case .allowed(.chat):
+			return L10n.tr("Allowed {{name}} for this agent in this chat only.", ["name": request.credentialName])
 		case .allowed(.always):
-			return "Allowed \(request.credentialName) for this agent. It stays until you remove it."
-		case .gone: return "\(request.credentialName) is no longer in the Keychain."
+			return L10n.tr(
+				"Allowed {{name}} for this agent. It stays until you remove it.", ["name": request.credentialName])
+		case .gone: return L10n.tr("{{name}} is no longer in the Keychain.", ["name": request.credentialName])
 		case .unknown, .ask: return nil
 		}
 	}
@@ -97,7 +101,7 @@ struct KeychainAccessCard: View {
 			MaskinHaptics.play(.light)
 			Task { await action() }
 		} label: {
-			Text(title)
+			Text(L10n.tr(title))
 				.maskinText(.subhead).fontWeight(.semibold)
 				.foregroundStyle(primary ? MaskinSurface.onInverse : MaskinColor.ink)
 				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
@@ -136,7 +140,7 @@ struct KeychainAccessCard: View {
 				if request.replyToSession {
 					do {
 						// Without a helper client the follow-up cannot go, and it must not look sent.
-						guard let helper = helper() else { throw KeychainAccessError("Couldn't reach the agent.") }
+						guard let helper = helper() else { throw KeychainAccessError(L10n.tr("Couldn't reach the agent.")) }
 						try await helper.continueSession(
 							sessionID: request.sessionID, content: request.allowedReply(scope: scope))
 					} catch {
@@ -153,7 +157,7 @@ struct KeychainAccessCard: View {
 		} catch let failure as KeychainAccessError {
 			error = failure.message
 		} catch {
-			self.error = "Couldn't allow it. Try again."
+			self.error = L10n.tr("Couldn't allow it. Try again.")
 		}
 	}
 
@@ -165,7 +169,7 @@ struct KeychainAccessCard: View {
 			return
 		}
 		guard let card, let helper = helper() else {
-			error = "Couldn't tell the agent. Try again."
+			error = L10n.tr("Couldn't tell the agent. Try again.")
 			return
 		}
 		busy = true
@@ -177,7 +181,7 @@ struct KeychainAccessCard: View {
 		} catch let failure as KeychainAccessError {
 			error = failure.message
 		} catch {
-			self.error = "Couldn't tell the agent. Try again."
+			self.error = L10n.tr("Couldn't tell the agent. Try again.")
 		}
 	}
 

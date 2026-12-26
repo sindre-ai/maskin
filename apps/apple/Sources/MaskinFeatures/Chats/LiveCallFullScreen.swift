@@ -155,7 +155,7 @@ struct LiveCallFullScreen: View {
 				MaskinHaptics.play(.light)
 			} label: {
 				CallActionLabel(
-					title: session.voice.isMuted ? "Unmute" : "Mute",
+					title: session.voice.isMuted ? L10n.tr("Unmute") : L10n.tr("Mute"),
 					symbol: session.voice.isMuted ? "mic.slash.fill" : "mic.fill",
 					emphasis: session.voice.isMuted ? .inverse : .quiet)
 			}
@@ -164,14 +164,14 @@ struct LiveCallFullScreen: View {
 				MaskinHaptics.play(.medium)
 				onEnd()
 			} label: {
-				CallActionLabel(title: "End", symbol: "phone.down.fill", emphasis: .danger)
+				CallActionLabel(title: L10n.tr("End"), symbol: "phone.down.fill", emphasis: .danger)
 			}
 			.buttonStyle(.maskinPressed(.shrink))
 			.accessibilityLabel("End call")
 			Menu {
 				moreMenu
 			} label: {
-				CallActionLabel(title: "More", symbol: "ellipsis", emphasis: .quiet)
+				CallActionLabel(title: L10n.tr("More"), symbol: "ellipsis", emphasis: .quiet)
 			}
 			.accessibilityLabel("More")
 		}
@@ -186,7 +186,7 @@ struct LiveCallFullScreen: View {
 			MaskinHaptics.play(.light)
 		} label: {
 			Label(
-				session.usesSpeaker ? "Speaker" : "Earpiece",
+				session.usesSpeaker ? L10n.tr("Speaker") : L10n.tr("Earpiece"),
 				systemImage: session.usesSpeaker ? "speaker.wave.2.fill" : "ear")
 		}
 		Button {
@@ -194,7 +194,7 @@ struct LiveCallFullScreen: View {
 			MaskinHaptics.play(.light)
 		} label: {
 			Label(
-				session.showsCaptions ? "Captions on" : "Captions off",
+				session.showsCaptions ? L10n.tr("Captions on") : L10n.tr("Captions off"),
 				systemImage: session.showsCaptions ? "captions.bubble.fill" : "captions.bubble")
 		}
 		if session.hasPendingWords {

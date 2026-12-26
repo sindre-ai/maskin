@@ -133,7 +133,7 @@ public struct ObjectDetailScreen<Decision: View>: View {
 			try await source.stop(sessionID: session.id, idempotencyKey: UUID().uuidString)
 			await store.refresh()
 		} catch {
-			sessionError = "Couldn't stop it. Try again."
+			sessionError = L10n.tr("Couldn't stop it. Try again.")
 		}
 	}
 
@@ -146,7 +146,7 @@ public struct ObjectDetailScreen<Decision: View>: View {
 				_ = try await source.run(agentID: session.agentID, prompt: prompt, idempotencyKey: UUID().uuidString)
 				await store.refresh()
 			} catch {
-				sessionError = "Couldn't start it again. Try again."
+				sessionError = L10n.tr("Couldn't start it again. Try again.")
 			}
 		}
 	}
@@ -168,7 +168,7 @@ public struct ObjectDetailScreen<Decision: View>: View {
 		MaskinComposerConfig(
 			variant: .floating,
 			placeholder: composerMode.placeholder(
-				commentPlaceholder: replyingTo.map { "Reply to \(store.authorName(for: $0))…" }
+				commentPlaceholder: replyingTo.map { L10n.tr("Reply to {{name}}…", ["name": store.authorName(for: $0)]) }
 					?? ObjectComposerMode.commentPlaceholder(compact: sizeClass == .compact),
 				agentName: messageTarget?.name, compact: sizeClass == .compact),
 			suggestions: { query in
@@ -440,7 +440,7 @@ public struct ObjectDetailScreen<Decision: View>: View {
 							if item.needsYou {
 								Circle().fill(MaskinColor.sig)
 									.frame(width: MaskinSpace.s3, height: MaskinSpace.s3)
-									.accessibilityLabel("Needs you")
+									.accessibilityLabel(L10n.tr("Needs you"))
 							}
 							if let count = item.count, count > 0 {
 								Text("\(count)")
@@ -468,9 +468,9 @@ public struct ObjectDetailScreen<Decision: View>: View {
 
 	private var pages: [(part: ObjectDetailPart, title: String, count: Int?, needsYou: Bool)] {
 		[
-			(.overview, "Overview", nil, needsYou),
-			(.related, "Related", store.relatedGroups.reduce(0) { $0 + $1.links.count }, false),
-			(.activity, "Activity", store.timeline.count, false),
+			(.overview, L10n.tr("Overview"), nil, needsYou),
+			(.related, L10n.tr("Related"), store.relatedGroups.reduce(0) { $0 + $1.links.count }, false),
+			(.activity, L10n.tr("Activity"), store.timeline.count, false),
 		]
 	}
 

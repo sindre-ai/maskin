@@ -129,23 +129,23 @@ public struct MCPServerDraft: Equatable, Sendable {
 	/// silently overwriting a server of the same name.
 	public func build(existing: [AgentTool]) -> Result<AgentTool, AgentsError> {
 		let key = Self.sanitize(name)
-		if key.isEmpty { return .failure(AgentsError("Give the server a name.")) }
+		if key.isEmpty { return .failure(AgentsError(L10n.tr("Give the server a name."))) }
 		if existing.contains(where: { $0.name == key }) {
-			return .failure(AgentsError("There's already a server called \(key)."))
+			return .failure(AgentsError(L10n.tr("There's already a server called {{name}}.", ["name": key])))
 		}
 		switch kind {
 		case .http:
 			let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
 			guard let parsed = URL(string: trimmed), let scheme = parsed.scheme?.lowercased(),
 				scheme == "https" || scheme == "http", parsed.host?.isEmpty == false
-			else { return .failure(AgentsError("Enter a full URL starting with https://.")) }
+			else { return .failure(AgentsError(L10n.tr("Enter a full URL starting with https://."))) }
 			return .success(
 				AgentTool(
 					name: key, kind: "http",
 					spec: .object(["type": .string("http"), "url": .string(trimmed)])))
 		case .stdio:
 			let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
-			if cmd.isEmpty { return .failure(AgentsError("Enter the command to start the server.")) }
+			if cmd.isEmpty { return .failure(AgentsError(L10n.tr("Enter the command to start the server."))) }
 			let argv = Self.splitArgs(args)
 			return .success(
 				AgentTool(
@@ -173,7 +173,7 @@ public struct MCPPreset: Identifiable, Equatable, Sendable {
 		headers: [String: String]
 	) -> MCPPreset {
 		MCPPreset(
-			id: id, title: title, detail: detail, symbol: symbol,
+			id: id, title: title, detail: L10n.tr(detail), symbol: symbol,
 			tool: AgentTool(
 				name: id, kind: "http",
 				spec: .object([
@@ -182,7 +182,7 @@ public struct MCPPreset: Identifiable, Equatable, Sendable {
 				])))
 	}
 
-	public static let all: [MCPPreset] = [
+	public static var all: [MCPPreset] { [
 		http(
 			"maskin", "Maskin", "Read and write objects, sessions and files in this workspace",
 			symbol: "square.stack.3d.up", url: "${MASKIN_API_URL}/mcp",
@@ -207,7 +207,7 @@ public struct MCPPreset: Identifiable, Equatable, Sendable {
 			"posthog", "PostHog", "Product analytics. Needs the PostHog integration.",
 			symbol: "chart.xyaxis.line", url: "https://mcp.posthog.com/mcp",
 			headers: ["Authorization": "Bearer ${POSTHOG_TOKEN}"]),
-	]
+	] }
 
 	/// Presets not already on the agent.
 	public static func available(excluding tools: [AgentTool]) -> [MCPPreset] {

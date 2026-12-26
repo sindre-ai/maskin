@@ -9,10 +9,10 @@ public struct Trigger: Identifiable, Equatable, Sendable, Codable {
 
 		public var label: String {
 			switch self {
-			case .cron: "Schedule"
-			case .event: "Event"
-			case .reminder: "Reminder"
-			case .other: "Trigger"
+			case .cron: L10n.tr("Schedule")
+			case .event: L10n.tr("Event")
+			case .reminder: L10n.tr("Reminder")
+			case .other: L10n.tr("Trigger")
 			}
 		}
 
@@ -93,21 +93,26 @@ public enum TriggerDescriber {
 			let action = config["action"]?.stringValue ?? "modified"
 			if action == "status_changed" {
 				let (from, to) = statusTransition(config)
-				return "When \(entity) changes from \(from == anyStatus ? "any" : readable(from)) to \(to == anyStatus ? "any" : readable(to))"
+				return L10n.tr(
+					"When {{entity}} changes from {{from}} to {{to}}",
+					[
+						"entity": L10n.tr(entity), "from": from == anyStatus ? L10n.tr("any") : L10n.tr(readable(from)),
+						"to": to == anyStatus ? L10n.tr("any") : L10n.tr(readable(to)),
+					])
 			}
-			return "When \(entity) is \(readable(action))"
+			return L10n.tr("When {{entity}} is {{action}}", ["entity": L10n.tr(entity), "action": L10n.tr(readable(action))])
 		case .cron:
 			if let expression = config["expression"]?.stringValue, !expression.isEmpty {
-				return "Runs \(CronSchedule.describe(expression, now: now))"
+				return L10n.tr("Runs {{schedule}}", ["schedule": CronSchedule.describe(expression, now: now)])
 			}
-			return "Runs on a schedule"
+			return L10n.tr("Runs on a schedule")
 		case .reminder:
 			if let at = AutomationDates.parse(config["scheduled_at"]?.stringValue) {
-				return "Fires on \(CronSchedule.copenhagenDateTime(at, now: now))"
+				return L10n.tr("Fires on {{when}}", ["when": CronSchedule.copenhagenDateTime(at, now: now)])
 			}
-			return "One-time reminder"
+			return L10n.tr("One-time reminder")
 		case .other:
-			return "Custom trigger"
+			return L10n.tr("Custom trigger")
 		}
 	}
 
@@ -121,7 +126,7 @@ public enum TriggerDescriber {
 			if let s = status.stringValue { return (from, s) }
 			if case .array(let items) = status {
 				let names = items.compactMap(\.stringValue)
-				if !names.isEmpty, names.count == items.count { return (from, names.joined(separator: " or ")) }
+				if !names.isEmpty, names.count == items.count { return (from, names.joined(separator: L10n.tr(" or "))) }
 			}
 		}
 		return (from, anyStatus)
@@ -137,7 +142,7 @@ public enum TriggerWhenKind: String, CaseIterable, Identifiable, Equatable, Send
 	case schedule, event
 
 	public var id: String { rawValue }
-	public var label: String { self == .schedule ? "Schedule" : "Event" }
+	public var label: String { self == .schedule ? L10n.tr("Schedule") : L10n.tr("Event") }
 }
 
 /// A workspace event a trigger can listen for, named in plain words. The wire form is the
@@ -155,8 +160,9 @@ public struct TriggerEventRule: Equatable, Hashable, Identifiable, Sendable {
 
 	/// "Task created", "Bet status changed".
 	public var plainName: String {
-		let noun = entityType.prefix(1).uppercased() + entityType.dropFirst()
-		return "\(noun) \(action.replacingOccurrences(of: "_", with: " "))"
+		let entity = L10n.tr(entityType)
+		let noun = entity.prefix(1).uppercased() + entity.dropFirst()
+		return "\(noun) \(L10n.tr(action.replacingOccurrences(of: "_", with: " ")))"
 	}
 
 	/// The events the app offers: the three built-in object types and what can happen to them.
@@ -193,7 +199,7 @@ public struct TriggerDraft: Equatable, Sendable {
 		if !trimmedName.isEmpty { return trimmedName }
 		switch whenKind {
 		case .schedule: return schedule.summary.prefix(1).uppercased() + schedule.summary.dropFirst()
-		case .event: return event?.plainName ?? "Event trigger"
+		case .event: return event?.plainName ?? L10n.tr("Event trigger")
 		}
 	}
 
@@ -201,12 +207,15 @@ public struct TriggerDraft: Equatable, Sendable {
 	/// are set, so the sheet never reads back half a rule.
 	public func readBack(agentName: String?) -> String? {
 		guard hasWhen, let agentName, !agentName.isEmpty else { return nil }
-		let when: String
 		switch whenKind {
-		case .schedule: when = "Every time the schedule fires (\(schedule.summary))"
-		case .event: when = "When \(event?.plainName.lowercased() ?? "")"
+		case .schedule:
+			return L10n.tr(
+				"Every time the schedule fires ({{schedule}}), run {{agent}}.",
+				["schedule": schedule.summary, "agent": agentName])
+		case .event:
+			return L10n.tr(
+				"When {{event}}, run {{agent}}.", ["event": event?.plainName.lowercased() ?? "", "agent": agentName])
 		}
-		return "\(when), run \(agentName)."
 	}
 
 	/// A stable fingerprint of the When, so a retried create reuses its idempotency key.
@@ -332,19 +341,19 @@ extension TriggerDescriber {
 				switch key {
 				case "on_target_type":
 					if let type = value.stringValue {
-						rows.append(TriggerFilterRow(label: "On items of type", value: type.prefix(1).uppercased() + type.dropFirst()))
+						rows.append(TriggerFilterRow(label: L10n.tr("On items of type"), value: type.prefix(1).uppercased() + type.dropFirst()))
 					}
 				case "actorId":
 					if let id = value.stringValue {
-						rows.append(TriggerFilterRow(label: "From", value: name(id) ?? "Someone specific"))
+						rows.append(TriggerFilterRow(label: L10n.tr("From"), value: name(id) ?? L10n.tr("Someone specific")))
 					}
 				case "attention":
-					if case .number(let n) = value { rows.append(TriggerFilterRow(label: "Attention", value: "level \(Int(n))")) }
+					if case .number(let n) = value { rows.append(TriggerFilterRow(label: L10n.tr("Attention"), value: L10n.tr("level {{level}}", ["level": String(Int(n))]))) }
 				case "parentEventId":
 					break
 				default:
 					if case .array(let items) = value, !items.isEmpty {
-						rows.append(TriggerFilterRow(label: key.replacingOccurrences(of: "_", with: " ").capitalized, value: "\(items.count) selected"))
+						rows.append(TriggerFilterRow(label: key.replacingOccurrences(of: "_", with: " ").capitalized, value: L10n.tr("{{count}} selected", ["count": String(items.count)])))
 					}
 				}
 			}
@@ -353,9 +362,10 @@ extension TriggerDescriber {
 			for condition in conditions {
 				guard let field = condition["field"]?.stringValue, let value = condition["value"]?.stringValue else { continue }
 				if field == "mentions" {
-					rows.append(TriggerFilterRow(label: "Mentions", value: name(value) ?? "Someone specific"))
+					rows.append(TriggerFilterRow(label: L10n.tr("Mentions"), value: name(value) ?? L10n.tr("Someone specific")))
 				} else if !["channel", "user", "team", "id"].contains(where: { field.lowercased().contains($0) }) {
-					rows.append(TriggerFilterRow(label: "\(field.replacingOccurrences(of: "_", with: " ").capitalized) contains", value: value))
+					rows.append(TriggerFilterRow(
+						label: L10n.tr("{{field}} contains", ["field": field.replacingOccurrences(of: "_", with: " ").capitalized]), value: value))
 				}
 			}
 		}

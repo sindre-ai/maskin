@@ -26,8 +26,8 @@ struct ObjectsBoardView: View {
 		Group {
 			if store.typeFilter == nil {
 				EmptyState(
-					symbol: "rectangle.split.3x1", title: "Choose a type",
-					message: "The board shows one type at a time. Pick one above.")
+					symbol: "rectangle.split.3x1", title: L10n.tr("Choose a type"),
+					message: L10n.tr("The board shows one type at a time. Pick one above."))
 			} else {
 				content
 			}
@@ -52,7 +52,8 @@ struct ObjectsBoardView: View {
 					AmberNotice.offline(since: store.freshness.updatedAt) { Task { await board.refresh() } }
 				} else {
 					AmberNotice(
-						title: "Couldn't load the board", message: message, actionTitle: "Retry"
+						title: L10n.tr("Couldn't load the board"), message: message,
+						actionTitle: L10n.tr("Retry")
 					) { Task { await board.refresh() } }
 				}
 			}
@@ -60,8 +61,9 @@ struct ObjectsBoardView: View {
 		case .loaded:
 			if board.columns.allSatisfy({ $0.total == 0 }) {
 				EmptyState(
-					symbol: "square.stack.3d.up", title: "Nothing here yet",
-					message: "Create an object, or ask an agent to. What you and your agents make shows up here.")
+					symbol: "square.stack.3d.up", title: L10n.tr("Nothing here yet"),
+					message: L10n.tr(
+						"Create an object, or ask an agent to. What you and your agents make shows up here."))
 			} else {
 				columns
 			}
@@ -102,7 +104,7 @@ struct ObjectsBoardView: View {
 		MaskinHaptics.play(.selection)
 		Task {
 			guard let change = await board.move(id, toColumn: status) else { return }
-			offerUndo("Moved to \(MaskinStatus.label(for: status)). Undo.") {
+			offerUndo(L10n.tr("Moved to {{status}}. Undo.", ["status": MaskinStatus.label(for: status)])) {
 				_ = await board.move(id, toColumn: change.from)
 			}
 		}

@@ -71,8 +71,10 @@ public struct ThreadSummary: Codable, Sendable, Equatable, Hashable {
 	public var label: String { Self.label(count: replyCount, unread: unreadCount) }
 
 	public static func label(count: Int, unread: Int) -> String {
-		if unread > 0 { return unread == 1 ? "1 new reply" : "\(unread) new replies" }
-		return count == 1 ? "1 reply" : "\(count) replies"
+		if unread > 0 {
+			return unread == 1 ? L10n.tr("1 new reply") : L10n.tr("{{count}} new replies", ["count": String(unread)])
+		}
+		return count == 1 ? L10n.tr("1 reply") : L10n.tr("{{count}} replies", ["count": String(count)])
 	}
 }
 
@@ -129,7 +131,9 @@ public enum ThreadUnreadLine {
 	/// Nil when there is nothing unread, so the row draws no line.
 	public static func text(count: Int) -> String? {
 		guard count > 0 else { return nil }
-		return "\(count) unread \(count == 1 ? "reply" : "replies") in threads"
+		return count == 1
+			? L10n.tr("1 unread reply in threads")
+			: L10n.tr("{{count}} unread replies in threads", ["count": String(count)])
 	}
 
 	/// Unread thread replies per chat: the sum over every thread of that chat.

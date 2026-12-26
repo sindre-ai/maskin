@@ -197,14 +197,17 @@ public struct APIMcpServerSource: McpServerAdding {
 	public func save(name: String, server: JSONValue) async throws -> String {
 		let data = try await post("api/custom-mcp-servers", .object(["name": .string(name), "server": server])) { status, message in
 			switch status {
-			case 403: return "Only a person can add a tool server."
-			case 400, 409, 422: return "Couldn't add: \(message ?? "check the name and the details, then try again.")"
-			default: return "Couldn't add. Try again."
+			case 403: return L10n.tr("Only a person can add a tool server.")
+			case 400, 409, 422:
+				return L10n.tr(
+					"Couldn't add: {{reason}}",
+					["reason": message ?? L10n.tr("check the name and the details, then try again.")])
+			default: return L10n.tr("Couldn't add. Try again.")
 			}
 		}
 		struct Saved: Decodable { var id: String }
 		guard let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
-			throw KeychainAccessError("Couldn't add. Try again.")
+			throw KeychainAccessError(L10n.tr("Couldn't add. Try again."))
 		}
 		return saved.id
 	}
@@ -215,8 +218,8 @@ public struct APIMcpServerSource: McpServerAdding {
 			request.allowBody(agentID: agentID, askingAgentID: askingAgentID)
 		) { status, _ in
 			status == 403
-				? "Only the person who added this or a workspace admin can give it to the agent."
-				: "The server is added, but couldn't be given to the agent. Try again."
+				? L10n.tr("Only the person who added this or a workspace admin can give it to the agent.")
+				: L10n.tr("The server is added, but couldn't be given to the agent. Try again.")
 		}
 		struct Allowed: Decodable { var relaunch: String }
 		return (try? JSONDecoder().decode(Allowed.self, from: data))?.relaunch == "stopped"
@@ -242,7 +245,7 @@ public struct APIMcpServerSource: McpServerAdding {
 		do {
 			(data, response) = try await session.data(for: urlRequest)
 		} catch {
-			throw KeychainAccessError("Couldn't reach Maskin. Check your connection and try again.")
+			throw KeychainAccessError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
 		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		guard (200..<300).contains(status) else {

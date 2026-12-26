@@ -7,14 +7,14 @@ public struct SettingsError: Error, Equatable, Sendable {
 	public var isOffline = false
 	public init(_ message: String) { self.message = message }
 
-	public static let offline = SettingsError("You're offline.", isOffline: true)
+	public static var offline: SettingsError { SettingsError(L10n.tr("You're offline."), isOffline: true) }
 	private init(_ message: String, isOffline: Bool) {
 		self.message = message
 		self.isOffline = isOffline
 	}
 
 	/// The server has no MCP client or tool listing yet (see `MCPAPI`).
-	public static let mcpNotAvailable = SettingsError("Not available on this server yet.")
+	public static var mcpNotAvailable: SettingsError { SettingsError(L10n.tr("Not available on this server yet.")) }
 }
 
 /// A secret that never prints itself. `description`, `debugDescription`, `dump` and string
@@ -49,9 +49,9 @@ public enum MemberRole: String, Sendable, Equatable, CaseIterable {
 
 	public var label: String {
 		switch self {
-		case .owner: "Owner"
-		case .admin: "Admin"
-		case .member: "Member"
+		case .owner: L10n.tr("Owner")
+		case .admin: L10n.tr("Admin")
+		case .member: L10n.tr("Member")
 		}
 	}
 
@@ -217,7 +217,7 @@ public enum MembersRoster {
 		}
 		let known = Set(rows.map(\.id))
 		for member in members where member.isAgent && !known.contains(member.id) {
-			rows.append(MemberAgentRow(id: member.id, name: member.name, role: "Agent", status: nil))
+			rows.append(MemberAgentRow(id: member.id, name: member.name, role: L10n.tr("Agent"), status: nil))
 		}
 		rows.sort { a, b in
 			let ra = rank(a.status), rb = rank(b.status)
@@ -244,8 +244,8 @@ public struct MCPClient: Identifiable, Sendable, Equatable {
 		case readWrite, readOnly
 		public var label: String {
 			switch self {
-			case .readWrite: "Read + write"
-			case .readOnly: "Read only"
+			case .readWrite: L10n.tr("Read + write")
+			case .readOnly: L10n.tr("Read only")
 			}
 		}
 	}

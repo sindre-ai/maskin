@@ -162,11 +162,14 @@ struct ObjectsListView: View {
 				if let status = store.statusFilter {
 					removableChip(
 						MaskinStatus.sentenceLabel(for: status),
-						label: "Status \(MaskinStatus.sentenceLabel(for: status)). Remove filter"
+						label: L10n.tr(
+							"Status {{status}}. Remove filter", ["status": MaskinStatus.sentenceLabel(for: status)])
 					) { Task { await store.setStatus(nil) } }
 				}
 				if store.display.needsYouOnly {
-					removableChip("Needs you", label: "Needs you. Remove filter") { store.setNeedsYouOnly(false) }
+					removableChip(L10n.tr("Needs you"), label: L10n.tr("Needs you. Remove filter")) {
+						store.setNeedsYouOnly(false)
+					}
 				}
 				Button {
 					MaskinHaptics.play(.selection)
@@ -225,7 +228,9 @@ struct ObjectsListView: View {
 		Menu {
 			ForEach(statuses, id: \.self) { status in
 				Button(MaskinStatus.label(for: status)) {
-					runRecording(ids, verb: "Moved") { await store.setStatusRecording(ids, to: status) }
+					runRecording(ids, message: { L10n.tr("Moved {{count}}. Undo.", ["count": String($0)]) }) {
+						await store.setStatusRecording(ids, to: status)
+					}
 				}
 			}
 		} label: {
@@ -245,7 +250,9 @@ struct ObjectsListView: View {
 		}
 		.disabled(picking.isEmpty || assignees.isEmpty)
 		Button {
-			runRecording(ids, verb: "Archived") { await store.archive(ids) }
+			runRecording(ids, message: { L10n.tr("Archived {{count}}. Undo.", ["count": String($0)]) }) {
+				await store.archive(ids)
+			}
 		} label: {
 			SelectionBarLabel(title: "Archive", isPrimary: true)
 		}
@@ -260,9 +267,9 @@ struct ObjectsListView: View {
 		}
 	}
 
-	/// Runs a status-changing bulk action and offers "Archived {n}. Undo." (or "Moved {n}. Undo.").
+	/// Runs a status-changing bulk action and offers `message(n)`: "Archived {n}. Undo." or "Moved {n}. Undo.".
 	private func runRecording(
-		_ ids: [String], verb: String,
+		_ ids: [String], message: @escaping (Int) -> String,
 		_ action: @escaping () async -> (result: BulkResult, undo: StatusUndo)
 	) {
 		MaskinHaptics.play(.selection)
@@ -270,7 +277,7 @@ struct ObjectsListView: View {
 		Task {
 			let outcome = await action()
 			if store.display.layout == .board { await board.refresh() }
-			offerUndo(outcome.undo, message: "\(verb) \(outcome.undo.count). Undo.")
+			offerUndo(outcome.undo, message: message(outcome.undo.count))
 		}
 	}
 
@@ -283,19 +290,19 @@ struct ObjectsListView: View {
 	private func deleteHeld(_ object: WorkObject) {
 		MaskinHaptics.play(.selection)
 		Task { await store.delete(object.id, holdFor: .seconds(6)) }
-		undoOffer = UndoOffer(message: "Deleted. Undo.") { store.undoDelete(object.id) }
+		undoOffer = UndoOffer(message: L10n.tr("Deleted. Undo.")) { store.undoDelete(object.id) }
 	}
 
 	private func removeSavedView(_ id: String) {
 		guard let removed = store.removeSavedView(id) else { return }
-		undoOffer = UndoOffer(message: "Removed \(removed.view.name). Undo.") {
+		undoOffer = UndoOffer(message: L10n.tr("Removed {{name}}. Undo.", ["name": removed.view.name])) {
 			store.restoreSavedView(removed.view, at: removed.index)
 		}
 	}
 
 	private func hold(_ ask: ObjectAsk, reason: String?) {
 		askActions.hold(ask, reason)
-		undoOffer = UndoOffer(message: "Held. Undo.") { askActions.undo(ask) }
+		undoOffer = UndoOffer(message: L10n.tr("Held. Undo.")) { askActions.undo(ask) }
 	}
 
 	// MARK: Content
@@ -324,7 +331,8 @@ struct ObjectsListView: View {
 						AmberNotice.offline(since: store.freshness.updatedAt) { Task { await store.reload() } }
 					} else {
 						AmberNotice(
-							title: "Couldn't load objects", message: message, actionTitle: "Retry"
+							title: L10n.tr("Couldn't load objects"), message: message,
+							actionTitle: L10n.tr("Retry")
 						) { Task { await store.reload() } }
 					}
 				}
@@ -342,16 +350,16 @@ struct ObjectsListView: View {
 		switch store.effectiveScope {
 		case .needsYou where store.statusFilter == nil && store.searchText.isEmpty:
 			EmptyState(
-				symbol: "checkmark.circle", title: "Nothing needs you",
-				message: "You\u{2019}re all caught up. When an agent needs a decision, it shows up here."
+				symbol: "checkmark.circle", title: L10n.tr("Nothing needs you"),
+				message: L10n.tr("You\u{2019}re all caught up. When an agent needs a decision, it shows up here.")
 			) {
 				Button("See all objects") { Task { await store.setScope(.all) } }
 					.buttonStyle(.primaryAction)
 			}
 		case .favourites where store.statusFilter == nil && store.searchText.isEmpty:
 			EmptyState(
-				symbol: "star", title: "No favourites yet",
-				message: "Tap the star on any object to keep it here, on every device.")
+				symbol: "star", title: L10n.tr("No favourites yet"),
+				message: L10n.tr("Tap the star on any object to keep it here, on every device."))
 		default:
 			if searching {
 				ListSearchEmpty(
@@ -367,8 +375,12 @@ struct ObjectsListView: View {
 			} else if store.isFiltered || store.display.needsYouOnly || !store.quickFilters.isEmpty {
 				EmptyState(
 					symbol: "magnifyingglass",
-					title: store.searchText.isEmpty ? "Nothing in this status" : "Nothing matches \u{201C}\(store.searchText.trimmingCharacters(in: .whitespaces))\u{201D}",
-					message: "Nothing fits these filters. Try a different type or status, or clear the filter."
+					title: store.searchText.isEmpty
+						? L10n.tr("Nothing in this status")
+						: L10n.tr(
+							"Nothing matches \u{201C}{{words}}\u{201D}",
+							["words": store.searchText.trimmingCharacters(in: .whitespaces)]),
+					message: L10n.tr("Nothing fits these filters. Try a different type or status, or clear the filter.")
 				) {
 					Button("Clear filter") {
 						store.quickFilters = []
@@ -382,8 +394,9 @@ struct ObjectsListView: View {
 				}
 			} else {
 				EmptyState(
-					symbol: "square.stack.3d.up", title: "Nothing here yet",
-					message: "Create an object, or ask an agent to. What you and your agents make shows up here."
+					symbol: "square.stack.3d.up", title: L10n.tr("Nothing here yet"),
+					message: L10n.tr(
+						"Create an object, or ask an agent to. What you and your agents make shows up here.")
 				) {
 					Button("New object") { intents.create() }
 						.buttonStyle(.primaryAction)
@@ -515,7 +528,7 @@ struct ObjectsListView: View {
 						Button {
 							MaskinHaptics.play(.success)
 							askActions.approve(ask)
-							undoOffer = UndoOffer(message: "Approved. Undo.") { askActions.undo(ask) }
+							undoOffer = UndoOffer(message: L10n.tr("Approved. Undo.")) { askActions.undo(ask) }
 						} label: {
 							Label("Approve", systemImage: "checkmark")
 						}
@@ -527,7 +540,9 @@ struct ObjectsListView: View {
 							MaskinHaptics.play(.success)
 							Task {
 								if let undo = await store.approve(object.id) {
-									offerUndo(undo, message: "Moved to \(MaskinStatus.label(for: target)). Undo.")
+									offerUndo(
+										undo,
+										message: L10n.tr("Moved to {{status}}. Undo.", ["status": MaskinStatus.label(for: target)]))
 								}
 							}
 						} label: {
@@ -539,7 +554,7 @@ struct ObjectsListView: View {
 					Button {
 						MaskinHaptics.play(.success)
 						Task {
-							if let undo = await store.markDone(object.id) { offerUndo(undo, message: "Marked done. Undo.") }
+							if let undo = await store.markDone(object.id) { offerUndo(undo, message: L10n.tr("Marked done. Undo.")) }
 						}
 					} label: {
 						Label("Done", systemImage: "checkmark")
@@ -567,7 +582,7 @@ struct ObjectsListView: View {
 					Button {
 						MaskinHaptics.play(.selection)
 						Task {
-							if let undo = await store.archive(object.id) { offerUndo(undo, message: "Archived. Undo.") }
+							if let undo = await store.archive(object.id) { offerUndo(undo, message: L10n.tr("Archived. Undo.")) }
 						}
 					} label: {
 						Label("Archive", systemImage: "archivebox")

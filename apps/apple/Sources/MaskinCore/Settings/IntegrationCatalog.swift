@@ -15,7 +15,7 @@ public enum IntegrationCategory: String, CaseIterable, Identifiable, Sendable {
 	case custom = "Custom"
 
 	public var id: String { rawValue }
-	public var label: String { rawValue }
+	public var label: String { L10n.tr(rawValue) }
 
 	/// A provider the catalog does not know yet is still listed, under Docs & data.
 	public static func category(for providerID: String) -> IntegrationCategory {
@@ -49,7 +49,7 @@ public enum IntegrationPill: Hashable, Identifiable, Sendable {
 
 	public var label: String {
 		switch self {
-		case .all: "All"
+		case .all: L10n.tr("All")
 		case .vendor(let vendor): vendor.label
 		case .category(let category): category.label
 		}
@@ -250,7 +250,7 @@ public enum IntegrationCatalog {
 
 	/// One line on what the tool is for, when someone has written it.
 	public static func description(for providerID: String) -> String? {
-		entries[providerID]?.description
+		entries[providerID]?.description.map { L10n.tr($0) }
 	}
 
 	/// Featured tools in shelf order. Empty when nothing is featured, so the shelf stays hidden.

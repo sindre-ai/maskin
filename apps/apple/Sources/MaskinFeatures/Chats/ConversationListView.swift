@@ -161,7 +161,13 @@ struct ConversationListView: View {
 		.onChange(of: picking.isActive, initial: true) { _, active in pill?.isSelecting = active }
 		.teamRowMenu($menuTarget)
 		.confirmationDialog(
-			deleteTarget.map { $0.conversationIDs.count > 1 ? "Delete \($0.conversationIDs.count) conversations with \($0.title)?" : "Delete this conversation?" } ?? "",
+			deleteTarget.map {
+				$0.conversationIDs.count > 1
+					? L10n.tr(
+						"Delete {{count}} conversations with {{title}}?",
+						["count": String($0.conversationIDs.count), "title": $0.title])
+					: L10n.tr("Delete this conversation?")
+			} ?? "",
 			isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
 			titleVisibility: .visible, presenting: deleteTarget
 		) { target in
@@ -370,11 +376,11 @@ struct ConversationListView: View {
 				Button { markDone(c, via: .swipe) } label: { Label("Archive", systemImage: "archivebox") }
 					.tint(MaskinSurface.inverse)
 				Button { toggleRead(c) } label: {
-					Label(c.isUnread ? "Read" : "Unread", systemImage: c.isUnread ? "envelope.open" : "envelope.badge")
+					Label(c.isUnread ? L10n.tr("Read") : L10n.tr("Unread"), systemImage: c.isUnread ? "envelope.open" : "envelope.badge")
 				}
 				.tint(MaskinColor.sig)
 				Button { Task { await store.setPinned(c.id, !c.pinned) } } label: {
-					Label(c.pinned ? "Unpin" : "Pin", systemImage: c.pinned ? "pin.slash" : "pin")
+					Label(c.pinned ? L10n.tr("Unpin") : L10n.tr("Pin"), systemImage: c.pinned ? "pin.slash" : "pin")
 				}
 				.tint(MaskinColor.ink4)
 				if !c.later {
@@ -393,11 +399,11 @@ struct ConversationListView: View {
 					Button { moveToLater(c, via: .menu) } label: { Label("Later", systemImage: "clock") }
 				}
 				Button { Task { await store.setPinned(c.id, !c.pinned) } } label: {
-					Label(c.pinned ? "Unpin" : "Pin", systemImage: c.pinned ? "pin.slash" : "pin")
+					Label(c.pinned ? L10n.tr("Unpin") : L10n.tr("Pin"), systemImage: c.pinned ? "pin.slash" : "pin")
 				}
 				Button { toggleRead(c) } label: {
 					Label(
-						c.isUnread ? "Mark read" : "Mark unread",
+						c.isUnread ? L10n.tr("Mark read") : L10n.tr("Mark unread"),
 						systemImage: c.isUnread ? "envelope.open" : "envelope.badge")
 				}
 			}
@@ -491,7 +497,9 @@ struct ConversationListView: View {
 				var status = store.status(
 					for: p.latest, displayedTitle: TeamLayout.displayedTitle(of: row.kind, me: currentActorID),
 					me: currentActorID)
-				status.preview = "\(p.conversations.count) conversations · \(ChatPreviewText.plain(p.latest.title))"
+				status.preview = L10n.tr(
+					"{{count}} conversations · {{title}}",
+					["count": String(p.conversations.count), "title": ChatPreviewText.plain(p.latest.title)])
 				return status
 			}
 			return store.status(
@@ -613,7 +621,7 @@ struct ConversationListView: View {
 
 	@ViewBuilder
 	private func sectionFooter(_ section: TeamLayout.Section) -> some View {
-		if let footer = section.canCollapse ? "Show fewer" : section.moreLabel {
+		if let footer = section.canCollapse ? L10n.tr("Show fewer") : section.moreLabel {
 			Button {
 				withAnimation(MaskinMotion.standard) {
 					if section.canCollapse { expandedSections.remove(section.id) } else { expandedSections.insert(section.id) }
@@ -726,7 +734,7 @@ struct ConversationListView: View {
 
 	/// Plain wording for people; debug builds add the underlying error so a bad response is findable.
 	private static func failureMessage(_ reason: String) -> String {
-		let plain = "Check your connection and try again."
+		let plain = L10n.tr("Check your connection and try again.")
 		#if DEBUG
 			return "\(plain)\n\(reason)"
 		#else
@@ -848,7 +856,7 @@ struct TeamSectionHeader<Trailing: View>: View {
 
 	var body: some View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
-			Text(label)
+			Text(L10n.tr(label))
 				.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .semibold, relativeTo: .subheadline))
 				.foregroundStyle(MaskinColor.ink)
 			if let count {
@@ -908,7 +916,7 @@ struct TeamConversationRow: View {
 	}
 
 	private var preview: Text {
-		if let draft, !draft.isEmpty { return Text(verbatim: "Draft: \(draft)") }
+		if let draft, !draft.isEmpty { return Text(verbatim: L10n.tr("Draft: {{text}}", ["text": draft])) }
 		let pieces = conversation.snippet.map(ChatPreviewText.linePieces) ?? []
 		guard !pieces.isEmpty else { return Text(ConversationRowStatus.noMessages) }
 		// This row shows the conversation's own title, so that is what the author is compared with.

@@ -78,7 +78,7 @@ public struct APIWorkspaceSource: WorkspaceListing {
 					anonymize: privacy?["anonymize_workspace"] as? Bool ?? false)
 			}
 		default:
-			throw WorkspaceListingError("Couldn't load workspaces.")
+			throw WorkspaceListingError(L10n.tr("Couldn't load workspaces."))
 		}
 	}
 }

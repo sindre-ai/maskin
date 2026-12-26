@@ -445,11 +445,11 @@ public final class Outbox {
 		}
 		if let since = entries[index].serverErrorSince {
 			if now().timeIntervalSince(since) >= maxServerErrorAge {
-				reject(entries[index], message: "Gave up: the server kept failing for too long.")
+				reject(entries[index], message: L10n.tr("Gave up: the server kept failing for too long."))
 				return
 			}
 		} else if entries[index].attempts >= maxAttempts {
-			reject(entries[index], message: "Gave up after \(maxAttempts) attempts.")
+			reject(entries[index], message: L10n.tr("Gave up after {{count}} attempts.", ["count": String(maxAttempts)]))
 			return
 		}
 		entries[index].nextAttemptAt = now().addingTimeInterval(backoff(max(entries[index].attempts, 1)))

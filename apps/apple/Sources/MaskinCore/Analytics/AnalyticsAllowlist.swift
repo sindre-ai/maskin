@@ -19,15 +19,19 @@ enum AnalyticsAllowlist {
 	}
 
 	private static let cardKind = Rule.oneOf(["decision", "thread"])
+	private static let uiLanguage = Rule.oneOf(["da", "en"])
 
 	static let events: [String: [String: Rule]] = [
 		"app_installed": [:],
 		"first_sign_in": [:],
-		"app_opened": [:],
+		"app_opened": ["ui_language": uiLanguage],
 		"app_active": ["utc_day": .id],
 		"screen_viewed": [
 			"screen": .label, "feature_area": .oneOf(AnalyticsFeatureArea.allCases.map(\.rawValue)),
+			"ui_language": uiLanguage,
 		],
+		// The language the screens show changed. Codes only, never text. The surface (iphone) is set by the route.
+		"language_changed": ["from": uiLanguage, "to": uiLanguage, "source": .oneOf(["device", "setting"])],
 		"push_permission_granted": [:],
 		"push_permission_denied": [:],
 		"push_notification_opened": ["notification_id": .id, "type": .id],

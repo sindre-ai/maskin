@@ -63,7 +63,7 @@ public final class SettingsCountsStore {
 	/// "3 connected", or nil when there is nothing connected or the count is unknown.
 	public var integrationsDetail: String? {
 		guard let integrationsConnected, integrationsConnected > 0 else { return nil }
-		return "\(integrationsConnected) connected"
+		return L10n.tr("{{count}} connected", ["count": String(integrationsConnected)])
 	}
 
 	/// A count as row detail; zero and unknown both hide it.

@@ -96,7 +96,7 @@ public enum ActivityLogParser {
 			builders[builders.count - 1] = b
 		case "error":
 			guard !builders.isEmpty else { return }
-			let message = envelope["message"]?.stringValue ?? envelope["error"]?.stringValue ?? "Error"
+			let message = envelope["message"]?.stringValue ?? envelope["error"]?.stringValue ?? L10n.tr("Error")
 			append(
 				ActivityStep(
 					id: "\(rowID)-\(index)-error", kind: .error, label: ToolLabel.shorten(message, maxText),
@@ -123,7 +123,7 @@ public enum ActivityLogParser {
 			guard !thought.isEmpty || redacted else { return }
 			append(
 				ActivityStep(
-					id: id, kind: .thinking, label: "Thinking…",
+					id: id, kind: .thinking, label: L10n.tr("Thinking…"),
 					detail: thought.isEmpty ? nil : String(collapse(thought).prefix(ToolLabel.maxDetail)),
 					startedAt: date, finishedAt: date), to: &b)
 		case "tool_use":

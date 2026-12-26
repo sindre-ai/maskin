@@ -9,9 +9,9 @@ public enum ConversationGroupBy: String, CaseIterable, Sendable, Identifiable {
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .time: "By time period"
-		case .person: "By person"
-		case .recent: "One list"
+		case .time: L10n.tr("By time period")
+		case .person: L10n.tr("By person")
+		case .recent: L10n.tr("One list")
 		}
 	}
 }
@@ -67,11 +67,11 @@ extension ConversationSummary {
 /// past week, then "Sep 29".
 public enum ChatListTime {
 	public static func label(
-		for date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
+		for date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = UIFormat.locale
 	) -> String {
 		let elapsed = now.timeIntervalSince(date)
-		if elapsed >= 0, elapsed < 60 { return "Just now" }
-		if elapsed >= 60, elapsed < 3600 { return "\(Int(elapsed / 60))m" }
+		if elapsed >= 0, elapsed < 60 { return L10n.tr("Just now") }
+		if elapsed >= 60, elapsed < 3600 { return L10n.tr("{{minutes}}m", ["minutes": String(Int(elapsed / 60))]) }
 		let days =
 			calendar.dateComponents(
 				[.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)
@@ -84,7 +84,7 @@ public enum ChatListTime {
 					date: .omitted, time: .shortened, locale: locale, calendar: calendar,
 					timeZone: calendar.timeZone))
 		case 1:
-			return "Yesterday"
+			return L10n.tr("Yesterday")
 		case 2...6:
 			return date.formatted(base.weekday(.abbreviated))
 		default:
@@ -104,12 +104,13 @@ public enum PersonRoleLabel {
 	) -> String {
 		switch participant.kind {
 		case .human:
-			guard let memberRole, !memberRole.isEmpty else { return "Human" }
-			return "Human · \(memberRole.prefix(1).uppercased() + memberRole.dropFirst())"
+			guard let memberRole, !memberRole.isEmpty else { return L10n.tr("Human") }
+			let role: String = memberRole.prefix(1).uppercased() + memberRole.dropFirst()
+			return L10n.tr("Human · {{role}}", ["role": role])
 		case .agent:
 			let role = AgentSummary.role(from: agentSummary)
-			guard role != "Agent", role.count <= maxAgentRoleLength else { return "Agent" }
-			return "Agent · \(role)"
+			guard role != "Agent", role.count <= maxAgentRoleLength else { return L10n.tr("Agent") }
+			return L10n.tr("Agent · {{role}}", ["role": role])
 		}
 	}
 }
@@ -121,7 +122,7 @@ public enum GroupChatSummary {
 		-> String
 	{
 		let me = participants.contains { $0.id == selfID }
-		var names = (me ? ["You"] : []) + participants.filter { $0.id != selfID }.map(\.name)
+		var names = (me ? [L10n.tr("You")] : []) + participants.filter { $0.id != selfID }.map(\.name)
 		guard names.count > limit else { return names.joined(separator: ", ") }
 		let extra = names.count - limit
 		names = Array(names.prefix(limit))

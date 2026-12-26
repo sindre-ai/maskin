@@ -41,7 +41,7 @@ struct ComposerQuoteStrip: View {
 					.contentShape(Circle())
 			}
 			.buttonStyle(.maskinPressed)
-			.accessibilityLabel(label.hasPrefix("Editing") ? "Cancel editing" : "Cancel reply")
+			.accessibilityLabel(label == L10n.tr("Editing message") ? L10n.tr("Cancel editing") : L10n.tr("Cancel reply"))
 		}
 		.fixedSize(horizontal: false, vertical: true)
 		.padding(.leading, MaskinSpace.s3)
@@ -51,10 +51,10 @@ struct ComposerQuoteStrip: View {
 	/// The strip's label and one-line text for the model's current state, or nil when there is no quote.
 	static func content(for model: ChatComposerModel) -> (label: String, text: String)? {
 		if let editing = model.editing {
-			return ("Editing message", firstLine(editing.originalText))
+			return (L10n.tr("Editing message"), firstLine(editing.originalText))
 		}
 		if let reply = model.replyTo {
-			return ("Replying to \(reply.name)", firstLine(reply.text))
+			return (L10n.tr("Replying to {{name}}", ["name": reply.name]), firstLine(reply.text))
 		}
 		return nil
 	}

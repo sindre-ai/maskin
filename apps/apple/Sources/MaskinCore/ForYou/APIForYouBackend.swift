@@ -55,7 +55,7 @@ public struct APIForYouBackend: ForYouSource, DecisionBackend {
 	public func fetchFeed(workspaceId ws: String) async throws -> [ForYouCard] {
 		let output = try await client.get_sol_api_sol_for_hyphen_you(
 			headers: .init(x_hyphen_workspace_hyphen_id: ws))
-		guard case .ok(let ok) = output else { throw ForYouLoadError("Couldn't load your feed.") }
+		guard case .ok(let ok) = output else { throw ForYouLoadError(L10n.tr("Couldn't load your feed.")) }
 		// The list arrives in the order the Chief of Staff ranked it, so the position is the rank.
 		// An item with no object to act on cannot be answered or dismissed, so it is skipped,
 		// as on the web.
@@ -78,10 +78,10 @@ public struct APIForYouBackend: ForYouSource, DecisionBackend {
 							},
 							// The server fills `body` from the draft object's current description. A draft
 							// with neither text nor a file (an object that is gone or empty) shows no box.
-							draft: d.draft.flatMap { Self.draft($0, fallbackLabel: "Draft") },
+							draft: d.draft.flatMap { Self.draft($0, fallbackLabel: L10n.tr("Draft")) },
 							// One card, several messages. One with neither text nor file is left out
 							// and the rest stay.
-							drafts: (d.drafts ?? []).compactMap { Self.draft($0, fallbackLabel: "Draft") },
+							drafts: (d.drafts ?? []).compactMap { Self.draft($0, fallbackLabel: L10n.tr("Draft")) },
 							expiresAt: d.expires_at)
 					})
 			}
@@ -103,7 +103,7 @@ public struct APIForYouBackend: ForYouSource, DecisionBackend {
 
 	public func fetchActors(workspaceId ws: String) async throws -> [ForYouActor] {
 		let output = try await client.get_sol_api_sol_actors(headers: .init(x_hyphen_workspace_hyphen_id: ws))
-		guard case .ok(let ok) = output else { throw ForYouLoadError("Couldn't load people.") }
+		guard case .ok(let ok) = output else { throw ForYouLoadError(L10n.tr("Couldn't load people.")) }
 		return try ok.body.json.map {
 			ForYouActor(id: $0.id, name: $0.name, isAgent: $0._type == "agent")
 		}
@@ -112,7 +112,7 @@ public struct APIForYouBackend: ForYouSource, DecisionBackend {
 	public func fetchBrief(workspaceId ws: String) async throws -> ForYouBrief {
 		let output = try await client.get_sol_api_sol_briefing(
 			headers: .init(x_hyphen_workspace_hyphen_id: ws))
-		guard case .ok(let ok) = output else { throw ForYouLoadError("Couldn't load the brief.") }
+		guard case .ok(let ok) = output else { throw ForYouLoadError(L10n.tr("Couldn't load the brief.")) }
 		return ForYouBrief(markdown: try ok.body.json.markdown)
 	}
 
@@ -125,7 +125,7 @@ public struct APIForYouBackend: ForYouSource, DecisionBackend {
 			body: .json(.init(entity_id: entityId, content: content, parent_event_id: parentEventId)))
 		switch output {
 		case .created: return
-		case .badRequest: throw OutboxRejection(status: 400, message: "The reply was rejected.")
+		case .badRequest: throw OutboxRejection(status: 400, message: L10n.tr("The reply was rejected."))
 		case .undocumented(let status, _): throw Self.failure(status: status)
 		}
 	}
@@ -137,7 +137,7 @@ public struct APIForYouBackend: ForYouSource, DecisionBackend {
 			body: .json(.init(entity_type: .object, entity_id: entityId, last_event_id: lastEventId)))
 		switch output {
 		case .ok: return
-		case .notFound: throw OutboxRejection(status: 404, message: "That thread no longer exists.")
+		case .notFound: throw OutboxRejection(status: 404, message: L10n.tr("That thread no longer exists."))
 		case .undocumented(let status, _): throw Self.failure(status: status)
 		}
 	}
@@ -149,7 +149,7 @@ public struct APIForYouBackend: ForYouSource, DecisionBackend {
 			body: .json(.init(entity_type: .object, entity_id: entityId)))
 		switch output {
 		case .ok: return
-		case .notFound: throw OutboxRejection(status: 404, message: "That thread no longer exists.")
+		case .notFound: throw OutboxRejection(status: 404, message: L10n.tr("That thread no longer exists."))
 		case .undocumented(let status, _): throw Self.failure(status: status)
 		}
 	}
@@ -166,7 +166,7 @@ public struct APIForYouBackend: ForYouSource, DecisionBackend {
 	private static func failure(status: Int) -> any Error {
 		if OutboxRejection.isAuthFailure(status: status) { return OutboxAuthRequired(status: status) }
 		if OutboxRejection.isPermanent(status: status) {
-			return OutboxRejection(status: status, message: "The server rejected this (\(status)).")
+			return OutboxRejection(status: status, message: L10n.tr("The server rejected this ({{status}}).", ["status": String(status)]))
 		}
 		return URLError(.badServerResponse)
 	}

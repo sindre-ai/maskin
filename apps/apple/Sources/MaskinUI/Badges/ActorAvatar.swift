@@ -123,13 +123,13 @@ public struct ActorAvatar: View {
 		self.mood = mood ?? (working ? .working : .idle)
 	}
 
-	private var accessibilityName: String {
+	private var accessibilityName: Text {
 		switch mood {
-		case .idle: name
-		case .working: "\(name), working"
-		case .waiting: "\(name), needs you"
-		case .failed: "\(name), last run failed"
-		case .paused: "\(name), paused"
+		case .idle: Text(verbatim: name)
+		case .working: Text("\(name), working")
+		case .waiting: Text("\(name), needs you")
+		case .failed: Text("\(name), last run failed")
+		case .paused: Text("\(name), paused")
 		}
 	}
 

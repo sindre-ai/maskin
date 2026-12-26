@@ -32,26 +32,26 @@ public struct HandledSummary: Equatable, Sendable {
 		if case .queued = record.phase {
 			let label: String
 			switch record.kind {
-			case .option(let option): label = "Queued \u{00B7} \(option)"
-			case .reply: label = "Queued reply"
-			case .dismissed: label = "Queued \u{00B7} marked read"
+			case .option(let option): label = L10n.tr("Queued \u{00B7} {{option}}", ["option": option])
+			case .reply: label = L10n.tr("Queued reply")
+			case .dismissed: label = L10n.tr("Queued \u{00B7} marked read")
 			}
 			return HandledSummary(
-				mark: .queued, label: label, detail: detail("sends when you\u{2019}re back"), canUndo: undoable)
+				mark: .queued, label: label, detail: detail(L10n.tr("sends when you\u{2019}re back")), canUndo: undoable)
 		}
 		switch record.kind {
 		case .option(let option) where HoldReason.isHold(option):
 			return HandledSummary(
-				mark: .held, label: "Held",
-				detail: detail("\(sender ?? "The agent") has your reason"), canUndo: undoable)
+				mark: .held, label: L10n.tr("Held"),
+				detail: detail(L10n.tr("{{name}} has your reason", ["name": sender ?? L10n.tr("The agent")])), canUndo: undoable)
 		case .option(let option):
 			return HandledSummary(
-				mark: .done, label: option, detail: detail(sender.map { "\($0) carries on" }),
+				mark: .done, label: option, detail: detail(sender.map { L10n.tr("{{name}} carries on", ["name": $0]) }),
 				canUndo: undoable)
 		case .reply:
-			return HandledSummary(mark: .done, label: "Replied", detail: detail(nil), canUndo: undoable)
+			return HandledSummary(mark: .done, label: L10n.tr("Replied"), detail: detail(nil), canUndo: undoable)
 		case .dismissed:
-			return HandledSummary(mark: .done, label: "Marked read", detail: detail(nil), canUndo: undoable)
+			return HandledSummary(mark: .done, label: L10n.tr("Marked read"), detail: detail(nil), canUndo: undoable)
 		}
 	}
 }

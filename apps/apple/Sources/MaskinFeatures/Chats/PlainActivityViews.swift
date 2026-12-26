@@ -25,8 +25,10 @@ struct PlainStepRow: View {
 			if hasDetail {
 				Button(action: toggle) { row }
 					.buttonStyle(.maskinPressed)
-					.accessibilityValue(open ? "Expanded" : "Collapsed")
-					.accessibilityHint(open ? "Hides what the tool was given" : "Shows what the tool was given")
+					.accessibilityValue(open ? L10n.tr("Expanded") : L10n.tr("Collapsed"))
+					.accessibilityHint(
+						open
+							? L10n.tr("Hides what the tool was given") : L10n.tr("Shows what the tool was given"))
 			} else {
 				row
 			}
@@ -81,9 +83,9 @@ struct PlainStepRow: View {
 
 	private var stateWord: String {
 		switch step.status {
-		case .running: "in progress"
-		case .failed: "failed"
-		case .completed: "done"
+		case .running: L10n.tr("in progress")
+		case .failed: L10n.tr("failed")
+		case .completed: L10n.tr("done")
 		}
 	}
 }
@@ -209,7 +211,7 @@ struct FinishedWorkView: View {
 							.contentShape(Rectangle())
 					}
 					.buttonStyle(.maskinPressed)
-					.accessibilityLabel("Try \(agentName) again")
+					.accessibilityLabel(L10n.tr("Try {{name}} again", ["name": agentName]))
 				}
 			}
 			stepsList
@@ -260,7 +262,7 @@ struct FinishedWorkView: View {
 		}
 		.buttonStyle(.maskinPressed)
 		.accessibilityLabel(spoken ?? label)
-		.accessibilityHint(expanded ? "Hide steps" : "Show steps")
+		.accessibilityHint(expanded ? L10n.tr("Hide steps") : L10n.tr("Show steps"))
 		.accessibilityAddTraits(.isButton)
 	}
 

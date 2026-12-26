@@ -66,9 +66,9 @@ public struct FlowProblem: Equatable, Sendable {
 	/// Mono label on the banner.
 	public var label: String {
 		switch kind {
-		case .stepFailed(_, let timedOut): timedOut ? "Run timed out" : "Run failed"
-		case .stalled: "Stalled"
-		case .waitingOnYou: "Waiting on you"
+		case .stepFailed(_, let timedOut): timedOut ? L10n.tr("Run timed out") : L10n.tr("Run failed")
+		case .stalled: L10n.tr("Stalled")
+		case .waitingOnYou: L10n.tr("Waiting on you")
 		}
 	}
 
@@ -76,11 +76,11 @@ public struct FlowProblem: Equatable, Sendable {
 	public var headline: String {
 		switch kind {
 		case .stepFailed(let step, _):
-			step.map { "Step \($0) failed." } ?? "A step failed."
+			step.map { L10n.tr("Step {{step}} failed.", ["step": String($0)]) } ?? L10n.tr("A step failed.")
 		case .stalled(let idle):
-			"Nothing has moved for \(LoopDurationFormat.string(idle))."
+			L10n.tr("Nothing has moved for {{duration}}.", ["duration": LoopDurationFormat.string(idle)])
 		case .waitingOnYou(let days):
-			"Waiting on you for \(days) days."
+			L10n.tr("Waiting on you for {{days}} days.", ["days": String(days)])
 		}
 	}
 
@@ -88,12 +88,23 @@ public struct FlowProblem: Equatable, Sendable {
 	public func question(flow: String) -> String {
 		switch kind {
 		case .stepFailed(let step, let timedOut):
-			let which = step.map { "step \($0)" } ?? "a step"
-			return "The flow \(flow) is stuck: \(which) \(timedOut ? "timed out" : "failed"). What happened, and what should we do? "
+			if let step {
+				let slots = ["flow": flow, "step": String(step)]
+				return timedOut
+					? L10n.tr("The flow {{flow}} is stuck: step {{step}} timed out. What happened, and what should we do? ", slots)
+					: L10n.tr("The flow {{flow}} is stuck: step {{step}} failed. What happened, and what should we do? ", slots)
+			}
+			return timedOut
+				? L10n.tr("The flow {{flow}} is stuck: a step timed out. What happened, and what should we do? ", ["flow": flow])
+				: L10n.tr("The flow {{flow}} is stuck: a step failed. What happened, and what should we do? ", ["flow": flow])
 		case .stalled(let idle):
-			return "The flow \(flow) hasn't moved for \(LoopDurationFormat.string(idle)). What is it waiting on? "
+			return L10n.tr(
+				"The flow {{flow}} hasn't moved for {{duration}}. What is it waiting on? ",
+				["flow": flow, "duration": LoopDurationFormat.string(idle)])
 		case .waitingOnYou(let days):
-			return "The flow \(flow) has been waiting on me for \(days) days. What is it asking, and what do you suggest? "
+			return L10n.tr(
+				"The flow {{flow}} has been waiting on me for {{days}} days. What is it asking, and what do you suggest? ",
+				["flow": flow, "days": String(days)])
 		}
 	}
 }
@@ -105,6 +116,7 @@ public enum LoopDurationFormat {
 		formatter.unitsStyle = .abbreviated
 		formatter.maximumUnitCount = 2
 		formatter.allowedUnits = [.day, .hour, .minute]
+		formatter.calendar = UIFormat.calendar
 		return formatter.string(from: max(seconds, 60)) ?? "—"
 	}
 }
@@ -242,22 +254,31 @@ public enum FlowHealth {
 		let runs = max(started, completed + failed)
 		let runsRow: Row
 		if runs == 0 {
-			runsRow = Row(label: "Runs ok", note: "No runs in the last 7 days", tone: .idle)
+			runsRow = Row(label: L10n.tr("Runs ok"), note: L10n.tr("No runs in the last 7 days"), tone: .idle)
 		} else {
 			let tone: Tone = failed == 0 ? .ok : (completed == 0 ? .bad : .warn)
 			runsRow = Row(
-				label: "Runs ok",
-				note: "\(completed) of \(runs) \(runs == 1 ? "run" : "runs") finished in the last 7 days",
+				label: L10n.tr("Runs ok"),
+				note: runs == 1
+					? L10n.tr("{{completed}} of 1 run finished in the last 7 days", ["completed": String(completed)])
+					: L10n.tr(
+						"{{completed}} of {{runs}} runs finished in the last 7 days",
+						["completed": String(completed), "runs": String(runs)]),
 				tone: tone)
 		}
 		let waiting = loop.waitingCount
 		let needsRow = Row(
-			label: "Needs you",
-			note: waiting == 0 ? "Nothing" : "\(waiting) \(waiting == 1 ? "decision" : "decisions") waiting",
+			label: L10n.tr("Needs you"),
+			note: waiting == 0
+				? L10n.tr("Nothing")
+				: (waiting == 1
+					? L10n.tr("1 decision waiting") : L10n.tr("{{count}} decisions waiting", ["count": String(waiting)])),
 			tone: waiting == 0 ? .ok : .warn)
 		let failedRow = Row(
-			label: "Failed",
-			note: failed == 0 ? "None in the last 7 days" : "\(failed) failed in the last 7 days",
+			label: L10n.tr("Failed"),
+			note: failed == 0
+				? L10n.tr("None in the last 7 days")
+				: L10n.tr("{{count}} failed in the last 7 days", ["count": String(failed)]),
 			tone: failed == 0 ? .ok : .bad)
 		return [runsRow, needsRow, failedRow]
 	}
@@ -283,6 +304,6 @@ public enum FlowHealth {
 
 	/// "+2 vs last week", "-1 vs last week".
 	public static func deltaText(_ delta: Int) -> String {
-		"\(delta < 0 ? "-" : "+")\(abs(delta)) vs last week"
+		L10n.tr("{{delta}} vs last week", ["delta": "\(delta < 0 ? "-" : "+")\(abs(delta))"])
 	}
 }

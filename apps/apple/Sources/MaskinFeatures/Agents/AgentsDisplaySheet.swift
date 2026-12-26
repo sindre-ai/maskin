@@ -14,52 +14,55 @@ struct AgentsDisplaySheet: View {
 
 	var body: some View {
 		DisplaySheet(canReset: display.isCustomized, onReset: { display.reset() }) {
-			DisplaySection(title: "Ordering", showsDivider: false) {
+			DisplaySection(title: L10n.tr("Ordering"), showsDivider: false) {
 				DisplayChoice(
-					label: "Sort by", options: AgentsSort.allCases.map { ($0, $0.title) }, selection: $display.sort)
+					label: L10n.tr("Sort by"), options: AgentsSort.allCases.map { ($0, $0.title) }, selection: $display.sort)
 				DisplayChoice(
-					label: "Order",
+					label: L10n.tr("Order"),
 					options: [(false, Self.orderLabels(for: display.sort).natural), (true, Self.orderLabels(for: display.sort).reversed)],
 					selection: $display.reversed)
 			}
-			DisplaySection(title: "Grouping") {
+			DisplaySection(title: L10n.tr("Grouping")) {
 				DisplayChoice(
-					label: "Group by", options: AgentsGrouping.allCases.map { ($0, $0.title) },
+					label: L10n.tr("Group by"), options: AgentsGrouping.allCases.map { ($0, $0.title) },
 					selection: $display.grouping)
 			}
-			DisplaySection(title: "Filters") {
+			DisplaySection(title: L10n.tr("Filters")) {
 				DisplayChoice(
-					label: "Status", options: Self.statusOptions, selection: $display.status)
+					label: L10n.tr("Status"), options: Self.statusOptions, selection: $display.status)
 				let teams = store.teamChips()
 				if teams.count > 1 || (teams.first.map { $0.id != AgentTeams.none } ?? false) {
 					DisplayChoice(
-						label: "Team",
-						options: [(String?.none, "All teams")] + teams.map { (Optional($0.id), $0.label) },
+						label: L10n.tr("Team"),
+						options: [(String?.none, L10n.tr("All teams"))] + teams.map { (Optional($0.id), $0.label) },
 						selection: $display.team)
 				}
 			}
-			DisplaySection(title: "Properties") {
+			DisplaySection(title: L10n.tr("Properties")) {
 				DisplayToggles(
-					label: "Show",
+					label: L10n.tr("Show"),
 					items: [
-						.init(id: "team", title: "Team", isOn: $display.showsTeam),
-						.init(id: "latest", title: "Latest", isOn: $display.showsLatest),
+						.init(id: "team", title: L10n.tr("Team"), isOn: $display.showsTeam),
+						.init(id: "latest", title: L10n.tr("Latest"), isOn: $display.showsLatest),
 					])
 			}
 		}
 	}
 
 	/// The Status filter's chips: every status, then the three the list tells apart.
-	static let statusOptions: [(value: AgentStatus?, title: String)] = [
-		(nil, "All"), (.running, "Working"), (.idle, "Idle"), (.failed, "Failed"),
-	]
+	static var statusOptions: [(value: AgentStatus?, title: String)] {
+		[
+			(nil, L10n.tr("All")), (.running, L10n.tr("Working")), (.idle, L10n.tr("Idle")),
+			(.failed, L10n.tr("Failed")),
+		]
+	}
 
 	/// The two Order chips for a sort.
 	static func orderLabels(for sort: AgentsSort) -> (natural: String, reversed: String) {
 		switch sort {
-		case .status: ("Needs attention first", "Idle first")
-		case .name: ("A to Z", "Z to A")
-		case .sessions: ("Most first", "Fewest first")
+		case .status: (L10n.tr("Needs attention first"), L10n.tr("Idle first"))
+		case .name: (L10n.tr("A to Z"), L10n.tr("Z to A"))
+		case .sessions: (L10n.tr("Most first"), L10n.tr("Fewest first"))
 		}
 	}
 }

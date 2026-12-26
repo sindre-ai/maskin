@@ -26,7 +26,7 @@ struct SessionLogsView: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			Picker("View", selection: Bindable(store).filter) {
-				ForEach(SessionLogFilter.allCases) { Text($0.rawValue).tag($0) }
+				ForEach(SessionLogFilter.allCases) { Text(L10n.tr($0.rawValue)).tag($0) }
 			}
 			.pickerStyle(.segmented)
 			.padding(.horizontal, MaskinSpace.s9)
@@ -40,7 +40,7 @@ struct SessionLogsView: View {
 			content
 		}
 		.background(MaskinSurface.grouped)
-		.navigationTitle(session.prompt.isEmpty ? "Session log" : session.prompt)
+		.navigationTitle(session.prompt.isEmpty ? L10n.tr("Session log") : session.prompt)
 		#if os(iOS)
 		.navigationBarTitleDisplayMode(.inline)
 		#endif
@@ -72,7 +72,7 @@ struct SessionLogsView: View {
 			.frame(maxHeight: .infinity, alignment: .top)
 			.accessibilityLabel("Loading the log")
 		case .failed(let message):
-			EmptyState(symbol: "exclamationmark.triangle", title: "Couldn't load the log", message: message) {
+			EmptyState(symbol: "exclamationmark.triangle", title: L10n.tr("Couldn't load the log"), message: message) {
 				Button("Try again") { Task { await store.start(live: session.isActive) } }
 					.buttonStyle(.secondaryAction)
 			}
@@ -84,8 +84,9 @@ struct SessionLogsView: View {
 	@ViewBuilder private var loaded: some View {
 		if store.rows.isEmpty {
 			EmptyState(
-				symbol: "text.alignleft", title: "Nothing logged yet",
-				message: session.isActive ? "Lines show up here as the agent works." : "This session wrote no log.")
+				symbol: "text.alignleft", title: L10n.tr("Nothing logged yet"),
+				message: session.isActive
+					? L10n.tr("Lines show up here as the agent works.") : L10n.tr("This session wrote no log."))
 		} else {
 			ScrollViewReader { proxy in
 				ScrollView {
@@ -143,12 +144,12 @@ private struct ReadableLogLine: View {
 
 	private var spoken: String {
 		switch line.kind {
-		case .agent: "Agent"
-		case .tool: "Tool"
-		case .result: "Result"
-		case .error: "Error"
-		case .system: "System"
-		case .output: "Output"
+		case .agent: L10n.tr("Agent")
+		case .tool: L10n.tr("Tool")
+		case .result: L10n.tr("Result")
+		case .error: L10n.tr("Error")
+		case .system: L10n.tr("System")
+		case .output: L10n.tr("Output")
 		}
 	}
 }

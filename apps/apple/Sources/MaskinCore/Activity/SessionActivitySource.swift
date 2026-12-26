@@ -44,7 +44,7 @@ public struct HTTPSessionActivitySource: SessionActivitySource {
 		-> SessionActivity
 	{
 		guard let creds = await credentials(), let workspace = creds.workspaceId else {
-			throw ChatsError("Not signed in.")
+			throw ChatsError(L10n.tr("Not signed in."))
 		}
 		var held = await rows.rows(sessionID)
 		if let last = held.last {
@@ -83,7 +83,7 @@ public struct HTTPSessionActivitySource: SessionActivitySource {
 			items.append(URLQueryItem(name: "order", value: "desc"))
 		}
 		components?.queryItems = items
-		guard let url = components?.url else { throw ChatsError("Bad logs URL.") }
+		guard let url = components?.url else { throw ChatsError(L10n.tr("Bad logs URL.")) }
 		var request = URLRequest(url: url)
 		request.setValue("Bearer \(creds.apiKey)", forHTTPHeaderField: "Authorization")
 		request.setValue(workspace, forHTTPHeaderField: "X-Workspace-Id")
@@ -92,18 +92,18 @@ public struct HTTPSessionActivitySource: SessionActivitySource {
 		request.timeoutInterval = 15
 		if background { request.allowsConstrainedNetworkAccess = false }
 		let (data, response) = try await session.data(for: request)
-		guard let http = response as? HTTPURLResponse else { throw ChatsError("No response.") }
+		guard let http = response as? HTTPURLResponse else { throw ChatsError(L10n.tr("No response.")) }
 		guard (200..<300).contains(http.statusCode) else {
-			throw ChatsHTTPError(status: http.statusCode, message: "Couldn't load the agent's steps.")
+			throw ChatsHTTPError(status: http.statusCode, message: L10n.tr("Couldn't load the agent's steps."))
 		}
-		guard data.count <= Self.maxBodyBytes else { throw ChatsError("The agent's steps are too large.") }
+		guard data.count <= Self.maxBodyBytes else { throw ChatsError(L10n.tr("The agent's steps are too large.")) }
 		return try Self.decodeRows(data)
 	}
 
 	/// Tolerant: a row missing a field is skipped, not fatal.
 	static func decodeRows(_ data: Data) throws -> [SessionLogRow] {
 		guard case .array(let items) = try JSONDecoder().decode(JSONValue.self, from: data) else {
-			throw ChatsError("Unexpected logs response.")
+			throw ChatsError(L10n.tr("Unexpected logs response."))
 		}
 		return items.compactMap { item in
 			guard let id = item["id"]?.intValue, let stream = item["stream"]?.stringValue,

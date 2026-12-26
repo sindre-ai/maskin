@@ -109,9 +109,9 @@ public struct APIChatAttention: Sendable {
 			status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		} catch {
 			if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-			throw ChatsError("Couldn't reach Maskin. Check your connection and try again.")
+			throw ChatsError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
-		guard (200..<300).contains(status) else { throw ChatsError(failure, status: status) }
+		guard (200..<300).contains(status) else { throw ChatsError(L10n.tr(failure), status: status) }
 		return data
 	}
 
@@ -163,7 +163,7 @@ public struct APIChatAttention: Sendable {
 	static func decode(_ data: Data) throws -> ConversationPage {
 		let page: Page
 		do { page = try JSONDecoder().decode(Page.self, from: data) } catch {
-			throw ChatsError("Couldn't read the conversations.")
+			throw ChatsError(L10n.tr("Couldn't read the conversations."))
 		}
 		return ConversationPage(
 			conversations: page.conversations.map { row in

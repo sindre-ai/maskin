@@ -58,14 +58,15 @@ final class FlowTimelineModel {
 	}
 
 	static func placeholder(ownerName: String?, mode: ObjectComposerMode, flowName: String?) -> String {
-		if let ownerName, mode == .message { return "Message \(ownerName)" }
-		return "Comment on \(flowName ?? "this flow")"
+		if let ownerName, mode == .message { return L10n.tr("Message {{name}}", ["name": ownerName]) }
+		if let flowName { return L10n.tr("Comment on {{name}}", ["name": flowName]) }
+		return L10n.tr("Comment on this flow")
 	}
 
 	var config: MaskinComposerConfig {
 		MaskinComposerConfig(
 			variant: .floating,
-			placeholder: replyingTo.map { "Reply to \(store.authorName(for: $0))…" } ?? defaultPlaceholder,
+			placeholder: replyingTo.map { L10n.tr("Reply to {{name}}…", ["name": store.authorName(for: $0)]) } ?? defaultPlaceholder,
 			suggestions: { [store, composer] query in
 				CommentMentions.candidates(
 					query: query, actors: Array(store.directory.actors.values), selfID: store.currentActorId,
@@ -167,7 +168,7 @@ struct FlowTimelineComposer: View {
 				// Give the words back rather than lose them.
 				model.composer.text = text
 				notice = error is AgentThreads.AgentNotFound
-					? "\(owner.name) is no longer in this workspace." : "\(ChatStore.message(error))"
+					? L10n.tr("{{name}} is no longer in this workspace.", ["name": owner.name]) : "\(ChatStore.message(error))"
 			}
 		}
 	}

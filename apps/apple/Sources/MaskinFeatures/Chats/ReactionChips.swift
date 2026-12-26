@@ -35,7 +35,7 @@ struct ReactionChips: View {
 					}
 					.buttonStyle(.maskinPressed)
 					.accessibilityLabel("\(reaction.emoji), \(reaction.count)")
-					.accessibilityHint(reaction.reactedByMe ? "Takes your reaction back" : "Adds your reaction")
+					.accessibilityHint(reaction.reactedByMe ? L10n.tr("Takes your reaction back") : L10n.tr("Adds your reaction"))
 					.accessibilityAddTraits(reaction.reactedByMe ? [.isSelected] : [])
 				}
 			}

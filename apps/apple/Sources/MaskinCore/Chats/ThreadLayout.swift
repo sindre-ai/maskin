@@ -377,11 +377,11 @@ public enum ThreadLayout {
 
 	/// "Today", "Yesterday", or "Mon, Sep 29".
 	public static func dayLabel(_ day: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-		if calendar.isDate(day, inSameDayAs: now) { return "Today" }
+		if calendar.isDate(day, inSameDayAs: now) { return L10n.tr("Today") }
 		if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: y) {
-			return "Yesterday"
+			return L10n.tr("Yesterday")
 		}
-		return day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+		return UIFormat.date(day, .dateTime.weekday(.abbreviated).month(.abbreviated).day())
 	}
 
 	/// Title for a conversation the client creates: a chat made to start a live call is a

@@ -40,7 +40,7 @@ public struct FileScreen: View {
 							// Changing a page is asking for it in chat; Versions and Fork need file history
 							// and copy routes that main's API does not have yet.
 							Button {
-								runtime?.buildInChat("I'd like to change the page \(file.name). ")
+								runtime?.buildInChat(L10n.tr("I'd like to change the page {{name}}. ", ["name": file.name]))
 							} label: {
 								Label("Change this page", systemImage: "bubble.left")
 							}
@@ -83,7 +83,7 @@ struct FileScreenBody: View {
 		case .failed(let message):
 			EmptyState(
 				symbol: store.isNotFound ? "questionmark.folder" : store.isOffline ? "wifi.slash" : "exclamationmark.triangle",
-				title: store.isNotFound ? "File not found" : "Couldn't open this file", message: message
+				title: store.isNotFound ? L10n.tr("File not found") : L10n.tr("Couldn't open this file"), message: message
 			) {
 				if !store.isNotFound {
 					Button("Try again") { Task { await store.load() } }
@@ -161,7 +161,9 @@ struct FileLoadedContent: View {
 			MaskinHaptics.play(.selection)
 		} label: {
 			Label(
-				store.annotations.isEmpty ? "Annotate" : "Annotate (\(store.annotations.count))",
+				store.annotations.isEmpty
+						? L10n.tr("Annotate")
+						: L10n.tr("Annotate ({{count}})", ["count": String(store.annotations.count)]),
 				systemImage: isAnnotating ? "pin.fill" : "pin"
 			)
 			.maskinText(.subhead)
@@ -237,7 +239,7 @@ struct FileLoadedContent: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 			Text(file.name).maskinText(.title).foregroundStyle(MaskinColor.ink)
 			HStack(spacing: MaskinSpace.s3) {
-				MonoLabel(FileContentKind.label(forMime: file.mimeType))
+				MonoLabel(L10n.tr(FileContentKind.label(forMime: file.mimeType)))
 				Text("·")
 				Text(FileStore.sizeText(file.sizeBytes))
 				if file.updatedAt != nil {
@@ -276,8 +278,8 @@ struct FileInfoSheet: View {
 				row("Name", file.name)
 				row("Type", file.mimeType)
 				row("Size", ByteCountFormatter.string(fromByteCount: Int64(file.sizeBytes), countStyle: .file))
-				if let created = file.createdAt { row("Created", created.formatted(date: .abbreviated, time: .shortened)) }
-				if let updated = file.updatedAt { row("Updated", updated.formatted(date: .abbreviated, time: .shortened)) }
+				if let created = file.createdAt { row("Created", UIFormat.date(created, date: .abbreviated, time: .shortened)) }
+				if let updated = file.updatedAt { row("Updated", UIFormat.date(updated, date: .abbreviated, time: .shortened)) }
 				if let description = file.description, !description.isEmpty { row("About", description) }
 			}
 			.navigationTitle("File")
@@ -289,7 +291,7 @@ struct FileInfoSheet: View {
 		.presentationDetents([.medium, .large])
 	}
 
-	private func row(_ label: String, _ value: String) -> some View {
+	private func row(_ label: LocalizedStringKey, _ value: String) -> some View {
 		LabeledContent(label) { Text(value).multilineTextAlignment(.trailing) }
 			.maskinText(.subhead)
 	}

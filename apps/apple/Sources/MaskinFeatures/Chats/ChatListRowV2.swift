@@ -122,8 +122,10 @@ struct ChatListRowV2: View {
 	/// "Forge is working…", "Forge, Sage are working…".
 	private var workingText: String {
 		let names = workingNames
-		guard !names.isEmpty else { return "Working…" }
-		return "\(names.joined(separator: ", ")) \(names.count == 1 ? "is" : "are") working…"
+		guard !names.isEmpty else { return L10n.tr("Working…") }
+		let joined = names.joined(separator: ", ")
+		if names.count == 1 { return L10n.tr("{{names}} is working…", ["names": joined]) }
+		return L10n.tr("{{names}} are working…", ["names": joined])
 	}
 
 	/// What a screen reader hears: the marker as words, never only a colour.
@@ -138,8 +140,8 @@ struct ChatListRowV2: View {
 			parts.append(ChatPreviewText.plain(snippet))
 		}
 		if let line = ThreadUnreadLine.text(count: threadUnread) { parts.append(line) }
-		if conversation.isUnread { parts.append("Unread") }
-		if conversation.pinned { parts.append("Pinned") }
+		if conversation.isUnread { parts.append(L10n.tr("Unread")) }
+		if conversation.pinned { parts.append(L10n.tr("Pinned")) }
 		return parts.joined(separator: ", ")
 	}
 

@@ -23,7 +23,7 @@ public struct ClaudeSlot: Identifiable, Sendable, Equatable {
 	/// "Claude Max" from the subscription type; "Claude subscription" when the server omits it.
 	public var planLabel: String {
 		guard let type = subscriptionType?.trimmingCharacters(in: .whitespacesAndNewlines), !type.isEmpty
-		else { return "Claude subscription" }
+		else { return L10n.tr("Claude subscription") }
 		return "Claude \(type.prefix(1).uppercased())\(type.dropFirst())"
 	}
 
@@ -73,7 +73,7 @@ public final class ClaudeAccountStore {
 		if status == nil { phase = .loading }
 		do { phase = .loaded(try await api.status()) } catch {
 			if status == nil {
-				phase = .failed((error as? SettingsError)?.message ?? "Couldn't load your Claude account.")
+				phase = .failed((error as? SettingsError)?.message ?? L10n.tr("Couldn't load your Claude account."))
 			}
 		}
 	}
@@ -101,7 +101,7 @@ public struct APIClaudeAccountSource: ClaudeAccountAPI {
 		let (data, status) = try await http.send("GET", "api/claude-oauth/status")
 		guard status == 200 else {
 			throw SettingsHTTP.error(
-				status: status, data: data, fallback: "Couldn't load your Claude account.")
+				status: status, data: data, fallback: L10n.tr("Couldn't load your Claude account."))
 		}
 		let wire = try SettingsHTTP.decode(Wire.self, data)
 		let slots = wire.chain.compactMap { id -> ClaudeSlot? in

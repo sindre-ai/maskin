@@ -13,7 +13,7 @@ struct ScheduleEditor: View {
 			ForEach(CronSchedule.Frequency.allCases) { Text($0.label).tag($0) }
 		}
 		if schedule.frequency == .weekly {
-			Picker("On", selection: $schedule.dayOfWeek) {
+			Picker(L10n.tr("schedule.dayOfWeek"), selection: $schedule.dayOfWeek) {
 				ForEach(0..<7, id: \.self) { Text(CronSchedule.dayName($0)).tag($0) }
 			}
 		}

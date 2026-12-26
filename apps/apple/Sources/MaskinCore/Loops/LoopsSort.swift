@@ -10,9 +10,9 @@ public enum LoopsSort: String, CaseIterable, Identifiable, Codable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .recent: "Default"
-		case .name: "Name"
-		case .needsYouFirst: "Needs you first"
+		case .recent: L10n.tr("Default")
+		case .name: L10n.tr("Name")
+		case .needsYouFirst: L10n.tr("Needs you first")
 		}
 	}
 
@@ -56,9 +56,9 @@ public enum LoopsFilter: String, CaseIterable, Identifiable, Codable, Sendable {
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .everything: "Everything"
-		case .needsYou: "Needs you"
-		case .running: "Running"
+		case .everything: L10n.tr("Everything")
+		case .needsYou: L10n.tr("Needs you")
+		case .running: L10n.tr("Running")
 		}
 	}
 }

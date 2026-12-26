@@ -1,3 +1,4 @@
+import MaskinCore
 import MaskinDesign
 import MaskinUI
 import SwiftUI
@@ -56,7 +57,7 @@ struct DisplaySection<Content: View>: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s7) {
 			if showsDivider { Divider().overlay(MaskinSurface.line) }
-			if let title { MonoLabel(title, color: MaskinColor.ink4, size: .section) }
+			if let title { MonoLabel(L10n.tr(title), color: MaskinColor.ink4, size: .section) }
 			content
 		}
 	}
@@ -70,7 +71,7 @@ struct DisplayChoice<Value: Hashable>: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			Text(label).maskinText(.subhead).fontWeight(.medium).foregroundStyle(MaskinColor.ink4)
+			Text(L10n.tr(label)).maskinText(.subhead).fontWeight(.medium).foregroundStyle(MaskinColor.ink4)
 			ChipFlow(spacing: MaskinSpace.s4) {
 				ForEach(options.indices, id: \.self) { index in
 					let option = options[index]
@@ -81,7 +82,7 @@ struct DisplayChoice<Value: Hashable>: View {
 			}
 		}
 		.accessibilityElement(children: .contain)
-		.accessibilityLabel(label)
+		.accessibilityLabel(L10n.tr(label))
 	}
 }
 
@@ -98,7 +99,7 @@ struct DisplayToggles: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			Text(label).maskinText(.subhead).fontWeight(.medium).foregroundStyle(MaskinColor.ink4)
+			Text(L10n.tr(label)).maskinText(.subhead).fontWeight(.medium).foregroundStyle(MaskinColor.ink4)
 			ChipFlow(spacing: MaskinSpace.s4) {
 				ForEach(items) { item in
 					DisplayChip(title: item.title, isOn: item.isOn.wrappedValue) {
@@ -108,7 +109,7 @@ struct DisplayToggles: View {
 			}
 		}
 		.accessibilityElement(children: .contain)
-		.accessibilityLabel(label)
+		.accessibilityLabel(L10n.tr(label))
 	}
 }
 
@@ -123,7 +124,7 @@ struct DisplayChip: View {
 			MaskinHaptics.play(.selection)
 			action()
 		} label: {
-			Text(title)
+			Text(L10n.tr(title))
 				.maskinText(.body)
 				.fontWeight(.semibold)
 				.foregroundStyle(isOn ? MaskinSurface.onInverse : MaskinColor.ink)

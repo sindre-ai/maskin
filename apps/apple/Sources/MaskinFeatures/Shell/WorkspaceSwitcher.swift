@@ -29,9 +29,7 @@ public struct WorkspaceSwitcher: View {
 							MaskinLogoTile(size: MaskinSpace.s14)
 							VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 								Text(workspace.name).foregroundStyle(MaskinColor.ink)
-								Text(
-									"\(MemberRole(serverValue: workspace.role).label) \u{00B7} \(workspace.memberCount) \(workspace.memberCount == 1 ? "member" : "members")"
-								)
+								Text(Self.memberLine(role: workspace.role, count: workspace.memberCount))
 								.font(.footnote)
 								.foregroundStyle(MaskinColor.ink4)
 							}
@@ -79,7 +77,10 @@ public struct WorkspaceSwitcher: View {
 				Button("Open") { openInvite() }
 				Button("Cancel", role: .cancel) {}
 			} message: {
-				Text(inviteProblem ? "That isn't a Maskin invitation link. Check it and try again." : "Paste the link you were sent.")
+				Text(
+					inviteProblem
+						? L10n.tr("That isn't a Maskin invitation link. Check it and try again.")
+						: L10n.tr("Paste the link you were sent."))
 			}
 			.overlay {
 				switch store.phase {
@@ -106,6 +107,14 @@ public struct WorkspaceSwitcher: View {
 }
 
 extension WorkspaceSwitcher {
+	/// "Owner · 3 members": the role and the member count as one whole sentence per count form.
+	static func memberLine(role: String, count: Int) -> String {
+		let slots = ["role": L10n.tr(MemberRole(serverValue: role).label), "count": String(count)]
+		return count == 1
+			? L10n.tr("{{role}} \u{00B7} {{count}} member", slots)
+			: L10n.tr("{{role}} \u{00B7} {{count}} members", slots)
+	}
+
 	/// Hands a pasted invitation link to the app's invite flow, which owns accepting it. Anything
 	/// that is not an invitation link asks again.
 	fileprivate func openInvite() {

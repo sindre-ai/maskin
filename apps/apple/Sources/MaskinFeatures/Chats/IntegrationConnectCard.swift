@@ -32,12 +32,13 @@ struct IntegrationConnectCard: View {
 			if let store {
 				let name = store.connectName(request.provider)
 				let reconnect = store.needsReconnect(request.provider)
-				let verb = reconnect ? "Reconnect" : "Connect"
+				let connectTitle =
+					reconnect ? L10n.tr("Reconnect {{name}}", ["name": name]) : L10n.tr("Connect {{name}}", ["name": name])
 				VStack(alignment: .leading, spacing: MaskinSpace.s6) {
 					if store.isConnected(request.provider) {
-						RequestCardSettled(symbol: "checkmark.circle.fill", text: "\(name) is connected.")
+						RequestCardSettled(symbol: "checkmark.circle.fill", text: L10n.tr("{{name}} is connected.", ["name": name]))
 					} else {
-						Text("\(verb) \(name)")
+						Text(connectTitle)
 							.maskinText(.headline).foregroundStyle(MaskinColor.ink)
 						if case .failed(let message) = store.phase {
 							Text(message).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
@@ -51,7 +52,7 @@ struct IntegrationConnectCard: View {
 								.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 						} else {
 							RequestCardButton(
-								title: store.connectPhase.provider == request.provider ? "Connecting…" : "\(verb) \(name)",
+								title: store.connectPhase.provider == request.provider ? L10n.tr("Connecting…") : connectTitle,
 								primary: true,
 								disabled: store.isConnectInFlight || !store.canStartConnect(request.provider)
 							) { connect(request.provider, store) }

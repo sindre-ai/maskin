@@ -53,7 +53,7 @@ public enum ActivityGrouping {
 	/// Newest day first, newest item first within a day. Items whose parent is on the page nest
 	/// under it (oldest reply first); items without a date join the newest day.
 	public static func days(
-		_ items: [TimelineItem], now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
+		_ items: [TimelineItem], now: Date = Date(), calendar: Calendar = UIFormat.calendar, locale: Locale = UIFormat.locale
 	) -> [ActivityDay] {
 		let byEventId = Dictionary(items.compactMap { item in item.eventId.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
 		/// A thread is one level deep: a reply to a reply joins the top-level message it hangs from.
@@ -122,18 +122,18 @@ public enum ActivityGrouping {
 		case .comment(let text):
 			let flat = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
 				.filter { !$0.isEmpty }.joined(separator: " ")
-			return flat.isEmpty ? "commented" : flat
+			return flat.isEmpty ? L10n.tr("commented") : flat
 		}
 	}
 
 	/// "Today", "Yesterday", the weekday name within `weekdayWindowDays`, otherwise "6 Oct"
 	/// (with the year once it is not this year).
 	public static func dayLabel(
-		_ day: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
+		_ day: Date, now: Date = Date(), calendar: Calendar = UIFormat.calendar, locale: Locale = UIFormat.locale
 	) -> String {
-		if calendar.isDate(day, inSameDayAs: now) { return "Today" }
+		if calendar.isDate(day, inSameDayAs: now) { return L10n.tr("Today") }
 		if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
-			return "Yesterday"
+			return L10n.tr("Yesterday")
 		}
 		let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: calendar.startOfDay(for: now)).day ?? 0
 		if days > 0, days <= weekdayWindowDays {
@@ -145,7 +145,7 @@ public enum ActivityGrouping {
 
 	/// The clock time for something that happened today; nil for any other day or no date.
 	public static func timeLabel(
-		_ date: Date?, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
+		_ date: Date?, now: Date = Date(), calendar: Calendar = UIFormat.calendar, locale: Locale = UIFormat.locale
 	) -> String? {
 		guard let date, calendar.isDate(date, inSameDayAs: now) else { return nil }
 		return format(date, template: "jmm", calendar: calendar, locale: locale)

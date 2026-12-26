@@ -53,13 +53,13 @@ struct LinkedMarkdownBody: View {
 				withAnimation(MaskinMotion.standard) { expanded.toggle() }
 			}
 		} label: {
-			Text(expanded ? "Show less" : "Show all")
+			Text(expanded ? L10n.tr("Show less") : L10n.tr("Show all"))
 				.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: MaskinFontWeight.w650, relativeTo: .footnote))
 				.foregroundStyle(MaskinColor.sigInk)
 				.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
 				.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityHint(expanded ? "Shows fewer lines" : "Shows the whole text")
+		.accessibilityHint(expanded ? L10n.tr("Shows fewer lines") : L10n.tr("Shows the whole text"))
 	}
 }

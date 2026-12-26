@@ -146,7 +146,10 @@ struct StoryCardView: View {
 			.contentShape(shape)
 		}
 		.buttonStyle(.maskinPressed(.shrink))
-		.accessibilityLabel("\(card.unit): \(card.headline)\(isSeen ? "" : ", new")")
+		.accessibilityLabel(
+			L10n.tr(
+				isSeen ? "{{unit}}: {{headline}}" : "{{unit}}: {{headline}}, new",
+				["unit": card.unit, "headline": card.headline]))
 		.accessibilityHint("Opens the briefing")
 	}
 
@@ -200,7 +203,10 @@ struct StoryCardView: View {
 			.contentShape(shape)
 		}
 		.buttonStyle(.maskinPressed(.shrink))
-		.accessibilityLabel("\(card.unit): \(card.headline), \(card.formatLabel)\(isSeen ? "" : ", new")")
+		.accessibilityLabel(
+			L10n.tr(
+				isSeen ? "{{unit}}: {{headline}}, {{format}}" : "{{unit}}: {{headline}}, {{format}}, new",
+				["unit": card.unit, "headline": card.headline, "format": card.formatLabel]))
 		.accessibilityHint("Opens the briefing")
 	}
 

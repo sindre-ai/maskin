@@ -11,8 +11,8 @@ enum LinkedFileLineItems {
 		var items: [String] = []
 		// A file has no driver of its own, so the driver is whoever made it. An id never stands in
 		// for a name: until the people are read, the item is left out.
-		if let name = trimmed(creator?.name) { items.append("Driver \(name)") }
-		if let title = trimmed(properties.attachedTitle) { items.append("Attached to \(title)") }
+		if let name = trimmed(creator?.name) { items.append(L10n.tr("Driver {{name}}", ["name": name])) }
+		if let title = trimmed(properties.attachedTitle) { items.append(L10n.tr("Attached to {{title}}", ["title": title])) }
 		if let date = properties.createdAt {
 			items.append(RelativeTimeFormatter.string(for: date, now: now, style: .relative))
 		}

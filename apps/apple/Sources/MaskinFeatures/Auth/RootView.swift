@@ -37,6 +37,9 @@ private let onRuntimeReady: (AppRuntime) -> Void
 	@State private var appLock: AppLockController
 	/// The short confirmation ("Copied") any screen can ask for through the environment.
 	@State private var toast: String?
+	/// The language the screens are shown in (Settings, then the phone's). Setting the locale below
+	/// makes every `Text("literal")` look itself up in that language.
+	@State private var language: UILanguageStore
 	/// Follow device (default), Light or Dark, set from the account menu's Appearance row.
 	@AppStorage(AppearancePreference.storageKey) private var appearance: AppearancePreference = .system
 	#if os(iOS)
@@ -61,6 +64,7 @@ private let onRuntimeReady: (AppRuntime) -> Void
 			_appLockWindow = State(initialValue: AppLockWindowPresenter(
 					lock: lock, workspaceName: { [environment] in environment.workspaces.selected?.name }))
 		#endif
+		_language = State(initialValue: UILanguageStore.shared)
 		_runtime = State(initialValue: AppRuntime(environment: environment, push: push))
 		_invites = State(initialValue: Self.makeInvites(environment))
 		_chatImages = State(
@@ -75,6 +79,12 @@ private let onRuntimeReady: (AppRuntime) -> Void
 			initialValue: InternalLinkDirectory(store: { [weak environment] in
 				environment.flatMap { LinkedItemStores.store(for: $0) }
 			}))
+	}
+
+	private var languageHTTP: SettingsHTTP {
+		SettingsHTTP(
+			baseURL: environment.baseURL, clientSource: environment.clientSource,
+			credentials: environment.auth.credentialsProvider)
 	}
 
 	/// Named on the lock screen ("Use Face ID to open Værksted.").
@@ -96,6 +106,7 @@ private let onRuntimeReady: (AppRuntime) -> Void
 			}
 		}
 		.preferredColorScheme(appearance.colorScheme)
+		.environment(\.locale, language.locale)
 		.animation(reduceMotion ? nil : .default, value: auth.session != nil)
 		.animation(reduceMotion ? nil : .snappy, value: toast)
 		.appLockCover(appLock, workspaceName: lockWorkspaceName)
@@ -134,7 +145,7 @@ private let onRuntimeReady: (AppRuntime) -> Void
 				// A page of the workspace the app has no screen for (the marketplace's own address, a
 				// sub-page): say so, instead of sending the person to Safari and a login.
 				if DeepLink.isWorkspacePage(url) {
-					toast = "The app can't open this page yet."
+					toast = L10n.tr("The app can't open this page yet.")
 					return true
 				}
 				return false
@@ -164,6 +175,17 @@ private let onRuntimeReady: (AppRuntime) -> Void
 		.task(id: auth.credentials) { environment.syncEvents() }
 		.task(id: runtime.syncKey) { runtime.sync() }
 		.task(id: auth.session?.actorId) { await runtime.actorChanged(auth.session?.actorId) }
+		// The saved language overwrites the one kept on the phone, so web and iPhone agree.
+		.task(id: auth.session?.actorId) {
+			guard let actorId = auth.session?.actorId else { return }
+			await LanguageSync(store: language, api: APIProfileLanguageSource(http: languageHTTP)).pull(actorId: actorId)
+		}
+		// The person changed the phone's language: only matters while the choice is Device.
+		.onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
+			if let change = language.deviceLanguageChanged() {
+				Analytics.shared.languageChanged(from: change.from, to: change.to, source: "device")
+			}
+		}
 		.task { await runtime.updateBadge() }
 		.onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
 			runtime.timeZoneDidChange()

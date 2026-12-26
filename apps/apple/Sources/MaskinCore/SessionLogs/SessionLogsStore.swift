@@ -155,6 +155,6 @@ public final class SessionLogsStore {
 	}
 
 	private static func message(_ error: Error) -> String {
-		(error as? SessionLogsError)?.message ?? "Couldn't load the log."
+		(error as? SessionLogsError)?.message ?? L10n.tr("Couldn't load the log.")
 	}
 }

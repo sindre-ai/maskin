@@ -47,9 +47,15 @@ struct AnalyticsConsentSheet: View {
 }
 
 enum AnalyticsCopy {
-	static let explanation =
-		"Share which screens and features you use on this phone, and how often. It is tied to your account id, never your name, your email or anything you write. You can turn it off any time in Settings."
-	static let settingsTitle = "Share product usage"
-	static let settingsFooter =
-		"Which screens and features you use on this phone. Never your name, your email or anything you write."
+	static var explanation: String {
+		L10n.tr(
+			"Share which screens and features you use on this phone, and how often. It is tied to your account id, never your name, your email or anything you write. You can turn it off any time in Settings."
+		)
+	}
+	static var settingsTitle: String { L10n.tr("Share product usage") }
+	static var settingsFooter: String {
+		L10n.tr(
+			"Which screens and features you use on this phone. Never your name, your email or anything you write."
+		)
+	}
 }

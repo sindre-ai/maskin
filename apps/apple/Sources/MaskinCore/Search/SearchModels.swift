@@ -12,13 +12,13 @@ public enum SearchGroup: String, Sendable, Equatable, Hashable, CaseIterable {
 
 	public var title: String {
 		switch self {
-		case .team: "Chats"
-		case .flows: "Flows"
-		case .agents: "Agents"
-		case .people: "People"
-		case .objects: "Items"
-		case .automations: "Automations"
-		case .files: "Files"
+		case .team: L10n.tr("Chats")
+		case .flows: L10n.tr("Flows")
+		case .agents: L10n.tr("Agents")
+		case .people: L10n.tr("People")
+		case .objects: L10n.tr("Items")
+		case .automations: L10n.tr("Automations")
+		case .files: L10n.tr("Files")
 		}
 	}
 
@@ -64,10 +64,10 @@ public enum SearchFileKind: String, Sendable, Equatable, Hashable, CaseIterable 
 	/// The pill and chip word, as on the web ("Type: Pages").
 	public var title: String {
 		switch self {
-		case .image: "Images"
-		case .html: "Pages"
-		case .document: "Documents"
-		case .other: "Other files"
+		case .image: L10n.tr("Images")
+		case .html: L10n.tr("Pages")
+		case .document: L10n.tr("Documents")
+		case .other: L10n.tr("Other files")
 		}
 	}
 }
@@ -84,14 +84,14 @@ public enum SearchScope: String, Sendable, Equatable, Hashable, CaseIterable, Id
 
 	public var title: String {
 		switch self {
-		case .all: "All"
-		case .team: "Chats"
-		case .objects: "Items"
-		case .flows: "Flows"
-		case .agents: "Agents"
-		case .people: "People"
-		case .automations: "Automations"
-		case .files: "Files"
+		case .all: L10n.tr("All")
+		case .team: L10n.tr("Chats")
+		case .objects: L10n.tr("Items")
+		case .flows: L10n.tr("Flows")
+		case .agents: L10n.tr("Agents")
+		case .people: L10n.tr("People")
+		case .automations: L10n.tr("Automations")
+		case .files: L10n.tr("Files")
 		}
 	}
 

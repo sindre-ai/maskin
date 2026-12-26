@@ -39,7 +39,7 @@ struct ObjectOverviewView<Decision: View>: View {
 				}
 			} else {
 				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-					SectionHeader("Description")
+					SectionHeader(L10n.tr("Description"))
 					description
 				}
 			}
@@ -152,9 +152,10 @@ struct ObjectPropertiesCard: View {
 	/// "Tomorrow · 5 Nov", "3 days ago · 12 Oct".
 	static func dueText(_ date: Date, now: Date = Date()) -> String {
 		let relative = RelativeDateTimeFormatter()
+		relative.locale = UIFormat.locale
 		relative.dateTimeStyle = .named
 		let phrase = relative.localizedString(for: date, relativeTo: now)
-		return "\(phrase.prefix(1).uppercased() + phrase.dropFirst()) · \(date.formatted(.dateTime.day().month(.abbreviated)))"
+		return "\(phrase.prefix(1).uppercased() + phrase.dropFirst()) · \(UIFormat.date(date, .dateTime.day().month(.abbreviated)))"
 	}
 
 	/// Metadata keys a person or company keeps a phone number under.
@@ -179,7 +180,7 @@ struct ObjectPropertiesCard: View {
 
 	private func copyNumber(_ url: URL) {
 		MarkdownClipboard.copy(PhoneNumberLink.dialString(of: url))
-		showToast?("Copied")
+		showToast?(L10n.tr("Copied"))
 	}
 
 	private var rows: [(key: String, label: String, value: String)] {
@@ -187,24 +188,24 @@ struct ObjectPropertiesCard: View {
 		var core: [(key: String, value: String?)] = [
 			("Status", MaskinStatus.sentenceLabel(for: object.status)),
 			("Owner", store.ownerName),
-			("Priority", store.priority?.capitalized),
+			("Priority", store.priority.map { ObjectHeaderPriority.localized($0) ?? $0.capitalized }),
 			("Due", store.dueDate.map { Self.dueText($0) }),
-			("Created", object.createdAt?.formatted(date: .abbreviated, time: .omitted)),
-			("Last updated", object.updatedAt?.formatted(date: .abbreviated, time: .omitted)),
+			("Created", object.createdAt.map { UIFormat.date($0) }),
+			("Last updated", object.updatedAt.map { UIFormat.date($0) }),
 		]
 		core.removeAll { ($0.value ?? "").isEmpty }
 		let extra = object.metadata
 			.filter { !$0.key.hasPrefix("_") && $0.key != "previous_status" && !$0.value.isEmpty && !chipped.contains($0.key) }
 			.sorted { $0.key < $1.key }
 			.map { (key: $0.key, label: Self.label(for: $0.key), value: store.directory.name(for: $0.value) ?? $0.value) }
-		return core.map { (key: $0.key, label: $0.key, value: $0.value ?? "") } + extra
+		return core.map { (key: $0.key, label: L10n.tr($0.key), value: $0.value ?? "") } + extra
 	}
 
 	var body: some View {
 		let all = rows
 		if !all.isEmpty {
 			VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-				SectionHeader("Properties")
+				SectionHeader(L10n.tr("Properties"))
 				VStack(spacing: MaskinSpace.s6) {
 					ForEach(showAll ? all : Array(all.prefix(Self.preview)), id: \.key) { row in
 						HStack(alignment: .firstTextBaseline) {
@@ -246,7 +247,7 @@ struct ObjectPropertiesCard: View {
 						.foregroundStyle(MaskinColor.ink3)
 					}
 					if all.count > Self.preview {
-						Button(showAll ? "Show fewer" : "Show all \(all.count)") {
+						Button(showAll ? L10n.tr("Show fewer") : L10n.tr("Show all {{count}}", ["count": String(all.count)])) {
 							withAnimation(reduceMotion ? nil : MaskinMotion.standard) { showAll.toggle() }
 						}
 						.maskinText(.subhead)

@@ -52,7 +52,7 @@ public final class ConnectWithKeyStore: Identifiable {
 			key = ""
 			didConnect = true
 		} catch {
-			self.error = (error as? SettingsError)?.message ?? "Couldn't connect \(providerName)."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't connect {{name}}.", ["name": providerName])
 		}
 	}
 }
@@ -70,7 +70,7 @@ public struct APIIntegrationKeySource: IntegrationKeyAPI {
 			"POST", "api/integrations/\(provider)/connect",
 			body: try JSONEncoder().encode(Body(api_key: key, project_id: projectID)), key: idempotencyKey)
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't connect that key. Check it and try again.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't connect that key. Check it and try again."))
 		}
 	}
 }

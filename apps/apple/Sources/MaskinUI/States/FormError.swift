@@ -10,14 +10,14 @@ public struct FormError: View {
 	public var body: some View {
 		if let message, !message.isEmpty {
 			Label {
-				Text(message).maskinText(.subhead)
+				Text(MaskinWording.tr(message)).maskinText(.subhead)
 			} icon: {
 				Image(systemName: "exclamationmark.circle.fill")
 			}
 			.foregroundStyle(MaskinColor.dangerStrong)
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.accessibilityElement(children: .combine)
-			.accessibilityLabel("Error: \(message)")
+			.accessibilityLabel("Error: \(MaskinWording.tr(message))")
 		}
 	}
 }

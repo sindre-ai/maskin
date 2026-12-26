@@ -40,11 +40,11 @@ public struct AttachmentDownloader: Sendable {
 		try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 		if detail.contentOmitted {
 			guard let link = detail.downloadURL else {
-				throw FileError("\(detail.name) is too big to open here.")
+				throw FileError(L10n.tr("{{name}} is too big to open here.", ["name": detail.name]))
 			}
 			let temporary: URL
 			do { temporary = try await fetch(link) } catch {
-				throw FileError("Couldn't download \(detail.name).", isOffline: (error as? URLError)?.code == .notConnectedToInternet)
+				throw FileError(L10n.tr("Couldn't download {{name}}.", ["name": detail.name]), isOffline: (error as? URLError)?.code == .notConnectedToInternet)
 			}
 			try? manager.removeItem(at: url)
 			try manager.moveItem(at: temporary, to: url)

@@ -38,7 +38,7 @@ public struct MarkdownCardContent: View {
 					case .open:
 						if url.scheme?.lowercased() == "tel", !canPlaceCalls {
 							MarkdownClipboard.copy(PhoneNumberLink.dialString(of: url))
-							showToast?("Copied")
+							showToast?(MaskinWording.tr("Copied"))
 							return .handled
 						}
 						return .systemAction

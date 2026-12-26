@@ -23,22 +23,22 @@ struct OwnAppView: View {
 		WorkspacePage(title: store.title) {
 			PageFootnote(text: store.explanation)
 			if let callback = store.status?.callbackURL {
-				PageGroupLabel(text: "Callback URL to give the app")
+				PageGroupLabel(text: L10n.tr("Callback URL to give the app"))
 				PageCard(rows: [
 					PageRowModel(
-						id: "callback", title: "Callback URL", subtitle: callback, subtitleIsMono: true,
-						accessory: .state(PageState(copied ? "Copied" : "Copy", .plain)),
+						id: "callback", title: L10n.tr("Callback URL"), subtitle: callback, subtitleIsMono: true,
+						accessory: .state(PageState(copied ? L10n.tr("Copied") : L10n.tr("Copy"), .plain)),
 						action: { if PlainPasteboard.copy(callback) { copied = true } })
 				])
 			}
-			PageGroupLabel(text: "App ID")
+			PageGroupLabel(text: L10n.tr("App ID"))
 			PageTextField(title: store.idPlaceholder, text: $store.clientId, mono: true, isURL: true)
-			PageGroupLabel(text: "App secret")
+			PageGroupLabel(text: L10n.tr("App secret"))
 			PageTextField(
 				title: store.secretPlaceholder, text: $store.clientSecret, mono: true, isURL: true,
 				secure: true)
 			if let error = store.error { FormError(error) }
-			Button(store.isSaving ? "Saving…" : store.saveTitle) {
+			Button(store.isSaving ? L10n.tr("Saving…") : store.saveTitle) {
 				Task {
 					await store.save()
 					if store.didSave {

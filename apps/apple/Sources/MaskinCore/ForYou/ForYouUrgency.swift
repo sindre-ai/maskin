@@ -29,11 +29,11 @@ public struct ForYouUrgency: Equatable, Sendable {
 	/// words, and how long the card has waited.
 	public static func make(for card: ForYouCard, agent: String?, now: Date = Date()) -> ForYouUrgency? {
 		if card.status?.lowercased() == "blocked" {
-			return ForYouUrgency(kind: .blocking, text: "Holding up \(agent ?? "work")")
+			return ForYouUrgency(kind: .blocking, text: agent.map { L10n.tr("Holding up {{name}}", ["name": $0]) } ?? L10n.tr("Holding up work"))
 		}
 		let text = [card.decision?.summary, card.decision?.ask, card.mention?.content]
 			.compactMap { $0 }.joined(separator: " ")
-		if let due = dueDate(in: text) { return ForYouUrgency(kind: .due, text: "Due \(due)") }
+		if let due = dueDate(in: text) { return ForYouUrgency(kind: .due, text: L10n.tr("Due {{date}}", ["date": due])) }
 		if let waited = ForYouFormat.waitingNote(since: card.latestActivityAt, now: now) {
 			return ForYouUrgency(kind: .waiting, text: waited)
 		}
@@ -59,9 +59,9 @@ public enum ForYouIntent: String, Sendable, Codable, CaseIterable {
 
 	public var label: String {
 		switch self {
-		case .approvals: "Approvals"
-		case .questions: "Questions"
-		case .blocking: "Blocking"
+		case .approvals: L10n.tr("Approvals")
+		case .questions: L10n.tr("Questions")
+		case .blocking: L10n.tr("Blocking")
 		}
 	}
 
@@ -81,8 +81,8 @@ public enum ForYouFormat {
 		guard let date else { return nil }
 		let days = Int(now.timeIntervalSince(date) / 86_400)
 		if days < 1 { return nil }
-		if days >= 7 { return "held 7d+" }
-		return "held \(days)d"
+		if days >= 7 { return L10n.tr("held 7d+") }
+		return L10n.tr("held {{days}}d", ["days": String(days)])
 	}
 
 	/// "Asked 2 days ago": a card that has sat for two full days. Nothing earlier, so a fresh ask has no chip.
@@ -90,7 +90,7 @@ public enum ForYouFormat {
 		guard let date else { return nil }
 		let days = Int(now.timeIntervalSince(date) / 86_400)
 		if days < 2 { return nil }
-		if days >= 7 { return "Asked over a week ago" }
-		return "Asked \(days) days ago"
+		if days >= 7 { return L10n.tr("Asked over a week ago") }
+		return L10n.tr("Asked {{days}} days ago", ["days": String(days)])
 	}
 }

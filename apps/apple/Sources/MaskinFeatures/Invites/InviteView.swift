@@ -31,7 +31,10 @@ public struct InviteView: View {
 				case .loading:
 					ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
 				case .failed(let failure) where store.preview == nil:
-					EmptyState(symbol: "envelope.badge", title: "Can't open this invitation", message: failure.message) {
+					EmptyState(
+						symbol: "envelope.badge", title: L10n.tr("Can't open this invitation"),
+						message: failure.message
+					) {
 						if failure.isRetryable {
 							Button("Try again") { Task { await store.retry() } }
 								.buttonStyle(.secondaryAction)
@@ -85,13 +88,13 @@ public struct InviteView: View {
 			Divider()
 			row("Invited as", preview.inviteEmail)
 			Divider()
-			row("Expires", preview.expiresAt.formatted(date: .abbreviated, time: .shortened))
+			row("Expires", UIFormat.date(preview.expiresAt, date: .abbreviated, time: .shortened))
 		}
 		.background(MaskinColor.surfaceAlt, in: RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous))
 		.accessibilityElement(children: .contain)
 	}
 
-	private func row(_ title: String, _ value: String) -> some View {
+	private func row(_ title: LocalizedStringKey, _ value: String) -> some View {
 		HStack(alignment: .firstTextBaseline) {
 			Text(title).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 			Spacer(minLength: MaskinSpace.s8)
@@ -163,7 +166,8 @@ public struct InviteView: View {
 
 	private func mismatchActions(_ preview: InvitePreview) -> some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s9) {
-			Text("This invitation was sent to \(preview.inviteEmail), but you're signed in as \(store.signedInEmail ?? "another account"). Join \(preview.workspaceName) with this account anyway?")
+			let signedInAs = store.signedInEmail ?? L10n.tr("another account")
+			Text("This invitation was sent to \(preview.inviteEmail), but you're signed in as \(signedInAs). Join \(preview.workspaceName) with this account anyway?")
 				.maskinText(.subhead).foregroundStyle(MaskinColor.ink)
 				.padding(MaskinSpace.s8)
 				.frame(maxWidth: .infinity, alignment: .leading)

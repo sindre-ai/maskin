@@ -8,12 +8,12 @@ import SwiftUI
 /// for every call; this keeps the mockup's step-label column and says what the call was.
 extension ActivityStep {
 	var traceLabel: String {
-		if status == .failed { return "FAILED" }
+		if status == .failed { return L10n.tr("FAILED") }
 		switch kind {
-		case .thinking: return "THOUGHT"
+		case .thinking: return L10n.tr("THOUGHT")
 		case .toolUse: return (category ?? .other).word
-		case .text: return "WROTE"
-		case .error: return "FAILED"
+		case .text: return L10n.tr("WROTE")
+		case .error: return L10n.tr("FAILED")
 		}
 	}
 
@@ -81,7 +81,7 @@ struct ActivityStepRow: View {
 		}
 		.accessibilityElement(children: .combine)
 		.accessibilityLabel(accessibilityText)
-		.accessibilityHint(hasMore ? (open ? "Hide details" : "Show details") : "")
+		.accessibilityHint(hasMore ? (open ? L10n.tr("Hide details") : L10n.tr("Show details")) : "")
 		.accessibilityAddTraits(hasMore ? .isButton : [])
 	}
 
@@ -112,9 +112,9 @@ struct ActivityStepRow: View {
 	private var accessibilityText: String {
 		let state =
 			switch step.status {
-			case .running: "in progress"
-			case .failed: "failed"
-			case .completed: "done"
+			case .running: L10n.tr("in progress")
+			case .failed: L10n.tr("failed")
+			case .completed: L10n.tr("done")
 			}
 		return "\(step.traceLabel.capitalized), \(step.label), \(state)"
 	}
@@ -225,7 +225,7 @@ struct LiveActivityView: View {
 					.buttonStyle(.maskinPressed)
 					.disabled(!canOpen)
 					.accessibilityLabel(text)
-					.accessibilityHint(canOpen ? (isOpen ? "Hide steps" : "Show steps") : "")
+					.accessibilityHint(canOpen ? (isOpen ? L10n.tr("Hide steps") : L10n.tr("Show steps")) : "")
 				}
 				if let onStop {
 					Button {
@@ -264,7 +264,7 @@ struct LiveActivityView: View {
 					}
 					if let onToggleFollow {
 						Button(action: onToggleFollow) {
-							Text(isFollowing ? "Following on the lock screen" : "Follow on the lock screen")
+							Text(isFollowing ? L10n.tr("Following on the lock screen") : L10n.tr("Follow on the lock screen"))
 								.maskinText(.caption).fontWeight(.semibold)
 								.foregroundStyle(isFollowing ? MaskinColor.ink3 : MaskinColor.ink)
 								.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
@@ -313,13 +313,14 @@ struct LiveActivityView: View {
 		.buttonStyle(.maskinPressed)
 		.disabled(!canOpen)
 		.accessibilityLabel("Latest activity, \(line.text)")
-		.accessibilityHint(canOpen ? (isOpen ? "Hide steps" : "Show steps") : "")
+		.accessibilityHint(canOpen ? (isOpen ? L10n.tr("Hide steps") : L10n.tr("Show steps")) : "")
 	}
 
 	/// "is writing a reply" while the newest step is the agent's own words, else "is working on it".
 	private var verb: String {
 		let current = shownTurn?.steps.last(where: \.isRunning) ?? shownTurn?.currentStep
-		return current?.kind == .text || current?.kind == .thinking ? "is writing a reply" : "is working on it"
+		return current?.kind == .text || current?.kind == .thinking
+			? L10n.tr("is writing a reply") : L10n.tr("is working on it")
 	}
 
 	private var header: some View {
@@ -332,7 +333,7 @@ struct LiveActivityView: View {
 			if let start = since { ElapsedLabel(since: start) }
 			if let onToggleFollow {
 				Button(action: onToggleFollow) {
-					Text(isFollowing ? "Following" : "Follow")
+					Text(isFollowing ? L10n.tr("Following") : L10n.tr("Follow"))
 						.maskinText(.caption).fontWeight(.semibold)
 						.foregroundStyle(isFollowing ? MaskinColor.ink3 : MaskinColor.ink)
 						.padding(.horizontal, MaskinSpace.s5)
@@ -340,7 +341,9 @@ struct LiveActivityView: View {
 						.contentShape(Capsule())
 				}
 				.buttonStyle(.maskinPressed)
-				.accessibilityHint(isFollowing ? "Stops following on the lock screen" : "Follows this agent on the lock screen")
+				.accessibilityHint(
+					isFollowing
+						? L10n.tr("Stops following on the lock screen") : L10n.tr("Follows this agent on the lock screen"))
 			}
 		}
 		.accessibilityElement(children: .combine)
@@ -414,7 +417,7 @@ struct FinishedTraceView: View {
 							.foregroundStyle(MaskinColor.warning)
 							.accessibilityHidden(true)
 					}
-					Text(expanded && !turn.failed ? "Hide work" : turn.collapsedLabel)
+					Text(expanded && !turn.failed ? L10n.tr("Hide work") : turn.collapsedLabel)
 						.maskinText(.caption)
 						.foregroundStyle(turn.failed ? MaskinColor.warningStrong : MaskinColor.ink4)
 						.lineLimit(1)
@@ -431,7 +434,7 @@ struct FinishedTraceView: View {
 			.buttonStyle(.maskinPressed)
 			.disabled(turn.steps.isEmpty)
 			.accessibilityLabel("Agent activity, \(turn.summary)")
-			.accessibilityHint(turn.steps.isEmpty ? "" : (expanded ? "Collapse steps" : "Show steps"))
+			.accessibilityHint(turn.steps.isEmpty ? "" : (expanded ? L10n.tr("Collapse steps") : L10n.tr("Show steps")))
 			.accessibilityAddTraits(.isButton)
 
 			if expanded {

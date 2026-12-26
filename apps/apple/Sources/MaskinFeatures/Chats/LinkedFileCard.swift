@@ -30,7 +30,7 @@ struct LinkedFileCard: View {
 
 	/// "HTML page" has no size; any other file says what it is.
 	private var kindLine: String {
-		kind == .html ? "HTML page" : FileContentKind.label(forMime: file.mimeType)
+		kind == .html ? L10n.tr("HTML page") : FileContentKind.label(forMime: file.mimeType)
 	}
 
 	var body: some View {
@@ -100,7 +100,10 @@ struct LinkedFileCard: View {
 			} label: { headLabel }
 				.buttonStyle(.maskinPressed)
 				.accessibilityLabel("\(FileContentKind.label(forMime: file.mimeType)), \(file.name)")
-				.accessibilityHint(foldsOpen ? (expanded ? "Contracts the preview" : "Expands the preview") : "Opens the file")
+				.accessibilityHint(
+					foldsOpen
+						? (expanded ? L10n.tr("Contracts the preview") : L10n.tr("Expands the preview"))
+						: L10n.tr("Opens the file"))
 			LinkedOpenButton(target: target).padding(.top, MaskinSpace.s1)
 		}
 		.padding(.leading, MaskinSpace.s6)

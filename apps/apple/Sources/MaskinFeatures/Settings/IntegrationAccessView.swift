@@ -32,22 +32,22 @@ struct IntegrationAccessView: View {
 			switch store.phase {
 			case .loaded:
 				if store.agents.isEmpty {
-					PageStatus(text: "No agents in this workspace yet.")
+					PageStatus(text: L10n.tr("No agents in this workspace yet."))
 				} else {
-					PageGroupLabel(text: "Agent access")
+					PageGroupLabel(text: L10n.tr("Agent access"))
 					PageCard(rows: store.agents.map(row))
 				}
 				if !store.chatGrants.isEmpty {
-					PageGroupLabel(text: "Allowed in a chat")
+					PageGroupLabel(text: L10n.tr("Allowed in a chat"))
 					PageCard(rows: store.chatGrants.map(chatRow))
 				}
 				if let error = store.actionError { FormError(error) }
 				PageFootnote(
 					text: store.canManage
-						? "Applies to sessions that start after you change it."
-						: "Only owners and admins can change agent access.")
+						? L10n.tr("Applies to sessions that start after you change it.")
+						: L10n.tr("Only owners and admins can change agent access."))
 			case .failed(let message): PageStatus(text: message)
-			default: PageStatus(text: "Loading agent access")
+			default: PageStatus(text: L10n.tr("Loading agent access"))
 			}
 		}
 		.task {
@@ -59,7 +59,7 @@ struct IntegrationAccessView: View {
 			await store.load()
 		}
 		.confirmationDialog(
-			target?.name ?? "Agent",
+			target?.name ?? L10n.tr("Agent"),
 			isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
 			titleVisibility: .visible, presenting: target
 		) { agent in
@@ -76,7 +76,8 @@ struct IntegrationAccessView: View {
 			AgentActionAccessSheet(store: store, agent: agent)
 		}
 		.confirmationDialog(
-			chatTarget.map { "Remove chat access for \(agentName($0))?" } ?? "Chat access",
+			chatTarget.map { L10n.tr("Remove chat access for {{name}}?", ["name": agentName($0)]) }
+				?? L10n.tr("Chat access"),
 			isPresented: Binding(get: { chatTarget != nil }, set: { if !$0 { chatTarget = nil } }),
 			titleVisibility: .visible, presenting: chatTarget
 		) { grant in
@@ -91,15 +92,16 @@ struct IntegrationAccessView: View {
 	}
 
 	private func agentName(_ grant: ChatGrant) -> String {
-		store.agents.first { $0.id == grant.actorId }?.name ?? "this agent"
+		store.agents.first { $0.id == grant.actorId }?.name ?? L10n.tr("this agent")
 	}
 
 	private func chatRow(_ grant: ChatGrant) -> PageRowModel {
-		let name = store.agents.first { $0.id == grant.actorId }?.name ?? "An agent"
+		let name = store.agents.first { $0.id == grant.actorId }?.name ?? L10n.tr("An agent")
 		return PageRowModel(
 			id: grant.id, title: name, subtitle: grant.detail, avatar: (name, true),
 			accessory: store.busyIDs.contains(grant.id)
-				? .state(PageState("Removing", .muted)) : store.canManage ? .state(PageState("Remove", .plain)) : .none,
+				? .state(PageState(L10n.tr("Removing"), .muted))
+					: store.canManage ? .state(PageState(L10n.tr("Remove"), .plain)) : .none,
 			action: store.canManage ? { chatTarget = grant } : nil)
 	}
 
@@ -111,7 +113,7 @@ struct IntegrationAccessView: View {
 			subtitle: store.groupSummary(for: agent.id), avatar: (agent.name, true),
 			accessory: .state(
 				store.busyIDs.contains(agent.id)
-					? PageState("Saving", .muted) : PageState(level.label, level == .none ? .muted : .active)),
+					? PageState(L10n.tr("Saving"), .muted) : PageState(level.label, level == .none ? .muted : .active)),
 			action: store.canManage ? { open(agent) } : nil)
 	}
 }

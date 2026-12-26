@@ -22,8 +22,8 @@ struct ObjectRelatedView: View {
 			if groups.isEmpty {
 				if store.hasFetched {
 					EmptyState(
-						symbol: "link", title: "Nothing related yet",
-						message: "Nothing is linked to this yet. Use Link an object below to connect one.")
+						symbol: "link", title: L10n.tr("Nothing related yet"),
+						message: L10n.tr("Nothing is linked to this yet. Use Link an object below to connect one."))
 				} else {
 					LoadingSkeleton(rows: 2)
 				}
@@ -92,7 +92,11 @@ struct RelatedGroupSection: View {
 					open: onOpenObject.map { open in { open(link.otherId) } })
 			}
 			if group.links.count > Self.preview {
-				Button(showAll ? "Show fewer" : "Show all \(group.links.count)") {
+				Button(
+					showAll
+						? L10n.tr("Show fewer")
+						: L10n.tr("Show all {{count}}", ["count": UIFormat.number(group.links.count)])
+				) {
 					withAnimation(reduceMotion ? nil : MaskinMotion.standard) { showAll.toggle() }
 				}
 				.maskinText(.subhead)

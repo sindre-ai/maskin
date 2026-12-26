@@ -79,7 +79,7 @@ struct EditableDraftCard: View {
 	private var emailRows: some View {
 		VStack(spacing: 0) {
 			if let to = draft.toLine {
-				fieldRow(label: "To") {
+				fieldRow(label: L10n.tr("To")) {
 					Text(to)
 						.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold))
 						.foregroundStyle(MaskinColor.ink)
@@ -87,7 +87,7 @@ struct EditableDraftCard: View {
 				}
 				Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 			}
-			fieldRow(label: "Subject") {
+			fieldRow(label: L10n.tr("Subject")) {
 				TextField(
 					"Subject",
 					text: Binding(
@@ -122,7 +122,7 @@ struct EditableDraftCard: View {
 			get: { store.edit(for: draft).body },
 			set: { store.setBody($0, for: draft) })
 		let editor = DraftBodyEditor(
-			text: text, isEnabled: store.isEditable(draft), accessibilityLabel: draft.isPost ? "Post text" : "Message text")
+			text: text, isEnabled: store.isEditable(draft), accessibilityLabel: L10n.tr(draft.isPost ? "Post text" : "Message text"))
 		return Group {
 			if let preview = draft.postPreview, let network = preview.postNetwork {
 				// A social post is typed right in the post card, drawn as its network shows it, so the
@@ -150,7 +150,10 @@ struct EditableDraftCard: View {
 				.monospacedDigit().maskinText(.caption)
 				.foregroundStyle(used > limit ? MaskinColor.danger : MaskinColor.ink4)
 				.frame(maxWidth: .infinity, alignment: .trailing)
-				.accessibilityLabel(used > limit ? "\(used - limit) characters over the limit of \(limit)" : "\(used) of \(limit) characters")
+				.accessibilityLabel(
+					used > limit
+						? L10n.tr("{{over}} characters over the limit of {{limit}}", ["over": String(used - limit), "limit": String(limit)])
+						: L10n.tr("{{used}} of {{limit}} characters", ["used": String(used), "limit": String(limit)]))
 		}
 	}
 
@@ -210,10 +213,10 @@ struct EditableDraftCard: View {
 				store.retry(draft)
 			} else {
 				withAnimation(MaskinMotion.standard) { store.approve(draft) }
-				AccessibilityNotification.Announcement("Approved. Sending in a few seconds. Undo is available.").post()
+				AccessibilityNotification.Announcement(L10n.tr("Approved. Sending in a few seconds. Undo is available.")).post()
 			}
 		} label: {
-			Text(retrying ? "Try again" : draft.approveTitle)
+			Text(retrying ? L10n.tr("Try again") : draft.approveTitle)
 				.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .bold))
 				.foregroundStyle(MaskinSurface.onInverse)
 				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin + MaskinSpace.s4)
@@ -225,12 +228,12 @@ struct EditableDraftCard: View {
 		.disabled(!enabled)
 		.padding(.horizontal, MaskinSpace.s8)
 		.padding(.bottom, MaskinSpace.s8)
-		.accessibilityLabel(retrying ? "Try again" : draft.approveTitle)
+		.accessibilityLabel(retrying ? L10n.tr("Try again") : draft.approveTitle)
 		.accessibilityHint(hint(enabled: enabled))
 	}
 
 	private func hint(enabled: Bool) -> String {
-		store.blockedReason(draft) ?? "Sends the text as shown. You can undo for a few seconds."
+		store.blockedReason(draft) ?? L10n.tr("Sends the text as shown. You can undo for a few seconds.")
 	}
 }
 

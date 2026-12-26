@@ -14,7 +14,11 @@ struct HandoffGroup: View {
 	static func header(for sessions: [SpawnedSession]) -> String? {
 		guard sessions.count > 1 else { return nil }
 		let working = sessions.filter { $0.pill == .working }.count
-		return "Handed to \(sessions.count) agents" + (working > 0 ? " · \(working) working" : "")
+		let count = String(sessions.count)
+		if working > 0 {
+			return L10n.tr("Handed to {{count}} agents · {{working}} working", ["count": count, "working": String(working)])
+		}
+		return L10n.tr("Handed to {{count}} agents", ["count": count])
 	}
 
 	var body: some View {
@@ -55,7 +59,7 @@ struct HandoffRow: View {
 				summary
 			}
 			.buttonStyle(.maskinPressed)
-			.accessibilityHint(expanded ? "Hide details" : "Show details")
+			.accessibilityHint(expanded ? L10n.tr("Hide details") : L10n.tr("Show details"))
 			if expanded { details.transition(.opacity) }
 		}
 		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s2)
@@ -91,7 +95,7 @@ struct HandoffRow: View {
 	/// "behind Sentinel and Forge · Reading the brief": only what the data says.
 	private var caption: String? {
 		var parts: [String] = []
-		if !behind.isEmpty, session.isLive { parts.append("behind \(Self.names(behind))") }
+		if !behind.isEmpty, session.isLive { parts.append(L10n.tr("behind {{names}}", ["names": Self.names(behind)])) }
 		if let activity = session.liveActivity { parts.append(activity) }
 		return parts.isEmpty ? nil : parts.joined(separator: " · ")
 	}
@@ -99,8 +103,11 @@ struct HandoffRow: View {
 	static func names(_ names: [String]) -> String {
 		switch names.count {
 		case 0, 1: names.first ?? ""
-		case 2: "\(names[0]) and \(names[1])"
-		default: names.dropLast().joined(separator: ", ") + ", and " + (names.last ?? "")
+		case 2: L10n.tr("{{first}} and {{second}}", ["first": names[0], "second": names[1]])
+		default:
+			L10n.tr(
+				"{{list}}, and {{last}}",
+				["list": names.dropLast().joined(separator: ", "), "last": names.last ?? ""])
 		}
 	}
 
@@ -126,19 +133,19 @@ struct HandoffRow: View {
 	@ViewBuilder
 	private var statusLabel: some View {
 		switch session.pill {
-		case .queued?: pill(HandoffPill.queued.label, fg: MaskinColor.ink4, bg: MaskinSurface.fill)
+		case .queued?: pill(L10n.tr(HandoffPill.queued.label), fg: MaskinColor.ink4, bg: MaskinSurface.fill)
 		case .working?:
 			HStack(spacing: MaskinSpace.s2) {
-				Text(HandoffPill.working.label)
+				Text(L10n.tr(HandoffPill.working.label))
 				EqualiserBars()
 			}
 			.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
 			.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
 			.background(MaskinColor.sigTint, in: Capsule())
 		case .failed?:
-			pill(HandoffPill.failed.label, fg: MaskinColor.warningStrong, bg: MaskinColor.warningTint)
+			pill(L10n.tr(HandoffPill.failed.label), fg: MaskinColor.warningStrong, bg: MaskinColor.warningTint)
 		case .done?:
-			pill(HandoffPill.done.label, fg: MaskinColor.doneFg, bg: MaskinColor.doneBg)
+			pill(L10n.tr(HandoffPill.done.label), fg: MaskinColor.doneFg, bg: MaskinColor.doneBg)
 		case nil:
 			EmptyView()
 		}

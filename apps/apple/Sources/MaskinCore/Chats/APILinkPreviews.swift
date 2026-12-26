@@ -31,9 +31,9 @@ public struct APILinkPreviews: Sendable {
 			status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		} catch {
 			if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-			throw ChatsError("Couldn't reach Maskin. Check your connection and try again.")
+			throw ChatsError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
-		guard (200..<300).contains(status) else { throw ChatsError("Couldn't update the link preview.", status: status) }
+		guard (200..<300).contains(status) else { throw ChatsError(L10n.tr("Couldn't update the link preview."), status: status) }
 	}
 
 	/// Built apart from sending so tests can read the URL, headers and body.

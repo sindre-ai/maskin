@@ -189,4 +189,29 @@ describe('iPhone events and the server allowlist', () => {
 			}),
 		).not.toBeNull()
 	})
+
+	it('accepts the language events with codes only', () => {
+		expect(checkClientEvent(0, 'app_opened', { ui_language: 'da' })).toBeNull()
+		expect(
+			checkClientEvent(0, 'screen_viewed', { screen: 'For you', ui_language: 'en' }),
+		).toBeNull()
+		expect(
+			checkClientEvent(0, 'language_changed', { from: 'en', to: 'da', source: 'setting' }),
+		).toBeNull()
+		expect(
+			checkClientEvent(0, 'language_changed', { from: 'en', to: 'da', source: 'device' }),
+		).toBeNull()
+		expect(checkClientEvent(0, 'app_opened', { ui_language: 'Dansk' })).not.toBeNull()
+		expect(
+			checkClientEvent(0, 'language_changed', { from: 'en', to: 'de', source: 'setting' }),
+		).not.toBeNull()
+		expect(
+			checkClientEvent(0, 'language_changed', {
+				from: 'en',
+				to: 'da',
+				source: 'setting',
+				surface: 'ios',
+			}),
+		).not.toBeNull()
+	})
 })

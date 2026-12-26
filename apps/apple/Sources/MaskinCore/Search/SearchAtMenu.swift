@@ -55,9 +55,9 @@ public enum SearchToken: Identifiable, Sendable, Equatable, Hashable {
 	/// "Type: Chats", "Type: Bets", or the person's name.
 	public var title: String {
 		switch self {
-		case .scope(let scope): "Type: \(scope.title)"
-		case .itemType(let type): "Type: \(SearchAtMenu.plural(of: type))"
-		case .fileKind(let kind): "Type: \(kind.title)"
+		case .scope(let scope): L10n.tr("Type: {{type}}", ["type": scope.title])
+		case .itemType(let type): L10n.tr("Type: {{type}}", ["type": SearchAtMenu.plural(of: type)])
+		case .fileKind(let kind): L10n.tr("Type: {{type}}", ["type": kind.title])
 		case .person(let person): person.name
 		}
 	}
@@ -79,28 +79,41 @@ public struct SearchAtMenu: Sendable, Equatable {
 	static let itemTypes = ["bet", "task", "insight"]
 
 	/// The kinds of file the menu offers once the letters after the "@" start them, as on the web.
-	private static let fileKindOptions: [SearchAtOption] = [
-		SearchAtOption(pick: .fileKind(.image), title: "Images", alias: "@image", hint: "PNG, JPG, SVG, GIF"),
-		SearchAtOption(pick: .fileKind(.html), title: "Pages", alias: "@html", hint: "HTML files"),
-		SearchAtOption(pick: .fileKind(.document), title: "Documents", alias: "@pdf", hint: "PDF, Word, Markdown"),
-	]
+	private static var fileKindOptions: [SearchAtOption] {
+		[
+			SearchAtOption(pick: .fileKind(.image), title: L10n.tr("Images"), alias: "@image", hint: "PNG, JPG, SVG, GIF"),
+			SearchAtOption(pick: .fileKind(.html), title: L10n.tr("Pages"), alias: "@html", hint: L10n.tr("HTML files")),
+			SearchAtOption(
+				pick: .fileKind(.document), title: L10n.tr("Documents"), alias: "@pdf", hint: "PDF, Word, Markdown"),
+		]
+	}
 
 	/// The groups in the web's order, each with its alias and hint.
-	private static let groupOptions: [SearchAtOption] = [
-		SearchAtOption(pick: .scope(.team), title: "Chats", alias: "@chat", hint: "Search only chats"),
-		SearchAtOption(pick: .scope(.flows), title: "Flows", alias: "@flow", hint: "Search only flows"),
-		SearchAtOption(pick: .scope(.agents), title: "Agents", alias: "@agent", hint: "Search only agents"),
-		SearchAtOption(pick: .scope(.people), title: "People", alias: "@person", hint: "Search only people"),
-		SearchAtOption(pick: .scope(.objects), title: "Items", alias: "@item", hint: "Bets, tasks, insights"),
-		SearchAtOption(
-			pick: .scope(.automations), title: "Automations", alias: "@automation", hint: "Search only automations"),
-		SearchAtOption(pick: .scope(.files), title: "Files", alias: "@file", hint: "Pages, images, documents"),
-	]
+	private static var groupOptions: [SearchAtOption] {
+		[
+			SearchAtOption(
+				pick: .scope(.team), title: L10n.tr("Chats"), alias: "@chat", hint: L10n.tr("Search only chats")),
+			SearchAtOption(
+				pick: .scope(.flows), title: L10n.tr("Flows"), alias: "@flow", hint: L10n.tr("Search only flows")),
+			SearchAtOption(
+				pick: .scope(.agents), title: L10n.tr("Agents"), alias: "@agent", hint: L10n.tr("Search only agents")),
+			SearchAtOption(
+				pick: .scope(.people), title: L10n.tr("People"), alias: "@person", hint: L10n.tr("Search only people")),
+			SearchAtOption(
+				pick: .scope(.objects), title: L10n.tr("Items"), alias: "@item", hint: L10n.tr("Bets, tasks, insights")),
+			SearchAtOption(
+				pick: .scope(.automations), title: L10n.tr("Automations"), alias: "@automation",
+				hint: L10n.tr("Search only automations")),
+			SearchAtOption(
+				pick: .scope(.files), title: L10n.tr("Files"), alias: "@file", hint: L10n.tr("Pages, images, documents")),
+		]
+	}
 
 	/// "bet" gives "Bets", "insight" gives "Insights".
 	static func plural(of type: String) -> String {
 		let word = type.replacingOccurrences(of: "_", with: " ")
-		return (word.prefix(1).uppercased() + word.dropFirst()) + "s"
+		let title: String = (word.prefix(1).uppercased() + word.dropFirst()) + "s"
+		return L10n.tr(title)
 	}
 
 	/// True when a word of `text` starts with `needle` (both lower case).
@@ -130,7 +143,7 @@ public struct SearchAtMenu: Sendable, Equatable {
 				if startsAWord(title, with: needle) || startsAWord(type, with: needle) {
 					options.append(
 						SearchAtOption(
-							pick: .itemType(type), title: title, alias: "@\(type)", hint: "Search only \(title.lowercased())"))
+							pick: .itemType(type), title: title, alias: "@\(type)", hint: L10n.tr("Search only {{title}}", ["title": title.lowercased()])))
 				}
 			}
 		}
@@ -146,7 +159,7 @@ public struct SearchAtMenu: Sendable, Equatable {
 		let others = SearchMention.suggestions(for: text, in: people, excluding: picked)
 		return SearchAtMenu(
 			typeOptions: options, people: others,
-			typeEmptyLine: options.isEmpty && !needle.isEmpty ? "No type starts with \u{201C}@\(needle)\u{201D}." : nil,
-			peopleEmptyLine: others.isEmpty && !needle.isEmpty ? "Nobody named \u{201C}\(needle)\u{201D}." : nil)
+			typeEmptyLine: options.isEmpty && !needle.isEmpty ? L10n.tr("No type starts with \u{201C}@{{needle}}\u{201D}.", ["needle": needle]) : nil,
+			peopleEmptyLine: others.isEmpty && !needle.isEmpty ? L10n.tr("Nobody named \u{201C}{{needle}}\u{201D}.", ["needle": needle]) : nil)
 	}
 }

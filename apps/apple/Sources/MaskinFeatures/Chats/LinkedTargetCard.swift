@@ -46,7 +46,7 @@ struct LinkedTargetCard: View {
 		case .chat(let chat)?:
 			LinkedChatCard(chat: chat)
 		case .chatUnavailable?:
-			LinkedDeletedCard(kind: "chat", symbol: "message", text: "Chat not available")
+			LinkedDeletedCard(kind: "chat", symbol: "message", text: L10n.tr("Chat not available"))
 		default:
 			if target.kind != .file, store?.showsCard(target) == true { LinkedCardSkeleton() }
 		}

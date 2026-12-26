@@ -27,7 +27,7 @@ public struct APIDeletionSource: DeletionAPI {
 		let (data, status) = try await send(
 			"GET", "api/account/deletion-preview",
 			query: deleteSoleWorkspaces ? [URLQueryItem(name: "delete_sole_workspaces", value: "true")] : [])
-		guard status == 200 else { throw Self.error(status: status, data: data, fallback: "Couldn't check your account.") }
+		guard status == 200 else { throw Self.error(status: status, data: data, fallback: L10n.tr("Couldn't check your account.")) }
 		return try Self.decode(AccountDeletionPreview.self, data)
 	}
 
@@ -40,13 +40,13 @@ public struct APIDeletionSource: DeletionAPI {
 			"POST", "api/account/delete", body: body, idempotencyKey: idempotencyKey)
 		guard status == 200 else {
 			if status == 401 { throw DeletionError.wrongPassword }
-			throw Self.error(status: status, data: data, fallback: "Couldn't delete your account.")
+			throw Self.error(status: status, data: data, fallback: L10n.tr("Couldn't delete your account."))
 		}
 	}
 
 	public func workspacePreview(workspaceId: String) async throws -> WorkspaceDeletionPreview {
 		let (data, status) = try await send("GET", "api/workspaces/\(workspaceId)/deletion-preview")
-		guard status == 200 else { throw Self.error(status: status, data: data, fallback: "Couldn't check this workspace.") }
+		guard status == 200 else { throw Self.error(status: status, data: data, fallback: L10n.tr("Couldn't check this workspace.")) }
 		return try Self.decode(WorkspaceDeletionPreview.self, data)
 	}
 
@@ -57,7 +57,7 @@ public struct APIDeletionSource: DeletionAPI {
 		let (data, status) = try await send(
 			"POST", "api/workspaces/\(workspaceId)/delete", body: body, idempotencyKey: idempotencyKey)
 		guard status == 200 else {
-			throw Self.error(status: status, data: data, fallback: "Couldn't delete the workspace.")
+			throw Self.error(status: status, data: data, fallback: L10n.tr("Couldn't delete the workspace."))
 		}
 	}
 
@@ -111,13 +111,13 @@ public struct APIDeletionSource: DeletionAPI {
 			let (data, response) = try await session.data(for: request)
 			return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
 		} catch {
-			throw DeletionError("Couldn't reach Maskin. Check your connection and try again.")
+			throw DeletionError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
 	}
 
 	static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
 		do { return try JSONDecoder().decode(type, from: data) } catch {
-			throw DeletionError("Maskin sent a reply this version can't read. Update the app and try again.")
+			throw DeletionError(L10n.tr("Maskin sent a reply this version can't read. Update the app and try again."))
 		}
 	}
 
@@ -131,13 +131,13 @@ public struct APIDeletionSource: DeletionAPI {
 		let server = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error?.message
 		let clean = server?.trimmingCharacters(in: .whitespacesAndNewlines)
 		switch status {
-		case 401: return DeletionError("Your session has ended. Log in again.")
-		case 404: return DeletionError("That workspace isn't available to you any more.")
-		case 429: return DeletionError("Too many attempts. Wait a minute and try again.")
+		case 401: return DeletionError(L10n.tr("Your session has ended. Log in again."))
+		case 404: return DeletionError(L10n.tr("That workspace isn't available to you any more."))
+		case 429: return DeletionError(L10n.tr("Too many attempts. Wait a minute and try again."))
 		case 400, 403, 409:
 			if let clean, !clean.isEmpty { return DeletionError(clean) }
-			if status == 403 { return DeletionError("You can't do that here.") }
-			if status == 409 { return DeletionError("Something is blocking this. Check the list and try again.") }
+			if status == 403 { return DeletionError(L10n.tr("You can't do that here.")) }
+			if status == 409 { return DeletionError(L10n.tr("Something is blocking this. Check the list and try again.")) }
 			return DeletionError(fallback)
 		default: return DeletionError(fallback)
 		}

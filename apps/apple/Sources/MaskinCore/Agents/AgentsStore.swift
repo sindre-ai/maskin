@@ -108,7 +108,7 @@ public final class AgentsStore {
 	public func statusChips(team: String?) -> [AgentChipCount] {
 		let scoped = agents.filter { team == nil || self.team(of: $0.id) == team }
 		func count(_ status: AgentStatus) -> Int { scoped.filter { $0.status == status }.count }
-		var chips = [AgentChipCount(id: "all", label: "All", count: scoped.count)]
+		var chips = [AgentChipCount(id: "all", label: L10n.tr("All"), count: scoped.count)]
 		for status in [AgentStatus.running, .idle, .failed] {
 			chips.append(AgentChipCount(id: status.rawValue, label: status.label, count: count(status)))
 		}
@@ -350,6 +350,6 @@ public final class AgentsStore {
 	}
 
 	static func message(_ error: Error) -> String {
-		(error as? AgentsError)?.message ?? "Couldn't reach the server. Check your connection."
+		(error as? AgentsError)?.message ?? L10n.tr("Couldn't reach the server. Check your connection.")
 	}
 }

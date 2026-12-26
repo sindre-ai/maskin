@@ -43,8 +43,10 @@ struct FileContentView: View {
 			FileVideoView(data: file.data, name: file.name, mimeType: file.mimeType, revision: revision)
 		case .other:
 			EmptyState(
-				symbol: "doc", title: "No preview for this file",
-				message: "\(FileContentKind.label(forMime: file.mimeType)) · \(file.mimeType). Use Share to open it in another app.")
+				symbol: "doc", title: L10n.tr("No preview for this file"),
+				message: L10n.tr(
+						"{{kind}} · {{mime}}. Use Share to open it in another app.",
+						["kind": L10n.tr(FileContentKind.label(forMime: file.mimeType)), "mime": file.mimeType]))
 		}
 	}
 }
@@ -57,8 +59,10 @@ struct FileTooLargeView: View {
 
 	var body: some View {
 		EmptyState(
-			symbol: "doc", title: "Too large to preview",
-			message: "\(file.name) is too big to show here.\(file.downloadURL == nil ? "" : " Open it to view or save it.")"
+			symbol: "doc", title: L10n.tr("Too large to preview"),
+			message: file.downloadURL == nil
+					? L10n.tr("{{name}} is too big to show here.", ["name": file.name])
+					: L10n.tr("{{name}} is too big to show here. Open it to view or save it.", ["name": file.name])
 		) {
 			if let url = file.downloadURL {
 				Button("Open") { openURL(url) }
@@ -125,7 +129,7 @@ private struct FileImageView: View {
 				Image(decorative: image.cgImage, scale: 1)
 					.resizable().scaledToFit().accessibilityLabel(name)
 			} else if failed {
-				EmptyState(symbol: "photo", title: "Couldn't show this image")
+				EmptyState(symbol: "photo", title: L10n.tr("Couldn't show this image"))
 			} else {
 				LoadingSkeleton(rows: 3)
 			}
@@ -250,7 +254,7 @@ struct FileReviewComments: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			SectionHeader("Review comments") {
+			SectionHeader(L10n.tr("Review comments")) {
 				ShareLink(item: FileAnnotationRules.exportJSON(annotations)) {
 					Label("Export", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
 				}
@@ -274,7 +278,8 @@ struct FileReviewComments: View {
 				.foregroundStyle(MaskinColor.ink)
 				.frame(minWidth: MaskinSpace.s9, minHeight: MaskinSpace.s9)
 				.background(MaskinSurface.fillStrong, in: Circle())
-				.accessibilityLabel(annotation.pinNumber.map { "Pin \($0)" } ?? "Comment")
+				.accessibilityLabel(
+						annotation.pinNumber.map { L10n.tr("Pin {{number}}", ["number": String($0)]) } ?? L10n.tr("Comment"))
 			Text(annotation.comment)
 				.maskinText(.body)
 				.foregroundStyle(MaskinColor.ink)

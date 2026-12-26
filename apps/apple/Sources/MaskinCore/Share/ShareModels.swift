@@ -53,11 +53,15 @@ public struct ShareSkip: Sendable, Equatable {
 
 	public var message: String {
 		switch reason {
-		case .tooLarge: "\(name) is over 10 MB, so it wasn't added."
-		case .unreadable: "\(name) couldn't be read, so it wasn't added."
-		case .unsupported: "\(name) isn't something Maskin can take."
-		case .overLimit: "Only the first \(ShareLimits.maxAttachments) items were added."
-		case .truncatedText: "The text was longer than \(ShareLimits.maxTextCharacters) characters, so it was cut."
+		case .tooLarge: L10n.tr("{{name}} is over 10 MB, so it wasn't added.", ["name": name])
+		case .unreadable: L10n.tr("{{name}} couldn't be read, so it wasn't added.", ["name": name])
+		case .unsupported: L10n.tr("{{name}} isn't something Maskin can take.", ["name": name])
+		case .overLimit:
+			L10n.tr("Only the first {{count}} items were added.", ["count": String(ShareLimits.maxAttachments)])
+		case .truncatedText:
+			L10n.tr(
+				"The text was longer than {{count}} characters, so it was cut.",
+				["count": String(ShareLimits.maxTextCharacters)])
 		}
 	}
 }

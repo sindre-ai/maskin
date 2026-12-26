@@ -23,11 +23,11 @@ struct TeamRowActions {
 	var moveEarlier: (() -> Void)? = nil
 	var moveLater: (() -> Void)? = nil
 
-	var pinLabel: String { isPinned ? "Unpin" : "Pin" }
+	var pinLabel: String { isPinned ? L10n.tr("Unpin") : L10n.tr("Pin") }
 	/// The row menu says what Pin does; the swipe button has no room for it.
-	var pinMenuLabel: String { isPinned ? "Unpin" : "Pin" }
-	var readLabel: String { isUnread ? "Read" : "Unread" }
-	var readMenuLabel: String { isUnread ? "Mark read" : "Mark unread" }
+	var pinMenuLabel: String { isPinned ? L10n.tr("Unpin") : L10n.tr("Pin") }
+	var readLabel: String { isUnread ? L10n.tr("Read") : L10n.tr("Unread") }
+	var readMenuLabel: String { isUnread ? L10n.tr("Mark read") : L10n.tr("Mark unread") }
 
 	/// One button a row can offer, on a swipe or in the menu.
 	enum Item: Hashable {

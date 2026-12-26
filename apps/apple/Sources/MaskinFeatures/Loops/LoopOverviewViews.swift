@@ -22,9 +22,11 @@ struct FlowSectionHeader<Trailing: View>: View {
 		self.trailing = trailing()
 	}
 
+	private var shown: String { L10n.tr(title) }
+
 	var body: some View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
-			Text(title.uppercased())
+			Text(shown.uppercased())
 				.maskinText(.microLabelLarge)
 				.foregroundStyle(MaskinColor.ink5)
 				.lineLimit(1)
@@ -33,7 +35,7 @@ struct FlowSectionHeader<Trailing: View>: View {
 		}
 		.padding(.horizontal, MaskinSpace.s3)
 		.accessibilityElement(children: .combine)
-		.accessibilityLabel(title)
+		.accessibilityLabel(shown)
 		.accessibilityAddTraits(.isHeader)
 	}
 }
@@ -67,7 +69,7 @@ struct OutcomesSection: View {
 					FlowSectionHeader("What it produces")
 					producesRows(environment)
 				} else {
-					SectionHeader("Outcomes") {
+					SectionHeader(L10n.tr("Outcomes")) {
 						Text("\(outputs.count)").maskinText(.mono).foregroundStyle(MaskinColor.ink4)
 					}
 					ForEach(Array(outputs.prefix(6).enumerated()), id: \.element.id) { index, output in
@@ -229,7 +231,7 @@ struct LoopPostsSection: View {
 				.padding(.horizontal, MaskinSpace.s8)
 				.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous))
 				if posts.count > 3 {
-					Button(showAll ? "Show fewer" : "Show all \(posts.count)") { showAll.toggle() }
+					Button(showAll ? L10n.tr("Show fewer") : L10n.tr("Show all {{count}}", ["count": String(posts.count)])) { showAll.toggle() }
 						.buttonStyle(.maskinPressed)
 						.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 				}
@@ -239,7 +241,7 @@ struct LoopPostsSection: View {
 
 	private func row(_ post: LoopPost) -> some View {
 		let actor = directory.actor(post.actorID)
-		let name = actor?.name ?? "Someone"
+		let name = actor?.name ?? L10n.tr("Someone")
 		return VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 			HStack(spacing: MaskinSpace.s4) {
 				ActorAvatar(
@@ -264,7 +266,7 @@ struct LoopPostsSection: View {
 			.accessibilityHint("Opens the flow's timeline")
 			HStack(spacing: MaskinSpace.s6) {
 				Button {
-					runtime?.buildInChat("About \(name)'s update on this flow: ")
+					runtime?.buildInChat(L10n.tr("About {{name}}'s update on this flow: ", ["name": name]))
 				} label: {
 					Label("Discuss", systemImage: "bubble.left")
 						.maskinText(.subhead).fontWeight(.semibold)
@@ -272,7 +274,10 @@ struct LoopPostsSection: View {
 				}
 				.buttonStyle(.maskinPressed)
 				if post.replyCount > 0 {
-					Text("\(post.replyCount) \(post.replyCount == 1 ? "reply" : "replies")")
+					Text(
+						post.replyCount == 1
+							? L10n.tr("{{count}} reply", ["count": "1"])
+							: L10n.tr("{{count}} replies", ["count": String(post.replyCount)]))
 						.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 				}
 			}
@@ -322,10 +327,10 @@ struct LoopPropertiesCard: View {
 						}
 					}
 					if let created = loop.createdAt {
-						row("Created") { Text(created.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(MaskinColor.ink) }
+						row("Created") { Text(UIFormat.date(created, date: .abbreviated, time: .omitted)).foregroundStyle(MaskinColor.ink) }
 					}
 					if let updated = loop.updatedAt {
-						row("Last updated") { Text(updated.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(MaskinColor.ink) }
+						row("Last updated") { Text(UIFormat.date(updated, date: .abbreviated, time: .omitted)).foregroundStyle(MaskinColor.ink) }
 					}
 				}
 				.padding(MaskinSpace.s9)
@@ -335,7 +340,7 @@ struct LoopPropertiesCard: View {
 		}
 	}
 
-	private func row<Value: View>(_ label: String, @ViewBuilder value: () -> Value) -> some View {
+	private func row<Value: View>(_ label: LocalizedStringKey, @ViewBuilder value: () -> Value) -> some View {
 		HStack(alignment: .firstTextBaseline) {
 			Text(label).foregroundStyle(MaskinColor.ink4)
 			Spacer(minLength: MaskinSpace.s7)
@@ -361,7 +366,7 @@ struct LoopNeedsYouSection: View {
 					Button { runtime?.openObject(store.loop.id) } label: {
 						VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 							HStack(alignment: .firstTextBaseline) {
-								MonoLabel("Decision", color: MaskinColor.sigInk)
+								MonoLabel(L10n.tr("Decision"), color: MaskinColor.sigInk)
 								Spacer(minLength: MaskinSpace.s3)
 								RelativeTime(post.date, style: .compact)
 									.maskinText(.caption).foregroundStyle(MaskinColor.ink5)

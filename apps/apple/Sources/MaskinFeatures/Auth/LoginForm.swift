@@ -16,7 +16,9 @@ struct LoginForm: Equatable {
 }
 
 extension LoginForm {
-	static let sessionEndedMessage = "Session expired. Sign in again. Your queued decisions are kept."
+	static var sessionEndedMessage: String {
+		L10n.tr("Session expired. Sign in again. Your queued decisions are kept.")
+	}
 
 	/// The calm notice shown above the form after the server ended the session. A real sign-in
 	/// error takes its place (it is more specific), and a new attempt in flight hides it.
@@ -30,15 +32,21 @@ extension AuthError {
 	var message: String {
 		switch self {
 		case .invalidCredentials:
-			"That email and password don't match. Check them and try again."
+			L10n.tr("That email and password don't match. Check them and try again.")
 		case .server(let status):
-			"Maskin is having trouble right now (error \(status)). Try again in a moment."
+			L10n.tr(
+				"Maskin is having trouble right now (error {{status}}). Try again in a moment.",
+				["status": String(status)])
 		case .network:
-			"Can't reach Maskin. Check your connection and try again."
+			L10n.tr("Can't reach Maskin. Check your connection and try again.")
 		case .unreadableResponse:
-			"Maskin answered, but this version of the app couldn't read the reply. Check for an app update and try again."
+			L10n.tr(
+				"Maskin answered, but this version of the app couldn't read the reply. Check for an app update and try again."
+			)
 		case .couldNotSaveSession:
-			"Signed in, but this device wouldn't let the app save your session. Restart the app and try again."
+			L10n.tr(
+				"Signed in, but this device wouldn't let the app save your session. Restart the app and try again."
+			)
 		}
 	}
 }

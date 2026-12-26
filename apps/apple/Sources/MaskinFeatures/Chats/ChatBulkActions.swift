@@ -9,11 +9,11 @@ struct ChatBulkActions {
 
 		var title: String {
 			switch self {
-			case .pin: "Pin"
-			case .unpin: "Unpin"
-			case .markRead: "Mark read"
-			case .markUnread: "Mark unread"
-			case .archive: "Archive"
+			case .pin: L10n.tr("Pin")
+			case .unpin: L10n.tr("Unpin")
+			case .markRead: L10n.tr("Mark read")
+			case .markUnread: L10n.tr("Mark unread")
+			case .archive: L10n.tr("Archive")
 			}
 		}
 
@@ -48,6 +48,7 @@ struct ChatBulkActions {
 	/// The Undo offer for an archive of `ids` that ended as `result`: none when nothing archived.
 	static func archiveUndo(ids: [String], result: BulkResult) -> ArchiveUndo? {
 		guard result.succeeded > 0 else { return nil }
-		return ArchiveUndo(message: "Archived \(result.succeeded). Undo.", idsToRestore: ids)
+		return ArchiveUndo(
+			message: L10n.tr("Archived {{count}}. Undo.", ["count": String(result.succeeded)]), idsToRestore: ids)
 	}
 }

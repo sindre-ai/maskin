@@ -28,7 +28,7 @@ struct AgentDetailView: View {
 	/// Agents are changed by talking to someone, not through a form.
 	private func changeInChat() {
 		guard let name = store.profile?.name else { return }
-		runtime?.buildInChat("I'd like to change the agent \(name). ")
+		runtime?.buildInChat(L10n.tr("I'd like to change the agent {{name}}. ", ["name": name]))
 	}
 
 	/// Start a conversation with this agent, or straight into a live call with it.
@@ -164,7 +164,7 @@ struct AgentDetailView: View {
 	private var placeholder: some View {
 		switch store.phase {
 		case .failed(let message):
-			EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't open this agent", message: message) {
+			EmptyState(symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't open this agent"), message: message) {
 				Button("Try again") { Task { await store.refresh() } }.buttonStyle(.secondaryAction)
 			}
 		default:
@@ -204,6 +204,7 @@ struct AgentDetailContent: View {
 		case sessions = "Sessions"
 		case computer = "Computer"
 		var id: String { rawValue }
+		var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
 	}
 
 	private enum Field: Hashable { case name, owns, instructions }
@@ -358,8 +359,8 @@ struct AgentDetailContent: View {
 			Circle().fill(MaskinColor.sigInk).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
 				.accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				MonoLabel("Working now")
-				Text(title.isEmpty ? (live.currentActivity ?? "A run") : title)
+				MonoLabel(L10n.tr("Working now"))
+				Text(title.isEmpty ? (live.currentActivity ?? L10n.tr("A run")) : title)
 					.maskinText(.headline).foregroundStyle(MaskinColor.ink).lineLimit(3)
 				if let seconds = live.duration() {
 					Text("Running for \(AgentDuration.words(seconds))")
@@ -396,7 +397,7 @@ struct AgentDetailContent: View {
 		.accessibilityElement(children: .contain)
 	}
 
-	private func textButton(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
+	private func textButton(_ title: LocalizedStringKey, tint: Color, action: @escaping () -> Void) -> some View {
 		Button(action: action) {
 			Text(title).maskinText(.body).fontWeight(.semibold).foregroundStyle(tint)
 				.frame(minHeight: MaskinSpace.touchMin)
@@ -418,7 +419,7 @@ struct AgentDetailContent: View {
 		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 
-	private func stat(_ value: String, _ label: String) -> some View {
+	private func stat(_ value: String, _ label: LocalizedStringKey) -> some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 			Text(value).maskinText(.title).foregroundStyle(MaskinColor.ink)
 			Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
@@ -428,11 +429,13 @@ struct AgentDetailContent: View {
 
 	private func summary(_ page: Tab) -> String {
 		switch page {
-		case .setup: "Instructions, tools, skills"
-		case .triggers: triggers.isEmpty ? "None" : "\(triggers.count)"
-		case .objects: objects.isEmpty ? "None" : "\(objects.count)"
-		case .sessions: store.sessions.isEmpty ? "No runs yet" : "\(store.sessions.count) recent"
-		case .computer: "Live view"
+		case .setup: L10n.tr("Instructions, tools, skills")
+		case .triggers: triggers.isEmpty ? L10n.tr("None") : "\(triggers.count)"
+		case .objects: objects.isEmpty ? L10n.tr("None") : "\(objects.count)"
+		case .sessions:
+			store.sessions.isEmpty
+				? L10n.tr("No runs yet") : L10n.tr("{{count}} recent", ["count": String(store.sessions.count)])
+		case .computer: L10n.tr("Live view")
 		case .overview: ""
 		}
 	}
@@ -459,7 +462,7 @@ struct AgentDetailContent: View {
 					HStack(spacing: MaskinSpace.s7) {
 						Image(systemName: icon(page)).font(.body).foregroundStyle(MaskinColor.ink3)
 							.frame(width: MaskinSpace.s12).accessibilityHidden(true)
-						Text(page.rawValue).maskinText(.body).foregroundStyle(MaskinColor.ink)
+						Text(page.title).maskinText(.body).foregroundStyle(MaskinColor.ink)
 						Spacer(minLength: MaskinSpace.s3)
 						Text(summary(page)).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 						Image(systemName: "chevron.right")
@@ -489,7 +492,7 @@ struct AgentDetailContent: View {
 					.contentShape(Rectangle())
 			}
 			.buttonStyle(.plain)
-			Text(tab.rawValue).maskinText(.title).foregroundStyle(MaskinColor.ink)
+			Text(tab.title).maskinText(.title).foregroundStyle(MaskinColor.ink)
 		}
 	}
 
@@ -504,7 +507,7 @@ struct AgentDetailContent: View {
 			ForEach(objects) { object in
 				Button { onOpenObject(object.id) } label: {
 					HStack(spacing: MaskinSpace.s5) {
-						Text(object.title ?? "Untitled")
+						Text(object.title ?? L10n.tr("Untitled"))
 							.maskinText(.body).foregroundStyle(MaskinColor.ink).lineLimit(2)
 							.multilineTextAlignment(.leading)
 						Spacer(minLength: MaskinSpace.s3)
@@ -538,7 +541,7 @@ struct AgentDetailContent: View {
 			}
 			let shown = store.sessions.filter(sessionFilter.matches)
 			if shown.isEmpty {
-				Text(store.sessions.isEmpty ? "No runs yet." : "No sessions match.")
+				Text(store.sessions.isEmpty ? L10n.tr("No runs yet.") : L10n.tr("No sessions match."))
 					.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 					.padding(.top, MaskinSpace.s4)
 			}
@@ -558,7 +561,7 @@ struct AgentDetailContent: View {
 					Circle().fill(colors.fg).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
 						.accessibilityHidden(true)
 					VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-						Text(title.isEmpty ? "Run" : title)
+						Text(title.isEmpty ? L10n.tr("Run") : title)
 							.maskinText(.body).foregroundStyle(MaskinColor.ink)
 							.lineLimit(3).multilineTextAlignment(.leading)
 						sessionMeta(session)
@@ -570,7 +573,7 @@ struct AgentDetailContent: View {
 			}
 			.buttonStyle(.plain)
 			.disabled(onOpenLog == nil)
-			.accessibilityHint(onOpenLog == nil ? "" : "Opens the session log")
+			.accessibilityHint(onOpenLog == nil ? "" : L10n.tr("Opens the session log"))
 			if actions {
 				if session.isStoppable {
 					textButton("Stop", tint: MaskinColor.ink3) { onStop(session) }
@@ -608,7 +611,7 @@ struct AgentDetailContent: View {
 	@ViewBuilder private var setup: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s12) {
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-				SectionHeader("Instructions") {
+				SectionHeader(L10n.tr("Instructions")) {
 					Button("Change in chat", action: onChangeInChat)
 						.maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
 				}
@@ -623,7 +626,7 @@ struct AgentDetailContent: View {
 			}
 			if !profile.tools.isEmpty {
 				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-					SectionHeader("Tools")
+					SectionHeader(L10n.tr("Tools"))
 					ForEach(profile.tools) { tool in
 						HStack {
 							Text(tool.name).maskinText(.body).foregroundStyle(MaskinColor.ink)
@@ -638,7 +641,7 @@ struct AgentDetailContent: View {
 			}
 			if !profile.skills.isEmpty {
 				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-					SectionHeader("Skills")
+					SectionHeader(L10n.tr("Skills"))
 					ForEach(profile.skills, id: \.self) { skill in
 						Text(skill).maskinText(.body).foregroundStyle(MaskinColor.ink)
 							.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
@@ -648,11 +651,11 @@ struct AgentDetailContent: View {
 				}
 			}
 			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-				SectionHeader("Model")
+				SectionHeader(L10n.tr("Model"))
 				HStack {
 					Text("Model").maskinText(.body).foregroundStyle(MaskinColor.ink)
 					Spacer(minLength: MaskinSpace.s3)
-					Text(profile.llmProvider ?? "Workspace default")
+					Text(profile.llmProvider ?? L10n.tr("Workspace default"))
 						.maskinText(.body).foregroundStyle(MaskinColor.ink4)
 				}
 				.frame(minHeight: MaskinSpace.touchMin)
@@ -661,7 +664,7 @@ struct AgentDetailContent: View {
 		}
 	}
 
-	private func outlinedButton(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
+	private func outlinedButton(_ title: LocalizedStringKey, tint: Color, action: @escaping () -> Void) -> some View {
 		Button(action: action) {
 			Text(title).maskinText(.subhead).fontWeight(.semibold).foregroundStyle(tint)
 				.padding(.horizontal, MaskinSpace.s9)

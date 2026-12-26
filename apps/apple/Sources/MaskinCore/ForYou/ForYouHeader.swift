@@ -7,7 +7,7 @@ public enum ForYouHeader {
 	/// so the line reads the same as the design whatever the phone's language.
 	public static func dateLine(_ date: Date, calendar: Calendar = .current) -> String {
 		let formatter = DateFormatter()
-		formatter.locale = Locale(identifier: "en_US_POSIX")
+		formatter.locale = UILanguageState.current == .da ? UIFormat.locale : Locale(identifier: "en_US_POSIX")
 		formatter.calendar = calendar
 		formatter.timeZone = calendar.timeZone
 		formatter.dateFormat = "EEE d MMM"
@@ -18,7 +18,7 @@ public enum ForYouHeader {
 	/// spelled out letter by letter.
 	public static func spokenDate(_ date: Date, calendar: Calendar = .current) -> String {
 		let formatter = DateFormatter()
-		formatter.locale = Locale(identifier: "en_US_POSIX")
+		formatter.locale = UILanguageState.current == .da ? UIFormat.locale : Locale(identifier: "en_US_POSIX")
 		formatter.calendar = calendar
 		formatter.timeZone = calendar.timeZone
 		formatter.dateFormat = "EEEE d MMMM"
@@ -29,9 +29,14 @@ public enum ForYouHeader {
 	/// evening after. Only the first word of the name is used; with no name the greeting stands alone.
 	public static func greeting(name: String?, at date: Date, calendar: Calendar = .current) -> String {
 		let hour = calendar.component(.hour, from: date)
-		let part = hour < 12 ? "morning" : (hour < 18 ? "afternoon" : "evening")
 		let first = name?.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
-		return first.isEmpty ? "Good \(part)" : "Good \(part), \(first)"
+		if hour < 12 {
+			return first.isEmpty ? L10n.tr("Good morning") : L10n.tr("Good morning, {{name}}", ["name": first])
+		}
+		if hour < 18 {
+			return first.isEmpty ? L10n.tr("Good afternoon") : L10n.tr("Good afternoon, {{name}}", ["name": first])
+		}
+		return first.isEmpty ? L10n.tr("Good evening") : L10n.tr("Good evening, {{name}}", ["name": first])
 	}
 
 	/// The prose under the title (v3): how many decisions wait on the reader, then, when there is
@@ -46,9 +51,9 @@ public enum ForYouHeader {
 		guard loaded else { return nil }
 		var sentences: [String]
 		switch blocking.count {
-		case 0: sentences = ["Nothing is blocked on you."]
-		case 1: sentences = ["1 decision is waiting on you."]
-		case let n: sentences = ["\(n) decisions are waiting on you."]
+		case 0: sentences = [L10n.tr("Nothing is blocked on you.")]
+		case 1: sentences = [L10n.tr("1 decision is waiting on you.")]
+		case let n: sentences = [L10n.tr("{{count}} decisions are waiting on you.", ["count": String(n)])]
 		}
 		if let tail = progressClause(answered: answered, carryingOn: carryingOn) {
 			sentences.append(tail)
@@ -61,9 +66,16 @@ public enum ForYouHeader {
 		let names = naturalList(carryingOn)
 		switch (answered > 0, names) {
 		case (true, let names?):
-			return "You\u{2019}ve answered \(answered) so far, and \(names) \(carryingOn.count == 1 ? "is" : "are") carrying on."
-		case (true, nil): return "You\u{2019}ve answered \(answered) so far."
-		case (false, let names?): return "\(names) \(carryingOn.count == 1 ? "is" : "are") carrying on."
+			let slots = ["answered": String(answered), "names": names]
+			return carryingOn.count == 1
+				? L10n.tr("You\u{2019}ve answered {{answered}} so far, and {{names}} is carrying on.", slots)
+				: L10n.tr("You\u{2019}ve answered {{answered}} so far, and {{names}} are carrying on.", slots)
+		case (true, nil):
+			return L10n.tr("You\u{2019}ve answered {{answered}} so far.", ["answered": String(answered)])
+		case (false, let names?):
+			return carryingOn.count == 1
+				? L10n.tr("{{names}} is carrying on.", ["names": names])
+				: L10n.tr("{{names}} are carrying on.", ["names": names])
 		case (false, nil): return nil
 		}
 	}
@@ -73,7 +85,10 @@ public enum ForYouHeader {
 		switch names.count {
 		case 0: return nil
 		case 1: return names[0]
-		default: return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+		default:
+			return L10n.tr(
+				"{{list}} and {{last}}",
+				["list": names.dropLast().joined(separator: ", "), "last": names[names.count - 1]])
 		}
 	}
 }

@@ -95,6 +95,8 @@ struct ThreadsEntryRow: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(unread > 0 ? "Threads, \(unread) with new replies" : "Threads")
+		.accessibilityLabel(
+				unread > 0
+					? L10n.tr("Threads, {{count}} with new replies", ["count": String(unread)]) : L10n.tr("Threads"))
 	}
 }

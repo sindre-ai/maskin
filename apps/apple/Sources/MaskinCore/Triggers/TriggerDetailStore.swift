@@ -39,7 +39,7 @@ public final class TriggerDetailStore {
 
 	public var isDirty: Bool { !edit.patch(from: trigger).isEmpty }
 	public var canSave: Bool { isDirty && edit.isValid && !isSaving }
-	public var agentName: String { directory.name(trigger.targetActorID) ?? "Unknown agent" }
+	public var agentName: String { directory.name(trigger.targetActorID) ?? L10n.tr("Unknown agent") }
 
 	/// When a scheduled trigger fires next, from its stored schedule (evaluated in UTC, like the
 	/// server).
@@ -58,13 +58,13 @@ public final class TriggerDetailStore {
 	/// "In backoff until Dec 3, 10:56 AM" while an enabled trigger is waiting out a backoff, else
 	/// `nil`. Same wording and time format as the web trigger page.
 	public func backoffLabel(
-		now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+		now: Date = Date(), locale: Locale = UIFormat.locale,
 		timeZone: TimeZone = .autoupdatingCurrent
 	) -> String? {
 		guard trigger.enabled, let backoff, backoff.isActive(at: now) else { return nil }
 		let style = Date.FormatStyle(locale: locale, timeZone: timeZone)
 			.month(.abbreviated).day().hour().minute()
-		return "In backoff until \(backoff.until.formatted(style))"
+		return L10n.tr("In backoff until {{when}}", ["when": backoff.until.formatted(style)])
 	}
 
 	// MARK: Loading
@@ -176,7 +176,7 @@ public final class TriggerDetailStore {
 			onSaved?(trigger)
 		} catch {
 			trigger.enabled = previous
-			self.error = "Couldn't turn \(enabled ? "on" : "off") this trigger. \(AutomationError.message(error))"
+			self.error = TriggersStore.turnFailed(enabled: enabled, error: error)
 		}
 	}
 
@@ -188,7 +188,7 @@ public final class TriggerDetailStore {
 			isDeleted = true
 			onDeleted?(trigger.id)
 		} catch {
-			self.error = "Couldn't delete this trigger. \(AutomationError.message(error))"
+			self.error = L10n.tr("Couldn't delete this trigger. {{reason}}", ["reason": AutomationError.message(error)])
 		}
 	}
 

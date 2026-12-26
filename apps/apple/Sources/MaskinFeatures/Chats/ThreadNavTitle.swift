@@ -57,11 +57,13 @@ enum ThreadNav {
 	static func status(
 		presences: [(agent: ChatParticipant, presence: ChatAgentPresence)], flow: ChatFlowContext?
 	) -> ThreadNavStatus? {
-		if presences.count > 1, flow != nil { return .live("\(presences.count) working") }
+		if presences.count > 1, flow != nil { return .live(L10n.tr("{{count}} working", ["count": String(presences.count)])) }
 		// A flow channel is titled with the flow, so the line names who is working ("Developer working").
-		if flow != nil, let only = presences.first, presences.count == 1 { return .live("\(only.agent.name) working") }
-		if !presences.isEmpty { return .live("working") }
-		if let flow { return .quiet("\(flow.name) flow") }
+		if flow != nil, let only = presences.first, presences.count == 1 {
+			return .live(L10n.tr("{{name}} working", ["name": only.agent.name]))
+		}
+		if !presences.isEmpty { return .live(L10n.tr("working")) }
+		if let flow { return .quiet(L10n.tr("{{name}} flow", ["name": flow.name])) }
 		return nil
 	}
 
@@ -70,8 +72,8 @@ enum ThreadNav {
 	static func peopleLine(participants: [ChatParticipant], currentActorID: String) -> String {
 		let others = participants.filter { $0.id != currentActorID }
 		switch others.count {
-		case 0: return "Just you"
-		case 1: return "You and \(others[0].name)"
+		case 0: return L10n.tr("Just you")
+		case 1: return L10n.tr("You and {{name}}", ["name": others[0].name])
 		case 2: return others.map(\.name).joined(separator: ", ")
 		default: return "\(others.prefix(2).map(\.name).joined(separator: ", ")) +\(others.count - 2)"
 		}
@@ -119,7 +121,7 @@ struct ThreadNavTitle: View {
 		if let onTap {
 			Button(action: onTap) { content.contentShape(Rectangle()) }
 				.buttonStyle(.maskinPressed)
-				.accessibilityHint(hint ?? "Opens the flow")
+				.accessibilityHint(hint ?? L10n.tr("Opens the flow"))
 		} else {
 			content
 		}
@@ -203,8 +205,10 @@ struct ThreadNavAvatars: View {
 		let names = participants.map(\.name)
 		if let leadID, let lead = participants.first(where: { $0.id == leadID }) {
 			let rest = participants.filter { $0.id != leadID }.map(\.name)
-			return rest.isEmpty ? "Led by \(lead.name)" : "Led by \(lead.name), with \(rest.joined(separator: ", "))"
+			return rest.isEmpty
+				? L10n.tr("Led by {{lead}}", ["lead": lead.name])
+				: L10n.tr("Led by {{lead}}, with {{rest}}", ["lead": lead.name, "rest": rest.joined(separator: ", ")])
 		}
-		return names.isEmpty ? "People" : "People: \(names.joined(separator: ", "))"
+		return names.isEmpty ? L10n.tr("People") : L10n.tr("People: {{names}}", ["names": names.joined(separator: ", ")])
 	}
 }

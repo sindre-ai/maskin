@@ -13,18 +13,19 @@ struct LinkedLoopCard: View {
 
 	var body: some View {
 		LinkedKindCard(
-			symbol: LinkedKindSymbol.loop, eyebrow: "Loop", badge: loop.badge,
+			symbol: LinkedKindSymbol.loop, eyebrow: L10n.tr("Loop"), badge: loop.badge,
 			badgeColors: MaskinStatus.colors(for: loop.pill.isLive ? "active" : "paused"), title: loop.displayName,
 			summary: loop.summary, facts: facts, person: person, updatedAt: loop.updatedAt,
-			accessibilityName: "Loop, \(loop.badge): \(loop.displayName)", open: { open(loop.target) },
+			accessibilityName: L10n.tr("Loop, {{badge}}: {{name}}", ["badge": loop.badge, "name": loop.displayName]),
+			open: { open(loop.target) },
 			startsFolded: startsFolded)
 	}
 
 	/// Agents and Activity, left out when the loop is not in the loaded list.
 	private var facts: [LinkedKindCard.Fact] {
 		var facts: [LinkedKindCard.Fact] = []
-		if let agents = loop.agentsFact { facts.append(.init(label: "Agents", value: agents)) }
-		if let activity = loop.activity { facts.append(.init(label: "Activity", value: activity)) }
+		if let agents = loop.agentsFact { facts.append(.init(label: L10n.tr("Agents"), value: agents)) }
+		if let activity = loop.activity { facts.append(.init(label: L10n.tr("Activity"), value: activity)) }
 		return facts
 	}
 
@@ -45,17 +46,19 @@ struct LinkedTriggerCard: View {
 
 	var body: some View {
 		LinkedKindCard(
-			symbol: trigger.kind.symbol, eyebrow: "Trigger", badge: trigger.badge,
+			symbol: trigger.kind.symbol, eyebrow: L10n.tr("Trigger"), badge: trigger.badge,
 			badgeColors: MaskinStatus.colors(for: trigger.isOn ? "active" : "paused"), title: trigger.displayName,
 			summary: trigger.whenItFires, facts: facts, person: person, updatedAt: nil,
-			accessibilityName: "Trigger, \(trigger.badge): \(trigger.displayName)", open: { open(trigger.target) },
+			accessibilityName: L10n.tr(
+				"Trigger, {{badge}}: {{name}}", ["badge": trigger.badge, "name": trigger.displayName]),
+			open: { open(trigger.target) },
 			startsFolded: startsFolded)
 	}
 
 	/// Wakes: the agent's name, once the workspace's people are read.
 	private var facts: [LinkedKindCard.Fact] {
 		guard let name = person?.name, !name.isEmpty else { return [] }
-		return [.init(label: "Wakes", value: name)]
+		return [.init(label: L10n.tr("Wakes"), value: name)]
 	}
 
 	private var person: LinkedKindCard.Person? {
@@ -88,7 +91,7 @@ struct LinkedKindCard: View {
 		var seed: String?
 
 		init(actor: ActorRef?, id: String, actorsKnown: Bool) {
-			name = actor?.name ?? (actorsKnown ? "Unknown" : "")
+			name = actor?.name ?? (actorsKnown ? L10n.tr("Unknown") : "")
 			isAgent = actor?.isAgent == true
 			seed = id
 		}

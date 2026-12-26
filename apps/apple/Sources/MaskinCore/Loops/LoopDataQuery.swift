@@ -32,7 +32,7 @@ public struct URLSessionLoopDataQuery: LoopDataQuerying {
 
 	public func run(_ spec: JSONValue) async throws -> JSONValue {
 		guard let creds = await credentials(), let workspace = creds.workspaceId else {
-			throw LoopViewError("Sign in again to see this view.")
+			throw LoopViewError(L10n.tr("Sign in again to see this view."))
 		}
 		let request = try Self.request(
 			for: spec, baseURL: baseURL, clientSource: clientSource, apiKey: creds.apiKey, workspace: workspace)
@@ -41,17 +41,17 @@ public struct URLSessionLoopDataQuery: LoopDataQuerying {
 		do {
 			(data, response) = try await session.data(for: request)
 		} catch {
-			throw LoopViewError("Couldn't reach the server. Check your connection.")
+			throw LoopViewError(L10n.tr("Couldn't reach the server. Check your connection."))
 		}
 		guard let http = response as? HTTPURLResponse else {
-			throw LoopViewError("Couldn't load this number.")
+			throw LoopViewError(L10n.tr("Couldn't load this number."))
 		}
 		guard (200..<300).contains(http.statusCode) else {
 			throw LoopViewError(Self.message(status: http.statusCode, body: data))
 		}
 		guard data.count <= Self.maxBodyBytes,
 			let answer = try? JSONDecoder().decode(JSONValue.self, from: data)
-		else { throw LoopViewError("The server's answer could not be read.") }
+		else { throw LoopViewError(L10n.tr("The server's answer could not be read.")) }
 		return answer
 	}
 
@@ -63,7 +63,7 @@ public struct URLSessionLoopDataQuery: LoopDataQuerying {
 		// Encoded by hand: URLComponents leaves "+" and "&" in a value as they are.
 		let value = LoopViewBridge.canonical(spec).addingPercentEncoding(withAllowedCharacters: Self.unreserved)
 		components?.percentEncodedQueryItems = [URLQueryItem(name: "spec", value: value)]
-		guard let url = components?.url else { throw LoopViewError("This view asked for something that can't be sent.") }
+		guard let url = components?.url else { throw LoopViewError(L10n.tr("This view asked for something that can't be sent.")) }
 		var request = URLRequest(url: url)
 		request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 		request.setValue(workspace, forHTTPHeaderField: "X-Workspace-Id")
@@ -81,16 +81,16 @@ public struct URLSessionLoopDataQuery: LoopDataQuerying {
 
 	/// The server's own words for a refused query when it gave them, else a plain line per kind of failure.
 	static func message(status: Int, body: Data) -> String {
-		if status == 401 { return "Sign in again to see this view." }
+		if status == 401 { return L10n.tr("Sign in again to see this view.") }
 		if status == 400 || status == 422 {
 			if let text = (try? JSONDecoder().decode(JSONValue.self, from: body))?["error"]?.stringValue,
 				!text.isEmpty, text.count <= 200
 			{
 				return text
 			}
-			return "The server did not accept this query."
+			return L10n.tr("The server did not accept this query.")
 		}
-		if status == 429 || status >= 500 { return "The server may be busy. Try again." }
-		return "Couldn't load this number."
+		if status == 429 || status >= 500 { return L10n.tr("The server may be busy. Try again.") }
+		return L10n.tr("Couldn't load this number.")
 	}
 }

@@ -110,7 +110,7 @@ public final class ComputerModel {
 			stream = nil
 			controlling = false
 			// A closed live stream is an idle computer going to sleep, not a fault.
-			phase = wasLive ? .idle : .failed("Couldn't connect to the desktop.")
+			phase = wasLive ? .idle : .failed(L10n.tr("Couldn't connect to the desktop."))
 		}
 	}
 

@@ -189,7 +189,7 @@ public struct APIObjectsRemote: ObjectsRemote {
 			let title = dto.targetTitle?.isEmpty == false ? dto.targetTitle : nil
 			return ObjectLink(
 				id: dto.id, relation: dto.type, isOutgoing: true, otherId: dto.targetId,
-				otherType: dto.targetType, otherTitle: title ?? "Untitled")
+				otherType: dto.targetType, otherTitle: title ?? L10n.tr("Untitled"))
 		} catch {
 			throw Self.wrap(error)
 		}
@@ -259,7 +259,7 @@ public struct APIObjectsRemote: ObjectsRemote {
 	}
 
 	public func editComment(eventId: Int, content: String) async throws {
-		guard let raw else { throw ObjectsError("Editing a comment isn't available here.") }
+		guard let raw else { throw ObjectsError(L10n.tr("Editing a comment isn't available here.")) }
 		let request = await makeEditCommentRequest(eventId: eventId, content: content, transport: raw)
 		let data: Data
 		let response: URLResponse
@@ -293,9 +293,9 @@ public struct APIObjectsRemote: ObjectsRemote {
 	static func editCommentResult(status: Int) throws {
 		switch status {
 		case 200..<300: return
-		case 403: throw ObjectsError("Only the person who wrote a comment can edit it.")
-		case 404: throw ObjectsError("That comment is gone.")
-		default: throw ObjectsError("The server couldn't save the edit.")
+		case 403: throw ObjectsError(L10n.tr("Only the person who wrote a comment can edit it."))
+		case 404: throw ObjectsError(L10n.tr("That comment is gone."))
+		default: throw ObjectsError(L10n.tr("The server couldn't save the edit."))
 		}
 	}
 
@@ -368,7 +368,7 @@ public struct APIObjectsRemote: ObjectsRemote {
 	}
 
 	private static func failure(_ output: some Any) -> ObjectsError {
-		ObjectsError("The server couldn't complete that request.")
+		ObjectsError(L10n.tr("The server couldn't complete that request."))
 	}
 
 	static func wrap(_ error: Error) -> ObjectsError {
@@ -383,12 +383,12 @@ public struct APIObjectsRemote: ObjectsRemote {
 				]
 				return ObjectsError(
 					offline.contains(url.code)
-						? "You're offline." : "Couldn't reach the server.",
+						? L10n.tr("You're offline.") : L10n.tr("Couldn't reach the server."),
 					isOffline: offline.contains(url.code))
 			}
 			current = (e as? ClientError)?.underlyingError
 		}
-		return ObjectsError("Something went wrong. Try again.")
+		return ObjectsError(L10n.tr("Something went wrong. Try again."))
 	}
 }
 
@@ -436,7 +436,7 @@ private struct ObjectDTO: Decodable {
 			switch value {
 			case .string(let s) where !s.isEmpty: scalars[key] = s
 			case .number(let n): scalars[key] = n.rounded() == n ? String(Int(n)) : String(n)
-			case .bool(let b): scalars[key] = b ? "Yes" : "No"
+			case .bool(let b): scalars[key] = b ? L10n.tr("Yes") : L10n.tr("No")
 			default: break
 			}
 		}
@@ -512,7 +512,7 @@ private struct GraphDTO: Decodable {
 			return ObjectLink(
 				id: rel.id, relation: rel.type, isOutgoing: outgoing, otherId: otherId,
 				otherType: known?.type ?? (outgoing ? rel.targetType : rel.sourceType),
-				otherTitle: (title?.isEmpty == false ? title : nil) ?? "Untitled",
+				otherTitle: (title?.isEmpty == false ? title : nil) ?? L10n.tr("Untitled"),
 				otherStatus: known?.status, otherDriver: known?.driver)
 		}
 		let edges = (relationships ?? []).map {
@@ -577,7 +577,7 @@ extension APIObjectsRemote: ObjectDraftsRemote {
 	}
 
 	public func approve(objectId: String, contentHash: String, idempotencyKey: String) async throws -> ObjectPreview {
-		guard let raw else { throw ObjectApprovalError.other("Approving isn't available here.") }
+		guard let raw else { throw ObjectApprovalError.other(L10n.tr("Approving isn't available here.")) }
 		let request = await makeApprovalRequest(
 			objectId: objectId, contentHash: contentHash, idempotencyKey: idempotencyKey, transport: raw)
 		let data: Data
@@ -586,7 +586,7 @@ extension APIObjectsRemote: ObjectDraftsRemote {
 			(data, response) = try await raw.session.data(for: request)
 		} catch {
 			let offline = Self.wrap(error).isOffline
-			throw offline ? ObjectApprovalError.offline : ObjectApprovalError.other("Couldn't reach Maskin.")
+			throw offline ? ObjectApprovalError.offline : ObjectApprovalError.other(L10n.tr("Couldn't reach Maskin."))
 		}
 		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		return try Self.approvalResult(status: status, body: data)
@@ -631,7 +631,7 @@ extension APIObjectsRemote: ObjectDraftsRemote {
 		case 200..<300:
 			struct Approved: Decodable { var preview: FeedPreviewDTO }
 			guard let approved = try? JSONDecoder().decode(Approved.self, from: body) else {
-				throw ObjectApprovalError.other("Maskin sent a reply this version can't read.")
+				throw ObjectApprovalError.other(L10n.tr("Maskin sent a reply this version can't read."))
 			}
 			return approved.preview.model
 		case 409: throw ObjectApprovalError.changed
@@ -640,7 +640,7 @@ extension APIObjectsRemote: ObjectDraftsRemote {
 			throw ObjectApprovalError.incomplete(detail)
 		case 403: throw ObjectApprovalError.notAllowed
 		case 404: throw ObjectApprovalError.notFound
-		default: throw ObjectApprovalError.other("The server couldn't approve this draft.")
+		default: throw ObjectApprovalError.other(L10n.tr("The server couldn't approve this draft."))
 		}
 	}
 }

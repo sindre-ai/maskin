@@ -315,10 +315,10 @@ public enum AgentSessionFilter: String, CaseIterable, Identifiable, Sendable {
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .all: "All"
-		case .running: "Running"
-		case .done: "Done"
-		case .failed: "Failed"
+		case .all: L10n.tr("All")
+		case .running: L10n.tr("Running")
+		case .done: L10n.tr("Done")
+		case .failed: L10n.tr("Failed")
 		}
 	}
 
@@ -335,12 +335,12 @@ public enum AgentSessionFilter: String, CaseIterable, Identifiable, Sendable {
 extension AgentSession {
 	/// The pill beside a session: Working, Done, Failed, Stopped.
 	public var stateLabel: String {
-		if isActive { return "Working" }
-		if isPaused { return "Disabled" }
+		if isActive { return L10n.tr("Working") }
+		if isPaused { return L10n.tr("Disabled") }
 		switch status {
-		case "completed": return "Done"
-		case "failed", "timeout": return "Failed"
-		case "stopped", "cancelled": return "Stopped"
+		case "completed": return L10n.tr("Done")
+		case "failed", "timeout": return L10n.tr("Failed")
+		case "stopped", "cancelled": return L10n.tr("Stopped")
 		default: return status.capitalized
 		}
 	}

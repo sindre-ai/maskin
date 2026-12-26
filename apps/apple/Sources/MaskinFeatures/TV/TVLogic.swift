@@ -9,26 +9,34 @@ import MaskinCore
 public enum TVQuickReplies {
 	public static func chips(lastMessage: String?) -> [String] {
 		let text = (lastMessage ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-		if text.hasSuffix("?") { return ["Yes", "No", "Tell me more"] }
-		if text.isEmpty { return ["Hello", "What needs me?", "Thanks"] }
-		return ["Thanks", "Got it", "Show me"]
+		if text.hasSuffix("?") { return [L10n.tr("Yes"), L10n.tr("No"), L10n.tr("Tell me more")] }
+		if text.isEmpty { return [L10n.tr("Hello"), L10n.tr("What needs me?"), L10n.tr("Thanks")] }
+		return [L10n.tr("Thanks"), L10n.tr("Got it"), L10n.tr("Show me")]
 	}
 }
 
 /// The Search screen's suggestion chips and the "UNDERSTOOD AS" line over the answer.
 public enum TVSearchGuide {
-	public static let suggestions = ["What needs me?", "Northwind", "Outreach", "Pricing"]
+	public static var suggestions: [String] { [L10n.tr("What needs me?"), "Northwind", "Outreach", L10n.tr("Pricing")] }
 
 	/// How the query was read: which kinds of result it found, in the order they are listed.
 	public static func understoodAs(query: String, sections: [SearchSection]) -> String? {
 		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !trimmed.isEmpty else { return nil }
 		let found = sections.filter { !$0.results.isEmpty }
-		guard !found.isEmpty else { return "Nothing in the workspace matches \u{201C}\(trimmed)\u{201D}" }
+		guard !found.isEmpty else {
+			return L10n.tr("Nothing in the workspace matches \u{201C}{{query}}\u{201D}", ["query": trimmed])
+		}
 		let kinds = found.map { $0.group.title.lowercased() }
-		let list = kinds.count > 1 ? kinds.dropLast().joined(separator: ", ") + " and " + kinds[kinds.count - 1] : kinds[0]
+		let list =
+			kinds.count > 1
+			? L10n.tr("{{items}} and {{last}}", ["items": kinds.dropLast().joined(separator: ", "), "last": kinds[kinds.count - 1]])
+			: kinds[0]
 		let total = found.reduce(0) { $0 + $1.results.count }
-		return "\u{201C}\(trimmed)\u{201D} in \(list), \(total) \(total == 1 ? "result" : "results")"
+		let slots = ["query": trimmed, "list": list, "total": String(total)]
+		return total == 1
+			? L10n.tr("\u{201C}{{query}}\u{201D} in {{list}}, 1 result", slots)
+			: L10n.tr("\u{201C}{{query}}\u{201D} in {{list}}, {{total}} results", slots)
 	}
 }
 
@@ -49,11 +57,11 @@ public enum TVProfileRow: String, CaseIterable, Identifiable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .agents: "Agents"
-		case .marketplace: "Marketplace"
-		case .artefacts: "Artefacts"
-		case .settings: "Settings"
-		case .autonomy: "Autonomy"
+		case .agents: L10n.tr("Agents")
+		case .marketplace: L10n.tr("Marketplace")
+		case .artefacts: L10n.tr("Artefacts")
+		case .settings: L10n.tr("Settings")
+		case .autonomy: L10n.tr("Autonomy")
 		}
 	}
 
@@ -74,7 +82,7 @@ public enum TVProfileRow: String, CaseIterable, Identifiable, Sendable {
 public enum TVConfirmCopy {
 	public static func message(for option: DecisionOption) -> String {
 		let lines = option.consequences.filter { !$0.isEmpty }
-		return lines.isEmpty ? "This can't be undone once it goes out." : lines.joined(separator: "\n")
+		return lines.isEmpty ? L10n.tr("This can't be undone once it goes out.") : lines.joined(separator: "\n")
 	}
 }
 
@@ -110,8 +118,8 @@ public struct TVHandoff: Equatable, Sendable {
 public enum TVDecisionAge {
 	public static func heldTag(since date: Date, now: Date = Date()) -> String? {
 		let hours = Int(now.timeIntervalSince(date) / 3600)
-		if hours >= 48 { return "held \(hours / 24)d" }
-		if hours >= 24 { return "held 1d" }
+		if hours >= 48 { return L10n.tr("held {{days}}d", ["days": String(hours / 24)]) }
+		if hours >= 24 { return L10n.tr("held 1d") }
 		return nil
 	}
 }

@@ -14,13 +14,13 @@ enum BriefingChat {
 	/// `oneToOne` finds (or starts) the Chief of Staff's ordinary chat instead of the briefing's own.
 	static func resolve(environment: AppEnvironment, oneToOne: Bool = false) async throws -> (conversationID: String, lead: ChatParticipant) {
 		guard let workspaceID = environment.workspaceId, environment.auth.session != nil else {
-			throw Failure(message: "Choose a workspace first.")
+			throw Failure(message: L10n.tr("Choose a workspace first."))
 		}
 		let source = APIChatsSource(client: environment.client, workspaceID: workspaceID)
 		let list = ConversationsStore(api: source, events: nil, cache: nil)
 		await list.loadActors()
 		guard let chief = list.actors.first(where: \.isChiefOfStaff) else {
-			throw Failure(message: "This workspace has no Chief of Staff to brief you.")
+			throw Failure(message: L10n.tr("This workspace has no Chief of Staff to brief you."))
 		}
 		await list.refresh()
 		let existing =
@@ -81,7 +81,7 @@ extension LiveMeetingSession {
 			setSpeechRate: { SpeechReader.shared.rate = $0 })
 		#else
 		return LiveVoiceController.Ports(
-			startListening: { _ in "Live calls need an iPhone or iPad." },
+			startListening: { _ in L10n.tr("Live calls need an iPhone or iPad.") },
 			stopListening: {}, isListening: { false },
 			speak: { _, _ in }, stopSpeaking: {}, isSpeaking: { false }, send: send)
 		#endif

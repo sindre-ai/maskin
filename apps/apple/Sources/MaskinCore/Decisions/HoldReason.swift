@@ -5,12 +5,14 @@ import Foundation
 /// the same comment, so the timeline shows why.
 public enum HoldReason {
 	/// The one-tap reasons under the text field, from the design.
-	public static let presets = [
-		"Not until the Acme call on Thursday",
-		"I need the numbers first",
-		"Not this cycle \u{2014} it can wait",
-		"I don\u{2019}t agree with the recommendation",
-	]
+	public static var presets: [String] {
+		[
+			L10n.tr("Not until the Acme call on Thursday"),
+			L10n.tr("I need the numbers first"),
+			L10n.tr("Not this cycle \u{2014} it can wait"),
+			L10n.tr("I don\u{2019}t agree with the recommendation"),
+		]
+	}
 
 	/// Whether an option label is a hold ("Hold", "Hold for now"). A plain word match: an option
 	/// merely containing "hold" ("Withhold payment") is not one.
@@ -36,12 +38,14 @@ public enum HoldReason {
 
 	/// The grey note on a decided card: "Held \u{00B7} your reason: ...", or "none given".
 	public static func note(for reason: String?) -> String {
-		"Held \u{00B7} your reason: \(normalized(reason) ?? "none given")"
+		L10n.tr("Held \u{00B7} your reason: {{reason}}", ["reason": normalized(reason) ?? L10n.tr("none given")])
 	}
 
 	/// The sheet's subtitle: who waits rather than guessing.
 	public static func subtitle(agent: String?) -> String {
-		let who = agent.flatMap { normalized($0) } ?? "The agent"
-		return "\(who) waits rather than guessing. One sentence is enough \u{2014} it goes on the timeline."
+		let who = agent.flatMap { normalized($0) } ?? L10n.tr("The agent")
+		return L10n.tr(
+			"{{agent}} waits rather than guessing. One sentence is enough \u{2014} it goes on the timeline.",
+			["agent": who])
 	}
 }

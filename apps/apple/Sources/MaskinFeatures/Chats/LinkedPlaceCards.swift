@@ -42,11 +42,11 @@ struct LinkedPlaceFace {
 extension LinkedPlaceFace {
 	init(agent: LinkedAgent) {
 		var facts: [Fact] = []
-		if let lastActive = agent.lastActive { facts.append(Fact(label: "Last active", date: lastActive)) }
-		facts.append(Fact(label: "Skills", text: String(agent.skillCount)))
+		if let lastActive = agent.lastActive { facts.append(Fact(label: L10n.tr("Last active"), date: lastActive)) }
+		facts.append(Fact(label: L10n.tr("Skills"), text: String(agent.skillCount)))
 		let badge: Badge? = agent.isWorking.map {
-			$0 ? Badge(text: "Working now", colors: MaskinStatus.patina, pulses: true)
-				: Badge(text: "Idle", colors: MaskinStatus.fallback)
+			$0 ? Badge(text: L10n.tr("Working now"), colors: MaskinStatus.patina, pulses: true)
+				: Badge(text: L10n.tr("Idle"), colors: MaskinStatus.fallback)
 		}
 		self.init(
 			target: agent.target, symbol: "cpu", kindLabel: "Agent", badge: badge, title: agent.displayName,
@@ -57,7 +57,7 @@ extension LinkedPlaceFace {
 	init(chat: LinkedChat) {
 		let badge = chat.badge.map { Badge(text: $0, colors: MaskinStatus.fallback) }
 		var facts: [Fact] = []
-		if let people = chat.peopleLine { facts.append(Fact(label: "People", text: people)) }
+		if let people = chat.peopleLine { facts.append(Fact(label: L10n.tr("People"), text: people)) }
 		self.init(
 			target: chat.target, symbol: "message", kindLabel: "Chat", badge: badge, title: chat.displayTitle,
 			summary: chat.summary, facts: facts, personID: chat.lastAuthorID, personName: chat.lastAuthorName,

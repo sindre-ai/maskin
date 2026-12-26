@@ -180,8 +180,9 @@ import Foundation
 				let outcome = try await MaskinIntentsContext.current.ask(agentID: agent.id, message: message)
 				let line =
 					switch outcome {
-					case .queued: "Queued your message for \(agent.name). It sends as soon as you're online."
-					case .started: "Started a conversation with \(agent.name)."
+					case .queued:
+						L10n.tr("Queued your message for {{agent}}. It sends as soon as you're online.", ["agent": agent.name])
+					case .started: L10n.tr("Started a conversation with {{agent}}.", ["agent": agent.name])
 					}
 				return .result(dialog: IntentDialog(stringLiteral: line))
 			} catch let error as IntentsError {
@@ -215,7 +216,7 @@ import Foundation
 		public func perform() async throws -> some IntentResult & ProvidesDialog {
 			do {
 				try await MaskinIntentsContext.current.run(agentID: agent.id, prompt: prompt)
-				return .result(dialog: IntentDialog(stringLiteral: "\(agent.name) is on it."))
+				return .result(dialog: IntentDialog(stringLiteral: L10n.tr("{{agent}} is on it.", ["agent": agent.name])))
 			} catch let error as IntentsError {
 				throw AgentIntentError(error.message)
 			}
@@ -248,7 +249,8 @@ import Foundation
 				throw AgentIntentError(error.message)
 			}
 			guard let link else {
-				throw AgentIntentError("You haven't talked to \(agent.name) yet. Ask them something first.")
+				throw AgentIntentError(
+					L10n.tr("You haven't talked to {{agent}} yet. Ask them something first.", ["agent": agent.name]))
 			}
 			IntentDeepLinkRelay.open(link.url)
 			return .result()

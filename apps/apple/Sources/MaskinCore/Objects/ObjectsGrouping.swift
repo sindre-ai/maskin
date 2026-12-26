@@ -11,10 +11,10 @@ public enum ObjectsGrouping: String, Sendable, CaseIterable, Identifiable, Codab
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .attention: "Attention"
-		case .type: "Type"
-		case .status: "Status"
-		case .none: "None"
+		case .attention: L10n.tr("Attention")
+		case .type: L10n.tr("Type")
+		case .status: L10n.tr("Status")
+		case .none: L10n.tr("None")
 		}
 	}
 }
@@ -79,7 +79,7 @@ public enum ObjectsGrouper {
 		switch grouping {
 		case .attention:
 			let buckets: [(id: String, title: String)] = [
-				("processing", "Processing"), ("needs_you", "Needs you"), ("other", "Other"),
+				("processing", L10n.tr("Processing")), ("needs_you", L10n.tr("Needs you")), ("other", L10n.tr("Other")),
 			]
 			func bucket(_ object: WorkObject) -> String {
 				if ObjectsUrgency.needsYou(object) { return "needs_you" }
@@ -108,7 +108,7 @@ public enum ObjectsGrouper {
 				let kindName = ObjectTypeCatalog.pluralLabel(for: kind, displayName: schema.displayName(for: kind))
 				return group(sorted.filter { $0.type == kind }, by: .status, schema: schema, type: kind, sort: sort, reversed: reversed).map {
 					ObjectGroup(
-						id: "\(kind)/\($0.id)", title: "\(kindName) · \($0.title ?? $0.id)", objects: $0.objects,
+						id: "\(kind)/\($0.id)", title: L10n.tr("{{type}} · {{status}}", ["type": kindName, "status": $0.title ?? $0.id]), objects: $0.objects,
 						status: $0.status, type: kind)
 				}
 			}
@@ -133,7 +133,8 @@ public enum ObjectsGrouper {
 		case "waiting_for_input": words = "Needs you"
 		default: words = status.replacingOccurrences(of: "_", with: " ")
 		}
-		return words.prefix(1).uppercased() + words.dropFirst()
+		let title: String = words.prefix(1).uppercased() + words.dropFirst()
+		return L10n.tr(title)
 	}
 
 	private static func typeOrder(of objects: [WorkObject], schema: ObjectsSchema) -> [String] {

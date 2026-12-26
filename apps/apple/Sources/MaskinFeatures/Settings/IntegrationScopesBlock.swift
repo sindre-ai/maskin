@@ -53,25 +53,26 @@ struct IntegrationScopesBlock: View {
 
 	var body: some View {
 		if let scopes = store.scopes {
-			PageGroupLabel(text: "Installation")
+			PageGroupLabel(text: L10n.tr("Installation"))
 			PageCard(rows: [
 				PageRowModel(
 					id: "owner", title: scopes.owner ?? providerName,
-					subtitle: scopes.missing.isEmpty ? nil : "Needs new permissions",
+					subtitle: scopes.missing.isEmpty ? nil : L10n.tr("Needs new permissions"),
 					accessory: .state(
-						!scopes.isActive ? PageState("Reconnect", .notice)
-							: scopes.missing.isEmpty ? PageState("Active", .active) : PageState("Update needed", .notice)))
+						!scopes.isActive ? PageState(L10n.tr("Reconnect"), .notice)
+							: scopes.missing.isEmpty
+								? PageState(L10n.tr("Active"), .active) : PageState(L10n.tr("Update needed"), .notice)))
 			])
 			if !scopes.granted.isEmpty || !scopes.missing.isEmpty {
-				PageGroupLabel(text: "Scopes")
+				PageGroupLabel(text: L10n.tr("Scopes"))
 				PageCard(
 					rows: scopes.granted.map {
-						PageRowModel(id: "g-\($0)", title: $0, accessory: .state(PageState("Granted", .active)))
+						PageRowModel(id: "g-\($0)", title: $0, accessory: .state(PageState(L10n.tr("Granted"), .active)))
 					}
 						+ scopes.missing.map {
 							PageRowModel(
-								id: "m-\($0)", title: $0, subtitle: "Reconnect to approve.",
-								accessory: .state(PageState("Requested", .notice)))
+								id: "m-\($0)", title: $0, subtitle: L10n.tr("Reconnect to approve."),
+								accessory: .state(PageState(L10n.tr("Requested"), .notice)))
 						})
 			}
 			if scopes.needsReconnect, let onReconnect {

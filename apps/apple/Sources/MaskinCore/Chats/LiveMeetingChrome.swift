@@ -39,19 +39,23 @@ public enum LiveMeetingChrome {
 		calendar: Calendar = .current
 	) -> String {
 		switch origin {
-		case .thread: "\(threadTitle) · live"
+		case .thread: L10n.tr("{{thread}} · live", ["thread": threadTitle])
 		case .ownThread: "\(leadName) · \(format("EEE HH:mm", startedAt, calendar))"
 		}
 	}
 
 	/// "LIVE MEETING · STARTED 14:02", 24-hour local time.
 	public static func dividerLabel(_ edge: LiveCallDivider.Edge, at date: Date, calendar: Calendar = .current) -> String {
-		"LIVE MEETING · \(edge.rawValue.uppercased()) \(format("HH:mm", date, calendar))"
+		let time = format("HH:mm", date, calendar)
+		switch edge {
+		case .started: return L10n.tr("LIVE MEETING · STARTED {{time}}", ["time": time])
+		case .ended: return L10n.tr("LIVE MEETING · ENDED {{time}}", ["time": time])
+		}
 	}
 
 	private static func format(_ pattern: String, _ date: Date, _ calendar: Calendar) -> String {
 		let formatter = DateFormatter()
-		formatter.locale = Locale(identifier: "en_US_POSIX")
+		formatter.locale = UILanguageState.current == .da ? UIFormat.locale : Locale(identifier: "en_US_POSIX")
 		formatter.calendar = calendar
 		formatter.timeZone = calendar.timeZone
 		formatter.dateFormat = pattern

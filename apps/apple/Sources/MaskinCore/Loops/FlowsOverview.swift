@@ -6,18 +6,18 @@ public enum LoopStage: CaseIterable, Sendable, Equatable {
 
 	public var title: String {
 		switch self {
-		case .pilot: "Pilot"
-		case .supervised: "Supervised"
-		case .live: "Live"
+		case .pilot: L10n.tr("Pilot")
+		case .supervised: L10n.tr("Supervised")
+		case .live: L10n.tr("Live")
 		}
 	}
 
 	/// The one line under the chips.
 	public var note: String {
 		switch self {
-		case .pilot: "Agents ask before every action."
-		case .supervised: "Agents act inside guardrails and ask on the rest."
-		case .live: "Agents act and report."
+		case .pilot: L10n.tr("Agents ask before every action.")
+		case .supervised: L10n.tr("Agents act inside guardrails and ask on the rest.")
+		case .live: L10n.tr("Agents act and report.")
 		}
 	}
 
@@ -72,15 +72,18 @@ public enum FlowsOverview {
 	public static func needsYouLine(_ loops: [LoopSummary]) -> String? {
 		guard !loops.isEmpty else { return nil }
 		let needing = loops.filter { $0.status.isLive && ($0.pill == .waitingOnYou || $0.waitingCount > 0) }.count
-		guard needing > 0 else { return "Nothing needs you." }
-		return "\(needing) of \(loops.count) \(loops.count == 1 ? "flow needs" : "flows need") you."
+		guard needing > 0 else { return L10n.tr("Nothing needs you.") }
+		let slots = ["needing": String(needing), "total": String(loops.count)]
+		return loops.count == 1
+			? L10n.tr("{{needing}} of {{total}} flow needs you.", slots)
+			: L10n.tr("{{needing}} of {{total}} flows need you.", slots)
 	}
 
 	/// "2 open · 5 closed" under a card's figure; nil when the flow has no work yet.
 	public static func workLine(_ loop: LoopSummary) -> String? {
 		var parts: [String] = []
-		if loop.inProgressCount > 0 { parts.append("\(loop.inProgressCount) open") }
-		if loop.closedCount > 0 { parts.append("\(loop.closedCount) closed") }
+		if loop.inProgressCount > 0 { parts.append(L10n.tr("{{count}} open", ["count": String(loop.inProgressCount)])) }
+		if loop.closedCount > 0 { parts.append(L10n.tr("{{count}} closed", ["count": String(loop.closedCount)])) }
 		return parts.isEmpty ? nil : parts.joined(separator: " · ")
 	}
 
@@ -94,7 +97,9 @@ public enum FlowsOverview {
 		guard let card = LoopOutcomes.cards(for: loop).sorted(by: { $0.status.urgency < $1.status.urgency }).first
 		else { return nil }
 		return Figures(
-			value: "\(format(card.target.actual)) of \(format(card.target.target))",
+			value: L10n.tr(
+				"{{actual}} of {{target}}",
+				["actual": format(card.target.actual), "target": format(card.target.target)]),
 			label: card.target.label, fraction: card.target.fraction, status: card.status)
 	}
 
@@ -106,7 +111,7 @@ public enum FlowsOverview {
 	}
 
 	static func format(_ value: Double) -> String {
-		value.formatted(.number.precision(.fractionLength(0...1)))
+		UIFormat.number(value)
 	}
 }
 

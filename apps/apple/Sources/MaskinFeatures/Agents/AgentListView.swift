@@ -55,7 +55,7 @@ struct AgentListView: View {
 		let sections = store.sections(query: ListSearchMenu.textAfterPicking(search), display: display, rank: rank?.order)
 		List(selection: $selection) {
 			if !isLive {
-				OfflineBanner(message: "Live updates paused. Reconnecting…")
+				OfflineBanner(message: L10n.tr("Live updates paused. Reconnecting…"))
 					.listRowInsets(EdgeInsets())
 					.listRowBackground(Color.clear)
 					.listRowSeparator(.hidden)
@@ -115,15 +115,15 @@ struct AgentListView: View {
 		case .idle, .loading:
 			if store.agents.isEmpty { LoadingSkeleton(rows: 4).padding(MaskinSpace.s9) }
 		case .failed(let message):
-			EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't load agents", message: message) {
+			EmptyState(symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't load agents"), message: message) {
 				Button("Try again") { Task { await store.refresh() } }.buttonStyle(.secondaryAction)
 			}
 		case .loaded:
 			if isEmpty {
 				if store.agents.isEmpty {
 					EmptyState(
-						symbol: "person.2", title: "No agents yet",
-						message: "Each agent takes one job and gets on with it.")
+						symbol: "person.2", title: L10n.tr("No agents yet"),
+						message: L10n.tr("Each agent takes one job and gets on with it."))
 				} else {
 					ListSearchEmpty(
 						kind: .agents, words: search, hasPills: display.status != nil || display.team != nil,

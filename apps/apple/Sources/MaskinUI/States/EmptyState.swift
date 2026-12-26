@@ -46,13 +46,13 @@ public struct EmptyState<Action: View>: View {
 					.accessibilityHidden(true)
 					.padding(.bottom, MaskinSpace.s9)
 			}
-			Text(title)
+			Text(MaskinWording.tr(title))
 				.font(MaskinTypeface.sans(MaskinFontSize.t19, weight: .bold, relativeTo: .title3))
 				.tracking(-0.018 * MaskinFontSize.t19)
 				.foregroundStyle(MaskinColor.ink)
 				.multilineTextAlignment(.center)
 			if let message {
-				Text(message)
+				Text(MaskinWording.tr(message))
 					.font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))
 					.foregroundStyle(MaskinColor.ink4)
 					.multilineTextAlignment(.center)
@@ -76,9 +76,9 @@ public struct EmptyState<Action: View>: View {
 					.foregroundStyle(MaskinColor.ink5)
 					.accessibilityHidden(true)
 			}
-			Text(title).maskinText(.headline).foregroundStyle(MaskinColor.ink).multilineTextAlignment(.center)
+			Text(MaskinWording.tr(title)).maskinText(.headline).foregroundStyle(MaskinColor.ink).multilineTextAlignment(.center)
 			if let message {
-				Text(message).maskinText(.subhead).foregroundStyle(MaskinColor.ink4).multilineTextAlignment(.center)
+				Text(MaskinWording.tr(message)).maskinText(.subhead).foregroundStyle(MaskinColor.ink4).multilineTextAlignment(.center)
 			}
 			action
 		}

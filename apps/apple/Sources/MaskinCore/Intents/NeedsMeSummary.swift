@@ -17,13 +17,13 @@ public struct NeedsMeSummary: Equatable, Sendable {
 	public init(state: WidgetState) {
 		switch state {
 		case .signedOut:
-			spoken = "Open Maskin and sign in to see what needs you."
+			spoken = L10n.tr("Open Maskin and sign in to see what needs you.")
 			detail = spoken
 			count = 0
 			link = nil
 			titles = []
 		case .unavailable:
-			spoken = "I couldn't reach Maskin just now. Try again in a moment."
+			spoken = L10n.tr("I couldn't reach Maskin just now. Try again in a moment.")
 			detail = spoken
 			count = 0
 			link = nil
@@ -34,15 +34,17 @@ public struct NeedsMeSummary: Equatable, Sendable {
 			titles = snapshot.decisions.prefix(Self.maxTitles).map(\.title)
 				.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
 			if snapshot.isEmpty {
-				spoken = "Nothing needs you right now."
+				spoken = L10n.tr("Nothing needs you right now.")
 				detail = spoken
 			} else {
 				let lead =
-					snapshot.needsCount == 1 ? "One thing needs you." : "\(snapshot.needsCount) things need you."
+					snapshot.needsCount == 1
+					? L10n.tr("One thing needs you.")
+					: L10n.tr("{{count}} things need you.", ["count": String(snapshot.needsCount)])
 				spoken = [lead, Self.sentence(for: snapshot.top)].compactMap { $0 }.joined(separator: " ")
 				let lines = snapshot.decisions.map { "• " + Self.line(for: $0) }
 				let more = snapshot.needsCount - snapshot.decisions.count
-				detail = ([lead] + lines + (more > 0 ? ["…and \(more) more."] : [])).joined(separator: "\n")
+				detail = ([lead] + lines + (more > 0 ? [L10n.tr("…and {{count}} more.", ["count": String(more)])] : [])).joined(separator: "\n")
 			}
 		}
 	}
@@ -50,15 +52,16 @@ public struct NeedsMeSummary: Equatable, Sendable {
 	/// The snippet's title: "3 decisions need you". Only for a real count; otherwise the spoken line.
 	public var snippetTitle: String {
 		guard count > 0 else { return spoken }
-		return count == 1 ? "1 decision needs you" : "\(count) decisions need you"
+		return count == 1
+			? L10n.tr("1 decision needs you") : L10n.tr("{{count}} decisions need you", ["count": String(count)])
 	}
 
 	private static func sentence(for decision: WidgetSnapshot.Decision?) -> String? {
 		guard let decision else { return nil }
 		let title = decision.title.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !title.isEmpty else { return nil }
-		if let who = decision.agentName, !who.isEmpty { return "\(who) asks: \(title)" }
-		return "First up: \(title)"
+		if let who = decision.agentName, !who.isEmpty { return L10n.tr("{{agent}} asks: {{title}}", ["agent": who, "title": title]) }
+		return L10n.tr("First up: {{title}}", ["title": title])
 	}
 
 	private static func line(for decision: WidgetSnapshot.Decision) -> String {

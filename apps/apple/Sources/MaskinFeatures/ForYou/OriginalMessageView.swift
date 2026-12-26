@@ -64,13 +64,15 @@ struct OriginalMessageView: View {
 			MaskinHaptics.play(.light)
 			if reduceMotion { expanded.toggle() } else { withAnimation(MaskinMotion.standard) { expanded.toggle() } }
 		} label: {
-			Text(expanded ? "Show less" : "Show more")
+			Text(L10n.tr(expanded ? "Show less" : "Show more"))
 				.font(MaskinTypeface.sans(MaskinFontSize.t12, weight: .semibold))
 				.foregroundStyle(MaskinColor.ink4)
 				.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
 				.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(expanded ? "Show less of the message this answers" : "Show more of the message this answers")
+		.accessibilityLabel(
+			L10n.tr(
+				expanded ? "Show less of the message this answers" : "Show more of the message this answers"))
 	}
 }

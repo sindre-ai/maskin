@@ -122,7 +122,7 @@ public struct APIKeychainAccessSource: KeychainAccessing {
 		case .ok(let ok):
 			return try ok.body.json.relaunch == .stopped
 		case .forbidden:
-			throw KeychainAccessError("Only the person who saved this or a workspace admin can allow it.")
+			throw KeychainAccessError(L10n.tr("Only the person who saved this or a workspace admin can allow it."))
 		// The server says why (the session is gone, the credential is no longer active, it is not a
 		// saved key), as the web's card does; "try again" would never work for these.
 		case .badRequest(let bad):
@@ -132,12 +132,12 @@ public struct APIKeychainAccessSource: KeychainAccessing {
 		case .conflict(let conflict):
 			throw KeychainAccessError(Self.refusal((try? conflict.body.json)?.error.message))
 		default:
-			throw KeychainAccessError("Couldn't allow it. Try again.")
+			throw KeychainAccessError(L10n.tr("Couldn't allow it. Try again."))
 		}
 	}
 
 	static func refusal(_ serverMessage: String?) -> String {
-		serverMessage.map { "Couldn't allow: \($0)" } ?? "Couldn't allow it. Try again."
+		serverMessage.map { L10n.tr("Couldn't allow: {{reason}}", ["reason": $0]) } ?? L10n.tr("Couldn't allow it. Try again.")
 	}
 }
 
@@ -172,7 +172,7 @@ public struct APIHelperSessionSource: HelperSessionReplying {
 			case .conflict where attempt < Self.continueAttempts:
 				try await Task.sleep(for: Self.continueDelay)
 			default:
-				throw KeychainAccessError("Couldn't reach the agent. Send it a message to carry on.")
+				throw KeychainAccessError(L10n.tr("Couldn't reach the agent. Send it a message to carry on."))
 			}
 		}
 	}
@@ -191,7 +191,7 @@ public struct APIHelperSessionSource: HelperSessionReplying {
 							message_id: cardAnswer.messageID,
 							outcome: cardAnswer.outcome == .declined ? .declined : .done)))))
 		guard case .ok = output else {
-			throw KeychainAccessError("Couldn't tell the agent. It may have stopped waiting; send it a message instead.")
+			throw KeychainAccessError(L10n.tr("Couldn't tell the agent. It may have stopped waiting; send it a message instead."))
 		}
 	}
 }

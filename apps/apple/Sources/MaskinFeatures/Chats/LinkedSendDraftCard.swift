@@ -78,7 +78,7 @@ struct LinkedSendDraftCard: View {
 
 	private var title: String {
 		let trimmed = object.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return trimmed.isEmpty ? "Untitled" : trimmed
+		return trimmed.isEmpty ? L10n.tr("Untitled") : trimmed
 	}
 
 	private var channel: DraftCardChannel { DraftCardChannel(preview: preview, agentName: agentName) }
@@ -202,7 +202,7 @@ struct LinkedSendDraftCard: View {
 								.contentShape(Rectangle())
 								.onTapGesture { if canEdit { startEditing() } }
 								.accessibilityAddTraits(canEdit ? .isButton : [])
-								.accessibilityHint(canEdit ? "Edits the post text" : "")
+								.accessibilityHint(canEdit ? L10n.tr("Edits the post text") : "")
 						}
 					}
 				}
@@ -247,7 +247,12 @@ struct LinkedSendDraftCard: View {
 				.monospacedDigit().maskinText(.caption)
 				.foregroundStyle(used > limit ? MaskinColor.danger : MaskinColor.ink4)
 				.frame(maxWidth: .infinity, alignment: .trailing)
-				.accessibilityLabel(used > limit ? "\(used - limit) characters over the limit of \(limit)" : "\(used) of \(limit) characters")
+				.accessibilityLabel(
+					used > limit
+						? L10n.tr(
+							"{{over}} characters over the limit of {{limit}}",
+							["over": String(used - limit), "limit": String(limit)])
+						: L10n.tr("{{used}} of {{limit}} characters", ["used": String(used), "limit": String(limit)]))
 		}
 	}
 
@@ -266,7 +271,7 @@ struct LinkedSendDraftCard: View {
 			Text(row.value)
 				.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: MaskinFontWeight.w650))
 				.foregroundStyle(row.isError ? MaskinColor.danger : MaskinColor.ink)
-				.lineLimit(row.label == "Subject" ? 1 : nil)
+				.lineLimit(row.label == L10n.tr("Subject") ? 1 : nil)
 				.truncationMode(.tail)
 				.frame(maxWidth: .infinity, alignment: .leading)
 		}
@@ -319,7 +324,7 @@ struct LinkedSendDraftCard: View {
 					next.body = value
 					keep(next)
 				}),
-			isEnabled: !isApproving, accessibilityLabel: preview.kind == "linkedin_post" ? "Post text" : "Message text")
+			isEnabled: !isApproving, accessibilityLabel: preview.kind == "linkedin_post" ? L10n.tr("Post text") : L10n.tr("Message text"))
 	}
 
 	/// What the agent asked beside the draft, and why it suggests yes. Read only: the buttons below
@@ -484,18 +489,18 @@ struct LinkedSendDraftCard: View {
 	private var actions: some View {
 		if editing {
 			HStack(spacing: MaskinSpace.s4) {
-				secondary("Discard changes") {
+				secondary(L10n.tr("Discard changes")) {
 					keep(original)
 					editing = false
 				}
-				secondary("Done") { editing = false }
+				secondary(L10n.tr("Done")) { editing = false }
 			}
 		} else {
 			HStack(spacing: MaskinSpace.s4) {
-				secondary("Copy") { Clipboard.copy(current.body) }
+				secondary(L10n.tr("Copy")) { Clipboard.copy(current.body) }
 				if onSkipped != nil { dontSendButton }
 				if canEdit {
-					secondary("Edit") { startEditing() }
+					secondary(L10n.tr("Edit")) { startEditing() }
 				}
 			}
 		}
@@ -503,7 +508,7 @@ struct LinkedSendDraftCard: View {
 
 	/// Don't send: tells the agent the person declined, and folds the card to the declined line.
 	private var dontSendButton: some View {
-		secondary(channel.declineLabel, hint: "Tells the agent not to send this draft") {
+		secondary(channel.declineLabel, hint: L10n.tr("Tells the agent not to send this draft")) {
 			declinedAt = DraftCardChannel.clock(Date())
 			skipped = true
 			onSkipped?()
@@ -570,8 +575,9 @@ struct LinkedSendDraftCard: View {
 		.accessibilityLabel("\(label): \(question)")
 		.accessibilityHint(
 			enabled
-				? (reading ? "Opens the full text. Nothing is sent yet" : "Sends the text exactly as shown")
-				: "Something the draft needs is missing")
+				? (reading
+					? L10n.tr("Opens the full text. Nothing is sent yet") : L10n.tr("Sends the text exactly as shown"))
+				: L10n.tr("Something the draft needs is missing"))
 	}
 
 	private func send() {

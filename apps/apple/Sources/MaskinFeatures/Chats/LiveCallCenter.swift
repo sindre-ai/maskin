@@ -80,7 +80,7 @@ final class LiveCallCenter {
 			do {
 				let (id, lead, kind, navigate, origin) = try await resolve(request, environment: environment)
 				guard let chat = BriefingChat.chatStore(conversationID: id, environment: environment) else {
-					throw BriefingChat.Failure(message: "Choose a workspace first.")
+					throw BriefingChat.Failure(message: L10n.tr("Choose a workspace first."))
 				}
 				if navigate, visibleConversationID != id { openConversation(id) }
 				await chat.start()

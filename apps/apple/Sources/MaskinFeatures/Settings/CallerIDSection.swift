@@ -11,11 +11,13 @@
 		let runtime: AppRuntime
 		@State private var refreshing = false
 
-		static let steps = [
-			"Open the Settings app and tap Phone.",
-			"Tap Call Blocking and Identification.",
-			"Switch on Maskin.",
-		]
+		static var steps: [String] {
+			[
+				L10n.tr("Open the Settings app and tap Phone."),
+				L10n.tr("Tap Call Blocking and Identification."),
+				L10n.tr("Switch on Maskin."),
+			]
+		}
 
 		private var store: CallerIDStatusStore { runtime.callerIDStatus }
 
@@ -62,18 +64,20 @@
 
 		static func statusTitle(_ status: CallerIDStatus) -> String {
 			switch status {
-			case .enabled: "On"
-			case .disabled: "Off"
-			case .unknown: "Not known"
+			case .enabled: L10n.tr("On")
+			case .disabled: L10n.tr("Off")
+			case .unknown: L10n.tr("Not known")
 			}
 		}
 
 		static func summary(for status: CallerIDStatus, count: Int) -> String {
 			switch status {
 			case .enabled:
-				count == 0 ? "On, but no names are loaded yet" : "\(count) \(count == 1 ? "number" : "numbers") loaded"
-			case .disabled: "Show a contact's name when they call"
-			case .unknown: "The phone has not said whether it is on"
+				if count == 0 { return L10n.tr("On, but no names are loaded yet") }
+				if count == 1 { return L10n.tr("{{count}} number loaded", ["count": "1"]) }
+				return L10n.tr("{{count}} numbers loaded", ["count": String(count)])
+			case .disabled: return L10n.tr("Show a contact's name when they call")
+			case .unknown: return L10n.tr("The phone has not said whether it is on")
 			}
 		}
 	}

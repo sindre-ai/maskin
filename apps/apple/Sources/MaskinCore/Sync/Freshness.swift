@@ -43,9 +43,10 @@ public struct Freshness: Sendable, Equatable {
 	public func label(now: Date = Date()) -> String? {
 		guard let updatedAt else { return nil }
 		let seconds = max(0, now.timeIntervalSince(updatedAt))
-		if seconds < 60 { return "Updated just now" }
+		if seconds < 60 { return L10n.tr("Updated just now") }
 		let formatter = RelativeDateTimeFormatter()
 		formatter.unitsStyle = .short
-		return "Updated " + formatter.localizedString(for: updatedAt, relativeTo: now)
+		formatter.locale = UIFormat.locale
+		return L10n.tr("Updated {{when}}", ["when": formatter.localizedString(for: updatedAt, relativeTo: now)])
 	}
 }

@@ -40,7 +40,7 @@ struct IntegrationsView: View {
 	}
 
 	private var page: some View {
-		WorkspacePage(title: "Integrations") {
+		WorkspacePage(title: L10n.tr("Integrations")) {
 			pillRow
 			pageContent
 			if let error = store.actionError { FormError(error) }
@@ -93,7 +93,7 @@ struct IntegrationsView: View {
 	@ViewBuilder private var pageContent: some View {
 		switch store.phase {
 		case .idle, .loading:
-			PageStatus(text: "Loading integrations")
+			PageStatus(text: L10n.tr("Loading integrations"))
 				.accessibilityAddTraits(.updatesFrequently)
 		case .failed:
 			loadError
@@ -104,8 +104,9 @@ struct IntegrationsView: View {
 
 	private var loadError: some View {
 		VStack(spacing: MaskinSpace.s7) {
-			PageStatus(text: "Couldn't load integrations")
-			PageFootnote(text: "Check your connection and try again. Your connected tools are not affected.")
+			PageStatus(text: L10n.tr("Couldn't load integrations"))
+			PageFootnote(
+				text: L10n.tr("Check your connection and try again. Your connected tools are not affected."))
 			Button("Try again") { Task { await store.load() } }
 				.buttonStyle(.secondaryAction)
 		}
@@ -123,10 +124,10 @@ struct IntegrationsView: View {
 			}
 		} else {
 			if !shelves.popular.isEmpty {
-				providerSection("Popular", count: nil, providers: shelves.popular, showsCategory: true)
+				providerSection(L10n.tr("Popular"), count: nil, providers: shelves.popular, showsCategory: true)
 			}
 			if !shelves.fresh.isEmpty {
-				providerSection("New", count: nil, providers: shelves.fresh, showsCategory: true)
+				providerSection(L10n.tr("New"), count: nil, providers: shelves.fresh, showsCategory: true)
 			}
 			allIntegrations(shelves.groups)
 		}
@@ -137,7 +138,7 @@ struct IntegrationsView: View {
 	@ViewBuilder private func attentionCard(_ items: [IntegrationShelves.AttentionItem]) -> some View {
 		if !items.isEmpty {
 			VStack(alignment: .leading, spacing: MaskinSpace.s7) {
-				PageGroupLabel(text: "Needs attention")
+				PageGroupLabel(text: L10n.tr("Needs attention"))
 				VStack(spacing: 0) {
 					ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
 						if index > 0 {
@@ -182,7 +183,7 @@ struct IntegrationsView: View {
 	private func emptyFilter(_ text: String) -> some View {
 		VStack(spacing: MaskinSpace.s7) {
 			PageStatus(text: text)
-			PageFootnote(text: "Can't find the tool? Add it with a link to its server.")
+			PageFootnote(text: L10n.tr("Can't find the tool? Add it with a link to its server."))
 			HStack(spacing: MaskinSpace.s7) {
 				Button(isSearching ? "Clear search" : "Clear filter") { clearFilters() }
 					.buttonStyle(.secondaryAction)
@@ -208,7 +209,7 @@ struct IntegrationsView: View {
 			!accounts.isEmpty || !servers.isEmpty || shelves.nothingConnected || showsDriveWatches || showsAddCard
 		if hasContent {
 			VStack(alignment: .leading, spacing: MaskinSpace.s7) {
-				PageGroupLabel(text: "Your integrations")
+				PageGroupLabel(text: L10n.tr("Your integrations"))
 				if shelves.nothingConnected { nothingConnectedCard }
 				if !accounts.isEmpty { PageCard(rows: accounts) }
 				if !servers.isEmpty { PageCard(rows: servers) }
@@ -261,7 +262,7 @@ struct IntegrationsView: View {
 	@ViewBuilder private func allIntegrations(_ groups: [IntegrationShelves.Group]) -> some View {
 		if !groups.isEmpty {
 			VStack(alignment: .leading, spacing: MaskinSpace.s9) {
-				PageGroupLabel(text: "All integrations")
+				PageGroupLabel(text: L10n.tr("All integrations"))
 				ForEach(groups) { group in
 					VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 						PageGroupLabel(text: "\(group.category.label) · \(group.providers.count)")
@@ -279,7 +280,7 @@ struct IntegrationsView: View {
 			PageCard(rows: [
 				PageRowModel(
 					id: "drive-watches", title: DriveWatchesCopy.label,
-					subtitle: "Folders agents watch in Google Drive", showsChevron: true,
+					subtitle: L10n.tr("Folders agents watch in Google Drive"), showsChevron: true,
 					action: { showDriveWatches = true })
 			])
 		}
@@ -305,8 +306,8 @@ struct IntegrationsView: View {
 				nil
 			case .importFromClaude:
 				PageRowModel(
-					id: "claude", title: "Import from Claude",
-					subtitle: "Use a Claude subscription as the model source", showsChevron: true,
+					id: "claude", title: L10n.tr("Import from Claude"),
+					subtitle: L10n.tr("Use a Claude subscription as the model source"), showsChevron: true,
 					action: { showClaude = true })
 			}
 		}
@@ -361,7 +362,7 @@ struct IntegrationsView: View {
 			if phase == .active { Task { await store.load() } }
 		}
 		.confirmationDialog(
-			actionTarget.map { store.displayName(for: $0) } ?? "Integration",
+			actionTarget.map { store.displayName(for: $0) } ?? L10n.tr("Integration"),
 			isPresented: Binding(get: { actionTarget != nil }, set: { if !$0 { actionTarget = nil } }),
 			titleVisibility: .visible, presenting: actionTarget
 		) { integration in
@@ -393,13 +394,14 @@ struct IntegrationsView: View {
 			titleVisibility: .visible
 		) {
 			ForEach(store.installationPicker?.choices ?? []) { choice in
-				Button(choice.name ?? "GitHub account") { Task { await store.chooseInstallation(choice) } }
+				Button(choice.name ?? L10n.tr("GitHub account")) { Task { await store.chooseInstallation(choice) } }
 			}
 		} message: {
 			Text("You can reach more than one. Pick the one Maskin should use.")
 		}
 		.confirmationDialog(
-			pendingDisconnect.map { "Disconnect \(store.displayName(for: $0))?" } ?? "Disconnect?",
+			pendingDisconnect.map { L10n.tr("Disconnect {{name}}?", ["name": store.displayName(for: $0)]) }
+				?? L10n.tr("Disconnect?"),
 			isPresented: Binding(
 				get: { pendingDisconnect != nil }, set: { if !$0 { pendingDisconnect = nil } }),
 			titleVisibility: .visible, presenting: pendingDisconnect

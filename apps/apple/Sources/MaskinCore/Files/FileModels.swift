@@ -57,14 +57,14 @@ public enum FileContentKind: Sendable, Equatable {
 	public static func label(forMime mime: String) -> String {
 		switch classify(mimeType: mime) {
 		case .markdown: "Markdown"
-		case .text: "Text"
-		case .source: "Source"
+		case .text: L10n.tr("Text")
+		case .source: L10n.tr("Source")
 		case .html: "HTML"
-		case .image: "Image"
+		case .image: L10n.tr("Image")
 		case .pdf: "PDF"
-		case .audio: "Audio"
+		case .audio: L10n.tr("Audio")
 		case .video: "Video"
-		case .other: "File"
+		case .other: L10n.tr("File")
 		}
 	}
 }
@@ -221,8 +221,8 @@ public enum FileTagMatch: String, Sendable, Equatable, CaseIterable {
 	/// The wording the web uses for the same choice.
 	public var label: String {
 		switch self {
-		case .all: "Has all of these"
-		case .any: "Has any of these"
+		case .all: L10n.tr("Has all of these")
+		case .any: L10n.tr("Has any of these")
 		}
 	}
 }
@@ -307,48 +307,48 @@ extension FilesRemote {
 	public func attachedObjectTitle(ofFile id: String) async throws -> String? { nil }
 
 	public func list(query: String, limit: Int, offset: Int) async throws -> [FileSummary] {
-		throw FileError("Browsing files isn't available here.")
+		throw FileError(L10n.tr("Browsing files isn't available here."))
 	}
 
 	public func list(query: String, tags: [String], match: FileTagMatch, limit: Int, offset: Int) async throws
 		-> [FileSummary]
 	{
-		guard tags.isEmpty else { throw FileError("Filtering by tag isn't available here.") }
+		guard tags.isEmpty else { throw FileError(L10n.tr("Filtering by tag isn't available here.")) }
 		return try await list(query: query, limit: limit, offset: offset)
 	}
 
 	public func tagCounts() async throws -> [FileTagCount] {
-		throw FileError("Tags aren't available here.")
+		throw FileError(L10n.tr("Tags aren't available here."))
 	}
 
 	public func tags(ofFile id: String) async throws -> [String] {
-		throw FileError("Tags aren't available here.")
+		throw FileError(L10n.tr("Tags aren't available here."))
 	}
 
 	public func saveTags(fileId: String, tags: [String], idempotencyKey: String) async throws -> [String] {
-		throw FileError("Tags aren't available here.")
+		throw FileError(L10n.tr("Tags aren't available here."))
 	}
 
 	public func renameTag(from: String, to: String) async throws -> FileTagChange {
-		throw FileError("Tags aren't available here.")
+		throw FileError(L10n.tr("Tags aren't available here."))
 	}
 
 	public func mergeTag(from: String, into: String) async throws -> FileTagChange {
-		throw FileError("Tags aren't available here.")
+		throw FileError(L10n.tr("Tags aren't available here."))
 	}
 
 	public func briefings(limit: Int) async throws -> [FileSummary] {
-		throw FileError("Briefings aren't available here.")
+		throw FileError(L10n.tr("Briefings aren't available here."))
 	}
 
 	public func summaries(ids: [String]) async throws -> [FileSummary] {
-		throw FileError("Browsing files isn't available here.")
+		throw FileError(L10n.tr("Browsing files isn't available here."))
 	}
 
 	public func saveAnnotations(
 		fileId: String, annotations: [FileAnnotation], idempotencyKey: String
 	) async throws -> [FileAnnotation] {
-		throw FileError("Saving comments isn't available here.")
+		throw FileError(L10n.tr("Saving comments isn't available here."))
 	}
 }
 

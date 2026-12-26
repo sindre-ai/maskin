@@ -49,7 +49,8 @@ struct ArchivedRow: View {
 			}
 			.buttonStyle(.maskinPressed)
 			.accessibilityLabel("Archived, \(items.count)")
-			.accessibilityHint(isOpen ? "Hides the archived conversations" : "Shows the archived conversations")
+			.accessibilityHint(
+				isOpen ? L10n.tr("Hides the archived conversations") : L10n.tr("Shows the archived conversations"))
 			}
 			if isOpen {
 				ForEach(items) { item in

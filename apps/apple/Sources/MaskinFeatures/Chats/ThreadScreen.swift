@@ -124,7 +124,7 @@ struct ThreadScreen: View {
 
 	private var repliesDivider: some View {
 		HStack(spacing: MaskinSpace.s5) {
-			Text(replies.isEmpty ? "No replies yet" : ThreadSummary.label(count: replies.count, unread: 0))
+			Text(replies.isEmpty ? L10n.tr("No replies yet") : ThreadSummary.label(count: replies.count, unread: 0))
 				.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .bold, relativeTo: .footnote))
 				.foregroundStyle(MaskinColor.ink5)
 			Rectangle().fill(MaskinSurface.line).frame(height: 1)
@@ -209,7 +209,7 @@ struct ThreadScreen: View {
 		MaskinComposer(
 			model: composer,
 			config: MaskinComposerConfig(
-				variant: .floating, placeholder: "Reply in thread",
+				variant: .floating, placeholder: L10n.tr("Reply in thread"),
 				suggestions: { query in
 					MentionTrigger.candidates(
 						query: query, participants: store.participants, workspace: store.workspaceActors,

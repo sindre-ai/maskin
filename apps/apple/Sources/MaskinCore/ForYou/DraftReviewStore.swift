@@ -110,12 +110,12 @@ public final class DraftReviewStore {
 	/// Why Approve is off, as one line for the card; nil when it is available.
 	public func blockedReason(_ draft: ReviewDraft) -> String? {
 		if canApprove(draft) { return nil }
-		if let first = draft.missing.first { return "Still needs: \(first)" }
+		if let first = draft.missing.first { return L10n.tr("Still needs: {{item}}", ["item": first]) }
 		if edit(for: draft).charactersOver(limit: draft.maxLength) > 0 {
 			return edit(for: draft).blockedReason(isEmail: draft.isEmail, limit: draft.maxLength)
 		}
-		if draft.isEmail, (edit(for: draft).subject ?? "").trimmed.isEmpty { return "Add a subject to approve." }
-		return "Add some text to approve."
+		if draft.isEmail, (edit(for: draft).subject ?? "").trimmed.isEmpty { return L10n.tr("Add a subject to approve.") }
+		return L10n.tr("Add some text to approve.")
 	}
 
 	/// The receipts that are still in flight or done, newest last.
@@ -237,19 +237,19 @@ public final class DraftReviewStore {
 		let outcome = try await saver.run(DraftShown(draft), edit: edit(for: draft))
 		if outcome == .alreadySent { return }
 		guard announce(draft) else {
-			throw DraftReviewError("Approved, but couldn't tell the agent. Try again.")
+			throw DraftReviewError(L10n.tr("Approved, but couldn't tell the agent. Try again."))
 		}
 	}
 
 	static func message(for error: any Error) -> String {
 		if let error = error as? DraftReviewError { return error.message }
 		if let error = error as? ObjectApprovalError {
-			if error == .offline { return "You're offline. Your edit is kept." }
+			if error == .offline { return L10n.tr("You're offline. Your edit is kept.") }
 			return error.message
 		}
 		if let error = error as? ObjectsError {
-			return error.isOffline ? "You're offline. Your edit is kept." : error.message
+			return error.isOffline ? L10n.tr("You're offline. Your edit is kept.") : error.message
 		}
-		return "Couldn't send this. Your edit is kept."
+		return L10n.tr("Couldn't send this. Your edit is kept.")
 	}
 }

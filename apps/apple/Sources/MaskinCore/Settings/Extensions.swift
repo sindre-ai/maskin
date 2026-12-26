@@ -35,18 +35,18 @@ public struct WorkspaceExtension: Identifiable, Sendable, Equatable {
 
 	public var statusLabel: String {
 		switch status {
-		case .active: "On"
-		case .disabled: "Off"
-		case .draft: "Draft"
+		case .active: L10n.tr("On")
+		case .disabled: L10n.tr("Off")
+		case .draft: L10n.tr("Draft")
 		}
 	}
 
 	/// "Adds an inbound webhook" etc., from what the extension actually has; nil when it has neither.
 	public var summary: String? {
 		switch (hasWebhook, hasMcp) {
-		case (true, true): "Webhook and tool server"
-		case (true, false): "Webhook"
-		case (false, true): "Tool server"
+		case (true, true): L10n.tr("Webhook and tool server")
+		case (true, false): L10n.tr("Webhook")
+		case (false, true): L10n.tr("Tool server")
 		default: nil
 		}
 	}
@@ -90,7 +90,7 @@ public final class ExtensionsStore {
 			}
 			phase = .loaded
 		} catch {
-			let message = (error as? SettingsError)?.message ?? "Couldn't load extensions."
+			let message = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load extensions.")
 			if extensions.isEmpty { phase = .failed(message) } else { actionError = message }
 		}
 	}
@@ -105,7 +105,7 @@ public final class ExtensionsStore {
 				id: ext.id, enabled: enabled, idempotencyKey: UUID().uuidString)
 			if let i = extensions.firstIndex(where: { $0.id == ext.id }) { extensions[i] = updated }
 		} catch {
-			actionError = (error as? SettingsError)?.message ?? "Couldn't change the extension."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't change the extension.")
 		}
 	}
 }
@@ -142,7 +142,7 @@ public struct APIExtensionsSource: ExtensionsAPI {
 	public func list() async throws -> [WorkspaceExtension] {
 		let (data, status) = try await http.send("GET", "api/extensions")
 		guard status == 200 else {
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't load extensions.")
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't load extensions."))
 		}
 		return try SettingsHTTP.decode([Wire].self, data).map(Self.model)
 	}
@@ -155,7 +155,7 @@ public struct APIExtensionsSource: ExtensionsAPI {
 			"PATCH", "api/extensions/\(id)", body: body, key: idempotencyKey)
 		guard status == 200 else {
 			throw SettingsHTTP.error(
-				status: status, data: data, fallback: "Couldn't change the extension.")
+				status: status, data: data, fallback: L10n.tr("Couldn't change the extension."))
 		}
 		return Self.model(try SettingsHTTP.decode(Wire.self, data))
 	}

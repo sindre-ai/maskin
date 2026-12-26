@@ -11,7 +11,7 @@ struct FailedRow: Codable, Sendable {
 			clientID: row.id, conversationID: row.conversationID, content: row.content,
 			metadata: row.metadata, afterServerID: row.afterServerID, createdAt: row.createdAt,
 			thread: row.thread)
-		if case .failed(let message) = row.state { reason = message } else { reason = "Not sent" }
+		if case .failed(let message) = row.state { reason = message } else { reason = L10n.tr("Not sent") }
 	}
 
 	var pending: PendingChatSend {

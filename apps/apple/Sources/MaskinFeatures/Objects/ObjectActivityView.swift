@@ -56,7 +56,11 @@ struct ObjectActivityView: View {
 				case .loading:
 					LoadingSkeleton(rows: 3)
 				case .ready:
-					Text(filter == .all ? "No activity yet. Start the conversation below." : "Nothing under \(filter.title) yet.")
+					Text(
+						filter == .all
+							? L10n.tr("No activity yet. Start the conversation below.")
+							: L10n.tr("Nothing under {{filter}} yet.", ["filter": filter.title])
+					)
 						.maskinText(.subhead)
 						.foregroundStyle(MaskinColor.ink4)
 						.padding(.top, MaskinSpace.s5)
@@ -184,7 +188,11 @@ struct ActivityEntryView: View {
 				.contextMenu { menu(for: entry.item) }
 			if !entry.replies.isEmpty {
 				VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-					Text(entry.replies.count == 1 ? "1 reply" : "\(entry.replies.count) replies")
+					Text(
+						entry.replies.count == 1
+							? L10n.tr("1 reply")
+							: L10n.tr("{{count}} replies", ["count": String(entry.replies.count)])
+					)
 						.font(MaskinTypeface.sans(MaskinFontSize.t12, weight: .semibold, relativeTo: .caption))
 						.foregroundStyle(MaskinColor.ink4)
 					ForEach(entry.replies) { reply in

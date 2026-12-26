@@ -20,8 +20,8 @@ public struct AgentsScreen: View {
 				.id(workspaceID)
 		} else {
 			StandaloneStack {
-				EmptyState(symbol: "person.2", title: "Choose a workspace")
-					.shellToolbar(environment: environment, title: "Agents", actions: ShellActions())
+				EmptyState(symbol: "person.2", title: L10n.tr("Choose a workspace"))
+					.shellToolbar(environment: environment, title: L10n.tr("Agents"), actions: ShellActions())
 			}
 		}
 	}
@@ -87,7 +87,7 @@ private struct AgentsContainer: View {
 			isLive: environment.events.connection != .failed, zoomNamespace: zoom,
 			onDisplay: displayAction, rank: rank, onSearchEverything: searchEverything
 		)
-		.shellToolbar(environment: environment, title: "Agents", actions: ShellActions())
+		.shellToolbar(environment: environment, title: L10n.tr("Agents"), actions: ShellActions())
 		.navigationDestination(item: $selection) { id in
 			AgentDetailHost(environment: environment, agentID: id) {
 				store.remove(id: id)
@@ -112,7 +112,7 @@ private struct AgentsContainer: View {
 				isLive: environment.events.connection != .failed, zoomNamespace: zoom,
 				onDisplay: displayAction, showsChevron: false, rank: rank, onSearchEverything: searchEverything
 			)
-			.shellToolbar(environment: environment, title: "Agents", actions: ShellActions())
+			.shellToolbar(environment: environment, title: L10n.tr("Agents"), actions: ShellActions())
 			.navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)
 		} detail: {
 			if let selection {
@@ -124,8 +124,8 @@ private struct AgentsContainer: View {
 				.zoomDestination(id: selection, in: zoom)
 			} else {
 				EmptyState(
-					symbol: "person.2", title: "Select an agent",
-					message: "See what each agent is doing and run it on demand.")
+					symbol: "person.2", title: L10n.tr("Select an agent"),
+					message: L10n.tr("See what each agent is doing and run it on demand."))
 			}
 		}
 		.task { await store.start() }

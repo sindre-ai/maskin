@@ -76,15 +76,15 @@ final class LoopCustomViewModel {
 		do {
 			file = try await files.file(id: fileID)
 		} catch {
-			phase = .failed("Couldn't load this view. Check your connection and try again.")
+			phase = .failed(L10n.tr("Couldn't load this view. Check your connection and try again."))
 			return
 		}
 		guard file.mimeType.lowercased().hasPrefix("text/html") else {
-			phase = .failed("This view's file is not an HTML page.")
+			phase = .failed(L10n.tr("This view's file is not an HTML page."))
 			return
 		}
 		guard let html = String(data: file.data, encoding: .utf8) else {
-			phase = .failed("This view's file could not be read.")
+			phase = .failed(L10n.tr("This view's file could not be read."))
 			return
 		}
 		switch LoopViewBridge.readSources(from: html) {
@@ -104,7 +104,7 @@ final class LoopCustomViewModel {
 	/// The answer to one question the page asked, by source name.
 	func answer(name: String) async -> LoopViewBridge.Reply {
 		guard inFlight < LoopViewBridge.maxInFlight else {
-			return .error("Too many questions at once.")
+			return .error(L10n.tr("Too many questions at once."))
 		}
 		inFlight += 1
 		defer { inFlight -= 1 }

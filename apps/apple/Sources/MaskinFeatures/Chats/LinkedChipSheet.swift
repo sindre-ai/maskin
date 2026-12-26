@@ -89,7 +89,7 @@ struct LinkedChipSheet: View {
 
 	private var copyButton: some View {
 		Button(action: copyLink) {
-			Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "link")
+			Label(copied ? L10n.tr("Copied") : L10n.tr("Copy link"), systemImage: copied ? "checkmark" : "link")
 				.maskinText(.body).fontWeight(.semibold)
 				.foregroundStyle(MaskinColor.ink)
 				.frame(maxWidth: .infinity, minHeight: Self.buttonHeight)

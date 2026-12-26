@@ -1,3 +1,4 @@
+import MaskinCore
 import MaskinDesign
 import SwiftUI
 import UniformTypeIdentifiers
@@ -32,16 +33,16 @@ enum ComposerAttachAction: String, CaseIterable, Identifiable {
 
 	var label: String {
 		switch self {
-		case .photo: "Photo or video"
-		case .camera: "Camera"
-		case .scan: "Scan document"
-		case .file: "File"
-		case .object: "Item"
-		case .person: "Person or agent"
-		case .paste: "Paste image"
-		case .showFormatting: "Show formatting"
-		case .hideFormatting: "Hide formatting"
-		case .live: "Live conversation"
+		case .photo: L10n.tr("Photo or video")
+		case .camera: L10n.tr("Camera")
+		case .scan: L10n.tr("Scan document")
+		case .file: L10n.tr("File")
+		case .object: L10n.tr("Item")
+		case .person: L10n.tr("Person or agent")
+		case .paste: L10n.tr("Paste image")
+		case .showFormatting: L10n.tr("Show formatting")
+		case .hideFormatting: L10n.tr("Hide formatting")
+		case .live: L10n.tr("Live conversation")
 		}
 	}
 

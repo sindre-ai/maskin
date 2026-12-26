@@ -12,7 +12,7 @@ public enum CreateViewScope: Equatable, Sendable {
 /// (`apps/web/src/lib/create-view-message.ts`). The person sees it in the message box and can send,
 /// edit or clear it: nothing is built until they send.
 public enum CreateViewMessage {
-	public static let label = "Create view with agent"
+	public static var label: String { L10n.tr("Create view with agent") }
 	public static let agentName = "Design Studio"
 	public static let entryPoint = "create_view"
 

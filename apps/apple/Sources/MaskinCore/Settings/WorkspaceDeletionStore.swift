@@ -58,7 +58,7 @@ public final class WorkspaceDeletionStore {
 			error = nil
 		} catch {
 			if preview == nil {
-				phase = .failed((error as? DeletionError)?.message ?? "Couldn't check this workspace.")
+				phase = .failed((error as? DeletionError)?.message ?? L10n.tr("Couldn't check this workspace."))
 			}
 		}
 	}
@@ -77,7 +77,7 @@ public final class WorkspaceDeletionStore {
 			error = e.message
 			return false
 		} catch {
-			self.error = "Couldn't delete the workspace."
+			self.error = L10n.tr("Couldn't delete the workspace.")
 			return false
 		}
 		isDeleted = true

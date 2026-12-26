@@ -89,7 +89,7 @@ struct CreateObjectSheet: View {
 				onCreated(created)
 				dismiss()
 			} else {
-				failure = store.actionError ?? "Couldn't create it. Try again."
+				failure = store.actionError ?? L10n.tr("Couldn't create it. Try again.")
 			}
 		}
 	}

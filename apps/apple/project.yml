@@ -83,6 +83,9 @@ targets:
       properties:
         CFBundleDisplayName: Maskin
         CFBundleName: Maskin
+        # English and Danish: Localizable.xcstrings and InfoPlist.xcstrings (scripts/build-string-catalog.mjs).
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, da]
         # Drive both from build settings so `CURRENT_PROJECT_VERSION=… xcodebuild` bumps every target.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

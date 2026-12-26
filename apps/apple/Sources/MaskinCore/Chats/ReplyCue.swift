@@ -5,8 +5,8 @@ import Foundation
 /// `packages/shared`, the same rule web's composer cue reads), so the line cannot promise an answer
 /// the server will not send.
 public enum ReplyCue {
-	public static let nobody = "No agent will reply. Tag one with @."
-	public static let onlyPeopleTagged = "Only people are tagged, so no agent will reply."
+	public static var nobody: String { L10n.tr("No agent will reply. Tag one with @.") }
+	public static var onlyPeopleTagged: String { L10n.tr("Only people are tagged, so no agent will reply.") }
 
 	/// A chat with this many active people or more is a group chat, where the wake rule applies.
 	/// Below it the agent in the chat answers.
@@ -75,9 +75,9 @@ public enum ReplyCue {
 
 	private static func sentence(_ agents: [ChatParticipant]) -> String {
 		switch agents.count {
-		case 1: return "\(agents[0].name) will reply"
-		case 2: return "\(agents[0].name) and \(agents[1].name) will reply"
-		default: return "\(agents.count) agents will reply"
+		case 1: return L10n.tr("{{name}} will reply", ["name": agents[0].name])
+		case 2: return L10n.tr("{{first}} and {{second}} will reply", ["first": agents[0].name, "second": agents[1].name])
+		default: return L10n.tr("{{count}} agents will reply", ["count": String(agents.count)])
 		}
 	}
 }

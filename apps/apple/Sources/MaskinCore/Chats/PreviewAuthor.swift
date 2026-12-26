@@ -30,7 +30,7 @@ extension ConversationSummary {
 	/// with a participant list that leaves you out or runs short, the name stays. Attribution is
 	/// the harmless side to err on.
 	public func snippetAuthorLead(displayedTitle: String, me: String?) -> String? {
-		if let me, let author = snippetActorID, author == me { return "You: " }
+		if let me, let author = snippetActorID, author == me { return L10n.tr("You: ") }
 		guard let who = snippetActorName?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty else {
 			return nil
 		}

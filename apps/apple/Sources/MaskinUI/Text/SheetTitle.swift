@@ -14,12 +14,12 @@ public struct SheetTitle: View {
 
 	public var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-			Text(title)
+			Text(MaskinWording.tr(title))
 				.maskinText(.sheetTitle)
 				.foregroundStyle(MaskinColor.ink)
 				.accessibilityAddTraits(.isHeader)
 			if let subtitle {
-				Text(subtitle).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+				Text(MaskinWording.tr(subtitle)).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)

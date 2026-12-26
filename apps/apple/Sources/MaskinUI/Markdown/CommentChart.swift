@@ -85,9 +85,19 @@ public struct CommentChartView: View {
 		.padding(MaskinSpace.s8)
 		.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous))
 		.accessibilityElement(children: .ignore)
-		.accessibilityLabel(
-			"Chart. " + (spec.caption ?? "") + " "
-				+ spec.points.map { "\($0.label) \($0.series) \($0.value.formatted())" }.joined(separator: ", "))
+		.accessibilityLabel(accessibilitySummary)
+	}
+
+	/// "Chart. <caption> <label series value, ...>", with the numbers written in the person's language.
+	private var accessibilitySummary: String {
+		var parts: [String] = []
+		for point in spec.points {
+			let value: String = point.value.formatted(.number.locale(MaskinWording.locale))
+			parts.append("\(point.label) \(point.series) \(value)")
+		}
+		let chart: String = MaskinWording.tr("Chart.")
+		let caption: String = spec.caption ?? ""
+		return chart + " " + caption + " " + parts.joined(separator: ", ")
 	}
 
 	/// One series of bars: the newest bar solid, the earlier ones a light tint, no axes (handoff 1j).
@@ -141,7 +151,8 @@ struct MarkdownChartBlock: View {
 		switch CommentChartSpec.parse(source) {
 		case .chart(let spec): CommentChartView(spec: spec)
 		case .failed(let reason):
-			Text("Couldn\u{2019}t draw this chart: \(reason).")
+			// One whole sentence per reason, so each is a catalog key of its own.
+			Text(MaskinWording.tr("Couldn\u{2019}t draw this chart: \(reason)."))
 				.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
 				.foregroundStyle(MaskinColor.ink4)
 		case .empty: EmptyView()

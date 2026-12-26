@@ -24,9 +24,9 @@ struct MemberDetailPage: View {
 						avatar: (member.name, member.isAgent),
 						accessory: .state(WorkspacePageState.member(role: member.role)))
 				])
-				PageGroupLabel(text: "Role")
+				PageGroupLabel(text: L10n.tr("Role"))
 				PageCard(rows: roleRows(member))
-				PageGroupLabel(text: "Access")
+				PageGroupLabel(text: L10n.tr("Access"))
 				PageCard(rows: accessRows(member))
 				if let error = store.actionError { FormError(error) }
 				if store.canRemove(member) {
@@ -56,14 +56,15 @@ struct MemberDetailPage: View {
 				Text("\(member.name) loses access to this workspace right away.")
 			}
 		} else {
-			PageStatus(text: "This person is no longer in the workspace.")
+			PageStatus(text: L10n.tr("This person is no longer in the workspace."))
 		}
 	}
 
 	static func joinedText(_ member: WorkspaceMember) -> String {
-		let kind = member.isAgent ? "Agent" : member.role.label
+		let kind = member.isAgent ? L10n.tr("Agent") : member.role.label
 		guard let joined = member.joinedAt else { return kind }
-		return "\(kind) \u{00B7} Joined \(joined.formatted(.dateTime.month(.abbreviated).day()))"
+		let date = UIFormat.date(joined, .dateTime.month(.abbreviated).day())
+		return L10n.tr("{{kind}} \u{00B7} Joined {{date}}", ["kind": kind, "date": date])
 	}
 
 	private func roleRows(_ member: WorkspaceMember) -> [PageRowModel] {
