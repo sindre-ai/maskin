@@ -286,9 +286,11 @@ export function ListRow({
 					>
 						{object.title ? highlightText(object.title, query) : 'Untitled'}
 					</Link>
-					{betStatus && showBetStatusIndicator && betStatus.state !== 'idle' && (
-						<IndicatorBadgeRow result={betStatus} className="shrink-0" />
-					)}
+					{betStatus &&
+						showBetStatusIndicator &&
+						(betStatus.state !== 'idle' || betStatus.workState) && (
+							<IndicatorBadgeRow result={betStatus} className="shrink-0" />
+						)}
 				</div>
 				{hasPendingAsk && (
 					// Ask line under the title (v16): the asking agent's avatar, then the

@@ -1,6 +1,8 @@
 import type { SafeMetadata } from '@maskin/shared'
 
-export type BetStatusState = 'progressing' | 'waiting_on_human' | 'stalled' | 'idle'
+// 'progressing' is the stored enum value for the state people read as "working" when the
+// work-state-roll-up flag is on. 'done' is only produced by the work-state roll-up.
+export type BetStatusState = 'progressing' | 'waiting_on_human' | 'stalled' | 'idle' | 'done'
 
 export interface PendingActionTask {
 	id: string
@@ -24,6 +26,17 @@ export interface BetStatusResult {
 	state: BetStatusState
 	pendingAction: PendingAction | null
 	decisionsSoFar: DecisionEntry[]
+	/** True when the work-state roll-up produced this result (flag on). The row reads it to pick
+	 *  the new words and to show idle rows; the flag itself is read once, in the Objects route. */
+	workState?: boolean
+	/** The muted line under the state word ("2 tasks running", "Silent for 3 days"). */
+	mutedLine?: string | null
+}
+
+export interface BetStatusOptions {
+	/** Use the work-state roll-up (24 hour stalled rule, done state, muted line). Default: the
+	 *  rule that shipped before the work-state-roll-up flag. */
+	workState?: boolean
 }
 
 export interface BetLike {
@@ -49,6 +62,13 @@ const DONE_STATUSES = new Set(['done', 'completed'])
 
 export const STALLED_THRESHOLD_MS = 72 * 60 * 60 * 1000
 
+/** Work-state roll-up: a claimed task (in progress or in review) with no live session and no
+ *  update for this long is stalled. One shared constant, reused by every work-state surface. */
+export const STALLED_CLAIMED_TASK_MS = 24 * 60 * 60 * 1000
+
+// Tasks that are not part of the work any more: they neither count towards done nor make a bet stalled.
+const EXCLUDED_STATUSES = new Set(['discarded', 'archived'])
+
 function isHumanDecision(task: ChildTaskLike): boolean {
 	return task.metadata?.human_decision === true
 }
@@ -73,11 +93,114 @@ function latestUpdatedAt(tasks: ChildTaskLike[]): number | null {
 	return latest
 }
 
+function formatAge(ms: number): string {
+	const minutes = Math.max(1, Math.floor(ms / 60_000))
+	if (minutes < 60) return `${minutes} min`
+	const hours = Math.floor(minutes / 60)
+	if (hours < 24) return `${hours} h`
+	const days = Math.floor(hours / 24)
+	return days === 1 ? '1 day' : `${days} days`
+}
+
+function plural(n: number, one: string, many: string): string {
+	return `${n} ${n === 1 ? one : many}`
+}
+
+/**
+ * The work-state roll-up for one bet: working, waiting, stalled, idle or done, plus the muted line.
+ * Reads only fields already on the Objects list payload (status, driver, activeSessionId,
+ * updatedAt, metadata.human_decision). No session read. Every work-state surface reuses this.
+ *
+ * Order: a task with a live session makes the bet working, whatever its status. Then an open
+ * human decision (waiting), then a claimed task silent for STALLED_CLAIMED_TASK_MS (stalled).
+ * Backlog and todo tasks are never stalled. All counted tasks done is done. No tasks is idle.
+ */
+export function rollUpBetWorkState(
+	childTasks: ChildTaskLike[],
+	now: Date = new Date(),
+): BetStatusResult {
+	const tasks = childTasks.filter((t) => t.type === 'task' && !EXCLUDED_STATUSES.has(t.status))
+	const running = tasks.filter((t) => t.activeSessionId && !DONE_STATUSES.has(t.status))
+	const openDecisions = tasks.filter((t) => isHumanDecision(t) && OPEN_STATUSES.has(t.status))
+	const decisionsSoFar: DecisionEntry[] = tasks
+		.filter((t) => isHumanDecision(t) && DONE_STATUSES.has(t.status))
+		.map((t) => ({ taskId: t.id, title: t.title, decidedAt: t.updatedAt }))
+		.sort(
+			(a, b) =>
+				(b.decidedAt ? Date.parse(b.decidedAt) : 0) - (a.decidedAt ? Date.parse(a.decidedAt) : 0),
+		)
+	const base = { decisionsSoFar, workState: true }
+
+	if (running.length > 0) {
+		return {
+			...base,
+			state: 'progressing',
+			pendingAction: { kind: 'progressing', tasks: running.map(toPendingTask) },
+			mutedLine: `${plural(running.length, 'task', 'tasks')} running`,
+		}
+	}
+
+	if (openDecisions.length > 0) {
+		const since = latestUpdatedAt(openDecisions)
+		return {
+			...base,
+			state: 'waiting_on_human',
+			pendingAction: { kind: 'waiting_on_human', tasks: openDecisions.map(toPendingTask) },
+			mutedLine: since === null ? 'Waiting' : `Waiting ${formatAge(now.getTime() - since)}`,
+		}
+	}
+
+	if (tasks.length === 0) {
+		return { ...base, state: 'idle', pendingAction: null, mutedLine: 'No tasks yet' }
+	}
+
+	if (tasks.every((t) => DONE_STATUSES.has(t.status))) {
+		return {
+			...base,
+			state: 'done',
+			pendingAction: null,
+			mutedLine: `All ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} done`,
+		}
+	}
+
+	const claimed = tasks.filter((t) => WIP_STATUSES.has(t.status))
+	let longestSilence: number | null = null
+	for (const t of claimed) {
+		if (!t.updatedAt) continue
+		const ts = Date.parse(t.updatedAt)
+		if (Number.isNaN(ts)) continue
+		const silence = now.getTime() - ts
+		if (
+			silence > STALLED_CLAIMED_TASK_MS &&
+			(longestSilence === null || silence > longestSilence)
+		) {
+			longestSilence = silence
+		}
+	}
+	if (longestSilence !== null) {
+		return {
+			...base,
+			state: 'stalled',
+			pendingAction: null,
+			mutedLine: `Silent for ${formatAge(longestSilence)}`,
+		}
+	}
+
+	return {
+		...base,
+		state: 'idle',
+		pendingAction: null,
+		mutedLine: claimed.length > 0 ? 'No session running' : 'Not claimed',
+	}
+}
+
 export function classifyBetStatus(
 	_bet: BetLike,
 	childTasks: ChildTaskLike[],
 	now: Date = new Date(),
+	options: BetStatusOptions = {},
 ): BetStatusResult {
+	if (options.workState) return rollUpBetWorkState(childTasks, now)
 	const openHumanDecisions: ChildTaskLike[] = []
 	const wipTasks: ChildTaskLike[] = []
 	const resolvedDecisions: ChildTaskLike[] = []
@@ -202,13 +325,14 @@ export function buildBetStatuses(
 	tasks: ChildTaskLike[],
 	breaksIntoRels: BreaksIntoRel[],
 	now: Date = new Date(),
+	options: BetStatusOptions = {},
 ): Map<string, BetStatusResult> {
 	const result = new Map<string, BetStatusResult>()
 	if (bets.length === 0) return result
 
 	const childrenByBet = groupChildrenByBet(tasks, breaksIntoRels)
 	for (const bet of bets) {
-		result.set(bet.id, classifyBetStatus(bet, childrenByBet.get(bet.id) ?? [], now))
+		result.set(bet.id, classifyBetStatus(bet, childrenByBet.get(bet.id) ?? [], now, options))
 	}
 	return result
 }
