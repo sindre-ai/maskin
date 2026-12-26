@@ -22,6 +22,12 @@ public enum RelativeTimeFormatter {
 		}
 	}
 
+	/// The calendar date in the device's own format, with no time: "25. nov. 2026" on a Danish phone,
+	/// "Nov 25, 2026" on a US one. For property rows (Created, Last updated).
+	public static func date(_ date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+		format(date, template: "yMMMd", calendar: calendar, locale: locale)
+	}
+
 	private static func parts(_ date: Date, now: Date) -> (seconds: Int, minutes: Int, hours: Int, days: Int) {
 		// Clamp so a date a few seconds in the future (clock skew) reads as "now".
 		let seconds = max(0, Int(now.timeIntervalSince(date)))
