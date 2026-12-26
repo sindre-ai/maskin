@@ -37,6 +37,11 @@ function fakeDb(servers: ServerStub[], sessionsRows: SessionStub[]) {
 					const rows = [...sessionsById.values()].map((r) => ({ status: r.status }))
 					return { limit: (n: number) => Promise.resolve(rows.slice(0, n)) }
 				}
+				// stopRun reads which server, if any, the row is pinned to.
+				if (_columns && Object.keys(_columns).join() === 'agentServerId') {
+					const rows = [...sessionsById.values()].map((r) => ({ agentServerId: r.agentServerId }))
+					return { limit: (n: number) => Promise.resolve(rows.slice(0, n)) }
+				}
 				// claimSlot re-reads the row's status and pin after a zero-row claim.
 				if (_columns && Object.keys(_columns).join() === 'status,agentServerId') {
 					const rows = [...sessionsById.values()].map((r) => ({
@@ -906,5 +911,51 @@ describe('SessionDispatcher.dispatch — sticky assignment', () => {
 		// No active servers exist once the (failed) stale-pin release falls
 		// through to a fresh pick — the call still resolves, it never throws.
 		expect(result).toEqual({ kind: 'no_capacity' })
+	})
+})
+
+describe('SessionDispatcher.stopRun', () => {
+	const SERVERS: ServerStub[] = [
+		{ id: 'a', url: 'https://a.test', secret: 'sa', status: 'active' as never, max: 5 },
+		{ id: 'b', url: 'https://b.test', secret: 'sb', status: 'active' as never, max: 5 },
+	]
+	const unpinned = (): SessionStub => ({
+		id: 's-1',
+		status: 'failed',
+		agentServerId: null,
+		containerId: null,
+		startedAt: null,
+	})
+
+	it('asks every active server to stop a session that is not pinned to one', async () => {
+		const stopSession = vi.fn(async () => ({ stopped: 'sandbox-stopped' as const }))
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: fakeDb(SERVERS, [unpinned()]) as any,
+			buildStartRequest: async () => null,
+			clientFactory: () => makeClient({ stopSession }),
+		})
+
+		await dispatcher.stopRun('s-1')
+
+		expect(stopSession).toHaveBeenCalledTimes(2)
+		expect(stopSession).toHaveBeenCalledWith('s-1', { reason: 'fail', source: 'dispatch-queue' })
+	})
+
+	it('keeps going when one server does not answer', async () => {
+		const stopSession = vi
+			.fn()
+			.mockRejectedValueOnce(new Error('connection refused'))
+			.mockResolvedValueOnce({ stopped: 'sandbox-stopped' })
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: fakeDb(SERVERS, [unpinned()]) as any,
+			buildStartRequest: async () => null,
+			clientFactory: () => makeClient({ stopSession }),
+		})
+
+		await expect(dispatcher.stopRun('s-1')).resolves.toBeUndefined()
+
+		expect(stopSession).toHaveBeenCalledTimes(2)
 	})
 })

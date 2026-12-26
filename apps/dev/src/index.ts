@@ -735,6 +735,7 @@ if (process.env.NODE_ENV === 'production') {
 		},
 	})
 	sessionDispatchQueue.setDispatchFn(dispatcher.dispatch)
+	sessionDispatchQueue.setStopRemoteRun(dispatcher.stopRun)
 	sessionManager.setDispatchQueue(sessionDispatchQueue)
 	logger.info('Session dispatcher wired for production — sessions route to agent-servers')
 }
