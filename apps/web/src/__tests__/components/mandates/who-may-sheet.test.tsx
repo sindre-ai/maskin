@@ -116,6 +116,8 @@ describe('WhoMaySheet', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await waitFor(() => expect(onSaveRule).toHaveBeenCalledTimes(1))
 		expect(onSaveRule.mock.calls[0]?.[0]).toMatchObject({ actionTypes: ['create', 'update'] })
+		// The sheet closes the editor after the save resolves. Reopen only once it has.
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull())
 		fireEvent.click(screen.getByRole('button', { name: 'Change' }))
 		fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await waitFor(() => expect(onSaveRule).toHaveBeenCalledTimes(2))
