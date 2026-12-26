@@ -148,7 +148,7 @@ export async function recordDineroAction(p: {
 	workspaceId: string
 	actorId: string
 	sessionId: string | undefined
-	/** The voucher as read before a guarded delete (see BridgeResult.voucherBefore). */
+	/** The voucher as read before a guarded delete or attach (see BridgeResult.voucherBefore). */
 	voucherBefore?: unknown
 }): Promise<void> {
 	try {
@@ -167,8 +167,14 @@ export async function recordDineroAction(p: {
 				result: toolAnswerText(text, p.requestId),
 				access_level: p.full ? 'full' : 'draft',
 				session_id: p.sessionId ?? null,
-				// The whole voucher, uncut: it is what a wrong delete is recreated from.
-				...(p.voucherBefore === undefined ? {} : { voucher_before_delete: p.voucherBefore }),
+				// The whole voucher, uncut: it is what a wrong delete is recreated from, or a wrong
+				// attach is put back from.
+				...(p.voucherBefore === undefined
+					? {}
+					: {
+							[p.tool.startsWith('delete_') ? 'voucher_before_delete' : 'voucher_before_change']:
+								p.voucherBefore,
+						}),
 			},
 		})
 	} catch (err) {

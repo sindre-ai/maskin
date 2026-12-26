@@ -1115,6 +1115,7 @@ describe('Dinero tools are sorted by level through the gateway (Integration)', (
 			'CreateFinanceVoucher',
 			'list_vouchers',
 			'list_posted_entries',
+			'attach_file_to_purchase_draft',
 			'delete_purchase_draft',
 			'delete_finance_voucher_draft',
 			'get_vat_report',
@@ -1365,6 +1366,64 @@ describe('Dinero actions are stamped and logged through the gateway (Integration
 			access_level: 'draft',
 			voucher_before_delete: { Status: 'Draft', Timestamp: 't3', Lines: [] },
 		})
+	})
+
+	it('lets a Draft agent attach a receipt to a draft purchase voucher, refuses a booked one, and logs the call', async () => {
+		const s = await dineroAgent('draft')
+		const VOUCHER = '99999999-8888-7777-6666-555555555555'
+		const FILE = 'web0crmck5v0ndcx3313g6zn61tc7wgc'
+		const attach = {
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'tools/call',
+			params: {
+				name: 'attach_file_to_purchase_draft',
+				arguments: { organizationId: ORG, voucherGuid: VOUCHER, fileGuid: FILE },
+			},
+		}
+		const voucher = {
+			Status: 'Draft',
+			Timestamp: 't4',
+			VoucherDate: '2026-12-01',
+			PurchaseType: 'cash',
+			Lines: [{ AccountNumber: 2000, AmountInclVatValue: 125, VatCode: 'I25' }],
+		}
+		fetchMock
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ ...voucher, Status: 'Booked' }), { status: 200 }),
+			)
+			.mockResolvedValueOnce(new Response(JSON.stringify(voucher), { status: 200 }))
+			.mockResolvedValueOnce(new Response('{"Guid":"x"}', { status: 200 }))
+		const booked = await toolResult(await post(s.app, s.ws.id, attach, 'dinero'))
+		expect(booked.isError).toBe(true)
+		expect(fetchMock).toHaveBeenCalledOnce()
+		const done = await toolResult(await post(s.app, s.ws.id, attach, 'dinero'))
+		expect(done.isError).toBe(false)
+		expect(fetchMock.mock.calls.map((c) => (c[1] as { method: string }).method)).toEqual([
+			'GET',
+			'GET',
+			'PUT',
+		])
+		expect(JSON.parse((fetchMock.mock.calls[2][1] as { body: string }).body)).toMatchObject({
+			Timestamp: 't4',
+			FileGuid: FILE,
+			Lines: [{ Amount: 125, AccountNumber: 2000, VatCode: 'I25' }],
+		})
+		let rows = await logged(s.linear.id)
+		for (let i = 0; i < 20 && rows.length < 2; i++) {
+			await new Promise((r) => setTimeout(r, 25))
+			rows = await logged(s.linear.id)
+		}
+		rows.sort((a, b) => Number(a.id) - Number(b.id))
+		expect(rows.map((r) => r.data)).toMatchObject([
+			{ tool: 'attach_file_to_purchase_draft', outcome: 'error', access_level: 'draft' },
+			{
+				tool: 'attach_file_to_purchase_draft',
+				outcome: 'success',
+				access_level: 'draft',
+				voucher_before_change: voucher,
+			},
+		])
 	})
 
 	it('logs a draft save at Draft and a booking at Full with the arguments and the answer, and a read not at all', async () => {

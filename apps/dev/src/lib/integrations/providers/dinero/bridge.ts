@@ -13,11 +13,14 @@
  * - Draft-handling tools, named so because they only read or touch a draft: list_posted_entries
  *   only reads (a Read tool); update_purchase_voucher_draft edits a purchase voucher draft (Dinero
  *   refuses a booked one), and delete_finance_voucher_draft and delete_purchase_draft remove a
- *   finance or purchase voucher draft. update_purchase_voucher_draft stays at Full in
- *   ./tool-levels.ts; the two deletes are placed at Draft because they only ever remove a draft.
+ *   finance or purchase voucher draft, and attach_file_to_purchase_draft puts a receipt on a
+ *   purchase voucher draft. update_purchase_voucher_draft stays at Full in ./tool-levels.ts; the
+ *   two deletes and the attach are placed at Draft because they only ever remove or fill in a draft.
  *   Dinero's delete of a booked voucher books an offset entry instead, so the bridge reads the voucher first and sends
  *   the delete only when its status is Draft, with the timestamp it just read. Anything else is
- *   refused and nothing is deleted.
+ *   refused and nothing is deleted. The attach reads the voucher the same way and sends the update
+ *   only for a Draft, with the voucher's own fields copied back, the file added and the timestamp
+ *   it just read; for any other status nothing is sent.
  */
 
 export const DINERO_API_URL = 'https://api.dinero.dk'
@@ -197,6 +200,20 @@ export const DINERO_BRIDGE_DRAFT_TOOLS: readonly BridgeTool[] = [
 		},
 	},
 	{
+		name: 'attach_file_to_purchase_draft',
+		description:
+			'Puts a receipt on a purchase voucher that is still a draft. Refused, with nothing changed, when the voucher is booked or being edited: a receipt on a booked voucher needs Full access. The voucher is read first and written back as it is, with only the file added, so no line changes. Does not book.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				organizationId,
+				voucherGuid,
+				fileGuid: { type: 'string', description: 'The receipt file guid from upload_file.' },
+			},
+			required: ['organizationId', 'voucherGuid', 'fileGuid'],
+		},
+	},
+	{
 		name: 'delete_purchase_draft',
 		description:
 			'Deletes a purchase voucher that is still a draft, such as an empty scan draft. Refused, with nothing deleted, when the voucher is booked or being edited: a booked voucher is corrected with a counter-posting instead.',
@@ -240,8 +257,8 @@ export interface BridgeResult {
 	isError: boolean
 	text: string
 	/**
-	 * The voucher exactly as the bridge read it before a guarded delete, whatever the outcome. The
-	 * gateway writes it into the action log, so a wrong delete can be recreated from the log.
+	 * The voucher exactly as the bridge read it before a guarded delete or attach, whatever the
+	 * outcome. The gateway writes it into the action log, so a wrong change can be undone from the log.
 	 */
 	voucherBefore?: unknown
 }
@@ -315,6 +332,67 @@ function voucherLines(args: Args): Record<string, unknown>[] | string {
 	return out
 }
 
+const FILE_GUID = /^[A-Za-z0-9_-]{8,64}$/
+
+/** A value from a Dinero answer that is present, or undefined, so a null is left out of a body. */
+function present<T>(v: T | null | undefined): T | undefined {
+	return v === null || v === undefined ? undefined : v
+}
+
+/**
+ * The update body that puts a file on a purchase voucher the bridge has just read: the voucher's
+ * own fields copied back (lines as the amount paid, VAT included), the file added, and the
+ * timestamp from that read. Refuses unless the status is exactly Draft.
+ */
+function attachBody(
+	answer: unknown,
+	fileGuid: string,
+): { body: Record<string, unknown> } | { refusal: string } {
+	const a = answer && typeof answer === 'object' ? (answer as Args) : {}
+	const stamp = typeof a.Timestamp === 'string' ? a.Timestamp.trim() : ''
+	if (a.Status !== 'Draft' || stamp.length === 0) {
+		return {
+			refusal: `The voucher is not a draft (status: ${typeof a.Status === 'string' ? a.Status : 'unknown'}). A receipt on a booked voucher needs Full access, so nothing was changed.`,
+		}
+	}
+	const read = Array.isArray(a.Lines) ? (a.Lines as unknown[]) : []
+	if (read.length === 0) {
+		return { refusal: 'The draft has no lines to copy back, so nothing was changed.' }
+	}
+	const lines: Record<string, unknown>[] = []
+	for (const item of read) {
+		const l = item && typeof item === 'object' ? (item as Args) : {}
+		if (typeof l.AmountInclVatValue !== 'number' || !Number.isFinite(l.AmountInclVatValue)) {
+			return { refusal: 'A line on the draft has no amount to copy back, so nothing was changed.' }
+		}
+		lines.push({
+			Amount: l.AmountInclVatValue,
+			AccountNumber: present(l.AccountNumber),
+			Description: present(l.Description),
+			VatCode: present(l.VatCode),
+			AccountTagName: present(l.AccountTagName),
+			SynonymWithMostWeight: present(l.AccountTagSynonym),
+			TagId: present(l.AccountWeightTagId),
+			TagVersion: present(l.AccountWeightTagVersion),
+		})
+	}
+	return {
+		body: {
+			Timestamp: stamp,
+			VoucherDate: present(a.VoucherDate),
+			PurchaseType: present(a.PurchaseType),
+			ContactGuid: present(a.ContactGuid),
+			Lines: lines,
+			PaymentDate: present(a.PaymentDate),
+			FileGuid: fileGuid,
+			DepositAccountNumber: present(a.DepositAccountNumber),
+			RegionKey: present(a.RegionKey),
+			CurrencyKey: present(a.CurrencyKey),
+			ExternalReference: present(a.ExternalReference),
+		},
+	}
+}
+
 /** The Dinero API request for one bridge tool, or a plain-words reason it cannot be made. */
 function buildCall(tool: string, args: Args): ApiCall | string {
 	const org = organizationIdOf(args)
@@ -361,6 +439,22 @@ function buildCall(tool: string, args: Args): ApiCall | string {
 				RegionKey: text(args, 'regionKey'),
 				CurrencyKey: text(args, 'currencyKey'),
 				ExternalReference: text(args, 'externalReference'),
+			},
+		}
+	}
+
+	if (tool === 'attach_file_to_purchase_draft') {
+		const voucher = uuidArg(args, 'voucherGuid')
+		if (!voucher) return 'voucherGuid must be the guid of a purchase voucher draft.'
+		const file = text(args, 'fileGuid')
+		if (!file || !FILE_GUID.test(file))
+			return 'fileGuid must be the receipt file guid from upload_file.'
+		return {
+			method: 'PUT',
+			path: `/v1.1/${org}/vouchers/purchase/${voucher}`,
+			preflight: {
+				path: `/v1/${org}/vouchers/purchase/${voucher}`,
+				decide: (answer) => attachBody(answer, file),
 			},
 		}
 	}
@@ -473,7 +567,10 @@ export async function callDineroBridge(
 		try {
 			read = await send('GET', call.preflight.path)
 		} catch {
-			return { isError: true, text: `${UNREACHABLE.text} Nothing was deleted.` }
+			return {
+				isError: true,
+				text: `${UNREACHABLE.text} Nothing was ${call.method === 'DELETE' ? 'deleted' : 'changed'}.`,
+			}
 		}
 		const readText = await read.text().catch(() => '')
 		if (!read.ok) {

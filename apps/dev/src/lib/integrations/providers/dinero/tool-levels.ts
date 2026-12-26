@@ -13,8 +13,10 @@
  *   books. CreateFinanceVoucher is a draft only while its book argument is false: it books in the
  *   same call when it is not, so the gateway checks the arguments (dineroCallRefusal in
  *   ./action-log.ts) and a Draft agent that sends anything but book false is refused.
- * - Draft also holds the two guarded draft deletes of ./bridge.ts, so the bookkeeper can tidy its
- *   own drafts and a person still books.
+ * - Draft also holds the three guarded draft tools of ./bridge.ts, so the bookkeeper can tidy its
+ *   own drafts and a person still books: the two deletes, and attach_file_to_purchase_draft, which
+ *   puts a receipt on a purchase voucher draft. Each reads the voucher first and goes ahead only
+ *   when its status is Draft.
  * - Full: everything else. BookVoucher and book_finance_voucher, both payment tools, the trade
  *   offer tools, the four tools that email an invoice or chase a late one, invoices and credit
  *   notes, contact and product writes, every delete, and submit_feedback.
@@ -61,13 +63,16 @@ export const DINERO_DRAFT_TOOLS: readonly string[] = [
 	'CreatePurchaseVoucher',
 	'upload_file',
 	'CreateFinanceVoucher',
-	// Remove a draft. The two deletes are our own gateway tools: they read the voucher first and
-	// delete only when it is still a draft (./bridge.ts), so neither can reach a booked voucher.
+	// Remove a draft, or put a receipt on one. These are our own gateway tools: they read the voucher
+	// first and act only when it is still a draft (./bridge.ts), so none can reach a booked voucher.
 	// Dinero's own delete tools are not placed here: their handling of a booked voucher is not read,
 	// so they stay at Full. attach_file_to_voucher_card stays at Full too: Dinero describes it as the
-	// way to fill in missing receipts on booked vouchers, so it is not limited to drafts.
+	// way to fill in missing receipts on booked vouchers, so it is not limited to drafts. A receipt
+	// on a purchase draft goes through attach_file_to_purchase_draft instead; a receipt on a
+	// finance (manual) voucher still needs Full.
 	'delete_finance_voucher_draft',
 	'delete_purchase_draft',
+	'attach_file_to_purchase_draft',
 ]
 
 const READ: ReadonlySet<string> = new Set(DINERO_READ_TOOLS)
