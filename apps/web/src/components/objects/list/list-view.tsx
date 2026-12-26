@@ -8,6 +8,7 @@ import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { QueryStateError } from '@/components/shared/query-state'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { Button } from '@/components/ui/button'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { GROUP_PAGE_SIZE } from '@/hooks/use-objects'
 import type { ActorListItem, NotificationResponse, ObjectResponse } from '@/lib/api'
 import type { BetProgress, BetStatusResult } from '@/lib/bet-status'
@@ -151,6 +152,8 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 	ref,
 ) {
 	const navigate = useNavigate()
+	// One read for the whole list: on, a bet row's work state is a button that opens a popover.
+	const workStatePopover = useFeatureFlag('work-state-roll-up')
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const sentinelRef = useRef<HTMLDivElement>(null)
 	const groupBy = grouping?.[0]
@@ -390,6 +393,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 				betStatus={betStatuses?.get(object.id)}
 				betProgress={object.type === 'bet' ? betProgress?.get(object.id) : undefined}
 				showBetStatusIndicator={showBetStatusIndicator}
+				workStatePopover={workStatePopover}
 				ask={asksByObjectId?.get(object.id)}
 				pendingAskCount={pendingAskCountByObjectId?.get(object.id)}
 				columnVisibility={columnVisibility}

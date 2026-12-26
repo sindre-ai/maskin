@@ -134,6 +134,19 @@ export function trackAgentsRosterRendered(p: {
 	trackEvent('agents_roster_rendered', p)
 }
 
+// The work-state popover on an Objects list row (bet work state roll-up). `state` is the work
+// state shown on the row, `object_type` the row's object type. Success measure: popover opens from
+// at least 2 people, and how many go on to open a session from it.
+export function trackWorkStatePopoverOpened(p: { state: string; object_type: string }): void {
+	trackEvent('object_work_state_popover_opened', p)
+}
+
+// Open session clicked inside the work-state popover. `from_popover` is always true; it is there so
+// the same event name can later come from the page banner without a rename.
+export function trackWorkStateOpenSessionClicked(p: { state: string; object_type: string }): void {
+	trackEvent('object_work_state_open_session_clicked', { ...p, from_popover: true })
+}
+
 export function trackAgentSessionStarted(
 	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
 ): void {

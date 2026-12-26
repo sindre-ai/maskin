@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import { useCallback, useState } from 'react'
 
-const STATE_LABEL: Record<BetStatusState, string> = {
+export const STATE_LABEL: Record<BetStatusState, string> = {
 	waiting_on_human: 'waiting',
 	progressing: 'progressing',
 	stalled: 'stalled',
@@ -21,7 +21,7 @@ const CHIP_LABEL: Record<BetStatusState, string> = {
 	done: 'done',
 }
 
-const DOT_COLOR: Record<BetStatusState, string> = {
+export const DOT_COLOR: Record<BetStatusState, string> = {
 	waiting_on_human: 'bg-error',
 	progressing: 'bg-success animate-pulse',
 	stalled: 'bg-warning',
@@ -29,7 +29,7 @@ const DOT_COLOR: Record<BetStatusState, string> = {
 	done: 'bg-success',
 }
 
-const ROW_TEXT: Record<BetStatusState, string> = {
+export const ROW_TEXT: Record<BetStatusState, string> = {
 	waiting_on_human: 'text-status-blocked-text font-semibold',
 	progressing: 'text-status-active-text',
 	stalled: 'text-status-in_review-text',
@@ -47,7 +47,7 @@ const CHIP_BG: Record<BetStatusState, string> = {
 
 // Work-state mode (work-state-roll-up flag on): the same enum value reads "working" and the dot is
 // static. Off, nothing below applies and the chip renders exactly as before.
-function rowLabel(result: BetStatusResult): string {
+export function rowLabel(result: BetStatusResult): string {
 	if (result.workState && result.state === 'progressing') return 'working'
 	return STATE_LABEL[result.state]
 }
