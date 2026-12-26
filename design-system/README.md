@@ -1,5 +1,13 @@
 # Design system patterns
 
+## Colours: one source
+
+`tokens/colors.json` holds the web colour values (light and dark) and the map from each iPhone
+`MaskinColor` name to a web token. `node apps/apple/scripts/gen-tokens.mjs` writes the colour values in
+`apps/web/src/app.css` and `apps/apple/Sources/MaskinDesign/Generated/Tokens.swift` from it, and CI runs
+it with `--check`. Change a colour in the JSON, never in a generated file. Spacing, radii, type and motion
+are not in this file yet.
+
 New patterns land here in the PR that introduces them, with one line on why the existing
 patterns do not do the job. Reuse a pattern before adding one (see `.claude/rules/frontend.md`).
 

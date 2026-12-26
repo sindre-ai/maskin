@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Patina gradients and the brand-pass colours the CSS-to-Swift generator can't express. Hand-written
-/// beside the generated tokens, never in them. The flat Patina colours (`MaskinColor.sig`,
-/// `sigInk`, `sigTint`, `badgeFg`, `avFg`, `stFg`, `stLab`, `wash*`, `pill*`, `patina50...900`) are
-/// generated; the gradient tokens (`--badge`, `--av-bg`, `--st-bg`) exist in `colors.css` for the
-/// web but are skipped by the generator, so their native equivalents live here with the same stops.
+/// Gradients the token generator can't express. Hand-written beside the generated tokens, never in
+/// them. The web has no gradients, so each one keeps its shape and is built only from generated
+/// `MaskinColor` tokens (web `--brand`, `--brand-hover`, `--brand-subtle`, `--brand-subtle-foreground`
+/// and friends): no hex values live in this file.
 public enum MaskinGradient {
 	/// A CSS `linear-gradient(<angle>deg, ...)` as a SwiftUI gradient: 0deg runs bottom to top,
 	/// 90deg left to right, 180deg top to bottom.
@@ -26,100 +25,82 @@ public enum MaskinGradient {
 		return colors.enumerated().map { Gradient.Stop(color: $1, location: Double($0) / last) }
 	}
 
-	private static func pair(_ lightA: UInt32, _ lightB: UInt32, _ darkA: UInt32, _ darkB: UInt32)
-		-> [Color]
-	{
-		[
-			Color(light: RGBA(lightA), dark: RGBA(darkA)),
-			Color(light: RGBA(lightB), dark: RGBA(darkB)),
-		]
-	}
-
 	/// Unread badges (fill); pair with `MaskinColor.badgeFg`.
-	public static let badge = css(
-		angle: 150, even(pair(0x2A5AEB, 0x1F4FE0, 0x6B93FF, 0x5B86FF)))
+	public static let badge = css(angle: 150, even([MaskinColor.sig, MaskinColor.accentStrong]))
 
 	/// The badge gradient's mid colour, for places that only take a flat fill (the system tab-bar badge
 	/// cannot render a gradient). Pair with `MaskinColor.badgeFg`.
-	public static let badgeSolid = Color(light: RGBA(0x1F4FE0), dark: RGBA(0x5B86FF))
+	public static let badgeSolid = MaskinColor.sig
 
 	/// Every agent and user avatar (fill); pair with `MaskinColor.avFg`.
-	public static let avatar = css(
-		angle: 150, even(pair(0xE1EAFF, 0xC2D3FF, 0x243775, 0x17234D)))
+	public static let avatar = css(angle: 150, even([MaskinColor.sigTint, MaskinColor.rule]))
 
 	/// An unseen brief card's fill; pair with `stFg` / `stLab`.
 	public static let unseenBrief = css(
 		angle: 165,
 		[
-			.init(color: Color(light: RGBA(0xFFFFFF), dark: RGBA(0x2B4388)), location: 0),
-			.init(color: Color(light: RGBA(0xEEF3FF), dark: RGBA(0x1B2C5C)), location: 0.55),
-			.init(color: Color(light: RGBA(0xE1EAFF), dark: RGBA(0x121D3F)), location: 1),
+			.init(color: MaskinColor.surfaceMuted, location: 0),
+			.init(color: MaskinColor.sigTint, location: 0.55),
+			.init(color: MaskinColor.sigTint, location: 1),
 		])
 
 	/// Loop progress ring stroke, top-leading to bottom-trailing.
-	public static let ring = css(
-		angle: 135, even(pair(0x8FAEF7, 0x14349A, 0x8FAEF7, 0x14349A)))
+	public static let ring = css(angle: 135, even([MaskinColor.sig, MaskinColor.accentDeep]))
 
 	/// A paused loop's ring: flat grey.
-	public static let ringPaused = Color(light: RGBA(0xC4C4CC), dark: RGBA(0xC4C4CC))
+	public static let ringPaused = MaskinColor.ruleStrong
 
-	/// The recommended decision button. Light mode: ink, top to bottom. Dark mode: a light capsule
-	/// (#E9ECEF). Pair with `MaskinPatina.decisionInkText`.
-	public static let decisionInk = css(angle: 180, even(pair(0x1B2336, 0x0E1422, 0xE9ECEF, 0xE9ECEF)))
+	/// The recommended decision button: flat web `--primary`. Pair with `MaskinPatina.decisionInkText`.
+	public static let decisionInk = css(
+		angle: 180, even([MaskinColor.surfaceStrong, MaskinColor.surfaceStrong]))
 
 	/// The Dynamic Island agent tile; white initial on top.
-	public static let islandTile = css(
-		angle: 150, even(pair(0x3F6FF0, 0x1F4FE0, 0x3F6FF0, 0x1F4FE0)))
+	public static let islandTile = css(angle: 150, even([MaskinColor.sig, MaskinColor.accentStrong]))
 
-	/// The full-screen brief viewer's dark backdrop (dark in both modes).
+	/// The full-screen brief viewer's dark backdrop (dark in both modes): web `--brief-surface`.
 	public static let briefViewer = css(
 		angle: 170,
 		[
-			.init(color: Color(light: RGBA(0x151B2E), dark: RGBA(0x151B2E)), location: 0),
-			.init(color: Color(light: RGBA(0x0A0E1A), dark: RGBA(0x0A0E1A)), location: 0.7),
-			.init(color: Color(light: RGBA(0x0A0E1A), dark: RGBA(0x0A0E1A)), location: 1),
+			.init(color: MaskinColor.briefViewerTop, location: 0),
+			.init(color: MaskinColor.briefViewerBottom, location: 0.7),
+			.init(color: MaskinColor.briefViewerBottom, location: 1),
 		])
 
 	/// Outcome score card bars, left to right. Urgency is shade, not hue.
 	public enum Outcome {
-		public static let atRisk = css(angle: 90, even(pair(0x5B86FF, 0x0A1B52, 0x5B86FF, 0x0A1B52)))
-		public static let needsYou = css(angle: 90, even(pair(0x8FAEF7, 0x14349A, 0x8FAEF7, 0x14349A)))
-		public static let onTrack = css(angle: 90, even(pair(0xC2D3FF, 0x1F4FE0, 0xC2D3FF, 0x1F4FE0)))
-		public static let watch = css(angle: 90, even(pair(0xE1EAFF, 0x8FAEF7, 0xE1EAFF, 0x8FAEF7)))
+		public static let atRisk = css(angle: 90, even([MaskinColor.accentDeep, MaskinColor.accentStrong]))
+		public static let needsYou = css(angle: 90, even([MaskinColor.accentStrong, MaskinColor.sig]))
+		public static let onTrack = css(angle: 90, even([MaskinColor.sig, MaskinColor.sigTint]))
+		public static let watch = css(angle: 90, even([MaskinColor.sigTint, MaskinColor.rule]))
 	}
 }
 
-/// Patina colours that are fixed in both modes and have no `colors.css` counterpart.
+/// Colours the gradients and chat bubbles pair with. Built from generated `MaskinColor` tokens.
 public enum MaskinPatina {
-	/// An @mention inside your own ink bubble: #d4d4d8 on the light-mode ink, flipped on the dark-mode
-	/// (light) bubble so it still reads.
-	public static let mentionOnInverse = Color(light: RGBA(0xD3DAE8), dark: RGBA(0x4B5565))
+	/// An @mention inside your own ink bubble: a rule colour that reads on the inverse bubble in both modes.
+	public static let mentionOnInverse = MaskinColor.ruleStrong
 	/// A brief card's resting shadow (the card has no ring or border).
 	public static let cardShadow = Color(
-		light: RGBA(red: 14, green: 20, blue: 34, alpha: 0.08), dark: RGBA(red: 0, green: 0, blue: 0, alpha: 0.3))
-	/// Label colour on `MaskinGradient.decisionInk`: white on the light-mode ink, dark on the dark-mode light capsule.
-	public static let decisionInkText = Color(light: RGBA(0xFFFFFF), dark: RGBA(0x0F1215))
+		light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.08), dark: RGBA(red: 0, green: 0, blue: 0, alpha: 0.3))
+	/// Label colour on `MaskinGradient.decisionInk`: the web `--primary-foreground`.
+	public static let decisionInkText = MaskinColor.onSurfaceStrong
 	/// The recommended decision button's shadow.
 	public static let decisionShadow = Color(
-		light: RGBA(red: 14, green: 20, blue: 34, alpha: 0.22), dark: RGBA(red: 0, green: 0, blue: 0, alpha: 0.4))
-	/// Full-screen brief viewer accent.
-	public static let viewerAccent = Color(light: RGBA(0x9DB8FF), dark: RGBA(0x9DB8FF))
+		light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.22), dark: RGBA(red: 0, green: 0, blue: 0, alpha: 0.4))
+	/// Full-screen brief viewer accent (the dark-mode `--brand-subtle-foreground`, in both modes).
+	public static let viewerAccent = MaskinColor.viewerAccent
 	/// Brief viewer progress ring, start and end.
-	public static let viewerRing = css(0x7FA0FF, 0x1F4FE0)
+	public static let viewerRing = MaskinGradient.css(
+		angle: 135,
+		[
+			.init(color: MaskinColor.viewerRingStart, location: 0),
+			.init(color: MaskinColor.viewerRingEnd, location: 1),
+		])
 	/// Outcome dots by status.
-	public static let dotAtRisk = Color(light: RGBA(0x0A1B52), dark: RGBA(0x0A1B52))
-	public static let dotNeedsYou = Color(light: RGBA(0x14349A), dark: RGBA(0x14349A))
-	public static let dotOnTrack = Color(light: RGBA(0x1F4FE0), dark: RGBA(0x1F4FE0))
-	public static let dotWatch = Color(light: RGBA(0x8FAEF7), dark: RGBA(0x8FAEF7))
-
-	private static func css(_ a: UInt32, _ b: UInt32) -> LinearGradient {
-		MaskinGradient.css(
-			angle: 135,
-			[
-				.init(color: Color(light: RGBA(a), dark: RGBA(a)), location: 0),
-				.init(color: Color(light: RGBA(b), dark: RGBA(b)), location: 1),
-			])
-	}
+	public static let dotAtRisk = MaskinColor.accentDeep
+	public static let dotNeedsYou = MaskinColor.accentStrong
+	public static let dotOnTrack = MaskinColor.sig
+	public static let dotWatch = MaskinColor.ruleStrong
 }
 
 /// The ambient wash behind every root screen and sheet: three soft Patina radial glows over the
