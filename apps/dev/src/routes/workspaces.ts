@@ -80,6 +80,7 @@ import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
 import { leaveSupportChatsQuietly, syncSupportChatMembersQuietly } from '../services/support-relay'
 import { backfillLiveSessions, readWorkItemsMode } from '../services/work-service'
+import { buildShadowReport } from '../services/work-shadow-report'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 
 type WorkspaceBilling = WorkspaceSettings['billing']
@@ -539,6 +540,11 @@ const updateWorkspaceRoute = createRoute({
 			description: 'Workspace not found, or the caller is not a member of it',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		409: {
+			description:
+				'work_items_mode enforce was refused: the shadow report shows a cron that would lose fires or a job that would be dropped',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 	},
 })
 
@@ -590,6 +596,21 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 			),
 			403,
 		)
+	}
+
+	// Enforce starts coalescing real starts, so it stays off while the shadow report shows a cron that
+	// would lose fires or a job that would be dropped (docs/reference/work.md).
+	if (changesWorkItemsMode && body.settings?.work_items_mode === 'enforce') {
+		const report = await buildShadowReport(db, id)
+		if (report.enforceBlockers.length > 0) {
+			return c.json(
+				createApiError(
+					'CONFLICT',
+					`Enforce is refused: ${report.enforceBlockers.join('; ')}. Run work-shadow-report.ts to read the full report.`,
+				),
+				409,
+			)
+		}
 	}
 
 	// claude_oauth has its own locked, slot-aware, audited read-modify-write
