@@ -233,8 +233,10 @@ describe('endHeldVoiceSessions', () => {
 	it('ends the calls this copy holds and leaves a call another copy holds running', async () => {
 		// Two copies of the app share this database. This one holds call A through its server socket;
 		// call B was accepted by the other copy, so it has a row but no socket here.
-		const { session: held, agent } = await seedCall()
-		const { session: other } = await seedCall()
+		// One live call per human (partial unique index), so each call gets its own person.
+		const [heldHuman, otherHuman] = await Promise.all([insertActor(db), insertActor(db)])
+		const { session: held, agent } = await seedCall({ humanId: heldHuman.id })
+		const { session: other } = await seedCall({ humanId: otherHuman.id })
 		let onOpen: (() => void) | undefined
 		const openSocket: OpenRealtimeSocketFn = (_url, _key, handlers) => {
 			onOpen = handlers.onOpen
