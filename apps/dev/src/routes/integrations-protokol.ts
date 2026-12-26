@@ -331,7 +331,12 @@ app.openapi(exchangeRoute, async (c) => {
 	logger.info('Protokol linked through one-click connect', { integrationId: row.id })
 
 	return c.json(
-		{ webhook_url: grant.webhook_url, secret, workspace_name: grant.workspace_name },
+		{
+			webhook_url: grant.webhook_url,
+			secret,
+			workspace_name: grant.workspace_name,
+			maskin_user_id: row.createdBy,
+		},
 		200,
 	)
 })

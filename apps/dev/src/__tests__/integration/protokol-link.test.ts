@@ -92,7 +92,13 @@ describe('Protokol link', () => {
 			}),
 		)
 		expect(exchanged.status).toBe(200)
-		const body = (await exchanged.json()) as { webhook_url: string; secret: string }
+		const body = (await exchanged.json()) as {
+			webhook_url: string
+			secret: string
+			maskin_user_id: string
+		}
+		// The approving person's Maskin user id comes back so Protokol Cloud can keep it on their account row.
+		expect(body.maskin_user_id).toBe(getTestActorId())
 		return { token: body.webhook_url.split('/').pop() as string, secret: body.secret }
 	}
 

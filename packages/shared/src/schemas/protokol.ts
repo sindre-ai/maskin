@@ -35,6 +35,12 @@ export const protokolConnectExchangeResponseSchema = z.object({
 	webhook_url: z.string(),
 	secret: z.string(),
 	workspace_name: z.string(),
+	/**
+	 * The Maskin user (actor) id of the person who approved the link. Protokol Cloud keeps it on that person's account
+	 * row so a later merge of the two accounts is a small migration. Never used to match anyone: the link trusts only
+	 * the logged-in person who approved.
+	 */
+	maskin_user_id: z.string().uuid(),
 })
 
 export const PROTOKOL_COLOURS = ['green', 'amber', 'red'] as const
