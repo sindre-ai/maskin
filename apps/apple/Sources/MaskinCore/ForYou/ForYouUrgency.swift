@@ -28,9 +28,7 @@ public struct ForYouUrgency: Equatable, Sendable {
 	/// Only what the data carries: the object's `blocked` status, a "due 15 Oct" in the agent's own
 	/// words, and how long the card has waited.
 	public static func make(for card: ForYouCard, agent: String?, now: Date = Date()) -> ForYouUrgency? {
-		if card.status?.lowercased() == "blocked" {
-			return ForYouUrgency(kind: .blocking, text: "Holding up \(agent ?? "work")")
-		}
+		if let blocking = blocking(for: card, agent: agent) { return blocking }
 		let text = [card.decision?.summary, card.decision?.ask, card.mention?.content]
 			.compactMap { $0 }.joined(separator: " ")
 		if let due = dueDate(in: text) { return ForYouUrgency(kind: .due, text: "Due \(due)") }
@@ -38,6 +36,13 @@ public struct ForYouUrgency: Equatable, Sendable {
 			return ForYouUrgency(kind: .waiting, text: waited)
 		}
 		return nil
+	}
+
+	/// The blocking chip alone: a status check, with none of the text scanning `make` does after it.
+	/// The filter pills count cards on every render and only need to know which are blocking.
+	static func blocking(for card: ForYouCard, agent: String?) -> ForYouUrgency? {
+		card.status?.lowercased() == "blocked"
+			? ForYouUrgency(kind: .blocking, text: "Holding up \(agent ?? "work")") : nil
 	}
 
 	/// "due 15 Oct" in free text, matched the way the design matches it.

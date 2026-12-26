@@ -91,19 +91,21 @@ function stubClient() {
 	}
 }
 
-async function connect(withRows: boolean) {
+const ALL_ROW_KINDS = [
+	'linkedin_message',
+	'linkedin_connection_request',
+	'linkedin_post',
+	'linkedin_comment',
+	'linkedin_comment_reply',
+	'linkedin_post_edit',
+]
+
+async function connect(withRows: boolean, rowKinds: string[] = ALL_ROW_KINDS) {
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
 	if (withRows) {
 		await db.insert(mandates).values(
-			[
-				'linkedin_message',
-				'linkedin_connection_request',
-				'linkedin_post',
-				'linkedin_comment',
-				'linkedin_comment_reply',
-				'linkedin_post_edit',
-			].map((kind) => ({
+			rowKinds.map((kind) => ({
 				workspaceId: ws.id,
 				kind,
 				tier: 'ask' as const,
@@ -200,6 +202,40 @@ describe('LinkedIn send tools with the mandate rules', () => {
 			expect(stubs[stub as keyof typeof stubs]).not.toHaveBeenCalled()
 		},
 	)
+
+	// The first contact floor is waived for a connection request at Full, and only for that kind: the
+	// rows still apply, so these workspaces have a row for messages and none for invitations.
+	it('sends a connection request at Full once rows exist, with no row for invitations', async () => {
+		const stubs = stubClient()
+		const { call } = await connect(true, ['linkedin_message'])
+		const result = await call('send_connection_request', { user_id: 'user-1', message: 'Hej' })
+		expect(result.isError).toBeFalsy()
+		expect(stubs.sendConnectionRequest).toHaveBeenCalledTimes(1)
+	})
+
+	it('still holds a message at Full when the same workspace sends an invitation', async () => {
+		const stubs = stubClient()
+		const { call } = await connect(true, ['linkedin_message'])
+		const result = await call('send_message', {
+			recipient_urn: 'ACoAAA1',
+			body: 'Hej Ada',
+			idempotency_key: 'k-first-contact',
+		})
+		expect(result.isError).toBe(true)
+		expect(textOf(result)).toContain('First contact')
+		expect(stubs.sendMessage).not.toHaveBeenCalled()
+	})
+
+	it('still holds a connection request that carries a price', async () => {
+		const stubs = stubClient()
+		const { call } = await connect(true, ['linkedin_message'])
+		const result = await call('send_connection_request', {
+			user_id: 'user-1',
+			message: 'Hej, vores pris er 1.500 kr om måneden',
+		})
+		expect(result.isError).toBe(true)
+		expect(stubs.sendConnectionRequest).not.toHaveBeenCalled()
+	})
 
 	it('holds an unapproved draft from the first row on, and does not log it as sent', async () => {
 		const stubs = stubClient()

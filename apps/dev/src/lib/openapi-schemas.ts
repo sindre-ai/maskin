@@ -445,6 +445,10 @@ export const sessionResponseSchema = z.object({
 	updatedAt: z.string().nullable(),
 	// Short failure line (200 characters at most), set only when status is failed.
 	failure_reason: z.string().nullable().optional(),
+	// The bet, task, insight or other object this session was started for. Null for cron triggers,
+	// direct API starts and notification replies. Optional, so an older client that ignores it keeps
+	// working. The object's title and type come from a lookup by this id.
+	initiatedFromObjectId: z.string().uuid().nullable().optional(),
 })
 
 // A row of the verbose sessions list: the session plus when it last logged a step.

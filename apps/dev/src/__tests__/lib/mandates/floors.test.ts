@@ -3,6 +3,7 @@ import { deriveAudience } from '../../../lib/mandates/audience'
 import { decideAction } from '../../../lib/mandates/decide'
 import { detectFloor, isPermanentDelete } from '../../../lib/mandates/floors'
 import { detectPrice } from '../../../lib/mandates/price'
+import { evaluateSendRules } from '../../../lib/mandates/send-rules'
 import { describeAction } from './helpers'
 
 const send = (overrides: Partial<Parameters<typeof detectFloor>[0]> = {}) =>
@@ -133,6 +134,55 @@ describe('detectFloor', () => {
 		expect(
 			detectFloor({ write: true, isSend: false, audience: 'first_contact', text: null }),
 		).toBeNull()
+	})
+})
+
+describe('first contact floor for a connection request', () => {
+	const rules = (
+		kind: string,
+		mode: 'always_allow' | 'ask_first',
+		text = 'Hej Ada, jeg følger dit arbejde.',
+	) =>
+		evaluateSendRules(
+			{
+				agentId: 'a',
+				kind,
+				mode,
+				audience: deriveAudience({ isConnectionRequest: kind === 'linkedin_connection_request' }),
+				text,
+				viaDraft: false,
+			},
+			[],
+			'agent',
+		)
+
+	it('lets a connection request at Full through the floor', () => {
+		const { description, decision } = rules('linkedin_connection_request', 'always_allow')
+		expect(description.floor).toBeNull()
+		expect(decision.outcome).toBe('allow')
+	})
+
+	it('keeps the floor for a connection request at Draft', () => {
+		const { description, decision } = rules('linkedin_connection_request', 'ask_first')
+		expect(description.floor).toBe('first_contact')
+		expect(decision.outcome).toBe('ask')
+	})
+
+	it('keeps the floor for an InMail and a first message at Full', () => {
+		for (const kind of ['linkedin_inmail', 'linkedin_message']) {
+			const { description, decision } = rules(kind, 'always_allow')
+			expect(description.floor).toBe('first_contact')
+			expect(decision.outcome).toBe('ask')
+		}
+	})
+
+	it('keeps the price floor for a connection request at Full', () => {
+		const { description } = rules(
+			'linkedin_connection_request',
+			'always_allow',
+			'Vores pris er 1.500 kr.',
+		)
+		expect(description.floor).toBe('price')
 	})
 })
 

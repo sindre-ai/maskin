@@ -4,6 +4,7 @@
  */
 
 import type { Config } from './config.js'
+import { CONTACT_GAP_LINKS, contactGap, contactSection } from './contacts.js'
 import { decodeBody, htmlToText, isPdf, looksLikeChallenge, pdfToText } from './content.js'
 import { buildCrawlRequest, parseCrawlResponse } from './crawl4ai.js'
 import type { Outcome } from './events.js'
@@ -463,13 +464,18 @@ export class WebFrontDoor {
 			...(loaded.archive ? { archive: loaded.archive } : {}),
 		}
 		const query = args.query?.trim()
+		// Contact links the article reader left out (hidden or script-built blocks) are listed
+		// after the text, each with the block around it. They are added after the character cap,
+		// so a long page cannot push them out.
+		const contacts =
+			loaded.kind === 'page' && loaded.html ? contactSection(loaded.text, loaded.html) : ''
 		const body = loaded.social
 			? { site: loaded.site, fields: loaded.social }
 			: query
-				? excerptBody(loaded.title, loaded.text, query)
+				? excerptBody(loaded.title, loaded.text + contacts, query)
 				: {
 						title: loaded.title,
-						text: loaded.text.slice(0, max),
+						text: loaded.text.slice(0, max) + contacts,
 						truncated: loaded.text.length > max,
 					}
 		return {
@@ -745,7 +751,14 @@ export class WebFrontDoor {
 				'The site showed a captcha or challenge page',
 			)
 		}
-		if (loaded.kind === 'page' && loaded.text.length < 600 && this.deps.config.crawl4aiUrl) {
+		// A thin read, or one that leaves out mailto and tel links the markup holds, is tried again
+		// with the browser reader when one is set.
+		if (
+			loaded.kind === 'page' &&
+			this.deps.config.crawl4aiUrl &&
+			(loaded.text.length < 600 ||
+				(loaded.html !== null && contactGap(loaded.html, loaded.text) >= CONTACT_GAP_LINKS))
+		) {
 			const rendered = await this.render(url)
 			if (rendered && rendered.markdown.length > loaded.text.length) {
 				loaded.text = rendered.markdown

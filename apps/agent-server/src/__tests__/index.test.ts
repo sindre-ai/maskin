@@ -2106,6 +2106,52 @@ describe('stall detection wiring', () => {
 		expect(stallTracker.counts().undelivered).toBe(1)
 	})
 
+	it('counts a turn the guest acks over POST /input/ack as delivered, with no re-dial', async () => {
+		// A healthy guest holds one heartbeated connection for the whole session
+		// and never re-dials, so `after` on a dial is not its only chance to ack.
+		const { app, stallTracker, advance } = setup()
+		stallTracker.trackSession('sess-wire-ack', { interactive: true })
+		await app.request('/sessions/sess-wire-ack/input', {
+			method: 'POST',
+			headers: auth,
+			body: JSON.stringify({ content: 'are you there?' }),
+		})
+
+		const ack = await app.request('/sessions/sess-wire-ack/input/ack?after=1', { method: 'POST' })
+		expect(ack.status).toBe(200)
+		expect(await ack.json()).toEqual({ ok: true, applied: true })
+
+		advance(60_000)
+		expect(stallTracker.counts().undelivered).toBe(0)
+	})
+
+	it('ignores an ack from another seq space and rejects a malformed one', async () => {
+		const { app, stallTracker, advance } = setup()
+		stallTracker.trackSession('sess-wire-stale', { interactive: true })
+		await app.request('/sessions/sess-wire-stale/input', {
+			method: 'POST',
+			headers: auth,
+			body: JSON.stringify({ content: 'are you there?' }),
+		})
+
+		const stale = await app.request(
+			'/sessions/sess-wire-stale/input/ack?after=1&epoch=old-process',
+			{
+				method: 'POST',
+			},
+		)
+		expect(await stale.json()).toEqual({ ok: true, applied: false })
+		for (const query of ['', '?after=0', '?after=abc']) {
+			const bad = await app.request(`/sessions/sess-wire-stale/input/ack${query}`, {
+				method: 'POST',
+			})
+			expect(bad.status).toBe(400)
+		}
+
+		advance(60_000)
+		expect(stallTracker.counts().undelivered).toBe(1)
+	})
+
 	it('delivers images after the text as content blocks, and refuses an image it cannot trust', async () => {
 		const { app } = setup()
 

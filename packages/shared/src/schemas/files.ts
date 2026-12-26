@@ -481,3 +481,33 @@ export const completeFileUploadSchema = z.object({
 })
 
 export type CompleteFileUploadInput = z.infer<typeof completeFileUploadSchema>
+
+// -- Sign a PDF on screen ------------------------------------------------------
+
+/** The drawing is sent as a PNG of at most 300 KB (the base64 text is about a third longer). */
+export const MAX_SIGNATURE_PNG_BYTES = 300 * 1024
+
+export const signFileSchema = z.object({
+	/** The drawn signature, a PNG with a transparent background, base64 encoded. */
+	signature_png: z
+		.string()
+		.min(1)
+		.max(Math.ceil((MAX_SIGNATURE_PNG_BYTES * 4) / 3) + 4),
+})
+
+export const signedFileSchema = z.object({
+	id: z.string().uuid(),
+	name: z.string(),
+	/** Signature pages in the signed copy, one per signing. */
+	signature_pages: z.number().int().positive(),
+	url: z.string(),
+})
+
+/** What a refused signing was refused for. The same words are the error_category of document_signed. */
+export const signErrorCategorySchema = z.enum([
+	'empty_drawing',
+	'too_large',
+	'encrypted',
+	'save_failed',
+])
+export type SignErrorCategory = z.infer<typeof signErrorCategorySchema>

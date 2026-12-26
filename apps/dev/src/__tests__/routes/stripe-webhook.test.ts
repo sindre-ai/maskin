@@ -806,18 +806,80 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
 	})
 
-	it('(hand-built) plan change: takes the period from the plan line, not from the proration lines', async () => {
+	it('(hand-built) plan change with a plan line: leaves the stored period alone, the subscription update owns it', async () => {
+		// Before the gate, this plan line moved the start to the change instant.
 		const midCycle = { start: 1_797_000_000, end: PERIOD_NOV.end }
 		const { billing } = await deliver(
 			'invoice.paid',
-			stored(PERIOD_OCT),
+			stored(PERIOD_NOV),
 			invoice2019('subscription_update', { start: 1_797_000_000, end: 1_797_000_000 }, [
 				line2019('price_starter_seat', midCycle, true),
 				line2019('price_pro_seat', midCycle, true),
-				planLine(PERIOD_NOV),
+				line2019('price_pro_seat', midCycle),
 			]),
 		)
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	// 15 Dec: Mesh Firm changed plan mid-cycle (sub_1Uiwn9K6EV92oY0mHGDwET9c, in_1UmuQbK6EV92oY0mXZFyg7vI,
+	// evt_1UmuQcK6EV92oY0mSZivYMGE paid, evt_1UmuQcK6EV92oY0mkJyMVK3n subscription updated). The Stripe
+	// event log was not readable from this session, so both bodies are HAND-BUILT from the audit row and
+	// the facts on the task: the one plan line has proration false and runs from the change instant to
+	// the end of the running cycle, and the stored period is the one that began on 4 Dec.
+	const PERIOD_DEC = { start: 1_796_391_891, end: 1_798_714_341 } // 4 Dec 13:44:51 to 31 Dec 10:52:21
+	const DEC_15_CHANGE = { start: 1_797_336_117, end: 1_798_714_341 } // 15 Dec 12:01:57 to 31 Dec 10:52:21
+	const planChangeInvoice = () => ({
+		...invoice2019(
+			'subscription_update',
+			{ start: DEC_15_CHANGE.start, end: DEC_15_CHANGE.start },
+			[planLine(DEC_15_CHANGE)],
+		),
+		id: 'in_1UmuQbK6EV92oY0mXZFyg7vI',
+	})
+
+	it('(hand-built) 15 Dec plan-change invoice: the stored period stays 4 Dec to 31 Dec and the audit shows no move', async () => {
+		const { billing, audit } = await deliver(
+			'invoice.paid',
+			stored(PERIOD_DEC),
+			planChangeInvoice(),
+		)
+		expect(billing).toMatchObject({
+			status: 'active',
+			period_start: 1_796_391_891,
+			period_end: 1_798_714_341,
+		})
+		expect(audit).toMatchObject({
+			period_start_before: 1_796_391_891,
+			period_start_after: 1_796_391_891,
+			period_end_before: 1_798_714_341,
+			period_end_after: 1_798_714_341,
+		})
+	})
+
+	it('(hand-built) 15 Dec plan-change invoice with no stored period: stores none, it never invents one', async () => {
+		const { billing } = await deliver('invoice.paid', {}, planChangeInvoice())
+		expect(billing.period_start).toBeUndefined()
+		expect(billing.period_end).toBeUndefined()
+	})
+
+	it('(hand-built) 15 Dec subscription update: keeps the period of the running cycle', async () => {
+		const { billing } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_DEC),
+			subscription2019(PERIOD_DEC),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_391_891, period_end: 1_798_714_341 })
+	})
+
+	it('(hand-built) manual and threshold invoices: leave the stored period alone, like a plan change', async () => {
+		for (const reason of ['manual', 'subscription_threshold', 'upcoming']) {
+			const { billing } = await deliver(
+				'invoice.paid',
+				stored(PERIOD_OCT),
+				invoice2019(reason, PERIOD_OCT, [planLine(PERIOD_NOV)]),
+			)
+			expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
+		}
 	})
 
 	it('(hand-built) plan change with proration lines only: leaves the stored period unchanged', async () => {
@@ -1772,6 +1834,100 @@ describe('POST /api/webhooks/stripe', () => {
 			stripe_subscription_id: 'sub_dkk',
 		})
 		expect(billing.linkedin_addon_subscription_id).toBeUndefined()
+	})
+
+	// ── LinkedIn add-on item id on plan events ───────────────────────────
+	// The item id the quantity sync updates or deletes. The 4 Dec 2026 Mesh Firm
+	// subscription was created with a plan price, so only this branch ran, and the
+	// id of the old, canceled subscription's item stayed stored. The events below
+	// are hand-built from the ids in the task (no Stripe access), not real bodies.
+	describe('LinkedIn add-on item id on plan events', () => {
+		const STALE_ITEM = 'si_VYTJ21066nXWvw'
+		const LIVE_ITEM = 'si_VkRgHt2OeID7V1'
+		const LIVE_SUB = 'sub_1Uiwn9K6EV92oY0mHGDwET9c'
+
+		async function deliverPlanEvent(
+			billing: Record<string, unknown>,
+			items: Array<{ id: string; quantity?: number; price: { id: string } }>,
+		) {
+			const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
+			const workspaceId = randomUUID()
+			mockResults.insertQueue = [[{ id: 'claim-addon-item' }]]
+			mockResults.select = STRIPE_SYSTEM_ACTOR
+			mockResults.selectQueue = [
+				[
+					{
+						id: workspaceId,
+						settings: { billing: { plan: 'standard', status: 'active', ...billing } },
+					},
+				],
+			]
+			vi.mocked(verifyStripeWebhook).mockReturnValue({
+				id: `evt_${randomUUID()}`,
+				type: 'customer.subscription.created',
+				data: {
+					object: {
+						id: LIVE_SUB,
+						customer: 'cus_mesh',
+						status: 'active',
+						current_period_start: 1_796_391_891,
+						current_period_end: 1_798_714_341,
+						metadata: { workspace_id: workspaceId },
+						items: { data: items },
+					},
+				},
+			} as unknown as Stripe.Event)
+			const res = await postWebhook(app, {})
+			expect(res.status).toBe(200)
+			return findWorkspaceUpdate(calls.updates).settings.billing
+		}
+
+		const planItem = { id: 'si_plan', quantity: 2, price: { id: 'price_standard_seat' } }
+		const addonItem = { id: LIVE_ITEM, quantity: 1, price: { id: 'price_linkedin' } }
+
+		it('4 Dec created event: replaces the stale stored item id with the live subscription add-on item', async () => {
+			const billing = await deliverPlanEvent(
+				{
+					stripe_subscription_id: 'sub_1UASp7K6EV92oY0mDuWUReyz',
+					linkedin_addon_item_id: STALE_ITEM,
+				},
+				[planItem, addonItem],
+			)
+			expect(billing.stripe_subscription_id).toBe(LIVE_SUB)
+			expect(billing.linkedin_addon_item_id).toBe(LIVE_ITEM)
+		})
+
+		it('a plan subscription event refreshes the item id on an update too', async () => {
+			const billing = await deliverPlanEvent(
+				{ stripe_subscription_id: LIVE_SUB, linkedin_addon_item_id: STALE_ITEM },
+				[planItem, addonItem],
+			)
+			expect(billing.linkedin_addon_item_id).toBe(LIVE_ITEM)
+		})
+
+		it('a workspace without the add-on keeps the item id null', async () => {
+			const billing = await deliverPlanEvent({}, [planItem])
+			expect(billing.linkedin_addon_item_id ?? null).toBeNull()
+		})
+
+		it('clears a stored item id when the plan subscription carries no add-on item', async () => {
+			const billing = await deliverPlanEvent({ linkedin_addon_item_id: STALE_ITEM }, [planItem])
+			expect(billing.linkedin_addon_item_id).toBeNull()
+		})
+
+		it('keeps the item id of an add-on that lives on its own subscription', async () => {
+			const billing = await deliverPlanEvent(
+				{ linkedin_addon_subscription_id: 'sub_addon', linkedin_addon_item_id: 'si_addon' },
+				[planItem],
+			)
+			expect(billing.linkedin_addon_item_id).toBe('si_addon')
+			expect(billing.linkedin_addon_subscription_id).toBe('sub_addon')
+		})
+
+		it('leaves the period logic alone: the plan period is still written', async () => {
+			const billing = await deliverPlanEvent({}, [planItem, addonItem])
+			expect(billing).toMatchObject({ period_start: 1_796_391_891, period_end: 1_798_714_341 })
+		})
 	})
 
 	it('logs a loud error and leaves the plan and cap unchanged for an unknown price', async () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+	buildBackstopNudge,
 	buildEndStateNudge,
+	buildEndStatesNudge,
 	buildNudge,
 	buildSendBackNudge,
 	detectWorkLeft,
@@ -184,5 +186,55 @@ describe('buildEndStateNudge', () => {
 		expect(buildNudge({ kind: 'offer_more', needsToolCalls: true })).toBe(
 			buildSendBackNudge('offer_more'),
 		)
+	})
+})
+
+describe('buildEndStatesNudge and buildBackstopNudge', () => {
+	const inbox = {
+		kind: 'gmail_inbox_count' as const,
+		account: 'me@example.com',
+		count: 90,
+		target: 0,
+	}
+	const tasks = {
+		kind: 'objects_count' as const,
+		objectType: 'task',
+		statuses: ['todo', 'in_progress'],
+		comparison: 'at_most' as const,
+		count: 4,
+		target: 0,
+	}
+	const list = {
+		kind: 'work_list' as const,
+		open: ['File the receipts', 'Archive old mail'],
+		waiting: [{ text: 'Pick the supplier', person: 'Magnus' }],
+	}
+
+	it('names the real numbers and the open items, one line each', () => {
+		const text = buildEndStatesNudge([inbox, tasks, list])
+		expect(text.startsWith('[system correction]')).toBe(true)
+		expect(text).toContain('holds 90 threads and the goal is zero')
+		expect(text).toContain(
+			'task objects in todo or in_progress number 4 and the goal is 0 or fewer',
+		)
+		expect(text).toContain('still has 2 items open: File the receipts; Archive old mail')
+		expect(text).toContain('waiting on a person, so not counted: Pick the supplier, Magnus')
+		expect(text).toContain('question card')
+	})
+
+	it('is what buildNudge writes for a match with end states', () => {
+		expect(buildNudge({ kind: 'end_state_unmet', needsToolCalls: false, endStates: [list] })).toBe(
+			buildEndStatesNudge([list]),
+		)
+	})
+
+	it('asks a long turn to say what done means, and names the count', () => {
+		const text = buildBackstopNudge(14)
+		expect(text).toContain('14 tool calls')
+		expect(text).toContain('register_end_state')
+		expect(text).toContain('who must act')
+		expect(
+			buildNudge({ kind: 'no_end_state_registered', needsToolCalls: false, toolCalls: 14 }),
+		).toBe(text)
 	})
 })

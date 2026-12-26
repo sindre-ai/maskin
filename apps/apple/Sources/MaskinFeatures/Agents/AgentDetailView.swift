@@ -3,10 +3,10 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// One agent: a hero with its editable identity, what it is doing now, and a vertical page menu (Setup,
-/// Triggers, Objects, Sessions, plus Computer while it has one). Name, what it owns, instructions
-/// and tools are editable here; everything saves optimistically and rolls back with a notice if
-/// the server refuses.
+/// One agent: its editable identity, what it is working on and what waits behind it, its recent
+/// runs, and then a vertical list of pages (Overview, Setup, Triggers, Objects, plus Computer while
+/// it has one). Name, what it owns and instructions are editable here; everything saves
+/// optimistically and rolls back with a notice if the server refuses.
 struct AgentDetailView: View {
 	let store: AgentDetailStore
 	/// Called once the agent is deleted so the host can leave the screen.
@@ -17,10 +17,11 @@ struct AgentDetailView: View {
 	var triggers: TriggersStore?
 	/// The objects this agent drives (its Overview). Empty while loading.
 	var objects: [WorkObject] = []
+	/// The name and kind of the item a run is for, once known. Nil while loading or unreadable.
+	var itemInfo: (String) -> AgentItemInfo? = { _ in nil }
 	@State private var showNewTrigger = false
 	@State private var showComputer = false
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
-	@State private var confirmReset = false
 	@State private var confirmDelete = false
 	@State private var sessionToStop: AgentSession?
 	@State private var logSession: AgentSession?
@@ -51,7 +52,7 @@ struct AgentDetailView: View {
 						onRetry: { session in Task { await store.retry(session) } },
 						onOpenLog: runtime == nil ? nil : { logSession = $0 },
 						onChangeInChat: { changeInChat() },
-						objects: objects, onOpenObject: { runtime?.openObject($0) },
+						objects: objects, onOpenObject: { runtime?.openObject($0) }, itemInfo: itemInfo,
 						onOpenFlow: runtime == nil ? nil : { runtime?.openLoop($0) },
 						onOpenComputer: computerAction)
 				} else {
@@ -80,7 +81,6 @@ struct AgentDetailView: View {
 						} else if store.canDisable {
 							Button("Disable agent") { Task { await store.disable() } }
 						}
-						if store.canReset { Button("Reset to defaults") { confirmReset = true } }
 						if store.canDelete {
 							Button("Delete agent", role: .destructive) { confirmDelete = true }
 						}
@@ -116,14 +116,6 @@ struct AgentDetailView: View {
 			}
 		}
 		#endif
-		.confirmationDialog(
-			"Reset \(store.profile?.name ?? "agent") to factory defaults?", isPresented: $confirmReset,
-			titleVisibility: .visible
-		) {
-			Button("Reset", role: .destructive) { Task { await store.reset() } }
-		} message: {
-			Text("Instructions, tools and skills go back to their built-in defaults. This can't be undone.")
-		}
 		.confirmationDialog(
 			"Delete \(store.profile?.name ?? "this agent")?", isPresented: $confirmDelete,
 			titleVisibility: .visible
@@ -191,6 +183,8 @@ struct AgentDetailContent: View {
 	/// The objects this agent drives, and what tapping one does.
 	var objects: [WorkObject] = []
 	var onOpenObject: (String) -> Void = { _ in }
+	/// The name and kind of the item a run is for. Nil while it loads or cannot be read.
+	var itemInfo: (String) -> AgentItemInfo? = { _ in nil }
 	/// Nil hides the flow chips' action (they still show).
 	var onOpenFlow: ((String) -> Void)?
 	/// Nil hides the Computer tab.
@@ -201,7 +195,6 @@ struct AgentDetailContent: View {
 		case setup = "Setup"
 		case triggers = "Triggers"
 		case objects = "Objects"
-		case sessions = "Sessions"
 		case computer = "Computer"
 		var id: String { rawValue }
 	}
@@ -209,17 +202,15 @@ struct AgentDetailContent: View {
 	private enum Field: Hashable { case name, owns, instructions }
 
 	@State private var tab: Tab = .overview
-	@State private var sessionFilter: AgentSessionFilter = .all
+	@State private var showAllQueued = false
 	@State private var nameDraft = ""
 	@State private var ownsDraft = ""
 	@State private var instructionsDraft = ""
 	@FocusState private var focus: Field?
 
-	/// The pages the menu offers; Computer only while the agent has a live one.
+	/// The rows of the page list; Computer only while the agent has a live session.
 	private var pages: [Tab] {
-		Tab.allCases.filter {
-			$0 != .overview && ($0 != .computer || (onOpenComputer != nil && store.liveSession != nil))
-		}
+		Tab.allCases.filter { $0 != .computer || (onOpenComputer != nil && store.liveSession != nil) }
 	}
 
 	var body: some View {
@@ -227,7 +218,9 @@ struct AgentDetailContent: View {
 			if tab == .overview {
 				hero
 				banner
-				statsRow
+				nowBlock
+				queueBlock
+				recentBlock
 				pageMenu
 			} else {
 				pageHeader
@@ -236,7 +229,6 @@ struct AgentDetailContent: View {
 				case .setup: setup
 				case .triggers: triggersTab
 				case .objects: objectsPage
-				case .sessions: sessions
 				case .computer: computer
 				case .overview: EmptyView()
 				}
@@ -274,7 +266,7 @@ struct AgentDetailContent: View {
 						.focused($focus, equals: .name)
 						.submitLabel(.done)
 						.onSubmit { focus = nil }
-					AgentStatusLabel(status: store.status)
+					AgentDisplayStateLabel(state: store.displayState)
 				}
 			}
 			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
@@ -288,16 +280,6 @@ struct AgentDetailContent: View {
 						Rectangle().stroke(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
 							.frame(height: 1)
 					}
-			}
-			if !flows.isEmpty {
-				HStack(alignment: .center, spacing: MaskinSpace.s3) {
-					Text("Works in").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
-					ScrollView(.horizontal, showsIndicators: false) {
-						HStack(spacing: MaskinSpace.s3) {
-							ForEach(flows) { flow in flowChip(flow) }
-						}
-					}
-				}
 			}
 		}
 	}
@@ -336,12 +318,10 @@ struct AgentDetailContent: View {
 		Task { await store.save(AgentEdit(systemPrompt: instructionsDraft)) }
 	}
 
-	// MARK: - Banner: failed, working now, or disabled
+	// MARK: - Banner: failed or disabled
 
 	@ViewBuilder private var banner: some View {
-		if let live = store.liveSession, live.isActive {
-			workingNow(live)
-		} else if store.status == .paused {
+		if store.status == .paused {
 			Text("Disabled. Running sessions were held where they stopped. Enable the agent to continue.")
 				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 				.frame(maxWidth: .infinity, alignment: .leading)
@@ -350,29 +330,6 @@ struct AgentDetailContent: View {
 		} else if store.status == .failed, let failed = store.sessions.first(where: \.isFailure) {
 			failedBanner(failed)
 		}
-	}
-
-	private func workingNow(_ live: AgentSession) -> some View {
-		let title = live.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-		return HStack(spacing: MaskinSpace.s7) {
-			Circle().fill(MaskinColor.sigInk).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
-				.accessibilityHidden(true)
-			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				MonoLabel("Working now")
-				Text(title.isEmpty ? (live.currentActivity ?? "A run") : title)
-					.maskinText(.headline).foregroundStyle(MaskinColor.ink).lineLimit(3)
-				if let seconds = live.duration() {
-					Text("Running for \(AgentDuration.words(seconds))")
-						.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
-				}
-			}
-			Spacer(minLength: MaskinSpace.s3)
-			if let onOpenLog { textButton("Watch", tint: MaskinColor.sigInk) { onOpenLog(live) } }
-			textButton("Stop", tint: MaskinColor.ink3) { onStop(live) }
-		}
-		.padding(MaskinSpace.s9)
-		.background(MaskinColor.sigTint, in: RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous))
-		.accessibilityElement(children: .contain)
 	}
 
 	private func failedBanner(_ session: AgentSession) -> some View {
@@ -405,71 +362,289 @@ struct AgentDetailContent: View {
 		.buttonStyle(.plain)
 	}
 
-	// MARK: - Stats and tabs
+	// MARK: - Now, queue and recent
 
-	@ViewBuilder private var statsRow: some View {
-		let stats = store.stats
-		HStack(alignment: .top, spacing: MaskinSpace.s9) {
-			if stats.total > 0 { stat("\(stats.total)", stats.total == 1 ? "Session" : "Sessions") }
-			if let well = stats.finishedWell { stat(well, "Finished well") }
-			if !flows.isEmpty { stat("\(flows.count)", flows.count == 1 ? "Flow" : "Flows") }
-			if !objects.isEmpty { stat("\(objects.count)", objects.count == 1 ? "Item" : "Items") }
+	/// What a run is for, in words: its item, else the trigger that started it, else its prompt.
+	private func runTitle(_ session: AgentSession) -> String {
+		if let id = session.initiatedFromObjectID, let info = itemInfo(id), !info.title.isEmpty { return info.title }
+		if let id = session.triggerID, let name = triggers.first(where: { $0.id == id })?.name { return name }
+		let prompt = session.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+		return prompt.isEmpty ? "Run" : prompt
+	}
+
+	/// The small tag beside a run: the item's kind, or Trigger when no item started it.
+	private func runTag(_ session: AgentSession) -> String? {
+		if let id = session.initiatedFromObjectID, let info = itemInfo(id) { return info.kind }
+		if let id = session.triggerID, triggers.contains(where: { $0.id == id }) { return "Trigger" }
+		return nil
+	}
+
+	/// The item behind a run, when it has one that can be opened.
+	private func openableItem(_ session: AgentSession) -> String? {
+		session.initiatedFromObjectID
+	}
+
+	/// The name of the run as a line: tapping it opens the item when there is one.
+	@ViewBuilder
+	private func runName(_ session: AgentSession, prefix: String? = nil) -> some View {
+		let title = Text((prefix ?? "") + runTitle(session))
+			.maskinText(.headline).foregroundStyle(MaskinColor.ink)
+		if let item = openableItem(session), itemInfo(item) != nil {
+			Button { onOpenObject(item) } label: {
+				title.multilineTextAlignment(.leading)
+					.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
+					.contentShape(Rectangle())
+			}
+			.buttonStyle(.plain)
+			.accessibilityHint("Opens the item")
+		} else {
+			title.multilineTextAlignment(.leading)
+		}
+	}
+
+	@ViewBuilder private var nowBlock: some View {
+		let load = store.workload
+		VStack(alignment: .leading, spacing: MaskinSpace.s7) {
+			ForEach(load.working) { session in nowRow(session) }
+			ForEach(load.waiting) { session in waitingRow(session) }
+			if load.working.isEmpty && load.waiting.isEmpty { quietLine(load) }
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.accessibilityElement(children: .contain)
+		.accessibilityLabel("What \(profile.name) is doing")
+	}
+
+	/// Nothing is running: say whether something is queued, or when the last run ended.
+	@ViewBuilder
+	private func quietLine(_ load: AgentWorkload) -> some View {
+		if !load.queued.isEmpty {
+			Text("Nothing running yet").maskinText(.headline).foregroundStyle(MaskinColor.ink)
+		} else if store.phase == .loaded {
+			Text("Nothing running").maskinText(.headline).foregroundStyle(MaskinColor.ink)
+			if let ended = store.recent.first?.completedAt {
+				HStack(spacing: MaskinSpace.s2) {
+					Text("Last run finished")
+					RelativeTime(ended, style: .relative)
+				}
+				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+			}
+		}
+	}
+
+	private func nowRow(_ session: AgentSession) -> some View {
+		let hasItem = session.initiatedFromObjectID.map { itemInfo($0) != nil } ?? false
+		return HStack(alignment: .top, spacing: MaskinSpace.s5) {
+			Circle().fill(MaskinColor.sigInk).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
+				.padding(.top, MaskinSpace.s4)
+				.accessibilityHidden(true)
+			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
+				if let tag = runTag(session) { MonoLabel(tag) }
+				runName(session, prefix: hasItem ? "Working on " : nil)
+				TimelineView(.periodic(from: .now, by: 30)) { context in
+					Text(session.nowLine(now: context.date))
+						.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+				}
+			}
+			Spacer(minLength: MaskinSpace.s3)
+			if let onOpenLog { textButton("Watch", tint: MaskinColor.sigInk) { onOpenLog(session) } }
+			textButton("Stop", tint: MaskinColor.ink3) { onStop(session) }
+		}
+	}
+
+	private func waitingRow(_ session: AgentSession) -> some View {
+		HStack(alignment: .top, spacing: MaskinSpace.s5) {
+			Circle().fill(MaskinColor.warningStrong).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
+				.padding(.top, MaskinSpace.s4)
+				.accessibilityHidden(true)
+			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
+				Text("Waiting on you").maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.warningStrong)
+				runName(session)
+				TimelineView(.periodic(from: .now, by: 30)) { context in
+					Text(session.nowLine(now: context.date))
+						.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+				}
+			}
+			Spacer(minLength: MaskinSpace.s3)
+			if let onOpenLog { textButton("Open", tint: MaskinColor.sigInk) { onOpenLog(session) } }
+		}
+	}
+
+	@ViewBuilder private var queueBlock: some View {
+		let load = store.workload
+		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+			Text(load.queueLine()).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+			if !load.queued.isEmpty {
+				let rows = showAllQueued ? load.queued : load.queuePreview
+				ForEach(Array(rows.enumerated()), id: \.element.id) { index, session in
+					queuedRow(session, position: index + 1)
+					Divider().overlay(MaskinSurface.separator)
+				}
+				if load.queued.count > AgentWorkload.queuePreviewCount {
+					Button {
+						MaskinHaptics.play(.selection)
+						showAllQueued.toggle()
+					} label: {
+						Text(showAllQueued ? "Show fewer queued" : "Show all \(load.queued.count) queued")
+							.maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
+							.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
+							.contentShape(Rectangle())
+					}
+					.buttonStyle(.plain)
+				}
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.accessibilityElement(children: .contain)
+	}
+
+	private func queuedRow(_ session: AgentSession, position: Int) -> some View {
+		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s5) {
+			Text("\(position)").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+				.frame(minWidth: MaskinSpace.s9, alignment: .leading)
+				.accessibilityLabel("Position \(position)")
+			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
+				Text(runTitle(session)).maskinText(.body).foregroundStyle(MaskinColor.ink)
+					.lineLimit(2).multilineTextAlignment(.leading)
+				HStack(spacing: MaskinSpace.s2) {
+					if let tag = runTag(session) { Text(tag); Text("·") }
+					Text(session.stateLabel)
+					if let made = session.createdAt {
+						Text("·")
+						RelativeTime(made, style: .relative)
+					}
+				}
+				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+			}
+			Spacer(minLength: MaskinSpace.s3)
+			textButton("Stop", tint: MaskinColor.ink3) { onStop(session) }
+		}
+		.frame(minHeight: MaskinSpace.touchMin)
+	}
+
+	@ViewBuilder private var recentBlock: some View {
+		let rows = store.visibleRecent
+		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+			MonoLabel("Recent")
+			if rows.isEmpty && store.phase == .loaded {
+				Text("No runs yet.").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+			}
+			ForEach(rows) { session in
+				recentRow(session)
+				Divider().overlay(MaskinSurface.separator)
+			}
+			if store.canLoadMore {
+				Button {
+					Task { await store.loadMore() }
+				} label: {
+					HStack(spacing: MaskinSpace.s3) {
+						if store.loadingMore { ProgressView() }
+						Text("Load more").maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
+					}
+					.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
+					.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.disabled(store.loadingMore)
+			}
+			if !store.recentFooter.isEmpty {
+				Text(store.recentFooter).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 
-	private func stat(_ value: String, _ label: String) -> some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-			Text(value).maskinText(.title).foregroundStyle(MaskinColor.ink)
-			Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+	private func recentRow(_ session: AgentSession) -> some View {
+		let failed = session.isFailure
+		let dot = failed ? MaskinStatus.alert.fg : MaskinColor.ink5
+		return Button { onOpenLog?(session) } label: {
+			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s5) {
+				Circle().fill(dot).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
+					.accessibilityHidden(true)
+				VStack(alignment: .leading, spacing: MaskinSpace.s1) {
+					Text(runTitle(session)).maskinText(.body).foregroundStyle(MaskinColor.ink)
+						.lineLimit(2).multilineTextAlignment(.leading)
+					recentMeta(session, failed: failed)
+				}
+				Spacer(minLength: 0)
+			}
+			.frame(minHeight: MaskinSpace.touchMin)
+			.contentShape(Rectangle())
 		}
+		.buttonStyle(.plain)
+		.disabled(onOpenLog == nil)
 		.accessibilityElement(children: .combine)
+		.accessibilityHint(onOpenLog == nil ? "" : "Opens the session log")
 	}
+
+	@ViewBuilder
+	private func recentMeta(_ session: AgentSession, failed: Bool) -> some View {
+		HStack(spacing: MaskinSpace.s2) {
+			if let tag = runTag(session) { Text(tag); Text("·") }
+			if failed {
+				Text("Failed").fontWeight(.semibold).foregroundStyle(MaskinStatus.alert.fg)
+			} else if session.status == "completed", let seconds = session.duration() {
+				Text("Done in \(AgentDuration.short(seconds))")
+			} else {
+				Text(session.stateLabel)
+			}
+			if session.activityDate != nil {
+				Text("·")
+				RelativeTime(session.activityDate, style: .relative)
+			}
+		}
+		.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+	}
+
+	// MARK: - The page list
 
 	private func summary(_ page: Tab) -> String {
 		switch page {
-		case .setup: "Instructions, tools, skills"
+		case .overview: ""
+		case .setup: profile.setupSummary
 		case .triggers: triggers.isEmpty ? "None" : "\(triggers.count)"
 		case .objects: objects.isEmpty ? "None" : "\(objects.count)"
-		case .sessions: store.sessions.isEmpty ? "No runs yet" : "\(store.sessions.count) recent"
 		case .computer: "Live view"
-		case .overview: ""
 		}
 	}
 
 	private func icon(_ page: Tab) -> String {
 		switch page {
+		case .overview: "circle.grid.2x2"
 		case .setup: "slider.horizontal.3"
 		case .triggers: "bolt"
 		case .objects: "square.stack.3d.up"
-		case .sessions: "clock"
 		case .computer: "display"
-		case .overview: "circle"
 		}
 	}
 
-	/// The vertical page menu under the hero: one row per page, each with its own summary.
+	/// One row per page. The current page (Overview) is bold with no chevron; the rest open their page.
 	private var pageMenu: some View {
 		VStack(spacing: 0) {
 			ForEach(pages) { page in
+				let current = page == tab
 				Button {
+					guard !current else { return }
 					MaskinHaptics.play(.selection)
 					tab = page
 				} label: {
 					HStack(spacing: MaskinSpace.s7) {
 						Image(systemName: icon(page)).font(.body).foregroundStyle(MaskinColor.ink3)
 							.frame(width: MaskinSpace.s12).accessibilityHidden(true)
-						Text(page.rawValue).maskinText(.body).foregroundStyle(MaskinColor.ink)
+						Text(page.rawValue).maskinText(.body).fontWeight(current ? .semibold : .regular)
+							.foregroundStyle(MaskinColor.ink)
 						Spacer(minLength: MaskinSpace.s3)
 						Text(summary(page)).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
-						Image(systemName: "chevron.right")
-							.font(.footnote.weight(.semibold)).foregroundStyle(MaskinColor.ink5)
-							.accessibilityHidden(true)
+						if !current {
+							Image(systemName: "chevron.right")
+								.font(.footnote.weight(.semibold)).foregroundStyle(MaskinColor.ink5)
+								.accessibilityHidden(true)
+						}
 					}
 					.frame(minHeight: MaskinSpace.touchMin)
 					.contentShape(Rectangle())
 				}
 				.buttonStyle(.plain)
+				.accessibilityAddTraits(current ? .isSelected : [])
 				Divider().overlay(MaskinSurface.separator)
 			}
 		}
@@ -523,90 +698,20 @@ struct AgentDetailContent: View {
 		}
 	}
 
-	// MARK: - Sessions
-
-	@ViewBuilder private var sessions: some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			ScrollView(.horizontal, showsIndicators: false) {
-				HStack(spacing: MaskinSpace.s4) {
-					ForEach(AgentSessionFilter.allCases) { option in
-						AgentFilterChip(label: option.title, selected: option == sessionFilter) {
-							sessionFilter = option
-						}
-					}
-				}
-			}
-			let shown = store.sessions.filter(sessionFilter.matches)
-			if shown.isEmpty {
-				Text(store.sessions.isEmpty ? "No runs yet." : "No sessions match.")
-					.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
-					.padding(.top, MaskinSpace.s4)
-			}
-			ForEach(shown) { session in
-				sessionRow(session, actions: true)
-				Divider().overlay(MaskinSurface.separator)
-			}
-		}
-	}
-
-	private func sessionRow(_ session: AgentSession, actions: Bool) -> some View {
-		let colors = MaskinStatus.colors(for: session.status)
-		let title = session.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-		return HStack(spacing: MaskinSpace.s5) {
-			Button { onOpenLog?(session) } label: {
-				HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s5) {
-					Circle().fill(colors.fg).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
-						.accessibilityHidden(true)
-					VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-						Text(title.isEmpty ? "Run" : title)
-							.maskinText(.body).foregroundStyle(MaskinColor.ink)
-							.lineLimit(3).multilineTextAlignment(.leading)
-						sessionMeta(session)
-					}
-					Spacer(minLength: 0)
-				}
-				.frame(minHeight: MaskinSpace.touchMin)
-				.contentShape(Rectangle())
-			}
-			.buttonStyle(.plain)
-			.disabled(onOpenLog == nil)
-			.accessibilityHint(onOpenLog == nil ? "" : "Opens the session log")
-			if actions {
-				if session.isStoppable {
-					textButton("Stop", tint: MaskinColor.ink3) { onStop(session) }
-				} else if session.canRetry, store.canRun {
-					textButton("Retry", tint: MaskinColor.sigInk) { onRetry(session) }
-				}
-			}
-			Text(session.stateLabel)
-				.maskinText(.caption).fontWeight(.semibold)
-				.foregroundStyle(colors.fg)
-				.padding(.horizontal, MaskinSpace.s5).padding(.vertical, MaskinSpace.s2)
-				.background(colors.bg, in: Capsule())
-				.fixedSize()
-		}
-	}
-
-	@ViewBuilder
-	private func sessionMeta(_ session: AgentSession) -> some View {
-		HStack(spacing: MaskinSpace.s2) {
-			if session.isActive, let seconds = session.duration() {
-				Text("Running for \(AgentDuration.words(seconds))")
-			} else {
-				if let seconds = session.duration() { Text(AgentDuration.words(seconds)) }
-				if session.activityDate != nil {
-					if session.duration() != nil { Text("·") }
-					RelativeTime(session.activityDate, style: .relative)
-				}
-			}
-		}
-		.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
-	}
-
 	// MARK: - Setup
 
 	@ViewBuilder private var setup: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s12) {
+			if !flows.isEmpty {
+				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+					SectionHeader("Works in")
+					ScrollView(.horizontal, showsIndicators: false) {
+						HStack(spacing: MaskinSpace.s3) {
+							ForEach(flows) { flow in flowChip(flow) }
+						}
+					}
+				}
+			}
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 				SectionHeader("Instructions") {
 					Button("Change in chat", action: onChangeInChat)
@@ -746,5 +851,36 @@ extension View {
 					.strokeBorder(MaskinSurface.line)
 			)
 			.clipShape(RoundedRectangle(cornerRadius: MaskinRadius.hero, style: .continuous))
+	}
+}
+
+
+/// The name and kind of the item a run is for, as the overview shows it.
+struct AgentItemInfo: Equatable {
+	var kind: String
+	var title: String
+}
+
+/// The status word under an agent's name, from the one label map.
+struct AgentDisplayStateLabel: View {
+	let state: AgentDisplayState
+
+	var body: some View {
+		let color: Color =
+			switch state {
+			case .working: MaskinStatus.colors(for: "running").fg
+			case .queued, .idle: MaskinStatus.colors(for: "parked").fg
+			case .waitingOnYou: MaskinColor.warningStrong
+			case .disabled: MaskinStatus.colors(for: "blocked").fg
+			case .failed: MaskinStatus.alert.fg
+			}
+		HStack(spacing: MaskinSpace.s2) {
+			Circle().fill(color).frame(width: MaskinSpace.s3, height: MaskinSpace.s3)
+			Text(state.label).maskinText(.caption).foregroundStyle(color)
+		}
+		.lineLimit(1)
+		.fixedSize()
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel("Status \(state.label)")
 	}
 }

@@ -44,7 +44,14 @@ export function describeDraft(draft: string): string {
 	}`
 }
 
-export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
+export function AgentInstructionsSection({
+	agent,
+	title = 'Instructions',
+}: {
+	agent: ActorResponse
+	/** The section's heading. The simpler page calls it System prompt. */
+	title?: string
+}) {
 	const { workspaceId } = useWorkspace()
 	const [open, setOpen] = useState(false)
 	const [expanded, setExpanded] = useState(false)
@@ -61,7 +68,7 @@ export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
 		<section aria-labelledby="agent-instructions-heading" className="flex flex-col gap-2.5">
 			<AgentSectionHeading
 				id="agent-instructions-heading"
-				title="Instructions"
+				title={title}
 				action={
 					<div className="flex items-center gap-1">
 						<ViewerTooltip>

@@ -77,6 +77,7 @@ import {
 	describePurgeFailure,
 	evictPurgedWorkspace,
 	purgeWorkspace,
+	purgeWorkspaceComputers,
 	purgeWorkspaceInBatches,
 	purgeWorkspaceStorage,
 	stopPurgedSessions,
@@ -87,6 +88,10 @@ import type { AgentStorageManager } from '../services/agent-storage'
 import type { SessionManager } from '../services/session-manager'
 import { leaveSupportChatsQuietly, syncSupportChatMembersQuietly } from '../services/support-relay'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
+import {
+	type WorkspaceDesktopService,
+	createWorkspaceDesktopService,
+} from '../services/workspace-desktop'
 
 type WorkspaceBilling = WorkspaceSettings['billing']
 
@@ -98,6 +103,8 @@ type Env = {
 		agentStorage: AgentStorageManager
 		sessionManager: SessionManager
 		storageProvider?: StorageProvider
+		// Set by tests to point the delete at a stand-in agent host; otherwise built from the database.
+		workspaceDesktops?: Pick<WorkspaceDesktopService, 'list' | 'remove'>
 	}
 }
 
@@ -1985,6 +1992,10 @@ app.openapi(deleteWorkspaceRoute, (async (c) => {
 			evictPurgedWorkspace(workspaceId, outcome.result)
 			await stopPurgedSessions(c.get('sessionManager'), outcome.result)
 			await purgeWorkspaceStorage(c.get('storageProvider'), workspaceId, outcome.result)
+			await purgeWorkspaceComputers(
+				c.get('workspaceDesktops') ?? createWorkspaceDesktopService(db),
+				workspaceId,
+			)
 			return c.json({ deleted: true as const }, 200)
 	}
 }) as RouteHandler<typeof deleteWorkspaceRoute, Env>)

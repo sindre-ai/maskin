@@ -44,7 +44,6 @@ import {
 import { getStoredActor } from '@/lib/auth'
 import type { ChatSelection, ChatSelectionAction, ChatSelectionFile } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
-import { isNoReplyLine } from '@/lib/composer-cue'
 import {
 	expandedBox,
 	fieldIsCapped,
@@ -165,13 +164,6 @@ export interface ComposerProps {
 	onRemoveFile: (fileId: string) => void
 	externalError?: string | null
 	onDismissExternalError?: () => void
-	/**
-	 * One quiet line under the box, for the group-chat cue ("No agent will reply. Tag one
-	 * with @."). Pass a string, or null when the cue applies but has nothing to say, to
-	 * render the polite live region; leave it undefined for no region at all. The line
-	 * shows once the box has focus, text or a tag, and never next to an error line.
-	 */
-	hint?: string | null
 	/**
 	 * The active conversation's participant actor ids — used to seed the
 	 * `In this conversation` section of the `@` mention picker. Callers wiring
@@ -373,7 +365,6 @@ export function Composer({
 	onRemoveFile,
 	externalError,
 	onDismissExternalError,
-	hint,
 	conversationParticipantIds,
 	textareaLabel,
 	alignStart,
@@ -598,9 +589,6 @@ export function Composer({
 	const isCoarsePointer = useIsCoarsePointer()
 	const [sending, setSending] = useState(false)
 	const [sendError, setSendError] = useState<string | null>(null)
-	const hintId = useId()
-	// The who-will-reply line is always there, not only once you focus the box.
-	const hintText = hint && !(sendError || externalError) ? hint : null
 	// A text over the limit goes as a file: say so while it is typed or pasted, not only after Send.
 	const longPaste = longTextAsFile === true && isOverMessageLimit(value)
 	// In-flight + failed uploads. Only the resolved fileId enters `ChatSelection`
@@ -1538,7 +1526,6 @@ export function Composer({
 								value={value}
 								tags={richTags()}
 								ariaLabel={expanded ? EXPANDED_LABEL : (textareaLabel ?? placeholder)}
-								ariaDescribedBy={hint === undefined ? undefined : hintId}
 								placeholder={
 									canWrite
 										? expanded
@@ -1581,7 +1568,6 @@ export function Composer({
 								initialSegments={initialTagContent.segments}
 								surface="card"
 								ariaLabel={expanded ? EXPANDED_LABEL : (textareaLabel ?? placeholder)}
-								ariaDescribedBy={hint === undefined ? undefined : hintId}
 								placeholder={
 									canWrite
 										? expanded
@@ -1623,7 +1609,6 @@ export function Composer({
 							disabled={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
 							rows={1}
 							aria-label={expanded ? EXPANDED_LABEL : textareaLabel}
-							aria-describedby={hint === undefined ? undefined : hintId}
 							aria-controls={mentionTrigger !== null ? 'mention-picker-listbox' : undefined}
 							aria-expanded={mentionTrigger !== null || undefined}
 						/>
@@ -1705,21 +1690,6 @@ export function Composer({
 						{sendError ?? externalError} — your message is preserved; try again.
 					</p>
 				) : null}
-				{hint === undefined ? null : (
-					<output
-						id={hintId}
-						aria-live="polite"
-						className={cn(
-							'px-4 text-muted-foreground text-xs',
-							// The icon and the 8 px gap above exist only while there is text, so the empty live
-							// region adds no height.
-							hintText ? 'mt-2 flex items-start gap-1.5' : 'block',
-							isNoReplyLine(hintText) && 'text-warning',
-						)}
-					>
-						{hintText}
-					</output>
-				)}
 				{longPaste && !expanded ? (
 					<output className="mt-2 block px-4 text-muted-foreground text-xs">
 						This is long. It will be sent as a file attached to your message.

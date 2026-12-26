@@ -21,6 +21,7 @@ import {
 	passedRoundStillValid,
 	requiresOutcomeCheck,
 } from './outcome-check'
+import { SuccessEventRefusedError, successEventRefusal } from './success-event'
 import { withActualReadStamp } from './target-read-date'
 import { switchTriggersEnabled } from './trigger-enabled-change'
 
@@ -160,6 +161,17 @@ export async function applyObjectUpdate(
 	) {
 		return { staleUpdatedAt: current.updatedAt ?? null }
 	}
+
+	// A bet moves to active or live only with a success event that can be counted. Checked here, in
+	// the write the route and a card tap share, so a person's move is held the same as an agent's.
+	// The field is read as it will be after this write, so one call can fix it and move the bet.
+	const refusal = successEventRefusal({
+		type: current.type,
+		fromStatus: current.status,
+		toStatus: body.status,
+		metadata: { ...(current.metadata as Record<string, unknown> | null), ...body.metadata },
+	})
+	if (refusal) throw new SuccessEventRefusedError(refusal)
 
 	// An append or replace is applied to the body as stored under the lock, so two edits from
 	// two sessions at the same moment both land, and the caller never sends the unchanged part.

@@ -49,6 +49,8 @@ const TIER1_EXACT = new Set([
 	// Binary upload bet: the one event per file write is the denominator of the Won line, so it
 	// must not be sampled or capped. A few hundred a day at most.
 	'file_write_integrity',
+	// Success event of the screen signature bet: a handful a month, read as a count and never sampled or capped.
+	'document_signed',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',

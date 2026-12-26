@@ -205,6 +205,7 @@ describe('Integrations Routes', () => {
 				'greenhouse',
 				'gusto',
 				'hex',
+				'icloud',
 				'klaviyo',
 				'lattice',
 				'linear',

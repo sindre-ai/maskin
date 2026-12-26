@@ -1,4 +1,4 @@
-import { isTextMimeType } from '@maskin/shared'
+import { isTextMimeType, type SignErrorCategory } from '@maskin/shared'
 import { capturePosthogEvent } from './posthog'
 
 interface FileSavedProps {
@@ -321,4 +321,34 @@ export async function trackFileWriteIntegrity(p: FileWriteIntegrityProps): Promi
 	} catch {
 		// Analytics never fails a write.
 	}
+}
+
+type DocumentSignedProps = {
+	workspaceId: string
+	/** The person who signed, as the PostHog person. Agents never sign. */
+	actorId: string
+	/** Signature pages in the signed copy; on a refusal, the pages the original already had. */
+	signaturePages: number
+	/** True when Confirm was accepted and no signed copy was saved. */
+	failed: boolean
+	/** True when the original sits on a company record, so a test and a real report can be told apart. */
+	onCompany: boolean
+	/** Empty on success, otherwise empty_drawing, too_large, encrypted or save_failed. Never message text. */
+	errorCategory: SignErrorCategory | ''
+}
+
+/**
+ * A person signed a PDF on screen, or the attempt was refused after Confirm. Sent once per signing
+ * by the server, after the copy is saved or the refusal is settled. Carries counts and flags only:
+ * no name, file name, file id or message text. Success event of the screen signature bet.
+ */
+export async function trackDocumentSigned(p: DocumentSignedProps): Promise<void> {
+	await capturePosthogEvent('document_signed', p.actorId, {
+		workspace_id: p.workspaceId,
+		file_type: 'pdf',
+		signature_pages: p.signaturePages,
+		failed: p.failed,
+		on_company: p.onCompany ? 'yes' : 'no',
+		error_category: p.errorCategory,
+	})
 }

@@ -7,7 +7,12 @@ import {
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { trackSindreMessageSent } from '../lib/analytics'
-import type { MessageResponse, MessagesListResponse, PostMessageInput } from '../lib/api'
+import type {
+	MessageResponse,
+	MessagesListResponse,
+	PostMessageInput,
+	ReplyThreadListResponse,
+} from '../lib/api'
 import { api } from '../lib/api'
 import { getStoredActor } from '../lib/auth'
 import { threadRootOfQueryKey } from '../lib/message-threads'
@@ -128,6 +133,21 @@ export function useMarkThreadRead(id: string, workspaceId: string) {
 					})),
 				})
 			}
+			// The Threads list and everything counted from it (strip, header count) drop at once too.
+			queryClient.setQueriesData<ReplyThreadListResponse>(
+				{ queryKey: queryKeys.conversations.replyThreads(workspaceId) },
+				(cache) =>
+					cache
+						? {
+								...cache,
+								threads: cache.threads.map((t) =>
+									t.root.id === rootId && t.thread.unreadCount > 0
+										? { ...t, thread: { ...t.thread, unreadCount: 0 } }
+										: t,
+								),
+							}
+						: cache,
+			)
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.replyThreads(workspaceId) })
