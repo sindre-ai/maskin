@@ -7144,6 +7144,7 @@ export function createMcpServer(config: McpConfig) {
 			if (args.id) params.set('id', String(args.id))
 			if (args.entity_type) params.set('entity_type', args.entity_type)
 			if (args.action) params.set('action', args.action)
+			if (args.has_answer) params.set('has_answer', 'true')
 			const { page: pagedRows, nextCursor } = await fetchEventHistoryPage(
 				config,
 				params,

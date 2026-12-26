@@ -1,13 +1,15 @@
 import { z } from 'zod'
 import { HUMAN_MESSAGE_STYLE_SHORT } from '../prompts'
 import { commentDecisionSchema } from './comment-decision'
-import { safeMetadataSchema } from './primitives'
+import { booleanQueryParam, safeMetadataSchema } from './primitives'
 
 export const eventQuerySchema = z.object({
 	id: z.coerce.number().int().positive().optional(),
 	entity_type: z.string().optional(),
 	entity_id: z.string().uuid().optional(),
 	action: z.string().optional(),
+	/** Only comments that carry an answer record (see card-answer.ts). */
+	has_answer: booleanQueryParam.optional(),
 	since: z.coerce.number().optional(),
 	after: z.string().datetime({ offset: true }).optional(),
 	before: z.string().datetime({ offset: true }).optional(),

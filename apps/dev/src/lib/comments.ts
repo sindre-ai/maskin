@@ -6,7 +6,7 @@ import {
 	subscriptions,
 	workspaceMembers,
 } from '@maskin/db/schema'
-import type { CommentDecision } from '@maskin/shared'
+import type { CardAnswer, CommentDecision } from '@maskin/shared'
 import { and, eq, inArray, lt, sql } from 'drizzle-orm'
 import { mirrorCommentIntoChat } from '../services/object-chat-sync'
 import { recordEventReturning } from './events/record-event'
@@ -42,6 +42,11 @@ export interface PostCommentInput {
 	 * taken from the request body.
 	 */
 	approvedSendHash?: string
+	/**
+	 * What the reply answers on a decision card (see `lib/card-answers.ts`). Set only by the
+	 * server, never taken from a request body.
+	 */
+	answer?: CardAnswer
 	/**
 	 * The pending YouTube action this card asks about (see `lib/youtube/actions.ts`). Set only by
 	 * the server when it draws a card from a stored action, never taken from a request body, so
@@ -143,6 +148,7 @@ export async function postComment(
 				attention: input.attention,
 				...(input.authorSessionId ? { authorSessionId: input.authorSessionId } : {}),
 				...(input.approvedSendHash ? { approved_send_hash: input.approvedSendHash } : {}),
+				...(input.answer ? { answer: input.answer } : {}),
 				...(input.youtubeActionId ? { youtube_action_id: input.youtubeActionId } : {}),
 				...(input.youtubePayloadHash ? { youtube_payload_hash: input.youtubePayloadHash } : {}),
 			},

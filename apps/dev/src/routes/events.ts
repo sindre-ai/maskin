@@ -34,6 +34,7 @@ import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingResearchAnswered } from '../lib/analytics/onboarding-events'
 import { maybeTrackSheetLineAnswered } from '../lib/analytics/sheet-events'
 import { checkCardAgainstRules, kindOf } from '../lib/ask-settlement'
+import { buildAnswerForReply, recordOutcomeFromComment } from '../lib/card-answers'
 import { recordShadowForApproval } from '../lib/check/shadow'
 import {
 	claimCommentResponder,
@@ -286,6 +287,7 @@ app.openapi(eventHistoryRoute, (async (c) => {
 	if (query.entity_type) conditions.push(eq(events.entityType, query.entity_type))
 	if (query.entity_id) conditions.push(eq(events.entityId, query.entity_id))
 	if (query.action) conditions.push(eq(events.action, query.action))
+	if (query.has_answer) conditions.push(sql`${events.data}->'answer' IS NOT NULL`)
 	if (query.since) conditions.push(gt(events.id, query.since))
 	if (query.after) conditions.push(gte(events.createdAt, new Date(query.after)))
 	if (query.before) conditions.push(lt(events.createdAt, new Date(query.before)))
@@ -597,6 +599,16 @@ app.openapi(createCommentRoute, (async (c) => {
 		: null
 	let youtubeDecision: Awaited<ReturnType<typeof decideYoutubeAction>> | undefined
 
+	// A person's reply under a decision card is the card's answer. The server records which option
+	// it was, so nobody has to work it out from the reply text later.
+	const answer = await buildAnswerForReply(db, {
+		workspaceId,
+		entityId: body.entity_id,
+		actorType: c.get('actorType'),
+		cardEventId: body.parent_event_id,
+		content: body.content,
+	})
+
 	const post = (writer: typeof db) =>
 		postComment(writer, {
 			workspaceId,
@@ -611,6 +623,7 @@ app.openapi(createCommentRoute, (async (c) => {
 			attention: body.attention,
 			authorSessionId: c.get('maskinSessionId'),
 			approvedSendHash,
+			answer: answer ?? undefined,
 		})
 	const delivery = routing?.delivery
 	let result: Awaited<ReturnType<typeof post>> | null
@@ -725,6 +738,22 @@ app.openapi(createCommentRoute, (async (c) => {
 			actorId,
 		})
 	}
+
+	// An asking agent's follow-up can say how the answer turned out. It lands on the answer record.
+	await recordOutcomeFromComment(db, {
+		workspaceId,
+		entityId: body.entity_id,
+		authorId: actorId,
+		authorType: c.get('actorType'),
+		threadRootId: parentEventId,
+		commentEventId: Number(comment.id),
+		metadata: body.metadata,
+	}).catch((err) =>
+		logger.warn('Could not record the outcome of a card answer', {
+			commentEventId: comment.id,
+			error: String(err),
+		}),
+	)
 
 	// The approval has committed: run the approved change from the server, once.
 	if (youtubeTap && youtubeDecision?.ok && youtubeDecision.decision === 'approve') {
@@ -1099,7 +1128,16 @@ app.openapi(answerReasonRoute, (async (c) => {
 	// The row is updated in place: the reply is not posted again, so the agent is not woken twice.
 	const [updated] = await db
 		.update(events)
-		.set({ data: { ...data, answer_reason: reason } })
+		.set({
+			data: {
+				...data,
+				answer_reason: reason,
+				// The reason also goes on the answer record, next to the option it explains.
+				...(data.answer && typeof data.answer === 'object'
+					? { answer: { ...(data.answer as Record<string, unknown>), reason } }
+					: {}),
+			},
+		})
 		.where(eq(events.id, id))
 		.returning()
 	if (!updated) return c.json(createApiError('NOT_FOUND', 'Comment not found'), 404 as never)
