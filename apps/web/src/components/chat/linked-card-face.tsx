@@ -40,6 +40,7 @@ export function LinkedCardFace({
 	facts,
 	footer,
 	actions,
+	titleClassName,
 }: {
 	icon: ReactNode
 	/** Colours of the tile: a type's pair, or `bg-secondary` for a kind without one. */
@@ -56,6 +57,8 @@ export function LinkedCardFace({
 	footer: ReactNode
 	/** At the right end of the footer: the preview's Copy link and Open. */
 	actions?: ReactNode
+	/** Extra classes for the title, for a card that underlines it on hover. */
+	titleClassName?: string
 }) {
 	return (
 		<>
@@ -70,7 +73,12 @@ export function LinkedCardFace({
 				<span className="ml-auto shrink-0">{state}</span>
 				{trailing}
 			</span>
-			<span className="mt-2 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+			<span
+				className={cn(
+					'mt-2 line-clamp-2 text-sm font-semibold leading-snug text-foreground',
+					titleClassName,
+				)}
+			>
 				{title}
 			</span>
 			{summary ? (

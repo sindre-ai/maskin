@@ -335,11 +335,13 @@ describe('githubTargetOf', () => {
 	it('reads a pull request and an issue from the address alone', () => {
 		expect(githubTargetOf('https://github.com/sindre-ai/maskin/pull/2637')).toEqual({
 			type: 'pull',
+			owner: 'sindre-ai',
 			repo: 'maskin',
 			number: 2637,
 		})
 		expect(githubTargetOf('https://github.com/sindre-ai/maskin/issues/12')).toEqual({
 			type: 'issue',
+			owner: 'sindre-ai',
 			repo: 'maskin',
 			number: 12,
 		})
@@ -348,6 +350,7 @@ describe('githubTargetOf', () => {
 	it('reads another owner and repo, a trailing slash, a query and a fragment', () => {
 		expect(githubTargetOf('https://github.com/vaerksted-ai/skjald.app/pull/7/')).toEqual({
 			type: 'pull',
+			owner: 'vaerksted-ai',
 			repo: 'skjald.app',
 			number: 7,
 		})
@@ -406,12 +409,16 @@ describe('splitOwnLinks with GitHub addresses', () => {
 	it('makes a bare pull request or issue address a segment, keeping the words around it', () => {
 		expect(splitOwnLinks(`review ${pr}, then https://github.com/a/b/issues/4.`, WS)).toEqual([
 			{ kind: 'text', text: 'review ' },
-			{ kind: 'github', href: pr, target: { type: 'pull', repo: 'maskin', number: 2637 } },
+			{
+				kind: 'github',
+				href: pr,
+				target: { type: 'pull', owner: 'sindre-ai', repo: 'maskin', number: 2637 },
+			},
 			{ kind: 'text', text: ', then ' },
 			{
 				kind: 'github',
 				href: 'https://github.com/a/b/issues/4',
-				target: { type: 'issue', repo: 'b', number: 4 },
+				target: { type: 'issue', owner: 'a', repo: 'b', number: 4 },
 			},
 			{ kind: 'text', text: '.' },
 		])
