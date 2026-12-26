@@ -158,6 +158,11 @@ jobs:
       - run: pnpm lint
       - run: pnpm type-check
 
+      # One colour source (design-system/tokens/colors.json) feeds the web CSS and the iPhone
+      # Tokens.swift. Fails when either generated file differs from it.
+      - name: Colour tokens match the source
+        run: node apps/apple/scripts/gen-tokens.mjs --check
+
   unit-tests:
     # Waits for lint so a lint or formatting failure ends the run in about a minute
     # instead of letting the slow jobs run to the end. See the note on integration-tests.
