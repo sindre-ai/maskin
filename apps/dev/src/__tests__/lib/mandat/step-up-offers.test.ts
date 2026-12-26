@@ -1,7 +1,12 @@
 import type { StepUpEvidence } from '@mandat/api'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { PageGrant, PageThing } from '../../../lib/mandates/grants-page'
-import { noStepUpEvidence, stepUpsFor } from '../../../lib/mandates/step-up-offers'
+import {
+	type LoadStepUpEvidenceAsync,
+	noStepUpEvidence,
+	prefetchStepUpEvidence,
+	stepUpsFor,
+} from '../../../lib/mandates/step-up-offers'
 
 const AGENT = '00000000-0000-4000-8000-00000000000a'
 const THING = '00000000-0000-4000-8000-0000000000c1'
@@ -89,5 +94,47 @@ describe('stepUpsFor', () => {
 				stepUpsFor([grant(rung)], [thing(['off', 'read', 'ask', 'do'])], source(answers(200))),
 			).toEqual([])
 		}
+	})
+})
+
+describe('prefetchStepUpEvidence', () => {
+	const asyncSource =
+		(evidence: StepUpEvidence[]): LoadStepUpEvidenceAsync =>
+		async () => ({ evidence, currentEpoch: 'e1' })
+
+	it('feeds the sync card lookup from an async loader, keyed on the thing capability', async () => {
+		const load = vi.fn(asyncSource(answers(100)))
+		const things = [thing(['ask', 'tell', 'do'])]
+		const lookup = await prefetchStepUpEvidence([grant('tell')], things, load)
+		expect(load).toHaveBeenCalledWith(AGENT, 'tool:gmail')
+		const out = stepUpsFor([grant('tell')], things, lookup)
+		expect(out).toMatchObject([{ agent: AGENT, thing: THING, to: 'do', clean: 100 }])
+	})
+
+	it('shows no card when the loader has no rows', async () => {
+		const things = [thing(['ask', 'tell', 'do'])]
+		const lookup = await prefetchStepUpEvidence([grant('tell')], things, asyncSource([]))
+		expect(stepUpsFor([grant('tell')], things, lookup)).toEqual([])
+	})
+
+	it('does not read for a grant that can never show a card', async () => {
+		const load = vi.fn(asyncSource(answers(200)))
+		// Off, Read and Do have no step, and Ask to Check then do is not saveable on this tool.
+		const things = [thing(['off', 'read', 'ask', 'do'])]
+		const grants = (['off', 'read', 'ask', 'do'] as const).map(grant)
+		await prefetchStepUpEvidence(grants, things, load)
+		expect(load).not.toHaveBeenCalled()
+	})
+
+	it('shows no card for a grant whose read failed, and keeps the others', async () => {
+		const other = '00000000-0000-4000-8000-00000000000b'
+		const things = [thing(['ask', 'tell', 'do'])]
+		const grants = [grant('tell'), { ...grant('tell'), agent: other }]
+		const load: LoadStepUpEvidenceAsync = async (agentId) => {
+			if (agentId === AGENT) throw new Error('db down')
+			return { evidence: answers(100), currentEpoch: 'e1' }
+		}
+		const lookup = await prefetchStepUpEvidence(grants, things, load)
+		expect(stepUpsFor(grants, things, lookup).map((o) => o.agent)).toEqual([other])
 	})
 })

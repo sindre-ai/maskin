@@ -22,6 +22,8 @@ import {
 	type LoadStepUpEvidence,
 	type PageStepUp,
 	noStepUpEvidence,
+	prefetchStepUpEvidence,
+	stepUpEvidenceFromDb,
 	stepUpsFor,
 } from './step-up-offers'
 import { toolRowKind } from './tool-call'
@@ -239,7 +241,15 @@ export async function buildGrantsPage(
 		loadLiveStops(db, workspaceId),
 	])
 	const accessByAgent = await loadAccessByAgent(db, workspaceId, agents)
-	return composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows, stops })
+	const page = composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows, stops })
+	// The evidence loader is async and the card's lookup is sync, so read first and then offer.
+	// The thresholds stay in stepUpOffer: the page only decides which grants to read for.
+	const evidence = await prefetchStepUpEvidence(
+		page.grants,
+		page.things,
+		stepUpEvidenceFromDb(db, workspaceId),
+	)
+	return { ...page, stepUps: stepUpsFor(page.grants, page.things, evidence) }
 }
 
 /** What each agent may use today, one list per agent. */
