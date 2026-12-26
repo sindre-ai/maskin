@@ -34,6 +34,7 @@ import {
 import { and, eq, gt, gte, inArray, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackCardAnsweredByDefault } from '../lib/analytics/card-events'
+import { recordCardEnd } from '../lib/card-answers'
 import { FLAGS, getFeatureFlagConfig } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { SessionNotAdmittedError } from './self-start-limits'
@@ -221,6 +222,20 @@ export class DecisionDefaultWake {
 				agentId: card.actorId,
 				cardId: card.id,
 			})
+			// The card keeps what ended it: the default, carried out by the agent.
+			const position = decision.options.findIndex((option) => option.default_on_silence)
+			await recordCardEnd(this.db, {
+				cardEventId: card.id,
+				via: 'default',
+				optionLabel: decision.options[position]?.label ?? null,
+				optionPosition: position >= 0 ? position + 1 : null,
+				// The session is already started: a failure here must not release the claim and wake it twice.
+			}).catch((err) =>
+				logger.warn('Could not mark a card carried out by default', {
+					card_id: card.id,
+					error: String(err),
+				}),
+			)
 		} catch (err) {
 			if (err instanceof SessionNotAdmittedError) {
 				logger.warn('Decision default not carried out: the agent was not admitted', {
