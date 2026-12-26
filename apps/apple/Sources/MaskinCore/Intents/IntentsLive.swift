@@ -15,10 +15,19 @@ import MaskinAPI
 public struct APIIntentsBackend: IntentsBackend {
 	private let agentsSource: APIAgentsSource
 	private let chatsSource: APIChatsSource
+	private let forYou: APIForYouBackend
+	private let objects: APIObjectsRemote
+	private let workspaceID: String
 
-	public init(client: Client, workspaceID: String) {
+	/// The most open tasks one Siri / Spotlight refresh reads (one page).
+	static let maxTasks = 50
+
+	public init(client: Client, workspaceID: String, credentials: @escaping MaskinCredentialsProvider) {
 		agentsSource = APIAgentsSource(client: client, workspaceID: workspaceID)
 		chatsSource = APIChatsSource(client: client, workspaceID: workspaceID)
+		forYou = APIForYouBackend(client: client, workspaceId: { workspaceID })
+		objects = APIObjectsRemote(client: client, credentials: credentials)
+		self.workspaceID = workspaceID
 	}
 
 	public func agents() async throws -> [IntentAgent] {
@@ -42,6 +51,43 @@ public struct APIIntentsBackend: IntentsBackend {
 
 	public func run(agentID: String, prompt: String?, idempotencyKey: String) async throws {
 		_ = try await agentsSource.run(agentID: agentID, prompt: prompt, idempotencyKey: idempotencyKey)
+	}
+
+	public func decisions() async throws -> [IntentItem] {
+		async let feed = forYou.fetchFeed(workspaceId: workspaceID)
+		// Names are garnish: a card with no resolved name still shows its question.
+		async let actors = try? forYou.fetchActors(workspaceId: workspaceID)
+		let cards = try await feed
+		let names = Dictionary(
+			(await actors ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+		return WidgetSnapshotBuilder.needsYou(cards).map { card in
+			IntentItem(
+				id: card.id, kind: .decision, title: WidgetSnapshotBuilder.clip(card.headline),
+				subtitle: card.mention?.actorId.flatMap { names[$0] }?.trimmed.nonEmpty)
+		}
+	}
+
+	public func tasks() async throws -> [IntentItem] {
+		let rows = try await objects.list(
+			ObjectsQuery(type: "task", limit: Self.maxTasks, sort: .updated))
+		return Self.openTasks(rows)
+	}
+
+	/// Tasks that are still going: done and cancelled ones are not something to find or act on.
+	static func openTasks(_ rows: [WorkObject]) -> [IntentItem] {
+		rows.filter { ![.done, .cancelled].contains(StatusCategory.of($0.status)) }
+			.map {
+				IntentItem(
+					id: $0.id, kind: .task, title: WidgetSnapshotBuilder.clip($0.displayTitle),
+					subtitle: Self.statusLabel($0.status))
+			}
+	}
+
+	/// "in_progress" as "In progress".
+	static func statusLabel(_ status: String) -> String? {
+		let words = status.replacingOccurrences(of: "_", with: " ").trimmed
+		guard let first = words.first else { return nil }
+		return first.uppercased() + String(words.dropFirst())
 	}
 }
 
@@ -158,6 +204,7 @@ public enum IntentsHost {
 /// `SpotlightAgentLink` turns a tapped result back into a thread.
 public struct SpotlightAgentIndex: IntentsIndexing {
 	public static let domain = "io.maskin.agents"
+	static let entityIndexName = "io.maskin.entities"
 
 	public init() {}
 
@@ -178,10 +225,26 @@ public struct SpotlightAgentIndex: IntentsIndexing {
 		#endif
 	}
 
+	/// Decisions and tasks go in their own named index as app entities, which is what lets
+	/// Spotlight and Siri find them from a vague description and hand the tap to the open intents.
+	public func replaceItems(with items: [IntentItem]) async {
+		#if canImport(CoreSpotlight) && canImport(AppIntents) && (os(iOS) || os(macOS))
+			guard #available(iOS 18.0, macOS 15.0, *) else { return }
+			let index = CSSearchableIndex(name: Self.entityIndexName)
+			try? await index.deleteAppEntities(ofType: DecisionEntity.self)
+			try? await index.deleteAppEntities(ofType: TaskEntity.self)
+			let decisions = items.filter { $0.kind == .decision }.map(DecisionEntity.init)
+			let tasks = items.filter { $0.kind == .task }.map(TaskEntity.init)
+			if !decisions.isEmpty { try? await index.indexAppEntities(decisions, priority: 10) }
+			if !tasks.isEmpty { try? await index.indexAppEntities(tasks) }
+		#endif
+	}
+
 	public func removeAll() async {
 		#if canImport(CoreSpotlight) && !os(tvOS)
 			try? await CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [Self.domain])
 		#endif
+		await replaceItems(with: [])
 	}
 }
 
@@ -214,7 +277,9 @@ extension IntentsService {
 					credentials: {
 						MaskinCredentials(apiKey: stored.apiKey, workspaceId: stored.workspaceId)
 					})
-				return APIIntentsBackend(client: client, workspaceID: stored.workspaceId ?? "")
+				return APIIntentsBackend(
+					client: client, workspaceID: stored.workspaceId ?? "",
+					credentials: { MaskinCredentials(apiKey: stored.apiKey, workspaceId: stored.workspaceId) })
 			},
 			queue: OutboxIntentsQueue(baseURL: baseURL, clientSource: clientSource, session: session),
 			memory: FileIntentsMemory(), index: SpotlightAgentIndex(),

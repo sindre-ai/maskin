@@ -2,6 +2,9 @@ import Foundation
 
 #if canImport(AppIntents)
 	import AppIntents
+	#if canImport(CoreSpotlight) && (os(iOS) || os(macOS))
+		import CoreSpotlight
+	#endif
 
 	// The Siri / Shortcuts / Spotlight surface. Every intent is a thin shell over `IntentsService`
 	// (unit-tested); nothing here decides anything.
@@ -79,6 +82,96 @@ import Foundation
 		}
 	}
 
+	// MARK: Decision and task entities
+
+	// What Siri and Spotlight can name besides agents. The query reads the same cache the agents
+	// use (see `IntentsService.items`), so a saved Shortcut resolves offline.
+
+	/// A decision an agent is waiting on. The id is the object's id.
+	public struct DecisionEntity: AppEntity {
+		public static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Decision")
+		public static let defaultQuery = DecisionEntityQuery()
+
+		public var id: String
+		public var title: String
+		/// The agent that asked, when its name could be resolved.
+		public var agentName: String?
+
+		public init(_ item: IntentItem) {
+			id = item.id
+			title = item.title
+			agentName = item.subtitle
+		}
+
+		public var displayRepresentation: DisplayRepresentation {
+			if let agentName { return DisplayRepresentation(title: "\(title)", subtitle: "\(agentName)") }
+			return DisplayRepresentation(title: "\(title)")
+		}
+	}
+
+	public struct DecisionEntityQuery: EntityStringQuery {
+		public init() {}
+
+		public func entities(for identifiers: [String]) async throws -> [DecisionEntity] {
+			await MaskinIntentsContext.current.items(.decision, ids: identifiers).map(DecisionEntity.init)
+		}
+
+		public func entities(matching string: String) async throws -> [DecisionEntity] {
+			await MaskinIntentsContext.current.items(.decision, matching: string).map(DecisionEntity.init)
+		}
+
+		public func suggestedEntities() async throws -> [DecisionEntity] {
+			await MaskinIntentsContext.current.items(.decision).map(DecisionEntity.init)
+		}
+	}
+
+	/// An open task. The id is the object's id.
+	public struct TaskEntity: AppEntity {
+		public static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Task")
+		public static let defaultQuery = TaskEntityQuery()
+
+		public var id: String
+		public var title: String
+		/// Where the task is: "In progress", "In review".
+		public var status: String?
+
+		public init(_ item: IntentItem) {
+			id = item.id
+			title = item.title
+			status = item.subtitle
+		}
+
+		public var displayRepresentation: DisplayRepresentation {
+			if let status { return DisplayRepresentation(title: "\(title)", subtitle: "\(status)") }
+			return DisplayRepresentation(title: "\(title)")
+		}
+	}
+
+	public struct TaskEntityQuery: EntityStringQuery {
+		public init() {}
+
+		public func entities(for identifiers: [String]) async throws -> [TaskEntity] {
+			await MaskinIntentsContext.current.items(.task, ids: identifiers).map(TaskEntity.init)
+		}
+
+		public func entities(matching string: String) async throws -> [TaskEntity] {
+			await MaskinIntentsContext.current.items(.task, matching: string).map(TaskEntity.init)
+		}
+
+		public func suggestedEntities() async throws -> [TaskEntity] {
+			await MaskinIntentsContext.current.items(.task).map(TaskEntity.init)
+		}
+	}
+
+	#if canImport(CoreSpotlight) && (os(iOS) || os(macOS))
+		// Indexable: `SpotlightAgentIndex.replaceItems` donates them to Spotlight, which is what
+		// lets Siri find one from a vague description. Title and subtitle come from `displayRepresentation`.
+		@available(iOS 18.0, macOS 15.0, *)
+		extension DecisionEntity: IndexedEntity {}
+		@available(iOS 18.0, macOS 15.0, *)
+		extension TaskEntity: IndexedEntity {}
+	#endif
+
 	// MARK: Open a thread
 
 	/// Hands a `maskin://` link to the app. The app registers `handler` once its router exists;
@@ -103,6 +196,11 @@ import Foundation
 
 		public static func open(_ url: URL) {
 			if let handler { handler(url) } else { pending = url }
+		}
+
+		/// A tapped decision or task: its object page.
+		public static func openObject(id: String) {
+			if let link = MaskinIntentsContext.current.objectLink(id: id) { open(link.url) }
 		}
 
 		/// A tapped Spotlight result for an agent. Resolves the agent's direct thread, then opens it.
@@ -251,6 +349,47 @@ import Foundation
 				throw AgentIntentError("You haven't talked to \(agent.name) yet. Ask them something first.")
 			}
 			IntentDeepLinkRelay.open(link.url)
+			return .result()
+		}
+	}
+
+	/// What Spotlight runs when a decision is tapped in the results.
+	public struct OpenDecisionIntent: OpenIntent {
+		public static let title: LocalizedStringResource = "Open a decision"
+		public static let description = IntentDescription(
+			"Opens a decision your agents are waiting on in Maskin.", categoryName: "For you")
+		public static let openAppWhenRun = true
+
+		@Parameter(title: "Decision", requestValueDialog: "Which decision?")
+		public var target: DecisionEntity
+
+		public init() {}
+
+		public init(target: DecisionEntity) { self.target = target }
+
+		@MainActor
+		public func perform() async throws -> some IntentResult {
+			IntentDeepLinkRelay.openObject(id: target.id)
+			return .result()
+		}
+	}
+
+	/// What Spotlight runs when a task is tapped in the results.
+	public struct OpenTaskIntent: OpenIntent {
+		public static let title: LocalizedStringResource = "Open a task"
+		public static let description = IntentDescription("Opens a task in Maskin.", categoryName: "Work")
+		public static let openAppWhenRun = true
+
+		@Parameter(title: "Task", requestValueDialog: "Which task?")
+		public var target: TaskEntity
+
+		public init() {}
+
+		public init(target: TaskEntity) { self.target = target }
+
+		@MainActor
+		public func perform() async throws -> some IntentResult {
+			IntentDeepLinkRelay.openObject(id: target.id)
 			return .result()
 		}
 	}
