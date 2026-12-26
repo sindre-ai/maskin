@@ -54,6 +54,41 @@ struct CardExpansionTests {
 		#expect(expansion.isExpanded("a", engagement: typed) == false)
 	}
 
+	@Test func theTopCardStartsOpenAndTheRestFolded() {
+		let expansion = CardExpansion()
+		expansion.openTopOnce("a")
+		#expect(expansion.isExpanded("a"))
+		#expect(expansion.isExpanded("b") == false)
+	}
+
+	@Test func openingAnotherCardFoldsNothing() {
+		let expansion = CardExpansion()
+		expansion.openTopOnce("a")
+		expansion.expand("b")
+		#expect(expansion.isExpanded("a"))
+		#expect(expansion.isExpanded("b"))
+	}
+
+	@Test func theTopCardCanBeFoldedAndOpenedAgain() {
+		let expansion = CardExpansion()
+		expansion.openTopOnce("a")
+		expansion.expand("a")  // already open: stays open
+		#expect(expansion.isExpanded("a"))
+		expansion.collapse("a")
+		#expect(expansion.isExpanded("a") == false)
+		expansion.expand("a")
+		#expect(expansion.isExpanded("a"))
+	}
+
+	@Test func onlyTheFirstTopCardCounts() {
+		let expansion = CardExpansion()
+		expansion.openTopOnce(nil)  // nothing loaded yet: does not use up the choice
+		expansion.openTopOnce("a")
+		expansion.openTopOnce("z")  // a new ask arrives above it later
+		#expect(expansion.isExpanded("a"))
+		#expect(expansion.isExpanded("z") == false)
+	}
+
 	@Test func pruneDropsCardsThatLeftTheFeed() {
 		let expansion = CardExpansion()
 		expansion.expand("a")

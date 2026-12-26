@@ -286,6 +286,15 @@ public final class StoriesStore {
 
 	public func preloadedFile(for id: String) -> FileDetail? { preloadedFiles[id] }
 
+	/// The slides the viewer plays when `card` is tapped, frozen at the moment of the tap. The viewer
+	/// marks each slide seen as it is reached, and `rowCards` moves a seen card to the end, so a
+	/// sequence rebuilt from the row on every redraw shifts under the viewer: the slide at the tapped
+	/// index becomes the next card, and tapping a briefing opens a different one. A loop page passes
+	/// its `loopID` and plays only that loop's cards, newest first.
+	public func sequence(opening card: StoryCard, loopID: String? = nil) -> BriefSequence {
+		BriefSequence.make(cards: loopID.map { cards(forLoop: $0) } ?? rowCards, opening: card)
+	}
+
 	/// The pages one loop produced, newest first (a loop's own page shows only its own cards).
 	public func cards(forLoop loopID: String) -> [StoryCard] { cards.filter { $0.loopID == loopID } }
 

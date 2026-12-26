@@ -2,10 +2,13 @@ import Foundation
 
 /// The ordered slides of the full-screen brief viewer. A slide is a story card: a loop's HTML
 /// page, or the daily briefing as text. Pure, so the order is tested without a view.
-public struct BriefSequence: Equatable, Sendable {
+public struct BriefSequence: Equatable, Sendable, Identifiable {
 	public let slides: [StoryCard]
 	/// The slide the reader tapped.
 	public let startIndex: Int
+
+	/// The tapped card's own id: the presentation is keyed by it, so one open viewer is one value.
+	public var id: String { slides.indices.contains(startIndex) ? slides[startIndex].id : "" }
 
 	public init(slides: [StoryCard], startIndex: Int) {
 		self.slides = slides

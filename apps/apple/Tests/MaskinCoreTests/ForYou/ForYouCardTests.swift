@@ -39,6 +39,22 @@ struct ForYouCardTests {
 		#expect(prompt(title: "Room request", ask: "I will not send this alone.").question == nil)
 	}
 
+	@Test func aFoldedRowReadsWithoutATap() {
+		let prompt = DecisionPrompt(
+			title: "Send these 10 notes today?", summary: "  Ten drafts are saved.  ", ask: "",
+			options: [
+				DecisionOption(label: "Edit first"),
+				DecisionOption(label: " Send all ", consequences: ["", "Ten notes go out today."], recommended: true),
+			])
+		#expect(prompt.summaryText == "Ten drafts are saved.")
+		#expect(prompt.suggestedLine == "Suggested: Send all")
+		#expect(prompt.suggestedConsequence == "Ten notes go out today.")
+		let bare = DecisionPrompt(title: "t", summary: "  ", ask: "", options: [DecisionOption(label: "Go")])
+		#expect(bare.summaryText == nil)
+		#expect(bare.suggestedLine == nil)
+		#expect(bare.suggestedConsequence == nil)
+	}
+
 	@Test func aCardCachedBeforeRankingExistedStillDecodes() throws {
 		let json = #"{"id":"o1","entityType":"object","unreadCount":1}"#
 		let c = try JSONDecoder().decode(ForYouCard.self, from: Data(json.utf8))

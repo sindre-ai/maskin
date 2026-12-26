@@ -11,6 +11,10 @@ public final class CardExpansion {
 	public private(set) var startsOpen = false
 	/// Cards the reader flipped away from `startsOpen`.
 	private var flipped: Set<String> = []
+	/// The card at the top of the list when the feed first had one. It starts open, so the first
+	/// ask reads in full; every other card starts folded (unless the Display setting says open).
+	public private(set) var topID: String?
+	private var topChosen = false
 
 	public init() {}
 
@@ -43,19 +47,32 @@ public final class CardExpansion {
 		flipped = []
 	}
 
-	/// Open by the setting, or by the reader's hand against it.
-	public func isManuallyExpanded(_ id: String) -> Bool { startsOpen != flipped.contains(id) }
+	/// Remembers the top card of the feed, once: the first call with a card decides, later calls
+	/// (a new ask arriving above it, the card being answered) change nothing, so the card the
+	/// reader is looking at never opens or folds by itself.
+	public func openTopOnce(_ id: String?) {
+		guard !topChosen, let id else { return }
+		topChosen = true
+		topID = id
+	}
+
+	/// Open without the reader's hand: by the setting, or as the top card of the first load.
+	private func isOpenByDefault(_ id: String) -> Bool { startsOpen || id == topID }
+
+	/// Open by default, or by the reader's hand against it.
+	public func isManuallyExpanded(_ id: String) -> Bool { isOpenByDefault(id) != flipped.contains(id) }
 
 	public func isExpanded(_ id: String, engagement: Engagement = Engagement()) -> Bool {
 		Self.isExpanded(manual: isManuallyExpanded(id), engagement: engagement)
 	}
 
+	/// Opening one card folds no other.
 	public func expand(_ id: String) {
-		if startsOpen { flipped.remove(id) } else { flipped.insert(id) }
+		if isOpenByDefault(id) { flipped.remove(id) } else { flipped.insert(id) }
 	}
 
 	public func collapse(_ id: String) {
-		if startsOpen { flipped.insert(id) } else { flipped.remove(id) }
+		if isOpenByDefault(id) { flipped.insert(id) } else { flipped.remove(id) }
 	}
 
 	/// "Show less" only means something while nothing is holding the card open.

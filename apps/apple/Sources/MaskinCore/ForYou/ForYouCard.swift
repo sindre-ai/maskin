@@ -131,6 +131,22 @@ public struct DecisionPrompt: Sendable, Equatable, Codable {
 
 	/// What happens if nobody answers, when the card names a default.
 	public var silenceLine: String? { SilenceDefault.line(options: options, expiresAt: expiresAt) }
+
+	/// The agent's own words, trimmed; nil when it wrote none. A folded row shows its first two lines.
+	public var summaryText: String? {
+		let text = summary.trimmed
+		return text.isEmpty ? nil : text
+	}
+
+	/// "Suggested: Send all": what the card asks, readable without opening it. Nil with no suggestion.
+	public var suggestedLine: String? {
+		recommended.map { "Suggested: \($0.label.trimmed)" }
+	}
+
+	/// The first consequence of the suggested option, shown under its button.
+	public var suggestedConsequence: String? {
+		recommended?.consequences.map(\.trimmed).first { !$0.isEmpty }
+	}
 }
 
 /// The latest comment that @-mentioned the reader: why the card exists.

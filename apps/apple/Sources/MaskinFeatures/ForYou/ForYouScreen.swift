@@ -22,7 +22,7 @@ public struct ForYouScreen: View {
 	/// Owned by `AppRuntime`; reading it is free and has no side effects.
 	private var runtime: ForYouRuntime { appRuntime.forYou }
 
-	/// Regular width (iPad, Mac, any wide window) is one wide feed: briefing row, two columns of
+	/// Regular width (iPad, Mac, any wide window) is the iPhone's feed in one column: briefing row, one column of
 	/// decision cards. Never a third pane: an object pushes over the feed, Ask opens a form sheet.
 	/// Compact width keeps one column and opens objects in a sheet.
 	private var isWide: Bool { sizeClass == .regular }
@@ -125,14 +125,16 @@ struct ForYouFeedView: View {
 	var environment: AppEnvironment?
 	/// The briefing cards above the feed; nil in snapshots.
 	var stories: StoriesStore?
-	/// Regular width: the wide feed (two columns of decision cards, wide briefing row, no swipe
-	/// rows; ↩ takes the focused card's recommended option). Compact width is the one-column list.
+	/// Regular width (iPad, Mac): the same one-column feed as the iPhone, in a 720 pt column. A size
+	/// class changes layout only: the cards, their order and their copy are the iPhone's. ↩ takes
+	/// the focused card's recommended option.
 	var wide = false
 	/// The Undo toast, owned by the screen so its ⋯ menu can offer one too.
 	var undoOffer: Binding<UndoOffer?> = .constant(nil)
 	/// Opens the agent behind "with {agent}". Nil in snapshots.
 	var openAgent: ((String) -> Void)?
-	@State private var openStory: StoryCard?
+	/// The viewer's slides, frozen when a card is tapped (see `StoriesStore.sequence`).
+	@State private var openBrief: BriefSequence?
 	/// The draft a card's pointer line asked to scroll to; cleared once the list has moved.
 	@State private var draftToShow: String?
 	/// Which cards the reader opened with Discuss; the rest stay compact.
@@ -149,9 +151,10 @@ struct ForYouFeedView: View {
 	@Environment(\.scenePhase) private var scenePhase
 	@State private var openedAt = Date()
 
-	private let readableWidth: CGFloat = 680
-	/// Compact width reads as a 680 pt column; the wide feed uses the full width (4-iPad.md).
-	private var rowWidth: CGFloat { wide ? .infinity : readableWidth }
+	/// Every row (greeting, briefings, headings, cards) reads in one column no wider than this, so
+	/// their left edges line up (Addendum 3, point G).
+	private let readableWidth: CGFloat = 720
+	private var rowWidth: CGFloat { readableWidth }
 	/// Row side padding: 16 on iPhone, 36 in the wide feed (spec: 36 to 40).
 	private var rowInset: CGFloat { wide ? MaskinSpace.s14 + MaskinSpace.s2 : MaskinSpace.s9 }
 	/// Below this feed width the Mac's sidebar is taking room: briefing cards shrink to 150.
@@ -175,10 +178,8 @@ struct ForYouFeedView: View {
 					ForYouGreetingView(text: ForYouHeader.greeting(name: greetingName, at: fixedNow ?? Date()))
 					.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 					if let stories, !stories.cards.isEmpty {
-						StoryRow(stories: stories, open: { card in openStory = card }, metrics: storyMetrics, fadesEdge: ShellIdiom.isPad)
-						.listRowSeparator(.hidden)
-						.listRowBackground(Color.clear)
-						.listRowInsets(EdgeInsets(top: MaskinSpace.s3, leading: rowInset, bottom: MaskinSpace.s3, trailing: rowInset))
+						StoryRow(stories: stories, open: { card in openBrief = stories.sequence(opening: card) }, metrics: storyMetrics, fadesEdge: ShellIdiom.isPad)
+						.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 					}
 					if store.options.filterBarOn { intentPills }
 					headerRows(entries: entries)
@@ -212,7 +213,11 @@ struct ForYouFeedView: View {
 				}
 			}
 			.animation(store.isFetching ? nil : MaskinMotion.standard, value: layoutKey)
-			.onChange(of: cardIds) { _, ids in expansion.prune(keeping: Set(ids)) }
+			.onChange(of: cardIds, initial: true) { _, ids in
+				expansion.prune(keeping: Set(ids))
+				// The first ask is open on load, on every size class; the rest start folded.
+				expansion.openTopOnce(store.needsItems.compactMap(\.cardEntry).first?.card.id)
+			}
 			.onChange(of: store.options.opening, initial: true) { _, opening in
 				expansion.setStartsOpen(opening == .expanded)
 			}
@@ -242,12 +247,9 @@ struct ForYouFeedView: View {
 				.askSheetSizing(wide: wide)
 			}
 		}
-		.storyCover(item: $openStory) { card in
+		.storyCover(item: $openBrief) { sequence in
 			if let environment, let stories {
-				BriefViewer(
-					environment: environment, stories: stories,
-					sequence: BriefSequence.make(cards: stories.rowCards, opening: card)
-				) { openStory = nil }
+				BriefViewer(environment: environment, stories: stories, sequence: sequence) { openBrief = nil }
 			}
 		}
 		.alert(
@@ -391,11 +393,7 @@ struct ForYouFeedView: View {
 						action: group.bucket == .fyi ? ("Mark all read", { store.dismissAllFYIs() }) : nil
 					)
 					.modifier(ReadableRow(width: rowWidth, inset: rowInset))
-					if wide {
-						decisionGrid(group.entries)
-					} else {
-						ForEach(group.entries) { entry in feedRow(entry) }
-					}
+					ForEach(group.entries) { entry in feedRow(entry) }
 				}
 			}
 			draftsSection
@@ -435,19 +433,12 @@ struct ForYouFeedView: View {
 	}
 
 	/// The "Needs you" list: cards and groups of related approvals, in the order the feed ranked them.
-	/// Wide: groups take the full width above the two columns of cards.
 	@ViewBuilder
 	private func needsRows(_ items: [FeedItem]) -> some View {
-		if wide {
-			ForEach(items.compactMap(\.groupValue)) { group in groupRow(group) }
-			let cards = items.compactMap(\.cardEntry)
-			if !cards.isEmpty { decisionGrid(cards) }
-		} else {
-			ForEach(items) { item in
-				switch item {
-				case .card(let entry): feedRow(entry)
-				case .group(let group): groupRow(group)
-				}
+		ForEach(items) { item in
+			switch item {
+			case .card(let entry): feedRow(entry)
+			case .group(let group): groupRow(group)
 			}
 		}
 	}
@@ -600,45 +591,25 @@ struct ForYouFeedView: View {
 			store: store, entry: entry, openObject: openObject, offerUndo: offerUndo)
 	}
 
-	/// Wide feed: two columns of cards, top aligned, one row per bucket. (width - gap) / 2 each.
-	private func decisionGrid(_ entries: [FeedEntry]) -> some View {
-		LazyVGrid(
-			columns: Array(
-				repeating: GridItem(.flexible(), spacing: MaskinSpace.s12, alignment: .top), count: 2),
-			alignment: .center, spacing: MaskinSpace.s12
-		) {
-			ForEach(entries) { entry in
-				card(entry).frame(maxWidth: .infinity, alignment: .top)
-			}
-		}
-		.modifier(ReadableRow(width: rowWidth, inset: rowInset))
-	}
-
 	private func card(_ entry: FeedEntry) -> AnyView {
 		var actions = liveActions(entry)
 		let id = entry.card.id
 		let agent = store.agent(of: entry.card)
 		actions.showDraft = { draftToShow = $0 }
-		if wide {
-			// The Chief of Staff thread opens in a form sheet; the card stays compact behind it.
-			actions.expand = { Task { await chief?.openThread(card: entry.card, agent: agent) } }
-		} else {
-			actions.expand = { withAnimation(MaskinMotion.standard) { expansion.expand(id) } }
-			actions.collapse = { withAnimation(MaskinMotion.standard) { expansion.collapse(id) } }
-		}
+		// Opening a row opens it in place and folds nothing else, on every size class.
+		actions.expand = { withAnimation(MaskinMotion.standard) { expansion.expand(id) } }
+		actions.collapse = { withAnimation(MaskinMotion.standard) { expansion.collapse(id) } }
 		if let agent, let openAgent { actions.openAgent = { openAgent(agent.id) } }
 		let view = DecisionCardView(
 			entry: entry, sender: store.senderName(of: entry.card),
-			expanded: !wide && expansion.isManuallyExpanded(id), style: wide ? .card : .row,
+			expanded: expansion.isManuallyExpanded(id), style: .row,
 			now: fixedNow ?? Date(),
-			actions: actions, chief: chief, threadInDetail: wide, agent: agent,
+			actions: actions, chief: chief, agent: agent,
 			acceptsReturnKey: wide,
 			typeLabel: store.typeLabel(for:), draftIsElsewhere: { entry.bucket == .needs && entry.record == nil && store.isInStrip($0) },
 			unsentEditNote: entry.bucket == .needs && entry.record == nil ? store.unsentEditNote(for: entry.card) : nil)
-		// Cards lift under a pointer; flat rows have nothing to lift.
-		let shown = wide ? AnyView(view.maskinHover(.lift, cornerRadius: MaskinRadius.brief)) : AnyView(view)
 		// Only cards still waiting on the reader count as shown, not the handled ones.
-		return AnyView(shown.onAppear { if entry.record == nil { store.trackShown(entry.card) } })
+		return AnyView(view.onAppear { if entry.record == nil { store.trackShown(entry.card) } })
 	}
 
 	/// The compact card shown inside the iPad Discuss sheet, live from the same store entry.
