@@ -291,13 +291,15 @@ struct ForYouFeedView: View {
 		.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 	}
 
-	/// The briefing cards. They sit under "Needs you" so the first decision is the first thing in view.
+	/// The briefing cards, as one row. They sit under "Needs you" so the first decision is the first thing in
+	/// view, on every size class (the same order as the open iPhone PR, "Put decisions first").
 	@ViewBuilder private var briefRow: some View {
 		if let stories, !stories.cards.isEmpty {
-			StoryRow(stories: stories, open: { card in openStory = card }, metrics: storyMetrics, fadesEdge: ShellIdiom.isPad)
-			.listRowSeparator(.hidden)
-			.listRowBackground(Color.clear)
-			.listRowInsets(EdgeInsets(top: MaskinSpace.s3, leading: rowInset, bottom: MaskinSpace.s3, trailing: rowInset))
+			StoryRow(
+				stories: stories, open: { card in openBrief = stories.sequence(opening: card) }, metrics: storyMetrics,
+				fadesEdge: ShellIdiom.isPad
+			)
+			.modifier(ReadableRow(width: rowWidth, inset: rowInset))
 		}
 	}
 
