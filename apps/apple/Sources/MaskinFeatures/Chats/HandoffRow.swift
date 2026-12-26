@@ -9,6 +9,8 @@ import SwiftUI
 /// session's own data (`spawned_sessions` on the message); the server has no step list, so none is shown.
 struct HandoffGroup: View {
 	let entries: [HandoffEntry]
+	/// Every row opens with its full request shown. Only the snapshot test sets it.
+	var startOpen = false
 
 	/// "Handed to 3 agents · 1 working". A single handoff has no header.
 	static func header(for sessions: [SpawnedSession]) -> String? {
@@ -30,7 +32,7 @@ struct HandoffGroup: View {
 				if index > 0 || header != nil {
 					Rectangle().fill(MaskinSurface.line).frame(height: 1)
 				}
-				HandoffRow(session: entry.session, behind: entry.behind)
+				HandoffRow(session: entry.session, behind: entry.behind, startOpen: startOpen)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -45,8 +47,16 @@ struct HandoffRow: View {
 	let session: SpawnedSession
 	/// Names of the sessions of the same message this one waits on.
 	var behind: [String] = []
-	@State private var expanded = false
-	@State private var requestShown = false
+	@State private var expanded: Bool
+	@State private var requestShown: Bool
+
+	/// `startOpen` shows the row opened with its full request, as after two taps; the snapshot test uses it.
+	init(session: SpawnedSession, behind: [String] = [], startOpen: Bool = false) {
+		self.session = session
+		self.behind = behind
+		_expanded = State(initialValue: startOpen)
+		_requestShown = State(initialValue: startOpen)
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
