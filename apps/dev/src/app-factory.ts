@@ -18,6 +18,7 @@ import { ApiErrorCode, createApiError, mapStatusToCode, validationFailureHook } 
 import { createHealthHandler } from './lib/health'
 import { PlanCapExceededError, TrialNotStartedError } from './lib/llm-routing'
 import { logger } from './lib/logger'
+import { commitSha, createReadyHandler } from './lib/readiness'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
@@ -376,6 +377,20 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// webviews vary by origin. Do NOT add `credentials: true` to the /mcp
 	// policy — browsers reject wildcard + credentials together. /api/* uses
 	// the configured-origin policy with credentials for the web app.
+	// Every answer says which commit this copy runs, so the deploy probe can tell the old copy
+	// from the new one. First in line, so refused and shed answers carry it too.
+	const commit = commitSha()
+	app.use('*', async (c, next) => {
+		await next()
+		try {
+			c.res.headers.set('X-Maskin-Commit', commit)
+		} catch {
+			// A response whose headers are read-only (one passed through from fetch): copy it.
+			c.res = new Response(c.res.body, c.res)
+			c.res.headers.set('X-Maskin-Commit', commit)
+		}
+	})
+
 	app.use('/mcp', cors({ origin: '*', exposeHeaders: ['WWW-Authenticate'] }))
 	// The web app can call the API from a second host that skips the Cloudflare Worker
 	// (VITE_API_ORIGIN, e.g. https://api.maskin.io). That makes every call cross-origin, so:
@@ -466,10 +481,13 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// check is /api/health/db (database and file storage), for monitoring.
 	app.get('/api/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString() }))
 	app.get('/api/health/db', createHealthHandler(db, storageProvider))
+	// Readiness: true only when this copy can really answer (see lib/readiness.ts). Coolify's
+	// rolling update and the deploy probe read it; /api/health stays the liveness check.
+	app.get('/api/ready', createReadyHandler(db))
 
 	// Auth allowlist — each exemption has a distinct reason; do not tighten
 	// without checking the corresponding flow:
-	//   - /api/health, /api/openapi.json: public discovery endpoints
+	//   - /api/health, /api/ready, /api/openapi.json: public discovery endpoints
 	//   - POST /api/actors: signup bootstrap, mints the first API key
 	//   - POST /api/auth/login: pre-auth credential exchange
 	//   - POST /api/auth/forgot-password and /reset-password: signed out by nature. Both are rate
@@ -504,7 +522,12 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.use('/api/*', async (c, next) => {
 		const path = c.req.path
 		const method = c.req.method
-		if (path === '/api/health' || path === '/api/health/db' || path === '/api/openapi.json')
+		if (
+			path === '/api/health' ||
+			path === '/api/health/db' ||
+			path === '/api/ready' ||
+			path === '/api/openapi.json'
+		)
 			return next()
 		if (path === '/api/actors' && method === 'POST') return next()
 		// Profile pictures load through <img>, which cannot send an API key. Image bytes only, and only with the current ?v= (routes/actor-avatar.ts).

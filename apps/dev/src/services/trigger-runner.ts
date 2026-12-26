@@ -46,6 +46,7 @@ import { trackTriggerSkipped } from '../lib/analytics/trigger-skipped-events'
 import { findChiefOfStaffId } from '../lib/chief-of-staff'
 import {
 	claimCommentResponder,
+	getCommentResponderClaimHolder,
 	releaseCommentResponderClaim,
 } from '../lib/comment-responder-claims'
 import { findDecisionCardAsker } from '../lib/decision-card-asker'
@@ -71,6 +72,7 @@ import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { openLinks } from '../lib/relationship-links'
 import { SCHEDULED_FOR_CONFIG_KEY } from '../lib/run-timing'
 import { returnsToChatByDefault } from './chat-origin-routing'
+import { track } from './dispatch-inflight'
 import { resolveSpawnLink } from './helper-link'
 import { evaluateAgentMentionGuards, verifyHelperReturn } from './mention-guards'
 import { SessionNotAdmittedError } from './self-start-limits'
@@ -463,15 +465,27 @@ export class TriggerRunner {
 	private processedSessionOutcomes: Map<string, NodeJS.Timeout> = new Map()
 	private static readonly SESSION_OUTCOME_DEDUPE_TTL_MS = 10 * 60_000
 
-	constructor(db: Database, bridge: PgNotifyBridge, _sessionManager: SessionManager) {
+	/**
+	 * deps.startSession exists so a test can run two runners in one process, each with its own fake
+	 * (session-lifecycle keeps one module-level set of dependencies). Production passes nothing.
+	 */
+	private startSession: typeof startSession
+
+	constructor(
+		db: Database,
+		bridge: PgNotifyBridge,
+		_sessionManager: SessionManager,
+		deps: { startSession?: typeof startSession } = {},
+	) {
 		this.db = db
 		this.bridge = bridge
+		this.startSession = deps.startSession ?? startSession
 	}
 
 	async start() {
 		// Start event trigger listener
 		this.eventHandler = (event: PgEvent) => {
-			this.handleEvent(event).catch((err) =>
+			track(this.handleEvent(event)).catch((err) =>
 				logger.error('Event handling failed', { error: String(err) }),
 			)
 		}
@@ -485,7 +499,7 @@ export class TriggerRunner {
 					event.action === 'session_failed' ||
 					event.action === 'session_timeout')
 			) {
-				this.handleSessionOutcome(event).catch((err) =>
+				track(this.handleSessionOutcome(event)).catch((err) =>
 					logger.error('Session outcome handling failed', { error: String(err) }),
 				)
 			}
@@ -1319,7 +1333,9 @@ export class TriggerRunner {
 
 			const prompt = `${trigger.actionPrompt}\n\nTriggering event: ${JSON.stringify(eventForPrompt)}`
 			const initiatedFrom = await loadInitiatedFromObject(this.db, event.entity_id)
-			startSession({
+			// Tracked, not awaited: the drain waits for the session row, handling of the next
+			// trigger on this event does not.
+			const started = this.startSession({
 				workspaceId: event.workspace_id,
 				actorId: targetActorId,
 				callerKind: 'trigger',
@@ -1380,6 +1396,7 @@ export class TriggerRunner {
 							}),
 					),
 				)
+			track(started)
 		}
 	}
 
@@ -1511,7 +1528,7 @@ export class TriggerRunner {
 			const job = new Cron(expression, { timezone: 'UTC' }, async (self) => {
 				// The scheduled time, not the wall clock: two instances fire the same
 				// tick a few ms apart and must derive the same dedupe key.
-				await this.fireCronTrigger(trigger, self.currentRun() ?? new Date())
+				await track(this.fireCronTrigger(trigger, self.currentRun() ?? new Date()))
 			})
 
 			this.cronJobs.set(trigger.id, job)
@@ -1781,7 +1798,7 @@ export class TriggerRunner {
 			...requestedModelConfig(config.model, 'trigger'),
 		}
 
-		startSession({
+		const started = this.startSession({
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
 			callerKind: 'trigger',
@@ -1804,6 +1821,7 @@ export class TriggerRunner {
 				}),
 			),
 		)
+		track(started)
 	}
 
 	/**
@@ -1867,7 +1885,7 @@ export class TriggerRunner {
 				handler_matches: matches,
 			},
 		})
-		startSession({
+		const started = this.startSession({
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
 			callerKind: 'trigger',
@@ -1888,6 +1906,7 @@ export class TriggerRunner {
 				}),
 			),
 		)
+		track(started)
 	}
 
 	/**
@@ -2275,7 +2294,7 @@ export class TriggerRunner {
 		const initiatedFrom = await loadInitiatedFromObject(this.db, events[0]?.entity_id)
 		let handle: Awaited<ReturnType<typeof startSession>>
 		try {
-			handle = await startSession({
+			handle = await this.startSession({
 				workspaceId: trigger.workspaceId,
 				actorId: trigger.targetActorId,
 				callerKind: 'trigger',
@@ -2346,7 +2365,7 @@ export class TriggerRunner {
 			}
 			this.reminderTimeouts.delete(trigger.id)
 			try {
-				const outcome = await this.fireReminder(trigger.id)
+				const outcome = await track(this.fireReminder(trigger.id))
 				if (outcome === 'start_failed' && attempt + 1 < REMINDER_START_MAX_ATTEMPTS) {
 					this.scheduleReminder(trigger, attempt + 1)
 				}
@@ -2461,7 +2480,7 @@ export class TriggerRunner {
 		})
 
 		try {
-			await startSession({
+			await this.startSession({
 				workspaceId: trigger.workspaceId,
 				actorId: trigger.targetActorId,
 				callerKind: 'trigger',
@@ -3026,17 +3045,23 @@ export function isAgentMentionFreeComment(ctx: {
 export class CommentDispatcher {
 	private handler: ((event: PgEvent) => void) | null = null
 
+	private readonly startSession: typeof startSession
+
+	/** deps.startSession: see TriggerRunner. Production passes nothing. */
 	constructor(
 		private db: Database,
 		private bridge: PgNotifyBridge,
 		_sessionManager: SessionManager,
-	) {}
+		deps: { startSession?: typeof startSession } = {},
+	) {
+		this.startSession = deps.startSession ?? startSession
+	}
 
 	start(): void {
 		if (this.handler) return
 		this.handler = (event: PgEvent) => {
 			if (!this.matches(event)) return
-			this.handleEvent(event).catch((err) =>
+			track(this.handleEvent(event)).catch((err) =>
 				logger.error('Comment dispatch failed', {
 					eventId: event.event_id,
 					error: err instanceof Error ? err.message : String(err),
@@ -3189,6 +3214,7 @@ export class CommentDispatcher {
 		const actorById = new Map(mentionedActors.map((a) => [a.id, a]))
 		const seen = new Set<string>()
 		let anyDispatched = false
+		let anyLostClaim = false
 		let anyNoopSelfAuthored = false
 		let anySuppressed = false
 
@@ -3212,7 +3238,7 @@ export class CommentDispatcher {
 				continue
 			}
 
-			await this.dispatchMention({
+			const result = await this.dispatchMention({
 				event: ctx.event,
 				eventId: ctx.eventIdNum,
 				workspaceId: ctx.workspaceId,
@@ -3225,7 +3251,20 @@ export class CommentDispatcher {
 				helperReturnSessionId: ctx.helperReturnSessionId,
 				authorSessionId: ctx.authorSessionId,
 			})
-			anyDispatched = true
+			if (result === 'lost_claim') anyLostClaim = true
+			else anyDispatched = true
+		}
+
+		// Another copy of the app holds every mention in this comment (a rolling deploy runs two).
+		// It emits the resolved event; saying nothing here keeps the count to one per comment.
+		if (anyLostClaim && !anyDispatched) {
+			logger.info('Comment dispatch lost claim', {
+				event_id: ctx.event.event_id,
+				kind: 'mention',
+				dedupe_hit: true,
+				workspace_id: ctx.workspaceId,
+			})
+			return
 		}
 
 		// Emit a single `comment_responder_resolved` per handled event. If ALL
@@ -3321,6 +3360,9 @@ export class CommentDispatcher {
 					parentEventId: ctx.parentEventId,
 				}),
 			})
+			// Another copy of the app holds the claim and reports this comment: stay quiet, so a
+			// rolling deploy does not count it twice.
+			if (dispatched === 'lost_claim') return
 			// Only claim the case when a session actually exists — otherwise the
 			// metric reads as "driver was dispatched" for a comment nobody
 			// answered, which is precisely the failure the bet is measuring.
@@ -3328,8 +3370,8 @@ export class CommentDispatcher {
 				ctx.event,
 				ctx.eventIdNum,
 				ctx.commenterId,
-				dispatched ? 'case_2_driver_fallback' : 'noop_no_responder',
-				dispatched ? driverId : null,
+				dispatched === 'dispatched' ? 'case_2_driver_fallback' : 'noop_no_responder',
+				dispatched === 'dispatched' ? driverId : null,
 			)
 			return
 		}
@@ -3378,12 +3420,13 @@ export class CommentDispatcher {
 				parentEventId: ctx.parentEventId,
 			}),
 		})
+		if (dispatched === 'lost_claim') return
 		await this.emitResolved(
 			ctx.event,
 			ctx.eventIdNum,
 			ctx.commenterId,
-			dispatched ? 'case_3_cos_fallback' : 'noop_no_responder',
-			dispatched ? cosActorId : null,
+			dispatched === 'dispatched' ? 'case_3_cos_fallback' : 'noop_no_responder',
+			dispatched === 'dispatched' ? cosActorId : null,
 		)
 	}
 
@@ -3397,7 +3440,7 @@ export class CommentDispatcher {
 		sourceCommentEventId: number
 		entityId: string
 		actionPrompt: string
-	}): Promise<boolean> {
+	}): Promise<'dispatched' | 'lost_claim' | 'not_dispatched'> {
 		// A person's Pause holds against the fallback too, for the driver and the Chief of Staff.
 		if (await isActorHumanPaused(this.db, ctx.actorId)) {
 			logger.info('Comment fallback held: agent is paused by a person', {
@@ -3406,7 +3449,7 @@ export class CommentDispatcher {
 				object_id: ctx.entityId,
 				source_comment_event_id: ctx.sourceCommentEventId,
 			})
-			return false
+			return 'not_dispatched'
 		}
 		// The fallback is the responder of last resort: it stands down when the thread-reply
 		// auto-spawn (routes/events.ts) has claimed, or is claiming, this actor for this comment.
@@ -3423,12 +3466,19 @@ export class CommentDispatcher {
 				object_id: ctx.entityId,
 				source_comment_event_id: ctx.sourceCommentEventId,
 			})
-			// A responder exists for this comment, so it is not an unanswered one.
-			return true
+			// A responder exists for this comment, so it is not an unanswered one. If the claim is
+			// held by another copy of this dispatcher, that copy reports the comment as resolved, so
+			// this one must not. If the thread-reply spawn holds it, nobody else reports, so this
+			// copy does, as before.
+			const holder = await getCommentResponderClaimHolder(this.db, {
+				sourceCommentEventId: ctx.sourceCommentEventId,
+				actorId: ctx.actorId,
+			})
+			return holder === 'comment_fallback' ? 'lost_claim' : 'dispatched'
 		}
 		try {
 			const initiatedFrom = await loadInitiatedFromObject(this.db, ctx.entityId)
-			await startSession({
+			await this.startSession({
 				workspaceId: ctx.workspaceId,
 				actorId: ctx.actorId,
 				callerKind: 'trigger',
@@ -3445,7 +3495,7 @@ export class CommentDispatcher {
 				...initiatedFrom,
 				await: 'none',
 			})
-			return true
+			return 'dispatched'
 		} catch (err) {
 			logger.error('Failed to create comment-fallback session', {
 				workspaceId: ctx.workspaceId,
@@ -3457,7 +3507,7 @@ export class CommentDispatcher {
 				sourceCommentEventId: ctx.sourceCommentEventId,
 				actorId: ctx.actorId,
 			})
-			return false
+			return 'not_dispatched'
 		}
 	}
 
@@ -3551,7 +3601,7 @@ export class CommentDispatcher {
 		commenterIsAgent: boolean
 		helperReturnSessionId: string | null
 		authorSessionId: string | null
-	}): Promise<void> {
+	}): Promise<'dispatched' | 'lost_claim'> {
 		// One comment event wakes one mentioned actor once. During a rolling deploy
 		// the old and new instance both run this dispatcher on the same NOTIFY, so
 		// the notification row is the claim: the first transaction writes it, the
@@ -3605,19 +3655,19 @@ export class CommentDispatcher {
 		})
 
 		// null: another process already dispatched this mention, nothing left to do.
-		if (notification === null) return
+		if (notification === null) return 'lost_claim'
 
 		if (!notification) {
 			logger.warn('Comment mention notification not created', {
 				eventId: ctx.eventId,
 				actorId: ctx.actor.id,
 			})
-			return
+			return 'dispatched'
 		}
 
 		this.log(ctx.event, 'case_1_mention', ctx.actor.id)
 
-		if (ctx.actor.type !== 'agent') return
+		if (ctx.actor.type !== 'agent') return 'dispatched'
 
 		// A person's Pause holds against a mention too. Like a blocked loop guard, the
 		// notification above stays, so the mention is waiting when the agent resumes.
@@ -3632,7 +3682,7 @@ export class CommentDispatcher {
 				resolved_actor_id: ctx.actor.id,
 				object_id: ctx.objectId,
 			})
-			return
+			return 'dispatched'
 		}
 
 		// Loop guards. Only agent-authored mentions are limited: a human can always
@@ -3676,7 +3726,7 @@ export class CommentDispatcher {
 					resolved_actor_id: ctx.actor.id,
 					object_id: ctx.objectId,
 				})
-				return
+				return 'dispatched'
 			}
 		}
 
@@ -3696,7 +3746,7 @@ export class CommentDispatcher {
 				resolved_actor_id: ctx.actor.id,
 				object_id: ctx.objectId,
 			})
-			return
+			return 'dispatched'
 		}
 
 		// Link the mentioned agent's session to the session the author was running,
@@ -3742,7 +3792,7 @@ export class CommentDispatcher {
 			})
 			return [] as string[]
 		})
-		startSession({
+		const started = this.startSession({
 			workspaceId: ctx.workspaceId,
 			actorId: ctx.actor.id,
 			callerKind: 'trigger',
@@ -3790,6 +3840,9 @@ export class CommentDispatcher {
 			}
 			logger.error('Failed to create session for @mentioned agent', fields)
 		})
+		// Tracked so the drain waits for the session row of a mention it has already claimed.
+		track(started)
+		return 'dispatched'
 	}
 
 	private log(event: PgEvent, kind: CommentDispatchCase, resolvedActorId: string): void {

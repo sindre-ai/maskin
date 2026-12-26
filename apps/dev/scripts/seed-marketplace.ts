@@ -1,11 +1,9 @@
 // Idempotent marketplace sync for real deploys (staging/production).
 //
-// Wired into `apps/dev/Dockerfile`'s CMD, right after `packages/db/dist/migrate.js`
-// and before the server starts, so every deploy reaches the same marketplace state
-// the local dev server auto-seeds — not just local dev. Upserts by slug, so
-// it's safe to run on every boot: a loop is inserted if missing, updated in
-// place if its code-defined version has moved on, or left untouched if the
-// version already matches — exactly like migrate.js is safe to run on every boot.
+// Run by hand when the marketplace needs syncing outside a deploy. The server itself runs the same
+// sync after its port is open (apps/dev/src/index.ts), so every deploy reaches the same marketplace
+// state. Upserts by slug, so it's safe to run any time: a loop is inserted if missing, updated in
+// place if its code-defined version has moved on, or left untouched if the version already matches.
 // A row whose slug has left the seed list is retired (hidden, not deleted) so
 // workspaces that installed it keep working; a slug that returns is restored.
 //

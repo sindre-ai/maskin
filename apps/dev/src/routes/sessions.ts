@@ -94,6 +94,7 @@ import {
 import { loadSessionActivity } from '../lib/session-activity-query'
 import { redactSessionConfig } from '../lib/session-config-redaction'
 import { sessionFailureReason, shortFailureReason } from '../lib/session-failure-reason'
+import { registerStream } from '../lib/sse-registry'
 import { createTtlCache } from '../lib/ttl-cache'
 import { assertWorkspaceWriterRole, isWorkspaceWriter } from '../lib/workspace-auth'
 import { assertInWorkspace } from '../lib/workspace-scope'
@@ -3384,10 +3385,20 @@ app.get('/:id/logs/stream', async (c) => {
 		// than waiting up to 30 s for the next sleep to complete. Without this,
 		// the zombie handler holds the HTTP connection open, preventing
 		// fetchEventSource from detecting the disconnect and reconnecting.
+		// A copy of the app that is stopping ends this stream without a "done" frame, so the viewer
+		// reconnects with its last log id and the new copy replays what it missed (see
+		// lib/sse-registry.ts).
+		const unregister = registerStream(() => {
+			closed = true
+			sessionManager.off('log', handler)
+			resolveClose()
+			void stream.close()
+		})
 		stream.onAbort(() => {
 			closed = true
 			sessionManager.off('log', handler)
 			resolveClose()
+			unregister()
 		})
 
 		// Keep connection alive, but stop if session reached terminal state or
@@ -3408,6 +3419,7 @@ app.get('/:id/logs/stream', async (c) => {
 				break
 			}
 		}
+		unregister()
 	})
 })
 

@@ -80,3 +80,24 @@ describe('GET /api/health/db (database and storage readiness)', () => {
 		expect((await res.json()).check).toBe('storage')
 	})
 })
+
+describe('GET /api/ready and X-Maskin-Commit', () => {
+	it('is public: answers without credentials', async () => {
+		const res = await buildApp({
+			execute: async () => [{ '?column?': 1 }],
+		} as unknown as Database).request('/api/ready')
+		// 503 starting-up is fine here (no notify bridge in this test app); a 401 would not be.
+		expect(res.status).not.toBe(401)
+		expect(res.status).not.toBe(404)
+		expect((await res.json()).status).toMatch(/ready|not_ready/)
+	})
+
+	it('puts X-Maskin-Commit on every answer, including one the server refuses', async () => {
+		const app = buildApp(forbiddenDb)
+		const health = await app.request('/api/health')
+		const refused = await app.request('/api/objects?limit=1')
+		expect(health.headers.get('X-Maskin-Commit')).toBeTruthy()
+		expect(refused.status).toBe(401)
+		expect(refused.headers.get('X-Maskin-Commit')).toBeTruthy()
+	})
+})
