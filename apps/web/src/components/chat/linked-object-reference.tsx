@@ -9,8 +9,8 @@ import {
 import { loopPillStyle } from '@/components/loops/loop-pill'
 import { loopActivityLine } from '@/components/loops/loop-row'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
-import { RelativeTime, formatRelative } from '@/components/shared/relative-time'
-import { StatusBadge } from '@/components/shared/status-badge'
+import { RelativeTime } from '@/components/shared/relative-time'
+import { StatusBadge, StatusRingWord } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useActorRecheck, useActors } from '@/hooks/use-actors'
@@ -21,17 +21,11 @@ import { useObject } from '@/hooks/use-objects'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
 import { useTrigger } from '@/hooks/use-triggers'
 import { useWorkspaces } from '@/hooks/use-workspaces'
-import { isRunning } from '@/lib/agent-status'
+import { deriveAgentDisplay, isRunning } from '@/lib/agent-status'
 import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import {
-	defaultStatusColor,
-	defaultTypeColor,
-	statusColors,
-	statusLabel,
-	typeColors,
-} from '@/lib/constants'
+import { defaultTypeColor, statusLabel, typeColors } from '@/lib/constants'
 import { snippetAuthorLabel } from '@/lib/conversation-snippet'
 import {
 	type CardFact,
@@ -612,13 +606,12 @@ export function ObjectReferenceChip({
 					text={cutLabel(shortName(title))}
 					trail={
 						object.status ? (
-							<span
-								aria-hidden="true"
-								className={cn(
-									CHIP_DOT,
-									'ml-[0.4em] size-[0.4em]',
-									(statusColors[object.status] ?? defaultStatusColor).text,
-								)}
+							<StatusBadge
+								status={object.status}
+								variant="ring"
+								size={14}
+								decorative
+								className="ml-[0.4em] inline-block size-[0.95em] align-middle"
 							/>
 						) : null
 					}
@@ -910,7 +903,7 @@ export function ObjectReferenceCard({
 	const TypeIcon = typeIconOf(object.type)
 	const working = object.active_session_state === 'running'
 	const head = <TypeTag type={object.type} label={typeLabel(object.type)} />
-	const state = <StatusBadge status={object.status} />
+	const state = <StatusRingWord status={object.status} />
 	const link = (
 		<CardFace
 			shell={shell}
@@ -1387,18 +1380,14 @@ function useLinkedAgent(workspaceId: string, agentId: string) {
 	if (!actor) return { state: 'gone' as const }
 	if (actor.type === 'human') return { state: 'person' as const }
 	const own = (sessions ?? []).filter((s) => s.actorId === agentId)
-	const newest = own.reduce<(typeof own)[number] | null>(
-		(latest, s) =>
-			!latest || new Date(s.createdAt ?? 0).getTime() > new Date(latest.createdAt ?? 0).getTime()
-				? s
-				: latest,
-		null,
-	)
 	return {
 		state: 'known' as const,
 		actor,
 		working: !actor.isSystem && own.some((s) => isRunning(s.status)),
-		lastActive: newest ? (newest.updatedAt ?? newest.createdAt) : null,
+		// Sessions waiting for a slot: queued, pending or starting.
+		waiting: actor.isSystem
+			? 0
+			: own.filter((s) => deriveAgentDisplay(s.status) === 'queued').length,
 	}
 }
 
@@ -1490,13 +1479,8 @@ export function AgentReferenceCard({
 		return <UnavailableCard shell={shell} marker={marker} kind="agent" />
 	}
 
-	const { actor, working, lastActive } = agent
+	const { actor, working, waiting } = agent
 	const name = agentName(actor)
-	const skills = actor.skills?.length ?? 0
-	const facts: CardFact[] = [
-		...(lastActive ? [{ label: 'Last active', value: formatRelative(new Date(lastActive)) }] : []),
-		...(skills > 0 ? [{ label: 'Skills', value: String(skills) }] : []),
-	]
 	const head = (
 		<span className={KIND_TAG}>
 			<Bot size={11} aria-hidden />
@@ -1529,35 +1513,25 @@ export function AgentReferenceCard({
 		>
 			<LinkedCardFace
 				icon={<Bot size={14} aria-hidden />}
+				avatar={
+					<ActorAvatar
+						id={actor.id}
+						name={name}
+						type={actor.type}
+						size="sm"
+						imageUrl={actor.avatar_url ?? undefined}
+						initials={actor.initials}
+						className="size-6 text-[9px]"
+					/>
+				}
 				tile={KIND_TILE}
 				eyebrow="Agent"
 				state={state}
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={name}
 				summary={actor.description?.trim() || undefined}
-				facts={facts}
+				note={waiting > 0 ? `${waiting} waiting` : undefined}
 				actions={actions}
-				footer={
-					<>
-						<span className="inline-flex min-w-0 items-center gap-1.5">
-							<ActorAvatar
-								id={actor.id}
-								name={name}
-								type={actor.type}
-								size="sm"
-								imageUrl={actor.avatar_url ?? undefined}
-								initials={actor.initials}
-								className={AVATAR}
-							/>
-							<span className="truncate">{name}</span>
-						</span>
-						{lastActive ? (
-							<span>
-								Last active <RelativeTime date={lastActive} />
-							</span>
-						) : null}
-					</>
-				}
 			/>
 		</CardFace>
 	)

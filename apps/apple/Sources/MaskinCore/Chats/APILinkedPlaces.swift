@@ -8,6 +8,8 @@ import OpenAPIRuntime
 public struct APILinkedPlacesRemote: LinkedPlacesRemote {
 	private let client: Client
 	private let workspaceID: String
+	/// How many of an agent's newest sessions are read to count its queue.
+	private static let queueWindow = 50
 
 	public init(client: Client, workspaceID: String) {
 		self.client = client
@@ -25,19 +27,20 @@ public struct APILinkedPlacesRemote: LinkedPlacesRemote {
 		}
 		// A person at an agent address is not an agent: the link stays a link.
 		guard row._type == "agent" else { return nil }
-		// A failed session read leaves the badge and the last-active fact out; it does not fail the card.
+		// A failed session read leaves the badge and the waiting line out; it does not fail the card.
+		// The newest sessions come back with their status, so the queue is counted from the same read.
 		var working: Bool?
-		var lastActive: Date?
+		var waiting = 0
 		do {
-			let latest = try await APIAgentsSource(client: client, workspaceID: workspaceID).latestSession(agentID: id)
+			let recent = try await APIAgentsSource(client: client, workspaceID: workspaceID)
+				.sessions(agentID: id, limit: Self.queueWindow)
 			let stored = AgentStatus(rawValue: row.agentState.rawValue) ?? .idle
-			working = AgentStatusResolver.resolve(stored: stored, latest: latest) == .running
-			lastActive = latest?.activityDate
+			working = AgentStatusResolver.resolve(stored: stored, latest: recent.first) == .running
+			waiting = LinkedAgent.waitingCount(of: recent)
 		} catch {}
 		return LinkedAgent(
 			target: LinkedTarget(kind: .agent, uuid: row.id), name: row.name,
-			summary: LinkedObject.summary(from: row.description), isWorking: working, lastActive: lastActive,
-			skillCount: row.skills?.count ?? 0)
+			summary: LinkedObject.summary(from: row.description), isWorking: working, waiting: waiting)
 	}
 
 	public func chat(id: String) async throws -> LinkedChat? {

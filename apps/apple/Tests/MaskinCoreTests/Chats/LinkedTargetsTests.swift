@@ -178,25 +178,38 @@ struct LinkedTargetsTests {
 		#expect(parts == [.card(LinkedTarget(kind: .object, uuid: one)), .markdown("[B](\(object(one)))")])
 	}
 
-	@Test("in-sentence cards go under the message, never twice, three cards in all")
-	func appended() {
+	@Test("a link in a sentence is a chip only: no card under the message when an object is already a card in place")
+	func appendedNothingWhenAnObjectIsInPlace() {
 		let ids = (1...5).map { "0000000\($0)-2222-3333-4444-555555555555" }
 		let sentence = ids.map { "see [x](\(object($0)))" }.joined(separator: ", ")
 		let text = "[Placed](\(object(one)))\n\n\(sentence) and \(object(one)) and \(fileURL(file))"
 		let parts = LinkedMessageLayout.parts(
 			segments: LinkedMessageSplitter.split(text), isCard: { _ in true }, limit: LinkedMessageLayout.maxCardsPerMessage)
-		let under = LinkedMessageLayout.appended(message: text, parts: parts, isCard: { _ in true })
-		// One card is placed, so two more fit, whatever their kind.
-		#expect(under.map(\.uuid) == [ids[0], ids[1]])
-		#expect(!under.contains { $0.uuid == one })
+		#expect(LinkedMessageLayout.appended(message: text, parts: parts, isCard: { _ in true }).isEmpty)
 	}
 
-	@Test("the three cards are shared by every kind, in the order the message links them")
-	func capAcrossKinds() {
+	@Test("only the first object linked in a sentence gets a card under the message, whatever else it links")
+	func appendedTextCardOnly() {
 		let ids = (1...4).map { "0000000\($0)-2222-3333-4444-555555555555" }
 		let text = "see \(fileURL(file)) and \(object(ids[0])) and \(object(ids[1])) and \(object(ids[2]))"
 		let under = LinkedMessageLayout.appended(message: text, parts: [], isCard: { _ in true })
-		#expect(under.map(\.uuid) == [file, ids[0], ids[1]])
+		#expect(under.map(\.uuid) == [ids[0]])
+	}
+
+	@Test("agents, files, chats, flows and triggers linked in a sentence get no card under the message")
+	func appendedNoOtherKinds() {
+		let text =
+			"ask [A](https://maskin.io/\(ws)/agents/\(one)) about [F](\(fileURL(file))), [C](https://maskin.io/\(ws)/chats/\(two)), "
+			+ "[L](https://maskin.io/\(ws)/loops/\(one)) and [T](https://maskin.io/\(ws)/triggers/\(two))"
+		#expect(LinkedMessageLayout.appended(message: text, parts: [], isCard: { _ in true }).isEmpty)
+	}
+
+	@Test("a draft to approve linked in a sentence still gets its card, besides the text card")
+	func appendedKeepsActionCards() {
+		let text = "see [one](\(object(one))) and the draft [two](\(object(two)))"
+		let under = LinkedMessageLayout.appended(
+			message: text, parts: [], isCard: { _ in true }, needsAction: { $0.uuid == two })
+		#expect(under.map(\.uuid) == [one, two])
 	}
 
 	@Test("stand-alone links past the cap stay links in the text")

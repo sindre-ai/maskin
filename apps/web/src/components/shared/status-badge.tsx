@@ -15,11 +15,14 @@ type StatusBadgeProps = {
 			onClick?: never
 			// Pixel size of the ring (16 in rows, 14 in dense meta).
 			size?: number
+			// Drawn beside the word or inside a name that already says it (a chip): no title, hidden from assistive tech.
+			decorative?: boolean
 	  }
 	| {
 			variant?: Exclude<StatusBadgeVariant, 'ring'>
 			onClick?: () => void
 			size?: never
+			decorative?: never
 	  }
 )
 
@@ -29,6 +32,7 @@ export function StatusBadge({
 	className,
 	variant = 'default',
 	size = 16,
+	decorative = false,
 }: StatusBadgeProps) {
 	// `defaultStatusColor` rather than a literal: statuses are workspace-
 	// configurable, and the old fallback was light text sized for a dark pill.
@@ -46,13 +50,15 @@ export function StatusBadge({
 		const filled =
 			stage === 'define' || stage === 'progress' || stage === 'review' || stage === 'done'
 		return (
+			// biome-ignore lint/a11y/noSvgWithoutTitle: the decorative ring is aria-hidden; otherwise the title is drawn below
 			<svg
 				width={size}
 				height={size}
 				viewBox="0 0 18 18"
 				fill="none"
-				role="img"
-				aria-label={`Status ${label}`}
+				{...(decorative
+					? { 'aria-hidden': true }
+					: { role: 'img', 'aria-label': `Status ${label}` })}
 				className={cn(
 					'shrink-0',
 					stage === 'blocked'
@@ -63,7 +69,7 @@ export function StatusBadge({
 					className,
 				)}
 			>
-				<title>{capitalize(statusLabel(status))}</title>
+				{decorative ? null : <title>{capitalize(statusLabel(status))}</title>}
 				<circle
 					cx="9"
 					cy="9"
@@ -186,6 +192,21 @@ export function StatusBadge({
 		>
 			{label}
 		</Badge>
+	)
+}
+
+/**
+ * The ring beside its word in plain ink, for a card header: the status is the picture and the
+ * word together, never the colour alone. No pill, no tone.
+ */
+export function StatusRingWord({ status, className }: { status: string; className?: string }) {
+	return (
+		<span
+			className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-medium', className)}
+		>
+			<StatusBadge status={status} variant="ring" size={14} />
+			<span className="whitespace-nowrap text-foreground">{capitalize(statusLabel(status))}</span>
+		</span>
 	)
 }
 

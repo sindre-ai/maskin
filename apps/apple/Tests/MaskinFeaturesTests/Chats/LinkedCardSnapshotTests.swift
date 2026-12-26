@@ -108,7 +108,7 @@ private struct StubPlaces: LinkedPlacesRemote {
 		return LinkedAgent(
 			target: LinkedTarget(kind: .agent, uuid: id), name: id == workingAgentID ? "Developer" : "Code Reviewer",
 			summary: "Writes, tests and ships the product code.", isWorking: id == workingAgentID,
-			lastActive: Date(timeIntervalSinceNow: -600), skillCount: 7)
+			waiting: id == workingAgentID ? 2 : 0)
 	}
 
 	func chat(id: String) async throws -> LinkedChat? {
