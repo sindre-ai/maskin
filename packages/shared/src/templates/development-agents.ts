@@ -817,7 +817,7 @@ The team owns this section. Everything above is durable; everything here is *tim
 - The proof point is the closed loop: signal → bet → task → outcome. Show it working, don't explain it abstractly.
 - ICP for the launch: product-led teams (3–20 people) who are already using AI tools but feel the output isn't improving outcomes. They ship more; they're not sure they're building the right things.
 - Framing is additive, not competitive: Maskin doesn't replace their AI tools — it completes them.
-- Open source (Apache 2.0), MCP-native, BYOM, self-host or managed — these are the trust signals. Lead with them when credibility is at stake.
+- Source-available (PolyForm Noncommercial), MCP-native, BYOM, self-host for noncommercial use or Cloud — these are the trust signals. Lead with them when credibility is at stake.
 - Don't sell agents. Don't sell automation. Sell the loop closing.
 
 ### Time-bounded "no" additions

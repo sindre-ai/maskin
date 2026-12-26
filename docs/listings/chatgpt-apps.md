@@ -36,7 +36,7 @@ Limits are the ones on OpenAI's submission page.
 
   Sign in on Maskin's own page: ChatGPT sends you to Maskin, you pick a workspace and approve. You can see every connected client under Settings in Maskin and remove it at any time.
 
-  Maskin is open source (Apache 2.0) and can be self-hosted. This listing connects to Maskin Cloud at maskin.io. You need a Maskin account and a workspace first (https://maskin.io).
+  Maskin is source-available under PolyForm Noncommercial 1.0.0. Commercial use needs a written licence or Maskin Cloud. This listing connects to Maskin Cloud at maskin.io. You need a Maskin account and a workspace first (https://maskin.io).
 
 - Developer name (max 80): Maskin
 - Category: pick from the portal's dashboard list. Closest fit: Productivity, then Project management or Developer tools if offered. The portal list was not visible when this was written, so confirm it there.
@@ -53,7 +53,7 @@ Limits are the ones on OpenAI's submission page.
 - Terms of service URL: https://maskin.io/terms/
 - Documentation: https://maskin.io/docs/ and https://maskin.io/docs/what-is-mcp-native/
 - Repository URL (optional): https://github.com/sindre-ai/maskin
-- License identifier (optional): Apache-2.0
+- License identifier (optional): PolyForm-Noncommercial-1.0.0
 
 Checked 2026-11-23: all four URLs answer 200. The versions without a trailing slash answer 308 to the slash version, so paste the ones above.
 

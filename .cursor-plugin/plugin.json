@@ -8,7 +8,7 @@
 	},
 	"homepage": "https://maskin.io",
 	"repository": "https://github.com/sindre-ai/maskin",
-	"license": "Apache-2.0",
+	"license": "PolyForm-Noncommercial-1.0.0",
 	"keywords": ["mcp", "agents", "workspace", "project-management", "ai-agents"],
 	"logo": "assets/logo.svg",
 	"variables": {
