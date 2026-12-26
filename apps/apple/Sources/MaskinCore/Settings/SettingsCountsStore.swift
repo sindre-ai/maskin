@@ -8,14 +8,10 @@ import Observation
 public final class SettingsCountsStore {
 	public private(set) var members: Int?
 	public private(set) var integrationsConnected: Int?
-	public private(set) var files: Int?
 	public private(set) var skills: Int?
 	public private(set) var triggers: Int?
 	public private(set) var itemTypes: Int?
 	public private(set) var plan: String?
-
-	/// A file list is fetched one page deep; past this it is shown without a number, not a wrong one.
-	public static let filesPageSize = 100
 
 	@ObservationIgnored private let workspaceId: String
 	@ObservationIgnored private let membersAPI: any MembersAPI
@@ -24,13 +20,11 @@ public final class SettingsCountsStore {
 	@ObservationIgnored private let schemaAPI: any SchemaAPI
 	@ObservationIgnored private let billingAPI: any BillingAPI
 	@ObservationIgnored private let triggerCount: @Sendable () async throws -> Int
-	@ObservationIgnored private let fileCount: @Sendable (Int) async throws -> Int
 
 	public init(
 		workspaceId: String, members: any MembersAPI, integrations: any IntegrationsAPI,
 		skills: any SkillsAPI, schema: any SchemaAPI, billing: any BillingAPI,
-		triggerCount: @escaping @Sendable () async throws -> Int,
-		fileCount: @escaping @Sendable (Int) async throws -> Int
+		triggerCount: @escaping @Sendable () async throws -> Int
 	) {
 		self.workspaceId = workspaceId
 		self.membersAPI = members
@@ -39,7 +33,6 @@ public final class SettingsCountsStore {
 		self.schemaAPI = schema
 		self.billingAPI = billing
 		self.triggerCount = triggerCount
-		self.fileCount = fileCount
 	}
 
 	public func load() async {
@@ -49,15 +42,13 @@ public final class SettingsCountsStore {
 		async let t = try? schemaAPI.load().types.count
 		async let b = try? billingAPI.usage().planLabel
 		async let g = try? triggerCount()
-		async let f = try? fileCount(Self.filesPageSize)
-		let (mm, ii, ss, tt, bb, gg, ff) = await (m, i, s, t, b, g, f)
+		let (mm, ii, ss, tt, bb, gg) = await (m, i, s, t, b, g)
 		if let mm { members = mm }
 		if let ii { integrationsConnected = ii }
 		if let ss { skills = ss }
 		if let tt { itemTypes = tt }
 		if let bb { plan = bb }
 		if let gg { triggers = gg }
-		if let ff, ff < Self.filesPageSize { files = ff }
 	}
 
 	/// "3 connected", or nil when there is nothing connected or the count is unknown.

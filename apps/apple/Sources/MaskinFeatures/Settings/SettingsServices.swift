@@ -6,7 +6,7 @@ import SwiftUI
 enum SettingsRoute: Hashable, Identifiable {
 	var id: Self { self }
 	case profile, notifications, permissions, workspace, skills, objectTypes, deleteAccount, deleteWorkspace
-	case members, integrations, files, keys, triggers, billing
+	case members, integrations, keys, triggers, billing
 	case deviceSignIn, appLock, workspaces, advanced, nativeSurfaces
 	/// `maskin://connect?code=`: Sign in a device with the code already typed.
 	case deviceCode(String)
@@ -181,12 +181,10 @@ struct SettingsServices {
 	func countsStore() -> SettingsCountsStore? {
 		guard let source, let workspaceId else { return nil }
 		let client = environment.client
-		let files = APIFilesRemote(client: client, credentials: environment.auth.credentialsProvider)
 		return SettingsCountsStore(
 			workspaceId: workspaceId, members: source, integrations: source, skills: source, schema: source,
 			billing: source,
-			triggerCount: { try await APITriggersSource(client: client, workspaceID: workspaceId).list().count },
-			fileCount: { limit in try await files.list(query: "", limit: limit, offset: 0).count })
+			triggerCount: { try await APITriggersSource(client: client, workspaceID: workspaceId).list().count })
 	}
 
 	func keychainStore() -> KeychainStore {

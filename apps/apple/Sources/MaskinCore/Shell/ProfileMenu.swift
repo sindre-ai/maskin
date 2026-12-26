@@ -2,7 +2,7 @@ import Foundation
 
 /// The section headers of the account menu, in order. The menu is one scrolling list; Appearance
 /// and Sign out follow the last section and are not rows of this model. Settings is the first row of
-/// Account: it is the only way into the Settings page (Files, the analytics switch).
+/// Account: it is the only way into the Settings page (Permissions, the analytics switch).
 public enum ProfileMenuGroup: String, CaseIterable, Hashable, Identifiable, Sendable {
 	case account, workspace, access, admin
 
@@ -75,11 +75,11 @@ public enum ProfileMenu {
 }
 
 /// What the Settings page lists, in five sections. Marketplace, Agents and Native surfaces live in
-/// the account menu only; Files lives here only.
+/// the account menu only. Files is not a page: it is the Files tab on Items.
 public enum SettingsPageRow: String, CaseIterable, Hashable, Sendable {
 	case account, billing
 	case notifications, permissions, appLock, deviceSignIn
-	case members, integrations, triggers, files
+	case members, integrations, triggers
 	case skills, objectTypes, keys
 	case advanced
 
@@ -104,7 +104,7 @@ public enum SettingsPageRow: String, CaseIterable, Hashable, Sendable {
 		switch self {
 		case .account, .billing: .account
 		case .notifications, .permissions, .appLock, .deviceSignIn: .preferences
-		case .members, .integrations, .triggers, .files: .workspace
+		case .members, .integrations, .triggers: .workspace
 		case .skills, .objectTypes, .keys: .access
 		case .advanced: .advanced
 		}
@@ -121,7 +121,6 @@ public enum SettingsPageRow: String, CaseIterable, Hashable, Sendable {
 		case .members: "Members"
 		case .integrations: "Integrations"
 		case .triggers: "Triggers"
-		case .files: "Files"
 		case .skills: "Skills"
 		case .objectTypes: "Item types"
 		case .keys: "Keys and secrets"

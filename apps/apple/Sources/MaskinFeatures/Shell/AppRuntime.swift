@@ -114,7 +114,6 @@ public final class AppRuntime {
 		/// The Why page of one item, or the list of recent gate decisions when nil.
 		case why(String?)
 		case profile
-		case files
 		case agents
 		case settings
 		case search
@@ -128,7 +127,6 @@ public final class AppRuntime {
 			case .session(let id): "session:\(id)"
 			case .why(let id): "why:\(id ?? "")"
 			case .profile: "profile"
-			case .files: "files"
 			case .agents: "agents"
 			case .settings: "settings"
 			case .search: "search"
@@ -160,22 +158,18 @@ public final class AppRuntime {
 		get { presentation == .agents }
 		set { presentation = newValue ? .agents : clearing(.agents) }
 	}
-	public var showFiles: Bool {
-		get { presentation == .files }
-		set { presentation = newValue ? .files : clearing(.files) }
-	}
 	public var showProfile: Bool {
 		get { presentation == .profile }
 		set { presentation = newValue ? .profile : clearing(.profile) }
 	}
 
-	private enum Kind { case object, agent, file, triggers, session, files, agents, settings, profile }
+	private enum Kind { case object, agent, file, triggers, session, agents, settings, profile }
 
 	/// Closing one kind of sheet must not close a DIFFERENT one that replaced it meanwhile.
 	private func clearing(_ kind: Kind) -> Presentation? {
 		switch (kind, presentation) {
 		case (.object, .object), (.agent, .agent), (.file, .file), (.triggers, .triggers), (.session, .session), (.settings, .settings),
-			(.profile, .profile), (.files, .files), (.agents, .agents):
+			(.profile, .profile), (.agents, .agents):
 			return nil
 		default:
 			return presentation

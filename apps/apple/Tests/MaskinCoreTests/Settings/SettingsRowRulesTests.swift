@@ -39,7 +39,7 @@ struct SettingsHubRulesTests {
 		]
 		let counts = SettingsCountsStore(
 			workspaceId: "ws", members: fake, integrations: fake, skills: fake, schema: fake, billing: fake,
-			triggerCount: { 0 }, fileCount: { _ in 2 })
+			triggerCount: { 0 })
 
 		// Before anything loads, no row has a figure.
 		#expect(SettingsRowRules.hubDetail(for: .members, accountName: nil, appLockEnabled: nil, counts: counts) == nil)
@@ -50,7 +50,6 @@ struct SettingsHubRulesTests {
 			SettingsRowRules.hubDetail(for: row, accountName: "Sam", appLockEnabled: true, counts: counts)
 		}
 		#expect(detail(.members) == "2")
-		#expect(detail(.files) == "2")
 		#expect(detail(.billing) == "Pro")
 		// Zero hides the figure, and so does no integration being connected.
 		#expect(detail(.triggers) == nil)
