@@ -59,7 +59,14 @@ describe('work read surface (Integration)', () => {
 		otherAgent = (await insertActor(db, { type: 'agent' })).id
 		await ensureWorkspaceMember(db, workspaceId, agent)
 		await ensureWorkspaceMember(db, workspaceId, otherAgent)
-		task = (await insertObject(db, workspaceId, human, { type: 'task', status: 'in_progress' })).id
+		// The owner the read surface reports is the object's driver, so the fixture sets one.
+		task = (
+			await insertObject(db, workspaceId, human, {
+				type: 'task',
+				status: 'in_progress',
+				driver: human,
+			})
+		).id
 	})
 
 	it('lists short rows newest first, with filters and a cursor', async () => {
@@ -192,6 +199,16 @@ describe('work read surface (Integration)', () => {
 		expect(body.last.id).toBe(ended.id)
 		expect(body.last.session_id).toBe(endedSession.id)
 		expect(body.history_count).toBe(0)
+	})
+
+	it('reports no owner when the object has no driver', async () => {
+		const undriven = (
+			await insertObject(db, workspaceId, human, { type: 'task', status: 'todo', driver: null })
+		).id
+		const res = await createApp().request(jsonGet(`/api/work/${undriven}`))
+		expect(res.status).toBe(200)
+		const body = (await res.json()) as WorkDetailResponse
+		expect(body.who_has_it.owner_id).toBeNull()
 	})
 
 	it('reads done from the flow close list when the object sits in a flow', async () => {
