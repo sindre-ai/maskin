@@ -14,7 +14,7 @@ import {
 	useResumeSession,
 	useStopSession,
 } from '@/hooks/use-sessions'
-import { useTriggers } from '@/hooks/use-triggers'
+import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { deriveAgentDisplay } from '@/lib/agent-status'
 import { type ActorResponse, ApiError, type SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -206,7 +206,7 @@ export function AgentSessionsSection({
 	const [showAll, setShowAll] = useState(false)
 	const [filter, setFilter] = useState<SessionFilter>(undefined)
 
-	const { data: triggers } = useTriggers(workspaceId)
+	const { data: triggers } = useTriggerSummaries(workspaceId)
 	const triggerNames = useMemo(
 		() => new Map((triggers ?? []).map((t) => [t.id, t.name])),
 		[triggers],

@@ -184,6 +184,13 @@ export async function loadTasksNamedInComment(
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/**
+ * How long a workspace's enabled event triggers are reused before a re-read. Trigger events clear
+ * it sooner. Off under vitest, where many tests change the trigger rows between two events on one
+ * runner; the cache's own test sets the field it reads.
+ */
+const EVENT_TRIGGER_CACHE_TTL_MS = process.env.VITEST ? 0 : 60_000
+
 interface TriggerFailureState {
 	count: number
 	lastFailedAt: Date
@@ -420,6 +427,17 @@ export class TriggerRunner {
 	 * first event after a restart resets, as it did before.
 	 */
 	private triggerFingerprints: Map<string, string> = new Map()
+	/**
+	 * workspaceId -> enabled event triggers, so `handleEvent` does not read the
+	 * full rows (action_prompt included) from the database on every event. Cleared
+	 * for a workspace on any trigger event (the hot-reload path), with a short TTL
+	 * as a safety net for writes that emit no event. `eventTriggerVersions` stops a
+	 * load that raced with an invalidation from storing stale rows.
+	 */
+	private eventTriggerCache: Map<string, { at: number; rows: (typeof triggers.$inferSelect)[] }> =
+		new Map()
+	private eventTriggerVersions: Map<string, number> = new Map()
+	private eventTriggerCacheTtlMs = EVENT_TRIGGER_CACHE_TTL_MS
 	/** workspaceId -> active workspace-wide pause. See `WorkspaceSuppression`. */
 	private workspaceSuppressions: Map<string, WorkspaceSuppression> = new Map()
 	/** Background sweep of expired cooldown / suppression rows (§3.2). */
@@ -534,6 +552,8 @@ export class TriggerRunner {
 		}
 		this.processedSessionOutcomes.clear()
 		this.triggerFingerprints.clear()
+		this.eventTriggerCache.clear()
+		this.eventTriggerVersions.clear()
 		this.workspaceSuppressions.clear()
 		if (this.cooldownSweepInterval) {
 			clearInterval(this.cooldownSweepInterval)
@@ -955,6 +975,7 @@ export class TriggerRunner {
 	private async handleEvent(event: PgEvent, replay?: { onlyTriggerId: string }) {
 		// Hot-reload: react to trigger CRUD events
 		if (event.entity_type === 'trigger') {
+			this.invalidateEventTriggers(event.workspace_id)
 			await this.handleTriggerChange(event)
 			return
 		}
@@ -983,17 +1004,10 @@ export class TriggerRunner {
 		}
 
 		// Find matching event triggers for this workspace
-		const matchingTriggers = await this.db
-			.select()
-			.from(triggers)
-			.where(
-				and(
-					eq(triggers.workspaceId, event.workspace_id),
-					eq(triggers.type, 'event'),
-					eq(triggers.enabled, true),
-					replay ? eq(triggers.id, replay.onlyTriggerId) : undefined,
-				),
-			)
+		const workspaceEventTriggers = await this.getEventTriggers(event.workspace_id)
+		const matchingTriggers = replay
+			? workspaceEventTriggers.filter((t) => t.id === replay.onlyTriggerId)
+			: workspaceEventTriggers
 
 		// Lazily fetch event data from DB only when a trigger needs it (data is no longer in NOTIFY payload)
 		let eventData: Record<string, unknown> | null | undefined
@@ -1382,6 +1396,34 @@ export class TriggerRunner {
 			.where(eq(actors.id, driver))
 			.limit(1)
 		return actor?.type === 'agent' ? { actorId: driver } : { skipReason: 'item_driver_not_agent' }
+	}
+
+	private invalidateEventTriggers(workspaceId: string) {
+		this.eventTriggerCache.delete(workspaceId)
+		this.eventTriggerVersions.set(
+			workspaceId,
+			(this.eventTriggerVersions.get(workspaceId) ?? 0) + 1,
+		)
+	}
+
+	private async getEventTriggers(workspaceId: string): Promise<(typeof triggers.$inferSelect)[]> {
+		const cached = this.eventTriggerCache.get(workspaceId)
+		if (cached && Date.now() - cached.at < this.eventTriggerCacheTtlMs) return cached.rows
+		const version = this.eventTriggerVersions.get(workspaceId) ?? 0
+		const rows = await this.db
+			.select()
+			.from(triggers)
+			.where(
+				and(
+					eq(triggers.workspaceId, workspaceId),
+					eq(triggers.type, 'event'),
+					eq(triggers.enabled, true),
+				),
+			)
+		if ((this.eventTriggerVersions.get(workspaceId) ?? 0) === version) {
+			this.eventTriggerCache.set(workspaceId, { at: Date.now(), rows })
+		}
+		return rows
 	}
 
 	private async handleTriggerChange(event: PgEvent) {

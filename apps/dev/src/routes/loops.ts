@@ -71,6 +71,29 @@ type ClosedMemberRow = {
 
 type LoopEventRow = { entityId: string; data: unknown; createdAt: Date | null }
 
+/** `events.data` cut down to the one object field the close-time code reads, in
+ * the same shape, so `readChanges` and `getChangesFromEventData` give the same
+ * answer on it. Full event data can carry whole object bodies, and this list
+ * reads hundreds of events per request. `legacy` keeps the old
+ * `{previous, updated}` snapshot shape (only the field), for readers that fall
+ * back to it; the new shape is `{changes: [...]}` filtered to the field. */
+function eventDataForField(field: string, legacy: boolean) {
+	return sql<unknown>`CASE
+		WHEN jsonb_typeof(${events.data}->'changes') = 'array' THEN jsonb_build_object(
+			'changes',
+			COALESCE(
+				(SELECT jsonb_agg(c) FROM jsonb_array_elements(${events.data}->'changes') AS c WHERE c->>'field' = ${field}::text),
+				'[]'::jsonb
+			)
+		)
+		WHEN ${legacy} AND jsonb_typeof(${events.data}->'previous') = 'object' AND jsonb_typeof(${events.data}->'updated') = 'object' THEN jsonb_build_object(
+			'previous', jsonb_build_object(${field}::text, ${events.data}->'previous'->(${field}::text)),
+			'updated', jsonb_build_object(${field}::text, ${events.data}->'updated'->(${field}::text))
+		)
+		ELSE NULL
+	END`
+}
+
 /** Events for a set of objects, fetched in id batches, a few batches at a time.
  * Best-effort: the close times these feed are enrichment with an `updated_at`
  * fallback, so a slow or failed batch is logged and skipped rather than failing
@@ -81,6 +104,7 @@ async function fetchEventsForObjects(
 	workspaceId: string,
 	entityIds: string[],
 	actions: string[],
+	dataField: { field: string; legacy: boolean },
 ): Promise<LoopEventRow[]> {
 	const chunks: string[][] = []
 	for (let i = 0; i < entityIds.length; i += EVENT_LOOKUP_CHUNK) {
@@ -94,7 +118,11 @@ async function fetchEventsForObjects(
 			const chunk = chunks[index] as string[]
 			try {
 				partsByChunk[index] = await db
-					.select({ entityId: events.entityId, createdAt: events.createdAt, data: events.data })
+					.select({
+						entityId: events.entityId,
+						createdAt: events.createdAt,
+						data: eventDataForField(dataField.field, dataField.legacy),
+					})
 					.from(events)
 					.where(
 						and(
@@ -628,10 +656,16 @@ app.openapi(listLoopsRoute, (async (c) => {
 		)
 		const [stageEvents, statusEventRows] = await Promise.all([
 			stageClosedIds.length > 0
-				? fetchEventsForObjects(db, workspaceId, stageClosedIds, ['updated', 'status_changed'])
+				? fetchEventsForObjects(db, workspaceId, stageClosedIds, ['updated', 'status_changed'], {
+						field: 'metadata',
+						legacy: false,
+					})
 				: [],
 			closedObjectIds.length > 0
-				? fetchEventsForObjects(db, workspaceId, closedObjectIds, ['status_changed'])
+				? fetchEventsForObjects(db, workspaceId, closedObjectIds, ['status_changed'], {
+						field: 'status',
+						legacy: true,
+					})
 				: [],
 		])
 

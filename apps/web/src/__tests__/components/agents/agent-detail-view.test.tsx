@@ -31,7 +31,7 @@ vi.mock('@/hooks/use-sessions', async (importOriginal) => ({
 	useStopSession: () => ({ mutate: vi.fn(), isPending: false }),
 	useActiveWorkspaceSessions: () => ({ data: undefined }),
 }))
-vi.mock('@/hooks/use-triggers', () => ({ useTriggers: () => ({ data: [] }) }))
+vi.mock('@/hooks/use-triggers', () => ({ useTriggerSummaries: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-loops', () => ({ useLoops: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-objects', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/hooks/use-objects')>()),
