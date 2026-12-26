@@ -137,6 +137,7 @@ import {
 	getUnreadCount,
 	isSubscribed,
 } from '../services/subscriptions'
+import { getObjectWork } from '../services/work-read-service'
 
 type Env = {
 	Variables: {
@@ -2163,6 +2164,7 @@ app.openapi(getObjectRoute, async (c) => {
 		nextStep,
 		goAhead,
 		doneWhen,
+		work,
 	] = await Promise.all([
 		isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
 		getUnreadCount(db, {
@@ -2189,11 +2191,17 @@ app.openapi(getObjectRoute, async (c) => {
 		getLiveNextStep(db, id),
 		getLiveGoAhead(db, id),
 		getDoneWhen(db, id),
+		// The attempts summary is extra: a failed read must never take the object itself down.
+		getObjectWork(db, id).catch((err) => {
+			logger.warn('object.work_read_failed', { objectId: id, error: String(err) })
+			return undefined
+		}),
 	])
 
 	return c.json(
 		{
 			...serialize(object),
+			work,
 			next_step: nextStep ? serializeNextStep(nextStep) : null,
 			go_ahead: goAhead,
 			done_when: doneWhen,

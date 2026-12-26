@@ -317,9 +317,13 @@ import {
 } from './usage-parser'
 import { readWorkJudgeMode } from './work-judge'
 import {
+	HumanAssigneeStartError,
 	type WorkEnqueueInput,
 	type WorkItemParams,
+	coalesceDroppedStart,
+	findSessionForWorkItem,
 	readWorkItemsMode,
+	recordBlockedHumanStart,
 	recordDroppedStart,
 	recordWorkItemStart,
 } from './work-service'
@@ -374,6 +378,11 @@ function workEnqueueInput(
 		objectId: objectId ?? null,
 		claimObjectIds,
 		heldUntil: typeof held === 'string' ? held : undefined,
+		// What the start said, stored if it is kept to run after the live session (enforce).
+		actionPrompt: params.actionPrompt,
+		triggerType: params.triggerType,
+		triggerSource: params.triggerSource,
+		createdBy: params.createdBy,
 	}
 }
 
@@ -1108,7 +1117,13 @@ export class SessionManager extends EventEmitter {
 	async createSession(
 		workspaceId: string,
 		params: CreateSessionParams,
-	): Promise<typeof sessions.$inferSelect & { startDeduped?: true }> {
+	): Promise<
+		typeof sessions.$inferSelect & {
+			startDeduped?: true
+			/** The record of the dropped start, set with startDeduped when work items are on. */
+			droppedWork?: { workItemId: string | null; coalescedInto: string | null } | null
+		}
+	> {
 		// Fold `triggerSource` / `sourceCommentEventId` / `triggerType` into
 		// `config` so `launchContainer` can read them off the session row later
 		// — the props are threaded through to `agent_session_started_with_prompt`
@@ -1183,6 +1198,26 @@ export class SessionManager extends EventEmitter {
 					}
 				: params.workItem
 		const workParams = { ...params, workItem }
+		// Enforce: work assigned to a person is a blocked record, and no session. Chat is exempt.
+		if (workItemsMode === 'enforce' && params.workItem && !conversationId) {
+			const [assignee] = await this.db
+				.select({ type: actors.type })
+				.from(actors)
+				.where(eq(actors.id, params.actorId))
+				.limit(1)
+			if (assignee?.type === 'human') {
+				const blockedId = await recordBlockedHumanStart(
+					this.db,
+					workEnqueueInput(
+						workspaceId,
+						workParams,
+						params.initiatedFromObjectId,
+						params.initiatedFromObjectId ? [params.initiatedFromObjectId] : [],
+					),
+				)
+				throw new HumanAssigneeStartError(blockedId)
+			}
+		}
 		const hasByoCredentials =
 			enterprise &&
 			((wsSettings.custom_llm?.enabled &&
@@ -1243,17 +1278,35 @@ export class SessionManager extends EventEmitter {
 					.orderBy(asc(sessions.createdAt))
 					.limit(1)
 				if (live) {
-					// The lock drops this start. The record keeps it: a coalesced item that points at the
-					// live session's item, so the shadow report can count what enforce would have queued.
-					if (workItemsMode !== 'off' && params.workItem) {
-						await recordDroppedStart(
+					if (workItemsMode === 'enforce' && params.workItem) {
+						// Enforce: the start is kept on the live session's item and runs once after it. When
+						// that session ended in this instant, nothing is kept and the work starts below.
+						const kept = await coalesceDroppedStart(
 							tx,
-							workItemsMode,
 							workEnqueueInput(workspaceId, workParams, dedupeObjectId, dedupeObjectIds),
-							live.id,
+							{ id: live.id, workItemId: live.workItemId },
 						)
+						if (kept.coalesced) {
+							return {
+								session: live,
+								deduped: true as const,
+								dropped: { workItemId: kept.workItemId, coalescedInto: kept.coalescedInto },
+							}
+						}
+					} else {
+						// The lock drops this start. The record keeps it: a coalesced item that points at the
+						// live session's item, so the shadow report can count what enforce would have queued.
+						const dropped =
+							workItemsMode !== 'off' && params.workItem
+								? await recordDroppedStart(
+										tx,
+										workItemsMode,
+										workEnqueueInput(workspaceId, workParams, dedupeObjectId, dedupeObjectIds),
+										live.id,
+									)
+								: null
+						return { session: live, deduped: true as const, dropped }
 					}
-					return { session: live, deduped: true as const }
 				}
 			}
 			// The work item is written first, in this transaction and after the admission check, so a
@@ -1266,6 +1319,25 @@ export class SessionManager extends EventEmitter {
 							workEnqueueInput(workspaceId, workParams, dedupeObjectId, dedupeObjectIds, config),
 						)
 					: null
+			// Enforce: the start was kept on a live item, or is a replay of one already handled. It
+			// runs nothing of its own and reports the session of the item it was kept on. When that
+			// item has no session to report, the start runs, as a gate that cannot hold must not stop work.
+			if (recorded && (recorded.coalescedInto || recorded.replay)) {
+				const reported = await findSessionForWorkItem(
+					tx,
+					recorded.coalescedInto ?? recorded.workItemId,
+				)
+				if (reported) {
+					return {
+						session: reported,
+						deduped: true as const,
+						dropped: {
+							workItemId: recorded.workItemId,
+							coalescedInto: recorded.coalescedInto ?? null,
+						},
+					}
+				}
+			}
 			const [inserted] = await tx
 				.insert(sessions)
 				.values({
@@ -1291,6 +1363,7 @@ export class SessionManager extends EventEmitter {
 			return {
 				session: inserted,
 				deduped: false as const,
+				dropped: null,
 				wokenWorkItemId: recorded?.woken ? recorded.workItemId : null,
 			}
 		})
@@ -1309,7 +1382,7 @@ export class SessionManager extends EventEmitter {
 				skippedTriggerId: params.triggerId ?? null,
 				skippedCommentEventId: params.sourceCommentEventId ?? null,
 			})
-			return { ...created.session, startDeduped: true }
+			return { ...created.session, startDeduped: true, droppedWork: created.dropped }
 		}
 
 		const session = created.session
@@ -3336,6 +3409,9 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${reportWorkBlock}${HUMAN_MES
 			MASKIN_WORKSPACE_ID: session.workspaceId,
 			GIT_IDENTITY_NAME: gitIdentity.name,
 			GIT_IDENTITY_EMAIL: gitIdentity.email,
+			// The attempt this run belongs to, so the agent can read it back with get_work. Left out when
+			// work items are off or the session is a chat.
+			...(session.workItemId ? { WORK_ITEM_ID: session.workItemId } : {}),
 		}
 		// Rollback for agent-run.sh's stdio tool-server environment scrub
 		// (docker/agent-base/mcp-scrub-env.jq): set MASKIN_MCP_ENV_SCRUB=off on this
@@ -4268,6 +4344,7 @@ ${cont.continues_prompt}
 		// Merge user-provided env vars, filtering out reserved keys
 		const RESERVED_ENV_KEYS = new Set([
 			'SESSION_ID',
+			'WORK_ITEM_ID',
 			'AGENT_RUNTIME',
 			'SYSTEM_PROMPT',
 			'ACTION_PROMPT',

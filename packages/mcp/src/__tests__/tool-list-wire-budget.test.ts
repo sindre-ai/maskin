@@ -49,7 +49,9 @@ import { createMcpServer } from '../server'
 // Raised 23 Dec 2026 for the report_work tool: about 1,600 bytes on the wire (its listing measured
 // at 1,509 characters, plus the execution flag and _meta), on top of 245,500. Estimated, not
 // measured by running the test.
-const WIRE_TOOL_LIST_BUDGET = 247_200
+// Raised 26 Dec 2026 when the judge bet branch met the record bet branch (list_work and get_work next to
+// report_work): 247,584 bytes measured by running this test on the merged head.
+const WIRE_TOOL_LIST_BUDGET = 247_700
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
