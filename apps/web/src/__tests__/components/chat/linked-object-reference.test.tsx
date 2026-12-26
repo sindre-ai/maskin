@@ -66,9 +66,9 @@ function objectRow(overrides: Record<string, unknown> = {}) {
 const renderChip = () =>
 	render(<ObjectReferenceChip workspaceId={WS} objectId={ID} fallback={fallback} />)
 
-// The round marks inside the chip's link: the status dot, when there is one. The type is an icon.
-const chipDots = () =>
-	Array.from(screen.getByRole('link').querySelectorAll<HTMLElement>('span.rounded-full'))
+// The status ring inside the chip's link, when there is one. The type is an icon.
+const chipRings = () =>
+	Array.from(screen.getByRole('link').querySelectorAll<SVGElement>('svg[role="img"]'))
 
 describe('ObjectReferenceChip', () => {
 	beforeEach(() => useObject.mockReset())
@@ -185,19 +185,29 @@ describe('ObjectReferenceChip plate', () => {
 		expect(link.textContent?.length).toBeLessThan(95)
 	})
 
-	it('ends with a status dot in the status colour that assistive tech skips', () => {
-		useObject.mockReturnValue({ data: objectRow({ status: 'blocked' }), isLoading: false })
+	it('ends with the status ring, never a coloured dot', () => {
+		useObject.mockReturnValue({ data: objectRow({ status: 'in_review' }), isLoading: false })
 		renderChip()
-		const dots = chipDots()
-		expect(dots).toHaveLength(1)
-		expect(dots[0]).toHaveAttribute('aria-hidden', 'true')
-		expect(dots[0].className).toContain('text-status-blocked-text')
+		const rings = chipRings()
+		expect(rings).toHaveLength(1)
+		expect(rings[0]).toHaveAttribute('aria-label', 'Status in review')
+		expect(rings[0].querySelector('circle[stroke-dasharray="14.1 18.85"]')).not.toBeNull()
+		expect(screen.getByRole('link').querySelector('span.rounded-full')).toBeNull()
+		expect(rings[0].getAttribute('class')).not.toContain('text-status-')
 	})
 
-	it('draws no status dot for an object with no status', () => {
+	it('draws the blocked ring with the pause mark in the warning colour', () => {
+		useObject.mockReturnValue({ data: objectRow({ status: 'blocked' }), isLoading: false })
+		renderChip()
+		const rings = chipRings()
+		expect(rings[0].querySelector('path[d^="M7.4"]')).not.toBeNull()
+		expect(rings[0].getAttribute('class')).toContain('text-warning')
+	})
+
+	it('draws no status ring for an object with no status', () => {
 		useObject.mockReturnValue({ data: objectRow({ status: '' }), isLoading: false })
 		renderChip()
-		expect(chipDots()).toHaveLength(0)
+		expect(chipRings()).toHaveLength(0)
 	})
 
 	it('leads with a kind icon at 0.85em in the type colour, not a dot', () => {
@@ -287,7 +297,9 @@ describe('ObjectReferenceCard face', () => {
 		expect(tile?.className).toContain('bg-type-bet-bg')
 		expect(tile?.querySelector('svg')).not.toBeNull()
 		expect(screen.getByText('Bet')).toHaveClass('eyebrow')
-		expect(link).toHaveTextContent(/active/i)
+		expect(link).toHaveTextContent('Active')
+		expect(link.querySelector('svg[role="img"][aria-label="Status active"]')).not.toBeNull()
+		expect(link.querySelector('[class*="bg-status-"]')).toBeNull()
 		expect(link).toHaveTextContent('Chat preview cards')
 		expect(link).toHaveTextContent('Text')
 	})

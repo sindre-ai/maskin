@@ -10,7 +10,7 @@ import { loopPillStyle } from '@/components/loops/loop-pill'
 import { loopActivityLine } from '@/components/loops/loop-row'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { RelativeTime, formatRelative } from '@/components/shared/relative-time'
-import { StatusBadge } from '@/components/shared/status-badge'
+import { StatusBadge, StatusRingWord } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useActorRecheck, useActors } from '@/hooks/use-actors'
@@ -25,13 +25,7 @@ import { isRunning } from '@/lib/agent-status'
 import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import {
-	defaultStatusColor,
-	defaultTypeColor,
-	statusColors,
-	statusLabel,
-	typeColors,
-} from '@/lib/constants'
+import { defaultTypeColor, statusLabel, typeColors } from '@/lib/constants'
 import { snippetAuthorLabel } from '@/lib/conversation-snippet'
 import {
 	type CardFact,
@@ -612,13 +606,11 @@ export function ObjectReferenceChip({
 					text={cutLabel(shortName(title))}
 					trail={
 						object.status ? (
-							<span
-								aria-hidden="true"
-								className={cn(
-									CHIP_DOT,
-									'ml-[0.4em] size-[0.4em]',
-									(statusColors[object.status] ?? defaultStatusColor).text,
-								)}
+							<StatusBadge
+								status={object.status}
+								variant="ring"
+								size={14}
+								className="ml-[0.4em] inline-block size-[0.95em] align-middle"
 							/>
 						) : null
 					}
@@ -910,7 +902,7 @@ export function ObjectReferenceCard({
 	const TypeIcon = typeIconOf(object.type)
 	const working = object.active_session_state === 'running'
 	const head = <TypeTag type={object.type} label={typeLabel(object.type)} />
-	const state = <StatusBadge status={object.status} />
+	const state = <StatusRingWord status={object.status} />
 	const link = (
 		<CardFace
 			shell={shell}

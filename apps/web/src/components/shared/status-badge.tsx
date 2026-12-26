@@ -189,6 +189,21 @@ export function StatusBadge({
 	)
 }
 
+/**
+ * The ring beside its word in plain ink, for a card header: the status is the picture and the
+ * word together, never the colour alone. No pill, no tone.
+ */
+export function StatusRingWord({ status, className }: { status: string; className?: string }) {
+	return (
+		<span
+			className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-medium', className)}
+		>
+			<StatusBadge status={status} variant="ring" size={14} />
+			<span className="whitespace-nowrap text-foreground">{capitalize(statusLabel(status))}</span>
+		</span>
+	)
+}
+
 // Status words are sentence-cased at the point of display ("In review",
 // "Blocked"): the shared `statusLabel` map only spells out the statuses the
 // product ships; anything custom falls through as the raw, lowercase value.

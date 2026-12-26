@@ -50,25 +50,24 @@ import Testing
 		#expect(MarkdownChip.shortName(title) == "Short")
 	}
 
-	// MARK: Status dot
+	// MARK: Status ring
 
 	@Test(
-		"the dot follows the status tone",
+		"the ring follows the stage",
 		arguments: [
-			("in_progress", MarkdownChip.StatusDot.patina), ("active", .patina), ("live", .patina),
-			("in_review", .patina), ("blocked", .patina),
-			("done", .ink), ("completed", .ink),
-			("failed", .warning), ("at_risk", .warning),
-			("todo", .grey), ("backlog", .grey), ("parked", .grey), ("some_custom_status", .grey),
+			("in_progress", StatusStage.progress), ("active", .progress), ("live", .review),
+			("in_review", .review), ("blocked", .blocked), ("done", .done), ("completed", .done),
+			("failed", .cancelled), ("at_risk", .blocked), ("todo", .todo), ("backlog", .todo),
+			("parked", .blocked), ("some_custom_status", .unknown),
 		])
-	func dotTone(status: String, expected: MarkdownChip.StatusDot) {
-		#expect(MarkdownChip.statusDot(for: status) == expected)
+	func ringStage(status: String, expected: StatusStage) {
+		#expect(MarkdownChip.statusStage(for: status) == expected)
 	}
 
-	@Test func noStatusMeansNoDot() {
-		#expect(MarkdownChip.statusDot(for: nil) == nil)
-		#expect(MarkdownChip.statusDot(for: "") == nil)
-		#expect(MarkdownChip.statusDot(for: "  ") == nil)
+	@Test func noStatusMeansNoRing() {
+		#expect(MarkdownChip.statusStage(for: nil) == nil)
+		#expect(MarkdownChip.statusStage(for: "") == nil)
+		#expect(MarkdownChip.statusStage(for: "  ") == nil)
 	}
 
 	@Test func theTypeDotKeepsItsHueForFourTypesAndIsGreyForTheRest() {
@@ -94,9 +93,9 @@ import Testing
 		symbol: "checkmark.square", kindLabel: "Task", title: "Fix login \u{2014} iOS only", objectType: "task",
 		status: "in_progress")
 
-	@Test func aLoadedObjectIsATypeDotTheShortNameAndAStatusDot() {
+	@Test func aLoadedObjectIsATypeDotTheShortNameAndAStatusRing() {
 		let attr = render("see [the fix](\(url)) now", info: task)
-		#expect(text(attr) == "see \u{25CF} Fix login \u{25CF} now")
+		#expect(text(attr) == "see \u{25CF} Fix login \u{25D1} now")
 	}
 
 	@Test func theWholeChipIsOneTappableLink() {
@@ -107,26 +106,41 @@ import Testing
 		#expect(attr.runs.allSatisfy { $0.link != nil && $0.underlineStyle == nil && $0.backgroundColor != nil })
 	}
 
-	@Test func theDotsCarryTheTypeAndStatusColours() {
+	@Test func theTypeDotKeepsItsHueAndTheRingIsInkNotAStatusTone() {
 		let attr = render("[x](\(url))", info: task)
 		let dots = attr.runs.filter { String(attr[$0.range].characters) == "\u{25CF}" }
-		#expect(dots.count == 2)
+		#expect(dots.count == 1)
 		#expect(dots.first?.foregroundColor == MaskinObjectType.dotColor(for: "task"))
-		#expect(dots.last?.foregroundColor == MaskinStatus.patina.fg)
+		let ring = attr.runs.first { String(attr[$0.range].characters) == "\u{25D1}" }
+		#expect(ring?.foregroundColor == StatusStage.progress.color)
+		#expect(ring?.foregroundColor != MaskinStatus.patina.fg)
 	}
 
-	@Test func anObjectWithNoStatusHasNoStatusDot() {
+	@Test func aBlockedObjectsRingIsTheWarningColourAndADoneOneIsSolid() {
+		var info = task
+		info.status = "blocked"
+		let blocked = render("[x](\(url))", info: info)
+		let pause = blocked.runs.first { String(blocked[$0.range].characters) == "\u{2016}" }
+		#expect(pause?.foregroundColor == MaskinColor.warning)
+		info.status = "done"
+		#expect(text(render("[x](\(url))", info: info)) == "\u{25CF} Fix login \u{25CF}")
+	}
+
+	@Test func anObjectWithNoStatusHasNoStatusRing() {
 		var info = task
 		info.status = nil
 		#expect(text(render("[x](\(url))", info: info)) == "\u{25CF} Fix login")
 	}
 
-	@Test func inYourOwnBubbleBothDotsAreOnInkAtSeventyPercent() {
+	@Test func inYourOwnBubbleTheDotAndTheRingAreOnInkAtSeventyPercent() {
 		let attr = render("[x](\(url))", info: task, onInverse: true)
-		let dots = attr.runs.filter { String(attr[$0.range].characters) == "\u{25CF}" }
+		let marks = attr.runs.filter {
+			let mark = String(attr[$0.range].characters)
+			return mark == "\u{25CF}" || mark == "\u{25D1}"
+		}
 		let expected = MaskinSurface.onInverse.opacity(0.7)
-		#expect(dots.count == 2)
-		#expect(dots.allSatisfy { $0.foregroundColor == expected })
+		#expect(marks.count == 2)
+		#expect(marks.allSatisfy { $0.foregroundColor == expected })
 	}
 
 	@Test func whileLoadingItKeepsTheAuthorsWordsBehindAGreyDot() {

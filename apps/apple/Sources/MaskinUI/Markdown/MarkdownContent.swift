@@ -659,7 +659,7 @@ enum MarkdownInline {
 		case chip(AttributedString)
 	}
 
-	/// An object link as a chip with a type dot, its short name and a status dot, or as plain
+	/// An object link as a chip with a type dot, its short name and a status ring, or as plain
 	/// "Deleted object" text when it is gone. Nil for any other link, which keeps the plain tinted chip.
 	/// Loading keeps the author's words behind a grey dot (a text run cannot pulse).
 	private static func chip(
@@ -683,11 +683,12 @@ enum MarkdownInline {
 			name = visible
 		}
 		let typeColor = onInverse ? onInk : info.objectType.map(MaskinObjectType.dotColor(for:)) ?? MaskinColor.ink5
-		let statusColor = MarkdownChip.statusDot(for: info.status).map { onInverse ? onInk : MarkdownChip.color(of: $0) }
+		let statusStage = MarkdownChip.statusStage(for: info.status)
 		let tint = onInverse ? MaskinSurface.onInverse.opacity(0.16) : MaskinSurface.fill
 		let ink = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
 		let nameFont = base.weight(.semibold)
 		let dotFont = MaskinTypeface.sans(MaskinFontSize.t10, relativeTo: .caption2)
+		let ringFont = base.weight(.regular)
 
 		func piece(_ text: String, color: Color, font: Font, raised: Bool = false) -> AttributedString {
 			var run = AttributedString(text)
@@ -702,9 +703,11 @@ enum MarkdownInline {
 
 		var chip = piece("\u{25CF}", color: typeColor, font: dotFont, raised: true)
 		chip.append(piece(" " + name, color: ink, font: nameFont))
-		if info.objectType != nil, let statusColor {
+		if info.objectType != nil, let statusStage {
+			// The status ring, as the one character of its stage: a run of text cannot hold the
+			// view the cards use. Ink or muted like the ring, never a status tone.
 			chip.append(piece(" ", color: ink, font: nameFont))
-			chip.append(piece("\u{25CF}", color: statusColor, font: dotFont, raised: true))
+			chip.append(piece(statusStage.chipGlyph, color: onInverse ? onInk : statusStage.color, font: ringFont))
 		}
 		return chip
 	}
