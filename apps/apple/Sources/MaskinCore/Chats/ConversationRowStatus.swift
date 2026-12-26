@@ -113,7 +113,10 @@ public struct ConversationRowStatus: Equatable, Sendable {
 	public static func make(flow: TeamFlowRoom) -> ConversationRowStatus {
 		let text = flow.lastPostText.map(ChatPreviewText.plain) ?? ""
 		var preview = text.isEmpty ? noMessages : ChatPreviewText.firstClause(text)
-		if !text.isEmpty, let who = flow.lastPostAuthor, !who.isEmpty { preview = "\(who): \(preview)" }
+		// A post by the agent that shares the flow's name does not repeat it ("Outreach: ..." under Outreach).
+		if !text.isEmpty, let who = flow.lastPostAuthor, !who.isEmpty, !NameMatch.same(who, flow.name) {
+			preview = "\(who): \(preview)"
+		}
 		return ConversationRowStatus(
 			prefix: flow.workingCount > 0 ? .working(flow.workingCount) : nil, preview: preview)
 	}

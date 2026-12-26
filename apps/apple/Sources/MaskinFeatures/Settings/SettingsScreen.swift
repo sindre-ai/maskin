@@ -41,37 +41,36 @@ public struct SettingsScreen: View {
 
 	private var hasWorkspace: Bool { services.workspaceId != nil }
 
+	/// The hub is drawn like Profile: the app card (1 pt line) on the ambient background, the shared section
+	/// label above each group, the same icon tile, row height and chevron. Not the system grouped list.
 	private var hub: some View {
-		List {
-			ForEach(SettingsPageRow.Section.allCases) { section in
-				let rows = SettingsPageRow.rows(in: section, hasWorkspace: hasWorkspace)
-				if !rows.isEmpty {
-					Section {
-						ForEach(rows, id: \.self) { row in
-							if row == .appLock, !showsAppLock {
-								EmptyView()
-							} else {
-								NavigationLink(value: row.route) {
-									SettingsRow(symbol: row.symbol, title: row.title, detail: detail(for: row))
-								}
+		ScrollView {
+			VStack(spacing: MaskinSpace.s7) {
+				ForEach(SettingsPageRow.Section.allCases) { section in
+					let rows = SettingsPageRow.rows(in: section, hasWorkspace: hasWorkspace)
+						.filter { $0 != .appLock || showsAppLock }
+					if !rows.isEmpty {
+						VStack(alignment: .leading, spacing: MaskinSpace.s4) {
+							if let title = section.title {
+								SectionLabel(title)
+									.padding(.horizontal, MaskinSpace.s4)
+									.padding(.top, MaskinSpace.s7)
+							}
+							ProfileGroupCard(rows: cardRows(rows, in: section))
+							// Only in builds that can send.
+							if section == .preferences, analytics.isAvailable {
+								Text(AnalyticsCopy.settingsFooter)
+									.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+									.padding(.horizontal, MaskinSpace.s4)
 							}
 						}
-						// Only in builds that can send. Off until the person agrees (the first-run question).
-						if section == .preferences, analytics.isAvailable {
-							Toggle(
-								AnalyticsCopy.settingsTitle,
-								isOn: Binding(
-									get: { analytics.consent == .granted }, set: { analytics.setConsent($0) }))
-						}
-					} header: {
-						if let title = section.title { Text(title) }
-					} footer: {
-						if section == .preferences, analytics.isAvailable { Text(AnalyticsCopy.settingsFooter) }
 					}
 				}
 			}
+			.padding(.horizontal, MaskinSpace.s9)
+			.padding(.bottom, MaskinSpace.s12)
 		}
-		.settingsListStyle()
+		.ambientBackground()
 		.task { await loadCounts() }
 		.navigationTitle("Settings")
 		#if os(iOS)
@@ -85,6 +84,35 @@ public struct SettingsScreen: View {
 		.navigationDestination(for: SettingsRoute.self) {
 			SettingsRouteView(route: $0, environment: environment).environment(\.isPushedInHostStack, pushed)
 		}
+	}
+
+	/// The rows of one group as card rows. The analytics switch is off until the person agrees (the first-run
+	/// question) and closes the Preferences card.
+	private func cardRows(_ rows: [SettingsPageRow], in section: SettingsPageRow.Section) -> [AnyView] {
+		var out: [AnyView] = rows.map { row in
+			AnyView(
+				NavigationLink(value: row.route) {
+					ProfileRowLabel(title: row.title, symbol: row.symbol, value: detail(for: row))
+				}
+				.buttonStyle(.maskinPressed)
+				.accessibilityElement(children: .combine))
+		}
+		if section == .preferences, analytics.isAvailable {
+			out.append(
+				AnyView(
+					Toggle(
+						isOn: Binding(
+							get: { analytics.consent == .granted }, set: { analytics.setConsent($0) })
+					) {
+						Text(AnalyticsCopy.settingsTitle)
+							.font(MaskinTypeface.sans(MaskinFontSize.t17, weight: .semibold, relativeTo: .body))
+							.foregroundStyle(MaskinColor.ink)
+					}
+					.padding(.horizontal, MaskinSpace.s9)
+					.padding(.vertical, MaskinSpace.s5)
+					.frame(minHeight: MaskinSpace.touchMin)))
+		}
+		return out
 	}
 
 	private var showsAppLock: Bool {

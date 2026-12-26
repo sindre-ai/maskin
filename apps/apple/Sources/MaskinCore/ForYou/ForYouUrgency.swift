@@ -20,6 +20,9 @@ public struct ForYouUrgency: Equatable, Sendable {
 	/// Blocking and due are the signal colour; a plain wait is neutral.
 	public var isHot: Bool { kind != .waiting }
 
+	/// The "Asked 2 days ago" chip already says how long the card has sat, so the line beside it leaves the age out.
+	public var statesAge: Bool { kind == .waiting }
+
 	public static let noChipRank = 3
 
 	public static func rank(of urgency: ForYouUrgency?) -> Int { urgency?.rank ?? noChipRank }

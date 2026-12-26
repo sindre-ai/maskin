@@ -314,7 +314,7 @@ function LoadedBody({
 				title={`Preview of ${name}`}
 				srcDoc={srcDoc}
 				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-				className="block h-72 w-full border-0 bg-muted md:h-96"
+				className="block h-72 w-full border-0 bg-white [color-scheme:light] md:h-96"
 			/>
 		)
 	}

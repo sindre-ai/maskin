@@ -44,7 +44,7 @@ struct TVRoot: View {
 						.init(tab: .forYou, title: "For you", count: forYou?.store.entries.filter { $0.section == .needs }.count ?? 0),
 						.init(tab: .team, title: "Team"),
 						.init(tab: .flows, title: "Flows"),
-						.init(tab: .objects, title: "Objects"),
+						.init(tab: .objects, title: "Items"),
 					], selection: $tab, search: .search, profile: .profile, initials: initials) }
 				screen
 			}

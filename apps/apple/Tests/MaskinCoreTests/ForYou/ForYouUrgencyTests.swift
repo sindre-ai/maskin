@@ -80,4 +80,11 @@ struct ForYouUrgencyTests {
 		#expect(ForYouIntent.blocking.matches(decision, urgency: blocked))
 		#expect(!ForYouIntent.blocking.matches(decision, urgency: nil))
 	}
+
+	@Test func onlyTheAskedAgoChipStatesAnAge() {
+		let waiting = ForYouUrgency.make(for: card(age: 2 * 86_400 + 60), agent: nil)
+		#expect(waiting?.kind == .waiting)
+		#expect(waiting?.statesAge == true)
+		#expect(ForYouUrgency.make(for: card(status: "blocked"), agent: nil)?.statesAge == false)
+	}
 }

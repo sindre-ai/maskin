@@ -25,6 +25,7 @@ struct LoopDetailView: View {
 			.frame(maxWidth: 720, alignment: .leading)
 			.frame(maxWidth: .infinity)
 		}
+		.clearsFloatingBars()
 		.ambientBackground()
 		.navigationTitle("")
 		#if os(iOS)

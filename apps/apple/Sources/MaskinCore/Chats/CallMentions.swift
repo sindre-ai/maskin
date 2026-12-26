@@ -12,7 +12,7 @@ public struct MentionedObject: Equatable, Hashable, Sendable, Identifiable {
 /// what the person wants to look at next, so they come first, newest message first.
 public enum CallMentions {
 	/// Objects linked in `messages`, newest message first, each once. A link's text is its title; a bare
-	/// URL falls back to "Object".
+	/// URL falls back to "Item".
 	public static func objects(in messages: [ChatMessage], limit: Int = 20) -> [MentionedObject] {
 		var order: [String] = []
 		var byID: [String: MentionedObject] = [:]
@@ -22,7 +22,7 @@ public enum CallMentions {
 				let mention = MentionedObject(id: id, title: item.title, workspaceId: workspace)
 				if let held = byID[id] {
 					// The same object linked again: keep the more descriptive text ("again" says nothing).
-					if mention.title.count > held.title.count, held.title == "Object" || mention.title != "Object" {
+					if mention.title.count > held.title.count, held.title == "Item" || mention.title != "Item" {
 						byID[id] = mention
 					}
 				} else {
@@ -65,7 +65,7 @@ public enum CallMentions {
 		for match in bareURL.matches(in: text, range: whole)
 		where !covered.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) {
 			guard let url = Range(match.range, in: text) else { continue }
-			out.append((match.range.location, "Object", String(text[url])))
+			out.append((match.range.location, "Item", String(text[url])))
 		}
 		return out.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2) }
 	}

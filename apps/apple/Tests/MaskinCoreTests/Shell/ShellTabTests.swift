@@ -49,7 +49,7 @@ struct ProfileMenuTests {
 		#expect(ProfileMenuGroup.allCases.map(\.title) == ["Account", "Workspace", "Agents and access", "Admin"])
 		#expect(
 			ProfileMenu.items(in: .account, hasWorkspace: true).map(\.title)
-				== ["Settings", "Account", "Billing", "Notifications", "App lock", "Sign in a device"])
+				== ["Settings", "Billing", "Notifications", "App lock", "Sign in a device"])
 		#expect(
 			ProfileMenu.items(in: .workspace, hasWorkspace: true).map(\.title)
 				== ["Agents", "Members", "Integrations", "Triggers"])
@@ -60,7 +60,7 @@ struct ProfileMenuTests {
 	}
 
 	@Test func workspaceScopedRowsHideWithoutAWorkspace() {
-		#expect(ProfileMenu.items(in: .account, hasWorkspace: false) == [.settings, .account, .notifications, .appLock])
+		#expect(ProfileMenu.items(in: .account, hasWorkspace: false) == [.settings, .notifications, .appLock])
 		#expect(ProfileMenu.items(in: .workspace, hasWorkspace: false).isEmpty)
 		#expect(ProfileMenu.items(in: .admin, hasWorkspace: false) == [.nativeSurfaces, .advanced])
 	}
@@ -72,13 +72,20 @@ struct ProfileMenuTests {
 
 	@Test func everyItemIsInExactlyOneSection() {
 		let all = ProfileMenuGroup.allCases.flatMap { ProfileMenu.items(in: $0, hasWorkspace: true) }
-		#expect(Set(all) == Set(ProfileMenuItem.allCases))
-		#expect(all.count == ProfileMenuItem.allCases.count)
+		// Account is the one item with no row: the Profile card opens it.
+		let listed = ProfileMenuItem.allCases.filter { $0 != .account }
+		#expect(Set(all) == Set(listed))
+		#expect(all.count == listed.count)
+		#expect(ProfileMenuItem.account.isListed == false)
 	}
 }
 
 @Suite("SettingsPageRow")
 struct SettingsPageRowTests {
+	@Test func theAccountSectionIsNotCalledAccountOverAnAccountRow() {
+		#expect(SettingsPageRow.Section.account.title == "You")
+	}
+
 	@Test func fiveSectionsWithOneAdvancedRow() {
 		#expect(SettingsPageRow.Section.allCases.count == 5)
 		#expect(SettingsPageRow.rows(in: .account, hasWorkspace: true).map(\.title) == ["Account", "Billing"])

@@ -63,8 +63,11 @@ describe('snippetAuthorLabel', () => {
 		expect(snippetAuthorLabel(chat([me, bookkeeper]), 'Month-end close', 'me')).toBe('Bookkeeper')
 	})
 
-	it('keeps the name with three or more people, even when the title matches', () => {
-		expect(snippetAuthorLabel(chat([me, bookkeeper, relay]), 'Bookkeeper', 'me')).toBe('Bookkeeper')
+	it('drops the name with three or more people too, when the title matches', () => {
+		expect(snippetAuthorLabel(chat([me, bookkeeper, relay]), 'Bookkeeper', 'me')).toBeNull()
+		expect(snippetAuthorLabel(chat([me, bookkeeper, relay]), 'Q3 planning', 'me')).toBe(
+			'Bookkeeper',
+		)
 	})
 
 	it('reads You for the viewer own message, whatever the title', () => {
@@ -73,16 +76,13 @@ describe('snippetAuthorLabel', () => {
 		)
 	})
 
-	it('keeps the name when the participant list is empty', () => {
-		expect(snippetAuthorLabel(chat([]), 'Bookkeeper', 'me')).toBe('Bookkeeper')
+	it('keeps the name when the participant list is empty and the title is another', () => {
+		expect(snippetAuthorLabel(chat([]), 'Q3 planning', 'me')).toBe('Bookkeeper')
 	})
 
-	it('keeps the name when the list leaves the viewer out, even with two people', () => {
-		expect(snippetAuthorLabel(chat([bookkeeper, sam]), 'Bookkeeper', 'me')).toBe('Bookkeeper')
-	})
-
-	it('keeps the name when the viewer is unknown', () => {
-		expect(snippetAuthorLabel(chat([me, bookkeeper]), 'Bookkeeper', undefined)).toBe('Bookkeeper')
+	it('keeps the name when the title is another, whoever is in the list', () => {
+		expect(snippetAuthorLabel(chat([bookkeeper, sam]), 'Q3 planning', 'me')).toBe('Bookkeeper')
+		expect(snippetAuthorLabel(chat([me, bookkeeper]), 'Q3 planning', undefined)).toBe('Bookkeeper')
 	})
 
 	it('says nothing when nobody wrote the latest message', () => {

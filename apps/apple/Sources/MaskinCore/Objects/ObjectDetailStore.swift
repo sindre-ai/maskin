@@ -797,5 +797,5 @@ public final class ObjectDetailStore {
 
 /// Strings the adapter and stores agree on.
 public enum ObjectsRemoteMessages {
-	public static let notFound = "Object not found"
+	public static let notFound = "Item not found"
 }

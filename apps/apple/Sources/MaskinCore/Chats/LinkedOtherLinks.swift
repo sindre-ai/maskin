@@ -7,7 +7,7 @@ public struct LinkedOtherWorkspace: Equatable, Sendable {
 	public var target: LinkedTarget
 	/// The workspace the address names.
 	public var workspaceID: String
-	/// "Object" or "File": all an address says about the kind. An object's type is not known
+	/// "Item" or "File": all an address says about the kind. An object's type is not known
 	/// without reading it.
 	public var kindLabel: String
 	/// Where a tap goes: the `maskin://` link a push notification carries, so the app's own link
@@ -19,14 +19,14 @@ public struct LinkedOtherWorkspace: Equatable, Sendable {
 		self.workspaceID = workspaceID
 		switch target.kind {
 		case .object:
-			kindLabel = "Object"
+			kindLabel = "Item"
 			url = DeepLink.object(workspaceId: workspaceID, id: target.uuid).url
 		case .file:
 			kindLabel = "File"
 			url = DeepLink.file(workspaceId: workspaceID, id: target.uuid).url
 		case .agent, .chat, .loop, .trigger:
 			// Never built for these: a link names its workspace only for an object or a file.
-			kindLabel = "Object"
+			kindLabel = "Item"
 			url = DeepLink.object(workspaceId: workspaceID, id: target.uuid).url
 		}
 	}

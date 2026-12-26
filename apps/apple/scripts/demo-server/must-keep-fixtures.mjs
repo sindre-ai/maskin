@@ -8,10 +8,12 @@
 //   - a send that the server refuses when the text says REJECT, which leaves an unsent message (MK-15c)
 // plus the Threads list (MK-11) and one integration that connects with a pasted key (MK-17).
 
+import { CHIEF_ID } from './actor-ids.mjs'
+
 // The same ids as fixtures.mjs.
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ME = { id: uuid(2), name: 'Sindre Aasen' }
-const CHIEF = { id: uuid(3), name: 'Chief of Staff', type: 'agent' }
+const CHIEF = { id: CHIEF_ID, name: 'Chief of Staff', type: 'agent' }
 const DAY = 24 * 60
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 
