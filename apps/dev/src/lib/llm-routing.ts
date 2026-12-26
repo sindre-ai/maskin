@@ -20,6 +20,16 @@ import {
 } from './claude-failover'
 import { isClaudePlatformRefreshEnabled, readClaudeLaunchBufferMs } from './claude-oauth'
 import { type OAuthSlotKind, readSlots, resolveActiveSlot } from './claude-oauth-slots'
+import {
+	DEVICE_PINNED_TOOLS,
+	DEVICE_REACHABILITY_TIMEOUT_MS,
+	DEVICE_REPEATED_CALL_LIMIT,
+	DEVICE_SILENCE_LIMIT_MS,
+	customEndpointServesAllSessions,
+	deviceFailureReason,
+	onDeviceAllowList,
+	probeDeviceEndpoint,
+} from './device-route'
 import { isEnterprise } from './enterprise'
 import {
 	EU_ONLY_UNREADABLE_MESSAGE,
@@ -35,7 +45,11 @@ import {
 	type CatalogModel,
 	DEFAULT_MODEL_TIER,
 	FUNDED_DEFAULT_MODEL,
+	deviceModel,
+	effortFor,
 	getCatalogModel,
+	profileForModelId,
+	thinkingOffFor,
 	tierModel,
 	withContextWindow,
 } from './model-catalog'
@@ -117,6 +131,12 @@ export interface LlmRoutingResult {
 	 * setting, the tier default, or workspace config.
 	 */
 	modelSource?: ModelSource
+	/**
+	 * Where the model runs, when that is not Maskin's to host ("your machine" for a laptop model).
+	 * Set only on the laptop route. The session record and agent_session_completed carry it, and
+	 * it is what tells a laptop session apart from any other workspace_custom session.
+	 */
+	location?: string
 }
 
 export type ModelSource = 'trigger' | 'session' | 'agent' | 'tier' | 'workspace'
@@ -175,8 +195,9 @@ export interface FallbackConfig {
 	model?: string
 	smallModel?: string
 	/**
-	 * Lower-case substrings of model ids that cannot read images. Unset means
-	 * DEFAULT_TEXT_ONLY_MODEL_PATTERNS; an empty list turns image stripping off.
+	 * Lower-case substrings of model ids that cannot read images. Unset means the
+	 * model's catalog profile decides (textOnly); an empty list turns image
+	 * stripping off.
 	 */
 	textOnlyModels?: string[]
 	/**
@@ -234,14 +255,13 @@ export interface AgentLlmConfig {
 	model?: string | null
 }
 
-/**
- * Model ids containing any of these (case-insensitive) get image blocks swapped
- * for a text note by the strip-images proxy in the agent container. Hardcoded
- * list, no capability table: a new text-only model is a code change.
- * MASKIN_TEXT_ONLY_MODELS (comma separated) overrides it when set; empty or
- * "none" is the kill switch that turns stripping off.
+/*
+ * Which models get image blocks swapped for a text note by the strip-images
+ * proxy in the agent container is decided by the model's catalog profile
+ * (textOnly in model-catalog.ts): a new text-only model is a catalog change.
+ * MASKIN_TEXT_ONLY_MODELS (comma separated substrings of model ids) overrides the
+ * profile when set; empty or "none" is the kill switch that turns stripping off.
  */
-export const DEFAULT_TEXT_ONLY_MODEL_PATTERNS = ['deepseek']
 
 /**
  * OpenRouter providers (slugs, as OpenRouter spells them in provider.only) that
@@ -282,9 +302,9 @@ function readOnlyProviders(env: NodeJS.ProcessEnv): string[] {
 		.filter(Boolean)
 }
 
-function readTextOnlyModels(env: NodeJS.ProcessEnv): string[] {
+function readTextOnlyModels(env: NodeJS.ProcessEnv): string[] | undefined {
 	const raw = env.MASKIN_TEXT_ONLY_MODELS
-	if (raw === undefined) return DEFAULT_TEXT_ONLY_MODEL_PATTERNS
+	if (raw === undefined) return undefined
 	if (raw.trim().toLowerCase() === 'none') return []
 	return raw
 		.split(',')
@@ -872,6 +892,111 @@ function buildCustomLlmEnv(
 	return env
 }
 
+/** A laptop model a session named, and who named it. */
+interface NamedDeviceModel {
+	entry: CatalogModel
+	source: ModelSource
+}
+
+/**
+ * The laptop model this session names, or undefined. Same order as every other model choice:
+ * the model a resumed session started on, then the session start or trigger, then the agent's own
+ * setting. A session that names none (or a Claude model) never goes near the laptop.
+ */
+export function findNamedDeviceModel(
+	pinned: PinnedModel | null | undefined,
+	requested: RequestedModel | null | undefined,
+	agentModel: string | null | undefined,
+): NamedDeviceModel | undefined {
+	const candidates: { id: string | null | undefined; source: ModelSource }[] = [
+		{ id: pinned?.model, source: pinned?.source ?? 'agent' },
+		{ id: requested?.model, source: requested?.source ?? 'session' },
+		{ id: agentModel, source: 'agent' },
+	]
+	// The first model named decides. A resumed session pinned to Claude stays on Claude.
+	const first = candidates.find((c) => c.id?.trim())
+	const entry = deviceModel(first?.id?.trim())
+	return first && entry ? { entry, source: first.source } : undefined
+}
+
+async function resolveDeviceRoute(params: {
+	namedDevice: NamedDeviceModel
+	actorId: string
+	wsSettings: WorkspaceSettings
+	holdsSendOrCredential: boolean
+	probe: (baseUrl: string, apiKey: string) => Promise<boolean>
+}): Promise<LlmRoutingResult> {
+	const { namedDevice, actorId, wsSettings } = params
+	const custom = wsSettings.custom_llm
+	const baseUrl = custom?.base_url?.trim()
+	const storedKey = custom?.api_key?.trim()
+	if (!custom?.enabled || !baseUrl || !storedKey || !custom.device?.only_when_named) {
+		throw new DeviceRouteRefusedError(
+			'device_not_set_up',
+			`Session named ${namedDevice.entry.id} but the workspace custom endpoint is not complete or not set to serve only sessions that ask by name`,
+		)
+	}
+	// The allow list is checked before anything is read or sent to the laptop.
+	if (!onDeviceAllowList(custom.device, actorId)) {
+		throw new DeviceRouteRefusedError(
+			'device_not_allowed',
+			`Agent ${actorId} is not on the laptop allow list`,
+		)
+	}
+	if (params.holdsSendOrCredential) {
+		throw new DeviceRouteRefusedError(
+			'device_not_allowed',
+			`Agent ${actorId} holds a send-capable integration or a saved credential`,
+		)
+	}
+	const apiKey = openSecret(storedKey, 'custom_llm.api_key').trim()
+	if (!(await params.probe(baseUrl, apiKey))) {
+		throw new DeviceRouteRefusedError(
+			'device_unreachable',
+			`No answer from the laptop endpoint within ${DEVICE_REACHABILITY_TIMEOUT_MS} ms`,
+		)
+	}
+	const { entry } = namedDevice
+	const env: Record<string, string> = {
+		ANTHROPIC_BASE_URL: baseUrl,
+		ANTHROPIC_AUTH_TOKEN: apiKey,
+		ANTHROPIC_API_KEY: '',
+		ANTHROPIC_MODEL: withContextWindow(entry.id),
+		ANTHROPIC_SMALL_FAST_MODEL: entry.smallFastModel,
+		// Claude Code turns its own tool search off behind a non-Anthropic address and a 64k window
+		// cannot hold the whole tool list, so device sessions always use the on-demand loader.
+		MASKIN_TOOL_LOADER: '1',
+		// A short list stays visible with its full definition, so a small model never has to
+		// load the tool it needs for the simplest job: a reply.
+		MASKIN_TOOL_PIN: DEVICE_PINNED_TOOLS.join(','),
+		// The proxy that carries the loader also ends a session whose laptop is gone, and counts
+		// fake tool calls and repeated calls (docker/agent-base/strip-images-proxy.js).
+		MASKIN_DEVICE_ROUTE: '1',
+		MASKIN_DEVICE_SILENCE_MS: String(DEVICE_SILENCE_LIMIT_MS),
+		MASKIN_DEVICE_REPEAT_LIMIT: String(DEVICE_REPEATED_CALL_LIMIT),
+		// A model nobody has shown can read images gets a note in place of each one.
+		MASKIN_STRIP_IMAGES: '1',
+		// Claude Code's own limits are lifted above the proxy's silence limit, so a slow local
+		// reply is judged by the proxy and never cut by the CLI first.
+		API_TIMEOUT_MS: '600000',
+		CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS: '600000',
+	}
+	// Claude Code compacts at the window it is told. Without it, it assumes 200k for a model id it
+	// does not know, far above the 64k the laptop server holds. CLAUDE_CODE_MAX_CONTEXT_TOKENS is
+	// the setting that does it (tried against Claude Code 2.1.322: with 65536 a conversation
+	// reporting 70k tokens is compacted, one reporting 30k is not). CLAUDE_CODE_AUTO_COMPACT_WINDOW
+	// is not used: that version treats anything under 100k as 100k.
+	if (entry.contextWindow) env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(entry.contextWindow)
+	if (thinkingOffFor(entry)) env.MAX_THINKING_TOKENS = '0'
+	return {
+		route: LLM_ROUTE_CUSTOM,
+		envVars: env,
+		modelName: entry.id,
+		modelSource: namedDevice.source,
+		location: entry.location,
+	}
+}
+
 /**
  * The one route of an EU-only workspace: Claude Code in AWS Bedrock mode, pinned to EU inference
  * profiles. Everything that could send a model call elsewhere is left out of the env: no
@@ -1086,12 +1211,16 @@ function buildMaskinPlanEnv(
 	}
 	// Effort and thinking are tuned per model (see the DeepSeek entry in
 	// model-catalog.ts): an entry that sets neither leaves the CLI default.
-	if (entry.effort) env.MASKIN_CLAUDE_EFFORT = entry.effort
-	if (entry.thinkingOff) env.MAX_THINKING_TOKENS = '0'
+	const effort = effortFor(entry)
+	if (effort) env.MASKIN_CLAUDE_EFFORT = effort
+	if (thinkingOffFor(entry)) env.MAX_THINKING_TOKENS = '0'
 	// Decided on the main model only: the small-fast model can differ, and the
-	// proxy strips for the whole session either way.
-	const textOnly = fallback.textOnlyModels ?? DEFAULT_TEXT_ONLY_MODEL_PATTERNS
-	if (textOnly.some((pattern) => model.toLowerCase().includes(pattern))) {
+	// proxy strips for the whole session either way. MASKIN_TEXT_ONLY_MODELS wins
+	// when set; otherwise the model's profile says.
+	const stripImages = fallback.textOnlyModels
+		? fallback.textOnlyModels.some((pattern) => model.toLowerCase().includes(pattern))
+		: profileForModelId(model)?.textOnly === true
+	if (stripImages) {
 		env.MASKIN_STRIP_IMAGES = '1'
 	}
 	// The Claude CLI builds its own request body, so the agent-container proxy
@@ -1099,13 +1228,14 @@ function buildMaskinPlanEnv(
 	// routing (allow and block lists) goes here: zdr stays chat-only, as it was
 	// before. The allow list is the hosts measured for the default model; a model
 	// whose entry does not opt in is not pinned to them, or OpenRouter would
-	// answer "no endpoints found".
-	const { only, ignore } =
-		buildProviderPrefs({
-			...fallback,
-			zdr: false,
-			onlyProviders: entry.providerAllowList ? fallback.onlyProviders : [],
-		}) ?? {}
+	// answer "no endpoints found". An entry with its own host list (providerOnly)
+	// is pinned to that list alone, whatever MASKIN_FALLBACK_PROVIDER_ONLY says.
+	const onlyProviders = entry.providerOnly
+		? [...entry.providerOnly]
+		: entry.providerAllowList
+			? fallback.onlyProviders
+			: []
+	const { only, ignore } = buildProviderPrefs({ ...fallback, zdr: false, onlyProviders }) ?? {}
 	if (only || ignore) {
 		env.MASKIN_PROVIDER_PREFS = JSON.stringify({ ...(only && { only }), ...(ignore && { ignore }) })
 	}
@@ -1115,6 +1245,11 @@ function buildMaskinPlanEnv(
 	}
 	// And sends MCP tools by name, with a load_tool tool, instead of every definition.
 	if (fallback.toolLoader) env.MASKIN_TOOL_LOADER = '1'
+	// And repairs bad tool arguments in the reply, for a model whose profile asks for it.
+	if (entry.profile?.repair.enabled) {
+		env.MASKIN_TOOL_REPAIR = '1'
+		env.MASKIN_TOOL_REPAIR_RETRIES = String(entry.profile.repair.maxRetriesPerCall)
+	}
 	return { env, resolved }
 }
 
@@ -1214,6 +1349,14 @@ export async function resolveLlmRoute(params: {
 	 * the run's route may have no credit. Has no effect when no subscription is connected.
 	 */
 	subscriptionOnly?: boolean
+	/**
+	 * Whether the agent holds a send-capable integration or a saved credential (see
+	 * agentHoldsSendOrCredential). Read only when the session names a laptop model. Left out, it
+	 * counts as true: a caller that did not look refuses the laptop route, it never allows it.
+	 */
+	agentHoldsSendOrCredential?: boolean
+	/** Overrides the laptop reachability check. Tests only. */
+	deviceProbe?: (baseUrl: string, apiKey: string) => Promise<boolean>
 }): Promise<LlmRoutingResult | null> {
 	const {
 		db,
@@ -1291,6 +1434,19 @@ export async function resolveLlmRoute(params: {
 	}
 
 	if (enterprise) {
+		// The laptop route. Ahead of the subscription, but only for a session that names a
+		// laptop model; it either returns, or throws and the session fails. Never a fall through.
+		const namedDevice = findNamedDeviceModel(pinned, requested, agent.model)
+		if (namedDevice) {
+			return resolveDeviceRoute({
+				namedDevice,
+				actorId,
+				wsSettings,
+				holdsSendOrCredential: params.agentHoldsSendOrCredential ?? true,
+				probe: params.deviceProbe ?? probeDeviceEndpoint,
+			})
+		}
+
 		// 2. Claude OAuth subscription — checked first among BYO routes so a
 		//    connected Pro/Max subscription is always preferred over custom endpoints
 		//    and never consumes maskin plan tokens. Primary→backup failover kicks in
@@ -1332,7 +1488,8 @@ export async function resolveLlmRoute(params: {
 				const resolved = resolveSubscriptionModel(agent.model, pinned, requested)
 				envVars.ANTHROPIC_MODEL = resolved.model
 				envVars.ANTHROPIC_SMALL_FAST_MODEL = resolved.entry.smallFastModel
-				if (resolved.entry.effort) envVars.MASKIN_CLAUDE_EFFORT = resolved.entry.effort
+				const effort = effortFor(resolved.entry)
+				if (effort) envVars.MASKIN_CLAUDE_EFFORT = effort
 				return {
 					route: LLM_ROUTE_OAUTH,
 					envVars,
@@ -1412,11 +1569,15 @@ export async function resolveLlmRoute(params: {
 		// route would quietly run the session on credentials the workspace did
 		// not choose, on a different bill.
 		try {
-			// 3. Workspace custom_llm
-			const customEnv = buildCustomLlmEnv(
-				wsSettings.custom_llm,
-				isFlagEnabledForWorkspace(workspaceId, FLAGS.CUSTOM_LLM_TOOL_LOADER),
-			)
+			// 3. Workspace custom_llm. With "only when asked by name" on it serves no ordinary
+			//    session (the laptop route above is its only way in), so a dry subscription
+			//    never sends a session to a person's machine.
+			const customEnv = customEndpointServesAllSessions(wsSettings.custom_llm)
+				? buildCustomLlmEnv(
+						wsSettings.custom_llm,
+						isFlagEnabledForWorkspace(workspaceId, FLAGS.CUSTOM_LLM_TOOL_LOADER),
+					)
+				: null
 			if (customEnv) {
 				return {
 					route: LLM_ROUTE_CUSTOM,
@@ -1672,6 +1833,38 @@ export class SubscriptionStillLimitedError extends LlmCredentialsUnavailableErro
 }
 
 /**
+ * Raised when a session names the laptop model and cannot have it. The session fails with the
+ * reason on the record and is never moved to another route.
+ */
+export class DeviceRouteRefusedError extends LlmCredentialsUnavailableError {
+	readonly deviceReason: 'device_unreachable' | 'device_not_allowed' | 'device_not_set_up'
+
+	constructor(
+		reason: 'device_unreachable' | 'device_not_allowed' | 'device_not_set_up',
+		detail: string,
+	) {
+		super(detail, false)
+		this.name = 'DeviceRouteRefusedError'
+		this.deviceReason = reason
+	}
+
+	toFailureReason(): SessionResultFailureReason {
+		if (this.deviceReason === 'device_not_set_up') {
+			return {
+				provider: 'maskin',
+				reason_code: 'unclassified',
+				human_message:
+					"This session asked for a model on a laptop, but this workspace's custom endpoint is not set up for it (it must be complete and set to serve only sessions that ask by name). The session was not started and was not moved to Claude.",
+				http_status: null,
+				reset_at: null,
+				verbatim_output: this.detail,
+			}
+		}
+		return deviceFailureReason(this.deviceReason, this.detail)
+	}
+}
+
+/**
  * Wall-clock ceiling for the whole `resolveLlmRoute` call at session launch.
  * The 15s fetch timeout (`CLAUDE_CREDENTIAL_TIMEOUT_MS`) only covers sockets;
  * a stuck database step (pool wait, a held row lock on `workspaces`) is not
@@ -1847,8 +2040,8 @@ export function preflightLlmCredentials(params: {
 		// 3. Workspace custom_llm (same completeness bar as buildCustomLlmEnv).
 		const custom = wsSettings.custom_llm
 		if (
-			custom?.enabled &&
-			custom.base_url?.trim() &&
+			customEndpointServesAllSessions(custom) &&
+			custom?.base_url?.trim() &&
 			custom.api_key?.trim() &&
 			custom.model?.trim()
 		) {
@@ -1968,8 +2161,8 @@ export function resolveChatCredentials(params: {
 	try {
 		const custom = wsSettings.custom_llm
 		if (
-			custom?.enabled &&
-			custom.base_url?.trim() &&
+			customEndpointServesAllSessions(custom) &&
+			custom?.base_url?.trim() &&
 			custom.api_key?.trim() &&
 			custom.model?.trim()
 		) {

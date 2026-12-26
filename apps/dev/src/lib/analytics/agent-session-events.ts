@@ -338,6 +338,12 @@ export async function trackAgentSessionCompletedWithSkills(p: {
 	modelProps?: SessionModelProps
 	/** Wall-clock run time; absent when the session has no start time on record. */
 	durationMs?: number
+	/** Laptop route: where the model ran ("your machine"). Absent for every other session. */
+	location?: string
+	/** Laptop route: fake tool calls the proxy counted. Absent for every other session. */
+	fakeCallCount?: number
+	/** Why a failed session failed: device_unreachable, not_allowed, repeated_call or other. */
+	failureReason?: string
 }): Promise<void> {
 	try {
 		await capturePosthogEvent('agent_session_completed', p.agentId, {
@@ -352,6 +358,9 @@ export async function trackAgentSessionCompletedWithSkills(p: {
 			model_source: p.modelProps?.modelSource ?? null,
 			route: p.modelProps?.route ?? null,
 			duration_ms: p.durationMs,
+			location: p.location,
+			fake_call_count: p.fakeCallCount,
+			failure_reason: p.failureReason,
 			// Distinguishes the dev-side emission from the frontend one at query
 			// time. PostHog treats absent properties as null; setting this on the
 			// dev-side path lets a query filter to a single source when needed.

@@ -318,7 +318,7 @@ setup_strip_images_proxy() {
   # Also needed when only provider exclusions are set: the proxy injects them.
   # Also needed for the time-to-first-token guard (MASKIN_TTFT_TIMEOUT_MS).
   # Also needed for the on-demand tool loader (MASKIN_TOOL_LOADER).
-  [ "$MASKIN_STRIP_IMAGES" = "1" ] || [ -n "$MASKIN_PROVIDER_PREFS" ] || [ -n "$MASKIN_TTFT_TIMEOUT_MS" ] || [ "$MASKIN_TOOL_LOADER" = "1" ] || return 0
+  [ "$MASKIN_STRIP_IMAGES" = "1" ] || [ -n "$MASKIN_PROVIDER_PREFS" ] || [ -n "$MASKIN_TTFT_TIMEOUT_MS" ] || [ "$MASKIN_TOOL_LOADER" = "1" ] || [ "$MASKIN_TOOL_REPAIR" = "1" ] || return 0
   [ -z "$ANTHROPIC_BASE_URL" ] && return 0
   node /strip-images-proxy.js "$STRIP_IMAGES_PROXY_PORT" "$ANTHROPIC_BASE_URL" \
     > >(tee "${TMPDIR:-/tmp}/strip-images-proxy.log" | sed -u 's/^/[strip-images-proxy] /' >&2) 2>&1 &
@@ -339,6 +339,21 @@ setup_strip_images_proxy() {
   else
     echo "[system] WARNING: strip-images-proxy did not confirm startup, using ANTHROPIC_BASE_URL directly" >&2
   fi
+}
+
+# Laptop route (MASKIN_DEVICE_ROUTE=1): the proxy counts fake tool calls and may have ended the
+# session because the machine was gone or a call repeated. It keeps both in a state file; this
+# prints them to stdout, where the platform reads them from the session output.
+report_device_route_state() {
+  [ "$MASKIN_DEVICE_ROUTE" = "1" ] || return 0
+  local state_file="${MASKIN_DEVICE_STATE_FILE:-${TMPDIR:-/tmp}/device-route-state.json}"
+  [ -f "$state_file" ] || return 0
+  local fakes stopped
+  fakes=$(jq -r '.fake_calls // 0' "$state_file" 2>/dev/null) || return 0
+  stopped=$(jq -r '.stopped // empty' "$state_file" 2>/dev/null) || return 0
+  echo "[maskin-device] fake_calls=${fakes}"
+  [ -n "$stopped" ] && echo "[maskin-device] stopped=${stopped}"
+  return 0
 }
 
 # On the Maskin-funded route (MASKIN_TOOL_LOADER=1) the proxy above sends MCP
@@ -672,6 +687,7 @@ run_agent() {
     wait "$agent_pid" || rc=$?
     AGENT_EXIT_CODE=$rc
     AGENT_EXIT_CODE_CAPTURED=1
+    report_device_route_state
 
     # Let the shipper finish delivering what the agent already wrote.
     #

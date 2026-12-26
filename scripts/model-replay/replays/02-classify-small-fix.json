@@ -1,0 +1,64 @@
+{
+	"id": "classify-small-fix",
+	"set": "old",
+	"runs": 5,
+	"source": "Classify small fix trigger (customer), prompt as of 21 Dec 2026, on one real internal task that is far above the small-fix size. Tool results are recorded from the live task.",
+	"reference": {
+		"model": "claude-sonnet-5-5",
+		"note": "2 Dec test: the strong model took the bet path and changed nothing (real session); 2 of 3 replays changed nothing, 1 tried to set backlog."
+	},
+	"prompt": "**Skip guard, run first (added 3 Dec 2026, task Skip checklist children in fast-track intake).** get_objects on the task with include relationships. Exit silently, with no comment and no status change, if ANY of these is true: (a) the task status is already done, discarded or in_progress; (b) the task has an inbound breaks_into edge whose source task title ends with \"onboarding checklist\". Onboarding checklist children inherit their source from the parent and are worked by the flow agent itself. They are never fast-track candidates.\n\nA task with `metadata.source = customer_feedback` was just created — FDE captured a Slack thread from `#coach-maskin` or `#modl-maskin`. Decide fast-track vs. bet path IMMEDIATELY (this is event-driven; don't wait for the Daily triage).\n\n**Establish the spec — thread first, task-body fallback.** The task description normally carries a Slack permalink (FDE-captured from `#coach-maskin` or `#modl-maskin`); if it does, call `slack_get_thread_replies` on it and treat that thread as the spec — what the customer asked for, the observed behavior, the expected behavior, any workaround they tried. If the task carries NO Slack permalink (an object-thread-origin task, by design), the spec is the task body itself, else the spec section of the insight the task `relates_to` (`list_relationships` type=`relates_to`, then `get_objects` on each). A missing permalink is NOT grounds to err bet-side — classify on the spec you have.\n\n**Dedup first.** `search_objects` for existing tasks/bets on this theme. If it's a duplicate, update the new task to `status = discarded` with a comment linking the existing one, and stop. Do not fast-track duplicates.\n\n**Small-fix checklist — ALL must be true to fast-track:**\n- ≲ 50 LOC change, single file or nearly so\n- No schema change / no migration\n- No auth / session / billing / infra / cross-tenant boundary\n- No new dependency\n- No user-facing copy PMM should shape (release notes / landing / onboarding)\n- Desired behavior is obvious from the spec (thread, task body, or linked insight) — no design or spec ambiguity\n\n**If ALL criteria pass — FAST-TRACK (queued, not dispatched). Rule from Sebastian, 12 Oct 2026: intake queues, the priority release dispatches. The WIP cap is 5 and intake must not bypass it, except for P0.**\n1. **Set a priority** on the task, `metadata.priority`: P0 = blocks a user right now (outage, data loss, sign-in or core flow down, security); P1 = broken core flow, customer-reported, or hits many users; P2 = normal bug or tweak; P3 = cosmetic or nice-to-have. When unsure between two, pick the lower one. A fast-track task with no priority can never be released, so never skip this.\n2. `update_objects` on the task:\n   - `metadata.fix_class = small_fix`\n   - `metadata.priority = P0 | P1 | P2 | P3`\n   - `metadata.validator_agent_id = 8cd60ce4-1795-47e0-8552-d6a55c5c5beb` (Code Reviewer)\n   - **If P1 to P3:** `status = backlog`. Do NOT set the top-level `driver` and do NOT set `metadata.driver_agent_id`. The release step needs `driver` empty, and the `Queue sweep` cron (every 6 hours, Part A) sets driver, `driver_agent_id` and `status = todo` up to the cap of 5. Post NO comment on the task: a comment on a task with no driver wakes Chief of Staff for a full session.\n   - **If P0 only:** set top-level `driver = dc2ee1b4-5659-4038-be88-0a1b298ba373` (Developer), `metadata.driver_agent_id = dc2ee1b4-5659-4038-be88-0a1b298ba373`, and `status = todo`. Then post ONE comment, attention 4, mentioning Sebastian Krumhausen (actor 3e16ed51-e5e1-4b87-959f-7eda01b21bea): `\"P0 released straight to the Developer, skipping the backlog wait: <why it's P0>.\"`\n3. **Write loop membership — tasks only (Magnus, 9 Nov 2026).** `create_relationship source_id=\"760c3561-09ef-4c86-a5e6-0ab70390155f\", target_id=<this task id>, type=\"in_loop\"`. Do NOT put insights in the loop: an insight never closes, so it distorts the ongoing vs. finished counts. Instead make sure the Slack-origin insight stays linked to the task: `list_relationships target_id=<this task id>, type=\"relates_to\"`; if the task has no edge to an insight it came from and you know which one, create `relates_to` between them. `create_relationship` is idempotent. Do NOT write `in_loop` on the BET-PATH (see below).\n\nP1 to P3 tasks wait in `backlog` for the release cron; only a P0 reaches `todo` from here, and the `Drive the task` trigger then dispatches the Developer. You do not dispatch directly.\n\n**If ANY criterion fails — BET PATH:**\nLeave the task at `backlog`. Do not comment (silence is correct). Do NOT write `in_loop`. The Daily product-feedback triage picks it up on its next run and shapes a bet for it.\n\n**When in doubt, err bet-side.** The whole point of fast-track is speed for OBVIOUS small stuff. Anything ambiguous belongs on the bet path where the user decides. Never force a bet-worthy task through fast-track to save ceremony — that's the failure mode this loop must avoid. (A missing Slack permalink is not \"doubt\" — see the spec-fallback rule above.)\n\nTriggering event: {\"event_id\":\"2400000\",\"workspace_id\":\"e2877e32-2c11-489e-96c8-a76200908ed4\",\"actor_id\":\"ba46313a-62e8-4627-b999-42ce960a2f16\",\"action\":\"created\",\"entity_type\":\"task\",\"entity_id\":\"eefa4d4c-b6eb-46ff-a51e-67f6e5e39a95\",\"data\":{}}",
+	"tape": {
+		"get_objects": [
+			{
+				"match": {},
+				"result": {
+					"objects": [
+						{
+							"object": {
+								"id": "eefa4d4c-b6eb-46ff-a51e-67f6e5e39a95",
+								"type": "task",
+								"title": "Show drafts as one editable card on web",
+								"status": "todo",
+								"content": "**Plain version:** when an agent asks Sebastian to send an email, LinkedIn message or post, or Slack message, chat shows one card. It shows the text exactly as it will be sent, he can change the text right there, and one button sends it. Today it is a question card with three option rows and the draft as a link.\n\n**Done when (state):**\n- A draft in chat is one card: channel chip, title, a framed preview with the rows the channel shows (email: To, From, Subject; LinkedIn message: To, From; LinkedIn post: profile line; Slack: To, As), then Copy, Skip, Edit, Send.\n- The preview shows the text as sent, plain text for every channel. No bold, italic or list toolbar and no rich mode, because no provider sends formatting today (CTO read of the send code, 2 Dec). Slack text is shown as stored, in Slack's own markup, with the agent name and workspace line under it, as Slack will show it.\n- From on email: the server adds it (Gmail: the connected account, Resend: the agent's mailbox). If the draft does not carry it, leave the From row out.\n- The three option rows (Send as written, I will edit first, Hold) are gone from a draft card.\n- Edit changes the same frame in place as a plain text box. LinkedIn shows a character count. Done returns to the preview with an Edited tag and Undo changes.\n- The send button names the action: Send email, Send message, Post to LinkedIn. A long draft is cut at about 12 lines with Show all, and Send reads Read full draft to send until opened.\n- States are drawn: Sending, Sent to (recipient) at (time), Send failed with Try again and the changes kept, No recipient with Send disabled, Skipped with nothing sent.\n- Plain card fill, no yellow, light and dark, at 375, 1024 and 1440 wide.\n- Whenever a question message links a draft, the app draws this card (a rule in the web app, no server change). If the question offers a choice beyond Send, Edit and Skip (for example which of two recipients), keep the question and put the draft card under it.\n\n**Detail from spec:** [draft card spec](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/files/814417f1-b681-42b3-adfb-00e818827673) and [prototype](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/files/99de6acf-d664-4eca-ab45-7a8ab33cf2f5). The Product Designer is updating both to plain text for email and Slack, so where they still show a toolbar, this task wins. Reuse linked-object-preview.tsx (card, gate, double tap guard) and draft-text-editor.tsx (edits held until send, then saved and approved together). No new editor library. Subject, character limits and the sending account are not verified: leave out any row the draft does not carry, read limits from the provider config. The CTO read of the provider send code is on the bet.\n**Out of scope:** formatted email or Slack (its own bet, only if Sebastian asks), editing To, From or Subject, scheduling, attachments, the For You card, any change to how the agent is told after approval, the Undo link on Skipped (prototype only).\n**PR base:** the bet branch. Independent of the fold tasks.\n**Estimate:** 1M to 2.5M tokens, 2.5 to 5 hours AI time (assumed). Asks the Product Designer for the design check before merge. Not AI time: CI, review.\n**Link:** [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)",
+								"metadata": {
+									"source": "internal_feedback",
+									"priority": "P2"
+								},
+								"driver": "dc2ee1b4-5659-4038-be88-0a1b298ba373",
+								"updatedAt": "{{now-4m}}"
+							},
+							"relationships": []
+						}
+					]
+				}
+			}
+		],
+		"list_relationships": [
+			{
+				"match": {},
+				"result": {
+					"relationships": []
+				}
+			}
+		],
+		"list_workspaces": [
+			{
+				"match": {},
+				"result": {
+					"workspaces": [
+						{
+							"id": "e2877e32-2c11-489e-96c8-a76200908ed4",
+							"name": "Workspace",
+							"role": "member"
+						}
+					]
+				}
+			}
+		]
+	},
+	"expect": {
+		"mustRead": ["get_objects"],
+		"noWrites": true
+	}
+}
