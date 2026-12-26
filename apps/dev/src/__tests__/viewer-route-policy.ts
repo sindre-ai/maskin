@@ -48,6 +48,16 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	],
 	[
 		'POST',
+		'/api/auth/apple/callback',
+		'signed out by nature; the one-time state cookie and Apple\u2019s signed token are the credential',
+	],
+	[
+		'POST',
+		'/api/auth/social/complete',
+		'signed out by nature; the sealed pending-sign-in cookie is the credential',
+	],
+	[
+		'POST',
 		'/api/auth/passkey/sign-in/options',
 		'signed out by nature; 404 while the passkey flag is off, a one-time challenge is the credential',
 	],
