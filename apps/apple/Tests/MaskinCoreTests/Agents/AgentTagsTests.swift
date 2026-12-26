@@ -21,9 +21,9 @@ struct AgentTagsTests {
 
 	@Test("a tag keeps its case, is trimmed and cut at 40 characters")
 	func rules() {
-		#expect(try AgentTagRules.adding("  Tech Team ", to: ["Growth"]).get() == ["Growth", "Tech Team"])
+		#expect(AgentTagRules.adding("  Tech Team ", to: ["Growth"]) == .success(["Growth", "Tech Team"]))
 		let long = String(repeating: "a", count: 60)
-		#expect(try AgentTagRules.adding(long, to: []).get() == [String(repeating: "a", count: 40)])
+		#expect(AgentTagRules.adding(long, to: []) == .success([String(repeating: "a", count: 40)]))
 	}
 
 	@Test("a duplicate in any case, a blank and an eleventh tag are refused")

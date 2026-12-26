@@ -8,6 +8,7 @@ import { createWorkspaceWrapper } from '../../setup'
 const uploadMutate = vi.fn()
 
 vi.mock('@/hooks/use-actors', () => ({
+	useActors: () => ({ data: [] }),
 	useUpdateActor: () => ({ mutate: vi.fn(), isPending: false }),
 	useUploadActorAvatar: () => ({ mutate: uploadMutate, isPending: false }),
 }))
