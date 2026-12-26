@@ -2219,6 +2219,20 @@ export const api = {
 				keepServerErrorMessage: true,
 			}),
 		get: (workspaceId: string, id: string) => request<FileDetail>(`/files/${id}`, { workspaceId }),
+		/** The stored bytes of a file, streamed from the API. Used when `get` left the content out. */
+		raw: async (workspaceId: string, id: string, signal?: AbortSignal): Promise<ArrayBuffer> => {
+			const apiKey = getApiKey()
+			const res = await fetch(`${API_BASE}/files/${id}/raw`, {
+				headers: {
+					...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+					'X-Workspace-Id': workspaceId,
+					'X-Client-Source': 'ui',
+				},
+				...(signal ? { signal } : {}),
+			})
+			if (!res.ok) throw new ApiError(res.status, res.statusText)
+			return res.arrayBuffer()
+		},
 		create: (workspaceId: string, data: CreateFileInput) =>
 			request<FileDetail>('/files', { method: 'POST', body: data, workspaceId }),
 		createWithProgress: (

@@ -44,6 +44,16 @@ export interface McpToolCallTrace {
 	errorClass: string | null
 	durationMs: number | null
 	responseBytes: number | null
+	/**
+	 * JSON-RPC request body length. Null for a batched POST, whose body is shared between its
+	 * calls, like `responseBytes`. Absent from callers that do not measure it.
+	 */
+	requestBytes?: number | null
+	/**
+	 * Status read back from the "API error N: message" text a tool rethrows when the API refused
+	 * it. Null for failures that never reached the API, and for successes.
+	 */
+	httpStatus?: number | null
 	transport: 'http' | 'stdio'
 	agentActorId: string | null
 	/**
@@ -124,6 +134,8 @@ export async function captureMcpToolCall(
 		error_class: trace.errorClass,
 		duration_ms: trace.durationMs,
 		response_bytes: trace.responseBytes,
+		request_bytes: trace.requestBytes ?? null,
+		http_status: trace.httpStatus ?? null,
 		transport: trace.transport,
 		// Coarse tiebreak for the multi-replica caveat documented in
 		// `lib/mcp-trace-seq.ts`. `seq` remains the authoritative ordering.
