@@ -80,11 +80,33 @@ describe('the Cancel card', () => {
 			windowMinutes: 15,
 			releaseAt: '2026-12-24T10:15:00.000Z',
 			itemLine: 'Reply to Lise',
+			tier: 'check_then_do',
 		})
 		expect(card.decision.options.map((o) => o.label)).toEqual([CANCEL_LABEL, SEND_NOW_LABEL])
 		expect(card.decision.expires_at).toBe('2026-12-24T10:15:00.000Z')
 		expect(card.content).toContain('Sam sends this slack message in 15 minutes')
 		expectCleanCard(card.decision)
+	})
+
+	it('says the sheet sentence of the hold tier, Check then do or Do and tell', () => {
+		for (const tier of ['check_then_do', 'do_and_tell'] as const) {
+			const card = buildCancelCard({
+				agentName: 'Sam',
+				kind: 'email',
+				windowMinutes: 15,
+				releaseAt: '2026-12-24T10:15:00.000Z',
+				itemLine: 'Reply to Lise',
+				tier,
+			})
+			const sentence = ruleSentence({
+				agentName: 'Sam',
+				kindLabel: kindLabel('email'),
+				tier,
+				audience: null,
+				initiator: null,
+			})
+			expect(card.content).toContain(sentence)
+		}
 	})
 })
 

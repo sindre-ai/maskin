@@ -43,6 +43,8 @@ export function buildCancelCard(input: {
 	/** ISO time the window ends, so the card retires itself then. */
 	releaseAt: string
 	itemLine: string
+	/** The tier of the hold, so the sentence says what the row really is: Check then do or Do and tell. */
+	tier: 'check_then_do' | 'do_and_tell'
 }): { content: string; decision: CommentDecision } {
 	const kind = plainKind(input.kind)
 	const minutes = input.windowMinutes
@@ -51,7 +53,7 @@ export function buildCancelCard(input: {
 		agent: input.agentName,
 		verb: `send ${kind}`,
 		kindLabel: kindLabel(input.kind),
-		rung: 'check_then_do',
+		rung: input.tier,
 	})
 	return {
 		content: `${goes}. It passed its check. Cancel it before then, or send it now.\n\n${sentence}\n\nAbout: ${input.itemLine}`,
@@ -126,6 +128,7 @@ export async function ensureCancelCard(db: Database, held: HeldSendRow): Promise
 				windowMinutes: Math.max(1, Math.round(held.windowSeconds / 60)),
 				releaseAt: held.releaseAt.toISOString(),
 				itemLine: item.title ?? 'this item',
+				tier: held.tier,
 			})
 			const comment = await postComment(txDb, {
 				workspaceId: held.workspaceId,
