@@ -21,12 +21,12 @@
 			"approx_tokens": 205
 		},
 		"tool_list": {
-			"chars": 249051,
-			"approx_tokens": 62263
+			"chars": 250491,
+			"approx_tokens": 62623
 		}
 	},
 	"tools": {
-		"count": 138,
+		"count": 140,
 		"names": [
 			"add_chat_participant",
 			"add_mcp_server",
@@ -92,6 +92,7 @@
 			"get_session_activity",
 			"get_session_logs",
 			"get_trigger",
+			"get_work",
 			"get_workspace_schema",
 			"get_workspace_skill",
 			"gmail_archive_threads",
@@ -121,6 +122,7 @@
 			"list_sessions",
 			"list_triggers",
 			"list_unread",
+			"list_work",
 			"list_workspace_skills",
 			"list_workspaces",
 			"mark_read",

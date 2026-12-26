@@ -26,6 +26,7 @@ This directory holds one canonical page per Maskin primitive. Each page follows 
 - [notifications.md](./notifications.md) — the notification primitive: `needs_input` vs. informational, @mention semantics, and how sessions get spawned from mentions.
 - [agent-access.md](./agent-access.md) — agent grants: which agents may use an integration or saved credential, and how (read, write, read & write); defaults, enforcement, and the MCP gateway.
 - [drafts.md](./drafts.md) — drafts and previews: an email, LinkedIn message or post, or Slack message as an ordinary object with `metadata.kind`, the `preview` projection, human-only approval bound to a content hash, the For You and chat cards, file previews (HTML, markdown, images), and sending with `object_id`.
+- [work.md](./work.md) — the work item primitive: one durable record per agent start, how it is written and closed, and the `work_items_mode` switch (off, shadow, enforce).
 - [workspace-schema.md](./workspace-schema.md) — the workspace schema primitive: how to discover valid object types, statuses, metadata fields, and enum values before writing.
 
 ## Frontmatter shape

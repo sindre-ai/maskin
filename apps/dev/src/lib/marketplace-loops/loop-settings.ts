@@ -54,6 +54,11 @@ export const loopSettingsSchema = z.object({
 	body: z.string().min(1).optional(),
 	entryCondition: z.string().min(1).optional(),
 	closeCondition: z.string().min(1).optional(),
+	// Which statuses count as done, per object type the flow works on, for types the built-in list
+	// does not cover (a type the flow's own extension brings, or one the workspace defines). Copied
+	// onto the installed flow as metadata.closed_statuses. The loops lint requires an entry for every
+	// such type a bundle's triggers or extensions use.
+	closedStatuses: z.record(z.array(z.string().min(1)).min(1)).optional(),
 	tags: z.array(z.string().min(1)).optional(),
 	targets: z.array(shippedTargetSchema).optional(),
 	checklist: loopChecklistSchema.optional(),
@@ -104,6 +109,7 @@ export function loopSettingsForInstall(settings: LoopSettings | null): Meta {
 	const out: Meta = { ...text }
 	if (Object.keys(text).length > 0) out[SHIPPED_KEY] = text
 	if (settings.targets && settings.targets.length > 0) out.targets = settings.targets
+	if (settings.closedStatuses) out.closed_statuses = settings.closedStatuses
 	return out
 }
 
@@ -135,5 +141,14 @@ export function loopSettingsPatch(settings: LoopSettings | null, current: Meta |
 	const hasTargets = Array.isArray(meta.targets) && meta.targets.length > 0
 	if (!hasTargets && settings.targets && settings.targets.length > 0)
 		patch.targets = settings.targets
+	// Close statuses only fill types the installed flow has no entry for, so an edit is kept.
+	if (settings.closedStatuses) {
+		const current =
+			meta.closed_statuses && typeof meta.closed_statuses === 'object'
+				? (meta.closed_statuses as Record<string, string[]>)
+				: {}
+		const missing = Object.entries(settings.closedStatuses).filter(([type]) => !(type in current))
+		if (missing.length > 0) patch.closed_statuses = { ...current, ...Object.fromEntries(missing) }
+	}
 	return patch
 }

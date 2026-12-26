@@ -947,6 +947,15 @@ export const triggers = pgTable('triggers', {
 	// The last time an escalation comment was posted for this step. The
 	// escalation reconciler that wrote it has been removed; the column remains.
 	lastEscalatedAt: timestamp('last_escalated_at', { withTimezone: true }),
+	// How a repeat start on the same work is treated. Real columns, not metadata, because a
+	// template push replaces the whole metadata. NULL means the platform default.
+	// dedup_scope: NULL or 'assignee' (one claim per agent and object) or 'trigger' (one claim
+	// per trigger, so two different jobs for one agent never merge into one run).
+	dedupScope: text('dedup_scope'),
+	staleAfterMs: integer('stale_after_ms'),
+	waitForBlockers: boolean('wait_for_blockers').notNull().default(false),
+	backfillPolicy: text('backfill_policy'),
+	concurrency: integer('concurrency'),
 	// Per-row marker keys for managed-package installs; nullable everywhere.
 	metadata: jsonb('metadata'),
 	createdBy: uuid('created_by')
@@ -1024,6 +1033,13 @@ export const sessions = pgTable(
 		// for youtube__ log lines past the cutoff (and deleted them, or found none), so the
 		// sweep never reads the session again. Migration 0199.
 		youtubeLogsPrunedAt: timestamp('youtube_logs_pruned_at', { withTimezone: true }),
+		// The work item (attempt record) this session was started for, and which attempt of it this
+		// is. NULL for chat sessions and for sessions started while work_items_mode is off.
+		// Migrations 0207 (columns) and 0208 (index, CONCURRENTLY).
+		workItemId: uuid('work_item_id').references((): AnyPgColumn => workItems.id, {
+			onDelete: 'set null',
+		}),
+		attempt: integer('attempt'),
 		timeoutAt: timestamp('timeout_at', { withTimezone: true }),
 		totalCostUsd: numeric('total_cost_usd', { precision: 12, scale: 6 }),
 		// OpenRouter model id that actually ran this session (e.g.
@@ -1167,6 +1183,10 @@ export const sessions = pgTable(
 		// checked yet, oldest first. The general prune exempts interactive sessions, so
 		// they are the only ones that can still hold logs past the cutoff. Built
 		// CONCURRENTLY in migration 0200.
+		// ON DELETE SET NULL FK to work_items. Built CONCURRENTLY in migration 0208.
+		index('sessions_work_item_id_idx')
+			.on(t.workItemId)
+			.where(sql`${t.workItemId} IS NOT NULL`),
 		index('sessions_youtube_logs_unpruned_idx')
 			.on(t.completedAt)
 			.where(
@@ -2357,6 +2377,10 @@ export const notifications = pgTable(
 		targetActorId: uuid('target_actor_id').references(() => actors.id),
 		objectId: uuid('object_id').references(() => objects.id, { onDelete: 'set null' }),
 		sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+		// The work item the notification belongs to. Nothing writes it yet. Migration 0207.
+		workItemId: uuid('work_item_id').references((): AnyPgColumn => workItems.id, {
+			onDelete: 'set null',
+		}),
 		status: text('status').notNull(),
 		resolvedAt: timestamp('resolved_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
@@ -2364,6 +2388,10 @@ export const notifications = pgTable(
 	},
 	(t) => [
 		index('notifications_ws_status_idx').on(t.workspaceId, t.status),
+		// ON DELETE SET NULL FK to work_items. Built CONCURRENTLY in migration 0209.
+		index('notifications_work_item_id_idx')
+			.on(t.workItemId)
+			.where(sql`${t.workItemId} IS NOT NULL`),
 		index('notifications_target_actor_idx').on(t.targetActorId, t.status),
 		// ON DELETE SET NULL FK to sessions. Built CONCURRENTLY in migration 0162.
 		index('notifications_session_id_idx')
@@ -2381,6 +2409,115 @@ export const notifications = pgTable(
 			),
 	],
 )
+
+// ── Work items ────────────────────────────────────────────────────────────
+//
+// One record per agent start: which object, which agent, why, what it waits for, how it ended.
+// work_item_claims holds one row per object a live item covers; its unique index is the "one
+// active item per piece of work" rule, and a claim row lives only while its item is live.
+// See 0207_work_items.sql and docs/reference/work.md.
+export const workItems = pgTable(
+	'work_items',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		objectId: uuid('object_id').references(() => objects.id, { onDelete: 'set null' }),
+		assigneeActorId: uuid('assignee_actor_id')
+			.references(() => actors.id, { onDelete: 'cascade' })
+			.notNull(),
+		cause: text('cause').notNull(),
+		triggerId: uuid('trigger_id').references(() => triggers.id, { onDelete: 'set null' }),
+		loopId: uuid('loop_id'),
+		sourceEventId: bigint('source_event_id', { mode: 'number' }),
+		sourceCommentEventId: bigint('source_comment_event_id', { mode: 'number' }),
+		parentWorkItemId: uuid('parent_work_item_id').references((): AnyPgColumn => workItems.id, {
+			onDelete: 'set null',
+		}),
+		parentSessionId: uuid('parent_session_id'),
+		conversationId: uuid('conversation_id'),
+		dedupKey: text('dedup_key').notNull(),
+		claimKey: text('claim_key').notNull(),
+		mode: text('mode').notNull(),
+		state: text('state').notNull().default('running'),
+		attemptCount: integer('attempt_count').notNull().default(1),
+		maxAttempts: integer('max_attempts').notNull().default(3),
+		pendingCauses: jsonb('pending_causes').notNull().default([]),
+		coalescedInto: uuid('coalesced_into').references((): AnyPgColumn => workItems.id, {
+			onDelete: 'set null',
+		}),
+		deferredUntil: timestamp('deferred_until', { withTimezone: true }),
+		deferredReason: text('deferred_reason'),
+		blockedOnActorId: uuid('blocked_on_actor_id').references(() => actors.id, {
+			onDelete: 'set null',
+		}),
+		blockedOnObjectId: uuid('blocked_on_object_id').references(() => objects.id, {
+			onDelete: 'set null',
+		}),
+		blockedOnWorkItemId: uuid('blocked_on_work_item_id').references(
+			(): AnyPgColumn => workItems.id,
+			{ onDelete: 'set null' },
+		),
+		blockedReason: text('blocked_reason'),
+		blockedQuestion: text('blocked_question'),
+		lastOutcome: jsonb('last_outcome').$type<WorkItemOutcome>(),
+		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+		closedAt: timestamp('closed_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex('work_items_dedup_key_idx').on(t.workspaceId, t.dedupKey),
+		index('work_items_object_idx')
+			.on(t.objectId, t.createdAt.desc())
+			.where(sql`${t.objectId} IS NOT NULL`),
+		// SET NULL FK to objects: a deleted object finds its blocked items here. Built CONCURRENTLY
+		// in migration 0210.
+		index('work_items_blocked_on_object_idx')
+			.on(t.blockedOnObjectId)
+			.where(sql`${t.blockedOnObjectId} IS NOT NULL`),
+		index('work_items_live_idx')
+			.on(t.workspaceId, t.assigneeActorId)
+			.where(sql`${t.state} IN ('queued', 'running', 'deferred', 'blocked')`),
+		check(
+			'work_items_state_check',
+			sql`${t.state} IN ('queued', 'running', 'deferred', 'blocked', 'done', 'failed', 'cancelled', 'coalesced')`,
+		),
+		check('work_items_mode_check', sql`${t.mode} IN ('shadow', 'enforce')`),
+		check(
+			'work_items_cause_check',
+			sql`${t.cause} IN ('trigger_event', 'trigger_cron', 'trigger_reminder', 'mention', 'human_comment', 'human_gate', 'handoff', 'manual', 'notification_response', 'sla_stale', 'no_dispatch_path', 'backfill')`,
+		),
+	],
+)
+
+export const workItemClaims = pgTable(
+	'work_item_claims',
+	{
+		workItemId: uuid('work_item_id')
+			.references(() => workItems.id, { onDelete: 'cascade' })
+			.notNull(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		claimKey: text('claim_key').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workItemId, t.claimKey] }),
+		uniqueIndex('work_item_claims_claim_key_idx').on(t.workspaceId, t.claimKey),
+	],
+)
+
+export interface WorkItemOutcome {
+	status: 'completed' | 'failed' | 'timeout' | 'user_stopped'
+	reason_code: string | null
+	human_message: string | null
+	summary: string | null
+	produced_object_ids?: string[]
+	reported_by: 'platform' | 'agent'
+}
 
 // ── Files ─────────────────────────────────────────────────────────────────
 //

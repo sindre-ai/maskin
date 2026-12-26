@@ -323,6 +323,17 @@ import {
 	sumAssistantUsage,
 	sumUncountedResultUsage,
 } from './usage-parser'
+import {
+	HumanAssigneeStartError,
+	type WorkEnqueueInput,
+	type WorkItemParams,
+	coalesceDroppedStart,
+	findSessionForWorkItem,
+	readWorkItemsMode,
+	recordBlockedHumanStart,
+	recordDroppedStart,
+	recordWorkItemStart,
+} from './work-service'
 import { buildWorkspaceStartupBlock, loadSenderLine } from './workspace-briefing'
 
 /**
@@ -356,6 +367,30 @@ export function readCoveredObjectIds(config: Record<string, unknown> | null | un
 	const raw = config?.covers_object_ids
 	if (!Array.isArray(raw)) return []
 	return [...new Set(raw.filter((v): v is string => typeof v === 'string' && UUID_RE.test(v)))]
+}
+
+/** What work-service needs to write the item for a start, from the params createSession got. */
+function workEnqueueInput(
+	workspaceId: string,
+	params: CreateSessionParams,
+	objectId: string | null | undefined,
+	claimObjectIds: string[],
+	config?: Record<string, unknown>,
+): WorkEnqueueInput {
+	const held = (config?.held as { until?: unknown } | undefined)?.until
+	return {
+		...(params.workItem as WorkItemParams),
+		workspaceId,
+		assigneeActorId: params.actorId,
+		objectId: objectId ?? null,
+		claimObjectIds,
+		heldUntil: typeof held === 'string' ? held : undefined,
+		// What the start said, stored if it is kept to run after the live session (enforce).
+		actionPrompt: params.actionPrompt,
+		triggerType: params.triggerType,
+		triggerSource: params.triggerSource,
+		createdBy: params.createdBy,
+	}
 }
 
 /**
@@ -506,6 +541,13 @@ export interface CreateSessionParams {
 	 */
 	triggerType?: string
 	createdBy: string
+	/**
+	 * Why this start happened and how to dedupe it, from startSession(). When the workspace's
+	 * work_items_mode is shadow or enforce, createSession writes the work item in the same
+	 * transaction as the session row and links the two. Absent: no record (a direct caller in a
+	 * test). Chat sessions never carry one.
+	 */
+	workItem?: WorkItemParams
 	autoStart?: boolean
 	/** ID of a prior session whose workspace snapshot should be restored at startup. */
 	sourceSessionId?: string
@@ -1082,7 +1124,13 @@ export class SessionManager extends EventEmitter {
 	async createSession(
 		workspaceId: string,
 		params: CreateSessionParams,
-	): Promise<typeof sessions.$inferSelect & { startDeduped?: true }> {
+	): Promise<
+		typeof sessions.$inferSelect & {
+			startDeduped?: true
+			/** The record of the dropped start, set with startDeduped when work items are on. */
+			droppedWork?: { workItemId: string | null; coalescedInto: string | null } | null
+		}
+	> {
 		// Fold `triggerSource` / `sourceCommentEventId` / `triggerType` into
 		// `config` so `launchContainer` can read them off the session row later
 		// — the props are threaded through to `agent_session_started_with_prompt`
@@ -1144,6 +1192,27 @@ export class SessionManager extends EventEmitter {
 			.limit(1)
 		const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
+		const workItemsMode = params.workItem ? readWorkItemsMode(wsSettings) : 'off'
+		// Enforce: work assigned to a person is a blocked record, and no session. Chat is exempt.
+		if (workItemsMode === 'enforce' && params.workItem && !conversationId) {
+			const [assignee] = await this.db
+				.select({ type: actors.type })
+				.from(actors)
+				.where(eq(actors.id, params.actorId))
+				.limit(1)
+			if (assignee?.type === 'human') {
+				const blockedId = await recordBlockedHumanStart(
+					this.db,
+					workEnqueueInput(
+						workspaceId,
+						params,
+						params.initiatedFromObjectId,
+						params.initiatedFromObjectId ? [params.initiatedFromObjectId] : [],
+					),
+				)
+				throw new HumanAssigneeStartError(blockedId)
+			}
+		}
 		const hasByoCredentials =
 			enterprise &&
 			((wsSettings.custom_llm?.enabled &&
@@ -1203,11 +1272,72 @@ export class SessionManager extends EventEmitter {
 					)
 					.orderBy(asc(sessions.createdAt))
 					.limit(1)
-				if (live) return { session: live, deduped: true as const }
+				if (live) {
+					if (workItemsMode === 'enforce' && params.workItem) {
+						// Enforce: the start is kept on the live session's item and runs once after it. When
+						// that session ended in this instant, nothing is kept and the work starts below.
+						const kept = await coalesceDroppedStart(
+							tx,
+							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+							{ id: live.id, workItemId: live.workItemId },
+						)
+						if (kept.coalesced) {
+							return {
+								session: live,
+								deduped: true as const,
+								dropped: { workItemId: kept.workItemId, coalescedInto: kept.coalescedInto },
+							}
+						}
+					} else {
+						// The lock drops this start. The record keeps it: a coalesced item that points at the
+						// live session's item, so the shadow report can count what enforce would have queued.
+						const dropped =
+							workItemsMode !== 'off' && params.workItem
+								? await recordDroppedStart(
+										tx,
+										workItemsMode,
+										workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+										live.id,
+									)
+								: null
+						return { session: live, deduped: true as const, dropped }
+					}
+				}
+			}
+			// The work item is written first, in this transaction and after the admission check, so a
+			// refused start leaves no orphan and the session row is born carrying its item.
+			const recorded =
+				workItemsMode !== 'off' && params.workItem && !conversationId
+					? await recordWorkItemStart(
+							tx,
+							workItemsMode,
+							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds, config),
+						)
+					: null
+			// Enforce: the start was kept on a live item, or is a replay of one already handled. It
+			// runs nothing of its own and reports the session of the item it was kept on. When that
+			// item has no session to report, the start runs, as a gate that cannot hold must not stop work.
+			if (recorded && (recorded.coalescedInto || recorded.replay)) {
+				const reported = await findSessionForWorkItem(
+					tx,
+					recorded.coalescedInto ?? recorded.workItemId,
+				)
+				if (reported) {
+					return {
+						session: reported,
+						deduped: true as const,
+						dropped: {
+							workItemId: recorded.workItemId,
+							coalescedInto: recorded.coalescedInto ?? null,
+						},
+					}
+				}
 			}
 			const [inserted] = await tx
 				.insert(sessions)
 				.values({
+					workItemId: recorded?.workItemId ?? null,
+					attempt: recorded?.attempt ?? null,
 					workspaceId,
 					actorId: params.actorId,
 					triggerId: params.triggerId,
@@ -1225,7 +1355,7 @@ export class SessionManager extends EventEmitter {
 					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
 				})
 				.returning()
-			return { session: inserted, deduped: false as const }
+			return { session: inserted, deduped: false as const, dropped: null }
 		})
 
 		if (created.deduped) {
@@ -1242,7 +1372,7 @@ export class SessionManager extends EventEmitter {
 				skippedTriggerId: params.triggerId ?? null,
 				skippedCommentEventId: params.sourceCommentEventId ?? null,
 			})
-			return { ...created.session, startDeduped: true }
+			return { ...created.session, startDeduped: true, droppedWork: created.dropped }
 		}
 
 		const session = created.session
@@ -3261,6 +3391,9 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 			MASKIN_WORKSPACE_ID: session.workspaceId,
 			GIT_IDENTITY_NAME: gitIdentity.name,
 			GIT_IDENTITY_EMAIL: gitIdentity.email,
+			// The attempt this run belongs to, so the agent can read it back with get_work. Left out when
+			// work items are off or the session is a chat.
+			...(session.workItemId ? { WORK_ITEM_ID: session.workItemId } : {}),
 		}
 		// Rollback for agent-run.sh's stdio tool-server environment scrub
 		// (docker/agent-base/mcp-scrub-env.jq): set MASKIN_MCP_ENV_SCRUB=off on this
@@ -4231,6 +4364,7 @@ ${cont.continues_prompt}
 		// Merge user-provided env vars, filtering out reserved keys
 		const RESERVED_ENV_KEYS = new Set([
 			'SESSION_ID',
+			'WORK_ITEM_ID',
 			'AGENT_RUNTIME',
 			'SYSTEM_PROMPT',
 			'ACTION_PROMPT',

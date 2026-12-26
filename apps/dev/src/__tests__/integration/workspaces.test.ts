@@ -9,6 +9,7 @@ import {
 	marketplaceLoops,
 	objects,
 	triggers,
+	workItems,
 	workspaceMembers,
 	workspaceSkills,
 	workspaces as workspacesTable,
@@ -28,7 +29,7 @@ import { __resetTeamMemberForTesting, configureTeamMember } from '../../lib/anal
 import { seedMarketplaceLoops } from '../../lib/dev-bootstrap'
 import { createApiError, formatZodError } from '../../lib/errors'
 import { openSecret } from '../../lib/workspace-secrets'
-import { insertActor, insertWorkspace, setWorkspacePlan } from '../factories'
+import { insertActor, insertTrigger, insertWorkspace, setWorkspacePlan } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
 import { db, getTestActorId, sql } from './global-setup'
 
@@ -470,6 +471,62 @@ describe('Workspaces Integration', () => {
 			// Should have merged: new display_names + original statuses
 			expect(updated.settings.display_names.insight).toBe('Signal')
 			expect(updated.settings.statuses).toBeDefined()
+		})
+
+		it('refuses work_items_mode enforce while the shadow report shows a cron losing fires', async () => {
+			const app = createApp()
+			const human = getTestActorId()
+			const createRes = await app.request(
+				jsonRequest('POST', '/api/workspaces', { name: 'Enforce Gate' }),
+			)
+			const ws = await createRes.json()
+			const shadowRes = await app.request(
+				jsonRequest('PATCH', `/api/workspaces/${ws.id}`, {
+					settings: { work_items_mode: 'shadow' },
+				}),
+			)
+			expect(shadowRes.status).toBe(200)
+
+			const agent = await insertActor(db, { type: 'agent' })
+			const cron = await insertTrigger(db, ws.id, human, agent.id, { name: 'Sweep', type: 'cron' })
+			const base = {
+				workspaceId: ws.id,
+				assigneeActorId: agent.id,
+				cause: 'trigger_cron',
+				triggerId: cron.id,
+				claimKey: `${agent.id}:x`,
+				mode: 'shadow',
+			}
+			const [holder] = await db
+				.insert(workItems)
+				.values({ ...base, dedupKey: 'gate:holder' })
+				.returning({ id: workItems.id })
+			await db.insert(workItems).values([
+				{ ...base, dedupKey: 'gate:a', state: 'coalesced', coalescedInto: holder.id },
+				{ ...base, dedupKey: 'gate:b', state: 'coalesced', coalescedInto: holder.id },
+			])
+
+			const refused = await app.request(
+				jsonRequest('PATCH', `/api/workspaces/${ws.id}`, {
+					settings: { work_items_mode: 'enforce' },
+				}),
+			)
+			expect(refused.status).toBe(409)
+			expect((await refused.json()).error.message).toContain('Sweep')
+			const [stored] = await db
+				.select({ settings: workspacesTable.settings })
+				.from(workspacesTable)
+				.where(eq(workspacesTable.id, ws.id))
+			expect((stored.settings as Record<string, unknown>).work_items_mode).toBe('shadow')
+
+			// Once the cron no longer shows lost fires, enforce goes through.
+			await db.delete(workItems).where(eq(workItems.workspaceId, ws.id))
+			const allowed = await app.request(
+				jsonRequest('PATCH', `/api/workspaces/${ws.id}`, {
+					settings: { work_items_mode: 'enforce' },
+				}),
+			)
+			expect(allowed.status).toBe(200)
 		})
 
 		it('returns 404 for nonexistent workspace', async () => {

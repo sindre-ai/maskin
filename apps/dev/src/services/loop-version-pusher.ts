@@ -28,6 +28,7 @@ import {
 } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm'
+import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { loopIdentityPatch } from '../lib/marketplace-loops/loop-identity'
@@ -740,10 +741,11 @@ export class LoopVersionPusher {
 				await tx
 					.delete(orphanThreadDetections)
 					.where(inArray(orphanThreadDetections.expectedReplyActorId, removedActorIds))
-				await tx
-					.update(objects)
-					.set({ driver: null })
-					.where(inArray(objects.driver, removedActorIds))
+				await clearRemovedDrivers(tx, {
+					removedActorIds,
+					byActorId: createdBy,
+					reason: 'flow_update_removed_agent',
+				})
 				await tx
 					.update(objects)
 					.set({ createdBy })
@@ -1173,7 +1175,11 @@ function mergeLlmConfig(snapshot: Record<string, unknown>): Partial<typeof actor
 	}
 }
 
-function buildTriggerUpdate(
+// `enabled` and the dedup settings (dedup_scope, stale_after_ms, wait_for_blockers,
+// backfill_policy, concurrency) are deliberately left out: the workspace owns them after
+// install, so a template push must neither switch a trigger back on nor reset its dedup
+// settings. The insert path (buildTriggerInsert) still sets the initial `enabled`.
+export function buildTriggerUpdate(
 	snapshot: Record<string, unknown>,
 ): Partial<typeof triggers.$inferInsert> {
 	return {
@@ -1182,7 +1188,6 @@ function buildTriggerUpdate(
 		config: (snapshot.config as Record<string, unknown>) ?? {},
 		actionPrompt: (snapshot.actionPrompt as string) ?? (snapshot.action_prompt as string) ?? '',
 		targetActorId: (snapshot.targetActorId as string) ?? (snapshot.target_actor_id as string) ?? '',
-		enabled: typeof snapshot.enabled === 'boolean' ? snapshot.enabled : true,
 	}
 }
 

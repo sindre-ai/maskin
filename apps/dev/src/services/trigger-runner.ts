@@ -1342,6 +1342,7 @@ export class TriggerRunner {
 				actionPrompt: prompt,
 				triggerId: trigger.id,
 				triggerType: trigger.type,
+				sourceEventId: eventIdBigint,
 				createdBy: trigger.createdBy,
 				...initiatedFrom,
 				// The model this trigger asks for, if any; the launch decides whether it can run it.
