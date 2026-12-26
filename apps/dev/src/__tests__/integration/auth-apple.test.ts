@@ -495,6 +495,14 @@ describe('Continue with Apple', () => {
 		it('joins the account with the same verified email, and signs out whoever held the password', async () => {
 			const email = `${uniq()}@example.com`
 			const existing = await insertActor(db, { email, type: 'human' })
+			// The owner proved the address once with an emailed link.
+			await db.insert(actorIdentities).values({
+				actorId: existing.id,
+				provider: 'link',
+				providerUserId: email,
+				email,
+				emailVerified: true,
+			})
 			await db.insert(apiKeys).values({
 				actorId: existing.id,
 				keyHash: createHash('sha256').update(`login-${existing.id}`).digest('hex'),
@@ -544,6 +552,25 @@ describe('Continue with Apple', () => {
 				await db.select().from(actorIdentities).where(eq(actorIdentities.actorId, existing.id)),
 			).toHaveLength(0)
 			expect(await db.select().from(actors).where(eq(actors.email, relay))).toHaveLength(1)
+		})
+
+		it('is refused while the email of an existing account is not proven, and nothing changes', async () => {
+			const email = `${uniq()}@example.com`
+			const existing = await insertActor(db, { email, type: 'human', passwordHash: 'x' })
+			const { jar, res } = await signInVia({
+				sub: `a-${uniq()}`,
+				email,
+				email_verified: 'true',
+				is_private_email: 'false',
+			})
+			expect(res.headers.get('location')).toBe(`${FRONTEND}/login?social_error=email_not_proven`)
+			expect(jar.has('maskin_social_pending')).toBe(false)
+			expect(
+				await db.select().from(actorIdentities).where(eq(actorIdentities.actorId, existing.id)),
+			).toHaveLength(0)
+			const [after] = await db.select().from(actors).where(eq(actors.id, existing.id))
+			expect(after?.passwordHash).toBe('x')
+			expect(await db.select().from(actors).where(eq(actors.email, email))).toHaveLength(1)
 		})
 
 		it('is refused when Apple has not confirmed the email of an existing account', async () => {
