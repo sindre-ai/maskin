@@ -889,12 +889,20 @@ function AgentRowItem({
 						<TooltipTrigger asChild>
 							<span
 								className={cn(
-									'hidden shrink-0 text-[13px] text-muted-foreground lg:flex',
+									'hidden shrink-0 text-[13px] text-muted-foreground',
+									// Without a queue suffix the cell is the original single truncating span.
+									latestParts.queued ? 'lg:flex' : 'truncate lg:block',
 									latestWidth(wideLatest),
 								)}
 							>
-								<span className="min-w-0 truncate">{latestParts.text}</span>
-								{latestParts.queued && <span className="shrink-0">{latestParts.queued}</span>}
+								{latestParts.queued ? (
+									<>
+										<span className="min-w-0 truncate">{latestParts.text}</span>
+										<span className="shrink-0">{latestParts.queued}</span>
+									</>
+								) : (
+									latestParts.text
+								)}
 							</span>
 						</TooltipTrigger>
 						<TooltipContent className="max-w-xs">{latest}</TooltipContent>
