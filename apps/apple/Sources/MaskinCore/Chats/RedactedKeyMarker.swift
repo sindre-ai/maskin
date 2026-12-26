@@ -15,8 +15,13 @@ public enum RedactedKeyMarker {
 	// `[REDACTED · vaulted as NAME]` or `… · env VAR]`.
 	private static let pattern = #"(?:[A-Za-z0-9_-]{2,}[_-])?\[REDACTED · vaulted as ([^\]·]+?)(?: · env [^\]]+)?\]"#
 
+	// Compiled once. `find` runs for every chat row on every view update, and compiling the
+	// pattern each time kept the main thread busy (Sentry MASKIN-IOS-1G). The pattern is fixed
+	// and NSRegularExpression is immutable, so sharing it is safe. Internal so a test can check it compiles.
+	static let regex = try? NSRegularExpression(pattern: pattern)
+
 	public static func find(in text: String) -> Found? {
-		guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+		guard let regex else { return nil }
 		let whole = NSRange(text.startIndex..., in: text)
 		let found = regex.matches(in: text, range: whole)
 		guard let first = found.first, let nameRange = Range(first.range(at: 1), in: text) else { return nil }
