@@ -92,13 +92,13 @@ public enum MaskinStatus {
 public enum MaskinObjectType {
 	public static let fallback = MaskinColorPair(bg: MaskinColor.surfaceAlt, fg: MaskinColor.ink3)
 
-	/// The hue of a type's dot: Doc, Insight, Bet and Task keep theirs; other types are grey.
+	/// The hue of a type's dot: Doc, Insight and Bet keep theirs; other types, Task included, are grey
+	/// (the web task badge uses the same grey text colour).
 	public static func dotColor(for type: String) -> Color {
 		switch type {
 		case "doc", "document", "knowledge": MaskinColor.objDoc
 		case "insight": MaskinColor.objInsight
 		case "bet": MaskinColor.objBet
-		case "task": MaskinColor.objTask
 		default: MaskinColor.ink5
 		}
 	}
