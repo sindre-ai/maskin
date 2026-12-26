@@ -21,7 +21,7 @@ import { assertSessionModelAllowed } from '../lib/session-model'
 
 import { revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
-import { objects, sessions } from '@maskin/db'
+import { objects, sessions, workItemClaims, workItems } from '@maskin/db'
 import type { SessionResult, SettleSource, StartedWork, TerminalOutcomeKind } from '@maskin/shared'
 
 import {
@@ -46,7 +46,16 @@ import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-ale
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
 import { describeStartedWork } from './work-read-service'
-import { type WorkItemParams, closeWorkItemForSession } from './work-service'
+import {
+	type PendingCause,
+	type WorkItemParams,
+	closeWorkItemForSession,
+	failFollowUpDispatch,
+	finishFollowUpDispatch,
+	listFollowUpsToDispatch,
+	mergeKeptPrompts,
+	takeFollowUpForDispatch,
+} from './work-service'
 
 // ── Types (spec §14.1) ────────────────────────────────────────────────────
 
@@ -86,6 +95,11 @@ export interface StartSessionInput {
 	 * item so a replayed delivery of the same event is seen as the same start.
 	 */
 	sourceEventId?: number
+	/**
+	 * Set only by dispatchWorkFollowUp: the follow-up item this start runs. The item already exists
+	 * and holds its claims, so the session links to it and no new record is written.
+	 */
+	existingWorkItemId?: string
 	parentSessionId?: string
 	/**
 	 * The session that started this one (sessions.spawned_by_session_id), already
@@ -430,6 +444,67 @@ export async function startSession(
 }
 
 /**
+ * Starts the follow-up item of starts that were kept while a session ran (enforce). The item is
+ * taken in one statement, so a settle and the self-heal pass cannot both start it. Its session is
+ * one start that carries every kept prompt. A refused or failed start leaves the item waiting; it
+ * is retried until its attempt cap. Returns whether a session start was attempted.
+ */
+export async function dispatchWorkFollowUp(db: Database, workItemId: string): Promise<boolean> {
+	const taken = await takeFollowUpForDispatch(db, workItemId)
+	if (!taken) return false
+	const causes: PendingCause[] = taken.causes
+	try {
+		const withTrigger = causes.find((c) => c.trigger_id)
+		const lastComment = [...causes].reverse().find((c) => c.comment_event_id !== null)
+		const covers = [...new Set(causes.flatMap((c) => c.covers_object_ids))]
+		const handle = await startSession({
+			workspaceId: taken.workspaceId,
+			actorId: taken.assigneeActorId,
+			callerKind: (causes[0]?.caller_kind as SessionCallerKind | null) ?? 'rest',
+			actionPrompt: mergeKeptPrompts(causes),
+			config: {
+				follow_up_of_work_item_id: taken.parentWorkItemId,
+				...(covers.length > 0 ? { covers_object_ids: covers } : {}),
+			},
+			triggerId: withTrigger?.trigger_id ?? undefined,
+			triggerType: withTrigger?.trigger_type ?? undefined,
+			triggerSource: withTrigger?.trigger_source ?? undefined,
+			sourceCommentEventId: lastComment?.comment_event_id ?? undefined,
+			createdBy: causes[0]?.created_by ?? undefined,
+			existingWorkItemId: taken.id,
+			initiatedFromObjectId: taken.objectId,
+		})
+		if (!handle.session) {
+			// The start was kept again instead of running: this follow-up has nothing left to do.
+			await db.transaction(async (tx) => {
+				await tx
+					.update(workItems)
+					.set({ state: 'coalesced', closedAt: new Date(), updatedAt: new Date() })
+					.where(eq(workItems.id, taken.id))
+				await tx.delete(workItemClaims).where(eq(workItemClaims.workItemId, taken.id))
+			})
+			return true
+		}
+		await finishFollowUpDispatch(db, taken.id, causes.length)
+		return true
+	} catch (err) {
+		logger.warn('work.follow_up_start_failed', { workItemId: taken.id, error: String(err) })
+		await failFollowUpDispatch(db, taken.id, err)
+		return true
+	}
+}
+
+/** Starts the follow-ups that are waiting with no session. Run by the self-heal pass. */
+export async function dispatchWaitingWorkFollowUps(db: Database): Promise<number> {
+	const ids = await listFollowUpsToDispatch(db)
+	let started = 0
+	for (const id of ids) {
+		if (await dispatchWorkFollowUp(db, id)) started += 1
+	}
+	return started
+}
+
+/**
  * Why a start happened, as a work item cause. The start reason says who asked; the input says
  * how the start arrived (a comment, a trigger, a plain call).
  */
@@ -453,6 +528,9 @@ export function workCauseFor(input: StartSessionInput, reason: string): WorkItem
  * gets a key of its own, so it is recorded and never mistaken for a replay.
  */
 export function workDedupKeyFor(input: StartSessionInput, now: Date = new Date()): string {
+	if (input.existingWorkItemId) return `followup-run:${input.existingWorkItemId}`
+	// A retry is a new start for the same event: it must not read as a replay of the first.
+	if (input.retryOf) return `start:${randomUUID()}`
 	if (input.sourceCommentEventId !== undefined) {
 		return `comment:${input.sourceCommentEventId}:${input.actorId}`
 	}
@@ -476,6 +554,8 @@ function workItemParamsFor(input: StartSessionInput, reason: string): WorkItemPa
 		sourceEventId: input.sourceEventId,
 		sourceCommentEventId: input.sourceCommentEventId,
 		parentSessionId: input.parentSessionId,
+		callerKind: input.callerKind,
+		existingWorkItemId: input.existingWorkItemId,
 	}
 }
 
@@ -1177,6 +1257,9 @@ export async function settleSession(
 	// `flipped` empty. Best-effort side-effects still run below so an
 	// already-terminal row's sandbox does not linger.
 	let flipped: { id: string } | undefined
+	// The follow-up item the close created for starts kept while the session ran (enforce). It is
+	// started after the commit, never inside it.
+	let followUpId: string | null = null
 	const events: SettleResult['events'] = {}
 	// Hoisted so the post-commit PostHog emit shares the same `completedAt`
 	// the row was written with — a duration_ms computed from `Date.now()`
@@ -1277,12 +1360,13 @@ export async function settleSession(
 			// A pause leaves it open: the session may resume. Savepointed and never throws, so a
 			// failure here cannot roll back the terminal write; reconcileWorkItems is the backstop.
 			if (existing.workItemId && outcome.kind !== 'pause' && finalStatus !== 'paused') {
-				await closeWorkItemForSession(tx, sessionId, existing.workItemId, {
+				const closed = await closeWorkItemForSession(tx, sessionId, existing.workItemId, {
 					status: finalStatus,
 					reasonCode: outcome.failureReason?.reason_code ?? outcome.classification,
 					humanMessage: outcome.failureReason?.human_message ?? outcome.reason ?? null,
 					summary: outcome.resultText?.slice(0, 500) ?? null,
 				})
+				followUpId = closed.followUpId
 			}
 
 			// Domain event — one row per settle. `recordEvent` writes to `events`
@@ -1340,6 +1424,18 @@ export async function settleSession(
 	// commits, so a usage read landing in between could re-cache the pre-settle
 	// cost. Evict again now that the final cost is visible to every connection.
 	if (flipped) evictBillingUsage(row.workspaceId)
+
+	// Starts kept while this session ran run once now, as one follow-up. Not awaited: the settle
+	// must not wait on a start. A failure leaves the follow-up queued, and the self-heal pass
+	// starts it.
+	if (followUpId && configuredSessionManager()) {
+		dispatchWorkFollowUp(deps.db, followUpId).catch((err) =>
+			logger.error('work.follow_up_dispatch_failed', {
+				workItemId: followUpId,
+				error: String(err),
+			}),
+		)
+	}
 
 	// A chat session that has a retry time gets its notice now, while the person is looking, not
 	// when the retry fires. The wording follows the cause: a start the agent server never accepted

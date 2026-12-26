@@ -314,9 +314,13 @@ import {
 	sumUncountedResultUsage,
 } from './usage-parser'
 import {
+	HumanAssigneeStartError,
 	type WorkEnqueueInput,
 	type WorkItemParams,
+	coalesceDroppedStart,
+	findSessionForWorkItem,
 	readWorkItemsMode,
+	recordBlockedHumanStart,
 	recordDroppedStart,
 	recordWorkItemStart,
 } from './work-service'
@@ -371,6 +375,11 @@ function workEnqueueInput(
 		objectId: objectId ?? null,
 		claimObjectIds,
 		heldUntil: typeof held === 'string' ? held : undefined,
+		// What the start said, stored if it is kept to run after the live session (enforce).
+		actionPrompt: params.actionPrompt,
+		triggerType: params.triggerType,
+		triggerSource: params.triggerSource,
+		createdBy: params.createdBy,
 	}
 }
 
@@ -1174,6 +1183,26 @@ export class SessionManager extends EventEmitter {
 		const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
 		const workItemsMode = params.workItem ? readWorkItemsMode(wsSettings) : 'off'
+		// Enforce: work assigned to a person is a blocked record, and no session. Chat is exempt.
+		if (workItemsMode === 'enforce' && params.workItem && !conversationId) {
+			const [assignee] = await this.db
+				.select({ type: actors.type })
+				.from(actors)
+				.where(eq(actors.id, params.actorId))
+				.limit(1)
+			if (assignee?.type === 'human') {
+				const blockedId = await recordBlockedHumanStart(
+					this.db,
+					workEnqueueInput(
+						workspaceId,
+						params,
+						params.initiatedFromObjectId,
+						params.initiatedFromObjectId ? [params.initiatedFromObjectId] : [],
+					),
+				)
+				throw new HumanAssigneeStartError(blockedId)
+			}
+		}
 		const hasByoCredentials =
 			enterprise &&
 			((wsSettings.custom_llm?.enabled &&
@@ -1234,18 +1263,35 @@ export class SessionManager extends EventEmitter {
 					.orderBy(asc(sessions.createdAt))
 					.limit(1)
 				if (live) {
-					// The lock drops this start. The record keeps it: a coalesced item that points at the
-					// live session's item, so the shadow report can count what enforce would have queued.
-					const dropped =
-						workItemsMode !== 'off' && params.workItem
-							? await recordDroppedStart(
-									tx,
-									workItemsMode,
-									workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
-									live.id,
-								)
-							: null
-					return { session: live, deduped: true as const, dropped }
+					if (workItemsMode === 'enforce' && params.workItem) {
+						// Enforce: the start is kept on the live session's item and runs once after it. When
+						// that session ended in this instant, nothing is kept and the work starts below.
+						const kept = await coalesceDroppedStart(
+							tx,
+							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+							{ id: live.id, workItemId: live.workItemId },
+						)
+						if (kept.coalesced) {
+							return {
+								session: live,
+								deduped: true as const,
+								dropped: { workItemId: kept.workItemId, coalescedInto: kept.coalescedInto },
+							}
+						}
+					} else {
+						// The lock drops this start. The record keeps it: a coalesced item that points at the
+						// live session's item, so the shadow report can count what enforce would have queued.
+						const dropped =
+							workItemsMode !== 'off' && params.workItem
+								? await recordDroppedStart(
+										tx,
+										workItemsMode,
+										workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds),
+										live.id,
+									)
+								: null
+						return { session: live, deduped: true as const, dropped }
+					}
 				}
 			}
 			// The work item is written first, in this transaction and after the admission check, so a
@@ -1258,6 +1304,25 @@ export class SessionManager extends EventEmitter {
 							workEnqueueInput(workspaceId, params, dedupeObjectId, dedupeObjectIds, config),
 						)
 					: null
+			// Enforce: the start was kept on a live item, or is a replay of one already handled. It
+			// runs nothing of its own and reports the session of the item it was kept on. When that
+			// item has no session to report, the start runs, as a gate that cannot hold must not stop work.
+			if (recorded && (recorded.coalescedInto || recorded.replay)) {
+				const reported = await findSessionForWorkItem(
+					tx,
+					recorded.coalescedInto ?? recorded.workItemId,
+				)
+				if (reported) {
+					return {
+						session: reported,
+						deduped: true as const,
+						dropped: {
+							workItemId: recorded.workItemId,
+							coalescedInto: recorded.coalescedInto ?? null,
+						},
+					}
+				}
+			}
 			const [inserted] = await tx
 				.insert(sessions)
 				.values({
