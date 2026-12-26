@@ -4,7 +4,7 @@ import MaskinUI
 import SwiftUI
 
 /// One agent: its editable identity, what it is working on and what waits behind it, its recent
-/// runs, and then a vertical list of pages (Overview, Setup, Triggers, Objects, plus Computer while
+/// runs, and then a vertical list of pages (Overview, Setup, Triggers, Items, plus Computer while
 /// it has one). Name, what it owns and instructions are editable here; everything saves
 /// optimistically and rolls back with a notice if the server refuses.
 struct AgentDetailView: View {
@@ -194,7 +194,7 @@ struct AgentDetailContent: View {
 		case overview = "Overview"
 		case setup = "Setup"
 		case triggers = "Triggers"
-		case objects = "Objects"
+		case objects = "Items"
 		case computer = "Computer"
 		var id: String { rawValue }
 	}
