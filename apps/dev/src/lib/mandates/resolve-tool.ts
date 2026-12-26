@@ -253,6 +253,17 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			sessionId,
 			tool: input.tool,
 			args: input.args,
+			// The card may offer to move this row up, only where the answer was Ask. A floor
+			// shows its reason and offers nothing.
+			access:
+				input.integrationId && decision.outcome === 'ask'
+					? {
+							integrationId: input.integrationId,
+							thing: input.providerLabel,
+							rung: 'ask',
+							floorId: decision.inputs.floorId,
+						}
+					: undefined,
 		})
 		if (!hold.held) {
 			await countAllowedCall(db, {

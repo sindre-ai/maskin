@@ -21,6 +21,11 @@ export {
 	viewGrants,
 } from './grants'
 export { RUNG_ABOVE_TEXT, buildGrantsLine } from './grants-line'
+export {
+	type RungSentenceInput,
+	rungSentence,
+	rungStandingLine,
+} from './rung-sentence'
 export { loadCapabilityGrants } from './store'
 export {
 	AUDIENCE_LABEL,
