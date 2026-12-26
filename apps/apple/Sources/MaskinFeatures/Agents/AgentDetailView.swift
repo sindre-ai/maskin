@@ -17,6 +17,8 @@ struct AgentDetailView: View {
 	var triggers: TriggersStore?
 	/// The objects this agent drives (its Overview). Empty while loading.
 	var objects: [WorkObject] = []
+	/// False for a viewer: the tags show with no add or remove.
+	var canEditTags = true
 	@State private var showNewTrigger = false
 	@State private var showComputer = false
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
@@ -43,7 +45,7 @@ struct AgentDetailView: View {
 			VStack(alignment: .leading, spacing: MaskinSpace.s12) {
 				if let profile = store.profile {
 					AgentDetailContent(
-						profile: profile, store: store, flows: flows,
+						profile: profile, store: store, flows: flows, canEditTags: canEditTags,
 						triggers: triggers?.triggers.filter { $0.targetActorID == profile.id } ?? [],
 						onToggleTrigger: { id, on in Task { await triggers?.setEnabled(id, on) } },
 						onNewTrigger: triggers == nil ? nil : { showNewTrigger = true },
@@ -178,6 +180,8 @@ struct AgentDetailContent: View {
 	let profile: AgentProfile
 	let store: AgentDetailStore
 	var flows: [LoopSummary] = []
+	/// False for a viewer: the tags show with no add or remove.
+	var canEditTags = true
 	/// The triggers that wake this agent, already filtered.
 	var triggers: [Trigger] = []
 	var onToggleTrigger: (String, Bool) -> Void = { _, _ in }
@@ -206,13 +210,16 @@ struct AgentDetailContent: View {
 		var id: String { rawValue }
 	}
 
-	private enum Field: Hashable { case name, owns, instructions }
+	private enum Field: Hashable { case name, owns, instructions, tag }
 
 	@State private var tab: Tab = .overview
 	@State private var sessionFilter: AgentSessionFilter = .all
 	@State private var nameDraft = ""
 	@State private var ownsDraft = ""
 	@State private var instructionsDraft = ""
+	@State private var addingTag = false
+	@State private var tagDraft = ""
+	@State private var tagError: String?
 	@FocusState private var focus: Field?
 
 	/// The pages the menu offers; Computer only while the agent has a live one.
@@ -254,7 +261,7 @@ struct AgentDetailContent: View {
 			case .name: commitName()
 			case .owns: commitOwns()
 			case .instructions: commitInstructions()
-			case nil: break
+			case .tag, nil: break
 			}
 		}
 	}
@@ -289,6 +296,7 @@ struct AgentDetailContent: View {
 							.frame(height: 1)
 					}
 			}
+			tagsField
 			if !flows.isEmpty {
 				HStack(alignment: .center, spacing: MaskinSpace.s3) {
 					Text("Works in").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
@@ -299,6 +307,83 @@ struct AgentDetailContent: View {
 					}
 				}
 			}
+		}
+	}
+
+	// MARK: - Tags
+
+	/// The agent's tags: chips with a remove button, an add button that opens a field, and a line
+	/// saying the first tag in A to Z order is its team. A viewer sees the chips and nothing to tap.
+	/// Left out while the tags could not be read, so a save never overwrites a list we never saw.
+	@ViewBuilder
+	private var tagsField: some View {
+		if let tags = profile.tags, !(tags.isEmpty && !canEditTags) {
+			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+				HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
+					Text("Tags").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+					TagFlowLayout(spacing: MaskinSpace.s3) {
+						ForEach(tags, id: \.self) { tag in
+							FileTagChip(tag: tag, onRemove: canEditTags ? { Task { await store.removeTag(tag) } } : nil)
+						}
+						if canEditTags, !addingTag {
+							Button {
+								tagError = nil
+								addingTag = true
+							} label: {
+								Label("Add tag", systemImage: "plus")
+									.maskinText(.caption)
+									.foregroundStyle(MaskinColor.ink4)
+									.padding(.horizontal, MaskinSpace.s7)
+									.padding(.vertical, MaskinSpace.s3)
+									.overlay(Capsule().strokeBorder(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+							}
+							.buttonStyle(.plain)
+							.accessibilityLabel("Add tag")
+						}
+					}
+					.accessibilityElement(children: .contain)
+					.accessibilityLabel("Tags")
+				}
+				if canEditTags, addingTag {
+					TextField("Find or create a tag", text: $tagDraft)
+						.maskinText(.body)
+						.textFieldStyle(.plain)
+						#if os(iOS)
+						.textInputAutocapitalization(.never)
+						#endif
+						.autocorrectionDisabled()
+						.submitLabel(.done)
+						.focused($focus, equals: .tag)
+						.onSubmit(commitTag)
+						.accessibilityLabel("New tag")
+				}
+				if let tagError {
+					Text(tagError).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				}
+				if canEditTags {
+					Text(AgentTagRules.hint).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				}
+			}
+			.onChange(of: addingTag) { _, adding in if adding { focus = .tag } }
+			.onChange(of: focus) { old, new in
+				// Leaving the field closes it, keeping what was typed as a tag, like Enter.
+				if old == .tag, new != .tag, addingTag { commitTag() }
+			}
+		}
+	}
+
+	private func commitTag() {
+		let text = tagDraft
+		Task { @MainActor in
+			let failure = await store.addTag(text)
+			if let failure, let message = failure.message {
+				// A refused name keeps the field open so another can be typed.
+				tagError = message
+				return
+			}
+			tagError = nil
+			tagDraft = ""
+			addingTag = false
 		}
 	}
 

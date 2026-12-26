@@ -55,13 +55,17 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		switch output {
 		case .ok(let ok):
 			let row = try ok.body.json
+			// The single-agent response in the checked-in API snapshot carries no tags, so they come
+			// from the workspace list, which does.
+			let listedTags = await tagsOnList(of: agentID)
 			return AgentProfile(
 				id: row.id, name: row.name, description: row.description,
 				systemPrompt: row.system_prompt, llmProvider: row.llm_provider,
 				tools: AgentTool.summarize(Self.json(row.tools)),
 				skills: (row.skills ?? []).map(\.name), isSystem: row.isSystem,
 				storedState: Self.state(row.agentState.rawValue),
-				createdAt: ChatDates.parse(row.createdAt), updatedAt: ChatDates.parse(row.updatedAt))
+				createdAt: ChatDates.parse(row.createdAt), updatedAt: ChatDates.parse(row.updatedAt),
+				tags: listedTags)
 		default:
 			throw AgentsError("Couldn't open this agent.")
 		}
@@ -129,6 +133,7 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		if let description = edit.description { fields["description"] = .string(description) }
 		if let prompt = edit.systemPrompt { fields["system_prompt"] = .string(prompt) }
 		if let tools = edit.tools { fields["tools"] = AgentTool.toolsJSON(tools) }
+		if let tags = edit.tags { fields["tags"] = .array(tags.map { .string($0) }) }
 		let payload = try Self.wire(
 			fields, as: Operations.patch_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Body.jsonPayload.self)
 		let output = try await IdempotencyKey.bind(idempotencyKey) {
@@ -214,6 +219,12 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 				startedAt: ChatDates.parse(row.startedAt), completedAt: ChatDates.parse(row.completedAt),
 				createdAt: ChatDates.parse(row.createdAt), lastStepAt: ChatDates.parse(row.last_step_at))
 		}
+	}
+
+	/// One agent's tags off the workspace list; nil when the list can't be read or the agent isn't in it.
+	private func tagsOnList(of agentID: String) async -> [String]? {
+		guard let rows = try? await agents() else { return nil }
+		return rows.first { $0.id == agentID }?.tags
 	}
 
 	private static func state(_ raw: String) -> AgentStatus { AgentStatus(rawValue: raw) ?? .idle }

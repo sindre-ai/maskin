@@ -4,6 +4,7 @@ import {
 	type PortraitStatus,
 	agentAvatarStatus,
 } from '@/components/agents/agent-portrait-card'
+import { AgentTags } from '@/components/agents/agent-tags'
 import { ActorAvatar, getActorInitials } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Input } from '@/components/ui/input'
@@ -130,6 +131,7 @@ export function AgentDetailHeader({
 						/>
 					</p>
 				)}
+				{agent.type === 'agent' && <AgentTags agent={agent} />}
 				{flows.length > 0 && (
 					<div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
 						<span>Works in</span>

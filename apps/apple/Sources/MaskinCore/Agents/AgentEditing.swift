@@ -7,19 +7,22 @@ public struct AgentEdit: Equatable, Sendable {
 	public var description: String?
 	public var systemPrompt: String?
 	public var tools: [AgentTool]?
+	/// The agent's whole tag list; the server replaces it.
+	public var tags: [String]?
 
 	public init(
 		name: String? = nil, description: String? = nil, systemPrompt: String? = nil,
-		tools: [AgentTool]? = nil
+		tools: [AgentTool]? = nil, tags: [String]? = nil
 	) {
 		self.name = name
 		self.description = description
 		self.systemPrompt = systemPrompt
 		self.tools = tools
+		self.tags = tags
 	}
 
 	public var isEmpty: Bool {
-		name == nil && description == nil && systemPrompt == nil && tools == nil
+		name == nil && description == nil && systemPrompt == nil && tools == nil && tags == nil
 	}
 
 	/// Applies the edit to a profile, for the optimistic update.
@@ -29,6 +32,7 @@ public struct AgentEdit: Equatable, Sendable {
 		if let description { next.description = description.isEmpty ? nil : description }
 		if let systemPrompt { next.systemPrompt = systemPrompt }
 		if let tools { next.tools = tools }
+		if let tags { next.tags = tags }
 		return next
 	}
 }

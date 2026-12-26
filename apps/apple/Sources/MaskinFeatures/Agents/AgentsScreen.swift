@@ -161,7 +161,9 @@ private struct AgentDetailHost: View {
 	}
 
 	var body: some View {
-		AgentDetailView(store: store, onDeleted: onDeleted, flows: flows, triggers: triggers, objects: drivenObjects)
+		AgentDetailView(
+			store: store, onDeleted: onDeleted, flows: flows, triggers: triggers, objects: drivenObjects,
+			canEditTags: environment.workspaces.selected?.role != "viewer")
 			.task { await store.start() }
 			.task { await triggers.start() }
 			.task {
