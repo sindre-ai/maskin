@@ -75,6 +75,7 @@ import {
 	trackDuplicateCandidatesReturned,
 	trackObjectCreated,
 } from '../lib/analytics/object-events'
+import { trackObjectSearchRun } from '../lib/analytics/search-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
 import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytics/type-rule-events'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
@@ -146,6 +147,7 @@ import {
 } from '../lib/workspace-capacity'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
+import { mergeWithMeaning } from '../services/meaning-search'
 import { loadObjectLastSession } from '../services/object-last-session'
 import type { SessionManager } from '../services/session-manager'
 import { startSignupWelcomeChat } from '../services/signup-welcome-chat'
@@ -1528,6 +1530,26 @@ const searchObjectsRoute = createRoute({
 	},
 })
 
+/**
+ * WHERE conditions for the meaning leg of agent search: the workspace and every filter of
+ * the word leg (type, status, driver, archive, metadata, snapshot and the rest) but NOT the
+ * `q` text match. Reusing the word conditions would limit the meaning leg to items that
+ * already contain the search words, so it could never add a meaning-only hit.
+ */
+export function buildMeaningLegConditions(
+	query: Parameters<typeof buildObjectListConditions>[0] &
+		Parameters<typeof buildCursorConditions>[0],
+	metadataFilters: MetadataFilter[],
+	workspaceId: string,
+): SQL[] {
+	const { conditions } = buildObjectListConditions({ ...query, q: undefined }, metadataFilters)
+	return [
+		eq(objects.workspaceId, workspaceId),
+		...conditions,
+		...buildCursorConditions(query, false),
+	]
+}
+
 app.openapi(searchObjectsRoute, async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
@@ -1555,7 +1577,8 @@ app.openapi(searchObjectsRoute, async (c) => {
 
 	const orderBy = searchRankExpr ? tokenRankOrderBy(searchRankExpr) : resolveOrderBy(query)
 
-	const results = await db
+	const startedAt = performance.now()
+	const wordRows = await db
 		.select()
 		.from(objects)
 		.where(and(...conditions))
@@ -1563,7 +1586,29 @@ app.openapi(searchObjectsRoute, async (c) => {
 		.offset(useKeyset ? 0 : query.offset)
 		.orderBy(...orderBy)
 
-	return c.json(serializeArray(results) as z.infer<typeof objectResponseSchema>[], 200)
+	// A first page also gets the meaning match, merged by rank fusion. Later pages, and any
+	// failure or the setting being off, return the word rows as they are.
+	const merged = await mergeWithMeaning({
+		db,
+		workspaceId,
+		q: query.q,
+		limit: query.limit,
+		meaningConditions: buildMeaningLegConditions(query, parsedMetadataFilters.filters, workspaceId),
+		wordRows,
+		firstPage: query.offset === 0 && !isCursorSeekActive(query),
+	})
+	trackObjectSearchRun({
+		workspaceId,
+		actorId: c.get('actorId'),
+		actorType: c.get('actorType'),
+		wordHits: wordRows.length,
+		meaningOnlyHits: merged.meaningOnlyHits,
+		ms: performance.now() - startedAt,
+		meaningEnabled: merged.meaningEnabled,
+		meaningOk: merged.meaningOk,
+	})
+
+	return c.json(serializeArray(merged.rows) as z.infer<typeof objectResponseSchema>[], 200)
 })
 
 // GET /{id}/graph - Get object with relationships and connected objects
