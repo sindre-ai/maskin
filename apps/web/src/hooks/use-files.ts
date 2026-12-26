@@ -9,7 +9,7 @@ import {
 } from '../lib/api'
 import { type LargeFileUpload, uploadLargeFile } from '../lib/large-file-upload'
 import { fetchAllPages } from '../lib/pagination'
-import { queryKeys } from '../lib/query-keys'
+import { canGainNewFile, queryKeys } from '../lib/query-keys'
 
 export function useFile(workspaceId: string, fileId: string | null) {
 	return useQuery({
@@ -104,13 +104,7 @@ function primeUploadedFileCaches(queryClient: ReturnType<typeof useQueryClient>,
 	queryClient.setQueryData(queryKeys.files.detail(file.workspaceId, file.id), file)
 	queryClient.invalidateQueries({
 		queryKey: queryKeys.files.all(file.workspaceId),
-		predicate: ({ queryKey }) => {
-			const kind = queryKey[2]
-			if (kind === 'all' || kind === 'tags') return true
-			if (kind !== 'list') return false
-			const params = queryKey[3] as { ids?: string[] } | undefined
-			return params?.ids === undefined
-		},
+		predicate: canGainNewFile,
 	})
 }
 
