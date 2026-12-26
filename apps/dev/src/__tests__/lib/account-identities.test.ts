@@ -91,7 +91,7 @@ describe('resolveProviderIdentity', () => {
 	it('refuses when the account already has an identity of this provider', async () => {
 		const { db, mockResults } = createTestContext()
 		const actor = buildActor({ email: 'ann@test.com' })
-		mockResults.selectQueue = [[], [actor], [{ id: 'identity-1' }]]
+		mockResults.selectQueue = [[], [actor], [{ provider: 'google', emailVerified: true }]]
 		expect(await resolveProviderIdentity(db, google)).toEqual({
 			outcome: 'refused',
 			reason: 'provider_already_linked',
@@ -99,10 +99,48 @@ describe('resolveProviderIdentity', () => {
 		expect(mocks.revokeActorKeys).not.toHaveBeenCalled()
 	})
 
-	it('joins a verified email, stores the identity and revokes the account primary and login keys', async () => {
+	it('refuses to join an account whose email is not proven yet', async () => {
 		const { db, mockResults, calls } = createTestContext()
 		const actor = buildActor({ email: 'ann@test.com' })
 		mockResults.selectQueue = [[], [actor], []]
+		expect(await resolveProviderIdentity(db, google)).toEqual({
+			outcome: 'refused',
+			reason: 'email_not_proven',
+		})
+		expect(calls.inserts).toEqual([])
+		expect(calls.updates).toEqual([])
+		expect(mocks.revokeActorKeys).not.toHaveBeenCalled()
+	})
+
+	it('does not count an identity whose email the provider never verified as proof', async () => {
+		const { db, mockResults } = createTestContext()
+		const actor = buildActor({ email: 'ann@test.com' })
+		mockResults.selectQueue = [[], [actor], [{ provider: 'apple', emailVerified: false }]]
+		expect(await resolveProviderIdentity(db, google)).toEqual({
+			outcome: 'refused',
+			reason: 'email_not_proven',
+		})
+	})
+
+	it('lets the emailed link join an account whose email is not proven yet', async () => {
+		const { db, mockResults, calls } = createTestContext()
+		const actor = buildActor({ email: 'ann@test.com' })
+		mockResults.selectQueue = [[], [actor], []]
+		expect(
+			await resolveProviderIdentity(db, {
+				provider: 'link',
+				providerUserId: 'ann@test.com',
+				email: 'ann@test.com',
+				emailVerified: true,
+			}),
+		).toEqual({ outcome: 'joined', actorId: actor.id })
+		expect(calls.updates).toEqual([{ passwordHash: null }])
+	})
+
+	it('joins a verified email, stores the identity and revokes the account primary and login keys', async () => {
+		const { db, mockResults, calls } = createTestContext()
+		const actor = buildActor({ email: 'ann@test.com' })
+		mockResults.selectQueue = [[], [actor], [{ provider: 'link', emailVerified: true }]]
 		expect(await resolveProviderIdentity(db, google)).toEqual({
 			outcome: 'joined',
 			actorId: actor.id,
@@ -127,7 +165,12 @@ describe('resolveProviderIdentity', () => {
 	it('does not revoke keys when the insert loses a race for the same identity', async () => {
 		const { db, mockResults, calls } = createTestContext()
 		const actor = buildActor({ email: 'ann@test.com' })
-		mockResults.selectQueue = [[], [actor], [], [{ actorId: actor.id }]]
+		mockResults.selectQueue = [
+			[],
+			[actor],
+			[{ provider: 'link', emailVerified: true }],
+			[{ actorId: actor.id }],
+		]
 		mockResults.insertErrorQueue = [Object.assign(new Error('dup'), { code: '23505' })]
 		expect(await resolveProviderIdentity(db, google)).toEqual({
 			outcome: 'existing',

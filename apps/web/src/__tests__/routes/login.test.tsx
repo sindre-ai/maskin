@@ -12,6 +12,8 @@ vi.mock('@/hooks/use-auth', () => ({
 	useAuth: () => ({ login: mockLogin, loginWithPasskey: mockLoginWithPasskey }),
 }))
 
+vi.mock('@/hooks/use-auth-methods', () => ({ useAuthMethods: () => ({ link: false }) }))
+
 vi.mock('@/hooks/use-passkeys', () => ({ usePasskeysAvailable: () => passkeys.on }))
 
 vi.mock('@tanstack/react-router', async () => {

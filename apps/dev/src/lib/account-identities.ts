@@ -35,6 +35,7 @@ export type IdentityResolution =
 			outcome: 'refused'
 			reason:
 				| 'email_unverified'
+				| 'email_not_proven'
 				| 'ambiguous_email'
 				| 'not_a_person'
 				| 'provider_already_linked'
@@ -94,7 +95,9 @@ export async function linkIdentity(
  * 1. Identity first: the provider plus the provider's own user id. A changed provider email never
  *    moves or splits an account.
  * 2. Otherwise join an existing account by email, only when the provider says the email is
- *    verified and the account has no identity of this provider yet.
+ *    verified, the account has no identity of this provider yet, and the account's email is proven
+ *    (it holds a verified identity, which a first emailed-link sign-in or a provider sign-up
+ *    leaves). The emailed link itself may join an unproven account: it is the proof.
  * 3. Otherwise there is no account: the caller creates one and links the identity.
  *
  * Joining by email is the one risky step. Password sign-up does not verify the email, so someone
@@ -123,14 +126,19 @@ export async function resolveProviderIdentity(
 	if (account.type !== 'human') return { outcome: 'refused', reason: 'not_a_person' }
 	if (!identity.emailVerified) return { outcome: 'refused', reason: 'email_unverified' }
 
-	const [sameKind] = await db
-		.select({ id: actorIdentities.id })
+	const held = await db
+		.select({ provider: actorIdentities.provider, emailVerified: actorIdentities.emailVerified })
 		.from(actorIdentities)
-		.where(
-			and(eq(actorIdentities.actorId, account.id), eq(actorIdentities.provider, identity.provider)),
-		)
-		.limit(1)
-	if (sameKind) return { outcome: 'refused', reason: 'provider_already_linked' }
+		.where(eq(actorIdentities.actorId, account.id))
+	if (held.some((row) => row.provider === identity.provider)) {
+		return { outcome: 'refused', reason: 'provider_already_linked' }
+	}
+	// Password and passkey sign-up never prove the email, so an account with no verified identity
+	// may belong to whoever registered the address. Only the emailed link (it proves the address
+	// itself) may join it. Every other method waits until the owner has used a link once.
+	if (identity.provider !== 'link' && !held.some((row) => row.emailVerified)) {
+		return { outcome: 'refused', reason: 'email_not_proven' }
+	}
 
 	let revokedKeyHashes: string[]
 	try {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { hashApiKey, hashPassword, issueApiKey, validateApiKey } from '@maskin/auth'
-import { actorIdentities, passwordResetTokens } from '@maskin/db/schema'
+import { actorIdentities, actors, passwordResetTokens } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { insertActor } from '../factories'
@@ -185,10 +185,18 @@ describe('Forgot password (real Postgres)', () => {
 	})
 
 	describe('when a sign-in method joins a password account', () => {
-		const joinWith = (email: string, providerUserId = `g-${randomUUID()}`) =>
+		// The emailed link is the one method that may join an account whose email is not proven yet.
+		const joinWith = (email: string, providerUserId = email) =>
+			resolveProviderIdentity(db, {
+				provider: 'link',
+				providerUserId,
+				email,
+				emailVerified: true,
+			})
+		const googleJoin = (email: string) =>
 			resolveProviderIdentity(db, {
 				provider: 'google',
-				providerUserId,
+				providerUserId: `g-${randomUUID()}`,
 				email,
 				emailVerified: true,
 			})
@@ -198,7 +206,7 @@ describe('Forgot password (real Postgres)', () => {
 			const email = p.email as string
 			expect((await login(email, OLD_PASSWORD)).status).toBe(200)
 
-			const providerUserId = `g-${randomUUID()}`
+			const providerUserId = email
 			expect(await joinWith(email, providerUserId)).toEqual({ outcome: 'joined', actorId: p.id })
 
 			// The attacker's password no longer signs in.
@@ -219,6 +227,25 @@ describe('Forgot password (real Postgres)', () => {
 				.from(actorIdentities)
 				.where(eq(actorIdentities.actorId, p.id))
 			expect(identities).toHaveLength(1)
+		})
+
+		it('does not let Google join a password account whose email is not proven', async () => {
+			const p = await person()
+			const email = p.email as string
+			expect(await googleJoin(email)).toEqual({ outcome: 'refused', reason: 'email_not_proven' })
+			// Nothing changed: the password still works, no identity, no second account.
+			expect((await login(email, OLD_PASSWORD)).status).toBe(200)
+			expect(
+				await db.select().from(actorIdentities).where(eq(actorIdentities.actorId, p.id)),
+			).toHaveLength(0)
+			expect(await db.select().from(actors).where(eq(actors.email, email))).toHaveLength(1)
+		})
+
+		it('lets Google join once the owner has used an emailed link', async () => {
+			const p = await person()
+			const email = p.email as string
+			expect(await joinWith(email)).toEqual({ outcome: 'joined', actorId: p.id })
+			expect(await googleJoin(email)).toEqual({ outcome: 'joined', actorId: p.id })
 		})
 	})
 

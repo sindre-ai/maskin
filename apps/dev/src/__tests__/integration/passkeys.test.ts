@@ -201,9 +201,10 @@ describe('passkeys (integration)', () => {
 			passwordHash: 'x',
 		})
 		await addPasskey(victim.id)
+		// The emailed link is the one method that may join an account whose email is not proven yet.
 		const result = await resolveProviderIdentity(db, {
-			provider: 'google',
-			providerUserId: `g-${Date.now()}`,
+			provider: 'link',
+			providerUserId: victim.email as string,
 			email: victim.email as string,
 			emailVerified: true,
 		})
