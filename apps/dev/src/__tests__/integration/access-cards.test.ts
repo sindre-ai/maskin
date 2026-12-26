@@ -36,13 +36,15 @@ import { db, getTestActorId } from './global-setup'
  * cancel offers Put it back.
  */
 
-const human = getTestActorId()
+// Read in beforeAll: global setup creates the test actor only after this module has loaded.
+let human: string
 const previousEnv = {
 	actors: process.env.FF_TESTER_ACTOR_IDS,
 	features: process.env.FF_TESTER_FEATURES,
 }
 
 beforeAll(() => {
+	human = getTestActorId()
 	process.env.FF_TESTER_ACTOR_IDS = human
 	process.env.FF_TESTER_FEATURES = 'access-page'
 	_resetFeatureFlagConfig()
