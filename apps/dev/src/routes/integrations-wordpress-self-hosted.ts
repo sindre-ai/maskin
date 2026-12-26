@@ -8,6 +8,7 @@ import { encryptEnvelope } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { insertCredentialAccessLog } from '../lib/integrations/credential-audit'
+import { scheduleFirstRead } from '../lib/integrations/first-read/run'
 import {
 	WordPressError,
 	discoverSite,
@@ -238,6 +239,7 @@ app.openapi(connectRoute, async (c) => {
 		integrationId,
 		authType: 'manual',
 	})
+	scheduleFirstRead(db, { integrationId, workspaceId, actorId, provider: PROVIDER })
 
 	return c.json({ integration_id: integrationId }, 200)
 })

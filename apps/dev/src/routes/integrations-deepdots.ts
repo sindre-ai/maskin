@@ -6,6 +6,7 @@ import { trackIntegrationConnected } from '../lib/analytics/integration-events'
 import { encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { scheduleFirstRead } from '../lib/integrations/first-read/run'
 import { DeepdotsAuthError, signIn } from '../lib/integrations/providers/deepdots/auth'
 import { logger } from '../lib/logger'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
@@ -162,6 +163,7 @@ app.openapi(connectRoute, async (c) => {
 		integrationId,
 		authType: 'manual',
 	})
+	scheduleFirstRead(db, { integrationId, workspaceId, actorId, provider: PROVIDER })
 
 	return c.json({ integration_id: integrationId }, 200)
 })

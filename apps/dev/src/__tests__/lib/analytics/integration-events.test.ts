@@ -12,6 +12,7 @@ import {
 	INTEGRATION_CONNECTED,
 	INTEGRATION_CONNECT_STARTED,
 	INTEGRATION_DISCONNECTED,
+	INTEGRATION_FIRST_READ,
 	INTEGRATION_OWNER_SET,
 	INTEGRATION_SYNC_COMPLETED,
 	INTEGRATION_TOOL_CALLED,
@@ -19,6 +20,7 @@ import {
 	trackIntegrationConnectStarted,
 	trackIntegrationConnected,
 	trackIntegrationDisconnected,
+	trackIntegrationFirstRead,
 	trackIntegrationOwnerSet,
 	trackIntegrationSyncCompleted,
 	trackIntegrationToolCalled,
@@ -332,5 +334,40 @@ describe('trackConnectChecklistStarted', () => {
 			provider: 'posthog',
 			workspace_id: 'ws-1',
 		})
+	})
+})
+
+describe('trackIntegrationFirstRead', () => {
+	it('carries exactly provider, ids, the result word and a row count', async () => {
+		await trackIntegrationFirstRead({
+			provider: 'posthog',
+			workspaceId: 'ws-1',
+			actorId: 'actor-1',
+			integrationId: 'int-1',
+			result: 'empty',
+			rows: 0,
+		})
+
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(INTEGRATION_FIRST_READ, 'actor-1', {
+			provider: 'posthog',
+			workspace_id: 'ws-1',
+			actor_id: 'actor-1',
+			integration_id: 'int-1',
+			result: 'empty',
+			rows: 0,
+		})
+		expect(INTEGRATION_FIRST_READ).toBe('integration_first_read')
+	})
+
+	it('sends null rows when nothing was counted', async () => {
+		await trackIntegrationFirstRead({
+			provider: 'miro',
+			workspaceId: 'ws-1',
+			actorId: 'actor-1',
+			integrationId: 'int-1',
+			result: 'not_checked',
+			rows: null,
+		})
+		expect(capturePosthogEventMock.mock.calls[0]?.[2]).toMatchObject({ rows: null })
 	})
 })

@@ -22,6 +22,8 @@ const TIER1_EXACT = new Set([
 	'chat_session_rotated',
 	'integration_connect_started',
 	'integration_disconnected',
+	// Success event of the connected-tools-that-deliver-no-data bet: one per connect, read as a share.
+	'integration_first_read',
 	'integration_owner_set',
 	'connect_checklist_started',
 	'integration_tool_called',

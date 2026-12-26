@@ -8,6 +8,12 @@ import { buildIntegration, buildWorkspaceMember } from '../factories'
 import { jsonDelete, jsonGet, jsonRequest } from '../helpers'
 import { createTestApp } from '../setup'
 
+vi.mock('../../lib/integrations/first-read/run', async (importActual) => ({
+	...(await importActual<typeof import('../../lib/integrations/first-read/run')>()),
+	// The first read has its own tests; the route tests only count the route's own writes.
+	scheduleFirstRead: vi.fn(),
+}))
+
 vi.mock('../../lib/integrations/registry', async () => {
 	const actual = await vi.importActual<typeof import('../../lib/integrations/registry')>(
 		'../../lib/integrations/registry',
