@@ -287,7 +287,8 @@ struct DecisionCardView: View {
 		entry.urgency.flatMap { $0.kind == .due ? nil : $0 }
 	}
 
-	/// The one chip: why it is here. Blocking is the signal colour, a plain wait is neutral.
+	/// The one chip: why it is here. Blocking is the signal colour, a plain wait is neutral. The wide
+	/// card has no meta line with the age, so a plain wait keeps its words here ("Asked 2 days ago").
 	@ViewBuilder private var statusChips: some View {
 		if isWaiting || shownUrgency != nil || entry.backFromLater {
 			HStack(spacing: MaskinSpace.s3) {
@@ -295,16 +296,16 @@ struct DecisionCardView: View {
 				if isWaiting {
 					chip("Waiting for \(agent?.name ?? sender ?? "an agent")", hot: false, dot: true)
 				} else if let urgency = shownUrgency {
-					chip(urgency.shownText, hot: urgency.isHot, dot: true)
+					chip(urgency.text, hot: urgency.isHot, dot: true)
 				}
 			}
 		}
 	}
 
-	private func chip(_ text: String?, hot: Bool, dot: Bool) -> some View {
+	private func chip(_ text: String, hot: Bool, dot: Bool) -> some View {
 		HStack(spacing: MaskinSpace.s3) {
 			if dot { Circle().fill(Color.primary).frame(width: 6, height: 6).accessibilityHidden(true) }
-			if let text { Text(text).font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold)) }
+			Text(text).font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
 		}
 		.foregroundStyle(hot ? ForYouPalette.waitingForeground : MaskinColor.ink3)
 		.padding(.horizontal, MaskinSpace.s5)
