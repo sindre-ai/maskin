@@ -37,11 +37,6 @@ function fakeDb(servers: ServerStub[], sessionsRows: SessionStub[]) {
 					const rows = [...sessionsById.values()].map((r) => ({ status: r.status }))
 					return { limit: (n: number) => Promise.resolve(rows.slice(0, n)) }
 				}
-				// stopRun reads which server, if any, the row is pinned to.
-				if (_columns && Object.keys(_columns).join() === 'agentServerId') {
-					const rows = [...sessionsById.values()].map((r) => ({ agentServerId: r.agentServerId }))
-					return { limit: (n: number) => Promise.resolve(rows.slice(0, n)) }
-				}
 				// claimSlot re-reads the row's status and pin after a zero-row claim.
 				if (_columns && Object.keys(_columns).join() === 'status,agentServerId') {
 					const rows = [...sessionsById.values()].map((r) => ({
