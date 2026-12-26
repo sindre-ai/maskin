@@ -263,6 +263,7 @@ public struct ObjectDetailScreen<Decision: View>: View {
 				.refreshable { await store.refresh() }
 			}
 		}
+		.onScreenTask(id: store.object.flatMap { $0.type == "task" ? $0.id : nil })
 		.ambientBackground()
 		.safeAreaInset(edge: .bottom) {
 			// The composer stays on every page; sending jumps to Activity, where the thread is.

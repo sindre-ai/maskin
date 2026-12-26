@@ -14,6 +14,9 @@ final class StubIntentsBackend: IntentsBackend, @unchecked Sendable {
 	var listError: (any Error)?
 	var started: [(agent: String, title: String, message: String, key: String)] = []
 	var runs: [(agent: String, prompt: String?)] = []
+	var decisionRows: [IntentItem] = []
+	var taskRows: [IntentItem] = []
+	var taskReads = 0
 
 	func agents() async throws -> [IntentAgent] {
 		try lock.withLock {
@@ -48,6 +51,19 @@ final class StubIntentsBackend: IntentsBackend, @unchecked Sendable {
 			runs.append((agentID, prompt))
 		}
 	}
+	func decisions() async throws -> [IntentItem] {
+		try lock.withLock {
+			if let error { throw error }
+			return decisionRows
+		}
+	}
+	func tasks() async throws -> [IntentItem] {
+		try lock.withLock {
+			taskReads += 1
+			if let error { throw error }
+			return taskRows
+		}
+	}
 }
 
 final class StubIntentsQueue: IntentsMessageQueueing, @unchecked Sendable {
@@ -74,9 +90,13 @@ final class StubIntentsMemory: IntentsMemoryStoring, @unchecked Sendable {
 final class StubIntentsIndex: IntentsIndexing, @unchecked Sendable {
 	private let lock = NSLock()
 	var indexed: [[String]] = []
+	var indexedItems: [[String]] = []
 	var removed = 0
 	func replaceAll(with agents: [IntentAgent], workspaceId: String) async {
 		lock.withLock { indexed.append(agents.map(\.name)) }
+	}
+	func replaceItems(with items: [IntentItem]) async {
+		lock.withLock { indexedItems.append(items.map(\.title)) }
 	}
 	func removeAll() async { lock.withLock { removed += 1 } }
 }
@@ -232,6 +252,101 @@ private func direct(_ id: String, with agent: String, archived: Bool = false) ->
 }
 
 // MARK: - Ask
+
+private let approve = IntentItem(id: "d1", kind: .decision, title: "Approve the launch email", subtitle: "Relay")
+private let pricing = IntentItem(id: "d2", kind: .decision, title: "Pricing page wording")
+private let siri = IntentItem(id: "t1", kind: .task, title: "Let Siri find decisions", subtitle: "In progress")
+
+@Suite struct IntentsItemsTests {
+	@Test func refreshCachesAndIndexesDecisionsAndTasksTogether() async {
+		let rig = Rig()
+		rig.backend.decisionRows = [approve, pricing]
+		rig.backend.taskRows = [siri]
+		let service = rig.service()
+		#expect(await service.items(.decision) == [approve, pricing])
+		#expect(await service.items(.task) == [siri])
+		#expect(rig.memory.load(scope).decisions == [approve, pricing])
+		#expect(rig.memory.load(scope).tasks == [siri])
+		#expect(rig.index.indexedItems.first == [approve.title, pricing.title, siri.title])
+	}
+
+	@Test func lookupByIdUsesTheCacheWhenEveryIdIsKnown() async {
+		let rig = Rig()
+		rig.memory.save(IntentsMemory(decisions: [approve, pricing], tasks: [siri]), for: scope)
+		rig.backend.error = URLError(.notConnectedToInternet)
+		let service = rig.service()
+		#expect(await service.items(.decision, ids: ["d2", "d1"]) == [pricing, approve])
+		#expect(await service.items(.task, ids: ["t1"]) == [siri])
+		#expect(rig.backend.taskReads == 0)
+	}
+
+	@Test func anUnknownIdTriggersOneRefreshAndThenIsDropped() async {
+		let rig = Rig()
+		rig.memory.save(IntentsMemory(tasks: [siri]), for: scope)
+		let fresh = IntentItem(id: "t2", kind: .task, title: "New task")
+		rig.backend.taskRows = [siri, fresh]
+		let found = await rig.service().items(.task, ids: ["t2", "gone"])
+		#expect(found == [fresh])
+		#expect(rig.backend.taskReads == 1)
+	}
+
+	@Test func aFailedRefreshKeepsWhatWasCached() async {
+		let rig = Rig()
+		rig.memory.save(IntentsMemory(decisions: [approve]), for: scope)
+		rig.backend.error = URLError(.notConnectedToInternet)
+		#expect(await rig.service().items(.decision) == [approve])
+		#expect(rig.index.indexedItems.isEmpty)
+		#expect(rig.memory.load(scope).decisions == [approve])
+	}
+
+	@Test func searchMatchesTitleOrSubtitleIgnoringCase() async {
+		let rig = Rig()
+		rig.backend.decisionRows = [approve, pricing]
+		let service = rig.service()
+		#expect(await service.items(.decision, matching: " LAUNCH ") == [approve])
+		#expect(await service.items(.decision, matching: "relay") == [approve])
+		#expect(await service.items(.decision, matching: "").count == 2)
+	}
+
+	@Test func signedOutIsEmptyAndWipesTheCacheAndTheIndex() async {
+		var rig = Rig()
+		rig.session = nil
+		rig.memory.save(IntentsMemory(decisions: [approve]), for: scope)
+		#expect(await rig.service().items(.decision).isEmpty)
+		#expect(rig.memory.cleared == 1)
+		#expect(rig.index.removed == 1)
+	}
+
+	@Test func openingAnItemGoesToItsObjectPage() {
+		let service = Rig().service()
+		#expect(service.objectLink(id: "t1") == .object(workspaceId: "ws1", id: "t1"))
+		#expect(service.objectLink(id: "../x") == nil)
+		var signedOut = Rig()
+		signedOut.session = nil
+		#expect(signedOut.service().objectLink(id: "t1") == nil)
+	}
+
+	@Test func memorySavedBeforeDecisionsExistedStillDecodes() throws {
+		let old = Data(#"{"agents":[{"id":"relay","name":"Relay","role":"Triage"}],"threads":{"relay":"c1"}}"#.utf8)
+		let memory = try JSONDecoder().decode(IntentsMemory.self, from: old)
+		#expect(memory.agents == [relay])
+		#expect(memory.threads == ["relay": "c1"])
+		#expect(memory.decisions.isEmpty && memory.tasks.isEmpty)
+	}
+
+	@Test func onlyOpenTasksAreOfferedWithAReadableStatus() {
+		let rows = [
+			WorkObject(id: "a", type: "task", title: "Open one", status: "in_progress"),
+			WorkObject(id: "b", type: "task", title: "Finished", status: "done"),
+			WorkObject(id: "c", type: "task", title: nil, status: "todo"),
+			WorkObject(id: "d", type: "task", title: "Dropped", status: "cancelled"),
+		]
+		let items = APIIntentsBackend.openTasks(rows)
+		#expect(items.map(\.id) == ["a", "c"])
+		#expect(items.map(\.subtitle) == ["In progress", "Todo"])
+		#expect(items[1].title == "Untitled")
+	}
+}
 
 @Suite struct IntentsAskTests {
 	@Test func queuesIntoAKnownThreadWithoutTouchingTheNetwork() async throws {
