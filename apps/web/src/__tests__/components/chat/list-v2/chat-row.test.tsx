@@ -153,6 +153,35 @@ describe('ChatRow', () => {
 		expect(screen.queryByText('Some old topic')).not.toBeInTheDocument()
 	})
 
+	it('leads a topical chat with its subject and puts the agent name on the second line', () => {
+		renderRow(chat())
+		const subject = screen.getByText('Billing retries')
+		const agent = screen.getByText('Forge')
+		expect(subject.compareDocumentPosition(agent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	})
+
+	it('draws a person as a circle and an agent as a rounded square', () => {
+		const person = {
+			actorId: 'p1',
+			actorName: 'Priya Rao',
+			actorType: 'human',
+			joinedAt: null,
+			addedBy: null,
+		}
+		const { unmount } = render(
+			<ChatRow
+				workspaceId="ws-1"
+				conversation={chat({ participants: [chat().participants[0], person] })}
+				actions={actions()}
+			/>,
+			{ wrapper: TestWrapper },
+		)
+		expect(screen.getByTitle('Priya Rao').style.borderRadius).toBe('50%')
+		unmount()
+		renderRow(chat())
+		expect(screen.getByTitle('Forge').style.borderRadius).toBe('30%')
+	})
+
 	it('shows a # tile for a team channel and the avatar for other chats', () => {
 		const { unmount } = render(
 			<ChatRow workspaceId="ws-1" conversation={chat({ tags: ['Growth'] })} actions={actions()} />,
