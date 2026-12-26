@@ -46,6 +46,13 @@ struct ForYouUrgencyTests {
 		#expect(u?.isHot == false)
 	}
 
+	@Test func aWaitShowsNoWordsButBlockingAndDueDo() {
+		// The card already says "Chief of Staff \u{00B7} 2d ago", so a plain wait keeps only its dot.
+		#expect(ForYouUrgency.make(for: card(age: 2 * 86_400 + 60), agent: "Forge")?.shownText == nil)
+		#expect(ForYouUrgency.make(for: card(status: "blocked"), agent: "Forge")?.shownText == "Holding up Forge")
+		#expect(ForYouUrgency.make(for: card(summary: "The note is due 15 Oct."), agent: "Forge")?.shownText == "Due 15 Oct")
+	}
+
 	@Test func anAskUnderTwoDaysOldHasNoChip() {
 		#expect(ForYouUrgency.make(for: card(age: 86_400 + 60), agent: "Forge") == nil)
 	}

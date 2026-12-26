@@ -287,7 +287,8 @@ struct DecisionCardView: View {
 		entry.urgency.flatMap { $0.kind == .due ? nil : $0 }
 	}
 
-	/// The one chip: why it is here. Blocking is the signal colour, a plain wait is neutral.
+	/// The one chip: why it is here. Blocking is the signal colour, a plain wait is neutral. The wide
+	/// card has no meta line with the age, so a plain wait keeps its words here ("Asked 2 days ago").
 	@ViewBuilder private var statusChips: some View {
 		if isWaiting || shownUrgency != nil || entry.backFromLater {
 			HStack(spacing: MaskinSpace.s3) {
@@ -741,10 +742,10 @@ extension DecisionCardView {
 
 	/// The status dot and word: why it is urgent, "Update", "Waiting for X", "Back again". A plain ask
 	/// carries no word: the section header already says "Needs you".
-	fileprivate var rowStatus: (text: String, hot: Bool)? {
+	fileprivate var rowStatus: (text: String?, hot: Bool)? {
 		if entry.backFromLater { return ("Back again", true) }
 		switch entry.bucket {
-		case .needs: return shownUrgency.map { ($0.text, $0.isHot) }
+		case .needs: return shownUrgency.map { ($0.shownText, $0.isHot) }
 		case .fyi: return ("Update", false)
 		case .waiting: return ("Waiting for \(agent?.name ?? sender ?? "an agent")", false)
 		case .done: return nil
@@ -765,9 +766,11 @@ extension DecisionCardView {
 			if let status = rowStatus {
 				Circle().fill(status.hot ? MaskinColor.sig : MaskinColor.ink5).frame(width: 7, height: 7)
 					.accessibilityHidden(true)
-				Text(status.text)
-					.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
-					.foregroundStyle(status.hot ? MaskinColor.sigInk : MaskinColor.ink4)
+				if let text = status.text {
+					Text(text)
+						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
+						.foregroundStyle(status.hot ? MaskinColor.sigInk : MaskinColor.ink4)
+				}
 			}
 			Text(rowMetaText)
 				.font(MaskinTypeface.sans(MaskinFontSize.t13))
