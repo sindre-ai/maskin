@@ -528,8 +528,10 @@ jobs:
     # success, and each step below does its work only when the e2e area changed.
     # build-e2e is skipped when the e2e area did not change, and a job that needs a skipped job is
     # skipped too, so the `if` lets the shards run in that case. It still stops them when lint
-    # failed or the build failed or was cancelled, the same as the old `needs: lint-typecheck`.
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.lint-typecheck.result == 'success' && (needs.build-e2e.result == 'success' || needs.build-e2e.result == 'skipped') }}
+    # failed, the same as the old `needs: lint-typecheck`. A failed build-e2e does NOT skip the
+    # shards: a skipped required check reads as passed, so a broken build would merge. The first
+    # step fails each shard instead, as the in-shard `pnpm build` used to.
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.lint-typecheck.result == 'success' && (needs.build-e2e.result == 'success' || needs.build-e2e.result == 'skipped' || needs.build-e2e.result == 'failure') }}
     runs-on: ubuntu-24.04
     # Pinned: ubuntu-latest moved to 26.04, which Playwright cannot install chromium on
     # ("does not support chromium on ubuntu26.04-x64"). Unpin once Playwright supports it.
@@ -559,6 +561,12 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
+      - name: Fail when the shared build failed
+        if: needs.build-e2e.result == 'failure'
+        run: |
+          echo "::error::build-e2e failed, so there is no build output for this shard. See that job."
+          exit 1
+
       - uses: actions/checkout@v6
         if: needs.changes.outputs.e2e == 'true'
 
