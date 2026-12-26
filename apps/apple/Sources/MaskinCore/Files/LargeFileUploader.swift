@@ -95,8 +95,9 @@ public struct LargeFileUploader: Sendable {
 		var sizeBytes: Int
 	}
 
+	/// `progress` gets the share of the file stored after each part.
 	public func upload(
-		name: String, mimeType: String, fileURL: URL, sizeBytes: Int
+		name: String, mimeType: String, fileURL: URL, sizeBytes: Int, progress: ChatUploadProgress? = nil
 	) async throws -> ChatAttachmentRef {
 		guard sizeBytes > 0, sizeBytes <= FileUploadLimits.maxLargeFileBytes else {
 			throw ChatsError("That file is over the 5 GB limit.")
@@ -104,12 +105,38 @@ public struct LargeFileUploader: Sendable {
 		let started = try await start(name: name, mimeType: mimeType, sizeBytes: sizeBytes)
 		let stored: [StoredPart]
 		do {
-			stored = try await putParts(started, fileURL: fileURL, sizeBytes: sizeBytes)
+			stored = try await putParts(started, fileURL: fileURL, sizeBytes: sizeBytes, progress: progress)
 		} catch {
 			await abandon(started.upload_id)
 			throw error
 		}
 		let row = try await complete(uploadID: started.upload_id, parts: stored)
+		return ChatAttachmentRef(fileID: row.id, name: row.name, mimeType: row.mimeType, sizeBytes: row.sizeBytes)
+	}
+
+	/// A file the JSON route takes (`POST /api/files`, base64), sent by hand rather than through the generated client so
+	/// the bytes going out can be counted. `progress` gets the share of the request body sent so far.
+	public func uploadInline(
+		name: String, mimeType: String, data: Data, progress: @escaping ChatUploadProgress
+	) async throws -> ChatAttachmentRef {
+		struct InlineBody: Encodable {
+			var name: String
+			var mime_type: String
+			var content: String
+			var encoding = "base64"
+		}
+		let body = try JSONEncoder().encode(InlineBody(name: name, mime_type: mimeType, content: data.base64EncodedString()))
+		var request = await makeRequest(method: "POST", path: "api/files", body: body, idempotencyKey: nil)
+		request.httpBody = nil
+		request.timeoutInterval = 300
+		let (reply, response) = try await transport.session.upload(
+			for: request, from: body, delegate: UploadSendProgress(progress))
+		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+		guard (200..<300).contains(status) else {
+			throw status >= 500 ? ChatsError("The upload failed on the server. Try again.") : Self.failure(status: status)
+		}
+		let row = try Self.decode(FileRow.self, from: reply)
+		progress(1)
 		return ChatAttachmentRef(fileID: row.id, name: row.name, mimeType: row.mimeType, sizeBytes: row.sizeBytes)
 	}
 
@@ -126,7 +153,9 @@ public struct LargeFileUploader: Sendable {
 	}
 
 	/// The parts, in order. Each is read from disk only when its turn comes and dropped after its PUT.
-	private func putParts(_ started: StartResponse, fileURL: URL, sizeBytes: Int) async throws -> [StoredPart] {
+	private func putParts(
+		_ started: StartResponse, fileURL: URL, sizeBytes: Int, progress: ChatUploadProgress?
+	) async throws -> [StoredPart] {
 		let handle = try FileHandle(forReadingFrom: fileURL)
 		defer { try? handle.close() }
 		var stored: [StoredPart] = []
@@ -139,6 +168,7 @@ public struct LargeFileUploader: Sendable {
 			}
 			let etag = try await putWithRetry(url: url, handle: handle, offset: offset, length: length)
 			stored.append(StoredPart(part_number: part.part_number, etag: etag))
+			progress?(Double(min(offset + length, sizeBytes)) / Double(sizeBytes))
 		}
 		return stored
 	}
@@ -256,5 +286,22 @@ public struct LargeFileUploader: Sendable {
 		} catch {
 			throw ChatsError("Maskin sent a reply this version can't read.")
 		}
+	}
+}
+
+/// Turns URLSession's "sent N of M bytes" calls into a 0 to 1 share.
+final class UploadSendProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+	private let report: ChatUploadProgress
+
+	init(_ report: @escaping ChatUploadProgress) {
+		self.report = report
+	}
+
+	func urlSession(
+		_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+		totalBytesExpectedToSend: Int64
+	) {
+		guard totalBytesExpectedToSend > 0 else { return }
+		report(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
 	}
 }

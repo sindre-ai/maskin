@@ -130,6 +130,16 @@ struct LargeFileUploaderTests {
 		#expect(done["parts"] == [.init(part_number: 1, etag: "\"etag-1\""), .init(part_number: 2, etag: "\"etag-2\"")])
 	}
 
+	@Test("progress is reported after each part as the share of the file stored")
+	func reportsProgressPerPart() async throws {
+		let url = try tempFile("abcdef")
+		defer { try? FileManager.default.removeItem(at: url) }
+		let box = ProgressBox()
+		_ = try await uploader().upload(
+			name: "Report.pdf", mimeType: "application/pdf", fileURL: url, sizeBytes: 6, progress: { box.add($0) })
+		#expect(box.values == [4.0 / 6.0, 1.0])
+	}
+
 	@Test("a part that fails is tried again, up to three times")
 	func retriesAPart() async throws {
 		let url = try tempFile("abcdef")
@@ -164,4 +174,11 @@ struct LargeFileUploaderTests {
 		}
 		#expect(seen.isEmpty)
 	}
+}
+
+private final class ProgressBox: @unchecked Sendable {
+	private let lock = NSLock()
+	private var all: [Double] = []
+	func add(_ value: Double) { lock.withLock { all.append(value) } }
+	var values: [Double] { lock.withLock { all } }
 }
