@@ -211,7 +211,14 @@ describe('MandatPage', () => {
 					narrowedBy: 1,
 					groupRungs: { posts: 'ask' },
 					limits: [
-						{ rung: 'tell', audience: null, initiator: null, maxAmount: null, maxPerDay: 3 },
+						{
+							rung: 'tell',
+							audience: null,
+							initiator: null,
+							maxAmount: null,
+							maxPerDay: 3,
+							actionTypes: null,
+						},
 					],
 				},
 			],

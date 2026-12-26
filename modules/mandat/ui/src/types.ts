@@ -46,6 +46,8 @@ export interface MandatLimit {
 	initiator: string | null
 	maxAmount: number | null
 	maxPerDay: number | null
+	/** The action types the rule covers. Null covers every type. */
+	actionTypes: string[] | null
 }
 
 export interface MandatGrant {
@@ -133,6 +135,8 @@ export interface WhoMayRule {
 	tier: Tier
 	maxAmount: number | null
 	maxPerDay: number | null
+	/** The action types the rule covers. Null covers every type. */
+	actionTypes: string[] | null
 	/** The host's one sentence for the rule, the same words the For You card uses. */
 	sentence: string
 }
@@ -164,6 +168,8 @@ export interface RuleChange {
 	tier: Tier
 	maxAmount: number | null
 	maxPerDay: number | null
+	/** Null covers every action type. */
+	actionTypes: string[] | null
 	/** The rule being edited, when there is one. */
 	replaces: string | null
 	via: 'who_may'

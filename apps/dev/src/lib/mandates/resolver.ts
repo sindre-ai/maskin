@@ -452,6 +452,58 @@ export async function countToday(
 	return Number(row?.count ?? 0)
 }
 
+/**
+ * How many actions of one kind (a row's kind: email, tool:gmail, ...) this agent did today without
+ * a person's yes. This is the number a row's per-day limit is compared with. It is counted in the
+ * same daily counter as the daily cap, under its own key, so the two cannot disagree about "today".
+ */
+export async function countKindToday(
+	db: Database,
+	p: { workspaceId: string; agentId: string; kind: string },
+): Promise<number> {
+	const key = kindDayKey(p.agentId, p.kind)
+	const [row] = await db
+		.select({ count: sql<string>`${events.data}->>'count'` })
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, p.workspaceId),
+				eq(events.action, ACCESS_DAILY_COUNT_ACTION),
+				sql`${events.data}->>'key' = ${key}`,
+			),
+		)
+		.orderBy(sql`${events.id} desc`)
+		.limit(1)
+	return Number(row?.count ?? 0)
+}
+
+const kindDayKey = (agentId: string, kind: string): string => `${agentId}:kind:${kind}:${dayKey()}`
+
+/** An action of this kind went out with no person's yes: it counts against a per-day limit. Never throws. */
+export async function countKindAction(
+	db: Database,
+	p: { workspaceId: string; agentId: string; kind: string; tag?: CapabilityTag; items?: number },
+): Promise<void> {
+	if (p.tag === 'read') return
+	try {
+		await bumpCounter(db, {
+			workspaceId: p.workspaceId,
+			actorId: p.agentId,
+			action: ACCESS_DAILY_COUNT_ACTION,
+			entityType: 'actor',
+			entityId: p.agentId,
+			key: kindDayKey(p.agentId, p.kind),
+			by: p.items ?? 1,
+			data: { kind: p.kind, day: dayKey() },
+		})
+	} catch (err) {
+		logger.warn('Could not count an action of a kind', {
+			workspaceId: p.workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+	}
+}
+
 async function bumpDailyCount(
 	db: Database,
 	p: {

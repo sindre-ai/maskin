@@ -9,6 +9,8 @@ import { recordGateDecision } from './record'
 import {
 	type AccessDoor,
 	countAllowedCall,
+	countKindAction,
+	countKindToday,
 	isAgentStopped,
 	protectionCause,
 	protectionsFor,
@@ -176,7 +178,16 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 	try {
 		const rows = await loadMandateRows(db, workspaceId)
 		const grants = await loadCapabilityGrants(db, workspaceId)
+		// Today's count is read only when a rule for this provider's tools has a per-day limit.
+		const kind = toolRowKind(provider)
+		const hasDayLimit =
+			rows.some((r) => r.kind === kind && r.maxPerDay != null) ||
+			grants.some((g) => g.capability === kind && g.maxPerDay != null)
+		const volumeToday = hasDayLimit
+			? await countKindToday(db, { workspaceId, agentId: actorId, kind })
+			: 0
 		const facts = {
+			volumeToday,
 			provider,
 			toolName: input.name,
 			args: input.args,
@@ -240,6 +251,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				tag,
 				items,
 			})
+			await countKindAction(db, { workspaceId, agentId: actorId, kind: capability, tag, items })
 			return { answer: 'allow' }
 		}
 
@@ -273,6 +285,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				tag,
 				items,
 			})
+			await countKindAction(db, { workspaceId, agentId: actorId, kind: capability, tag, items })
 			return { answer: 'allow' }
 		}
 		return { answer: 'hold', text: `${hold.message} ${wording.cause} ${wording.changedBy}` }

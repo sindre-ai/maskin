@@ -146,8 +146,9 @@ export const lookUpSettlingRule: SettleLookup = async (db, question) => {
 	if (decision.outcome !== 'allow' && decision.outcome !== 'check') return null
 	const row = rows.find((r) => r.id === decision.inputs.rowId)
 	if (!row) return null
-	// A limit on the row (an amount, a volume per day) cannot be measured from a card: a person decides.
-	if (row.maxAmount != null || row.maxPerDay != null) return null
+	// A limit on the row (an amount, a volume per day, action types) cannot be measured from a card:
+	// a person decides.
+	if (row.maxAmount != null || row.maxPerDay != null || row.actionTypes != null) return null
 	return {
 		settledBy: 'rule',
 		summary: `the ${MANDATE_TIER_LABELS[row.tier]} rule for this kind of send`,

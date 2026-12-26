@@ -671,6 +671,8 @@ export const mandates = pgTable(
 		tier: text('tier').$type<MandateTier>().notNull(),
 		maxAmount: numeric('max_amount'),
 		maxPerDay: integer('max_per_day'),
+		// The action types the row covers (create, update, send, delete, ...). Null covers them all.
+		actionTypes: text('action_types').array(),
 		source: text('source').$type<MandateSource>().notNull(),
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		// Why the system lowered a row, when it did.
@@ -730,6 +732,8 @@ export const capabilityGrants = pgTable(
 		initiator: text('initiator').$type<MandateInitiator>(),
 		maxAmount: numeric('max_amount'),
 		maxPerDay: integer('max_per_day'),
+		// The action types the grant covers (create, update, send, delete, ...). Null covers them all.
+		actionTypes: text('action_types').array(),
 		source: text('source').$type<MandateSource>().notNull(),
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		cause: text('cause'),
@@ -763,7 +767,7 @@ export const capabilityGrants = pgTable(
 		),
 		check(
 			'capability_grants_own_shape',
-			sql`${t.narrows} OR (${t.agentId} IS NOT NULL AND ${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL)`,
+			sql`${t.narrows} OR (${t.agentId} IS NOT NULL AND ${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL AND ${t.actionTypes} IS NULL)`,
 		),
 		check(
 			'capability_grants_narrows_rung',

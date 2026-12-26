@@ -47,6 +47,7 @@ const data: WhoMayData = {
 					tier: 'ask',
 					maxAmount: null,
 					maxPerDay: 5,
+					actionTypes: null,
 					sentence:
 						'Alma asks a person first on Email, to someone new, when another agent started the run, up to 5 a day.',
 				},
@@ -105,6 +106,22 @@ describe('WhoMaySheet', () => {
 			replaces: 'r1',
 			via: 'who_may',
 		})
+	})
+
+	it('saves the action types that are ticked, and none when nothing is ticked', async () => {
+		const { onSaveRule } = open()
+		fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+		fireEvent.click(screen.getByLabelText('Create'))
+		fireEvent.click(screen.getByLabelText('Update'))
+		fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(onSaveRule).toHaveBeenCalledTimes(1))
+		expect(onSaveRule.mock.calls[0]?.[0]).toMatchObject({ actionTypes: ['create', 'update'] })
+		// The sheet closes the editor after the save resolves. Reopen only once it has.
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull())
+		fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+		fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(onSaveRule).toHaveBeenCalledTimes(2))
+		expect(onSaveRule.mock.calls[1]?.[0]).toMatchObject({ actionTypes: null })
 	})
 
 	it('adds a rule for every agent with no scope', async () => {

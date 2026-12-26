@@ -184,7 +184,14 @@ describe('composeGrantsPage', () => {
 		const grant = withGroups.grants[0]
 		expect(grant?.groupRungs).toEqual({ posts: 'ask' })
 		expect(grant?.limits).toEqual([
-			{ rung: 'tell', audience: 'existing_thread', initiator: null, maxAmount: null, maxPerDay: 3 },
+			{
+				rung: 'tell',
+				audience: 'existing_thread',
+				initiator: null,
+				maxAmount: null,
+				maxPerDay: 3,
+				actionTypes: null,
+			},
 		])
 		expect(withGroups.things[0]?.groups.map((g) => g.key)).toContain('posts')
 	})

@@ -34,6 +34,8 @@ export interface MandateRowInput {
 	maxAmount?: number | null
 	/** From this many actions of the kind today the row asks. */
 	maxPerDay?: number | null
+	/** The action types the row covers. null or missing covers every type. Any other type asks. */
+	actionTypes?: string[] | null
 	source: MandateSource
 }
 
@@ -65,14 +67,22 @@ export interface ActionDescription {
 	amount?: number | null
 	/** How many actions of this kind the agent already did today. */
 	volumeToday?: number
+	/**
+	 * The type of the action (create, update, send, post, delete, ...), read from the server's own
+	 * record of the call and never from the agent. Missing when the door cannot tell.
+	 */
+	actionType?: string | null
 }
+
+/** Which limit of a row an action went over. */
+export type RowLimit = 'amount' | 'volume' | 'action_type'
 
 export type DecisionCause =
 	| { source: 'read'; level: 'read' }
 	| { source: 'floor'; floorId: FloorId }
 	| { source: 'own_work' }
 	| { source: 'direct_call'; tier: MandateTier; rowId: string }
-	| { source: 'row'; rowId: string; tier: MandateTier; limit?: 'amount' | 'volume' }
+	| { source: 'row'; rowId: string; tier: MandateTier; limit?: RowLimit }
 	| { source: 'level'; level: 'draft' | 'full' }
 	| { source: 'unplaced' }
 	| { source: 'no_rule' }

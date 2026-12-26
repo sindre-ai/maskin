@@ -203,15 +203,18 @@ public struct AccessLimit: Decodable, Equatable, Sendable {
 	public var initiator: String?
 	public var maxAmount: Double?
 	public var maxPerDay: Int?
+	/// The action types the rule covers. Nil covers every type.
+	public var actionTypes: [String]?
 	public init(
 		rung: String, audience: String? = nil, initiator: String? = nil, maxAmount: Double? = nil,
-		maxPerDay: Int? = nil
+		maxPerDay: Int? = nil, actionTypes: [String]? = nil
 	) {
 		self.rung = rung
 		self.audience = audience
 		self.initiator = initiator
 		self.maxAmount = maxAmount
 		self.maxPerDay = maxPerDay
+		self.actionTypes = actionTypes
 	}
 
 	static let audienceWords: [String: String] = [
@@ -238,6 +241,9 @@ public struct AccessLimit: Decodable, Equatable, Sendable {
 			parts.append("Up to \(shown)")
 		}
 		if let maxPerDay { parts.append("At most \(maxPerDay) a day") }
+		if let actionTypes, !actionTypes.isEmpty {
+			parts.append("Only " + actionTypes.map { WhoMayWords.actionType($0) }.joined(separator: ", "))
+		}
 		return parts.joined(separator: " · ")
 	}
 }
@@ -342,12 +348,14 @@ public struct WhoMayRule: Decodable, Equatable, Identifiable, Sendable {
 	public var tier: String
 	public var maxAmount: Double?
 	public var maxPerDay: Int?
+	/// The action types the rule covers. Nil covers every type.
+	public var actionTypes: [String]?
 	public var sentence: String
 
 	public init(
 		id: String, agentId: String? = nil, agentName: String? = nil, audience: String? = nil,
 		initiator: String? = nil, tier: String, maxAmount: Double? = nil, maxPerDay: Int? = nil,
-		sentence: String
+		actionTypes: [String]? = nil, sentence: String
 	) {
 		self.id = id
 		self.agentId = agentId
@@ -357,6 +365,7 @@ public struct WhoMayRule: Decodable, Equatable, Identifiable, Sendable {
 		self.tier = tier
 		self.maxAmount = maxAmount
 		self.maxPerDay = maxPerDay
+		self.actionTypes = actionTypes
 		self.sentence = sentence
 	}
 }
@@ -370,13 +379,15 @@ public struct WhoMayRuleDraft: Equatable, Sendable {
 	public var initiator: String?
 	public var maxAmount: Double?
 	public var maxPerDay: Int?
+	/// The action types the rule covers. Nil covers every type.
+	public var actionTypes: [String]?
 	/// The rule being changed, when there is one.
 	public var replaces: WhoMayRule?
 
 	public init(
 		kind: String, agentId: String? = nil, tier: String, audience: String? = nil,
 		initiator: String? = nil, maxAmount: Double? = nil, maxPerDay: Int? = nil,
-		replaces: WhoMayRule? = nil
+		actionTypes: [String]? = nil, replaces: WhoMayRule? = nil
 	) {
 		self.kind = kind
 		self.agentId = agentId
@@ -385,6 +396,7 @@ public struct WhoMayRuleDraft: Equatable, Sendable {
 		self.initiator = initiator
 		self.maxAmount = maxAmount
 		self.maxPerDay = maxPerDay
+		self.actionTypes = actionTypes
 		self.replaces = replaces
 	}
 
@@ -431,6 +443,20 @@ public enum WhoMayWords {
 		"internal", "existing_thread", "warm_contact", "first_contact", "public",
 	]
 	public static let initiators = ["person", "routine", "agent", "unknown"]
+
+	public static func actionType(_ raw: String) -> String {
+		switch raw {
+		case "create": "Create"
+		case "update": "Update"
+		case "send": "Send"
+		case "post": "Post"
+		case "delete": "Delete"
+		case "remove": "Remove"
+		default: raw
+		}
+	}
+
+	public static let actionTypes = ["create", "update", "send", "post", "delete", "remove"]
 }
 
 /// One switch of a new protection. `GET /api/access/protections`. Off means it only counts.

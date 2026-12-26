@@ -11,6 +11,8 @@ import {
 	ACCESS_CHANGE_REFUSED_ACTION,
 	ACCESS_WOULD_HAVE_STOPPED_ACTION,
 	countAllowedCall,
+	countKindAction,
+	countKindToday,
 	isAgentStopped,
 	protectionsFor,
 	resumeAgent,
@@ -311,6 +313,34 @@ describe('the new protections start in shadow', () => {
 		expect((await ask()).result.rung).toBe('do')
 		await countAllowedCall(db as Database, { ...facts, items: 20 })
 		expect((await ask()).result.rung).toBe('ask')
+	})
+})
+
+describe('the count a per-day limit reads', () => {
+	it('counts actions per agent and kind, items and all, and ignores a read', async () => {
+		const s = await setup()
+		const other = await insertActor(db, { type: 'agent' })
+		const key = { workspaceId: s.ws.id, agentId: s.agent.id, kind: 'tool:linear' }
+		expect(await countKindToday(db as Database, key)).toBe(0)
+		await countKindAction(db as Database, key)
+		await countKindAction(db as Database, { ...key, items: 3 })
+		await countKindAction(db as Database, { ...key, tag: 'read', items: 9 })
+		expect(await countKindToday(db as Database, key)).toBe(4)
+		expect(await countKindToday(db as Database, { ...key, kind: 'tool:slack' })).toBe(0)
+		expect(await countKindToday(db as Database, { ...key, agentId: other.id })).toBe(0)
+	})
+
+	it('a tool call that goes through counts once against its kind', async () => {
+		const s = await setup()
+		const session = await insertSession(s)
+		expect((await writeCall(s, session.id)).answer).toBe('allow')
+		expect(
+			await countKindToday(db as Database, {
+				workspaceId: s.ws.id,
+				agentId: s.agent.id,
+				kind: 'tool:linear',
+			}),
+		).toBe(1)
 	})
 })
 

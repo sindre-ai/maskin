@@ -137,6 +137,7 @@ export interface OverviewRow {
 	source: string
 	maxAmount: number | null
 	maxPerDay: number | null
+	actionTypes: string[] | null
 	effective: RowEffective[]
 	history: RowHistory[]
 	/** Where this row's kind stands against the fixed rehearsal bar. */
@@ -947,6 +948,7 @@ export async function buildMandatesOverview(
 			source: r.source,
 			maxAmount: r.maxAmount ?? null,
 			maxPerDay: r.maxPerDay ?? null,
+			actionTypes: r.actionTypes ?? null,
 			effective,
 			history: history.get(r.id) ?? [],
 			bar: barByKind.get(r.kind) ?? barOf(emptyScore(r.kind)),

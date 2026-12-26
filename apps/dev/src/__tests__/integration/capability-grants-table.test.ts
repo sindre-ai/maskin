@@ -83,6 +83,9 @@ describe('the capability grants table', () => {
 		).rejects.toThrow()
 		await expect(db.insert(capabilityGrants).values({ ...base, maxPerDay: 1 })).rejects.toThrow()
 		await expect(db.insert(capabilityGrants).values({ ...base, maxAmount: '5' })).rejects.toThrow()
+		await expect(
+			db.insert(capabilityGrants).values({ ...base, actionTypes: ['create'] }),
+		).rejects.toThrow()
 	})
 
 	it('refuses an exception that loosens (Off, Read or Do), and values outside the ladder', async () => {
