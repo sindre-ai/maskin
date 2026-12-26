@@ -554,7 +554,7 @@ struct AgentDetailContent: View {
 	@ViewBuilder private var recentBlock: some View {
 		let rows = store.visibleRecent
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-			MonoLabel("Recent")
+			SectionLabel("Recent")
 			if rows.isEmpty && store.phase == .loaded {
 				Text("No runs yet.").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 			}

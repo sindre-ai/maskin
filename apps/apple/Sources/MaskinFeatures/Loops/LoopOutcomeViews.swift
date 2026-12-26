@@ -57,6 +57,7 @@ struct OutcomeFeatureCard: View {
 			OutcomeLivePreview(environment: environment, fileID: output.id, name: output.name)
 				.frame(height: height)
 				.background(MaskinSurface.cardInset2)
+				.overlay(alignment: .bottom) { Rectangle().fill(MaskinSurface.line).frame(height: 1) }
 			OutcomeCaption(output: output)
 				.padding(MaskinSpace.s8)
 		}
@@ -147,6 +148,8 @@ private struct OutcomeLivePreview: View {
 					.frame(width: geo.size.width * Self.zoomOut, height: geo.size.height * Self.zoomOut)
 					.scaleEffect(1 / Self.zoomOut, anchor: .topLeading)
 					.frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+					// A page is drawn on fixed light paper in both modes; the states below keep the card's own colours.
+					.background(MaskinSurface.paper)
 					.accessibilityLabel("Preview of \(name)")
 			case .unavailable:
 				VStack(spacing: MaskinSpace.s5) {

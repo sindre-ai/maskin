@@ -56,6 +56,9 @@ public enum ProfileMenuItem: String, CaseIterable, Hashable, Identifiable, Senda
 		}
 	}
 
+	/// Account is not a row of the list: the Profile card at the top opens it, so a row would be a second way in.
+	var isListed: Bool { self != .account }
+
 	/// These belong to a workspace; without one there is nothing to open.
 	var needsWorkspace: Bool {
 		switch self {
@@ -70,7 +73,7 @@ public enum ProfileMenuItem: String, CaseIterable, Hashable, Identifiable, Senda
 public enum ProfileMenu {
 	/// The rows of one section, in order.
 	public static func items(in group: ProfileMenuGroup, hasWorkspace: Bool) -> [ProfileMenuItem] {
-		ProfileMenuItem.allCases.filter { $0.group == group && (hasWorkspace || !$0.needsWorkspace) }
+		ProfileMenuItem.allCases.filter { $0.group == group && $0.isListed && (hasWorkspace || !$0.needsWorkspace) }
 	}
 }
 
@@ -91,7 +94,8 @@ public enum SettingsPageRow: String, CaseIterable, Hashable, Sendable {
 		/// The advanced section is one row with no header.
 		public var title: String? {
 			switch self {
-			case .account: "Account"
+			// Not "Account": the first row of this section is also called Account.
+			case .account: "You"
 			case .preferences: "Preferences"
 			case .workspace: "Workspace"
 			case .access: "Agents and access"
