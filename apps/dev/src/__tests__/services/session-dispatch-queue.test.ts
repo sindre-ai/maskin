@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	type DispatchFn,
 	type DispatchResult,
+	PREVIOUS_RUN_RETRY_MS,
+	PREVIOUS_RUN_WAIT_CAP_MS,
 	SessionDispatchQueue,
 	dispatchIdempotencyKey,
 } from '../../services/session-dispatch-queue'
@@ -481,6 +483,50 @@ describe('SessionDispatchQueue.tick — outcomes', () => {
 		expect(after1.lastError).toBe('connection refused')
 		// attempt 1 → 1000ms backoff
 		expect(after1.nextAttemptAt.getTime()).toBe(Date.now() + 1_000)
+	})
+
+	it('keeps waiting without spending attempts while the previous run is still ending', async () => {
+		const row = aDispatchRow({ attempt: 2, maxAttempts: 3 })
+		const { db, dispatchRows, sessionRows } = makeFakeDb({
+			dispatchRows: [row],
+			sessionRows: [aSessionRow()],
+		})
+		const queue = makeQueue(db, async () => ({
+			kind: 'transient_failure',
+			error: 'agent-server returned 409: previous_run_still_ending',
+			previousRunEnding: true,
+		}))
+
+		await queue.tick()
+
+		const after = dispatchRows[0]
+		if (!after) throw new Error('row missing')
+		expect(after.status).toBe('pending')
+		expect(after.attempt).toBe(2) // the attempt claimed for this try was handed back
+		expect(after.nextAttemptAt.getTime()).toBe(Date.now() + PREVIOUS_RUN_RETRY_MS)
+		expect(sessionRows[0]?.status).not.toBe('failed')
+	})
+
+	it('spends attempts again once the previous run has not ended within the wait cap', async () => {
+		const row = aDispatchRow({
+			attempt: 2,
+			maxAttempts: 3,
+			createdAt: new Date(Date.now() - PREVIOUS_RUN_WAIT_CAP_MS - 1_000),
+		})
+		const { db, dispatchRows, sessionRows } = makeFakeDb({
+			dispatchRows: [row],
+			sessionRows: [aSessionRow()],
+		})
+		const queue = makeQueue(db, async () => ({
+			kind: 'transient_failure',
+			error: 'agent-server returned 409: previous_run_still_ending',
+			previousRunEnding: true,
+		}))
+
+		await queue.tick()
+
+		expect(dispatchRows[0]?.status).toBe('failed')
+		expect(sessionRows[0]?.status).toBe('failed')
 	})
 
 	it('exhausting maxAttempts marks the row and the session failed', async () => {

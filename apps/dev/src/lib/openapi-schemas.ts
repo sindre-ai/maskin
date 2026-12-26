@@ -640,6 +640,7 @@ export const postMessageResponseSchema = messageResponseSchema.extend({
 				session_id: z.string().uuid(),
 				previous_session_id: z.string().uuid(),
 			}),
+			z.object({ mode: z.literal('held'), session_id: z.string().uuid() }),
 			z.object({
 				mode: z.literal('not_delivered'),
 				session_id: z.string().uuid(),

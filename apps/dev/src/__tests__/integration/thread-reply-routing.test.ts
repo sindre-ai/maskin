@@ -1,6 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { conversationParticipants, messages, workspaceMembers } from '@maskin/db/schema'
+import { conversationParticipants, messages, sessions, workspaceMembers } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { vi } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
@@ -149,19 +149,30 @@ describe('Thread replies reach the sub-chat in the thread', () => {
 		expect(body.delivered_to_session?.session_id).toBe(newest?.id)
 	})
 
-	it('says so, and still posts, when the sub-chat cannot take a message yet', async () => {
+	it('holds the reply for a sub-chat that is still starting and delivers it once it runs', async () => {
 		const session = await subChat({ status: 'starting' })
 		const res = await reply(replierId, { content: 'hello?', thread_root_id: rootId })
 		expect(res.status).toBe(201)
 		const body = (await res.json()) as {
-			delivered_to_session?: { mode: string; session_id: string; reason: string }
+			delivered_to_session?: { mode: string; session_id: string }
 		}
-		expect(body.delivered_to_session).toMatchObject({
-			mode: 'not_delivered',
-			session_id: session?.id,
-		})
-		expect(body.delivered_to_session?.reason).toMatch(/starting/)
+		expect(body.delivered_to_session).toEqual({ mode: 'held', session_id: session?.id })
 		expect(sessionManager.writeInput).not.toHaveBeenCalled()
+
+		await db
+			.update(sessions)
+			.set({ status: 'running' })
+			.where(eq(sessions.id, session?.id as string))
+		await vi.waitFor(() => expect(sessionManager.writeInput).toHaveBeenCalledTimes(1), {
+			timeout: 8_000,
+		})
+		expect(sessionManager.writeInput).toHaveBeenCalledWith(
+			session?.id,
+			{ type: 'user', message: { role: 'user', content: 'hello?' } },
+			undefined,
+			undefined,
+			{ maskin_actor_id: replierId },
+		)
 	})
 
 	it('reports a failed write instead of failing the post', async () => {
