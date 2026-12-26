@@ -14,6 +14,7 @@ export type ReadVerdict = 'fine' | 'must-exclude'
 /** Files (repo-relative) that read the workspace_members table. All fine: the relay actor has no row there. */
 export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/handlers/posthog-signup-sync.ts',
+	'apps/dev/src/lib/account-integrations.ts',
 	'apps/dev/src/lib/actor-tools-redaction.ts',
 	'apps/dev/src/lib/agent-delete-references.ts',
 	'apps/dev/src/lib/analytics/team-member.ts',
