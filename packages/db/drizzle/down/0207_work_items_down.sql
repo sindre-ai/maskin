@@ -1,5 +1,5 @@
--- Rollback for 0202. Drops the two columns first (the FKs point at work_items), then the claims
--- and the items. No other table depends on work_items. Run the 0203 and 0204 downs before this
+-- Rollback for 0207. Drops the two columns first (the FKs point at work_items), then the claims
+-- and the items. No other table depends on work_items. Run the 0208 and 0209 downs before this
 -- one (their indexes go with the columns anyway).
 --
 -- Lives under drizzle/down/ so the forward runner never sees it.

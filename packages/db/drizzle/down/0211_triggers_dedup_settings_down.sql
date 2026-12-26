@@ -1,4 +1,4 @@
--- Rollback for 0206.
+-- Rollback for 0211.
 ALTER TABLE "triggers" DROP COLUMN IF EXISTS "concurrency";
 ALTER TABLE "triggers" DROP COLUMN IF EXISTS "backfill_policy";
 ALTER TABLE "triggers" DROP COLUMN IF EXISTS "wait_for_blockers";

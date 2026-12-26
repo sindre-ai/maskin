@@ -1027,7 +1027,7 @@ export const sessions = pgTable(
 		youtubeLogsPrunedAt: timestamp('youtube_logs_pruned_at', { withTimezone: true }),
 		// The work item (attempt record) this session was started for, and which attempt of it this
 		// is. NULL for chat sessions and for sessions started while work_items_mode is off.
-		// Migrations 0202 (columns) and 0203 (index, CONCURRENTLY).
+		// Migrations 0207 (columns) and 0208 (index, CONCURRENTLY).
 		workItemId: uuid('work_item_id').references((): AnyPgColumn => workItems.id, {
 			onDelete: 'set null',
 		}),
@@ -1175,7 +1175,7 @@ export const sessions = pgTable(
 		// checked yet, oldest first. The general prune exempts interactive sessions, so
 		// they are the only ones that can still hold logs past the cutoff. Built
 		// CONCURRENTLY in migration 0200.
-		// ON DELETE SET NULL FK to work_items. Built CONCURRENTLY in migration 0203.
+		// ON DELETE SET NULL FK to work_items. Built CONCURRENTLY in migration 0208.
 		index('sessions_work_item_id_idx')
 			.on(t.workItemId)
 			.where(sql`${t.workItemId} IS NOT NULL`),
@@ -2366,7 +2366,7 @@ export const notifications = pgTable(
 		targetActorId: uuid('target_actor_id').references(() => actors.id),
 		objectId: uuid('object_id').references(() => objects.id, { onDelete: 'set null' }),
 		sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
-		// The work item the notification belongs to. Nothing writes it yet. Migration 0202.
+		// The work item the notification belongs to. Nothing writes it yet. Migration 0207.
 		workItemId: uuid('work_item_id').references((): AnyPgColumn => workItems.id, {
 			onDelete: 'set null',
 		}),
@@ -2377,7 +2377,7 @@ export const notifications = pgTable(
 	},
 	(t) => [
 		index('notifications_ws_status_idx').on(t.workspaceId, t.status),
-		// ON DELETE SET NULL FK to work_items. Built CONCURRENTLY in migration 0204.
+		// ON DELETE SET NULL FK to work_items. Built CONCURRENTLY in migration 0209.
 		index('notifications_work_item_id_idx')
 			.on(t.workItemId)
 			.where(sql`${t.workItemId} IS NOT NULL`),
@@ -2404,7 +2404,7 @@ export const notifications = pgTable(
 // One record per agent start: which object, which agent, why, what it waits for, how it ended.
 // work_item_claims holds one row per object a live item covers; its unique index is the "one
 // active item per piece of work" rule, and a claim row lives only while its item is live.
-// See 0202_work_items.sql and docs/reference/work.md.
+// See 0207_work_items.sql and docs/reference/work.md.
 export const workItems = pgTable(
 	'work_items',
 	{
@@ -2462,7 +2462,7 @@ export const workItems = pgTable(
 			.on(t.objectId, t.createdAt.desc())
 			.where(sql`${t.objectId} IS NOT NULL`),
 		// SET NULL FK to objects: a deleted object finds its blocked items here. Built CONCURRENTLY
-		// in migration 0205.
+		// in migration 0210.
 		index('work_items_blocked_on_object_idx')
 			.on(t.blockedOnObjectId)
 			.where(sql`${t.blockedOnObjectId} IS NOT NULL`),

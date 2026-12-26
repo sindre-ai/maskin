@@ -8,12 +8,12 @@
 --
 -- sessions and notifications each get one nullable column, no default: metadata-only on Postgres,
 -- no table rewrite, every existing row reads NULL. The indexes on those two FKs are built
--- CONCURRENTLY in their own files (0203, 0204), per packages/db/MIGRATIONS.md Rule 1. sessions is
+-- CONCURRENTLY in their own files (0208, 0209), per packages/db/MIGRATIONS.md Rule 1. sessions is
 -- written on the start and settle path, so the column carries no index in this file.
 --
 -- work_items and work_item_claims are new, empty and additive. Row level security is switched on
 -- because 0111_enable_rls_public_tables ran before these tables existed.
--- Down: drizzle/down/0202_work_items_down.sql.
+-- Down: drizzle/down/0207_work_items_down.sql.
 
 CREATE TABLE IF NOT EXISTS "work_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),

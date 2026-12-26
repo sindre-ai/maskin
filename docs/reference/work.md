@@ -81,7 +81,7 @@ The lock in `createSession` that drops a second live start stays in place under 
 - `sessions.work_item_id`, `sessions.attempt`: nullable. The index on `sessions.work_item_id` is its own concurrent migration.
 - `notifications.work_item_id`: nullable column, index in its own concurrent migration. Nothing writes it yet.
 
-Migrations 0202 to 0205 (work items), down files under `drizzle/down/`. 0205 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table. 0206 holds the trigger settings.
+Migrations 0207 to 0210 (work items), down files under `drizzle/down/`. 0210 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table. 0211 holds the trigger settings.
 
 ## Starts that bypass the lifecycle
 
@@ -127,7 +127,7 @@ N is the coalesced items. M is the follow-ups that would run: one per live item 
 
 ### Trigger settings
 
-`dedup_scope`, `stale_after_ms`, `wait_for_blockers`, `backfill_policy` and `concurrency` are real columns on `triggers` (migration 0206), because a template push replaces `triggers.metadata` as a whole. A template push no longer forces triggers on or resets these. `scripts/set-trigger-dedup-scope.ts [--workspace=<id>] [--dry-run]` sets `dedup_scope = 'trigger'` on every enabled event trigger that shares an agent with a sibling on the same transition; run it with `--dry-run` first and read the list. Nothing reads the columns yet: the queue task makes the claim key honour `dedup_scope`.
+`dedup_scope`, `stale_after_ms`, `wait_for_blockers`, `backfill_policy` and `concurrency` are real columns on `triggers` (migration 0211), because a template push replaces `triggers.metadata` as a whole. A template push no longer forces triggers on or resets these. `scripts/set-trigger-dedup-scope.ts [--workspace=<id>] [--dry-run]` sets `dedup_scope = 'trigger'` on every enabled event trigger that shares an agent with a sibling on the same transition; run it with `--dry-run` first and read the list. Nothing reads the columns yet: the queue task makes the claim key honour `dedup_scope`.
 
 ## Not built yet
 
