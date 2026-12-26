@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { agentServers, sessions } from '@maskin/db/schema'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { ClaudeRefreshHoldError } from '../lib/claude-oauth'
 import { recordEvent } from '../lib/events/record-event'
 import { LlmCredentialsUnavailableError } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -166,6 +167,16 @@ export class SessionDispatcher {
 			request = await this.buildStartRequest(sessionId)
 		} catch (err) {
 			await this.releaseSlot(sessionId, picked.server.id)
+			// The launch must wait for running sessions before the Claude token is
+			// refreshed (a refresh would revoke their token). Not a failure and not
+			// a full pool: park the row and ask again after the hold's own interval.
+			if (err instanceof ClaudeRefreshHoldError) {
+				logger.info('Session launch held until running sessions finish', {
+					sessionId,
+					runningSessions: err.runningSessions,
+				})
+				return { kind: 'no_capacity', retryInMs: err.retryInMs }
+			}
 			// A workspace whose credentials are actually dead fails identically on
 			// every server, every attempt. Retrying it five times with backoff only
 			// delays the explanation the user needs — and the generic
