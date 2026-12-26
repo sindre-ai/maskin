@@ -64,7 +64,11 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
 // Raised 23 Dec 2026 for similar_items wording and possible_duplicate_of on create_objects:
 // 224,759 characters measured by CI on the PR branch, so the budget is 225,000.
-const TOOL_LIST_BUDGET = 225_000
+// Raised 26 Dec 2026 on the binary upload bet branch: the guard PR (new expected_size_bytes,
+// expected_sha256 and allow_shrink on create_file and update_file) merged without a green run of this
+// test. 226,502 characters measured by running the test on that branch, so the budget is 226,700.
+// When the bet branch meets main, re-set it from both measured raises (main's iCloud mail tools too).
+const TOOL_LIST_BUDGET = 226_700
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,
