@@ -574,6 +574,7 @@ describe('account deletion (integration)', () => {
 				workspaceId: ws.id,
 				provider: 'google',
 				providerMode: 'oauth_app',
+				displayName: 'Workspace sign-in app',
 				status: 'active',
 				credentials: secret(),
 				createdBy: me.id,
