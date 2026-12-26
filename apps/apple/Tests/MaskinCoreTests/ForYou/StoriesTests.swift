@@ -249,6 +249,62 @@ struct StoriesStoreTests {
 		#expect(s.cards.map(\.id) == ["d", "b", "a"])  // the stored order is untouched
 	}
 
+	/// Four briefings the Chief of Staff wrote, held by no flow: all four cards carry the same unit label.
+	private func chiefStore() async -> StoriesStore {
+		let api = FakeLoopsAPI([loopRow("l1", name: "Market & Competitors")])
+		await api.setOverview(LoopOverview(members: [], posts: [], outputs: [], statusOrder: []))
+		let ids = ["w", "x", "y", "z"]
+		let files = StubFiles(
+			html: Dictionary(uniqueKeysWithValues: ids.map { ($0, "<title>Briefing \($0)</title>") }),
+			briefingFiles: ids.enumerated().map { summary($1, "\($1).html", at: Double(400 - $0 * 10)) })
+		return StoriesStore(
+			loops: api, files: files, briefing: nil, seen: SeenStories(defaults: defaults()),
+			readerName: { nil }, now: { Date(timeIntervalSince1970: 8 * 3600) })
+	}
+
+	@Test("four briefings from one agent open four different briefings, even as each turns seen")
+	func eachCardOpensItself() async {
+		let s = await chiefStore()
+		await s.load()
+		#expect(s.cards.map(\.unit) == Array(repeating: StoryCard.chiefOfStaffUnit, count: 4))
+		var opened: [String] = []
+		for card in s.rowCards {
+			let sequence = s.sequence(opening: card)
+			// The viewer marks the slide seen as it opens, which re-sorts the row underneath it.
+			s.markSeen(card)
+			let shown = sequence.slides[sequence.startIndex]
+			#expect(shown.id == card.id)
+			#expect(shown.headline == card.headline)
+			opened.append(shown.headline)
+		}
+		#expect(opened == ["Briefing w", "Briefing x", "Briefing y", "Briefing z"])
+		#expect(Set(opened).count == 4)
+	}
+
+	@Test("a sequence built before the card turns seen keeps its slides; one rebuilt after it does not")
+	func sequenceIsFrozen() async {
+		let s = await chiefStore()
+		await s.load()
+		let first = s.rowCards[0]
+		let frozen = s.sequence(opening: first)
+		s.markSeen(first)
+		// Rebuilding from the row now (what the viewer used to do on every redraw) shifts the slide.
+		let rebuilt = BriefSequence.make(cards: s.rowCards, opening: first)
+		#expect(rebuilt.slides.map(\.id) != frozen.slides.map(\.id))
+		#expect(frozen.slides.map(\.id) == ["w", "x", "y", "z"])
+		#expect(frozen.slides[frozen.startIndex].id == first.id)
+	}
+
+	@Test("a flow page opens its own cards in their own order, whatever the row does")
+	func loopSequence() async {
+		let s = await store()
+		await s.load()
+		let sequence = s.sequence(opening: s.cards(forLoop: "l1")[1], loopID: "l1")
+		#expect(sequence.slides.map(\.id) == ["b", "a"])
+		#expect(sequence.slides[sequence.startIndex].id == "a")
+		#expect(sequence.id == "a")
+	}
+
 	@Test("opening a card marks it seen, and a new store remembers it")
 	func seenState() async {
 		let d = defaults()
@@ -284,17 +340,17 @@ struct StoryCardFormatLabelTests {
 	}
 
 	@Test func shortBriefingReadsInOneMinute() {
-		#expect(briefing(words: 40).formatLabel == "1 MIN READ")
+		#expect(briefing(words: 40).formatLabel == "Read, 1 min")
 	}
 
 	@Test func longerBriefingRoundsUp() {
-		#expect(briefing(words: 450).formatLabel == "3 MIN READ")
+		#expect(briefing(words: 450).formatLabel == "Read, 3 min")
 	}
 
 	@Test func pageIsLabelledABriefing() {
 		let card = StoryCard(
 			id: "p", unit: "Sales", headline: "Pipeline", updatedAt: nil,
 			content: .page(LoopOutput(id: "f", name: "pipeline.html")))
-		#expect(card.formatLabel == "BRIEFING")
+		#expect(card.formatLabel == "Briefing")
 	}
 }

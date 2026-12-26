@@ -24,7 +24,9 @@ struct ThreadDivider: View {
 		HStack(spacing: MaskinSpace.s5) {
 			if ruled { line }
 			if ruled {
-				Text(label).font(ChatType.mono11).tracking(ChatType.mono11Tracking)
+				// The shared section-label style: sentence case, sans, no tracking. The label arrives
+				// in the case it should be read ("Wed, 16 Dec").
+				Text(label).font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold, relativeTo: .footnote))
 					.foregroundStyle(tint ?? MaskinColor.ink5).lineLimit(1)
 			} else {
 				Text(label).maskinText(.caption).foregroundStyle(MaskinColor.inkPlaceholder).lineLimit(2)
@@ -42,9 +44,9 @@ struct ThreadDivider: View {
 		Rectangle().fill(ruleTint ?? MaskinSurface.line).frame(height: 1)
 	}
 
-	/// The NEW divider above the first unread message.
+	/// The New divider above the first unread message.
 	static func unread(count: Int) -> ThreadDivider {
-		ThreadDivider(label: "NEW", tint: MaskinColor.sigInk, ruleTint: MaskinColor.sigHi)
+		ThreadDivider(label: "New", tint: MaskinColor.sigInk, ruleTint: MaskinColor.sigHi)
 	}
 }
 
@@ -584,6 +586,9 @@ struct MessageRow: View {
 		}
 	}
 
+	/// The widest a message's words run before they wrap (iPad and Mac); cards and attachments are not capped.
+	static let readableTextWidth: CGFloat = 700
+
 	// MARK: Theirs
 
 	private var theirs: some View {
@@ -630,7 +635,10 @@ struct MessageRow: View {
 							} else if let webParts {
 								webBody(webParts)
 							} else {
+								// Words read in a column no wider than 700 pt, left aligned; cards keep the full width.
+								// (A phone is narrower than that, so this changes nothing there.)
 								MarkdownContent(chipText(markdownText), style: .chat, hardBreaks: message.author == .human)
+									.frame(maxWidth: Self.readableTextWidth, alignment: .leading)
 							}
 						}
 						if let sources = message.answerSources, !message.isErrorReply {

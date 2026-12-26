@@ -77,6 +77,14 @@ import Testing
 		#expect(chats.unreadChatCount == 2)
 		#expect([ConversationSummary]().unreadChatCount == 0)
 	}
+
+	@Test func aChatOnLaterIsNotCountedSoTheBadgeMatchesTheUnreadChip() {
+		var later = ConversationSummary(id: "l", title: "L", unreadCount: 4)
+		later.later = true
+		let chats = [ConversationSummary(id: "a", title: "A", unreadCount: 1), later]
+		#expect(chats.unreadChatCount == 1)
+		#expect(chats.unreadChatCount == ChatListLayout.counts(chats)[.unread])
+	}
 }
 
 @Suite("ChiefOfStaffLiveChat")

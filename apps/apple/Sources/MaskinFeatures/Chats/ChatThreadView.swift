@@ -439,6 +439,8 @@ struct ChatThreadView: View {
 						.accessibilityLabel("Live")
 				}
 				.buttonStyle(.plain)
+				// The same dark disc as the iPhone's on every size class: no accent tint on the glass behind it.
+				.tint(MaskinSurface.inverse)
 			}
 		}
 	}
@@ -1371,7 +1373,7 @@ struct ThreadTranscript: View {
 	) -> some View {
 		switch item {
 		case .daySeparator(let day):
-			ThreadDivider(label: ThreadLayout.dayLabel(day, now: now).uppercased())
+			ThreadDivider(label: ThreadLayout.dayLabel(day, now: now))
 		case .system(let message):
 			SystemLine(message: message)
 		case .unreadDivider(let count):
