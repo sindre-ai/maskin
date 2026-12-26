@@ -200,6 +200,7 @@ describe('poll cycle against the mock', () => {
 		expect(saved.map((l) => l.label)).toEqual(['Brev 1', 'Brev 2'])
 		expect(mock.receipts).toEqual(['m1', 'm2'])
 		expect(events.filter((e) => e.kind === 'letter_done')).toHaveLength(2)
+		expect(events.at(-1)).toEqual({ kind: 'cycle_end' })
 		// Nothing left, so the next cycle does nothing.
 		expect((await poller.runCycle()).listed).toBe(0)
 	})
@@ -298,6 +299,7 @@ describe('poll cycle against the mock', () => {
 		const res = await poller.runCycle()
 		expect(res.listFailed).toBe(true)
 		expect(events).toContainEqual(expect.objectContaining({ kind: 'list_failed', consecutive: 1 }))
+		expect(events.at(-1)).toEqual({ kind: 'cycle_end' })
 		await poller.runCycle()
 		expect(events).toContainEqual(expect.objectContaining({ kind: 'list_failed', consecutive: 2 }))
 	})

@@ -24,11 +24,13 @@ export interface LetterSink {
 export type PollStage = 'fetch' | 'parse' | 'save' | 'receipt'
 
 export type PollEvent =
-	| { kind: 'list_ok'; listed: number }
+	| { kind: 'list_ok'; listed: number; ids: string[] }
 	| { kind: 'list_failed'; error: string; consecutive: number }
 	| { kind: 'invalid_ids'; ids: string[] }
 	| { kind: 'letter_failed'; id: string; stage: PollStage; error: string }
 	| { kind: 'letter_done'; id: string; label: string; files: number }
+	/** Last event of every cycle, so a reporter can judge the whole cycle at once. */
+	| { kind: 'cycle_end' }
 
 export interface PollReporter {
 	report(event: PollEvent): void | Promise<void>
@@ -137,7 +139,7 @@ export class DigitalPostPoller {
 			ids = list.ids
 			this.consecutiveListFailures = 0
 			if (list.invalid.length > 0) await this.emit({ kind: 'invalid_ids', ids: list.invalid })
-			await this.emit({ kind: 'list_ok', listed: ids.length })
+			await this.emit({ kind: 'list_ok', listed: ids.length, ids })
 		} catch (err) {
 			this.consecutiveListFailures++
 			result.listFailed = true
@@ -146,6 +148,7 @@ export class DigitalPostPoller {
 				error: err instanceof Error ? err.message : String(err),
 				consecutive: this.consecutiveListFailures,
 			})
+			await this.emit({ kind: 'cycle_end' })
 			return result
 		}
 
@@ -156,6 +159,7 @@ export class DigitalPostPoller {
 			if (this.stopRequested) break
 			await this.handleMemo(id, result)
 		}
+		await this.emit({ kind: 'cycle_end' })
 		return result
 	}
 
