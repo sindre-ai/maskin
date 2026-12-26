@@ -206,7 +206,11 @@ describe('buildMeaningLegConditions', () => {
 	})
 
 	it('still hides archived items like the word leg', () => {
-		const meaning = render(buildMeaningLegConditions({ q: 'refund policy' }, [], 'ws-1'))
-		expect(meaning.some((r) => r.sql.includes('archived'))).toBe(true)
+		// The hide is "status <> $n": 'archived' is a bound value, never part of the SQL text.
+		const params = (query: Parameters<typeof buildMeaningLegConditions>[0]) =>
+			render(buildMeaningLegConditions(query, [], 'ws-1')).flatMap((r) => r.params)
+		expect(params({ q: 'refund policy' })).toContain('archived')
+		// And include_archived lifts it, as it does for the word leg.
+		expect(params({ q: 'refund policy', include_archived: true })).not.toContain('archived')
 	})
 })
