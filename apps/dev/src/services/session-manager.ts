@@ -284,6 +284,7 @@ import {
 } from './container-manager'
 import { heldNotReleased } from './daily-budget-hold'
 import { applyExtensionGuards } from './extension-guard-launch'
+import { recordFirstRoutineResult } from './first-routine-result'
 import { buildGoAheadBlock } from './go-ahead-block'
 import { InteractiveTurnFinalizer } from './interactive-turn-finalizer'
 import { notifyPlanLimitReached } from './plan-limit-email'
@@ -5525,6 +5526,12 @@ ${cont.continues_prompt}
 		await this.maybeEmitLoopActiveDay(session.actorId, session.workspaceId).catch((err) => {
 			logger.warn('Failed loop_active_day emit', { sessionId, error: String(err) })
 		})
+
+		// A new outside workspace's first routine: its result becomes a chat and a For You card.
+		// Never throws, and a session with no trigger returns at once.
+		if (status === 'completed' && session.triggerId) {
+			await recordFirstRoutineResult(this.db, sessionId)
+		}
 
 		const llmRoute = (session.config as Record<string, unknown>)?.llm_route
 		if (llmRoute === LLM_ROUTE_MASKIN_PLAN && usage) {

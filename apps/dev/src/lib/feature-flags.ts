@@ -202,6 +202,16 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	/**
+	 * Gates the result card and chat message of a new outside workspace's first routine, and the
+	 * Send this to a colleague page they link to (bet New owners never form a weekly habit). Actor-
+	 * scoped: services/first-routine-result.ts reads it for the workspace owner before it writes the
+	 * card and the chat, and the page reads it once with useFeatureFlag. Off means no card, no chat
+	 * and the page answers as not found. The optional conversationId on POST /api/invites and the
+	 * participant add on accept are additive and inert without it. Retire once the card is on for
+	 * everyone.
+	 */
+	SEND_TO_COLLEAGUE: 'send-to-colleague',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
