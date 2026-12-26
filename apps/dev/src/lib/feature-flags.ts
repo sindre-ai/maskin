@@ -213,6 +213,18 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	/**
+	 * Gates colour in the send gate (bet [Protokol decision record](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d40d4b21-e47b-4896-821a-c20226e6b93b),
+	 * task [Let trail and gate read decision pages](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/4bc648ea-4ad5-4f67-b3d2-c703d1ec6ada)):
+	 * the strictest colour among the Protokol decision pages that inform the object being sent
+	 * makes the answer stricter. Red raises Allow and Check to Ask, amber raises Allow to Check,
+	 * green changes nothing, and a Refuse or a hard floor is never moved. Backend only,
+	 * workspace-scoped: read once with isFlagEnabledForWorkspace in lib/mandates/send-rules.ts
+	 * before any page is read. Off means the gate ignores colour and no lookup is made. Turning it
+	 * on changes what goes out in a person's name, so it waits for Sebastian's yes. Not on any
+	 * tester list. Retire once colour is on for everyone.
+	 */
+	DECISION_COLOUR_GATE: 'decision-colour-gate',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

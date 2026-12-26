@@ -37,6 +37,12 @@ export interface MandateRowInput {
 }
 
 /**
+ * The colour of the decisions linked to an action, from Protokol decision pages: the strictest of
+ * them. none = no page, or nothing readable. Only ever tightens the answer, never loosens it.
+ */
+export type DecisionColour = 'green' | 'amber' | 'red' | 'none'
+
+/**
  * What the gate knows about one action, computed from records and never from the agent.
  * The decision is a function of this, the rows and the level, shared by the real gate and the
  * replay of a recorded decision.
@@ -64,6 +70,15 @@ export interface ActionDescription {
 	amount?: number | null
 	/** How many actions of this kind the agent already did today. */
 	volumeToday?: number
+	/**
+	 * The strictest colour among the decision pages that inform the object being acted on, read
+	 * from records and never from what the agent says. Left out (undefined) when the colour flag is
+	 * off for the workspace, and then the gate ignores colour. Red raises Allow and Check to Ask,
+	 * amber raises Allow to Check, green changes nothing, and a Refuse or a floor is never moved.
+	 */
+	decisionColour?: DecisionColour
+	/** The page that gave that colour, so the cause can name it. null when the colour is none. */
+	decisionColourPageId?: string | null
 }
 
 export type DecisionCause =
@@ -73,6 +88,14 @@ export type DecisionCause =
 	| { source: 'direct_call'; tier: MandateTier; rowId: string }
 	| { source: 'row'; rowId: string; tier: MandateTier; limit?: 'amount' | 'volume' }
 	| { source: 'level'; level: 'draft' | 'full' }
+	| {
+			source: 'colour'
+			colour: 'amber' | 'red'
+			pageId: string | null
+			/** The row that applied before colour, kept so a send it allowed is still held for the window. */
+			rowId?: string
+			tier?: MandateTier
+	  }
 	| { source: 'unplaced' }
 	| { source: 'no_rule' }
 	| { source: 'not_a_write' }
@@ -84,6 +107,9 @@ export interface DecisionInputs {
 	floorId: FloorId | null
 	ownWork: boolean
 	initiator: MandateInitiator
+	/** Set only when the description carried a colour, so earlier records read as they were. */
+	decisionColour?: DecisionColour
+	decisionColourPageId?: string | null
 }
 
 export interface GateDecision {

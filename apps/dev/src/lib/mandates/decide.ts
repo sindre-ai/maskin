@@ -115,7 +115,7 @@ function limitExceeded(row: MandateRowInput, d: ActionDescription): 'amount' | '
 	return null
 }
 
-export function decideAction(
+function decideByRules(
 	d: ActionDescription,
 	rows: readonly MandateRowInput[],
 	level: GroupLevel,
@@ -169,4 +169,43 @@ export function decideAction(
 		return done('refuse', { source: 'direct_call', tier: row.tier, rowId: row.id })
 	}
 	return done(outcome, { source: 'row', rowId: row.id, tier: row.tier })
+}
+
+/**
+ * The decision, and then the colour of the linked decisions on top of it. Colour is one more input
+ * that can only tighten: red raises Allow and Check to Ask, amber raises Allow to Check, green and
+ * none change nothing. A Refuse stays a Refuse and an Ask stays an Ask, so a hard floor keeps its
+ * own cause. A read is not touched. With no decisionColour on the description (the flag is off)
+ * this is exactly the answer from the rules above, and the inputs gain no new field.
+ */
+export function decideAction(
+	d: ActionDescription,
+	rows: readonly MandateRowInput[],
+	level: GroupLevel,
+): GateDecision {
+	const base = decideByRules(d, rows, level)
+	const colour = d.decisionColour
+	if (!colour) return base
+
+	const inputs: DecisionInputs = {
+		...base.inputs,
+		decisionColour: colour,
+		decisionColourPageId: d.decisionColourPageId ?? null,
+	}
+	const tightened = (outcome: GateOutcome, tint: 'amber' | 'red'): GateDecision => ({
+		outcome,
+		cause: {
+			source: 'colour',
+			colour: tint,
+			pageId: d.decisionColourPageId ?? null,
+			...(base.cause.source === 'row' ? { rowId: base.cause.rowId, tier: base.cause.tier } : {}),
+		},
+		inputs,
+	})
+	if (base.cause.source === 'not_a_write') return { ...base, inputs }
+	if (colour === 'red' && (base.outcome === 'allow' || base.outcome === 'check')) {
+		return tightened('ask', 'red')
+	}
+	if (colour === 'amber' && base.outcome === 'allow') return tightened('check', 'amber')
+	return { ...base, inputs }
 }
