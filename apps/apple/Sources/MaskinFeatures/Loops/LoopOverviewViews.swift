@@ -12,7 +12,7 @@ extension View {
 	}
 }
 
-/// The flow page's section label: 12px mono, +0.08em, inset to line up with the cards' text.
+/// The flow page's section label: the shared section label, inset to line up with the cards' text.
 struct FlowSectionHeader<Trailing: View>: View {
 	private let title: String
 	private let trailing: Trailing
@@ -24,10 +24,7 @@ struct FlowSectionHeader<Trailing: View>: View {
 
 	var body: some View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
-			Text(title.uppercased())
-				.maskinText(.microLabelLarge)
-				.foregroundStyle(MaskinColor.ink5)
-				.lineLimit(1)
+			SectionLabel(title)
 			Spacer(minLength: MaskinSpace.s4)
 			trailing
 		}
@@ -53,8 +50,8 @@ struct OutcomesSection: View {
 	let outputs: [LoopOutput]
 	/// Who they came from, named when asking for changes ("from the loop…", "from the task…").
 	let sourceName: String
-	/// On a flow's Outcome tab the section reads WHAT IT PRODUCES and the rows share one card;
-	/// elsewhere (objects) it keeps the plain OUTCOMES header and separate rows.
+	/// On a flow's Outcome tab the section reads "What it produces" and the rows share one card;
+	/// elsewhere (objects) it keeps the plain "Outcomes" header and separate rows.
 	var producesStyle = false
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@Environment(\.horizontalSizeClass) private var sizeClass

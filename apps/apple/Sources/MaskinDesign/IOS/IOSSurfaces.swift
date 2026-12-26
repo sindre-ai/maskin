@@ -7,6 +7,9 @@ import SwiftUI
 public enum MaskinSurface {
 	/// Screen canvas behind grouped cards (`--bg`).
 	public static let grouped = Color(light: RGBA(0xFBFCFE), dark: RGBA(0x0F1215))
+	/// Fixed light paper for a rendered HTML page. Agent-written pages often set no colours of their own, so they
+	/// take the browser's black-on-white; this keeps them readable in dark mode. Same in both modes on purpose.
+	public static let paper = Color(light: RGBA(0xFFFFFF), dark: RGBA(0xFFFFFF))
 	/// Primary card on the canvas (`--card`).
 	public static let card = Color(light: RGBA(0xFFFFFF), dark: RGBA(0x181C21))
 	/// Inset well inside a card (`--card2`).

@@ -128,7 +128,7 @@ struct FileHTMLView: View {
 			.animation(MaskinMotion.standard, value: draft?.id)
 		}
 		.frame(height: height)
-		.background(MaskinSurface.cardInset2)
+		.background(MaskinSurface.paper)
 		.clipShape(shape)
 		.overlay(shape.strokeBorder(MaskinSurface.line, lineWidth: 1))
 		.overlay(alignment: .bottom) {

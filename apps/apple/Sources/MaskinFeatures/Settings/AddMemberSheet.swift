@@ -17,7 +17,7 @@ struct AddMemberSheet: View {
 			Form {
 				Section {
 					TextField("Their ID", text: $actorId)
-						.font(.system(.body, design: .monospaced))
+						.maskinText(.mono)
 						#if os(iOS)
 							.textInputAutocapitalization(.never)
 						#endif

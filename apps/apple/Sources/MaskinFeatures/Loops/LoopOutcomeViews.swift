@@ -39,7 +39,8 @@ struct OutcomeFeatureCard: View {
 		VStack(alignment: .leading, spacing: 0) {
 			OutcomeLivePreview(environment: environment, fileID: output.id)
 				.frame(height: height)
-				.background(MaskinSurface.cardInset2)
+				.background(MaskinSurface.paper)
+				.overlay(alignment: .bottom) { Rectangle().fill(MaskinSurface.line).frame(height: 1) }
 				.accessibilityLabel("Preview of \(output.name)")
 			OutcomeCaption(output: output)
 				.padding(MaskinSpace.s8)

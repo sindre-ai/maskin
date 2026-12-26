@@ -25,16 +25,14 @@ extension ConversationSummary {
 	/// wrote it. The one place this is decided: every iOS preview calls it, with the title *that
 	/// row displays* (a team-list row shows the other person's name, a sub-row shows `title`).
 	///
-	/// The name is dropped only when it would repeat the displayed title, and only when the chat
-	/// is provably a direct one: exactly two participants, you among them. Without your id, or
-	/// with a participant list that leaves you out or runs short, the name stays. Attribution is
-	/// the harmless side to err on.
+	/// The name is dropped when it would repeat the displayed title, in a direct chat or a group
+	/// alike ("Outreach: ..." under a chat called Outreach says nothing the title does not).
+	/// Any other name stays: attribution is the harmless side to err on.
 	public func snippetAuthorLead(displayedTitle: String, me: String?) -> String? {
 		if let me, let author = snippetActorID, author == me { return "You: " }
 		guard let who = snippetActorName?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty else {
 			return nil
 		}
-		let isDirect = me.map { me in participants.count == 2 && participants.contains { $0.id == me } } ?? false
-		return isDirect && NameMatch.same(who, displayedTitle) ? nil : "\(who): "
+		return NameMatch.same(who, displayedTitle) ? nil : "\(who): "
 	}
 }

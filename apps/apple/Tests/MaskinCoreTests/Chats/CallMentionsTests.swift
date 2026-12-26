@@ -36,11 +36,11 @@ struct CallMentionsTests {
 		#expect(found.isEmpty)
 	}
 
-	@Test("a bare object URL still counts, titled Object")
+	@Test("a bare object URL still counts, titled Item")
 	func bare() {
 		let id = "11111111-2222-3333-4444-555555555555"
 		let found = CallMentions.objects(in: [message(1, "look: https://maskin.io/\(ws)/objects/\(id) now")])
-		#expect(found == [MentionedObject(id: id, title: "Object", workspaceId: ws)])
+		#expect(found == [MentionedObject(id: id, title: "Item", workspaceId: ws)])
 	}
 
 	@Test("a text without a web address is not scanned, and one with links is scanned once")
@@ -54,6 +54,6 @@ struct CallMentionsTests {
 		let first = CallMentions.links(in: text, cache: cache)
 		for _ in 0..<20 { #expect(CallMentions.links(in: text, cache: cache) == first) }
 		#expect(cache.computeCount == 1)
-		#expect(first.map(\.title) == ["Sentry task", "Object"])
+		#expect(first.map(\.title) == ["Sentry task", "Item"])
 	}
 }

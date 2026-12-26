@@ -751,9 +751,14 @@ extension DecisionCardView {
 		}
 	}
 
+	/// True when the status word beside the meta line is the "Asked 2 days ago" chip: the age is not said twice.
+	fileprivate var statusStatesAge: Bool {
+		!entry.backFromLater && entry.bucket == .needs && shownUrgency?.statesAge == true
+	}
+
 	fileprivate var rowMetaText: String {
 		var parts = [whoName.count > 18 ? (whoName.split(separator: " ").first.map(String.init) ?? whoName) : whoName]
-		if let date = card.latestActivityAt ?? card.mention?.createdAt {
+		if !statusStatesAge, let date = card.latestActivityAt ?? card.mention?.createdAt {
 			parts.append(RelativeTimeFormatter.string(for: date, now: now, style: .relative))
 		}
 		if !isExpanded, hasReplyDraft { parts.append("Draft kept") }

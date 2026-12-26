@@ -16,7 +16,7 @@ struct TVObjects: View {
 		NavigationStack {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 32) {
-					Text("Objects").font(.system(size: 64, weight: .bold))
+					Text("Items").font(.system(size: 64, weight: .bold))
 					if let store {
 						pills(store)
 						grid(store)
@@ -222,7 +222,7 @@ struct TVObjectDetail: View {
 		.alert("Can't open the thread", isPresented: $askFailed) { Button("OK", role: .cancel) {} }
 		.userActivity(TVHandoff.activityType) { activity in
 			guard let workspace = environment.workspaceId else { return }
-			let handoff = TVHandoff(workspaceId: workspace, objectId: object.id, title: object.title ?? "Object")
+			let handoff = TVHandoff(workspaceId: workspace, objectId: object.id, title: object.title ?? "Item")
 			activity.title = handoff.title
 			activity.userInfo = handoff.userInfo
 			activity.isEligibleForHandoff = true

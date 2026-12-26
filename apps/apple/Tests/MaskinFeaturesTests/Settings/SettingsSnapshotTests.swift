@@ -145,7 +145,7 @@ private struct KeysAndMCPSnapshot: View {
 					id: "url", title: "Server URL", subtitle: "https://api.maskin.io/mcp", subtitleIsMono: true,
 					accessory: .state(PageState("Copy", .plain))),
 				PageRowModel(
-					id: "tools", title: "Tools exposed", subtitle: "Objects, flows, decisions, search, chat",
+					id: "tools", title: "Tools exposed", subtitle: "Items, flows, decisions, search, chat",
 					accessory: .state(PageState("24", .plain))),
 				PageRowModel(id: "auth", title: "Auth", subtitle: "Your API key as a bearer token"),
 				PageRowModel(

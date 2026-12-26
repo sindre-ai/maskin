@@ -84,7 +84,7 @@ struct LinkedOtherLinksTests {
 			Issue.record("expected the other-workspace card, got \(String(describing: store.state(for: object)))")
 			return
 		}
-		#expect(link.title(workspaceName: store.workspaceName(for: link.workspaceID)) == "Object in Acme Studio")
+		#expect(link.title(workspaceName: store.workspaceName(for: link.workspaceID)) == "Item in Acme Studio")
 		#expect(fileLink.title(workspaceName: store.workspaceName(for: fileLink.workspaceID)) == "File in Acme Studio")
 		#expect(link.url == DeepLink.object(workspaceId: acme, id: id).url)
 		#expect(fileLink.url == DeepLink.file(workspaceId: acme, id: fileID).url)
@@ -105,8 +105,8 @@ struct LinkedOtherLinksTests {
 			return
 		}
 		#expect(store.workspaceName(for: stranger) == nil)
-		#expect(link.title(workspaceName: store.workspaceName(for: stranger)) == "Object in another workspace")
-		#expect(link.title(workspaceName: "  ") == "Object in another workspace")
+		#expect(link.title(workspaceName: store.workspaceName(for: stranger)) == "Item in another workspace")
+		#expect(link.title(workspaceName: "  ") == "Item in another workspace")
 	}
 
 	@Test("the placeholder counts as a card toward the three in a message")

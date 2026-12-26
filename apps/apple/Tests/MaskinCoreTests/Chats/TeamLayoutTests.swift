@@ -392,6 +392,12 @@ struct ConversationRowStatusTests {
 		#expect(status.preview == "Relay: Shipped the fix")
 		#expect(ConversationRowStatus.make(flow: TeamFlowRoom(id: "g", name: "Quiet")).preview == ConversationRowStatus.noMessages)
 	}
+
+	@Test("a flow row leaves out the author when it is the flow's own name")
+	func flowStatusDropsRepeatedName() {
+		let room = TeamFlowRoom(id: "f", name: "Outreach", lastPostAuthor: "outreach", lastPostText: "Replies are up 18%.")
+		#expect(ConversationRowStatus.make(flow: room).preview == "Replies are up 18%")
+	}
 }
 
 @Suite("ChatPreviewText.firstClause")
@@ -590,6 +596,15 @@ struct SnippetAuthorLeadTests {
 	}
 
 	// Same case as "keeps a name that arrives without an author id" in the web tests.
+	@Test("the name is dropped when it repeats the title, in a group too")
+	func groupDropsRepeatedName() {
+		var group = chatConvo("g", title: "Relay", snippet: "Hi", participants: [chatMe, chatRelay, ChatParticipant(id: "priya", name: "Priya", kind: .human)])
+		group.snippetActorName = chatRelay.name
+		group.snippetActorID = chatRelay.id
+		#expect(group.snippetAuthorLead(displayedTitle: "Relay", me: "me") == nil)
+		#expect(group.snippetAuthorLead(displayedTitle: "Q3 planning", me: "me") == "Relay: ")
+	}
+
 	@Test("a name with no author id is still shown")
 	func nameWithoutAuthorIDKeepsName() {
 		var c = chat(title: "Q3 planning")

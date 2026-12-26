@@ -35,7 +35,7 @@ public struct MonoLabel: View {
 	}
 }
 
-/// A group header: mono label on the left, optional trailing detail (count, action).
+/// A group header: the section label on the left, optional trailing detail (count, action).
 public struct SectionHeader<Trailing: View>: View {
 	private let title: String
 	private let trailing: Trailing
@@ -47,11 +47,10 @@ public struct SectionHeader<Trailing: View>: View {
 
 	public var body: some View {
 		HStack(alignment: .firstTextBaseline) {
-			MonoLabel(title)
+			SectionLabel(title)
 			Spacer(minLength: MaskinSpace.s4)
 			trailing
 		}
-		.accessibilityAddTraits(.isHeader)
 	}
 }
 

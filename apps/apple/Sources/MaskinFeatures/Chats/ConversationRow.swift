@@ -299,7 +299,8 @@ struct ConversationAvatar: View {
 			// row, scaled with `size`), each ringed so the overlap reads.
 			let small = size * 0.68
 			HStack(spacing: -size * 0.21) {
-				avatar(participants[0], small)
+				// Only the front plate carries initials; the one behind is half covered, so its letters would be cut.
+				plate(participants[0], small)
 				avatar(participants[1], small)
 					.background(
 						RoundedRectangle(cornerRadius: small * 0.3, style: .continuous)
@@ -312,6 +313,15 @@ struct ConversationAvatar: View {
 		} else {
 			RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(MaskinSurface.fill).frame(width: size, height: size)
 		}
+	}
+
+	/// The back plate of a stack: the actor's own colours, no initials.
+	private func plate(_ p: ChatParticipant, _ s: CGFloat) -> some View {
+		let colors = ActorIdentity.plateColors(seed: p.id)
+		return RoundedRectangle(cornerRadius: s * 0.3, style: .continuous)
+			.fill(LinearGradient(colors: [colors.from, colors.to], startPoint: .topLeading, endPoint: .bottomTrailing))
+			.frame(width: s, height: s)
+			.accessibilityHidden(true)
 	}
 
 	private func avatar(_ p: ChatParticipant, _ s: CGFloat) -> some View {
