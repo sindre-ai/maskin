@@ -96,43 +96,52 @@ describe('AgentReferenceCard', () => {
 		return view
 	}
 
-	it('shows tile, eyebrow, Working now, name, description, last active and the footer', () => {
+	it('shows the initials avatar, eyebrow, Working now, name and description, and nothing else', () => {
 		sessions = [session('running')]
 		renderCard()
 		const eyebrow = screen.getByText('Agent')
 		expect(eyebrow).toHaveClass('eyebrow')
-		expect(eyebrow.previousElementSibling?.className).toContain('bg-secondary')
+		// The agent's initials stand where the kind icon tile would.
+		expect(eyebrow.previousElementSibling).toHaveTextContent('DE')
+		expect(eyebrow.previousElementSibling?.className).not.toContain('bg-secondary')
 		expect(screen.getByText('Working now')).toBeInTheDocument()
 		expect(screen.queryByText('Idle')).not.toBeInTheDocument()
 		expect(screen.getAllByText('Developer').length).toBeGreaterThan(0)
 		expect(screen.getByText('Builds and ships the code.')).toBeInTheDocument()
-		// Once as the property row and once in the footer, as the Idle case below counts the time twice.
-		expect(screen.getAllByText('Last active')).toHaveLength(2)
+		// No owner row: the agent is not repeated under itself.
+		expect(screen.getAllByText('Developer')).toHaveLength(1)
 		expect(document.querySelector('[data-linked-card]')).not.toBeNull()
 	})
 
-	it('reads Idle for an agent with no active session, with the time of its newest session', () => {
-		sessions = [
-			session('completed', { createdAt: hoursAgo(30), updatedAt: hoursAgo(29) }),
-			session('completed', { createdAt: hoursAgo(5), updatedAt: hoursAgo(4) }),
-		]
-		renderCard()
+	it('reads Idle for an agent with no active session, and shows no last active time', () => {
+		sessions = [session('completed', { createdAt: hoursAgo(5), updatedAt: hoursAgo(4) })]
+		const { container } = renderCard()
 		expect(screen.getByText('Idle')).toBeInTheDocument()
 		expect(screen.queryByText('Working now')).not.toBeInTheDocument()
-		expect(screen.getAllByText('4h ago')).toHaveLength(2)
+		expect(container.textContent).not.toMatch(/last active|ago/i)
+	})
+
+	it('says how many sessions wait in its queue, and nothing when none do', () => {
+		sessions = [
+			session('running'),
+			session('queued'),
+			session('pending'),
+			session('starting'),
+			session('completed'),
+			session('queued', { actorId: 'someone-else' }),
+		]
+		const { unmount } = renderCard()
+		expect(screen.getByText('3 waiting')).toBeInTheDocument()
+		unmount()
+		sessions = [session('running')]
+		renderCard()
+		expect(screen.queryByText(/waiting/)).not.toBeInTheDocument()
 	})
 
 	it('only counts sessions of this agent as working', () => {
 		sessions = [session('running', { actorId: 'someone-else' })]
 		renderCard()
 		expect(screen.getByText('Idle')).toBeInTheDocument()
-		expect(screen.queryByText('Last active')).not.toBeInTheDocument()
-	})
-
-	it('leaves Last active out when no session is on the list, and never says Never active', () => {
-		const { container } = renderCard()
-		expect(screen.queryByText('Last active')).not.toBeInTheDocument()
-		expect(container.textContent).not.toMatch(/last active|never/i)
 	})
 
 	it('leaves the description out when there is none', () => {
@@ -148,13 +157,8 @@ describe('AgentReferenceCard', () => {
 		expect(screen.getByText('RETIRED. Replaced by the Strategist.')).toBeInTheDocument()
 	})
 
-	it('shows the skill count only when the actor list carries skills', () => {
+	it('does not show the skill count, even when the actor list carries skills', () => {
 		actors = [agentRow({ skills: ['a', 'b', 'c'] })]
-		const { unmount } = renderCard()
-		expect(screen.getByText('Skills')).toBeInTheDocument()
-		expect(screen.getByText('3')).toBeInTheDocument()
-		unmount()
-		actors = [agentRow()]
 		renderCard()
 		expect(screen.queryByText('Skills')).not.toBeInTheDocument()
 	})

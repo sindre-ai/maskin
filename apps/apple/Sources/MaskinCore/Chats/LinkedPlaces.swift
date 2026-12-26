@@ -7,21 +7,24 @@ public struct LinkedAgent: Equatable, Sendable {
 	/// The first lines of the description as plain words. Nil when the agent has none.
 	public var summary: String?
 	/// True while a session is running. Nil when the sessions could not be read: the badge and the
-	/// last-active fact are then left out, never guessed.
+	/// waiting line are then left out, never guessed.
 	public var isWorking: Bool?
-	public var lastActive: Date?
-	public var skillCount: Int
+	/// How many of its sessions wait for a slot (queued, pending or starting).
+	public var waiting: Int
 
 	public init(
-		target: LinkedTarget, name: String, summary: String? = nil, isWorking: Bool? = nil, lastActive: Date? = nil,
-		skillCount: Int = 0
+		target: LinkedTarget, name: String, summary: String? = nil, isWorking: Bool? = nil, waiting: Int = 0
 	) {
 		self.target = target
 		self.name = name
 		self.summary = summary
 		self.isWorking = isWorking
-		self.lastActive = lastActive
-		self.skillCount = skillCount
+		self.waiting = waiting
+	}
+
+	/// How many of these sessions wait for a slot (queued, pending or starting).
+	public static func waitingCount(of sessions: [AgentSession]) -> Int {
+		sessions.filter(\.isQueued).count
 	}
 
 	/// The agent's name, or "Agent" when it has none.

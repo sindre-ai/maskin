@@ -11,29 +11,41 @@ struct LinkedPlaceFaceTests {
 
 	@Test("an agent that is running reads Working now with a pulsing dot; one that is not reads Idle")
 	func workingAgainstIdle() {
-		let working = LinkedPlaceFace(agent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: true, skillCount: 3))
+		let working = LinkedPlaceFace(agent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: true, waiting: 3))
 		#expect(working.badge?.text == "Working now" && working.badge?.pulses == true)
 		#expect(working.accessibilityName == "Agent, Working now: Developer")
 		let idle = LinkedPlaceFace(agent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: false))
 		#expect(idle.badge?.text == "Idle" && idle.badge?.pulses == false)
 	}
 
-	@Test("an agent whose sessions could not be read has no badge and no last-active fact, never a guess")
+	@Test("an agent whose sessions could not be read has no badge, never a guess")
 	func unknownState() {
-		let face = LinkedPlaceFace(agent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: nil, skillCount: 2))
+		let face = LinkedPlaceFace(agent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: nil))
 		#expect(face.badge == nil)
-		#expect(face.facts.map(\.label) == ["Skills"])
 		#expect(face.accessibilityName == "Agent: Developer")
 	}
 
-	@Test("an agent shows last active and skills, and the agent itself in the footer")
-	func agentFacts() {
-		let date = Date(timeIntervalSince1970: 1_790_000_000)
+	@Test("an agent card shows its initials avatar and how many sessions wait, with no facts and no owner row")
+	func agentFace() {
 		let face = LinkedPlaceFace(
-			agent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: false, lastActive: date, skillCount: 7))
-		#expect(face.facts.map(\.label) == ["Last active", "Skills"])
-		#expect(face.facts[0].date == date && face.facts[1].text == "7")
-		#expect(face.personName == "Developer" && face.personIsAgent && face.updatedAt == nil)
+			agent: LinkedAgent(target: agentTarget, name: "Developer", summary: "Ships code.", isWorking: false, waiting: 2))
+		#expect(face.avatarName == "Developer" && face.avatarSeed == agentTarget.uuid)
+		#expect(face.note == "2 waiting")
+		#expect(face.facts.isEmpty)
+		#expect(face.personName == nil && face.updatedAt == nil && !face.hasFooter)
+	}
+
+	@Test("an agent with nothing waiting shows no waiting line")
+	func nothingWaiting() {
+		let face = LinkedPlaceFace(agent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: true))
+		#expect(face.note == nil)
+	}
+
+	@Test("queued, pending and starting sessions count as waiting; running and finished ones do not")
+	func waitingCount() {
+		let statuses = ["queued", "pending", "starting", "running", "completed", "failed", "snapshotting"]
+		let sessions = statuses.enumerated().map { AgentSession(id: "s\($0.offset)", actorID: "a", status: $0.element) }
+		#expect(LinkedAgent.waitingCount(of: sessions) == 3)
 	}
 
 	@Test("a chat shows its badge, people, the last author in the footer and when it was updated")
