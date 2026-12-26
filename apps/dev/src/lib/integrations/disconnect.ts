@@ -10,6 +10,8 @@ import { syncLinkedInAddonQuantity } from '../linkedin-addon-billing'
 import { logger } from '../logger'
 import { requireCredentials } from './credential-column'
 import { detachProviderMcpServers } from './mcp-detach'
+import { ICLOUD_PROVIDER } from './providers/icloud/config'
+import { wipeICloudCredential } from './providers/icloud/wipe'
 import { getProvider } from './registry'
 import type { StoredCredentials } from './types'
 
@@ -107,6 +109,20 @@ export async function disconnectIntegrationRow(
 				workspaceId: existing.workspaceId,
 				integrationId: existing.id,
 				dropped,
+			})
+		}
+	}
+
+	// An iCloud app password gives full mailbox power, so disconnect deletes it rather than leaving
+	// it sealed behind a revoked row. A failure here is logged and does not undo the disconnect:
+	// the row is already revoked, so nothing can read the value.
+	if (existing.provider === ICLOUD_PROVIDER) {
+		try {
+			await wipeICloudCredential(db, existing)
+		} catch (err) {
+			logger.error('Could not delete the stored iCloud password on disconnect', {
+				integrationId: existing.id,
+				error: err instanceof Error ? err.name : 'unknown',
 			})
 		}
 	}

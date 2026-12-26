@@ -85,6 +85,8 @@ import integrationsGoogleDriveMcpRoutes from './routes/integrations-google-drive
 import integrationsGoogleMeetMcpRoutes from './routes/integrations-google-meet-mcp'
 import integrationsGoogleSearchConsoleMcpRoutes from './routes/integrations-google-search-console-mcp'
 import integrationsGrantsRoutes from './routes/integrations-grants'
+import integrationsICloudRoutes from './routes/integrations-icloud'
+import integrationsICloudMcpRoutes from './routes/integrations-icloud-mcp'
 import integrationsKeychainRoutes from './routes/integrations-keychain'
 import integrationsLinkedinRoutes from './routes/integrations-linkedin-unipile'
 import integrationsLinkedinMcpRoutes from './routes/integrations-linkedin-unipile-mcp'
@@ -672,6 +674,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations/deepdots', integrationsDeepdotsRoutes)
 	// A self-hosted WordPress site connects from a site address and application password form.
 	app.route('/api/integrations/wordpress-self-hosted', integrationsWordpressSelfHostedRoutes)
+	// iCloud connects from an Apple ID and app-specific password form.
+	app.route('/api/integrations/icloud', integrationsICloudRoutes)
 	app.route('/api/integrations/linkedin-unipile/mcp', integrationsLinkedinMcpRoutes)
 	app.route('/api/integrations/linkedin-unipile', integrationsLinkedinRoutes)
 	// google-meet MCP surface — same trie-ordering constraint as linkedin's:
@@ -685,6 +689,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations/google-drive', integrationsGoogleDriveRoutes)
 	app.route('/api/integrations/deepdots/mcp', integrationsDeepdotsMcpRoutes)
 	app.route('/api/integrations/wordpress-self-hosted/mcp', integrationsWordpressSelfHostedMcpRoutes)
+	app.route('/api/integrations/icloud/mcp', integrationsICloudMcpRoutes)
 	app.route('/api/integrations/microsoft/mcp', integrationsMicrosoftMcpRoutes)
 	app.route('/api/integrations/google-search-console/mcp', integrationsGoogleSearchConsoleMcpRoutes)
 	// youtube MCP surface — same ordering constraint as google-meet's above.

@@ -76,6 +76,9 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'youtube__list_held_comments',
 		'youtube__get_own_captions',
 	]),
+	// iCloud, served by Maskin: mail only, and no tool can send, move, delete or edit. Curated, so a
+	// tool added later is a write until it is listed here.
+	icloud: new Set(['icloud_list_folders', 'icloud_search_mail', 'icloud_read_message']),
 	// Self-hosted WordPress, served by Maskin. Curated, so a tool added later is a write until it is
 	// listed here. The four create and edit tools are writes by omission.
 	'wordpress-self-hosted': new Set([

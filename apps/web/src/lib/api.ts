@@ -1171,12 +1171,17 @@ export const api = {
 				site_url?: string
 				username?: string
 				application_password?: string
+				// iCloud signs in with these (nothing is stored if Apple refuses them).
+				apple_id?: string
+				app_password?: string
 			},
 		) =>
 			request<{
 				install_url?: string
 				webhook_url?: string
 				integration_id?: string
+				// iCloud: which of mail, calendar and contacts accepted the login.
+				services?: ICloudServiceChecks
 				// Populated by Resend's two-call handshake (Task 2) — the domain-status
 				// records the customer must add to their DNS plus the initial pending
 				// verification state.
@@ -1190,6 +1195,9 @@ export const api = {
 				// OAuth `state`; without `include` it is dropped and the callback 400s.
 				credentials: 'include',
 			}),
+		/** iCloud has no redirect, so the form says when a person starts. Pairs with the connected event. */
+		icloudConnectStarted: (workspaceId: string) =>
+			request<void>('/integrations/icloud/connect-started', { method: 'POST', workspaceId }),
 		/** "Connect with Maskin" from the Skjald app: approve it for this workspace and get the redirect that carries the one-time code back. */
 		skjaldAuthorize: (
 			workspaceId: string,
@@ -3265,6 +3273,14 @@ export interface OAuthAppStatus {
 	updatedAt?: string
 	/** The URL the vendor's app must list as its callback. */
 	callbackUrl: string
+}
+
+/** What Apple said to the login for each iCloud service at connect. */
+export type ICloudServiceCheck = 'ok' | 'rejected' | 'unreachable'
+export interface ICloudServiceChecks {
+	mail: ICloudServiceCheck
+	calendar: ICloudServiceCheck
+	contacts: ICloudServiceCheck
 }
 
 export interface ProviderInfo {
