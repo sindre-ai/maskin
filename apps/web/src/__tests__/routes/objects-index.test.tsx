@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { buildWorkspaceWithRole } from '../factories'
 
+const listState = vi.hoisted(() => ({
+	isLoading: false,
+	isError: false,
+	type: undefined as string | undefined,
+}))
+
 vi.mock('@/lib/back-nav-tracker', () => ({
 	consumeArrivalNavType: vi.fn(),
 	initBackNavTracker: vi.fn(),
@@ -24,7 +30,7 @@ vi.mock('@tanstack/react-router', async () => {
 		...mockTanStackRouter(),
 		createFileRoute: () => (options: Record<string, unknown>) => options,
 		useSearch: () => ({
-			type: undefined,
+			type: listState.type,
 			status: undefined,
 			driver: undefined,
 			sort: 'createdAt',
@@ -78,9 +84,9 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 			data: { pages: [[]] },
 			hasNextPage: false,
 			isFetchingNextPage: false,
-			isError: false,
+			isError: listState.isError,
 			fetchNextPage: vi.fn(),
-			isLoading: false,
+			isLoading: listState.isLoading,
 		}),
 		useQueryClient: () => ({
 			invalidateQueries: vi.fn(),
@@ -267,6 +273,9 @@ describe('ObjectsPage mount-effect arrival event', () => {
 		const { consumeArrivalNavType } = await import('@/lib/back-nav-tracker')
 		vi.mocked(trackObjectsListArrived).mockClear()
 		vi.mocked(consumeArrivalNavType).mockReset()
+		listState.isLoading = false
+		listState.isError = false
+		listState.type = undefined
 	})
 
 	it('fires objects_list_arrived with nav_type=back and objectType=null when the mount was a browser back-nav on the All tab', async () => {
@@ -277,7 +286,11 @@ describe('ObjectsPage mount-effect arrival event', () => {
 		render(<ObjectsPage />)
 
 		expect(trackObjectsListArrived).toHaveBeenCalledTimes(1)
-		expect(trackObjectsListArrived).toHaveBeenCalledWith({ nav_type: 'back', objectType: null })
+		expect(trackObjectsListArrived).toHaveBeenCalledWith({
+			nav_type: 'back',
+			objectType: null,
+			duration_ms: expect.any(Number),
+		})
 	})
 
 	it('fires objects_list_arrived on every mount, including direct (URL-bar) and link (SPA nav) landings', async () => {
@@ -290,6 +303,7 @@ describe('ObjectsPage mount-effect arrival event', () => {
 		expect(trackObjectsListArrived).toHaveBeenLastCalledWith({
 			nav_type: 'direct',
 			objectType: null,
+			duration_ms: expect.any(Number),
 		})
 		unmount()
 
@@ -299,6 +313,84 @@ describe('ObjectsPage mount-effect arrival event', () => {
 		expect(trackObjectsListArrived).toHaveBeenLastCalledWith({
 			nav_type: 'link',
 			objectType: null,
+			duration_ms: expect.any(Number),
 		})
+	})
+
+	it('waits for the list to settle, then sends duration_ms from the first render, once', async () => {
+		const { consumeArrivalNavType } = await import('@/lib/back-nav-tracker')
+		const { trackObjectsListArrived } = await import('@/lib/analytics')
+		vi.mocked(consumeArrivalNavType).mockReturnValue('link')
+		const now = vi.spyOn(performance, 'now')
+
+		try {
+			now.mockReturnValue(1000)
+			listState.isLoading = true
+			const { rerender } = render(<ObjectsPage />)
+			expect(trackObjectsListArrived).not.toHaveBeenCalled()
+
+			now.mockReturnValue(1250)
+			listState.isLoading = false
+			rerender(<ObjectsPage />)
+			now.mockReturnValue(9000)
+			rerender(<ObjectsPage />)
+
+			expect(trackObjectsListArrived).toHaveBeenCalledTimes(1)
+			expect(trackObjectsListArrived).toHaveBeenCalledWith({
+				nav_type: 'link',
+				objectType: null,
+				duration_ms: 250,
+			})
+		} finally {
+			now.mockRestore()
+		}
+	})
+
+	it('counts a first list mount deep into the session from the list, not from page load', async () => {
+		const { consumeArrivalNavType } = await import('@/lib/back-nav-tracker')
+		const { trackObjectsListArrived } = await import('@/lib/analytics')
+		vi.mocked(consumeArrivalNavType).mockReturnValue('direct')
+		const now = vi.spyOn(performance, 'now')
+
+		try {
+			// The page loaded ten minutes ago; the list takes 300 ms.
+			now.mockReturnValue(600_000)
+			listState.isLoading = true
+			const { rerender } = render(<ObjectsPage />)
+			now.mockReturnValue(600_300)
+			listState.isLoading = false
+			rerender(<ObjectsPage />)
+
+			expect(trackObjectsListArrived).toHaveBeenCalledWith({
+				nav_type: 'direct',
+				objectType: null,
+				duration_ms: 300,
+			})
+		} finally {
+			now.mockRestore()
+		}
+	})
+
+	it('leaves duration_ms out when the list failed to load', async () => {
+		const { consumeArrivalNavType } = await import('@/lib/back-nav-tracker')
+		const { trackObjectsListArrived } = await import('@/lib/analytics')
+		vi.mocked(consumeArrivalNavType).mockReturnValue('link')
+		listState.isError = true
+
+		render(<ObjectsPage />)
+
+		expect(trackObjectsListArrived).toHaveBeenCalledWith({ nav_type: 'link', objectType: null })
+	})
+
+	it('leaves duration_ms out on the Files tab, where no object list loads', async () => {
+		const { consumeArrivalNavType } = await import('@/lib/back-nav-tracker')
+		const { trackObjectsListArrived } = await import('@/lib/analytics')
+		vi.mocked(consumeArrivalNavType).mockReturnValue('link')
+		listState.type = 'file'
+
+		render(<ObjectsPage />)
+
+		expect(trackObjectsListArrived).toHaveBeenCalledTimes(1)
+		expect(trackObjectsListArrived).toHaveBeenCalledWith({ nav_type: 'link', objectType: 'file' })
 	})
 })
