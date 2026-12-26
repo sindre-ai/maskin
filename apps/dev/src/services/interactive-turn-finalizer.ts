@@ -1691,6 +1691,7 @@ export class InteractiveTurnFinalizer {
 			originMessageId: turnMessageId,
 			source: 'final_output',
 			contentLength: content.length,
+			content,
 		})
 		shareReplyDigest(this.db, {
 			conversationId,

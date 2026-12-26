@@ -1,3 +1,4 @@
+import { detectReplyLanguage } from '@maskin/shared'
 import type { RouteReason, RoutedTo, SessionOrigin } from '../../services/chat-origin-routing'
 import { capturePosthogEvent } from './posthog'
 
@@ -30,6 +31,7 @@ export async function trackAgentCommentPosted(p: AgentCommentPostedProps): Promi
 		char_count: p.content.length,
 		has_visual: VISUAL_FENCE_RE.test(p.content),
 		has_task_list: p.hasTaskList,
+		reply_language: detectReplyLanguage(p.content),
 		session_origin: p.sessionOrigin,
 		has_decision_block: p.hasDecisionBlock,
 		routed_to: p.routedTo,

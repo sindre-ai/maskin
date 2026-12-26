@@ -1,6 +1,14 @@
 ﻿import { type MockInstance, vi } from 'vitest'
 
 // Mock external dependencies
+// The language lookup runs real selects at launch. Against the ordered selectQueue those reads
+// would take the rows meant for the steps after them, so it is mocked here. The lookup itself is
+// covered in __tests__/lib/person-language.test.ts and integration/session-language.test.ts.
+vi.mock('../../lib/person-language', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/person-language')>()),
+	buildLanguageBlock: vi.fn(async () => 'LANGUAGE-BLOCK'),
+}))
+
 // startSession() checks that the agent is a member of the workspace. These tests script the mock DB's selects one by one, so
 // the check is stubbed here; it is covered in lib/workspace-scope.test.ts and
 // services/session-lifecycle-scope.test.ts.

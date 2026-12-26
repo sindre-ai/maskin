@@ -798,6 +798,7 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 		card_resolved: _cardResolved,
 		question_answered: _questionAnswered,
 		relay: _relay,
+		device_languages: _deviceLanguages,
 		...rest
 	} = options.callerType === 'agent' ? unlinked : kept
 	return rest as T
