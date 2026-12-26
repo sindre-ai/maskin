@@ -610,6 +610,7 @@ export function ObjectReferenceChip({
 								status={object.status}
 								variant="ring"
 								size={14}
+								decorative
 								className="ml-[0.4em] inline-block size-[0.95em] align-middle"
 							/>
 						) : null
