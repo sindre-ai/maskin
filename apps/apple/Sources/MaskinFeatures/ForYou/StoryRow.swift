@@ -105,8 +105,8 @@ struct StoryCardMetrics: Equatable {
 }
 
 /// One 124 x 176 card (220 tall at accessibility text sizes): unit label (a glass pill) and unseen dot on top, the headline below. No ring,
-/// no border. An unseen card is the Patina gradient; a seen one is a plain card. The mono format
-/// line under the headline says what opening it gives (`READ · 1 MIN`).
+/// no border. An unseen card is the Patina gradient; a seen one is a plain card. The format
+/// line under the headline says what opening it gives ("Read, 1 min").
 struct StoryCardView: View {
 	let card: StoryCard
 	let isSeen: Bool
@@ -159,16 +159,12 @@ struct StoryCardView: View {
 		Button(action: action) {
 			VStack(alignment: .leading, spacing: 0) {
 				HStack(alignment: .top, spacing: MaskinSpace.s2) {
-					Text(card.unit.uppercased())
-						.font(MaskinTypeface.mono(MaskinFontSize.t9, weight: .semibold))
-						.maskinMonoLabelScale()
-						.tracking(0.63)
+					// The shared section-label style: sentence case, sans, muted, no capsule, no tracking.
+					Text(card.unit)
+						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold, relativeTo: .footnote))
 						.foregroundStyle(isSeen ? MaskinColor.ink5 : MaskinColor.stLab)
 						.lineLimit(2)
-						.padding(.horizontal, MaskinSpace.s4)
-						.padding(.vertical, MaskinSpace.s2)
-						.background(MaskinColor.pill, in: Capsule())
-						.overlay(Capsule().strokeBorder(MaskinColor.pillBd, lineWidth: 0.5))
+						.multilineTextAlignment(.leading)
 					Spacer(minLength: 0)
 					if !isSeen {
 						Circle().fill(MaskinColor.stLab).frame(width: 7, height: 7)
@@ -184,9 +180,7 @@ struct StoryCardView: View {
 					.multilineTextAlignment(.leading)
 					.lineLimit(5)
 				Text(card.formatLabel)
-					.font(MaskinTypeface.mono(MaskinFontSize.t9, weight: .semibold))
-					.maskinMonoLabelScale()
-					.tracking(0.63)
+					.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold, relativeTo: .footnote))
 					.foregroundStyle(isSeen ? MaskinColor.ink5 : MaskinColor.stLab)
 					.lineLimit(1)
 					.padding(.top, MaskinSpace.s3)
