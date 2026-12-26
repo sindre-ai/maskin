@@ -9423,6 +9423,51 @@ export function createMcpServer(config: McpConfig) {
 		},
 	)
 
+	registerAppTool(
+		server,
+		'list_work',
+		{
+			description: tools.list_work.description,
+			inputSchema: tools.list_work.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const params = new URLSearchParams()
+			if (args.object_id) params.set('object_id', args.object_id)
+			if (args.assignee_id) params.set('assignee_id', args.assignee_id)
+			if (args.state) params.set('state', args.state)
+			if (args.limit) params.set('limit', String(args.limit))
+			if (args.cursor) params.set('cursor', args.cursor)
+			const qs = params.toString()
+			const result = await apiCall(config, 'GET', `/api/work${qs ? `?${qs}` : ''}`, undefined, {
+				workspaceId: args.workspace_id,
+			})
+			return {
+				_meta: meta('list_work', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'get_work',
+		{
+			description: tools.get_work.description,
+			inputSchema: tools.get_work.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const result = await apiCall(config, 'GET', `/api/work/${args.id}`, undefined, {
+				workspaceId: args.workspace_id,
+			})
+			return {
+				_meta: meta('get_work', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
 	// ─── Sessions ─────────────────────────────────────────────
 	// create_sub_chat returns straight away; the result comes back to the caller as a new
 	// turn when the agent finishes (always on, see createSubChat).

@@ -1,5 +1,6 @@
 import type { Database } from '@maskin/db'
 import { logger } from '../lib/logger'
+import { dispatchWaitingWorkFollowUps } from './session-lifecycle'
 import {
 	SELF_HEAL_DEFAULT_LIMIT,
 	SELF_HEAL_GRACE_MS,
@@ -84,6 +85,9 @@ export class SessionSelfHealJob {
 		// settleSession). A no-op while work_items_mode is off everywhere: no live items exist.
 		try {
 			await reconcileWorkItems(this.db)
+			// Follow-ups for starts kept while a run went on (enforce): start any that is still
+			// waiting, because its settle could not start it or its start was refused.
+			await dispatchWaitingWorkFollowUps(this.db)
 		} catch (err) {
 			logger.error('Work item reconcile failed', {
 				error: err instanceof Error ? err.message : String(err),
