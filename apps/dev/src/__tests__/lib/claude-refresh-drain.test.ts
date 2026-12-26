@@ -16,17 +16,20 @@ vi.mock('../../lib/sentry', () => ({
 }))
 
 import {
+	CLAUDE_REFRESH_HOLD_MAX_MS,
 	type EncryptedOAuthData,
+	decideRefreshHold,
 	refreshSlotSingleFlight,
 	resetClaudeSlotLifetimes,
-	waitForRunningSessionsBeforeRefresh,
 } from '../../lib/claude-oauth'
 import type { OAuthSlotStorage } from '../../lib/claude-oauth-slots'
 import { Sentry } from '../../lib/sentry'
 
 const HOUR = 60 * 60 * 1000
 const WORKSPACE_ID = 'workspace-drain'
+const MINUTE = 60 * 1000
 const LAUNCH_3H = { launchMs: 3 * HOUR }
+// slot() defaults to 1 h left: below the 2 h 15 min line, so a launch has to refresh.
 
 function slot(overrides?: Partial<EncryptedOAuthData>): EncryptedOAuthData {
 	return {
@@ -97,72 +100,92 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
-describe('waitForRunningSessionsBeforeRefresh', () => {
-	it('waits while sessions are running, then returns once they have drained', async () => {
-		const { db } = createMockDb({ settings: settingsWith(slot()) }, [2, 1, 0])
-		const sleep = vi.fn(async () => {})
-
-		const result = await waitForRunningSessionsBeforeRefresh(db, WORKSPACE_ID, LAUNCH_3H, {
-			sleep,
-			pollMs: 5,
-		})
-
-		expect(sleep).toHaveBeenCalledTimes(2)
-		expect(result).toMatchObject({ waited: true, runningSessions: 0, timedOut: false })
-	})
-
-	it('returns at once when no session is running', async () => {
-		const { db } = createMockDb({ settings: settingsWith(slot()) }, [0])
-		const sleep = vi.fn(async () => {})
-
-		const result = await waitForRunningSessionsBeforeRefresh(db, WORKSPACE_ID, LAUNCH_3H, { sleep })
-
-		expect(sleep).not.toHaveBeenCalled()
-		expect(result).toMatchObject({ waited: false, timedOut: false })
-	})
-
-	it('does not wait or count when the token is outside the launch buffer', async () => {
-		const { db, countReads } = createMockDb(
-			{ settings: settingsWith(slot({ expiresAt: Date.now() + 7 * HOUR })) },
-			[3],
-		)
-		const sleep = vi.fn(async () => {})
-
-		const result = await waitForRunningSessionsBeforeRefresh(db, WORKSPACE_ID, LAUNCH_3H, { sleep })
-
-		expect(countReads).not.toHaveBeenCalled()
-		expect(sleep).not.toHaveBeenCalled()
-		expect(result.waited).toBe(false)
-	})
-
-	it('gives up after the bounded wait and reports how many sessions are still running', async () => {
-		vi.useFakeTimers({ toFake: ['Date'] })
+describe('decideRefreshHold', () => {
+	it('holds a launch that must refresh while sessions are running', async () => {
 		const { db } = createMockDb({ settings: settingsWith(slot()) }, [2])
-		const sleep = vi.fn(async (ms: number) => {
-			vi.setSystemTime(Date.now() + ms)
-		})
+		const before = Date.now()
 
-		const result = await waitForRunningSessionsBeforeRefresh(db, WORKSPACE_ID, LAUNCH_3H, {
-			sleep,
-			maxMs: 20_000,
-			pollMs: 5_000,
-		})
+		const result = await decideRefreshHold(db, WORKSPACE_ID, LAUNCH_3H, null)
 
-		expect(result).toMatchObject({ waited: true, runningSessions: 2, timedOut: true })
-		expect(result.waitedMs).toBe(20_000)
+		expect(result).toMatchObject({ action: 'hold', runningSessions: 2 })
+		expect(result.action === 'hold' && result.heldSince).toBeGreaterThanOrEqual(before)
+	})
+
+	it('goes ahead once the sessions have drained', async () => {
+		const { db } = createMockDb({ settings: settingsWith(slot()) }, [0])
+
+		const result = await decideRefreshHold(db, WORKSPACE_ID, LAUNCH_3H, Date.now() - MINUTE)
+
+		expect(result).toEqual({ action: 'go', timedOut: false, runningSessions: 0 })
+	})
+
+	it.each([
+		['2 h 30 min', 2.5 * HOUR],
+		['3 h', 3 * HOUR - MINUTE],
+	])(
+		'goes ahead without counting when the token has %s left, even with sessions running',
+		async (_label, left) => {
+			const { db, countReads } = createMockDb(
+				{ settings: settingsWith(slot({ expiresAt: Date.now() + left })) },
+				[3],
+			)
+
+			const result = await decideRefreshHold(db, WORKSPACE_ID, LAUNCH_3H, null)
+
+			expect(countReads).not.toHaveBeenCalled()
+			expect(result).toEqual({ action: 'go', timedOut: false, runningSessions: 0 })
+		},
+	)
+
+	it('holds just below 2 h 15 min left', async () => {
+		const { db } = createMockDb(
+			{ settings: settingsWith(slot({ expiresAt: Date.now() + 2 * HOUR + 14 * MINUTE })) },
+			[1],
+		)
+
+		const result = await decideRefreshHold(db, WORKSPACE_ID, LAUNCH_3H, null)
+
+		expect(result).toMatchObject({ action: 'hold', runningSessions: 1 })
+	})
+
+	it('runs the refresh anyway when the hold runs out, and records the sessions it hits', async () => {
+		// Due (2 h left) with plenty of token life, held for longer than the maximum.
+		const { db } = createMockDb(
+			{ settings: settingsWith(slot({ expiresAt: Date.now() + 2 * HOUR })) },
+			[2],
+		)
+		const heldSince = Date.now() - CLAUDE_REFRESH_HOLD_MAX_MS - MINUTE
+
+		const result = await decideRefreshHold(db, WORKSPACE_ID, LAUNCH_3H, heldSince)
+
+		expect(result).toEqual({ action: 'go', timedOut: true, runningSessions: 2 })
+		expect(Sentry.captureMessage).toHaveBeenCalledWith(
+			'Claude OAuth refresh hold timed out',
+			expect.objectContaining({ extra: expect.objectContaining({ runningSessions: 2 }) }),
+		)
 	})
 
 	it('does not hold a launch past the last minutes of the token', async () => {
 		const { db } = createMockDb(
-			{ settings: settingsWith(slot({ expiresAt: Date.now() + 3 * 60 * 1000 })) },
+			{ settings: settingsWith(slot({ expiresAt: Date.now() + 3 * MINUTE })) },
 			[2],
 		)
-		const sleep = vi.fn(async () => {})
 
-		const result = await waitForRunningSessionsBeforeRefresh(db, WORKSPACE_ID, LAUNCH_3H, { sleep })
+		const result = await decideRefreshHold(db, WORKSPACE_ID, LAUNCH_3H, Date.now())
 
-		expect(sleep).not.toHaveBeenCalled()
-		expect(result).toMatchObject({ timedOut: true, runningSessions: 2 })
+		expect(result).toEqual({ action: 'go', timedOut: true, runningSessions: 2 })
+	})
+
+	it('goes ahead when the count or the workspace cannot be read', async () => {
+		const db = {
+			select: vi.fn(() => {
+				throw new Error('db down')
+			}),
+		} as unknown as Database
+
+		const result = await decideRefreshHold(db, WORKSPACE_ID, LAUNCH_3H, null)
+
+		expect(result).toEqual({ action: 'go', timedOut: false, runningSessions: 0 })
 	})
 })
 

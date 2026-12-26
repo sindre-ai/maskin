@@ -28,7 +28,11 @@ import { type SettleDependencies, settleSession } from './session-lifecycle'
 /** Outcome the dispatch callback reports to the queue. */
 export type DispatchResult =
 	| { kind: 'dispatched' }
-	| { kind: 'no_capacity' }
+	| {
+			kind: 'no_capacity'
+			/** Ask again after this long instead of the usual short backoff (a launch held on purpose). */
+			retryInMs?: number
+	  }
 	| { kind: 'transient_failure'; error: string }
 	| {
 			kind: 'permanent_failure'
@@ -445,7 +449,7 @@ export class SessionDispatchQueue {
 				await this.handleDispatched(row)
 				return true
 			case 'no_capacity':
-				await this.handleNoCapacity(row)
+				await this.handleNoCapacity(row, result.retryInMs)
 				return false
 			case 'transient_failure':
 				await this.handleTransientFailure(row, result.error)
@@ -469,13 +473,16 @@ export class SessionDispatchQueue {
 		})
 	}
 
-	private async handleNoCapacity(row: typeof sessionDispatchAttempts.$inferSelect): Promise<void> {
+	private async handleNoCapacity(
+		row: typeof sessionDispatchAttempts.$inferSelect,
+		retryInMs?: number,
+	): Promise<void> {
 		// Backpressure: every agent-server is full. No start call was made, so
 		// hand back the attempt claimOne spent and just delay the next try. A
 		// queue parked here will resume as soon as an agent-server frees a slot.
 		// Compare-and-set on the attempt count: if a late result from an
 		// abandoned tick lands after a newer claim, the newer claim owns the row.
-		const nextAttemptAt = new Date(Date.now() + this.noCapacityBackoffMs)
+		const nextAttemptAt = new Date(Date.now() + (retryInMs ?? this.noCapacityBackoffMs))
 		await this.db
 			.update(sessionDispatchAttempts)
 			.set({ attempt: row.attempt - 1, nextAttemptAt, updatedAt: new Date() })
