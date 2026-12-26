@@ -130,6 +130,14 @@ export interface SessionDispatchQueueOptions {
 		noCredentialsConfigured?: boolean
 		error: string
 	}) => void
+	/**
+	 * Stop whatever an agent server may still be running for a session this queue just gave up
+	 * on. A start call can be accepted by the server and still look failed here (the answer was
+	 * lost, or a Maskin-side write failed after it), and every retry is then refused because that
+	 * first run is still going. Without this the run, and its VM, stay until the server restarts.
+	 * Best-effort: a throw is logged and never stops the session being marked failed.
+	 */
+	stopRemoteRun?: (sessionId: string) => Promise<void>
 }
 
 const DEFAULTS = {
@@ -199,6 +207,7 @@ export class SessionDispatchQueue {
 	private readonly appendSystemLog?: (sessionId: string, content: string) => Promise<void>
 	private readonly onPermanentFailure?: SessionDispatchQueueOptions['onPermanentFailure']
 	private readonly beforeClaim?: () => Promise<void>
+	private stopRemoteRun?: SessionDispatchQueueOptions['stopRemoteRun']
 	private readonly settleDeps: SettleDependencies
 
 	constructor(
@@ -217,10 +226,12 @@ export class SessionDispatchQueue {
 		this.appendSystemLog = opts.appendSystemLog
 		this.onPermanentFailure = opts.onPermanentFailure
 		this.beforeClaim = opts.beforeClaim
-		// Dispatch-queue sessions never reached an agent-server, so there is no
-		// sandbox to stop and no `/agent` workspace to push. settleSession's
-		// classification guard also skips pushAgentFiles for `dispatch_failure`,
-		// but naming the no-op here keeps the intent legible.
+		this.stopRemoteRun = opts.stopRemoteRun
+		// Nothing was written to `/agent` on a dispatch failure, so there is no
+		// workspace to push. settleSession's classification guard also skips
+		// pushAgentFiles for `dispatch_failure`, but naming the no-op here keeps
+		// the intent legible. The sandbox is not stopped here: the session row may
+		// no longer name its server. Gave-up starts stop it through `stopRemoteRun`.
 		this.settleDeps = {
 			db: this.db,
 			stopSandbox: async () => 'skipped-none-live',
@@ -236,6 +247,11 @@ export class SessionDispatchQueue {
 	 */
 	setDispatchFn(fn: DispatchFn): void {
 		this.dispatchFn = fn
+	}
+
+	/** Swap the give-up stop after construction, like `setDispatchFn`: the dispatcher arrives later at boot. */
+	setStopRemoteRun(fn: (sessionId: string) => Promise<void>): void {
+		this.stopRemoteRun = fn
 	}
 
 	start(): void {
@@ -509,7 +525,7 @@ export class SessionDispatchQueue {
 				row.sessionId,
 				`Dispatch exhausted after ${attempt} attempts: ${error}`,
 				undefined,
-				{ requeue: true },
+				{ requeue: true, stopRun: true },
 			)
 			logger.error('Session dispatch exhausted', {
 				sessionId: row.sessionId,
@@ -586,14 +602,19 @@ export class SessionDispatchQueue {
 	): Promise<void> {
 		const error = `Dispatch start timed out after ${row.attempt} attempts: the agent server did not answer before the lease expired`
 		await this.markRowFailed(row, error)
-		await this.markSessionFailed(row.sessionId, error, {
-			provider: 'agent-server',
-			reason_code: 'dispatch_failed',
-			human_message: START_TIMED_OUT_MESSAGE,
-			http_status: null,
-			reset_at: null,
-			verbatim_output: error,
-		})
+		await this.markSessionFailed(
+			row.sessionId,
+			error,
+			{
+				provider: 'agent-server',
+				reason_code: 'dispatch_failed',
+				human_message: START_TIMED_OUT_MESSAGE,
+				http_status: null,
+				reset_at: null,
+				verbatim_output: error,
+			},
+			{ stopRun: true },
+		)
 		logger.error('Session dispatch start timed out', {
 			sessionId: row.sessionId,
 			attempt: row.attempt,
@@ -633,7 +654,7 @@ export class SessionDispatchQueue {
 		sessionId: string,
 		errorMessage: string,
 		failureReason?: SessionResultFailureReason,
-		opts: { requeue?: boolean } = {},
+		opts: { requeue?: boolean; stopRun?: boolean } = {},
 	): Promise<string | null> {
 		// A bare `result.error` string renders nowhere: the session detail panel's
 		// FailureCard reads `result.failure_reason`, and use-conversation-activity
@@ -708,6 +729,19 @@ export class SessionDispatchQueue {
 		}
 
 		if (settled.alreadySettled) return null
+
+		// The session is failed, so nothing will retry it. A start the server accepted
+		// but this side never recorded is still running there; stop it so the VM is freed.
+		if (opts.stopRun && this.stopRemoteRun) {
+			try {
+				await this.stopRemoteRun(sessionId)
+			} catch (err) {
+				logger.warn('Failed to stop the agent-server run of a session that failed to start', {
+					sessionId,
+					error: String(err),
+				})
+			}
+		}
 
 		// Re-read workspaceId — settleSession did the UPDATE but doesn't return
 		// the row's columns; the null-return contract in the docstring above

@@ -747,6 +747,72 @@ describe('SessionDispatchQueue.tick — outcomes', () => {
 		expect(session.status).toBe('running')
 	})
 
+	// A start the agent server accepted can look failed here (lost answer, or a write that failed
+	// after it), and every retry is then refused while that first run is still going. Giving up
+	// has to end that run, or its VM stays until the server restarts.
+	it('stops the agent-server run when it gives up after exhausted retries', async () => {
+		const row = aDispatchRow({ attempt: 2, maxAttempts: 3 })
+		const session = aSessionRow()
+		const { db } = makeFakeDb({ dispatchRows: [row], sessionRows: [session] })
+		const stopRemoteRun = vi.fn().mockResolvedValue(undefined)
+		const queue = makeQueue(
+			db,
+			async () => ({ kind: 'transient_failure', error: 'previous_run_still_ending' }),
+			{ stopRemoteRun },
+		)
+
+		await queue.tick()
+
+		expect(session.status).toBe('failed')
+		expect(stopRemoteRun).toHaveBeenCalledTimes(1)
+		expect(stopRemoteRun).toHaveBeenCalledWith(session.id)
+	})
+
+	it('does not stop the run while retries are left', async () => {
+		const row = aDispatchRow({ attempt: 1, maxAttempts: 3 })
+		const { db } = makeFakeDb({ dispatchRows: [row], sessionRows: [aSessionRow()] })
+		const stopRemoteRun = vi.fn().mockResolvedValue(undefined)
+		const queue = makeQueue(db, async () => ({ kind: 'transient_failure', error: 'refused' }), {
+			stopRemoteRun,
+		})
+
+		await queue.tick()
+
+		expect(stopRemoteRun).not.toHaveBeenCalled()
+	})
+
+	it('does not stop the run of a session that already left the dispatchable states', async () => {
+		const row = aDispatchRow({ attempt: 2, maxAttempts: 3 })
+		const { db } = makeFakeDb({
+			dispatchRows: [row],
+			sessionRows: [aSessionRow({ status: 'running' })],
+		})
+		const stopRemoteRun = vi.fn().mockResolvedValue(undefined)
+		const queue = makeQueue(db, async () => ({ kind: 'transient_failure', error: 'boom' }), {
+			stopRemoteRun,
+		})
+
+		await queue.tick()
+
+		expect(stopRemoteRun).not.toHaveBeenCalled()
+	})
+
+	it('still fails the session when stopping the run throws', async () => {
+		const row = aDispatchRow({ attempt: 2, maxAttempts: 3 })
+		const session = aSessionRow()
+		const { db, dispatchRows } = makeFakeDb({ dispatchRows: [row], sessionRows: [session] })
+		const stopRemoteRun = vi.fn().mockRejectedValue(new Error('agent server unreachable'))
+		const queue = makeQueue(db, async () => ({ kind: 'transient_failure', error: 'boom' }), {
+			stopRemoteRun,
+		})
+
+		await queue.tick()
+
+		expect(stopRemoteRun).toHaveBeenCalledTimes(1)
+		expect(session.status).toBe('failed')
+		expect(dispatchRows[0]?.status).toBe('failed')
+	})
+
 	// Regression: the UPDATE and the `session_failed` insert used to share one
 	// try/catch, so an insert failure returned null and was read by
 	// handlePermanentFailure as "already terminal — nothing to notify about".
