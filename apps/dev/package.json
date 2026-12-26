@@ -44,7 +44,7 @@
 		"dockerode": "^4.0.0",
 		"drizzle-orm": "^0.45.2",
 		"google-auth-library": "^9.15.0",
-		"hono": "^4.12.14",
+		"hono": "^4.13.26",
 		"imapflow": "2.15.2",
 		"mailparser": "3.15.10",
 		"parse5": "^7.3.0",
