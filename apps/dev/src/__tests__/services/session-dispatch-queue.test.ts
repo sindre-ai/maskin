@@ -449,6 +449,21 @@ describe('SessionDispatchQueue.tick — outcomes', () => {
 		expect(updated.nextAttemptAt.getTime()).toBe(Date.now() + 5_000)
 	})
 
+	it('parks the row for the delay a held launch asks for', async () => {
+		const row = aDispatchRow({ attempt: 1 })
+		const { db, dispatchRows } = makeFakeDb({ dispatchRows: [row] })
+		const queue = makeQueue(db, async () => ({ kind: 'no_capacity', retryInMs: 15_000 }), {
+			noCapacityBackoffMs: 5_000,
+		})
+
+		await queue.tick()
+
+		const updated = dispatchRows[0]
+		if (!updated) throw new Error('row missing')
+		expect(updated.attempt).toBe(1)
+		expect(updated.nextAttemptAt.getTime()).toBe(Date.now() + 15_000)
+	})
+
 	it('schedules an exponential-backoff retry on transient_failure', async () => {
 		const row = aDispatchRow({ attempt: 0 })
 		const { db, dispatchRows } = makeFakeDb({ dispatchRows: [row] })

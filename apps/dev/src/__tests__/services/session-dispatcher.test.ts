@@ -1,5 +1,6 @@
 import { agentServers, sessions } from '@maskin/db/schema'
 import { describe, expect, it, vi } from 'vitest'
+import { ClaudeRefreshHoldError } from '../../lib/claude-oauth'
 import { LlmCredentialsUnavailableError } from '../../lib/llm-routing'
 import {
 	AgentServerAuthError,
@@ -765,6 +766,25 @@ describe('SessionDispatcher.dispatch', () => {
 		const result = await dispatcher.dispatch('s-1', 'dispatch:s-1')
 
 		expect(result.kind).toBe('transient_failure')
+		expect(startSession).not.toHaveBeenCalled()
+		expect(sess.agentServerId).toBeNull()
+	})
+
+	it('parks a launch held for a token refresh with its own retry delay and frees the slot', async () => {
+		const sess: SessionStub = {
+			id: 's-1',
+			status: 'starting',
+			agentServerId: null,
+			containerId: null,
+			startedAt: null,
+		}
+		const startSession = vi.fn()
+		const { dispatcher, buildStartRequest } = setup([sess], { startSession })
+		buildStartRequest.mockRejectedValueOnce(new ClaudeRefreshHoldError(15_000, 2, Date.now()))
+
+		const result = await dispatcher.dispatch('s-1', 'dispatch:s-1')
+
+		expect(result).toEqual({ kind: 'no_capacity', retryInMs: 15_000 })
 		expect(startSession).not.toHaveBeenCalled()
 		expect(sess.agentServerId).toBeNull()
 	})
