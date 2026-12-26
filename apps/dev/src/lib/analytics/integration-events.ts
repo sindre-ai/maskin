@@ -109,6 +109,13 @@ export interface IntegrationToolCalledProps {
 	accessLevel?: 'none' | 'read' | 'draft' | 'full'
 	/** Which connection the call used, so two accounts of one provider stay apart. Id only. */
 	integrationId?: string | null
+	/**
+	 * How many rows the answer held, when it is a list we can count. Null (or left out) means not
+	 * countable, never zero. A number only: never a row.
+	 */
+	rows?: number | null
+	/** True when the answer is a list with no rows, false when it has some, null when not countable. */
+	empty?: boolean | null
 }
 
 /**
@@ -117,7 +124,7 @@ export interface IntegrationToolCalledProps {
  * worked.
  *
  * Privacy contract: the properties below are the whole payload. Never the arguments, search
- * text, answer rows or error text; those can hold customer feedback. integration-events.test.ts
+ * text, answer rows (only their number, in rows and empty) or error text; those can hold customer feedback. integration-events.test.ts
  * asserts the exact key set, so adding a property fails that test on purpose.
  *
  * Best-effort per capturePosthogEvent: never throws.
@@ -133,6 +140,8 @@ export async function trackIntegrationToolCalled(p: IntegrationToolCalledProps):
 		workspace_id: p.workspaceId,
 		access_level: p.accessLevel ?? null,
 		integration_id: p.integrationId ?? null,
+		rows: p.rows ?? null,
+		empty: p.empty ?? null,
 	})
 }
 

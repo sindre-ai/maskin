@@ -415,6 +415,8 @@ describe('outlook_send_mail: tracking', () => {
 			actorId: s.agent.id,
 			sessionId: 'sess-1',
 			workspaceId: s.workspace.id,
+			rows: null,
+			empty: null,
 		})
 	})
 
