@@ -10,6 +10,9 @@ public enum FeatureFlagID {
 	/// The Why page: what started a gate decision, which rule applied, the checks, who decided and
 	/// the result, with Replay and the Nobody watching filter.
 	public static let whyPage = "why-page"
+	/// The first-read line on a connected tool's row in Integrations: Data found, or why the first
+	/// read found nothing.
+	public static let integrationFirstReadRow = "integration-first-read-row"
 }
 
 /// Network seam for the resolved flags (`GET /api/feature-flags`).

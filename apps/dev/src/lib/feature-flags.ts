@@ -99,6 +99,14 @@ export const FLAGS = {
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
 	/**
+	 * Gates the first-read line on a connected tool's row in Settings, Integrations (bet Connected
+	 * tools that deliver no data, task Show empty and failed reads on each tool). Actor-scoped,
+	 * web and iPhone: the row reads it once. Off means the row shows what it shows today (the
+	 * provider's own note, else Connected). The saved first-read result it displays is written by the
+	 * backend either way. Retire once the line is on for everyone.
+	 */
+	INTEGRATION_FIRST_READ_ROW: 'integration-first-read-row',
+	/**
 	 * Gates the agents in the top row of the iOS share sheet (task [Agents show as people in the iOS share sheet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e7484a53-3495-4654-b7c3-bded62fb9348)).
 	 * iOS app only, actor-scoped: read by AppRuntime before the app donates an agent to iOS. Off
 	 * means nothing new is donated and the row shows what it shows today. Retire once the row is

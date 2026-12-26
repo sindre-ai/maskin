@@ -38,6 +38,7 @@ import type { IntegrationResponse, ProviderInfo, ToolServerHealth } from '@/lib/
 import { cn } from '@/lib/cn'
 import { DRIVE_COPY } from '@/lib/drive-copy'
 import { DRIVE_PROVIDER } from '@/lib/drive-humans'
+import { firstReadLine } from '@/lib/first-read-line'
 import { categoryFor, descriptionFor, logoDomainFor } from '@/lib/integration-catalog'
 import type { IntegrationToolState } from '@/lib/integration-tool-state'
 import { PILL_BUTTON } from '@/lib/pill-button'
@@ -206,10 +207,15 @@ export function ProviderRow({
 
 	// A line a provider keeps on its own row (Microsoft: what it covers, or that the company's
 	// IT admin has not switched transcripts on). Written by the server, shown as is.
-	const statusNote =
+	// With the first-read flag on, a connection with no note of its own shows what its first read
+	// found (Data found, or why it found nothing). An empty or failed read is also saved as the note.
+	const showFirstRead = useFeatureFlag('integration-first-read-row')
+	const providerNote =
 		isConnected && typeof integration.config?.status_note === 'string'
 			? integration.config.status_note
 			: null
+	const statusNote =
+		providerNote ?? (isConnected && showFirstRead ? firstReadLine(integration.config) : null)
 
 	const tagline = variant === 'settings' ? descriptionFor(provider.name) : undefined
 

@@ -10,6 +10,7 @@ import SwiftUI
 /// Disconnecting is here, and asks first.
 struct IntegrationsView: View {
 	@Environment(\.scenePhase) private var scenePhase
+	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@State private var store: IntegrationsStore
 	@State private var actionTarget: ConnectedIntegration?
 	@State private var pendingDisconnect: ConnectedIntegration?
@@ -411,12 +412,18 @@ struct IntegrationsView: View {
 		}
 	}
 
+	/// The first-read flag, read once for the page. Off shows the rows as they are today.
+	private var showsFirstRead: Bool {
+		runtime?.featureFlags.isEnabled(FeatureFlagID.integrationFirstReadRow) ?? false
+	}
+
 	private func accountRows(_ accounts: [ConnectedIntegration]) -> [PageRowModel] {
 		accounts.map { integration in
 			PageRowModel(
 				id: integration.id, title: store.displayName(for: integration),
 				subtitle: SettingsRowRules.connectedSubtitle(
-					state: integration.state, note: integration.note, account: store.accountLabel(for: integration)),
+					state: integration.state, note: integration.note, account: store.accountLabel(for: integration),
+					firstReadLine: showsFirstRead ? integration.firstReadLine : nil),
 				accessory: .state(
 					isConnecting(integration.provider)
 						? WorkspacePageState.integrationConnecting
