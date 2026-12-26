@@ -1001,6 +1001,15 @@ export function trackObjectsListGroupToggled(p: {
 	})
 }
 
+// A work-state chip pressed on the Objects list (work-state-roll-up flag). `state` is the chip's
+// stored value ("progressing" reads Working), or "any" when the filter was cleared.
+export function trackObjectsWorkStateFilterApplied(p: {
+	state: string
+	objectType: string | null
+}): void {
+	trackEvent('objects_work_state_filter_applied', { state: p.state, objectType: p.objectType })
+}
+
 // Board-view arrival, mirroring the List's on-mount event so both surfaces
 // carry the same sliceable telemetry. Diagnostic only — the Objects list-and-
 // board bet treats drag-persist-on-reload (not a behavioral metric) as its
