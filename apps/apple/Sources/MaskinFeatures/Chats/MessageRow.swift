@@ -24,7 +24,9 @@ struct ThreadDivider: View {
 		HStack(spacing: MaskinSpace.s5) {
 			if ruled { line }
 			if ruled {
-				Text(label).font(ChatType.mono11).tracking(ChatType.mono11Tracking)
+				// The shared section-label style: sentence case, sans, no tracking. The label arrives
+				// in the case it should be read ("Wed, 16 Dec").
+				Text(label).font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold, relativeTo: .footnote))
 					.foregroundStyle(tint ?? MaskinColor.ink5).lineLimit(1)
 			} else {
 				Text(label).maskinText(.caption).foregroundStyle(MaskinColor.inkPlaceholder).lineLimit(2)
@@ -42,9 +44,9 @@ struct ThreadDivider: View {
 		Rectangle().fill(ruleTint ?? MaskinSurface.line).frame(height: 1)
 	}
 
-	/// The NEW divider above the first unread message.
+	/// The New divider above the first unread message.
 	static func unread(count: Int) -> ThreadDivider {
-		ThreadDivider(label: "NEW", tint: MaskinColor.sigInk, ruleTint: MaskinColor.sigHi)
+		ThreadDivider(label: "New", tint: MaskinColor.sigInk, ruleTint: MaskinColor.sigHi)
 	}
 }
 
