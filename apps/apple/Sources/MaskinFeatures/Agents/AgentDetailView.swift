@@ -279,27 +279,36 @@ struct AgentDetailContent: View {
 	}
 
 	/// The "Owns" line. Empty for a viewer: no row. Empty for an editor: one tappable line that
-	/// starts the edit. Otherwise the label and the text, with a dashed underline for an editor.
+	/// starts the edit. Otherwise the label and the text: a field with a dashed underline for an editor,
+	/// plain text for a viewer.
 	@ViewBuilder private var ownsRow: some View {
 		let row = AgentOwnsRow.resolve(text: ownsDraft, canEdit: canEdit, editing: focus == .owns)
 		if row != .hidden {
 			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
 				if row == .owns { Text("Owns").maskinText(.body).foregroundStyle(MaskinColor.ink4) }
-				TextField(
-					row == .owns ? "What does this agent own?" : AgentOwnsRow.addPromptTitle,
-					text: $ownsDraft, axis: .vertical
-				)
-				.maskinText(.body)
-				.foregroundStyle(MaskinColor.ink)
-				.focused($focus, equals: .owns)
-				.disabled(!canEdit)
-				.frame(minHeight: row == .addPrompt ? MaskinSpace.touchMin : nil, alignment: .leading)
-				.padding(.bottom, MaskinSpace.s1)
-				.overlay(alignment: .bottom) {
-					if row == .owns && canEdit {
-						Rectangle().stroke(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-							.frame(height: 1)
+				if canEdit {
+					TextField(
+						row == .owns ? "What does this agent own?" : AgentOwnsRow.addPromptTitle,
+						text: $ownsDraft, axis: .vertical
+					)
+					.maskinText(.body)
+					.foregroundStyle(MaskinColor.ink)
+					.focused($focus, equals: .owns)
+					.frame(minHeight: row == .addPrompt ? MaskinSpace.touchMin : nil, alignment: .leading)
+					.padding(.bottom, MaskinSpace.s1)
+					.overlay(alignment: .bottom) {
+						if row == .owns {
+							Rectangle().stroke(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+								.frame(height: 1)
+						}
 					}
+				} else {
+					// A viewer gets plain text: a disabled TextField can dim to grey.
+					Text(ownsDraft)
+						.maskinText(.body)
+						.foregroundStyle(MaskinColor.ink)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.padding(.bottom, MaskinSpace.s1)
 				}
 			}
 		}
