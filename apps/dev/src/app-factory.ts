@@ -14,6 +14,7 @@ import { cors } from 'hono/cors'
 import { logger as honoLogger } from 'hono/logger'
 import { CLIENT_SOURCE_HEADER } from './lib/analytics/knowledge-events'
 import { buildAppleAppSiteAssociation } from './lib/apple-app-site-association'
+import { chatWriteLog } from './lib/chat-write-log'
 import { ApiErrorCode, createApiError, mapStatusToCode, validationFailureHook } from './lib/errors'
 import { createHealthHandler } from './lib/health'
 import { PlanCapExceededError, TrialNotStartedError } from './lib/llm-routing'
@@ -618,6 +619,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		}
 		await next()
 	})
+
+	// One line per file upload and chat message write: actor, client, chat, status. After auth.
+	app.use('/api/*', chatWriteLog())
 
 	// S2 writer-hook · attribute a mutation to its originating session by
 	// reading the `X-Maskin-Session-Id` header once at the boundary and
