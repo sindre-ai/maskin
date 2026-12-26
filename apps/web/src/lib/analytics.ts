@@ -134,6 +134,12 @@ export function trackAgentsRosterRendered(p: {
 	trackEvent('agents_roster_rendered', p)
 }
 
+// Ask for an update clicked on a stalled bet or task banner and the comment was posted. One event per
+// post, with the type of the object. Never the text or the driver's name.
+export function trackAskForUpdateSent(p: { object_type: string }): void {
+	trackEvent('ask_for_update_sent', p)
+}
+
 export function trackAgentSessionStarted(
 	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
 ): void {
