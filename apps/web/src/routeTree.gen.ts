@@ -27,6 +27,7 @@ import { Route as AuthedWorkspaceIdRouteImport } from './routes/_authed/$workspa
 import { Route as AuthedWorkspaceIdIndexRouteImport } from './routes/_authed/$workspaceId/index'
 import { Route as AuthedStartTrialWorkspaceIdRouteImport } from './routes/_authed/start-trial.$workspaceId'
 import { Route as AuthedWorkspaceIdSettingsRouteImport } from './routes/_authed/$workspaceId/settings'
+import { Route as AuthedWorkspaceIdSendToColleagueRouteImport } from './routes/_authed/$workspaceId/send-to-colleague'
 import { Route as AuthedWorkspaceIdSearchRouteImport } from './routes/_authed/$workspaceId/search'
 import { Route as AuthedWorkspaceIdProfileRouteImport } from './routes/_authed/$workspaceId/profile'
 import { Route as AuthedWorkspaceIdChatsRouteImport } from './routes/_authed/$workspaceId/chats'
@@ -159,6 +160,12 @@ const AuthedWorkspaceIdSettingsRoute =
   AuthedWorkspaceIdSettingsRouteImport.update({
     id: '/settings',
     path: '/settings',
+    getParentRoute: () => AuthedWorkspaceIdRoute,
+  } as any)
+const AuthedWorkspaceIdSendToColleagueRoute =
+  AuthedWorkspaceIdSendToColleagueRouteImport.update({
+    id: '/send-to-colleague',
+    path: '/send-to-colleague',
     getParentRoute: () => AuthedWorkspaceIdRoute,
   } as any)
 const AuthedWorkspaceIdSearchRoute = AuthedWorkspaceIdSearchRouteImport.update({
@@ -424,6 +431,7 @@ export interface FileRoutesByFullPath {
   '/$workspaceId/chats': typeof AuthedWorkspaceIdChatsRouteWithChildren
   '/$workspaceId/profile': typeof AuthedWorkspaceIdProfileRoute
   '/$workspaceId/search': typeof AuthedWorkspaceIdSearchRoute
+  '/$workspaceId/send-to-colleague': typeof AuthedWorkspaceIdSendToColleagueRoute
   '/$workspaceId/settings': typeof AuthedWorkspaceIdSettingsRouteWithChildren
   '/start-trial/$workspaceId': typeof AuthedStartTrialWorkspaceIdRoute
   '/$workspaceId/': typeof AuthedWorkspaceIdIndexRoute
@@ -482,6 +490,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthedIndexRoute
   '/$workspaceId/profile': typeof AuthedWorkspaceIdProfileRoute
   '/$workspaceId/search': typeof AuthedWorkspaceIdSearchRoute
+  '/$workspaceId/send-to-colleague': typeof AuthedWorkspaceIdSendToColleagueRoute
   '/start-trial/$workspaceId': typeof AuthedStartTrialWorkspaceIdRoute
   '/$workspaceId': typeof AuthedWorkspaceIdIndexRoute
   '/$workspaceId/agents/$agentId': typeof AuthedWorkspaceIdAgentsAgentIdRoute
@@ -542,6 +551,7 @@ export interface FileRoutesById {
   '/_authed/$workspaceId/chats': typeof AuthedWorkspaceIdChatsRouteWithChildren
   '/_authed/$workspaceId/profile': typeof AuthedWorkspaceIdProfileRoute
   '/_authed/$workspaceId/search': typeof AuthedWorkspaceIdSearchRoute
+  '/_authed/$workspaceId/send-to-colleague': typeof AuthedWorkspaceIdSendToColleagueRoute
   '/_authed/$workspaceId/settings': typeof AuthedWorkspaceIdSettingsRouteWithChildren
   '/_authed/start-trial/$workspaceId': typeof AuthedStartTrialWorkspaceIdRoute
   '/_authed/$workspaceId/': typeof AuthedWorkspaceIdIndexRoute
@@ -604,6 +614,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/chats'
     | '/$workspaceId/profile'
     | '/$workspaceId/search'
+    | '/$workspaceId/send-to-colleague'
     | '/$workspaceId/settings'
     | '/start-trial/$workspaceId'
     | '/$workspaceId/'
@@ -662,6 +673,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$workspaceId/profile'
     | '/$workspaceId/search'
+    | '/$workspaceId/send-to-colleague'
     | '/start-trial/$workspaceId'
     | '/$workspaceId'
     | '/$workspaceId/agents/$agentId'
@@ -721,6 +733,7 @@ export interface FileRouteTypes {
     | '/_authed/$workspaceId/chats'
     | '/_authed/$workspaceId/profile'
     | '/_authed/$workspaceId/search'
+    | '/_authed/$workspaceId/send-to-colleague'
     | '/_authed/$workspaceId/settings'
     | '/_authed/start-trial/$workspaceId'
     | '/_authed/$workspaceId/'
@@ -905,6 +918,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/$workspaceId/settings'
       preLoaderRoute: typeof AuthedWorkspaceIdSettingsRouteImport
+      parentRoute: typeof AuthedWorkspaceIdRoute
+    }
+    '/_authed/$workspaceId/send-to-colleague': {
+      id: '/_authed/$workspaceId/send-to-colleague'
+      path: '/send-to-colleague'
+      fullPath: '/$workspaceId/send-to-colleague'
+      preLoaderRoute: typeof AuthedWorkspaceIdSendToColleagueRouteImport
       parentRoute: typeof AuthedWorkspaceIdRoute
     }
     '/_authed/$workspaceId/search': {
@@ -1293,6 +1313,7 @@ interface AuthedWorkspaceIdRouteChildren {
   AuthedWorkspaceIdChatsRoute: typeof AuthedWorkspaceIdChatsRouteWithChildren
   AuthedWorkspaceIdProfileRoute: typeof AuthedWorkspaceIdProfileRoute
   AuthedWorkspaceIdSearchRoute: typeof AuthedWorkspaceIdSearchRoute
+  AuthedWorkspaceIdSendToColleagueRoute: typeof AuthedWorkspaceIdSendToColleagueRoute
   AuthedWorkspaceIdSettingsRoute: typeof AuthedWorkspaceIdSettingsRouteWithChildren
   AuthedWorkspaceIdIndexRoute: typeof AuthedWorkspaceIdIndexRoute
   AuthedWorkspaceIdAgentsAgentIdRoute: typeof AuthedWorkspaceIdAgentsAgentIdRoute
@@ -1318,6 +1339,7 @@ const AuthedWorkspaceIdRouteChildren: AuthedWorkspaceIdRouteChildren = {
   AuthedWorkspaceIdChatsRoute: AuthedWorkspaceIdChatsRouteWithChildren,
   AuthedWorkspaceIdProfileRoute: AuthedWorkspaceIdProfileRoute,
   AuthedWorkspaceIdSearchRoute: AuthedWorkspaceIdSearchRoute,
+  AuthedWorkspaceIdSendToColleagueRoute: AuthedWorkspaceIdSendToColleagueRoute,
   AuthedWorkspaceIdSettingsRoute: AuthedWorkspaceIdSettingsRouteWithChildren,
   AuthedWorkspaceIdIndexRoute: AuthedWorkspaceIdIndexRoute,
   AuthedWorkspaceIdAgentsAgentIdRoute: AuthedWorkspaceIdAgentsAgentIdRoute,
