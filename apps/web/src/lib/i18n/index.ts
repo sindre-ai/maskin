@@ -1,0 +1,62 @@
+import sharedEn from '@maskin/shared/i18n/shared.en.json'
+import i18n from 'i18next'
+import { initReactI18next } from 'react-i18next'
+import webEn from '../../locales/web.en.json'
+import { getUiLanguage, onUiLanguageChange } from '../ui-language'
+
+// Two namespaces. "web" is the text only the web app shows; "shared" is the wording web and the
+// iPhone app both show (packages/shared/i18n), so the two do not drift. Keys are flat and the
+// separator is off, so a key like "action.save" is looked up as one string.
+export const DEFAULT_NS = 'web'
+
+function syncDocument(language: string): void {
+	if (typeof document !== 'undefined') document.documentElement.lang = language
+}
+
+// English is bundled (it is the fallback and the default). Danish is its own chunk, fetched only
+// when Danish is shown, so English people never download it.
+async function loadDanish(): Promise<void> {
+	if (i18n.hasResourceBundle('da', 'web')) return
+	const [web, shared] = await Promise.all([
+		import('../../locales/web.da.json'),
+		import('@maskin/shared/i18n/shared.da.json'),
+	])
+	i18n.addResourceBundle('da', 'web', web.default)
+	i18n.addResourceBundle('da', 'shared', shared.default)
+}
+
+async function showLanguage(wanted: string): Promise<void> {
+	let language = wanted
+	try {
+		if (wanted === 'da') await loadDanish()
+	} catch {
+		// The chunk did not load (offline, stale build): stay in English rather than show keys.
+		language = 'en'
+	}
+	await i18n.changeLanguage(language)
+	syncDocument(language)
+}
+
+void i18n.use(initReactI18next).init({
+	resources: {
+		en: { web: webEn, shared: sharedEn },
+	},
+	lng: 'en',
+	fallbackLng: 'en',
+	supportedLngs: ['da', 'en'],
+	defaultNS: DEFAULT_NS,
+	ns: ['web', 'shared'],
+	keySeparator: false,
+	nsSeparator: ':',
+	interpolation: { escapeValue: false },
+	returnNull: false,
+})
+
+/** Resolves once the first language is ready, so main.tsx can render without a flash of English. */
+export const i18nReady: Promise<void> = showLanguage(getUiLanguage())
+
+onUiLanguageChange((language) => {
+	void showLanguage(language)
+})
+
+export default i18n

@@ -57,6 +57,7 @@ import { isOverMessageLimit, splitLongMessage } from '@/lib/long-message'
 import { isApplePlatform } from '@/lib/platform'
 import { hasHighConfidenceSecret, scanComposerText } from '@/lib/secret-scanner'
 import { type TagValue, isTaggable, splitTextByTags, tagLabel } from '@/lib/tag-input-model'
+import { uiLocale } from '@/lib/ui-language'
 import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from '@/lib/workspace-role'
 import {
 	MESSAGE_MAX_LENGTH,
@@ -1735,8 +1736,8 @@ export function Composer({
 							) : null}
 							{overCap ? (
 								<p className="text-muted-foreground text-xs">
-									Over {MESSAGE_MAX_LENGTH.toLocaleString('en-US')} characters. The full message
-									will be attached as a file.
+									Over {MESSAGE_MAX_LENGTH.toLocaleString(uiLocale('en-US'))} characters. The full
+									message will be attached as a file.
 								</p>
 							) : null}
 							<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">

@@ -79,6 +79,7 @@ const EXACT: Record<string, FeatureArea> = {
 	workspace_member_joined: 'settings',
 	workspace_invite_revoked: 'settings',
 	custom_type_created: 'settings',
+	language_changed: 'settings',
 }
 
 // Checked in order, so the narrow prefix (agent_chat_) comes before the wide one (agent_).

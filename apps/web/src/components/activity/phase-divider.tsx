@@ -1,3 +1,4 @@
+import { uiLocale } from '@/lib/ui-language'
 interface PhaseDividerProps {
 	status: string
 	startedAt: string | null
@@ -5,7 +6,7 @@ interface PhaseDividerProps {
 	onToggle: () => void
 }
 
-const dateFormatter = new Intl.DateTimeFormat(undefined, {
+const dateFormatter = new Intl.DateTimeFormat(uiLocale(), {
 	weekday: 'long',
 	month: 'long',
 	day: 'numeric',

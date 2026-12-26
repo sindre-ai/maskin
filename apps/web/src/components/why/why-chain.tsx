@@ -3,6 +3,7 @@ import { QueryState } from '@/components/shared/query-state'
 import { Badge } from '@/components/ui/badge'
 import { useGateWhy } from '@/hooks/use-gate-records'
 import type { GateLinked, GateWhyDecision } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 import {
 	INITIATOR_LABEL,
 	NOT_RECORDED,
@@ -15,7 +16,7 @@ import {
 import { WhyReplay } from './why-replay'
 
 function when(iso: string | null): string {
-	return iso ? new Date(iso).toLocaleString() : NOT_RECORDED
+	return iso ? new Date(iso).toLocaleString(uiLocale()) : NOT_RECORDED
 }
 
 /** A link of the chain: its text when recorded, else "Not recorded". Never an empty value. */

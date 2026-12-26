@@ -71,6 +71,10 @@ export const actors = pgTable('actors', {
 	defaultWorkspaceId: uuid('default_workspace_id').references((): any => workspaces.id, {
 		onDelete: 'set null',
 	}),
+	// The interface language this person chose: 'da' or 'en'. NULL means Device (follow the
+	// browser or phone language). Only ever set for the actor itself. Validated at the API boundary
+	// (languageChoiceSchema), so adding a language needs no migration.
+	language: text('language'),
 	// biome-ignore lint/suspicious/noExplicitAny: self-referential FK requires type escape
 	createdBy: uuid('created_by').references((): any => actors.id),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),

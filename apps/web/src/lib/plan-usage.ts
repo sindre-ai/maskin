@@ -1,4 +1,5 @@
 import type { BillingUsageResponse } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 import { usagePercent } from '@maskin/shared'
 
 /** The meter turns to the warning colour at this percent and says work will wait at 100. */
@@ -45,7 +46,7 @@ export function planUsageState(usage: UsageForPercent | undefined): PlanUsageSta
 	}
 }
 
-const DAY_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const DAY_FORMAT = new Intl.DateTimeFormat(uiLocale('en-GB'), { day: 'numeric', month: 'short' })
 
 /** "16 Nov": when the period (the trial, or the month) ends and work can start again. */
 export function periodEndLabel(ms: number | null | undefined, now = Date.now()): string | null {

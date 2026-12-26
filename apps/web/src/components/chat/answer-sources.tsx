@@ -1,11 +1,12 @@
+import { uiLocale } from '@/lib/ui-language'
 import type { MessageSources } from '@maskin/shared'
 
 /** "5 Dec, 20:16": the day and the clock, always, because a source can be days old. */
 export function sourceTime(iso: string): string | null {
 	const date = new Date(iso)
 	if (Number.isNaN(date.getTime())) return null
-	const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-	const clock = date.toLocaleTimeString(undefined, {
+	const day = date.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' })
+	const clock = date.toLocaleTimeString(uiLocale(), {
 		hour: '2-digit',
 		minute: '2-digit',
 		hour12: false,

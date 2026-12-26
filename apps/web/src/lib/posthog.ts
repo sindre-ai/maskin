@@ -1,5 +1,6 @@
 import { featureAreaForEvent } from '@maskin/shared'
 import posthog, { type CaptureOptions } from 'posthog-js'
+import { getUiLanguage } from './ui-language'
 
 const DEFAULT_HOST = 'https://eu.i.posthog.com'
 
@@ -91,6 +92,7 @@ function eventPathname(properties: Record<string, unknown>): string {
 // workspace mount registers the real actor_type, which wins. The same goes for
 // internal (the workspace is one of ours) and paying (it has an active paid
 // plan): plain booleans that read false until the workspace mount registers them.
+// Every event carries ui_language, the language the interface showed.
 //
 // An event that belongs to a product area also carries feature_area (the shared
 // list in @maskin/shared, the same one the server and the iPhone app use). A value
@@ -107,6 +109,8 @@ export function withSharedProperties<
 			actor_type: 'human',
 			internal: false,
 			paying: false,
+			// Which language the person saw ('da' or 'en'); a caller that already set it wins.
+			ui_language: getUiLanguage(),
 			...(area ? { feature_area: area } : {}),
 			...properties,
 			surface: 'web',

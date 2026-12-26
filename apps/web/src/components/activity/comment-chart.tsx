@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn'
+import { uiLocale } from '@/lib/ui-language'
 import { useMemo } from 'react'
 import {
 	Area,
@@ -31,11 +32,11 @@ export interface ChartParseFailure {
 	reason: string
 }
 
-const compactNumber = new Intl.NumberFormat('en-US', {
+const compactNumber = new Intl.NumberFormat(uiLocale('en-US'), {
 	notation: 'compact',
 	maximumFractionDigits: 1,
 })
-const fullNumber = new Intl.NumberFormat('en-US')
+const fullNumber = new Intl.NumberFormat(uiLocale('en-US'))
 
 const SUPPORTED_TYPES = new Set(['bar', 'line', 'area'])
 

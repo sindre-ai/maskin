@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { useActors } from '@/hooks/use-actors'
 import { useGateRecords } from '@/hooks/use-gate-records'
 import { cn } from '@/lib/cn'
+import { uiLocale } from '@/lib/ui-language'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { INITIATOR_LABEL, NOT_RECORDED, OUTCOME_LABEL } from './why-labels'
@@ -82,7 +83,7 @@ export function WhyList({ workspaceId }: { workspaceId: string }) {
 									</span>
 									{item.rehearsed && <Badge variant="outline">Rehearsed</Badge>}
 									<span className="ml-auto text-xs text-muted-foreground">
-										{item.at ? new Date(item.at).toLocaleString() : NOT_RECORDED}
+										{item.at ? new Date(item.at).toLocaleString(uiLocale()) : NOT_RECORDED}
 									</span>
 								</Link>
 							))}

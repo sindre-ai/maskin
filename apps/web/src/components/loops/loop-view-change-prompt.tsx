@@ -13,6 +13,7 @@ import { trackLoopViewCardAction } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { ProposedChange } from '@/lib/loop-view-bridge'
 import { queryKeys } from '@/lib/query-keys'
+import { uiLocale } from '@/lib/ui-language'
 import { useQuery } from '@tanstack/react-query'
 
 interface LoopViewChangePromptProps {
@@ -32,7 +33,7 @@ const currentYear = () => new Date().getUTCFullYear()
 export function formatDay(value: string): string {
 	const [y, m, d] = value.split('-').map(Number) as [number, number, number]
 	const day = new Date(Date.UTC(y, m - 1, d))
-	return day.toLocaleDateString('en-GB', {
+	return day.toLocaleDateString(uiLocale('en-GB'), {
 		day: 'numeric',
 		month: 'short',
 		...(y === currentYear() ? {} : { year: 'numeric' }),

@@ -26,6 +26,7 @@ import type { ActorListItem, EventResponse, GraphFileSummary, ObjectResponse } f
 import { cn } from '@/lib/cn'
 import { hasDecision } from '@/lib/comment-decision'
 import { relationshipTypeLabel } from '@/lib/constants'
+import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { OBJECT_DIFF_FIELDS, findChange, getChangesFromEventData } from '@maskin/shared'
 import { formatEventDescription } from '@maskin/shared'
@@ -114,7 +115,7 @@ function foldRange(rows: TimelineEntry[]): string | null {
 	const newest = times[0]
 	if (!oldest || !newest) return null
 	const fmt = (value: string) =>
-		new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+		new Date(value).toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 	return `${fmt(oldest)} → ${fmt(newest)}`
 }
 

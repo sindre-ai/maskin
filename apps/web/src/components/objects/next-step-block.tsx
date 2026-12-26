@@ -4,6 +4,7 @@ import { useObject } from '@/hooks/use-objects'
 import type { NextStep } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { COPENHAGEN_TIME_ZONE } from '@/lib/cron'
+import { uiLocale } from '@/lib/ui-language'
 import { Link } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -14,7 +15,7 @@ export function isNextStepOverdue(step: Pick<NextStep, 'status' | 'due_at'>, now
 }
 
 function formatDue(iso: string): string {
-	return new Date(iso).toLocaleString('en-GB', {
+	return new Date(iso).toLocaleString(uiLocale('en-GB'), {
 		timeZone: COPENHAGEN_TIME_ZONE,
 		weekday: 'short',
 		day: 'numeric',

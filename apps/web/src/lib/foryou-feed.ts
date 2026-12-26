@@ -1,5 +1,6 @@
 import type { UnreadItem } from '@/lib/api'
 import { isInformational } from '@/lib/foryou-card-kind'
+import { uiLocale } from '@/lib/ui-language'
 
 /**
  * Pure helpers behind the For You feed (mockup `Maskin For You - Feed v4`).
@@ -24,7 +25,7 @@ export function compactTime(iso: string | null | undefined, now: number = Date.n
 	const days = Math.floor(hours / 24)
 	if (days < 7) return `${days}D`
 	return new Date(then)
-		.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+		.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 		.toUpperCase()
 }
 

@@ -10,6 +10,7 @@ import {
 } from '@/hooks/use-workspace-model-usage'
 import { cn } from '@/lib/cn'
 import { costPercentOfPlan, formatPlanPercent, periodEndLabel } from '@/lib/plan-usage'
+import { uiLocale } from '@/lib/ui-language'
 
 /**
  * Model usage for the billing page (mockup 2803–2813 and 2841–2858).
@@ -22,19 +23,19 @@ import { costPercentOfPlan, formatPlanPercent, periodEndLabel } from '@/lib/plan
  * the figure without a meter rather than inventing the ceiling.
  */
 
-const usdFormat = new Intl.NumberFormat('en-US', {
+const usdFormat = new Intl.NumberFormat(uiLocale('en-US'), {
 	style: 'currency',
 	currency: 'USD',
 	minimumFractionDigits: 2,
 	maximumFractionDigits: 2,
 })
 
-const compactTokens = new Intl.NumberFormat('en-US', {
+const compactTokens = new Intl.NumberFormat(uiLocale('en-US'), {
 	notation: 'compact',
 	maximumFractionDigits: 1,
 })
 
-const DAY_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const DAY_FORMAT = new Intl.DateTimeFormat(uiLocale('en-GB'), { day: 'numeric', month: 'short' })
 
 export function formatUsd(amount: number): string {
 	return usdFormat.format(amount)

@@ -3,11 +3,12 @@ import type { GoAhead } from '@/lib/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { queryKeys } from '@/lib/query-keys'
+import { uiLocale } from '@/lib/ui-language'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 function formatDate(iso: string): string {
-	return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+	return new Date(iso).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' })
 }
 
 /**

@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useReceiptIntake, useReceiptIntakeActions } from '@/hooks/use-receipt-intake'
 import type { ReceiptIntakeStatus } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 import { useEffect, useState } from 'react'
 
 /**
@@ -180,7 +181,7 @@ function Panel({
 									<span className="text-muted-foreground">
 										{' '}
 										{k.last_used_at
-											? `last used ${new Date(k.last_used_at).toLocaleDateString()}`
+											? `last used ${new Date(k.last_used_at).toLocaleDateString(uiLocale())}`
 											: 'not used yet'}
 									</span>
 								</span>

@@ -8,6 +8,7 @@
  */
 
 import { cn } from '@/lib/cn'
+import { uiLocale } from '@/lib/ui-language'
 
 export type VoiceCallBoundaryVariant = 'start' | 'end'
 
@@ -40,7 +41,7 @@ function toDate(input: string | Date | undefined): Date | null {
 }
 
 function formatClock(date: Date): string {
-	return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+	return date.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' })
 }
 
 export function VoiceCallBoundary({

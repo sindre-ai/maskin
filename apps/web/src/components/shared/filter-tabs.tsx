@@ -8,6 +8,7 @@ import {
 import { PILL_TRIGGER_CLASS } from '@/components/ui/select'
 import { cn } from '@/lib/cn'
 import { fitChips } from '@/lib/fit-chips'
+import { uiLocale } from '@/lib/ui-language'
 import { ChevronDown } from 'lucide-react'
 import { Fragment, type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
 
@@ -177,7 +178,7 @@ function TabButton<T extends string | undefined>({
 				>
 					{/* The mockup groups thousands (`toLocaleString`) — a bare
 					    `1063` beside a heading reads as an id, not a count. */}
-					{isNav ? tab.count?.toLocaleString('en-US') : tab.count}
+					{isNav ? tab.count?.toLocaleString(uiLocale('en-US')) : tab.count}
 				</span>
 			)}
 		</button>

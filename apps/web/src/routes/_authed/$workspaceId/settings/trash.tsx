@@ -3,6 +3,7 @@ import { RouteError } from '@/components/shared/route-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useRestoreFromTrash, useTrash } from '@/hooks/use-trash'
+import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -13,7 +14,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/trash')({
 })
 
 function formatWhen(iso: string): string {
-	return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+	return new Date(iso).toLocaleString(uiLocale(), { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 /**

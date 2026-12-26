@@ -1,5 +1,6 @@
 import type { TriggerResponse } from '@/lib/api'
 import { nextCronFire } from '@/lib/cron'
+import { uiLocale } from '@/lib/ui-language'
 
 /** The earliest instant strictly after `now` any of `triggers` will fire, or
  * `null` when no enabled cron/reminder trigger has a computable next fire. */
@@ -36,5 +37,5 @@ export function nextFireLabel(at: Date | null, now: Date = new Date()): string |
 	if (hours < 24) return `in ${hours}h`
 	const days = Math.round(ms / 86_400_000)
 	if (days < 7) return `in ${days}d`
-	return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+	return at.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 }

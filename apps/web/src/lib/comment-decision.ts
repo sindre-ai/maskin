@@ -1,4 +1,5 @@
 import type { EventResponse } from '@/lib/api'
+import { uiLocale } from '@/lib/ui-language'
 import {
 	type CommentDecision,
 	findDefaultOnSilenceOption,
@@ -68,7 +69,7 @@ export function defaultOnSilenceLine(
 		decision as Parameters<typeof findDefaultOnSilenceOption>[0],
 	)
 	if (!option) return null
-	const when = new Date(decision.expires_at).toLocaleString(undefined, {
+	const when = new Date(decision.expires_at).toLocaleString(uiLocale(), {
 		weekday: 'short',
 		day: 'numeric',
 		month: 'short',

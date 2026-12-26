@@ -12,7 +12,8 @@
 		"./schemas": {
 			"types": "./src/schemas/index.ts",
 			"default": "./dist/schemas/index.js"
-		}
+		},
+		"./i18n/*": "./i18n/*"
 	},
 	"scripts": {
 		"build": "tsc",
