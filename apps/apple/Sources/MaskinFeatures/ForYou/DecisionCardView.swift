@@ -295,16 +295,16 @@ struct DecisionCardView: View {
 				if isWaiting {
 					chip("Waiting for \(agent?.name ?? sender ?? "an agent")", hot: false, dot: true)
 				} else if let urgency = shownUrgency {
-					chip(urgency.text, hot: urgency.isHot, dot: true)
+					chip(urgency.shownText, hot: urgency.isHot, dot: true)
 				}
 			}
 		}
 	}
 
-	private func chip(_ text: String, hot: Bool, dot: Bool) -> some View {
+	private func chip(_ text: String?, hot: Bool, dot: Bool) -> some View {
 		HStack(spacing: MaskinSpace.s3) {
 			if dot { Circle().fill(Color.primary).frame(width: 6, height: 6).accessibilityHidden(true) }
-			Text(text).font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
+			if let text { Text(text).font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold)) }
 		}
 		.foregroundStyle(hot ? ForYouPalette.waitingForeground : MaskinColor.ink3)
 		.padding(.horizontal, MaskinSpace.s5)
@@ -741,10 +741,10 @@ extension DecisionCardView {
 
 	/// The status dot and word: why it is urgent, "Update", "Waiting for X", "Back again". A plain ask
 	/// carries no word: the section header already says "Needs you".
-	fileprivate var rowStatus: (text: String, hot: Bool)? {
+	fileprivate var rowStatus: (text: String?, hot: Bool)? {
 		if entry.backFromLater { return ("Back again", true) }
 		switch entry.bucket {
-		case .needs: return shownUrgency.map { ($0.text, $0.isHot) }
+		case .needs: return shownUrgency.map { ($0.shownText, $0.isHot) }
 		case .fyi: return ("Update", false)
 		case .waiting: return ("Waiting for \(agent?.name ?? sender ?? "an agent")", false)
 		case .done: return nil
@@ -765,9 +765,11 @@ extension DecisionCardView {
 			if let status = rowStatus {
 				Circle().fill(status.hot ? MaskinColor.sig : MaskinColor.ink5).frame(width: 7, height: 7)
 					.accessibilityHidden(true)
-				Text(status.text)
-					.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
-					.foregroundStyle(status.hot ? MaskinColor.sigInk : MaskinColor.ink4)
+				if let text = status.text {
+					Text(text)
+						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
+						.foregroundStyle(status.hot ? MaskinColor.sigInk : MaskinColor.ink4)
+				}
 			}
 			Text(rowMetaText)
 				.font(MaskinTypeface.sans(MaskinFontSize.t13))
