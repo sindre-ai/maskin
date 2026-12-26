@@ -25,6 +25,8 @@ import type {
 	LinkedInIdentityAddonLine,
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { formatMoney } from '@/lib/format-number'
+import i18n from '@/lib/i18n'
 import { planUsageState } from '@/lib/plan-usage'
 import { queryKeys } from '@/lib/query-keys'
 import { trialCardState } from '@/lib/trial'
@@ -41,20 +43,17 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, ChevronRight, Clock, ExternalLink } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
-const PLAN_LABEL: Record<BillingPlan, string> = {
-	trial: 'Free',
-	starter: `Starter — ${formatKroner(PLAN_PRICE_DKK.starter)}/user/mo`,
-	standard: `Standard — ${formatKroner(PLAN_PRICE_DKK.standard)}/user/mo`,
-	pro: `Pro — ${formatKroner(PLAN_PRICE_DKK.pro)}/user/mo`,
+function planLabel(plan: BillingPlan): string {
+	if (plan === 'trial') return i18n.t('area:billing.plan.free')
+	if (plan === 'enterprise') return i18n.t('area:billing.plan.enterprise')
 	// Team is legacy: not sold, kept only so an existing Team workspace renders.
-	team: `Team — ${formatKroner(PLAN_PRICE_DKK.team)}/mo`,
-	ultra: `Ultra — ${formatKroner(PLAN_PRICE_DKK.ultra)}/mo`,
-	enterprise: 'Enterprise',
+	return i18n.t(`area:billing.planLabel.${plan}`, { price: formatKroner(PLAN_PRICE_DKK[plan]) })
 }
 
 export function formatCredits(cents: number): string {
-	return `$${(cents / 100).toFixed(2)}`
+	return formatMoney(cents / 100, 'USD')
 }
 
 // Whole-dollar format used on the LinkedIn Identity add-on line ("$49/mo").
@@ -62,14 +61,17 @@ export function formatCredits(cents: number): string {
 // 2026-09-02; a `.toFixed(0)` keeps the label tight. Total-line uses
 // `.toFixed(2)` to make the arithmetic visible even at count=1 ("$49.00").
 export function formatDollars(cents: number, opts: { withCents?: boolean } = {}): string {
-	const value = cents / 100
-	return `$${opts.withCents ? value.toFixed(2) : value.toFixed(0)}`
+	const digits = opts.withCents ? 2 : 0
+	return formatMoney(cents / 100, 'USD', {
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits,
+	})
 }
 
 export function formatResetsIn(ms: number | null): string {
 	if (ms == null || ms <= 0) return ''
 	const days = Math.floor(ms / (24 * 60 * 60 * 1000))
-	if (days > 0) return `resets in ${days}d`
+	if (days > 0) return i18n.t('area:billing.usage.resetsInDays', { days })
 	return ''
 }
 
@@ -89,15 +91,15 @@ const CHECKOUT_RETURN_RETRY_MS = 3_000
 // follow the seats paid (settings.billing.seats), which the card shows as the
 // current member count and total; SEAT_CAPS is the Free and Enterprise copy.
 function formatOwnershipCap(n: number | null): string {
-	if (n === null) return 'Unlimited workspaces you can own'
-	if (n === 1) return '1 workspace you can own'
-	return `Up to ${n} workspaces you can own`
+	if (n === null) return i18n.t('area:billing.ownership.unlimited')
+	if (n === 1) return i18n.t('area:billing.ownership.one')
+	return i18n.t('area:billing.ownership.upTo', { max: n })
 }
 
 function formatSeatCap(n: number | null): string {
-	if (n === null) return 'Unlimited members per workspace'
-	if (n === 1) return 'Just you — invite others on a paid plan'
-	return `Up to ${n} members per workspace`
+	if (n === null) return i18n.t('area:billing.seatCap.unlimited')
+	if (n === 1) return i18n.t('area:billing.seatCap.one')
+	return i18n.t('area:billing.seatCap.upTo', { max: n })
 }
 
 interface PlanCardConfig {
@@ -113,7 +115,7 @@ interface PlanCardConfig {
 // are derived from; plan cards show no usage amount; scripts/verify-billing-cap-literals.mjs
 // fails CI when this file stops reading from it.
 function seatSummary(seats: number, totalDkk: number): string {
-	return `${seats} ${seats === 1 ? 'user' : 'users'} · ${formatKroner(totalDkk)}/mo`
+	return i18n.t('area:billing.card.seatSummary', { count: seats, price: formatKroner(totalDkk) })
 }
 
 function paidPlanCard(
@@ -135,9 +137,9 @@ function paidPlanCard(
 		tagline,
 		features: [
 			seatSummary(seats, total),
-			'Usage included each month',
+			i18n.t('area:billing.card.usageIncluded'),
 			formatOwnershipCap(OWNERSHIP_CAPS[plan]),
-			'Hosted by Maskin — no API key needed',
+			i18n.t('area:billing.card.hosted'),
 		],
 	}
 }
@@ -146,35 +148,56 @@ function planCardConfigs(seats: number): PlanCardConfig[] {
 	return [
 		{
 			plan: 'trial',
-			eyebrow: 'FREE',
-			price: 'Free',
+			eyebrow: i18n.t('area:billing.card.freeEyebrow'),
+			price: i18n.t('area:billing.plan.free'),
 			priceSuffix: '',
-			tagline: 'Full product, no card. Usage included.',
+			tagline: i18n.t('area:billing.card.freeTagline'),
 			features: [
-				`${SEAT_CAPS.trial} members`,
+				i18n.t('area:billing.card.members', { max: SEAT_CAPS.trial }),
 				formatOwnershipCap(OWNERSHIP_CAPS.trial),
-				'Hosted by Maskin — no API key needed',
+				i18n.t('area:billing.card.hosted'),
 			],
 		},
 		paidPlanCard(
 			'starter',
 			'STARTER',
-			'/user/mo',
-			'For trying real workflows on a small budget.',
+			i18n.t('area:billing.card.perUserMonth'),
+			i18n.t('area:billing.card.starterTagline'),
 			seats,
 		),
-		paidPlanCard('standard', 'STANDARD', '/user/mo', 'For a very small company.', seats),
-		paidPlanCard('pro', 'PRO', '/user/mo', 'For teams running real workflows day to day.', seats),
+		paidPlanCard(
+			'standard',
+			'STANDARD',
+			i18n.t('area:billing.card.perUserMonth'),
+			i18n.t('area:billing.card.standardTagline'),
+			seats,
+		),
+		paidPlanCard(
+			'pro',
+			'PRO',
+			i18n.t('area:billing.card.perUserMonth'),
+			i18n.t('area:billing.card.proTagline'),
+			seats,
+		),
 		{
-			...paidPlanCard('ultra', 'ULTRA', '/mo', 'The most usage, for the busiest teams.', seats),
+			...paidPlanCard(
+				'ultra',
+				'ULTRA',
+				i18n.t('area:billing.card.perMonth'),
+				i18n.t('area:billing.card.ultraTagline'),
+				seats,
+			),
 			features: [
-				`${ULTRA_INCLUDED_USERS} users included, then ${formatKroner(ULTRA_EXTRA_USER_DKK)} per user`,
+				i18n.t('area:billing.card.ultraIncluded', {
+					count: ULTRA_INCLUDED_USERS,
+					price: formatKroner(ULTRA_EXTRA_USER_DKK),
+				}),
 				seatSummary(
 					seats,
 					PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - ULTRA_INCLUDED_USERS),
 				),
-				'Usage included each month',
-				'Hosted by Maskin — no API key needed',
+				i18n.t('area:billing.card.usageIncluded'),
+				i18n.t('area:billing.card.hosted'),
 			],
 		},
 		{
@@ -182,18 +205,19 @@ function planCardConfigs(seats: number): PlanCardConfig[] {
 			eyebrow: 'ENTERPRISE',
 			price: 'BYOL',
 			priceSuffix: '',
-			tagline: 'Bring your own LLM. Pay by invoice. Full control.',
+			tagline: i18n.t('area:billing.card.enterpriseTagline'),
 			features: [
-				'No Maskin-hosted usage cap',
+				i18n.t('area:billing.card.noCap'),
 				formatOwnershipCap(OWNERSHIP_CAPS.enterprise),
 				formatSeatCap(SEAT_CAPS.enterprise),
-				'Use your own Claude Pro/Max, Anthropic API key, or custom endpoint',
+				i18n.t('area:billing.card.ownLlm'),
 			],
 		},
 	]
 }
 
-function PeriodCountdown({ ms, label }: { ms: number; label: string }) {
+function PeriodCountdown({ ms, expires }: { ms: number; expires: boolean }) {
+	const { t } = useTranslation('area')
 	const [remaining, setRemaining] = useState(ms)
 
 	useEffect(() => {
@@ -203,7 +227,11 @@ function PeriodCountdown({ ms, label }: { ms: number; label: string }) {
 		return () => clearInterval(id)
 	}, [ms])
 
-	if (remaining <= 0) return <span>· {label} now</span>
+	if (remaining <= 0) {
+		return (
+			<span>{expires ? t('billing.countdown.expiresNow') : t('billing.countdown.resetsNow')}</span>
+		)
+	}
 
 	const h = Math.floor(remaining / 3_600_000)
 	const m = Math.floor((remaining % 3_600_000) / 60_000)
@@ -215,16 +243,27 @@ function PeriodCountdown({ ms, label }: { ms: number; label: string }) {
 
 	return (
 		<span>
-			· {label} in {hms}
+			{expires
+				? t('billing.countdown.expiresIn', { time: hms })
+				: t('billing.countdown.resetsIn', { time: hms })}
 		</span>
 	)
 }
 
 function statusBadge(plan: BillingPlan, status: BillingStatus): { label: string; tone: string } {
 	if (plan === 'enterprise') return { label: 'BYOL', tone: 'bg-muted text-muted-foreground' }
-	if (status === 'active') return { label: 'Active', tone: 'bg-success/10 text-success' }
-	if (status === 'past_due') return { label: 'Past due', tone: 'bg-warning/10 text-warning' }
-	if (status === 'canceled') return { label: 'Canceled', tone: 'bg-muted text-muted-foreground' }
+	if (status === 'active') {
+		return { label: i18n.t('area:billing.status.active'), tone: 'bg-success/10 text-success' }
+	}
+	if (status === 'past_due') {
+		return { label: i18n.t('area:billing.status.pastDue'), tone: 'bg-warning/10 text-warning' }
+	}
+	if (status === 'canceled') {
+		return {
+			label: i18n.t('area:billing.status.canceled'),
+			tone: 'bg-muted text-muted-foreground',
+		}
+	}
 	return { label: status, tone: 'bg-muted text-muted-foreground' }
 }
 
@@ -250,7 +289,7 @@ function getPlanCta(
 	if (planKey === 'trial') {
 		if (isPaid && usage.status === 'active' && !enterprise) {
 			return {
-				label: 'Cancel subscription',
+				label: i18n.t('area:billing.action.cancelSubscription'),
 				onClick: openSwitch,
 				disabled: false,
 				variant: 'ghost',
@@ -269,7 +308,9 @@ function getPlanCta(
 			usage.status === 'active'
 		if (isTrial || usage.status !== 'active' || dearer) {
 			return {
-				label: `Upgrade to ${planKey[0].toUpperCase()}${planKey.slice(1)}`,
+				label: i18n.t('area:billing.action.upgradeTo', {
+					plan: `${planKey[0].toUpperCase()}${planKey.slice(1)}`,
+				}),
 				onClick: () => handleUpgrade(planKey),
 				disabled: checkoutPending,
 				// One filled button per row of cards: the plan the person is most
@@ -283,7 +324,12 @@ function getPlanCta(
 
 	// enterprise
 	if (isPaid && usage.status === 'active') {
-		return { label: 'Downgrade to Free', onClick: openSwitch, disabled: false, variant: 'ghost' }
+		return {
+			label: i18n.t('area:billing.action.downgradeToFree'),
+			onClick: openSwitch,
+			disabled: false,
+			variant: 'ghost',
+		}
 	}
 	return null
 }
@@ -298,6 +344,7 @@ export function BillingSection({
 	/** Rendered directly under the usage banner (the Billing route mounts flagged settings here). */
 	afterBanner?: ReactNode
 }) {
+	const { t } = useTranslation('area')
 	const usageQuery = useBillingUsage(workspaceId)
 	const membersQuery = useWorkspaceMembers(workspaceId)
 	const checkout = useStripeCheckout(workspaceId)
@@ -385,8 +432,10 @@ export function BillingSection({
 	if (usageQuery.isLoading) {
 		return (
 			<div>
-				<h2 className="px-2 pb-1 text-[15px] font-semibold text-foreground">Maskin Subscription</h2>
-				<p className="px-2 text-xs text-muted-foreground">Loading…</p>
+				<h2 className="px-2 pb-1 text-[15px] font-semibold text-foreground">
+					{t('billing.subscription.title')}
+				</h2>
+				<p className="px-2 text-xs text-muted-foreground">{t('shared:state.loading')}</p>
 			</div>
 		)
 	}
@@ -394,9 +443,11 @@ export function BillingSection({
 	if (usageQuery.isError || !usageQuery.data) {
 		return (
 			<div>
-				<h2 className="px-2 pb-1 text-[15px] font-semibold text-foreground">Maskin Subscription</h2>
+				<h2 className="px-2 pb-1 text-[15px] font-semibold text-foreground">
+					{t('billing.subscription.title')}
+				</h2>
 				<p className="text-xs text-error">
-					{usageQuery.error?.message ?? 'Could not load subscription state.'}
+					{usageQuery.error?.message ?? t('billing.subscription.loadError')}
 				</p>
 			</div>
 		)
@@ -420,11 +471,11 @@ export function BillingSection({
 
 	return (
 		<div>
-			<h2 className="px-2 pb-1 text-[15px] font-semibold text-foreground">Maskin Subscription</h2>
+			<h2 className="px-2 pb-1 text-[15px] font-semibold text-foreground">
+				{t('billing.subscription.title')}
+			</h2>
 			<p className="mb-3 px-2 text-xs text-muted-foreground">
-				Hosted LLM — pay Maskin, no API key needed. Each plan includes usage for the period, billed
-				at actual cost. When it is used up, new work waits until you buy a top-up or upgrade. Free
-				usage is a one-time budget that does not renew.
+				{t('billing.subscription.description')}
 			</p>
 
 			<TrialBanner usage={usage} onChoosePlan={() => setPlansOpenOverride(true)} />
@@ -448,20 +499,20 @@ export function BillingSection({
 
 			{checkout.isError && (
 				<p className="mt-2 text-xs text-error">
-					{checkout.error?.message ?? 'Could not start checkout.'}
+					{checkout.error?.message ?? t('billing.error.checkout')}
 				</p>
 			)}
 
 			{portal.isError && (
 				<p className="mt-2 text-xs text-error">
-					{portal.error?.message ?? 'Could not open the billing portal.'}
+					{portal.error?.message ?? t('billing.error.portal')}
 				</p>
 			)}
 
 			<Collapsible open={plansOpen} onOpenChange={setPlansOpenOverride} className="mt-4">
 				<CollapsibleTrigger className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
 					{plansOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-					{plansOpen ? 'Hide plans' : 'Compare plans'}
+					{plansOpen ? t('billing.plans.hide') : t('billing.plans.compare')}
 				</CollapsibleTrigger>
 				<CollapsibleContent>
 					<div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
@@ -516,6 +567,7 @@ function TrialBanner({
 	usage: BillingUsageResponse
 	onChoosePlan: () => void
 }) {
+	const { t } = useTranslation('area')
 	const state = trialCardState(usage)
 	if (!state) return null
 	return (
@@ -526,10 +578,10 @@ function TrialBanner({
 			<Clock size={16} aria-hidden className="shrink-0 text-warning" />
 			<div className="min-w-0 flex-1 basis-48">
 				<p className="text-[13px] font-bold text-warning">{state.title}</p>
-				<p className="text-xs text-warning">Choose a plan to keep agents running.</p>
+				<p className="text-xs text-warning">{t('billing.trial.keepAgentsRunning')}</p>
 			</div>
 			<Button size="sm" onClick={onChoosePlan} className="max-md:h-11">
-				Choose a plan
+				{t('billing.action.choosePlan')}
 			</Button>
 		</div>
 	)
@@ -562,6 +614,7 @@ function UsageBanner({
 	onManagePortal: () => void
 	portalPending: boolean
 }) {
+	const { t } = useTranslation('area')
 	// While a prepaid credit balance is available, hitting/crossing the included
 	// allotment is an expected, already-paid-for event — not a problem — so it
 	// no longer earns the alarmed banner border or bar color. Those stay
@@ -601,7 +654,7 @@ function UsageBanner({
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex items-center gap-2 min-w-0">
 					<span className="text-sm font-medium text-foreground truncate">
-						{PLAN_LABEL[usage.plan]}
+						{planLabel(usage.plan)}
 					</span>
 					<span className={`rounded-full px-2 py-0.5 text-xs ${badge.tone}`}>{badge.label}</span>
 				</div>
@@ -615,7 +668,7 @@ function UsageBanner({
 						disabled={portalPending}
 						className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-60"
 					>
-						Manage in Stripe <ExternalLink size={12} />
+						{t('billing.usage.manageInStripe')} <ExternalLink size={12} />
 					</button>
 				)}
 			</div>
@@ -623,13 +676,13 @@ function UsageBanner({
 			{!isByo && cap > 0 && (
 				<div>
 					<div className="flex items-baseline justify-between text-xs text-muted-foreground">
-						<span>{`${shownPct}% of plan used`}</span>
+						<span>{t('billing.plan.percentUsed', { percent: shownPct })}</span>
 						{periodMs !== null && periodMs > 0 && periodMs < DAY_MS ? (
-							<PeriodCountdown ms={periodMs} label={isTrial ? 'expires' : 'resets'} />
+							<PeriodCountdown ms={periodMs} expires={isTrial} />
 						) : resetsIn ? (
 							<span>· {resetsIn}</span>
 						) : isTrial && usage.trial_state !== 'started' ? (
-							<span>· one-time, does not renew</span>
+							<span>· {t('billing.usage.oneTime')}</span>
 						) : null}
 					</div>
 					<div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden">
@@ -637,7 +690,7 @@ function UsageBanner({
 							className={`h-full transition-all ${barTone}`}
 							style={{ width: `${shownPct}%` }}
 							role="progressbar"
-							aria-label="Plan usage"
+							aria-label={t('billing.plan.usageLabel')}
 							aria-valuenow={shownPct}
 							aria-valuemin={0}
 							aria-valuemax={100}
@@ -646,14 +699,11 @@ function UsageBanner({
 					</div>
 					{hardBlocked ? (
 						<p data-testid="usage-used-up" className="mt-1.5 text-xs text-foreground">
-							Your included usage is used up, so agents can't start new work. Buy a top-up or
-							upgrade your plan to keep going.
+							{t('billing.usage.usedUp')}
 						</p>
 					) : (
 						percentState?.warn && (
-							<p className="mt-1.5 text-xs text-muted-foreground">
-								Work will wait at 100%. Buy a top-up or choose a plan to keep going.
-							</p>
+							<p className="mt-1.5 text-xs text-muted-foreground">{t('billing.usage.waitAt100')}</p>
 						)
 					)}
 				</div>
@@ -663,23 +713,18 @@ function UsageBanner({
 				<div className="flex items-center justify-between gap-2">
 					<span className="text-xs text-muted-foreground">
 						{usage.credit_balance_cents > 0
-							? 'Usage credits from top-ups left'
-							: 'Need more usage? Top up any time.'}
+							? t('billing.usage.creditsLeft')
+							: t('billing.usage.needMore')}
 					</span>
 					{usage.credit_topup_available && (
 						<Button size="sm" variant={hardBlocked ? 'default' : 'outline'} onClick={onBuyCredits}>
-							Buy usage credits
+							{t('billing.usage.buyCredits')}
 						</Button>
 					)}
 				</div>
 			)}
 
-			{isByo && (
-				<p className="text-xs text-muted-foreground">
-					Using your own Claude subscription, Anthropic API key, or custom endpoint. Manage in the
-					rows below.
-				</p>
-			)}
+			{isByo && <p className="text-xs text-muted-foreground">{t('billing.usage.byo')}</p>}
 
 			{usage.linkedin_identity_addon && (
 				<LinkedInIdentityAddonLineRow line={usage.linkedin_identity_addon} />
@@ -695,6 +740,7 @@ function UsageBanner({
 // backend returns a non-null `linkedin_identity_addon` (see
 // apps/dev/src/lib/linkedin-addon.ts).
 function LinkedInIdentityAddonLineRow({ line }: { line: LinkedInIdentityAddonLine }) {
+	const { t } = useTranslation('area')
 	const percentOn = usePlanPercentEnabled()
 	const unit = formatDollars(line.unit_price_usd_cents)
 	const total = formatDollars(line.monthly_total_usd_cents, { withCents: true })
@@ -703,13 +749,11 @@ function LinkedInIdentityAddonLineRow({ line }: { line: LinkedInIdentityAddonLin
 			<div className="flex items-center justify-between gap-2 text-xs">
 				<span className="font-medium text-foreground">LinkedIn Identity</span>
 				<span className="text-muted-foreground">
-					{unit}/mo × {line.count} = {total}
+					{t('billing.linkedin.line', { unit, users: line.count, total })}
 				</span>
 			</div>
 			<p className="text-xs text-muted-foreground">
-				{percentOn
-					? 'The add-on covers the LinkedIn connection. Your plan usage continues to cover only what the model reasons through.'
-					: '$49/month covers connectivity to LinkedIn; your token bucket continues to cover only what the model reasons through.'}
+				{percentOn ? t('billing.linkedin.percentNote') : t('billing.linkedin.tokenNote')}
 			</p>
 		</div>
 	)
@@ -724,6 +768,7 @@ function PlanCard({
 	isCurrent: boolean
 	cta: PlanCta | null
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="flex flex-col rounded-xl border border-border bg-card p-4 gap-3">
 			<div>
@@ -750,7 +795,7 @@ function PlanCard({
 
 			{isCurrent ? (
 				<Button size="sm" variant="outline" disabled>
-					Current plan
+					{t('billing.plans.current')}
 				</Button>
 			) : cta ? (
 				<Button size="sm" variant={cta.variant} onClick={cta.onClick} disabled={cta.disabled}>
@@ -772,6 +817,7 @@ function DowngradeDialog({
 	workspaceId: string
 	enterprise: boolean
 }) {
+	const { t } = useTranslation('area')
 	const cancel = useBillingCancel(workspaceId)
 	const percentOn = usePlanPercentEnabled()
 
@@ -783,22 +829,28 @@ function DowngradeDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>{enterprise ? 'Downgrade to Free?' : 'Cancel subscription?'}</DialogTitle>
+					<DialogTitle>
+						{enterprise ? t('billing.downgrade.titleFree') : t('billing.downgrade.titleCancel')}
+					</DialogTitle>
 					<DialogDescription>
 						{enterprise
-							? `You'll lose access to Maskin's hosted LLM and your remaining ${percentOn ? 'usage' : 'token credits'} for this period. You won't be charged again.`
-							: "You'll go back to the free trial plan with Maskin's hosted LLM, on the trial's lower usage cap. You won't be charged again."}
+							? percentOn
+								? t('billing.downgrade.descriptionFreeUsage')
+								: t('billing.downgrade.descriptionFreeTokens')
+							: t('billing.downgrade.descriptionCancel')}
 					</DialogDescription>
 				</DialogHeader>
 				{cancel.isError && (
-					<p className="text-xs text-error">{cancel.error?.message ?? 'Something went wrong.'}</p>
+					<p className="text-xs text-error">
+						{cancel.error?.message ?? t('billing.error.generic')}
+					</p>
 				)}
 				<DialogFooter>
 					<Button variant="outline" onClick={() => onOpenChange(false)} disabled={cancel.isPending}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button variant="destructive" onClick={handleConfirm} disabled={cancel.isPending}>
-						{cancel.isPending ? 'Downgrading…' : 'Confirm downgrade'}
+						{cancel.isPending ? t('billing.downgrading') : t('billing.downgrade.confirm')}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

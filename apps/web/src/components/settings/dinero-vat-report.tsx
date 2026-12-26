@@ -15,21 +15,18 @@ import {
 	useDownloadDineroVatCsv,
 } from '@/hooks/use-dinero-review'
 import type { DineroVatLine, DineroVatReport } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export function money(n: number | null): string {
 	return n === null ? '' : n.toLocaleString('da-DK', { minimumFractionDigits: 2 })
 }
 
-const DIRECTION_LABELS: Record<DineroVatLine['direction'], string> = {
-	input: 'Purchases (input VAT)',
-	output: 'Sales (output VAT)',
-	none: 'No VAT',
-	unknown: 'Not calculated here',
-}
-
 export function vatCodeLabel(code: string | null): string {
-	return code ? `VAT ${code}` : 'No VAT code'
+	return code
+		? i18n.t('area:tools.dinero.vat_code', { code })
+		: i18n.t('area:tools.dinero.no_vat_code')
 }
 
 /**
@@ -46,6 +43,7 @@ export function DineroVatReportSection({
 	from: string
 	to: string
 }) {
+	const { t } = useTranslation('area')
 	const query = useDineroVatReport(workspaceId, from, to)
 	const csv = useDownloadDineroVatCsv(workspaceId)
 	const checkNote = useDineroVatCheckNote(workspaceId, from, to)
@@ -53,9 +51,13 @@ export function DineroVatReportSection({
 	return (
 		<section aria-labelledby="dinero-vat-heading" className="flex flex-col gap-2">
 			<h3 id="dinero-vat-heading" className="text-sm font-semibold text-foreground">
-				VAT report (draft)
+				{t('tools.dinero.vat_title')}
 			</h3>
-			<QueryState query={query} isEmpty={() => false} errorTitle="Couldn't load the VAT report">
+			<QueryState
+				query={query}
+				isEmpty={() => false}
+				errorTitle={t('tools.dinero.vat_load_failed')}
+			>
 				{(report) => (
 					<>
 						<div className="flex items-center gap-2">
@@ -65,7 +67,7 @@ export function DineroVatReportSection({
 								disabled={csv.isPending}
 								onClick={() => csv.mutate({ from, to })}
 							>
-								Download spreadsheet
+								{t('tools.dinero.vat_download_csv')}
 							</Button>
 							<Button
 								size="sm"
@@ -77,12 +79,12 @@ export function DineroVatReportSection({
 									)
 								}
 							>
-								Download data file
+								{t('tools.dinero.vat_download_json')}
 							</Button>
 						</div>
 						{checkNote.data?.note && (
 							<p className="text-xs text-foreground">
-								The flow wrote a check of these figures:{' '}
+								{t('tools.dinero.vat_check_note')}{' '}
 								<Link
 									to="/$workspaceId/objects/$objectId"
 									params={{ workspaceId, objectId: checkNote.data.note.id }}
@@ -101,23 +103,24 @@ export function DineroVatReportSection({
 }
 
 function VatReportBody({ report }: { report: DineroVatReport }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="flex flex-col gap-2">
 			<p className="text-xs text-muted-foreground">{report.notice}</p>
 			{report.lines.length === 0 ? (
 				<p className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-					The flow has booked nothing in this period, so there is nothing to report.
+					{t('tools.dinero.vat_empty')}
 				</p>
 			) : (
 				<div className="rounded-xl border border-border bg-card">
 					<Table>
 						<TableHeader>
 							<TableRow>
-								<TableHead className="min-w-40">VAT code</TableHead>
-								<TableHead className="text-right">Lines</TableHead>
-								<TableHead className="text-right">Incl. VAT</TableHead>
-								<TableHead className="text-right">VAT</TableHead>
-								<TableHead className="text-right">Net</TableHead>
+								<TableHead className="min-w-40">{t('tools.dinero.vat_col_code')}</TableHead>
+								<TableHead className="text-right">{t('tools.dinero.vat_col_lines')}</TableHead>
+								<TableHead className="text-right">{t('tools.dinero.vat_col_incl')}</TableHead>
+								<TableHead className="text-right">{t('tools.dinero.vat_col_vat')}</TableHead>
+								<TableHead className="text-right">{t('tools.dinero.vat_col_net')}</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -129,22 +132,23 @@ function VatReportBody({ report }: { report: DineroVatReport }) {
 				</div>
 			)}
 			<p className="text-xs text-foreground">
-				Input VAT {money(report.totals.input_vat)} · Output VAT {money(report.totals.output_vat)}
+				{t('tools.dinero.vat_totals', {
+					input: money(report.totals.input_vat),
+					output: money(report.totals.output_vat),
+				})}
 			</p>
 			{!report.totals.complete && (
 				<p className="text-xs text-muted-foreground">
-					{report.totals.uncalculated_lines} lines use a VAT code this report does not calculate.
-					Check those in Dinero.
+					{t('tools.dinero.vat_uncalculated', { n: report.totals.uncalculated_lines })}
 				</p>
 			)}
-			<p className="text-xs text-muted-foreground">
-				Export formats: spreadsheet and data file. Numina import: Not yet.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('tools.dinero.vat_exports')}</p>
 		</div>
 	)
 }
 
 function VatCodeRows({ line }: { line: DineroVatLine }) {
+	const { t } = useTranslation('area')
 	const key = line.vat_code ?? 'none'
 	return (
 		<>
@@ -152,7 +156,7 @@ function VatCodeRows({ line }: { line: DineroVatLine }) {
 				<TableCell className="text-xs font-medium text-foreground">
 					{vatCodeLabel(line.vat_code)}
 					<span className="block font-normal text-muted-foreground">
-						{DIRECTION_LABELS[line.direction]}
+						{t(`tools.dinero.direction_${line.direction}`)}
 					</span>
 				</TableCell>
 				<TableCell className="text-right text-xs">{line.lines}</TableCell>
@@ -164,16 +168,25 @@ function VatCodeRows({ line }: { line: DineroVatLine }) {
 				<TableCell colSpan={5} className="py-0">
 					<details className="pb-2 text-xs">
 						<summary className="cursor-pointer text-muted-foreground">
-							Show the {line.lines} {line.lines === 1 ? 'line' : 'lines'} and their receipts
+							{t('tools.dinero.vat_show_lines', { count: line.lines })}
 						</summary>
 						<ul className="mt-1 flex flex-col gap-0.5">
 							{line.entries.map((e, i) => (
 								<li key={`${e.event_id}-${i}`} data-testid={`vat-line-${e.event_id}`}>
 									{e.voucher_date ?? ''} {e.description ?? ''} · {money(e.amount_incl_vat)}
-									{e.vat_amount !== null ? ` (VAT ${money(e.vat_amount)})` : ''} · Receipt:{' '}
-									{e.receipt?.file_name ?? e.receipt?.file_guid ?? 'not in the log'} ·{' '}
+									{e.vat_amount !== null
+										? ` ${t('tools.dinero.vat_in_parens', { amount: money(e.vat_amount) })}`
+										: ''}{' '}
+									·{' '}
+									{t('tools.dinero.vat_receipt', {
+										receipt:
+											e.receipt?.file_name ??
+											e.receipt?.file_guid ??
+											t('tools.dinero.vat_receipt_missing'),
+									})}{' '}
+									·{' '}
 									<a className="underline" href={`#dinero-item-${e.event_id}`}>
-										Log entry {e.event_id}
+										{t('tools.dinero.vat_log_entry', { id: e.event_id })}
 									</a>
 								</li>
 							))}

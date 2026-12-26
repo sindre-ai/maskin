@@ -1,8 +1,8 @@
 import { useIntegrationReadme } from '@/hooks/use-integrations'
 import { cn } from '@/lib/cn'
-import { AGENT_ACCESS_LABELS } from '@maskin/shared'
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 /**
  * The readme under a connected integration: owner, default agent access and its tools. It is
@@ -16,6 +16,7 @@ export function IntegrationReadme({
 	workspaceId: string
 	integrationId: string
 }) {
+	const { t } = useTranslation('area')
 	const [open, setOpen] = useState(false)
 	const { data, isLoading, isError } = useIntegrationReadme(workspaceId, integrationId, open)
 	const tools = data?.tools ?? []
@@ -31,38 +32,48 @@ export function IntegrationReadme({
 					aria-hidden="true"
 					className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-90')}
 				/>
-				Readme
+				{t('integrations.readme.title')}
 			</button>
 			{open && (
 				<div className="mt-2 space-y-2 text-[13px] text-muted-foreground">
-					{isLoading && <p>Reading the tool list…</p>}
-					{isError && <p>Could not load the readme. Try again in a moment.</p>}
+					{isLoading && <p>{t('integrations.readme.loading')}</p>}
+					{isError && <p>{t('integrations.readme.error')}</p>}
 					{data && (
 						<>
 							<p>
-								Owner: <span className="text-foreground">{data.owner?.name ?? 'not set'}</span>
+								<Trans
+									t={t}
+									i18nKey="integrations.readme.owner"
+									values={{ name: data.owner?.name ?? t('integrations.readme.ownerNotSet') }}
+									components={{ value: <span className="text-foreground" /> }}
+								/>
 							</p>
 							<p>
-								Default agent access:{' '}
-								<span className="text-foreground">
-									{AGENT_ACCESS_LABELS[data.defaultAgentAccess]}
-								</span>
+								<Trans
+									t={t}
+									i18nKey="integrations.readme.defaultAccess"
+									values={{ level: t(`integrations.readme.access.${data.defaultAgentAccess}`) }}
+									components={{ value: <span className="text-foreground" /> }}
+								/>
 							</p>
 							{tools.length > 0 ? (
 								<>
 									<p>
-										{tools.length} tools, {tools.filter((t) => t.kind === 'read').length} read and{' '}
-										{tools.filter((t) => t.kind === 'write').length} write.
+										{t('integrations.readme.tools', {
+											total: tools.length,
+											read: tools.filter((tool) => tool.kind === 'read').length,
+											write: tools.filter((tool) => tool.kind === 'write').length,
+										})}
 									</p>
 									<ul className="max-h-72 space-y-1.5 overflow-y-auto">
-										{tools.map((t) => (
-											<li key={t.name}>
-												<span className="font-mono text-[12px] text-foreground">{t.name}</span>
+										{tools.map((tool) => (
+											<li key={tool.name}>
+												<span className="font-mono text-[12px] text-foreground">{tool.name}</span>
 												<span className="ml-1.5 rounded-full bg-muted px-2 py-0.5 text-[11px]">
-													{t.kind}
+													{t(`integrations.readme.kind.${tool.kind}`)}
 												</span>
-												{t.description && (
-													<p className="line-clamp-2">{t.description.split('\n')[0]}</p>
+												{tool.description && (
+													<p className="line-clamp-2">{tool.description.split('\n')[0]}</p>
 												)}
 											</li>
 										))}

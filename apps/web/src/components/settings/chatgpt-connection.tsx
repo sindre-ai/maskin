@@ -11,6 +11,7 @@ import { useOauthGrants } from '@/hooks/use-oauth'
 import { trackEvent } from '@/lib/analytics'
 import { MCP_OAUTH_CHATGPT_CLIENT_ID } from '@maskin/shared'
 import { TriangleAlert } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 // The ChatGPT tab of Settings > MCP: the server URL, the steps for adding it as a custom MCP server in
 // ChatGPT, and the list of ChatGPT connections with Disconnect (docs/reference/mcp-oauth.md). The grants
@@ -23,27 +24,29 @@ export function useChatGptConnected() {
 }
 
 function ChatGptNotice({ onRetry }: { onRetry: () => void }) {
+	const { t } = useTranslation('area')
 	return (
 		<div
 			role="alert"
 			className="flex items-start gap-2.5 rounded-lg border border-ask-border bg-ask-surface px-3.5 py-3 text-[12.5px] leading-[1.55] text-foreground"
 		>
 			<TriangleAlert size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
-			<span className="min-w-0 flex-1">We couldn't check whether ChatGPT is connected.</span>
+			<span className="min-w-0 flex-1">{t('tools.mcp.check_failed', { app: 'ChatGPT' })}</span>
 			<Button type="button" variant="outline" size="xs" onClick={onRetry}>
-				Try again
+				{t('shared:action.retry')}
 			</Button>
 		</div>
 	)
 }
 
 export function ChatGptTabPanel({ mcpUrl }: { mcpUrl: string }) {
+	const { t } = useTranslation('area')
 	const grants = useOauthGrants()
 
 	if (grants.isPending) {
 		return (
 			<div className="space-y-3">
-				<output className="sr-only">Checking your connection...</output>
+				<output className="sr-only">{t('tools.mcp.checking')}</output>
 				<Skeleton className="h-16 w-full" />
 			</div>
 		)
@@ -59,25 +62,20 @@ export function ChatGptTabPanel({ mcpUrl }: { mcpUrl: string }) {
 			{grants.isError && <ChatGptNotice onRetry={() => grants.refetch()} />}
 			<Steps
 				steps={[
-					'In ChatGPT on the web, open Plugins, click the plus button, then choose Add custom MCP server.',
-					'Enter the name Maskin. Under Connection, paste the server URL below.',
-					'Set authentication to OAuth, tick I understand and want to continue, then click Create as a plugin.',
-					'Install the plugin and sign in to Maskin when ChatGPT asks. You choose the workspace it can use.',
+					t('tools.mcp.chatgpt_step1'),
+					t('tools.mcp.chatgpt_step2'),
+					t('tools.mcp.chatgpt_step3'),
+					t('tools.mcp.chatgpt_step4'),
 				]}
 			/>
 			<CodeBlock
-				label="Server URL"
+				label={t('tools.mcp.server_url')}
 				text={mcpUrl}
-				toastMessage="Server URL copied"
+				toastMessage={t('tools.mcp.server_url_copied')}
 				onCopy={() => trackEvent('mcp_copy', { tab: 'chatgpt' })}
 			/>
-			<p className="text-xs text-muted-foreground">
-				No key to paste. ChatGPT sends you to Maskin to sign in, and you choose which workspace it
-				can use.
-			</p>
-			<p className="text-xs text-muted-foreground">
-				Don't see Add custom MCP server? Your ChatGPT plan or your ChatGPT admin may not allow it.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('tools.mcp.chatgpt_no_key')}</p>
+			<p className="text-xs text-muted-foreground">{t('tools.mcp.chatgpt_not_allowed')}</p>
 		</div>
 	)
 }

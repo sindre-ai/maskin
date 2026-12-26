@@ -1,9 +1,9 @@
+import { useFormText } from '@/components/extensions/form-text'
 import {
 	MAX_EXTENSION_TOOLS,
 	type McpFormState,
 	type McpToolRow,
 	buildMcpConfig,
-	capMessage,
 	emptyMcpForm,
 	formFromMcpConfig,
 	rowsFromDeclared,
@@ -35,6 +35,7 @@ import type { ExtensionMcpConfig, ExtensionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { AlertTriangle } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type Step =
 	| { name: 'form' }
@@ -43,7 +44,11 @@ type Step =
 	| { name: 'declare'; text: string }
 	| { name: 'tools'; rows: McpToolRow[]; verified: boolean }
 
-const VERIFY_STEPS = ['Reaching server', 'Authenticating', 'Listing tools']
+const VERIFY_STEPS = [
+	'extensions.mcp.verify.reaching',
+	'extensions.mcp.verify.authenticating',
+	'extensions.mcp.verify.listing',
+] as const
 
 /**
  * Add or edit an extension's MCP (design spec A, MCP config modal). Verify and
@@ -65,6 +70,8 @@ export function McpDialog({
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
+	const { t } = useTranslation('area')
+	const formText = useFormText()
 	const saved = ext.mcpConfig as ExtensionMcpConfig | null
 	const editing = !!saved
 	const probe = useProbeMcp(workspaceId)
@@ -102,7 +109,7 @@ export function McpDialog({
 					: { name: 'error', message: result.message },
 			)
 		} catch {
-			setStep({ name: 'error', message: "Couldn't reach Maskin to verify the server." })
+			setStep({ name: 'error', message: t('extensions.mcp.unreachable') })
 		}
 	}
 
@@ -122,7 +129,7 @@ export function McpDialog({
 			})
 			onOpenChange(false)
 		} catch (err) {
-			setSaveError(err instanceof Error ? err.message : 'Could not save the MCP')
+			setSaveError(err instanceof Error ? err.message : t('extensions.mcp.saveFailed'))
 		}
 	}
 
@@ -136,16 +143,21 @@ export function McpDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="max-h-[100dvh] overflow-y-auto max-sm:top-auto max-sm:bottom-0 max-sm:h-[100dvh] max-sm:content-start max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:rounded-none">
 				<DialogHeader>
-					<DialogTitle>{editing ? `Edit ${ext.name} MCP` : 'Add an MCP'}</DialogTitle>
-					<DialogDescription>
-						The extension's tools become callable by agents once verified.
-					</DialogDescription>
+					<DialogTitle>
+						{editing
+							? t('extensions.mcp.editTitle', { name: ext.name })
+							: t('extensions.mcp.addTitle')}
+					</DialogTitle>
+					<DialogDescription>{t('extensions.mcp.dialogDescription')}</DialogDescription>
 				</DialogHeader>
 
 				{(step.name === 'form' || step.name === 'verifying' || step.name === 'error') && (
 					<McpFields
 						form={form}
-						errors={errors}
+						errors={{
+							serverUrl: formText.error(errors.serverUrl),
+							apiKey: formText.error(errors.apiKey),
+						}}
 						editing={editing}
 						hasStoredKey={ext.hasMcpKey}
 						disabled={busy}
@@ -158,10 +170,10 @@ export function McpDialog({
 
 				{step.name === 'verifying' && (
 					<ol className="grid gap-1.5 rounded-lg border border-border bg-muted px-3 py-2 text-xs">
-						{VERIFY_STEPS.map((label) => (
-							<li key={label} className="flex items-center gap-2 text-muted-foreground">
+						{VERIFY_STEPS.map((labelKey) => (
+							<li key={labelKey} className="flex items-center gap-2 text-muted-foreground">
 								<Spinner />
-								{label}
+								{t(labelKey)}
 							</li>
 						))}
 					</ol>
@@ -172,17 +184,19 @@ export function McpDialog({
 						role="alert"
 						className="grid gap-1 rounded-lg border border-error/40 bg-error/10 px-3 py-2 text-xs"
 					>
-						<p className="font-semibold text-error">Couldn't verify {ext.name} MCP</p>
-						<p>{step.message} Nothing was saved.</p>
-						<p className="text-muted-foreground">
-							Check the address and the key, then retry. Or declare the tools by hand.
+						<p className="font-semibold text-error">
+							{t('extensions.mcp.verifyFailed', { name: ext.name })}
 						</p>
+						<p>
+							{step.message} {t('extensions.mcp.nothingSaved')}
+						</p>
+						<p className="text-muted-foreground">{t('extensions.mcp.errorHint')}</p>
 					</div>
 				)}
 
 				{step.name === 'declare' && (
 					<div className="grid gap-1.5">
-						<Label htmlFor="mcp-declared">Tool names</Label>
+						<Label htmlFor="mcp-declared">{t('extensions.mcp.toolNames')}</Label>
 						<Textarea
 							id="mcp-declared"
 							rows={5}
@@ -191,9 +205,7 @@ export function McpDialog({
 							value={step.text}
 							onChange={(e) => setStep({ name: 'declare', text: e.target.value })}
 						/>
-						<p className="text-xs text-muted-foreground">
-							One per line. Names starting get_, list_, read_, search_ or find_ default to read.
-						</p>
+						<p className="text-xs text-muted-foreground">{t('extensions.mcp.toolNamesHint')}</p>
 					</div>
 				)}
 
@@ -209,34 +221,34 @@ export function McpDialog({
 
 				<DialogFooter className="gap-2 sm:gap-0">
 					<Button variant="ghost" onClick={() => onOpenChange(false)} disabled={update.isPending}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					{step.name === 'form' && (
 						<Button onClick={handleVerify} disabled={!form.serverUrl.trim()}>
-							Verify & save
+							{t('extensions.mcp.verifySave')}
 						</Button>
 					)}
 					{step.name === 'verifying' && (
 						<Button disabled>
 							<Spinner />
-							Verifying
+							{t('extensions.mcp.verifying')}
 						</Button>
 					)}
 					{step.name === 'error' && (
 						<>
 							<Button variant="ghost" onClick={() => setStep({ name: 'declare', text: '' })}>
-								Declare tools by hand
+								{t('extensions.mcp.declare')}
 							</Button>
 							<Button variant="secondary" onClick={backToForm}>
-								Edit
+								{t('shared:action.edit')}
 							</Button>
-							<Button onClick={handleVerify}>Retry</Button>
+							<Button onClick={handleVerify}>{t('extensions.mcp.retry')}</Button>
 						</>
 					)}
 					{step.name === 'declare' && (
 						<>
 							<Button variant="secondary" onClick={backToForm}>
-								Back
+								{t('shared:action.back')}
 							</Button>
 							<Button
 								disabled={rowsFromDeclared(step.text).rows.length === 0}
@@ -248,7 +260,7 @@ export function McpDialog({
 									})
 								}
 							>
-								Continue
+								{t('extensions.add.continue')}
 							</Button>
 						</>
 					)}
@@ -256,7 +268,7 @@ export function McpDialog({
 						<>
 							{editing && (
 								<Button variant="secondary" onClick={backToForm}>
-									Change server or key
+									{t('extensions.mcp.changeServer')}
 								</Button>
 							)}
 							<Button
@@ -267,7 +279,7 @@ export function McpDialog({
 								}
 								onClick={() => handleSave(step.rows)}
 							>
-								Save
+								{t('shared:action.save')}
 							</Button>
 						</>
 					)}
@@ -294,6 +306,7 @@ function McpFields({
 	set: <K extends keyof McpFormState>(key: K, value: McpFormState[K]) => void
 	onEnter: () => void
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div
 			className="grid gap-4"
@@ -305,7 +318,7 @@ function McpFields({
 			}}
 		>
 			<div className="grid gap-1.5">
-				<Label htmlFor="mcp-url">Server URL</Label>
+				<Label htmlFor="mcp-url">{t('extensions.mcp.serverUrl')}</Label>
 				<Input
 					id="mcp-url"
 					type="url"
@@ -316,40 +329,48 @@ function McpFields({
 					onChange={(e) => set('serverUrl', e.target.value)}
 				/>
 				<FormError error={errors.serverUrl} />
-				<p className="text-xs text-muted-foreground">
-					Any hosted MCP server. HTTPS required. Servers that only speak HTTP transport are not
-					supported yet.
-				</p>
+				<p className="text-xs text-muted-foreground">{t('extensions.mcp.serverUrlHint')}</p>
 			</div>
 
 			<fieldset className="grid gap-1.5" disabled={disabled}>
 				<legend className="text-sm font-medium leading-none text-muted-foreground">
-					Auth mode
+					{t('extensions.mcp.authMode')}
 				</legend>
 				<RadioGroup
 					value={form.auth}
 					onValueChange={(v) => set('auth', v === 'none' ? 'none' : 'api-key')}
 				>
-					<AuthOption value="api-key" label="API key" hint="Sent as Authorization: Bearer" />
-					<AuthOption value="none" label="None" hint="The server needs no key" />
+					<AuthOption
+						value="api-key"
+						label={t('extensions.mcp.apiKey')}
+						hint={t('extensions.mcp.authApiKeyHint')}
+					/>
+					<AuthOption
+						value="none"
+						label={t('extensions.mcp.authNone')}
+						hint={t('extensions.mcp.authNoneHint')}
+					/>
 					<AuthOption
 						value="oauth"
 						label="OAuth 2.1"
-						hint="Not available yet"
+						hint={t('extensions.mcp.authOauthHint')}
 						disabled
-						badge="soon"
+						badge={t('extensions.mcp.soon')}
 					/>
 				</RadioGroup>
 			</fieldset>
 
 			{form.auth === 'api-key' && (
 				<div className="grid gap-1.5">
-					<Label htmlFor="mcp-key">API key</Label>
+					<Label htmlFor="mcp-key">{t('extensions.mcp.apiKey')}</Label>
 					{editing && hasStoredKey && !form.replaceKey ? (
 						<div className="flex items-center gap-2">
-							<MaskedSecret aria-label="API key (hidden)" className="min-w-0 flex-1" />
+							<MaskedSecret
+								aria-label={t('extensions.mcp.apiKeyHidden')}
+								className="min-w-0 flex-1"
+							/>
 							<Button variant="secondary" size="sm" onClick={() => set('replaceKey', true)}>
-								Replace key
+								{t('extensions.mcp.replaceKey')}
 							</Button>
 						</div>
 					) : (
@@ -357,7 +378,7 @@ function McpFields({
 							id="mcp-key"
 							type="password"
 							autoComplete="off"
-							placeholder="Paste the vendor's API key"
+							placeholder={t('extensions.mcp.keyPlaceholder')}
 							value={form.apiKey}
 							disabled={disabled}
 							aria-invalid={!!errors.apiKey}
@@ -365,9 +386,7 @@ function McpFields({
 						/>
 					)}
 					<FormError error={errors.apiKey} />
-					<p className="text-xs text-muted-foreground">
-						Encrypted at rest. Only decrypted when a tool call is made.
-					</p>
+					<p className="text-xs text-muted-foreground">{t('extensions.mcp.keyHint')}</p>
 				</div>
 			)}
 		</div>
@@ -402,8 +421,12 @@ function ToolPicker({
 	verified,
 	onChange,
 }: { rows: McpToolRow[]; verified: boolean; onChange: (rows: McpToolRow[]) => void }) {
+	const { t } = useTranslation('area')
 	const count = rows.filter((r) => r.selected).length
-	const over = capMessage(count)
+	const over =
+		count > MAX_EXTENSION_TOOLS
+			? t('extensions.mcp.cap', { total: count, max: MAX_EXTENSION_TOOLS })
+			: null
 	const patch = (name: string, change: Partial<McpToolRow>) =>
 		onChange(rows.map((r) => (r.name === name ? { ...r, ...change } : r)))
 
@@ -411,8 +434,8 @@ function ToolPicker({
 		<div className="grid gap-2">
 			<p className="text-xs text-muted-foreground">
 				{verified
-					? `${rows.length} ${rows.length === 1 ? 'tool' : 'tools'} found. Tick the ones agents may be given, and mark each as read or write.`
-					: 'Declared by hand, not verified against the server. Mark each as read or write.'}
+					? t('extensions.mcp.found', { count: rows.length })
+					: t('extensions.mcp.declared')}
 			</p>
 			<ul className="grid gap-1">
 				{rows.map((r) => {
@@ -430,12 +453,12 @@ function ToolPicker({
 							<div className="flex shrink-0 items-center gap-1.5">
 								<Checkbox
 									id={`${id}-write`}
-									aria-label={`${r.name} is a write tool`}
+									aria-label={t('extensions.mcp.isWrite', { name: r.name })}
 									checked={r.kind === 'write'}
 									onCheckedChange={(v) => patch(r.name, { kind: v === true ? 'write' : 'read' })}
 								/>
 								<Label htmlFor={`${id}-write`} className="text-[11px]">
-									write
+									{t('extensions.tool.write')}
 								</Label>
 							</div>
 						</li>
@@ -446,7 +469,7 @@ function ToolPicker({
 				className={cn('text-xs', over ? 'text-error' : 'text-muted-foreground')}
 				aria-live="polite"
 			>
-				Selected: {count}/{MAX_EXTENSION_TOOLS}
+				{t('extensions.mcp.selected', { selected: count, max: MAX_EXTENSION_TOOLS })}
 			</p>
 			{over && (
 				<p role="alert" className="flex items-start gap-1.5 text-xs text-error">
@@ -455,8 +478,7 @@ function ToolPicker({
 				</p>
 			)}
 			<p className="rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
-				Next: agent access. By default, no agents can call these tools. Grant access in the Agent
-				access section below.
+				{t('extensions.mcp.next')}
 			</p>
 		</div>
 	)

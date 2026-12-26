@@ -27,32 +27,39 @@ import {
 } from '@/hooks/use-dinero-review'
 import type { DineroFilingHandoff, DineroReviewItem, DineroReviewLog } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DineroVatReportSection, money, vatCodeLabel } from './dinero-vat-report'
 
 const DAY_MS = 86_400_000
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10)
 
-const TOOL_LABELS: Record<string, string> = {
-	CreatePurchaseVoucher: 'Saved a purchase draft',
-	CreateFinanceVoucher: 'Saved a finance voucher draft',
-	upload_file: 'Uploaded a receipt',
-	BookVoucher: 'Booked a purchase voucher',
-	add_purchase_payment: 'Registered a payment on a bill',
-	add_invoice_payment: 'Registered a payment on an invoice',
-	book_finance_voucher: 'Booked a finance voucher',
-	create_trade_offer: 'Created a quote',
-	send_trade_offer: 'Emailed a quote to the customer',
-	generate_invoice_from_trade_offer: 'Turned a quote into an invoice',
-}
+// The tools the flow can call in Dinero, each with a sentence in area:tools.dinero.tool.
+const KNOWN_TOOLS = new Set([
+	'CreatePurchaseVoucher',
+	'CreateFinanceVoucher',
+	'upload_file',
+	'BookVoucher',
+	'add_purchase_payment',
+	'add_invoice_payment',
+	'book_finance_voucher',
+	'create_trade_offer',
+	'send_trade_offer',
+	'generate_invoice_from_trade_offer',
+])
 
 function actionLabel(item: DineroReviewItem): string {
-	if (item.reverses_event_id !== null) return `Counter-posting for entry ${item.reverses_event_id}`
-	if (item.tool === 'CreateFinanceVoucher' && item.booked) return 'Booked a finance voucher'
-	return TOOL_LABELS[item.tool] ?? item.tool
+	if (item.reverses_event_id !== null) {
+		return i18n.t('area:tools.dinero.counter_posting_for', { id: item.reverses_event_id })
+	}
+	if (item.tool === 'CreateFinanceVoucher' && item.booked) {
+		return i18n.t('area:tools.dinero.tool.book_finance_voucher')
+	}
+	return KNOWN_TOOLS.has(item.tool) ? i18n.t(`area:tools.dinero.tool.${item.tool}`) : item.tool
 }
 
 /** Only a person who is an admin or owner can open the review; the server refuses everyone else. */
@@ -72,6 +79,7 @@ export function useCanReview(): boolean {
  * closes the period on our side. Until it is pressed nothing leaves the flow.
  */
 export function DineroReviewSection({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const today = new Date()
 	const [from, setFrom] = useState(isoDay(new Date(today.getTime() - 30 * DAY_MS)))
 	const [to, setTo] = useState(isoDay(today))
@@ -79,32 +87,23 @@ export function DineroReviewSection({ workspaceId }: { workspaceId: string }) {
 	const query = useDineroReviewLog(workspaceId, from, to)
 
 	if (!canReview) {
-		return (
-			<p className="text-xs text-muted-foreground">
-				Only a workspace admin or owner can open the Dinero review.
-			</p>
-		)
+		return <p className="text-xs text-muted-foreground">{t('tools.dinero.admin_only')}</p>
 	}
 
 	return (
 		<section aria-labelledby="dinero-review-heading" className="flex flex-col gap-3">
 			<div className="flex flex-col gap-1">
 				<h2 id="dinero-review-heading" className="text-sm font-semibold text-foreground">
-					Dinero review
+					{t('tools.dinero.title')}
 				</h2>
-				<p className="text-xs text-muted-foreground">
-					Everything the flow did in Dinero in this period: what it saved or booked, the figures,
-					and what Dinero answered. Reverse a booked item and a counter-posting is booked in Dinero,
-					because a booked voucher cannot be deleted there. When you are happy, approve the books.
-					Until you do, nothing leaves the flow.
-				</p>
+				<p className="text-xs text-muted-foreground">{t('tools.dinero.intro')}</p>
 			</div>
 			<div className="flex flex-wrap items-center gap-2">
 				<label
 					htmlFor="dinero-review-from"
 					className="flex items-center gap-1.5 text-xs text-muted-foreground"
 				>
-					From
+					{t('tools.dinero.from')}
 					<Input
 						id="dinero-review-from"
 						type="date"
@@ -118,7 +117,7 @@ export function DineroReviewSection({ workspaceId }: { workspaceId: string }) {
 					htmlFor="dinero-review-to"
 					className="flex items-center gap-1.5 text-xs text-muted-foreground"
 				>
-					To
+					{t('tools.dinero.to')}
 					<Input
 						id="dinero-review-to"
 						type="date"
@@ -129,7 +128,7 @@ export function DineroReviewSection({ workspaceId }: { workspaceId: string }) {
 					/>
 				</label>
 			</div>
-			<QueryState query={query} isEmpty={() => false} errorTitle="Couldn't load the Dinero review">
+			<QueryState query={query} isEmpty={() => false} errorTitle={t('tools.dinero.load_failed')}>
 				{(log) => <ReviewBody workspaceId={workspaceId} log={log} />}
 			</QueryState>
 		</section>
@@ -137,6 +136,7 @@ export function DineroReviewSection({ workspaceId }: { workspaceId: string }) {
 }
 
 function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroReviewLog }) {
+	const { t } = useTranslation('area')
 	const reverse = useReverseDineroItem(workspaceId)
 	const approve = useApproveDineroBooks(workspaceId)
 	const handoff = useDineroFilingHandoff(workspaceId)
@@ -149,54 +149,50 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 		<>
 			{closed && log.approval && (
 				<output className="block rounded-xl border border-border bg-card p-3 text-xs text-foreground">
-					The books for {log.from} to {log.to} were approved on{' '}
-					{new Date(log.approval.approved_at).toLocaleString(uiLocale())}. The period is closed:
-					nothing can be reversed here and the flow cannot change it.
+					{t('tools.dinero.approved_notice', {
+						from: log.from,
+						to: log.to,
+						date: new Date(log.approval.approved_at).toLocaleString(uiLocale()),
+					})}
 				</output>
 			)}
 			{closed && (
 				<div className="flex flex-col gap-2">
 					<div className="flex items-center justify-between gap-3">
-						<p className="text-xs text-muted-foreground">
-							Ready to file? Get the figures and the steps for filing in Dinero yourself.
-						</p>
+						<p className="text-xs text-muted-foreground">{t('tools.dinero.ready_to_file')}</p>
 						<Button
 							size="sm"
 							variant="outline"
 							disabled={handoff.isPending}
 							onClick={() => handoff.mutate({ from: log.from, to: log.to })}
 						>
-							Get the filing hand-off
+							{t('tools.dinero.get_handoff')}
 						</Button>
 					</div>
 					{handoff.data && <FilingHandoff handoff={handoff.data} />}
 				</div>
 			)}
 			{!closed && (
-				<p className="text-xs text-muted-foreground">
-					The filing hand-off is available after you approve the books.
-				</p>
+				<p className="text-xs text-muted-foreground">{t('tools.dinero.handoff_after_approval')}</p>
 			)}
 			<DineroVatReportSection workspaceId={workspaceId} from={log.from} to={log.to} />
 			{log.truncated && (
-				<p className="text-xs text-muted-foreground">
-					Only the first 2000 entries are shown. Choose a shorter period.
-				</p>
+				<p className="text-xs text-muted-foreground">{t('tools.dinero.truncated')}</p>
 			)}
 			{log.items.length === 0 ? (
 				<p className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-					The flow has not done anything in Dinero in this period.
+					{t('tools.dinero.empty')}
 				</p>
 			) : (
 				<div className="rounded-xl border border-border bg-card">
 					<Table>
 						<TableHeader>
 							<TableRow>
-								<TableHead className="min-w-32">When</TableHead>
-								<TableHead className="min-w-48">What</TableHead>
-								<TableHead className="min-w-64">Figures (incl. VAT)</TableHead>
-								<TableHead className="min-w-40">Dinero said</TableHead>
-								<TableHead className="min-w-28">State</TableHead>
+								<TableHead className="min-w-32">{t('tools.dinero.col_when')}</TableHead>
+								<TableHead className="min-w-48">{t('tools.dinero.col_what')}</TableHead>
+								<TableHead className="min-w-64">{t('tools.dinero.col_figures')}</TableHead>
+								<TableHead className="min-w-40">{t('tools.dinero.col_said')}</TableHead>
+								<TableHead className="min-w-28">{t('tools.dinero.col_state')}</TableHead>
 								<TableHead className="w-28" />
 							</TableRow>
 						</TableHeader>
@@ -214,13 +210,13 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 										{actionLabel(item)}
 										{item.voucher_date && (
 											<span className="block font-normal text-muted-foreground">
-												Voucher date {item.voucher_date}
+												{t('tools.dinero.voucher_date', { date: item.voucher_date })}
 											</span>
 										)}
 									</TableCell>
 									<TableCell className="text-xs">
 										{item.lines.length === 0 ? (
-											<span className="text-muted-foreground">No lines</span>
+											<span className="text-muted-foreground">{t('tools.dinero.no_lines')}</span>
 										) : (
 											<ul className="flex flex-col gap-0.5">
 												{item.lines.map((l, i) => (
@@ -229,9 +225,15 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 														{money(l.amount)} {l.description ?? ''}
 														<span className="text-muted-foreground">
 															{[
-																l.account !== null ? `account ${l.account}` : null,
-																l.counter_account !== null ? `against ${l.counter_account}` : null,
-																l.vat_code ? `VAT ${l.vat_code}` : null,
+																l.account !== null
+																	? t('tools.dinero.line_account', { account: l.account })
+																	: null,
+																l.counter_account !== null
+																	? t('tools.dinero.line_against', { account: l.counter_account })
+																	: null,
+																l.vat_code
+																	? t('tools.dinero.line_vat', { code: l.vat_code })
+																	: null,
 															]
 																.filter(Boolean)
 																.map((t) => ` · ${t}`)
@@ -256,7 +258,7 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 												disabled={reverse.isPending}
 												onClick={() => setReversing(item)}
 											>
-												Reverse
+												{t('tools.dinero.reverse')}
 											</Button>
 										)}
 										{item.booked &&
@@ -275,23 +277,21 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 			)}
 			<div className="flex items-center justify-end gap-3">
 				<Button disabled={closed || approve.isPending} onClick={() => setApproving(true)}>
-					Approve the books
+					{t('tools.dinero.approve')}
 				</Button>
 			</div>
 
 			<Dialog open={reversing !== null} onOpenChange={(open) => !open && setReversing(null)}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Reverse this entry?</DialogTitle>
+						<DialogTitle>{t('tools.dinero.reverse_title')}</DialogTitle>
 						<DialogDescription>
-							A booked voucher cannot be deleted in Dinero. This books a counter-posting with the
-							same lines and the opposite sign, dated {reversing?.voucher_date}, and adds a line to
-							this log. You can do it until you approve the books. After that the period is closed.
+							{t('tools.dinero.reverse_description', { date: reversing?.voucher_date ?? '' })}
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
 						<Button variant="outline" onClick={() => setReversing(null)}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button
 							disabled={reverse.isPending}
@@ -300,7 +300,7 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 									reverse.mutate(reversing.event_id, { onSettled: () => setReversing(null) })
 							}}
 						>
-							Reverse in Dinero
+							{t('tools.dinero.reverse_confirm')}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -309,18 +309,19 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 			<Dialog open={approving} onOpenChange={setApproving}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Approve the books?</DialogTitle>
+						<DialogTitle>{t('tools.dinero.approve_title')}</DialogTitle>
 						<DialogDescription>
-							You approve {log.items.length} log entries ({booked} booked and not reversed) for{' '}
-							{log.from} to {log.to}. This records who approved and when, and closes the period on
-							our side: the flow can no longer change Dinero while today is inside it, and you can
-							no longer reverse items here. Dinero's own rules apply after that. Nothing is filed
-							with SKAT by this.
+							{t('tools.dinero.approve_description', {
+								entries: log.items.length,
+								booked,
+								from: log.from,
+								to: log.to,
+							})}
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
 						<Button variant="outline" onClick={() => setApproving(false)}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button
 							disabled={approve.isPending}
@@ -331,7 +332,7 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 								)
 							}
 						>
-							Approve the books
+							{t('tools.dinero.approve')}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -341,24 +342,34 @@ function ReviewBody({ workspaceId, log }: { workspaceId: string; log: DineroRevi
 }
 
 function FilingHandoff({ handoff }: { handoff: DineroFilingHandoff }) {
+	const { t } = useTranslation('area')
 	return (
 		<section
-			aria-label="Filing hand-off"
+			aria-label={t('tools.dinero.handoff_title')}
 			className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-xs text-foreground"
 		>
 			<h3 className="text-sm font-semibold">
-				Filing hand-off for {handoff.from} to {handoff.to}
+				{t('tools.dinero.handoff_heading', { from: handoff.from, to: handoff.to })}
 			</h3>
 			<p className="text-muted-foreground">{handoff.figures_note}</p>
 			{handoff.figures.length === 0 ? (
-				<p className="text-muted-foreground">The flow booked nothing in this period.</p>
+				<p className="text-muted-foreground">{t('tools.dinero.handoff_empty')}</p>
 			) : (
 				<ul className="flex flex-col gap-0.5">
 					{handoff.figures.map((f) => (
 						<li key={f.vat_code ?? 'none'}>
-							{vatCodeLabel(f.vat_code)}: {money(f.amount_incl_vat)} incl. VAT
-							{f.vat_amount !== null ? `, VAT ${money(f.vat_amount)}` : ''}, {f.lines}{' '}
-							{f.lines === 1 ? 'line' : 'lines'}
+							{f.vat_amount !== null
+								? t('tools.dinero.handoff_figure_with_vat', {
+										code: vatCodeLabel(f.vat_code),
+										amount: money(f.amount_incl_vat),
+										vat: money(f.vat_amount),
+										count: f.lines,
+									})
+								: t('tools.dinero.handoff_figure', {
+										code: vatCodeLabel(f.vat_code),
+										amount: money(f.amount_incl_vat),
+										count: f.lines,
+									})}
 						</li>
 					))}
 				</ul>
@@ -379,9 +390,16 @@ function FilingHandoff({ handoff }: { handoff: DineroFilingHandoff }) {
 }
 
 function ItemState({ item }: { item: DineroReviewItem }) {
-	if (item.outcome !== 'success') return <Badge variant="destructive">Failed</Badge>
-	if (item.reversed_by_event_id !== null) return <Badge variant="secondary">Reversed</Badge>
-	if (item.reverses_event_id !== null) return <Badge variant="secondary">Counter-posting</Badge>
-	if (item.booked) return <Badge variant="live">Booked</Badge>
-	return <Badge variant="outline">Draft</Badge>
+	const { t } = useTranslation('area')
+	if (item.outcome !== 'success') {
+		return <Badge variant="destructive">{t('tools.dinero.state_failed')}</Badge>
+	}
+	if (item.reversed_by_event_id !== null) {
+		return <Badge variant="secondary">{t('tools.dinero.state_reversed')}</Badge>
+	}
+	if (item.reverses_event_id !== null) {
+		return <Badge variant="secondary">{t('tools.dinero.state_counter_posting')}</Badge>
+	}
+	if (item.booked) return <Badge variant="live">{t('tools.dinero.state_booked')}</Badge>
+	return <Badge variant="outline">{t('tools.dinero.state_draft')}</Badge>
 }

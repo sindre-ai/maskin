@@ -6,6 +6,7 @@ import { planUsageState } from '@/lib/plan-usage'
 import { trialCardState } from '@/lib/trial'
 import { Link } from '@tanstack/react-router'
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // Remembers, per workspace, that the last billing read said "not on a trial", so a
 // repeat visit does not hold a slot open for a card that will not come.
@@ -25,6 +26,7 @@ function readNotTrial(workspaceId: string): boolean {
  * Upgrade pill). Renders nothing on any other plan or if usage has failed, and once the trial has ended (the expiry banner owns that).
  */
 export function TrialCard({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const { data: usage, isPending, isSuccess } = useBillingUsage(workspaceId)
 	const state = trialCardState(usage)
 	const showPercent = usePlanPercentEnabled()
@@ -53,7 +55,7 @@ export function TrialCard({ workspaceId }: { workspaceId: string }) {
 
 	return (
 		<section
-			aria-label="Trial"
+			aria-label={t('billing.trial.label')}
 			className={
 				percent
 					? 'rounded-2xl bg-sidebar-accent py-3.5 pr-3 pl-[18px] group-data-[collapsible=icon]:hidden'
@@ -62,20 +64,22 @@ export function TrialCard({ workspaceId }: { workspaceId: string }) {
 		>
 			<div className={percent ? 'flex items-center gap-3.5' : 'contents'}>
 				<p className="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-sidebar-foreground">
-					Trial
+					{t('billing.trial.label')}
 					<span className="mt-px block text-[13px] font-normal text-muted-foreground">
 						{state.left}
 					</span>
 				</p>
 				<Button asChild size="sm" className="shrink-0 rounded-full px-4 max-md:h-11">
 					<Link to="/$workspaceId/settings/billing" params={{ workspaceId }}>
-						Upgrade
+						{t('billing.action.upgrade')}
 					</Link>
 				</Button>
 			</div>
 			{percent && (
 				<div className="mt-2.5 pr-1">
-					<p className="mb-1 text-[13px] text-muted-foreground">{percent.percent}% of plan used</p>
+					<p className="mb-1 text-[13px] text-muted-foreground">
+						{t('billing.plan.percentUsed', { percent: percent.percent })}
+					</p>
 					<PlanMeter percent={percent.percent} tone={percent.tone} />
 				</div>
 			)}

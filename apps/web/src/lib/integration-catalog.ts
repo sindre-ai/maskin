@@ -1,3 +1,4 @@
+import i18n from '@/lib/i18n'
 /** The category chips on Settings → Integrations, in the order the design shows them. */
 export const INTEGRATION_CATEGORIES = [
 	'Email & calendar',
@@ -540,7 +541,10 @@ export function vendorForToolServer(
 }
 
 export function descriptionFor(provider: string): string | undefined {
-	return CATALOG[provider]?.description
+	const english = CATALOG[provider]?.description
+	if (!english) return undefined
+	// English stays the text above; Danish comes from locales/area/catalog.da.json.
+	return i18n.t(`area:catalog.${provider}`, { defaultValue: english })
 }
 
 export function addedOnFor(provider: string): string | undefined {

@@ -46,12 +46,14 @@ export function planUsageState(usage: UsageForPercent | undefined): PlanUsageSta
 	}
 }
 
-const DAY_FORMAT = new Intl.DateTimeFormat(uiLocale('en-GB'), { day: 'numeric', month: 'short' })
+// Built per call, not once at load: the language can change while the app is open.
+const dayFormat = () =>
+	new Intl.DateTimeFormat(uiLocale('en-GB'), { day: 'numeric', month: 'short' })
 
 /** "16 Nov": when the period (the trial, or the month) ends and work can start again. */
 export function periodEndLabel(ms: number | null | undefined, now = Date.now()): string | null {
 	if (ms == null || ms <= 0) return null
-	return DAY_FORMAT.format(new Date(now + ms))
+	return dayFormat().format(new Date(now + ms))
 }
 
 /**

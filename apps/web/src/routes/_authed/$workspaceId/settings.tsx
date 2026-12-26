@@ -6,13 +6,15 @@ import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, Outlet, createFileRoute, useMatchRoute } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings')({
 	component: SettingsLayout,
 })
 
 interface SettingsNavItem {
-	label: string
+	/** Key of the label in the area wording; the label is translated when it is drawn. */
+	labelKey: string
 	to:
 		| '/$workspaceId/settings'
 		| '/$workspaceId/settings/objects'
@@ -33,55 +35,63 @@ interface SettingsNavItem {
 // Grouped as in the v11 mockup: what belongs to the workspace, what shapes the
 // agents, and how access is granted.
 const WORKSPACE_NAV: SettingsNavItem[] = [
-	{ label: 'General', to: '/$workspaceId/settings', exact: true },
-	{ label: 'Members', to: '/$workspaceId/settings/members' },
-	{ label: 'Integrations', to: '/$workspaceId/settings/integrations' },
-	{ label: 'Billing', to: '/$workspaceId/settings/billing' },
-	{ label: 'Notifications', to: '/$workspaceId/settings/notifications' },
+	{ labelKey: 'access.nav.general', to: '/$workspaceId/settings', exact: true },
+	{ labelKey: 'access.nav.members', to: '/$workspaceId/settings/members' },
+	{ labelKey: 'access.nav.integrations', to: '/$workspaceId/settings/integrations' },
+	{ labelKey: 'access.nav.billing', to: '/$workspaceId/settings/billing' },
+	{ labelKey: 'access.nav.notifications', to: '/$workspaceId/settings/notifications' },
 ]
 const AGENTS_NAV: SettingsNavItem[] = [
-	{ label: 'Skills', to: '/$workspaceId/settings/skills' },
-	{ label: 'Item types', to: '/$workspaceId/settings/objects' },
+	{ labelKey: 'access.nav.skills', to: '/$workspaceId/settings/skills' },
+	{ labelKey: 'access.nav.itemTypes', to: '/$workspaceId/settings/objects' },
 ]
-const ACCESS_NAV: SettingsNavItem[] = [{ label: 'Keys and MCP', to: '/$workspaceId/settings/mcp' }]
+const ACCESS_NAV: SettingsNavItem[] = [
+	{ labelKey: 'access.nav.keysAndMcp', to: '/$workspaceId/settings/mcp' },
+]
 
 // The one autonomy page is listed only while its flag is on. The route reads the flag too.
 const autonomyNavItem: SettingsNavItem = {
-	label: 'Autonomy',
+	labelKey: 'access.nav.autonomy',
 	to: '/$workspaceId/settings/autonomy',
 }
 
 // Keys is listed only for workspaces holding the `byollm_allowed` ops grant —
 // for everyone else the page has no content to show. It stays a real route
 // regardless, because onboarding and the failed-session card both deep-link it.
-const keysNavItem: SettingsNavItem = { label: 'Keys', to: '/$workspaceId/settings/keys' }
+const keysNavItem: SettingsNavItem = {
+	labelKey: 'access.nav.keys',
+	to: '/$workspaceId/settings/keys',
+}
 
 // Keychain is listed only while its flag is on. The Keychain routes read the flag
 // themselves, so a typed-in URL answers not found when it is off.
 const keychainNavItem: SettingsNavItem = {
-	label: 'Keychain',
+	labelKey: 'access.nav.keychain',
 	to: '/$workspaceId/settings/keychain',
 }
 
 const trashNavItem: SettingsNavItem = {
-	label: 'Trash',
+	labelKey: 'access.nav.trash',
 	to: '/$workspaceId/settings/trash',
 }
 
 function SettingsLayout() {
-	useDocumentTitle('Settings')
+	const { t } = useTranslation('area')
+	useDocumentTitle(t('access.settings.title'))
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
 	const autonomyEnabled = useFeatureFlag('mandates-page')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
-	const groups: { label: string; items: SettingsNavItem[] }[] = [
+	const groups: { key: string; label: string; items: SettingsNavItem[] }[] = [
 		{
-			label: 'Workspace',
+			key: 'workspace',
+			label: t('access.nav.group.workspace'),
 			items: [...WORKSPACE_NAV, trashNavItem],
 		},
-		{ label: 'Agents', items: AGENTS_NAV },
+		{ key: 'agents', label: t('access.nav.group.agents'), items: AGENTS_NAV },
 		{
-			label: 'Access',
+			key: 'access',
+			label: t('access.nav.group.access'),
 			items: [
 				...(autonomyEnabled ? [autonomyNavItem] : []),
 				...ACCESS_NAV,
@@ -108,12 +118,15 @@ function SettingsLayout() {
 			{/* The screen's <h1> belongs to the shared top nav, not the page body. */}
 			{/* On a sub-page the crumb leaf is the page's own label (Settings › Integrations); a
 			    "Settings" title here would name the leaf "Settings" a second time. */}
-			<PageHeader title={isGeneral ? 'Settings' : undefined} hideTitle={isGeneral} />
+			<PageHeader
+				title={isGeneral ? t('access.settings.title') : undefined}
+				hideTitle={isGeneral}
+			/>
 			<div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-4 md:grid-cols-[200px_minmax(0,1fr)]">
-				<nav aria-label="Settings sections" className="min-w-0 md:col-start-1 md:pt-1">
+				<nav aria-label={t('access.settings.sections')} className="min-w-0 md:col-start-1 md:pt-1">
 					<div className="flex gap-4 overflow-x-auto pb-2 md:flex-col md:gap-5 md:pb-0">
 						{groups.map((group) => (
-							<div key={group.label} className="flex shrink-0 flex-col gap-0.5 md:shrink">
+							<div key={group.key} className="flex shrink-0 flex-col gap-0.5 md:shrink">
 								<div className="px-3 pb-1 text-xs font-semibold text-muted-foreground">
 									{group.label}
 								</div>
@@ -133,7 +146,7 @@ function SettingsLayout() {
 															: 'font-medium text-muted-foreground hover:bg-secondary hover:text-foreground',
 													)}
 												>
-													{item.label}
+													{t(item.labelKey)}
 												</Link>
 											</li>
 										)
@@ -144,7 +157,7 @@ function SettingsLayout() {
 					</div>
 				</nav>
 				<div className="min-w-0 md:col-start-2">
-					{isGeneral && <SettingsPageTitle title="Settings" />}
+					{isGeneral && <SettingsPageTitle title={t('access.settings.title')} />}
 					<Outlet />
 				</div>
 			</div>

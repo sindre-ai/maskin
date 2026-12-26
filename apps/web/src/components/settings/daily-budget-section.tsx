@@ -5,6 +5,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useDailyBudget, useSetDailyBudget } from '@/hooks/use-billing'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import {
 	DAILY_BUDGET_MAX_PERCENT,
 	DAILY_BUDGET_STOP_SHARES,
@@ -17,6 +18,7 @@ import {
 import { Check } from 'lucide-react'
 import type * as React from 'react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 type StopShare = (typeof DAILY_BUDGET_STOP_SHARES)[number]
@@ -53,9 +55,13 @@ function browserTimezone(): string {
 /** Returns the message to show under the amount field, or null when the draft is valid. */
 export function amountError(amount: string): string | null {
 	const n = Number(amount.trim())
-	if (amount.trim() === '' || !Number.isFinite(n) || n <= 0) return 'Enter a number above 0.'
-	if (n > DAILY_BUDGET_MAX_PERCENT) return `Enter ${DAILY_BUDGET_MAX_PERCENT} or less.`
-	if (Math.abs(n * 10 - Math.round(n * 10)) > 1e-6) return 'Use at most one decimal.'
+	if (amount.trim() === '' || !Number.isFinite(n) || n <= 0) {
+		return i18n.t('area:billing.daily.errorAboveZero')
+	}
+	if (n > DAILY_BUDGET_MAX_PERCENT) {
+		return i18n.t('area:billing.daily.errorMax', { max: DAILY_BUDGET_MAX_PERCENT })
+	}
+	if (Math.abs(n * 10 - Math.round(n * 10)) > 1e-6) return i18n.t('area:billing.daily.errorDecimal')
 	return null
 }
 
@@ -66,8 +72,8 @@ function earlierTargetNote(
 ): string | null {
 	if (!earlier) return null
 	return earlier.converted
-		? 'Your earlier daily target is shown here as a percent of your plan. Save to keep it.'
-		: `Your earlier daily target could not be turned into a percent of your plan, so ${percent}% a day is suggested. Save to use it.`
+		? i18n.t('area:billing.daily.earlierConverted')
+		: i18n.t('area:billing.daily.earlierSuggested', { percent })
 }
 
 function PillGroup<T extends string | number>({
@@ -150,6 +156,7 @@ export function DailyBudgetSection({
 	workspaceId: string
 	canEdit: boolean
 }) {
+	const { t } = useTranslation('area')
 	const query = useDailyBudget(workspaceId)
 	const save = useSetDailyBudget(workspaceId)
 	// null = follow the saved value; set once the owner touches a field.
@@ -161,7 +168,9 @@ export function DailyBudgetSection({
 	if (query.isLoading) {
 		return (
 			<div data-testid="daily-budget-loading" aria-busy="true" className="space-y-2">
-				<Label className="text-[13px] font-semibold text-muted-foreground">Daily budget</Label>
+				<Label className="text-[13px] font-semibold text-muted-foreground">
+					{t('billing.daily.title')}
+				</Label>
 				<Skeleton className="h-16 w-full rounded-xl" />
 			</div>
 		)
@@ -170,10 +179,10 @@ export function DailyBudgetSection({
 	if (query.isError || !query.data) {
 		return (
 			<div>
-				<Label className="mb-1 text-[13px] font-semibold text-muted-foreground">Daily budget</Label>
-				<p className="text-xs text-error">
-					{query.error?.message ?? 'Could not load the daily budget.'}
-				</p>
+				<Label className="mb-1 text-[13px] font-semibold text-muted-foreground">
+					{t('billing.daily.title')}
+				</Label>
+				<p className="text-xs text-error">{query.error?.message ?? t('billing.daily.loadError')}</p>
 			</div>
 		)
 	}
@@ -214,40 +223,38 @@ export function DailyBudgetSection({
 			onSuccess: () => {
 				setEdited(null)
 				setJustSaved(true)
-				toast.success('Daily budget saved')
+				toast.success(t('billing.daily.saved'))
 			},
 		})
 	}
 
 	return (
 		<div data-testid="daily-budget">
-			<Label className="mb-1 text-[13px] font-semibold text-muted-foreground">Daily budget</Label>
-			<p className="mb-3 text-xs text-muted-foreground">
-				The plan above is your limit for the period. This is a target for each day, so you can see
-				whether you spend evenly.
-			</p>
+			<Label className="mb-1 text-[13px] font-semibold text-muted-foreground">
+				{t('billing.daily.title')}
+			</Label>
+			<p className="mb-3 text-xs text-muted-foreground">{t('billing.daily.intro')}</p>
 
 			<div className="space-y-4 rounded-xl border border-border bg-card p-3">
 				<div className="flex items-start justify-between gap-4">
 					<div className="min-w-0">
-						<span className="block text-[15px] font-medium leading-tight">Set a daily target</span>
-						<span className="text-xs text-muted-foreground">
-							For now the target only reports. Nothing is held or stopped yet, and work keeps
-							running as before.
+						<span className="block text-[15px] font-medium leading-tight">
+							{t('billing.daily.setTarget')}
 						</span>
+						<span className="text-xs text-muted-foreground">{t('billing.daily.reportsOnly')}</span>
 					</div>
 					<Switch
 						checked={draft.enabled}
 						disabled={disabled}
 						onCheckedChange={(enabled) => update({ enabled })}
-						aria-label="Set a daily target"
+						aria-label={t('billing.daily.setTarget')}
 					/>
 				</div>
 
 				{draft.enabled && (
 					<>
 						<div className="space-y-1.5">
-							<Label htmlFor="daily-budget-amount">Target per day</Label>
+							<Label htmlFor="daily-budget-amount">{t('billing.daily.perDay')}</Label>
 							<div className="flex items-center gap-2">
 								<Input
 									id="daily-budget-amount"
@@ -267,12 +274,11 @@ export function DailyBudgetSection({
 										if (e.key === 'Enter' && dirty && !error) handleSave()
 									}}
 								/>
-								<span className="text-sm text-muted-foreground">% of your plan</span>
+								<span className="text-sm text-muted-foreground">
+									{t('billing.daily.percentOfPlan')}
+								</span>
 							</div>
-							<p className="text-xs text-muted-foreground">
-								How much of your monthly plan to use each day. About 3.3% spreads a 30-day month
-								evenly.
-							</p>
+							<p className="text-xs text-muted-foreground">{t('billing.daily.amountHint')}</p>
 							{showError && (
 								<p id="daily-budget-amount-error" className="text-xs text-error">
 									{error}
@@ -281,9 +287,9 @@ export function DailyBudgetSection({
 						</div>
 
 						<div className="space-y-1.5">
-							<Label>Stop starting new work at</Label>
+							<Label>{t('billing.daily.stopAt')}</Label>
 							<PillGroup
-								label="Stop starting new work at"
+								label={t('billing.daily.stopAt')}
 								value={draft.stopShare}
 								disabled={disabled}
 								options={DAILY_BUDGET_STOP_SHARES.map((share) => ({
@@ -292,15 +298,17 @@ export function DailyBudgetSection({
 								}))}
 								onChange={(stopShare) => update({ stopShare })}
 							/>
-							<p className="text-xs text-muted-foreground">
-								Leaves room for work already running. A run that has started is never stopped.
-							</p>
+							<p className="text-xs text-muted-foreground">{t('billing.daily.stopHint')}</p>
 						</div>
 
 						<p className="text-xs text-muted-foreground">
-							{error === null &&
-								`Target ${Number(draft.amount)}% of your plan a day, stopping new work at ${draft.stopShare}%. `}
-							A day runs 00:00 to 24:00 in {timezone}.
+							{error === null
+								? t('billing.daily.summaryWithTarget', {
+										amount: Number(draft.amount),
+										stop: draft.stopShare,
+										timezone,
+									})
+								: t('billing.daily.dayRuns', { timezone })}
 						</p>
 					</>
 				)}
@@ -308,20 +316,16 @@ export function DailyBudgetSection({
 				{earlierNote && <p className="text-xs text-muted-foreground">{earlierNote}</p>}
 
 				{!limitKnown && (
-					<p className="text-xs text-muted-foreground">
-						Your plan has no usage limit to take a percent of, so no daily card is sent.
-					</p>
+					<p className="text-xs text-muted-foreground">{t('billing.daily.noLimit')}</p>
 				)}
 
 				{!canEdit && (
-					<p className="text-xs text-muted-foreground">
-						Only workspace owners and admins can change the daily budget.
-					</p>
+					<p className="text-xs text-muted-foreground">{t('billing.daily.ownersOnly')}</p>
 				)}
 
 				{save.isError && (
 					<p role="alert" className="text-xs text-error">
-						Could not save. Your target is unchanged. Try again.
+						{t('billing.daily.saveFailed')}
 					</p>
 				)}
 
@@ -334,7 +338,7 @@ export function DailyBudgetSection({
 									onClick={handleSave}
 									disabled={save.isPending || (draft.enabled && error !== null)}
 								>
-									{save.isPending ? 'Saving…' : 'Save'}
+									{save.isPending ? t('billing.daily.saving') : t('shared:action.save')}
 								</Button>
 								<Button
 									size="sm"
@@ -346,13 +350,13 @@ export function DailyBudgetSection({
 										save.reset()
 									}}
 								>
-									Cancel
+									{t('shared:action.cancel')}
 								</Button>
 							</>
 						) : (
 							// biome-ignore lint/a11y/useSemanticElements: inline span keeps the layout; role=status carries the live-region semantics
 							<span className="inline-flex items-center gap-1 text-xs text-success" role="status">
-								<Check size={14} /> Saved
+								<Check size={14} /> {t('billing.daily.savedLabel')}
 							</span>
 						)}
 					</div>

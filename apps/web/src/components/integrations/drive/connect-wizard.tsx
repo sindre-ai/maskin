@@ -1,10 +1,14 @@
 import { McpTag } from '@/components/integrations/drive/mcp-tag'
+import { driveScopeDescription, driveScopeLabel } from '@/components/integrations/drive/scope-row'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { DRIVE_SCOPES } from '@/lib/drive-humans'
-import { DRIVE_WIZARD_COPY, DRIVE_WIZARD_SCOPE_DESCRIPTIONS } from '@/lib/drive-wizard-copy'
+import { Trans, useTranslation } from 'react-i18next'
+
+// The three steps; each is one sentence with its lead in bold, so the wording keeps its own order.
+const WIZARD_STEPS = ['step1', 'step2', 'step3'] as const
 
 export type ConnectWizardState = 'default' | 'loading' | 'error'
 
@@ -20,6 +24,7 @@ export function ConnectWizard({
 	onContinue: () => void
 	onCancel: () => void
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const loading = state === 'loading'
 	return (
@@ -37,15 +42,15 @@ export function ConnectWizard({
 					className="h-12 w-12 rounded-md"
 				/>
 				<h3 id="drive-wizard-title" className="text-lg font-semibold text-foreground">
-					{DRIVE_WIZARD_COPY.title}
+					{t('tools.drive.wizard.title')}
 				</h3>
-				<p className="text-sm text-muted-foreground">{DRIVE_WIZARD_COPY.body}</p>
+				<p className="text-sm text-muted-foreground">{t('tools.drive.wizard.body')}</p>
 			</div>
 
 			<div className="space-y-4 px-5 pb-5">
 				<ol className="space-y-2.5">
-					{DRIVE_WIZARD_COPY.steps.map((step, i) => (
-						<li key={step.lead} className="flex gap-2.5 text-sm text-foreground">
+					{WIZARD_STEPS.map((step, i) => (
+						<li key={step} className="flex gap-2.5 text-sm text-foreground">
 							<span
 								className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary"
 								aria-hidden="true"
@@ -53,14 +58,11 @@ export function ConnectWizard({
 								{i + 1}
 							</span>
 							<span>
-								<strong className="font-semibold">{step.lead}</strong>
-								{step.text}
-								{'textAfter' in step && (
-									<>
-										<McpTag />
-										{step.textAfter}
-									</>
-								)}
+								<Trans
+									t={t}
+									i18nKey={`tools.drive.wizard.${step}`}
+									components={{ strong: <strong className="font-semibold" />, tag: <McpTag /> }}
+								/>
 							</span>
 						</li>
 					))}
@@ -70,7 +72,7 @@ export function ConnectWizard({
 					className="space-y-1.5 rounded-md border border-border bg-bg-base p-3 text-xs text-muted-foreground"
 					data-testid="drive-wizard-scopes"
 				>
-					<p className="font-semibold text-foreground">{DRIVE_WIZARD_COPY.scopesTitle}</p>
+					<p className="font-semibold text-foreground">{t('tools.drive.wizard.scopes_title')}</p>
 					<ul className="space-y-1.5">
 						{DRIVE_SCOPES.map((s) => (
 							<li key={s.scope} className="flex gap-2">
@@ -78,8 +80,10 @@ export function ConnectWizard({
 									+
 								</span>
 								<span>
-									<strong className="font-medium text-foreground">{s.label}</strong>
-									{DRIVE_WIZARD_SCOPE_DESCRIPTIONS[s.scope]}{' '}
+									<strong className="font-medium text-foreground">
+										{driveScopeLabel(s.scope, s.label)}
+									</strong>
+									{driveScopeDescription(s.scope)}{' '}
 									<code className="font-mono text-[11px] text-primary">{s.sublabel}</code>
 								</span>
 							</li>
@@ -93,14 +97,14 @@ export function ConnectWizard({
 						className="rounded-md border border-error/40 bg-error/10 p-3 text-sm text-error"
 						data-testid="drive-wizard-error"
 					>
-						{DRIVE_WIZARD_COPY.error}
+						{t('tools.drive.wizard.error')}
 					</p>
 				)}
 			</div>
 
 			<div className="flex flex-wrap justify-between gap-2 border-t border-border bg-bg-base px-5 py-3">
 				<Button variant="ghost" size="sm" onClick={onCancel} disabled={loading}>
-					{DRIVE_WIZARD_COPY.cancel}
+					{t('shared:action.cancel')}
 				</Button>
 				<ViewerTooltip>
 					<Button
@@ -112,10 +116,10 @@ export function ConnectWizard({
 						{loading ? (
 							<>
 								<Spinner aria-hidden="true" />
-								{DRIVE_WIZARD_COPY.loading}
+								{t('tools.drive.wizard.loading')}
 							</>
 						) : (
-							DRIVE_WIZARD_COPY.continue
+							t('tools.drive.wizard.continue')
 						)}
 					</Button>
 				</ViewerTooltip>

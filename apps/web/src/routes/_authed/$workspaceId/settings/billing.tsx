@@ -10,6 +10,7 @@ import { SettingsPageTitle } from '@/components/settings/settings-page-title'
 import { RouteError } from '@/components/shared/route-error'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/billing')({
 	component: BillingPage,
@@ -28,6 +29,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/billing')({
  * The Daily budget setting sits directly under the usage banner.
  */
 function BillingPage() {
+	const { t } = useTranslation('area')
 	const { workspace, workspaceId } = useWorkspace()
 	const usage = useWorkspaceModelUsage(workspaceId)
 	// The API only lets human owners and admins write the target.
@@ -36,7 +38,7 @@ function BillingPage() {
 	return (
 		<div className="flex max-w-[940px] flex-col gap-6">
 			<SettingsPageTitle
-				title="Billing"
+				title={t('billing.page.title')}
 				subtitle={usage.isLoading ? undefined : billingPeriodLabel(usage)}
 			/>
 			<div className="-mt-1 px-2">

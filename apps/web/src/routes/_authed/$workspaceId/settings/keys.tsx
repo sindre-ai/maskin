@@ -24,8 +24,10 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { ArrowUp, ChevronDown, ChevronRight, Eye, EyeOff, Pencil, Unplug } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/keys')({
 	component: KeysPage,
@@ -33,6 +35,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/keys')({
 })
 
 function KeysPage() {
+	const { t } = useTranslation('area')
 	const { workspace, workspaceId } = useWorkspace()
 	const enterprise = Boolean(workspace.enterprise)
 	return (
@@ -57,12 +60,12 @@ function KeysPage() {
 				// ops grant, not a self-serve toggle, so this says who enables it
 				// instead of offering a dead button.
 				<EmptyState
-					title="Bring-your-own-LLM isn't enabled for this workspace"
-					description="Agents run on your Maskin plan. Connecting your own Claude subscription, API keys or a custom endpoint is enabled per workspace by Maskin."
+					title={t('access.keys.disabled.title')}
+					description={t('access.keys.disabled.description')}
 					action={
 						<Button variant="outline" size="sm" className="rounded-full font-semibold" asChild>
 							<Link to="/$workspaceId/settings/billing" params={{ workspaceId }}>
-								View plan and usage
+								{t('access.keys.disabled.action')}
 							</Link>
 						</Button>
 					}
@@ -72,36 +75,29 @@ function KeysPage() {
 	)
 }
 
-const NICKNAME_PLACEHOLDER = 'Add a nickname'
-
 // Map a classified failover reason (written by the classifier in T4/T6) to
-// the customer-facing line shown next to the unhealthy subscription. Reasons
+// the wording keys of the customer-facing line shown next to the unhealthy subscription. Reasons
 // outside this map render generically rather than leaking raw codes.
 const FAILOVER_REASON_COPY: Record<string, { slotLine: string; bannerBody: string }> = {
 	auth_failed: {
-		slotLine: 'Authentication failed. Reconnect to use this subscription again.',
-		bannerBody:
-			'That subscription needs to be reconnected. Agents are running on the next one in the list until then.',
+		slotLine: 'access.keys.failover.authFailed.slot',
+		bannerBody: 'access.keys.failover.reconnect.banner',
 	},
 	token_expired: {
-		slotLine: 'Credentials expired. Reconnect to use this subscription again.',
-		bannerBody:
-			'That subscription needs to be reconnected. Agents are running on the next one in the list until then.',
+		slotLine: 'access.keys.failover.tokenExpired.slot',
+		bannerBody: 'access.keys.failover.reconnect.banner',
 	},
 	quota_exhausted_5h: {
-		slotLine: '5-hour usage limit reached.',
-		bannerBody:
-			'It hit its 5-hour usage limit. Agents are running on the next subscription until it resets.',
+		slotLine: 'access.keys.failover.quota5h.slot',
+		bannerBody: 'access.keys.failover.quota5h.banner',
 	},
 	quota_exhausted_weekly: {
-		slotLine: 'Weekly usage limit reached.',
-		bannerBody:
-			'It hit its weekly usage limit. Agents are running on the next subscription until it resets.',
+		slotLine: 'access.keys.failover.quotaWeekly.slot',
+		bannerBody: 'access.keys.failover.quotaWeekly.banner',
 	},
 	quota_exhausted: {
-		slotLine: 'Usage limit reached.',
-		bannerBody:
-			'It hit a usage limit. Agents are running on the next subscription until it recovers.',
+		slotLine: 'access.keys.failover.quota.slot',
+		bannerBody: 'access.keys.failover.quota.banner',
 	},
 }
 
@@ -112,23 +108,25 @@ const FAILOVER_REASON_COPY: Record<string, { slotLine: string; bannerBody: strin
  * the middle is disconnected, so position is the only thing that reliably
  * describes when a credential gets used.
  */
-function slotLabel(position: number): string {
-	if (position === 0) return 'Primary'
-	if (position === 1) return 'Backup'
-	return `Fallback ${position + 1}`
+function slotLabel(position: number, t: TFunction): string {
+	if (position === 0) return t('access.keys.slot.primary')
+	if (position === 1) return t('access.keys.slot.backup')
+	return t('access.keys.slot.fallback', { n: position + 1 })
 }
 
-function formatExpiry(expiresAt: number | undefined): string {
-	if (!expiresAt) return ''
+/** "expires in 3d" / "expires in 4h" / "expires in 20m", as one sentence so each language orders it its own way. */
+function formatExpiry(expiresAt: number | undefined, t: TFunction): string {
+	if (!expiresAt) return t('access.keys.expiresNone')
 	const remaining = expiresAt - Date.now()
-	if (remaining <= 0) return 'expired'
+	if (remaining <= 0) return t('access.keys.expiresExpired')
 	const hours = Math.floor(remaining / (1000 * 60 * 60))
-	if (hours > 24) return `${Math.floor(hours / 24)}d`
-	if (hours > 0) return `${hours}h`
-	return `${Math.floor(remaining / (1000 * 60))}m`
+	if (hours > 24) return t('access.keys.expiresDays', { n: Math.floor(hours / 24) })
+	if (hours > 0) return t('access.invite.expiresHours', { n: hours })
+	return t('access.invite.expiresMinutes', { n: Math.floor(remaining / (1000 * 60)) })
 }
 
 function ClaudeOAuthSection({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const queryClient = useQueryClient()
 	// With the percent display on, no dollar figure is shown anywhere, including the free default.
 	const percentOn = usePlanPercentEnabled()
@@ -188,24 +186,25 @@ function ClaudeOAuthSection({ workspaceId }: { workspaceId: string }) {
 		<div>
 			<div>
 				<Label className="mb-1 text-[15px] font-semibold text-foreground">
-					{percentOn ? 'Default LLM (Free Usage)' : 'Default LLM ($5 Free Usage)'}
+					{percentOn ? t('access.keys.defaultLlm.titlePercent') : t('access.keys.defaultLlm.title')}
 				</Label>
 				<p className="text-[13px] text-muted-foreground mb-6">
-					Uses Deepseek V4 Flash via OpenRouter as the default model when no API keys are
-					configured.{' '}
-					<b>
-						{percentOn
-							? 'Provides a free daily usage allowance, per workspace.'
-							: 'Provides up to $5 USD equivalent of free usage per day, per workspace.'}
-					</b>{' '}
-					Automatically activates for users without Claude subscriptions, API keys or custom llm.
+					<Trans
+						t={t}
+						i18nKey={
+							percentOn
+								? 'access.keys.defaultLlm.descriptionPercent'
+								: 'access.keys.defaultLlm.description'
+						}
+						components={{ b: <b /> }}
+					/>
 				</p>
 			</div>
-			<Label className="mb-1 text-[15px] font-semibold text-foreground">Claude Subscriptions</Label>
+			<Label className="mb-1 text-[15px] font-semibold text-foreground">
+				{t('access.keys.subscriptions.title')}
+			</Label>
 			<p className="text-[13px] text-muted-foreground mb-3">
-				Connect your Claude Pro/Max/Teams subscriptions to use them for agent sessions instead of an
-				API key. Sessions use the first one in this list; if it hits a usage limit or its
-				credentials expire, they fall through to the next, and so on down the list.
+				{t('access.keys.subscriptions.description')}
 			</p>
 
 			{chainExhausted && <ExhaustedBanner />}
@@ -214,7 +213,11 @@ function ClaudeOAuthSection({ workspaceId }: { workspaceId: string }) {
 				<FailoverBanner
 					reasonCopy={reasonCopy}
 					reasonCode={head.failure_reason ?? ''}
-					activeLabel={activePosition >= 0 ? slotLabel(activePosition) : 'another subscription'}
+					activeLabel={
+						activePosition >= 0
+							? slotLabel(activePosition, t)
+							: t('access.keys.anotherSubscription')
+					}
 				/>
 			)}
 
@@ -269,6 +272,7 @@ function AddSlotCard({
 	position: number
 	onConnectClick: () => void
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const isFirst = position === 0
 	return (
@@ -278,15 +282,13 @@ function AddSlotCard({
 			data-testid="slot-add"
 		>
 			<div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-				{slotLabel(position)}
+				{slotLabel(position, t)}
 			</div>
 			<div className="text-sm font-medium text-muted-foreground">
-				{isFirst ? 'No subscription connected' : 'Add another subscription'}
+				{isFirst ? t('access.keys.add.noneConnected') : t('access.keys.add.another')}
 			</div>
 			<p className="text-xs text-muted-foreground leading-snug">
-				{isFirst
-					? 'Connect your Claude subscription to start running agent sessions.'
-					: 'When every subscription above has hit its usage limit or expired, agents stop until you reconnect one. Another keeps them running.'}
+				{isFirst ? t('access.keys.add.firstDescription') : t('access.keys.add.anotherDescription')}
 			</p>
 			<ViewerTooltip>
 				<Button
@@ -296,7 +298,7 @@ function AddSlotCard({
 					disabled={!canWrite}
 					onClick={onConnectClick}
 				>
-					{isFirst ? 'Import credentials' : 'Import another subscription'}
+					{isFirst ? t('access.keys.add.importFirst') : t('access.keys.add.importAnother')}
 				</Button>
 			</ViewerTooltip>
 		</div>
@@ -322,6 +324,7 @@ function SlotCard({
 	onSuccess,
 	onReplaceClick,
 }: SlotCardProps) {
+	const { t } = useTranslation('area')
 	const slot = info.slot
 	const canWrite = useCanWrite()
 	const disconnectMutation = useMutation({
@@ -378,7 +381,8 @@ function SlotCard({
 		})
 	}
 
-	const label = slotLabel(position)
+	const label = slotLabel(position, t)
+	const nicknamePlaceholder = t('access.keys.nickname.placeholder')
 	const isActive = activeSlot === slot
 	const reasonCopy = info.failure_reason ? FAILOVER_REASON_COPY[info.failure_reason] : undefined
 	// A recorded failure only means "unhealthy" while something else is
@@ -389,7 +393,7 @@ function SlotCard({
 	// current, not stale.
 	const isUnhealthy = Boolean(info.failure_reason) && (!isActive || chainExhausted)
 	const unhealthyLine = isUnhealthy
-		? (reasonCopy?.slotLine ?? 'This subscription was rejected on its last attempt.')
+		? (reasonCopy?.slotLine ?? 'access.keys.failover.rejected.slot')
 		: null
 
 	return (
@@ -406,9 +410,9 @@ function SlotCard({
 				{isActive && (
 					<span
 						className="inline-flex items-center rounded-full bg-success/15 text-success px-2 py-0.5 text-[11px] font-medium"
-						aria-label="Currently serving sessions"
+						aria-label={t('access.keys.inUseAria')}
 					>
-						In use
+						{t('access.keys.inUse')}
 					</span>
 				)}
 			</div>
@@ -432,14 +436,14 @@ function SlotCard({
 									e.currentTarget.blur()
 								}
 							}}
-							placeholder={NICKNAME_PLACEHOLDER}
+							placeholder={nicknamePlaceholder}
 							onFocus={() => {
 								editingNickname.current = true
 							}}
 							maxLength={60}
-							size={Math.max(nicknameDraft.length, NICKNAME_PLACEHOLDER.length)}
+							size={Math.max(nicknameDraft.length, nicknamePlaceholder.length)}
 							disabled={renameMutation.isPending || !canWrite}
-							aria-label={`Nickname for ${label} slot`}
+							aria-label={t('access.keys.nickname.aria', { label })}
 							data-testid={`slot-${slot}-nickname`}
 							className="min-w-0 max-w-full bg-transparent border-none outline-none text-sm font-medium text-foreground placeholder:text-muted-foreground/70 focus:outline-none px-0 py-0 disabled:opacity-60"
 						/>
@@ -447,7 +451,7 @@ function SlotCard({
 							type="button"
 							onClick={() => nicknameInputRef.current?.focus()}
 							className="shrink-0 text-muted-foreground/60 hover:text-foreground transition-colors"
-							aria-label={`Edit nickname for ${label} slot`}
+							aria-label={t('access.keys.nickname.editAria', { label })}
 							tabIndex={-1}
 						>
 							<Pencil size={12} />
@@ -455,7 +459,7 @@ function SlotCard({
 					</div>
 				</ViewerTooltip>
 				{renameMutation.isError && (
-					<FormError error={renameMutation.error?.message || 'Could not save nickname'} />
+					<FormError error={renameMutation.error?.message || t('access.keys.nickname.failed')} />
 				)}
 			</div>
 			<div className="flex items-center gap-2 flex-wrap">
@@ -464,7 +468,7 @@ function SlotCard({
 					aria-hidden="true"
 				/>
 				<span className="text-sm font-medium text-foreground">
-					{isUnhealthy ? 'Unhealthy' : 'Connected'}
+					{isUnhealthy ? t('access.keys.unhealthy') : t('access.keys.connected')}
 				</span>
 				{info.subscription_type && (
 					<span
@@ -476,14 +480,14 @@ function SlotCard({
 						{info.subscription_type}
 					</span>
 				)}
-				<span className="text-xs text-muted-foreground">
-					expires in {formatExpiry(info.expires_at)}
-				</span>
+				<span className="text-xs text-muted-foreground">{formatExpiry(info.expires_at, t)}</span>
 				{info.fingerprint && (
-					<span className="text-xs font-mono text-muted-foreground">id {info.fingerprint}</span>
+					<span className="text-xs font-mono text-muted-foreground">
+						{t('access.keys.fingerprint', { id: info.fingerprint })}
+					</span>
 				)}
 			</div>
-			{unhealthyLine && <p className="text-xs text-warning">{unhealthyLine}</p>}
+			{unhealthyLine && <p className="text-xs text-warning">{t(unhealthyLine)}</p>}
 			<div className="flex flex-wrap gap-2 pt-1">
 				{position > 0 && (
 					<ViewerTooltip>
@@ -494,7 +498,7 @@ function SlotCard({
 							disabled={promoteMutation.isPending || !canWrite}
 						>
 							<ArrowUp size={14} className="mr-1" />
-							{promoteMutation.isPending ? 'Moving...' : 'Use first'}
+							{promoteMutation.isPending ? t('access.keys.moving') : t('access.keys.useFirst')}
 						</Button>
 					</ViewerTooltip>
 				)}
@@ -506,7 +510,7 @@ function SlotCard({
 						disabled={!canWrite}
 						onClick={onReplaceClick}
 					>
-						Replace
+						{t('access.keys.replace')}
 					</Button>
 				</ViewerTooltip>
 				<ViewerTooltip>
@@ -517,7 +521,7 @@ function SlotCard({
 						disabled={disconnectMutation.isPending || !canWrite}
 					>
 						<Unplug size={14} className="mr-1" />
-						Disconnect
+						{t('access.keys.disconnect')}
 					</Button>
 				</ViewerTooltip>
 			</div>
@@ -526,14 +530,13 @@ function SlotCard({
 }
 
 function ExhaustedBanner() {
+	const { t } = useTranslation('area')
 	return (
 		<div
 			className="rounded-md border border-warning/30 bg-warning/5 px-3 py-3 mb-3"
 			data-testid="exhausted-banner"
 		>
-			<p className="text-sm font-bold text-warning">
-				Every Claude login is failing. Replace one in Settings &gt; Keys.
-			</p>
+			<p className="text-sm font-bold text-warning">{t('access.keys.exhausted')}</p>
 		</div>
 	)
 }
@@ -547,14 +550,17 @@ function FailoverBanner({
 	reasonCode: string
 	activeLabel: string
 }) {
+	const { t } = useTranslation('area')
 	const [showVerbatim, setShowVerbatim] = useState(false)
 	return (
 		<div
 			className="rounded-md border border-warning/30 bg-warning/5 px-3 py-3 mb-3 space-y-2"
 			data-testid="failover-banner"
 		>
-			<p className="text-sm font-bold text-warning">Running on {activeLabel.toLowerCase()}</p>
-			<p className="text-xs text-foreground/80">{reasonCopy.bannerBody}</p>
+			<p className="text-sm font-bold text-warning">
+				{t('access.keys.runningOn', { slot: activeLabel.toLowerCase() })}
+			</p>
+			<p className="text-xs text-foreground/80">{t(reasonCopy.bannerBody)}</p>
 			<button
 				type="button"
 				className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
@@ -562,11 +568,11 @@ function FailoverBanner({
 				aria-expanded={showVerbatim}
 			>
 				{showVerbatim ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-				Failure detail
+				{t('access.keys.failureDetail')}
 			</button>
 			{showVerbatim && (
 				<pre className="mt-1 text-xs font-mono text-muted-foreground bg-muted/30 rounded p-2 whitespace-pre-wrap overflow-auto max-h-40">
-					classified reason: {reasonCode}
+					{t('access.keys.classifiedReason', { reason: reasonCode })}
 				</pre>
 			)}
 		</div>
@@ -590,6 +596,7 @@ function PasteFlow({
 	onClose,
 	onSuccess,
 }: PasteFlowProps) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const [pasteValue, setPasteValue] = useState('')
 	const [slot, setSlot] = useState<string>(initialSlot)
@@ -609,7 +616,7 @@ function PasteFlow({
 		setParseError('')
 		const parsed = parseClaudeCredentials(pasteValue)
 		if (!parsed) {
-			setParseError('Could not find Claude OAuth tokens in the pasted JSON.')
+			setParseError(t('access.keys.paste.parseError'))
 			return
 		}
 		importMutation.mutate({ ...parsed, slot })
@@ -620,25 +627,23 @@ function PasteFlow({
 			className="mt-3 rounded-lg border border-border bg-muted/30 p-3 space-y-3"
 			data-testid="paste-flow"
 		>
-			<p className="text-xs text-muted-foreground">
-				Run this in your terminal, then paste the output below:
-			</p>
+			<p className="text-xs text-muted-foreground">{t('access.keys.paste.run')}</p>
 			<code className="block rounded-md border border-border bg-muted px-3 py-2 text-xs font-mono select-all">
 				{getCredentialsCommand()}
 			</code>
 			<textarea
 				value={pasteValue}
 				onChange={(e) => setPasteValue(e.target.value)}
-				placeholder="Paste the contents of .credentials.json here..."
+				placeholder={t('access.keys.paste.placeholder')}
 				className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs font-mono min-h-[80px] resize-y focus:outline-none focus:ring-1 focus:ring-accent"
 			/>
 			<div className="space-y-1.5">
-				<Label className="text-xs text-muted-foreground">Save as</Label>
+				<Label className="text-xs text-muted-foreground">{t('access.keys.paste.saveAs')}</Label>
 				<RadioGroup
 					value={slot}
 					onValueChange={setSlot}
 					className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-4"
-					aria-label="Which subscription to save these credentials as"
+					aria-label={t('access.keys.paste.saveAsAria')}
 				>
 					{connectedSlots.map((info, position) => (
 						<label
@@ -647,7 +652,9 @@ function PasteFlow({
 							className="flex items-center gap-2 text-sm text-foreground cursor-pointer"
 						>
 							<RadioGroupItem value={info.slot} id={`paste-slot-${info.slot}`} />
-							Replace {info.nickname?.trim() || slotLabel(position)}
+							{t('access.keys.paste.replaceLabel', {
+								label: info.nickname?.trim() || slotLabel(position, t),
+							})}
 						</label>
 					))}
 					{canAddMore && connectedSlots.length > 0 && (
@@ -656,7 +663,7 @@ function PasteFlow({
 							className="flex items-center gap-2 text-sm text-foreground cursor-pointer"
 						>
 							<RadioGroupItem value={NEW_SLOT} id="paste-slot-new" />
-							Add as {slotLabel(connectedSlots.length)}
+							{t('access.keys.paste.addAs', { label: slotLabel(connectedSlots.length, t) })}
 						</label>
 					)}
 					{connectedSlots.length === 0 && (
@@ -665,14 +672,14 @@ function PasteFlow({
 							className="flex items-center gap-2 text-sm text-foreground cursor-pointer"
 						>
 							<RadioGroupItem value="primary" id="paste-slot-primary" />
-							Primary
+							{t('access.keys.slot.primary')}
 						</label>
 					)}
 				</RadioGroup>
 			</div>
 			{(parseError || importMutation.isError) && (
 				<p className="text-xs text-error">
-					{parseError || importMutation.error?.message || 'Import failed'}
+					{parseError || importMutation.error?.message || t('access.keys.paste.failed')}
 				</p>
 			)}
 			<div className="flex gap-2">
@@ -681,7 +688,9 @@ function PasteFlow({
 					disabled={!pasteValue.trim() || importMutation.isPending || !canWrite}
 					size="sm"
 				>
-					{importMutation.isPending ? 'Importing...' : 'Import'}
+					{importMutation.isPending
+						? t('access.keys.paste.importing')
+						: t('access.keys.paste.import')}
 				</Button>
 				<Button
 					variant="ghost"
@@ -692,7 +701,7 @@ function PasteFlow({
 						onClose()
 					}}
 				>
-					Cancel
+					{t('shared:action.cancel')}
 				</Button>
 			</div>
 		</div>
@@ -721,11 +730,20 @@ function SavedKey({
 	replaceRef?: React.Ref<HTMLButtonElement>
 }) {
 	const canWrite = useCanWrite()
+	const { t } = useTranslation('area')
 	return (
 		<div className="flex items-center gap-2" data-testid={testId}>
 			<span className="flex-1 text-sm text-foreground">
-				Key saved
-				{hint ? <span className="text-muted-foreground"> · ends in {hint}</span> : null}
+				{hint ? (
+					<Trans
+						t={t}
+						i18nKey="access.keys.savedHint"
+						values={{ hint }}
+						components={{ muted: <span className="text-muted-foreground" /> }}
+					/>
+				) : (
+					t('access.keys.saved')
+				)}
 			</span>
 			<ViewerTooltip>
 				<Button
@@ -737,7 +755,7 @@ function SavedKey({
 					onClick={onReplace}
 					disabled={disabled || !canWrite}
 				>
-					Replace
+					{t('access.keys.replace')}
 				</Button>
 			</ViewerTooltip>
 			<ViewerTooltip>
@@ -749,7 +767,7 @@ function SavedKey({
 					onClick={onClear}
 					disabled={disabled || !canWrite}
 				>
-					Clear
+					{t('access.keys.clear')}
 				</Button>
 			</ViewerTooltip>
 		</div>
@@ -764,6 +782,7 @@ function LLMKeysEditor({
 	workspaceId: string
 }) {
 	const canWrite = useCanWrite()
+	const { t } = useTranslation('area')
 	const updateWorkspace = useUpdateWorkspace(workspaceId)
 
 	// Saved keys are write-only: the API says whether one is stored and its last
@@ -801,11 +820,10 @@ function LLMKeysEditor({
 
 	return (
 		<div>
-			<Label className="mb-1 text-[15px] font-semibold text-foreground">LLM API Keys</Label>
-			<p className="text-[13px] text-muted-foreground mb-3">
-				Set API keys per provider. All agents in this workspace will use these keys. A saved key
-				cannot be shown again; replace it to change it.
-			</p>
+			<Label className="mb-1 text-[15px] font-semibold text-foreground">
+				{t('access.keys.llm.title')}
+			</Label>
+			<p className="text-[13px] text-muted-foreground mb-3">{t('access.keys.llm.description')}</p>
 			<div className="space-y-3">
 				{llmProviders.map((provider) => {
 					const saved = Boolean(workspace.llm_configured?.[provider.key])
@@ -837,13 +855,17 @@ function LLMKeysEditor({
 											}
 											placeholder={canWrite ? provider.placeholder : VIEWER_READ_ONLY_MESSAGE}
 											disabled={!canWrite}
-											aria-label={`${provider.label} API key`}
+											aria-label={t('access.keys.llm.keyAria', { provider: provider.label })}
 											autoComplete="off"
 											className="pr-9"
 										/>
 										<button
 											type="button"
-											aria-label={visible[provider.key] ? 'Hide typed key' : 'Show typed key'}
+											aria-label={
+												visible[provider.key]
+													? t('access.keys.hideTyped')
+													: t('access.keys.showTyped')
+											}
 											className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
 											onClick={() =>
 												setVisible((prev) => ({
@@ -862,12 +884,12 @@ function LLMKeysEditor({
 												!keys[provider.key]?.trim() || updateWorkspace.isPending || !canWrite
 											}
 										>
-											Save
+											{t('shared:action.save')}
 										</Button>
 									</ViewerTooltip>
 									{saved && (
 										<Button type="button" variant="ghost" onClick={() => finish(provider.key)}>
-											Cancel
+											{t('shared:action.cancel')}
 										</Button>
 									)}
 								</form>
@@ -915,6 +937,7 @@ function CustomLlmEditor({
 	workspaceId: string
 }) {
 	const canWrite = useCanWrite()
+	const { t } = useTranslation('area')
 	const updateWorkspace = useUpdateWorkspace(workspaceId)
 	const settings = workspace.settings as Record<string, unknown>
 	const saved = (settings?.custom_llm as CustomLlmConfig | undefined) ?? {}
@@ -994,13 +1017,14 @@ function CustomLlmEditor({
 	return (
 		<div>
 			<Label className="mb-1 text-[15px] font-semibold text-foreground">
-				Custom Model Endpoint (beta)
+				{t('access.keys.custom.title')}
 			</Label>
 			<p className="text-[13px] text-muted-foreground mb-3">
-				Point Claude Code at any Anthropic-compatible endpoint — OpenRouter, a self-hosted
-				vLLM/Ollama instance, or LM Studio. Takes precedence over the Claude subscription and
-				Anthropic API key above. For OpenRouter, use{' '}
-				<code className="font-mono text-xs">https://openrouter.ai/api</code> (no <code>/v1</code>).
+				<Trans
+					t={t}
+					i18nKey="access.keys.custom.description"
+					components={{ url: <code className="font-mono text-xs" />, path: <code /> }}
+				/>
 			</p>
 
 			{euOnlyOn && (
@@ -1008,11 +1032,9 @@ function CustomLlmEditor({
 					className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-[13px] text-foreground"
 					data-testid="eu-only-status"
 				>
-					EU-only model calls are on. Every agent run goes to Claude on AWS Bedrock in{' '}
-					{saved.aws_region?.trim() || EU_ONLY_DEFAULT_REGION}, and Maskin uses no other route for
-					this workspace. Chat checks, agents on the OpenAI provider, voice calls, dictation and
-					file transcription are switched off, because audio has no EU route. This covers model
-					calls only. What agent tools send out (web fetch, connected services) is not limited.
+					{t('access.keys.custom.euStatus', {
+						region: saved.aws_region?.trim() || EU_ONLY_DEFAULT_REGION,
+					})}
 				</p>
 			)}
 
@@ -1038,7 +1060,9 @@ function CustomLlmEditor({
 							disabled={(!canEnable && !enabled) || !canWrite}
 						/>
 					</ViewerTooltip>
-					<span className="text-sm text-foreground">{enabled ? 'Enabled' : 'Disabled'}</span>
+					<span className="text-sm text-foreground">
+						{enabled ? t('access.keys.custom.enabled') : t('access.keys.custom.disabled')}
+					</span>
 				</div>
 
 				{showEuOnly && (
@@ -1054,16 +1078,13 @@ function CustomLlmEditor({
 									if (!smallModel.trim().startsWith(EU_PROFILE_PREFIX)) setSmallModel('')
 								}}
 								disabled={!canWrite}
-								aria-label="EU-only model calls"
+								aria-label={t('access.keys.custom.euToggleAria')}
 							/>
 						</ViewerTooltip>
 						<div>
-							<span className="text-sm text-foreground">EU-only model calls (AWS Bedrock)</span>
+							<span className="text-sm text-foreground">{t('access.keys.custom.euToggle')}</span>
 							<p className="text-[13px] text-muted-foreground">
-								Every agent run goes to Claude on AWS Bedrock through an EU inference profile, with
-								no fallback to another route. Chat checks, agents on the OpenAI provider, voice
-								calls, dictation and file transcription are switched off: audio has no EU route.
-								Model calls only: what agent tools send out is not limited.
+								{t('access.keys.custom.euToggleDescription')}
 							</p>
 						</div>
 					</div>
@@ -1071,18 +1092,22 @@ function CustomLlmEditor({
 
 				{euOnly ? (
 					<div>
-						<Label className="mb-1 text-xs text-muted-foreground">AWS region</Label>
+						<Label className="mb-1 text-xs text-muted-foreground">
+							{t('access.keys.custom.region')}
+						</Label>
 						<Input
 							value={region}
 							onChange={(e) => setRegion(e.target.value)}
 							placeholder={canWrite ? EU_ONLY_DEFAULT_REGION : VIEWER_READ_ONLY_MESSAGE}
 							disabled={!canWrite}
-							aria-label="AWS region"
+							aria-label={t('access.keys.custom.region')}
 						/>
 					</div>
 				) : (
 					<div>
-						<Label className="mb-1 text-xs text-muted-foreground">Base URL</Label>
+						<Label className="mb-1 text-xs text-muted-foreground">
+							{t('access.keys.custom.baseUrl')}
+						</Label>
 						<Input
 							value={baseUrl}
 							onChange={(e) => setBaseUrl(e.target.value)}
@@ -1094,7 +1119,7 @@ function CustomLlmEditor({
 
 				<div>
 					<Label className="mb-1 text-xs text-muted-foreground">
-						{euOnly ? 'AWS Bedrock token' : 'API Key'}
+						{euOnly ? t('access.keys.custom.bedrockToken') : t('access.keys.custom.apiKey')}
 					</Label>
 					{showKeyInput ? (
 						<div className="flex gap-2">
@@ -1104,16 +1129,22 @@ function CustomLlmEditor({
 									value={apiKey}
 									onChange={(e) => setApiKey(e.target.value)}
 									placeholder={
-										canWrite ? (euOnly ? 'Bedrock API key' : 'sk-or-...') : VIEWER_READ_ONLY_MESSAGE
+										canWrite
+											? euOnly
+												? t('access.keys.custom.bedrockPlaceholder')
+												: 'sk-or-...'
+											: VIEWER_READ_ONLY_MESSAGE
 									}
 									disabled={!canWrite}
-									aria-label={euOnly ? 'AWS Bedrock token' : 'Custom endpoint API key'}
+									aria-label={
+										euOnly ? t('access.keys.custom.bedrockToken') : t('access.keys.custom.keyAria')
+									}
 									autoComplete="off"
 									className="pr-9"
 								/>
 								<button
 									type="button"
-									aria-label={keyVisible ? 'Hide typed key' : 'Show typed key'}
+									aria-label={keyVisible ? t('access.keys.hideTyped') : t('access.keys.showTyped')}
 									className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
 									onClick={() => setKeyVisible((v) => !v)}
 								>
@@ -1122,14 +1153,14 @@ function CustomLlmEditor({
 							</div>
 							{keySaved && (
 								<Button type="button" variant="ghost" onClick={cancelReplace}>
-									Cancel
+									{t('shared:action.cancel')}
 								</Button>
 							)}
 						</div>
 					) : keyMode === 'clear' ? (
 						<div className="flex items-center gap-2" data-testid="custom-llm-key-clearing">
 							<span className="flex-1 text-sm text-muted-foreground">
-								The key is removed when you save.
+								{t('access.keys.custom.keyRemoved')}
 							</span>
 							<Button
 								type="button"
@@ -1138,7 +1169,7 @@ function CustomLlmEditor({
 								className="rounded-full font-semibold"
 								onClick={() => setKeyMode('keep')}
 							>
-								Undo
+								{t('access.keys.custom.undo')}
 							</Button>
 						</div>
 					) : (
@@ -1162,7 +1193,7 @@ function CustomLlmEditor({
 
 				<div>
 					<Label className="mb-1 text-xs text-muted-foreground">
-						{euOnly ? 'Model (EU inference profile id, starts with eu.)' : 'Model'}
+						{euOnly ? t('access.keys.custom.modelEu') : t('access.keys.custom.model')}
 					</Label>
 					<Input
 						value={model}
@@ -1179,18 +1210,22 @@ function CustomLlmEditor({
 				</div>
 
 				<div>
-					<Label className="mb-1 text-xs text-muted-foreground">Small/fast model (optional)</Label>
+					<Label className="mb-1 text-xs text-muted-foreground">
+						{t('access.keys.custom.smallModel')}
+					</Label>
 					<Input
 						value={smallModel}
 						onChange={(e) => setSmallModel(e.target.value)}
-						placeholder={canWrite ? 'Defaults to the model above' : VIEWER_READ_ONLY_MESSAGE}
+						placeholder={
+							canWrite ? t('access.keys.custom.smallModelPlaceholder') : VIEWER_READ_ONLY_MESSAGE
+						}
 						disabled={!canWrite}
 					/>
 				</div>
 
 				<ViewerTooltip>
 					<Button type="submit" disabled={!isDirty || updateWorkspace.isPending || !canWrite}>
-						Save
+						{t('shared:action.save')}
 					</Button>
 				</ViewerTooltip>
 			</form>

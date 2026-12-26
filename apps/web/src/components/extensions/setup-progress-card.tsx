@@ -3,6 +3,7 @@ import type { ExtensionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { allowedToolNames, declaredTools } from '@/lib/extension-grants'
 import { Check, Circle } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 interface Step {
 	label: string
@@ -19,34 +20,42 @@ interface Step {
  * committed delivery exists in the ledger.
  */
 export function SetupProgressCard({ ext }: { ext: ExtensionResponse }) {
+	const { t } = useTranslation('area')
 	const hasMcp = !!ext.mcpConfig
 	const mcpOnly = hasMcp && !ext.webhookConfig
 	const webhookDone = !!ext.webhookConfig && !!ext.webhookToken && ext.hasSigningSecret
 	const mappingDone = !!ext.webhookConfig?.eventMap.externalIdPath
 	const receiving = ext.committedDeliveries > 0
 	const steps: Step[] = []
-	if (hasMcp || !ext.webhookConfig) steps.push({ label: 'MCP', done: mcpReady(ext) })
+	if (hasMcp || !ext.webhookConfig)
+		steps.push({ label: t('extensions.setup.mcp'), done: mcpReady(ext) })
 	if (!mcpOnly) {
-		steps.push({ label: 'Webhook', done: webhookDone }, { label: 'Mapping', done: mappingDone })
+		steps.push(
+			{ label: t('extensions.setup.webhook'), done: webhookDone },
+			{ label: t('extensions.setup.mapping'), done: mappingDone },
+		)
 	}
 	if (declaredTools(ext).length > 0) {
 		const accessDone = Object.keys(ext.toolGrants).some(
 			(agentId) => allowedToolNames(ext, agentId).length > 0,
 		)
-		steps.push({ label: 'Access', done: accessDone })
+		steps.push({ label: t('extensions.setup.access'), done: accessDone })
 	}
 	const headline = mcpOnly
 		? mcpReady(ext)
-			? `${ext.name} tools are ready. Grant agents access below.`
-			: 'Finish the MCP to attach its tools.'
+			? t('extensions.setup.toolsReady', { name: ext.name })
+			: t('extensions.setup.finishMcp')
 		: receiving
-			? `Receiving from ${ext.name}.`
+			? t('extensions.setup.receivingFrom', { name: ext.name })
 			: webhookDone && mappingDone
-				? `Ready. Waiting for ${ext.name} to fire an event.`
-				: 'Finish the webhook and mapping to start receiving.'
+				? t('extensions.setup.ready', { name: ext.name })
+				: t('extensions.setup.finishWebhook')
 
 	return (
-		<section aria-label="Setup progress" className="rounded-xl border border-border bg-card p-4">
+		<section
+			aria-label={t('extensions.setup.progress')}
+			className="rounded-xl border border-border bg-card p-4"
+		>
 			<output className="block text-[13px] font-semibold" aria-live="polite">
 				{headline}
 			</output>
@@ -59,7 +68,9 @@ export function SetupProgressCard({ ext }: { ext: ExtensionResponse }) {
 							<Circle size={14} className="text-muted-foreground" aria-hidden />
 						)}
 						<span className={cn(!s.done && 'text-muted-foreground')}>{s.label}</span>
-						<span className="sr-only">{s.done ? 'done' : 'not done'}</span>
+						<span className="sr-only">
+							{s.done ? t('extensions.setup.done') : t('extensions.setup.notDone')}
+						</span>
 					</li>
 				))}
 				{!mcpOnly && (
@@ -77,7 +88,7 @@ export function SetupProgressCard({ ext }: { ext: ExtensionResponse }) {
 								receiving ? 'border-success/40 text-success' : 'text-muted-foreground',
 							)}
 						>
-							{receiving ? 'Receiving' : 'Waiting for first delivery'}
+							{receiving ? t('extensions.setup.receiving') : t('extensions.setup.waiting')}
 						</span>
 					</li>
 				)}

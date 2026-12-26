@@ -18,6 +18,7 @@ import { uiLocale } from '@/lib/ui-language'
 import { MCP_OAUTH_CLAUDE_CLIENT_ID, type OauthGrantRow } from '@maskin/shared'
 import { ChevronDown, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 // The Claude tab of Settings > MCP: the real "Add to Claude" link and the list of Claude connections with
 // Disconnect (docs/reference/mcp-oauth.md).
@@ -57,21 +58,23 @@ function formatConnectedDate(iso: string): string {
 }
 
 function ClaudeNotice({ onRetry }: { onRetry: () => void }) {
+	const { t } = useTranslation('area')
 	return (
 		<div
 			role="alert"
 			className="flex items-start gap-2.5 rounded-lg border border-ask-border bg-ask-surface px-3.5 py-3 text-[12.5px] leading-[1.55] text-foreground"
 		>
 			<TriangleAlert size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
-			<span className="min-w-0 flex-1">We couldn't check whether Claude is connected.</span>
+			<span className="min-w-0 flex-1">{t('tools.mcp.check_failed', { app: 'Claude' })}</span>
 			<Button type="button" variant="outline" size="xs" onClick={onRetry}>
-				Try again
+				{t('shared:action.retry')}
 			</Button>
 		</div>
 	)
 }
 
 function AddToClaude({ mcpUrl }: { mcpUrl: string }) {
+	const { t } = useTranslation('area')
 	return (
 		<>
 			<Button asChild className="w-fit">
@@ -81,26 +84,16 @@ function AddToClaude({ mcpUrl }: { mcpUrl: string }) {
 					rel="noopener noreferrer"
 					onClick={() => trackEvent('mcp_add_click', { tab: 'claude' })}
 				>
-					Add to Claude
+					{t('tools.mcp.add_to_claude')}
 				</a>
 			</Button>
-			<Steps
-				steps={[
-					'Click Add to Claude. The connector form opens with the name and URL filled in.',
-					'Click Add, then Connect. Sign in to Maskin when Claude asks.',
-				]}
-			/>
-			<p className="text-xs text-muted-foreground">
-				On a Team or Enterprise plan? Ask your Claude admin to add Maskin, then click Connect.
-			</p>
-			<p className="text-xs text-muted-foreground">
-				No key to paste. Claude signs in with your Maskin account, and you choose which workspace it
-				can use.
-			</p>
+			<Steps steps={[t('tools.mcp.claude_step1'), t('tools.mcp.claude_step2')]} />
+			<p className="text-xs text-muted-foreground">{t('tools.mcp.claude_team')}</p>
+			<p className="text-xs text-muted-foreground">{t('tools.mcp.claude_no_key')}</p>
 			{/* Closed until asked for. Runs edge to edge under the panel's padding, like a footer row. */}
 			<Collapsible className="-mx-4 -mb-4 border-t border-border-subtle">
 				<CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-[13px] font-semibold text-foreground transition-colors hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-					Or add it manually
+					{t('tools.mcp.add_manually')}
 					<ChevronDown
 						size={12}
 						aria-hidden="true"
@@ -108,16 +101,11 @@ function AddToClaude({ mcpUrl }: { mcpUrl: string }) {
 					/>
 				</CollapsibleTrigger>
 				<CollapsibleContent className="space-y-3 px-4 pt-0.5 pb-4">
-					<Steps
-						steps={[
-							'In Claude, open Customize, then Connectors, then Add custom connector.',
-							'Paste this server URL, click Add, then click Connect and sign in to Maskin when Claude asks.',
-						]}
-					/>
+					<Steps steps={[t('tools.mcp.claude_manual_step1'), t('tools.mcp.claude_manual_step2')]} />
 					<CodeBlock
-						label="Server URL"
+						label={t('tools.mcp.server_url')}
 						text={mcpUrl}
-						toastMessage="Server URL copied"
+						toastMessage={t('tools.mcp.server_url_copied')}
 						onCopy={() => trackEvent('mcp_copy', { tab: 'claude' })}
 					/>
 				</CollapsibleContent>
@@ -130,6 +118,7 @@ export function ConnectionRow({
 	grant,
 	onDisconnect,
 }: { grant: OauthGrantRow; onDisconnect: (grant: OauthGrantRow) => void }) {
+	const { t } = useTranslation('area')
 	return (
 		<li className="flex flex-col gap-3 rounded-lg border border-border bg-surface-sunken p-3.5 lg:flex-row lg:items-center lg:justify-between">
 			<div className="flex min-w-0 items-center gap-3">
@@ -143,17 +132,22 @@ export function ConnectionRow({
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<span className="text-sm font-semibold text-foreground">{grant.client_name}</span>
 						<span className="rounded-md bg-status-live-bg px-1.5 py-0.5 text-[10.5px] font-semibold text-status-live-text">
-							Connected
+							{t('tools.mcp.connected')}
 						</span>
 					</div>
 					<p className="truncate text-xs text-muted-foreground">
-						Workspace: {grant.workspace_name}
+						{t('tools.mcp.workspace', { name: grant.workspace_name })}
 					</p>
 					<p className="text-xs text-muted-foreground">
-						Connected {formatConnectedDate(grant.created_at)}
+						{t('tools.mcp.connected_on', { date: formatConnectedDate(grant.created_at) })}
 						{grant.last_used_at && (
 							<span className="whitespace-nowrap">
-								{' · '}Last used <RelativeTime date={grant.last_used_at} />
+								{' · '}
+								<Trans
+									t={t}
+									i18nKey="tools.mcp.last_used"
+									components={{ reltime: <RelativeTime date={grant.last_used_at} /> }}
+								/>
 							</span>
 						)}
 					</p>
@@ -165,7 +159,7 @@ export function ConnectionRow({
 				className="w-full lg:w-auto"
 				onClick={() => onDisconnect(grant)}
 			>
-				Disconnect
+				{t('tools.mcp.disconnect')}
 			</Button>
 		</li>
 	)
@@ -176,6 +170,7 @@ export function DisconnectDialog({
 	appName,
 	onClose,
 }: { grant: OauthGrantRow | null; appName: string; onClose: () => void }) {
+	const { t } = useTranslation('area')
 	const name = grant?.client_name ?? appName
 	const disconnect = useDisconnectGrant(name)
 	const close = () => {
@@ -191,20 +186,19 @@ export function DisconnectDialog({
 		>
 			<ResponsiveDialogContent>
 				<ResponsiveDialogHeader>
-					<ResponsiveDialogTitle>Disconnect {name}?</ResponsiveDialogTitle>
+					<ResponsiveDialogTitle>{t('tools.mcp.disconnect_title', { name })}</ResponsiveDialogTitle>
 					<ResponsiveDialogDescription>
-						{name} loses access to Maskin right away. {name} may then show "connection expired". You
-						can connect it again any time.
+						{t('tools.mcp.disconnect_description', { name })}
 					</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 				{disconnect.isError && (
 					<p role="alert" className="text-xs text-error">
-						We couldn't disconnect {name}. Try again.
+						{t('tools.mcp.disconnect_failed', { name })}
 					</p>
 				)}
 				<ResponsiveDialogFooter>
 					<Button type="button" variant="outline" disabled={disconnect.isPending} onClick={close}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button
 						type="button"
@@ -212,7 +206,7 @@ export function DisconnectDialog({
 						disabled={disconnect.isPending}
 						onClick={() => grant && disconnect.mutate(grant.id, { onSuccess: close })}
 					>
-						{disconnect.isPending ? 'Disconnecting...' : 'Disconnect'}
+						{disconnect.isPending ? t('tools.mcp.disconnecting') : t('tools.mcp.disconnect')}
 					</Button>
 				</ResponsiveDialogFooter>
 			</ResponsiveDialogContent>
@@ -222,6 +216,7 @@ export function DisconnectDialog({
 
 /** The connected state of an app tab: one row per workspace, the notes and the Disconnect dialog. */
 export function ConnectionList({ rows, appName }: { rows: OauthGrantRow[]; appName: string }) {
+	const { t } = useTranslation('area')
 	const [target, setTarget] = useState<OauthGrantRow | null>(null)
 	return (
 		<div className="space-y-3">
@@ -231,15 +226,9 @@ export function ConnectionList({ rows, appName }: { rows: OauthGrantRow[]; appNa
 				))}
 			</ul>
 			{rows.length > 1 && (
-				<p className="text-xs text-muted-foreground">
-					One row per workspace. Connecting the same app again to a workspace replaces the old
-					connection.
-				</p>
+				<p className="text-xs text-muted-foreground">{t('tools.mcp.one_row_per_workspace')}</p>
 			)}
-			<p className="text-xs text-muted-foreground">
-				Each app acts as you, with your access in the workspace shown. Disconnect to end it right
-				away. Removing Maskin inside the app may not end access. Disconnect here too.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('tools.mcp.acts_as_you')}</p>
 			<DisconnectDialog grant={target} appName={appName} onClose={() => setTarget(null)} />
 		</div>
 	)
@@ -251,12 +240,13 @@ export function sortNewestFirst(rows: OauthGrantRow[]): OauthGrantRow[] {
 }
 
 export function ClaudeTabPanel({ mcpUrl }: { mcpUrl: string }) {
+	const { t } = useTranslation('area')
 	const grants = useOauthGrants()
 
 	if (grants.isPending) {
 		return (
 			<div className="space-y-3">
-				<output className="sr-only">Checking your connection...</output>
+				<output className="sr-only">{t('tools.mcp.checking')}</output>
 				<Skeleton className="h-16 w-full" />
 			</div>
 		)

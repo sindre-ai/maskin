@@ -7,15 +7,39 @@ import {
 } from '@/components/ui/select'
 import type { ActionGroup, GroupLevels } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import {
-	AGENT_ACCESS_LABELS,
-	type AgentAccessLevel,
-	type AgentGroupLevel,
-	agentGroupEffectLine,
-	agentGroupLevelChoices,
-} from '@maskin/shared'
+import i18n from '@/lib/i18n'
+import { type AgentAccessLevel, type AgentGroupLevel, agentGroupLevelChoices } from '@maskin/shared'
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+/** The name of an access level in the reader's language (Read, Draft, Full access, No access). */
+export function accessLabel(level: AgentAccessLevel): string {
+	return i18n.t(`area:tools.access.${level}`)
+}
+
+/**
+ * The sentence next to a level in a picker, in the reader's language. Same cases as
+ * agentAccessEffectLine in the shared package, which only knows English.
+ */
+export function accessEffectLine(level: AgentAccessLevel, provider?: string | null): string {
+	if (level === 'draft') {
+		const checked = provider === 'dinero' || provider === 'numina'
+		return i18n.t(
+			checked ? 'area:tools.access.effect.draft_check' : 'area:tools.access.effect.draft_approve',
+		)
+	}
+	if (level === 'read_write') {
+		if (provider === 'resend') return i18n.t('area:tools.access.effect.read_write_resend')
+		if (provider === 'dinero') return i18n.t('area:tools.access.effect.read_write_dinero')
+	}
+	return i18n.t(`area:tools.access.effect.${level}`)
+}
+
+/** The sentence next to a level in a group picker, in the reader's language. */
+export function groupEffectLine(level: AgentGroupLevel): string {
+	return i18n.t(`area:tools.group.effect.${level}`)
+}
 
 /** The value of the "Same as the integration" choice: the group is left alone and follows the level. */
 const SAME = 'same'
@@ -32,7 +56,9 @@ export function summarizeGroups(
 	return groups
 		.flatMap((g) => {
 			const level = levels?.[g.key]
-			return level && level !== access ? [`${g.label}: ${AGENT_ACCESS_LABELS[level]}`] : []
+			return level && level !== access
+				? [i18n.t('area:tools.group.summary_item', { group: g.label, level: accessLabel(level) })]
+				: []
 		})
 		.join(' · ')
 }
@@ -75,6 +101,7 @@ export function ActionGroupRows({
 	subject: string
 	defaultOpen?: boolean
 }) {
+	const { t } = useTranslation('area')
 	const [open, setOpen] = useState(defaultOpen)
 	// None switches everything off, so there is nothing per action to choose.
 	if (groups.length === 0 || access === 'none') return null
@@ -91,9 +118,9 @@ export function ActionGroupRows({
 				<ChevronRight
 					className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')}
 				/>
-				<span className="shrink-0">Per action</span>
+				<span className="shrink-0">{t('tools.group.per_action')}</span>
 				<span className="min-w-0 truncate text-foreground">
-					{summary || `Same as ${AGENT_ACCESS_LABELS[access]}`}
+					{summary || t('tools.group.same_as', { level: accessLabel(access) })}
 				</span>
 			</button>
 			{open && (
@@ -113,20 +140,22 @@ export function ActionGroupRows({
 									}
 									disabled={disabled}
 								>
-									<SelectTrigger size="pill" aria-label={`${g.label} for ${subject}`}>
+									<SelectTrigger
+										size="pill"
+										aria-label={t('tools.group.aria', { group: g.label, subject })}
+									>
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										<SelectItem value={SAME} description={`Follows ${AGENT_ACCESS_LABELS[access]}`}>
-											Same as above
+										<SelectItem
+											value={SAME}
+											description={t('tools.group.follows', { level: accessLabel(access) })}
+										>
+											{t('tools.group.same_as_above')}
 										</SelectItem>
 										{offered.map((level) => (
-											<SelectItem
-												key={level}
-												value={level}
-												description={agentGroupEffectLine(level)}
-											>
-												{AGENT_ACCESS_LABELS[level]}
+											<SelectItem key={level} value={level} description={groupEffectLine(level)}>
+												{accessLabel(level)}
 											</SelectItem>
 										))}
 									</SelectContent>

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { PILL_BUTTON } from '@/lib/pill-button'
+import { useTranslation } from 'react-i18next'
 
 export interface AttentionItem {
 	key: string
@@ -15,6 +16,8 @@ export interface AttentionItem {
 	line: string
 	/** The fix: Reconnect or Finish setup. */
 	actionLabel: string
+	/** The same fix spelled out for a screen reader, with the tool's name in it. */
+	actionAriaLabel: string
 	onAction: () => void
 	pending?: boolean
 }
@@ -24,16 +27,17 @@ export interface AttentionItem {
  * Without it a broken tool only shows up inside its own row. Draws nothing when all is well.
  */
 export function NeedsAttentionStrip({ items }: { items: AttentionItem[] }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	if (items.length === 0) return null
 	return (
 		<section
-			aria-label="Needs attention"
+			aria-label={t('integrations.attention.title')}
 			className="mb-6 space-y-1 rounded-2xl border border-warning/40 bg-card p-[18px]"
 		>
 			<h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
 				<span aria-hidden="true" className="size-2 rounded-full bg-warning" />
-				Needs attention
+				{t('integrations.attention.title')}
 			</h2>
 			<ul className="divide-y divide-border-subtle">
 				{items.map((item) => (
@@ -47,12 +51,12 @@ export function NeedsAttentionStrip({ items }: { items: AttentionItem[] }) {
 								className={PILL_BUTTON}
 								disabled={item.pending || !canWrite}
 								onClick={item.onAction}
-								aria-label={`${item.actionLabel} ${item.name}`}
+								aria-label={item.actionAriaLabel}
 							>
 								{item.pending ? (
 									<>
 										<Spinner className="mr-1" />
-										Connecting…
+										{t('integrations.attention.connecting')}
 									</>
 								) : (
 									item.actionLabel

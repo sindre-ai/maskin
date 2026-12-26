@@ -2,6 +2,7 @@ import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { Badge } from '@/components/ui/badge'
 import { useExtensionDeliveries } from '@/hooks/use-extensions'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Last 14 days of committed deliveries, read from the idempotency ledger.
@@ -14,6 +15,7 @@ export function DeliveryHistory({
 	waiting,
 	vendorName,
 }: { workspaceId: string; extensionId: string; waiting: boolean; vendorName: string }) {
+	const { t } = useTranslation('area')
 	const { data, isLoading, isError } = useExtensionDeliveries(workspaceId, extensionId, waiting)
 
 	return (
@@ -22,29 +24,32 @@ export function DeliveryHistory({
 			aria-labelledby="deliveries-heading"
 		>
 			<h2 id="deliveries-heading" className="settings-label">
-				Delivery history
+				{t('extensions.deliveries.title')}
 			</h2>
 			<p className="mt-1 text-[13px]">
-				{data?.committed ?? 0} delivered in the last {data?.windowDays ?? 14} days
+				{t('extensions.deliveries.summary', {
+					committed: data?.committed ?? 0,
+					count: data?.windowDays ?? 14,
+				})}
 			</p>
 
 			<div className="mt-3">
 				{isLoading ? (
 					<ListSkeleton rows={3} />
 				) : isError ? (
-					<p className="text-xs text-error">Could not load deliveries.</p>
+					<p className="text-xs text-error">{t('extensions.deliveries.loadFailed')}</p>
 				) : data && data.deliveries.length > 0 ? (
 					<table className="w-full text-left text-xs">
 						<thead className="text-muted-foreground">
 							<tr>
 								<th scope="col" className="py-1.5 pr-3 font-medium">
-									External ID
+									{t('extensions.deliveries.externalId')}
 								</th>
 								<th scope="col" className="py-1.5 pr-3 font-medium">
-									Received
+									{t('extensions.deliveries.received')}
 								</th>
 								<th scope="col" className="py-1.5 font-medium">
-									Result
+									{t('extensions.deliveries.result')}
 								</th>
 							</tr>
 						</thead>
@@ -58,7 +63,7 @@ export function DeliveryHistory({
 										<RelativeTime date={d.receivedAt} />
 									</td>
 									<td className="py-2">
-										<Badge variant="secondary">Committed</Badge>
+										<Badge variant="secondary">{t('extensions.deliveries.committed')}</Badge>
 									</td>
 								</tr>
 							))}
@@ -66,16 +71,12 @@ export function DeliveryHistory({
 					</table>
 				) : (
 					<p className="text-xs text-muted-foreground">
-						No deliveries yet. Trigger an event in {vendorName} to see your first webhook arrive
-						here.
+						{t('extensions.deliveries.empty', { name: vendorName })}
 					</p>
 				)}
 			</div>
 
-			<p className="mt-3 text-[11px] text-muted-foreground">
-				Older deliveries are pruned after 14 days. This window is our idempotency ledger, not a
-				durable log.
-			</p>
+			<p className="mt-3 text-[11px] text-muted-foreground">{t('extensions.deliveries.note')}</p>
 		</section>
 	)
 }

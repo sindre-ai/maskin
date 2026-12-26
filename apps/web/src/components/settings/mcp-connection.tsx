@@ -6,21 +6,33 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { trackEvent } from '@/lib/analytics'
 import { getApiKey } from '@/lib/auth'
+import i18n from '@/lib/i18n'
 import { TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type PanelTab = 'claude-code' | 'cursor' | 'vscode' | 'claude-desktop' | 'other'
 
 // The Claude tab, then the ChatGPT tab, sit in front of these.
 type TabValue = 'claude' | 'chatgpt' | PanelTab
 
-const tabs: { value: PanelTab; label: string }[] = [
-	{ value: 'claude-code', label: 'Claude Code' },
-	{ value: 'cursor', label: 'Cursor' },
-	{ value: 'vscode', label: 'VS Code' },
-	{ value: 'claude-desktop', label: 'Claude Desktop' },
-	{ value: 'other', label: 'Other' },
-]
+const tabs: PanelTab[] = ['claude-code', 'cursor', 'vscode', 'claude-desktop', 'other']
+
+// App names stay as they are; only the catch-all tab is a word of ours.
+function tabLabel(tab: PanelTab): string {
+	switch (tab) {
+		case 'claude-code':
+			return 'Claude Code'
+		case 'cursor':
+			return 'Cursor'
+		case 'vscode':
+			return 'VS Code'
+		case 'claude-desktop':
+			return 'Claude Desktop'
+		case 'other':
+			return i18n.t('area:tools.mcp.tab_other')
+	}
+}
 
 const KEY_PLACEHOLDER = '<API_KEY>'
 
@@ -76,26 +88,20 @@ function buildPanels(mcpUrl: string, apiKey: string, workspaceId: string) {
 
 	const panels: Record<PanelTab, Panel> = {
 		'claude-code': {
-			steps: [
-				'Run this command in your terminal.',
-				'Run /mcp inside Claude Code to check that maskin is connected.',
-			],
+			steps: [i18n.t('area:tools.mcp.cc_step1'), i18n.t('area:tools.mcp.cc_step2')],
 			blocks: [
 				{
-					label: 'Terminal',
+					label: i18n.t('area:tools.mcp.terminal'),
 					text: `claude mcp add --transport http maskin ${mcpUrl} --header "Authorization: ${headers.Authorization}" --header "X-Workspace-Id: ${workspaceId}"`,
 					holdsKey: true,
 				},
 			],
-			note: 'Add --scope user to make it available in every project.',
+			note: i18n.t('area:tools.mcp.cc_note'),
 		},
 		cursor: {
-			steps: [
-				'Click Add to Cursor and confirm the install.',
-				'Or add the config below to ~/.cursor/mcp.json.',
-			],
+			steps: [i18n.t('area:tools.mcp.cursor_step1'), i18n.t('area:tools.mcp.cursor_step2')],
 			add: {
-				label: 'Add to Cursor',
+				label: i18n.t('area:tools.mcp.add_to_app', { app: 'Cursor' }),
 				buildLink: (key) => buildCursorLink(mcpUrl, key, workspaceId),
 			},
 			blocks: [
@@ -108,28 +114,22 @@ function buildPanels(mcpUrl: string, apiKey: string, workspaceId: string) {
 			],
 		},
 		vscode: {
-			steps: [
-				'Click Add to VS Code, or run this command.',
-				'Open Copilot Chat in agent mode and start maskin from the tools menu.',
-			],
+			steps: [i18n.t('area:tools.mcp.vscode_step1'), i18n.t('area:tools.mcp.vscode_step2')],
 			add: {
-				label: 'Add to VS Code',
+				label: i18n.t('area:tools.mcp.add_to_app', { app: 'VS Code' }),
 				buildLink: (key) => buildVsCodeLink(mcpUrl, key, workspaceId),
 			},
 			blocks: [
 				{
-					label: 'Terminal',
+					label: i18n.t('area:tools.mcp.terminal'),
 					text: `code --add-mcp '${JSON.stringify({ name: 'maskin', type: 'http', url: mcpUrl, headers })}'`,
 					holdsKey: true,
 				},
 			],
-			note: 'Needs VS Code 1.99 or later.',
+			note: i18n.t('area:tools.mcp.vscode_note'),
 		},
 		'claude-desktop': {
-			steps: [
-				'Open Settings, then Developer, then Edit config.',
-				'Add this to claude_desktop_config.json and restart.',
-			],
+			steps: [i18n.t('area:tools.mcp.desktop_step1'), i18n.t('area:tools.mcp.desktop_step2')],
 			blocks: [
 				{
 					label: 'claude_desktop_config.json',
@@ -142,44 +142,43 @@ function buildPanels(mcpUrl: string, apiKey: string, workspaceId: string) {
 					holdsKey: true,
 				},
 			],
-			note: 'Needs Node.js installed.',
+			note: i18n.t('area:tools.mcp.desktop_note'),
 		},
 		other: {
 			steps: [
-				'Add a remote MCP server in your app and paste the server URL.',
-				'Choose Streamable HTTP if asked for a transport.',
-				'Add these two headers to every request.',
+				i18n.t('area:tools.mcp.other_step1'),
+				i18n.t('area:tools.mcp.other_step2'),
+				i18n.t('area:tools.mcp.other_step3'),
 			],
 			blocks: [
-				{ label: 'Server URL', text: mcpUrl, holdsKey: false },
+				{ label: i18n.t('area:tools.mcp.server_url'), text: mcpUrl, holdsKey: false },
 				{
-					label: 'Headers',
+					label: i18n.t('area:tools.mcp.headers'),
 					text: `Authorization: ${headers.Authorization}\nX-Workspace-Id: ${workspaceId}`,
 					holdsKey: true,
 				},
 			],
-			note: 'The Authorization header holds your API key. Keep it private.',
+			note: i18n.t('area:tools.mcp.other_note'),
 		},
 	}
 	return panels
 }
 
 function NoKeyNotice() {
+	const { t } = useTranslation('area')
 	return (
 		<div
 			role="alert"
 			className="flex items-start gap-2.5 rounded-lg border border-ask-border bg-ask-surface px-3.5 py-3 text-[12.5px] leading-[1.55] text-foreground"
 		>
 			<TriangleAlert size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
-			<span>
-				We couldn't find an API key for this session, so the config below has a placeholder. Sign
-				out and back in, then reopen this page.
-			</span>
+			<span>{t('tools.mcp.no_key')}</span>
 		</div>
 	)
 }
 
 export function McpConnectionSection({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	// The Claude tab lists only Claude connections and ChatGPT gets its own.
 	const claudeConnected = useClaudeConnected()
 	const chatGptConnected = useChatGptConnected()
@@ -214,15 +213,18 @@ export function McpConnectionSection({ workspaceId }: { workspaceId: string }) {
 
 	return (
 		<div className="w-full max-w-[1000px]">
-			<h2 className="text-lg font-semibold tracking-tight">Use Maskin in other apps</h2>
-			<p className="mt-1 text-sm text-muted-foreground">
-				Add this workspace as an MCP server in Claude, Cursor or any client that supports MCP.
-			</p>
+			<h2 className="text-lg font-semibold tracking-tight">{t('tools.mcp.title')}</h2>
+			<p className="mt-1 text-sm text-muted-foreground">{t('tools.mcp.subtitle')}</p>
 
-			<div className="settings-label mt-6 mb-2">Add it to your app</div>
+			<div className="settings-label mt-6 mb-2">{t('tools.mcp.add_to_your_app')}</div>
 			<div className="overflow-hidden rounded-xl border border-border">
 				<Tabs value={activeTab} onValueChange={(v) => setChosenTab(v as TabValue)}>
-					<TabsList ref={listRef} variant="line" aria-label="App" className="px-2">
+					<TabsList
+						ref={listRef}
+						variant="line"
+						aria-label={t('tools.mcp.app_aria')}
+						className="px-2"
+					>
 						<TabsTrigger value="claude">
 							Claude
 							<span
@@ -232,7 +234,7 @@ export function McpConnectionSection({ workspaceId }: { workspaceId: string }) {
 										: 'eyebrow ml-1.5 rounded bg-brand-subtle px-1.5 py-0.5 text-brand-subtle-foreground!'
 								}
 							>
-								{claudeConnected ? 'Connected' : 'Sign in'}
+								{claudeConnected ? t('tools.mcp.connected') : t('tools.mcp.sign_in')}
 							</span>
 						</TabsTrigger>
 						<TabsTrigger value="chatgpt">
@@ -244,12 +246,12 @@ export function McpConnectionSection({ workspaceId }: { workspaceId: string }) {
 										: 'eyebrow ml-1.5 rounded bg-brand-subtle px-1.5 py-0.5 text-brand-subtle-foreground!'
 								}
 							>
-								{chatGptConnected ? 'Connected' : 'Sign in'}
+								{chatGptConnected ? t('tools.mcp.connected') : t('tools.mcp.sign_in')}
 							</span>
 						</TabsTrigger>
 						{tabs.map((tab) => (
-							<TabsTrigger key={tab.value} value={tab.value}>
-								{tab.label}
+							<TabsTrigger key={tab} value={tab}>
+								{tabLabel(tab)}
 							</TabsTrigger>
 						))}
 					</TabsList>
@@ -273,7 +275,11 @@ export function McpConnectionSection({ workspaceId }: { workspaceId: string }) {
 										label={block.label}
 										fileName={block.fileName}
 										text={block.text}
-										toastMessage={block.holdsKey ? 'Copied with your API key' : 'Server URL copied'}
+										toastMessage={
+											block.holdsKey
+												? t('tools.mcp.copied_with_key')
+												: t('tools.mcp.server_url_copied')
+										}
 										copyDisabled={block.holdsKey && !hasKey}
 										onCopy={() => trackEvent('mcp_copy', { tab: activeTab })}
 									/>

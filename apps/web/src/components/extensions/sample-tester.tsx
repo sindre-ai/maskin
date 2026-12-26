@@ -4,6 +4,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useExtensionSample } from '@/hooks/use-extensions'
 import type { ExtensionSampleResult, ExtensionWebhookConfig } from '@/lib/api'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Dry run: paste a sample delivery body and see the event it would produce.
@@ -19,6 +20,7 @@ export function SampleTester({
 	/** The config as currently filled in, when it is complete enough to test. */
 	config: ExtensionWebhookConfig | null
 }) {
+	const { t } = useTranslation('area')
 	const sample = useExtensionSample(workspaceId, extensionId)
 	const [payload, setPayload] = useState('')
 	const [result, setResult] = useState<ExtensionSampleResult | null>(null)
@@ -38,15 +40,12 @@ export function SampleTester({
 			aria-labelledby="sample-heading"
 		>
 			<h2 id="sample-heading" className="text-[13px] font-bold">
-				Test with a sample payload
+				{t('extensions.sample.title')}
 			</h2>
-			<p className="text-xs text-muted-foreground">
-				Paste a real webhook body and we'll show the event it would produce. Nothing is saved or
-				sent.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('extensions.sample.description')}</p>
 			<div className="mt-3 grid gap-2">
 				<Label htmlFor="sample-payload" className="sr-only">
-					Sample payload
+					{t('extensions.sample.payload')}
 				</Label>
 				<Textarea
 					id="sample-payload"
@@ -63,12 +62,12 @@ export function SampleTester({
 						onClick={run}
 						disabled={!payload.trim() || sample.isPending}
 					>
-						Run sample
+						{t('extensions.sample.run')}
 					</Button>
 				</div>
 				{sample.isError && (
 					<p role="alert" className="text-xs text-error">
-						Could not run the sample. Check the mapping fields above.
+						{t('extensions.sample.failed')}
 					</p>
 				)}
 				{result && !result.ok && (
@@ -76,18 +75,18 @@ export function SampleTester({
 						role="alert"
 						className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs"
 					>
-						<strong>No event would be produced.</strong> {result.message}
+						<strong>{t('extensions.sample.noEvent')}</strong> {result.message}
 					</p>
 				)}
 				{result?.ok && (
 					<output className="block rounded-md border border-success/40 bg-success/10 px-3 py-2 text-xs">
-						<p className="font-semibold">This delivery would create an event</p>
+						<p className="font-semibold">{t('extensions.sample.wouldCreate')}</p>
 						<dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 font-mono">
-							<dt className="text-muted-foreground">external id</dt>
+							<dt className="text-muted-foreground">{t('extensions.sample.externalId')}</dt>
 							<dd className="break-all">{result.event.externalId}</dd>
-							<dt className="text-muted-foreground">entity type</dt>
+							<dt className="text-muted-foreground">{t('extensions.sample.entityType')}</dt>
 							<dd className="break-all">{result.event.entityType}</dd>
-							<dt className="text-muted-foreground">action</dt>
+							<dt className="text-muted-foreground">{t('extensions.sample.action')}</dt>
 							<dd className="break-all">{result.event.action}</dd>
 						</dl>
 					</output>
