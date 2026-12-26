@@ -15,6 +15,8 @@ const DEFAULT_DAILY_CAP = 2_500
 const TIER1_EXACT = new Set([
 	'agent_session_started',
 	'plan_limit_reached',
+	// Success event of the cap notice bet: one per capped workspace and period, read as a share of plan_limit_reached.
+	'cap_notice_sent',
 	'workspace_usage_snapshot',
 	'chat_session_started',
 	'question_answered',
