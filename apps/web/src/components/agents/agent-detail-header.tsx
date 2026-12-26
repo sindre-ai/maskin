@@ -45,7 +45,8 @@ export function AgentDetailHeader({
 	const outcome = agent.description?.trim() ?? ''
 	// Nothing owned yet: viewers (and loop-managed agents, which only the flow edits) see no row at
 	// all; editors get one tappable "Add what this agent owns" line instead of a dashed placeholder.
-	const showOwns = !!outcome || (canWrite && !isManaged)
+	const canEditOwns = canWrite && !isManaged
+	const showOwns = !!outcome || canEditOwns
 
 	const save = (data: { name?: string; description?: string; initials?: string }, label: string) =>
 		updateActor.mutate(
@@ -106,9 +107,8 @@ export function AgentDetailHeader({
 							fill
 							className={cn(
 								'w-full rounded-none text-[15px]',
-								outcome
-									? 'border-b border-dashed border-border text-foreground'
-									: 'text-muted-foreground',
+								outcome ? 'text-foreground' : 'text-muted-foreground',
+								outcome && canEditOwns && 'border-b border-dashed border-border',
 							)}
 							inputClassName="text-[15px]"
 						/>

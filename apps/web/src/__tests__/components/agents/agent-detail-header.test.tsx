@@ -81,6 +81,33 @@ describe('AgentDetailHeader', () => {
 		})
 		expect(screen.getByText(/^Owns/)).toBeInTheDocument()
 		expect(screen.getByText('Shapes the bet')).toBeInTheDocument()
+		// No edit rights, so no dashed "you can edit this" underline.
+		expect(screen.getByText('Shapes the bet').closest('.border-dashed')).toBeNull()
+	})
+
+	it('draws the dashed underline under text only for someone who can edit', () => {
+		const agent = buildActorResponse({
+			name: 'Planner',
+			description: 'Shapes the bet',
+			type: 'agent',
+		})
+		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
+			wrapper: createWorkspaceWrapper(),
+		})
+		expect(screen.getByText('Shapes the bet').closest('.border-dashed')).not.toBeNull()
+	})
+
+	it('draws no dashed underline under a loop-managed agent that has text', () => {
+		const agent = buildActorResponse({
+			name: 'Managed',
+			description: 'Runs the flow',
+			type: 'agent',
+			installedLoopId: '11111111-1111-4111-8111-111111111111',
+		})
+		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
+			wrapper: createWorkspaceWrapper(),
+		})
+		expect(screen.getByText('Runs the flow').closest('.border-dashed')).toBeNull()
 	})
 
 	it('draws a running agent as a pill with a pulsing dot', () => {
