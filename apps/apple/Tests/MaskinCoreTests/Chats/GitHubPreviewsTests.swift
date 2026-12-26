@@ -15,16 +15,18 @@ private func reply(_ fields: [String: Any]) -> Data {
 	try! JSONSerialization.data(withJSONObject: fields)
 }
 
-private let okPull: [String: Any] = [
-	"ok": true, "kind": "pull", "repo": "sindre-ai/maskin", "number": 2653, "title": "Chat links show state", "state": "open",
-	"author": "octocat", "headBranch": "feat/links", "baseBranch": "main", "updatedAt": "2026-12-20T09:30:00Z",
-]
+private func okPullFields() -> [String: Any] {
+	[
+		"ok": true, "kind": "pull", "repo": "sindre-ai/maskin", "number": 2653, "title": "Chat links show state", "state": "open",
+		"author": "octocat", "headBranch": "feat/links", "baseBranch": "main", "updatedAt": "2026-12-20T09:30:00Z",
+	]
+}
 
 @Suite("GitHub previews: the reply")
 struct GitHubPreviewReplyTests {
 	@Test("an ok reply for a pull request reads every field")
 	func okPull() throws {
-		let preview = try #require(GitHubPreview.parse(reply(okPull), for: pull))
+		let preview = try #require(GitHubPreview.parse(reply(okPullFields()), for: pull))
 		#expect(preview.kind == .pullRequest)
 		#expect(preview.repo == "sindre-ai/maskin")
 		#expect(preview.number == 2653)
@@ -40,7 +42,7 @@ struct GitHubPreviewReplyTests {
 
 	@Test("an issue has no branches and no summary, even if the reply carries them")
 	func okIssue() throws {
-		var fields = okPull
+		var fields = okPullFields()
 		fields["kind"] = "issue"
 		fields["number"] = 12
 		fields["state"] = "closed"
@@ -56,36 +58,36 @@ struct GitHubPreviewReplyTests {
 	func notOk() {
 		#expect(GitHubPreview.parse(reply([:]), for: pull) == nil)
 		#expect(GitHubPreview.parse(reply(["ok": false]), for: pull) == nil)
-		var notOkButFull = okPull
+		var notOkButFull = okPullFields()
 		notOkButFull["ok"] = false
 		#expect(GitHubPreview.parse(reply(notOkButFull), for: pull) == nil)
 		#expect(GitHubPreview.parse(Data("not json".utf8), for: pull) == nil)
 		for missing in ["title", "author", "state"] {
-			var fields = okPull
+			var fields = okPullFields()
 			fields[missing] = nil
 			#expect(GitHubPreview.parse(reply(fields), for: pull) == nil, "without \(missing)")
 		}
-		var odd = okPull
+		var odd = okPullFields()
 		odd["state"] = "locked"
 		#expect(GitHubPreview.parse(reply(odd), for: pull) == nil)
-		var blank = okPull
+		var blank = okPullFields()
 		blank["title"] = "   "
 		#expect(GitHubPreview.parse(reply(blank), for: pull) == nil)
 	}
 
 	@Test("a reply about another thing than the link is never drawn")
 	func mismatch() {
-		var otherRepo = okPull
+		var otherRepo = okPullFields()
 		otherRepo["repo"] = "someone-else/maskin"
 		#expect(GitHubPreview.parse(reply(otherRepo), for: pull) == nil)
-		var otherNumber = okPull
+		var otherNumber = okPullFields()
 		otherNumber["number"] = 1
 		#expect(GitHubPreview.parse(reply(otherNumber), for: pull) == nil)
-		var otherKind = okPull
+		var otherKind = okPullFields()
 		otherKind["kind"] = "issue"
 		#expect(GitHubPreview.parse(reply(otherKind), for: pull) == nil)
 		// An issue is never merged or a draft.
-		var mergedIssue = okPull
+		var mergedIssue = okPullFields()
 		mergedIssue["kind"] = "issue"
 		mergedIssue["number"] = 12
 		mergedIssue["state"] = "merged"
@@ -106,7 +108,7 @@ struct GitHubPreviewReplyTests {
 
 	@Test("a date with or without fractional seconds is read")
 	func dates() throws {
-		var fields = okPull
+		var fields = okPullFields()
 		fields["updatedAt"] = "2026-12-20T09:30:00.123Z"
 		#expect(try #require(GitHubPreview.parse(reply(fields), for: pull)).updatedAt != nil)
 		fields["updatedAt"] = "yesterday"
@@ -203,7 +205,7 @@ private final class ScriptedReader: GitHubPreviewReading, @unchecked Sendable {
 	}
 }
 
-private final class TestClock: @unchecked Sendable {
+private final class GitHubPreviewClock: @unchecked Sendable {
 	private let lock = NSLock()
 	private var current = Date(timeIntervalSince1970: 1_000_000)
 	var date: Date { lock.withLock { current } }
@@ -219,7 +221,7 @@ struct GitHubPreviewStoreTests {
 	@Test("nothing is known until a read finishes, then the preview is held for 60 seconds")
 	func cachesForAMinute() async {
 		let reader = ScriptedReader([.ok(sample), .ok(sample)])
-		let clock = TestClock()
+		let clock = GitHubPreviewClock()
 		let store = GitHubPreviewStore(reader: reader, now: { clock.date })
 		#expect(store.lookup(pull) == nil)
 		#expect(store.needsRead(pull))
@@ -251,7 +253,7 @@ struct GitHubPreviewStoreTests {
 	@Test("a failed read changes nothing that is on screen")
 	func failedReadKeepsWhatWasKnown() async {
 		let reader = ScriptedReader([.ok(sample), .failed])
-		let clock = TestClock()
+		let clock = GitHubPreviewClock()
 		let store = GitHubPreviewStore(reader: reader, now: { clock.date })
 		await store.resolve([pull])
 		clock.advance(61)
@@ -264,7 +266,7 @@ struct GitHubPreviewStoreTests {
 	@Test("a failed first read leaves the plain chip and tries again after a minute")
 	func failedFirstRead() async {
 		let reader = ScriptedReader([.failed, .ok(sample)])
-		let clock = TestClock()
+		let clock = GitHubPreviewClock()
 		let store = GitHubPreviewStore(reader: reader, now: { clock.date })
 		await store.resolve([pull])
 		#expect(store.preview(for: pull) == nil)
