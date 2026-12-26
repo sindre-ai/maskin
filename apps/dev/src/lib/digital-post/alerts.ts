@@ -32,7 +32,8 @@ export interface DigitalPostAlert {
 }
 
 export interface AlertSender {
-	send(alert: DigitalPostAlert): Promise<unknown>
+	/** True when a card was written. False (nothing sent, or already sent today) is tried again next cycle. */
+	send(alert: DigitalPostAlert): Promise<boolean>
 }
 
 export interface FailureAlerterOptions {
@@ -44,6 +45,8 @@ export interface FailureAlerterOptions {
 
 interface Seen {
 	firstSeen: number
+	/** Listed by Digital Post with an id we cannot use, so it can never be fetched. */
+	unusable?: boolean
 	lastFailure?: { stage: string; error: string }
 }
 
@@ -73,6 +76,8 @@ export class FailureAlerter implements PollReporter {
 	private readonly urgentAfterMs: number
 	private readonly letters = new Map<string, Seen>()
 	private lastListOk: number
+	/** Ids that failed the id check in the cycle being reported, joined to the letters at list_ok. */
+	private unusableIds: string[] = []
 	/** Alerts already sent this UTC day, so the database is not asked every ten minutes. */
 	private readonly sentToday = new Map<string, string>()
 
@@ -86,16 +91,28 @@ export class FailureAlerter implements PollReporter {
 	async report(event: PollEvent): Promise<void> {
 		const at = this.now()
 		switch (event.kind) {
-			case 'list_ok':
+			case 'invalid_ids':
+				// Sent just before list_ok in the same cycle. Letters we cannot fetch are still waiting.
+				this.unusableIds = event.ids
+				break
+			case 'list_ok': {
 				this.lastListOk = at
+				const listed = new Set([...event.ids, ...this.unusableIds])
 				for (const id of event.ids) {
 					if (!this.letters.has(id)) this.letters.set(id, { firstSeen: at })
 				}
+				for (const id of this.unusableIds) {
+					const seen = this.letters.get(id) ?? { firstSeen: at }
+					seen.unusable = true
+					this.letters.set(id, seen)
+				}
+				this.unusableIds = []
 				// A letter no longer listed was received, here or elsewhere: nothing left to alert on.
 				for (const id of [...this.letters.keys()]) {
-					if (!event.ids.includes(id)) this.letters.delete(id)
+					if (!listed.has(id)) this.letters.delete(id)
 				}
 				break
+			}
 			case 'letter_failed': {
 				const seen = this.letters.get(event.id) ?? { firstSeen: at }
 				seen.lastFailure = { stage: event.stage, error: event.error }
@@ -137,9 +154,11 @@ export class FailureAlerter implements PollReporter {
 			const level = this.level(at - seen.firstSeen)
 			if (!level) continue
 			const age = at - seen.firstSeen
-			const why = seen.lastFailure
-				? `The last try failed while ${STAGE_WORDS[seen.lastFailure.stage] ?? seen.lastFailure.stage}: ${oneLine(seen.lastFailure.error)}`
-				: 'It has not been processed yet.'
+			const why = seen.unusable
+				? 'The id Digital Post gave for it could not be used, so it cannot be downloaded.'
+				: seen.lastFailure
+					? `The last try failed while ${STAGE_WORDS[seen.lastFailure.stage] ?? seen.lastFailure.stage}: ${oneLine(seen.lastFailure.error)}`
+					: 'It has not been processed yet.'
 			await this.send({
 				causeKey: `digital_post_stuck:${id}:${level}`,
 				level,
@@ -147,7 +166,7 @@ export class FailureAlerter implements PollReporter {
 					level === 'urgent'
 						? 'A Digital Post letter will be sent back to Virk soon'
 						: 'A Digital Post letter has not been received for a day',
-				rationale: `Letter ${id} has been waiting for ${hours(age)} and is not saved yet. ${why} If it is not received within 7 days of arriving, Digital Post sends it back to Virk. We first saw it on ${dateOf(seen.firstSeen)}, so treat about ${dateOf(seen.firstSeen + RETURN_WINDOW_MS)} as the last safe day. You get one note per day while this lasts.`,
+				rationale: `Letter ${oneLine(id)} has been waiting for ${hours(age)} and is not saved yet. ${why} If it is not received within 7 days of arriving, Digital Post sends it back to Virk. We first saw it on ${dateOf(seen.firstSeen)}, so treat about ${dateOf(seen.firstSeen + RETURN_WINDOW_MS)} as the last safe day. You get one note per day while this lasts.`,
 			})
 		}
 	}
@@ -156,8 +175,10 @@ export class FailureAlerter implements PollReporter {
 		const day = new Date(this.now()).toISOString().slice(0, 10)
 		if (this.sentToday.get(alert.causeKey) === day) return
 		try {
-			await this.opts.sender.send(alert)
-			this.sentToday.set(alert.causeKey, day)
+			// Only a card that was written counts. The sender also returns false when the database
+			// failed or there is no owner, and then the next cycle must try again. If a card already
+			// went out today the sender says so with false and writes nothing, so this stays safe.
+			if (await this.opts.sender.send(alert)) this.sentToday.set(alert.causeKey, day)
 		} catch {
 			// Not marked as sent, so the next cycle tries again. The poller must keep receiving.
 		}

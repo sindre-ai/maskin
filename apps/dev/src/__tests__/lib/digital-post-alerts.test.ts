@@ -15,11 +15,13 @@ const T0 = Date.parse('2026-12-26T08:00:00Z')
 function setup() {
 	const clock = { now: T0 }
 	const sent: DigitalPostAlert[] = []
-	let broken = false
+	let broken: false | 'throw' | 'false' = false
 	const sender: AlertSender = {
 		async send(a) {
-			if (broken) throw new Error('db down')
+			if (broken === 'throw') throw new Error('db down')
+			if (broken === 'false') return false
 			sent.push(a)
+			return true
 		},
 	}
 	const alerter = new FailureAlerter({ sender, now: () => clock.now })
@@ -28,7 +30,7 @@ function setup() {
 		advance(ms: number) {
 			clock.now += ms
 		},
-		breakSender(v: boolean) {
+		breakSender(v: false | 'throw' | 'false') {
 			broken = v
 		},
 		/** One poll cycle as the poller reports it: a list, then what happened, then the end. */
@@ -36,8 +38,11 @@ function setup() {
 			ids: string[],
 			failures: Array<{ id: string; stage?: 'save' | 'parse'; error?: string }> = [],
 			done: string[] = [],
+			invalid: string[] = [],
 		) {
-			const events: PollEvent[] = [{ kind: 'list_ok', listed: ids.length, ids }]
+			const events: PollEvent[] = []
+			if (invalid.length > 0) events.push({ kind: 'invalid_ids', ids: invalid })
+			events.push({ kind: 'list_ok', listed: ids.length, ids })
 			for (const f of failures) {
 				events.push({
 					kind: 'letter_failed',
@@ -165,11 +170,59 @@ describe('when the alert cannot be sent', () => {
 		const { cycle, sent, advance, breakSender } = setup()
 		await cycle(['L1'])
 		advance(25 * HOUR)
-		breakSender(true)
+		breakSender('throw')
 		await expect(cycle(['L1'])).resolves.toBeUndefined()
 		expect(sent).toHaveLength(0)
 		breakSender(false)
 		await cycle(['L1'])
 		expect(sent).toHaveLength(1)
+	})
+
+	it('tries again when the sender says nothing was sent, as the real one does on a database error', async () => {
+		const { cycle, sent, advance, breakSender } = setup()
+		await cycle(['L1'])
+		advance(25 * HOUR)
+		breakSender('false')
+		await cycle(['L1'])
+		expect(sent).toHaveLength(0)
+		advance(10 * 60 * 1000)
+		breakSender(false)
+		await cycle(['L1'])
+		expect(sent).toHaveLength(1)
+		// Once a card is written it is not asked for again the same day.
+		advance(10 * 60 * 1000)
+		await cycle(['L1'])
+		expect(sent).toHaveLength(1)
+	})
+})
+
+describe('a letter whose id cannot be used', () => {
+	it('still warns at 24 hours and goes urgent at 72, because it is waiting and never saved', async () => {
+		const { cycle, sent, advance } = setup()
+		await cycle([], [], [], ['bad id'])
+		advance(23 * HOUR)
+		await cycle([], [], [], ['bad id'])
+		expect(sent).toHaveLength(0)
+		advance(2 * HOUR)
+		await cycle([], [], [], ['bad id'])
+		expect(sent).toHaveLength(1)
+		expect(sent[0]).toMatchObject({
+			level: 'warning',
+			causeKey: 'digital_post_stuck:bad id:warning',
+		})
+		expect(sent[0]?.rationale).toContain('id Digital Post gave for it could not be used')
+		advance(48 * HOUR)
+		await cycle([], [], [], ['bad id'])
+		expect(sent.at(-1)?.level).toBe('urgent')
+	})
+
+	it('stops when the letter is no longer listed', async () => {
+		const { cycle, sent, advance } = setup()
+		await cycle(['L1'], [], [], ['bad id'])
+		advance(20 * HOUR)
+		await cycle(['L1'], [], [], ['bad id'])
+		advance(10 * HOUR)
+		await cycle(['L1'])
+		expect(sent.map((s) => s.causeKey)).toEqual(['digital_post_stuck:L1:warning'])
 	})
 })
