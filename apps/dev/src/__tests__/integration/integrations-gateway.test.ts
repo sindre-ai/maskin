@@ -183,12 +183,12 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 		const text = (payload: unknown) => ({
 			content: [{ type: 'text', text: JSON.stringify(payload) }],
 		})
-		const counted = async () => {
+		const counted = async (expectedInBody = '"result"') => {
 			const s = await setup()
 			const res = await post(appFor(s.reader.id), s.ws.id, call('list_issues'))
 			// The agent still gets the whole answer.
 			expect(res.status).toBe(200)
-			expect(await res.text()).toContain('"result"')
+			expect(await res.text()).toContain(expectedInBody)
 			await vi.waitFor(() => expect(toolCalledMock).toHaveBeenCalledTimes(1))
 			const { rows, empty, outcome } = toolCalledMock.mock.calls[0]?.[0] ?? {}
 			return { rows, empty, outcome }
@@ -233,7 +233,12 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 
 		it('reports null when the provider answers with something that is not JSON-RPC', async () => {
 			fetchMock.mockImplementation(async () => new Response('<html>nope</html>', { status: 200 }))
-			expect(await counted()).toEqual({ outcome: 'success', rows: null, empty: null })
+			// Not JSON-RPC, so the agent gets the provider's own body, not a result.
+			expect(await counted('<html>nope</html>')).toEqual({
+				outcome: 'success',
+				rows: null,
+				empty: null,
+			})
 		})
 
 		it('still reports an upstream failure as an error with no count', async () => {
