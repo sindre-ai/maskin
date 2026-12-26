@@ -629,28 +629,16 @@ app.openapi(rawUploadRoute, (async (c) => {
 
 	// The bytes are stored under their final key. Anything the caller expected differently
 	// is thrown away before a row exists.
-	const mismatch =
-		query.expected_size_bytes !== undefined && query.expected_size_bytes !== streamed.sizeBytes
-			? {
-					field: 'expected_size_bytes',
-					message: 'The uploaded size does not match the expected size',
-					expected: String(query.expected_size_bytes),
-					received: String(streamed.sizeBytes),
-				}
-			: query.expected_sha256 !== undefined && query.expected_sha256 !== streamed.sha256
-				? {
-						field: 'expected_sha256',
-						message: 'The uploaded bytes do not match the expected sha256',
-						expected: query.expected_sha256,
-						received: streamed.sha256,
-					}
-				: undefined
-	if (mismatch) {
+	const verdict = evaluateStreamedFileWrite({
+		sizeBytes: streamed.sizeBytes,
+		sha256: streamed.sha256,
+		mimeType,
+		expectedSizeBytes: query.expected_size_bytes,
+		expectedSha256: query.expected_sha256,
+	})
+	if (!verdict.ok) {
 		await removePartialObject(storage, storageKey)
-		return c.json(
-			createApiError('VALIDATION_ERROR', `${mismatch.message}. Nothing was saved.`, [mismatch]),
-			422,
-		)
+		return c.json(fileWriteFailureBody(verdict.failure), verdict.failure.status)
 	}
 
 	let created: typeof files.$inferSelect

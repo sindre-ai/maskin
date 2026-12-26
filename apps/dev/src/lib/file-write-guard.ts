@@ -168,8 +168,8 @@ export interface StreamedFileWriteInput {
 	mimeType: string
 	expectedSizeBytes?: number
 	expectedSha256?: string
-	/** The stored file as it is now, read under the row lock. */
-	previous: { sizeBytes: number }
+	/** The stored file as it is now, read under the row lock. Left out for a new file: no shrink check. */
+	previous?: { sizeBytes: number }
 	allowShrink?: boolean
 	/** Skips the shrink check (FILE_WRITE_GUARD_DISABLED). */
 	guardDisabled?: boolean
@@ -191,7 +191,7 @@ export function evaluateStreamedFileWrite(
 		return fail(checksumMismatchFailure(input.expectedSha256, input.sha256))
 	}
 	let shrinkOverridden = false
-	if (!input.guardDisabled) {
+	if (!input.guardDisabled && input.previous) {
 		const blocked = shrinkFailure(input.previous.sizeBytes, input.sizeBytes, input.mimeType)
 		if (blocked) {
 			if (!input.allowShrink) return fail(blocked)

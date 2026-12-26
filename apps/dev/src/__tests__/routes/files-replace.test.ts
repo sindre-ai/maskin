@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ViewerReadOnlyError } from '../../lib/workspace-auth'
 import { buildFile, buildWorkspaceMember } from '../factories'
 import { createImportTestApp } from '../setup'
 
@@ -237,6 +238,12 @@ describe('PUT /api/files/:id/upload', () => {
 
 		it('returns 403 for a viewer and stores nothing', async () => {
 			const app = createImportTestApp(filesRoutes, '/api/files')
+			// app-factory's onError is what turns ViewerReadOnlyError into a 403 in the real app.
+			app.app.onError((err, c) =>
+				err instanceof ViewerReadOnlyError
+					? c.json({ error: { code: err.name } }, 403)
+					: c.json({ error: { message: err.message } }, 500),
+			)
 			const objects = useMemoryStorage(app)
 			const file = buildFile({ workspaceId })
 			app.mockResults.selectQueue = [

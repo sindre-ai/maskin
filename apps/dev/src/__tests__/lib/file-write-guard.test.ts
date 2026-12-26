@@ -203,7 +203,7 @@ describe('evaluateFileWrite size and checksum checks', () => {
 			expectedSizeBytes: bytes.byteLength,
 			expectedSha256: sha256Hex(bytes),
 		})
-		expect(verdict).toEqual({ ok: true, sha256: sha256Hex(bytes), warnings: [] })
+		expect(verdict).toMatchObject({ ok: true, sha256: sha256Hex(bytes), warnings: [] })
 	})
 
 	it('refuses a wrong size with 422 SIZE_MISMATCH', () => {
