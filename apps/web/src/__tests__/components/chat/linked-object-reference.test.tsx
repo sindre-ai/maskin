@@ -68,7 +68,7 @@ const renderChip = () =>
 
 // The status ring inside the chip's link, when there is one. The type is an icon.
 const chipRings = () =>
-	Array.from(screen.getByRole('link').querySelectorAll<SVGElement>('svg[role="img"]'))
+	Array.from(screen.getByRole('link').querySelectorAll<SVGElement>('svg[viewBox="0 0 18 18"]'))
 
 describe('ObjectReferenceChip', () => {
 	beforeEach(() => useObject.mockReset())
@@ -190,7 +190,9 @@ describe('ObjectReferenceChip plate', () => {
 		renderChip()
 		const rings = chipRings()
 		expect(rings).toHaveLength(1)
-		expect(rings[0]).toHaveAttribute('aria-label', 'Status in review')
+		// The chip's own name says the status, so the ring is decorative: hidden, no title text.
+		expect(rings[0]).toHaveAttribute('aria-hidden', 'true')
+		expect(rings[0].querySelector('title')).toBeNull()
 		expect(rings[0].querySelector('circle[stroke-dasharray="14.1 18.85"]')).not.toBeNull()
 		expect(screen.getByRole('link').querySelector('span.rounded-full')).toBeNull()
 		expect(rings[0].getAttribute('class')).not.toContain('text-status-')
