@@ -5,6 +5,7 @@ import type {
 	MandatGrant,
 	MandatProtection,
 	MandatSnapshot,
+	MandatStepUp,
 	MandatStrings,
 	MandatThing,
 	ProtectionChange,
@@ -64,6 +65,8 @@ export function MandatPage({
 	const [confirmResumeAll, setConfirmResumeAll] = useState(false)
 	const [stopFailed, setStopFailed] = useState(false)
 	const [stopPending, setStopPending] = useState(false)
+	const [offerFailed, setOfferFailed] = useState<string | null>(null)
+	const [offerPending, setOfferPending] = useState<string | null>(null)
 	const agent = data.agents.find((a) => a.id === agentId) ?? data.agents[0]
 	const headingId = useId()
 
@@ -116,6 +119,15 @@ export function MandatPage({
 		if (alone(r)) counts.alone += 1
 		else if (r === 'ask' || r === 'check') counts.ask += 1
 		else counts.none += 1
+	}
+
+	// An offer shows only while the grant still sits on the rung it was worked out for.
+	const offers: Array<{ offer: MandatStepUp; thing: MandatThing; from: Rung }> = []
+	for (const offer of data.stepUps ?? []) {
+		if (offer.agent !== agent.id) continue
+		const th = rows.find((r) => r.id === offer.thing)
+		const from = grantOf.get(`${agent.id}:${offer.thing}`)?.rung
+		if (th && from && from !== offer.to) offers.push({ offer, thing: th, from })
 	}
 
 	return (
@@ -258,6 +270,70 @@ export function MandatPage({
 				)
 			) : (
 				<>
+					{offers.length > 0 ? (
+						<ul className="mandat-offers" aria-label={t('stepup.title')}>
+							{offers.map(({ offer, thing: th, from }) => {
+								const key = `${offer.agent}:${offer.thing}`
+								return (
+									<li key={key} className="mandat-offer">
+										<h3 className="mandat-subtitle">
+											{t('stepup.heading', { thing: th.name, agent: agent.name })}
+										</h3>
+										<p className="mandat-offer-line">
+											{t('stepup.clean', { n: String(offer.clean) })}
+										</p>
+										{offer.checkerAgreed === null ? null : (
+											<p className="mandat-offer-line">
+												{t('stepup.checker', { n: String(offer.checkerAgreed) })}
+											</p>
+										)}
+										<p className="mandat-offer-line">
+											{t('stepup.bound', { percent: String(offer.boundPercent) })}
+										</p>
+										{offerFailed === key ? (
+											<p className="mandat-error" role="alert">
+												{t('error.save')}
+											</p>
+										) : null}
+										<div className="mandat-sheet-actions">
+											<button
+												type="button"
+												className="mandat-button mandat-primary"
+												disabled={!data.canEdit || offerPending === key}
+												title={data.canEdit ? undefined : t('readonly')}
+												onClick={async () => {
+													setOfferPending(key)
+													setOfferFailed(null)
+													try {
+														const answer = await onRungChange({
+															requestId: crypto.randomUUID(),
+															agent: agent.id,
+															thing: th.id,
+															from,
+															to: offer.to,
+															via: 'card',
+														})
+														if (answer.ok) {
+															setNotice(
+																t('toast.saved', { thing: th.name, rung: t(`rung.${offer.to}`) }),
+															)
+														} else setOfferFailed(key)
+													} catch {
+														setOfferFailed(key)
+													} finally {
+														setOfferPending(null)
+													}
+												}}
+											>
+												{t('stepup.accept', { rung: t(`rung.${offer.to}`) })}
+											</button>
+										</div>
+									</li>
+								)
+							})}
+						</ul>
+					) : null}
+
 					<p className="mandat-summary" aria-live="polite">
 						{t('page.summary', {
 							alone: String(counts.alone),

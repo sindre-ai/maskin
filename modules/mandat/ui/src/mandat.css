@@ -235,6 +235,26 @@
 	background: var(--mandat-surface-sunken);
 }
 
+.mandat-offers {
+	list-style: none;
+	margin: 0 0 12px;
+	padding: 0;
+	display: grid;
+	gap: 8px;
+}
+
+.mandat-offer {
+	padding: 12px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface);
+}
+
+.mandat-offer-line {
+	margin: 4px 0 0;
+	font-size: 14px;
+}
+
 .mandat-floor-list {
 	margin: 8px 0 0;
 	padding-left: 18px;

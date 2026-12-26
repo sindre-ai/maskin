@@ -18,6 +18,12 @@ import { groupsOf } from '../integrations/tool-groups'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
 import { loadAgentsOfWorkspace } from './agents-of-workspace'
 import { loadMandateRows } from './rows'
+import {
+	type LoadStepUpEvidence,
+	type PageStepUp,
+	noStepUpEvidence,
+	stepUpsFor,
+} from './step-up-offers'
 import { toolRowKind } from './tool-call'
 import { type PageTool, toolsOfProvider } from './tool-tags'
 
@@ -104,6 +110,8 @@ export interface GrantsPage {
 	agents: Array<{ id: string; name: string }>
 	things: PageThing[]
 	grants: PageGrant[]
+	/** Step-ups a person may tap. Empty until a grant has enough answers a person saw. */
+	stepUps: PageStepUp[]
 	floors: Array<{ id: string; name: string }>
 }
 
@@ -148,6 +156,8 @@ export function composeGrantsPage(input: {
 	grants: readonly Grant[]
 	rows: readonly GrantRow[]
 	stops?: readonly PageStop[]
+	/** Where the answers a person saw come from. Defaults to none, so no step-up is offered. */
+	stepUpEvidence?: LoadStepUpEvidence
 }): GrantsPage {
 	const things = new Map<string, PageThing>()
 	for (const agent of input.agents) {
@@ -193,13 +203,15 @@ export function composeGrantsPage(input: {
 			})
 		}
 	}
+	const sortedThings = [...things.values()].sort((a, b) => a.name.localeCompare(b.name))
 	return {
 		v: 1,
 		canEdit: input.canEdit,
 		stops: [...(input.stops ?? [])],
 		agents: input.agents,
-		things: [...things.values()].sort((a, b) => a.name.localeCompare(b.name)),
+		things: sortedThings,
 		grants,
+		stepUps: stepUpsFor(grants, sortedThings, input.stepUpEvidence ?? noStepUpEvidence),
 		floors: FLOOR_IDS.map((id) => ({ id, name: FLOOR_LABELS[id] })),
 	}
 }

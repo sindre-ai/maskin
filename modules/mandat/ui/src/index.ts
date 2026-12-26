@@ -17,6 +17,7 @@ export {
 	type MandatProtection,
 	type MandatSnapshot,
 	type MandatStop,
+	type MandatStepUp,
 	type MandatStrings,
 	type MandatThing,
 	type MandatTool,
