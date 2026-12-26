@@ -15,11 +15,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 const SAVE_FAILED = "Couldn't save. Try again."
 const DUPLICATE = 'Already on this agent.'
 const TOO_MANY = `An agent can have up to ${TAG_MAX_COUNT} tags.`
-const HINT = "An agent's team is its first tag in A to Z order, so it sits in one team."
+const HINT = 'The first tag, A to Z, is the team.'
 
 /**
  * The tags of one agent, in its page header: removable chips, a "+ Add tag" control that opens an
- * inline field, and a line saying the first tag in A to Z order is the team. Enter adds and saves;
+ * inline field, and a line saying the first tag, A to Z, is the team. Enter adds and saves;
  * the x on a chip removes and saves. A failed save puts the chips back and says so. A viewer sees
  * the chips with no add or remove.
  *
