@@ -20,6 +20,7 @@ import {
 	SearchEverythingRow,
 } from '@/components/shared/list-search/list-search-parts'
 import { PageSearchInput } from '@/components/shared/page-search-input'
+import { PendingChangeBadge, PendingChangeCount } from '@/components/shared/pending-change-count'
 import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
@@ -617,6 +618,8 @@ export function AgentsIndexView({
 				</div>
 			)}
 
+			<PendingChangeCount kind="agent" />
+
 			{sortedRows.length === 0 ? (
 				narrowed ? (
 					<ListEmptyState
@@ -783,8 +786,11 @@ function AgentRowItem({
 					className="size-8 shrink-0"
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-					<span className="truncate text-[15px] font-semibold text-foreground">
-						{highlightText(agent.name, query)}
+					<span className="flex min-w-0 items-center gap-2">
+						<span className="truncate text-[15px] font-semibold text-foreground">
+							{highlightText(agent.name, query)}
+						</span>
+						<PendingChangeBadge kind="agent" id={agent.id} />
 					</span>
 					<Tooltip>
 						<TooltipTrigger asChild>

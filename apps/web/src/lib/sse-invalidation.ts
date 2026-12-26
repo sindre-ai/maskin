@@ -91,6 +91,16 @@ function invalidate(
 	return queryClient.invalidateQueries({ ...filters, refetchType: 'none' }, options)
 }
 
+/**
+ * A change an agent asked for on a locked agent or trigger was proposed, approved, rejected or voided:
+ * the card on the item page and the counts on the lists look again. Only those events, so the burst of
+ * actor events an agent writes as it works does not refetch them.
+ */
+function invalidatePendingChanges(queryClient: QueryClient, workspaceId: string, action: string) {
+	if (!action.startsWith('change_')) return
+	invalidate(queryClient, { queryKey: queryKeys.pendingItemChanges.all(workspaceId) })
+}
+
 function scheduleTrailingRefetch(
 	queryClient: QueryClient,
 	timerKey: string,
@@ -313,6 +323,7 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 			break
 		case 'trigger':
 			invalidate(queryClient, { queryKey: queryKeys.triggers.all(workspaceId) })
+			invalidatePendingChanges(queryClient, workspaceId, event.action)
 			if (event.action === 'trigger_fired') {
 				// Loop-detail "Latest activity" is a join through metadata.trigger_ids
 				// keyed to the trigger — we don't know which loop from the payload,
@@ -406,6 +417,7 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 		// and emits only an `installed_loop` event, never an `actor` one — so the agent list kept
 		// the old name.
 		case 'installed_loop':
+			invalidatePendingChanges(queryClient, workspaceId, event.action)
 			// Agents PATCH their own row as they work, so a busy minute is a burst of actor events.
 			scheduleTrailingRefetch(
 				queryClient,

@@ -116,6 +116,13 @@ export type GuardOutcome =
 			refusal: null
 			/** Set when this write turns the lock on or off. The route reports it once the write lands. */
 			lockChangedTo: boolean | null
+			/**
+			 * True when an agent's change to a locked item was let through on purpose so the route can
+			 * finish its own validation first: the route must then store it with proposeChange and answer
+			 * with that refusal, and must not write. Only set when the caller asked for it (see
+			 * `deferProposal`) and the operation can be a proposal.
+			 */
+			propose?: boolean
 	  }
 
 const KIND_LABEL: Record<LockKind, string> = { agent: 'agent', trigger: 'trigger' }
@@ -148,8 +155,9 @@ function lockChangeRefusal(kind: LockKind) {
  *
  * - An agent that would change the lock is refused with 403, on a locked or an unlocked item.
  * - An unlocked item, or a person: the route runs as before.
- * - A locked item and an agent: refused with 423. Task 2 turns single-item edits into stored
- *   proposals; here a refusal is only a refusal.
+ * - A locked item and an agent: refused with 423. A single-item edit or reset is kept as a pending
+ *   change a person can approve (proposeChange, called by the route once it has validated the
+ *   request: pass deferProposal and act on `propose`). Every other operation is a plain refusal.
  *
  * `payload` is the validated request body for an update, so the guard can see whether it carries
  * edit_locked and whether that changes the stored value.
@@ -166,6 +174,12 @@ export async function guardEdit(
 		entity?: LockedEntity
 		/** Test seam: the operations an agent may do while locked. Defaults to ALLOWED_WHILE_LOCKED. */
 		allowedWhileLocked?: ReadonlySet<EditOperation>
+		/**
+		 * An update or reset by an agent on a locked item is not refused here: the outcome says
+		 * `propose` and the route stores it after its own validation, so an invalid request is a 400
+		 * and never becomes a card a person cannot approve.
+		 */
+		deferProposal?: boolean
 	},
 ): Promise<GuardOutcome> {
 	const adapter = ADAPTERS[args.kind]
@@ -190,6 +204,9 @@ export async function guardEdit(
 	if (!locked || isPerson) return { refusal: null, lockChangedTo }
 
 	if (!(args.allowedWhileLocked ?? ALLOWED_WHILE_LOCKED).has(args.operation)) {
+		if (args.deferProposal && (args.operation === 'update' || args.operation === 'reset')) {
+			return { refusal: null, lockChangedTo, propose: true }
+		}
 		return { refusal: lockedRefusal(args.kind) }
 	}
 

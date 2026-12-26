@@ -120,6 +120,7 @@ import objectNextStepRoutes from './routes/object-next-step'
 import objectOutcomeRoutes from './routes/object-outcome'
 import objectsRoutes from './routes/objects'
 import openaiAppsChallengeRoutes from './routes/openai-apps-challenge'
+import pendingItemChangesRoutes from './routes/pending-item-changes'
 import pilotGateRoutes from './routes/pilot-gate'
 import publicBetStrategistRoutes from './routes/public-bet-strategist'
 import publicLandingEventsRoutes from './routes/public-landing-events'
@@ -627,6 +628,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/objects', objectCheckResultsRoutes)
 	app.route('/api/objects', objectHeldSendsRoutes)
 	app.route('/api/held-sends', heldSendsRoutes)
+	app.route('/api/pending-item-changes', pendingItemChangesRoutes)
 	app.route('/api/objects', objectDoneWhenRoutes)
 	app.route('/api/objects', objectOutcomeRoutes)
 	app.route('/api/objects', objectGoAheadRoutes)

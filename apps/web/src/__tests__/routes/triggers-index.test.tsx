@@ -18,6 +18,11 @@ vi.mock('@tanstack/react-router', async () => {
 vi.mock('@/lib/workspace-context', () => ({
 	useWorkspace: () => ({ workspaceId: 'ws-1', workspace: {} }),
 }))
+// The pending-change count and badge read a query client; this file tests the page, so they are stubbed.
+vi.mock('@/components/shared/pending-change-count', () => ({
+	PendingChangeCount: () => null,
+	PendingChangeBadge: () => null,
+}))
 vi.mock('@/hooks/use-can-write', () => ({ useCanWrite: () => true }))
 vi.mock('@/hooks/use-document-title', () => ({ useDocumentTitle: () => {} }))
 vi.mock('@/hooks/use-actors', () => ({

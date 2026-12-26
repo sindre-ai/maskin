@@ -1,6 +1,7 @@
 import { PageHeader } from '@/components/layout/page-header'
 import { EditLockToggle } from '@/components/shared/edit-lock-toggle'
 import { Skeleton } from '@/components/shared/loading-skeleton'
+import { PendingChangeCard } from '@/components/shared/pending-change-card'
 import { QueryStateError } from '@/components/shared/query-state'
 import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
@@ -247,6 +248,15 @@ function TriggerDetailRoute() {
 					) : undefined
 				}
 			/>
+			{isCreated && (
+				<div className="mx-auto mb-4 w-full min-w-0 max-w-[700px] px-4 sm:px-0">
+					<PendingChangeCard
+						kind="trigger"
+						id={triggerId}
+						locked={trigger?.metadata?.edit_locked === true}
+					/>
+				</div>
+			)}
 			<TriggerForm
 				workspaceId={workspaceId}
 				workspace={workspace}
