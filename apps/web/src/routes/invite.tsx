@@ -42,8 +42,12 @@ function InviteHeading({ title, children }: { title: string; children?: React.Re
 
 // Hard navigation, as signup does: the stored key just changed, so drop every
 // cached query (workspace list, flags) rather than reconcile them.
-function enterWorkspace(workspaceId: string) {
-	window.location.assign(`/${workspaceId}`)
+// An invite sent from a first-routine result names the chat that holds it: land there, so the
+// colleague opens the result at once. Any other invite lands on the workspace home as before.
+function enterWorkspace(workspaceId: string, conversationId?: string) {
+	window.location.assign(
+		conversationId ? `/${workspaceId}/chats/${conversationId}` : `/${workspaceId}`,
+	)
 }
 
 function InvitePage() {
@@ -108,9 +112,9 @@ function InvitePage() {
 
 	const apiKey = getApiKey()
 	const actor = getStoredActor()
-	const onJoined = (workspaceId: string) => {
+	const onJoined = (workspaceId: string, conversationId?: string) => {
 		setOutcome('joined')
-		enterWorkspace(workspaceId)
+		enterWorkspace(workspaceId, conversationId)
 	}
 
 	if (apiKey && actor) {
@@ -152,7 +156,7 @@ function AuthenticatedAccept({
 	invite: InvitePreview
 	actorEmail: string
 	matches: boolean
-	onJoined: (workspaceId: string) => void
+	onJoined: (workspaceId: string, conversationId?: string) => void
 	onFull: () => void
 	onSignedOut: () => void
 }) {
@@ -164,7 +168,7 @@ function AuthenticatedAccept({
 		setError('')
 		try {
 			const result = await api.invites.accept(token)
-			onJoined(result.workspaceId)
+			onJoined(result.workspaceId, result.conversationId)
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 403 && err.code === 'SEAT_CAP_EXCEEDED') {
 				onFull()
@@ -264,7 +268,7 @@ function SignedOutAccept({
 }: {
 	token: string
 	invite: InvitePreview
-	onJoined: (workspaceId: string) => void
+	onJoined: (workspaceId: string, conversationId?: string) => void
 	onFull: () => void
 }) {
 	const [mode, setMode] = useState<'signup' | 'signin'>('signup')
@@ -316,14 +320,14 @@ function SignedOutAccept({
 						email: result.actor.email,
 					})
 				}
-				onJoined(result.workspaceId)
+				onJoined(result.workspaceId, result.conversationId)
 			} else {
 				const actor = await api.auth.login({ email: invite.inviteEmail, password })
 				setApiKey(actor.api_key)
 				setStoredActor({ id: actor.id, name: actor.name, type: actor.type, email: actor.email })
 				try {
 					const result = await api.invites.accept(token)
-					onJoined(result.workspaceId)
+					onJoined(result.workspaceId, result.conversationId)
 				} catch (err) {
 					// Signed in, but the accept itself failed: the Authorization
 					// header now carries the key, so a retry needs no re-login.

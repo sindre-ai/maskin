@@ -317,6 +317,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Create a workspace, change settings, or change who is in a workspace and with what role.
 	'GET /api/invites',
 	'POST /api/invites',
+	'POST /api/invites/from-result',
 	'DELETE /api/invites/:id',
 	'POST /api/invites/:id/resend',
 	'POST /api/workspaces',
