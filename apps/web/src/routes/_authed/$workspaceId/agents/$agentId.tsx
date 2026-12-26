@@ -6,7 +6,8 @@ import { QueryStateError } from '@/components/shared/query-state'
 import { RouteError } from '@/components/shared/route-error'
 import { useActor, useAgent, useCreateActor, useUpdateActor } from '@/hooks/use-actors'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { type AgentTab, DEFAULT_AGENT_TAB, parseAgentTab } from '@/lib/agent-detail'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
+import { type AgentTab, parseAgentTab, resolveAgentTab } from '@/lib/agent-detail'
 import { trackAgentOpened } from '@/lib/analytics'
 import { ApiError } from '@/lib/api'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -16,7 +17,8 @@ import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/agents/$agentId')({
 	component: AgentDetailPage,
-	// `?tab=sessions` opens a tab directly; anything else (the retired `overview` too) is Setup.
+	// `?tab=sessions` opens a tab directly; anything else is the page's first tab (Setup, or Overview on
+	// the simpler page).
 	validateSearch: (search: Record<string, unknown>): { tab?: AgentTab } => ({
 		tab: parseAgentTab(search.tab),
 	}),
@@ -27,8 +29,13 @@ function AgentDetailPage() {
 	const { agentId } = Route.useParams()
 	const { tab } = Route.useSearch()
 	const navigate = Route.useNavigate()
+	// Read once, here: the simpler page and the current one are two draws of the same view.
+	const simplified = useFeatureFlag('simpler-agent-page')
 	const onTabChange = (next: AgentTab) =>
-		navigate({ search: { tab: next === DEFAULT_AGENT_TAB ? undefined : next }, replace: true })
+		navigate({
+			search: { tab: next === resolveAgentTab(undefined, simplified) ? undefined : next },
+			replace: true,
+		})
 	const { workspaceId } = useWorkspace()
 	// Use list-derived hook to check existence (returns undefined for new IDs, no 404)
 	const { data: agentListItem, isLoading } = useAgent(agentId, workspaceId)
@@ -81,7 +88,14 @@ function AgentDetailPage() {
 
 	// Once created, render the full document editor (fetches full detail)
 	if (isCreated) {
-		return <AgentDetailLoaded agentId={agentId} tab={tab} onTabChange={onTabChange} />
+		return (
+			<AgentDetailLoaded
+				agentId={agentId}
+				tab={tab}
+				onTabChange={onTabChange}
+				simplified={simplified}
+			/>
+		)
 	}
 
 	// Create mode — show form with all sections
@@ -104,10 +118,12 @@ function AgentDetailLoaded({
 	agentId,
 	tab,
 	onTabChange,
+	simplified,
 }: {
 	agentId: string
 	tab?: AgentTab
 	onTabChange: (tab: AgentTab) => void
+	simplified: boolean
 }) {
 	const { data: agent, isLoading, isError, error, refetch } = useActor(agentId)
 
@@ -154,5 +170,12 @@ function AgentDetailLoaded({
 		)
 	}
 
-	return <AgentDetailView agent={agent} tab={tab ?? DEFAULT_AGENT_TAB} onTabChange={onTabChange} />
+	return (
+		<AgentDetailView
+			agent={agent}
+			tab={resolveAgentTab(tab, simplified)}
+			onTabChange={onTabChange}
+			simplified={simplified}
+		/>
+	)
 }

@@ -83,6 +83,12 @@ describe('tool groups', () => {
 		expect(listed).toBeLessThan(registered.size / 2)
 	})
 
+	it('lists register_end_state for an agent that holds no group', () => {
+		createMcpServer({ ...config, toolGroups: [] })
+		expect(disabledNames()).not.toContain('register_end_state')
+		expect(groupOfTool('register_end_state')).toBeUndefined()
+	})
+
 	it('lists everything when no groups are set', () => {
 		createMcpServer({ ...config, firmLookups: true })
 		expect(disabledNames()).toEqual([])

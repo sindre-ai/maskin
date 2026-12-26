@@ -83,6 +83,9 @@ actor FakeAgentDetailAPI: AgentDetailAPI {
 	var resetCalls = 0
 	var stopped: [String] = []
 	var delay: Duration?
+	/// What the active-sessions request returns, and the session total the server reports.
+	var activeRows: [AgentSession] = []
+	var totalValue: Int?
 	/// Throw after applying a write, like a response lost on the wire.
 	var dropNextResponse = false
 	private(set) var keys: [String] = []
@@ -112,7 +115,18 @@ actor FakeAgentDetailAPI: AgentDetailAPI {
 	}
 
 	func profile(agentID: String) async throws -> AgentProfile { profileValue }
-	func sessions(agentID: String, limit: Int) async throws -> [AgentSession] { sessionRows }
+	func set(active: [AgentSession], total: Int? = nil) {
+		activeRows = active
+		totalValue = total
+	}
+	func sessions(agentID: String, limit: Int) async throws -> [AgentSession] {
+		Array(sessionRows.prefix(limit))
+	}
+	func sessions(agentID: String, limit: Int, offset: Int) async throws -> [AgentSession] {
+		Array(sessionRows.dropFirst(offset).prefix(limit))
+	}
+	func activeSessions(agentID: String) async throws -> [AgentSession] { activeRows }
+	func sessionTotal(agentID: String) async throws -> Int? { totalValue }
 
 	func run(agentID: String, prompt: String?, idempotencyKey: String) async throws -> AgentStatus {
 		if let delay { try await Task.sleep(for: delay) }

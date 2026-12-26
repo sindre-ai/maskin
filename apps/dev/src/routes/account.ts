@@ -10,12 +10,17 @@ import type { Database } from '@maskin/db'
 import {
 	actors,
 	apiKeys,
+	commentMentions,
+	conversationParticipants,
 	deviceAuthCodes,
 	deviceTokens,
 	forYouDismissals,
+	jobGoAheads,
 	liveActivityCards,
 	liveActivityFollows,
 	liveActivityTokens,
+	messageReactions,
+	messageThreadReads,
 	notificationPreferences,
 	notifications,
 	oauthGrants,
@@ -27,13 +32,15 @@ import {
 	starState,
 	subscriptions,
 	userDisplaySettings,
+	voiceSessions,
 	webPushSubscriptions,
+	workspaceInvitations,
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
 import { accountDeletionPreviewSchema, deleteAccountSchema } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { accountDeletionPreview, isSoleHuman } from '../lib/account-deletion'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
@@ -56,7 +63,9 @@ import type { SessionManager } from '../services/session-manager'
 // What deletion does, and does not do:
 //   - It ERASES the person: name, email, password and API key are overwritten, so the account can
 //     no longer sign in, the email is free to register again, and nothing identifies them.
-//   - It removes their memberships, read/star/subscription state, inbox and display settings.
+//   - It removes their memberships, read/star/subscription state, inbox and display settings, chat
+//     membership, reactions and read pointers, mentions, job go-aheads and voice calls, and blanks
+//     their address on invitations. The list is shared with the data request scripts.
 //   - It does NOT delete what they wrote or created. Objects, comments, messages and files belong
 //     to the workspaces they were made in; they stay, attributed to "Deleted user". Rewriting other
 //     people's workspaces is not ours to do, and the actor row is what keeps those records intact.
@@ -239,6 +248,28 @@ app.openapi(deleteRoute, async (c) => {
 		// Receipt intakes hold the person's receiving address and allowed senders; their command keys
 		// cascade with them. Receipt files already saved stay as ordinary files of the flow.
 		await tx.delete(receiptIntakes).where(eq(receiptIntakes.createdBy, actorId))
+		// The person's own activity on content that stays (chats, comments, jobs). The rows hang on
+		// kept messages, conversations and objects, but they are theirs: read pointers, reactions,
+		// chat membership (join, mute, read), who was mentioned (no foreign key), their yes for a
+		// job, and their voice calls (tool calls cascade; any transcript file in storage stays).
+		await tx.delete(messageThreadReads).where(eq(messageThreadReads.actorId, actorId))
+		await tx.delete(messageReactions).where(eq(messageReactions.actorId, actorId))
+		await tx.delete(conversationParticipants).where(eq(conversationParticipants.actorId, actorId))
+		await tx.delete(commentMentions).where(eq(commentMentions.actorId, actorId))
+		await tx.delete(jobGoAheads).where(eq(jobGoAheads.grantedBy, actorId))
+		await tx.delete(voiceSessions).where(eq(voiceSessions.humanActorId, actorId))
+		// Invitations to other people's workspaces keep their row but not the person's address. The
+		// column is not null and pending addresses are unique per workspace, so each row gets its own
+		// placeholder instead of an empty string.
+		if (actor.email) {
+			await tx
+				.update(workspaceInvitations)
+				.set({
+					email: sql`'deleted-' || ${workspaceInvitations.id}::text || '@deleted.invalid'`,
+					updatedAt: new Date(),
+				})
+				.where(sql`lower(${workspaceInvitations.email}) = lower(${actor.email})`)
+		}
 
 		// The row stays (records elsewhere reference it) but nothing about the person does. Every
 		// key is revoked, then its hash row erased, and the legacy plaintext column is cleared; null

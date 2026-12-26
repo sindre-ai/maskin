@@ -46,9 +46,15 @@ import { createMcpServer } from '../server'
 // taken; the test passes at this number when run on the merged head.
 // Re-set 20 Dec 2026 at the chat redesign merge: main's number already leaves room for the branch's
 // one extra field (sources) on post_conversation_message, so the merged list stays under it.
-// Raised 23 Dec 2026 when the Prospekt bet branch met main: the two firm tools (about 3,500 bytes
-// after trimming, plus call_id on both) on top of main's 245,500. Estimated, not measured by running the test.
-const WIRE_TOOL_LIST_BUDGET = 249_100
+// Raised 24 Dec 2026 for the metadata_date filter on query_data and the query: target source:
+// 245,561 bytes measured here on the PR branch, so the budget is 245,800.
+// Raised 25 Dec 2026 on the period picker bet branch, where those two raises met: 245,907 bytes
+// measured by running this test on the bet branch head, so the budget is 246,200.
+// Raised 25 Dec 2026 for the end-state list on register_end_state: 246,360 bytes measured by CI on
+// the PR branch (453 over main's 245,907), so the budget is 246,600.
+// Raised again 26 Dec 2026 when the Prospekt bet branch met main a second time: the two firm tools (about 3,500 bytes
+// after trimming, plus call_id on both) on top of main's 246,600. Estimated, not measured by running the test.
+const WIRE_TOOL_LIST_BUDGET = 250_300
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

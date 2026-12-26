@@ -194,6 +194,29 @@ describe('InputQueue', () => {
 			expect(received).toEqual(['turn3\n'])
 		})
 
+		it('drops turns acknowledged mid-connection, and ignores a stale epoch', async () => {
+			const queue = new InputQueue()
+			await queue.registerStream('s1', async () => true)
+			await queue.enqueue('s1', 'turn1\n')
+			await queue.enqueue('s1', 'turn2\n')
+
+			// The guest fed turn1 on its one long-lived connection and said so.
+			expect(queue.acknowledge('s1', 1, queue.epoch)).toBe(true)
+			// A mark from another process's seq space must not delete live turns.
+			expect(queue.acknowledge('s1', 2, 'other-epoch')).toBe(false)
+
+			const received: string[] = []
+			await queue.registerStream(
+				's1',
+				async (line) => {
+					received.push(line)
+					return true
+				},
+				0,
+			)
+			expect(received).toEqual(['turn2\n'])
+		})
+
 		it('does not replay an acked turn on a later reconnect', async () => {
 			const queue = new InputQueue()
 			await queue.registerStream('s1', async () => true)

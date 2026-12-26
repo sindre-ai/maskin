@@ -28,6 +28,14 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates the simpler agent page on web (task [Build simpler agent page on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e78c76bb-d114-43a2-a109-912a442bc2dd)):
+	 * the page opens on Overview (who the agent is, what it is working on, the queue, recent runs),
+	 * Setup, Triggers, Items and Computer are tabs, and the Agents list row reads "Working on X · 3 queued".
+	 * Actor-scoped, frontend only: the agent page and the Agents list each read it once. Off means both
+	 * look as they do today. No data, API or migration change. Retire once it is on for everyone.
+	 */
+	SIMPLER_AGENT_PAGE: 'simpler-agent-page',
+	/**
 	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
 	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
 	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and

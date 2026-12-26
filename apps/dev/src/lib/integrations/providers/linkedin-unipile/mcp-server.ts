@@ -286,9 +286,10 @@ export function registerLinkedInMcpInstance(
 	 * with text, or a saved draft with no approval. Throws the refusal when a row or a hard floor holds
 	 * it. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row is the owner's
 	 * standing approval, so it returns true only when that row's result passed; at Full (always_allow)
-	 * the rules can only tighten. A post or a comment is public, an invitation or an InMail is a first
-	 * contact whatever the records say, and a message is first contact until the records can show the
-	 * person wrote first.
+	 * the rules can only tighten. A post or a comment is public, an InMail is a first contact whatever
+	 * the records say, and a message is first contact until the records can show the person wrote first.
+	 * An invitation is first contact too, but at Full the first contact floor is waived for it (the
+	 * owner set the Connection requests group to Full); at Draft it stays.
 	 */
 	const applyRules = async (
 		kind: string,

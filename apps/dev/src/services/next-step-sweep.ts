@@ -36,16 +36,15 @@ import type { Database } from '@maskin/db'
 import {
 	events,
 	actors,
-	forYouWithdrawals,
 	nextStepSweepClaims,
 	nextSteps,
 	objects,
 	sessions,
 } from '@maskin/db/schema'
-import { isDecisionExpired, parseCommentDecision } from '@maskin/shared'
 import { and, eq, gte, inArray, isNull, min, notInArray, or, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { type DriverWakeReason, trackDriverWoken } from '../lib/analytics/driver-woken-events'
+import { DECISION_CARD_MAX_AGE_MS, isDecisionCardLive } from '../lib/decision-card-live'
 import { FLAGS, getFeatureFlagConfig, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import {
@@ -69,8 +68,6 @@ export const MAX_OBJECTS_PER_QUEUE_RUN = 25
 export const MAX_WAKES_PER_AGENT_PER_TICK = 3
 const HOUR_MS = 60 * 60_000
 const DAY_MS = 24 * HOUR_MS
-/** A decision card older than this is not looked at. Cards expire within days. */
-const DECISION_CARD_MAX_AGE_MS = 14 * DAY_MS
 /** Objects looked at per workspace per tick. The rest wait for the next tick. */
 const CANDIDATES_PER_WORKSPACE = 500
 
@@ -229,6 +226,7 @@ export async function findObjectsWithLiveDecisionCard(
 			actorId: events.actorId,
 			entityId: events.entityId,
 			data: events.data,
+			createdAt: events.createdAt,
 		})
 		.from(events)
 		.where(
@@ -243,27 +241,7 @@ export async function findObjectsWithLiveDecisionCard(
 	const covered = new Set<string>()
 	for (const card of cards) {
 		if (covered.has(card.entityId) || card.actorId !== driverByObject.get(card.entityId)) continue
-		const decision = parseCommentDecision((card.data as { decision?: unknown } | null)?.decision)
-		if (!decision || isDecisionExpired(decision, now)) continue
-		const [answered] = await db
-			.select({ id: events.id })
-			.from(events)
-			.where(
-				and(
-					eq(events.entityId, card.entityId),
-					eq(events.action, 'commented'),
-					sql`${events.id} > ${card.id}`,
-					sql`${events.actorId} <> ${card.actorId}`,
-				),
-			)
-			.limit(1)
-		if (answered) continue
-		const [withdrawn] = await db
-			.select({ id: forYouWithdrawals.sourceCommentId })
-			.from(forYouWithdrawals)
-			.where(eq(forYouWithdrawals.sourceCommentId, card.id))
-			.limit(1)
-		if (!withdrawn) covered.add(card.entityId)
+		if (await isDecisionCardLive(db, card, now)) covered.add(card.entityId)
 	}
 	return covered
 }

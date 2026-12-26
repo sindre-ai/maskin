@@ -24,33 +24,24 @@ import { toast } from 'sonner'
 export function AgentDetailHeader({
 	agent,
 	portrait,
+	setupLine,
 }: {
 	agent: ActorResponse
 	/** Derived once by the detail view, which also owns the run/pause action it
 	 *  publishes to the nav row (mockup 2351). */
 	portrait: PortraitStatus
+	/** The simpler page's muted "skills, tools, Prompt" line under the name. It also leaves out
+	 *  "Works in", which moves to Setup. */
+	setupLine?: React.ReactNode
 }) {
 	const { workspaceId } = useWorkspace()
 	const updateActor = useUpdateActor(workspaceId)
 	const { data: members } = useWorkspaceMembers(workspaceId)
-	const { data: loops } = useLoops(workspaceId)
 	const canChangeAvatar = isCurrentActorAdmin(members)
 	// A loop-managed agent's identity is owned by its loop — fork to edit.
 	const isManaged = !!agent.installedLoopId
 
 	const outcome = agent.description?.trim() || 'No outcome set yet'
-
-	// "Works in": the flows this agent runs, A to Z. A row with none is not drawn.
-	const flows = useMemo(
-		() =>
-			(loops ?? [])
-				.filter((loop) => loop.agentIds.includes(agent.id))
-				.map((loop) => ({ id: loop.id, name: loop.name?.trim() || 'Untitled flow' }))
-				.sort((a, b) =>
-					a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }),
-				),
-		[loops, agent.id],
-	)
 
 	const save = (data: { name?: string; description?: string; initials?: string }, label: string) =>
 		updateActor.mutate(
@@ -130,23 +121,42 @@ export function AgentDetailHeader({
 						/>
 					</p>
 				)}
-				{flows.length > 0 && (
-					<div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
-						<span>Works in</span>
-						{flows.map((flow) => (
-							<Link
-								key={flow.id}
-								to="/$workspaceId/loops/$loopId"
-								params={{ workspaceId, loopId: flow.id }}
-								className="rounded-full border border-border px-3 py-0.5 text-[13px] font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-							>
-								{flow.name}
-							</Link>
-						))}
-					</div>
-				)}
+				{setupLine}
+				{!setupLine && <AgentWorksIn agent={agent} />}
 			</div>
 		</header>
+	)
+}
+
+/** "Works in": the flows this agent runs, A to Z. Nothing is drawn when it runs in none. */
+export function AgentWorksIn({ agent }: { agent: ActorResponse }) {
+	const { workspaceId } = useWorkspace()
+	const { data: loops } = useLoops(workspaceId)
+	const flows = useMemo(
+		() =>
+			(loops ?? [])
+				.filter((loop) => loop.agentIds.includes(agent.id))
+				.map((loop) => ({ id: loop.id, name: loop.name?.trim() || 'Untitled flow' }))
+				.sort((a, b) =>
+					a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }),
+				),
+		[loops, agent.id],
+	)
+	if (flows.length === 0) return null
+	return (
+		<div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+			<span>Works in</span>
+			{flows.map((flow) => (
+				<Link
+					key={flow.id}
+					to="/$workspaceId/loops/$loopId"
+					params={{ workspaceId, loopId: flow.id }}
+					className="rounded-full border border-border px-3 py-0.5 text-[13px] font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{flow.name}
+				</Link>
+			))}
+		</div>
 	)
 }
 
