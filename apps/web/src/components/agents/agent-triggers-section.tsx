@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useTriggers, useUpdateTrigger } from '@/hooks/use-triggers'
+import { useTriggerSummaries, useUpdateTrigger } from '@/hooks/use-triggers'
 import type { ActorResponse, TriggerResponse } from '@/lib/api'
 import { useWorkspace } from '@/lib/workspace-context'
 import { usesItemDriverTarget } from '@maskin/shared'
@@ -30,7 +30,7 @@ function sortTriggers(a: TriggerResponse, b: TriggerResponse): number {
  */
 export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
 	const { workspaceId } = useWorkspace()
-	const { data: triggers, isLoading } = useTriggers(workspaceId)
+	const { data: triggers, isLoading } = useTriggerSummaries(workspaceId)
 	const [showAll, setShowAll] = useState(false)
 	const [createOpen, setCreateOpen] = useState(false)
 	const canWrite = useCanWrite()
