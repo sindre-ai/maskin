@@ -66,8 +66,9 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 				} else {
 					await expect(panel).toBeHidden()
 					await expect(inline).toBeVisible()
-					await expect(inline.getByText('Driver')).toBeVisible()
-					await expect(inline.getByText('Updated')).toBeVisible()
+					// exact: the default match is a substring, so 'Driver' also finds the 'No driver' value.
+					await expect(inline.getByText('Driver', { exact: true })).toBeVisible()
+					await expect(inline.getByText('Updated', { exact: true })).toBeVisible()
 				}
 			}
 
