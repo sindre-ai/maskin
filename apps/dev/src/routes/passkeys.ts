@@ -46,7 +46,9 @@ export function _resetPasskeyLimiters(): void {
 const ceremonyResponse = z.record(z.unknown())
 const challengeId = z.string().min(1).max(100)
 
-const anyJson = z.record(z.unknown())
+// The challenge id plus the browser's WebAuthn options. The options are the library's own JSON, so
+// they are typed as any here: a record of unknown makes Hono's response type collapse to never.
+const optionsResponse = z.object({ challenge_id: z.string(), options: z.any() })
 const errorResponses = {
 	400: { content: { 'application/json': { schema: errorSchema } }, description: 'Refused' },
 	404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not available' },
@@ -94,7 +96,7 @@ app.openapi(
 		summary: 'Start a sign-in with a passkey',
 		responses: {
 			200: {
-				content: { 'application/json': { schema: anyJson } },
+				content: { 'application/json': { schema: optionsResponse } },
 				description: 'A one-time challenge for the browser',
 			},
 			...errorResponses,
@@ -180,7 +182,7 @@ app.openapi(
 		},
 		responses: {
 			200: {
-				content: { 'application/json': { schema: anyJson } },
+				content: { 'application/json': { schema: optionsResponse } },
 				description: 'A one-time challenge for the browser',
 			},
 			409: {
@@ -295,7 +297,7 @@ app.openapi(
 		summary: 'Start adding a passkey to the signed-in account',
 		responses: {
 			200: {
-				content: { 'application/json': { schema: anyJson } },
+				content: { 'application/json': { schema: optionsResponse } },
 				description: 'A one-time challenge for the browser',
 			},
 			...errorResponses,
