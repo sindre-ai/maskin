@@ -292,7 +292,7 @@ export function ListRow({
 					</Link>
 					{betStatus &&
 						showBetStatusIndicator &&
-						betStatus.state !== 'idle' &&
+						(betStatus.state !== 'idle' || betStatus.workState) &&
 						(workStatePopover ? (
 							<WorkStatePopover result={betStatus} object={object} workspaceId={workspaceId} />
 						) : (

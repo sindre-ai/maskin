@@ -857,6 +857,9 @@ function ObjectsRoute() {
 	// misclassify any bet whose child tasks fell into the second page as
 	// `idle`) and are gated on whether any bets are actually visible so tabs
 	// like `insight` never pay for tasks + rels they don't render.
+	// The one read of the work-state-roll-up flag: off keeps the bet chip as it shipped (72 hour rule,
+	// "progressing"), on rolls the state up from the tasks (working, waiting, stalled, idle, done).
+	const betWorkStateFlag = useFeatureFlag('work-state-roll-up')
 	const hasVisibleBets = useMemo(
 		() => visibleObjects.some((o) => o.type === 'bet'),
 		[visibleObjects],
@@ -888,17 +891,18 @@ function ObjectsRoute() {
 	const betStatuses = useMemo<Map<string, BetStatusResult>>(() => {
 		if (!hasVisibleBets || !workspaceTasks || !breaksIntoRels) return new Map()
 		const bets = visibleObjects.filter((o) => o.type === 'bet')
-		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date())
-	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
+		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date(), {
+			workState: betWorkStateFlag,
+		})
+	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects, betWorkStateFlag])
 	// Done-of-total on bet rows (work-state-roll-up flag). Reads the task and
 	// breaks_into sets loaded above, so it adds no query. Flag off: undefined,
 	// and the rows render as before.
-	const betWorkState = useFeatureFlag('work-state-roll-up')
 	const betProgress = useMemo(() => {
-		if (!betWorkState || !hasVisibleBets || !workspaceTasks || !breaksIntoRels) return undefined
+		if (!betWorkStateFlag || !hasVisibleBets || !workspaceTasks || !breaksIntoRels) return undefined
 		const bets = visibleObjects.filter((o) => o.type === 'bet')
 		return buildBetProgress(bets, workspaceTasks, breaksIntoRels)
-	}, [betWorkState, hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
+	}, [betWorkStateFlag, hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
 
 	// Bet status is rendered beside the title (not as its own column), so
 	// its show/hide toggle lives in the same `columnVisibility` map as the real

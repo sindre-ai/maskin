@@ -1,5 +1,5 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
-import { DOT_COLOR, ROW_TEXT, STATE_LABEL } from '@/components/shared/indicator-badge'
+import { DOT_COLOR, ROW_TEXT, rowLabel } from '@/components/shared/indicator-badge'
 import { LastOutputBox } from '@/components/shared/last-output-box'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useActor } from '@/hooks/use-actors'
@@ -10,6 +10,7 @@ import type { BetStatusResult, WorkTaskRef } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { formatDurationCoarse } from '@/lib/format-duration'
 import { Link } from '@tanstack/react-router'
+import { Check } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const HOUR_MS = 60 * 60 * 1000
@@ -70,7 +71,10 @@ export function WorkStatePopover({
 	const closedOutside = useRef(false)
 	const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 	const state = result.state
-	const line = workStateLine(result)
+	// The roll-up writes its own muted line; results built by hand fall back to the local one.
+	const line = result.mutedLine ?? workStateLine(result)
+	const label = rowLabel(result)
+	const staticDot = result.workState && state === 'progressing'
 
 	const clearCloseTimer = useCallback(() => {
 		if (closeTimer.current) clearTimeout(closeTimer.current)
@@ -112,7 +116,7 @@ export function WorkStatePopover({
 						ROW_TEXT[state],
 						className,
 					)}
-					aria-label={`Work state: ${STATE_LABEL[state]}.${line ? ` ${line}.` : ''} Show details`}
+					aria-label={`Work state: ${label}.${line ? ` ${line}.` : ''} Show details`}
 					aria-haspopup="dialog"
 					aria-expanded={open}
 					onClick={(e) => {
@@ -138,15 +142,19 @@ export function WorkStatePopover({
 						closeTimer.current = setTimeout(() => changeOpen(false), 150)
 					}}
 				>
-					<span
-						aria-hidden="true"
-						className={cn(
-							'inline-block h-2 w-2 shrink-0 rounded-full',
-							DOT_COLOR[state],
-							state === 'waiting_on_human' && 'ring-2 ring-error/25',
-						)}
-					/>
-					{STATE_LABEL[state]}
+					{result.workState && state === 'done' ? (
+						<Check aria-hidden="true" className="h-3 w-3 shrink-0" />
+					) : (
+						<span
+							aria-hidden="true"
+							className={cn(
+								'inline-block h-2 w-2 shrink-0 rounded-full',
+								staticDot ? 'bg-success' : DOT_COLOR[state],
+								state === 'waiting_on_human' && 'ring-2 ring-error/25',
+							)}
+						/>
+					)}
+					{label}
 				</button>
 			</PopoverAnchor>
 			<PopoverContent
@@ -199,6 +207,7 @@ const HEADER: Record<BetStatusResult['state'], string> = {
 	waiting_on_human: 'Waiting on a person',
 	stalled: 'Stalled',
 	idle: 'Idle',
+	done: 'Done',
 }
 
 function WorkStatePopoverBody({
@@ -262,7 +271,7 @@ function WorkStatePopoverBody({
 				<StalledSession result={result} object={object} workspaceId={workspaceId} />
 			)}
 
-			{state === 'idle' && (
+			{(state === 'idle' || state === 'done') && (
 				<p className="text-xs text-muted-foreground">No agent is working on this right now.</p>
 			)}
 		</div>

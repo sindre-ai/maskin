@@ -93,6 +93,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Closing a link is not exposed as an MCP tool yet, so a mat_ token does not get it in v1.
 	'POST /api/relationships/:id/close',
 
+	// Feeds the structured Timeline rows in the web app. Not called by any MCP tool, so not offered to a mat_ token in v1.
+	'GET /api/objects/:id/session-activity',
+
 	// Not called by any MCP tool, so not offered to a mat_ token in v1. Rehearsal is a person's
 	// switch and verdict, and a delegated model credential must not read or judge its own run.
 	'GET /api/rehearsal/summary',
@@ -200,6 +203,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/objects/:id/outcome',
 	'GET /api/objects/:id/references',
 	'GET /api/objects/:id/held-sends',
+	// The work-state popover reads this from the web app, and no MCP tool calls it.
+	'GET /api/objects/:id/session-activity',
 	'DELETE /api/objects/:id/star',
 	'POST /api/objects/:id/star',
 	'POST /api/objects/:id/undo-write',
