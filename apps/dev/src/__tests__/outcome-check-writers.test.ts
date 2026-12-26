@@ -73,6 +73,15 @@ const WRITERS: Record<string, Writer> = {
 			via: 'not-an-agent-route',
 			note: 'Server sync of a meeting from Skjald. Not an agent call and not a task or bet.',
 		},
+	'lib/decision-evidence.ts :: { metadata: nextMeta, status: nextStatus, updatedAt: new Date() }': {
+		via: 'not-an-agent-route',
+		note: 'The evidence sweep marks a decision record reversed. It only touches decision-type records, never a task or bet status, and runs from the server sweep.',
+	},
+	"lib/decision-evidence.ts :: { metadata: { ...meta, evidence: withMark(meta.evidence, 'ignored') }, updatedAt: new Date(), }":
+		{
+			via: 'not-an-agent-route',
+			note: 'The evidence sweep adds the ignored mark to a decision record. It only sets metadata on decision-type records, never a task or bet status.',
+		},
 	'services/import-processor.ts :: { ...next, updatedAt: new Date() }': {
 		via: 'not-an-agent-route',
 		note: 'A person-run import.',
