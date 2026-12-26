@@ -48,12 +48,39 @@ describe('AgentDetailHeader', () => {
 		expect(screen.getByText('Idle')).toBeInTheDocument()
 	})
 
-	it('falls back when the agent has no description', () => {
+	it('offers an Add row without the Owns label when the agent owns nothing yet', () => {
 		const agent = buildActorResponse({ name: 'Unclaimed', description: null, type: 'agent' })
 		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
 			wrapper: createWorkspaceWrapper(),
 		})
-		expect(screen.getByText('No outcome set yet')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Edit outcome' })).toHaveTextContent(
+			'Add what this agent owns',
+		)
+		expect(screen.queryByText(/^Owns/)).toBeNull()
+		expect(screen.queryByText('No outcome set yet')).toBeNull()
+	})
+
+	it('hides the Owns row from a viewer when the agent owns nothing yet', () => {
+		const agent = buildActorResponse({ name: 'Unclaimed', description: null, type: 'agent' })
+		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
+			wrapper: createWorkspaceWrapper({ role: 'viewer' }),
+		})
+		expect(screen.queryByText(/^Owns/)).toBeNull()
+		expect(screen.queryByText('Add what this agent owns')).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Edit outcome' })).toBeNull()
+	})
+
+	it('still shows what the agent owns to a viewer', () => {
+		const agent = buildActorResponse({
+			name: 'Planner',
+			description: 'Shapes the bet',
+			type: 'agent',
+		})
+		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
+			wrapper: createWorkspaceWrapper({ role: 'viewer' }),
+		})
+		expect(screen.getByText(/^Owns/)).toBeInTheDocument()
+		expect(screen.getByText('Shapes the bet')).toBeInTheDocument()
 	})
 
 	it('draws a running agent as a pill with a pulsing dot', () => {

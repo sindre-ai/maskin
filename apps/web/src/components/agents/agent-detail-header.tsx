@@ -41,7 +41,11 @@ export function AgentDetailHeader({
 	// A loop-managed agent's identity is owned by its loop — fork to edit.
 	const isManaged = !!agent.installedLoopId
 
-	const outcome = agent.description?.trim() || 'No outcome set yet'
+	const canWrite = useCanWrite()
+	const outcome = agent.description?.trim() ?? ''
+	// Nothing owned yet: viewers (and loop-managed agents, which only the flow edits) see no row at
+	// all; editors get one tappable "Add what this agent owns" line instead of a dashed placeholder.
+	const showOwns = !!outcome || (canWrite && !isManaged)
 
 	const save = (data: { name?: string; description?: string; initials?: string }, label: string) =>
 		updateActor.mutate(
@@ -88,24 +92,28 @@ export function AgentDetailHeader({
 						<AgentStatusPill status={portrait} pulse />
 					</span>
 				</div>
-				<p className="flex items-baseline gap-1.5 text-[15px] text-muted-foreground">
-					<span className="shrink-0 text-muted-foreground">Owns</span>
-					<EditableField
-						value={agent.description ?? ''}
-						displayValue={outcome}
-						label="Outcome"
-						readOnly={isManaged}
-						maxLength={ACTOR_DESCRIPTION_MAX_LENGTH}
-						placeholder="What does this agent own?"
-						onSave={(next) => save({ description: next }, 'the outcome')}
-						fill
-						className={cn(
-							'w-full rounded-none border-b border-dashed border-border text-[15px]',
-							agent.description?.trim() ? 'text-foreground' : 'text-muted-foreground',
-						)}
-						inputClassName="text-[15px]"
-					/>
-				</p>
+				{showOwns && (
+					<p className="flex items-baseline gap-1.5 text-[15px] text-muted-foreground">
+						{outcome && <span className="shrink-0 text-muted-foreground">Owns</span>}
+						<EditableField
+							value={agent.description ?? ''}
+							displayValue={outcome || 'Add what this agent owns'}
+							label="Outcome"
+							readOnly={isManaged}
+							maxLength={ACTOR_DESCRIPTION_MAX_LENGTH}
+							placeholder="What does this agent own?"
+							onSave={(next) => save({ description: next }, 'the outcome')}
+							fill
+							className={cn(
+								'w-full rounded-none text-[15px]',
+								outcome
+									? 'border-b border-dashed border-border text-foreground'
+									: 'text-muted-foreground',
+							)}
+							inputClassName="text-[15px]"
+						/>
+					</p>
+				)}
 				{canChangeAvatar && !isManaged && (
 					<p className="flex items-baseline gap-1.5 text-[13px] text-muted-foreground">
 						<span className="shrink-0">Initials</span>
