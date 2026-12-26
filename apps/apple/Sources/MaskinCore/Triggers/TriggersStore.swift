@@ -71,17 +71,41 @@ public final class TriggersStore {
 		directory.name(trigger.targetActorID) ?? "Unknown agent"
 	}
 
-	public func sections(query: String = "") -> [Section] {
+	/// Which triggers the list shows: all of them, or only the enabled or the disabled ones.
+	public enum StatusFilter: String, CaseIterable, Identifiable, Sendable {
+		case all = "All"
+		case enabled = "Enabled"
+		case disabled = "Disabled"
+		public var id: String { rawValue }
+	}
+
+	/// Enabled triggers first, then disabled; each group A to Z by name.
+	public func sections(query: String = "", status: StatusFilter = .all) -> [Section] {
 		let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
 		let matching = triggers.filter { trigger in
 			text.isEmpty || trigger.name.localizedCaseInsensitiveContains(text)
 				|| trigger.summary.localizedCaseInsensitiveContains(text)
 				|| agentName(for: trigger).localizedCaseInsensitiveContains(text)
 		}
-		let on = matching.filter(\.enabled)
-		let off = matching.filter { !$0.enabled }
+		func byName(_ items: [Trigger]) -> [Trigger] {
+			items.sorted {
+				let order = $0.name.localizedStandardCompare($1.name)
+				return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+			}
+		}
+		let on = status == .disabled ? [] : byName(matching.filter(\.enabled))
+		let off = status == .enabled ? [] : byName(matching.filter { !$0.enabled })
 		return [Section(label: "On", items: on), Section(label: "Off", items: off)]
 			.filter { !$0.items.isEmpty }
+	}
+
+	/// Counts for the status filter, over the whole list.
+	public func count(_ status: StatusFilter) -> Int {
+		switch status {
+		case .all: triggers.count
+		case .enabled: triggers.filter(\.enabled).count
+		case .disabled: triggers.filter { !$0.enabled }.count
+		}
 	}
 
 	// MARK: Loading

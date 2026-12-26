@@ -46,6 +46,20 @@ struct TriggersStoreTests {
 		#expect(store.sections(query: "zzz").isEmpty)
 	}
 
+	@Test("enabled triggers come first, each group A to Z, and the status filter narrows them")
+	func sortAndStatus() async {
+		let store = TriggersStore(
+			api: FakeTriggersAPI([
+				trig("a", name: "Zeta"), trig("b", name: "alpha", enabled: false),
+				trig("c", name: "Beta"), trig("d", name: "Able", enabled: false),
+			]), events: nil)
+		await store.start()
+		#expect(store.sections().flatMap(\.items).map(\.id) == ["c", "a", "d", "b"])
+		#expect(store.sections(status: .enabled).map(\.label) == ["On"])
+		#expect(store.sections(status: .disabled).flatMap(\.items).map(\.id) == ["d", "b"])
+		#expect(store.count(.enabled) == 2)
+	}
+
 	@Test("enabling is optimistic and confirmed by the server")
 	func toggleOptimistic() async {
 		let api = FakeTriggersAPI([trig("a", enabled: false)])
