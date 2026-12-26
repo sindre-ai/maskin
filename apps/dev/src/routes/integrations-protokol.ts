@@ -48,7 +48,7 @@ import { resolvePublicOrigin } from './integrations'
 // - The connect code is one-time, lives 2 minutes, is stored as a hash and is bound to a PKCE verifier, exactly as
 //   in Skjald's one-click connect. The signing secret is made here and only the exchange ever returns it.
 // - A delivery is signed with that secret (HMAC over "{timestamp}.{body}", 5 minute window). It can only create or
-//   update decision objects with source protokol. It reads nothing and touches no other type.
+//   update knowledge objects with doc_type decision_record and source protokol. It reads nothing and touches no other type.
 // - Ending the link sets the integration to revoked. The webhook then answers 404, new records stop, old ones stay.
 
 type Env = {
@@ -552,7 +552,7 @@ protokolWebhookApp.post('/:token', async (c) => {
 					workspaceId: integration.workspaceId,
 					actorId: systemActorId,
 					action: result.action,
-					entityType: 'decision',
+					entityType: 'knowledge',
 					entityId: result.objectId,
 					// Categories only. The decision text stays on the object (spec: no decision text in events).
 					data: {

@@ -7,7 +7,7 @@ import { insertWorkspace } from '../factories'
 import { createIntegrationApp, db, getTestActorId } from './global-setup'
 
 // Protokol Cloud linked to a workspace, against real Postgres: the owner approves, Protokol trades the code for the
-// webhook URL and secret, then each signed delivery becomes one decision object marked self-reported.
+// webhook URL and secret, then each signed delivery becomes one knowledge object (doc_type decision_record) marked self-reported.
 
 const TEST_ENCRYPTION_KEY = randomBytes(32).toString('hex')
 const REDIRECT = PROTOKOL_CONNECT_REDIRECT_URIS[0] as string
@@ -126,9 +126,9 @@ describe('Protokol link', () => {
 		db
 			.select()
 			.from(objects)
-			.where(and(eq(objects.workspaceId, workspaceId), eq(objects.type, 'decision')))
+			.where(and(eq(objects.workspaceId, workspaceId), eq(objects.type, 'knowledge')))
 
-	it('turns one logged decision into one self-reported decision object with colour and factors', async () => {
+	it('turns one logged decision into one self-reported knowledge object with colour and factors', async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
 		const app = buildApp()
 		const linked = await link(app, ws.id)
@@ -140,9 +140,14 @@ describe('Protokol link', () => {
 		const rows = await decisions(ws.id)
 		expect(rows).toHaveLength(1)
 		expect(rows[0]?.title).toBe('Cancel the supplier contract')
+		expect(rows[0]?.type).toBe('knowledge')
+		expect(rows[0]?.status).toBe('draft')
 		expect(rows[0]?.metadata).toMatchObject({
+			doc_type: 'decision_record',
+			summary: 'Cancel the supplier contract',
 			source: 'protokol',
 			self_reported: true,
+			decision_status: 'decided',
 			external_id: payload.record_id,
 			colour: 'red',
 			factors: payload.factors,
@@ -150,7 +155,7 @@ describe('Protokol link', () => {
 		const [event] = await db
 			.select()
 			.from(events)
-			.where(and(eq(events.workspaceId, ws.id), eq(events.entityType, 'decision')))
+			.where(and(eq(events.workspaceId, ws.id), eq(events.entityType, 'knowledge')))
 		// The event carries categories only, never the decision text.
 		expect(JSON.stringify(event?.data)).not.toContain('supplier')
 	})
@@ -171,8 +176,15 @@ describe('Protokol link', () => {
 
 		const rows = await decisions(ws.id)
 		expect(rows).toHaveLength(1)
-		expect(rows[0]?.status).toBe('checked')
-		expect(rows[0]?.metadata).toMatchObject({ outcome: 'good' })
+		expect(rows[0]?.status).toBe('draft')
+		expect(rows[0]?.metadata).toMatchObject({ outcome: 'good', decision_status: 'checked' })
+
+		// A reversed decision is deprecated, still the same object.
+		const reversed = { ...payload, status: 'reversed' }
+		expect((await deliver(app, linked, reversed, { event: 'decision.updated' })).status).toBe(200)
+		const after = await decisions(ws.id)
+		expect(after).toHaveLength(1)
+		expect(after[0]?.status).toBe('deprecated')
 	})
 
 	it('refuses a delivery signed with the wrong secret and writes nothing', async () => {
@@ -190,23 +202,36 @@ describe('Protokol link', () => {
 		const app = buildApp()
 		const linkedA = await link(app, wsA.id)
 		const recordId = randomUUID()
-		// A decision that came from a card answer, with the id Protokol is about to send.
-		await db.insert(objects).values({
-			workspaceId: wsA.id,
-			type: 'decision',
-			title: 'Card answer',
-			status: 'decided',
-			metadata: { source: 'card_answer', external_id: recordId },
-			createdBy: getTestActorId(),
-		})
+		// A decision that came from a card answer, and an ordinary knowledge page, both with the id Protokol is about
+		// to send. Neither may be matched or changed.
+		await db.insert(objects).values([
+			{
+				workspaceId: wsA.id,
+				type: 'decision',
+				title: 'Card answer',
+				status: 'decided',
+				metadata: { source: 'card_answer', external_id: recordId },
+				createdBy: getTestActorId(),
+			},
+			{
+				workspaceId: wsA.id,
+				type: 'knowledge',
+				title: 'Written by hand',
+				status: 'draft',
+				metadata: { doc_type: 'note', source: 'protokol', external_id: recordId },
+				createdBy: getTestActorId(),
+			},
+		])
 
 		await deliver(app, linkedA, record({ record_id: recordId }))
 
-		const rowsA = await decisions(wsA.id)
-		expect(rowsA).toHaveLength(2)
+		const rowsA = await db.select().from(objects).where(eq(objects.workspaceId, wsA.id))
+		expect(rowsA).toHaveLength(3)
+		expect(rowsA.find((r) => r.type === 'decision')?.title).toBe('Card answer')
+		expect(rowsA.find((r) => r.title === 'Written by hand')?.status).toBe('draft')
 		expect(
-			rowsA.find((r) => (r.metadata as { source: string }).source === 'card_answer')?.title,
-		).toBe('Card answer')
+			rowsA.filter((r) => (r.metadata as { doc_type?: string }).doc_type === 'decision_record'),
+		).toHaveLength(1)
 		expect(await decisions(wsB.id)).toHaveLength(0)
 	})
 

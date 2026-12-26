@@ -10,7 +10,7 @@ export const config: ProviderConfig = {
 	name: 'protokol',
 	displayName: 'Protokol',
 	description:
-		'Decision log — decisions logged in Protokol Cloud arrive as self-reported decision objects',
+		'Decision log — decisions logged in Protokol Cloud arrive as self-reported knowledge pages (doc_type decision_record)',
 
 	auth: {
 		type: 'manual',
@@ -19,9 +19,9 @@ export const config: ProviderConfig = {
 	events: {
 		definitions: [
 			{
-				entityType: 'decision',
+				entityType: 'knowledge',
 				actions: ['created', 'updated'],
-				label: 'Decision',
+				label: 'Decision record',
 			},
 		],
 	},
