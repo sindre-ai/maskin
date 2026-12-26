@@ -450,15 +450,15 @@ describe('canSendMessage', () => {
 
 describe('fitAttachments', () => {
 	it('keeps the first files that fit and flags the rest', () => {
-		expect(fitAttachments(['a', 'b', 'c'], 8)).toEqual({ accepted: ['a', 'b'], overCap: true })
+		expect(fitAttachments(['a', 'b', 'c'], 28)).toEqual({ accepted: ['a', 'b'], overCap: true })
 	})
 
 	it('accepts everything that fits exactly', () => {
-		expect(fitAttachments(['a', 'b'], 8)).toEqual({ accepted: ['a', 'b'], overCap: false })
+		expect(fitAttachments(['a', 'b'], 28)).toEqual({ accepted: ['a', 'b'], overCap: false })
 	})
 
 	it('accepts nothing when the box is already full', () => {
-		expect(fitAttachments(['a'], 10)).toEqual({ accepted: [], overCap: true })
+		expect(fitAttachments(['a'], 30)).toEqual({ accepted: [], overCap: true })
 	})
 })
 
@@ -480,21 +480,21 @@ describe('Composer attachment cap', () => {
 		toastError.mockClear()
 	})
 
-	it('adds the first 10 of 12 dropped or pasted files and says why the rest were left out', async () => {
+	it('adds the first 30 of 32 dropped or pasted files and says why the rest were left out', async () => {
 		const onDispatchSelection = vi.fn()
 		renderComposer({ onDispatchSelection })
 
-		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(12) }) })
+		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(32) }) })
 
-		await waitFor(() => expect(onDispatchSelection).toHaveBeenCalledTimes(10))
-		expect(uploadFileMock).toHaveBeenCalledTimes(10)
+		await waitFor(() => expect(onDispatchSelection).toHaveBeenCalledTimes(30))
+		expect(uploadFileMock).toHaveBeenCalledTimes(30)
 		expect(toastError).toHaveBeenCalledWith(ATTACHMENT_CAP_MESSAGE)
-		expect(ATTACHMENT_CAP_MESSAGE).toBe('You can attach up to 10 files.')
+		expect(ATTACHMENT_CAP_MESSAGE).toBe('You can attach up to 30 files.')
 	})
 
 	it('counts files already attached against the cap', async () => {
 		const onDispatchSelection = vi.fn()
-		renderComposer({ selection: attached(9), onDispatchSelection })
+		renderComposer({ selection: attached(29), onDispatchSelection })
 
 		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(3) }) })
 
@@ -503,8 +503,8 @@ describe('Composer attachment cap', () => {
 		expect(toastError).toHaveBeenCalledWith(ATTACHMENT_CAP_MESSAGE)
 	})
 
-	it('uploads nothing and shows the notice when the box already holds 10', () => {
-		renderComposer({ selection: attached(10) })
+	it('uploads nothing and shows the notice when the box already holds 30', () => {
+		renderComposer({ selection: attached(30) })
 
 		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(1) }) })
 
@@ -516,9 +516,28 @@ describe('Composer attachment cap', () => {
 		const onDispatchSelection = vi.fn()
 		renderComposer({ onDispatchSelection })
 
-		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(10) }) })
+		fireEvent.paste(screen.getByRole('textbox'), { clipboardData: clipboard({ files: files(30) }) })
 
-		await waitFor(() => expect(onDispatchSelection).toHaveBeenCalledTimes(10))
+		await waitFor(() => expect(onDispatchSelection).toHaveBeenCalledTimes(30))
 		expect(toastError).not.toHaveBeenCalled()
+	})
+
+	it('does not upload a file again when a failed send is retried', async () => {
+		const user = userEvent.setup()
+		const onSend = vi
+			.fn()
+			.mockRejectedValueOnce(new Error('Too many files'))
+			.mockResolvedValue(undefined)
+		renderComposer({ onSend, selection: attached(2) })
+
+		await user.type(screen.getByRole('textbox'), 'hi')
+		await user.click(screen.getByRole('button', { name: 'Send message' }))
+		await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
+		// A failed send keeps the draft, so the same button sends it again.
+		await user.click(await screen.findByRole('button', { name: 'Send message' }))
+		await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2))
+
+		// The files were uploaded when attached. A send, failed or not, never uploads them again.
+		expect(uploadFileMock).not.toHaveBeenCalled()
 	})
 })

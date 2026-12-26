@@ -15,6 +15,7 @@ import type {
 } from '../lib/api'
 import { api } from '../lib/api'
 import { getStoredActor } from '../lib/auth'
+import { errorSentence } from '../lib/error-sentence'
 import { threadRootOfQueryKey } from '../lib/message-threads'
 import { queryKeys } from '../lib/query-keys'
 import { isViewerRefusal } from '../lib/workspace-role'
@@ -239,9 +240,7 @@ export function useSendMessage(hookConversationId: string, hookWorkspaceId: stri
 		onError: (err, _vars, ctx) => {
 			if (!ctx) return
 			for (const [key, cache] of ctx.snapshots) queryClient.setQueryData(key, cache)
-			toast.error(
-				err instanceof Error && err.message.trim() ? err.message : 'Failed to send message',
-			)
+			toast.error(errorSentence(err, 'Failed to send message'))
 		},
 		onSuccess: (message, vars, ctx) => {
 			const { id } = targetOf(vars)
