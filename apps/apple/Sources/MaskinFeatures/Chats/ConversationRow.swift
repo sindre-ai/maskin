@@ -282,33 +282,49 @@ struct CountBadge: View {
 	}
 }
 
-/// One avatar for a one-to-one chat, two overlapped for a group.
+/// One avatar for a one-to-one chat, two overlapped for a group. Agents are rounded squares and
+/// people are circles, so the two read apart in every row.
 struct ConversationAvatar: View {
 	let participants: [ChatParticipant]
 	var size: CGFloat = MaskinSpace.s14 + MaskinSpace.s4
 	/// An agent in this chat is running right now.
 	var working = false
 
+	/// How far the second plate sits over the first.
+	nonisolated static let overlap: CGFloat = 4
+	/// The group cluster is 1.15 times the single avatar wide, so a row's text starts in the same place.
+	nonisolated static let clusterScale: CGFloat = 1.15
+
+	/// The size of each plate in a group: two plates that overlap by `overlap` fill the cluster width.
+	nonisolated static func groupPlateSize(for size: CGFloat) -> CGFloat {
+		(size * clusterScale + overlap) / 2
+	}
+
+	/// The plate shape for a person (circle) or an agent (rounded square).
+	nonisolated static func shape(for kind: ChatParticipant.Kind) -> AgentShape {
+		kind == .agent ? .roundedSquare : .circle
+	}
+
 	var body: some View {
 		if participants.count <= 1, let only = participants.first {
 			ActorAvatar(
 				name: only.name, kind: only.kind == .agent ? .agent : .human, size: size, seed: only.id,
-				working: working)
+				working: working, shape: Self.shape(for: only.kind))
 		} else if participants.count >= 2 {
-			// Two plates side by side, the second over the first (v3: 19pt plates overlapping by 6pt in a
-			// row, scaled with `size`), each ringed so the overlap reads.
-			let small = size * 0.68
-			HStack(spacing: -size * 0.21) {
+			// Two plates side by side, the second over the first by 4pt, each ringed so the overlap
+			// reads. Both letters stay clear of the overlap.
+			let small = Self.groupPlateSize(for: size)
+			HStack(spacing: -Self.overlap) {
 				avatar(participants[0], small)
 				avatar(participants[1], small)
 					.background(
-						RoundedRectangle(cornerRadius: small * 0.3, style: .continuous)
+						Self.shape(for: participants[1].kind)
 							.stroke(MaskinSurface.card, lineWidth: MaskinSpace.s1 * 1.5)
 							.padding(-MaskinSpace.s1 * 0.75)
 					)
 					.zIndex(1)
 			}
-			.frame(width: size * 1.15, height: size)
+			.frame(width: size * Self.clusterScale, height: size)
 		} else {
 			RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(MaskinSurface.fill).frame(width: size, height: size)
 		}
@@ -316,6 +332,7 @@ struct ConversationAvatar: View {
 
 	private func avatar(_ p: ChatParticipant, _ s: CGFloat) -> some View {
 		ActorAvatar(
-			name: p.name, kind: p.kind == .agent ? .agent : .human, size: s, seed: p.id)
+			name: p.name, kind: p.kind == .agent ? .agent : .human, size: s, seed: p.id,
+			shape: Self.shape(for: p.kind))
 	}
 }

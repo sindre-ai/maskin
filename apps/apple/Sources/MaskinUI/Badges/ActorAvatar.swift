@@ -108,14 +108,18 @@ public struct ActorAvatar: View {
 	private let size: CGFloat
 	private let seed: String
 	private let mood: AgentMood
+	private let shapeOverride: AgentShape?
 
 	/// - Parameters:
+	///   - shape: the plate's shape. Leave it out for the rounded square every actor has; the chat list
+	///     passes a circle for people so they read apart from agents.
 	///   - seed: stable id for colour selection (defaults to the name).
 	///   - working: show the Patina "agent is running" ring.
 	public init(
 		name: String, kind: Kind = .human, size: CGFloat = MaskinSpace.s12 + MaskinSpace.s3 + MaskinSpace.s3,
-		seed: String? = nil, working: Bool = false, mood: AgentMood? = nil
+		seed: String? = nil, working: Bool = false, mood: AgentMood? = nil, shape: AgentShape? = nil
 	) {
+		self.shapeOverride = shape
 		self.name = name
 		self.kind = kind
 		self.size = size
@@ -133,9 +137,9 @@ public struct ActorAvatar: View {
 		}
 	}
 
-	/// Every actor is a rounded square in v3. (`ActorIdentity.agentShape` stays for callers that want
-	/// the old per-agent geometry.)
-	private var shape: AgentShape { .roundedSquare }
+	/// Every actor is a rounded square in v3, unless the caller asks for another shape.
+	/// (`ActorIdentity.agentShape` stays for callers that want the old per-agent geometry.)
+	private var shape: AgentShape { shapeOverride ?? .roundedSquare }
 	private var working: Bool { mood == .working }
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.actorPictures) private var pictures

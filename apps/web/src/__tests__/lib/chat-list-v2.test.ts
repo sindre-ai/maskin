@@ -1,6 +1,7 @@
 import type { ConversationListItemResponse } from '@/lib/api'
 import {
 	CHAT_PILLS,
+	chatRowLines,
 	chatType,
 	groupChats,
 	matchesPill,
@@ -193,5 +194,42 @@ describe('operatorBeingTyped', () => {
 		expect(operatorBeingTyped('from:forge ')).toBeNull()
 		expect(operatorBeingTyped('billing')).toBeNull()
 		expect(operatorBeingTyped('foo:ba')).toBeNull()
+	})
+})
+
+describe('chatRowLines', () => {
+	it('leads a topical chat with its subject and puts the agent names under it', () => {
+		expect(
+			chatRowLines({ title: 'Importer fix', isDirect: false, names: ['Chief of Staff'] }),
+		).toEqual({ primary: 'Importer fix', secondary: 'Chief of Staff', secondaryIsNames: true })
+	})
+
+	it('keeps the name alone for a direct message', () => {
+		expect(
+			chatRowLines({ title: 'Chief of Staff', isDirect: true, names: ['Chief of Staff'] }),
+		).toEqual({ primary: 'Chief of Staff', secondary: null, secondaryIsNames: false })
+	})
+
+	it('does not repeat the name for a chat titled after its agent', () => {
+		expect(
+			chatRowLines({ title: 'Chief of Staff', isDirect: false, names: ['Chief of Staff'] }),
+		).toEqual({ primary: 'Chief of Staff', secondary: null, secondaryIsNames: false })
+	})
+
+	it('keeps the names first and the title under them while the title is the placeholder', () => {
+		expect(chatRowLines({ title: 'New chat', isDirect: false, names: ['Relay', 'Sage'] })).toEqual({
+			primary: 'Relay, Sage',
+			secondary: 'New chat',
+			secondaryIsNames: false,
+		})
+	})
+
+	it('treats the default title built from the members as no subject, like the iPhone list', () => {
+		const names = ['Relay', 'Sage', 'Forge', 'Atlas']
+		expect(chatRowLines({ title: 'Relay, Sage, Forge +1', isDirect: false, names })).toEqual({
+			primary: 'Relay, Sage, Forge, Atlas',
+			secondary: 'Relay, Sage, Forge +1',
+			secondaryIsNames: false,
+		})
 	})
 })
