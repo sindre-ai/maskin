@@ -566,6 +566,28 @@ describe('SessionDispatcher.dispatch', () => {
 		expect(sess.status).toBe('starting')
 	})
 
+	it('marks a 409 previous_run_still_ending refusal so the queue waits for the old run', async () => {
+		const sess: SessionStub = {
+			id: 's-1',
+			status: 'starting',
+			agentServerId: null,
+			containerId: null,
+			startedAt: null,
+		}
+		const startSession = vi.fn(async () => {
+			throw new AgentServerHttpError(
+				{ id: SERVER.id, url: SERVER.url },
+				409,
+				'{"error":"previous_run_still_ending"}',
+			)
+		})
+		const { dispatcher } = setup([sess], { startSession })
+
+		const result = await dispatcher.dispatch('s-1', 'dispatch:s-1')
+
+		expect(result).toMatchObject({ kind: 'transient_failure', previousRunEnding: true })
+	})
+
 	it('maps generic HTTP failures to transient_failure and releases the slot', async () => {
 		const sess: SessionStub = {
 			id: 's-1',

@@ -1762,7 +1762,7 @@ export const tools = {
 				.uuid()
 				.optional()
 				.describe(
-					'Talk to a sub-chat you started with create_sub_chat: the message goes in its thread and to its agent, which takes it while running or starts a follow-up if it has ended. `conversation_id` is the chat the sub-chat lives in. The response reports `delivered_to_session` (live, continued or not_delivered). Fails until the reply that started the sub-chat has been posted.',
+					'Talk to a sub-chat you started with create_sub_chat: the message goes in its thread and to its agent, which takes it while running or starts a follow-up if it has ended. `conversation_id` is the chat the sub-chat lives in. The response reports `delivered_to_session` (live, continued, held or not_delivered; held means the agent is still starting and gets the message once it runs). Fails until the reply that started the sub-chat has been posted.',
 				),
 			thread_root_id: z
 				.number()
