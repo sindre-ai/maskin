@@ -18,6 +18,7 @@ describe('featureAreaForEvent', () => {
 		['push_sent', 'for_you'],
 		['sheet_line_answered', 'for_you'],
 		['autonomous_action_undone', 'for_you'],
+		['ask_reposted', 'for_you'],
 		['object_updated', 'objects'],
 		['related_map_toggled', 'objects'],
 		['bet_status_changed', 'objects'],
