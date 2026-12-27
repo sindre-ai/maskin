@@ -8,6 +8,11 @@ import {
 	PUT_BACK_LABEL,
 	buildPutBackCard,
 } from '../../lib/access-cards/put-back-card'
+import {
+	LOOKS_RIGHT_LABEL,
+	MARK_WRONG_LABEL,
+	buildSentReceiptCard,
+} from '../../lib/access-cards/sent-receipt-card'
 import { kindLabel } from '../../lib/mandates/overview'
 import { AUTOMATE_LABEL, answerOf, buildGateCard } from '../../lib/pilot-hold'
 
@@ -112,6 +117,25 @@ describe('the Cancel card', () => {
 			})
 			expect(card.content).toContain(sentence)
 		}
+	})
+})
+
+describe('the sent receipt', () => {
+	it('shows the sent sentence unchanged and offers Mark wrong, never Cancel it', () => {
+		const card = buildSentReceiptCard({
+			agentName: 'Sam',
+			kind: 'email',
+			itemLine: 'Reply to Lise',
+			tier: 'check_then_do',
+			statusLine: 'Sent 10:15',
+		})
+		const labels = card.decision.options.map((o) => o.label)
+		expect(labels).toEqual([LOOKS_RIGHT_LABEL, MARK_WRONG_LABEL])
+		expect(labels).not.toContain(CANCEL_LABEL)
+		expect(card.content).toContain('Sent 10:15')
+		expect(card.decision.summary).toContain('Sent 10:15')
+		expect(card.decision.expires_at).toBeUndefined()
+		expectCleanCard(card.decision)
 	})
 })
 

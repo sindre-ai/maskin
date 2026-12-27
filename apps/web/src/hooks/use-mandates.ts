@@ -67,7 +67,7 @@ export function useGrantsPage(workspaceId: string) {
 	})
 }
 
-/** The held actions: waiting in their window, then sent in the last 24 hours. */
+/** The held actions: waiting in their window, then settled in the last 7 days. */
 export function useHeldActions(workspaceId: string) {
 	return useQuery({
 		queryKey: queryKeys.mandates.heldActions(workspaceId),

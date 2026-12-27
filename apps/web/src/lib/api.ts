@@ -1604,7 +1604,7 @@ export const api = {
 				body: {},
 				workspaceId,
 			}),
-		/** The actions waiting in their window, then those sent in the last 24 hours. */
+		/** The actions waiting in their window, then those settled in the last 7 days. */
 		heldActions: (workspaceId: string) =>
 			request<{ held_sends: HeldActionRow[] }>('/held-sends', { workspaceId }),
 		/** Cancel an action that is still waiting. A person only. */

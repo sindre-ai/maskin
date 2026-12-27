@@ -19,6 +19,12 @@ import {
 	resolvePutBackCardTap,
 } from '../../lib/access-cards/put-back-card'
 import {
+	HELD_SEND_RECEIPT_POSTED_ACTION,
+	applySentReceiptTap,
+	ensureSentReceiptCard,
+	resolveSentReceiptTap,
+} from '../../lib/access-cards/sent-receipt-card'
+import {
 	CardGrantError,
 	captureGrantChanged,
 	setGrantFromCard,
@@ -307,5 +313,96 @@ describe('the Cancel card', () => {
 			tap: { cardEventId: 1, heldSendId: s.held.id, answer: 'cancel' },
 		})
 		expect(outcome.ok).toBe(false)
+	})
+})
+
+describe('the sent receipt', () => {
+	const release = (id: string) =>
+		db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: sql`now()` })
+			.where(eq(heldSends.id, id))
+
+	it('posts one receipt after the send went, and only for a send that had a Cancel card', async () => {
+		const withoutCard = await setup()
+		await release(withoutCard.held.id)
+		await ensureSentReceiptCard(db, withoutCard.held.id)
+		expect(
+			await cardEvents(withoutCard.workspace.id, HELD_SEND_RECEIPT_POSTED_ACTION),
+		).toHaveLength(0)
+
+		const s = await setup()
+		await ensureCancelCard(db, s.held)
+		// Still waiting: nothing to receipt yet.
+		await ensureSentReceiptCard(db, s.held.id)
+		expect(await cardEvents(s.workspace.id, HELD_SEND_RECEIPT_POSTED_ACTION)).toHaveLength(0)
+		await release(s.held.id)
+		await ensureSentReceiptCard(db, s.held.id)
+		await ensureSentReceiptCard(db, s.held.id)
+		expect(await cardEvents(s.workspace.id, HELD_SEND_RECEIPT_POSTED_ACTION)).toHaveLength(1)
+	})
+
+	it('Mark wrong drops the row to Ask once, and the same words on another card do nothing', async () => {
+		const s = await setup()
+		await ensureCancelCard(db, s.held)
+		await release(s.held.id)
+		await ensureSentReceiptCard(db, s.held.id)
+		const [posted] = await cardEvents(s.workspace.id, HELD_SEND_RECEIPT_POSTED_ACTION)
+		const parentEventId = Number((posted?.data as { card_event_id: string }).card_event_id)
+
+		expect(
+			await resolveSentReceiptTap(db, {
+				workspaceId: s.workspace.id,
+				entityId: s.draft.id,
+				parentEventId: 999999,
+				content: 'Mark wrong',
+			}),
+		).toBeNull()
+
+		const tap = await resolveSentReceiptTap(db, {
+			workspaceId: s.workspace.id,
+			entityId: s.draft.id,
+			parentEventId,
+			content: 'Mark wrong',
+		})
+		if (!tap) throw new Error('no tap')
+		expect(tap.answer).toBe('mark_wrong')
+		const outcome = await applySentReceiptTap(db, {
+			workspaceId: s.workspace.id,
+			personId: human,
+			tap,
+		})
+		expect(outcome.ok && outcome.change).toMatchObject({
+			oldRung: 'do_and_tell',
+			newRung: 'check_then_do',
+		})
+		const [rule] = await db.select().from(mandates).where(eq(mandates.id, s.rowId))
+		expect(rule?.tier).toBe('check_then_do')
+
+		// A second tap changes nothing.
+		const again = await applySentReceiptTap(db, {
+			workspaceId: s.workspace.id,
+			personId: human,
+			tap,
+		})
+		expect(again.ok && again.change).toBeUndefined()
+	})
+
+	it('Looks right changes nothing, and Mark wrong on a send that has not gone says so', async () => {
+		const s = await setup()
+		const keep = await applySentReceiptTap(db, {
+			workspaceId: s.workspace.id,
+			personId: human,
+			tap: { heldSendId: s.held.id, answer: 'looks_right' },
+		})
+		expect(keep).toEqual({ ok: true })
+		const early = await applySentReceiptTap(db, {
+			workspaceId: s.workspace.id,
+			personId: human,
+			tap: { heldSendId: s.held.id, answer: 'mark_wrong' },
+		})
+		expect(early.ok).toBe(false)
+		const [rule] = await db.select().from(mandates).where(eq(mandates.id, s.rowId))
+		expect(rule?.tier).toBe('do_and_tell')
 	})
 })

@@ -191,15 +191,39 @@ describe('the workspace list of held actions', () => {
 		expect(sent.held_sends[0]?.actions).toEqual({ cancel: false, mark_wrong: true })
 	})
 
-	it('drops a send that went out more than a day ago, and never shows a cancelled one', async () => {
+	it('keeps a send that went out a day ago, and drops one older than 7 days', async () => {
 		const s = await setup(false)
+		const recent = await s.hold()
 		const old = await s.hold()
 		await db
 			.update(heldSends)
 			.set({ status: 'released', settledAt: sql`now() - interval '25 hours'` })
+			.where(eq(heldSends.id, recent.id))
+		await db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: sql`now() - interval '8 days'` })
 			.where(eq(heldSends.id, old.id))
 		const app = appFor(s.human)
-		expect((await listFor(app, s.workspace.id)).held_sends).toHaveLength(0)
+		expect((await listFor(app, s.workspace.id)).held_sends.map((r) => r.id)).toEqual([recent.id])
+	})
+
+	it('lists a cancelled action from the last 7 days with no buttons, and drops an older one', async () => {
+		const s = await setup(false)
+		const fresh = await s.hold()
+		const stale = await s.hold()
+		await db
+			.update(heldSends)
+			.set({ status: 'cancelled', settledAt: sql`now() - interval '2 hours'` })
+			.where(eq(heldSends.id, fresh.id))
+		await db
+			.update(heldSends)
+			.set({ status: 'cancelled', settledAt: sql`now() - interval '8 days'` })
+			.where(eq(heldSends.id, stale.id))
+		const app = appFor(s.human)
+		const listed = await listFor(app, s.workspace.id)
+		expect(listed.held_sends.map((r) => r.id)).toEqual([fresh.id])
+		expect(listed.held_sends[0]?.status_line).toMatch(/^Cancelled \d\d:\d\d$/)
+		expect(listed.held_sends[0]?.actions).toEqual({ cancel: false, mark_wrong: false })
 	})
 
 	it('puts waiting actions before sent ones, and shows nothing of another workspace', async () => {
