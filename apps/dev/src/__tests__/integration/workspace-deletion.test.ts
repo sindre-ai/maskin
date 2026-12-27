@@ -238,6 +238,12 @@ async function seedWorkspace(owner: Actor, opts: { name?: string; settings?: unk
 	await sql`
 		INSERT INTO credential_chain_snapshots (workspace_id, snapshot_date, max_id, row_hash)
 		VALUES (${ws.id}, CURRENT_DATE, 1, 'h')`
+	// A seal over history. Append-only by trigger, so this proves the workspace delete (the cascade
+	// from workspaces) is the one delete it lets through.
+	await sql`
+		INSERT INTO event_seals (workspace_id, from_event_id, to_event_id, row_count,
+			first_created_at, last_created_at, seal_hash)
+		VALUES (${ws.id}, 1, 1, 1, now(), now(), 'h')`
 
 	return { ws, agent, objectA: a, objectB: b, first, fileKey }
 }

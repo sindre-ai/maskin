@@ -122,6 +122,7 @@ export const WORKSPACE_PURGE_CASCADE = [
 	'credential_chain_snapshots',
 	'done_when_lines',
 	'done_when_skips',
+	'event_seals',
 	'extensions',
 	'file_comments',
 	'file_proposal_changes',

@@ -146,6 +146,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/conversations/:id/participants',
 	'DELETE /api/conversations/:id/participants/:actorId',
 	'GET /api/events',
+	// The whole history of a workspace as one file, for an owner or admin to keep. Not called by any MCP tool, so a mat_ token does not get it.
+	'GET /api/events/export',
 	'PATCH /api/events/:id',
 	'GET /api/feature-flags',
 	'GET /api/files/:id/comments',

@@ -1003,9 +1003,10 @@ describe('Objects Routes', () => {
 			})
 			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
 			// 1) object, 2) relationships (empty → skips connected_objects), 3) events,
-			// 4-7) parallel queries (subscribed, unreadCount, subscriberCount, starredIds),
-			// 8) files.
-			mockResults.selectQueue = [[obj], [], [comment], [], [], [], [], [file]]
+			// 4) comment edits and answer reasons for those comments (none),
+			// 5-8) parallel queries (subscribed, unreadCount, subscriberCount, starredIds),
+			// 9) files.
+			mockResults.selectQueue = [[obj], [], [comment], [], [], [], [], [], [file]]
 
 			const res = await app.request(
 				jsonGet(`/api/objects/${obj.id}/graph`, { 'x-workspace-id': wsId }),
