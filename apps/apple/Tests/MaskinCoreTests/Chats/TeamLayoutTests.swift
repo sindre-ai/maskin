@@ -325,21 +325,25 @@ struct ConversationRowStatusTests {
 		#expect(preview(title: "Relay", displayed: "Month-end close").preview == "Relay: Done. PR is up")
 	}
 
-	@Test("three people keep the name even when the title matches")
-	func groupKeepsName() {
+	@Test("three people drop the name too when the title matches")
+	func groupDropsName() {
 		let status = preview(title: "Relay", participants: [chatMe, chatRelay, chatSam])
-		#expect(status.preview == "Relay: Done. PR is up")
+		#expect(status.preview == "Done. PR is up")
+		// A different title still keeps the name in a group.
+		#expect(preview(title: "Q3 planning", participants: [chatMe, chatRelay, chatSam]).preview == "Relay: Done. PR is up")
 	}
 
-	@Test("an empty participant list is not guessed to be a one-to-one: the name stays")
-	func emptyParticipantsKeepName() {
-		#expect(preview(title: "Relay", participants: []).preview == "Relay: Done. PR is up")
+	@Test("an empty participant list drops the name when it repeats the title")
+	func emptyParticipantsDropName() {
+		#expect(preview(title: "Relay", participants: []).preview == "Done. PR is up")
 	}
 
-	@Test("a list that leaves you out, or an unknown you, keeps the name even with two people")
-	func listWithoutYouKeepsName() {
-		#expect(preview(title: "Relay", participants: [chatRelay, chatSam]).preview == "Relay: Done. PR is up")
-		#expect(preview(title: "Relay", me: nil).preview == "Relay: Done. PR is up")
+	@Test("a list that leaves you out, or an unknown you, drops the name when it repeats the title")
+	func listWithoutYouDropsName() {
+		#expect(preview(title: "Relay", participants: [chatRelay, chatSam]).preview == "Done. PR is up")
+		#expect(preview(title: "Relay", me: nil).preview == "Done. PR is up")
+		// Another title keeps the name even then.
+		#expect(preview(title: "Q3 planning", me: nil).preview == "Relay: Done. PR is up")
 	}
 
 	@Test("your own message reads You, with or without a send tick, whatever the title")
