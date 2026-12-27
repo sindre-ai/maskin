@@ -70,12 +70,51 @@ async function actorProfile(db: Db, actorId: string) {
 	return row ?? null
 }
 
-/** Active, non-archived human participants of a conversation, minus one actor. */
+/**
+ * Active, non-archived human participants of a conversation, minus one actor.
+ *
+ * `actorDb` reads the participants' actor rows when it is not `db`. On the runtime login an actor
+ * is visible only while it is a member of the current workspace, so a participant who is not (or
+ * no longer is) a member would drop out of the join and never hear about the chat. The system
+ * connection is passed for that one lookup: it only says which of the conversation's own
+ * participants are people, and returns nothing but their ids.
+ */
 export async function humanParticipants(
 	db: Db,
 	conversationId: string,
 	excludeActorId: string,
+	actorDb?: Db,
 ): Promise<string[]> {
+	if (actorDb && actorDb !== db) {
+		const participants = await db
+			.select({ actorId: conversationParticipants.actorId })
+			.from(conversationParticipants)
+			.where(
+				and(
+					eq(conversationParticipants.conversationId, conversationId),
+					isNull(conversationParticipants.leftAt),
+					eq(conversationParticipants.archived, false),
+					ne(conversationParticipants.actorId, excludeActorId),
+				),
+			)
+		if (participants.length === 0) return []
+		const people = await actorDb
+			.select({ id: actors.id })
+			.from(actors)
+			.where(
+				and(
+					inArray(
+						actors.id,
+						participants.map((p) => p.actorId),
+					),
+					eq(actors.type, 'human'),
+					// A support-chat relay actor is not a person: nothing is ever sent to it.
+					isNotSupportRelayActor(),
+				),
+			)
+		const humans = new Set(people.map((p) => p.id))
+		return participants.map((p) => p.actorId).filter((id) => humans.has(id))
+	}
 	const rows = await db
 		.select({ actorId: conversationParticipants.actorId })
 		.from(conversationParticipants)
