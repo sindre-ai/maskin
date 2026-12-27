@@ -8,7 +8,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useDuration } from '@/hooks/use-duration'
 import { useObject } from '@/hooks/use-objects'
 import { useActiveWorkspaceSessions, useActorSessions, useStopSession } from '@/hooks/use-sessions'
-import { useTriggers } from '@/hooks/use-triggers'
+import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { deriveAgentWorkload, describeQueue, describeStepAge } from '@/lib/agent-detail'
 import type { ActorResponse, SessionResponse } from '@/lib/api'
 import { formatDurationCoarse } from '@/lib/format-duration'
@@ -204,7 +204,7 @@ export function AgentOverview({
 		isError: activeError,
 	} = useActiveWorkspaceSessions(workspaceId)
 	const { data: history } = useActorSessions(agent.id, workspaceId)
-	const { data: triggers } = useTriggers(workspaceId)
+	const { data: triggers } = useTriggerSummaries(workspaceId)
 	const [showAllQueued, setShowAllQueued] = useState(false)
 
 	const triggerNames = useMemo(

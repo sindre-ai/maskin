@@ -161,13 +161,13 @@ describe('launch buffer settings', () => {
 
 describe('launch refresh policy', () => {
 	it.each([
-		{ lifetimeH: 8, effectiveH: 3 },
-		{ lifetimeH: 5, effectiveH: 2.5 },
-		{ lifetimeH: 4.5, effectiveH: 2.25 },
+		{ lifetimeH: 8, effectiveH: 2.25 },
+		{ lifetimeH: 5, effectiveH: 2.25 },
+		{ lifetimeH: 4, effectiveH: 2 },
 	])(
 		'caps the effective buffer at $effectiveH h for a $lifetimeH h token',
 		async ({ lifetimeH, effectiveH }) => {
-			// 1 h left: inside the 3 h buffer, so the first launch refreshes and
+			// 1 h left: inside the buffer, so the first launch refreshes and
 			// teaches the slot's real lifetime.
 			const { db } = createMockDb({
 				settings: {

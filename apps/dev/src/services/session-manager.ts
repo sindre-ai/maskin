@@ -102,10 +102,13 @@ import {
 	reportClaudeSessionAuthDeath,
 } from '../lib/claude-failover'
 import {
+	CLAUDE_REFRESH_HOLD_POLL_MS,
+	ClaudeRefreshHoldError,
+	REFRESH_HOLD_CONFIG_KEY,
+	decideRefreshHold,
 	getValidOAuthToken,
 	isClaudePlatformRefreshEnabled,
 	readClaudeLaunchBufferMs,
-	waitForRunningSessionsBeforeRefresh,
 } from '../lib/claude-oauth'
 import { debitCreditForSession } from '../lib/credit-billing'
 import {
@@ -3462,13 +3465,41 @@ ${cont.continues_prompt}
 		const requestedModel = readRequestedModel(session.config)
 		try {
 			// A refresh revokes the access token every running session on the slot
-			// holds. When this launch is about to trigger one, let those sessions
-			// finish first (bounded, shorter than the boot-stall sweep). Deliberately
-			// outside the credential timeout below, which only covers the refresh.
-			if (enterprise && isClaudePlatformRefreshEnabled()) {
-				await waitForRunningSessionsBeforeRefresh(this.db, session.workspaceId, {
-					launchMs: readClaudeLaunchBufferMs(),
-				})
+			// holds. When this launch is about to trigger one, hold it on the dispatch
+			// queue until those sessions finish (the dispatcher re-asks every few
+			// seconds). Never waited out here: the 5 minute boot-stall sweep closes a
+			// launch that sits in this step. Without a queue (local Docker) there is
+			// nowhere to hold, so the launch carries on as before.
+			if (enterprise && isClaudePlatformRefreshEnabled() && this.dispatchQueue) {
+				const heldSinceRaw = (session.config as Record<string, unknown> | null)?.[
+					REFRESH_HOLD_CONFIG_KEY
+				]
+				const heldSince = typeof heldSinceRaw === 'number' ? heldSinceRaw : null
+				const hold = await decideRefreshHold(
+					this.db,
+					session.workspaceId,
+					{ launchMs: readClaudeLaunchBufferMs() },
+					heldSince,
+				)
+				if (hold.action === 'hold') {
+					if (heldSince === null) {
+						await this.db
+							.update(sessions)
+							.set({
+								config: sql`coalesce(${sessions.config}, '{}'::jsonb) || ${JSON.stringify({ [REFRESH_HOLD_CONFIG_KEY]: hold.heldSince })}::jsonb`,
+							})
+							.where(eq(sessions.id, session.id))
+						await this.insertSystemLog(
+							session.id,
+							'Waiting: the Claude login is about to be refreshed, which would stop the sessions that are running. This starts when they finish.',
+						)
+					}
+					throw new ClaudeRefreshHoldError(
+						CLAUDE_REFRESH_HOLD_POLL_MS,
+						hold.runningSessions,
+						hold.heldSince,
+					)
+				}
 			}
 			// Bounded by wall-clock: the fetch timeouts inside resolution cover
 			// sockets only, so a stuck DB step would otherwise leave the row in

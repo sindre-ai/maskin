@@ -1,0 +1,62 @@
+name: Deploy probe
+
+# Hits the live app four times a second per domain around every push to main and says whether any
+# request failed during the deploy. Spec: zero-downtime deploys tech spec, section 7. The older
+# uptime-health-db.yml (every 5 minutes, one URL) stays: it cannot see a 20 second gap, this can.
+#
+# Needs two repository secrets, made by Infra & DevOps with a dedicated low-power probe actor in
+# a probe workspace: MASKIN_PROBE_API_KEY and MASKIN_PROBE_WORKSPACE_ID. Until they exist the
+# run stops at once with a clear error and probes nothing.
+#
+# run kinds: deploy (push to main), migration (by hand, during a data or domain move) and
+# control (by hand, on a deploy that is known to drop requests, to prove the probe can see it).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_kind:
+        description: 'deploy, migration or control'
+        type: choice
+        options: [deploy, migration, control]
+        default: control
+
+permissions:
+  contents: read
+
+# One group per commit, never cancelled, so runs for different pushes never wait for each other.
+# A queued run would start after the cutover and report a window that was never watched. A manual
+# run of the same commit gets its own group.
+concurrency:
+  group: deploy-probe-${{ github.sha }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/deploy-probe
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+
+      - name: Probe both domains until the new commit has answered for 60 seconds
+        env:
+          MASKIN_PROBE_API_KEY: ${{ secrets.MASKIN_PROBE_API_KEY }}
+          MASKIN_PROBE_WORKSPACE_ID: ${{ secrets.MASKIN_PROBE_WORKSPACE_ID }}
+          PROBE_SHA: ${{ github.sha }}
+          PROBE_RUN_KIND: ${{ github.event_name == 'workflow_dispatch' && inputs.run_kind || 'deploy' }}
+          PROBE_OUT_DIR: probe-out
+        run: node scripts/deploy-probe/probe.mjs
+
+      - name: Keep the CSV and summary for 30 days
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-probe-${{ github.sha }}-${{ github.run_id }}
+          path: probe-out/
+          retention-days: 30
+          if-no-files-found: ignore

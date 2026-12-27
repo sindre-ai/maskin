@@ -46,6 +46,7 @@ struct HandoffRow: View {
 	/// Names of the sessions of the same message this one waits on.
 	var behind: [String] = []
 	@State private var expanded = false
+	@State private var requestShown = false
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
@@ -110,14 +111,24 @@ struct HandoffRow: View {
 			if let caption {
 				Text(caption).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 			}
-			if session.actionPrompt.trimmingCharacters(in: .whitespacesAndNewlines) != session.title {
-				Text(session.actionPrompt).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
-					.multilineTextAlignment(.leading).textSelection(.enabled)
-			}
 			if let outcome = session.outcomeText {
 				Text(outcome).maskinText(.caption)
 					.foregroundStyle(session.pill == .failed ? MaskinColor.warningStrong : MaskinColor.ink2)
 					.multilineTextAlignment(.leading).textSelection(.enabled)
+			}
+			let request = session.requestBody
+			if !request.isEmpty {
+				Button {
+					withAnimation(MaskinMotion.quick) { requestShown.toggle() }
+				} label: {
+					Text(requestShown ? "Hide full request" : "Show full request").maskinText(.caption)
+						.fontWeight(.semibold).foregroundStyle(MaskinColor.ink3)
+						.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
+						.contentShape(Rectangle())
+				}
+				.buttonStyle(.maskinPressed)
+				.accessibilityHint(requestShown ? "Hides the request" : "Shows what the agent was asked")
+				if requestShown { LinkedMarkdownBody(text: request, lines: 6).transition(.opacity) }
 			}
 		}
 	}

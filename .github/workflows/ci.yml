@@ -9,8 +9,9 @@ on:
     branches: [main, 'bet/**']
   # GitHub merge queue: runs the required checks on a temporary branch holding
   # main plus the queued PRs. Without this trigger the checks never report on
-  # that branch and every queued PR times out. The `changes` job only diffs on
-  # pull_request, so a queue run falls through to "run everything".
+  # that branch and every queued PR times out. The `changes` job diffs a queue run
+  # against the base of the queue entry, so a change that cannot affect a suite
+  # skips it there too.
   merge_group:
     types: [checks_requested]
 
@@ -23,8 +24,9 @@ jobs:
   # Lint, type-check and unit tests always run: they are cheap and cover every package.
   # Integration tests and e2e are skipped only when every changed file is one the script
   # lists as unable to affect them (docs, the Apple app, other apps' workflows, ...);
-  # anything unknown, a push to main, a merge_group run, or a diff that cannot be computed
-  # runs everything.
+  # anything unknown, or a diff that cannot be computed, runs everything. The diff is taken
+  # on pull_request, merge_group and push alike. The exception is push: a push to main never runs
+  # integration tests or e2e (backend and e2e are forced to false in the step below).
   changes:
     runs-on: ubuntu-latest
     # actions: write is for the cancel step below, and only that.
@@ -73,14 +75,38 @@ jobs:
 
       - name: Which areas changed?
         id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
         run: |
           : > changed.txt
-          # Only a pull_request has a base_ref (it is empty on merge_group). push and
-          # merge_group leave the list empty on purpose, which runs every area.
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git diff --name-only "origin/${{ github.base_ref }}...HEAD" > changed.txt || : > changed.txt
+          # Any diff that cannot be computed (a force push, a base that is not in the
+          # history, an all-zero "before") leaves the list empty, which runs every area.
+          case "$EVENT" in
+            pull_request)
+              git diff --name-only "origin/$BASE_REF...HEAD" > changed.txt || : > changed.txt
+              ;;
+            merge_group)
+              # Main plus every queued PR, so a skippable PR queued behind a code PR still
+              # sees the code PR's files and runs everything.
+              git diff --name-only "$MERGE_GROUP_BASE" "$MERGE_GROUP_HEAD" > changed.txt || : > changed.txt
+              ;;
+            push)
+              git diff --name-only "$PUSH_BEFORE" "$PUSH_AFTER" > changed.txt || : > changed.txt
+              ;;
+          esac
+          result=$(bash scripts/ci/changed-areas.sh < changed.txt)
+          # A push to main is a squash merge of code the merge queue already tested, so the
+          # integration and e2e suites do not run again. The Argos screenshot baseline comes
+          # from e2e-daily.yml instead. Lint, type-check and unit tests still run.
+          if [ "$EVENT" = push ]; then
+            result=$(echo "$result" | sed -E 's/^(backend|e2e)=.*/\1=false/')
           fi
-          bash scripts/ci/changed-areas.sh < changed.txt | tee -a "$GITHUB_OUTPUT"
+          echo "$result" | tee -a "$GITHUB_OUTPUT"
 
   # Config-only gate. The Alloy configs and Grafana alert rules under
   # observability/ are shipped as text and applied by hand — nothing in the
@@ -158,6 +184,11 @@ jobs:
       - run: pnpm lint
       - run: pnpm type-check
 
+      # One colour source (design-system/tokens/colors.json) feeds the web CSS and the iPhone
+      # Tokens.swift. Fails when either generated file differs from it.
+      - name: Colour tokens match the source
+        run: node apps/apple/scripts/gen-tokens.mjs --check
+
   unit-tests:
     # Waits for lint so a lint or formatting failure ends the run in about a minute
     # instead of letting the slow jobs run to the end. See the note on integration-tests.
@@ -194,6 +225,9 @@ jobs:
 
       - name: App Review submit script tests
         run: node --test .github/scripts/asc-submit-review.test.mjs
+
+      - name: Deploy probe verdict tests
+        run: node --test scripts/deploy-probe/verdict.test.mjs
 
   integration-tests:
     # lint-typecheck is a gate here and on unit-tests and verify-e2e: when it fails they are
@@ -452,11 +486,65 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         run: AGENT_IMAGE=maskin-agent-base:smoke bash scripts/checks/agent-image-smoke.sh
 
-  verify-e2e:
+  # Builds the app once for the seven verify-e2e shards. Each shard used to run its own
+  # `pnpm install` + `pnpm build`, so one full run built the same code seven times and held
+  # seven runners for it (GitHub Free caps CI at 20 concurrent jobs). The shards now download
+  # the output of this job instead. Only runs when the e2e area changed, like the shard steps.
+  # Every shard still gets a job named verify-e2e (n), which the ruleset requires.
+  build-e2e:
     needs: [changes, lint-typecheck]
-    # Not a job-level `if`: the ruleset requires the checks `verify-e2e (1)`..`(5)` by name, and a
-    # skipped matrix job would never create them. So every shard starts and reports success, and
-    # each step below does its work only when the e2e area changed.
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Cache turbo build outputs
+        uses: ./.github/actions/cache-turbo
+        with:
+          job-name: build-e2e
+
+      - run: pnpm build
+
+      # The folders turbo.json lists as build outputs (dist/** and dist-mcp/**), nothing else:
+      # no node_modules (each shard installs its own, from the pnpm cache), no .turbo.
+      # tar keeps the layout; upload-artifact@v4 would drop the common root of a glob list.
+      - name: Pack build output
+        run: |
+          set -euo pipefail
+          tar -czf build-output.tgz $(find apps packages -maxdepth 2 \( -name dist -o -name dist-mcp \) -type d -not -path '*/node_modules/*' | sort)
+          ls -lh build-output.tgz
+          tar -tzf build-output.tgz | cut -d/ -f1-3 | sort -u
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-build-output
+          path: build-output.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  verify-e2e:
+    needs: [changes, lint-typecheck, build-e2e]
+    # Not a job-level `if` on the e2e area: the ruleset requires the checks `verify-e2e (1)`..`(7)`
+    # by name, and a skipped matrix job would never create them. So every shard starts and reports
+    # success, and each step below does its work only when the e2e area changed.
+    # build-e2e is skipped when the e2e area did not change, and a job that needs a skipped job is
+    # skipped too, so the `if` lets the shards run in that case. It still stops them when lint
+    # failed, the same as the old `needs: lint-typecheck`. A failed build-e2e does NOT skip the
+    # shards: a skipped required check reads as passed, so a broken build would merge. The first
+    # step fails each shard instead, as the in-shard `pnpm build` used to.
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.lint-typecheck.result == 'success' && (needs.build-e2e.result == 'success' || needs.build-e2e.result == 'skipped' || needs.build-e2e.result == 'failure') }}
     runs-on: ubuntu-24.04
     # Pinned: ubuntu-latest moved to 26.04, which Playwright cannot install chromium on
     # ("does not support chromium on ubuntu26.04-x64"). Unpin once Playwright supports it.
@@ -486,6 +574,12 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
+      - name: Fail when the shared build failed
+        if: needs.build-e2e.result == 'failure'
+        run: |
+          echo "::error::build-e2e failed, so there is no build output for this shard. See that job."
+          exit 1
+
       - uses: actions/checkout@v6
         if: needs.changes.outputs.e2e == 'true'
 
@@ -545,14 +639,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
         if: needs.changes.outputs.e2e == 'true'
 
-      - name: Cache turbo build outputs
+      # The build comes from the build-e2e job, so the shard does not run pnpm build itself.
+      - name: Download build output
         if: needs.changes.outputs.e2e == 'true'
-        uses: ./.github/actions/cache-turbo
+        uses: actions/download-artifact@v4
         with:
-          job-name: verify-e2e
+          name: e2e-build-output
 
-      - run: pnpm build
+      - name: Unpack build output
         if: needs.changes.outputs.e2e == 'true'
+        run: |
+          set -euo pipefail
+          tar -xzf build-output.tgz
+          rm build-output.tgz
+          test -f apps/web/dist/index.html
+          test -f packages/shared/dist/index.js
 
       - name: Run database migrations
         if: needs.changes.outputs.e2e == 'true'
@@ -656,9 +757,10 @@ jobs:
           # Argos visual-regression uploads are opt-in and never gate a PR: the
           # free-plan screenshot quota is shared across all shards of all runs,
           # so an exhausted quota fails the upload for reasons unrelated to the
-          # code under test. Only pushes to `main` capture and upload; on PRs
-          # `isArgosEnabled()` is false, so the reporter is not registered and
-          # `safeArgosScreenshot()` is a no-op.
+          # code under test. The upload now comes from e2e-daily.yml; the push to
+          # main skips e2e (changes job), so this is only true if that is reversed.
+          # On PRs `isArgosEnabled()` is false, so the reporter is not registered
+          # and `safeArgosScreenshot()` is a no-op.
           ARGOS_ENABLED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           ARGOS_TOKEN: ${{ secrets.ARGOS_TOKEN }}
           # `warn` is a Node-level backstop for the enabled (main) path: Argos's
