@@ -38,6 +38,8 @@ export type Env = {
 		actorType: string
 		workspaceRole?: string
 		sessionManager: SessionManager
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
 	}
 }
 
@@ -435,7 +437,10 @@ app.openapi(undoRoute, (async (c) => {
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	const { id } = c.req.valid('param')
 
-	const [row] = await db
+	// Looked up by id alone, on the owner connection when there is one: on the runtime login the
+	// request's db shows only this workspace's rows, which would answer 404 for a key that
+	// exists in another workspace instead of "not yours".
+	const [row] = await (c.get('systemDb') ?? db)
 		.select({
 			workspaceId: integrations.workspaceId,
 			createdBy: integrations.createdBy,
