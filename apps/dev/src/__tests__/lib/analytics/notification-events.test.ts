@@ -127,18 +127,6 @@ describe('trackNotificationSent', () => {
 		})
 	})
 
-	it('says why a push was held back, and leaves the reason out when it was sent', async () => {
-		await trackPushSent({ ...push, capHit: true, heldReason: 'permission_hold' })
-		expect(capturePosthogEventMock).toHaveBeenCalledWith(
-			'push_sent',
-			'person-1',
-			expect.objectContaining({ cap_hit: true, held_reason: 'permission_hold' }),
-		)
-		capturePosthogEventMock.mockClear()
-		await trackPushSent(push)
-		expect(capturePosthogEventMock.mock.calls[0]?.[2]).not.toHaveProperty('held_reason')
-	})
-
 	it('swallows capture failures so the push is never held up', async () => {
 		capturePosthogEventMock.mockRejectedValueOnce(new Error('posthog down'))
 
@@ -170,6 +158,18 @@ describe('trackPushSent', () => {
 			rollup: false,
 			cap_hit: false,
 		})
+	})
+
+	it('says why a push was held back, and leaves the reason out when it was sent', async () => {
+		await trackPushSent({ ...push, capHit: true, heldReason: 'permission_hold' })
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(
+			'push_sent',
+			'person-1',
+			expect.objectContaining({ cap_hit: true, held_reason: 'permission_hold' }),
+		)
+		capturePosthogEventMock.mockClear()
+		await trackPushSent(push)
+		expect(capturePosthogEventMock.mock.calls[0]?.[2]).not.toHaveProperty('held_reason')
 	})
 
 	it('flags a push the daily cap held back', async () => {
