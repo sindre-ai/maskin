@@ -58,6 +58,7 @@ import {
 	verifyExtensionSignature,
 } from '../lib/integrations/extensions'
 import { ensureExtensionSystemActor, readExtensionSecret } from '../lib/integrations/extensions-db'
+import { runFirstRead, scheduleFirstRead } from '../lib/integrations/first-read/run'
 import { OAUTH_APP_MODE, loadOAuthApp } from '../lib/integrations/oauth-app'
 import { OAuth2Handler, type OAuthClientApp } from '../lib/integrations/oauth/handler'
 import { declareNativeConnectBody } from '../lib/integrations/oauth/native-connect-body'
@@ -89,7 +90,6 @@ import { processDriveWebhook } from '../lib/integrations/providers/google-drive/
 import { resolveMeetPeopleId } from '../lib/integrations/providers/google-meet/resolve-id'
 import { MICROSOFT_PROVIDER } from '../lib/integrations/providers/microsoft/config'
 import { OWN_APP_PROVIDERS, appIdIsSet } from '../lib/integrations/providers/own-app'
-import { checkPostHogFirstData } from '../lib/integrations/providers/posthog/first-data-check'
 import { parsePostHogProjectId } from '../lib/integrations/providers/posthog/project-pin'
 import { fetchResendBodyWithRetry } from '../lib/integrations/providers/resend/body-fetch'
 import {
@@ -583,6 +583,7 @@ async function bindGithubInstallation(opts: {
 		provider: 'github',
 		reconnect: Boolean(existing),
 	})
+	scheduleFirstRead(db, { integrationId: row.id, workspaceId, actorId, provider: 'github' })
 
 	return row
 }
@@ -1109,10 +1110,8 @@ app.openapi(connectRoute, (async (c) => {
 		}
 
 		void trackFlowStep({ ...keyFlow, step: 'key_submitted' })
-		// PostHog only: the project agents start in, and a first look at whether it has data.
-		// The check never blocks the connection; its plain-words result sits on the tile.
+		// PostHog only: the project agents start in. Whether it has data is the first read below.
 		let projectId: string | null = null
-		let statusNote: string | null = null
 		if (providerName === 'posthog') {
 			const parsedProject = parsePostHogProjectId(body.project_id)
 			if (!parsedProject.ok) {
@@ -1122,13 +1121,10 @@ app.openapi(connectRoute, (async (c) => {
 				)
 			}
 			projectId = parsedProject.projectId
-			statusNote = (await checkPostHogFirstData(apiKey, projectId)).message
 		}
-		// Reconnecting replaces the pin and the note, so an old project never lingers.
-		const connectConfig = {
-			...(projectId ? { project_id: projectId } : {}),
-			...(statusNote ? { status_note: statusNote } : {}),
-		}
+		// Reconnecting replaces the pin, and the first read below replaces the result and the note,
+		// so an old project never lingers.
+		const connectConfig = projectId ? { project_id: projectId } : {}
 
 		const credentials: StoredCredentials = { accessToken: apiKey }
 		const encryptedCredentials = encrypt(JSON.stringify(credentials))
@@ -1175,7 +1171,7 @@ app.openapi(connectRoute, (async (c) => {
 					credentials: encryptedCredentials,
 					...(providerName === 'posthog'
 						? {
-								config: sql`(COALESCE(${integrations.config}, '{}'::jsonb) - 'project_id' - 'status_note') || ${JSON.stringify(connectConfig)}::jsonb`,
+								config: sql`(COALESCE(${integrations.config}, '{}'::jsonb) - 'project_id' - 'status_note' - 'first_read') || ${JSON.stringify(connectConfig)}::jsonb`,
 							}
 						: {}),
 					updatedAt: new Date(),
@@ -1238,6 +1234,9 @@ app.openapi(connectRoute, (async (c) => {
 			integrationId,
 			authType: 'api_key',
 		})
+		// One small read right after the key is saved. It never blocks or fails the connection: its
+		// result and plain words are saved on the connection (config.first_read, config.status_note).
+		await runFirstRead(db, { integrationId, workspaceId, actorId, provider: providerName })
 		void trackFlowStep({ ...keyFlow, step: 'connected' })
 
 		// The client navigates to this URL once the key is saved. A caller that
@@ -2495,6 +2494,15 @@ app.openapi(callbackRoute, (async (c) => {
 		})
 	}
 
+	// New connect or reconnect: one small read, saved on the connection. Not awaited, so the
+	// redirect back to the app never waits on the vendor.
+	scheduleFirstRead(db, {
+		integrationId,
+		workspaceId: stateData.workspaceId,
+		actorId: stateData.actorId,
+		provider: providerName,
+	})
+
 	// A reconnect onto a live row ends the journey too, so it is a step here and not
 	// only under isNewConnect above.
 	trackConnectStep({ ...flow, step: 'connected' })
@@ -2809,6 +2817,12 @@ app.openapi(completeIntegrationRoute, (async (c) => {
 		actorId,
 		integrationId: id,
 		authType: 'manual',
+	})
+	scheduleFirstRead(db, {
+		integrationId: id,
+		workspaceId: existing.workspaceId,
+		actorId,
+		provider: existing.provider,
 	})
 
 	return c.json({ activated: true })
