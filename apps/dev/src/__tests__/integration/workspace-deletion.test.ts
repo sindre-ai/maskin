@@ -424,6 +424,9 @@ describe('workspace deletion (integration)', () => {
 		// The other workspace is exactly as it was, including its own cross-links to deleted rows
 		// being unlinked rather than removed.
 		for (const { table, column } of keyed) {
+			// The cross-workspace edge above is the bystander's by its source end, and it is severed
+			// on purpose: it is asserted gone just above, so it is not part of "exactly as it was".
+			if (table === 'relationships') continue
 			expect(await countRows(table, column, bystander.ws.id), `bystander ${table}.${column}`).toBe(
 				before.get(`${table}.${column}`),
 			)

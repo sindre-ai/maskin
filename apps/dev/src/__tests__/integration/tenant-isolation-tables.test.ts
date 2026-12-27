@@ -30,7 +30,7 @@ const KINDS: Kind[] = ['parent', 'linked', 'person', 'global', 'gap', 'system']
 const ALLOW_ALL: Kind[] = ['person', 'global', 'gap']
 // Tables that hold workspace data and are not isolated yet. Each has a follow-up task named in its
 // reason. Adding a table here is a decision for the CTO: do not extend this list to make a build pass.
-const KNOWN_GAPS = ['relationships']
+const KNOWN_GAPS: string[] = []
 
 const reasons = new Map<string, string>()
 
