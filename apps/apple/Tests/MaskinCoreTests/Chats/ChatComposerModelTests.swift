@@ -329,6 +329,14 @@ struct DictationTextTests {
 	}
 }
 
+/// Flag the observation `onChange` closure (a @Sendable closure) can flip.
+private final class WakeFlag: @unchecked Sendable {
+	private let lock = NSLock()
+	private var value = false
+	var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+	func set() { lock.lock(); value = true; lock.unlock() }
+}
+
 @Suite("ChatDraftStore", .serialized)
 @MainActor
 struct ChatDraftStoreTests {
@@ -350,13 +358,13 @@ struct ChatDraftStoreTests {
 	@Test("typing in one conversation does not wake a reader of another conversation's draft")
 	func readersWakeOnlyForTheirOwnDraft() {
 		ChatDraftStore.clearAll()
-		var otherWoke = false
-		var ownWoke = false
-		withObservationTracking { _ = ChatDraftStore.draft(for: "other") } onChange: { otherWoke = true }
-		withObservationTracking { _ = ChatDraftStore.draft(for: "own") } onChange: { ownWoke = true }
+		let otherWoke = WakeFlag()
+		let ownWoke = WakeFlag()
+		withObservationTracking { _ = ChatDraftStore.draft(for: "other") } onChange: { otherWoke.set() }
+		withObservationTracking { _ = ChatDraftStore.draft(for: "own") } onChange: { ownWoke.set() }
 		ChatDraftStore.set("typing here", for: "own")
-		#expect(ownWoke)
-		#expect(!otherWoke, "a keystroke elsewhere must not redraw this row")
+		#expect(ownWoke.isSet)
+		#expect(!otherWoke.isSet, "a keystroke elsewhere must not redraw this row")
 		ChatDraftStore.clearAll()
 	}
 
@@ -364,10 +372,10 @@ struct ChatDraftStoreTests {
 	func unchangedDraftIsQuiet() {
 		ChatDraftStore.clearAll()
 		ChatDraftStore.set("same", for: "c5")
-		var woke = false
-		withObservationTracking { _ = ChatDraftStore.draft(for: "c5") } onChange: { woke = true }
+		let woke = WakeFlag()
+		withObservationTracking { _ = ChatDraftStore.draft(for: "c5") } onChange: { woke.set() }
 		ChatDraftStore.set("same", for: "c5")
-		#expect(!woke)
+		#expect(!woke.isSet)
 		ChatDraftStore.clearAll()
 	}
 
@@ -377,13 +385,13 @@ struct ChatDraftStoreTests {
 		#expect(!m.hasText)
 		m.text = "h"
 		#expect(m.hasText)
-		var woke = false
-		withObservationTracking { _ = m.hasText } onChange: { woke = true }
+		let woke = WakeFlag()
+		withObservationTracking { _ = m.hasText } onChange: { woke.set() }
 		m.text = "he"
 		m.text = "hello"
-		#expect(!woke, "later keystrokes leave the thread alone")
+		#expect(!woke.isSet, "later keystrokes leave the thread alone")
 		m.text = ""
-		#expect(woke)
+		#expect(woke.isSet)
 		#expect(!m.hasText)
 	}
 
