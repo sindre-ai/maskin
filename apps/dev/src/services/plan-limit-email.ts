@@ -244,7 +244,12 @@ export async function notifyPlanLimitReached(
 	{
 		env = process.env,
 		send = sendEmail,
-	}: { env?: NodeJS.ProcessEnv; send?: typeof sendEmail } = {},
+		trackSent = trackCapNoticeSent,
+	}: {
+		env?: NodeJS.ProcessEnv
+		send?: typeof sendEmail
+		trackSent?: typeof trackCapNoticeSent
+	} = {},
 ): Promise<void> {
 	const { db, workspaceId, plan, periodEnd, personStarted, triggerStarted } = input
 	if (periodEnd === null) return
@@ -345,7 +350,7 @@ export async function notifyPlanLimitReached(
 		}
 		if (delivered === 0) throw new Error('no plan limit email was delivered')
 		logger.info('Plan limit email sent', { workspaceId, plan, recipients: delivered })
-		void trackCapNoticeSent({ workspaceId, plan })
+		void trackSent({ workspaceId, plan })
 	} catch (err) {
 		logger.warn('Plan limit email not sent', { workspaceId, error: String(err) })
 		// Release the claim and the in-memory mark so the next refusal can try again.
