@@ -303,7 +303,8 @@ describe('poller with the file sink against the mock', () => {
 			const ok = await poller.runCycle()
 			expect(ok.done).toEqual(['LET-7'])
 			expect(mock.receipts).toEqual(['LET-7'])
-			expect(await letterRows('LET-7')).toHaveLength(2)
+			// memo xml, the text attachment, and the PDF made from it
+			expect(await letterRows('LET-7')).toHaveLength(3)
 		} finally {
 			await mock.close()
 		}
