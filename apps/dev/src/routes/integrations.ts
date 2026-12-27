@@ -159,6 +159,7 @@ import {
 	providerInfoSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { systemDbOf } from '../lib/request-db'
 import { serialize, serializeArray } from '../lib/serialize'
 import type { IntegrationConfig } from '../lib/types'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
@@ -1434,7 +1435,9 @@ app.openapi(connectRoute, (async (c) => {
 					domainList,
 				)
 				if (existingDomainId) {
-					const [claimedBy] = await db
+					// A domain another workspace holds is invisible to this workspace's own connection, so
+					// the claim is read on the system one. It asks one yes or no and returns no row.
+					const [claimedBy] = await systemDbOf(c, db)
 						.select({ id: integrations.id })
 						.from(integrations)
 						.where(
