@@ -173,6 +173,8 @@ type Env = {
 		 * `X-Maskin-Session-Id` header — the S2 writer hook reads it to attribute
 		 * mutations to their originating session. */
 		maskinSessionId?: string
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
 	}
 }
 
@@ -2766,10 +2768,12 @@ app.openapi(undoWriteRoute, async (c) => {
 		return c.json(createApiError('CONFLICT', 'Undo is only available on knowledge objects.'), 409)
 	}
 
-	// Fetch the event + its actor together so we can enforce the Knowledge
-	// Author identity in one round-trip. The join is scoped by workspace so an
-	// event id from a different workspace can't leak.
-	const [eventRow] = await db
+	// Fetch the event, then its author, so we can enforce the Knowledge Author identity. The event
+	// read is scoped by workspace so an event id from a different workspace can't leak. The author
+	// is read by id on the owner connection when there is one: on the runtime login an actor is
+	// visible only while it is a member of the workspace, and a writer that has since left would
+	// hide its own write from the undo.
+	const [eventOnly] = await db
 		.select({
 			id: events.id,
 			workspaceId: events.workspaceId,
@@ -2779,11 +2783,8 @@ app.openapi(undoWriteRoute, async (c) => {
 			entityId: events.entityId,
 			data: events.data,
 			createdAt: events.createdAt,
-			authorType: actors.type,
-			authorName: actors.name,
 		})
 		.from(events)
-		.innerJoin(actors, eq(actors.id, events.actorId))
 		.where(
 			and(
 				eq(events.id, eventId),
@@ -2792,6 +2793,17 @@ app.openapi(undoWriteRoute, async (c) => {
 			),
 		)
 		.limit(1)
+	const [author] = eventOnly
+		? await (c.get('systemDb') ?? db)
+				.select({ type: actors.type, name: actors.name })
+				.from(actors)
+				.where(eq(actors.id, eventOnly.actorId))
+				.limit(1)
+		: []
+	const eventRow =
+		eventOnly && author
+			? { ...eventOnly, authorType: author.type, authorName: author.name }
+			: undefined
 
 	if (!eventRow) {
 		return c.json(createApiError('NOT_FOUND', 'Event not found for this object'), 404)
