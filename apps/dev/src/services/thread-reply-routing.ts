@@ -21,6 +21,9 @@ export type ThreadReplyDelivery =
 	| { mode: 'held'; session_id: string }
 	| { mode: 'not_delivered'; session_id: string; reason: string }
 
+/** A delivery plus the agent it went to, so the caller can keep the chat responder from waking that agent a second time. */
+export type RoutedThreadReply = { delivery: ThreadReplyDelivery; agentId: string }
+
 /** Statuses of a session that is on its way to running: a reply to it is held, not refused. */
 const STARTING_STATUSES: readonly string[] = ['pending', 'queued', 'starting']
 
@@ -47,6 +50,12 @@ interface RoutingDeps {
  * replier is that sub-chat's own agent (an agent talking in its own thread must not
  * be fed its own words back).
  *
+ * Who the reply is for decides too. A reply that tags anyone goes only to a sub-chat whose
+ * agent is among the tagged: the replier named who they are talking to, and the reply must
+ * not start anyone else. A reply that tags nobody goes only to a real sub-chat (one started
+ * with create_sub_chat), never to a run that a comment mention woke: that run only hangs from
+ * the message to show its card, and nobody addressed it.
+ *
  * The caller has already checked that `actorId` is in the conversation and that the
  * root message is a top-level message of it. That is the same entitlement the
  * follow-up route gives: anyone in the chat holding the message the sub-chat was
@@ -59,10 +68,11 @@ export async function routeThreadReplyToSubSession(
 		rootMessageId: number
 		actorId: string
 		content: string
+		/** The actors the reply tags. */
+		mentions?: string[]
 	},
-): Promise<ThreadReplyDelivery | null> {
-	const { db, sessionManager } = deps
-	const continueSession = deps.continueSession ?? continueEndedSession
+): Promise<RoutedThreadReply | null> {
+	const { db } = deps
 
 	// A sub-chat is a session with no conversation of its own, hung from a message. The
 	// newest one is the live end of the thread: each follow-up hangs from the same message.
@@ -80,6 +90,23 @@ export async function routeThreadReplyToSubSession(
 		.limit(1)
 	if (!latest) return null
 	if (latest.actorId === args.actorId) return null
+	const delivery = await deliverToSubSession(deps, latest, args)
+	return delivery ? { delivery, agentId: latest.actorId } : null
+}
+
+async function deliverToSubSession(
+	deps: RoutingDeps,
+	latest: typeof sessions.$inferSelect,
+	args: { workspaceId: string; actorId: string; content: string; mentions?: string[] },
+): Promise<ThreadReplyDelivery | null> {
+	const { sessionManager } = deps
+	const continueSession = deps.continueSession ?? continueEndedSession
+	const mentions = args.mentions ?? []
+	if (mentions.length > 0) {
+		if (!mentions.includes(latest.actorId)) return null
+	} else if ((latest.config as { mention?: unknown } | null)?.mention) {
+		return null
+	}
 
 	if (latest.status === 'running' && latest.interactive) {
 		try {

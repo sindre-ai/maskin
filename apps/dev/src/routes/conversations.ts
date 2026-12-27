@@ -135,7 +135,7 @@ import {
 	supportChatSide,
 } from '../services/support-relay'
 import {
-	type ThreadReplyDelivery,
+	type RoutedThreadReply,
 	routeThreadReplyToSubSession,
 } from '../services/thread-reply-routing'
 import { resolveReplyThreadRootId, resolveTurnMessageId } from '../services/turn-origin'
@@ -2210,15 +2210,16 @@ app.openapi(postMessageRoute, (async (c) => {
 
 	// A reply under a message that a sub-chat hangs from goes to that sub-chat's agent too,
 	// as the thread's own composer would send it. Best effort: the reply is already posted.
-	let delivery: ThreadReplyDelivery | null = null
+	let routed: RoutedThreadReply | null = null
 	if (body.thread_root_id !== undefined) {
-		delivery = await routeThreadReplyToSubSession(
+		routed = await routeThreadReplyToSubSession(
 			{ db, sessionManager },
 			{
 				workspaceId,
 				rootMessageId: body.thread_root_id,
 				actorId: callerId,
 				content: body.content,
+				mentions: mentionedIds,
 			},
 		).catch((err: unknown) => {
 			logger.error('Thread reply routing failed', {
@@ -2230,12 +2231,19 @@ app.openapi(postMessageRoute, (async (c) => {
 		})
 	}
 
+	const delivery = routed?.delivery ?? null
+	// The sub-chat's agent already has the reply (or will once it starts): the responder must
+	// not wake it a second time as a chat session. A reply that could not be delivered is left
+	// to the responder as before.
+	const alreadyDeliveredTo =
+		routed && routed.delivery.mode !== 'not_delivered' ? [routed.agentId] : undefined
 	evaluateAndRespond({
 		db,
 		sessionManager,
 		workspaceId,
 		conversationId: id,
 		messageId: created.id,
+		...(alreadyDeliveredTo ? { options: { skipAgentIds: alreadyDeliveredTo } } : {}),
 	}).catch((err: unknown) =>
 		logger.error('Conversation responder failed', {
 			conversationId: id,
