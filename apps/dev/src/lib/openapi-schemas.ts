@@ -10,7 +10,9 @@ import {
 	nextStepContinuationSchema,
 	nextStepResponseSchema,
 	objectPreviewSchema,
+	objectWorkSchema,
 	providerMcpInfoSchema,
+	startedWorkSchema,
 	triggerResponseSchema,
 } from '@maskin/shared'
 import { apiErrorSchema } from './errors'
@@ -113,6 +115,9 @@ export const objectResponseSchema = z.object({
 	// null when it has none. Written through POST/PATCH /objects/{id}/next-step, never a field
 	// of the object itself.
 	next_step: nextStepResponseSchema.nullable().optional(),
+	// Detail endpoint only: the object's attempts. current is the live attempt, last the newest that
+	// ended, history_count the others recorded. Read through GET /work/{id}; written by agent starts.
+	work: objectWorkSchema.optional(),
 	// Detail and graph reads of a task: the runs the platform started on its own today and why it
 	// last stopped, null when it never decided anything for the task. Read-only.
 	continuation: nextStepContinuationSchema.nullable().optional(),
@@ -455,6 +460,11 @@ export const sessionResponseSchema = z.object({
 	initiatedFromObjectId: z.string().uuid().nullable().optional(),
 })
 
+// POST /sessions answer: the session plus what the start did to the attempt record.
+export const sessionCreatedResponseSchema = sessionResponseSchema.extend({
+	work: startedWorkSchema.optional(),
+})
+
 // A row of the verbose sessions list: the session plus when it last logged a step.
 export const sessionListRowSchema = sessionResponseSchema.extend({
 	// When the session last logged a step (a tool call, a message or a file), as an ISO time. Set only
@@ -640,6 +650,7 @@ export const postMessageResponseSchema = messageResponseSchema.extend({
 				session_id: z.string().uuid(),
 				previous_session_id: z.string().uuid(),
 			}),
+			z.object({ mode: z.literal('held'), session_id: z.string().uuid() }),
 			z.object({
 				mode: z.literal('not_delivered'),
 				session_id: z.string().uuid(),

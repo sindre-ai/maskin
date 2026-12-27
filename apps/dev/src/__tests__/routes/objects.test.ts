@@ -36,6 +36,12 @@ vi.mock('../../lib/go-aheads', async (importOriginal) => ({
 	getLiveGoAhead: vi.fn().mockResolvedValue(null),
 }))
 
+// Same for the attempts summary on the object. It has its own integration test.
+vi.mock('../../services/work-read-service', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../services/work-read-service')>()),
+	getObjectWork: vi.fn().mockResolvedValue({ current: null, last: null, history_count: 0 }),
+}))
+
 // Import the route module directly (not index.ts)
 const { default: objectsRoutes } = await import('../../routes/objects')
 
@@ -1054,9 +1060,10 @@ describe('Objects Routes', () => {
 			})
 			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
 			// 1) object, 2) relationships (empty → skips connected_objects), 3) events,
-			// 4-7) parallel queries (subscribed, unreadCount, subscriberCount, starredIds),
-			// 8) files.
-			mockResults.selectQueue = [[obj], [], [comment], [], [], [], [], [file]]
+			// 4) comment edits and answer reasons for those comments (none),
+			// 5-8) parallel queries (subscribed, unreadCount, subscriberCount, starredIds),
+			// 9) files.
+			mockResults.selectQueue = [[obj], [], [comment], [], [], [], [], [], [file]]
 
 			const res = await app.request(
 				jsonGet(`/api/objects/${obj.id}/graph`, { 'x-workspace-id': wsId }),

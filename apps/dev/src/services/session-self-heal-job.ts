@@ -1,5 +1,6 @@
 import type { Database } from '@maskin/db'
 import { logger } from '../lib/logger'
+import { dispatchWaitingWorkFollowUps } from './session-lifecycle'
 import {
 	SELF_HEAL_DEFAULT_LIMIT,
 	SELF_HEAL_GRACE_MS,
@@ -7,6 +8,7 @@ import {
 	SELF_HEAL_RECENT_LOOKBACK_MS,
 	SessionReconciler,
 } from './session-reconciler'
+import { reconcileWorkItems } from './work-service'
 
 const TICK_MS = 60 * 1000 // 1m, matches SELF_HEAL_GRACE_MS
 /** How often the wide sweep over the full lookback window repeats. */
@@ -30,7 +32,7 @@ export class SessionSelfHealJob {
 	private reconciler: SessionReconciler
 
 	constructor(
-		db: Database,
+		private db: Database,
 		private tickMs: number = TICK_MS,
 		recoverStalledPause?: (sessionId: string) => Promise<boolean>,
 	) {
@@ -76,6 +78,18 @@ export class SessionSelfHealJob {
 			await this.reconciler.recoverStalledPauses()
 		} catch (err) {
 			logger.error('Stalled remote pause sweep failed', {
+				error: err instanceof Error ? err.message : String(err),
+			})
+		}
+		// The backstop for work items whose close was missed (a hard-deleted session row skips
+		// settleSession). A no-op while work_items_mode is off everywhere: no live items exist.
+		try {
+			await reconcileWorkItems(this.db)
+			// Follow-ups for starts kept while a run went on (enforce): start any that is still
+			// waiting, because its settle could not start it or its start was refused.
+			await dispatchWaitingWorkFollowUps(this.db)
+		} catch (err) {
+			logger.error('Work item reconcile failed', {
 				error: err instanceof Error ? err.message : String(err),
 			})
 		} finally {

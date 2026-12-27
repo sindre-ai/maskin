@@ -34,6 +34,28 @@ describe('loopSettingsForInstall', () => {
 	})
 })
 
+describe('closedStatuses', () => {
+	const shipped = { ...settings, closedStatuses: { product: ['end_of_life', 'archived'] } }
+
+	it('goes onto a new install as closed_statuses', () => {
+		expect(loopSettingsForInstall(shipped).closed_statuses).toEqual({
+			product: ['end_of_life', 'archived'],
+		})
+	})
+
+	it('fills only the types a pushed install has no entry for', () => {
+		expect(loopSettingsPatch(shipped, {}).closed_statuses).toEqual({
+			product: ['end_of_life', 'archived'],
+		})
+		expect(
+			loopSettingsPatch(shipped, { closed_statuses: { product: ['archived'] } }).closed_statuses,
+		).toBeUndefined()
+		expect(
+			loopSettingsPatch(shipped, { closed_statuses: { task: ['done'] } }).closed_statuses,
+		).toEqual({ task: ['done'], product: ['end_of_life', 'archived'] })
+	})
+})
+
 describe('loopSettingsPatch', () => {
 	const next = { ...settings, entryCondition: 'A new insight arrives.' }
 

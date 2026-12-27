@@ -80,7 +80,10 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // (248,086 bytes) and the guard's own measured delta, not from adding the two raises.
 // Raised 26 Dec 2026 for waits_for on set_next_step, update_next_step and schedule_next_step (about
 // 200 characters of wording each, estimated): main's 228,000 plus 600, so 228,600.
-const TOOL_LIST_BUDGET = 228_600
+// Raised 26 Dec 2026 for the list_work and get_work tools (read-only, short wording): about 1,440
+// characters measured on a stand-alone copy of their two schemas, not by running this test, on top of
+// main's 228,600, so 230,100. CI's first read sets the final number.
+const TOOL_LIST_BUDGET = 230_100
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

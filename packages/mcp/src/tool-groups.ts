@@ -86,6 +86,8 @@ export const TOOL_GROUPS = {
 	sessions: [
 		'get_session_activity',
 		'get_session_logs',
+		'get_work',
+		'list_work',
 		'pause_session',
 		'resume_session',
 		'send_session_message',
