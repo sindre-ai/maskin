@@ -104,9 +104,12 @@ public struct SettingsScreen: View {
 						isOn: Binding(
 							get: { analytics.consent == .granted }, set: { analytics.setConsent($0) })
 					) {
-						Text(AnalyticsCopy.settingsTitle)
-							.font(MaskinTypeface.sans(MaskinFontSize.t17, weight: .semibold, relativeTo: .body))
-							.foregroundStyle(MaskinColor.ink)
+						HStack(spacing: MaskinSpace.s8) {
+							ProfileTile(symbol: "chart.bar")
+							Text(AnalyticsCopy.settingsTitle)
+								.font(MaskinTypeface.sans(MaskinFontSize.t17, weight: .semibold, relativeTo: .body))
+								.foregroundStyle(MaskinColor.ink)
+						}
 					}
 					.padding(.horizontal, MaskinSpace.s9)
 					.padding(.vertical, MaskinSpace.s5)
