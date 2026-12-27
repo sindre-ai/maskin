@@ -21,7 +21,9 @@ public enum RedactedKeyMarker {
 	static let regex = try? NSRegularExpression(pattern: pattern)
 
 	public static func find(in text: String) -> Found? {
-		guard let regex else { return nil }
+		// Nearly every message has no marker. A plain literal search is far cheaper than the regex
+		// pass and the replace pass below, which scan the whole text on every row update (Sentry MASKIN-IOS-1R).
+		guard text.range(of: "[REDACTED", options: .literal) != nil, let regex else { return nil }
 		let whole = NSRange(text.startIndex..., in: text)
 		let found = regex.matches(in: text, range: whole)
 		guard let first = found.first, let nameRange = Range(first.range(at: 1), in: text) else { return nil }

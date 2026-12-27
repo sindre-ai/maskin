@@ -56,4 +56,9 @@ struct RedactedKeyMarkerTests {
 			#expect(RedactedKeyMarker.find(in: "no key here") == nil)
 		}
 	}
+
+	@Test func aLongMessageWithNoMarkerIsNotAKeyRow() {
+		let long = String(repeating: "plain words and numbers 12345 ", count: 4_000)
+		#expect(RedactedKeyMarker.find(in: long) == nil)
+	}
 }

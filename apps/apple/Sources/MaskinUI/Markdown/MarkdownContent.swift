@@ -562,6 +562,72 @@ enum MarkdownInline {
 		_ markdown: String, base: Font, linkInfo: ((URL) -> MarkdownLinkInfo?)? = nil,
 		onInverse: Bool = false
 	) -> AttributedString {
+		// A row's body runs again on every store change; the markdown read, the run walk and the phone
+		// number scan below are the cost of a long message (Sentry MASKIN-IOS-1S). Text that no
+		// `linkInfo` answer shaped looks the same each time, so it is remembered.
+		let key = InlineCache.Key(markdown: markdown, base: base, onInverse: onInverse)
+		if let hit = InlineCache.value(for: key) { return hit }
+		var consultedLinkInfo = false
+		let result = build(markdown, base: base, onInverse: onInverse) { url in
+			consultedLinkInfo = true
+			return linkInfo?(url)
+		}
+		if !consultedLinkInfo { InlineCache.store(result, for: key) }
+		return result
+	}
+
+	/// Remembers inline results that do not depend on the app's link lookup (no link into the app in
+	/// the text), by source text, font and surface. Sources past the size limit are built each time.
+	private enum InlineCache {
+		final class Key: NSObject {
+			let markdown: String
+			let base: Font
+			let onInverse: Bool
+			init(markdown: String, base: Font, onInverse: Bool) {
+				self.markdown = markdown
+				self.base = base
+				self.onInverse = onInverse
+			}
+			override var hash: Int {
+				var hasher = Hasher()
+				hasher.combine(markdown)
+				hasher.combine(base)
+				hasher.combine(onInverse)
+				return hasher.finalize()
+			}
+			override func isEqual(_ object: Any?) -> Bool {
+				guard let other = object as? Key else { return false }
+				return onInverse == other.onInverse && base == other.base && markdown == other.markdown
+			}
+		}
+
+		final class Box: @unchecked Sendable {
+			let value: AttributedString
+			init(_ value: AttributedString) { self.value = value }
+		}
+
+		nonisolated(unsafe) private static let cache: NSCache<Key, Box> = {
+			let cache = NSCache<Key, Box>()
+			cache.countLimit = 300
+			return cache
+		}()
+
+		private static let cacheableUTF8Limit = 20_000
+
+		static func value(for key: Key) -> AttributedString? {
+			guard key.markdown.utf8.count <= cacheableUTF8Limit else { return nil }
+			return cache.object(forKey: key)?.value
+		}
+
+		static func store(_ value: AttributedString, for key: Key) {
+			guard key.markdown.utf8.count <= cacheableUTF8Limit else { return }
+			cache.setObject(Box(value), forKey: key)
+		}
+	}
+
+	private static func build(
+		_ markdown: String, base: Font, onInverse: Bool, linkInfo: (URL) -> MarkdownLinkInfo?
+	) -> AttributedString {
 		let linkColor = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
 		guard
 			var attr = try? AttributedString(
@@ -587,7 +653,7 @@ enum MarkdownInline {
 				attr[run.range].link = nil
 				attr[run.range].foregroundColor = onInverse ? MaskinPatina.mentionOnInverse : MaskinColor.sigInk
 				attr[run.range].font = base.weight(.semibold)
-			} else if let link = run.link, let info = linkInfo?(link) {
+			} else if let link = run.link, let info = linkInfo(link) {
 				// A link into the app: a tinted chip, no underline, opened in the app.
 				let visible = String(attr[run.range].characters).trimmingCharacters(in: .whitespaces)
 				let isAddress = visible == link.absoluteString || visible.hasPrefix("http") || visible.hasPrefix("maskin:")
@@ -633,6 +699,8 @@ enum MarkdownInline {
 	private static func linkPhoneNumbers(in attr: inout AttributedString, color: Color) {
 		// Scan only prose: link text (bare URLs full of ids and digits) and inline code are masked with a
 		// letter, one per character so the ranges still line up. The detector is the cost of a message row.
+		// Most text has no run of digits long enough for a number: skip the walk below for it.
+		guard PhoneNumberLink.hasPhoneSizedDigitRun(String(attr.characters)) else { return }
 		var scan = ""
 		for run in attr.runs {
 			let skip = run.link != nil || (run.inlinePresentationIntent ?? []).contains(.code)

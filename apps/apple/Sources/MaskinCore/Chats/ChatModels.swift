@@ -355,6 +355,8 @@ public struct QuotedReply: Equatable, Sendable {
 	/// Recognises exactly the shape `ChatQuote.make` writes: a blockquote whose first line is a
 	/// bold name, followed by the reply. Any other blockquote is ordinary markdown.
 	public static func parse(_ content: String) -> QuotedReply? {
+		// Most messages are not replies: bail before splitting a long message into lines on every row update.
+		guard content.hasPrefix("> **") else { return nil }
 		let lines = content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 		guard let first = lines.first, first.hasPrefix("> **"), first.hasSuffix("**"), first.count > 6 else {
 			return nil
