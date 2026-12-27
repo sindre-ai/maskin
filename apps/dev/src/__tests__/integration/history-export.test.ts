@@ -237,7 +237,8 @@ describe('history seals and export', () => {
 	it('stores the oldest and newest created_at of a seal, not those of its first and last row', async () => {
 		// created_at is the start of the writing transaction, so it can run against id order.
 		const at = (iso: string) => new Date(iso)
-		for (const iso of ['2020-01-01T00:00:01Z', '2019-12-31T23:59:58Z', '2020-01-01T00:00:03Z']) {
+		// Newest first, oldest in the middle, so neither end of the id range holds the extreme.
+		for (const iso of ['2020-01-01T00:00:03Z', '2019-12-31T23:59:58Z', '2020-01-01T00:00:01Z']) {
 			await db.insert(events).values({
 				workspaceId,
 				actorId: getTestActorId(),
@@ -252,7 +253,7 @@ describe('history seals and export', () => {
 			SELECT first_created_at AS first, last_created_at AS last FROM event_seals
 			WHERE workspace_id = ${workspaceId}`
 		expect(seal?.first.toISOString()).toBe('2019-12-31T23:59:58.000Z')
-		expect(seal?.last.getTime()).toBeGreaterThan(at('2020-01-01T00:00:03Z').getTime())
+		expect(seal?.last.toISOString()).toBe('2020-01-01T00:00:03.000Z')
 	})
 
 	it('refuses everyone but owners and admins, and bad dates', async () => {

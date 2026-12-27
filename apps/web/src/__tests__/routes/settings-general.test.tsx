@@ -45,6 +45,10 @@ vi.mock('@/lib/theme', () => ({
 	useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
 }))
 
+vi.mock('@/hooks/use-export-history', () => ({
+	useExportHistory: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
 vi.mock('@/hooks/use-enabled-modules', () => ({
 	useEnabledModules: () => [],
 }))
