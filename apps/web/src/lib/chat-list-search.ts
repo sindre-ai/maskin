@@ -1,5 +1,5 @@
-import type { ChatsFilter } from '@/components/chat/chats-filter-menu'
 import type { ChatPill } from '@/lib/chat-list-v2'
+import type { ChatsFilter } from '@/lib/chats-filter'
 
 /**
  * Search for a link from a chat row to its thread. The router drops the parent route's search on a

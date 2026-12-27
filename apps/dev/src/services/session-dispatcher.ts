@@ -8,6 +8,7 @@ import { logger } from '../lib/logger'
 import {
 	AgentServerAuthError,
 	AgentServerClient,
+	AgentServerHttpError,
 	type AgentServerRow,
 	type ServerHealth,
 	type StartSessionRequest,
@@ -273,7 +274,14 @@ export class SessionDispatcher {
 				startAccepted,
 				error: message,
 			})
-			return { kind: 'transient_failure', error: message }
+			return {
+				kind: 'transient_failure',
+				error: message,
+				previousRunEnding:
+					err instanceof AgentServerHttpError &&
+					err.status === 409 &&
+					err.body.includes('previous_run_still_ending'),
+			}
 		}
 	}
 

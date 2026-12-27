@@ -56,7 +56,7 @@ struct DisplaySection<Content: View>: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s7) {
 			if showsDivider { Divider().overlay(MaskinSurface.line) }
-			if let title { MonoLabel(title, color: MaskinColor.ink4, size: .section) }
+			if let title { SectionLabel(title) }
 			content
 		}
 	}

@@ -166,7 +166,7 @@ struct ChatThreadView: View {
 		guard store.awaitingReplySince == nil else { return [] }
 		return QuickReplyRules.suggestions(
 			latest: store.messages.last, currentActorID: store.currentActorID,
-			composerEmpty: composer.text.isEmpty && composer.attachments.isEmpty, somebodyTyping: busy)
+			composerEmpty: !composer.hasText && composer.attachments.isEmpty, somebodyTyping: busy)
 	}
 
 	/// A flow's conversation: the Team room. Its composer has Go live in place of the mic. Groups use
@@ -505,8 +505,9 @@ struct ChatThreadView: View {
 			.onChange(of: store.messages.count) { _, _ in buzzOnNewReplies() }
 			.onChange(of: store.messages.last?.id) { _, _ in buzzOnNewReplies() }
 			.onChange(of: store.phase) { _, _ in primeReplyTracker() }
-			// Typing means the reader is done listening.
-			.onChange(of: composer.text) { _, text in if !text.isEmpty { SpeechReader.shared.stop() } }
+			// Typing means the reader is done listening. A small view of its own reads the text, so a
+			// keystroke re-evaluates it and not the whole thread.
+			.background(TypingStopsSpeech(composer: composer))
 			// A message that could not be sent is worth a buzz: it is easy to miss otherwise.
 			.onChange(of: failedCount) { old, new in
 				if new > old { MaskinHaptics.play(.error) }
@@ -1604,5 +1605,16 @@ extension View {
 		} else {
 			simultaneousGesture(DragGesture(minimumDistance: MaskinSpace.s4).onChanged { _ in action() })
 		}
+	}
+}
+
+/// Stops read-aloud when the composer gets text. Reads `composer.text` here, in a view of its own,
+/// so typing does not invalidate `ChatThreadView`.
+private struct TypingStopsSpeech: View {
+	let composer: ChatComposerModel
+
+	var body: some View {
+		Color.clear
+			.onChange(of: composer.text) { _, text in if !text.isEmpty { SpeechReader.shared.stop() } }
 	}
 }

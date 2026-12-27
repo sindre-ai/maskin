@@ -615,7 +615,8 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			actionPrompt: row.actionPrompt, startedAt: ChatDates.parse(row.startedAt),
 			completedAt: ChatDates.parse(row.completedAt), durationMs: row.durationMs,
 			outcomeText: SpawnedSession.outcome(from: Self.json(row.result), pill: pill),
-			currentActivity: row.currentActivity, dependsOn: row.depends_on_session_ids)
+			currentActivity: row.currentActivity, dependsOn: row.depends_on_session_ids,
+			awaiting: row.awaiting != nil)
 	}
 
 	private static func json(_ container: (any Encodable)?) -> JSONValue? {

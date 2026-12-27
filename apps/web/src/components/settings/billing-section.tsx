@@ -288,6 +288,16 @@ function getPlanCta(
 	return null
 }
 
+/**
+ * True when the person got here from the plan-used-up mail. The mail link carries surface=email
+ * and block=plan_limit (apps/dev services/plan-limit-email.ts), so an upgrade click from it is
+ * reported as source cap_notice instead of billing_settings.
+ */
+export function cameFromCapNotice(search: string = window.location.search): boolean {
+	const params = new URLSearchParams(search)
+	return params.get('surface') === 'email' && params.get('block') === 'plan_limit'
+}
+
 export function BillingSection({
 	workspaceId,
 	enterprise = false,
@@ -345,7 +355,7 @@ export function BillingSection({
 
 	const handleUpgrade = (plan: PaidPlan) => {
 		trackUpgradeClicked({
-			source: 'billing_settings',
+			source: cameFromCapNotice() ? 'cap_notice' : 'billing_settings',
 			target_plan: plan,
 			current_plan: usageQuery.data?.plan ?? 'unknown',
 		})

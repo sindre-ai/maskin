@@ -467,7 +467,7 @@ public enum ChatLimits {
 	/// `GET /sessions?limit=` max.
 	public static let maxSessionsPage = 100
 	public static let maxMessageLength = 8000
-	public static let maxAttachments = 10
+	public static let maxAttachments = 30
 	/// The largest file the app accepts (5 GiB, `MAX_LARGE_FILE_SIZE_BYTES`). Over the JSON route's own
 	/// cap (`FileUploadLimits`) a file goes to storage in parts.
 	public static let maxFileBytes = FileUploadLimits.maxLargeFileBytes
