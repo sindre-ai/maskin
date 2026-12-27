@@ -9,6 +9,7 @@ public enum AgentTagRules {
 
 	public static let duplicateMessage = "Already on this agent."
 	public static let tooManyMessage = "An agent can have up to \(maxCount) tags."
+	public static let busyMessage = "Still saving another change. Try again in a moment."
 	public static let hint = "An agent's team is its first tag in A to Z order, so it sits in one team."
 
 	/// The list after adding `raw`, or why it can't be added. A blank entry is `.blank` (nothing to
@@ -24,7 +25,7 @@ public enum AgentTagRules {
 	}
 
 	public enum Failure: Error, Equatable, Sendable {
-		case blank, duplicate, tooMany
+		case blank, duplicate, tooMany, busy
 
 		/// The line shown under the field; nil for a blank entry, which just closes it.
 		public var message: String? {
@@ -32,6 +33,7 @@ public enum AgentTagRules {
 			case .blank: nil
 			case .duplicate: AgentTagRules.duplicateMessage
 			case .tooMany: AgentTagRules.tooManyMessage
+			case .busy: AgentTagRules.busyMessage
 			}
 		}
 	}

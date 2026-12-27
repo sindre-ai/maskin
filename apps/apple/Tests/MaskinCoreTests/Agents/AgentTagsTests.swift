@@ -35,6 +35,7 @@ struct AgentTagsTests {
 		#expect(AgentTagRules.Failure.blank.message == nil)
 		#expect(AgentTagRules.Failure.duplicate.message == "Already on this agent.")
 		#expect(AgentTagRules.Failure.tooMany.message == "An agent can have up to 10 tags.")
+		#expect(AgentTagRules.Failure.busy.message == AgentTagRules.busyMessage)
 	}
 
 	@Test("adding sends the whole list and shows the chip")
@@ -74,5 +75,18 @@ struct AgentTagsTests {
 		let (store, api) = await make(tags: nil)
 		#expect(await store.addTag("Tech") == .blank)
 		#expect(await api.edits.isEmpty)
+	}
+
+	@Test("a tag typed while another save runs is refused with a message, never dropped silently")
+	func busy() async {
+		let (store, api) = await make(tags: ["Growth", "Tech"])
+		await api.setDelay(.milliseconds(300))
+		let saving = Task { await store.removeTag("Tech") }
+		#expect(await eventually { store.busy == .save })
+		#expect(await store.addTag("Ops") == .busy)
+		#expect(AgentTagRules.Failure.busy.message != nil)
+		_ = await saving.value
+		// Only the first save reached the server; the refused tag was kept by the screen, not sent.
+		#expect(await api.edits.map(\.tags) == [["Growth"]])
 	}
 }

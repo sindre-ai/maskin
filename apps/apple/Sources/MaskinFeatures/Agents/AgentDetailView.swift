@@ -344,6 +344,9 @@ struct AgentDetailContent: View {
 									.padding(.horizontal, MaskinSpace.s7)
 									.padding(.vertical, MaskinSpace.s3)
 									.overlay(Capsule().strokeBorder(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+									// The pill stays small; the tap area is at least 44pt tall.
+									.frame(minHeight: 44)
+									.contentShape(Rectangle())
 							}
 							.buttonStyle(.plain)
 							.accessibilityLabel("Add tag")
