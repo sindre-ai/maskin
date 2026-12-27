@@ -195,7 +195,7 @@ async function placeOfCard(
 			.where(and(eq(objects.workspaceId, workspaceId), eq(objects.id, objectId)))
 			.limit(1)
 		if (!row) return undefined
-		return { title: row.title, url: flowUrl(workspaceId, objectId) }
+		return { title: row.title ?? 'another item', url: flowUrl(workspaceId, objectId) }
 	} catch (err) {
 		logger.warn('Could not look up where the waiting card is', { error: String(err) })
 		return undefined
