@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { capabilityGrants, mandates, objects } from '@maskin/db/schema'
 import { DEFAULT_RELEASE_WINDOW_SECONDS } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
+import { ensureCancelCard } from '../access-cards/cancel-card'
 import type { AllowedSendHold } from '../mandates/send-rules'
 import { type HeldSendRow, holdSend } from './hold'
 
@@ -96,7 +97,7 @@ async function rowHoldsUntilDigest(
 export async function holdAllowedSend(db: Database, p: HoldWindowParams): Promise<HeldSendRow> {
 	const holdUntilDigest =
 		p.windowSeconds === undefined && (await rowHoldsUntilDigest(db, p.workspaceId, p.hold.grantId))
-	return holdSend(db, {
+	const held = await holdSend(db, {
 		workspaceId: p.workspaceId,
 		agentId: p.agentId,
 		kind: p.kind,
@@ -116,6 +117,9 @@ export async function holdAllowedSend(db: Database, p: HoldWindowParams): Promis
 		windowSeconds: p.windowSeconds,
 		holdUntilDigest,
 	})
+	// One card per hold, for people who have the access page. Never delays or undoes the hold.
+	await ensureCancelCard(db, held)
+	return held
 }
 
 /**

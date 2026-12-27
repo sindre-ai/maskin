@@ -42,6 +42,20 @@ export const MANDATE_INITIATORS = ['person', 'routine', 'agent', 'unknown'] as c
 export type MandateInitiator = (typeof MANDATE_INITIATORS)[number]
 
 /**
+ * The action types a rule can be limited to, read from the first word of a tool name (create,
+ * update, send, post) and from the kind of a send. A rule that lists none covers every type.
+ */
+export const MANDATE_ACTION_TYPES = [
+	'create',
+	'update',
+	'send',
+	'post',
+	'delete',
+	'remove',
+] as const
+export type MandateActionType = (typeof MANDATE_ACTION_TYPES)[number]
+
+/**
  * The hard floors: fixed in code. No row, group level (Full included), standing approval, earned
  * rule, chat Allow, flow status, rehearsal verdict, checker pass or window release lifts one. Only
  * a person's tap on the exact text, or a yes on it in the chat, releases a floor action.

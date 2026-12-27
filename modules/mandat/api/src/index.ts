@@ -14,12 +14,34 @@ export {
 	accessFromView,
 	grantsFromToday,
 	levelOfRung,
+	objectWriteCapabilities,
 	objectWriteRung,
 	rungOfAccess,
 	rungOfLevel,
 	viewGrants,
 } from './grants'
 export { RUNG_ABOVE_TEXT, buildGrantsLine } from './grants-line'
+export {
+	type RungSentenceInput,
+	rungSentence,
+	rungStandingLine,
+} from './rung-sentence'
+export {
+	WRONG_OUTCOMES,
+	buildStepUpEvidence,
+	checkerAgreed,
+	wasWrong,
+	type AnswerFacts,
+	type CardVerdict,
+	type CheckerVerdict,
+	type SeenAnswerOptions,
+} from './seen-answers'
+export {
+	SEEN_ANSWERS_MAX_DECISIONS,
+	SEEN_ANSWERS_WINDOW_DAYS,
+	loadStepUpEvidence,
+	type LoadSeenAnswersParams,
+} from './seen-answers-store'
 export { loadCapabilityGrants } from './store'
 export {
 	AUDIENCE_LABEL,
@@ -40,10 +62,12 @@ export {
 	type ProtectionMode,
 	type ProtectionResult,
 	SHADOW_DECIDE_BY_DAYS,
+	allProtectionsOn,
 	applyProtections,
 	decideByDate,
 	defaultModes,
 	directCallOutcome,
+	isUseCaseGrantFromFirstCall,
 	lowerRung,
 	outsideContentCeiling,
 	rungOfOutcome,

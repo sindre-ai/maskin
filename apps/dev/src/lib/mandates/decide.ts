@@ -6,6 +6,7 @@ import type {
 	GateDecision,
 	GroupLevel,
 	MandateRowInput,
+	RowLimit,
 } from './types'
 
 /**
@@ -109,7 +110,15 @@ export function pickLadderRow(
 	)
 }
 
-function limitExceeded(row: MandateRowInput, d: ActionDescription): 'amount' | 'volume' | null {
+/**
+ * The limit of a row an action went over, or null. Each limit is optional and a row with none
+ * behaves as before. An amount or a count the door could not read does not trip its limit (the
+ * floors already ask for a price or a finance write), but an action type the row does not list does.
+ */
+function limitExceeded(row: MandateRowInput, d: ActionDescription): RowLimit | null {
+	if (row.actionTypes != null && d.actionType != null && !row.actionTypes.includes(d.actionType)) {
+		return 'action_type'
+	}
 	if (row.maxAmount != null && d.amount != null && d.amount > row.maxAmount) return 'amount'
 	if (row.maxPerDay != null && (d.volumeToday ?? 0) >= row.maxPerDay) return 'volume'
 	return null

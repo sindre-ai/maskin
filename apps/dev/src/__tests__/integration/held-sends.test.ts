@@ -579,7 +579,13 @@ describe('put back', () => {
 		expect(await tierOf(s.rowId)).toBe('check_then_do')
 
 		const args = { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human }
-		expect(await putBackRow(db, args)).toEqual({ ok: true, tier: 'do_and_tell' })
+		expect(await putBackRow(db, args)).toEqual({
+			ok: true,
+			tier: 'do_and_tell',
+			agentId: s.author.id,
+			kind: 'email',
+			from: 'check_then_do',
+		})
 		expect(await tierOf(s.rowId)).toBe('do_and_tell')
 		const [row] = await db.select().from(mandates).where(eq(mandates.id, s.rowId))
 		expect(row).toMatchObject({ source: 'person', setBy: s.human, cause: null })

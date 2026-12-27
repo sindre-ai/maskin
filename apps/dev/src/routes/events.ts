@@ -23,6 +23,21 @@ import type { StorageProvider } from '@maskin/storage'
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, or, sql } from 'drizzle-orm'
 import { streamSSE } from 'hono/streaming'
 import {
+	type AccessCardTap,
+	recordAccessCardAnswer,
+	resolveAccessCardTap,
+} from '../lib/access-cards/access-card'
+import { applyCancelCardTap, resolveCancelCardTap } from '../lib/access-cards/cancel-card'
+import { applyPutBackCardTap, resolvePutBackCardTap } from '../lib/access-cards/put-back-card'
+import {
+	type CardGrantChange,
+	CardGrantError,
+	type RowRungChange,
+	captureGrantChanged,
+	captureRowRungChanged,
+	setGrantFromCard,
+} from '../lib/access-cards/set-grant'
+import {
 	findAgentDeletionViolations,
 	recordAgentDeletionApproval,
 	resolveAgentDeletionTap,
@@ -602,6 +617,41 @@ app.openapi(createCommentRoute, (async (c) => {
 			})
 		: null
 	let youtubeDecision: Awaited<ReturnType<typeof decideYoutubeAction>> | undefined
+	let grantChange: CardGrantChange | undefined
+
+	// A person tapping Allow it on an access card gives that agent that access, as themselves, in
+	// the same transaction as their reply. Not now only records the answer.
+	const accessCardTap: AccessCardTap | null = mayApprove
+		? await resolveAccessCardTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
+
+	// A person tapping Cancel it or Send now on a cancel card acts on that held send, and Put it back
+	// on the card a cancel offered restores the dropped row. Both run inside the reply transaction
+	// below, so the tap and the answer commit together or not at all. A send that already went, or
+	// a row that changed, answers with a plain line and keeps the card.
+	const cancelCardTap = mayApprove
+		? await resolveCancelCardTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
+	const putBackTap = mayApprove
+		? await resolvePutBackCardTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
+	let cardTapRefusal: { code: 'FORBIDDEN' | 'CONFLICT'; message: string } | undefined
+	let rowRungChange: RowRungChange | undefined
 
 	const post = (writer: typeof db) =>
 		postComment(writer, {
@@ -627,12 +677,39 @@ app.openapi(createCommentRoute, (async (c) => {
 			!statusTap &&
 			!deletionTap &&
 			!flowCallTap &&
+			!accessCardTap &&
+			!cancelCardTap &&
+			!putBackTap &&
 			!doneWhenTap &&
 			!youtubeTap &&
 			!lessonTap &&
 			!doneWhenDraft
 				? await post(db)
 				: await db.transaction(async (tx) => {
+						if (cancelCardTap) {
+							const outcome = await applyCancelCardTap(tx as unknown as typeof db, {
+								workspaceId,
+								personId: actorId,
+								tap: cancelCardTap,
+							})
+							if (!outcome.ok) {
+								cardTapRefusal = outcome
+								return null
+							}
+							rowRungChange = outcome.change
+						}
+						if (putBackTap) {
+							const outcome = await applyPutBackCardTap(tx as unknown as typeof db, {
+								workspaceId,
+								personId: actorId,
+								tap: putBackTap,
+							})
+							if (!outcome.ok) {
+								cardTapRefusal = outcome
+								return null
+							}
+							rowRungChange = outcome.change
+						}
 						if (deletionTap) {
 							await recordAgentDeletionApproval(tx, {
 								workspaceId,
@@ -646,6 +723,35 @@ app.openapi(createCommentRoute, (async (c) => {
 								approverId: actorId,
 								tap: flowCallTap,
 							})
+							// Make it automatic moves the row in the same transaction as the answer, so the
+							// two commit together or not at all.
+							if (flowCallTap.automateIntegrationId) {
+								grantChange = await setGrantFromCard(db, tx, {
+									workspaceId,
+									integrationId: flowCallTap.automateIntegrationId,
+									agentId: flowCallTap.requestedBy,
+									access: 'read_write',
+									personId: actorId,
+									via: 'ask_card',
+								})
+							}
+						}
+						if (accessCardTap) {
+							await recordAccessCardAnswer(tx, {
+								workspaceId,
+								personId: actorId,
+								tap: accessCardTap,
+							})
+							if (accessCardTap.answer === 'allow') {
+								grantChange = await setGrantFromCard(db, tx, {
+									workspaceId,
+									integrationId: accessCardTap.integrationId,
+									agentId: accessCardTap.agentId,
+									access: accessCardTap.access,
+									personId: actorId,
+									via: 'access_card',
+								})
+							}
 						}
 						if (doneWhenTap) {
 							await approveDraftDoneWhen(tx, {
@@ -717,6 +823,14 @@ app.openapi(createCommentRoute, (async (c) => {
 						return posted
 					})
 	} catch (err) {
+		// Make it automatic could not move the row: the answer rolled back with it, so the card stays.
+		if (err instanceof CardGrantError) {
+			const status = err.reason === 'forbidden' ? 403 : err.reason === 'not_found' ? 404 : 400
+			return c.json(
+				createApiError(err.reason === 'forbidden' ? 'FORBIDDEN' : 'BAD_REQUEST', err.message),
+				status as never,
+			)
+		}
 		// A tap on a card the agent has since replaced approves nothing and says so.
 		if (err instanceof DoneWhenError) {
 			const status = err.code === 'FORBIDDEN' ? 403 : err.code === 'NOT_FOUND' ? 404 : 400
@@ -724,12 +838,30 @@ app.openapi(createCommentRoute, (async (c) => {
 		}
 		throw err
 	}
+	if (!result && cardTapRefusal) {
+		return c.json(
+			createApiError(cardTapRefusal.code, cardTapRefusal.message),
+			(cardTapRefusal.code === 'FORBIDDEN' ? 403 : 409) as never,
+		)
+	}
 	if (!result) {
 		const refusal = youtubeDecision && !youtubeDecision.ok ? youtubeDecision.reason : 'not_pending'
 		const refused = YOUTUBE_TAP_REFUSALS[refusal]
 		return c.json(createApiError(refused.code, refused.message), refused.status as never)
 	}
 	const { comment, unresolvedMentions } = result
+	if (rowRungChange) {
+		captureRowRungChanged({ workspaceId, personId: actorId, change: rowRungChange })
+	}
+	const grantedAgentId = flowCallTap?.requestedBy ?? accessCardTap?.agentId
+	if (grantChange && grantedAgentId) {
+		captureGrantChanged({
+			workspaceId,
+			personId: actorId,
+			agentId: grantedAgentId,
+			change: grantChange,
+		})
+	}
 
 	// The approvals have committed: store what the checker would have said about each (shadow check).
 	for (const approval of replyApprovals) {

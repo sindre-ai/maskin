@@ -3,9 +3,11 @@ import {
 	DAILY_COUNT_CAPS,
 	type ProtectionFacts,
 	SHADOW_DECIDE_BY_DAYS,
+	allProtectionsOn,
 	applyProtections,
 	decideByDate,
 	directCallOutcome,
+	isUseCaseGrantFromFirstCall,
 	outsideContentCeiling,
 } from '@mandat/api'
 import { describe, expect, it } from 'vitest'
@@ -127,5 +129,37 @@ describe('decideByDate', () => {
 		const start = new Date('2026-12-23T00:00:00Z')
 		expect(decideByDate(start).toISOString()).toBe('2027-01-22T00:00:00.000Z')
 		expect(SHADOW_DECIDE_BY_DAYS).toBe(30)
+	})
+})
+
+describe('a grant a use case installed', () => {
+	const grant = {
+		source: 'starting',
+		cause: 'use_case:person-only-status',
+		setAt: new Date('2026-12-20'),
+	}
+	const start = new Date('2026-12-01')
+
+	it('is read from the grant row: starting, use-case cause, set after the migration start', () => {
+		expect(isUseCaseGrantFromFirstCall(grant, start)).toBe(true)
+		expect(isUseCaseGrantFromFirstCall(grant, null)).toBe(true)
+		expect(isUseCaseGrantFromFirstCall({ ...grant, setAt: new Date('2026-11-01') }, start)).toBe(
+			false,
+		)
+		expect(isUseCaseGrantFromFirstCall({ ...grant, source: 'person' }, start)).toBe(false)
+		expect(isUseCaseGrantFromFirstCall({ ...grant, cause: null }, start)).toBe(false)
+		expect(isUseCaseGrantFromFirstCall({ ...grant, cause: 'person_change' }, start)).toBe(false)
+	})
+
+	it('is stopped by the outside-content ceiling and a daily cap with every switch off', () => {
+		const switchesOff = {}
+		const outside = { ...base, outsideContent: true }
+		const capped = { ...base, countToday: DAILY_COUNT_CAPS.send ?? 20 }
+		// A grant not installed by a use case: the switches govern, nothing is enforced.
+		expect(applyProtections(outside, switchesOff).rung).toBe('do')
+		expect(applyProtections(capped, switchesOff).rung).toBe('do')
+		// A use-case grant: enforced from the first call.
+		expect(applyProtections(outside, allProtectionsOn()).rung).toBe('check_then_do')
+		expect(applyProtections(capped, allProtectionsOn()).rung).toBe('ask')
 	})
 })

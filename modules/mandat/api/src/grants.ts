@@ -44,6 +44,7 @@ export interface Grant {
 	initiator: MandateInitiator | null
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	actionTypes?: string[] | null
 	source: MandateSource
 }
 
@@ -60,6 +61,7 @@ export interface GrantRow {
 	tier: MandateTier
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	actionTypes?: string[] | null
 	source: MandateSource
 }
 
@@ -128,6 +130,7 @@ function rowOfGrant(g: Grant, tier: MandateTier): GrantRow {
 		tier,
 		maxAmount: g.maxAmount ?? null,
 		maxPerDay: g.maxPerDay ?? null,
+		actionTypes: g.actionTypes ?? null,
 		source: g.source,
 	}
 }
@@ -215,6 +218,7 @@ export function grantsFromToday(params: {
 			initiator: r.initiator,
 			maxAmount: r.maxAmount ?? null,
 			maxPerDay: r.maxPerDay ?? null,
+			actionTypes: r.actionTypes ?? null,
 			source: r.source,
 		}))
 	return [...own, ...exceptions]
@@ -232,6 +236,11 @@ const OBJECT_WRITE_KIND_CAPABILITY: Record<string, string> = {
 	delete: OBJECT_WRITE_CAPABILITY,
 	edit_others_work: OBJECT_WRITE_CAPABILITY,
 }
+
+/** The capabilities an object write of these kinds is granted under. */
+export const objectWriteCapabilities = (kinds: readonly string[]): string[] => [
+	...new Set(kinds.flatMap((k) => OBJECT_WRITE_KIND_CAPABILITY[k] ?? [])),
+]
 
 /**
  * The rung an agent has for a risky object write: for each kind of change in the write, the agent's

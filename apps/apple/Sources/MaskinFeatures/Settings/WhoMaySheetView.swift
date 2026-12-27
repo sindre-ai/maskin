@@ -106,6 +106,7 @@ private struct RuleEditorView: View {
 	@State private var initiator: String
 	@State private var maxAmount: String
 	@State private var maxPerDay: String
+	@State private var actionTypes: Set<String>
 	@State private var saving = false
 
 	private static let any = ""
@@ -125,6 +126,7 @@ private struct RuleEditorView: View {
 		_initiator = State(initialValue: rule?.initiator ?? Self.any)
 		_maxAmount = State(initialValue: rule?.maxAmount.map { String($0) } ?? "")
 		_maxPerDay = State(initialValue: rule?.maxPerDay.map { String($0) } ?? "")
+		_actionTypes = State(initialValue: Set(rule?.actionTypes ?? []))
 	}
 
 	private var amount: Double? { Double(maxAmount.trimmingCharacters(in: .whitespaces)) }
@@ -175,6 +177,21 @@ private struct RuleEditorView: View {
 							? "Leave a limit empty for no limit."
 							: "Limits must be above zero, and the daily limit a whole number.")
 				}
+				Section {
+					ForEach(WhoMayWords.actionTypes, id: \.self) { type in
+						Toggle(
+							WhoMayWords.actionType(type),
+							isOn: Binding(
+								get: { actionTypes.contains(type) },
+								set: { on in
+									if on { actionTypes.insert(type) } else { actionTypes.remove(type) }
+								}))
+					}
+				} header: {
+					Text("Only these actions")
+				} footer: {
+					Text("Tick none for every action.")
+				}
 			}
 			.navigationTitle(target.rule == nil ? "New rule" : "Change this rule")
 			#if os(iOS)
@@ -200,6 +217,8 @@ private struct RuleEditorView: View {
 			initiator: initiator == Self.any ? nil : initiator,
 			maxAmount: amount,
 			maxPerDay: perDay,
+			actionTypes: actionTypes.isEmpty
+				? nil : WhoMayWords.actionTypes.filter { actionTypes.contains($0) },
 			replaces: target.rule)
 		let saved = await store.saveRule(draft)
 		saving = false
