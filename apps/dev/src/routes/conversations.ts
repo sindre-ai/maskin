@@ -2044,6 +2044,43 @@ app.openapi(postMessageRoute, (async (c) => {
 		}
 	}
 
+	// An answer or a dismissal names the question it closes. That has to be a question card in this
+	// chat that is still open, so a stale card (or a made-up id) cannot close a different one.
+	const answeredQuestionId = body.metadata?.question_answer?.question_message_id
+	if (answeredQuestionId !== undefined) {
+		const [card] = await db
+			.select({ stamped: sql<boolean>`(${messages.metadata} -> 'question_answered') IS NOT NULL` })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.id, answeredQuestionId),
+					eq(messages.conversationId, id),
+					isNull(messages.deletedAt),
+					sql`(${messages.metadata} -> 'question') IS NOT NULL`,
+				),
+			)
+			.limit(1)
+		if (!card) {
+			return c.json(createApiError('NOT_FOUND', 'Question not found in this chat'), 404)
+		}
+		const [alreadyAnswered] = await db
+			.select({ id: messages.id })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.conversationId, id),
+					sql`${messages.metadata}->'question_answer'->>'question_message_id' = ${String(answeredQuestionId)}`,
+				),
+			)
+			.limit(1)
+		if (card.stamped || alreadyAnswered) {
+			return c.json(
+				createApiError('CONFLICT', 'This question has already been answered'),
+				409,
+			) as never
+		}
+	}
+
 	// `source` / `final_output` are backend-owned markers for auto-posted
 	// end-of-turn output. A client (or an agent via the MCP tool) must not be
 	// able to claim them — the frontend reconciles its optimistic bubble
