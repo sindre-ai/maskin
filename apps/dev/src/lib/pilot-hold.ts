@@ -88,8 +88,17 @@ export function callHash(tool: string, args: unknown): string {
 const leadOf = (step: HoldStep): string =>
 	step === 'rule' ? 'A rule in this workspace asks a person first' : PILOT_REFUSAL
 
-export function waitingMessage(step: HoldStep = 'pilot'): string {
-	return `${leadOf(step)}. A card is waiting for a person to approve this exact call. Nothing was done. End your turn: you are woken after they answer, then repeat the same call and it goes through once.`
+/** Where a card waiting for this call is, when it is not on the object the call was held on. */
+export interface WaitingCardPlace {
+	title: string
+	url: string | null
+}
+
+export function waitingMessage(step: HoldStep = 'pilot', elsewhere?: WaitingCardPlace): string {
+	const where = elsewhere
+		? ` The card is on ${elsewhere.url ? `[${elsewhere.title}](${elsewhere.url})` : `"${elsewhere.title}"`}, not on this item.`
+		: ''
+	return `${leadOf(step)}. A card is waiting for a person to approve this exact call.${where} Nothing was done. End your turn: you are woken after they answer, then repeat the same call and it goes through once.`
 }
 
 export function rejectedMessage(step: HoldStep = 'pilot'): string {
@@ -173,6 +182,26 @@ function flowUrl(workspaceId: string, flowId: string): string | null {
 	}
 }
 
+/** Title and link of the object a waiting card is on. Never throws: the message just goes without it. */
+async function placeOfCard(
+	db: Database,
+	workspaceId: string,
+	objectId: string,
+): Promise<WaitingCardPlace | undefined> {
+	try {
+		const [row] = await db
+			.select({ title: objects.title })
+			.from(objects)
+			.where(and(eq(objects.workspaceId, workspaceId), eq(objects.id, objectId)))
+			.limit(1)
+		if (!row) return undefined
+		return { title: row.title, url: flowUrl(workspaceId, objectId) }
+	} catch (err) {
+		logger.warn('Could not look up where the waiting card is', { error: String(err) })
+		return undefined
+	}
+}
+
 async function capture(
 	event: string,
 	input: PilotHoldInput,
@@ -249,11 +278,21 @@ async function spendApproval(
 
 type CardState = 'none' | 'waiting' | 'rejected'
 
-/** What became of the latest card for this exact call: waiting, rejected, or none to speak of. */
-async function cardState(db: Database, input: PilotHoldInput, hash: string): Promise<CardState> {
+/**
+ * What became of the latest card for this exact call: waiting, rejected, or none to speak of.
+ * `entityId` is the object the card is on, set when there is a card to speak of.
+ */
+async function cardState(
+	db: Database,
+	input: PilotHoldInput,
+	hash: string,
+): Promise<{ state: CardState; entityId?: string }> {
 	const since = new Date(Date.now() - FLOW_APPROVAL_TTL_MS)
 	const [refused] = await db
-		.select({ cardEventId: sql<string | null>`${events.data}->>'card_event_id'` })
+		.select({
+			cardEventId: sql<string | null>`${events.data}->>'card_event_id'`,
+			entityId: events.entityId,
+		})
 		.from(events)
 		.where(
 			and(
@@ -267,7 +306,7 @@ async function cardState(db: Database, input: PilotHoldInput, hash: string): Pro
 		)
 		.orderBy(desc(events.id))
 		.limit(1)
-	if (!refused?.cardEventId) return 'none'
+	if (!refused?.cardEventId) return { state: 'none' }
 
 	const [answered] = await db
 		.select({ answer: sql<string>`${events.data}->>'answer'` })
@@ -281,7 +320,7 @@ async function cardState(db: Database, input: PilotHoldInput, hash: string): Pro
 		)
 		.orderBy(desc(events.id))
 		.limit(1)
-	if (answered) return answered.answer === 'reject' ? 'rejected' : 'none'
+	if (answered) return { state: answered.answer === 'reject' ? 'rejected' : 'none' }
 
 	// A card the agent's later card replaced is no longer on anyone's For You: post a new one.
 	const [withdrawn] = await db
@@ -289,7 +328,7 @@ async function cardState(db: Database, input: PilotHoldInput, hash: string): Pro
 		.from(forYouWithdrawals)
 		.where(eq(forYouWithdrawals.sourceCommentId, Number(refused.cardEventId)))
 		.limit(1)
-	return withdrawn ? 'none' : 'waiting'
+	return withdrawn ? { state: 'none' } : { state: 'waiting', entityId: refused.entityId }
 }
 
 /**
@@ -460,7 +499,11 @@ async function holdOnObject(
 			return { held: false }
 		}
 
-		const refuse = async (state: CardState | 'new', cardEventId?: number) => {
+		const refuse = async (
+			state: CardState | 'new',
+			cardEventId?: number,
+			cardEntityId?: string,
+		) => {
 			await recordEventReturning(db, {
 				workspaceId: input.workspaceId,
 				actorId: input.agentId,
@@ -480,9 +523,14 @@ async function holdOnObject(
 				kind: 'needs_approval',
 				new_card: state === 'new',
 			})
+			// A card waiting on another object: say where, so a person knows where to tap.
+			const elsewhere =
+				state === 'waiting' && cardEntityId && cardEntityId !== flow.id
+					? await placeOfCard(db, input.workspaceId, cardEntityId)
+					: undefined
 			return {
 				held: true as const,
-				message: state === 'rejected' ? rejectedMessage(step) : waitingMessage(step),
+				message: state === 'rejected' ? rejectedMessage(step) : waitingMessage(step, elsewhere),
 			}
 		}
 
@@ -492,8 +540,8 @@ async function holdOnObject(
 				sql`select pg_advisory_xact_lock(hashtext(${`flow-gate:${input.agentId}:${hash}`}))`,
 			)
 			const txDb = tx as unknown as Database
-			const state = await cardState(txDb, input, hash)
-			if (state !== 'none') return refuse(state)
+			const { state, entityId: cardEntityId } = await cardState(txDb, input, hash)
+			if (state !== 'none') return refuse(state, undefined, cardEntityId)
 
 			const [agent] = await txDb
 				.select({ name: actors.name })
@@ -523,6 +571,8 @@ async function holdOnObject(
 				decision: card.decision,
 				attention: 3,
 				authorSessionId: input.sessionId ?? undefined,
+				// One card per held call: a later card for another call must not retire this one.
+				flowGateCard: true,
 			})
 			return refuse('new', Number(posted.comment.id))
 		})
