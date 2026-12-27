@@ -21,7 +21,6 @@ import {
 	sessions,
 	subscriptions,
 	triggers,
-	workspaceMembers,
 	workspaceSkills,
 	workspaces,
 } from '@maskin/db/schema'
@@ -1171,8 +1170,18 @@ app.openapi(uninstallLoopRoute, async (c) => {
 				for (const aid of actorIds) {
 					await tx.update(actors).set({ createdBy: null }).where(eq(actors.createdBy, aid))
 				}
-				await tx.delete(workspaceMembers).where(inArray(workspaceMembers.actorId, actorIds))
-				await tx.delete(actors).where(inArray(actors.id, actorIds))
+				// One statement for the memberships and the actors. On the runtime login an actor is
+				// visible only while it is a member of the workspace (migration 0208), so deleting the
+				// memberships first would hide the actors from their own delete: the request would answer
+				// 200 and the agents would stay. Both deletes of one statement see the rows as they were
+				// when it started, and the foreign key from the membership is checked at the end of it.
+				const idList = sql.join(
+					actorIds.map((id) => sql`${id}::uuid`),
+					sql`, `,
+				)
+				await tx.execute(
+					sql`with gone as (delete from workspace_members where actor_id in (${idList})) delete from actors where id in (${idList})`,
+				)
 			}
 
 			removedElements = {
