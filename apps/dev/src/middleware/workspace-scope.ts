@@ -107,8 +107,10 @@ export function workspaceScope(
 			if (resolved === undefined) return next()
 			workspaceId = resolved
 		}
-		// The owner connection, for a lookup that has to see across workspaces and reads nothing but
-		// existence (lib/unknown-actor-ids.ts), and for work that outlives the request (afterCommit).
+		// The owner connection, for a narrow lookup the scoped login cannot make on purpose (a
+		// resource of a workspace the caller is not in, a name of someone who has left, whether an id
+		// matches any actor) and for work that outlives the request (afterCommit). Never for a query
+		// that returns another workspace's data to the caller.
 		c.set('systemDb', systemDb)
 		if (isPerCallPath(path)) {
 			// Every call commits on its own, so there is nothing to wait for.

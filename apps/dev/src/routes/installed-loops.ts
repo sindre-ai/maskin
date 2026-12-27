@@ -80,6 +80,8 @@ import {
 type Env = {
 	Variables: {
 		db: Database
+		// The system connection, set by the workspace scope middleware on the runtime login.
+		systemDb?: Database
 		actorId: string
 		agentStorage: AgentStorageManager
 		storageProvider: StorageProvider
@@ -757,8 +759,10 @@ app.openapi(updateInstalledLoopRoute, async (c) => {
 	const { id } = c.req.valid('param')
 
 	// By-id route: the workspace comes off the row, so check the caller's role
-	// against it before running anything.
-	const [install] = await db
+	// against it before running anything. The row is read on the system connection when there
+	// is one: for a caller who is not a member the scoped login sees no row, and the answer
+	// must be the 403 below, not a 404. The role check itself stays on the scoped connection.
+	const [install] = await (c.get('systemDb') ?? db)
 		.select({ workspaceId: installedLoops.workspaceId })
 		.from(installedLoops)
 		.where(eq(installedLoops.id, id))
