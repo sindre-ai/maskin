@@ -43,6 +43,8 @@ type Env = {
 		workspaceRole?: string
 		actorType: string
 		sessionManager: SessionManager
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
 	}
 }
 
@@ -163,10 +165,12 @@ app.openapi(createNotificationRoute, async (c) => {
 					.limit(1)
 			: []
 		if (!target) {
-			// A mistyped id is not a membership problem: say which id matches no actor.
+			// A mistyped id is not a membership problem: say which id matches no actor. An actor of
+			// another workspace is hidden from the request's db on the runtime login, so this
+			// existence check reads on the owner connection and returns nothing but a yes or no.
 			if (
 				body.target_actor_id &&
-				(await findUnknownActorIds(db, [body.target_actor_id])).size > 0
+				(await findUnknownActorIds(c.get('systemDb') ?? db, [body.target_actor_id])).size > 0
 			) {
 				return c.json(
 					createApiError('BAD_REQUEST', `Unknown actor id: ${body.target_actor_id}`, [

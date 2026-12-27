@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { perCallWorkspaceDb, withWorkspaceScope } from '@maskin/db'
 import { sql } from 'drizzle-orm'
 import type { Context, MiddlewareHandler } from 'hono'
+import { runDetached } from '../lib/request-scope'
 import { isWorkspaceMember } from '../lib/workspace-auth'
 import { PER_CALL_ROUTES, matchResourceRoute, pathStartsWith } from './workspace-scope-routes'
 
@@ -106,7 +107,12 @@ export function workspaceScope(
 			if (resolved === undefined) return next()
 			workspaceId = resolved
 		}
+		// The owner connection, for a lookup that has to see across workspaces and reads nothing but
+		// existence (lib/unknown-actor-ids.ts), and for work that outlives the request (afterCommit).
+		c.set('systemDb', systemDb)
 		if (isPerCallPath(path)) {
+			// Every call commits on its own, so there is nothing to wait for.
+			c.set('afterCommit', runDetached)
 			c.set('db', perCallWorkspaceDb(runtimeDb, workspaceId))
 			try {
 				return await next()
@@ -114,17 +120,26 @@ export function workspaceScope(
 				c.set('db', systemDb)
 			}
 		}
+		// Background work a route queues (a responder, a title) starts once the transaction has
+		// committed: before that the owner connection cannot see the request's rows, and after the
+		// request the transaction is closed, so it must not touch `db`.
+		const afterCommit: Array<() => unknown> = []
+		c.set('afterCommit', (fn: () => unknown) => {
+			afterCommit.push(fn)
+		})
 		try {
 			await withWorkspaceScope(runtimeDb, workspaceId, async (tx) => {
 				c.set('db', tx as unknown as Database)
 				await next()
 				if (c.error) throw new RollbackRequest()
 			})
+			for (const fn of afterCommit) runDetached(fn)
 		} catch (err) {
 			if (!(err instanceof RollbackRequest)) throw err
 		} finally {
 			// Anything that runs after this middleware (a late callback) must not hold a closed transaction.
 			c.set('db', systemDb)
+			c.set('afterCommit', runDetached)
 		}
 	}
 }
