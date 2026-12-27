@@ -105,6 +105,7 @@ import {
 } from '../lib/openapi-schemas'
 import { OutcomeCheckError, holdAgentClose, requiresOutcomeCheck } from '../lib/outcome-check'
 import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
+import { type AfterCommit, runAfterCommit, systemDbOf } from '../lib/request-scope'
 import { runLimited } from '../lib/run-limited'
 import {
 	TITLE_COVERAGE_SCALE,
@@ -175,6 +176,8 @@ type Env = {
 		maskinSessionId?: string
 		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
 		systemDb?: Database
+		/** Queues work to start after the request transaction commits; see lib/request-scope.ts. */
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -975,20 +978,26 @@ app.openapi(createObjectRoute, async (c) => {
 				})
 				welcomeMessageId = welcomeChat?.welcomeMessageId
 			}
-			postSignupWelcomeComment({
-				db,
-				sessionManager,
-				workspaceId,
-				knowledgeObjectId: created.id,
-				metadata: created.metadata,
-				humanActorId: actorId,
-				welcomeMessageId,
-			}).catch((err) =>
-				logger.error('Failed to post signup welcome comment', {
+			// After the request commits, on the owner connection: the knowledge object and the welcome
+			// message are the request's own rows, and its transaction ends with the response.
+			const knowledgeObjectId = created.id
+			const createdMetadata = created.metadata
+			runAfterCommit(c.get('afterCommit'), () =>
+				postSignupWelcomeComment({
+					db: systemDbOf(c, db),
+					sessionManager,
 					workspaceId,
-					knowledgeObjectId: created.id,
-					error: String(err),
-				}),
+					knowledgeObjectId,
+					metadata: createdMetadata,
+					humanActorId: actorId,
+					welcomeMessageId,
+				}).catch((err) =>
+					logger.error('Failed to post signup welcome comment', {
+						workspaceId,
+						knowledgeObjectId,
+						error: String(err),
+					}),
+				),
 			)
 		}
 	}
@@ -2539,14 +2548,19 @@ app.openapi(updateObjectRoute, async (c) => {
 	// Moved from a card in a chat: tell the agent behind the card, without posting a message
 	// in the person's name. Not awaited, since waking the agent may start its session.
 	if (chat && updated.status !== existing.status) {
-		void wakeAgentFromCard({
-			db,
-			sessionManager: c.get('sessionManager'),
-			workspaceId: updated.workspaceId,
-			callerId: actorId,
-			card: chat,
-			instruction: movedInstruction(updated, updated.status),
-		})
+		// After the request commits, on the owner connection (the request's own ends with it).
+		const sessionManager = c.get('sessionManager')
+		const instruction = movedInstruction(updated, updated.status)
+		runAfterCommit(c.get('afterCommit'), () =>
+			wakeAgentFromCard({
+				db: systemDbOf(c, db),
+				sessionManager,
+				workspaceId: updated.workspaceId,
+				callerId: actorId,
+				card: chat,
+				instruction,
+			}),
+		)
 	}
 
 	const mailboxWarning = await draftMailboxWarning(db, {

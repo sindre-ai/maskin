@@ -24,7 +24,7 @@ import {
 	derivePairEndpointKinds,
 	findEndpointIdsInWorkspace,
 } from '../lib/relationships-endpoint-kind'
-import { systemDbOf } from '../lib/request-db'
+import { systemDbOf } from '../lib/request-scope'
 import { serialize } from '../lib/serialize'
 import { moveToTrash } from '../lib/trash'
 import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'

@@ -3,7 +3,7 @@ import { actors, conversationParticipants, conversations, sessions } from '@mask
 import { buildWebAppHref, resolveWebAppBaseUrl } from '@maskin/shared'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { logger } from '../lib/logger'
-import { ownerDbFor } from '../lib/outlive-request'
+import { ownerDbFor } from '../lib/request-scope'
 import { isNotSupportRelayActor } from '../lib/support-relay-marker'
 import { insertConversationMessage } from './conversation-messages'
 import { originConversationOf, resolveHumanBehindSession } from './session-origin'

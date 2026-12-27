@@ -775,8 +775,12 @@ app.openapi(uninstallItemRoute, (async (c) => {
 						.set({ createdBy: actorId })
 						.where(eq(integrations.createdBy, entityId))
 					await tx.update(actors).set({ createdBy: null }).where(eq(actors.createdBy, entityId))
-					await tx.delete(workspaceMembers).where(eq(workspaceMembers.actorId, entityId))
-					await tx.delete(actors).where(eq(actors.id, entityId))
+					// One statement for the membership and the actor. On the runtime login an actor is visible
+					// only while it is a member of the workspace (migration 0208), so deleting the membership
+					// first would hide the actor from its own delete and the agent would stay.
+					await tx.execute(
+						sql`with gone as (delete from workspace_members where actor_id = ${entityId}::uuid) delete from actors where id = ${entityId}::uuid`,
+					)
 					break
 				}
 				case 'trigger':

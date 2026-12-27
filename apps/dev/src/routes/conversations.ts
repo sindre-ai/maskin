@@ -79,11 +79,11 @@ import {
 	threadListItemSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { type AfterCommit, ownerDbFor, runAfterCommit } from '../lib/request-scope'
 import { serialize } from '../lib/serialize'
 import { serializeMessage } from '../lib/serialize-message'
 import { forgetConversationParticipants } from '../lib/session-frame-cache'
 import { assertSessionModelAllowed } from '../lib/session-model'
-import { type AfterCommit, runAfterCommit } from '../lib/request-scope'
 import { findUnknownActorIds } from '../lib/unknown-actor-ids'
 import { assertWorkspaceWriterRole, getWorkspaceRole } from '../lib/workspace-auth'
 import {
@@ -2030,28 +2030,37 @@ app.openapi(postMessageRoute, (async (c) => {
 		threadRootId: body.thread_root_id ?? turnThreadRootId,
 		threadAlsoInChannel: body.thread_root_id !== undefined && body.also_in_channel === true,
 		// A customer's message copied into our support chat wakes Customer Success (insert alone never wakes).
-		onCopiedToTeam: wakeCustomerSuccessHook({ db, sessionManager }),
+		// The copy is already committed (written on the owner connection), so the wake uses it too: the
+		// request's own transaction ends before Customer Success starts.
+		onCopiedToTeam: wakeCustomerSuccessHook({ db: ownerDbFor(db), sessionManager }),
 	})
 	if (!created) throw new Error('Failed to create message')
 
 	if (sessionId && callerType === 'agent') {
-		reportChatReply(db, {
-			workspaceId,
-			conversationId: id,
-			agentId: callerId,
-			sessionThreadRootId,
-			replyThreadRootId: body.thread_root_id ?? turnThreadRootId,
-			originMessageId: turnMessageId,
-			source: 'post',
-			contentLength: body.content.length,
-		})
-		shareReplyDigest(db, {
-			conversationId: id,
-			agentId: callerId,
-			sessionId,
-			sessionThreadRootId,
-			content: body.content,
-		})
+		// Both are fire-and-forget bookkeeping: after the commit, on the owner connection (the
+		// request's own transaction is closed by then).
+		const bookkeepingDb = c.get('systemDb') ?? db
+		runAfterCommit(c.get('afterCommit'), () =>
+			reportChatReply(bookkeepingDb, {
+				workspaceId,
+				conversationId: id,
+				agentId: callerId,
+				sessionThreadRootId,
+				replyThreadRootId: body.thread_root_id ?? turnThreadRootId,
+				originMessageId: turnMessageId,
+				source: 'post',
+				contentLength: body.content.length,
+			}),
+		)
+		runAfterCommit(c.get('afterCommit'), () =>
+			shareReplyDigest(bookkeepingDb, {
+				conversationId: id,
+				agentId: callerId,
+				sessionId,
+				sessionThreadRootId,
+				content: body.content,
+			}),
+		)
 	}
 
 	// Replying means the human has read everything before their message, so their read cursor
@@ -2414,11 +2423,15 @@ app.openapi(editMessageRoute, (async (c) => {
 			.from(actors)
 			.where(eq(actors.id, callerId))
 			.limit(1)
-		shareEditNote(db, {
-			conversationId: id,
-			authorName: editor?.name ?? 'Someone',
-			content: body.content,
-		})
+		const authorName = editor?.name ?? 'Someone'
+		const noteDb = c.get('systemDb') ?? db
+		runAfterCommit(c.get('afterCommit'), () =>
+			shareEditNote(noteDb, {
+				conversationId: id,
+				authorName,
+				content: body.content,
+			}),
+		)
 	}
 
 	const [caller] = await db

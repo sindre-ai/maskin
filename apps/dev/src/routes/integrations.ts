@@ -159,7 +159,7 @@ import {
 	providerInfoSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
-import { systemDbOf } from '../lib/request-db'
+import { systemDbOf } from '../lib/request-scope'
 import { serialize, serializeArray } from '../lib/serialize'
 import type { IntegrationConfig } from '../lib/types'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'

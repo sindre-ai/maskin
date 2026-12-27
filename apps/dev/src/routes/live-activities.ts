@@ -12,6 +12,7 @@ import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { errorSchema } from '../lib/openapi-schemas'
+import { type AfterCommit, runAfterCommit } from '../lib/request-scope'
 import { isWorkspaceMember } from '../lib/workspace-auth'
 import { flushLiveActivityCard } from '../services/live-activity-push'
 import { resolveAuditWorkspace } from './devices'
@@ -21,6 +22,9 @@ type Env = {
 		db: Database
 		actorId: string
 		actorType: string
+		/** The owner connection and the after-commit queue on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -163,7 +167,13 @@ app.openapi(registerRoute, async (c) => {
 	)
 	// The agents may have finished before this token existed: deliver the end (or latest state) that had nowhere to go.
 	if (row.kind === 'update' && row.workspaceId) {
-		await flushLiveActivityCard(actorId, row.workspaceId)
+		// The push fan-out reads on the system login, so it needs this request's token committed.
+		const flushWorkspaceId = row.workspaceId
+		await runAfterCommit(
+			c.get('afterCommit'),
+			() => flushLiveActivityCard(actorId, flushWorkspaceId),
+			{ wait: true },
+		)
 	}
 	return c.json(serialize(row), 200)
 })
@@ -288,7 +298,10 @@ app.openapi(followRoute, async (c) => {
 		'live_activity_follow',
 	)
 	// Deliver the current step now (or the finished card, if the run ended before the token existed).
-	await flushLiveActivityCard(actorId, header)
+	// The push fan-out reads on the system login, so it needs this request's follow committed.
+	await runAfterCommit(c.get('afterCommit'), () => flushLiveActivityCard(actorId, header), {
+		wait: true,
+	})
 	return c.json(serializeFollow(row), 200)
 })
 
