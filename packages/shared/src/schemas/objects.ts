@@ -105,11 +105,16 @@ export function loopStatusTurnsTriggersOff(status: string | null | undefined): b
 }
 
 export {
+	DEFAULT_LOOP_TARGET_PERIOD_UNIT,
+	LOOP_TARGET_PERIOD_UNITS,
+	loopTargetPeriodUnitSchema,
 	loopTargetReadingSchema,
 	loopTargetSchema,
 	loopTargetSourceSchema,
 	loopTargetViewSchema,
+	targetPeriodUnit,
 	type LoopTarget,
+	type LoopTargetPeriodUnit,
 	type LoopTargetReading,
 	type LoopTargetSource,
 	type LoopTargetView,

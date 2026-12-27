@@ -27,6 +27,12 @@ struct ForYouUrgencyTests {
 		#expect(u?.isHot == true)
 	}
 
+	@Test func theBlockingCheckLeavesTheTextAlone() {
+		let blocked = card(status: "blocked", summary: "The note is due 15 Oct.")
+		#expect(ForYouUrgency.blocking(for: blocked, agent: "Forge")?.text == "Holding up Forge")
+		#expect(ForYouUrgency.blocking(for: card(summary: "The note is due 15 Oct."), agent: "Forge") == nil)
+	}
+
 	@Test func aDueDateInTheAgentsWordsBecomesTheChip() {
 		let u = ForYouUrgency.make(for: card(summary: "The note is due 15 Oct, before the call."), agent: "Forge")
 		#expect(u?.kind == .due)
@@ -38,6 +44,13 @@ struct ForYouUrgencyTests {
 		#expect(u?.kind == .waiting)
 		#expect(u?.text == "Asked 2 days ago")
 		#expect(u?.isHot == false)
+	}
+
+	@Test func aWaitShowsNoWordsButBlockingAndDueDo() {
+		// The card already says "Chief of Staff \u{00B7} 2d ago", so a plain wait keeps only its dot.
+		#expect(ForYouUrgency.make(for: card(age: 2 * 86_400 + 60), agent: "Forge")?.shownText == nil)
+		#expect(ForYouUrgency.make(for: card(status: "blocked"), agent: "Forge")?.shownText == "Holding up Forge")
+		#expect(ForYouUrgency.make(for: card(summary: "The note is due 15 Oct."), agent: "Forge")?.shownText == "Due 15 Oct")
 	}
 
 	@Test func anAskUnderTwoDaysOldHasNoChip() {

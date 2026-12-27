@@ -4,6 +4,7 @@ import {
 	bookedByCall,
 	callDineroAsOwner,
 	counterPostingArguments,
+	dineroOwnerSession,
 	isIsoDate,
 } from '../../../../lib/integrations/providers/dinero/review'
 import { hashFigures } from '../../../../lib/owner-approval'
@@ -121,6 +122,38 @@ describe('Dinero review: calling Dinero as the owner', () => {
 		])
 		expect(calls[2]?.headers.authorization).toBe('Bearer tok')
 		expect(calls[2]?.headers['mcp-session-id']).toBe('sess-1')
+	})
+
+	it('opens one session for many calls and reads each answer by its own id', async () => {
+		const methods: string[] = []
+		const fetchImpl = (async (_url: string, init: RequestInit) => {
+			const body = JSON.parse(init.body as string)
+			methods.push(body.method)
+			if (body.method === 'initialize') {
+				return new Response(sse(1, 'ok'), { status: 200, headers: { 'mcp-session-id': 'sess-1' } })
+			}
+			if (body.method === 'tools/call') {
+				return new Response(sse(body.id, `answer to ${body.params.name}`), { status: 200 })
+			}
+			return new Response('', { status: 202 })
+		}) as unknown as typeof fetch
+		const call = dineroOwnerSession('tok', fetchImpl)
+		const [a, b] = await Promise.all([call('get_purchase_voucher', {}), call('list_vouchers', {})])
+		expect(a).toEqual({ ok: true, text: 'answer to get_purchase_voucher' })
+		expect(b).toEqual({ ok: true, text: 'answer to list_vouchers' })
+		expect(methods.filter((m) => m === 'initialize')).toHaveLength(1)
+	})
+
+	it('keeps as much of an answer as it is asked to', async () => {
+		const long = 'x'.repeat(6000)
+		const fetchImpl = (async (_url: string, init: RequestInit) => {
+			const body = JSON.parse(init.body as string)
+			if (body.method === 'tools/call') return new Response(sse(body.id, long), { status: 200 })
+			return new Response(sse(1, 'ok'), { status: 200 })
+		}) as unknown as typeof fetch
+		const call = dineroOwnerSession('tok', fetchImpl)
+		expect((await call('get_chart_of_accounts', {}))?.text).toHaveLength(4000)
+		expect((await call('get_chart_of_accounts', {}, 100_000))?.text).toHaveLength(6000)
 	})
 
 	it('reports Dinero refusing, with its words', async () => {

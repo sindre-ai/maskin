@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { agentServers, sessions } from '@maskin/db/schema'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { ClaudeRefreshHoldError } from '../lib/claude-oauth'
 import { recordEvent } from '../lib/events/record-event'
 import { LlmCredentialsUnavailableError } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -166,6 +167,16 @@ export class SessionDispatcher {
 			request = await this.buildStartRequest(sessionId)
 		} catch (err) {
 			await this.releaseSlot(sessionId, picked.server.id)
+			// The launch must wait for running sessions before the Claude token is
+			// refreshed (a refresh would revoke their token). Not a failure and not
+			// a full pool: park the row and ask again after the hold's own interval.
+			if (err instanceof ClaudeRefreshHoldError) {
+				logger.info('Session launch held until running sessions finish', {
+					sessionId,
+					runningSessions: err.runningSessions,
+				})
+				return { kind: 'no_capacity', retryInMs: err.retryInMs }
+			}
 			// A workspace whose credentials are actually dead fails identically on
 			// every server, every attempt. Retrying it five times with backoff only
 			// delays the explanation the user needs — and the generic
@@ -199,8 +210,10 @@ export class SessionDispatcher {
 		}
 
 		const client = this.clientFactory(serverRow)
+		let startAccepted = false
 		try {
 			const response = await client.startSession(request)
+			startAccepted = true
 			const marked = await this.markDispatched(sessionId, picked.server.id, response.sandboxName)
 			if (!marked) {
 				// The row left pending/queued/starting while startSession was in
@@ -255,6 +268,9 @@ export class SessionDispatcher {
 				sessionId,
 				agentServerId: picked.server.id,
 				agentServerUrl: picked.server.url,
+				// true: the server accepted the start and this side failed afterwards, so a
+				// run exists there that the retries will be refused against (409).
+				startAccepted,
 				error: message,
 			})
 			return { kind: 'transient_failure', error: message }
@@ -521,6 +537,50 @@ export class SessionDispatcher {
 		}
 		// A row that already had a startedAt is a resume (same row, re-queued after a pause).
 		return updated ? { firstStart: !session?.startedAt } : null
+	}
+
+	/**
+	 * Stops whatever run an agent server holds for `sessionId`. Used when the queue gives up on
+	 * a start: the session row may no longer name a server (a failed attempt releases its slot),
+	 * so with no pin every active server is asked. Stopping is idempotent and answers
+	 * `sandbox-not-found` where the session never ran. One server failing to answer is logged
+	 * and does not stop the others.
+	 */
+	stopRun = async (sessionId: string): Promise<void> => {
+		const [session] = await this.db
+			.select({ agentServerId: sessions.agentServerId })
+			.from(sessions)
+			.where(eq(sessions.id, sessionId))
+			.limit(1)
+		const servers = await this.db
+			.select({ id: agentServers.id, url: agentServers.url, secret: agentServers.secret })
+			.from(agentServers)
+			.where(
+				session?.agentServerId
+					? eq(agentServers.id, session.agentServerId)
+					: eq(agentServers.status, 'active'),
+			)
+		for (const server of servers) {
+			try {
+				const { stopped } = await this.clientFactory(server).stopSession(sessionId, {
+					reason: 'fail',
+					source: 'dispatch-queue',
+				})
+				if (stopped !== 'sandbox-not-found') {
+					logger.warn('Stopped the agent-server run of a session whose start was given up', {
+						sessionId,
+						agentServerId: server.id,
+						stopped,
+					})
+				}
+			} catch (err) {
+				logger.error('Failed to stop the agent-server run of a session whose start was given up', {
+					sessionId,
+					agentServerId: server.id,
+					error: err instanceof Error ? err.message : String(err),
+				})
+			}
+		}
 	}
 
 	/**

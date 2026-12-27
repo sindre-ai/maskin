@@ -74,6 +74,7 @@ import {
 	toSnapshotAt,
 } from './cursor.js'
 import { explainIgnoredUpdateKeys } from './explain-ignored-keys.js'
+import { omitBase64Content } from './file-write-result.js'
 import {
 	type IntegrationRow,
 	integrationSortKey,
@@ -973,6 +974,7 @@ type FlowTargetRow = {
 	target: number
 	ownerActorId?: string
 	pace_policy?: string
+	period_unit?: string
 }
 
 /** The target objects a flow shows (linked with target_of), in the order they were linked. */
@@ -1072,7 +1074,12 @@ function planTargetObjectWrites(
 			continue
 		}
 		const body: Record<string, unknown> = {
-			metadata: { source: row.source, actual: row.actual, target: row.target },
+			metadata: {
+				source: row.source,
+				actual: row.actual,
+				target: row.target,
+				...(row.period_unit !== undefined ? { period_unit: row.period_unit } : {}),
+			},
 		}
 		if (row.ownerActorId !== undefined) body.driver = row.ownerActorId
 		updates.push({ id: object.id, label: row.label, body })
@@ -6822,6 +6829,10 @@ export function createMcpServer(config: McpConfig) {
 					mime_type: args.mime_type,
 					content: args.content,
 					...(args.encoding !== undefined ? { encoding: args.encoding } : {}),
+					...(args.expected_size_bytes !== undefined
+						? { expected_size_bytes: args.expected_size_bytes }
+						: {}),
+					...(args.expected_sha256 !== undefined ? { expected_sha256: args.expected_sha256 } : {}),
 					...(args.conversation_id !== undefined ? { conversation_id: args.conversation_id } : {}),
 					...(args.object_id !== undefined ? { object_id: args.object_id } : {}),
 				},
@@ -6829,7 +6840,7 @@ export function createMcpServer(config: McpConfig) {
 			)
 			return {
 				_meta: meta('create_file', config, (args as { workspace_id?: string }).workspace_id),
-				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				content: [{ type: 'text' as const, text: JSON.stringify(omitBase64Content(result)) }],
 			}
 		},
 	)
@@ -7070,12 +7081,16 @@ export function createMcpServer(config: McpConfig) {
 			if (args.encoding !== undefined) body.encoding = args.encoding
 			if (args.edits !== undefined) body.edits = args.edits
 			if (args.if_match !== undefined) body.if_match = args.if_match
+			if (args.expected_size_bytes !== undefined)
+				body.expected_size_bytes = args.expected_size_bytes
+			if (args.expected_sha256 !== undefined) body.expected_sha256 = args.expected_sha256
+			if (args.allow_shrink !== undefined) body.allow_shrink = args.allow_shrink
 			const result = await apiCall(config, 'PATCH', `/api/files/${args.id}`, body, {
 				workspaceId: wsId,
 			})
 			return {
 				_meta: meta('update_file', config, (args as { workspace_id?: string }).workspace_id),
-				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				content: [{ type: 'text' as const, text: JSON.stringify(omitBase64Content(result)) }],
 			}
 		},
 	)
@@ -9664,7 +9679,16 @@ export function createMcpServer(config: McpConfig) {
 					config,
 					'POST',
 					'/api/integrations/gmail/end-state',
-					{ account: args.account, target: args.target },
+					{
+						kind: args.kind,
+						account: args.account,
+						target: args.target,
+						object_type: args.object_type,
+						statuses: args.statuses,
+						driver: args.driver,
+						comparison: args.comparison,
+						items: args.items,
+					},
 					{ workspaceId: args.workspace_id },
 				)
 				return reply(JSON.stringify(registered))

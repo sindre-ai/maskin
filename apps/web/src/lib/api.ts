@@ -51,7 +51,12 @@ export type {
 	UpdateFileCommentInput,
 	WorkspaceDeletionPreview,
 }
-import { DATA_QUERY_MAX_PAGE_SIZE, type ItemTypeProposal, parseRelativeBound } from '@maskin/shared'
+import {
+	DATA_QUERY_MAX_PAGE_SIZE,
+	type ItemTypeProposal,
+	type NextStepContinuation,
+	parseRelativeBound,
+} from '@maskin/shared'
 import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
@@ -867,8 +872,15 @@ export const api = {
 	loops: {
 		list: (workspaceId: string) => request<ListLoopsResponse>('/loops', { workspaceId }),
 		/** One flow, worked out on its own: the server skips the stats of every other flow. */
-		get: (id: string, workspaceId: string) =>
-			request<ListLoopsResponse>(`/loops?id=${encodeURIComponent(id)}`, { workspaceId }),
+		get: (id: string, workspaceId: string, period?: { from: string; to: string }) =>
+			request<ListLoopsResponse>(
+				`/loops?id=${encodeURIComponent(id)}${
+					period
+						? `&period_from=${encodeURIComponent(period.from)}&period_to=${encodeURIComponent(period.to)}`
+						: ''
+				}`,
+				{ workspaceId },
+			),
 		activity: (id: string, workspaceId: string) =>
 			request<{ events: EventResponse[] }>(`/loops/${id}/activity`, { workspaceId }),
 	},
@@ -1164,12 +1176,17 @@ export const api = {
 				site_url?: string
 				username?: string
 				application_password?: string
+				// iCloud signs in with these (nothing is stored if Apple refuses them).
+				apple_id?: string
+				app_password?: string
 			},
 		) =>
 			request<{
 				install_url?: string
 				webhook_url?: string
 				integration_id?: string
+				// iCloud: which of mail, calendar and contacts accepted the login.
+				services?: ICloudServiceChecks
 				// Populated by Resend's two-call handshake (Task 2) — the domain-status
 				// records the customer must add to their DNS plus the initial pending
 				// verification state.
@@ -1183,6 +1200,9 @@ export const api = {
 				// OAuth `state`; without `include` it is dropped and the callback 400s.
 				credentials: 'include',
 			}),
+		/** iCloud has no redirect, so the form says when a person starts. Pairs with the connected event. */
+		icloudConnectStarted: (workspaceId: string) =>
+			request<void>('/integrations/icloud/connect-started', { method: 'POST', workspaceId }),
 		/** "Connect with Maskin" from the Skjald app: approve it for this workspace and get the redirect that carries the one-time code back. */
 		skjaldAuthorize: (
 			workspaceId: string,
@@ -2223,7 +2243,29 @@ export const api = {
 				body: data,
 				workspaceId,
 			}),
+		/** Signs a PDF with a drawn signature and saves the signed copy next to it. Never changes the original. */
+		sign: (workspaceId: string, id: string, signaturePng: string) =>
+			request<SignedFile>(`/files/${id}/sign`, {
+				method: 'POST',
+				body: { signature_png: signaturePng },
+				workspaceId,
+				keepServerErrorMessage: true,
+			}),
 		get: (workspaceId: string, id: string) => request<FileDetail>(`/files/${id}`, { workspaceId }),
+		/** The stored bytes of a file, streamed from the API. Used when `get` left the content out. */
+		raw: async (workspaceId: string, id: string, signal?: AbortSignal): Promise<ArrayBuffer> => {
+			const apiKey = getApiKey()
+			const res = await fetch(`${API_BASE}/files/${id}/raw`, {
+				headers: {
+					...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+					'X-Workspace-Id': workspaceId,
+					'X-Client-Source': 'ui',
+				},
+				...(signal ? { signal } : {}),
+			})
+			if (!res.ok) throw new ApiError(res.status, res.statusText)
+			return res.arrayBuffer()
+		},
 		create: (workspaceId: string, data: CreateFileInput) =>
 			request<FileDetail>('/files', { method: 'POST', body: data, workspaceId }),
 		createWithProgress: (
@@ -2509,6 +2551,8 @@ export interface NextStep {
 	blocked_on_actor_id: string | null
 	blocked_on_decision_comment_id: number | null
 	blocked_reason: string | null
+	/** What an open step due far away waits on, in one sentence. */
+	waits_for?: string | null
 	created_at: string
 	updated_at: string
 }
@@ -2597,6 +2641,9 @@ export interface ObjectResponse {
 	preview?: ObjectPreview | null
 	// Detail endpoint only: the open or blocked next step, null when there is none.
 	next_step?: NextStep | null
+	// Detail endpoint only, tasks: the runs the platform started on its own today and why it last
+	// stopped. Null when it never decided anything for the task.
+	continuation?: NextStepContinuation | null
 	// Detail endpoint only: the job's live go-ahead, null when there is none or the job is closed.
 	go_ahead?: GoAhead | null
 	// Detail endpoint only: the job's done-when list, null when it has none.
@@ -3280,6 +3327,14 @@ export interface OAuthAppStatus {
 	callbackUrl: string
 }
 
+/** What Apple said to the login for each iCloud service at connect. */
+export type ICloudServiceCheck = 'ok' | 'rejected' | 'unreachable'
+export interface ICloudServiceChecks {
+	mail: ICloudServiceCheck
+	calendar: ICloudServiceCheck
+	contacts: ICloudServiceCheck
+}
+
 export interface ProviderInfo {
 	name: string
 	displayName: string
@@ -3440,6 +3495,15 @@ export type FileTagMatch = 'all' | 'any'
 export interface FileTagCount {
 	tag: string
 	count: number
+}
+
+/** The signed copy of a PDF, as POST /files/:id/sign returns it. */
+export interface SignedFile {
+	id: string
+	name: string
+	/** Signature pages in the signed copy, one per signing. */
+	signature_pages: number
+	url: string
 }
 
 export interface FileTagChangeResult {
@@ -4082,6 +4146,8 @@ export interface SessionResponse {
 	totalCostUsd?: string | number | null
 	/** Verbose list only: when the session last logged a step. Null or absent means not working now. */
 	last_step_at?: string | null
+	/** The bet, task or insight this run started from. Null for a cron trigger, a direct start or a reply to a notification. */
+	initiatedFromObjectId?: string | null
 }
 
 export interface SessionInputAttachment {

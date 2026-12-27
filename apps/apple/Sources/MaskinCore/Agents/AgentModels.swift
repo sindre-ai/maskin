@@ -51,11 +51,17 @@ public struct AgentSession: Identifiable, Hashable, Sendable, Codable {
 	/// When the session last logged a step (a tool call, a message or a file). Nil when the server
 	/// does not say, the turn is closed or nothing was logged: then the session is not working now.
 	public var lastStepAt: Date?
+	/// The bet, task, insight or other item this run was started for. Nil for runs started by a
+	/// schedule, a direct API call or a chat.
+	public var initiatedFromObjectID: String?
+	/// The trigger that started the run, when one did.
+	public var triggerID: String?
 
 	public init(
 		id: String, actorID: String, status: String, prompt: String = "",
 		currentActivity: String? = nil, interactive: Bool = false, startedAt: Date? = nil,
-		completedAt: Date? = nil, createdAt: Date? = nil, lastStepAt: Date? = nil
+		completedAt: Date? = nil, createdAt: Date? = nil, lastStepAt: Date? = nil,
+		initiatedFromObjectID: String? = nil, triggerID: String? = nil
 	) {
 		self.id = id
 		self.actorID = actorID
@@ -67,6 +73,8 @@ public struct AgentSession: Identifiable, Hashable, Sendable, Codable {
 		self.completedAt = completedAt
 		self.createdAt = createdAt
 		self.lastStepAt = lastStepAt
+		self.initiatedFromObjectID = initiatedFromObjectID
+		self.triggerID = triggerID
 	}
 
 	/// How recently a running session must have logged a step to count as working. The same 60
@@ -83,9 +91,24 @@ public struct AgentSession: Identifiable, Hashable, Sendable, Codable {
 	public static let activeStatuses: Set<String> = ["running", "starting", "pending"]
 
 	public var isActive: Bool { Self.activeStatuses.contains(status) }
+
+	/// Statuses that read "Queued": the run has not started doing work yet (the web's
+	/// `deriveAgentDisplay`: pending, queued and starting).
+	public static let queuedStatuses: Set<String> = ["pending", "queued", "starting"]
+	/// Statuses that read "Working": the run is going (running, or being saved mid-run).
+	public static let workingStatuses: Set<String> = ["running", "snapshotting"]
+
+	/// Waiting for a free slot or for its machine. Never "Working".
+	public var isQueued: Bool { Self.queuedStatuses.contains(status) }
+	/// Doing work now.
+	public var isWorkingNow: Bool { Self.workingStatuses.contains(status) }
+	/// Waiting for an answer from a person.
+	public var isWaitingOnPerson: Bool { status == "waiting_for_input" }
+	/// Queued or working: the runs the Now block and the queue are made of.
+	public var isInFlight: Bool { isQueued || isWorkingNow }
 	public var isPaused: Bool { status == "paused" }
 	/// A session the user can stop: anything still alive.
-	public var isStoppable: Bool { isActive || isPaused }
+	public var isStoppable: Bool { isActive || isPaused || isInFlight }
 	public var isFailure: Bool { status == "failed" || status == "timeout" }
 
 	/// Newest activity, used for "last active" and ordering.
@@ -239,6 +262,13 @@ public struct AgentProfile: Identifiable, Hashable, Sendable {
 	}
 
 	public var role: String { AgentSummary.role(from: description) }
+
+	/// "7 skills · 8 tools": what the Setup row on the overview carries.
+	public var setupSummary: String {
+		let skills = "\(self.skills.count) \(self.skills.count == 1 ? "skill" : "skills")"
+		let tools = "\(self.tools.count) \(self.tools.count == 1 ? "tool" : "tools")"
+		return "\(skills) · \(tools)"
+	}
 }
 
 public struct AgentsError: Error, Equatable, Sendable {

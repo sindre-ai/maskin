@@ -1,3 +1,10 @@
+# 1.6.1
+
+- The For You filters feel faster.
+- The agent page is simpler: it shows what the agent is doing now, its queue and its recent runs.
+- Chat: the reply line under the message box is gone.
+- Chat: the header has an Agents button, Live is black, and the chat name is easier to tap. The Threads button and avatars are gone.
+
 # 1.6.0
 
 - Chat has a new look: questions fold into cards, answered questions become one short row, and the message box and header are calmer.

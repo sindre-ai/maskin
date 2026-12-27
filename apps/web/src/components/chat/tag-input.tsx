@@ -73,7 +73,6 @@ export interface TagInputProps {
 	initialSegments: TagSegment[]
 	surface?: TagChipSurface
 	ariaLabel: string
-	ariaDescribedBy?: string
 	ariaActiveDescendant?: string
 	placeholder: string
 	disabled?: boolean
@@ -105,7 +104,6 @@ export function TagInput({
 	initialSegments,
 	surface = 'card',
 	ariaLabel,
-	ariaDescribedBy,
 	ariaActiveDescendant,
 	placeholder,
 	disabled = false,
@@ -451,7 +449,6 @@ export function TagInput({
 					suppressContentEditableWarning
 					aria-multiline="true"
 					aria-label={ariaLabel}
-					aria-describedby={ariaDescribedBy}
 					aria-activedescendant={ariaActiveDescendant}
 					aria-disabled={disabled || undefined}
 					aria-invalid={invalid || undefined}

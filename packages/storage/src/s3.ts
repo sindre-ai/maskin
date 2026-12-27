@@ -2,6 +2,7 @@ import { Readable } from 'node:stream'
 import {
 	AbortMultipartUploadCommand,
 	CompleteMultipartUploadCommand,
+	CopyObjectCommand,
 	CreateBucketCommand,
 	CreateMultipartUploadCommand,
 	DeleteObjectCommand,
@@ -125,6 +126,17 @@ export class S3StorageProvider implements StorageProvider {
 		// In Node the SDK's Body is the response's IncomingMessage, a Readable.
 		if (!(response.Body instanceof Readable)) throw new Error(`Empty response for key: ${key}`)
 		return response.Body
+	}
+
+	async copy(sourceKey: string, destinationKey: string): Promise<void> {
+		await this.client.send(
+			new CopyObjectCommand({
+				Bucket: this.bucket,
+				Key: destinationKey,
+				// Keys are copied as the SDK sends them in a header, so each segment is encoded.
+				CopySource: `${this.bucket}/${sourceKey.split('/').map(encodeURIComponent).join('/')}`,
+			}),
+		)
 	}
 
 	async list(prefix: string): Promise<string[]> {

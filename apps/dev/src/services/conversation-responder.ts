@@ -74,6 +74,8 @@ function threadSessionHint(root: { actorName: string; content: string } | null):
 	const snippet = flat.length > 120 ? `${flat.slice(0, 120)}…` : flat
 	return `This session is for one thread of the chat: the thread under the message from ${root.actorName}: "${snippet}". ${THREAD_SESSION_HINT_TAIL}`
 }
+const GROUP_REPLY_SHAPE_HINT =
+	'This is a group chat: open your reply with the answer in a few sentences, then a blank line, then any detail. A long reply is cut there: the answer stays in the chat and the detail moves to a thread under it.'
 const GROUP_HANDOFF_HINT =
 	'To hand something to another agent, post with the chat tool and tag them; tagging in your final reply wakes nobody.'
 
@@ -1524,6 +1526,7 @@ function buildConversationReplyPrompt(ctx: {
 		'',
 		`Your reply is whatever you write at the end of this turn — it is posted into the chat automatically, so finish with the actual response to them. ${HUMAN_MESSAGE_STYLE_SHORT} ${describeReplyExpectation(ctx)}`,
 		'Do not post progress notes while you work, however long this turn takes: no acknowledgement, no line on what you are about to do, no note that you are still on it. The chat already shows them that you are working, so your reply is the only message they should get. Use post_conversation_message mid-turn only when you cannot go on without something from them, or to bring another agent in.',
+		...(!ctx.isDirectConversation && ctx.threadRootId === null ? [GROUP_REPLY_SHAPE_HINT] : []),
 		...(ctx.groupWakeRule && !ctx.isDirectConversation ? [GROUP_HANDOFF_HINT] : []),
 		...(ctx.activeSessionsNote ? ['', ctx.activeSessionsNote] : []),
 		...(ctx.siblingSessionsNote ? ['', ctx.siblingSessionsNote] : []),

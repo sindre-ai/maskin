@@ -121,7 +121,7 @@ async function sentBackCount(db: DbOrTx, objectId: string): Promise<number> {
 	return row?.n ?? 0
 }
 
-const COMPARISON_RE = /^(>=|<=|==|=|>|<)\s*(-?\d+(?:\.\d+)?)$/
+export const COMPARISON_RE = /^(>=|<=|==|=|>|<)\s*(-?\d+(?:\.\d+)?)$/
 
 /** Compares a reading with a line's comparison. Null when the comparison cannot be read. */
 export function compareReading(value: number, comparison: string): boolean | null {

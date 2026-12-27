@@ -28,6 +28,13 @@ public struct ChatAttachmentDraft: Identifiable, Equatable, Sendable {
 	public var name: String
 	public var mimeType: String
 	public var state: State
+	/// The share of the file's bytes sent while `state` is `.uploading`, 0 to 1. Zero means nothing has gone out yet.
+	public var progress: Double = 0
+
+	/// Whole percent sent, for the chip's label.
+	public var percent: Int { Int((min(max(progress, 0), 1) * 100).rounded()) }
+	/// "Preparing…" until bytes move (the file is still being read or the upload set up), then "42%".
+	public var uploadLabel: String { progress > 0 ? "\(percent)%" : "Preparing…" }
 
 	public var ref: ChatAttachmentRef? {
 		if case .uploaded(let ref) = state { return ref }
@@ -564,6 +571,7 @@ public final class ChatComposerModel {
 			case .failed = attachments[index].state, let prepare = retryLoaders[id]
 		else { return }
 		attachments[index].state = .uploading
+		attachments[index].progress = 0
 		start(id, prepare: prepare)
 	}
 
@@ -579,6 +587,9 @@ public final class ChatComposerModel {
 			finish(id, .failed("Attachments aren't available right now."))
 			return
 		}
+		let report: ChatUploadProgress = { [weak self] fraction in
+			Task { @MainActor in self?.setProgress(id, fraction) }
+		}
 		jobs[id] = Task { [weak self] in
 			do {
 				let file = try await prepare()
@@ -592,9 +603,11 @@ public final class ChatComposerModel {
 				let ref: ChatAttachmentRef
 				if let url = file.fileURL {
 					ref = try await uploader.upload(
-						name: file.name, mimeType: file.mimeType, fileURL: url, sizeBytes: file.sizeBytes)
+						name: file.name, mimeType: file.mimeType, fileURL: url, sizeBytes: file.sizeBytes,
+						progress: report)
 				} else {
-					ref = try await uploader.upload(name: file.name, mimeType: file.mimeType, data: file.data)
+					ref = try await uploader.upload(
+						name: file.name, mimeType: file.mimeType, data: file.data, progress: report)
 				}
 				try Task.checkCancellation()
 				var uploaded = ref
@@ -608,6 +621,13 @@ public final class ChatComposerModel {
 				self?.finish(id, .failed(Self.reason(error)))
 			}
 		}
+	}
+
+	/// Progress only moves forward: updates arrive in separate tasks and can land out of order.
+	private func setProgress(_ id: String, _ fraction: Double) {
+		guard let index = attachments.firstIndex(where: { $0.id == id }), attachments[index].state == .uploading
+		else { return }
+		attachments[index].progress = max(attachments[index].progress, min(max(fraction, 0), 1))
 	}
 
 	/// The chip was named before the file was read. What was actually prepared (a picked item that

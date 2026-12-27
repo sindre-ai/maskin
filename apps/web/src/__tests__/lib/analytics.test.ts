@@ -53,6 +53,7 @@ import {
 	trackObjectViewed,
 	trackObjectsListArrived,
 	trackObjectsListGroupToggled,
+	trackPeriodPickerChanged,
 	trackQuestionAnswered,
 	trackRelationshipCreated,
 	trackScrollToTop,
@@ -708,6 +709,19 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
+	it('period_picker_changed carries the flow, the period name and where it was picked, no dates', () => {
+		const capture = captureSpy()
+
+		trackPeriodPickerChanged({ flow_id: 'l-1', period: 'last_week', location: 'targets' })
+
+		expect(capture).toHaveBeenCalledWith('period_picker_changed', {
+			flow_id: 'l-1',
+			period: 'last_week',
+			location: 'targets',
+			feature_area: 'loops_triggers',
+		})
+	})
+
 	it('loop_result_opened carries ids and the kind of result only', () => {
 		const capture = captureSpy()
 
@@ -968,6 +982,23 @@ describe('v1 taxonomy helpers', () => {
 
 		expect(capture).toHaveBeenCalledWith('objects_list_arrived', {
 			nav_type: 'back',
+			objectType: 'bet',
+		})
+	})
+
+	it('objects_list_arrived carries duration_ms when given, and omits it otherwise', () => {
+		const capture = captureSpy()
+
+		trackObjectsListArrived({ nav_type: 'direct', objectType: 'bet', duration_ms: 420 })
+		trackObjectsListArrived({ nav_type: 'direct', objectType: 'bet' })
+
+		expect(capture).toHaveBeenNthCalledWith(1, 'objects_list_arrived', {
+			nav_type: 'direct',
+			objectType: 'bet',
+			duration_ms: 420,
+		})
+		expect(capture).toHaveBeenNthCalledWith(2, 'objects_list_arrived', {
+			nav_type: 'direct',
 			objectType: 'bet',
 		})
 	})

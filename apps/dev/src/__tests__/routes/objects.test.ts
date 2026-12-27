@@ -746,6 +746,57 @@ describe('Objects Routes', () => {
 			expect(Array.isArray(body)).toBe(true)
 		})
 
+		it('sends object_search_run with counts only, also from the word-only path', async () => {
+			capturePosthogEventMock.mockClear()
+			const obj1 = buildObject({ workspaceId: wsId, title: 'Refund policy' })
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects', 'agent-1', 'agent')
+			mockResults.select = [obj1]
+
+			const res = await app.request(
+				jsonGet('/api/objects/search?q=secret-refund-wording', { 'x-workspace-id': wsId }),
+			)
+			expect(res.status).toBe(200)
+
+			const calls = capturePosthogEventMock.mock.calls.filter((c) => c[0] === 'object_search_run')
+			expect(calls).toHaveLength(1)
+			const [, distinctId, props] = calls[0] as [string, string, Record<string, unknown>]
+			expect(distinctId).toBe('agent-1')
+			expect(props).toMatchObject({
+				workspace_id: wsId,
+				actor_type: 'agent',
+				word_hits: 1,
+				meaning_only_hits: 0,
+				meaning_enabled: false,
+				meaning_ok: true,
+			})
+			expect(typeof props.ms).toBe('number')
+			// Counts only: nothing of the query, the titles or an error goes out.
+			expect(Object.keys(props).sort()).toEqual(
+				[
+					'actor_type',
+					'meaning_enabled',
+					'meaning_ok',
+					'meaning_only_hits',
+					'ms',
+					'word_hits',
+					'workspace_id',
+				].sort(),
+			)
+			expect(JSON.stringify(props)).not.toContain('refund')
+		})
+
+		it('makes no meaning call from the list route', async () => {
+			capturePosthogEventMock.mockClear()
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.select = [buildObject({ workspaceId: wsId })]
+
+			const res = await app.request(jsonGet('/api/objects?q=refund', { 'x-workspace-id': wsId }))
+			expect(res.status).toBe(200)
+			expect(
+				capturePosthogEventMock.mock.calls.filter((c) => c[0] === 'object_search_run'),
+			).toHaveLength(0)
+		})
+
 		it('returns 400 when a metadata.<field> filter has an unsafe field name', async () => {
 			const { app } = createTestApp(objectsRoutes, '/api/objects')
 
@@ -2116,6 +2167,7 @@ describe('type rules on write', () => {
 				enabled_modules: ['work', 'knowledge'],
 				statuses: {
 					...base.settings.statuses,
+					bet: [...base.settings.statuses.bet, 'live'],
 					knowledge: ['draft', 'validated', 'deprecated'],
 					content: ['new'],
 				},
@@ -2389,6 +2441,86 @@ describe('type rules on write', () => {
 			const r = await res
 			expect(r.status).toBe(400)
 			expect((await r.json()).error.message).toBe('content_type must be one of: article, guide')
+		})
+	})
+
+	describe('success event on a move to active or live', () => {
+		const valid = 'signup_completed | threshold: >= 10'
+
+		it('refuses a single move of a bet to live with prose, and writes nothing', async () => {
+			const bet = buildObject({
+				workspaceId: wsId,
+				type: 'bet',
+				status: 'active',
+				metadata: { success_event: 'more people sign up' },
+			})
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[bet], [buildWorkspaceMember()], [buildRulesWorkspace()], [bet]]
+			mockResults.update = [{ ...bet, status: 'live' }]
+			mockResults.insert = [{}]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/objects/${bet.id}`, { status: 'live' }),
+			)
+
+			expect(res.status).toBe(400)
+			expect((await res.json()).error.message).toContain('none, internal | guard:')
+			expect(calls.inserts).toHaveLength(0)
+		})
+
+		it('does not touch an edit to a bet already live', async () => {
+			const bet = buildObject({
+				workspaceId: wsId,
+				type: 'bet',
+				status: 'live',
+				metadata: { success_event: 'more people sign up' },
+			})
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[bet], [buildWorkspaceMember()], [bet]]
+			mockResults.update = [{ ...bet, title: 'New title' }]
+			mockResults.insert = [{}]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/objects/${bet.id}`, { title: 'New title' }),
+			)
+
+			expect(res.status).toBe(200)
+		})
+
+		it('refuses a bulk move with prose and accepts a patch that fixes the field and moves the bet', async () => {
+			const stuck = buildObject({
+				workspaceId: wsId,
+				type: 'bet',
+				status: 'define',
+				metadata: { success_event: 'prose' },
+			})
+			const { app, mockResults, calls } = createTestApp(objectsRoutes, '/api/objects')
+			mockResults.selectQueue = [[stuck], [buildRulesWorkspace()]]
+			mockResults.update = [{ ...stuck, status: 'active' }]
+			mockResults.insert = [{}]
+
+			const refused = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects/bulk-update',
+					{ ids: [stuck.id], patch: { status: 'active' } },
+					{ 'x-workspace-id': wsId },
+				),
+			)
+			expect((await refused.json()).results[0]).toMatchObject({ ok: false })
+			expect(calls.updates).toHaveLength(0)
+
+			mockResults.selectQueue = [[stuck], [buildRulesWorkspace()]]
+			const fixed = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/objects/bulk-update',
+					{ ids: [stuck.id], patch: { status: 'active', metadata: { success_event: valid } } },
+					{ 'x-workspace-id': wsId },
+				),
+			)
+			expect((await fixed.json()).results[0]).toMatchObject({ ok: true })
+			expect(calls.updates).toHaveLength(1)
 		})
 	})
 

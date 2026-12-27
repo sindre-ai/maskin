@@ -101,7 +101,15 @@ import {
 	recordRuntimeClaudeOAuthFailover,
 	reportClaudeSessionAuthDeath,
 } from '../lib/claude-failover'
-import { getValidOAuthToken } from '../lib/claude-oauth'
+import {
+	CLAUDE_REFRESH_HOLD_POLL_MS,
+	ClaudeRefreshHoldError,
+	REFRESH_HOLD_CONFIG_KEY,
+	decideRefreshHold,
+	getValidOAuthToken,
+	isClaudePlatformRefreshEnabled,
+	readClaudeLaunchBufferMs,
+} from '../lib/claude-oauth'
 import { debitCreditForSession } from '../lib/credit-billing'
 import {
 	CREDIT_BALANCE_LOW_BANNER,
@@ -3456,6 +3464,43 @@ ${cont.continues_prompt}
 		// pinned yet: a resumed session keeps the model it started on, whatever the trigger says now.
 		const requestedModel = readRequestedModel(session.config)
 		try {
+			// A refresh revokes the access token every running session on the slot
+			// holds. When this launch is about to trigger one, hold it on the dispatch
+			// queue until those sessions finish (the dispatcher re-asks every few
+			// seconds). Never waited out here: the 5 minute boot-stall sweep closes a
+			// launch that sits in this step. Without a queue (local Docker) there is
+			// nowhere to hold, so the launch carries on as before.
+			if (enterprise && isClaudePlatformRefreshEnabled() && this.dispatchQueue) {
+				const heldSinceRaw = (session.config as Record<string, unknown> | null)?.[
+					REFRESH_HOLD_CONFIG_KEY
+				]
+				const heldSince = typeof heldSinceRaw === 'number' ? heldSinceRaw : null
+				const hold = await decideRefreshHold(
+					this.db,
+					session.workspaceId,
+					{ launchMs: readClaudeLaunchBufferMs() },
+					heldSince,
+				)
+				if (hold.action === 'hold') {
+					if (heldSince === null) {
+						await this.db
+							.update(sessions)
+							.set({
+								config: sql`coalesce(${sessions.config}, '{}'::jsonb) || ${JSON.stringify({ [REFRESH_HOLD_CONFIG_KEY]: hold.heldSince })}::jsonb`,
+							})
+							.where(eq(sessions.id, session.id))
+						await this.insertSystemLog(
+							session.id,
+							'Waiting: the Claude login is about to be refreshed, which would stop the sessions that are running. This starts when they finish.',
+						)
+					}
+					throw new ClaudeRefreshHoldError(
+						CLAUDE_REFRESH_HOLD_POLL_MS,
+						hold.runningSessions,
+						hold.heldSince,
+					)
+				}
+			}
 			// Bounded by wall-clock: the fetch timeouts inside resolution cover
 			// sockets only, so a stuck DB step would otherwise leave the row in
 			// `starting` until the 10 minute reaper.
@@ -6966,7 +7011,14 @@ ${cont.continues_prompt}
 				.from(sessions)
 				.where(
 					and(
-						eq(sessions.sessionState, 'queued'),
+						// A row at status 'queued' is waiting for a workspace slot and has not
+						// begun to launch, whichever session_state it carries. _driveToRunning
+						// writes 'starting' before the capacity check, so a driver that died
+						// in between (restart, deploy, a hang) leaves exactly that pair behind.
+						or(
+							eq(sessions.sessionState, 'queued'),
+							and(eq(sessions.sessionState, 'starting'), eq(sessions.status, 'queued')),
+						),
 						notInArray(sessions.status, [...TERMINAL_STATUSES]),
 						lt(sessions.stateEnteredAt, queuedRescueCutoff),
 						or(
@@ -7168,7 +7220,10 @@ ${cont.continues_prompt}
 						eq(sessions.sessionState, 'starting'),
 						// Excludes running as well as the terminal statuses: a row that
 						// turned running after the heal above is live, never stopped.
-						notInArray(sessions.status, [...TERMINAL_STATUSES, 'running']),
+						// Also excludes 'queued': that row is waiting for a workspace slot
+						// and never began to launch, so it has not stalled. Queued-rescue
+						// above re-drives it. A real launch stall has status 'starting'.
+						notInArray(sessions.status, [...TERMINAL_STATUSES, 'running', 'queued']),
 						lt(sessions.stateEnteredAt, bootStallCutoff),
 					),
 				)

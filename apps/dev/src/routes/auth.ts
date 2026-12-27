@@ -16,13 +16,13 @@ import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { createWindowLimiter } from '../lib/fixed-window-limiter'
 import { logger } from '../lib/logger'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { actorWithKeySchema, errorSchema } from '../lib/openapi-schemas'
 import {
 	consumePasswordResetToken,
 	createPasswordResetToken,
 	resolvePasswordResetUrl,
 } from '../lib/password-reset'
-import { extractClientIp } from '../lib/trusted-proxy'
 
 type Env = {
 	Variables: {
@@ -128,8 +128,7 @@ app.openapi(forgotPasswordRoute, async (c) => {
 	const db = c.get('db')
 	const body = c.req.valid('json')
 
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	const ip = extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
+	const ip = requestClientIp(c)
 	if (!forgotIpLimiter.hit(ip).allowed) {
 		return c.json(createApiError('RATE_LIMITED', 'Too many requests, try again later'), 429)
 	}
@@ -189,8 +188,7 @@ app.openapi(resetPasswordRoute, async (c) => {
 	const db = c.get('db')
 	const body = c.req.valid('json')
 
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	const ip = extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
+	const ip = requestClientIp(c)
 	if (!resetIpLimiter.hit(ip).allowed) {
 		return c.json(createApiError('RATE_LIMITED', 'Too many attempts, try again later'), 429)
 	}

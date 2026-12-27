@@ -14,6 +14,12 @@ public final class AgentDetailStore {
 	public let agentID: String
 	public private(set) var profile: AgentProfile?
 	public private(set) var sessions: [AgentSession] = []
+	/// The agent's queued and working runs, from the active-sessions request.
+	public private(set) var activeRuns: [AgentSession] = []
+	/// How many sessions the agent has had in all, once the server has said.
+	public private(set) var sessionTotal: Int?
+	/// True while "Load more" is fetching a further page of history.
+	public private(set) var loadingMore = false
 	public private(set) var phase: Phase = .idle
 	/// Which action is in flight, so the screen can disable its buttons.
 	public private(set) var busy: Action?
@@ -23,6 +29,14 @@ public final class AgentDetailStore {
 	public enum Action: Equatable, Sendable { case run, pause, reset, stop(String), save, delete }
 	/// Set once the server confirmed the delete; the screen pops itself.
 	public private(set) var isDeleted = false
+
+	/// Rows of recent history on the overview at first, and added by each "Load more".
+	public static let recentPageSize = 12
+	/// History fetched at a time: the first page and every further page.
+	static let historyPageSize = 30
+	private var recentShown = AgentDetailStore.recentPageSize
+	/// The last page of history came back full, so there may be older rows.
+	private var historyHasMore = true
 
 	@ObservationIgnored private let api: any AgentDetailAPI
 	@ObservationIgnored private let events: EventHub?
@@ -58,10 +72,49 @@ public final class AgentDetailStore {
 	public var canDisable: Bool { canPause }
 	public var canEnable: Bool { status == .paused && busy == nil }
 
-	// MARK: - Stats
+	// MARK: - Workload
 
-	/// What the stats row above the tabs counts.
-	public var stats: AgentStats { AgentStats(sessions: sessions) }
+	/// What the agent is working on and what waits behind it.
+	public var workload: AgentWorkload { AgentWorkload(active: activeRuns, history: sessions) }
+
+	/// The word under the agent's name. A queued run reads Queued, never Working.
+	public var displayState: AgentDisplayState { AgentDisplayState(status: status, workload: workload) }
+
+	/// Finished and waiting-on-nothing runs, newest first: the Recent list, before paging.
+	public var recent: [AgentSession] { sessions.filter { !$0.isInFlight && !$0.isWaitingOnPerson } }
+
+	/// The Recent rows on screen now.
+	public var visibleRecent: [AgentSession] { Array(recent.prefix(recentShown)) }
+
+	/// More rows than are on screen: held already, or waiting on the server.
+	public var canLoadMore: Bool { recent.count > recentShown || historyHasMore }
+
+	/// "Showing 12 of 140", or "Showing 12" while the total is not known.
+	public var recentFooter: String {
+		let shown = visibleRecent.count
+		guard shown > 0 else { return "" }
+		if let total = sessionTotal, total >= shown { return "Showing \(shown) of \(total)" }
+		return "Showing \(shown)"
+	}
+
+	/// Show twelve more rows, fetching the next page of history when what is held runs out.
+	public func loadMore() async {
+		guard !loadingMore else { return }
+		recentShown += Self.recentPageSize
+		guard recent.count < recentShown, historyHasMore else { return }
+		loadingMore = true
+		defer { loadingMore = false }
+		do {
+			let page = try await api.sessions(
+				agentID: agentID, limit: Self.historyPageSize, offset: sessions.count)
+			historyHasMore = page.count >= Self.historyPageSize
+			let held = Set(sessions.map(\.id))
+			sessions += page.filter { !held.contains($0.id) }
+		} catch {
+			recentShown -= Self.recentPageSize
+			notice = AgentsStore.message(error)
+		}
+	}
 
 	// MARK: - Loading
 
@@ -114,13 +167,24 @@ public final class AgentDetailStore {
 				async let loadedProfile = api.profile(agentID: agentID)
 				// Runs are context: a session list that won't load keeps what is shown, so the agent
 				// still opens.
-				async let loadedSessions = try? api.sessions(agentID: agentID, limit: 20)
+				// Pages already loaded stay loaded: a refresh asks for as many rows as are held.
+				let wanted = min(max(Self.historyPageSize, sessions.count), 200)
+				async let loadedSessions = try? api.sessions(agentID: agentID, limit: wanted)
+				async let loadedActive = try? api.activeSessions(agentID: agentID)
+				// The total only changes slowly: ask once, not on every session event.
+				let needTotal = sessionTotal == nil
+				async let loadedTotal: Int? = needTotal ? (try? await api.sessionTotal(agentID: agentID)) : nil
 				let (fresh, loadedRuns) = try await (loadedProfile, loadedSessions)
 				let runs = loadedRuns ?? sessions
+				let active = await loadedActive
+				let total = await loadedTotal
 				// A local action landed while this was in flight: its result is newer than ours.
 				if epoch == mutationEpoch {
 					profile = fresh
 					sessions = runs
+					if let loadedRuns { historyHasMore = loadedRuns.count >= wanted }
+					if let active { activeRuns = active }
+					if let total { sessionTotal = total }
 				} else {
 					refreshQueued = true
 				}
@@ -180,14 +244,20 @@ public final class AgentDetailStore {
 	/// Stop one session; it leaves the live set immediately and returns if the server refuses.
 	@discardableResult
 	public func stopSession(_ sessionID: String) async -> Bool {
-		guard busy == nil, let index = sessions.firstIndex(where: { $0.id == sessionID }),
-			sessions[index].isStoppable
+		let held = sessions.firstIndex(where: { $0.id == sessionID })
+		let live = activeRuns.firstIndex(where: { $0.id == sessionID })
+		guard busy == nil, held != nil || live != nil,
+			(held.map { sessions[$0].isStoppable } ?? false) || (live.map { activeRuns[$0].isStoppable } ?? false)
 		else { return false }
 		let before = sessions
+		let liveBefore = activeRuns
 		mutationEpoch += 1
 		busy = .stop(sessionID)
-		sessions[index].status = "stopped"
-		sessions[index].completedAt = Date()
+		if let held {
+			sessions[held].status = "stopped"
+			sessions[held].completedAt = Date()
+		}
+		activeRuns.removeAll { $0.id == sessionID }
 		defer { busy = nil }
 		let intent = "stop:\(sessionID)"
 		do {
@@ -197,6 +267,7 @@ public final class AgentDetailStore {
 			return true
 		} catch {
 			sessions = before
+			activeRuns = liveBefore
 			notice = AgentsStore.message(error)
 			return false
 		}
@@ -290,61 +361,21 @@ public final class AgentDetailStore {
 	}
 }
 
-/// The Sessions and "Finished well" numbers of the stats row, over the sessions loaded.
-public struct AgentStats: Equatable, Sendable {
-	public var total: Int
-	/// Sessions that ended well.
-	public var done: Int
-	/// Sessions that have ended (everything but those still alive).
-	public var ended: Int
-
-	public init(sessions: [AgentSession]) {
-		total = sessions.count
-		ended = sessions.filter { !$0.isStoppable }.count
-		done = sessions.filter { $0.status == "completed" }.count
-	}
-
-	/// "1/2", or nil while nothing has ended.
-	public var finishedWell: String? { ended > 0 ? "\(done)/\(ended)" : nil }
-}
-
-/// Which sessions the Sessions tab's chips show.
-public enum AgentSessionFilter: String, CaseIterable, Identifiable, Sendable {
-	case all, running, done, failed
-
-	public var id: String { rawValue }
-	public var title: String {
-		switch self {
-		case .all: "All"
-		case .running: "Running"
-		case .done: "Done"
-		case .failed: "Failed"
-		}
-	}
-
-	public func matches(_ session: AgentSession) -> Bool {
-		switch self {
-		case .all: true
-		case .running: session.isStoppable
-		case .done: session.status == "completed"
-		case .failed: !session.isStoppable && session.status != "completed"
-		}
-	}
-}
-
 extension AgentSession {
-	/// The pill beside a session: Working, Done, Failed, Stopped.
+	/// The word beside a session: Queued, Working, Done, Failed, Stopped.
 	public var stateLabel: String {
-		if isActive { return "Working" }
+		if isQueued { return "Queued" }
+		if isWorkingNow || isActive { return "Working" }
+		if isWaitingOnPerson { return "Waiting on you" }
 		if isPaused { return "Disabled" }
 		switch status {
 		case "completed": return "Done"
 		case "failed", "timeout": return "Failed"
-		case "stopped", "cancelled": return "Stopped"
+		case "stopped", "cancelled", "user_stopped": return "Stopped"
 		default: return status.capitalized
 		}
 	}
 
 	/// A run that can be started again (it failed or was stopped).
-	public var canRetry: Bool { isFailure || status == "stopped" || status == "cancelled" }
+	public var canRetry: Bool { isFailure || status == "stopped" || status == "cancelled" || status == "user_stopped" }
 }
