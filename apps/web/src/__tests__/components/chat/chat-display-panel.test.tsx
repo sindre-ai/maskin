@@ -1,7 +1,7 @@
 import { ChatDisplayPanel } from '@/components/chat/chat-display-panel'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 function renderPanel(overrides: Partial<React.ComponentProps<typeof ChatDisplayPanel>> = {}) {
 	const props = {
@@ -106,5 +106,31 @@ describe('ChatDisplayPanel', () => {
 		const user = await open()
 		await user.click(screen.getByRole('button', { name: 'Select chats' }))
 		expect(onSelectChats).toHaveBeenCalledTimes(1)
+	})
+
+	describe('on a phone', () => {
+		const original = window.innerWidth
+		afterEach(() => {
+			window.innerWidth = original
+		})
+
+		it('keeps its title row and one close button above the scroll area', async () => {
+			window.innerWidth = 375
+			renderPanel()
+			await open()
+			const close = screen.getByRole('button', { name: 'Close' })
+			const scroller = screen.getByText('Grouping').closest('.overflow-y-auto')
+			expect(scroller).not.toBeNull()
+			// The close button is not inside the scrolling list, so rows cannot slide under it.
+			expect(scroller?.contains(close)).toBe(false)
+			expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1)
+		})
+
+		it('draws no close row on a wide screen', async () => {
+			window.innerWidth = 1280
+			renderPanel()
+			await open()
+			expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+		})
 	})
 })

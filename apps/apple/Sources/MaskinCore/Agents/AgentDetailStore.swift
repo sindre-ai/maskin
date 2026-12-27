@@ -313,10 +313,12 @@ public final class AgentDetailStore {
 	}
 
 	/// Add one tag. Returns why it was refused (blank, already there, too many) without calling the
-	/// server, or nil once it is saved: the chip shows at once and is taken back if the save fails.
+	/// server (or `.busy` while another save is running), or nil once it is saved: the chip shows at once and is taken back if the save fails.
 	@discardableResult
 	public func addTag(_ raw: String) async -> AgentTagRules.Failure? {
-		guard let tags = profile?.tags, busy == nil else { return .blank }
+		guard let tags = profile?.tags else { return .blank }
+		// Another save is running: say so and keep what was typed, rather than dropping it.
+		guard busy == nil else { return .busy }
 		switch AgentTagRules.adding(raw, to: tags) {
 		case .failure(let failure): return failure
 		case .success(let next):
