@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import {
-	events,
 	actors,
 	agentFiles,
 	agentSkills,
@@ -723,7 +722,6 @@ export class LoopVersionPusher {
 							inArray(notifications.targetActorId, removedActorIds),
 						),
 					)
-				await tx.delete(events).where(inArray(events.actorId, removedActorIds))
 				await tx.delete(relationships).where(inArray(relationships.createdBy, removedActorIds))
 				await tx.delete(subscriptions).where(inArray(subscriptions.actorId, removedActorIds))
 				await tx.delete(readState).where(inArray(readState.actorId, removedActorIds))

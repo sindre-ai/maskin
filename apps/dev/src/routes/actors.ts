@@ -2,7 +2,6 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import { evictActor, hashPassword, issueApiKey, revokeActorKeys } from '@maskin/auth'
 import type { Database, Transaction } from '@maskin/db'
 import {
-	events,
 	actors,
 	agentFiles,
 	agentSkills,
@@ -2160,8 +2159,8 @@ app.openapi(deleteActorRoute, (async (c) => {
 			.delete(notifications)
 			.where(or(eq(notifications.sourceActorId, id), eq(notifications.targetActorId, id)))
 
-		// Delete events
-		await tx.delete(events).where(eq(events.actorId, id))
+		// History (events) stays: it is append-only, and its rows keep this agent's id. The deleted
+		// event written below keeps the name, so past actions still show who did them.
 
 		// Delete relationships
 		await tx.delete(relationships).where(eq(relationships.createdBy, id))

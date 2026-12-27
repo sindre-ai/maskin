@@ -73,6 +73,7 @@ import githubProxyRoutes from './routes/github-proxy'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
 import heldSendsRoutes, { objectHeldSendsRoutes } from './routes/held-sends'
+import historyExportRoutes from './routes/history-export'
 import importsRoutes from './routes/imports'
 import installedLoopsRoutes from './routes/installed-loops'
 import integrationsRoutes, { webhookApp } from './routes/integrations'
@@ -769,6 +770,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/internal/agent-servers', agentServerReconcileRoutes)
 	app.route('/api/internal/mcp-guard', mcpGuardRoutes)
 	app.route('/api/events', eventsRoutes)
+	app.route('/api/events', historyExportRoutes)
 	app.route('/api/conversations', conversationsRoutes)
 	app.route('/api/search', searchRoutes)
 	app.route('/api/sessions', sessionsRoutes)
