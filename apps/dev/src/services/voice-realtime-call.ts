@@ -388,6 +388,11 @@ export function setOpenRealtimeSocketFn(fn: OpenRealtimeSocketFn | null): void {
 // process that accepted its offer.
 const liveCalls = new Map<string, { close: () => void }>()
 
+/** Ids of the calls whose server socket this process holds. A call held by another copy of the app is not in it. */
+export function heldVoiceCallIds(): string[] {
+	return [...liveCalls.keys()]
+}
+
 /** Tears down the server side of a call's connection and hangs the call up at OpenAI. Failures are logged, never thrown. */
 export async function closeVoiceCall(session: {
 	voiceSessionId: string

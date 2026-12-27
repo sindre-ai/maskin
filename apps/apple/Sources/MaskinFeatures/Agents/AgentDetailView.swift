@@ -4,7 +4,7 @@ import MaskinUI
 import SwiftUI
 
 /// One agent: its editable identity, what it is working on and what waits behind it, its recent
-/// runs, and then a vertical list of pages (Overview, Setup, Triggers, Objects, plus Computer while
+/// runs, and then a vertical list of pages (Overview, Setup, Triggers, Items, plus Computer while
 /// it has one). Name, what it owns and instructions are editable here; everything saves
 /// optimistically and rolls back with a notice if the server refuses.
 struct AgentDetailView: View {
@@ -26,6 +26,9 @@ struct AgentDetailView: View {
 	@State private var sessionToStop: AgentSession?
 	@State private var logSession: AgentSession?
 
+	/// False for a viewer, who cannot change the agent.
+	private var canEdit: Bool { runtime?.environment.workspaces.selected?.role != "viewer" }
+
 	/// Agents are changed by talking to someone, not through a form.
 	private func changeInChat() {
 		guard let name = store.profile?.name else { return }
@@ -44,7 +47,7 @@ struct AgentDetailView: View {
 			VStack(alignment: .leading, spacing: MaskinSpace.s12) {
 				if let profile = store.profile {
 					AgentDetailContent(
-						profile: profile, store: store, flows: flows,
+						profile: profile, store: store, flows: flows, canEdit: canEdit,
 						triggers: triggers?.triggers.filter { $0.targetActorID == profile.id } ?? [],
 						onToggleTrigger: { id, on in Task { await triggers?.setEnabled(id, on) } },
 						onNewTrigger: triggers == nil ? nil : { showNewTrigger = true },
@@ -170,6 +173,8 @@ struct AgentDetailContent: View {
 	let profile: AgentProfile
 	let store: AgentDetailStore
 	var flows: [LoopSummary] = []
+	/// False for a viewer: the Owns line is read-only, and hidden while empty.
+	var canEdit = true
 	/// The triggers that wake this agent, already filtered.
 	var triggers: [Trigger] = []
 	var onToggleTrigger: (String, Bool) -> Void = { _, _ in }
@@ -194,18 +199,21 @@ struct AgentDetailContent: View {
 		case overview = "Overview"
 		case setup = "Setup"
 		case triggers = "Triggers"
-		case objects = "Objects"
+		case objects = "Items"
 		case computer = "Computer"
 		var id: String { rawValue }
 	}
 
-	private enum Field: Hashable { case name, owns, instructions }
+	private enum Field: Hashable { case name, owns, instructions, tag }
 
 	@State private var tab: Tab = .overview
 	@State private var showAllQueued = false
 	@State private var nameDraft = ""
 	@State private var ownsDraft = ""
 	@State private var instructionsDraft = ""
+	@State private var addingTag = false
+	@State private var tagDraft = ""
+	@State private var tagError: String?
 	@FocusState private var focus: Field?
 
 	/// The rows of the page list; Computer only while the agent has a live session.
@@ -246,7 +254,7 @@ struct AgentDetailContent: View {
 			case .name: commitName()
 			case .owns: commitOwns()
 			case .instructions: commitInstructions()
-			case nil: break
+			case .tag, nil: break
 			}
 		}
 	}
@@ -269,18 +277,124 @@ struct AgentDetailContent: View {
 					AgentDisplayStateLabel(state: store.displayState)
 				}
 			}
+			ownsRow
+			tagsField
+		}
+	}
+
+	/// The "Owns" line. Empty for a viewer: no row. Empty for an editor: one tappable line that
+	/// starts the edit. Otherwise the label and the text: a field with a dashed underline for an editor,
+	/// plain text for a viewer.
+	@ViewBuilder private var ownsRow: some View {
+		let row = AgentOwnsRow.resolve(text: ownsDraft, canEdit: canEdit, editing: focus == .owns)
+		if row != .hidden {
 			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
-				Text("Owns").maskinText(.body).foregroundStyle(MaskinColor.ink4)
-				TextField("What does this agent own?", text: $ownsDraft, axis: .vertical)
+				if row == .owns { Text("Owns").maskinText(.body).foregroundStyle(MaskinColor.ink4) }
+				if canEdit {
+					TextField(
+						row == .owns ? "What does this agent own?" : AgentOwnsRow.addPromptTitle,
+						text: $ownsDraft, axis: .vertical
+					)
 					.maskinText(.body)
 					.foregroundStyle(MaskinColor.ink)
 					.focused($focus, equals: .owns)
+					.frame(minHeight: row == .addPrompt ? MaskinSpace.touchMin : nil, alignment: .leading)
 					.padding(.bottom, MaskinSpace.s1)
 					.overlay(alignment: .bottom) {
-						Rectangle().stroke(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-							.frame(height: 1)
+						if row == .owns {
+							Rectangle().stroke(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+								.frame(height: 1)
+						}
 					}
+				} else {
+					// A viewer gets plain text: a disabled TextField can dim to grey.
+					Text(ownsDraft)
+						.maskinText(.body)
+						.foregroundStyle(MaskinColor.ink)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.padding(.bottom, MaskinSpace.s1)
+				}
 			}
+		}
+	}
+
+	// MARK: - Tags
+
+	/// The agent's tags: chips with a remove button, an add button that opens a field, and a line
+	/// saying the first tag in A to Z order is its team. A viewer sees the chips and nothing to tap.
+	/// Left out while the tags could not be read, so a save never overwrites a list we never saw.
+	@ViewBuilder
+	private var tagsField: some View {
+		if let tags = profile.tags, !(tags.isEmpty && !canEdit) {
+			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+				HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
+					Text("Tags").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+					TagFlowLayout(spacing: MaskinSpace.s3) {
+						ForEach(tags, id: \.self) { tag in
+							FileTagChip(tag: tag, onRemove: canEdit ? { Task { await store.removeTag(tag) } } : nil)
+						}
+						if canEdit, !addingTag {
+							Button {
+								tagError = nil
+								addingTag = true
+							} label: {
+								Label("Add tag", systemImage: "plus")
+									.maskinText(.caption)
+									.foregroundStyle(MaskinColor.ink4)
+									.padding(.horizontal, MaskinSpace.s7)
+									.padding(.vertical, MaskinSpace.s3)
+									.overlay(Capsule().strokeBorder(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+									// The pill stays small; the tap area is at least 44pt tall.
+									.frame(minHeight: 44)
+									.contentShape(Rectangle())
+							}
+							.buttonStyle(.plain)
+							.accessibilityLabel("Add tag")
+						}
+					}
+					.accessibilityElement(children: .contain)
+					.accessibilityLabel("Tags")
+				}
+				if canEdit, addingTag {
+					TextField("Find or create a tag", text: $tagDraft)
+						.maskinText(.body)
+						.textFieldStyle(.plain)
+						#if os(iOS)
+						.textInputAutocapitalization(.never)
+						#endif
+						.autocorrectionDisabled()
+						.submitLabel(.done)
+						.focused($focus, equals: .tag)
+						.onSubmit(commitTag)
+						.accessibilityLabel("New tag")
+				}
+				if let tagError {
+					Text(tagError).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				}
+				if canEdit {
+					Text(AgentTagRules.hint).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				}
+			}
+			.onChange(of: addingTag) { _, adding in if adding { focus = .tag } }
+			.onChange(of: focus) { old, new in
+				// Leaving the field closes it, keeping what was typed as a tag, like Enter.
+				if old == .tag, new != .tag, addingTag { commitTag() }
+			}
+		}
+	}
+
+	private func commitTag() {
+		let text = tagDraft
+		Task { @MainActor in
+			let failure = await store.addTag(text)
+			if let failure, let message = failure.message {
+				// A refused name keeps the field open so another can be typed.
+				tagError = message
+				return
+			}
+			tagError = nil
+			tagDraft = ""
+			addingTag = false
 		}
 	}
 
@@ -524,7 +638,7 @@ struct AgentDetailContent: View {
 	@ViewBuilder private var recentBlock: some View {
 		let rows = store.visibleRecent
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-			MonoLabel("Recent")
+			SectionLabel("Recent")
 			if rows.isEmpty && store.phase == .loaded {
 				Text("No runs yet.").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 			}

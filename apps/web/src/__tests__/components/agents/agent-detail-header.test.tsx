@@ -48,12 +48,66 @@ describe('AgentDetailHeader', () => {
 		expect(screen.getByText('Idle')).toBeInTheDocument()
 	})
 
-	it('falls back when the agent has no description', () => {
+	it('offers an Add row without the Owns label when the agent owns nothing yet', () => {
 		const agent = buildActorResponse({ name: 'Unclaimed', description: null, type: 'agent' })
 		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
 			wrapper: createWorkspaceWrapper(),
 		})
-		expect(screen.getByText('No outcome set yet')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Edit outcome' })).toHaveTextContent(
+			'Add what this agent owns',
+		)
+		expect(screen.queryByText(/^Owns/)).toBeNull()
+		expect(screen.queryByText('No outcome set yet')).toBeNull()
+	})
+
+	it('hides the Owns row from a viewer when the agent owns nothing yet', () => {
+		const agent = buildActorResponse({ name: 'Unclaimed', description: null, type: 'agent' })
+		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
+			wrapper: createWorkspaceWrapper({ role: 'viewer' }),
+		})
+		expect(screen.queryByText(/^Owns/)).toBeNull()
+		expect(screen.queryByText('Add what this agent owns')).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Edit outcome' })).toBeNull()
+	})
+
+	it('still shows what the agent owns to a viewer', () => {
+		const agent = buildActorResponse({
+			name: 'Planner',
+			description: 'Shapes the bet',
+			type: 'agent',
+		})
+		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
+			wrapper: createWorkspaceWrapper({ role: 'viewer' }),
+		})
+		expect(screen.getByText(/^Owns/)).toBeInTheDocument()
+		expect(screen.getByText('Shapes the bet')).toBeInTheDocument()
+		// No edit rights, so no dashed "you can edit this" underline.
+		expect(screen.getByText('Shapes the bet').closest('.border-dashed')).toBeNull()
+	})
+
+	it('draws the dashed underline under text only for someone who can edit', () => {
+		const agent = buildActorResponse({
+			name: 'Planner',
+			description: 'Shapes the bet',
+			type: 'agent',
+		})
+		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
+			wrapper: createWorkspaceWrapper(),
+		})
+		expect(screen.getByText('Shapes the bet').closest('.border-dashed')).not.toBeNull()
+	})
+
+	it('draws no dashed underline under a loop-managed agent that has text', () => {
+		const agent = buildActorResponse({
+			name: 'Managed',
+			description: 'Runs the flow',
+			type: 'agent',
+			installedLoopId: '11111111-1111-4111-8111-111111111111',
+		})
+		render(<AgentDetailHeader agent={agent} portrait="idle" />, {
+			wrapper: createWorkspaceWrapper(),
+		})
+		expect(screen.getByText('Runs the flow').closest('.border-dashed')).toBeNull()
 	})
 
 	it('draws a running agent as a pill with a pulsing dot', () => {

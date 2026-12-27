@@ -64,7 +64,7 @@ enum MarkdownParseCache {
 /// styling from `AttributedString(markdown:)`, restyled with design tokens.
 ///
 /// The text is untrusted (agents and other people write it), so links are filtered: only
-/// http(s), mailto and tel survive, and an http(s) link asks for confirmation naming its host first.
+/// http(s), mailto and tel survive, and an http(s) link in plain words asks for confirmation naming its host first (a chip opens at once).
 /// A `tel:` link is never taken from the author: a phone number in the text becomes one here, and the
 /// system shows its own Call confirmation.
 public struct MarkdownContent: View {
@@ -73,6 +73,7 @@ public struct MarkdownContent: View {
 	@Environment(\.openURL) private var openURL
 	@Environment(\.markdownInternalLinkHandler) private var internalLinkHandler
 	@Environment(\.markdownChipPreview) private var chipPreview
+	@Environment(\.markdownInternalLinkInfo) private var linkInfo
 	@Environment(\.canPlaceCalls) private var canPlaceCalls
 	@Environment(\.showToast) private var showToast
 	@State private var pending: URL?
@@ -100,7 +101,7 @@ public struct MarkdownContent: View {
 						return .handled
 					}
 					if internalLinkHandler?(url) == true { return .handled }
-					switch MarkdownLinkPolicy.decision(for: url) {
+					switch MarkdownLinkPolicy.decision(for: url, isChip: linkInfo?(url)?.leavesApp == true) {
 					case .open:
 						// A phone number where this device cannot call (iPad without iPhone calling, Mac): copy it.
 						if url.scheme?.lowercased() == "tel", !canPlaceCalls {
@@ -135,11 +136,13 @@ public enum MarkdownMention {
 enum MarkdownLinkPolicy {
 	enum Decision: Equatable { case open, confirm, reject }
 
-	static func decision(for url: URL) -> Decision {
+	/// - Parameter isChip: the link is drawn as an outside chip (GitHub, a web address). A tap on it opens at
+	///   once, as on the web; words a sender linked still ask first.
+	static func decision(for url: URL, isChip: Bool = false) -> Decision {
 		switch url.scheme?.lowercased() {
 		case "mailto": return url.absoluteString.count > "mailto:".count ? .open : .reject
 		case "tel": return PhoneNumberLink.isDialable(String(url.absoluteString.dropFirst("tel:".count))) ? .open : .reject
-		case "http", "https": return host(of: url) == nil ? .reject : .confirm
+		case "http", "https": return host(of: url) == nil ? .reject : (isChip ? .open : .confirm)
 		default: return .reject
 		}
 	}

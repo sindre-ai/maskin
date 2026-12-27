@@ -134,6 +134,12 @@ export function trackAgentsRosterRendered(p: {
 	trackEvent('agents_roster_rendered', p)
 }
 
+// A person added a tag to an agent on its page. Counts only: `tag_count_after` is how many tags
+// the agent has now. Never the tag text, because tags are free text and can name customers.
+export function trackAgentTeamTagAdded(p: { tag_count_after: number; source: 'agent_page' }): void {
+	trackEvent('agent_team_tag_added', p)
+}
+
 export function trackAgentSessionStarted(
 	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
 ): void {
@@ -784,6 +790,16 @@ export function trackChatListSearchUsed(p: {
 	})
 }
 
+/** A team filter was set on the Chats list. Only how many teams, never their names. */
+export function trackChatsTeamFilterUsed(p: { selected_count: number }): void {
+	trackEvent('chats_team_filter_used', { selected_count: p.selected_count })
+}
+
+/** A type filter was set on the Chats list. Only how many types. */
+export function trackChatsTypeFilterUsed(p: { selected_count: number }): void {
+	trackEvent('chats_type_filter_used', { selected_count: p.selected_count })
+}
+
 const creditLowShown = new Set<string>()
 
 // The no-credits notice was put in front of the person. `placement` says which
@@ -803,9 +819,10 @@ export function trackCreditLowShown(p: {
 	})
 }
 
-// The person clicked an upgrade or renew button. `source` is where the button is.
+// The person clicked an upgrade or renew button. `source` is where the button is, or
+// `cap_notice` when they came to the billing page from the plan-used-up mail.
 export function trackUpgradeClicked(p: {
-	source: 'billing_settings' | 'expired_dialog'
+	source: 'billing_settings' | 'expired_dialog' | 'cap_notice'
 	target_plan: 'starter' | 'standard' | 'pro' | 'team' | 'ultra'
 	current_plan: string
 }): void {

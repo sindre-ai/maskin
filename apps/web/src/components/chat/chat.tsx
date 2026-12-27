@@ -58,6 +58,7 @@ import { hasHighConfidenceSecret, scanComposerText } from '@/lib/secret-scanner'
 import { type TagValue, isTaggable, splitTextByTags, tagLabel } from '@/lib/tag-input-model'
 import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from '@/lib/workspace-role'
 import {
+	MESSAGE_MAX_ATTACHMENTS,
 	MESSAGE_MAX_LENGTH,
 	type SecretMatch,
 	withStarterPrompt,
@@ -80,6 +81,7 @@ import {
 	useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { toast } from 'sonner'
 
 export type ChatSurface = 'sheet' | 'pulse-bar'
 
@@ -117,6 +119,20 @@ export function nameClipboardImage(file: File, now: Date): File {
 		type: file.type,
 		lastModified: file.lastModified,
 	})
+}
+
+export const ATTACHMENT_CAP_MESSAGE = `You can attach up to ${MESSAGE_MAX_ATTACHMENTS} files.`
+
+/**
+ * Splits new files into the ones that still fit under the per-message cap and the ones that do
+ * not. `current` counts files already attached or uploading. The first files win.
+ */
+export function fitAttachments<T>(
+	files: T[],
+	current: number,
+): { accepted: T[]; overCap: boolean } {
+	const room = Math.max(0, MESSAGE_MAX_ATTACHMENTS - current)
+	return { accepted: files.slice(0, room), overCap: files.length > room }
 }
 
 /**
@@ -1206,8 +1222,13 @@ export function Composer({
 	// The one entry point for files into the composer: the picker and a clipboard
 	// paste both end here, so a chip behaves the same whichever way it arrived.
 	const attachFiles = useCallback(
-		(files: File[]) => {
+		(picked: File[]) => {
 			if (!canWrite) return
+			// A failed chip is never sent, so it does not count against the cap.
+			const current =
+				selection.files.length + pendingUploads.filter((p) => p.status !== 'failed').length
+			const { accepted: files, overCap } = fitAttachments(picked, current)
+			if (overCap) toast.error(ATTACHMENT_CAP_MESSAGE)
 			const additions: PendingUpload[] = files.map((file) => ({
 				tempId: makeTempId(),
 				name: file.name,
@@ -1222,7 +1243,7 @@ export function Composer({
 				void uploadPickedFile(p.tempId, files[idx])
 			})
 		},
-		[uploadPickedFile, canWrite],
+		[uploadPickedFile, canWrite, selection.files.length, pendingUploads],
 	)
 
 	const handledDropNonceRef = useRef(fileDrop?.nonce)

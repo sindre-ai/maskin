@@ -310,6 +310,12 @@ describe('checkTypeRules: knowledge confidence and category', () => {
 		).toEqual([])
 	})
 
+	it('accepts the decision_record doc type', () => {
+		expect(
+			checkTypeRules({ ...base, metadata: { summary: 'ok', doc_type: 'decision_record' } }),
+		).toEqual([])
+	})
+
 	it('still refuses a doc type outside the list', () => {
 		const v = checkTypeRules({ ...base, metadata: { summary: 'ok', doc_type: 'essay' } })
 		expect(v.map((x) => `${x.rule}:${x.field}`)).toEqual(['enum_value:doc_type'])

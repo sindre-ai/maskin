@@ -89,7 +89,7 @@ public enum ChatStartedFrom: String, Codable, Sendable, Equatable {
 /// The client-supplied part of a message's `metadata`. Exactly the keys the API accepts, so the
 /// encoded form can go straight on the wire (and be stored in the outbox).
 public struct ChatSendMetadata: Codable, Sendable, Equatable {
-	public static let maxAttachments = 10
+	public static let maxAttachments = 30
 	public static let maxMentions = 50
 
 	public var attachments: [ChatAttachmentRef]?

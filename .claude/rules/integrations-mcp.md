@@ -1,3 +1,12 @@
+---
+paths:
+  - "apps/dev/src/lib/integrations/**"
+  - "apps/dev/src/routes/integrations*.ts"
+  - "apps/dev/src/services/session-manager.ts"
+  - "apps/web/src/components/agents/**"
+  - "packages/mcp/**"
+---
+
 # Integrations & MCP — Class Rules
 
 Mirror of the Integrations & MCP section from the workspace's [Tech

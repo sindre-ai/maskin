@@ -32,7 +32,7 @@ import { useAgentPause, useAgentRun, useDeleteActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useObjectFacets } from '@/hooks/use-objects'
 import { useActiveWorkspaceSessions, useActorSessions } from '@/hooks/use-sessions'
-import { useTriggers } from '@/hooks/use-triggers'
+import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { type AgentTab, DEFAULT_AGENT_TAB, deriveAgentFocus } from '@/lib/agent-detail'
 import { deriveAgentStatus, groupSessionsByAgent, isActive } from '@/lib/agent-status'
 import { type ActorResponse, ApiError } from '@/lib/api'
@@ -70,7 +70,7 @@ export function AgentDetailView({
 	// The pill, the Now block and the queue read the small active-sessions request, so they do not
 	// wait on the history list. The Agents list makes the same request.
 	const { data: activeSessions } = useActiveWorkspaceSessions(workspaceId, simplified)
-	const { data: triggers } = useTriggers(workspaceId)
+	const { data: triggers } = useTriggerSummaries(workspaceId)
 	const { data: drivenFacets } = useObjectFacets(workspaceId, { driver: agent.id })
 	const run = useAgentRun(workspaceId)
 	const pause = useAgentPause(workspaceId)

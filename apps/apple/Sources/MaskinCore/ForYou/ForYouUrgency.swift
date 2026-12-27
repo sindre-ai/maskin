@@ -17,8 +17,15 @@ public struct ForYouUrgency: Equatable, Sendable {
 		}
 	}
 
+	/// What a card shows of the chip. A plain wait shows no words: the card's own "Chief of Staff \u{00B7} 2d ago"
+	/// already says how long it has sat, so only the aging dot stays. Blocking and due keep their words.
+	public var shownText: String? { kind == .waiting ? nil : text }
+
 	/// Blocking and due are the signal colour; a plain wait is neutral.
 	public var isHot: Bool { kind != .waiting }
+
+	/// The "Asked 2 days ago" chip already says how long the card has sat, so the line beside it leaves the age out.
+	public var statesAge: Bool { kind == .waiting }
 
 	public static let noChipRank = 3
 
