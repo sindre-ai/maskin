@@ -3115,7 +3115,7 @@ app.openapi(answerQuestionCardRoute, (async (c) => {
 		data: { message_id: messageId, delivered, answer_count: answers.length },
 	})
 
-	// The sign-up chat's "What eats your week?" card: which pick, as an id.
+	// The sign-up chat's "Which job should your first digital employee take?" card: which pick, as an id.
 	void maybeTrackOnboardingChorePicked({
 		workspaceId,
 		actorId: callerId,

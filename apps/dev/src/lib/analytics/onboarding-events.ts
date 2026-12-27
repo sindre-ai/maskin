@@ -149,7 +149,7 @@ interface AnsweredChoreCard {
 }
 
 /**
- * The sign-up chat's "What eats your week?" card, once it has been answered by a tap, or null
+ * The sign-up chat's "Which job should your first digital employee take?" card, once it has been answered by a tap, or null
  * (no such card in this chat, not answered yet, or answered with a label that is not a pick).
  */
 async function readAnsweredChoreCard(
@@ -190,7 +190,7 @@ async function readAnsweredChoreCard(
 
 /**
  * Records onboarding_chore_picked when the person taps a pick on the sign-up chat's
- * "What eats your week?" card. One property, pick_id, one of the five fixed ids. Never text:
+ * "Which job should your first digital employee take?" card. One property, pick_id, one of the five fixed ids. Never text:
  * a typed reply is not a pick and sends nothing. Best-effort: never throws, so callers fire
  * it without awaiting.
  */
