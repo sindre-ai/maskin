@@ -3034,9 +3034,14 @@ app.openapi(githubTokenRoute, (async (c) => {
 					// Second boundary around an already best-effort helper: the
 					// token is minted and persisted by this point, so nothing a
 					// sibling write does may turn this call into a failure.
+					//
+					// The siblings are rows of other workspaces, so this is the one
+					// write that has to reach across workspaces on purpose: it runs on
+					// the owner connection, keyed on the installation id above. On the
+					// runtime login the request's `db` shows only this workspace.
 					if (integration.externalId) {
 						try {
-							await propagateRecoveredInstallationId(db, {
+							await propagateRecoveredInstallationId(c.get('systemDb') ?? db, {
 								sourceIntegrationId: integration.id,
 								sourceExternalId: integration.externalId,
 								actorId,
