@@ -90,6 +90,7 @@ struct DecisionCardView: View {
 
 	var body: some View {
 		content
+			.onScreenDecision(id: entry.card.kind == .decision && record == nil ? entry.id : nil)
 			.accessibilityElement(children: .contain)
 			.modifier(ReturnKeyAccept(enabled: acceptsReturnKey && record == nil, focus: $cardFocused) {
 				returnKey()
