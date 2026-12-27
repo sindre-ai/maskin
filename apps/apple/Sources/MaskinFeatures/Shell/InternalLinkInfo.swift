@@ -20,11 +20,11 @@ extension InternalLinkDirectory {
 					symbol: MaskinObjectType.symbol(for: found.type) ?? "doc.text", kindLabel: Self.label(forType: found.type),
 					title: found.title, objectType: found.type, status: found.status)
 			case .loading:
-				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Object", phase: .loading)
+				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Item", phase: .loading)
 			case .deleted:
-				return MarkdownLinkInfo(symbol: "trash", kindLabel: "Object", phase: .deleted)
+				return MarkdownLinkInfo(symbol: "trash", kindLabel: "Item", phase: .deleted)
 			case .unreadable:
-				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Object")
+				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Item")
 			}
 		case .chat, .thread:
 			return MarkdownLinkInfo(symbol: "bubble.left", kindLabel: "Chat")
@@ -68,6 +68,6 @@ extension InternalLinkDirectory {
 	/// "bet" → "Bet", "customer_note" → "Customer note".
 	static func label(forType type: String) -> String {
 		let words = type.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-		return words.isEmpty ? "Object" : words.prefix(1).uppercased() + words.dropFirst()
+		return words.isEmpty ? "Item" : words.prefix(1).uppercased() + words.dropFirst()
 	}
 }

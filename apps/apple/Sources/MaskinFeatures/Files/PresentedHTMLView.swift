@@ -1,4 +1,5 @@
 import MaskinCore
+import MaskinDesign
 import SwiftUI
 
 #if canImport(WebKit)
@@ -98,9 +99,13 @@ struct HTMLWebView: UIViewRepresentable {
 		view.navigationDelegate = context.coordinator
 		context.coordinator.probe = probe
 		context.coordinator.openExternally = { openURL($0) }
-		view.isOpaque = false
-		view.backgroundColor = .clear
-		view.scrollView.backgroundColor = .clear
+		// A page is drawn on fixed light paper in both modes: one that sets no colours of its own takes the
+		// browser defaults (black text), unreadable on a dark card. Forcing the light scheme also makes the
+		// page's own prefers-color-scheme rules resolve light.
+		view.overrideUserInterfaceStyle = .light
+		view.isOpaque = true
+		view.backgroundColor = UIColor(MaskinSurface.paper)
+		view.scrollView.backgroundColor = UIColor(MaskinSurface.paper)
 		probe?.webView = view
 		return view
 	}
@@ -124,6 +129,7 @@ struct HTMLWebView: NSViewRepresentable {
 
 	func makeNSView(context: Context) -> WKWebView {
 		let view = makeSandboxedWebView()
+		view.appearance = NSAppearance(named: .aqua)
 		view.navigationDelegate = context.coordinator
 		context.coordinator.probe = probe
 		context.coordinator.openExternally = { openURL($0) }

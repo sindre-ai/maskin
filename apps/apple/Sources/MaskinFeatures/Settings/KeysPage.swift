@@ -125,7 +125,7 @@ struct KeysPage: View {
 					if PlainPasteboard.copy(mcp.serverURL.absoluteString) { copiedLabel = "Server URL" }
 				}),
 			PageRowModel(
-				id: "tools", title: "Tools exposed", subtitle: "Objects, flows, decisions, search, chat",
+				id: "tools", title: "Tools exposed", subtitle: "Items, flows, decisions, search, chat",
 				accessory: .state(
 					mcp.toolCountText.map { PageState($0, .plain) } ?? PageState("Not available yet", .muted))),
 			PageRowModel(id: "auth", title: "Auth", subtitle: mcp.authLabel),

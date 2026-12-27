@@ -5,6 +5,9 @@ import SwiftUI
 public enum MaskinSurface {
 	/// Screen canvas behind grouped cards (web `--background`).
 	public static let grouped = MaskinColor.surface
+	/// Fixed light paper for a rendered HTML page. Agent-written pages often set no colours of their own, so they
+	/// take the browser's black-on-white; this keeps them readable in dark mode. Same in both modes on purpose.
+	public static let paper = Color(light: RGBA(0xFFFFFF), dark: RGBA(0xFFFFFF))
 	/// Primary card on the canvas (web `--card`).
 	public static let card = MaskinColor.surfaceMuted
 	/// Inset well inside a card (web `--card`).
