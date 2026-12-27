@@ -302,7 +302,7 @@ final class ScreenTourTests: XCTestCase {
 		}
 
 		section("sign-in-device") {
-			guard openSettings(), tapRow("Sign in a device", label: "settings-device") else { return }
+			guard openSettings(), tapRow("Sign in on Apple TV", label: "settings-device") else { return }
 			capture("11-09-sign-in-device", expect: ["8 character code", "Continue"])
 		}
 
