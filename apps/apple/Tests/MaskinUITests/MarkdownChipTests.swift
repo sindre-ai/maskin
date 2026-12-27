@@ -71,11 +71,13 @@ import Testing
 		#expect(MarkdownChip.statusDot(for: "  ") == nil)
 	}
 
-	@Test func theTypeDotKeepsItsHueForFourTypesAndIsGreyForTheRest() {
-		for type in ["insight", "bet", "task", "doc"] {
+	@Test func theTypeDotKeepsItsHueForThreeTypesAndIsGreyForTheRest() {
+		for type in ["insight", "bet", "doc"] {
 			#expect(MaskinObjectType.dotColor(for: type) != MaskinColor.ink5)
 		}
-		for type in ["person", "company", "meeting", "custom_thing"] {
+		// The web palette has one grey text colour, and the web task badge uses it, so a task dot is
+		// grey like the types without a hue.
+		for type in ["task", "person", "company", "meeting", "custom_thing"] {
 			#expect(MaskinObjectType.dotColor(for: type) == MaskinColor.ink5)
 		}
 	}

@@ -134,6 +134,27 @@ describe('Comment mention dispatch is idempotent per (comment event, mentioned a
 		expect(rows[0].metadata).toMatchObject({ comment_event_id: id })
 	})
 
+	it('the instance that lost the claim does not report a second resolved event', async () => {
+		const { human, ws, agent, object } = await world()
+		const id = await comment({
+			workspaceId: ws.id,
+			actorId: human,
+			entityId: object.id,
+			mentions: [agent.id],
+		})
+
+		// One after the other, so the second is certain to find the first one's claim.
+		await dispatchers[0].handleEvent(pgEvent(ws, human, object.id, id))
+		await dispatchers[1].handleEvent(pgEvent(ws, human, object.id, id))
+		await settle()
+
+		const resolved = capturePosthogEvent.mock.calls.filter(
+			(c) => c[0] === 'comment_responder_resolved',
+		)
+		expect(resolved).toHaveLength(1)
+		expect(resolved[0][2]).toMatchObject({ case: 'case_1_mention' })
+	})
+
 	it('firing the dispatch twice for the same comment event starts one session', async () => {
 		const { human, ws, agent, object } = await world()
 		const id = await comment({

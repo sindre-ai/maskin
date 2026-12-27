@@ -2,6 +2,7 @@ import type { Database, Transaction } from '@maskin/db'
 import { actors, conversationParticipants, conversations, messages } from '@maskin/db/schema'
 import type { MessageMetadata, MessageRelay } from '@maskin/shared'
 import { and, eq, isNull } from 'drizzle-orm'
+import { maybeTrackOnboardingFirstResult } from '../lib/analytics/onboarding-events'
 import { postComment } from '../lib/comments'
 import { fileIdsInText, linkFilesToConversation } from '../lib/conversation-file-links'
 import { recordEvent } from '../lib/events/record-event'
@@ -95,6 +96,17 @@ export async function insertConversationMessage(
 		.update(conversations)
 		.set({ lastMessageAt: created.createdAt ?? new Date(), updatedAt: new Date() })
 		.where(eq(conversations.id, args.conversationId))
+
+	// The first draft of the sign-up chat's first job (onboarding_first_result). Only a message that
+	// carries the draft line reads anything; the call never throws.
+	if ((args.kind ?? 'message') === 'message') {
+		await maybeTrackOnboardingFirstResult(db, {
+			workspaceId: args.workspaceId,
+			conversationId: args.conversationId,
+			authorId: args.actorId,
+			content: args.content,
+		})
+	}
 
 	// A question, request card or failed-turn notice needs the person: a chat they marked Done comes
 	// back to their list before anything is pushed for it.

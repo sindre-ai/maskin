@@ -224,8 +224,11 @@ struct ChatInteractionSnapshotTests {
 		#expect(ThreadNav.status(presences: [], flow: flow) == .quiet("Q4 launch flow"))
 		#expect(ThreadNav.status(presences: [(relay, .typing)], flow: flow) == .live("Relay working"))
 		#expect(ThreadNav.status(presences: [(relay, .working), (forge, .working)], flow: flow) == .live("2 working"))
-		#expect(!ThreadNav.showsMemberStack(participants: [relay, sam], flow: nil))
-		#expect(ThreadNav.showsMemberStack(participants: [relay, sam, forge], flow: nil))
+		// The name in the bar: the flow, the agent's page, People in a group, a rename with a person.
+		#expect(ThreadNav.titleTap(canOpenFlow: true, counterpart: nil, canOpenAgent: true) == .openFlow)
+		#expect(ThreadNav.titleTap(canOpenFlow: false, counterpart: relay, canOpenAgent: true) == .openAgent)
+		#expect(ThreadNav.titleTap(canOpenFlow: false, counterpart: nil, canOpenAgent: true) == .people)
+		#expect(ThreadNav.titleTap(canOpenFlow: false, counterpart: sam, canOpenAgent: true) == .rename)
 	}
 
 	@Test("jump-to-latest, pinned strip, and quick replies render", arguments: [false, true])

@@ -86,6 +86,18 @@ private extension Int { var asCGFloat: CGFloat { CGFloat(self) } }
 		#expect(MarkdownLinkPolicy.decision(for: try #require(URL(string: raw))) == expected)
 	}
 
+	@Test("a chip (GitHub, web address) opens at once; other schemes are still never opened", arguments: [
+		("https://github.com/sindre-ai/maskin/pull/1", MarkdownLinkPolicy.Decision.open),
+		("http://example.com", .open),
+		("https:///nohost", .reject),
+		("javascript:alert(1)", .reject),
+		("maskin://objects/1", .reject),
+		("file:///etc/passwd", .reject),
+	])
+	func chipDecisions(raw: String, expected: MarkdownLinkPolicy.Decision) throws {
+		#expect(MarkdownLinkPolicy.decision(for: try #require(URL(string: raw)), isChip: true) == expected)
+	}
+
 	@Test("hostile links lose their link attribute; safe ones keep it")
 	func stripped() {
 		func hasLink(_ md: String) -> Bool {

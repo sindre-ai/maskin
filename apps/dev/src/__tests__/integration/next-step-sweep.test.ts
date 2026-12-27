@@ -26,6 +26,7 @@ import {
 	insertWorkspace,
 } from '../factories'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 const { startSessionMock, captureMock } = vi.hoisted(() => ({
 	startSessionMock: vi.fn(
@@ -744,10 +745,12 @@ describe('heartbeat pre-check facts', () => {
 			entityId: triggerId,
 			data: {},
 		})
-		await db
-			.update(events)
-			.set({ createdAt: new Date(Date.now() - ago) })
-			.where(eq(events.id, row.id))
+		await withHistoryUnlocked(db, () =>
+			db
+				.update(events)
+				.set({ createdAt: new Date(Date.now() - ago) })
+				.where(eq(events.id, row.id)),
+		)
 	}
 
 	it('counts an overdue step and an object with no step', async () => {
@@ -774,10 +777,12 @@ describe('heartbeat pre-check facts', () => {
 			entityId: bet.id,
 			data: { content: 'earlier' },
 		})
-		await db
-			.update(events)
-			.set({ createdAt: new Date(Date.now() - 12 * HOUR) })
-			.where(eq(events.id, old.id))
+		await withHistoryUnlocked(db, () =>
+			db
+				.update(events)
+				.set({ createdAt: new Date(Date.now() - 12 * HOUR) })
+				.where(eq(events.id, old.id)),
+		)
 		expect((await readPrecheckFacts(db, trigger, new Date())).otherActorEvents).toBe(0)
 
 		await recordEventReturning(db, {

@@ -37,7 +37,6 @@ public enum SettingsRowRules {
 		case .members: SettingsCountsStore.detail(counts?.members)
 		case .integrations: counts?.integrationsDetail
 		case .triggers: SettingsCountsStore.detail(counts?.triggers)
-		case .files: SettingsCountsStore.detail(counts?.files)
 		case .skills: SettingsCountsStore.detail(counts?.skills)
 		case .objectTypes: SettingsCountsStore.detail(counts?.itemTypes)
 		default: nil

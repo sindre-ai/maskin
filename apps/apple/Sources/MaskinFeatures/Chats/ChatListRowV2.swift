@@ -4,8 +4,9 @@ import MaskinUI
 import SwiftUI
 
 /// One chat in the new list (chat list design spec v12 and its states addendum): three lines like
-/// Apple Mail. Line 1 is the agent names and the time, line 2 the chat title, line 3 the preview
-/// (one line). A direct message has no title, so it has two lines. The row dot is for unread only. The preview line carries at most one marker,
+/// Apple Mail. Line 1 is the chat's subject and the time, line 2 the agent names, line 3 the preview
+/// (one line). A direct message has no subject, so line 1 is the person or agent and it has two
+/// lines. A chat with no real subject yet keeps the names on line 1 and its title on line 2. The row dot is for unread only. The preview line carries at most one marker,
 /// in the order error, working; nothing animates.
 struct ChatListRowV2: View {
 	let conversation: ConversationSummary
@@ -22,9 +23,11 @@ struct ChatListRowV2: View {
 		return shown.isEmpty ? conversation.title : shown.map(\.name).joined(separator: ", ")
 	}
 
-	/// A direct message has no topic of its own, so it shows no title line.
-	private var title: String? {
-		conversation.isDirect ? nil : ChatPreviewText.plain(conversation.title)
+	/// The two text lines above the preview: subject then agents for a topical chat, the name alone
+	/// for a direct message.
+	private var lines: ChatListRowLines {
+		ChatListRowLines.make(
+			title: conversation.title, isDirect: conversation.isDirect, names: others.map(\.name), fallbackName: names)
 	}
 
 	private var workingNames: [String] {
@@ -39,7 +42,7 @@ struct ChatListRowV2: View {
 				participants: others, size: ConversationRow.avatarSize, working: false)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 				HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
-					Text(names)
+					Text(lines.primary)
 						.font(
 							MaskinTypeface.sans(
 								MaskinFontSize.t17, weight: conversation.isUnread ? .bold : .semibold, relativeTo: .body)
@@ -58,10 +61,10 @@ struct ChatListRowV2: View {
 							.fixedSize()
 					}
 				}
-				if let title {
-					Text(title)
+				if let secondary = lines.secondary {
+					Text(secondary)
 						.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .medium, relativeTo: .subheadline))
-						.foregroundStyle(MaskinColor.ink)
+						.foregroundStyle(lines.secondaryIsNames ? MaskinColor.ink2 : MaskinColor.ink)
 						.lineLimit(1)
 				}
 				previewLine
@@ -128,7 +131,7 @@ struct ChatListRowV2: View {
 
 	/// What a screen reader hears: the marker as words, never only a colour.
 	private var accessibilityLabel: String {
-		var parts = [names] + (title.map { [$0] } ?? [])
+		var parts = [lines.primary] + (lines.secondary.map { [$0] } ?? [])
 		switch conversation.previewMarker {
 		case .error(let reason): parts.append(reason.accessibilityLabel)
 		case .working: parts.append(workingText)
@@ -241,5 +244,29 @@ struct ChatListSkeleton: View {
 		}
 		.accessibilityElement(children: .ignore)
 		.accessibilityLabel("Loading chats")
+	}
+}
+
+/// What a chat row says on its first two lines. A topical chat leads with its subject and puts the
+/// agent names under it; a direct message, or a chat with no subject of its own, leads with the names.
+struct ChatListRowLines: Equatable {
+	var primary: String
+	var secondary: String?
+	/// The second line is the agent names (a topical chat), not the title.
+	var secondaryIsNames = false
+
+	static func make(title rawTitle: String, isDirect: Bool, names: [String], fallbackName: String) -> ChatListRowLines {
+		let joined = names.joined(separator: ", ")
+		if isDirect { return ChatListRowLines(primary: fallbackName, secondary: nil) }
+		let title = ChatPreviewText.plain(rawTitle)
+		let isSubject =
+			!ConversationSummary.isPlaceholder(title) && !names.contains(title) && title != joined
+			&& title != ThreadLayout.defaultTitle(for: names)
+		if isSubject, !joined.isEmpty {
+			return ChatListRowLines(primary: title, secondary: joined, secondaryIsNames: true)
+		}
+		// No subject yet: the names lead, and the title stays under them unless it only repeats them.
+		let repeatsNames = names.contains(title) || title == joined || title.isEmpty
+		return ChatListRowLines(primary: fallbackName, secondary: repeatsNames ? nil : title)
 	}
 }

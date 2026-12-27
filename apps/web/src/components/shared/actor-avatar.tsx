@@ -80,12 +80,13 @@ export function getActorHue(seed: string | undefined): number {
 
 /** The app's avatar plate: a 135 degree gradient from one hue to the same hue plus 38 degrees,
  *  with a soft white highlight over the upper half. The same in light and dark. White letters
- *  go on it. The radius is a percentage of the plate, so it follows whatever size the caller sets. */
-export function getActorPlateStyle(seed: string | undefined): CSSProperties {
+ *  go on it. The radius is a percentage of the plate, so it follows whatever size the caller sets.
+ *  `round` draws a circle instead of the rounded square. */
+export function getActorPlateStyle(seed: string | undefined, round = false): CSSProperties {
 	const hue = getActorHue(seed)
 	return {
 		backgroundImage: `linear-gradient(to bottom, rgba(255,255,255,0.18), rgba(255,255,255,0) 50%), linear-gradient(135deg, hsl(${hue} 52% 44%), hsl(${(hue + 38) % 360} 58% 32%))`,
-		borderRadius: '30%',
+		borderRadius: round ? '50%' : '30%',
 		color: '#fff',
 	}
 }
@@ -128,6 +129,9 @@ type ActorAvatarProps = {
 	/** v16 status dot on an agent's tile (from 24px up): green while it works, red
 	 *  when its last run failed. Omit for an idle agent. Ignored for non-agents. */
 	status?: 'working' | 'failed'
+	/** Draw a circle instead of the rounded square. The chat list uses it for people, so they read
+	 *  apart from agents, which keep the rounded square. */
+	round?: boolean
 }
 
 /**
@@ -181,6 +185,7 @@ function ActorAvatarView({
 	queued = false,
 	tile = false,
 	status,
+	round = false,
 }: ActorAvatarProps) {
 	// Track the specific url that failed so a caller swapping imageUrl resets the fallback
 	// automatically — without a useEffect that biome flags for missing dep semantics.
@@ -206,7 +211,7 @@ function ActorAvatarView({
 		className,
 	)
 	// Inline, so a caller's own radius or fill cannot undo the look the app has.
-	const plateStyle = getActorPlateStyle(id ?? name)
+	const plateStyle = getActorPlateStyle(id ?? name, round)
 	const isAgent = type === 'agent'
 
 	const content = (

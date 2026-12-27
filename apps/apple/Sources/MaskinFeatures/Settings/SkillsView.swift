@@ -122,7 +122,7 @@ struct SkillEditorView: View {
 				}
 				Section("Instructions") {
 					TextEditor(text: $content)
-						.font(.system(.callout, design: .monospaced))
+						.maskinText(.mono)
 						.frame(minHeight: 280)
 						.autocorrectionDisabled()
 						#if os(iOS)

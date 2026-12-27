@@ -1,12 +1,4 @@
-import {
-	type ComposerCueInput,
-	HINT_NOBODY,
-	HINT_PEOPLE_ONLY,
-	NEUTRAL_PLACEHOLDER,
-	deriveComposerCue,
-	deriveReplyLine,
-	isNoReplyLine,
-} from '@/lib/composer-cue'
+import { type ComposerCueInput, NEUTRAL_PLACEHOLDER, deriveComposerCue } from '@/lib/composer-cue'
 import { describe, expect, it } from 'vitest'
 
 const ME = { actorId: 'me', actorName: 'Me', actorType: 'human' as const }
@@ -41,14 +33,14 @@ describe('deriveComposerCue', () => {
 		const result = cue({
 			messages: [say('agent-b', 'agent'), say('me', 'human'), say('agent-a', 'agent')],
 		})
-		expect(result).toEqual({ placeholder: 'Reply to Forge…', hint: null })
+		expect(result).toEqual({ placeholder: 'Reply to Forge…' })
 	})
 
 	it('skips the sender’s own messages when finding the last other writer', () => {
 		const result = cue({
 			messages: [say('agent-b', 'agent'), say('me', 'human'), say('me', 'human')],
 		})
-		expect(result).toEqual({ placeholder: 'Reply to Sentinel…', hint: null })
+		expect(result).toEqual({ placeholder: 'Reply to Sentinel…' })
 	})
 
 	it('says nobody will answer when a person spoke last', () => {
@@ -56,12 +48,12 @@ describe('deriveComposerCue', () => {
 			participants: [ME, AGENT_A, PERSON],
 			messages: [say('agent-a', 'agent'), say('person-1', 'human')],
 		})
-		expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_NOBODY })
+		expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 	})
 
 	it('says nobody will answer when the last speaker has left the chat', () => {
 		const result = cue({ messages: [say('agent-c', 'agent')] })
-		expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_NOBODY })
+		expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 	})
 
 	it('counts a participant of an unknown type as a person', () => {
@@ -69,7 +61,7 @@ describe('deriveComposerCue', () => {
 			participants: [ME, AGENT_A, { actorId: 'x', actorName: 'X', actorType: 'system' }],
 			messages: [say('x', 'human')],
 		})
-		expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_NOBODY })
+		expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 	})
 
 	it('ignores system rows when finding the last writer', () => {
@@ -79,36 +71,36 @@ describe('deriveComposerCue', () => {
 				{ actorId: 'agent-b', actorType: 'agent', kind: 'system' },
 			],
 		})
-		expect(result).toEqual({ placeholder: 'Reply to Forge…', hint: null })
+		expect(result).toEqual({ placeholder: 'Reply to Forge…' })
 	})
 
 	describe('a fresh chat', () => {
 		it('names the agent when there is exactly one', () => {
 			const result = cue({ participants: [ME, AGENT_A, PERSON], messages: [] })
-			expect(result).toEqual({ placeholder: 'Reply to Forge…', hint: null })
+			expect(result).toEqual({ placeholder: 'Reply to Forge…' })
 		})
 
 		it('says nobody will answer with two or more agents', () => {
-			expect(cue({ messages: [] })).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_NOBODY })
+			expect(cue({ messages: [] })).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 		})
 
 		it('treats the new-chat screen as a first message with nobody having spoken', () => {
 			const oneAgent = cue({ participants: [ME, AGENT_A, PERSON], messages: null, isNewChat: true })
 			const twoAgents = cue({ messages: null, isNewChat: true })
-			expect(oneAgent).toEqual({ placeholder: 'Reply to Forge…', hint: null })
-			expect(twoAgents).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_NOBODY })
+			expect(oneAgent).toEqual({ placeholder: 'Reply to Forge…' })
+			expect(twoAgents).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 		})
 	})
 
 	describe('tags', () => {
 		it('names one tagged agent whoever spoke last', () => {
 			const result = cue({ taggedIds: ['agent-b'], messages: [say('agent-a', 'agent')] })
-			expect(result).toEqual({ placeholder: 'Reply to Sentinel…', hint: null })
+			expect(result).toEqual({ placeholder: 'Reply to Sentinel…' })
 		})
 
 		it('names two tagged agents', () => {
 			const result = cue({ taggedIds: ['agent-a', 'agent-b'] })
-			expect(result).toEqual({ placeholder: 'Reply to Forge and Sentinel…', hint: null })
+			expect(result).toEqual({ placeholder: 'Reply to Forge and Sentinel…' })
 		})
 
 		it('counts three or more', () => {
@@ -116,12 +108,12 @@ describe('deriveComposerCue', () => {
 				participants: [ME, AGENT_A, AGENT_B, AGENT_C],
 				taggedIds: ['agent-a', 'agent-b', 'agent-c'],
 			})
-			expect(result).toEqual({ placeholder: 'Reply to 3 agents…', hint: null })
+			expect(result).toEqual({ placeholder: 'Reply to 3 agents…' })
 		})
 
 		it('says only people are tagged when the tags name no agent', () => {
 			const result = cue({ participants: [ME, AGENT_A, PERSON], taggedIds: ['person-1'] })
-			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_PEOPLE_ONLY })
+			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 		})
 
 		it('ignores a tagged person next to a tagged agent', () => {
@@ -129,92 +121,49 @@ describe('deriveComposerCue', () => {
 				participants: [ME, AGENT_A, PERSON],
 				taggedIds: ['person-1', 'agent-a'],
 			})
-			expect(result).toEqual({ placeholder: 'Reply to Forge…', hint: null })
+			expect(result).toEqual({ placeholder: 'Reply to Forge…' })
 		})
 
 		it('counts an agent who is tagged but not in the chat yet, since the server adds them first', () => {
 			const result = cue({ taggedIds: ['agent-c'], joiningAgents: [AGENT_C] })
-			expect(result).toEqual({ placeholder: 'Reply to Atlas…', hint: null })
+			expect(result).toEqual({ placeholder: 'Reply to Atlas…' })
 		})
 
 		it('does not count a tagged id it knows nothing about as an agent', () => {
 			const result = cue({ taggedIds: ['stranger'] })
-			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_PEOPLE_ONLY })
+			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 		})
 
 		it('does not count a tag of yourself', () => {
 			const result = cue({ taggedIds: ['me'], messages: [say('agent-a', 'agent')] })
-			expect(result).toEqual({ placeholder: 'Reply to Forge…', hint: null })
+			expect(result).toEqual({ placeholder: 'Reply to Forge…' })
 		})
 	})
 
 	describe('while the thread is not fully known', () => {
-		it('shows the neutral placeholder and no hint while messages are loading', () => {
-			expect(cue({ messages: null })).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: null })
+		it('shows the neutral placeholder while messages are loading', () => {
+			expect(cue({ messages: null })).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 		})
 
 		it('does not guess when the loaded page is only the sender’s own and older pages exist', () => {
 			const result = cue({ messages: [say('me', 'human')], hasMoreMessages: true })
-			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: null })
+			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 		})
 
 		it('does not call a chat new while older pages exist', () => {
 			expect(cue({ messages: [], hasMoreMessages: true })).toEqual({
 				placeholder: NEUTRAL_PLACEHOLDER,
-				hint: null,
 			})
 		})
 
 		it('still names the last writer found on a page when older pages exist', () => {
 			const result = cue({ messages: [say('agent-a', 'agent')], hasMoreMessages: true })
-			expect(result).toEqual({ placeholder: 'Reply to Forge…', hint: null })
+			expect(result).toEqual({ placeholder: 'Reply to Forge…' })
 		})
 
 		it('says nobody will answer once the whole thread is loaded and only the sender wrote', () => {
 			const result = cue({ messages: [say('me', 'human')], hasMoreMessages: false })
-			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_NOBODY })
+			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER })
 		})
-	})
-})
-
-describe('deriveReplyLine', () => {
-	const line = (overrides: Partial<ComposerCueInput> = {}) =>
-		deriveReplyLine({
-			selfId: 'me',
-			participants: [ME, AGENT_A],
-			taggedIds: [],
-			messages: [],
-			hasMoreMessages: false,
-			isNewChat: true,
-			...overrides,
-		})
-
-	it('names the one agent that will reply, in a chat of two', () => {
-		expect(line()).toBe('Forge will reply')
-	})
-
-	it('names two agents', () => {
-		expect(line({ participants: [ME, AGENT_A, AGENT_B], taggedIds: ['agent-a', 'agent-b'] })).toBe(
-			'Forge and Sentinel will reply',
-		)
-	})
-
-	it('counts three or more agents', () => {
-		expect(
-			line({
-				participants: [ME, AGENT_A, AGENT_B, AGENT_C],
-				taggedIds: ['agent-a', 'agent-b', 'agent-c'],
-			}),
-		).toBe('3 agents will reply')
-	})
-
-	it('says nobody will reply when no agent is in the chat', () => {
-		expect(line({ participants: [ME, PERSON] })).toBe(HINT_NOBODY)
-		expect(isNoReplyLine(HINT_NOBODY)).toBe(true)
-		expect(isNoReplyLine('Forge will reply')).toBe(false)
-	})
-
-	it('says nothing while the thread is still loading', () => {
-		expect(line({ isNewChat: false, messages: null })).toBeNull()
 	})
 })
