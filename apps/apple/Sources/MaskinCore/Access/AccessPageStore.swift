@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 
+/// The two taps on a held action.
+public enum HeldActionTap: Sendable { case cancel, markWrong }
+
 /// The one access page: pick an agent, see every thing it may use with its rung, change a rung.
 @MainActor
 @Observable
@@ -20,6 +23,8 @@ public final class AccessPageStore {
 	public private(set) var whoMayError: String?
 	/// The switches of the new protections. Empty for a caller who cannot edit.
 	public private(set) var protections: [AccessProtection] = []
+	/// Held actions, waiting first and then those sent in the last day, as the server orders them.
+	public private(set) var heldActions: [HeldAction] = []
 
 	@ObservationIgnored private let remote: any AccessPageRemote
 
@@ -132,6 +137,32 @@ public final class AccessPageStore {
 			if snapshot == nil { phase = .failed(Self.text(error)) }
 		}
 		await loadProtections()
+		await loadHeldActions()
+	}
+
+	/// A failed read keeps the list it has: the page stays, the section just does not refresh.
+	func loadHeldActions() async {
+		if let fresh = try? await remote.heldActions() { heldActions = fresh }
+	}
+
+	/// Cancel while it waits, Mark wrong after it went. The server decides which tap is open, so a
+	/// tap that is not open is not sent. Says so and changes nothing if the server refuses.
+	public func tap(_ tap: HeldActionTap, on action: HeldAction) async {
+		switch tap {
+		case .cancel: guard action.canCancel else { return }
+		case .markWrong: guard action.canMarkWrong else { return }
+		}
+		actionError = nil
+		do {
+			switch tap {
+			case .cancel: try await remote.cancelHeldAction(id: action.id)
+			case .markWrong: try await remote.markHeldActionWrong(id: action.id)
+			}
+		} catch {
+			actionError = Self.text(error)
+		}
+		await loadHeldActions()
+		if let fresh = try? await remote.page() { snapshot = fresh }
 	}
 
 	/// The switches are for a person who is an admin or owner. Others never ask for them, and a

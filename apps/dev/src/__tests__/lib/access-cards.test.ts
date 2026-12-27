@@ -81,10 +81,14 @@ describe('the Cancel card', () => {
 			releaseAt: '2026-12-24T10:15:00.000Z',
 			itemLine: 'Reply to Lise',
 			tier: 'check_then_do',
+			statusLine: 'Waiting, cancel until 10:15',
 		})
 		expect(card.decision.options.map((o) => o.label)).toEqual([CANCEL_LABEL, SEND_NOW_LABEL])
 		expect(card.decision.expires_at).toBe('2026-12-24T10:15:00.000Z')
 		expect(card.content).toContain('Sam sends this slack message in 15 minutes')
+		// The held-sends API sentence is shown unchanged, on the card and in its summary.
+		expect(card.content).toContain('Waiting, cancel until 10:15')
+		expect(card.decision.summary).toContain('Waiting, cancel until 10:15')
 		expectCleanCard(card.decision)
 	})
 
@@ -97,6 +101,7 @@ describe('the Cancel card', () => {
 				releaseAt: '2026-12-24T10:15:00.000Z',
 				itemLine: 'Reply to Lise',
 				tier,
+				statusLine: 'Waiting, cancel until 10:15',
 			})
 			const sentence = ruleSentence({
 				agentName: 'Sam',

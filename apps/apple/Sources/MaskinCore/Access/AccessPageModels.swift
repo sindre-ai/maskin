@@ -509,6 +509,66 @@ public struct AccessProtection: Decodable, Equatable, Identifiable, Sendable {
 	}
 }
 
+/// One held action. `GET /api/held-sends`. The sentence is the server's, shown unchanged: "Waiting,
+/// cancel until 14:20" or "Sent 14:20". Cancel is open only while it waits, Mark wrong only after
+/// it went, never Cancel after release.
+public struct HeldAction: Decodable, Equatable, Identifiable, Sendable {
+	public var id: String
+	public var kind: String
+	public var agentName: String?
+	public var statusLine: String
+	public var canCancel: Bool
+	public var canMarkWrong: Bool
+
+	public init(
+		id: String, kind: String, agentName: String? = nil, statusLine: String,
+		canCancel: Bool = false, canMarkWrong: Bool = false
+	) {
+		self.id = id
+		self.kind = kind
+		self.agentName = agentName
+		self.statusLine = statusLine
+		self.canCancel = canCancel
+		self.canMarkWrong = canMarkWrong
+	}
+
+	/// "Writer: slack message", the same line as the web page. A kind with underscores reads as words.
+	public var title: String {
+		"\(agentName ?? "An agent"): \(kind.replacingOccurrences(of: "_", with: " "))"
+	}
+
+	enum CodingKeys: String, CodingKey {
+		case id, kind, actions
+		case agentName = "agent_name"
+		case statusLine = "status_line"
+	}
+
+	private struct Taps: Decodable {
+		var cancel: Bool
+		var markWrong: Bool
+		enum CodingKeys: String, CodingKey {
+			case cancel
+			case markWrong = "mark_wrong"
+		}
+	}
+
+	public init(from decoder: any Decoder) throws {
+		let c = try decoder.container(keyedBy: CodingKeys.self)
+		id = try c.decode(String.self, forKey: .id)
+		kind = try c.decode(String.self, forKey: .kind)
+		agentName = try c.decodeIfPresent(String.self, forKey: .agentName)
+		statusLine = try c.decode(String.self, forKey: .statusLine)
+		let taps = try c.decode(Taps.self, forKey: .actions)
+		canCancel = taps.cancel
+		canMarkWrong = taps.markWrong
+	}
+}
+
+struct HeldActionsResponse: Decodable {
+	var heldSends: [HeldAction]
+	enum CodingKeys: String, CodingKey { case heldSends = "held_sends" }
+}
+
 struct AccessProtectionsResponse: Decodable {
 	var protections: [AccessProtection]
 }

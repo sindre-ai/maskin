@@ -1,13 +1,13 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { heldSends, objects } from '@maskin/db/schema'
+import { actors, heldSends, objects } from '@maskin/db/schema'
 import {
 	HELD_SEND_CANCEL_REASONS,
 	HELD_SEND_STATUSES,
 	heldSendActions,
 	heldSendStatusLine,
 } from '@maskin/shared'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, or } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { cancelHeldSend, markNotGone, putBackRow } from '../lib/held-sends/cancel'
 import { buildAutoActionDigest, timezoneOf } from '../lib/held-sends/digest'
@@ -24,6 +24,9 @@ import { isWorkspaceMember } from '../lib/workspace-auth'
  */
 
 type Env = { Variables: { db: Database; actorId: string } }
+
+/** How long a sent action stays on the access page, where Mark wrong still makes sense. */
+const RECENTLY_SENT_MS = 24 * 60 * 60_000
 
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 /** Mounted under /api/objects: the list of one draft's held sends. */
@@ -114,6 +117,82 @@ objectHeldSendsRoutes.openapi(listRoute, async (c) => {
 		.limit(50)
 	const timezone = await timezoneOf(db, c.get('actorId'))
 	return c.json({ held_sends: rows.map((r) => present(r, timezone)) }, 200)
+})
+
+const workspaceHeldSchema = heldSendSchema.extend({
+	agent_id: z.string().uuid(),
+	agent_name: z.string().nullable(),
+})
+
+const workspaceListRoute = createRoute({
+	method: 'get',
+	path: '/',
+	tags: ['Held sends'],
+	summary: 'The held actions of a workspace',
+	description:
+		'The actions waiting in their undo window, then those that went out in the last 24 hours. Each carries its one honest sentence (status_line) and the taps open for it (actions), exactly as the digest does. Ids, kinds and times only, never message text.',
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			description: 'Held actions',
+			content: {
+				'application/json': { schema: z.object({ held_sends: z.array(workspaceHeldSchema) }) },
+			},
+		},
+		404: { description: 'Not found', content: { 'application/json': { schema: errorSchema } } },
+	},
+})
+
+app.openapi(workspaceListRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	const since = new Date(Date.now() - RECENTLY_SENT_MS)
+	const rows = await db
+		.select()
+		.from(heldSends)
+		.where(
+			and(
+				eq(heldSends.workspaceId, workspaceId),
+				or(
+					inArray(heldSends.status, ['held', 'claimed']),
+					and(eq(heldSends.status, 'released'), gte(heldSends.settledAt, since)),
+				),
+			),
+		)
+		.orderBy(desc(heldSends.createdAt))
+		.limit(100)
+	const agentIds = [...new Set(rows.map((r) => r.agentId))]
+	const names = new Map<string, string>()
+	if (agentIds.length > 0) {
+		const found = await db
+			.select({ id: actors.id, name: actors.name })
+			.from(actors)
+			.where(inArray(actors.id, agentIds))
+		for (const a of found) names.set(a.id, a.name)
+	}
+	const timezone = await timezoneOf(db, actorId)
+	// Waiting first, soonest release on top. Then what went out, newest first. The order follows
+	// the clock, not the names, because it is a timeline.
+	const waiting = rows
+		.filter((r) => r.status !== 'released')
+		.sort((a, b) => a.releaseAt.getTime() - b.releaseAt.getTime())
+	const sent = rows
+		.filter((r) => r.status === 'released')
+		.sort((a, b) => (b.settledAt ?? b.releaseAt).getTime() - (a.settledAt ?? a.releaseAt).getTime())
+	return c.json(
+		{
+			held_sends: [...waiting, ...sent].map((r) => ({
+				...present(r, timezone),
+				agent_id: r.agentId,
+				agent_name: names.get(r.agentId) ?? null,
+			})),
+		},
+		200,
+	)
 })
 
 const idParam = z.object({ id: z.string().uuid() })

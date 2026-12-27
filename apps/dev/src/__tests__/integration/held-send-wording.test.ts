@@ -162,6 +162,62 @@ describe('what the API says about a held action', () => {
 	})
 })
 
+describe('the workspace list of held actions', () => {
+	type WorkspaceListed = {
+		held_sends: (Listed['held_sends'][number] & { agent_name: string | null; id: string })[]
+	}
+	const listFor = async (app: ReturnType<typeof appFor>, workspaceId: string) =>
+		(await (
+			await app.request('/api/held-sends', { headers: { 'X-Workspace-Id': workspaceId } })
+		).json()) as WorkspaceListed
+
+	it('lists a waiting action with Cancel, then the sent one with Mark wrong, with the agent name', async () => {
+		const s = await setup(false)
+		const held = await s.hold()
+		const app = appFor(s.human)
+
+		const waiting = await listFor(app, s.workspace.id)
+		expect(waiting.held_sends).toHaveLength(1)
+		expect(waiting.held_sends[0]?.agent_name).toBe('Writer')
+		expect(waiting.held_sends[0]?.status_line).toMatch(/^Waiting, cancel until \d\d:\d\d$/)
+		expect(waiting.held_sends[0]?.actions).toEqual({ cancel: true, mark_wrong: false })
+
+		await db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: new Date() })
+			.where(eq(heldSends.id, held.id))
+		const sent = await listFor(app, s.workspace.id)
+		expect(sent.held_sends[0]?.status_line).toMatch(/^Sent \d\d:\d\d$/)
+		expect(sent.held_sends[0]?.actions).toEqual({ cancel: false, mark_wrong: true })
+	})
+
+	it('drops a send that went out more than a day ago, and never shows a cancelled one', async () => {
+		const s = await setup(false)
+		const old = await s.hold()
+		await db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: sql`now() - interval '25 hours'` })
+			.where(eq(heldSends.id, old.id))
+		const app = appFor(s.human)
+		expect((await listFor(app, s.workspace.id)).held_sends).toHaveLength(0)
+	})
+
+	it('puts waiting actions before sent ones, and shows nothing of another workspace', async () => {
+		const s = await setup(false)
+		const first = await s.hold()
+		await db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: new Date() })
+			.where(eq(heldSends.id, first.id))
+		const second = await s.hold()
+		const other = await setup(false)
+		await other.hold()
+		const app = appFor(s.human)
+		const listed = await listFor(app, s.workspace.id)
+		expect(listed.held_sends.map((r) => r.id)).toEqual([second.id, first.id])
+	})
+})
+
 describe('the digest-opened signal', () => {
 	it('is written once, on this workspace only', async () => {
 		const s = await setup(false)

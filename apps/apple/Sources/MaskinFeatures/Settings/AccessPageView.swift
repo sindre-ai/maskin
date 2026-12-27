@@ -145,6 +145,7 @@ struct AccessPageView: View {
 			if !store.protections.isEmpty {
 				protectionsSection(store)
 			}
+			heldActionsSection(store)
 		}
 		.settingsListStyle()
 		.refreshable { await store.load() }
@@ -258,6 +259,33 @@ struct AccessPageView: View {
 			Text("Always asks, whatever the rung")
 		} footer: {
 			Text("These stay with a person. No rung lifts them.")
+		}
+	}
+
+	private func heldActionsSection(_ store: AccessPageStore) -> some View {
+		Section {
+			if store.heldActions.isEmpty {
+				Text("Nothing is waiting and nothing went out in the last day.")
+					.foregroundStyle(.secondary)
+			}
+			ForEach(store.heldActions) { action in
+				VStack(alignment: .leading, spacing: 6) {
+					Text(action.title)
+					Text(action.statusLine).font(.footnote).foregroundStyle(.secondary)
+					if action.canCancel {
+						Button("Cancel") { Task { await store.tap(.cancel, on: action) } }
+							.buttonStyle(.bordered)
+					}
+					if action.canMarkWrong {
+						Button("Mark wrong") { Task { await store.tap(.markWrong, on: action) } }
+							.buttonStyle(.bordered)
+					}
+				}
+			}
+		} header: {
+			Text("Held actions")
+		} footer: {
+			Text("Actions that wait before they go out, and what went out in the last day.")
 		}
 	}
 

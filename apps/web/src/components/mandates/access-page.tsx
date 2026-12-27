@@ -1,3 +1,4 @@
+import { HeldActionsSection } from '@/components/mandates/held-actions-section'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RouteError } from '@/components/shared/route-error'
 import { useGrantsPage, useProtections, useWhoMay } from '@/hooks/use-mandates'
@@ -363,6 +364,7 @@ export function AccessPage({
 					/>
 				</div>
 			) : null}
+			<HeldActionsSection workspaceId={workspaceId} />
 		</div>
 	)
 }

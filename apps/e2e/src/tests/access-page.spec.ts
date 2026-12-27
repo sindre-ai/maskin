@@ -59,6 +59,65 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 			expect(overflow).toBe(false)
 		})
 
+		test('shows held actions with the right tap and the server sentence', async ({
+			page,
+			account,
+		}) => {
+			const row = (
+				id: string,
+				status: string,
+				line: string,
+				cancel: boolean,
+				markWrong: boolean,
+			) => ({
+				id,
+				object_id: id,
+				kind: 'slack_message',
+				agent_id: id,
+				agent_name: 'Writer',
+				status,
+				status_line: line,
+				actions: { cancel, mark_wrong: markWrong },
+				release_at: '2026-12-27T14:20:00.000Z',
+			})
+			await page.route('**/api/held-sends', (route) =>
+				route.fulfill({
+					json: {
+						held_sends: [
+							row(
+								'11111111-1111-4111-8111-111111111111',
+								'held',
+								'Waiting, cancel until 14:20',
+								true,
+								false,
+							),
+							row('22222222-2222-4222-8222-222222222222', 'released', 'Sent 14:05', false, true),
+						],
+					},
+				}),
+			)
+			await page.addInitScript(() => localStorage.setItem('ff:access-page', 'on'))
+			await page.goto(`/${account.workspaceId}/settings/access`)
+			await expect(page.getByText('Waiting, cancel until 14:20')).toBeVisible({ timeout: 15000 })
+			await expect(page.getByText('Sent 14:05')).toBeVisible()
+			// Cancel only while it waits, Mark wrong only after it went.
+			await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(1)
+			await expect(page.getByRole('button', { name: 'Mark wrong' })).toHaveCount(1)
+			const overflow = await page.evaluate(
+				() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+			)
+			expect(overflow).toBe(false)
+		})
+
+		test('says plainly when no action is held', async ({ page, account }) => {
+			await page.route('**/api/held-sends', (route) => route.fulfill({ json: { held_sends: [] } }))
+			await page.addInitScript(() => localStorage.setItem('ff:access-page', 'on'))
+			await page.goto(`/${account.workspaceId}/settings/access`)
+			await expect(
+				page.getByText('Nothing is waiting and nothing went out in the last day.'),
+			).toBeVisible({ timeout: 15000 })
+		})
+
 		test('shows nothing with the flag off', async ({ page, account }) => {
 			await page.addInitScript(() => localStorage.setItem('ff:access-page', 'off'))
 			await page.goto(`/${account.workspaceId}/settings/access`)
