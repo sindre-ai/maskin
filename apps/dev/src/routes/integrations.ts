@@ -174,6 +174,8 @@ type Env = {
 		actorType: string
 		notifyBridge: PgNotifyBridge
 		storageProvider: StorageProvider
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
 	}
 }
 
@@ -448,6 +450,12 @@ async function recordIntegrationConnected(
  */
 async function bindGithubInstallation(opts: {
 	db: Database
+	/**
+	 * Where to look for the one GitHub system actor every workspace shares. On the runtime login the
+	 * request's `db` only shows actors that are members of this workspace, so pass the owner
+	 * connection to reuse the existing actor instead of creating another. Defaults to `db`.
+	 */
+	actorLookupDb?: Database
 	workspaceId: string
 	actorId: string
 	installationId: string
@@ -461,6 +469,7 @@ async function bindGithubInstallation(opts: {
 }): Promise<typeof integrations.$inferSelect | null> {
 	const {
 		db,
+		actorLookupDb = db,
 		workspaceId,
 		actorId,
 		installationId,
@@ -475,7 +484,7 @@ async function bindGithubInstallation(opts: {
 	// workspace. Deliberately re-derived rather than copied from any source row —
 	// each workspace owns its own membership.
 	const systemActorName = getProvider('github').config.displayName
-	let [systemActor] = await db
+	let [systemActor] = await actorLookupDb
 		.select()
 		.from(actors)
 		.where(and(eq(actors.type, 'system'), eq(actors.name, systemActorName)))
@@ -611,7 +620,9 @@ const listLinkableRoute = createRoute({
 
 /** Active GitHub rows in workspaces the actor belongs to. This is the
  *  authorization boundary for linking: an actor may only bind an installation
- *  they can already reach. */
+ *  they can already reach. It reads across workspaces on purpose, so callers pass
+ *  the owner connection (systemDb); the join on the actor's own memberships is
+ *  what bounds it. */
 async function listVisibleGithubInstallations(db: Database, actorId: string) {
 	return await db
 		.select({
@@ -637,7 +648,7 @@ app.openapi(listLinkableRoute, (async (c) => {
 	const actorId = c.get('actorId')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
-	const visible = await listVisibleGithubInstallations(db, actorId)
+	const visible = await listVisibleGithubInstallations(c.get('systemDb') ?? db, actorId)
 
 	// One entry per installation, not per row: the same org reached from three
 	// workspaces is still one thing the user can add here.
@@ -708,7 +719,7 @@ app.openapi(linkInstallationRoute, (async (c) => {
 	// Authorization: the caller must already reach this installation from a
 	// workspace they belong to. Without this check any actor could bind
 	// themselves to any org's installation by guessing a small integer.
-	const visible = await listVisibleGithubInstallations(db, actorId)
+	const visible = await listVisibleGithubInstallations(c.get('systemDb') ?? db, actorId)
 	const source = visible.find((row) => row.externalId === installationId)
 	if (!source) {
 		return c.json(
@@ -728,6 +739,7 @@ app.openapi(linkInstallationRoute, (async (c) => {
 
 	const row = await bindGithubInstallation({
 		db,
+		actorLookupDb: c.get('systemDb') ?? db,
 		workspaceId,
 		actorId,
 		installationId,
@@ -954,6 +966,7 @@ app.openapi(selectInstallationRoute, (async (c) => {
 
 	const row = await bindGithubInstallation({
 		db,
+		actorLookupDb: c.get('systemDb') ?? db,
 		workspaceId,
 		actorId,
 		installationId,
