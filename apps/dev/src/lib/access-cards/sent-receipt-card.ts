@@ -50,7 +50,7 @@ export function buildSentReceiptCard(input: {
 	return {
 		content: `${input.statusLine}. ${input.agentName} sent this ${kind}.\n\n${now}\n\nAbout: ${input.itemLine}`,
 		decision: {
-			title: `${input.agentName} sent a ${kind}`,
+			title: `Was this ${kind} right?`,
 			summary: `${input.statusLine}. It went out as checked.`,
 			options: [
 				{
