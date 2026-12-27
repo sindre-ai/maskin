@@ -77,7 +77,7 @@ function measure(link: Locator) {
 			const rect = range.getBoundingClientRect()
 			comma = { top: rect.top, left: rect.left }
 		}
-		const rings = Array.from(el.querySelectorAll<SVGElement>('svg'))
+		const rings = Array.from(el.querySelectorAll<SVGElement>('svg[viewBox="0 0 18 18"]'))
 		const statusRing = rings[rings.length - 1]
 		const ringStyle = statusRing ? getComputedStyle(statusRing) : null
 		return {
@@ -148,7 +148,7 @@ test.describe('Chat — a chip is a plate of text that wraps with the sentence',
 						expect(piece.right - piece.left).toBeGreaterThan(Number.parseFloat(m.fontSize) * 2)
 					}
 
-					// The status ring: 0.95em wide, drawn in ink, hidden from assistive tech (the
+					// The status ring, not the type icon before the name: 0.95em wide, in ink, hidden from assistive tech (the
 					// chip's own name already says the status).
 					expect(m.ringCount).toBe(1)
 					expect(m.ringHidden).toBe('true')
