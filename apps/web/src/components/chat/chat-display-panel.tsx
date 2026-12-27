@@ -23,6 +23,7 @@ const GROUP_COLUMNS: DisplayPanelColumn[] = CHAT_GROUP_BY.map((g) => ({
 }))
 
 const NO_THREADS = 'Not available for threads'
+const NO_THREADS_SHORT = 'Not for threads'
 const NO_TEAMS_HINT = 'No teams yet. Open an agent and add a tag to group agents into teams.'
 
 /**
@@ -80,7 +81,7 @@ export function ChatDisplayPanel({
 				label: 'Type',
 				summary: typeSummary(types),
 				pinnable: false,
-				disabledNote: threads ? NO_THREADS : undefined,
+				disabledNote: threads ? NO_THREADS_SHORT : undefined,
 				options: CHAT_TYPES.map((t) => ({
 					id: t,
 					label: CHAT_TYPE_LABELS[t],
@@ -93,7 +94,7 @@ export function ChatDisplayPanel({
 				label: 'Team',
 				summary: teamSummary(teams),
 				pinnable: false,
-				disabledNote: threads ? NO_THREADS : undefined,
+				disabledNote: threads ? NO_THREADS_SHORT : undefined,
 				emptyHint: NO_TEAMS_HINT,
 				options: teamOptions.map((team) => ({
 					id: team,
