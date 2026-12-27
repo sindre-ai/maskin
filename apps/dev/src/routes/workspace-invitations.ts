@@ -10,12 +10,18 @@ import {
 } from '@maskin/db/schema'
 import { InviteEmailSendError, sendInviteEmail } from '@maskin/email'
 import { and, count, desc, eq, gt, lte, min, sql } from 'drizzle-orm'
+import type { Context } from 'hono'
 import { maskLlmConfigSecrets } from '../lib/actor-llm-config-redaction'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isEnterprise } from '../lib/enterprise'
 import { createApiError, formatZodError, validationFailureHook } from '../lib/errors'
 import { createWindowLimiter } from '../lib/fixed-window-limiter'
 import { takeInvitePreviewToken } from '../lib/invite-preview-throttle'
+import {
+	INVITE_RESULT_CONVERSATION_KEY,
+	addInviteeToResultChat,
+	isActiveParticipantOfWorkspaceChat,
+} from '../lib/invite-result-chat'
 import { generateInviteToken, hashInviteToken } from '../lib/invites-token'
 import { logger } from '../lib/logger'
 import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
@@ -111,6 +117,32 @@ function stripActorSecretsForResponse(
 		llm_config: maskLlmConfigSecrets(llmConfig),
 		api_key: apiKey,
 	} as z.infer<typeof actorResponseInAcceptSchema>
+}
+
+// An invite sent from a first-routine result names the chat that holds it. The accept responses
+// carry that chat's id as an extra `conversationId`, which only the web invite page reads, so the
+// documented contract (and the Apple client generated from it) is unchanged. Joining the workspace
+// has already committed, so a failure here is logged and the accept still succeeds.
+async function joinResultChatQuietly(
+	db: Database,
+	invite: { workspaceId: string; metadata: unknown; invitedByActorId: string },
+	inviteeId: string,
+): Promise<string | null> {
+	try {
+		return await addInviteeToResultChat(db, {
+			workspaceId: invite.workspaceId,
+			metadata: invite.metadata,
+			inviteeId,
+			invitedBy: invite.invitedByActorId,
+		})
+	} catch (err) {
+		logger.warn('Could not add the invitee to the result chat', {
+			workspaceId: invite.workspaceId,
+			inviteeId,
+			error: String(err),
+		})
+		return null
+	}
 }
 
 function isEmailUniqueViolation(err: unknown): boolean {
@@ -465,6 +497,7 @@ app.post('/:token/accept', async (c) => {
 		}
 
 		await syncSupportChatMembersQuietly(db, outcome.workspaceId)
+		const resultChatId = await joinResultChatQuietly(db, invitePreview, outcome.actor.id)
 		void capturePosthogEvent('workspace_member_joined', outcome.actor.id, {
 			from_invite: true,
 			workspace_id: outcome.workspaceId,
@@ -476,6 +509,7 @@ app.post('/:token/accept', async (c) => {
 			{
 				actor: stripActorSecretsForResponse(outcome.actor, apiKey),
 				workspaceId: outcome.workspaceId,
+				...(resultChatId ? { conversationId: resultChatId } : {}),
 			},
 			201,
 		)
@@ -646,6 +680,7 @@ app.post('/:token/accept', async (c) => {
 	}
 
 	await syncSupportChatMembersQuietly(db, outcome.workspaceId)
+	const resultChatId = await joinResultChatQuietly(db, invitePreview, outcome.actorId)
 	void capturePosthogEvent('workspace_member_joined', outcome.actorId, {
 		from_invite: true,
 		workspace_id: outcome.workspaceId,
@@ -654,7 +689,14 @@ app.post('/:token/accept', async (c) => {
 		email_mismatch: emailMismatch,
 	})
 
-	return c.json({ workspaceId: outcome.workspaceId, actorId: outcome.actorId }, 200)
+	return c.json(
+		{
+			workspaceId: outcome.workspaceId,
+			actorId: outcome.actorId,
+			...(resultChatId ? { conversationId: resultChatId } : {}),
+		},
+		200,
+	)
 })
 
 // ─── GET /preview ──────────────────────────────────────────────────────────
@@ -923,15 +965,44 @@ const createInviteRoute = createRoute({
 })
 
 app.openapi(createInviteRoute, (async (c) => {
+	const { workspaceId, email, role } = c.req.valid('json')
+	return createInviteFor(c, { workspaceId, email, role })
+}) as RouteHandler<typeof createInviteRoute, Env>)
+
+// The invite behind both POST / and POST /from-result. `resultConversationId` is set only by the
+// second: the invite then remembers the chat that holds the result, and the invitee is added to
+// it when they accept (see lib/invite-result-chat.ts).
+// Context<Env, any, any>: the OpenAPI route hands in a context typed for its own request shape.
+async function createInviteFor(
+	// biome-ignore lint/suspicious/noExplicitAny: see above
+	c: Context<Env, any, any>,
+	input: {
+		workspaceId: string
+		email: string
+		role: 'member' | 'viewer'
+		resultConversationId?: string
+	},
+) {
 	const db = c.get('db')
 	const callerId = c.get('actorId')
-	const { workspaceId, email, role } = c.req.valid('json')
+	const { workspaceId, email, role, resultConversationId } = input
 
 	if (!(await isWorkspaceHumanAdminOrOwner(db, callerId, workspaceId))) {
 		return c.json(
 			createApiError('FORBIDDEN', 'Only workspace owners and admins can invite members'),
 			403,
 		)
+	}
+
+	if (
+		resultConversationId &&
+		!(await isActiveParticipantOfWorkspaceChat(db, {
+			workspaceId,
+			conversationId: resultConversationId,
+			actorId: callerId,
+		}))
+	) {
+		return c.json(createApiError('NOT_FOUND', 'Chat not found'), 404)
 	}
 
 	const attempt = inviteAttemptLimiter.hit(callerId)
@@ -1010,6 +1081,30 @@ app.openapi(createInviteRoute, (async (c) => {
 	// Idempotent: same invite back, token NOT rotated (resend does that).
 	const existingInvite = await findLivePending()
 	if (existingInvite) {
+		if (resultConversationId) {
+			// The same colleague was already invited. Keep that invite, and make sure it names the
+			// result chat. One that is not a viewer invite is not rewritten: a person must not be
+			// handed a wider role by a button that promises a viewer.
+			if (existingInvite.role !== 'viewer') {
+				return c.json(
+					createApiError(
+						'CONFLICT',
+						`${email} already has a pending invite with another role. Revoke it first, then send this again.`,
+					),
+					409,
+				)
+			}
+			await db
+				.update(workspaceInvitations)
+				.set({
+					metadata: {
+						...(existingInvite.metadata ?? {}),
+						[INVITE_RESULT_CONVERSATION_KEY]: resultConversationId,
+					},
+					updatedAt: new Date(),
+				})
+				.where(eq(workspaceInvitations.id, existingInvite.id))
+		}
 		return c.json({ status: 'pending' as const, invite: toInviteSummary(existingInvite) }, 200)
 	}
 
@@ -1072,6 +1167,9 @@ app.openapi(createInviteRoute, (async (c) => {
 				tokenHash: hashInviteToken(rawToken),
 				invitedByActorId: callerId,
 				expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
+				...(resultConversationId
+					? { metadata: { [INVITE_RESULT_CONVERSATION_KEY]: resultConversationId } }
+					: {}),
 			})
 			.returning()
 	} catch (err) {
@@ -1120,7 +1218,40 @@ app.openapi(createInviteRoute, (async (c) => {
 		role,
 	})
 	return c.json({ status: 'pending' as const, invite: toInviteSummary(invite) }, 201)
-}) as RouteHandler<typeof createInviteRoute, Env>)
+}
+
+// POST /from-result ─────────────────────────────────────────────────────────
+// "Send this to a colleague" on a first-routine result. A plain handler, not in the OpenAPI
+// contract: it is read by the web page only, and the Apple client is generated from that
+// contract. The role is not an input. It is always viewer, so no caller can widen it, and the
+// invite is the same one POST / creates, with the same owner or admin check, limits and email.
+const fromResultBodySchema = z.object({
+	workspaceId: z.string().uuid(),
+	email: z.string().trim().email().max(320),
+	conversationId: z.string().uuid(),
+})
+
+app.post('/from-result', async (c) => {
+	let json: unknown
+	try {
+		json = await c.req.json()
+	} catch {
+		return c.json(createApiError('VALIDATION_ERROR', 'Body must be valid JSON'), 400)
+	}
+	const parsed = fromResultBodySchema.safeParse(json)
+	if (!parsed.success) {
+		return c.json(
+			createApiError('VALIDATION_ERROR', 'Request validation failed', formatZodError(parsed.error)),
+			400,
+		)
+	}
+	return createInviteFor(c, {
+		workspaceId: parsed.data.workspaceId,
+		email: parsed.data.email,
+		role: 'viewer',
+		resultConversationId: parsed.data.conversationId,
+	})
+})
 
 // POST /:id/resend ──────────────────────────────────────────────────────────
 

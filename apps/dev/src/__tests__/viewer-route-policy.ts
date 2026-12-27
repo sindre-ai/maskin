@@ -263,6 +263,11 @@ export const OPEN_ROUTES: OpenRoute[] = [
  * entry needs a viewer 403 case in integration/viewer-read-only.test.ts.
  */
 export const HAND_GATED_ROUTES: OpenRoute[] = [
+	[
+		'POST',
+		'/api/invites/from-result',
+		'viewer invite from a first-routine result, gated on human owner or admin in the handler',
+	],
 	['POST', '/api/integrations/deepdots/mcp', 'MCP endpoint, tools read as the workspace'],
 	[
 		'POST',
