@@ -1524,6 +1524,35 @@ describe('SessionManager', () => {
 			const stamped = JSON.parse(spec.env.AGENT_MCP_JSON as string)
 			expect(stamped.mcpServers.maskin.headers).not.toHaveProperty('X-Maskin-Triggering-Event-Id')
 		})
+
+		it('puts WORK_ITEM_ID in the container env when the session carries an attempt, and leaves it out otherwise', async () => {
+			const withItem = buildSession({
+				status: 'pending',
+				interactive: false,
+				config: {},
+				workItemId: '11111111-1111-4111-8111-111111111111',
+			})
+			mockResults.selectQueue = [
+				[buildTestAgent(withItem.actorId)],
+				[buildTestWorkspace(withItem.workspaceId)],
+				[],
+			]
+			const specWith = await manager.buildLaunchSpec(
+				withItem as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+			expect(specWith.env.WORK_ITEM_ID).toBe('11111111-1111-4111-8111-111111111111')
+
+			const without = buildSession({ status: 'pending', interactive: false, config: {} })
+			mockResults.selectQueue = [
+				[buildTestAgent(without.actorId)],
+				[buildTestWorkspace(without.workspaceId)],
+				[],
+			]
+			const specWithout = await manager.buildLaunchSpec(
+				without as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+			expect(specWithout.env).not.toHaveProperty('WORK_ITEM_ID')
+		})
 	})
 
 	describe('buildLaunchSpec() — actor tools.envFrom (AGENT_SECRET_ only)', () => {

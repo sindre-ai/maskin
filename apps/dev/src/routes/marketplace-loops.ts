@@ -27,6 +27,7 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import { type SQL, and, asc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
+import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
@@ -747,7 +748,11 @@ app.openapi(uninstallItemRoute, (async (c) => {
 					await tx
 						.delete(conversationParticipants)
 						.where(eq(conversationParticipants.actorId, entityId))
-					await tx.update(objects).set({ driver: null }).where(eq(objects.driver, entityId))
+					await clearRemovedDrivers(tx, {
+						removedActorIds: [entityId],
+						byActorId: actorId,
+						reason: 'agent_deleted',
+					})
 					await tx
 						.update(objects)
 						.set({ createdBy: actorId })

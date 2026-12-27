@@ -305,6 +305,14 @@ vi.mock('@maskin/db/schema', () => {
 		events: {
 			_: { name: 'events' },
 		},
+		// work-read-service builds its column map from workItems when session-lifecycle loads, and
+		// work-service names both tables. The queue never reads them, so any column name is a stub.
+		workItems: new Proxy({ _: { name: 'work_items' } } as Record<string, unknown>, {
+			get: (target, prop) => (prop in target ? target[prop as string] : col(String(prop))),
+		}),
+		workItemClaims: new Proxy({ _: { name: 'work_item_claims' } } as Record<string, unknown>, {
+			get: (target, prop) => (prop in target ? target[prop as string] : col(String(prop))),
+		}),
 		// chat-notifications reads actors.metadata when it loads (the support relay marker), so the
 		// stub needs the column even though this queue never touches the actors table.
 		actors: {
