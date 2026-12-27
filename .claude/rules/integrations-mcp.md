@@ -14,6 +14,11 @@ principles & best-practices](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908
 doc, checked into the repo so every Claude Code session sees the same rules.
 Owner: CTO. Any change to a principle here must be mirrored back to that doc.
 
+> **Partly out of date (noted 2026-12-27):** `mcp-servers.tsx` and its Quick Add
+> buttons were removed in #2242. Agents now get integrations through grants
+> (`docs/reference/agent-access.md`). References to that file below are history.
+> Rewording the principles is the CTO's call, together with the source doc.
+
 ## Core principles
 
 1. **Integration surface must have one source of truth.** — Any new MCP
