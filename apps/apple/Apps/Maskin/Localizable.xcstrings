@@ -290,7 +290,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@, kræver dig"
+            "value": "%@, venter på dig"
           }
         }
       }
@@ -573,7 +573,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 beslutning kræver dig"
+            "value": "1 beslutning venter på dig"
           }
         }
       }
@@ -595,7 +595,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 flow · 1 har brug for dig"
+            "value": "1 flow · 1 venter på dig"
           }
         }
       }
@@ -606,7 +606,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 flow · intet har brug for dig"
+            "value": "1 flow · intet venter på dig"
           }
         }
       }
@@ -661,7 +661,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 kræver dig"
+            "value": "1 venter på dig"
           }
         }
       }
@@ -793,7 +793,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 kræver stadig dig"
+            "value": "1 venter stadig på dig"
           }
         }
       }
@@ -804,7 +804,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 foreslået valg taget"
+            "value": "1 foreslået beslutning taget"
           }
         }
       }
@@ -859,7 +859,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Et kort viser den cyklus, der kører nu, og skifter til Kræver dig, når den venter på dig. Det opdateres, mens Maskin er åben."
+            "value": "Et kort viser den cyklus, der kører nu, og skifter til Venter på dig, når den venter på dig. Det opdateres, mens Maskin er åben."
           }
         }
       }
@@ -2432,7 +2432,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Et element"
+            "value": "Et emne"
           }
         }
       }
@@ -2861,7 +2861,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Godkend din redigerede besked under Udkast til gennemgang"
+            "value": "Godkend din redigerede besked under Udkast til gennemsyn"
           }
         }
       }
@@ -4687,7 +4687,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chatsvar, sammendrag og tips venter, til de stille timer slutter. Kræver dig kommer stadig igennem."
+            "value": "Chatsvar, sammendrag og tips venter, til de stille timer slutter. Venter på dig kommer stadig igennem."
           }
         }
       }
@@ -10385,7 +10385,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kladder til gennemsyn"
+            "value": "Udkast til gennemsyn"
           }
         }
       }
@@ -16556,7 +16556,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kræver dig"
+            "value": "Venter på dig"
           }
         }
       }
@@ -16567,7 +16567,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kræver dig først"
+            "value": "Venter på dig først"
           }
         }
       }
@@ -16578,7 +16578,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kræver dig leveres altid, også i stille timer. Vil du dæmpe et arbejdsområde, så slå det fra nedenfor. Dets beslutninger kommer stadig frem, men bryder ikke igennem Fokus."
+            "value": "Venter på dig leveres altid, også i stille timer. Vil du dæmpe et arbejdsområde, så slå det fra nedenfor. Dets beslutninger kommer stadig frem, men bryder ikke igennem Fokus."
           }
         }
       }
@@ -16589,7 +16589,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kræver dig, {{count}}"
+            "value": "Venter på dig, {{count}}"
           }
         }
       }
@@ -16600,7 +16600,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kræver dig. Fjern filter"
+            "value": "Venter på dig. Fjern filter"
           }
         }
       }
@@ -16611,7 +16611,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kræver dig. {{line}}"
+            "value": "Venter på dig. {{line}}"
           }
         }
       }
@@ -18525,7 +18525,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Her er endnu ingenting"
+            "value": "Her er ingenting endnu"
           }
         }
       }
@@ -18668,7 +18668,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Intet kræver dig"
+            "value": "Intet venter på dig"
           }
         }
       }
@@ -18679,7 +18679,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Intet kræver dig lige nu."
+            "value": "Intet venter på dig lige nu."
           }
         }
       }
@@ -18690,7 +18690,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Intet kræver dig."
+            "value": "Intet venter på dig."
           }
         }
       }
@@ -19262,7 +19262,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Én ting kræver dig."
+            "value": "Én ting venter på dig."
           }
         }
       }
@@ -19724,7 +19724,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Åbn Maskin og log ind for at se, hvad der kræver dig."
+            "value": "Åbn Maskin og log ind for at se, hvad der venter på dig."
           }
         }
       }
@@ -21935,7 +21935,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Læs og redigér beskeden under Kladder til gennemsyn."
+            "value": "Læs og redigér beskeden under Udkast til gennemsyn."
           }
         }
       }
@@ -24212,7 +24212,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sig “Hej Siri” og bed Maskin: hvad kræver mig, tilføj et emne, eller læs beslutningerne op."
+            "value": "Sig “Hej Siri” og bed Maskin: hvad venter på mig, tilføj et emne, eller læs beslutningerne op."
           }
         }
       }
@@ -25653,7 +25653,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deler hvilke funktioner du bruger og hvor mange agentkørsler der sker, med dit navn og din e-mail, medmindre Anonymiser er slået til. Maskin-teamet kan se det. Det indeholder aldrig indholdet af dit arbejde."
+            "value": "Deler, hvilke funktioner du bruger, og hvor mange agentkørsler der sker. Det sker med dit navn og din e-mail, medmindre anonymisering er slået til. Maskin-teamet kan se det. Indholdet af dit arbejde er aldrig med."
           }
         }
       }
@@ -26214,7 +26214,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Log ind for at se, hvad der har brug for dig."
+            "value": "Log ind for at se, hvad der venter på dig."
           }
         }
       }
@@ -26412,7 +26412,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Så beslutninger når dig, når de betyder noget. Kun det, der har brug for dig, aldrig støj."
+            "value": "Så beslutninger når dig, når de betyder noget. Kun det, der venter på dig, aldrig støj."
           }
         }
       }
@@ -30526,7 +30526,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Slå et arbejdsområde fra for at stoppe dets chatsvar, sammendrag og tips. Beslutninger, der kræver dig, kommer stadig frem, men lydløst."
+            "value": "Slå et arbejdsområde fra for at stoppe dets chatsvar, sammendrag og tips. Beslutninger, der venter på dig, kommer stadig frem, men lydløst."
           }
         }
       }
@@ -32308,7 +32308,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hvad kræver mig?"
+            "value": "Hvad venter på mig?"
           }
         }
       }
@@ -32319,7 +32319,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hvad der kræver dig i dag, én gang om morgenen"
+            "value": "Hvad der venter på dig i dag, én gang om morgenen"
           }
         }
       }
@@ -32407,7 +32407,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Det du skriver, går direkte ind i serverens indstillinger, så agenten aldrig ser det."
+            "value": "Det, du skriver, går direkte ind i serverens indstillinger, så agenten aldrig ser det."
           }
         }
       }
@@ -33848,7 +33848,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dine valg er sat i gang hos {{names}}. Du hører, når en af dem har brug for dig igen."
+            "value": "Dine beslutninger er i gang hos {{names}}. Du hører, når en af dem venter på dig igen."
           }
         }
       }
@@ -33892,7 +33892,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Din redigerede besked sendes under Udkast til gennemgang"
+            "value": "Din redigerede besked sendes under Udkast til gennemsyn"
           }
         }
       }
@@ -35028,7 +35028,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ingen forbindelse. Tjek dit internet og prøv igen."
+            "value": "Tjek din internetforbindelse, og prøv igen."
           }
         }
       }
@@ -35449,7 +35449,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vælg appens sprog. Enhed følger sproget på din {{deviceKind}}. Datoer, tidspunkter og tal følger det også."
+            "value": "Vælg appens sprog. Enhed følger sproget på din {{deviceKind}}. Datoer, tidspunkter og tal følger også sproget."
           }
         }
       }
@@ -36327,7 +36327,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Her er endnu ingenting."
+            "value": "Her er ingenting endnu."
           }
         }
       }
@@ -37390,7 +37390,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{count}} beslutninger kræver dig"
+            "value": "{{count}} beslutninger venter på dig"
           }
         }
       }
@@ -37467,7 +37467,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{count}} flows · 1 har brug for dig"
+            "value": "{{count}} flows · 1 venter på dig"
           }
         }
       }
@@ -37478,7 +37478,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{count}} flows · intet har brug for dig"
+            "value": "{{count}} flows · intet venter på dig"
           }
         }
       }
@@ -37489,7 +37489,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{count}} flows · {{waiting}} har brug for dig"
+            "value": "{{count}} flows · {{waiting}} venter på dig"
           }
         }
       }
@@ -37577,7 +37577,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{count}} kræver dig"
+            "value": "{{count}} venter på dig"
           }
         }
       }
@@ -37863,7 +37863,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{count}} kræver stadig dig"
+            "value": "{{count}} venter stadig på dig"
           }
         }
       }
@@ -37874,7 +37874,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{count}} foreslåede valg taget"
+            "value": "{{count}} foreslåede beslutninger taget"
           }
         }
       }
@@ -37885,7 +37885,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{count}} ting kræver dig."
+            "value": "{{count}} ting venter på dig."
           }
         }
       }
@@ -39018,7 +39018,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{needing}} af {{total}} flow kræver dig."
+            "value": "{{needing}} af {{total}} flow venter på dig."
           }
         }
       }
@@ -39029,7 +39029,7 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "{{needing}} af {{total}} flows kræver dig."
+            "value": "{{needing}} af {{total}} flows venter på dig."
           }
         }
       }

@@ -8,7 +8,7 @@ export const daTexts: Record<TextKey, string> = {
 	'digest.needsYou': 'Venter på dig',
 	'digest.updates': 'Opdateringer',
 	'digest.nextStepHeading': 'Næste skridt',
-	'digest.group.objects': 'Objekter',
+	'digest.group.objects': 'Emner',
 	'digest.group.flows': 'Flows',
 	'digest.group.chats': 'Chats',
 	'digest.need_one': '{{count}} venter på dig',
@@ -73,7 +73,7 @@ export const daTexts: Record<TextKey, string> = {
 	// Flow activity email
 	'flowActivity.subject_one': '{{name}}: {{count}} kørsel er færdig',
 	'flowActivity.subject_other': '{{name}}: {{count}} kørsler er færdige',
-	'flowActivity.runFinished': "{{agent}} er færdig med '{{title}}'",
+	'flowActivity.runFinished': '{{agent}} er færdig med »{{title}}«',
 	'flowActivity.runFinishedTask': '{{agent}} er færdig med en opgave',
 	'flowActivity.aRunFinished': 'En kørsel er færdig',
 	'flowActivity.more': 'og {{count}} mere',
@@ -120,5 +120,5 @@ export const daTexts: Record<TextKey, string> = {
 	'notify.someone': 'Nogen',
 	'notify.betSucceeded': 'Bet lykkedes: {{title}}',
 	'notify.betPaused': 'Bet sat på pause: {{title}}',
-	'notify.betFailed': 'Bet slog fejl: {{title}}',
+	'notify.betFailed': 'Bet mislykkedes: {{title}}',
 }

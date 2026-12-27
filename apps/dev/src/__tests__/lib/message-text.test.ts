@@ -32,7 +32,7 @@ describe('message text catalogue', () => {
 		expect(t('en', 'digest.need', { count: 3 })).toBe('3 need you')
 		expect(t('da', 'digest.otherUpdate', { count: 1 })).toBe('1 anden opdatering')
 		expect(t('da', 'digest.otherUpdate', { count: 4 })).toBe('4 andre opdateringer')
-		expect(t('da', 'notify.betFailed', { title: 'Nyt site' })).toBe('Bet slog fejl: Nyt site')
+		expect(t('da', 'notify.betFailed', { title: 'Nyt site' })).toBe('Bet mislykkedes: Nyt site')
 	})
 
 	it('leaves an unfilled slot visible instead of printing undefined', () => {
