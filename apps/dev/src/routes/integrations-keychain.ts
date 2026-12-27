@@ -1076,7 +1076,10 @@ app.openapi(auditLogRoute, (async (c) => {
 		eq(credentialAccessLog.workspaceId, workspaceId),
 	]
 	if (before_id) conditions.push(lt(credentialAccessLog.id, BigInt(before_id)))
-	const rows = await db
+	// The access log has no grant for the runtime login (migration 0206), so it is read on the owner
+	// connection. The integration read above ran on the request connection, so it already proved the
+	// caller can see this integration, and the query is filtered by that integration and workspace.
+	const rows = await (c.get('systemDb') ?? db)
 		.select({
 			id: credentialAccessLog.id,
 			actorId: credentialAccessLog.actorId,

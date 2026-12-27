@@ -51,6 +51,42 @@ export function ownerDbFor<T extends object>(db: T): T | Database {
 	return ownerOf.get(db) ?? db
 }
 
+// Work to run if the request transaction ends without committing, kept per request transaction.
+const rollbackWorkOf = new WeakMap<object, Array<() => unknown>>()
+
+/** Called by workspaceScope with the queue it runs when the request rolls back or fails to commit. */
+export function rememberRollbackWork(requestDb: Database, queue: Array<() => unknown>) {
+	rollbackWorkOf.set(requestDb, queue)
+}
+
+/**
+ * Registers work that undoes something outside the database (a file put back in storage) if the
+ * request transaction does not commit. A route that opens its own transaction cannot see that
+ * failure: on the runtime login its transaction is a savepoint, and the real commit, where a
+ * deferred constraint can still fail, happens after the route has returned.
+ *
+ * Returns false when `db` is not a request transaction (no runtime login, or a handle of the
+ * route's own): the route's own transaction is then the real one and its own error handling sees
+ * a failed commit, so there is nothing to register.
+ */
+export function onRequestRollback(db: object, fn: () => unknown): boolean {
+	const queue = rollbackWorkOf.get(db)
+	if (!queue) return false
+	queue.push(fn)
+	return true
+}
+
+/** Runs registered rollback work in order. One that fails is logged and does not stop the rest. */
+export async function runRollbackWork(queue: Array<() => unknown>): Promise<void> {
+	for (const fn of queue.splice(0)) {
+		try {
+			await fn()
+		} catch (err) {
+			logger.error('Undo after a failed request commit failed', { error: String(err) })
+		}
+	}
+}
+
 /**
  * Starts background work (a responder, a title, a link preview) for a request. It must not use the
  * request's `db`, which is a transaction that is closed by the time the work runs, and it must not

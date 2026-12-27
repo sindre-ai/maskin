@@ -10,6 +10,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { logger } from './logger'
+import { onRequestRollback } from './request-scope'
 
 /** How long a save waits for the row lock before giving up with a retryable error. */
 export const FILE_LOCK_TIMEOUT_MS = 5_000
@@ -214,7 +215,7 @@ export async function saveFile(
 	}
 
 	try {
-		return await db.transaction(async (tx) => {
+		const saved = await db.transaction(async (tx) => {
 			await tx.execute(sql`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`)
 
 			const [locked] = await tx
@@ -284,6 +285,13 @@ export async function saveFile(
 				contentChanged: newBytes !== null && contentHash !== storedHash,
 			}
 		})
+		// On the runtime login the transaction above is a savepoint inside the request's own, and the
+		// real commit comes after the route returns. If that commit fails, the old bytes go back then.
+		const uploaded = state.uploaded
+		if (uploaded) {
+			onRequestRollback(db, () => restoreOldBytes(storage, uploaded, uploadTimeoutMs))
+		}
+		return saved
 	} catch (err) {
 		if (state.uploaded) {
 			await restoreOldBytes(storage, state.uploaded, uploadTimeoutMs)

@@ -1460,9 +1460,9 @@ describe('Objects Routes', () => {
 			})
 		}
 
-		function eventJoinRow(event: ReturnType<typeof buildKAUpdateEvent>) {
-			// The route reads the event via a join with actors — mirror the join
-			// row shape here so mockResults.selectQueue matches the query.
+		function eventRow(event: ReturnType<typeof buildKAUpdateEvent>) {
+			// The route reads the event first, then its author by id in a second query. These two
+			// helpers mirror the rows each query returns so mockResults.selectQueue matches.
 			return {
 				id: event.id,
 				workspaceId: event.workspaceId,
@@ -1472,10 +1472,10 @@ describe('Objects Routes', () => {
 				entityId: event.entityId,
 				data: event.data,
 				createdAt: event.createdAt,
-				authorType: 'agent',
-				authorName: KA_NAME,
 			}
 		}
+
+		const kaAuthor = { type: 'agent', name: KA_NAME }
 
 		it('reverses a KA update and emits a knowledge_write_undone event', async () => {
 			const existing = buildKnowledgeObject({ title: 'Company (new)' })
@@ -1485,7 +1485,8 @@ describe('Objects Routes', () => {
 			mockResults.selectQueue = [
 				[existing], // initial fetch
 				[buildWorkspaceMember()], // isWorkspaceMember
-				[eventJoinRow(event)], // event + author join
+				[eventRow(event)], // event
+				[kaAuthor], // its author, read by id
 				[{ role: 'admin', type: 'human' }], // isWorkspaceHumanAdminOrOwner
 				[existing], // FOR UPDATE re-read
 			]
@@ -1542,7 +1543,7 @@ describe('Objects Routes', () => {
 			mockResults.selectQueue = [
 				[existing],
 				[buildWorkspaceMember()],
-				[], // event join returns nothing
+				[], // no such event
 			]
 
 			const res = await app.request(
@@ -1554,9 +1555,14 @@ describe('Objects Routes', () => {
 		it('returns 409 when the event was not authored by the Knowledge Author', async () => {
 			const existing = buildKnowledgeObject()
 			const event = buildKAUpdateEvent(existing.id)
-			const row = { ...eventJoinRow(event), authorName: 'Some Other Agent' }
+			const row = eventRow(event)
 			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
-			mockResults.selectQueue = [[existing], [buildWorkspaceMember()], [row]]
+			mockResults.selectQueue = [
+				[existing],
+				[buildWorkspaceMember()],
+				[row],
+				[{ type: 'agent', name: 'Some Other Agent' }],
+			]
 
 			const res = await app.request(
 				jsonRequest('POST', `/api/objects/${existing.id}/undo-write`, { eventId: event.id }),
@@ -1567,9 +1573,9 @@ describe('Objects Routes', () => {
 		it('returns 409 when the event action is not updated / status_changed', async () => {
 			const existing = buildKnowledgeObject()
 			const event = buildKAUpdateEvent(existing.id)
-			const row = { ...eventJoinRow(event), action: 'created' }
+			const row = { ...eventRow(event), action: 'created' }
 			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
-			mockResults.selectQueue = [[existing], [buildWorkspaceMember()], [row]]
+			mockResults.selectQueue = [[existing], [buildWorkspaceMember()], [row], [kaAuthor]]
 
 			const res = await app.request(
 				jsonRequest('POST', `/api/objects/${existing.id}/undo-write`, { eventId: event.id }),
@@ -1583,7 +1589,12 @@ describe('Objects Routes', () => {
 				createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
 			})
 			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
-			mockResults.selectQueue = [[existing], [buildWorkspaceMember()], [eventJoinRow(oldEvent)]]
+			mockResults.selectQueue = [
+				[existing],
+				[buildWorkspaceMember()],
+				[eventRow(oldEvent)],
+				[kaAuthor],
+			]
 
 			const res = await app.request(
 				jsonRequest('POST', `/api/objects/${existing.id}/undo-write`, { eventId: oldEvent.id }),
@@ -1598,7 +1609,8 @@ describe('Objects Routes', () => {
 			mockResults.selectQueue = [
 				[existing],
 				[buildWorkspaceMember({ role: 'member' })],
-				[eventJoinRow(event)],
+				[eventRow(event)],
+				[kaAuthor],
 				[], // isWorkspaceHumanAdminOrOwner: no matching row
 			]
 
@@ -1615,7 +1627,8 @@ describe('Objects Routes', () => {
 			mockResults.selectQueue = [
 				[existing],
 				[buildWorkspaceMember({ role: 'admin' })],
-				[eventJoinRow(event)],
+				[eventRow(event)],
+				[kaAuthor],
 				[], // join filters agents
 			]
 
@@ -1640,7 +1653,8 @@ describe('Objects Routes', () => {
 			mockResults.selectQueue = [
 				[existing],
 				[buildWorkspaceMember()],
-				[eventJoinRow(event)],
+				[eventRow(event)],
+				[kaAuthor],
 				[{ role: 'owner', type: 'human' }],
 				[existing],
 			]

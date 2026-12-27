@@ -3355,10 +3355,9 @@ app.openapi(archiveChatRoute, (async (c) => {
 	}
 
 	if (archived) {
-		const [latest] = await db
-			.select({ actorType: actors.type })
+		const [latestMessage] = await db
+			.select({ actorId: messages.actorId })
 			.from(messages)
-			.innerJoin(actors, eq(actors.id, messages.actorId))
 			.where(
 				and(
 					eq(messages.conversationId, id),
@@ -3368,6 +3367,16 @@ app.openapi(archiveChatRoute, (async (c) => {
 			)
 			.orderBy(desc(messages.id))
 			.limit(1)
+		// The author is read by id on the owner connection when there is one: on the runtime login
+		// an actor is visible only while it is a member of the workspace, and an author that has
+		// since left would hide its message and let an unanswered person's message be archived.
+		const [latest] = latestMessage
+			? await (c.get('systemDb') ?? db)
+					.select({ actorType: actors.type })
+					.from(actors)
+					.where(eq(actors.id, latestMessage.actorId))
+					.limit(1)
+			: []
 		if (latest?.actorType === 'human') {
 			return c.json(
 				createApiError(

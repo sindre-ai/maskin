@@ -2,8 +2,15 @@ import type { Database } from '@maskin/db'
 import { perCallWorkspaceDb, withWorkspaceScope } from '@maskin/db'
 import { sql } from 'drizzle-orm'
 import type { Context, MiddlewareHandler } from 'hono'
+import { createApiError } from '../lib/errors'
 import { logger } from '../lib/logger'
-import { type AfterCommit, rememberOwnerDb, runDetached } from '../lib/request-scope'
+import {
+	type AfterCommit,
+	rememberOwnerDb,
+	rememberRollbackWork,
+	runDetached,
+	runRollbackWork,
+} from '../lib/request-scope'
 import { isWorkspaceMember } from '../lib/workspace-auth'
 import { PER_CALL_ROUTES, matchResourceRoute, pathStartsWith } from './workspace-scope-routes'
 
@@ -130,22 +137,36 @@ export function workspaceScope(
 			queue.push({ fn, wait: options?.wait === true })
 		}
 		c.set('afterCommit', hook)
+		// Undo work a route registered for something outside the database (onRequestRollback), run
+		// when the request rolls back or the commit fails.
+		const rollbackWork: Array<() => unknown> = []
 		let committed = false
+		let commitFailure: unknown
 		try {
 			await withWorkspaceScope(runtimeDb, workspaceId, async (tx) => {
 				const requestDb = tx as unknown as Database
 				rememberOwnerDb(requestDb, systemDb)
+				rememberRollbackWork(requestDb, rollbackWork)
 				c.set('db', requestDb)
 				await next()
 				if (c.error) throw new RollbackRequest()
 			})
 			committed = true
 		} catch (err) {
-			if (!(err instanceof RollbackRequest)) throw err
+			await runRollbackWork(rollbackWork)
+			if (!(err instanceof RollbackRequest)) {
+				// The commit itself failed (a deferred constraint, a lost connection): the handler has
+				// already answered success, so the answer is replaced.
+				logger.error('Request transaction failed', { path, error: String(err) })
+				commitFailure = err
+			}
 		} finally {
 			// Anything that runs after this middleware (a late callback) must not hold a closed transaction.
 			c.set('db', systemDb)
 			c.set('afterCommit', undefined)
+		}
+		if (commitFailure) {
+			return c.json(createApiError('INTERNAL_ERROR', 'Internal server error'), 500)
 		}
 		if (!committed) return
 		// Committed. A job with wait finishes before the response goes out; the rest start and run on.

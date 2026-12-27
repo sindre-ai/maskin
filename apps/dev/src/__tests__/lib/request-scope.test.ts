@@ -2,10 +2,13 @@ import type { Database } from '@maskin/db'
 import { describe, expect, it, vi } from 'vitest'
 import {
 	type AfterCommit,
+	onRequestRollback,
 	ownerDbFor,
 	rememberOwnerDb,
+	rememberRollbackWork,
 	runAfterCommit,
 	runDetached,
+	runRollbackWork,
 	systemDbOf,
 } from '../../lib/request-scope'
 
@@ -72,5 +75,34 @@ describe('ownerDbFor', () => {
 	it('returns a handle that is not a request transaction unchanged', () => {
 		const other = { name: 'other' } as unknown as Database
 		expect(ownerDbFor(other)).toBe(other)
+	})
+})
+
+describe('onRequestRollback', () => {
+	it('queues undo work for a request transaction and runs it in order, once', async () => {
+		const queue: Array<() => unknown> = []
+		rememberRollbackWork(requestDb, queue)
+		const order: string[] = []
+		expect(onRequestRollback(requestDb, () => order.push('first'))).toBe(true)
+		expect(onRequestRollback(requestDb, () => order.push('second'))).toBe(true)
+		await runRollbackWork(queue)
+		await runRollbackWork(queue)
+		expect(order).toEqual(['first', 'second'])
+	})
+
+	it('returns false for a handle that is not a request transaction, and queues nothing', () => {
+		const fn = vi.fn()
+		expect(onRequestRollback({ name: 'other' }, fn)).toBe(false)
+		expect(fn).not.toHaveBeenCalled()
+	})
+
+	it('keeps running the rest when one undo fails', async () => {
+		const queue: Array<() => unknown> = []
+		const second = vi.fn()
+		queue.push(() => {
+			throw new Error('storage down')
+		}, second)
+		await runRollbackWork(queue)
+		expect(second).toHaveBeenCalledOnce()
 	})
 })

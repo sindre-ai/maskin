@@ -1,3 +1,4 @@
+import { types } from 'node:util'
 import { type Database, createDb } from '@maskin/db'
 import { Hono } from 'hono'
 import type postgres from 'postgres'
@@ -112,6 +113,9 @@ export function installRuntimeScope() {
 				// nothing. Such an app stays on the owner login (see OWNER_LOGIN_TEST_GROUPS).
 				const installed = ctx.get('db') as Database | undefined
 				if (installed && (installed as { $client?: unknown }).$client === ownerSql) return next()
+				// A Proxy hands back a bound copy of the client, so the comparisons here and below cannot
+				// see through it. Say so outright.
+				if (installed && types.isProxy(installed)) return next()
 				if (ownerDb && installed && installed !== ownerDb && installed.$client === ownerDb.$client)
 					return next()
 				// What authMiddleware does for a header request: prove the caller is a member and
