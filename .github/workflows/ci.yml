@@ -222,6 +222,10 @@ jobs:
       - name: Colour tokens match the source
         run: node apps/apple/scripts/gen-tokens.mjs --check
 
+      # AGENTS.md, CLAUDE.md and unscoped .claude/rules are loaded on every agent request.
+      - name: Startup instructions stay within budget
+        run: bash scripts/checks/context-budget.sh
+
   unit-tests:
     # Waits for lint so a lint or formatting failure ends the run in about a minute
     # instead of letting the slow jobs run to the end. See the note on integration-tests.
