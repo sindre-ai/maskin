@@ -40,6 +40,10 @@ export const OWNER_LOGIN_TEST_GROUPS: { what: string; why: string }[] = [
 		why: 'They react to events from every workspace and hold the owner db from boot.',
 	},
 	{
+		what: 'Tests that build the app on a drizzle handle over the raw owner client to capture its SQL (drizzle(sql, { logger }))',
+		why: 'They assert the text and plan of the queries a route issues; the runtime transaction would replace the handle that records them. The same queries run on the runtime login in every other test of the route.',
+	},
+	{
 		what: 'Auth, membership and idempotency lookups',
 		why: 'They run before a workspace is proven, so they use the owner login.',
 	},
@@ -95,6 +99,12 @@ export function installRuntimeScope() {
 					req: { header: (n: string) => string | undefined }
 				}
 				if (!runtimeDb || !ownerSql || ctx.get(SCOPED)) return next()
+				// A test that hands the app a handle built straight on the raw owner client
+				// (drizzle(sql, { logger })) is capturing the SQL the route issues. The scope would swap
+				// that handle for the runtime transaction and the capture would see nothing, so such an
+				// app stays on the owner login (see OWNER_LOGIN_TEST_GROUPS).
+				const appDb = ctx.get('db') as { $client?: unknown } | undefined
+				if (appDb?.$client === ownerSql) return next()
 				// What authMiddleware does for a header request: prove the caller is a member and
 				// record the role. workspaceScope only trusts a header once this is set.
 				const header = ctx.req.header('X-Workspace-Id')
