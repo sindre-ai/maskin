@@ -7,11 +7,16 @@ name: Apple retry
 # cancelled after 15 minutes), run 2305 (26 Dec), and the nightly runs. The iPhone build of the same runs
 # passed. The same thing is handled for releases in ios-testflight-retry.yml.
 #
-# This workflow runs when an "Apple" run on main (a push or the nightly run) ends in anything but success.
+# This workflow runs when an "Apple" run on main (a push or the nightly run) ends in failure.
 # It looks at the jobs of that run and reruns only the jobs that were cancelled without ever getting a
 # runner. A job that started and failed (a failing test, a compile error) is never rerun here, even when
 # it sits in the same run, so a real failure stays red and costs no second Mac hour. It waits 5 minutes
 # first, and runs at most 3 times per run (run attempts 1 to 3). A job that never started costs nothing.
+#
+# Only a run that ended in failure is retried. A queued push run that a newer push replaces on purpose
+# (apple.yml concurrency group) ends cancelled, with jobs that also have no runner and no steps, and must
+# not be rerun. Every stranded run checked on 27 Dec (2305, 2344, 2363, 2366, 2379, 2398 and nightly 2393)
+# ended in failure.
 #
 # Pull requests are left alone on purpose: a new push cancels the older run anyway, and a person can
 # re-run a stranded PR job by hand. Needs no secrets. Runs on Linux for a few seconds.
@@ -31,7 +36,7 @@ permissions:
 jobs:
   retry:
     if: >-
-      github.event.workflow_run.conclusion != 'success'
+      github.event.workflow_run.conclusion == 'failure'
       && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule')
       && github.event.workflow_run.run_attempt < 4
     runs-on: ubuntu-latest
@@ -48,7 +53,7 @@ jobs:
           stranded=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
             --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name == "" or .runner_name == null) and ((.steps // []) | length) == 0) | "\(.id)\t\(.name)"')
           if [ -z "$stranded" ]; then
-            echo "::notice::Run $RUN_ID ended without success, but no job was stranded without a runner. Not retrying."
+            echo "::notice::Run $RUN_ID ended in failure, but no job was stranded without a runner. Not retrying."
             exit 0
           fi
           echo "Stranded without a runner (attempt $RUN_ATTEMPT):"
