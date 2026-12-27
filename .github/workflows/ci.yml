@@ -481,11 +481,65 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         run: AGENT_IMAGE=maskin-agent-base:smoke bash scripts/checks/agent-image-smoke.sh
 
-  verify-e2e:
+  # Builds the app once for the seven verify-e2e shards. Each shard used to run its own
+  # `pnpm install` + `pnpm build`, so one full run built the same code seven times and held
+  # seven runners for it (GitHub Free caps CI at 20 concurrent jobs). The shards now download
+  # the output of this job instead. Only runs when the e2e area changed, like the shard steps.
+  # Every shard still gets a job named verify-e2e (n), which the ruleset requires.
+  build-e2e:
     needs: [changes, lint-typecheck]
-    # Not a job-level `if`: the ruleset requires the checks `verify-e2e (1)`..`(5)` by name, and a
-    # skipped matrix job would never create them. So every shard starts and reports success, and
-    # each step below does its work only when the e2e area changed.
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Cache turbo build outputs
+        uses: ./.github/actions/cache-turbo
+        with:
+          job-name: build-e2e
+
+      - run: pnpm build
+
+      # The folders turbo.json lists as build outputs (dist/** and dist-mcp/**), nothing else:
+      # no node_modules (each shard installs its own, from the pnpm cache), no .turbo.
+      # tar keeps the layout; upload-artifact@v4 would drop the common root of a glob list.
+      - name: Pack build output
+        run: |
+          set -euo pipefail
+          tar -czf build-output.tgz $(find apps packages -maxdepth 2 \( -name dist -o -name dist-mcp \) -type d -not -path '*/node_modules/*' | sort)
+          ls -lh build-output.tgz
+          tar -tzf build-output.tgz | cut -d/ -f1-3 | sort -u
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-build-output
+          path: build-output.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  verify-e2e:
+    needs: [changes, lint-typecheck, build-e2e]
+    # Not a job-level `if` on the e2e area: the ruleset requires the checks `verify-e2e (1)`..`(7)`
+    # by name, and a skipped matrix job would never create them. So every shard starts and reports
+    # success, and each step below does its work only when the e2e area changed.
+    # build-e2e is skipped when the e2e area did not change, and a job that needs a skipped job is
+    # skipped too, so the `if` lets the shards run in that case. It still stops them when lint
+    # failed, the same as the old `needs: lint-typecheck`. A failed build-e2e does NOT skip the
+    # shards: a skipped required check reads as passed, so a broken build would merge. The first
+    # step fails each shard instead, as the in-shard `pnpm build` used to.
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.lint-typecheck.result == 'success' && (needs.build-e2e.result == 'success' || needs.build-e2e.result == 'skipped' || needs.build-e2e.result == 'failure') }}
     runs-on: ubuntu-24.04
     # Pinned: ubuntu-latest moved to 26.04, which Playwright cannot install chromium on
     # ("does not support chromium on ubuntu26.04-x64"). Unpin once Playwright supports it.
@@ -515,6 +569,12 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
+      - name: Fail when the shared build failed
+        if: needs.build-e2e.result == 'failure'
+        run: |
+          echo "::error::build-e2e failed, so there is no build output for this shard. See that job."
+          exit 1
+
       - uses: actions/checkout@v6
         if: needs.changes.outputs.e2e == 'true'
 
@@ -574,14 +634,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
         if: needs.changes.outputs.e2e == 'true'
 
-      - name: Cache turbo build outputs
+      # The build comes from the build-e2e job, so the shard does not run pnpm build itself.
+      - name: Download build output
         if: needs.changes.outputs.e2e == 'true'
-        uses: ./.github/actions/cache-turbo
+        uses: actions/download-artifact@v4
         with:
-          job-name: verify-e2e
+          name: e2e-build-output
 
-      - run: pnpm build
+      - name: Unpack build output
         if: needs.changes.outputs.e2e == 'true'
+        run: |
+          set -euo pipefail
+          tar -xzf build-output.tgz
+          rm build-output.tgz
+          test -f apps/web/dist/index.html
+          test -f packages/shared/dist/index.js
 
       - name: Run database migrations
         if: needs.changes.outputs.e2e == 'true'

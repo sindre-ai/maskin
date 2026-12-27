@@ -91,7 +91,7 @@ export default defineConfig({
 		},
 		{
 			// CI serves the production build (`vite preview`) instead of the dev
-			// server. `pnpm build` already runs earlier in the verify-e2e job, so
+			// server. The build-e2e CI job already built it, so
 			// this costs nothing extra — and it fixes a real flake: the dev server
 			// transforms every ES module on demand, so a `page.reload()` (a full
 			// navigation, not a Vite HMR update) re-fetches and re-transforms the
