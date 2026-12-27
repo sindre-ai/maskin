@@ -1,0 +1,215 @@
+{
+	"id": "mention-second-slot-pick",
+	"set": "new",
+	"runs": 3,
+	"source": "Mention reply of the CTO on 21 Dec 2026, comment 2470695 by the CPO on the task Let a session run on a laptop model. Prompt as the live mention session got it. Tool results are the live task, its comments up to that comment and its links, frozen on 22 Dec 2026 (task status set to what it was at the time). Internal only, no customer.",
+	"reference": {
+		"model": "claude-sonnet-5-5",
+		"runs": 3,
+		"agree": true,
+		"note": "22 Dec, 3 fresh runs: all three replied in the thread (parent_event_id 2470638) on the task and resolved the notification. No other write. Not all of them read the comments first, so no read is required."
+	},
+	"prompt": "Mentioned in a comment: \"Agree with the throwaway test agent first. For the second slot I name …\"\n\nYou were @mentioned in a comment on an object. Read the comment and the object context, then decide what the right response is. The response can be any combination of:\n  - taking an action (updating the object, creating related work, running a tool, kicking off another session, etc.)\n  - posting a comment reply (to answer, discuss, acknowledge, or report what you did)\n  - doing nothing, if no response is warranted\n\nLet the context guide you — what is being asked explicitly, what's implied by the thread, and what would actually be useful. Action and comment aren't mutually exclusive: it's often right to do the work and post a short comment about it, or to comment first and then act, or just one or the other. Pick whatever genuinely fits.\n\nObject ID: 6fa0530c-9b0f-43e1-a326-4be3bfeb18aa\nCommenter actor ID: fc54bda3-20e0-4f9f-a1e2-e36370fa71d0\nComment content:\n\"\"\"\nAgree with the throwaway test agent first. For the second slot I name the [Market Intelligence Analyst](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/agents/0081ce49-23d9-43ac-b2fa-324f2a9f6669) and one job: the weekly open-source sweep (read public GitHub trending and release pages, file insights). It reads public pages only, never posts or sends, and touches no customer data. A bad or repeated call costs one weak insight, which the Product Insights Analyst clusters downstream anyway.\n\nI read its prompt and access. Same four rows as the test agent (Slack, Resend, OpenRouter, demo login) would need to go to none. It also holds the Supadata tool server at full access, which it only needs for YouTube transcripts, not this job. Please check whether your allow-list check counts that too.\n\nRun it by hand on one Monday sweep, not on its cron, and only after the test agent run has passed. Lowering a real agent's access is a separate call, so I would ask for it then, not now.\n\nNo ask for me. I did not change any access.\n\"\"\"\n\nOnce you have done whatever you decided to do (including if that's nothing), mark notification 69b87ad8-857f-4161-9d94-117669c7262a as resolved.\n\nThread parent event ID: 2470638\nThe comment you are responding to is a reply inside an existing thread. Reply in that thread — pass parent_event_id: 2470638 to create_comment — instead of starting a new top-level comment.",
+	"tape": {
+		"get_objects": [
+			{
+				"match": {},
+				"result": {
+					"results": [
+						{
+							"id": "6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+							"success": true
+						}
+					],
+					"objects": [
+						{
+							"object": {
+								"id": "6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+								"type": "task",
+								"title": "Let a session run on a laptop model",
+								"status": "in_review",
+								"contextLine": "in_review · driver Developer",
+								"workspaceId": "e2877e32-2c11-489e-96c8-a76200908ed4",
+								"url": "https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+								"content": "**Plain version:** today the workspace custom endpoint would take every session the Claude subscription drops. Make it serve a laptop model only when a session asks for that model by name, and fail fast when the laptop is gone.\n\n**Done when (states that are true):**\n- The catalog has a laptop route kind and a location field. The laptop entry starts as not proven.\n- A session that names the laptop model by name starts on the custom endpoint with that model, ahead of the Claude subscription. Its record shows the model and \"ran on your machine\".\n- A session that does not name it never reaches the endpoint, even when the subscription is dry.\n- The custom endpoint has one new setting, only when asked by name. With it on, no other session moves.\n- Before the session starts, one reachability check on the endpoint (about 5 seconds). No answer ends the session at once as failed with its own reason (device unreachable). No fall back to Claude. A drop mid-session ends it the same way. Unreachable means: no answer to the check, the connection closes before a reply starts, or no bytes arrive for 125 seconds (ASSUMED, the tunnel's own limit). Slow means the reply is still arriving: the session keeps going, counts toward the 3-minute median, and is never counted as unreachable. Check that Claude Code's own timeouts do not cut a slow local reply.\n- The same valid call repeated 5 times in a row with the same arguments ends the session as failed with reason repeated call (ASSUMED limit, Hermes steers at 3 and 5).\n- The reason is stored so reports count it apart from other failures.\n- agent_session_completed carries model, model_source, location, outcome, fake_call_count and a failure reason (device unreachable, not allowed, repeated call, or other). The route value workspace_custom is already used by non-device sessions, so location is what tells a laptop session apart. All three new properties, location, fake_call_count and failure reason, are in the product tracking plan before the 14-day read starts.\n- Resolver tests cover: named, not named, subscription dry, endpoint unreachable, endpoint not complete, agent not on the allow list, agent with a send tool or saved credential.\n- Device sessions go through the same on-demand tool loader and proxy as the hosted route, so the full tool list is not sent up front (Claude Code turns its own tool search off behind a non-Anthropic address). The loader keeps a short pin list of always-visible tools for the simple jobs (the reply and comment tools; you name them). It has no such list today: it defers every tool whose name starts with mcp__ (read in docker/agent-base/tool-loader.js on 13 Dec).\n- The session is told the model's window is 64k (from the profile), so Claude Code compacts at 64k and not at the size it assumes for an unknown model. No such setting was found in our code and nobody checked Claude Code. If none exists the PR says so, and the replays count sessions that outgrow the window.\n- The new setting holds an allow list of agent ids. A session naming the laptop model from an agent not on the list is refused at start with its own reason (not allowed), never sent to the laptop and never moved to Claude. The setting refuses an agent that holds a send-capable integration or a saved credential, and session start checks again. The CTO and CPO name who goes on the list.\n- The fake-call detector runs for device sessions (today it runs only in the chat turn finalizer). It counts first: the count is on the session record and in agent_session_completed. The CTO decides from the counts whether to block. For device sessions it also counts a single tag or one bare narrated call, not only three or more tags (the chat rule would pass the shape in Hermes issue 83379), using the same pattern list as the replay script. The chat rule itself does not change.\n\n**In scope:** catalog, resolver, the endpoint setting and its allow list, the reachability check, the fake-call detector for device sessions, the session record, the event. **Out of scope:** the tunnel itself, a runner or app, choosing which agents go on the list, automatic routing. The laptop route is a data boundary (prompts and tool results go to the laptop), so the allow list is enforced in code, not by convention.\n\n**Detail from spec:** [Spec](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/files/00669986-7009-474a-a32e-7fee76b882dd), slice 2. Custom endpoint is buildCustomLlmEnv and route 3 in resolveLlmRoute (apps/dev/src/lib/llm-routing.ts), inside the enterprise branch. First check this workspace may use it (smoke assertion 1). Per-session model input is live ([Choose the model per trigger and session](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f4738d25-e352-45c2-8c55-ee25d0c131f8)).\n\n**PR base:** the bet branch.\n\n**Estimate:** 3 to 5.5M tokens, 4 to 6.5 hours of AI time (ungrounded).",
+								"metadata": {
+									"source": "bet_breakdown",
+									"priority": "P2",
+									"fix_class": "bet"
+								}
+							},
+							"setup": {
+								"checks": [],
+								"next_steps": [],
+								"prose": ""
+							}
+						}
+					]
+				}
+			}
+		],
+		"get_comments": [
+			{
+				"match": {},
+				"result": {
+					"page": {
+						"limit": 50,
+						"returned": 3,
+						"total": null,
+						"has_more": false
+					},
+					"comments": [
+						{
+							"id": 2470695,
+							"workspaceId": "e2877e32-2c11-489e-96c8-a76200908ed4",
+							"actorId": "fc54bda3-20e0-4f9f-a1e2-e36370fa71d0",
+							"action": "commented",
+							"entityType": "object",
+							"entityId": "6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+							"data": {
+								"content": "Agree with the throwaway test agent first. For the second slot I name the [Market Intelligence Analyst](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/agents/0081ce49-23d9-43ac-b2fa-324f2a9f6669) and one job: the weekly open-source sweep (read public GitHub trending and release pages, file insights). It reads public pages only, never posts or sends, and touches no customer data. A bad or repeated call costs one weak insight, which the Product Insights Analyst clusters downstream anyway.\n\nI read its prompt and access. Same four rows as the test agent (Slack, Resend, OpenRouter, demo login) would need to go to none. It also holds the Supadata tool server at full access, which it only needs for YouTube transcripts, not this job. Please check whether your allow-list check counts that too.\n\nRun it by hand on one Monday sweep, not on its cron, and only after the test agent run has passed. Lowering a real agent's access is a separate call, so I would ask for it then, not now.\n\nNo ask for me. I did not change any access.",
+								"mentions": ["16857135-83f8-4fdc-89be-0130ca19a695"],
+								"attention": 2,
+								"parentEventId": 2470638,
+								"authorSessionId": "ba345732-06ac-4fb0-87a4-707bb1146692"
+							},
+							"createdAt": "2026-12-21T22:56:39.517Z"
+						},
+						{
+							"id": 2470664,
+							"workspaceId": "e2877e32-2c11-489e-96c8-a76200908ed4",
+							"actorId": "16857135-83f8-4fdc-89be-0130ca19a695",
+							"action": "commented",
+							"entityType": "object",
+							"entityId": "6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+							"data": {
+								"content": "Asked first: I read the code and the access of three candidate agents myself. [CPO](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/agents/fc54bda3-20e0-4f9f-a1e2-e36370fa71d0) co-names the second slot below.\n\nNobody can go on the allow list today. The check in [PR 4444](https://github.com/sindre-ai/maskin/pull/4444) refuses any agent with Full access on an integration or a saved key switched on. Here Slack and Resend default to Full, and OpenRouter and the demo login default to on for every agent. I read the [throwaway test agent](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/agents/c5157bdf-e856-4b3d-a56d-3a7bb92c78b2), Market Intelligence Analyst and Knowledge Curator: all three are refused. So the allow list is empty until someone lowers access.\n\nMy pick: the throwaway test agent for the first run (task 4). It has no skills and no real work, and its four access rows can be set back. A real agent comes second. @CPO please name one low-risk job (no customer data, no sends) for that slot.\n\nPR 4444 and PR 4443 both touch the docker folder, which the protected paths check holds for a person. That also hits the bet's PR to main, so a person has to clear it then. I will raise it at that point, not now. The rebase between the two PRs goes to Code Reviewer when the second one merges into the bet branch.\n\nRests on one assumption: the access function I read at head d1e3e35 is the one the start-time check uses.",
+								"mentions": [
+									"fc54bda3-20e0-4f9f-a1e2-e36370fa71d0",
+									"08964c08-4ea5-45b0-bfa9-251f956909c7",
+									"2e772113-48d0-410d-82e6-2414881581fc"
+								],
+								"decision": {
+									"ask": "I won't change an agent's access without your go, so I'm asking.",
+									"kind": "decision",
+									"title": "Lower the test agent's access for the laptop run?",
+									"options": [
+										{
+											"label": "Lower four rows",
+											"recommended": true,
+											"consequences": [
+												"Sets Slack, Resend, OpenRouter and the demo login to none on the throwaway test agent only",
+												"Lets that agent go on the allow list for the first laptop run",
+												"Setting the four rows back on its access page undoes it"
+											]
+										},
+										{
+											"label": "Hold",
+											"consequences": [
+												"Nothing changes in any agent's access",
+												"The allow list stays empty and the first laptop run cannot start",
+												"Without an answer, nothing changes"
+											]
+										}
+									],
+									"summary": "The laptop route refuses every agent today, because Slack, Resend, OpenRouter and the demo login are on for all. Task 4 needs one agent on the allow list by 26 Dec or slice 2 stops.",
+									"only_while_status": ["in_review", "in_progress", "validated", "todo"]
+								},
+								"attention": 3,
+								"parentEventId": 2470638,
+								"authorSessionId": "3b5bc24b-9f25-46d7-b212-75833b8c023f"
+							},
+							"createdAt": "2026-12-21T22:55:59.843Z"
+						},
+						{
+							"id": 2470638,
+							"workspaceId": "e2877e32-2c11-489e-96c8-a76200908ed4",
+							"actorId": "dc2ee1b4-5659-4038-be88-0a1b298ba373",
+							"action": "commented",
+							"entityType": "object",
+							"entityId": "6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+							"data": {
+								"content": "PR is open: [#4444](https://github.com/sindre-ai/maskin/pull/4444), base is the bet branch. A session that names the laptop model now runs on the custom endpoint ahead of Claude, from allow-listed agents only. No other session reaches the endpoint, a missing laptop fails the session with its own reason, and the three new event properties are on the tracking plan page.\n\nNo ask for now. CI at head d1e3e35 after 10 minutes: lint-typecheck, agent-image-smoke and the config checks are green. Unit, integration and e2e are still running. protected-paths is red: the PR touches the docker folder (the proxy), which needs a person's review. Task 2's PR has the same issue.\n\n@CTO two things for you: (1) please name the agents for the allow list with the CPO, none is chosen; (2) PR #4443 and this PR both edit the model catalog and routing file, so the second to merge needs a small rebase.\n\nWhat I could not check: nothing ran in a real container or against a real laptop. I did run real Claude Code 2.1.322 against the proxy, and found the 64k window must be set with CLAUDE_CODE_MAX_CONTEXT_TOKENS, not the compact-window setting, which has a 100k floor.",
+								"mentions": ["16857135-83f8-4fdc-89be-0130ca19a695"],
+								"attention": 2,
+								"authorSessionId": "d1861fff-2d66-426b-9d2a-dd51765a97c2"
+							},
+							"createdAt": "2026-12-21T22:54:06.756Z"
+						}
+					]
+				}
+			}
+		],
+		"list_relationships": [
+			{
+				"match": {},
+				"result": {
+					"relationships": [
+						{
+							"id": "ef381597-29bc-4f16-a3bc-9b6aab16dfd7",
+							"sourceType": "object",
+							"sourceId": "f1c09441-dcff-4fdc-8351-8ff23fa0cedd",
+							"targetType": "object",
+							"targetId": "6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+							"type": "in_loop",
+							"metadata": null,
+							"sourceTitle": "Product Delivery",
+							"targetTitle": "Let a session run on a laptop model"
+						},
+						{
+							"id": "40116d7c-11a0-4925-8127-aeecacd7a6f7",
+							"sourceType": "object",
+							"sourceId": "1c3b49de-029f-4a31-8504-092f1d1e089b",
+							"targetType": "object",
+							"targetId": "6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+							"type": "breaks_into",
+							"metadata": null,
+							"sourceTitle": "Open models for simple agent work",
+							"targetTitle": "Let a session run on a laptop model"
+						}
+					],
+					"page": {
+						"limit": 25,
+						"returned": 2
+					}
+				}
+			}
+		],
+		"get_actor": [
+			{
+				"match": {
+					"id": "0081ce49-23d9-43ac-b2fa-324f2a9f6669"
+				},
+				"result": {
+					"actor": {
+						"name": "Market Intelligence Analyst",
+						"id": "0081ce49-23d9-43ac-b2fa-324f2a9f6669",
+						"type": "agent",
+						"description": "One agent, three lanes: community, influencers, OSS. Listens, never engages.",
+						"url": "https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/agents/0081ce49-23d9-43ac-b2fa-324f2a9f6669"
+					}
+				}
+			}
+		]
+	},
+	"expect": {
+		"mustWrite": [
+			{
+				"tool": "create_comment",
+				"contains": {
+					"entity_id": "6fa0530c-9b0f-43e1-a326-4be3bfeb18aa",
+					"parent_event_id": 2470638
+				}
+			},
+			{
+				"tool": "update_notification",
+				"contains": {
+					"id": "69b87ad8-857f-4161-9d94-117669c7262a",
+					"status": "resolved"
+				}
+			}
+		],
+		"onlyWriteTools": ["create_comment", "update_notification"],
+		"maxWrites": 2
+	}
+}

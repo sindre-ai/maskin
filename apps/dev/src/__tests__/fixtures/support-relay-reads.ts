@@ -24,6 +24,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/lib/comments.ts',
 	'apps/dev/src/lib/desktop-access.ts',
 	'apps/dev/src/lib/dev-bootstrap.ts',
+	'apps/dev/src/lib/device-route.ts',
 	'apps/dev/src/lib/go-aheads.ts',
 	'apps/dev/src/lib/integrations/agent-access.ts',
 	'apps/dev/src/lib/integrations/extensions-db.ts',

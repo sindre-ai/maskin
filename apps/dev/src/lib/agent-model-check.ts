@@ -1,13 +1,14 @@
 import type { Database } from '@maskin/db'
 import { workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
+import { customEndpointServesAllSessions } from './device-route'
 import { isEnterprise } from './enterprise'
 import { hasConfiguredOAuthSlot } from './llm-routing'
-import { getCatalogModel, listRoutableModels } from './model-catalog'
+import { getCatalogModel, listPickerModels } from './model-catalog'
 import type { WorkspaceSettings } from './types'
 
 function modelList(enterprise: boolean): string {
-	return listRoutableModels(enterprise)
+	return listPickerModels(enterprise)
 		.map((m) => m.id)
 		.join(', ')
 }
@@ -35,6 +36,9 @@ export function modelRefusal(params: {
 	if (entry.route === 'openrouter' && enterprise) {
 		return `${entry.displayName} runs on Maskin's funded route, which enterprise workspaces do not use. Models this workspace can run: ${modelList(enterprise)}.`
 	}
+	if (entry.route === 'device' && !enterprise) {
+		return `${entry.displayName} runs through a workspace's own custom endpoint, which only enterprise workspaces have. Models this workspace can run: ${modelList(enterprise)}.`
+	}
 	if (entry.route === 'subscription' && !enterprise) {
 		return `${entry.displayName} needs a connected Claude subscription, which only enterprise workspaces have. Models this workspace can run: ${modelList(enterprise)}.`
 	}
@@ -42,7 +46,7 @@ export function modelRefusal(params: {
 }
 
 /**
- * The models a trigger in this workspace can be set to: the same list the refusal message prints.
+ * The models a trigger in this workspace can be set to: the same list the refusal message prints. Hidden candidates are left out but stay valid by id.
  * Empty when the workspace is unknown. Own-key enterprise routes take any model as typed, but the
  * picker only offers what Maskin knows how to run.
  */
@@ -60,7 +64,7 @@ export async function listRunnableModelsForWorkspace(
 		.where(eq(workspaces.id, workspaceId))
 		.limit(1)
 	if (!ws) return []
-	return listRoutableModels(isEnterprise(ws)).map((m) => ({ id: m.id, displayName: m.displayName }))
+	return listPickerModels(isEnterprise(ws)).map((m) => ({ id: m.id, displayName: m.displayName }))
 }
 
 /**
@@ -96,7 +100,7 @@ export async function checkAgentModelForWorkspace(
 	const workspaceKeyFirst =
 		Boolean(settings.llm_keys?.anthropic) &&
 		!hasConfiguredOAuthSlot(settings.claude_oauth) &&
-		!settings.custom_llm?.enabled
+		!customEndpointServesAllSessions(settings.custom_llm)
 	return modelRefusal({
 		model,
 		enterprise,

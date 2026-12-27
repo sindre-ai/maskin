@@ -187,6 +187,11 @@ describe('emitCompletion — agent_session_completed', () => {
 			model: 'claude-opus-5-5',
 			model_source: 'agent',
 			route: LLM_ROUTE_OAUTH,
+			// Not a laptop session: no location or fake-call count. A failed session always carries
+			// a failure reason, and one nothing recognised is "other".
+			location: undefined,
+			fake_call_count: undefined,
+			failure_reason: 'other',
 		})
 	})
 

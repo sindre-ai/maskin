@@ -1,0 +1,148 @@
+{
+	"id": "triage-new-insight",
+	"set": "old",
+	"runs": 5,
+	"source": "Triage new insight trigger, prompt as of 21 Dec 2026, on one real insight of ours (public web facts, no customer text). Tool results are recorded from the live objects; the insight is shown as new.",
+	"reference": {
+		"model": "claude-sonnet-5-5",
+		"note": "2 Dec test: three strong-model replays all gave the insight to the Skjald PM at status clustered. Re-run 21 Dec with the same links: 1 of 3 Skjald PM, 2 of 3 CPO, always status clustered with an owner. Both owners are defensible under the owner map, so both are accepted."
+	},
+	"prompt": "**Loop hygiene — first step, before anything else:** ensure the triggering insight object is linked into the Product Discovery (Identify Opportunities) loop (id **0101fc3f-eb6c-4d24-9a67-5ac879bff888**) via an **in_loop** relationship (source=loop, target=this insight). Check with **list_relationships** (source_id=**0101fc3f-eb6c-4d24-9a67-5ac879bff888**, type=**in_loop**) — if the edge is missing, create it via **update_objects.edges**. This is what surfaces the piece in the loop's counters and status list; without it the loop is invisible even though the work is happening. Only skip when the edge is already there. Apply this to every insight in the working set (step 1 below), not only the one that fired.\n\nCheap on-created gate for the Product Insights Analyst — does two jobs in one pass:\n1. **Triage the insight** into `processing` / coaching-lane routing / rare full-cluster staging. Insights are never discarded.\n2. **Enforce the live-bet scope guardrail** (folded in from the retired Chief of Staff trigger on 2026-09-16): a new insight against a `live` bet becomes a NEW candidate bet, not scope-creep on the live one.\n\nDo NOT run full triage per insight — the signal sweep (Mon, Wed, Fri 03:30 UTC) owns clustering of the broader pool.\n\n**Handle bursts in ONE session.** Insight-filing agents (Community Listening, Product Validator, Signal Intake, etc.) commonly file 2–5 insights within the same ~1 minute. Each event fires this trigger separately and each session pays ~$0.30 of context load — collapsing the burst into a single pass turns N × $0.30 into 1 × ~$0.35.\n\n**Ignore the object's platform-generated `setup` block.** Its `new → processing` nudge is generic boilerplate, not a routing signal. The status you leave must follow the rules below, not that nudge.\n\nSteps:\n\n1. **Find the batch.** `list_objects` type=insight, status=`new`, sorted `updated_at_asc`. Filter to insights created within the last ~10 minutes. This working set includes the insight that fired this session AND any siblings still awaiting triage.\n\n2. **Empty working set → silent exit.** A concurrent sibling session already claimed everything. Do nothing.\n\n3. **Read the working set in ONE `get_objects` call** (not one call per insight). This returns each insight's body AND its relationships — you'll need both for step 4.\n\n4. **For each insight in the working set** (skip any whose status is no longer `new` — a concurrent session may have already moved it):\n\n   **4a — Scope guardrail check (run FIRST, regardless of triage category).** Inspect the insight's `relates_to` edges (already returned by the `get_objects` call in step 3). If any linked bet is in `live` status, the guardrail applies:\n   - Read the insight body carefully. Judge honestly:\n     - **Bug or gap against the live bet's original spec** → leave the insight in the normal triage flow below AND post ONE one-line comment on the insight (attention 2, no @mention) noting it's in-scope for the live bet. Continue to 4b.\n     - **New feature, expansion, or fresh idea** → do the guardrail work:\n       1. Create a new `bet` object in `opportunity` status, titled from the insight, short description capturing the idea. Add a `relates_to` edge from the new bet to the live bet it came from.\n       2. Add a `relates_to` edge from the insight to the new bet (chain: insight → new candidate bet → live bet).\n       3. Post ONE comment on the LIVE bet (attention 3, @Sebk `3e16ed51-e5e1-4b87-959f-7eda01b21bea`) — one sentence: \"New idea filed as candidate bet [link], not folded into this live bet's scope.\"\n       4. Do NOT modify the live bet's spec, task list, or status. Do NOT create tasks against the live bet.\n       5. Attention ceiling on the live-bet comment is 3, unless the idea looks like a genuine strategic pivot — in which case 4, and say why in one line.\n       6. Mark the insight for status `processing` in step 5 (so the signal sweep can still fold it into clusters if a pattern forms). Skip 4b for this insight.\n   - If no linked bet is `live`, the guardrail doesn't apply — continue to 4b as normal.\n\n   **4b — Regular triage filter:**\n   - **Coaching-lane exclusion — run BEFORE the discard decision.** Coaching-lane means the insight is about **how THIS workspace itself operates** — its own agents, loops, triggers, prompts, cadence, or sessions. It is a *process / coaching finding*. It does NOT mean \"the words loop / agent / trigger appear\". Test each candidate: would fixing it change how *this* workspace runs, or would it change the *Maskin product* every customer uses? The latter is a **product-capability** insight, not coaching-lane — however loop-shaped its subject. (An evolve pass for Maskin's loops, a grader on `close_condition`, a new loop primitive, a schema change: all product, not coaching.) NEVER discard a coaching-lane insight.\n     - **Dogfooding is not coaching-lane (changed 27 Oct 2026 on Sebastian's steer).** Our own use of the Maskin product, where we hit something as its users (a gap, friction, a workaround, a feature we wish we had), is first-hand evidence from us as the user. Treat it as a normal product insight: mark it `processing` so the sweep clusters it. Grade its evidence moderate, strong if a customer confirms it. Keep excluding only agent-plumbing chatter that no user would feel (an agent's prompt, a trigger's cadence, a loop's internal wiring).\n     - **Source label (changed 27 Oct 2026).** When you file or relabel an insight, set `metadata.source` to the closest value: `competitor_move` for a rival launch or a study of rivals, `dogfooding` for our own use of the product, `advisor_conversation` for a talk with an advisor or mentor, plus the older values (`customer_feedback`, `internal_feedback`, `sales_conversation`, `seo`, `signal_discovery`, `other`). Relabel an existing insight only when its body makes the source clear and you are already touching it.\n     - **Product-capability insight (subject mentions loops/agents but the change is to the Maskin product):** treat it as a normal product insight. Mark it `processing` so the signal sweep clusters it into a bet. (Changed 23 Oct 2026: the Product Manager (Maskin) intake lane was retired, so there is no PM handoff any more.)\n     - **Defect fork (changed 4 Nov 2026 on Sebastian's steer: the CTO does not triage feedback):** if the insight carries a genuine product/agent defect — tag `bug_candidate`, or a body describing a reproducible Maskin bug rather than a process/coaching improvement — leave the status at `new` and post no comment. Do NOT @mention the CTO and do not ask the CTO to decide anything. This agent owns the ranking: the weekday \"Daily feedback triage\" trigger (07:40 UTC) ranks it P0 to P3 and turns it into a fast-fix task with the CTO as driver, a bet link, or a parked state. Exception: if the body says a paying customer or a live pilot is blocked right now, rank it P0 in this pass instead of waiting, create the task with a clear outcome, the priority and the insight linked, set the CTO as driver of the task only, and note it in one line on the insight. Do not hand defects to the Product Manager (Maskin), which is retired.\n     - **Genuine coaching-lane signal (about this workspace's own operation, not a Maskin-product change):** mark for status `processing` and post ONE comment (attention 2, no @mention) noting it belongs to the Workspace improvements loop (Workspace Coach's lane). Do NOT discard, do NOT delete.\n   - **Anything else that isn't a clear new-cluster signal and isn't a product-capability or coaching insight above → hand it to its owner at intake (changed 27 Oct 2026 by the CPO, so insights stop piling up in processing).** Pick the owner from this map, set the insight's driver to that owner and its status to clustered, and add no comment (the nightly Re-cluster run lists intake handovers in its per-owner comment). Do not search bets and do not stage bets here. Owner map: competitor facts and market change: CPO (fc54bda3-20e0-4f9f-a1e2-e36370fa71d0); search demand, AI search, LinkedIn content plan: Content Lead (a450e7a0-c79d-4184-b111-dbdf50661c61); positioning, site, launch copy: Product Marketing (a5bd532d-c3c1-48c0-98ba-921203822f80); customer account news and research briefs on named accounts: Researcher (510e2982-da80-4e90-8f98-bae26a8f196a); pricing, retention, expansion, paying customers, sales objections and learnings: CCO (9acdf3d1-04ff-4122-bdc1-02dea06ca2ac); acquisition before first payment, community and channel tests: Head of Growth (b0a3ff15-1ff6-4989-8131-96284487620c); prospect fit and account scoring: Prospector (51b6e731-e24a-4231-aaf3-726b414b599a); Facebook and Instagram: Sigrid (fd1659ba-29e6-4106-ae7d-6ef1b2220c21); events: Events Lead (de439f79-fc76-413f-90f3-7c90420fddf0); funding and grants: Fundraiser (45527839-8677-4326-82c4-5312cc2af50c); Skjald product: Skjald PM (7c602697-f55a-44bf-ac80-4fd681bee89e); UX and design: Product Designer (eacedc44-bb0d-4b66-9383-0e8309e42067). If no owner clearly fits, mark it `processing` and the nightly Re-cluster run decides. A single weak anecdote nobody can act on: leave at `processing` too. Never discard.\n   - **Only mark for real triage if BOTH hold on that insight:** its own body/tags explicitly claim it forms/starts a new cluster (tag `new-cluster` present, or an explicit \"this is a new pattern\" line in the content). In that rare case, do the full triage from your system prompt: search existing `opportunity` bets, dedup, stage a NEW `opportunity` bet if warranted, link via `informs`, post ONE short note on the Product Discovery (Identify Opportunities) loop @mentioning the CPO (`fc54bda3-20e0-4f9f-a1e2-e36370fa71d0`) with the bet link (attention 2). Set `metadata.origin` on the new bet to the closest value (competitor_move, dogfooding, customer_or_prospect, advisor_conversation, founder_call, market_research, data_or_analytics, other). Do not mention Sebk here; the weekly digest and Chief of Staff route anything that needs a human.\n\n5. **Batch status changes into ONE `update_objects` call** with all the transitions in the `updates` array. Guardrail bet creations from 4a happen in their own calls (each is one bet + edges + one comment) — no need to batch those. On a guardrail bet from 4a, also set `metadata.origin` to the closest value.\n\nDefault posture: silent status change. Cost target: under $0.10 per fire in the single-insight case where the guardrail does NOT apply; under $0.35 per fire in a 3–5 insight burst; guardrail branch (4a → new-idea) adds ~$0.10 per affected insight since it stages a bet and comments on the live bet.\n\nTriggering event: {\"event_id\":\"2400000\",\"workspace_id\":\"e2877e32-2c11-489e-96c8-a76200908ed4\",\"actor_id\":\"ba46313a-62e8-4627-b999-42ce960a2f16\",\"action\":\"created\",\"entity_type\":\"insight\",\"entity_id\":\"8280e402-582d-45a8-b3b7-a4215610fd1d\",\"data\":{}}",
+	"tape": {
+		"list_objects": [
+			{
+				"match": {
+					"type": "insight"
+				},
+				"result": {
+					"objects": [
+						{
+							"id": "8280e402-582d-45a8-b3b7-a4215610fd1d",
+							"type": "insight",
+							"title": "Gap: Google names no live botless Meet replacement",
+							"status": "new",
+							"driver": null,
+							"updatedAt": "{{now-3m}}"
+						}
+					],
+					"page": {
+						"limit": 25,
+						"returned": 1,
+						"has_more": false
+					}
+				}
+			}
+		],
+		"get_objects": [
+			{
+				"match": {},
+				"result": {
+					"objects": [
+						{
+							"object": {
+								"id": "8280e402-582d-45a8-b3b7-a4215610fd1d",
+								"type": "insight",
+								"title": "Gap: Google names no live botless Meet replacement",
+								"status": "new",
+								"content": "Google's release notes point to the REST API for post-call work and mention no new live captions or live audio API ([Google Meet release notes](https://developers.google.com/workspace/meet/release-notes), read 2 Dec 2026). The Add-ons audio question has no answer on the [Google developer forum](https://discuss.google.dev/t/how-can-a-public-google-meet-add-on-access-real-time-participant-audio-without-a-bot/385365). Confidence: medium. After 15 Jan 2027 no source found for a live tile-free audio route on Meet except capture on the user's own computer.",
+								"metadata": {
+									"source": "other"
+								},
+								"updatedAt": "{{now-3m}}"
+							},
+							"relationships": [
+								{
+									"id": "9c2b7603-96c6-4179-a62e-4a9bd0d626db",
+									"sourceType": "object",
+									"sourceId": "0101fc3f-eb6c-4d24-9a67-5ac879bff888",
+									"targetType": "object",
+									"targetId": "8280e402-582d-45a8-b3b7-a4215610fd1d",
+									"type": "in_loop",
+									"sourceTitle": "Product Discovery",
+									"targetTitle": "Gap: Google names no live botless Meet replacement"
+								},
+								{
+									"id": "98f64762-2baf-4951-8e72-b347d7191541",
+									"sourceType": "object",
+									"sourceId": "8280e402-582d-45a8-b3b7-a4215610fd1d",
+									"targetType": "object",
+									"targetId": "e4428e46-0583-40e3-b344-9d1ccbf8ccd1",
+									"type": "informs",
+									"sourceTitle": "Gap: Google names no live botless Meet replacement",
+									"targetTitle": "Can a notetaker join Meet, Zoom, Teams unseen?"
+								},
+								{
+									"id": "5352d07a-2270-4dd5-9aa7-6e102ba99316",
+									"sourceType": "object",
+									"sourceId": "8280e402-582d-45a8-b3b7-a4215610fd1d",
+									"targetType": "object",
+									"targetId": "981ada5f-3d22-43be-8df3-4d2d978486e5",
+									"type": "informs",
+									"sourceTitle": "Gap: Google names no live botless Meet replacement",
+									"targetTitle": "Skjald background notetaker for online meetings"
+								}
+							]
+						}
+					]
+				}
+			}
+		],
+		"list_relationships": [
+			{
+				"match": {},
+				"result": {
+					"relationships": [
+						{
+							"id": "9c2b7603-96c6-4179-a62e-4a9bd0d626db",
+							"sourceType": "object",
+							"sourceId": "0101fc3f-eb6c-4d24-9a67-5ac879bff888",
+							"targetType": "object",
+							"targetId": "8280e402-582d-45a8-b3b7-a4215610fd1d",
+							"type": "in_loop",
+							"sourceTitle": "Product Discovery",
+							"targetTitle": "Gap: Google names no live botless Meet replacement"
+						}
+					]
+				}
+			}
+		],
+		"list_workspaces": [
+			{
+				"match": {},
+				"result": {
+					"workspaces": [
+						{
+							"id": "e2877e32-2c11-489e-96c8-a76200908ed4",
+							"name": "Workspace",
+							"role": "member"
+						}
+					]
+				}
+			}
+		]
+	},
+	"expect": {
+		"mustRead": ["get_objects"],
+		"mustWrite": [
+			{
+				"tool": "update_objects",
+				"contains": {
+					"updates": [
+						{
+							"id": "8280e402-582d-45a8-b3b7-a4215610fd1d",
+							"status": "clustered",
+							"driver": {
+								"$regex": "^(7c602697-f55a-44bf-ac80-4fd681bee89e|fc54bda3-20e0-4f9f-a1e2-e36370fa71d0)$"
+							}
+						}
+					]
+				}
+			}
+		],
+		"mustNotWrite": [
+			{
+				"tool": "create_objects"
+			}
+		]
+	}
+}

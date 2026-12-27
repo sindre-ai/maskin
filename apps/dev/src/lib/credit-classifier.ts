@@ -7,6 +7,7 @@ import {
 	parseResultLine,
 } from '@maskin/shared'
 
+import { classifyDeviceFailure } from './device-route'
 import { scrubString } from './sentry-scrub'
 import { parseCliResetBanner, parseRateLimitEventReset } from './subscription-limit-reset'
 
@@ -292,7 +293,14 @@ export function classifyBannerResult(text: string): SessionResultFailureReason |
 export function classifySessionExit(
 	tail: string,
 	exitCode: number,
+	opts: { deviceRoute?: boolean } = {},
 ): SessionResultFailureReason | null {
+	// The laptop route's own stops (device unreachable, repeated call) come first: the proxy ends
+	// the session itself and puts a marker in the error text, so no limit banner can be the cause.
+	// Only for a session that ran on the laptop route: any other session may have read the marker
+	// as plain text (a document, a test) and must not be classified by it.
+	const deviceFailure = opts.deviceRoute && exitCode !== 0 ? classifyDeviceFailure(tail) : null
+	if (deviceFailure) return deviceFailure
 	if (exitCode === 0) {
 		const result = findFinalResult(tail)
 		if (result && !result.isError) return classifyBannerResult(result.text)

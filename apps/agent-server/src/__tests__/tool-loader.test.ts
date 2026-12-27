@@ -12,15 +12,16 @@ type Payload = { tools?: Tool[]; messages?: unknown[]; system?: unknown }
 
 // Plain CommonJS shipped in the agent image, not part of this package.
 const loaderPath = '../../../../docker/agent-base/tool-loader.js'
-const { LOADER_TOOL, applyToolLoader, runLoadTool } = createRequire(import.meta.url)(
+const { LOADER_TOOL, applyToolLoader, runLoadTool, pinList } = createRequire(import.meta.url)(
 	loaderPath,
 ) as {
 	LOADER_TOOL: string
 	applyToolLoader: (
 		payload: Payload,
-		opts: { file: string; log: (line: string) => void },
+		opts: { file: string; log: (line: string) => void; pin?: Set<string> },
 	) => Payload
 	runLoadTool: (args: unknown, file: string) => string
+	pinList: (env: Record<string, string>) => Set<string>
 }
 const { createProxyServer } = createRequire(import.meta.url)(
 	'../../../../docker/agent-base/strip-images-proxy.js',
@@ -294,5 +295,36 @@ describe('proxy with the tool loader', () => {
 	it('forwards the request byte for byte when the loader is off', async () => {
 		const body = JSON.stringify(request())
 		expect(await through(false, body)).toBe(body)
+	})
+})
+
+describe('pin list', () => {
+	it('keeps a pinned tool in full from the first request, and defers the rest', () => {
+		const tool = (name: string) => ({ name, description: name, input_schema: { type: 'object' } })
+		const payload = {
+			tools: [
+				tool('Bash'),
+				tool(LOADER_TOOL),
+				tool('mcp__maskin__post_conversation_message'),
+				tool('mcp__maskin__get_objects'),
+			],
+			messages: [],
+		}
+		const out = applyToolLoader(payload, {
+			file: `${tmpdir()}/pin-catalog-${process.pid}.json`,
+			log: () => {},
+			pin: new Set(['mcp__maskin__post_conversation_message']),
+		}) as { tools: { name: string; description: string }[] }
+		const names = out.tools.map((t) => t.name)
+		expect(names).toContain('mcp__maskin__post_conversation_message')
+		expect(names).not.toContain('mcp__maskin__get_objects')
+		const loader = out.tools.find((t) => t.name === LOADER_TOOL)
+		expect(loader?.description).toContain('get_objects')
+		expect(loader?.description).not.toContain('post_conversation_message')
+	})
+
+	it('reads the list from MASKIN_TOOL_PIN, and is empty without it', () => {
+		expect([...pinList({ MASKIN_TOOL_PIN: 'a, b,,c' })]).toEqual(['a', 'b', 'c'])
+		expect(pinList({}).size).toBe(0)
 	})
 })

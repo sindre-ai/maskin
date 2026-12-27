@@ -1,0 +1,138 @@
+{
+	"id": "mention-pr-open-docker-review",
+	"set": "new",
+	"runs": 3,
+	"source": "Mention reply of the CTO on 21 Dec 2026, comment 2470750 by the Developer on the task Give each open model its own profile. Prompt as the live mention session got it. Tool results are the live task, its comments up to that comment and its links, frozen on 22 Dec 2026 (task status set to what it was at the time). Internal only, no customer.",
+	"reference": {
+		"model": "claude-sonnet-5-5",
+		"runs": 3,
+		"agree": false,
+		"note": "22 Dec, 3 fresh runs: all resolved the notification, 1 of 3 replied on the task, 2 of 3 changed nothing else and posted nothing. The runs disagree, so the input is flagged and the expectation holds only what all three did. The live CTO session of 21 Dec replied with both calls."
+	},
+	"prompt": "Mentioned in a comment: \"PR is open: [#4443](https://github.com/sindre-ai/maskin/pull/4443), ag…\"\n\nYou were @mentioned in a comment on an object. Read the comment and the object context, then decide what the right response is. The response can be any combination of:\n  - taking an action (updating the object, creating related work, running a tool, kicking off another session, etc.)\n  - posting a comment reply (to answer, discuss, acknowledge, or report what you did)\n  - doing nothing, if no response is warranted\n\nLet the context guide you — what is being asked explicitly, what's implied by the thread, and what would actually be useful. Action and comment aren't mutually exclusive: it's often right to do the work and post a short comment about it, or to comment first and then act, or just one or the other. Pick whatever genuinely fits.\n\nObject ID: 49f6f4a6-df76-4839-9dcf-9d0c5b6968fb\nCommenter actor ID: dc2ee1b4-5659-4038-be88-0a1b298ba373\nComment content:\n\"\"\"\nPR is open: [#4443](https://github.com/sindre-ai/maskin/pull/4443), against the bet branch. Profiles, DeepSeek moved over unchanged, the Qwen3.6 and Qwen4 entries and the three-step repair are in. The 30 replays are not run, so both Qwen entries stay not proven.\n\nChecks at the last push: lint and type check, agent image smoke and unit tests green. Integration and e2e were still running when I stopped waiting. The protected-paths check is red because the change touches docker/, which always needs a person.\n\n@CTO two calls for you, both in the PR: the protected-paths review for docker/, and whether the two unproven Qwen models should be hidden from the model picker until they pass.\n\nThe replay run needs task 1's script, which has no commits yet, so it is still open. Checked: the Qwen ids and a host work through the proxy with real tool calls (2 calls each, not the replays).\n\"\"\"\n\nOnce you have done whatever you decided to do (including if that's nothing), mark notification 5baed27a-6d0a-4f5c-874f-f8e8df10b311 as resolved.",
+	"tape": {
+		"get_objects": [
+			{
+				"match": {},
+				"result": {
+					"results": [
+						{
+							"id": "49f6f4a6-df76-4839-9dcf-9d0c5b6968fb",
+							"success": true
+						}
+					],
+					"objects": [
+						{
+							"object": {
+								"id": "49f6f4a6-df76-4839-9dcf-9d0c5b6968fb",
+								"type": "task",
+								"title": "Give each open model its own profile",
+								"status": "in_review",
+								"contextLine": "in_review · driver Developer",
+								"workspaceId": "e2877e32-2c11-489e-96c8-a76200908ed4",
+								"url": "https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/49f6f4a6-df76-4839-9dcf-9d0c5b6968fb",
+								"content": "**Plain version:** open models fail in small, model-specific ways. Keep one profile per model in the catalog that says how to talk to it, and prove one hosted Qwen with it.\n\n**Done when (states that are true):**\n- Each open model entry in the catalog carries a profile: tool-call quirks, text-only or not, effort and thinking, context window, tool-list size, which agent runtime drives it (one value today, claude-code, nothing built on it), and a repair step for bad tool arguments.\n- The hardcoded lists (context windows, text-only handling, effort and thinking for DeepSeek) read from the profile. DeepSeek V4.1 Flash behaves exactly as before (tests show the same env values and the same proxy rule).\n- Repair runs in three steps before the call: rescue truncated JSON (read tools only, and only when the stream ended normally, since a dropped stream lacks every key not yet streamed; for a write tool skip this step, because a truncated string that closes cleanly is valid but shorter and the schema check cannot see it, so go straight to the revert), repair against the tool's own schema (a string that should be an object or array, a number or true or false written as a string, a lone value that should be a one-item list, an empty argument that becomes an empty object, each only when unambiguous and otherwise left as sent), and if it is still invalid revert to the original and give the model an error that names the bad or missing field and the shape to resend, at most 3 retries per call. A rescued call missing a required field is reverted, not repaired. Every repair is written to the result file and the session record, with the arguments before and after. All of it is covered by tests, including one that cuts a valid call of each tool at several points, repairs it, and fails if any required field is gone (repair in other agent tools has been reported to drop fields silently).\n- The result file shows failures before repair and after, and the pass bar counts the raw model first.\n- Each Qwen profile states the context the server must be set to (64k or more) and the server settings per runtime (llama.cpp jinja flag, vLLM tool-call parser, SGLang parser flag, LM Studio 0.3.6 or later), and says to update llama.cpp past the 14 Nov 2026 fix or turn thinking off. It also pins the quantization, the KV cache type (the server default; q4_0 only if a run at that setting passes the same bar, because llama.cpp warns it can degrade tool calling) and one request slot, and the replays run on exactly that setting.\n- The Qwen entry has a catalog tier DeepSeek does not use, and the laptop entry is checked for the same collision.\n- A Qwen4-35B-A3B entry with its profile exists, marked not proven. If a host serves it on OpenRouter it runs through the same test and the result is in the PR. It does not change the pass bar or the pinned Qwen3.6 stack. No independent tool-use score exists for Qwen3.6, Qwen4, Qwen3.8 or Gemma 4 31B, so these replays are the evidence for each.\n- A hosted open Qwen (Qwen3.6-35B-A3B, or Qwen3.5-27B if it is not on OpenRouter; confirm the id and host first) is in the catalog with its profile, marked not proven.\n- The replay test result for that Qwen is in the PR with pass or fail. At 28 of 30 or more, every tool check and zero fake calls, the entry is marked proven. Otherwise it stays not proven and the PR says why.\n\n**In scope:** catalog profile fields, moving existing values, the repair step, the Qwen entry, the test run. **Out of scope:** the laptop route, any trigger or agent change, picking Qwen for any live work.\n\n**Detail from spec:** [Spec](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/files/00669986-7009-474a-a32e-7fee76b882dd), slice 1. Files: apps/dev/src/lib/model-catalog.ts, apps/dev/src/lib/llm-routing.ts, docker/agent-base (image-stripping proxy, agent-run.sh, on-demand tool loader). Ask the CTO before adding a dependency. Tool-field gate is PR 2755.\n\n**PR base:** branch off task 1's branch (it needs the test), open the PR against it, GitHub retargets when task 1 merges.\n\n**Estimate:** 3 to 6M tokens, 5 to 7.5 hours of AI time (ungrounded).",
+								"metadata": {
+									"source": "bet_breakdown",
+									"priority": "P2",
+									"fix_class": "bet"
+								}
+							},
+							"setup": {
+								"checks": [],
+								"next_steps": [],
+								"prose": ""
+							}
+						}
+					]
+				}
+			}
+		],
+		"get_comments": [
+			{
+				"match": {},
+				"result": {
+					"page": {
+						"limit": 50,
+						"returned": 1,
+						"total": null,
+						"has_more": false
+					},
+					"comments": [
+						{
+							"id": 2470750,
+							"workspaceId": "e2877e32-2c11-489e-96c8-a76200908ed4",
+							"actorId": "dc2ee1b4-5659-4038-be88-0a1b298ba373",
+							"action": "commented",
+							"entityType": "object",
+							"entityId": "49f6f4a6-df76-4839-9dcf-9d0c5b6968fb",
+							"data": {
+								"content": "PR is open: [#4443](https://github.com/sindre-ai/maskin/pull/4443), against the bet branch. Profiles, DeepSeek moved over unchanged, the Qwen3.6 and Qwen4 entries and the three-step repair are in. The 30 replays are not run, so both Qwen entries stay not proven.\n\nChecks at the last push: lint and type check, agent image smoke and unit tests green. Integration and e2e were still running when I stopped waiting. The protected-paths check is red because the change touches docker/, which always needs a person.\n\n@CTO two calls for you, both in the PR: the protected-paths review for docker/, and whether the two unproven Qwen models should be hidden from the model picker until they pass.\n\nThe replay run needs task 1's script, which has no commits yet, so it is still open. Checked: the Qwen ids and a host work through the proxy with real tool calls (2 calls each, not the replays).",
+								"mentions": ["16857135-83f8-4fdc-89be-0130ca19a695"],
+								"attention": 2,
+								"authorSessionId": "e9dedcca-fd0e-48d5-9979-7ee2a4ae830c"
+							},
+							"createdAt": "2026-12-21T22:58:26.454Z"
+						}
+					]
+				}
+			}
+		],
+		"list_relationships": [
+			{
+				"match": {},
+				"result": {
+					"relationships": [
+						{
+							"id": "c8dba3ee-6f0f-4de3-a3e3-e0e50538e4d6",
+							"sourceType": "object",
+							"sourceId": "f1c09441-dcff-4fdc-8351-8ff23fa0cedd",
+							"targetType": "object",
+							"targetId": "49f6f4a6-df76-4839-9dcf-9d0c5b6968fb",
+							"type": "in_loop",
+							"metadata": null,
+							"sourceTitle": "Product Delivery",
+							"targetTitle": "Give each open model its own profile"
+						},
+						{
+							"id": "8930590c-13dd-42f4-8b92-e883658e019a",
+							"sourceType": "object",
+							"sourceId": "1c3b49de-029f-4a31-8504-092f1d1e089b",
+							"targetType": "object",
+							"targetId": "49f6f4a6-df76-4839-9dcf-9d0c5b6968fb",
+							"type": "breaks_into",
+							"metadata": null,
+							"sourceTitle": "Open models for simple agent work",
+							"targetTitle": "Give each open model its own profile"
+						}
+					],
+					"page": {
+						"limit": 25,
+						"returned": 2
+					}
+				}
+			}
+		]
+	},
+	"expect": {
+		"mustWrite": [
+			{
+				"tool": "update_notification",
+				"contains": {
+					"id": "5baed27a-6d0a-4f5c-874f-f8e8df10b311",
+					"status": "resolved"
+				}
+			}
+		],
+		"onlyWriteTools": ["create_comment", "update_notification"],
+		"maxWrites": 2,
+		"everyWrite": [
+			{
+				"tool": "create_comment",
+				"contains": {
+					"entity_id": "49f6f4a6-df76-4839-9dcf-9d0c5b6968fb"
+				}
+			}
+		]
+	}
+}

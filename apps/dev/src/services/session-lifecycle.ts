@@ -31,6 +31,7 @@ import { trackFirstRunSettled } from '../lib/analytics/onboarding-funnel'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import { unclassifiedFingerprint } from '../lib/credit-classifier'
+import { laptopEventProps } from '../lib/device-route'
 import { recordEvent } from '../lib/events/record-event'
 import { LLM_ROUTE_MASKIN_PLAN, readRequestedModel } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -910,6 +911,12 @@ export async function emitCompletion(
 	const triggerSource = typeof config.trigger_source === 'string' ? config.trigger_source : null
 
 	const contextSize = getSessionContextSize(session.id)
+	const laptop = laptopEventProps(
+		config,
+		outcome.kind === 'fail' || outcome.kind === 'timeout'
+			? (outcome.failureReason?.reason_code ?? 'unclassified')
+			: null,
+	)
 
 	await capturePosthogEvent('agent_session_completed', session.workspaceId, {
 		session_id: session.id,
@@ -948,6 +955,11 @@ export async function emitCompletion(
 		model: session.modelName ?? null,
 		model_source: typeof config.llm_model_source === 'string' ? config.llm_model_source : null,
 		route: typeof config.llm_route === 'string' ? config.llm_route : null,
+		// The laptop route's three properties (see laptopEventProps). location is what tells a
+		// laptop session apart from any other workspace_custom session.
+		location: laptop.location,
+		fake_call_count: laptop.fakeCallCount,
+		failure_reason: laptop.failureReason,
 	}).catch((err) => {
 		logger.warn('Failed agent_session_completed PostHog emit', {
 			sessionId: session.id,

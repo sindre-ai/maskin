@@ -558,3 +558,29 @@ describe('unclassifiedFingerprint', () => {
 		)
 	})
 })
+
+describe('classifySessionExit on the laptop route', () => {
+	const marker =
+		'API Error: 400 {"error":{"message":"[maskin-device:device_unreachable] The machine did not answer."}}'
+
+	it('reads the proxy stop marker as device_unreachable, only for a laptop session', () => {
+		expect(classifySessionExit(marker, 1, { deviceRoute: true })?.reason_code).toBe(
+			'device_unreachable',
+		)
+		// A session that only read the marker as text is not classified by it.
+		expect(classifySessionExit(marker, 1)?.reason_code).not.toBe('device_unreachable')
+	})
+
+	it('reads the line agent-run.sh prints, and the repeated-call stop', () => {
+		expect(
+			classifySessionExit('[maskin-device] stopped=repeated_call', 1, { deviceRoute: true })
+				?.reason_code,
+		).toBe('device_repeated_call')
+	})
+
+	it('leaves a clean exit alone', () => {
+		expect(classifySessionExit(marker, 0, { deviceRoute: true })?.reason_code).not.toBe(
+			'device_unreachable',
+		)
+	})
+})
