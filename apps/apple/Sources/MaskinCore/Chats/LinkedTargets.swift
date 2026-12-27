@@ -374,23 +374,29 @@ public enum LinkedMessageLayout {
 		listLine.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
 	}
 
-	/// The cards that go under the message: the targets linked inside a sentence (or beyond the ones
-	/// drawn in place), as many as still fit under `limit` once the cards drawn in place are counted,
-	/// in the order the message links them. None of them is drawn in place, and none is in `skipping`.
+	/// The cards that go under the message. A link inside a sentence is a chip and nothing more, with
+	/// two exceptions: the one text card for the first object linked in a sentence (when no object is
+	/// already a card in place), because it carries an edit, and any target `needsAction` names (a
+	/// draft to approve), because the person has something to do there. At most as many as still fit
+	/// under `limit` once the cards drawn in place are counted, in the order the message links them.
+	/// None of them is drawn in place, and none is in `skipping`.
 	public static func appended(
 		message markdown: String, parts: [LinkedMessagePart], isCard: (LinkedTarget) -> Bool,
-		limit: Int = maxCardsPerMessage, skipping: Set<String> = []
+		limit: Int = maxCardsPerMessage, skipping: Set<String> = [], needsAction: (LinkedTarget) -> Bool = { _ in false }
 	) -> [LinkedTarget] {
-		let drawn = Set(
-			parts.compactMap { part -> String? in
-				if case .card(let target) = part { return target.key }
-				return nil
-			})
+		var drawn = Set<String>()
+		var objectInPlace = false
+		for case .card(let target) in parts {
+			drawn.insert(target.key)
+			if target.kind == .object { objectInPlace = true }
+		}
 		let room = max(0, limit - drawn.count)
 		let remaining = LinkedTarget.extract(from: markdown).filter {
 			!drawn.contains($0.key) && !skipping.contains($0.key) && isCard($0)
 		}
-		return Array(remaining.prefix(room))
+		let textCard = objectInPlace ? nil : remaining.first { $0.kind == .object }
+		let kept = remaining.filter { $0 == textCard || needsAction($0) }
+		return Array(kept.prefix(room))
 	}
 }
 

@@ -32,7 +32,7 @@ private let longRequest = """
 @MainActor
 @Suite("Handoff open row renders")
 struct HandoffOpenRowSnapshotTests {
-	/// What the app gives a link to a looked-up bet: its type and status, which are what draw the chip's two dots.
+	/// What the app gives a link to a looked-up bet: its type and status, which draw the chip's dot and ring.
 	/// Without them the link falls back to a bold grey word, which the app never shows for an object.
 	private static let linkInfo = MarkdownLinkInfo(
 		symbol: "scope", kindLabel: "Bet", title: "Importer rollout", objectType: "bet", status: "active")
@@ -81,7 +81,7 @@ struct HandoffOpenRowSnapshotTests {
 		// The request has a title line, a body of more than six lines, and a link to show as a chip.
 		#expect(session.requestBody.split(whereSeparator: \.isNewline).count > 6)
 		#expect(session.requestBody.contains("](https://maskin.io/"))
-		#expect(Self.linkInfo.objectType != nil && MarkdownChip.statusDot(for: Self.linkInfo.status) != nil)
+		#expect(Self.linkInfo.objectType != nil && MarkdownChip.statusStage(for: Self.linkInfo.status) != nil)
 		for width in [402.0, 820.0] {
 			try await render(
 				HandoffGroup(entries: [HandoffEntry(session)], startOpen: true), width: width, dark: dark,
