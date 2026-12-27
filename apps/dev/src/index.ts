@@ -147,12 +147,19 @@ const db = createDb(databaseUrl, {
 			{ runningQueries, sql, reason },
 		)
 	},
-	onQueryTimeout: ({ timeoutMs, inFlight, sql }) => {
-		logger.error('DB query got no response', {
+	onQueryRetry: ({ sql }) => {
+		logger.info('DB read sent again on another connection after it got no answer', { sql })
+	},
+	onQueryTimeout: ({ timeoutMs, inFlight, sql, willRetry }) => {
+		// A read that is sent again usually succeeds, and then nobody saw an error: a warning is
+		// enough. The error (and its Sentry issue) is for a query that was given up on.
+		const log = willRetry ? logger.warn : logger.error
+		log('DB query got no response', {
 			timeoutMs,
 			inFlight,
 			poolSize: dbPoolSize,
 			sql,
+			willRetry,
 		})
 		// Ask the database itself what its connections are doing, from a connection of our own,
 		// so the next stall leaves that evidence in the logs before anyone redeploys.
