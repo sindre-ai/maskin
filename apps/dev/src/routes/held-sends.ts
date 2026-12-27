@@ -1,7 +1,12 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { heldSends, objects } from '@maskin/db/schema'
-import { HELD_SEND_CANCEL_REASONS, HELD_SEND_STATUSES } from '@maskin/shared'
+import {
+	HELD_SEND_CANCEL_REASONS,
+	HELD_SEND_STATUSES,
+	heldSendActions,
+	heldSendStatusLine,
+} from '@maskin/shared'
 import { and, desc, eq } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { cancelHeldSend, markNotGone, putBackRow } from '../lib/held-sends/cancel'
@@ -36,11 +41,18 @@ const heldSendSchema = z.object({
 	dropped_from_tier: z.string().nullable(),
 	dropped_to_tier: z.string().nullable(),
 	put_back_at: z.string().nullable(),
+	/** One honest sentence: "Waiting, cancel until 14:20" or "Sent 14:20". */
+	status_line: z.string(),
+	/** The taps open now. Cancel only while it waits, Mark wrong only after it went. */
+	actions: z.object({ cancel: z.boolean(), mark_wrong: z.boolean() }),
+	released_at: z.string().nullable(),
+	hold_until_digest: z.boolean(),
+	digest_opened_at: z.string().nullable(),
 })
 
 type HeldRow = typeof heldSends.$inferSelect
 
-const present = (r: HeldRow) => ({
+const present = (r: HeldRow, timezone: string | null) => ({
 	id: r.id,
 	object_id: r.objectId,
 	kind: r.kind,
@@ -52,6 +64,16 @@ const present = (r: HeldRow) => ({
 	dropped_from_tier: r.droppedFromTier ?? null,
 	dropped_to_tier: r.droppedToTier ?? null,
 	put_back_at: r.putBackAt?.toISOString() ?? null,
+	status_line: heldSendStatusLine({
+		status: r.status,
+		releaseAt: r.releaseAt,
+		settledAt: r.settledAt,
+		timezone,
+	}),
+	actions: heldSendActions(r.status),
+	released_at: r.status === 'released' ? (r.settledAt?.toISOString() ?? null) : null,
+	hold_until_digest: r.holdUntilDigest,
+	digest_opened_at: r.digestOpenedAt?.toISOString() ?? null,
 })
 
 const listRoute = createRoute({
@@ -90,7 +112,8 @@ objectHeldSendsRoutes.openapi(listRoute, async (c) => {
 		.where(and(eq(heldSends.objectId, id), eq(heldSends.workspaceId, object.workspaceId)))
 		.orderBy(desc(heldSends.createdAt))
 		.limit(50)
-	return c.json({ held_sends: rows.map(present) }, 200)
+	const timezone = await timezoneOf(db, c.get('actorId'))
+	return c.json({ held_sends: rows.map((r) => present(r, timezone)) }, 200)
 })
 
 const idParam = z.object({ id: z.string().uuid() })
@@ -180,7 +203,7 @@ app.openapi(cancelRoute, async (c) => {
 	}
 	return c.json(
 		{
-			held_send: present(outcome.held),
+			held_send: present(outcome.held, await timezoneOf(db, actorId)),
 			drop: outcome.drop.result,
 			dropped_from_tier: outcome.drop.result === 'dropped' ? outcome.drop.from : null,
 			dropped_to_tier: outcome.drop.result === 'dropped' ? outcome.drop.to : null,
@@ -247,9 +270,9 @@ const notGoneRoute = createRoute({
 	path: '/{id}/not-gone',
 	'x-viewer-policy': 'writer',
 	tags: ['Held sends'],
-	summary: 'Tap that a released send should not have gone',
+	summary: 'Mark a released send wrong',
 	description:
-		'A person says a send that already went out should not have. The rule row it came from drops one tier, once per action (a cancel, a bounce or a complaint on the same action does not drop it twice). The optional reason (wrong or changed_mind) is kept on the decision record.',
+		'The Mark wrong tap. A person says a send that already went out should not have. The rule row it came from drops one tier, once per action (a cancel, a bounce or a complaint on the same action does not drop it twice). The optional reason (wrong or changed_mind) is kept on the decision record.',
 	request: {
 		params: idParam,
 		body: {
@@ -318,10 +341,7 @@ app.openapi(notGoneRoute, async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Held send not found'), 404)
 	}
 	return c.json(
-		createApiError(
-			'CONFLICT',
-			'This send has not been released. Cancel is the tap while it waits.',
-		),
+		createApiError('CONFLICT', 'This send has not gone out yet. Cancel is the tap while it waits.'),
 		409,
 	)
 })
@@ -335,6 +355,11 @@ const lineSchema = z.object({
 	tier: z.enum(['check_then_do', 'do_and_tell']),
 	at: z.string(),
 	why_path: z.string(),
+	status_line: z.string(),
+	release_at: z.string(),
+	actions: z.object({ cancel: z.boolean(), mark_wrong: z.boolean() }),
+	hold_until_digest: z.boolean(),
+	digest_opened_at: z.string().nullable(),
 	taps: z.object({ not_gone: z.string().nullable(), put_back: z.string().nullable() }),
 	cancel_reason: z.enum(HELD_SEND_CANCEL_REASONS).nullable().optional(),
 	ask_cause: z.string().nullable().optional(),

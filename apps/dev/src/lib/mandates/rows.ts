@@ -48,6 +48,8 @@ export interface SetMandateParams {
 	actionTypes?: string[] | null
 	/** 'earned' is a person accepting the digest's standing-rule offer. Defaults to 'person'. */
 	source?: 'person' | 'earned'
+	/** Hold this row's sends until the next digest (24 hours at most) instead of 15 minutes. */
+	holdUntilDigest?: boolean
 }
 
 export class MandateWriteRefused extends Error {}
@@ -74,6 +76,7 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 		source: p.source ?? ('person' as const),
 		setBy: p.actorId,
 		cause: null,
+		holdUntilDigest: p.holdUntilDigest ?? false,
 	}
 	// Matched in memory because the null scopes (any agent, any audience, any initiator) are part of
 	// the key.

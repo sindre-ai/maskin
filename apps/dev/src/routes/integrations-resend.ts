@@ -483,7 +483,7 @@ app.openapi(sendRoute, async (c) => {
 		return c.json(
 			{
 				held: true,
-				message: heldSendMessage(),
+				message: heldSendMessage(held.windowSeconds, held.holdUntilDigest),
 				release_at: held.releaseAt.toISOString(),
 			},
 			200,

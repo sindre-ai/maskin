@@ -45,6 +45,7 @@ const rowSchema = z.object({
 		.nullable()
 		.optional(),
 	source: z.enum(['person', 'earned']).optional(),
+	hold_until_digest: z.boolean().optional(),
 })
 
 const previewSchema = z.object({
@@ -179,6 +180,7 @@ app.openapi(setRowRoute, async (c) => {
 			maxPerDay: body.max_per_day ?? null,
 			actionTypes: body.action_types,
 			source: body.source,
+			holdUntilDigest: body.hold_until_digest,
 		})
 		// One rung change, ids and counts only: no names, no text. Not sent when nothing moved.
 		if (before?.tier !== body.tier) {
