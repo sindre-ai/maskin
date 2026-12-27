@@ -3248,18 +3248,22 @@ app.openapi(restoreConversationRoute, (async (c) => {
 
 	let restored: { id: string } | undefined
 	try {
-		;[restored] = await db
-			.update(conversations)
-			.set({ deletedAt: null, deletedBy: null, updatedAt: new Date() })
-			.where(
-				and(
-					eq(conversations.id, id),
-					eq(conversations.workspaceId, workspaceId),
-					isNotNull(conversations.deletedAt),
-					gt(conversations.deletedAt, chatRestoreCutoff()),
-				),
-			)
-			.returning({ id: conversations.id })
+		// In a transaction of its own (a savepoint when the request already runs in one): a failed
+		// statement that is only caught would still fail the request's transaction at the end.
+		;[restored] = await db.transaction((tx) =>
+			tx
+				.update(conversations)
+				.set({ deletedAt: null, deletedBy: null, updatedAt: new Date() })
+				.where(
+					and(
+						eq(conversations.id, id),
+						eq(conversations.workspaceId, workspaceId),
+						isNotNull(conversations.deletedAt),
+						gt(conversations.deletedAt, chatRestoreCutoff()),
+					),
+				)
+				.returning({ id: conversations.id }),
+		)
 	} catch (err) {
 		// The DM or subject chat was made again after the delete, and the unique index holds it.
 		const code =
