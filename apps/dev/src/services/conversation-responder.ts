@@ -8,7 +8,7 @@ import {
 	sessions,
 } from '@maskin/db/schema'
 import { HUMAN_MESSAGE_STYLE_SHORT, decideWakes } from '@maskin/shared'
-import { and, count, desc, eq, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, isNull, lt, lte, ne, notInArray, sql } from 'drizzle-orm'
 import { isHumanPaused } from '../lib/agent-pause'
 import { trackChatSessionSeeded } from '../lib/analytics/chat-session-events'
 import {
@@ -127,6 +127,11 @@ export async function evaluateAndRespond(ctx: {
 		 */
 		targetAgentId?: string
 		/**
+		 * Agents that already have this message by another route (a thread reply written into
+		 * their sub-chat), so the chat must not wake them a second time.
+		 */
+		skipAgentIds?: string[]
+		/**
 		 * Do not apply the consecutive-agent-messages cap. Set for a finished sub-chat's result,
 		 * which must always wake the agent that started it: it is one message, not a ping-pong.
 		 */
@@ -172,6 +177,9 @@ export async function evaluateAndRespond(ctx: {
 				ne(conversationParticipants.actorId, message.actorId),
 				options?.targetAgentId
 					? eq(conversationParticipants.actorId, options.targetAgentId)
+					: undefined,
+				options?.skipAgentIds?.length
+					? notInArray(conversationParticipants.actorId, options.skipAgentIds)
 					: undefined,
 			),
 		)
