@@ -213,6 +213,43 @@ describe('letter file sink (real database, fake storage)', () => {
 		await expect(sink.save(letter('LET-10'))).rejects.toThrow('storage down')
 	})
 
+	it('adds a PDF next to a text letter, once, and the original stays', async () => {
+		const storage = createStorage()
+		const sink = createLetterFileSink({
+			db,
+			storage: storage as never,
+			workspaceId,
+			actorId: getTestActorId(),
+		})
+		const textLetter = letter('LET-11', {
+			files: [{ name: 'brev.txt', mime: 'text/plain', content: 'Kære virksomhed' }],
+		})
+		await sink.save(textLetter)
+		await sink.save(textLetter)
+		const rows = await letterRows('LET-11')
+		expect(rows.map((r) => r.name).sort()).toEqual([
+			'Afgørelse - brev.txt',
+			'Afgørelse - brev.txt.pdf',
+			'Afgørelse - memo (raw).xml',
+		])
+		const pdf = rows.find((r) => r.mimeType === 'application/pdf')
+		expect((await storage.get(pdf?.storageKey ?? '')).subarray(0, 5).toString()).toBe('%PDF-')
+	})
+
+	it('adds no PDF when the letter already has one', async () => {
+		const storage = createStorage()
+		const sink = createLetterFileSink({
+			db,
+			storage: storage as never,
+			workspaceId,
+			actorId: getTestActorId(),
+		})
+		await sink.save(letter('LET-12'))
+		expect(
+			(await letterRows('LET-12')).filter((r) => r.mimeType === 'application/pdf'),
+		).toHaveLength(1)
+	})
+
 	it('stores sender HTML as plain text so it is never rendered', async () => {
 		const storage = createStorage()
 		const sink = createLetterFileSink({
@@ -266,7 +303,8 @@ describe('poller with the file sink against the mock', () => {
 			const ok = await poller.runCycle()
 			expect(ok.done).toEqual(['LET-7'])
 			expect(mock.receipts).toEqual(['LET-7'])
-			expect(await letterRows('LET-7')).toHaveLength(2)
+			// memo xml, the text attachment, and the PDF made from it
+			expect(await letterRows('LET-7')).toHaveLength(3)
 		} finally {
 			await mock.close()
 		}
