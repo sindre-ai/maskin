@@ -26,6 +26,11 @@ struct AgentTagsTests {
 		#expect(AgentTagRules.adding(long, to: []) == .success([String(repeating: "a", count: 40)]))
 	}
 
+	@Test("the hint matches the web copy")
+	func hint() {
+		#expect(AgentTagRules.hint == "The first tag, A to Z, is the team.")
+	}
+
 	@Test("a duplicate in any case, a blank and an eleventh tag are refused")
 	func refused() {
 		#expect(AgentTagRules.adding("growth", to: ["Growth"]) == .failure(.duplicate))

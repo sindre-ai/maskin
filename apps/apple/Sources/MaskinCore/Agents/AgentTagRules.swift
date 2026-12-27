@@ -9,7 +9,7 @@ public enum AgentTagRules {
 
 	public static let duplicateMessage = "Already on this agent."
 	public static let tooManyMessage = "An agent can have up to \(maxCount) tags."
-	public static let hint = "An agent's team is its first tag in A to Z order, so it sits in one team."
+	public static let hint = "The first tag, A to Z, is the team."
 
 	/// The list after adding `raw`, or why it can't be added. A blank entry is `.blank` (nothing to
 	/// say to the person); a name already on the agent, in any case, is refused.
