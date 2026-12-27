@@ -3,6 +3,7 @@ import { actors, conversationParticipants, conversations, sessions } from '@mask
 import { buildWebAppHref, resolveWebAppBaseUrl } from '@maskin/shared'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { logger } from '../lib/logger'
+import { ownerDbFor } from '../lib/outlive-request'
 import { isNotSupportRelayActor } from '../lib/support-relay-marker'
 import { insertConversationMessage } from './conversation-messages'
 import { originConversationOf, resolveHumanBehindSession } from './session-origin'
@@ -99,7 +100,11 @@ async function directChatState(
 	db: Database,
 	args: { conversationId: string; workspaceId: string; humanId: string },
 ): Promise<'direct' | 'group' | 'missing'> {
-	const rows = await db
+	// On the owner connection: counting the participants needs every one of them, and the request's
+	// scope shows an actor only while it is a member of the workspace. A participant who is not
+	// (left the workspace, or the hidden relay actor of a support chat) would drop out of the count
+	// and make a group chat look direct. Reads one named chat and returns a verdict, never rows.
+	const rows = await ownerDbFor(db)
 		.select({
 			actorId: conversationParticipants.actorId,
 			type: actors.type,
