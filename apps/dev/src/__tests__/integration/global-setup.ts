@@ -177,7 +177,7 @@ beforeAll(async () => {
 	db = createDb(fileUrl)
 	// Only with INTEGRATION_RUNTIME_LOGIN=1: requests then run on the maskin_runtime login.
 	installRuntimeScope()
-	openRuntimeLogin(fileUrl, sql)
+	openRuntimeLogin(fileUrl, sql, db)
 
 	// Create a test actor to use across all integration tests
 	const [actor] = await sql`

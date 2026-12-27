@@ -40,8 +40,8 @@ export const OWNER_LOGIN_TEST_GROUPS: { what: string; why: string }[] = [
 		why: 'They react to events from every workspace and hold the owner db from boot.',
 	},
 	{
-		what: 'Tests that build the app on a drizzle handle over the raw owner client to capture its SQL (drizzle(sql, { logger }))',
-		why: 'They assert the text and plan of the queries a route issues; the runtime transaction would replace the handle that records them. The same queries run on the runtime login in every other test of the route.',
+		what: 'Tests that hand the app a db they built to measure, a handle over the raw owner client that captures SQL (drizzle(sql, { logger })) or a proxy that counts or fails queries',
+		why: 'They assert the queries a route issues on the handle they installed; the runtime transaction would replace it and the capture would see nothing. The same queries run on the runtime login in every other test of the route.',
 	},
 	{
 		what: 'Auth, membership and idempotency lookups',
@@ -51,10 +51,16 @@ export const OWNER_LOGIN_TEST_GROUPS: { what: string; why: string }[] = [
 
 let runtimeDb: Database | undefined
 let ownerSql: ReturnType<typeof postgres> | undefined
+let ownerDb: Database | undefined
 
 /** Opens this test file's runtime connection. Call after the file's database exists. */
-export function openRuntimeLogin(fileUrl: string, owner: ReturnType<typeof postgres>) {
+export function openRuntimeLogin(
+	fileUrl: string,
+	owner: ReturnType<typeof postgres>,
+	ownerDatabase?: Database,
+) {
 	if (!RUNTIME_LOGIN) return
+	ownerDb = ownerDatabase
 	const url = new URL(fileUrl)
 	url.username = 'maskin_runtime'
 	url.password = RUNTIME_LOGIN_PASSWORD
@@ -66,6 +72,7 @@ export async function closeRuntimeLogin() {
 	const db = runtimeDb
 	runtimeDb = undefined
 	ownerSql = undefined
+	ownerDb = undefined
 	if (db) await db.$client.end()
 }
 
@@ -99,12 +106,14 @@ export function installRuntimeScope() {
 					req: { header: (n: string) => string | undefined }
 				}
 				if (!runtimeDb || !ownerSql || ctx.get(SCOPED)) return next()
-				// A test that hands the app a handle built straight on the raw owner client
-				// (drizzle(sql, { logger })) is capturing the SQL the route issues. The scope would swap
-				// that handle for the runtime transaction and the capture would see nothing, so such an
-				// app stays on the owner login (see OWNER_LOGIN_TEST_GROUPS).
-				const appDb = ctx.get('db') as { $client?: unknown } | undefined
-				if (appDb?.$client === ownerSql) return next()
+				// A test that hands the app a handle it built to measure (drizzle(sql, { logger }) over the
+				// raw owner client, or a Proxy over the owner db that counts or fails queries) is looking
+				// at that handle: the scope would swap it for its own transaction and the test would see
+				// nothing. Such an app stays on the owner login (see OWNER_LOGIN_TEST_GROUPS).
+				const installed = ctx.get('db') as Database | undefined
+				if (installed && (installed as { $client?: unknown }).$client === ownerSql) return next()
+				if (ownerDb && installed && installed !== ownerDb && installed.$client === ownerDb.$client)
+					return next()
 				// What authMiddleware does for a header request: prove the caller is a member and
 				// record the role. workspaceScope only trusts a header once this is set.
 				const header = ctx.req.header('X-Workspace-Id')
