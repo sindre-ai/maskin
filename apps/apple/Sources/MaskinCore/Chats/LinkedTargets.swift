@@ -326,6 +326,12 @@ public enum LinkedMessageLayout {
 		}
 	}
 
+	/// The agents a message handed work to, as target keys. The handoff card under the message already
+	/// shows each of them, so a link to one stays a link and gets no agent card of its own.
+	public static func handedOffAgentKeys(_ sessions: [SpawnedSession]) -> Set<String> {
+		Set(sessions.filter { $0.pill != nil }.map { LinkedTarget(kind: .agent, uuid: $0.actorID).key })
+	}
+
 	/// The message's body as markdown and in-place cards. A stand-alone link whose target is not (yet)
 	/// a card stays in the text, so a link never vanishes; neighbouring text is merged back into one
 	/// block so a message with no card reads exactly as it did before. A target is drawn once in

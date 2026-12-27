@@ -237,6 +237,30 @@ struct LinkedTargetsTests {
 		#expect(under.map(\.uuid) == [two])
 	}
 
+	@Test("an agent a message handed work to stays a link, so its handoff card is the only card")
+	func handedOffAgentGetsNoCard() {
+		let handed = SpawnedSession(id: "s1", status: "running", actorID: one, actorName: "Dev", actionPrompt: "Fix it")
+		let other = LinkedTarget(kind: .agent, uuid: two)
+		let text = "[Dev](https://maskin.io/\(ws)/agents/\(one))\n\n[Rev](https://maskin.io/\(ws)/agents/\(two))"
+		let skipping = LinkedMessageLayout.handedOffAgentKeys([handed])
+		#expect(skipping == ["agent:\(one)"])
+		let parts = LinkedMessageLayout.parts(
+			segments: LinkedMessageSplitter.split(text), isCard: { _ in true }, skipping: skipping)
+		let cards = parts.compactMap { part -> LinkedTarget? in
+			if case .card(let target) = part { return target }
+			return nil
+		}
+		#expect(cards == [other])
+		let under = LinkedMessageLayout.appended(message: text, parts: parts, isCard: { _ in true }, skipping: skipping)
+		#expect(under.isEmpty)
+	}
+
+	@Test("a handoff the strip has no pill for does not hide the agent card")
+	func unpilledHandoffKeepsCard() {
+		let odd = SpawnedSession(id: "s2", status: "paused", actorID: one, actorName: "Dev", actionPrompt: "Wait")
+		#expect(LinkedMessageLayout.handedOffAgentKeys([odd]).isEmpty)
+	}
+
 	@Test("at most ten objects are looked up in a message, the rest stay plain")
 	func lookupCap() {
 		let objects = (1...12).map { LinkedTarget(kind: .object, uuid: String(format: "%08d-2222-3333-4444-555555555555", $0)) }

@@ -316,12 +316,14 @@ struct MessageRow: View {
 			if ownMessage, case .draft? = linked.item(for: target) { return false }
 			return true
 		}
-		let skipping = Set(
+		var skipping = Set(
 			targets.filter { target in
 				guard target.kind != .file, let owner = cardOwners[target.key], owner != message.id else { return false }
 				if case .draft? = linked.item(for: target) { return false }
 				return true
 			}.map(\.key))
+		// An agent this message handed work to is shown by its handoff card, wherever the link sits.
+		skipping.formUnion(LinkedMessageLayout.handedOffAgentKeys(message.spawnedSessions))
 		let parts = LinkedMessageLayout.parts(
 			segments: LinkedMessageSplitter.split(bodyText), isCard: isCard, limit: LinkedMessageLayout.maxCardsPerMessage,
 			skipping: skipping)

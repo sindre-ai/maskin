@@ -31,6 +31,7 @@ import {
 	supersededFailedReplyIds,
 } from '@/lib/failed-turns'
 import { groupHandoffsByNextMessage } from '@/lib/handed-off-strip'
+import { handedOffAgentIds, skipIdsWithHandoffs } from '@/lib/linked-card-holders'
 import { extractLinkedObjectIds, splitOwnLinks } from '@/lib/linked-objects'
 import { isTimelineMessage } from '@/lib/message-threads'
 import {
@@ -128,6 +129,12 @@ export function ThreadMessages({
 		if (!showHandoffCards) return new Map<number | 'end', typeof handoffs>()
 		return groupHandoffsByNextMessage(handoffs, timeline)
 	}, [handoffs, timeline, showHandoffCards])
+	// An agent a message handed work to is shown by that handoff card, so the message draws it as a
+	// chip only, not as an agent card as well.
+	const handedOffAgents = useMemo(
+		() => (showHandoffCards ? handedOffAgentIds(handoffs) : new Map<number, Set<string>>()),
+		[handoffs, showHandoffCards],
+	)
 	// The handoffs that sit before one message share one card.
 	const renderHandoffCards = (items: typeof handoffs | undefined) =>
 		items && items.length > 0 && threadsPane ? (
@@ -276,6 +283,18 @@ export function ThreadMessages({
 		[visibleMessages, ownActorId, workspaceId],
 	)
 	const linkedPlacements = useLinkedCardPlacements(workspaceId, cardMessages)
+	// What each message draws as a chip: ids another message holds the card for, and the agents its
+	// handoff card shows. Memoised so a message's markdown is not rebuilt on every render.
+	const skipIdsByMessage = useMemo(() => {
+		const byMessage = new Map<number, ReadonlySet<string> | undefined>()
+		for (const [id, placement] of linkedPlacements) {
+			byMessage.set(id, skipIdsWithHandoffs(placement.skipIds, handedOffAgents.get(id)))
+		}
+		for (const [id, agents] of handedOffAgents) {
+			if (!byMessage.has(id)) byMessage.set(id, skipIdsWithHandoffs(undefined, agents))
+		}
+		return byMessage
+	}, [linkedPlacements, handedOffAgents])
 
 	const scrollerRef = useRef<HTMLDivElement | null>(null)
 	const bottomAnchorRef = useRef<HTMLDivElement | null>(null)
@@ -668,7 +687,7 @@ export function ThreadMessages({
 												</div>
 											) : null
 										}
-										shownLinkedObjectIds={linkedPlacements.get(message.id)?.skipIds}
+										shownLinkedObjectIds={skipIdsByMessage.get(message.id)}
 										updatedLinkedObjectIds={linkedPlacements.get(message.id)?.updatedIds}
 										// Keyed by index as well as session: one session can put two
 										// turns under the same message (a result segment plus the
