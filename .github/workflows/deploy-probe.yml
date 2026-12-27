@@ -6,7 +6,8 @@ name: Deploy probe
 #
 # Needs two repository secrets, made by Infra & DevOps with a dedicated low-power probe actor in
 # a probe workspace: MASKIN_PROBE_API_KEY and MASKIN_PROBE_WORKSPACE_ID. Until they exist the
-# run stops at once with a clear error and probes nothing.
+# run stops at once with a clear error and probes nothing. On a push to main that missing-secrets
+# case ends green with a notice instead (main stays readable); a manual run still fails loudly.
 #
 # run kinds: deploy (push to main), migration (by hand, during a data or domain move) and
 # control (by hand, on a deploy that is known to drop requests, to prove the probe can see it).
@@ -36,14 +37,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 27
     steps:
-      - uses: actions/checkout@v6
+      - name: Check the probe secrets
+        id: secrets
+        env:
+          MASKIN_PROBE_API_KEY: ${{ secrets.MASKIN_PROBE_API_KEY }}
+          MASKIN_PROBE_WORKSPACE_ID: ${{ secrets.MASKIN_PROBE_WORKSPACE_ID }}
+        run: |
+          if [ -n "$MASKIN_PROBE_API_KEY" ] && [ -n "$MASKIN_PROBE_WORKSPACE_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::notice::Deploy probe skipped: MASKIN_PROBE_API_KEY and MASKIN_PROBE_WORKSPACE_ID are not set yet. Nothing was probed."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            # Manual run: let probe.mjs fail loudly with its own error.
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v6
         with:
           sparse-checkout: scripts/deploy-probe
-      - uses: actions/setup-node@v7
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-node@v7
         with:
           node-version: 20
 
       - name: Probe both domains until the new commit has answered for 60 seconds
+        if: steps.secrets.outputs.ready == 'true'
         env:
           MASKIN_PROBE_API_KEY: ${{ secrets.MASKIN_PROBE_API_KEY }}
           MASKIN_PROBE_WORKSPACE_ID: ${{ secrets.MASKIN_PROBE_WORKSPACE_ID }}
@@ -53,7 +73,7 @@ jobs:
         run: node scripts/deploy-probe/probe.mjs
 
       - name: Keep the CSV and summary for 30 days
-        if: always()
+        if: always() && steps.secrets.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: deploy-probe-${{ github.sha }}-${{ github.run_id }}
