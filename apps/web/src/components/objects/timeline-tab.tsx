@@ -5,11 +5,7 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { ObjectReference } from '@/components/shared/object-reference'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { COMPACT_CAPTURE_DELAY_MS, reportRouteError } from '@/components/shared/route-error'
-import {
-	DecidedFold,
-	findDecisionAnswer,
-	isDecidedFoldEligible,
-} from '@/components/timeline/decided-fold'
+import { DecidedFold, isDecidedFoldEligible } from '@/components/timeline/decided-fold'
 import { NewDivider } from '@/components/timeline/new-divider'
 import { PhaseDivider } from '@/components/timeline/phase-divider'
 import { type LifecyclePhase, phaseForStatus } from '@/components/timeline/phase-map'
@@ -659,18 +655,13 @@ export function TimelineTab({
 					{entry.kind === 'comment' ? (
 						(() => {
 							const replies = repliesByParent.get(entry.event.id) ?? []
-							const answer = findDecisionAnswer(entry.event, replies)
 							// D9 decided-fold applies only in the default (Object detail)
 							// path — the loops v4 polish variant keeps the full ActivityComment card.
-							const foldedAnswer =
-								!loopUnread && answer !== null && isDecidedFoldEligible(entry.event, replies)
-									? answer
-									: null
-							return foldedAnswer ? (
+							const folded = !loopUnread && isDecidedFoldEligible(entry.event, replies)
+							return folded ? (
 								<DecidedFold
 									event={entry.event}
 									replies={replies}
-									answer={foldedAnswer}
 									workspaceId={workspaceId}
 									objectId={object.id}
 									isUnread={unreadEventIds.has(entry.event.id)}

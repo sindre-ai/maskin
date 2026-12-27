@@ -1,5 +1,6 @@
 import {
 	DecidedFold,
+	decidedSummary,
 	findDecisionAnswer,
 	isDecidedFoldEligible,
 } from '@/components/timeline/decided-fold'
@@ -16,7 +17,12 @@ vi.mock('@tanstack/react-router', async () => {
 })
 
 vi.mock('@/hooks/use-actors', () => ({
-	useActors: () => ({ data: [{ id: 'actor-1', name: 'Ada', type: 'human' }] }),
+	useActors: () => ({
+		data: [
+			{ id: 'actor-1', name: 'Ada', type: 'human' },
+			{ id: 'human-1', name: 'Sebastian', type: 'human' },
+		],
+	}),
 	useActor: () => ({ data: undefined }),
 }))
 
@@ -92,6 +98,78 @@ describe('findDecisionAnswer', () => {
 	})
 })
 
+function answeredReply(
+	content: string,
+	answer: Record<string, unknown>,
+	createdAt = '2026-01-01T13:00:00Z',
+): EventResponse {
+	return buildEventResponse({
+		id: 100,
+		action: 'commented',
+		entityType: 'bet',
+		entityId: 'obj-1',
+		actorId: 'human-1',
+		createdAt,
+		data: {
+			content,
+			parentEventId: 42,
+			answer: { card_event_id: 42, answered_at: createdAt, ...answer },
+		},
+	})
+}
+
+describe('decidedSummary', () => {
+	it('reads the chosen option, who and when from the answer record on a tap', () => {
+		const reply = answeredReply('7-day window', {
+			via: 'tap',
+			option_label: '7-day window',
+			option_position: 1,
+		})
+		expect(decidedSummary(decisionEvent(), [reply])).toEqual({
+			answerText: '7-day window',
+			actorId: 'human-1',
+			at: '2026-01-01T13:00:00Z',
+		})
+	})
+
+	it('shows the first line of a typed answer', () => {
+		const reply = answeredReply('Ship it Monday\nand tell support', {
+			via: 'typed',
+			option_label: null,
+			option_position: null,
+		})
+		expect(decidedSummary(decisionEvent(), [reply])?.answerText).toBe('Ship it Monday')
+	})
+
+	it('shows No answer on a card that lapsed', () => {
+		const event = decisionEvent({
+			data: {
+				answer: {
+					card_event_id: 42,
+					via: 'lapsed',
+					option_label: null,
+					option_position: null,
+					answered_at: '2026-01-01T20:00:00Z',
+				},
+			},
+		})
+		expect(decidedSummary(event, [])).toEqual({
+			answerText: 'No answer',
+			actorId: null,
+			at: '2026-01-01T20:00:00Z',
+		})
+	})
+
+	it('falls back to the reply text for an answer from before the record existed', () => {
+		const old = replyEvent('Hold', '2026-01-01T13:00:00Z')
+		expect(decidedSummary(decisionEvent(), [old])?.answerText).toBe('Hold')
+	})
+
+	it('is null while the card is open', () => {
+		expect(decidedSummary(decisionEvent(), [])).toBeNull()
+	})
+})
+
 describe('isDecidedFoldEligible', () => {
 	const now = Date.parse('2026-01-02T00:00:00Z')
 
@@ -118,6 +196,46 @@ describe('DecidedFold row', () => {
 		window.localStorage.clear()
 	})
 
+	it('names who answered next to the question and the option', () => {
+		const reply = answeredReply('Hold', { via: 'tap', option_label: 'Hold', option_position: 2 })
+		render(
+			<DecidedFold
+				event={decisionEvent()}
+				replies={[reply]}
+				workspaceId="ws-1"
+				objectId="obj-1"
+				isUnread={false}
+			/>,
+			{ wrapper: createWorkspaceWrapper() },
+		)
+		expect(screen.getByText(/Ship the onboarding cut\? Hold · Sebastian/)).toBeInTheDocument()
+	})
+
+	it('shows No answer on a lapsed card', () => {
+		const event = decisionEvent({
+			data: {
+				answer: {
+					card_event_id: 42,
+					via: 'lapsed',
+					option_label: null,
+					option_position: null,
+					answered_at: '2026-01-01T20:00:00Z',
+				},
+			},
+		})
+		render(
+			<DecidedFold
+				event={event}
+				replies={[]}
+				workspaceId="ws-1"
+				objectId="obj-1"
+				isUnread={false}
+			/>,
+			{ wrapper: createWorkspaceWrapper() },
+		)
+		expect(screen.getByText(/Ship the onboarding cut\? No answer/)).toBeInTheDocument()
+	})
+
 	it('renders Decided, title, answer, time and the comment count folded by default', () => {
 		const event = decisionEvent()
 		const answer = replyEvent('Hold', '2026-01-01T13:00:00Z')
@@ -126,7 +244,6 @@ describe('DecidedFold row', () => {
 			<DecidedFold
 				event={event}
 				replies={[answer]}
-				answer={answer}
 				workspaceId="ws-1"
 				objectId="obj-1"
 				isUnread={false}
@@ -152,7 +269,6 @@ describe('DecidedFold row', () => {
 			<DecidedFold
 				event={event}
 				replies={[answer]}
-				answer={answer}
 				workspaceId="ws-1"
 				objectId="obj-1"
 				isUnread={false}
@@ -180,7 +296,6 @@ describe('DecidedFold row', () => {
 			<DecidedFold
 				event={event}
 				replies={[answer]}
-				answer={answer}
 				workspaceId="ws-1"
 				objectId="obj-1"
 				isUnread={false}
