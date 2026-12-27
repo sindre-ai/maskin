@@ -265,15 +265,19 @@ struct AccessPageView: View {
 	private func heldActionsSection(_ store: AccessPageStore) -> some View {
 		Section {
 			if store.heldActions.isEmpty {
-				Text("Nothing is waiting and nothing went out in the last day.")
-					.foregroundStyle(.secondary)
+				VStack(alignment: .leading, spacing: 4) {
+					Text("Nothing held")
+					Text("Actions that wait to go out show up here.")
+						.font(.footnote)
+				}
+				.foregroundStyle(.secondary)
 			}
 			ForEach(store.heldActions) { action in
 				VStack(alignment: .leading, spacing: 6) {
 					Text(action.title)
 					Text(action.statusLine).font(.footnote).foregroundStyle(.secondary)
 					if action.canCancel {
-						Button("Cancel") { Task { await store.tap(.cancel, on: action) } }
+						Button("Cancel it") { Task { await store.tap(.cancel, on: action) } }
 							.buttonStyle(.bordered)
 					}
 					if action.canMarkWrong {
@@ -285,7 +289,7 @@ struct AccessPageView: View {
 		} header: {
 			Text("Held actions")
 		} footer: {
-			Text("Actions that wait before they go out, and what went out in the last day.")
+			Text("Actions that wait to go out, and what settled in the last 7 days.")
 		}
 	}
 

@@ -7,7 +7,7 @@ import {
 	heldSendActions,
 	heldSendStatusLine,
 } from '@maskin/shared'
-import { and, desc, eq, gte, inArray, or } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, or } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { cancelHeldSend, markNotGone, putBackRow } from '../lib/held-sends/cancel'
 import { buildAutoActionDigest, timezoneOf } from '../lib/held-sends/digest'
@@ -25,8 +25,8 @@ import { isWorkspaceMember } from '../lib/workspace-auth'
 
 type Env = { Variables: { db: Database; actorId: string } }
 
-/** How long a sent action stays on the access page, where Mark wrong still makes sense. */
-const RECENTLY_SENT_MS = 24 * 60 * 60_000
+/** How long a settled action (sent, cancelled, asked, failed) stays on the access page. */
+const RECENTLY_SETTLED_MS = 7 * 24 * 60 * 60_000
 
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 /** Mounted under /api/objects: the list of one draft's held sends. */
@@ -130,7 +130,7 @@ const workspaceListRoute = createRoute({
 	tags: ['Held sends'],
 	summary: 'The held actions of a workspace',
 	description:
-		'The actions waiting in their undo window, then those that went out in the last 24 hours. Each carries its one honest sentence (status_line) and the taps open for it (actions), exactly as the digest does. Ids, kinds and times only, never message text.',
+		'Every action waiting in its undo window, then those that settled (sent, cancelled, asked, failed) in the last 7 days. Each carries its one honest sentence (status_line) and the taps open for it (actions), exactly as the digest does. Ids, kinds and times only, never message text.',
 	request: { headers: workspaceIdHeader },
 	responses: {
 		200: {
@@ -150,7 +150,7 @@ app.openapi(workspaceListRoute, async (c) => {
 	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
-	const since = new Date(Date.now() - RECENTLY_SENT_MS)
+	const since = new Date(Date.now() - RECENTLY_SETTLED_MS)
 	const rows = await db
 		.select()
 		.from(heldSends)
@@ -159,7 +159,14 @@ app.openapi(workspaceListRoute, async (c) => {
 				eq(heldSends.workspaceId, workspaceId),
 				or(
 					inArray(heldSends.status, ['held', 'claimed']),
-					and(eq(heldSends.status, 'released'), gte(heldSends.settledAt, since)),
+					and(
+						inArray(heldSends.status, ['released', 'cancelled', 'asked', 'failed']),
+						// A row that never got a settled time counts from its release time.
+						or(
+							gte(heldSends.settledAt, since),
+							and(isNull(heldSends.settledAt), gte(heldSends.releaseAt, since)),
+						),
+					),
 				),
 			),
 		)
@@ -175,13 +182,14 @@ app.openapi(workspaceListRoute, async (c) => {
 		for (const a of found) names.set(a.id, a.name)
 	}
 	const timezone = await timezoneOf(db, actorId)
-	// Waiting first, soonest release on top. Then what went out, newest first. The order follows
-	// the clock, not the names, because it is a timeline.
+	// Waiting first, soonest release on top. Then everything that settled, newest first. The order
+	// follows the clock, not the names, because it is a timeline.
+	const isWaiting = (status: string) => status === 'held' || status === 'claimed'
 	const waiting = rows
-		.filter((r) => r.status !== 'released')
+		.filter((r) => isWaiting(r.status))
 		.sort((a, b) => a.releaseAt.getTime() - b.releaseAt.getTime())
 	const sent = rows
-		.filter((r) => r.status === 'released')
+		.filter((r) => !isWaiting(r.status))
 		.sort((a, b) => (b.settledAt ?? b.releaseAt).getTime() - (a.settledAt ?? a.releaseAt).getTime())
 	return c.json(
 		{

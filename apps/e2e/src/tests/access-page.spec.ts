@@ -101,7 +101,7 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 			await expect(page.getByText('Waiting, cancel until 14:20')).toBeVisible({ timeout: 15000 })
 			await expect(page.getByText('Sent 14:05')).toBeVisible()
 			// Cancel only while it waits, Mark wrong only after it went.
-			await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(1)
+			await expect(page.getByRole('button', { name: /^Cancel it/ })).toHaveCount(1)
 			await expect(page.getByRole('button', { name: 'Mark wrong' })).toHaveCount(1)
 			const overflow = await page.evaluate(
 				() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -113,9 +113,8 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 			await page.route('**/api/held-sends', (route) => route.fulfill({ json: { held_sends: [] } }))
 			await page.addInitScript(() => localStorage.setItem('ff:access-page', 'on'))
 			await page.goto(`/${account.workspaceId}/settings/access`)
-			await expect(
-				page.getByText('Nothing is waiting and nothing went out in the last day.'),
-			).toBeVisible({ timeout: 15000 })
+			await expect(page.getByText('Nothing held')).toBeVisible({ timeout: 15000 })
+			await expect(page.getByText('Actions that wait to go out show up here.')).toBeVisible()
 		})
 
 		test('shows nothing with the flag off', async ({ page, account }) => {

@@ -20,7 +20,7 @@ public protocol AccessPageRemote: Sendable {
 	func saveRule(_ draft: WhoMayRuleDraft) async throws
 	/// `DELETE /api/mandates/rows/:id`: removes one rule.
 	func removeRule(id: String) async throws
-	/// `GET /api/held-sends`: the actions waiting in their window, then those sent in the last day.
+	/// `GET /api/held-sends`: the actions waiting in their window, then those that settled in the last 7 days.
 	func heldActions() async throws -> [HeldAction]
 	/// `POST /api/held-sends/:id/cancel`: cancels an action that is still waiting. A person only.
 	func cancelHeldAction(id: String) async throws

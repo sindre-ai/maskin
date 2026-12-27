@@ -351,6 +351,7 @@ export function AccessPage({
 				protections={protections}
 				onProtectionChange={changeProtection}
 				onTurnAllOn={turnAllOn}
+				aboveAgents={<HeldActionsSection workspaceId={workspaceId} />}
 			/>
 			{whoMayThing && whoMay.data ? (
 				<div data-mandat="">
@@ -364,7 +365,6 @@ export function AccessPage({
 					/>
 				</div>
 			) : null}
-			<HeldActionsSection workspaceId={workspaceId} />
 		</div>
 	)
 }

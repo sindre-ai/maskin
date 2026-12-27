@@ -23,7 +23,7 @@ public final class AccessPageStore {
 	public private(set) var whoMayError: String?
 	/// The switches of the new protections. Empty for a caller who cannot edit.
 	public private(set) var protections: [AccessProtection] = []
-	/// Held actions, waiting first and then those sent in the last day, as the server orders them.
+	/// Held actions, waiting first and then those that settled in the last 7 days, as the server orders them.
 	public private(set) var heldActions: [HeldAction] = []
 
 	@ObservationIgnored private let remote: any AccessPageRemote
