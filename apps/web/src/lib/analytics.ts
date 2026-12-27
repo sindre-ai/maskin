@@ -134,6 +134,12 @@ export function trackAgentsRosterRendered(p: {
 	trackEvent('agents_roster_rendered', p)
 }
 
+// A person added a tag to an agent on its page. Counts only: `tag_count_after` is how many tags
+// the agent has now. Never the tag text, because tags are free text and can name customers.
+export function trackAgentTeamTagAdded(p: { tag_count_after: number; source: 'agent_page' }): void {
+	trackEvent('agent_team_tag_added', p)
+}
+
 export function trackAgentSessionStarted(
 	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
 ): void {
@@ -782,6 +788,16 @@ export function trackChatListSearchUsed(p: {
 		...(p.operators ? { operators: p.operators.join(',') } : {}),
 		feature_area: 'chats',
 	})
+}
+
+/** A team filter was set on the Chats list. Only how many teams, never their names. */
+export function trackChatsTeamFilterUsed(p: { selected_count: number }): void {
+	trackEvent('chats_team_filter_used', { selected_count: p.selected_count })
+}
+
+/** A type filter was set on the Chats list. Only how many types. */
+export function trackChatsTypeFilterUsed(p: { selected_count: number }): void {
+	trackEvent('chats_type_filter_used', { selected_count: p.selected_count })
 }
 
 const creditLowShown = new Set<string>()

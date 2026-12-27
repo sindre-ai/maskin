@@ -2932,6 +2932,8 @@ export interface UpdateActorInput {
 	default_workspace_id?: string | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
+	/** Agents only. Replaces the whole list: up to 10 tags of 40 characters. */
+	tags?: string[]
 }
 
 export interface RunAgentInput {
@@ -3570,6 +3572,9 @@ export interface ConversationListItemResponse {
 	workspaceId: string
 	title: string
 	createdBy: string
+	/** What the chat is about. A chat with a subject is a Topic chat. Null on a chat with none. */
+	subjectType?: 'object' | 'loop' | null
+	subjectId?: string | null
 	/** Labels for grouping chats, for example a team name. Shared by every participant. */
 	tags?: string[]
 	/** Set on the direct message (DM) of a pair, null on every topical chat. The list tells the two apart by this alone. */

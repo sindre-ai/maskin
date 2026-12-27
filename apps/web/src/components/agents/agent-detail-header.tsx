@@ -4,6 +4,7 @@ import {
 	type PortraitStatus,
 	agentAvatarStatus,
 } from '@/components/agents/agent-portrait-card'
+import { AgentTags } from '@/components/agents/agent-tags'
 import { ActorAvatar, getActorInitials } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Input } from '@/components/ui/input'
@@ -129,6 +130,7 @@ export function AgentDetailHeader({
 						/>
 					</p>
 				)}
+				{agent.type === 'agent' && <AgentTags agent={agent} />}
 				{setupLine}
 				{!setupLine && <AgentWorksIn agent={agent} />}
 			</div>

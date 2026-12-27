@@ -112,6 +112,16 @@ export interface DisplayPanelProps {
 	// The filters live in the page's own Filter button and pill row, so the panel keeps only
 	// View, Ordering, Grouping, Properties and Reset. The trigger badge stops counting them.
 	hideFilters?: boolean
+	// Grouping: false drops the "None" row, for a surface whose own list of values already has
+	// one (Chats).
+	showNoGrouping?: boolean
+	// Greys the Group by row out and shows this note as its value (Chats under Show: Threads).
+	groupingDisabledNote?: string
+	// The muted note beside the footer row ("auto-saves" by default). Null hides it, for a surface
+	// that keeps these choices in the URL instead.
+	resetHint?: string | null
+	// One extra row above the footer, for an action that belongs to the surface (Chats: Select chats).
+	extraAction?: { label: string; onSelect: () => void }
 }
 
 // Section marker: 11px bold uppercase sans in a 32px row (design: ORDERING,
@@ -222,6 +232,10 @@ export function DisplayPanel({
 	resetLabel = 'Reset all',
 	activeFilterCount: activeFilterCountOverride,
 	hideFilters = false,
+	showNoGrouping = true,
+	groupingDisabledNote,
+	resetHint = 'auto-saves',
+	extraAction,
 }: DisplayPanelProps) {
 	// Switching View closes the panel — on mobile it renders as a full-width
 	// bottom Sheet that would otherwise sit on top of the just-switched-to
@@ -458,14 +472,20 @@ export function DisplayPanel({
 							<div>
 								<SectionHeader>Grouping</SectionHeader>
 								<DropdownMenu>
-									<DropdownMenuTrigger asChild>
-										<ValueRow label="Group by" value={groupLabel ?? 'None'} />
+									<DropdownMenuTrigger asChild disabled={groupingDisabledNote !== undefined}>
+										<ValueRow
+											label="Group by"
+											value={groupingDisabledNote ?? groupLabel ?? 'None'}
+											caret={groupingDisabledNote !== undefined ? <span /> : undefined}
+										/>
 									</DropdownMenuTrigger>
 									<DropdownMenuContent align="end" className={DROPDOWN_CLS}>
-										<DropdownMenuItem onClick={() => onGroupByChange?.(undefined)}>
-											<span className="flex-1">None</span>
-											{!groupBy && <Check size={12} className="opacity-60" />}
-										</DropdownMenuItem>
+										{showNoGrouping && (
+											<DropdownMenuItem onClick={() => onGroupByChange?.(undefined)}>
+												<span className="flex-1">None</span>
+												{!groupBy && <Check size={12} className="opacity-60" />}
+											</DropdownMenuItem>
+										)}
 										{groupingColumns.map((col) => (
 											<DropdownMenuItem
 												key={col.id}
@@ -730,6 +750,15 @@ export function DisplayPanel({
 						</div>
 					)}
 
+					{extraAction && (
+						<>
+							<Separator className="my-1" />
+							<button type="button" onClick={extraAction.onSelect} className={ROW_CLS}>
+								<span className="flex-1">{extraAction.label}</span>
+							</button>
+						</>
+					)}
+
 					{/* Reset — restores every display axis. Always the final row, with
 					 * the muted "auto-saves" note that tells the operator these choices
 					 * persist without an explicit Save. */}
@@ -743,7 +772,9 @@ export function DisplayPanel({
 							>
 								<RotateCcw size={12} aria-hidden="true" />
 								<span className="flex-1">{resetLabel}</span>
-								<span className="text-xs font-normal text-muted-foreground">auto-saves</span>
+								{resetHint !== null && (
+									<span className="text-xs font-normal text-muted-foreground">{resetHint}</span>
+								)}
 							</button>
 						</>
 					)}
