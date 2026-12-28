@@ -28,7 +28,7 @@
  *   - the session goes through startSession(), so the cap, back-off and daily budget in
  *     self-start-limits.ts apply (start_reason `driver_wake`).
  *
- * Off unless the workspace has the `driver-wake` flag. One `driver_woken` analytics event per wake:
+ * On for every workspace. One `driver_woken` analytics event per wake:
  * sent when the run ends (changed something or nothing) or straight away when the wake is dropped.
  *
  * The held wakes live in memory. A restart loses the ones still waiting to settle; the sweep for
@@ -64,7 +64,6 @@ import {
 	type DriverWakeSource,
 	trackDriverWoken,
 } from '../lib/analytics/driver-woken-events'
-import { FLAGS, getFeatureFlagConfig, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { getLiveNextStep } from '../lib/next-steps'
 import { openLinks } from '../lib/relationship-links'
@@ -399,23 +398,9 @@ export class DriverWaker {
 		this.held.clear()
 	}
 
-	private enabled(workspaceId: string): boolean {
-		return isFlagEnabledForWorkspace(workspaceId, FLAGS.DRIVER_WAKE)
-	}
-
-	/** Whether any workspace has the flag. The flag list comes from the environment, so it holds until a restart. */
-	private anyWorkspaceEnabled(): boolean {
-		const suffix = `:${FLAGS.DRIVER_WAKE}`
-		for (const entry of getFeatureFlagConfig().workspaceFeatures) {
-			if (entry.endsWith(suffix)) return true
-		}
-		return false
-	}
-
 	// ── Finding what to wake ────────────────────────────────────────────────
 
 	async onStatusChanged(event: PgEvent): Promise<void> {
-		if (!this.enabled(event.workspace_id)) return
 		const [row] = await this.db
 			.select({ data: events.data, createdAt: events.createdAt })
 			.from(events)
@@ -480,7 +465,6 @@ export class DriverWaker {
 	 * change, so the status handler never sees it.
 	 */
 	async onTaskCreated(event: PgEvent): Promise<void> {
-		if (!this.enabled(event.workspace_id)) return
 		const [row] = await this.db
 			.select({ data: events.data, createdAt: events.createdAt })
 			.from(events)
@@ -557,7 +541,6 @@ export class DriverWaker {
 
 	/** Cards the driver posted that ran out with no answer since the last look. */
 	async scanExpiredDecisions(): Promise<void> {
-		if (!this.anyWorkspaceEnabled()) return
 		const now = this.now()
 		const from = this.lastDecisionScan
 		this.lastDecisionScan = now
@@ -579,17 +562,12 @@ export class DriverWaker {
 				),
 			)
 		for (const row of rows) {
-			if (!this.enabled(row.workspaceId)) continue
 			const decision = parseCommentDecision((row.data as { decision?: unknown } | null)?.decision)
 			if (!decision?.expires_at || !isDecisionExpired(decision, now)) continue
 			if (new Date(decision.expires_at).getTime() <= from.getTime()) continue
 			// A card with a default on silence is carried out by DecisionDefaultWake, which names the
 			// default. Waking the driver here too would start two runs for one card.
-			if (
-				findDefaultOnSilenceOption(decision) &&
-				isFlagEnabledForWorkspace(row.workspaceId, FLAGS.DECISION_DEFAULT)
-			)
-				continue
+			if (findDefaultOnSilenceOption(decision)) continue
 			await this.requestForExpiredCard({ ...row, id: Number(row.id) })
 		}
 	}
@@ -713,10 +691,6 @@ export class DriverWaker {
 		const held = this.held.get(key)
 		if (!held) return
 		held.timer = null
-		if (!this.enabled(held.workspaceId)) {
-			this.held.delete(key)
-			return
-		}
 		// Kept until that run ends: onSessionEnded() flushes it then.
 		if (await this.liveRunOn(held)) return
 		this.held.delete(key)

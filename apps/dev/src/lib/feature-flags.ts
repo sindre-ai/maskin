@@ -68,42 +68,6 @@ export const FLAGS = {
 	 */
 	NPS_SURVEY: 'nps-survey',
 	/**
-	 * Gates waking a driver when something it drives changes (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
-	 * rule 4): its child tasks all close, a blocker clears, its own object is moved by someone
-	 * else, or a decision card it posted expires. Backend only, workspace-scoped: read with
-	 * isFlagEnabledForWorkspace in services/driver-wake.ts. Off means no wake is started and
-	 * nothing is recorded. Turn on only after the self-start limits (cap, back-off and daily
-	 * budget) are live, because they are the only brake on a wake. Retire once the wake is on for
-	 * everyone.
-	 */
-	DRIVER_WAKE: 'driver-wake',
-	/**
-	 * Gates the sweep for overdue or missing next steps (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
-	 * rule 4, fallback half). Backend only, workspace-scoped: read with isFlagEnabledForWorkspace
-	 * in services/next-step-sweep.ts, and the sweep only visits workspaces named in
-	 * FF_WORKSPACE_FEATURES. On means the sweep runs in RECORD-ONLY mode: it writes what it would
-	 * have woken and starts nothing. Off (the default) means the sweep does not look at the
-	 * workspace and writes nothing. Nothing here starts a run until NEXT_STEP_SWEEP_WAKE is on too.
-	 */
-	NEXT_STEP_SWEEP: 'next-step-sweep',
-	/**
-	 * Lets the sweep start runs. Needs NEXT_STEP_SWEEP on for the workspace, and the sweep must
-	 * have been recording for at least 3 days (the first-run flood guard). Turn on only after the
-	 * would-wake list was compared with what is really stuck and the self-start limits are live.
-	 */
-	NEXT_STEP_SWEEP_WAKE: 'next-step-sweep-wake',
-	/**
-	 * Gates the default on silence for decision cards (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
-	 * task [Let decision cards carry a default on silence](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/bcfed848-7a51-418e-a5d0-172999385c9c)).
-	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in routes/events.ts
-	 * (off means a card that names a default is refused, so no agent is promised a wake that
-	 * never comes) and in services/decision-default-wake.ts (off means no wake is started). The
-	 * card line on web and iOS only draws for a card that names a default. Turn on only after the
-	 * self-start limits (cap, back-off and daily budget) are live, because the wake goes through
-	 * them. Retire once it is on for everyone.
-	 */
-	DECISION_DEFAULT: 'decision-default',
-	/**
 	 * Gates the mail to the billing owner when a workspace uses up its plan (task [Email when a
 	 * workspace uses up its plan](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/456ff70b-5c4a-4e2a-80c6-fded357ea84a)).
 	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
