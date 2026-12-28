@@ -31,6 +31,8 @@ struct ConversationListView: View {
 	var onSuggestion: (String) -> Void = { _ in }
 	/// Opens the Threads screen; nil hides its chip (previews and snapshots).
 	var onThreads: (() -> Void)?
+	/// Opens the workspace-wide Agents screen; nil hides its row (previews and snapshots).
+	var onAgents: (() -> Void)?
 	/// The list search's server side. Nil keeps the on-screen filter (previews and snapshots).
 	var chatSearch: ChatListSearchModel?
 	/// Where the filter chips sit; the bottom placements draw them outside this list.
@@ -333,6 +335,11 @@ struct ConversationListView: View {
 		// Threads has no pill in the new list, so its row stays at the top while there are threads.
 		if let onThreads, !store.threads.isEmpty {
 			ThreadsEntryRow(unread: store.threadSections.unreadCount, onOpen: onThreads)
+				.plainRow(insets: EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: MaskinSpace.s4, trailing: MaskinSpace.s9))
+		}
+		// One entry to the workspace's agents in the Chats area, none inside a chat.
+		if let onAgents {
+			AgentsEntryRow(onOpen: onAgents)
 				.plainRow(insets: EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: MaskinSpace.s4, trailing: MaskinSpace.s9))
 		}
 		if store.phase != .loaded, store.conversations.isEmpty {

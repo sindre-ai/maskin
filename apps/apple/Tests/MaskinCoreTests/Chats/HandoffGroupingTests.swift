@@ -33,11 +33,34 @@ struct HandoffGroupingTests {
 		#expect(HandoffGrouping.visible(Array(groups.prefix(3)), showAll: false).hidden == 0)
 	}
 
-	@Test("the header counts agents, not runs, and counts what is working")
-	func header() {
-		let entries = [entry("1", agent: "pd"), entry("2", agent: "pd", status: "running"), entry("3", agent: "lead")]
-		#expect(HandoffGrouping.header(for: entries) == "Handed to 2 agents \u{00B7} 1 working")
-		#expect(HandoffGrouping.header(for: [entry("1", agent: "pd"), entry("2", agent: "pd")]) == "Handed to 1 agent")
-		#expect(HandoffGrouping.header(for: [entry("1", agent: "pd")]) == nil)
+	@Test("the summary line counts agents once each and puts failed in the line")
+	func summaryCounts() {
+		let entries = [
+			entry("1", agent: "pd"), entry("2", agent: "pd", status: "failed"), entry("3", agent: "lead"),
+			entry("4", agent: "sage", status: "running"), entry("5", agent: "forge", status: "pending"),
+		]
+		let result = HandoffGrouping.summary(for: entries)
+		#expect(result?.agents == 4)
+		// "pd" has a failed run, so it counts as failed, not done.
+		#expect(result?.done == 1)
+		#expect(result?.failed == 1)
+		#expect(result?.working == 2)
+		#expect(result?.text == "Handed to 4 agents, 1 done, 2 working, 1 failed")
+		#expect(result?.lead == "Handed to 4 agents, 1 done, 2 working")
+	}
+
+	@Test("two runs of one agent read as one agent, and one run has no summary")
+	func summaryOneAgent() {
+		let two = [entry("1", agent: "pd"), entry("2", agent: "pd")]
+		#expect(HandoffGrouping.summary(for: two)?.text == "Handed to 1 agent, 1 done")
+		#expect(HandoffGrouping.summary(for: [entry("1", agent: "pd")]) == nil)
+	}
+
+	@Test("a run that waits on the person is its own count")
+	func summaryWaitingCount() {
+		var waiting = SpawnedSession(id: "w", status: "running", actorID: "a", actorName: "A", actionPrompt: "p")
+		waiting.awaiting = true
+		let result = HandoffGrouping.summary(for: [HandoffEntry(waiting), entry("2", agent: "b")])
+		#expect(result?.text == "Handed to 2 agents, 1 done, 1 waiting")
 	}
 }

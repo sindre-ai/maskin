@@ -125,6 +125,7 @@ private struct ChatsContainer: View {
 				onClearSearchPills: { clearSearchPills() },
 				onSuggestion: { text in Task { await startWithChiefOfStaff(text: text) } },
 				onThreads: { showThreads = true },
+				onAgents: { runtime?.showAgents = true },
 				chatSearch: chatSearch,
 				pillPlacement: TeamPillPlacement.resolve(
 					compactWidth: horizontalSizeClass == .compact, regularHeight: verticalSizeClass == .regular),

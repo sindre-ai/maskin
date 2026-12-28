@@ -352,14 +352,7 @@ struct ChatThreadView: View {
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
-			if let runtime {
-				// All agents in the workspace: the same Agents screen as the profile menu, over this chat.
-				Button { runtime.showAgents = true } label: {
-					Image(systemName: "sparkles")
-						.foregroundStyle(MaskinColor.ink)
-				}
-				.accessibilityLabel("Agents")
-			}
+			// The workspace-wide Agents screen opens from the Chats list, not from inside a chat.
 			Menu {
 				// The bar holds only this menu and Live (v3); what used to sit beside them lives here.
 				Button { showingLinked = true } label: {
