@@ -1,3 +1,13 @@
+---
+paths:
+  - "apps/dev/src/lib/integrations/**"
+  - "apps/dev/src/routes/integrations*.ts"
+  - "apps/dev/src/routes/webhooks*.ts"
+  - "apps/dev/src/services/trigger-runner.ts"
+  - "apps/web/src/components/triggers/**"
+  - "docs/integrations/**"
+---
+
 # Live Verification — Integrations and Provider Surfaces
 
 `verification.md` requires integration tests and E2E specs. Those gates are

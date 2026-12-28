@@ -17,6 +17,7 @@ import { PgNotifyBridge } from '@maskin/realtime'
 import { S3StorageProvider } from '@maskin/storage'
 import { eq, sql } from 'drizzle-orm'
 import { createApp } from './app-factory'
+import { EventSealJob } from './jobs/event-seals'
 import { FileUploadReaperJob } from './jobs/file-upload-reaper'
 import { HeldSendSweeperJob } from './jobs/held-send-sweeper'
 import { ChainSnapshotJob } from './jobs/keychain-chain-snapshot'
@@ -146,12 +147,19 @@ const db = createDb(databaseUrl, {
 			{ runningQueries, sql, reason },
 		)
 	},
-	onQueryTimeout: ({ timeoutMs, inFlight, sql }) => {
-		logger.error('DB query got no response', {
+	onQueryRetry: ({ sql }) => {
+		logger.info('DB read sent again on another connection after it got no answer', { sql })
+	},
+	onQueryTimeout: ({ timeoutMs, inFlight, sql, willRetry }) => {
+		// A read that is sent again usually succeeds, and then nobody saw an error: a warning is
+		// enough. The error (and its Sentry issue) is for a query that was given up on.
+		const log = willRetry ? logger.warn : logger.error
+		log('DB query got no response', {
 			timeoutMs,
 			inFlight,
 			poolSize: dbPoolSize,
 			sql,
+			willRetry,
 		})
 		// Ask the database itself what its connections are doing, from a connection of our own,
 		// so the next stall leaves that evidence in the logs before anyone redeploys.
@@ -574,6 +582,11 @@ const chainSnapshotJob = new ChainSnapshotJob(db)
 chainSnapshotJob.start()
 logger.info('Chain snapshot job scheduled')
 
+// History: every 10 minutes, seal the rows older than 10 minutes so an exported file can be checked.
+const eventSealJob = new EventSealJob(db)
+eventSealJob.start()
+logger.info('History seal job scheduled')
+
 // VIES-hold scheduler: 15-min cron running T+2h reminder + T+24h timeout
 // sweeps for the VAT-correct-checkout bet (a9e19ca4). Both sweeps early-return
 // when no rows are eligible, so this is a no-op until the webhook starts
@@ -808,6 +821,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	upgradeLegacyCredentialsJob.stop()
 	rotateDeksJob.stop()
 	chainSnapshotJob.stop()
+	eventSealJob.stop()
 	notificationPush.stop()
 	flowActivity.stop()
 	briefingPushScheduler.stop()

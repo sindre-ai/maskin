@@ -57,9 +57,11 @@ import { createMcpServer } from '../server'
 // 248,086 bytes measured on the merged list, so the budget is 248,300 (not the two raises added).
 // Raised 26 Dec 2026 for waits_for on the three next-step tools (about 250 bytes each, estimated):
 // main's 248,300 plus 800, so 249,100.
-// Raised 26 Dec 2026 when the Prospekt bet branch met main a third time: the two firm tools (about 3,700 bytes
-// after trimming, plus call_id on both) on top of main's 249,100. Estimated, not measured by running the test.
-const WIRE_TOOL_LIST_BUDGET = 252_800
+// Raised 26 Dec 2026 for the list_work and get_work tools: about 1,700 bytes (tool list plus names),
+// estimated and not measured by running this test, on top of main's 249,100, so 250,800.
+// Raised 28 Dec 2026 when the Prospekt bet branch met main again: main's 250,800 plus the two firm tools
+// (about 3,700 bytes, estimated, not measured by running the test), so 254,500.
+const WIRE_TOOL_LIST_BUDGET = 254_500
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

@@ -1,7 +1,6 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import {
-	events,
 	actors,
 	agentFiles,
 	conversationParticipants,
@@ -34,6 +33,7 @@ import {
 	trackLoopInstalled,
 	trackLoopUninstalled,
 } from '../lib/analytics/loop-events'
+import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
@@ -1121,7 +1121,6 @@ app.openapi(uninstallLoopRoute, async (c) => {
 							inArray(notifications.targetActorId, actorIds),
 						),
 					)
-				await tx.delete(events).where(inArray(events.actorId, actorIds))
 				await tx.delete(relationships).where(inArray(relationships.createdBy, actorIds))
 				await tx.delete(subscriptions).where(inArray(subscriptions.actorId, actorIds))
 				await tx.delete(readState).where(inArray(readState.actorId, actorIds))
@@ -1141,7 +1140,11 @@ app.openapi(uninstallLoopRoute, async (c) => {
 					.where(inArray(conversationParticipants.actorId, actorIds))
 
 				// Reassign objects/files/imports/skills/workspaces/integrations/messages.
-				await tx.update(objects).set({ driver: null }).where(inArray(objects.driver, actorIds))
+				await clearRemovedDrivers(tx, {
+					removedActorIds: actorIds,
+					byActorId: actorId,
+					reason: 'flow_uninstalled',
+				})
 				await tx
 					.update(objects)
 					.set({ createdBy: actorId })

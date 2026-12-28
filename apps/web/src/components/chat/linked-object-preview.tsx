@@ -27,7 +27,7 @@ import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview
 import { type LinkedCardsOptions, MarkdownContent } from '@/components/shared/markdown-content'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
 import { RelativeTime } from '@/components/shared/relative-time'
-import { StatusBadge } from '@/components/shared/status-badge'
+import { StatusRingWord } from '@/components/shared/status-badge'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
 import { useActors } from '@/hooks/use-actors'
@@ -438,7 +438,7 @@ export function LinkedObjectCard({
 							</span>
 						) : (
 							// Contracted, the status is a plain chip: the control lives in the full card.
-							<StatusBadge status={object.status} className="shrink-0" />
+							<StatusRingWord status={object.status} />
 						)
 					) : null}
 					{linkedPanel ? (

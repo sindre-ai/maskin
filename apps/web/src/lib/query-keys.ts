@@ -280,3 +280,16 @@ export const queryKeys = {
 		list: (workspaceId: string) => ['trash', workspaceId, 'list'] as const,
 	},
 } as const
+
+/**
+ * Filter for the file queries that can gain a newly created file: the all-files list, name
+ * searches and the tag counts. Lookups by id and a file's own detail are left out, because a
+ * new file cannot change a file already on screen.
+ */
+export function canGainNewFile({ queryKey }: { queryKey: readonly unknown[] }) {
+	const kind = queryKey[2]
+	if (kind === 'all' || kind === 'tags') return true
+	if (kind !== 'list') return false
+	const params = queryKey[3] as { ids?: string[] } | undefined
+	return params?.ids === undefined
+}

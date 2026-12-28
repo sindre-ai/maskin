@@ -98,8 +98,8 @@ struct LinkedOtherLinksSnapshotTests {
 		let store = makeStore()
 		let member = otherLink(in: acme)
 		let outsider = otherLink(in: stranger)
-		#expect(member.title(workspaceName: store.workspaceName(for: acme)) == "Object in Acme Studio")
-		#expect(outsider.title(workspaceName: store.workspaceName(for: stranger)) == "Object in another workspace")
+		#expect(member.title(workspaceName: store.workspaceName(for: acme)) == "Item in Acme Studio")
+		#expect(outsider.title(workspaceName: store.workspaceName(for: stranger)) == "Item in another workspace")
 		for dark in [false, true] {
 			for largest in [false, true] {
 				let content = VStack(alignment: .leading, spacing: MaskinSpace.s7) {

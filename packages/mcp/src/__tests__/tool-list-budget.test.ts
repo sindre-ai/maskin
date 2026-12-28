@@ -80,9 +80,12 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // (248,086 bytes) and the guard's own measured delta, not from adding the two raises.
 // Raised 26 Dec 2026 for waits_for on set_next_step, update_next_step and schedule_next_step (about
 // 200 characters of wording each, estimated): main's 228,000 plus 600, so 228,600.
-// Raised 26 Dec 2026 when the Prospekt bet branch met main a third time: the two firm tools (about 3,700
-// characters after trimming, plus call_id on both) on top of main's 228,600. Estimated, not measured by running the test.
-const TOOL_LIST_BUDGET = 232_300
+// Raised 26 Dec 2026 for the list_work and get_work tools (read-only, short wording): about 1,440
+// characters measured on a stand-alone copy of their two schemas, not by running this test, on top of
+// main's 228,600, so 230,100. CI's first read sets the final number.
+// Raised 28 Dec 2026 when the Prospekt bet branch met main again: main's 230,100 plus the two firm tools
+// (about 3,700 characters, estimated, not measured by running the test), so 233,800. CI's first read sets the final number.
+const TOOL_LIST_BUDGET = 233_800
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

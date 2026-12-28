@@ -92,10 +92,12 @@ struct SettingsRow: View {
 				.foregroundStyle(destructive ? MaskinColor.destructive : MaskinColor.ink)
 				.frame(width: MaskinSpace.s12)
 				.accessibilityHidden(true)
-			Text(title).foregroundStyle(destructive ? MaskinColor.destructive : MaskinColor.ink)
+			Text(title)
+				.font(MaskinTypeface.sans(MaskinFontSize.t17, weight: .semibold, relativeTo: .body))
+				.foregroundStyle(destructive ? MaskinColor.destructive : MaskinColor.ink)
 			Spacer(minLength: MaskinSpace.s4)
 			if let detail {
-				Text(detail).foregroundStyle(MaskinColor.ink4).lineLimit(1)
+				Text(detail).maskinText(.subhead).foregroundStyle(MaskinColor.ink4).lineLimit(1)
 			}
 		}
 		.frame(minHeight: MaskinSpace.touchMin)
@@ -111,13 +113,13 @@ struct MemberRow: View {
 		HStack(spacing: MaskinSpace.s8) {
 			ActorAvatar(name: member.name, kind: member.isAgent ? .agent : .human, seed: member.actorId)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				Text(member.name).foregroundStyle(MaskinColor.ink).lineLimit(1)
+				Text(member.name).maskinText(.body).foregroundStyle(MaskinColor.ink).lineLimit(1)
 				Text(member.isAgent ? "Agent" : member.role.label)
-					.font(.footnote).foregroundStyle(MaskinColor.ink4)
+					.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 			}
 			Spacer(minLength: MaskinSpace.s4)
 			if busy { ProgressView() }
-			else if member.isAgent { Text(member.role.label).font(.footnote).foregroundStyle(MaskinColor.ink4) }
+			else if member.isAgent { Text(member.role.label).maskinText(.caption).foregroundStyle(MaskinColor.ink4) }
 		}
 		.frame(minHeight: MaskinSpace.touchMin)
 		.accessibilityElement(children: .combine)
@@ -163,8 +165,8 @@ struct IntegrationRow: View {
 			Circle().fill(tint).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
 				.accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				Text(name).foregroundStyle(MaskinColor.ink)
-				Text(detail).font(.footnote).foregroundStyle(MaskinColor.ink4)
+				Text(name).maskinText(.body).foregroundStyle(MaskinColor.ink)
+				Text(detail).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 			}
 			Spacer(minLength: 0)
 		}
@@ -179,14 +181,14 @@ struct SkillRow: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 			HStack {
-				Text(skill.name).foregroundStyle(MaskinColor.ink)
+				Text(skill.name).maskinText(.body).foregroundStyle(MaskinColor.ink)
 				if !skill.isValid {
 					Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MaskinColor.warning)
 						.accessibilityLabel("Needs attention")
 				}
 			}
 			if let summary = skill.summary, !summary.isEmpty {
-				Text(summary).font(.footnote).foregroundStyle(MaskinColor.ink4).lineLimit(2)
+				Text(summary).maskinText(.caption).foregroundStyle(MaskinColor.ink4).lineLimit(2)
 			}
 		}
 		.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
@@ -209,7 +211,7 @@ struct SecretKeyCard: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s7) {
 			Text(text)
-				.font(.system(.callout, design: .monospaced))
+				.maskinText(.mono)
 				.foregroundStyle(MaskinColor.ink)
 				.textSelection(.disabled)
 				.lineLimit(isRevealed ? nil : 1)

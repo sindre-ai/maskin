@@ -128,6 +128,7 @@ export const WORKSPACE_PURGE_CASCADE = [
 	'credential_chain_snapshots',
 	'done_when_lines',
 	'done_when_skips',
+	'event_seals',
 	'extensions',
 	'file_comments',
 	'file_proposal_changes',
@@ -174,8 +175,11 @@ export const WORKSPACE_PURGE_CASCADE = [
 	'workspace_ai_usage',
 	'workspace_invitations',
 	'workspace_onboarding_prompts',
+	'work_item_claims',
+	'work_items',
 	'workspace_skills',
 	'workspace_suppressions',
+	'workspace_usage_snapshot_claims',
 	'youtube_action_audit',
 	'youtube_pending_actions',
 ] as const
@@ -279,12 +283,18 @@ export async function purgeWorkspaceInBatches(
 			.where(eq(events.workspaceId, workspaceId))
 			.limit(batchSize * 4)
 		if (page.length === 0) break
-		await db.delete(events).where(
-			inArray(
-				events.id,
-				page.map((r) => r.id),
-			),
-		)
+		// History is append-only by trigger. A workspace delete is the one delete it lets through,
+		// while this transaction-local flag is set (migration 0207), so each batch is its own
+		// transaction.
+		await db.transaction(async (tx) => {
+			await tx.execute(sql`SELECT set_config('maskin.purging_workspace', 'on', true)`)
+			await tx.delete(events).where(
+				inArray(
+					events.id,
+					page.map((r) => r.id),
+				),
+			)
+		})
 	}
 
 	// Finished sessions. They point at each other twice (retry_of, retried_session_id, both NO

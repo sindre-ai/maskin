@@ -189,8 +189,8 @@ struct ObjectPropertiesCard: View {
 			("Owner", store.ownerName),
 			("Priority", store.priority?.capitalized),
 			("Due", store.dueDate.map { Self.dueText($0) }),
-			("Created", object.createdAt?.formatted(date: .abbreviated, time: .omitted)),
-			("Last updated", object.updatedAt?.formatted(date: .abbreviated, time: .omitted)),
+			("Created", object.createdAt.map { RelativeTimeFormatter.date($0) }),
+			("Last updated", object.updatedAt.map { RelativeTimeFormatter.date($0) }),
 		]
 		core.removeAll { ($0.value ?? "").isEmpty }
 		let extra = object.metadata

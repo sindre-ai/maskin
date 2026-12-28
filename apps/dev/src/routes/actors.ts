@@ -2,7 +2,6 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import { evictActor, hashPassword, issueApiKey, revokeActorKeys } from '@maskin/auth'
 import type { Database, Transaction } from '@maskin/db'
 import {
-	events,
 	actors,
 	agentFiles,
 	agentSkills,
@@ -39,11 +38,13 @@ import {
 import {
 	type AgentState,
 	PLATFORM_MCP_PRESET,
+	type StartedWork,
 	WORKSPACE_COACH_DEFAULT,
 	createActorSchema,
 	normalizeActorInitials,
 	normalizeStarterPrompts,
 	normalizeTags,
+	startedWorkSchema,
 	updateActorSchema,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
@@ -62,6 +63,7 @@ import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { resolveBearerCaller } from '../lib/bearer-caller'
 import { verifyChatYes } from '../lib/chat-yes'
+import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
 import {
 	buildCreatedAtCursorConditions,
 	msCreatedAt,
@@ -106,6 +108,7 @@ import { stopSessionsForActors } from '../services/session-cleanup'
 import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
 import { syncSupportChatMembersQuietly } from '../services/support-relay'
+import { describeStartedWork } from '../services/work-read-service'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 import {
 	createWorkspaceDesktopService,
@@ -2167,8 +2170,8 @@ app.openapi(deleteActorRoute, (async (c) => {
 			.delete(notifications)
 			.where(or(eq(notifications.sourceActorId, id), eq(notifications.targetActorId, id)))
 
-		// Delete events
-		await tx.delete(events).where(eq(events.actorId, id))
+		// History (events) stays: it is append-only, and its rows keep this agent's id. The deleted
+		// event written below keeps the name, so past actions still show who did them.
 
 		// Delete relationships
 		await tx.delete(relationships).where(eq(relationships.createdBy, id))
@@ -2223,7 +2226,11 @@ app.openapi(deleteActorRoute, (async (c) => {
 		await tx.delete(conversationParticipants).where(eq(conversationParticipants.actorId, id))
 
 		// Reassign objects
-		await tx.update(objects).set({ driver: null }).where(eq(objects.driver, id))
+		await clearRemovedDrivers(tx, {
+			removedActorIds: [id],
+			byActorId: actorId,
+			reason: 'agent_deleted',
+		})
 		await tx.update(objects).set({ createdBy: actorId }).where(eq(objects.createdBy, id))
 
 		// Reassign workspace artifacts authored by this agent
@@ -2446,6 +2453,8 @@ const runAgentBodySchema = z
 	})
 	.optional()
 
+const runAgentResponseSchema = actorResponseSchema.extend({ work: startedWorkSchema.optional() })
+
 const runAgentRoute = createRoute({
 	method: 'post',
 	path: '/{id}/run',
@@ -2464,8 +2473,9 @@ const runAgentRoute = createRoute({
 	},
 	responses: {
 		200: {
-			content: { 'application/json': { schema: actorResponseSchema } },
-			description: 'Agent running',
+			content: { 'application/json': { schema: runAgentResponseSchema } },
+			description:
+				'Agent running. work says what this call did to the attempt record: its id and state, the session it runs in and the attempt it was queued behind. All null when the agent was already running.',
 		},
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -2521,6 +2531,17 @@ app.openapi(runAgentRoute, (async (c) => {
 		.orderBy(desc(sessions.createdAt))
 		.limit(1)
 
+	// What this call did to the attempt record. A live session already runs: nothing was started,
+	// the call sits behind that session's attempt.
+	let work: StartedWork | undefined = liveSession
+		? {
+				work_item_id: null,
+				status: null,
+				session_id: liveSession.id,
+				coalesced_into: liveSession.workItemId ?? null,
+			}
+		: undefined
+
 	if (!liveSession) {
 		// Prefer resuming the most recent paused session over creating a new one,
 		// so users don't lose context that was snapshotted on Pause.
@@ -2540,8 +2561,12 @@ app.openapi(runAgentRoute, (async (c) => {
 		try {
 			if (pausedSession) {
 				await sessionManager.resumeSession(pausedSession.id)
+				work = await describeStartedWork(db, {
+					sessionId: pausedSession.id,
+					workItemId: pausedSession.workItemId ?? null,
+				}).catch(() => undefined)
 			} else {
-				await startSession({
+				const started = await startSession({
 					workspaceId,
 					actorId: id,
 					callerKind: 'rest',
@@ -2551,6 +2576,7 @@ app.openapi(runAgentRoute, (async (c) => {
 					initiatedFromObjectId: null,
 					await: 'none',
 				})
+				work = started?.work
 			}
 		} catch (err) {
 			// A plan-cap rejection is not a bad request — flattening it to a 400
@@ -2594,7 +2620,8 @@ app.openapi(runAgentRoute, (async (c) => {
 			...updated,
 			tools,
 			llm_config: maskLlmConfigSecrets(updated.llm_config),
-		}) as z.infer<typeof actorResponseSchema>,
+			...(work ? { work } : {}),
+		}) as z.infer<typeof runAgentResponseSchema>,
 	)
 }) as RouteHandler<typeof runAgentRoute, Env>)
 

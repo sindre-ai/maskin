@@ -1,6 +1,6 @@
 import type { MessageQuestion } from '@maskin/shared'
 
-/** The delivery kind stamped on the welcome message that carries the "What eats your week?" card. */
+/** The delivery kind stamped on the welcome message that carries the "Which job should your first digital employee take?" card. */
 export const SIGNUP_CHORE_QUESTION_DELIVERY_KIND = 'signup_chore_question'
 
 /**
@@ -37,7 +37,7 @@ export function buildChoreQuestion(): MessageQuestion {
 		questions: [
 			{
 				header: CHORE_QUESTION_HEADER,
-				question: 'What eats your week?',
+				question: 'Which job should your first digital employee take?',
 				multi_select: false,
 				options: CHORE_PICKS.map((p) => ({ label: p.label })),
 			},

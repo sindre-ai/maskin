@@ -53,6 +53,11 @@ describe('chatWriteLog', () => {
 		})
 		app.use('*', chatWriteLog())
 		app.post('/api/conversations/:id/messages', (c) => c.json({ ok: true }, status as 201))
+		app.post('/api/files', async (c) => {
+			await c.req.json()
+			return c.json({ ok: true }, 201)
+		})
+		app.post('/api/files/upload', (c) => c.json({ ok: true }, 201))
 		app.get('/api/files/:id', (c) => c.json({ ok: true }))
 		return app
 	}
@@ -87,6 +92,43 @@ describe('chatWriteLog', () => {
 			content_length: 12,
 		})
 		expect(JSON.stringify(ctx)).not.toContain('secret')
+	})
+
+	it('logs the chat id from the body of a plain file create, and no file name', async () => {
+		const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+		await build().request('/api/files', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ name: 'secret-plan.pdf', content: 'hello', conversation_id: CHAT }),
+		})
+		expect(info).toHaveBeenCalledTimes(1)
+		const [, ctx] = info.mock.calls[0] as [string, Record<string, unknown>]
+		expect(ctx).toMatchObject({ kind: 'upload', conversation_id: CHAT })
+		expect(JSON.stringify(ctx)).not.toContain('secret-plan')
+	})
+
+	it('logs no chat id when the file create body has none, or not a UUID', async () => {
+		const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+		const post = (body: string) =>
+			build().request('/api/files', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body,
+			})
+		await post(JSON.stringify({ name: 'a.txt' }))
+		await post(JSON.stringify({ conversation_id: 'not a uuid' }))
+		await post('{not json')
+		expect(info).toHaveBeenCalledTimes(3)
+		for (const call of info.mock.calls) {
+			expect((call[1] as Record<string, unknown>).conversation_id).toBeNull()
+		}
+	})
+
+	it('does not read the body of the raw upload route', async () => {
+		const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+		await build().request('/api/files/upload', { method: 'POST', body: 'raw bytes' })
+		const [, ctx] = info.mock.calls[0] as [string, Record<string, unknown>]
+		expect(ctx.conversation_id).toBeNull()
 	})
 
 	it('stays silent for reads', async () => {

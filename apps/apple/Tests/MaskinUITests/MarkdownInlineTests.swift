@@ -207,4 +207,32 @@ private extension Int { var asCGFloat: CGFloat { CGFloat(self) } }
 		let markdown = MarkdownStandaloneLink.chipMarkdown(for: "https://maskin.io/ws/objects/a(b)")
 		#expect(markdown == "[https://maskin.io/ws/objects/a(b)](https://maskin.io/ws/objects/a%28b%29)")
 	}
+
+	@Test func theSameTextTwiceGivesTheSameResult() {
+		let md = "a **bold** word and `code`, call +45 12 34 56 78"
+		let first = MarkdownInline.attributed(md, base: .body)
+		let second = MarkdownInline.attributed(md, base: .body)
+		#expect(first == second)
+		#expect(first.runs.contains { $0.link != nil })
+	}
+
+	@Test func aRememberedResultDoesNotMixUpSurfaces() {
+		let md = "**bold** text"
+		let plain = MarkdownInline.attributed(md, base: .body, onInverse: false)
+		let onInk = MarkdownInline.attributed(md, base: .body, onInverse: true)
+		#expect(String(plain.characters) == String(onInk.characters))
+		// The bold run keeps its own font, so the two surfaces must not share one stored result.
+		#expect(MarkdownInline.attributed(md, base: .body, onInverse: false) == plain)
+		#expect(MarkdownInline.attributed(md, base: .body, onInverse: true) == onInk)
+	}
+
+	@Test func aLinkLookupThatChangesIsNotRemembered() throws {
+		let md = "see [thing](https://maskin.io/ws/objects/cache-probe)"
+		let url = try #require(URL(string: "https://maskin.io/ws/objects/cache-probe"))
+		let before = MarkdownInline.attributed(md, base: .body, linkInfo: { _ in nil })
+		let after = MarkdownInline.attributed(
+			md, base: .body,
+			linkInfo: { $0 == url ? MarkdownLinkInfo(symbol: "scope", kindLabel: "Bet", title: "Probe") : nil })
+		#expect(before != after)
+	}
 }

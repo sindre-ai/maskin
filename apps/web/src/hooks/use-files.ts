@@ -9,7 +9,7 @@ import {
 } from '../lib/api'
 import { type LargeFileUpload, uploadLargeFile } from '../lib/large-file-upload'
 import { fetchAllPages } from '../lib/pagination'
-import { queryKeys } from '../lib/query-keys'
+import { canGainNewFile, queryKeys } from '../lib/query-keys'
 
 export function useFile(workspaceId: string, fileId: string | null) {
 	return useQuery({
@@ -94,6 +94,20 @@ function primeFileCaches(queryClient: ReturnType<typeof useQueryClient>, file: F
 	queryClient.invalidateQueries({ queryKey: queryKeys.files.all(file.workspaceId) })
 }
 
+/**
+ * After an upload only. A new file cannot change a file already on screen, so the lookups by id
+ * (one image, one message's attachments) are left alone: refetching them after every upload made
+ * a chat with images re-download every image once per attached file. Only the lists that could
+ * gain the new file (all files, name searches) and the tag counts are refreshed.
+ */
+function primeUploadedFileCaches(queryClient: ReturnType<typeof useQueryClient>, file: FileDetail) {
+	queryClient.setQueryData(queryKeys.files.detail(file.workspaceId, file.id), file)
+	queryClient.invalidateQueries({
+		queryKey: queryKeys.files.all(file.workspaceId),
+		predicate: canGainNewFile,
+	})
+}
+
 export function useCreateFile(workspaceId: string) {
 	const queryClient = useQueryClient()
 	return useMutation({
@@ -130,7 +144,7 @@ export function useUploadFile(workspaceId: string) {
 			? uploadLargeFile(workspaceId, data.file, opts)
 			: api.files.createWithProgress(workspaceId, data, opts)
 		).then((file) => {
-			primeFileCaches(queryClient, file)
+			primeUploadedFileCaches(queryClient, file)
 			return file
 		})
 }

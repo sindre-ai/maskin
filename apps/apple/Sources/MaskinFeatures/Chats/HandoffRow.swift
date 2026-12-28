@@ -9,6 +9,8 @@ import SwiftUI
 /// session's own data (`spawned_sessions` on the message); the server has no step list, so none is shown.
 struct HandoffGroup: View {
 	let entries: [HandoffEntry]
+	/// Every row opens with its full request shown. Only the snapshot test sets it.
+	var startOpen = false
 
 	/// "Handed to 3 agents · 1 working". A single handoff has no header.
 	static func header(for sessions: [SpawnedSession]) -> String? {
@@ -30,7 +32,7 @@ struct HandoffGroup: View {
 				if index > 0 || header != nil {
 					Rectangle().fill(MaskinSurface.line).frame(height: 1)
 				}
-				HandoffRow(session: entry.session, behind: entry.behind)
+				HandoffRow(session: entry.session, behind: entry.behind, startOpen: startOpen)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -45,21 +47,41 @@ struct HandoffRow: View {
 	let session: SpawnedSession
 	/// Names of the sessions of the same message this one waits on.
 	var behind: [String] = []
-	@State private var expanded = false
+	@State private var requestShown: Bool
+	/// The person's own tap; until then a row that waits on them is open, as on the web.
+	@State private var toggled: Bool?
+	private var expanded: Bool { toggled ?? (session.shownPill == .waiting) }
+
+	/// `startOpen` shows the row opened with its full request, as after two taps; the snapshot test uses it.
+	init(session: SpawnedSession, behind: [String] = [], startOpen: Bool = false) {
+		self.session = session
+		self.behind = behind
+		_toggled = State(initialValue: startOpen ? true : nil)
+		_requestShown = State(initialValue: startOpen)
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 			Button {
-				withAnimation(MaskinMotion.quick) { expanded.toggle() }
+				withAnimation(MaskinMotion.quick) { toggled = !expanded }
 			} label: {
 				summary
 			}
 			.buttonStyle(.maskinPressed)
+			.accessibilityLabel(accessibilityLabel)
 			.accessibilityHint(expanded ? "Hide details" : "Show details")
 			if expanded { details.transition(.opacity) }
 		}
 		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s2)
 		.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
+	}
+
+	/// "Relay: Draft the note, waiting": who, what, and the state word, as the web row reads.
+	private var accessibilityLabel: String {
+		[
+			session.title.isEmpty ? session.actorName : "\(session.actorName): \(session.title)",
+			session.shownPill?.label.lowercased(),
+		].compactMap { $0 }.joined(separator: ", ")
 	}
 
 	private var summary: some View {
@@ -72,6 +94,8 @@ struct HandoffRow: View {
 					.foregroundStyle(MaskinColor.ink2).lineLimit(1)
 				Spacer(minLength: MaskinSpace.s3)
 				statusLabel
+				Image(systemName: "chevron.down").font(.caption2).foregroundStyle(MaskinColor.ink5)
+					.rotationEffect(.degrees(expanded ? 180 : 0)).accessibilityHidden(true)
 			}
 			TimelineView(.periodic(from: .now, by: 30)) { context in
 				Text(secondLine(now: context.date)).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
@@ -82,17 +106,18 @@ struct HandoffRow: View {
 		.contentShape(Rectangle())
 	}
 
-	/// "Draft the importer rollout note · 3m": what it was asked, and how long it has run or took.
-	/// Re-read every half minute so a running count-up moves without polling anything.
+	/// "Draft the importer rollout note · 3m": what it was asked, and how long it has run or took; while
+	/// it works, what it is doing now instead of the task. Re-read every half minute so a running
+	/// count-up moves without polling anything.
 	private func secondLine(now: Date) -> String {
-		[session.title, session.elapsedLabel(now: now)].compactMap { $0 }.joined(separator: " · ")
+		[session.liveActivity ?? session.title, session.elapsedLabel(now: now)].compactMap { $0 }
+			.joined(separator: " · ")
 	}
 
 	/// "behind Sentinel and Forge · Reading the brief": only what the data says.
 	private var caption: String? {
 		var parts: [String] = []
 		if !behind.isEmpty, session.isLive { parts.append("behind \(Self.names(behind))") }
-		if let activity = session.liveActivity { parts.append(activity) }
 		return parts.isEmpty ? nil : parts.joined(separator: " · ")
 	}
 
@@ -110,43 +135,49 @@ struct HandoffRow: View {
 			if let caption {
 				Text(caption).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 			}
-			if session.actionPrompt.trimmingCharacters(in: .whitespacesAndNewlines) != session.title {
-				Text(session.actionPrompt).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
-					.multilineTextAlignment(.leading).textSelection(.enabled)
-			}
 			if let outcome = session.outcomeText {
 				Text(outcome).maskinText(.caption)
 					.foregroundStyle(session.pill == .failed ? MaskinColor.warningStrong : MaskinColor.ink2)
 					.multilineTextAlignment(.leading).textSelection(.enabled)
 			}
+			let request = session.requestBody
+			if !request.isEmpty {
+				Button {
+					withAnimation(MaskinMotion.quick) { requestShown.toggle() }
+				} label: {
+					Text(requestShown ? "Hide full request" : "Show full request").maskinText(.caption)
+						.fontWeight(.semibold).foregroundStyle(MaskinColor.ink3)
+						.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
+						.contentShape(Rectangle())
+				}
+				.buttonStyle(.maskinPressed)
+				.accessibilityHint(requestShown ? "Hides the request" : "Shows what the agent was asked")
+				if requestShown { LinkedMarkdownBody(text: request, lines: 6).transition(.opacity) }
+			}
 		}
 	}
 
-	/// The status as a small pill, as in the design: Working in the signal tint, Done quiet, Failed in warning.
+	/// The state as a word in sentence case, no capsule: Working in the signal colour with its bars,
+	/// Waiting and Failed in warning (R4: the two states that need a person), Queued and Done quiet.
 	@ViewBuilder
 	private var statusLabel: some View {
-		switch session.pill {
-		case .queued?: pill(HandoffPill.queued.label, fg: MaskinColor.ink4, bg: MaskinSurface.fill)
+		switch session.shownPill {
+		case .queued?: word(HandoffPill.queued.label, color: MaskinColor.ink4)
 		case .working?:
 			HStack(spacing: MaskinSpace.s2) {
 				Text(HandoffPill.working.label)
 				EqualiserBars()
 			}
 			.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
-			.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
-			.background(MaskinColor.sigTint, in: Capsule())
-		case .failed?:
-			pill(HandoffPill.failed.label, fg: MaskinColor.warningStrong, bg: MaskinColor.warningTint)
-		case .done?:
-			pill(HandoffPill.done.label, fg: MaskinColor.doneFg, bg: MaskinColor.doneBg)
+		case .waiting?: word(HandoffPill.waiting.label, color: MaskinColor.warningStrong)
+		case .failed?: word(HandoffPill.failed.label, color: MaskinColor.warningStrong)
+		case .done?: word(HandoffPill.done.label, color: MaskinColor.ink4)
 		case nil:
 			EmptyView()
 		}
 	}
 
-	private func pill(_ text: String, fg: Color, bg: Color) -> some View {
-		Text(text).maskinText(.caption).fontWeight(.semibold).foregroundStyle(fg)
-			.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
-			.background(bg, in: Capsule())
+	private func word(_ text: String, color: Color) -> some View {
+		Text(text).maskinText(.caption).fontWeight(.semibold).foregroundStyle(color)
 	}
 }

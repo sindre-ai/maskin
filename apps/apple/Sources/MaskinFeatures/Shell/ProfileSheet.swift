@@ -266,12 +266,18 @@ struct ProfileSheet: View {
 				runtime.presentation = nil
 				runtime.selectedTab = .forYou
 			}
-			ProfileStatTile(value: loops?.loops.count ?? 0, label: "flows you own", destination: "Flows") {
+			ProfileStatTile(
+				value: loops?.loops.count ?? 0, label: ProfileStatLabel.flowsOwned(loops?.loops.count ?? 0),
+				destination: "Flows"
+			) {
 				loops?.needsYouOnly = false
 				runtime.presentation = nil
 				runtime.selectedTab = .loops
 			}
-			ProfileStatTile(value: agents?.workingCount ?? 0, label: "agents working", destination: "Members") {
+			ProfileStatTile(
+				value: agents?.workingCount ?? 0, label: ProfileStatLabel.agentsWorking(agents?.workingCount ?? 0),
+				destination: "Members"
+			) {
 				path.append(Route.item(.members))
 			}
 		}
@@ -302,35 +308,19 @@ struct ProfileSheet: View {
 
 	// MARK: Settings rows
 
-	/// A 12 pt uppercase label above a grouped card; none for the last card.
+	/// The shared section label above a grouped card; none for the last card.
 	@ViewBuilder
 	private func groupLabel(_ text: String?) -> some View {
 		if let text {
-			Text(text)
-				.font(MaskinTypeface.sans(MaskinFontSize.t12, weight: .semibold, relativeTo: .caption))
-				.tracking(0.14 * MaskinFontSize.t12)
-				.textCase(.uppercase)
-				.foregroundStyle(MaskinColor.ink4)
+			SectionLabel(text)
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.padding(.horizontal, MaskinSpace.s4)
 				.padding(.top, MaskinSpace.s7)
-				.accessibilityAddTraits(.isHeader)
 		}
 	}
 
 	/// One grouped card: radius 16, hairline separators between rows.
-	private func grouped(_ rows: [AnyView]) -> some View {
-		VStack(spacing: 0) {
-			ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-				if index > 0 {
-					Rectangle().fill(MaskinSurface.separator).frame(height: 1)
-						.padding(.leading, MaskinSpace.s9 + ProfileTile.size + MaskinSpace.s8)
-				}
-				row
-			}
-		}
-		.filledCard(radius: MaskinRadius.panelXl)
-	}
+	private func grouped(_ rows: [AnyView]) -> some View { ProfileGroupCard(rows: rows) }
 
 	private var signOutRow: some View {
 		Button(role: .destructive) {
@@ -453,7 +443,7 @@ extension ProfileMenuItem {
 		case .billing: "creditcard"
 		case .notifications: "bell"
 		case .appLock: "lock"
-		case .deviceSignIn: "appletv"
+		case .deviceSignIn: "laptopcomputer.and.iphone"
 		case .agents: "sparkles"
 		case .members: "person.2"
 		case .integrations: "puzzlepiece.extension"
@@ -468,8 +458,27 @@ extension ProfileMenuItem {
 	}
 }
 
+/// One grouped card: the app card colour, a 1 pt line, hairline separators between rows. Settings uses it too, so the
+/// two screens read as one app.
+struct ProfileGroupCard: View {
+	let rows: [AnyView]
+
+	var body: some View {
+		VStack(spacing: 0) {
+			ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+				if index > 0 {
+					Rectangle().fill(MaskinSurface.separator).frame(height: 1)
+						.padding(.leading, MaskinSpace.s9 + ProfileTile.size + MaskinSpace.s8)
+				}
+				row
+			}
+		}
+		.filledCard(radius: MaskinRadius.panelXl)
+	}
+}
+
 /// A 40 pt icon tile, radius 11.
-private struct ProfileTile: View {
+struct ProfileTile: View {
 	static let size: CGFloat = MaskinSpace.s14 + MaskinSpace.s4
 	let symbol: String
 	var tint: Color = MaskinColor.ink2
@@ -519,7 +528,38 @@ struct ProfileStatTile: View {
 	}
 }
 
-/// One row: a 40 pt icon tile, a 17 pt semibold label, an optional value, and a chevron.
+/// The inside of a row: a 40 pt icon tile, a 17 pt semibold label, an optional value, and a chevron.
+struct ProfileRowLabel: View {
+	let title: String
+	let symbol: String
+	var value: String?
+	var chevron = true
+
+	var body: some View {
+		HStack(spacing: MaskinSpace.s8) {
+			ProfileTile(symbol: symbol)
+			Text(title)
+				.font(MaskinTypeface.sans(MaskinFontSize.t17, weight: .semibold, relativeTo: .body))
+				.foregroundStyle(MaskinColor.ink).lineLimit(1)
+			Spacer(minLength: MaskinSpace.s4)
+			if let value {
+				Text(value).maskinText(.subhead).foregroundStyle(MaskinColor.ink4).lineLimit(1)
+			}
+			if chevron {
+				Image(systemName: "chevron.right")
+					.maskinSymbol(MaskinSpace.s7, weight: .semibold)
+					.foregroundStyle(MaskinColor.ink5)
+					.accessibilityHidden(true)
+			}
+		}
+		.padding(.horizontal, MaskinSpace.s9)
+		.padding(.vertical, MaskinSpace.s5)
+		.frame(minHeight: MaskinSpace.touchMin)
+		.contentShape(Rectangle())
+	}
+}
+
+/// One row that runs an action.
 private struct ProfileRow: View {
 	let title: String
 	let symbol: String
@@ -529,26 +569,7 @@ private struct ProfileRow: View {
 
 	var body: some View {
 		Button(action: action) {
-			HStack(spacing: MaskinSpace.s8) {
-				ProfileTile(symbol: symbol)
-				Text(title)
-					.font(MaskinTypeface.sans(MaskinFontSize.t17, weight: .semibold, relativeTo: .body))
-					.foregroundStyle(MaskinColor.ink).lineLimit(1)
-				Spacer(minLength: MaskinSpace.s4)
-				if let value {
-					Text(value).maskinText(.subhead).foregroundStyle(MaskinColor.ink4).lineLimit(1)
-				}
-				if chevron {
-					Image(systemName: "chevron.right")
-						.maskinSymbol(MaskinSpace.s7, weight: .semibold)
-						.foregroundStyle(MaskinColor.ink5)
-						.accessibilityHidden(true)
-				}
-			}
-			.padding(.horizontal, MaskinSpace.s9)
-			.padding(.vertical, MaskinSpace.s5)
-			.frame(minHeight: MaskinSpace.touchMin)
-			.contentShape(Rectangle())
+			ProfileRowLabel(title: title, symbol: symbol, value: value, chevron: chevron)
 		}
 		.buttonStyle(.maskinPressed)
 		.maskinHover()
@@ -558,7 +579,7 @@ private struct ProfileRow: View {
 
 extension View {
 	/// A filled card on the iOS canvas: surface colour, 1 pt line, continuous corners.
-	fileprivate func filledCard(radius: CGFloat) -> some View {
+	func filledCard(radius: CGFloat) -> some View {
 		background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
 			.overlay(
 				RoundedRectangle(cornerRadius: radius, style: .continuous)

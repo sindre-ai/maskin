@@ -33,7 +33,16 @@ export type DispatchResult =
 			/** Ask again after this long instead of the usual short backoff (a launch held on purpose). */
 			retryInMs?: number
 	  }
-	| { kind: 'transient_failure'; error: string }
+	| {
+			kind: 'transient_failure'
+			error: string
+			/**
+			 * The agent-server refused the start because the session's previous run is still
+			 * ending (409). The run ends on its own, so the queue waits for it up to
+			 * PREVIOUS_RUN_WAIT_CAP_MS without spending attempts.
+			 */
+			previousRunEnding?: boolean
+	  }
 	| {
 			kind: 'permanent_failure'
 			error: string
@@ -183,6 +192,12 @@ const START_TIMED_OUT_MESSAGE =
  * long enough for an agent-server outage that outlasted the 5 quick tries to clear.
  */
 export const DISPATCH_REQUEUE_DELAY_MS = 10 * 60_000
+
+/** How long a start refused with "previous run still ending" keeps waiting before attempts are spent. */
+export const PREVIOUS_RUN_WAIT_CAP_MS = 5 * 60_000
+
+/** Pause between two starts refused with "previous run still ending". */
+export const PREVIOUS_RUN_RETRY_MS = 10_000
 
 /** The only statuses a dispatch failure may still turn into a failed session. */
 const DISPATCHABLE_STATUSES: readonly string[] = ['pending', 'queued', 'starting']
@@ -468,7 +483,7 @@ export class SessionDispatchQueue {
 				await this.handleNoCapacity(row, result.retryInMs)
 				return false
 			case 'transient_failure':
-				await this.handleTransientFailure(row, result.error)
+				await this.handleTransientFailure(row, result.error, result.previousRunEnding)
 				return true
 			case 'permanent_failure':
 				await this.handlePermanentFailure(
@@ -517,8 +532,26 @@ export class SessionDispatchQueue {
 	private async handleTransientFailure(
 		row: typeof sessionDispatchAttempts.$inferSelect,
 		error: string,
+		previousRunEnding?: boolean,
 	): Promise<void> {
 		const attempt = row.attempt
+		// The old run of this session is still removing its sandbox. That ends by itself, so keep
+		// asking, without spending an attempt, until it has or the wait cap has passed. Compare-and-set
+		// on the attempt count, like handleNoCapacity.
+		if (previousRunEnding && Date.now() - row.createdAt.getTime() < PREVIOUS_RUN_WAIT_CAP_MS) {
+			const nextAttemptAt = new Date(Date.now() + PREVIOUS_RUN_RETRY_MS)
+			await this.db
+				.update(sessionDispatchAttempts)
+				.set({ attempt: attempt - 1, lastError: error, nextAttemptAt, updatedAt: new Date() })
+				.where(
+					and(eq(sessionDispatchAttempts.id, row.id), eq(sessionDispatchAttempts.attempt, attempt)),
+				)
+			logger.info('Session start waiting for the previous run to end', {
+				sessionId: row.sessionId,
+				nextAttemptAt: nextAttemptAt.toISOString(),
+			})
+			return
+		}
 		if (attempt >= row.maxAttempts) {
 			await this.markRowFailed(row, error)
 			await this.markSessionFailed(
