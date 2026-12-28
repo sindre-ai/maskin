@@ -13,6 +13,7 @@ import {
 } from '@/hooks/use-notification-preferences'
 import { useWebPush } from '@/hooks/use-web-push'
 import { useWorkspaces } from '@/hooks/use-workspaces'
+import { errorSentence } from '@/lib/error-sentence'
 import { sortBy } from '@/lib/sort'
 import type { PushCategory, UpdateNotificationPreferencesInput } from '@maskin/shared'
 import { createFileRoute } from '@tanstack/react-router'
@@ -196,7 +197,8 @@ function NotificationsPage() {
 	const update = useUpdateNotificationPreferences()
 	const save: SaveFn = (data) =>
 		update.mutate(data, {
-			onError: () => toast.error('Failed to save your notification settings'),
+			onError: (err) =>
+				toast.error(errorSentence(err, 'Failed to save your notification settings')),
 		})
 
 	if (isLoading) return <ListSkeleton />

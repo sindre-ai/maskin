@@ -314,6 +314,12 @@ describe('ObjectReferenceCard face', () => {
 		)
 	})
 
+	it('has no Updated line: the owner row is the footer', () => {
+		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
+		renderCard()
+		expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
+	})
+
 	it('draws no fact rows when no field is filled in', () => {
 		useObject.mockReturnValue({ data: objectRow({ metadata: { priority: '' } }), isLoading: false })
 		renderCard()
@@ -332,7 +338,7 @@ describe('ObjectReferenceCard face', () => {
 		expect(screen.queryByText('Source')).not.toBeInTheDocument()
 	})
 
-	it('draws at most three fact rows, in the order of the schema', () => {
+	it('draws at most one fact row, the first of the schema', () => {
 		useObject.mockReturnValue({
 			data: objectRow({
 				metadata: { Budget: 5, Source: 'Referral', 'Owner team': 'Growth', priority: 'P1' },
@@ -340,12 +346,10 @@ describe('ObjectReferenceCard face', () => {
 			isLoading: false,
 		})
 		renderCard()
-		const labels = ['Priority', 'Owner team', 'Source']
-		for (const label of labels) expect(screen.getByText(label)).toBeInTheDocument()
-		expect(screen.queryByText('Budget')).not.toBeInTheDocument()
-		const text = screen.getByRole('link').textContent ?? ''
-		expect(text.indexOf('Priority')).toBeLessThan(text.indexOf('Owner team'))
-		expect(text.indexOf('Owner team')).toBeLessThan(text.indexOf('Source'))
+		expect(screen.getByText('Priority')).toBeInTheDocument()
+		for (const label of ['Budget', 'Owner team', 'Source']) {
+			expect(screen.queryByText(label)).not.toBeInTheDocument()
+		}
 	})
 
 	it('says an object was deleted, with a trash icon, in the dashed look', () => {
