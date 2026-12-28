@@ -328,6 +328,42 @@ const CATALOG: Record<string, CatalogEntry> = {
 		addedOn: '2026-11-22',
 		description: 'Enrich lead lists with company and contact data',
 	},
+	semrush: {
+		category: 'Analytics',
+		domain: 'semrush.com',
+		addedOn: '2026-12-28',
+		description: 'Research keywords, backlinks and competitor SEO',
+	},
+	ahrefs: {
+		category: 'Analytics',
+		domain: 'ahrefs.com',
+		addedOn: '2026-12-28',
+		description: 'Research backlinks, keywords and competitor sites',
+	},
+	tavily: {
+		category: 'Docs & data',
+		domain: 'tavily.com',
+		addedOn: '2026-12-28',
+		description: 'Search the web and read pages for research',
+	},
+	firecrawl: {
+		category: 'Docs & data',
+		domain: 'firecrawl.dev',
+		addedOn: '2026-12-28',
+		description: 'Scrape and crawl web pages into clean text',
+	},
+	apify: {
+		category: 'Docs & data',
+		domain: 'apify.com',
+		addedOn: '2026-12-28',
+		description: 'Run scrapers and read the data they collect',
+	},
+	context7: {
+		category: 'Code',
+		domain: 'context7.com',
+		addedOn: '2026-12-28',
+		description: 'Look up current docs and examples for code libraries',
+	},
 	calendly: {
 		category: 'Email & calendar',
 		domain: 'calendly.com',
