@@ -1,10 +1,12 @@
 import { LinkedText } from '@/components/chat/linked-text'
+import { RecommendedTag } from '@/components/chat/recommended-tag'
 import { useActor } from '@/hooks/use-actors'
 import type { MessageQuestion } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
 import { splitQuestionText } from '@/lib/question-text-split'
+import { splitRecommended } from '@/lib/recommended-option'
 import { Check, Info, Minus, X } from 'lucide-react'
 import { useId, useState } from 'react'
 
@@ -68,7 +70,7 @@ export function AnsweredQuestionRow({
 			? DISMISSED
 			: typed !== null
 				? `“${typed}”`
-				: picked.join(', ')
+				: picked.map((label) => splitRecommended({ label }).text).join(', ')
 	const spoken = noAnswer
 		? `No longer needed: ${asked}`
 		: dismissed
@@ -158,6 +160,7 @@ export function AnsweredQuestionRow({
 								<ul className="flex list-none flex-col gap-0.5 p-0">
 									{q.options.map((option) => {
 										const isChosen = chosen.includes(option.label)
+										const shown = splitRecommended(option)
 										return (
 											<li
 												key={option.label}
@@ -171,7 +174,8 @@ export function AnsweredQuestionRow({
 												) : (
 													<span aria-hidden className="size-3 shrink-0" />
 												)}
-												<span className="min-w-0 break-words">{option.label}</span>
+												<span className="min-w-0 break-words">{shown.text}</span>
+												{shown.recommended ? <RecommendedTag className="ml-0 opacity-85" /> : null}
 												{isChosen ? <span className="sr-only">(your choice)</span> : null}
 											</li>
 										)

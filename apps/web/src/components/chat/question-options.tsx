@@ -1,5 +1,6 @@
 import { AnsweredQuestionRow } from '@/components/chat/answered-question-row'
 import { LinkedText } from '@/components/chat/linked-text'
+import { RecommendedTag } from '@/components/chat/recommended-tag'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -8,11 +9,11 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useSendMessage } from '@/hooks/use-conversation'
 import { useSendSessionInput } from '@/hooks/use-sessions'
 import { trackQuestionAnswered } from '@/lib/analytics'
-import { ApiError } from '@/lib/api'
 import type { MessageQuestion, MessageQuestionAnswer, MessageQuestionItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
 import { QUESTION_DETAIL_LINES, splitQuestionText } from '@/lib/question-text-split'
+import { splitRecommended } from '@/lib/recommended-option'
 import { Check, ChevronDown, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
@@ -32,6 +33,15 @@ interface QuestionOptionsProps {
 	trailingAction?: React.ReactNode
 	/** For a card with a soft grey fill around it: option rows sit on the card colour with no border. */
 	onSoftCard?: boolean
+}
+
+/**
+ * The HTTP status of a failed request, or null when none came back (no connection). Read from the
+ * error itself rather than with an instanceof check, so it holds wherever the error was made.
+ */
+function httpStatus(error: unknown): number | null {
+	const status = (error as { status?: unknown } | null)?.status
+	return typeof status === 'number' ? status : null
 }
 
 /**
@@ -93,7 +103,8 @@ export function QuestionOptions({
 	// A real failure (no connection, server error) keeps the card and the pick, with a warning
 	// line. A refusal because the card is closed is not one.
 	const failed = isError && !refused
-	const offline = failed && !(answerCard.error instanceof ApiError)
+	// The server answered (it has a status) or it did not: only the second is a connection problem.
+	const offline = failed && httpStatus(answerCard.error) === null
 
 	useEffect(() => {
 		if (typing) {
@@ -197,7 +208,7 @@ export function QuestionOptions({
 				{ messageId: questionMessageId, answers },
 				{
 					onError: (error) => {
-						if (error instanceof ApiError && error.status === 409) setRefused(true)
+						if (httpStatus(error) === 409) setRefused(true)
 					},
 				},
 			)
@@ -239,6 +250,7 @@ export function QuestionOptions({
 							>
 								{q.options.map((option, optionIndex) => {
 									const isChosen = chosen.includes(option.label)
+									const shown = splitRecommended(option)
 									const optionDescriptionId = `${descriptionId}-${index}-${optionIndex}`
 									return (
 										<li key={option.label}>
@@ -266,8 +278,9 @@ export function QuestionOptions({
 												<span className="flex min-w-0 items-center gap-1.5 font-semibold">
 													{isChosen ? <Check size={12} aria-hidden /> : null}
 													<span className={option.description ? undefined : 'truncate'}>
-														{option.label}
+														{shown.text}
 													</span>
+													{shown.recommended ? <RecommendedTag onFill={isChosen} /> : null}
 												</span>
 												{option.description ? (
 													<span

@@ -183,7 +183,7 @@ public struct ChatQuestionItem: Sendable, Equatable, Identifiable {
 		public var serverLabel: String { rawLabel ?? label }
 
 		/// `label` without a trailing "(Recommended)" / "[recommended]" decoration.
-		static func strippingRecommended(_ label: String) -> String {
+		public static func strippingRecommended(_ label: String) -> String {
 			let pattern = #"\s*[\(\[]\s*recommended\s*[\)\]]\s*$"#
 			let stripped = label.replacingOccurrences(
 				of: pattern, with: "", options: [.regularExpression, .caseInsensitive])

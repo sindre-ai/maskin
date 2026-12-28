@@ -38,6 +38,38 @@ function answer(overrides: Partial<QuestionAnswer> = {}): QuestionAnswer {
 const renderRow = (a: QuestionAnswer) =>
 	render(<AnsweredQuestionRow question={QUESTION} answer={a} />, { wrapper: TestWrapper })
 
+describe('AnsweredQuestionRow recommended option', () => {
+	const recommended: MessageQuestion = {
+		...QUESTION,
+		questions: [
+			{
+				...QUESTION.questions[0],
+				options: [{ label: 'Monday (Recommended)' }, { label: 'Friday' }],
+			},
+		],
+	}
+
+	it('names the pick without the advice in the summary, and shows the tag in the opened detail', () => {
+		render(
+			<AnsweredQuestionRow
+				question={recommended}
+				answer={answer({ picks: [{ header: 'Date', selected: ['Monday (Recommended)'] }] })}
+			/>,
+			{ wrapper: TestWrapper },
+		)
+		const row = screen.getByRole('button', {
+			name: 'Answered: Which date should the launch use?, Monday',
+		})
+		expect(row).not.toHaveTextContent('Recommended')
+		expect(screen.queryByTestId('recommended-tag')).not.toBeInTheDocument()
+
+		fireEvent.click(row)
+		expect(screen.getByTestId('recommended-tag')).toHaveTextContent('Recommended')
+		// The pick is ticked even though the stored label carries the suffix.
+		expect(screen.getByText('(your choice)')).toBeInTheDocument()
+	})
+})
+
 describe('AnsweredQuestionRow', () => {
 	it('is one row: the question, the chosen option and the time', () => {
 		renderRow(answer())

@@ -63,7 +63,39 @@ function renderOptions(
 	)
 }
 
+const RECOMMENDED_QUESTION: MessageQuestion = {
+	session_id: '11111111-1111-1111-1111-111111111111',
+	questions: [
+		{
+			question: 'What next for the redirect?',
+			header: 'Redirect',
+			multi_select: false,
+			options: [{ label: 'Add the domain (Recommended)' }, { label: 'Skip it' }],
+		},
+	],
+}
+
 describe('QuestionOptions', () => {
+	it('shows a Recommended tag after the option, draws the label without the suffix, and sends the label as the card has it', async () => {
+		answerMutate.mockClear()
+		const user = userEvent.setup()
+		renderOptions(RECOMMENDED_QUESTION)
+
+		const option = screen.getByRole('button', { name: 'Add the domain (Recommended)' })
+		expect(option).toHaveTextContent('Add the domain')
+		expect(option).not.toHaveTextContent('(Recommended)')
+		expect(screen.getAllByTestId('recommended-tag')).toHaveLength(1)
+		expect(screen.getByTestId('recommended-tag')).toHaveTextContent('Recommended')
+		expect(screen.getByRole('button', { name: 'Skip it' })).not.toHaveTextContent('Recommended')
+
+		await user.click(option)
+		await user.click(screen.getByRole('button', { name: 'Send answer' }))
+		expect(answerMutate.mock.calls[0]?.[0]).toEqual({
+			messageId: 7,
+			answers: [{ header: 'Redirect', selected: ['Add the domain (Recommended)'] }],
+		})
+	})
+
 	it("shows each option's reason inside its button, so the chat needs no text copy", () => {
 		renderOptions()
 

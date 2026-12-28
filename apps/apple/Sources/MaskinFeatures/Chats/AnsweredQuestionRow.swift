@@ -27,6 +27,20 @@ struct AnsweredQuestionRow: View {
 		}
 	}
 
+	/// A pick as the row's summary names it: the label without the "(Recommended)" the agent put on
+	/// it. The summary names the pick, not the advice; the opened detail shows the tag.
+	private static func displayed(_ labels: [String]) -> String {
+		labels.map(ChatQuestionItem.Option.strippingRecommended).joined(separator: ", ")
+	}
+
+	/// "Staging, recommended, chosen": the flag speaks for the tag, which VoiceOver skips.
+	private static func optionSpoken(_ option: ChatQuestionItem.Option, chosen: Bool) -> String {
+		var parts = [option.label]
+		if option.recommended { parts.append("recommended") }
+		if chosen { parts.append("chosen") }
+		return parts.joined(separator: ", ")
+	}
+
 	private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: MaskinRadius.panel, style: .continuous) }
 	private var lead: String { QuestionTextSplit(question.question).lead }
 
@@ -128,7 +142,7 @@ struct AnsweredQuestionRow: View {
 	@ViewBuilder private var answerChip: some View {
 		switch outcome {
 		case .picked(let labels):
-			Text(labels.joined(separator: ", ")).maskinText(.subhead).fontWeight(.semibold)
+			Text(Self.displayed(labels)).maskinText(.subhead).fontWeight(.semibold)
 				.foregroundStyle(MaskinColor.ink).lineLimit(2).multilineTextAlignment(.leading)
 		case .typed(let text):
 			Text("\u{201C}\(text)\u{201D}").maskinText(.subhead).italic().fontWeight(.semibold)
@@ -148,7 +162,8 @@ struct AnsweredQuestionRow: View {
 			Text(question.question).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
 				.lineLimit(3).multilineTextAlignment(.leading)
 			ForEach(question.options, id: \.self) { option in
-				let isChosen = chosen.contains(option.label)
+				// The answer holds the label as the server has it, "(Recommended)" and all.
+				let isChosen = chosen.contains(option.serverLabel) || chosen.contains(option.label)
 				HStack(spacing: MaskinSpace.s4) {
 					Image(systemName: isChosen ? "checkmark" : "circle").font(.caption2)
 						.foregroundStyle(isChosen ? MaskinColor.ink : MaskinColor.ink5)
@@ -156,9 +171,12 @@ struct AnsweredQuestionRow: View {
 					Text(option.label).maskinText(.subhead).fontWeight(isChosen ? .semibold : .regular)
 						.foregroundStyle(isChosen ? MaskinColor.ink : MaskinColor.ink4)
 						.multilineTextAlignment(.leading)
+					if option.recommended {
+						RecommendedTag().opacity(0.85)
+					}
 				}
 				.accessibilityElement(children: .combine)
-				.accessibilityLabel(isChosen ? "\(option.label), chosen" : option.label)
+				.accessibilityLabel(Self.optionSpoken(option, chosen: isChosen))
 			}
 			Text(byline).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 		}
@@ -168,7 +186,7 @@ struct AnsweredQuestionRow: View {
 	/// "Answered: question, answer", "Question dismissed: question" and "No longer needed: question".
 	private var accessibilityText: String {
 		switch outcome {
-		case .picked(let labels): "Answered: \(lead), \(labels.joined(separator: ", "))"
+		case .picked(let labels): "Answered: \(lead), \(Self.displayed(labels))"
 		case .typed(let text): "Answered: \(lead), \(text)"
 		case .dismissed: "Question dismissed: \(lead)"
 		case .noLongerNeeded: "No longer needed: \(lead)"

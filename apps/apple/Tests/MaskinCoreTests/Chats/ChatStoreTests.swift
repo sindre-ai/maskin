@@ -841,7 +841,7 @@ struct ChatStoreTests {
 		#expect(h.store.notice == nil)
 	}
 
-		@Test("a server with no answer route gets the answer as a message instead")
+	@Test("a server with no answer route gets the answer as a message instead")
 	func cardAnswerFallsBack() async {
 		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
 		let h = ChatHarness(server: [q], online: false)

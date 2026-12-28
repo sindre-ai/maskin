@@ -278,11 +278,7 @@ private struct OptionRowLabel: View {
 				Text(option.label).maskinText(.subhead).fontWeight(.semibold)
 					.multilineTextAlignment(.leading)
 				Spacer(minLength: MaskinSpace.s3)
-				if option.recommended {
-					Text("Suggested").maskinText(.caption).fontWeight(.semibold)
-						.foregroundStyle(chosen ? MaskinSurface.onInverse : MaskinColor.sigInk)
-						.opacity(chosen ? 0.7 : 1)
-				}
+				if option.recommended { RecommendedTag(onFill: chosen) }
 			}
 			if let detail = option.detail, !detail.isEmpty {
 				Text(detail).maskinText(.caption).opacity(0.72).multilineTextAlignment(.leading)
