@@ -35,6 +35,12 @@ vi.mock('@/lib/auth', async (importOriginal) => ({
 
 vi.mock('@/hooks/use-document-title', () => ({ useDocumentTitle: () => {} }))
 
+// Flags off unless a test turns one on.
+const mockFlags = new Set<string>()
+vi.mock('@/hooks/use-feature-flag', () => ({
+	useFeatureFlag: (flag: string) => mockFlags.has(flag),
+}))
+
 const mockUseIntegrations = vi.fn()
 const mockCreate = vi.fn()
 const mockCreateLogin = vi.fn()
@@ -117,6 +123,7 @@ const captured = (over = {}) =>
 
 beforeEach(() => {
 	vi.clearAllMocks()
+	mockFlags.clear()
 	mockUseIntegrations.mockReturnValue({ data: [], isLoading: false })
 	mockRole.mockReturnValue('member')
 	mockActor.mockReturnValue({ id: 'actor-1', type: 'human' })
@@ -719,5 +726,90 @@ describe('KeychainPage: edit a credential', () => {
 		open()
 		await user.click(editButton() as HTMLElement)
 		expect(await screen.findByRole('alert')).toHaveTextContent('already has this name')
+	})
+})
+
+describe('KeychainPage: allowed sites (hidden-saved-keys switch)', () => {
+	const NAME = 'Linear · Sindre AI'
+	const open = (over = {}) => {
+		mockUseIntegrations.mockReturnValue({ data: [pasted(over)], isLoading: false })
+		return render(<KeychainPage />)
+	}
+
+	it('shows nothing about sites while the switch is off', async () => {
+		const user = userEvent.setup()
+		open()
+		expect(screen.queryByText('Needs sites')).not.toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: `Edit ${NAME}` }))
+		const d = within(await screen.findByRole('dialog'))
+		expect(d.queryByLabelText('Allowed sites')).not.toBeInTheDocument()
+	})
+
+	it('marks a key with no sites as needing them, and a key with sites lists them', () => {
+		mockFlags.add('hidden-saved-keys')
+		const { unmount } = open()
+		expect(screen.getByText('Needs sites')).toBeInTheDocument()
+		unmount()
+		open({ config: { allowed_sites: ['api.linear.app'] } })
+		expect(screen.queryByText('Needs sites')).not.toBeInTheDocument()
+		expect(screen.getByText(/Sites: api\.linear\.app/)).toBeInTheDocument()
+	})
+
+	it('a key from a recognised service gets its default sites, with no mark', () => {
+		mockFlags.add('hidden-saved-keys')
+		open({ provider: 'stripe', config: {} })
+		expect(screen.queryByText('Needs sites')).not.toBeInTheDocument()
+		expect(screen.getByText(/Sites: api\.stripe\.com/)).toBeInTheDocument()
+	})
+
+	it('says a plain http site cannot be hidden', () => {
+		mockFlags.add('hidden-saved-keys')
+		open({ config: { allowed_sites: ['http://intranet.example.com'] } })
+		expect(screen.getByText(/Plain http site/)).toBeInTheDocument()
+		expect(screen.queryByText('Needs sites')).not.toBeInTheDocument()
+	})
+
+	it('saves the typed sites without touching the secret, and says the site still gets the key', async () => {
+		mockFlags.add('hidden-saved-keys')
+		const user = userEvent.setup()
+		open()
+		await user.click(screen.getByRole('button', { name: `Edit ${NAME}` }))
+		const d = within(await screen.findByRole('dialog'))
+		expect(d.getByText(/still receives the real key/)).toBeInTheDocument()
+		const save = d.getByRole('button', { name: 'Save' })
+		expect(save).toBeDisabled()
+		await user.type(
+			d.getByLabelText('Allowed sites'),
+			'API.Linear.app{enter}https://uploads.linear.app/x',
+		)
+		expect(save).toBeEnabled()
+		await user.click(save)
+		expect(mockUpdate).toHaveBeenCalledWith(
+			{
+				allowedSites: ['api.linear.app', 'uploads.linear.app'],
+				siteSubstitution: { query: false, body: false },
+			},
+			expect.any(Object),
+		)
+	})
+
+	it('refuses something that is not a site before any request', async () => {
+		mockFlags.add('hidden-saved-keys')
+		const user = userEvent.setup()
+		open()
+		await user.click(screen.getByRole('button', { name: `Edit ${NAME}` }))
+		const d = within(await screen.findByRole('dialog'))
+		await user.type(d.getByLabelText('Allowed sites'), 'not a site')
+		expect(d.getByText(/Not a site: not a site/)).toBeInTheDocument()
+		expect(d.getByRole('button', { name: 'Save' })).toBeDisabled()
+	})
+
+	it('has no sites field for a login', async () => {
+		mockFlags.add('hidden-saved-keys')
+		const user = userEvent.setup()
+		open({ providerMode: 'byo_login' })
+		await user.click(screen.getByRole('button', { name: `Edit ${NAME}` }))
+		const d = within(await screen.findByRole('dialog'))
+		expect(d.queryByLabelText('Allowed sites')).not.toBeInTheDocument()
 	})
 })

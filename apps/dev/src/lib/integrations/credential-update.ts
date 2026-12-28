@@ -24,10 +24,17 @@ export interface CredentialUpdateInput {
 	 * An email is added or replaced here, not removed.
 	 */
 	login?: Partial<LoginFields>
+	/**
+	 * The sites the key's real value may go to, already cleaned with normalizeKeySites. Replaces the
+	 * whole list; an empty list clears it. Only for a key. Omitted: the list stays.
+	 */
+	allowedSites?: string[]
+	/** Whether the key is also swapped into the URL query or the request body. Omitted: unchanged. */
+	siteSubstitution?: { query: boolean; body: boolean }
 }
 
 export type CredentialUpdateOutcome =
-	| { kind: 'updated'; renamed: boolean; secretReplaced: boolean }
+	| { kind: 'updated'; renamed: boolean; secretReplaced: boolean; sitesChanged: boolean }
 	| { kind: 'not_found' }
 	| { kind: 'forbidden' }
 	| { kind: 'not_editable' }
@@ -83,10 +90,13 @@ export async function updateCredential(
 	// A key takes a key and a login takes a login; mixing them would store the wrong shape.
 	if (
 		(input.rawSecret !== undefined && row.providerMode !== 'byo_apikey') ||
-		(input.login !== undefined && row.providerMode !== 'byo_login')
+		(input.login !== undefined && row.providerMode !== 'byo_login') ||
+		((input.allowedSites !== undefined || input.siteSubstitution !== undefined) &&
+			row.providerMode !== 'byo_apikey')
 	) {
 		return { kind: 'wrong_shape' }
 	}
+	const wantsSites = input.allowedSites !== undefined || input.siteSubstitution !== undefined
 
 	// A login changes a part at a time, so start from what is saved. Validate the whole result: the
 	// saved parts passed the rules when they were saved, the new ones are checked here.
@@ -131,7 +141,7 @@ export async function updateCredential(
 		}
 		// Locked, so two edits queue and the second sees the first, or a removal.
 		const [current] = await tx
-			.select({ status: integrations.status })
+			.select({ status: integrations.status, config: integrations.config })
 			.from(integrations)
 			.where(eq(integrations.id, integrationId))
 			.for('update')
@@ -143,6 +153,14 @@ export async function updateCredential(
 			.set({
 				...(renamed ? { displayName: input.displayName } : {}),
 				...(sealed ? { credentials: sealed.credentials, dekCiphertext: sealed.dekCiphertext } : {}),
+				...(wantsSites
+					? {
+							config: withAllowedSites(
+								(current.config as Record<string, unknown> | null) ?? {},
+								input,
+							),
+						}
+					: {}),
 				updatedAt: new Date(),
 			})
 			.where(eq(integrations.id, integrationId))
@@ -170,8 +188,41 @@ export async function updateCredential(
 				provider_mode: row.providerMode,
 				renamed,
 				secret_replaced: sealed !== null,
+				// How many sites the key may go to, not which: the sites are on the row for its owner.
+				...(input.allowedSites !== undefined
+					? { allowed_sites_count: input.allowedSites.length }
+					: {}),
 			},
 		})
-		return { kind: 'updated' as const, renamed, secretReplaced: sealed !== null }
+		return {
+			kind: 'updated' as const,
+			renamed,
+			secretReplaced: sealed !== null,
+			sitesChanged: wantsSites,
+		}
 	})
+}
+
+/**
+ * The row's config with the key's allowed sites written in. Everything else in the config stays.
+ * An empty list removes the field, so the key falls back to its service's default sites or to
+ * "needs sites"; both switches off removes that field too.
+ */
+function withAllowedSites(
+	config: Record<string, unknown>,
+	input: Pick<CredentialUpdateInput, 'allowedSites' | 'siteSubstitution'>,
+): Record<string, unknown> {
+	const { allowed_sites, site_substitution, ...rest } = config
+	const sites = input.allowedSites !== undefined ? input.allowedSites : allowed_sites
+	const substitution =
+		input.siteSubstitution !== undefined
+			? input.siteSubstitution.query || input.siteSubstitution.body
+				? input.siteSubstitution
+				: undefined
+			: site_substitution
+	return {
+		...rest,
+		...(Array.isArray(sites) && sites.length > 0 ? { allowed_sites: sites } : {}),
+		...(substitution !== undefined ? { site_substitution: substitution } : {}),
+	}
 }

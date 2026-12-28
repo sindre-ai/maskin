@@ -1015,6 +1015,10 @@ export const api = {
 				username?: string
 				password?: string
 				email?: string
+				/** A key only: the sites its real value may go to. Replaces the list; empty clears it. */
+				allowedSites?: string[]
+				/** A key only: also swap the key into the URL query or the request body. */
+				siteSubstitution?: { query: boolean; body: boolean }
 			},
 		) =>
 			request<{ id: string; renamed: boolean; secretReplaced: boolean }>(
