@@ -374,25 +374,44 @@ export interface BetProgress {
 	working: number
 	/** Open human-decision tasks. */
 	waiting: number
-	/** Counted, not done, not working, not waiting. */
+	/** Claimed (in progress or in review), no live session, no update for STALLED_CLAIMED_TASK_MS. */
+	stalled: number
+	/** Counted, not done, not working, not waiting, not stalled. */
 	notStarted: number
 }
 
 const UNCOUNTED_STATUSES = new Set(['discarded', 'archived'])
 
+/** No update for longer than the stalled threshold. A task with no readable time is not silent. */
+function isSilent(task: ChildTaskLike, now: Date): boolean {
+	const updated = task.updatedAt ? Date.parse(task.updatedAt) : Number.NaN
+	return !Number.isNaN(updated) && now.getTime() - updated > STALLED_CLAIMED_TASK_MS
+}
+
 /**
  * Done-of-total for one bet. Discarded and archived tasks are not counted;
  * done means status done or completed. A task is exactly one of done,
- * waiting, working or notStarted, so the four always add up to total.
+ * waiting, working, stalled or notStarted, so the five always add up to total.
  */
-export function computeBetProgress(childTasks: ChildTaskLike[]): BetProgress {
-	const progress: BetProgress = { total: 0, done: 0, working: 0, waiting: 0, notStarted: 0 }
+export function computeBetProgress(
+	childTasks: ChildTaskLike[],
+	now: Date = new Date(),
+): BetProgress {
+	const progress: BetProgress = {
+		total: 0,
+		done: 0,
+		working: 0,
+		waiting: 0,
+		stalled: 0,
+		notStarted: 0,
+	}
 	for (const task of childTasks) {
 		if (task.type !== 'task' || UNCOUNTED_STATUSES.has(task.status)) continue
 		progress.total += 1
 		if (DONE_STATUSES.has(task.status)) progress.done += 1
 		else if (isHumanDecision(task) && OPEN_STATUSES.has(task.status)) progress.waiting += 1
 		else if (WIP_STATUSES.has(task.status) && task.activeSessionId) progress.working += 1
+		else if (WIP_STATUSES.has(task.status) && isSilent(task, now)) progress.stalled += 1
 		else progress.notStarted += 1
 	}
 	return progress

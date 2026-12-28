@@ -3,15 +3,15 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 /**
  * Shared object page (flag work-state-roll-up): the same page for a bet and a task, with one state
- * banner and a Details panel that is 280px wide from 1024px and hidden below it, where Driver and
- * Updated sit under the title. Flag off, none of it draws.
+ * banner and a work state chip that opens the popover. Session and Tasks or Bet rows live in the
+ * Properties drawer, not in a panel of their own. Flag off, none of it draws.
  */
 
 for (const viewport of SHIP_GATE_VIEWPORTS) {
 	test.describe(`Shared object page at ${viewport.width}px`, () => {
 		test.use({ viewport })
 
-		test('a bet and a task get one state banner and the Details panel rules', async ({
+		test('a bet and a task get one state banner and a chip that opens the popover', async ({
 			page,
 			account,
 		}) => {
@@ -45,31 +45,13 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 				await expect(page.getByText(title).first()).toBeVisible({ timeout: 15000 })
 				await expect(page.locator('[data-work-state]')).toHaveCount(1)
 
-				const panel = page.getByRole('complementary', { name: 'Details' })
-				const inline = page.locator('[data-details-inline]')
-				if (viewport.width >= 1024) {
-					await expect(panel).toBeVisible()
-					const box = await panel.boundingBox()
-					expect(Math.round(box?.width ?? 0)).toBe(280)
-					// The meta line (type, Status, chips, owner) wraps inside the column and never runs
-					// under the panel: every child ends left of the panel's edge.
-					const meta = await page
-						.locator('[data-object-meta]')
-						.first()
-						.evaluate((el) =>
-							[...el.querySelectorAll('*')].map((child) => child.getBoundingClientRect().right),
-						)
-					const panelLeft = box?.x ?? 0
-					for (const right of meta) expect(right).toBeLessThanOrEqual(panelLeft)
-					await expect(panel.getByText('Session')).toBeVisible()
-					await expect(inline).toBeHidden()
-				} else {
-					await expect(panel).toBeHidden()
-					await expect(inline).toBeVisible()
-					// exact: the default match is a substring, so 'Driver' also finds the 'No driver' value.
-					await expect(inline.getByText('Driver', { exact: true })).toBeVisible()
-					await expect(inline.getByText('Updated', { exact: true })).toBeVisible()
-				}
+				// There is no Details panel: the reading column keeps its width at every viewport, and
+				// the work state chip is a button that opens the popover.
+				await expect(page.getByRole('complementary', { name: 'Details' })).toHaveCount(0)
+				await expect(page.locator('[data-details-inline]')).toHaveCount(0)
+				await expect(
+					page.getByRole('button', { name: /^Work state: .* Show details$/ }),
+				).toBeVisible()
 			}
 
 			// The bet lists its task; the task page has no Tasks section.

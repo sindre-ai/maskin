@@ -3,9 +3,23 @@ import type { BetProgress } from '@/lib/bet-status'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-const FOUR_OF_NINE: BetProgress = { total: 9, done: 4, working: 2, waiting: 1, notStarted: 2 }
-const EMPTY: BetProgress = { total: 0, done: 0, working: 0, waiting: 0, notStarted: 0 }
-const ALL_DONE: BetProgress = { total: 3, done: 3, working: 0, waiting: 0, notStarted: 0 }
+const FOUR_OF_NINE: BetProgress = {
+	total: 9,
+	done: 4,
+	working: 2,
+	waiting: 1,
+	stalled: 0,
+	notStarted: 2,
+}
+const EMPTY: BetProgress = { total: 0, done: 0, working: 0, waiting: 0, stalled: 0, notStarted: 0 }
+const ALL_DONE: BetProgress = {
+	total: 3,
+	done: 3,
+	working: 0,
+	waiting: 0,
+	stalled: 0,
+	notStarted: 0,
+}
 
 describe('BetProgressCell', () => {
 	it('shows the bar as an image labelled "4 of 9 tasks done" and the 4/9 count', () => {

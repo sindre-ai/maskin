@@ -17,6 +17,7 @@ import { type LifecyclePhase, phaseForStatus } from '@/components/timeline/phase
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useActors } from '@/hooks/use-actors'
+import { useDuration } from '@/hooks/use-duration'
 import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useObjectSessionActivity } from '@/hooks/use-object-session-activity'
 import { useObjectGraph } from '@/hooks/use-objects'
@@ -29,6 +30,7 @@ import type { ActorListItem, EventResponse, GraphFileSummary, ObjectResponse } f
 import { cn } from '@/lib/cn'
 import { hasDecision } from '@/lib/comment-decision'
 import { relationshipTypeLabel } from '@/lib/constants'
+import { formatDurationCoarse } from '@/lib/format-duration'
 import {
 	SESSION_ROW_SENTENCE,
 	type SessionTimelineRow,
@@ -962,6 +964,13 @@ function EarlierDivider() {
 	)
 }
 
+/** "for 12 min" on the live row, counted from the session's start. */
+function LiveFor({ startedAt }: { startedAt: string | null }) {
+	const duration = useDuration(startedAt, formatDurationCoarse)
+	if (!duration) return null
+	return <span className="shrink-0 text-xs text-muted-foreground">for {duration}</span>
+}
+
 /**
  * A structured session row (work-state-roll-up flag): icon on the rail, time, the agent, what it
  * did, a Session chip that opens the session, and for a finished session the comment it left
@@ -979,6 +988,7 @@ function SessionRow({
 }) {
 	const agent = entry.agentId ? actorsById.get(entry.agentId) : undefined
 	const failed = entry.phase === 'ended-without-result'
+	const live = entry.phase === 'live'
 	const Icon = failed ? AlertCircle : entry.phase === 'finished' ? CheckCircle2 : Play
 	return (
 		<div className="relative py-[3px] pl-9" data-testid="session-row" data-phase={entry.phase}>
@@ -989,10 +999,15 @@ function SessionRow({
 					failed ? 'text-destructive' : 'text-muted-foreground',
 				)}
 			>
-				<Icon size={12} />
+				{live ? <span className="size-2 rounded-full bg-violet" /> : <Icon size={12} />}
 			</span>
 			<div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[12.5px] leading-[1.45]">
-				{entry.time && (
+				{live && (
+					<span className="w-[46px] shrink-0 text-[10px] uppercase tabular-nums text-muted-foreground">
+						now
+					</span>
+				)}
+				{!live && entry.time && (
 					<RelativeTime
 						date={entry.time}
 						compact
@@ -1011,6 +1026,7 @@ function SessionRow({
 						<span className="min-w-0 text-muted-foreground">
 							{SESSION_ROW_SENTENCE[entry.phase]}
 						</span>
+						{live && <LiveFor startedAt={entry.time} />}
 					</>
 				)}
 				{entry.object && (
@@ -1051,7 +1067,7 @@ function SessionRow({
 					sessionId={entry.sessionId}
 					workspaceId={workspaceId}
 					logsKept={entry.logsKept}
-					live={entry.phase === 'started'}
+					live={entry.phase === 'live'}
 					className="mt-1 sm:ml-[56px]"
 				/>
 			)}

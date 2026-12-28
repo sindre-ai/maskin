@@ -12,7 +12,7 @@ import { cn } from '@/lib/cn'
 import { formatDurationCoarse } from '@/lib/format-duration'
 import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 /** The object a popover is for. `driver` and `updatedAt` let a stalled popover offer Ask for an update. */
 export interface PopoverObject {
@@ -63,11 +63,17 @@ export function WorkStatePopover({
 	object,
 	workspaceId,
 	className,
+	children,
+	ariaLabel,
 }: {
 	result: BetStatusResult
 	object: PopoverObject
 	workspaceId: string
 	className?: string
+	/** Draws the button's face instead of the row's dot and word (the object page chip). */
+	children?: ReactNode
+	/** Replaces the default label when the face says something else (the chip's own words). */
+	ariaLabel?: string
 }) {
 	const [open, setOpen] = useState(false)
 	const triggerRef = useRef<HTMLButtonElement>(null)
@@ -125,7 +131,7 @@ export function WorkStatePopover({
 						ROW_TEXT[state],
 						className,
 					)}
-					aria-label={`Work state: ${label}.${line ? ` ${line}.` : ''} Show details`}
+					aria-label={ariaLabel ?? `Work state: ${label}.${line ? ` ${line}.` : ''} Show details`}
 					aria-haspopup="dialog"
 					aria-expanded={open}
 					onClick={(e) => {
@@ -151,19 +157,23 @@ export function WorkStatePopover({
 						closeTimer.current = setTimeout(() => changeOpen(false), 150)
 					}}
 				>
-					{result.workState && state === 'done' ? (
-						<Check aria-hidden="true" className="h-3 w-3 shrink-0" />
-					) : (
-						<span
-							aria-hidden="true"
-							className={cn(
-								'inline-block h-2 w-2 shrink-0 rounded-full',
-								staticDot ? 'bg-success' : DOT_COLOR[state],
-								state === 'waiting_on_human' && 'ring-2 ring-error/25',
+					{children ?? (
+						<>
+							{result.workState && state === 'done' ? (
+								<Check aria-hidden="true" className="h-3 w-3 shrink-0" />
+							) : (
+								<span
+									aria-hidden="true"
+									className={cn(
+										'inline-block h-2 w-2 shrink-0 rounded-full',
+										staticDot ? 'bg-success' : DOT_COLOR[state],
+										state === 'waiting_on_human' && 'ring-2 ring-error/25',
+									)}
+								/>
 							)}
-						/>
+							{label}
+						</>
 					)}
-					{label}
 				</button>
 			</PopoverAnchor>
 			<PopoverContent
