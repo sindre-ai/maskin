@@ -24,7 +24,7 @@ import { deriveAgentDisplay, isRunning } from '@/lib/agent-status'
 import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import { defaultTypeColor, statusLabel, typeColors } from '@/lib/constants'
+import { statusLabel } from '@/lib/constants'
 import { snippetAuthorLabel } from '@/lib/conversation-snippet'
 import {
 	type CardFact,
@@ -34,7 +34,6 @@ import {
 	cutLabel,
 	githubChipName,
 	githubChipText,
-	peopleLine,
 	pickFacts,
 	plainSnippet,
 	settingsChipText,
