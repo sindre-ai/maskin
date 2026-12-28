@@ -58,3 +58,22 @@ export function oauthClientLabel(clientId: string): McpClient {
 		return 'other'
 	}
 }
+
+/**
+ * Which outside tool to show as "via ..." on what this request writes, or null for no mark.
+ * A call from inside a Maskin agent session (it carries a session id) is Maskin's own agent, and
+ * our own probe is not a person's tool, so neither is marked. A connector token names its client
+ * through its grant; every other caller is read from the User-Agent, with `other` as the fallback.
+ */
+export function resolveViaClient(args: {
+	userAgent: string | null | undefined
+	oauthClient: McpClient | null | undefined
+	fromMaskinSession: boolean
+}): Exclude<McpClient, 'maskin_probe'> | null {
+	if (args.fromMaskinSession) return null
+	const client =
+		args.oauthClient && args.oauthClient !== 'other'
+			? args.oauthClient
+			: classifyMcpClient(args.userAgent)
+	return client === 'maskin_probe' ? null : client
+}

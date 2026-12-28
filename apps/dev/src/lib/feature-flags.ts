@@ -28,6 +28,16 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates the "via Claude" mark next to a person's name on what an outside tool wrote through MCP
+	 * (task [Show which outside tool wrote via MCP](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/26a7b927-ccef-4af9-bff8-3d1f832bc16d)).
+	 * Actor-scoped, frontend only: one chip component reads it with useFeatureFlag. Off means
+	 * comments, changes and chat messages look as they do today. The tool name is saved with every
+	 * such write whatever the flag says (in existing free-form event data and message metadata, no
+	 * migration), so turning the flag on also shows the mark on writes made while it was off.
+	 * Retire once the mark is on for everyone.
+	 */
+	MCP_VIA_LABEL: 'mcp-via-label',
+	/**
 	 * Gates the simpler agent page on web (task [Build simpler agent page on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e78c76bb-d114-43a2-a109-912a442bc2dd)):
 	 * the page opens on Overview (who the agent is, what it is working on, the queue, recent runs),
 	 * Setup, Triggers, Items and Computer are tabs, and the Agents list row reads "Working on X · 3 queued".
