@@ -1553,6 +1553,9 @@ export const api = {
 			}),
 		usage: (workspaceId: string) =>
 			request<BillingUsageResponse>('/billing/usage', { workspaceId }),
+		/** The same period's spend split by agent (and model, flow); each split adds up to usd_cents_used. */
+		usageBreakdown: (workspaceId: string) =>
+			request<BillingUsageBreakdownResponse>('/billing/usage/breakdown', { workspaceId }),
 		/**
 		 * The Stripe customer portal for this workspace's customer. The address is
 		 * minted per request, so there is no fixed portal link anywhere in the browser.
@@ -2532,6 +2535,19 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+}
+
+export interface BillingUsageSplit {
+	rows: { id: string | null; name: string; usd_cents: number }[]
+	/** Everything past the top rows, so rows plus this add up to usd_cents_used. */
+	other_usd_cents: number
+}
+
+export interface BillingUsageBreakdownResponse {
+	usd_cents_used: number
+	by_model: BillingUsageSplit
+	by_agent: BillingUsageSplit
+	by_flow: BillingUsageSplit
 }
 
 // Types derived from backend response schemas
