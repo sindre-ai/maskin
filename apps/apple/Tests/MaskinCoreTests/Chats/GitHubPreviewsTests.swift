@@ -34,13 +34,12 @@ struct GitHubPreviewReplyTests {
 		#expect(preview.state == .open)
 		#expect(preview.author == "octocat")
 		#expect(preview.branches == "feat/links into main")
-		#expect(preview.summary == "sindre-ai/maskin · feat/links into main")
 		#expect(preview.updatedAt != nil)
 		#expect(preview.cardLabel == "Pull request, Open: Chat links show state")
 		#expect(preview.authorInitial == "O")
 	}
 
-	@Test("an issue has no branches and no summary, even if the reply carries them")
+	@Test("an issue has no branches, even if the reply carries them")
 	func okIssue() throws {
 		var fields = okPullFields()
 		fields["kind"] = "issue"
@@ -50,7 +49,6 @@ struct GitHubPreviewReplyTests {
 		#expect(preview.kind == .issue)
 		#expect(preview.headBranch == nil)
 		#expect(preview.branches == nil)
-		#expect(preview.summary == nil)
 		#expect(preview.stateWord == "Closed")
 	}
 

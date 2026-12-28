@@ -92,19 +92,10 @@ struct LinkedGitHubCard: View {
 	}
 
 	private var titleBlock: some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-			Text(preview.title)
-				.maskinText(.subhead).fontWeight(.semibold)
-				.foregroundStyle(MaskinColor.ink)
-				.lineLimit(2).multilineTextAlignment(.leading)
-			// A pull request says where it comes from and goes to, on one line; an issue has no summary.
-			if let summary = preview.summary {
-				Text(summary)
-					.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
-					.foregroundStyle(MaskinColor.ink3)
-					.lineLimit(1).multilineTextAlignment(.leading)
-			}
-		}
+		Text(preview.title)
+			.maskinText(.subhead).fontWeight(.semibold)
+			.foregroundStyle(MaskinColor.ink)
+			.lineLimit(2).multilineTextAlignment(.leading)
 	}
 
 	private var tile: some View {
