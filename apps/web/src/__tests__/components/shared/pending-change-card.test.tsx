@@ -12,6 +12,8 @@ vi.mock('@/hooks/use-pending-item-changes', () => ({
 	useResolvePendingChange: () => ({ mutate: state.mutate, isPending: false }),
 }))
 
+vi.mock('@/hooks/use-can-write', () => ({ useCanWrite: () => true }))
+
 vi.mock('@/lib/workspace-context', () => ({
 	useWorkspace: () => ({ workspaceId: 'ws-1', workspace: {} }),
 }))
