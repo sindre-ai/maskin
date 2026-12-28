@@ -21,12 +21,14 @@ import { PLAN_BILLING_INTERVAL } from '../lib/analytics/billing-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { AUTO_TOP_UP_EVENT, autoTopUpClosedForPlans } from '../lib/auto-top-up'
 import { DEFAULT_PERIOD_LENGTH_MS, resolvePlanCapCents } from '../lib/billing-defaults'
+import { loadBillingPeople } from '../lib/billing-people'
 import { USAGE_BREAKDOWN_MAX_ROWS, readUsageBreakdown } from '../lib/billing-usage-breakdown'
 import { cachedBillingUsage, evictBillingUsage } from '../lib/billing-usage-cache'
 import { resolveWorkspaceCapCents } from '../lib/daily-budget'
 import { isEnterprise, isEnterpriseWorkspace } from '../lib/enterprise'
 import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import {
 	getConnectedLinkedInIdentityCount,
 	resolveLinkedInIdentityAddon,
@@ -180,6 +182,10 @@ const usageResponseSchema = z.object({
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	// awaiting_card means no session starts until a card is saved; started means the 7 days run.
 	trial_state: z.enum(['awaiting_card', 'started']).nullable(),
+	// Present only for a plain member who cannot change the plan, in a workspace with the
+	// ask-billing-owner flag: who to ask, so the plan button can read "Ask <name>" instead. Left
+	// out for everyone else (owners, admins, viewers, agents) and for every workspace without the flag.
+	ask_owner: z.object({ owner_name: z.string().nullable() }).optional(),
 })
 
 const usageRoute = createRoute({
@@ -493,6 +499,21 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 	}
 }
 
+// Who a plain member should ask when they cannot change the plan. Null (so the field is left out)
+// unless the ask-billing-owner flag is on for the workspace, the caller is a person with the plain
+// member role, and there is somebody else to ask. Owners and admins can buy, viewers cannot write.
+async function resolveAskOwner(
+	db: Database,
+	args: { workspaceId: string; actorId: string; actorType: string; role: string | undefined },
+): Promise<{ owner_name: string | null } | null> {
+	const { workspaceId, actorId, actorType, role } = args
+	if (actorType !== 'human' || role !== 'member') return null
+	if (!isFlagEnabledForWorkspace(workspaceId, FLAGS.ASK_BILLING_OWNER)) return null
+	const people = (await loadBillingPeople(db, workspaceId)).filter((p) => p.actorId !== actorId)
+	const first = people[0]
+	return first ? { owner_name: first.name } : null
+}
+
 app.openapi(usageRoute, async (c) => {
 	const db = c.get('db')
 	const actorId = c.get('actorId')
@@ -504,7 +525,14 @@ app.openapi(usageRoute, async (c) => {
 	if (!usage) {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
-	return c.json(usage, 200)
+	// Per caller, so it sits outside the shared per-actor cache read above.
+	const askOwner = await resolveAskOwner(db, {
+		workspaceId,
+		actorId,
+		actorType: c.get('actorType'),
+		role: c.get('workspaceRole'),
+	})
+	return c.json(askOwner ? { ...usage, ask_owner: askOwner } : usage, 200)
 })
 
 app.openapi(usageBreakdownRoute, async (c) => {
@@ -1651,20 +1679,52 @@ app.openapi(setAutoTopUpRoute, async (c) => {
 	return c.json(autoTopUpView(updated?.settings), 200)
 })
 
-// A member who cannot change the plan asks the people who can (task "Add Ask billing owner for
-// blocked members"). Built by hand, not with createRoute, on purpose: a documented route would
-// change the OpenAPI snapshot and with it the generated Swift client, which the iPhone follow-up
-// owns. Gated in the handler (viewer, agent, and owners/admins are refused) and listed in
-// HAND_GATED_ROUTES. Additive: nothing else calls it, so it changes nothing for anyone who does not
-// tap the button, which only shows behind the ask-billing-owner flag.
-app.post('/ask-owner', async (c) => {
+const askOwnerResponseSchema = z.object({
+	status: z.enum(['asked', 'already_asked']),
+	notified: z.number().int().nonnegative(),
+})
+
+const askOwnerRoute = createRoute({
+	method: 'post',
+	path: '/ask-owner',
+	'x-viewer-policy': 'writer',
+	tags: ['billing'],
+	summary: 'Ask the billing owner and the admins to change the plan',
+	description:
+		'For a member who cannot manage billing. Writes a For You card and sends one mail to the billing owner and to every other human owner and admin, once per person and billing period. Answers 404 unless the ask-billing-owner flag is on for the workspace.',
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			description: 'Asked, or already asked in this billing period',
+			content: { 'application/json': { schema: askOwnerResponseSchema } },
+		},
+		400: {
+			description: 'The caller can manage billing, so there is nobody to ask',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'Only a person who can write may ask',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'Workspace not found, or the ask-billing-owner flag is off for it',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		409: {
+			description: 'There is nobody else in the workspace to ask',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(askOwnerRoute, async (c) => {
 	const db = c.get('db')
 	const actorId = c.get('actorId')
-	const parsedWorkspace = z.string().uuid().safeParse(c.req.header('x-workspace-id'))
-	if (!parsedWorkspace.success) {
-		return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	// The flag is checked here, not only in the screen: off answers as if the route did not exist.
+	if (!isFlagEnabledForWorkspace(workspaceId, FLAGS.ASK_BILLING_OWNER)) {
+		return c.json(createApiError('NOT_FOUND', 'Not found'), 404)
 	}
-	const workspaceId = parsedWorkspace.data
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	if (c.get('actorType') !== 'human') {
 		return c.json(createApiError('FORBIDDEN', 'Only a person can ask the billing owner'), 403)

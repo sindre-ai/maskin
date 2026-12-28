@@ -316,11 +316,6 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 	['POST', '/api/admin/linkedin-unipile/refresh-identities', 'refreshes stored credentials'],
 	[
 		'POST',
-		'/api/billing/ask-owner',
-		'a member asks the billing owner to change the plan, gated in the handler; a viewer, an agent and an owner or admin are refused',
-	],
-	[
-		'POST',
 		'/api/rehearsal/switch',
 		'person-only switch, owner or admin, gated in the handler; an agent or viewer is refused',
 	],

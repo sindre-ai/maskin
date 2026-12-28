@@ -28,11 +28,13 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
-	 * Gates the Ask button for a member who cannot change the plan (task [Add Ask billing owner for blocked members](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/6e230ccd-e57f-4e2c-b46a-3d2fd6aacca9)).
-	 * Actor-scoped, frontend only: the plan-used-up banner and the expired-plan banner each read it
-	 * through one hook. Off means both show the plan button as they do today. The route behind it
-	 * (POST /api/billing/ask-owner) is additive and only reachable from that button. Retire once
-	 * the button is on for everyone.
+	 * Gates asking the billing owner when a member cannot change the plan (task [Add Ask billing owner for blocked members](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/6e230ccd-e57f-4e2c-b46a-3d2fd6aacca9)).
+	 * Workspace-scoped: read with isFlagEnabledForWorkspace in routes/billing.ts and
+	 * services/plan-limit-email.ts. Off means the usage read carries no ask_owner field, so the
+	 * banners keep the plan button; POST /api/billing/ask-owner answers 404; and the plan-used-up mail
+	 * goes to exactly the people it goes to today (the billing owner, or up to five owners). On means
+	 * a plain member sees Ask <owner>, and that mail also reaches every other human owner and admin
+	 * (at most ten people, one mail per address). Retire once it is on for everyone.
 	 */
 	ASK_BILLING_OWNER: 'ask-billing-owner',
 	/**

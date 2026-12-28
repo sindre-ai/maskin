@@ -1,7 +1,4 @@
-import {
-	AskBillingOwnerButton,
-	useCanAskBillingOwner,
-} from '@/components/billing/ask-billing-owner-button'
+import { AskBillingOwnerButton } from '@/components/billing/ask-billing-owner-button'
 import { PLAN_NAME } from '@/components/billing/plan-picker'
 import { PlanExpiredDialog } from '@/components/billing/trial-expired-banner'
 import { Button } from '@/components/ui/button'
@@ -81,7 +78,6 @@ function PlanLimitBar({ children }: { children: ReactNode }) {
 /** Banner under the header at 100%, with a way to the plan picker. */
 export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 	const pause = usePlanLimitPause(workspaceId)
-	const canAsk = useCanAskBillingOwner()
 	const [open, setOpen] = useState(false)
 
 	if (!pause) return null
@@ -92,8 +88,11 @@ export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 					<AlertTriangle size={14} className="shrink-0" />
 					<span>{pause.copy.banner}</span>
 				</div>
-				{canAsk ? (
-					<AskBillingOwnerButton workspaceId={workspaceId} />
+				{pause.usage.ask_owner ? (
+					<AskBillingOwnerButton
+						workspaceId={workspaceId}
+						ownerName={pause.usage.ask_owner.owner_name}
+					/>
 				) : (
 					<Button size="sm" variant="outline" onClick={() => setOpen(true)} className="shrink-0">
 						{pause.copy.button}

@@ -7,11 +7,12 @@ import { OpenAPIHono } from '@hono/zod-openapi'
 import { authMiddleware } from '@maskin/auth'
 import { notifications, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApiError, mapStatusToCode } from '../../lib/errors'
+import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { askBillingOwner } from '../../services/ask-billing-owner'
 import { insertActor, insertWorkspace } from '../factories'
-import { jsonRequest } from '../helpers'
+import { jsonGet, jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
 
 // The mail is injected into the service, not mocked at the package: the shared integration setup
@@ -40,6 +41,7 @@ function createApp() {
 }
 
 describe('POST /api/billing/ask-owner', () => {
+	let previousFeatures: string | undefined
 	let workspaceId: string
 	let ownerId: string
 	let adminId: string
@@ -49,7 +51,18 @@ describe('POST /api/billing/ask-owner', () => {
 	let ownerKey: string
 	let otherMemberKey: string
 
+	function setFlag(on: boolean) {
+		process.env.FF_WORKSPACE_FEATURES = on ? `${workspaceId}:ask-billing-owner` : ''
+		_resetFeatureFlagConfig()
+	}
+	afterEach(() => {
+		if (previousFeatures === undefined) Reflect.deleteProperty(process.env, 'FF_WORKSPACE_FEATURES')
+		else process.env.FF_WORKSPACE_FEATURES = previousFeatures
+		_resetFeatureFlagConfig()
+	})
+
 	const auth = (key: string) => ({ Authorization: `Bearer ${key}`, 'x-workspace-id': workspaceId })
+	const usage = (key: string) => createApp().request(jsonGet('/api/billing/usage', auth(key)))
 	const ask = (key: string) =>
 		createApp().request(jsonRequest('POST', '/api/billing/ask-owner', {}, auth(key)))
 	const cards = (requesterId: string) =>
@@ -68,6 +81,8 @@ describe('POST /api/billing/ask-owner', () => {
 		ownerId = getTestActorId()
 		ownerKey = 'ank_testintegration'
 		workspaceId = (await insertWorkspace(db, ownerId, { name: 'Acme' })).id
+		previousFeatures = process.env.FF_WORKSPACE_FEATURES
+		setFlag(true)
 
 		const admin = await insertActor(db, { name: 'Ada Admin', email: 'ada@test.com' })
 		adminId = admin.id
@@ -140,6 +155,39 @@ describe('POST /api/billing/ask-owner', () => {
 		await ask(memberKey)
 
 		expect((await cards(memberId))[0]?.title).toBe('Mia asks you to change the plan')
+	})
+
+	it('answers 404, and writes nothing, with the flag off', async () => {
+		setFlag(false)
+
+		const res = await ask(memberKey)
+
+		expect(res.status).toBe(404)
+		expect(await cards(memberId)).toHaveLength(0)
+	})
+
+	it('does not ask again after a recipient deletes the card', async () => {
+		await ask(memberKey)
+		await db.delete(notifications).where(eq(notifications.workspaceId, workspaceId))
+
+		const again = await ask(memberKey)
+
+		expect(((await again.json()) as { status: string }).status).toBe('already_asked')
+		expect(await cards(memberId)).toHaveLength(0)
+	})
+
+	it('names the billing owner on the usage read for a member only, and only with the flag on', async () => {
+		const asMember = (await (await usage(memberKey)).json()) as Record<string, unknown>
+		expect(asMember.ask_owner).toEqual({ owner_name: expect.any(String) })
+
+		const asOwner = (await (await usage(ownerKey)).json()) as Record<string, unknown>
+		expect(asOwner).not.toHaveProperty('ask_owner')
+		const asViewer = (await (await usage(viewerKey)).json()) as Record<string, unknown>
+		expect(asViewer).not.toHaveProperty('ask_owner')
+
+		setFlag(false)
+		const flagOff = (await (await usage(memberKey)).json()) as Record<string, unknown>
+		expect(flagOff).not.toHaveProperty('ask_owner')
 	})
 
 	it('refuses a viewer', async () => {

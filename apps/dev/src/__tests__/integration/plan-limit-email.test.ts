@@ -41,10 +41,11 @@ describe('notifyPlanLimitReached', () => {
 			{ env: { NODE_ENV: 'test' }, send: sendEmailMock, trackSent: capNoticeMock },
 		)
 
-	function setFlag(on: boolean) {
-		process.env.FF_WORKSPACE_FEATURES = on ? `${workspaceId}:plan-limit-email` : ''
+	function setFlag(on: boolean, extra = '') {
+		process.env.FF_WORKSPACE_FEATURES = on ? `${workspaceId}:plan-limit-email${extra}` : ''
 		_resetFeatureFlagConfig()
 	}
+	const withAskFlag = () => setFlag(true, `,${workspaceId}:ask-billing-owner`)
 
 	beforeEach(async () => {
 		sendEmailMock.mockClear()
@@ -144,13 +145,44 @@ describe('notifyPlanLimitReached', () => {
 		expect(await rows()).toHaveLength(0)
 	})
 
-	it('sends to the billing owner and the workspace owner when they are different people', async () => {
+	it('sends to the billing owner when that is not the workspace owner', async () => {
 		const payer = await insertActor(db, { email: 'payer@test.com' })
 		await ensureWorkspaceMember(db, workspaceId, payer.id)
 		await db
 			.update(workspaces)
 			.set({ billingOwnerId: payer.id })
 			.where(eq(workspaces.id, workspaceId))
+
+		await notify()
+
+		expect(sendEmailMock).toHaveBeenCalledTimes(1)
+		expect(sendEmailMock.mock.calls[0]?.[0].to).toBe('payer@test.com')
+	})
+
+	it('with the ask flag off, mails only the billing owner even when an admin exists', async () => {
+		const admin = await insertActor(db, { email: 'admin@test.com' })
+		await db.insert(workspaceMembers).values({ workspaceId, actorId: admin.id, role: 'admin' })
+
+		await notify()
+
+		expect(sendEmailMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('with the ask flag on, also mails the billing owner, the owner and every admin, once per address', async () => {
+		withAskFlag()
+		const payer = await insertActor(db, { email: 'payer@test.com' })
+		await ensureWorkspaceMember(db, workspaceId, payer.id)
+		await db
+			.update(workspaces)
+			.set({ billingOwnerId: payer.id })
+			.where(eq(workspaces.id, workspaceId))
+		const admin = await insertActor(db, { email: 'admin@test.com' })
+		await db.insert(workspaceMembers).values({ workspaceId, actorId: admin.id, role: 'admin' })
+		// Same address as the admin: one mail only.
+		const twin = await insertActor(db, { email: 'ADMIN@test.com' })
+		await db.insert(workspaceMembers).values({ workspaceId, actorId: twin.id, role: 'admin' })
+		const member = await insertActor(db, { email: 'member@test.com' })
+		await ensureWorkspaceMember(db, workspaceId, member.id)
 		const [owner] = await db
 			.select({ email: actors.email })
 			.from(actors)
@@ -158,26 +190,13 @@ describe('notifyPlanLimitReached', () => {
 
 		await notify()
 
-		const to = sendEmailMock.mock.calls.map((c) => c[0].to)
+		const to = sendEmailMock.mock.calls.map((c) => c[0].to.toLowerCase())
 		expect(to[0]).toBe('payer@test.com')
-		expect(to).toHaveLength(2)
-		expect(to).toContain(owner?.email)
-	})
-
-	it('also mails an admin who is not the billing owner, and never a plain member', async () => {
-		const admin = await insertActor(db, { email: 'admin@test.com' })
-		const member = await insertActor(db, { email: 'member@test.com' })
-		await ensureWorkspaceMember(db, workspaceId, member.id)
-		await db
-			.insert(workspaceMembers)
-			.values({ workspaceId, actorId: admin.id, role: 'admin' })
-			.onConflictDoNothing()
-
-		await notify()
-
-		const to = sendEmailMock.mock.calls.map((c) => c[0].to)
 		expect(to).toContain('admin@test.com')
+		expect(to).toContain(owner?.email?.toLowerCase())
 		expect(to).not.toContain('member@test.com')
+		expect(new Set(to).size).toBe(to.length)
+		expect(to).toHaveLength(3)
 		expect(await rows()).toHaveLength(1)
 	})
 

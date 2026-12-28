@@ -2539,6 +2539,9 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+	// Only for a plain member who cannot change the plan, in a workspace with the
+	// ask-billing-owner flag: who to ask. Absent for everyone else.
+	ask_owner?: { owner_name: string | null }
 }
 
 // Types derived from backend response schemas

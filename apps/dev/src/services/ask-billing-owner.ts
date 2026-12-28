@@ -6,18 +6,19 @@
  * billing owner and every other human owner and admin (`loadBillingPeople`), with a For You card
  * and one mail each. The card is written by the request, not by a model.
  *
- * Once per person and billing period: the card itself is the record. A second tap in the same
- * period finds the first person's cards and sends nothing, so the button cannot be used to
+ * Once per person and billing period, stored in the database: the audit event written with the
+ * cards is the record (the pattern the morning budget card uses), so it survives a restart and a
+ * deleted card. A second tap in the same period sends nothing, so the button cannot be used to
  * nag. The check and the insert run under one advisory lock, so two taps at once also send one.
  *
  * The mail is best effort and never fails the request: the card is already in the app. Percent
  * and prices stay out of the wording, like the plan-used-up mail.
  */
 import type { Database } from '@maskin/db'
-import { actors, notifications } from '@maskin/db/schema'
+import { actors } from '@maskin/db/schema'
 import { isEmailConfigured, sendEmail } from '@maskin/email'
 import { FOR_YOU_KIND } from '@maskin/shared'
-import { and, eq, sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { loadBillingPeople } from '../lib/billing-people'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
@@ -88,19 +89,18 @@ export async function askBillingOwner(
 		await tx.execute(
 			sql`SELECT pg_advisory_xact_lock(hashtext(${`${ASK_BILLING_OWNER_SOURCE}:${workspaceId}:${requesterId}`}))`,
 		)
-		const [taken] = await tx
-			.select({ id: notifications.id })
-			.from(notifications)
-			.where(
-				and(
-					eq(notifications.workspaceId, workspaceId),
-					sql`${notifications.metadata}->>'source' = ${ASK_BILLING_OWNER_SOURCE}`,
-					sql`${notifications.metadata}->>'requester_id' = ${requesterId}`,
-					sql`${notifications.metadata}->>'period_key' = ${periodKey}`,
-				),
-			)
-			.limit(1)
-		if (taken) return false
+		// The claim is the audit event the insert writes (insertNotificationsWithEvents), not the card:
+		// a recipient who deletes the card does not let the same person ask again in the period.
+		const taken = await tx.execute(sql`
+			SELECT 1 FROM events
+			WHERE workspace_id = ${workspaceId}
+				AND entity_type = 'notification'
+				AND action = 'created'
+				AND data->'metadata'->>'source' = ${ASK_BILLING_OWNER_SOURCE}
+				AND data->'metadata'->>'requester_id' = ${requesterId}
+				AND data->'metadata'->>'period_key' = ${periodKey}
+			LIMIT 1`)
+		if (taken.length > 0) return false
 		await insertNotificationsWithEvents(tx, {
 			workspaceId,
 			actorId: requesterId,
