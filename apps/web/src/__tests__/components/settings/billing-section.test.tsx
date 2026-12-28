@@ -694,9 +694,9 @@ describe('BillingSection', () => {
 		expect(screen.queryByTestId('linkedin-identity-addon')).not.toBeInTheDocument()
 	})
 
-	it('renders LinkedIn Identity with count × $49 arithmetic and the buyer-framing copy', async () => {
-		// The line renders exactly what the backend sends — the $49 unit price
-		// is Sebk-locked at $49 USD in the pricing memo (updated 2026-09-02).
+	it('renders LinkedIn Identity with count × the Stripe unit price and the buyer-framing copy', async () => {
+		// The line renders exactly what the backend sends, price and currency
+		// included: the backend reads them from the Stripe Price it bills.
 		// The buyer-framing paragraph is copied verbatim from bet §Pricing so
 		// buyers see the same framing at the moment they're asked to pay.
 		vi.mocked(api.billing.usage).mockResolvedValue({
@@ -708,8 +708,9 @@ describe('BillingSection', () => {
 			stripe_subscription_id: 'sub_x',
 			linkedin_identity_addon: {
 				count: 2,
-				unit_price_usd_cents: 4900,
-				monthly_total_usd_cents: 9800,
+				unit_price_cents: 17_900,
+				currency: 'dkk',
+				monthly_total_cents: 35_800,
 			},
 		})
 
@@ -720,8 +721,59 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('LinkedIn Identity')
+		expect(screen.getByText(/^DKK.179\/mo × 2 = DKK.358\.00$/)).toBeInTheDocument()
+		expect(screen.getByText(/^DKK.179\/month covers connectivity to LinkedIn/)).toBeInTheDocument()
+		expect(screen.queryByText(/\$49/)).not.toBeInTheDocument()
+	})
+
+	it('renders the LinkedIn Identity line in dollars when Stripe prices it in USD', async () => {
+		vi.mocked(api.billing.usage).mockResolvedValue({
+			...baseUsage,
+			plan: 'pro',
+			status: 'active',
+			hard_cap_usd_cents: 5_886,
+			stripe_customer_id: 'cus_x',
+			stripe_subscription_id: 'sub_x',
+			linkedin_identity_addon: {
+				count: 2,
+				unit_price_cents: 4900,
+				currency: 'usd',
+				monthly_total_cents: 9800,
+			},
+		})
+		render(
+			<TestWrapper>
+				<BillingSection workspaceId="ws-1" enterprise />
+			</TestWrapper>,
+		)
+		await screen.findByText('LinkedIn Identity')
 		expect(screen.getByText('$49/mo × 2 = $98.00')).toBeInTheDocument()
-		expect(screen.getByText(/\$49\/month covers connectivity to LinkedIn/)).toBeInTheDocument()
+	})
+
+	it('states the count and no price when the Stripe price could not be read', async () => {
+		vi.mocked(api.billing.usage).mockResolvedValue({
+			...baseUsage,
+			plan: 'pro',
+			status: 'active',
+			hard_cap_usd_cents: 5_886,
+			stripe_customer_id: 'cus_x',
+			stripe_subscription_id: 'sub_x',
+			linkedin_identity_addon: {
+				count: 2,
+				unit_price_cents: null,
+				currency: null,
+				monthly_total_cents: null,
+			},
+		})
+		render(
+			<TestWrapper>
+				<BillingSection workspaceId="ws-1" enterprise />
+			</TestWrapper>,
+		)
+		await screen.findByText('LinkedIn Identity')
+		expect(screen.getByText('× 2')).toBeInTheDocument()
+		expect(screen.getByText(/^The add-on covers connectivity to LinkedIn/)).toBeInTheDocument()
+		expect(screen.queryByText(/\$49/)).not.toBeInTheDocument()
 	})
 
 	it('uses the approved usage wording on the LinkedIn Identity line when the percent display is on', async () => {
@@ -734,8 +786,9 @@ describe('BillingSection', () => {
 			stripe_subscription_id: 'sub_x',
 			linkedin_identity_addon: {
 				count: 2,
-				unit_price_usd_cents: 4900,
-				monthly_total_usd_cents: 9800,
+				unit_price_cents: 17_900,
+				currency: 'dkk',
+				monthly_total_cents: 35_800,
 			},
 		})
 

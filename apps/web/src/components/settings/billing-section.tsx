@@ -57,13 +57,26 @@ export function formatCredits(cents: number): string {
 	return `$${(cents / 100).toFixed(2)}`
 }
 
-// Whole-dollar format used on the LinkedIn Identity add-on line ("$49/mo").
-// The unit price is a round-dollar constant ($49) locked by Sebk on
-// 2026-09-02; a `.toFixed(0)` keeps the label tight. Total-line uses
-// `.toFixed(2)` to make the arithmetic visible even at count=1 ("$49.00").
-export function formatDollars(cents: number, opts: { withCents?: boolean } = {}): string {
-	const value = cents / 100
-	return `$${opts.withCents ? value.toFixed(2) : value.toFixed(0)}`
+// Formats a Stripe amount in the currency Stripe charges it in ("$49", "DKK 179").
+// `cents` is the currency's minor unit. The unit price drops the decimals when
+// it is a whole amount; the total line keeps them so the arithmetic is visible
+// even at count=1 ("$49.00").
+export function formatAddonPrice(
+	cents: number,
+	currency: string,
+	opts: { withCents?: boolean } = {},
+): string {
+	const digits =
+		new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions()
+			.maximumFractionDigits ?? 2
+	const value = cents / 10 ** digits
+	const whole = Number.isInteger(value)
+	return new Intl.NumberFormat('en-US', {
+		style: 'currency',
+		currency,
+		minimumFractionDigits: opts.withCents || !whole ? digits : 0,
+		maximumFractionDigits: digits,
+	}).format(value)
 }
 
 export function formatResetsIn(ms: number | null): string {
@@ -706,20 +719,29 @@ function UsageBanner({
 // apps/dev/src/lib/linkedin-addon.ts).
 function LinkedInIdentityAddonLineRow({ line }: { line: LinkedInIdentityAddonLine }) {
 	const percentOn = usePlanPercentEnabled()
-	const unit = formatDollars(line.unit_price_usd_cents)
-	const total = formatDollars(line.monthly_total_usd_cents, { withCents: true })
+	// The price is Stripe's. When it could not be read, the line states the count
+	// and no price rather than a stale one.
+	const { unit_price_cents, currency, monthly_total_cents } = line
+	const unit =
+		unit_price_cents != null && currency != null
+			? formatAddonPrice(unit_price_cents, currency)
+			: null
+	const total =
+		monthly_total_cents != null && currency != null
+			? formatAddonPrice(monthly_total_cents, currency, { withCents: true })
+			: null
 	return (
 		<div data-testid="linkedin-identity-addon" className="pt-2 border-t border-border space-y-1">
 			<div className="flex items-center justify-between gap-2 text-xs">
 				<span className="font-medium text-foreground">LinkedIn Identity</span>
 				<span className="text-muted-foreground">
-					{unit}/mo × {line.count} = {total}
+					{unit && total ? `${unit}/mo × ${line.count} = ${total}` : `× ${line.count}`}
 				</span>
 			</div>
 			<p className="text-xs text-muted-foreground">
 				{percentOn
 					? 'The add-on covers the LinkedIn connection. Your plan usage continues to cover only what the model reasons through.'
-					: '$49/month covers connectivity to LinkedIn; your token bucket continues to cover only what the model reasons through.'}
+					: `${unit ? `${unit}/month` : 'The add-on'} covers connectivity to LinkedIn; your token bucket continues to cover only what the model reasons through.`}
 			</p>
 		</div>
 	)

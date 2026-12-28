@@ -1,30 +1,51 @@
-import { describe, expect, it } from 'vitest'
+import type Stripe from 'stripe'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	LINKEDIN_IDENTITY_PROVIDER,
-	LINKEDIN_IDENTITY_UNIT_PRICE_USD_CENTS,
+	_resetLinkedInUnitPriceCache,
+	getLinkedInIdentityUnitPrice,
 	resolveLinkedInIdentityAddon,
 } from '../../lib/linkedin-addon'
+import type { StripeEnv } from '../../lib/stripe'
+
+const DKK_179 = { unit_amount: 17_900, currency: 'dkk' }
 
 describe('resolveLinkedInIdentityAddon', () => {
 	it('returns null when no identities are connected', () => {
-		expect(resolveLinkedInIdentityAddon({ connectedCount: 0, exempt: false })).toBeNull()
+		expect(
+			resolveLinkedInIdentityAddon({ connectedCount: 0, exempt: false, unitPrice: DKK_179 }),
+		).toBeNull()
 	})
 
 	it('returns null when the connected count is negative (defensive; count() should never do this)', () => {
-		expect(resolveLinkedInIdentityAddon({ connectedCount: -1, exempt: false })).toBeNull()
+		expect(
+			resolveLinkedInIdentityAddon({ connectedCount: -1, exempt: false, unitPrice: DKK_179 }),
+		).toBeNull()
 	})
 
-	it('returns a line with count × $49 when identities are connected', () => {
-		expect(resolveLinkedInIdentityAddon({ connectedCount: 1, exempt: false })).toEqual({
+	it('returns a line with count × the Stripe unit price when identities are connected', () => {
+		expect(
+			resolveLinkedInIdentityAddon({ connectedCount: 1, exempt: false, unitPrice: DKK_179 }),
+		).toEqual({
 			count: 1,
-			unit_price_usd_cents: 4900,
-			monthly_total_usd_cents: 4900,
+			unit_price_cents: 17_900,
+			currency: 'dkk',
+			monthly_total_cents: 17_900,
 		})
-		expect(resolveLinkedInIdentityAddon({ connectedCount: 4, exempt: false })).toEqual({
+		expect(
+			resolveLinkedInIdentityAddon({ connectedCount: 4, exempt: false, unitPrice: DKK_179 }),
+		).toEqual({
 			count: 4,
-			unit_price_usd_cents: 4900,
-			monthly_total_usd_cents: 19_600,
+			unit_price_cents: 17_900,
+			currency: 'dkk',
+			monthly_total_cents: 71_600,
 		})
+	})
+
+	it('keeps the line with no price when the Stripe price could not be read', () => {
+		expect(
+			resolveLinkedInIdentityAddon({ connectedCount: 2, exempt: false, unitPrice: null }),
+		).toEqual({ count: 2, unit_price_cents: null, currency: null, monthly_total_cents: null })
 	})
 
 	it('returns null for an enterprise workspace, however many identities are connected', () => {
@@ -32,19 +53,81 @@ describe('resolveLinkedInIdentityAddon', () => {
 		// that exempts them from the plan spend cap and credit debiting. There is
 		// no line because there is no charge; syncLinkedInAddonQuantity likewise
 		// creates no Stripe item for them.
-		expect(resolveLinkedInIdentityAddon({ connectedCount: 1, exempt: true })).toBeNull()
-		expect(resolveLinkedInIdentityAddon({ connectedCount: 9, exempt: true })).toBeNull()
+		expect(
+			resolveLinkedInIdentityAddon({ connectedCount: 1, exempt: true, unitPrice: DKK_179 }),
+		).toBeNull()
+		expect(
+			resolveLinkedInIdentityAddon({ connectedCount: 9, exempt: true, unitPrice: DKK_179 }),
+		).toBeNull()
 	})
 
-	it('pins the $49 unit price and provider name so drift trips a test rather than a customer', () => {
-		// Sebk-locked at $49 USD in the pricing memo (bet §Pricing, updated
-		// 2026-09-02). Any change here must be paired with an operator update
-		// to the Stripe Product/Price ID stored under
-		// STRIPE_PRICE_LINKEDIN_IDENTITY, or the plan surface will display a
-		// different number than Stripe charges.
-		expect(LINKEDIN_IDENTITY_UNIT_PRICE_USD_CENTS).toBe(4900)
+	it('pins the provider name so drift trips a test rather than a customer', () => {
 		// Must match the `provider` value written by Task 2's LinkedIn hosted-wizard
 		// callback — the SKU-count query joins on this literal.
 		expect(LINKEDIN_IDENTITY_PROVIDER).toBe('linkedin-unipile')
+	})
+})
+
+describe('getLinkedInIdentityUnitPrice', () => {
+	const env = { priceLinkedinIdentity: 'price_linkedin' } as StripeEnv
+	const stripeWith = (retrieve: ReturnType<typeof vi.fn>) =>
+		({ prices: { retrieve } }) as unknown as Stripe
+	const monthly = (over: Record<string, unknown> = {}) => ({
+		unit_amount: 17_900,
+		currency: 'DKK',
+		recurring: { interval: 'month', interval_count: 1 },
+		...over,
+	})
+
+	beforeEach(() => _resetLinkedInUnitPriceCache())
+
+	it('reads amount and currency from the configured Stripe price', async () => {
+		const retrieve = vi.fn().mockResolvedValue(monthly())
+		const price = await getLinkedInIdentityUnitPrice({ stripe: stripeWith(retrieve), env })
+		expect(price).toEqual({ unit_amount: 17_900, currency: 'dkk' })
+		expect(retrieve).toHaveBeenCalledWith('price_linkedin')
+	})
+
+	it('caches the price, then reads again once the cache has expired', async () => {
+		const retrieve = vi.fn().mockResolvedValue(monthly())
+		const stripe = stripeWith(retrieve)
+		await getLinkedInIdentityUnitPrice({ stripe, env, now: 1_000 })
+		await getLinkedInIdentityUnitPrice({ stripe, env, now: 2_000 })
+		expect(retrieve).toHaveBeenCalledTimes(1)
+		retrieve.mockResolvedValue(monthly({ unit_amount: 9_900 }))
+		const later = await getLinkedInIdentityUnitPrice({ stripe, env, now: 1_000 + 11 * 60 * 1000 })
+		expect(retrieve).toHaveBeenCalledTimes(2)
+		expect(later?.unit_amount).toBe(9_900)
+	})
+
+	it('returns null without calling Stripe when no price is configured', async () => {
+		const retrieve = vi.fn()
+		const price = await getLinkedInIdentityUnitPrice({
+			stripe: stripeWith(retrieve),
+			env: { priceLinkedinIdentity: null } as StripeEnv,
+		})
+		expect(price).toBeNull()
+		expect(retrieve).not.toHaveBeenCalled()
+	})
+
+	it('returns null and does not cache the failure when Stripe errors', async () => {
+		const retrieve = vi.fn().mockRejectedValueOnce(new Error('stripe down'))
+		const stripe = stripeWith(retrieve)
+		expect(await getLinkedInIdentityUnitPrice({ stripe, env })).toBeNull()
+		retrieve.mockResolvedValue(monthly())
+		expect(await getLinkedInIdentityUnitPrice({ stripe, env })).toEqual({
+			unit_amount: 17_900,
+			currency: 'dkk',
+		})
+	})
+
+	it.each([
+		['a tiered price with no unit amount', { unit_amount: null }],
+		['a yearly price', { recurring: { interval: 'year', interval_count: 1 } }],
+		['a one-time price', { recurring: null }],
+		['a price billed every 3 months', { recurring: { interval: 'month', interval_count: 3 } }],
+	])('returns null for %s, since it cannot be stated as per month', async (_name, over) => {
+		const retrieve = vi.fn().mockResolvedValue(monthly(over))
+		expect(await getLinkedInIdentityUnitPrice({ stripe: stripeWith(retrieve), env })).toBeNull()
 	})
 })
