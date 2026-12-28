@@ -12,6 +12,21 @@ export interface MandatAgent {
 	name: string
 }
 
+/** What a tool does, in one word. */
+export type ToolTag = 'read' | 'change' | 'send' | 'spend' | 'delete'
+
+export interface MandatTool {
+	name: string
+	tag: ToolTag
+	/** The key of the group the tool is in, or null when it follows the thing's rung. */
+	group: string | null
+}
+
+export interface MandatToolGroup {
+	key: string
+	label: string
+}
+
 export interface MandatThing {
 	id: string
 	name: string
@@ -19,6 +34,20 @@ export interface MandatThing {
 	only: Rung[]
 	/** The thing also holds levels for single action groups, which this page does not edit. */
 	hasGroupLevels: boolean
+	/** The tools the host names for this thing. Missing or empty: the page says none are listed. */
+	tools?: MandatTool[]
+	groups?: MandatToolGroup[]
+}
+
+/** One rule that narrows a grant. Scope is a word the host strings can name; caps are numbers. */
+export interface MandatLimit {
+	rung: Rung
+	audience: string | null
+	initiator: string | null
+	maxAmount: number | null
+	maxPerDay: number | null
+	/** The action types the rule covers. Null covers every type. */
+	actionTypes: string[] | null
 }
 
 export interface MandatGrant {
@@ -27,6 +56,22 @@ export interface MandatGrant {
 	rung: Rung
 	/** How many rules narrow this grant (a cap, an audience, who started the run). */
 	narrowedBy: number
+	/** The rung of a group of tools for this agent, where the host holds one. Others follow rung. */
+	groupRungs?: Record<string, Rung>
+	limits?: MandatLimit[]
+}
+
+/** A step up the card offers for one grant. Every number has a source, or it is left out. */
+export interface MandatStepUp {
+	agent: string
+	thing: string
+	to: Rung
+	/** Answers a person saw that nothing went wrong with. */
+	clean: number
+	/** How many of those the checker agreed with. Null: no checker ran, so no number is shown. */
+	checkerAgreed: number | null
+	/** The 95 percent upper bound on the share of answers that are wrong, in percent. */
+	boundPercent: number
 }
 
 export interface MandatFloor {
@@ -51,6 +96,8 @@ export interface MandatSnapshot {
 	agents: MandatAgent[]
 	things: MandatThing[]
 	grants: MandatGrant[]
+	/** Absent or empty: nothing to offer, no card. */
+	stepUps?: MandatStepUp[]
 	floors: MandatFloor[]
 }
 
@@ -61,7 +108,7 @@ export interface RungChange {
 	thing: string
 	from: Rung
 	to: Rung
-	via: 'sheet'
+	via: 'sheet' | 'card'
 }
 
 /** One switch of a new protection. The host formats the date, the module never reads a clock. */
@@ -103,6 +150,8 @@ export interface WhoMayRule {
 	tier: Tier
 	maxAmount: number | null
 	maxPerDay: number | null
+	/** The action types the rule covers. Null covers every type. */
+	actionTypes: string[] | null
 	/** The host's one sentence for the rule, the same words the For You card uses. */
 	sentence: string
 }
@@ -134,6 +183,8 @@ export interface RuleChange {
 	tier: Tier
 	maxAmount: number | null
 	maxPerDay: number | null
+	/** Null covers every action type. */
+	actionTypes: string[] | null
 	/** The rule being edited, when there is one. */
 	replaces: string | null
 	via: 'who_may'

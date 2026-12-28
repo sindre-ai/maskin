@@ -31,6 +31,31 @@ describe('ruleSentence', () => {
 		)
 	})
 
+	it('names the action types a rule covers, and that anything else asks', () => {
+		expect(
+			ruleSentence({
+				agentName: 'Alma',
+				kindLabel: 'Notion',
+				tier: 'do_and_tell',
+				audience: null,
+				initiator: null,
+				actionTypes: ['create', 'update'],
+			}),
+		).toBe(
+			'Alma does it and tells a person afterwards on Notion, only for create and update, anything else asks a person.',
+		)
+		expect(
+			ruleSentence({
+				agentName: null,
+				kindLabel: 'Email',
+				tier: 'ask',
+				audience: null,
+				initiator: null,
+				actionTypes: ['send'],
+			}),
+		).toBe('Every agent asks a person first on Email, only for send, anything else asks a person.')
+	})
+
 	it('says every agent for a rule with no agent, and leaves out a scope that is not set', () => {
 		expect(
 			ruleSentence({

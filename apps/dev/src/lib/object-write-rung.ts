@@ -1,4 +1,4 @@
-import { loadCapabilityGrants, objectWriteRung } from '@mandat/api'
+import { loadCapabilityGrants, objectWriteCapabilities, objectWriteRung } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { logger } from './logger'
 import { countAllowedCall, protectionsFor, recordProtectionStop } from './mandates/resolver'
@@ -31,6 +31,7 @@ export async function resolveObjectWriteRung(
 			agentId: action.agentId,
 			sessionId: action.sessionId,
 			capability,
+			grantCapabilities: objectWriteCapabilities(action.kinds),
 			tag,
 			rung,
 			door: 'object_write',

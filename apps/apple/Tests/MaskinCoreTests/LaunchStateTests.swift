@@ -368,7 +368,7 @@ struct LaunchStateTests {
 		#expect(storage.loadDelay() == .fiveMinutes)
 	}
 
-	@Test("first-use, appearance, preview, sort, pace and autonomy read an unknown value as unset")
+	@Test("first-use, appearance, preview, sort and pace read an unknown value as unset")
 	func typedPreferences() {
 		let defaults = scratchDefaults()
 
@@ -386,9 +386,6 @@ struct LaunchStateTests {
 
 		defaults.set("frantic", forKey: "live.pace.v1")
 		#expect(LiveCallPace.stored(defaults) == .relaxed)
-
-		defaults.set("yolo", forKey: "autonomy.chief")
-		#expect(UserDefaultsAutonomyStorage(defaults: defaults).level(for: "chief") == nil)
 	}
 
 	@Test("seen stories of the wrong type read as none, and the list never grows past its bound")

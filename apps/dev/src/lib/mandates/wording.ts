@@ -57,6 +57,13 @@ function wordProtection(id: ProtectionId): { cause: string; changedBy: string } 
 	}
 }
 
+/** Why a row sent an action to a person, one phrase per limit. The limit is named in the reason. */
+const LIMIT_REASONS = {
+	amount: 'this action is over its amount limit',
+	volume: 'this action is over its daily volume limit',
+	action_type: 'this type of action is not one the rule covers',
+} as const
+
 function wordCause(cause: DecisionCause, kindLabel: string): { cause: string; changedBy: string } {
 	switch (cause.source) {
 		case 'not_a_write':
@@ -85,7 +92,7 @@ function wordCause(cause: DecisionCause, kindLabel: string): { cause: string; ch
 		case 'row':
 			return {
 				cause: cause.limit
-					? `The rule for ${kindLabel} is ${MANDATE_TIER_LABELS[cause.tier]}, but this action is over its ${cause.limit === 'amount' ? 'amount' : 'daily volume'} limit, so a person decides.`
+					? `The rule for ${kindLabel} is ${MANDATE_TIER_LABELS[cause.tier]}, but ${LIMIT_REASONS[cause.limit]}, so a person decides.`
 					: `The rule for ${kindLabel} is ${MANDATE_TIER_LABELS[cause.tier]}.`,
 				changedBy: `${OWNER} can change the rule in the mandate rules.`,
 			}

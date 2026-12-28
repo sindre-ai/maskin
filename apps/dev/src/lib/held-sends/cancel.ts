@@ -309,7 +309,7 @@ export async function markNotGone(
 }
 
 export type PutBackOutcome =
-	| { ok: true; tier: string }
+	| { ok: true; tier: string; agentId: string | null; kind: string; from: string }
 	| {
 			ok: false
 			reason:
@@ -394,7 +394,13 @@ export async function putBackRow(
 				to: held.droppedFromTier,
 			},
 		})
-		return { ok: true as const, tier: held.droppedFromTier, held }
+		return {
+			ok: true as const,
+			tier: held.droppedFromTier,
+			held,
+			agentId: row.agentId,
+			from: held.droppedToTier,
+		}
 	})
 	if (!result.ok) return result
 	// A put back overrides the system's drop. It is kept on the record but never counts as a
@@ -409,5 +415,11 @@ export async function putBackRow(
 		how: 'put_back',
 		reason: null,
 	})
-	return { ok: true, tier: result.tier }
+	return {
+		ok: true,
+		tier: result.tier,
+		agentId: result.agentId,
+		kind: result.held.kind,
+		from: result.from,
+	}
 }

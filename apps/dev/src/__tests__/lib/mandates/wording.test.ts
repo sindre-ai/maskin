@@ -25,6 +25,18 @@ describe('wordDecision', () => {
 		}
 	})
 
+	it('names which limit of the rule held the action', () => {
+		const wording = (d: Parameters<typeof describeAction>[0], r: Parameters<typeof row>[0]) =>
+			wordDecision(decideAction(describeAction(d), [row(r)], 'full'), 'Email').cause
+		expect(wording({ amount: 9 }, { tier: 'do_and_tell', maxAmount: 1 })).toContain('amount limit')
+		expect(wording({ volumeToday: 5 }, { tier: 'do_and_tell', maxPerDay: 5 })).toContain(
+			'daily volume limit',
+		)
+		expect(
+			wording({ actionType: 'delete' }, { tier: 'do_and_tell', actionTypes: ['create'] }),
+		).toContain('type of action is not one the rule covers')
+	})
+
 	it('says a floor cannot be changed by a setting', () => {
 		const w = wordDecision(decideAction(describeAction({ floor: 'first_contact' }), [], 'full'))
 		expect(w.cause).toContain('First contact')

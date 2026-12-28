@@ -3,6 +3,7 @@ import {
 	type GrantRow,
 	loadCapabilityGrants,
 	rungOfAccess,
+	rungOfLevel,
 	viewGrants,
 } from '@mandat/api'
 import type { Database } from '@maskin/db'
@@ -13,10 +14,20 @@ import { levelNotAllowed } from '../integrations/access-level'
 import { providerLabel } from '../integrations/access-preamble'
 import type { ActorIntegrationAccess } from '../integrations/agent-access'
 import { listAgentAccess } from '../integrations/agent-access'
+import { groupsOf } from '../integrations/tool-groups'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
 import { loadAgentsOfWorkspace } from './agents-of-workspace'
 import { loadMandateRows } from './rows'
+import {
+	type LoadStepUpEvidence,
+	type PageStepUp,
+	noStepUpEvidence,
+	prefetchStepUpEvidence,
+	stepUpEvidenceFromDb,
+	stepUpsFor,
+} from './step-up-offers'
 import { toolRowKind } from './tool-call'
+import { type PageTool, toolsOfProvider } from './tool-tags'
 
 /**
  * Everything the one access page shows, read once. The shape is the Mandat page's snapshot
@@ -54,6 +65,20 @@ export interface PageThing {
 	only: PageRung[]
 	/** True when the integration holds levels for single action groups, which this page does not edit. */
 	hasGroupLevels: boolean
+	/** The tools this code names for the provider, each with its tag. Empty when none are named. */
+	tools: PageTool[]
+	/** The action groups the tools sit in, as a person names them. */
+	groups: Array<{ key: string; label: string }>
+}
+
+/** One rule that narrows a grant, as the gate reads it. A scope is a word, a cap is a number. */
+export interface PageLimit {
+	rung: PageRung
+	audience: string | null
+	initiator: string | null
+	maxAmount: number | null
+	maxPerDay: number | null
+	actionTypes: string[] | null
 }
 
 export interface PageGrant {
@@ -64,6 +89,10 @@ export interface PageGrant {
 	store: 'grants' | 'level'
 	/** Rows that narrow this grant (a cap, an audience, who started the run), as the gate reads them. */
 	narrowedBy: number
+	/** The rung a group of tools has for this agent when the integration holds one. Others follow rung. */
+	groupRungs: Record<string, PageRung>
+	/** The rules that narrow this grant: scope and caps. */
+	limits: PageLimit[]
 }
 
 /** One live Stop. agent null is the Stop of the whole workspace. */
@@ -83,6 +112,8 @@ export interface GrantsPage {
 	agents: Array<{ id: string; name: string }>
 	things: PageThing[]
 	grants: PageGrant[]
+	/** Step-ups a person may tap. Empty until a grant has enough answers a person saw. */
+	stepUps: PageStepUp[]
 	floors: Array<{ id: string; name: string }>
 }
 
@@ -106,6 +137,19 @@ function onlyFor(row: ActorIntegrationAccess): PageRung[] {
 	})
 }
 
+/** The group levels a person set on the integration, read as rungs. A group not listed follows the rung. */
+function groupRungsOf(row: ActorIntegrationAccess): Record<string, PageRung> {
+	const out: Record<string, PageRung> = {}
+	for (const [key, level] of Object.entries(row.groups ?? {})) {
+		const rung = rungOfLevel(level === 'read_write' ? 'full' : level)
+		if (rung) out[key] = PAGE_RUNG[rung]
+	}
+	return out
+}
+
+const rungOfTier = (tier: GrantRow['tier']): keyof typeof PAGE_RUNG =>
+	tier === 'ask' ? 'ask' : tier === 'check_then_do' ? 'check_then_do' : 'do_and_tell'
+
 /** The pure part: the page from what the host loaded. No database, no clock. */
 export function composeGrantsPage(input: {
 	canEdit: boolean
@@ -114,6 +158,8 @@ export function composeGrantsPage(input: {
 	grants: readonly Grant[]
 	rows: readonly GrantRow[]
 	stops?: readonly PageStop[]
+	/** Where the answers a person saw come from. Defaults to none, so no step-up is offered. */
+	stepUpEvidence?: LoadStepUpEvidence
 }): GrantsPage {
 	const things = new Map<string, PageThing>()
 	for (const agent of input.agents) {
@@ -126,6 +172,8 @@ export function composeGrantsPage(input: {
 				provider: row.provider,
 				only: onlyFor(row),
 				hasGroupLevels: Object.keys(row.groups ?? {}).length > 0,
+				tools: toolsOfProvider(row.provider),
+				groups: groupsOf(row.provider).map((g) => ({ key: g.key, label: g.label })),
 			})
 		}
 	}
@@ -136,24 +184,36 @@ export function composeGrantsPage(input: {
 			if (!thing) continue
 			const view = viewGrants(agent.id, thing.capability, input.grants, input.rows)
 			const own = view.own ?? rungOfAccess(row.access)
+			const narrowing = view.rows.filter(
+				(r) => r.kind === thing.capability && (r.agentId === null || r.agentId === agent.id),
+			)
 			grants.push({
 				agent: agent.id,
 				thing: thing.id,
 				rung: PAGE_RUNG[own],
 				store: view.own ? 'grants' : 'level',
-				narrowedBy: view.rows.filter(
-					(r) => r.kind === thing.capability && (r.agentId === null || r.agentId === agent.id),
-				).length,
+				narrowedBy: narrowing.length,
+				groupRungs: groupRungsOf(row),
+				limits: narrowing.map((r) => ({
+					rung: PAGE_RUNG[rungOfTier(r.tier)],
+					audience: r.audience ?? null,
+					initiator: r.initiator ?? null,
+					maxAmount: r.maxAmount ?? null,
+					maxPerDay: r.maxPerDay ?? null,
+					actionTypes: r.actionTypes ?? null,
+				})),
 			})
 		}
 	}
+	const sortedThings = [...things.values()].sort((a, b) => a.name.localeCompare(b.name))
 	return {
 		v: 1,
 		canEdit: input.canEdit,
 		stops: [...(input.stops ?? [])],
 		agents: input.agents,
-		things: [...things.values()].sort((a, b) => a.name.localeCompare(b.name)),
+		things: sortedThings,
 		grants,
+		stepUps: stepUpsFor(grants, sortedThings, input.stepUpEvidence ?? noStepUpEvidence),
 		floors: FLOOR_IDS.map((id) => ({ id, name: FLOOR_LABELS[id] })),
 	}
 }
@@ -181,7 +241,15 @@ export async function buildGrantsPage(
 		loadLiveStops(db, workspaceId),
 	])
 	const accessByAgent = await loadAccessByAgent(db, workspaceId, agents)
-	return composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows, stops })
+	const page = composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows, stops })
+	// The evidence loader is async and the card's lookup is sync, so read first and then offer.
+	// The thresholds stay in stepUpOffer: the page only decides which grants to read for.
+	const evidence = await prefetchStepUpEvidence(
+		page.grants,
+		page.things,
+		stepUpEvidenceFromDb(db, workspaceId),
+	)
+	return { ...page, stepUps: stepUpsFor(page.grants, page.things, evidence) }
 }
 
 /** What each agent may use today, one list per agent. */

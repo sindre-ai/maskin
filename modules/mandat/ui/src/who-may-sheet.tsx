@@ -30,6 +30,9 @@ const AUDIENCES: Audience[] = [
 	'public',
 ]
 const INITIATORS: Initiator[] = ['person', 'routine', 'agent', 'unknown']
+
+/** The action types a rule can be limited to, in the words of the tool names they come from. */
+const ACTION_TYPES = ['create', 'update', 'send', 'post', 'delete', 'remove'] as const
 const ANY = ''
 
 /** An open editor: a rule being changed, or a new one on this capability. */
@@ -200,6 +203,9 @@ function RuleEditor({ cap, rule, agents, t, pending, onCancel, onSave }: EditorP
 	const [initiator, setInitiator] = useState<string>(rule?.initiator ?? ANY)
 	const [maxAmount, setMaxAmount] = useState(rule?.maxAmount != null ? String(rule.maxAmount) : '')
 	const [maxPerDay, setMaxPerDay] = useState(rule?.maxPerDay != null ? String(rule.maxPerDay) : '')
+	const [actionTypes, setActionTypes] = useState<string[]>(rule?.actionTypes ?? [])
+	const toggleType = (x: string) =>
+		setActionTypes((cur) => (cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x]))
 	const amount = toNumber(maxAmount)
 	const perDay = toNumber(maxPerDay)
 	const invalid =
@@ -290,6 +296,20 @@ function RuleEditor({ cap, rule, agents, t, pending, onCancel, onSave }: EditorP
 					onChange={(e) => setMaxPerDay(e.target.value)}
 				/>
 			</label>
+			<fieldset className="mandat-field">
+				<legend>{t('field.actionTypes')}</legend>
+				{ACTION_TYPES.map((x) => (
+					<label key={x} htmlFor={`${id}-type-${x}`}>
+						<input
+							id={`${id}-type-${x}`}
+							type="checkbox"
+							checked={actionTypes.includes(x)}
+							onChange={() => toggleType(x)}
+						/>{' '}
+						{t(`actionType.${x}`)}
+					</label>
+				))}
+			</fieldset>
 			{invalid ? (
 				<p className="mandat-error" role="alert">
 					{t('error.caps')}
@@ -313,6 +333,8 @@ function RuleEditor({ cap, rule, agents, t, pending, onCancel, onSave }: EditorP
 							tier,
 							maxAmount: amount,
 							maxPerDay: perDay,
+							actionTypes:
+								actionTypes.length > 0 ? ACTION_TYPES.filter((x) => actionTypes.includes(x)) : null,
 							replaces: rule?.id ?? null,
 							via: 'who_may',
 						})

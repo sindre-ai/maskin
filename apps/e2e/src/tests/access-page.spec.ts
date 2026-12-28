@@ -47,6 +47,18 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 			expect(overflow).toBe(false)
 		})
 
+		test('opens from a Tools tab link and fits the screen', async ({ page, account }) => {
+			await page.addInitScript(() => localStorage.setItem('ff:access-page', 'on'))
+			await page.goto(`/${account.workspaceId}/settings/access?tab=tools`)
+			await expect(page.getByRole('heading', { name: 'What agents may do alone' })).toBeVisible({
+				timeout: 15000,
+			})
+			const overflow = await page.evaluate(
+				() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+			)
+			expect(overflow).toBe(false)
+		})
+
 		test('shows nothing with the flag off', async ({ page, account }) => {
 			await page.addInitScript(() => localStorage.setItem('ff:access-page', 'off'))
 			await page.goto(`/${account.workspaceId}/settings/access`)

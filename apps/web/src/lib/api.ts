@@ -4623,6 +4623,7 @@ export interface MandateRow {
 	source: string
 	maxAmount: number | null
 	maxPerDay: number | null
+	actionTypes: string[] | null
 	effective: MandateRowEffective[]
 	history: MandateRowHistory[]
 	/** Where this row's kind stands against the fixed rehearsal bar. */
@@ -4721,6 +4722,12 @@ export interface GrantsPageResponse {
 		provider: string
 		only: Array<'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
 		hasGroupLevels: boolean
+		tools: Array<{
+			name: string
+			tag: 'read' | 'change' | 'send' | 'spend' | 'delete'
+			group: string | null
+		}>
+		groups: Array<{ key: string; label: string }>
 	}>
 	grants: Array<{
 		agent: string
@@ -4728,6 +4735,23 @@ export interface GrantsPageResponse {
 		rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
 		store: 'grants' | 'level'
 		narrowedBy: number
+		groupRungs: Record<string, 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
+		limits: Array<{
+			rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+			audience: string | null
+			initiator: string | null
+			maxAmount: number | null
+			maxPerDay: number | null
+			actionTypes: string[] | null
+		}>
+	}>
+	stepUps: Array<{
+		agent: string
+		thing: string
+		to: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+		clean: number
+		checkerAgreed: number | null
+		boundPercent: number
 	}>
 	floors: Array<{ id: string; name: string }>
 }
@@ -4753,6 +4777,7 @@ export interface WhoMayResponse {
 			tier: 'ask' | 'check_then_do' | 'do_and_tell'
 			maxAmount: number | null
 			maxPerDay: number | null
+			actionTypes: string[] | null
 			source: string
 			sentence: string
 		}>
@@ -4795,6 +4820,7 @@ export interface MandateRowBody {
 	tier: MandateTierValue
 	max_amount: number | null
 	max_per_day: number | null
+	action_types?: string[] | null
 	source?: 'person' | 'earned'
 }
 

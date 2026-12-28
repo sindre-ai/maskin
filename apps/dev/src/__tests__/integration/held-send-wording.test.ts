@@ -1,0 +1,184 @@
+import { OpenAPIHono } from '@hono/zod-openapi'
+import type { Database } from '@maskin/db'
+import { heldSends, workspaceMembers } from '@maskin/db/schema'
+import { HOLD_UNTIL_DIGEST_SECONDS } from '@maskin/shared'
+import { eq, sql } from 'drizzle-orm'
+import { describe, expect, it, vi } from 'vitest'
+
+const { capturePosthogEventMock } = vi.hoisted(() => ({
+	capturePosthogEventMock: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: capturePosthogEventMock }))
+
+import { buildAutoActionDigest, markDigestOpened } from '../../lib/held-sends/digest'
+import { releaseDueSends } from '../../lib/held-sends/release'
+import { holdAllowedSend } from '../../lib/held-sends/window'
+import { setMandateRow } from '../../lib/mandates/rows'
+import { buildObjectPreview } from '../../lib/object-preview'
+import { insertActor, insertObject, insertWorkspace } from '../factories'
+import { db, getTestActorId } from './global-setup'
+
+const { default: heldSendsRoutes, objectHeldSendsRoutes } = await import('../../routes/held-sends')
+
+/**
+ * Say plainly when a held action goes out: the wording on the API and the digest, the hold until
+ * the next digest a row can choose, and the digest-opened signal on the record.
+ */
+
+async function setup(holdUntilDigest: boolean) {
+	const human = getTestActorId()
+	const workspace = await insertWorkspace(db, human)
+	const agent = await insertActor(db, { type: 'agent', name: 'Writer' })
+	await db
+		.insert(workspaceMembers)
+		.values({ workspaceId: workspace.id, actorId: agent.id, role: 'member' })
+	const draft = await insertObject(db, workspace.id, agent.id, {
+		type: 'task',
+		status: 'todo',
+		content: 'Hi Ada,\n\nThursday works.',
+		metadata: { kind: 'email', to: 'Ada Lovelace <ada@example.com>', subject: 'Thursday' },
+	})
+	if (!draft) throw new Error('draft was not inserted')
+	const rowId = await setMandateRow(db, {
+		workspaceId: workspace.id,
+		actorId: human,
+		agentId: agent.id,
+		kind: 'email',
+		audience: 'existing_thread',
+		initiator: null,
+		tier: 'do_and_tell',
+		holdUntilDigest,
+	})
+	const preview = buildObjectPreview(draft)
+	if (!preview) throw new Error('no preview')
+	const hold = () =>
+		holdAllowedSend(db, {
+			workspaceId: workspace.id,
+			agentId: agent.id,
+			kind: 'email',
+			objectType: 'task',
+			hold: {
+				mandateId: rowId,
+				grantId: rowId,
+				tier: 'do_and_tell',
+				audience: 'existing_thread',
+				initiator: 'person',
+				objectId: draft.id,
+				contentHash: preview.content_hash,
+				authorActorId: agent.id,
+			},
+		})
+	return { human, workspace, agent, draft, rowId, hold }
+}
+
+function appFor(actorId: string) {
+	const app = new OpenAPIHono<{ Variables: { db: Database; actorId: string } }>()
+	app.use('*', async (c, next) => {
+		c.set('db', db)
+		c.set('actorId', actorId)
+		await next()
+	})
+	app.route('/api/objects', objectHeldSendsRoutes as never)
+	app.route('/api/held-sends', heldSendsRoutes as never)
+	return app
+}
+
+type Listed = {
+	held_sends: {
+		status: string
+		status_line: string
+		actions: { cancel: boolean; mark_wrong: boolean }
+		released_at: string | null
+		hold_until_digest: boolean
+	}[]
+}
+
+describe('the hold a row asks for', () => {
+	it('keeps the 15 minute window when the row does not hold until the digest', async () => {
+		const s = await setup(false)
+		const held = await s.hold()
+		expect(held.windowSeconds).toBe(900)
+		expect(held.holdUntilDigest).toBe(false)
+	})
+
+	it('holds for up to 24 hours when the row says so, and the record says it was a digest hold', async () => {
+		const s = await setup(true)
+		const held = await s.hold()
+		expect(held.windowSeconds).toBe(HOLD_UNTIL_DIGEST_SECONDS)
+		expect(held.holdUntilDigest).toBe(true)
+		const hours = (held.releaseAt.getTime() - Date.now()) / 3_600_000
+		expect(hours).toBeGreaterThan(23.9)
+		expect(hours).toBeLessThanOrEqual(24)
+	})
+})
+
+describe('what the API says about a held action', () => {
+	it('says Waiting with Cancel while it waits, then Sent with Mark wrong, never Cancel', async () => {
+		const s = await setup(false)
+		const held = await s.hold()
+		const app = appFor(s.human)
+
+		const waiting = (await (
+			await app.request(`/api/objects/${s.draft.id}/held-sends`)
+		).json()) as Listed
+		expect(waiting.held_sends[0]?.status_line).toMatch(/^Waiting, cancel until \d\d:\d\d$/)
+		expect(waiting.held_sends[0]?.actions).toEqual({ cancel: true, mark_wrong: false })
+		expect(waiting.held_sends[0]?.released_at).toBeNull()
+
+		await db
+			.update(heldSends)
+			.set({
+				status: 'released',
+				settledAt: new Date(),
+				releaseAt: sql`now() - interval '1 minute'`,
+			})
+			.where(eq(heldSends.id, held.id))
+		const sent = (await (
+			await app.request(`/api/objects/${s.draft.id}/held-sends`)
+		).json()) as Listed
+		expect(sent.held_sends[0]?.status_line).toMatch(/^Sent \d\d:\d\d$/)
+		expect(sent.held_sends[0]?.actions).toEqual({ cancel: false, mark_wrong: true })
+		expect(sent.held_sends[0]?.released_at).not.toBeNull()
+	})
+
+	it('carries the same sentence on the digest line, with the release time', async () => {
+		const s = await setup(false)
+		const held = await s.hold()
+		await db
+			.update(heldSends)
+			.set({ releaseAt: sql`now() - interval '1 second'` })
+			.where(eq(heldSends.id, held.id))
+		// No sender is registered for the kind, so the sweep sends it back to Ask: the digest must not
+		// claim it went out.
+		await releaseDueSends(db)
+		const [forced] = await db.select().from(heldSends).where(eq(heldSends.id, held.id))
+		const digest = await buildAutoActionDigest(db, { workspaceId: s.workspace.id })
+		const line = digest.back_to_ask[0]
+		expect(line?.status_line).toBe('Not sent, back to a person')
+		expect(line?.actions).toEqual({ cancel: false, mark_wrong: false })
+		// The line carries the release time on the record now (moved to the past above), not the
+		// one the hold started with.
+		expect(line?.release_at).toBe(forced?.releaseAt.toISOString())
+	})
+})
+
+describe('the digest-opened signal', () => {
+	it('is written once, on this workspace only', async () => {
+		const s = await setup(false)
+		const held = await s.hold()
+		const other = await insertWorkspace(db, s.human)
+
+		expect(await markDigestOpened(db, { workspaceId: other.id, actionIds: [held.id] })).toBe(0)
+		const first = new Date('2026-12-24T08:00:00Z')
+		expect(
+			await markDigestOpened(db, { workspaceId: s.workspace.id, actionIds: [held.id], at: first }),
+		).toBe(1)
+		expect(await markDigestOpened(db, { workspaceId: s.workspace.id, actionIds: [held.id] })).toBe(
+			0,
+		)
+		expect(await markDigestOpened(db, { workspaceId: s.workspace.id, actionIds: [] })).toBe(0)
+
+		const [row] = await db.select().from(heldSends).where(eq(heldSends.id, held.id))
+		expect(row?.digestOpenedAt?.toISOString()).toBe(first.toISOString())
+	})
+})

@@ -10,6 +10,8 @@ enum SettingsRoute: Hashable, Identifiable {
 	case deviceSignIn, appLock, workspaces, advanced, nativeSurfaces
 	/// The one access page, listed while the access-page flag is on.
 	case access
+	/// The same page opened on its Tools tab, from Integrations.
+	case accessTools
 	/// `maskin://connect?code=`: Sign in a device with the code already typed.
 	case deviceCode(String)
 }

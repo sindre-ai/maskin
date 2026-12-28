@@ -671,10 +671,14 @@ export const mandates = pgTable(
 		tier: text('tier').$type<MandateTier>().notNull(),
 		maxAmount: numeric('max_amount'),
 		maxPerDay: integer('max_per_day'),
+		// The action types the row covers (create, update, send, delete, ...). Null covers them all.
+		actionTypes: text('action_types').array(),
 		source: text('source').$type<MandateSource>().notNull(),
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		// Why the system lowered a row, when it did.
 		cause: text('cause'),
+		// The row holds its sends until the next digest (24 hours at most) instead of the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
 		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [
@@ -733,9 +737,13 @@ export const capabilityGrants = pgTable(
 		initiator: text('initiator').$type<MandateInitiator>(),
 		maxAmount: numeric('max_amount'),
 		maxPerDay: integer('max_per_day'),
+		// The action types the grant covers (create, update, send, delete, ...). Null covers them all.
+		actionTypes: text('action_types').array(),
 		source: text('source').$type<MandateSource>().notNull(),
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		cause: text('cause'),
+		// The grant holds its sends until the next digest (24 hours at most) instead of the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
 		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
 		// A chat lift: the grant holds only in this chat and only until it expires. A row with a chat
 		// must have an expiry, so a lift is never permanent.
@@ -773,7 +781,7 @@ export const capabilityGrants = pgTable(
 		),
 		check(
 			'capability_grants_own_shape',
-			sql`${t.narrows} OR (${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL AND (${t.agentId} IS NOT NULL OR (${t.conversationId} IS NULL AND ${t.expiresAt} IS NULL)))`,
+			sql`${t.narrows} OR (${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL AND ${t.actionTypes} IS NULL AND (${t.agentId} IS NOT NULL OR (${t.conversationId} IS NULL AND ${t.expiresAt} IS NULL)))`,
 		),
 		check(
 			'capability_grants_lift_expires',
@@ -912,6 +920,10 @@ export const heldSends = pgTable(
 		droppedPrevSetBy: uuid('dropped_prev_set_by'),
 		putBackAt: timestamp('put_back_at', { withTimezone: true }),
 		putBackBy: uuid('put_back_by').references(() => actors.id, { onDelete: 'set null' }),
+		// The hold was taken under a row that holds until the next digest, not the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
+		// When a person opened a digest that listed this action. Written by the digest, read by it.
+		digestOpenedAt: timestamp('digest_opened_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [

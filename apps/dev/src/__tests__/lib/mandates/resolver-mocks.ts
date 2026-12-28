@@ -10,6 +10,8 @@ export const noProtections = {
 		origin: { outsideContent: false, starterSessionId: null, kind: 'person' },
 	}),
 	countAllowedCall: async () => {},
+	countKindAction: async () => {},
+	countKindToday: async () => 0,
 	recordProtectionStop: async () => {},
 	isAgentStopped: async () => false,
 }

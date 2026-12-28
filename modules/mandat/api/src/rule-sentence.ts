@@ -17,6 +17,8 @@ export interface RuleFacts {
 	initiator: MandateInitiator | null
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	/** The action types the rule covers. Null or empty covers every type. */
+	actionTypes?: readonly string[] | null
 }
 
 const TIER_PHRASE: Record<MandateTier, string> = {
@@ -55,6 +57,11 @@ export const INITIATOR_LABEL: Record<MandateInitiator, string> = {
 	unknown: 'Not known',
 }
 
+function joinWords(words: readonly string[]): string {
+	if (words.length <= 1) return words.join('')
+	return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
+}
+
 /** One sentence for one rule. Plain words, ends with a full stop. */
 export function ruleSentence(f: RuleFacts): string {
 	const who = f.agentName ?? 'Every agent'
@@ -65,5 +72,8 @@ export function ruleSentence(f: RuleFacts): string {
 	if (f.maxAmount != null) caps.push(`up to ${f.maxAmount} each`)
 	if (f.maxPerDay != null) caps.push(`up to ${f.maxPerDay} a day`)
 	if (caps.length > 0) parts.push(caps.join(', '))
+	if (f.actionTypes && f.actionTypes.length > 0) {
+		parts.push(`only for ${joinWords(f.actionTypes)}, anything else asks a person`)
+	}
 	return `${parts.join(', ')}.`
 }

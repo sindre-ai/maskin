@@ -4,6 +4,7 @@ import {
 	type ToolGroupLevels,
 	argsForCard,
 	decideToolCallByRules,
+	describeToolCall,
 	levelOfTool,
 	toolRowKind,
 } from '../../../lib/mandates/tool-call'
@@ -189,5 +190,60 @@ describe('argsForCard', () => {
 		expect(argsForCard(undefined)).toEqual([])
 		expect(argsForCard(null)).toEqual([])
 		expect(argsForCard('go')).toEqual(['input: go'])
+	})
+})
+
+describe('the three limits at the tool door', () => {
+	const kind = toolRowKind('acme')
+	const call = {
+		...base,
+		toolName: 'create_invoice_note',
+		access: 'read_write',
+		args: { amount: 500 },
+	} as const
+
+	it("reads the amount, the action type and today's count into the description", () => {
+		const { description } = describeToolCall({ ...call, volumeToday: 4 })
+		expect(description).toMatchObject({ amount: 500, actionType: 'create', volumeToday: 4 })
+	})
+
+	it('asks over the amount limit and names it', () => {
+		const rows = [row({ kind, tier: 'do_and_tell', maxAmount: 100 })]
+		expect(decideToolCallByRules({ ...call, rows })).toMatchObject({
+			outcome: 'ask',
+			cause: { source: 'row', limit: 'amount' },
+		})
+		expect(decideToolCallByRules({ ...call, args: { amount: 50 }, rows }).cause).not.toHaveProperty(
+			'limit',
+		)
+	})
+
+	it('asks at the count limit and names it', () => {
+		const rows = [row({ kind, tier: 'do_and_tell', maxPerDay: 2 })]
+		expect(decideToolCallByRules({ ...call, rows, volumeToday: 2 })).toMatchObject({
+			outcome: 'ask',
+			cause: { source: 'row', limit: 'volume' },
+		})
+		expect(decideToolCallByRules({ ...call, rows, volumeToday: 1 }).cause).not.toHaveProperty(
+			'limit',
+		)
+	})
+
+	it('asks for an action type the rule does not cover and names it', () => {
+		const rows = [row({ kind, tier: 'do_and_tell', actionTypes: ['update'] })]
+		expect(decideToolCallByRules({ ...call, rows })).toMatchObject({
+			outcome: 'ask',
+			cause: { source: 'row', limit: 'action_type' },
+		})
+		expect(
+			decideToolCallByRules({ ...call, toolName: 'update_issue', rows }).cause,
+		).not.toHaveProperty('limit')
+	})
+
+	it('leaves a call with no limits exactly as before', () => {
+		const rows = [row({ kind, tier: 'do_and_tell' })]
+		expect(decideToolCallByRules({ ...call, rows, volumeToday: 99 }).cause).not.toHaveProperty(
+			'limit',
+		)
 	})
 })

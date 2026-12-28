@@ -50,6 +50,27 @@ describe('the mandates table', () => {
 		expect(rows[0]).toMatchObject({ tier: 'check_then_do', maxAmount: 250, source: 'person' })
 	})
 
+	it('stores the action types of a row, and a save that leaves them out keeps them', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const actorId = getTestActorId()
+		await setMandateRow(db, {
+			...base,
+			workspaceId: ws.id,
+			actorId,
+			actionTypes: ['create', 'update'],
+		})
+		expect((await loadMandateRows(db, ws.id))[0]?.actionTypes).toEqual(['create', 'update'])
+		// A screen that does not know the field saves the row again: the list stays.
+		await setMandateRow(db, { ...base, workspaceId: ws.id, actorId, tier: 'check_then_do' })
+		expect((await loadMandateRows(db, ws.id))[0]).toMatchObject({
+			tier: 'check_then_do',
+			actionTypes: ['create', 'update'],
+		})
+		// Saving it as null, or as an empty list, covers every action type again.
+		await setMandateRow(db, { ...base, workspaceId: ws.id, actorId, actionTypes: [] })
+		expect((await loadMandateRows(db, ws.id))[0]?.actionTypes).toBeNull()
+	})
+
 	it('keeps rows for different scopes apart', async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
 		const agent = await insertAgent(ws.id)

@@ -13,14 +13,14 @@
 --
 -- The table is still empty and nothing reads these columns for a decision yet, so nothing opens.
 -- Additive on an empty table: no lock or backfill concern.
--- Down: drizzle/down/0204_capability_grants_default_and_lift_down.sql.
+-- Down: drizzle/down/0206_capability_grants_default_and_lift_down.sql.
 ALTER TABLE "capability_grants" ADD COLUMN IF NOT EXISTS "expires_at" timestamp with time zone;
 --> statement-breakpoint
 ALTER TABLE "capability_grants" ADD COLUMN IF NOT EXISTS "conversation_id" uuid REFERENCES "conversations"("id") ON DELETE CASCADE;
 --> statement-breakpoint
 ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_own_shape";
 --> statement-breakpoint
-ALTER TABLE "capability_grants" ADD CONSTRAINT "capability_grants_own_shape" CHECK ("narrows" OR ("audience" IS NULL AND "initiator" IS NULL AND "max_amount" IS NULL AND "max_per_day" IS NULL AND ("agent_id" IS NOT NULL OR ("conversation_id" IS NULL AND "expires_at" IS NULL))));
+ALTER TABLE "capability_grants" ADD CONSTRAINT "capability_grants_own_shape" CHECK ("narrows" OR ("audience" IS NULL AND "initiator" IS NULL AND "max_amount" IS NULL AND "max_per_day" IS NULL AND "action_types" IS NULL AND ("agent_id" IS NOT NULL OR ("conversation_id" IS NULL AND "expires_at" IS NULL))));
 --> statement-breakpoint
 ALTER TABLE "capability_grants" DROP CONSTRAINT IF EXISTS "capability_grants_lift_expires";
 --> statement-breakpoint
