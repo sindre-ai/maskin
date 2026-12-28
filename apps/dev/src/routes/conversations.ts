@@ -86,6 +86,7 @@ import {
 	threadListItemSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { type AfterCommit, ownerDbFor, runAfterCommit } from '../lib/request-scope'
 import { serialize } from '../lib/serialize'
 import { serializeMessage } from '../lib/serialize-message'
 import { forgetConversationParticipants } from '../lib/session-frame-cache'
@@ -149,6 +150,9 @@ type Env = {
 		storageProvider: StorageProvider
 		maskinSessionId?: string
 		workspaceRole?: string
+		/** The owner connection and the after-commit queue when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -251,7 +255,9 @@ async function loadWorkspaceMemberIds(
 /**
  * Error body for actor ids that are not workspace members. An id that matches
  * no actor is named as unknown (a typo), apart from a real actor outside the
- * workspace, so a bad id is not mistaken for a broken account.
+ * workspace, so a bad id is not mistaken for a broken account. Pass the owner
+ * connection (systemDb) when there is one: on the runtime login the request's
+ * own db cannot see an actor of another workspace, and this reads existence only.
  */
 async function notMemberError(
 	db: Database,
@@ -630,7 +636,7 @@ app.openapi(createConversationRoute, (async (c) => {
 	if (invalid.length > 0) {
 		return c.json(
 			await notMemberError(
-				db,
+				c.get('systemDb') ?? db,
 				invalid,
 				'participant_actor_ids',
 				'One or more participants are not members of this workspace',
@@ -806,27 +812,38 @@ app.openapi(createConversationRoute, (async (c) => {
 			mentions: body.initial_message_metadata?.mentions,
 			messageId: initialMessage.id,
 		})
-		evaluateAndRespond({
-			db,
-			sessionManager,
-			workspaceId,
-			conversationId: conversation.id,
-			messageId: initialMessage.id,
-		}).catch((err: unknown) =>
-			logger.error('Conversation responder failed', {
+		// Background work starts after the request's transaction has committed and reads on the
+		// owner connection: the request's own db is closed by then (lib/request-scope.ts).
+		const backgroundDb = c.get('systemDb') ?? db
+		const initialMessageId = initialMessage.id
+		runAfterCommit(c.get('afterCommit'), () =>
+			evaluateAndRespond({
+				db: backgroundDb,
+				sessionManager,
+				workspaceId,
 				conversationId: conversation.id,
-				messageId: initialMessage?.id,
-				error: String(err),
-			}),
+				messageId: initialMessageId,
+			}).catch((err: unknown) =>
+				logger.error('Conversation responder failed', {
+					conversationId: conversation.id,
+					messageId: initialMessageId,
+					error: String(err),
+				}),
+			),
 		)
 		// Independent of the responder, not chained to it: a slow or failing
 		// agent reply must not delay the title replacing its placeholder.
-		maybeGenerateConversationTitle({ db, workspaceId, conversationId: conversation.id }).catch(
-			(err: unknown) =>
+		runAfterCommit(c.get('afterCommit'), () =>
+			maybeGenerateConversationTitle({
+				db: backgroundDb,
+				workspaceId,
+				conversationId: conversation.id,
+			}).catch((err: unknown) =>
 				logger.error('Conversation auto-title failed', {
 					conversationId: conversation.id,
 					error: String(err),
 				}),
+			),
 		)
 	}
 
@@ -1714,7 +1731,7 @@ app.openapi(addParticipantsRoute, (async (c) => {
 	if (invalid.length > 0) {
 		return c.json(
 			await notMemberError(
-				db,
+				c.get('systemDb') ?? db,
 				invalid,
 				'actor_ids',
 				'One or more actors are not members of this workspace',
@@ -2108,28 +2125,37 @@ app.openapi(postMessageRoute, (async (c) => {
 		threadRootId: body.thread_root_id ?? turnThreadRootId,
 		threadAlsoInChannel: body.thread_root_id !== undefined && body.also_in_channel === true,
 		// A customer's message copied into our support chat wakes Customer Success (insert alone never wakes).
-		onCopiedToTeam: wakeCustomerSuccessHook({ db, sessionManager }),
+		// The copy is already committed (written on the owner connection), so the wake uses it too: the
+		// request's own transaction ends before Customer Success starts.
+		onCopiedToTeam: wakeCustomerSuccessHook({ db: ownerDbFor(db), sessionManager }),
 	})
 	if (!created) throw new Error('Failed to create message')
 
 	if (sessionId && callerType === 'agent') {
-		reportChatReply(db, {
-			workspaceId,
-			conversationId: id,
-			agentId: callerId,
-			sessionThreadRootId,
-			replyThreadRootId: body.thread_root_id ?? turnThreadRootId,
-			originMessageId: turnMessageId,
-			source: 'post',
-			contentLength: body.content.length,
-		})
-		shareReplyDigest(db, {
-			conversationId: id,
-			agentId: callerId,
-			sessionId,
-			sessionThreadRootId,
-			content: body.content,
-		})
+		// Both are fire-and-forget bookkeeping: after the commit, on the owner connection (the
+		// request's own transaction is closed by then).
+		const bookkeepingDb = c.get('systemDb') ?? db
+		runAfterCommit(c.get('afterCommit'), () =>
+			reportChatReply(bookkeepingDb, {
+				workspaceId,
+				conversationId: id,
+				agentId: callerId,
+				sessionThreadRootId,
+				replyThreadRootId: body.thread_root_id ?? turnThreadRootId,
+				originMessageId: turnMessageId,
+				source: 'post',
+				contentLength: body.content.length,
+			}),
+		)
+		runAfterCommit(c.get('afterCommit'), () =>
+			shareReplyDigest(bookkeepingDb, {
+				conversationId: id,
+				agentId: callerId,
+				sessionId,
+				sessionThreadRootId,
+				content: body.content,
+			}),
+		)
 	}
 
 	// Replying means the human has read everything before their message, so their read cursor
@@ -2274,36 +2300,47 @@ app.openapi(postMessageRoute, (async (c) => {
 	// to the responder as before.
 	const alreadyDeliveredTo =
 		routed && routed.delivery.mode !== 'not_delivered' ? [routed.agentId] : undefined
-	evaluateAndRespond({
-		db,
-		sessionManager,
-		workspaceId,
-		conversationId: id,
-		messageId: created.id,
-		...(alreadyDeliveredTo ? { options: { skipAgentIds: alreadyDeliveredTo } } : {}),
-	}).catch((err: unknown) =>
-		logger.error('Conversation responder failed', {
+	// Background work starts after the request's transaction has committed and reads on the owner
+	// connection: the request's own db is closed by then (lib/request-scope.ts).
+	const backgroundDb = c.get('systemDb') ?? db
+	const afterCommit = c.get('afterCommit')
+	runAfterCommit(afterCommit, () =>
+		evaluateAndRespond({
+			db: backgroundDb,
+			sessionManager,
+			workspaceId,
+			...(alreadyDeliveredTo ? { options: { skipAgentIds: alreadyDeliveredTo } } : {}),
 			conversationId: id,
 			messageId: created.id,
-			error: String(err),
-		}),
+		}).catch((err: unknown) =>
+			logger.error('Conversation responder failed', {
+				conversationId: id,
+				messageId: created.id,
+				error: String(err),
+			}),
+		),
 	)
 
 	// Pages named on a line of their own are read once, now that the message is saved, and the
 	// result is saved on it. Not waited for and never fails the post: no preview is the worst case.
-	void saveLinkPreviews(db, c.get('storageProvider'), {
-		workspaceId,
-		conversationId: id,
-		messageId: created.id,
-		actorId: callerId,
-		content: body.content,
-	})
+	runAfterCommit(afterCommit, () =>
+		saveLinkPreviews(backgroundDb, c.get('storageProvider'), {
+			workspaceId,
+			conversationId: id,
+			messageId: created.id,
+			actorId: callerId,
+			content: body.content,
+		}),
+	)
 
 	// Independent of the responder, not chained to it: a slow or failing agent
 	// reply must not delay the title. No-ops unless this conversation is due
 	// for its initial or refined title (see conversation-titler.ts).
-	maybeGenerateConversationTitle({ db, workspaceId, conversationId: id }).catch((err: unknown) =>
-		logger.error('Conversation auto-title failed', { conversationId: id, error: String(err) }),
+	runAfterCommit(afterCommit, () =>
+		maybeGenerateConversationTitle({ db: backgroundDb, workspaceId, conversationId: id }).catch(
+			(err: unknown) =>
+				logger.error('Conversation auto-title failed', { conversationId: id, error: String(err) }),
+		),
 	)
 
 	return c.json(
@@ -2468,20 +2505,24 @@ app.openapi(editMessageRoute, (async (c) => {
 		.orderBy(desc(messages.id))
 		.limit(1)
 	if (addedMentions.length > 0 || newest?.id === messageId) {
-		evaluateAndRespond({
-			db,
-			sessionManager,
-			workspaceId,
-			conversationId: id,
-			messageId,
-			// Ids sent with the edit: a group chat wakes only the new ones.
-			options: { isEdit: true, ...(nextMentions ? { wakeOnlyIds: addedMentions } : {}) },
-		}).catch((err: unknown) =>
-			logger.error('Conversation responder failed after edit', {
+		// After the transaction has committed, on the owner connection (lib/request-scope.ts).
+		const backgroundDb = c.get('systemDb') ?? db
+		runAfterCommit(c.get('afterCommit'), () =>
+			evaluateAndRespond({
+				db: backgroundDb,
+				sessionManager,
+				workspaceId,
 				conversationId: id,
 				messageId,
-				error: String(err),
-			}),
+				// Ids sent with the edit: a group chat wakes only the new ones.
+				options: { isEdit: true, ...(nextMentions ? { wakeOnlyIds: addedMentions } : {}) },
+			}).catch((err: unknown) =>
+				logger.error('Conversation responder failed after edit', {
+					conversationId: id,
+					messageId,
+					error: String(err),
+				}),
+			),
 		)
 	} else {
 		// Nobody is woken, but a session that already read the old text is told on its next turn.
@@ -2490,11 +2531,15 @@ app.openapi(editMessageRoute, (async (c) => {
 			.from(actors)
 			.where(eq(actors.id, callerId))
 			.limit(1)
-		shareEditNote(db, {
-			conversationId: id,
-			authorName: editor?.name ?? 'Someone',
-			content: body.content,
-		})
+		const authorName = editor?.name ?? 'Someone'
+		const noteDb = c.get('systemDb') ?? db
+		runAfterCommit(c.get('afterCommit'), () =>
+			shareEditNote(noteDb, {
+				conversationId: id,
+				authorName,
+				content: body.content,
+			}),
+		)
 	}
 
 	const [caller] = await db
@@ -2778,19 +2823,23 @@ app.openapi(retryMessageRoute, (async (c) => {
 	// the user is asking for a reply, not for agents to decide whether one is
 	// warranted. Delivery is idempotent per (conversation, agent, message) at
 	// the pending-turn layer; a live session simply receives the turn again.
-	evaluateAndRespond({
-		db,
-		sessionManager,
-		workspaceId,
-		conversationId: id,
-		messageId,
-		options: { forceRespond: true, targetAgentId },
-	}).catch((err: unknown) =>
-		logger.error('Conversation responder failed on retry', {
+	// After the transaction has committed, on the owner connection (lib/request-scope.ts).
+	const backgroundDb = c.get('systemDb') ?? db
+	runAfterCommit(c.get('afterCommit'), () =>
+		evaluateAndRespond({
+			db: backgroundDb,
+			sessionManager,
+			workspaceId,
 			conversationId: id,
 			messageId,
-			error: String(err),
-		}),
+			options: { forceRespond: true, targetAgentId },
+		}).catch((err: unknown) =>
+			logger.error('Conversation responder failed on retry', {
+				conversationId: id,
+				messageId,
+				error: String(err),
+			}),
+		),
 	)
 
 	return c.json({ retried: true }, 202)
@@ -3328,18 +3377,22 @@ app.openapi(restoreConversationRoute, (async (c) => {
 
 	let restored: { id: string } | undefined
 	try {
-		;[restored] = await db
-			.update(conversations)
-			.set({ deletedAt: null, deletedBy: null, updatedAt: new Date() })
-			.where(
-				and(
-					eq(conversations.id, id),
-					eq(conversations.workspaceId, workspaceId),
-					isNotNull(conversations.deletedAt),
-					gt(conversations.deletedAt, chatRestoreCutoff()),
-				),
-			)
-			.returning({ id: conversations.id })
+		// In a transaction of its own (a savepoint when the request already runs in one): a failed
+		// statement that is only caught would still fail the request's transaction at the end.
+		;[restored] = await db.transaction((tx) =>
+			tx
+				.update(conversations)
+				.set({ deletedAt: null, deletedBy: null, updatedAt: new Date() })
+				.where(
+					and(
+						eq(conversations.id, id),
+						eq(conversations.workspaceId, workspaceId),
+						isNotNull(conversations.deletedAt),
+						gt(conversations.deletedAt, chatRestoreCutoff()),
+					),
+				)
+				.returning({ id: conversations.id }),
+		)
 	} catch (err) {
 		// The DM or subject chat was made again after the delete, and the unique index holds it.
 		const code =
@@ -3418,10 +3471,9 @@ app.openapi(archiveChatRoute, (async (c) => {
 	}
 
 	if (archived) {
-		const [latest] = await db
-			.select({ actorType: actors.type })
+		const [latestMessage] = await db
+			.select({ actorId: messages.actorId })
 			.from(messages)
-			.innerJoin(actors, eq(actors.id, messages.actorId))
 			.where(
 				and(
 					eq(messages.conversationId, id),
@@ -3431,6 +3483,16 @@ app.openapi(archiveChatRoute, (async (c) => {
 			)
 			.orderBy(desc(messages.id))
 			.limit(1)
+		// The author is read by id on the owner connection when there is one: on the runtime login
+		// an actor is visible only while it is a member of the workspace, and an author that has
+		// since left would hide its message and let an unanswered person's message be archived.
+		const [latest] = latestMessage
+			? await (c.get('systemDb') ?? db)
+					.select({ actorType: actors.type })
+					.from(actors)
+					.where(eq(actors.id, latestMessage.actorId))
+					.limit(1)
+			: []
 		if (latest?.actorType === 'human') {
 			return c.json(
 				createApiError(

@@ -21,6 +21,7 @@ import {
 	notificationResponseSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { type AfterCommit, runAfterCommit, systemDbOf } from '../lib/request-scope'
 import { serialize, serializeArray } from '../lib/serialize'
 import { findUnknownActorIds } from '../lib/unknown-actor-ids'
 import {
@@ -43,6 +44,10 @@ type Env = {
 		workspaceRole?: string
 		actorType: string
 		sessionManager: SessionManager
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
+		/** Queues work to start after the request transaction commits; see lib/request-scope.ts. */
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -163,10 +168,12 @@ app.openapi(createNotificationRoute, async (c) => {
 					.limit(1)
 			: []
 		if (!target) {
-			// A mistyped id is not a membership problem: say which id matches no actor.
+			// A mistyped id is not a membership problem: say which id matches no actor. An actor of
+			// another workspace is hidden from the request's db on the runtime login, so this
+			// existence check reads on the owner connection and returns nothing but a yes or no.
 			if (
 				body.target_actor_id &&
-				(await findUnknownActorIds(db, [body.target_actor_id])).size > 0
+				(await findUnknownActorIds(c.get('systemDb') ?? db, [body.target_actor_id])).size > 0
 			) {
 				return c.json(
 					createApiError('BAD_REQUEST', `Unknown actor id: ${body.target_actor_id}`, [
@@ -570,23 +577,27 @@ app.openapi(respondNotificationRoute, (async (c) => {
 	// Fire-and-forget: wake the agent that created this notification so it can
 	// act on the human's response. Prefer resuming the originating paused session
 	// (preserves context); otherwise spawn a new session for the source agent.
-	wakeSourceAgent({
-		sessionManager,
-		db,
-		workspaceId: notification.workspaceId,
-		sourceActorId: notification.sourceActorId,
-		linkedSessionId: notification.sessionId,
-		notificationId: updated.id,
-		title: updated.title,
-		content: updated.content,
-		response: body.response,
-		createdBy: actorId,
-	}).catch((err) =>
-		logger.error('Failed to wake source agent for notification response', {
-			notificationId: updated.id,
+	// After the request commits, on the owner connection: the request's own transaction ends with the
+	// response, and the response it saved is what the agent is told to read.
+	runAfterCommit(c.get('afterCommit'), () =>
+		wakeSourceAgent({
+			sessionManager,
+			db: systemDbOf(c, db),
+			workspaceId: notification.workspaceId,
 			sourceActorId: notification.sourceActorId,
-			error: String(err),
-		}),
+			linkedSessionId: notification.sessionId,
+			notificationId: updated.id,
+			title: updated.title,
+			content: updated.content,
+			response: body.response,
+			createdBy: actorId,
+		}).catch((err) =>
+			logger.error('Failed to wake source agent for notification response', {
+				notificationId: updated.id,
+				sourceActorId: notification.sourceActorId,
+				error: String(err),
+			}),
+		),
 	)
 
 	return c.json(serialize(updated) as z.infer<typeof notificationResponseSchema>)

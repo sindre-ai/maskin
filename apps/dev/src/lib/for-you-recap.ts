@@ -50,6 +50,11 @@ export type ForYouRecap = z.infer<typeof forYouRecapSchema>
  * sentence. Read from the events log, so there is no table and no stored text. The person's
  * own actions are left out, nothing older than seven days is read, and an event from another
  * workspace never matches. A person with nothing new gets zero counts and empty lists.
+ *
+ * `actorLookupDb` is only for reading the name and kind of an actor whose id the workspace's own
+ * events name. On the runtime login an actor is visible only while a member of the workspace, so
+ * an agent or colleague who has since left would otherwise drop out of the recap; pass the owner
+ * connection there. It defaults to `db`, which is the same thing on the owner login.
  */
 export async function buildForYouRecap(
 	db: Database,
@@ -57,6 +62,7 @@ export async function buildForYouRecap(
 	actorId: string,
 	since: Date,
 	now: Date = new Date(),
+	actorLookupDb: Database = db,
 ): Promise<ForYouRecap> {
 	const floor = new Date(now.getTime() - RECAP_WINDOW_DAYS * 24 * 60 * 60 * 1000)
 	const from = since.getTime() > floor.getTime() ? since : floor
@@ -69,8 +75,8 @@ export async function buildForYouRecap(
 
 	const [moved, finished, answered] = await Promise.all([
 		movedItems(db, workspaceId, inWindow),
-		finishedAgents(db, inWindow),
-		answeredAsks(db, workspaceId, actorId, from, now),
+		finishedAgents(db, actorLookupDb, inWindow),
+		answeredAsks(db, actorLookupDb, workspaceId, actorId, from, now),
 	])
 
 	return {
@@ -121,31 +127,42 @@ async function movedItems(db: Database, workspaceId: string, inWindow: Window) {
 	return { count: latest[0]?.total ?? 0, items }
 }
 
-async function finishedAgents(db: Database, inWindow: Window) {
-	const rows = await db
+async function finishedAgents(db: Database, actorLookupDb: Database, inWindow: Window) {
+	// The events are read in the workspace; only the kind and name of the actors they name are
+	// read on the lookup connection, by id.
+	const completed = await db
 		.select({
 			agentId: events.actorId,
-			name: actors.name,
 			sessions: sql<number>`count(*)`.mapWith(Number),
-			total: sql<number>`count(*) over ()`.mapWith(Number),
 		})
 		.from(events)
-		.innerJoin(actors, eq(actors.id, events.actorId))
+		.where(and(inWindow, eq(events.entityType, 'session'), eq(events.action, 'session_completed')))
+		.groupBy(events.actorId)
+	if (completed.length === 0) return { count: 0, items: [] }
+
+	const agentRows = await actorLookupDb
+		.select({ id: actors.id, name: actors.name })
+		.from(actors)
 		.where(
 			and(
-				inWindow,
-				eq(events.entityType, 'session'),
-				eq(events.action, 'session_completed'),
+				inArray(
+					actors.id,
+					completed.map((r) => r.agentId),
+				),
 				eq(actors.type, 'agent'),
 			),
 		)
-		.groupBy(events.actorId, actors.name)
-		.orderBy(desc(sql`count(*)`), actors.name)
-		.limit(RECAP_ITEM_CAP)
+	const nameById = new Map(agentRows.map((a) => [a.id, a.name]))
+	const rows = completed
+		.filter((r) => nameById.has(r.agentId))
+		.map((r) => ({ agentId: r.agentId, name: nameById.get(r.agentId) ?? '', sessions: r.sessions }))
+		.sort((a, b) => b.sessions - a.sessions || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
 	return {
-		count: rows[0]?.total ?? 0,
-		items: rows.map((r) => ({ agent_id: r.agentId, name: r.name, sessions: r.sessions })),
+		count: rows.length,
+		items: rows
+			.slice(0, RECAP_ITEM_CAP)
+			.map((r) => ({ agent_id: r.agentId, name: r.name, sessions: r.sessions })),
 	}
 }
 
@@ -156,18 +173,21 @@ async function finishedAgents(db: Database, inWindow: Window) {
  */
 async function answeredAsks(
 	db: Database,
+	actorLookupDb: Database,
 	workspaceId: string,
 	actorId: string,
 	from: Date,
 	now: Date,
 ) {
 	const cardFloor = new Date(now.getTime() - DECISION_WINDOW_DAYS * 24 * 60 * 60 * 1000)
-	const rows = await db.execute<{
+	// Every reply to a card, the earliest first. Whether the replier is a person is read after, by
+	// id, on the lookup connection, so a colleague who has left the workspace still counts.
+	const pairs = await db.execute<{
 		comment_id: string
 		object_id: string
 		answered_by: string
 	}>(sql`
-		SELECT DISTINCT ON (card.id)
+		SELECT
 			card.id AS comment_id,
 			card.entity_id AS object_id,
 			reply.actor_id AS answered_by
@@ -177,7 +197,6 @@ async function answeredAsks(
 			AND reply.action = 'commented'
 			AND reply.id > card.id
 			AND reply.data ->> 'parentEventId' = card.id::text
-		JOIN actors replier ON replier.id = reply.actor_id AND replier.type = 'human'
 		WHERE card.workspace_id = ${workspaceId}
 			AND card.action = 'commented'
 			AND card.entity_type = 'object'
@@ -190,7 +209,22 @@ async function answeredAsks(
 		ORDER BY card.id DESC, reply.id ASC
 	`)
 
-	const all = Array.from(rows)
+	const repliers = Array.from(new Set(Array.from(pairs).map((r) => r.answered_by)))
+	const humans =
+		repliers.length === 0
+			? []
+			: await actorLookupDb
+					.select({ id: actors.id })
+					.from(actors)
+					.where(and(inArray(actors.id, repliers), eq(actors.type, 'human')))
+	const humanIds = new Set(humans.map((h) => h.id))
+	// The first person's reply per card, cards newest first: what DISTINCT ON (card.id) kept.
+	const seen = new Set<string>()
+	const all = Array.from(pairs).filter((r) => {
+		if (!humanIds.has(r.answered_by) || seen.has(String(r.comment_id))) return false
+		seen.add(String(r.comment_id))
+		return true
+	})
 	return {
 		count: all.length,
 		items: all.slice(0, RECAP_ITEM_CAP).map((r) => ({
