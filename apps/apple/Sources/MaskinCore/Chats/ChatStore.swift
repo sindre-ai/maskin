@@ -1055,7 +1055,9 @@ public final class ChatStore {
 		let items = message.questions
 		let answers = items.compactMap { item -> ChatQuestionAnswer.Answer? in
 			guard let picked = picks[item.index], !picked.isEmpty else { return nil }
-			return .init(header: item.header, selected: picked)
+			// The server checks the picks against the card's own labels, so send those.
+			let sent = picked.map { label in item.options.first { $0.label == label }?.serverLabel ?? label }
+			return .init(header: item.header, selected: sent)
 		}
 		guard answers.count == items.count, !items.isEmpty else { return false }
 		do {
@@ -1065,6 +1067,12 @@ public final class ChatStore {
 			return true
 		} catch let error as ChatsError where error.status == 404 || error.status == 405 {
 			return answer(question: message, picks: picks) != nil
+		} catch let error as ChatsError where error.status == 409 {
+			// Answered already (here, on the web, or by a typed reply), or the agent that asked has
+			// stopped. Say so, then read the chat again so an answered card turns into its answer.
+			notice = error.message
+			await sync()
+			return false
 		} catch {
 			notice = Self.message(error)
 			return false

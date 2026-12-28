@@ -8,6 +8,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useSendMessage } from '@/hooks/use-conversation'
 import { useSendSessionInput } from '@/hooks/use-sessions'
 import { trackQuestionAnswered } from '@/lib/analytics'
+import { ApiError } from '@/lib/api'
 import type { MessageQuestion, MessageQuestionAnswer, MessageQuestionItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
@@ -85,6 +86,12 @@ export function QuestionOptions({
 	const canWrite = useCanWrite()
 	const isPending = sendMessage.isPending || sendInput.isPending || answerCard.isPending
 	const isError = sendMessage.isError || sendInput.isError || answerCard.isError
+	// An answer someone gave first (or an agent that has stopped) is a 409: say why, in the server's
+	// words. The card is read again on any failure, so an answered card turns into its answer.
+	const conflict =
+		answerCard.error instanceof ApiError && answerCard.error.status === 409
+			? answerCard.error.message
+			: null
 
 	useEffect(() => {
 		if (typing) {
@@ -351,7 +358,9 @@ export function QuestionOptions({
 				</div>
 			) : null}
 			{isError ? (
-				<p className="text-[10.5px] text-destructive">Couldn't send that. Try again.</p>
+				<p className="text-[10.5px] text-destructive">
+					{conflict ?? "Couldn't send that. Try again."}
+				</p>
 			) : null}
 		</div>
 	)

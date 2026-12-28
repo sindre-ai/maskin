@@ -762,7 +762,42 @@ struct ChatStoreTests {
 		#expect(h.store.answeredQuestionIDs.isEmpty)
 	}
 
-	@Test("a server with no answer route gets the answer as a message instead")
+	@Test("a pick on a (Recommended) option goes to the server with the label the agent wrote")
+	func cardAnswerSendsRawLabel() async {
+		let meta: JSONValue = .object([
+			"question": .object([
+				"questions": .array([
+					.object([
+						"question": .string("Which environment?"), "header": .string("Env"),
+						"multi_select": .bool(false),
+						"options": .array([
+							.object(["label": .string("Staging (Recommended)")]),
+							.object(["label": .string("Prod")]),
+						]),
+					])
+				])
+			])
+		])
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: meta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		// The card shows and picks the plain label.
+		#expect(q.questions.first?.options.first?.label == "Staging")
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Staging"]]) == true)
+		#expect(await h.api.cardAnswerCalls.first?.answers == [.init(header: "Env", selected: ["Staging (Recommended)"])])
+	}
+
+	@Test("an answer someone gave first says so in the server's words and reads the chat again")
+	func cardAnswerConflictExplains() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		await h.api.setCardAnswerError(ChatsError("This question has already been answered", status: 409))
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == false)
+		#expect(h.store.notice == "This question has already been answered")
+	}
+
+		@Test("a server with no answer route gets the answer as a message instead")
 	func cardAnswerFallsBack() async {
 		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
 		let h = ChatHarness(server: [q], online: false)
