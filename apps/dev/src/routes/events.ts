@@ -68,6 +68,7 @@ import {
 } from '../lib/openapi-schemas'
 import { findAnswerForAgent, recordFlowCallAnswer, resolveFlowCallTap } from '../lib/pilot-hold'
 import { resolveReplyApprovals } from '../lib/reply-approvals'
+import { type AfterCommit, runAfterCommit, systemDbOf } from '../lib/request-scope'
 import { alreadySentMessage, settleDraftsAlreadySent } from '../lib/sent-folder-check'
 import { serializeArray } from '../lib/serialize'
 import { canReadSession } from '../lib/session-access'
@@ -101,6 +102,9 @@ type Env = {
 		sessionManager: SessionManager
 		maskinSessionId?: string
 		storageProvider?: StorageProvider
+		/** The owner connection and the after-commit queue on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -751,7 +755,12 @@ app.openapi(createCommentRoute, (async (c) => {
 
 	// The approval has committed: run the approved change from the server, once.
 	if (youtubeTap && youtubeDecision?.ok && youtubeDecision.decision === 'approve') {
-		scheduleYoutubeExecution(db, youtubeTap.actionId, c.get('storageProvider'))
+		const { actionId } = youtubeTap
+		const storage = c.get('storageProvider')
+		// Once the approval has committed, on the owner connection (the request's own is closed by then).
+		runAfterCommit(c.get('afterCommit'), () =>
+			scheduleYoutubeExecution(systemDbOf(c, db), actionId, storage),
+		)
 	}
 
 	// Auto-subscribe the thread OP when this is a reply, so they're notified of

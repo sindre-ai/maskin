@@ -27,6 +27,7 @@ const RUNTIME_POLICY_NAMES = [
 	'system_access',
 	'runtime_interim_all',
 	'runtime_unscoped',
+	'actors_support_relay_read',
 ]
 
 async function runSqlFile(relativePath: string) {

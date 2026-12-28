@@ -10,7 +10,14 @@ import { buildReadmeMarkdown, readmeToolKind } from '../lib/integrations/readme'
 import { logger } from '../lib/logger'
 import { defaultAgentAccessSchema, errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 
-type Env = { Variables: { db: Database; actorId: string } }
+type Env = {
+	Variables: {
+		db: Database
+		// The system connection, set by the workspace scope middleware on the runtime login.
+		systemDb?: Database
+		actorId: string
+	}
+}
 
 // The readme of one integration: its tools, built from what the provider's own server lists,
 // with the owner and the default access from the card. Nothing here is written per provider.
@@ -73,7 +80,10 @@ app.openapi(route, (async (c) => {
 
 	let owner: { actorId: string; name: string } | null = null
 	if (row.createdBy) {
-		const [actor] = await db
+		// The person who connected it may have left the workspace, and on the runtime login an actor
+		// who is not a member of it is hidden. Their name is read on the system connection when there
+		// is one: the id comes from this workspace's own integration row.
+		const [actor] = await (c.get('systemDb') ?? db)
 			.select({ name: actors.name })
 			.from(actors)
 			.where(eq(actors.id, row.createdBy))

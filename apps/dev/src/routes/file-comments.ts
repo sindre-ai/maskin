@@ -38,6 +38,7 @@ import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { logger } from '../lib/logger'
 import { errorSchema } from '../lib/openapi-schemas'
 import { openLinks } from '../lib/relationship-links'
+import { type AfterCommit, runAfterCommit, systemDbOf } from '../lib/request-scope'
 import { isWorkspaceMember, isWorkspaceWriter } from '../lib/workspace-auth'
 import { insertConversationMessage } from '../services/conversation-messages'
 import { evaluateAndRespond } from '../services/conversation-responder'
@@ -50,6 +51,9 @@ type Env = {
 		actorId: string
 		actorType?: string
 		sessionManager: SessionManager
+		/** The owner connection and the after-commit queue on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -811,19 +815,25 @@ app.openapi(sendRoundRoute, (async (c) => {
 		// The message is committed, so the agent it tags can be woken. Best effort: the round is sent.
 		if (result.conversationId !== null && result.messageId !== null) {
 			const conversationId = result.conversationId
-			evaluateAndRespond({
-				db,
-				sessionManager: c.get('sessionManager'),
-				workspaceId: file.workspaceId,
-				conversationId,
-				messageId: result.messageId,
-			}).catch((err: unknown) =>
-				logger.error('file-comments round: waking the chat agent failed', {
-					fileId,
-					roundId,
+			const messageId = result.messageId
+			const sessionManager = c.get('sessionManager')
+			// After the request commits, on the owner connection: the message is the request's own row,
+			// and its transaction is closed by the time the agent starts (lib/request-scope.ts).
+			runAfterCommit(c.get('afterCommit'), () =>
+				evaluateAndRespond({
+					db: systemDbOf(c, db),
+					sessionManager,
+					workspaceId: file.workspaceId,
 					conversationId,
-					error: String(err),
-				}),
+					messageId,
+				}).catch((err: unknown) =>
+					logger.error('file-comments round: waking the chat agent failed', {
+						fileId,
+						roundId,
+						conversationId,
+						error: String(err),
+					}),
+				),
 			)
 		}
 

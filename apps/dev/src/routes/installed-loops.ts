@@ -20,7 +20,6 @@ import {
 	sessions,
 	subscriptions,
 	triggers,
-	workspaceMembers,
 	workspaceSkills,
 	workspaces,
 } from '@maskin/db/schema'
@@ -82,6 +81,8 @@ import {
 type Env = {
 	Variables: {
 		db: Database
+		// The system connection, set by the workspace scope middleware on the runtime login.
+		systemDb?: Database
 		actorId: string
 		/** From the auth middleware. Only 'human' is a person (see lib/edit-lock.ts). */
 		actorType?: string
@@ -761,8 +762,10 @@ app.openapi(updateInstalledLoopRoute, async (c) => {
 	const { id } = c.req.valid('param')
 
 	// By-id route: the workspace comes off the row, so check the caller's role
-	// against it before running anything.
-	const [install] = await db
+	// against it before running anything. The row is read on the system connection when there
+	// is one: for a caller who is not a member the scoped login sees no row, and the answer
+	// must be the 403 below, not a 404. The role check itself stays on the scoped connection.
+	const [install] = await (c.get('systemDb') ?? db)
 		.select({ workspaceId: installedLoops.workspaceId, objectId: installedLoops.objectId })
 		.from(installedLoops)
 		.where(eq(installedLoops.id, id))
@@ -1195,8 +1198,18 @@ app.openapi(uninstallLoopRoute, async (c) => {
 				for (const aid of actorIds) {
 					await tx.update(actors).set({ createdBy: null }).where(eq(actors.createdBy, aid))
 				}
-				await tx.delete(workspaceMembers).where(inArray(workspaceMembers.actorId, actorIds))
-				await tx.delete(actors).where(inArray(actors.id, actorIds))
+				// One statement for the memberships and the actors. On the runtime login an actor is
+				// visible only while it is a member of the workspace (migration 0208), so deleting the
+				// memberships first would hide the actors from their own delete: the request would answer
+				// 200 and the agents would stay. Both deletes of one statement see the rows as they were
+				// when it started, and the foreign key from the membership is checked at the end of it.
+				const idList = sql.join(
+					actorIds.map((id) => sql`${id}::uuid`),
+					sql`, `,
+				)
+				await tx.execute(
+					sql`with gone as (delete from workspace_members where actor_id in (${idList})) delete from actors where id in (${idList})`,
+				)
 			}
 
 			removedElements = {

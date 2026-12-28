@@ -2,6 +2,15 @@ import type { Database } from '@maskin/db'
 import { perCallWorkspaceDb, withWorkspaceScope } from '@maskin/db'
 import { sql } from 'drizzle-orm'
 import type { Context, MiddlewareHandler } from 'hono'
+import { createApiError } from '../lib/errors'
+import { logger } from '../lib/logger'
+import {
+	type AfterCommit,
+	rememberOwnerDb,
+	rememberRollbackWork,
+	runDetached,
+	runRollbackWork,
+} from '../lib/request-scope'
 import { isWorkspaceMember } from '../lib/workspace-auth'
 import { PER_CALL_ROUTES, matchResourceRoute, pathStartsWith } from './workspace-scope-routes'
 
@@ -106,7 +115,13 @@ export function workspaceScope(
 			if (resolved === undefined) return next()
 			workspaceId = resolved
 		}
+		// The owner connection, for a narrow lookup the scoped login cannot make on purpose (a
+		// resource of a workspace the caller is not in, a name of someone who has left, whether an id
+		// matches any actor) and for work that outlives the request (afterCommit). Never for a query
+		// that returns another workspace's data to the caller.
+		c.set('systemDb', systemDb)
 		if (isPerCallPath(path)) {
+			// Every call commits on its own: no queue, work starts at once (runAfterCommit).
 			c.set('db', perCallWorkspaceDb(runtimeDb, workspaceId))
 			try {
 				return await next()
@@ -114,17 +129,60 @@ export function workspaceScope(
 				c.set('db', systemDb)
 			}
 		}
+		// Background work a route queues (a responder, a title) starts once the transaction has
+		// committed: before that the owner connection cannot see the request's rows, and after the
+		// request the transaction is closed, so it must not touch `db`.
+		const queue: Array<{ fn: () => unknown; wait: boolean }> = []
+		const hook: AfterCommit = (fn, options) => {
+			queue.push({ fn, wait: options?.wait === true })
+		}
+		c.set('afterCommit', hook)
+		// Undo work a route registered for something outside the database (onRequestRollback), run
+		// when the request rolls back or the commit fails.
+		const rollbackWork: Array<() => unknown> = []
+		let committed = false
+		let commitFailure: unknown
 		try {
 			await withWorkspaceScope(runtimeDb, workspaceId, async (tx) => {
-				c.set('db', tx as unknown as Database)
+				const requestDb = tx as unknown as Database
+				rememberOwnerDb(requestDb, systemDb)
+				rememberRollbackWork(requestDb, rollbackWork)
+				c.set('db', requestDb)
 				await next()
 				if (c.error) throw new RollbackRequest()
 			})
+			committed = true
 		} catch (err) {
-			if (!(err instanceof RollbackRequest)) throw err
+			await runRollbackWork(rollbackWork)
+			if (!(err instanceof RollbackRequest)) {
+				// The commit itself failed (a deferred constraint, a lost connection): the handler has
+				// already answered success, so the answer is replaced.
+				logger.error('Request transaction failed', { path, error: String(err) })
+				commitFailure = err
+			}
 		} finally {
 			// Anything that runs after this middleware (a late callback) must not hold a closed transaction.
 			c.set('db', systemDb)
+			c.set('afterCommit', undefined)
+		}
+		if (commitFailure) {
+			// The handler already answered, so the response is finalized: Hono ignores a Response
+			// returned from here and only an assignment to c.res replaces it.
+			c.res = c.json(createApiError('INTERNAL_ERROR', 'Internal server error'), 500)
+			return
+		}
+		if (!committed) return
+		// Committed. A job with wait finishes before the response goes out; the rest start and run on.
+		for (const { fn, wait } of queue) {
+			if (!wait) {
+				runDetached(fn)
+				continue
+			}
+			try {
+				await fn()
+			} catch (err) {
+				logger.warn('After-commit work failed', { path, error: String(err) })
+			}
 		}
 	}
 }

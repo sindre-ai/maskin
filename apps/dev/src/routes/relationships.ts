@@ -24,6 +24,7 @@ import {
 	derivePairEndpointKinds,
 	findEndpointIdsInWorkspace,
 } from '../lib/relationships-endpoint-kind'
+import { systemDbOf } from '../lib/request-scope'
 import { serialize } from '../lib/serialize'
 import { moveToTrash } from '../lib/trash'
 import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
@@ -322,7 +323,10 @@ app.openapi(listRelationshipsRoute, (async (c) => {
 		: [relationships.createdAt]
 
 	const skipOffset = useKeysetSeek(query)
-	const results = await db
+	// The target check above looks for the target in another workspace, which this workspace's own
+	// connection cannot see. The conditions name the workspace themselves, so this runs on the
+	// system connection (the group this route is listed in, OWNER_ROUTES).
+	const results = await systemDbOf(c, db)
 		.select()
 		.from(relationships)
 		.where(conditions.length > 0 ? and(...conditions) : undefined)

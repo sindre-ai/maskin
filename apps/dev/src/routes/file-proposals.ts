@@ -45,6 +45,7 @@ import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { logger } from '../lib/logger'
 import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
 import { openLinks } from '../lib/relationship-links'
+import { type AfterCommit, runAfterCommit } from '../lib/request-scope'
 import {
 	getWorkspaceRole,
 	isWorkspaceHumanNonViewer,
@@ -62,6 +63,8 @@ type Env = {
 		storageProvider: StorageProvider
 		/** Set by app-factory when the request carried a well-formed X-Maskin-Session-Id header. */
 		maskinSessionId?: string
+		/** The after-commit queue on the runtime login; see lib/request-scope.ts. */
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -575,35 +578,40 @@ async function acceptChanges(
 	}
 	if (!result) return { status: 404 as const, body: createApiError('NOT_FOUND', 'File not found') }
 
-	// Committed. Everything below is best effort and never undoes the decision.
+	// Saved. Everything below is best effort and never undoes the decision. On the runtime login the
+	// save above is only a savepoint, so events go out once the request itself has committed.
 	const { changes, contentChanged } = result
 	for (const change of changes) {
-		void trackChangeReviewed({
-			workspaceId: file.workspaceId,
-			actorId,
-			fileName: file.name,
-			proposalId: proposal.id,
-			changeId: change.id,
-			decision: reviewDecision(change),
-		})
+		runAfterCommit(c.get('afterCommit'), () =>
+			trackChangeReviewed({
+				workspaceId: file.workspaceId,
+				actorId,
+				fileName: file.name,
+				proposalId: proposal.id,
+				changeId: change.id,
+				decision: reviewDecision(change),
+			}),
+		)
 	}
 	if (contentChanged) {
 		// Re-read the row for the size the save wrote.
 		const [saved] = await db.select().from(files).where(eq(files.id, file.id)).limit(1)
-		void trackFileSaved({
-			workspaceId: file.workspaceId,
-			fileId: file.id,
-			actorId,
-			actorType: 'human',
-			fileType: file.mimeType,
-			sizeBytes: saved?.sizeBytes ?? file.sizeBytes,
-			acceptedChange: {
-				proposalId: proposal.id,
-				proposalSessionId: proposal.sessionId,
-				acceptedCount: changes.length,
-				editedCount: changes.filter((ch) => reviewDecision(ch) === 'edited_then_accepted').length,
-			},
-		})
+		runAfterCommit(c.get('afterCommit'), () =>
+			trackFileSaved({
+				workspaceId: file.workspaceId,
+				fileId: file.id,
+				actorId,
+				actorType: 'human',
+				fileType: file.mimeType,
+				sizeBytes: saved?.sizeBytes ?? file.sizeBytes,
+				acceptedChange: {
+					proposalId: proposal.id,
+					proposalSessionId: proposal.sessionId,
+					acceptedCount: changes.length,
+					editedCount: changes.filter((ch) => reviewDecision(ch) === 'edited_then_accepted').length,
+				},
+			}),
+		)
 		try {
 			await recordEvent(db, {
 				workspaceId: file.workspaceId,
@@ -682,14 +690,16 @@ async function rejectChanges(
 	}
 
 	for (const change of changes) {
-		void trackChangeReviewed({
-			workspaceId: file.workspaceId,
-			actorId,
-			fileName: file.name,
-			proposalId: proposal.id,
-			changeId: change.id,
-			decision: 'rejected',
-		})
+		runAfterCommit(c.get('afterCommit'), () =>
+			trackChangeReviewed({
+				workspaceId: file.workspaceId,
+				actorId,
+				fileName: file.name,
+				proposalId: proposal.id,
+				changeId: change.id,
+				decision: 'rejected',
+			}),
+		)
 	}
 	return { status: 200 as const, changes }
 }
