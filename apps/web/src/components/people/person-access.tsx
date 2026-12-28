@@ -148,8 +148,8 @@ export function PersonAccess({
 				<div className="flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
 					<p className="text-[15px] text-muted-foreground">
 						{confirmingTransfer
-							? `${firstName} becomes the billing owner and you stop being it. Only they can then cancel or downgrade the plan.`
-							: `Hand billing for this workspace to ${firstName}. Only the billing owner can cancel or downgrade the plan.`}
+							? `${firstName} becomes the billing owner and you stop being it. The card on file stays yours until it is changed in Stripe.`
+							: `Make ${firstName} the billing owner of this workspace. This does not move the card: it stays on your account and keeps paying until it is changed in Stripe.`}
 					</p>
 					{confirmingTransfer ? (
 						<div className="flex shrink-0 items-center gap-2">
