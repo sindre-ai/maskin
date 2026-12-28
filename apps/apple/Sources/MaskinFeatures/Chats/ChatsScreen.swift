@@ -276,7 +276,8 @@ private struct ChatsContainer: View {
 				.safeAreaInset(edge: .top, spacing: 0) {
 					ChatsListHeader(
 						search: $search, displayActive: displayActive,
-						onDisplay: { showDisplay = true }, onNew: { newChat = NewChatRequest() })
+						onDisplay: { showDisplay = true }, onNew: { newChat = NewChatRequest() },
+						labelledNew: !isPortrait)
 				}
 				#if os(iOS)
 					.toolbar(.hidden, for: .navigationBar)
