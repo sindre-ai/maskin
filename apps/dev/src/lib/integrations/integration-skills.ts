@@ -1,5 +1,6 @@
-import { INTEGRATION_SKILLS } from '@maskin/shared'
+import { INTEGRATION_SKILLS, LINKED_INTEGRATION_SKILLS } from '@maskin/shared'
 import type { ActorIntegrationAccess } from './agent-access'
+import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 
 /** Saved keys and logins have no service of their own, so they are told apart by name. */
 const SAVED_MODES: ReadonlySet<string> = new Set(['byo_apikey', 'byo_login'])
@@ -12,15 +13,32 @@ export function normalizeCredentialName(name: string): string {
 		.replace(/[^a-z0-9]/g, '')
 }
 
-function skillNamesByKey(): Map<string, { skill: string; names: Set<string> }> {
-	const byKey = new Map<string, { skill: string; names: Set<string> }>()
-	for (const skill of INTEGRATION_SKILLS) {
+type SkillNames = Map<string, { skill: string; names: Set<string> }>
+
+function addSkillNames(
+	byKey: SkillNames,
+	skills: readonly { name: string; integration?: string; credentialNames?: string[] }[],
+) {
+	for (const skill of skills) {
 		if (!skill.integration) continue
 		const names = new Set(
 			[skill.integration, ...(skill.credentialNames ?? [])].map(normalizeCredentialName),
 		)
 		byKey.set(skill.integration, { skill: skill.name, names })
 	}
+}
+
+/** The seeded skills, which a connected integration, saved key or saved login can bring. */
+function skillNamesByKey(): SkillNames {
+	const byKey: SkillNames = new Map()
+	addSkillNames(byKey, INTEGRATION_SKILLS)
+	return byKey
+}
+
+/** The hand-made skills tied to a custom tool server (see LINKED_INTEGRATION_SKILLS). */
+function linkedSkillNamesByKey(): SkillNames {
+	const byKey: SkillNames = new Map()
+	addSkillNames(byKey, LINKED_INTEGRATION_SKILLS)
 	return byKey
 }
 
@@ -28,18 +46,26 @@ function skillNamesByKey(): Map<string, { skill: string; names: Set<string> }> {
  * The integration key whose skill this row brings, or null. A connected, ordinary integration
  * matches on its provider key. A saved key or a saved login has no provider
  * key of its own, so it matches when its name is the integration's key or one of the skill's
- * credential names.
+ * credential names. A custom tool server matches the same way, but only a linked hand-made skill.
  */
 export function integrationKeyFor(row: ActorIntegrationAccess): string | null {
-	const byKey = skillNamesByKey()
-	if (row.providerMode === 'registered') return byKey.has(row.provider) ? row.provider : null
-	if (!SAVED_MODES.has(row.providerMode) || !row.displayName?.trim()) return null
+	if (row.providerMode === 'registered' && row.provider !== CUSTOM_MCP_PROVIDER) {
+		return skillNamesByKey().has(row.provider) ? row.provider : null
+	}
+	const isCustomServer = row.providerMode === 'registered'
+	if (!isCustomServer && !SAVED_MODES.has(row.providerMode)) return null
+	if (!row.displayName?.trim()) return null
 	const name = normalizeCredentialName(row.displayName)
 	if (!name) return null
-	for (const [key, { names }] of byKey) {
-		if (names.has(name)) return key
+	const byName = (byKey: SkillNames): string | null => {
+		for (const [key, { names }] of byKey) {
+			if (names.has(name)) return key
+		}
+		return null
 	}
-	return null
+	// A custom tool server matches only a hand-made skill that names it: its tools are its own.
+	if (isCustomServer) return byName(linkedSkillNamesByKey())
+	return byName(skillNamesByKey()) ?? byName(linkedSkillNamesByKey())
 }
 
 /**
@@ -50,7 +76,7 @@ export function integrationKeyFor(row: ActorIntegrationAccess): string | null {
  * has a skill of that name is checked by the caller.
  */
 export function integrationSkillsFor(rows: ActorIntegrationAccess[]): Map<string, string> {
-	const skillByKey = skillNamesByKey()
+	const skillByKey = new Map([...skillNamesByKey(), ...linkedSkillNamesByKey()])
 	const result = new Map<string, string>()
 	for (const row of rows) {
 		if (row.access === 'none') continue
