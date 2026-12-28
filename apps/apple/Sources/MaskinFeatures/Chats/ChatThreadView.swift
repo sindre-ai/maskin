@@ -112,13 +112,8 @@ struct ChatThreadView: View {
 	private var isNearBottom: Bool { distanceFromBottom <= JumpToLatest.showAfterDistance }
 	private var flow: ChatFlowContext? { store.flowContext }
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
-	/// An agent is typing, streaming or working: the composer shows Stop.
+	/// An agent is typing, streaming or working: the composer's one trailing slot shows Stop (spec P).
 	private var busy: Bool { !presences.isEmpty }
-	/// Stop in the box. Stop sits on the one working row, so the box keeps it only for an agent that
-	/// is streaming its reply, which has no row.
-	private var composerBusy: Bool {
-		presences.contains { store.liveReplyDraft(for: $0.agent.id) != nil }
-	}
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -415,25 +410,6 @@ struct ChatThreadView: View {
 						}
 					}
 					.accessibilityValue(linkedEntries.isEmpty ? "" : "\(linkedEntries.count) linked items")
-			}
-			// The iOS prototype keeps Live in the header; the composer keeps the mic for dictation.
-			if let lead = liveLead, !isRoom, call == nil {
-				Button {
-					liveMeeting.present(.thread(chat: store, lead: lead))
-				} label: {
-					// The primary action of the bar: a black disc (white glyph; inverse in dark mode).
-					Image(systemName: "waveform")
-						.maskinSymbol(16, weight: .semibold)
-						.foregroundStyle(MaskinSurface.onInverse)
-						.frame(width: MaskinSpace.s14 + MaskinSpace.s2, height: MaskinSpace.s14 + MaskinSpace.s2)
-						.background(Circle().fill(MaskinSurface.inverse))
-						.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)
-						.contentShape(Circle())
-						.accessibilityLabel("Live")
-				}
-				.buttonStyle(.plain)
-				// The same dark disc as the iPhone's on every size class: no accent tint on the glass behind it.
-				.tint(MaskinSurface.inverse)
 			}
 		}
 	}
@@ -828,7 +804,8 @@ struct ChatThreadView: View {
 			model: composer,
 			config: MaskinComposerConfig(
 				variant: .floating, placeholder: placeholder, showsMic: !isRoom,
-				goLive: isRoom ? liveLead.map { lead in { liveMeeting.present(.thread(chat: store, lead: lead)) } } : nil,
+				// Live is in the + menu of every chat that has an agent to call (a call already running has it open).
+				goLive: (isRoom || call == nil) ? liveLead.map { lead in { liveMeeting.present(.thread(chat: store, lead: lead)) } } : nil,
 				suggestions: { query in
 					MentionTrigger.candidates(
 						query: query, participants: store.participants, workspace: store.workspaceActors,
@@ -838,7 +815,7 @@ struct ChatThreadView: View {
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
 				slash: slashSource, offersExpand: true),
-			busy: composerBusy,
+			busy: busy,
 			onStop: {
 				trackStop()
 				Task { await store.stopLiveSessions() }

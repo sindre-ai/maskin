@@ -179,9 +179,9 @@ final class MustKeepTests: XCTestCase {
 
 	// MARK: MK-02 Live with an agent from its chat
 
-	/// Chats → an agent chat → a Live button → the live call. Where the button sits (the chat header 'Live', or
-	/// the 'Live conversation' row of the composer's + menu: the box holds only the plus, the text and one
-	/// button) is a design choice; that an agent chat offers one is not. Two chats: the Chief of Staff (one
+	/// Chats → an agent chat → a Live button → the live call. Since spec P the chat header has no Live button:
+	/// the call starts from the 'Live conversation' row of the composer's + menu (the box holds only the plus,
+	/// the text and one button). The test still looks for a header 'Live' first, so a later move back passes. Two chats: the Chief of Staff (one
 	/// agent) and Outreach (a room with several), which take different paths in the app.
 	private func assertLiveFromChat(_ chat: String) {
 		openChat(chat)
