@@ -53,6 +53,12 @@ export interface DriverWokenProps {
 	reason: DriverWakeReason
 	outcome: DriverWakeOutcome
 	dropReason?: DriverWakeDropReason
+	/**
+	 * The one object the wake is about, so a wake on a bet can be told from a wake on a task. Left
+	 * out when the wake is about no single object: a heartbeat, or a queued run for many objects.
+	 */
+	objectType?: string | null
+	objectId?: string | null
 }
 
 /**
@@ -69,6 +75,8 @@ export async function trackDriverWoken(p: DriverWokenProps): Promise<void> {
 			reason: p.reason,
 			outcome: p.outcome,
 			drop_reason: p.dropReason ?? null,
+			object_type: p.objectType ?? null,
+			object_id: p.objectId ?? null,
 		})
 	} catch (err) {
 		logger.warn('Failed to emit driver_woken', { reason: p.reason, error: String(err) })
