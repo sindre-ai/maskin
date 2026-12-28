@@ -1,4 +1,5 @@
-// A session that ends through settleSession is charged for its plan overage there.
+// A session that ends through settleSession is charged for its plan overage there, however it ends
+// (a pause excepted).
 //
 // The debit used to sit only in the exit-watcher paths (handleCompletion and the
 // remote completion report). The idle chat close and the helper finish settle a
@@ -92,7 +93,7 @@ function deps(
 
 const PLAN = { llm_route: 'maskin_plan' }
 
-describe('settleSession charges the credit balance for a completed plan session', () => {
+describe('settleSession charges the credit balance for a plan session that ends', () => {
 	it('debits once when a maskin_plan session is settled as complete', async () => {
 		const debit = vi.fn(async () => undefined)
 		const r = row(PLAN)
@@ -125,18 +126,27 @@ describe('settleSession charges the credit balance for a completed plan session'
 		expect(debit).not.toHaveBeenCalled()
 	})
 
-	it.each(['fail', 'timeout', 'stop', 'pause'] as const)(
-		'does not debit on a %s settle (pause is billed by its own path)',
-		async (kind) => {
-			const debit = vi.fn(async () => undefined)
-			await settleSession(
-				'session-debit-1',
-				outcome(kind),
-				deps(makeDb(row(PLAN), { flips: true }), debit),
-			)
-			expect(debit).not.toHaveBeenCalled()
-		},
-	)
+	// A failed, stopped or timed-out session spent real money. Not charging it made
+	// run, stop, repeat free for as long as any credit was left.
+	it.each(['fail', 'timeout', 'stop'] as const)('debits once on a %s settle', async (kind) => {
+		const debit = vi.fn(async () => undefined)
+		await settleSession(
+			'session-debit-1',
+			outcome(kind),
+			deps(makeDb(row(PLAN), { flips: true }), debit),
+		)
+		expect(debit).toHaveBeenCalledTimes(1)
+	})
+
+	it('does not debit on a pause settle (a pause is billed by its own path)', async () => {
+		const debit = vi.fn(async () => undefined)
+		await settleSession(
+			'session-debit-1',
+			outcome('pause'),
+			deps(makeDb(row(PLAN), { flips: true }), debit),
+		)
+		expect(debit).not.toHaveBeenCalled()
+	})
 
 	it('still settles when the debit throws', async () => {
 		const debit = vi.fn(async () => {

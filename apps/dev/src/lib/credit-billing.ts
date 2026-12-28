@@ -1,4 +1,4 @@
-import type { Database } from '@maskin/db'
+import type { Database, Transaction } from '@maskin/db'
 import { sessions, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
 import { isPaidPlan, workspaceSettingsSchema } from '@maskin/shared'
 import { and, eq, gte, sql } from 'drizzle-orm'
@@ -64,6 +64,68 @@ export function creditedAmountUsdMinor(
 	return normalizeToUsdMinor(amountMinor, currency)
 }
 
+type Queryable = Pick<Database, 'select'>
+
+/**
+ * Overage cents the credit ledger has already dealt with in this period: what
+ * earlier debits took plus what they wrote off (`accounted_overage_cents`, not
+ * the clamped `amount_cents`). Scoped to the same period boundary as the usage
+ * read it is subtracted from, so both sides describe one window.
+ */
+export async function getAccountedOverageCents(
+	db: Queryable,
+	workspaceId: string,
+	periodStartMs: number | undefined,
+): Promise<number> {
+	const conds = [
+		eq(workspaceCreditLedger.workspaceId, workspaceId),
+		eq(workspaceCreditLedger.type, 'debit'),
+	]
+	if (periodStartMs !== undefined) {
+		conds.push(gte(workspaceCreditLedger.createdAt, new Date(periodStartMs)))
+	}
+	const [row] = await db
+		.select({
+			total: sql<string>`COALESCE(SUM(${workspaceCreditLedger.accountedOverageCents}), 0)`,
+		})
+		.from(workspaceCreditLedger)
+		.where(and(...conds))
+	// SUM() comes back as a string from postgres.js (bigint-safe); guard so a
+	// NULL/garbage read can never turn into a NaN debit.
+	return Math.max(0, Number(row?.total ?? 0) || 0)
+}
+
+/** The highest cumulative cost of this session that an earlier debit already billed (0 if none). */
+export async function getSessionBilledCents(db: Queryable, sessionId: string): Promise<number> {
+	const [row] = await db
+		.select({
+			maxCents: sql<string>`COALESCE(MAX(${workspaceCreditLedger.sessionUsageCents}), 0)`,
+		})
+		.from(workspaceCreditLedger)
+		.where(
+			and(eq(workspaceCreditLedger.sessionId, sessionId), eq(workspaceCreditLedger.type, 'debit')),
+		)
+	return Math.max(0, Number(row?.maxCents ?? 0) || 0)
+}
+
+/**
+ * What a piece of usage will be charged to the credit balance: its own spend
+ * since it was last billed, and never more than the period's overage that is
+ * still unbilled (overage minus what the ledger already took or wrote off).
+ * The debit and the mid-run stop check both use this, so they cannot disagree
+ * about what a session costs. Overage nobody billed earlier is not part of it:
+ * there is no catch-up charge for past usage.
+ */
+export function chargeableOverageCents(params: {
+	usedCents: number
+	capCents: number
+	accountedCents: number
+	ownSpendCents: number
+}): number {
+	const unbilled = Math.max(0, params.usedCents - params.capCents - params.accountedCents)
+	return Math.min(unbilled, Math.max(0, params.ownSpendCents))
+}
+
 /**
  * Debits the workspace's prepaid credit balance for the dollar cost this
  * session incurred beyond the plan's included cap. Both `used` and `cap` are
@@ -127,15 +189,126 @@ export async function debitCreditForSession(params: {
 	wsSettings: WorkspaceSettings
 }): Promise<void> {
 	const { db, workspaceId, sessionId, actorId, wsSettings } = params
+	await debitFromBalance({
+		db,
+		workspaceId,
+		actorId,
+		wsSettings,
+		ownSpend: async (tx) => {
+			// This session's own cumulative cost, and what earlier segments of it were
+			// already billed for (a session is billed on pause and again on completion).
+			const [sessionRow] = await tx
+				.select({
+					totalCostUsd: sessions.totalCostUsd,
+					inputTokens: sessions.inputTokens,
+					outputTokens: sessions.outputTokens,
+				})
+				.from(sessions)
+				.where(eq(sessions.id, sessionId))
+				.limit(1)
+			const sessionOwnCents = Math.max(0, Math.round(sessionRow ? rowUsageCents(sessionRow) : 0))
+			const priorSegmentCents = await getSessionBilledCents(tx, sessionId)
+			return {
+				ownSpendCents: sessionOwnCents - priorSegmentCents,
+				// This session's OWN cumulative cost segments the idempotency key of the
+				// ledger row. `sessionId` alone can't be the key: this runs on pause as
+				// well as on completion, so a session that paused at $30 of overage,
+				// resumed, and burned another $200 saw its completion insert conflict and
+				// return before debiting. Pausing between turns is the norm for
+				// interactive sessions.
+				ledgerKey: {
+					sessionId,
+					sessionUsageCents: Math.max(0, Math.round(Number(sessionRow?.totalCostUsd ?? 0) * 100)),
+				},
+				eventEntity: {
+					entityType: 'session',
+					entityId: sessionId,
+					action: 'session_credit_debited',
+				},
+			}
+		},
+	})
+}
+
+/**
+ * Takes the overage that one file transcription caused out of the credit
+ * balance. Transcription spend belongs to no session, so it is recorded in
+ * `workspace_ai_usage` and billed here, from now on only: the slice is that
+ * call's own cost, capped at the overage still unbilled, like a session's.
+ *
+ * `recordUsage` inserts the usage row. It runs inside the same row-locked
+ * transaction, ahead of the usage read, so the row and its charge commit
+ * together and a call is billed exactly once. The ledger row has no session,
+ * which the session idempotency index does not cover and does not need.
+ */
+export async function debitCreditForAiUsage(params: {
+	db: Database
+	workspaceId: string
+	actorId: string
+	costCents: number
+	recordUsage: (tx: Transaction) => Promise<void>
+}): Promise<void> {
+	const { db, workspaceId, actorId, costCents, recordUsage } = params
+	// Current billing settings (they may have changed since the call started).
+	const [ws] = await db
+		.select({ settings: workspaces.settings })
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.limit(1)
+	const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
+	await debitFromBalance({
+		db,
+		workspaceId,
+		actorId,
+		wsSettings,
+		recordUsage,
+		ownSpend: async () => ({
+			ownSpendCents: Math.ceil(costCents),
+			ledgerKey: null,
+			eventEntity: {
+				entityType: 'workspace',
+				entityId: workspaceId,
+				action: 'credit_debited_for_usage',
+			},
+		}),
+	})
+}
+
+/**
+ * The shared debit: gates, row lock, period overage, slice, ledger row,
+ * balance, event, auto top-up. What differs between a session and other usage
+ * is only where the "own spend" comes from, so the caller supplies that.
+ */
+async function debitFromBalance(params: {
+	db: Database
+	workspaceId: string
+	actorId: string
+	wsSettings: WorkspaceSettings
+	/** Runs under the lock before anything is read: records the usage this debit is for. */
+	recordUsage?: (tx: Transaction) => Promise<void>
+	ownSpend: (tx: Transaction) => Promise<{
+		ownSpendCents: number
+		ledgerKey: { sessionId: string; sessionUsageCents: number } | null
+		eventEntity: { entityType: string; entityId: string; action: string }
+	}>
+}): Promise<void> {
+	const { db, workspaceId, actorId, wsSettings } = params
 	const billing = wsSettings.billing
 	// Free (stored as trial) spends a top-up too; without this a Free workspace that
 	// bought credits would run past its budget and never have the balance drawn down.
-	if (!billing || !(billing.plan === 'trial' || isPaidPlan(billing.plan))) return
-	if (!canUseCreditBalance(billing.plan, billing)) return
-	if (await isEnterpriseWorkspace(db, workspaceId)) return
-
-	const capCents = getWorkspacePlanCap(wsSettings)
-	if (capCents === null) return
+	const capCents = billing ? getWorkspacePlanCap(wsSettings) : null
+	const skipCharge =
+		!billing ||
+		!(billing.plan === 'trial' || isPaidPlan(billing.plan)) ||
+		!canUseCreditBalance(billing.plan, billing) ||
+		(await isEnterpriseWorkspace(db, workspaceId)) ||
+		capCents === null
+	if (skipCharge || !billing || capCents === null) {
+		// Nothing to charge, but the usage row the caller asked for is still written.
+		const { recordUsage } = params
+		if (recordUsage) await db.transaction((tx) => recordUsage(tx))
+		return
+	}
 
 	const periodStartMs = usageWindowStartMs(
 		billing.plan,
@@ -156,70 +329,29 @@ export async function debitCreditForSession(params: {
 			.limit(1)
 		if (!workspace) return
 
-		const usedCents = await getWorkspacePlanUsdCentsUsage(tx, workspaceId, periodStartMs)
-		const totalOverageCents = Math.max(0, usedCents - capCents)
-		if (totalOverageCents <= 0) return
+		await params.recordUsage?.(tx)
 
-		// What earlier sessions in this period already billed. Scoped by the
-		// same period boundary as the usage read above so the two sides of the
+		const usedCents = await getWorkspacePlanUsdCentsUsage(tx, workspaceId, periodStartMs)
+		if (usedCents <= capCents) return
+
+		// What earlier debits in this period already billed or wrote off. Scoped by
+		// the same period boundary as the usage read above so the two sides of the
 		// subtraction always describe the same window — an unscoped sum would
 		// carry last period's debits into this period and under-bill.
-		const periodDebitConds = [
-			eq(workspaceCreditLedger.workspaceId, workspaceId),
-			eq(workspaceCreditLedger.type, 'debit'),
-		]
-		if (periodStartMs !== undefined) {
-			periodDebitConds.push(gte(workspaceCreditLedger.createdAt, new Date(periodStartMs)))
-		}
-		const [accountedRow] = await tx
-			.select({
-				total: sql<string>`COALESCE(SUM(${workspaceCreditLedger.accountedOverageCents}), 0)`,
-			})
-			.from(workspaceCreditLedger)
-			.where(and(...periodDebitConds))
-		// SUM() comes back as a string from postgres.js (bigint-safe); Number()
-		// is safe here because the value is a cents total bounded by the
-		// period's spend, but guard anyway so a NULL/garbage read can't turn
-		// into a NaN debit.
-		const alreadyAccountedCents = Math.max(0, Number(accountedRow?.total ?? 0) || 0)
+		const accountedCents = await getAccountedOverageCents(tx, workspaceId, periodStartMs)
 
-		// What is still unbilled in the period's overage.
-		const unbilledOverageCents = Math.max(0, totalOverageCents - alreadyAccountedCents)
-		if (unbilledOverageCents <= 0) return
-
-		// This session's own cumulative cost, and what earlier segments of it were
-		// already billed for (a session is billed on pause and again on completion).
-		const [sessionRow] = await tx
-			.select({
-				totalCostUsd: sessions.totalCostUsd,
-				inputTokens: sessions.inputTokens,
-				outputTokens: sessions.outputTokens,
-			})
-			.from(sessions)
-			.where(eq(sessions.id, sessionId))
-			.limit(1)
-		const sessionOwnCents = Math.max(0, Math.round(sessionRow ? rowUsageCents(sessionRow) : 0))
-		const [priorSegmentRow] = await tx
-			.select({
-				maxCents: sql<string>`COALESCE(MAX(${workspaceCreditLedger.sessionUsageCents}), 0)`,
-			})
-			.from(workspaceCreditLedger)
-			.where(
-				and(
-					eq(workspaceCreditLedger.sessionId, sessionId),
-					eq(workspaceCreditLedger.type, 'debit'),
-				),
-			)
-		const priorSegmentCents = Math.max(0, Number(priorSegmentRow?.maxCents ?? 0) || 0)
-		const sessionIncrementCents = Math.max(0, sessionOwnCents - priorSegmentCents)
-
-		// This session's own slice of the period's overage: what it spent since it
-		// was last billed, and never more than what is still unbilled. Taking the
-		// whole unbilled amount here would bill every earlier session that was
-		// never debited (a fault, or a path that skipped the debit) to whichever
-		// session completes next. Overage that nobody billed stays unbilled: there
-		// is no catch-up charge for past usage.
-		const costCents = Math.min(unbilledOverageCents, sessionIncrementCents)
+		const own = await params.ownSpend(tx)
+		// This usage's own slice of the period's overage: what it spent since it was
+		// last billed, and never more than what is still unbilled. Taking the whole
+		// unbilled amount here would bill every earlier session that was never
+		// debited (a fault, or a path that skipped the debit) to whichever session
+		// completes next. Overage that nobody billed stays unbilled.
+		const costCents = chargeableOverageCents({
+			usedCents,
+			capCents,
+			accountedCents,
+			ownSpendCents: own.ownSpendCents,
+		})
 		if (costCents <= 0) return
 
 		// The parse is a READ of `billing` only — never the write base. Zod
@@ -233,9 +365,9 @@ export async function debitCreditForSession(params: {
 		const rawSettings = (workspace.settings ?? {}) as Record<string, unknown>
 		const parsed = workspaceSettingsSchema.partial().safeParse(rawSettings)
 		if (!parsed.success) {
-			logger.warn('debitCreditForSession: settings failed schema parse — reading billing raw', {
+			logger.warn('debitFromBalance: settings failed schema parse — reading billing raw', {
 				workspaceId,
-				sessionId,
+				entityId: own.eventEntity.entityId,
 			})
 		}
 		const currentBilling = parsed.data?.billing ?? { plan: billing.plan }
@@ -254,37 +386,39 @@ export async function debitCreditForSession(params: {
 		const actualDebitCents = Math.min(costCents, currentBalance)
 		const balanceAfter = currentBalance - actualDebitCents
 
-		// This session's OWN cumulative cost, which segments the idempotency
-		// key below. `sessionId` alone can't be the key: this function runs on
-		// pause as well as on completion, so a session that paused at $30 of
-		// overage, resumed, and burned another $200 saw its completion insert
-		// conflict and return before debiting — the $200 was silently never
-		// charged, and pausing between turns is the norm for interactive
-		// sessions. Read inside the same lock as everything else.
-		const sessionUsageCents = Math.max(0, Math.round(Number(sessionRow?.totalCostUsd ?? 0) * 100))
-
-		const claimed = await tx
-			.insert(workspaceCreditLedger)
-			.values({
-				workspaceId,
-				sessionId,
-				sessionUsageCents,
-				type: 'debit',
-				amountCents: -actualDebitCents,
-				balanceAfterCents: balanceAfter,
-				accountedOverageCents: costCents,
-			})
-			.onConflictDoNothing({
-				target: [workspaceCreditLedger.sessionId, workspaceCreditLedger.sessionUsageCents],
-				where: sql`${workspaceCreditLedger.type} = 'debit' AND ${workspaceCreditLedger.sessionId} IS NOT NULL`,
-			})
-			.returning({ id: workspaceCreditLedger.id })
+		const values = {
+			workspaceId,
+			sessionId: own.ledgerKey?.sessionId ?? null,
+			sessionUsageCents: own.ledgerKey?.sessionUsageCents ?? null,
+			type: 'debit',
+			amountCents: -actualDebitCents,
+			balanceAfterCents: balanceAfter,
+			accountedOverageCents: costCents,
+		}
+		let claimedId: string | undefined
+		if (own.ledgerKey) {
+			const claimed = await tx
+				.insert(workspaceCreditLedger)
+				.values(values)
+				.onConflictDoNothing({
+					target: [workspaceCreditLedger.sessionId, workspaceCreditLedger.sessionUsageCents],
+					where: sql`${workspaceCreditLedger.type} = 'debit' AND ${workspaceCreditLedger.sessionId} IS NOT NULL`,
+				})
+				.returning({ id: workspaceCreditLedger.id })
+			claimedId = claimed[0]?.id
+		} else {
+			const [inserted] = await tx
+				.insert(workspaceCreditLedger)
+				.values(values)
+				.returning({ id: workspaceCreditLedger.id })
+			claimedId = inserted?.id
+		}
 
 		// 0 rows back means this exact segment was already claimed (and
 		// debited) — a retry at the same cumulative cost. Leave the balance
 		// untouched. A later segment that actually spent more carries a higher
 		// `sessionUsageCents`, so it does not conflict and bills its increment.
-		if (!claimed[0]?.id) return
+		if (!claimedId) return
 
 		await tx
 			.update(workspaces)
@@ -300,9 +434,9 @@ export async function debitCreditForSession(params: {
 		await recordEvent(tx, {
 			workspaceId,
 			actorId,
-			action: 'session_credit_debited',
-			entityType: 'session',
-			entityId: sessionId,
+			action: own.eventEntity.action,
+			entityType: own.eventEntity.entityType,
+			entityId: own.eventEntity.entityId,
 			data: {
 				usd_cents_over_cap: costCents,
 				debited_cents: actualDebitCents,

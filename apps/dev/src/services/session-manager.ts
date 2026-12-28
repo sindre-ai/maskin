@@ -111,7 +111,12 @@ import {
 	isClaudePlatformRefreshEnabled,
 	readClaudeLaunchBufferMs,
 } from '../lib/claude-oauth'
-import { debitCreditForSession } from '../lib/credit-billing'
+import {
+	chargeableOverageCents,
+	debitCreditForSession,
+	getAccountedOverageCents,
+	getSessionBilledCents,
+} from '../lib/credit-billing'
 import {
 	CREDIT_BALANCE_LOW_BANNER,
 	classifyClaudeAuthFailureText,
@@ -230,6 +235,7 @@ import {
 	preflightLlmCredentials,
 	readRequestedModel,
 	resolveLlmRoute,
+	sessionUsageCents,
 	unreadableKeyError,
 	usageWindowStartMs,
 	withCredentialResolutionTimeout,
@@ -6330,7 +6336,21 @@ ${cont.continues_prompt}
 		// a credit balance that covers the overage. The wording is the same either way.
 		const stopReason = 'your plan is used up'
 		if (canUseCreditBalance(plan, billing)) {
-			const costCentsNeeded = totalUsedCents - capCents
+			// What this session will be charged when it ends, by the same rule as the debit
+			// (`chargeableOverageCents`): its own spend since it was last billed, capped at the
+			// overage still unbilled. Comparing the whole period overage with the balance would
+			// count overage that was never charged (and never will be) and stop a session that
+			// the balance covers.
+			const [accountedCents, billedCents] = await Promise.all([
+				getAccountedOverageCents(this.db, session.workspaceId, periodStartMs),
+				getSessionBilledCents(this.db, session.id),
+			])
+			const costCentsNeeded = chargeableOverageCents({
+				usedCents: totalUsedCents,
+				capCents,
+				accountedCents,
+				ownSpendCents: Math.ceil(sessionUsageCents(session) + liveCents) - billedCents,
+			})
 			if (costCentsNeeded <= creditBalanceCents(billing)) return
 		}
 
