@@ -21,6 +21,35 @@ struct SpawnedSessionTests {
 		#expect(session(status: raw).pill == pill)
 	}
 
+	/// The same rows as `threadPill` in apps/web/src/__tests__/lib/handed-off-strip.test.ts: change one, change both.
+	@Test("the shown word matches the web for the same status and waiting flag", arguments: [
+		("running", false, "Working"), ("running", true, "Waiting"),
+		("pending", false, "Queued"), ("pending", true, "Waiting"),
+		("starting", true, "Waiting"), ("completed", true, "Done"),
+		("completed", false, "Done"), ("failed", true, "Failed"),
+		("timeout", false, "Failed"),
+	])
+	func shownWord(status: String, awaiting: Bool, word: String) {
+		var s = session(status: status)
+		s.awaiting = awaiting
+		#expect(s.shownPill?.label == word)
+	}
+
+	@Test("waiting never changes what the raw status maps to")
+	func waitingKeepsPill() {
+		var s = session(status: "running")
+		s.awaiting = true
+		#expect(s.pill == .working)
+		#expect(s.isLive)
+	}
+
+	@Test("paused and unknown statuses have no shown pill, even when waiting")
+	func unmappedWaiting() {
+		var s = session(status: "paused")
+		s.awaiting = true
+		#expect(s.shownPill == nil)
+	}
+
 	@Test("paused and unknown statuses have no pill")
 	func unmapped() {
 		#expect(session(status: "paused").pill == nil)
@@ -33,6 +62,13 @@ struct SpawnedSessionTests {
 		#expect(session(status: "running").isLive)
 		#expect(!session(status: "completed").isLive)
 		#expect(!session(status: "failed").isLive)
+	}
+
+	@Test("the request is the prompt without the title line, and empty when only a title")
+	func requestBody() {
+		#expect(session(prompt: "\n  ## Draft the note \n\nSee [the plan](https://example.com).\nThen send.").requestBody
+			== "See [the plan](https://example.com).\nThen send.")
+		#expect(session(prompt: "Draft the note").requestBody.isEmpty)
 	}
 
 	@Test("the title is the first non-empty line without heading marks, capped")

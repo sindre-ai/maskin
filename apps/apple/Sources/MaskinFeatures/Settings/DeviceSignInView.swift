@@ -41,7 +41,7 @@ struct DeviceSignInView: View {
 
 	private var title: String {
 		switch store.step {
-		case .enterCode: "Sign in a device"
+		case .enterCode: "Sign in on Apple TV"
 		case .confirm(let preview): "Sign in \(preview.client == "tvos" ? "Apple TV" : "this device")?"
 		case .approved: "Your device is signing in"
 		case .refused: "Sign-in refused"

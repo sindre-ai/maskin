@@ -284,7 +284,12 @@ describe('Signup welcome comment — Chief of Staff comments, Researcher gets sp
 			jsonRequest(
 				'POST',
 				'/api/objects',
-				{ type: 'knowledge', title: 'Some other knowledge', status: 'validated' },
+				{
+					type: 'knowledge',
+					title: 'Some other knowledge',
+					status: 'validated',
+					metadata: { summary: 'Not a sign-up capture.' },
+				},
 				{ 'x-workspace-id': workspaceId },
 			),
 		)

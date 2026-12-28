@@ -13,7 +13,7 @@ import {
 	InteractiveTurnFinalizer,
 	type RetryTurnFn,
 } from '../../services/interactive-turn-finalizer'
-import { insertActor, insertSession, insertWorkspace } from '../factories'
+import { insertActor, insertObject, insertSession, insertWorkspace } from '../factories'
 import { db } from './global-setup'
 
 /**
@@ -2467,6 +2467,437 @@ ${surviving}
 			await finalizer.settlePendingRetries()
 
 			expect(calls).toHaveLength(0)
+		})
+	})
+
+	describe('chats with several end states, and the long-turn backstop', () => {
+		const ACCOUNT = 'me@example.com'
+		const fresh = () => new Date().toISOString()
+
+		const listCheck = (
+			items: Array<{ text: string; state: string; person?: string }>,
+			overrides: Record<string, unknown> = {},
+		) => ({ kind: 'work_list', items, registered_at: fresh(), ...overrides })
+
+		const gmailCheck = () => ({
+			kind: 'gmail_inbox_count',
+			account: ACCOUNT,
+			target: 0,
+			registered_at: fresh(),
+		})
+
+		const objectsCheck = (overrides: Record<string, unknown> = {}) => ({
+			kind: 'objects_count',
+			object_type: 'task',
+			statuses: ['todo', 'in_progress'],
+			driver: null,
+			comparison: 'at_most',
+			target: 0,
+			registered_at: fresh(),
+			...overrides,
+		})
+
+		async function register(checks: unknown) {
+			await db
+				.update(conversations)
+				.set({ endStateCheck: checks })
+				.where(eq(conversations.id, conversationId))
+		}
+
+		async function stored() {
+			const [row] = await db
+				.select({ check: conversations.endStateCheck })
+				.from(conversations)
+				.where(eq(conversations.id, conversationId))
+			return row?.check ?? null
+		}
+
+		function build(options: { counts?: Array<number | Error>; env?: NodeJS.ProcessEnv } = {}) {
+			const calls: Array<{ sessionId: string; payload: unknown }> = []
+			const queue = [...(options.counts ?? [0])]
+			const instance = new InteractiveTurnFinalizer(db, {
+				retryTurn: async (sessionId, payload) => {
+					calls.push({ sessionId, payload })
+				},
+				delay: async () => {},
+				readInboxCount: async () => {
+					const next = queue.length > 1 ? queue.shift() : queue[0]
+					if (next instanceof Error) throw next
+					return next ?? 0
+				},
+				...(options.env ? { env: options.env } : {}),
+			})
+			return { instance, calls }
+		}
+
+		const textOf = (call: { payload: unknown } | undefined) =>
+			(call?.payload as { message?: { content?: string } } | undefined)?.message?.content ?? ''
+
+		const card = (n: number) => `${resultLine({ result: `Done ${n}. How far should I go?` })}\n`
+
+		/** A turn of `calls` tool calls closed by a plain result, after the person's message. */
+		async function feedWorkTurn(sessionId: string, messageId: number, calls: number, text = 'ok') {
+			await feed(sessionId, `${userTurnLine(messageId)}\n`)
+			for (let i = 0; i < calls; i++) {
+				await feed(sessionId, `${toolUseLine('Bash')}\n`)
+				await feed(sessionId, `${toolResultLine()}\n`)
+			}
+			await feed(sessionId, `${resultLine({ result: text })}\n`)
+		}
+
+		describe('a work list', () => {
+			it('sends the turn back while an item is open, and names it', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([
+					listCheck([
+						{ text: 'File the March receipts', state: 'open' },
+						{ text: 'File the April receipts', state: 'done' },
+					]),
+				])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(await messagesFor(conversationId)).toHaveLength(1)
+				expect(calls).toHaveLength(1)
+				expect(textOf(calls[0])).toContain('File the March receipts')
+				expect(textOf(calls[0])).not.toContain('April')
+				expect(await stored()).not.toBeNull()
+			})
+
+			it('lets the turn end and clears the list when every item is done', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([listCheck([{ text: 'File the receipts', state: 'done' }])])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(0)
+				expect(await stored()).toBeNull()
+			})
+
+			it('ends the turn without a send-back when the only open items wait on a named person', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([
+					listCheck([
+						{ text: 'File the receipts', state: 'done' },
+						{ text: 'Pick the supplier', state: 'needs_person', person: 'Magnus' },
+					]),
+				])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(await messagesFor(conversationId)).toHaveLength(1)
+				expect(calls).toHaveLength(0)
+				// The list stays, so who must act is still on record.
+				expect(JSON.stringify(await stored())).toContain('Magnus')
+			})
+
+			it('names the waiting person when an item is also open, without counting it as open', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([
+					listCheck([
+						{ text: 'Research the three suppliers', state: 'open' },
+						{ text: 'Pick the supplier', state: 'needs_person', person: 'Magnus' },
+					]),
+				])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+				expect(textOf(calls[0])).toContain('Research the three suppliers')
+				expect(textOf(calls[0])).toContain(
+					'waiting on a person, so not counted: Pick the supplier, Magnus',
+				)
+			})
+
+			it('ignores a list older than a day', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([
+					listCheck([{ text: 'File the receipts', state: 'open' }], {
+						registered_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+					}),
+				])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(0)
+			})
+
+			it('does not send back a replayed turn a second time', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([listCheck([{ text: 'File the receipts', state: 'open' }])])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+				expect(await messagesFor(conversationId)).toHaveLength(1)
+			})
+
+			it('does nothing when the switch is 0', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([listCheck([{ text: 'File the receipts', state: 'open' }])])
+				const { instance, calls } = build({ env: { FEATURE_TURN_CHECK_STATE: '0' } })
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(0)
+				expect(await messagesFor(conversationId)).toHaveLength(1)
+			})
+		})
+
+		describe('an object count', () => {
+			it('sends the turn back with the real number while it is short, and clears when reached', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await insertObject(db, workspaceId, humanId, {
+					type: 'task',
+					status: 'todo',
+					driver: agentId,
+				})
+				await insertObject(db, workspaceId, humanId, {
+					type: 'task',
+					status: 'in_progress',
+					driver: agentId,
+				})
+				// Not counted: another status, another driver, another type.
+				await insertObject(db, workspaceId, humanId, {
+					type: 'task',
+					status: 'done',
+					driver: agentId,
+				})
+				await insertObject(db, workspaceId, humanId, {
+					type: 'task',
+					status: 'todo',
+					driver: humanId,
+				})
+				await insertObject(db, workspaceId, humanId, {
+					type: 'insight',
+					status: 'new',
+					driver: agentId,
+				})
+				await register([objectsCheck({ driver: agentId })])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+				expect(textOf(calls[0])).toContain('task objects in todo or in_progress number 2')
+				expect(textOf(calls[0])).toContain('goal is 0 or fewer')
+
+				// The agent finishes the work; the next turn reads the new number and clears the check.
+				await db.execute(sql`update objects set status = 'done' where driver = ${agentId}`)
+				await feed(session.id, card(2))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+				expect(await stored()).toBeNull()
+			})
+
+			it('counts any driver when none is set, and reads at_least', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await insertObject(db, workspaceId, humanId, {
+					type: 'task',
+					status: 'todo',
+					driver: humanId,
+				})
+				await register([objectsCheck({ comparison: 'at_least', target: 3 })])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+				expect(textOf(calls[0])).toContain('number 1 and the goal is 3 or more')
+			})
+
+			it('reads only its own workspace', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				const other = await insertWorkspace(db, humanId)
+				if (!other) throw new Error('no workspace')
+				await insertObject(db, other.id, humanId, { type: 'task', status: 'todo', driver: agentId })
+				await register([objectsCheck()])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(0)
+				expect(await stored()).toBeNull()
+			})
+		})
+
+		describe('several checks at once', () => {
+			it('sends back for the short one, clears the reached one, and keeps the rest', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([gmailCheck(), listCheck([{ text: 'File the receipts', state: 'open' }])])
+				const { instance, calls } = build({ counts: [0] })
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+				expect(textOf(calls[0])).toContain('File the receipts')
+				expect(textOf(calls[0])).not.toContain(ACCOUNT)
+				const left = (await stored()) as Array<{ kind: string }>
+				expect(left.map((c) => c.kind)).toEqual(['work_list'])
+			})
+
+			it('names every check that is short in one correction', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([gmailCheck(), listCheck([{ text: 'File the receipts', state: 'open' }])])
+				const { instance, calls } = build({ counts: [40] })
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+				expect(textOf(calls[0])).toContain('holds 40 threads')
+				expect(textOf(calls[0])).toContain('File the receipts')
+			})
+
+			it('lets the turn end on a failed read, and still sends back for the list', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([gmailCheck(), listCheck([{ text: 'File the receipts', state: 'open' }])])
+				const { instance, calls } = build({ counts: [new Error('Gmail is down')] })
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+				expect(textOf(calls[0])).not.toContain(ACCOUNT)
+				expect(await stored()).toHaveLength(2)
+			})
+
+			it('stops after two send-backs on one chat message', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([listCheck([{ text: 'File the receipts', state: 'open' }])])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feed(session.id, card(1))
+				await feed(session.id, card(2))
+				await feed(session.id, card(3))
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(2)
+			})
+		})
+
+		describe('the long-turn backstop', () => {
+			it('sends back a turn of 10 tool calls with nothing registered, once', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feedWorkTurn(session.id, 7, 10, 'I looked at everything.')
+				await finalizer.settlePendingRetries()
+
+				expect(await messagesFor(conversationId)).toHaveLength(1)
+				expect(calls).toHaveLength(1)
+				expect(textOf(calls[0])).toContain('register_end_state')
+				expect(textOf(calls[0])).toContain('10 tool calls')
+
+				// The turn that follows the correction ends the same way: not sent back again.
+				for (let i = 0; i < 10; i++) {
+					await feed(session.id, `${toolUseLine('Bash')}\n`)
+					await feed(session.id, `${toolResultLine()}\n`)
+				}
+				await feed(session.id, `${resultLine({ result: 'Nothing is left, here is the list.' })}\n`)
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(1)
+			})
+
+			it('leaves a turn of fewer calls alone', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feedWorkTurn(session.id, 7, 9, 'Here is the answer.')
+				await finalizer.settlePendingRetries()
+
+				expect(await messagesFor(conversationId)).toHaveLength(1)
+				expect(calls).toHaveLength(0)
+			})
+
+			it('leaves a long turn alone when a list is registered and finished', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				await register([listCheck([{ text: 'File the receipts', state: 'done' }])])
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feedWorkTurn(session.id, 7, 12, 'All filed.')
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(0)
+			})
+
+			it('does nothing when the switch is 0', async () => {
+				const session = await seedSession()
+				if (!session) throw new Error('no session')
+				const { instance, calls } = build({ env: { FEATURE_TURN_CHECK_STATE: '0' } })
+				finalizer = instance
+
+				await feedWorkTurn(session.id, 7, 12)
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(0)
+			})
+
+			it('does not send back a helper session', async () => {
+				const session = await seedSession({ config: { stop_on_result: true } })
+				if (!session) throw new Error('no session')
+				const { instance, calls } = build()
+				finalizer = instance
+
+				await feedWorkTurn(session.id, 7, 12)
+				await finalizer.settlePendingRetries()
+
+				expect(calls).toHaveLength(0)
+			})
 		})
 	})
 

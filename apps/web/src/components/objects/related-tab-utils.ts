@@ -370,3 +370,27 @@ export function unfinishedBlockerCount(groups: RelatedGroup[]): number {
 		return state === 'open' || state === 'none'
 	}).length
 }
+
+/** A possible duplicate: a duplicates link whose metadata still carries the pending flag. */
+export function isPendingDuplicate(rel: RelationshipResponse): boolean {
+	return (
+		rel.type === 'duplicates' && (rel.metadata as Record<string, unknown> | null)?.pending === true
+	)
+}
+
+/** The pending duplicate links on this item, each with the item at the other end. A link whose
+ *  other end is not loaded yet is left out until it is. */
+export function pendingDuplicateRows(
+	graph: RelatedGraphSlice | null | undefined,
+	allObjects: ObjectResponse[] | null | undefined,
+	ownerId: string,
+): { rel: RelationshipResponse; other: ObjectResponse }[] {
+	const pending = new Set((graph?.relationships ?? []).filter(isPendingDuplicate).map((r) => r.id))
+	if (pending.size === 0) return []
+	const out: { rel: RelationshipResponse; other: ObjectResponse }[] = []
+	for (const row of resolveRelatedRows(graph, allObjects, ownerId)) {
+		if (row.kind === 'object' && pending.has(row.rel.id))
+			out.push({ rel: row.rel, other: row.object })
+	}
+	return out
+}

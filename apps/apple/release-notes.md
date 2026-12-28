@@ -1,3 +1,18 @@
+# 1.6.1
+
+- The For You filters feel faster.
+- The agent page is simpler: it shows what the agent is doing now, its queue and its recent runs.
+- Chat: the reply line under the message box is gone.
+- Chat: the header has an Agents button, Live is black, and the chat name is easier to tap. The Threads button and avatars are gone.
+
+# 1.6.0
+
+- Chat has a new look: questions fold into cards, answered questions become one short row, and the message box and header are calmer.
+- Chat: paste a link and it shows as a card.
+- Chat: one card approves up to ten drafts at once.
+- Fixes a case where the For You list could freeze the app.
+- Fixes a case where a long message with links could freeze the app.
+
 # 1.5.0
 
 - Touch and hold a chat notification to reply without opening the app.

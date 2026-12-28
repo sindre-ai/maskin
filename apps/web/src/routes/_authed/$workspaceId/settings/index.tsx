@@ -1,5 +1,6 @@
 import { DeleteAccountDialog } from '@/components/profile/delete-account-dialog'
 import { DeleteWorkspaceDialog } from '@/components/settings/delete-workspace-dialog'
+import { HistoryExportSection } from '@/components/settings/history-export-section'
 import { SettingsLinkRow } from '@/components/settings/settings-link-row'
 import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
@@ -88,6 +89,7 @@ function GeneralPage() {
 			<ThemePicker />
 			<PrivacySection />
 			<WorkspaceToolsSection />
+			<HistoryExportSection />
 			{getStoredActor()?.type === 'human' && <DevicesSection />}
 
 			{getStoredActor()?.type === 'human' && (
@@ -165,7 +167,7 @@ function DevicesSection() {
 	return (
 		<SettingsSection title="Devices">
 			<SettingsLinkRow
-				title="Sign in a device"
+				title="Sign in on Apple TV"
 				description="Apple TV, Mac or a maskin://connect link"
 				to="/tv"
 				search={{ code: '' }}

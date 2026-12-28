@@ -95,6 +95,18 @@ export function useConnectDeepdots(workspaceId: string) {
 	})
 }
 
+/** Connect iCloud: the backend tries mail, calendar and contacts and stores the login if Apple accepts one. */
+export function useConnectICloud(workspaceId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (input: { apple_id: string; app_password: string }) =>
+			api.integrations.connect(workspaceId, 'icloud', input),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
+		},
+	})
+}
+
 /** Connect a self-hosted WordPress site: the backend checks the site and the login and stores them only if both work. */
 export function useConnectWordPress(workspaceId: string) {
 	const queryClient = useQueryClient()

@@ -554,6 +554,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/sessions`.
     /// - Remark: Generated from `#/paths//api/sessions/post`.
     func post_sol_api_sol_sessions(_ input: Operations.post_sol_api_sol_sessions.Input) async throws -> Operations.post_sol_api_sol_sessions.Output
+    /// Per-agent session counts, cost and latest status for the workspace
+    ///
+    /// - Remark: HTTP `GET /api/sessions/stats`.
+    /// - Remark: Generated from `#/paths//api/sessions/stats/get`.
+    func get_sol_api_sol_sessions_sol_stats(_ input: Operations.get_sol_api_sol_sessions_sol_stats.Input) async throws -> Operations.get_sol_api_sol_sessions_sol_stats.Output
+    /// Sessions that are pending, queued, starting, running or snapshotting
+    ///
+    /// - Remark: HTTP `GET /api/sessions/active`.
+    /// - Remark: Generated from `#/paths//api/sessions/active/get`.
+    func get_sol_api_sol_sessions_sol_active(_ input: Operations.get_sol_api_sol_sessions_sol_active.Input) async throws -> Operations.get_sol_api_sol_sessions_sol_active.Output
     /// Get session details
     ///
     /// - Remark: HTTP `GET /api/sessions/{id}`.
@@ -2164,6 +2174,20 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// Per-agent session counts, cost and latest status for the workspace
+    ///
+    /// - Remark: HTTP `GET /api/sessions/stats`.
+    /// - Remark: Generated from `#/paths//api/sessions/stats/get`.
+    public func get_sol_api_sol_sessions_sol_stats(headers: Operations.get_sol_api_sol_sessions_sol_stats.Input.Headers) async throws -> Operations.get_sol_api_sol_sessions_sol_stats.Output {
+        try await get_sol_api_sol_sessions_sol_stats(Operations.get_sol_api_sol_sessions_sol_stats.Input(headers: headers))
+    }
+    /// Sessions that are pending, queued, starting, running or snapshotting
+    ///
+    /// - Remark: HTTP `GET /api/sessions/active`.
+    /// - Remark: Generated from `#/paths//api/sessions/active/get`.
+    public func get_sol_api_sol_sessions_sol_active(headers: Operations.get_sol_api_sol_sessions_sol_active.Input.Headers) async throws -> Operations.get_sol_api_sol_sessions_sol_active.Output {
+        try await get_sol_api_sol_sessions_sol_active(Operations.get_sol_api_sol_sessions_sol_active.Input(headers: headers))
     }
     /// Get session details
     ///

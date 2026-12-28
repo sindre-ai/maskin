@@ -23,6 +23,7 @@ describe('session importance', () => {
 		['sent_back', 'normal'],
 		['continue', 'normal'],
 		['driver_wake', 'normal'],
+		['continue', 'normal'],
 		['trigger_cron', 'low'],
 		['self_wakeup', 'low'],
 		['sweep', 'low'],

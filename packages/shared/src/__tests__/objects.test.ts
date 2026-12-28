@@ -12,6 +12,7 @@ import {
 	objectQuerySchema,
 	objectTypeSchema,
 	searchObjectsSchema,
+	targetPeriodUnit,
 	updateObjectSchema,
 } from '../schemas/objects'
 
@@ -341,6 +342,17 @@ describe('loopTargetSchema', () => {
 		})
 		expect(parsed.source).toBe('event:cycle_closed')
 		expect(parsed.pace_policy).toBe('strict')
+	})
+
+	it('reads a target with no period_unit as per week, and keeps one that is set', () => {
+		const row = { label: 'Calls', source: 'plain', actual: 7, target: 40 }
+		const without = loopTargetSchema.parse(row)
+		expect(without.period_unit).toBeUndefined()
+		expect(targetPeriodUnit(without)).toBe('week')
+		for (const unit of ['day', 'week', 'month'] as const) {
+			expect(targetPeriodUnit(loopTargetSchema.parse({ ...row, period_unit: unit }))).toBe(unit)
+		}
+		expect(loopTargetSchema.safeParse({ ...row, period_unit: 'year' }).success).toBe(false)
 	})
 
 	it('strips a persisted pace field — pace is only ever derived on read', () => {

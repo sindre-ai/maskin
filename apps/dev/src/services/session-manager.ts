@@ -70,6 +70,7 @@ import {
 	isNull,
 	lt,
 	ne,
+	not,
 	notInArray,
 	or,
 	sql,
@@ -102,7 +103,15 @@ import {
 	recordRuntimeClaudeOAuthFailover,
 	reportClaudeSessionAuthDeath,
 } from '../lib/claude-failover'
-import { getValidOAuthToken } from '../lib/claude-oauth'
+import {
+	CLAUDE_REFRESH_HOLD_POLL_MS,
+	ClaudeRefreshHoldError,
+	REFRESH_HOLD_CONFIG_KEY,
+	decideRefreshHold,
+	getValidOAuthToken,
+	isClaudePlatformRefreshEnabled,
+	readClaudeLaunchBufferMs,
+} from '../lib/claude-oauth'
 import { debitCreditForSession } from '../lib/credit-billing'
 import {
 	CREDIT_BALANCE_LOW_BANNER,
@@ -249,6 +258,7 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
+import { openLinks } from '../lib/relationship-links'
 import { REPORT_WORK_BLOCK } from '../lib/report-work-rule'
 import { withRunTiming } from '../lib/run-timing'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
@@ -258,6 +268,7 @@ import { RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY, pickRetryAt } from '../lib/subscrip
 import { thinkingRowThrottle } from '../lib/thinking-row-throttle'
 import { TurnSizeObserver } from '../lib/turn-size'
 import type { IntegrationConfig, WorkspaceSettings } from '../lib/types'
+import { attachedSkillFilter } from '../lib/wake-skills'
 import { SecretUnreadableError, openSecret } from '../lib/workspace-secrets'
 import {
 	AgentServerAuthError,
@@ -285,7 +296,7 @@ import { heldNotReleased } from './daily-budget-hold'
 import { applyExtensionGuards } from './extension-guard-launch'
 import { buildGoAheadBlock } from './go-ahead-block'
 import { InteractiveTurnFinalizer } from './interactive-turn-finalizer'
-import { notifyPlanLimitReached } from './plan-limit-email'
+import { isTriggerStartReason, notifyPlanLimitReached } from './plan-limit-email'
 import { buildRunGoalBlock, saveRunGoal } from './run-goal'
 import { type RuntimeEndReason, RuntimeTelemetry } from './runtime-telemetry'
 import { DISPATCH_REQUEUE_DELAY_MS, type SessionDispatchQueue } from './session-dispatch-queue'
@@ -322,6 +333,8 @@ import {
 	type WorkItemParams,
 	coalesceDroppedStart,
 	findSessionForWorkItem,
+	isOtherScopedTriggerSession,
+	readTriggerDedupScope,
 	readWorkItemsMode,
 	recordBlockedHumanStart,
 	recordDroppedStart,
@@ -369,6 +382,7 @@ function workEnqueueInput(
 	objectId: string | null | undefined,
 	claimObjectIds: string[],
 	config?: Record<string, unknown>,
+	dedupScope?: string | null,
 ): WorkEnqueueInput {
 	const held = (config?.held as { until?: unknown } | undefined)?.until
 	return {
@@ -377,6 +391,7 @@ function workEnqueueInput(
 		assigneeActorId: params.actorId,
 		objectId: objectId ?? null,
 		claimObjectIds,
+		dedupScope,
 		heldUntil: typeof held === 'string' ? held : undefined,
 		// What the start said, stored if it is kept to run after the live session (enforce).
 		actionPrompt: params.actionPrompt,
@@ -1198,6 +1213,12 @@ export class SessionManager extends EventEmitter {
 					}
 				: params.workItem
 		const workParams = { ...params, workItem }
+		// A trigger on dedup_scope = 'trigger' is its own job: its claim key carries the trigger
+		// (shadow and enforce), and in enforce the lock below ignores other such triggers' sessions.
+		const dedupScope =
+			workItemsMode !== 'off' && params.workItem
+				? await readTriggerDedupScope(this.db, params.triggerId)
+				: null
 		// Enforce: work assigned to a person is a blocked record, and no session. Chat is exempt.
 		if (workItemsMode === 'enforce' && params.workItem && !conversationId) {
 			const [assignee] = await this.db
@@ -1231,6 +1252,7 @@ export class SessionManager extends EventEmitter {
 				wsSettings,
 				enterprise,
 				personStarted: config.start_reason === 'person',
+				triggerStarted: isTriggerStartReason(config.start_reason),
 			})
 		}
 
@@ -1273,6 +1295,10 @@ export class SessionManager extends EventEmitter {
 							onObject,
 							isNull(sessions.conversationId),
 							inArray(sessions.status, ACTIVE_OBJECT_SESSION_STATUSES),
+							// Enforce only: shadow keeps the lock as it was, so it still drops what it dropped.
+							workItemsMode === 'enforce' && dedupScope === 'trigger' && params.triggerId
+								? not(isOtherScopedTriggerSession(params.triggerId))
+								: undefined,
 						),
 					)
 					.orderBy(asc(sessions.createdAt))
@@ -1283,7 +1309,14 @@ export class SessionManager extends EventEmitter {
 						// that session ended in this instant, nothing is kept and the work starts below.
 						const kept = await coalesceDroppedStart(
 							tx,
-							workEnqueueInput(workspaceId, workParams, dedupeObjectId, dedupeObjectIds),
+							workEnqueueInput(
+								workspaceId,
+								workParams,
+								dedupeObjectId,
+								dedupeObjectIds,
+								undefined,
+								dedupScope,
+							),
 							{ id: live.id, workItemId: live.workItemId },
 						)
 						if (kept.coalesced) {
@@ -1301,7 +1334,14 @@ export class SessionManager extends EventEmitter {
 								? await recordDroppedStart(
 										tx,
 										workItemsMode,
-										workEnqueueInput(workspaceId, workParams, dedupeObjectId, dedupeObjectIds),
+										workEnqueueInput(
+											workspaceId,
+											workParams,
+											dedupeObjectId,
+											dedupeObjectIds,
+											undefined,
+											dedupScope,
+										),
 										live.id,
 									)
 								: null
@@ -1316,7 +1356,14 @@ export class SessionManager extends EventEmitter {
 					? await recordWorkItemStart(
 							tx,
 							workItemsMode,
-							workEnqueueInput(workspaceId, workParams, dedupeObjectId, dedupeObjectIds, config),
+							workEnqueueInput(
+								workspaceId,
+								workParams,
+								dedupeObjectId,
+								dedupeObjectIds,
+								config,
+								dedupScope,
+							),
 						)
 					: null
 			// Enforce: the start was kept on a live item, or is a replay of one already handled. It
@@ -1713,7 +1760,11 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ sessionId, extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()] },
+				{
+					sessionId,
+					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+					keepAttached: attachedSkillFilter(session),
+				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -2879,6 +2930,7 @@ export class SessionManager extends EventEmitter {
 					overwrite: true,
 					sessionId,
 					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+					keepAttached: attachedSkillFilter(session),
 				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
@@ -3451,6 +3503,7 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${reportWorkBlock}${HUMAN_MES
 				session.actorId,
 				session.workspaceId,
 				[...integrationSkills.values()],
+				attachedSkillFilter(session),
 			)
 		} catch (err) {
 			// Degraded-start: a manifest resolution failure (S3 listing or DB
@@ -3614,6 +3667,43 @@ ${cont.continues_prompt}
 		// pinned yet: a resumed session keeps the model it started on, whatever the trigger says now.
 		const requestedModel = readRequestedModel(session.config)
 		try {
+			// A refresh revokes the access token every running session on the slot
+			// holds. When this launch is about to trigger one, hold it on the dispatch
+			// queue until those sessions finish (the dispatcher re-asks every few
+			// seconds). Never waited out here: the 5 minute boot-stall sweep closes a
+			// launch that sits in this step. Without a queue (local Docker) there is
+			// nowhere to hold, so the launch carries on as before.
+			if (enterprise && isClaudePlatformRefreshEnabled() && this.dispatchQueue) {
+				const heldSinceRaw = (session.config as Record<string, unknown> | null)?.[
+					REFRESH_HOLD_CONFIG_KEY
+				]
+				const heldSince = typeof heldSinceRaw === 'number' ? heldSinceRaw : null
+				const hold = await decideRefreshHold(
+					this.db,
+					session.workspaceId,
+					{ launchMs: readClaudeLaunchBufferMs() },
+					heldSince,
+				)
+				if (hold.action === 'hold') {
+					if (heldSince === null) {
+						await this.db
+							.update(sessions)
+							.set({
+								config: sql`coalesce(${sessions.config}, '{}'::jsonb) || ${JSON.stringify({ [REFRESH_HOLD_CONFIG_KEY]: hold.heldSince })}::jsonb`,
+							})
+							.where(eq(sessions.id, session.id))
+						await this.insertSystemLog(
+							session.id,
+							'Waiting: the Claude login is about to be refreshed, which would stop the sessions that are running. This starts when they finish.',
+						)
+					}
+					throw new ClaudeRefreshHoldError(
+						CLAUDE_REFRESH_HOLD_POLL_MS,
+						hold.runningSessions,
+						hold.heldSince,
+					)
+				}
+			}
 			// Bounded by wall-clock: the fetch timeouts inside resolution cover
 			// sockets only, so a stuck DB step would otherwise leave the row in
 			// `starting` until the 10 minute reaper.
@@ -3628,6 +3718,9 @@ ${cont.continues_prompt}
 					requested: requestedModel,
 					personStarted:
 						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
+					triggerStarted: isTriggerStartReason(
+						(session.config as Record<string, unknown> | null)?.start_reason,
+					),
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
@@ -4920,6 +5013,7 @@ ${cont.continues_prompt}
 				.from(relationships)
 				.where(
 					and(
+						openLinks,
 						eq(relationships.type, 'breaks_into'),
 						or(eq(relationships.sourceId, scoped.id), eq(relationships.targetId, scoped.id)),
 					),
@@ -7139,7 +7233,14 @@ ${cont.continues_prompt}
 				.from(sessions)
 				.where(
 					and(
-						eq(sessions.sessionState, 'queued'),
+						// A row at status 'queued' is waiting for a workspace slot and has not
+						// begun to launch, whichever session_state it carries. _driveToRunning
+						// writes 'starting' before the capacity check, so a driver that died
+						// in between (restart, deploy, a hang) leaves exactly that pair behind.
+						or(
+							eq(sessions.sessionState, 'queued'),
+							and(eq(sessions.sessionState, 'starting'), eq(sessions.status, 'queued')),
+						),
 						notInArray(sessions.status, [...TERMINAL_STATUSES]),
 						lt(sessions.stateEnteredAt, queuedRescueCutoff),
 						or(
@@ -7341,7 +7442,10 @@ ${cont.continues_prompt}
 						eq(sessions.sessionState, 'starting'),
 						// Excludes running as well as the terminal statuses: a row that
 						// turned running after the heal above is live, never stopped.
-						notInArray(sessions.status, [...TERMINAL_STATUSES, 'running']),
+						// Also excludes 'queued': that row is waiting for a workspace slot
+						// and never began to launch, so it has not stalled. Queued-rescue
+						// above re-drives it. A real launch stall has status 'starting'.
+						notInArray(sessions.status, [...TERMINAL_STATUSES, 'running', 'queued']),
 						lt(sessions.stateEnteredAt, bootStallCutoff),
 					),
 				)

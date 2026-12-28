@@ -34,7 +34,7 @@ vi.mock('@/hooks/use-sessions', () => ({
 
 const triggersData = vi.fn((): { id: string; name: string }[] => [])
 vi.mock('@/hooks/use-triggers', () => ({
-	useTriggers: () => ({ data: triggersData() }),
+	useTriggerSummaries: () => ({ data: triggersData() }),
 }))
 
 vi.mock('@/components/agents/session-panel', () => ({

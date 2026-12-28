@@ -5,6 +5,7 @@ import { type LoopTarget, loopTargetSchema } from '@maskin/shared'
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
+import { openLinks } from '../lib/relationship-links'
 
 /** The one company target the move leaves behind. */
 export const COMPANY_TARGET_TITLE = '10 paying customers'
@@ -162,6 +163,7 @@ export async function moveTargetsToObjects(
 			.innerJoin(objects, eq(objects.id, relationships.sourceId))
 			.where(
 				and(
+					openLinks,
 					eq(relationships.type, TARGET_OF_RELATIONSHIP_TYPE),
 					inArray(relationships.targetId, loopIds),
 					eq(objects.type, TARGET_TYPE),
@@ -240,6 +242,7 @@ export async function moveTargetsToObjects(
 						.from(relationships)
 						.where(
 							and(
+								openLinks,
 								eq(relationships.type, 'breaks_into'),
 								inArray(relationships.sourceId, existingCompanyIds),
 							),

@@ -9,7 +9,7 @@ last_updated: 2026-12-26
 
 A work item is the record of one attempt to do a piece of work: which object, which agent, why it started, what it waits for and how it ended. Before this, a start left only a session row, and a second start on the same work was dropped by a lock that kept no memory of it.
 
-This page covers what is built so far: the record, the way it is written and closed, the workspace switch, the follow-up queue and the read calls. The shadow report and the owner and loop checks are separate tasks of the same bet and are marked **not built yet** below.
+This page covers what is built so far: the record, the way it is written and closed, the workspace switch, the follow-up queue, the read calls and the shadow report with the enforce gate. The owner and loop checks are described in [Loops](loops.md).
 
 ## The switch
 
@@ -81,7 +81,7 @@ The lock in `createSession` that drops a second live start stays in place under 
 - `sessions.work_item_id`, `sessions.attempt`: nullable. The index on `sessions.work_item_id` is its own concurrent migration.
 - `notifications.work_item_id`: nullable column, index in its own concurrent migration. Nothing writes it yet.
 
-Migrations 0202 to 0205 (0206 and 0209 are listed below), down files under `drizzle/down/`. 0205 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table.
+Migrations 0207 to 0210 (work items), down files under `drizzle/down/`. 0210 is the partial index on `work_items.blocked_on_object_id`, so deleting an object does not scan the table. 0211 holds the trigger settings. The judge bet adds 0209_work_items_continue and 0212_work_items_progress (listed below); the runner sorts by file name, so 0212 runs after 0207 creates the table.
 
 ## Starts that bypass the lifecycle
 
@@ -135,13 +135,13 @@ There is one verdict per item. The classifier write only lands when no label is 
 
 A new MCP tool, `report_work`, lets an agent say what it did while it works and at the end. Arguments, all optional: `done` and `left` (up to 1,000 characters each), `branch`, `files` (up to 20 paths) and `self_report` (`done`, `continue` or `blocked`). A later call changes only the fields it sends; an empty string clears a text field. Text is cut at its cap and anything shaped like a key or token is replaced by `[redacted]`.
 
-The tool calls `POST /api/work/report`. The attempt is the caller's own session, read from `X-Maskin-Session-Id`, so the agent passes no id. The note is stored in `work_items.progress` (migration 0206, nullable jsonb). It survives the close, so the retry task can read it. Only the agent that owns the session can write it. A session with no work item (record switch off, or a chat) gets `{ recorded: false }` and no error.
+The tool calls `POST /api/work/report`. The attempt is the caller's own session, read from `X-Maskin-Session-Id`, so the agent passes no id. The note is stored in `work_items.progress` (migration 0212, nullable jsonb). It survives the close, so the retry task can read it. Only the agent that owns the session can write it. A session with no work item (record switch off, or a chat) gets `{ recorded: false }` and no error.
 
 When the judge is on, a run that carries a work item gets two lines at the end of its start prompt telling it to call `report_work` as it goes and once more at the end. Without a call the judge uses the facts and the last message.
 
 ## Tables and columns, continued
 
-- `work_items.progress`: the note above. Added in 0206, down file under `drizzle/down/`.
+- `work_items.progress`: the note above. Added in 0212, down file under `drizzle/down/`.
 
 ## Budget per piece of work
 
@@ -187,7 +187,7 @@ Ids and codes only. Both are for the Product tracking plan alongside `work_settl
 ### Tables and columns
 
 - Migration 0209: `work_items.cause` accepts `continue` (the check is swapped NOT VALID, then validated, so no long lock) and `work_items.continue_sig` (nullable text). Down file under `drizzle/down/`.
-- Migration 0206 (earlier): `work_items.progress`.
+- Migration 0212 (earlier): `work_items.progress`.
 
 ## Reading it
 
@@ -215,6 +215,32 @@ An attempt in state `coalesced` is never `current` or `last`: in shadow mode it 
 
 The session's attempt id is also in its container environment as `WORK_ITEM_ID` (left out when the session has none), so an agent can call `get_work` on its own attempt.
 
+## Shadow report and the enforce gate
+
+After the shadow week, `scripts/work-shadow-report.ts --workspace=<id> [--days=7] [--json]` prints what switching on would have stopped. It is read only. It reads the `coalesced` items written in shadow mode and groups them:
+
+- per **cron** (cause `trigger_cron`, grouped by trigger): would-coalesce count **N** and follow-up count **M**.
+- per **trigger pair** (the starting trigger and the trigger of the live item it merged into): N, M and would-drop.
+- **other** starts with no trigger (mentions, comments), by cause. Shown, never blocking.
+
+N is the coalesced items. M is the follow-ups that would run: one per live item that absorbed starts, so M is the number of distinct items the group merged into. A start whose live item is unknown counts as its own follow-up and is shown as unlinked. A **would-drop** row is a start of one trigger merged into the run of a different trigger, where the starting trigger is not on `dedup_scope = 'trigger'`: two different jobs for one agent would have become one run.
+
+**Enforce is refused** (PATCH of `work_items_mode` to `enforce` answers 409 and names the reason, the script exits with code 2) while any cron shows M below N, any would-drop row exists, or the report hit its row cap. The report window is the last 7 days.
+
+### Trigger settings
+
+`dedup_scope`, `stale_after_ms`, `wait_for_blockers`, `backfill_policy` and `concurrency` are real columns on `triggers` (migration 0211), because a template push replaces `triggers.metadata` as a whole. A template push no longer forces triggers on or resets these. `scripts/set-trigger-dedup-scope.ts [--workspace=<id>] [--dry-run]` sets `dedup_scope = 'trigger'` on every enabled event trigger that shares an agent with a sibling on the same transition; run it with `--dry-run` first and read the list. Only `dedup_scope` is read so far, by the start path (see below). The other four columns are stored and nothing reads them yet.
+
+### What `dedup_scope` changes
+
+- **Claim key.** A start from a trigger on `dedup_scope = 'trigger'` that has an object claims `<agent>:<object>:<trigger>` (one per covered object) instead of `<agent>:<object>`. Two different jobs for one agent on one object hold two claims, so neither is kept behind the other. This applies in shadow and in enforce, so the shadow report predicts enforce. A start with no object, or with no trigger (a mention, a manual run), keeps its old key. The default scope (empty or `assignee`) is unchanged.
+- **The lock in `createSession`.** It stays under all three modes. In `enforce` only, a start from a trigger on scope `trigger` does not count a live session that another trigger on scope `trigger` started on the same object, so the second job is not dropped or kept behind the first. A live session of the same trigger, a mention, a manual run, or a trigger on the default scope still blocks it, and a start from a trigger on the default scope still sees every live session. In `shadow` the lock is exactly as before, so it still drops the second job there; the report counts that as safe when the starting trigger is on scope `trigger`.
+- **Repeats.** Two starts from the same trigger on scope `trigger` still coalesce: one run, the repeat kept and run once after.
+
 ## Not built yet
 
-The shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; nothing built so far needs it).
+`objects.status_changed_at` (it does not exist yet; nothing built so far needs it).
+
+## Owner and loop checks
+
+Built, and documented in [Loops](loops.md): an object keeps its owner (`driver`) until it is finished, guarded by `driver-writers.test.ts`, and `pnpm loops:lint` checks each loop's close statuses and the skills a template names.

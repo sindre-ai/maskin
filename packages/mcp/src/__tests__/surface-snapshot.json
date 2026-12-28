@@ -152,6 +152,7 @@
 			"nodes.driver",
 			"nodes.file_ids",
 			"nodes.metadata",
+			"nodes.possible_duplicate_of",
 			"nodes.status",
 			"nodes.title",
 			"nodes.type",

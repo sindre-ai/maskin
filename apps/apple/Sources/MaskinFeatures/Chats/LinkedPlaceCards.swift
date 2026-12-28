@@ -27,11 +27,19 @@ struct LinkedPlaceFace {
 	var badge: Badge?
 	var title: String
 	var summary: String?
+	/// One short plain line under the summary ("2 waiting"); nil draws nothing.
+	var note: String?
 	var facts: [Fact] = []
+	/// An agent's initials avatar in place of the symbol tile: its name and the seed of its colour.
+	var avatarName: String?
+	var avatarSeed: String?
 	var personID: String?
 	var personName: String?
 	var personIsAgent = false
 	var updatedAt: Date?
+
+	/// Whether the open card has a footer row (the last person and the update time); an agent's has none.
+	var hasFooter: Bool { !(personName ?? "").isEmpty || updatedAt != nil }
 
 	/// "{Kind}, {state}: {title}", or "{Kind}: {title}" when there is no state.
 	var accessibilityName: String {
@@ -41,17 +49,14 @@ struct LinkedPlaceFace {
 
 extension LinkedPlaceFace {
 	init(agent: LinkedAgent) {
-		var facts: [Fact] = []
-		if let lastActive = agent.lastActive { facts.append(Fact(label: "Last active", date: lastActive)) }
-		facts.append(Fact(label: "Skills", text: String(agent.skillCount)))
 		let badge: Badge? = agent.isWorking.map {
 			$0 ? Badge(text: "Working now", colors: MaskinStatus.patina, pulses: true)
 				: Badge(text: "Idle", colors: MaskinStatus.fallback)
 		}
 		self.init(
 			target: agent.target, symbol: "cpu", kindLabel: "Agent", badge: badge, title: agent.displayName,
-			summary: agent.summary, facts: facts, personID: agent.target.uuid, personName: agent.displayName,
-			personIsAgent: true)
+			summary: agent.summary, note: agent.waiting > 0 ? "\(agent.waiting) waiting" : nil,
+			avatarName: agent.displayName, avatarSeed: agent.target.uuid)
 	}
 
 	init(chat: LinkedChat) {
@@ -80,12 +85,12 @@ struct LinkedChatCard: View {
 }
 
 /// One card face for the kinds that are not objects. The body opens the thing; the chevron folds the
-/// card to one row. Every card starts open and the fold lives in the view only.
+/// card to one row. Every card starts folded and the fold lives in the view only.
 struct LinkedPlaceCard: View {
 	let face: LinkedPlaceFace
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.dynamicTypeSize) private var typeSize
-	@State private var folded = false
+	@State private var folded = true
 	private let open = LinkedOpener()
 
 	private var stacked: Bool { typeSize.isAccessibilitySize }
@@ -137,10 +142,15 @@ struct LinkedPlaceCard: View {
 						.foregroundStyle(MaskinColor.ink3)
 						.lineLimit(2).multilineTextAlignment(.leading)
 				}
+				if let note = face.note {
+					Text(note).maskinText(.caption).foregroundStyle(MaskinColor.ink2).lineLimit(1)
+				}
 			}
 			ForEach(Array(face.facts.enumerated()), id: \.offset) { _, fact in self.fact(fact) }
-			Rectangle().fill(MaskinSurface.line).frame(height: 1)
-			footer
+			if face.hasFooter {
+				Rectangle().fill(MaskinSurface.line).frame(height: 1)
+				footer
+			}
 		}
 		.padding(.leading, MaskinSpace.s7)
 		.padding(.trailing, MaskinSpace.s7)
@@ -149,13 +159,19 @@ struct LinkedPlaceCard: View {
 		.contentShape(Rectangle())
 	}
 
+	@ViewBuilder
 	private var tile: some View {
-		Image(systemName: face.symbol)
-			.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
-			.foregroundStyle(MaskinColor.ink)
-			.frame(width: MaskinSpace.s13, height: MaskinSpace.s13)
-			.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
-			.accessibilityHidden(true)
+		if let name = face.avatarName {
+			ObjectDriverAvatar(name: name, isAgent: true, seed: face.avatarSeed, size: MaskinSpace.s13)
+				.accessibilityHidden(true)
+		} else {
+			Image(systemName: face.symbol)
+				.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
+				.foregroundStyle(MaskinColor.ink)
+				.frame(width: MaskinSpace.s13, height: MaskinSpace.s13)
+				.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
+				.accessibilityHidden(true)
+		}
 	}
 
 	/// The state in words and a tone, never the tone alone.

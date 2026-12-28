@@ -55,13 +55,17 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		switch output {
 		case .ok(let ok):
 			let row = try ok.body.json
+			// The single-agent response in the checked-in API snapshot carries no tags, so they come
+			// from the workspace list, which does.
+			let listedTags = await tagsOnList(of: agentID)
 			return AgentProfile(
 				id: row.id, name: row.name, description: row.description,
 				systemPrompt: row.system_prompt, llmProvider: row.llm_provider,
 				tools: AgentTool.summarize(Self.json(row.tools)),
 				skills: (row.skills ?? []).map(\.name), isSystem: row.isSystem,
 				storedState: Self.state(row.agentState.rawValue),
-				createdAt: ChatDates.parse(row.createdAt), updatedAt: ChatDates.parse(row.updatedAt))
+				createdAt: ChatDates.parse(row.createdAt), updatedAt: ChatDates.parse(row.updatedAt),
+				tags: listedTags)
 		default:
 			throw AgentsError("Couldn't open this agent.")
 		}
@@ -69,6 +73,32 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 
 	public func sessions(agentID: String, limit: Int) async throws -> [AgentSession] {
 		try await sessionRows(agentID: agentID, limit: limit)
+	}
+
+	public func sessions(agentID: String, limit: Int, offset: Int) async throws -> [AgentSession] {
+		try await sessionRows(agentID: agentID, limit: limit, offset: offset)
+	}
+
+	/// The runs that are queued or working, from the small active-sessions request. It carries no
+	/// prompt, item or last step: the store takes those from the history rows.
+	public func activeSessions(agentID: String) async throws -> [AgentSession] {
+		let output = try await client.get_sol_api_sol_sessions_sol_active(
+			.init(headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
+		guard case .ok(let ok) = output else { throw AgentsError("Couldn't load what the agent is doing.") }
+		let mine = agentID.lowercased()
+		return try ok.body.json.filter { $0.actorId.lowercased() == mine }.map { row in
+			AgentSession(
+				id: row.id, actorID: row.actorId, status: row.status, currentActivity: row.currentActivity,
+				startedAt: ChatDates.parse(row.startedAt))
+		}
+	}
+
+	public func sessionTotal(agentID: String) async throws -> Int? {
+		let output = try await client.get_sol_api_sol_sessions_sol_stats(
+			.init(headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
+		guard case .ok(let ok) = output else { return nil }
+		let mine = agentID.lowercased()
+		return try ok.body.json.first { $0.actor_id.lowercased() == mine }?.total
 	}
 
 	public func run(agentID: String, prompt: String?, idempotencyKey: String) async throws -> AgentStatus {
@@ -129,6 +159,7 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		if let description = edit.description { fields["description"] = .string(description) }
 		if let prompt = edit.systemPrompt { fields["system_prompt"] = .string(prompt) }
 		if let tools = edit.tools { fields["tools"] = AgentTool.toolsJSON(tools) }
+		if let tags = edit.tags { fields["tags"] = .array(tags.map { .string($0) }) }
 		let payload = try Self.wire(
 			fields, as: Operations.patch_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Body.jsonPayload.self)
 		let output = try await IdempotencyKey.bind(idempotencyKey) {
@@ -200,10 +231,10 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		return try JSONDecoder().decode(type, from: data)
 	}
 
-	private func sessionRows(agentID: String?, limit: Int) async throws -> [AgentSession] {
+	private func sessionRows(agentID: String?, limit: Int, offset: Int = 0) async throws -> [AgentSession] {
 		let output = try await client.get_sol_api_sol_sessions(
 			.init(
-				query: .init(actor_id: agentID, verbose: true, limit: limit),
+				query: .init(actor_id: agentID, verbose: true, limit: limit, offset: offset),
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 		guard case .ok(let ok) = output else { throw AgentsError("Couldn't load sessions.") }
 		// verbose=true asks for the full rows (the default is the lean list shape).
@@ -212,8 +243,15 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 				id: row.id, actorID: row.actorId, status: row.status, prompt: row.actionPrompt,
 				currentActivity: row.currentActivity, interactive: row.interactive,
 				startedAt: ChatDates.parse(row.startedAt), completedAt: ChatDates.parse(row.completedAt),
-				createdAt: ChatDates.parse(row.createdAt), lastStepAt: ChatDates.parse(row.last_step_at))
+				createdAt: ChatDates.parse(row.createdAt), lastStepAt: ChatDates.parse(row.last_step_at),
+				initiatedFromObjectID: row.initiatedFromObjectId, triggerID: row.triggerId)
 		}
+	}
+
+	/// One agent's tags off the workspace list; nil when the list can't be read or the agent isn't in it.
+	private func tagsOnList(of agentID: String) async -> [String]? {
+		guard let rows = try? await agents() else { return nil }
+		return rows.first { $0.id == agentID }?.tags
 	}
 
 	private static func state(_ raw: String) -> AgentStatus { AgentStatus(rawValue: raw) ?? .idle }

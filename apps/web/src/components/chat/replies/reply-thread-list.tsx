@@ -3,9 +3,15 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useReplyThreads } from '@/hooks/use-conversation'
+import { trackEvent } from '@/lib/analytics'
 import type { ReplyThreadListItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { clockLabel, sortThreadsUnreadFirst, threadStateLabel } from '@/lib/message-threads'
+import {
+	clockLabel,
+	newestReplyLine,
+	sortThreadsUnreadFirst,
+	threadStateLabel,
+} from '@/lib/message-threads'
 import { Link } from '@tanstack/react-router'
 
 /** Threads the viewer is in, newest activity first, each opening its thread in its chat. */
@@ -82,6 +88,7 @@ function ReplyThreadRow({
 		: lastReply
 			? `${replies} \u00b7 last from ${lastReply.actorName}`
 			: replies
+	const preview = newestReplyLine(lastReply)
 	const shown = thread.participants.slice(0, 2)
 	const extra = thread.participants.length - shown.length
 	return (
@@ -89,6 +96,7 @@ function ReplyThreadRow({
 			to="/$workspaceId/chats/$conversationId"
 			params={{ workspaceId, conversationId: item.conversationId }}
 			search={{ thread: root.id }}
+			onClick={() => trackEvent('thread_opened', { source: 'list', unread: isUnread })}
 			className="flex items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 		>
 			<span className="relative mt-0.5 flex shrink-0 items-center">
@@ -132,6 +140,9 @@ function ReplyThreadRow({
 				>
 					{state}
 				</span>
+				{isUnread && preview ? (
+					<span className="truncate text-xs text-muted-foreground">{preview}</span>
+				) : null}
 			</span>
 		</Link>
 	)

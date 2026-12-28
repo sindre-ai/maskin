@@ -97,10 +97,19 @@ export const CONTINUATION_REASONS: readonly SessionStartReason[] = [
 	'sweep',
 	'driver_wake',
 	'sent_back',
+	'continue',
 ]
 
 /** At most this many automatic continuations of one reason in a row on one object. */
 export const MAX_AUTOMATIC_CONTINUATIONS = 2
+
+/** `continue` runs are the platform's own next run on a task, so they get a longer line. */
+export const MAX_CONTINUE_SESSIONS_IN_A_ROW = 5
+
+/** The most automatic runs of this reason in a row on one object. */
+export function maxContinuationsInARow(reason: SessionStartReason): number {
+	return reason === 'continue' ? MAX_CONTINUE_SESSIONS_IN_A_ROW : MAX_AUTOMATIC_CONTINUATIONS
+}
 
 /**
  * The daily token budget per agent for self-started runs. Stored under

@@ -261,9 +261,10 @@ struct MessageRow: View {
 
 	// MARK: Linked cards
 
-	/// Objects, drafts and pages a message links to are drawn as cards: in place where the link
-	/// stands alone, under the bubble where it sits in a sentence. Your own words get object cards
-	/// only. At most ten objects are looked up; the links past that stay plain.
+	/// Objects, drafts and pages a message links to are drawn as cards where the link stands alone. A
+	/// link in a sentence is a chip; only the first object (the text card) and a draft to approve
+	/// also get a card under the bubble. Your own words get object cards only. At most ten objects
+	/// are looked up; the links past that stay plain.
 	private var linkedTargets: [LinkedTarget] {
 		guard linked != nil, message.kind == "message", !message.isEmojiOnly,
 			LinkedConversationItems.mayLink(bodyText)
@@ -315,16 +316,23 @@ struct MessageRow: View {
 			if ownMessage, case .draft? = linked.item(for: target) { return false }
 			return true
 		}
-		let skipping = Set(
+		var skipping = Set(
 			targets.filter { target in
 				guard target.kind != .file, let owner = cardOwners[target.key], owner != message.id else { return false }
 				if case .draft? = linked.item(for: target) { return false }
 				return true
 			}.map(\.key))
+		// An agent this message handed work to is shown by its handoff card, wherever the link sits.
+		skipping.formUnion(LinkedMessageLayout.handedOffAgentKeys(message.spawnedSessions))
 		let parts = LinkedMessageLayout.parts(
 			segments: LinkedMessageSplitter.split(bodyText), isCard: isCard, limit: LinkedMessageLayout.maxCardsPerMessage,
 			skipping: skipping)
-		let appended = LinkedMessageLayout.appended(message: bodyText, parts: parts, isCard: isCard, skipping: skipping)
+		let needsAction: (LinkedTarget) -> Bool = { target in
+			if case .draft? = linked.item(for: target) { return true }
+			return false
+		}
+		let appended = LinkedMessageLayout.appended(
+			message: bodyText, parts: parts, isCard: isCard, skipping: skipping, needsAction: needsAction)
 		let hasCardInPlace = parts.contains { if case .card = $0 { true } else { false } }
 		return hasCardInPlace || !appended.isEmpty ? (parts, appended) : nil
 	}

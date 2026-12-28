@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import {
-	events,
 	actors,
 	agentFiles,
 	agentSkills,
@@ -724,7 +723,6 @@ export class LoopVersionPusher {
 							inArray(notifications.targetActorId, removedActorIds),
 						),
 					)
-				await tx.delete(events).where(inArray(events.actorId, removedActorIds))
 				await tx.delete(relationships).where(inArray(relationships.createdBy, removedActorIds))
 				await tx.delete(subscriptions).where(inArray(subscriptions.actorId, removedActorIds))
 				await tx.delete(readState).where(inArray(readState.actorId, removedActorIds))
@@ -1175,7 +1173,11 @@ function mergeLlmConfig(snapshot: Record<string, unknown>): Partial<typeof actor
 	}
 }
 
-function buildTriggerUpdate(
+// `enabled` and the dedup settings (dedup_scope, stale_after_ms, wait_for_blockers,
+// backfill_policy, concurrency) are deliberately left out: the workspace owns them after
+// install, so a template push must neither switch a trigger back on nor reset its dedup
+// settings. The insert path (buildTriggerInsert) still sets the initial `enabled`.
+export function buildTriggerUpdate(
 	snapshot: Record<string, unknown>,
 ): Partial<typeof triggers.$inferInsert> {
 	return {
@@ -1184,7 +1186,6 @@ function buildTriggerUpdate(
 		config: (snapshot.config as Record<string, unknown>) ?? {},
 		actionPrompt: (snapshot.actionPrompt as string) ?? (snapshot.action_prompt as string) ?? '',
 		targetActorId: (snapshot.targetActorId as string) ?? (snapshot.target_actor_id as string) ?? '',
-		enabled: typeof snapshot.enabled === 'boolean' ? snapshot.enabled : true,
 	}
 }
 

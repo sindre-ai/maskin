@@ -116,3 +116,20 @@ export function useDeleteRelationship(workspaceId: string, objectId: string) {
 		},
 	})
 }
+
+export function useConfirmRelationship(workspaceId: string, objectId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (id: string) => api.relationships.confirm(id, workspaceId),
+		onSuccess: (confirmed) => {
+			toast.success('Marked as a duplicate')
+			queryClient.invalidateQueries({ queryKey: queryKeys.relationships.all(workspaceId) })
+			queryClient.invalidateQueries({ queryKey: queryKeys.objects.graph(objectId) })
+			const otherId = confirmed.sourceId === objectId ? confirmed.targetId : confirmed.sourceId
+			queryClient.invalidateQueries({ queryKey: queryKeys.objects.graph(otherId) })
+		},
+		onError: () => {
+			toast.error('Failed to confirm duplicate')
+		},
+	})
+}

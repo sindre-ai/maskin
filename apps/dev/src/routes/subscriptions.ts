@@ -14,6 +14,7 @@ import {
 	unsubscribeBodySchema,
 } from '@maskin/shared'
 import { and, count, eq, gt, inArray, max, ne, sql } from 'drizzle-orm'
+import { foldCommentAmendments } from '../lib/comment-amendments'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { findFinishedDraftCards } from '../lib/for-you-visibility'
 import { withDeliveryStates } from '../lib/object-delivery'
@@ -731,10 +732,13 @@ app.openapi(listUnreadRoute, (async (c) => {
 		.filter((id): id is number => typeof id === 'number')
 	const mentionsByEventId = new Map<number, typeof events.$inferSelect>()
 	if (mentionEventIds.length > 0) {
-		const fetched = await db
-			.select()
-			.from(events)
-			.where(and(eq(events.workspaceId, workspaceId), inArray(events.id, mentionEventIds)))
+		const fetched = await foldCommentAmendments(
+			db,
+			await db
+				.select()
+				.from(events)
+				.where(and(eq(events.workspaceId, workspaceId), inArray(events.id, mentionEventIds))),
+		)
 		for (const e of fetched) mentionsByEventId.set(Number(e.id), e)
 	}
 

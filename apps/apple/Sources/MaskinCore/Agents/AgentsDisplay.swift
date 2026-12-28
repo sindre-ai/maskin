@@ -165,6 +165,18 @@ extension AgentSummary {
 
 /// "12 min", "2 h", "3 days": the spoken length of a run.
 public enum AgentDuration {
+	/// "40s", "14m", "2h 5m", "3d": the short form for the line under a run.
+	public static func short(_ seconds: TimeInterval) -> String {
+		let total = max(0, Int(seconds))
+		if total < 60 { return "\(total)s" }
+		if total < 3600 { return "\(total / 60)m" }
+		if total < 86_400 {
+			let minutes = (total % 3600) / 60
+			return minutes == 0 ? "\(total / 3600)h" : "\(total / 3600)h \(minutes)m"
+		}
+		return "\(total / 86_400)d"
+	}
+
 	public static func words(_ seconds: TimeInterval) -> String {
 		let total = max(0, Int(seconds))
 		if total < 60 { return "under a minute" }

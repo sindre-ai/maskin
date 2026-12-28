@@ -341,11 +341,7 @@ export function ThreadHeader({
 			{liveCall ? (
 				<LiveCapsule />
 			) : voiceAgent ? (
-				isMobile ? (
-					<AgentCallButton agent={voiceAgent} variant="icon" />
-				) : (
-					<AgentCallButton agent={voiceAgent} variant="thread" tooltip="Talk live with this chat" />
-				)
+				<AgentCallButton agent={voiceAgent} variant="thread" tooltip="Talk live with this chat" />
 			) : null}
 			<DropdownMenu>
 				{tip(
@@ -429,7 +425,7 @@ export function ThreadHeader({
 				</DropdownMenuContent>
 			</DropdownMenu>
 			{/* Overview toggle: one entry point for the right rail's Threads and
-			    Produced tabs. The dot pulses while something has changed since the
+			    Produced tabs. A count of the threads with news sits on its corner; the dot pulses while something has changed since the
 			    pane was last open — a handoff started or finished, a new output. */}
 			{onToggleOverview ? (
 				<Tooltip>
@@ -456,9 +452,11 @@ export function ThreadHeader({
 							{unreadThreadCount > 0 && !overviewOpen ? (
 								<span
 									aria-hidden
-									data-testid="threads-unread-dot"
-									className="absolute top-1 right-1 h-2 w-2 rounded-full bg-brand"
-								/>
+									data-testid="threads-unread-count"
+									className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] leading-none font-bold tabular-nums text-brand-foreground ring-2 ring-background"
+								>
+									{unreadThreadCount > 9 ? '9+' : unreadThreadCount}
+								</span>
 							) : overviewHasNew ? (
 								<output className="absolute top-1 right-1 flex h-2 w-2" aria-label="New activity">
 									<span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75 motion-reduce:animate-none" />

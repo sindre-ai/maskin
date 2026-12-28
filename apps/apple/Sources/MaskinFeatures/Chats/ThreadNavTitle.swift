@@ -65,6 +65,16 @@ enum ThreadNav {
 		return nil
 	}
 
+	/// What a tap on the name in the nav bar opens: a flow channel's flow, a direct agent chat's
+	/// agent page, People in a group chat, and a rename in a one-to-one chat with a person.
+	enum TitleTap: Equatable { case openFlow, openAgent, people, rename }
+
+	static func titleTap(canOpenFlow: Bool, counterpart: ChatParticipant?, canOpenAgent: Bool) -> TitleTap {
+		if canOpenFlow { return .openFlow }
+		guard let counterpart else { return .people }
+		return counterpart.kind == .agent && canOpenAgent ? .openAgent : .rename
+	}
+
 	/// The people button's text under the title: the others by name, two at
 	/// most then "+N"; "You and Developer" in a chat of two, so it does not repeat the title.
 	static func peopleLine(participants: [ChatParticipant], currentActorID: String) -> String {
@@ -75,11 +85,6 @@ enum ThreadNav {
 		case 2: return others.map(\.name).joined(separator: ", ")
 		default: return "\(others.prefix(2).map(\.name).joined(separator: ", ")) +\(others.count - 2)"
 		}
-	}
-
-	/// Group chats (3+ members) show the member stack on the right; 1:1 shows no avatar.
-	static func showsMemberStack(participants: [ChatParticipant], flow: ChatFlowContext?) -> Bool {
-		flow != nil || participants.count >= 3
 	}
 }
 
@@ -92,6 +97,9 @@ struct ThreadNavTitle: View {
 	var onTap: (() -> Void)?
 	/// What a tap does, for VoiceOver; defaults to opening the flow.
 	var hint: String?
+	/// A tap target at least this tall, the text kept at the top of it. The nav bar is no taller than
+	/// the target, so the people line is drawn over its lower part.
+	var tapHeight: CGFloat?
 
 	var body: some View {
 		let content = VStack(spacing: 0) {
@@ -117,7 +125,7 @@ struct ThreadNavTitle: View {
 		.accessibilityElement(children: .combine)
 		.accessibilityAddTraits(.isHeader)
 		if let onTap {
-			Button(action: onTap) { content.contentShape(Rectangle()) }
+			Button(action: onTap) { content.frame(minHeight: tapHeight, alignment: .top).contentShape(Rectangle()) }
 				.buttonStyle(.maskinPressed)
 				.accessibilityHint(hint ?? "Opens the flow")
 		} else {

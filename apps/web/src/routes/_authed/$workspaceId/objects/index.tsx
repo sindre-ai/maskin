@@ -332,7 +332,8 @@ function ObjectsRoute() {
 	// the session store from the persisted value.
 	const [capturedAnchor, setCapturedAnchor] = useState<string | null | undefined>(undefined)
 
-	// Fires on every mount, with the nav_type resolved from popstate + the
+	// Fires once per mount, when the list first settles (see below), with the
+	// nav_type resolved from popstate + the
 	// initial PerformanceNavigationTiming entry. The ship-metric denominator
 	// filters to `nav_type='back'` in PostHog; the `direct` / `link` variants
 	// ride along so the arrival stream can be sliced by nav type later. The
@@ -359,10 +360,6 @@ function ObjectsRoute() {
 			shouldRestoreScrollRef.current = true
 			shouldRestoreExpandedRef.current = true
 		}
-		trackObjectsListArrived({
-			nav_type: navType,
-			objectType: typeFilter ?? null,
-		})
 	}, [])
 
 	// Imperative handle for the List view. Lets this route read the first-
@@ -632,6 +629,38 @@ function ObjectsRoute() {
 		enabled: grouped && !!facets,
 	})
 	const listLoading = grouped ? facetsQuery.isLoading : infiniteQuery.isLoading
+
+	// The arrival event waits for the list to show its first rows (or its empty
+	// state) so it can carry how long that took. One rule for every landing
+	// (direct, link, back): count from the list's first render. "direct" only
+	// means the first list mount of the app session, not a page load, so the
+	// browser's navigation start would turn minutes of other work into a
+	// "load". The tab at that first render is kept too, so a tab click while
+	// loading does not relabel the event.
+	const [arrivalStartMs] = useState(() =>
+		typeof performance === 'undefined' ? 0 : performance.now(),
+	)
+	const [arrivalObjectType] = useState(() => typeFilter ?? null)
+	const arrivalTrackedRef = useRef(false)
+	const listSettled = grouped
+		? !facetsQuery.isLoading && !groupedQuery.isLoading
+		: !infiniteQuery.isLoading
+	const listFailed = grouped ? !!groupedQuery.error || facetsQuery.isError : infiniteQuery.isError
+	// biome-ignore lint/correctness/useExhaustiveDependencies: fires once, when the list first settles; the rest is read at that moment
+	useEffect(() => {
+		if (arrivalTrackedRef.current || !listSettled) return
+		arrivalTrackedRef.current = true
+		// No duration when the load failed, or when a Files tab is open: its
+		// object queries stand down, so "settled" there would be a fake instant load.
+		const measurable = !listFailed && !filesTab && arrivalObjectType !== FILES_TAB_VALUE
+		trackObjectsListArrived({
+			nav_type: arrivalNavType,
+			objectType: arrivalObjectType,
+			...(measurable
+				? { duration_ms: Math.max(1, Math.round(performance.now() - arrivalStartMs)) }
+				: {}),
+		})
+	}, [listSettled])
 
 	const flatObjects = useMemo(() => infiniteQuery.data?.pages.flat() ?? [], [infiniteQuery.data])
 	const allObjects = grouped ? groupedQuery.rows : flatObjects

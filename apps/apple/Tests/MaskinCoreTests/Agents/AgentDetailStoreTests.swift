@@ -177,7 +177,7 @@ struct AgentDetailStoreTests {
 	}
 }
 
-@Suite("AgentDetailStore enable, disable, retry and stats")
+@Suite("AgentDetailStore enable, disable, retry and workload")
 @MainActor
 struct AgentDetailOverviewTests {
 	private func make(
@@ -217,28 +217,109 @@ struct AgentDetailOverviewTests {
 		#expect(await api.runPrompts == ["Fix the 502"])
 	}
 
-	@Test("stats count sessions and how many that ended finished well")
-	func stats() async {
-		let (store, _) = await make(sessions: [
-			agentSession("a", actor: "forge", status: "running"),
-			agentSession("b", actor: "forge", status: "completed"),
-			agentSession("c", actor: "forge", status: "failed"),
-		])
-		#expect(store.stats.total == 3)
-		#expect(store.stats.finishedWell == "1/2")
-		let (none, _) = await make()
-		#expect(none.stats.finishedWell == nil)
+	@Test("labels: a queued run reads Queued, never Working")
+	func labels() {
+		let sessions = ["running", "snapshotting", "queued", "pending", "starting", "waiting_for_input", "completed", "failed", "stopped", "user_stopped"]
+			.map { agentSession($0, actor: "x", status: $0) }
+		#expect(
+			sessions.map(\.stateLabel)
+				== ["Working", "Working", "Queued", "Queued", "Queued", "Waiting on you", "Done", "Failed", "Stopped", "Stopped"])
 	}
 
-	@Test("session filters and labels")
-	func filters() {
-		let live = agentSession("a", actor: "x", status: "running")
-		let done = agentSession("b", actor: "x", status: "completed")
-		let failed = agentSession("c", actor: "x", status: "failed")
-		let stopped = agentSession("d", actor: "x", status: "stopped")
-		#expect([live, done, failed, stopped].filter(AgentSessionFilter.running.matches).map(\.id) == ["a"])
-		#expect([live, done, failed, stopped].filter(AgentSessionFilter.done.matches).map(\.id) == ["b"])
-		#expect([live, done, failed, stopped].filter(AgentSessionFilter.failed.matches).map(\.id) == ["c", "d"])
-		#expect([live, done, failed, stopped].map(\.stateLabel) == ["Working", "Done", "Failed", "Stopped"])
+	@Test("the workload splits working runs from the queue, oldest queued first")
+	func workload() async {
+		let (store, api) = await make(sessions: [agentSession("run", actor: "forge", status: "running", at: 0)])
+		await api.set(
+			active: [
+				agentSession("q2", actor: "forge", status: "queued", at: 20),
+				agentSession("run", actor: "forge", status: "running", at: 0),
+				agentSession("q1", actor: "forge", status: "pending", at: 10),
+				agentSession("q3", actor: "forge", status: "queued", at: 30),
+				agentSession("q4", actor: "forge", status: "queued", at: 40),
+			])
+		await store.refresh()
+		let load = store.workload
+		#expect(load.working.map(\.id) == ["run"])
+		#expect(load.queued.map(\.id) == ["q1", "q2", "q3", "q4"])
+		#expect(load.queuePreview.map(\.id) == ["q1", "q2", "q3"])
+		#expect(load.queueCount == 4)
+		#expect(load.queueLine(now: agentT0.addingTimeInterval(10 * 60)) == "4 queued · oldest 9m")
+		#expect(store.displayState == .working)
+	}
+
+	@Test("queued with nothing running reads Queued, and an empty queue says so")
+	func queuedOnly() async {
+		let (store, api) = await make()
+		await api.set(active: [agentSession("q", actor: "forge", status: "queued", at: 5)])
+		await store.refresh()
+		#expect(store.displayState == .queued)
+		#expect(store.workload.working.isEmpty)
+		await api.set(active: [])
+		await store.refresh()
+		#expect(store.displayState == .idle)
+		#expect(store.workload.queueLine() == "Nothing queued")
+	}
+
+	@Test("an active row takes the item and last step from the history row")
+	func enrich() async {
+		var detail = agentSession("run", actor: "forge", status: "running", at: 0, prompt: "Fix the importer", stepAt: 810)
+		detail.initiatedFromObjectID = "task-1"
+		let (store, api) = await make(sessions: [detail])
+		await api.set(active: [AgentSession(id: "run", actorID: "forge", status: "running")])
+		await store.refresh()
+		let now = store.workload.working.first
+		#expect(now?.initiatedFromObjectID == "task-1")
+		#expect(now?.prompt == "Fix the importer")
+		#expect(store.workload.itemIDs == ["task-1"])
+		#expect(now?.nowLine(now: agentT0.addingTimeInterval(14 * 60 + 10)) == "Running for 14m · last step 40s ago")
+	}
+
+	@Test("Recent shows twelve, Load more adds twelve and fetches when what is held runs out")
+	func recentPaging() async {
+		let rows = (0..<70).map { agentSession("s\($0)", actor: "forge", status: "completed", at: Double(-$0)) }
+		let (store, api) = await make(sessions: rows)
+		await api.set(active: [], total: 70)
+		await store.refresh()
+		#expect(store.visibleRecent.count == 12)
+		#expect(store.recentFooter == "Showing 12 of 70")
+		#expect(store.canLoadMore)
+		await store.loadMore()
+		#expect(store.visibleRecent.count == 24)
+		await store.loadMore()
+		#expect(store.visibleRecent.count == 36)
+		#expect(store.sessions.count == 60)
+		await store.loadMore()
+		await store.loadMore()
+		await store.loadMore()
+		#expect(store.visibleRecent.count == 70)
+		#expect(!store.canLoadMore)
+	}
+
+	@Test("a queued run can be stopped, and comes back if the server refuses")
+	func stopQueued() async {
+		let (store, api) = await make()
+		await api.set(active: [agentSession("q", actor: "forge", status: "queued", at: 5)])
+		await store.refresh()
+		await api.fail(next: "nope")
+		#expect(await store.stopSession("q") == false)
+		#expect(store.workload.queued.map(\.id) == ["q"])
+		#expect(await store.stopSession("q"))
+		#expect(await api.stopped == ["q"])
+	}
+
+	@Test("a disabled agent reads Disabled")
+	func disabledLabel() async {
+		let (store, _) = await make(agentProfile(state: .paused))
+		#expect(store.displayState == .disabled)
+	}
+
+	@Test("the Setup row counts skills and tools, singular for one")
+	func setupSummary() {
+		let one = AgentProfile(id: "a", name: "A", tools: [AgentTool(name: "github")], skills: ["triage"])
+		#expect(one.setupSummary == "1 skill · 1 tool")
+		let many = AgentProfile(
+			id: "b", name: "B", tools: [AgentTool(name: "x"), AgentTool(name: "y")], skills: ["a", "b", "c"])
+		#expect(many.setupSummary == "3 skills · 2 tools")
+		#expect(AgentProfile(id: "c", name: "C").setupSummary == "0 skills · 0 tools")
 	}
 }

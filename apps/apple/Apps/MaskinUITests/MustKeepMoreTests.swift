@@ -515,4 +515,18 @@ final class MustKeepMoreTests: XCTestCase {
 		}
 		expectExists(app.staticTexts["Workspaces"], "Switch opens the workspace picker", dump: "mk20-picker", timeout: 10)
 	}
+
+	// MARK: MK-22 Agents button in the chat header
+
+	/// A chat's header offers an Agents button that opens the list of all agents, and no Threads button
+	/// (Threads opens from the Chats list: MK-11).
+	func testMK22_ChatHeaderAgentsButtonOpensAgents() throws {
+		openChat("Chief of Staff")
+		let agents = app.buttons["Agents"].firstMatch
+		expectExists(agents, "the chat header offers an Agents button", dump: "mk22-button", timeout: 10)
+		let threads = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Threads'")).firstMatch
+		XCTAssertFalse(threads.exists, "the chat header has no Threads button")
+		agents.tap()
+		expectExists(anyLabel(containing: "Outreach"), "Agents lists the workspace's agents", dump: "mk22-list", timeout: 15)
+	}
 }

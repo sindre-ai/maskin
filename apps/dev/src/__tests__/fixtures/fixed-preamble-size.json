@@ -1,7 +1,7 @@
 {
 	"parts": {
 		"startup_block_interactive": {
-			"chars": 4417,
+			"chars": 4420,
 			"approx_tokens": 1105
 		},
 		"startup_block_unwatched": {
@@ -21,8 +21,8 @@
 			"approx_tokens": 205
 		},
 		"tool_list": {
-			"chars": 247550,
-			"approx_tokens": 61888
+			"chars": 251760,
+			"approx_tokens": 62940
 		}
 	},
 	"tools": {
