@@ -70,6 +70,8 @@ public struct ShellActions {
 	public var live: Bool
 	/// The magnifier that opens search (Chats, Items). Nil hides it.
 	public var search: (() -> Void)?
+	/// The sparkles button that opens the workspace's Agents screen (Chats). Nil hides it.
+	public var agents: (() -> Void)?
 	/// The shop icon that opens the marketplace (Flows). Nil hides it.
 	public var marketplace: (() -> Void)?
 	/// The filter-icon menu. Nil hides it.
@@ -92,8 +94,9 @@ public struct ShellActions {
 		display: ShellDisplayMenu? = nil, displaySymbol: String = ShellActions.filterSymbol,
 		displayActive: Bool = false, displayToggle: (() -> Void)? = nil,
 		hidesAvatar: Bool = false, newAlwaysVisible: Bool = false, newIsPrimary: Bool = false,
-		search: (() -> Void)? = nil, marketplace: (() -> Void)? = nil
+		search: (() -> Void)? = nil, marketplace: (() -> Void)? = nil, agents: (() -> Void)? = nil
 	) {
+		self.agents = agents
 		self.search = search
 		self.marketplace = marketplace
 		self.newIsPrimary = newIsPrimary
@@ -163,6 +166,12 @@ private struct ShellToolbarModifier: ViewModifier {
 				ToolbarItemGroup(placement: .primaryAction) {
 					Group {
 					// Display, then the avatar; Live is its own primary button after this capsule.
+					if let agents = actions.agents {
+						Button(action: agents) {
+							ShellInkCircle(symbol: "sparkles", label: "Agents")
+						}
+						.buttonStyle(.plain)
+					}
 					if let search = actions.search {
 						Button(action: search) {
 							ShellInkCircle(symbol: "magnifyingglass", label: "Search")

@@ -98,39 +98,3 @@ struct ThreadsEntryRow: View {
 		.accessibilityLabel(unread > 0 ? "Threads, \(unread) new \(unread == 1 ? "reply" : "replies")" : "Threads")
 	}
 }
-
-/// The Agents row under Threads at the top of the Chats list: the workspace-wide Agents screen, the same one
-/// as the profile menu. It lives here and not inside each chat, because it has nothing to do with the chat
-/// you are in.
-struct AgentsEntryRow: View {
-	let onOpen: () -> Void
-
-	var body: some View {
-		Button {
-			MaskinHaptics.play(.selection)
-			onOpen()
-		} label: {
-			HStack(spacing: MaskinSpace.s7) {
-				Image(systemName: "sparkles")
-					.maskinSymbol(MaskinFontSize.t15, weight: .medium)
-					.foregroundStyle(MaskinColor.ink3)
-					.frame(width: MaskinSpace.s14 + MaskinSpace.s1, height: MaskinSpace.s14 + MaskinSpace.s1)
-					.background(MaskinSurface.fill, in: Circle())
-					.accessibilityHidden(true)
-				Text("Agents")
-					.font(MaskinTypeface.sans(MaskinFontSize.t16, weight: .semibold, relativeTo: .body))
-					.foregroundStyle(MaskinColor.ink)
-				Spacer(minLength: MaskinSpace.s4)
-				Image(systemName: "chevron.right")
-					.maskinSymbol(MaskinFontSize.t13, weight: .semibold)
-					.foregroundStyle(MaskinColor.inkPlaceholder)
-			}
-			.padding(.horizontal, MaskinSpace.s8 + 1)
-			.frame(minHeight: MaskinSpace.touchMin + MaskinSpace.s4)
-			.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadiusLarge.tile, style: .continuous))
-			.contentShape(Rectangle())
-		}
-		.buttonStyle(.maskinPressed)
-		.accessibilityLabel("Agents")
-	}
-}

@@ -804,7 +804,8 @@ struct ChatThreadView: View {
 			model: composer,
 			config: MaskinComposerConfig(
 				variant: .floating, placeholder: placeholder, showsMic: !isRoom,
-				// Live is in the + menu of every chat that has an agent to call (a call already running has it open).
+				// Live is a black disc beside dictation in a chat with an agent to call (none while a call runs).
+				// A flow room has no dictation and keeps Live as the + menu's "Live conversation" row.
 				goLive: (isRoom || call == nil) ? liveLead.map { lead in { liveMeeting.present(.thread(chat: store, lead: lead)) } } : nil,
 				suggestions: { query in
 					MentionTrigger.candidates(
@@ -814,7 +815,7 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource, offersExpand: true),
+				slash: slashSource, offersExpand: true, liveAsDisc: !isRoom),
 			busy: busy,
 			onStop: {
 				trackStop()

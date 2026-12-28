@@ -20,13 +20,17 @@ struct ShellTabTests {
 
 	@Test func barItemsPerTab() {
 		#expect(ShellTab.forYou.barItems == [.live, .avatar])
-		#expect(ShellTab.chats.barItems == [.search, .display, .avatar])
+		#expect(ShellTab.chats.barItems == [.agents, .search, .display, .avatar])
 		#expect(ShellTab.loops.barItems == [.marketplace, .display])
 		#expect(ShellTab.objects.barItems == [.search, .display, .avatar])
 	}
 
 	@Test func everyTabButFlowsHasTheAvatar() {
 		for tab in ShellTab.allCases { #expect((tab.barItems.last == .avatar) == (tab != .loops)) }
+	}
+
+	@Test func onlyChatsHasAgents() {
+		for tab in ShellTab.allCases { #expect(tab.barItems.contains(.agents) == (tab == .chats)) }
 	}
 
 	@Test func noBarHasNewAndOnlyForYouHasLive() {

@@ -43,6 +43,8 @@ struct ChatsListHeader: View {
 	/// The new-chat button says "New chat" beside its plus while the list is wide enough for it (landscape);
 	/// the narrower portrait list keeps the plus alone.
 	var labelledNew = false
+	/// Opens the workspace's Agents screen; nil hides the button (previews and snapshots).
+	var onAgents: (() -> Void)?
 
 	var body: some View {
 		HStack(spacing: MaskinSpace.s5) {
@@ -80,6 +82,12 @@ struct ChatsListHeader: View {
 			.padding(.horizontal, MaskinSpace.s9)
 			.frame(height: MaskinSpace.touchMin)
 			.maskinGlassCapsule(interactive: true)
+			if let onAgents {
+				Button(action: onAgents) {
+					ShellInkCircle(symbol: "sparkles", label: "Agents")
+				}
+				.buttonStyle(.plain)
+			}
 			Button(action: onNew) {
 				if labelledNew {
 					HStack(spacing: MaskinSpace.s3) {

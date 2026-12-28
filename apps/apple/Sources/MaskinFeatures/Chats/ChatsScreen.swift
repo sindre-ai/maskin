@@ -125,7 +125,6 @@ private struct ChatsContainer: View {
 				onClearSearchPills: { clearSearchPills() },
 				onSuggestion: { text in Task { await startWithChiefOfStaff(text: text) } },
 				onThreads: { showThreads = true },
-				onAgents: { runtime?.showAgents = true },
 				chatSearch: chatSearch,
 				pillPlacement: TeamPillPlacement.resolve(
 					compactWidth: horizontalSizeClass == .compact, regularHeight: verticalSizeClass == .regular),
@@ -277,7 +276,7 @@ private struct ChatsContainer: View {
 					ChatsListHeader(
 						search: $search, displayActive: displayActive,
 						onDisplay: { showDisplay = true }, onNew: { newChat = NewChatRequest() },
-						labelledNew: !isPortrait)
+						labelledNew: !isPortrait, onAgents: { runtime?.showAgents = true })
 				}
 				#if os(iOS)
 					.toolbar(.hidden, for: .navigationBar)
@@ -296,7 +295,7 @@ private struct ChatsContainer: View {
 						displaySymbol: ShellActions.slidersSymbol, displayActive: displayActive,
 						displayToggle: { showDisplay = true },
 						hidesAvatar: true, newAlwaysVisible: true, newIsPrimary: true,
-						search: { searchPresented = true }))
+						search: { searchPresented = true }, agents: { runtime?.showAgents = true }))
 				.pageSearch(
 					text: $search, isPresented: $searchPresented, prompt: ListSearchKind.chats.placeholder,
 					filters: chatListV2 ? searchFilters : nil)
