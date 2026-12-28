@@ -31,6 +31,7 @@ import { snippetAuthorLabel } from '@/lib/conversation-snippet'
 import {
 	type GithubLinkOk,
 	githubOkName,
+	githubStateStatus,
 	githubStateWord,
 	githubSummary,
 	shiftAfterArrival,
@@ -635,18 +636,10 @@ export function ObjectReferenceChip({
 	)
 }
 
-/** Colours of the state dot and badge: the workspace's own status tones, no new ones. */
-const GITHUB_STATE_TONE: Record<GithubLinkOk['state'], string> = {
-	open: 'active',
-	merged: 'validated',
-	closed: 'archived',
-	draft: 'archived',
-}
-
 /**
  * A link to a GitHub pull request or issue. Always: its icon, "{repo} #{n}" and a small arrow,
  * because it leaves the app, opening GitHub in a new tab wherever it stands. Built from the address
- * alone, until the server has read the state (`lookup`, in chat): then a dot in the state's colour
+ * alone, until the server has read the state (`lookup`, in chat): then the state's status ring
  * joins it and the chip opens the pull request's card on hover or tap. A read that fails, or a
  * repository the workspace is not connected to, changes nothing: the chip stays as it was.
  */
@@ -714,14 +707,17 @@ export function GithubReferenceChip({
 					trail={
 						<>
 							<span
-								aria-hidden="true"
 								data-github-state={reply.state}
-								className={cn(
-									CHIP_DOT,
-									'ml-[0.4em] size-[0.4em]',
-									statusColors[GITHUB_STATE_TONE[reply.state]].text,
-								)}
-							/>
+								className="ml-[0.4em] inline-block align-middle"
+							>
+								<StatusBadge
+									status={githubStateStatus(reply.state)}
+									variant="ring"
+									size={14}
+									decorative
+									className="inline-block size-[0.95em] align-middle"
+								/>
+							</span>
 							{arrow}
 						</>
 					}
@@ -762,18 +758,8 @@ export function GithubReferenceCard({
 	const pull = data.kind === 'pull'
 	const Icon = pull ? GitPullRequest : CircleDot
 	const kind = pull ? 'Pull request' : 'Issue'
-	const tone = statusColors[GITHUB_STATE_TONE[data.state]]
-	const word = githubStateWord(data.state)
 	const state = (
-		<span
-			className={cn(
-				'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium',
-				tone.bg,
-				tone.text,
-			)}
-		>
-			{word}
-		</span>
+		<StatusRingWord status={githubStateStatus(data.state)} word={githubStateWord(data.state)} />
 	)
 	const branches =
 		pull && data.headBranch && data.baseBranch

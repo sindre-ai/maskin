@@ -745,13 +745,14 @@ enum MarkdownInline {
 			gone.foregroundColor = onInverse ? onInk : MaskinColor.ink4
 			return gone
 		}
-		// A GitHub pull request or issue whose state is known: its short name, the arrow, then the state dot.
-		if info.leavesApp, info.objectType == nil, info.phase == .ready, let dot = MarkdownChip.statusDot(for: info.status) {
+		// A GitHub pull request or issue whose state is known: its short name, the arrow, then the state's status ring.
+		if info.leavesApp, info.objectType == nil, info.phase == .ready,
+			let stage = MarkdownChip.statusStage(for: info.status)
+		{
 			let name = isAddress || visible.isEmpty ? (info.title ?? info.kindLabel) : visible
 			let ink = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
 			let tint = onInverse ? MaskinSurface.onInverse.opacity(0.16) : MaskinSurface.fill
-			let dotColor = onInverse ? onInk : MarkdownChip.color(of: dot)
-			let dotFont = MaskinTypeface.sans(MaskinFontSize.t10, relativeTo: .caption2)
+			let ringFont = base.weight(.regular)
 			func piece(_ text: String, color: Color, font: Font, raised: Bool = false) -> AttributedString {
 				var run = AttributedString(text)
 				run.link = link
@@ -763,7 +764,8 @@ enum MarkdownInline {
 				return run
 			}
 			var chip = piece(name + "\u{00A0}\u{2197}\u{FE0E} ", color: ink, font: base.weight(.semibold))
-			chip.append(piece("\u{25CF}", color: dotColor, font: dotFont, raised: true))
+			// The ring as the one character of its stage, ink or muted like the ring, never a state tone.
+			chip.append(piece(stage.chipGlyph, color: onInverse ? onInk : stage.color, font: ringFont))
 			return chip
 		}
 		guard info.phase == .loading || info.objectType != nil else { return nil }

@@ -50,14 +50,15 @@ public struct GitHubPreview: Equatable, Sendable {
 		}
 	}
 
-	/// The status key whose colours the badge and the chip dot borrow. The phone's own tones, never blue, green or
-	/// amber: Open is Patina teal, Merged is ink on grey (the done tone), Closed and Draft are grey. A closed pull
-	/// request that was not merged is not a failure, so it does not use the warning tone.
+	/// The workspace status whose ring draws the state, in plain ink: Open is in progress (half ring), Draft is to do
+	/// (dashed), Merged is done (solid with a tick), Closed is cancelled (cross). Never the GitHub word itself: the
+	/// ring's stage list reads "closed" as done. The word stays beside the ring, so the state is never colour alone.
 	public var statusKey: String {
 		switch state {
-		case .open: "active"
+		case .open: "in_progress"
+		case .draft: "todo"
 		case .merged: "done"
-		case .closed, .draft: "backlog"
+		case .closed: "cancelled"
 		}
 	}
 

@@ -190,7 +190,7 @@ describe('GithubReferenceChip with a lookup', () => {
 		githubReply = undefined
 	})
 
-	it('shows the state as a dot once the server has read it, and says it in the name', () => {
+	it('shows the state as a status ring once the server has read it, and says it in the name', () => {
 		githubReply = ok
 		render(<GithubReferenceChip target={pull} href={href} workspaceId={WS} lookup />)
 		const chip = screen.getByRole('link', {
@@ -198,7 +198,25 @@ describe('GithubReferenceChip with a lookup', () => {
 		})
 		expect(chip).toHaveAttribute('href', href)
 		expect(chip).toHaveAttribute('target', '_blank')
-		expect(chip.querySelector('[data-github-state="merged"]')).not.toBeNull()
+		const state = chip.querySelector('[data-github-state="merged"]')
+		expect(state).not.toBeNull()
+		// Merged is the done ring, a solid disc with a tick, drawn in plain ink: no colour tone.
+		const ring = state?.querySelector('svg')
+		expect(ring).toHaveAttribute('aria-hidden', 'true')
+		expect(ring?.querySelector('path.stroke-background')).not.toBeNull()
+		expect(ring?.getAttribute('class')).toContain('text-foreground')
+		expect(chip.querySelector('span.rounded-full')).toBeNull()
+	})
+
+	it.each([
+		['open', 'circle[stroke-dasharray="9.42 18.85"]'],
+		['draft', 'circle[stroke-dasharray="2.2 2.2"]'],
+		['closed', 'path[d^="M6.5 6.5"]'],
+	])('draws %s with a ring of its own shape', (state, shape) => {
+		githubReply = { ...ok, state }
+		render(<GithubReferenceChip target={pull} href={href} workspaceId={WS} lookup />)
+		const ring = screen.getByRole('link').querySelector(`[data-github-state="${state}"] svg`)
+		expect(ring?.querySelector(shape)).not.toBeNull()
 	})
 
 	it.each([
@@ -272,7 +290,7 @@ describe('GithubCardOrLink', () => {
 		expect(card).toHaveTextContent('Updated')
 	})
 
-	it('tells Merged from Open by tone, and keeps the card from taking the chat link style', async () => {
+	it('tells Merged from Open by ring and word in plain ink, and keeps the card from taking the chat link style', async () => {
 		githubReply = {
 			ok: true,
 			kind: 'pull',
@@ -286,7 +304,10 @@ describe('GithubCardOrLink', () => {
 			updatedAt: '2026-12-01T10:00:00Z',
 		}
 		render(<GithubCardOrLink workspaceId={WS} link={link} fallback={plain} />)
-		expect(screen.getByText('Merged').className).toContain('text-status-validated-text')
+		const word = screen.getByText('Merged')
+		expect(word.className).toContain('text-foreground')
+		expect(word.className).not.toContain('text-status')
+		expect(word.parentElement?.querySelector('svg path.stroke-background')).not.toBeNull()
 		await userEvent.click(screen.getByRole('button', { name: /Unfold card/ }))
 		const card = screen.getByRole('link', { name: /Pull request, Merged: Add the lookup route/ })
 		expect(card.className).toContain('no-underline!')
