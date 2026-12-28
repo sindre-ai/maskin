@@ -23,7 +23,6 @@ import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useConversation, useEditMessage, useRetryMessage } from '@/hooks/use-conversation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import { useFitTextWidth } from '@/hooks/use-fit-text-width'
 import { useLinkPreviewStatus } from '@/hooks/use-link-preview-status'
@@ -200,7 +199,6 @@ function MessageBubbleBody({
 	const actor = getStoredActor()
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
-	const ownerCardEnabled = useFeatureFlag('integration-owner-card')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -873,9 +871,8 @@ function MessageBubbleBody({
 						request={message.metadata.integration_access_request}
 					/>
 				) : null}
-				{/* An agent's request_integration_owner call: pick the owner agent and set each agent's access.
-				    Behind the integration-owner-card flag; off, the message text above stands alone. */}
-				{message.metadata?.integration_owner_request && ownerCardEnabled ? (
+				{/* An agent's request_integration_owner call: pick the owner agent and set each agent's access. */}
+				{message.metadata?.integration_owner_request ? (
 					<IntegrationOwnerRequestCard
 						workspaceId={workspaceId}
 						conversationId={message.conversationId}

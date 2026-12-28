@@ -1,13 +1,13 @@
 import { type Page, expect } from '@playwright/test'
 
-/** v3 order: Setup (the first tab, where the page opens), Triggers, Items, Sessions, Computer. */
-export type AgentTab = 'setup' | 'triggers' | 'items' | 'sessions' | 'computer'
+/** Tab order: Overview (where the page opens), Setup, Triggers, Items, Computer. */
+export type AgentTab = 'overview' | 'setup' | 'triggers' | 'items' | 'computer'
 
 const TAB_LABEL: Record<AgentTab, RegExp> = {
+	overview: /^Overview/,
 	setup: /^Setup/,
 	triggers: /^Triggers/,
 	items: /^Items/,
-	sessions: /^Sessions/,
 	computer: /^Computer/,
 }
 

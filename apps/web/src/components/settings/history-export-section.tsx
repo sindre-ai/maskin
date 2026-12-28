@@ -1,22 +1,20 @@
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useExportHistory } from '@/hooks/use-export-history'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useState } from 'react'
 
 /**
  * Settings, History: download the workspace's history as one file an auditor can check offline.
- * Only owners and admins see it, behind the history-export flag (the server refuses anyone else).
+ * Only owners and admins see it (the server refuses anyone else).
  */
 export function HistoryExportSection() {
 	const { workspace, workspaceId } = useWorkspace()
-	const enabled = useFeatureFlag('history-export')
 	const exportHistory = useExportHistory(workspaceId)
 	const [from, setFrom] = useState('')
 	const [to, setTo] = useState('')
 
-	if (!enabled || (workspace.role !== 'owner' && workspace.role !== 'admin')) return null
+	if (workspace.role !== 'owner' && workspace.role !== 'admin') return null
 
 	return (
 		<section className="mb-8">
