@@ -139,6 +139,10 @@ const checkoutRoute = createRoute({
 			description: 'Workspace not found',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		409: {
+			description: 'The workspace already has a live subscription; manage it in the billing portal',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 		500: {
 			description: 'Stripe misconfigured or upstream failure',
 			content: { 'application/json': { schema: errorSchema } },
@@ -700,6 +704,30 @@ app.openapi(checkoutRoute, async (c) => {
 	const existingCustomerId = settingsParse.success
 		? (settingsParse.data.billing?.stripe_customer_id ?? null)
 		: null
+
+	// A checkout always starts a new Stripe subscription and nothing cancels the old one, so a
+	// workspace that already pays would be billed twice. Plan changes on a live subscription go
+	// through the billing portal. Incomplete is left out on purpose: that first payment never
+	// went through, and the person has to be able to try again.
+	// Read from the raw settings, not the parsed copy, so a settings blob that fails the parse cannot skip it.
+	const liveBilling = ((workspace.settings ?? {}) as WorkspaceSettings).billing
+	if (
+		liveBilling?.stripe_subscription_id &&
+		(liveBilling.status === 'active' || liveBilling.status === 'past_due')
+	) {
+		logger.warn('Checkout refused: workspace already has a live subscription', {
+			workspaceId,
+			plan,
+			status: liveBilling.status,
+		})
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				'This workspace already has a subscription. Change plan or fix payment from Manage subscription so you are not billed twice.',
+			),
+			409,
+		)
+	}
 
 	let stripeEnv: ReturnType<typeof readStripeEnv>
 	try {
