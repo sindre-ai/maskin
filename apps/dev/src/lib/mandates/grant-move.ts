@@ -26,7 +26,7 @@ import {
 	rungForLevelAndRow,
 } from './grant-migration'
 import { type BuiltGrants, type LiftInput, buildGrantRows } from './grant-move-rows'
-import { GRANTS_MOVED_KEY, isWorkspaceMoved } from './moved-marker'
+import { GRANTS_MOVED_KEY } from './moved-marker'
 import { groupTool, kindsForGroup } from './overview'
 import { loadMandateRows } from './rows'
 import type { MandateRowInput } from './types'

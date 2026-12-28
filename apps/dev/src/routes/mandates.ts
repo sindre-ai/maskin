@@ -133,6 +133,7 @@ const setRowRoute = createRoute({
 		},
 		400: { description: 'Bad row', content: { 'application/json': { schema: errorSchema } } },
 		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+		409: { description: 'Moved to grants', content: { 'application/json': { schema: errorSchema } } },
 	},
 })
 
@@ -202,6 +203,7 @@ const revokeRowRoute = createRoute({
 		400: { description: 'Bad request', content: { 'application/json': { schema: errorSchema } } },
 		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
 		404: { description: 'No such rule', content: { 'application/json': { schema: errorSchema } } },
+		409: { description: 'Moved to grants', content: { 'application/json': { schema: errorSchema } } },
 	},
 })
 

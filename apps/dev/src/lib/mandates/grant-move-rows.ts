@@ -135,7 +135,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 		for (const kind of kinds) {
 			const key = ownKey(seed.agentId, kind)
 			const prior = own.get(key)
-			const flags = [...seed.flags]
+			const flags: string[] = [...seed.flags]
 			if (prior) {
 				const rung = strictest(prior.rung, seed.rung)
 				if (prior.rung !== seed.rung) flags.push(FLAG_SHARED_CAPABILITY)
