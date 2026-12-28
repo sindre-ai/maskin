@@ -77,6 +77,7 @@ import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
+	sessionCreatedResponseSchema,
 	sessionListRowSchema,
 	sessionLogResponseSchema,
 	sessionNotifyResponseSchema,
@@ -95,6 +96,7 @@ import {
 import { loadSessionActivity } from '../lib/session-activity-query'
 import { redactSessionConfig } from '../lib/session-config-redaction'
 import { sessionFailureReason, shortFailureReason } from '../lib/session-failure-reason'
+import { registerStream } from '../lib/sse-registry'
 import { createTtlCache } from '../lib/ttl-cache'
 import { assertWorkspaceWriterRole, isWorkspaceWriter } from '../lib/workspace-auth'
 import { assertInWorkspace } from '../lib/workspace-scope'
@@ -198,8 +200,9 @@ const createSessionRoute = createRoute({
 	},
 	responses: {
 		201: {
-			content: { 'application/json': { schema: sessionResponseSchema } },
-			description: 'Session created',
+			content: { 'application/json': { schema: sessionCreatedResponseSchema } },
+			description:
+				'Session created. work says what the start did to the attempt record: its id and state, the session it runs in and the attempt it was queued behind. A start dropped because the agent already has a live session on the object returns that live session with work.session_id null.',
 		},
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -338,7 +341,11 @@ app.openapi(createSessionRoute, (async (c) => {
 		}
 		session = row
 	}
-	const created = serializeSession(session) as z.infer<typeof sessionResponseSchema>
+	const created = {
+		...serializeSession(session),
+		// Absent on an idempotency hit whose lookup failed; callers treat it as unknown.
+		...(handle.work ? { work: handle.work } : {}),
+	} as z.infer<typeof sessionCreatedResponseSchema>
 	// The work still runs when the chain is too deep; the caller is told nothing
 	// will be sent back, so it does not wait for a return that cannot come.
 	if (!link.linked && link.reason === 'hop_cap') {
@@ -3407,10 +3414,20 @@ app.get('/:id/logs/stream', async (c) => {
 		// than waiting up to 30 s for the next sleep to complete. Without this,
 		// the zombie handler holds the HTTP connection open, preventing
 		// fetchEventSource from detecting the disconnect and reconnecting.
+		// A copy of the app that is stopping ends this stream without a "done" frame, so the viewer
+		// reconnects with its last log id and the new copy replays what it missed (see
+		// lib/sse-registry.ts).
+		const unregister = registerStream(() => {
+			closed = true
+			sessionManager.off('log', handler)
+			resolveClose()
+			void stream.close()
+		})
 		stream.onAbort(() => {
 			closed = true
 			sessionManager.off('log', handler)
 			resolveClose()
+			unregister()
 		})
 
 		// Keep connection alive, but stop if session reached terminal state or
@@ -3431,6 +3448,7 @@ app.get('/:id/logs/stream', async (c) => {
 				break
 			}
 		}
+		unregister()
 	})
 })
 

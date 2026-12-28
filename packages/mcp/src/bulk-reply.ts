@@ -27,14 +27,15 @@ function pick(row: unknown, keys: readonly string[]): Record<string, unknown> {
 }
 
 /**
- * create_objects: id, $id, type, title, status, url and any warnings per created object,
- * no bodies. A warning is what the API says about the row it just saved (an email draft an
+ * create_objects: id, $id, type, title, status, url, the similar items and any warnings per created
+ * object, no bodies. The similar items are the closest existing objects of the same type (at most 5,
+ * id, title, status and url): the point of the reply, so a big batch keeps them. A warning is what the API says about the row it just saved (an email draft an
  * agent with no mailbox cannot send, for example), so dropping it in a big batch would silently
  * lose the one thing the caller needs to act on. It is short and usually absent.
  */
 export function slimCreatedNodes(nodes: unknown[]): Array<Record<string, unknown>> {
 	return nodes.map((node) =>
-		pick(node, ['id', '$id', 'type', 'title', 'status', 'url', 'warnings']),
+		pick(node, ['id', '$id', 'type', 'title', 'status', 'url', 'similar_items', 'warnings']),
 	)
 }
 
@@ -43,11 +44,24 @@ export function slimCreatedEdges(edges: unknown[]): Array<Record<string, unknown
 	return edges.map((edge) => pick(edge, ['id', 'type', 'sourceId', 'targetId']))
 }
 
-/** update_objects, create_objects: same results array, each entry without its echoed result. */
+/**
+ * What the API warned about the row an entry wrote (an email draft an agent with no mailbox cannot
+ * send, for example), or nothing. It is short and usually absent, so a slim reply keeps it: dropping
+ * it in a big batch would silently lose the one thing the caller needs to act on.
+ */
+function rowWarnings(result: unknown): unknown[] | undefined {
+	const warnings = (result as { warnings?: unknown } | null | undefined)?.warnings
+	return Array.isArray(warnings) && warnings.length > 0 ? warnings : undefined
+}
+
+/** update_objects, create_objects: same results array, each entry without its echoed result but with its warnings. */
 export function slimResults<T extends { result?: unknown }>(
 	results: T[],
-): Array<Omit<T, 'result'>> {
-	return results.map(({ result: _result, ...rest }) => rest)
+): Array<Omit<T, 'result'> & { warnings?: unknown[] }> {
+	return results.map(({ result, ...rest }) => {
+		const warnings = rowWarnings(result)
+		return warnings ? { ...rest, warnings } : rest
+	})
 }
 
 /** update_loop: the loop row reduced to what says which loop it was. */
@@ -67,7 +81,7 @@ export function wantsReceipt(config: { omitHeroCard?: boolean }, fullReply?: boo
 	return config.omitHeroCard === true && fullReply !== true
 }
 
-const RECEIPT_KEYS = ['id', 'type', 'title', 'status', 'url', 'updatedAt'] as const
+const RECEIPT_KEYS = ['id', 'type', 'title', 'status', 'url', 'updatedAt', 'warnings'] as const
 
 /** update_objects, create_objects: each entry keeps its id and outcome, its result cut to the receipt. */
 export function receiptResults<T extends { result?: unknown }>(results: T[]): T[] {

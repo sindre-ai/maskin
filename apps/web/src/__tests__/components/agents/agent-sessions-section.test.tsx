@@ -34,7 +34,7 @@ vi.mock('@/hooks/use-sessions', () => ({
 
 const triggersData = vi.fn((): { id: string; name: string }[] => [])
 vi.mock('@/hooks/use-triggers', () => ({
-	useTriggers: () => ({ data: triggersData() }),
+	useTriggerSummaries: () => ({ data: triggersData() }),
 }))
 
 vi.mock('@/components/agents/session-panel', () => ({
@@ -399,7 +399,7 @@ describe('AgentSessionsSection', () => {
 		sessionsData.mockReturnValue([
 			buildSessionResponse({ id: 's-live', actorId: 'agent-p', status: 'running' }),
 		])
-		pauseSessionMutate.mockImplementation((_id, opts) => opts.onError(new Error('boom')))
+		pauseSessionMutate.mockImplementation((_id, opts) => opts.onError(new Error('')))
 		render(<AgentSessionsSection agent={agent} />, { wrapper: createWorkspaceWrapper() })
 
 		await userEvent.click(screen.getAllByRole('button', { name: /^pause$/i })[0])

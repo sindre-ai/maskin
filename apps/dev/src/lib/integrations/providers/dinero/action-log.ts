@@ -102,8 +102,12 @@ export function dineroCallRefusal(tool: string, args: unknown, full = false): st
 	return `${tool} needs the timestamp of the voucher version you looked at (from get_purchase_voucher or get_invoice). Read the voucher again, then call ${tool} with that timestamp. Nothing was sent to Dinero.`
 }
 
-/** The text of the answer to one tools/call, or null when it cannot be read. */
-export function toolAnswerText(responseText: string, requestId: unknown): string | null {
+/** The text of the answer to one tools/call, or null when it cannot be read. Cut at limit characters. */
+export function toolAnswerText(
+	responseText: string,
+	requestId: unknown,
+	limit: number = RESULT_LIMIT,
+): string | null {
 	let messages: unknown[]
 	try {
 		messages = responseText.trimStart().startsWith('{')
@@ -122,7 +126,7 @@ export function toolAnswerText(responseText: string, requestId: unknown): string
 		.map((part) => (part && typeof part === 'object' ? (part as { text?: unknown }).text : null))
 		.filter((t): t is string => typeof t === 'string')
 		.join('\n')
-	return text.length > 0 ? text.slice(0, RESULT_LIMIT) : null
+	return text.length > 0 ? text.slice(0, limit) : null
 }
 
 /**
@@ -144,6 +148,8 @@ export async function recordDineroAction(p: {
 	workspaceId: string
 	actorId: string
 	sessionId: string | undefined
+	/** The voucher as read before a guarded delete (see BridgeResult.voucherBefore). */
+	voucherBefore?: unknown
 }): Promise<void> {
 	try {
 		const text = await p.upstream.clone().text()
@@ -161,6 +167,8 @@ export async function recordDineroAction(p: {
 				result: toolAnswerText(text, p.requestId),
 				access_level: p.full ? 'full' : 'draft',
 				session_id: p.sessionId ?? null,
+				// The whole voucher, uncut: it is what a wrong delete is recreated from.
+				...(p.voucherBefore === undefined ? {} : { voucher_before_delete: p.voucherBefore }),
 			},
 		})
 	} catch (err) {

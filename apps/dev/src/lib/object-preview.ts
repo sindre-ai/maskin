@@ -12,6 +12,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm'
 import { readAttachmentIds } from './email-attachments'
 import { listProviders } from './integrations/registry'
 import type { DeliverableBodyBlock, DeliverableField, DeliverableKind } from './integrations/types'
+import { openLinks } from './relationship-links'
 
 /**
  * The `preview` of an object, computed from its current text and `metadata.kind`.
@@ -306,6 +307,7 @@ export async function loadPreviewMedia(
 		.innerJoin(files, eq(files.id, relationships.targetId))
 		.where(
 			and(
+				openLinks,
 				eq(relationships.sourceType, 'object'),
 				eq(relationships.sourceId, objectId),
 				eq(relationships.targetType, 'file'),

@@ -63,6 +63,39 @@ export const TERMINAL_STATUSES_BY_TYPE: Record<string, string[]> = {
 }
 
 /**
+ * Status names that end an object's story in a workspace-defined type nobody listed above. Used
+ * only to derive a default `closed_statuses` entry for a loop: a name counts when the type
+ * actually has it.
+ */
+const GENERIC_CLOSED_STATUS_NAMES = [
+	'done',
+	'completed',
+	'resolved',
+	'closed',
+	'cancelled',
+	'discarded',
+	'rejected',
+	'won',
+	'lost',
+	'deprecated',
+	'archived',
+]
+
+/**
+ * The default `closed_statuses` entry for one object type: the built-in terminal list when the
+ * type has one, otherwise the generic closing names. With `workspaceStatuses` (the type's status
+ * list in the workspace settings) only statuses the type really has are kept. An empty result
+ * means no default can be derived and the caller has to ask for an explicit list.
+ */
+export function defaultClosedStatuses(
+	type: string,
+	workspaceStatuses?: readonly string[],
+): string[] {
+	const base = TERMINAL_STATUSES_BY_TYPE[type] ?? GENERIC_CLOSED_STATUS_NAMES
+	return workspaceStatuses ? base.filter((s) => workspaceStatuses.includes(s)) : [...base]
+}
+
+/**
  * Loop statuses: one ladder of trust that every surface (API, MCP tools, web,
  * iPhone, chat routing, next steps) shares. A loop starts as a `draft` (set
  * up, nothing fires), earns autonomy as it proves itself (`pilot` →
@@ -105,15 +138,27 @@ export function loopStatusTurnsTriggersOff(status: string | null | undefined): b
 }
 
 export {
+	DEFAULT_LOOP_TARGET_PERIOD_UNIT,
+	LOOP_TARGET_PERIOD_UNITS,
+	loopTargetPeriodUnitSchema,
 	loopTargetReadingSchema,
 	loopTargetSchema,
 	loopTargetSourceSchema,
 	loopTargetViewSchema,
+	targetPeriodUnit,
 	type LoopTarget,
+	type LoopTargetPeriodUnit,
 	type LoopTargetReading,
 	type LoopTargetSource,
 	type LoopTargetView,
 } from './loop-targets'
+
+/**
+ * Id of an existing item of the same type that this new item may repeat. The create answer lists
+ * the closest such items (`similar_items`); naming one here links the new item to it with a
+ * `duplicates` link marked pending, for a person to confirm or remove. Nothing is merged.
+ */
+export const possibleDuplicateOfSchema = z.string().uuid()
 
 export const createObjectSchema = z.object({
 	id: z.string().uuid().optional(),
@@ -123,6 +168,7 @@ export const createObjectSchema = z.object({
 	status: z.string(),
 	metadata: safeMetadataSchema.optional(),
 	driver: z.string().uuid().optional(),
+	possible_duplicate_of: possibleDuplicateOfSchema.optional(),
 })
 
 export const updateObjectSchema = z.object({

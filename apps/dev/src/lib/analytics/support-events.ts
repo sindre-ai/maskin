@@ -2,6 +2,7 @@ import type { Database, Transaction } from '@maskin/db'
 import { objects, relationships } from '@maskin/db/schema'
 import { and, eq, inArray, or } from 'drizzle-orm'
 import { logger } from '../logger'
+import { openLinks } from '../relationship-links'
 import { capturePosthogEvent } from './posthog'
 
 // Customer reports reach Maskin as an insight with this source. Internal
@@ -70,6 +71,7 @@ export async function trackSupportItemResolved(
 			.from(relationships)
 			.where(
 				and(
+					openLinks,
 					inArray(relationships.type, LINK_TYPES),
 					or(
 						and(eq(relationships.sourceId, p.taskId), eq(relationships.targetType, 'object')),

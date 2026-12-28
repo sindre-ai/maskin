@@ -10,12 +10,17 @@ import type { Database } from '@maskin/db'
 import {
 	actors,
 	apiKeys,
+	commentMentions,
+	conversationParticipants,
 	deviceAuthCodes,
 	deviceTokens,
 	forYouDismissals,
+	jobGoAheads,
 	liveActivityCards,
 	liveActivityFollows,
 	liveActivityTokens,
+	messageReactions,
+	messageThreadReads,
 	notificationPreferences,
 	notifications,
 	oauthGrants,
@@ -27,14 +32,20 @@ import {
 	starState,
 	subscriptions,
 	userDisplaySettings,
+	voiceSessions,
 	webPushSubscriptions,
+	workspaceInvitations,
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
 import { accountDeletionPreviewSchema, deleteAccountSchema } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { accountDeletionPreview, isSoleHuman } from '../lib/account-deletion'
+import {
+	disconnectIntegrationsOfDeletedActor,
+	finishIntegrationDisconnects,
+} from '../lib/account-integrations'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
@@ -56,7 +67,11 @@ import type { SessionManager } from '../services/session-manager'
 // What deletion does, and does not do:
 //   - It ERASES the person: name, email, password and API key are overwritten, so the account can
 //     no longer sign in, the email is free to register again, and nothing identifies them.
-//   - It removes their memberships, read/star/subscription state, inbox and display settings.
+//   - It removes their memberships, read/star/subscription state, inbox and display settings, chat
+//     membership, reactions and read pointers, mentions, job go-aheads and voice calls, and blanks
+//     their address on invitations. The list is shared with the data request scripts.
+//   - It disconnects the integrations they connected (their mail or LinkedIn login and the like): the
+//     secret is wiped, the row is marked as needing a reconnect and the workspace owners are told.
 //   - It does NOT delete what they wrote or created. Objects, comments, messages and files belong
 //     to the workspaces they were made in; they stay, attributed to "Deleted user". Rewriting other
 //     people's workspaces is not ours to do, and the actor row is what keeps those records intact.
@@ -239,6 +254,37 @@ app.openapi(deleteRoute, async (c) => {
 		// Receipt intakes hold the person's receiving address and allowed senders; their command keys
 		// cascade with them. Receipt files already saved stay as ordinary files of the flow.
 		await tx.delete(receiptIntakes).where(eq(receiptIntakes.createdBy, actorId))
+		// The person's own activity on content that stays (chats, comments, jobs). The rows hang on
+		// kept messages, conversations and objects, but they are theirs: read pointers, reactions,
+		// chat membership (join, mute, read), who was mentioned (no foreign key), their yes for a
+		// job, and their voice calls (tool calls cascade; any transcript file in storage stays).
+		await tx.delete(messageThreadReads).where(eq(messageThreadReads.actorId, actorId))
+		await tx.delete(messageReactions).where(eq(messageReactions.actorId, actorId))
+		await tx.delete(conversationParticipants).where(eq(conversationParticipants.actorId, actorId))
+		await tx.delete(commentMentions).where(eq(commentMentions.actorId, actorId))
+		await tx.delete(jobGoAheads).where(eq(jobGoAheads.grantedBy, actorId))
+		await tx.delete(voiceSessions).where(eq(voiceSessions.humanActorId, actorId))
+		// Invitations to other people's workspaces keep their row but not the person's address. The
+		// column is not null and pending addresses are unique per workspace, so each row gets its own
+		// placeholder instead of an empty string.
+		if (actor.email) {
+			await tx
+				.update(workspaceInvitations)
+				.set({
+					email: sql`'deleted-' || ${workspaceInvitations.id}::text || '@deleted.invalid'`,
+					updatedAt: new Date(),
+				})
+				.where(sql`lower(${workspaceInvitations.email}) = lower(${actor.email})`)
+		}
+
+		// A connected account holds the person's own login, which would keep working after they go.
+		// Runs after the purge (a purged workspace's integrations are already gone) and after the
+		// memberships are removed (so the person is not told about their own deletion).
+		const disconnectedIntegrations = await disconnectIntegrationsOfDeletedActor(
+			tx,
+			actorId,
+			purgedIds,
+		)
 
 		// The row stays (records elsewhere reference it) but nothing about the person does. Every
 		// key is revoked, then its hash row erased, and the legacy plaintext column is cleared; null
@@ -272,6 +318,7 @@ app.openapi(deleteRoute, async (c) => {
 		return {
 			kind: 'deleted' as const,
 			revokedKeyHashes,
+			disconnectedIntegrations,
 			workspaceIds: memberships.map((m) => m.workspaceId).filter((id) => !purgedIds.has(id)),
 			purged,
 		}
@@ -293,6 +340,8 @@ app.openapi(deleteRoute, async (c) => {
 	evictActor(actorId)
 	// The eviction inside the transaction can be undone by a request that lands before the commit.
 	for (const keyHash of result.revokedKeyHashes) evictApiKeyHash(keyHash)
+	// Best effort and after the commit: the secrets are already gone from our database.
+	await finishIntegrationDisconnects(db, actorId, result.disconnectedIntegrations)
 	for (const workspaceId of result.workspaceIds) evictMembership(actorId, workspaceId)
 	for (const p of result.purged) {
 		evictPurgedWorkspace(p.workspaceId, p.result)
@@ -304,6 +353,7 @@ app.openapi(deleteRoute, async (c) => {
 		actorId,
 		workspaces: result.workspaceIds.length,
 		deletedWorkspaces: result.purged.length,
+		disconnectedIntegrations: result.disconnectedIntegrations.length,
 	})
 	return c.json({ deleted: true as const }, 200)
 })

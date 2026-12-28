@@ -1,6 +1,6 @@
 import type { InfiniteData, InvalidateQueryFilters, QueryClient } from '@tanstack/react-query'
 import type { MessagesListResponse } from './api'
-import { queryKeys } from './query-keys'
+import { canGainNewFile, queryKeys } from './query-keys'
 import type { SSEEvent } from './sse'
 
 const SESSION_COMPLETION_ACTIONS = new Map<string, 'completed' | 'failed' | 'timeout'>([
@@ -427,6 +427,16 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 			invalidate(queryClient, { queryKey: ['agent-skill-attachments'] })
 			break
 		case 'file':
+			if (event.action === 'created') {
+				// A new file cannot change one already on screen. Refetching every mounted image
+				// and attachment lookup per upload made a chat with many uploads reload each file
+				// once per upload, so only the lists that could gain it refresh.
+				invalidate(queryClient, {
+					queryKey: queryKeys.files.all(workspaceId),
+					predicate: canGainNewFile,
+				})
+				break
+			}
 			// all() is a prefix of detail() so this covers both list and detail queries.
 			invalidate(queryClient, { queryKey: queryKeys.files.all(workspaceId) })
 			break

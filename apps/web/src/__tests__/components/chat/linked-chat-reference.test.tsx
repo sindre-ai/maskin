@@ -65,19 +65,18 @@ describe('ChatReferenceCard', () => {
 		return view
 	}
 
-	it('shows tile in the conversation colours, eyebrow, title, last message, people and footer', () => {
+	it('shows tile in the conversation colours, eyebrow, title and last message, and no people or footer', () => {
 		useLinkedChat.mockReturnValue(chat())
 		renderCard()
 		const eyebrow = screen.getByText('Chat', { selector: '.eyebrow' })
 		expect(eyebrow.previousElementSibling?.className).toContain('bg-type-conversation-bg')
 		expect(screen.getByText('Launch plan')).toBeInTheDocument()
 		expect(screen.getByText('Forge: Shipped the fix')).toBeInTheDocument()
-		expect(screen.getByText('People')).toBeInTheDocument()
-		// The other people first, you last.
-		expect(screen.getByText('Ada, Forge, Me')).toBeInTheDocument()
-		// The last author is in the footer, with the time.
-		expect(screen.getAllByText('Forge').length).toBeGreaterThan(0)
-		expect(screen.getByText(/Updated/)).toBeInTheDocument()
+		// The face is the title and the last words: no People row, no author footer, no time.
+		expect(screen.queryByText('People')).not.toBeInTheDocument()
+		expect(screen.queryByText('Ada, Forge, Me')).not.toBeInTheDocument()
+		expect(screen.queryByText('Forge')).not.toBeInTheDocument()
+		expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
 		expect(document.querySelector('[data-linked-card]')).not.toBeNull()
 	})
 
@@ -88,10 +87,10 @@ describe('ChatReferenceCard', () => {
 		expect(screen.queryByText('Archived')).not.toBeInTheDocument()
 	})
 
-	it('shows Pinned', () => {
+	it('does not show Pinned', () => {
 		useLinkedChat.mockReturnValue(chat({ pinned: true }))
 		renderCard()
-		expect(screen.getByText('Pinned')).toBeInTheDocument()
+		expect(screen.queryByText('Pinned')).not.toBeInTheDocument()
 	})
 
 	it('shows Archived, also for a chat that is pinned as well', () => {
@@ -109,31 +108,12 @@ describe('ChatReferenceCard', () => {
 		expect(screen.getByText('You: On it')).toBeInTheDocument()
 	})
 
-	it('lists two people by name', () => {
-		useLinkedChat.mockReturnValue(
-			chat({ participants: [person('a', 'Ada'), person('f', 'Forge')] }),
-		)
-		renderCard()
-		expect(screen.getByText('Ada, Forge')).toBeInTheDocument()
-	})
-
-	it('counts the rest after three of five people', () => {
-		useLinkedChat.mockReturnValue(
-			chat({
-				participants: ['Ada', 'Bo', 'Cy', 'Di', 'Ed'].map((name) => person(name, name)),
-			}),
-		)
-		renderCard()
-		expect(screen.getByText('Ada, Bo, Cy +2')).toBeInTheDocument()
-	})
-
 	it('leaves the last message and the author out for an empty chat', () => {
 		useLinkedChat.mockReturnValue(chat({ lastMessage: null }))
 		renderCard()
 		expect(screen.getByText('Launch plan')).toBeInTheDocument()
 		expect(screen.queryByText(/Shipped/)).not.toBeInTheDocument()
 		expect(screen.queryByText('Forge')).not.toBeInTheDocument()
-		expect(screen.getByText(/Updated/)).toBeInTheDocument()
 	})
 
 	it('never shows an unread count', () => {

@@ -196,6 +196,32 @@ export class InputQueue {
 		return seq
 	}
 
+	/**
+	 * Acknowledge turns the guest has already fed to the CLI, without waiting
+	 * for it to re-dial.
+	 *
+	 * The server heartbeats the stream every 30s, so a healthy guest never hits
+	 * its 90s idle timeout and may hold one connection for the whole session.
+	 * `after` on a re-dial is then the only ack it ever sends, and it stays 0:
+	 * the stall detector's `undelivered` arm sees a live, working session as
+	 * one that never received its turn. The guest therefore also reports its
+	 * mark here right after each turn reaches the CLI's stdin.
+	 *
+	 * Same epoch rule as `registerStream`: a mark from another seq space names
+	 * turns this process never sent, so it is ignored. Returns whether it was
+	 * applied.
+	 */
+	acknowledge(sessionId: string, seq: number, epoch?: string): boolean {
+		if (epoch !== undefined && epoch !== this.epoch) return false
+		this.ack(sessionId, seq)
+		this.observe('turn acked', {
+			sessionId,
+			ackedThrough: seq,
+			unacked: this.unacked.get(sessionId)?.length ?? 0,
+		})
+		return true
+	}
+
 	/** Discard every turn up to and including `seq`. */
 	private ack(sessionId: string, seq: number): void {
 		if (seq <= 0) return

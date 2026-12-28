@@ -4,6 +4,7 @@ import { useObject } from '@/hooks/use-objects'
 import type { NextStep } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { COPENHAGEN_TIME_ZONE } from '@/lib/cron'
+import type { ContinuationStopReason, NextStepContinuation } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -11,6 +12,31 @@ import type { ReactNode } from 'react'
 /** True when an open step is past its due time. A blocked step waits on something named. */
 export function isNextStepOverdue(step: Pick<NextStep, 'status' | 'due_at'>, now = Date.now()) {
 	return step.status === 'open' && new Date(step.due_at).getTime() < now
+}
+
+const STOP_PHRASES: Record<ContinuationStopReason, (detail: string | null) => string | null> = {
+	done: () => 'nothing left to do',
+	blocked_on_person: (d) => `waiting on ${d ?? 'a person'}`,
+	blocked_on_object: (d) => `waiting on ${d ?? 'another item'}`,
+	waiting_with_reason: (d) => (d ? `waiting for ${d}` : 'waiting'),
+	cap_in_a_row: () => 'reached the limit of runs in a row',
+	cap_per_day: () => 'reached the daily run limit',
+	cap_cost: () => 'reached the daily cost limit',
+	nothing_changed: () => 'the last runs changed nothing',
+	paused: () => 'the agent is paused',
+	not_applicable: () => null,
+}
+
+/** The one line under the next step: how often the platform started the agent today, and why it last stopped. */
+export function continuationLine(c: NextStepContinuation | null | undefined): string | null {
+	if (!c) return null
+	const parts: string[] = []
+	if (c.sessions_today > 0) {
+		parts.push(`Ran ${c.sessions_today} ${c.sessions_today === 1 ? 'time' : 'times'} today.`)
+	}
+	const phrase = c.last_stop_reason ? STOP_PHRASES[c.last_stop_reason](c.last_stop_detail) : null
+	if (phrase) parts.push(`Last stopped: ${phrase}.`)
+	return parts.length > 0 ? parts.join(' ') : null
 }
 
 function formatDue(iso: string): string {
@@ -33,13 +59,22 @@ function formatDue(iso: string): string {
  */
 export function NextStepBlock({
 	step,
+	continuation,
 	workspaceId,
 }: {
 	step: NextStep | null | undefined
+	continuation?: NextStepContinuation | null
 	workspaceId: string
 }) {
 	const { data: actors } = useActors(workspaceId, { enabled: !!step })
-	if (!step) return null
+	const line = continuationLine(continuation)
+	if (!step) {
+		return line ? (
+			<p data-continuation className="mt-3 text-[11.5px] leading-[1.45] text-muted-foreground">
+				{line}
+			</p>
+		) : null
+	}
 
 	const owner = actors?.find((a) => a.id === step.owner_id)
 	const overdue = isNextStepOverdue(step)
@@ -74,6 +109,11 @@ export function NextStepBlock({
 				</span>
 			</div>
 			{step.status === 'blocked' && <BlockedOn step={step} workspaceId={workspaceId} />}
+			{line && (
+				<p data-continuation className="mt-1.5 text-[11.5px] leading-[1.45] text-muted-foreground">
+					{line}
+				</p>
+			)}
 		</section>
 	)
 }

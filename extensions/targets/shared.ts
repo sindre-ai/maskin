@@ -19,6 +19,8 @@ export const TARGET_FIELDS: FieldDefinition[] = [
 	{ name: 'source', type: 'text' },
 	{ name: 'actual', type: 'number' },
 	{ name: 'target', type: 'number' },
+	// Whether `target` is per day, per week or per month. Empty reads as week.
+	{ name: 'period_unit', type: 'enum', values: ['day', 'week', 'month'] },
 ]
 
 /**

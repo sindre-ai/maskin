@@ -76,7 +76,7 @@ describe('the capability grants table', () => {
 		await expect(db.insert(capabilityGrants).values(exception)).rejects.toThrow()
 	})
 
-	// An own grant with no agent is the default row (migration 0206), tested under its own heading.
+	// An own grant with no agent is the default row (migration 0216), tested under its own heading.
 	it('refuses an own grant with a scope or a cap', async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
 		const agent = await insertAgent(ws.id)

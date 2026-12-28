@@ -6,10 +6,13 @@ import { actors, workspaceMembers, workspaceOnboardingPrompts, workspaces } from
 import { getAllModules } from '@maskin/module-sdk'
 import {
 	type ItemTypeSettings,
+	type TypeRules,
 	WORKSPACE_ADMIN_DIFF_FIELDS,
 	WORKSPACE_COACH_DEFAULT,
 	WORKSPACE_UPDATE_DIFF_FIELDS,
 	applyItemType,
+	checkFieldCaps,
+	checkParentTypes,
 	computeChanges,
 	createWorkspaceSchema,
 	deleteWorkspaceSchema,
@@ -26,6 +29,10 @@ import { and, count, eq, inArray } from 'drizzle-orm'
 import { isPayingWorkspace } from '../lib/analytics/paying-workspace'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isInternalWorkspace, isTeamActor } from '../lib/analytics/team-member'
+import {
+	resolveTypeRuleCreatedVia,
+	trackCustomTypeCreated,
+} from '../lib/analytics/type-rule-events'
 import { isEnterprise, isEnterpriseActor } from '../lib/enterprise'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { euOnlyConfigProblem, isEuOnlyLlm } from '../lib/eu-only-llm'
@@ -46,6 +53,7 @@ import { errorSchema, idParamSchema, workspaceResponseSchema } from '../lib/open
 import { serialize, serializeArray } from '../lib/serialize'
 import { getStripeClient, readStripeEnv } from '../lib/stripe'
 import { newWorkspaceNeedsCard } from '../lib/trial-card'
+import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
 import type { WorkspaceSettings } from '../lib/types'
 import {
 	isWorkspaceHumanAdminOrOwner,
@@ -69,6 +77,7 @@ import {
 	describePurgeFailure,
 	evictPurgedWorkspace,
 	purgeWorkspace,
+	purgeWorkspaceComputers,
 	purgeWorkspaceInBatches,
 	purgeWorkspaceStorage,
 	stopPurgedSessions,
@@ -76,9 +85,16 @@ import {
 import { workspaceForCaller } from '../lib/workspace-redaction'
 import { openWorkspaceLlmSecrets, sealWorkspaceLlmSecrets } from '../lib/workspace-secrets'
 import type { AgentStorageManager } from '../services/agent-storage'
+import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
 import { leaveSupportChatsQuietly, syncSupportChatMembersQuietly } from '../services/support-relay'
+import { backfillLiveSessions, readWorkItemsMode } from '../services/work-service'
+import { buildShadowReport } from '../services/work-shadow-report'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
+import {
+	type WorkspaceDesktopService,
+	createWorkspaceDesktopService,
+} from '../services/workspace-desktop'
 
 type WorkspaceBilling = WorkspaceSettings['billing']
 
@@ -90,6 +106,8 @@ type Env = {
 		agentStorage: AgentStorageManager
 		sessionManager: SessionManager
 		storageProvider?: StorageProvider
+		// Set by tests to point the delete at a stand-in agent host; otherwise built from the database.
+		workspaceDesktops?: Pick<WorkspaceDesktopService, 'list' | 'remove'>
 	}
 }
 
@@ -537,6 +555,11 @@ const updateWorkspaceRoute = createRoute({
 			description: 'Workspace not found, or the caller is not a member of it',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		409: {
+			description:
+				'work_items_mode enforce was refused: the shadow report shows a cron that would lose fires or a job that would be dropped',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 	},
 })
 
@@ -571,15 +594,44 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		body.settings !== undefined &&
 		'agent_daily_budget' in body.settings &&
 		!isDeepStrictEqual(body.settings.agent_daily_budget, existingSettings.agent_daily_budget)
+	// The work items switch decides whether every agent start is recorded, so it is an admin call.
+	const changesWorkItemsMode =
+		body.settings !== undefined &&
+		'work_items_mode' in body.settings &&
+		body.settings.work_items_mode !== existingSettings.work_items_mode
+	// A type's description, agent rule, field limit and allowed links change what every agent and
+	// member can do, so they are an admin surface too. A value equal to the stored one is not a change.
+	const storedTypeRules = (existingSettings.type_rules ?? {}) as TypeRules
+	const changesTypeRules =
+		body.settings?.type_rules !== undefined &&
+		!isDeepStrictEqual(body.settings.type_rules, storedTypeRules)
 	const callerIsHumanAdminOrOwner = await isWorkspaceHumanAdminOrOwner(db, actorId, id)
-	if ((changesName || changesLlm || changesAgentBudget) && !callerIsHumanAdminOrOwner) {
+	if (
+		(changesName || changesLlm || changesAgentBudget || changesTypeRules || changesWorkItemsMode) &&
+		!callerIsHumanAdminOrOwner
+	) {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				'Only a workspace admin or owner can change the workspace name, LLM credentials or the agent daily budget',
+				"Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget, a type's rules or the work items mode",
 			),
 			403,
 		)
+	}
+
+	// Enforce starts coalescing real starts, so it stays off while the shadow report shows a cron that
+	// would lose fires or a job that would be dropped (docs/reference/work.md).
+	if (changesWorkItemsMode && body.settings?.work_items_mode === 'enforce') {
+		const report = await buildShadowReport(db, id)
+		if (report.enforceBlockers.length > 0) {
+			return c.json(
+				createApiError(
+					'CONFLICT',
+					`Enforce is refused: ${report.enforceBlockers.join('; ')}. Run work-shadow-report.ts to read the full report.`,
+				),
+				409,
+			)
+		}
 	}
 
 	// claude_oauth has its own locked, slot-aware, audited read-modify-write
@@ -638,6 +690,41 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		if (patchSettings) {
 			const { daily_budget: _storedUnchanged, ...withoutDailyBudget } = patchSettings
 			patchSettings = withoutDailyBudget
+		}
+	}
+
+	// A type cannot get more fields than its limit, and the parent rules hold. Types already over
+	// their limit keep every field and only cannot add. The limits that count are the ones after this
+	// save, so a limit can be raised and a field added together. A field a type inherits counts too.
+	if (body.settings?.field_definitions || body.settings?.type_rules) {
+		const afterFieldDefs = (body.settings.field_definitions ??
+			existingSettings.field_definitions) as Record<string, unknown[]> | undefined
+		const afterRules = (body.settings.type_rules ?? storedTypeRules) as TypeRules
+		const refusals = [
+			...checkFieldCaps(
+				existingSettings.field_definitions as Record<string, unknown[]> | undefined,
+				afterFieldDefs,
+				afterRules,
+				storedTypeRules,
+			),
+			...checkParentTypes(
+				{
+					field_definitions: existingSettings.field_definitions as
+						| Record<string, unknown[]>
+						| undefined,
+					type_rules: storedTypeRules,
+				},
+				{ field_definitions: afterFieldDefs, type_rules: afterRules },
+			),
+		]
+		if (refusals.length > 0) {
+			reportTypeRuleRefusals(refusals, {
+				workspaceId: id,
+				actorId,
+				actorType: c.get('actorType'),
+				header: (name) => c.req.header(name),
+			})
+			return c.json(typeRuleRefusalBody(refusals), 400)
 		}
 	}
 
@@ -754,6 +841,13 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		},
 	})
 
+	// Switching work items on: sessions already live get a record each, so the claim holds from
+	// the first minute. Not awaited long: it reads at most a few hundred rows.
+	if (changesWorkItemsMode) {
+		const newMode = readWorkItemsMode(updated.settings)
+		if (newMode !== 'off') await backfillLiveSessions(db, id, newMode)
+	}
+
 	return c.json(
 		serializeWorkspace(updated, callerIsHumanAdminOrOwner) as z.infer<
 			typeof workspaceResponseSchema
@@ -856,11 +950,19 @@ app.openapi(createItemTypeRoute, (async (c) => {
 		}
 		const planned = planItemType(body, current, moduleTypeIds)
 		if (!planned.ok) return { kind: 'refused' as const, error: planned.error }
+		const patch = applyItemType(current, planned.plan)
+		// A new type's properties count against the field limit like any other field.
+		const capRefusals = checkFieldCaps(
+			current.field_definitions,
+			patch.field_definitions,
+			stored.type_rules as TypeRules | undefined,
+		)
+		if (capRefusals.length > 0) return { kind: 'capped' as const, refusals: capRefusals }
 
 		await tx
 			.update(workspaces)
 			.set({
-				settings: { ...stored, ...applyItemType(current, planned.plan) },
+				settings: { ...stored, ...patch },
 				updatedAt: new Date(),
 			})
 			.where(eq(workspaces.id, id))
@@ -886,6 +988,15 @@ app.openapi(createItemTypeRoute, (async (c) => {
 	if (outcome.kind === 'missing') {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
+	if (outcome.kind === 'capped') {
+		reportTypeRuleRefusals(outcome.refusals, {
+			workspaceId: id,
+			actorId,
+			actorType: c.get('actorType'),
+			header: (name) => c.req.header(name),
+		})
+		return c.json(typeRuleRefusalBody(outcome.refusals), 400)
+	}
 	if (outcome.kind === 'refused') {
 		const status = outcome.error.code === 'clash' ? 409 : 400
 		return c.json(
@@ -897,6 +1008,12 @@ app.openapi(createItemTypeRoute, (async (c) => {
 		)
 	}
 	const { plan } = outcome
+	void trackCustomTypeCreated({
+		workspaceId: id,
+		actorId,
+		actorType: c.get('actorType'),
+		createdVia: resolveTypeRuleCreatedVia(c.req.header('x-client-source')),
+	})
 	return c.json(
 		{
 			id: plan.id,
@@ -1074,19 +1191,21 @@ app.openapi(updateWorkspaceOnboardingRoute, (async (c) => {
 			.limit(1)
 
 		if (coach && !shouldSkipOnboardingKickoff()) {
-			c.get('sessionManager')
-				.createSession(id, {
-					actorId: coach.id,
-					actionPrompt:
-						'A workspace has been enabled for onboarding (onboarding_enabled flipped to true). Run the workspace-observer-onboarding skill.\n\nBefore starting: check whether this workspace already has an onboarding_session object. If one exists, exit silently.\n\nIf none exists, follow the workspace-observer-onboarding skill to:\n1. Create the onboarding_session object.\n2. Subscribe the workspace owner.\n3. Post the five context prompts in sequence, waiting for each reply before the next.\n4. For each reply, call create_objects ONCE with both the knowledge node and the `about` edge in the same batch — owner-targeted prompts (product_vision, icp, first_bet_hypothesis, customer_evidence) edge to the workspace owner\'s actor id; the north_star_metric prompt edges to the workspace id. Populate metadata.source = "workspace_onboarding", subject_kind, subject_id, claim, confidence, valid_from, valid_to per the skill. Do NOT write to the actor\'s memory field.\n5. Close the session when all prompts are answered (or after 24h).',
-					createdBy: actorId,
-					// Onboarding kickoff — spawned on workspace flip, not on
-					// any originating object. Explicit null/null.
-					initiatedFromObjectId: null,
-				})
-				.catch((err) =>
-					logger.error('Failed to create onboarding session', { workspaceId: id, err }),
-				)
+			startSession({
+				workspaceId: id,
+				actorId: coach.id,
+				// Platform-made, so the admission gate can neither hold nor refuse it: onboarding
+				// never waits on a daily budget.
+				callerKind: 'internal',
+				actionPrompt:
+					'A workspace has been enabled for onboarding (onboarding_enabled flipped to true). Run the workspace-observer-onboarding skill.\n\nBefore starting: check whether this workspace already has an onboarding_session object. If one exists, exit silently.\n\nIf none exists, follow the workspace-observer-onboarding skill to:\n1. Create the onboarding_session object.\n2. Subscribe the workspace owner.\n3. Post the five context prompts in sequence, waiting for each reply before the next.\n4. For each reply, call create_objects ONCE with both the knowledge node and the `about` edge in the same batch — owner-targeted prompts (product_vision, icp, first_bet_hypothesis, customer_evidence) edge to the workspace owner\'s actor id; the north_star_metric prompt edges to the workspace id. Populate metadata.source = "workspace_onboarding", subject_kind, subject_id, claim, confidence, valid_from, valid_to per the skill. Do NOT write to the actor\'s memory field.\n5. Close the session when all prompts are answered (or after 24h).',
+				createdBy: actorId,
+				// Onboarding kickoff — spawned on workspace flip, not on
+				// any originating object. Explicit null/null.
+				initiatedFromObjectId: null,
+			}).catch((err) =>
+				logger.error('Failed to create onboarding session', { workspaceId: id, err }),
+			)
 		}
 	}
 
@@ -1910,6 +2029,10 @@ app.openapi(deleteWorkspaceRoute, (async (c) => {
 			evictPurgedWorkspace(workspaceId, outcome.result)
 			await stopPurgedSessions(c.get('sessionManager'), outcome.result)
 			await purgeWorkspaceStorage(c.get('storageProvider'), workspaceId, outcome.result)
+			await purgeWorkspaceComputers(
+				c.get('workspaceDesktops') ?? createWorkspaceDesktopService(db),
+				workspaceId,
+			)
 			return c.json({ deleted: true as const }, 200)
 	}
 }) as RouteHandler<typeof deleteWorkspaceRoute, Env>)

@@ -86,7 +86,7 @@ describe('FilePreview, page look', () => {
 		expect(screen.getByRole('button', { name: 'Show all' })).toBeInTheDocument()
 	})
 
-	it('shows driver, what it is attached to and its age above the title, and skips what is missing', () => {
+	it('has no Driver and Attached line and no size: the eyebrow carries the kind', () => {
 		attachers.mockReturnValue([
 			{
 				id: 'o1',
@@ -96,17 +96,12 @@ describe('FilePreview, page look', () => {
 				targetArchived: false,
 			},
 		])
-		const { container, rerender } = renderCard()
-		const line = container.querySelector('[data-card-properties]') as HTMLElement
-		expect(line.textContent).toContain('Driver Strategist')
-		expect(line.textContent).toContain('Attached to Chat redesign')
-		expect(line.textContent).toContain('49m ago')
-
-		// Attached to nothing: the age alone, no empty slots.
-		attachers.mockReturnValue([])
-		rerender(<FilePreview workspaceId={WS} fileId={ID} meta={META} defaultExpanded />)
-		const alone = container.querySelector('[data-card-properties]') as HTMLElement
-		expect(alone.textContent).toBe('49m ago')
+		const { container } = renderCard()
+		expect(container.querySelector('[data-card-properties]')).toBeNull()
+		expect(container.textContent).not.toContain('Driver')
+		expect(container.textContent).not.toContain('Attached to')
+		expect(container.textContent).not.toMatch(/\d\s?(B|KB|MB)\b/)
+		expect(screen.getByText('Markdown')).toHaveClass('eyebrow')
 	})
 
 	it('keeps the error and too large states as they are', () => {

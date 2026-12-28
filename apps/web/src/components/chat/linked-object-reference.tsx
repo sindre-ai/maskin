@@ -9,8 +9,7 @@ import {
 import { loopPillStyle } from '@/components/loops/loop-pill'
 import { loopActivityLine } from '@/components/loops/loop-row'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
-import { RelativeTime, formatRelative } from '@/components/shared/relative-time'
-import { StatusBadge } from '@/components/shared/status-badge'
+import { StatusBadge, StatusRingWord } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useActorRecheck, useActors } from '@/hooks/use-actors'
@@ -21,17 +20,11 @@ import { useObject } from '@/hooks/use-objects'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
 import { useTrigger } from '@/hooks/use-triggers'
 import { useWorkspaces } from '@/hooks/use-workspaces'
-import { isRunning } from '@/lib/agent-status'
+import { deriveAgentDisplay, isRunning } from '@/lib/agent-status'
 import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import {
-	defaultStatusColor,
-	defaultTypeColor,
-	statusColors,
-	statusLabel,
-	typeColors,
-} from '@/lib/constants'
+import { statusLabel } from '@/lib/constants'
 import { snippetAuthorLabel } from '@/lib/conversation-snippet'
 import {
 	type CardFact,
@@ -41,7 +34,6 @@ import {
 	cutLabel,
 	githubChipName,
 	githubChipText,
-	peopleLine,
 	pickFacts,
 	plainSnippet,
 	settingsChipText,
@@ -612,13 +604,12 @@ export function ObjectReferenceChip({
 					text={cutLabel(shortName(title))}
 					trail={
 						object.status ? (
-							<span
-								aria-hidden="true"
-								className={cn(
-									CHIP_DOT,
-									'ml-[0.4em] size-[0.4em]',
-									(statusColors[object.status] ?? defaultStatusColor).text,
-								)}
+							<StatusBadge
+								status={object.status}
+								variant="ring"
+								size={14}
+								decorative
+								className="ml-[0.4em] inline-block size-[0.95em] align-middle"
 							/>
 						) : null
 					}
@@ -832,20 +823,9 @@ function CardFace({
 	return cloneElement(link, { className: OPEN_CARD_LINK }, children)
 }
 
-/** The workspace's own name for a type, on the type's own colours. */
-function TypeTag({ type, label }: { type: string; label: string }) {
-	const colors = typeColors[type] ?? defaultTypeColor
-	return (
-		<span
-			className={cn(
-				'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium',
-				colors.bg,
-				colors.text,
-			)}
-		>
-			{label}
-		</span>
-	)
+/** The kind of a card in its folded row: the one eyebrow style, the same size on every kind. */
+function KindEyebrow({ label }: { label: string }) {
+	return <span className="eyebrow">{label}</span>
 }
 
 /**
@@ -906,11 +886,11 @@ export function ObjectReferenceCard({
 			| { field_definitions?: Record<string, { name: string; type?: string }[]> }
 			| undefined
 	)?.field_definitions?.[object.type]
-	const facts = pickFacts(fieldDefs, object.metadata)
+	const facts = pickFacts(fieldDefs, object.metadata).slice(0, 1)
 	const TypeIcon = typeIconOf(object.type)
 	const working = object.active_session_state === 'running'
-	const head = <TypeTag type={object.type} label={typeLabel(object.type)} />
-	const state = <StatusBadge status={object.status} />
+	const head = <KindEyebrow label={typeLabel(object.type)} />
+	const state = <StatusRingWord status={object.status} />
 	const link = (
 		<CardFace
 			shell={shell}
@@ -956,11 +936,6 @@ export function ObjectReferenceCard({
 								<Bar className="h-3 w-16" />
 							)}
 						</span>
-						{object.updatedAt ? (
-							<span>
-								Updated <RelativeTime date={object.updatedAt} />
-							</span>
-						) : null}
 						{working ? (
 							<span className="ml-auto inline-flex items-center gap-1 font-semibold text-brand">
 								<span
@@ -999,8 +974,6 @@ function useLinkedTrigger(
 	return isLoading ? undefined : (data ?? null)
 }
 
-const KIND_TAG =
-	'inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground'
 const AVATAR = 'size-4 shrink-0 text-[8px]'
 // Secondary tile and badge colours for a kind with no type colour of its own.
 const KIND_TILE = 'bg-secondary text-secondary-foreground'
@@ -1161,18 +1134,9 @@ export function LoopReferenceCard({
 	const pill = loopPillStyle(loop.pill)
 	const snippet = plainSnippet(loop.content)
 	const activity = loopActivityLine(loop)
-	const agentNames = agents.map((agent) => agent.name).join(', ')
-	const facts: CardFact[] = [
-		...(agentNames ? [{ label: 'Agents', value: agentNames }] : []),
-		...(activity ? [{ label: 'Activity', value: activity }] : []),
-	]
+	const facts: CardFact[] = activity ? [{ label: 'Activity', value: activity }] : []
 	const name = loop.name?.trim() || 'Untitled flow'
-	const head = (
-		<span className={KIND_TAG}>
-			<RefreshCw size={11} aria-hidden />
-			Flow
-		</span>
-	)
+	const head = <KindEyebrow label="Flow" />
 	const state = (
 		<span className={cn('inline-flex items-center gap-1.5 text-[11px] font-semibold', pill.text)}>
 			<span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', pill.dot)} />
@@ -1196,16 +1160,7 @@ export function LoopReferenceCard({
 				summary={snippet}
 				facts={facts}
 				actions={actions}
-				footer={
-					<>
-						{agents[0] ? <AgentLabel agent={agents[0]} /> : null}
-						{loop.updatedAt ? (
-							<span>
-								Updated <RelativeTime date={loop.updatedAt} />
-							</span>
-						) : null}
-					</>
-				}
+				footer={agents[0] ? <AgentLabel agent={agents[0]} /> : null}
 			/>
 		</CardFace>
 	)
@@ -1308,16 +1263,7 @@ export function TriggerReferenceCard({
 	}
 
 	const Icon = TRIGGER_TYPE_ICON[trigger.type] ?? Zap
-	const facts: CardFact[] =
-		agent.state === 'loading'
-			? []
-			: [{ label: 'Wakes', value: agent.state === 'known' ? agent.actor.name : 'Unknown' }]
-	const head = (
-		<span className={KIND_TAG}>
-			<Icon size={11} aria-hidden />
-			Trigger
-		</span>
-	)
+	const head = <KindEyebrow label="Trigger" />
 	const state = (
 		<span
 			className={cn(
@@ -1348,7 +1294,6 @@ export function TriggerReferenceCard({
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={trigger.name}
 				summary={whenItFires(trigger)}
-				facts={facts}
 				actions={actions}
 				footer={
 					agent.state === 'known' ? (
@@ -1387,18 +1332,14 @@ function useLinkedAgent(workspaceId: string, agentId: string) {
 	if (!actor) return { state: 'gone' as const }
 	if (actor.type === 'human') return { state: 'person' as const }
 	const own = (sessions ?? []).filter((s) => s.actorId === agentId)
-	const newest = own.reduce<(typeof own)[number] | null>(
-		(latest, s) =>
-			!latest || new Date(s.createdAt ?? 0).getTime() > new Date(latest.createdAt ?? 0).getTime()
-				? s
-				: latest,
-		null,
-	)
 	return {
 		state: 'known' as const,
 		actor,
 		working: !actor.isSystem && own.some((s) => isRunning(s.status)),
-		lastActive: newest ? (newest.updatedAt ?? newest.createdAt) : null,
+		// Sessions waiting for a slot: queued, pending or starting.
+		waiting: actor.isSystem
+			? 0
+			: own.filter((s) => deriveAgentDisplay(s.status) === 'queued').length,
 	}
 }
 
@@ -1490,19 +1431,9 @@ export function AgentReferenceCard({
 		return <UnavailableCard shell={shell} marker={marker} kind="agent" />
 	}
 
-	const { actor, working, lastActive } = agent
+	const { actor, working, waiting } = agent
 	const name = agentName(actor)
-	const skills = actor.skills?.length ?? 0
-	const facts: CardFact[] = [
-		...(lastActive ? [{ label: 'Last active', value: formatRelative(new Date(lastActive)) }] : []),
-		...(skills > 0 ? [{ label: 'Skills', value: String(skills) }] : []),
-	]
-	const head = (
-		<span className={KIND_TAG}>
-			<Bot size={11} aria-hidden />
-			Agent
-		</span>
-	)
+	const head = <KindEyebrow label="Agent" />
 	const state = working ? (
 		<span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand">
 			<span
@@ -1529,35 +1460,25 @@ export function AgentReferenceCard({
 		>
 			<LinkedCardFace
 				icon={<Bot size={14} aria-hidden />}
+				avatar={
+					<ActorAvatar
+						id={actor.id}
+						name={name}
+						type={actor.type}
+						size="sm"
+						imageUrl={actor.avatar_url ?? undefined}
+						initials={actor.initials}
+						className="size-6 text-[9px]"
+					/>
+				}
 				tile={KIND_TILE}
 				eyebrow="Agent"
 				state={state}
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={name}
 				summary={actor.description?.trim() || undefined}
-				facts={facts}
+				note={waiting > 0 ? `${waiting} waiting` : undefined}
 				actions={actions}
-				footer={
-					<>
-						<span className="inline-flex min-w-0 items-center gap-1.5">
-							<ActorAvatar
-								id={actor.id}
-								name={name}
-								type={actor.type}
-								size="sm"
-								imageUrl={actor.avatar_url ?? undefined}
-								initials={actor.initials}
-								className={AVATAR}
-							/>
-							<span className="truncate">{name}</span>
-						</span>
-						{lastActive ? (
-							<span>
-								Last active <RelativeTime date={lastActive} />
-							</span>
-						) : null}
-					</>
-				}
 			/>
 		</CardFace>
 	)
@@ -1847,18 +1768,8 @@ export function ChatReferenceCard({
 			)
 		: null
 	const summary = chatSummary(author, chat.lastMessage?.text)
-	const others = chat.participants.filter((p) => p.actorId !== selfId)
-	const me = chat.participants.filter((p) => p.actorId === selfId)
-	const people = peopleLine([...others, ...me].map((p) => p.actorName))
-	const facts: CardFact[] = people ? [{ label: 'People', value: people }] : []
-	const lastAuthor = chat.participants.find((p) => p.actorId === chat.lastMessage?.authorId)
-	const badge = chat.archived ? 'Archived' : chat.pinned ? 'Pinned' : null
-	const head = (
-		<span className={KIND_TAG}>
-			<MessageCircle size={11} aria-hidden />
-			Chat
-		</span>
-	)
+	const badge = chat.archived ? 'Archived' : null
+	const head = <KindEyebrow label="Chat" />
 	const state = badge ? (
 		<span className="text-[11px] font-semibold text-muted-foreground">{badge}</span>
 	) : null
@@ -1882,26 +1793,7 @@ export function ChatReferenceCard({
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={title}
 				summary={summary ?? undefined}
-				facts={facts}
 				actions={actions}
-				footer={
-					<>
-						{lastAuthor ? (
-							<AgentLabel
-								agent={{
-									id: lastAuthor.actorId,
-									name: lastAuthor.actorName,
-									type: lastAuthor.actorType,
-								}}
-							/>
-						) : null}
-						{chat.updatedAt ? (
-							<span>
-								Updated <RelativeTime date={chat.updatedAt} />
-							</span>
-						) : null}
-					</>
-				}
 			/>
 		</CardFace>
 	)

@@ -90,6 +90,7 @@ struct DecisionCardView: View {
 
 	var body: some View {
 		content
+			.onScreenDecision(id: entry.card.kind == .decision && record == nil ? entry.id : nil)
 			.accessibilityElement(children: .contain)
 			.modifier(ReturnKeyAccept(enabled: acceptsReturnKey && record == nil, focus: $cardFocused) {
 				returnKey()
@@ -178,31 +179,28 @@ struct DecisionCardView: View {
 		return ((decision.draft.map { [$0] } ?? []) + decision.drafts).first(where: isElsewhere)
 	}
 
-	/// Points at the message under Drafts to review. Where the feed can scroll there, the line is a
-	/// button that takes the reader to the draft.
+	/// Points at the message under Drafts to review. Where the feed can scroll there, it is a button
+	/// labelled "Review drafts" that takes the reader to the draft; elsewhere it is one quiet line.
 	@ViewBuilder private var draftPointer: some View {
 		if let draft = Self.firstDraftElsewhere(in: card.decision, isElsewhere: draftIsElsewhere) {
-			let text = "Read and edit the message under Drafts to review."
 			if let objectId = draft.objectId, let show = actions.showDraft {
 				Button {
 					show(objectId)
 				} label: {
-					HStack(spacing: MaskinSpace.s3) {
-						Text(text)
-							.multilineTextAlignment(.leading)
-						Image(systemName: "arrow.down")
-							.maskinSymbol(MaskinFontSize.t12, weight: .semibold)
-							.accessibilityHidden(true)
-					}
-					.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
-					.foregroundStyle(MaskinColor.ink3)
-					.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
-					.contentShape(Rectangle())
+					Label("Review drafts", systemImage: "arrow.down")
+						.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold))
+						.foregroundStyle(MaskinColor.ink)
+						.padding(.horizontal, MaskinSpace.s8)
+						.frame(minHeight: MaskinSpace.touchMin)
+						.background(MaskinSurface.fill, in: Capsule())
+						.contentShape(Capsule())
 				}
 				.buttonStyle(.maskinPressed)
-				.accessibilityHint("Scrolls to the draft")
+				.focusEffectDisabled()
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.accessibilityHint("Scrolls to the draft under Drafts to review")
 			} else {
-				Text(text)
+				Text("Read and edit the message under Drafts to review.")
 					.font(MaskinTypeface.sans(MaskinFontSize.t13))
 					.foregroundStyle(MaskinColor.ink5)
 					.frame(maxWidth: .infinity, alignment: .leading)
@@ -278,7 +276,8 @@ struct DecisionCardView: View {
 					.contentShape(Circle())
 			}
 			.buttonStyle(.maskinPressed)
-			.accessibilityLabel("Discuss with Chief of Staff")
+			.accessibilityLabel("Ask about this")
+			.help("Ask about this")
 		}
 	}
 
@@ -287,7 +286,8 @@ struct DecisionCardView: View {
 		entry.urgency.flatMap { $0.kind == .due ? nil : $0 }
 	}
 
-	/// The one chip: why it is here. Blocking is the signal colour, a plain wait is neutral.
+	/// The one chip: why it is here. Blocking is the signal colour, a plain wait is neutral. The wide
+	/// card has no meta line with the age, so a plain wait keeps its words here ("Asked 2 days ago").
 	@ViewBuilder private var statusChips: some View {
 		if isWaiting || shownUrgency != nil || entry.backFromLater {
 			HStack(spacing: MaskinSpace.s3) {
@@ -397,6 +397,13 @@ struct DecisionCardView: View {
 			let others = DecisionCardActions.alternateOptions(of: decision)
 			ForEach(DecisionCardActions.primaryOptions(of: decision)) { option in
 				optionButton(option, tagged: !others.isEmpty)
+				if option.recommended, let consequence = decision.suggestedConsequence {
+					Text(consequence)
+						.font(MaskinTypeface.sans(MaskinFontSize.t13))
+						.foregroundStyle(MaskinColor.ink4)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.fixedSize(horizontal: false, vertical: true)
+				}
 			}
 			if !others.isEmpty {
 				if others.count <= 3 {
@@ -450,6 +457,8 @@ struct DecisionCardView: View {
 				recommended: option.recommended, tagged: tagged, destructive: option.destructive)
 		}
 		.buttonStyle(.maskinPressed(.shrink))
+		// No system ring on a tap: the pill draws its own, and only while the keyboard holds it.
+		.focusEffectDisabled()
 		.maskinHover(.fill, cornerRadius: MaskinRadius.card2xl)
 		.disabled(isHeldBack(option))
 		.accessibilityLabel(option.recommended ? "\(option.label), recommended" : option.label)
@@ -741,19 +750,24 @@ extension DecisionCardView {
 
 	/// The status dot and word: why it is urgent, "Update", "Waiting for X", "Back again". A plain ask
 	/// carries no word: the section header already says "Needs you".
-	fileprivate var rowStatus: (text: String, hot: Bool)? {
+	fileprivate var rowStatus: (text: String?, hot: Bool)? {
 		if entry.backFromLater { return ("Back again", true) }
 		switch entry.bucket {
-		case .needs: return shownUrgency.map { ($0.text, $0.isHot) }
+		case .needs: return shownUrgency.map { ($0.shownText, $0.isHot) }
 		case .fyi: return ("Update", false)
 		case .waiting: return ("Waiting for \(agent?.name ?? sender ?? "an agent")", false)
 		case .done: return nil
 		}
 	}
 
+	/// True when the status word beside the meta line is the "Asked 2 days ago" chip: the age is not said twice.
+	fileprivate var statusStatesAge: Bool {
+		!entry.backFromLater && entry.bucket == .needs && shownUrgency?.statesAge == true
+	}
+
 	fileprivate var rowMetaText: String {
 		var parts = [whoName.count > 18 ? (whoName.split(separator: " ").first.map(String.init) ?? whoName) : whoName]
-		if let date = card.latestActivityAt ?? card.mention?.createdAt {
+		if !statusStatesAge, let date = card.latestActivityAt ?? card.mention?.createdAt {
 			parts.append(RelativeTimeFormatter.string(for: date, now: now, style: .relative))
 		}
 		if !isExpanded, hasReplyDraft { parts.append("Draft kept") }
@@ -765,9 +779,11 @@ extension DecisionCardView {
 			if let status = rowStatus {
 				Circle().fill(status.hot ? MaskinColor.sig : MaskinColor.ink5).frame(width: 7, height: 7)
 					.accessibilityHidden(true)
-				Text(status.text)
-					.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
-					.foregroundStyle(status.hot ? MaskinColor.sigInk : MaskinColor.ink4)
+				if let text = status.text {
+					Text(text)
+						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
+						.foregroundStyle(status.hot ? MaskinColor.sigInk : MaskinColor.ink4)
+				}
 			}
 			Text(rowMetaText)
 				.font(MaskinTypeface.sans(MaskinFontSize.t13))
@@ -787,6 +803,7 @@ extension DecisionCardView {
 					.multilineTextAlignment(.leading)
 					.fixedSize(horizontal: false, vertical: true)
 				rowMeta
+				if !isExpanded { rowPreview }
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 			if canToggle {
@@ -812,6 +829,26 @@ extension DecisionCardView {
 				.accessibilityHint(isExpanded ? "Shows less" : "Shows the options")
 			} else {
 				label
+			}
+		}
+	}
+
+	/// A folded row says what it asks without a tap: the agent's first two lines, then what it suggests.
+	@ViewBuilder fileprivate var rowPreview: some View {
+		if let decision = card.decision {
+			if let summary = decision.summaryText {
+				Text(summary)
+					.font(MaskinTypeface.sans(MaskinFontSize.t14))
+					.foregroundStyle(MaskinColor.ink3)
+					.multilineTextAlignment(.leading)
+					.lineLimit(2)
+					.padding(.top, MaskinSpace.s1)
+			}
+			if let line = decision.suggestedLine {
+				Text(line)
+					.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
+					.foregroundStyle(MaskinColor.ink4)
+					.lineLimit(1)
 			}
 		}
 	}
@@ -851,6 +888,8 @@ private struct OptionPill: View {
 	var tagged = false
 	var destructive = false
 	@Environment(\.isEnabled) private var isEnabled
+	/// True only while the keyboard has moved focus onto this button (Tab, full keyboard access).
+	@Environment(\.isFocused) private var isFocused
 
 	var body: some View {
 		if recommended {
@@ -873,6 +912,7 @@ private struct OptionPill: View {
 			.background(AnyShapeStyle(MaskinGradient.decisionInk), in: shape)
 			.shadow(color: MaskinPatina.decisionShadow, radius: 8, y: 6)
 			.overlay(shape.strokeBorder(destructive ? ForYouPalette.failureBorder : Color.clear, lineWidth: 1))
+			.overlay(shape.strokeBorder(MaskinColor.accent, lineWidth: 2).opacity(isFocused ? 1 : 0))
 			.opacity(isEnabled ? 1 : 0.4)
 			.contentShape(shape)
 		} else {
@@ -961,6 +1001,7 @@ private struct ReturnKeyAccept: ViewModifier {
 		if enabled {
 			content
 				.focusable()
+				.focusEffectDisabled()
 				.focused(focus)
 				.onKeyPress(.return) {
 					action()

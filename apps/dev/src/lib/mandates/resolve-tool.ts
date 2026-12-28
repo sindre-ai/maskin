@@ -69,6 +69,8 @@ export interface ToolAccessInput {
 	door: AccessDoor
 	/** Items one call holds: a batch counts its items. Read from the arguments when a door leaves it out. */
 	items?: number
+	/** What was checked before asking, shown on the card (a Dinero booking's checks). */
+	checkLines?: readonly string[]
 }
 
 const CANNOT_READ =
@@ -350,6 +352,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			sessionId,
 			tool: input.tool,
 			args: input.args,
+			checkLines: input.checkLines,
 			// The card may offer to move this row up, only where the answer was Ask. A floor
 			// shows its reason and offers nothing.
 			access:

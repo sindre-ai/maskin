@@ -19,9 +19,9 @@ import { createApiError, validationFailureHook } from '../lib/errors'
 import { frontendBaseUrl } from '../lib/file-urls'
 import { createWindowLimiter } from '../lib/fixed-window-limiter'
 import { logger } from '../lib/logger'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { actorWithKeySchema, errorSchema } from '../lib/openapi-schemas'
 import { serialize } from '../lib/serialize'
-import { extractClientIp } from '../lib/trusted-proxy'
 
 // Device sign-in (RFC 8628): a TV with no keyboard shows a short code, a signed-in person approves
 // it at /tv on a phone or laptop, and the TV, polling, is handed the same session
@@ -60,11 +60,6 @@ export function resetDeviceAuthLimitersForTests() {
 /** Rows this old can never be used again; swept opportunistically when a new code is minted. */
 const SWEEP_AFTER_MS = 24 * 60 * 60 * 1000
 
-function callerIp(c: { req: { raw: Request; header(name: string): string | undefined } }): string {
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	return extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
-}
-
 function rateLimited(c: { header(n: string, v: string): void }, retryAfterMs: number) {
 	c.header('Retry-After', String(Math.ceil(retryAfterMs / 1000)))
 	return createApiError('RATE_LIMITED', 'Too many attempts. Wait a minute and try again.')
@@ -99,7 +94,7 @@ app.openapi(startRoute, async (c) => {
 	const db = c.get('db')
 	const body = c.req.valid('json')
 
-	const limit = startLimiter.hit(callerIp(c))
+	const limit = startLimiter.hit(requestClientIp(c))
 	if (!limit.allowed) return c.json(rateLimited(c, limit.retryAfterMs), 429)
 
 	const deviceCode = generateDeviceCode()
@@ -180,7 +175,7 @@ app.openapi(tokenRoute, async (c) => {
 	const db = c.get('db')
 	const body = c.req.valid('json')
 
-	const limit = tokenLimiter.hit(callerIp(c))
+	const limit = tokenLimiter.hit(requestClientIp(c))
 	if (!limit.allowed) return c.json(rateLimited(c, limit.retryAfterMs), 429)
 
 	const hash = hashCode(body.device_code)

@@ -393,6 +393,18 @@ describe('useResetActor', () => {
 		await waitFor(() => expect(result.current.isError).toBe(true))
 		expect(toast.error).toHaveBeenCalledWith('Failed to reset agent')
 	})
+
+	it('shows the reason the server gave when reset fails', async () => {
+		vi.mocked(api.actors.reset).mockRejectedValue(
+			new Error('System agents cannot be reset twice in a row'),
+		)
+
+		const { result } = renderHook(() => useResetActor(workspaceId), { wrapper: TestWrapper })
+
+		result.current.mutate('actor-1')
+		await waitFor(() => expect(result.current.isError).toBe(true))
+		expect(toast.error).toHaveBeenCalledWith('System agents cannot be reset twice in a row')
+	})
 })
 
 describe('useAgentPause', () => {

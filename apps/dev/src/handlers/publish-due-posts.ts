@@ -22,6 +22,7 @@ import { logger } from '../lib/logger'
 import { type SendRuleResult, decideSendByRules } from '../lib/mandates/send-rules'
 import { buildObjectPreview } from '../lib/object-preview'
 import { applyObjectUpdate } from '../lib/object-update'
+import { openLinkConflictTarget } from '../lib/relationship-links'
 import { type SendDecision, decideSend } from '../lib/send-gate'
 import { PILOT_FLOW_STATUSES } from '../lib/session-flow'
 import type { HandlerResult } from './types'
@@ -613,9 +614,7 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 					type: 'in_loop',
 					createdBy: actorId,
 				})
-				.onConflictDoNothing({
-					target: [relationships.sourceId, relationships.targetId, relationships.type],
-				})
+				.onConflictDoNothing(openLinkConflictTarget)
 		},
 	}
 }

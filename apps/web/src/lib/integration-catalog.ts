@@ -275,6 +275,11 @@ const CATALOG: Record<string, CatalogEntry> = {
 		domain: 'dynamics.microsoft.com',
 		addedOn: '2026-11-24',
 	},
+	icloud: {
+		category: 'Email & calendar',
+		domain: 'icloud.com',
+		description: 'Search and read your iCloud mail',
+	},
 	'wordpress-self-hosted': {
 		category: 'Docs & data',
 		domain: 'wordpress.org',

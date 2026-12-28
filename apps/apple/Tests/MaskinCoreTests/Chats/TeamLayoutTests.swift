@@ -325,21 +325,25 @@ struct ConversationRowStatusTests {
 		#expect(preview(title: "Relay", displayed: "Month-end close").preview == "Relay: Done. PR is up")
 	}
 
-	@Test("three people keep the name even when the title matches")
-	func groupKeepsName() {
+	@Test("three people drop the name too when the title matches")
+	func groupDropsName() {
 		let status = preview(title: "Relay", participants: [chatMe, chatRelay, chatSam])
-		#expect(status.preview == "Relay: Done. PR is up")
+		#expect(status.preview == "Done. PR is up")
+		// A different title still keeps the name in a group.
+		#expect(preview(title: "Q3 planning", participants: [chatMe, chatRelay, chatSam]).preview == "Relay: Done. PR is up")
 	}
 
-	@Test("an empty participant list is not guessed to be a one-to-one: the name stays")
-	func emptyParticipantsKeepName() {
-		#expect(preview(title: "Relay", participants: []).preview == "Relay: Done. PR is up")
+	@Test("an empty participant list drops the name when it repeats the title")
+	func emptyParticipantsDropName() {
+		#expect(preview(title: "Relay", participants: []).preview == "Done. PR is up")
 	}
 
-	@Test("a list that leaves you out, or an unknown you, keeps the name even with two people")
-	func listWithoutYouKeepsName() {
-		#expect(preview(title: "Relay", participants: [chatRelay, chatSam]).preview == "Relay: Done. PR is up")
-		#expect(preview(title: "Relay", me: nil).preview == "Relay: Done. PR is up")
+	@Test("a list that leaves you out, or an unknown you, drops the name when it repeats the title")
+	func listWithoutYouDropsName() {
+		#expect(preview(title: "Relay", participants: [chatRelay, chatSam]).preview == "Done. PR is up")
+		#expect(preview(title: "Relay", me: nil).preview == "Done. PR is up")
+		// Another title keeps the name even then.
+		#expect(preview(title: "Q3 planning", me: nil).preview == "Relay: Done. PR is up")
 	}
 
 	@Test("your own message reads You, with or without a send tick, whatever the title")
@@ -391,6 +395,12 @@ struct ConversationRowStatusTests {
 		#expect(status.prefix == .working(2))
 		#expect(status.preview == "Relay: Shipped the fix")
 		#expect(ConversationRowStatus.make(flow: TeamFlowRoom(id: "g", name: "Quiet")).preview == ConversationRowStatus.noMessages)
+	}
+
+	@Test("a flow row leaves out the author when it is the flow's own name")
+	func flowStatusDropsRepeatedName() {
+		let room = TeamFlowRoom(id: "f", name: "Outreach", lastPostAuthor: "outreach", lastPostText: "Replies are up 18%.")
+		#expect(ConversationRowStatus.make(flow: room).preview == "Replies are up 18%")
 	}
 }
 
@@ -590,6 +600,15 @@ struct SnippetAuthorLeadTests {
 	}
 
 	// Same case as "keeps a name that arrives without an author id" in the web tests.
+	@Test("the name is dropped when it repeats the title, in a group too")
+	func groupDropsRepeatedName() {
+		var group = chatConvo("g", title: "Relay", snippet: "Hi", participants: [chatMe, chatRelay, ChatParticipant(id: "priya", name: "Priya", kind: .human)])
+		group.snippetActorName = chatRelay.name
+		group.snippetActorID = chatRelay.id
+		#expect(group.snippetAuthorLead(displayedTitle: "Relay", me: "me") == nil)
+		#expect(group.snippetAuthorLead(displayedTitle: "Q3 planning", me: "me") == "Relay: ")
+	}
+
 	@Test("a name with no author id is still shown")
 	func nameWithoutAuthorIDKeepsName() {
 		var c = chat(title: "Q3 planning")

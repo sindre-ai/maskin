@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { objectTypeSchema } from './objects'
+import { objectTypeSchema, possibleDuplicateOfSchema } from './objects'
 import { safeMetadataSchema } from './primitives'
 
 export const graphNodeSchema = z.object({
@@ -13,6 +13,8 @@ export const graphNodeSchema = z.object({
 	status: z.string().optional(),
 	metadata: safeMetadataSchema.optional(),
 	driver: z.string().uuid().optional(),
+	// An existing item of the same type this node may repeat: linked by a pending `duplicates` link.
+	possible_duplicate_of: possibleDuplicateOfSchema.optional(),
 })
 
 export const graphEdgeSchema = z.object({

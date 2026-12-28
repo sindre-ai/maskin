@@ -174,5 +174,29 @@ describe('Dinero action log', () => {
 		expect(data.arguments).toMatchObject({ fileName: 'receipt.pdf', file: { length: 2_000_000 } })
 		expect(data.access_level).toBe('full')
 		expect(JSON.stringify(data).length).toBeLessThan(1000)
+		expect(data).not.toHaveProperty('voucher_before_delete')
+	})
+
+	it('keeps the voucher read before a delete in the logged event, uncut', async () => {
+		const voucher = {
+			Status: 'Draft',
+			Timestamp: 'ts-1',
+			Lines: [{ Description: 'x'.repeat(6000) }],
+		}
+		const answer = { jsonrpc: '2.0', id: 4, result: { content: [{ type: 'text', text: 'ok' }] } }
+		await recordDineroAction({
+			db: {} as Database,
+			upstream: new Response(JSON.stringify(answer), { status: 200 }),
+			requestId: 4,
+			tool: 'delete_purchase_draft',
+			args: { organizationId: 1, voucherGuid: 'g' },
+			full: false,
+			integrationId: 'i-1',
+			workspaceId: 'w-1',
+			actorId: 'a-1',
+			sessionId: undefined,
+			voucherBefore: voucher,
+		})
+		expect(recordEvent.mock.calls[0][1].data.voucher_before_delete).toEqual(voucher)
 	})
 })

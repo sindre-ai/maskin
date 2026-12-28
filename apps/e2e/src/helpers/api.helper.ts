@@ -447,6 +447,8 @@ export class TestAPI {
 			encoding?: 'base64' | 'utf8'
 			description?: string | null
 			tags?: string[]
+			/** Attach the new file to this object (a company, a task). */
+			object_id?: string
 		},
 	): Promise<FileDetailResponse> {
 		const res = await fetch(`${this.baseURL}/api/files`, {
@@ -498,6 +500,14 @@ export class TestAPI {
 			headers: this.headers(workspaceId),
 		})
 		if (!res.ok) throw new Error(`getFile failed: ${res.status}`)
+		return res.json()
+	}
+
+	async listFiles(workspaceId: string): Promise<Array<{ id: string; name: string }>> {
+		const res = await fetch(`${this.baseURL}/api/files`, {
+			headers: this.headers(workspaceId),
+		})
+		if (!res.ok) throw new Error(`listFiles failed: ${res.status}`)
 		return res.json()
 	}
 

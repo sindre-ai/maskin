@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { cn } from '@/lib/cn'
 import { PILL_BUTTON } from '@/lib/pill-button'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 /**
  * Disconnect on a connected tool's row. Pressing it swaps the button for the question on the
@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 export function DisconnectControl({
 	name,
 	billingNote = false,
+	note,
 	pending,
 	onDisconnect,
 	className,
@@ -22,6 +23,8 @@ export function DisconnectControl({
 	name: string
 	/** The card states a per-identity charge; repeat that disconnecting stops it. */
 	billingNote?: boolean
+	/** One more line under the question, for what disconnecting here does not undo elsewhere. */
+	note?: ReactNode
 	pending: boolean
 	/** Runs the disconnect; `onSettled` fires once it has finished, either way. */
 	onDisconnect: (onSettled: () => void) => void
@@ -80,6 +83,7 @@ export function DisconnectControl({
 					Disconnecting stops the $49/month charge at the end of the current period.
 				</p>
 			)}
+			{note && <p className="basis-full text-xs text-muted-foreground">{note}</p>}
 			<Button ref={keepRef} variant="outline" size="sm" className={PILL_BUTTON} onClick={keep}>
 				Keep
 			</Button>

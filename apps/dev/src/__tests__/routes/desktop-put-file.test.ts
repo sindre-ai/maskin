@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi'
 import { describe, expect, it, vi } from 'vitest'
 
 import desktopRoutes from '../../routes/desktop'
+import { DesktopUnavailableError } from '../../services/workspace-desktop'
 
 const WS = '11111111-1111-4111-8111-111111111111'
 const ACTOR = 'test-actor-id'
@@ -239,5 +240,20 @@ describe('POST /api/desktop/put-file', () => {
 		expect(text).toContain('ran out of disk space')
 		expect(text).not.toContain('wget')
 		expect(text).not.toContain('Signature')
+	})
+
+	it('says why when the host refused to start the computer', async () => {
+		const { app } = build({
+			control: vi.fn(async () => {
+				throw new DesktopUnavailableError(
+					'The server hosting this computer is low on disk, so the computer cannot start.',
+				)
+			}),
+		})
+
+		const res = await put(app, { file_id: FILE_ID })
+
+		expect(res.status).toBe(503)
+		expect(await res.text()).toContain('low on disk')
 	})
 })

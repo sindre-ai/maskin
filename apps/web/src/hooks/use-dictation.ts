@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import {
 	type LevelMeter,
 	type Segmenter,
@@ -257,7 +258,7 @@ export function useDictation(
 					(err) => {
 						session.failed = true
 						if (cancelledRef.current) return
-						toast.error(err instanceof Error ? err.message : 'Transcription failed')
+						toast.error(errorSentence(err, 'Transcription failed'))
 					},
 				)
 				.finally(() => {
