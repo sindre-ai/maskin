@@ -49,6 +49,7 @@ import { ObjectDetailBody } from './object-detail-body'
 import { getAsk } from './object-detail-fixtures'
 import { ObjectDetailBarActions, ObjectDetailIdentity } from './object-detail-header'
 import { DeleteConfirmDialog } from './object-document'
+import { ObjectLockControls } from './object-lock-controls'
 import { ObjectPropertiesSidebar } from './object-properties-sidebar'
 import { Origin, OriginPanel } from './origin'
 import { PropertiesSidebarProvider, SIDEBAR_WIDTH } from './properties-sidebar-provider'
@@ -639,6 +640,8 @@ export function ObjectDetailShell({
 							expanded={originOpen}
 							onToggle={() => setOriginOpen((open) => !open)}
 						/>
+
+						<ObjectLockControls object={object} workspaceId={workspaceId} />
 
 						{/* The top of the page, in this order: the open question (with Answer), the Now
 						    card with the next step, then one Done when row that carries the go-ahead. An

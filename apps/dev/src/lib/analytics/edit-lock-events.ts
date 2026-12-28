@@ -1,7 +1,12 @@
 import { logger } from '../logger'
 import { capturePosthogEvent } from './posthog'
 
-type LockKind = 'agent' | 'trigger'
+type LockKind = 'agent' | 'trigger' | 'object'
+
+/** Objects carry their type (task, bet, loop ...), a category name and never text, so a flow reads as loop. */
+function objectTypeProp(objectType: string | null | undefined): { object_type?: string } {
+	return objectType ? { object_type: objectType } : {}
+}
 
 /**
  * Server-side events for the lock. Emitted from the guard and the routes, never from the web app,
@@ -15,6 +20,8 @@ export async function trackLockSet(p: {
 	workspaceId: string | null
 	actorId: string
 	kind: LockKind
+	/** Objects only: the object's type. */
+	objectType?: string | null | undefined
 	entityId: string
 	locked: boolean
 }): Promise<void> {
@@ -22,6 +29,7 @@ export async function trackLockSet(p: {
 		await capturePosthogEvent('agent_lock_set', p.actorId, {
 			...(p.workspaceId ? { workspace_id: p.workspaceId } : {}),
 			entity_type: p.kind,
+			...objectTypeProp(p.objectType),
 			entity_id: p.entityId,
 			locked: p.locked,
 			actor_type: 'human',
@@ -39,12 +47,15 @@ export async function trackLockWriteAllowed(p: {
 	workspaceId: string | null
 	actorId: string
 	kind: LockKind
+	/** Objects only: the object's type. */
+	objectType?: string | null | undefined
 	entityId: string
 }): Promise<void> {
 	try {
 		await capturePosthogEvent('agent_lock_write_allowed', p.actorId, {
 			...(p.workspaceId ? { workspace_id: p.workspaceId } : {}),
 			entity_type: p.kind,
+			...objectTypeProp(p.objectType),
 			entity_id: p.entityId,
 			actor_type: 'agent',
 		})
@@ -64,6 +75,8 @@ export async function trackLockChangeRefused(p: {
 	workspaceId: string | null
 	actorId: string
 	kind: LockKind
+	/** Objects only: the object's type. */
+	objectType?: string | null | undefined
 	entityId: string
 	operation: string
 }): Promise<void> {
@@ -71,6 +84,7 @@ export async function trackLockChangeRefused(p: {
 		await capturePosthogEvent('agent_lock_change_refused', p.actorId, {
 			...(p.workspaceId ? { workspace_id: p.workspaceId } : {}),
 			entity_type: p.kind,
+			...objectTypeProp(p.objectType),
 			entity_id: p.entityId,
 			operation: p.operation,
 			actor_type: 'agent',
@@ -88,6 +102,8 @@ export async function trackLockChangeApproved(p: {
 	workspaceId: string | null
 	actorId: string
 	kind: LockKind
+	/** Objects only: the object's type. */
+	objectType?: string | null | undefined
 	entityId: string
 	operation: string
 }): Promise<void> {
@@ -95,6 +111,7 @@ export async function trackLockChangeApproved(p: {
 		await capturePosthogEvent('agent_lock_change_approved', p.actorId, {
 			...(p.workspaceId ? { workspace_id: p.workspaceId } : {}),
 			entity_type: p.kind,
+			...objectTypeProp(p.objectType),
 			entity_id: p.entityId,
 			operation: p.operation,
 			actor_type: 'human',
