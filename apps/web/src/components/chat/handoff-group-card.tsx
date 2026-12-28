@@ -25,6 +25,15 @@ const STATE_WORDS = {
 	WAITING: 'Waiting',
 } as const
 
+/** Colour only where it means something: Working is the signal colour, Waiting and Failed are the warning. */
+const STATE_TEXT_CLASSES = {
+	QUEUED: 'text-muted-foreground',
+	WORKING: 'text-brand',
+	DONE: 'text-muted-foreground',
+	FAILED: 'text-warning',
+	WAITING: 'text-warning',
+} as const
+
 interface HandoffGroupCardProps {
 	workspaceId: string
 	sessions: SpawnedSession[]
@@ -32,8 +41,8 @@ interface HandoffGroupCardProps {
 }
 
 /**
- * Every handoff of one message in one card, a two-line row each: the agent's avatar, the task,
- * the state in words and how long it took. A row that waits for you or failed is open, with the
+ * Every handoff of one message in one card, a two-line row each: the agent's avatar, name and the
+ * state word, then what it was asked with how long it took (or what it is doing now while it works). A row that waits for you or failed is open, with the
  * question or the reason and View session. Any other row opens on a tap. An open row shows what it
  * is doing now, the result or the question, then "Show full request", which opens the request as
  * formatted text (links as chips, cut at about six lines). One handoff is the same card with no header line.
@@ -119,21 +128,20 @@ function HandoffRow({
 					className="size-[22px] shrink-0"
 				/>
 				<span className="flex min-w-0 flex-1 flex-col">
-					<span className="truncate text-[13px] font-semibold text-foreground">{task}</span>
+					<span className="flex min-w-0 items-baseline gap-2">
+						<span className="min-w-0 truncate text-[13px] font-semibold text-foreground">
+							{session.actorName}
+						</span>
+						<span
+							className={cn('shrink-0 text-[13px] font-medium', STATE_TEXT_CLASSES[display.label])}
+						>
+							{word}
+						</span>
+					</span>
 					<span className="truncate text-[13px] text-muted-foreground">
-						{session.currentActivity && pill === 'WORKING'
-							? session.currentActivity
-							: session.actorName}
+						{session.currentActivity && pill === 'WORKING' ? session.currentActivity : task}
 						{elapsed ? ` · ${elapsed}` : ''}
 					</span>
-				</span>
-				<span
-					className={cn(
-						'shrink-0 rounded px-1.5 py-1 font-mono text-[10px] font-bold uppercase leading-none tracking-wider',
-						display.className,
-					)}
-				>
-					{word}
 				</span>
 				<ChevronDown
 					size={14}

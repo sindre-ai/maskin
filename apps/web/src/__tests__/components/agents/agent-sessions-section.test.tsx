@@ -394,7 +394,7 @@ describe('AgentSessionsSection', () => {
 		sessionsData.mockReturnValue([
 			buildSessionResponse({ id: 's-live', actorId: 'agent-p', status: 'running' }),
 		])
-		pauseSessionMutate.mockImplementation((_id, opts) => opts.onError(new Error('boom')))
+		pauseSessionMutate.mockImplementation((_id, opts) => opts.onError(new Error('')))
 		render(<AgentSessionsSection agent={agent} />, { wrapper: createWorkspaceWrapper() })
 
 		await userEvent.click(screen.getAllByRole('button', { name: /^pause$/i })[0])

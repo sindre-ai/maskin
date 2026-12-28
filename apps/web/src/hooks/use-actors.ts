@@ -9,6 +9,7 @@ import {
 	type UpdateActorInput,
 	api,
 } from '../lib/api'
+import { errorSentence } from '../lib/error-sentence'
 import { queryKeys } from '../lib/query-keys'
 import { syncStoredActor } from '../lib/refresh-stored-actor'
 import { sortByName } from '../lib/sort'
@@ -196,8 +197,8 @@ export function useResetActor(workspaceId: string) {
 			queryClient.invalidateQueries({ queryKey: queryKeys.actors.detail(id) })
 			queryClient.invalidateQueries({ queryKey: queryKeys.actors.all(workspaceId) })
 		},
-		onError: () => {
-			toast.error('Failed to reset agent')
+		onError: (err) => {
+			toast.error(errorSentence(err, 'Failed to reset agent'))
 		},
 	})
 }

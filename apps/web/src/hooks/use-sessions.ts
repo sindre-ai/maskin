@@ -18,6 +18,7 @@ import {
 	useQueryClient,
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { errorSentence } from '../lib/error-sentence'
 
 const ACTOR_SESSIONS_PAGE_SIZE = 5
 const ACTIVE_CONVERSATION_POLL_MS = 15_000
@@ -144,7 +145,7 @@ export function useStopSession(workspaceId: string) {
 		},
 		onError: (error) => {
 			// A viewer's refused stop already got the shared message.
-			if (!isViewerRefusal(error)) toast.error('Failed to stop session')
+			if (!isViewerRefusal(error)) toast.error(errorSentence(error, 'Failed to stop session'))
 		},
 	})
 }

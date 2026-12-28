@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useUpdateActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { ActorResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { Link } from '@tanstack/react-router'
@@ -163,7 +164,8 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 					toast.success('Instructions saved')
 					onOpenChange(false)
 				},
-				onError: () => toast.error(`Couldn't save instructions for ${agent.name}`),
+				onError: (err) =>
+					toast.error(errorSentence(err, `Couldn't save instructions for ${agent.name}`)),
 			},
 		)
 	}

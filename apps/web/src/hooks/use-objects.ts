@@ -26,6 +26,7 @@ import type {
 	ObjectResponse,
 } from '../lib/api'
 import { api } from '../lib/api'
+import { errorSentence } from '../lib/error-sentence'
 import { queryKeys } from '../lib/query-keys'
 
 type CreateObjectInput = z.input<typeof createObjectSchema>
@@ -684,8 +685,8 @@ export function useDeleteObject(workspaceId: string) {
 				})
 			}
 		},
-		onError: () => {
-			toast.error('Failed to delete item')
+		onError: (err) => {
+			toast.error(errorSentence(err, 'Failed to delete item'))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.objects.all(workspaceId) })
