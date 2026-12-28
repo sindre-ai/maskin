@@ -804,7 +804,7 @@ export { lowerRung }
 /**
  * The one decision record for a call a protection held or refused where the door has no richer
  * description to give (a send, an object write). Repeats from one agent count on one record.
- * Never throws: the refusal matters more than its record.
+ * Returns the record's id, or null. Never throws: the refusal matters more than its record.
  */
 export async function recordProtectionStop(
 	db: Database,
@@ -819,14 +819,14 @@ export async function recordProtectionStop(
 		door: AccessDoor
 		objectId?: string | null
 	},
-): Promise<void> {
+): Promise<number | null> {
 	try {
 		const decision: GateDecision = {
 			outcome: p.outcome,
 			cause: protectionCause(p.protection),
 			inputs: { rowId: null, level: null, floorId: null, ownWork: false, initiator: 'unknown' },
 		}
-		await recordGateDecision(db, {
+		const recorded = await recordGateDecision(db, {
 			workspaceId: p.workspaceId,
 			agentId: p.agentId,
 			sessionId: p.sessionId ?? null,
@@ -846,11 +846,13 @@ export async function recordProtectionStop(
 			objectId: p.objectId ?? null,
 			dedupeKey: `${p.agentId}:${p.door}:${p.kind}:${p.outcome}:${p.protection}`,
 		})
+		return recorded.eventId
 	} catch (err) {
 		logger.warn('Could not record a stop', {
 			workspaceId: p.workspaceId,
 			door: p.door,
 			error: err instanceof Error ? err.name : 'unknown',
 		})
+		return null
 	}
 }

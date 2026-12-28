@@ -12,10 +12,11 @@ export const noProtections = {
 	countAllowedCall: async () => {},
 	countKindAction: async () => {},
 	countKindToday: async () => 0,
-	recordProtectionStop: async () => {},
+	recordProtectionStop: async () => null,
 	isAgentStopped: async () => false,
 }
 
 export const noRecords = {
 	recordGateDecision: async () => ({ eventId: 1, wording: {}, initiator: 'unknown' }),
+	recordGateFollowUp: async () => ({ eventId: 2 }),
 }

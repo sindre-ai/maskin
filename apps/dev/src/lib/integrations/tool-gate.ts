@@ -5,6 +5,7 @@ import { trackIntegrationToolCalled } from '../analytics/integration-events'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
 import { recordLevelRefusal, resolveToolAccess } from '../mandates/resolve-tool'
+import { recordToolEnding, referenceOfToolResult } from '../mandates/tool-outcome'
 import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../rehearsal/capture'
 import { type AgentAccess, type AgentLevels, flatLevels, loadAgentLevels } from './agent-access'
 import { groupOfTool } from './tool-groups'
@@ -262,7 +263,26 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 				if (answer.answer !== 'allow') {
 					return { isError: true, content: [{ type: 'text' as const, text: answer.text }] }
 				}
-				return cb(...cbArgs)
+				// The call's ending goes on its decision once the tool has answered. A call that
+				// never returns writes nothing, and counts as unverified.
+				const end = (ending: 'done' | 'failed', reference?: string) =>
+					recordToolEnding(cfg.db, {
+						workspaceId: cfg.workspaceId,
+						actorId: cfg.actorId,
+						decisionEventId: answer.decisionEventId,
+						ending,
+						reference,
+					})
+				let result: Awaited<ReturnType<typeof cb>>
+				try {
+					result = await cb(...cbArgs)
+				} catch (err) {
+					await end('failed')
+					throw err
+				}
+				const failed = (result as { isError?: boolean } | undefined)?.isError === true
+				await (failed ? end('failed') : end('done', referenceOfToolResult(result)))
+				return result
 			})
 		}
 		return register(name, nextConfig, async () => {

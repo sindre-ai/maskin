@@ -1,7 +1,7 @@
 import { PROTECTION_IDS } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { events, accessStops, sessions } from '@maskin/db/schema'
-import { GATE_DECISION_ACTION } from '@maskin/shared'
+import { GATE_DECISION_ACTION, GATE_FOLLOW_UP_ACTION } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { agentAccessChangeBlocked } from '../../lib/mandates/access-change'
@@ -21,6 +21,7 @@ import {
 	wouldHaveStoppedCounts,
 } from '../../lib/mandates/resolver'
 import { stopGuard } from '../../lib/mandates/stop-guard'
+import { recordToolEnding } from '../../lib/mandates/tool-outcome'
 import { resolveObjectWriteRung } from '../../lib/object-write-rung'
 import { buildSession, insertActor, insertTrigger, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
@@ -357,6 +358,54 @@ describe('one record for a refusal, repeats counted on it', () => {
 		const records = await decisionRecords(s.ws.id)
 		expect(records).toHaveLength(1)
 		expect((records[0]?.data as { repeats: number }).repeats).toBe(5)
+	})
+})
+
+describe('how a gated tool call ended', () => {
+	const followUps = (workspaceId: string) =>
+		db
+			.select()
+			.from(events)
+			.where(and(eq(events.workspaceId, workspaceId), eq(events.action, GATE_FOLLOW_UP_ACTION)))
+
+	it('files an allowed call under a decision, and the ending lands on it', async () => {
+		const s = await setup()
+		const session = await insertSession(s)
+		const answer = await writeCall(s, session.id)
+		expect(answer.answer).toBe('allow')
+		expect(answer.decisionEventId).toEqual(expect.any(Number))
+		await recordToolEnding(db as Database, {
+			workspaceId: s.ws.id,
+			actorId: s.agent.id,
+			decisionEventId: answer.decisionEventId,
+			ending: 'done',
+			reference: 'ISS-1',
+		})
+		const [followUp] = await followUps(s.ws.id)
+		expect(followUp?.data).toMatchObject({
+			kind: 'outcome',
+			causeEventId: answer.decisionEventId,
+			payload: { outcome: 'done', done: 'verified', reference: 'ISS-1' },
+		})
+	})
+
+	it('writes one refused ending on a refused call, with no message text', async () => {
+		const s = await setup()
+		const session = await insertSession(s)
+		await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			stoppedBy: getTestActorId(),
+		})
+		const answer = await writeCall(s, session.id)
+		expect(answer.answer).toBe('refuse')
+		const rows = await followUps(s.ws.id)
+		expect(rows).toHaveLength(1)
+		expect(rows[0]?.data).toMatchObject({
+			causeEventId: answer.decisionEventId,
+			payload: { kind: 'outcome', outcome: 'refused', done: 'unverified' },
+		})
+		expect(JSON.stringify(rows[0]?.data)).not.toContain('Fix login')
 	})
 })
 
