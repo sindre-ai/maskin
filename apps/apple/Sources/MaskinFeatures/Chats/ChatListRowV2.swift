@@ -3,12 +3,13 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// One chat in the list (spec N, dense title list): the chat's title on a line of its own, full width, and one
-/// line of preview under it; the preview says who answered. One trailing slot holds one state: a spinner while
-/// an agent works in the chat, else the unread count, else a small count of unread thread replies, else nothing.
+/// One chat in the list (spec N, dense title list), by the web rule (chatRowLines): a topical chat leads with its
+/// subject on a line of its own, full width, and the agent names under it; a direct chat is one line with the
+/// names. There is no message preview on the row (Sebastian, 28 Dec 2026, as web). One trailing slot holds one
+/// state: a spinner while an agent works in the chat, else the unread count, else a small count of unread thread replies, else nothing.
 /// The date is not in the row: it is in the section header (Today, Yesterday, 18 Dec) and a pinned row has none.
-/// A time shows only where the list is grouped some other way, and never on a pinned row. The preview line
-/// carries at most one marker, in the order error, working; nothing else animates but the spinner.
+/// A time shows only where the list is grouped some other way, and never on a pinned row. A stopped chat puts
+/// its reason on the second line in place of the names; nothing else animates but the spinner.
 struct ChatListRowV2: View {
 	let conversation: ConversationSummary
 	let currentActorID: String?
@@ -26,7 +27,8 @@ struct ChatListRowV2: View {
 		return shown.isEmpty ? conversation.title : shown.map(\.name).joined(separator: ", ")
 	}
 
-	/// The title line: the subject of a topical chat, the name of a direct message.
+	/// The title line and the line under it: the subject then the agent names for a topical chat, the name alone
+	/// for a direct message.
 	private var lines: ChatListRowLines {
 		ChatListRowLines.make(
 			title: conversation.title, isDirect: conversation.isDirect, names: others.map(\.name), fallbackName: names)
@@ -54,7 +56,7 @@ struct ChatListRowV2: View {
 					.foregroundStyle(MaskinColor.ink)
 					.lineLimit(1)
 					.frame(maxWidth: .infinity, alignment: .leading)
-				previewLine.frame(maxWidth: .infinity, alignment: .leading)
+				secondLine
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 			trailing
@@ -96,33 +98,27 @@ struct ChatListRowV2: View {
 
 	// MARK: Pieces
 
+	/// The line under the title: the reason when the chat stopped, else the agent names (or the title kept under
+	/// the names while the chat has no subject). A direct message has none.
 	@ViewBuilder
-	private var previewLine: some View {
-		HStack(alignment: .top, spacing: MaskinSpace.s3) {
-			switch conversation.previewMarker {
-			case .error(let reason):
+	private var secondLine: some View {
+		if case .error(let reason) = conversation.previewMarker {
+			HStack(alignment: .top, spacing: MaskinSpace.s3) {
 				Circle().fill(MaskinColor.danger).frame(width: Self.markerDot, height: Self.markerDot)
 					.padding(.top, MaskinSpace.s3).accessibilityHidden(true)
 				Text(reason.line)
 					.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .medium, relativeTo: .subheadline))
 					.foregroundStyle(MaskinColor.danger)
 					.lineLimit(1)
-			case .working:
-				// One line of text, no ring.
-				Text(workingText).font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))
-					.foregroundStyle(MaskinColor.ink4).lineLimit(1)
-			case nil:
-				previewText.foregroundStyle(MaskinColor.ink4).lineLimit(1)
 			}
+			.frame(maxWidth: .infinity, alignment: .leading)
+		} else if let secondary = lines.secondary {
+			Text(secondary)
+				.font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))
+				.foregroundStyle(MaskinColor.ink4)
+				.lineLimit(1)
+				.frame(maxWidth: .infinity, alignment: .leading)
 		}
-		.multilineTextAlignment(.leading)
-	}
-
-	private var previewText: Text {
-		let pieces = conversation.snippet.map(ChatPreviewText.linePieces) ?? []
-		guard !pieces.isEmpty else { return Text(ConversationRowStatus.noMessages) }
-		return ChatPreviewLine.text("", pieces: pieces).font(
-			MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))
 	}
 
 	/// "Forge is working…", "Forge, Sage are working…".
@@ -139,9 +135,6 @@ struct ChatListRowV2: View {
 		case .error(let reason): parts.append(reason.accessibilityLabel)
 		case .working: parts.append(workingText)
 		case nil: break
-		}
-		if let snippet = conversation.snippet, conversation.previewMarker == nil {
-			parts.append(ChatPreviewText.plain(snippet))
 		}
 		if let line = ThreadUnreadLine.text(count: threadUnread) { parts.append(line) }
 		if conversation.isUnread { parts.append("Unread") }
