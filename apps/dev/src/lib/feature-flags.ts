@@ -121,25 +121,6 @@ export const FLAGS = {
 	 */
 	MANDATES_PAGE: 'mandates-page',
 	/**
-	 * Caps the pushes an agent causes at 5 a day for the person (bet Mandates, autonomy and trace
-	 * for every actor, task 5). Ask cards (needs_you) and a person's own messages are never
-	 * counted or held back. Backend only, actor-scoped on the person the push is for: read once per
-	 * notification in services/notification-push.ts and passed into evaluatePush. Off means the
-	 * pushes behave exactly as before. A held push stays in the app. Retire once it is on for
-	 * everyone.
-	 */
-	PUSH_DAY_CAP: 'push-day-cap',
-	/**
-	 * Gates the startup checklist for a newly created agent (bet [Onboarding checklist on
-	 * install](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f5e28544-4ef2-4810-8748-0d9295f69400)):
-	 * after the hello, one parent task and six child tasks are made with the new agent as driver
-	 * and the agent is started on them, and its own opener replaces the scanned steps message.
-	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
-	 * services/agent-intro.ts. Off means the hello and the scan follow-up work as they do today.
-	 * Retire once it is on for everyone.
-	 */
-	AGENT_STARTUP_CHECKLIST: 'agent-startup-checklist',
-	/**
 	 * Gates the Filter button and editable filter pills on the Items page, and the slimmer Display
 	 * panel that goes with them (bet: Items filter bar). Actor-scoped, frontend only: the Items
 	 * route reads it once. Off means Items looks as it does today, with filters inside Display.
@@ -153,16 +134,6 @@ export const FLAGS = {
 	 * blocked and no stored skill changes. Retire once it is on for everyone.
 	 */
 	SKILL_DESCRIPTION_COST: 'skill-description-cost',
-	/**
-	 * Gates the on-demand MCP tool loader on the workspace custom_llm route (task Tool loader for
-	 * workspace custom LLM route). Backend only, workspace-scoped: read with
-	 * isFlagEnabledForWorkspace in lib/llm-routing.ts when the custom route's env is built. On
-	 * means the session gets MASKIN_TOOL_LOADER=1 and sends MCP tools by name, with load_tool to
-	 * bring in a definition. Off means the custom route env is exactly what it was. The funded
-	 * route keeps its own switch (MASKIN_FALLBACK_TOOL_LOADER). Retire once the loader is on for
-	 * every custom route workspace.
-	 */
-	CUSTOM_LLM_TOOL_LOADER: 'custom-llm-tool-loader',
 	/**
 	 * Gates the EU-only toggle (and its AWS region and Bedrock token fields) in the custom model
 	 * endpoint card in Settings, Keys. Actor-scoped, frontend only: the card reads it with
