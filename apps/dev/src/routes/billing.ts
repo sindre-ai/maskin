@@ -36,6 +36,7 @@ import {
 	billingAfterCancel,
 	cancelActivePaidSubscription,
 	hasActivePaidPlan,
+	hasChargingSubscription,
 } from '../lib/llm-source-mutex'
 import { logger } from '../lib/logger'
 import { requestClientIp } from '../lib/oauth-server/client-ip'
@@ -710,20 +711,17 @@ app.openapi(checkoutRoute, async (c) => {
 	// through the billing portal. Incomplete is left out on purpose: that first payment never
 	// went through, and the person has to be able to try again.
 	// Read from the raw settings, not the parsed copy, so a settings blob that fails the parse cannot skip it.
-	const liveBilling = ((workspace.settings ?? {}) as WorkspaceSettings).billing
-	if (
-		liveBilling?.stripe_subscription_id &&
-		(liveBilling.status === 'active' || liveBilling.status === 'past_due')
-	) {
+	const currentSettings = (workspace.settings ?? {}) as WorkspaceSettings
+	if (hasChargingSubscription(currentSettings)) {
 		logger.warn('Checkout refused: workspace already has a live subscription', {
 			workspaceId,
 			plan,
-			status: liveBilling.status,
+			status: currentSettings.billing?.status,
 		})
 		return c.json(
 			createApiError(
 				'CONFLICT',
-				'This workspace already has a subscription. Change plan or fix payment from Manage subscription so you are not billed twice.',
+				'This workspace already has a subscription. Manage or cancel your plan in billing instead of starting a new one, so you are not billed twice.',
 			),
 			409,
 		)
