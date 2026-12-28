@@ -5,7 +5,8 @@
 
 import { events } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { findDrivenOpenObject } from '../../lib/heartbeat-precheck'
 import { HEARTBEAT_METADATA_KEY } from '../../services/default-heartbeat'
 import { heartbeatWake } from '../../services/trigger-runner'
@@ -69,13 +70,64 @@ describe('heartbeat while the owner drives open work (integration)', () => {
 			.from(events)
 			.where(and(eq(events.entityId, triggerId), eq(events.action, 'trigger_skipped')))
 
+	// The workspace flag driver-heartbeat-open-work, set the way production sets it.
+	const setFlag = (on: boolean) => {
+		process.env.FF_WORKSPACE_FEATURES = on ? `${workspaceId}:driver-heartbeat-open-work` : ''
+		_resetFeatureFlagConfig()
+	}
+
 	const woken = () => captureMock.mock.calls.filter((c) => c[0] === 'driver_woken').map((c) => c[2])
+
+	const previousFeatures = process.env.FF_WORKSPACE_FEATURES
 
 	beforeEach(async () => {
 		captureMock.mockClear()
 		startSessionMock.mockClear()
 		workspaceId = (await insertWorkspace(db, getTestActorId())).id
 		agentId = (await insertActor(db, { type: 'agent', name: 'Owner' })).id
+		// Every test below is about the flag being on, except the ones that turn it off.
+		setFlag(true)
+	})
+
+	afterAll(() => {
+		if (previousFeatures === undefined) Reflect.deleteProperty(process.env, 'FF_WORKSPACE_FEATURES')
+		else process.env.FF_WORKSPACE_FEATURES = previousFeatures
+		_resetFeatureFlagConfig()
+	})
+
+	describe('with the flag off', () => {
+		it('a quiet weekend is still skipped, even when the owner drives an active bet', async () => {
+			setFlag(false)
+			const trigger = await heartbeat()
+			await drive('bet', 'active')
+
+			await fire(trigger)
+
+			expect(startSessionMock).not.toHaveBeenCalled()
+			expect(await skips(trigger.id)).toHaveLength(1)
+		})
+
+		it('a flag on for another workspace changes nothing here', async () => {
+			process.env.FF_WORKSPACE_FEATURES = `${crypto.randomUUID()}:driver-heartbeat-open-work`
+			_resetFeatureFlagConfig()
+			const trigger = await heartbeat()
+			await drive('task', 'in_progress')
+
+			await fire(trigger)
+
+			expect(startSessionMock).not.toHaveBeenCalled()
+			expect(await skips(trigger.id)).toHaveLength(1)
+		})
+
+		it('a heartbeat that kept its name but lost the marker is skipped as before', async () => {
+			setFlag(false)
+			const trigger = await heartbeat({ metadata: {} })
+			await drive('task', 'in_progress')
+
+			await fire(trigger)
+
+			expect(startSessionMock).not.toHaveBeenCalled()
+		})
 	})
 
 	it('runs on a quiet weekend when the owner drives an active bet, and names the bet', async () => {

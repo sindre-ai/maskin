@@ -51,12 +51,14 @@ import {
 } from '../lib/comment-responder-claims'
 import { findDecisionCardAsker } from '../lib/decision-card-asker'
 import { recordEvent } from '../lib/events/record-event'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { mentionStartsNoRun } from '../lib/flow-handover'
 import {
 	type DrivenOpenObject,
 	type PrecheckResult,
 	decidePrecheck,
 	findDrivenOpenObject,
+	isDailyHeartbeat,
 	isHeartbeatTrigger,
 	readPrecheckFacts,
 } from '../lib/heartbeat-precheck'
@@ -1661,14 +1663,15 @@ export class TriggerRunner {
 		// runs even when nobody is active: the work does not stop on a quiet weekend. It also names
 		// that object on the wake it sends. A failed lookup counts as driving nothing, and the idle
 		// guard below then decides as it always did.
-		const drivenOpen: DrivenOpenObject | null = isHeartbeatTrigger(trigger)
-			? await findDrivenOpenObject(this.db, trigger).catch((err) => {
-					logger.warn(
-						`Heartbeat '${trigger.name}' open-work lookup failed — idle guard applies: ${String(err)}`,
-					)
-					return null
-				})
-			: null
+		const drivenOpen: DrivenOpenObject | null =
+			heartbeatOpenWorkOn(trigger.workspaceId) && isHeartbeatTrigger(trigger)
+				? await findDrivenOpenObject(this.db, trigger).catch((err) => {
+						logger.warn(
+							`Heartbeat '${trigger.name}' open-work lookup failed — idle guard applies: ${String(err)}`,
+						)
+						return null
+					})
+				: null
 
 		// Opt-in guard: a scheduled sweep in a workspace nobody has touched since
 		// the last run would only burn allowance. Like the scope check below, it
@@ -1987,7 +1990,11 @@ export class TriggerRunner {
 		trigger: typeof triggers.$inferSelect,
 		tick: Date,
 	): Promise<PrecheckResult | null> {
-		if (!isHeartbeatTrigger(trigger)) return null
+		// Off means today's reach: only a heartbeat that carries the marker gets a pre-check.
+		const isHeartbeat = heartbeatOpenWorkOn(trigger.workspaceId)
+			? isHeartbeatTrigger(trigger)
+			: isDailyHeartbeat(trigger)
+		if (!isHeartbeat) return null
 		try {
 			const result = decidePrecheck(await readPrecheckFacts(this.db, trigger, tick))
 			logger.info(
@@ -2580,6 +2587,14 @@ export class TriggerRunner {
 		})
 		await this.disableReminder(trigger.id)
 	}
+}
+
+/**
+ * Whether a heartbeat in this workspace runs on a quiet day while its owner drives open work. Off
+ * (the default) keeps today's behaviour in every part of the heartbeat path.
+ */
+function heartbeatOpenWorkOn(workspaceId: string): boolean {
+	return isFlagEnabledForWorkspace(workspaceId, FLAGS.DRIVER_HEARTBEAT_OPEN_WORK)
 }
 
 /**

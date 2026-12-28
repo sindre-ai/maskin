@@ -152,6 +152,17 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	/**
+	 * Gates the heartbeat running on quiet days when its owner drives open work (bet [Agents drive
+	 * goals between messages](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d0eba8a3-c185-471d-a264-db8cfa3b0c4f),
+	 * task [Heartbeat runs while an agent drives work](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/8579b46b-a367-403f-898b-05052fdb255c)).
+	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in the trigger runner, once
+	 * per heartbeat tick, before the open-work lookup. Off means today's behaviour: the idle guard
+	 * applies, a quiet day is skipped, and the wake names no bet. On means a heartbeat whose owner
+	 * drives an active bet or a task in progress runs anyway and names that object. Retire once it
+	 * is on for everyone.
+	 */
+	DRIVER_HEARTBEAT_OPEN_WORK: 'driver-heartbeat-open-work',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
