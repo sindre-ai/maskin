@@ -305,16 +305,19 @@ describe('the move into grants', () => {
 		const { ws, agent } = await setup()
 		const rowId = randomUUID()
 		await applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: true })
-		await db.insert(capabilityGrants).values({
-			workspaceId: ws.id,
-			agentId: agent.id,
-			capability: 'email',
-			rung: 'do_and_tell',
-			narrows: true,
-			source: 'person',
-			cause: `Moved from mandates:${rowId}`,
-			setAt: new Date(),
-		})
+		const [inserted] = await db
+			.insert(capabilityGrants)
+			.values({
+				workspaceId: ws.id,
+				agentId: agent.id,
+				capability: 'email',
+				rung: 'do_and_tell',
+				narrows: true,
+				source: 'person',
+				cause: `Moved from mandates:${rowId}`,
+				setAt: new Date(),
+			})
+			.returning({ id: capabilityGrants.id })
 		const lower = (cause: string) =>
 			db.transaction((tx) => lowerNamedRowTraced(tx, { workspaceId: ws.id, rowId, cause }))
 		expect(await lower('cancelled')).toMatchObject({ from: 'do_and_tell', to: 'check_then_do' })
@@ -338,7 +341,7 @@ describe('the move into grants', () => {
 		const [grant] = await db
 			.select({ cause: capabilityGrants.cause })
 			.from(capabilityGrants)
-			.where(eq(capabilityGrants.workspaceId, ws.id))
+			.where(eq(capabilityGrants.id, inserted?.id ?? ''))
 		expect(grant?.cause ?? '').toContain(`mandates:${rowId}`)
 	})
 

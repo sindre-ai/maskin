@@ -3,6 +3,7 @@ import type { GateOutcome } from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
 import { decideAction } from '../../../lib/mandates/decide'
 import {
+	type GrantSeed,
 	type LegacyCapability,
 	type LegacyLevel,
 	type LegacyLevelCell,
@@ -62,6 +63,37 @@ const build = (p: {
 		kindsOf: (cap) => kinds.get(`${cap.integrationId}|${cap.groupKey}`) ?? [],
 		now: NOW,
 	})
+}
+
+// Two rows that land on one scope (same agent, kind and scope) come out of the planner when two
+// groups share a kind, so the merge is tested on a plan written by hand, in both orders.
+const rowSeed = (rowId: string, agentId: string | null = 'agent-1'): GrantSeed => ({
+	agentId,
+	capability: { integrationId: 'int-gmail', provider: 'gmail', groupKey: 'send' },
+	rung: 'do_and_tell',
+	scope: {},
+	maxAmount: null,
+	maxPerDay: null,
+	origin: { levelSources: [], rowIds: [rowId] },
+	flags: [],
+})
+const mergeTwo = (a: MandateRowInput, b: MandateRowInput) => {
+	const merged = (rows: MandateRowInput[]) => {
+		const levels = planGrantSeeds({ cells: [cell('draft', send)], rows: [] })
+		const plan = {
+			seeds: [...levels.seeds, ...rows.map((r) => rowSeed(r.id))],
+			rows: [],
+		}
+		const { grants } = buildGrantRows({
+			plan,
+			rows,
+			lifts: [],
+			kindsOf: () => ['email'],
+			now: NOW,
+		})
+		return grants.filter((g) => g.narrows)
+	}
+	return [merged([a, b]), merged([b, a])]
 }
 
 describe('own grants', () => {
@@ -189,15 +221,14 @@ describe('hold until the digest', () => {
 	})
 
 	it('holds when either of two rows on one scope holds, whichever row loads first', () => {
-		const wide = row({ id: 'row-w', agentId: null, tier: 'do_and_tell', holdUntilDigest: true })
-		const named = row({ id: 'row-x', agentId: 'agent-1', tier: 'do_and_tell' })
-		const cells = [cell('read_write', send)]
-		for (const rows of [
-			[wide, named],
-			[named, wide],
-		]) {
-			const { grants } = build({ cells, rows })
-			const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
+		const holding = row({
+			id: 'row-w',
+			agentId: 'agent-1',
+			tier: 'do_and_tell',
+			holdUntilDigest: true,
+		})
+		const plain = row({ id: 'row-x', agentId: 'agent-1', tier: 'do_and_tell' })
+		for (const ex of mergeTwo(holding, plain)) {
 			expect(ex).toHaveLength(1)
 			expect(ex[0]?.holdUntilDigest).toBe(true)
 		}
@@ -245,58 +276,30 @@ describe('action types', () => {
 		expect(ex.every((g) => g.actionTypes?.join() === 'send')).toBe(true)
 	})
 
+	const typed = (id: string, actionTypes?: string[]) =>
+		row({ id, agentId: 'agent-1', tier: 'do_and_tell', actionTypes })
+
 	it('lets a list beat no list when two rows land on one scope, in either order', () => {
-		const wide = row({ id: 'row-w', agentId: null, tier: 'do_and_tell' })
-		const named = row({
-			id: 'row-x',
-			agentId: 'agent-1',
-			tier: 'do_and_tell',
-			actionTypes: ['delete'],
-		})
-		const cells = [cell('read_write', send)]
-		for (const rows of [
-			[wide, named],
-			[named, wide],
-		]) {
-			const { grants } = build({ cells, rows })
-			const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
+		for (const ex of mergeTwo(typed('row-a'), typed('row-b', ['delete']))) {
 			expect(ex).toHaveLength(1)
 			expect(ex[0]?.actionTypes).toEqual(['delete'])
 		}
 	})
 
 	it('keeps only the types both rows list when two rows land on one scope, in either order', () => {
-		const wide = row({
-			id: 'row-w',
-			agentId: null,
-			tier: 'do_and_tell',
-			actionTypes: ['create', 'send', 'delete'],
-		})
-		const named = row({
-			id: 'row-x',
-			agentId: 'agent-1',
-			tier: 'do_and_tell',
-			actionTypes: ['delete', 'update', 'send'],
-		})
-		const cells = [cell('read_write', send)]
-		for (const rows of [
-			[wide, named],
-			[named, wide],
-		]) {
-			const { grants } = build({ cells, rows })
-			const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
+		const a = typed('row-a', ['create', 'send', 'delete'])
+		const b = typed('row-b', ['delete', 'update', 'send'])
+		for (const ex of mergeTwo(a, b)) {
 			expect(ex).toHaveLength(1)
 			expect(ex[0]?.actionTypes).toEqual(['delete', 'send'])
 		}
 	})
 
 	it('keeps an empty list when two rows list no type in common', () => {
-		const a = row({ id: 'row-a', agentId: null, tier: 'do_and_tell', actionTypes: ['create'] })
-		const b = row({ id: 'row-b', agentId: 'agent-1', tier: 'do_and_tell', actionTypes: ['send'] })
-		const { grants } = build({ cells: [cell('read_write', send)], rows: [a, b] })
-		const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
-		expect(ex).toHaveLength(1)
-		expect(ex[0]?.actionTypes).toEqual([])
+		for (const ex of mergeTwo(typed('row-a', ['create']), typed('row-b', ['send']))) {
+			expect(ex).toHaveLength(1)
+			expect(ex[0]?.actionTypes).toEqual([])
+		}
 	})
 })
 
@@ -344,7 +347,13 @@ describe('chat lifts', () => {
 		})
 		expect(withRow.skippedLifts.map((s) => s.because)).toEqual(['lowered_by_rule'])
 		expect(withRow.grants.some((g) => g.conversationId)).toBe(false)
-		const description = describeAction({ kind: 'tool:github', viaDraft: false })
+		// A direct call has no approval path: a level of Off refuses it at the door (recordLevelRefusal
+		// describes it the same way), where decideAction on its own would ask.
+		const description = describeAction({
+			kind: 'tool:github',
+			viaDraft: false,
+			approvalPath: false,
+		})
 		const after = decideByGrants(description, [r], 'full', plannedAsGrants(withRow), {
 			conversationId: 'chat-1',
 			now: NOW,
@@ -463,8 +472,10 @@ describe('the moved grants through the real decision', () => {
 					]
 				: []
 			const { grants } = build({ cells: [cell(c.level, capability)], rows })
+			// A direct call has no approval path: Off refuses it at the door, as the old gate did.
 			const description = describeAction({
 				viaDraft: c.viaDraft,
+				approvalPath: c.viaDraft,
 				amount: c.amount,
 				volumeToday: c.volumeToday,
 			})

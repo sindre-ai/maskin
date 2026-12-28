@@ -76,11 +76,11 @@ describe('the capability grants table', () => {
 		await expect(db.insert(capabilityGrants).values(exception)).rejects.toThrow()
 	})
 
-	it('refuses an own grant with no agent, a scope or a cap', async () => {
+	// An own grant with no agent is the default row (migration 0206), tested under its own heading.
+	it('refuses an own grant with a scope or a cap', async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
 		const agent = await insertAgent(ws.id)
 		const base = own(ws.id, agent.id)
-		await expect(db.insert(capabilityGrants).values({ ...base, agentId: null })).rejects.toThrow()
 		await expect(
 			db.insert(capabilityGrants).values({ ...base, audience: 'public' }),
 		).rejects.toThrow()
