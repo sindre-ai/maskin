@@ -1,14 +1,13 @@
 // A driver is woken when something it drives changes: its child tasks all close, a blocker clears,
 // its object is moved by someone else, or a decision card it posted expires. A change the driver
 // made itself wakes nobody, the same reason wakes it once an hour, and wakes that arrive together
-// are merged into one session. Off unless the workspace has the driver-wake flag.
+// are merged into one session.
 
 import { events, objects, sessions } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordEventReturning } from '../../lib/events/record-event'
-import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { DRIVER_WOKEN_ACTION, DriverWaker } from '../../services/driver-wake'
 import { SessionNotAdmittedError } from '../../services/self-start-limits'
 import {
@@ -48,27 +47,19 @@ describe('DriverWaker', () => {
 	let driverId: string
 	let otherAgentId: string
 	let waker: DriverWaker
-	let previousFeatures: string | undefined
 
 	const wokenEvents = () =>
 		captureMock.mock.calls.filter((c) => c[0] === 'driver_woken').map((c) => c[2])
 
-	function setFlag(on: boolean) {
-		process.env.FF_WORKSPACE_FEATURES = on ? `${workspaceId}:driver-wake` : ''
-		_resetFeatureFlagConfig()
-	}
-
 	beforeEach(async () => {
 		captureMock.mockClear()
 		startSessionMock.mockReset()
-		previousFeatures = process.env.FF_WORKSPACE_FEATURES
 		ownerId = getTestActorId()
 		workspaceId = (await insertWorkspace(db, ownerId)).id
 		driverId = (await insertActor(db, { type: 'agent', name: 'Driver' })).id
 		otherAgentId = (await insertActor(db, { type: 'agent', name: 'Reviewer' })).id
 		await ensureWorkspaceMember(db, workspaceId, driverId)
 		await ensureWorkspaceMember(db, workspaceId, otherAgentId)
-		setFlag(true)
 		// Stand-in for the real startSession: inserts the live row the new session would have.
 		startSessionMock.mockImplementation(async (input) => {
 			const started = await insertSession(db, workspaceId, driverId, driverId, {
@@ -86,9 +77,6 @@ describe('DriverWaker', () => {
 
 	afterEach(() => {
 		waker.stop()
-		if (previousFeatures === undefined) Reflect.deleteProperty(process.env, 'FF_WORKSPACE_FEATURES')
-		else process.env.FF_WORKSPACE_FEATURES = previousFeatures
-		_resetFeatureFlagConfig()
 	})
 
 	const makeObject = (type: string, status: string, driver: string | null = driverId) =>
@@ -345,19 +333,6 @@ describe('DriverWaker', () => {
 		await flushAll(ownerId, bet.id)
 
 		expect(startSessionMock).not.toHaveBeenCalled()
-	})
-
-	it('does nothing with the flag off', async () => {
-		setFlag(false)
-		const bet = await makeObject('bet', 'active')
-		const task = await makeObject('task', 'in_review', otherAgentId)
-		await link(bet.id, task.id, 'breaks_into')
-
-		await moved(task.id, 'task', 'in_review', 'done', otherAgentId)
-		await flushAll(driverId, bet.id)
-
-		expect(startSessionMock).not.toHaveBeenCalled()
-		expect(wokenEvents()).toHaveLength(0)
 	})
 
 	it('merges wakes for one object into one session', async () => {
@@ -805,16 +780,6 @@ describe('DriverWaker', () => {
 			scanner.stop()
 
 			expect(startSessionMock).not.toHaveBeenCalled()
-		})
-
-		it('does not read any events when no workspace has the flag', async () => {
-			setFlag(false)
-			const select = vi.spyOn(db, 'select')
-
-			await waker.scanExpiredDecisions()
-
-			expect(select).not.toHaveBeenCalled()
-			select.mockRestore()
 		})
 
 		it('does not wake for a card that has not expired', async () => {
