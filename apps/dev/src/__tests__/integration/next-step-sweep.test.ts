@@ -288,9 +288,8 @@ describe('NextStepSweep', () => {
 			})
 		const activeBet = (driver = driverId) =>
 			insertObject(db, workspaceId, ownerId, { type: 'bet', status: 'active', driver })
-		// Records for a day, then lets the wake flag count as 4 days old, so the next sweep starts runs.
+		// Records for a day, then lets the recording count as 4 days old, so the next sweep starts runs.
 		async function readyToWake() {
-			setFlags('next-step-sweep', 'next-step-sweep-wake')
 			await sweep().sweepWorkspace(workspaceId)
 			await recordedFor(4 * DAY)
 		}
@@ -312,8 +311,11 @@ describe('NextStepSweep', () => {
 				start_reason: 'sweep',
 				driver_wake: { source: 'sweep', reasons: ['behind_pace'] },
 			})
-			expect(call?.actionPrompt).toContain('Paying customers: 20 of 100, should be about 50')
-			expect(call?.actionPrompt).toContain('30 behind')
+			// The deadline is a date, so where the line sits today moves with the hour: match the shape, not the digits.
+			expect(call?.actionPrompt).toMatch(
+				/Paying customers: 20 of 100, should be about (4\d|50)(\.\d)? by today/,
+			)
+			expect(call?.actionPrompt).toMatch(/so (2\d|30)(\.\d)? behind/)
 			expect(await claims()).toEqual(
 				expect.arrayContaining([
 					expect.objectContaining({ objectId: bet.id, reason: 'behind_pace', mode: 'woken' }),
@@ -374,7 +376,6 @@ describe('NextStepSweep', () => {
 		it('is recorded, not woken, in the first 3 days', async () => {
 			const bet = await activeBet()
 			await targetOf((await target(10, 10, 20)).id, bet.id)
-			setFlags('next-step-sweep', 'next-step-sweep-wake')
 
 			await sweep().sweepWorkspace(workspaceId)
 
@@ -395,7 +396,6 @@ describe('NextStepSweep', () => {
 				metadata: { target: 100, actual: 0 },
 			})
 			await target(10, 10, 10, { driver: ownerId })
-			setFlags('next-step-sweep')
 
 			await sweep().sweepWorkspace(workspaceId)
 
