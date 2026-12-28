@@ -8,7 +8,6 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useSendMessage } from '@/hooks/use-conversation'
 import { useSendSessionInput } from '@/hooks/use-sessions'
 import { trackQuestionAnswered } from '@/lib/analytics'
-import { ApiError } from '@/lib/api'
 import type { MessageQuestion, MessageQuestionAnswer, MessageQuestionItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
@@ -88,9 +87,11 @@ export function QuestionOptions({
 	const isError = sendMessage.isError || sendInput.isError || answerCard.isError
 	// An answer someone gave first (or an agent that has stopped) is a 409: say why, in the server's
 	// words. The card is read again on any failure, so an answered card turns into its answer.
+	// The status is read off the error rather than with an instanceof check, so it holds wherever the
+	// error was made (and in tests that fake the api module).
 	const conflict =
-		answerCard.error instanceof ApiError && answerCard.error.status === 409
-			? answerCard.error.message
+		(answerCard.error as { status?: unknown } | null)?.status === 409
+			? answerCard.error?.message
 			: null
 
 	useEffect(() => {
