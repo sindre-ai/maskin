@@ -1,4 +1,5 @@
 import Foundation
+import MaskinAPI
 import Testing
 
 @testable import MaskinCore
@@ -200,6 +201,25 @@ struct StoriesStoreTests {
 		await s.loadCompletely(pause: .zero)
 		#expect(!s.isPartial)
 		#expect(s.cards.first?.headline == "Competitor scan")
+	}
+
+	@Test("loadCompletely waits the time the server asked for, not the fixed pause")
+	func waitsTheServersRetryAfter() async {
+		let api = FakeLoopsAPI([loopRow("l1", name: "Market")])
+		await api.setOverview(
+			LoopOverview(members: [], posts: [], outputs: [page("a", "scan.html", at: 100)], statusOrder: []))
+		let s = StoriesStore(
+			loops: api,
+			files: FlakyFiles(
+				html: ["a": "<title>Competitor scan</title>"], flaky: "a",
+				briefingFiles: [summary("a", "scan.html", at: 100)]),
+			briefing: nil, seen: SeenStories(defaults: defaults()))
+		let backoff = ServerBackoff()
+		backoff.record(retryAfter: "0.3")
+		let started = ContinuousClock.now
+		await s.loadCompletely(pause: .zero, backoff: backoff)
+		#expect(ContinuousClock.now - started >= .milliseconds(300))
+		#expect(!s.isPartial)
 	}
 
 	@Test("a row built from many flows asks for at most four overviews at a time")
