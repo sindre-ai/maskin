@@ -53,7 +53,13 @@ describe('records written with each action', () => {
 			.from(objects)
 			.where(and(eq(objects.workspaceId, workspaceId), eq(objects.type, 'decision')))
 
-	const bet = (status = 'define') => insertObject(db, workspaceId, humanId, { type: 'bet', status })
+	const bet = (status = 'define') =>
+		insertObject(db, workspaceId, humanId, {
+			type: 'bet',
+			status,
+			// A bet moves to active only with a countable success event.
+			metadata: { success_event: 'signup_completed | threshold: >= 10' },
+		})
 	const task = (status = 'in_progress') =>
 		insertObject(db, workspaceId, humanId, { type: 'task', status })
 
