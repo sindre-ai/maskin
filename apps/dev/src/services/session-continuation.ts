@@ -3,7 +3,8 @@
  *
  * "Task" below means the object the run is about: a task (todo or in progress) or a bet (active).
  * A bet is how an agent drives a goal over weeks, so it is continued by the same rule and the
- * same caps as a task.
+ * same caps as a task. One difference: a run on a bet counts as quiet only when nothing changed on
+ * the bet or on any task it breaks into.
  *
  * A run that ends while its task still has an open next step that is due is not the end of the
  * work: nothing else would start the next run, so the agent stopped at a promise or at the end of
@@ -361,6 +362,20 @@ async function hasOpenBlocker(db: Database | Transaction, taskId: string): Promi
 	return blockers.some((b) => !isClosedStatus(b.type, b.status))
 }
 
+/** How many of a bet's tasks the quiet check reads. A bet with more is read by its newest links. */
+const MAX_WATCHED_CHILDREN = 100
+
+/** The objects a bet breaks into: its tasks. */
+async function readChildIds(db: Database, betId: string): Promise<string[]> {
+	const rows = await db
+		.select({ id: relationships.targetId })
+		.from(relationships)
+		.where(and(openLinks, eq(relationships.sourceId, betId), eq(relationships.type, 'breaks_into')))
+		.orderBy(desc(relationships.createdAt))
+		.limit(MAX_WATCHED_CHILDREN)
+	return rows.map((r) => r.id)
+}
+
 /** A run is live on the task, or one started after the ended one. */
 async function hasLiveOrNewerSession(
 	db: Database | Transaction,
@@ -494,12 +509,20 @@ async function readFacts(
 		const at = s.startedAt ?? s.createdAt
 		return at < min ? at : min
 	}, ended.startedAt ?? ended.createdAt)
-	const changes = await readObjectChangeTimes(db, {
-		workspaceId: session.workspaceId,
-		objectId: task.id,
-		since: oldest,
-		ignoreEventIds: extendCommentIds,
-	})
+	// A run on a bet mostly moves the bet's tasks, so a change on one of them is a change on the bet.
+	const watched = task.type === 'bet' ? [task.id, ...(await readChildIds(db, task.id))] : [task.id]
+	const changes = (
+		await Promise.all(
+			watched.map((objectId) =>
+				readObjectChangeTimes(db, {
+					workspaceId: session.workspaceId,
+					objectId,
+					since: oldest,
+					ignoreEventIds: extendCommentIds,
+				}),
+			),
+		)
+	).flat()
 
 	return {
 		task,

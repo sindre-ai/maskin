@@ -292,6 +292,52 @@ describe('SessionContinuation', () => {
 				expect(startSessionMock).not.toHaveBeenCalled()
 			})
 
+			it('stops after two quiet runs on a bet when nothing changed on it or its tasks', async () => {
+				const betId = await insertBet()
+				await insertRelationship(db, humanId, {
+					sourceType: 'object',
+					sourceId: betId,
+					targetType: 'object',
+					targetId: taskId,
+					type: 'breaks_into',
+				})
+				await olderRun(3 * HOUR, 'trigger_cron', { initiatedFromObjectId: betId })
+				const ended = await endedRun({ initiatedFromObjectId: betId })
+				await openStep({ objectId: betId })
+
+				await continuation().run(ended.id, now)
+
+				expect(startSessionMock).not.toHaveBeenCalled()
+				expect(await stopReasonOf(ended.id)).toBe('nothing_changed')
+			})
+
+			it('does not stop for quiet when the run changed a task the bet breaks into', async () => {
+				const betId = await insertBet()
+				await insertRelationship(db, humanId, {
+					sourceType: 'object',
+					sourceId: betId,
+					targetType: 'object',
+					targetId: taskId,
+					type: 'breaks_into',
+				})
+				await olderRun(3 * HOUR, 'trigger_cron', { initiatedFromObjectId: betId })
+				const ended = await endedRun({ initiatedFromObjectId: betId })
+				await openStep({ objectId: betId })
+				await insertEvent({
+					actorId: agentId,
+					action: 'commented',
+					entityType: 'object',
+					entityId: taskId,
+					data: { content: 'Qualified 40 more firms.' },
+					createdAt: ago(10 * MINUTE),
+				})
+
+				await continuation().run(ended.id, now)
+
+				expect(startSessionMock).toHaveBeenCalledTimes(1)
+				expect(startSessionMock.mock.calls[0][0].initiatedFromObjectId).toBe(betId)
+			})
+
 			it('stops the 6th run in a row on a bet and asks the owners with a bet card', async () => {
 				const betId = await insertBet()
 				for (let i = 1; i <= 4; i++) {
