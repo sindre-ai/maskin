@@ -57,6 +57,13 @@ import { buildEmailStopUrl } from '../lib/email-stop-link'
 import { isEmailStopConfigured } from '../lib/email-stop-token'
 import { localClock, localTimeReached } from '../lib/local-time'
 import { logger } from '../lib/logger'
+import {
+	DIGEST_MAIL_KIND,
+	MAIL_TAG_ACTOR,
+	MAIL_TAG_KIND,
+	MAIL_TAG_STEP,
+	MAIL_TAG_WORKSPACE,
+} from '../lib/mail-events/engagement'
 import { buildSummaryEmail, emailRole, pickNextStep } from './briefing-email-text'
 import type { EmailRole, EmailStep, PickBlock } from './briefing-email-text'
 import { loadDigest } from './digest-email-data'
@@ -399,7 +406,18 @@ export class BriefingEmailScheduler {
 		const pickOn = pick ? clock.date : null
 		if (!(await this.claim(row, clock.date, due.nextCounter, pickOn))) return false
 		try {
-			await sendEmail({ to: row.email, ...mail })
+			await sendEmail({
+				to: row.email,
+				...mail,
+				// Resend echoes these on every open and click, so the webhook can name the person
+				// and workspace without an address (lib/mail-events/engagement.ts).
+				tags: [
+					{ name: MAIL_TAG_KIND, value: DIGEST_MAIL_KIND },
+					{ name: MAIL_TAG_ACTOR, value: row.actorId },
+					{ name: MAIL_TAG_WORKSPACE, value: anchorWorkspaceId },
+					{ name: MAIL_TAG_STEP, value: String(due.step) },
+				],
+			})
 		} catch (err) {
 			await this.release(row, clock.date, due.nextCounter)
 			// The provider's message stays in the log; it is never sent anywhere else.
