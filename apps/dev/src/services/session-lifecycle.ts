@@ -933,6 +933,15 @@ export interface SettleDependencies {
 		row: SessionSettleRow,
 		outcome: SettleOutcome,
 	) => Promise<PushedAgentFilesOutcome>
+	/**
+	 * Take the plan overage this session caused out of the workspace's prepaid
+	 * credit balance. Called once, after the commit, when this settle ended a
+	 * maskin_plan session as `complete` (the settle that won the CAS). Every end
+	 * path settles through here, so the charge cannot be missed by one that
+	 * forgot it (the idle chat close and the helper finish both did). Must not
+	 * throw into the terminal path; settleSession also catches it.
+	 */
+	debitCredits?: (row: SessionSettleRow) => Promise<void>
 }
 
 /**
@@ -1552,6 +1561,18 @@ export async function settleSession(
 				error: String(err),
 			})
 			pushedAgentFiles = 'failed'
+		}
+	}
+
+	// Step 5b: (Post-commit) take the session's plan overage from the credit
+	// balance. Only the settle that flipped the row does it, and only for a
+	// completed maskin_plan session; a pause is billed by its own path, which
+	// already ran before the row was settled.
+	if (flipped && outcome.kind === 'complete' && isPlanRouteSession(row) && deps.debitCredits) {
+		try {
+			await deps.debitCredits(row)
+		} catch (err) {
+			logger.warn('settleSession: debitCredits threw', { sessionId, error: String(err) })
 		}
 	}
 

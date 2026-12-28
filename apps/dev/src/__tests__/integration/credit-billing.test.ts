@@ -555,9 +555,9 @@ describe('debitCreditForSession (Integration)', () => {
 
 		// Both sessions' costs are already on the sessions table before either
 		// debit runs, so cumulative usage is $40 either way — $30 over the $10
-		// cap. The row lock serializes the two calls: whichever runs first
-		// accounts for the whole $30, the second finds nothing left to bill and
-		// writes no row. Exactly $30 is taken regardless of interleaving — the
+		// cap. The row lock serializes the two calls: each takes its own cost,
+		// capped at what is still unbilled ($10 for whichever runs first, then the
+		// remaining $20). Exactly $30 is taken regardless of interleaving — the
 		// old code billed $40 here.
 		const ledgerRows = await db
 			.select()
@@ -566,6 +566,38 @@ describe('debitCreditForSession (Integration)', () => {
 		const totalDebited = ledgerRows.reduce((sum, row) => sum + -row.amountCents, 0)
 		expect(totalDebited).toBe(3_000)
 		expect(settings.billing?.credit_balance_cents).toBe(7_000)
+	})
+
+	it('does not bill overage from earlier sessions that were never debited', async () => {
+		// Sessions that ended without a debit (the idle chat close and the helper
+		// finish used to skip it) left the period over cap with nothing billed.
+		// The next session to be debited pays for its own cost only: past usage is
+		// not charged back to it, and there is no catch-up charge.
+		await seedWorkspace(10_000)
+		await seedSessionWithCost('20.00')
+		const fresh = await seedSessionWithCost('2.00')
+
+		await debitCreditForSession({
+			db,
+			workspaceId,
+			sessionId: fresh.id,
+			actorId,
+			wsSettings: wsSettingsFor(10_000),
+		})
+
+		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+		if (!ws) throw new Error('workspace not found')
+		// $22 used, $12 over the cap, none of it billed yet. The fresh session
+		// owes its own $2, not the $12.
+		expect((ws.settings as WorkspaceSettings).billing?.credit_balance_cents).toBe(9_800)
+
+		const ledgerRows = await db
+			.select()
+			.from(workspaceCreditLedger)
+			.where(eq(workspaceCreditLedger.workspaceId, workspaceId))
+		expect(ledgerRows).toHaveLength(1)
+		expect(ledgerRows[0]?.amountCents).toBe(-200)
+		expect(ledgerRows[0]?.accountedOverageCents).toBe(200)
 	})
 
 	it('does not re-bill written-off overage after a later top-up', async () => {

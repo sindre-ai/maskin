@@ -2221,6 +2221,7 @@ export class SessionManager extends EventEmitter {
 			pushAgentFiles: opts.skipPush
 				? async () => 'skipped-no-workspace'
 				: (row, outcome) => this.settlePushAgentFiles(row, outcome),
+			debitCredits: (row) => this.debitCreditIfApplicable(row.workspaceId, row.actorId, row.id),
 		}
 	}
 
@@ -5752,10 +5753,6 @@ ${cont.continues_prompt}
 			})
 		}
 
-		if (status === 'completed' && llmRoute === LLM_ROUTE_MASKIN_PLAN) {
-			await this.debitCreditIfApplicable(session.workspaceId, session.actorId, sessionId)
-		}
-
 		const terminalLog = `Session ${userStopped ? 'stopped' : status} with exit code ${exitCode}`
 		try {
 			await this.insertSystemLog(sessionId, terminalLog)
@@ -8428,11 +8425,6 @@ ${cont.continues_prompt}
 					error: String(err),
 				}),
 			)
-		}
-
-		const remoteLlmRoute = (updated.config as Record<string, unknown>)?.llm_route
-		if (status === 'completed' && remoteLlmRoute === LLM_ROUTE_MASKIN_PLAN) {
-			await this.debitCreditIfApplicable(updated.workspaceId, updated.actorId, sessionId)
 		}
 
 		// Terminal system log is required for SSE /logs/stream clients to close.

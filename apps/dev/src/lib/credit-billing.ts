@@ -10,6 +10,7 @@ import {
 	canUseCreditBalance,
 	getWorkspacePlanCap,
 	getWorkspacePlanUsdCentsUsage,
+	sessionUsageCents as rowUsageCents,
 	usageWindowStartMs,
 } from './llm-routing'
 import { logger } from './logger'
@@ -92,6 +93,15 @@ export function creditedAmountUsdMinor(
  *     prior debits already accounted for (`accounted_overage_cents` summed
  *     over the period) so each session pays only its increment.
  *
+ *  3. A session paying for usage that earlier sessions never paid for. The
+ *     slice is also capped at what THIS session spent since it was last billed
+ *     (its cumulative cost minus the highest `session_usage_cents` already on
+ *     its debit rows). Without that cap, the first session debited after a
+ *     stretch of missed debits would be charged for all of them. There is no
+ *     catch-up: overage that was never billed stays unbilled (decision from
+ *     Sebastian, 28 Dec 2026, after sessions closed by the idle chat close and
+ *     the helper finish were found to skip the debit).
+ *
  * `accounted_overage_cents` is tracked separately from `amountCents` because
  * a session that outspends the balance has the excess written off (see the
  * clamp below); summing the clamped `amountCents` instead would re-bill those
@@ -173,8 +183,43 @@ export async function debitCreditForSession(params: {
 		// into a NaN debit.
 		const alreadyAccountedCents = Math.max(0, Number(accountedRow?.total ?? 0) || 0)
 
-		// This session's own slice of the period's overage.
-		const costCents = Math.max(0, totalOverageCents - alreadyAccountedCents)
+		// What is still unbilled in the period's overage.
+		const unbilledOverageCents = Math.max(0, totalOverageCents - alreadyAccountedCents)
+		if (unbilledOverageCents <= 0) return
+
+		// This session's own cumulative cost, and what earlier segments of it were
+		// already billed for (a session is billed on pause and again on completion).
+		const [sessionRow] = await tx
+			.select({
+				totalCostUsd: sessions.totalCostUsd,
+				inputTokens: sessions.inputTokens,
+				outputTokens: sessions.outputTokens,
+			})
+			.from(sessions)
+			.where(eq(sessions.id, sessionId))
+			.limit(1)
+		const sessionOwnCents = Math.max(0, Math.round(sessionRow ? rowUsageCents(sessionRow) : 0))
+		const [priorSegmentRow] = await tx
+			.select({
+				maxCents: sql<string>`COALESCE(MAX(${workspaceCreditLedger.sessionUsageCents}), 0)`,
+			})
+			.from(workspaceCreditLedger)
+			.where(
+				and(
+					eq(workspaceCreditLedger.sessionId, sessionId),
+					eq(workspaceCreditLedger.type, 'debit'),
+				),
+			)
+		const priorSegmentCents = Math.max(0, Number(priorSegmentRow?.maxCents ?? 0) || 0)
+		const sessionIncrementCents = Math.max(0, sessionOwnCents - priorSegmentCents)
+
+		// This session's own slice of the period's overage: what it spent since it
+		// was last billed, and never more than what is still unbilled. Taking the
+		// whole unbilled amount here would bill every earlier session that was
+		// never debited (a fault, or a path that skipped the debit) to whichever
+		// session completes next. Overage that nobody billed stays unbilled: there
+		// is no catch-up charge for past usage.
+		const costCents = Math.min(unbilledOverageCents, sessionIncrementCents)
 		if (costCents <= 0) return
 
 		// The parse is a READ of `billing` only — never the write base. Zod
@@ -216,11 +261,6 @@ export async function debitCreditForSession(params: {
 		// conflict and return before debiting — the $200 was silently never
 		// charged, and pausing between turns is the norm for interactive
 		// sessions. Read inside the same lock as everything else.
-		const [sessionRow] = await tx
-			.select({ totalCostUsd: sessions.totalCostUsd })
-			.from(sessions)
-			.where(eq(sessions.id, sessionId))
-			.limit(1)
 		const sessionUsageCents = Math.max(0, Math.round(Number(sessionRow?.totalCostUsd ?? 0) * 100))
 
 		const claimed = await tx
