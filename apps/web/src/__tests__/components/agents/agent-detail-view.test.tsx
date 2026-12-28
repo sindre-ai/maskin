@@ -369,7 +369,7 @@ describe('AgentDetailView disable action', () => {
 	it('falls back to the generic line when the error has no server message', async () => {
 		const user = userEvent.setup()
 		const agent = buildActorResponse({ id: 'agent-4', type: 'agent', name: 'Planner' })
-		pauseMutate.mockImplementation((_id, opts) => opts.onError(new Error('boom')))
+		pauseMutate.mockImplementation((_id, opts) => opts.onError(new Error('')))
 		render(<AgentDetailView agent={agent} />, {
 			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
 		})

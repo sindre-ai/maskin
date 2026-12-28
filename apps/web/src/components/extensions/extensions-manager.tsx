@@ -6,6 +6,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useCustomExtensions } from '@/hooks/use-custom-extensions'
 import { useEnabledModules } from '@/hooks/use-enabled-modules'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { getAllWebModules, getWebModule, mergeModuleDefaultSettings } from '@maskin/module-sdk'
 import { Trash2 } from 'lucide-react'
@@ -47,7 +48,7 @@ export function ExtensionsManager() {
 
 		updateWorkspace.mutate(
 			{ settings: mergedSettings },
-			{ onError: () => toast.error('Failed to update extensions') },
+			{ onError: (err) => toast.error(errorSentence(err, 'Failed to update extensions')) },
 		)
 	}
 

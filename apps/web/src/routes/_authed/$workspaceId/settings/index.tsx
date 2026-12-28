@@ -23,6 +23,7 @@ import {
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { type Theme, useTheme } from '@/lib/theme'
 import { browserTimezone, timezoneOptions } from '@/lib/timezones'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -49,7 +50,7 @@ function GeneralPage() {
 				{ name },
 				{
 					onSuccess: () => toast.success('Workspace name saved'),
-					onError: () => toast.error('Failed to save the workspace name'),
+					onError: (err) => toast.error(errorSentence(err, 'Failed to save the workspace name')),
 				},
 			)
 		}
@@ -230,7 +231,8 @@ function DefaultWorkspaceSection() {
 			{
 				onSuccess: () =>
 					toast.success(checked ? 'Default workspace updated' : 'Default workspace cleared'),
-				onError: () => toast.error('Failed to update your default workspace'),
+				onError: (err) =>
+					toast.error(errorSentence(err, 'Failed to update your default workspace')),
 			},
 		)
 	}
@@ -288,7 +290,7 @@ function TimezoneSection() {
 							{ timezone: next },
 							{
 								onSuccess: () => toast.success('Timezone saved'),
-								onError: () => toast.error('Failed to save your timezone'),
+								onError: (err) => toast.error(errorSentence(err, 'Failed to save your timezone')),
 							},
 						)
 					}
@@ -334,7 +336,7 @@ function PrivacySection() {
 		if (!canWrite) return
 		updateWorkspace.mutate(
 			{ settings: { ...settings, privacy: next } },
-			{ onError: () => toast.error('Failed to update privacy settings') },
+			{ onError: (err) => toast.error(errorSentence(err, 'Failed to update privacy settings')) },
 		)
 	}
 

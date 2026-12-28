@@ -7,6 +7,7 @@ import { useUpdateTrigger } from '@/hooks/use-triggers'
 import type { ActorListItem, LoopSummary, TriggerResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { statusLabel, typeLabel } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
@@ -165,7 +166,7 @@ function TriggerCard({
 				onCheckedChange={(enabled) =>
 					update.mutate(
 						{ id: trigger.id, data: { enabled } },
-						{ onError: () => toast.error('Could not update the trigger') },
+						{ onError: (err) => toast.error(errorSentence(err, 'Could not update the trigger')) },
 					)
 				}
 				className="absolute right-3 top-2.5 data-[state=checked]:bg-brand"
