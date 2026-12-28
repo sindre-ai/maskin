@@ -68,6 +68,7 @@ import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
 import { AgentStorageManager } from './services/agent-storage'
 import { ApnsSender } from './services/apns'
+import { AskEscalation } from './services/ask-escalation'
 import { BlockedToolCallsCleaner } from './services/blocked-tool-calls-cleaner'
 import { BriefCacheCleaner } from './services/brief-cache-cleaner'
 import { BriefingEmailScheduler } from './services/briefing-email-scheduler'
@@ -348,6 +349,11 @@ nextStepSweep.start()
 // Carries out the default on silence of a decision card whose deadline passed with no answer.
 const decisionDefaultWake = new DecisionDefaultWake(db)
 decisionDefaultWake.start()
+
+// Escalates once an ask to a person that ran out with no answer and no default, and wakes the
+// agent that asked. Does nothing unless the workspace has the ask-expiry flag.
+const askEscalation = new AskEscalation(db)
+askEscalation.start()
 
 const apnsSender = new ApnsSender(db)
 const webPushSender = new WebPushSender(db)
@@ -809,6 +815,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	stageTaskCreator.stop()
 	nextStepSweep.stop()
 	decisionDefaultWake.stop()
+	askEscalation.stop()
 	stopMcpRateLimit()
 	purgeIdempotencyJob.stop()
 	youtubeActionsSweepJob.stop()
