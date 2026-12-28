@@ -188,6 +188,41 @@ describe('the move into grants', () => {
 		expect(stored.filter((g) => !g.narrows).every((g) => !g.holdUntilDigest)).toBe(true)
 	})
 
+	it('copies the action types from the old rule row to its grant, and leaves a row with no list at null', async () => {
+		const { ws, agent } = await setup()
+		const listed = await setMandateRow(db, {
+			workspaceId: ws.id,
+			actorId: getTestActorId(),
+			agentId: agent.id,
+			kind: 'email',
+			audience: null,
+			initiator: null,
+			tier: 'do_and_tell',
+			actionTypes: ['send', 'delete'],
+		})
+		const plain = await setMandateRow(db, {
+			workspaceId: ws.id,
+			actorId: getTestActorId(),
+			agentId: agent.id,
+			kind: 'email',
+			audience: 'warm_contact',
+			initiator: null,
+			tier: 'do_and_tell',
+		})
+		const loaded = await loadMandateRows(db, ws.id)
+		expect(loaded.find((r) => r.id === listed)?.actionTypes).toEqual(['send', 'delete'])
+
+		await applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: true })
+		const stored = await db
+			.select()
+			.from(capabilityGrants)
+			.where(eq(capabilityGrants.workspaceId, ws.id))
+		expect(stored.find((g) => g.id === listed)?.actionTypes).toEqual(['send', 'delete'])
+		expect(stored.find((g) => g.id === plain)?.actionTypes).toBeNull()
+		// Only a row can carry a list: a level, a lift or an object write never does.
+		expect(stored.filter((g) => !g.narrows).every((g) => g.actionTypes === null)).toBe(true)
+	})
+
 	it('refuses a workspace that already has grants', async () => {
 		const { ws, agent } = await setup()
 		await db.insert(capabilityGrants).values({

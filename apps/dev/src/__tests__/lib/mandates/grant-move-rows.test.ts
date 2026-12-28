@@ -204,6 +204,102 @@ describe('hold until the digest', () => {
 	})
 })
 
+describe('action types', () => {
+	it('carries the list from a row to its grant, and leaves levels, lifts and object writes empty', () => {
+		const listed = row({
+			id: 'row-l',
+			agentId: 'agent-1',
+			tier: 'do_and_tell',
+			actionTypes: ['create', 'update'],
+		})
+		const { grants } = build({ cells: [cell('read_write', send)], rows: [listed] })
+		expect(grants.find((g) => g.narrows)?.actionTypes).toEqual(['create', 'update'])
+		expect(grants.filter((g) => !g.narrows).every((g) => g.actionTypes === null)).toBe(true)
+	})
+
+	it('keeps a row with no list at null, so it still covers every type', () => {
+		const plain = row({ id: 'row-p', agentId: 'agent-1', tier: 'do_and_tell' })
+		const { grants } = build({ cells: [cell('read_write', send)], rows: [plain] })
+		expect(grants.find((g) => g.narrows)?.actionTypes).toBeNull()
+	})
+
+	it('keeps an empty list as it is: every type asks, never every type covered', () => {
+		const none = row({ id: 'row-n', agentId: 'agent-1', tier: 'do_and_tell', actionTypes: [] })
+		const { grants } = build({ cells: [cell('read_write', send)], rows: [none] })
+		expect(grants.find((g) => g.narrows)?.actionTypes).toEqual([])
+	})
+
+	it('puts a list on the stricter copy of a workspace-wide row for a Draft agent', () => {
+		const wide = row({
+			id: 'row-w',
+			agentId: null,
+			tier: 'do_and_tell',
+			actionTypes: ['send'],
+		})
+		const { grants } = build({
+			cells: [cell('read_write', send, null), cell('draft', send)],
+			rows: [wide],
+		})
+		const ex = grants.filter((g) => g.narrows)
+		expect(ex).toHaveLength(2)
+		expect(ex.every((g) => g.actionTypes?.join() === 'send')).toBe(true)
+	})
+
+	it('lets a list beat no list when two rows land on one scope, in either order', () => {
+		const wide = row({ id: 'row-w', agentId: null, tier: 'do_and_tell' })
+		const named = row({
+			id: 'row-x',
+			agentId: 'agent-1',
+			tier: 'do_and_tell',
+			actionTypes: ['delete'],
+		})
+		const cells = [cell('read_write', send)]
+		for (const rows of [
+			[wide, named],
+			[named, wide],
+		]) {
+			const { grants } = build({ cells, rows })
+			const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
+			expect(ex).toHaveLength(1)
+			expect(ex[0]?.actionTypes).toEqual(['delete'])
+		}
+	})
+
+	it('keeps only the types both rows list when two rows land on one scope, in either order', () => {
+		const wide = row({
+			id: 'row-w',
+			agentId: null,
+			tier: 'do_and_tell',
+			actionTypes: ['create', 'send', 'delete'],
+		})
+		const named = row({
+			id: 'row-x',
+			agentId: 'agent-1',
+			tier: 'do_and_tell',
+			actionTypes: ['delete', 'update', 'send'],
+		})
+		const cells = [cell('read_write', send)]
+		for (const rows of [
+			[wide, named],
+			[named, wide],
+		]) {
+			const { grants } = build({ cells, rows })
+			const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
+			expect(ex).toHaveLength(1)
+			expect(ex[0]?.actionTypes).toEqual(['delete', 'send'])
+		}
+	})
+
+	it('keeps an empty list when two rows list no type in common', () => {
+		const a = row({ id: 'row-a', agentId: null, tier: 'do_and_tell', actionTypes: ['create'] })
+		const b = row({ id: 'row-b', agentId: 'agent-1', tier: 'do_and_tell', actionTypes: ['send'] })
+		const { grants } = build({ cells: [cell('read_write', send)], rows: [a, b] })
+		const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
+		expect(ex).toHaveLength(1)
+		expect(ex[0]?.actionTypes).toEqual([])
+	})
+})
+
 describe('chat lifts', () => {
 	const lift = (p: Partial<LiftInput> = {}): LiftInput => ({
 		sourceId: 'agent_chat_grants:1',

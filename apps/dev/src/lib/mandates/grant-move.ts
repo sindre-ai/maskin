@@ -313,6 +313,7 @@ export async function applyWorkspaceMove(
 					maxAmount: g.maxAmount === null ? null : String(g.maxAmount),
 					maxPerDay: g.maxPerDay,
 					holdUntilDigest: g.holdUntilDigest,
+					actionTypes: g.actionTypes,
 					source: g.source,
 					setBy: null,
 					cause: `Moved from ${g.origin.join(', ')}`.slice(0, 500),

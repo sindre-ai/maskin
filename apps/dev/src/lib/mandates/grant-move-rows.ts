@@ -41,6 +41,12 @@ export interface PlannedGrant {
 	maxPerDay: number | null
 	/** Holds its sends until the next digest. Copied from the old row; never set on a level or a lift. */
 	holdUntilDigest: boolean
+	/**
+	 * The action types the grant covers; any other type asks. Copied from the old row; null on a
+	 * level, a lift and an object write. An empty list is kept as it is (every type asks), never
+	 * turned into null, which would cover every type.
+	 */
+	actionTypes: string[] | null
 	source: MandateSource
 	/** Where it came from, for the list ("agent_grants:<id>", "mandates:<id>", "agent_chat_grants:<id>"). */
 	origin: string[]
@@ -111,6 +117,18 @@ function stricterOf(a: PlannedGrant, b: PlannedGrant): [PlannedGrant, PlannedGra
 	return a.id <= b.id ? [a, b] : [b, a]
 }
 
+/**
+ * The action types of two rows on one scope. A list beats no list (the old gate asks for a type a
+ * row does not list, so the listed row is the stricter one). Two lists keep only the types both
+ * name: every other type asks, which is never more than either row allowed. Sorted, so the answer
+ * does not depend on which row loads first.
+ */
+function mergeActionTypes(a: string[] | null, b: string[] | null): string[] | null {
+	if (a === null) return b ? [...b].sort() : null
+	if (b === null) return [...a].sort()
+	return a.filter((t) => b.includes(t)).sort()
+}
+
 const EXCEPTION_RUNGS: readonly GrantRung[] = ['ask', 'check_then_do', 'do_and_tell']
 
 const ownKey = (agentId: string | null, capability: string) =>
@@ -156,6 +174,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 				maxAmount: null,
 				maxPerDay: null,
 				holdUntilDigest: false,
+				actionTypes: null,
 				source: seed.origin.levelSources.some((s) => s.startsWith('agent_grants:'))
 					? 'person'
 					: 'starting',
@@ -321,6 +340,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 		maxAmount: null,
 		maxPerDay: null,
 		holdUntilDigest: false,
+		actionTypes: null,
 		source: 'starting' as const,
 		origin: ['object_writes_today'],
 		flags: [],
