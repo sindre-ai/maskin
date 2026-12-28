@@ -5890,7 +5890,7 @@ ${cont.continues_prompt}
 			const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 			await debitCreditForSession({ db: this.db, workspaceId, sessionId, actorId, wsSettings })
 		} catch (err) {
-			logger.warn('Failed to debit usage credits', { sessionId, workspaceId, error: String(err) })
+			logger.error('Failed to debit usage credits', { sessionId, workspaceId, error: String(err) })
 		}
 	}
 
