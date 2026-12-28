@@ -18,10 +18,12 @@ import {
 	type McpProtocolVersionLabel,
 	type ObjectPreview,
 	PILOT_REFUSAL,
+	TERMINAL_STATUSES_BY_TYPE,
 	type TypeRules,
 	type WebAppTarget,
 	applyLoopView,
 	buildWebAppHref,
+	defaultClosedStatuses,
 	describeType,
 	formatCopenhagenStamp,
 	isPilotHeldMaskinTool,
@@ -74,6 +76,7 @@ import {
 	toSnapshotAt,
 } from './cursor.js'
 import { explainIgnoredUpdateKeys } from './explain-ignored-keys.js'
+import { omitBase64Content } from './file-write-result.js'
 import {
 	type IntegrationRow,
 	integrationSortKey,
@@ -973,6 +976,7 @@ type FlowTargetRow = {
 	target: number
 	ownerActorId?: string
 	pace_policy?: string
+	period_unit?: string
 }
 
 /** The target objects a flow shows (linked with target_of), in the order they were linked. */
@@ -1072,7 +1076,12 @@ function planTargetObjectWrites(
 			continue
 		}
 		const body: Record<string, unknown> = {
-			metadata: { source: row.source, actual: row.actual, target: row.target },
+			metadata: {
+				source: row.source,
+				actual: row.actual,
+				target: row.target,
+				...(row.period_unit !== undefined ? { period_unit: row.period_unit } : {}),
+			},
 		}
 		if (row.ownerActorId !== undefined) body.driver = row.ownerActorId
 		updates.push({ id: object.id, label: row.label, body })
@@ -1261,16 +1270,17 @@ async function assertLoopTypesValid(
 		steps?: LoopStepInput[]
 	},
 	workspaceId?: string,
-): Promise<void> {
+): Promise<Record<string, string[]> | undefined> {
 	const closedEntries = Object.entries(input.closedStatuses ?? {})
 	const closedWhenTypes = Object.keys(input.closedWhen ?? {})
 	const stepTypes = (input.steps ?? [])
 		.map((s) => ('object_type' in s.when ? s.when.object_type : undefined))
 		.filter((t): t is string => typeof t === 'string')
-	if (closedEntries.length === 0 && closedWhenTypes.length === 0 && stepTypes.length === 0) return
+	if (closedEntries.length === 0 && closedWhenTypes.length === 0 && stepTypes.length === 0)
+		return undefined
 
 	const wsId = workspaceId ?? config.defaultWorkspaceId
-	if (!wsId) return // downstream calls raise the standard no-workspace hint
+	if (!wsId) return undefined // downstream calls raise the standard no-workspace hint
 	const workspace = await getWorkspace(config, wsId)
 	const statuses = (workspace.settings.statuses ?? {}) as Record<string, string[]>
 	const knownTypes = Object.keys(statuses)
@@ -1305,6 +1315,32 @@ async function assertLoopTypesValid(
 			)
 		}
 	}
+
+	return statuses
+}
+
+/**
+ * Close statuses a loop write fills in on its own: for each object type its steps watch that has
+ * no entry in the loop's `closed_statuses` and no built-in list, the default for that type (see
+ * defaultClosedStatuses). Without one a loop of a workspace-defined type counts nothing as closed.
+ * Types the built-in table covers are left to it. Returns only what to add; a type with no
+ * derivable default is left out so the caller never writes an empty list.
+ */
+function defaultClosedStatusesForSteps(
+	steps: LoopStepInput[] | undefined,
+	alreadySet: Record<string, string[]> | undefined,
+	workspaceStatuses: Record<string, string[]> | undefined,
+): Record<string, string[]> {
+	const out: Record<string, string[]> = {}
+	for (const step of steps ?? []) {
+		if (!('object_type' in step.when)) continue
+		const type = step.when.object_type
+		if (typeof type !== 'string' || alreadySet?.[type] || out[type]) continue
+		if (TERMINAL_STATUSES_BY_TYPE[type]) continue
+		const statuses = defaultClosedStatuses(type, workspaceStatuses?.[type])
+		if (statuses.length > 0) out[type] = statuses
+	}
+	return out
 }
 
 async function getWorkspace(
@@ -6822,6 +6858,10 @@ export function createMcpServer(config: McpConfig) {
 					mime_type: args.mime_type,
 					content: args.content,
 					...(args.encoding !== undefined ? { encoding: args.encoding } : {}),
+					...(args.expected_size_bytes !== undefined
+						? { expected_size_bytes: args.expected_size_bytes }
+						: {}),
+					...(args.expected_sha256 !== undefined ? { expected_sha256: args.expected_sha256 } : {}),
 					...(args.conversation_id !== undefined ? { conversation_id: args.conversation_id } : {}),
 					...(args.object_id !== undefined ? { object_id: args.object_id } : {}),
 				},
@@ -6829,7 +6869,7 @@ export function createMcpServer(config: McpConfig) {
 			)
 			return {
 				_meta: meta('create_file', config, (args as { workspace_id?: string }).workspace_id),
-				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				content: [{ type: 'text' as const, text: JSON.stringify(omitBase64Content(result)) }],
 			}
 		},
 	)
@@ -7070,12 +7110,16 @@ export function createMcpServer(config: McpConfig) {
 			if (args.encoding !== undefined) body.encoding = args.encoding
 			if (args.edits !== undefined) body.edits = args.edits
 			if (args.if_match !== undefined) body.if_match = args.if_match
+			if (args.expected_size_bytes !== undefined)
+				body.expected_size_bytes = args.expected_size_bytes
+			if (args.expected_sha256 !== undefined) body.expected_sha256 = args.expected_sha256
+			if (args.allow_shrink !== undefined) body.allow_shrink = args.allow_shrink
 			const result = await apiCall(config, 'PATCH', `/api/files/${args.id}`, body, {
 				workspaceId: wsId,
 			})
 			return {
 				_meta: meta('update_file', config, (args as { workspace_id?: string }).workspace_id),
-				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+				content: [{ type: 'text' as const, text: JSON.stringify(omitBase64Content(result)) }],
 			}
 		},
 	)
@@ -8256,7 +8300,7 @@ export function createMcpServer(config: McpConfig) {
 			const startEnabled = !loopStatusTurnsTriggersOff(status)
 
 			// Validate everything up-front so nothing is created on a bad request.
-			await Promise.all([
+			const [, , , , workspaceStatuses] = await Promise.all([
 				assertLoopDriver(config, driver_id, workspace_id),
 				assertTriggersExist(config, existingTriggerIds, workspace_id),
 				assertObjectsExist(config, memberObjectIds, workspace_id),
@@ -8271,6 +8315,12 @@ export function createMcpServer(config: McpConfig) {
 					workspace_id,
 				),
 			])
+			// Every loop says what counts as done: a step type with no built-in list and no entry
+			// from the caller gets the default for that type.
+			const closedStatusesToWrite = {
+				...defaultClosedStatusesForSteps(stepList, closed_statuses, workspaceStatuses),
+				...(closed_statuses ?? {}),
+			}
 
 			// Create inline step triggers first; if the loop insert fails we
 			// best-effort delete them so no orphan triggers are left behind. Each
@@ -8301,7 +8351,8 @@ export function createMcpServer(config: McpConfig) {
 				const metadata: Record<string, unknown> = { trigger_ids: allTriggerIds }
 				if (entry_condition !== undefined) metadata.entry_condition = entry_condition
 				if (close_condition !== undefined) metadata.close_condition = close_condition
-				if (closed_statuses !== undefined) metadata.closed_statuses = closed_statuses
+				if (Object.keys(closedStatusesToWrite).length > 0)
+					metadata.closed_statuses = closedStatusesToWrite
 				if (closed_when !== undefined) metadata.closed_when = closed_when
 				if (tags !== undefined) metadata.tags = tags
 				if (targets !== undefined) metadata.targets = targets
@@ -8469,7 +8520,7 @@ export function createMcpServer(config: McpConfig) {
 						? planTargetObjectWrites(targets as FlowTargetRow[], targetObjects).updates
 						: []
 
-				await Promise.all([
+				const [, , , , workspaceStatuses] = await Promise.all([
 					driver_id !== undefined ? assertLoopDriver(config, driver_id, workspace_id) : undefined,
 					assertTriggersExist(config, add_trigger_ids ?? [], workspace_id),
 					assertObjectsExist(config, add_object_ids ?? [], workspace_id),
@@ -8488,6 +8539,18 @@ export function createMcpServer(config: McpConfig) {
 						workspace_id,
 					),
 				])
+				// A new step on a type the loop has no close list for gets the default for that type.
+				// What the loop or the caller already set is never overwritten.
+				const existingClosed = (existing.metadata as Record<string, unknown> | null)
+					?.closed_statuses as Record<string, string[]> | undefined
+				const closedStatusesToWrite = {
+					...defaultClosedStatusesForSteps(
+						add_steps as LoopStepInput[] | undefined,
+						{ ...(existingClosed ?? {}), ...(closed_statuses ?? {}) },
+						workspaceStatuses,
+					),
+					...(closed_statuses ?? {}),
+				}
 
 				for (const write of targetObjectWrites) {
 					await apiCall(config, 'PATCH', `/api/objects/${write.id}`, write.body, {
@@ -8538,7 +8601,11 @@ export function createMcpServer(config: McpConfig) {
 					if (triggerIdsChanged) metadataPatch.trigger_ids = mergedTriggerIds
 					if (entry_condition !== undefined) metadataPatch.entry_condition = entry_condition
 					if (close_condition !== undefined) metadataPatch.close_condition = close_condition
-					if (closed_statuses !== undefined) metadataPatch.closed_statuses = closed_statuses
+					if (closed_statuses !== undefined) {
+						metadataPatch.closed_statuses = closed_statuses
+					} else if (Object.keys(closedStatusesToWrite).length > 0) {
+						metadataPatch.closed_statuses = { ...(existingClosed ?? {}), ...closedStatusesToWrite }
+					}
 					if (closed_when !== undefined) metadataPatch.closed_when = closed_when
 					if (tags !== undefined) metadataPatch.tags = tags
 					if (targets !== undefined && targetObjects.length === 0)
@@ -9372,6 +9439,51 @@ export function createMcpServer(config: McpConfig) {
 		},
 	)
 
+	registerAppTool(
+		server,
+		'list_work',
+		{
+			description: tools.list_work.description,
+			inputSchema: tools.list_work.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const params = new URLSearchParams()
+			if (args.object_id) params.set('object_id', args.object_id)
+			if (args.assignee_id) params.set('assignee_id', args.assignee_id)
+			if (args.state) params.set('state', args.state)
+			if (args.limit) params.set('limit', String(args.limit))
+			if (args.cursor) params.set('cursor', args.cursor)
+			const qs = params.toString()
+			const result = await apiCall(config, 'GET', `/api/work${qs ? `?${qs}` : ''}`, undefined, {
+				workspaceId: args.workspace_id,
+			})
+			return {
+				_meta: meta('list_work', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'get_work',
+		{
+			description: tools.get_work.description,
+			inputSchema: tools.get_work.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const result = await apiCall(config, 'GET', `/api/work/${args.id}`, undefined, {
+				workspaceId: args.workspace_id,
+			})
+			return {
+				_meta: meta('get_work', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
 	// ─── Sessions ─────────────────────────────────────────────
 	// create_sub_chat returns straight away; the result comes back to the caller as a new
 	// turn when the agent finishes (always on, see createSubChat).
@@ -9664,7 +9776,16 @@ export function createMcpServer(config: McpConfig) {
 					config,
 					'POST',
 					'/api/integrations/gmail/end-state',
-					{ account: args.account, target: args.target },
+					{
+						kind: args.kind,
+						account: args.account,
+						target: args.target,
+						object_type: args.object_type,
+						statuses: args.statuses,
+						driver: args.driver,
+						comparison: args.comparison,
+						items: args.items,
+					},
 					{ workspaceId: args.workspace_id },
 				)
 				return reply(JSON.stringify(registered))

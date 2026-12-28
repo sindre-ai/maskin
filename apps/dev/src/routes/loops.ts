@@ -19,12 +19,14 @@ import {
 	type LoopTargetView,
 	SAFE_METADATA_FIELD_NAME_RE,
 	TERMINAL_STATUSES_BY_TYPE,
+	createApiError,
 	findChange,
 	getChangesFromEventData,
 	listLoopBriefingsResponseSchema,
 	listLoopStepsResponseSchema,
 	listLoopsResponseSchema,
 	loopNextStepsResponseSchema,
+	loopTargetPeriodUnitSchema,
 	loopTargetSchema,
 	normalizeTags,
 	readChanges,
@@ -69,6 +71,29 @@ type ClosedMemberRow = {
 
 type LoopEventRow = { entityId: string; data: unknown; createdAt: Date | null }
 
+/** `events.data` cut down to the one object field the close-time code reads, in
+ * the same shape, so `readChanges` and `getChangesFromEventData` give the same
+ * answer on it. Full event data can carry whole object bodies, and this list
+ * reads hundreds of events per request. `legacy` keeps the old
+ * `{previous, updated}` snapshot shape (only the field), for readers that fall
+ * back to it; the new shape is `{changes: [...]}` filtered to the field. */
+function eventDataForField(field: string, legacy: boolean) {
+	return sql<unknown>`CASE
+		WHEN jsonb_typeof(${events.data}->'changes') = 'array' THEN jsonb_build_object(
+			'changes',
+			COALESCE(
+				(SELECT jsonb_agg(c) FROM jsonb_array_elements(${events.data}->'changes') AS c WHERE c->>'field' = ${field}::text),
+				'[]'::jsonb
+			)
+		)
+		WHEN ${legacy} AND jsonb_typeof(${events.data}->'previous') = 'object' AND jsonb_typeof(${events.data}->'updated') = 'object' THEN jsonb_build_object(
+			'previous', jsonb_build_object(${field}::text, ${events.data}->'previous'->(${field}::text)),
+			'updated', jsonb_build_object(${field}::text, ${events.data}->'updated'->(${field}::text))
+		)
+		ELSE NULL
+	END`
+}
+
 /** Events for a set of objects, fetched in id batches, a few batches at a time.
  * Best-effort: the close times these feed are enrichment with an `updated_at`
  * fallback, so a slow or failed batch is logged and skipped rather than failing
@@ -79,6 +104,7 @@ async function fetchEventsForObjects(
 	workspaceId: string,
 	entityIds: string[],
 	actions: string[],
+	dataField: { field: string; legacy: boolean },
 ): Promise<LoopEventRow[]> {
 	const chunks: string[][] = []
 	for (let i = 0; i < entityIds.length; i += EVENT_LOOKUP_CHUNK) {
@@ -92,7 +118,11 @@ async function fetchEventsForObjects(
 			const chunk = chunks[index] as string[]
 			try {
 				partsByChunk[index] = await db
-					.select({ entityId: events.entityId, createdAt: events.createdAt, data: events.data })
+					.select({
+						entityId: events.entityId,
+						createdAt: events.createdAt,
+						data: eventDataForField(dataField.field, dataField.legacy),
+					})
 					.from(events)
 					.where(
 						and(
@@ -242,6 +272,12 @@ type TargetObjectRow = {
 	metadata: unknown
 }
 
+/** The period unit stored on a target object, or undefined when it is empty or not a known unit. */
+function periodUnitOf(value: unknown): LoopTarget['period_unit'] {
+	const parsed = loopTargetPeriodUnitSchema.safeParse(value)
+	return parsed.success ? parsed.data : undefined
+}
+
 /**
  * A flow's targets list from its target objects (linked with `target_of`).
  * Same row shape as `readLoopTargets`: title is the label, driver the owner.
@@ -265,6 +301,7 @@ function targetsFromObjects(
 			target: meta.target,
 			ownerActorId: row.driver ?? undefined,
 			pace_policy: old?.pace_policy,
+			period_unit: periodUnitOf(meta.period_unit) ?? old?.period_unit,
 		})
 		if (parsed.success) cleaned.push(parsed.data)
 	}
@@ -386,10 +423,23 @@ function buildClosedRules(loopRows: Array<{ id: string; metadata: unknown }>) {
 	return { closedStatusesFor, isClosedByStatus, closedWhenByLoop, isClosedSql }
 }
 
+const periodDay = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/)
+	.refine((v) => new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v, 'Not a real day')
+	.optional()
+
 const listLoopsQuerySchema = z.object({
 	id: z.string().uuid().optional().openapi({
 		description:
 			'Scope the result to a single loop id (used by get_loop). Omit to list every loop in the workspace.',
+	}),
+	period_from: periodDay.openapi({
+		description:
+			"First day (YYYY-MM-DD, Copenhagen) the live target counts cover. Send with period_to. Omit both for each count's own window (today, this week, last 30 days).",
+	}),
+	period_to: periodDay.openapi({
+		description: 'Last day (YYYY-MM-DD, Copenhagen) the live target counts cover, included.',
 	}),
 })
 
@@ -419,7 +469,19 @@ const listLoopsRoute = createRoute({
 app.openapi(listLoopsRoute, (async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
-	const { id } = c.req.valid('query')
+	const { id, period_from: periodFrom, period_to: periodTo } = c.req.valid('query')
+	if (
+		(periodFrom === undefined) !== (periodTo === undefined) ||
+		(periodFrom && periodTo && periodFrom > periodTo)
+	) {
+		return c.json(
+			createApiError(
+				'VALIDATION_ERROR',
+				'Send period_from and period_to together, first day first',
+			),
+			400,
+		)
+	}
 
 	// Load every Loop in the workspace, or just one when `id` is passed (used
 	// by get_loop) — the derived-stats logic below is unaware of the
@@ -594,10 +656,16 @@ app.openapi(listLoopsRoute, (async (c) => {
 		)
 		const [stageEvents, statusEventRows] = await Promise.all([
 			stageClosedIds.length > 0
-				? fetchEventsForObjects(db, workspaceId, stageClosedIds, ['updated', 'status_changed'])
+				? fetchEventsForObjects(db, workspaceId, stageClosedIds, ['updated', 'status_changed'], {
+						field: 'metadata',
+						legacy: false,
+					})
 				: [],
 			closedObjectIds.length > 0
-				? fetchEventsForObjects(db, workspaceId, closedObjectIds, ['status_changed'])
+				? fetchEventsForObjects(db, workspaceId, closedObjectIds, ['status_changed'], {
+						field: 'status',
+						legacy: true,
+					})
 				: [],
 		])
 
@@ -848,7 +916,13 @@ app.openapi(listLoopsRoute, (async (c) => {
 	}
 
 	// `metric:` targets read a live count, whatever number is stored on the row.
-	await applyLiveTargets(db, workspaceId, response.loops)
+	await applyLiveTargets(
+		db,
+		workspaceId,
+		response.loops,
+		new Date(),
+		periodFrom && periodTo ? { from: periodFrom, to: periodTo } : undefined,
+	)
 
 	return c.json(response)
 }) as RouteHandler<typeof listLoopsRoute, Env>)

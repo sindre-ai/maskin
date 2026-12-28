@@ -1,3 +1,12 @@
+---
+paths:
+  - "apps/dev/src/lib/feature-flags.ts"
+  - "apps/dev/src/routes/feature-flags.ts"
+  - "apps/web/src/lib/feature-flags.ts"
+  - "apps/web/src/hooks/use-feature-flag.ts"
+  - "apps/web/src/routes/**"
+---
+
 # Feature Flags
 
 Ship a feature to a couple of named testers before everyone else. Config lives

@@ -245,6 +245,36 @@ describe('saveFile', () => {
 		expect(objects.get(row.storageKey)).toEqual(OLD)
 	})
 
+	it('lets beforeReplace refuse the save under the lock, before anything is uploaded', async () => {
+		const row = buildRow()
+		const { db, state } = createFakeDb(row)
+		const { storage, objects } = createMemoryStorage(row)
+		const beforeReplace = vi.fn(() => {
+			throw new Error('refused')
+		})
+
+		await expect(
+			saveFile({ db, storage }, { fileId: row.id, newBytes: NEW, beforeReplace }),
+		).rejects.toThrow('refused')
+
+		expect(beforeReplace).toHaveBeenCalledWith(row)
+		expect(state.rolledBack).toBe(true)
+		expect(state.sets).toHaveLength(0)
+		expect(storage.put).not.toHaveBeenCalled()
+		expect(objects.get(row.storageKey)).toEqual(OLD)
+	})
+
+	it('does not call beforeReplace for a metadata-only save', async () => {
+		const row = buildRow()
+		const { db } = createFakeDb(row)
+		const { storage } = createMemoryStorage(row)
+		const beforeReplace = vi.fn()
+
+		await saveFile({ db, storage }, { fileId: row.id, newBytes: null, name: 'x.md', beforeReplace })
+
+		expect(beforeReplace).not.toHaveBeenCalled()
+	})
+
 	it('restores the old bytes when the commit fails after a successful upload', async () => {
 		const row = buildRow()
 		const { db } = createFakeDb(row, { failCommit: new Error('commit failed') })

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { _resetTrustedCidrs } from '../../lib/trusted-proxy'
 import publicBetStrategistRoutes, {
 	_resetClaimIpDailyBuckets,
 	_resetIpBuckets,
@@ -309,5 +310,83 @@ describe('POST /api/public/bet-strategist/claim', () => {
 		const [body1, body2] = await Promise.all([res1.json(), res2.json()])
 		expect(body1).toEqual(body2)
 		expect(body1.claimed).toHaveLength(1)
+	})
+})
+
+// The Node server hands the socket over on c.env.incoming, as the real stack does; the request
+// object itself carries no address. These pin the per-IP guards to that socket address. Only
+// 429 versus not-429 is read, so the draft and claim work behind the guards is not mocked.
+describe('bet-strategist caller address', () => {
+	const PROXY = '127.0.0.1' // loopback is a trusted proxy by default
+	const claimBody = {
+		workspace_id: 'a0000000-0000-0000-0000-000000000001',
+		guestSessionId: 'gsid-claim-addr',
+	}
+	const routes = [
+		{ name: 'drafts', path: `${BASE}/drafts`, body: validDraftBody, limit: 5 },
+		{ name: 'claim', path: `${BASE}/claim`, body: claimBody, limit: 5 },
+	]
+
+	beforeEach(() => {
+		_resetIpBuckets()
+		_resetClaimIpDailyBuckets()
+		_resetTrustedCidrs()
+		vi.spyOn(console, 'log').mockImplementation(() => undefined)
+		vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+		// A call that gets past the guards must not reach a real model.
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no network in tests')))
+	})
+
+	afterEach(() => {
+		vi.restoreAllMocks()
+		vi.unstubAllGlobals()
+	})
+
+	describe.each(routes)('$name', ({ path, body, limit }) => {
+		const setup = () => {
+			const { app, mockResults } = createTestApp(publicBetStrategistRoutes, BASE)
+			mockResults.select = []
+			const callFrom = async (socketIp: string, forwardedFor?: string) =>
+				(
+					await app.request(
+						jsonRequest(
+							'POST',
+							path,
+							body,
+							forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {},
+						),
+						undefined,
+						{ incoming: { socket: { remoteAddress: socketIp } } },
+					)
+				).status
+			const exhaust = async (socketIp: string, forwardedFor?: () => string) => {
+				for (let i = 0; i < limit; i++) {
+					expect(await callFrom(socketIp, forwardedFor?.())).not.toBe(429)
+				}
+			}
+			return { callFrom, exhaust }
+		}
+
+		it('gives two different callers separate limits', async () => {
+			const { callFrom, exhaust } = setup()
+			await exhaust('198.51.100.1')
+			expect(await callFrom('198.51.100.1')).toBe(429)
+			expect(await callFrom('198.51.100.2')).not.toBe(429)
+		})
+
+		it('ignores a forwarded address from a caller that is not a trusted proxy', async () => {
+			const { callFrom, exhaust } = setup()
+			let n = 0
+			await exhaust('198.51.100.3', () => `203.0.113.${++n}`)
+			expect(await callFrom('198.51.100.3', '203.0.113.200')).toBe(429)
+		})
+
+		it('uses the forwarded address when the socket is a trusted proxy', async () => {
+			const { callFrom, exhaust } = setup()
+			await exhaust(PROXY, () => '203.0.113.50')
+			expect(await callFrom(PROXY, '203.0.113.50')).toBe(429)
+			expect(await callFrom(PROXY, '203.0.113.51')).not.toBe(429)
+		})
 	})
 })

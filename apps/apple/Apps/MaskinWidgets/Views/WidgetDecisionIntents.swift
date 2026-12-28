@@ -13,7 +13,7 @@ struct DecideInWidgetIntent: AppIntent {
 	/// Not offered in Shortcuts or Spotlight: it only makes sense on the widget's own button.
 	static let isDiscoverable = false
 
-	@Parameter(title: "Object") var objectId: String
+	@Parameter(title: "Item") var objectId: String
 	@Parameter(title: "Answer") var label: String
 
 	init() {}
@@ -42,7 +42,7 @@ struct UndoWidgetDecisionIntent: AppIntent {
 	static let openAppWhenRun = false
 	static let isDiscoverable = false
 
-	@Parameter(title: "Object") var objectId: String
+	@Parameter(title: "Item") var objectId: String
 
 	init() {}
 	init(objectId: String) { self.objectId = objectId }

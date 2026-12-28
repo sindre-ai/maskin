@@ -720,7 +720,12 @@ export function buildApp(deps: AppDeps): Hono {
 		// (re)connect and nothing else in this process sees it. A rising value
 		// here is the only proof a turn actually reached the CLI, which is
 		// exactly the split between the `undelivered` and `no_output` arms.
-		if (event === 'stream registered' && typeof data.ackedThrough === 'number') {
+		// `turn acked` is the same mark, sent by the guest right after it feeds a
+		// turn, so a connection that is never re-dialled still proves delivery.
+		if (
+			(event === 'stream registered' || event === 'turn acked') &&
+			typeof data.ackedThrough === 'number'
+		) {
 			stallTracker.turnAcked(String(data.sessionId), data.ackedThrough)
 		}
 	})
@@ -871,6 +876,20 @@ export function buildApp(deps: AppDeps): Hono {
 				heldMs: Date.now() - openedAt,
 			})
 		})
+	})
+
+	// POST /sessions/:id/input/ack?after=<seq>&epoch=<epoch> — the VM reports the
+	// seq of the last turn it fed to the CLI, right after doing so. Re-dialling
+	// the stream also acks, but a healthy connection is heartbeated every 30s and
+	// is never re-dialled, so without this the acked mark stays at 0 for the whole
+	// session and the stall detector's `undelivered` arm fires on healthy ones.
+	app.post('/sessions/:id/input/ack', async (c) => {
+		const { id } = c.req.param()
+		if (!SESSION_ID_RE.test(id)) return c.json({ error: 'Invalid session id' }, 400)
+		const after = Math.floor(Number(c.req.query('after')))
+		if (!Number.isFinite(after) || after <= 0) return c.json({ error: 'Invalid after' }, 400)
+		const applied = inputQueue.acknowledge(id, after, c.req.query('epoch'))
+		return c.json({ ok: true, applied })
 	})
 
 	// POST /sessions/:id/logs/batch — output-stream.js ships the agent's output

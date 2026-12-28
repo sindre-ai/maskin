@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
-import { events, objects, sessions } from '@maskin/db/schema'
+import { events, forYouWithdrawals, objects, sessions } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
+import { postComment } from '../../lib/comments'
 import {
 	FLOW_CALL_ANSWERED_ACTION,
 	FLOW_GATE_REFUSED_ACTION,
@@ -128,5 +129,101 @@ describe('a rule asks about a call in a chat with no item', () => {
 		})
 		expect(res.held).toBe(true)
 		expect(await tasksOf(s.ws.id)).toHaveLength(0)
+	})
+
+	describe('several held calls at once', () => {
+		const cardsOf = (workspaceId: string) =>
+			db
+				.select()
+				.from(events)
+				.where(and(eq(events.workspaceId, workspaceId), eq(events.action, 'commented')))
+		const withdrawnOf = (workspaceId: string) =>
+			db.select().from(forYouWithdrawals).where(eq(forYouWithdrawals.workspaceId, workspaceId))
+
+		it('leaves one live card per call, and a tap lets only its call through, once', async () => {
+			const s = await chatSetup()
+			await call(s, { voucher: 'v1' })
+			await call(s, { voucher: 'v2' })
+			expect(await cardsOf(s.ws.id)).toHaveLength(2)
+			expect(await withdrawnOf(s.ws.id)).toHaveLength(0)
+
+			// The person taps the first card, not the newest one.
+			const [first] = await db
+				.select()
+				.from(events)
+				.where(and(eq(events.workspaceId, s.ws.id), eq(events.action, FLOW_GATE_REFUSED_ACTION)))
+				.orderBy(events.id)
+				.limit(1)
+			const tap = await resolveFlowCallTap(db as Database, {
+				workspaceId: s.ws.id,
+				entityId: first?.entityId as string,
+				parentEventId: Number((first?.data as { card_event_id: string }).card_event_id),
+				content: 'Approve',
+			})
+			await recordFlowCallAnswer(db, {
+				workspaceId: s.ws.id,
+				approverId: getTestActorId(),
+				tap: tap as NonNullable<typeof tap>,
+			})
+
+			expect((await call(s, { voucher: 'v2' })).held).toBe(true)
+			expect((await call(s, { voucher: 'v1' })).held).toBe(false)
+			expect((await call(s, { voucher: 'v1' })).held).toBe(true)
+			// The second call still waits on its own card, which no one retired.
+			expect(await withdrawnOf(s.ws.id)).toHaveLength(0)
+			expect(await cardsOf(s.ws.id)).toHaveLength(3)
+		})
+
+		it('is not retired by an ordinary decision card from the same agent on the same object', async () => {
+			const s = await chatSetup()
+			await call(s)
+			const [task] = await tasksOf(s.ws.id)
+			await postComment(db, {
+				workspaceId: s.ws.id,
+				actorId: s.agent.id,
+				entityId: task?.id as string,
+				content: 'Plain question',
+				decision: {
+					title: 'Go ahead?',
+					summary: 'A plain agent card.',
+					options: [
+						{ label: 'Yes', recommended: true, consequences: ['It runs', 'It cannot be undone'] },
+						{ label: 'No', consequences: ['It stops', 'Nothing runs'] },
+					],
+				},
+			})
+			expect(await withdrawnOf(s.ws.id)).toHaveLength(0)
+			// The call still waits on its card: no second card.
+			expect((await call(s)).held).toBe(true)
+			expect(await cardsOf(s.ws.id)).toHaveLength(2)
+		})
+
+		it('says where the card is when the same call is held again on another item', async () => {
+			const s = await chatSetup()
+			await call(s)
+			// Another session of the same agent, with its own anchor task.
+			const [other] = await db
+				.insert(sessions)
+				.values(
+					buildSession({
+						workspaceId: s.ws.id,
+						actorId: s.agent.id,
+						initiatedFromObjectId: null,
+						createdBy: getTestActorId(),
+					}),
+				)
+				.returning()
+			const again = await holdOutsideFlow(db as Database, {
+				workspaceId: s.ws.id,
+				agentId: s.agent.id,
+				sessionId: other?.id,
+				tool: 'dinero__BookVoucher',
+				args: { voucher: 'v1' },
+			})
+			expect(again.held && again.message).toContain('The card is on')
+			expect(again.held && again.message).toContain('Approve dinero__BookVoucher')
+			// No second card for the same call.
+			expect(await cardsOf(s.ws.id)).toHaveLength(1)
+		})
 	})
 })

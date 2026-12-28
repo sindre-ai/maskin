@@ -673,7 +673,11 @@ export function ObjectDetailShell({
 							rows={pendingDuplicates}
 						/>
 
-						<NextStepBlock step={object.next_step} workspaceId={workspaceId} />
+						<NextStepBlock
+							step={object.next_step}
+							continuation={object.continuation}
+							workspaceId={workspaceId}
+						/>
 
 						<DoneWhenRow
 							doneWhen={object.done_when}

@@ -2,7 +2,9 @@ import {
 	type DraftHistory,
 	decideLinkedPlacements,
 	editTimes,
+	handedOffAgentIds,
 	idsLinkedMoreThanOnce,
+	skipIdsWithHandoffs,
 } from '@/lib/linked-card-holders'
 import { describe, expect, it } from 'vitest'
 
@@ -187,5 +189,32 @@ describe('editTimes', () => {
 				{ action: 'updated', createdAt: at(1), data: null },
 			]),
 		).toEqual([])
+	})
+})
+
+describe('handedOffAgentIds', () => {
+	it('collects the agents each message handed work to, skipping uncarried handoffs', () => {
+		const ids = handedOffAgentIds([
+			{ messageId: 1, actorId: 'dev' },
+			{ messageId: 1, actorId: 'rev' },
+			{ messageId: 2, actorId: 'dev' },
+			{ messageId: null, actorId: 'cto' },
+		])
+		expect([...(ids.get(1) ?? [])]).toEqual(['dev', 'rev'])
+		expect([...(ids.get(2) ?? [])]).toEqual(['dev'])
+		expect(ids.size).toBe(2)
+	})
+})
+
+describe('skipIdsWithHandoffs', () => {
+	it('adds the handed-off agents to the ids already drawn as chips', () => {
+		const merged = skipIdsWithHandoffs(new Set([DRAFT]), new Set(['dev']))
+		expect([...(merged ?? [])].sort()).toEqual([DRAFT, 'dev'].sort())
+	})
+
+	it('returns the same set when no agent was handed work', () => {
+		const skip = new Set([DRAFT])
+		expect(skipIdsWithHandoffs(skip, undefined)).toBe(skip)
+		expect(skipIdsWithHandoffs(skip, new Set())).toBe(skip)
 	})
 })

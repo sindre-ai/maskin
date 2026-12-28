@@ -17,7 +17,7 @@ describe('Supplier watch flow definition', () => {
 		expect(SUPPLIER_WATCH_LOOP.slug).toBe('supplier-watch-loop')
 		expect(SUPPLIER_WATCH_LOOP.name).toBe('Supplier watch')
 		expect(SUPPLIER_WATCH_LOOP.useCase).toBe('Operations')
-		expect(SUPPLIER_WATCH_LOOP.version).toBe('1.0.1')
+		expect(SUPPLIER_WATCH_LOOP.version).toBe('1.0.2')
 		expect(SUPPLIER_WATCH_LOOP.body.length).toBeGreaterThan(0)
 	})
 
