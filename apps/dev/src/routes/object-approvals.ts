@@ -10,6 +10,7 @@ import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordObjectApproval, withDeliveryState } from '../lib/object-delivery'
 import { buildApprovalPreview } from '../lib/object-preview'
 import { errorSchema } from '../lib/openapi-schemas'
+import { type AfterCommit, runAfterCommit, systemDbOf } from '../lib/request-scope'
 import { isWorkspaceWriter } from '../lib/workspace-auth'
 import { approvedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
 import type { SessionManager } from '../services/session-manager'
@@ -36,6 +37,9 @@ type Env = {
 		db: Database
 		actorId: string
 		sessionManager: SessionManager
+		/** The owner connection and the after-commit queue on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -171,15 +175,21 @@ app.openapi(approveRoute, async (c) => {
 	})
 
 	if (body.chat) {
-		// Not awaited: the approval is saved, and waking the agent may start its session.
-		void wakeAgentFromCard({
-			db,
-			sessionManager: c.get('sessionManager'),
-			workspaceId: object.workspaceId,
-			callerId: actorId,
-			card: body.chat,
-			instruction: approvedInstruction(object, preview.body),
-		})
+		// Not awaited: the approval is saved, and waking the agent may start its session. After the
+		// request commits, on the owner connection (the request's own ends with it).
+		const sessionManager = c.get('sessionManager')
+		const card = body.chat
+		const instruction = approvedInstruction(object, preview.body)
+		runAfterCommit(c.get('afterCommit'), () =>
+			wakeAgentFromCard({
+				db: systemDbOf(c, db),
+				sessionManager,
+				workspaceId: object.workspaceId,
+				callerId: actorId,
+				card,
+				instruction,
+			}),
+		)
 	}
 
 	return c.json(

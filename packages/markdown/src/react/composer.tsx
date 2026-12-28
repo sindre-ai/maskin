@@ -514,6 +514,16 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
 			if (editor && !editor.isDestroyed) editor.setEditable(!readOnly)
 		}, [readOnly])
 
+		// The box's attributes are read when the editor's state changes, so a description that arrives
+		// after the box is on screen (the line under a group chat's box, once its members have
+		// loaded) has to trigger one, or the box keeps the attributes it was built with.
+		const { ariaDescribedBy } = props
+		// biome-ignore lint/correctness/useExhaustiveDependencies: runs when the description changes
+		useEffect(() => {
+			const editor = handlers.current.editor
+			if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr)
+		}, [ariaDescribedBy])
+
 		useImperativeHandle(
 			ref,
 			() => ({

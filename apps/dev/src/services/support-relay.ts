@@ -10,6 +10,7 @@ import type { MessageMetadata, MessageRelay } from '@maskin/shared'
 import { and, eq, inArray, ne, notExists, or, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { logger } from '../lib/logger'
+import { ownerDbFor } from '../lib/request-scope'
 import { SUPPORT_RELAY_MARKER } from '../lib/support-relay-marker'
 import { notifyCustomerOfTeamMessage } from './chat-notifications'
 import { insertConversationMessage } from './conversation-messages'
@@ -542,6 +543,12 @@ export async function relaySupportMessage(
 		side === 'customer' ? pair.internalWorkspaceId : pair.customerWorkspaceId
 	const targetRelayId = side === 'customer' ? pair.internalRelayActorId : pair.customerRelayActorId
 
+	// The copy goes into the other workspace, which the request's own transaction (scoped to this
+	// side only) is not allowed to write: a refused write there would also abort the whole request.
+	// So the copy and what follows it run on the owner connection, a narrow cross-workspace path
+	// named in docs/runbooks/tenant-isolation.md. The notice below stays on `db`: it is this side's.
+	const crossDb = ownerDbFor(db)
+
 	const { text, dropped } = plainTextForRelay(msg.content, msg.metadata)
 	if (dropped) {
 		// The sender sees one line saying part of the message stayed behind.
@@ -563,7 +570,7 @@ export async function relaySupportMessage(
 		sender_name: senderName,
 		from_message_id: msg.id,
 	}
-	const copy = await insertConversationMessage(db, {
+	const copy = await insertConversationMessage(crossDb, {
 		conversationId: targetChatId,
 		workspaceId: targetWorkspaceId,
 		actorId: targetRelayId,
@@ -595,7 +602,7 @@ export async function relaySupportMessage(
 	// notifies nobody by itself, so the push is made here. A customer's message into our copy makes
 	// none: our people see the unread dot, and Customer Success @mentions a person when it needs one.
 	if (relay.direction === 'to_customer') {
-		await notifyCustomerOfTeamMessage(db, {
+		await notifyCustomerOfTeamMessage(crossDb, {
 			workspaceId: targetWorkspaceId,
 			relayActorId: targetRelayId,
 			conversationId: targetChatId,
@@ -605,7 +612,7 @@ export async function relaySupportMessage(
 		})
 	}
 
-	await trackRelayMessage(db, {
+	await trackRelayMessage(crossDb, {
 		relay,
 		authorId: msg.actorId,
 		authorType: author.type === 'agent' ? 'agent' : 'person',

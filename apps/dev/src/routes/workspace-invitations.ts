@@ -34,6 +34,8 @@ import { syncSupportChatMembersQuietly } from '../services/support-relay'
 type Env = {
 	Variables: {
 		db: Database
+		// The system connection, set by the workspace scope middleware on the runtime login.
+		systemDb?: Database
 		actorId: string
 		actorType: string
 	}
@@ -1284,7 +1286,10 @@ app.openapi(revokeInviteRoute, (async (c) => {
 	const callerId = c.get('actorId')
 	const { id } = c.req.valid('param')
 
-	const [invite] = await db
+	// Read on the system connection when there is one: for a caller who is not in the invite's
+	// workspace the scoped login sees no row, and the answer must be the 403 below, not a 404. The
+	// role check and the update stay on the scoped connection.
+	const [invite] = await (c.get('systemDb') ?? db)
 		.select({ id: workspaceInvitations.id, workspaceId: workspaceInvitations.workspaceId })
 		.from(workspaceInvitations)
 		.where(eq(workspaceInvitations.id, id))

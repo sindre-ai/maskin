@@ -2256,7 +2256,6 @@ app.openapi(deleteActorRoute, (async (c) => {
 		await tx.delete(integrations).where(eq(integrations.actorId, id))
 
 		// Clean up workspace references
-		await tx.delete(workspaceMembers).where(eq(workspaceMembers.actorId, id))
 		await tx.update(workspaces).set({ createdBy: null }).where(eq(workspaces.createdBy, id))
 		await tx
 			.update(workspaces)
@@ -2266,7 +2265,14 @@ app.openapi(deleteActorRoute, (async (c) => {
 
 		// Clean up self-references and delete
 		await tx.update(actors).set({ createdBy: null }).where(eq(actors.createdBy, id))
-		await tx.delete(actors).where(eq(actors.id, id))
+		// One statement for the membership and the actor. On the runtime login an actor is visible
+		// only while it is a member of the workspace (migration 0208), so deleting the membership
+		// first would hide the actor from its own delete: the request answered 200 and the agent
+		// stayed. In a single statement both deletes see the rows as they were when it started, and
+		// the foreign key from the membership is checked at the end of it.
+		await tx.execute(
+			sql`with gone as (delete from workspace_members where actor_id = ${id}) delete from actors where id = ${id}`,
+		)
 	})
 	evictActor(id)
 

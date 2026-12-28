@@ -16,6 +16,8 @@ type Env = {
 		db: Database
 		actorId: string
 		actorType: string
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
 	}
 }
 
@@ -112,7 +114,15 @@ const recapRoute = createRoute({
 app.openapi(recapRoute, async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	const { since } = c.req.valid('query')
-	const recap = await buildForYouRecap(c.get('db'), workspaceId, c.get('actorId'), new Date(since))
+	const db = c.get('db')
+	const recap = await buildForYouRecap(
+		db,
+		workspaceId,
+		c.get('actorId'),
+		new Date(since),
+		new Date(),
+		c.get('systemDb') ?? db,
+	)
 	return c.json(recap, 200)
 })
 
