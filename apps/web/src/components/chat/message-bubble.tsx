@@ -520,7 +520,7 @@ function MessageBubbleBody({
 											? 'contents'
 											: editing
 												? 'flex flex-col gap-1.5'
-												: 'flex flex-col gap-1.5 rounded-2xl bg-secondary px-3.5 py-[9px] text-[15px] leading-[1.4] text-foreground'
+												: 'flex flex-col gap-1.5 rounded-2xl bg-secondary px-3.5 py-[9px] text-[15px] leading-[1.4] text-foreground [--chip-plate:var(--color-background)]'
 									}
 								>
 									{editing ? (

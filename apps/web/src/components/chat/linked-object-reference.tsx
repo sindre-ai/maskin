@@ -453,7 +453,7 @@ function ChipSheet({
 // The chip is text: the size and line height of the sentence it sits in, a tinted plate that wraps
 // with it (box-decoration-clone draws the plate on every line piece) and no vertical padding.
 const CHIP =
-	'not-prose rounded-md bg-muted px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-brand-subtle hover:text-brand-subtle-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+	'not-prose rounded-md bg-(--chip-plate,var(--color-muted)) px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-brand-subtle hover:text-brand-subtle-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const CHIP_DOT = 'inline-block rounded-full bg-current align-middle'
 const CHIP_ICON = 'mr-[0.4em] inline-block align-middle text-muted-foreground'
 // A word joiner, for the dot of a chip that is still loading.
