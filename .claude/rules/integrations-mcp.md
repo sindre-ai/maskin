@@ -1,9 +1,23 @@
+---
+paths:
+  - "apps/dev/src/lib/integrations/**"
+  - "apps/dev/src/routes/integrations*.ts"
+  - "apps/dev/src/services/session-manager.ts"
+  - "apps/web/src/components/agents/**"
+  - "packages/mcp/**"
+---
+
 # Integrations & MCP — Class Rules
 
 Mirror of the Integrations & MCP section from the workspace's [Tech
 principles & best-practices](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c001d7d5-da76-4153-ae5a-2b83e329b791)
 doc, checked into the repo so every Claude Code session sees the same rules.
 Owner: CTO. Any change to a principle here must be mirrored back to that doc.
+
+> **Partly out of date (noted 2026-12-27):** `mcp-servers.tsx` and its Quick Add
+> buttons were removed in #2242. Agents now get integrations through grants
+> (`docs/reference/agent-access.md`). References to that file below are history.
+> Rewording the principles is the CTO's call, together with the source doc.
 
 ## Core principles
 

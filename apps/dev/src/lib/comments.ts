@@ -51,6 +51,12 @@ export interface PostCommentInput {
 	youtubeActionId?: string
 	/** The hash of the request the card showed, so a tap is checked against what the person saw. */
 	youtubePayloadHash?: string
+	/**
+	 * Marks the card as the gate card of one held call (see `lib/pilot-hold.ts`). Set only by the
+	 * server, never taken from a request body. Each held call has its own card, so this card does
+	 * not retire the author's other cards and later cards do not retire it.
+	 */
+	flowGateCard?: boolean
 }
 
 export interface PostCommentResult {
@@ -93,6 +99,8 @@ async function withdrawSupersededCards(
 				sql`${events.data}->'decision' IS NOT NULL`,
 				// A card drawn from a held YouTube action lives as long as the action does.
 				sql`${events.data}->'youtube_action_id' IS NULL`,
+				// So does the card of a held call: one card per call, each stays until it is answered.
+				sql`${events.data}->'flow_gate_card' IS NULL`,
 			),
 		)
 	if (earlier.length === 0) return
@@ -145,10 +153,16 @@ export async function postComment(
 				...(input.approvedSendHash ? { approved_send_hash: input.approvedSendHash } : {}),
 				...(input.youtubeActionId ? { youtube_action_id: input.youtubeActionId } : {}),
 				...(input.youtubePayloadHash ? { youtube_payload_hash: input.youtubePayloadHash } : {}),
+				...(input.flowGateCard ? { flow_gate_card: true } : {}),
 			},
 		})
 
-		if (input.decision && entityType === 'object' && !input.youtubeActionId) {
+		if (
+			input.decision &&
+			entityType === 'object' &&
+			!input.youtubeActionId &&
+			!input.flowGateCard
+		) {
 			await withdrawSupersededCards(tx, {
 				workspaceId: input.workspaceId,
 				actorId: input.actorId,
