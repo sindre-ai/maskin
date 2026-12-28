@@ -476,7 +476,7 @@ describe('QuestionOptions answered by a pick', () => {
 		await user.click(screen.getByRole('button', { name: 'Send answer' }))
 
 		expect(sendMutate).not.toHaveBeenCalled()
-		expect(answerMutate).toHaveBeenCalledWith({
+		expect(answerMutate.mock.calls[0]?.[0]).toEqual({
 			messageId: 7,
 			answers: [{ header: 'Spotify access', selected: ['API token'] }],
 		})
