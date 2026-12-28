@@ -129,3 +129,30 @@ export function editTimes(
 	}
 	return times
 }
+
+/**
+ * The agents each message handed work to, by the message that carries the handoff. A handoff card
+ * already shows its agent, so that agent gets no card of its own in the same message (the chip
+ * stays). A handoff no message carries yet is not counted.
+ */
+export function handedOffAgentIds(
+	handoffs: readonly { messageId: number | null; actorId: string }[],
+): Map<number, Set<string>> {
+	const byMessage = new Map<number, Set<string>>()
+	for (const { messageId, actorId } of handoffs) {
+		if (messageId === null) continue
+		const ids = byMessage.get(messageId) ?? new Set<string>()
+		ids.add(actorId)
+		byMessage.set(messageId, ids)
+	}
+	return byMessage
+}
+
+/** The ids a message already draws as a chip, plus the agents its handoff card shows. */
+export function skipIdsWithHandoffs(
+	skipIds: ReadonlySet<string> | undefined,
+	handedOff: ReadonlySet<string> | undefined,
+): ReadonlySet<string> | undefined {
+	if (!handedOff || handedOff.size === 0) return skipIds
+	return new Set([...(skipIds ?? []), ...handedOff])
+}

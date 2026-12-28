@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, messages, relationships, sessions, triggers } from '@maskin/db/schema'
 import type { MandateInitiator } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
+import { openLinks } from '../relationship-links'
 
 /**
  * What started a run, written by the server from the records of the run and never from anything
@@ -69,6 +70,7 @@ export async function loadInitiatorFacts(
 			.from(relationships)
 			.where(
 				and(
+					openLinks,
 					eq(relationships.sourceType, 'conversation'),
 					eq(relationships.sourceId, session.conversationId),
 					eq(relationships.targetType, 'session'),

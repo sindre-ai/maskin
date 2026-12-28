@@ -55,7 +55,7 @@ export interface MarketplaceSyncResult {
  * Loop configs + snapshot data live in apps/dev/src/lib/marketplace-loops/.
  *
  * No env guards here — production seeding goes through this function too, via
- * `scripts/seed-marketplace.ts` (wired into the Docker boot sequence). Env-gating
+ * the server's own start-up (apps/dev/src/index.ts, after the port is open). Env-gating
  * lives in `seedMarketplaceIfEmpty` below, the dev-server-boot entrypoint.
  */
 export async function seedMarketplaceLoops(db: Database): Promise<MarketplaceSyncResult> {

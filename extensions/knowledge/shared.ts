@@ -16,6 +16,35 @@ export const KNOWLEDGE_DOC_TYPES = [
 	'changelog',
 	'reference',
 	'note',
+	'decision_record',
+]
+
+/**
+ * The categories a knowledge page may carry: the dimensions of the strategic-context skill, then
+ * the "How we ..." operating pages. One list, one place to change it. Optional on a page: only a
+ * value outside this list is refused, an empty category is not.
+ */
+export const KNOWLEDGE_CATEGORIES = [
+	'People',
+	'Accountabilities',
+	'Department',
+	'Company',
+	'Organization',
+	'Product',
+	'Customers',
+	'Competitors',
+	'Market',
+	'Current work',
+	'Brand',
+	'Systems',
+	'Constraints',
+	'Ways of working',
+	'How we sell',
+	'How we market',
+	'How we grow',
+	'How we develop',
+	'How we activate',
+	'How we raise',
 ]
 
 export const KNOWLEDGE_FIELDS: FieldDefinition[] = [
@@ -24,6 +53,7 @@ export const KNOWLEDGE_FIELDS: FieldDefinition[] = [
 	{ name: 'last_validated_at', type: 'date' },
 	{ name: 'review_by', type: 'date' },
 	{ name: 'summary', type: 'text', required: true },
+	{ name: 'category', type: 'enum', values: KNOWLEDGE_CATEGORIES },
 	{
 		name: 'confidence',
 		type: 'enum',

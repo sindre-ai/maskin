@@ -114,6 +114,60 @@ describe('Graph Routes', () => {
 			expect(body.error.message).toContain('Duplicate $id')
 		})
 
+		it('answers each node with its similar_items list', async () => {
+			const ws = buildWorkspace({ id: wsId })
+			const obj = buildObject({ workspaceId: wsId, type: 'task' })
+			const close = [{ id: '00000000-0000-0000-0000-0000000000aa', title: 'Close', status: 'todo' }]
+			const { app, mockResults } = createTestApp(graphRoutes, '/api/graph')
+			// workspace lookup, then the similar-item lookup for the one node
+			mockResults.selectQueue = [[ws], close]
+			// node returning, node event, autoSubscribe
+			mockResults.insertQueue = [[obj], [{}], []]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/graph',
+					{ nodes: [{ $id: 'a', type: 'task', title: 'Close item', status: 'todo' }], edges: [] },
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(201)
+			const body = await res.json()
+			expect(body.nodes[0].$id).toBe('a')
+			expect(body.nodes[0].similar_items).toEqual(close)
+		})
+
+		it('refuses a possible_duplicate_of of another type before writing anything', async () => {
+			const ws = buildWorkspace({ id: wsId })
+			const { app, mockResults, calls } = createTestApp(graphRoutes, '/api/graph')
+			mockResults.selectQueue = [[ws], [{ type: 'insight' }]]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/graph',
+					{
+						nodes: [
+							{
+								$id: 'a',
+								type: 'task',
+								title: 'A',
+								status: 'todo',
+								possible_duplicate_of: '00000000-0000-0000-0000-0000000000bb',
+							},
+						],
+						edges: [],
+					},
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(400)
+			expect(calls.inserts).toHaveLength(0)
+		})
+
 		it('returns 400 for invalid edge source reference', async () => {
 			const ws = buildWorkspace({ id: wsId })
 			const { app, mockResults } = createTestApp(graphRoutes, '/api/graph')

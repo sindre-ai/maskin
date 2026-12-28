@@ -146,6 +146,28 @@ export function handoffTitle(actionPrompt: string, actorName: string): string {
 }
 
 /**
+ * The request of a handoff as the open row shows it: the prompt without the line that already
+ * serves as the row's title, so the title is never printed twice. A "Sent by ..." line above the
+ * title stays. A prompt whose title does not come from its own first line is returned whole.
+ */
+export function handoffRequestBody(actionPrompt: string): string {
+	const prompt = actionPrompt.trim()
+	const title = sessionTitleFromPrompt(prompt)
+	if (!title) return prompt
+	const clipped = title.endsWith('…') ? title.slice(0, -1) : null
+	const lines = prompt.split('\n')
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]?.trim() ?? ''
+		if (line === '') continue
+		if (line === title || (clipped !== null && line.startsWith(clipped))) {
+			return [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n').trim()
+		}
+		if (!line.startsWith('Sent by ')) return prompt
+	}
+	return prompt
+}
+
+/**
  * Place each handoff in the chat's timeline: keyed by the first message written
  * after its session was created, or `'end'` when nothing has been written since.
  * Messages must be oldest-first.

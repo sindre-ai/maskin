@@ -23,7 +23,11 @@ import { useIsDesktopViewport } from '@/hooks/use-mobile'
 import { ApiError } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import { defaultReplyRecipient, threadParticipantIds } from '@/lib/message-threads'
+import {
+	defaultReplyRecipient,
+	newRepliesDividerLabel,
+	threadParticipantIds,
+} from '@/lib/message-threads'
 import { answeredQuestionIds } from '@/lib/question-answers'
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -109,6 +113,23 @@ export function MessageThreadPane({
 		(m) => !(m.metadata?.helper_return || m.metadata?.hidden_from_chat),
 	).length
 	const totalReplies = Math.max(summary?.replyCount ?? 0, shownReplies)
+
+	// What was new when the thread opened. Opening marks it read, so the summary's count drops to
+	// zero a moment later; the divider keeps the count and the reply it points at from the first look.
+	const [newAtOpen, setNewAtOpen] = useState<number | null>(null)
+	useEffect(() => {
+		if (newAtOpen === null && summary) setNewAtOpen(summary.unreadCount)
+	}, [summary, newAtOpen])
+	const [firstNewReplyId, setFirstNewReplyId] = useState<number | null>(null)
+	useEffect(() => {
+		if (firstNewReplyId !== null || !newAtOpen || replies.isLoading) return
+		// The unread ones are the newest replies by other people.
+		const others = replyMessages.filter(
+			(m) => m.actorId !== self?.id && !(m.metadata?.helper_return || m.metadata?.hidden_from_chat),
+		)
+		if (others.length >= newAtOpen) setFirstNewReplyId(others[others.length - newAtOpen].id)
+	}, [firstNewReplyId, newAtOpen, replies.isLoading, replyMessages, self?.id])
+	const everyReplyNew = !!newAtOpen && !!summary && newAtOpen >= summary.replyCount
 
 	const [alsoInChannel, setAlsoInChannel] = useState(false)
 	const recipient = useMemo(
@@ -248,13 +269,17 @@ export function MessageThreadPane({
 								/>
 							))}
 						/>
-						<MessageDivider
-							label={
-								totalReplies === 0
-									? 'No replies yet'
-									: `${totalReplies} ${totalReplies === 1 ? 'reply' : 'replies'}`
-							}
-						/>
+						{everyReplyNew && newAtOpen ? (
+							<MessageDivider tone="brand" label={newRepliesDividerLabel(newAtOpen, newAtOpen)} />
+						) : (
+							<MessageDivider
+								label={
+									totalReplies === 0
+										? 'No replies yet'
+										: `${totalReplies} ${totalReplies === 1 ? 'reply' : 'replies'}`
+								}
+							/>
+						)}
 						{replies.hasNextPage ? (
 							<div className="flex justify-center">
 								<Button
@@ -294,6 +319,12 @@ export function MessageThreadPane({
 							}
 							return (
 								<div key={reply.id} data-message-id={reply.id} className="flex flex-col gap-1">
+									{!everyReplyNew && reply.id === firstNewReplyId && newAtOpen ? (
+										<MessageDivider
+											tone="brand"
+											label={newRepliesDividerLabel(newAtOpen, totalReplies)}
+										/>
+									) : null}
 									<MessageBubble
 										workspaceId={workspaceId}
 										message={reply}

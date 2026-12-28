@@ -47,6 +47,10 @@ class InMemoryStorage implements StorageProvider {
 		return Readable.from(await this.get(key))
 	}
 
+	async copy(sourceKey: string, destinationKey: string): Promise<void> {
+		this.objects.set(destinationKey, await this.get(sourceKey))
+	}
+
 	async list(prefix: string): Promise<string[]> {
 		return Array.from(this.objects.keys()).filter((k) => k.startsWith(prefix))
 	}

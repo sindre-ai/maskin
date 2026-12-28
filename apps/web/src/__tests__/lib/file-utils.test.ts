@@ -1,4 +1,15 @@
-import { fileTypeLabel, formatSize, readFileAsBase64, splitHeadingTitle } from '@/lib/file-utils'
+import { api } from '@/lib/api'
+import {
+	downloadFile,
+	fileTypeLabel,
+	formatSize,
+	readFileAsBase64,
+	splitHeadingTitle,
+} from '@/lib/file-utils'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 
 describe('formatSize', () => {
 	it('formats bytes under 1 KB', () => {
@@ -70,5 +81,36 @@ describe('fileTypeLabel', () => {
 	it('falls back to the upper-case extension, then to File', () => {
 		expect(fileTypeLabel({ name: 'data.csv', mimeType: 'text/csv' })).toBe('CSV')
 		expect(fileTypeLabel({ name: 'README', mimeType: 'application/octet-stream' })).toBe('File')
+	})
+})
+
+describe('downloadFile', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+		vi.unstubAllGlobals()
+	})
+
+	it('saves the bytes of the raw route under the file name', async () => {
+		const file = { id: 'file-9', name: 'cut.mp4', workspaceId: 'ws-1', mimeType: 'video/mp4' }
+		const raw = vi.spyOn(api.files, 'raw').mockResolvedValue(new ArrayBuffer(3))
+		const createUrl = vi.fn(() => 'blob:saved')
+		const revokeUrl = vi.fn()
+		vi.stubGlobal('URL', { ...URL, createObjectURL: createUrl, revokeObjectURL: revokeUrl })
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+		await downloadFile(file)
+
+		expect(raw).toHaveBeenCalledWith('ws-1', 'file-9')
+		expect(createUrl).toHaveBeenCalledTimes(1)
+		expect(click).toHaveBeenCalledTimes(1)
+	})
+
+	it('tells the person when the download fails', async () => {
+		const file = { id: 'file-9', name: 'cut.mp4', workspaceId: 'ws-1', mimeType: 'video/mp4' }
+		vi.spyOn(api.files, 'raw').mockRejectedValue(new Error('403'))
+
+		await downloadFile(file)
+
+		expect(toast.error).toHaveBeenCalledWith('Download failed')
 	})
 })

@@ -10,6 +10,7 @@ import {
 	VIEWER_SLIDE_SELECTOR,
 	VIEWER_STEP_MESSAGE,
 	VIEWER_WHEEL_MESSAGE,
+	applyPeriodToSources,
 	applyViewerPage,
 	collectViewerSlides,
 	injectIntoHtml,
@@ -651,9 +652,72 @@ describe('readViewSources', () => {
 		expect(result.sources.get('open')?.scope).toBe('workspace')
 	})
 
+	it('reads the period tokens as date bounds, and fills the period in', () => {
+		const result = readViewSources(
+			doc(
+				JSON.stringify({
+					made: {
+						type: 'contact',
+						filters: { created_after: '$period_start', created_before: '$period_end' },
+					},
+					called: {
+						type: 'contact',
+						filters: {
+							metadata_date: {
+								call_at: { on_or_after: '$period_start', on_or_before: '$period_end' },
+							},
+						},
+					},
+					fixed: { type: 'contact', filters: { created_after: 'now-7d' } },
+				}),
+			),
+		)
+		expect(result.ok).toBe(true)
+		if (!result.ok) return
+		expect(result.usesPeriod).toBe(true)
+		const filled = applyPeriodToSources(result.sources, {
+			from: '2026-11-30',
+			to: '2026-12-06',
+			start: '2026-11-29T23:00:00.000Z',
+			endExclusive: '2026-12-06T23:00:00.000Z',
+		})
+		expect(filled.get('made')?.filters).toEqual({
+			created_after: '2026-11-29T23:00:00.000Z',
+			created_before: '2026-12-06T23:00:00.000Z',
+		})
+		expect(filled.get('called')?.filters).toEqual({
+			metadata_date: { call_at: { on_or_after: '2026-11-30', on_or_before: '2026-12-06' } },
+		})
+		// A source with no token is left as it was.
+		expect(filled.get('fixed')?.filters).toEqual({ created_after: 'now-7d' })
+	})
+
+	it('does not offer the picker for a view that never reads dates from it', () => {
+		const result = readViewSources(
+			doc('{"open":{"type":"bet","filters":{"created_after":"now-7d"}}}'),
+		)
+		expect(result.ok && result.usesPeriod).toBe(false)
+	})
+
+	it('refuses a period token anywhere but a date bound', () => {
+		const result = readViewSources(
+			doc('{"x":{"type":"task","filters":{"status":"$period_start"}}}'),
+		)
+		expect(result.ok).toBe(true)
+		if (result.ok) expect(result.usesPeriod).toBe(false)
+		expect(
+			readViewSources(doc('{"x":{"type":"task","filters":{"created_after":"$period_end"}}}')).ok,
+		).toBe(false)
+	})
+
 	it('treats a document with no sources block as a view with no data', () => {
 		const result = readViewSources('<html><body>static</body></html>')
-		expect(result).toEqual({ ok: true, sources: new Map(), lists: new Map() })
+		expect(result).toEqual({
+			ok: true,
+			sources: new Map(),
+			lists: new Map(),
+			usesPeriod: false,
+		})
 	})
 
 	it('keeps list sources apart from count sources, so the refresh tick never sees them', () => {

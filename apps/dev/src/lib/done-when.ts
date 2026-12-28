@@ -21,6 +21,7 @@ import { and, asc, eq, inArray, or } from 'drizzle-orm'
 import { recordEvent } from './events/record-event'
 import { GoAheadError, recordGoAhead } from './go-aheads'
 import { logger } from './logger'
+import { openLinks } from './relationship-links'
 
 type LineRow = typeof doneWhenLines.$inferSelect
 
@@ -312,6 +313,7 @@ async function skipRefusal(tx: Transaction, object: ObjectRef): Promise<string |
 		.from(relationships)
 		.where(
 			and(
+				openLinks,
 				eq(relationships.type, TARGET_OF_RELATIONSHIP_TYPE),
 				or(eq(relationships.sourceId, object.id), eq(relationships.targetId, object.id)),
 			),

@@ -67,6 +67,7 @@ import {
 import { FLAGS, getFeatureFlagConfig, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { getLiveNextStep } from '../lib/next-steps'
+import { openLinks } from '../lib/relationship-links'
 import { GATE_BOOKKEEPING_ACTIONS, SessionNotAdmittedError } from './self-start-limits'
 import { TERMINAL_STATUSES, startSession } from './session-lifecycle'
 
@@ -185,17 +186,23 @@ export interface WakePromptInput {
 	object: { id: string; type: string; title: string | null; status: string }
 	reasons: { reason: DriverWakeReason; changed: (RelatedObject & { title: string | null })[] }[]
 	nextStep: { action: string; status: string; dueAt: Date } | null
+	/** Replaces the opening line and the "Why you were woken" list, for a run the platform starts for another reason. */
+	headline?: string
 }
+
+/** Why a run the platform starts on a task is started: the last run ended with work left. */
+export const CONTINUE_REASON_TEXT =
+	'Your last session ended with work left on this task. No person asked for this run.'
 
 /** Only the stored next step and the state of what changed. Nothing is invented for the agent to do. */
 export function buildWakePrompt(input: WakePromptInput): string {
 	const lines = [
-		'You are being woken because something you drive changed. No person asked for this run.',
+		input.headline ??
+			'You are being woken because something you drive changed. No person asked for this run.',
 		'',
 		`Object you drive: ${input.object.title ?? '(untitled)'} (${input.object.type}, ${input.object.status})`,
 		`Object ID: ${input.object.id}`,
-		'',
-		'Why you were woken:',
+		...(input.reasons.length > 0 ? ['', 'Why you were woken:'] : []),
 	]
 	for (const { reason, changed } of input.reasons) {
 		lines.push(`- ${REASON_TEXT[reason]}`)
@@ -307,10 +314,17 @@ interface Held {
 	timer: NodeJS.Timeout | null
 }
 
+/** What the waker hands a run that has just ended to, so the platform can decide whether to start the next one. */
+export interface SessionEndListener {
+	scheduleDecision(sessionId: string): void
+}
+
 export interface DriverWakerOptions {
 	settleMs?: number
 	decisionScanIntervalMs?: number
 	now?: () => Date
+	/** Told about every run that ends as completed or timed out (see services/session-continuation.ts). */
+	sessionEnd?: SessionEndListener
 }
 
 const keyOf = (driverId: string, objectId: string) => `${driverId}:${objectId}`
@@ -325,12 +339,14 @@ export class DriverWaker {
 	private settleMs: number
 	private scanIntervalMs: number
 	private now: () => Date
+	private sessionEnd: SessionEndListener | null
 
 	constructor(
 		private db: Database,
 		private bridge: PgNotifyBridge,
 		opts: DriverWakerOptions = {},
 	) {
+		this.sessionEnd = opts.sessionEnd ?? null
 		this.settleMs = opts.settleMs ?? SETTLE_MS
 		this.scanIntervalMs = opts.decisionScanIntervalMs ?? DECISION_SCAN_INTERVAL_MS
 		this.now = opts.now ?? (() => new Date())
@@ -514,6 +530,7 @@ export class DriverWaker {
 			.innerJoin(objects, eq(objects.id, to))
 			.where(
 				and(
+					openLinks,
 					eq(from, id),
 					eq(relationships.type, type),
 					eq(relationships.sourceType, 'object'),
@@ -900,6 +917,10 @@ export class DriverWaker {
 	// ── When a run ends ─────────────────────────────────────────────────────
 
 	async onSessionEnded(event: PgEvent): Promise<void> {
+		// A failed run is the retry scheduler's, a stopped one was stopped on purpose.
+		if (event.action === 'session_completed' || event.action === 'session_timeout') {
+			this.sessionEnd?.scheduleDecision(event.entity_id)
+		}
 		const [session] = await this.db
 			.select({
 				id: sessions.id,

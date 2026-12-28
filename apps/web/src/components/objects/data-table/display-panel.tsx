@@ -15,13 +15,15 @@ import {
 	ResponsivePopoverTrigger,
 } from '@/components/ui/responsive-popover'
 import { Separator } from '@/components/ui/separator'
+import { SheetClose } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
+import { useIsMobile } from '@/hooks/use-mobile'
 import type { ActorListItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { DEFAULT_ORDER, DEFAULT_SORT } from '@/lib/objects-filter-model'
 import { SAFE_METADATA_FIELD_NAME_RE } from '@maskin/shared'
 import type { VisibilityState } from '@tanstack/react-table'
-import { Check, ChevronDown, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { Check, ChevronDown, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
 import { forwardRef, useMemo, useState } from 'react'
 import { DisplayFilterSection, type DisplayFilterSectionModel } from './display-filter-section'
 
@@ -112,6 +114,16 @@ export interface DisplayPanelProps {
 	// The filters live in the page's own Filter button and pill row, so the panel keeps only
 	// View, Ordering, Grouping, Properties and Reset. The trigger badge stops counting them.
 	hideFilters?: boolean
+	// Grouping: false drops the "None" row, for a surface whose own list of values already has
+	// one (Chats).
+	showNoGrouping?: boolean
+	// Greys the Group by row out and shows this note as its value (Chats under Show: Threads).
+	groupingDisabledNote?: string
+	// The muted note beside the footer row ("auto-saves" by default). Null hides it, for a surface
+	// that keeps these choices in the URL instead.
+	resetHint?: string | null
+	// One extra row above the footer, for an action that belongs to the surface (Chats: Select chats).
+	extraAction?: { label: string; onSelect: () => void }
 }
 
 // Section marker: 11px bold uppercase sans in a 32px row (design: ORDERING,
@@ -222,6 +234,10 @@ export function DisplayPanel({
 	resetLabel = 'Reset all',
 	activeFilterCount: activeFilterCountOverride,
 	hideFilters = false,
+	showNoGrouping = true,
+	groupingDisabledNote,
+	resetHint = 'auto-saves',
+	extraAction,
 }: DisplayPanelProps) {
 	// Switching View closes the panel — on mobile it renders as a full-width
 	// bottom Sheet that would otherwise sit on top of the just-switched-to
@@ -229,6 +245,8 @@ export function DisplayPanel({
 	// sections (Show/Filters/Sort) stay open on selection since users commonly
 	// tweak several of those in one pass.
 	const [open, setOpen] = useState(false)
+	// On a phone the panel is a bottom sheet: its title row and close X sit above the scroll area.
+	const isMobile = useIsMobile()
 	const handleViewChange = (next: DisplayPanelView) => {
 		onViewChange?.(next)
 		setOpen(false)
@@ -369,7 +387,19 @@ export function DisplayPanel({
 				align="end"
 				accessibleTitle="Display"
 				className="md:w-87.5 md:rounded-xl md:p-1.25 md:shadow-lg"
+				hideCloseButton={isMobile}
 			>
+				{isMobile && (
+					<div className="flex shrink-0 items-center justify-between">
+						<span className="text-sm font-semibold" aria-hidden="true">
+							Display
+						</span>
+						<SheetClose className="-mr-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring">
+							<X className="h-4 w-4" />
+							<span className="sr-only">Close</span>
+						</SheetClose>
+					</div>
+				)}
 				<div className="min-h-0 overflow-y-auto text-left md:max-h-112">
 					{/* View — two rows with a check on the active one. */}
 					{showView && viewChoices && viewChoices.length > 0 && (
@@ -458,14 +488,20 @@ export function DisplayPanel({
 							<div>
 								<SectionHeader>Grouping</SectionHeader>
 								<DropdownMenu>
-									<DropdownMenuTrigger asChild>
-										<ValueRow label="Group by" value={groupLabel ?? 'None'} />
+									<DropdownMenuTrigger asChild disabled={groupingDisabledNote !== undefined}>
+										<ValueRow
+											label="Group by"
+											value={groupingDisabledNote ?? groupLabel ?? 'None'}
+											caret={groupingDisabledNote !== undefined ? <span /> : undefined}
+										/>
 									</DropdownMenuTrigger>
 									<DropdownMenuContent align="end" className={DROPDOWN_CLS}>
-										<DropdownMenuItem onClick={() => onGroupByChange?.(undefined)}>
-											<span className="flex-1">None</span>
-											{!groupBy && <Check size={12} className="opacity-60" />}
-										</DropdownMenuItem>
+										{showNoGrouping && (
+											<DropdownMenuItem onClick={() => onGroupByChange?.(undefined)}>
+												<span className="flex-1">None</span>
+												{!groupBy && <Check size={12} className="opacity-60" />}
+											</DropdownMenuItem>
+										)}
 										{groupingColumns.map((col) => (
 											<DropdownMenuItem
 												key={col.id}
@@ -730,6 +766,15 @@ export function DisplayPanel({
 						</div>
 					)}
 
+					{extraAction && (
+						<>
+							<Separator className="my-1" />
+							<button type="button" onClick={extraAction.onSelect} className={ROW_CLS}>
+								<span className="flex-1">{extraAction.label}</span>
+							</button>
+						</>
+					)}
+
 					{/* Reset — restores every display axis. Always the final row, with
 					 * the muted "auto-saves" note that tells the operator these choices
 					 * persist without an explicit Save. */}
@@ -743,7 +788,9 @@ export function DisplayPanel({
 							>
 								<RotateCcw size={12} aria-hidden="true" />
 								<span className="flex-1">{resetLabel}</span>
-								<span className="text-xs font-normal text-muted-foreground">auto-saves</span>
+								{resetHint !== null && (
+									<span className="text-xs font-normal text-muted-foreground">{resetHint}</span>
+								)}
 							</button>
 						</>
 					)}

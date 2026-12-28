@@ -1,3 +1,4 @@
+import type { ChatType } from '@maskin/shared'
 import {
 	type InfiniteData,
 	useInfiniteQuery,
@@ -33,6 +34,10 @@ export interface ConversationListFilters {
 	later?: boolean
 	/** Only the support chats with an outside workspace (the External pill). */
 	external?: boolean
+	/** Only chats with at least one agent on one of these teams. Part of the list's key, so older pages stay filtered. */
+	team?: string[]
+	/** Only chats of these types. Part of the list's key, so older pages stay filtered. */
+	type?: ChatType[]
 }
 
 // A quiet turn sends no conversation event, so a row can keep saying "working…" until the agent's
@@ -83,6 +88,8 @@ export function useConversationsInfinite(
 			if (filters?.hide_quiet) params.hide_quiet = 'true'
 			if (filters?.later) params.later = 'true'
 			if (filters?.external) params.external = 'true'
+			if (filters?.team?.length) params.team = filters.team.join(',')
+			if (filters?.type?.length) params.type = filters.type.join(',')
 			return api.conversations.list(workspaceId, params)
 		},
 		initialPageParam: 0,

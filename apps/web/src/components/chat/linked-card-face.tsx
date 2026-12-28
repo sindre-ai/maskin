@@ -31,6 +31,7 @@ export function typeIconColor(type: string): string {
  */
 export function LinkedCardFace({
 	icon,
+	avatar,
 	tile,
 	eyebrow,
 	state,
@@ -38,10 +39,13 @@ export function LinkedCardFace({
 	title,
 	summary,
 	facts,
+	note,
 	footer,
 	actions,
 }: {
 	icon: ReactNode
+	/** An avatar drawn in place of the icon tile (an agent's initials). */
+	avatar?: ReactNode
 	/** Colours of the tile: a type's pair, or `bg-secondary` for a kind without one. */
 	tile: string
 	/** The kind in caps: the type's name, LOOP, TRIGGER. */
@@ -53,19 +57,28 @@ export function LinkedCardFace({
 	title: string
 	summary?: string
 	facts?: CardFact[]
-	footer: ReactNode
+	/** One short plain line under the summary ("2 waiting"). */
+	note?: string
+	/** The row under the facts; left out, the card has none (an agent's). */
+	footer?: ReactNode
 	/** At the right end of the footer: the preview's Copy link and Open. */
 	actions?: ReactNode
 }) {
 	return (
 		<>
 			<span className="flex items-center gap-2">
-				<span
-					aria-hidden="true"
-					className={cn('grid size-6 shrink-0 place-items-center rounded-md', tile)}
-				>
-					{icon}
-				</span>
+				{avatar ? (
+					<span aria-hidden="true" className="shrink-0">
+						{avatar}
+					</span>
+				) : (
+					<span
+						aria-hidden="true"
+						className={cn('grid size-6 shrink-0 place-items-center rounded-md', tile)}
+					>
+						{icon}
+					</span>
+				)}
 				<span className="eyebrow min-w-0 truncate">{eyebrow}</span>
 				<span className="ml-auto shrink-0">{state}</span>
 				{trailing}
@@ -78,6 +91,9 @@ export function LinkedCardFace({
 					{summary}
 				</span>
 			) : null}
+			{note ? (
+				<span className="mt-1 text-[11.5px] leading-snug text-foreground">{note}</span>
+			) : null}
 			{facts && facts.length > 0 ? (
 				<span className="mt-2 flex flex-col gap-0.5">
 					{facts.map((fact) => (
@@ -88,10 +104,14 @@ export function LinkedCardFace({
 					))}
 				</span>
 			) : null}
-			<span className="mt-2.5 flex items-center gap-x-3 border-t border-border-subtle pt-2 text-[11px] text-muted-foreground">
-				<span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">{footer}</span>
-				{actions}
-			</span>
+			{footer || actions ? (
+				<span className="mt-2.5 flex items-center gap-x-3 border-t border-border-subtle pt-2 text-[11px] text-muted-foreground">
+					<span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+						{footer}
+					</span>
+					{actions}
+				</span>
+			) : null}
 		</>
 	)
 }

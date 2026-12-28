@@ -7,9 +7,15 @@ import {
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { trackSindreMessageSent } from '../lib/analytics'
-import type { MessageResponse, MessagesListResponse, PostMessageInput } from '../lib/api'
+import type {
+	MessageResponse,
+	MessagesListResponse,
+	PostMessageInput,
+	ReplyThreadListResponse,
+} from '../lib/api'
 import { api } from '../lib/api'
 import { getStoredActor } from '../lib/auth'
+import { errorSentence } from '../lib/error-sentence'
 import { threadRootOfQueryKey } from '../lib/message-threads'
 import { queryKeys } from '../lib/query-keys'
 import { isViewerRefusal } from '../lib/workspace-role'
@@ -128,6 +134,21 @@ export function useMarkThreadRead(id: string, workspaceId: string) {
 					})),
 				})
 			}
+			// The Threads list and everything counted from it (strip, header count) drop at once too.
+			queryClient.setQueriesData<ReplyThreadListResponse>(
+				{ queryKey: queryKeys.conversations.replyThreads(workspaceId) },
+				(cache) =>
+					cache
+						? {
+								...cache,
+								threads: cache.threads.map((t) =>
+									t.root.id === rootId && t.thread.unreadCount > 0
+										? { ...t, thread: { ...t.thread, unreadCount: 0 } }
+										: t,
+								),
+							}
+						: cache,
+			)
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.replyThreads(workspaceId) })
@@ -216,10 +237,10 @@ export function useSendMessage(hookConversationId: string, hookWorkspaceId: stri
 			}
 			return { tempId, snapshots }
 		},
-		onError: (_err, _vars, ctx) => {
+		onError: (err, _vars, ctx) => {
 			if (!ctx) return
 			for (const [key, cache] of ctx.snapshots) queryClient.setQueryData(key, cache)
-			toast.error('Failed to send message')
+			toast.error(errorSentence(err, 'Failed to send message'))
 		},
 		onSuccess: (message, vars, ctx) => {
 			const { id } = targetOf(vars)

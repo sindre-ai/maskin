@@ -1,3 +1,11 @@
+---
+paths:
+  - "apps/dev/src/lib/integrations/**"
+  - "apps/dev/src/routes/integrations*.ts"
+  - "apps/dev/src/routes/webhooks*.ts"
+  - "apps/web/src/components/agents/**"
+---
+
 # Integration Provider Conventions
 
 ## Adding a New OAuth2 Provider
@@ -53,20 +61,11 @@ Document the required env vars in the provider's config.ts comments and add them
 
 **Critical: Add to `turbo.json` `globalPassThroughEnv`** — Turbo only passes explicitly listed env vars to child processes. If you skip this step, the env vars will be silently unavailable at runtime even if they are set in `.env`. Add all new provider env vars to the `globalPassThroughEnv` array in `turbo.json`.
 
-### 5. Add frontend MCP preset (if MCP server exists)
+### 5. Declare the MCP server (if one exists)
 
-If the provider has an `mcp` field in its config, add a matching entry to `INTEGRATION_MCP_PRESETS` in `apps/web/src/components/agents/mcp-servers.tsx`:
+`config.ts` is the only place it is declared — there is no frontend preset file (removed in #2242). Set `mcp.envKey` and `mcp.server` (the exact entry an agent gets; see `McpConfig` in `types.ts`). Agents receive it at launch through integration grants (`docs/reference/agent-access.md`).
 
-```typescript
-'provider-name': {
-  type: 'stdio',
-  command: 'npx',
-  args: ['-y', '@some-org/mcp-server-provider'],
-  env: { PROVIDER_ACCESS_TOKEN: '${PROVIDER_TOKEN}' },
-},
-```
-
-The env value `${PROVIDER_TOKEN}` is a placeholder — at runtime the session manager injects `{PROVIDER}_TOKEN` (uppercase provider name + `_TOKEN`) from OAuth credentials into the container environment.
+Every provider with a tool server must also be gated in exactly one place listed in `apps/dev/src/lib/integrations/gate-coverage.ts` (a test fails otherwise). A hosted HTTP server normally goes in `GATEWAY_PROVIDERS` (`mcp-gateway.ts`), so the agent never holds the token and Read access can be enforced.
 
 ### MCP decision rule — hosted before custom
 
@@ -89,17 +88,13 @@ mcp: {
   command: 'npx',
   args: ['-y', 'mcp-remote', 'https://<provider>mcp.googleapis.com/mcp/v1'],
   envKey: 'PROVIDER_TOKEN',
+  server: {
+    type: 'http',
+    url: 'https://<provider>mcp.googleapis.com/mcp/v1',
+    headers: { Authorization: 'Bearer ${PROVIDER_TOKEN}' },
+  },
 },
 ```
-And the `INTEGRATION_MCP_PRESETS` entry is:
-```typescript
-'provider-name': {
-  type: 'http',
-  url: 'https://<provider>mcp.googleapis.com/mcp/v1',
-  headers: { Authorization: 'Bearer ${PROVIDER_TOKEN}' },
-},
-```
-
 **Do not build a custom in-process MCP route** (`apps/dev/src/lib/integrations/mcp/`, `apps/dev/src/routes/integrations-{provider}-mcp.ts`) for a provider that already has a hosted endpoint. Custom routes were replaced by this pattern — see PRs #880 and #891 for examples of custom Google Calendar MCP code that was closed in favour of the hosted endpoint.
 
 ## Auth Types
@@ -171,7 +166,7 @@ Handle provider-specific behavior through these escape hatches:
 | `apps/dev/src/lib/integrations/events/normalizer.ts` | Event normalization |
 | `apps/dev/src/lib/integrations/providers/` | Provider configs |
 | `apps/dev/src/routes/integrations.ts` | Route handlers |
-| `apps/web/src/components/agents/mcp-servers.tsx` | Frontend MCP presets & quick-add UI |
+| `apps/dev/src/lib/integrations/gate-coverage.ts` | Where each tool server is access-gated |
 
 ## Testing
 

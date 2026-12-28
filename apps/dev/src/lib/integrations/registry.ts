@@ -69,6 +69,7 @@ import { config as greenhouseConfig } from './providers/greenhouse/config'
 import { config as gustoConfig } from './providers/gusto/config'
 import { config as hexConfig } from './providers/hex/config'
 import { config as hubspotConfig } from './providers/hubspot/config'
+import { config as icloudConfig } from './providers/icloud/config'
 import { config as intercomConfig } from './providers/intercom/config'
 import { config as klaviyoConfig } from './providers/klaviyo/config'
 import { config as latticeConfig } from './providers/lattice/config'
@@ -346,6 +347,12 @@ providers.set('zoom', {
 // (routes/integrations-wordpress-self-hosted.ts), mounted before the generic /api/integrations routes.
 providers.set('wordpress-self-hosted', {
 	config: wordpressSelfHostedConfig,
+})
+
+// icloud — connects from an Apple ID and app-specific password form (routes/integrations-icloud.ts),
+// mounted before the generic /api/integrations routes.
+providers.set('icloud', {
+	config: icloudConfig,
 })
 
 providers.set('salesforce', {

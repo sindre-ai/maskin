@@ -15,7 +15,7 @@ const triggersData = vi.fn()
 const updateMutate = vi.fn()
 
 vi.mock('@/hooks/use-triggers', () => ({
-	useTriggers: () => ({ data: triggersData(), isLoading: false }),
+	useTriggerSummaries: () => ({ data: triggersData(), isLoading: false }),
 	useUpdateTrigger: () => ({ mutate: updateMutate, isPending: false }),
 }))
 

@@ -7,13 +7,14 @@ import {
 	createDb,
 	createInFlight,
 	describeInFlight,
+	isRetryableRead,
 	timeQueries,
 } from '@maskin/db'
 import { sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // A stand-in for a postgres.js query: lazy, and only "runs" when awaited.
-function fakeQuery(ms: number) {
+function fakeQuery(ms: number, result: unknown = ['ok']) {
 	return {
 		cancelled: false,
 		cancel() {
@@ -21,7 +22,7 @@ function fakeQuery(ms: number) {
 		},
 		// biome-ignore lint/suspicious/noThenProperty: mimics the lazy thenable postgres.js returns
 		then(onFulfilled?: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) {
-			return new Promise((resolve) => setTimeout(() => resolve(['ok']), ms)).then(
+			return new Promise((resolve) => setTimeout(() => resolve(result), ms)).then(
 				onFulfilled,
 				onRejected,
 			)
@@ -318,6 +319,7 @@ describe('createDb replaces the pool when a query is lost', () => {
 			probe: idleDatabase,
 			onPoolRecycled: recycled,
 			recycleMinIntervalMs: 0,
+			retryReads: false,
 		})
 		await db.execute(sql`select 1`).catch(() => {})
 		await vi.waitFor(() => expect(recycled).toHaveBeenCalledTimes(1))
@@ -352,6 +354,7 @@ describe('createDb replaces the pool when a query is lost', () => {
 			},
 			onPoolRecycled: recycled,
 			recycleMinIntervalMs: 0,
+			retryReads: false,
 		})
 		await db.execute(sql`select 1`).catch(() => {})
 		await vi.waitFor(() => expect(recycled).toHaveBeenCalledTimes(1))
@@ -408,5 +411,122 @@ describe('countRunningQueries', () => {
 				},
 			]),
 		).toBe(5)
+	})
+})
+
+describe('timeQueries read retry', () => {
+	// The first send gets no answer; the next one answers.
+	function lostThenAnswered(answer: unknown = ['ok']) {
+		const sent: ReturnType<typeof fakeQuery>[] = []
+		const unsafe = vi.fn((..._args: unknown[]) => {
+			const q = fakeQuery(sent.length === 0 ? 5_000 : 1, answer)
+			sent.push(q)
+			return q
+		})
+		return { unsafe, sent }
+	}
+
+	it('sends a select again after it got no answer, and returns the second answer', async () => {
+		const { unsafe, sent } = lostThenAnswered(['second'])
+		const retried = vi.fn()
+		const seen: boolean[] = []
+		const client = timeQueries({ unsafe }, undefined, {
+			queryTimeoutMs: 30,
+			retryReads: true,
+			onQueryRetry: retried,
+			onQueryTimeout: (info) => seen.push(info.willRetry),
+		})
+		await expect(client.unsafe('select 1', [1])).resolves.toEqual(['second'])
+		expect(unsafe).toHaveBeenCalledTimes(2)
+		expect(unsafe.mock.calls[1]).toEqual(['select 1', [1]])
+		expect(sent[0]?.cancelled).toBe(true)
+		expect(retried).toHaveBeenCalledWith({ sql: 'select 1' })
+		expect(seen).toEqual([true])
+	})
+
+	it('fails with the timeout when the second send gets no answer either', async () => {
+		const seen: boolean[] = []
+		const unsafe = vi.fn(() => fakeQuery(5_000))
+		const client = timeQueries({ unsafe }, undefined, {
+			queryTimeoutMs: 30,
+			retryReads: true,
+			onQueryTimeout: (info) => seen.push(info.willRetry),
+		})
+		await expect(client.unsafe('select 1')).rejects.toBeInstanceOf(QueryTimeoutError)
+		expect(unsafe).toHaveBeenCalledTimes(2)
+		expect(seen).toEqual([true, false])
+	})
+
+	it('asks for rows as arrays on the second send when the first did', async () => {
+		const values = vi.fn()
+		const unsafe = vi.fn(() => {
+			const q = fakeQuery(unsafe.mock.calls.length === 1 ? 5_000 : 1) as ReturnType<
+				typeof fakeQuery
+			> & { values: () => unknown }
+			q.values = () => {
+				values()
+				return q
+			}
+			return q
+		})
+		const client = timeQueries({ unsafe }, undefined, { queryTimeoutMs: 30, retryReads: true })
+		await client.unsafe('select 1').values()
+		expect(unsafe).toHaveBeenCalledTimes(2)
+		expect(values).toHaveBeenCalledTimes(2)
+	})
+
+	it('does not send again when retryReads is off, or for anything but a plain select', async () => {
+		for (const [retryReads, text] of [
+			[false, 'select 1'],
+			[true, 'insert into t values (1)'],
+			[true, 'select id from t for update'],
+			[true, 'select pg_advisory_lock(1)'],
+			[true, 'with x as (delete from t returning 1) select * from x'],
+		] as const) {
+			const unsafe = vi.fn(() => fakeQuery(5_000))
+			const client = timeQueries({ unsafe }, undefined, { queryTimeoutMs: 20, retryReads })
+			await expect(client.unsafe(text)).rejects.toBeInstanceOf(QueryTimeoutError)
+			expect(unsafe).toHaveBeenCalledTimes(1)
+		}
+	})
+
+	it('does not send again inside a transaction', async () => {
+		const inner = vi.fn(() => fakeQuery(5_000))
+		const client = timeQueries(
+			{ begin: async (fn: (tx: unknown) => unknown) => fn({ unsafe: inner }) },
+			undefined,
+			{ queryTimeoutMs: 20, retryReads: true },
+		)
+		await expect(
+			client.begin(async (tx) =>
+				(tx as { unsafe: (t: string) => PromiseLike<unknown> }).unsafe('select 1'),
+			),
+		).rejects.toBeInstanceOf(QueryTimeoutError)
+		expect(inner).toHaveBeenCalledTimes(1)
+	})
+
+	it('does not send again after an error that is not a timeout', async () => {
+		const unsafe = vi.fn(() => failingQuery(new Error('boom')))
+		const client = timeQueries({ unsafe }, undefined, { queryTimeoutMs: 50, retryReads: true })
+		await expect(client.unsafe('select 1')).rejects.toThrow('boom')
+		expect(unsafe).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('isRetryableRead', () => {
+	it.each([
+		['select 1', true],
+		['  SELECT "id" from "objects" where "id" = $1', true],
+		['/* x */ select 1', true],
+		['select * from t for update', false],
+		['select * from t for no key update skip locked', false],
+		['select nextval($1)', false],
+		['select pg_try_advisory_lock(1)', false],
+		['select set_config($1, $2, true)', false],
+		['insert into t values (1)', false],
+		['with a as (select 1) select * from a', false],
+		['', false],
+	])('%s -> %s', (text, expected) => {
+		expect(isRetryableRead(text)).toBe(expected)
 	})
 })

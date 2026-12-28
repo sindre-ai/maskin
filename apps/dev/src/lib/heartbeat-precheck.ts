@@ -26,6 +26,7 @@ import { HEARTBEAT_METADATA_KEY } from '../services/default-heartbeat'
 import type { DriverWakeReason } from './analytics/driver-woken-events'
 import { CLOSED_OBJECT_STATUSES } from './for-you-visibility'
 import { findObjectsNeedingNextStep } from './next-steps'
+import { openLinks } from './relationship-links'
 
 /** ASSUMED, no source: a heartbeat that would be skipped still runs once in this long. */
 export const HEARTBEAT_FLOOR_MS = 3 * 24 * 60 * 60_000
@@ -131,6 +132,7 @@ export async function readPrecheckFacts(
 				.from(relationships)
 				.where(
 					and(
+						openLinks,
 						inArray(relationships.sourceId, loopIds),
 						eq(relationships.type, 'in_loop'),
 						eq(relationships.targetType, 'object'),
@@ -165,6 +167,7 @@ export async function readPrecheckFacts(
 			)
 			.where(
 				and(
+					openLinks,
 					eq(objects.type, 'insight'),
 					eq(objects.workspaceId, trigger.workspaceId),
 					gt(relationships.createdAt, lastRunAt),

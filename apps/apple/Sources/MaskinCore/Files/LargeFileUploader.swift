@@ -32,15 +32,29 @@ public struct LargeFileUploadTransport: Sendable {
 	public var clientSource: String
 	public var credentials: MaskinCredentialsProvider
 	public var session: URLSession
+	/// Called with the API key that was sent when the server answers 401, like the generated client's
+	/// hook, so a revoked session ends the same way whichever way the upload went.
+	public var onUnauthorized: (@Sendable (_ apiKey: String) async -> Void)?
+	/// The app build and release, sent like the generated client does. `nil` sends no header.
+	public var clientBuild: String?
+	public var clientVersion: String?
+	public var errorReporter: ErrorReporter
 
 	public init(
 		baseURL: URL, clientSource: String, credentials: @escaping MaskinCredentialsProvider,
-		session: URLSession = .shared
+		session: URLSession = .shared,
+		onUnauthorized: (@Sendable (_ apiKey: String) async -> Void)? = nil,
+		clientBuild: String? = ClientBuild.current, clientVersion: String? = ClientVersion.current,
+		errorReporter: ErrorReporter = .shared
 	) {
 		self.baseURL = baseURL
 		self.clientSource = clientSource
 		self.credentials = credentials
 		self.session = session
+		self.onUnauthorized = onUnauthorized
+		self.clientBuild = clientBuild
+		self.clientVersion = clientVersion
+		self.errorReporter = errorReporter
 	}
 }
 
@@ -95,8 +109,9 @@ public struct LargeFileUploader: Sendable {
 		var sizeBytes: Int
 	}
 
+	/// `progress` gets the share of the file stored after each part.
 	public func upload(
-		name: String, mimeType: String, fileURL: URL, sizeBytes: Int
+		name: String, mimeType: String, fileURL: URL, sizeBytes: Int, progress: ChatUploadProgress? = nil
 	) async throws -> ChatAttachmentRef {
 		guard sizeBytes > 0, sizeBytes <= FileUploadLimits.maxLargeFileBytes else {
 			throw ChatsError("That file is over the 5 GB limit.")
@@ -104,12 +119,49 @@ public struct LargeFileUploader: Sendable {
 		let started = try await start(name: name, mimeType: mimeType, sizeBytes: sizeBytes)
 		let stored: [StoredPart]
 		do {
-			stored = try await putParts(started, fileURL: fileURL, sizeBytes: sizeBytes)
+			stored = try await putParts(started, fileURL: fileURL, sizeBytes: sizeBytes, progress: progress)
 		} catch {
 			await abandon(started.upload_id)
 			throw error
 		}
 		let row = try await complete(uploadID: started.upload_id, parts: stored)
+		return ChatAttachmentRef(fileID: row.id, name: row.name, mimeType: row.mimeType, sizeBytes: row.sizeBytes)
+	}
+
+	/// A file the JSON route takes (`POST /api/files`, base64), sent by hand rather than through the generated client so
+	/// the bytes going out can be counted. `progress` gets the share of the request body sent so far.
+	public func uploadInline(
+		name: String, mimeType: String, data: Data, progress: @escaping ChatUploadProgress
+	) async throws -> ChatAttachmentRef {
+		struct InlineBody: Encodable {
+			var name: String
+			var mime_type: String
+			var content: String
+			var encoding = "base64"
+		}
+		let body = try JSONEncoder().encode(InlineBody(name: name, mime_type: mimeType, content: data.base64EncodedString()))
+		var request = await makeRequest(method: "POST", path: "api/files", body: body, idempotencyKey: nil)
+		request.httpBody = nil
+		request.timeoutInterval = 300
+		// The generated client reports a 5xx or a failed request to Sentry; this hand-built one does the same.
+		let operationID = "post/api/files"
+		let reply: Data
+		let response: URLResponse
+		do {
+			(reply, response) = try await transport.session.upload(
+				for: request, from: body, delegate: UploadSendProgress(progress))
+		} catch let error as URLError {
+			transport.errorReporter.reportTransport(error, operationID: operationID)
+			throw error
+		}
+		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+		transport.errorReporter.reportResponse(status: status, operationID: operationID)
+		await rejectIfUnauthorized(status: status, request: request)
+		guard (200..<300).contains(status) else {
+			throw status >= 500 ? ChatsError("The upload failed on the server. Try again.") : Self.failure(status: status)
+		}
+		let row = try Self.decode(FileRow.self, from: reply)
+		progress(1)
 		return ChatAttachmentRef(fileID: row.id, name: row.name, mimeType: row.mimeType, sizeBytes: row.sizeBytes)
 	}
 
@@ -126,7 +178,9 @@ public struct LargeFileUploader: Sendable {
 	}
 
 	/// The parts, in order. Each is read from disk only when its turn comes and dropped after its PUT.
-	private func putParts(_ started: StartResponse, fileURL: URL, sizeBytes: Int) async throws -> [StoredPart] {
+	private func putParts(
+		_ started: StartResponse, fileURL: URL, sizeBytes: Int, progress: ChatUploadProgress?
+	) async throws -> [StoredPart] {
 		let handle = try FileHandle(forReadingFrom: fileURL)
 		defer { try? handle.close() }
 		var stored: [StoredPart] = []
@@ -139,6 +193,7 @@ public struct LargeFileUploader: Sendable {
 			}
 			let etag = try await putWithRetry(url: url, handle: handle, offset: offset, length: length)
 			stored.append(StoredPart(part_number: part.part_number, etag: etag))
+			progress?(Double(min(offset + length, sizeBytes)) / Double(sizeBytes))
 		}
 		return stored
 	}
@@ -222,6 +277,10 @@ public struct LargeFileUploader: Sendable {
 		request.setValue("application/json", forHTTPHeaderField: "Accept")
 		request.setValue(transport.clientSource, forHTTPHeaderField: "X-Client-Source")
 		request.setValue(workspaceID, forHTTPHeaderField: "X-Workspace-Id")
+		// Same client headers as the generated client's middleware.
+		request.setValue("draft", forHTTPHeaderField: "X-Client-Levels")
+		if let build = transport.clientBuild { request.setValue(build, forHTTPHeaderField: ClientBuild.headerName) }
+		if let version = transport.clientVersion { request.setValue(version, forHTTPHeaderField: ClientVersion.headerName) }
 		request.setValue(idempotencyKey ?? IdempotencyKey.make(), forHTTPHeaderField: "Idempotency-Key")
 		if let credentials = await transport.credentials() {
 			request.setValue("Bearer \(credentials.apiKey)", forHTTPHeaderField: "Authorization")
@@ -238,7 +297,17 @@ public struct LargeFileUploader: Sendable {
 	) async throws -> (Data, Int) {
 		let request = await makeRequest(method: method, path: path, body: body, idempotencyKey: idempotencyKey)
 		let (data, response) = try await transport.session.data(for: request)
-		return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+		await rejectIfUnauthorized(status: status, request: request)
+		return (data, status)
+	}
+
+	/// A 401 to a request that carried a key means that key is bad: tell the app, as the generated client does.
+	private func rejectIfUnauthorized(status: Int, request: URLRequest) async {
+		guard status == 401, let header = request.value(forHTTPHeaderField: "Authorization"),
+			header.hasPrefix("Bearer ")
+		else { return }
+		await transport.onUnauthorized?(String(header.dropFirst("Bearer ".count)))
 	}
 
 	static func failure(status: Int) -> ChatsError {
@@ -256,5 +325,22 @@ public struct LargeFileUploader: Sendable {
 		} catch {
 			throw ChatsError("Maskin sent a reply this version can't read.")
 		}
+	}
+}
+
+/// Turns URLSession's "sent N of M bytes" calls into a 0 to 1 share.
+final class UploadSendProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+	private let report: ChatUploadProgress
+
+	init(_ report: @escaping ChatUploadProgress) {
+		self.report = report
+	}
+
+	func urlSession(
+		_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+		totalBytesExpectedToSend: Int64
+	) {
+		guard totalBytesExpectedToSend > 0 else { return }
+		report(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
 	}
 }

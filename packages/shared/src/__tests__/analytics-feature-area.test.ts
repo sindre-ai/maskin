@@ -21,6 +21,7 @@ describe('featureAreaForEvent', () => {
 		['knowledge_page_viewed', 'objects'],
 		['loop_installed', 'loops_triggers'],
 		['loop_result_opened', 'loops_triggers'],
+		['period_picker_changed', 'loops_triggers'],
 		['trigger_updated', 'loops_triggers'],
 		['agent_created', 'agents'],
 		['agent_session_started', 'agents'],
