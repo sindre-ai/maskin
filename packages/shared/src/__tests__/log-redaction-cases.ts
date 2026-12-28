@@ -33,6 +33,16 @@ const MAT = 'mat_FAKE0123456789abcdef_ghij'
 const SLACK = 'xoxb-0000000000-FAKE0000000000'
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlLXVzZXIifQ.ZmFrZXNpZ25hdHVyZTEyMzQ1'
 const BEARER = 'fakeBearer0123456789abcdef'
+const STRIPE_SK = 'sk_test_FAKE0123456789abcdefghij'
+const STRIPE_RK = 'rk_live_FAKE0123456789abcdefghij'
+const STRIPE_WHSEC = 'whsec_FAKE0123456789abcdefghijklmn'
+const RANDOM_40 = 'qZ3x/Lm9+Pw2Rt7YuVb4NcK8dFg1HjS6aE0oIpXy'
+const PEM_HEAD = '-----BEGIN OPENSSH PRIVATE KEY-----'
+const PEM_FOOT = '-----END OPENSSH PRIVATE KEY-----'
+const PEM_BODY_1 = 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW'
+const PEM_BODY_2 = 'QyNTUxOQAAACBfakefakefakefakefakefakefakefakefakefakefakeAAAAB2Zha2U='
+const AMZ_CRED = 'FAKEFAKEFAKEFAKE0000%2F20261214%2Feu-west-1%2Fs3%2Faws4_request'
+const AMZ_SIG = 'fakefakefake0123456789abcdef0123456789abcdef0123456789abcdef0123'
 
 export const LOG_REDACTION_CASES: LogRedactionCase[] = [
 	// API keys
@@ -349,6 +359,148 @@ export const LOG_REDACTION_CASES: LogRedactionCase[] = [
 		secrets: ['ss-fake-0123'],
 		keeps: ['"type":"assistant"', 'was used'],
 		keychain: { KEYCHAIN_BYO_APIKEY_Q: 'pa"ss-fake-0123' },
+		json: true,
+	},
+
+	// Stripe keys
+	{
+		name: 'Stripe secret key in an env assignment',
+		input: `STRIPE_API=${STRIPE_SK} and ${STRIPE_RK}`,
+		expected: 'STRIPE_API=[REDACTED] and [REDACTED]',
+		secrets: [STRIPE_SK, STRIPE_RK],
+		keeps: ['STRIPE_API'],
+	},
+	{
+		name: 'Stripe webhook secret in a stream-json line',
+		input: `{"type":"user","content":"endpoint secret ${STRIPE_WHSEC} saved"}`,
+		expected: '{"type":"user","content":"endpoint secret [REDACTED] saved"}',
+		secrets: [STRIPE_WHSEC],
+		keeps: ['endpoint secret', 'saved'],
+		json: true,
+	},
+	{
+		name: 'Stripe publishable key is public and stays',
+		input: 'NEXT_PUBLIC_KEY=pk_test_FAKE0123456789abcdefghij',
+		expected: 'NEXT_PUBLIC_KEY=pk_test_FAKE0123456789abcdefghij',
+		secrets: [],
+	},
+
+	// Env-style settings
+	{
+		name: 'env line with a random secret',
+		input: `BETTER_AUTH_SECRET=${RANDOM_40}`,
+		expected: 'BETTER_AUTH_SECRET=[REDACTED]',
+		secrets: [RANDOM_40],
+		keeps: ['BETTER_AUTH_SECRET'],
+	},
+	{
+		name: 'env lines for each suffix, in a .env dump',
+		input: String.raw`{"type":"user","content":"DB_PASSWORD=hunter2fakepw\nOPENROUTER_API_KEY: fakeApiKey0123456789\nMINIO_MASTER_KEY=fakeMaster0123\nAWS_SECRET_ACCESS_KEY=fakeAccess0123/abc+def\nSLACK_BOT_TOKEN=fakeBotToken0123\nPORT=3000\n"}`,
+		expected: String.raw`{"type":"user","content":"DB_PASSWORD=[REDACTED]\nOPENROUTER_API_KEY: [REDACTED]\nMINIO_MASTER_KEY=[REDACTED]\nAWS_SECRET_ACCESS_KEY=[REDACTED]\nSLACK_BOT_TOKEN=[REDACTED]\nPORT=3000\n"}`,
+		secrets: [
+			'hunter2fakepw',
+			'fakeApiKey0123456789',
+			'fakeMaster0123',
+			'fakeAccess0123/abc+def',
+			'fakeBotToken0123',
+		],
+		keeps: ['DB_PASSWORD=', 'OPENROUTER_API_KEY:', 'MINIO_MASTER_KEY=', 'PORT=3000'],
+		json: true,
+	},
+	{
+		name: 'env name as a JSON key in an env dump',
+		input: `{"env":{"APP_SECRET":"${RANDOM_40}","PORT":"3000"}}`,
+		expected: '{"env":{"APP_SECRET":"[REDACTED]","PORT":"3000"}}',
+		secrets: [RANDOM_40],
+		keeps: ['APP_SECRET', 'PORT', '3000'],
+		json: true,
+	},
+	{
+		name: 'env name as a JSON key inside a JSON string',
+		input: String.raw`{"result":"{\"APP_SECRET\":\"fakeSecretValue0123\"}"}`,
+		expected: String.raw`{"result":"{\"APP_SECRET\":\"[REDACTED]\"}"}`,
+		secrets: ['fakeSecretValue0123'],
+		keeps: ['APP_SECRET'],
+		json: true,
+	},
+	{
+		name: 'quoted env value in a shell export',
+		input: 'export AUTH_TOKEN="fakeAuthToken0123456789" && run',
+		expected: 'export AUTH_TOKEN="[REDACTED]" && run',
+		secrets: ['fakeAuthToken0123456789'],
+		keeps: ['AUTH_TOKEN', '&& run'],
+	},
+	{
+		name: 'env value with an escaped equals sign',
+		input: '{"env":"SERVICE_TOKEN\\u003dfakeServiceToken0123"}',
+		expected: '{"env":"SERVICE_TOKEN\\u003d[REDACTED]"}',
+		secrets: ['fakeServiceToken0123'],
+		keeps: ['SERVICE_TOKEN'],
+		json: true,
+	},
+	{
+		name: 'env value that names another variable is left as written',
+		input: 'API_TOKEN=${OTHER_TOKEN} DB_PASSWORD=$DB_PASS AUTH_SECRET=<your-secret>',
+		expected: 'API_TOKEN=${OTHER_TOKEN} DB_PASSWORD=$DB_PASS AUTH_SECRET=<your-secret>',
+		secrets: [],
+		keeps: ['${OTHER_TOKEN}', '$DB_PASS', '<your-secret>'],
+	},
+	{
+		name: 'lower-case token counters and prose are left alone',
+		input: '{"usage":{"input_tokens":123},"text":"the token: expired, password reset sent"}',
+		expected: '{"usage":{"input_tokens":123},"text":"the token: expired, password reset sent"}',
+		secrets: [],
+		json: true,
+	},
+
+	// Private key blocks
+	{
+		name: 'PEM private key in a stream-json line',
+		input: String.raw`{"type":"user","content":"${PEM_HEAD}\n${PEM_BODY_1}\n${PEM_BODY_2}\n${PEM_FOOT}\nnext line"}`,
+		expected: String.raw`{"type":"user","content":"${PEM_HEAD}[REDACTED]${PEM_FOOT}\nnext line"}`,
+		secrets: [PEM_BODY_1, PEM_BODY_2],
+		keeps: ['BEGIN OPENSSH PRIVATE KEY', 'END OPENSSH PRIVATE KEY', String.raw`\nnext line`],
+		json: true,
+	},
+	{
+		name: 'PEM private key printed over several plain lines',
+		input: `key:\n-----BEGIN PRIVATE KEY-----\n${PEM_BODY_1}\n${PEM_BODY_2}\n-----END PRIVATE KEY-----\ndone`,
+		expected: 'key:\n-----BEGIN PRIVATE KEY-----[REDACTED]-----END PRIVATE KEY-----\ndone',
+		secrets: [PEM_BODY_1, PEM_BODY_2],
+		keeps: ['key:', 'done'],
+	},
+	{
+		name: 'PEM private key cut off before its footer',
+		input: String.raw`{"type":"user","content":"-----BEGIN RSA PRIVATE KEY-----\n${PEM_BODY_1}\n${PEM_BODY_2}"}`,
+		expected: String.raw`{"type":"user","content":"-----BEGIN RSA PRIVATE KEY-----[REDACTED]"}`,
+		secrets: [PEM_BODY_1, PEM_BODY_2],
+		keeps: ['BEGIN RSA PRIVATE KEY'],
+		json: true,
+	},
+	{
+		name: 'PEM public key and certificate are not private',
+		input:
+			'-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----',
+		expected:
+			'-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----',
+		secrets: [],
+	},
+
+	// Presigned URLs
+	{
+		name: 'presigned S3 URL keeps the parameter names',
+		input: `GET https://bucket.s3.eu-west-1.amazonaws.com/file.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${AMZ_CRED}&X-Amz-Date=20261214T101500Z&X-Amz-Expires=900&X-Amz-Signature=${AMZ_SIG} 200`,
+		expected:
+			'GET https://bucket.s3.eu-west-1.amazonaws.com/file.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=[REDACTED]&X-Amz-Date=20261214T101500Z&X-Amz-Expires=900&X-Amz-Signature=[REDACTED] 200',
+		secrets: [AMZ_CRED, AMZ_SIG],
+		keeps: ['X-Amz-Credential=', 'X-Amz-Signature=', 'X-Amz-Date=20261214T101500Z', 'file.pdf'],
+	},
+	{
+		name: 'presigned URL inside a JSON string with a session token',
+		input: String.raw`{"type":"user","content":"\"https://b.s3.amazonaws.com/f?X-Amz-Credential=${AMZ_CRED}&X-Amz-Security-Token=fakeSessionToken0123%2F&X-Amz-Signature=${AMZ_SIG}\"\nok"}`,
+		expected: String.raw`{"type":"user","content":"\"https://b.s3.amazonaws.com/f?X-Amz-Credential=[REDACTED]&X-Amz-Security-Token=[REDACTED]&X-Amz-Signature=[REDACTED]\"\nok"}`,
+		secrets: [AMZ_CRED, AMZ_SIG, 'fakeSessionToken0123'],
+		keeps: ['X-Amz-Security-Token=', 'https://b.s3.amazonaws.com/f', String.raw`\nok`],
 		json: true,
 	},
 
