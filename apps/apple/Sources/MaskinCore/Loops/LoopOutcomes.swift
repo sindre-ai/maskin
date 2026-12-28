@@ -98,15 +98,18 @@ public enum LoopQuality {
 
 	/// The five tiles at the top of a flow's Setup tab, worded and formatted as web writes them:
 	/// cycles running (only while the flow is live), closed, median cycle time, asks waiting and the
-	/// next fire. A dash for what is missing.
+	/// next fire. A dash for a missing figure; no Next fire tile at all when nothing is scheduled.
 	public static func setupStats(for loop: LoopSummary, nextRun: Date?, now: Date) -> [Stat] {
-		[
+		var stats = [
 			Stat(label: "Cycles running", value: "\(loop.pill.isLive ? loop.inProgressCount : 0)"),
 			Stat(label: "Closed this month", value: "\(loop.closedCount)"),
 			Stat(label: "Median cycle time", value: loop.medianTimeToClose.flatMap(shortDuration) ?? "—"),
 			Stat(label: "Asks waiting", value: "\(loop.waitingCount)"),
-			Stat(label: "Next fire", value: nextRun.flatMap { nextFireLabel($0, now: now) } ?? "—"),
 		]
+		if let next = nextRun.flatMap({ nextFireLabel($0, now: now) }) {
+			stats.append(Stat(label: "Next fire", value: next))
+		}
+		return stats
 	}
 
 	/// "12d", "3h", "9m", "45s": one unit, rounded. Nil for nothing to show yet.

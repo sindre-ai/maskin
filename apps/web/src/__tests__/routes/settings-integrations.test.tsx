@@ -133,7 +133,7 @@ import { Route } from '@/routes/_authed/$workspaceId/settings/integrations'
 
 const IntegrationsPage = (Route as unknown as { component: React.FC }).component
 
-/** The full list of tools nobody has connected. Popular and New repeat some of them on purpose. */
+/** The full list of tools nobody has connected. New repeats some of them on purpose. */
 function allIntegrations() {
 	return within(screen.getByRole('region', { name: 'All integrations' }))
 }
@@ -562,11 +562,9 @@ describe('IntegrationsPage', () => {
 
 			render(<IntegrationsPage />)
 
-			// Popular shows the written line, never an event count.
+			// A row shows the written line, never an event count.
 			expect(
-				within(screen.getByRole('region', { name: 'Popular' })).getByText(
-					'Read calendars, find free time and create events',
-				),
+				allIntegrations().getByText('Read calendars, find free time and create events'),
 			).toBeInTheDocument()
 			// Business Central has no written line yet, so its row keeps the category.
 			expect(allIntegrations().getByText('Accounting')).toBeInTheDocument()
@@ -1178,14 +1176,13 @@ describe('IntegrationsPage shelves, search and pills', () => {
 		expect(screen.queryByRole('button', { name: /^Connected/ })).not.toBeInTheDocument()
 	})
 
-	it('shows Popular for tools in the editorial list that are not connected, and repeats them in All integrations', () => {
+	it('lists each unconnected tool once, in All integrations, with no Popular shelf', () => {
 		render(<IntegrationsPage />)
-		const popular = within(screen.getByRole('region', { name: 'Popular' }))
-		// Slack is connected, so it is in Your integrations and not on the shelf.
-		expect(popular.getByText('Gmail')).toBeInTheDocument()
-		expect(popular.getByText('GitHub')).toBeInTheDocument()
-		expect(popular.queryByText('Slack')).not.toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Popular' })).not.toBeInTheDocument()
+		// Slack is connected, so it is in Your integrations and not in All integrations.
 		expect(allIntegrations().getByText('Gmail')).toBeInTheDocument()
+		expect(allIntegrations().getByText('GitHub')).toBeInTheDocument()
+		expect(allIntegrations().queryByText('Slack')).not.toBeInTheDocument()
 		// Nothing in the fixture is new, so the shelf is not drawn.
 		expect(screen.queryByRole('region', { name: 'New' })).not.toBeInTheDocument()
 	})

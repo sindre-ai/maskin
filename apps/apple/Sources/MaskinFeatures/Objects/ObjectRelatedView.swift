@@ -4,7 +4,7 @@ import MaskinUI
 import SwiftUI
 
 /// The Related page: links grouped by what they mean ("Waiting on", "Belongs to"…) with the object's
-/// flow first, one card per group, and "Link an object" at the end. A row carries the other
+/// flow first, one card per group, and "Link an item" at the end. A row carries the other
 /// object's type glyph, its real title on up to two lines, its status and a chevron.
 struct ObjectRelatedView: View {
 	let store: ObjectDetailStore
@@ -21,9 +21,7 @@ struct ObjectRelatedView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			if groups.isEmpty {
 				if store.hasFetched {
-					EmptyState(
-						symbol: "link", title: "Nothing related yet",
-						message: "Nothing is linked to this yet. Use Link an object below to connect one.")
+					EmptyState(symbol: "link", title: "Nothing related yet", message: nil)
 				} else {
 					LoadingSkeleton(rows: 2)
 				}
@@ -36,7 +34,7 @@ struct ObjectRelatedView: View {
 			} label: {
 				HStack(spacing: MaskinSpace.s5) {
 					Image(systemName: "plus").maskinSymbol(MaskinFontSize.t15, weight: .semibold)
-					Text("Link an object").font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .body))
+					Text("Link an item").font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .body))
 					Spacer(minLength: 0)
 				}
 				.foregroundStyle(MaskinColor.ink4)
@@ -202,7 +200,7 @@ struct LinkObjectSheet: View {
 				.padding(.top, MaskinSpace.s5)
 			}
 			.background(MaskinSurface.grouped)
-			.searchable(text: $query, prompt: "Search objects")
+			.searchable(text: $query, prompt: "Search items")
 			.task(id: query) {
 				searching = true
 				try? await Task.sleep(for: .milliseconds(200))
@@ -212,7 +210,7 @@ struct LinkObjectSheet: View {
 				results = found
 				searching = false
 			}
-			.navigationTitle("Link an object")
+			.navigationTitle("Link an item")
 			#if os(iOS)
 			.navigationBarTitleDisplayMode(.inline)
 			#endif

@@ -188,7 +188,8 @@ struct FlowCopyTests {
 		let now = Date(timeIntervalSince1970: 1_800_000_000)
 		let paused = loopRow("l", status: .paused, inProgress: 4, closed: 0)
 		let tiles = LoopQuality.setupStats(for: paused, nextRun: nil, now: now)
-		#expect(tiles.map(\.value) == ["0", "0", "—", "0", "—"])
+		#expect(tiles.map(\.value) == ["0", "0", "—", "0"])
+		#expect(!tiles.map(\.label).contains("Next fire"))
 	}
 
 	@Test("next fire reads in minutes, hours or days, and a date a week out")

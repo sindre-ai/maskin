@@ -251,18 +251,18 @@ struct FlowsDisplaySheet: View {
 
 	var body: some View {
 		DisplaySheet(canReset: store.isDisplayCustomised, onReset: { store.resetDisplay() }) {
-			DisplaySection(title: "Ordering", showsDivider: false) {
+			DisplaySection(showsDivider: false) {
 				DisplayChoice(
 					label: "Sort by", options: LoopsSort.allCases.map { ($0, $0.title) }, selection: $store.sort)
 				DisplayChoice(
 					label: "Order", options: [(false, "Normal"), (true, "Reversed")],
 					selection: $store.display.reversed)
 			}
-			DisplaySection(title: "Filters") {
+			DisplaySection() {
 				DisplayChoice(
 					label: "Show", options: LoopsFilter.allCases.map { ($0, $0.title) }, selection: $store.filter)
 			}
-			DisplaySection(title: "Properties") {
+			DisplaySection() {
 				DisplayToggles(
 					label: "Show",
 					items: [.init(id: "summary", title: "Summary", isOn: $store.display.showsSummary)])

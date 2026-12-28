@@ -195,7 +195,7 @@ struct ObjectDetailSnapshotTests {
 		}
 	}
 
-	@Test("related: In flow first, glyph tiles, resolved titles, status words, Link an object")
+	@Test("related: In flow first, glyph tiles, resolved titles, status words, Link an item")
 	func related() async throws {
 		let store = await makeStore()
 		try await waitUntil { store.linkTitles["i1"] != nil }

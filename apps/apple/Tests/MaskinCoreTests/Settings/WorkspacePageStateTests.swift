@@ -18,6 +18,15 @@ struct WorkspacePageStateTests {
 		#expect(WorkspacePageState.integrationAvailable.tone == .plain)
 	}
 
+	@Test func aStateIsAStatusAndConnectIsTheOnlyAction() {
+		#expect(WorkspacePageState.integration(.connected).style == .status)
+		#expect(WorkspacePageState.integration(.needsReconnect(missingScopes: 2)).style == .status)
+		#expect(WorkspacePageState.integration(.needsReconnect(missingScopes: 2)).text == "Needs sign-in")
+		#expect(WorkspacePageState.integration(.incomplete).style == .status)
+		#expect(WorkspacePageState.integrationAvailable.style == .action)
+		#expect(WorkspacePageState.integrationConnecting.style == .text)
+	}
+
 	@Test func integrationSubtitleNamesAccountsNeverIds() {
 		#expect(
 			WorkspacePageState.integrationSubtitle(.connected, account: "me@x.com")
