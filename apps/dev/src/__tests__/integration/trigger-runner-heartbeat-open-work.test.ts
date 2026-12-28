@@ -10,6 +10,7 @@ import { findDrivenOpenObject } from '../../lib/heartbeat-precheck'
 import { HEARTBEAT_METADATA_KEY } from '../../services/default-heartbeat'
 import { insertActor, insertObject, insertTrigger, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
+import { heartbeatWake } from '../../services/trigger-runner'
 import { newQueueRunner } from './queue-helpers'
 
 const { startSessionMock, captureMock } = vi.hoisted(() => ({
@@ -89,10 +90,15 @@ describe('heartbeat while the owner drives open work (integration)', () => {
 		expect(config).toMatchObject({
 			driver_wake: {
 				source: 'heartbeat',
-				reasons: ['drives_open_work'],
+				// The pre-check found its own reason (a never-run heartbeat has reached its floor, an
+				// active bet has no next step), so that reason is kept. See the heartbeatWake test below.
+				reasons: expect.not.arrayContaining(['nothing_due']),
 				object: { type: 'bet', id: bet.id },
 			},
 		})
+		expect(
+			(config as { driver_wake: { reasons: string[] } }).driver_wake.reasons.length,
+		).toBeGreaterThan(0)
 	})
 
 	it('still skips a quiet weekend when the owner drives nothing open', async () => {
@@ -140,7 +146,7 @@ describe('heartbeat while the owner drives open work (integration)', () => {
 
 		expect(startSessionMock).toHaveBeenCalledTimes(1)
 		expect(startSessionMock.mock.calls[0]?.[0].config).toMatchObject({
-			driver_wake: { source: 'heartbeat', reasons: ['drives_open_work'] },
+			driver_wake: { source: 'heartbeat', object: { type: 'task' } },
 		})
 	})
 
@@ -152,6 +158,38 @@ describe('heartbeat while the owner drives open work (integration)', () => {
 		await fire(trigger)
 
 		expect(startSessionMock).not.toHaveBeenCalled()
+	})
+
+	describe('heartbeatWake', () => {
+		const open = { type: 'bet', id: 'bet-1' }
+		const idle = { reasons: ['nothing_due'], wouldSkip: true } as unknown as Parameters<
+			typeof heartbeatWake
+		>[0]
+		const due = { reasons: ['step_overdue'], wouldSkip: false } as unknown as Parameters<
+			typeof heartbeatWake
+		>[0]
+
+		it('says drives_open_work when nothing else was due, and names the object', () => {
+			expect(heartbeatWake(idle, open)).toEqual({
+				source: 'heartbeat',
+				reasons: ['drives_open_work'],
+				object: open,
+			})
+			expect(heartbeatWake(null, open)).toMatchObject({ reasons: ['drives_open_work'] })
+		})
+
+		it('keeps the pre-check reason when there was one, and still names the object', () => {
+			expect(heartbeatWake(due, open)).toEqual({
+				source: 'heartbeat',
+				reasons: ['step_overdue'],
+				object: open,
+			})
+		})
+
+		it('names no object when the owner drives nothing open', () => {
+			expect(heartbeatWake(idle, null)).toEqual({ source: 'heartbeat', reasons: ['nothing_due'] })
+			expect(heartbeatWake(null, null)).toBeNull()
+		})
 	})
 
 	describe('findDrivenOpenObject', () => {
