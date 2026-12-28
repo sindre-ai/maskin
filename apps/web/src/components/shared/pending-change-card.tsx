@@ -3,6 +3,8 @@ import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { usePendingChange, useResolvePendingChange } from '@/hooks/use-pending-item-changes'
 import { ApiError, type PendingItemChange, type PendingItemKind } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { diffLines } from '@/lib/line-diff'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Lock } from 'lucide-react'
 import { toast } from 'sonner'
@@ -74,7 +76,7 @@ function describeWhen(iso: string): string {
 }
 
 /**
- * What an agent asked for on a locked agent, trigger, item or flow, old value and new value per field, with
+ * What an agent asked for on a locked agent, trigger, skill, item or flow, old value and new value per field, with
  * Approve and Reject. Approving applies it once, as the person. Nothing is drawn while the
  * `item-lock` flag is off, or while the item is unlocked with nothing waiting; a locked item with
  * nothing waiting says so, so the empty state is known to be empty and not broken.
@@ -160,6 +162,45 @@ export function PendingChangeCard({
 	)
 }
 
+/** A long text as a line difference: removed lines, added lines, unchanged runs folded. */
+function TextDiff({ before, after }: { before: string; after: string }) {
+	const lines = diffLines(before, after)
+	return (
+		<pre className="max-h-96 overflow-auto rounded-md border border-border-subtle bg-muted/30 py-1 text-[12.5px]">
+			{lines.map((line, idx) => {
+				// A line has no id of its own: the position in this fixed list is its identity.
+				const key = `${idx}`
+				if (line.kind === 'fold') {
+					return (
+						<div key={key} className="px-2 py-0.5 text-center text-muted-foreground">
+							{line.count} unchanged {line.count === 1 ? 'line' : 'lines'}
+						</div>
+					)
+				}
+				return (
+					<div
+						key={key}
+						className={cn(
+							'whitespace-pre-wrap break-words px-2',
+							line.kind === 'add' && 'bg-success/15 text-foreground',
+							line.kind === 'remove' && 'bg-error/15 text-foreground line-through',
+							line.kind === 'same' && 'text-muted-foreground',
+						)}
+					>
+						<span aria-hidden className="select-none pr-2">
+							{line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : ' '}
+						</span>
+						<span className="sr-only">
+							{line.kind === 'add' ? 'Added: ' : line.kind === 'remove' ? 'Removed: ' : ''}
+						</span>
+						{line.text}
+					</div>
+				)
+			})}
+		</pre>
+	)
+}
+
 function PendingChangeFields({ change }: { change: PendingItemChange }) {
 	const isReset = change.operation === 'reset'
 	return (
@@ -172,10 +213,17 @@ function PendingChangeFields({ change }: { change: PendingItemChange }) {
 			{change.changes.map((c) => (
 				<div key={c.field} className="flex flex-col gap-1.5">
 					<div className="text-[13px] font-semibold text-foreground">{fieldLabel(c.field)}</div>
-					<div className="flex flex-col gap-2 sm:flex-row">
-						<ValueBox label="Now" value={c.old} tone="old" />
-						{!isReset && <ValueBox label="Asked for" value={c.new} tone="new" />}
-					</div>
+					{change.entity_type === 'skill' &&
+					c.field === 'content' &&
+					typeof c.old === 'string' &&
+					typeof c.new === 'string' ? (
+						<TextDiff before={c.old} after={c.new} />
+					) : (
+						<div className="flex flex-col gap-2 sm:flex-row">
+							<ValueBox label="Now" value={c.old} tone="old" />
+							{!isReset && <ValueBox label="Asked for" value={c.new} tone="new" />}
+						</div>
+					)}
 				</div>
 			))}
 		</div>

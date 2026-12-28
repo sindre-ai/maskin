@@ -1,7 +1,7 @@
 import { logger } from '../logger'
 import { capturePosthogEvent } from './posthog'
 
-type LockKind = 'agent' | 'trigger' | 'object'
+type LockKind = 'agent' | 'trigger' | 'object' | 'skill'
 
 /** Objects carry their type (task, bet, loop ...), a category name and never text, so a flow reads as loop. */
 function objectTypeProp(objectType: string | null | undefined): { object_type?: string } {

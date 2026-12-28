@@ -3,9 +3,12 @@ import {
 	type DisplayPanelColumn,
 } from '@/components/objects/data-table/display-panel'
 import { SettingsPageTitle } from '@/components/settings/settings-page-title'
+import { EditLockToggle } from '@/components/shared/edit-lock-toggle'
 import { EmptyState } from '@/components/shared/empty-state'
 import { FormError } from '@/components/shared/form-error'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
+import { PendingChangeCard } from '@/components/shared/pending-change-card'
+import { PendingChangeBadge, PendingChangeCount } from '@/components/shared/pending-change-count'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
@@ -62,6 +65,7 @@ import {
 	FileUp,
 	Folder,
 	FolderUp,
+	Lock,
 	MoreHorizontal,
 	Pencil,
 	Plus,
@@ -391,17 +395,20 @@ function SkillsPage() {
 					/>
 				</div>
 			) : (
-				<div className="divide-y divide-border-subtle border-y border-border-subtle">
-					{list.map((skill) => (
-						<SkillRow
-							key={skill.id}
-							skill={skill}
-							workspaceId={workspaceId}
-							showCost={showCost}
-							onEdit={() => setDialog({ kind: 'edit', name: skill.name })}
-							onDelete={() => setDialog({ kind: 'delete', name: skill.name })}
-						/>
-					))}
+				<div className="space-y-3">
+					<PendingChangeCount kind="skill" />
+					<div className="divide-y divide-border-subtle border-y border-border-subtle">
+						{list.map((skill) => (
+							<SkillRow
+								key={skill.id}
+								skill={skill}
+								workspaceId={workspaceId}
+								showCost={showCost}
+								onEdit={() => setDialog({ kind: 'edit', name: skill.name })}
+								onDelete={() => setDialog({ kind: 'delete', name: skill.name })}
+							/>
+						))}
+					</div>
 				</div>
 			)}
 
@@ -615,6 +622,14 @@ function SkillRow({
 								</span>
 							)}
 							<span className="truncate text-[15px] font-medium text-foreground">{skill.name}</span>
+							{skill.edit_locked === true && (
+								<Lock
+									size={12}
+									className="shrink-0 text-muted-foreground"
+									aria-label="Locked against agent changes"
+								/>
+							)}
+							<PendingChangeBadge kind="skill" id={skill.id} />
 							{skill.isFolder && (
 								<span
 									className="shrink-0 inline-flex items-center gap-1 rounded-md bg-card px-1.5 py-0.5 text-xs text-muted-foreground"
@@ -812,11 +827,14 @@ function SkillDialog({
 	const [content, setContent] = useState(isEdit ? '' : SKILL_TEMPLATE)
 	const [error, setError] = useState<string | null>(null)
 
+	// Follows the stored text only when it changes (the first load, or an approval applying a
+	// waiting change), so switching Lock does not wipe what is being typed.
+	const storedContent = existing.data?.content
 	useEffect(() => {
-		if (existing.data) {
-			setContent(existing.data.content)
+		if (storedContent !== undefined) {
+			setContent(storedContent)
 		}
-	}, [existing.data])
+	}, [storedContent])
 
 	const pending = createMutation.isPending || updateMutation.isPending
 	const descriptionLength = showCost ? descriptionOf(content).length : 0
@@ -874,6 +892,26 @@ function SkillDialog({
 					</ResponsiveDialogHeader>
 
 					<div className="space-y-3 flex-1 min-h-0 overflow-y-auto">
+						{isEdit && editingName && existing.data && (
+							<>
+								<EditLockToggle
+									itemLabel="skill"
+									locked={existing.data.edit_locked === true}
+									pending={updateMutation.isPending}
+									onChange={(next) =>
+										updateMutation.mutate(
+											{ name: editingName, data: { edit_locked: next } },
+											{ onError: () => setError(`Couldn't change the lock for ${editingName}`) },
+										)
+									}
+								/>
+								<PendingChangeCard
+									kind="skill"
+									id={existing.data.id}
+									locked={existing.data.edit_locked === true}
+								/>
+							</>
+						)}
 						<div>
 							<Label htmlFor="skill-name">Name</Label>
 							<Input

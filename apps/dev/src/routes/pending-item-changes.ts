@@ -22,9 +22,11 @@ import {
 	releaseClaim,
 	touchedPayloadFields,
 } from '../lib/pending-item-changes'
+import type { AgentStorageManager } from '../services/agent-storage'
 import { applyActorReset, applyActorUpdate } from './actors'
 import { applyObjectPatch } from './objects'
 import { applyTriggerUpdate } from './triggers'
+import { applySkillUpdate } from './workspace-skills'
 
 /**
  * The person's side of the lock (bet "Lock items against agent changes", task "Approve one exact
@@ -44,12 +46,13 @@ type Env = {
 		actorId: string
 		actorType: string
 		workspaceRole?: string
+		agentStorage: AgentStorageManager
 	}
 }
 
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
-const entityTypeSchema = z.enum(['agent', 'trigger', 'object'])
+const entityTypeSchema = z.enum(['agent', 'trigger', 'object', 'skill'])
 const statusSchema = z.enum(['pending', 'approved', 'rejected', 'void'])
 
 const fieldChangeSchema = z.object({
@@ -254,7 +257,11 @@ const approveRoute = createRoute({
 })
 
 async function applyStored(
-	caller: { actorType: string | undefined; workspaceRole: string | undefined },
+	caller: {
+		actorType: string | undefined
+		workspaceRole: string | undefined
+		storage: AgentStorageManager
+	},
 	db: Database,
 	row: PendingRow,
 	approverId: string,
@@ -288,6 +295,17 @@ async function applyStored(
 			actorId: approverId,
 			actorType: caller.actorType,
 			body: payload as never,
+		})
+	}
+	if (row.entityType === 'skill') {
+		return applySkillUpdate(db, {
+			actorId: approverId,
+			actorType: caller.actorType,
+			storage: caller.storage,
+			workspaceId,
+			ref: row.entityId,
+			body: payload as never,
+			approval: true,
 		})
 	}
 	return applyTriggerUpdate(db, {
@@ -352,7 +370,11 @@ app.openapi(approveRoute, async (c) => {
 	let result: ApplyResult
 	try {
 		result = await applyStored(
-			{ actorType: c.get('actorType'), workspaceRole: c.get('workspaceRole') },
+			{
+				actorType: c.get('actorType'),
+				workspaceRole: c.get('workspaceRole'),
+				storage: c.get('agentStorage'),
+			},
 			db,
 			claimed,
 			actorId,

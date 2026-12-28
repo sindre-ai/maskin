@@ -3056,7 +3056,7 @@ export interface CreateRelationshipInput {
 }
 
 /** An 'object' is an item of any type, a flow included. */
-export type PendingItemKind = 'agent' | 'trigger' | 'object'
+export type PendingItemKind = 'agent' | 'trigger' | 'object' | 'skill'
 export type PendingItemStatus = 'pending' | 'approved' | 'rejected' | 'void'
 
 /** One field of a change waiting for a person: the stored value now and the one asked for. */
@@ -3418,6 +3418,8 @@ export interface WorkspaceSkillListItem {
 	// values fall through to the single-file render path.
 	isFolder?: boolean
 	fileCount?: number | null
+	/** True while a person has Lock on: an agent's change waits for a person to approve it. */
+	edit_locked?: boolean
 	createdBy: string | null
 	createdAt: string
 	updatedAt: string
@@ -3447,7 +3449,9 @@ export interface CreateWorkspaceSkillInput {
 
 export interface UpdateWorkspaceSkillInput {
 	name?: string
-	content: string
+	/** Left out when only the Lock switch is sent. */
+	content?: string
+	edit_locked?: boolean
 }
 
 export interface FileListItem {
