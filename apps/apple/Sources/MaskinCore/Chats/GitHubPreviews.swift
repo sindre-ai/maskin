@@ -207,9 +207,11 @@ public final class GitHubPreviewStore {
 		return now().timeIntervalSince(entry.at) >= Self.cacheSeconds
 	}
 
-	/// Reads each reference that has no fresh answer, in parallel, and returns when they have all settled.
+	/// Reads each reference that has no fresh answer, once however often it is listed, in parallel, and returns
+	/// when they have all settled.
 	public func resolve(_ links: [GitHubLink]) async {
-		let wanted = links.filter(needsRead)
+		var listed = Set<String>()
+		let wanted = links.filter { needsRead($0) && listed.insert($0.key).inserted }
 		for link in wanted { inFlight.insert(link.key) }
 		await withTaskGroup(of: (GitHubLink, GitHubPreviewReply).self) { group in
 			for link in wanted {
