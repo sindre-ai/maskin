@@ -246,8 +246,6 @@ export interface EvaluatePushInput {
 	recentPushes: RecentPush[]
 	/** The notification is an @mention comment that carries a decision block. */
 	hasDecision?: boolean
-	/** The day cap on unprompted pushes (not Ask cards, not chat replies) is on for this person (push-day-cap flag). */
-	dayCap?: boolean
 }
 
 export function evaluatePush({
@@ -257,7 +255,6 @@ export function evaluatePush({
 	now,
 	recentPushes,
 	hasDecision = false,
-	dayCap = false,
 }: EvaluatePushInput): PushVerdict {
 	const nowMs = now.getTime()
 	const meta = n.metadata
@@ -308,7 +305,6 @@ export function evaluatePush({
 		// chat limit below still applies to those). A skipped push stays in the app, so nothing is
 		// lost, only the buzz.
 		if (
-			dayCap &&
 			category !== 'conversation' &&
 			sent.filter(
 				(r) => r.category !== 'needs_you' && r.category !== 'conversation' && nowMs - r.at < DAY_MS,

@@ -28,7 +28,7 @@
  *   - the session goes through startSession(), so the cap, back-off and daily budget in
  *     self-start-limits.ts apply (start_reason `driver_wake`).
  *
- * Off unless the workspace has the `driver-wake` flag. One `driver_woken` analytics event per wake:
+ * On for every workspace. One `driver_woken` analytics event per wake:
  * sent when the run ends (changed something or nothing) or straight away when the wake is dropped.
  *
  * The held wakes live in memory. A restart loses the ones still waiting to settle; the sweep for
@@ -64,7 +64,6 @@ import {
 	type DriverWakeSource,
 	trackDriverWoken,
 } from '../lib/analytics/driver-woken-events'
-import { FLAGS, getFeatureFlagConfig, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { getLiveNextStep } from '../lib/next-steps'
 import { openLinks } from '../lib/relationship-links'
@@ -180,6 +179,7 @@ const REASON_TEXT: Record<DriverWakeReason, string> = {
 	new_evidence: 'Someone else commented, or a new insight arrived, since your last run.',
 	floor_reached: 'Your last run was 3 days ago or more.',
 	nothing_due: 'Nothing is due on what you drive.',
+	drives_open_work: 'You drive something that is still open.',
 }
 
 export interface WakePromptInput {
@@ -193,6 +193,13 @@ export interface WakePromptInput {
 /** Why a run the platform starts on a task is started: the last run ended with work left. */
 export const CONTINUE_REASON_TEXT =
 	'Your last session ended with work left on this task. No person asked for this run.'
+
+/** The same line for the object's type: a run continued on a bet says bet. */
+export function continueReasonText(type: string): string {
+	return type === 'task'
+		? CONTINUE_REASON_TEXT
+		: CONTINUE_REASON_TEXT.replace('this task', `this ${type}`)
+}
 
 /** Only the stored next step and the state of what changed. Nothing is invented for the agent to do. */
 export function buildWakePrompt(input: WakePromptInput): string {
@@ -392,23 +399,9 @@ export class DriverWaker {
 		this.held.clear()
 	}
 
-	private enabled(workspaceId: string): boolean {
-		return isFlagEnabledForWorkspace(workspaceId, FLAGS.DRIVER_WAKE)
-	}
-
-	/** Whether any workspace has the flag. The flag list comes from the environment, so it holds until a restart. */
-	private anyWorkspaceEnabled(): boolean {
-		const suffix = `:${FLAGS.DRIVER_WAKE}`
-		for (const entry of getFeatureFlagConfig().workspaceFeatures) {
-			if (entry.endsWith(suffix)) return true
-		}
-		return false
-	}
-
 	// ── Finding what to wake ────────────────────────────────────────────────
 
 	async onStatusChanged(event: PgEvent): Promise<void> {
-		if (!this.enabled(event.workspace_id)) return
 		const [row] = await this.db
 			.select({ data: events.data, createdAt: events.createdAt })
 			.from(events)
@@ -473,7 +466,6 @@ export class DriverWaker {
 	 * change, so the status handler never sees it.
 	 */
 	async onTaskCreated(event: PgEvent): Promise<void> {
-		if (!this.enabled(event.workspace_id)) return
 		const [row] = await this.db
 			.select({ data: events.data, createdAt: events.createdAt })
 			.from(events)
@@ -550,7 +542,6 @@ export class DriverWaker {
 
 	/** Cards the driver posted that ran out with no answer since the last look. */
 	async scanExpiredDecisions(): Promise<void> {
-		if (!this.anyWorkspaceEnabled()) return
 		const now = this.now()
 		const from = this.lastDecisionScan
 		this.lastDecisionScan = now
@@ -572,17 +563,12 @@ export class DriverWaker {
 				),
 			)
 		for (const row of rows) {
-			if (!this.enabled(row.workspaceId)) continue
 			const decision = parseCommentDecision((row.data as { decision?: unknown } | null)?.decision)
 			if (!decision?.expires_at || !isDecisionExpired(decision, now)) continue
 			if (new Date(decision.expires_at).getTime() <= from.getTime()) continue
 			// A card with a default on silence is carried out by DecisionDefaultWake, which names the
 			// default. Waking the driver here too would start two runs for one card.
-			if (
-				findDefaultOnSilenceOption(decision) &&
-				isFlagEnabledForWorkspace(row.workspaceId, FLAGS.DECISION_DEFAULT)
-			)
-				continue
+			if (findDefaultOnSilenceOption(decision)) continue
 			await this.requestForExpiredCard({ ...row, id: Number(row.id) })
 		}
 	}
@@ -706,10 +692,6 @@ export class DriverWaker {
 		const held = this.held.get(key)
 		if (!held) return
 		held.timer = null
-		if (!this.enabled(held.workspaceId)) {
-			this.held.delete(key)
-			return
-		}
 		// Kept until that run ends: onSessionEnded() flushes it then.
 		if (await this.liveRunOn(held)) return
 		this.held.delete(key)
@@ -733,6 +715,17 @@ export class DriverWaker {
 		return !!row
 	}
 
+	/** The type of the object a wake is about, for the analytics event. Null when it is gone. */
+	private async objectTypeOf(objectId: string | null): Promise<string | null> {
+		if (!objectId) return null
+		const [row] = await this.db
+			.select({ type: objects.type })
+			.from(objects)
+			.where(eq(objects.id, objectId))
+			.limit(1)
+		return row?.type ?? null
+	}
+
 	private async drop(held: Held, reasons: DriverWakeReason[], why: DriverWakeDropReason) {
 		logger.info('Driver wake dropped', {
 			workspace_id: held.workspaceId,
@@ -741,6 +734,7 @@ export class DriverWaker {
 			reasons,
 			why,
 		})
+		const objectType = await this.objectTypeOf(held.objectId)
 		for (const reason of reasons) {
 			await trackDriverWoken({
 				workspaceId: held.workspaceId,
@@ -749,6 +743,8 @@ export class DriverWaker {
 				reason,
 				outcome: 'dropped_other_mechanism',
 				dropReason: why,
+				objectType,
+				objectId: held.objectId,
 			})
 		}
 	}
@@ -938,7 +934,13 @@ export class DriverWaker {
 
 		// Runs the sweep and the heartbeat pre-check started carry the same marker, with their source.
 		const wake = (
-			session.config as { driver_wake?: { reasons?: unknown; source?: unknown } } | null
+			session.config as {
+				driver_wake?: {
+					reasons?: unknown
+					source?: unknown
+					object?: { type?: unknown; id?: unknown } | null
+				}
+			} | null
 		)?.driver_wake
 		if (wake && Array.isArray(wake.reasons) && !this.reported.has(session.id)) {
 			this.reported.add(session.id)
@@ -948,6 +950,10 @@ export class DriverWaker {
 				session,
 				wake.reasons as DriverWakeReason[],
 				wake.source === 'sweep' || wake.source === 'heartbeat' ? wake.source : 'state_change',
+				// A heartbeat has no object of its own; it names the open one it ran for.
+				typeof wake.object?.type === 'string' && typeof wake.object?.id === 'string'
+					? { type: wake.object.type, id: wake.object.id }
+					: null,
 			)
 		}
 
@@ -973,6 +979,7 @@ export class DriverWaker {
 		},
 		reasons: DriverWakeReason[],
 		source: DriverWakeSource,
+		wakeObject: { type: string; id: string } | null,
 	): Promise<void> {
 		const from = session.startedAt ?? session.createdAt ?? new Date(0)
 		const [changed] = await this.db
@@ -992,6 +999,7 @@ export class DriverWaker {
 				),
 			)
 			.limit(1)
+		const objectType = await this.objectTypeOf(session.objectId)
 		for (const reason of reasons) {
 			await trackDriverWoken({
 				workspaceId: session.workspaceId,
@@ -999,6 +1007,9 @@ export class DriverWaker {
 				source,
 				reason,
 				outcome: changed ? 'changed_something' : 'changed_nothing',
+				// A heartbeat has no object of its own; it names the open one it ran for.
+				objectType: wakeObject?.type ?? objectType,
+				objectId: wakeObject?.id ?? session.objectId,
 			})
 		}
 	}

@@ -289,25 +289,14 @@ describe('resolveLlmRoute priority order', () => {
 			return result?.envVars
 		}
 
-		it('is off by default', async () => {
-			expect(await resolveEnv()).not.toHaveProperty('MASKIN_TOOL_LOADER')
-		})
-
-		it('is on for a workspace named in FF_WORKSPACE_FEATURES', async () => {
-			process.env.FF_WORKSPACE_FEATURES = 'ws-1:custom-llm-tool-loader'
-			_resetFeatureFlagConfig()
+		it('is on for every workspace', async () => {
 			expect((await resolveEnv())?.MASKIN_TOOL_LOADER).toBe('1')
+			expect((await resolveEnv('ws-2'))?.MASKIN_TOOL_LOADER).toBe('1')
 		})
 
-		it('stays off for every other workspace', async () => {
-			process.env.FF_WORKSPACE_FEATURES = 'ws-1:custom-llm-tool-loader'
-			_resetFeatureFlagConfig()
-			expect(await resolveEnv('ws-2')).not.toHaveProperty('MASKIN_TOOL_LOADER')
-		})
-
-		it('is not turned on by the funded route switch', async () => {
-			process.env.MASKIN_FALLBACK_TOOL_LOADER = 'true'
-			expect(await resolveEnv()).not.toHaveProperty('MASKIN_TOOL_LOADER')
+		it('does not depend on the funded route switch', async () => {
+			process.env.MASKIN_FALLBACK_TOOL_LOADER = 'off'
+			expect((await resolveEnv())?.MASKIN_TOOL_LOADER).toBe('1')
 		})
 	})
 

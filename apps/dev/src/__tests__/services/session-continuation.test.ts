@@ -10,6 +10,7 @@ import {
 	MAX_CONTINUE_SESSIONS_PER_DAY,
 	MAX_QUIET_CONTINUE_RUNS,
 	buildContinuePrompt,
+	cardHeadline,
 	cardRationale,
 	decideContinuation,
 } from '../../services/session-continuation'
@@ -36,7 +37,7 @@ const facts = (over: Partial<ContinuationFacts> = {}): ContinuationFacts => ({
 	now,
 	session: { actorId: agent, startReason: 'trigger_cron', hasConversation: false },
 	paused: false,
-	task: { id: 't1', status: 'in_progress', driverId: agent },
+	task: { id: 't1', type: 'task', status: 'in_progress', driverId: agent },
 	step: step(),
 	hasLiveDecisionCard: false,
 	hasOpenBlocker: false,
@@ -79,7 +80,7 @@ describe('decideContinuation', () => {
 		['it has no task', { task: null }],
 		[
 			'the task is driven by someone else',
-			{ task: { id: 't1', status: 'in_progress', driverId: 'other' } },
+			{ task: { id: 't1', type: 'task', status: 'in_progress', driverId: 'other' } },
 		],
 		['another run is live or newer', { hasLiveOrNewerSession: true }],
 	])('does not apply when %s', (_name, over) => {
@@ -94,10 +95,34 @@ describe('decideContinuation', () => {
 	it.each(['in_review', 'done', 'blocked', 'backlog'])(
 		'stops with done when the task is %s',
 		(status) => {
-			const d = decideContinuation(facts({ task: { id: 't1', status, driverId: agent } }))
+			const d = decideContinuation(
+				facts({ task: { id: 't1', type: 'task', status, driverId: agent } }),
+			)
 			expect(d).toMatchObject({ start: false, stop: 'done', card: null })
 		},
 	)
+
+	it('starts on an active bet the agent drives', () => {
+		const bet = { id: 'b1', type: 'bet', status: 'active', driverId: agent }
+		expect(decideContinuation(facts({ task: bet }))).toEqual({ start: true })
+	})
+
+	it.each(['opportunity', 'define', 'live', 'paused', 'succeeded', 'failed', 'archived'])(
+		'stops with done when the bet is %s',
+		(status) => {
+			const bet = { id: 'b1', type: 'bet', status, driverId: agent }
+			expect(decideContinuation(facts({ task: bet }))).toMatchObject({
+				start: false,
+				stop: 'done',
+				card: null,
+			})
+		},
+	)
+
+	it('stops with done for a type that is never continued', () => {
+		const insight = { id: 'i1', type: 'insight', status: 'active', driverId: agent }
+		expect(decideContinuation(facts({ task: insight }))).toMatchObject({ stop: 'done' })
+	})
 
 	it('stops with done when there is no open step', () => {
 		expect(decideContinuation(facts({ step: null }))).toMatchObject({ stop: 'done', card: null })
@@ -192,7 +217,9 @@ describe('decideContinuation', () => {
 				card: null,
 			})
 			expect(
-				decideContinuation(facts({ ...over, task: { id: 't1', status: 'done', driverId: agent } })),
+				decideContinuation(
+					facts({ ...over, task: { id: 't1', type: 'task', status: 'done', driverId: agent } }),
+				),
 			).toMatchObject({ card: null })
 		})
 	})
@@ -246,6 +273,25 @@ describe('limits and wording', () => {
 		for (const kind of Object.keys(CARD_HEADLINES) as (keyof typeof CARD_HEADLINES)[]) {
 			expect(cardRationale(kind, 'Books')).toContain('nothing more starts until tomorrow')
 		}
+	})
+
+	it('names a bet as a bet in the card and the run prompt', () => {
+		for (const kind of Object.keys(CARD_HEADLINES) as (keyof typeof CARD_HEADLINES)[]) {
+			const headline = cardHeadline(kind, 'bet')
+			expect(headline).not.toContain('task')
+			expect(headline.endsWith('?')).toBe(true)
+			expect(headline.split(/\s+/).length).toBeLessThanOrEqual(9)
+			expect(cardRationale(kind, 'Sales restart', 'bet')).not.toContain('task')
+			expect(cardHeadline(kind)).toBe(CARD_HEADLINES[kind])
+		}
+		const prompt = buildContinuePrompt(
+			{ id: 'b1', type: 'bet', title: 'Sales restart', status: 'active' },
+			{ action: 'Check the pools', status: 'open', dueAt: now },
+		)
+		expect(prompt.split('\n')[0]).toBe(
+			'Your last session ended with work left on this bet. No person asked for this run.',
+		)
+		expect(prompt).toContain('(bet, active)')
 	})
 
 	it('opens the run prompt with why it started and carries the stored step', () => {

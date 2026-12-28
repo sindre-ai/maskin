@@ -32,7 +32,7 @@ import {
 	type CommentResponderCase,
 	trackCommentResponderResolved,
 } from '../lib/analytics/comment-responder-events'
-import { trackDriverWoken } from '../lib/analytics/driver-woken-events'
+import { type DriverWakeReason, trackDriverWoken } from '../lib/analytics/driver-woken-events'
 import { trackTriggerDispatchDeduped } from '../lib/analytics/trigger-dispatch-events'
 import {
 	shouldReportMatchMiss,
@@ -51,11 +51,15 @@ import {
 } from '../lib/comment-responder-claims'
 import { findDecisionCardAsker } from '../lib/decision-card-asker'
 import { recordEvent } from '../lib/events/record-event'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { mentionStartsNoRun } from '../lib/flow-handover'
 import {
+	type DrivenOpenObject,
 	type PrecheckResult,
 	decidePrecheck,
+	findDrivenOpenObject,
 	isDailyHeartbeat,
+	isHeartbeatTrigger,
 	readPrecheckFacts,
 } from '../lib/heartbeat-precheck'
 import {
@@ -1655,11 +1659,26 @@ export class TriggerRunner {
 
 		const config = (trigger.config as Record<string, unknown>) ?? {}
 
+		// A heartbeat whose owner drives something still open (an active bet, a task in progress)
+		// runs even when nobody is active: the work does not stop on a quiet weekend. It also names
+		// that object on the wake it sends. A failed lookup counts as driving nothing, and the idle
+		// guard below then decides as it always did.
+		const drivenOpen: DrivenOpenObject | null =
+			heartbeatOpenWorkOn(trigger.workspaceId) && isHeartbeatTrigger(trigger)
+				? await findDrivenOpenObject(this.db, trigger).catch((err) => {
+						logger.warn(
+							`Heartbeat '${trigger.name}' open-work lookup failed — idle guard applies: ${String(err)}`,
+						)
+						return null
+					})
+				: null
+
 		// Opt-in guard: a scheduled sweep in a workspace nobody has touched since
 		// the last run would only burn allowance. Like the scope check below, it
 		// returns before the `trigger_fired` event and the session. It fails open:
-		// if the check cannot run, the trigger fires as it always did.
-		if (config.skip_when_idle === true) {
+		// if the check cannot run, the trigger fires as it always did. It does not apply to
+		// a heartbeat whose owner drives open work (above).
+		if (config.skip_when_idle === true && !drivenOpen) {
 			const idle = await isWorkspaceIdleSinceLastRun(this.db, trigger).catch((err) => {
 				logger.warn(
 					`Cron trigger '${trigger.name}' idle check failed — firing anyway: ${String(err)}`,
@@ -1806,9 +1825,10 @@ export class TriggerRunner {
 		// The tick lets the run be told how long it waited for a machine (lib/run-timing.ts).
 		// requested_model is the model this trigger asks for, if any; the launch decides whether it
 		// can run it.
+		const driverWake = heartbeatWake(precheck, drivenOpen)
 		const sessionConfig = {
 			[SCHEDULED_FOR_CONFIG_KEY]: tick.toISOString(),
-			...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+			...(driverWake ? { driver_wake: driverWake } : {}),
 			...requestedModelConfig(config.model, 'trigger'),
 		}
 
@@ -1970,7 +1990,11 @@ export class TriggerRunner {
 		trigger: typeof triggers.$inferSelect,
 		tick: Date,
 	): Promise<PrecheckResult | null> {
-		if (!isDailyHeartbeat(trigger)) return null
+		// Off means today's reach: only a heartbeat that carries the marker gets a pre-check.
+		const isHeartbeat = heartbeatOpenWorkOn(trigger.workspaceId)
+			? isHeartbeatTrigger(trigger)
+			: isDailyHeartbeat(trigger)
+		if (!isHeartbeat) return null
 		try {
 			const result = decidePrecheck(await readPrecheckFacts(this.db, trigger, tick))
 			logger.info(
@@ -2563,6 +2587,34 @@ export class TriggerRunner {
 		})
 		await this.disableReminder(trigger.id)
 	}
+}
+
+/**
+ * Whether a heartbeat in this workspace runs on a quiet day while its owner drives open work. Off
+ * (the default) keeps today's behaviour in every part of the heartbeat path.
+ */
+function heartbeatOpenWorkOn(workspaceId: string): boolean {
+	return isFlagEnabledForWorkspace(workspaceId, FLAGS.DRIVER_HEARTBEAT_OPEN_WORK)
+}
+
+/**
+ * The marker a heartbeat run carries so DriverWaker reports, when the run ends, whether it changed
+ * anything. Null when there is nothing to report: the pre-check could not run and the owner drives
+ * nothing open. A run that was only started because the owner drives open work, and had no other
+ * reason, says so instead of "nothing due".
+ */
+export function heartbeatWake(
+	precheck: PrecheckResult | null,
+	drivenOpen: DrivenOpenObject | null,
+): { source: 'heartbeat'; reasons: DriverWakeReason[]; object?: DrivenOpenObject } | null {
+	if (!precheck && !drivenOpen) return null
+	const reasons: DriverWakeReason[] =
+		precheck && !precheck.wouldSkip
+			? precheck.reasons
+			: drivenOpen
+				? ['drives_open_work']
+				: ['nothing_due']
+	return { source: 'heartbeat', reasons, ...(drivenOpen ? { object: drivenOpen } : {}) }
 }
 
 /**
