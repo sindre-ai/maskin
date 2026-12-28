@@ -194,6 +194,13 @@ export interface WakePromptInput {
 export const CONTINUE_REASON_TEXT =
 	'Your last session ended with work left on this task. No person asked for this run.'
 
+/** The same line for the object's type: a run continued on a bet says bet. */
+export function continueReasonText(type: string): string {
+	return type === 'task'
+		? CONTINUE_REASON_TEXT
+		: CONTINUE_REASON_TEXT.replace('this task', `this ${type}`)
+}
+
 /** Only the stored next step and the state of what changed. Nothing is invented for the agent to do. */
 export function buildWakePrompt(input: WakePromptInput): string {
 	const lines = [

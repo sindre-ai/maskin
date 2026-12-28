@@ -1,5 +1,9 @@
 /**
- * session-continuation.ts — starts the next run on a task when a run ended with work left.
+ * session-continuation.ts — starts the next run on a task or a bet when a run ended with work left.
+ *
+ * "Task" below means the object the run is about: a task (todo or in progress) or a bet (active).
+ * A bet is how an agent drives a goal over weeks, so it is continued by the same rule and the
+ * same caps as a task.
  *
  * A run that ends while its task still has an open next step that is due is not the end of the
  * work: nothing else would start the next run, so the agent stopped at a promise or at the end of
@@ -45,9 +49,9 @@ import {
 import { openLinks } from '../lib/relationship-links'
 import { localDay, localDayStart, readDailyTarget } from './daily-budget-events'
 import {
-	CONTINUE_REASON_TEXT,
 	type SessionEndListener,
 	buildWakePrompt,
+	continueReasonText,
 	isClosedStatus,
 } from './driver-wake'
 import { findObjectsWithLiveDecisionCard } from './next-step-sweep'
@@ -77,7 +81,14 @@ export const MAX_QUIET_CONTINUE_RUNS = 2
 /** The decision row is read for the task screen only when it is newer than this. */
 const SUMMARY_LOOKBACK_MS = 14 * 24 * 60 * 60_000
 
-const TASK_STATUSES_WITH_WORK = ['todo', 'in_progress']
+/** The object types a run is continued on, and the statuses in which each still has work. */
+export const STATUSES_WITH_WORK: Readonly<Record<string, readonly string[]>> = {
+	task: ['todo', 'in_progress'],
+	bet: ['active'],
+}
+const CONTINUE_TYPES = Object.keys(STATUSES_WITH_WORK)
+
+const hasWork = (type: string, status: string) => (STATUSES_WITH_WORK[type] ?? []).includes(status)
 
 // ── Pure decision ──────────────────────────────────────────────────────────
 
@@ -99,7 +110,8 @@ export interface ContinuationFacts {
 	now: Date
 	session: { actorId: string; startReason: SessionStartReason | null; hasConversation: boolean }
 	paused: boolean
-	task: { id: string; status: string; driverId: string | null } | null
+	/** The object the run is about: a task or a bet. */
+	task: { id: string; type: string; status: string; driverId: string | null } | null
 	step: ContinuationStepFacts | null
 	hasLiveDecisionCard: boolean
 	hasOpenBlocker: boolean
@@ -130,7 +142,7 @@ export function decideContinuation(f: ContinuationFacts): ContinuationDecision {
 	}
 	if (f.paused) return stop('paused')
 	if (!f.task || f.task.driverId !== f.session.actorId) return stop('not_applicable')
-	if (!TASK_STATUSES_WITH_WORK.includes(f.task.status)) return stop('done')
+	if (!hasWork(f.task.type, f.task.status)) return stop('done')
 
 	const step = f.step
 	if (!step) return stop('done')
@@ -165,8 +177,15 @@ export const CARD_HEADLINES: Record<CardKind, string> = {
 	nothing_changed: 'Agent reran twice and changed nothing. Close it?',
 }
 
-export function cardRationale(kind: CardKind, taskTitle: string | null): string {
-	const task = `"${taskTitle ?? 'a task'}"`
+/** The headline for the object's type: a bet is named as a bet. */
+export function cardHeadline(kind: CardKind, type = 'task'): string {
+	return type === 'task'
+		? CARD_HEADLINES[kind]
+		: CARD_HEADLINES[kind].replace('a task', `a ${type}`)
+}
+
+export function cardRationale(kind: CardKind, taskTitle: string | null, type = 'task'): string {
+	const task = `"${taskTitle ?? `a ${type}`}"`
 	const limit: Record<CardKind, string> = {
 		cap_in_a_row: `The agent started ${MAX_CONTINUE_SESSIONS_IN_A_ROW} runs in a row on its own on ${task}, which is the limit.`,
 		cap_per_day: `The agent started ${MAX_CONTINUE_SESSIONS_PER_DAY} runs on its own today on ${task}, which is the daily limit.`,
@@ -175,8 +194,8 @@ export function cardRationale(kind: CardKind, taskTitle: string | null): string 
 	}
 	const advice =
 		kind === 'nothing_changed'
-			? 'Recommended: close the task or hand it to someone else if it still matters.'
-			: 'Recommended: leave it stopped unless the work cannot wait, then reply on the task to let it carry on.'
+			? `Recommended: close the ${type} or hand it to someone else if it still matters.`
+			: `Recommended: leave it stopped unless the work cannot wait, then reply on the ${type} to let it carry on.`
 	return `${limit[kind]} ${advice} With no answer nothing more starts until tomorrow or until someone replies.`
 }
 
@@ -222,12 +241,18 @@ async function readSession(db: Database, sessionId: string): Promise<SessionRow 
 	return row ?? null
 }
 
-type TaskRow = { id: string; title: string | null; status: string; driver: string | null }
+type TaskRow = {
+	id: string
+	type: string
+	title: string | null
+	status: string
+	driver: string | null
+}
 
 /**
- * The task a run is about: the one it was started for, or else the driven task it wrote on last
- * (a comment carrying its session id, a status change, or a next step change by its agent while it
- * ran). Only a task the run's agent drives counts.
+ * The task or bet a run is about: the one it was started for, or else the driven one it wrote on
+ * last (a comment carrying its session id, a status change, or a next step change by its agent
+ * while it ran). Only a task or bet the run's agent drives counts.
  */
 export async function findTargetTask(
 	db: Database,
@@ -236,6 +261,7 @@ export async function findTargetTask(
 ): Promise<TaskRow | null> {
 	const pick = {
 		id: objects.id,
+		type: objects.type,
 		title: objects.title,
 		status: objects.status,
 		driver: objects.driver,
@@ -247,7 +273,7 @@ export async function findTargetTask(
 			.where(
 				and(
 					eq(objects.id, session.initiatedFromObjectId),
-					eq(objects.type, 'task'),
+					inArray(objects.type, CONTINUE_TYPES),
 					eq(objects.driver, session.actorId),
 				),
 			)
@@ -267,7 +293,7 @@ export async function findTargetTask(
 				eq(events.actorId, session.actorId),
 				gte(events.createdAt, from),
 				lte(events.createdAt, until),
-				eq(objects.type, 'task'),
+				inArray(objects.type, CONTINUE_TYPES),
 				eq(objects.driver, session.actorId),
 				or(
 					and(
@@ -430,8 +456,8 @@ async function readFacts(
 	const task = await findTargetTask(db, session, now)
 	if (!task) return { facts: { ...base, ...empty }, task: null }
 
-	const taskFacts = { id: task.id, status: task.status, driverId: task.driver }
-	if (!TASK_STATUSES_WITH_WORK.includes(task.status)) {
+	const taskFacts = { id: task.id, type: task.type, status: task.status, driverId: task.driver }
+	if (!hasWork(task.type, task.status)) {
 		return { facts: { ...base, ...empty, task: taskFacts }, task }
 	}
 	const step = await readStepFacts(db, task.id)
@@ -496,14 +522,15 @@ async function readFacts(
 // ── The service ────────────────────────────────────────────────────────────
 
 export function buildContinuePrompt(
-	task: { id: string; title: string | null; status: string },
+	task: { id: string; type?: string; title: string | null; status: string },
 	step: { action: string; status: string; dueAt: Date } | null,
 ): string {
+	const type = task.type ?? 'task'
 	return buildWakePrompt({
-		object: { id: task.id, type: 'task', title: task.title, status: task.status },
+		object: { id: task.id, type, title: task.title, status: task.status },
 		reasons: [],
 		nextStep: step,
-		headline: CONTINUE_REASON_TEXT,
+		headline: continueReasonText(type),
 	})
 }
 
@@ -664,6 +691,7 @@ export class SessionContinuation implements SessionEndListener {
 					stop_reason: decision.start ? null : decision.stop,
 					detail: decision.start ? null : decision.detail,
 					task_id: task?.id ?? null,
+					object_type: task?.type ?? null,
 					started_session_id: state.startedSessionId,
 				},
 			})
@@ -720,8 +748,8 @@ export class SessionContinuation implements SessionEndListener {
 			},
 			{
 				dedupeKey: `continue_${kind}:${task.id}:${day}`,
-				headline: CARD_HEADLINES[kind],
-				rationale: cardRationale(kind, task.title),
+				headline: cardHeadline(kind, task.type),
+				rationale: cardRationale(kind, task.title, task.type),
 			},
 		)
 	}
