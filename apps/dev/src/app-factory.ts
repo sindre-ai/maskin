@@ -106,6 +106,7 @@ import keychainAdminRoutes from './routes/keychain-admin'
 import linkPreviewImageRoutes from './routes/link-preview-images'
 import liveActivitiesRoutes from './routes/live-activities'
 import loopsRoutes from './routes/loops'
+import { mailEventsWebhookApp } from './routes/mail-events'
 import mandatesRoutes from './routes/mandates'
 import marketplaceLoopsRoutes from './routes/marketplace-loops'
 import mcpRoutes from './routes/mcp'
@@ -759,6 +760,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/mini-apps', miniAppRegenRoutes)
 	// Receipt email delivery, signed by Resend. More specific than the catchall below, mounted first.
 	app.route('/api/webhooks', receiptWebhookApp)
+	// Opens and clicks on the daily mail, signed by Resend. Also more specific than the catchall.
+	app.route('/api/webhooks', mailEventsWebhookApp)
 	app.route('/api/webhooks', webhookApp)
 	app.route('/api/receipt-intake', receiptUploadApp)
 	app.route('/api/receipt-intake', receiptIntakeRoutes)
