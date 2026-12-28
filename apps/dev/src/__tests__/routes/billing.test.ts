@@ -1217,7 +1217,7 @@ describe('GET /api/billing/usage', () => {
 					monthly_total_cents: 53_700,
 				},
 			})
-			expect(linkedinPriceRetrieve).toHaveBeenCalledWith('price_linkedin_test')
+			expect(linkedinPriceRetrieve).toHaveBeenCalledWith('price_linkedin_test', { timeout: 4_000 })
 		})
 
 		it('keeps the add-on line without a price when Stripe cannot be read', async () => {
