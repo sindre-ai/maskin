@@ -199,6 +199,7 @@ struct MessageRow: View {
 	var onSetPreviewRemoved: (@MainActor (_ address: String, _ removed: Bool) async -> Bool)?
 	@Environment(\.linkedItems) private var linked
 	@Environment(\.markdownInternalLinkInfo) private var linkInfo
+	@Environment(\.githubPreviews) private var github
 	/// Present in the app; lets an agent's avatar and name open its page. Absent in previews and tests.
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@State private var rowWidth: CGFloat = 0
@@ -342,19 +343,44 @@ struct MessageRow: View {
 		}
 	}
 
-	/// Past ten object links the rest are not looked up, so they read as plain links: the in-app
-	/// link info (which would look them up) is withheld for them.
+	/// Past ten links (objects and GitHub together) the rest are not looked up, so they read as plain links: the
+	/// in-app link info (which would look them up) is withheld for them. A GitHub link past the cap keeps its
+	/// plain chip.
 	private func cappedLinkInfo(_ targets: [LinkedTarget]) -> (@MainActor (URL) -> MarkdownLinkInfo?)? {
-		guard let base = linkInfo,
-			targets.filter({ $0.kind != .file }).count == LinkedMessageLayout.maxObjectLookupsPerMessage
-		else { return linkInfo }
+		guard let base = linkInfo else { return nil }
+		let objectsCapped = targets.filter({ $0.kind != .file }).count == LinkedMessageLayout.maxObjectLookupsPerMessage
+		let allowed = Set(githubLookups(afterObjects: targets).map(\.key))
+		guard objectsCapped || mayHaveGitHubLink else { return base }
 		let looked = Set(targets.map(\.key))
 		return { url in
-			if let target = LinkedTarget.parse(href: url.absoluteString), target.kind != .file, !looked.contains(target.key) {
+			if let link = GitHubLink(url: url) {
+				return allowed.contains(link.key) ? base(url) : InternalLinkDirectory.plainInfo(for: link)
+			}
+			if objectsCapped, let target = LinkedTarget.parse(href: url.absoluteString), target.kind != .file,
+				!looked.contains(target.key)
+			{
 				return nil
 			}
 			return base(url)
 		}
+	}
+
+	// MARK: GitHub links
+
+	/// A GitHub address in the text may be a card or a chip; one scan for the host keeps ordinary messages free of it.
+	private var mayHaveGitHubLink: Bool {
+		message.kind == "message" && !message.isEmojiOnly && bodyText.localizedCaseInsensitiveContains("github.com")
+	}
+
+	/// The GitHub links the message looks up: what is left of the ten once its object links are counted.
+	private func githubLookups(afterObjects targets: [LinkedTarget]) -> [GitHubLink] {
+		guard github != nil, mayHaveGitHubLink else { return [] }
+		return GitHubLinks.lookups(in: bodyText, objectLookups: targets.filter { $0.kind != .file }.count)
+	}
+
+	/// True when the server has answered for the link and the message may look it up: it is drawn as a card.
+	private func isGitHubCard(_ link: GitHubLink, allowed: Set<String>) -> Bool {
+		allowed.contains(link.key) && github?.preview(for: link) != nil
 	}
 
 	private func linkedBody(_ parts: [LinkedMessagePart], askNote: DraftQuestionNote? = nil) -> some View {
@@ -383,9 +409,10 @@ struct MessageRow: View {
 
 	/// The text and cards of a message whose web addresses stand on lines of their own, or nil when none does.
 	/// A message that already places Maskin cards keeps its web addresses as chips and plain links.
-	private func webCardParts(whenNoLinkedCards noLinkedCards: Bool) -> [LinkCards.Part]? {
+	private func webCardParts(whenNoLinkedCards noLinkedCards: Bool, targets: [LinkedTarget]) -> [LinkCards.Part]? {
 		guard noLinkedCards, mayHaveWebLink else { return nil }
-		return LinkCards.parts(of: bodyText)
+		let allowed = Set(githubLookups(afterObjects: targets).map(\.key))
+		return LinkCards.parts(of: bodyText, githubCard: { isGitHubCard($0, allowed: allowed) })
 	}
 
 	/// The message is nothing but one web card: it is drawn with no plate, as an object card is.
@@ -400,10 +427,15 @@ struct MessageRow: View {
 		mayHaveWebLink ? LinkCards.chipMarkdown(markdown) : markdown
 	}
 
+	@ViewBuilder
 	private func webCard(_ address: String) -> some View {
-		LinkPreviewCard(
-			address: address, entries: LinkPreview.entries(in: message.metadata), sentAt: message.createdAt,
-			onSetRemoved: removeAction(for: address))
+		if let url = URL(string: address), let link = GitHubLink(url: url), let preview = github?.preview(for: link) {
+			LinkedGitHubCard(link: link, preview: preview)
+		} else {
+			LinkPreviewCard(
+				address: address, entries: LinkPreview.entries(in: message.metadata), sentAt: message.createdAt,
+				onSetRemoved: removeAction(for: address))
+		}
 	}
 
 	/// Only the sender can take a preview off, and only where the screen can save it.
@@ -495,7 +527,7 @@ struct MessageRow: View {
 		let targets = linkedTargets
 		let layout = linkedLayout(for: targets)
 		let placingCards = layout != nil
-		let webParts = webCardParts(whenNoLinkedCards: layout == nil)
+		let webParts = webCardParts(whenNoLinkedCards: layout == nil, targets: targets)
 		// Only a link, drawn as a card: the card is the message, right aligned, no bubble.
 		let soleCard = soleCardTarget(in: layout?.parts, appended: layout?.appended ?? [])
 		let soleWeb = soleWebCard(in: webParts)
@@ -582,6 +614,12 @@ struct MessageRow: View {
 			guard let linked, !targets.isEmpty else { return }
 			await linked.resolveWithRetries(targets)
 		}
+		// GitHub links: read once per reference from the server (never from GitHub), cached for 60 seconds.
+		.task(id: githubLookups(afterObjects: targets).map(\.key)) {
+			let links = githubLookups(afterObjects: targets)
+			guard let github, !links.isEmpty else { return }
+			await github.resolve(links)
+		}
 	}
 
 	// MARK: Theirs
@@ -593,7 +631,7 @@ struct MessageRow: View {
 		let batch = batchDrafts(in: batchTargets)
 		let batched = Set(batch.map { LinkedTarget(kind: .object, uuid: $0.objectID).key })
 		let layout = linkedLayout(for: targets, excluding: batched)
-		let webParts = webCardParts(whenNoLinkedCards: layout == nil)
+		let webParts = webCardParts(whenNoLinkedCards: layout == nil, targets: targets)
 		// A question posted with an approvable draft that is only Send, Edit or Skip is asked inside the
 		// draft's card, not a second one. A question that offers more stays, with the card under it. No
 		// single draft holds it when the drafts are on a batch card, so the question keeps its own card.
@@ -719,6 +757,12 @@ struct MessageRow: View {
 		.task(id: targets.map(\.key)) {
 			guard let linked, !targets.isEmpty else { return }
 			await linked.resolveWithRetries(targets)
+		}
+		// GitHub links: read once per reference from the server (never from GitHub), cached for 60 seconds.
+		.task(id: githubLookups(afterObjects: targets).map(\.key)) {
+			let links = githubLookups(afterObjects: targets)
+			guard let github, !links.isEmpty else { return }
+			await github.resolve(links)
 		}
 		// Every object the message links, so drafts past the tenth reach their batch card too.
 		.task(id: batchTargets.map(\.key)) {

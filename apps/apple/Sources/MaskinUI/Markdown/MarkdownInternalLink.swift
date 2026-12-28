@@ -58,6 +58,13 @@ extension EnvironmentValues {
 	@Entry public var markdownChipPreview: (@MainActor (URL) -> AnyView?)? = nil
 }
 
+extension EnvironmentValues {
+	/// Asks "Open this link?" for an outside address, the way a tap on a chip does. The markdown view sets it for
+	/// the sheet it presents, so a button in that sheet (Open on GitHub) can close the sheet and then ask. Nil
+	/// elsewhere.
+	@Entry public var markdownOpenOutside: (@MainActor (URL) -> Void)? = nil
+}
+
 /// How a link that stands alone on its line is drawn.
 public enum MarkdownStandaloneLinkStyle {
 	/// The card the app supplies for it (an object's card face).
@@ -191,6 +198,13 @@ public struct MarkdownLinkCard: View {
 					.maskinSymbol(MaskinFontSize.t11, weight: .semibold)
 					.foregroundStyle(onInverse ? MaskinSurface.onInverse.opacity(0.7) : MaskinColor.ink4)
 					.accessibilityHidden(true)
+				// A GitHub pull request or issue the server has answered for: its state as a small dot.
+				if info.objectType == nil, let dot = MarkdownChip.statusDot(for: info.status) {
+					Circle()
+						.fill(onInverse ? MaskinSurface.onInverse.opacity(0.7) : MarkdownChip.color(of: dot))
+						.frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
+						.accessibilityHidden(true)
+				}
 			}
 			// On your own ink bubble the chip takes the bubble's text colour and a see-through fill, like the sentence chip.
 			.foregroundStyle(onInverse ? MaskinSurface.onInverse : MaskinColor.ink)

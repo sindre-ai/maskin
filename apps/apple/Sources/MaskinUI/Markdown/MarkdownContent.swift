@@ -114,7 +114,9 @@ public struct MarkdownContent: View {
 					}
 				}
 			)
-			.sheet(item: $preview) { $0.content }
+			.sheet(item: $preview) { shown in
+				shown.content.environment(\.markdownOpenOutside, { @MainActor url in pending = url })
+			}
 			.confirmationDialog(
 				"Open this link?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
 				titleVisibility: .visible, presenting: pending
@@ -671,6 +673,27 @@ enum MarkdownInline {
 			gone.font = base.italic()
 			gone.foregroundColor = onInverse ? onInk : MaskinColor.ink4
 			return gone
+		}
+		// A GitHub pull request or issue whose state is known: its short name, the arrow, then the state dot.
+		if info.leavesApp, info.objectType == nil, info.phase == .ready, let dot = MarkdownChip.statusDot(for: info.status) {
+			let name = isAddress || visible.isEmpty ? (info.title ?? info.kindLabel) : visible
+			let ink = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
+			let tint = onInverse ? MaskinSurface.onInverse.opacity(0.16) : MaskinSurface.fill
+			let dotColor = onInverse ? onInk : MarkdownChip.color(of: dot)
+			let dotFont = MaskinTypeface.sans(MaskinFontSize.t10, relativeTo: .caption2)
+			func piece(_ text: String, color: Color, font: Font, raised: Bool = false) -> AttributedString {
+				var run = AttributedString(text)
+				run.link = link
+				run.foregroundColor = color
+				run.backgroundColor = tint
+				run.font = font
+				run.underlineStyle = nil
+				if raised { run.baselineOffset = MaskinSpace.s1 }
+				return run
+			}
+			var chip = piece(name + "\u{00A0}\u{2197}\u{FE0E} ", color: ink, font: base.weight(.semibold))
+			chip.append(piece("\u{25CF}", color: dotColor, font: dotFont, raised: true))
+			return chip
 		}
 		guard info.phase == .loading || info.objectType != nil else { return nil }
 
