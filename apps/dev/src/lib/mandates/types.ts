@@ -36,6 +36,8 @@ export interface MandateRowInput {
 	maxPerDay?: number | null
 	/** The action types the row covers. null or missing covers every type. Any other type asks. */
 	actionTypes?: string[] | null
+	/** The row holds its sends until the next digest (24 hours at most) instead of 15 minutes. */
+	holdUntilDigest?: boolean
 	source: MandateSource
 }
 

@@ -6,6 +6,7 @@ import {
 	integrations,
 } from '@maskin/db/schema'
 import { and, eq, notInArray, sql } from 'drizzle-orm'
+import { assertOldTablesWritable } from '../mandates/moved-marker'
 
 /**
  * Writers for agent_grants. Reads and the access decision live in agent-access.ts.
@@ -23,6 +24,8 @@ export async function insertKeychainGrants(
 ): Promise<void> {
 	const ids = [...new Set(input.actorIds)]
 	if (ids.length === 0) return
+	// A moved workspace keeps its levels in grants, so a new key must not get an old-table row.
+	await assertOldTablesWritable(tx, input.workspaceId)
 	await tx
 		.insert(agentGrants)
 		.values(
@@ -145,6 +148,7 @@ export async function upsertAgentGrant(
 		createdBy: string
 	},
 ): Promise<AgentGrantAccess | null> {
+	await assertOldTablesWritable(tx, input.workspaceId)
 	const [existing] = await tx
 		.select({ access: agentGrants.access, groupLevels: agentGrants.groupLevels })
 		.from(agentGrants)

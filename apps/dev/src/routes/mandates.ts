@@ -9,6 +9,7 @@ import {
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { buildGrantsPage } from '../lib/mandates/grants-page'
+import { OldTablesReadOnly } from '../lib/mandates/moved-marker'
 import { buildMandatesOverview } from '../lib/mandates/overview'
 import { previewRowEdit } from '../lib/mandates/replay'
 import {
@@ -150,6 +151,10 @@ const setRowRoute = createRoute({
 		},
 		400: { description: 'Bad row', content: { 'application/json': { schema: errorSchema } } },
 		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+		409: {
+			description: 'Moved to grants',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 	},
 })
 
@@ -197,6 +202,9 @@ app.openapi(setRowRoute, async (c) => {
 		if (err instanceof MandateWriteRefused) {
 			return c.json(createApiError('FORBIDDEN', err.message), 403)
 		}
+		if (err instanceof OldTablesReadOnly) {
+			return c.json(createApiError('CONFLICT', err.message), 409)
+		}
 		throw err
 	}
 })
@@ -218,6 +226,10 @@ const revokeRowRoute = createRoute({
 		400: { description: 'Bad request', content: { 'application/json': { schema: errorSchema } } },
 		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
 		404: { description: 'No such rule', content: { 'application/json': { schema: errorSchema } } },
+		409: {
+			description: 'Moved to grants',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 	},
 })
 
@@ -249,6 +261,9 @@ app.openapi(revokeRowRoute, async (c) => {
 	} catch (err) {
 		if (err instanceof MandateWriteRefused) {
 			return c.json(createApiError('FORBIDDEN', err.message), 403)
+		}
+		if (err instanceof OldTablesReadOnly) {
+			return c.json(createApiError('CONFLICT', err.message), 409)
 		}
 		throw err
 	}

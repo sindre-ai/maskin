@@ -28,6 +28,7 @@ import {
 	referencedVars,
 } from '../lib/integrations/custom-mcp-keychain'
 import { captureToolBaseline } from '../lib/integrations/tool-baseline'
+import { OldTablesReadOnly, isWorkspaceMoved } from '../lib/mandates/moved-marker'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
 	assertWorkspaceWriterRole,
@@ -440,6 +441,12 @@ app.openapi(updateServerRoute, (async (c) => {
 					timeoutMs: SAVE_PROBE_TIMEOUT_MS,
 				})
 	const toStore: CustomMcpServer = baseline ? { ...server, tool_fingerprints: baseline } : server
+
+	// Pointing a gated server somewhere it cannot be gated rewrites the agents' old levels. After the
+	// move those live in grants, so refuse the save rather than write rows nothing reads.
+	if (!isGatewayable(server) && (await isWorkspaceMoved(db, workspaceId))) {
+		return c.json(createApiError('CONFLICT', new OldTablesReadOnly().message), 409)
+	}
 
 	await db.transaction(async (tx) => {
 		await tx

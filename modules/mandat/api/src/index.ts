@@ -6,6 +6,7 @@ export {
 	GRANT_RUNGS,
 	GRANT_RUNG_LABELS,
 	type Grant,
+	type GrantContext,
 	type GrantRow,
 	type GrantView,
 	type GroupLevelLike,

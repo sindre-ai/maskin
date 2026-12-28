@@ -37,6 +37,7 @@ import {
 	shownGroupLevels,
 } from '../lib/integrations/tool-groups'
 import { logger } from '../lib/logger'
+import { isWorkspaceMoved } from '../lib/mandates/moved-marker'
 import {
 	agentGrantAccessSchema,
 	agentGrantSchema,
@@ -160,7 +161,7 @@ type Editable =
 			drafts: boolean
 			before: unknown
 	  }
-	| { ok: false; reason: 'not_found' | 'forbidden' | 'not_editable' }
+	| { ok: false; reason: 'not_found' | 'forbidden' | 'not_editable' | 'moved' }
 
 /** Locks the row and checks the caller may change its grants. Humans only. */
 async function loadEditable(
@@ -189,6 +190,8 @@ async function loadEditable(
 		return { ok: false, reason: 'forbidden' }
 	}
 	if (row.status !== 'active') return { ok: false, reason: 'not_editable' }
+	// After the move to grants these tables are read-only: every caller of this is a write.
+	if (await isWorkspaceMoved(tx, input.workspaceId)) return { ok: false, reason: 'moved' }
 	return {
 		ok: true,
 		provider: row.provider,
@@ -217,6 +220,14 @@ function failure(reason: string): {
 		case 'not_editable':
 			return {
 				error: createApiError('CONFLICT', 'Access can only be changed on an active integration'),
+				status: 409,
+			}
+		case 'moved':
+			return {
+				error: createApiError(
+					'CONFLICT',
+					'This workspace has moved to grants, so the old access levels are read-only. Change the grant instead.',
+				),
 				status: 409,
 			}
 		case 'outside':

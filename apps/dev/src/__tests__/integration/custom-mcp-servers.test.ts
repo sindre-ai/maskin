@@ -7,6 +7,7 @@ import {
 	integrations,
 	sessions,
 	workspaceMembers,
+	workspaces,
 } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq } from 'drizzle-orm'
@@ -833,6 +834,31 @@ describe('Custom server gateway (Integration)', () => {
 			.from(agentGrants)
 			.where(eq(agentGrants.integrationId, body.id))
 		expect(grant?.access).toBe('none')
+	})
+
+	it('answers 409 and changes nothing when a moved workspace edits a server to somewhere it cannot gate', async () => {
+		const s = await setup()
+		const { body } = await addServer(s)
+		await call(s, 'PUT', `/api/integrations/${body.id}/grants/${s.agentA.id}`, { access: 'read' })
+		await db
+			.update(workspaces)
+			.set({
+				settings: {
+					llm_keys: { anthropic: 'sk-ant-test' },
+					grants_moved_at: new Date().toISOString(),
+				},
+			})
+			.where(eq(workspaces.id, s.ws.id))
+		const res = await call(s, 'PUT', `/api/custom-mcp-servers/${body.id}`, {
+			name: 'Docs search',
+			server: { type: 'http', url: 'http://localhost:3000/mcp', headers: {} },
+		})
+		expect(res.status).toBe(409)
+		const [grant] = await db
+			.select()
+			.from(agentGrants)
+			.where(eq(agentGrants.integrationId, body.id))
+		expect(grant?.access).toBe('read')
 	})
 
 	it('treats loopback, private and bare names as internal', () => {
