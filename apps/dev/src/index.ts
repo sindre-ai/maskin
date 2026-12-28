@@ -709,6 +709,8 @@ if (process.env.NODE_ENV === 'production') {
 				sessionId: session.id,
 				image: spec.image,
 				env: spec.env,
+				// Omitted when empty (switch off): the payload stays byte-identical to today.
+				...(spec.secrets.length > 0 && { secrets: spec.secrets }),
 				memoryMib: spec.memoryMib,
 				cpus: spec.cpus,
 				sourceSessionId: session.sourceSessionId ?? undefined,

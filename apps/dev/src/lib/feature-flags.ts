@@ -217,6 +217,19 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	/**
+	 * Gates hidden saved keys (bet [Keys stay outside the agent's box](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a2f5a413-0d97-4ce4-b588-55707d13d773),
+	 * task [Hide saved keys behind allowed sites](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/228ab175-e1eb-4e84-ae26-3da29d8b2181)).
+	 * Workspace-scoped, read with isFlagEnabledForWorkspace in services/session-manager.ts at launch:
+	 * on means a session's box holds a stand-in for each saved key, and for each token named in a
+	 * tool server's settings, that has allowed sites; the sandbox engine puts the real value in only on
+	 * https calls to those sites. A key with no sites keeps working as today. Off means a session
+	 * launches exactly as before. Also read (actor-scoped) in the saved-key screen, which shows the
+	 * allowed-sites field and the "needs sites" mark only when on. The field behind it
+	 * (config.allowed_sites on a saved key) is additive and inert while the switch is off. Retire once
+	 * it is on for everyone.
+	 */
+	HIDDEN_SAVED_KEYS: 'hidden-saved-keys',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
