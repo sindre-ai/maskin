@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import {
 	agentGrants,
@@ -262,6 +263,7 @@ describe('a saved key on a moved workspace', () => {
 				workspaceId: m.ws.id,
 				provider: 'custom',
 				providerMode: 'byo_apikey',
+				displayName: `key-${randomUUID()}`,
 				status: 'active',
 				credentials: 'x',
 				createdBy: m.human,

@@ -368,6 +368,7 @@ describe('the move into grants', () => {
 						workspaceId: w.ws.id,
 						provider: 'custom',
 						providerMode: 'byo_apikey',
+						displayName: `key-${randomUUID()}`,
 						status: 'active',
 						credentials: 'x',
 						createdBy: w.human,
