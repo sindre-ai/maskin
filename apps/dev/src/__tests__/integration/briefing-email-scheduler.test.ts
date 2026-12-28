@@ -3,7 +3,7 @@
  * row kinds that do not count), the exactly-once claim, the released claim on a failed send, and
  * the skips (no key in production, killswitch). Mail is captured, never sent.
  */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
 	events,
 	conversationParticipants,
@@ -29,13 +29,11 @@ vi.mock('../../lib/email-stop-link', () => ({
 	buildEmailStopUrl: (actorId: string) => `https://maskin.test/email/stop?a=${actorId}`,
 }))
 
-import { buildForYouItems } from '../../lib/for-you-items'
 import {
 	BriefingEmailScheduler,
 	emailRecipientRuleSql,
 	selectEmailRecipients,
 } from '../../services/briefing-email-scheduler'
-import { STEP_LESSON } from '../../services/briefing-email-text'
 import { loadDigest } from '../../services/digest-email-data'
 import {
 	insertActor,
@@ -57,7 +55,7 @@ async function person(opts: { daysOld: number; card?: boolean }) {
 		createdAt: new Date(NOW.getTime() - opts.daysOld * DAY),
 	})
 	const actorId = actor.id as string
-	const ws = await insertWorkspace(db, actorId)
+	const ws = await insertWorkspace(db, actorId, { name: 'Acme' })
 	const workspaceId = ws?.id as string
 	const agent = await insertActor(db, { type: 'agent', name: 'Researcher' })
 	await db
@@ -114,6 +112,9 @@ async function activity(
 		.insert(events)
 		.values({ workspaceId, actorId, action, entityType, entityId: randomUUID(), createdAt: at })
 }
+
+/** The short fingerprint the digest keeps of a card's headline. */
+const fingerprintOf = (text: string) => createHash('sha1').update(text).digest('hex').slice(0, 8)
 
 const sentTo = (email: string) => sendEmail.mock.calls.filter(([m]) => m.to === email)
 
@@ -230,7 +231,7 @@ describe('summary email: who gets it', () => {
 		expect(await prefsRow(p.actorId)).toMatchObject({ emailLastSentOn: '2026-03-11' })
 	})
 
-	it('lists the unread updates of the last day and a first-flow step when nothing waits', async () => {
+	it('with nothing waiting, one mentions line for the last day and no empty block', async () => {
 		const p = await person({ daysOld: 30, card: false })
 		await db.insert(notificationPreferences).values({
 			actorId: p.actorId,
@@ -245,38 +246,18 @@ describe('summary email: who gets it', () => {
 		await new BriefingEmailScheduler(db, ENV).tick(NOW)
 
 		const mail = sentTo(p.email)[0]?.[0]
-		expect(mail.subject).toBe('6 updates')
+		expect(mail.subject).toBe('Acme: nothing waits on you')
 		const text = mail.text as string
-		expect(text).toContain('Updates (6)')
-		expect(text).toContain('Objects (6)')
-		// Five rows, newest first, then the rest as a count.
-		expect(text).toContain('Report 1:')
-		expect(text).toContain('Report 5:')
-		expect(text).not.toContain('Report 6:')
+		expect(text).toContain('6 mentions')
 		expect(text).not.toContain('Too old')
-		expect(text).toContain('1 more in Maskin')
-		expect(text).not.toContain('Needs you')
-		expect(text).toContain('Create your first flow')
-
-		// Once a flow exists the owner is still alone, so the next step is to invite a teammate.
-		await insertObject(db, p.workspaceId, p.actorId, { type: 'loop', title: 'Weekly review' })
-		await unread(p.workspaceId, p.actorId, 'Fresh', -20)
-		await new BriefingEmailScheduler(db, ENV).tick(new Date(NOW.getTime() + DAY))
-		expect(sentTo(p.email)).toHaveLength(2)
-		expect(sentTo(p.email)[1]?.[0].text).toContain('Invite a teammate')
-
-		// With a second human in the workspace there is no next-step line.
-		const teammate = await insertActor(db, { type: 'human' })
-		await db
-			.insert(workspaceMembers)
-			.values({ workspaceId: p.workspaceId, actorId: teammate.id as string, role: 'member' })
-		await unread(p.workspaceId, p.actorId, 'Fresher', -44)
-		await new BriefingEmailScheduler(db, ENV).tick(new Date(NOW.getTime() + 2 * DAY))
-		expect(sentTo(p.email)).toHaveLength(3)
-		expect(sentTo(p.email)[2]?.[0].text).not.toContain('Next step')
+		// Blocks with no data are not there at all, and there is no lesson or next step.
+		expect(text).not.toContain('Waiting on you')
+		expect(text).not.toContain('New since yesterday')
+		expect(text).not.toContain('Next step')
+		expect(text).toContain('Open Acme')
 	})
 
-	it('a plain member gets no setup steps, and the mail says which role it was written for', async () => {
+	it('the mail event says which role the person has in the workspace', async () => {
 		const owner = await person({ daysOld: 30, card: false })
 		const memberActor = await insertActor(db, {
 			type: 'human',
@@ -300,9 +281,8 @@ describe('summary email: who gets it', () => {
 
 		await new BriefingEmailScheduler(db, ENV).tick(NOW)
 
-		// No flow yet: the owner is told to create one, the plain member gets no next step.
-		expect(sentTo(owner.email)[0]?.[0].text).toContain('Create your first flow')
-		expect(sentTo(memberActor.email as string)[0]?.[0].text).not.toContain('Next step')
+		expect(sentTo(owner.email)).toHaveLength(1)
+		expect(sentTo(memberActor.email as string)).toHaveLength(1)
 		expect(capturePosthogEvent).toHaveBeenCalledWith(
 			'email_sent',
 			owner.actorId,
@@ -532,7 +512,7 @@ describe('summary email: weekly rhythm', () => {
 		expect(sentTo(p.email)).toHaveLength(1)
 	})
 
-	it('a weekly mail looks back over the week and the first three mails keep their teaching blocks in order', async () => {
+	it('a weekly mail looks back over the week and the first three mails keep their spacing', async () => {
 		const p = await person({ daysOld: 20 })
 		await db.insert(notificationPreferences).values({
 			actorId: p.actorId,
@@ -550,40 +530,37 @@ describe('summary email: weekly rhythm', () => {
 
 		const texts = sentTo(p.email).map(([m]) => m.text as string)
 		expect(texts).toHaveLength(3)
-		expect(texts[0]).toContain(STEP_LESSON[1])
-		expect(texts[1]).toContain(STEP_LESSON[2])
-		expect(texts[2]).toContain(STEP_LESSON[3])
-		// The first weekly mail reaches back 7 days, past the daily 24 hours.
-		expect(texts[0]).toContain('Report from 5 days ago')
-		expect(texts[1]).not.toContain('Report from 5 days ago')
+		// The first weekly mail reaches back 7 days, past the daily 24 hours, so it counts the mention.
+		expect(texts[0]).toContain('1 mention')
+		expect(texts[1]).not.toContain('mention')
 		expect(await prefsRow(p.actorId)).toMatchObject({ emailOnboardingStep: 3 })
 	})
 })
 
 describe('digest: what the mail lists', () => {
-	const load = (actorId: string, mutedWorkspaceIds: string[] = [], lookbackMs = DAY) =>
-		loadDigest(db, { actorId, mutedWorkspaceIds, now: NOW, lookbackMs })
+	const load = (
+		actorId: string,
+		opts: { muted?: string[]; lookbackMs?: number; lastHeaded?: Record<string, string> } = {},
+	) =>
+		loadDigest(db, {
+			actorId,
+			mutedWorkspaceIds: opts.muted ?? [],
+			now: NOW,
+			lookbackMs: opts.lookbackMs ?? DAY,
+			lastHeaded: opts.lastHeaded,
+		})
 
-	/** A chat with `actorId` in it, and a notification row about message `messageId` in it. */
+	/** A chat with `actorId` in it where an agent asked a question (or left a plain reply). */
 	async function chat(
 		p: { actorId: string; workspaceId: string },
-		title: string,
-		rows: Array<{
-			messageId: number
-			type: 'needs_input' | 'good_news'
-			status: string
-			at?: Date
-		}>,
-		lastRead: number | null = null,
+		rows: Array<{ type: 'needs_input' | 'good_news'; status: string; at?: Date }>,
 	) {
 		const agent = await insertActor(db, { type: 'agent', name: 'Strategist' })
-		const conversation = await insertConversation(db, p.workspaceId, p.actorId, { title })
-		const conversationId = conversation?.id as string
-		await db.insert(conversationParticipants).values({
-			conversationId,
-			actorId: p.actorId,
-			lastReadMessageId: lastRead,
+		const conversation = await insertConversation(db, p.workspaceId, p.actorId, {
+			title: 'A SECRET CHAT TITLE',
 		})
+		const conversationId = conversation?.id as string
+		await db.insert(conversationParticipants).values({ conversationId, actorId: p.actorId })
 		for (const r of rows) {
 			await insertNotification(db, p.workspaceId, agent.id as string, {
 				targetActorId: p.actorId,
@@ -594,153 +571,235 @@ describe('digest: what the mail lists', () => {
 				createdAt: r.at ?? new Date(NOW.getTime() - 3600_000),
 				metadata:
 					r.type === 'needs_input'
-						? {
-								push_category: 'needs_you',
-								conversation_id: conversationId,
-								message_id: r.messageId,
-							}
+						? { push_category: 'needs_you', conversation_id: conversationId, message_id: 7 }
 						: {
 								push_category: 'conversation',
 								push_only: true,
 								conversation_id: conversationId,
-								message_id: r.messageId,
+								message_id: 8,
 							},
 			})
 		}
 		return conversationId
 	}
 
-	it('Needs you is the For You list plus unanswered chat questions, and an answered one is gone', async () => {
+	/** More For You cards in the person's workspace, ranks 2 and up, created `hoursAgo` hours before NOW. */
+	async function cards(
+		p: { actorId: string; workspaceId: string },
+		count: number,
+		hoursAgo: number,
+		extra: Record<string, unknown> = {},
+	) {
+		const agent = await insertActor(db, { type: 'agent', name: 'Strategist' })
+		const rows = []
+		for (let i = 2; i < 2 + count; i++) {
+			rows.push(
+				await insertNotification(db, p.workspaceId, agent.id as string, {
+					targetActorId: p.actorId,
+					type: 'needs_input',
+					status: 'pending',
+					createdAt: new Date(NOW.getTime() - hoursAgo * 3600_000),
+					metadata: { kind: FOR_YOU_KIND, rank: i, headline: `Card ${i}`, ...extra },
+				}),
+			)
+		}
+		return rows
+	}
+
+	it('counts cards and chat questions, and a chat row is "{agent} asked you a question"', async () => {
 		const p = await person({ daysOld: 30 }) // one For You card
-		const cards = await buildForYouItems(db, p.workspaceId, p.actorId)
-		expect(cards).toHaveLength(1)
-		const conversationId = await chat(p, 'Which sender?', [
-			{ messageId: 7, type: 'needs_input', status: 'pending' },
-		])
+		const conversationId = await chat(p, [{ type: 'needs_input', status: 'pending' }])
 
 		const digest = await load(p.actorId)
-		expect(digest.waitingCount).toBe(cards.length + 1)
-		expect(digest.waiting.map((r) => r.buttonLabel)).toEqual(['Review', 'Reply'])
-		const row = digest.waiting[1]
-		expect(row).toMatchObject({
-			title: 'Which sender?',
-			line: '1 new message',
-			typeLabel: 'Chat',
+		expect(digest.waitingCount).toBe(2)
+		const section = digest.sections[0]
+		const chatRow = [...(section?.fresh ?? []), ...(section?.waiting ?? [])].find(
+			(q) => q.kind === 'chat',
+		)
+		expect(chatRow).toMatchObject({
+			title: 'Strategist asked you a question',
 			path: `/${p.workspaceId}/chats/${conversationId}`,
+			answers: [],
 		})
-		// A chat row never carries message text.
-		expect(JSON.stringify(digest)).not.toContain('SECRET MESSAGE BODY')
+		// No message text and no chat title, ever.
+		expect(JSON.stringify(digest)).not.toContain('SECRET')
 
 		await db.execute(
 			sql`UPDATE notifications SET status = 'resolved' WHERE metadata->>'conversation_id' = ${conversationId}`,
 		)
-		expect((await load(p.actorId)).waitingCount).toBe(cards.length)
+		expect((await load(p.actorId)).waitingCount).toBe(1)
 	})
 
-	it('shows the top three waiting items and counts the rest', async () => {
-		const p = await person({ daysOld: 30 })
+	it('leaves out and does not count a card or chat question older than 14 days', async () => {
+		const p = await person({ daysOld: 40 })
+		await cards(p, 2, 15 * 24) // 15 days old
+		await chat(p, [
+			{ type: 'needs_input', status: 'pending', at: new Date(NOW.getTime() - 15 * DAY) },
+		])
+		await chat(p, [
+			{ type: 'needs_input', status: 'pending', at: new Date(NOW.getTime() - 13 * DAY) },
+		])
+
+		const digest = await load(p.actorId)
+		// The first card, and the chat from 13 days ago.
+		expect(digest.waitingCount).toBe(2)
+		expect(digest.sections[0]?.total).toBe(2)
+	})
+
+	it('names two new and two waiting questions, and the link counts the rest', async () => {
+		const p = await person({ daysOld: 30, card: false })
+		await cards(p, 3, 5 * 24) // three old: ranks 2, 3, 4
+		const fresh = await cards(p, 3, 2) // three new: ranks 2, 3, 4 again (a second agent's cards)
+		expect(fresh).toHaveLength(3)
+
+		const digest = await load(p.actorId)
+		const s = digest.sections[0]
+		expect(digest.waitingCount).toBe(6)
+		expect(s?.fresh).toHaveLength(2)
+		expect(s?.freshCount).toBe(3)
+		expect(s?.waiting).toHaveLength(2)
+		// 6 questions, 4 named, so 2 more waiting after the tap.
+		expect(s?.more).toBe(2)
+		expect(digest.freshCount).toBe(3)
+	})
+
+	it('a card that headed the last mail and says the same is one "same as yesterday" line', async () => {
+		const p = await person({ daysOld: 30, card: false })
+		const [a, b, c] = await cards(p, 3, 4 * 24)
+		const headed = {
+			[`n:${a?.id}`]: fingerprintOf('Card 2'),
+			// Card 3 changed its words since: it is shown in full again.
+			[`n:${b?.id}`]: fingerprintOf('A different headline'),
+		}
+
+		const s = (await load(p.actorId, { lastHeaded: headed })).sections[0]
+		expect(s?.same).toHaveLength(1)
+		expect(s?.same[0]).toMatchObject({ title: 'Card 2', days: 4 })
+		expect(s?.waiting.map((q) => q.title)).toEqual(['Card 3', 'Card 4'])
+		expect(c).toBeDefined()
+	})
+
+	it('a marked card is the security card, and its words are never in the digest', async () => {
+		const p = await person({ daysOld: 30, card: false })
+		await cards(p, 1, 3 * 24, { security: true, headline: 'Rotate the leaked admin password' })
+		await cards(p, 1, 3 * 24)
+
+		const digest = await load(p.actorId)
+		expect(digest.securityCount).toBe(1)
+		expect(digest.sections[0]?.securityCount).toBe(1)
+		const named = JSON.stringify(digest.sections[0])
+		expect(named).not.toContain('leaked admin password')
+		expect(digest.sections[0]?.waiting).toHaveLength(1)
+	})
+
+	it('takes the card own answers for the button only when there are 1 to 3 of 4 words or fewer', async () => {
+		const p = await person({ daysOld: 30, card: false })
 		const agent = await insertActor(db, { type: 'agent', name: 'Strategist' })
-		for (let i = 2; i <= 6; i++) {
+		const o = await insertObject(db, p.workspaceId, p.actorId, { title: 'Ship it' })
+		await db.insert(events).values({
+			workspaceId: p.workspaceId,
+			actorId: agent.id as string,
+			action: 'commented',
+			entityType: 'object',
+			entityId: o?.id as string,
+			data: {
+				content: 'Ship the launch email?',
+				mentions: [p.actorId],
+				decision: {
+					title: 'Ship the launch email?',
+					summary: 'Draft is ready.',
+					options: [
+						{ label: 'Send all 9', recommended: true, consequences: ['Goes out now', 'No undo'] },
+						{ label: 'Read them first', consequences: ['Nothing is sent', 'Costs a day'] },
+					],
+				},
+			},
+		})
+
+		// Decision cards only look back 14 days from the database clock, so the row keeps its own time.
+		const card = (await load(p.actorId)).sections[0]?.fresh[0]
+		expect(card?.answers).toEqual([
+			{ id: 'send_all_9', label: 'Send all 9' },
+			{ id: 'read_them_first', label: 'Read them first' },
+		])
+	})
+
+	it('one mentions line: same sender, text and minute count once, tool names are plain words', async () => {
+		const p = await person({ daysOld: 30, card: false })
+		const agent = await insertActor(db, { type: 'agent', name: 'Researcher' })
+		const o = await insertObject(db, p.workspaceId, p.actorId, { title: 'Calendar' })
+		const at = new Date(NOW.getTime() - 3600_000)
+		for (let i = 0; i < 2; i++) {
 			await insertNotification(db, p.workspaceId, agent.id as string, {
 				targetActorId: p.actorId,
 				type: 'needs_input',
 				status: 'pending',
-				metadata: { kind: FOR_YOU_KIND, rank: i, headline: `Card ${i}` },
+				title: 'Approve google-calendar__update_event',
+				objectId: o?.id,
+				createdAt: at,
 			})
 		}
-		const digest = await load(p.actorId)
-		expect(digest.waitingCount).toBe(6)
-		expect(digest.waiting.map((r) => r.title)).toEqual([
-			'Approve the launch email',
-			'Card 2',
-			'Card 3',
-		])
-	})
-
-	it('lists only unread notifications meant for the person, grouped, five rows a group', async () => {
-		const p = await person({ daysOld: 30, card: false })
-		const other = await person({ daysOld: 30, card: false })
-		for (let i = 1; i <= 7; i++) await unread(p.workspaceId, p.actorId, `Object ${i}`, i)
-		// Opened (seen), resolved, older than the window, caused by the person, and for someone else.
+		await unread(p.workspaceId, p.actorId, 'Something else', 2)
+		// Opened, caused by the person, older than the window, and for someone else.
 		await unread(p.workspaceId, p.actorId, 'Opened', 1, { status: 'seen' })
-		await unread(p.workspaceId, p.actorId, 'Resolved', 1, { status: 'resolved' })
-		await unread(p.workspaceId, p.actorId, 'Too old', 30)
 		await unread(p.workspaceId, p.actorId, 'Mine', 1, { sourceActorId: p.actorId })
-		await unread(p.workspaceId, other.actorId, 'Not mine', 1)
-		// A bare status change on an object creates no notification, so it cannot appear: nothing to add.
-
-		// A flow's activity banner (seen + push only) and a loop object count under Flows.
-		const flow = await insertObject(db, p.workspaceId, p.actorId, {
-			type: 'loop',
-			title: 'Weekly digest',
-		})
-		const agent = await insertActor(db, { type: 'agent', name: 'Researcher' })
-		for (const hoursAgo of [2, 3]) {
-			await insertNotification(db, p.workspaceId, agent.id as string, {
-				targetActorId: p.actorId,
-				type: 'good_news',
-				status: 'seen',
-				title: 'Weekly digest',
-				objectId: flow?.id,
-				createdAt: new Date(NOW.getTime() - hoursAgo * 3600_000),
-				metadata: { push_category: 'flow_activity', push_only: true, kind: 'flow_activity' },
-			})
-		}
-		// A chat the person has not read, and one they read through.
-		const unreadChat = await chat(p, 'Design Studio', [
-			{ messageId: 10, type: 'good_news', status: 'seen' },
-			{ messageId: 11, type: 'good_news', status: 'seen' },
-		])
-		await chat(p, 'Read chat', [{ messageId: 3, type: 'good_news', status: 'seen' }], 5)
+		await unread(p.workspaceId, p.actorId, 'Too old', 30)
 
 		const digest = await load(p.actorId)
-		expect(digest.waitingCount).toBe(0)
-		expect(digest.groups.map((g) => [g.kind, g.count, g.rows.length])).toEqual([
-			['objects', 7, 5],
-			['flows', 1, 1],
-			['chats', 1, 1],
-		])
-		expect(digest.updatesCount).toBe(9)
-		const objects = digest.groups[0]?.rows.map((r) => r.title)
-		// Newest first.
-		expect(objects).toEqual(['Object 1', 'Object 2', 'Object 3', 'Object 4', 'Object 5'])
-		expect(digest.groups[1]?.rows[0]).toMatchObject({
-			title: 'Weekly digest',
-			line: 'Finished 2 runs',
-			path: `/${p.workspaceId}/loops/${flow?.id}`,
+		expect(digest.sections[0]?.mentions).toEqual({
+			approvals: [{ what: 'calendar changes', count: 1 }],
+			other: 1,
 		})
-		expect(digest.groups[2]?.rows[0]).toMatchObject({
-			title: 'Design Studio',
-			line: '2 new messages',
-			path: `/${p.workspaceId}/chats/${unreadChat}`,
-		})
-		expect(JSON.stringify(digest)).not.toContain('SECRET MESSAGE BODY')
+		expect(JSON.stringify(digest)).not.toContain('google-calendar__update_event')
 	})
 
-	it('does not repeat a waiting item under Updates, and leaves muted workspaces out of Updates only', async () => {
-		const p = await person({ daysOld: 30 }) // a For You card, pending
+	it('a flow banner and a chat reply are not mentions, and muted workspaces keep their questions', async () => {
+		const p = await person({ daysOld: 30 }) // a For You card
+		const flow = await insertObject(db, p.workspaceId, p.actorId, { type: 'loop', title: 'Digest' })
+		const agent = await insertActor(db, { type: 'agent', name: 'Researcher' })
+		await insertNotification(db, p.workspaceId, agent.id as string, {
+			targetActorId: p.actorId,
+			type: 'good_news',
+			status: 'seen',
+			title: 'Digest',
+			objectId: flow?.id,
+			createdAt: new Date(NOW.getTime() - 2 * 3600_000),
+			metadata: { push_category: 'flow_activity', push_only: true, kind: 'flow_activity' },
+		})
+		await chat(p, [{ type: 'good_news', status: 'seen' }])
 		await unread(p.workspaceId, p.actorId, 'A mention', 2)
-		const asked = await chat(p, 'Waiting chat', [
-			{ messageId: 20, type: 'needs_input', status: 'pending' },
-			{ messageId: 21, type: 'good_news', status: 'seen' },
-		])
 
 		const plain = await load(p.actorId)
-		// The chat is waiting, so its newer reply only adds to the count there.
-		expect(plain.waiting.find((r) => r.path.endsWith(asked))?.line).toBe('2 new messages')
-		expect(plain.groups.map((g) => g.kind)).toEqual(['objects'])
-		expect(plain.groups[0]?.rows.map((r) => r.title)).toEqual(['A mention'])
-
-		const muted = await load(p.actorId, [p.workspaceId])
+		expect(plain.mentionsCount).toBe(1)
+		const muted = await load(p.actorId, { muted: [p.workspaceId] })
 		expect(muted.waitingCount).toBe(plain.waitingCount)
-		expect(muted.updatesCount).toBe(0)
+		expect(muted.mentionsCount).toBe(0)
 	})
 
 	it('a weekly person looks back seven days', async () => {
 		const p = await person({ daysOld: 30, card: false })
 		await unread(p.workspaceId, p.actorId, 'Five days old', 5 * 24)
-		expect((await load(p.actorId)).updatesCount).toBe(0)
-		expect((await load(p.actorId, [], 7 * DAY)).updatesCount).toBe(1)
+		expect((await load(p.actorId)).mentionsCount).toBe(0)
+		expect((await load(p.actorId, { lookbackMs: 7 * DAY })).mentionsCount).toBe(1)
+	})
+
+	it('two workspaces: one section each, security first, two cards at most each', async () => {
+		const p = await person({ daysOld: 30 })
+		await cards(p, 3, 5 * 24)
+		const second = await insertWorkspace(db, p.actorId, { name: 'Second' })
+		const agent = await insertActor(db, { type: 'agent', name: 'Strategist' })
+		await insertNotification(db, second?.id as string, agent.id as string, {
+			targetActorId: p.actorId,
+			type: 'needs_input',
+			status: 'pending',
+			metadata: { kind: FOR_YOU_KIND, rank: 1, headline: 'Hidden', security: true },
+		})
+
+		const digest = await load(p.actorId)
+		expect(digest.sections.map((s) => s.workspaceName)).toEqual(['Second', 'Acme'])
+		const acme = digest.sections[1]
+		expect((acme?.fresh.length ?? 0) + (acme?.waiting.length ?? 0)).toBeLessThanOrEqual(2)
+		expect(digest.sections[0]?.securityCount).toBe(1)
 	})
 })
 
@@ -753,46 +812,68 @@ describe('digest: subject and send rules', () => {
 			emailLastSentOn: '2026-03-09',
 		})
 
-	it('both parts, only updates, only waiting items', async () => {
-		const both = await person({ daysOld: 30 })
-		await unread(both.workspaceId, both.actorId, 'One', 2)
-		await unread(both.workspaceId, both.actorId, 'Two', 3)
-		const updatesOnly = await person({ daysOld: 30, card: false })
-		await unread(updatesOnly.workspaceId, updatesOnly.actorId, 'One', 2)
-		const waitingOnly = await person({ daysOld: 30 })
-		for (const p of [both, updatesOnly, waitingOnly]) await prefs(p.actorId)
+	it('writes the subject for new, waiting-only, and nothing-waits days', async () => {
+		const fresh = await person({ daysOld: 30 }) // one card, created just now: new
+		const old = await person({ daysOld: 30, card: false })
+		const agent = await insertActor(db, { type: 'agent', name: 'Strategist' })
+		for (let i = 1; i <= 2; i++) {
+			await insertNotification(db, old.workspaceId, agent.id as string, {
+				targetActorId: old.actorId,
+				type: 'needs_input',
+				status: 'pending',
+				createdAt: new Date(NOW.getTime() - 3 * DAY),
+				metadata: { kind: FOR_YOU_KIND, rank: i, headline: `Old ${i}` },
+			})
+		}
+		const moved = await person({ daysOld: 30, card: false })
+		await unread(moved.workspaceId, moved.actorId, 'One', 2)
+		for (const p of [fresh, old, moved]) await prefs(p.actorId)
 
 		await new BriefingEmailScheduler(db, ENV).tick(NOW)
 
-		expect(sentTo(both.email)[0]?.[0].subject).toBe('1 needs you, 2 other updates')
-		expect(sentTo(updatesOnly.email)[0]?.[0].subject).toBe('1 update')
-		const only = sentTo(waitingOnly.email)[0]?.[0]
-		expect(only.subject).toBe('1 needs you')
-		expect(only.text).not.toContain('Updates (')
-		expect(only.text).toContain('Needs you (1)')
-		expect(only.text).toContain('Review:')
-		// The mail says it is one email a day and when it goes out.
-		expect(only.text).toContain('One email a day instead of one per notification')
-		expect(only.text).toContain('at 08:00')
+		expect(sentTo(fresh.email)[0]?.[0].subject).toBe('Acme: 1 new')
+		expect(sentTo(old.email)[0]?.[0].subject).toBe('Acme: 2 questions wait on you')
+		expect(sentTo(moved.email)[0]?.[0].subject).toBe('Acme: nothing waits on you')
+		const mail = sentTo(old.email)[0]?.[0]
+		expect(mail.text).toContain('Waiting on you')
+		expect(mail.text).not.toContain('New since yesterday')
+		expect(mail.text).toContain('surface=email&block=waiting')
+		expect(mail.text).toContain('You get this at 08:00 because questions wait on you in Acme.')
 		expect(capturePosthogEvent).toHaveBeenCalledWith(
 			'email_sent',
-			both.actorId,
+			old.actorId,
 			expect.objectContaining({
 				kind: 'digest',
 				actor_type: 'system',
-				needs_you_count: 1,
-				objects_count: 2,
-				flows_count: 0,
-				chats_count: 0,
+				needs_you_count: 2,
+				new_count: 0,
+				mentions_count: 0,
+				workspaces_count: 1,
 			}),
 		)
 	})
 
-	it('sends nothing when both parts are empty, and the day is not used up', async () => {
+	it('remembers what headed the mail, and a quiet day sends nothing and uses up nothing', async () => {
 		const p = await person({ daysOld: 30, card: false })
+		const agent = await insertActor(db, { type: 'agent', name: 'Strategist' })
+		const row = await insertNotification(db, p.workspaceId, agent.id as string, {
+			targetActorId: p.actorId,
+			type: 'needs_input',
+			status: 'pending',
+			createdAt: new Date(NOW.getTime() - 3 * DAY),
+			metadata: { kind: FOR_YOU_KIND, rank: 1, headline: 'Old one' },
+		})
 		await prefs(p.actorId)
 		await new BriefingEmailScheduler(db, ENV).tick(NOW)
-		expect(sentTo(p.email)).toHaveLength(0)
-		expect(await prefsRow(p.actorId)).toMatchObject({ emailLastSentOn: '2026-03-09' })
+		expect(sentTo(p.email)).toHaveLength(1)
+		expect((await prefsRow(p.actorId))?.emailLastHeaded).toEqual({
+			[`n:${row?.id}`]: fingerprintOf('Old one'),
+		})
+
+		const quiet = await person({ daysOld: 30, card: false })
+		await prefs(quiet.actorId)
+		await new BriefingEmailScheduler(db, ENV).tick(NOW)
+		expect(sentTo(quiet.email)).toHaveLength(0)
+		expect(await prefsRow(quiet.actorId)).toMatchObject({ emailLastSentOn: '2026-03-09' })
 	})
 })

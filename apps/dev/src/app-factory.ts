@@ -58,6 +58,7 @@ import desktopRoutes from './routes/desktop'
 import deviceAuthRoutes from './routes/device-auth'
 import devicesRoutes from './routes/devices'
 import dineroReviewRoutes from './routes/dinero-review'
+import emailDigestFeedbackRoutes from './routes/email-digest-feedback'
 import emailPickRoutes from './routes/email-pick'
 import emailStopRoutes from './routes/email-stop'
 import eventsRoutes from './routes/events'
@@ -557,6 +558,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		if (path === '/api/email/stop' && (method === 'GET' || method === 'POST')) return next()
 		// The "Not useful" link under a Marketplace pick, same: signed token (routes/email-pick.ts).
 		if (path === '/api/email/pick-dismiss' && (method === 'GET' || method === 'POST')) return next()
+		// The Yes or No under "Was this useful?" in the daily mail, same: signed token (routes/email-digest-feedback.ts).
+		if (path === '/api/email/digest-feedback' && (method === 'GET' || method === 'POST'))
+			return next()
 		if (path.startsWith('/api/webhooks/')) return next()
 		// The receipt command route: a receipt key is the only credential, checked in the handler
 		// against receipt_intake_keys (routes/receipt-intake.ts). It is not an actor key.
@@ -786,6 +790,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/notification-preferences', notificationPreferencesRoutes)
 	app.route('/api/email/stop', emailStopRoutes)
 	app.route('/api/email/pick-dismiss', emailPickRoutes)
+	app.route('/api/email/digest-feedback', emailDigestFeedbackRoutes)
 	app.route('/api/live-activities', liveActivitiesRoutes)
 	app.route('/api/web-push', webPushRoutes)
 	app.route('/api/subscriptions', subscriptionsRoutes)
