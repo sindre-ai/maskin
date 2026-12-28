@@ -230,11 +230,6 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 						}
 						title={title}
 						summary={preview.description?.trim() || undefined}
-						footer={
-							<span className={cn('min-w-0 truncate font-mono', setStatus && 'pr-8')}>
-								{webAddressText(link.address)}
-							</span>
-						}
 					/>
 				</span>
 				{preview.image_url ? <Thumbnail src={preview.image_url} /> : null}
