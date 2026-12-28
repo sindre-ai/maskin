@@ -293,9 +293,11 @@ describe('AgentReferenceChip', () => {
 		sessions = [session('running')]
 		renderChip()
 		const link = screen.getByRole('link', { name: 'Agent, Working now: Developer' })
-		expect(link).toHaveTextContent(/^\u2060?Developer$/)
+		expect(link).toHaveTextContent(/Developer$/)
 		expect(link.className).toContain('bg-muted')
-		expect(link.querySelector('svg')?.getAttribute('class')).toContain('lucide-bot')
+		// The initials avatar at 14 px, not the Bot icon.
+		expect(link.querySelector('svg')).toBeNull()
+		expect(link.querySelector('.size-3\\.5')).not.toBeNull()
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()
 	})
 
@@ -308,7 +310,7 @@ describe('AgentReferenceChip', () => {
 		actors = [agentRow({ name: 'Developer — builds things' })]
 		renderChip()
 		const link = screen.getByRole('link', { name: 'Agent, Idle: Developer — builds things' })
-		expect(link).toHaveTextContent(/^\u2060?Developer$/)
+		expect(link).toHaveTextContent(/Developer$/)
 	})
 
 	it('says Deleted agent when the agent is not on the list', () => {

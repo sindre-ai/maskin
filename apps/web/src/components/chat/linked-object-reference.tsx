@@ -14,6 +14,7 @@ import { StatusBadge, StatusRingWord } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useActors } from '@/hooks/use-actors'
+import { useFiles } from '@/hooks/use-files'
 import { useGithubLink } from '@/hooks/use-github-link'
 import { type KnownLinkedAgent, agentName, useLinkedAgent } from '@/hooks/use-linked-agent'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
@@ -60,6 +61,7 @@ import {
 	ChevronUp,
 	CircleDot,
 	ExternalLink,
+	FileText,
 	GitPullRequest,
 	Globe,
 	Link2,
@@ -907,21 +909,52 @@ const SETTINGS_ROUTES = {
 export function SettingsReferenceChip({
 	workspaceId,
 	target,
+	newTab = false,
 }: {
 	workspaceId: string
 	target: SettingsTarget
+	/** Opens the page in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const text = settingsChipText(target)
 	return (
 		<Link
 			to={SETTINGS_ROUTES[target.path]}
 			params={{ workspaceId }}
+			{...(newTab ? NEW_TAB : {})}
 			aria-label={text}
 			className={CHIP}
 		>
 			<ChipText
 				lead={<SettingsIcon size="0.85em" aria-hidden className={CHIP_ICON} />}
 				text={text}
+			/>
+		</Link>
+	)
+}
+
+/**
+ * A link to a file inside a sentence of your own message: the file icon and its name, on the same
+ * plate as the other chips. Nothing but the name is fetched, so there is no card and no preview.
+ * Opens the file in a new tab.
+ */
+export function FileReferenceChip({
+	workspaceId,
+	fileId,
+}: { workspaceId: string; fileId: string }) {
+	const { data: files } = useFiles(workspaceId, { ids: [fileId] })
+	const name = files?.[0]?.name?.trim() || 'File'
+	return (
+		<Link
+			to="/$workspaceId/files/$fileId"
+			params={{ workspaceId, fileId }}
+			{...NEW_TAB}
+			aria-label={`File: ${name}`}
+			className={CHIP}
+		>
+			<ChipText
+				lead={<FileText size="0.85em" aria-hidden className={CHIP_ICON} />}
+				text={cutLabel(shortName(name))}
 			/>
 		</Link>
 	)
@@ -1295,10 +1328,13 @@ export function LoopReferenceChip({
 	workspaceId,
 	loopId,
 	fallback,
+	newTab = false,
 }: {
 	workspaceId: string
 	loopId: string
 	fallback: ReactNode
+	/** Opens the flow in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const loop = useLinkedLoop(workspaceId, loopId)
 	const card = (actions: ReactNode) => (
@@ -1326,11 +1362,12 @@ export function LoopReferenceChip({
 			<Link
 				to="/$workspaceId/loops/$loopId"
 				params={{ workspaceId, loopId: loop.id }}
+				{...(newTab ? NEW_TAB : {})}
 				aria-label={`Flow, ${state}: ${name}`}
 				className={CHIP}
 			>
 				<ChipText
-					lead={<RefreshCw size="0.95em" aria-hidden className={CHIP_ICON} />}
+					lead={<RefreshCw size="0.85em" aria-hidden className={CHIP_ICON} />}
 					text={name}
 				/>
 			</Link>
@@ -1421,10 +1458,13 @@ export function TriggerReferenceChip({
 	workspaceId,
 	triggerId,
 	fallback,
+	newTab = false,
 }: {
 	workspaceId: string
 	triggerId: string
 	fallback: ReactNode
+	/** Opens the trigger in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const trigger = useLinkedTrigger(workspaceId, triggerId)
 	const card = (actions: ReactNode) => (
@@ -1457,11 +1497,12 @@ export function TriggerReferenceChip({
 			<Link
 				to="/$workspaceId/triggers/$triggerId"
 				params={{ workspaceId, triggerId: trigger.id }}
+				{...(newTab ? NEW_TAB : {})}
 				aria-label={`Trigger, ${state}: ${trigger.name}`}
 				className={CHIP}
 			>
 				<ChipText
-					lead={<Icon size="0.95em" aria-hidden className={CHIP_ICON} />}
+					lead={<Icon size="0.85em" aria-hidden className={CHIP_ICON} />}
 					text={trigger.name}
 				/>
 			</Link>
@@ -1670,10 +1711,13 @@ export function AgentReferenceChip({
 	workspaceId,
 	agentId,
 	fallback,
+	newTab = false,
 }: {
 	workspaceId: string
 	agentId: string
 	fallback: ReactNode
+	/** Opens the agent in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const agent = useLinkedAgent(workspaceId, agentId)
 	const card = (actions: ReactNode) => (
@@ -1701,11 +1745,20 @@ export function AgentReferenceChip({
 			<Link
 				to="/$workspaceId/agents/$agentId"
 				params={{ workspaceId, agentId: agent.actor.id }}
+				{...(newTab ? NEW_TAB : {})}
 				aria-label={`Agent, ${agent.working ? 'Working now' : 'Idle'}: ${name}`}
 				className={CHIP}
 			>
 				<ChipText
-					lead={<Bot size="0.95em" aria-hidden className={CHIP_ICON} />}
+					lead={
+						<ActorAvatar
+							id={agent.actor.id}
+							name={name}
+							type={agent.actor.type}
+							size="sm"
+							className="mr-[0.4em] inline-flex size-3.5 shrink-0 align-middle text-[7px]"
+						/>
+					}
 					text={cutLabel(shortName(name))}
 				/>
 			</Link>
@@ -1913,10 +1966,13 @@ export function OtherWorkspaceChip({
 	kind,
 	otherWorkspaceId,
 	id,
+	newTab = false,
 }: {
 	kind: OtherWorkspaceKind
 	otherWorkspaceId: string
 	id: string
+	/** Opens the target in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const label = useOtherWorkspaceLabel(kind, otherWorkspaceId)
 	return (
@@ -1925,6 +1981,7 @@ export function OtherWorkspaceChip({
 			otherWorkspaceId={otherWorkspaceId}
 			id={id}
 			label={label}
+			newTab={newTab}
 			className="not-prose rounded-md border border-dashed border-border px-[0.4em] italic text-muted-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:border-border-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 		>
 			<ChipText
@@ -1945,10 +2002,13 @@ export function ChatReferenceChip({
 	workspaceId,
 	chatId,
 	fallback,
+	newTab = false,
 }: {
 	workspaceId: string
 	chatId: string
 	fallback: ReactNode
+	/** Opens the chat in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const chat = useLinkedChat(workspaceId, chatId)
 	const card = (actions: ReactNode) => (
@@ -1980,13 +2040,14 @@ export function ChatReferenceChip({
 			<Link
 				to="/$workspaceId/chats/$conversationId"
 				params={{ workspaceId, conversationId: chat.id }}
+				{...(newTab ? NEW_TAB : {})}
 				aria-label={`Chat: ${title}`}
 				className={CHIP}
 			>
 				<ChipText
 					lead={
 						<MessageCircle
-							size="0.95em"
+							size="0.85em"
 							aria-hidden
 							className={cn('mr-[0.4em] inline-block align-middle', typeIconColor('conversation'))}
 						/>

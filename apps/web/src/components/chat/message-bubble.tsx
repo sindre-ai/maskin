@@ -10,10 +10,16 @@ import {
 	renderLinkedSettingsChip,
 } from '@/components/chat/linked-object-preview'
 import {
+	AgentReferenceChip,
+	ChatReferenceChip,
+	FileReferenceChip,
+	GithubReferenceChip,
+	LoopReferenceChip,
 	ObjectReferenceCard,
 	ObjectReferenceChip,
-	OtherWorkspaceLink,
-	useOtherWorkspaceLabel,
+	OtherWorkspaceChip,
+	SettingsReferenceChip,
+	TriggerReferenceChip,
 } from '@/components/chat/linked-object-reference'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { MarkdownContent } from '@/components/shared/markdown-content'
@@ -28,13 +34,9 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import { useFitTextWidth } from '@/hooks/use-fit-text-width'
 import { useLinkPreviewStatus } from '@/hooks/use-link-preview-status'
-import { useLinkedChat } from '@/hooks/use-linked-chat'
 import { useLinkedDrafts } from '@/hooks/use-linked-drafts'
-import { useLoop } from '@/hooks/use-loops'
 import { useToggleReaction } from '@/hooks/use-message-reactions'
-import { useObject } from '@/hooks/use-objects'
 import { useQuestionDraftNote } from '@/hooks/use-question-draft-notes'
-import { useTrigger } from '@/hooks/use-triggers'
 import type { MessageContextNotification, MessageContextObject, MessageResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -44,11 +46,8 @@ import {
 	type OwnCard,
 	type OwnPlacement,
 	type SettingsTarget,
-	githubChipName,
-	githubChipText,
 	isOnlyCard,
 	placeOwnLinks,
-	settingsChipText,
 	splitOwnLinks,
 } from '@/lib/linked-objects'
 import { hasMarkdownSyntax } from '@/lib/markdown-syntax'
@@ -57,20 +56,7 @@ import { type TagSegment, isTaggable, splitTextByTags, tagLabel } from '@/lib/ta
 import { useIsEnterpriseWorkspace } from '@/lib/workspace-context'
 import { formatQuestionsAsMarkdown } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
-import {
-	ArrowUpRight,
-	Bell,
-	Box,
-	CircleDot,
-	Copy,
-	GitPullRequest,
-	Globe,
-	Link2,
-	MessageSquareReply,
-	Pencil,
-	RotateCcw,
-	Settings as SettingsIcon,
-} from 'lucide-react'
+import { Bell, Box, Copy, MessageSquareReply, Pencil, RotateCcw } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AiBadge } from '../shared/ai-badge'
@@ -1035,20 +1021,8 @@ function MessageBubbleBody({
 	)
 }
 
-const MAX_CHIP_TITLE = 30
-
-function chipTitle(title: string): string {
-	const trimmed = title.trim()
-	return trimmed.length > MAX_CHIP_TITLE
-		? `${trimmed.slice(0, MAX_CHIP_TITLE).trimEnd()}…`
-		: trimmed
-}
-
 /** What the own-message body draws: the placed links and cards, with the words split around their tags. */
 type OwnBodyPart = OwnPlacement | { kind: 'tagged'; parts: TagSegment[] }
-
-const OWN_CHIP_CLASS =
-	'inline-flex max-w-full items-center gap-1 rounded-md bg-foreground/10 px-1.5 py-0.5 align-baseline font-medium text-foreground transition-colors hover:bg-foreground/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 /**
  * What you wrote, in order: words, a chip for each link, and a card for an object linked on a
@@ -1188,10 +1162,9 @@ function OwnMessageBody({
 }
 
 /**
- * A link to an object, file, loop or trigger in your own message, drawn inline where it was typed
- * as a chip with the thing's name (cut at 30 characters; the full name is the tooltip). Until the
- * name is known the chip says what kind of thing it is, so the link never reads as an address.
- * A link into another workspace is a dashed globe chip naming the kind and that workspace instead.
+ * A link to an object, file, flow, trigger, agent or chat in your own message, drawn inline where it
+ * was typed as the same chip an agent's message draws, opening in a new tab. A link into another
+ * workspace is the dashed globe chip naming the kind and that workspace.
  */
 function OwnLinkChip({
 	workspaceId,
@@ -1208,219 +1181,96 @@ function OwnLinkChip({
 		| { kind: 'settings'; target: SettingsTarget }
 }) {
 	if (segment.kind === 'github') {
-		return <OwnGithubChip href={segment.href} target={segment.target} />
+		return <GithubReferenceChip href={segment.href} target={segment.target} />
 	}
 	if (segment.kind === 'settings') {
-		return <OwnSettingsChip workspaceId={workspaceId} target={segment.target} />
+		return <SettingsReferenceChip workspaceId={workspaceId} target={segment.target} newTab />
 	}
 	if (segment.otherWorkspaceId && segment.kind !== 'file') {
 		return (
-			<OwnOtherWorkspaceChip
+			<OtherWorkspaceChip
 				kind={segment.kind}
 				otherWorkspaceId={segment.otherWorkspaceId}
 				id={segment.id}
+				newTab
 			/>
 		)
 	}
-	if (segment.kind === 'loop') return <OwnLoopChip workspaceId={workspaceId} id={segment.id} />
-	if (segment.kind === 'trigger')
-		return <OwnTriggerChip workspaceId={workspaceId} id={segment.id} />
-	if (segment.kind === 'agent') return <OwnAgentChip workspaceId={workspaceId} id={segment.id} />
-	if (segment.kind === 'chat') return <OwnChatChip workspaceId={workspaceId} id={segment.id} />
-	return <OwnObjectOrFileChip workspaceId={workspaceId} segment={segment} />
-}
-
-/** A GitHub pull request or issue in your own message: icon, "{repo} #{n}" and an arrow, opening GitHub in a new tab. Nothing is fetched. */
-function OwnGithubChip({ href, target }: { href: string; target: GithubTarget }) {
-	const Icon = target.type === 'pull' ? GitPullRequest : CircleDot
-	return (
-		<a
-			href={href}
-			target="_blank"
-			rel="noopener noreferrer"
-			aria-label={githubChipName(target)}
-			className={OWN_CHIP_CLASS}
-		>
-			<Icon size={12} aria-hidden className="shrink-0" />
-			<span className="truncate">{githubChipText(target)}</span>
-			<ArrowUpRight size={12} aria-hidden className="shrink-0" />
+	if (segment.kind === 'file')
+		return <FileReferenceChip workspaceId={workspaceId} fileId={segment.id} />
+	// While the thing loads the chip is its own link, so it opens either way. An address that
+	// points at a person is not an agent link: the agent chip keeps that address as a plain link.
+	const base = `/${workspaceId}/${PLACE_PATH[segment.kind]}/${segment.id}`
+	const fallback = (
+		<a href={base} target="_blank" rel="noopener noreferrer" className="underline">
+			{segment.kind === 'agent' ? `${window.location.origin}${base}` : PLACE_LABEL[segment.kind]}
 		</a>
 	)
-}
-
-/** A settings page in your own message: a gear and "Settings: {section}", opening the page in a new tab. Nothing is fetched. */
-function OwnSettingsChip({
-	workspaceId,
-	target,
-}: {
-	workspaceId: string
-	target: SettingsTarget
-}) {
-	const text = settingsChipText(target)
-	return (
-		<a
-			href={`/${workspaceId}/settings${target.path ? `/${target.path}` : ''}`}
-			target="_blank"
-			rel="noopener noreferrer"
-			aria-label={text}
-			className={OWN_CHIP_CLASS}
-		>
-			<SettingsIcon size={12} aria-hidden className="shrink-0" />
-			<span className="truncate">{text}</span>
-		</a>
-	)
-}
-
-function OwnOtherWorkspaceChip({
-	kind,
-	otherWorkspaceId,
-	id,
-}: {
-	kind: 'object' | 'loop' | 'trigger' | 'agent' | 'chat'
-	otherWorkspaceId: string
-	id: string
-}) {
-	const label = useOtherWorkspaceLabel(kind, otherWorkspaceId)
-	return (
-		<OtherWorkspaceLink
-			kind={kind}
-			otherWorkspaceId={otherWorkspaceId}
-			id={id}
-			label={label}
-			newTab
-			className={cn(OWN_CHIP_CLASS, 'border border-dashed border-foreground/40 italic')}
-		>
-			<Globe size={12} aria-hidden className="shrink-0" />
-			<span className="truncate">{label}</span>
-		</OtherWorkspaceLink>
-	)
-}
-
-function OwnLoopChip({ workspaceId, id }: { workspaceId: string; id: string }) {
-	const { data: loop } = useLoop(id, workspaceId)
-	const name = loop?.name?.trim()
-	return (
-		<Link
-			to="/$workspaceId/loops/$loopId"
-			params={{ workspaceId, loopId: id }}
-			target="_blank"
-			rel="noopener noreferrer"
-			title={name}
-			className={OWN_CHIP_CLASS}
-		>
-			<Link2 size={12} aria-hidden className="shrink-0" />
-			<span className="truncate">{name ? chipTitle(name) : 'Flow'}</span>
-		</Link>
-	)
-}
-
-function OwnTriggerChip({ workspaceId, id }: { workspaceId: string; id: string }) {
-	const { data: trigger } = useTrigger(id, workspaceId)
-	const name = trigger?.name?.trim()
-	return (
-		<Link
-			to="/$workspaceId/triggers/$triggerId"
-			params={{ workspaceId, triggerId: id }}
-			target="_blank"
-			rel="noopener noreferrer"
-			title={name}
-			className={OWN_CHIP_CLASS}
-		>
-			<Link2 size={12} aria-hidden className="shrink-0" />
-			<span className="truncate">{name ? chipTitle(name) : 'Trigger'}</span>
-		</Link>
-	)
-}
-
-function OwnAgentChip({ workspaceId, id }: { workspaceId: string; id: string }) {
-	const { data: actors } = useActors(workspaceId, { enabled: true })
-	const actor = actors?.find((a) => a.id === id)
-	const name = actor?.name?.trim()
-	// An address that points at a person is not an agent link: it stays a plain link.
-	if (actor?.type === 'human') {
-		const address = `${window.location.origin}/${workspaceId}/agents/${id}`
-		return (
-			<a href={address} target="_blank" rel="noopener noreferrer" className="underline">
-				{address}
-			</a>
-		)
+	switch (segment.kind) {
+		case 'loop':
+			return (
+				<LoopReferenceChip
+					workspaceId={workspaceId}
+					loopId={segment.id}
+					fallback={fallback}
+					newTab
+				/>
+			)
+		case 'trigger':
+			return (
+				<TriggerReferenceChip
+					workspaceId={workspaceId}
+					triggerId={segment.id}
+					fallback={fallback}
+					newTab
+				/>
+			)
+		case 'agent':
+			return (
+				<AgentReferenceChip
+					workspaceId={workspaceId}
+					agentId={segment.id}
+					fallback={fallback}
+					newTab
+				/>
+			)
+		case 'chat':
+			return (
+				<ChatReferenceChip
+					workspaceId={workspaceId}
+					chatId={segment.id}
+					fallback={fallback}
+					newTab
+				/>
+			)
+		default:
+			return (
+				<ObjectReferenceChip
+					workspaceId={workspaceId}
+					objectId={segment.id}
+					fallback={fallback}
+					cardFollows={false}
+					newTab
+				/>
+			)
 	}
-	return (
-		<Link
-			to="/$workspaceId/agents/$agentId"
-			params={{ workspaceId, agentId: id }}
-			target="_blank"
-			rel="noopener noreferrer"
-			title={name}
-			className={OWN_CHIP_CLASS}
-		>
-			<Link2 size={12} aria-hidden className="shrink-0" />
-			<span className="truncate">{name ? chipTitle(name) : 'Agent'}</span>
-		</Link>
-	)
 }
 
-function OwnChatChip({ workspaceId, id }: { workspaceId: string; id: string }) {
-	const chat = useLinkedChat(workspaceId, id)
-	const name = chat?.title.trim()
-	return (
-		<Link
-			to="/$workspaceId/chats/$conversationId"
-			params={{ workspaceId, conversationId: id }}
-			target="_blank"
-			rel="noopener noreferrer"
-			title={name}
-			className={OWN_CHIP_CLASS}
-		>
-			<Link2 size={12} aria-hidden className="shrink-0" />
-			<span className="truncate">{name ? chipTitle(name) : 'Chat'}</span>
-		</Link>
-	)
-}
+const PLACE_PATH = {
+	object: 'objects',
+	loop: 'loops',
+	trigger: 'triggers',
+	agent: 'agents',
+	chat: 'chats',
+} as const
 
-function OwnObjectOrFileChip({
-	workspaceId,
-	segment,
-}: {
-	workspaceId: string
-	segment: { kind: 'object' | 'file'; id: string }
-}) {
-	const isObject = segment.kind === 'object'
-	const { data: object } = useObject(segment.id, { enabled: isObject })
-	const { data: files } = useFiles(workspaceId, { ids: isObject ? [] : [segment.id] })
-	const name = (isObject ? object?.title : files?.[0]?.name)?.trim()
-	const label = name ? chipTitle(name) : isObject ? 'Item' : 'File'
-	const className = OWN_CHIP_CLASS
-	const content = (
-		<>
-			<Link2 size={12} aria-hidden className="shrink-0" />
-			<span className="truncate">{label}</span>
-		</>
-	)
-	return isObject ? (
-		<Link
-			to="/$workspaceId/objects/$objectId"
-			params={{ workspaceId, objectId: segment.id }}
-			target="_blank"
-			rel="noopener noreferrer"
-			title={name}
-			className={className}
-		>
-			{content}
-		</Link>
-	) : (
-		<Link
-			to="/$workspaceId/files/$fileId"
-			params={{ workspaceId, fileId: segment.id }}
-			target="_blank"
-			rel="noopener noreferrer"
-			title={name}
-			className={className}
-		>
-			{content}
-		</Link>
-	)
-}
+const PLACE_LABEL = {
+	object: 'Item',
+	loop: 'Flow',
+	trigger: 'Trigger',
+	agent: 'Agent',
+	chat: 'Chat',
+} as const
 
 /**
  * Renders an inline pill per mention on the message bubble. Each pill is an

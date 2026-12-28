@@ -35,7 +35,7 @@ const CARD_SHELL =
 const CARD_LINK =
 	'flex min-w-0 gap-3 rounded-xl p-3 text-left no-underline focus-visible:outline-none'
 const CHIP =
-	'not-prose whitespace-nowrap rounded-md bg-foreground/10 px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-foreground/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+	'not-prose whitespace-nowrap rounded-md bg-muted px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-brand-subtle hover:text-brand-subtle-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const TILE = 'bg-secondary text-secondary-foreground'
 
 /** A loading bar made of spans, so a card inside a paragraph stays valid HTML. */
