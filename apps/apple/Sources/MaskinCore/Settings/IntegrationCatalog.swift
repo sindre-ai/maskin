@@ -244,17 +244,17 @@ public enum IntegrationCatalog {
 		"zoominfo": Entry(
 			category: .salesAndPayments, addedOn: "2026-11-22", description: "Look up companies and contacts to build lead lists"),
 		"semrush": Entry(
-			category: .analytics, addedOn: "2026-12-28", description: "Research keywords, backlinks and competitor SEO"),
+			category: .analytics, description: "Research keywords, backlinks and competitor SEO"),
 		"ahrefs": Entry(
-			category: .analytics, addedOn: "2026-12-28", description: "Research backlinks, keywords and competitor sites"),
+			category: .analytics, description: "Research backlinks, keywords and competitor sites"),
 		"tavily": Entry(
-			category: .docsAndData, addedOn: "2026-12-28", description: "Search the web and read pages for research"),
+			category: .docsAndData, description: "Search the web and read pages for research"),
 		"firecrawl": Entry(
-			category: .docsAndData, addedOn: "2026-12-28", description: "Scrape and crawl web pages into clean text"),
+			category: .docsAndData, description: "Scrape and crawl web pages into clean text"),
 		"apify": Entry(
-			category: .docsAndData, addedOn: "2026-12-28", description: "Run scrapers and read the data they collect"),
+			category: .docsAndData, description: "Run scrapers and read the data they collect"),
 		"context7": Entry(
-			category: .code, addedOn: "2026-12-28", description: "Look up current docs and examples for code libraries"),
+			category: .code, description: "Look up current docs and examples for code libraries"),
 	]
 
 	public static func vendor(for providerID: String) -> IntegrationVendor? {
