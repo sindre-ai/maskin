@@ -1,7 +1,9 @@
+import { statusStage } from '@/lib/constants'
 import {
 	type GithubLinkOk,
 	githubLinkRef,
 	githubOkName,
+	githubStateStatus,
 	githubStateWord,
 	githubSummary,
 	shiftAfterArrival,
@@ -58,5 +60,20 @@ describe('shiftAfterArrival', () => {
 			0,
 		)
 		expect(shiftAfterArrival({ boxTop: 0, viewTop: 0, heightBefore: 24, heightAfter: 64 })).toBe(0)
+	})
+})
+
+describe('githubStateStatus', () => {
+	it('draws each state with a workspace status ring of its own shape, never the GitHub word', () => {
+		const states = ['open', 'draft', 'merged', 'closed'] as const
+		expect(states.map((s) => githubStateStatus(s))).toEqual([
+			'in_progress',
+			'todo',
+			'done',
+			'cancelled',
+		])
+		// Four different stages: told apart by shape, not colour. "closed" itself would read as done.
+		expect(new Set(states.map((s) => statusStage(githubStateStatus(s)))).size).toBe(4)
+		expect(statusStage('closed')).toBe('done')
 	})
 })

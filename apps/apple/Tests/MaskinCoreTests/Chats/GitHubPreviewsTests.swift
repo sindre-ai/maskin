@@ -94,15 +94,15 @@ struct GitHubPreviewReplyTests {
 		#expect(GitHubPreview.parse(reply(mergedIssue), for: issue) == nil)
 	}
 
-	@Test("the badge and the dot use the phone's own tones: Open teal, Merged ink, Closed and Draft grey")
-	func tones() {
+	@Test("each state maps to a workspace status, never the GitHub word: Open in progress, Draft to do, Merged done, Closed cancelled")
+	func statusKeys() {
 		func state(_ s: GitHubPreview.State) -> GitHubPreview {
 			GitHubPreview(kind: .pullRequest, repo: "a/b", number: 1, title: "t", state: s, author: "x")
 		}
-		#expect(state(.open).statusKey == "active")
+		#expect(state(.open).statusKey == "in_progress")
 		#expect(state(.merged).statusKey == "done")
-		#expect(state(.closed).statusKey == "backlog")
-		#expect(state(.draft).statusKey == "backlog")
+		#expect(state(.closed).statusKey == "cancelled")
+		#expect(state(.draft).statusKey == "todo")
 		#expect([GitHubPreview.State.open, .merged, .closed, .draft].map { state($0).stateWord } == ["Open", "Merged", "Closed", "Draft"])
 	}
 

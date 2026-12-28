@@ -88,7 +88,7 @@ struct GitHubCardSnapshotTests {
 		}
 	}
 
-	@Test("chips in a sentence, with the state dot and without it, wrapped across lines")
+	@Test("chips in a sentence, with the state ring and without it, wrapped across lines")
 	func chips() async throws {
 		let text =
 			"The fix is in [maskin #2653](https://github.com/sindre-ai/maskin/pull/2653), which builds on https://github.com/sindre-ai/maskin/issues/12 and on https://github.com/other/repo/pull/7 that nobody here can read."

@@ -20,7 +20,6 @@ struct LinkedGitHubCard: View {
 	@State private var folded = false
 	@State private var confirming = false
 
-	private var colors: MaskinColorPair { MaskinStatus.colors(for: preview.statusKey) }
 	private var stacked: Bool { typeSize.isAccessibilitySize }
 
 	var body: some View {
@@ -117,15 +116,17 @@ struct LinkedGitHubCard: View {
 			.accessibilityHidden(true)
 	}
 
-	/// The state in words and a tone, never the tone alone.
+	/// The state as the status ring beside its word, in plain ink: the picture and the word together, no pill and no
+	/// tone.
 	private var badge: some View {
-		Text(preview.stateWord)
-			.maskinText(.caption).fontWeight(.semibold)
-			.foregroundStyle(colors.fg)
-			.lineLimit(1)
-			.padding(.horizontal, MaskinSpace.s4)
-			.padding(.vertical, MaskinSpace.s1)
-			.background(colors.bg, in: Capsule())
+		HStack(spacing: MaskinSpace.s3) {
+			StatusRing(preview.statusKey, size: 14)
+			Text(preview.stateWord)
+				.maskinText(.caption).fontWeight(.semibold)
+				.foregroundStyle(MaskinColor.ink)
+				.lineLimit(1)
+		}
+		.accessibilityElement(children: .combine)
 	}
 
 	@ViewBuilder

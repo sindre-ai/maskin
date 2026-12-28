@@ -198,12 +198,13 @@ public struct MarkdownLinkCard: View {
 					.maskinSymbol(MaskinFontSize.t11, weight: .semibold)
 					.foregroundStyle(onInverse ? MaskinSurface.onInverse.opacity(0.7) : MaskinColor.ink4)
 					.accessibilityHidden(true)
-				// A GitHub pull request or issue the server has answered for: its state as a small dot.
-				if info.objectType == nil, let dot = MarkdownChip.statusDot(for: info.status) {
-					Circle()
-						.fill(onInverse ? MaskinSurface.onInverse.opacity(0.7) : MarkdownChip.color(of: dot))
-						.frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
-						.accessibilityHidden(true)
+				// A GitHub pull request or issue the server has answered for: its state as the status ring, in plain ink.
+				if info.objectType == nil, let stage = MarkdownChip.statusStage(for: info.status) {
+					if onInverse {
+						Text(stage.chipGlyph).foregroundStyle(MaskinSurface.onInverse.opacity(0.7)).accessibilityHidden(true)
+					} else if let status = info.status {
+						StatusRing(status, size: 14).accessibilityHidden(true)
+					}
 				}
 			}
 			// On your own ink bubble the chip takes the bubble's text colour and a see-through fill, like the sentence chip.

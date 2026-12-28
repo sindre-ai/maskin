@@ -40,6 +40,22 @@ const STATE_WORD: Record<GithubLinkOk['state'], string> = {
 	draft: 'Draft',
 }
 
+/**
+ * The workspace status whose ring draws a GitHub state: open is in progress (half ring), draft is
+ * to do (dashed), merged is done (solid with a tick), closed is cancelled (cross). Never the GitHub
+ * word itself: the ring's stage list reads "closed" as done.
+ */
+const STATE_STATUS: Record<GithubLinkOk['state'], string> = {
+	open: 'in_progress',
+	draft: 'todo',
+	merged: 'done',
+	closed: 'cancelled',
+}
+
+export function githubStateStatus(state: GithubLinkOk['state']): string {
+	return STATE_STATUS[state]
+}
+
 /** The badge word of a state, as the spec's copy has it. */
 export function githubStateWord(state: GithubLinkOk['state']): string {
 	return STATE_WORD[state]
