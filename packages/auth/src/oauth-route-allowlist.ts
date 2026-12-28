@@ -309,6 +309,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/receipt-intake/:loopId/keys/:keyId',
 
 	// Billing is account-level.
+	'POST /api/billing/ask-owner',
 	'POST /api/billing/cancel',
 	'POST /api/billing/checkout',
 	'POST /api/billing/credits/checkout',

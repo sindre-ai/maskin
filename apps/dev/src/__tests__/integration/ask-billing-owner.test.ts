@@ -80,7 +80,8 @@ describe('POST /api/billing/ask-owner', () => {
 	beforeEach(async () => {
 		ownerId = getTestActorId()
 		ownerKey = 'ank_testintegration'
-		workspaceId = (await insertWorkspace(db, ownerId, { name: 'Acme' })).id
+		workspaceId = (await insertWorkspace(db, ownerId, { name: 'Acme', enterpriseGranted: false }))
+			.id
 		previousFeatures = process.env.FF_WORKSPACE_FEATURES
 		setFlag(true)
 
