@@ -337,10 +337,6 @@ describe('NextStepSweep', () => {
 				})
 				.where(eq(sessions.workspaceId, workspaceId))
 			await db.update(objects).set({ activeSessionId: null }).where(eq(objects.id, bet.id))
-			await db
-				.update(nextStepSweepClaims)
-				.set({ bucketStart: new Date(Date.now() - 2 * HOUR) })
-				.where(eq(nextStepSweepClaims.objectId, bet.id))
 
 			await sweep().sweepWorkspace(workspaceId)
 
