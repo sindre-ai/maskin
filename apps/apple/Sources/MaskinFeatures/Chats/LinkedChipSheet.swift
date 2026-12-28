@@ -42,7 +42,7 @@ struct LinkedChipSheet: View {
 		.presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(contentHeight)])
 		.presentationDragIndicator(.visible)
 		.accessibilityElement(children: .contain)
-		.accessibilityLabel("Object preview")
+		.accessibilityLabel("Item preview")
 		.accessibilityAction(.escape) { dismiss() }
 		.onAppear { openFocused = true }
 	}

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 
 @testable import MaskinCore
@@ -328,6 +329,14 @@ struct DictationTextTests {
 	}
 }
 
+/// Flag the observation `onChange` closure (a @Sendable closure) can flip.
+private final class WakeFlag: @unchecked Sendable {
+	private let lock = NSLock()
+	private var value = false
+	var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+	func set() { lock.lock(); value = true; lock.unlock() }
+}
+
 @Suite("ChatDraftStore", .serialized)
 @MainActor
 struct ChatDraftStoreTests {
@@ -344,6 +353,46 @@ struct ChatDraftStoreTests {
 		#expect(ChatDraftStore.draft(for: "c1") == nil, "a blank draft reads as no draft for the Team list")
 		ChatDraftStore.clearAll()
 		#expect(ChatDraftStore.text(for: "c2") == "")
+	}
+
+	@Test("typing in one conversation does not wake a reader of another conversation's draft")
+	func readersWakeOnlyForTheirOwnDraft() {
+		ChatDraftStore.clearAll()
+		let otherWoke = WakeFlag()
+		let ownWoke = WakeFlag()
+		withObservationTracking { _ = ChatDraftStore.draft(for: "other") } onChange: { otherWoke.set() }
+		withObservationTracking { _ = ChatDraftStore.draft(for: "own") } onChange: { ownWoke.set() }
+		ChatDraftStore.set("typing here", for: "own")
+		#expect(ownWoke.isSet)
+		#expect(!otherWoke.isSet, "a keystroke elsewhere must not redraw this row")
+		ChatDraftStore.clearAll()
+	}
+
+	@Test("setting the same draft again wakes nobody")
+	func unchangedDraftIsQuiet() {
+		ChatDraftStore.clearAll()
+		ChatDraftStore.set("same", for: "c5")
+		let woke = WakeFlag()
+		withObservationTracking { _ = ChatDraftStore.draft(for: "c5") } onChange: { woke.set() }
+		ChatDraftStore.set("same", for: "c5")
+		#expect(!woke.isSet)
+		ChatDraftStore.clearAll()
+	}
+
+	@Test("hasText changes only when the box goes empty or non-empty")
+	func hasTextOnlyOnTransitions() {
+		let m = ChatComposerModel(uploader: nil, selfActorID: "me")
+		#expect(!m.hasText)
+		m.text = "h"
+		#expect(m.hasText)
+		let woke = WakeFlag()
+		withObservationTracking { _ = m.hasText } onChange: { woke.set() }
+		m.text = "he"
+		m.text = "hello"
+		#expect(!woke.isSet, "later keystrokes leave the thread alone")
+		m.text = ""
+		#expect(woke.isSet)
+		#expect(!m.hasText)
 	}
 
 	@Test("a bound composer saves on every keystroke and restores when it binds again")
@@ -398,7 +447,7 @@ struct ChatDraftStoreTests {
 		ChatDraftStore.clearAll()
 		let m = ChatComposerModel(uploader: nil, selfActorID: "me")
 		m.text = "loose"
-		#expect(ChatDraftStore.storage.drafts.isEmpty)
+		#expect(ChatDraftStore.storage.entries.values.allSatisfy { $0.text == nil })
 	}
 }
 

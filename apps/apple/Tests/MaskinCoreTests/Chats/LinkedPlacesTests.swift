@@ -44,7 +44,7 @@ struct LinkedPlacesTests {
 	private func agent(working: Bool?) -> LinkedAgent {
 		LinkedAgent(
 			target: LinkedTarget(kind: .agent, uuid: agentID), name: "Developer", summary: "Writes and ships code.",
-			isWorking: working, lastActive: Date(timeIntervalSince1970: 1_790_000_000), skillCount: 7)
+			isWorking: working, waiting: 2)
 	}
 
 	private func chat(pinned: Bool = false, archived: Bool = false) -> LinkedChat {

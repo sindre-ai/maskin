@@ -47,6 +47,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 	'list_workspaces',
 	'post_conversation_message',
 	'query_data',
+	'register_end_state',
 	'search_objects',
 	'update_notification',
 	'update_objects',
@@ -85,6 +86,8 @@ export const TOOL_GROUPS = {
 	sessions: [
 		'get_session_activity',
 		'get_session_logs',
+		'get_work',
+		'list_work',
 		'pause_session',
 		'resume_session',
 		'send_session_message',
@@ -152,7 +155,6 @@ export const TOOL_GROUPS = {
 		'gmail_save_attachment',
 		'gmail_search_mail',
 		'gmail_send_email',
-		'register_end_state',
 		'resend_send_email',
 	],
 } as const satisfies Record<string, readonly string[]>

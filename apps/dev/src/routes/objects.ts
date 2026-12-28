@@ -60,6 +60,7 @@ import {
 	inArray,
 	lt,
 	ne,
+	notInArray,
 	or,
 	sql,
 } from 'drizzle-orm'
@@ -75,8 +76,10 @@ import {
 	trackDuplicateCandidatesReturned,
 	trackObjectCreated,
 } from '../lib/analytics/object-events'
+import { trackObjectSearchRun } from '../lib/analytics/search-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
 import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytics/type-rule-events'
+import { COMMENT_AMENDMENT_ACTIONS, foldCommentAmendments } from '../lib/comment-amendments'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
@@ -90,6 +93,7 @@ import { logger } from '../lib/logger'
 import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
+import { scheduleObjectEmbedding } from '../lib/object-embeddings'
 import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
@@ -118,6 +122,7 @@ import {
 	findSimilarItems,
 	insertPendingDuplicateLink,
 } from '../lib/similar-items'
+import { SuccessEventRefusedError, successEventRefusal } from '../lib/success-event'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
 import { moveToTrash } from '../lib/trash'
 import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
@@ -144,7 +149,9 @@ import {
 } from '../lib/workspace-capacity'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
+import { mergeWithMeaning } from '../services/meaning-search'
 import { loadObjectLastSession } from '../services/object-last-session'
+import { readContinuationSummary } from '../services/session-continuation'
 import type { SessionManager } from '../services/session-manager'
 import { startSignupWelcomeChat } from '../services/signup-welcome-chat'
 import {
@@ -159,6 +166,7 @@ import {
 	getUnreadCount,
 	isSubscribed,
 } from '../services/subscriptions'
+import { getObjectWork } from '../services/work-read-service'
 
 type Env = {
 	Variables: {
@@ -911,6 +919,10 @@ app.openapi(createObjectRoute, async (c) => {
 		source: 'author',
 	})
 
+	// Meaning copy for search by meaning. Not awaited: never blocks or fails the save, and does
+	// nothing unless meaning copies are switched on.
+	scheduleObjectEmbedding(db, created.id)
+
 	void trackObjectCreated({
 		workspaceId,
 		actorId,
@@ -1522,6 +1534,26 @@ const searchObjectsRoute = createRoute({
 	},
 })
 
+/**
+ * WHERE conditions for the meaning leg of agent search: the workspace and every filter of
+ * the word leg (type, status, driver, archive, metadata, snapshot and the rest) but NOT the
+ * `q` text match. Reusing the word conditions would limit the meaning leg to items that
+ * already contain the search words, so it could never add a meaning-only hit.
+ */
+export function buildMeaningLegConditions(
+	query: Parameters<typeof buildObjectListConditions>[0] &
+		Parameters<typeof buildCursorConditions>[0],
+	metadataFilters: MetadataFilter[],
+	workspaceId: string,
+): SQL[] {
+	const { conditions } = buildObjectListConditions({ ...query, q: undefined }, metadataFilters)
+	return [
+		eq(objects.workspaceId, workspaceId),
+		...conditions,
+		...buildCursorConditions(query, false),
+	]
+}
+
 app.openapi(searchObjectsRoute, async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
@@ -1549,7 +1581,8 @@ app.openapi(searchObjectsRoute, async (c) => {
 
 	const orderBy = searchRankExpr ? tokenRankOrderBy(searchRankExpr) : resolveOrderBy(query)
 
-	const results = await db
+	const startedAt = performance.now()
+	const wordRows = await db
 		.select()
 		.from(objects)
 		.where(and(...conditions))
@@ -1557,7 +1590,29 @@ app.openapi(searchObjectsRoute, async (c) => {
 		.offset(useKeyset ? 0 : query.offset)
 		.orderBy(...orderBy)
 
-	return c.json(serializeArray(results) as z.infer<typeof objectResponseSchema>[], 200)
+	// A first page also gets the meaning match, merged by rank fusion. Later pages, and any
+	// failure or the setting being off, return the word rows as they are.
+	const merged = await mergeWithMeaning({
+		db,
+		workspaceId,
+		q: query.q,
+		limit: query.limit,
+		meaningConditions: buildMeaningLegConditions(query, parsedMetadataFilters.filters, workspaceId),
+		wordRows,
+		firstPage: query.offset === 0 && !isCursorSeekActive(query),
+	})
+	trackObjectSearchRun({
+		workspaceId,
+		actorId: c.get('actorId'),
+		actorType: c.get('actorType'),
+		wordHits: wordRows.length,
+		meaningOnlyHits: merged.meaningOnlyHits,
+		ms: performance.now() - startedAt,
+		meaningEnabled: merged.meaningEnabled,
+		meaningOk: merged.meaningOk,
+	})
+
+	return c.json(serializeArray(merged.rows) as z.infer<typeof objectResponseSchema>[], 200)
 })
 
 // GET /{id}/graph - Get object with relationships and connected objects
@@ -1669,12 +1724,20 @@ app.openapi(getObjectGraphRoute, async (c) => {
 	// Fetch recent activity + comments for this object. Events use the object's
 	// type (task/bet/insight) as entityType for lifecycle events and 'object' for
 	// comments — filter on entityId alone (scoped by workspace) to capture both.
-	const objectEvents = await db
+	const objectEventRows = await db
 		.select()
 		.from(events)
-		.where(and(eq(events.workspaceId, workspaceId), eq(events.entityId, id)))
+		.where(
+			and(
+				eq(events.workspaceId, workspaceId),
+				eq(events.entityId, id),
+				// Comment edits and answer reasons are folded into their comment, not listed.
+				notInArray(events.action, COMMENT_AMENDMENT_ACTIONS),
+			),
+		)
 		.orderBy(desc(events.id))
 		.limit(100)
+	const objectEvents = await foldCommentAmendments(db, objectEventRows)
 
 	// Resolve actor names referenced by driver-change clauses. Handles both the
 	// new `{changes: [{field: 'driver', old, new}]}` shape and the legacy
@@ -1709,27 +1772,30 @@ app.openapi(getObjectGraphRoute, async (c) => {
 		description: formatEventDescription(event, { actorsById }),
 	}))
 
-	const [subscribed, unreadCount, subscriberCount, activeSession, starredIds] = await Promise.all([
-		isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
-		getUnreadCount(db, { workspaceId, actorId, entityType: 'object', entityId: id }),
-		getSubscriberCount(db, { workspaceId, entityType: 'object', entityId: id }),
-		object.activeSessionId
-			? db
-					.select({ currentActivity: sessions.currentActivity, status: sessions.status })
-					.from(sessions)
-					.where(eq(sessions.id, object.activeSessionId))
-					.limit(1)
-					.then((rows) => rows[0] ?? null)
-			: Promise.resolve(null),
-		// Hydrate the star flag for the primary object plus every connected
-		// object in a single round-trip — the graph payload's connected_objects
-		// array is rendered as list rows on the client, same UX as the top-level
-		// list, so parity is expected.
-		getStarredObjectIds(db, {
-			actorId,
-			objectIds: [id, ...connectedObjects.map((co) => co.id)],
-		}),
-	])
+	const [subscribed, unreadCount, subscriberCount, activeSession, starredIds, continuation] =
+		await Promise.all([
+			isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
+			getUnreadCount(db, { workspaceId, actorId, entityType: 'object', entityId: id }),
+			getSubscriberCount(db, { workspaceId, entityType: 'object', entityId: id }),
+			object.activeSessionId
+				? db
+						.select({ currentActivity: sessions.currentActivity, status: sessions.status })
+						.from(sessions)
+						.where(eq(sessions.id, object.activeSessionId))
+						.limit(1)
+						.then((rows) => rows[0] ?? null)
+				: Promise.resolve(null),
+			// Hydrate the star flag for the primary object plus every connected
+			// object in a single round-trip — the graph payload's connected_objects
+			// array is rendered as list rows on the client, same UX as the top-level
+			// list, so parity is expected.
+			getStarredObjectIds(db, {
+				actorId,
+				objectIds: [id, ...connectedObjects.map((co) => co.id)],
+			}),
+			// The runs the platform started on its own for a task, so agents see why it stopped too.
+			object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
+		])
 
 	// Build a title lookup keyed by endpoint id so each relationship can carry
 	// the titles of its endpoints. Agents reading this payload should reference
@@ -1841,6 +1907,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 				unread_count: unreadCount,
 				subscriber_count: subscriberCount,
 				is_starred_by_me: starredIds.has(object.id),
+				continuation,
 				preview,
 			},
 			// Only edges whose both endpoints resolved inside this workspace: a
@@ -2218,8 +2285,10 @@ app.openapi(getObjectRoute, async (c) => {
 		starred,
 		lastSession,
 		nextStep,
+		continuation,
 		goAhead,
 		doneWhen,
+		work,
 	] = await Promise.all([
 		isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
 		getUnreadCount(db, {
@@ -2244,14 +2313,22 @@ app.openapi(getObjectRoute, async (c) => {
 		isObjectStarredByActor(db, { actorId, objectId: id }),
 		loadObjectLastSession(db, object, { actorId, workspaceRole: c.get('workspaceRole') }),
 		getLiveNextStep(db, id),
+		object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
 		getLiveGoAhead(db, id),
 		getDoneWhen(db, id),
+		// The attempts summary is extra: a failed read must never take the object itself down.
+		getObjectWork(db, id).catch((err) => {
+			logger.warn('object.work_read_failed', { objectId: id, error: String(err) })
+			return undefined
+		}),
 	])
 
 	return c.json(
 		{
 			...serialize(object),
+			work,
 			next_step: nextStep ? serializeNextStep(nextStep) : null,
+			continuation,
 			go_ahead: goAhead,
 			done_when: doneWhen,
 			activeSessionCurrentActivity: activeSession?.currentActivity ?? null,
@@ -2487,7 +2564,7 @@ app.openapi(updateObjectRoute, async (c) => {
 		if (err instanceof OutcomeCheckError) {
 			return c.json(createApiError('CONFLICT', err.message), 409)
 		}
-		if (err instanceof BodyEditError) {
+		if (err instanceof BodyEditError || err instanceof SuccessEventRefusedError) {
 			return c.json(createApiError('BAD_REQUEST', err.message), 400)
 		}
 		throw err
@@ -2517,6 +2594,16 @@ app.openapi(updateObjectRoute, async (c) => {
 	}
 	if (!updated) {
 		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
+	}
+
+	// Re-make the meaning copy when the text may have changed (only re-made if its hash did).
+	if (
+		body.title !== undefined ||
+		body.content !== undefined ||
+		body.append !== undefined ||
+		body.replace !== undefined
+	) {
+		scheduleObjectEmbedding(db, updated.id)
 	}
 
 	// Moved from a card in a chat: tell the agent behind the card, without posting a message
@@ -3334,6 +3421,19 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 				error:
 					'This job has an approved done-when list, so it only closes after the outcome check. Close it with a single update (update_objects) and the check runs.',
 			})
+			continue
+		}
+
+		// A bet moves to active or live only with a countable success event, read as it will be
+		// after this patch so one call can fix the field and move the bet.
+		const successEventMessage = successEventRefusal({
+			type: existing.type,
+			fromStatus: existing.status,
+			toStatus: patch.status,
+			metadata: { ...(existing.metadata as Record<string, unknown> | null), ...patchMetadata },
+		})
+		if (successEventMessage) {
+			results.push({ id, ok: false, error: successEventMessage })
 			continue
 		}
 

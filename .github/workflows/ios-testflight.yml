@@ -361,7 +361,7 @@ jobs:
     # always(): a manual signing check runs with the iPhone job skipped, which would skip this job too.
     # A testflight_only run never builds the TV app, whatever else is ticked.
     if: always() && !(github.event_name == 'workflow_dispatch' && inputs.testflight_only) && ((needs.testflight.result == 'success' && needs.testflight.outputs.build_number != '' && vars.APPLE_TV_UPLOAD == 'true') || (github.event_name == 'workflow_dispatch' && inputs.tv_signing_check))
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -383,13 +383,13 @@ jobs:
       - uses: actions/checkout@v6
         if: steps.gate.outputs.enabled == 'true'
 
-      - name: Select Xcode 26
+      - name: Select Xcode 27
         if: steps.gate.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1 || true)
           if [ -z "$xcode" ]; then
-            echo "::error::No Xcode 26.x on this runner image."
+            echo "::error::No Xcode 27.x on this runner image."
             ls -d /Applications/Xcode*.app || true
             exit 1
           fi

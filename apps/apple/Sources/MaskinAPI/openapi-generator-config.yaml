@@ -48,6 +48,8 @@ filter:
     - /api/user-display-settings
     - /api/user-display-settings/{object_type}
     - /api/sessions/{id}
+    - /api/sessions/active
+    - /api/sessions/stats
     - /api/loops
     - /api/installed-loops
     - /api/loops/{id}/activity
