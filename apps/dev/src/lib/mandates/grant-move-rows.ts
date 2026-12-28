@@ -39,6 +39,8 @@ export interface PlannedGrant {
 	initiator: MandateInitiator | null
 	maxAmount: number | null
 	maxPerDay: number | null
+	/** Holds its sends until the next digest. Copied from the old row; never set on a level or a lift. */
+	holdUntilDigest: boolean
 	source: MandateSource
 	/** Where it came from, for the list ("agent_grants:<id>", "mandates:<id>", "agent_chat_grants:<id>"). */
 	origin: string[]
@@ -153,6 +155,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 				initiator: null,
 				maxAmount: null,
 				maxPerDay: null,
+				holdUntilDigest: false,
 				source: seed.origin.levelSources.some((s) => s.startsWith('agent_grants:'))
 					? 'person'
 					: 'starting',
@@ -215,6 +218,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 				initiator: seed.scope.initiator ?? null,
 				maxAmount: seed.maxAmount,
 				maxPerDay: seed.maxPerDay,
+				holdUntilDigest: row.holdUntilDigest ?? false,
 				source: row.source,
 				origin: [`mandates:${row.id}`],
 				flags: [...seed.flags],
@@ -232,6 +236,8 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 			const [keep, other] = stricterOf(prior, candidate)
 			keep.maxAmount = lowerCap(keep.maxAmount, other.maxAmount)
 			keep.maxPerDay = lowerCap(keep.maxPerDay, other.maxPerDay)
+			// A row that holds until the digest still holds when it is merged with one that does not.
+			keep.holdUntilDigest = keep.holdUntilDigest || other.holdUntilDigest
 			keep.flags = [...new Set([...prior.flags, ...candidate.flags, FLAG_DUPLICATE_SCOPE])]
 			keep.origin = [...new Set([...prior.origin, ...candidate.origin])]
 			exceptions.set(key, keep)
@@ -293,6 +299,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 				initiator: null,
 				maxAmount: null,
 				maxPerDay: null,
+				holdUntilDigest: false,
 				source: 'person',
 				origin: [...(prior?.origin ?? []), lift.sourceId],
 				flags: [],
@@ -313,6 +320,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 		initiator: null,
 		maxAmount: null,
 		maxPerDay: null,
+		holdUntilDigest: false,
 		source: 'starting' as const,
 		origin: ['object_writes_today'],
 		flags: [],

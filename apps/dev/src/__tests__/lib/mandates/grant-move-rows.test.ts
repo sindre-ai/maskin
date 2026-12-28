@@ -158,6 +158,52 @@ describe('rows', () => {
 	})
 })
 
+describe('hold until the digest', () => {
+	it('carries the choice from a row to its grant, and leaves levels and object writes off', () => {
+		const held = row({
+			id: 'row-h',
+			agentId: 'agent-1',
+			tier: 'do_and_tell',
+			holdUntilDigest: true,
+		})
+		const { grants } = build({ cells: [cell('read_write', send)], rows: [held] })
+		expect(grants.find((g) => g.narrows)?.holdUntilDigest).toBe(true)
+		expect(grants.filter((g) => !g.narrows).every((g) => g.holdUntilDigest === false)).toBe(true)
+	})
+
+	it('keeps a row that does not hold at the 15 minute window', () => {
+		const plain = row({ id: 'row-p', agentId: 'agent-1', tier: 'do_and_tell' })
+		const { grants } = build({ cells: [cell('read_write', send)], rows: [plain] })
+		expect(grants.find((g) => g.narrows)?.holdUntilDigest).toBe(false)
+	})
+
+	it('keeps the hold on a workspace-wide row and on the stricter copy for a Draft agent', () => {
+		const wide = row({ id: 'row-w', agentId: null, tier: 'do_and_tell', holdUntilDigest: true })
+		const { grants } = build({
+			cells: [cell('read_write', send, null), cell('draft', send)],
+			rows: [wide],
+		})
+		const ex = grants.filter((g) => g.narrows)
+		expect(ex).toHaveLength(2)
+		expect(ex.every((g) => g.holdUntilDigest)).toBe(true)
+	})
+
+	it('holds when either of two rows on one scope holds, whichever row loads first', () => {
+		const wide = row({ id: 'row-w', agentId: null, tier: 'do_and_tell', holdUntilDigest: true })
+		const named = row({ id: 'row-x', agentId: 'agent-1', tier: 'do_and_tell' })
+		const cells = [cell('read_write', send)]
+		for (const rows of [
+			[wide, named],
+			[named, wide],
+		]) {
+			const { grants } = build({ cells, rows })
+			const ex = grants.filter((g) => g.narrows && g.agentId === 'agent-1')
+			expect(ex).toHaveLength(1)
+			expect(ex[0]?.holdUntilDigest).toBe(true)
+		}
+	})
+})
+
 describe('chat lifts', () => {
 	const lift = (p: Partial<LiftInput> = {}): LiftInput => ({
 		sourceId: 'agent_chat_grants:1',

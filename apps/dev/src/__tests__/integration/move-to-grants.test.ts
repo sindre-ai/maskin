@@ -151,6 +151,43 @@ describe('the move into grants', () => {
 		).toHaveLength(grants.length)
 	})
 
+	it('copies hold_until_digest from the old rule row to its grant, so a held send still waits for the digest', async () => {
+		const { ws, agent } = await setup()
+		const held = await setMandateRow(db, {
+			workspaceId: ws.id,
+			actorId: getTestActorId(),
+			agentId: agent.id,
+			kind: 'email',
+			audience: null,
+			initiator: null,
+			tier: 'do_and_tell',
+			holdUntilDigest: true,
+		})
+		const plain = await setMandateRow(db, {
+			workspaceId: ws.id,
+			actorId: getTestActorId(),
+			agentId: agent.id,
+			kind: 'email',
+			audience: 'warm_contact',
+			initiator: null,
+			tier: 'do_and_tell',
+		})
+		// The loader reads the column into the row input.
+		const loaded = await loadMandateRows(db, ws.id)
+		expect(loaded.find((r) => r.id === held)?.holdUntilDigest).toBe(true)
+		expect(loaded.find((r) => r.id === plain)?.holdUntilDigest).toBe(false)
+
+		await applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: true })
+		const stored = await db
+			.select()
+			.from(capabilityGrants)
+			.where(eq(capabilityGrants.workspaceId, ws.id))
+		expect(stored.find((g) => g.id === held)?.holdUntilDigest).toBe(true)
+		expect(stored.find((g) => g.id === plain)?.holdUntilDigest).toBe(false)
+		// Only a row can ask for the hold: a level or an object write never does.
+		expect(stored.filter((g) => !g.narrows).every((g) => !g.holdUntilDigest)).toBe(true)
+	})
+
 	it('refuses a workspace that already has grants', async () => {
 		const { ws, agent } = await setup()
 		await db.insert(capabilityGrants).values({
