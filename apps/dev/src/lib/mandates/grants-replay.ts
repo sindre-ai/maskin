@@ -4,7 +4,7 @@ import { GATE_DECISION_ACTION } from '@maskin/shared'
 import { and, asc, eq, gte } from 'drizzle-orm'
 import { grantsAgreeWithToday } from './grants-parity'
 import type { GateDecisionData } from './record'
-import { loadMandateRows } from './rows'
+import { loadOldMandateRows } from './rows'
 import { hasStoredInputs } from './why'
 
 export interface ParityReport {
@@ -40,7 +40,7 @@ export async function replayParity(
 			),
 		)
 		.orderBy(asc(events.id))
-	const rows = await loadMandateRows(db, p.workspaceId)
+	const rows = await loadOldMandateRows(db, p.workspaceId)
 	const report: ParityReport = { total: decisions.length, replayed: 0, matched: 0, mismatches: [] }
 	for (const decision of decisions) {
 		const record = (decision.data ?? null) as Partial<GateDecisionData> | null

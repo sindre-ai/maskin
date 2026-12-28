@@ -49,6 +49,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
+import { accessCardPeople, postAccessCard } from '../lib/access-cards/access-card'
 import { maskArgs } from '../lib/actor-tools-redaction'
 import { withHandedFiles } from '../lib/conversation-file-links'
 import { createApiError, validationFailureHook } from '../lib/errors'
@@ -2517,7 +2518,12 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 	await isWorkspaceWriter(db, actorId, session.workspaceId)
 
 	const target = cardTarget(session)
-	if (!target) return c.json(createApiError('CONFLICT', CARD_CONFLICT_TEXT), 409)
+	// A session with no chat (a flow, a trigger) has nobody to show a chat card to. When people
+	// have the access page, the ask goes to their For You instead; otherwise the old 409 stands.
+	const forYouPeople = target ? [] : await accessCardPeople(db, session.workspaceId)
+	if (!target && forYouPeople.length === 0) {
+		return c.json(createApiError('CONFLICT', CARD_CONFLICT_TEXT), 409)
+	}
 
 	const [integration] = await db
 		.select({
@@ -2620,6 +2626,23 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 	}
 
 	const displayName = integration.displayName ?? providerLabel(integration.provider)
+	if (!target) {
+		// Groups are set in the chat card only, so an ask for a group keeps the old 409.
+		if (groupsToAsk.length > 0) {
+			return c.json(createApiError('CONFLICT', CARD_CONFLICT_TEXT), 409)
+		}
+		const posted = await postAccessCard(db, {
+			workspaceId: session.workspaceId,
+			agentId: session.actorId,
+			sessionId: session.id,
+			integrationId: integration.id,
+			thing: displayName,
+			level,
+			reason,
+		})
+		if (!posted) return c.json(createApiError('CONFLICT', CARD_CONFLICT_TEXT), 409)
+		return c.json({ posted: true, already_granted: false, message_id: null }, 200)
+	}
 	const account = accountAddressOf(integration.provider, integration.externalId)
 	// Allow in this chat for 8 hours is offered for a write ask on a provider on the in-code list,
 	// from the person's own chat. The text on the card is fixed per provider, and the tool named is

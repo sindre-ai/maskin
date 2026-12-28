@@ -671,10 +671,14 @@ export const mandates = pgTable(
 		tier: text('tier').$type<MandateTier>().notNull(),
 		maxAmount: numeric('max_amount'),
 		maxPerDay: integer('max_per_day'),
+		// The action types the row covers (create, update, send, delete, ...). Null covers them all.
+		actionTypes: text('action_types').array(),
 		source: text('source').$type<MandateSource>().notNull(),
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		// Why the system lowered a row, when it did.
 		cause: text('cause'),
+		// The row holds its sends until the next digest (24 hours at most) instead of the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
 		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [
@@ -712,6 +716,9 @@ export type CapabilityGrantRung = 'off' | 'read' | 'ask' | 'check_then_do' | 'do
  * caps. A row with narrows true is an exception to it: a scope (audience, initiator), a cap (an
  * amount, a count per day), or every agent when agent_id is null. An exception only asks, checks
  * or does and tells, and only ever tightens. Read on every try and never cached.
+ * Two shapes sit beside these: the default row (an own grant with no agent, for agents added
+ * later; never read for an agent that exists) and a chat lift (an own-type grant with a chat and an
+ * expiry, which holds only in that chat until it expires).
  */
 export const capabilityGrants = pgTable(
 	'capability_grants',
@@ -730,10 +737,20 @@ export const capabilityGrants = pgTable(
 		initiator: text('initiator').$type<MandateInitiator>(),
 		maxAmount: numeric('max_amount'),
 		maxPerDay: integer('max_per_day'),
+		// The action types the grant covers (create, update, send, delete, ...). Null covers them all.
+		actionTypes: text('action_types').array(),
 		source: text('source').$type<MandateSource>().notNull(),
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		cause: text('cause'),
+		// The grant holds its sends until the next digest (24 hours at most) instead of the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
 		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+		// A chat lift: the grant holds only in this chat and only until it expires. A row with a chat
+		// must have an expiry, so a lift is never permanent.
+		expiresAt: timestamp('expires_at', { withTimezone: true }),
+		conversationId: uuid('conversation_id').references((): AnyPgColumn => conversations.id, {
+			onDelete: 'cascade',
+		}),
 	},
 	(t) => [
 		uniqueIndex('capability_grants_scope_uniq').on(
@@ -743,6 +760,7 @@ export const capabilityGrants = pgTable(
 			t.narrows,
 			sql`coalesce(${t.audience}, '')`,
 			sql`coalesce(${t.initiator}, '')`,
+			sql`coalesce(${t.conversationId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
 		),
 		index('capability_grants_workspace_capability_idx').on(t.workspaceId, t.capability),
 		check(
@@ -763,7 +781,20 @@ export const capabilityGrants = pgTable(
 		),
 		check(
 			'capability_grants_own_shape',
-			sql`${t.narrows} OR (${t.agentId} IS NOT NULL AND ${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL)`,
+			sql`${t.narrows} OR (${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL AND ${t.actionTypes} IS NULL AND (${t.agentId} IS NOT NULL OR (${t.conversationId} IS NULL AND ${t.expiresAt} IS NULL)))`,
+		),
+		check(
+			'capability_grants_lift_expires',
+			sql`${t.conversationId} IS NULL OR ${t.expiresAt} IS NOT NULL`,
+		),
+		check(
+			'capability_grants_lift_shape',
+			sql`${t.conversationId} IS NULL OR (NOT ${t.narrows} AND ${t.agentId} IS NOT NULL)`,
+		),
+		// Only a chat lift may expire, so an own grant never lapses and falls back to the old level.
+		check(
+			'capability_grants_only_lift_expires',
+			sql`${t.expiresAt} IS NULL OR ${t.conversationId} IS NOT NULL`,
 		),
 		check(
 			'capability_grants_narrows_rung',
@@ -889,6 +920,10 @@ export const heldSends = pgTable(
 		droppedPrevSetBy: uuid('dropped_prev_set_by'),
 		putBackAt: timestamp('put_back_at', { withTimezone: true }),
 		putBackBy: uuid('put_back_by').references(() => actors.id, { onDelete: 'set null' }),
+		// The hold was taken under a row that holds until the next digest, not the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
+		// When a person opened a digest that listed this action. Written by the digest, read by it.
+		digestOpenedAt: timestamp('digest_opened_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [

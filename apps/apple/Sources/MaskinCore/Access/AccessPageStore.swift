@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 
+/// The two taps on a held action.
+public enum HeldActionTap: Sendable { case cancel, markWrong }
+
 /// The one access page: pick an agent, see every thing it may use with its rung, change a rung.
 @MainActor
 @Observable
@@ -20,6 +23,8 @@ public final class AccessPageStore {
 	public private(set) var whoMayError: String?
 	/// The switches of the new protections. Empty for a caller who cannot edit.
 	public private(set) var protections: [AccessProtection] = []
+	/// Held actions, waiting first and then those that settled in the last 7 days, as the server orders them.
+	public private(set) var heldActions: [HeldAction] = []
 
 	@ObservationIgnored private let remote: any AccessPageRemote
 
@@ -49,6 +54,34 @@ public final class AccessPageStore {
 		else { return .off }
 		return AccessRung(rawValue: grant.rung) ?? .off
 	}
+
+	/// Every connected thing, A to Z by name: the Tools tab.
+	public var allThings: [AccessThing] {
+		(snapshot?.things ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+	}
+
+	/// The selected agent's grant on a thing, or nil when it has none.
+	public func grant(of thing: AccessThing) -> AccessGrant? {
+		guard let agent = selectedAgent else { return nil }
+		return snapshot?.grants.first { $0.agent == agent.id && $0.thing == thing.id }
+	}
+
+	/// The rung of one tool: its group's rung when the server holds one, else the thing's rung.
+	public func rung(of tool: AccessTool, in thing: AccessThing) -> AccessRung? {
+		guard let grant = grant(of: thing) else { return nil }
+		if let group = tool.group, let raw = grant.groupRungs[group], let rung = AccessRung(rawValue: raw) {
+			return rung
+		}
+		return AccessRung(rawValue: grant.rung)
+	}
+
+	/// The tools of a thing, A to Z by name.
+	public func tools(of thing: AccessThing) -> [AccessTool] {
+		thing.tools.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+	}
+
+	/// The thing as the latest snapshot holds it, so an open tool page follows a refresh.
+	public func thing(id: String) -> AccessThing? { snapshot?.things.first { $0.id == id } }
 
 	public func narrowedBy(_ thing: AccessThing) -> Int {
 		guard let agent = selectedAgent else { return 0 }
@@ -104,6 +137,32 @@ public final class AccessPageStore {
 			if snapshot == nil { phase = .failed(Self.text(error)) }
 		}
 		await loadProtections()
+		await loadHeldActions()
+	}
+
+	/// A failed read keeps the list it has: the page stays, the section just does not refresh.
+	func loadHeldActions() async {
+		if let fresh = try? await remote.heldActions() { heldActions = fresh }
+	}
+
+	/// Cancel while it waits, Mark wrong after it went. The server decides which tap is open, so a
+	/// tap that is not open is not sent. Says so and changes nothing if the server refuses.
+	public func tap(_ tap: HeldActionTap, on action: HeldAction) async {
+		switch tap {
+		case .cancel: guard action.canCancel else { return }
+		case .markWrong: guard action.canMarkWrong else { return }
+		}
+		actionError = nil
+		do {
+			switch tap {
+			case .cancel: try await remote.cancelHeldAction(id: action.id)
+			case .markWrong: try await remote.markHeldActionWrong(id: action.id)
+			}
+		} catch {
+			actionError = Self.text(error)
+		}
+		await loadHeldActions()
+		if let fresh = try? await remote.page() { snapshot = fresh }
 	}
 
 	/// The switches are for a person who is an admin or owner. Others never ask for them, and a

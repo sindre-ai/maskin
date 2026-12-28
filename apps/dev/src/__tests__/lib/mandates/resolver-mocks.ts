@@ -10,10 +10,13 @@ export const noProtections = {
 		origin: { outsideContent: false, starterSessionId: null, kind: 'person' },
 	}),
 	countAllowedCall: async () => {},
-	recordProtectionStop: async () => {},
+	countKindAction: async () => {},
+	countKindToday: async () => 0,
+	recordProtectionStop: async () => null,
 	isAgentStopped: async () => false,
 }
 
 export const noRecords = {
 	recordGateDecision: async () => ({ eventId: 1, wording: {}, initiator: 'unknown' }),
+	recordGateFollowUp: async () => ({ eventId: 2 }),
 }

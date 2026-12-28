@@ -45,6 +45,7 @@ import adminLinkedinUnipileRoutes from './routes/admin-linkedin-unipile'
 import agentServerReconcileRoutes from './routes/agent-server-reconcile'
 import agentSkillAttachmentsRoutes from './routes/agent-skill-attachments'
 import agentSkillsRoutes from './routes/agent-skills'
+import agentUseCasesRoutes from './routes/agent-use-cases'
 import apiKeysRoutes from './routes/api-keys'
 import authRoutes from './routes/auth'
 import billingRoutes from './routes/billing'
@@ -654,6 +655,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/link-previews', linkPreviewImageRoutes)
 	app.route('/api/actors', agentSkillsRoutes)
 	app.route('/api/actors', agentSkillAttachmentsRoutes)
+	app.route('/api/actors', agentUseCasesRoutes)
 	app.route('/api/workspaces', workspacesRoutes)
 	app.route('/api/workspaces', workspaceSkillsRoutes)
 	app.route('/api/invites', workspaceInvitationsRoutes)

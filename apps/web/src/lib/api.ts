@@ -1604,6 +1604,23 @@ export const api = {
 				body: {},
 				workspaceId,
 			}),
+		/** The actions waiting in their window, then those settled in the last 7 days. */
+		heldActions: (workspaceId: string) =>
+			request<{ held_sends: HeldActionRow[] }>('/held-sends', { workspaceId }),
+		/** Cancel an action that is still waiting. A person only. */
+		cancelHeldAction: (workspaceId: string, id: string) =>
+			request<unknown>(`/held-sends/${encodeURIComponent(id)}/cancel`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
+		/** Mark a sent action wrong: its rule drops to Ask. A person only. */
+		markHeldActionWrong: (workspaceId: string, id: string) =>
+			request<unknown>(`/held-sends/${encodeURIComponent(id)}/not-gone`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4623,6 +4640,7 @@ export interface MandateRow {
 	source: string
 	maxAmount: number | null
 	maxPerDay: number | null
+	actionTypes: string[] | null
 	effective: MandateRowEffective[]
 	history: MandateRowHistory[]
 	/** Where this row's kind stands against the fixed rehearsal bar. */
@@ -4693,6 +4711,21 @@ export interface MandateOverviewGrant {
 	groupLevels: Record<string, 'read' | 'draft' | 'read_write'>
 }
 
+/** One held action, same shape as GET /api/held-sends (apps/dev/src/routes/held-sends.ts). */
+export interface HeldActionRow {
+	id: string
+	object_id: string
+	kind: string
+	agent_id: string
+	agent_name: string | null
+	status: 'held' | 'claimed' | 'released' | 'cancelled' | 'asked' | 'failed'
+	/** One honest sentence, shown unchanged: "Waiting, cancel until 14:20" or "Sent 14:20". */
+	status_line: string
+	/** The taps open now. Cancel only while it waits, Mark wrong only after it went. */
+	actions: { cancel: boolean; mark_wrong: boolean }
+	release_at: string
+}
+
 /** Same shape as GET /api/access/protections (apps/dev/src/routes/access-stops.ts). */
 export interface AccessProtectionsResponse {
 	protections: Array<{
@@ -4721,6 +4754,12 @@ export interface GrantsPageResponse {
 		provider: string
 		only: Array<'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
 		hasGroupLevels: boolean
+		tools: Array<{
+			name: string
+			tag: 'read' | 'change' | 'send' | 'spend' | 'delete'
+			group: string | null
+		}>
+		groups: Array<{ key: string; label: string }>
 	}>
 	grants: Array<{
 		agent: string
@@ -4728,6 +4767,23 @@ export interface GrantsPageResponse {
 		rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
 		store: 'grants' | 'level'
 		narrowedBy: number
+		groupRungs: Record<string, 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
+		limits: Array<{
+			rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+			audience: string | null
+			initiator: string | null
+			maxAmount: number | null
+			maxPerDay: number | null
+			actionTypes: string[] | null
+		}>
+	}>
+	stepUps: Array<{
+		agent: string
+		thing: string
+		to: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+		clean: number
+		checkerAgreed: number | null
+		boundPercent: number
 	}>
 	floors: Array<{ id: string; name: string }>
 }
@@ -4753,6 +4809,7 @@ export interface WhoMayResponse {
 			tier: 'ask' | 'check_then_do' | 'do_and_tell'
 			maxAmount: number | null
 			maxPerDay: number | null
+			actionTypes: string[] | null
 			source: string
 			sentence: string
 		}>
@@ -4795,6 +4852,7 @@ export interface MandateRowBody {
 	tier: MandateTierValue
 	max_amount: number | null
 	max_per_day: number | null
+	action_types?: string[] | null
 	source?: 'person' | 'earned'
 }
 

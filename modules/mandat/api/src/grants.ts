@@ -44,7 +44,13 @@ export interface Grant {
 	initiator: MandateInitiator | null
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	actionTypes?: string[] | null
+	/** Holds its sends until the next digest instead of the short undo window. */
+	holdUntilDigest?: boolean
 	source: MandateSource
+	/** A chat lift only: the chat it holds in, and until when. Both null on every other grant. */
+	conversationId?: string | null
+	expiresAt?: Date | null
 }
 
 /**
@@ -60,6 +66,7 @@ export interface GrantRow {
 	tier: MandateTier
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	actionTypes?: string[] | null
 	source: MandateSource
 }
 
@@ -128,6 +135,7 @@ function rowOfGrant(g: Grant, tier: MandateTier): GrantRow {
 		tier,
 		maxAmount: g.maxAmount ?? null,
 		maxPerDay: g.maxPerDay ?? null,
+		actionTypes: g.actionTypes ?? null,
 		source: g.source,
 	}
 }
@@ -145,17 +153,32 @@ export function viewGrants(
 	capability: string,
 	grants: readonly Grant[],
 	oldRows: readonly GrantRow[],
+	context: GrantContext = {},
 ): GrantView {
+	// The default row (no agent, narrows false) is for agents added later and is never read for an
+	// agent that exists. A row with an expiry is live only while the clock the host passes is before
+	// it; with no clock it is ignored, which only tightens.
 	const mine = grants.filter(
-		(g) => g.capability === capability && (g.agentId === null || g.agentId === agentId),
+		(g) =>
+			g.capability === capability &&
+			(g.agentId === null ? g.narrows : g.agentId === agentId) &&
+			grantIsLive(g, context.now),
 	)
-	if (mine.length === 0) return { own: null, rows: [...oldRows], fromGrants: false }
+	// A chat lift never stands alone: with no own grant or exception, the grants say nothing for
+	// this capability and today's rows and level stand untouched (dropping them could open).
+	if (!mine.some((g) => g.narrows || !g.conversationId))
+		return { own: null, rows: [...oldRows], fromGrants: false }
 	let own: CapabilityGrantRung | null = null
+	let lift: CapabilityGrantRung | null = null
 	const rows = oldRows.filter((r) => r.kind !== capability)
 	for (const g of mine) {
 		const tier = TIER_OF_RUNG[g.rung]
 		if (!g.narrows) {
-			if (g.agentId !== agentId) continue
+			if (g.conversationId) {
+				// A chat lift counts only in its own chat, and only on top of an own grant.
+				if (g.conversationId === context.conversationId) lift = higherRung(lift, g.rung)
+				continue
+			}
 			own = g.rung
 			// Ask is the level itself. The other two tiers are rows on top of it.
 			if (tier && tier !== 'ask') rows.push(rowOfGrant(g, tier))
@@ -164,8 +187,23 @@ export function viewGrants(
 		// An exception only ever asks, checks or does and tells. Anything else is not one.
 		if (tier) rows.push(rowOfGrant(g, tier))
 	}
+	// Nothing lifts Read, and a lift never stands alone: with no own grant it does nothing.
+	if (own && lift && own !== 'read') own = higherRung(own, lift)
 	return { own, rows, fromGrants: true }
 }
+
+/** What a call knows that the grants need: the chat it comes from and the time now. */
+export interface GrantContext {
+	conversationId?: string | null
+	now?: Date
+}
+
+const higherRung = (a: CapabilityGrantRung | null, b: CapabilityGrantRung): CapabilityGrantRung =>
+	a && GRANT_RUNGS.indexOf(a) >= GRANT_RUNGS.indexOf(b) ? a : b
+
+/** A grant with an expiry is live only before it, by the clock the host passes. */
+const grantIsLive = (g: Grant, now: Date | undefined): boolean =>
+	!g.expiresAt || (now !== undefined && g.expiresAt.getTime() > now.getTime())
 
 /** The access of a tool call after the grants: the own rung if there is one, else today's. */
 export const accessFromView = (view: GrantView, access: AgentGrantAccess): AgentGrantAccess =>
@@ -215,6 +253,7 @@ export function grantsFromToday(params: {
 			initiator: r.initiator,
 			maxAmount: r.maxAmount ?? null,
 			maxPerDay: r.maxPerDay ?? null,
+			actionTypes: r.actionTypes ?? null,
 			source: r.source,
 		}))
 	return [...own, ...exceptions]
@@ -232,6 +271,11 @@ const OBJECT_WRITE_KIND_CAPABILITY: Record<string, string> = {
 	delete: OBJECT_WRITE_CAPABILITY,
 	edit_others_work: OBJECT_WRITE_CAPABILITY,
 }
+
+/** The capabilities an object write of these kinds is granted under. */
+export const objectWriteCapabilities = (kinds: readonly string[]): string[] => [
+	...new Set(kinds.flatMap((k) => OBJECT_WRITE_KIND_CAPABILITY[k] ?? [])),
+]
 
 /**
  * The rung an agent has for a risky object write: for each kind of change in the write, the agent's

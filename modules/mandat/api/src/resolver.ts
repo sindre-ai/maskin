@@ -1,5 +1,6 @@
 import type { CapabilityGrantRung } from '@maskin/db/schema'
 import { GRANT_RUNGS } from './grants'
+import { useCaseCause } from './use-case'
 
 /**
  * The pure part of the one resolver: the ceilings that sit on top of an agent's grant, in one
@@ -167,6 +168,28 @@ export function applyProtections(
  */
 export function defaultModes(): Partial<Record<ProtectionId, ProtectionMode>> {
 	return { stopped: 'on' }
+}
+
+/**
+ * A grant a use case install wrote after the migration is enforced by every new protection from its
+ * first call, whatever the workspace switch says (12.6). Read from the grant row: source starting,
+ * cause set by the use-case install, set-at not before the migration start. No new column. With no
+ * migration start known, the cause alone decides: only the install code writes it, and it came after.
+ */
+export function isUseCaseGrantFromFirstCall(
+	grant: { source: string; cause: string | null; setAt: Date },
+	migrationStart: Date | null,
+): boolean {
+	if (grant.source !== 'starting' || !grant.cause?.startsWith(useCaseCause(''))) return false
+	return migrationStart === null || grant.setAt.getTime() >= migrationStart.getTime()
+}
+
+/** Every protection on. What a use-case grant gets from its first call, in place of the switches. */
+export function allProtectionsOn(): Record<ProtectionId, ProtectionMode> {
+	return Object.fromEntries(PROTECTION_IDS.map((id) => [id, 'on'])) as Record<
+		ProtectionId,
+		ProtectionMode
+	>
 }
 
 /**

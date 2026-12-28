@@ -33,7 +33,12 @@ function safeProviderMcp(provider: string) {
 		return undefined
 	}
 }
-import { buildGrantsLine, loadCapabilityGrants } from '@mandat/api'
+import {
+	buildGrantsLine,
+	buildUseCaseLine,
+	loadCapabilityGrants,
+	readInstalledUseCases,
+} from '@mandat/api'
 import { issueApiKey, revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import {
@@ -138,7 +143,9 @@ import {
 	type ActorIntegrationAccess,
 	attachesServer,
 	effectiveAccess,
+	hasAnyAccess,
 	listAgentAccess,
+	resolveEffectiveLevel,
 	savedIntegrationLevel,
 } from '../lib/integrations/agent-access'
 import {
@@ -228,6 +235,7 @@ import {
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { loadCorrectionsBlock } from '../lib/mandates/corrections'
+import { GATE_READS_GRANTS } from '../lib/mandates/moved-marker'
 import { loadMandateRows } from '../lib/mandates/rows'
 import { decideServerAttach, serverRefusedNote } from '../lib/mandates/server-attach'
 import {
@@ -3211,6 +3219,9 @@ export class SessionManager extends EventEmitter {
 		const accessRows = await this.loadAgentAccess(session)
 		// What the agent's grants say it may do, right after who it is.
 		const grantsBlock = await this.loadGrantsBlock(session)
+		// The checklist and done-when lines of the use cases installed on the agent, next to what
+		// its grants say.
+		const useCaseBlock = this.useCaseBlockOf(agent.metadata)
 		// A person can answer a card in a chat, and for a helper started from one.
 		const personReachable =
 			Boolean(sessionConfig.conversation) ||
@@ -3230,7 +3241,7 @@ export class SessionManager extends EventEmitter {
 			sessionConfig.conversation || sessionConfig.stop_on_result === true
 				? `\n\n## Asking the person\nWhen you want the person to choose, confirm or decide something that fits in 2 to 4 options, never write that question in your reply. Call the ask_user_question tool instead, with your recommended option first and the reason in its description, and end your turn without repeating the question. This overrides any instruction above to ask a follow-up question in your reply. A question that needs a free-text answer can still be written.${readablePrompt ? ' Do not ask at all when you can reasonably decide yourself.' : ''}`
 				: ''
-		const resolvedSystemPrompt = `${identityPreamble}${grantsBlock}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
+		const resolvedSystemPrompt = `${identityPreamble}${grantsBlock}${useCaseBlock}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
 
 ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
 
@@ -4595,6 +4606,15 @@ ${cont.continues_prompt}
 	 * characters is skipped, and so is a later credential whose name an earlier one
 	 * already took (oldest wins), each with a warning that carries no value.
 	 */
+	/** The checklist block for the use cases installed on an agent. Never throws: a bad entry is left out. */
+	private useCaseBlockOf(metadata: unknown): string {
+		try {
+			return buildUseCaseLine(readInstalledUseCases(metadata))
+		} catch {
+			return ''
+		}
+	}
+
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,
@@ -4642,11 +4662,16 @@ ${cont.continues_prompt}
 		session: typeof sessions.$inferSelect,
 	): Promise<Record<string, string>> {
 		const env: Record<string, string> = {}
-		const rows = await this.db
+		// A workspace that has moved keeps its access in grants, not in the old tables the SQL below
+		// reads: its keys are all candidates, and each is asked of the grants (resolveEffectiveLevel).
+		// Read in the same query, so a launch costs no extra lookup.
+		const movedSql = sql<boolean>`COALESCE((SELECT (workspaces.settings->>'grants_moved_at') IS NOT NULL FROM workspaces WHERE workspaces.id = integrations.workspace_id), false)`
+		const candidates = await this.db
 			.select({
 				id: integrations.id,
 				displayName: integrations.displayName,
 				providerMode: integrations.providerMode,
+				moved: movedSql,
 			})
 			.from(integrations)
 			.where(
@@ -4662,10 +4687,25 @@ ${cont.continues_prompt}
 					// Written as literal qualified SQL, not Drizzle column objects: a correlated subquery
 					// built from those renders unqualified (known-pitfalls.md).
 					// An Allow for this one chat counts too, but only for sessions in that conversation.
-					sql`(EXISTS (SELECT 1 FROM agent_grants WHERE agent_grants.integration_id = integrations.id AND agent_grants.actor_id = ${session.actorId} AND agent_grants.access <> 'none') OR (integrations.default_agent_access = 'read' AND NOT EXISTS (SELECT 1 FROM agent_grants WHERE agent_grants.integration_id = integrations.id AND agent_grants.actor_id = ${session.actorId})) OR EXISTS (SELECT 1 FROM agent_chat_grants WHERE agent_chat_grants.integration_id = integrations.id AND agent_chat_grants.actor_id = ${session.actorId} AND agent_chat_grants.conversation_id = ${session.conversationId ?? null}))`,
+					sql`(${movedSql} OR EXISTS (SELECT 1 FROM agent_grants WHERE agent_grants.integration_id = integrations.id AND agent_grants.actor_id = ${session.actorId} AND agent_grants.access <> 'none') OR (integrations.default_agent_access = 'read' AND NOT EXISTS (SELECT 1 FROM agent_grants WHERE agent_grants.integration_id = integrations.id AND agent_grants.actor_id = ${session.actorId})) OR EXISTS (SELECT 1 FROM agent_chat_grants WHERE agent_chat_grants.integration_id = integrations.id AND agent_chat_grants.actor_id = ${session.actorId} AND agent_chat_grants.conversation_id = ${session.conversationId ?? null}))`,
 				),
 			)
 			.orderBy(asc(integrations.createdAt))
+		const rows: typeof candidates = []
+		for (const row of candidates) {
+			if (GATE_READS_GRANTS && row.moved === true) {
+				const level = await resolveEffectiveLevel(
+					this.db,
+					session.workspaceId,
+					row.id,
+					session.actorId,
+					null,
+					{ conversationId: session.conversationId },
+				)
+				if (level === null || !hasAnyAccess(level)) continue
+			}
+			rows.push(row)
+		}
 
 		for (const row of rows) {
 			const name = row.displayName ? byoApiKeyEnvName(row.displayName) : null

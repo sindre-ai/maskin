@@ -1,11 +1,17 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { MANDATE_AUDIENCES, MANDATE_INITIATORS, MANDATE_TIERS } from '@maskin/shared'
+import {
+	MANDATE_ACTION_TYPES,
+	MANDATE_AUDIENCES,
+	MANDATE_INITIATORS,
+	MANDATE_TIERS,
+} from '@maskin/shared'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { answerHeldCall, listOpenHolds } from '../lib/mandates/answer-hold'
 import { buildGrantsPage } from '../lib/mandates/grants-page'
+import { OldTablesReadOnly } from '../lib/mandates/moved-marker'
 import { buildMandatesOverview } from '../lib/mandates/overview'
 import { previewRowEdit } from '../lib/mandates/replay'
 import {
@@ -36,7 +42,14 @@ const rowSchema = z.object({
 	tier: z.enum(MANDATE_TIERS),
 	max_amount: z.number().positive().nullable().optional(),
 	max_per_day: z.number().int().positive().nullable().optional(),
+	action_types: z
+		.array(z.enum(MANDATE_ACTION_TYPES))
+		.min(1)
+		.max(MANDATE_ACTION_TYPES.length)
+		.nullable()
+		.optional(),
 	source: z.enum(['person', 'earned']).optional(),
+	hold_until_digest: z.boolean().optional(),
 })
 
 const previewSchema = z.object({
@@ -47,6 +60,12 @@ const previewSchema = z.object({
 	tier: z.enum(MANDATE_TIERS),
 	max_amount: z.number().positive().nullable().optional(),
 	max_per_day: z.number().int().positive().nullable().optional(),
+	action_types: z
+		.array(z.enum(MANDATE_ACTION_TYPES))
+		.min(1)
+		.max(MANDATE_ACTION_TYPES.length)
+		.nullable()
+		.optional(),
 })
 
 /**
@@ -247,6 +266,10 @@ const setRowRoute = createRoute({
 		},
 		400: { description: 'Bad row', content: { 'application/json': { schema: errorSchema } } },
 		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+		409: {
+			description: 'Moved to grants',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 	},
 })
 
@@ -275,7 +298,9 @@ app.openapi(setRowRoute, async (c) => {
 			tier: body.tier,
 			maxAmount: body.max_amount ?? null,
 			maxPerDay: body.max_per_day ?? null,
+			actionTypes: body.action_types,
 			source: body.source,
+			holdUntilDigest: body.hold_until_digest,
 		})
 		// One rung change, ids and counts only: no names, no text. Not sent when nothing moved.
 		if (before?.tier !== body.tier) {
@@ -291,6 +316,9 @@ app.openapi(setRowRoute, async (c) => {
 	} catch (err) {
 		if (err instanceof MandateWriteRefused) {
 			return c.json(createApiError('FORBIDDEN', err.message), 403)
+		}
+		if (err instanceof OldTablesReadOnly) {
+			return c.json(createApiError('CONFLICT', err.message), 409)
 		}
 		throw err
 	}
@@ -313,6 +341,10 @@ const revokeRowRoute = createRoute({
 		400: { description: 'Bad request', content: { 'application/json': { schema: errorSchema } } },
 		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
 		404: { description: 'No such rule', content: { 'application/json': { schema: errorSchema } } },
+		409: {
+			description: 'Moved to grants',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 	},
 })
 
@@ -344,6 +376,9 @@ app.openapi(revokeRowRoute, async (c) => {
 	} catch (err) {
 		if (err instanceof MandateWriteRefused) {
 			return c.json(createApiError('FORBIDDEN', err.message), 403)
+		}
+		if (err instanceof OldTablesReadOnly) {
+			return c.json(createApiError('CONFLICT', err.message), 409)
 		}
 		throw err
 	}
@@ -414,6 +449,7 @@ app.openapi(previewRoute, async (c) => {
 			tier: body.tier,
 			maxAmount: body.max_amount ?? null,
 			maxPerDay: body.max_per_day ?? null,
+			actionTypes: body.action_types ?? null,
 		},
 	})
 	return c.json(result, 200)

@@ -235,6 +235,26 @@
 	background: var(--mandat-surface-sunken);
 }
 
+.mandat-offers {
+	list-style: none;
+	margin: 0 0 12px;
+	padding: 0;
+	display: grid;
+	gap: 8px;
+}
+
+.mandat-offer {
+	padding: 12px;
+	border: 1px solid var(--mandat-border);
+	border-radius: var(--mandat-radius-md);
+	background: var(--mandat-surface);
+}
+
+.mandat-offer-line {
+	margin: 4px 0 0;
+	font-size: 14px;
+}
+
 .mandat-floor-list {
 	margin: 8px 0 0;
 	padding-left: 18px;
@@ -393,4 +413,28 @@ output.mandat-notice,
 output.mandat-sentence,
 output.mandat-stop-line {
 	display: block;
+}
+
+.mandat-toolpage {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	align-items: flex-start;
+}
+
+.mandat-toolpage > section {
+	align-self: stretch;
+}
+
+.mandat-toolpage-rung {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.mandat-limits {
+	margin: 4px 0 0;
+	padding-left: 18px;
+	font-size: 13px;
 }

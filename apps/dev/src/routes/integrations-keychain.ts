@@ -26,6 +26,7 @@ import {
 import { rotateIntegrationDek } from '../lib/integrations/rotate-dek'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
+import { OldTablesReadOnly } from '../lib/mandates/moved-marker'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { assertWorkspaceWriterRole, isWorkspaceHumanAdminOrOwner } from '../lib/workspace-auth'
 import { endSessionHoldingKey, relaunchChatSession } from '../services/chat-relaunch'
@@ -218,7 +219,8 @@ app.openapi(chatCaptureRoute, (async (c) => {
 		if (
 			err instanceof CredentialNameError ||
 			err instanceof CredentialValueError ||
-			err instanceof LoginValueError
+			err instanceof LoginValueError ||
+			err instanceof OldTablesReadOnly
 		) {
 			return c.json(createApiError(err.code, err.message), err.status)
 		}

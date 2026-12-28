@@ -1,3 +1,4 @@
+import { HeldActionsSection } from '@/components/mandates/held-actions-section'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RouteError } from '@/components/shared/route-error'
 import { useGrantsPage, useProtections, useWhoMay } from '@/hooks/use-mandates'
@@ -22,6 +23,39 @@ import { useState } from 'react'
 export const ACCESS_STRINGS: MandatStrings = {
 	'page.title': 'What agents may do alone',
 	'page.agents': 'Agents',
+	'page.sections': 'Sections',
+	'tab.agents': 'Agents',
+	'tab.tools': 'Tools',
+	'tools.count': '{count} tools',
+	'tools.empty': 'No tools yet. Connect one and what it can do shows up here.',
+	'tools.line': '{count} tools',
+	'tools.line.one': '1 tool',
+	'tools.noneListed': 'No tools listed',
+	'tools.noRow': '{agent} has no access to it yet.',
+	'toolpage.back': 'All tools',
+	'toolpage.limits': 'Scope and caps',
+	'toolpage.noLimits': 'No rule narrows this.',
+	'toolpage.tools': 'What it can do',
+	'toolpage.noTools': 'No tools are listed for this one.',
+	'tag.read': 'Looks',
+	'tag.change': 'Changes things',
+	'tag.send': 'Sends',
+	'tag.spend': 'Spends money',
+	'tag.delete': 'Deletes',
+	'limit.audience.internal': 'Inside the workspace',
+	'limit.audience.existing_thread': 'On a thread they wrote in',
+	'limit.audience.warm_contact': 'To a warm contact',
+	'limit.audience.first_contact': 'To a first contact',
+	'limit.audience.public': 'In public',
+	'limit.initiator.person': 'When a person started it',
+	'limit.initiator.routine': 'When a routine started it',
+	'limit.initiator.agent': 'When an agent started it',
+	'limit.initiator.unknown': 'When the start is not known',
+	'limit.maxAmount': 'Up to {amount}',
+	'limit.maxPerDay': 'At most {count} a day',
+	'limit.actionTypes': 'Only {types}',
+	'action.open': 'Open',
+	'a11y.openTool': 'Open {thing}',
 	'page.summary': '{alone} on their own, {ask} ask first, {none} off or read only',
 	'state.empty': 'No agents yet.',
 	'state.noThings': '{agent} has no connected tools to set.',
@@ -48,6 +82,12 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'sentence.sessions.new': 'Applies to sessions started after this.',
 	'sheet.legend': 'How far {agent} goes',
 	'sheet.same': 'That is the current rung.',
+	'stepup.title': 'Offers to give an agent more freedom',
+	'stepup.heading': '{agent} could do more with {thing}',
+	'stepup.clean': '{n} clean answers so far.',
+	'stepup.checker': 'The checker agreed with {n} of them.',
+	'stepup.bound': 'Under {percent} percent wrong, 95 percent sure.',
+	'stepup.accept': 'Move to {rung}',
 	'floors.title': 'Always asks, whatever the rung',
 	'floors.why': 'These stay with a person. No rung lifts them.',
 	'action.change': 'Change',
@@ -74,6 +114,13 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'field.initiator': 'Who started the run',
 	'field.maxAmount': 'Most for one action (leave empty for no limit)',
 	'field.maxPerDay': 'Most a day (leave empty for no limit)',
+	'field.actionTypes': 'Only these actions (tick none for every action)',
+	'actionType.create': 'Create',
+	'actionType.update': 'Update',
+	'actionType.send': 'Send',
+	'actionType.post': 'Post',
+	'actionType.delete': 'Delete',
+	'actionType.remove': 'Remove',
 	'scope.everyAgent': 'Every agent',
 	'scope.anyAudience': 'Anyone',
 	'scope.anyInitiator': 'Whoever started it',
@@ -139,6 +186,8 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'stop.error': 'Could not do that. Nothing changed.',
 }
 
+// A card tap uses this same save. Check then do and Do and tell are not here: a tool call cannot be
+// held for them yet, so the server never offers a step to those two on a tool.
 const ACCESS_OF_RUNG: Partial<Record<Rung, 'none' | 'read' | 'draft' | 'read_write'>> = {
 	off: 'none',
 	read: 'read',
@@ -151,7 +200,15 @@ const ACCESS_OF_RUNG: Partial<Record<Rung, 'none' | 'read' | 'draft' | 'read_wri
  * change through the existing integration grant route, which is where the level lives until the
  * grants table takes over.
  */
-export function AccessPage({ workspaceId }: { workspaceId: string }) {
+export function AccessPage({
+	workspaceId,
+	initialTab,
+	initialTool,
+}: {
+	workspaceId: string
+	initialTab?: 'agents' | 'tools'
+	initialTool?: string
+}) {
 	const query = useGrantsPage(workspaceId)
 	// The switches are for a person who is an admin or owner. Others never ask for them.
 	const protectionsQuery = useProtections(workspaceId, query.data?.canEdit === true)
@@ -196,6 +253,7 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 				tier: change.tier,
 				max_amount: change.maxAmount,
 				max_per_day: change.maxPerDay,
+				action_types: change.actionTypes,
 			})
 			// A rule is keyed on its scope. Moving the scope saved a new rule, so the old one goes.
 			const old = whoMay.data?.capabilities
@@ -288,9 +346,12 @@ export function AccessPage({ workspaceId }: { workspaceId: string }) {
 				onOpenWhoMay={(thing) => setWhoMayThing(thing.id)}
 				onStop={press('stop')}
 				onResume={press('resume')}
+				initialTab={initialTab}
+				initialTool={initialTool}
 				protections={protections}
 				onProtectionChange={changeProtection}
 				onTurnAllOn={turnAllOn}
+				aboveAgents={<HeldActionsSection workspaceId={workspaceId} />}
 			/>
 			{whoMayThing && whoMay.data ? (
 				<div data-mandat="">

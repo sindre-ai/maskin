@@ -236,6 +236,7 @@ export const queryKeys = {
 		whoMay: (workspaceId: string, thingId: string) =>
 			['mandates', workspaceId, 'who-may', thingId] as const,
 		protections: (workspaceId: string) => ['mandates', workspaceId, 'protections'] as const,
+		heldActions: (workspaceId: string) => ['mandates', workspaceId, 'held-actions'] as const,
 		overview: (workspaceId: string) => ['mandates', workspaceId, 'overview'] as const,
 		preview: (workspaceId: string, body: unknown) =>
 			['mandates', workspaceId, 'preview', body] as const,

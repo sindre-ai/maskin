@@ -19,6 +19,11 @@ vi.mock('../../../lib/analytics/integration-events', async (importOriginal) => (
 
 const loadMandateRows = vi.fn()
 vi.mock('@mandat/api/store', () => ({ loadCapabilityGrants: vi.fn(async () => []) }))
+// These cases use a workspace that has not moved to grants, so the gate reads the old rules.
+vi.mock('../../../lib/mandates/moved-marker', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/moved-marker')>()),
+	readsGrants: async () => false,
+}))
 vi.mock('../../../lib/mandates/rows', () => ({
 	loadMandateRows: (...a: unknown[]) => loadMandateRows(...a),
 }))

@@ -5,7 +5,8 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { trackAutoActionCancelled } from '../analytics/auto-action-events'
 import { recordEvent } from '../events/record-event'
 import { recordOverrideSafely } from '../mandates/corrections'
-import { lowerMandateRowTraced } from '../mandates/rows'
+import { isWorkspaceMoved } from '../mandates/moved-marker'
+import { lowerNamedRowTraced, restoreNamedRow } from '../mandates/named-row'
 import { isWorkspaceHumanAdminOrOwner, isWorkspaceHumanNonViewer } from '../workspace-auth'
 import type { HeldSendRow } from './hold'
 
@@ -52,7 +53,11 @@ export async function dropRowForAction(
 		.returning()
 	if (!claimed) return { result: 'already_dropped' }
 	if (!claimed.mandateId) return { result: 'nothing_to_drop' }
-	const trace = await lowerMandateRowTraced(tx, { rowId: claimed.mandateId, cause: params.cause })
+	const trace = await lowerNamedRowTraced(tx, {
+		workspaceId: claimed.workspaceId,
+		rowId: claimed.mandateId,
+		cause: params.cause,
+	})
 	if (trace.result === 'unchanged') return { result: 'nothing_to_drop' }
 	await tx
 		.update(heldSends)
@@ -304,7 +309,7 @@ export async function markNotGone(
 }
 
 export type PutBackOutcome =
-	| { ok: true; tier: string }
+	| { ok: true; tier: string; agentId: string | null; kind: string; from: string }
 	| {
 			ok: false
 			reason:
@@ -345,20 +350,36 @@ export async function putBackRow(
 		if (!held.mandateId || !held.droppedFromTier || !held.droppedToTier) {
 			return { ok: false as const, reason: 'nothing_to_restore' as const }
 		}
-		const [row] = await tx.select().from(mandates).where(eq(mandates.id, held.mandateId)).limit(1)
-		if (!row || row.tier !== held.droppedToTier) {
-			return { ok: false as const, reason: 'row_changed' as const }
-		}
-		await tx
-			.update(mandates)
-			.set({
-				tier: held.droppedFromTier,
-				source: held.droppedPrevSource ?? 'person',
-				setBy: params.actorId,
-				cause: null,
-				setAt: new Date(),
+		// The agent the row belongs to. After the move there is no row to read it from.
+		let rowAgentId: string | null = held.agentId
+		if (await isWorkspaceMoved(tx, held.workspaceId)) {
+			// After the move the named row is a grant (or the grants a row became).
+			const restored = await restoreNamedRow(tx, {
+				workspaceId: held.workspaceId,
+				rowId: held.mandateId,
+				fromTier: held.droppedFromTier,
+				toTier: held.droppedToTier,
+				previousSource: held.droppedPrevSource,
+				actorId: params.actorId,
 			})
-			.where(eq(mandates.id, row.id))
+			if (!restored) return { ok: false as const, reason: 'row_changed' as const }
+		} else {
+			const [row] = await tx.select().from(mandates).where(eq(mandates.id, held.mandateId)).limit(1)
+			if (!row || row.tier !== held.droppedToTier) {
+				return { ok: false as const, reason: 'row_changed' as const }
+			}
+			rowAgentId = row.agentId
+			await tx
+				.update(mandates)
+				.set({
+					tier: held.droppedFromTier,
+					source: held.droppedPrevSource ?? 'person',
+					setBy: params.actorId,
+					cause: null,
+					setAt: new Date(),
+				})
+				.where(eq(mandates.id, row.id))
+		}
 		await tx
 			.update(heldSends)
 			.set({ putBackAt: sql`now()`, putBackBy: params.actorId })
@@ -376,7 +397,13 @@ export async function putBackRow(
 				to: held.droppedFromTier,
 			},
 		})
-		return { ok: true as const, tier: held.droppedFromTier, held }
+		return {
+			ok: true as const,
+			tier: held.droppedFromTier,
+			held,
+			agentId: rowAgentId,
+			from: held.droppedToTier,
+		}
 	})
 	if (!result.ok) return result
 	// A put back overrides the system's drop. It is kept on the record but never counts as a
@@ -391,5 +418,11 @@ export async function putBackRow(
 		how: 'put_back',
 		reason: null,
 	})
-	return { ok: true, tier: result.tier }
+	return {
+		ok: true,
+		tier: result.tier,
+		agentId: result.agentId,
+		kind: result.held.kind,
+		from: result.from,
+	}
 }

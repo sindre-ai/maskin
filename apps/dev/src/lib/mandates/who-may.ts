@@ -41,6 +41,8 @@ export interface WhoMayRule {
 	tier: MandateTier
 	maxAmount: number | null
 	maxPerDay: number | null
+	/** The action types the rule covers. Null covers every type. */
+	actionTypes: string[] | null
 	source: MandateSource
 	/** The same words the For You card uses for this rule. */
 	sentence: string
@@ -111,6 +113,7 @@ export function composeWhoMay(input: {
 						tier: g.rung,
 						maxAmount: g.maxAmount ?? null,
 						maxPerDay: g.maxPerDay ?? null,
+						actionTypes: g.actionTypes ?? null,
 						source: g.source,
 					}))
 					.map((r) => withText(r, names, inSentence))
@@ -126,6 +129,7 @@ export function composeWhoMay(input: {
 								tier: r.tier,
 								maxAmount: r.maxAmount ?? null,
 								maxPerDay: r.maxPerDay ?? null,
+								actionTypes: r.actionTypes ?? null,
 								source: r.source,
 							},
 							names,
@@ -168,6 +172,7 @@ function withText(
 			initiator: r.initiator,
 			maxAmount: r.maxAmount,
 			maxPerDay: r.maxPerDay,
+			actionTypes: r.actionTypes,
 		}),
 	}
 }
