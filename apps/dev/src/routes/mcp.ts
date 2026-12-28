@@ -254,7 +254,9 @@ app.post('/', async (c) => {
 			resolveViaClient({
 				userAgent: c.req.header('User-Agent'),
 				oauthClient: lookup.status === 'resolved' ? lookup.actor.oauthClient : null,
-				fromMaskinSession: session.source === 'maskin-session',
+				// From the actor the key resolved to, not from a header: a person's actor always
+				// gets a mark, and a lookup that failed does not switch it off.
+				actorIsAgent: lookup.status === 'resolved' && lookup.actor.actorType === 'agent',
 			}) ?? undefined,
 	}
 	const mcpServer = createMcpServer(mcpConfig)

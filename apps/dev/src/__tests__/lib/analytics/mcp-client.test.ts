@@ -59,28 +59,28 @@ describe('classifyMcpClient maskin_probe', () => {
 })
 
 describe('resolveViaClient', () => {
-	it('marks nothing for a call from a Maskin agent session', () => {
+	it('marks nothing for a call made with the key of an agent actor', () => {
 		expect(
-			resolveViaClient({ userAgent: 'claude-cli/2.0', oauthClient: null, fromMaskinSession: true }),
+			resolveViaClient({ userAgent: 'claude-cli/2.0', oauthClient: null, actorIsAgent: true }),
 		).toBeNull()
 	})
 
 	it('names a Claude connector from its grant, which the User-Agent cannot tell', () => {
 		expect(
-			resolveViaClient({ userAgent: 'node', oauthClient: 'claude_ai', fromMaskinSession: false }),
+			resolveViaClient({ userAgent: 'node', oauthClient: 'claude_ai', actorIsAgent: false }),
 		).toBe('claude_ai')
 	})
 
 	it('reads an API key caller from the User-Agent and falls back to other', () => {
 		expect(
-			resolveViaClient({ userAgent: 'Cursor/1.2', oauthClient: null, fromMaskinSession: false }),
+			resolveViaClient({ userAgent: 'Cursor/1.2', oauthClient: null, actorIsAgent: false }),
 		).toBe('cursor')
 		expect(
-			resolveViaClient({ userAgent: 'something', oauthClient: 'other', fromMaskinSession: false }),
+			resolveViaClient({ userAgent: 'something', oauthClient: 'other', actorIsAgent: false }),
 		).toBe('other')
-		expect(
-			resolveViaClient({ userAgent: undefined, oauthClient: null, fromMaskinSession: false }),
-		).toBe('other')
+		expect(resolveViaClient({ userAgent: undefined, oauthClient: null, actorIsAgent: false })).toBe(
+			'other',
+		)
 	})
 
 	it('never marks our own probe', () => {
@@ -88,7 +88,7 @@ describe('resolveViaClient', () => {
 			resolveViaClient({
 				userAgent: 'maskin-probe/1',
 				oauthClient: null,
-				fromMaskinSession: false,
+				actorIsAgent: false,
 			}),
 		).toBeNull()
 	})
