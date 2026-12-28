@@ -68,7 +68,7 @@ describe('touchedPayloadFields for an item or a flow', () => {
 				metadata: { priority: 'P1', edit_locked: true },
 				expected_updated_at: '2026-12-01T00:00:00.000Z',
 			}),
-		).toEqual(['title', 'status', 'content', 'metadata.priority'])
+		).toEqual(['title', 'status', 'driver', 'content', 'metadata.priority'])
 		expect(touchedPayloadFields('object', 'update', { replace: { find: 'a', with: 'b' } })).toEqual(
 			['content'],
 		)
