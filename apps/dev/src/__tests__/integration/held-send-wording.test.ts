@@ -51,7 +51,7 @@ async function setup(holdUntilDigest: boolean) {
 	})
 	const preview = buildObjectPreview(draft)
 	if (!preview) throw new Error('no preview')
-	const hold = () =>
+	const holdOn = (objectId: string, contentHash: string) =>
 		holdAllowedSend(db, {
 			workspaceId: workspace.id,
 			agentId: agent.id,
@@ -63,12 +63,26 @@ async function setup(holdUntilDigest: boolean) {
 				tier: 'do_and_tell',
 				audience: 'existing_thread',
 				initiator: 'person',
-				objectId: draft.id,
-				contentHash: preview.content_hash,
+				objectId,
+				contentHash,
 				authorActorId: agent.id,
 			},
 		})
-	return { human, workspace, agent, draft, rowId, hold }
+	const hold = () => holdOn(draft.id, preview.content_hash)
+	// Holding the same text twice returns the first hold, so a second waiting row needs its own draft.
+	const holdAnother = async () => {
+		const other = await insertObject(db, workspace.id, agent.id, {
+			type: 'task',
+			status: 'todo',
+			content: `Hi Grace,\n\nFriday works. ${crypto.randomUUID()}`,
+			metadata: { kind: 'email', to: 'Grace Hopper <grace@example.com>', subject: 'Friday' },
+		})
+		if (!other) throw new Error('second draft was not inserted')
+		const otherPreview = buildObjectPreview(other)
+		if (!otherPreview) throw new Error('no preview')
+		return holdOn(other.id, otherPreview.content_hash)
+	}
+	return { human, workspace, agent, draft, rowId, hold, holdAnother }
 }
 
 function appFor(actorId: string) {
@@ -194,7 +208,7 @@ describe('the workspace list of held actions', () => {
 	it('keeps a send that went out a day ago, and drops one older than 7 days', async () => {
 		const s = await setup(false)
 		const recent = await s.hold()
-		const old = await s.hold()
+		const old = await s.holdAnother()
 		await db
 			.update(heldSends)
 			.set({ status: 'released', settledAt: sql`now() - interval '25 hours'` })
@@ -210,7 +224,7 @@ describe('the workspace list of held actions', () => {
 	it('lists a cancelled action from the last 7 days with no buttons, and drops an older one', async () => {
 		const s = await setup(false)
 		const fresh = await s.hold()
-		const stale = await s.hold()
+		const stale = await s.holdAnother()
 		await db
 			.update(heldSends)
 			.set({ status: 'cancelled', settledAt: sql`now() - interval '2 hours'` })
