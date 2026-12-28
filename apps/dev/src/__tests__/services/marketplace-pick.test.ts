@@ -68,6 +68,7 @@ describe('summary email with a pick', () => {
 					securityCount: 0,
 					securitySince: null,
 					securityPath: null,
+					gettingStarted: [],
 					fresh: [],
 					freshCount: 0,
 					waiting: [

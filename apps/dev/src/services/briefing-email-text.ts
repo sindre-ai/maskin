@@ -5,6 +5,7 @@
  * workspace that has something to say:
  *
  *   security card (only says a security item needs you, never its title or sentence)
+ *   Getting started (a new person's first 3 weeks: up to 2 waiting chats from the Chief of Staff)
  *   New since yesterday (cards created in the last 24 hours, up to 2, hidden when empty)
  *   Waiting on you (up to 2 other top cards, each with its posted time and one button)
  *   Same as yesterday (a card that headed the last mail and has not changed, one grey line)
@@ -88,6 +89,7 @@ export interface SummaryEmail {
 	headers: Record<string, string>
 }
 
+const GETTING_STARTED_LINE = 'Chats from your Chief of Staff. Your answers set up your first jobs.'
 const SECURITY_TITLE = 'A security item needs you'
 const SECURITY_BUTTON = 'Open the security item'
 
@@ -171,6 +173,12 @@ export function mentionsText(m: DigestMentions): string {
 	return bits.join(' · ')
 }
 
+/** The grey line under an ask: "Prospector, posted 22 Dec 17:03" for a chat, "Posted 22 Dec 17:03" for a card. */
+function askedLine(q: DigestQuestion, timezone: string): string {
+	const when = postedLabel(q.at, timezone)
+	return q.askedBy ? `${q.askedBy}, posted ${when}` : `Posted ${when}`
+}
+
 function sameText(row: DigestSection['same'][number]): string {
 	return `Same as yesterday: ${row.title} (${row.days} ${row.days === 1 ? 'day' : 'days'})`
 }
@@ -214,12 +222,12 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 
 	// ── Plain text, every block in the same order ──
 	const textQuestion = (q: DigestQuestion, s: DigestSection, block: string) => [
-		`- ${s.workspaceName}: ${q.title} (Posted ${postedLabel(q.at, timezone)})`,
+		`- ${s.workspaceName}: ${q.title} (${askedLine(q, timezone)})`,
 		...buttonsOf(q, block).map((b) => `  ${b.label}: ${b.url}`),
 	]
 	const textSection = (s: DigestSection): string[] => {
 		const sec = securityLine(s, timezone)
-		const cards = multi ? [...s.fresh, ...s.waiting] : null
+		const cards = multi ? [...s.gettingStarted, ...s.fresh, ...s.waiting] : null
 		return [
 			...(multi ? ['', s.workspaceName] : []),
 			...(s.securityCount > 0
@@ -228,6 +236,14 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 			...(cards
 				? cards.flatMap((q) => ['', ...textQuestion(q, s, 'waiting')])
 				: [
+						...(s.gettingStarted.length > 0
+							? [
+									'',
+									'Getting started',
+									GETTING_STARTED_LINE,
+									...s.gettingStarted.flatMap((q) => textQuestion(q, s, 'waiting')),
+								]
+							: []),
 						...(s.fresh.length > 0
 							? ['', 'New since yesterday', ...s.fresh.flatMap((q) => textQuestion(q, s, 'new'))]
 							: []),
@@ -293,7 +309,7 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		questionCard({
 			workspace: s.workspaceName,
 			title: q.title,
-			posted: `Posted ${postedLabel(q.at, timezone)}`,
+			posted: askedLine(q, timezone),
 			buttons: buttonsOf(q, block),
 		})
 	const htmlSection = (s: DigestSection): string[] => {
@@ -313,10 +329,18 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 				: []),
 			...(multi
 				? [
+						...s.gettingStarted.map((q) => htmlQuestion(q, s, 'waiting')),
 						...s.fresh.map((q) => htmlQuestion(q, s, 'new')),
 						...s.waiting.map((q) => htmlQuestion(q, s, 'waiting')),
 					]
 				: [
+						...(s.gettingStarted.length > 0
+							? [
+									blockTitle('Getting started'),
+									greyLine(GETTING_STARTED_LINE, 0),
+									...s.gettingStarted.map((q) => htmlQuestion(q, s, 'waiting')),
+								]
+							: []),
 						...(s.fresh.length > 0
 							? [
 									blockTitle('New since yesterday'),
@@ -371,7 +395,8 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 				]
 			: []),
 	]
-	const firstTitle = sections.flatMap((s) => [...s.fresh, ...s.waiting])[0]?.title
+	const firstTitle = sections.flatMap((s) => [...s.gettingStarted, ...s.fresh, ...s.waiting])[0]
+		?.title
 	const preheader =
 		digest.securityCount > 0
 			? `${SECURITY_TITLE}${firstTitle ? `, ${firstTitle}` : ''}`

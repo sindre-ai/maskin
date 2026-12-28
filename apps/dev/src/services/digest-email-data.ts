@@ -25,15 +25,29 @@
  * minute) count once, and an approval of a tool call reads as plain words, never the raw tool name.
  * Muted workspaces are left out, and so is anything the person caused.
  *
- * Nothing here reads message text. A chat question is "{agent} asked you a question", built from
- * who sent the row, never from what the message says. A card's answers are the labels the agent
- * wrote on the card, not message text either.
+ * Getting started: for a person's first 3 weeks in a workspace, up to 2 waiting chats that the
+ * Chief of Staff started (found by who started the chat, no marker) are lifted out of "new" and
+ * "waiting" into their own block, newest first. They are still counted once in `total`.
+ *
+ * Nothing here reads message text. A chat question is the chat's stored title (the ask, cut at 80
+ * characters), or "{agent} is waiting for your reply" when the title is empty, the generic
+ * "{agent} has a question", or holds an address, a link or 5 or more digits. The first words of a
+ * message are never a fallback. A card's answers are the labels the agent wrote on the card, not
+ * message text either.
  */
 import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
-import { actors, notifications, objects, workspaceMembers, workspaces } from '@maskin/db/schema'
+import {
+	actors,
+	conversations,
+	notifications,
+	objects,
+	workspaceMembers,
+	workspaces,
+} from '@maskin/db/schema'
 import { FOR_YOU_KIND } from '@maskin/shared'
-import { and, asc, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { CHIEF_OF_STAFF_NAME } from '../lib/chief-of-staff'
 import { buildForYouItems } from '../lib/for-you-items'
 import { clipAtWord as clip } from './email-layout'
 
@@ -49,6 +63,11 @@ export const MAX_SAME_ROWS = 2
 export const MAX_ROWS_MULTI = 2
 /** Most workspace sections in one mail; the rest become one line. */
 export const MAX_SECTIONS = 5
+/** Most chats in the "Getting started" block, and how long a person counts as new (CTO ruling, 28 Dec). */
+export const MAX_GETTING_STARTED = 2
+export const GETTING_STARTED_DAYS = 21
+/** A chat's stored title is cut here (CTO ruling, 28 Dec). */
+export const CHAT_TITLE_MAX = 80
 const MAX_WORKSPACES = 25
 /** How many notification rows one person's digest reads at most; keeps a flooded inbox cheap. */
 const MAX_UPDATE_ROWS_READ = 300
@@ -75,8 +94,12 @@ export interface DigestQuestion {
 	sig: string
 	workspaceId: string
 	kind: 'card' | 'chat'
-	/** The card's headline, or "{agent} asked you a question". */
+	/** The card's headline, or a chat's stored title (cut at 80), or "{agent} is waiting for your reply". */
 	title: string
+	/** Chats only: who asked, for the grey line under the ask. Left out when the row is generic. */
+	askedBy?: string
+	/** Chats only: the Chief of Staff started this chat. */
+	fromChief?: boolean
 	/** When it was raised: the row's creation time (re-ranking never moves it). */
 	at: Date
 	/** App path without host or query. */
@@ -112,6 +135,8 @@ export interface DigestSection {
 	securitySince: Date | null
 	/** Where the security button lands: the card itself when there is one, else the workspace. */
 	securityPath: string | null
+	/** Chats from the Chief of Staff in the person's first weeks, at most MAX_GETTING_STARTED. */
+	gettingStarted: DigestQuestion[]
 	/** New cards, at most MAX_NEW_ROWS. */
 	fresh: DigestQuestion[]
 	/** How many new cards there are in all. */
@@ -185,6 +210,35 @@ export function answersFor(options: ReadonlyArray<{ label: string }> | undefined
 	return fits ? options.map((o) => ({ id: answerIdOf(o.label), label: o.label.trim() })) : []
 }
 
+/** A stored chat title that says nothing of its own, or may carry personal data. */
+const GENERIC_HAS_QUESTION = /^.{1,80}\s+has a question\.?$/i
+const HAS_ADDRESS = /\S+@\S+\.\S+/
+const HAS_LINK = /https?:\/\/|www\./i
+// 5 or more digits in a row, also when spaces, dots or dashes sit between them (a phone number).
+const HAS_DIGITS = /\d(?:[\s.-]?\d){4,}/
+
+/**
+ * The ask a chat row shows. The stored title, cut at 80 characters, unless it is empty, the
+ * generic "{agent} has a question", or holds an email address, a link or 5 or more digits: then
+ * "{agent} is waiting for your reply". Message text is never used.
+ */
+export function chatAsk(
+	storedTitle: string | null | undefined,
+	agentName: string | null | undefined,
+): { title: string; generic: boolean } {
+	const agent = agentName?.trim() || 'An agent'
+	const t = (storedTitle ?? '').replace(/\s+/g, ' ').trim()
+	const generic =
+		t === '' ||
+		GENERIC_HAS_QUESTION.test(t) ||
+		HAS_ADDRESS.test(t) ||
+		HAS_LINK.test(t) ||
+		HAS_DIGITS.test(t)
+	return generic
+		? { title: `${agent} is waiting for your reply`, generic: true }
+		: { title: clip(t, CHAT_TITLE_MAX), generic: false }
+}
+
 const TOOL_NOUNS: Record<string, string> = {
 	'google-calendar': 'calendar',
 	'google-drive': 'Drive',
@@ -251,7 +305,7 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 	const muted = new Set(input.mutedWorkspaceIds)
 
 	const memberships = await db
-		.select({ id: workspaces.id, name: workspaces.name })
+		.select({ id: workspaces.id, name: workspaces.name, joinedAt: workspaceMembers.joinedAt })
 		.from(workspaceMembers)
 		.innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
 		.where(eq(workspaceMembers.actorId, actorId))
@@ -312,10 +366,41 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 	}
 
 	// ── Chats where an agent asked and nobody has answered, inside the cap ──
+	// The row's ask is the chat's stored title (never message text). The Chief of Staff of each
+	// workspace is found by name, and a chat is "from the Chief of Staff" when it started it.
+	const chiefRows = await db
+		.select({ workspaceId: workspaceMembers.workspaceId, actorId: actors.id })
+		.from(workspaceMembers)
+		.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
+		.where(
+			and(
+				inArray(workspaceMembers.workspaceId, workspaceIds),
+				eq(actors.name, CHIEF_OF_STAFF_NAME),
+				eq(actors.type, 'agent'),
+			),
+		)
+	const chiefActors = new Map<string, Set<string>>()
+	for (const r of chiefRows) {
+		const set = chiefActors.get(r.workspaceId) ?? new Set<string>()
+		set.add(r.actorId)
+		chiefActors.set(r.workspaceId, set)
+	}
 	const questionRows = await db
-		.select({ n: notifications, sourceName: actors.name })
+		.select({
+			n: notifications,
+			sourceName: actors.name,
+			chatTitle: conversations.title,
+			chatStarter: conversations.createdBy,
+		})
 		.from(notifications)
 		.leftJoin(actors, eq(actors.id, notifications.sourceActorId))
+		.leftJoin(
+			conversations,
+			and(
+				sql`${conversations.id}::text = ${notifications.metadata}->>'conversation_id'`,
+				isNull(conversations.deletedAt),
+			),
+		)
 		.where(
 			and(
 				eq(notifications.targetActorId, actorId),
@@ -331,17 +416,20 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		.limit(MAX_QUESTION_ROWS_READ)
 	const questionIds = new Set(questionRows.map((r) => r.n.id))
 	const chatSeen = new Set<string>()
-	for (const { n, sourceName } of questionRows) {
+	for (const { n, sourceName, chatTitle, chatStarter } of questionRows) {
 		const conversationId = conversationIdOf((n.metadata ?? {}) as Meta)
 		if (!conversationId || chatSeen.has(conversationId)) continue
 		chatSeen.add(conversationId)
 		const list = questionsByWorkspace.get(n.workspaceId) ?? []
+		const ask = chatAsk(chatTitle, sourceName)
 		list.push({
 			key: `chat:${conversationId}`,
-			sig: 'chat',
+			sig: fingerprint(ask.title),
 			workspaceId: n.workspaceId,
 			kind: 'chat',
-			title: `${sourceName?.trim() || 'An agent'} asked you a question`,
+			title: ask.title,
+			askedBy: ask.generic ? undefined : sourceName?.trim() || 'An agent',
+			fromChief: chatStarter ? (chiefActors.get(n.workspaceId)?.has(chatStarter) ?? false) : false,
 			at: n.createdAt ?? now,
 			path: `/${n.workspaceId}/chats/${conversationId}`,
 			answers: [],
@@ -397,31 +485,47 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		name: string
 		questions: DigestQuestion[]
 		mentions: DigestMentions | null
+		joinedAt: Date | null
 	}
 	const raws: Raw[] = memberships.flatMap((w) => {
 		const questions = questionsByWorkspace.get(w.id) ?? []
 		const mentions = summariseMentions(mentionRowsByWorkspace.get(w.id) ?? [])
-		return questions.length > 0 || mentions ? [{ id: w.id, name: w.name, questions, mentions }] : []
+		return questions.length > 0 || mentions
+			? [{ id: w.id, name: w.name, questions, mentions, joinedAt: w.joinedAt }]
+			: []
 	})
 	const multi = raws.length > 1
 
 	const shaped = raws.map((raw) => {
 		const security = raw.questions.filter((q) => q.security)
-		const rest = raw.questions.filter((q) => !q.security)
+		const notSecurity = raw.questions.filter((q) => !q.security)
+		// A person's first 3 weeks in the workspace: their Chief of Staff's waiting chats get their own block.
+		const isFirstWeeks =
+			raw.joinedAt !== null &&
+			now.getTime() - raw.joinedAt.getTime() < GETTING_STARTED_DAYS * DAY_MS
+		const gettingStarted = isFirstWeeks
+			? notSecurity
+					.filter((q) => q.kind === 'chat' && q.fromChief)
+					.sort((a, b) => b.at.getTime() - a.at.getTime())
+					.slice(0, MAX_GETTING_STARTED)
+			: []
+		const startedSet = new Set(gettingStarted.map((q) => q.key))
+		const rest = notSecurity.filter((q) => !startedSet.has(q.key))
 		const isNew = (q: DigestQuestion) => q.at >= since
 		const isSame = (q: DigestQuestion) => !isNew(q) && lastHeaded[q.key] === q.sig
 		const allFresh = rest.filter(isNew)
 		const sameAll = rest.filter(isSame)
-		const maxFresh = multi ? Math.min(MAX_NEW_ROWS, MAX_ROWS_MULTI) : MAX_NEW_ROWS
-		const fresh = allFresh.slice(0, maxFresh)
-		const maxWaiting = multi ? Math.max(MAX_ROWS_MULTI - fresh.length, 0) : MAX_WAITING_ROWS
+		const room = multi ? Math.max(MAX_ROWS_MULTI - gettingStarted.length, 0) : MAX_NEW_ROWS
+		const fresh = allFresh.slice(0, Math.min(MAX_NEW_ROWS, room))
+		const maxWaiting = multi ? Math.max(room - fresh.length, 0) : MAX_WAITING_ROWS
 		const freshSet = new Set(fresh.map((q) => q.key))
 		const sameSet = new Set(sameAll.map((q) => q.key))
 		const waiting = rest
 			.filter((q) => !freshSet.has(q.key) && !sameSet.has(q.key))
 			.slice(0, maxWaiting)
 		const sameShown = sameAll.slice(0, multi ? 1 : MAX_SAME_ROWS)
-		const named = security.length + fresh.length + waiting.length + sameShown.length
+		const named =
+			security.length + gettingStarted.length + fresh.length + waiting.length + sameShown.length
 		const oldestSecurity = [...security].sort((a, b) => a.at.getTime() - b.at.getTime())[0]
 		const section: DigestSection = {
 			workspaceId: raw.id,
@@ -430,6 +534,7 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 			securityCount: security.length,
 			securitySince: oldestSecurity?.at ?? null,
 			securityPath: security.length === 1 ? (security[0]?.path ?? null) : null,
+			gettingStarted,
 			fresh,
 			freshCount: allFresh.length,
 			waiting,

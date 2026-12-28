@@ -551,11 +551,23 @@ describe('digest: what the mail lists', () => {
 	async function chat(
 		p: { actorId: string; workspaceId: string },
 		rows: Array<{ type: 'needs_input' | 'good_news'; status: string; at?: Date }>,
+		opts: { title?: string; chief?: boolean } = {},
 	) {
-		const agent = await insertActor(db, { type: 'agent', name: 'Strategist' })
-		const conversation = await insertConversation(db, p.workspaceId, p.actorId, {
-			title: 'A SECRET CHAT TITLE',
+		const agent = await insertActor(db, {
+			type: 'agent',
+			name: opts.chief ? 'Chief of Staff' : 'Strategist',
 		})
+		if (opts.chief) {
+			await db
+				.insert(workspaceMembers)
+				.values({ workspaceId: p.workspaceId, actorId: agent.id as string, role: 'member' })
+		}
+		const conversation = await insertConversation(
+			db,
+			p.workspaceId,
+			opts.chief ? (agent.id as string) : p.actorId,
+			{ title: opts.title ?? 'Strategist has a question' },
+		)
 		const conversationId = conversation?.id as string
 		await db.insert(conversationParticipants).values({ conversationId, actorId: p.actorId })
 		for (const r of rows) {
@@ -603,9 +615,11 @@ describe('digest: what the mail lists', () => {
 		return rows
 	}
 
-	it('counts cards and chat questions, and a chat row is "{agent} asked you a question"', async () => {
+	it('counts cards and chat questions, and a chat row is its stored title, never message text', async () => {
 		const p = await person({ daysOld: 30 }) // one For You card
-		const conversationId = await chat(p, [{ type: 'needs_input', status: 'pending' }])
+		const conversationId = await chat(p, [{ type: 'needs_input', status: 'pending' }], {
+			title: 'Approve the supplier list?',
+		})
 
 		const digest = await load(p.actorId)
 		expect(digest.waitingCount).toBe(2)
@@ -614,17 +628,93 @@ describe('digest: what the mail lists', () => {
 			(q) => q.kind === 'chat',
 		)
 		expect(chatRow).toMatchObject({
-			title: 'Strategist asked you a question',
+			title: 'Approve the supplier list?',
+			askedBy: 'Strategist',
 			path: `/${p.workspaceId}/chats/${conversationId}`,
 			answers: [],
 		})
-		// No message text and no chat title, ever.
+		// No message text, ever.
 		expect(JSON.stringify(digest)).not.toContain('SECRET')
 
 		await db.execute(
 			sql`UPDATE notifications SET status = 'resolved' WHERE metadata->>'conversation_id' = ${conversationId}`,
 		)
 		expect((await load(p.actorId)).waitingCount).toBe(1)
+	})
+
+	it('a chat with the generic title, or a title holding an address, link or 5 digits, reads as waiting for a reply', async () => {
+		const p = await person({ daysOld: 30, card: false })
+		await chat(p, [{ type: 'needs_input', status: 'pending' }], {
+			title: 'Strategist has a question',
+		})
+		await chat(p, [{ type: 'needs_input', status: 'pending' }], {
+			title: 'Reply to jacob@example.com',
+		})
+		await chat(p, [{ type: 'needs_input', status: 'pending' }], { title: 'Invoice 123456 paid?' })
+
+		const s = (await load(p.actorId)).sections[0]
+		const rows = [...(s?.fresh ?? []), ...(s?.waiting ?? [])]
+		expect(rows).toHaveLength(2)
+		for (const r of rows) {
+			expect(r.title).toBe('Strategist is waiting for your reply')
+			expect(r.askedBy).toBeUndefined()
+		}
+		expect(s?.total).toBe(3)
+	})
+
+	it('Getting started holds up to 2 waiting chats the Chief of Staff started, in the first 3 weeks', async () => {
+		const p = await person({ daysOld: 30, card: false })
+		await db.execute(
+			sql`UPDATE workspace_members SET joined_at = ${new Date(NOW.getTime() - 5 * DAY).toISOString()} WHERE actor_id = ${p.actorId} AND workspace_id = ${p.workspaceId}`,
+		)
+		const older = await chat(
+			p,
+			[{ type: 'needs_input', status: 'pending', at: new Date(NOW.getTime() - 3 * DAY) }],
+			{ title: 'Which tool should we connect first?', chief: true },
+		)
+		const newer = await chat(
+			p,
+			[{ type: 'needs_input', status: 'pending', at: new Date(NOW.getTime() - 2 * DAY) }],
+			{ title: 'What job should we hand over first?', chief: true },
+		)
+		await chat(
+			p,
+			[{ type: 'needs_input', status: 'pending', at: new Date(NOW.getTime() - 1 * DAY) }],
+			{ title: 'Is your customer list right?', chief: true },
+		)
+		// Someone else's chat is not part of Getting started.
+		await chat(p, [{ type: 'needs_input', status: 'pending' }], { title: 'Approve the plan?' })
+
+		const digest = await load(p.actorId)
+		const s = digest.sections[0]
+		expect(s?.gettingStarted.map((q) => q.title)).toEqual([
+			'Is your customer list right?',
+			'What job should we hand over first?',
+		])
+		expect(s?.gettingStarted.map((q) => q.path)).toContain(`/${p.workspaceId}/chats/${newer}`)
+		expect(s?.gettingStarted.map((q) => q.path)).not.toContain(`/${p.workspaceId}/chats/${older}`)
+		// The third Chief of Staff chat falls to the usual rows, nothing is counted twice.
+		const named = [...(s?.fresh ?? []), ...(s?.waiting ?? [])].map((q) => q.title)
+		expect(named).toContain('Approve the plan?')
+		expect(digest.waitingCount).toBe(4)
+		expect((s?.gettingStarted.length ?? 0) + named.length + (s?.more ?? 0)).toBe(4)
+	})
+
+	it('Getting started is empty after the first 3 weeks, and the chats sit in the usual rows', async () => {
+		const p = await person({ daysOld: 60, card: false })
+		await db.execute(
+			sql`UPDATE workspace_members SET joined_at = ${new Date(NOW.getTime() - 22 * DAY).toISOString()} WHERE actor_id = ${p.actorId} AND workspace_id = ${p.workspaceId}`,
+		)
+		await chat(p, [{ type: 'needs_input', status: 'pending' }], {
+			title: 'Which tool should we connect first?',
+			chief: true,
+		})
+
+		const s = (await load(p.actorId)).sections[0]
+		expect(s?.gettingStarted).toEqual([])
+		expect([...(s?.fresh ?? []), ...(s?.waiting ?? [])].map((q) => q.title)).toEqual([
+			'Which tool should we connect first?',
+		])
 	})
 
 	it('leaves out and does not count a card or chat question older than 14 days', async () => {

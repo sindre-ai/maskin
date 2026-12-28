@@ -36,6 +36,7 @@ function section(over: Partial<DigestSection> = {}): DigestSection {
 		securityCount: 0,
 		securitySince: null,
 		securityPath: null,
+		gettingStarted: [],
 		fresh: [],
 		freshCount: 0,
 		waiting: [question()],
@@ -215,18 +216,69 @@ describe('buildSummaryEmail', () => {
 		expect(m.text).toContain('Send all 9: https://app.maskin.test/')
 	})
 
-	it('a chat question is a Reply button, and the chat text is never read', () => {
+	it('a chat question shows its ask, who asked and when, with a Reply button', () => {
 		const chat = question({
 			kind: 'chat',
-			title: 'Strategist asked you a question',
+			title: 'Which tool should we connect first?',
+			askedBy: 'Prospector',
 			path: `/${WS}/chats/cccccccc-cccc-4ccc-8ccc-cccccccccccc`,
 		})
 		const m = mail(digest([section({ waiting: [chat] })]))
-		expect(m.html).toContain('Strategist asked you a question')
+		expect(m.html).toContain('Which tool should we connect first?')
+		expect(m.html).toContain('Prospector, posted 22 Dec 17:03')
 		expect(m.html).toContain('>Reply</a>')
 		expect(m.html).toContain(
 			'/chats/cccccccc-cccc-4ccc-8ccc-cccccccccccc?surface=email&amp;block=waiting',
 		)
+		expect(m.text).toContain(
+			'Which tool should we connect first? (Prospector, posted 22 Dec 17:03)',
+		)
+		expect(m.html).not.toContain('has a question')
+		expect(m.html).not.toContain('asked you a question')
+	})
+
+	it('a generic chat row says the agent waits for a reply, with no asker line', () => {
+		const chat = question({
+			kind: 'chat',
+			title: 'Strategist is waiting for your reply',
+			path: `/${WS}/chats/cccccccc-cccc-4ccc-8ccc-cccccccccccc`,
+		})
+		const m = mail(digest([section({ waiting: [chat] })]))
+		expect(m.html).toContain('Strategist is waiting for your reply')
+		expect(m.html).toContain('Posted 22 Dec 17:03')
+		expect(m.html).toContain('>Reply</a>')
+	})
+
+	it('Getting started sits above Waiting on you, below the security card, with a Reply button', () => {
+		const started = question({
+			key: 'chat:1',
+			kind: 'chat',
+			title: 'Which tool should we connect first?',
+			askedBy: 'Chief of Staff',
+			fromChief: true,
+			path: `/${WS}/chats/cccccccc-cccc-4ccc-8ccc-cccccccccccc`,
+		})
+		const m = mail(
+			digest([
+				section({ securityCount: 1, total: 3, gettingStarted: [started], waiting: [question()] }),
+			]),
+		)
+		const sec = m.html.indexOf('A security item needs you')
+		const gs = m.html.indexOf('Getting started')
+		const wait = m.html.indexOf('Waiting on you')
+		expect(sec).toBeGreaterThan(-1)
+		expect(gs).toBeGreaterThan(sec)
+		expect(wait).toBeGreaterThan(gs)
+		expect(m.html).toContain('Chats from your Chief of Staff.')
+		expect(m.html).toContain('Chief of Staff, posted 22 Dec 17:03')
+		expect(m.text.indexOf('Getting started')).toBeLessThan(m.text.indexOf('Waiting on you'))
+		expect(m.text).toContain('Chats from your Chief of Staff.')
+	})
+
+	it('Getting started is not rendered when it has no chats', () => {
+		const m = mail(digest([section()]))
+		expect(m.html).not.toContain('Getting started')
+		expect(m.text).not.toContain('Getting started')
 	})
 
 	it('shows the workspace in grey above each title', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	answerIdOf,
 	answersFor,
+	chatAsk,
 	plainToolName,
 	summariseMentions,
 } from '../../services/digest-email-data'
@@ -72,5 +73,48 @@ describe('summariseMentions', () => {
 
 	it('is null when there is nothing to say', () => {
 		expect(summariseMentions([])).toBeNull()
+	})
+})
+
+describe('chatAsk', () => {
+	it('shows the stored title', () => {
+		expect(chatAsk('Which tool should we connect first?', 'Chief of Staff')).toEqual({
+			title: 'Which tool should we connect first?',
+			generic: false,
+		})
+	})
+
+	it('cuts a long title at 80 characters', () => {
+		const long = `${'Should we connect the shared mailbox before the calendar '.repeat(3)}now`
+		const { title, generic } = chatAsk(long, 'Chief of Staff')
+		expect(generic).toBe(false)
+		expect(title.length).toBeLessThanOrEqual(80)
+		expect(title.endsWith('…')).toBe(true)
+	})
+
+	it.each([
+		['empty', ''],
+		['blank', '   '],
+		['the generic title', 'Strategist has a question'],
+		['the generic title in other case', 'strategist HAS A QUESTION'],
+		['an email address', 'Reply to jacob@example.com?'],
+		['a link', 'Check https://example.com/x first'],
+		['a link without a scheme', 'Read www.example.com'],
+		['5 digits in a row', 'Pay invoice 12345?'],
+		['a phone number with spaces', 'Call 12 34 56 78?'],
+	])('is generic when the title is %s', (_label, title) => {
+		expect(chatAsk(title, 'Strategist')).toEqual({
+			title: 'Strategist is waiting for your reply',
+			generic: true,
+		})
+	})
+
+	it('is generic for a missing title and names an unknown agent as An agent', () => {
+		expect(chatAsk(null, null).title).toBe('An agent is waiting for your reply')
+		expect(chatAsk(undefined, '  ').generic).toBe(true)
+	})
+
+	it('keeps a title with up to 4 digits', () => {
+		expect(chatAsk('Move the 2026 plan to Q1?', 'Strategist').generic).toBe(false)
 	})
 })
