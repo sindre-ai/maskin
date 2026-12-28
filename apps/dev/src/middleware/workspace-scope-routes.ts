@@ -28,6 +28,7 @@ export type ResourceTable =
 	| 'installed_loops'
 	| 'mandates'
 	| 'workspace_invitations'
+	| 'work_items'
 
 export type ResourceRule = {
 	/** Path with `:name` for the parameter that holds the id. Matched from the start of the path. */
@@ -35,6 +36,8 @@ export type ResourceRule = {
 	/** The parameter name in the pattern that holds the id. */
 	param: string
 	table: ResourceTable
+	/** Tried when the id is not in `table`: the path id may name either of two kinds of resource. */
+	alsoTable?: ResourceTable
 }
 
 /** Most specific first: the first rule that matches wins. */
@@ -42,6 +45,8 @@ export const RESOURCE_ROUTES: ResourceRule[] = [
 	{ pattern: '/api/files/uploads/:id', param: 'id', table: 'file_uploads' },
 	{ pattern: '/api/files/:id', param: 'id', table: 'files' },
 	{ pattern: '/api/objects/:id', param: 'id', table: 'objects' },
+	// The id is an attempt (work_items) or an object, see routes/work.ts.
+	{ pattern: '/api/work/:id', param: 'id', table: 'work_items', alsoTable: 'objects' },
 	{ pattern: '/api/held-sends/:id', param: 'id', table: 'held_sends' },
 	{ pattern: '/api/triggers/:id', param: 'id', table: 'triggers' },
 	{ pattern: '/api/trash/:id', param: 'id', table: 'trash' },
@@ -171,6 +176,11 @@ export const PER_CALL_ROUTES: OwnerRoute[] = [
 	{
 		prefix: '/api/desktop',
 		reason: 'Polls the desktop helper while it restarts.',
+	},
+	{
+		prefix: '/api/events/export',
+		reason:
+			'Streams the history file: the body is read after the handler returns, when a request transaction has already committed.',
 	},
 ]
 

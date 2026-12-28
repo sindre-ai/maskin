@@ -156,7 +156,16 @@ describe.each(CORE_TABLES)('cross-workspace isolation on %s', (table) => {
 			tx.unsafe(`update ${table} set ${column} = ${column} where workspace_id = '${wsB}'`),
 		)
 		expect(result.count).toBe(0)
-		// Without a filter, the update still only reaches A's own rows.
+		// Without a filter, the update still only reaches A's own rows. Events are append-only
+		// (migration 0207_events_append_only): an update that matches a row is an error for anyone, so
+		// for events the unfiltered case is "every row that is not A's", which must still be zero.
+		if (table === 'events') {
+			const others = await asRuntime(wsA, (tx) =>
+				tx.unsafe(`update ${table} set ${column} = ${column} where workspace_id <> '${wsA}'`),
+			)
+			expect(others.count).toBe(0)
+			return
+		}
 		const all = await asRuntime(wsA, (tx) => tx.unsafe(`update ${table} set ${column} = ${column}`))
 		const [mine] = await sql.unsafe(
 			`select count(*)::int as n from ${table} where workspace_id = '${wsA}'`,

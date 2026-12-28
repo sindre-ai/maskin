@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { sessions } from '@maskin/db/schema'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { logger } from '../lib/logger'
+import { ownerDbFor } from '../lib/request-scope'
 import { continueEndedSession } from './session-continue'
 import { TERMINAL_STATUSES } from './session-lifecycle'
 import type { SessionManager } from './session-manager'
@@ -155,8 +156,11 @@ async function deliverToSubSession(
 
 	if (STARTING_STATUSES.includes(latest.status)) {
 		// Not waited for: the start can take minutes and the reply is already posted.
-		void deliverHeldReply(deps, latest.id, args).catch((err: unknown) =>
-			logger.error('Held thread reply failed', { session_id: latest.id, error: String(err) }),
+		// The wait outlives the request: its transaction is closed by then, so the polling reads on
+		// the owner connection (lib/request-scope.ts). The reply is already posted.
+		void deliverHeldReply({ ...deps, db: ownerDbFor(deps.db) }, latest.id, args).catch(
+			(err: unknown) =>
+				logger.error('Held thread reply failed', { session_id: latest.id, error: String(err) }),
 		)
 		return { mode: 'held', session_id: latest.id }
 	}

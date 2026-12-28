@@ -30,10 +30,18 @@ const OVERRIDES: Record<string, Record<string, string>> = {
 	live_activity_tokens: { kind: `'update'` },
 	// A check wants a dotted lowercase name.
 	readings: { measure: `'a.b'` },
+	// A check wants the last event id at or after the first.
+	event_seals: { from_event_id: '1', to_event_id: '1' },
 }
 // Tables a trigger keeps append-only: updating or deleting their rows is an error for anyone, so
 // only reads and cross-workspace attempts (which touch zero rows) are checked.
-const APPEND_ONLY = new Set(['credential_chain_snapshots', 'readings'])
+const APPEND_ONLY = new Set([
+	'credential_chain_snapshots',
+	'readings',
+	'event_seals',
+	// Append-only since migration 0207_events_append_only (main).
+	'events',
+])
 // Tables whose policy reaches the workspace through workspace_members (actors) or through actors
 // (api_keys, migration 0208). Their rows are not tied to a workspace by a column.
 const MEMBER_KEYED = ['actors', 'api_keys', 'slack_user_links', 'support_relay_pairs']
@@ -250,6 +258,10 @@ describe('every table that holds workspace data, on the runtime login', () => {
 			'messages',
 			'session_logs',
 			'relationships',
+			// Added by main after the bet branched (migration 0214 covers them).
+			'work_items',
+			'work_item_claims',
+			'event_seals',
 		]) {
 			expect(names).toContain(t)
 		}
