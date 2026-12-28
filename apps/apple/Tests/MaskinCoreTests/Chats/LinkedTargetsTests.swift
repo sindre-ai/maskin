@@ -49,6 +49,34 @@ struct LinkedTargetsTests {
 		#expect(LinkScanCaches.segments.peek(text) != nil)
 	}
 
+	@Test("web card parts, chip text and chip addresses are scanned once per text")
+	func webLinkScansAreCached() {
+		let text = "Look at\nhttps://example.com/report\nand https://example.org/a too"
+		let parts = LinkScanCache<[LinkCards.Part]?>()
+		let first = LinkCards.parts(of: text, cache: parts)
+		for _ in 0..<20 { #expect(LinkCards.parts(of: text, cache: parts) == first) }
+		#expect(first == [.text("Look at"), .card("https://example.com/report"), .text("and https://example.org/a too")])
+		#expect(parts.computeCount == 1)
+
+		// A text with no card line is remembered as such, and still answers nil.
+		let plain = "no address here"
+		let none = LinkScanCache<[LinkCards.Part]?>()
+		for _ in 0..<3 { #expect(LinkCards.parts(of: plain, cache: none) == nil) }
+		#expect(none.computeCount == 1)
+
+		let chips = LinkScanCache<String>()
+		let written = LinkCards.chipMarkdown(text, cache: chips)
+		for _ in 0..<20 { #expect(LinkCards.chipMarkdown(text, cache: chips) == written) }
+		#expect(written.contains("[https://example.org/a](https://example.org/a)"))
+		#expect(chips.computeCount == 1)
+
+		let addresses = LinkScanCache<Set<String>>()
+		let found = LinkCards.chipAddresses(in: text, cache: addresses)
+		for _ in 0..<20 { #expect(LinkCards.chipAddresses(in: text, cache: addresses) == found) }
+		#expect(found == ["https://example.com/report", "https://example.org/a"])
+		#expect(addresses.computeCount == 1)
+	}
+
 	@Test("finds objects and files in links of every shape, once each, in order")
 	func extraction() {
 		let text = """

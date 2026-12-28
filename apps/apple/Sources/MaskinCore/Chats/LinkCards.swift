@@ -112,6 +112,16 @@ public enum LinkCards {
 	/// The message as text and cards, or nil when no line is a card. The first three address lines are cards;
 	/// fenced code is never touched.
 	public static func parts(of markdown: String) -> [Part]? {
+		parts(of: markdown, cache: LinkScanCaches.cardParts)
+	}
+
+	/// A message row asks on every render of the thread, and each ask is a regex pass per line; the answer
+	/// is remembered by text (Sentry MASKIN-IOS-1J).
+	static func parts(of markdown: String, cache: LinkScanCache<[Part]?>) -> [Part]? {
+		cache.value(for: markdown) { scanParts(of: markdown) }
+	}
+
+	private static func scanParts(of markdown: String) -> [Part]? {
 		var parts: [Part] = []
 		var pending: [String] = []
 		var cards = 0
@@ -145,6 +155,14 @@ public enum LinkCards {
 	/// The text with each bare web address inside it written as a link to itself, so it draws as a chip. An
 	/// address that is already a link (with words or not), and anything in code, is left as it is.
 	public static func chipMarkdown(_ markdown: String) -> String {
+		chipMarkdown(markdown, cache: LinkScanCaches.chipMarkdown)
+	}
+
+	static func chipMarkdown(_ markdown: String, cache: LinkScanCache<String>) -> String {
+		cache.value(for: markdown) { scanChipMarkdown(markdown) }
+	}
+
+	private static func scanChipMarkdown(_ markdown: String) -> String {
 		var text = markdown
 		for link in LinkScanner.links(in: markdown).reversed() where !link.isImage {
 			let written = markdown[link.range]
@@ -158,6 +176,14 @@ public enum LinkCards {
 	/// The web addresses a sentence shows as chips: those written as the address itself, never words the sender
 	/// linked. The chip is told apart from linked words by this set.
 	public static func chipAddresses(in markdown: String) -> Set<String> {
+		chipAddresses(in: markdown, cache: LinkScanCaches.chipAddresses)
+	}
+
+	static func chipAddresses(in markdown: String, cache: LinkScanCache<Set<String>>) -> Set<String> {
+		cache.value(for: markdown) { scanChipAddresses(in: markdown) }
+	}
+
+	private static func scanChipAddresses(in markdown: String) -> Set<String> {
 		var found = Set<String>()
 		for link in LinkScanner.links(in: markdown) where !link.isImage && isWebAddress(link.href) {
 			let written = String(markdown[link.range])
