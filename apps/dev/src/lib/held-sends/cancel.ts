@@ -350,6 +350,8 @@ export async function putBackRow(
 		if (!held.mandateId || !held.droppedFromTier || !held.droppedToTier) {
 			return { ok: false as const, reason: 'nothing_to_restore' as const }
 		}
+		// The agent the row belongs to. After the move there is no row to read it from.
+		let rowAgentId: string | null = held.agentId
 		if (await isWorkspaceMoved(tx, held.workspaceId)) {
 			// After the move the named row is a grant (or the grants a row became).
 			const restored = await restoreNamedRow(tx, {
@@ -366,6 +368,7 @@ export async function putBackRow(
 			if (!row || row.tier !== held.droppedToTier) {
 				return { ok: false as const, reason: 'row_changed' as const }
 			}
+			rowAgentId = row.agentId
 			await tx
 				.update(mandates)
 				.set({
@@ -398,7 +401,7 @@ export async function putBackRow(
 			ok: true as const,
 			tier: held.droppedFromTier,
 			held,
-			agentId: row.agentId,
+			agentId: rowAgentId,
 			from: held.droppedToTier,
 		}
 	})
