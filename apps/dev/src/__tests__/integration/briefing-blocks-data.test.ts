@@ -114,7 +114,7 @@ describe('briefing blocks: goals', () => {
 		const target = (title: string, driver: string, metadata: Record<string, unknown>, extra = {}) =>
 			insertObject(db, workspaceId, agentId, {
 				type: 'target',
-				status: 'active',
+				status: 'open',
 				title,
 				driver,
 				metadata,
@@ -145,6 +145,13 @@ describe('briefing blocks: goals', () => {
 			source: 'query:{"type":"contact"}',
 		})
 		await target('Dropped', personId, { actual: 0, target: 5 }, { status: 'dropped' })
+		await target(
+			'Already hit',
+			personId,
+			{ actual: 5, target: 5 },
+			{ status: 'hit', updatedAt: stale },
+		)
+		await target('Missed', personId, { actual: 1, target: 5, deadline: soon }, { status: 'missed' })
 		await target('No number', personId, { target: 5 })
 
 		const { goals } = await loadBriefingBlocks(db, {

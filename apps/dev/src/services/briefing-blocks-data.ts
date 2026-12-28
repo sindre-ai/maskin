@@ -15,7 +15,7 @@
 import type { Database } from '@maskin/db'
 import { actors, objects } from '@maskin/db/schema'
 import { TARGET_TYPE } from '@maskin/ext-targets/shared'
-import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 
 /** Most agent rows under the tiles. */
 export const MAX_AGENT_ROWS = 3
@@ -23,8 +23,8 @@ export const MAX_AGENT_ROWS = 3
 export const MAX_GOALS = 3
 /** A goal due within this many days and under half done is "At risk". */
 export const AT_RISK_DAYS = 14
-/** Targets in these statuses are not shown anywhere, as on the flow page. */
-const HIDDEN_TARGET_STATUSES = ['dropped', 'archived']
+/** Only open targets are shown: hit, missed, dropped and archived goals are finished, so no chip fits them. */
+const OPEN_TARGET_STATUS = 'open'
 const DAY_MS = 86_400_000
 
 export interface LastDayTiles {
@@ -279,7 +279,7 @@ async function loadGoals(
 				eq(objects.type, TARGET_TYPE),
 				eq(objects.driver, actorId),
 				inArray(objects.workspaceId, workspaceIds),
-				notInArray(objects.status, HIDDEN_TARGET_STATUSES),
+				eq(objects.status, OPEN_TARGET_STATUS),
 			),
 		)
 		.orderBy(desc(objects.updatedAt), asc(objects.id))

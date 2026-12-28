@@ -20,9 +20,8 @@ import type {
 } from './briefing-blocks-data'
 import { FONT, clipAtWord, escapeHtml } from './email-layout'
 
-/** The app's brand blue. Text links use LINK_DARK on the dark card, where the blue is too dim. */
+/** The app's brand blue. Dark-mode link colour (#6a8cff) lives in the m-lk class in email-layout. */
 export const BRAND_BLUE = '#2545c8'
-export const LINK_DARK = '#6a8cff'
 
 const INK = '#10131a'
 const MUTED = '#5a6372'
@@ -209,7 +208,7 @@ export function goalsHtml(
 	const rows = goals
 		.map(
 			(g, i) =>
-				`<div style="padding-top: ${i === 0 ? 0 : 18}px;"><a class="m-text" href="${escapeHtml(urlFor(g.path))}" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; font-weight: 700; color: ${INK}; text-decoration: none;">${escapeHtml(goalHeadline(g))}</a></div><div style="padding: 8px 0;">${bar(g.percent)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${stateChip(g.state)} ${escapeHtml(goalLine(g, timezone))}</div>`,
+				`<div style="padding-top: ${i === 0 ? 0 : 18}px;"><a class="m-lk" href="${escapeHtml(urlFor(g.path))}" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; font-weight: 700; color: ${INK}; text-decoration: none;">${escapeHtml(goalHeadline(g))}</a></div><div style="padding: 8px 0;">${bar(g.percent)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${stateChip(g.state)} ${escapeHtml(goalLine(g, timezone))}</div>`,
 		)
 		.join('')
 	return [
