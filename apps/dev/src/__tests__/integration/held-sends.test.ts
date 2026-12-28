@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import {
 	events,
+	capabilityGrants,
 	checkEvalCases,
 	checkResults,
 	heldSends,
@@ -9,7 +10,9 @@ import {
 	mandates,
 	objects,
 	workspaceMembers,
+	workspaces,
 } from '@maskin/db/schema'
+import { GRANT_MARKED_WRONG_ACTION } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { capturePosthogEventMock } = vi.hoisted(() => ({
@@ -35,6 +38,7 @@ import {
 	unregisterHeldSendSender,
 } from '../../lib/held-sends/release'
 import { dropRowForResendSignal } from '../../lib/held-sends/signals'
+import { GRANTS_MOVED_KEY } from '../../lib/mandates/moved-marker'
 import { setMandateRow } from '../../lib/mandates/rows'
 import { buildObjectPreview } from '../../lib/object-preview'
 import { applyObjectUpdate } from '../../lib/object-update'
@@ -830,6 +834,150 @@ describe('it should not have gone', () => {
 			}),
 		).toEqual({ ok: false, reason: 'not_found' })
 		expect(await tierOf(s.rowId)).toBe('do_and_tell')
+	})
+})
+
+describe('Mark wrong on a workspace that has moved to grants', () => {
+	/** A send that went out under the old rows, then the workspace moves: the tap meets grants. */
+	async function releasedOnMoved(s: Setup) {
+		useSender()
+		const held = await hold(s)
+		await windowPasses(held.id)
+		await releaseDueSends(db)
+		await db
+			.update(workspaces)
+			.set({ settings: { [GRANTS_MOVED_KEY]: new Date().toISOString() } })
+			.where(eq(workspaces.id, s.workspace.id))
+		return held
+	}
+
+	const grant = (
+		s: Setup,
+		agentId: string | null,
+		capability: string,
+		rung: 'off' | 'read' | 'ask' | 'check_then_do' | 'do_and_tell' | 'do',
+	) =>
+		db.insert(capabilityGrants).values({
+			workspaceId: s.workspace.id,
+			agentId,
+			capability,
+			rung,
+			source: 'starting',
+		})
+
+	const rungOf = async (s: Setup, agentId: string | null, capability: string) =>
+		(
+			await db
+				.select()
+				.from(capabilityGrants)
+				.where(eq(capabilityGrants.workspaceId, s.workspace.id))
+		).find((g) => g.agentId === agentId && g.capability === capability && !g.narrows)?.rung
+
+	const restarts = async (s: Setup) =>
+		db
+			.select()
+			.from(events)
+			.where(
+				and(eq(events.workspaceId, s.workspace.id), eq(events.action, GRANT_MARKED_WRONG_ACTION)),
+			)
+
+	it('sets that one grant to Ask, leaves the same agent and other agents alone, and restarts the count once', async () => {
+		const s = await setup()
+		const held = await releasedOnMoved(s)
+		const other = await agentIn(s.workspace.id, 'Other')
+		await grant(s, s.author.id, 'email', 'do')
+		await grant(s, s.author.id, 'slack_message', 'do_and_tell')
+		await grant(s, other.id, 'email', 'do')
+
+		expect(
+			await markNotGone(db, { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human }),
+		).toEqual({ ok: true, drop: { result: 'dropped', from: 'do', to: 'ask' } })
+		expect(await rungOf(s, s.author.id, 'email')).toBe('ask')
+		expect(await rungOf(s, s.author.id, 'slack_message')).toBe('do_and_tell')
+		expect(await rungOf(s, other.id, 'email')).toBe('do')
+		// The old row is not the thing that dropped.
+		expect(await tierOf(s.rowId)).toBe('do_and_tell')
+		const marked = await restarts(s)
+		expect(marked).toHaveLength(1)
+		expect(marked[0]?.data).toMatchObject({
+			held_send_id: held.id,
+			agent_id: s.author.id,
+			capability: 'email',
+			from: 'do',
+			to: 'ask',
+		})
+
+		// The tap again changes nothing and writes no second restart.
+		expect(
+			await markNotGone(db, { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human }),
+		).toEqual({ ok: true, drop: { result: 'already_dropped' } })
+		expect(await restarts(s)).toHaveLength(1)
+		// A bounce on the same action drops nothing more.
+		expect(
+			await dropRowForActionId(db, {
+				workspaceId: s.workspace.id,
+				actionId: held.id,
+				cause: 'bounced',
+			}),
+		).toEqual({ result: 'already_dropped' })
+	})
+
+	it.each(['ask', 'off', 'read'] as const)(
+		'leaves a grant that is already %s as it is and only restarts the count',
+		async (rung) => {
+			const s = await setup()
+			const held = await releasedOnMoved(s)
+			await grant(s, s.author.id, 'email', rung)
+			expect(
+				await markNotGone(db, {
+					workspaceId: s.workspace.id,
+					heldSendId: held.id,
+					actorId: s.human,
+				}),
+			).toEqual({ ok: true, drop: { result: 'nothing_to_drop' } })
+			expect(await rungOf(s, s.author.id, 'email')).toBe(rung)
+			expect(await restarts(s)).toHaveLength(1)
+		},
+	)
+
+	it('gives an agent on the default row its own grant at Ask and leaves the default for everyone else', async () => {
+		const s = await setup()
+		const held = await releasedOnMoved(s)
+		await grant(s, null, 'email', 'do')
+		expect(
+			await markNotGone(db, { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human }),
+		).toEqual({ ok: true, drop: { result: 'dropped', from: 'do', to: 'ask' } })
+		expect(await rungOf(s, s.author.id, 'email')).toBe('ask')
+		expect(await rungOf(s, null, 'email')).toBe('do')
+	})
+
+	it('is a person only: an agent changes nothing and restarts nothing', async () => {
+		const s = await setup()
+		const held = await releasedOnMoved(s)
+		await grant(s, s.author.id, 'email', 'do')
+		expect(
+			await markNotGone(db, {
+				workspaceId: s.workspace.id,
+				heldSendId: held.id,
+				actorId: s.author.id,
+			}),
+		).toEqual({ ok: false, reason: 'not_allowed' })
+		expect(await rungOf(s, s.author.id, 'email')).toBe('do')
+		expect(await restarts(s)).toHaveLength(0)
+	})
+
+	it('is still refused before the send has gone out', async () => {
+		const s = await setup()
+		const held = await hold(s)
+		await db
+			.update(workspaces)
+			.set({ settings: { [GRANTS_MOVED_KEY]: new Date().toISOString() } })
+			.where(eq(workspaces.id, s.workspace.id))
+		await grant(s, s.author.id, 'email', 'do')
+		expect(
+			await markNotGone(db, { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human }),
+		).toEqual({ ok: false, reason: 'not_released' })
+		expect(await rungOf(s, s.author.id, 'email')).toBe('do')
 	})
 })
 
