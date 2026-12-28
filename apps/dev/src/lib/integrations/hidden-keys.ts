@@ -38,13 +38,19 @@ export type RealKeyReason =
 	| 'plain_http'
 	/** A token named in a tool server's settings whose server is not an https address. */
 	| 'tool_server_not_https'
+	/** A platform key whose address is plain http (local development): the engine cannot swap into it. */
+	| 'platform_not_https'
 
 export interface LaunchKeyPlan {
 	/** The launch environment with every hidden key removed. */
 	env: Record<string, string>
 	secrets: HiddenSecret[]
 	/** Keys that stay in the box with their real value, and why. Names only. */
-	keptReal: Array<{ name: string; kind: 'saved_key' | 'tool_token'; reason: RealKeyReason }>
+	keptReal: Array<{
+		name: string
+		kind: 'saved_key' | 'tool_token' | 'platform_key'
+		reason: RealKeyReason
+	}>
 	/** The one launch log line's fields. */
 	counts: LaunchKeyCounts
 }
@@ -58,6 +64,8 @@ export interface LaunchKeyCounts {
 	realKeys: number
 	realSavedKeys: number
 	realToolTokens: number
+	/** Of the real keys: the Maskin session key and the Claude token, when they stay real. */
+	realPlatformKeys: number
 	/** Of the real saved keys: how many are marked "needs sites" or plain http. */
 	needsSites: number
 	plainHttp: number
@@ -76,7 +84,26 @@ export interface PlanLaunchKeysInput {
 	toolTokenNames: ReadonlySet<string>
 	/** Every tool server map that reaches the box (agent and session), as stored JSON. */
 	servers: readonly unknown[]
+	/**
+	 * Keys the platform puts in the box itself (the Maskin session key, the Claude token), by env
+	 * var name, each with the https host it may go to. Null hosts: no https address to declare.
+	 */
+	platformKeys?: ReadonlyArray<{ name: string; hosts: string[] | null }>
 }
+
+/** Where the Maskin session key may go: the https host of the Maskin API address, else null. */
+export function hostsForMaskinApi(apiUrl: string): string[] | null {
+	if (!apiUrl.startsWith('https://')) return null
+	const parsed = parseKeySite(apiUrl)
+	return parsed.kind === 'https' && !parsed.host.startsWith('*.') ? [parsed.host] : null
+}
+
+/**
+ * The hosts the Claude login token may go to. Run 2 of the key test proved api.anthropic.com. Any
+ * other host Claude Code needs with this token is added here once the throwaway-box run has listed
+ * them: a stand-in sent anywhere else is blocked by the engine, not leaked.
+ */
+export const CLAUDE_TOKEN_HOSTS: readonly string[] = ['api.anthropic.com']
 
 /**
  * The https host a tool server entry calls, when it is an http entry with an https url. Anything
@@ -158,13 +185,30 @@ export function planLaunchKeys(input: PlanLaunchKeysInput): LaunchKeyPlan {
 		}
 	}
 
+	for (const { name, hosts } of input.platformKeys ?? []) {
+		const value = input.env[name]
+		if (value === undefined) continue
+		if (input.enabled && hosts && hosts.length > 0 && value.length > 0) {
+			secrets.push({ name, value, hosts })
+			delete env[name]
+		} else {
+			keptReal.push({
+				name,
+				kind: 'platform_key',
+				reason: input.enabled ? 'platform_not_https' : 'switch_off',
+			})
+		}
+	}
+
 	const realSaved = keptReal.filter((k) => k.kind === 'saved_key')
+	const realTool = keptReal.filter((k) => k.kind === 'tool_token')
 	const counts: LaunchKeyCounts = {
 		switch: input.enabled ? 'on' : 'off',
 		standIns: secrets.length,
 		realKeys: keptReal.length,
 		realSavedKeys: realSaved.length,
-		realToolTokens: keptReal.length - realSaved.length,
+		realToolTokens: realTool.length,
+		realPlatformKeys: keptReal.length - realSaved.length - realTool.length,
 		needsSites: realSaved.filter((k) => k.reason === 'needs_sites').length,
 		plainHttp: realSaved.filter((k) => k.reason === 'plain_http').length,
 	}
