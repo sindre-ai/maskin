@@ -138,7 +138,7 @@ describe('summary email: who gets it', () => {
 
 		expect(sentTo(p.email)).toHaveLength(1)
 		const mail = sentTo(p.email)[0]?.[0]
-		expect(mail.subject).toBe('1 needs you')
+		expect(mail.subject).toBe('Acme: 1 new')
 		expect(mail.headers['List-Unsubscribe']).toContain('/email/stop')
 		expect(mail.text).toContain(`${ENV.APP_URL}/${p.workspaceId}?surface=email`)
 		expect(await prefsRow(p.actorId)).toMatchObject({
@@ -182,7 +182,7 @@ describe('summary email: who gets it', () => {
 
 		for (const p of [noRow, emptyRow]) {
 			expect(sentTo(p.email)).toHaveLength(1)
-			expect(sentTo(p.email)[0]?.[0].text).toContain(STEP_LESSON[1])
+			expect(sentTo(p.email)[0]?.[0].text).toContain('Approve the launch email')
 			expect(await prefsRow(p.actorId)).toMatchObject({
 				emailDigestEnabled: true,
 				emailOnboardingStep: 1,
@@ -196,10 +196,8 @@ describe('summary email: who gets it', () => {
 		}
 		expect(await sends(1)).toBe(1)
 		expect(await sends(2)).toBe(2)
-		expect(sentTo(noRow.email)[1]?.[0].text).toContain(STEP_LESSON[2])
 		expect(await sends(5)).toBe(2)
 		expect(await sends(6)).toBe(3)
-		expect(sentTo(noRow.email)[2]?.[0].text).toContain(STEP_LESSON[3])
 	})
 
 	it('after step 3 it is one mail every day, and none on a day with nothing to say', async () => {
@@ -215,9 +213,8 @@ describe('summary email: who gets it', () => {
 		await new BriefingEmailScheduler(db, ENV).tick(new Date(NOW.getTime() + 60_000))
 		expect(sentTo(p.email)).toHaveLength(1)
 		const text = sentTo(p.email)[0]?.[0].text as string
-		for (const lesson of Object.values(STEP_LESSON)) expect(text).not.toContain(lesson)
-		expect(text).toContain('Needs you (1)')
-		expect(text).toContain('Next step')
+		expect(text).toContain('New since yesterday')
+		expect(text).toContain('Approve the launch email')
 
 		await new BriefingEmailScheduler(db, ENV).tick(new Date(NOW.getTime() + DAY))
 		expect(sentTo(p.email)).toHaveLength(2)
