@@ -701,6 +701,52 @@ export const mandates = pgTable(
 export type Mandate = typeof mandates.$inferSelect
 
 /**
+ * A change an agent asked for on a locked item, kept until a person approves or rejects it (bet
+ * "Lock items against agent changes", task "Approve one exact change"). One live proposal per item:
+ * a newer one voids the older one. The payload is the stored request, with tool secrets masked.
+ * Not tied to the item by a foreign key: the item may be an agent, trigger, object or skill, and a
+ * delete of the item must not be blocked by, or lose, its history here.
+ */
+export const pendingItemChanges = pgTable(
+	'pending_item_changes',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		entityType: text('entity_type').$type<'agent' | 'trigger' | 'object' | 'skill'>().notNull(),
+		entityId: text('entity_id').notNull(),
+		operation: text('operation').notNull(),
+		payload: jsonb('payload').notNull(),
+		proposedBy: uuid('proposed_by').references(() => actors.id, { onDelete: 'set null' }),
+		proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull().defaultNow(),
+		contentHash: text('content_hash').notNull(),
+		status: text('status')
+			.$type<'pending' | 'approved' | 'rejected' | 'void'>()
+			.notNull()
+			.default('pending'),
+		resolvedBy: uuid('resolved_by').references(() => actors.id, { onDelete: 'set null' }),
+		resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+	},
+	(t) => [
+		// A newer proposal replaces the older one, which goes void in the same write.
+		uniqueIndex('pending_item_changes_one_pending_uniq')
+			.on(t.entityType, t.entityId)
+			.where(sql`${t.status} = 'pending'`),
+		index('pending_item_changes_workspace_status_idx').on(t.workspaceId, t.status, t.entityType),
+		check(
+			'pending_item_changes_entity_type_enum',
+			sql`${t.entityType} IN ('agent', 'trigger', 'object', 'skill')`,
+		),
+		check(
+			'pending_item_changes_status_enum',
+			sql`${t.status} IN ('pending', 'approved', 'rejected', 'void')`,
+		),
+	],
+)
+export type PendingItemChange = typeof pendingItemChanges.$inferSelect
+
+/**
  * One allowed send that waits for its release time (the undo window). The sweep releases due
  * rows with the database clock; a cancel moves the same status column, so only one of them wins.
  * The row remembers the mandate row the action came from and the drop a cancel made to it (once

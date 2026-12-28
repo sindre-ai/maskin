@@ -36,6 +36,7 @@ import {
 	triggerResponseSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { type ApplyResult, proposeChange, voidPendingIfStale } from '../lib/pending-item-changes'
 import { serialize, serializeArray } from '../lib/serialize'
 import { moveToTrash } from '../lib/trash'
 import { stampEnabledChange } from '../lib/trigger-enabled-change'
@@ -583,31 +584,52 @@ const updateTriggerRoute = createRoute({
 	},
 })
 
-app.openapi(updateTriggerRoute, (async (c) => {
-	const db = c.get('db')
-	const actorId = c.get('actorId')
-	const { id } = c.req.valid('param')
-	const body = c.req.valid('json')
+export interface TriggerUpdateContext {
+	/** The caller. For an approval, the person who tapped Approve. */
+	actorId: string
+	actorType: string | undefined
+	sessionId?: string | undefined
+	id: string
+	body: z.infer<typeof updateTriggerSchema>
+	/** The request body before the schema stripped unknown keys. For an approval, the stored one. */
+	raw: unknown
+	/** True when a person's approval is applying a stored proposal: it must not void itself. */
+	approval?: boolean
+}
+
+/**
+ * The whole of PATCH /api/triggers/:id, authorisation included, as a function. The route calls it
+ * for the caller; an approval calls it for the approver with the stored proposal as the body.
+ */
+export async function applyTriggerUpdate(
+	db: Database,
+	ctx: TriggerUpdateContext,
+): Promise<ApplyResult> {
+	const { actorId, id, body } = ctx
+	const reply = (payload: unknown, status = 200): ApplyResult => ({ status, body: payload })
+	// The raw request body, for the checks that need keys the schema strips (see readRawConfig).
+	const c = { req: { json: async () => ctx.raw } }
 
 	// Verify trigger exists and actor is a workspace member
 	const [trigger] = await db.select().from(triggers).where(eq(triggers.id, id)).limit(1)
 	if (!trigger || !(await isWorkspaceWriter(db, actorId, trigger.workspaceId))) {
-		return c.json(createApiError('NOT_FOUND', 'Trigger not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Trigger not found'), 404)
 	}
 
 	// The lock: an agent cannot change a locked trigger, and cannot turn the lock on or off.
 	const guard = await guardEdit(db, {
 		kind: 'trigger',
 		id,
-		caller: { actorId, actorType: c.get('actorType') },
+		caller: { actorId, actorType: ctx.actorType },
 		operation: 'update',
 		payload: body,
 		entity: { workspaceId: trigger.workspaceId, metadata: trigger.metadata },
+		deferProposal: true,
 	})
-	if (guard.refusal) return c.json(guard.refusal.body, guard.refusal.status)
+	if (guard.refusal) return reply(guard.refusal.body, guard.refusal.status)
 
 	const modelRouteKey = await findModelRouteKeyInConfig(c)
-	if (modelRouteKey) return c.json(modelRouteConfigError(modelRouteKey), 400)
+	if (modelRouteKey) return reply(modelRouteConfigError(modelRouteKey), 400)
 
 	if (body.config) {
 		const modelError = await triggerModelRefusal(
@@ -616,7 +638,7 @@ app.openapi(updateTriggerRoute, (async (c) => {
 			body.config,
 			trigger.config,
 		)
-		if (modelError) return c.json(modelError, 400)
+		if (modelError) return reply(modelError, 400)
 	}
 
 	// Validate config against the effective post-update type — the type in the
@@ -627,7 +649,7 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	if (body.config) {
 		const configSchema = configSchemaForType[effectiveType as keyof typeof configSchemaForType]
 		if (configSchema && !configSchema.safeParse(body.config).success) {
-			return c.json(
+			return reply(
 				createApiError('VALIDATION_ERROR', `config does not match ${effectiveType} trigger shape`),
 				400,
 			)
@@ -638,7 +660,7 @@ app.openapi(updateTriggerRoute, (async (c) => {
 				try {
 					new Cron(expr as string, { maxRuns: 0 })
 				} catch {
-					return c.json(createApiError('VALIDATION_ERROR', 'Invalid cron expression'), 400)
+					return reply(createApiError('VALIDATION_ERROR', 'Invalid cron expression'), 400)
 				}
 			}
 		}
@@ -651,19 +673,33 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	// and a trigger moved off it has to name the agent to start.
 	const rawConfig = await readRawConfig(c)
 	const itemDriverError = itemDriverTargetError(effectiveType, rawConfig)
-	if (itemDriverError) return c.json(createApiError('VALIDATION_ERROR', itemDriverError), 400)
+	if (itemDriverError) return reply(createApiError('VALIDATION_ERROR', itemDriverError), 400)
 	const batchError = batchWindowError(effectiveType, rawConfig)
-	if (batchError) return c.json(createApiError('VALIDATION_ERROR', batchError), 400)
+	if (batchError) return reply(createApiError('VALIDATION_ERROR', batchError), 400)
 	if (
 		body.config &&
 		!usesItemDriverTarget(body.config) &&
 		usesItemDriverTarget(trigger.config) &&
 		!body.target_actor_id
 	) {
-		return c.json(
+		return reply(
 			createApiError('VALIDATION_ERROR', "target_actor_id is required when leaving 'item_driver'"),
 			400,
 		)
+	}
+
+	// A locked trigger and an agent caller: everything above passed, so keep the change as a pending
+	// change a person can approve instead of writing it.
+	if (guard.propose) {
+		const refusal = await proposeChange(db, {
+			kind: 'trigger',
+			id,
+			workspaceId: trigger.workspaceId,
+			proposedBy: actorId,
+			operation: 'update',
+			payload: body,
+		})
+		return reply(refusal.body, refusal.status)
 	}
 
 	const updateData: Record<string, unknown> = { updatedAt: new Date() }
@@ -714,8 +750,8 @@ app.openapi(updateTriggerRoute, (async (c) => {
 				to: body.enabled,
 				source: {
 					actorId,
-					actorType: c.get('actorType'),
-					sessionId: c.get('maskinSessionId'),
+					actorType: ctx.actorType,
+					sessionId: ctx.sessionId,
 					via: 'trigger_patch',
 				},
 			})
@@ -734,13 +770,26 @@ app.openapi(updateTriggerRoute, (async (c) => {
 		return row
 	})
 
-	if (!updated) return c.json(createApiError('NOT_FOUND', 'Trigger not found'), 404)
+	if (!updated) return reply(createApiError('NOT_FOUND', 'Trigger not found'), 404)
 
 	// Post-commit — same rules as create. Fires when the PATCH touched
 	// `config` (channel list may have changed) or `name` (confirmation copy
 	// uses the trigger name). Body.enabled toggles don't need a re-run, but
 	// we skip via the empty-channel-list short-circuit anyway.
 	kickOffSlackSetup(db, actorId, updated)
+	// A person's own write that makes a waiting proposal stale (the lock turned off, or a field it
+	// changes edited) voids it. The write an approval makes is not that.
+	if (!ctx.approval) {
+		await voidPendingIfStale(db, {
+			kind: 'trigger',
+			id,
+			actorId,
+			writtenFields: Object.keys(body).filter(
+				(key) => body[key as keyof typeof body] !== undefined,
+			),
+			lockTurnedOff: guard.lockChangedTo === false,
+		})
+	}
 	if (guard.lockChangedTo !== null) {
 		void trackLockSet({
 			workspaceId: trigger.workspaceId,
@@ -755,7 +804,19 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	// same suspicious entry every toggle.
 	if (body.config) warnOnSuspiciousFilter(actorId, updated)
 
-	return c.json(serialize(updated) as z.infer<typeof triggerResponseSchema>)
+	return reply(serialize(updated) as z.infer<typeof triggerResponseSchema>)
+}
+
+app.openapi(updateTriggerRoute, (async (c) => {
+	const result = await applyTriggerUpdate(c.get('db'), {
+		actorId: c.get('actorId'),
+		actorType: c.get('actorType'),
+		sessionId: c.get('maskinSessionId'),
+		id: c.req.valid('param').id,
+		body: c.req.valid('json'),
+		raw: await c.req.json(),
+	})
+	return c.json(result.body as never, result.status as never)
 }) as RouteHandler<typeof updateTriggerRoute, Env>)
 
 // DELETE /api/triggers/:id

@@ -16,6 +16,7 @@ import { AgentUsageBlock } from '@/components/agents/agent-usage-block'
 import { PageHeader } from '@/components/layout/page-header'
 import { EditorBanner } from '@/components/shared/editor-banner'
 import { FLOATING_CONTROLS } from '@/components/shared/floating-footer'
+import { PendingChangeCard } from '@/components/shared/pending-change-card'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -225,6 +226,7 @@ export function AgentDetailView({
 			    description) and overflows a phone screen. Left-aligned, as in v3. */}
 			<div className="flex w-full max-w-280 flex-col gap-6">
 				<AgentDetailHeader agent={agent} portrait={portrait} />
+				<PendingChangeCard kind="agent" id={agent.id} locked={agent.edit_locked === true} />
 				{isDisabled ? (
 					<EditorBanner tone="info">
 						Disabled. Running sessions were held where they stopped. Enable the agent to continue.

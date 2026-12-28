@@ -898,6 +898,42 @@ export const api = {
 			}),
 	},
 
+	/**
+	 * Changes an agent asked for on a locked agent or trigger, kept until a person approves or
+	 * rejects them (bet "Lock items against agent changes").
+	 */
+	pendingItemChanges: {
+		list: (
+			workspaceId: string,
+			filter: { entityType: PendingItemKind; entityId: string; status?: PendingItemStatus },
+		) => {
+			const query = new URLSearchParams({
+				entity_type: filter.entityType,
+				entity_id: filter.entityId,
+			})
+			if (filter.status) query.set('status', filter.status)
+			return request<{ items: PendingItemChange[] }>(`/pending-item-changes?${query}`, {
+				workspaceId,
+			})
+		},
+		/** How many are waiting for one kind of item, and which items they are on. */
+		count: (workspaceId: string, entityType: PendingItemKind) =>
+			request<{ count: number; entity_ids: string[] }>(
+				`/pending-item-changes/count?entity_type=${entityType}`,
+				{ workspaceId },
+			),
+		approve: (id: string, workspaceId: string) =>
+			request<{ id: string; status: 'approved' }>(`/pending-item-changes/${id}/approve`, {
+				method: 'POST',
+				workspaceId,
+			}),
+		reject: (id: string, workspaceId: string) =>
+			request<{ id: string; status: 'rejected' }>(`/pending-item-changes/${id}/reject`, {
+				method: 'POST',
+				workspaceId,
+			}),
+	},
+
 	/** Custom MCP servers: a workspace's own tool servers, shared with agents through grants. */
 	customMcpServers: {
 		get: (id: string, workspaceId: string) =>
@@ -3017,6 +3053,31 @@ export interface CreateRelationshipInput {
 	target_type: string
 	target_id: string
 	type: string
+}
+
+export type PendingItemKind = 'agent' | 'trigger'
+export type PendingItemStatus = 'pending' | 'approved' | 'rejected' | 'void'
+
+/** One field of a change waiting for a person: the stored value now and the one asked for. */
+export interface PendingItemFieldChange {
+	field: string
+	old: unknown
+	/** Null for a reset, which puts the agent back to its factory values. */
+	new: unknown
+}
+
+export interface PendingItemChange {
+	id: string
+	entity_type: PendingItemKind
+	entity_id: string
+	operation: string
+	status: PendingItemStatus
+	proposed_by: string | null
+	proposed_by_name: string | null
+	proposed_at: string
+	resolved_by: string | null
+	resolved_at: string | null
+	changes: PendingItemFieldChange[]
 }
 
 export interface CreateTriggerInput {

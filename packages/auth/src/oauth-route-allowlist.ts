@@ -481,6 +481,11 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/held-sends/:id/not-gone',
 	'GET /api/held-sends/digest',
 	'POST /api/held-sends/:id/put-back',
+	// A person's yes to a change an agent asked for on a locked item: never from a connector token.
+	'GET /api/pending-item-changes',
+	'GET /api/pending-item-changes/count',
+	'POST /api/pending-item-changes/:id/approve',
+	'POST /api/pending-item-changes/:id/reject',
 	'POST /api/live-activities/follows',
 	'POST /api/live-activities/tokens',
 	'POST /api/objects/:id/approval',

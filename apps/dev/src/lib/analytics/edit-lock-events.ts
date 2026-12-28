@@ -55,3 +55,54 @@ export async function trackLockWriteAllowed(p: {
 		})
 	}
 }
+
+/**
+ * An agent's change to a locked item was stored as a proposal. One event per stored proposal, not
+ * per retry: an agent repeating the same call while the proposal still waits stores nothing new.
+ */
+export async function trackLockChangeRefused(p: {
+	workspaceId: string | null
+	actorId: string
+	kind: LockKind
+	entityId: string
+	operation: string
+}): Promise<void> {
+	try {
+		await capturePosthogEvent('agent_lock_change_refused', p.actorId, {
+			...(p.workspaceId ? { workspace_id: p.workspaceId } : {}),
+			entity_type: p.kind,
+			entity_id: p.entityId,
+			operation: p.operation,
+			actor_type: 'agent',
+		})
+	} catch (err) {
+		logger.warn('Failed to emit agent_lock_change_refused', {
+			entityId: p.entityId,
+			error: String(err),
+		})
+	}
+}
+
+/** A person approved a stored change and it was applied. One event per applied approval. */
+export async function trackLockChangeApproved(p: {
+	workspaceId: string | null
+	actorId: string
+	kind: LockKind
+	entityId: string
+	operation: string
+}): Promise<void> {
+	try {
+		await capturePosthogEvent('agent_lock_change_approved', p.actorId, {
+			...(p.workspaceId ? { workspace_id: p.workspaceId } : {}),
+			entity_type: p.kind,
+			entity_id: p.entityId,
+			operation: p.operation,
+			actor_type: 'human',
+		})
+	} catch (err) {
+		logger.warn('Failed to emit agent_lock_change_approved', {
+			entityId: p.entityId,
+			error: String(err),
+		})
+	}
+}

@@ -150,6 +150,7 @@ export const WORKSPACE_PURGE_CASCADE = [
 	'oauth_tokens',
 	'outcome_checks',
 	'owner_approvals',
+	'pending_item_changes',
 	'plan_limit_emails',
 	'readings',
 	'receipt_intake_keys',
