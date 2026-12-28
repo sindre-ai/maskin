@@ -71,6 +71,7 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	['POST', '/api/webhooks/slack-interactive', 'provider webhook, signed by Slack'],
 	['POST', '/api/webhooks/stripe', 'provider webhook, signed by Stripe'],
 	['POST', '/api/webhooks/receipt-intake/email', 'receipt email delivery, signed by Resend'],
+	['POST', '/api/webhooks/mail-events', 'mail open and click events, signed by Resend'],
 	[
 		'POST',
 		'/api/receipt-intake/upload',

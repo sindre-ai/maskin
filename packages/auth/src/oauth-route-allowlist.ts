@@ -299,6 +299,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/webhooks/slack-interactive',
 	'POST /api/webhooks/stripe',
 	'POST /api/webhooks/receipt-intake/email',
+	'POST /api/webhooks/mail-events',
 
 	// Receipt intake: the command route is authenticated by its own receipt key, and the owner
 	// settings (email address, command keys) are not for a connected Claude client to change.
