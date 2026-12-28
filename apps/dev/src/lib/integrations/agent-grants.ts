@@ -6,7 +6,8 @@ import {
 	integrations,
 } from '@maskin/db/schema'
 import { and, eq, notInArray, sql } from 'drizzle-orm'
-import { assertOldTablesWritable } from '../mandates/moved-marker'
+import { allowCredentialForAgents } from '../mandates/credential-grants'
+import { assertOldTablesWritable, isWorkspaceMoved } from '../mandates/moved-marker'
 
 /**
  * Writers for agent_grants. Reads and the access decision live in agent-access.ts.
@@ -24,8 +25,17 @@ export async function insertKeychainGrants(
 ): Promise<void> {
 	const ids = [...new Set(input.actorIds)]
 	if (ids.length === 0) return
-	// A moved workspace keeps its levels in grants, so a new key must not get an old-table row.
-	await assertOldTablesWritable(tx, input.workspaceId)
+	// A moved workspace keeps its levels in grants, so a new key gets a grant and no old-table row.
+	if (await isWorkspaceMoved(tx, input.workspaceId)) {
+		await allowCredentialForAgents(tx, {
+			workspaceId: input.workspaceId,
+			integrationId: input.integrationId,
+			agentIds: ids,
+			setBy: input.createdBy,
+			cause: 'A saved key or login was added for this agent',
+		})
+		return
+	}
 	await tx
 		.insert(agentGrants)
 		.values(

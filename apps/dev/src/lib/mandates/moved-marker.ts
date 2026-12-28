@@ -7,6 +7,16 @@ import { eq } from 'drizzle-orm'
  * writers of the old tables import it, so it must not import any of them.
  */
 
+/**
+ * The one switch for reading grants. Every door that answers an access question (hosted tools, the
+ * gateway, the GitHub proxy, sends, object writes) reads the grants table for a workspace that has
+ * moved, and the old levels and rows for one that has not (readsGrants below). The move is refused
+ * while this is off (applyWorkspaceMove), because a moved workspace must be answered from the
+ * grants it was moved into. It turns on only together with the change that makes every door read
+ * grants.
+ */
+export const GATE_READS_GRANTS = true
+
 /** The marker in workspaces.settings that says this workspace has moved. */
 export const GRANTS_MOVED_KEY = 'grants_moved_at'
 
@@ -41,4 +51,13 @@ export async function assertOldTablesWritable(
 	workspaceId: string,
 ): Promise<void> {
 	if (await isWorkspaceMoved(db, workspaceId)) throw new OldTablesReadOnly()
+}
+
+/** Whether the gate answers this workspace from the grants table: the switch is on and it has moved. */
+export async function readsGrants(
+	db: Database | Transaction,
+	workspaceId: string,
+	gateOn: boolean = GATE_READS_GRANTS,
+): Promise<boolean> {
+	return gateOn && (await isWorkspaceMoved(db, workspaceId))
 }

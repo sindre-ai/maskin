@@ -1,3 +1,4 @@
+import { type Grant, loadCapabilityGrants } from '@mandat/api'
 import type { Database, Transaction } from '@maskin/db'
 import {
 	type AgentGrantAccess,
@@ -11,10 +12,12 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm'
+import { levelFromGrants } from '../mandates/grants-as-rules'
+import { readsGrants } from '../mandates/moved-marker'
 import { isSessionInPilot } from '../session-flow'
 import { isGatedRow } from './custom-mcp'
 import { OAUTH_APP_MODE } from './oauth-app'
-import { effectiveGroupLevels, groupOfTool, providerHasGroups } from './tool-groups'
+import { effectiveGroupLevels, groupOfTool, groupsOf, providerHasGroups } from './tool-groups'
 import { providerHasDraft } from './tool-kinds'
 
 /**
@@ -152,7 +155,19 @@ export function effectiveLevel(inputs: LevelInputs, tool: string | null): AgentA
 			level = group.defaultLevel
 		}
 	}
-	// A tool in a group has a draft path only if its group does; any other tool, if its provider does.
+	return capForPilotTool(level, inputs, group)
+}
+
+/**
+ * The pilot cap on a send: Full becomes Draft when the session runs under a flow in pilot and the
+ * tool has a draft path. A tool in a group has a draft path only if its group does; any other tool,
+ * if its provider does. Never raises a level.
+ */
+function capForPilotTool(
+	level: AgentAccess,
+	inputs: { provider: string; keychain: boolean; inPilot: boolean },
+	group: { draft: boolean } | undefined,
+): AgentAccess {
 	const hasDraftPath = group ? group.draft : providerHasDraft(inputs.provider)
 	return inputs.inPilot && !inputs.keychain && level === 'read_write' && hasDraftPath
 		? 'draft'
@@ -221,8 +236,43 @@ export async function loadAgentLevels(
 	if (row.actorType !== 'agent' && !isKeychainMode(row.providerMode)) {
 		return flatLevels('read_write', row.provider)
 	}
-	const saved = effectiveAccess(row, row.grant)
 	const keychain = isKeychainMode(row.providerMode)
+	// A workspace that has moved is answered from its grants, and the old level and group rows are
+	// not read at all: the grants hold the agent's own rung per capability, its chat lifts and the
+	// default row for an agent added later. Grants name agents only: a person's saved-key access
+	// stays in the old row, which is frozen but still read.
+	if (row.actorType === 'agent' && (await readsGrants(db, workspaceId))) {
+		const grants = await loadCapabilityGrants(db, workspaceId)
+		const context = { conversationId: opts.conversationId ?? null, now: new Date() }
+		const inPilot =
+			!!opts.forSendSessionId &&
+			!keychain &&
+			(providerHasDraft(row.provider) || providerHasGroups(row.provider))
+				? await isSessionInPilot(db as Database, {
+						workspaceId,
+						agentId: actorId,
+						sessionId: opts.forSendSessionId,
+					})
+				: false
+		return {
+			provider: row.provider,
+			forTool: (tool) =>
+				capForPilotTool(
+					levelFromGrants({
+						provider: row.provider,
+						tool,
+						agentId: actorId,
+						keychain,
+						integrationId,
+						grants,
+						context,
+					}),
+					{ provider: row.provider, keychain, inPilot },
+					tool ? groupOfTool(row.provider, tool) : undefined,
+				),
+		}
+	}
+	const saved = effectiveAccess(row, row.grant)
 	const groups = savedGroups(row, saved, keychain)
 	// A saved key or login (on or off) is lifted from 'none' and its grant never ends on its own; a
 	// connected integration is lifted from anything below the lift level and only while the grant
@@ -460,7 +510,10 @@ export async function listAgentAccess(
 			),
 		)
 		.orderBy(asc(integrations.createdAt))
-	return rows.map((r) => {
+	// A workspace that has moved is answered from its grants: the level of the integration as a whole
+	// and of each group come from the agent's grants, and the old rows are not read for them.
+	const fromGrants = await grantsFor(db, workspaceId, actorId)
+	const list = rows.map((r) => {
 		const keychain = isKeychainMode(r.providerMode)
 		// Same rule as loadAgentLevels: a Keychain grant has no end, any other needs a future expiry.
 		const chats = (chatsBy.get(r.integrationId) ?? []).filter((g) =>
@@ -504,6 +557,44 @@ export async function listAgentAccess(
 			accountLabel: accountLabelOf(r.config),
 		}
 	})
+	if (!fromGrants) return list
+	return list.map((item) => {
+		const levelOf = (tool: string | null) =>
+			levelFromGrants({
+				provider: item.provider,
+				tool,
+				agentId: actorId,
+				keychain: isKeychainMode(item.providerMode),
+				integrationId: item.integrationId,
+				grants: fromGrants.grants,
+				context: { conversationId: opts.conversationId ?? null, now: new Date() },
+			})
+		const access = levelOf(null)
+		const groups: GroupLevels = {}
+		if (!isKeychainMode(item.providerMode) && access !== 'none') {
+			for (const group of groupsOf(item.provider)) {
+				const level = levelOf(group.tools[0] ?? null)
+				if (level !== access) groups[group.key] = level === 'none' ? 'read' : level
+			}
+		}
+		return { ...item, access, groups }
+	})
+}
+
+/** The agent's grants when its workspace has moved, else null. Only an agent is answered from grants. */
+async function grantsFor(
+	db: Database | Transaction,
+	workspaceId: string,
+	actorId: string,
+): Promise<{ grants: Grant[] } | null> {
+	if (!(await readsGrants(db, workspaceId))) return null
+	const [actor] = await db
+		.select({ type: actors.type })
+		.from(actors)
+		.where(eq(actors.id, actorId))
+		.limit(1)
+	if (actor?.type !== 'agent') return null
+	return { grants: await loadCapabilityGrants(db, workspaceId) }
 }
 
 /** The org or login an install belongs to, when the provider stores one (GitHub). */
