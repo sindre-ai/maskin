@@ -218,14 +218,24 @@ struct ChatInteractionSnapshotTests {
 		#expect(ThreadNav.title(participants: [relay, sam], currentActorID: "me", fallback: "Chat", flow: nil) == "Relay, Sam Berg")
 		#expect(ThreadNav.title(participants: [relay], currentActorID: "me", fallback: "Chat", flow: nil) == "Relay")
 		#expect(ThreadNav.title(participants: [], currentActorID: "me", fallback: "Chat", flow: flow) == "Q4 launch")
+		// A group with its own title is titled by it, with the people under it; a title that is only
+		// the list of people is not a topic.
+		#expect(ThreadNav.topic(chatTitle: "Daily Commitments", participants: [relay, sam], currentActorID: "me", flow: nil) == "Daily Commitments")
+		#expect(ThreadNav.topic(chatTitle: "Relay, Sam Berg", participants: [relay, sam], currentActorID: "me", flow: nil) == nil)
+		#expect(ThreadNav.topic(chatTitle: "Sam Berg, Relay", participants: [relay, sam], currentActorID: "me", flow: nil) == nil)
+		#expect(ThreadNav.topic(chatTitle: "Relay, Sam Berg +2", participants: [relay, sam], currentActorID: "me", flow: nil) == nil)
+		#expect(ThreadNav.topic(chatTitle: "Daily Commitments", participants: [relay, sam], currentActorID: "me", flow: flow) == nil)
 		#expect(ThreadNav.status(presences: [], flow: nil) == nil)
 		#expect(ThreadNav.status(presences: [(relay, .working)], flow: nil) == .live("working"))
 		#expect(ThreadNav.status(presences: [(relay, .working), (forge, .typing)], flow: nil) == .live("working"))
 		#expect(ThreadNav.status(presences: [], flow: flow) == .quiet("Q4 launch flow"))
 		#expect(ThreadNav.status(presences: [(relay, .typing)], flow: flow) == .live("Relay working"))
 		#expect(ThreadNav.status(presences: [(relay, .working), (forge, .working)], flow: flow) == .live("2 working"))
-		#expect(!ThreadNav.showsMemberStack(participants: [relay, sam], flow: nil))
-		#expect(ThreadNav.showsMemberStack(participants: [relay, sam, forge], flow: nil))
+		// The name in the bar: the flow, the agent's page, People in a group, a rename with a person.
+		#expect(ThreadNav.titleTap(canOpenFlow: true, counterpart: nil, canOpenAgent: true) == .openFlow)
+		#expect(ThreadNav.titleTap(canOpenFlow: false, counterpart: relay, canOpenAgent: true) == .openAgent)
+		#expect(ThreadNav.titleTap(canOpenFlow: false, counterpart: nil, canOpenAgent: true) == .people)
+		#expect(ThreadNav.titleTap(canOpenFlow: false, counterpart: sam, canOpenAgent: true) == .rename)
 	}
 
 	@Test("jump-to-latest, pinned strip, and quick replies render", arguments: [false, true])

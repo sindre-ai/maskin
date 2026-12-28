@@ -63,7 +63,13 @@ const BACKFILL_SQL_PATH = join(
 )
 
 async function runBackfill() {
-	const content = readFileSync(BACKFILL_SQL_PATH, 'utf-8')
+	// 0053 ran when the full unique constraint on (source, target, type) still existed. Migration
+	// 0204 replaced it with a unique index over open links, so a rerun names that index's predicate.
+	// The shipped 0053 file stays untouched; only this rerun adapts.
+	const content = readFileSync(BACKFILL_SQL_PATH, 'utf-8').replace(
+		'ON CONFLICT (source_id, target_id, type) DO NOTHING',
+		'ON CONFLICT (source_id, target_id, type) WHERE ended_at IS NULL DO NOTHING',
+	)
 	for (const statement of splitStatements(content)) {
 		await sql.unsafe(statement)
 	}

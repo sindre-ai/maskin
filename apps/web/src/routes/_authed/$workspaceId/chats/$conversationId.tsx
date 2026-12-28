@@ -10,6 +10,7 @@ import type { LinkedFocus } from '@/components/chat/linked-pane'
 import { LinkedPanelContext } from '@/components/chat/linked-panel-context'
 import { OverviewPane, type OverviewTab } from '@/components/chat/overview-pane'
 import { MessageThreadPane } from '@/components/chat/replies/message-thread-pane'
+import { NewRepliesStrip } from '@/components/chat/replies/new-replies-strip'
 import { ThreadComposer } from '@/components/chat/thread-composer'
 import { ThreadHeader } from '@/components/chat/thread-header'
 import { ThreadMessages } from '@/components/chat/thread-messages'
@@ -40,9 +41,10 @@ import { useHeightVar } from '@/hooks/use-height-var'
 import { useMarkConversationRead } from '@/hooks/use-mark-conversation-read'
 import { useIsDesktopViewport, useIsWideDesktopViewport } from '@/hooks/use-mobile'
 import { useOriginDeepLinkScroll } from '@/hooks/use-origin-deep-link-scroll'
+import { trackEvent } from '@/lib/analytics'
 import type { MessageMetadata } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { unreadThreadCount } from '@/lib/message-threads'
+import { unreadPreviewsByRoot, unreadThreadCount } from '@/lib/message-threads'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -228,6 +230,11 @@ function ConversationThreadPage() {
 		() => unreadThreadCount(replyThreadData?.threads ?? []),
 		[replyThreadData],
 	)
+	// The newest reply of each thread with news: the second line of its chip.
+	const threadPreviews = useMemo(
+		() => unreadPreviewsByRoot(replyThreadData?.threads ?? []),
+		[replyThreadData],
+	)
 	const computersCount = (conversation?.participants ?? []).filter(
 		(p) => p.actorType === 'agent',
 	).length
@@ -286,10 +293,16 @@ function ConversationThreadPage() {
 	}, [])
 	const openReplies = useCallback(
 		(rootId: number) => {
+			trackEvent('thread_opened', {
+				source: 'chip',
+				unread: (replyThreadData?.threads ?? []).some(
+					(t) => t.root.id === rootId && t.thread.unreadCount > 0,
+				),
+			})
 			setOverview(null)
 			navigate({ to: '.', search: (prev) => ({ ...prev, thread: rootId }) })
 		},
-		[navigate],
+		[navigate, replyThreadData],
 	)
 
 	// Pulse the Overview dot when threads or produced items changed since the
@@ -482,6 +495,11 @@ function ConversationThreadPage() {
 							) : null}
 							<ArchivedBar workspaceId={workspaceId} conversationId={conversationId} />
 							<ExternalNotice workspaceId={workspaceId} conversationId={conversationId} />
+							<NewRepliesStrip
+								workspaceId={workspaceId}
+								conversationId={conversationId}
+								onOpenThread={openReplies}
+							/>
 						</div>
 						<ThreadMessages
 							className="pt-[calc(var(--thread-header-h,4.5rem)+18px)] pb-[calc(var(--thread-composer-h,6.75rem)+6px)] scroll-pt-[max(0px,calc(var(--thread-header-h,4.5rem)-54px))] scroll-pb-[calc(var(--thread-composer-h,6.75rem)+6px)]"
@@ -492,6 +510,7 @@ function ConversationThreadPage() {
 							onSendStep={sendStep}
 							sendingStep={sendMessage.isPending}
 							onOpenReplies={openReplies}
+							threadPreviews={threadPreviews}
 							editRequest={editRequest}
 						/>
 						{/* Live region for the Origin deep-link jump — announced once per

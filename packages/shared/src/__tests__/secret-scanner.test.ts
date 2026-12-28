@@ -181,9 +181,27 @@ describe('scan performance', () => {
 		expect(best(text)).toBeLessThan(1)
 	})
 
-	it('scans a long paste in under 10 ms', () => {
-		const text = `${'lorem-ipsum_dolor sit amet '.repeat(4000)}${fake.github}`
-		expect(best(text)).toBeLessThan(10)
+	it('scans a long paste in linear time', () => {
+		// A fixed 10 ms budget flaked on a busy runner (12.8 ms seen). Time a paste and one
+		// 8 times smaller in the same loop, so a stall hits both, and compare. Linear is
+		// about 8x, a quadratic regression is about 64x. The absolute cap only catches a gross slowdown.
+		const make = (n: number) => `${'lorem-ipsum_dolor sit amet '.repeat(n)}${fake.github}`
+		const small = make(500)
+		const large = make(4000)
+		scanForSecrets(small)
+		scanForSecrets(large)
+		let minSmall = Number.POSITIVE_INFINITY
+		let minLarge = Number.POSITIVE_INFINITY
+		for (let i = 0; i < 15; i++) {
+			let t0 = performance.now()
+			scanForSecrets(small)
+			minSmall = Math.min(minSmall, performance.now() - t0)
+			t0 = performance.now()
+			scanForSecrets(large)
+			minLarge = Math.min(minLarge, performance.now() - t0)
+		}
+		expect(minLarge / minSmall).toBeLessThan(20)
+		expect(minLarge).toBeLessThan(100)
 	})
 
 	it('stays linear on a pathological run of token characters', () => {

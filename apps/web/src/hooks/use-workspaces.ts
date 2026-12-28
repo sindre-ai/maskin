@@ -84,6 +84,20 @@ export function useRemoveWorkspaceMember(workspaceId: string) {
 	})
 }
 
+/** Hands billing ownership to another human member. The workspace carries billingOwnerId, so both
+ * the workspace list and the member list are refetched. */
+export function useTransferBillingOwnership(workspaceId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (newOwnerActorId: string) =>
+			api.workspaces.transferOwnership(workspaceId, newOwnerActorId),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+			queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.members(workspaceId) })
+		},
+	})
+}
+
 export function useWorkspaceDeletionPreview(workspaceId: string, enabled: boolean) {
 	return useQuery({
 		queryKey: queryKeys.workspaces.deletionPreview(workspaceId),

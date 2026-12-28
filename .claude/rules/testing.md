@@ -1,3 +1,12 @@
+---
+paths:
+  - "**/__tests__/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "apps/e2e/**"
+  - "**/vitest*.config.ts"
+---
+
 # Testing Conventions
 
 ## Test Frameworks

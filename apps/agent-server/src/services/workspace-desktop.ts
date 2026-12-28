@@ -1301,7 +1301,18 @@ export class WorkspaceDesktopRegistry {
 		}
 	}
 
-	private async persist(): Promise<void> {
+	// Removing or suspending several desktops at once calls persist() concurrently. Without
+	// this chain two writes share one tmp file and an older snapshot can be renamed over a
+	// newer one, which brings a deleted desktop back into the state file.
+	private persistChain: Promise<void> = Promise.resolve()
+
+	private persist(): Promise<void> {
+		const run = this.persistChain.then(() => this.writeState())
+		this.persistChain = run.catch(() => undefined)
+		return run
+	}
+
+	private async writeState(): Promise<void> {
 		const state: Record<string, PersistedDesktop> = {}
 		for (const [key, d] of this.desktops) {
 			state[key] = {

@@ -58,7 +58,7 @@ const TIMESTAMP_KEYS: Record<TrashKind, readonly string[]> = {
 	object: ['createdAt', 'updatedAt'],
 	file: ['createdAt', 'updatedAt'],
 	trigger: ['lastEscalatedAt', 'createdAt', 'updatedAt'],
-	relationship: ['createdAt'],
+	relationship: ['createdAt', 'endedAt'],
 	workspace_skill: ['createdAt', 'updatedAt'],
 }
 

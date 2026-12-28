@@ -26,8 +26,7 @@ import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-tex
 import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview'
 import { type LinkedCardsOptions, MarkdownContent } from '@/components/shared/markdown-content'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
-import { RelativeTime } from '@/components/shared/relative-time'
-import { StatusBadge } from '@/components/shared/status-badge'
+import { StatusRingWord } from '@/components/shared/status-badge'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
 import { useActors } from '@/hooks/use-actors'
@@ -438,7 +437,7 @@ export function LinkedObjectCard({
 							</span>
 						) : (
 							// Contracted, the status is a plain chip: the control lives in the full card.
-							<StatusBadge status={object.status} className="shrink-0" />
+							<StatusRingWord status={object.status} />
 						)
 					) : null}
 					{linkedPanel ? (
@@ -488,11 +487,7 @@ export function LinkedObjectCard({
 					<>
 						<CardPropertiesLine
 							className="px-3 pt-3"
-							items={[
-								driverText(driver),
-								object.updatedAt ? <RelativeTime key="age" date={object.updatedAt} /> : null,
-								working ? <WorkingNow key="working" /> : null,
-							]}
+							items={[driverText(driver), working ? <WorkingNow key="working" /> : null]}
 						/>
 						<p className="px-3 pt-1 text-sm! font-semibold leading-snug! text-foreground break-words">
 							{object.title || 'Untitled'}
@@ -800,11 +795,11 @@ function FoldedDriver({ driver, working }: { driver: Driver; working: boolean })
 	)
 }
 
-/** The driver as the open card's quiet line says it. */
+/** The owner as the open card's quiet line says it: the name alone, no label. */
 function driverText(driver: Driver): string | null {
-	if (driver.state === 'known') return `Driver ${driver.actor.name}`
+	if (driver.state === 'known') return driver.actor.name
 	if (driver.state === 'none') return 'Unassigned'
-	if (driver.state === 'gone') return 'Driver unknown'
+	if (driver.state === 'gone') return 'Unknown'
 	return null
 }
 

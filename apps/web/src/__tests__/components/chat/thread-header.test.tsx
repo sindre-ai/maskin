@@ -426,6 +426,27 @@ describe('ThreadHeader — v4 actions', () => {
 			expect(screen.queryByRole('button', { name: /Overview/i })).not.toBeInTheDocument()
 		})
 
+		it('shows how many threads have news as a count on the toggle', () => {
+			setup()
+			renderHeader({ onToggleOverview: vi.fn(), unreadThreadCount: 2 })
+			expect(screen.getByTestId('threads-unread-count')).toHaveTextContent('2')
+			expect(
+				screen.getByRole('button', { name: 'Threads, 2 with new replies' }),
+			).toBeInTheDocument()
+		})
+
+		it('caps the count at 9+', () => {
+			setup()
+			renderHeader({ onToggleOverview: vi.fn(), unreadThreadCount: 12 })
+			expect(screen.getByTestId('threads-unread-count')).toHaveTextContent('9+')
+		})
+
+		it('shows no count when every thread is read', () => {
+			setup()
+			renderHeader({ onToggleOverview: vi.fn(), unreadThreadCount: 0 })
+			expect(screen.queryByTestId('threads-unread-count')).not.toBeInTheDocument()
+		})
+
 		it('shows the new-activity dot when overviewHasNew', () => {
 			setup()
 			renderHeader({ onToggleOverview: vi.fn(), overviewHasNew: true })

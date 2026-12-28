@@ -7,6 +7,7 @@ import { useActor, useUpdateActor, useUploadActorAvatar } from '@/hooks/use-acto
 import { useWebPush } from '@/hooks/use-web-push'
 import { type ActorResponse, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { ACTOR_DESCRIPTION_MAX_STORED_LENGTH } from '@maskin/shared'
 import { Camera, ChevronRight, Copy } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -176,8 +177,7 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 					setEditing(false)
 					toast.success('Your agents have the update')
 				},
-				onError: (err) =>
-					toast.error(err instanceof ApiError ? err.message : "Couldn't save that — try again"),
+				onError: (err) => toast.error(errorSentence(err, "Couldn't save that — try again")),
 			},
 		)
 	}

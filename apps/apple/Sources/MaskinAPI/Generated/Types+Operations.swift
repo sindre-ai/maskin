@@ -67170,6 +67170,8 @@ public enum Operations {
                             public var updatedAt: Swift.String?
                             /// - Remark: Generated from `#/paths/api/sessions/GET/responses/200/content/json/Value1Payload/failure_reason`.
                             public var failure_reason: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/sessions/GET/responses/200/content/json/Value1Payload/initiatedFromObjectId`.
+                            public var initiatedFromObjectId: Swift.String?
                             /// - Remark: Generated from `#/paths/api/sessions/GET/responses/200/content/json/Value1Payload/last_step_at`.
                             public var last_step_at: Swift.String?
                             /// Creates a new `Value1PayloadPayload`.
@@ -67194,6 +67196,7 @@ public enum Operations {
                             ///   - createdAt:
                             ///   - updatedAt:
                             ///   - failure_reason:
+                            ///   - initiatedFromObjectId:
                             ///   - last_step_at:
                             public init(
                                 id: Swift.String,
@@ -67215,6 +67218,7 @@ public enum Operations {
                                 createdAt: Swift.String? = nil,
                                 updatedAt: Swift.String? = nil,
                                 failure_reason: Swift.String? = nil,
+                                initiatedFromObjectId: Swift.String? = nil,
                                 last_step_at: Swift.String? = nil
                             ) {
                                 self.id = id
@@ -67236,6 +67240,7 @@ public enum Operations {
                                 self.createdAt = createdAt
                                 self.updatedAt = updatedAt
                                 self.failure_reason = failure_reason
+                                self.initiatedFromObjectId = initiatedFromObjectId
                                 self.last_step_at = last_step_at
                             }
                             public enum CodingKeys: String, CodingKey {
@@ -67258,6 +67263,7 @@ public enum Operations {
                                 case createdAt
                                 case updatedAt
                                 case failure_reason
+                                case initiatedFromObjectId
                                 case last_step_at
                             }
                         }
@@ -68042,6 +68048,8 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/sessions/POST/responses/201/content/json/failure_reason`.
                         public var failure_reason: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/sessions/POST/responses/201/content/json/initiatedFromObjectId`.
+                        public var initiatedFromObjectId: Swift.String?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -68064,6 +68072,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - failure_reason:
+                        ///   - initiatedFromObjectId:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -68083,7 +68092,8 @@ public enum Operations {
                             createdBy: Swift.String,
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
-                            failure_reason: Swift.String? = nil
+                            failure_reason: Swift.String? = nil,
+                            initiatedFromObjectId: Swift.String? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -68104,6 +68114,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.failure_reason = failure_reason
+                            self.initiatedFromObjectId = initiatedFromObjectId
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -68125,6 +68136,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case failure_reason
+                            case initiatedFromObjectId
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/sessions/POST/responses/201/content/application\/json`.
@@ -68344,6 +68356,338 @@ public enum Operations {
             }
         }
     }
+    /// Per-agent session counts, cost and latest status for the workspace
+    ///
+    /// - Remark: HTTP `GET /api/sessions/stats`.
+    /// - Remark: Generated from `#/paths//api/sessions/stats/get`.
+    public enum get_sol_api_sol_sessions_sol_stats {
+        public static let id: Swift.String = "get/api/sessions/stats"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/sessions/stats/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/sessions/stats/GET/header/x-workspace-id`.
+                public var x_hyphen_workspace_hyphen_id: Swift.String
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_sessions_sol_stats.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - x_hyphen_workspace_hyphen_id:
+                ///   - accept:
+                public init(
+                    x_hyphen_workspace_hyphen_id: Swift.String,
+                    accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_sessions_sol_stats.AcceptableContentType>] = .defaultValues()
+                ) {
+                    self.x_hyphen_workspace_hyphen_id = x_hyphen_workspace_hyphen_id
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.get_sol_api_sol_sessions_sol_stats.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.get_sol_api_sol_sessions_sol_stats.Input.Headers) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/jsonPayload`.
+                    public struct jsonPayloadPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/jsonPayload/actor_id`.
+                        public var actor_id: Swift.String
+                        /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/jsonPayload/total`.
+                        public var total: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/jsonPayload/active`.
+                        public var active: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/jsonPayload/total_cost_usd`.
+                        public var total_cost_usd: Swift.Double
+                        /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/jsonPayload/last_30d_cost_usd`.
+                        public var last_30d_cost_usd: Swift.Double
+                        /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/jsonPayload/latest_status`.
+                        public var latest_status: Swift.String
+                        /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/jsonPayload/latest_session_at`.
+                        public var latest_session_at: Swift.String?
+                        /// Creates a new `jsonPayloadPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - actor_id:
+                        ///   - total:
+                        ///   - active:
+                        ///   - total_cost_usd:
+                        ///   - last_30d_cost_usd:
+                        ///   - latest_status:
+                        ///   - latest_session_at:
+                        public init(
+                            actor_id: Swift.String,
+                            total: Swift.Int,
+                            active: Swift.Int,
+                            total_cost_usd: Swift.Double,
+                            last_30d_cost_usd: Swift.Double,
+                            latest_status: Swift.String,
+                            latest_session_at: Swift.String? = nil
+                        ) {
+                            self.actor_id = actor_id
+                            self.total = total
+                            self.active = active
+                            self.total_cost_usd = total_cost_usd
+                            self.last_30d_cost_usd = last_30d_cost_usd
+                            self.latest_status = latest_status
+                            self.latest_session_at = latest_session_at
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case actor_id
+                            case total
+                            case active
+                            case total_cost_usd
+                            case last_30d_cost_usd
+                            case latest_status
+                            case latest_session_at
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/json`.
+                    public typealias jsonPayload = [Operations.get_sol_api_sol_sessions_sol_stats.Output.Ok.Body.jsonPayloadPayload]
+                    /// - Remark: Generated from `#/paths/api/sessions/stats/GET/responses/200/content/application\/json`.
+                    case json(Operations.get_sol_api_sol_sessions_sol_stats.Output.Ok.Body.jsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.get_sol_api_sol_sessions_sol_stats.Output.Ok.Body.jsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_sessions_sol_stats.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_sessions_sol_stats.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// One row per agent with at least one session the caller can read
+            ///
+            /// - Remark: Generated from `#/paths//api/sessions/stats/get/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.get_sol_api_sol_sessions_sol_stats.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.get_sol_api_sol_sessions_sol_stats.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Sessions that are pending, queued, starting, running or snapshotting
+    ///
+    /// - Remark: HTTP `GET /api/sessions/active`.
+    /// - Remark: Generated from `#/paths//api/sessions/active/get`.
+    public enum get_sol_api_sol_sessions_sol_active {
+        public static let id: Swift.String = "get/api/sessions/active"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/sessions/active/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/sessions/active/GET/header/x-workspace-id`.
+                public var x_hyphen_workspace_hyphen_id: Swift.String
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_sessions_sol_active.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - x_hyphen_workspace_hyphen_id:
+                ///   - accept:
+                public init(
+                    x_hyphen_workspace_hyphen_id: Swift.String,
+                    accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_sessions_sol_active.AcceptableContentType>] = .defaultValues()
+                ) {
+                    self.x_hyphen_workspace_hyphen_id = x_hyphen_workspace_hyphen_id
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.get_sol_api_sol_sessions_sol_active.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.get_sol_api_sol_sessions_sol_active.Input.Headers) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content/jsonPayload`.
+                    public struct jsonPayloadPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content/jsonPayload/id`.
+                        public var id: Swift.String
+                        /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content/jsonPayload/actorId`.
+                        public var actorId: Swift.String
+                        /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content/jsonPayload/status`.
+                        public var status: Swift.String
+                        /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content/jsonPayload/currentActivity`.
+                        public var currentActivity: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content/jsonPayload/startedAt`.
+                        public var startedAt: Swift.String?
+                        /// Creates a new `jsonPayloadPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - id:
+                        ///   - actorId:
+                        ///   - status:
+                        ///   - currentActivity:
+                        ///   - startedAt:
+                        public init(
+                            id: Swift.String,
+                            actorId: Swift.String,
+                            status: Swift.String,
+                            currentActivity: Swift.String? = nil,
+                            startedAt: Swift.String? = nil
+                        ) {
+                            self.id = id
+                            self.actorId = actorId
+                            self.status = status
+                            self.currentActivity = currentActivity
+                            self.startedAt = startedAt
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case id
+                            case actorId
+                            case status
+                            case currentActivity
+                            case startedAt
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content/json`.
+                    public typealias jsonPayload = [Operations.get_sol_api_sol_sessions_sol_active.Output.Ok.Body.jsonPayloadPayload]
+                    /// - Remark: Generated from `#/paths/api/sessions/active/GET/responses/200/content/application\/json`.
+                    case json(Operations.get_sol_api_sol_sessions_sol_active.Output.Ok.Body.jsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.get_sol_api_sol_sessions_sol_active.Output.Ok.Body.jsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_sessions_sol_active.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_sessions_sol_active.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Active sessions the caller can read, newest first. Not paged.
+            ///
+            /// - Remark: Generated from `#/paths//api/sessions/active/get/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.get_sol_api_sol_sessions_sol_active.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.get_sol_api_sol_sessions_sol_active.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// Get session details
     ///
     /// - Remark: HTTP `GET /api/sessions/{id}`.
@@ -68499,6 +68843,8 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/sessions/{id}/GET/responses/200/content/json/failure_reason`.
                         public var failure_reason: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/sessions/{id}/GET/responses/200/content/json/initiatedFromObjectId`.
+                        public var initiatedFromObjectId: Swift.String?
                         /// - Remark: Generated from `#/paths/api/sessions/{id}/GET/responses/200/content/json/logsPayload`.
                         public struct logsPayloadPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/sessions/{id}/GET/responses/200/content/json/logsPayload/id`.
@@ -68566,6 +68912,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - failure_reason:
+                        ///   - initiatedFromObjectId:
                         ///   - logs:
                         public init(
                             id: Swift.String,
@@ -68587,6 +68934,7 @@ public enum Operations {
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
                             failure_reason: Swift.String? = nil,
+                            initiatedFromObjectId: Swift.String? = nil,
                             logs: Operations.get_sol_api_sol_sessions_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.logsPayload? = nil
                         ) {
                             self.id = id
@@ -68608,6 +68956,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.failure_reason = failure_reason
+                            self.initiatedFromObjectId = initiatedFromObjectId
                             self.logs = logs
                         }
                         public enum CodingKeys: String, CodingKey {
@@ -68630,6 +68979,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case failure_reason
+                            case initiatedFromObjectId
                             case logs
                         }
                     }
@@ -69152,6 +69502,8 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/sessions/{id}/PATCH/responses/200/content/json/failure_reason`.
                         public var failure_reason: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/sessions/{id}/PATCH/responses/200/content/json/initiatedFromObjectId`.
+                        public var initiatedFromObjectId: Swift.String?
                         /// - Remark: Generated from `#/paths/api/sessions/{id}/PATCH/responses/200/content/json/notify_on_complete`.
                         @frozen public enum notify_on_completePayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case registered = "registered"
@@ -69184,6 +69536,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - failure_reason:
+                        ///   - initiatedFromObjectId:
                         ///   - notify_on_complete:
                         ///   - notify_skip_reason:
                         public init(
@@ -69206,6 +69559,7 @@ public enum Operations {
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
                             failure_reason: Swift.String? = nil,
+                            initiatedFromObjectId: Swift.String? = nil,
                             notify_on_complete: Operations.patch_sol_api_sol_sessions_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.notify_on_completePayload? = nil,
                             notify_skip_reason: Swift.String? = nil
                         ) {
@@ -69228,6 +69582,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.failure_reason = failure_reason
+                            self.initiatedFromObjectId = initiatedFromObjectId
                             self.notify_on_complete = notify_on_complete
                             self.notify_skip_reason = notify_skip_reason
                         }
@@ -69251,6 +69606,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case failure_reason
+                            case initiatedFromObjectId
                             case notify_on_complete
                             case notify_skip_reason
                         }
@@ -69742,6 +70098,8 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/sessions/{id}/stop/POST/responses/200/content/json/failure_reason`.
                         public var failure_reason: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/sessions/{id}/stop/POST/responses/200/content/json/initiatedFromObjectId`.
+                        public var initiatedFromObjectId: Swift.String?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -69764,6 +70122,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - failure_reason:
+                        ///   - initiatedFromObjectId:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -69783,7 +70142,8 @@ public enum Operations {
                             createdBy: Swift.String,
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
-                            failure_reason: Swift.String? = nil
+                            failure_reason: Swift.String? = nil,
+                            initiatedFromObjectId: Swift.String? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -69804,6 +70164,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.failure_reason = failure_reason
+                            self.initiatedFromObjectId = initiatedFromObjectId
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -69825,6 +70186,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case failure_reason
+                            case initiatedFromObjectId
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/sessions/{id}/stop/POST/responses/200/content/application\/json`.
@@ -70452,6 +70814,8 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/sessions/{id}/pause/POST/responses/200/content/json/failure_reason`.
                         public var failure_reason: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/sessions/{id}/pause/POST/responses/200/content/json/initiatedFromObjectId`.
+                        public var initiatedFromObjectId: Swift.String?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -70474,6 +70838,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - failure_reason:
+                        ///   - initiatedFromObjectId:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -70493,7 +70858,8 @@ public enum Operations {
                             createdBy: Swift.String,
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
-                            failure_reason: Swift.String? = nil
+                            failure_reason: Swift.String? = nil,
+                            initiatedFromObjectId: Swift.String? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -70514,6 +70880,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.failure_reason = failure_reason
+                            self.initiatedFromObjectId = initiatedFromObjectId
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -70535,6 +70902,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case failure_reason
+                            case initiatedFromObjectId
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/sessions/{id}/pause/POST/responses/200/content/application\/json`.
@@ -71162,6 +71530,8 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/sessions/{id}/resume/POST/responses/200/content/json/failure_reason`.
                         public var failure_reason: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/sessions/{id}/resume/POST/responses/200/content/json/initiatedFromObjectId`.
+                        public var initiatedFromObjectId: Swift.String?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -71184,6 +71554,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - failure_reason:
+                        ///   - initiatedFromObjectId:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -71203,7 +71574,8 @@ public enum Operations {
                             createdBy: Swift.String,
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
-                            failure_reason: Swift.String? = nil
+                            failure_reason: Swift.String? = nil,
+                            initiatedFromObjectId: Swift.String? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -71224,6 +71596,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.failure_reason = failure_reason
+                            self.initiatedFromObjectId = initiatedFromObjectId
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -71245,6 +71618,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case failure_reason
+                            case initiatedFromObjectId
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/sessions/{id}/resume/POST/responses/200/content/application\/json`.

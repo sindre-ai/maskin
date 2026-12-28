@@ -6,6 +6,7 @@ import {
 	linkFlowPoolSettingsSchema,
 } from '@maskin/shared'
 import { type SQL, and, eq, sql } from 'drizzle-orm'
+import { openLinkConflictTarget } from '../../lib/relationship-links'
 import type { TriggerHandler } from './types'
 
 /** Same edge the flows list counts: source is the flow, target the member. */
@@ -51,7 +52,7 @@ export const linkFlowPool: TriggerHandler<LinkFlowPoolSettings> = {
 			eq(objects.type, settings.entity_type),
 			// Literal, qualified SQL on purpose: Drizzle column objects inside a correlated subquery render
 			// unqualified, which binds to the inner table and never matches (docs/pitfalls/drizzle-correlated-subquery.md).
-			sql`NOT EXISTS (SELECT 1 FROM relationships r WHERE r.source_id = ${flow.id} AND r.target_id = objects.id AND r.type = ${IN_LOOP})`,
+			sql`NOT EXISTS (SELECT 1 FROM relationships r WHERE r.source_id = ${flow.id} AND r.target_id = objects.id AND r.type = ${IN_LOOP} AND r.ended_at IS NULL)`,
 		]
 		if (settings.status) conditions.push(eq(objects.status, settings.status))
 		for (const [key, value] of Object.entries(settings.metadata_eq ?? {})) {
@@ -86,9 +87,7 @@ export const linkFlowPool: TriggerHandler<LinkFlowPoolSettings> = {
 						createdBy: trigger.createdBy,
 					})),
 				)
-				.onConflictDoNothing({
-					target: [relationships.sourceId, relationships.targetId, relationships.type],
-				})
+				.onConflictDoNothing(openLinkConflictTarget)
 				.returning()
 			if (inserted.length === 0) continue
 			await db.insert(events).values(

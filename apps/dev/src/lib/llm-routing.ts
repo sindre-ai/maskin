@@ -29,7 +29,6 @@ import {
 	euOnlyRegion,
 	isEuOnlyLlm,
 } from './eu-only-llm'
-import { FLAGS, isFlagEnabledForWorkspace } from './feature-flags'
 import { logger } from './logger'
 import {
 	type CatalogModel,
@@ -743,6 +742,8 @@ export async function checkPlanCap(params: {
 	 * may the plan-used-up mail go out; a background run refused again every hour never mails.
 	 */
 	personStarted?: boolean
+	/** A cron or event trigger started this. Its refusal mails the owner once, if a person was active lately. */
+	triggerStarted?: boolean
 }): Promise<void> {
 	const billing = params.wsSettings.billing
 	const plan = (billing?.plan ?? 'trial') as MaskinPlan | 'enterprise'
@@ -823,6 +824,7 @@ export async function checkPlanCap(params: {
 		plan: maskinPlan,
 		periodEnd,
 		personStarted: params.personStarted === true,
+		triggerStarted: params.triggerStarted === true,
 	})
 	throw new PlanCapExceededError({
 		plan: maskinPlan,
@@ -840,14 +842,11 @@ export async function checkPlanCap(params: {
  * Required: enabled=true + base_url + api_key + model. small_fast_model is
  * optional and falls back to model.
  *
- * `toolLoader` sends MCP tools to the model by name only (see
- * FLAGS.CUSTOM_LLM_TOOL_LOADER). The caller reads the flag for the workspace;
- * false leaves the env exactly as it was.
+ * The env always carries MASKIN_TOOL_LOADER=1, so MCP tools reach the model by name only and
+ * load_tool brings a definition in. A session with no MCP tools is sent as it was (the loader
+ * leaves a request with nothing to defer untouched).
  */
-function buildCustomLlmEnv(
-	custom: WorkspaceSettings['custom_llm'],
-	toolLoader = false,
-): Record<string, string> | null {
+function buildCustomLlmEnv(custom: WorkspaceSettings['custom_llm']): Record<string, string> | null {
 	if (!custom?.enabled) return null
 	const baseUrl = custom.base_url?.trim()
 	const storedKey = custom.api_key?.trim()
@@ -867,8 +866,8 @@ function buildCustomLlmEnv(
 		// assumes 200k for it (see withContextWindow).
 		ANTHROPIC_MODEL: withContextWindow(model),
 		ANTHROPIC_SMALL_FAST_MODEL: smallModel,
+		MASKIN_TOOL_LOADER: '1',
 	}
-	if (toolLoader) env.MASKIN_TOOL_LOADER = '1'
 	return env
 }
 
@@ -1180,6 +1179,8 @@ export async function resolveLlmRoute(params: {
 	enterprise: boolean
 	/** A person started the session; passed to checkPlanCap for the plan-used-up mail. */
 	personStarted?: boolean
+	/** A cron or event trigger started the session; passed to checkPlanCap for the plan-used-up mail. */
+	triggerStarted?: boolean
 	/**
 	 * The model a resumed session started on. When it is still runnable on the
 	 * route that resolves, it wins over the agent's current setting, so editing
@@ -1413,10 +1414,7 @@ export async function resolveLlmRoute(params: {
 		// not choose, on a different bill.
 		try {
 			// 3. Workspace custom_llm
-			const customEnv = buildCustomLlmEnv(
-				wsSettings.custom_llm,
-				isFlagEnabledForWorkspace(workspaceId, FLAGS.CUSTOM_LLM_TOOL_LOADER),
-			)
+			const customEnv = buildCustomLlmEnv(wsSettings.custom_llm)
 			if (customEnv) {
 				return {
 					route: LLM_ROUTE_CUSTOM,
@@ -1478,6 +1476,7 @@ export async function resolveLlmRoute(params: {
 			wsSettings,
 			enterprise,
 			personStarted: params.personStarted,
+			triggerStarted: params.triggerStarted,
 		})
 		return {
 			route: LLM_ROUTE_MASKIN_PLAN,

@@ -2,6 +2,7 @@ import type { Database, Transaction } from '@maskin/db'
 import { messages, objects, relationships } from '@maskin/db/schema'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { logger } from '../logger'
+import { openLinks } from '../relationship-links'
 import { capturePosthogEvent } from './posthog'
 
 export const AGENT_ONBOARDING_DONE_EVENT = 'agent_onboarding_done'
@@ -44,7 +45,13 @@ export async function trackAgentOnboardingDone(
 			.select({ status: objects.status })
 			.from(relationships)
 			.innerJoin(objects, eq(objects.id, relationships.targetId))
-			.where(and(eq(relationships.sourceId, p.task.id), eq(relationships.type, 'breaks_into')))
+			.where(
+				and(
+					openLinks,
+					eq(relationships.sourceId, p.task.id),
+					eq(relationships.type, 'breaks_into'),
+				),
+			)
 
 		let firstMessageIsQuestion = false
 		if (meta.agent_onboarding_conversation_id) {

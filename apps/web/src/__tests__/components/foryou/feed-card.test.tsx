@@ -350,8 +350,9 @@ ${tail}`,
 		renderCard({ item: buildItem({ latest_mention: undefined }) })
 		// The headline fell back to the object title, and the card's first line names the object.
 		expect(screen.getAllByText('Trigger settings rewrite')).toHaveLength(2)
-		// Nothing to take, so the card offers the way to decide. No author, so no message box.
-		expect(screen.getByRole('link', { name: 'Open the task to decide' })).toBeInTheDocument()
+		// No decision, so the card only offers to open the task, without decide wording. No author, so no message box.
+		expect(screen.getByRole('link', { name: 'Open the task' })).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Open the task to decide' })).not.toBeInTheDocument()
 		expect(screen.queryByTestId('chat-composer')).not.toBeInTheDocument()
 	})
 

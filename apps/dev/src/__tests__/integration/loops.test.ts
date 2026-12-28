@@ -4,6 +4,7 @@ import { events, objects, triggers as triggersTable } from '@maskin/db/schema'
 import { and, sql as drizzleSql, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
+import { applyLiveTargets } from '../../lib/loop-metrics'
 import { recordReading } from '../../lib/readings'
 import {
 	ensureWorkspaceMember,
@@ -310,6 +311,7 @@ describe('Loops read API integration', () => {
 					target: number
 					ownerActorId?: string
 					pace_policy?: string
+					period_unit?: string
 				}> | null
 			}>
 		}
@@ -403,6 +405,44 @@ describe('Loops read API integration', () => {
 
 			const [row] = (await listTargets(loop.id)) ?? []
 			expect(row).toMatchObject({ actual: 7, target: 12, pace_policy: 'strict' })
+		})
+
+		it('passes the period unit on, from the object or the old row, and ignores an unknown one', async () => {
+			const loop = await insertObject(db, workspaceId, actorId, {
+				type: 'loop',
+				title: 'Flow',
+				metadata: {
+					targets: [
+						{ label: 'Replies', source: 'replies', actual: 1, target: 2, period_unit: 'month' },
+					],
+				},
+			})
+			await targetOf(loop.id, {
+				title: 'Calls',
+				metadata: { source: 'calls', actual: 0, target: 10, period_unit: 'day' },
+			})
+			await targetOf(loop.id, {
+				title: 'Replies',
+				metadata: { source: 'replies', target: 3 },
+			})
+			await targetOf(loop.id, {
+				title: 'Meetings',
+				metadata: { source: 'meetings', actual: 0, target: 4, period_unit: 'year' },
+			})
+			await targetOf(loop.id, {
+				title: 'Posts',
+				metadata: { source: 'posts', actual: 0, target: 5 },
+			})
+
+			const byLabel = Object.fromEntries(
+				((await listTargets(loop.id)) ?? []).map((t) => [t.label, t.period_unit]),
+			)
+			expect(byLabel).toEqual({
+				Calls: 'day',
+				Replies: 'month',
+				Meetings: undefined,
+				Posts: undefined,
+			})
 		})
 
 		it('falls back to the old rows for a flow with no target objects, per flow', async () => {
@@ -655,6 +695,79 @@ describe('Loops read API integration', () => {
 			'Typed by hand': 7,
 			'Unknown metric': 4200,
 		})
+	})
+
+	it('counts a target whose source is a query, scoped to its own flow', async () => {
+		const [loop, other] = await Promise.all(
+			[1, 2].map(() => insertObject(db, workspaceId, actorId, { type: 'loop', status: 'pilot' })),
+		)
+		for (const [flow, metadata] of [
+			[loop, { tier: 'a' }],
+			[loop, { tier: 'a' }],
+			[loop, { tier: 'b' }],
+			[other, { tier: 'a' }],
+		] as const) {
+			const row = await insertObject(db, workspaceId, actorId, { type: 'contact', metadata })
+			await insertRelationship(db, actorId, {
+				sourceId: flow?.id ?? '',
+				sourceType: 'object',
+				targetId: row.id,
+				targetType: 'object',
+				type: 'in_loop',
+			})
+		}
+		const targets = [
+			{
+				label: 'Tier a',
+				source: `query:${JSON.stringify({ type: 'contact', filters: { metadata: { tier: 'a' } } })}`,
+				actual: 99,
+				target: 5,
+			},
+			{ label: 'Broken', source: 'query:{not json', actual: 7, target: 5 },
+		]
+		const flows = [{ id: loop?.id ?? '', targets }]
+		await applyLiveTargets(db, workspaceId, flows)
+		expect(flows[0]?.targets.map((t) => [t.actual, t.manual])).toEqual([
+			[2, false],
+			[7, true],
+		])
+	})
+
+	it('counts the call-day metrics over any window it is given', async () => {
+		const loop = await insertObject(db, workspaceId, actorId, { type: 'loop', status: 'pilot' })
+		for (const call_at of ['2026-11-29', '2026-11-30', '2026-12-06', '2026-12-07']) {
+			const row = await insertObject(db, workspaceId, actorId, {
+				type: 'contact',
+				metadata: { call_done: true, call_at },
+			})
+			await insertRelationship(db, actorId, {
+				sourceId: loop.id,
+				sourceType: 'object',
+				targetId: row.id,
+				targetType: 'object',
+				type: 'in_loop',
+			})
+		}
+		const flows = () => [
+			{
+				id: loop.id,
+				targets: [
+					{ label: 'Today', source: 'metric:phone_sales.calls_today', actual: 0, target: 1 },
+					{ label: 'Total', source: 'metric:phone_sales.calls_total', actual: 0, target: 1 },
+				],
+			},
+		]
+		const lastWeek = flows()
+		await applyLiveTargets(db, workspaceId, lastWeek, new Date('2026-12-10T12:00:00Z'), {
+			from: '2026-11-30',
+			to: '2026-12-06',
+		})
+		// Every call-day metric counts the window asked for; calls_total ignores it.
+		expect(lastWeek[0]?.targets.map((t) => t.actual)).toEqual([2, 4])
+
+		const noWindow = flows()
+		await applyLiveTargets(db, workspaceId, noWindow, new Date('2026-12-07T12:00:00Z'))
+		expect(noWindow[0]?.targets.map((t) => t.actual)).toEqual([1, 4])
 	})
 
 	it('lets a checked reading win over the live count, and counts live only where there is none', async () => {

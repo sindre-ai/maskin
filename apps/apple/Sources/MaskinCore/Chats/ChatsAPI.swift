@@ -223,7 +223,18 @@ public protocol ChatFileUploading: Sendable {
 	func upload(name: String, mimeType: String, data: Data) async throws -> ChatAttachmentRef
 	/// A file on disk. Conformers that can stream it override this; the default reads it whole.
 	func upload(name: String, mimeType: String, fileURL: URL, sizeBytes: Int) async throws -> ChatAttachmentRef
+	/// Like `upload(name:mimeType:data:)`, reporting how much has gone out. Conformers that can measure it
+	/// override this; the default reports only the end.
+	func upload(name: String, mimeType: String, data: Data, progress: @escaping ChatUploadProgress) async throws
+		-> ChatAttachmentRef
+	/// Like the file-on-disk upload, reporting how much has gone out.
+	func upload(
+		name: String, mimeType: String, fileURL: URL, sizeBytes: Int, progress: @escaping ChatUploadProgress
+	) async throws -> ChatAttachmentRef
 }
+
+/// The share of a file's bytes sent so far, 0 to 1. Called from any thread; it only ever needs the latest value.
+public typealias ChatUploadProgress = @Sendable (Double) -> Void
 
 extension ChatFileUploading {
 	public func upload(name: String, mimeType: String, fileURL: URL, sizeBytes: Int) async throws
@@ -234,5 +245,21 @@ extension ChatFileUploading {
 		}
 		return try await upload(
 			name: name, mimeType: mimeType, data: try Data(contentsOf: fileURL, options: .mappedIfSafe))
+	}
+
+	public func upload(name: String, mimeType: String, data: Data, progress: @escaping ChatUploadProgress) async throws
+		-> ChatAttachmentRef
+	{
+		let ref = try await upload(name: name, mimeType: mimeType, data: data)
+		progress(1)
+		return ref
+	}
+
+	public func upload(
+		name: String, mimeType: String, fileURL: URL, sizeBytes: Int, progress: @escaping ChatUploadProgress
+	) async throws -> ChatAttachmentRef {
+		let ref = try await upload(name: name, mimeType: mimeType, fileURL: fileURL, sizeBytes: sizeBytes)
+		progress(1)
+		return ref
 	}
 }

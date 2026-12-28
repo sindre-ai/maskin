@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import {
-	events,
 	type MarketplaceLoop,
 	type MarketplaceLoopItem,
 	actors,
@@ -28,6 +27,7 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import { type SQL, and, asc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
+import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
 import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
@@ -744,7 +744,6 @@ app.openapi(uninstallItemRoute, (async (c) => {
 								eq(notifications.targetActorId, entityId),
 							),
 						)
-					await tx.delete(events).where(eq(events.actorId, entityId))
 					await tx.delete(relationships).where(eq(relationships.createdBy, entityId))
 					await tx.delete(subscriptions).where(eq(subscriptions.actorId, entityId))
 					await tx.delete(readState).where(eq(readState.actorId, entityId))
@@ -761,7 +760,11 @@ app.openapi(uninstallItemRoute, (async (c) => {
 					await tx
 						.delete(conversationParticipants)
 						.where(eq(conversationParticipants.actorId, entityId))
-					await tx.update(objects).set({ driver: null }).where(eq(objects.driver, entityId))
+					await clearRemovedDrivers(tx, {
+						removedActorIds: [entityId],
+						byActorId: actorId,
+						reason: 'agent_deleted',
+					})
 					await tx
 						.update(objects)
 						.set({ createdBy: actorId })

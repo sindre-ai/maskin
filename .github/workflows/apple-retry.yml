@@ -1,0 +1,77 @@
+name: Apple retry
+
+# GitHub hosted macOS machines are sometimes all busy. After about 15 minutes GitHub gives up on a
+# queued job ("The job was not acquired by Runner of type hosted even after multiple attempts") and marks
+# it cancelled, with no runner and no steps. On main this turned the Apple check red with nothing wrong in
+# the code: run 2379 (27 Dec 06:08, swift test cancelled after 38 minutes) and run 2398 (27 Dec 16:28,
+# cancelled after 15 minutes), run 2305 (26 Dec), and the nightly runs. The iPhone build of the same runs
+# passed. The same thing is handled for releases in ios-testflight-retry.yml.
+#
+# This workflow runs when an "Apple" run on main (a push or the nightly run) ends in failure.
+# It looks at the jobs of that run and reruns only the jobs that were cancelled without ever getting a
+# runner. A job that started and failed (a failing test, a compile error) is never rerun here, even when
+# it sits in the same run, so a real failure stays red and costs no second Mac hour. It waits 5 minutes
+# first, and runs at most 3 times per run (run attempts 1 to 3). A job that never started costs nothing.
+#
+# When two jobs are stranded, rerunning the first starts the run again and GitHub refuses the second
+# rerun with 403 ("already running"). That is not an error here: the second job is still cancelled when
+# this attempt ends, and the next attempt picks it up (within the 3 attempts).
+#
+# Only a run that ended in failure is retried. A queued push run that a newer push replaces on purpose
+# (apple.yml concurrency group) ends cancelled, with jobs that also have no runner and no steps, and must
+# not be rerun. Every stranded run checked on 27 Dec (2305, 2344, 2363, 2366, 2379, 2398 and nightly 2393)
+# ended in failure.
+#
+# Pull requests are left alone on purpose: a new push cancels the older run anyway, and a person can
+# re-run a stranded PR job by hand. Needs no secrets. Runs on Linux for a few seconds.
+# To stop it, disable this workflow in Actions. workflow_run workflows only fire from the default branch,
+# so it takes effect after merge.
+
+on:
+  workflow_run:
+    workflows: ['Apple']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure'
+      && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule')
+      && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Rerun jobs that never got a Mac
+        run: |
+          set -euo pipefail
+          stranded=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name == "" or .runner_name == null) and ((.steps // []) | length) == 0) | "\(.id)\t\(.name)"')
+          if [ -z "$stranded" ]; then
+            echo "::notice::Run $RUN_ID ended in failure, but no job was stranded without a runner. Not retrying."
+            exit 0
+          fi
+          echo "Stranded without a runner (attempt $RUN_ATTEMPT):"
+          echo "$stranded"
+          sleep 300
+          reran=0
+          while IFS=$'\t' read -r job_id job_name; do
+            if gh api -X POST "repos/$GH_REPO/actions/jobs/$job_id/rerun" --silent; then
+              reran=$((reran + 1))
+              echo "::notice::Reran job $job_name ($job_id) of run $RUN_ID."
+            elif [ "$reran" -gt 0 ]; then
+              echo "::notice::Job $job_name ($job_id) not rerun now: the run is already running again. The next attempt picks it up."
+            else
+              echo "::error::Could not rerun job $job_name ($job_id) of run $RUN_ID."
+              exit 1
+            fi
+          done <<< "$stranded"

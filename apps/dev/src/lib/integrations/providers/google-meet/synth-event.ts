@@ -3,6 +3,7 @@ import { integrations, objects, relationships } from '@maskin/db/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import { capturePosthogRelationshipCreated, recordEvent } from '../../../events/record-event'
 import { logger } from '../../../logger'
+import { openLinks } from '../../../relationship-links'
 import { derivePairEndpointKinds } from '../../../relationships-endpoint-kind'
 import type { IntegrationConfig } from '../../../types'
 
@@ -76,6 +77,7 @@ async function meetingHasLinkedEvent(db: Database, meetingId: string): Promise<b
 		.innerJoin(objects, eq(objects.id, relationships.targetId))
 		.where(
 			and(
+				openLinks,
 				eq(relationships.sourceType, 'object'),
 				eq(relationships.sourceId, meetingId),
 				eq(relationships.targetType, 'object'),

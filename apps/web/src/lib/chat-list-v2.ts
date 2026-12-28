@@ -10,6 +10,7 @@ import type {
 } from '@/lib/analytics'
 import type { ConversationListItemResponse } from '@/lib/api'
 import { startOfDay } from '@/lib/conversation-groups'
+import { type ChatType, chatType as sharedChatType } from '@maskin/shared'
 
 export type ChatPill = ChatListFilter
 
@@ -53,8 +54,8 @@ export function matchesPill(c: ConversationListItemResponse, pill: ChatPill): bo
 	if (c.later) return false
 	switch (pill) {
 		case 'direct':
-			// The same rule as the Type grouping's Direct group: a pair's own line.
-			return chatType(c, null) === 'direct'
+			// The same rule as the Type grouping's Direct group.
+			return chatType(c) === 'direct'
 		case 'unread':
 			return c.unread_count > 0
 		case 'working':
@@ -89,14 +90,17 @@ export interface ChatGroup {
 
 type Viewer = string | null | undefined
 
-/** Direct, Topic or Group: a pair's own line, a chat with one other, a chat with several. */
-export function chatType(
-	c: ConversationListItemResponse,
-	viewerId: Viewer,
-): 'direct' | 'topic' | 'group' {
-	if (c.directPairKey) return 'direct'
-	const others = c.participants.filter((p) => p.actorId !== viewerId)
-	return others.length > 1 ? 'group' : 'topic'
+/**
+ * Direct, Topic or Group. The one rule lives in the shared package, so this list, the server's
+ * Type filter and the pills never disagree. The list item's participants are the active ones, the
+ * caller included.
+ */
+export function chatType(c: ConversationListItemResponse): ChatType {
+	return sharedChatType({
+		subjectType: c.subjectType,
+		subjectId: c.subjectId,
+		activeParticipantCount: c.participants.length,
+	})
 }
 
 function activityDate(c: ConversationListItemResponse): Date | null {
@@ -170,15 +174,16 @@ export function groupChats(
 	}
 
 	if (groupBy === 'type') {
+		// The one grouping whose headings carry a count: "Direct chats · 2".
 		return buckets(
 			rows,
 			[
-				{ key: 'direct', label: 'Direct', section: 'type_direct' },
-				{ key: 'topic', label: 'Topic', section: 'type_topic' },
-				{ key: 'group', label: 'Group', section: 'type_group' },
+				{ key: 'direct', label: 'Direct chats', section: 'type_direct' },
+				{ key: 'topic', label: 'Topic chats', section: 'type_topic' },
+				{ key: 'group', label: 'Group chats', section: 'type_group' },
 			],
-			(c) => chatType(c, viewerId),
-		)
+			chatType,
+		).map((g) => ({ ...g, label: `${g.label} · ${g.items.length}` }))
 	}
 
 	// Agent and Tag: one group per name in the order the names first appear, the unnamed last.
@@ -240,3 +245,47 @@ export const SEARCH_OPERATOR_HINTS: Array<{ token: string; hint: string }> = [
 	{ token: '"phrase"', hint: 'Exact words' },
 	{ token: '-word', hint: 'Leave out chats with that word' },
 ]
+
+export interface ChatRowLines {
+	/** The first line: the chat's subject, or the names when it has none. */
+	primary: string
+	/** The second line, or null when there is nothing to add. */
+	secondary: string | null
+	/** The second line is the agent names (a topical chat), not the title. */
+	secondaryIsNames: boolean
+}
+
+const PLACEHOLDER_TITLE = 'new chat'
+
+/** The title a chat gets from its members alone: the first three names, then how many more. */
+function defaultChatTitle(names: string[]): string {
+	const list = names.slice(0, 3).join(', ')
+	if (names.length > 3) return `${list} +${names.length - 3}`
+	return list === '' ? 'New chat' : list
+}
+
+/**
+ * What a chat row says on its first two lines. A topical chat leads with its subject and puts the
+ * agent names under it; a direct message, or a chat with no subject of its own, leads with the
+ * names. The iPhone list draws the same lines (`ChatListRowLines`), with the same rules for what
+ * counts as no subject: empty, the placeholder, a member's name, or the default title.
+ */
+export function chatRowLines(args: {
+	title: string
+	isDirect: boolean
+	names: string[]
+}): ChatRowLines {
+	const joined = args.names.join(', ')
+	if (args.isDirect) return { primary: joined, secondary: null, secondaryIsNames: false }
+	const title = args.title.trim()
+	const isSubject =
+		title !== '' &&
+		title.toLowerCase() !== PLACEHOLDER_TITLE &&
+		!args.names.includes(title) &&
+		title !== joined &&
+		title !== defaultChatTitle(args.names)
+	if (isSubject && joined !== '')
+		return { primary: title, secondary: joined, secondaryIsNames: true }
+	const repeatsNames = title === '' || args.names.includes(title) || title === joined
+	return { primary: joined, secondary: repeatsNames ? null : title, secondaryIsNames: false }
+}

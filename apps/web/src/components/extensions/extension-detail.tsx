@@ -37,6 +37,7 @@ import {
 	useVendorRecipes,
 } from '@/hooks/use-extensions'
 import type { ExtensionResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
@@ -130,7 +131,7 @@ function ExtensionDetailBody({
 				toast.success('Webhook saved')
 			}
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Could not save the webhook')
+			toast.error(errorSentence(err, 'Could not save the webhook'))
 		}
 	}
 
@@ -141,7 +142,7 @@ function ExtensionDetailBody({
 			setConfirmRegenerate(false)
 			if (updated.webhookUrl) setReveal({ webhookUrl: updated.webhookUrl })
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Could not regenerate the token')
+			toast.error(errorSentence(err, 'Could not regenerate the token'))
 		}
 	}
 

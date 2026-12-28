@@ -7,6 +7,8 @@ import { ProviderCard } from '@/components/integrations/provider-card'
 import {
 	ApiKeyDialog,
 	DeepdotsConnectDialog,
+	ICloudConnectDialog,
+	ICloudRevokeNote,
 	InstallGithubOrgButton,
 	LinkGithubDialog,
 	OwnAppDialog,
@@ -68,6 +70,7 @@ export function ProviderRow({
 	onRequestSkjaldConnect,
 	onRequestResendConnect,
 	onRequestDeepdotsConnect,
+	onRequestICloudConnect,
 	onRequestWordPressConnect,
 	onRequestOwnApp,
 	ownAppSaved = false,
@@ -96,6 +99,8 @@ export function ProviderRow({
 	onRequestDeepdotsConnect?: () => void
 	/** A self-hosted WordPress site signs in with its address and an application password. */
 	onRequestWordPressConnect?: () => void
+	/** iCloud signs in with an Apple ID and an app-specific password made on the Apple Account page. */
+	onRequestICloudConnect?: () => void
 	/** The tool signs in with the workspace's own app (customerApp). Opens the paste form. */
 	onRequestOwnApp?: () => void
 	/** The workspace already saved that app, so Connect goes straight to the sign-in. */
@@ -159,6 +164,10 @@ export function ProviderRow({
 		}
 		if (provider.name === 'wordpress-self-hosted' && onRequestWordPressConnect) {
 			onRequestWordPressConnect()
+			return
+		}
+		if (provider.name === 'icloud' && onRequestICloudConnect) {
+			onRequestICloudConnect()
 			return
 		}
 		if (onRequestOwnApp && !ownAppSaved) {
@@ -353,6 +362,7 @@ export function ProviderRow({
 								<DisconnectControl
 									name={provider.displayName}
 									billingNote={isPaidIdentityAddon}
+									note={provider.name === 'icloud' ? <ICloudRevokeNote /> : undefined}
 									pending={disconnect.isPending}
 									onDisconnect={(onSettled) => disconnect.mutate(integration.id, { onSettled })}
 								/>
@@ -882,6 +892,7 @@ export function ProviderConnectRow({
 	const [resendOpen, setResendOpen] = useState(false)
 	const [deepdotsOpen, setDeepdotsOpen] = useState(false)
 	const [wordpressOpen, setWordpressOpen] = useState(false)
+	const [icloudOpen, setIcloudOpen] = useState(false)
 
 	// GitHub only installs its App once per org, so a workspace that wants an org
 	// someone already connected elsewhere binds to the existing installation.
@@ -935,6 +946,9 @@ export function ProviderConnectRow({
 							}
 							onRequestWordPressConnect={
 								provider.name === 'wordpress-self-hosted' ? () => setWordpressOpen(true) : undefined
+							}
+							onRequestICloudConnect={
+								provider.name === 'icloud' ? () => setIcloudOpen(true) : undefined
 							}
 							{...ownApp}
 							linkableCount={linkableCount}
@@ -990,6 +1004,13 @@ export function ProviderConnectRow({
 					workspaceId={workspaceId}
 					open={wordpressOpen}
 					onClose={() => setWordpressOpen(false)}
+				/>
+			)}
+			{provider.name === 'icloud' && (
+				<ICloudConnectDialog
+					workspaceId={workspaceId}
+					open={icloudOpen}
+					onClose={() => setIcloudOpen(false)}
 				/>
 			)}
 			{provider.name === 'resend' && (

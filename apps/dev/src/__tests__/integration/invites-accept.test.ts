@@ -627,3 +627,49 @@ describe('Invites — GET /preview', () => {
 		expect(body.workspaceName).toBeUndefined()
 	})
 })
+
+// The Node server hands the socket over on c.env.incoming, as the real stack does; the request
+// object itself carries no address. These pin the preview limit to that socket address. An
+// unknown token answers 404, so only 429 versus not-429 is read.
+describe('Invites: GET /preview caller address', () => {
+	const PROXY = '127.0.0.1' // loopback is a trusted proxy by default
+	const callFrom = async (socketIp: string, forwardedFor?: string) =>
+		(
+			await app().request(
+				jsonGet(
+					'/api/invites/preview?token=not-a-real-token',
+					forwardedFor ? { 'X-Forwarded-For': forwardedFor } : undefined,
+				),
+				undefined,
+				{ incoming: { socket: { remoteAddress: socketIp } } },
+			)
+		).status
+	// Capacity is 60.
+	const exhaust = async (socketIp: string, forwardedFor?: () => string) => {
+		for (let i = 0; i < 60; i++) {
+			expect(await callFrom(socketIp, forwardedFor?.())).not.toBe(429)
+		}
+	}
+
+	beforeEach(() => {
+		_resetInvitePreviewBuckets()
+	})
+
+	it('gives two different callers separate limits', async () => {
+		await exhaust('198.51.100.1')
+		expect(await callFrom('198.51.100.1')).toBe(429)
+		expect(await callFrom('198.51.100.2')).not.toBe(429)
+	})
+
+	it('ignores a forwarded address from a caller that is not a trusted proxy', async () => {
+		let n = 0
+		await exhaust('198.51.100.3', () => `203.0.113.${++n}`)
+		expect(await callFrom('198.51.100.3', '203.0.113.200')).toBe(429)
+	})
+
+	it('uses the forwarded address when the socket is a trusted proxy', async () => {
+		await exhaust(PROXY, () => '203.0.113.50')
+		expect(await callFrom(PROXY, '203.0.113.50')).toBe(429)
+		expect(await callFrom(PROXY, '203.0.113.51')).not.toBe(429)
+	})
+})

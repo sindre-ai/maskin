@@ -204,6 +204,8 @@ export async function ruleStopText(
 		name: string
 		args: unknown
 		annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
+		/** What was checked before asking, shown on the card (a Dinero booking's checks). */
+		checkLines?: readonly string[]
 	},
 ): Promise<string | null> {
 	try {
@@ -228,6 +230,7 @@ export async function ruleStopText(
 			sessionId: call.sessionId,
 			tool: call.tool,
 			args: call.args,
+			checkLines: call.checkLines,
 		})
 		return hold.held ? `${hold.message} ${wording.cause} ${wording.changedBy}` : null
 	} catch (err) {

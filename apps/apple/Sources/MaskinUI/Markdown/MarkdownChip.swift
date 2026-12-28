@@ -1,7 +1,6 @@
-import MaskinDesign
 import SwiftUI
 
-/// The pure rules for an object chip inside a sentence: the short name it shows and the status dot
+/// The pure rules for an object chip inside a sentence: the short name it shows and the status ring
 /// that follows it (native spec, Chip).
 public enum MarkdownChip {
 	/// Titles longer than this are cut.
@@ -27,28 +26,10 @@ public enum MarkdownChip {
 		return cut.trimmingCharacters(in: .whitespaces) + "\u{2026}"
 	}
 
-	/// The colour family of the dot after the name.
-	public enum StatusDot: Sendable, Equatable { case patina, ink, warning, grey }
-
-	/// Patina for what is under way, ink for done, warning for failed and at risk, grey for the rest.
-	/// Nil when the object has no status: no dot.
-	public static func statusDot(for status: String?) -> StatusDot? {
+	/// Where the object's status stands, for the ring after the name. Nil when the object has no
+	/// status: no ring. The stage rule is the web's (`StatusStage`); no tone carries the status.
+	public static func statusStage(for status: String?) -> StatusStage? {
 		guard let status = status?.trimmingCharacters(in: .whitespaces), !status.isEmpty else { return nil }
-		let key = MaskinStatus.aliases[status] ?? status
-		if MaskinStatus.alertKeys.contains(key), !MaskinStatus.patinaKeys.contains(status) { return .warning }
-		switch MaskinStatus.tone(for: status) {
-		case .patina: return .patina
-		case .ink: return .ink
-		case .grey: return .grey
-		}
-	}
-
-	static func color(of dot: StatusDot) -> Color {
-		switch dot {
-		case .patina: MaskinStatus.patina.fg
-		case .ink: MaskinStatus.done.fg
-		case .warning: MaskinStatus.alert.fg
-		case .grey: MaskinColor.ink5
-		}
+		return StatusStage(status: status)
 	}
 }

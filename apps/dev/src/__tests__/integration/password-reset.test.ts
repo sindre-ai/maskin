@@ -223,4 +223,57 @@ describe('Forgot password (real Postgres)', () => {
 			(await post('/reset-password', { token: 'rst_nope', password: NEW_PASSWORD })).status,
 		).toBe(429)
 	})
+
+	// The Node server hands the socket over on c.env.incoming, as the real stack does; the request
+	// object itself carries no address. These pin both per-IP limits to that socket address.
+	describe.each([
+		{
+			name: 'forgot-password',
+			path: '/forgot-password',
+			body: () => ({ email: uniqueEmail() }),
+		},
+		{
+			name: 'reset-password',
+			path: '/reset-password',
+			body: () => ({ token: 'rst_nope', password: NEW_PASSWORD }),
+		},
+	])('caller address on $name', ({ path, body }) => {
+		const PROXY = '127.0.0.1' // loopback is a trusted proxy by default
+		const callFrom = async (socketIp: string, forwardedFor?: string) =>
+			(
+				await app().request(
+					jsonRequest(
+						'POST',
+						`/api/auth${path}`,
+						body(),
+						forwardedFor ? { 'X-Forwarded-For': forwardedFor } : undefined,
+					),
+					undefined,
+					{ incoming: { socket: { remoteAddress: socketIp } } },
+				)
+			).status
+		const exhaust = async (socketIp: string, forwardedFor?: () => string) => {
+			for (let i = 0; i < 10; i++) {
+				expect(await callFrom(socketIp, forwardedFor?.())).not.toBe(429)
+			}
+		}
+
+		it('gives two different callers separate limits', async () => {
+			await exhaust('198.51.100.1')
+			expect(await callFrom('198.51.100.1')).toBe(429)
+			expect(await callFrom('198.51.100.2')).not.toBe(429)
+		})
+
+		it('ignores a forwarded address from a caller that is not a trusted proxy', async () => {
+			let n = 0
+			await exhaust('198.51.100.3', () => `203.0.113.${++n}`)
+			expect(await callFrom('198.51.100.3', '203.0.113.200')).toBe(429)
+		})
+
+		it('uses the forwarded address when the socket is a trusted proxy', async () => {
+			await exhaust(PROXY, () => '203.0.113.50')
+			expect(await callFrom(PROXY, '203.0.113.50')).toBe(429)
+			expect(await callFrom(PROXY, '203.0.113.51')).not.toBe(429)
+		})
+	})
 })

@@ -120,6 +120,43 @@ describe('CONTINUOUS_ONBOARDING_SKILL', () => {
 		expect(quoted).not.toContain('Is that right?')
 	})
 
+	describe('first job per pick', () => {
+		const start = content.indexOf('### Their first job')
+		const end = content.indexOf('### Message 2')
+		const section = content.slice(start, end)
+
+		it('sits between naming the jobs and Message 2', () => {
+			expect(start).toBeGreaterThan(content.indexOf('### When they name their jobs'))
+			expect(end).toBeGreaterThan(start)
+		})
+
+		it('has one first job for each of the five picks', () => {
+			for (const pick of [
+				'**Quotes and invoices:**',
+				'**Late payments to chase:**',
+				'**Customer emails:**',
+				'**Hiring:**',
+				'**Something else:**',
+			]) {
+				expect(section).toContain(pick)
+			}
+		})
+
+		it('drafts in the same chat, sends nothing and says so', () => {
+			expect(section).toContain('Nothing is sent to anyone')
+			expect(section).toContain('Nothing has been sent to anyone, this is only a draft.')
+			expect(section).toContain('within 10 minutes')
+			expect(section).toContain('No Researcher, no set-up, no sign-in, no other screen')
+		})
+
+		it('offers a weekly run only from the catalog and never installs', () => {
+			expect(section).toContain('list_marketplace')
+			expect(section).toContain('https://maskin.io/install/<routine slug>')
+			expect(section).toContain('NEVER call install_loop')
+			expect(section).toContain('If none matches, say so and invent nothing')
+		})
+	})
+
 	it('keeps the script line tying the brief to the trigger gate', () => {
 		expect(content).toContain('First-pass brief filed')
 	})

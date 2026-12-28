@@ -3,6 +3,7 @@ import { loopViewRowSchema } from '../loops/loop-views'
 import { storedDailyBudgetSchema } from './daily-budget'
 import { LOOP_STATUSES } from './objects'
 import { agentDailyBudgetSchema } from './self-start-limits'
+import { typeRuleSchema } from './type-rules'
 
 const fieldDefinitionSchema = z.object({
 	name: z.string(),
@@ -152,6 +153,8 @@ export const workspaceSettingsSchema = z.object({
 		bet: [{ name: 'archive_reason', type: 'text', required: false }],
 	}),
 	hero_card: z.record(heroCardTypeAnnotationSchema).default({}),
+	// Per-type description, agent rule, field limit and allowed link types (keyed by type id).
+	type_rules: z.record(typeRuleSchema).default({}),
 	relationship_types: z
 		.array(z.string())
 		.default(['informs', 'breaks_into', 'blocks', 'relates_to', 'duplicates']),
@@ -283,6 +286,11 @@ export const workspaceSettingsSchema = z.object({
 	// no per-agent limit; the amounts are a person's call. Read at session start by
 	// services/self-start-limits.ts.
 	agent_daily_budget: agentDailyBudgetSchema.optional(),
+	// Work items (bet Every attempt is a record): off or absent writes nothing, shadow records every
+	// start and blocks nothing, enforce is stored but behaves like shadow until the queue task
+	// lands. Read at session start by services/work-service.ts. Changed only by a human admin or
+	// owner (PATCH /api/workspaces/:id).
+	work_items_mode: z.enum(['off', 'shadow', 'enforce']).optional(),
 	// Voice v1 (bet 16bd0042). Absent means transcripts persist; only an explicit
 	// `persist_transcripts: false` opts the workspace out (no transcript rows,
 	// no audio blob). Deliberately no default so existing workspaces' stored

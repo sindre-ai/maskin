@@ -1,19 +1,19 @@
 // The sweep for overdue or missing next steps (bet "Agents take the lead", rule 4). It finds a
 // covered object whose step is overdue or missing, claims it once per hour across instances, and
 // wakes the driver through startSession. In its first 3 days in a workspace it only records what it
-// would have woken, and it only starts runs where the next-step-sweep-wake flag is on. It only
-// looks at workspaces that have the next-step-sweep flag.
+// would have woken, and it only starts runs after 3 days of recording. It looks at every workspace.
 
 import { events, nextStepSweepClaims, nextSteps, objects, sessions } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordEventReturning } from '../../lib/events/record-event'
-import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { readPrecheckFacts } from '../../lib/heartbeat-precheck'
+import { PlanCapExceededError } from '../../lib/llm-routing'
 import {
 	MAX_OBJECTS_PER_QUEUE_RUN,
 	MAX_WAKES_PER_AGENT_PER_TICK,
 	NextStepSweep,
+	PLAN_CAP_BACKOFF_MS,
 } from '../../services/next-step-sweep'
 import { SessionNotAdmittedError } from '../../services/self-start-limits'
 import {
@@ -26,6 +26,7 @@ import {
 	insertWorkspace,
 } from '../factories'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 const { startSessionMock, captureMock } = vi.hoisted(() => ({
 	startSessionMock: vi.fn(
@@ -67,20 +68,11 @@ describe('NextStepSweep', () => {
 	let workspaceId: string
 	let ownerId: string
 	let driverId: string
-	let previousFeatures: string | undefined
 
 	const woken = () => captureMock.mock.calls.filter((c) => c[0] === 'driver_woken').map((c) => c[2])
 	const claims = () =>
 		db.select().from(nextStepSweepClaims).where(eq(nextStepSweepClaims.workspaceId, workspaceId))
 	const sweep = () => new NextStepSweep(db)
-
-	// Turns the sweep on for this workspace, plus any extra flags.
-	function setFlags(...flags: string[]) {
-		process.env.FF_WORKSPACE_FEATURES = ['next-step-sweep', ...flags]
-			.map((f) => `${workspaceId}:${f}`)
-			.join(',')
-		_resetFeatureFlagConfig()
-	}
 
 	// Makes the sweep think it has been recording in this workspace for `ageMs`.
 	async function recordedFor(ageMs: number) {
@@ -130,12 +122,10 @@ describe('NextStepSweep', () => {
 	beforeEach(async () => {
 		captureMock.mockClear()
 		startSessionMock.mockReset()
-		previousFeatures = process.env.FF_WORKSPACE_FEATURES
 		ownerId = getTestActorId()
 		workspaceId = (await insertWorkspace(db, ownerId)).id
 		driverId = (await insertActor(db, { type: 'agent', name: 'Driver' })).id
 		await ensureWorkspaceMember(db, workspaceId, driverId)
-		setFlags()
 		startSessionMock.mockImplementation(async (input) => {
 			const started = await insertSession(db, workspaceId, driverId, driverId, {
 				status: 'running',
@@ -144,12 +134,6 @@ describe('NextStepSweep', () => {
 			})
 			return { sessionId: started.id, state: 'queued', createdAt: new Date() }
 		})
-	})
-
-	afterEach(() => {
-		if (previousFeatures === undefined) Reflect.deleteProperty(process.env, 'FF_WORKSPACE_FEATURES')
-		else process.env.FF_WORKSPACE_FEATURES = previousFeatures
-		_resetFeatureFlagConfig()
 	})
 
 	it('records by default: a claim row and an event, no run', async () => {
@@ -166,42 +150,22 @@ describe('NextStepSweep', () => {
 				source: 'sweep',
 				reason: 'step_overdue',
 				outcome: 'recorded_only',
+				// A wake on a bet is told from a wake on a task.
+				object_type: 'bet',
+				object_id: bet.id,
 			}),
 		])
 	})
 
-	describe('the workspace switch', () => {
-		it('writes nothing in a workspace the switch does not name', async () => {
-			await overdueBet()
-			const other = await insertWorkspace(db, ownerId)
-			process.env.FF_WORKSPACE_FEATURES = `${other.id}:next-step-sweep`
-			_resetFeatureFlagConfig()
+	it('a pass visits every workspace, and only records in one it has not recorded in before', async () => {
+		const bet = await overdueBet()
 
-			await sweep().tick()
-			await sweep().sweepWorkspace(workspaceId)
+		await sweep().tick()
 
-			expect(await claims()).toEqual([])
-			expect(woken()).toEqual([])
-			expect(startSessionMock).not.toHaveBeenCalled()
-		})
-
-		it('writes nothing when only the wake flag is listed', async () => {
-			await overdueBet()
-			process.env.FF_WORKSPACE_FEATURES = `${workspaceId}:next-step-sweep-wake`
-			_resetFeatureFlagConfig()
-
-			await sweep().tick()
-
-			expect(await claims()).toEqual([])
-		})
-
-		it('a pass visits a workspace the switch names', async () => {
-			const bet = await overdueBet()
-
-			await sweep().tick()
-
-			expect(await claims()).toEqual([expect.objectContaining({ objectId: bet.id })])
-		})
+		expect(startSessionMock).not.toHaveBeenCalled()
+		expect(await claims()).toEqual([
+			expect.objectContaining({ objectId: bet.id, mode: 'recorded' }),
+		])
 	})
 
 	it('records the same object once per day, not on every tick', async () => {
@@ -212,9 +176,8 @@ describe('NextStepSweep', () => {
 		expect(woken()).toHaveLength(1)
 	})
 
-	it('starts nothing in the first 3 days even with the wake flag on', async () => {
+	it('starts nothing in the first 3 days', async () => {
 		await overdueBet()
-		setFlags('next-step-sweep-wake')
 
 		await sweep().sweepWorkspace(workspaceId)
 		await recordedFor(2 * DAY)
@@ -225,7 +188,6 @@ describe('NextStepSweep', () => {
 
 	it('wakes the driver of an overdue step after 3 days of recording, once per hour', async () => {
 		const bet = await overdueBet()
-		setFlags('next-step-sweep-wake')
 		await sweep().sweepWorkspace(workspaceId)
 		await recordedFor(4 * DAY)
 
@@ -261,9 +223,8 @@ describe('NextStepSweep', () => {
 				metadata: { due_at: new Date(Date.now() + dueInMs).toISOString() },
 			})
 
-		it('is recorded, then wakes its owner as task_ready once the wake flag has been on for 3 days', async () => {
+		it('is recorded, then wakes its owner as task_ready once it has been recording for 3 days', async () => {
 			const task = await backlogTask(6 * HOUR)
-			setFlags('next-step-sweep', 'next-step-sweep-wake')
 			await sweep().sweepWorkspace(workspaceId)
 			expect(await claims()).toEqual([
 				expect.objectContaining({ objectId: task.id, reason: 'task_ready', mode: 'recorded' }),
@@ -292,7 +253,6 @@ describe('NextStepSweep', () => {
 				status: 'backlog',
 				driver: driverId,
 			})
-			setFlags('next-step-sweep')
 
 			await sweep().sweepWorkspace(workspaceId)
 
@@ -315,7 +275,6 @@ describe('NextStepSweep', () => {
 		}
 
 		async function wakeAfterRecording() {
-			setFlags('next-step-sweep', 'next-step-sweep-wake')
 			await sweep().sweepWorkspace(workspaceId)
 			await recordedFor(4 * DAY)
 			await sweep().sweepWorkspace(workspaceId)
@@ -330,7 +289,6 @@ describe('NextStepSweep', () => {
 					driver: driverId,
 					updatedAt: new Date(Date.now() - 3 * HOUR),
 				})
-				setFlags('next-step-sweep')
 				await sweep().sweepWorkspace(workspaceId)
 				const rows = await claims()
 				expect(rows.map((r) => r.objectId)).toContain(loop.id)
@@ -346,7 +304,6 @@ describe('NextStepSweep', () => {
 					updatedAt: new Date(Date.now() - 3 * HOUR),
 				})
 			}
-			setFlags('next-step-sweep')
 			await sweep().sweepWorkspace(workspaceId)
 			expect(await claims()).toHaveLength(0)
 		})
@@ -359,7 +316,6 @@ describe('NextStepSweep', () => {
 				driver: driverId,
 				updatedAt: new Date(Date.now() - 5 * HOUR),
 			})
-			setFlags('next-step-sweep')
 			await sweep().sweepWorkspace(workspaceId)
 			expect((await claims()).map((r) => r.objectId)).toEqual([late.id])
 		})
@@ -368,7 +324,6 @@ describe('NextStepSweep', () => {
 			await overdue('contact', 'converted')
 			await overdue('contact', 'rejected')
 			await overdue('contact', 'messaged', ownerId)
-			setFlags('next-step-sweep')
 			await sweep().sweepWorkspace(workspaceId)
 			expect(await claims()).toHaveLength(0)
 		})
@@ -434,7 +389,6 @@ describe('NextStepSweep', () => {
 		it('frees the claims of a queued run that could not start, so the next tick retries', async () => {
 			await overdue('contact', 'messaged')
 			await overdue('contact', 'qualified')
-			setFlags('next-step-sweep', 'next-step-sweep-wake')
 			await sweep().sweepWorkspace(workspaceId)
 			await recordedFor(4 * DAY)
 			startSessionMock.mockRejectedValueOnce(new Error('boom'))
@@ -467,7 +421,6 @@ describe('NextStepSweep', () => {
 				targetId: closed.id,
 				type: 'in_loop',
 			})
-			setFlags('next-step-sweep')
 			await sweep().sweepWorkspace(workspaceId)
 			const ids = (await claims()).map((r) => r.objectId)
 			expect(ids).toContain(inFlow.id)
@@ -489,7 +442,6 @@ describe('NextStepSweep', () => {
 				targetId: member.id,
 				type: 'in_loop',
 			})
-			setFlags('next-step-sweep')
 			await sweep().sweepWorkspace(workspaceId)
 			expect(await claims()).toHaveLength(0)
 		})
@@ -497,8 +449,7 @@ describe('NextStepSweep', () => {
 
 	describe('what it leaves alone', () => {
 		beforeEach(async () => {
-			// The sweep has been recording in this workspace for 4 days, and the wake flag is on.
-			setFlags('next-step-sweep-wake')
+			// The sweep has been recording in this workspace for 4 days.
 			const old = await insertObject(db, workspaceId, ownerId, { type: 'task', status: 'done' })
 			await db.insert(nextStepSweepClaims).values({
 				workspaceId,
@@ -697,6 +648,42 @@ describe('NextStepSweep', () => {
 			])
 		})
 
+		it('keeps the claim and skips the workspace when the plan is used up', async () => {
+			const first = await overdueBet()
+			const second = await overdueBet()
+			startSessionMock.mockRejectedValue(
+				new PlanCapExceededError({ plan: 'trial', used: 100, cap: 100, periodEnd: null }),
+			)
+			const instance = sweep()
+			await instance.sweepWorkspace(workspaceId)
+			await instance.sweepWorkspace(workspaceId)
+			await instance.sweepWorkspace(workspaceId)
+
+			// One refused start, then the workspace is left alone: not one per object per tick.
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			const refused = (await claims()).filter((c) => c.mode === 'refused')
+			expect(refused).toHaveLength(1)
+			expect([first.id, second.id]).toContain(refused[0]?.objectId)
+			expect(woken().filter((w) => w.outcome === 'dropped_other_mechanism')).toEqual([
+				expect.objectContaining({ drop_reason: 'plan_cap' }),
+			])
+		})
+
+		it('wakes a workspace again once the plan back-off has passed', async () => {
+			await overdueBet()
+			let clock = new Date()
+			const instance = new NextStepSweep(db, { now: () => clock })
+			startSessionMock.mockRejectedValueOnce(
+				new PlanCapExceededError({ plan: 'trial', used: 100, cap: 100, periodEnd: null }),
+			)
+			await instance.sweepWorkspace(workspaceId)
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+
+			clock = new Date(clock.getTime() + PLAN_CAP_BACKOFF_MS + 2 * HOUR)
+			await instance.sweepWorkspace(workspaceId)
+			expect(startSessionMock).toHaveBeenCalledTimes(2)
+		})
+
 		it('tries again next tick when the start failed for another reason', async () => {
 			const bet = await overdueBet()
 			startSessionMock.mockRejectedValueOnce(new Error('database blip'))
@@ -744,10 +731,12 @@ describe('heartbeat pre-check facts', () => {
 			entityId: triggerId,
 			data: {},
 		})
-		await db
-			.update(events)
-			.set({ createdAt: new Date(Date.now() - ago) })
-			.where(eq(events.id, row.id))
+		await withHistoryUnlocked(db, () =>
+			db
+				.update(events)
+				.set({ createdAt: new Date(Date.now() - ago) })
+				.where(eq(events.id, row.id)),
+		)
 	}
 
 	it('counts an overdue step and an object with no step', async () => {
@@ -774,10 +763,12 @@ describe('heartbeat pre-check facts', () => {
 			entityId: bet.id,
 			data: { content: 'earlier' },
 		})
-		await db
-			.update(events)
-			.set({ createdAt: new Date(Date.now() - 12 * HOUR) })
-			.where(eq(events.id, old.id))
+		await withHistoryUnlocked(db, () =>
+			db
+				.update(events)
+				.set({ createdAt: new Date(Date.now() - 12 * HOUR) })
+				.where(eq(events.id, old.id)),
+		)
 		expect((await readPrecheckFacts(db, trigger, new Date())).otherActorEvents).toBe(0)
 
 		await recordEventReturning(db, {
