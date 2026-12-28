@@ -295,6 +295,7 @@ describe('records written with each action', () => {
 			status: 'define',
 			title: 'Secret supplier plan',
 			content: 'Private body text',
+			metadata: { success_event: 'signup_completed | threshold: >= 10' },
 		})
 		await move(b.id, 'active', { actorId: agentId, actorType: 'agent', sessionId: session.id })
 		const serialized = JSON.stringify(await records())
