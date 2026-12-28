@@ -323,13 +323,16 @@ public final class StoriesStore {
 	/// `load()` again, a couple of times with a growing pause, while it keeps coming back partial.
 	/// The first load fires a request per flow and per page at once, alongside the feed; one that
 	/// fails would otherwise leave the row short until the reader pulled down.
-	/// The pause is at least the server's own Retry-After for a refused read (3 s), so a retry never
-	/// lands inside the window it was told to wait out.
-	public func loadCompletely(attempts: Int = 3, pause: Duration = .seconds(3)) async {
+	/// The pause is the wait the server asked for with its last 503 (`Retry-After`, 3 or 5 s), so a
+	/// retry never lands inside the window it was told to wait out. With no recent refusal it is `pause`.
+	public func loadCompletely(
+		attempts: Int = 3, pause: Duration = .seconds(3), backoff: ServerBackoff = .shared
+	) async {
 		for attempt in 1...max(attempts, 1) {
 			await load()
 			guard isPartial, attempt < attempts else { return }
-			try? await Task.sleep(for: pause * attempt)
+			let wait = backoff.retryAfter.map { Duration.seconds($0) } ?? pause
+			try? await Task.sleep(for: wait * attempt)
 			if Task.isCancelled { return }
 		}
 	}
