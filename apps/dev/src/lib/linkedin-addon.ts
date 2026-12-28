@@ -35,6 +35,10 @@ export interface LinkedInIdentityAddonLine {
 // so the number on the plan surface cannot drift from what Stripe invoices. A
 // price changes rarely, so one read per process per 10 minutes is plenty.
 const UNIT_PRICE_CACHE_TTL_MS = 10 * 60 * 1000
+// A slow or failing Stripe must not hang the billing page or add a Stripe call
+// to every page load: give the read a few seconds, then remember the failure.
+const UNIT_PRICE_READ_TIMEOUT_MS = 4_000
+const UNIT_PRICE_FAILURE_TTL_MS = 45 * 1000
 let unitPriceCache: {
 	priceId: string
 	expiresAt: number
@@ -50,7 +54,7 @@ async function readUnitPrice(
 	stripe: Stripe,
 	priceId: string,
 ): Promise<LinkedInIdentityUnitPrice | null> {
-	const price = await stripe.prices.retrieve(priceId)
+	const price = await stripe.prices.retrieve(priceId, { timeout: UNIT_PRICE_READ_TIMEOUT_MS })
 	// The line says "per month, per identity": a tiered, metered or non-monthly
 	// price cannot be stated that way, so show no price rather than a wrong one.
 	if (
@@ -68,7 +72,7 @@ async function readUnitPrice(
  * configured with under `STRIPE_PRICE_LINKEDIN_IDENTITY`. Returns `null` when
  * no price is configured (nothing is billed then), when Stripe cannot be read,
  * or when the price is not a flat monthly amount. Never throws: the billing
- * page must still load when Stripe is down. A failed read is not cached.
+ * page must still load when Stripe is down. A failed read is cached for 45 seconds and the read times out after 4.
  */
 export async function getLinkedInIdentityUnitPrice(deps?: {
 	stripe?: Stripe
@@ -83,7 +87,7 @@ export async function getLinkedInIdentityUnitPrice(deps?: {
 		if (unitPriceCache && unitPriceCache.priceId === priceId && unitPriceCache.expiresAt > now) {
 			return await unitPriceCache.value
 		}
-		const entry = {
+		const entry: NonNullable<typeof unitPriceCache> = {
 			priceId,
 			expiresAt: now + UNIT_PRICE_CACHE_TTL_MS,
 			value: readUnitPrice(deps?.stripe ?? getStripeClient(env), priceId),
@@ -92,7 +96,11 @@ export async function getLinkedInIdentityUnitPrice(deps?: {
 		try {
 			return await entry.value
 		} catch (err) {
-			if (unitPriceCache === entry) unitPriceCache = null
+			// Remember the failure briefly so an outage costs one slow call, not one per load.
+			if (unitPriceCache === entry) {
+				entry.expiresAt = now + UNIT_PRICE_FAILURE_TTL_MS
+				entry.value = Promise.resolve(null)
+			}
 			throw err
 		}
 	} catch (err) {

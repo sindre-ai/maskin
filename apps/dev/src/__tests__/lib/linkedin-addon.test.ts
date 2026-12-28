@@ -85,7 +85,7 @@ describe('getLinkedInIdentityUnitPrice', () => {
 		const retrieve = vi.fn().mockResolvedValue(monthly())
 		const price = await getLinkedInIdentityUnitPrice({ stripe: stripeWith(retrieve), env })
 		expect(price).toEqual({ unit_amount: 17_900, currency: 'dkk' })
-		expect(retrieve).toHaveBeenCalledWith('price_linkedin')
+		expect(retrieve).toHaveBeenCalledWith('price_linkedin', { timeout: 4_000 })
 	})
 
 	it('caches the price, then reads again once the cache has expired', async () => {
@@ -110,15 +110,28 @@ describe('getLinkedInIdentityUnitPrice', () => {
 		expect(retrieve).not.toHaveBeenCalled()
 	})
 
-	it('returns null and does not cache the failure when Stripe errors', async () => {
+	it('returns null on a Stripe error and remembers the failure for under a minute', async () => {
 		const retrieve = vi.fn().mockRejectedValueOnce(new Error('stripe down'))
 		const stripe = stripeWith(retrieve)
-		expect(await getLinkedInIdentityUnitPrice({ stripe, env })).toBeNull()
+		expect(await getLinkedInIdentityUnitPrice({ stripe, env, now: 1_000 })).toBeNull()
+		// Within the failure window Stripe is not asked again.
+		expect(await getLinkedInIdentityUnitPrice({ stripe, env, now: 20_000 })).toBeNull()
+		expect(retrieve).toHaveBeenCalledTimes(1)
+		// After the window it reads again and recovers.
 		retrieve.mockResolvedValue(monthly())
-		expect(await getLinkedInIdentityUnitPrice({ stripe, env })).toEqual({
+		expect(await getLinkedInIdentityUnitPrice({ stripe, env, now: 1_000 + 46 * 1000 })).toEqual({
 			unit_amount: 17_900,
 			currency: 'dkk',
 		})
+		expect(retrieve).toHaveBeenCalledTimes(2)
+	})
+
+	it('gives the Stripe read a short timeout so a slow Stripe cannot hang the page', async () => {
+		const retrieve = vi.fn().mockResolvedValue(monthly())
+		await getLinkedInIdentityUnitPrice({ stripe: stripeWith(retrieve), env })
+		const options = retrieve.mock.calls[0][1] as { timeout: number }
+		expect(options.timeout).toBeGreaterThanOrEqual(3_000)
+		expect(options.timeout).toBeLessThanOrEqual(5_000)
 	})
 
 	it.each([
