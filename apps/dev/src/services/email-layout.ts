@@ -33,7 +33,7 @@ export function clipAtWord(text: string, max: number): string {
 	return `${cut.replace(/[\s,;:.\-–—]+$/, '')}…`
 }
 
-const FONT =
+export const FONT =
 	"'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 
 // The web app's tokens (apps/web/src/app.css), light values here, dark values in the <style> block.
@@ -90,6 +90,11 @@ const DARK_CSS = `
 .m-chip-chat { background-color: #164e63 !important; color: #a5f3fc !important; }
 .m-chip-insight { background-color: #422006 !important; color: #fbbf24 !important; }
 .m-link { color: #8a93a0 !important; }
+.m-lk { color: #6a8cff !important; }
+.m-bar { background-color: #6a8cff !important; }
+.m-track { background-color: #2f343d !important; }
+.m-chip-risk { background-color: #422006 !important; color: #fbbf24 !important; }
+.m-chip-ok { background-color: #022c22 !important; color: #4fd39a !important; }
 .m-logo { border: 1px solid #23272e !important; }
 }
 @media only screen and (max-width: 620px) {

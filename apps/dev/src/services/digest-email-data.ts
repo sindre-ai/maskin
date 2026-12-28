@@ -35,6 +35,7 @@ import { FOR_YOU_KIND } from '@maskin/shared'
 import { and, asc, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import { buildForYouItems } from '../lib/for-you-items'
 import { logger } from '../lib/logger'
+import { type BriefingBlocks, loadBriefingBlocks } from './briefing-blocks-data'
 import { clipAtWord as clip } from './email-layout'
 import { hasReadThrough } from './notification-push'
 
@@ -98,6 +99,8 @@ export interface DigestData {
 	updatesCount: number
 	/** Workspace the mail's own button opens: the first waiting item's, else the newest update's. */
 	anchorWorkspaceId: string | null
+	/** The "Last 24 hours" and "Goals" blocks. Absent or empty parts are left out of the mail. */
+	briefing?: BriefingBlocks
 }
 
 export interface LoadDigestInput {
@@ -355,6 +358,18 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 			rows: [...rows].sort(newestFirst).slice(0, MAX_GROUP_ROWS),
 		}))
 
+	// Last 24 hours and Goals: counts and rules only, over the workspaces the person has not muted.
+	const briefing = await loadBriefingBlocks(db, {
+		actorId,
+		workspaceIds: updateWorkspaceIds,
+		now,
+		since,
+	}).catch((err) => {
+		// The blocks are an extra: a failed read leaves them out and the mail still goes.
+		logger.warn('Digest briefing blocks failed', { actorId, error: String(err) })
+		return { lastDay: null, goals: [] } satisfies BriefingBlocks
+	})
+
 	const allWaiting = [...cardRows, ...chatQuestionRows]
 	const newestUpdate = groups.flatMap((g) => g.rows).sort(newestFirst)[0]
 	return {
@@ -363,6 +378,7 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		groups,
 		updatesCount: groups.reduce((sum, g) => sum + g.count, 0),
 		anchorWorkspaceId: allWaiting[0]?.workspaceId ?? newestUpdate?.workspaceId ?? null,
+		briefing,
 	}
 }
 
