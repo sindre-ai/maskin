@@ -16,7 +16,7 @@ const CHIEF_OF_STAFF_NAME = 'Chief of Staff'
 /**
  * The Chief of Staff's first message, as the new person reads it at the top of the chat. It is
  * message 1 of the approved first-chat script: plain words, the job described by its result.
- * It ends on one question, which is not in this text: it is the "What eats your week?" card
+ * It ends on one question, which is not in this text: it is the "Which job should your first digital employee take?" card
  * the same message carries (buildChoreQuestion). No tech words (the bakery-owner test).
  */
 export function buildSignupWelcomeMessage(displayName: string, organization?: string): string {
@@ -46,7 +46,7 @@ export function buildSignupOnboardingContext(ctx: {
 		`role: ${ctx.role || 'unknown'}`,
 	].join(', ')
 	return [
-		'This is the onboarding chat. I just signed up and this is my first conversation in Maskin; you opened it with the welcome message below, and it ends with a card asking me "What eats your week?" with five picks: Quotes and invoices, Late payments to chase, Customer emails, Hiring, Something else.',
+		'This is the onboarding chat. I just signed up and this is my first conversation in Maskin; you opened it with the welcome message below, and it ends with a card asking me "Which job should your first digital employee take?" with five picks: Quotes and invoices, Late payments to chase, Customer emails, Hiring, Something else.',
 		'',
 		`What I gave at sign-up — ${facts}.`,
 		`Researcher is putting together a first look at me and my organization. It is filed on my signup-context knowledge object (id: ${ctx.knowledgeObjectId}), and anything I tell you here that looks like context about me or my organization should be folded into that same object.`,

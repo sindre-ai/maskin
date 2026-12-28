@@ -21,11 +21,11 @@ describe('sign-up chat texts keep the voice rule', () => {
 		expect(text).not.toContain('?')
 	})
 
-	it('the question card asks What eats your week with the five plain picks, no tech words', () => {
+	it('the question card asks Which job should your first digital employee take with the five plain picks, no tech words', () => {
 		const card = buildChoreQuestion()
 		expect(card.questions).toHaveLength(1)
 		const [q] = card.questions
-		expect(q?.question).toBe('What eats your week?')
+		expect(q?.question).toBe('Which job should your first digital employee take?')
 		expect(q?.header.length).toBeLessThanOrEqual(24)
 		expect(q?.multi_select).toBe(false)
 		expect(q?.options.map((o) => o.label)).toEqual([
@@ -47,7 +47,7 @@ describe('sign-up chat texts keep the voice rule', () => {
 
 	it('briefing says the welcome ends on the card and what to do with the tap', () => {
 		const text = buildSignupOnboardingContext({ name: 'Anna', knowledgeObjectId: 'k-1' })
-		expect(text).toContain('What eats your week?')
+		expect(text).toContain('Which job should your first digital employee take?')
 		expect(text).toContain('Something else')
 	})
 

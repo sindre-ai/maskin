@@ -204,13 +204,16 @@ struct AgentDetailContent: View {
 		var id: String { rawValue }
 	}
 
-	private enum Field: Hashable { case name, owns, instructions }
+	private enum Field: Hashable { case name, owns, instructions, tag }
 
 	@State private var tab: Tab = .overview
 	@State private var showAllQueued = false
 	@State private var nameDraft = ""
 	@State private var ownsDraft = ""
 	@State private var instructionsDraft = ""
+	@State private var addingTag = false
+	@State private var tagDraft = ""
+	@State private var tagError: String?
 	@FocusState private var focus: Field?
 
 	/// The rows of the page list; Computer only while the agent has a live session.
@@ -251,7 +254,7 @@ struct AgentDetailContent: View {
 			case .name: commitName()
 			case .owns: commitOwns()
 			case .instructions: commitInstructions()
-			case nil: break
+			case .tag, nil: break
 			}
 		}
 	}
@@ -275,6 +278,7 @@ struct AgentDetailContent: View {
 				}
 			}
 			ownsRow
+			tagsField
 		}
 	}
 
@@ -311,6 +315,86 @@ struct AgentDetailContent: View {
 						.padding(.bottom, MaskinSpace.s1)
 				}
 			}
+		}
+	}
+
+	// MARK: - Tags
+
+	/// The agent's tags: chips with a remove button, an add button that opens a field, and a line
+	/// saying the first tag in A to Z order is its team. A viewer sees the chips and nothing to tap.
+	/// Left out while the tags could not be read, so a save never overwrites a list we never saw.
+	@ViewBuilder
+	private var tagsField: some View {
+		if let tags = profile.tags, !(tags.isEmpty && !canEdit) {
+			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+				HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
+					Text("Tags").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+					TagFlowLayout(spacing: MaskinSpace.s3) {
+						ForEach(tags, id: \.self) { tag in
+							FileTagChip(tag: tag, onRemove: canEdit ? { Task { await store.removeTag(tag) } } : nil)
+						}
+						if canEdit, !addingTag {
+							Button {
+								tagError = nil
+								addingTag = true
+							} label: {
+								Label("Add tag", systemImage: "plus")
+									.maskinText(.caption)
+									.foregroundStyle(MaskinColor.ink4)
+									.padding(.horizontal, MaskinSpace.s7)
+									.padding(.vertical, MaskinSpace.s3)
+									.overlay(Capsule().strokeBorder(MaskinSurface.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+									// The pill stays small; the tap area is at least 44pt tall.
+									.frame(minHeight: 44)
+									.contentShape(Rectangle())
+							}
+							.buttonStyle(.plain)
+							.accessibilityLabel("Add tag")
+						}
+					}
+					.accessibilityElement(children: .contain)
+					.accessibilityLabel("Tags")
+				}
+				if canEdit, addingTag {
+					TextField("Find or create a tag", text: $tagDraft)
+						.maskinText(.body)
+						.textFieldStyle(.plain)
+						#if os(iOS)
+						.textInputAutocapitalization(.never)
+						#endif
+						.autocorrectionDisabled()
+						.submitLabel(.done)
+						.focused($focus, equals: .tag)
+						.onSubmit(commitTag)
+						.accessibilityLabel("New tag")
+				}
+				if let tagError {
+					Text(tagError).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				}
+				if canEdit {
+					Text(AgentTagRules.hint).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				}
+			}
+			.onChange(of: addingTag) { _, adding in if adding { focus = .tag } }
+			.onChange(of: focus) { old, new in
+				// Leaving the field closes it, keeping what was typed as a tag, like Enter.
+				if old == .tag, new != .tag, addingTag { commitTag() }
+			}
+		}
+	}
+
+	private func commitTag() {
+		let text = tagDraft
+		Task { @MainActor in
+			let failure = await store.addTag(text)
+			if let failure, let message = failure.message {
+				// A refused name keeps the field open so another can be typed.
+				tagError = message
+				return
+			}
+			tagError = nil
+			tagDraft = ""
+			addingTag = false
 		}
 	}
 
@@ -554,7 +638,7 @@ struct AgentDetailContent: View {
 	@ViewBuilder private var recentBlock: some View {
 		let rows = store.visibleRecent
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-			MonoLabel("Recent")
+			SectionLabel("Recent")
 			if rows.isEmpty && store.phase == .loaded {
 				Text("No runs yet.").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 			}

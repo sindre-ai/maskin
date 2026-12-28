@@ -121,6 +121,7 @@ const CONTENT_MARKETING_SETTINGS: LoopSettings = {
 		'A content object with metadata.flow = social_post is created at status new, from the weekly source sweep or the weekly proposals.',
 	closeCondition:
 		'The post is live and has its 7 day numbers read (it leaves the flow then), or it is archived before posting.',
+	closedStatuses: { content: ['live', 'archived'] },
 	tags: ['Marketing'],
 	targets: [
 		{

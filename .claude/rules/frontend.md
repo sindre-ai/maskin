@@ -1,3 +1,9 @@
+---
+paths:
+  - "apps/web/**"
+  - "design-system/**"
+---
+
 # Frontend Rules — Component Reuse & Consistency
 
 ## Protected Design Rules — Read First

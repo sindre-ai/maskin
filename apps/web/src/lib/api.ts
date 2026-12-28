@@ -1419,6 +1419,30 @@ export const api = {
 				body: { reason },
 				workspaceId,
 			}),
+		/**
+		 * `GET /events/export`: the workspace's history as one file of JSON lines, for an auditor.
+		 * Owners and admins only. Optional dates are YYYY-MM-DD; whole seals are included.
+		 */
+		exportHistory: async (workspaceId: string, from?: string, to?: string): Promise<Blob> => {
+			const apiKey = getApiKey()
+			const query = new URLSearchParams()
+			if (from) query.set('from', from)
+			if (to) query.set('to', to)
+			const qs = query.toString()
+			const res = await fetch(`${API_BASE}/events/export${qs ? `?${qs}` : ''}`, {
+				headers: {
+					...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+					'X-Workspace-Id': workspaceId,
+				},
+			})
+			if (!res.ok) {
+				const data = await res.json().catch(() => ({ error: res.statusText }))
+				const message =
+					typeof data.error === 'object' ? data.error.message : data.error || res.statusText
+				throw new ApiError(res.status, message)
+			}
+			return res.blob()
+		},
 		/** `PATCH /events/:id`: change the text of a comment you wrote. */
 		update: (workspaceId: string, eventId: number, content: string) =>
 			request<EventResponse>(`/events/${eventId}`, {
@@ -2936,6 +2960,8 @@ export interface UpdateActorInput {
 	default_workspace_id?: string | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
+	/** Agents only. Replaces the whole list: up to 10 tags of 40 characters. */
+	tags?: string[]
 }
 
 export interface RunAgentInput {
@@ -3574,6 +3600,9 @@ export interface ConversationListItemResponse {
 	workspaceId: string
 	title: string
 	createdBy: string
+	/** What the chat is about. A chat with a subject is a Topic chat. Null on a chat with none. */
+	subjectType?: 'object' | 'loop' | null
+	subjectId?: string | null
 	/** Labels for grouping chats, for example a team name. Shared by every participant. */
 	tags?: string[]
 	/** Set on the direct message (DM) of a pair, null on every topical chat. The list tells the two apart by this alone. */
