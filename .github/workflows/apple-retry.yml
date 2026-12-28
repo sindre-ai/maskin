@@ -12,6 +12,8 @@ name: Apple retry
 # runner. A job that started and failed (a failing test, a compile error) is never rerun here, even when
 # it sits in the same run, so a real failure stays red and costs no second Mac hour. It waits 5 minutes
 # first, and runs at most 3 times per run (run attempts 1 to 3). A job that never started costs nothing.
+# When two jobs were stranded, the first rerun makes GitHub refuse the second ("already running", HTTP 403);
+# that is treated as success and the next attempt picks the second job up.
 #
 # Only a run that ended in failure is retried. A queued push run that a newer push replaces on purpose
 # (apple.yml concurrency group) ends cancelled, with jobs that also have no runner and no steps, and must
@@ -59,7 +61,17 @@ jobs:
           echo "Stranded without a runner (attempt $RUN_ATTEMPT):"
           echo "$stranded"
           sleep 300
+          # The first rerun puts the whole run back to running, and GitHub then refuses a rerun of any
+          # other job of that run with HTTP 403 "already running". That is not a failure: this attempt
+          # ends, and if the other job is still stranded afterwards the next attempt of this workflow
+          # (run attempts 1 to 3) reruns it. Any other error still fails the job.
           while IFS=$'\t' read -r job_id job_name; do
-            gh api -X POST "repos/$GH_REPO/actions/jobs/$job_id/rerun" --silent
-            echo "::notice::Reran job $job_name ($job_id) of run $RUN_ID."
+            if out=$(gh api -X POST "repos/$GH_REPO/actions/jobs/$job_id/rerun" --silent 2>&1); then
+              echo "::notice::Reran job $job_name ($job_id) of run $RUN_ID."
+            elif grep -q "already running" <<< "$out"; then
+              echo "::notice::Run $RUN_ID is already running again, so job $job_name ($job_id) is left for the next attempt."
+            else
+              echo "::error::Rerun of job $job_name ($job_id) failed: $out"
+              exit 1
+            fi
           done <<< "$stranded"
