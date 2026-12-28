@@ -28,16 +28,19 @@ interface Asked {
  * Ask for an update, in the stalled banner. One click posts a normal comment from the signed-in
  * person that mentions the driver, through the same comment path as the composer. No new stored
  * data: the asked state is read back from the newest comment by this person that mentions the
- * driver and is under 24 hours old. Hidden when the object has no driver.
+ * driver and is under 24 hours old. Hidden when the object has no driver. Used in the stalled banner
+ * and in the stalled popover (`showHelper` adds the line under the button there).
  */
 export function AskForUpdateButton({
 	object,
 	workspaceId,
 	stalledMs,
+	showHelper = false,
 }: {
-	object: ObjectResponse
+	object: Pick<ObjectResponse, 'id' | 'type' | 'driver'>
 	workspaceId: string
 	stalledMs: number | null
+	showHelper?: boolean
 }) {
 	const queryClient = useQueryClient()
 	const { data: actors } = useActors(workspaceId)
@@ -96,7 +99,7 @@ export function AskForUpdateButton({
 		})
 	}
 
-	return (
+	const button = (
 		<span className="flex shrink-0 items-center gap-2">
 			{post.isError && (
 				<span role="alert" className="text-[12px] text-error">
@@ -114,5 +117,14 @@ export function AskForUpdateButton({
 				{post.isError ? 'Try again' : 'Ask for an update'}
 			</Button>
 		</span>
+	)
+	if (!showHelper) return button
+	return (
+		<div className="space-y-1">
+			{button}
+			<p className="text-[11px] text-muted-foreground">
+				Posts a comment on this {kind} that mentions the driver.
+			</p>
+		</div>
 	)
 }
