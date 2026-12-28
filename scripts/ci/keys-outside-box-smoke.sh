@@ -8,7 +8,9 @@
 # (1) the box only holds the stand-in, (2) the engine swaps the real fake value in only on calls
 # to the allowed site, (3) curl, git and node trust the engine certificate, (4) Claude Code starts
 # with a stand-in token and reaches the model API host, (5) the Maskin API address works with a
-# swap declared for it. It then repeats the swap and host-alias checks without the IPv6 deny rule
+# swap declared for it, (6) which hosts Claude Code contacts with the stand-in, and which of those
+# calls the engine blocks when the token is declared for api.anthropic.com only (INFO rows, never
+# a failure). It then repeats the swap and host-alias checks without the IPv6 deny rule
 # (reported only). Everything it creates is removed on exit, also when a step fails.
 #
 # What it never does: use a real key or a real Claude token (all values are random fakes made
@@ -43,6 +45,7 @@ PREFIX="keytest-${RUN_TAG}-${SUFFIX}"
 NAME_A="${PREFIX}-a" # current network rules, full probe set
 NAME_B="${PREFIX}-b" # same without the IPv6 deny rule, reported only
 NAME_C="${PREFIX}-c" # max-duration probe
+NAME_D="${PREFIX}-d" # Claude host list with no secret declared for the token
 LISTEN_PORT=$((59000 + RANDOM % 900)) # the host-alias rule below allows exactly this port (same rule shape as production)
 WORK="$(mktemp -d /tmp/keytest.XXXXXX)"
 CREATED=()
@@ -125,7 +128,7 @@ summary() {
     r="${r#*|}"
     status="${r%%|*}"
     detail="${r#*|}"
-    printf '| %s | %s | %s |\n' "$status" "$name" "$(printf '%s' "$detail" | tr '\n|' '  ' | cut -c1-400)"
+    printf '| %s | %s | %s |\n' "$status" "$name" "$(printf '%s' "$detail" | tr '\n|' '  ' | cut -c1-700)"
   done
   echo "##SUMMARY-END"
 }
@@ -227,6 +230,42 @@ CREDS
     echo "CLAUDE_EXIT=${PIPESTATUS[0]}"
     rm -f "$HOME/.claude/.credentials.json"
     ;;
+  claude-hosts) # claude-hosts LABEL plain|tool [TOKEN]: one Claude Code turn, with its debug log printed
+    label="${1:-x}"
+    turn="${2:-plain}"
+    tok="${3:-$C}"
+    d="$(mktemp -d "${TMPDIR:-/tmp}/claude-hosts.XXXXXX")"
+    mkdir -p "$HOME/.claude"
+    # Same file shape as setup_claude_credentials in agent-run.sh, with the stand-in as the access
+    # token. The scopes are an assumption (a typical subscription login); the real list is whatever
+    # the workspace login was granted.
+    cat >"$HOME/.claude/.credentials.json" <<CREDS
+{"claudeAiOauth":{"accessToken":"$tok","refreshToken":"","expiresAt":4102444800000,"subscriptionType":"max","scopes":["user:inference","user:profile","user:sessions:claude_code","user:mcp_servers"]}}
+CREDS
+    # The env the real session has (agent-run.sh): account connectors off, certificate trusted.
+    # DISABLE_AUTOUPDATER and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC are left unset on purpose:
+    # a real claude_oauth session does not set them, so update checks and telemetry are part of
+    # the list we are after.
+    export NODE_EXTRA_CA_CERTS=/.msb/tls/ca.pem ENABLE_CLAUDEAI_MCP_SERVERS=false
+    cd /agent 2>/dev/null || true
+    if [ "$turn" = tool ]; then
+      timeout 90 claude -p "Use the Bash tool to run: echo hello. Then reply with the single word done" \
+        --print --verbose --output-format stream-json --max-turns 3 --allowedTools Bash \
+        --debug-file "$d/debug.log" >"$d/out" 2>&1
+    else
+      timeout 90 claude -p "Reply with the single word ok" \
+        --print --verbose --output-format stream-json --max-turns 1 \
+        --debug-file "$d/debug.log" >"$d/out" 2>&1
+    fi
+    echo "CLAUDE_EXIT=$?"
+    echo "--- stdout, last lines"
+    tail -n 6 "$d/out" 2>/dev/null | cut -c1-300
+    echo "DEBUG_LINES_TOTAL=$(wc -l <"$d/debug.log" 2>/dev/null || echo 0)"
+    echo "--- DEBUG-LINES-BEGIN"
+    grep -aE 'https?://|[Hh]ost|403|secret_policy|ECONN|ENOTFOUND|certificate|[Pp]roxy|status' "$d/debug.log" 2>/dev/null | cut -c1-300 | head -300
+    echo "--- DEBUG-LINES-END"
+    rm -rf "$d" "$HOME/.claude/.credentials.json"
+    ;;
   maskin) curl -sS -m 25 -o /dev/null -w 'HTTP=%{http_code}\n' -H "Authorization: Bearer $M" "https://api.maskin.io/"; echo "CURL_EXIT=$?" ;;
   host-alias)
     port="$1"
@@ -270,7 +309,11 @@ create_args() { # name deny pull maxdur
   CREATE_ARGS+=(
     --secret "KEYTEST_ALLOWED@${ALLOWED_SITE}"
     --secret "KEYTEST_GITHUB@github.com"
-    --secret "KEYTEST_ANTHROPIC@api.anthropic.com"
+  )
+  # OMIT_ANTHROPIC=1 is the observe box: no secret for the Claude token, so the engine blocks
+  # nothing and the full list of hosts Claude Code contacts shows.
+  [ "${OMIT_ANTHROPIC:-0}" = 1 ] || CREATE_ARGS+=(--secret "KEYTEST_ANTHROPIC@api.anthropic.com")
+  CREATE_ARGS+=(
     --secret "KEYTEST_MASKIN@api.maskin.io"
     "$IMAGE"
   )
@@ -415,6 +458,79 @@ probe_swap_and_host() { # name label-suffix
   fi
 }
 
+# --- Claude Code host list (report only) ---------------------------------------------------
+
+# Whatever this engine exposes about one sandbox (msb logs, else log files under the engine home
+# whose path holds the sandbox name), cut to lines that matter. Empty when it exposes nothing.
+ENGINE_LOG_SOURCE="none found"
+# The first output line says where the text came from ("##SOURCE ..."), because the function runs
+# in a command substitution and cannot set a variable for its caller.
+engine_log() { # name
+  local name="$1" out home f
+  for sub in logs log; do
+    out="$(timeout 20 "$MSB" "$sub" "$name" </dev/null 2>&1)" && [ -n "$out" ] && {
+      printf '##SOURCE msb %s\n' "$sub"
+      printf '%s\n' "$out" | tail -n 2000
+      return 0
+    }
+  done
+  home="$(dirname "$(dirname "$MSB")")"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    printf '##SOURCE file under %s (%s)\n' "$home" "${f##*/}"
+    tail -n 2000 "$f" 2>/dev/null
+  done < <(find "$home" -maxdepth 6 -type f \( -name '*.log' -o -name '*.jsonl' \) -path "*${name}*" 2>/dev/null | head -3)
+  return 0
+}
+
+DENIED_RE='secret[ _]policy[ _]denied|(^|[^0-9.])403([^0-9]|$)'
+HOST_SKIP_RE="^(localhost|127\\.[0-9.]+|${ALLOWED_SITE//./\\.}|${OTHER_SITE//./\\.})\$"
+
+# claude_host_rows LABEL CLAUDE_OUTPUT ENGINE_LOG_DELTA. All rows INFO: the lists are the result.
+claude_host_rows() {
+  local label="$1" out="$2" eng="$3" all hosts blocked h dbg_n eng_n exit_line first_err denied_examples
+  out="${out//$FAKE_ANTHROPIC/<fake-token>}"
+  all="${out}"$'\n'"${eng//$FAKE_ANTHROPIC/<fake-token>}"
+  # Hosts named as URLs in the debug log or engine log, plus host/sni fields in the engine log.
+  hosts="$( {
+    grep -aoE 'https?://[A-Za-z0-9][A-Za-z0-9._-]*' <<<"$all" | sed -E 's#^https?://##'
+    grep -aoiE '(host|sni|domain|server_name|authority)"?[=: ]+"?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}' <<<"$eng" | sed -E 's/^[^=: ]*"?[=: ]+"?//'
+  } | tr 'A-Z' 'a-z' | grep -vE "$HOST_SKIP_RE" | sort -u)"
+  blocked=""
+  for h in $hosts; do
+    grep -aF -- "$h" <<<"$all" | grep -aqiE "$DENIED_RE" && blocked="${blocked:+$blocked, }$h"
+  done
+  dbg_n="$(grep -ao 'DEBUG_LINES_TOTAL=[0-9]*' <<<"$out" | head -1 | cut -d= -f2)"
+  eng_n="$(printf '%s' "$eng" | grep -c .)"
+  exit_line="$(grep -ao 'CLAUDE_EXIT=[0-9]*' <<<"$out" | head -1)"
+  first_err="$(grep -aiE 'API Error|401|authentication|error' <<<"$out" | grep -avE 'DEBUG|^---' | head -1 | cut -c1-160)"
+  denied_examples="$(grep -aiE 'secret[ _]policy[ _]denied' <<<"$all" | head -2 | cut -c1-160 | tr '\n' ';')"
+  rec "Claude hosts contacted ($label)" INFO "$(printf '%s' "$hosts" | grep -c .) host(s): $(printf '%s' "$hosts" | tr '\n' ' ')"
+  rec "Claude hosts blocked by the engine ($label)" INFO "${blocked:-none seen} | engine denial lines: ${denied_examples:-none}"
+  rec "Claude host evidence ($label)" INFO "${exit_line:-no exit line}; debug log lines read: ${dbg_n:-0}; engine log: $eng_n new line(s) from ${ENGINE_LOG_SOURCE}; first error: ${first_err:-none}"
+}
+
+# run_claude_hosts NAME LABEL TURN [TOKEN]: one turn, with the engine log read before and after
+# so only the lines this turn added are scored (earlier checks in the same box already caused
+# denials of their own).
+run_claude_hosts() {
+  local name="$1" label="$2" turn="$3" tok="${4:-}" before after delta out
+  before="$(engine_log "$name")"
+  out="$(ga "$name" claude-hosts "$label" "$turn" ${tok:+$tok})"
+  after="$(engine_log "$name")"
+  ENGINE_LOG_SOURCE="$(grep -a -m1 '^##SOURCE ' <<<"$after" | cut -c10-)"
+  ENGINE_LOG_SOURCE="${ENGINE_LOG_SOURCE:-none found}"
+  before="$(grep -av '^##SOURCE ' <<<"$before")"
+  after="$(grep -av '^##SOURCE ' <<<"$after")"
+  if [ -n "$before" ]; then
+    delta="$(grep -avxF -f <(printf '%s\n' "$before" | grep -v '^$') <<<"$after")"
+  else
+    delta="$after"
+  fi
+  echo "$out" | sed "s/${FAKE_ANTHROPIC}/<fake-token>/g" | head -80
+  claude_host_rows "$label" "$out" "$delta"
+}
+
 # --- main ----------------------------------------------------------------------------------
 
 section "run"
@@ -550,6 +666,16 @@ else
   rec "Claude Code with stand-in token" INCONCLUSIVE "$(tail_of "$out" 4)"
 fi
 
+section "Claude Code hosts with the token declared for api.anthropic.com only (report only)"
+# What a real session runs: the same login file shape and env as agent-run.sh, without the
+# update and telemetry switches the real claude_oauth route does not set either. The fake token
+# is rejected by the model API, which may stop Claude Code before it calls other hosts, so the
+# list can be shorter than a real session's. Plain turn first, then one with a tool call.
+echo "--- msb subcommands (to see what engine log this version has)"
+"$MSB" --help </dev/null 2>&1 | head -30
+run_claude_hosts "$NAME_A" "declared for api.anthropic.com only, plain turn" plain
+run_claude_hosts "$NAME_A" "declared for api.anthropic.com only, tool turn" tool
+
 section "Maskin API address"
 out="$(ga "$NAME_A" maskin)"
 echo "$out"
@@ -559,6 +685,19 @@ elif grep -qE 'HTTP=[1-5][0-9][0-9]' <<<"$out" && ! grep -q 'HTTP=000' <<<"$out"
   rec "Maskin API over https with a swap declared" PASS "api.maskin.io answered ($(grep -o 'HTTP=[0-9]*' <<<"$out" | head -1)) with no certificate error; the fake value is not a real key, so an auth rejection is expected"
 else
   rec "Maskin API over https with a swap declared" INCONCLUSIVE "$(tail_of "$out" 2)"
+fi
+
+section "sandbox D: Claude hosts with no secret declared for the token (report only)"
+# Nothing is declared for the token here, so the engine blocks nothing and every host Claude Code
+# calls shows up. Compare with the rows above: a host listed here and blocked above is one the
+# declaration would have to name.
+OMIT_ANTHROPIC=1
+if create_sandbox "$NAME_D" 1 "20m" && detect_exec "$NAME_D"; then
+  OMIT_ANTHROPIC=0
+  run_claude_hosts "$NAME_D" "no secret declared, plain turn" plain "$FAKE_ANTHROPIC"
+else
+  OMIT_ANTHROPIC=0
+  rec "Claude hosts, no secret declared" INCONCLUSIVE "${CREATE_ERR:-could not create the observe box}"
 fi
 
 section "sandbox B: without the IPv6 deny rule (report only)"
