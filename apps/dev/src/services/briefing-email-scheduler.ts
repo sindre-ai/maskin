@@ -30,7 +30,7 @@
  * hours, or since the last mail for a weekly person, at most MAX_LOOKBACK_DAYS. A person with no
  * waiting question and no mention in that window gets nothing. The first three mails keep their
  * spacing (steps) but carry no lesson: a new workspace's first mail is only what waits and one
- * Open button. What headed each mail is stored in email_last_headed when the mail is claimed.
+ * Open button. What headed each mail is stored under lifecycle_sent.digest_headed when the mail is claimed.
  *
  * Marketplace pick (opt-in): for someone who switched picks on, a daily mail after the first three
  * may carry one Marketplace flow below the summary (marketplace-pick.ts), at most one every 7 days.
@@ -110,7 +110,7 @@ SELECT
   p.email_digest_enabled AS email_digest_enabled,
   COALESCE(p.email_onboarding_step, 0) AS email_onboarding_step,
   p.email_last_sent_on::text AS email_last_sent_on,
-  p.email_last_headed AS email_last_headed,
+  p.lifecycle_sent->>'digest_headed' AS email_last_headed,
   p.email_rhythm AS email_rhythm,
   p.timezone AS timezone,
   p.briefing_time AS briefing_time,
@@ -515,8 +515,9 @@ export class BriefingEmailScheduler {
 		if (!row.hasRow) {
 			const inserted = await this.db.execute(sql`
 				INSERT INTO notification_preferences
-					(actor_id, email_digest_enabled, email_onboarding_step, email_last_sent_on, email_last_headed)
-				VALUES (${row.actorId}, true, ${counter}, ${localDate}::date, ${headedJson}::jsonb)
+					(actor_id, email_digest_enabled, email_onboarding_step, email_last_sent_on, lifecycle_sent)
+				VALUES (${row.actorId}, true, ${counter}, ${localDate}::date,
+					jsonb_build_object('digest_headed', ${headedJson}::text))
 				ON CONFLICT (actor_id) DO NOTHING
 				RETURNING actor_id`)
 			return (inserted as unknown as unknown[]).length > 0
@@ -526,7 +527,7 @@ export class BriefingEmailScheduler {
 			SET email_digest_enabled = true,
 				email_onboarding_step = ${counter},
 				email_last_sent_on = ${localDate}::date,
-				email_last_headed = ${headedJson}::jsonb,
+				lifecycle_sent = lifecycle_sent || jsonb_build_object('digest_headed', ${headedJson}::text),
 				marketplace_pick_last_sent_on = COALESCE(${pickOn}::date, marketplace_pick_last_sent_on),
 				updated_at = now()
 			WHERE actor_id = ${row.actorId}
@@ -547,12 +548,14 @@ export class BriefingEmailScheduler {
 					AND email_last_sent_on = ${localDate}::date`)
 			return
 		}
+		const previousHeaded = row.emailLastHeaded ? JSON.stringify(row.emailLastHeaded) : null
 		await this.db.execute(sql`
 			UPDATE notification_preferences
 			SET email_digest_enabled = ${row.emailDigestEnabled}::boolean,
 				email_onboarding_step = ${row.emailOnboardingStep},
 				email_last_sent_on = ${row.emailLastSentOn}::date,
-				email_last_headed = ${row.emailLastHeaded ? JSON.stringify(row.emailLastHeaded) : null}::jsonb,
+				lifecycle_sent = CASE WHEN ${previousHeaded}::text IS NULL THEN lifecycle_sent - 'digest_headed'
+					ELSE lifecycle_sent || jsonb_build_object('digest_headed', ${previousHeaded}::text) END,
 				marketplace_pick_last_sent_on = ${row.marketplacePickLastSentOn}::date
 			WHERE actor_id = ${row.actorId}
 				AND email_onboarding_step = ${counter}

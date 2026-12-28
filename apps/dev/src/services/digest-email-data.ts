@@ -18,7 +18,7 @@
  * look-back window ("new"), then up to two others in For You order ("waiting"). A card that headed
  * the last mail and still says the same (same key, same fingerprint) is not shown again in full: it
  * becomes one grey "same as yesterday" line. What headed the mail is kept in
- * notification_preferences.email_last_headed, written when the mail is claimed.
+ * notification_preferences.lifecycle_sent under the key digest_headed (a JSON string), written when the mail is claimed.
  *
  * Mentions: the person's own notifications (rows targeted at them) created inside the window and
  * still unread, one line for the whole workspace. Identical rows (same sender, same text, same
@@ -147,7 +147,7 @@ export interface LoadDigestInput {
 	now: Date
 	/** How far back "new" and mentions look: a day, or since the last mail for a weekly person. */
 	lookbackMs: number
-	/** email_last_headed as read for this person: question key to fingerprint. */
+	/** What headed the last mail, as read for this person: question key to fingerprint. */
 	lastHeaded?: Record<string, string>
 }
 

@@ -3748,10 +3748,6 @@ export const notificationPreferences = pgTable(
 		emailOnboardingStep: smallint('email_onboarding_step').notNull().default(0),
 		// Date of the last summary email, set by the email sender. Migration 0138.
 		emailLastSentOn: date('email_last_sent_on', { mode: 'string' }),
-		// What headed the last summary email: question key to a short fingerprint of what it said.
-		// A question that headed it and still says the same is shown as one "same as yesterday"
-		// line next time. Written when the mail is claimed. null means none yet.
-		emailLastHeaded: jsonb('email_last_headed').$type<Record<string, string>>(),
 		// The "Marketplace picks" switch for the summary email. Off for everyone until the person
 		// turns it on. Migration 0146.
 		marketplacePicksEnabled: boolean('marketplace_picks_enabled').notNull().default(false),

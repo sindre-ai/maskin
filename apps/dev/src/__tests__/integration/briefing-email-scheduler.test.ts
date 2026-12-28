@@ -866,7 +866,8 @@ describe('digest: subject and send rules', () => {
 		await prefs(p.actorId)
 		await new BriefingEmailScheduler(db, ENV).tick(NOW)
 		expect(sentTo(p.email)).toHaveLength(1)
-		expect((await prefsRow(p.actorId))?.emailLastHeaded).toEqual({
+		const stored = (await prefsRow(p.actorId))?.lifecycleSent as Record<string, string>
+		expect(JSON.parse(stored.digest_headed as string)).toEqual({
 			[`n:${row?.id}`]: fingerprintOf('Old one'),
 		})
 
