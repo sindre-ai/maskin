@@ -407,6 +407,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/triggers/models',
 	'GET /api/voice-sessions/:id/tool-calls',
 	'GET /api/web-push/config',
+	// list_work and get_work: the detail route checks membership against the workspace read from the target, not the token's pinned workspace. Move to allowed only once every membership lookup on these routes uses the pin.
+	'GET /api/work',
+	'GET /api/work/:id',
 	'GET /api/workspaces/:id/deletion-preview',
 	'GET /api/workspaces/counts',
 	'PATCH /api/extensions/:id',
