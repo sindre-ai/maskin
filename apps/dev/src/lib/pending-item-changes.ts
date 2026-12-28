@@ -1,12 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Database, Transaction } from '@maskin/db'
-import {
-	actors,
-	objects,
-	pendingItemChanges,
-	triggers,
-	workspaceSkills,
-} from '@maskin/db/schema'
+import { actors, objects, pendingItemChanges, triggers, workspaceSkills } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from './actor-llm-config-redaction'
 import { maskActorTools, restoreMaskedToolValues } from './actor-tools-redaction'
