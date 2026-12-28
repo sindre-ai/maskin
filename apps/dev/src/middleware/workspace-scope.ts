@@ -166,7 +166,10 @@ export function workspaceScope(
 			c.set('afterCommit', undefined)
 		}
 		if (commitFailure) {
-			return c.json(createApiError('INTERNAL_ERROR', 'Internal server error'), 500)
+			// The handler already answered, so the response is finalized: Hono ignores a Response
+			// returned from here and only an assignment to c.res replaces it.
+			c.res = c.json(createApiError('INTERNAL_ERROR', 'Internal server error'), 500)
+			return
 		}
 		if (!committed) return
 		// Committed. A job with wait finishes before the response goes out; the rest start and run on.
