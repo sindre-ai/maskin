@@ -522,4 +522,5 @@ enum LinkScanCaches {
 	static let cardParts = LinkScanCache<[LinkCards.Part]?>()
 	static let chipMarkdown = LinkScanCache<String>()
 	static let chipAddresses = LinkScanCache<Set<String>>()
+	static let figures = LinkScanCache<StoryCard.LeadingFigure?>()
 }
