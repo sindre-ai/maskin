@@ -179,6 +179,7 @@ const REASON_TEXT: Record<DriverWakeReason, string> = {
 	new_evidence: 'Someone else commented, or a new insight arrived, since your last run.',
 	floor_reached: 'Your last run was 3 days ago or more.',
 	nothing_due: 'Nothing is due on what you drive.',
+	drives_open_work: 'You drive something that is still open.',
 }
 
 export interface WakePromptInput {
@@ -933,7 +934,13 @@ export class DriverWaker {
 
 		// Runs the sweep and the heartbeat pre-check started carry the same marker, with their source.
 		const wake = (
-			session.config as { driver_wake?: { reasons?: unknown; source?: unknown } } | null
+			session.config as {
+				driver_wake?: {
+					reasons?: unknown
+					source?: unknown
+					object?: { type?: unknown; id?: unknown } | null
+				}
+			} | null
 		)?.driver_wake
 		if (wake && Array.isArray(wake.reasons) && !this.reported.has(session.id)) {
 			this.reported.add(session.id)
@@ -943,6 +950,10 @@ export class DriverWaker {
 				session,
 				wake.reasons as DriverWakeReason[],
 				wake.source === 'sweep' || wake.source === 'heartbeat' ? wake.source : 'state_change',
+				// A heartbeat has no object of its own; it names the open one it ran for.
+				typeof wake.object?.type === 'string' && typeof wake.object?.id === 'string'
+					? { type: wake.object.type, id: wake.object.id }
+					: null,
 			)
 		}
 
@@ -968,6 +979,7 @@ export class DriverWaker {
 		},
 		reasons: DriverWakeReason[],
 		source: DriverWakeSource,
+		wakeObject: { type: string; id: string } | null,
 	): Promise<void> {
 		const from = session.startedAt ?? session.createdAt ?? new Date(0)
 		const [changed] = await this.db
@@ -995,8 +1007,9 @@ export class DriverWaker {
 				source,
 				reason,
 				outcome: changed ? 'changed_something' : 'changed_nothing',
-				objectType,
-				objectId: session.objectId,
+				// A heartbeat has no object of its own; it names the open one it ran for.
+				objectType: wakeObject?.type ?? objectType,
+				objectId: wakeObject?.id ?? session.objectId,
 			})
 		}
 	}
