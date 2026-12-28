@@ -1,9 +1,11 @@
+import { loadCapabilityGrants } from '@mandat/api'
 import type { Database, Transaction } from '@maskin/db'
 import { mandates } from '@maskin/db/schema'
 import type { MandateSource, MandateTier } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
-import { assertOldTablesWritable } from './moved-marker'
+import { rowsFromGrants } from './grants-as-rules'
+import { assertOldTablesWritable, readsGrants } from './moved-marker'
 import type { MandateRowInput } from './types'
 
 /**
@@ -12,7 +14,24 @@ import type { MandateRowInput } from './types'
  * answers with the group level alone, which is today's behaviour.
  */
 
+/**
+ * The rules the gate decides with. A workspace that has moved reads them from the grants table
+ * (rowsFromGrants), so a rung changed there applies to the very next action; one that has not
+ * reads the old table. Anything that needs the old rows themselves, the move and its report, reads
+ * loadOldMandateRows.
+ */
 export async function loadMandateRows(
+	db: Database | Transaction,
+	workspaceId: string,
+): Promise<MandateRowInput[]> {
+	if (await readsGrants(db, workspaceId)) {
+		return rowsFromGrants(await loadCapabilityGrants(db, workspaceId))
+	}
+	return loadOldMandateRows(db, workspaceId)
+}
+
+/** The rows of the old mandates table, whether or not the workspace has moved. */
+export async function loadOldMandateRows(
 	db: Database | Transaction,
 	workspaceId: string,
 ): Promise<MandateRowInput[]> {

@@ -27,7 +27,7 @@ import {
 	readNamedRowTier,
 	restoreNamedRow,
 } from '../../lib/mandates/named-row'
-import { loadMandateRows, setMandateRow } from '../../lib/mandates/rows'
+import { loadMandateRows, loadOldMandateRows, setMandateRow } from '../../lib/mandates/rows'
 import { insertActor, insertWorkspace } from '../factories'
 import { describeAction } from '../lib/mandates/helpers'
 import { db, getTestActorId } from './global-setup'
@@ -87,12 +87,19 @@ async function setup() {
 }
 
 describe('the move into grants', () => {
-	it('is off until the gate reads grants', async () => {
-		expect(GATE_READS_GRANTS).toBe(false)
+	it('is refused while the gate does not read grants, and allowed once it does', async () => {
+		expect(GATE_READS_GRANTS).toBe(true)
 		const { ws } = await setup()
-		await expect(applyWorkspaceMove(db, { workspaceId: ws.id })).rejects.toBeInstanceOf(MoveRefused)
+		await expect(
+			applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: false }),
+		).rejects.toBeInstanceOf(MoveRefused)
 		expect(await loadCapabilityGrants(db, ws.id)).toEqual([])
 		expect(await isWorkspaceMoved(db, ws.id)).toBe(false)
+		// With the switch as shipped (on), the same workspace moves.
+		await expect(applyWorkspaceMove(db, { workspaceId: ws.id })).resolves.toMatchObject({
+			status: 'moved',
+		})
+		expect(await isWorkspaceMoved(db, ws.id)).toBe(true)
 	})
 
 	it('plans and reports without writing anything', async () => {
@@ -143,7 +150,8 @@ describe('the move into grants', () => {
 		expect(
 			grants.find((g) => g.agentId === agent.id && g.capability === 'email' && !g.narrows)?.rung,
 		).toBe('do')
-		expect(await loadMandateRows(db, ws.id)).toHaveLength(1)
+		// The old rows stay as the record.
+		expect(await loadOldMandateRows(db, ws.id)).toHaveLength(1)
 		const again = await applyWorkspaceMove(db, { workspaceId: ws.id, gateReadsGrants: true })
 		expect(again).toEqual({ status: 'already_moved', written: 0 })
 		expect(
@@ -283,8 +291,11 @@ describe('the move into grants', () => {
 		expect(await readNamedRowTier(db, { workspaceId: ws.id, agentId: agent.id, rowId })).toBe(
 			'check_then_do',
 		)
-		// The frozen mandates row is untouched.
-		expect((await loadMandateRows(db, ws.id))[0]?.tier).toBe('do_and_tell')
+		// The frozen mandates row is untouched, and the rules the gate reads follow the grant.
+		expect((await loadOldMandateRows(db, ws.id))[0]?.tier).toBe('do_and_tell')
+		expect((await loadMandateRows(db, ws.id)).find((r) => r.id === rowId)?.tier).toBe(
+			'check_then_do',
+		)
 		const restored = await db.transaction((tx) =>
 			restoreNamedRow(tx, {
 				workspaceId: ws.id,
@@ -346,21 +357,46 @@ describe('the move into grants', () => {
 	})
 
 	describe('the old tables stay read-only on every writer after the move', () => {
-		it('refuses new keychain grants with a 409 error, writes nothing, and leaves other workspaces alone', async () => {
+		it('writes a new keychain grant as a grant, no old row, and leaves other workspaces alone', async () => {
 			const moved = await setup()
 			const open = await setup()
 			await applyWorkspaceMove(db, { workspaceId: moved.ws.id, gateReadsGrants: true })
-			const grant = (w: Awaited<ReturnType<typeof setup>>) =>
-				insertKeychainGrants(db, {
+			const newKey = async (w: Awaited<ReturnType<typeof setup>>) => {
+				const [key] = await db
+					.insert(integrations)
+					.values({
+						workspaceId: w.ws.id,
+						provider: 'custom',
+						providerMode: 'byo_apikey',
+						status: 'active',
+						credentials: 'x',
+						createdBy: w.human,
+					})
+					.returning()
+				if (!key) throw new Error('key was not inserted')
+				await insertKeychainGrants(db, {
 					workspaceId: w.ws.id,
-					integrationId: w.gmail.id,
+					integrationId: key.id,
 					actorIds: [w.agent.id],
 					createdBy: w.human,
 				})
-			const err = await grant(moved).catch((e: unknown) => e)
-			expect(err).toBeInstanceOf(OldTablesReadOnly)
-			expect(err).toMatchObject({ status: 409, code: 'CONFLICT' })
-			await expect(grant(open)).resolves.toBeUndefined()
+				return key
+			}
+			const movedKey = await newKey(moved)
+			const openKey = await newKey(open)
+			const grants = await loadCapabilityGrants(db, moved.ws.id)
+			expect(
+				grants.filter(
+					(g) => g.capability === `credential:${movedKey.id}` && g.agentId === moved.agent.id,
+				),
+			).toMatchObject([{ rung: 'do', narrows: false, source: 'person' }])
+			expect(
+				await db.select().from(agentGrants).where(eq(agentGrants.integrationId, movedKey.id)),
+			).toHaveLength(0)
+			// A workspace that has not moved keeps writing the old row.
+			expect(
+				await db.select().from(agentGrants).where(eq(agentGrants.integrationId, openKey.id)),
+			).toHaveLength(1)
 		})
 
 		it('refuses a new tool server migration and any one-agent grant write', async () => {

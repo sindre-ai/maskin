@@ -2,9 +2,11 @@ import { loadCapabilityGrants } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { isPilotHeldIntegrationTool } from '@maskin/shared'
 import type { AgentAccess } from '../integrations/agent-access'
+import { resolveCallerChat } from '../integrations/chat-lift'
 import { logger } from '../logger'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
 import { batchItemCount } from './batch-items'
+import { readsGrants } from './moved-marker'
 import { recordGateDecision } from './record'
 import {
 	type AccessDoor,
@@ -178,6 +180,17 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 	try {
 		const rows = await loadMandateRows(db, workspaceId)
 		const grants = await loadCapabilityGrants(db, workspaceId)
+		// A workspace that has moved is answered from its grants, so a chat lift counts in its own
+		// chat and before its end. An unmoved workspace has no lifts here: the old chat Allow is read
+		// in the level the door passes in.
+		const grantContext = (await readsGrants(db, workspaceId))
+			? {
+					conversationId:
+						(await resolveCallerChat(db, sessionId, { workspaceId, actorId }))?.conversationId ??
+						null,
+					now: new Date(),
+				}
+			: undefined
 		// Today's count is read only when a rule for this provider's tools has a per-day limit.
 		const kind = toolRowKind(provider)
 		const hasDayLimit =
@@ -196,6 +209,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			agentId: actorId,
 			rows,
 			grants,
+			grantContext,
 			approvalPath: true,
 		}
 		const { description } = describeToolCall(facts)

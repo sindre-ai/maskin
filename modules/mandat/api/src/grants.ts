@@ -45,6 +45,8 @@ export interface Grant {
 	maxAmount?: number | null
 	maxPerDay?: number | null
 	actionTypes?: string[] | null
+	/** Holds its sends until the next digest instead of the short undo window. */
+	holdUntilDigest?: boolean
 	source: MandateSource
 	/** A chat lift only: the chat it holds in, and until when. Both null on every other grant. */
 	conversationId?: string | null

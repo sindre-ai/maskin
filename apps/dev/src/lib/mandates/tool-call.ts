@@ -1,4 +1,4 @@
-import { type Grant, accessFromView, viewGrants } from '@mandat/api'
+import { type Grant, type GrantContext, accessFromView, viewGrants } from '@mandat/api'
 import type { AgentAccess } from '../integrations/agent-access'
 import { classifyLevel, classifyTool } from '../integrations/tool-kinds'
 import { amountOfArgs } from './call-amount'
@@ -66,6 +66,12 @@ export interface ToolCallFacts {
 	 * and the rows give, which is today's. A grant for this provider's tools speaks for them instead.
 	 */
 	grants?: readonly Grant[]
+	/**
+	 * The chat the call comes from and the time now, for a workspace that has moved to grants: a
+	 * chat lift counts only in its own chat and only before it ends. Left out, no lift counts, which
+	 * only tightens.
+	 */
+	grantContext?: GrantContext
 }
 
 /** The row kind a rule on a provider's tools is keyed on. */
@@ -78,10 +84,19 @@ export const toolRowKind = (provider: string): string => `tool:${provider}`
  * the tool's own name through detectFloor.
  */
 export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
-	const view = viewGrants(f.agentId, toolRowKind(f.provider), f.grants ?? [], f.rows)
+	const view = viewGrants(
+		f.agentId,
+		toolRowKind(f.provider),
+		f.grants ?? [],
+		f.rows,
+		f.grantContext,
+	)
+	// A workspace that has moved passes the context, and the access it passes in already is the
+	// agent's rung for this very tool (its group's capability), read from the grants. The own grant
+	// of tool:<provider> must not replace it: a group a person set lower stays lower.
 	const { description, level } = describeToolCall({
 		...f,
-		access: accessFromView(view, f.access),
+		access: f.grantContext ? f.access : accessFromView(view, f.access),
 	})
 	return decideAction(description, view.rows, level)
 }

@@ -34,6 +34,7 @@ export async function loadCapabilityGrants(
 		maxAmount: r.maxAmount === null ? null : Number(r.maxAmount),
 		maxPerDay: r.maxPerDay,
 		actionTypes: r.actionTypes,
+		holdUntilDigest: r.holdUntilDigest,
 		source: r.source,
 		conversationId: r.conversationId,
 		expiresAt: r.expiresAt,

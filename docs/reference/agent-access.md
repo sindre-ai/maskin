@@ -2,14 +2,25 @@
 title: Agent access (grants)
 slug: agent-access
 description: Which agents may use an integration or a saved credential, and how — read, read & write, or none — how it is enforced, and how an agent is told.
-last_updated: 2026-12-02
+last_updated: 2026-12-28
 ---
 
 # Agent access (grants)
 
 A person decides what each agent may do with each connected integration, each saved credential and each custom tool server. The Maskin MCP is the exception: it is on every agent, read & write, and nobody can change that.
 
+## A workspace that has moved to grants
+
+Once a workspace has moved (`workspaces.settings.grants_moved_at`, set by `apps/dev/scripts/move-to-grants.ts`), every door answers from the `capability_grants` table and none reads `agent_grants`, `agent_chat_grants`, the integration defaults or `mandates` for a decision. The old tables stay as the frozen record and take no writes (409). A workspace that has not moved keeps today's path, step for step. `GATE_READS_GRANTS` (`lib/mandates/moved-marker.ts`) is the one switch: the move is refused while it is off.
+
+- **Level of an agent for a tool** (`loadAgentLevels`, so the hosted tools, the gateway, the GitHub proxy, sends, the launch access list and the credential check): `levelFromGrants` in `lib/mandates/grants-as-rules.ts`. The capability is the send kind of the tool's group (`email`, `slack_message`, ...), else `tool:<provider>`. A saved key or login is its own capability, `credential:<integration id>`, because every key shares the provider name `custom`. Rungs map as Off to no access, Read to read, Ask and Check then do to Draft, Do and tell and Do to Full. An agent with no own grant of its own follows the default row (added later), and with neither it is Off.
+- **Rules** (`loadMandateRows`): `rowsFromGrants`. An exception is a row and keeps the id of the old row, so a held send still finds it. `loadOldMandateRows` reads the old table, for the move and its report only.
+- **Chat lift**: a grant with a chat and an end. It counts in its own chat and before its end, and never over Read. "Allow in this chat" for a saved key writes one (8 hours); "Always allow" and a new key write an own grant at Do.
+- **Object writes** read the grants for every workspace, and an agent with no grant gets Do.
+
 ## One source of truth, shown the same everywhere
+
+
 
 Access lives in `agent_grants` plus `integrations.default_agent_access`, resolved by `lib/integrations/agent-access.ts`. Every screen and tool reads that, never its own copy, and a change made anywhere shows up everywhere:
 

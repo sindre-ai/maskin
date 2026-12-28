@@ -16,6 +16,7 @@ import {
 	listAgentAccess,
 } from '../integrations/agent-access'
 import { effectiveGroupLevels, groupsOf } from '../integrations/tool-groups'
+import { credentialCapability } from './credential-grants'
 import {
 	type GrantRung,
 	type LegacyCapability,
@@ -26,9 +27,9 @@ import {
 	rungForLevelAndRow,
 } from './grant-migration'
 import { type BuiltGrants, type LiftInput, buildGrantRows } from './grant-move-rows'
-import { GRANTS_MOVED_KEY } from './moved-marker'
+import { GATE_READS_GRANTS, GRANTS_MOVED_KEY } from './moved-marker'
 import { groupTool, kindsForGroup } from './overview'
-import { loadMandateRows } from './rows'
+import { loadOldMandateRows } from './rows'
 import type { MandateRowInput } from './types'
 
 /**
@@ -37,13 +38,11 @@ import type { MandateRowInput } from './types'
  * (apps/dev/scripts/move-to-grants.ts); nothing runs it on deploy. Once a workspace has moved, its
  * old tables are read-only (assertOldTablesWritable) and the rows it moved stay as the record.
  *
- * Nothing reads the grants table for a decision yet (the resolver is the next task). Until it does,
- * a workspace that has moved would be held by frozen rules while a cancel lowers a grant nothing
- * reads, so a cancel would stop tightening. The move is therefore refused while the gate does not
- * read grants: GATE_READS_GRANTS is the one switch, and the resolver task turns it on in the same
- * change that makes the gate read them.
+ * The doors read the grants table for a workspace that has moved (readsGrants in moved-marker.ts),
+ * so a cancel lowers a grant the next decision follows. The move is refused while GATE_READS_GRANTS
+ * is off, so a workspace is never moved into grants nothing reads.
  */
-export const GATE_READS_GRANTS = false
+export { GATE_READS_GRANTS }
 
 export class MoveRefused extends Error {}
 
@@ -82,7 +81,7 @@ export async function loadMoveInput(
 		.sort((a, b) => a.id.localeCompare(b.id))
 	const accessByAgent = new Map<string, Awaited<ReturnType<typeof listAgentAccess>>>()
 	for (const a of agentRows) accessByAgent.set(a.id, await listAgentAccess(db, workspaceId, a.id))
-	const mandateRows = await loadMandateRows(db, workspaceId)
+	const mandateRows = await loadOldMandateRows(db, workspaceId)
 
 	const cells: LegacyLevelCell[] = []
 	const kinds = new Map<string, readonly string[]>()
@@ -96,6 +95,7 @@ export async function loadMoveInput(
 
 	for (const integ of integrationRows) {
 		const groups = groupsOf(integ.provider)
+		const keychain = isKeychainMode(integ.providerMode)
 		const caps: LegacyCapability[] =
 			groups.length === 0
 				? [
@@ -103,7 +103,11 @@ export async function loadMoveInput(
 							integrationId: integ.id,
 							provider: integ.provider,
 							groupKey: '',
-							kinds: kindsForGroup(integ.provider, ''),
+							// A saved key or login is its own capability: every key has the provider name
+							// "custom", and one capability for all of them would join their access.
+							kinds: keychain
+								? [credentialCapability(integ.id)]
+								: kindsForGroup(integ.provider, ''),
 							draftPath: false,
 						},
 					]
@@ -116,7 +120,6 @@ export async function loadMoveInput(
 					}))
 		capabilities.set(integ.id, caps)
 		for (const cap of caps) kinds.set(capKey(cap), cap.kinds)
-		const keychain = isKeychainMode(integ.providerMode)
 
 		// The integration default: what every agent without a row of its own follows.
 		const savedDefault = effectiveAccess(integ, null)
@@ -269,13 +272,14 @@ export async function applyWorkspaceMove(
 	db: Database,
 	p: {
 		workspaceId: string
-		now?: Date /** Tests only: the gate does not read grants yet. */
+		now?: Date
+		/** Tests only: stands in for GATE_READS_GRANTS, to show the move is refused while it is off. */
 		gateReadsGrants?: boolean
 	},
 ): Promise<MoveResult> {
 	if (!(p.gateReadsGrants ?? GATE_READS_GRANTS)) {
 		throw new MoveRefused(
-			'The gate does not read grants yet, so a moved workspace would stop tightening after a cancel. Nothing was moved.',
+			'The gate does not read grants, so a moved workspace would stop tightening after a cancel. Nothing was moved.',
 		)
 	}
 	const now = p.now ?? new Date()
