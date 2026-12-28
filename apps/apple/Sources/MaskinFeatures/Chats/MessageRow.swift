@@ -218,6 +218,9 @@ struct MessageRow: View {
 			}
 		}
 		.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { rowWidth = $0 }
+		// A GitHub chip turns into a taller card when the server answers: keep the reader's place if this row is
+		// above what they are looking at.
+		.holdingPositionForGitHub(mayHaveGitHubLink)
 		.accessibilityElement(children: .contain)
 		// The plain agent row draws no avatar or time, so VoiceOver reads who wrote it and when.
 		.accessibilityLabelIf(
