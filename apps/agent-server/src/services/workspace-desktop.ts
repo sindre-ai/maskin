@@ -1301,7 +1301,19 @@ export class WorkspaceDesktopRegistry {
 		}
 	}
 
-	private async persist(): Promise<void> {
+	// Writes run one after the other. Two removals at once each wrote the file from the same
+	// temporary name, and the one that held the older list could land last and bring back an entry.
+	private persistQueue: Promise<void> = Promise.resolve()
+
+	private persist(): Promise<void> {
+		const run = this.persistQueue.then(() => this.writeState())
+		this.persistQueue = run
+		return run
+	}
+
+	// Never throws, so the queue never stalls. The list is read when the write starts, not when it
+	// was asked for, so the last write always holds the newest list.
+	private async writeState(): Promise<void> {
 		const state: Record<string, PersistedDesktop> = {}
 		for (const [key, d] of this.desktops) {
 			state[key] = {
