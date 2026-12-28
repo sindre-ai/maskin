@@ -13,6 +13,7 @@ import {
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
 import { getProvider } from '../lib/integrations/registry'
 import { logger } from '../lib/logger'
+import { recordToolEnding } from '../lib/mandates/tool-outcome'
 import type { IntegrationConfig } from '../lib/types'
 
 /**
@@ -286,6 +287,15 @@ app.all('/*', async (c) => {
 		return refusalResponse(gate.message, parsed, c.req.method, search)
 	}
 
+	// How the call ended, on the decision the gate filed it under (a write with a session only).
+	const ending = (how: 'done' | 'failed') =>
+		recordToolEnding(db, {
+			workspaceId,
+			actorId,
+			decisionEventId: gate.decisionEventId,
+			ending: how,
+		})
+
 	let token: string
 	try {
 		token = await installationToken(db, integration)
@@ -295,6 +305,7 @@ app.all('/*', async (c) => {
 			integrationId: integration.id,
 			error: err instanceof Error ? err.name : 'unknown',
 		})
+		await ending('failed')
 		return c.json(
 			{
 				error:
@@ -351,6 +362,7 @@ app.all('/*', async (c) => {
 		return null
 	})
 	if (!upstream) {
+		await ending('failed')
 		return new Response('GitHub did not answer. Nothing was done. Try again shortly.', {
 			status: 502,
 			headers: { 'content-type': 'text/plain; charset=utf-8' },
@@ -368,6 +380,9 @@ app.all('/*', async (c) => {
 		if (rewritten) headers.set('location', rewritten)
 		else headers.delete('location')
 	}
+
+	// GitHub's own status is the ending. The body is piped through and never read.
+	await ending(upstream.status < 400 ? 'done' : 'failed')
 
 	// 204 and 304 must not carry a body.
 	if (upstream.status === 204 || upstream.status === 304) {

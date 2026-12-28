@@ -59,6 +59,7 @@ import type { ToolAnnotationsLike, ToolLevel } from '../lib/integrations/tool-ki
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
 import { recordLevelRefusal, resolveToolAccess } from '../lib/mandates/resolve-tool'
+import { recordToolEnding } from '../lib/mandates/tool-outcome'
 import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../lib/rehearsal/capture'
 import { decideSend, pilotIsReason } from '../lib/send-gate'
 import { callingSessionId } from '../lib/session-flow'
@@ -351,6 +352,8 @@ export async function proxyMcp(
 	// provider and custom server.
 	const forwardBody = rpc ? JSON.stringify(rpc) : bodyText
 	let allowed = false
+	// The decision the resolver filed this call under, so its ending can be written on it.
+	let toolDecisionId: number | null = null
 
 	if (toolName) {
 		let decision = decideToolCall({
@@ -490,6 +493,7 @@ export async function proxyMcp(
 					headers: { 'content-type': 'application/json' },
 				})
 			}
+			toolDecisionId = answer.decisionEventId
 		}
 		if (!decision.allowed) {
 			// One decision record per refusal, with repeats counted on it, whichever check refused.
@@ -559,8 +563,16 @@ export async function proxyMcp(
 		allowed = true
 	}
 	// One count per call let through, with the vendor's answer. Never the arguments or result.
-	const countToolCall = (errorCode: string | null) => {
+	// The same moment writes how the call ended on its decision (the vendor's streamed body is not
+	// read, so no reference is known here and the ending stays unverified).
+	const countToolCall = async (errorCode: string | null) => {
 		if (!toolName || !allowed) return
+		await recordToolEnding(db, {
+			workspaceId,
+			actorId,
+			decisionEventId: toolDecisionId,
+			ending: errorCode ? 'failed' : 'done',
+		})
 		void trackIntegrationToolCalled({
 			provider,
 			tool: toolName,
@@ -581,7 +593,7 @@ export async function proxyMcp(
 			toolName,
 			rpc?.params?.arguments,
 		)
-		countToolCall(done.isError ? 'API_ERROR' : null)
+		await countToolCall(done.isError ? 'API_ERROR' : null)
 		return new Response(
 			JSON.stringify({
 				jsonrpc: '2.0',
@@ -608,7 +620,7 @@ export async function proxyMcp(
 			rpc?.params?.arguments,
 			upstreamHeaders.Authorization ?? upstreamHeaders.authorization ?? '',
 		)
-		countToolCall(done.isError ? 'API_ERROR' : null)
+		await countToolCall(done.isError ? 'API_ERROR' : null)
 		const answer = new Response(
 			JSON.stringify({
 				jsonrpc: '2.0',
@@ -660,10 +672,10 @@ export async function proxyMcp(
 			provider,
 			error: err instanceof Error ? err.name : 'unknown',
 		})
-		countToolCall('UNREACHABLE')
+		await countToolCall('UNREACHABLE')
 		return jsonRpcError(502, -32002, `${label} could not be reached. Try again shortly.`)
 	}
-	countToolCall(upstream.ok ? null : `HTTP_${upstream.status}`)
+	await countToolCall(upstream.ok ? null : `HTTP_${upstream.status}`)
 	// A provider that refuses the token we sent. Google's hosted MCP answers 401 with its whole tool
 	// list in the body, so passing it on made the agent's client drop every tool while the server
 	// still showed as connected. Say what happened instead, and log the vendor's reason (never the token).

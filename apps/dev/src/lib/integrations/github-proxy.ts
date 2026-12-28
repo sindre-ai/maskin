@@ -281,7 +281,13 @@ export interface GithubGateInput {
 	graphqlBody?: string | null
 }
 
-export type GithubGateResult = { ok: true } | { ok: false; message: string }
+/**
+ * decisionEventId is the decision record a write was filed under, for the route to write the
+ * ending on once GitHub has answered. Null for a read, a call with no session or a missing record.
+ */
+export type GithubGateResult =
+	| { ok: true; decisionEventId?: number | null }
+	| { ok: false; message: string }
 
 /**
  * Decides one proxied request against the agent's access, the mandate rows and any pilot hold.
@@ -385,5 +391,5 @@ export async function gateGithubRequest(input: GithubGateInput): Promise<GithubG
 	})
 	if (answer.answer !== 'allow') return { ok: false, message: answer.text }
 
-	return { ok: true }
+	return { ok: true, decisionEventId: answer.decisionEventId }
 }

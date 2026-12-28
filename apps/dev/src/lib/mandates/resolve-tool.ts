@@ -21,6 +21,7 @@ import {
 } from './resolver'
 import { loadMandateRows } from './rows'
 import { decideToolCallByRules, describeToolCall, toolRowKind } from './tool-call'
+import { recordToolEnding } from './tool-outcome'
 import type { GateDecision } from './types'
 import { wordDecision } from './wording'
 
@@ -38,9 +39,14 @@ import { wordDecision } from './wording'
  * Not being able to read the rules holds the call: a rule that cannot be read must not be skipped.
  */
 export type ToolAccessAnswer =
-	| { answer: 'allow' }
-	| { answer: 'refuse'; text: string }
-	| { answer: 'hold'; text: string }
+	/**
+	 * decisionEventId is the decision record this call was filed under, so the door can append how
+	 * the call ended (tool-outcome.ts). Null when there is none: a call with no session, or a
+	 * record that could not be written.
+	 */
+	| { answer: 'allow'; decisionEventId: number | null }
+	| { answer: 'refuse'; text: string; decisionEventId: number | null }
+	| { answer: 'hold'; text: string; decisionEventId: number | null }
 
 export interface ToolAccessInput {
 	db: Database
@@ -66,16 +72,19 @@ export interface ToolAccessInput {
 const CANNOT_READ =
 	'This call was held because the rules for it could not be read just now. Nothing was done. Try again shortly.'
 
-/** One record for a refusal or a hold, and the same repeat counted on it. Never throws. */
+/**
+ * One record for a refusal or a hold, and the same repeat counted on it. Returns the record's id,
+ * or null when it could not be written. Never throws.
+ */
 async function recordRefusal(
 	input: ToolAccessInput,
 	decision: GateDecision,
 	description: ReturnType<typeof describeToolCall>['description'],
-): Promise<void> {
+): Promise<number | null> {
 	try {
 		const cause = decision.cause
 		const detail = cause.source === 'protection' ? cause.protection : cause.source
-		await recordGateDecision(input.db, {
+		const recorded = await recordGateDecision(input.db, {
 			workspaceId: input.workspaceId,
 			agentId: input.actorId,
 			sessionId: input.sessionId ?? null,
@@ -84,6 +93,7 @@ async function recordRefusal(
 			kindLabel: `${input.providerLabel} tools`,
 			dedupeKey: `${input.actorId}:${input.door}:${input.tool}:${decision.outcome}:${detail}`,
 		})
+		return recorded.eventId
 	} catch (err) {
 		// The refusal matters more than its record.
 		logger.warn('Could not record a refusal', {
@@ -91,6 +101,37 @@ async function recordRefusal(
 			door: input.door,
 			error: err instanceof Error ? err.name : 'unknown',
 		})
+		return null
+	}
+}
+
+/**
+ * The record for a call the resolver let through, so its ending has a decision to point at. One
+ * record per call (no repeat counting: an allowed call is not a loop to flood-guard). Returns the
+ * record's id, or null when it could not be written. Never throws: the call goes on without it.
+ */
+async function recordAllowed(
+	input: ToolAccessInput,
+	decision: GateDecision,
+	description: ReturnType<typeof describeToolCall>['description'],
+): Promise<number | null> {
+	try {
+		const recorded = await recordGateDecision(input.db, {
+			workspaceId: input.workspaceId,
+			agentId: input.actorId,
+			sessionId: input.sessionId ?? null,
+			description,
+			decision,
+			kindLabel: `${input.providerLabel} tools`,
+		})
+		return recorded.eventId
+	} catch (err) {
+		logger.warn('Could not record an allowed call', {
+			workspaceId: input.workspaceId,
+			door: input.door,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+		return null
 	}
 }
 
@@ -117,7 +158,7 @@ export async function recordLevelRefusal(input: ToolAccessInput, code?: string):
 			: input.access === 'read'
 				? { source: 'read', level: 'read' }
 				: { source: 'level', level: 'draft' }
-	await recordRefusal(
+	const decisionEventId = await recordRefusal(
 		input,
 		{
 			outcome: 'refuse',
@@ -132,6 +173,13 @@ export async function recordLevelRefusal(input: ToolAccessInput, code?: string):
 		},
 		description,
 	)
+	// The call ends here: it never reaches the tool.
+	await recordToolEnding(input.db, {
+		workspaceId: input.workspaceId,
+		actorId: input.actorId,
+		decisionEventId,
+		ending: 'refused',
+	})
 }
 
 export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAccessAnswer> {
@@ -155,7 +203,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 					},
 					`${input.providerLabel} tools`,
 				)
-				await recordProtectionStop(db, {
+				const stopEventId = await recordProtectionStop(db, {
 					workspaceId,
 					agentId: actorId,
 					sessionId: null,
@@ -165,7 +213,13 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 					protection: 'stopped',
 					door: input.door,
 				})
-				return { answer: 'refuse', text: wording.text }
+				await recordToolEnding(db, {
+					workspaceId,
+					actorId,
+					decisionEventId: stopEventId,
+					ending: 'refused',
+				})
+				return { answer: 'refuse', text: wording.text, decisionEventId: stopEventId }
 			}
 		} catch (err) {
 			logger.warn('Could not read the stop state of a call with no session', {
@@ -173,7 +227,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				error: err instanceof Error ? err.name : 'unknown',
 			})
 		}
-		return { answer: 'allow' }
+		return { answer: 'allow', decisionEventId: null }
 	}
 	try {
 		const rows = await loadMandateRows(db, workspaceId)
@@ -236,12 +290,18 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 					args: input.args,
 				})
 				if (hold.held) {
-					await recordRefusal(
+					const heldEventId = await recordRefusal(
 						input,
 						{ outcome: 'ask', cause: { source: 'flow_stage' }, inputs: decision.inputs },
 						description,
 					)
-					return { answer: 'hold', text: hold.message }
+					await recordToolEnding(db, {
+						workspaceId,
+						actorId,
+						decisionEventId: heldEventId,
+						ending: 'held',
+					})
+					return { answer: 'hold', text: hold.message, decisionEventId: heldEventId }
 				}
 			}
 			await countAllowedCall(db, {
@@ -252,12 +312,23 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				items,
 			})
 			await countKindAction(db, { workspaceId, agentId: actorId, kind: capability, tag, items })
-			return { answer: 'allow' }
+			return {
+				answer: 'allow',
+				decisionEventId: await recordAllowed(input, decision, description),
+			}
 		}
 
 		const wording = wordDecision(decision, `${input.providerLabel} tools`)
-		await recordRefusal(input, decision, description)
-		if (decision.outcome === 'refuse') return { answer: 'refuse', text: wording.text }
+		const refusalEventId = await recordRefusal(input, decision, description)
+		if (decision.outcome === 'refuse') {
+			await recordToolEnding(db, {
+				workspaceId,
+				actorId,
+				decisionEventId: refusalEventId,
+				ending: 'refused',
+			})
+			return { answer: 'refuse', text: wording.text, decisionEventId: refusalEventId }
+		}
 		// ask, or check where a check cannot run on a direct call: a person decides the exact call.
 		const hold = await holdOutsideFlow(db, {
 			workspaceId,
@@ -286,9 +357,20 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				items,
 			})
 			await countKindAction(db, { workspaceId, agentId: actorId, kind: capability, tag, items })
-			return { answer: 'allow' }
+			// Asked about, and nothing held it: the call goes on, under the record of the ask.
+			return { answer: 'allow', decisionEventId: refusalEventId }
 		}
-		return { answer: 'hold', text: `${hold.message} ${wording.cause} ${wording.changedBy}` }
+		await recordToolEnding(db, {
+			workspaceId,
+			actorId,
+			decisionEventId: refusalEventId,
+			ending: 'held',
+		})
+		return {
+			answer: 'hold',
+			text: `${hold.message} ${wording.cause} ${wording.changedBy}`,
+			decisionEventId: refusalEventId,
+		}
 	} catch (err) {
 		logger.error('Could not read the rules, holding the call', {
 			workspaceId,
@@ -296,6 +378,6 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			door: input.door,
 			error: err instanceof Error ? err.name : 'unknown',
 		})
-		return { answer: 'hold', text: CANNOT_READ }
+		return { answer: 'hold', text: CANNOT_READ, decisionEventId: null }
 	}
 }
