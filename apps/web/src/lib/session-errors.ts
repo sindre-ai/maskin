@@ -1,16 +1,32 @@
-import { ApiError } from '@/lib/api'
+import { ApiError, type BillingUsageResponse } from '@/lib/api'
 import { errorSentence } from '@/lib/error-sentence'
+import { getFlag } from '@/lib/feature-flags'
+import { queryClient } from '@/lib/query'
+import { queryKeys } from '@/lib/query-keys'
 import { isViewerRefusal } from '@/lib/workspace-role'
 import type { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 
 type Navigate = ReturnType<typeof useNavigate>
 
+// The toast names a top-up only when the flag is on and the last billing read says one can be
+// bought here. Read from the cache: a stop toast must never wait on a request.
+function topUpOffered(workspaceId: string): boolean {
+	if (!getFlag('stop-screen-topup')) return false
+	const usage = queryClient.getQueryData<BillingUsageResponse>(queryKeys.billing.usage(workspaceId))
+	return usage?.credit_topup_available === true
+}
+
 function showPlanLimitToast(navigate: Navigate, workspaceId: string, isTrial: boolean): void {
+	const topUp = topUpOffered(workspaceId)
 	toast.error(
 		isTrial
-			? 'Trial limit reached — upgrade to keep going'
-			: 'Plan limit reached — change plan to keep going',
+			? topUp
+				? 'Trial limit reached — buy usage credits or upgrade to keep going'
+				: 'Trial limit reached — upgrade to keep going'
+			: topUp
+				? 'Plan limit reached — buy usage credits or change plan to keep going'
+				: 'Plan limit reached — change plan to keep going',
 		{
 			action: {
 				label: 'Go to Billing',
