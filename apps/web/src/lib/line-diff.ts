@@ -70,6 +70,7 @@ export function diffLines(before: string, after: string, context = 3): DiffLine[
 }
 
 function fold(lines: DiffLine[], context: number): DiffLine[] {
+	if (lines.every((line) => line.kind === 'same')) return []
 	const keep = new Array<boolean>(lines.length).fill(false)
 	lines.forEach((line, idx) => {
 		if (line.kind === 'same') return

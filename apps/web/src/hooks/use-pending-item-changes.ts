@@ -36,12 +36,12 @@ export function usePendingCount(workspaceId: string, kind: PendingItemKind) {
 	})
 }
 
-/** The cache an approval changes, per kind of item. */
-const ITEM_QUERY_KEYS = {
-	agent: queryKeys.actors.all,
-	trigger: queryKeys.triggers.all,
-	skill: queryKeys.workspaceSkills.all,
-} as const
+/** The cache an approval changes, per kind of item. Read when used, not on import. */
+function itemQueryKey(kind: PendingItemKind, workspaceId: string) {
+	if (kind === 'agent') return queryKeys.actors.all(workspaceId)
+	if (kind === 'trigger') return queryKeys.triggers.all(workspaceId)
+	return queryKeys.workspaceSkills.all(workspaceId)
+}
 
 /**
  * Approve or reject a waiting change. Both refresh the item itself (an approval changes it), the
@@ -69,9 +69,7 @@ export function useResolvePendingChange(workspaceId: string, kind: PendingItemKi
 				queryClient.invalidateQueries({ queryKey: queryKeys.loops.all(workspaceId) })
 				return
 			}
-			queryClient.invalidateQueries({
-				queryKey: ITEM_QUERY_KEYS[kind](workspaceId),
-			})
+			queryClient.invalidateQueries({ queryKey: itemQueryKey(kind, workspaceId) })
 		},
 	})
 }
