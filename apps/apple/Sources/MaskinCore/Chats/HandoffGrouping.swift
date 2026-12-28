@@ -54,11 +54,11 @@ public enum HandoffGrouping {
 		for group in groups(entries) {
 			summary.agents += 1
 			let pills = group.entries.map { $0.session.shownPill }
-			if pills.contains(.failed) {
+			if pills.contains(HandoffPill.failed) {
 				summary.failed += 1
-			} else if pills.contains(.waiting) {
+			} else if pills.contains(HandoffPill.waiting) {
 				summary.waiting += 1
-			} else if pills.contains(.working) || pills.contains(.queued) {
+			} else if pills.contains(HandoffPill.working) || pills.contains(HandoffPill.queued) {
 				summary.working += 1
 			} else {
 				summary.done += 1
