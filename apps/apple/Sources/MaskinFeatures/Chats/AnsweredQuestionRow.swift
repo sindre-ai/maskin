@@ -7,17 +7,24 @@ import SwiftUI
 /// the question (muted, two lines at most), the answer in a chip and the time. When the card had
 /// options the whole row opens to the question text, every option with the chosen ones ticked and
 /// the rest lighter, then who answered and when. Typed replies and dismissals have nothing to open.
+/// A card closed with no answer is the same row, "No longer needed", and opens the same way with
+/// nothing ticked. After a tap the server refused because the card was closed, one quiet line under
+/// the row says the pick was not sent: it is not an error, so it has no alert and no warning colour.
 struct AnsweredQuestionRow: View {
 	let question: ChatQuestionItem
 	let outcome: AnsweredOutcome
 	let note: ChatQuestionState.Note?
+	var refusal: String?
 	@State private var open = false
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-	/// Only a pick keeps its options to show: a typed reply or a dismissal opens nothing.
+	/// Only a pick or a card closed with no answer keeps its options to show: a typed reply or a
+	/// dismissal opens nothing.
 	private var canOpen: Bool {
-		if case .picked = outcome { return true }
-		return false
+		switch outcome {
+		case .picked, .noLongerNeeded: true
+		case .typed, .dismissed: false
+		}
 	}
 
 	private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: MaskinRadius.panel, style: .continuous) }
@@ -27,6 +34,7 @@ struct AnsweredQuestionRow: View {
 
 	/// "Answered by you at 14:03", "Answered by Sigrid at 14:03" or "Dismissed by you at 14:03".
 	private var byline: String {
+		if outcome == .noLongerNeeded { return "The agent no longer needs an answer." }
 		let who = note?.byViewer == true ? "you" : (note?.actorName.isEmpty == false ? (note?.actorName ?? "") : "someone")
 		let verb = outcome == .dismissed ? "Dismissed" : "Answered"
 		return time.map { "\(verb) by \(who) at \($0)" } ?? "\(verb) by \(who)"
@@ -40,6 +48,23 @@ struct AnsweredQuestionRow: View {
 	}
 
 	var body: some View {
+		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+			rowCard
+			if let refusal {
+				HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s3) {
+					Image(systemName: "info.circle").font(.caption2).accessibilityHidden(true)
+					Text(refusal).maskinText(.caption)
+				}
+				.foregroundStyle(MaskinColor.ink4)
+				.padding(.horizontal, MaskinSpace.s3)
+				.accessibilityElement(children: .combine)
+			}
+		}
+		.padding(.top, MaskinSpace.s3)
+		.accessibilityElement(children: .contain)
+	}
+
+	private var rowCard: some View {
 		VStack(alignment: .leading, spacing: 0) {
 			if canOpen {
 				Button {
@@ -60,14 +85,12 @@ struct AnsweredQuestionRow: View {
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(MaskinSurface.fill, in: shape)
 		.overlay(shape.strokeBorder(MaskinSurface.line, lineWidth: 1))
-		.padding(.top, MaskinSpace.s3)
-		.accessibilityElement(children: .contain)
 	}
 
 	private var summary: some View {
 		HStack(alignment: .top, spacing: MaskinSpace.s4) {
-			Image(systemName: outcome == .dismissed ? "xmark" : "checkmark.circle.fill")
-				.font(.caption).foregroundStyle(outcome == .dismissed ? MaskinColor.ink4 : MaskinColor.doneFg)
+			Image(systemName: leadingSymbol)
+				.font(.caption).foregroundStyle(muted ? MaskinColor.ink4 : MaskinColor.doneFg)
 				.frame(width: MaskinSpace.s9).accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 				Text(lead).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
@@ -91,6 +114,17 @@ struct AnsweredQuestionRow: View {
 		.contentShape(Rectangle())
 	}
 
+	/// Dismissed and no longer needed are muted: nothing was decided.
+	private var muted: Bool { outcome == .dismissed || outcome == .noLongerNeeded }
+
+	private var leadingSymbol: String {
+		switch outcome {
+		case .dismissed: "xmark"
+		case .noLongerNeeded: "minus.circle.fill"
+		case .picked, .typed: "checkmark.circle.fill"
+		}
+	}
+
 	@ViewBuilder private var answerChip: some View {
 		switch outcome {
 		case .picked(let labels):
@@ -101,6 +135,8 @@ struct AnsweredQuestionRow: View {
 				.foregroundStyle(MaskinColor.ink).lineLimit(2).multilineTextAlignment(.leading)
 		case .dismissed:
 			Text("Dismissed").maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.ink4)
+		case .noLongerNeeded:
+			Text("No longer needed").maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.ink4)
 		}
 	}
 
@@ -129,12 +165,13 @@ struct AnsweredQuestionRow: View {
 		.padding(.horizontal, MaskinSpace.s6).padding(.bottom, MaskinSpace.s5)
 	}
 
-	/// "Answered: question, answer", and "Question dismissed: question".
+	/// "Answered: question, answer", "Question dismissed: question" and "No longer needed: question".
 	private var accessibilityText: String {
 		switch outcome {
 		case .picked(let labels): "Answered: \(lead), \(labels.joined(separator: ", "))"
 		case .typed(let text): "Answered: \(lead), \(text)"
 		case .dismissed: "Question dismissed: \(lead)"
+		case .noLongerNeeded: "No longer needed: \(lead)"
 		}
 	}
 }

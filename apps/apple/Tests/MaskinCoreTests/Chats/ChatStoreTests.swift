@@ -751,15 +751,42 @@ struct ChatStoreTests {
 		#expect(await h.api.cardAnswerCalls.count == 1)
 	}
 
-	@Test("a refused card answer says why and leaves the card open")
-	func cardAnswerRefused() async {
+	@Test("a card the server says is closed, with no answer in the chat, becomes No longer needed with no alert")
+	func cardAnswerRefusedWhenClosed() async {
 		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
 		let h = ChatHarness(server: [q], online: false)
 		await h.store.start()
-		await h.api.setCardAnswerError(ChatsError("Couldn't send that answer.", status: 409))
+		await h.api.setCardAnswerError(ChatsError("The agent that asked has stopped", status: 409))
 		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == false)
-		#expect(h.store.notice != nil)
+		let status = h.store.cardStatus(for: 7)
+		#expect(status.closedWithoutAnswer)
+		#expect(status.refusal == "No longer needed. Your pick wasn't sent.")
+		#expect(status.failure == nil)
+		#expect(!status.sending)
+		// No generic alert, and the question leaves the Waiting for you card.
+		#expect(h.store.notice == nil)
+		#expect(h.store.openQuestion(by: "relay") == nil)
+	}
+
+	@Test("a real failure keeps the card and the pick, says what failed, and the next try clears it")
+	func cardAnswerFailureKeepsCard() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		await h.api.setCardAnswerError(ChatsError("Couldn't send that answer.", status: 500))
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == false)
+		#expect(h.store.cardStatus(for: 7).failure == "Couldn't send. Try again.")
+		#expect(!h.store.cardStatus(for: 7).closedWithoutAnswer)
+		#expect(h.store.notice == nil)
 		#expect(h.store.answeredQuestionIDs.isEmpty)
+		// No connection reads differently.
+		await h.api.setCardAnswerError(ChatsError("Couldn't reach Maskin. Check your connection and try again."))
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == false)
+		#expect(h.store.cardStatus(for: 7).failure == "Couldn't send. Check your connection.")
+		// The retry goes through and the card status is gone.
+		await h.api.setCardAnswerError(nil)
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == true)
+		#expect(h.store.cardStatus(for: 7) == .none)
 	}
 
 	@Test("a pick on a (Recommended) option goes to the server with the label the agent wrote")
@@ -787,14 +814,31 @@ struct ChatStoreTests {
 		#expect(await h.api.cardAnswerCalls.first?.answers == [.init(header: "Env", selected: ["Staging (Recommended)"])])
 	}
 
-	@Test("an answer someone gave first says so in the server's words and reads the chat again")
+	@Test("an answer someone gave first turns the card into its answered row with one line, not an alert")
 	func cardAnswerConflictExplains() async {
 		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
 		let h = ChatHarness(server: [q], online: false)
 		await h.store.start()
 		await h.api.setCardAnswerError(ChatsError("This question has already been answered", status: 409))
+		// The chat read after the refusal holds the other person's pick.
+		await h.api.setServer([
+			q,
+			chatMsg(
+				8, by: "sam", "Staging",
+				metadata: .object([
+					"question_answer": .object([
+						"question_message_id": .number(7),
+						"answers": .array([
+							.object(["header": .string("Env"), "selected": .array([.string("Staging")])])
+						]),
+					])
+				]))
+		])
 		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == false)
-		#expect(h.store.notice == "This question has already been answered")
+		#expect(h.store.answeredQuestionIDs == [7])
+		#expect(h.store.cardStatus(for: 7).refusal?.hasSuffix("already answered. Your pick wasn't sent.") == true)
+		#expect(h.store.cardStatus(for: 7).closedWithoutAnswer == false)
+		#expect(h.store.notice == nil)
 	}
 
 		@Test("a server with no answer route gets the answer as a message instead")

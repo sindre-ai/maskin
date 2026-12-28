@@ -5,10 +5,11 @@ import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
 import { splitQuestionText } from '@/lib/question-text-split'
-import { Check, X } from 'lucide-react'
+import { Check, Info, Minus, X } from 'lucide-react'
 import { useId, useState } from 'react'
 
 const DISMISSED = 'Dismissed'
+const NO_LONGER_NEEDED = 'No longer needed'
 
 /** Clock time today, "22 Nov, 14:03" on any other day. */
 export function answeredTime(iso: string | null, now: Date = new Date()): string | null {
@@ -31,51 +32,80 @@ export function answeredTime(iso: string | null, now: Date = new Date()): string
  * the card had options the row is a button that opens the question's text, every option with the
  * chosen one ticked, and who answered. A typed reply or a dismissal has nothing to open, so its
  * row is plain text and not focusable.
+ *
+ * A card that is closed with no answer at all (the agent stopped waiting) is the same row with
+ * `answer` null: "No longer needed", muted. `refused` is set when a tap on Send answer was refused
+ * because the card was already closed: the row then carries one quiet line saying the pick was not
+ * sent, and no error.
  */
 export function AnsweredQuestionRow({
 	question,
 	answer,
+	refused = false,
 }: {
 	question: MessageQuestion
-	answer: QuestionAnswer
+	answer: QuestionAnswer | null
+	refused?: boolean
 }) {
 	const [open, setOpen] = useState(false)
 	const detailId = useId()
 	const selfId = getStoredActor()?.id
-	const { data: answeredBy } = useActor(answer.actorId ?? '')
-	const picked = answer.picks.flatMap((p) => p.selected)
+	const { data: answeredBy } = useActor(answer?.actorId ?? '')
+	const noAnswer = answer === null
+	const picked = answer?.picks.flatMap((p) => p.selected) ?? []
 	const dismissed = picked.length > 0 && picked.every((label) => label === DISMISSED)
-	const typed = answer.picks.length === 0 ? answer.text : null
-	const when = answeredTime(answer.createdAt)
-	const youAnswered = answer.actorId !== null && answer.actorId === selfId
-	const who = youAnswered ? 'you' : (answeredBy?.name ?? answer.actorName ?? 'someone')
+	const typed = answer && answer.picks.length === 0 ? answer.text : null
+	// The server stores no closing time for a card nobody answered, so a void row shows none.
+	const when = answer ? answeredTime(answer.createdAt) : null
+	const youAnswered = !!answer && answer.actorId != null && answer.actorId === selfId
+	const who = youAnswered ? 'you' : (answeredBy?.name ?? answer?.actorName ?? 'someone')
 	const asked = question.questions.map((q) => splitQuestionText(q.question).lead).join(' ')
 	const hasOptions =
 		!dismissed && typed === null && question.questions.some((q) => q.options.length)
-	const answerLabel = dismissed ? DISMISSED : typed !== null ? `“${typed}”` : picked.join(', ')
-	const spoken = dismissed ? `Question dismissed: ${asked}` : `Answered: ${asked}, ${answerLabel}`
+	const answerLabel = noAnswer
+		? NO_LONGER_NEEDED
+		: dismissed
+			? DISMISSED
+			: typed !== null
+				? `“${typed}”`
+				: picked.join(', ')
+	const spoken = noAnswer
+		? `No longer needed: ${asked}`
+		: dismissed
+			? `Question dismissed: ${asked}`
+			: `Answered: ${asked}, ${answerLabel}`
+	// Only after a refused tap, on this screen: nobody needs to act, so it is not a warning.
+	const note = !refused
+		? null
+		: noAnswer
+			? `${NO_LONGER_NEEDED}. Your pick wasn't sent.`
+			: youAnswered
+				? 'You already answered this.'
+				: `${who === 'someone' ? 'Someone' : who} already answered. Your pick wasn't sent.`
 
 	const face = (
 		<>
-			{dismissed ? (
+			{noAnswer ? (
+				<Minus size={13} aria-hidden className="shrink-0 text-muted-foreground" />
+			) : dismissed ? (
 				<X size={13} aria-hidden className="shrink-0 text-muted-foreground" />
 			) : (
 				<Check size={13} aria-hidden className="shrink-0 text-muted-foreground" />
 			)}
-			<span className="min-w-0 flex-1 truncate text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal">
+			<span className="min-w-0 truncate text-muted-foreground max-sm:col-span-2 max-sm:line-clamp-2 max-sm:whitespace-normal">
 				{asked}
 			</span>
 			<span
 				className={cn(
-					'max-w-[55%] shrink-0 truncate font-semibold',
-					dismissed ? 'text-muted-foreground' : 'text-foreground',
+					'min-w-0 max-w-[55%] truncate font-semibold max-sm:col-start-2 max-sm:row-start-2 max-sm:max-w-full',
+					dismissed || noAnswer ? 'text-muted-foreground' : 'text-foreground',
 					typed !== null && 'font-normal italic',
 				)}
 			>
 				{answerLabel}
 			</span>
 			{when ? (
-				<span className="shrink-0 text-[11px] text-muted-foreground">
+				<span className="shrink-0 text-[11px] text-muted-foreground max-sm:col-start-3 max-sm:row-start-2">
 					{youAnswered ? null : `${who} · `}
 					{when}
 				</span>
@@ -83,7 +113,7 @@ export function AnsweredQuestionRow({
 		</>
 	)
 	const shell =
-		'flex min-h-9 w-full items-center gap-2 rounded-[10px] border border-border bg-surface-sunken px-3 py-1.5 text-left text-[12.5px] max-sm:min-h-11'
+		'grid min-h-9 w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-[10px] border border-border bg-surface-sunken px-3 py-1.5 text-left text-[12.5px] max-sm:min-h-11 max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-y-0.5'
 
 	return (
 		<div className="mt-1 min-w-0 md:max-w-[660px]" data-testid="answered-question-row">
@@ -112,7 +142,7 @@ export function AnsweredQuestionRow({
 					className="mt-1 flex flex-col gap-2 rounded-[10px] border border-border-subtle px-3 py-2 text-[12.5px]"
 				>
 					{question.questions.map((q, index) => {
-						const chosen = answer.picks.find((p) => p.header === q.header)?.selected ?? []
+						const chosen = answer?.picks.find((p) => p.header === q.header)?.selected ?? []
 						return (
 							// biome-ignore lint/suspicious/noArrayIndexKey: headers are not unique
 							<div key={index} className="flex flex-col gap-1">
@@ -150,12 +180,24 @@ export function AnsweredQuestionRow({
 							</div>
 						)
 					})}
-					{when ? (
+					{noAnswer ? (
+						<p className="text-[11px] text-muted-foreground">
+							{when
+								? `Closed ${when}. The agent no longer needs an answer.`
+								: 'The agent no longer needs an answer.'}
+						</p>
+					) : when ? (
 						<p className="text-[11px] text-muted-foreground">
 							Answered by {who} at {when}
 						</p>
 					) : null}
 				</div>
+			) : null}
+			{note ? (
+				<output className="mt-1 flex items-center gap-1.5 px-1 text-[11.5px] text-muted-foreground">
+					<Info size={12} aria-hidden className="shrink-0" />
+					{note}
+				</output>
 			) : null}
 		</div>
 	)

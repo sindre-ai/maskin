@@ -1263,7 +1263,7 @@ struct ThreadTranscript: View {
 	/// the same way the inline card was.
 	private func waitingCard(_ asked: WaitingAsk) -> some View {
 		WaitingForYouCard(
-			agent: asked.agent, question: asked.question,
+			agent: asked.agent, question: asked.question, status: store.cardStatus(for: asked.question.serverID),
 			onAnswer: { picks in answerQuestion(asked.question, picks) },
 			onDismiss: { _ = store.dismiss(question: asked.question) })
 	}
@@ -1404,6 +1404,7 @@ struct ThreadTranscript: View {
 				},
 				questionAnswers: message.serverID.flatMap { answers[$0] },
 				questionNote: message.serverID.flatMap { store.questionNoteIndex[$0] },
+				questionStatus: message.questions.isEmpty ? .none : store.cardStatus(for: message.serverID),
 				questionOnCard: message.serverID.map { questionsOnCard.contains($0) } ?? false,
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),

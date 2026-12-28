@@ -13,7 +13,7 @@ import type { MessageQuestion, MessageQuestionAnswer, MessageQuestionItem } from
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
 import { QUESTION_DETAIL_LINES, splitQuestionText } from '@/lib/question-text-split'
-import { Check, ChevronDown, X } from 'lucide-react'
+import { Check, ChevronDown, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 interface QuestionOptionsProps {
@@ -86,12 +86,14 @@ export function QuestionOptions({
 	const canWrite = useCanWrite()
 	const isPending = sendMessage.isPending || sendInput.isPending || answerCard.isPending
 	const isError = sendMessage.isError || sendInput.isError || answerCard.isError
-	// An answer someone gave first (or an agent that has stopped) is a 409: say why, in the server's
-	// words. The card is read again on any failure, so an answered card turns into its answer.
-	const conflict =
-		answerCard.error instanceof ApiError && answerCard.error.status === 409
-			? answerCard.error.message
-			: null
+	// A tap on Send answer the server refused because the card was already closed (an answer came
+	// first, or the agent that asked has stopped): not an error. Once the chat has been read again
+	// the card turns into its closed row in place, with one line saying the pick was not sent.
+	const [refused, setRefused] = useState(false)
+	// A real failure (no connection, server error) keeps the card and the pick, with a warning
+	// line. A refusal because the card is closed is not one.
+	const failed = isError && !refused
+	const offline = failed && !(answerCard.error instanceof ApiError)
 
 	useEffect(() => {
 		if (typing) {
@@ -104,7 +106,11 @@ export function QuestionOptions({
 
 	if (answered) {
 		if (!answer) return null
-		return <AnsweredQuestionRow question={question} answer={answer} />
+		return <AnsweredQuestionRow question={question} answer={answer} refused={refused} />
+	}
+	// Refused, and the chat shows no answer for the card: it was closed with none.
+	if (refused && !answerCard.isPending) {
+		return <AnsweredQuestionRow question={question} answer={null} refused />
 	}
 
 	const toggle = (q: MessageQuestionItem, index: number, label: string) => {
@@ -187,7 +193,14 @@ export function QuestionOptions({
 		// reply and a dismiss are not question_answered.
 		trackQuestionAnswered({ seconds_since_shown: (Date.now() - shownAt.current) / 1000 })
 		if (!question.reply_to_session) {
-			answerCard.mutate({ messageId: questionMessageId, answers })
+			answerCard.mutate(
+				{ messageId: questionMessageId, answers },
+				{
+					onError: (error) => {
+						if (error instanceof ApiError && error.status === 409) setRefused(true)
+					},
+				},
+			)
 			return
 		}
 		// A helper is not in this chat, so its answer goes to its own session as text. The content is
@@ -279,6 +292,12 @@ export function QuestionOptions({
 					</fieldset>
 				)
 			})}
+			{failed ? (
+				<p role="alert" className="flex items-center gap-1.5 text-[11.5px] text-warning">
+					<TriangleAlert size={12} aria-hidden className="shrink-0" />
+					{offline ? "Couldn't send. Check your connection." : "Couldn't send. Try again."}
+				</p>
+			) : null}
 			<div className="flex flex-wrap items-center gap-2">
 				<ViewerTooltip className="inline-flex items-center gap-2">
 					<Button
@@ -287,7 +306,7 @@ export function QuestionOptions({
 						onClick={submit}
 						disabled={!allAnswered || isPending || !canWrite}
 					>
-						{isPending ? 'Sending…' : 'Send answer'}
+						{isPending ? 'Sending…' : failed ? 'Try again' : 'Send answer'}
 					</Button>
 					{/* Answering is optional — the agent is waiting on a turn, not blocked
 					    on this widget, so typing a reply instead has to stay obviously
@@ -356,11 +375,6 @@ export function QuestionOptions({
 						Send
 					</Button>
 				</div>
-			) : null}
-			{isError ? (
-				<p className="text-[10.5px] text-destructive">
-					{conflict ?? "Couldn't send that. Try again."}
-				</p>
 			) : null}
 		</div>
 	)

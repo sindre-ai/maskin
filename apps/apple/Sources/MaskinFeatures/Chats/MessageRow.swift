@@ -143,6 +143,8 @@ struct MessageRow: View {
 	var questionAnswers: [ChatQuestionAnswer.Answer]?
 	/// Who answered that question, and when; the summary row under it shows both.
 	var questionNote: ChatQuestionState.Note?
+	/// A send in flight, a failed send or a refused tap on this question's card.
+	var questionStatus: ChatQuestionCardStatus = .none
 	/// The question is open and shown on the Waiting for you card instead.
 	var questionOnCard = false
 	/// Set only on your newest message.
@@ -748,7 +750,8 @@ struct MessageRow: View {
 	private func questionCard(askNote: DraftQuestionNote?) -> some View {
 		if !message.questions.isEmpty && askNote == nil && !questionOnCard {
 			QuestionOptionsView(
-				questions: message.questions, answers: questionAnswers, note: questionNote, onSubmit: onAnswer,
+				questions: message.questions, answers: questionAnswers, note: questionNote, status: questionStatus,
+				onSubmit: onAnswer,
 				// A helper's question closes through its own session, as its answer does.
 				onDismiss: onDismissQuestion)
 		}
