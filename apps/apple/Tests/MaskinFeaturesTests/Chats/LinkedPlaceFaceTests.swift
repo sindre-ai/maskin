@@ -25,14 +25,12 @@ struct LinkedPlaceFaceTests {
 		#expect(face.accessibilityName == "Agent: Developer")
 	}
 
-	@Test("an agent card shows its initials avatar and how many sessions wait, with no facts and no owner row")
+	@Test("an agent card shows its initials avatar and how many sessions wait, and nothing else")
 	func agentFace() {
 		let face = LinkedPlaceFace(
 			agent: LinkedAgent(target: agentTarget, name: "Developer", summary: "Ships code.", isWorking: false, waiting: 2))
 		#expect(face.avatarName == "Developer" && face.avatarSeed == agentTarget.uuid)
 		#expect(face.note == "2 waiting")
-		#expect(face.facts.isEmpty)
-		#expect(face.personName == nil && face.updatedAt == nil && !face.hasFooter)
 	}
 
 	@Test("the fuller agent card adds what it does now, when it was last active and its skills")
@@ -68,18 +66,19 @@ struct LinkedPlaceFaceTests {
 		#expect(LinkedAgent.waitingCount(of: sessions) == 3)
 	}
 
-	@Test("a chat shows its badge, people, the last author in the footer and when it was updated")
+	@Test("a chat shows the last words with their author and only Archived as a state, never pinned, people or time")
 	func chatFace() {
 		let date = Date(timeIntervalSince1970: 1_790_000_000)
 		let chat = LinkedChat(
 			target: chatTarget, title: "Launch plan", isPinned: true, lastAuthorID: "a1", lastAuthorName: "Relay",
 			lastAuthorIsAgent: true, lastText: "Friday.", people: ["Sam", "Relay"], updatedAt: date)
 		let face = LinkedPlaceFace(chat: chat)
-		#expect(face.badge?.text == "Pinned" && face.badge?.working == false)
+		#expect(face.badge == nil)
 		#expect(face.summary == "Relay: Friday.")
-		#expect(face.facts.map(\.label) == ["People"] && face.facts[0].text == "Sam, Relay")
-		#expect(face.personName == "Relay" && face.updatedAt == date)
-		#expect(face.accessibilityName == "Chat, Pinned: Launch plan")
+		#expect(face.accessibilityName == "Chat: Launch plan")
+		let archived = LinkedPlaceFace(chat: LinkedChat(target: chatTarget, title: "Launch plan", isPinned: true, isArchived: true))
+		#expect(archived.badge?.text == "Archived" && archived.badge?.working == false)
+		#expect(archived.accessibilityName == "Chat, Archived: Launch plan")
 		let plain = LinkedPlaceFace(chat: LinkedChat(target: chatTarget, title: "Launch plan"))
 		#expect(plain.badge == nil && plain.accessibilityName == "Chat: Launch plan")
 	}

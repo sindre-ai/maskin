@@ -4,20 +4,13 @@ import MaskinUI
 import SwiftUI
 
 /// What a card face shows for a kind that is not an object: an agent or a chat. The face is the same
-/// as the object card's (tile, eyebrow, badge, title, summary, facts, footer, fold); only the words
-/// differ.
+/// as the object card's (tile, eyebrow, badge, title, summary, fold); only the words differ.
 struct LinkedPlaceFace {
 	struct Badge {
 		var text: String
 		var colors: MaskinColorPair
 		/// The Working mark (bars and the word) in place of the words in a capsule.
 		var working = false
-	}
-
-	struct Fact {
-		var label: String
-		var text: String?
-		var date: Date?
 	}
 
 	var target: LinkedTarget
@@ -29,17 +22,9 @@ struct LinkedPlaceFace {
 	var summary: String?
 	/// One short plain line under the summary ("2 waiting"); nil draws nothing.
 	var note: String?
-	var facts: [Fact] = []
 	/// An agent's initials avatar in place of the symbol tile: its name and the seed of its colour.
 	var avatarName: String?
 	var avatarSeed: String?
-	var personID: String?
-	var personName: String?
-	var personIsAgent = false
-	var updatedAt: Date?
-
-	/// Whether the open card has a footer row (the last person and the update time); an agent's has none.
-	var hasFooter: Bool { !(personName ?? "").isEmpty || updatedAt != nil }
 
 	/// "{Kind}, {state}: {title}", or "{Kind}: {title}" when there is no state.
 	var accessibilityName: String {
@@ -75,13 +60,11 @@ extension LinkedPlaceFace {
 	}
 
 	init(chat: LinkedChat) {
-		let badge = chat.badge.map { Badge(text: $0, colors: MaskinStatus.fallback) }
-		var facts: [Fact] = []
-		if let people = chat.peopleLine { facts.append(Fact(label: "People", text: people)) }
+		// Only "Archived" is a state worth the face: pinning, people and the update time are not.
+		let badge = chat.isArchived ? Badge(text: "Archived", colors: MaskinStatus.fallback) : nil
 		self.init(
 			target: chat.target, symbol: "message", kindLabel: "Chat", badge: badge, title: chat.displayTitle,
-			summary: chat.summary, facts: facts, personID: chat.lastAuthorID, personName: chat.lastAuthorName,
-			personIsAgent: chat.lastAuthorIsAgent, updatedAt: chat.updatedAt)
+			summary: chat.summary)
 	}
 }
 
@@ -134,11 +117,8 @@ struct LinkedPlaceCard: View {
 	var tapAction: (() -> Void)?
 	var tapHint = "Opens in Maskin"
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	@Environment(\.dynamicTypeSize) private var typeSize
 	@State private var folded = true
 	private let open = LinkedOpener()
-
-	private var stacked: Bool { typeSize.isAccessibilitySize }
 
 	var body: some View {
 		LinkedCardChrome {
@@ -171,11 +151,7 @@ struct LinkedPlaceCard: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 			HStack(spacing: MaskinSpace.s5) {
 				tile
-				Text(face.kindLabel.uppercased())
-					.maskinText(.microLabel)
-					.tracking(ChatType.mono11Tracking)
-					.foregroundStyle(MaskinColor.ink4)
-					.lineLimit(1)
+				LinkedEyebrow(text: face.kindLabel)
 				Spacer(minLength: 0)
 				badge
 				// Room for the fold button, which sits above this corner.
@@ -196,11 +172,6 @@ struct LinkedPlaceCard: View {
 				if let note = face.note {
 					Text(note).maskinText(.caption).foregroundStyle(MaskinColor.ink2).lineLimit(1)
 				}
-			}
-			ForEach(Array(face.facts.enumerated()), id: \.offset) { _, fact in self.fact(fact) }
-			if face.hasFooter {
-				Rectangle().fill(MaskinSurface.line).frame(height: 1)
-				footer
 			}
 		}
 		.padding(.leading, MaskinSpace.s7)
@@ -240,76 +211,6 @@ struct LinkedPlaceCard: View {
 					.padding(.vertical, MaskinSpace.s1)
 					.background(badge.colors.bg, in: Capsule())
 			}
-		}
-	}
-
-	@ViewBuilder
-	private func fact(_ fact: LinkedPlaceFace.Fact) -> some View {
-		let labelText = Text(fact.label).maskinText(.caption).foregroundStyle(MaskinColor.ink5)
-		let value = factValue(fact)
-		if stacked {
-			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				labelText
-				value
-			}
-		} else {
-			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s0) {
-				labelText.frame(width: Self.factLabelWidth, alignment: .leading)
-				value
-				Spacer(minLength: 0)
-			}
-		}
-	}
-
-	@ViewBuilder
-	private func factValue(_ fact: LinkedPlaceFace.Fact) -> some View {
-		Group {
-			if let date = fact.date {
-				RelativeTime(date, style: .compact)
-			} else {
-				Text(fact.text ?? "")
-			}
-		}
-		.maskinText(.caption).foregroundStyle(MaskinColor.ink2).lineLimit(1)
-	}
-
-	/// The fixed column the facts' labels sit in.
-	private static let factLabelWidth: CGFloat = 90
-
-	@ViewBuilder
-	private var footer: some View {
-		if stacked {
-			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-				person
-				updated
-			}
-		} else {
-			HStack(spacing: MaskinSpace.s4) {
-				person
-				Spacer(minLength: 0)
-				updated
-			}
-		}
-	}
-
-	@ViewBuilder
-	private var person: some View {
-		if let name = face.personName, !name.isEmpty {
-			HStack(spacing: MaskinSpace.s3) {
-				ObjectDriverAvatar(name: name, isAgent: face.personIsAgent, seed: face.personID)
-				Text(name).maskinText(.caption).foregroundStyle(MaskinColor.ink3).lineLimit(1)
-			}
-		}
-	}
-
-	@ViewBuilder
-	private var updated: some View {
-		if let date = face.updatedAt {
-			HStack(spacing: MaskinSpace.s1) {
-				Text("Updated")
-				RelativeTime(date, style: .compact)
-			}
-			.maskinText(.caption).foregroundStyle(MaskinColor.ink5).lineLimit(1)
 		}
 	}
 
