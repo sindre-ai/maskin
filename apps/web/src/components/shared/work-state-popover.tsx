@@ -1,3 +1,4 @@
+import { AskForUpdateButton } from '@/components/objects/ask-for-update-button'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { DOT_COLOR, ROW_TEXT, rowLabel } from '@/components/shared/indicator-badge'
 import { LastOutputBox } from '@/components/shared/last-output-box'
@@ -12,6 +13,14 @@ import { formatDurationCoarse } from '@/lib/format-duration'
 import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+
+/** The object a popover is for. `driver` and `updatedAt` let a stalled popover offer Ask for an update. */
+export interface PopoverObject {
+	id: string
+	type: string
+	driver?: string | null
+	updatedAt?: string | null
+}
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
@@ -56,7 +65,7 @@ export function WorkStatePopover({
 	className,
 }: {
 	result: BetStatusResult
-	object: { id: string; type: string }
+	object: PopoverObject
 	workspaceId: string
 	className?: string
 }) {
@@ -217,7 +226,7 @@ function WorkStatePopoverBody({
 	line,
 }: {
 	result: BetStatusResult
-	object: { id: string; type: string }
+	object: PopoverObject
 	workspaceId: string
 	line: string | null
 }) {
@@ -329,7 +338,7 @@ function SessionLink({
 	workspaceId: string
 	label: string
 	result: BetStatusResult
-	object: { id: string; type: string }
+	object: PopoverObject
 }) {
 	return (
 		<Link
@@ -354,7 +363,7 @@ function RunningTask({
 }: {
 	task: WorkTaskRef
 	result: BetStatusResult
-	object: { id: string; type: string }
+	object: PopoverObject
 	workspaceId: string
 }) {
 	const sessionId = task.activeSessionId
@@ -389,7 +398,7 @@ function StalledSession({
 	workspaceId,
 }: {
 	result: BetStatusResult
-	object: { id: string; type: string }
+	object: PopoverObject
 	workspaceId: string
 }) {
 	// A bet has no session of its own: its last session is the one on the task that moved last.
@@ -397,6 +406,9 @@ function StalledSession({
 	const { data: activity } = useObjectSessionActivity(workspaceId, subjectId)
 	// Newest first. The Last output box only draws when the session's logs are still kept.
 	const latest = activity?.sessions[0]
+	// How long it has been quiet: the task that moved last on a bet, else the object itself.
+	const quietSince = Date.parse(result.latestTask?.updatedAt ?? object.updatedAt ?? '')
+	const stalledMs = Number.isNaN(quietSince) ? null : Math.max(Date.now() - quietSince, 0)
 	return (
 		<div className="space-y-1.5">
 			{latest && <AgentLine agentId={latest.agent_id} startedAt={latest.started_at} />}
@@ -421,6 +433,14 @@ function StalledSession({
 					<OpenLink workspaceId={workspaceId} objectId={result.latestTask.id} label="Open task" />
 				)}
 			</div>
+			{object.driver && (
+				<AskForUpdateButton
+					object={{ id: object.id, type: object.type, driver: object.driver }}
+					workspaceId={workspaceId}
+					stalledMs={stalledMs}
+					showHelper
+				/>
+			)}
 		</div>
 	)
 }

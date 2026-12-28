@@ -33,6 +33,15 @@ vi.mock('@/hooks/use-object-session-activity', () => ({
 }))
 vi.mock('@/hooks/use-actors', () => ({
 	useActor: () => ({ data: { id: 'agent-1', name: 'Developer', type: 'agent' } }),
+	useActors: () => ({ data: [{ id: 'agent-1', name: 'Developer', type: 'agent' }] }),
+}))
+vi.mock('@/hooks/use-events', () => ({ useEntityEvents: () => ({ data: [] }) }))
+vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me' }) }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+const createComment = vi.fn()
+vi.mock('@/lib/api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/lib/api')>()),
+	api: { events: { create: (...args: unknown[]) => createComment(...args) } },
 }))
 
 function stdoutText(text: string) {
@@ -89,10 +98,14 @@ const betStalled = (): BetStatusResult => ({
 	},
 })
 
-function renderPopover(result: BetStatusResult) {
+function renderPopover(result: BetStatusResult, driver?: string) {
 	return render(
 		<TestWrapper>
-			<WorkStatePopover result={result} object={{ id: 'bet-1', type: 'bet' }} workspaceId="ws-1" />
+			<WorkStatePopover
+				result={result}
+				object={{ id: 'bet-1', type: 'bet', driver }}
+				workspaceId="ws-1"
+			/>
 		</TestWrapper>,
 	)
 }
@@ -192,6 +205,40 @@ describe('WorkStatePopover', () => {
 		expect(await screen.findByRole('link', { name: 'Open task' })).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: /Open (last )?session/ })).toBeNull()
 		expect(screen.queryByText('Last output')).toBeNull()
+	})
+
+	it('stalled with a driver: Ask for an update posts one comment that mentions the driver', async () => {
+		createComment.mockReset().mockResolvedValue({})
+		const user = userEvent.setup()
+		renderPopover(betStalled(), 'agent-1')
+		await user.click(screen.getByTestId('work-state-trigger'))
+		expect(
+			await screen.findByText('Posts a comment on this bet that mentions the driver.'),
+		).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: 'Ask for an update' }))
+		await waitFor(() => expect(createComment).toHaveBeenCalledTimes(1))
+		expect(createComment).toHaveBeenCalledWith('ws-1', {
+			entity_id: 'bet-1',
+			content: 'Hey Developer, this has been quiet for 3 days. Can you post a quick update?',
+			mentions: ['agent-1'],
+		})
+		expect(await screen.findByText('Asked just now')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Ask for an update' })).toBeNull()
+	})
+
+	it('no Ask for an update without a driver, or when the object is not stalled', async () => {
+		const user = userEvent.setup()
+		const first = renderPopover(betStalled())
+		await user.click(screen.getByTestId('work-state-trigger'))
+		expect(await screen.findByRole('link', { name: 'Open task' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Ask for an update' })).toBeNull()
+		first.unmount()
+		liveSession('s1')
+		liveSession('s2')
+		renderPopover(betWorking(), 'agent-1')
+		await user.click(screen.getByTestId('work-state-trigger'))
+		expect(await screen.findAllByRole('link', { name: 'Open session' })).toHaveLength(2)
+		expect(screen.queryByRole('button', { name: 'Ask for an update' })).toBeNull()
 	})
 
 	it('opens with Enter, and Escape closes it and returns focus to the trigger', async () => {
