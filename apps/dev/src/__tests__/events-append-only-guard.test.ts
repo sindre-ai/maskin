@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const appSrc = join(here, '..')
+const appScripts = join(here, '..', '..', 'scripts')
 const migrations = join(here, '..', '..', '..', '..', 'packages', 'db', 'drizzle')
 const LOCK_MIGRATION = '0207_events_append_only.sql'
 
@@ -36,7 +37,8 @@ const SQL_WRITE = /\b(UPDATE\s+"?events"?\s+SET|DELETE\s+FROM\s+"?events"?\b)/i
 describe('history is never edited or deleted by app code', () => {
 	it('has no UPDATE or DELETE on events outside the allowed files', () => {
 		const hits: string[] = []
-		for (const file of walk(appSrc)) {
+		// One-off scripts run against the same database, so the trigger refuses them too.
+		for (const file of [...walk(appSrc), ...walk(appScripts)]) {
 			const rel = relative(appSrc, file)
 			if (ALLOWED[rel]) continue
 			const text = readFileSync(file, 'utf8')

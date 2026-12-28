@@ -3,7 +3,10 @@
  *
  * The record is `data.answer` on the person's reply (see cardAnswerSchema). The server writes it
  * when the reply is posted, never the client, so a tap and a typed reply look the same to an
- * agent reading the comments. Cards that end without a reply carry the record on the card itself.
+ * agent reading the comments. A card that ends without a reply gets its record as a new row that
+ * points at the card; its outcome is a new row that points at the answer. History is append-only,
+ * so nothing here edits a row: lib/comment-amendments.ts folds the rows back into `data.answer` on
+ * every read that returns comments.
  *
  * Bet "Fewer asks that learn from answers", task "Save each card answer, reason and outcome".
  */
@@ -17,7 +20,9 @@ import {
 	OUTCOME_NOTE_MAX_LENGTH,
 	parseCommentDecision,
 } from '@maskin/shared'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { COMMENT_ANSWER_OUTCOME_ACTION, COMMENT_ANSWER_RECORDED_ACTION } from './comment-amendments'
+import { recordEvent } from './events/record-event'
 
 type CardRow = { id: number; actorId: string; data: unknown }
 
@@ -77,7 +82,7 @@ export async function buildAnswerForReply(
 			and(
 				eq(events.workspaceId, input.workspaceId),
 				eq(events.entityId, input.entityId),
-				eq(events.action, 'commented'),
+				inArray(events.action, ['commented', COMMENT_ANSWER_RECORDED_ACTION]),
 				sql`${events.data}->'answer'->>'card_event_id' = ${String(card.id)}`,
 				sql`${events.data}->'answer'->>'via' IN ('tap', 'typed')`,
 			),
@@ -110,9 +115,11 @@ export function readOutcome(
 }
 
 /**
- * Copies the outcome an asking agent reports onto the answer it is about. Only the agent that wrote
- * the card counts, and only a comment in the card's thread. Returns whether an answer was updated.
- * A card that has no answer yet takes nothing: there is no record to attach it to.
+ * Records the outcome an asking agent reports for the answer it is about. Only the agent that wrote
+ * the card counts, and only a comment in the card's thread. The outcome is a new row that points at
+ * the answer (history is append-only); reads fold it into `data.answer.outcome`. Returns whether an
+ * outcome was recorded. A card that has no answer yet takes nothing: there is no record to attach
+ * it to.
  */
 export async function recordOutcomeFromComment(
 	db: Database,
@@ -138,39 +145,49 @@ export async function recordOutcomeFromComment(
 	})
 	if (!card || card.actorId !== input.authorId) return false
 
-	const [answer] = await db
-		.select({ id: events.id })
+	// The answer is a reply that carries its record, or a record row that points at the comment (a
+	// card ended by default or lapse, a backfilled reply).
+	const [found] = await db
+		.select({ id: events.id, action: events.action, data: events.data })
 		.from(events)
 		.where(
 			and(
 				eq(events.workspaceId, input.workspaceId),
 				eq(events.entityId, input.entityId),
-				eq(events.action, 'commented'),
+				inArray(events.action, ['commented', COMMENT_ANSWER_RECORDED_ACTION]),
 				sql`${events.data}->'answer'->>'card_event_id' = ${String(card.id)}`,
 			),
 		)
 		.orderBy(desc(events.id))
 		.limit(1)
-	if (!answer) return false
+	if (!found) return false
+	const answerId =
+		found.action === 'commented'
+			? Number(found.id)
+			: Number((found.data as { commentEventId?: unknown } | null)?.commentEventId)
+	if (!Number.isFinite(answerId)) return false
 
 	const recorded = {
 		...outcome,
 		comment_event_id: input.commentEventId,
 		recorded_at: (input.now ?? new Date()).toISOString(),
 	}
-	await db
-		.update(events)
-		.set({
-			data: sql`jsonb_set(${events.data}, '{answer,outcome}', ${JSON.stringify(recorded)}::jsonb, true)`,
-		})
-		.where(eq(events.id, answer.id))
+	await recordEvent(db, {
+		workspaceId: input.workspaceId,
+		actorId: input.authorId,
+		action: COMMENT_ANSWER_OUTCOME_ACTION,
+		entityType: 'object',
+		entityId: input.entityId,
+		data: { commentEventId: answerId, outcome: recorded },
+	})
 	return true
 }
 
 /**
  * Marks a card that ended with no reply: its default on silence was carried out, or it lapsed
- * unanswered. The record sits on the card itself because there is no reply to carry it. Does
- * nothing when the card already has an answer block.
+ * unanswered. The record is a new row that points at the card, because there is no reply to carry
+ * it; reads fold it into the card's `data.answer`. Does nothing when the card already has an answer
+ * block or an end record.
  */
 export async function recordCardEnd(
 	db: Database,
@@ -182,6 +199,30 @@ export async function recordCardEnd(
 		now?: Date
 	},
 ): Promise<void> {
+	const [card] = await db
+		.select({
+			workspaceId: events.workspaceId,
+			entityId: events.entityId,
+			actorId: events.actorId,
+			data: events.data,
+		})
+		.from(events)
+		.where(eq(events.id, input.cardEventId))
+		.limit(1)
+	if (!card || (card.data as { answer?: unknown } | null)?.answer) return
+	const [ended] = await db
+		.select({ id: events.id })
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, card.workspaceId),
+				eq(events.entityId, card.entityId),
+				eq(events.action, COMMENT_ANSWER_RECORDED_ACTION),
+				sql`${events.data}->>'commentEventId' = ${String(input.cardEventId)}`,
+			),
+		)
+		.limit(1)
+	if (ended) return
 	const block: CardAnswer = {
 		card_event_id: input.cardEventId,
 		via: input.via,
@@ -189,12 +230,12 @@ export async function recordCardEnd(
 		option_position: input.optionPosition ?? null,
 		answered_at: (input.now ?? new Date()).toISOString(),
 	}
-	await db
-		.update(events)
-		.set({
-			data: sql`CASE WHEN ${events.data}->'answer' IS NULL
-				THEN ${events.data} || jsonb_build_object('answer', ${JSON.stringify(block)}::jsonb)
-				ELSE ${events.data} END`,
-		})
-		.where(eq(events.id, input.cardEventId))
+	await recordEvent(db, {
+		workspaceId: card.workspaceId,
+		actorId: card.actorId,
+		action: COMMENT_ANSWER_RECORDED_ACTION,
+		entityType: 'object',
+		entityId: card.entityId,
+		data: { commentEventId: input.cardEventId, answer: block },
+	})
 }

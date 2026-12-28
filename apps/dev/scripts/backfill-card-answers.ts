@@ -6,6 +6,7 @@
 // card nobody replied to has no answer, so those get nothing and are only counted. No guessing.
 //
 // Dry run unless --apply is given. Safe to run again: a reply that already has a record is skipped.
+// History is append-only, so a record is written as a new row that points at the reply (insert only).
 //
 // Run:
 //   DATABASE_URL=... pnpm --filter @maskin/dev exec tsx scripts/backfill-card-answers.ts [--apply] [--workspace <id>]
@@ -15,6 +16,8 @@ import { type Database, createDb } from '@maskin/db'
 import { events, actors } from '@maskin/db/schema'
 import { ANSWER_REASONS, type CardAnswer, parseCommentDecision } from '@maskin/shared'
 import { and, asc, eq, gt, sql } from 'drizzle-orm'
+import { COMMENT_ANSWER_RECORDED_ACTION } from '../src/lib/comment-amendments'
+import { recordEvent } from '../src/lib/events/record-event'
 
 const BATCH = 500
 
@@ -69,7 +72,12 @@ export async function backfillCardAnswers(
 			const decision = parseCommentDecision((card.data as { decision?: unknown } | null)?.decision)
 			if (!decision) continue
 			const [reply] = await db
-				.select({ id: events.id, createdAt: events.createdAt, data: events.data })
+				.select({
+					id: events.id,
+					actorId: events.actorId,
+					createdAt: events.createdAt,
+					data: events.data,
+				})
 				.from(events)
 				.innerJoin(actors, eq(actors.id, events.actorId))
 				.where(
@@ -89,7 +97,21 @@ export async function backfillCardAnswers(
 				continue
 			}
 			const data = (reply.data ?? {}) as Record<string, unknown>
-			if (data.answer) {
+			const [recorded] = data.answer
+				? []
+				: await db
+						.select({ id: events.id })
+						.from(events)
+						.where(
+							and(
+								eq(events.workspaceId, card.workspaceId),
+								eq(events.entityId, card.entityId),
+								eq(events.action, COMMENT_ANSWER_RECORDED_ACTION),
+								sql`${events.data}->>'commentEventId' = ${String(reply.id)}`,
+							),
+						)
+						.limit(1)
+			if (data.answer || recorded) {
 				result.alreadyRecorded++
 				continue
 			}
@@ -113,10 +135,16 @@ export async function backfillCardAnswers(
 				backfilled: true,
 			}
 			if (opts.apply) {
-				await db
-					.update(events)
-					.set({ data: { ...data, answer } })
-					.where(eq(events.id, reply.id))
+				// History is append-only: the record is a new row that points at the reply, folded into
+				// its data.answer on read (lib/comment-amendments.ts).
+				await recordEvent(db, {
+					workspaceId: card.workspaceId,
+					actorId: reply.actorId,
+					action: COMMENT_ANSWER_RECORDED_ACTION,
+					entityType: 'object',
+					entityId: card.entityId,
+					data: { commentEventId: Number(reply.id), answer },
+				})
 			}
 			result.backfilled++
 		}

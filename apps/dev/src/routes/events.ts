@@ -41,6 +41,7 @@ import { recordShadowForApproval } from '../lib/check/shadow'
 import {
 	COMMENT_AMENDMENT_ACTIONS,
 	COMMENT_ANSWER_REASON_ACTION,
+	COMMENT_ANSWER_RECORDED_ACTION,
 	COMMENT_EDITED_ACTION,
 	foldCommentAmendment,
 	foldCommentAmendments,
@@ -311,7 +312,20 @@ app.openapi(eventHistoryRoute, (async (c) => {
 	// Comment edits and answer reasons are folded into their comment, not listed as events of their
 	// own, unless asked for by name.
 	else conditions.push(notInArray(events.action, COMMENT_AMENDMENT_ACTIONS))
-	if (query.has_answer) conditions.push(sql`${events.data}->'answer' IS NOT NULL`)
+	// Answered: the comment carries its record, or a record row (a card ended by default or lapse,
+	// a backfilled reply) points at it.
+	if (query.has_answer)
+		conditions.push(
+			// Table-qualified by hand: Drizzle columns render unqualified inside a correlated subquery
+			// (docs/pitfalls/drizzle-correlated-subquery.md).
+			sql`(events.data->'answer' IS NOT NULL OR EXISTS (
+				SELECT 1 FROM events recorded
+				WHERE recorded.workspace_id = events.workspace_id
+					AND recorded.entity_id = events.entity_id
+					AND recorded.action = ${COMMENT_ANSWER_RECORDED_ACTION}
+					AND recorded.data->>'commentEventId' = events.id::text
+			))`,
+		)
 	if (query.since) conditions.push(gt(events.id, query.since))
 	if (query.after) conditions.push(gte(events.createdAt, new Date(query.after)))
 	if (query.before) conditions.push(lt(events.createdAt, new Date(query.before)))

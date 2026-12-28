@@ -8,6 +8,8 @@ import { events } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { backfillCardAnswers } from '../../../scripts/backfill-card-answers'
+import { recordCardEnd } from '../../lib/card-answers'
+import { foldCommentAmendment } from '../../lib/comment-amendments'
 import { recordEventReturning } from '../../lib/events/record-event'
 import { ensureWorkspaceMember, insertActor, insertObject, insertWorkspace } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
@@ -95,7 +97,13 @@ describe('card answers', () => {
 			decision: card(),
 		})
 
-	const reload = async (id: number) =>
+	// A comment as a client reads it: the row with its amendments folded in.
+	const reload = async (id: number) => {
+		const [row] = await db.select().from(events).where(eq(events.id, id))
+		return ((await foldCommentAmendment(db, row)).data ?? {}) as Record<string, unknown>
+	}
+	// The stored row, which history never edits.
+	const stored = async (id: number) =>
 		((await db.select().from(events).where(eq(events.id, id)))[0].data ?? {}) as Record<
 			string,
 			unknown
@@ -262,6 +270,69 @@ describe('card answers', () => {
 		expect(res.status).toBe(200)
 		const rows = (await res.json()) as Array<{ id: number | string }>
 		expect(rows.map((row) => Number(row.id))).toEqual([reply.id])
+	})
+
+	it('reads a reason, an outcome and a lapse back through the fold, and never edits a row', async () => {
+		const obj = await task()
+		const asked = await postCard(obj.id)
+		const reply = await post(humanId, 'human', {
+			entity_id: obj.id,
+			content: 'Hold',
+			parent_event_id: asked.id,
+		})
+		await appAs(humanId, 'human').request(
+			jsonRequest(
+				'POST',
+				`/api/events/${reply.id}/answer-reason`,
+				{ reason: 'not_now' },
+				headers(),
+			),
+		)
+		await post(agentId, 'agent', {
+			entity_id: obj.id,
+			content: 'Held it.',
+			parent_event_id: asked.id,
+			metadata: { outcome: 'worked' },
+		})
+		const lapsed = await postCard(obj.id)
+		await recordCardEnd(db, { cardEventId: lapsed.id, via: 'lapsed' })
+		// A second end record for the same card changes nothing.
+		await recordCardEnd(db, { cardEventId: lapsed.id, via: 'default', optionLabel: 'Hold' })
+
+		expect((await reload(reply.id)).answer).toMatchObject({
+			option_label: 'Hold',
+			reason: 'not_now',
+			outcome: { value: 'worked' },
+		})
+		expect((await reload(lapsed.id)).answer).toMatchObject({
+			card_event_id: lapsed.id,
+			via: 'lapsed',
+		})
+		// The rows themselves hold the answer as it was posted: the rest are rows of their own.
+		expect((await stored(reply.id)).answer).not.toHaveProperty('outcome')
+		expect((await stored(reply.id)).answer).not.toHaveProperty('reason')
+		expect((await stored(lapsed.id)).answer).toBeUndefined()
+	})
+
+	it('lists a card ended by lapse or default as answered', async () => {
+		const obj = await task()
+		const lapsed = await postCard(obj.id)
+		const carriedOut = await postCard(obj.id)
+		await postCard(obj.id)
+		await recordCardEnd(db, { cardEventId: lapsed.id, via: 'lapsed' })
+		await recordCardEnd(db, {
+			cardEventId: carriedOut.id,
+			via: 'default',
+			optionLabel: 'Hold',
+			optionPosition: 2,
+		})
+		const res = await appAs(humanId, 'human').request(
+			jsonGet(`/api/events/history?entity_id=${obj.id}&has_answer=true`, headers()),
+		)
+		expect(res.status).toBe(200)
+		const rows = (await res.json()) as Array<{ id: number | string; data: { answer?: unknown } }>
+		expect(rows.map((row) => Number(row.id)).sort()).toEqual([lapsed.id, carriedOut.id].sort())
+		expect(rows.every((row) => row.data.answer)).toBe(true)
 	})
 
 	describe('backfill', () => {
