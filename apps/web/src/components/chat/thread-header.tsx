@@ -22,6 +22,7 @@ import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { copyChatLink } from '@/lib/copy-chat-link'
+import { errorSentence } from '@/lib/error-sentence'
 import { useVoiceCallView } from '@/lib/voice-call-view'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import {
@@ -173,7 +174,7 @@ export function ThreadHeader({
 			{ id: conversationId, data: { mark_unread: true } },
 			{
 				onSuccess: () => toast.success('Marked unread'),
-				onError: () => toast.error("Couldn't mark unread. Try again."),
+				onError: (err) => toast.error(errorSentence(err, "Couldn't mark unread. Try again.")),
 			},
 		)
 	}

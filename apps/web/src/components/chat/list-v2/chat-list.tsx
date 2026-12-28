@@ -36,6 +36,7 @@ import {
 } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { type LoadedList, activityTime } from '@/lib/conversation-search'
+import { errorSentence } from '@/lib/error-sentence'
 import { WorkspaceContext } from '@/lib/workspace-context'
 import { type ChatType, parseChatSearch } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -374,7 +375,7 @@ export function ChatListV2({
 							`${chatsWord(failed)} could not be ${mode === 'delete' ? 'deleted' : 'left'}. Try again.`,
 						)
 				},
-				onError: () => toast.error('Could not remove the chats. Try again.'),
+				onError: (err) => toast.error(errorSentence(err, 'Could not remove the chats. Try again.')),
 			},
 		)
 	}

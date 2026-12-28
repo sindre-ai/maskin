@@ -37,6 +37,7 @@ import { type AgentTab, DEFAULT_AGENT_TAB, deriveAgentFocus } from '@/lib/agent-
 import { deriveAgentStatus, groupSessionsByAgent, isActive } from '@/lib/agent-status'
 import { type ActorResponse, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { backgroundTitle, buildBackgroundThreads } from '@/lib/session-thread'
 import { useWorkspace } from '@/lib/workspace-context'
 import { usesItemDriverTarget } from '@maskin/shared'
@@ -180,13 +181,12 @@ export function AgentDetailView({
 			onRun={() =>
 				run.mutate(
 					{ id: agent.id },
-					{ onError: () => toast.error(`Couldn't enable ${agent.name}`) },
+					{ onError: (err) => toast.error(errorSentence(err, `Couldn't enable ${agent.name}`)) },
 				)
 			}
 			onPause={() =>
 				pause.mutate(agent.id, {
-					onError: (err) =>
-						toast.error(err instanceof ApiError ? err.message : `Couldn't disable ${agent.name}`),
+					onError: (err) => toast.error(errorSentence(err, `Couldn't disable ${agent.name}`)),
 				})
 			}
 			isRunPending={run.isPending}
@@ -223,7 +223,10 @@ export function AgentDetailView({
 						isDisabled
 							? run.mutate(
 									{ id: agent.id },
-									{ onError: () => toast.error(`Couldn't enable ${agent.name}`) },
+									{
+										onError: (err) =>
+											toast.error(errorSentence(err, `Couldn't enable ${agent.name}`)),
+									},
 								)
 							: pause.mutate(agent.id, {
 									onError: (err) =>

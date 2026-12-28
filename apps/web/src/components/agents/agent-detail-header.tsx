@@ -15,6 +15,7 @@ import { useLoops } from '@/hooks/use-loops'
 import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import type { ActorResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { ACTOR_DESCRIPTION_MAX_LENGTH, ACTOR_INITIALS_MAX_LENGTH } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
@@ -52,7 +53,10 @@ export function AgentDetailHeader({
 	const save = (data: { name?: string; description?: string; initials?: string }, label: string) =>
 		updateActor.mutate(
 			{ id: agent.id, data },
-			{ onError: () => toast.error(`Couldn't save ${label} for ${agent.name}`) },
+			{
+				onError: (err) =>
+					toast.error(errorSentence(err, `Couldn't save ${label} for ${agent.name}`)),
+			},
 		)
 
 	return (
