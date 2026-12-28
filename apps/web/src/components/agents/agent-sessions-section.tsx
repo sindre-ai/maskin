@@ -18,6 +18,7 @@ import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { deriveAgentDisplay } from '@/lib/agent-status'
 import { type ActorResponse, ApiError, type SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { formatDurationCoarse } from '@/lib/format-duration'
 import { backgroundTitle, buildBackgroundThreads } from '@/lib/session-thread'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -516,8 +517,7 @@ function SessionCard({
 			pauseSession.mutate(thread.latestId, {
 				onSuccess: () => toast.success('Session paused'),
 				onError: (err) => {
-					if (!isViewerRefusal(err))
-						toast.error(err instanceof ApiError ? err.message : "Couldn't pause this session")
+					if (!isViewerRefusal(err)) toast.error(errorSentence(err, "Couldn't pause this session"))
 				},
 			})
 			return

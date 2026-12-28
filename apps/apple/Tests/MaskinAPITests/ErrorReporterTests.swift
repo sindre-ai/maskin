@@ -247,8 +247,10 @@ struct RefusalTests {
 		_ reporter: ErrorReporter, backoff: ServerBackoff, retryAfter: String?, body: String
 	) async throws -> String {
 		let middleware = ErrorReportingMiddleware(reporter: reporter, backoff: backoff)
-		var fields = HTTPFields()
-		if let retryAfter { fields[.retryAfter] = retryAfter }
+		var mutableFields = HTTPFields()
+		if let retryAfter { mutableFields[.retryAfter] = retryAfter }
+		// The next closure runs concurrently, so it captures a constant, not the var.
+		let fields = mutableFields
 		let result = try await middleware.intercept(
 			HTTPRequest(method: .get, scheme: nil, authority: nil, path: "/api/x"), body: nil,
 			baseURL: URL(string: "http://localhost")!, operationID: "get_x"
