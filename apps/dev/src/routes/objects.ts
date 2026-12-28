@@ -1793,8 +1793,10 @@ app.openapi(getObjectGraphRoute, async (c) => {
 				actorId,
 				objectIds: [id, ...connectedObjects.map((co) => co.id)],
 			}),
-			// The runs the platform started on its own for a task, so agents see why it stopped too.
-			object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
+			// The runs the platform started on its own for a task or a bet, so agents see why it stopped too.
+			object.type === 'task' || object.type === 'bet'
+				? readContinuationSummary(db, object)
+				: Promise.resolve(null),
 		])
 
 	// Build a title lookup keyed by endpoint id so each relationship can carry
@@ -2313,7 +2315,9 @@ app.openapi(getObjectRoute, async (c) => {
 		isObjectStarredByActor(db, { actorId, objectId: id }),
 		loadObjectLastSession(db, object, { actorId, workspaceRole: c.get('workspaceRole') }),
 		getLiveNextStep(db, id),
-		object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
+		object.type === 'task' || object.type === 'bet'
+			? readContinuationSummary(db, object)
+			: Promise.resolve(null),
 		getLiveGoAhead(db, id),
 		getDoneWhen(db, id),
 		// The attempts summary is extra: a failed read must never take the object itself down.
