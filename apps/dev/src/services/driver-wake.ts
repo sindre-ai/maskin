@@ -740,6 +740,17 @@ export class DriverWaker {
 		return !!row
 	}
 
+	/** The type of the object a wake is about, for the analytics event. Null when it is gone. */
+	private async objectTypeOf(objectId: string | null): Promise<string | null> {
+		if (!objectId) return null
+		const [row] = await this.db
+			.select({ type: objects.type })
+			.from(objects)
+			.where(eq(objects.id, objectId))
+			.limit(1)
+		return row?.type ?? null
+	}
+
 	private async drop(held: Held, reasons: DriverWakeReason[], why: DriverWakeDropReason) {
 		logger.info('Driver wake dropped', {
 			workspace_id: held.workspaceId,
@@ -748,6 +759,7 @@ export class DriverWaker {
 			reasons,
 			why,
 		})
+		const objectType = await this.objectTypeOf(held.objectId)
 		for (const reason of reasons) {
 			await trackDriverWoken({
 				workspaceId: held.workspaceId,
@@ -756,6 +768,8 @@ export class DriverWaker {
 				reason,
 				outcome: 'dropped_other_mechanism',
 				dropReason: why,
+				objectType,
+				objectId: held.objectId,
 			})
 		}
 	}
@@ -999,6 +1013,7 @@ export class DriverWaker {
 				),
 			)
 			.limit(1)
+		const objectType = await this.objectTypeOf(session.objectId)
 		for (const reason of reasons) {
 			await trackDriverWoken({
 				workspaceId: session.workspaceId,
@@ -1006,6 +1021,8 @@ export class DriverWaker {
 				source,
 				reason,
 				outcome: changed ? 'changed_something' : 'changed_nothing',
+				objectType,
+				objectId: session.objectId,
 			})
 		}
 	}
