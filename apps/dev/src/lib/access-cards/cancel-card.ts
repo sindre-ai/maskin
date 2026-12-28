@@ -1,12 +1,13 @@
 import { rungSentence } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { events, actors, heldSends, mandates, objects } from '@maskin/db/schema'
-import type { CommentDecision } from '@maskin/shared'
+import { type CommentDecision, heldSendStatusLine } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import { postComment } from '../comments'
 import { recordEvent, recordEventReturning } from '../events/record-event'
 import { FLAGS, isFlagEnabledForWorkspace } from '../feature-flags'
 import { cancelHeldSend } from '../held-sends/cancel'
+import { timezoneOf } from '../held-sends/digest'
 import type { HeldSendRow } from '../held-sends/hold'
 import { logger } from '../logger'
 import { kindLabel } from '../mandates/overview'
@@ -45,6 +46,8 @@ export function buildCancelCard(input: {
 	itemLine: string
 	/** The tier of the hold, so the sentence says what the row really is: Check then do or Do and tell. */
 	tier: 'check_then_do' | 'do_and_tell'
+	/** The held action's one sentence from the held-sends API, shown unchanged. */
+	statusLine: string
 }): { content: string; decision: CommentDecision } {
 	const kind = plainKind(input.kind)
 	const minutes = input.windowMinutes
@@ -56,10 +59,10 @@ export function buildCancelCard(input: {
 		rung: input.tier,
 	})
 	return {
-		content: `${goes}. It passed its check. Cancel it before then, or send it now.\n\n${sentence}\n\nAbout: ${input.itemLine}`,
+		content: `${input.statusLine}. ${goes}. It passed its check. Cancel it before then, or send it now.\n\n${sentence}\n\nAbout: ${input.itemLine}`,
 		decision: {
 			title: 'Cancel this send?',
-			summary: `${goes}. It passed its check.`,
+			summary: `${input.statusLine}. It passed its check.`,
 			options: [
 				{
 					label: CANCEL_LABEL,
@@ -122,6 +125,12 @@ export async function ensureCancelCard(db: Database, held: HeldSendRow): Promise
 			)
 			if (people.length === 0) return
 
+			const statusLine = heldSendStatusLine({
+				status: held.status,
+				releaseAt: held.releaseAt,
+				settledAt: held.settledAt,
+				timezone: await timezoneOf(txDb, people[0] as string),
+			})
 			const card = buildCancelCard({
 				agentName: agent?.name ?? 'An agent',
 				kind: held.kind,
@@ -129,6 +138,7 @@ export async function ensureCancelCard(db: Database, held: HeldSendRow): Promise
 				releaseAt: held.releaseAt.toISOString(),
 				itemLine: item.title ?? 'this item',
 				tier: held.tier,
+				statusLine,
 			})
 			const comment = await postComment(txDb, {
 				workspaceId: held.workspaceId,

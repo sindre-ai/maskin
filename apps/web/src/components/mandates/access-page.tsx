@@ -1,3 +1,4 @@
+import { HeldActionsSection } from '@/components/mandates/held-actions-section'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RouteError } from '@/components/shared/route-error'
 import { useGrantsPage, useProtections, useWhoMay } from '@/hooks/use-mandates'
@@ -350,6 +351,7 @@ export function AccessPage({
 				protections={protections}
 				onProtectionChange={changeProtection}
 				onTurnAllOn={turnAllOn}
+				aboveAgents={<HeldActionsSection workspaceId={workspaceId} />}
 			/>
 			{whoMayThing && whoMay.data ? (
 				<div data-mandat="">

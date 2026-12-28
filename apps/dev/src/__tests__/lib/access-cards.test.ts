@@ -8,6 +8,11 @@ import {
 	PUT_BACK_LABEL,
 	buildPutBackCard,
 } from '../../lib/access-cards/put-back-card'
+import {
+	LOOKS_RIGHT_LABEL,
+	MARK_WRONG_LABEL,
+	buildSentReceiptCard,
+} from '../../lib/access-cards/sent-receipt-card'
 import { kindLabel } from '../../lib/mandates/overview'
 import { AUTOMATE_LABEL, answerOf, buildGateCard } from '../../lib/pilot-hold'
 
@@ -81,10 +86,14 @@ describe('the Cancel card', () => {
 			releaseAt: '2026-12-24T10:15:00.000Z',
 			itemLine: 'Reply to Lise',
 			tier: 'check_then_do',
+			statusLine: 'Waiting, cancel until 10:15',
 		})
 		expect(card.decision.options.map((o) => o.label)).toEqual([CANCEL_LABEL, SEND_NOW_LABEL])
 		expect(card.decision.expires_at).toBe('2026-12-24T10:15:00.000Z')
 		expect(card.content).toContain('Sam sends this slack message in 15 minutes')
+		// The held-sends API sentence is shown unchanged, on the card and in its summary.
+		expect(card.content).toContain('Waiting, cancel until 10:15')
+		expect(card.decision.summary).toContain('Waiting, cancel until 10:15')
 		expectCleanCard(card.decision)
 	})
 
@@ -97,6 +106,7 @@ describe('the Cancel card', () => {
 				releaseAt: '2026-12-24T10:15:00.000Z',
 				itemLine: 'Reply to Lise',
 				tier,
+				statusLine: 'Waiting, cancel until 10:15',
 			})
 			const sentence = ruleSentence({
 				agentName: 'Sam',
@@ -107,6 +117,25 @@ describe('the Cancel card', () => {
 			})
 			expect(card.content).toContain(sentence)
 		}
+	})
+})
+
+describe('the sent receipt', () => {
+	it('shows the sent sentence unchanged and offers Mark wrong, never Cancel it', () => {
+		const card = buildSentReceiptCard({
+			agentName: 'Sam',
+			kind: 'email',
+			itemLine: 'Reply to Lise',
+			tier: 'check_then_do',
+			statusLine: 'Sent 10:15',
+		})
+		const labels = card.decision.options.map((o) => o.label)
+		expect(labels).toEqual([LOOKS_RIGHT_LABEL, MARK_WRONG_LABEL])
+		expect(labels).not.toContain(CANCEL_LABEL)
+		expect(card.content).toContain('Sent 10:15')
+		expect(card.decision.summary).toContain('Sent 10:15')
+		expect(card.decision.expires_at).toBeUndefined()
+		expectCleanCard(card.decision)
 	})
 })
 

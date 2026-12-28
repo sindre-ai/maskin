@@ -20,6 +20,12 @@ public protocol AccessPageRemote: Sendable {
 	func saveRule(_ draft: WhoMayRuleDraft) async throws
 	/// `DELETE /api/mandates/rows/:id`: removes one rule.
 	func removeRule(id: String) async throws
+	/// `GET /api/held-sends`: the actions waiting in their window, then those that settled in the last 7 days.
+	func heldActions() async throws -> [HeldAction]
+	/// `POST /api/held-sends/:id/cancel`: cancels an action that is still waiting. A person only.
+	func cancelHeldAction(id: String) async throws
+	/// `POST /api/held-sends/:id/not-gone`: Mark wrong on an action that went out. A person only.
+	func markHeldActionWrong(id: String) async throws
 	/// `POST /api/access/stop`: stops one agent, or every agent when `agent` is nil. A person only.
 	func stop(agent: String?) async throws
 	/// `POST /api/access/resume`: resumes one agent, or the workspace Stop when `agent` is nil.
@@ -88,6 +94,25 @@ public struct URLSessionAccessPage: AccessPageRemote {
 		} catch {
 			throw AccessPageError("The server's answer could not be read.")
 		}
+	}
+
+	public func heldActions() async throws -> [HeldAction] {
+		let data = try await send(path: "api/held-sends", method: "GET", body: nil)
+		do {
+			return try JSONDecoder().decode(HeldActionsResponse.self, from: data).heldSends
+		} catch {
+			throw AccessPageError("The server's answer could not be read.")
+		}
+	}
+
+	public func cancelHeldAction(id: String) async throws {
+		let body = try JSONSerialization.data(withJSONObject: [String: String]())
+		_ = try await send(path: "api/held-sends/\(id)/cancel", method: "POST", body: body)
+	}
+
+	public func markHeldActionWrong(id: String) async throws {
+		let body = try JSONSerialization.data(withJSONObject: [String: String]())
+		_ = try await send(path: "api/held-sends/\(id)/not-gone", method: "POST", body: body)
 	}
 
 	public func saveRule(_ draft: WhoMayRuleDraft) async throws {

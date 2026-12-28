@@ -51,7 +51,7 @@ async function setup(holdUntilDigest: boolean) {
 	})
 	const preview = buildObjectPreview(draft)
 	if (!preview) throw new Error('no preview')
-	const hold = () =>
+	const holdOn = (objectId: string, contentHash: string) =>
 		holdAllowedSend(db, {
 			workspaceId: workspace.id,
 			agentId: agent.id,
@@ -63,12 +63,26 @@ async function setup(holdUntilDigest: boolean) {
 				tier: 'do_and_tell',
 				audience: 'existing_thread',
 				initiator: 'person',
-				objectId: draft.id,
-				contentHash: preview.content_hash,
+				objectId,
+				contentHash,
 				authorActorId: agent.id,
 			},
 		})
-	return { human, workspace, agent, draft, rowId, hold }
+	const hold = () => holdOn(draft.id, preview.content_hash)
+	// Holding the same text twice returns the first hold, so a second waiting row needs its own draft.
+	const holdAnother = async () => {
+		const other = await insertObject(db, workspace.id, agent.id, {
+			type: 'task',
+			status: 'todo',
+			content: `Hi Grace,\n\nFriday works. ${crypto.randomUUID()}`,
+			metadata: { kind: 'email', to: 'Grace Hopper <grace@example.com>', subject: 'Friday' },
+		})
+		if (!other) throw new Error('second draft was not inserted')
+		const otherPreview = buildObjectPreview(other)
+		if (!otherPreview) throw new Error('no preview')
+		return holdOn(other.id, otherPreview.content_hash)
+	}
+	return { human, workspace, agent, draft, rowId, hold, holdAnother }
 }
 
 function appFor(actorId: string) {
@@ -159,6 +173,86 @@ describe('what the API says about a held action', () => {
 		// The line carries the release time on the record now (moved to the past above), not the
 		// one the hold started with.
 		expect(line?.release_at).toBe(forced?.releaseAt.toISOString())
+	})
+})
+
+describe('the workspace list of held actions', () => {
+	type WorkspaceListed = {
+		held_sends: (Listed['held_sends'][number] & { agent_name: string | null; id: string })[]
+	}
+	const listFor = async (app: ReturnType<typeof appFor>, workspaceId: string) =>
+		(await (
+			await app.request('/api/held-sends', { headers: { 'X-Workspace-Id': workspaceId } })
+		).json()) as WorkspaceListed
+
+	it('lists a waiting action with Cancel, then the sent one with Mark wrong, with the agent name', async () => {
+		const s = await setup(false)
+		const held = await s.hold()
+		const app = appFor(s.human)
+
+		const waiting = await listFor(app, s.workspace.id)
+		expect(waiting.held_sends).toHaveLength(1)
+		expect(waiting.held_sends[0]?.agent_name).toBe('Writer')
+		expect(waiting.held_sends[0]?.status_line).toMatch(/^Waiting, cancel until \d\d:\d\d$/)
+		expect(waiting.held_sends[0]?.actions).toEqual({ cancel: true, mark_wrong: false })
+
+		await db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: new Date() })
+			.where(eq(heldSends.id, held.id))
+		const sent = await listFor(app, s.workspace.id)
+		expect(sent.held_sends[0]?.status_line).toMatch(/^Sent \d\d:\d\d$/)
+		expect(sent.held_sends[0]?.actions).toEqual({ cancel: false, mark_wrong: true })
+	})
+
+	it('keeps a send that went out a day ago, and drops one older than 7 days', async () => {
+		const s = await setup(false)
+		const recent = await s.hold()
+		const old = await s.holdAnother()
+		await db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: sql`now() - interval '25 hours'` })
+			.where(eq(heldSends.id, recent.id))
+		await db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: sql`now() - interval '8 days'` })
+			.where(eq(heldSends.id, old.id))
+		const app = appFor(s.human)
+		expect((await listFor(app, s.workspace.id)).held_sends.map((r) => r.id)).toEqual([recent.id])
+	})
+
+	it('lists a cancelled action from the last 7 days with no buttons, and drops an older one', async () => {
+		const s = await setup(false)
+		const fresh = await s.hold()
+		const stale = await s.holdAnother()
+		await db
+			.update(heldSends)
+			.set({ status: 'cancelled', settledAt: sql`now() - interval '2 hours'` })
+			.where(eq(heldSends.id, fresh.id))
+		await db
+			.update(heldSends)
+			.set({ status: 'cancelled', settledAt: sql`now() - interval '8 days'` })
+			.where(eq(heldSends.id, stale.id))
+		const app = appFor(s.human)
+		const listed = await listFor(app, s.workspace.id)
+		expect(listed.held_sends.map((r) => r.id)).toEqual([fresh.id])
+		expect(listed.held_sends[0]?.status_line).toMatch(/^Cancelled \d\d:\d\d$/)
+		expect(listed.held_sends[0]?.actions).toEqual({ cancel: false, mark_wrong: false })
+	})
+
+	it('puts waiting actions before sent ones, and shows nothing of another workspace', async () => {
+		const s = await setup(false)
+		const first = await s.hold()
+		await db
+			.update(heldSends)
+			.set({ status: 'released', settledAt: new Date() })
+			.where(eq(heldSends.id, first.id))
+		const second = await s.hold()
+		const other = await setup(false)
+		await other.hold()
+		const app = appFor(s.human)
+		const listed = await listFor(app, s.workspace.id)
+		expect(listed.held_sends.map((r) => r.id)).toEqual([second.id, first.id])
 	})
 })
 

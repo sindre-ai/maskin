@@ -489,6 +489,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/keychain/lift',
 	'POST /api/held-sends/:id/cancel',
 	'POST /api/held-sends/:id/not-gone',
+	'GET /api/held-sends',
 	'GET /api/held-sends/digest',
 	'POST /api/held-sends/:id/put-back',
 	'POST /api/live-activities/follows',

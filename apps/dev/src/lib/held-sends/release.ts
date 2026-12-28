@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { heldSends, objects } from '@maskin/db/schema'
 import type { HeldSendAskCause } from '@maskin/shared'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { ensureSentReceiptCard } from '../access-cards/sent-receipt-card'
 import { trackAutoActionReleased } from '../analytics/auto-action-events'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
@@ -184,6 +185,8 @@ async function settle(
 			actionId: held.id,
 			floor: false,
 		})
+		// The card that waited retires at the release time: the person gets the receipt, with Mark wrong.
+		await ensureSentReceiptCard(db, held.id)
 	}
 }
 

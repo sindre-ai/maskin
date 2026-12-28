@@ -67,6 +67,32 @@ export function useGrantsPage(workspaceId: string) {
 	})
 }
 
+/** The held actions: waiting in their window, then settled in the last 7 days. */
+export function useHeldActions(workspaceId: string) {
+	return useQuery({
+		queryKey: queryKeys.mandates.heldActions(workspaceId),
+		queryFn: () => api.mandates.heldActions(workspaceId),
+		enabled: Boolean(workspaceId),
+		// A waiting action turns into a sent one by the clock, so look again while the page is open.
+		refetchInterval: 30_000,
+	})
+}
+
+/** Cancel a waiting action, or mark a sent one wrong. Refreshes the list and the page after. */
+export function useHeldActionTap(workspaceId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: ({ id, tap }: { id: string; tap: 'cancel' | 'mark_wrong' }) =>
+			tap === 'cancel'
+				? api.mandates.cancelHeldAction(workspaceId, id)
+				: api.mandates.markHeldActionWrong(workspaceId, id),
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.heldActions(workspaceId) })
+			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.grantsPage(workspaceId) })
+		},
+	})
+}
+
 /** The Who may sheet for one thing. Runs only while a thing is open. */
 export function useWhoMay(workspaceId: string, thingId: string | null) {
 	return useQuery({

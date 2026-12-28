@@ -29,6 +29,7 @@ import {
 } from '../lib/access-cards/access-card'
 import { applyCancelCardTap, resolveCancelCardTap } from '../lib/access-cards/cancel-card'
 import { applyPutBackCardTap, resolvePutBackCardTap } from '../lib/access-cards/put-back-card'
+import { applySentReceiptTap, resolveSentReceiptTap } from '../lib/access-cards/sent-receipt-card'
 import {
 	type CardGrantChange,
 	CardGrantError,
@@ -650,6 +651,14 @@ app.openapi(createCommentRoute, (async (c) => {
 				content: body.content,
 			})
 		: null
+	const sentReceiptTap = mayApprove
+		? await resolveSentReceiptTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
 	let cardTapRefusal: { code: 'FORBIDDEN' | 'CONFLICT'; message: string } | undefined
 	let rowRungChange: RowRungChange | undefined
 
@@ -680,6 +689,7 @@ app.openapi(createCommentRoute, (async (c) => {
 			!accessCardTap &&
 			!cancelCardTap &&
 			!putBackTap &&
+			!sentReceiptTap &&
 			!doneWhenTap &&
 			!youtubeTap &&
 			!lessonTap &&
@@ -703,6 +713,18 @@ app.openapi(createCommentRoute, (async (c) => {
 								workspaceId,
 								personId: actorId,
 								tap: putBackTap,
+							})
+							if (!outcome.ok) {
+								cardTapRefusal = outcome
+								return null
+							}
+							rowRungChange = outcome.change
+						}
+						if (sentReceiptTap) {
+							const outcome = await applySentReceiptTap(tx as unknown as typeof db, {
+								workspaceId,
+								personId: actorId,
+								tap: sentReceiptTap,
 							})
 							if (!outcome.ok) {
 								cardTapRefusal = outcome

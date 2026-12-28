@@ -18,7 +18,25 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	private(set) var savedRules: [WhoMayRuleDraft] = []
 	private(set) var removedRules: [String] = []
 
+	var heldRows: [HeldAction] = []
+	var failHeldTap = false
+	private(set) var cancelledHeld: [String] = []
+	private(set) var markedWrong: [String] = []
+
 	init(snapshot: AccessPageSnapshot) { self.snapshot = snapshot }
+
+	func heldActions() async throws -> [HeldAction] { heldRows }
+
+	func cancelHeldAction(id: String) async throws {
+		if failHeldTap { throw AccessPageError("Couldn't save that. Nothing changed.") }
+		cancelledHeld.append(id)
+		heldRows.removeAll { $0.id == id }
+	}
+
+	func markHeldActionWrong(id: String) async throws {
+		if failHeldTap { throw AccessPageError("Couldn't save that. Nothing changed.") }
+		markedWrong.append(id)
+	}
 
 	func page() async throws -> AccessPageSnapshot { snapshot }
 
@@ -415,5 +433,66 @@ struct AccessPageStoreTests {
 		await store.turnAllProtectionsOn()
 		#expect(remote.turnedAllOn == 1)
 		#expect(store.protections.allSatisfy { $0.isOn })
+	}
+}
+
+@MainActor
+@Suite("Held actions on the access page")
+struct HeldActionsTests {
+	private let waiting = HeldAction(
+		id: "w", kind: "slack_message", agentName: "Writer",
+		statusLine: "Waiting, cancel until 14:20", canCancel: true)
+	private let sent = HeldAction(
+		id: "s", kind: "email", agentName: "Writer", statusLine: "Sent 14:20", canMarkWrong: true)
+
+	private func loaded(_ rows: [HeldAction]) async -> (AccessPageStore, FakeAccessRemote) {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.heldRows = rows
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		return (store, remote)
+	}
+
+	@Test func keepsTheServersSentenceAndOrder() async {
+		let (store, _) = await loaded([waiting, sent])
+		#expect(store.heldActions.map(\.statusLine) == ["Waiting, cancel until 14:20", "Sent 14:20"])
+		#expect(store.heldActions[0].title == "Writer: slack message")
+	}
+
+	@Test func cancelsOnlyWhileItWaits() async {
+		let (store, remote) = await loaded([waiting, sent])
+		await store.tap(.cancel, on: sent)
+		#expect(remote.cancelledHeld.isEmpty)
+		await store.tap(.cancel, on: waiting)
+		#expect(remote.cancelledHeld == ["w"])
+		#expect(store.heldActions.map(\.id) == ["s"])
+	}
+
+	@Test func marksWrongOnlyAfterItWent() async {
+		let (store, remote) = await loaded([waiting, sent])
+		await store.tap(.markWrong, on: waiting)
+		#expect(remote.markedWrong.isEmpty)
+		await store.tap(.markWrong, on: sent)
+		#expect(remote.markedWrong == ["s"])
+	}
+
+	@Test func saysSoAndKeepsTheListWhenTheServerRefuses() async {
+		let (store, remote) = await loaded([waiting])
+		remote.failHeldTap = true
+		await store.tap(.cancel, on: waiting)
+		#expect(store.actionError == "Couldn't save that. Nothing changed.")
+		#expect(store.heldActions.map(\.id) == ["w"])
+	}
+
+	@Test func decodesTheTapsFromTheApi() throws {
+		let json = Data(
+			"""
+			{"held_sends":[{"id":"a","kind":"email","agent_name":null,
+			"status_line":"Sent 14:20","actions":{"cancel":false,"mark_wrong":true}}]}
+			""".utf8)
+		let rows = try JSONDecoder().decode(HeldActionsResponse.self, from: json).heldSends
+		#expect(rows.first?.canMarkWrong == true)
+		#expect(rows.first?.canCancel == false)
+		#expect(rows.first?.title == "An agent: email")
 	}
 }

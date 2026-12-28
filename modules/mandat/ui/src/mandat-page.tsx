@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ToolPage, ToolsTab } from './mandat-tools'
 import { text } from './strings'
 import type {
@@ -37,6 +37,8 @@ export interface MandatPageProps {
 	onProtectionChange?: (change: ProtectionChange) => Promise<RungAnswer>
 	/** The host turns every protection that only counts on, and answers. */
 	onTurnAllOn?: () => Promise<RungAnswer>
+	/** The host's own block, drawn on the Agents tab above the agent list. */
+	aboveAgents?: ReactNode
 }
 
 const alone = (rung: Rung): boolean => rung === 'tell' || rung === 'do'
@@ -55,6 +57,7 @@ export function MandatPage({
 	protections,
 	onProtectionChange,
 	onTurnAllOn,
+	aboveAgents,
 }: MandatPageProps) {
 	const t = (key: string, vars?: Record<string, string>) => text(strings, key, vars)
 	const [agentId, setAgentId] = useState(initialAgent ?? data.agents[0]?.id ?? '')
@@ -152,6 +155,7 @@ export function MandatPage({
 					</button>
 				))}
 			</div>
+			{tab === 'agents' ? aboveAgents : null}
 			<div className="mandat-agents" role="tablist" aria-label={t('page.agents')}>
 				{data.agents.map((a) => (
 					<button

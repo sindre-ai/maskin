@@ -1604,6 +1604,23 @@ export const api = {
 				body: {},
 				workspaceId,
 			}),
+		/** The actions waiting in their window, then those settled in the last 7 days. */
+		heldActions: (workspaceId: string) =>
+			request<{ held_sends: HeldActionRow[] }>('/held-sends', { workspaceId }),
+		/** Cancel an action that is still waiting. A person only. */
+		cancelHeldAction: (workspaceId: string, id: string) =>
+			request<unknown>(`/held-sends/${encodeURIComponent(id)}/cancel`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
+		/** Mark a sent action wrong: its rule drops to Ask. A person only. */
+		markHeldActionWrong: (workspaceId: string, id: string) =>
+			request<unknown>(`/held-sends/${encodeURIComponent(id)}/not-gone`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4692,6 +4709,21 @@ export interface MandateOverviewGrant {
 	agentId: string
 	access: 'none' | 'read' | 'draft' | 'read_write'
 	groupLevels: Record<string, 'read' | 'draft' | 'read_write'>
+}
+
+/** One held action, same shape as GET /api/held-sends (apps/dev/src/routes/held-sends.ts). */
+export interface HeldActionRow {
+	id: string
+	object_id: string
+	kind: string
+	agent_id: string
+	agent_name: string | null
+	status: 'held' | 'claimed' | 'released' | 'cancelled' | 'asked' | 'failed'
+	/** One honest sentence, shown unchanged: "Waiting, cancel until 14:20" or "Sent 14:20". */
+	status_line: string
+	/** The taps open now. Cancel only while it waits, Mark wrong only after it went. */
+	actions: { cancel: boolean; mark_wrong: boolean }
+	release_at: string
 }
 
 /** Same shape as GET /api/access/protections (apps/dev/src/routes/access-stops.ts). */
