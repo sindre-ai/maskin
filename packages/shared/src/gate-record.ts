@@ -7,6 +7,13 @@
 /** The event action of a decision record. */
 export const GATE_DECISION_ACTION = 'gate_decision'
 
+/**
+ * The event action of a person's Mark wrong tap on a released send, on a workspace that has moved
+ * to grants. It is the restart point of that grant's clean count: answers before it no longer
+ * count toward a step up. Data: held_send_id, agent_id, capability, from, to.
+ */
+export const GRANT_MARKED_WRONG_ACTION = 'grant_marked_wrong'
+
 /** The event action of everything appended later that points at a decision. */
 export const GATE_FOLLOW_UP_ACTION = 'gate_follow_up'
 

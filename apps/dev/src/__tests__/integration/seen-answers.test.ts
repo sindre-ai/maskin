@@ -1,6 +1,8 @@
 import { loadStepUpEvidence, stepUpOffer } from '@mandat/api'
 import { capabilityGrants, checkEvalCases } from '@maskin/db/schema'
+import { GRANT_MARKED_WRONG_ACTION } from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
+import { recordEvent } from '../../lib/events/record-event'
 import { decideAction } from '../../lib/mandates/decide'
 import { recordGateDecision, recordGateFollowUp } from '../../lib/mandates/record'
 import type { ActionDescription } from '../../lib/mandates/types'
@@ -191,5 +193,57 @@ describe('loadStepUpEvidence', () => {
 			toolTagsAddedAt: new Date(Date.now() + 60_000),
 		})
 		expect(tagged.evidence.every((e) => e.epoch !== tagged.currentEpoch)).toBe(true)
+	})
+	it('starts the count again at a Mark wrong tap on the grant, and not for another agent or capability', async () => {
+		const { ownerId, ws, agent } = await setup()
+		const other = await insertActor(db, { type: 'agent' })
+		await ensureWorkspaceMember(db, ws.id, other.id)
+		for (const who of [agent.id, other.id]) {
+			const d = await decideOnDraft(ws, who, ownerId)
+			await db.insert(checkEvalCases).values({
+				workspaceId: ws.id,
+				kind: 'email',
+				objectId: d.draft.id,
+				source: 'ask_card',
+				personVerdict: 'as_is',
+				answeredBy: ownerId,
+			})
+		}
+		const mark = (agentId: string, capability: string) =>
+			recordEvent(db, {
+				workspaceId: ws.id,
+				actorId: ownerId,
+				action: GRANT_MARKED_WRONG_ACTION,
+				entityType: 'task',
+				entityId: ws.id,
+				data: { held_send_id: ws.id, agent_id: agentId, capability, from: 'do', to: 'ask' },
+			})
+		await mark(agent.id, 'slack_message')
+		const unaffected = await load(ws, agent.id)
+		expect(unaffected.evidence.every((e) => e.epoch === unaffected.currentEpoch)).toBe(true)
+
+		await new Promise((r) => setTimeout(r, 20))
+		await mark(agent.id, 'email')
+		const restarted = await load(ws, agent.id)
+		expect(restarted.evidence).toHaveLength(1)
+		expect(restarted.evidence.every((e) => e.epoch !== restarted.currentEpoch)).toBe(true)
+		const stillCounting = await load(ws, other.id)
+		expect(stillCounting.evidence.every((e) => e.epoch === stillCounting.currentEpoch)).toBe(true)
+
+		// An answer after the tap counts again.
+		await new Promise((r) => setTimeout(r, 20))
+		const later = await decideOnDraft(ws, agent.id, ownerId)
+		await db.insert(checkEvalCases).values({
+			workspaceId: ws.id,
+			kind: 'email',
+			objectId: later.draft.id,
+			source: 'ask_card',
+			personVerdict: 'as_is',
+			answeredBy: ownerId,
+		})
+		const after = await load(ws, agent.id)
+		expect(after.evidence).toHaveLength(2)
+		expect(after.evidence[1]?.epoch).toBe(after.currentEpoch)
+		expect(after.evidence[0]?.epoch).not.toBe(after.currentEpoch)
 	})
 })
