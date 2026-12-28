@@ -4,7 +4,12 @@ import {
 	getEnabledModuleIds,
 	getModuleDefaultSettings,
 } from '@maskin/module-sdk'
-import { type TypeRules, createApiError, resolveFields } from '@maskin/shared'
+import {
+	type TypeRules,
+	createApiError,
+	findBetGoalViolations,
+	resolveFields,
+} from '@maskin/shared'
 
 /**
  * Type rules checked on a write: a required field is not left empty, a value written to an
@@ -16,7 +21,7 @@ import { type TypeRules, createApiError, resolveFields } from '@maskin/shared'
  * change sets no field, so it is only checked for the move to validated.
  */
 
-export type TypeRule = 'required_field' | 'enum_value' | 'required_to_validate'
+export type TypeRule = 'required_field' | 'enum_value' | 'required_to_validate' | 'bet_goal'
 
 export interface TypeRuleViolation {
 	rule: TypeRule
@@ -189,6 +194,14 @@ export function checkTypeRules(input: {
 
 	if (mode === 'update' && input.metadata === undefined) return violations
 	const metadata = input.metadata ?? {}
+
+	// A bet's deadline and plan are goal fields: a date and a bounded text, whatever the workspace
+	// stored for the type (see packages/shared/src/schemas/bet-goal.ts).
+	if (type === 'bet') {
+		for (const v of findBetGoalViolations(metadata)) {
+			violations.push({ rule: 'bet_goal', field: v.field, message: v.message })
+		}
+	}
 
 	for (const def of effectiveFieldDefinitions(settings, type)) {
 		const touched = Object.hasOwn(metadata, def.name)
