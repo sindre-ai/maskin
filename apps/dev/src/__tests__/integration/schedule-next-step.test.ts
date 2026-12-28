@@ -4,7 +4,10 @@ import { events, nextSteps, objects, relationships, triggers } from '@maskin/db/
 import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
-import { MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS } from '../../services/self-start-limits'
+import {
+	MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS,
+	MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS,
+} from '../../services/self-start-limits'
 import {
 	ensureWorkspaceMember,
 	insertActor,
@@ -289,7 +292,8 @@ describe('the cap on wake-ups left by runs that started on their own', () => {
 			status: 'running',
 			config: { start_reason: 'self_wakeup' },
 		})
-		for (let i = 0; i < MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS; i++) {
+		// setup() makes this agent the driver of an active bet, so the higher limit applies.
+		for (let i = 0; i < MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS; i++) {
 			const bet = await insertObject(db, workspace.id, human, { type: 'bet', status: 'active' })
 			const res = await schedule(
 				agent.id,
