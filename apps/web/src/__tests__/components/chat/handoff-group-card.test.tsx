@@ -123,4 +123,34 @@ describe('HandoffGroupCard', () => {
 		expect(screen.queryByTestId('handoff-request')).not.toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Show full request' })).toBeInTheDocument()
 	})
+
+	it('puts the agent and the state word on line 1 and the task on line 2, no uppercase pill', () => {
+		renderCard([session('a')])
+		const row = screen.getByRole('button', { name: /done$/ })
+		const [first, second] = Array.from(
+			row.querySelectorAll('span.flex-col > span'),
+		) as HTMLElement[]
+		expect(first).toHaveTextContent('Agent aDone')
+		expect(second).toHaveTextContent('Task a · 1m')
+		const state = screen.getByText('Done')
+		expect(state.className).not.toMatch(/uppercase|font-mono|bg-/)
+	})
+
+	it('shows what a working row is doing on line 2 and colours only the state word', () => {
+		renderCard([
+			session('a', {
+				status: 'running',
+				startedAt: new Date().toISOString(),
+				currentActivity: 'Reading the brief',
+			}),
+		])
+		const row = screen.getByRole('button', { name: /working$/ })
+		expect(row).toHaveTextContent('Reading the brief')
+		expect(screen.getByText('Working').className).toMatch(/text-brand/)
+	})
+
+	it('colours Waiting and Failed in the warning colour', () => {
+		renderCard([session('a', { status: 'failed', result: { error: 'Out of credit' } })])
+		expect(screen.getByText('Failed').className).toMatch(/text-warning/)
+	})
 })

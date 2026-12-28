@@ -94,6 +94,8 @@ struct HandoffRow: View {
 					.foregroundStyle(MaskinColor.ink2).lineLimit(1)
 				Spacer(minLength: MaskinSpace.s3)
 				statusLabel
+				Image(systemName: "chevron.down").font(.caption2).foregroundStyle(MaskinColor.ink5)
+					.rotationEffect(.degrees(expanded ? 180 : 0)).accessibilityHidden(true)
 			}
 			TimelineView(.periodic(from: .now, by: 30)) { context in
 				Text(secondLine(now: context.date)).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
@@ -104,17 +106,18 @@ struct HandoffRow: View {
 		.contentShape(Rectangle())
 	}
 
-	/// "Draft the importer rollout note · 3m": what it was asked, and how long it has run or took.
-	/// Re-read every half minute so a running count-up moves without polling anything.
+	/// "Draft the importer rollout note · 3m": what it was asked, and how long it has run or took; while
+	/// it works, what it is doing now instead of the task. Re-read every half minute so a running
+	/// count-up moves without polling anything.
 	private func secondLine(now: Date) -> String {
-		[session.title, session.elapsedLabel(now: now)].compactMap { $0 }.joined(separator: " · ")
+		[session.liveActivity ?? session.title, session.elapsedLabel(now: now)].compactMap { $0 }
+			.joined(separator: " · ")
 	}
 
 	/// "behind Sentinel and Forge · Reading the brief": only what the data says.
 	private var caption: String? {
 		var parts: [String] = []
 		if !behind.isEmpty, session.isLive { parts.append("behind \(Self.names(behind))") }
-		if let activity = session.liveActivity { parts.append(activity) }
 		return parts.isEmpty ? nil : parts.joined(separator: " · ")
 	}
 
@@ -154,34 +157,27 @@ struct HandoffRow: View {
 		}
 	}
 
-	/// The status as a small pill, as in the design: Working in the signal tint, Done quiet, Waiting and
-	/// Failed in warning (R4: the two states that need a person).
+	/// The state as a word in sentence case, no capsule: Working in the signal colour with its bars,
+	/// Waiting and Failed in warning (R4: the two states that need a person), Queued and Done quiet.
 	@ViewBuilder
 	private var statusLabel: some View {
 		switch session.shownPill {
-		case .queued?: pill(HandoffPill.queued.label, fg: MaskinColor.ink4, bg: MaskinSurface.fill)
+		case .queued?: word(HandoffPill.queued.label, color: MaskinColor.ink4)
 		case .working?:
 			HStack(spacing: MaskinSpace.s2) {
 				Text(HandoffPill.working.label)
 				EqualiserBars()
 			}
 			.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
-			.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
-			.background(MaskinColor.sigTint, in: Capsule())
-		case .waiting?:
-			pill(HandoffPill.waiting.label, fg: MaskinColor.warningStrong, bg: MaskinColor.warningTint)
-		case .failed?:
-			pill(HandoffPill.failed.label, fg: MaskinColor.warningStrong, bg: MaskinColor.warningTint)
-		case .done?:
-			pill(HandoffPill.done.label, fg: MaskinColor.doneFg, bg: MaskinColor.doneBg)
+		case .waiting?: word(HandoffPill.waiting.label, color: MaskinColor.warningStrong)
+		case .failed?: word(HandoffPill.failed.label, color: MaskinColor.warningStrong)
+		case .done?: word(HandoffPill.done.label, color: MaskinColor.ink4)
 		case nil:
 			EmptyView()
 		}
 	}
 
-	private func pill(_ text: String, fg: Color, bg: Color) -> some View {
-		Text(text).maskinText(.caption).fontWeight(.semibold).foregroundStyle(fg)
-			.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
-			.background(bg, in: Capsule())
+	private func word(_ text: String, color: Color) -> some View {
+		Text(text).maskinText(.caption).fontWeight(.semibold).foregroundStyle(color)
 	}
 }
