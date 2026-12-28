@@ -111,6 +111,7 @@ vi.mock('@/hooks/use-workspaces', () => ({
 vi.mock('@/hooks/use-relationships', () => ({
 	useCreateRelationship: () => ({ mutate: vi.fn() }),
 	useDeleteRelationship: () => ({ mutate: vi.fn() }),
+	useConfirmRelationship: () => ({ mutate: vi.fn() }),
 }))
 
 vi.mock('@/hooks/use-subscriptions', () => ({

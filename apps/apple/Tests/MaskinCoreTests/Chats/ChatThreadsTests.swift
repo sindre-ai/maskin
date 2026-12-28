@@ -100,7 +100,9 @@ struct ThreadListTests {
 		])
 		#expect(sections.new.map { $0.root.serverID } == [4, 2])
 		#expect(sections.earlier.map { $0.root.serverID } == [3, 1])
-		#expect(sections.unreadCount == 2)
+		// The count is replies (1 + 2), not the two threads that hold them.
+		#expect(sections.unreadCount == 3)
+		#expect(sections.unreadThreadCount == 2)
 		#expect(!sections.isEmpty)
 	}
 

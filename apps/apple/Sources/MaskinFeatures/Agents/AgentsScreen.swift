@@ -160,9 +160,31 @@ private struct AgentDetailHost: View {
 				events: environment.events))
 	}
 
+	/// Every item a run on screen is for, so each is looked up once.
+	private var itemIDs: [String] {
+		var seen = Set<String>()
+		let ids = store.workload.itemIDs + store.visibleRecent.compactMap(\.initiatedFromObjectID)
+		return ids.filter { seen.insert($0).inserted }
+	}
+
+	private func itemInfo(_ id: String) -> AgentItemInfo? {
+		guard let linked = LinkedItemStores.store(for: environment),
+			case .object(let object)? = linked.item(for: LinkedTarget(kind: .object, uuid: id))
+		else { return nil }
+		return AgentItemInfo(kind: object.kindLabel, title: object.title ?? "Untitled")
+	}
+
 	var body: some View {
-		AgentDetailView(store: store, onDeleted: onDeleted, flows: flows, triggers: triggers, objects: drivenObjects)
+		AgentDetailView(
+			store: store, onDeleted: onDeleted, flows: flows, triggers: triggers, objects: drivenObjects,
+			itemInfo: itemInfo
+		)
 			.task { await store.start() }
+			.task(id: itemIDs) {
+				// The names of the items the runs are for: best-effort, a run without a name shows its prompt.
+				guard let linked = LinkedItemStores.store(for: environment), !itemIDs.isEmpty else { return }
+				await linked.resolve(itemIDs.map { LinkedTarget(kind: .object, uuid: $0) })
+			}
 			.task { await triggers.start() }
 			.task {
 				// Flows the agent works in: a best-effort read, so a failure just hides the card.

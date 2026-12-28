@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { events, messages, relationships } from '@maskin/db/schema'
 import { and, eq, gte, sql } from 'drizzle-orm'
+import { openLinks } from './relationship-links'
 
 /**
  * Did this session write anything: an object or file, a comment, or a chat message?
@@ -26,7 +27,9 @@ export async function sessionMadeChange(
 	const [edge] = await db
 		.select({ id: relationships.id })
 		.from(relationships)
-		.where(and(eq(relationships.sourceId, session.id), eq(relationships.type, 'produced_by')))
+		.where(
+			and(openLinks, eq(relationships.sourceId, session.id), eq(relationships.type, 'produced_by')),
+		)
 		.limit(1)
 	if (edge) return true
 

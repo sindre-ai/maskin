@@ -16,4 +16,4 @@ All four checks must pass before merging. Do not merge with failing checks.
 - The queue tests the PR on a temporary `gh-readonly-queue/main/...` branch that holds the latest `main` plus any PRs ahead of it, then merges it if CI passes. That replaces the manual "up to date with main" re-check above.
 - If the queue run fails, the PR is ejected: fix it and re-queue.
 - Every required check in `.github/workflows/ci.yml` must also run on `merge_group`, or queued PRs stall until they time out. A new required check needs that trigger.
-- Queue settings (build concurrency 5, group size 1) live in the `main` ruleset, not in the repo.
+- Queue settings live in the `main` ruleset, not in the repo; read the ruleset for the current numbers. As of 26 Dec 2026: max entries to build 2, min and max entries to merge 1, check timeout 90 minutes, grouping ALLGREEN, method SQUASH.

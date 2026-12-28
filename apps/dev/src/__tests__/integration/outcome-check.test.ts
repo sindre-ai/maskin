@@ -70,14 +70,14 @@ type LineSeed = {
 	comparison?: string
 }
 
-async function setup(lines: LineSeed[], type = 'task') {
+async function setup(lines: LineSeed[], type = 'task', status = 'in_review') {
 	const person = getTestActorId()
 	const workspace = await insertWorkspace(db, person)
 	const agent = await insertActor(db, { type: 'agent', name: 'Prospector' })
 	await ensureWorkspaceMember(db, workspace.id, agent.id)
 	const job = await insertObject(db, workspace.id, person, {
 		type,
-		status: 'in_review',
+		status,
 		driver: agent.id,
 		title: 'Outreach report',
 		content: 'Ten emails were sent and logged.',
@@ -202,6 +202,34 @@ describe('an agent closing a job with an approved list', () => {
 
 		expect(res.status).toBe(200)
 		expect(await statusOf(other.id)).toBe('done')
+	})
+})
+
+describe('an agent closing a bet with an approved list', () => {
+	it('is held while a line is unchecked, and closes once a person has ticked it', async () => {
+		const { person, agent, job, lines } = await setup(
+			[{ text: 'The sales restart ran a full week unpushed', checkedBy: 'person' }],
+			'bet',
+			'live',
+		)
+
+		const held = await appAs(agent.id, 'agent').request(
+			jsonRequest('PATCH', `/api/objects/${job.id}`, { status: 'succeeded' }),
+		)
+		expect(held.status).toBe(409)
+		expect(await statusOf(job.id)).toBe('live')
+
+		await db
+			.update(doneWhenLines)
+			.set({ state: 'true', stateSetBy: person, stateSetAt: new Date() })
+			.where(eq(doneWhenLines.id, lines[0]?.id as string))
+
+		const closed = await appAs(agent.id, 'agent').request(
+			jsonRequest('PATCH', `/api/objects/${job.id}`, { status: 'succeeded' }),
+		)
+		expect(closed.status).toBe(200)
+		expect(await statusOf(job.id)).toBe('succeeded')
+		expect((await getOutcomeState(db, job.id)).ending).toBe('checks_passed')
 	})
 })
 

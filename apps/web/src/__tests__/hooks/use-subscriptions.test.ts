@@ -124,12 +124,12 @@ describe('useSubscriptions', () => {
 		// success invalidation — so without a toast a failed write is invisible and
 		// the user goes on believing they are subscribed.
 		it('reports a failed write', async () => {
-			vi.mocked(api.subscriptions.subscribe).mockRejectedValue(new Error('nope'))
+			vi.mocked(api.subscriptions.subscribe).mockRejectedValue(new Error('This item is archived'))
 
 			const { result } = renderHook(() => useSubscribe('ws-1'), { wrapper: TestWrapper })
 
 			result.current.mutate({ entityType: 'object', entityId: 'obj-1' })
-			await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not subscribe'))
+			await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This item is archived'))
 		})
 	})
 
@@ -148,7 +148,7 @@ describe('useSubscriptions', () => {
 		// success invalidation — so without a toast a failed write is invisible and
 		// the user goes on believing they are subscribed.
 		it('reports a failed write', async () => {
-			vi.mocked(api.subscriptions.unsubscribe).mockRejectedValue(new Error('nope'))
+			vi.mocked(api.subscriptions.unsubscribe).mockRejectedValue(new Error('INTERNAL_ERROR'))
 
 			const { result } = renderHook(() => useUnsubscribe('ws-1'), { wrapper: TestWrapper })
 

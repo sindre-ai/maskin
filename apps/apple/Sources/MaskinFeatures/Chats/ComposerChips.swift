@@ -107,6 +107,9 @@ struct AttachmentChip: View {
 				ComposerChipStyle.shape.strokeBorder(MaskinColor.danger, lineWidth: 1)
 			}
 		}
+		.overlay(alignment: .bottom) {
+			if case .uploading = draft.state { UploadBar(fraction: draft.progress, label: draft.name) }
+		}
 		.accessibilityElement(children: .contain)
 	}
 
@@ -126,7 +129,7 @@ struct AttachmentChip: View {
 
 	private var detail: String? {
 		switch draft.state {
-		case .uploading: "Uploading…"
+		case .uploading: draft.uploadLabel
 		case .failed(let reason): reason
 		case .uploaded: nil
 		}
@@ -135,6 +138,29 @@ struct AttachmentChip: View {
 	private var detailColor: Color {
 		if case .failed = draft.state { return MaskinColor.danger }
 		return MaskinColor.ink4
+	}
+}
+
+/// The thin bar along the bottom of an uploading chip: a `line` track with the accent filling it.
+private struct UploadBar: View {
+	let fraction: Double
+	let label: String
+
+	var body: some View {
+		GeometryReader { proxy in
+			Capsule().fill(MaskinSurface.line)
+				.overlay(alignment: .leading) {
+					Capsule().fill(MaskinColor.accent)
+						.frame(width: proxy.size.width * min(max(fraction, 0), 1))
+				}
+				.clipShape(Capsule())
+		}
+		.frame(height: MaskinSpace.s1 + 1)
+		.padding(.horizontal, MaskinSpace.s6)
+		.padding(.bottom, MaskinSpace.s2)
+		.accessibilityElement()
+		.accessibilityLabel("Uploading \(label)")
+		.accessibilityValue("\(Int((min(max(fraction, 0), 1) * 100).rounded())) percent")
 	}
 }
 

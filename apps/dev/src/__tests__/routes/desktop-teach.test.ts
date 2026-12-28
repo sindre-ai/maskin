@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import desktopTeachRoutes from '../../routes/desktop-teach'
 
+const { startSession } = vi.hoisted(() => ({ startSession: vi.fn() }))
+vi.mock('../../services/session-lifecycle', () => ({ startSession }))
+
 const WS = '11111111-1111-4111-8111-111111111111'
 const AGENT = '22222222-2222-4222-8222-222222222222'
 const ACTOR = 'test-actor-id'
@@ -67,9 +70,10 @@ function build(
 			deletes.push(path)
 		}),
 	}
-	const createSession = vi.fn(async (_ws: string, params: Record<string, unknown>) => {
+	startSession.mockReset()
+	startSession.mockImplementation(async () => {
 		if (opts.failSession) throw new Error('billing cap')
-		return { id: SESSION, ...params }
+		return { sessionId: SESSION }
 	})
 	// db.select().from().innerJoin().where().limit() -> [agent]
 	const chain: Record<string, unknown> = {}
@@ -88,11 +92,10 @@ function build(
 		c.set('db', db)
 		c.set('actorId', ACTOR)
 		c.set('agentStorage', storage)
-		c.set('sessionManager', { createSession })
 		await next()
 	})
 	app.route('/api/desktop/teach', desktopTeachRoutes as never)
-	return { app, storage, uploads, deletes, events, createSession }
+	return { app, storage, uploads, deletes, events, startSession }
 }
 
 type TestApp = ReturnType<typeof build>['app']
@@ -143,9 +146,13 @@ describe('POST /api/desktop/teach', () => {
 			expect.any(String),
 			expect.any(Buffer),
 		)
-		const [wsArg, params] = t.createSession.mock.calls[0] as [string, Record<string, unknown>]
-		expect(wsArg).toBe(WS)
-		expect(params).toMatchObject({ actorId: AGENT, createdBy: ACTOR })
+		const [params] = t.startSession.mock.calls[0] as [Record<string, unknown>]
+		expect(params).toMatchObject({
+			workspaceId: WS,
+			actorId: AGENT,
+			createdBy: ACTOR,
+			callerKind: 'internal',
+		})
 		const prompt = String(params.actionPrompt)
 		expect(prompt).toContain(`/agent/teach/${id}/`)
 		expect(prompt).toContain('Export the weekly report to PDF')
@@ -221,7 +228,7 @@ describe('POST /api/desktop/teach', () => {
 
 		expect((await post(t.app, make())).status).toBe(400)
 		expect(t.storage.uploadFile).not.toHaveBeenCalled()
-		expect(t.createSession).not.toHaveBeenCalled()
+		expect(t.startSession).not.toHaveBeenCalled()
 	})
 
 	it.each([
@@ -254,7 +261,7 @@ describe('POST /api/desktop/teach', () => {
 		const t = build({ failUploadAt: 2 })
 
 		expect((await post(t.app, body())).status).toBe(502)
-		expect(t.createSession).not.toHaveBeenCalled()
+		expect(t.startSession).not.toHaveBeenCalled()
 		expect(t.deletes.length).toBe(2) // the two files that did land
 	})
 

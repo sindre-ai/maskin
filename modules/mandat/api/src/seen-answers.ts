@@ -61,6 +61,11 @@ export interface SeenAnswerOptions {
 	 * epoch, so the count starts again from the first answer after it.
 	 */
 	toolTagsAddedAt?: Date | null
+	/**
+	 * When a person last tapped Mark wrong on this grant. The count restarts there: answers before
+	 * it are in an earlier epoch, the same way as before a new tool tag.
+	 */
+	countRestartedAt?: Date | null
 }
 
 const BEFORE_TAGS = '|before-new-tag'
@@ -109,7 +114,11 @@ export function buildStepUpEvidence(
 	answers: readonly AnswerFacts[],
 	options: SeenAnswerOptions,
 ): { evidence: StepUpEvidence[]; currentEpoch: string } {
-	const tagsAt = options.toolTagsAddedAt?.getTime() ?? null
+	// Both a new tool tag and a Mark wrong start the count again: the later of the two is the line.
+	const restartAts = [options.toolTagsAddedAt, options.countRestartedAt]
+		.map((d) => d?.getTime())
+		.filter((t): t is number => t !== undefined)
+	const tagsAt = restartAts.length > 0 ? Math.max(...restartAts) : null
 	const ordered = answers
 		.filter((a) => a.outcome !== 'refuse')
 		.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.decisionEventId - b.decisionEventId))

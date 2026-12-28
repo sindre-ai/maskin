@@ -10,6 +10,28 @@ const base = {
 }
 
 describe('buildReturnMessage', () => {
+	it('says a start that never happened could not be started, not that a usage limit was hit', () => {
+		const text = buildReturnMessage({
+			...base,
+			kind: 'failed',
+			retryAt: new Date('2026-12-26T23:12:00Z'),
+			failureCode: 'dispatch_failed',
+		})
+		expect(text).toContain('could not be started')
+		expect(text).toContain('2026-12-26 23:12 UTC')
+		expect(text).not.toContain('usage limit')
+	})
+
+	it('still names the usage limit when a retry follows one', () => {
+		const text = buildReturnMessage({
+			...base,
+			kind: 'failed',
+			retryAt: new Date('2026-12-26T23:12:00Z'),
+			failureCode: 'usage_limit',
+		})
+		expect(text).toContain('usage limit')
+	})
+
 	it('says the final message is the complete result, so the sender does not go reading logs', () => {
 		const text = buildReturnMessage(base)
 		expect(text).toContain('complete result')

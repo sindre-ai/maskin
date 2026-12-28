@@ -2,6 +2,7 @@ import type { Database, Transaction } from '@maskin/db'
 import { conversations, files, relationships } from '@maskin/db/schema'
 import { and, eq, inArray } from 'drizzle-orm'
 import { logger } from './logger'
+import { openLinkConflictTarget } from './relationship-links'
 import { NotInWorkspaceError } from './workspace-scope'
 
 /**
@@ -72,9 +73,7 @@ export async function linkFilesToConversation(
 					createdBy: params.createdBy,
 				})),
 			)
-			.onConflictDoNothing({
-				target: [relationships.sourceId, relationships.targetId, relationships.type],
-			})
+			.onConflictDoNothing(openLinkConflictTarget)
 			.returning({ id: relationships.id })
 		return inserted.length
 	} catch (err) {

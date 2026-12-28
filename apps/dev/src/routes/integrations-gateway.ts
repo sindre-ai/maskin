@@ -39,6 +39,7 @@ import {
 	isDineroLoggedTool,
 	recordDineroAction,
 } from '../lib/integrations/providers/dinero/action-log'
+import { prepareBookingForGateway } from '../lib/integrations/providers/dinero/booking-read'
 import {
 	DINERO_BRIDGE_TOOLS,
 	callDineroBridge,
@@ -474,6 +475,21 @@ export async function proxyMcp(
 			decision.kind === 'write' &&
 			!(provider === 'resend' && RESEND_SEND_TOOLS.has(toolName))
 		) {
+			// Dinero booking: read the voucher, the bank lines and the supplier's history, and check them
+			// before a person is asked. A failed check refuses the call here and raises no card. What
+			// passed, or could not be checked, goes on the card as text. Only a call with a session can
+			// raise a card, so only it is read.
+			let checkLines: readonly string[] | undefined
+			if (sessionId && provider === 'dinero' && toolName === 'BookVoucher') {
+				const prep = await prepareBookingForGateway(ctx.upstreamHeaders, rpc?.params?.arguments)
+				if (prep.kind === 'refuse') {
+					return new Response(JSON.stringify(denialResult(rpc?.id, prep.text)), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					})
+				}
+				checkLines = prep.lines
+			}
 			const answer = await resolveToolAccess({
 				db,
 				workspaceId,
@@ -493,6 +509,7 @@ export async function proxyMcp(
 				// An agent's own key with no session is a harness outside Maskin: the same rules apply.
 				outside: !sessionId && c.get('actorType') === 'agent',
 				door: 'gateway',
+				checkLines,
 			})
 			if (answer.answer !== 'allow') {
 				return new Response(JSON.stringify(denialResult(rpc?.id, answer.text)), {
@@ -648,6 +665,7 @@ export async function proxyMcp(
 				workspaceId,
 				actorId,
 				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				voucherBefore: done.voucherBefore,
 			})
 		}
 		return answer

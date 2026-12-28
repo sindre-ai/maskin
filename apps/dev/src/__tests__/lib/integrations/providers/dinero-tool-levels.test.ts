@@ -58,11 +58,13 @@ describe('Dinero tool levels', () => {
 		}
 	})
 
-	it('puts the draft tools at Draft: a voucher, a receipt, a group voucher', () => {
+	it('puts the draft tools at Draft: a voucher, a receipt, a group voucher, two draft deletes', () => {
 		expect([...DINERO_DRAFT_TOOLS]).toEqual([
 			'CreatePurchaseVoucher',
 			'upload_file',
 			'CreateFinanceVoucher',
+			'delete_finance_voucher_draft',
+			'delete_purchase_draft',
 		])
 		for (const tool of DINERO_DRAFT_TOOLS) expect(DINERO_READ_TOOLS).not.toContain(tool)
 	})
@@ -87,7 +89,6 @@ describe('Dinero tool levels', () => {
 			'delete_sales_credit_note_draft',
 			'delete_purchase_voucher_draft',
 			'delete_purchase_credit_note_draft',
-			'delete_finance_voucher_draft',
 			'submit_feedback',
 			// A tool nobody has placed.
 			'a_tool_dinero_adds_later',

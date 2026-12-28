@@ -113,12 +113,18 @@ public struct ErrorReport: Sendable, Equatable {
 	public var operationID: String
 	public var statusCode: Int?
 	public var workspaceId: String?
+	/// The text of our own server's 503 answer ("Too many requests at once…" or "The server is
+	/// busy…"), so a burst can be told apart. Set for a 503 only, and read from the server's JSON error.
+	public var message: String?
 
-	public init(kind: Kind, operationID: String, statusCode: Int? = nil, workspaceId: String? = nil) {
+	public init(
+		kind: Kind, operationID: String, statusCode: Int? = nil, workspaceId: String? = nil, message: String? = nil
+	) {
 		self.kind = kind
 		self.operationID = operationID
 		self.statusCode = statusCode
 		self.workspaceId = workspaceId
+		self.message = message
 	}
 
 	/// The tags the report carries, and the only ones: see `ErrorReportTags.allowed`.
@@ -126,6 +132,7 @@ public struct ErrorReport: Sendable, Equatable {
 		var tags = ["kind": kind.rawValue, "operation": operationID]
 		if let statusCode { tags["status"] = String(statusCode) }
 		if let workspaceId { tags["workspace_id"] = workspaceId }
+		if let message { tags["message"] = message }
 		return tags
 	}
 }
@@ -133,7 +140,7 @@ public struct ErrorReport: Sendable, Equatable {
 public enum ErrorReportTags {
 	/// Every tag an error report may carry. `app_version` and `build` are added once at start-up by
 	/// the Sentry sink. The sink drops any other tag before an event leaves the phone.
-	public static let allowed: Set<String> = ["kind", "operation", "status", "workspace_id", "app_version", "build"]
+	public static let allowed: Set<String> = ["kind", "operation", "status", "workspace_id", "message", "app_version", "build"]
 
 	public static func scrub(_ tags: [String: String]) -> [String: String] {
 		var kept: [String: String] = [:]
@@ -206,9 +213,12 @@ public final class ErrorReporter: @unchecked Sendable {
 	}
 
 	/// A response from our server. Only 5xx is reported: a 4xx is the server doing its job.
-	public func reportResponse(status: Int, operationID: String) {
+	/// `message` is the text of a 503 only; any other status drops it.
+	public func reportResponse(status: Int, operationID: String, message: String? = nil) {
 		guard status >= 500 else { return }
-		submit(ErrorReport(kind: .server, operationID: operationID, statusCode: status))
+		submit(
+			ErrorReport(
+				kind: .server, operationID: operationID, statusCode: status, message: status == 503 ? message : nil))
 	}
 
 	/// A request that threw before any answer came back.
@@ -248,7 +258,8 @@ public final class ErrorReporter: @unchecked Sendable {
 			return
 		}
 		report.workspaceId = workspaceId
-		let key = "\(report.kind.rawValue)\u{0}\(report.operationID)\u{0}\(report.workspaceId ?? "")"
+		let key =
+			"\(report.kind.rawValue)\u{0}\(report.operationID)\u{0}\(report.workspaceId ?? "")\u{0}\(report.message ?? "")"
 		let at = now()
 		var isRepeat = false
 		if let previous = lastSent[key], at.timeIntervalSince(previous) < Self.window { isRepeat = true }
@@ -272,6 +283,8 @@ public final class ErrorReporter: @unchecked Sendable {
 /// First in the chain, so it also sees what the other middlewares throw.
 struct ErrorReportingMiddleware: ClientMiddleware {
 	let reporter: ErrorReporter
+	/// Told how long a 503 asks the caller to wait.
+	var backoff: ServerBackoff = .shared
 
 	func intercept(
 		_ request: HTTPRequest,
@@ -281,8 +294,18 @@ struct ErrorReportingMiddleware: ClientMiddleware {
 		next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
 	) async throws -> (HTTPResponse, HTTPBody?) {
 		do {
-			let result = try await next(request, body, baseURL)
-			reporter.reportResponse(status: result.0.status.code, operationID: operationID)
+			var result = try await next(request, body, baseURL)
+			var message: String?
+			if result.0.status.code == 503 {
+				backoff.record(retryAfter: result.0.headerFields[.retryAfter])
+				// A 503 body is a short JSON error. It is read here and handed on again for the caller.
+				if let responseBody = result.1 {
+					let bytes = try await [UInt8](collecting: responseBody, upTo: 1 << 20)
+					message = ServerRefusal.message(from: bytes)
+					result.1 = HTTPBody(bytes)
+				}
+			}
+			reporter.reportResponse(status: result.0.status.code, operationID: operationID, message: message)
 			return result
 		} catch {
 			if let url = error as? URLError { reporter.reportTransport(url, operationID: operationID) }

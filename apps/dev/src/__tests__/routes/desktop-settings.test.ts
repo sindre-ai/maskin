@@ -7,6 +7,7 @@ import {
 	buildReadSettingsCommand,
 } from '../../lib/desktop-settings'
 import desktopRoutes from '../../routes/desktop'
+import { DesktopUnavailableError } from '../../services/workspace-desktop'
 
 const WS = '11111111-1111-4111-8111-111111111111'
 const ACTOR = 'test-actor-id'
@@ -283,6 +284,22 @@ describe('POST /api/desktop/apply-settings', () => {
 
 		expect(res.status).toBe(502)
 		expect(JSON.stringify(await res.json())).toContain('python3: not found')
+		expect(inserts).toEqual([])
+	})
+
+	it('says why when the host refused to start the computer', async () => {
+		const { app, inserts } = build({
+			control: vi.fn(async () => {
+				throw new DesktopUnavailableError(
+					'The server hosting this computer is low on disk, so the computer cannot start.',
+				)
+			}),
+		})
+
+		const res = await call(app, 'POST', 'apply-settings')
+
+		expect(res.status).toBe(503)
+		expect(JSON.stringify(await res.json())).toContain('low on disk')
 		expect(inserts).toEqual([])
 	})
 

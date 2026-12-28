@@ -369,6 +369,93 @@ describe('Data query integration', () => {
 		})
 	})
 
+	describe('date inside an item', () => {
+		const countCalls = async (
+			window: { on_or_after?: string; on_or_before?: string },
+			extra: Partial<NonNullable<DataQuerySpec['filters']>> = {},
+		) =>
+			(
+				await result({
+					scope: 'workspace',
+					type: 'contact',
+					timezone: 'Europe/Copenhagen',
+					filters: { metadata_date: { call_at: window }, ...extra },
+				})
+			).total.count
+
+		beforeEach(async () => {
+			for (const call_at of [
+				'2026-12-06',
+				'2026-12-07',
+				'2026-12-13T23:30:00+01:00',
+				'2026-12-14',
+				'not a day',
+				'',
+			]) {
+				await insertObject(db, workspaceId, actorId, { type: 'contact', metadata: { call_at } })
+			}
+			await insertObject(db, workspaceId, actorId, {
+				type: 'contact',
+				metadata: { call_at: 20261207 },
+			})
+			await insertObject(db, workspaceId, actorId, { type: 'contact', metadata: {} })
+		})
+
+		it('counts a window of days with both ends included', async () => {
+			expect(await countCalls({ on_or_after: '2026-12-07', on_or_before: '2026-12-13' })).toBe(2)
+			expect(await countCalls({ on_or_after: '2026-12-07', on_or_before: '2026-12-07' })).toBe(1)
+		})
+
+		it('takes an open end, and never matches text that is not a day', async () => {
+			expect(await countCalls({ on_or_after: '2026-12-13' })).toBe(2)
+			expect(await countCalls({ on_or_before: '2026-12-06' })).toBe(1)
+		})
+
+		it('combines with other filters', async () => {
+			expect(
+				await countCalls({ on_or_after: '2026-12-01' }, { metadata: { call_at: '2026-12-14' } }),
+			).toBe(1)
+		})
+
+		it('reads today as the calendar day in the timezone', async () => {
+			const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Copenhagen' }).format(
+				new Date(),
+			)
+			await insertObject(db, workspaceId, actorId, {
+				type: 'contact',
+				metadata: { call_at: today },
+			})
+			expect(await countCalls({ on_or_after: 'today', on_or_before: 'today' })).toBe(1)
+			expect(await countCalls({ on_or_after: 'today-1d', on_or_before: 'today-1d' })).toBe(0)
+		})
+
+		it('refuses a bound that is not a day, and an empty window', async () => {
+			for (const metadata_date of [
+				{ call_at: { on_or_after: '2026-13-40' } },
+				{ call_at: { on_or_after: 'now-7d' } },
+				{ call_at: {} },
+			]) {
+				const res = await query({
+					scope: 'workspace',
+					type: 'contact',
+					filters: { metadata_date },
+				} as DataQuerySpec)
+				expect(res.status).toBe(400)
+			}
+		})
+
+		it('makes the next-change moment the next midnight when a bound is today', async () => {
+			const ms = await nextChange({
+				scope: 'workspace',
+				type: 'contact',
+				timezone: 'Europe/Copenhagen',
+				filters: { metadata_date: { call_at: { on_or_after: 'today' } } },
+			})
+			expect(ms).toBeGreaterThan(0)
+			expect(ms).toBeLessThanOrEqual(25 * 60 * 60 * 1000)
+		})
+	})
+
 	describe('time buckets', () => {
 		it('buckets by day in the requested timezone, oldest first', async () => {
 			// Auckland is UTC+13 in March: 23:30 UTC on 1 March is already 2 March there, while

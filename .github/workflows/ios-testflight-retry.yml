@@ -1,0 +1,49 @@
+name: iOS TestFlight retry
+
+# GitHub hosted macOS arm64 machines are sometimes all busy. After about 15 minutes GitHub gives up on a
+# queued job ("The job was not acquired by Runner of type hosted even after multiple attempts") and marks
+# it cancelled, with no runner and no steps. That stranded the Apple TV job of the 1.6.0 bump (24 Dec) and
+# the iPhone job of the 1.6.1 bump (26 Dec). Nothing is wrong with the repo, the labels or billing, and a
+# job that never started costs nothing.
+#
+# This workflow runs when an "iOS TestFlight" run ends in anything but success. It looks at the jobs of
+# that run. Only a job that was cancelled without ever getting a runner counts as stranded; a build that
+# started and failed (Apple refused the upload, a compile error) is never retried here, so a bad build does
+# not burn a second hour of Mac time. When something is stranded it waits 5 minutes, then reruns the failed
+# jobs of the run (the stranded one and what depends on it), at most 3 times per run (run attempts 1 to 3).
+#
+# Needs no secrets. Runs on Linux for a few seconds. To stop it, disable this workflow in Actions.
+
+on:
+  workflow_run:
+    workflows: ['iOS TestFlight']
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Rerun jobs that never got a Mac
+        run: |
+          set -euo pipefail
+          stranded=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_name == "" or .runner_name == null) and ((.steps // []) | length) == 0) | .name] | join(", ")')
+          if [ -z "$stranded" ]; then
+            echo "::notice::Run $RUN_ID ended without success, but no job was stranded without a runner. Not retrying."
+            exit 0
+          fi
+          echo "Stranded without a runner (attempt $RUN_ATTEMPT): $stranded"
+          sleep 300
+          gh run rerun "$RUN_ID" --failed
+          echo "::notice::Reran the failed jobs of run $RUN_ID (stranded: $stranded)."

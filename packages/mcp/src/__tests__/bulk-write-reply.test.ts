@@ -41,12 +41,15 @@ const objectRow = (id: string) => ({
 
 describe('bulk write replies', () => {
 	let handlers: Record<string, Handler>
+	// Ids whose PATCH the API answers with a mailbox warning, as it does for an email draft.
+	let warnedIds: Set<string>
 	let responseCap: typeof import('../response-cap')
 
 	beforeEach(async () => {
 		vi.clearAllMocks()
 		vi.resetModules()
 		handlers = {}
+		warnedIds = new Set()
 		const { registerAppTool } = await import('@modelcontextprotocol/ext-apps/server')
 		vi.mocked(registerAppTool).mockImplementation((_server, name, _def, h) => {
 			handlers[name as string] = h as Handler
@@ -102,6 +105,9 @@ describe('bulk write replies', () => {
 				if (method === 'PATCH' && id === failingId) {
 					return new Response(JSON.stringify({ error: 'Object is archived' }), { status: 409 })
 				}
+				if (method === 'PATCH' && warnedIds.has(id)) {
+					return new Response(JSON.stringify({ ...objectRow(id), warnings: [MAILBOX_WARNING] }))
+				}
 				return new Response(JSON.stringify(objectRow(id)))
 			}
 			return new Response(JSON.stringify([]))
@@ -131,6 +137,37 @@ describe('bulk write replies', () => {
 			expect(failed.success).toBe(false)
 			expect(failed.error.reason).toContain('archived')
 			expect(tokens(reply)).toBeLessThan(responseCap.getMaxResponseTokens())
+		})
+
+		it('keeps the mailbox warning on every draft in a 42-item batch', async () => {
+			for (const id of ids.slice(0, BATCH - 1)) warnedIds.add(id)
+			const reply = await handlers.update_objects({
+				workspace_id: wsId,
+				updates: ids.map((id) => ({ id, status: 'done' })),
+				edges: [],
+			})
+			const body = parse(reply)
+
+			expect(body.results).toHaveLength(BATCH)
+			for (const r of body.results.slice(0, BATCH - 1))
+				expect(r.warnings).toEqual([MAILBOX_WARNING])
+			// Rows with nothing to warn about stay slim, and the echoed rows are still dropped.
+			expect(body.results[BATCH - 1]).not.toHaveProperty('warnings')
+			for (const r of body.results) expect(r).not.toHaveProperty('result')
+			expect(tokens(reply)).toBeLessThan(responseCap.getMaxResponseTokens())
+		})
+
+		it('keeps the mailbox warning on a single update in an agent session', async () => {
+			warnedIds.add(ids[0])
+			const reply = await handlers.update_objects({
+				workspace_id: wsId,
+				updates: [{ id: ids[0], status: 'done' }],
+				edges: [],
+			})
+			const body = parse(reply)
+			const entry = body.results[0]
+			const warnings = entry.warnings ?? entry.result?.warnings
+			expect(warnings).toEqual([MAILBOX_WARNING])
 		})
 
 		it('keeps the full row for a single update', async () => {

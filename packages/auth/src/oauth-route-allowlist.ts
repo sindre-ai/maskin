@@ -90,6 +90,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Skips authMiddleware and authenticates itself with ank_ keys only (resolveBearerCaller), so create_actor fails under a mat_ token. It returns a new actor key.
 	'POST /api/actors',
 
+	// Closing a link is not exposed as an MCP tool yet, so a mat_ token does not get it in v1.
+	'POST /api/relationships/:id/close',
+
 	// Not called by any MCP tool, so not offered to a mat_ token in v1. Rehearsal is a person's
 	// switch and verdict, and a delegated model credential must not read or judge its own run.
 	'GET /api/rehearsal/summary',
@@ -143,6 +146,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/conversations/:id/participants',
 	'DELETE /api/conversations/:id/participants/:actorId',
 	'GET /api/events',
+	// The whole history of a workspace as one file, for an owner or admin to keep. Not called by any MCP tool, so a mat_ token does not get it.
+	'GET /api/events/export',
 	'PATCH /api/events/:id',
 	'GET /api/feature-flags',
 	'GET /api/files/:id/comments',
@@ -150,6 +155,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/files/:id/comments',
 	'PATCH /api/files/:id/comments/:cid',
 	'POST /api/files/:id/comments/rounds',
+	// Signing is a person's own act on their own screen. A connected Claude client is a model holding a person's key, so it never signs, and no MCP tool calls it.
+	'POST /api/files/:id/sign',
 	'GET /api/imports',
 	'POST /api/imports',
 	'GET /api/imports/:id',
@@ -212,6 +219,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/objects/:id/star',
 	'POST /api/objects/:id/star',
 	'POST /api/objects/:id/undo-write',
+	// Confirming a possible duplicate is a button on the item page, and no MCP tool calls it.
+	'POST /api/relationships/:id/confirm',
 	'POST /api/objects/:id/verification',
 	'GET /api/objects/board',
 	'POST /api/objects/bulk-update',
@@ -256,6 +265,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/integrations/:provider/connect',
 	'POST /api/integrations/deepdots/connect',
 	'POST /api/integrations/wordpress-self-hosted/connect',
+	'POST /api/integrations/icloud/connect',
+	'POST /api/integrations/icloud/connect-started',
 	'POST /api/integrations/github/link',
 	'GET /api/integrations/github/linkable',
 	'GET /api/integrations/github/pending-selection/:id',
@@ -277,6 +288,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/auth/reset-password',
 	'GET /api/health',
 	'GET /api/health/db',
+	'GET /api/ready',
 	'GET /api/integrations/:provider/callback',
 	'GET /api/integrations/linkedin-unipile/callback',
 	'POST /api/integrations/linkedin-unipile/webhook',
@@ -354,6 +366,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/integrations/:provider/gateway/:integrationId',
 	'DELETE /api/integrations/deepdots/mcp',
 	'DELETE /api/integrations/wordpress-self-hosted/mcp',
+	'DELETE /api/integrations/icloud/mcp',
 	'DELETE /api/integrations/google-drive/mcp',
 	'DELETE /api/integrations/google-drive/watched-folders/:folderId',
 	'DELETE /api/integrations/google-search-console/mcp',
@@ -390,6 +403,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/extensions/:id/grants',
 	'GET /api/extensions/recipes',
 	'GET /api/files/:id/proposals',
+	'GET /api/files/:id/raw',
 	'GET /api/for-you',
 	'GET /api/for-you/recap',
 	'GET /api/gate-records',
@@ -404,6 +418,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/integrations/:provider/native-launch',
 	'GET /api/integrations/deepdots/mcp',
 	'GET /api/integrations/wordpress-self-hosted/mcp',
+	'GET /api/integrations/icloud/mcp',
 	'GET /api/integrations/google-drive/mcp',
 	'GET /api/integrations/google-drive/watched-folders',
 	'GET /api/integrations/google-search-console/mcp',
@@ -414,6 +429,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/search',
 	'GET /api/sessions/:id/activity',
 	'GET /api/sessions/:id/keychain-credentials',
+	'GET /api/work',
+	'GET /api/work/:id',
 	'GET /api/sessions/active',
 	'GET /api/sessions/stats',
 	'GET /api/triggers/models',
@@ -455,6 +472,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/files/:id/proposals/:pid/changes/reject',
 	'POST /api/files/tags/merge',
 	'POST /api/files/tags/rename',
+	'POST /api/files/upload',
 	'POST /api/files/uploads',
 	'POST /api/files/uploads/:id/complete',
 	'POST /api/for-you/dismissals',
@@ -475,6 +493,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/integrations/chat-capture',
 	'POST /api/integrations/deepdots/mcp',
 	'POST /api/integrations/wordpress-self-hosted/mcp',
+	'POST /api/integrations/icloud/mcp',
 	'POST /api/integrations/gmail/end-state',
 	'POST /api/integrations/gmail/archive-threads',
 	'POST /api/integrations/gmail/save-attachment',
@@ -536,6 +555,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'PUT /api/custom-mcp-servers/:id',
 	'PUT /api/extensions/:id/grants/:agentId',
 	'PUT /api/extensions/:id/grants/:agentId/tools/:toolName',
+	'PUT /api/files/:id/upload',
 	'PUT /api/integrations/:id/default-access',
 	'PUT /api/integrations/:id/grants',
 	'PUT /api/integrations/:id/owner',

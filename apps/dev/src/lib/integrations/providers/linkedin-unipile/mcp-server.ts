@@ -286,9 +286,10 @@ export function registerLinkedInMcpInstance(
 	 * with text, or a saved draft with no approval. Throws the refusal when a row or a hard floor holds
 	 * it. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row is the owner's
 	 * standing approval, so it returns true only when that row's result passed; at Full (always_allow)
-	 * the rules can only tighten. A post or a comment is public, an invitation or an InMail is a first
-	 * contact whatever the records say, and a message is first contact until the records can show the
-	 * person wrote first.
+	 * the rules can only tighten. A post or a comment is public, an InMail is a first contact whatever
+	 * the records say, and a message is first contact until the records can show the person wrote first.
+	 * An invitation is first contact too, but at Full the first contact floor is waived for it (the
+	 * owner set the Connection requests group to Full); at Draft it stays.
 	 */
 	const applyRules = async (
 		kind: string,
@@ -859,7 +860,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'list_conversations'),
 			{
 				description: scopedDescription(
-					"List LinkedIn conversations, newest first, up to 25 per page (a larger limit is cut to 25). Pass next_cursor back as cursor for the next page. To open the chat with one person, pass person instead of paging: a linkedin.com/in/ profile link, a handle, a provider id or a full name. It returns that person's thread_id (read it with list_messages). A name that matches several people returns candidates and looks nothing up: retry with one profile_url. person ignores limit and cursor",
+					"List LinkedIn conversations, newest first, up to 25 per page (a larger limit is cut to 25). Pass next_cursor back as cursor for the next page. To open the chat with one person, pass person instead of paging: a linkedin.com/in/ profile link, a handle, a provider id or a full name. It returns that person's thread_id (read it with list_messages). A name that matches several people returns candidates and looks nothing up: retry with one profile_url. person ignores limit and cursor. unread_count is LinkedIn's own figure and is not reliable: it can be above zero when the newest message is ours. Do not use it to decide whether a reply is owed. Read the thread with list_messages and check from_me on the newest message",
 					cfg,
 				),
 				inputSchema: {

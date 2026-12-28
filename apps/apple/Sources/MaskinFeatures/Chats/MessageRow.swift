@@ -24,7 +24,9 @@ struct ThreadDivider: View {
 		HStack(spacing: MaskinSpace.s5) {
 			if ruled { line }
 			if ruled {
-				Text(label).font(ChatType.mono11).tracking(ChatType.mono11Tracking)
+				// The shared section-label style: sentence case, sans, no tracking. The label arrives
+				// in the case it should be read ("Wed, 16 Dec").
+				Text(label).font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold, relativeTo: .footnote))
 					.foregroundStyle(tint ?? MaskinColor.ink5).lineLimit(1)
 			} else {
 				Text(label).maskinText(.caption).foregroundStyle(MaskinColor.inkPlaceholder).lineLimit(2)
@@ -42,9 +44,9 @@ struct ThreadDivider: View {
 		Rectangle().fill(ruleTint ?? MaskinSurface.line).frame(height: 1)
 	}
 
-	/// The NEW divider above the first unread message.
+	/// The New divider above the first unread message.
 	static func unread(count: Int) -> ThreadDivider {
-		ThreadDivider(label: "NEW", tint: MaskinColor.sigInk, ruleTint: MaskinColor.sigHi)
+		ThreadDivider(label: "New", tint: MaskinColor.sigInk, ruleTint: MaskinColor.sigHi)
 	}
 }
 
@@ -261,9 +263,10 @@ struct MessageRow: View {
 
 	// MARK: Linked cards
 
-	/// Objects, drafts and pages a message links to are drawn as cards: in place where the link
-	/// stands alone, under the bubble where it sits in a sentence. Your own words get object cards
-	/// only. At most ten objects are looked up; the links past that stay plain.
+	/// Objects, drafts and pages a message links to are drawn as cards where the link stands alone. A
+	/// link in a sentence is a chip; only the first object (the text card) and a draft to approve
+	/// also get a card under the bubble. Your own words get object cards only. At most ten objects
+	/// are looked up; the links past that stay plain.
 	private var linkedTargets: [LinkedTarget] {
 		guard linked != nil, message.kind == "message", !message.isEmojiOnly,
 			LinkedConversationItems.mayLink(bodyText)
@@ -315,16 +318,23 @@ struct MessageRow: View {
 			if ownMessage, case .draft? = linked.item(for: target) { return false }
 			return true
 		}
-		let skipping = Set(
+		var skipping = Set(
 			targets.filter { target in
 				guard target.kind != .file, let owner = cardOwners[target.key], owner != message.id else { return false }
 				if case .draft? = linked.item(for: target) { return false }
 				return true
 			}.map(\.key))
+		// An agent this message handed work to is shown by its handoff card, wherever the link sits.
+		skipping.formUnion(LinkedMessageLayout.handedOffAgentKeys(message.spawnedSessions))
 		let parts = LinkedMessageLayout.parts(
 			segments: LinkedMessageSplitter.split(bodyText), isCard: isCard, limit: LinkedMessageLayout.maxCardsPerMessage,
 			skipping: skipping)
-		let appended = LinkedMessageLayout.appended(message: bodyText, parts: parts, isCard: isCard, skipping: skipping)
+		let needsAction: (LinkedTarget) -> Bool = { target in
+			if case .draft? = linked.item(for: target) { return true }
+			return false
+		}
+		let appended = LinkedMessageLayout.appended(
+			message: bodyText, parts: parts, isCard: isCard, skipping: skipping, needsAction: needsAction)
 		let hasCardInPlace = parts.contains { if case .card = $0 { true } else { false } }
 		return hasCardInPlace || !appended.isEmpty ? (parts, appended) : nil
 	}
@@ -584,6 +594,9 @@ struct MessageRow: View {
 		}
 	}
 
+	/// The widest a message's words run before they wrap (iPad and Mac); cards and attachments are not capped.
+	static let readableTextWidth: CGFloat = 700
+
 	// MARK: Theirs
 
 	private var theirs: some View {
@@ -630,7 +643,10 @@ struct MessageRow: View {
 							} else if let webParts {
 								webBody(webParts)
 							} else {
+								// Words read in a column no wider than 700 pt, left aligned; cards keep the full width.
+								// (A phone is narrower than that, so this changes nothing there.)
 								MarkdownContent(chipText(markdownText), style: .chat, hardBreaks: message.author == .human)
+									.frame(maxWidth: Self.readableTextWidth, alignment: .leading)
 							}
 						}
 						if let sources = message.answerSources, !message.isErrorReply {

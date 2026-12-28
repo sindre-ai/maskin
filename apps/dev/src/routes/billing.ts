@@ -29,6 +29,7 @@ import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import {
 	getConnectedLinkedInIdentityCount,
+	getLinkedInIdentityUnitPrice,
 	resolveLinkedInIdentityAddon,
 } from '../lib/linkedin-addon'
 import { getWorkspacePlanUsdCentsUsage } from '../lib/llm-routing'
@@ -38,6 +39,7 @@ import {
 	hasActivePaidPlan,
 } from '../lib/llm-source-mutex'
 import { logger } from '../lib/logger'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
@@ -60,7 +62,6 @@ import {
 	promoCodeTrialDays,
 	startTrialWithPromo,
 } from '../lib/trial-promo'
-import { extractClientIp } from '../lib/trusted-proxy'
 import type { WorkspaceSettings } from '../lib/types'
 import { assertWorkspaceWriterRole, isWorkspaceHumanAdminOrOwner } from '../lib/workspace-auth'
 import { countHumanMembers } from '../lib/workspace-capacity'
@@ -146,14 +147,17 @@ const checkoutRoute = createRoute({
 	},
 })
 
-// The LinkedIn Identity add-on line — $49/connected-identity/month, gated on
-// ≥1 connected `linkedin-unipile` credential. Null when no identities are
-// connected or the workspace is enterprise; see `../lib/linkedin-addon.ts`.
+// The LinkedIn Identity add-on line — per-connected-identity monthly price as
+// Stripe charges it (read from the configured Stripe Price), gated on ≥1
+// connected `linkedin-unipile` credential. Null when no identities are
+// connected or the workspace is enterprise; the price fields are null when the
+// Stripe price cannot be read. See `../lib/linkedin-addon.ts`.
 const linkedinIdentityAddonSchema = z
 	.object({
 		count: z.number().int().nonnegative(),
-		unit_price_usd_cents: z.number().int().positive(),
-		monthly_total_usd_cents: z.number().int().nonnegative(),
+		unit_price_cents: z.number().int().positive().nullable(),
+		currency: z.string().nullable(),
+		monthly_total_cents: z.number().int().nonnegative().nullable(),
 	})
 	.nullable()
 
@@ -434,7 +438,7 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 			: 0
 
 	// LinkedIn Identity add-on line. Shown when ≥1 `linkedin-unipile`
-	// credential row is connected. Deliberately DOES NOT touch `usdCentsUsed` — the $49
+	// credential row is connected. Deliberately DOES NOT touch `usdCentsUsed` — the
 	// per-connected-identity/month price is a separate SKU line that must not
 	// flow into the inference-token ledger (see bet §Pricing). Enterprise
 	// workspaces skip the count query.
@@ -456,6 +460,8 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 	const linkedinIdentityAddon = resolveLinkedInIdentityAddon({
 		connectedCount: linkedinConnectedCount,
 		exempt: linkedinExempt,
+		// Only asks Stripe when there is a line to price.
+		unitPrice: linkedinConnectedCount > 0 ? await getLinkedInIdentityUnitPrice() : null,
 	})
 
 	logger.info('Billing usage read', {
@@ -979,11 +985,6 @@ app.openapi(trialSetupRoute, async (c) => {
 	}
 })
 
-function promoCallerIp(c: { req: { raw: Request; header(name: string): string | undefined } }) {
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	return extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
-}
-
 function promoRateLimited(retryAfterMs: number) {
 	return {
 		retryAfter: String(Math.ceil(retryAfterMs / 1000)),
@@ -998,7 +999,7 @@ app.openapi(trialPromoCheckRoute, async (c) => {
 	if (!(await isWorkspaceHumanAdminOrOwner(db, c.get('actorId'), workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', TRIAL_FORBIDDEN_MESSAGE), 403)
 	}
-	const limit = hitPromoRateLimit(c.get('actorId'), promoCallerIp(c))
+	const limit = hitPromoRateLimit(c.get('actorId'), requestClientIp(c))
 	if (!limit.allowed) {
 		const limited = promoRateLimited(limit.retryAfterMs)
 		c.header('Retry-After', limited.retryAfter)
@@ -1034,7 +1035,7 @@ app.openapi(trialStartRoute, async (c) => {
 		)
 	}
 	if (promo_code) {
-		const limit = hitPromoRateLimit(c.get('actorId'), promoCallerIp(c))
+		const limit = hitPromoRateLimit(c.get('actorId'), requestClientIp(c))
 		if (!limit.allowed) {
 			const limited = promoRateLimited(limit.retryAfterMs)
 			c.header('Retry-After', limited.retryAfter)

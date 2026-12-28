@@ -53,8 +53,14 @@ export async function wakeAgentFromCard(params: {
 	callerId: string
 	card: ChatCard
 	instruction: string
+	/**
+	 * The message that holds the card, when the caller knows it (a question card answered by a tap).
+	 * The turn then goes to the thread that message sits in, so the session answering there gets it
+	 * and the reply lands there. Without it the agent's latest main-chat message is the anchor.
+	 */
+	cardMessageId?: number
 }): Promise<boolean> {
-	const { db, sessionManager, workspaceId, callerId, card, instruction } = params
+	const { db, sessionManager, workspaceId, callerId, card, instruction, cardMessageId } = params
 	const conversationId = card.conversation_id
 	const agentId = card.agent_id
 	try {
@@ -100,17 +106,23 @@ export async function wakeAgentFromCard(params: {
 			return false
 		}
 
-		// The agent's latest message in the main timeline holds the card. Its reply is
-		// anchored after that message, the place the person acted.
+		// The card's own message when known, else the agent's latest message in the main timeline.
+		// The reply is anchored after that message, the place the person acted.
 		const [anchor] = await db
-			.select({ id: messages.id })
+			.select({ id: messages.id, threadRootId: messages.threadRootId })
 			.from(messages)
 			.where(
-				and(
-					eq(messages.conversationId, conversationId),
-					eq(messages.actorId, agentId),
-					isNull(messages.threadRootId),
-				),
+				cardMessageId !== undefined
+					? and(
+							eq(messages.id, cardMessageId),
+							eq(messages.conversationId, conversationId),
+							eq(messages.actorId, agentId),
+						)
+					: and(
+							eq(messages.conversationId, conversationId),
+							eq(messages.actorId, agentId),
+							isNull(messages.threadRootId),
+						),
 			)
 			.orderBy(desc(messages.id))
 			.limit(1)
@@ -141,6 +153,7 @@ export async function wakeAgentFromCard(params: {
 			workspaceId,
 			conversationId,
 			messageId: anchor.id,
+			threadRootId: anchor.threadRootId,
 			agentId,
 			message: {
 				actorId: callerId,

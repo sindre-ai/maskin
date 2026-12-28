@@ -607,3 +607,76 @@ describe('deleting a chat', () => {
 		expect((await call(w, w.alice.id, 'POST', `/${dm.id}/restore`)).status).toBe(409)
 	})
 })
+
+describe('dismissing or answering by message', () => {
+	const dismissal = (questionMessageId: number) => ({
+		content: 'I dismissed this question. No answer needed, carry on with your best judgement.',
+		metadata: {
+			hidden_from_chat: true,
+			question_answer: {
+				question_message_id: questionMessageId,
+				answers: [{ header: 'Color', selected: ['Dismissed'] }],
+			},
+		},
+	})
+	const askCard = (conversationId: string, agentId: string, extra: Record<string, unknown> = {}) =>
+		say(conversationId, agentId, {
+			content: 'Which color?',
+			metadata: {
+				...extra,
+				question: {
+					questions: [
+						{
+							question: 'Which color?',
+							header: 'Color',
+							multi_select: false,
+							options: [{ label: 'Red' }, { label: 'Blue' }],
+						},
+					],
+				},
+			},
+		})
+
+	it('refuses an id that is not a question in this chat', async () => {
+		const w = await setup()
+		const c = await chat(w, [w.alice.id, w.agent.id])
+		const other = await chat(w, [w.alice.id, w.agent.id])
+		const plain = await say(c.id, w.agent.id)
+		const elsewhere = await askCard(other.id, w.agent.id)
+		const before = await countMessages(c.id)
+
+		for (const id of [plain.id, elsewhere.id, 999_999_999]) {
+			const res = await call(w, w.alice.id, 'POST', `/${c.id}/messages`, dismissal(id))
+			expect(res.status).toBe(404)
+		}
+		expect(await countMessages(c.id)).toBe(before)
+	})
+
+	it('refuses a question that already has an answer', async () => {
+		const w = await setup()
+		const c = await chat(w, [w.alice.id, w.agent.id])
+		const tapped = await askCard(c.id, w.agent.id, {
+			question_answered: {
+				by_actor_id: w.alice.id,
+				at: new Date().toISOString(),
+				answers: [{ header: 'Color', selected: ['Blue'] }],
+			},
+		})
+		const picked = await askCard(c.id, w.agent.id)
+		await say(c.id, w.alice.id, {
+			metadata: {
+				question_answer: {
+					question_message_id: picked.id,
+					answers: [{ header: 'Color', selected: ['Red'] }],
+				},
+			},
+		})
+		const before = await countMessages(c.id)
+
+		for (const id of [tapped.id, picked.id]) {
+			const res = await call(w, w.alice.id, 'POST', `/${c.id}/messages`, dismissal(id))
+			expect(res.status).toBe(409)
+		}
+		expect(await countMessages(c.id)).toBe(before)
+	})
+})

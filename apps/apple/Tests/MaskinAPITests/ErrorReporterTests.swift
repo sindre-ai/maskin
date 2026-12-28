@@ -140,23 +140,48 @@ struct ErrorReporterTests {
 		reporter.setWorkspace("ws-1")
 	}
 
-	@Test("a report carries only the allowed tags, never a message, URL or body")
+	@Test("a report carries only the allowed tags, never a URL or body")
 	func tagsAreTheAllowList() {
 		let report = ErrorReport(kind: .server, operationID: "a", statusCode: 503, workspaceId: "ws-1")
 		#expect(report.tags == ["kind": "server", "operation": "a", "status": "503", "workspace_id": "ws-1"])
 		#expect(Set(report.tags.keys).isSubset(of: ErrorReportTags.allowed))
 		let bare = ErrorReport(kind: .decoding, operationID: "a")
 		#expect(bare.tags == ["kind": "decoding", "operation": "a"])
+		let refused = ErrorReport(kind: .server, operationID: "a", statusCode: 503, message: "The server is busy.")
+		#expect(refused.tags["message"] == "The server is busy.")
+		#expect(Set(refused.tags.keys).isSubset(of: ErrorReportTags.allowed))
+	}
+
+	@Test("a 503 message reaches the report, and a message on any other status is dropped")
+	func messageIsKeptForA503Only() {
+		let (reporter, sink, _) = make()
+		reporter.reportResponse(status: 503, operationID: "a", message: "Too many requests at once.")
+		reporter.reportResponse(status: 500, operationID: "b", message: "boom")
+		#expect(sink.reports.map(\.message) == ["Too many requests at once.", nil])
+	}
+
+	@Test("the two kinds of 503 on one operation are both reported inside the hour")
+	func twoRefusalsAreToldApart() {
+		let (reporter, sink, _) = make()
+		reporter.reportResponse(status: 503, operationID: "a", message: "Too many requests at once.")
+		reporter.reportResponse(status: 503, operationID: "a", message: "The server is busy.")
+		reporter.reportResponse(status: 503, operationID: "a", message: "The server is busy.")
+		#expect(sink.reports.count == 2)
 	}
 
 	@Test("scrubbing drops every tag outside the allow list")
 	func scrubDropsOtherTags() {
 		let scrubbed = ErrorReportTags.scrub([
 			"kind": "server", "workspace_id": "ws-1", "app_version": "1.2", "build": "2611171200",
-			"user": "alex@example.com", "url": "https://maskin.io/api/objects", "message": "hello",
+			"user": "alex@example.com", "url": "https://maskin.io/api/objects", "body": "hello",
 			"device.name": "Alex's iPhone",
 		])
 		#expect(Set(scrubbed.keys) == ["kind", "workspace_id", "app_version", "build"])
+	}
+
+	@Test("a message tag survives scrubbing")
+	func scrubKeepsTheMessage() {
+		#expect(ErrorReportTags.scrub(["message": "The server is busy.", "url": "x"]) == ["message": "The server is busy."])
 	}
 
 	@Test("scrubbing keeps only the app, device and OS context blocks")
@@ -213,5 +238,82 @@ struct ErrorReportingMiddlewareTests {
 			try await run(reporter) { throw URLError(.notConnectedToInternet) }
 		}
 		#expect(sink.reports.map(\.kind) == [.transport])
+	}
+}
+
+@Suite("503 refusals")
+struct RefusalTests {
+	private func run(
+		_ reporter: ErrorReporter, backoff: ServerBackoff, retryAfter: String?, body: String
+	) async throws -> String {
+		let middleware = ErrorReportingMiddleware(reporter: reporter, backoff: backoff)
+		var mutableFields = HTTPFields()
+		if let retryAfter { mutableFields[.retryAfter] = retryAfter }
+		// The next closure runs concurrently, so it captures a constant, not the var.
+		let fields = mutableFields
+		let result = try await middleware.intercept(
+			HTTPRequest(method: .get, scheme: nil, authority: nil, path: "/api/x"), body: nil,
+			baseURL: URL(string: "http://localhost")!, operationID: "get_x"
+		) { _, _, _ in
+			(HTTPResponse(status: .serviceUnavailable, headerFields: fields), HTTPBody(body))
+		}
+		// The caller still reads the whole body after the middleware has looked at it.
+		return try await String(collecting: try #require(result.1), upTo: 1 << 20)
+	}
+
+	private let busy = #"{"error":{"code":"INTERNAL_ERROR","message":"The server is busy. Try again in a few seconds."}}"#
+
+	@Test("a 503 records the wait it asks for, puts its message on the report and hands the body on")
+	func recordsWaitAndMessage() async throws {
+		let (reporter, sink, _) = make()
+		let backoff = ServerBackoff()
+		let body = try await run(reporter, backoff: backoff, retryAfter: "5", body: busy)
+		#expect(backoff.retryAfter == 5)
+		#expect(sink.reports.first?.message == "The server is busy. Try again in a few seconds.")
+		#expect(sink.reports.first?.statusCode == 503)
+		#expect(body == busy)
+	}
+
+	@Test("a 503 that is not a JSON error still records the wait and sends no message")
+	func htmlRefusal() async throws {
+		let (reporter, sink, _) = make()
+		let backoff = ServerBackoff()
+		_ = try await run(reporter, backoff: backoff, retryAfter: "3", body: "<html>Service Unavailable</html>")
+		#expect(backoff.retryAfter == 3)
+		#expect(sink.reports.first?.message == nil)
+	}
+
+	@Test("the wait is read from the header, ignored when it is not whole seconds, and capped")
+	func backoffValues() {
+		let backoff = ServerBackoff()
+		#expect(backoff.retryAfter == nil)
+		backoff.record(retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT")
+		backoff.record(retryAfter: "0")
+		backoff.record(retryAfter: nil)
+		#expect(backoff.retryAfter == nil)
+		backoff.record(retryAfter: "3")
+		#expect(backoff.retryAfter == 3)
+		backoff.record(retryAfter: "3600")
+		#expect(backoff.retryAfter == ServerBackoff.longest)
+	}
+
+	@Test("a wait older than a minute is forgotten")
+	func backoffExpires() {
+		let clock = Clock()
+		let backoff = ServerBackoff(now: { clock.now() })
+		backoff.record(retryAfter: "5")
+		clock.advance(ServerBackoff.freshFor - 1)
+		#expect(backoff.retryAfter == 5)
+		clock.advance(2)
+		#expect(backoff.retryAfter == nil)
+	}
+
+	@Test("the message is the JSON error's text, trimmed and kept short")
+	func messageParsing() {
+		#expect(ServerRefusal.message(from: Array(busy.utf8)) == "The server is busy. Try again in a few seconds.")
+		#expect(ServerRefusal.message(from: Array("not json".utf8)) == nil)
+		#expect(ServerRefusal.message(from: Array(#"{"error":{"message":"   "}}"#.utf8)) == nil)
+		let long = String(repeating: "a", count: 500)
+		#expect(ServerRefusal.message(from: Array(#"{"error":{"message":"\#(long)"}}"#.utf8))?.count == ServerRefusal.maxMessageLength)
 	}
 }

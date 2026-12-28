@@ -11,7 +11,7 @@ public struct StoryCard: Identifiable, Equatable, Sendable {
 	}
 
 	public var id: String
-	/// The loop's name (or "Daily briefing"): the mono label at the top of the card.
+	/// The loop's name (or "Daily briefing"): the label at the top of the card.
 	public var unit: String
 	public var headline: String
 	public var updatedAt: Date?
@@ -51,17 +51,16 @@ extension StoryCard {
 	/// The Chief of Staff wrote it (rather than a loop), so its card wears the Chief of Staff's tile.
 	public var isFromChiefOfStaff: Bool { loopID == nil }
 
-	/// The mono line under the headline ("1 MIN READ"). A text briefing reads in `words / 200`
-	/// minutes (at least one); a page is HTML, which has no length the app knows, so it is just
-	/// labelled a briefing. A deck's "N CARDS \u{00B7} 0:30" needs a card count and
-	/// duration the data does not carry.
+	/// The line under the headline, sentence case ("Read, 1 min"). A text briefing reads in
+	/// `words / 200` minutes (at least one); a page is HTML, which has no length the app knows, so it
+	/// is just labelled a briefing. A deck's card count and duration are not in the data.
 	public var formatLabel: String {
 		switch content {
 		case .briefing(_, let script):
 			let words = script.split(whereSeparator: \.isWhitespace).count
-			return "\(max(1, Int((Double(words) / 200).rounded(.up)))) MIN READ"
+			return "Read, \(max(1, Int((Double(words) / 200).rounded(.up)))) min"
 		case .page:
-			return "BRIEFING"
+			return "Briefing"
 		}
 	}
 
@@ -286,6 +285,15 @@ public final class StoriesStore {
 
 	public func preloadedFile(for id: String) -> FileDetail? { preloadedFiles[id] }
 
+	/// The slides the viewer plays when `card` is tapped, frozen at the moment of the tap. The viewer
+	/// marks each slide seen as it is reached, and `rowCards` moves a seen card to the end, so a
+	/// sequence rebuilt from the row on every redraw shifts under the viewer: the slide at the tapped
+	/// index becomes the next card, and tapping a briefing opens a different one. A loop page passes
+	/// its `loopID` and plays only that loop's cards, newest first.
+	public func sequence(opening card: StoryCard, loopID: String? = nil) -> BriefSequence {
+		BriefSequence.make(cards: loopID.map { cards(forLoop: $0) } ?? rowCards, opening: card)
+	}
+
 	/// The pages one loop produced, newest first (a loop's own page shows only its own cards).
 	public func cards(forLoop loopID: String) -> [StoryCard] { cards.filter { $0.loopID == loopID } }
 
@@ -323,13 +331,16 @@ public final class StoriesStore {
 	/// `load()` again, a couple of times with a growing pause, while it keeps coming back partial.
 	/// The first load fires a request per flow and per page at once, alongside the feed; one that
 	/// fails would otherwise leave the row short until the reader pulled down.
-	/// The pause is at least the server's own Retry-After for a refused read (3 s), so a retry never
-	/// lands inside the window it was told to wait out.
-	public func loadCompletely(attempts: Int = 3, pause: Duration = .seconds(3)) async {
+	/// The pause is the wait the server asked for with its last 503 (`Retry-After`, 3 or 5 s), so a
+	/// retry never lands inside the window it was told to wait out. With no recent refusal it is `pause`.
+	public func loadCompletely(
+		attempts: Int = 3, pause: Duration = .seconds(3), backoff: ServerBackoff = .shared
+	) async {
 		for attempt in 1...max(attempts, 1) {
 			await load()
 			guard isPartial, attempt < attempts else { return }
-			try? await Task.sleep(for: pause * attempt)
+			let wait = backoff.retryAfter.map { Duration.seconds($0) } ?? pause
+			try? await Task.sleep(for: wait * attempt)
 			if Task.isCancelled { return }
 		}
 	}

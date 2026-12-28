@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { isViewerRefusal } from '@/lib/workspace-role'
 import type { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -55,7 +56,7 @@ export function toastSessionCreateError(
 		toast.error(fallbackMessage)
 		return
 	}
-	toast.error(err instanceof Error ? err.message : 'Failed to start session')
+	toast.error(errorSentence(err, 'Failed to start session'))
 }
 
 /**

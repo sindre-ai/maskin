@@ -4,6 +4,7 @@ import {
 	type DoneLevel,
 	GATE_DECISION_ACTION,
 	GATE_FOLLOW_UP_ACTION,
+	GRANT_MARKED_WRONG_ACTION,
 	type GateOutcome,
 } from '@maskin/shared'
 import { and, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm'
@@ -217,6 +218,22 @@ export async function loadStepUpEvidence(
 		}
 	})
 
+	// The last Mark wrong on this grant restarts the count at the tap, whatever the answers' own times.
+	const [restart] = await db
+		.select({ createdAt: events.createdAt })
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, p.workspaceId),
+				eq(events.action, GRANT_MARKED_WRONG_ACTION),
+				sql`${events.data}->>'agent_id' = ${p.agentId}`,
+				sql`${events.data}->>'capability' = ${p.capability}`,
+				...(p.objectType === null ? [] : [eq(events.entityType, p.objectType)]),
+			),
+		)
+		.orderBy(desc(events.id))
+		.limit(1)
+
 	// A grant a use case installed carries its done-when lines. One set by hand has none.
 	const [own] = await db
 		.select({ cause: capabilityGrants.cause })
@@ -236,5 +253,6 @@ export async function loadStepUpEvidence(
 		hasDoneWhen,
 		seenElsewhere: p.seenElsewhere,
 		toolTagsAddedAt: p.toolTagsAddedAt ?? null,
+		countRestartedAt: restart?.createdAt ?? null,
 	})
 }

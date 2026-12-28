@@ -70277,6 +70277,13 @@
 												"string",
 												"null"
 											]
+										},
+										"initiatedFromObjectId": {
+											"type": [
+												"string",
+												"null"
+											],
+											"format": "uuid"
 										}
 									},
 									"required": [
@@ -70606,6 +70613,13 @@
 															"string",
 															"null"
 														]
+													},
+													"initiatedFromObjectId": {
+														"type": [
+															"string",
+															"null"
+														],
+														"format": "uuid"
 													},
 													"last_step_at": {
 														"type": [
@@ -71190,6 +71204,13 @@
 												"null"
 											]
 										},
+										"initiatedFromObjectId": {
+											"type": [
+												"string",
+												"null"
+											],
+											"format": "uuid"
+										},
 										"logs": {
 											"type": "array",
 											"items": {
@@ -71523,6 +71544,13 @@
 												"null"
 											]
 										},
+										"initiatedFromObjectId": {
+											"type": [
+												"string",
+												"null"
+											],
+											"format": "uuid"
+										},
 										"notify_on_complete": {
 											"type": "string",
 											"enum": [
@@ -71810,6 +71838,13 @@
 												"string",
 												"null"
 											]
+										},
+										"initiatedFromObjectId": {
+											"type": [
+												"string",
+												"null"
+											],
+											"format": "uuid"
 										}
 									},
 									"required": [
@@ -72144,6 +72179,13 @@
 												"string",
 												"null"
 											]
+										},
+										"initiatedFromObjectId": {
+											"type": [
+												"string",
+												"null"
+											],
+											"format": "uuid"
 										}
 									},
 									"required": [
@@ -72478,6 +72520,13 @@
 												"string",
 												"null"
 											]
+										},
+										"initiatedFromObjectId": {
+											"type": [
+												"string",
+												"null"
+											],
+											"format": "uuid"
 										}
 									},
 									"required": [
