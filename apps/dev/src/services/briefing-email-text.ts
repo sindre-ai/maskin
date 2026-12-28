@@ -160,7 +160,10 @@ function shortDay(at: Date, timezone: string): string {
 
 /** The mentions line: "Approve 2 calendar changes · 37 other mentions", or "5 mentions". */
 export function mentionsText(m: DigestMentions): string {
-	const bits = m.approvals.map((a) => `Approve ${a.count} ${a.what}`)
+	// plainToolName words are plural ("calendar changes"); a count of one takes the singular.
+	const bits = m.approvals.map(
+		(a) => `Approve ${a.count} ${a.count === 1 ? a.what.replace(/s$/, '') : a.what}`,
+	)
 	if (m.other > 0) {
 		const noun = m.other === 1 ? 'mention' : 'mentions'
 		bits.push(m.approvals.length > 0 ? `${m.other} other ${noun}` : `${m.other} ${noun}`)

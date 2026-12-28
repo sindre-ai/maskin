@@ -262,6 +262,9 @@ describe('buildSummaryEmail', () => {
 		expect(m.html).toContain('Approve 2 calendar changes · 37 other mentions')
 		expect(m.html).not.toContain('google-calendar__update_event')
 		expect(mentionsText({ approvals: [], other: 1 })).toBe('1 mention')
+		expect(mentionsText({ approvals: [{ count: 1, what: 'calendar changes' }], other: 0 })).toBe(
+			'Approve 1 calendar change',
+		)
 		expect(mentionsText({ approvals: [], other: 5 })).toBe('5 mentions')
 	})
 
