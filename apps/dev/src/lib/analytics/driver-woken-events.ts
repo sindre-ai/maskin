@@ -43,6 +43,7 @@ export type DriverWakeDropReason =
 	| 'run_already_started'
 	| 'rate_limited'
 	| 'not_admitted'
+	| 'plan_cap'
 	| 'paused'
 	| 'flag_off'
 

@@ -45,6 +45,7 @@ import { and, eq, gte, inArray, isNull, min, notInArray, or, sql } from 'drizzle
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { type DriverWakeReason, trackDriverWoken } from '../lib/analytics/driver-woken-events'
 import { DECISION_CARD_MAX_AGE_MS, isDecisionCardLive } from '../lib/decision-card-live'
+import { PlanCapExceededError } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	type ObjectNeedingNextStep,
@@ -67,6 +68,12 @@ export const MAX_OBJECTS_PER_QUEUE_RUN = 25
 export const MAX_WAKES_PER_AGENT_PER_TICK = 3
 const HOUR_MS = 60 * 60_000
 const DAY_MS = 24 * HOUR_MS
+/**
+ * How long the sweep leaves a workspace alone after a start was refused because its plan is used
+ * up or its trial has not started. Nothing a run could do changes that, so retrying every tick
+ * only adds refused starts, error lines and queries. A server restart clears it.
+ */
+export const PLAN_CAP_BACKOFF_MS = HOUR_MS
 /** Objects looked at per workspace per tick. The rest wait for the next tick. */
 const CANDIDATES_PER_WORKSPACE = 500
 
@@ -254,6 +261,8 @@ export class NextStepSweep {
 	private now: () => Date
 	private intervalMs: number
 	private continuation: NextStepSweepOptions['continuation'] | null
+	/** Workspaces whose plan refused a start, and until when the sweep skips them. */
+	private planCapUntil = new Map<string, number>()
 
 	constructor(
 		private db: Database,
@@ -304,6 +313,7 @@ export class NextStepSweep {
 
 	async sweepWorkspace(workspaceId: string): Promise<void> {
 		const now = this.now()
+		if (this.isPlanCapped(workspaceId, now)) return
 		const [first] = await this.db
 			.select({ at: min(nextStepSweepClaims.createdAt) })
 			.from(nextStepSweepClaims)
@@ -361,6 +371,8 @@ export class NextStepSweep {
 			}
 			wokenPerAgent.set(item.driverId, (wokenPerAgent.get(item.driverId) ?? 0) + 1)
 			await this.wake(item, claimed, now)
+			// The plan refused the start, so it would refuse every other object here too.
+			if (this.isPlanCapped(workspaceId, now)) return
 		}
 
 		for (const [driverId, due] of queues) {
@@ -375,7 +387,26 @@ export class NextStepSweep {
 			if (claims.length === 0) continue
 			wokenPerAgent.set(driverId, (wokenPerAgent.get(driverId) ?? 0) + 1)
 			await this.wakeQueue(workspaceId, driverId, claims, due.length, now)
+			if (this.isPlanCapped(workspaceId, now)) return
 		}
+	}
+
+	private isPlanCapped(workspaceId: string, now: Date): boolean {
+		const until = this.planCapUntil.get(workspaceId)
+		if (until === undefined) return false
+		if (until > now.getTime()) return true
+		this.planCapUntil.delete(workspaceId)
+		return false
+	}
+
+	/** Remembers the refusal and logs it once at info level: it is the plan working as designed. */
+	private backOffPlanCap(workspaceId: string, err: PlanCapExceededError, now: Date): void {
+		this.planCapUntil.set(workspaceId, now.getTime() + PLAN_CAP_BACKOFF_MS)
+		logger.info('Next step sweep skips a workspace whose plan is used up', {
+			workspace_id: workspaceId,
+			plan: err.plan,
+			skip_minutes: PLAN_CAP_BACKOFF_MS / 60_000,
+		})
 	}
 
 	/** Inserting the row is the claim. Null when another instance, or an earlier tick, has it. */
@@ -430,6 +461,25 @@ export class NextStepSweep {
 			})
 			sessionId = started.sessionId
 		} catch (err) {
+			if (err instanceof PlanCapExceededError) {
+				// Decided, not failed: keep the claim (refused) so this object is not tried again in
+				// the same hour, and skip the workspace for a while.
+				await this.db
+					.update(nextStepSweepClaims)
+					.set({ mode: 'refused' })
+					.where(eq(nextStepSweepClaims.id, claimId))
+				this.backOffPlanCap(item.workspaceId, err, now)
+				return trackDriverWoken({
+					workspaceId: item.workspaceId,
+					agentId: item.driverId,
+					source: 'sweep',
+					reason,
+					outcome: 'dropped_other_mechanism',
+					dropReason: 'plan_cap',
+					objectType: item.type,
+					objectId: item.objectId,
+				})
+			}
 			if (err instanceof SessionNotAdmittedError) {
 				await this.db
 					.update(nextStepSweepClaims)
@@ -544,6 +594,21 @@ export class NextStepSweep {
 			})
 			sessionId = started.sessionId
 		} catch (err) {
+			if (err instanceof PlanCapExceededError) {
+				await this.db
+					.update(nextStepSweepClaims)
+					.set({ mode: 'refused' })
+					.where(inArray(nextStepSweepClaims.id, claimIds))
+				this.backOffPlanCap(workspaceId, err, now)
+				return trackDriverWoken({
+					workspaceId,
+					agentId: driverId,
+					source: 'sweep',
+					reason,
+					outcome: 'dropped_other_mechanism',
+					dropReason: 'plan_cap',
+				})
+			}
 			if (err instanceof SessionNotAdmittedError) {
 				await this.db
 					.update(nextStepSweepClaims)

@@ -8,10 +8,12 @@ import { and, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordEventReturning } from '../../lib/events/record-event'
 import { readPrecheckFacts } from '../../lib/heartbeat-precheck'
+import { PlanCapExceededError } from '../../lib/llm-routing'
 import {
 	MAX_OBJECTS_PER_QUEUE_RUN,
 	MAX_WAKES_PER_AGENT_PER_TICK,
 	NextStepSweep,
+	PLAN_CAP_BACKOFF_MS,
 } from '../../services/next-step-sweep'
 import { SessionNotAdmittedError } from '../../services/self-start-limits'
 import {
@@ -644,6 +646,42 @@ describe('NextStepSweep', () => {
 					source: 'sweep',
 				}),
 			])
+		})
+
+		it('keeps the claim and skips the workspace when the plan is used up', async () => {
+			const first = await overdueBet()
+			const second = await overdueBet()
+			startSessionMock.mockRejectedValue(
+				new PlanCapExceededError({ plan: 'trial', used: 100, cap: 100, periodEnd: null }),
+			)
+			const instance = sweep()
+			await instance.sweepWorkspace(workspaceId)
+			await instance.sweepWorkspace(workspaceId)
+			await instance.sweepWorkspace(workspaceId)
+
+			// One refused start, then the workspace is left alone: not one per object per tick.
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			const refused = (await claims()).filter((c) => c.mode === 'refused')
+			expect(refused).toHaveLength(1)
+			expect([first.id, second.id]).toContain(refused[0]?.objectId)
+			expect(woken().filter((w) => w.outcome === 'dropped_other_mechanism')).toEqual([
+				expect.objectContaining({ drop_reason: 'plan_cap' }),
+			])
+		})
+
+		it('wakes a workspace again once the plan back-off has passed', async () => {
+			await overdueBet()
+			let clock = new Date()
+			const instance = new NextStepSweep(db, { now: () => clock })
+			startSessionMock.mockRejectedValueOnce(
+				new PlanCapExceededError({ plan: 'trial', used: 100, cap: 100, periodEnd: null }),
+			)
+			await instance.sweepWorkspace(workspaceId)
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+
+			clock = new Date(clock.getTime() + PLAN_CAP_BACKOFF_MS + 2 * HOUR)
+			await instance.sweepWorkspace(workspaceId)
+			expect(startSessionMock).toHaveBeenCalledTimes(2)
 		})
 
 		it('tries again next tick when the start failed for another reason', async () => {
