@@ -9,6 +9,9 @@
  *   - task due: a task owned by an agent that is still in backlog with a due date (metadata.due_at)
  *     within the next 24 hours. An agent's own change wakes nobody, so a task an agent made for
  *     itself would otherwise never start (reason task_ready).
+ *   - behind pace: an open target under the pace line to its deadline (lib/behind-pace.ts). The
+ *     driver of the active bet it measures is woken on the bet, any other target's driver on the
+ *     target, with the gap named, at most once a day per object.
  * Skipped without a trace: a driver a person paused, an object that already has a run on it or had
  * one in the last hour (from any mechanism), and an object where the driver has a live decision
  * card (a person is being waited on, which is not stuck).
@@ -44,6 +47,7 @@ import {
 import { and, eq, gte, inArray, isNull, min, notInArray, or, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { type DriverWakeReason, trackDriverWoken } from '../lib/analytics/driver-woken-events'
+import { findBehindPaceItems } from '../lib/behind-pace'
 import { DECISION_CARD_MAX_AGE_MS, isDecisionCardLive } from '../lib/decision-card-live'
 import { logger } from '../lib/logger'
 import {
@@ -71,13 +75,18 @@ const DAY_MS = 24 * HOUR_MS
 const CANDIDATES_PER_WORKSPACE = 500
 
 export type SweepMode = 'record' | 'wake'
-export type SweepReason = Extract<DriverWakeReason, 'step_overdue' | 'no_next_step' | 'task_ready'>
+export type SweepReason = Extract<
+	DriverWakeReason,
+	'step_overdue' | 'no_next_step' | 'task_ready' | 'behind_pace'
+>
 /** A backlog task is ready this long before its due date. */
 export const TASK_DUE_LEAD_MS = DAY_MS
 
 /** What the sweep looks at: an object needing a next step, or a backlog task that is due soon. */
 export type SweepItem = Omit<ObjectNeedingNextStep, 'reason'> & {
-	reason: ObjectNeedingNextStep['reason'] | 'task_due'
+	reason: ObjectNeedingNextStep['reason'] | 'task_due' | 'behind_pace'
+	/** Behind pace only: one line per target under the pace line, for the wake prompt. */
+	gaps?: string[]
 }
 
 // ── Pure decisions ─────────────────────────────────────────────────────────
@@ -94,6 +103,7 @@ export function sweepMode(input: { firstRecordedAt: Date | null; now: Date }): S
 
 export function reasonFor(found: Pick<SweepItem, 'reason'>): SweepReason {
 	if (found.reason === 'task_due') return 'task_ready'
+	if (found.reason === 'behind_pace') return 'behind_pace'
 	return found.reason === 'overdue' ? 'step_overdue' : 'no_next_step'
 }
 
@@ -102,9 +112,12 @@ export function isTaskDueSoon(dueAt: Date | null, now: Date): boolean {
 	return dueAt !== null && dueAt.getTime() - now.getTime() <= TASK_DUE_LEAD_MS
 }
 
-/** Start of the time bucket a claim belongs to: the hour when waking, the day when recording. */
-export function bucketStart(now: Date, mode: 'record' | 'wake'): Date {
-	const size = mode === 'wake' ? HOUR_MS : DAY_MS
+/**
+ * Start of the time bucket a claim belongs to: the hour when waking, the day when recording. Behind
+ * pace is the day either way, so the same object is woken for it once a day.
+ */
+export function bucketStart(now: Date, mode: 'record' | 'wake', reason?: SweepReason): Date {
+	const size = mode === 'wake' && reason !== 'behind_pace' ? HOUR_MS : DAY_MS
 	return new Date(Math.floor(now.getTime() / size) * size)
 }
 
@@ -317,7 +330,16 @@ export class NextStepSweep {
 			limit: CANDIDATES_PER_WORKSPACE,
 		})
 		const dueTasks = await findBacklogTasksDueSoon(this.db, { workspaceId, now })
-		const found: SweepItem[] = [...needingStep, ...dueTasks]
+		const behindPace = (await findBehindPaceItems(this.db, { workspaceId, now })).map(
+			(b): SweepItem => ({
+				...b,
+				reason: 'behind_pace',
+				queued: false,
+				nextStepId: null,
+				dueAt: null,
+			}),
+		)
+		const found: SweepItem[] = [...needingStep, ...dueTasks, ...behindPace]
 		if (found.length === 0) return
 
 		const ids = found.map((f) => f.objectId)
@@ -387,7 +409,7 @@ export class NextStepSweep {
 				objectId: item.objectId,
 				driverActorId: item.driverId,
 				reason: reasonFor(item),
-				bucketStart: bucketStart(now, mode),
+				bucketStart: bucketStart(now, mode, reasonFor(item)),
 				mode: mode === 'wake' ? 'woken' : 'recorded',
 			})
 			.onConflictDoNothing()
@@ -417,6 +439,7 @@ export class NextStepSweep {
 				actionPrompt: buildWakePrompt({
 					object,
 					reasons: [{ reason, changed: [] }],
+					gaps: item.gaps,
 					nextStep: nextStep
 						? { action: nextStep.action, status: nextStep.status, dueAt: nextStep.dueAt }
 						: null,
