@@ -651,8 +651,6 @@ describe('NextStepSweep', () => {
 		it('keeps the claim and skips the workspace when the plan is used up', async () => {
 			const first = await overdueBet()
 			const second = await overdueBet()
-			await sweep().sweepWorkspace(workspaceId)
-			await recordedFor(4 * DAY)
 			startSessionMock.mockRejectedValue(
 				new PlanCapExceededError({ plan: 'trial', used: 100, cap: 100, periodEnd: null }),
 			)
@@ -673,8 +671,6 @@ describe('NextStepSweep', () => {
 
 		it('wakes a workspace again once the plan back-off has passed', async () => {
 			await overdueBet()
-			await sweep().sweepWorkspace(workspaceId)
-			await recordedFor(4 * DAY)
 			let clock = new Date()
 			const instance = new NextStepSweep(db, { now: () => clock })
 			startSessionMock.mockRejectedValueOnce(
