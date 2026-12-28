@@ -1654,6 +1654,44 @@ describe('SessionManager', () => {
 			// The tool server config is unchanged: envsubst puts the stand-in in the file.
 			expect(on.env.AGENT_MCP_JSON).toBe(off.env.AGENT_MCP_JSON)
 		})
+
+		it('with the switch on and an https Maskin address, the session key is a secret for that host only', async () => {
+			stubKeychain()
+			vi.stubEnv('MASKIN_BACKEND_URL', 'https://api.maskin.example.com')
+			_resetFeatureFlagConfig()
+			const { session, spec: off } = await launch()
+			const realKey = off.env.MASKIN_API_KEY
+			expect(realKey).toBeTruthy()
+			process.env.FF_WORKSPACE_FEATURES = `${session.workspaceId}:hidden-saved-keys`
+			_resetFeatureFlagConfig()
+			const { spec: on } = await launch(session)
+			try {
+				const maskin = on.secrets?.find((x) => x.name === 'MASKIN_API_KEY')
+				expect(maskin?.hosts).toEqual(['api.maskin.example.com'])
+				expect(on.env).not.toHaveProperty('MASKIN_API_KEY')
+				// The tool server config still names it by variable: envsubst writes the stand-in.
+				expect(on.env.AGENT_MCP_JSON).toBe(off.env.AGENT_MCP_JSON)
+				expect(JSON.stringify(on.env)).not.toContain(maskin?.value as string)
+			} finally {
+				vi.unstubAllEnvs()
+			}
+		})
+
+		it('with the switch on and a plain-http Maskin address, the session key stays as it is today', async () => {
+			stubKeychain()
+			vi.stubEnv('MASKIN_BACKEND_URL', 'http://host.docker.internal:3000')
+			_resetFeatureFlagConfig()
+			const { session } = await launch()
+			process.env.FF_WORKSPACE_FEATURES = `${session.workspaceId}:hidden-saved-keys`
+			_resetFeatureFlagConfig()
+			try {
+				const { spec: on } = await launch(session)
+				expect(on.env.MASKIN_API_KEY).toBeTruthy()
+				expect(on.secrets?.map((x) => x.name)).not.toContain('MASKIN_API_KEY')
+			} finally {
+				vi.unstubAllEnvs()
+			}
+		})
 	})
 
 	describe('buildLaunchSpec() — actor tools.envFrom (AGENT_SECRET_ only)', () => {

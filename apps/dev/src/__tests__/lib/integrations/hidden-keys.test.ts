@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+	CLAUDE_TOKEN_HOSTS,
 	type SavedKeyMeta,
+	hostsForMaskinApi,
 	hostsForToolToken,
 	planLaunchKeys,
 } from '../../../lib/integrations/hidden-keys'
@@ -135,6 +137,7 @@ describe('planLaunchKeys, switch on', () => {
 			realKeys: 2,
 			realSavedKeys: 2,
 			realToolTokens: 0,
+			realPlatformKeys: 0,
 			needsSites: 1,
 			plainHttp: 1,
 		})
@@ -201,5 +204,72 @@ describe('hostsForToolToken', () => {
 		})
 		expect(plan.env.T).toBe(TOOL)
 		expect(plan.counts).toMatchObject({ standIns: 0, realToolTokens: 1 })
+	})
+})
+
+describe('platform keys (the Maskin session key and the Claude token)', () => {
+	const MASKIN = fake('maskin')
+	const CLAUDE = fake('claude')
+	const platform = (apiUrl: string) => [
+		{ name: 'MASKIN_API_KEY', hosts: hostsForMaskinApi(apiUrl) },
+		{ name: 'CLAUDE_OAUTH_ACCESS_TOKEN', hosts: [...CLAUDE_TOKEN_HOSTS] },
+	]
+	const plan = (enabled: boolean, apiUrl: string, env: Record<string, string>) =>
+		planLaunchKeys({
+			enabled,
+			env,
+			savedKeys: new Map(),
+			toolTokenNames: new Set(),
+			servers: [],
+			platformKeys: platform(apiUrl),
+		})
+
+	it('only an https Maskin address gives a host for the session key', () => {
+		expect(hostsForMaskinApi('https://api.maskin.io')).toEqual(['api.maskin.io'])
+		expect(hostsForMaskinApi('https://api.maskin.io/v1')).toEqual(['api.maskin.io'])
+		expect(hostsForMaskinApi('http://host.docker.internal:3000')).toBeNull()
+		expect(hostsForMaskinApi('')).toBeNull()
+	})
+
+	it('with the switch on, both keys leave the env and go out as secrets for their own host', () => {
+		const p = plan(true, 'https://api.maskin.io', {
+			MASKIN_API_KEY: MASKIN,
+			CLAUDE_OAUTH_ACCESS_TOKEN: CLAUDE,
+			CLAUDE_OAUTH_EXPIRES_AT: '123',
+		})
+		expect(p.secrets).toEqual([
+			{ name: 'MASKIN_API_KEY', value: MASKIN, hosts: ['api.maskin.io'] },
+			{ name: 'CLAUDE_OAUTH_ACCESS_TOKEN', value: CLAUDE, hosts: ['api.anthropic.com'] },
+		])
+		// The expiry is not a secret: it stays, so Claude Code sees the real time.
+		expect(p.env).toEqual({ CLAUDE_OAUTH_EXPIRES_AT: '123' })
+		expect(p.counts).toMatchObject({ standIns: 2, realKeys: 0, realPlatformKeys: 0 })
+	})
+
+	it('a plain-http Maskin address keeps the session key real and counts it', () => {
+		const p = plan(true, 'http://host.docker.internal:3000', {
+			MASKIN_API_KEY: MASKIN,
+			CLAUDE_OAUTH_ACCESS_TOKEN: CLAUDE,
+		})
+		expect(p.env.MASKIN_API_KEY).toBe(MASKIN)
+		expect(p.secrets.map((x) => x.name)).toEqual(['CLAUDE_OAUTH_ACCESS_TOKEN'])
+		expect(p.keptReal).toEqual([
+			{ name: 'MASKIN_API_KEY', kind: 'platform_key', reason: 'platform_not_https' },
+		])
+		expect(p.counts).toMatchObject({ standIns: 1, realKeys: 1, realPlatformKeys: 1 })
+	})
+
+	it('no Claude login (another model route) leaves nothing to hide and nothing to count', () => {
+		const p = plan(true, 'https://api.maskin.io', { MASKIN_API_KEY: MASKIN })
+		expect(p.secrets.map((x) => x.name)).toEqual(['MASKIN_API_KEY'])
+		expect(p.counts).toMatchObject({ realKeys: 0, realPlatformKeys: 0 })
+	})
+
+	it('with the switch off, nothing moves', () => {
+		const env = { MASKIN_API_KEY: MASKIN, CLAUDE_OAUTH_ACCESS_TOKEN: CLAUDE }
+		const p = plan(false, 'https://api.maskin.io', env)
+		expect(p.env).toEqual(env)
+		expect(p.secrets).toEqual([])
+		expect(p.counts).toMatchObject({ switch: 'off', standIns: 0, realPlatformKeys: 2 })
 	})
 })

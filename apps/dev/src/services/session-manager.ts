@@ -168,8 +168,10 @@ import {
 	createExtensionMcpKeyReader,
 } from '../lib/integrations/extensions-db'
 import {
+	CLAUDE_TOKEN_HOSTS,
 	type HiddenSecret,
 	type SavedKeyMeta,
+	hostsForMaskinApi,
 	planLaunchKeys,
 } from '../lib/integrations/hidden-keys'
 import { integrationSkillsFor } from '../lib/integrations/integration-skills'
@@ -4781,6 +4783,12 @@ ${cont.continues_prompt}
 			savedKeys: savedKeyMeta,
 			toolTokenNames: toolTokenEnvNames,
 			servers: [stampedAgentToolsMcpServers ?? {}, stampedSessionMcpServers],
+			// The Maskin session key goes only to the Maskin API address, the Claude login token only
+			// to the model host. A plain-http API address (local development) keeps the key real.
+			platformKeys: [
+				{ name: 'MASKIN_API_KEY', hosts: hostsForMaskinApi(maskinApiUrl) },
+				{ name: 'CLAUDE_OAUTH_ACCESS_TOKEN', hosts: [...CLAUDE_TOKEN_HOSTS] },
+			],
 		})
 		// The guard count the bet reads: real third-party keys put in the box, and stand-ins. Names
 		// only, never a value.
