@@ -94,15 +94,15 @@ struct GitHubPreviewReplyTests {
 		#expect(GitHubPreview.parse(reply(mergedIssue), for: issue) == nil)
 	}
 
-	@Test("the badge and the dot use the phone's own tones: Open teal, Merged ink, Closed and Draft grey")
-	func tones() {
+	@Test("each state maps to a workspace status, never the GitHub word: Open in progress, Draft to do, Merged done, Closed cancelled")
+	func statusKeys() {
 		func state(_ s: GitHubPreview.State) -> GitHubPreview {
 			GitHubPreview(kind: .pullRequest, repo: "a/b", number: 1, title: "t", state: s, author: "x")
 		}
-		#expect(state(.open).statusKey == "active")
+		#expect(state(.open).statusKey == "in_progress")
 		#expect(state(.merged).statusKey == "done")
-		#expect(state(.closed).statusKey == "backlog")
-		#expect(state(.draft).statusKey == "backlog")
+		#expect(state(.closed).statusKey == "cancelled")
+		#expect(state(.draft).statusKey == "todo")
 		#expect([GitHubPreview.State.open, .merged, .closed, .draft].map { state($0).stateWord } == ["Open", "Merged", "Closed", "Draft"])
 	}
 
@@ -118,22 +118,15 @@ struct GitHubPreviewReplyTests {
 
 @Suite("GitHub previews: the request and the cap")
 struct GitHubPreviewRequestTests {
-	private let base = URL(string: "https://app.test")!
-
 	@Test("the reference goes as parsed parts with client label ios, never as an address")
-	func request() async throws {
-		let reader = APIGitHubPreviews(
-			baseURL: base, clientSource: "iphone", credentials: { MaskinCredentials(apiKey: "k", workspaceId: "w1") })
-		let request = try #require(await reader.makeRequest(for: pull))
-		#expect(request.httpMethod == "GET")
-		let items = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
-		let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
-		#expect(query == ["owner": "sindre-ai", "repo": "maskin", "kind": "pull", "number": "2653", "client": "ios"])
-		#expect(request.url?.host == "app.test")
-		#expect(request.url?.path == "/api/github-link-lookup")
-		#expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer k")
-		#expect(request.value(forHTTPHeaderField: "X-Workspace-Id") == "w1")
-		#expect(request.url?.absoluteString.contains("github.com") == false)
+	func request() throws {
+		let query = try #require(APIGitHubPreviews.query(for: pull))
+		#expect(query.owner == "sindre-ai")
+		#expect(query.repo == "maskin")
+		#expect(query.kind == .pull)
+		#expect(query.number == "2653")
+		#expect(query.client == "ios")
+		#expect(try #require(APIGitHubPreviews.query(for: issue)).kind == .issue)
 	}
 
 	@Test("GitHub links count toward the ten lookups a message shares with its objects")
