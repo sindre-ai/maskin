@@ -238,6 +238,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 				maxAmount: seed.maxAmount,
 				maxPerDay: seed.maxPerDay,
 				holdUntilDigest: row.holdUntilDigest ?? false,
+				actionTypes: row.actionTypes ? [...row.actionTypes] : null,
 				source: row.source,
 				origin: [`mandates:${row.id}`],
 				flags: [...seed.flags],
@@ -257,6 +258,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 			keep.maxPerDay = lowerCap(keep.maxPerDay, other.maxPerDay)
 			// A row that holds until the digest still holds when it is merged with one that does not.
 			keep.holdUntilDigest = keep.holdUntilDigest || other.holdUntilDigest
+			keep.actionTypes = mergeActionTypes(keep.actionTypes, other.actionTypes)
 			keep.flags = [...new Set([...prior.flags, ...candidate.flags, FLAG_DUPLICATE_SCOPE])]
 			keep.origin = [...new Set([...prior.origin, ...candidate.origin])]
 			exceptions.set(key, keep)
@@ -319,6 +321,7 @@ export function buildGrantRows(input: BuildInput): BuiltGrants {
 				maxAmount: null,
 				maxPerDay: null,
 				holdUntilDigest: false,
+				actionTypes: null,
 				source: 'person',
 				origin: [...(prior?.origin ?? []), lift.sourceId],
 				flags: [],
