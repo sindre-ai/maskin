@@ -376,6 +376,8 @@ export class NextStepSweep {
 					source: 'sweep',
 					reason: reasonFor(item),
 					outcome: 'recorded_only',
+					objectType: item.type,
+					objectId: item.objectId,
 				})
 				continue
 			}
@@ -462,6 +464,8 @@ export class NextStepSweep {
 					reason,
 					outcome: 'dropped_other_mechanism',
 					dropReason: 'not_admitted',
+					objectType: item.type,
+					objectId: item.objectId,
 				})
 			}
 			// Not decided: free the claim so the next tick tries this object again.

@@ -538,6 +538,8 @@ describe('DriverWaker', () => {
 				drop_reason: 'run_already_started',
 				agent_id: driverId,
 				workspace_id: workspaceId,
+				object_type: 'task',
+				object_id: task.id,
 			}),
 		])
 	})

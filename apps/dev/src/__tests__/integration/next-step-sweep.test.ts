@@ -167,6 +167,9 @@ describe('NextStepSweep', () => {
 				source: 'sweep',
 				reason: 'step_overdue',
 				outcome: 'recorded_only',
+				// A wake on a bet is told from a wake on a task.
+				object_type: 'bet',
+				object_id: bet.id,
 			}),
 		])
 	})
