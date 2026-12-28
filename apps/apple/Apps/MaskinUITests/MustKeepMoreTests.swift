@@ -534,7 +534,8 @@ final class MustKeepMoreTests: XCTestCase {
 	func testMK22_ChatHeaderHasNoAgentsButton() throws {
 		openChat("Chief of Staff")
 		XCTAssertFalse(app.navigationBars.buttons["Agents"].exists, "the chat header has no Agents button")
-		let threads = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Threads'")).firstMatch
+		// Only the header: the Chats list keeps its Threads row, and it stays in the tree under an open chat.
+		let threads = app.navigationBars.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Threads'")).firstMatch
 		XCTAssertFalse(threads.exists, "the chat header has no Threads button")
 	}
 }
