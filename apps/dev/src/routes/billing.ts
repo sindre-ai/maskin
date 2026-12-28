@@ -49,6 +49,7 @@ import {
 	getStripeClient,
 	readStripeEnv,
 } from '../lib/stripe'
+import { readStripeTrial } from '../lib/stripe-trial'
 import {
 	TrialCardAlreadyUsedError,
 	TrialCardError,
@@ -179,6 +180,21 @@ const usageResponseSchema = z.object({
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	// awaiting_card means no session starts until a card is saved; started means the 7 days run.
 	trial_state: z.enum(['awaiting_card', 'started']).nullable(),
+	// A paid plan that starts with a Stripe trial: when the trial ends and what the first charge is,
+	// as Stripe reports it. Null when the subscription is not trialing. The status above still reads
+	// active for such a workspace; this is what tells the page it is a trial.
+	trial: z
+		.object({
+			ends_at: z.number().int().positive(),
+			first_charge: z
+				.object({
+					amount_minor: z.number().int(),
+					amount_excl_tax_minor: z.number().int(),
+					currency: z.string(),
+				})
+				.nullable(),
+		})
+		.nullable(),
 })
 
 const usageRoute = createRoute({
@@ -458,6 +474,8 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		exempt: linkedinExempt,
 	})
 
+	const stripeTrial = await readTrialForUsage(plan, billing?.stripe_subscription_id)
+
 	logger.info('Billing usage read', {
 		workspaceId,
 		plan,
@@ -489,7 +507,21 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		credit_topup_available: topupAvailable(plan),
 		linkedin_identity_addon: linkedinIdentityAddon,
 		trial_state: billing?.trial_state ?? null,
+		trial: stripeTrial,
 	}
+}
+
+// The Stripe trial of a paid plan, for the Billing page. Free and Enterprise have no Stripe plan
+// subscription to read, and a missing Stripe setup (local dev) simply shows no trial.
+async function readTrialForUsage(plan: string, subscriptionId: string | null | undefined) {
+	if (!subscriptionId || plan === 'trial' || plan === 'enterprise') return null
+	let stripe: ReturnType<typeof getStripeClient>
+	try {
+		stripe = getStripeClient(readStripeEnv())
+	} catch {
+		return null
+	}
+	return readStripeTrial(stripe, subscriptionId)
 }
 
 app.openapi(usageRoute, async (c) => {

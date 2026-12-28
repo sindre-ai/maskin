@@ -23,10 +23,12 @@ import type {
 	BillingStatus,
 	BillingUsageResponse,
 	LinkedInIdentityAddonLine,
+	StripeTrial,
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { planUsageState } from '@/lib/plan-usage'
 import { queryKeys } from '@/lib/query-keys'
+import { stripeTrialNotice } from '@/lib/stripe-trial'
 import { trialCardState } from '@/lib/trial'
 import {
 	OWNERSHIP_CAPS,
@@ -220,8 +222,14 @@ function PeriodCountdown({ ms, label }: { ms: number; label: string }) {
 	)
 }
 
-function statusBadge(plan: BillingPlan, status: BillingStatus): { label: string; tone: string } {
+function statusBadge(
+	plan: BillingPlan,
+	status: BillingStatus,
+	trial?: StripeTrial | null,
+): { label: string; tone: string } {
 	if (plan === 'enterprise') return { label: 'BYOL', tone: 'bg-muted text-muted-foreground' }
+	// A Stripe trial is stored as active; the page says Trial until the first charge.
+	if (trial && status === 'active') return { label: 'Trial', tone: 'bg-warning/10 text-warning' }
 	if (status === 'active') return { label: 'Active', tone: 'bg-success/10 text-success' }
 	if (status === 'past_due') return { label: 'Past due', tone: 'bg-warning/10 text-warning' }
 	if (status === 'canceled') return { label: 'Canceled', tone: 'bg-muted text-muted-foreground' }
@@ -413,7 +421,7 @@ export function BillingSection({
 	}
 
 	const usage = usageQuery.data
-	const badge = statusBadge(usage.plan, usage.status)
+	const badge = statusBadge(usage.plan, usage.status, usage.trial)
 	const isByo = usage.plan === 'enterprise'
 	const isPaid = isPaidPlan(usage.plan)
 	const isTrial = usage.plan === 'trial'
@@ -545,6 +553,20 @@ function TrialBanner({
 	)
 }
 
+// The first charge of a paid plan that starts with a Stripe trial: the date and the amount.
+function StripeTrialNotice({ trial }: { trial: StripeTrial }) {
+	const notice = stripeTrialNotice(trial)
+	return (
+		<div data-testid="stripe-trial-notice" className="flex items-start gap-2 text-xs">
+			<Clock size={14} aria-hidden className="mt-0.5 shrink-0 text-warning" />
+			<div className="min-w-0">
+				<p className="font-medium text-foreground">{notice.title}</p>
+				{notice.charge && <p className="text-muted-foreground">{notice.charge}</p>}
+			</div>
+		</div>
+	)
+}
+
 function UsageBanner({
 	usage,
 	badge,
@@ -629,6 +651,8 @@ function UsageBanner({
 					</button>
 				)}
 			</div>
+
+			{usage.trial && <StripeTrialNotice trial={usage.trial} />}
 
 			{!isByo && cap > 0 && (
 				<div>
