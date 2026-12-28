@@ -112,12 +112,14 @@ describe('every route is scoped from its header, scoped from its resource, or na
 
 	it('lists only tables that have a workspace_id column, and each reason is written', async () => {
 		for (const rule of RESOURCE_ROUTES) {
-			if (rule.table === 'workspaces') continue
-			const [col] = await sql`
-				SELECT 1 FROM information_schema.columns
-				WHERE table_schema = 'public' AND table_name = ${rule.table} AND column_name = 'workspace_id'
-			`
-			expect(col, rule.table).toBeDefined()
+			for (const table of [rule.table, rule.alsoTable]) {
+				if (!table || table === 'workspaces') continue
+				const [col] = await sql`
+					SELECT 1 FROM information_schema.columns
+					WHERE table_schema = 'public' AND table_name = ${table} AND column_name = 'workspace_id'
+				`
+				expect(col, table).toBeDefined()
+			}
 		}
 		for (const o of OWNER_ROUTES) expect(o.reason.length, o.prefix).toBeGreaterThan(10)
 	})
@@ -131,6 +133,9 @@ describe('every route is scoped from its header, scoped from its resource, or na
 		expect(matchResourceRoute(`/api/workspaces/${SAMPLE_ID}/skills/x`)?.rule.table).toBe(
 			'workspaces',
 		)
+		expect(matchResourceRoute(`/api/work/${SAMPLE_ID}`)).toMatchObject({
+			rule: { table: 'work_items', alsoTable: 'objects' },
+		})
 		expect(matchResourceRoute('/api/objects/not-a-uuid')).toBeNull()
 		expect(matchResourceRoute('/api/objects')).toBeNull()
 		expect(matchResourceRoute(`/api/workspaces/${SAMPLE_ID}/members`)).toBeNull()

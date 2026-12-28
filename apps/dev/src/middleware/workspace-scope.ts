@@ -25,6 +25,7 @@ import { PER_CALL_ROUTES, matchResourceRoute, pathStartsWith } from './workspace
 export function isSystemPath(path: string) {
 	return (
 		path === '/api/health' ||
+		path === '/api/ready' ||
 		path === '/api/health/db' ||
 		path.startsWith('/api/webhooks/') ||
 		path.startsWith('/api/internal/') ||
@@ -70,11 +71,15 @@ async function workspaceOfResource(
 	if (match.rule.table === 'workspaces') {
 		workspaceId = match.id
 	} else {
-		// The table name comes from RESOURCE_ROUTES, never from the request.
-		const rows = await systemDb.execute<{ workspace_id: string }>(
-			sql`select workspace_id from ${sql.identifier(match.rule.table)} where id = ${match.id} limit 1`,
-		)
-		workspaceId = rows[0]?.workspace_id
+		// The table names come from RESOURCE_ROUTES, never from the request.
+		for (const table of [match.rule.table, match.rule.alsoTable]) {
+			if (!table) continue
+			const rows = await systemDb.execute<{ workspace_id: string }>(
+				sql`select workspace_id from ${sql.identifier(table)} where id = ${match.id} limit 1`,
+			)
+			workspaceId = rows[0]?.workspace_id
+			if (workspaceId) break
+		}
 	}
 	if (!workspaceId) return undefined
 	return (await isWorkspaceMember(systemDb, actorId, workspaceId)) ? workspaceId : null

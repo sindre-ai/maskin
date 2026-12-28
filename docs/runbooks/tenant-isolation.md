@@ -1,6 +1,6 @@
 # Database tenant isolation: runtime login, workspace setting, system paths
 
-Bet: Database-level tenant isolation. Step 1 put the runtime login and the workspace policy on three core tables (objects, events, sessions). Step 2 (migrations 0207 and 0208) covers every other table, the routes with no workspace header, and the requests that wait. The decision for every table with no workspace column is in [tenant-isolation-tables.md](./tenant-isolation-tables.md).
+Bet: Database-level tenant isolation. Step 1 put the runtime login and the workspace policy on three core tables (objects, events, sessions). Step 2 (migrations 0207, 0208 and 0214) covers every other table, the routes with no workspace header, and the requests that wait. The decision for every table with no workspace column is in [tenant-isolation-tables.md](./tenant-isolation-tables.md).
 
 ## What it does
 
@@ -32,14 +32,14 @@ None of these has a request with a workspace, or each acts for many workspaces, 
 | Migrations (`packages/db/src/migrate.ts`), seeds, `apps/dev/scripts/*`, `apps/dev/src/scripts/*` | owner | Run with no request; DDL and cross-workspace backfills. |
 | Auth lookups (API key, membership), idempotency, support-chat scope, list-read cache | owner | Run before the workspace is proven, or read tables with no workspace policy. |
 | Requests with no `X-Workspace-Id` whose route is in `OWNER_ROUTES` (sign-in, account, workspaces and members, public pages, OAuth callbacks, webhooks, devices and the other person-level routes) | owner | No workspace is known, or the route acts across workspaces by nature. Each prefix and its reason is in `apps/dev/src/middleware/workspace-scope-routes.ts`. |
-| `/api/health*`, `/api/webhooks/*`, `/api/internal/*`, `/api/voice*` | owner | Called by other systems, not by a member, or waits on a live call. |
+| `/api/health*`, `/api/ready`, `/api/webhooks/*`, `/api/internal/*`, `/api/voice*` | owner | Called by other systems, not by a member, or waits on a live call. |
 | `/api/events` and every `.../stream` route with no workspace proven | owner | Nothing to scope to. With a workspace they run per database call (see below). |
 | `/mcp` (MCP over HTTP) | owner | Mounted outside `/api`; the tools call the API, which scopes. |
-| Agent execution: `SessionManager`, `SessionDispatchQueue`, `SessionRetryScheduler`, `SessionSelfHealJob`, `VoiceSessionTimeoutSweeper` | owner | Start and watch sessions for any workspace. |
+| Agent execution: `SessionManager`, `SessionDispatchQueue`, `SessionRetryScheduler`, `SessionSelfHealJob`, `SessionContinuation`, `VoiceSessionTimeoutSweeper` | owner | Start and watch sessions for any workspace. |
 | Triggers and listeners: `TriggerRunner`, `CommentDispatcher`, `DriverWaker`, `StageTaskCreator`, `NextStepSweep`, `DecisionDefaultWake`, `PgNotifyBridge` (own direct connection) | owner | React to events from every workspace. |
 | Push and notification fan-out: `ApnsSender`, `WebPushSender`, `NotificationPushFanout`, `FlowActivityNotifier`, `LiveActivityFanout` | owner | Cross-workspace fan-out. |
 | Schedulers and sweeps: `GmailWatchRenewer`, `GscSyncScheduler`, `MicrosoftSyncScheduler`, `MeetWatchRenewer`, `DriveWatchRenewer`, `ResendDomainVerifier`, `MeetTranscriptReconciler`, `WebhookDeliveriesCleaner`, `WebhookDeliveriesReconciler`, `BlockedToolCallsCleaner`, `ShadowJudgeScheduler`, `OpenRouterBalanceMonitor`, `PosthogAccountSync`, `VoiceToolCallLogCleaner`, `OAuthSweeper`, `BriefingPushScheduler`, `LifecyclePushScheduler`, `BriefingEmailScheduler`, `SupportChatEmailScheduler`, `DailyBudgetSummaryScheduler`, `DailyBudgetCardScheduler`, `WorkspaceUsageSnapshotScheduler`, `LoopVersionPusher`, `OrphanThreadDetector`, `CapabilityScanner`, `ViesSchedulerJob` | owner | Cron jobs over all workspaces. |
-| Jobs: `PurgeIdempotencyJob`, `TrashPurgeJob`, `YoutubeActionsSweepJob`, `FileUploadReaperJob`, `KeychainUndoSweeperJob`, `HeldSendSweeperJob`, `TelnyxRecordingSyncJob`, `StripePaymentSyncJob`, `LumaRegistrationsSyncJob`, `UpgradeLegacyCredentialsJob`, `RotateDeksJob`, `ChainSnapshotJob` | owner | Cron jobs over all workspaces. |
+| Jobs: `EventSealJob` (seals history of every workspace; writes `event_seals` as the owner), `PurgeIdempotencyJob`, `TrashPurgeJob`, `YoutubeActionsSweepJob`, `FileUploadReaperJob`, `KeychainUndoSweeperJob`, `HeldSendSweeperJob`, `TelnyxRecordingSyncJob`, `StripePaymentSyncJob`, `LumaRegistrationsSyncJob`, `UpgradeLegacyCredentialsJob`, `RotateDeksJob`, `ChainSnapshotJob` | owner | Cron jobs over all workspaces. |
 | Services reached from a route through `c.get('sessionManager')` and similar, which hold the owner `db` from boot | owner | Built once at start-up; they do not see the request transaction. |
 | Credential reads (`getCredential`) when called with the request transaction | runtime, then `SET LOCAL ROLE maskin_keychain_app` | `maskin_runtime` is a member of that role with NOINHERIT, so it can switch to it but does not hold its rights; it has no grant on `credential_access_log` itself. |
 
@@ -49,7 +49,7 @@ To check the system paths on staging: with `RUNTIME_DATABASE_URL` set, start the
 
 A route whose path names a resource (`/api/objects/:id`, `/api/files/:id`, `/api/triggers/:id`, and the others in `RESOURCE_ROUTES`) carries no header. For these the middleware looks up the resource's `workspace_id` with one narrow query on the owner login, checks the caller is a member of that workspace (`isWorkspaceMember`, which also respects an OAuth pin), then opens the scoped transaction for that workspace. A caller who is not a member runs scoped to no workspace: the database shows them nothing and the route's own check turns that into its usual 404 or 403. A resource that does not exist stays on the owner login and the route answers 404 as before. The route's own membership check stays in place.
 
-Every route of the app is in one of three groups: declares the header (scoped from it), is in `RESOURCE_ROUTES`, or is in `OWNER_ROUTES` with a reason. `tenant-isolation-routes.test.ts` builds the real app and fails on a route in none, so a new route cannot ship without a decision.
+Every route of the app is in one of three groups: declares the header (scoped from it), is in `RESOURCE_ROUTES`, or is in `OWNER_ROUTES` with a reason. `GET /api/work/:id` is in `RESOURCE_ROUTES` with two tables, because the id names an attempt (`work_items`) or an object: the lookup tries `work_items` first, then `objects`. `tenant-isolation-routes.test.ts` builds the real app and fails on a route in none, so a new route cannot ship without a decision.
 
 ## Requests that wait
 
