@@ -140,7 +140,7 @@ export class AskEscalation {
 						gte(events.createdAt, new Date(now.getTime() - CARD_MAX_AGE_MS)),
 						sql`${events.data}->'decision'->>'expires_at' IS NOT NULL`,
 						// Only a value that is a date is cast, so one bad row cannot fail the whole pass.
-						sql`CASE WHEN ${events.data}->'decision'->>'expires_at' ~ '^\d{4}-\d{2}-\d{2}T' THEN (${events.data}->'decision'->>'expires_at')::timestamptz END < ${now.toISOString()}::timestamptz`,
+						sql`CASE WHEN ${events.data}->'decision'->>'expires_at' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (${events.data}->'decision'->>'expires_at')::timestamptz END < ${now.toISOString()}::timestamptz`,
 					),
 				)
 				.orderBy(desc(events.id))
