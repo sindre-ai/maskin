@@ -76,6 +76,7 @@ import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
+	sessionCreatedResponseSchema,
 	sessionListRowSchema,
 	sessionLogResponseSchema,
 	sessionNotifyResponseSchema,
@@ -199,8 +200,9 @@ const createSessionRoute = createRoute({
 	},
 	responses: {
 		201: {
-			content: { 'application/json': { schema: sessionResponseSchema } },
-			description: 'Session created',
+			content: { 'application/json': { schema: sessionCreatedResponseSchema } },
+			description:
+				'Session created. work says what the start did to the attempt record: its id and state, the session it runs in and the attempt it was queued behind. A start dropped because the agent already has a live session on the object returns that live session with work.session_id null.',
 		},
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -339,7 +341,11 @@ app.openapi(createSessionRoute, (async (c) => {
 		}
 		session = row
 	}
-	const created = serializeSession(session) as z.infer<typeof sessionResponseSchema>
+	const created = {
+		...serializeSession(session),
+		// Absent on an idempotency hit whose lookup failed; callers treat it as unknown.
+		...(handle.work ? { work: handle.work } : {}),
+	} as z.infer<typeof sessionCreatedResponseSchema>
 	// The work still runs when the chain is too deep; the caller is told nothing
 	// will be sent back, so it does not wait for a return that cannot come.
 	if (!link.linked && link.reason === 'hop_cap') {

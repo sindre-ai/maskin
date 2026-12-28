@@ -173,6 +173,9 @@ describe('work items (Integration)', () => {
 
 		expect(second.startDeduped).toBe(true)
 		const { item: firstItem } = await itemOf(first.id)
+		// The start call is told which record kept the dropped start and what it waits behind.
+		expect(second.droppedWork?.coalescedInto).toBe(firstItem?.id)
+		expect(second.droppedWork?.workItemId).toBeTruthy()
 		const kept = await db
 			.select()
 			.from(workItems)

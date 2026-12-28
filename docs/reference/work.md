@@ -1,15 +1,15 @@
 ---
 title: Work items
 slug: work
-description: The work item primitive: one durable record per agent start, how it is written and closed, the shadow and enforce switches, the judge that writes one verdict per attempt, the report_work tool, the budget, how a continue verdict starts the next attempt and how a wait on a person is asked and woken, and what is still to come.
-last_updated: 2026-12-25
+description: The work item primitive: one durable record per agent start, what it holds, how it is written and closed, how it is read (list_work, get_work and the start reply), the shadow and enforce switches, the judge that writes one verdict per attempt, the report_work tool, the budget, how a continue verdict starts the next attempt and how a wait on a person is asked and woken, and what is still to come.
+last_updated: 2026-12-26
 ---
 
 # Work items
 
 A work item is the record of one attempt to do a piece of work: which object, which agent, why it started, what it waits for and how it ended. Before this, a start left only a session row, and a second start on the same work was dropped by a lock that kept no memory of it.
 
-This page covers what is built so far: the record, the way it is written and closed, and the workspace switch. The follow-up queue, the read call (get_work), the shadow report and the owner and loop checks are separate tasks of the same bet and are marked **not built yet** below.
+This page covers what is built so far: the record, the way it is written and closed, the workspace switch, the follow-up queue and the read calls. The shadow report and the owner and loop checks are separate tasks of the same bet and are marked **not built yet** below.
 
 ## The switch
 
@@ -17,9 +17,9 @@ This page covers what is built so far: the record, the way it is written and clo
 
 - `off` (default, also when the key is absent): nothing is written. The start path is exactly as before.
 - `shadow`: every start writes a record and links it to its session. Nothing is blocked. A start that the existing lock would drop, or that shares a claim with a live record, is written as a `coalesced` record and logged as `work.would_coalesce`.
-- `enforce`: accepted and stored, behaves like `shadow` until the queue task lands. **Not built yet**: coalescing a repeat start into a follow-up.
+- `enforce`: a repeat start is kept and runs once after the live run (see below). A start for a person is a blocked record with no session.
 
-Only a human workspace admin or owner can change it, through `PATCH /api/workspaces/:id`.
+Only a human workspace admin or owner can change it, through `PATCH /api/workspaces/:id`. Switching to `shadow` or `enforce` gives every session that is already live one record (cause `backfill`), so its claim holds from the first minute. No history is backfilled.
 
 ## What is written, and when
 
@@ -53,6 +53,26 @@ A start whose dedup key already exists is a replay. The existing item is reused,
 `settleSession()` is the only writer of a terminal session status. When its compare-and-set on the status wins and the outcome is not a pause, it calls `closeWorkItemForSession()` inside the same transaction, in a savepoint that never throws. That sets the item to `done` or `failed`, writes `last_outcome` (`status`, `reason_code`, `human_message`, `summary`, `reported_by`), deletes the claim rows and stamps `closed_at`. An item with another live session linked to it stays open.
 
 `reconcileWorkItems()` is the backstop: it closes running items whose session is terminal or gone (a hard-deleted session row skips `settleSession`).
+
+## The follow-up queue (enforce)
+
+When a start arrives for work that a live item already holds, nothing runs beside it and nothing is thrown away.
+
+1. The start is kept on the live item: one entry is appended to `pending_causes` (cause, prompt up to 8000 characters, trigger, comment event, who asked, the objects it covers). One item keeps at most 20 starts. The start also gets a `coalesced` record of its own, keyed by its dedup key, so the same event delivered twice keeps nothing twice and writes one record.
+2. A start that is a replay of a delivery already recorded (same dedup key) runs nothing, whether the first one is live or finished. A retry (`retryOf`) always gets a fresh key.
+3. When the live item closes (`settleSession`, same transaction), the close reads the kept starts in the same statement that ends the item. If there are any it creates exactly one follow-up item: state `queued`, `parent_work_item_id` set, the claims moved over, the kept starts carried in its own `pending_causes`. The dedup key `followup:<parent id>` makes a second close a no-op.
+4. After the commit the follow-up starts one session (`dispatchWorkFollowUp`) with one prompt that lists every kept start in order, as the same agent on the same object, with the same caller kind. The session links to the follow-up item. A start kept on the follow-up while it waits rides in the same run.
+5. A start and a close take turns on the row lock of the live item: a start that lands first is in the follow-up, a start that lands second finds the item closed and runs as a normal start. Both cases are covered by a real-database test.
+
+A follow-up that cannot start (the start was refused, or threw) goes to `deferred` for 2 minutes and tries again. Each try counts an attempt. A follow-up whose parent already used `max_attempts` (3) is written as `failed` with reason `max_attempts`, keeps its starts on the record and holds no claim, so a chain of follow-ups cannot loop.
+
+`reconcileWorkItems()` (self-heal, every minute) closes an item with no live session after 5 minutes and hands its kept starts to a follow-up. It leaves a blocked item (a person holds it) and a follow-up that is waiting to start alone. The same pass starts follow-ups that are still waiting (`dispatchWaitingWorkFollowUps`), which is the backstop for a settle that could not start one. This is required: a hard-deleted session row skips `settleSession`.
+
+A start for an assignee who is a person becomes a record in state `blocked` (`blocked_on_actor_id`, reason `human_assignee`) with no session and no claim. The call fails with 409.
+
+If a kept start has no session to report (a follow-up waiting with no earlier session), the start runs instead. A gate that cannot hold must not stop work.
+
+The lock in `createSession` that drops a second live start stays in place under all three modes. It is removed in a later change, once enforce is on for every workspace.
 
 ## Tables and columns
 
@@ -169,6 +189,32 @@ Ids and codes only. Both are for the Product tracking plan alongside `work_settl
 - Migration 0209: `work_items.cause` accepts `continue` (the check is swapped NOT VALID, then validated, so no long lock) and `work_items.continue_sig` (nullable text). Down file under `drizzle/down/`.
 - Migration 0206 (earlier): `work_items.progress`.
 
+## Reading it
+
+One call answers four questions about a piece of work: is it done, who has it, what is it waiting for, what did the last run do.
+
+- `GET /api/work` (MCP `list_work`): attempts, newest first, as short rows. Filters: `object_id`, `assignee_id`, `state` (a state, or `live` for queued, running, deferred and blocked), `limit` (default 25, at most 100) and `cursor` (the `next_cursor` of the page before). A row holds the id, object, assignee, cause, state, attempt number, the newest session, what it was queued behind, how the last run ended and two times. Empty fields are left out and there is no prompt text, so a row is about 300 to 400 bytes.
+- `GET /api/work/:id` (MCP `get_work`): `:id` is an object id or an attempt id. It returns:
+  - `done`: the object's status against its flow close list (`closed_statuses` of the flows it sits in, else the built-in list for its type), and the state of the attempt.
+  - `who_has_it`: the attempt's assignee, the object's owner (its driver, which attempts never change) and the running session.
+  - `waiting_for`: the attempt's waits (deferred until, blocked on an actor, object or attempt, the reason and question, how many starts are kept to run after it) and the object's live next step. The next step is the wait or the plan, so both are read.
+  - `last_run`: the newest attempt that ended, with its state, cause, session and `last_outcome`.
+  - `current`, `last` and `history_count`: the live attempt, the newest that ended, and how many other attempts were recorded (starts queued behind another count too).
+- `GET /api/objects/:id` carries the same `work` summary (`current`, `last`, `history_count`). A failed read there leaves `work` out and never fails the object.
+
+An attempt in state `coalesced` is never `current` or `last`: in shadow mode it ran in its own session, but it was written as queued behind another attempt, and only the live holder is the object's current attempt.
+
+## What a start call returns
+
+`POST /api/sessions` (MCP `create_sub_chat`) and `POST /api/actors/:id/run` return a `work` object: `work_item_id`, `status`, `session_id` and `coalesced_into`.
+
+- A normal start: the new attempt's id and state, and the session it runs in.
+- A start the lock dropped because the agent already has a live session on the object: the dropped start's own record, `status` `coalesced`, `session_id` null and `coalesced_into` the live attempt. Nothing new ran. (The session fields of the response still describe the live session, as before.)
+- Running an agent that is already running: no new attempt, `session_id` the live session and `coalesced_into` its attempt.
+- Work items off, or a chat: `work_item_id` and `status` are null.
+
+The session's attempt id is also in its container environment as `WORK_ITEM_ID` (left out when the session has none), so an agent can call `get_work` on its own attempt.
+
 ## Not built yet
 
-The follow-up queue, `get_work` / `list_work`, the shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; the read call needs it).
+The shadow report, the owner and loop checks, and `objects.status_changed_at` (it does not exist yet; nothing built so far needs it).

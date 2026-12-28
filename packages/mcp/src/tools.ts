@@ -2535,6 +2535,38 @@ export const tools = {
 			timezone: z.string().max(64).optional().describe("IANA name; default is the caller's."),
 		}),
 	},
+	list_work: {
+		description:
+			'Read-only. Attempts (one per agent start), newest first, as short rows with no prompt text. state live means queued, running, deferred or blocked. Page with next_cursor as cursor.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			object_id: z.string().uuid().optional(),
+			assignee_id: z.string().uuid().optional(),
+			state: z
+				.enum([
+					'live',
+					'queued',
+					'running',
+					'deferred',
+					'blocked',
+					'done',
+					'failed',
+					'cancelled',
+					'coalesced',
+				])
+				.optional(),
+			limit: z.number().int().min(1).max(100).optional(),
+			cursor: z.string().optional(),
+		}),
+	},
+	get_work: {
+		description:
+			"Read-only. For an object id or attempt id: is it done, who has it, what is it waiting for (attempt waits and the object's next step), what did the last run do. Plus the live attempt, the last that ended and a count of earlier ones.",
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			id: z.string().uuid(),
+		}),
+	},
 	list_unread: {
 		description:
 			'List subscribed entities with unread activity (comments newer than the actor\'s last_read_event_id), with object summaries inline when entity_type="object". Default page 25; pass `next_cursor` as `cursor` for the next page.',

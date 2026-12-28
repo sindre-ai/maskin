@@ -36,6 +36,12 @@ vi.mock('../../lib/go-aheads', async (importOriginal) => ({
 	getLiveGoAhead: vi.fn().mockResolvedValue(null),
 }))
 
+// Same for the attempts summary on the object. It has its own integration test.
+vi.mock('../../services/work-read-service', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../services/work-read-service')>()),
+	getObjectWork: vi.fn().mockResolvedValue({ current: null, last: null, history_count: 0 }),
+}))
+
 // Import the route module directly (not index.ts)
 const { default: objectsRoutes } = await import('../../routes/objects')
 

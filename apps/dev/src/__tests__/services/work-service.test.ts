@@ -4,7 +4,14 @@ import {
 	workCauseFor,
 	workDedupKeyFor,
 } from '../../services/session-lifecycle'
-import { claimKeysFor, readWorkItemsMode } from '../../services/work-service'
+import {
+	MAX_PENDING_PROMPT_CHARS,
+	type PendingCause,
+	buildPendingCause,
+	claimKeysFor,
+	mergeKeptPrompts,
+	readWorkItemsMode,
+} from '../../services/work-service'
 
 const base: StartSessionInput = {
 	workspaceId: 'w',
@@ -83,5 +90,80 @@ describe('workDedupKeyFor', () => {
 	it('gives every other start a key of its own', () => {
 		expect(workDedupKeyFor(base)).not.toBe(workDedupKeyFor(base))
 		expect(workDedupKeyFor({ ...base, triggerId: 't', triggerType: 'event' })).toMatch(/^start:/)
+	})
+})
+
+describe('workDedupKeyFor, retries and follow-ups', () => {
+	it('gives a retry a key of its own, so it is not read as a replay of the first start', () => {
+		const input = { ...base, sourceCommentEventId: 9, retryOf: 's-1' }
+		expect(workDedupKeyFor(input)).toMatch(/^start:/)
+	})
+
+	it('keys a follow-up start on the follow-up item', () => {
+		expect(workDedupKeyFor({ ...base, existingWorkItemId: 'wi-1', sourceCommentEventId: 9 })).toBe(
+			'followup-run:wi-1',
+		)
+	})
+})
+
+describe('buildPendingCause', () => {
+	it('stores what the start said, capped, and the objects it covers beyond its own', () => {
+		const cause = buildPendingCause(
+			{
+				workspaceId: 'w',
+				assigneeActorId: 'a',
+				objectId: 'o1',
+				claimObjectIds: ['o1', 'o2'],
+				cause: 'mention',
+				dedupKey: 'k',
+				triggerId: 't',
+				sourceCommentEventId: 7,
+				callerKind: 'trigger',
+				actionPrompt: 'x'.repeat(MAX_PENDING_PROMPT_CHARS + 50),
+				createdBy: 'person-1',
+			},
+			new Date('2026-12-24T10:00:00Z'),
+		)
+		expect(cause).toMatchObject({
+			cause: 'mention',
+			at: '2026-12-24T10:00:00.000Z',
+			trigger_id: 't',
+			comment_event_id: 7,
+			caller_kind: 'trigger',
+			created_by: 'person-1',
+			covers_object_ids: ['o2'],
+		})
+		expect(cause.prompt).toHaveLength(MAX_PENDING_PROMPT_CHARS)
+	})
+})
+
+describe('mergeKeptPrompts', () => {
+	const kept = (prompt: string, at: string): PendingCause => ({
+		cause: 'human_comment',
+		at,
+		prompt,
+		trigger_id: null,
+		trigger_type: null,
+		trigger_source: null,
+		comment_event_id: null,
+		source_event_id: null,
+		caller_kind: null,
+		created_by: null,
+		covers_object_ids: [],
+	})
+
+	it('passes a single kept start through as it was', () => {
+		expect(mergeKeptPrompts([kept('only', '2026-12-24T10:00:00Z')])).toBe('only')
+	})
+
+	it('lists every kept start in the order it arrived', () => {
+		const merged = mergeKeptPrompts([
+			kept('first', '2026-12-24T10:00:00Z'),
+			kept('second', '2026-12-24T10:01:00Z'),
+			kept('third', '2026-12-24T10:02:00Z'),
+		])
+		expect(merged).toContain('3 starts')
+		expect(merged.indexOf('first')).toBeLessThan(merged.indexOf('second'))
+		expect(merged.indexOf('second')).toBeLessThan(merged.indexOf('third'))
 	})
 })

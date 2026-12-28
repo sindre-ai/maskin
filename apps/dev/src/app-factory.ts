@@ -140,6 +140,7 @@ import triggersRoutes from './routes/triggers'
 import userDisplaySettingsRoutes from './routes/user-display-settings'
 import voiceSessionsRoutes from './routes/voice-sessions'
 import webPushRoutes from './routes/web-push'
+import workRoutes from './routes/work'
 import workReportRoutes from './routes/work-report'
 import workspaceInvitationsRoutes from './routes/workspace-invitations'
 import workspaceSkillsRoutes from './routes/workspace-skills'
@@ -741,6 +742,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/conversations', conversationsRoutes)
 	app.route('/api/search', searchRoutes)
 	app.route('/api/sessions', sessionsRoutes)
+	app.route('/api/work', workRoutes)
 	app.route('/api/notifications', notificationsRoutes)
 	app.route('/api/for-you', forYouRoutes)
 	app.route('/api/youtube/actions', youtubeActionsRoutes)
