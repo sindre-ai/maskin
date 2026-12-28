@@ -43,6 +43,11 @@ export function useBillingPortal(workspaceId: string) {
 	})
 }
 
+/** Asks the billing owner and the admins to change the plan, for a member who cannot. */
+export function useAskBillingOwner(workspaceId: string) {
+	return useMutation({ mutationFn: () => api.billing.askOwner(workspaceId) })
+}
+
 export function useBillingCancel(workspaceId: string) {
 	const queryClient = useQueryClient()
 	return useMutation({

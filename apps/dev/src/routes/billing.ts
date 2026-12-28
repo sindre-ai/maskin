@@ -64,6 +64,7 @@ import {
 import type { WorkspaceSettings } from '../lib/types'
 import { assertWorkspaceWriterRole, isWorkspaceHumanAdminOrOwner } from '../lib/workspace-auth'
 import { countHumanMembers } from '../lib/workspace-capacity'
+import { askBillingOwner } from '../services/ask-billing-owner'
 import { startHeldLoopChecklists } from '../services/loop-checklist-provisioning'
 import { startChiefOfStaffWelcome } from '../services/workspace-bootstrap'
 
@@ -1648,6 +1649,58 @@ app.openapi(setAutoTopUpRoute, async (c) => {
 	})
 
 	return c.json(autoTopUpView(updated?.settings), 200)
+})
+
+// A member who cannot change the plan asks the people who can (task "Add Ask billing owner for
+// blocked members"). Built by hand, not with createRoute, on purpose: a documented route would
+// change the OpenAPI snapshot and with it the generated Swift client, which the iPhone follow-up
+// owns. Gated in the handler (viewer, agent, and owners/admins are refused) and listed in
+// HAND_GATED_ROUTES. Additive: nothing else calls it, so it changes nothing for anyone who does not
+// tap the button, which only shows behind the ask-billing-owner flag.
+app.post('/ask-owner', async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const parsedWorkspace = z.string().uuid().safeParse(c.req.header('x-workspace-id'))
+	if (!parsedWorkspace.success) {
+		return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
+	}
+	const workspaceId = parsedWorkspace.data
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	if (c.get('actorType') !== 'human') {
+		return c.json(createApiError('FORBIDDEN', 'Only a person can ask the billing owner'), 403)
+	}
+
+	const [workspace] = await db
+		.select({
+			settings: workspaces.settings,
+			enterpriseGranted: workspaces.enterpriseGranted,
+			billingOwnerId: workspaces.billingOwnerId,
+		})
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.limit(1)
+	if (!workspace) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	if (await isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId)) {
+		return c.json(
+			createApiError('BAD_REQUEST', 'You can manage billing yourself, so there is nobody to ask'),
+			400,
+		)
+	}
+
+	const { plan, periodStartSec } = resolveBillingWindow(workspace)
+	const result = await askBillingOwner({
+		db,
+		workspaceId,
+		requesterId: actorId,
+		plan,
+		periodKey: periodStartSec === null ? 'none' : String(periodStartSec),
+	})
+	if (result.status === 'nobody_to_ask') {
+		return c.json(createApiError('CONFLICT', 'There is nobody else to ask in this workspace'), 409)
+	}
+	return c.json({ status: result.status, notified: result.notified }, 200)
 })
 
 export default app

@@ -22,16 +22,19 @@
  * and sends nothing. A send that fails deletes its claim so the next refusal can try again. With no
  * period end the once-only row could never be told apart from the next period, so nothing is sent.
  *
- * To: the billing owner; with none, the workspace owners. People only: an agent has no inbox.
+ * To: the billing owner and every other human owner and admin, because they can all change the
+ * plan (an admin who is not the billing owner used to hear nothing). People only: an agent has no
+ * inbox.
  * Not sent for the internal workspace. Production without a Resend key or APP_URL: log and skip,
  * nothing is claimed. Percent only in the wording, never a token count, no prices, no top-up offer.
  */
 import type { Database } from '@maskin/db'
-import { actors, planLimitEmails, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
+import { planLimitEmails, sessions, workspaces } from '@maskin/db/schema'
 import { isEmailConfigured, sendEmail } from '@maskin/email'
-import { and, eq, gt, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, gt, sql } from 'drizzle-orm'
 import { trackCapNoticeSent } from '../lib/analytics/cap-notice-events'
 import { isInternalWorkspace } from '../lib/analytics/team-member'
+import { loadBillingPeople } from '../lib/billing-people'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { button, headline, paragraph, renderEmail } from './email-layout'
@@ -39,8 +42,6 @@ import { button, headline, paragraph, renderEmail } from './email-layout'
 export const PLAN_LIMIT_EMAIL_KIND = 'plan_used_up'
 
 const MAX_REMEMBERED = 5_000
-// With no billing owner the mail goes to the workspace owners; this caps how many.
-const MAX_OWNER_RECIPIENTS = 5
 // In-memory guard in front of the database: a refused start repeats on every trigger and chat
 // message, so the common repeat must not cost a query. The row is what makes it once-only.
 const handled = new Set<string>()
@@ -166,37 +167,10 @@ interface Recipient {
 	name: string
 }
 
-/** The billing owner; with none (or no address for them), the human owners of the workspace. */
+/** The billing owner and every other human owner and admin of the workspace, who can all change the plan. */
 async function loadRecipients(db: Database, workspaceId: string): Promise<Recipient[]> {
-	const [ws] = await db
-		.select({ billingOwnerId: workspaces.billingOwnerId })
-		.from(workspaces)
-		.where(eq(workspaces.id, workspaceId))
-		.limit(1)
-	if (ws?.billingOwnerId) {
-		const [owner] = await db
-			.select({ email: actors.email, name: actors.name })
-			.from(actors)
-			.where(
-				and(eq(actors.id, ws.billingOwnerId), eq(actors.type, 'human'), isNotNull(actors.email)),
-			)
-			.limit(1)
-		if (owner?.email) return [{ email: owner.email, name: owner.name }]
-	}
-	const owners = await db
-		.select({ email: actors.email, name: actors.name })
-		.from(workspaceMembers)
-		.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
-		.where(
-			and(
-				eq(workspaceMembers.workspaceId, workspaceId),
-				eq(workspaceMembers.role, 'owner'),
-				eq(actors.type, 'human'),
-				isNotNull(actors.email),
-			),
-		)
-		.limit(MAX_OWNER_RECIPIENTS)
-	return owners.flatMap((o) => (o.email ? [{ email: o.email, name: o.name }] : []))
+	const people = await loadBillingPeople(db, workspaceId)
+	return people.flatMap((p) => (p.email ? [{ email: p.email, name: p.name }] : []))
 }
 
 function sendingAllowed(env: NodeJS.ProcessEnv): boolean {

@@ -1588,6 +1588,13 @@ export const api = {
 		},
 		cancel: (workspaceId: string) =>
 			request<{ ok: true }>('/billing/cancel', { method: 'POST', workspaceId }),
+		/** A member who cannot change the plan asks the billing owner and the admins to do it. */
+		askOwner: (workspaceId: string) =>
+			request<{ status: 'asked' | 'already_asked'; notified: number }>('/billing/ask-owner', {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		dailyBudget: (workspaceId: string) =>
 			request<DailyBudgetResponse>('/billing/daily-budget', { workspaceId }),
 		setDailyBudget: (workspaceId: string, daily_budget: DailyBudget | null) =>

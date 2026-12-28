@@ -1,3 +1,7 @@
+import {
+	AskBillingOwnerButton,
+	useCanAskBillingOwner,
+} from '@/components/billing/ask-billing-owner-button'
 import { PLAN_NAME, PlanPicker, type SellablePlan } from '@/components/billing/plan-picker'
 import { Button } from '@/components/ui/button'
 import {
@@ -41,6 +45,7 @@ export function TrialExpiredBanner({ workspaceId }: { workspaceId: string }) {
 	const { data: usage } = useBillingUsage(workspaceId)
 	const [expiredPlan, setExpiredPlan] = useState<BillingPlan | null>(null)
 	const [dialogOpen, setDialogOpen] = useState(false)
+	const canAsk = useCanAskBillingOwner()
 
 	useEffect(() => {
 		if (!usage) return
@@ -79,14 +84,18 @@ export function TrialExpiredBanner({ workspaceId }: { workspaceId: string }) {
 					<AlertTriangle size={14} className="shrink-0" />
 					<span>{bannerText(expiredPlan)}</span>
 				</div>
-				<Button
-					size="sm"
-					variant="outline"
-					onClick={() => setDialogOpen(true)}
-					className="shrink-0"
-				>
-					Check billing
-				</Button>
+				{canAsk ? (
+					<AskBillingOwnerButton workspaceId={workspaceId} />
+				) : (
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={() => setDialogOpen(true)}
+						className="shrink-0"
+					>
+						Check billing
+					</Button>
+				)}
 			</ExpiredBar>
 			<PlanExpiredDialog
 				workspaceId={workspaceId}

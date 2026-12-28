@@ -2,7 +2,7 @@
 // uses up its plan"). Off unless the workspace has the plan-limit-email flag; once per workspace
 // and billing period, kept across restarts by a plan_limit_emails row.
 
-import { actors, planLimitEmails, sessions, workspaces } from '@maskin/db/schema'
+import { actors, planLimitEmails, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
@@ -144,18 +144,41 @@ describe('notifyPlanLimitReached', () => {
 		expect(await rows()).toHaveLength(0)
 	})
 
-	it('sends to the billing owner when that is not the workspace owner', async () => {
+	it('sends to the billing owner and the workspace owner when they are different people', async () => {
 		const payer = await insertActor(db, { email: 'payer@test.com' })
 		await ensureWorkspaceMember(db, workspaceId, payer.id)
 		await db
 			.update(workspaces)
 			.set({ billingOwnerId: payer.id })
 			.where(eq(workspaces.id, workspaceId))
+		const [owner] = await db
+			.select({ email: actors.email })
+			.from(actors)
+			.where(eq(actors.id, ownerId))
 
 		await notify()
 
-		expect(sendEmailMock).toHaveBeenCalledTimes(1)
-		expect(sendEmailMock.mock.calls[0]?.[0].to).toBe('payer@test.com')
+		const to = sendEmailMock.mock.calls.map((c) => c[0].to)
+		expect(to[0]).toBe('payer@test.com')
+		expect(to).toHaveLength(2)
+		expect(to).toContain(owner?.email)
+	})
+
+	it('also mails an admin who is not the billing owner, and never a plain member', async () => {
+		const admin = await insertActor(db, { email: 'admin@test.com' })
+		const member = await insertActor(db, { email: 'member@test.com' })
+		await ensureWorkspaceMember(db, workspaceId, member.id)
+		await db
+			.insert(workspaceMembers)
+			.values({ workspaceId, actorId: admin.id, role: 'admin' })
+			.onConflictDoNothing()
+
+		await notify()
+
+		const to = sendEmailMock.mock.calls.map((c) => c[0].to)
+		expect(to).toContain('admin@test.com')
+		expect(to).not.toContain('member@test.com')
+		expect(await rows()).toHaveLength(1)
 	})
 
 	it('falls back to the workspace owners when there is no billing owner', async () => {
