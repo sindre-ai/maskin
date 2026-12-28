@@ -37,7 +37,7 @@ extension InternalLinkDirectory {
 		case .agent:
 			return MarkdownLinkInfo(symbol: "person", kindLabel: "Agent")
 		case .loop(_, let id):
-			return namedInfo(.loop, id: id, symbol: LinkedKindSymbol.loop, kindLabel: "Loop")
+			return namedInfo(.loop, id: id, symbol: LinkedKindSymbol.loop, kindLabel: "Flow")
 		case .trigger(_, let id):
 			// A trigger that is not in the loaded list stays the kind word alone.
 			return namedInfo(.trigger, id: id, symbol: "bolt", kindLabel: "Trigger")

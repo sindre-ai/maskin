@@ -63,8 +63,8 @@ public struct DraftCardChannel: Equatable, Sendable {
 		}
 	}
 
-	public static let sendingLabel = "Sending..."
-	public static let approvingLabel = "Approving..."
+	public static let sendingLabel = "Sending\u{2026}"
+	public static let approvingLabel = "Approving\u{2026}"
 	public static let tryAgainLabel = "Try again"
 	/// The quiet button: the same action as Skip, in the words of the approval card.
 	public static let dontSendLabel = "Don't send"
