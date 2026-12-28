@@ -47,10 +47,12 @@ async function lookupTrial(
 		return { ends_at: sub.trial_end, first_charge: null }
 	}
 	try {
-		const upcoming = await stripe.invoices.retrieveUpcoming({ subscription: subscriptionId })
-		const total = upcoming.total
-		const excl = upcoming.total_excluding_tax ?? total
-		if (typeof total !== 'number' || !upcoming.currency) {
+		// createPreview, not the old retrieveUpcoming: that one returns a 400 on subscriptions in
+		// flexible billing mode (Mesh Firm's is one). Both only read.
+		const preview = await stripe.invoices.createPreview({ subscription: subscriptionId })
+		const total = preview.total
+		const excl = preview.total_excluding_tax ?? total
+		if (typeof total !== 'number' || !preview.currency) {
 			return { ends_at: sub.trial_end, first_charge: null }
 		}
 		return {
@@ -58,7 +60,7 @@ async function lookupTrial(
 			first_charge: {
 				amount_minor: total,
 				amount_excl_tax_minor: excl,
-				currency: upcoming.currency,
+				currency: preview.currency,
 			},
 		}
 	} catch (err) {

@@ -6,21 +6,21 @@ const TRIAL_END = 1_798_714_320 // 31 Dec 2026 10:52 UTC
 
 function stubStripe(opts: {
 	sub: Partial<Stripe.Subscription> | Error
-	upcoming?: Partial<Stripe.UpcomingInvoice> | Error
+	upcoming?: Partial<Stripe.Invoice> | Error
 }) {
 	const retrieve = vi.fn(async () => {
 		if (opts.sub instanceof Error) throw opts.sub
 		return opts.sub
 	})
-	const retrieveUpcoming = vi.fn(async () => {
+	const createPreview = vi.fn(async () => {
 		if (opts.upcoming instanceof Error) throw opts.upcoming
 		return opts.upcoming
 	})
 	const stripe = {
 		subscriptions: { retrieve },
-		invoices: { retrieveUpcoming },
+		invoices: { createPreview },
 	} as unknown as Stripe
-	return { stripe, retrieve, retrieveUpcoming }
+	return { stripe, retrieve, createPreview }
 }
 
 beforeEach(() => {
@@ -29,7 +29,7 @@ beforeEach(() => {
 
 describe('readStripeTrial', () => {
 	it('returns the end date and the first charge for a trialing subscription', async () => {
-		const { stripe, retrieveUpcoming } = stubStripe({
+		const { stripe, createPreview } = stubStripe({
 			sub: { status: 'trialing', trial_end: TRIAL_END },
 			upcoming: { total: 109_625, total_excluding_tax: 87_700, currency: 'dkk' },
 		})
@@ -40,7 +40,7 @@ describe('readStripeTrial', () => {
 			ends_at: TRIAL_END,
 			first_charge: { amount_minor: 109_625, amount_excl_tax_minor: 87_700, currency: 'dkk' },
 		})
-		expect(retrieveUpcoming).toHaveBeenCalledWith({ subscription: 'sub_1' })
+		expect(createPreview).toHaveBeenCalledWith({ subscription: 'sub_1' })
 	})
 
 	it('treats a missing excluding-tax total as the same as the total', async () => {
@@ -59,16 +59,16 @@ describe('readStripeTrial', () => {
 	})
 
 	it('returns null for an active subscription and never asks for an invoice', async () => {
-		const { stripe, retrieveUpcoming } = stubStripe({
+		const { stripe, createPreview } = stubStripe({
 			sub: { status: 'active', trial_end: TRIAL_END },
 		})
 
 		expect(await readStripeTrial(stripe, 'sub_1')).toBeNull()
-		expect(retrieveUpcoming).not.toHaveBeenCalled()
+		expect(createPreview).not.toHaveBeenCalled()
 	})
 
 	it('shows the date without a charge when the trial is set to cancel', async () => {
-		const { stripe, retrieveUpcoming } = stubStripe({
+		const { stripe, createPreview } = stubStripe({
 			sub: { status: 'trialing', trial_end: TRIAL_END, cancel_at_period_end: true },
 		})
 
@@ -76,7 +76,7 @@ describe('readStripeTrial', () => {
 			ends_at: TRIAL_END,
 			first_charge: null,
 		})
-		expect(retrieveUpcoming).not.toHaveBeenCalled()
+		expect(createPreview).not.toHaveBeenCalled()
 	})
 
 	it('keeps the date when the upcoming invoice cannot be read', async () => {
