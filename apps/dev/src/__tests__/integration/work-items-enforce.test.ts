@@ -26,6 +26,20 @@ vi.mock('../../lib/analytics/posthog', () => ({
 	capturePosthogEvent: vi.fn(async () => undefined),
 }))
 
+// settleSession starts the follow-up in the background as soon as the run closes. These tests look
+// at the follow-up while it is still queued and start it themselves, so by default the background
+// start finds nothing to take. Only the explicit dispatch below lets the take through.
+const followUpGate = vi.hoisted(() => ({ hold: true }))
+
+vi.mock('../../services/work-service', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../services/work-service')>()
+	return {
+		...actual,
+		takeFollowUpForDispatch: (...args: Parameters<typeof actual.takeFollowUpForDispatch>) =>
+			followUpGate.hold ? Promise.resolve(null) : actual.takeFollowUpForDispatch(...args),
+	}
+})
+
 function stubStorage(): StorageProvider {
 	return {
 		put: async () => {},
@@ -69,6 +83,7 @@ describe('work items, enforce (Integration)', () => {
 	}
 
 	beforeEach(async () => {
+		followUpGate.hold = true
 		human = getTestActorId()
 		workspaceId = (await insertWorkspace(db, human)).id
 		const agent = await insertActor(db, { type: 'agent' })
@@ -123,6 +138,16 @@ describe('work items, enforce (Integration)', () => {
 
 	async function run(sessionId: string) {
 		await db.update(sessions).set({ status: 'running' }).where(eq(sessions.id, sessionId))
+	}
+
+	// Starts a queued follow-up now, the way the settle does in the background.
+	async function dispatch(followUpId: string) {
+		followUpGate.hold = false
+		try {
+			return await dispatchWorkFollowUp(db, followUpId)
+		} finally {
+			followUpGate.hold = true
+		}
 	}
 
 	async function followUpsOf(parentId: string) {
@@ -381,7 +406,7 @@ describe('work items, enforce (Integration)', () => {
 			await settleSession(first.id, COMPLETE, deps)
 			const [followUp] = await followUpsOf(firstItem.id)
 
-			const started = await dispatchWorkFollowUp(db, followUp.id)
+			const started = await dispatch(followUp.id)
 
 			expect(started).toBe(true)
 			const linked = await db.select().from(sessions).where(eq(sessions.workItemId, followUp.id))
@@ -392,7 +417,7 @@ describe('work items, enforce (Integration)', () => {
 			expect(after.state).toBe('running')
 			expect(after.pendingCauses).toEqual([])
 			// A second dispatch of the same item starts nothing.
-			expect(await dispatchWorkFollowUp(db, followUp.id)).toBe(false)
+			expect(await dispatch(followUp.id)).toBe(false)
 			expect(
 				await db.select().from(sessions).where(eq(sessions.workItemId, followUp.id)),
 			).toHaveLength(1)
@@ -409,7 +434,7 @@ describe('work items, enforce (Integration)', () => {
 			// The run just ended, the follow-up has not started yet: this start is kept on it.
 			const gap = await start(agentA, task, { prompt: 'kept two' })
 			expect(gap.startDeduped).toBe(true)
-			await dispatchWorkFollowUp(db, followUp.id)
+			await dispatch(followUp.id)
 
 			const [session] = await db.select().from(sessions).where(eq(sessions.workItemId, followUp.id))
 			expect(session.actionPrompt).toContain('kept one')
