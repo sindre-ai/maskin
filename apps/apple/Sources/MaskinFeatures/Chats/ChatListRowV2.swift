@@ -4,9 +4,12 @@ import MaskinUI
 import SwiftUI
 
 /// One chat in the new list (chat list design spec v12 and its states addendum): three lines like
-/// Apple Mail. Line 1 is the chat's subject and the time, line 2 the agent names, line 3 the preview
-/// (one line). A direct message has no subject, so line 1 is the person or agent and it has two
-/// lines. A chat with no real subject yet keeps the names on line 1 and its title on line 2. The row dot is for unread only. The preview line carries at most one marker,
+/// Apple Mail. Line 1 is the chat's subject, on a line of its own so a long one only cuts when the line
+/// is full. Line 2 is the agent names with the time and the unread count at its right end, line 3 the
+/// preview (one line). A direct message has no subject, so line 1 is the person or agent and it has two
+/// lines, the time and count beside the preview. A chat with no real subject yet keeps the names on
+/// line 1 and its title on line 2. The unread count is the badge at the right edge. The preview line
+/// carries at most one marker,
 /// in the order error, working; nothing animates.
 struct ChatListRowV2: View {
 	let conversation: ConversationSummary
@@ -37,37 +40,36 @@ struct ChatListRowV2: View {
 
 	var body: some View {
 		HStack(alignment: .top, spacing: MaskinSpace.s7) {
-			unreadDot
 			ConversationAvatar(
 				participants: others, size: ConversationRow.avatarSize, working: false)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
-					Text(lines.primary)
-						.font(
-							MaskinTypeface.sans(
-								MaskinFontSize.t17, weight: conversation.isUnread ? .bold : .semibold, relativeTo: .body)
-						)
-						.foregroundStyle(MaskinColor.ink)
-						.lineLimit(1)
-					Spacer(minLength: MaskinSpace.s3)
-					if conversation.pinned {
-						Text("Pinned").maskinText(.caption).foregroundStyle(MaskinColor.inkPlaceholder).fixedSize()
-					}
-					if let date = conversation.activityDate {
-						Text(ChatListTime.label(for: date, now: now))
-							.font(MaskinTypeface.sans(MaskinFontSize.t12, relativeTo: .caption))
-							.foregroundStyle(MaskinColor.inkPlaceholder)
-							.lineLimit(1)
-							.fixedSize()
-					}
-				}
+				// The first line is the name or subject alone, so a long one ("Personal Assistant to
+				// Sebastian") only cuts when the line is truly full. The time sits on the second line.
+				Text(lines.primary)
+					.font(
+						MaskinTypeface.sans(
+							MaskinFontSize.t17, weight: conversation.isUnread ? .bold : .semibold, relativeTo: .body)
+					)
+					.foregroundStyle(MaskinColor.ink)
+					.lineLimit(1)
+					.frame(maxWidth: .infinity, alignment: .leading)
 				if let secondary = lines.secondary {
-					Text(secondary)
-						.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .medium, relativeTo: .subheadline))
-						.foregroundStyle(lines.secondaryIsNames ? MaskinColor.ink2 : MaskinColor.ink)
-						.lineLimit(1)
+					HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
+						Text(secondary)
+							.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .medium, relativeTo: .subheadline))
+							.foregroundStyle(lines.secondaryIsNames ? MaskinColor.ink2 : MaskinColor.ink)
+							.lineLimit(1)
+						Spacer(minLength: MaskinSpace.s3)
+						trailing
+					}
+					previewLine.frame(maxWidth: .infinity, alignment: .leading)
+				} else {
+					// A direct message has no second text line: the preview takes it, the time beside it.
+					HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
+						previewLine.frame(maxWidth: .infinity, alignment: .leading)
+						trailing
+					}
 				}
-				previewLine
 				if let line = ThreadUnreadLine.text(count: threadUnread) {
 					Text(line)
 						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .medium, relativeTo: .footnote))
@@ -82,16 +84,23 @@ struct ChatListRowV2: View {
 		.accessibilityLabel(accessibilityLabel)
 	}
 
-	// MARK: Pieces
-
-	/// The blue dot: unread only, 7pt, in the row's gutter.
-	private var unreadDot: some View {
-		Circle()
-			.fill(conversation.isUnread ? MaskinColor.sig : Color.clear)
-			.frame(width: Self.dot, height: Self.dot)
-			.padding(.top, MaskinSpace.s5)
-			.accessibilityHidden(true)
+	/// The time, then the unread count at the right edge (brand blue). A pinned row says nothing of
+	/// being pinned here: its section already does.
+	@ViewBuilder private var trailing: some View {
+		HStack(spacing: MaskinSpace.s3) {
+			if let date = conversation.activityDate {
+				Text(ChatListTime.label(for: date, now: now))
+					.font(MaskinTypeface.sans(MaskinFontSize.t12, relativeTo: .caption))
+					.foregroundStyle(MaskinColor.inkPlaceholder)
+					.lineLimit(1)
+					.fixedSize()
+			}
+			if conversation.isUnread { UnreadBadge(count: conversation.unreadCount) }
+		}
+		.fixedSize()
 	}
+
+	// MARK: Pieces
 
 	@ViewBuilder
 	private var previewLine: some View {
@@ -146,7 +155,6 @@ struct ChatListRowV2: View {
 		return parts.joined(separator: ", ")
 	}
 
-	static let dot: CGFloat = 7
 	static let markerDot: CGFloat = 8
 	static let ring: CGFloat = 11
 }
