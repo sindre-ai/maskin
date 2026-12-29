@@ -8,6 +8,7 @@ import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordEventReturning } from '../../lib/events/record-event'
+import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { DRIVER_WOKEN_ACTION, DriverWaker } from '../../services/driver-wake'
 import { SessionNotAdmittedError } from '../../services/self-start-limits'
 import {
