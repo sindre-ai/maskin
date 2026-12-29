@@ -150,6 +150,7 @@ describe('GeneralPage', () => {
 			'Appearance',
 			'Privacy and data',
 			'Workspace tools',
+			'History',
 			'Devices',
 			'Danger zone',
 		])

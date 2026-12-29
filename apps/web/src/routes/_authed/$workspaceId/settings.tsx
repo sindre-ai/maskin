@@ -1,7 +1,6 @@
 import { PageHeader } from '@/components/layout/page-header'
 import { SettingsPageTitle } from '@/components/settings/settings-page-title'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, Outlet, createFileRoute, useMatchRoute } from '@tanstack/react-router'
@@ -72,7 +71,6 @@ function SettingsLayout() {
 	useDocumentTitle('Settings')
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
-	const autonomyEnabled = useFeatureFlag('mandates-page')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
 		{
@@ -83,7 +81,7 @@ function SettingsLayout() {
 		{
 			label: 'Access',
 			items: [
-				...(autonomyEnabled ? [autonomyNavItem] : []),
+				autonomyNavItem,
 				...ACCESS_NAV,
 				keychainNavItem,
 				...(workspace?.enterprise ? [keysNavItem] : []),

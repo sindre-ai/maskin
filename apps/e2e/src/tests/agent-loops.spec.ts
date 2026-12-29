@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures/auth.fixture'
+import { openAgentTab } from '../helpers/agent-tab.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 // "Works in" (v11) is the agent's only outbound link to its
@@ -34,7 +35,8 @@ test.describe('Agent detail — Works in', () => {
 
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
 
-			// "Works in" is a row of flow chips in the hero, above the tabs.
+			// "Works in" is a row of flow chips on the Setup tab.
+			await openAgentTab(page, 'setup')
 			await expect(page.getByText('Works in', { exact: true })).toBeVisible({ timeout: 10_000 })
 			const row = page.getByRole('link', { name: /Customer feedback loop/ })
 			await expect(row).toBeVisible()
@@ -59,7 +61,10 @@ test.describe('Agent detail — Works in', () => {
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
 
 			// Nothing is drawn for an agent that works in no loop.
-			await expect(page.getByRole('tab', { name: /^Setup/ })).toBeVisible({ timeout: 10_000 })
+			await openAgentTab(page, 'setup')
+			await expect(page.getByRole('region', { name: 'System prompt' })).toBeVisible({
+				timeout: 10_000,
+			})
 			await expect(page.getByText('Works in', { exact: true })).toHaveCount(0)
 		})
 	}

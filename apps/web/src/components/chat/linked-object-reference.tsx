@@ -9,25 +9,37 @@ import {
 import { loopPillStyle } from '@/components/loops/loop-pill'
 import { loopActivityLine } from '@/components/loops/loop-row'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { RelativeTime, formatRelative } from '@/components/shared/relative-time'
 import { StatusBadge, StatusRingWord } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
-import { useActorRecheck, useActors } from '@/hooks/use-actors'
+import { useActors } from '@/hooks/use-actors'
+import { useFiles } from '@/hooks/use-files'
+import { useGithubLink } from '@/hooks/use-github-link'
+import { type KnownLinkedAgent, agentName, useLinkedAgent } from '@/hooks/use-linked-agent'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
 import { useLoop } from '@/hooks/use-loops'
 import { useObjectTypeLabel } from '@/hooks/use-object-type-label'
 import { useObject } from '@/hooks/use-objects'
-import { useWorkspaceSessions } from '@/hooks/use-sessions'
+import { useSkills } from '@/hooks/use-skills'
 import { useTrigger } from '@/hooks/use-triggers'
 import { useWorkspaces } from '@/hooks/use-workspaces'
-import { deriveAgentDisplay, isRunning } from '@/lib/agent-status'
-import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
+import type { LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { statusLabel } from '@/lib/constants'
 import { snippetAuthorLabel } from '@/lib/conversation-snippet'
 import {
+	type GithubLinkOk,
+	githubOkName,
+	githubStateStatus,
+	githubStateWord,
+	githubSummary,
+	shiftAfterArrival,
+} from '@/lib/github-link'
+import {
 	type CardFact,
+	type GithubCardLink,
 	type GithubTarget,
 	type SettingsTarget,
 	chatSummary,
@@ -49,6 +61,7 @@ import {
 	ChevronUp,
 	CircleDot,
 	ExternalLink,
+	FileText,
 	GitPullRequest,
 	Globe,
 	Link2,
@@ -161,14 +174,18 @@ type ChipSheetContent = {
 	card: ReactNode
 	/** A link element to the target, without children; the sheet gives it the Open button's look. */
 	openLink: ReactElement<{ className?: string; onClick?: () => void; children?: ReactNode }>
-	/** The target's address in this workspace, for Copy link. */
+	/** The target's address in this workspace (or the whole address, for a link that leaves the app), for Copy link. */
 	path: string
+	/** The words of the sheet's Open button; "Open" when not given. */
+	openLabel?: string
 }
 
 /** Copies the address of a target in this workspace. Without the clipboard API nothing is copied and no toast shows. */
 async function copyLink(path: string) {
 	try {
-		await navigator.clipboard.writeText(`${window.location.origin}${path}`)
+		await navigator.clipboard.writeText(
+			/^https?:\/\//.test(path) ? path : `${window.location.origin}${path}`,
+		)
 		toast('Link copied', { duration: 1800 })
 	} catch {
 		// No clipboard here.
@@ -387,6 +404,7 @@ function ChipSheet({
 	card,
 	openLink,
 	path,
+	openLabel = 'Open',
 }: ChipSheetContent & { open: boolean; onClose: () => void; returnFocus: () => void }) {
 	return (
 		<Sheet open={open} onOpenChange={(next) => !next && onClose()}>
@@ -415,7 +433,7 @@ function ChipSheet({
 							onClick: onClose,
 						},
 						<ExternalLink size={14} aria-hidden />,
-						'Open',
+						openLabel,
 					)}
 					<button
 						type="button"
@@ -435,7 +453,7 @@ function ChipSheet({
 // The chip is text: the size and line height of the sentence it sits in, a tinted plate that wraps
 // with it (box-decoration-clone draws the plate on every line piece) and no vertical padding.
 const CHIP =
-	'not-prose rounded-md bg-muted px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-brand-subtle hover:text-brand-subtle-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+	'not-prose rounded-md bg-(--chip-plate,var(--color-muted)) px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-brand-subtle hover:text-brand-subtle-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const CHIP_DOT = 'inline-block rounded-full bg-current align-middle'
 const CHIP_ICON = 'mr-[0.4em] inline-block align-middle text-muted-foreground'
 // A word joiner, for the dot of a chip that is still loading.
@@ -620,36 +638,256 @@ export function ObjectReferenceChip({
 }
 
 /**
- * A link to a GitHub pull request or issue: its icon, "{repo} #{n}" and a small arrow, because it
- * leaves the app. Built from the address alone, so there is no card, no preview and no fetch. It
- * opens GitHub in a new tab, wherever it stands (in a sentence or alone on a line).
+ * A link to a GitHub pull request or issue. Always: its icon, "{repo} #{n}" and a small arrow,
+ * because it leaves the app, opening GitHub in a new tab wherever it stands. Built from the address
+ * alone, until the server has read the state (`lookup`, in chat): then the state's status ring
+ * joins it and the chip opens the pull request's card on hover or tap. A read that fails, or a
+ * repository the workspace is not connected to, changes nothing: the chip stays as it was.
  */
-export function GithubReferenceChip({ target, href }: { target: GithubTarget; href: string }) {
+export function GithubReferenceChip({
+	target,
+	href,
+	workspaceId,
+	lookup = false,
+}: {
+	target: GithubTarget
+	href: string
+	workspaceId?: string
+	/** The message may ask the server for this link's state. */
+	lookup?: boolean
+}) {
+	const reply = useGithubLink(workspaceId ?? '', target, lookup && Boolean(workspaceId))
 	const Icon = target.type === 'pull' ? GitPullRequest : CircleDot
+	const arrow = (
+		<ArrowUpRight
+			size="0.85em"
+			aria-hidden
+			className="ml-[0.2em] inline-block align-middle text-muted-foreground"
+		/>
+	)
+	if (reply?.ok !== true) {
+		return (
+			<a
+				href={href}
+				target="_blank"
+				rel="noopener noreferrer"
+				aria-label={githubChipName(target)}
+				className={CHIP}
+			>
+				<ChipText
+					lead={<Icon size="0.85em" aria-hidden className={CHIP_ICON} />}
+					text={githubChipText(target)}
+					trail={arrow}
+				/>
+			</a>
+		)
+	}
+	// biome-ignore lint/a11y/useAnchorContent: the sheet and preview give this link its content (Open)
+	const openLink = <a href={href} target="_blank" rel="noopener noreferrer" />
 	return (
-		<a
-			href={href}
-			target="_blank"
-			rel="noopener noreferrer"
-			aria-label={githubChipName(target)}
-			className={CHIP}
+		<ChipPreview
+			card={(actions) => <GithubReferenceCard data={reply} href={href} preview actions={actions} />}
+			sheet={{
+				card: <GithubReferenceCard data={reply} href={href} sheet />,
+				openLink,
+				path: href,
+				openLabel: 'Open on GitHub',
+			}}
+			enabled
 		>
-			<ChipText
-				lead={<Icon size="0.85em" aria-hidden className={CHIP_ICON} />}
-				text={githubChipText(target)}
-				trail={
-					<ArrowUpRight
-						size="0.85em"
-						aria-hidden
-						className="ml-[0.2em] inline-block align-middle text-muted-foreground"
-					/>
-				}
-			/>
-		</a>
+			<a
+				href={href}
+				target="_blank"
+				rel="noopener noreferrer"
+				aria-label={githubOkName(reply)}
+				className={CHIP}
+			>
+				<ChipText
+					lead={<Icon size="0.85em" aria-hidden className={CHIP_ICON} />}
+					text={githubChipText(target)}
+					trail={
+						<>
+							<span
+								data-github-state={reply.state}
+								className="ml-[0.4em] inline-block align-middle"
+							>
+								<StatusBadge
+									status={githubStateStatus(reply.state)}
+									variant="ring"
+									size={14}
+									decorative
+									className="inline-block size-[0.95em] align-middle"
+								/>
+							</span>
+							{arrow}
+						</>
+					}
+				/>
+			</a>
+		</ChipPreview>
 	)
 }
 
-// The page each settings section opens: the same routes as the settings menu.
+// The chat's link style (brand colour, underline) reaches every line inside a card that is one link.
+// Here the card keeps its own colours and only the title is underlined, on hover.
+const GITHUB_CARD_LINK = 'text-foreground! no-underline! hover:no-underline!'
+
+/**
+ * The card of a GitHub pull request or issue the server has read: its kind and state, title,
+ * "{repo}, {head} into {base}" (pull requests), the repo and branches, the author's GitHub login
+ * with an initial (no picture is fetched) and when it was last updated. The whole card is one link
+ * to GitHub, in a new tab; as the hover preview or the phone sheet it is a plain box with Open
+ * buttons. On its own line it starts folded, like every card.
+ */
+export function GithubReferenceCard({
+	data,
+	href,
+	preview = false,
+	sheet = false,
+	actions,
+}: {
+	data: GithubLinkOk
+	href: string
+	/** Drawn as the hover preview of a chip: same card, not a link, not counted as a card. */
+	preview?: boolean
+	/** Drawn as the face of the phone sheet of a chip: same card, not a link, not counted as a card. */
+	sheet?: boolean
+	/** The preview's Copy link and Open, at the right end of the footer. */
+	actions?: ReactNode
+}) {
+	const shell = sheet ? SHEET_SHELL : preview ? PREVIEW_SHELL : CARD_SHELL
+	const pull = data.kind === 'pull'
+	const Icon = pull ? GitPullRequest : CircleDot
+	const kind = pull ? 'Pull request' : 'Issue'
+	const state = (
+		<StatusRingWord status={githubStateStatus(data.state)} word={githubStateWord(data.state)} />
+	)
+	const branches =
+		pull && data.headBranch && data.baseBranch
+			? `${data.headBranch} into ${data.baseBranch}`
+			: undefined
+	const facts: CardFact[] = [
+		{ label: 'Repo', value: data.repo },
+		...(branches ? [{ label: 'Branches', value: branches }] : []),
+	]
+	const face = (
+		<CardFace
+			shell={shell}
+			preview={preview}
+			sheet={sheet}
+			link={
+				// biome-ignore lint/a11y/useAnchorContent: CardFace gives the link its content (the card)
+				<a
+					href={href}
+					target="_blank"
+					rel="noopener noreferrer"
+					aria-label={githubOkName(data)}
+					className={GITHUB_CARD_LINK}
+				/>
+			}
+		>
+			<LinkedCardFace
+				icon={<Icon size={14} aria-hidden />}
+				tile={KIND_TILE}
+				eyebrow={kind.toUpperCase()}
+				state={state}
+				trailing={preview || sheet ? null : <OpenArrow />}
+				title={data.title}
+				titleClassName="group-hover:underline"
+				summary={githubSummary(data)}
+				facts={facts}
+				actions={actions}
+				footer={
+					<>
+						<span className="inline-flex min-w-0 items-center gap-1.5">
+							<span
+								aria-hidden="true"
+								className="grid size-4 shrink-0 place-items-center rounded-full bg-secondary text-[8px] font-semibold uppercase text-secondary-foreground"
+							>
+								{Array.from(data.author)[0] ?? ''}
+							</span>
+							<span className="truncate">{data.author}</span>
+						</span>
+						<span>
+							Updated <RelativeTime date={data.updatedAt} />
+						</span>
+					</>
+				}
+			/>
+		</CardFace>
+	)
+	if (preview || sheet) return face
+	return (
+		<FoldableCard
+			title={data.title}
+			head={
+				<span className={KIND_TAG}>
+					<Icon size={11} aria-hidden />
+					{kind}
+				</span>
+			}
+			state={state}
+		>
+			{face}
+		</FoldableCard>
+	)
+}
+
+/** The scrolling box that holds a chat thread, or null for the page itself. */
+function threadScroller(el: Element): HTMLElement | null {
+	return el.closest<HTMLElement>(`[${PREVIEW_BOUNDS_ATTR}]`)
+}
+
+/** Whether the browser keeps the reader's place itself when content above them changes size. */
+const browserAnchorsScroll =
+	typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+		? CSS.supports('overflow-anchor', 'auto')
+		: false
+
+/**
+ * A GitHub link alone on its line: the plain chip (`fallback`) until the server has read the pull
+ * request or issue, then its card. No skeleton, no animation, and when the reply is already in the
+ * cache the card is there on first paint. A failed read, or a repository the workspace is not
+ * connected to, leaves the chip. A card that arrives above the part of the thread being read must
+ * not move it: browsers that anchor the scroll position (Chrome, Firefox) do that themselves, and
+ * for the others (Safari) the thread is scrolled by the height the card added.
+ */
+export function GithubCardOrLink({
+	workspaceId,
+	link,
+	fallback,
+}: {
+	workspaceId: string
+	link: GithubCardLink
+	fallback: ReactNode
+}) {
+	const reply = useGithubLink(workspaceId, link.target, true)
+	const ok = reply?.ok === true ? reply : null
+	const box = useRef<HTMLDivElement>(null)
+	const last = useRef<{ height: number; ok: boolean } | null>(null)
+
+	useLayoutEffect(() => {
+		const el = box.current
+		if (!el) return
+		const height = el.offsetHeight
+		const before = last.current
+		last.current = { height, ok: ok !== null }
+		if (browserAnchorsScroll || !before || before.ok === (ok !== null)) return
+		const scroller = threadScroller(el)
+		const shift = shiftAfterArrival({
+			boxTop: el.getBoundingClientRect().top,
+			viewTop: scroller ? scroller.getBoundingClientRect().top : 0,
+			heightBefore: before.height,
+			heightAfter: height,
+		})
+		if (shift === 0) return
+		if (scroller) scroller.scrollTop += shift
+		else window.scrollBy(0, shift)
+	})
+
+	return <div ref={box}>{ok ? <GithubReferenceCard data={ok} href={link.href} /> : fallback}</div>
+}
+
 const SETTINGS_ROUTES = {
 	'': '/$workspaceId/settings',
 	objects: '/$workspaceId/settings/objects',
@@ -671,21 +909,52 @@ const SETTINGS_ROUTES = {
 export function SettingsReferenceChip({
 	workspaceId,
 	target,
+	newTab = false,
 }: {
 	workspaceId: string
 	target: SettingsTarget
+	/** Opens the page in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const text = settingsChipText(target)
 	return (
 		<Link
 			to={SETTINGS_ROUTES[target.path]}
 			params={{ workspaceId }}
+			{...(newTab ? NEW_TAB : {})}
 			aria-label={text}
 			className={CHIP}
 		>
 			<ChipText
 				lead={<SettingsIcon size="0.85em" aria-hidden className={CHIP_ICON} />}
 				text={text}
+			/>
+		</Link>
+	)
+}
+
+/**
+ * A link to a file inside a sentence of your own message: the file icon and its name, on the same
+ * plate as the other chips. Nothing but the name is fetched, so there is no card and no preview.
+ * Opens the file in a new tab.
+ */
+export function FileReferenceChip({
+	workspaceId,
+	fileId,
+}: { workspaceId: string; fileId: string }) {
+	const { data: files } = useFiles(workspaceId, { ids: [fileId] })
+	const name = files?.[0]?.name?.trim() || 'File'
+	return (
+		<Link
+			to="/$workspaceId/files/$fileId"
+			params={{ workspaceId, fileId }}
+			{...NEW_TAB}
+			aria-label={`File: ${name}`}
+			className={CHIP}
+		>
+			<ChipText
+				lead={<FileText size="0.85em" aria-hidden className={CHIP_ICON} />}
+				text={cutLabel(shortName(name))}
 			/>
 		</Link>
 	)
@@ -820,7 +1089,7 @@ function CardFace({
 }) {
 	// The hover preview and the phone sheet are plain boxes: their Open and Copy link are buttons.
 	if (preview || sheet) return <span className={cn(shell, 'border-border p-3')}>{children}</span>
-	return cloneElement(link, { className: OPEN_CARD_LINK }, children)
+	return cloneElement(link, { className: cn(OPEN_CARD_LINK, link.props.className) }, children)
 }
 
 /** The kind of a card in its folded row: the one eyebrow style, the same size on every kind. */
@@ -975,6 +1244,8 @@ function useLinkedTrigger(
 }
 
 const AVATAR = 'size-4 shrink-0 text-[8px]'
+const KIND_TAG =
+	'inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground'
 // Secondary tile and badge colours for a kind with no type colour of its own.
 const KIND_TILE = 'bg-secondary text-secondary-foreground'
 
@@ -1057,10 +1328,13 @@ export function LoopReferenceChip({
 	workspaceId,
 	loopId,
 	fallback,
+	newTab = false,
 }: {
 	workspaceId: string
 	loopId: string
 	fallback: ReactNode
+	/** Opens the flow in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const loop = useLinkedLoop(workspaceId, loopId)
 	const card = (actions: ReactNode) => (
@@ -1088,11 +1362,12 @@ export function LoopReferenceChip({
 			<Link
 				to="/$workspaceId/loops/$loopId"
 				params={{ workspaceId, loopId: loop.id }}
+				{...(newTab ? NEW_TAB : {})}
 				aria-label={`Flow, ${state}: ${name}`}
 				className={CHIP}
 			>
 				<ChipText
-					lead={<RefreshCw size="0.95em" aria-hidden className={CHIP_ICON} />}
+					lead={<RefreshCw size="0.85em" aria-hidden className={CHIP_ICON} />}
 					text={name}
 				/>
 			</Link>
@@ -1183,10 +1458,13 @@ export function TriggerReferenceChip({
 	workspaceId,
 	triggerId,
 	fallback,
+	newTab = false,
 }: {
 	workspaceId: string
 	triggerId: string
 	fallback: ReactNode
+	/** Opens the trigger in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const trigger = useLinkedTrigger(workspaceId, triggerId)
 	const card = (actions: ReactNode) => (
@@ -1219,11 +1497,12 @@ export function TriggerReferenceChip({
 			<Link
 				to="/$workspaceId/triggers/$triggerId"
 				params={{ workspaceId, triggerId: trigger.id }}
+				{...(newTab ? NEW_TAB : {})}
 				aria-label={`Trigger, ${state}: ${trigger.name}`}
 				className={CHIP}
 			>
 				<ChipText
-					lead={<Icon size="0.95em" aria-hidden className={CHIP_ICON} />}
+					lead={<Icon size="0.85em" aria-hidden className={CHIP_ICON} />}
 					text={trigger.name}
 				/>
 			</Link>
@@ -1316,34 +1595,110 @@ export function TriggerReferenceCard({
 	)
 }
 
-/**
- * What the app knows of a linked agent, read from the workspace's actor list and the sessions list
- * the sidebar uses (the 100 newest), so a link costs no request of its own. `loading` until both
- * are in, `gone` when the actor is not on the list even after the list was read once more (an agent
- * made seconds ago is not in the cached list yet), `person` when the address points at a human
- * (that stays a plain link). A connected tool is a system actor: it is never working.
- */
-function useLinkedAgent(workspaceId: string, agentId: string) {
-	const { data: actors } = useActors(workspaceId, { enabled: true })
-	const { data: sessions, isLoading } = useWorkspaceSessions(workspaceId)
-	const actor: ActorListItem | undefined = actors?.find((a) => a.id === agentId)
-	const { checking } = useActorRecheck(workspaceId, agentId, !!actors && !actor)
-	if (!actors || isLoading || checking) return { state: 'loading' as const }
-	if (!actor) return { state: 'gone' as const }
-	if (actor.type === 'human') return { state: 'person' as const }
-	const own = (sessions ?? []).filter((s) => s.actorId === agentId)
-	return {
-		state: 'known' as const,
-		actor,
-		working: !actor.isSystem && own.some((s) => isRunning(s.status)),
-		// Sessions waiting for a slot: queued, pending or starting.
-		waiting: actor.isSystem
-			? 0
-			: own.filter((s) => deriveAgentDisplay(s.status) === 'queued').length,
-	}
+/** Working now (a pulsing dot) or Idle: the one state mark of the small and the fuller agent card. */
+function AgentStateMark({ working }: { working: boolean }) {
+	return working ? (
+		<span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand">
+			<span
+				aria-hidden="true"
+				className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
+			/>
+			Working now
+		</span>
+	) : (
+		<span className="text-[11px] font-semibold text-muted-foreground">Idle</span>
+	)
 }
 
-const agentName = (actor: ActorListItem) => actor.name?.trim() || 'Untitled agent'
+const SKILLS_SHOWN = 3
+
+/** The skill names for the fuller card: the first few, then how many more. */
+function skillsLine(names: string[]): string {
+	const shown = names.slice(0, SKILLS_SHOWN).join(', ')
+	return names.length > SKILLS_SHOWN ? `${shown} +${names.length - SKILLS_SHOWN}` : shown
+}
+
+/** The inside of the fuller agent card. Its skills are read here, so a card that is not open reads nothing. */
+function AgentFullFace({
+	workspaceId,
+	agent,
+	actions,
+}: {
+	workspaceId: string
+	agent: KnownLinkedAgent
+	actions?: ReactNode
+}) {
+	const { actor, working, waiting, currentItemId, lastActive } = agent
+	const { data: skills } = useSkills(actor.id, workspaceId)
+	// What it is doing now is the item its running session was started for; a run that was not
+	// started for an item (a chat, a schedule) has no such row.
+	const { data: item } = useObject(currentItemId ?? '')
+	const current = working ? item?.title?.trim() : undefined
+	const names = (skills ?? []).map((skill) => skill.name).sort((a, b) => a.localeCompare(b))
+	const facts: CardFact[] = [
+		...(current ? [{ label: 'Doing now', value: current }] : []),
+		...(lastActive ? [{ label: 'Last active', value: formatRelative(new Date(lastActive)) }] : []),
+		...(names.length > 0 ? [{ label: 'Skills', value: skillsLine(names) }] : []),
+	]
+	const name = agentName(actor)
+	return (
+		<LinkedCardFace
+			icon={<Bot size={14} aria-hidden />}
+			avatar={
+				<ActorAvatar
+					id={actor.id}
+					name={name}
+					type={actor.type}
+					size="sm"
+					imageUrl={actor.avatar_url ?? undefined}
+					initials={actor.initials}
+					className="size-6 text-[9px]"
+				/>
+			}
+			tile={KIND_TILE}
+			eyebrow="Agent"
+			state={<AgentStateMark working={working} />}
+			title={name}
+			summary={actor.description?.trim() || undefined}
+			note={waiting > 0 ? `${waiting} waiting` : undefined}
+			facts={facts}
+			actions={actions}
+		/>
+	)
+}
+
+/**
+ * The fuller card of an agent, for when a person taps its chip or its small card: the same face
+ * with what it is doing now, how many sessions wait, when it was last active and its skills. It is
+ * the hover preview of the chip (with Copy link and Open in `actions`) or, with `sheet`, the face of
+ * the sheet. It is never drawn in the thread by itself.
+ */
+function AgentFullCard({
+	workspaceId,
+	agentId,
+	sheet = false,
+	actions,
+}: {
+	workspaceId: string
+	agentId: string
+	/** Drawn as the face of the sheet: the width of the sheet, no shadow. */
+	sheet?: boolean
+	/** The preview's Copy link and Open, at the right end of the footer. */
+	actions?: ReactNode
+}) {
+	const agent = useLinkedAgent(workspaceId, agentId)
+	const shell = sheet ? SHEET_SHELL : PREVIEW_SHELL
+	if (agent.state === 'person') return null
+	if (agent.state === 'loading') return <LinkedCardSkeleton shell={shell} marker={undefined} />
+	if (agent.state === 'gone') {
+		return <UnavailableCard shell={shell} marker={undefined} kind="agent" />
+	}
+	return (
+		<span className={cn(shell, 'border-border p-3')}>
+			<AgentFullFace workspaceId={workspaceId} agent={agent} actions={actions} />
+		</span>
+	)
+}
 
 /**
  * A link to an agent inside a sentence: bot icon and name, on the same plate as the object chip.
@@ -1356,17 +1711,20 @@ export function AgentReferenceChip({
 	workspaceId,
 	agentId,
 	fallback,
+	newTab = false,
 }: {
 	workspaceId: string
 	agentId: string
 	fallback: ReactNode
+	/** Opens the agent in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const agent = useLinkedAgent(workspaceId, agentId)
 	const card = (actions: ReactNode) => (
-		<AgentReferenceCard workspaceId={workspaceId} agentId={agentId} preview actions={actions} />
+		<AgentFullCard workspaceId={workspaceId} agentId={agentId} actions={actions} />
 	)
 	const sheet: ChipSheetContent = {
-		card: <AgentReferenceCard workspaceId={workspaceId} agentId={agentId} sheet />,
+		card: <AgentFullCard workspaceId={workspaceId} agentId={agentId} sheet />,
 		openLink: <Link to="/$workspaceId/agents/$agentId" params={{ workspaceId, agentId }} />,
 		path: `/${workspaceId}/agents/${agentId}`,
 	}
@@ -1387,11 +1745,20 @@ export function AgentReferenceChip({
 			<Link
 				to="/$workspaceId/agents/$agentId"
 				params={{ workspaceId, agentId: agent.actor.id }}
+				{...(newTab ? NEW_TAB : {})}
 				aria-label={`Agent, ${agent.working ? 'Working now' : 'Idle'}: ${name}`}
 				className={CHIP}
 			>
 				<ChipText
-					lead={<Bot size="0.95em" aria-hidden className={CHIP_ICON} />}
+					lead={
+						<ActorAvatar
+							id={agent.actor.id}
+							name={name}
+							type={agent.actor.type}
+							size="sm"
+							className="mr-[0.4em] inline-flex size-3.5 shrink-0 align-middle text-[7px]"
+						/>
+					}
 					text={cutLabel(shortName(name))}
 				/>
 			</Link>
@@ -1400,61 +1767,49 @@ export function AgentReferenceChip({
 }
 
 /**
- * A link to an agent that stands alone on its line, drawn as a card where it stands: its name and
- * description, whether it is working now, when it was last active and how many skills it has. Its
- * instructions, tools, keys and email are never shown. The whole card is one link to the agent.
- * It draws nothing for a person: the caller keeps the original link then (see `AgentCardOrLink`).
+ * A link to an agent that stands alone on its line, drawn as a small card where it stands: its
+ * name and description, whether it is working now and how many sessions wait. Its instructions,
+ * tools, keys and email are never shown. A tap on the card opens the fuller card in a sheet (see
+ * `AgentFullCard`), whose Open button goes to the agent. It draws nothing for a person: the caller
+ * keeps the original link then (see `AgentCardOrLink`).
  */
 export function AgentReferenceCard({
 	workspaceId,
 	agentId,
-	preview = false,
-	sheet = false,
-	actions,
 }: {
 	workspaceId: string
 	agentId: string
-	/** Drawn as the hover preview of a chip: same card, not a link, not counted as a card. */
-	preview?: boolean
-	/** Drawn as the face of the phone sheet of a chip: same card, not a link, not counted as a card. */
-	sheet?: boolean
-	/** The preview's Copy link and Open, at the right end of the footer. */
-	actions?: ReactNode
 }) {
 	const agent = useLinkedAgent(workspaceId, agentId)
-	const shell = sheet ? SHEET_SHELL : preview ? PREVIEW_SHELL : CARD_SHELL
-	const marker = preview || sheet ? undefined : ''
+	const [sheetOpen, setSheetOpen] = useState(false)
+	// The button that was tapped, so focus can go back to it when the sheet closes.
+	const opener = useRef<HTMLElement | null>(null)
 
 	if (agent.state === 'person') return null
-	if (agent.state === 'loading') return <LinkedCardSkeleton shell={shell} marker={marker} />
+	if (agent.state === 'loading') return <LinkedCardSkeleton shell={CARD_SHELL} marker="" />
 	if (agent.state === 'gone') {
-		return <UnavailableCard shell={shell} marker={marker} kind="agent" />
+		return <UnavailableCard shell={CARD_SHELL} marker="" kind="agent" />
 	}
 
 	const { actor, working, waiting } = agent
 	const name = agentName(actor)
 	const head = <KindEyebrow label="Agent" />
-	const state = working ? (
-		<span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand">
-			<span
-				aria-hidden="true"
-				className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
-			/>
-			Working now
-		</span>
-	) : (
-		<span className="text-[11px] font-semibold text-muted-foreground">Idle</span>
-	)
-	const link = (
+	const state = <AgentStateMark working={working} />
+	const face = (
 		<CardFace
-			shell={shell}
-			preview={preview}
-			sheet={sheet}
+			shell={CARD_SHELL}
+			preview={false}
+			sheet={false}
 			link={
-				<Link
-					to="/$workspaceId/agents/$agentId"
-					params={{ workspaceId, agentId: actor.id }}
-					aria-label={`Agent, ${working ? 'Working now' : 'Idle'}: ${name}`}
+				<button
+					type="button"
+					aria-haspopup="dialog"
+					aria-label={`Agent, ${working ? 'Working now' : 'Idle'}: ${name}. Opens details`}
+					onClick={(e) => {
+						opener.current = e.currentTarget
+						setSheetOpen(true)
+					}}
+					className="w-full text-left"
 				/>
 			}
 		>
@@ -1474,20 +1829,27 @@ export function AgentReferenceCard({
 				tile={KIND_TILE}
 				eyebrow="Agent"
 				state={state}
-				trailing={preview || sheet ? null : <OpenArrow />}
+				trailing={<OpenArrow />}
 				title={name}
 				summary={actor.description?.trim() || undefined}
 				note={waiting > 0 ? `${waiting} waiting` : undefined}
-				actions={actions}
 			/>
 		</CardFace>
 	)
-	return preview || sheet ? (
-		link
-	) : (
-		<FoldableCard title={name} head={head} state={state}>
-			{link}
-		</FoldableCard>
+	return (
+		<>
+			<FoldableCard title={name} head={head} state={state}>
+				{face}
+			</FoldableCard>
+			<ChipSheet
+				open={sheetOpen}
+				onClose={() => setSheetOpen(false)}
+				returnFocus={() => opener.current?.focus()}
+				card={<AgentFullCard workspaceId={workspaceId} agentId={agentId} sheet />}
+				openLink={<Link to="/$workspaceId/agents/$agentId" params={{ workspaceId, agentId }} />}
+				path={`/${workspaceId}/agents/${agentId}`}
+			/>
+		</>
 	)
 }
 
@@ -1604,10 +1966,13 @@ export function OtherWorkspaceChip({
 	kind,
 	otherWorkspaceId,
 	id,
+	newTab = false,
 }: {
 	kind: OtherWorkspaceKind
 	otherWorkspaceId: string
 	id: string
+	/** Opens the target in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const label = useOtherWorkspaceLabel(kind, otherWorkspaceId)
 	return (
@@ -1616,6 +1981,7 @@ export function OtherWorkspaceChip({
 			otherWorkspaceId={otherWorkspaceId}
 			id={id}
 			label={label}
+			newTab={newTab}
 			className="not-prose rounded-md border border-dashed border-border px-[0.4em] italic text-muted-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:border-border-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 		>
 			<ChipText
@@ -1636,10 +2002,13 @@ export function ChatReferenceChip({
 	workspaceId,
 	chatId,
 	fallback,
+	newTab = false,
 }: {
 	workspaceId: string
 	chatId: string
 	fallback: ReactNode
+	/** Opens the chat in a new tab (your own message). */
+	newTab?: boolean
 }) {
 	const chat = useLinkedChat(workspaceId, chatId)
 	const card = (actions: ReactNode) => (
@@ -1671,13 +2040,14 @@ export function ChatReferenceChip({
 			<Link
 				to="/$workspaceId/chats/$conversationId"
 				params={{ workspaceId, conversationId: chat.id }}
+				{...(newTab ? NEW_TAB : {})}
 				aria-label={`Chat: ${title}`}
 				className={CHIP}
 			>
 				<ChipText
 					lead={
 						<MessageCircle
-							size="0.95em"
+							size="0.85em"
 							aria-hidden
 							className={cn('mr-[0.4em] inline-block align-middle', typeIconColor('conversation'))}
 						/>

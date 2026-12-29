@@ -3,17 +3,19 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// What a tap on an object chip in a sentence shows: the card, an Open button and a Copy link
-/// button, in a sheet the height of its content. Open closes the sheet, then opens the object.
+/// What a tap on a chip or a card shows: the card, an Open button and a Copy link button, in a sheet
+/// the height of its content. Open closes the sheet, then opens the target.
 struct LinkedChipSheet: View {
 	/// Whether a chip tap shows this sheet. Off: a tap opens the object straight away. The sheet is
 	/// meant to come from a long-press, but a chip is a link run inside one `Text`, which takes no
 	/// per-link gesture, so for now nothing shows it.
 	static let tapShowsSheet = false
 
-	let object: LinkedObject
+	let target: LinkedTarget
 	/// The web address Copy link puts on the pasteboard.
 	let webURL: URL
+	/// The card, drawn as the sheet's face.
+	let card: AnyView
 
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.dynamicTypeSize) private var typeSize
@@ -23,10 +25,18 @@ struct LinkedChipSheet: View {
 	@State private var contentHeight: CGFloat = 320
 	@AccessibilityFocusState private var openFocused: Bool
 
-	init(object: LinkedObject, webURL: URL, copied: Bool = false) {
-		self.object = object
+	init(target: LinkedTarget, webURL: URL, card: AnyView, copied: Bool = false) {
+		self.target = target
 		self.webURL = webURL
+		self.card = card
 		_copied = State(initialValue: copied)
+	}
+
+	/// An object's card.
+	init(object: LinkedObject, webURL: URL, copied: Bool = false) {
+		self.init(
+			target: object.target, webURL: webURL, card: AnyView(LinkedObjectCard(object: object, preview: true)),
+			copied: copied)
 	}
 
 	private static let buttonHeight: CGFloat = 48
@@ -61,7 +71,7 @@ struct LinkedChipSheet: View {
 				.buttonStyle(.maskinPressed)
 				.accessibilityLabel("Close")
 			}
-			LinkedObjectCard(object: object, preview: true)
+			card
 			VStack(spacing: MaskinSpace.s5) {
 				openButton
 				copyButton
@@ -74,7 +84,7 @@ struct LinkedChipSheet: View {
 
 	private var openButton: some View {
 		Button {
-			LinkedOpener.openAfterClosing(object.target, close: { dismiss() }, runtime: runtime)
+			LinkedOpener.openAfterClosing(target, close: { dismiss() }, runtime: runtime)
 		} label: {
 			Text("Open")
 				.maskinText(.body).fontWeight(.semibold)
@@ -117,6 +127,16 @@ extension LinkedItemStores {
 	/// The sheet a chip tap shows, for an object the store has already read. Nil for anything else
 	/// (an address that is not an object, one still loading, a draft), so the tap opens it as before.
 	static func chipPreview(for url: URL, environment: AppEnvironment) -> AnyView? {
+		// A GitHub link shows its sheet once the server has answered; until then the tap asks "Open this link?".
+		if let github = GitHubLink(url: url) { return GitHubPreviewStores.chipPreview(for: github, environment: environment) }
+		// An agent's chip shows the fuller card once the store has read the agent (the object chip's sheet is off).
+		if let link = DeepLink(url: url), case .agent = link, let target = LinkedTarget.parse(href: url.absoluteString),
+			let store = store(for: environment), case .agent(let agent)? = store.item(for: target)
+		{
+			let card = AnyView(LinkedPlaceCard(face: LinkedPlaceFace(fullAgent: agent), preview: true))
+			return AnyView(
+				LinkedChipSheet(target: target, webURL: link.universalURL(), card: card).environment(\.linkedItems, store))
+		}
 		guard LinkedChipSheet.tapShowsSheet, let link = DeepLink(url: url), case .object = link,
 			let target = LinkedTarget.parse(href: url.absoluteString), let store = store(for: environment),
 			case .object(let object)? = store.item(for: target)

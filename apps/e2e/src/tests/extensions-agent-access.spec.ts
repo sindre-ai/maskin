@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures/auth.fixture'
+import { openAgentTab } from '../helpers/agent-tab.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 /**
@@ -77,6 +78,7 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 
 			// The agent page shows the same grant read-only and links back.
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
+			await openAgentTab(page, 'setup')
 			await expect(
 				page.getByRole('heading', { name: `Extensions ${agent.name} can call` }),
 			).toBeVisible()

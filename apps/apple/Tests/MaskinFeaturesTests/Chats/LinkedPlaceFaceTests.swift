@@ -35,6 +35,26 @@ struct LinkedPlaceFaceTests {
 		#expect(face.personName == nil && face.updatedAt == nil && !face.hasFooter)
 	}
 
+	@Test("the fuller agent card adds what it does now, when it was last active and its skills")
+	func fullAgentFace() {
+		let date = Date(timeIntervalSince1970: 1_790_000_000)
+		let face = LinkedPlaceFace(
+			fullAgent: LinkedAgent(
+				target: agentTarget, name: "Developer", isWorking: true, waiting: 1, currentItem: "Fix login",
+				lastActive: date, skills: ["a", "b", "c", "d"]))
+		#expect(face.facts.map(\.label) == ["Doing now", "Last active", "Skills"])
+		#expect(face.facts[0].text == "Fix login")
+		#expect(face.facts[1].date == date)
+		#expect(face.facts[2].text == "a, b, c +1")
+		#expect(face.note == "1 waiting")
+	}
+
+	@Test("the fuller agent card leaves out the rows it has nothing for")
+	func fullAgentFaceWithoutDetails() {
+		let face = LinkedPlaceFace(fullAgent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: false))
+		#expect(face.facts.isEmpty)
+	}
+
 	@Test("an agent with nothing waiting shows no waiting line")
 	func nothingWaiting() {
 		let face = LinkedPlaceFace(agent: LinkedAgent(target: agentTarget, name: "Developer", isWorking: true))

@@ -9,6 +9,7 @@ vi.mock('../../../lib/analytics/posthog', () => ({
 
 import {
 	trackClaudeSubscriptionBackupExhausted,
+	trackClaudeSubscriptionConnected,
 	trackClaudeSubscriptionFailoverTriggered,
 	trackClaudeSubscriptionRecovered,
 } from '../../../lib/analytics/claude-failover-events'
@@ -121,6 +122,27 @@ describe('trackClaudeSubscriptionRecovered', () => {
 				prior_failure_at: undefined,
 				prior_failure_reason: undefined,
 			}),
+		)
+	})
+})
+
+describe('trackClaudeSubscriptionConnected', () => {
+	it('sends a number and a yes or no under the person who connected', async () => {
+		await trackClaudeSubscriptionConnected({
+			workspaceId: 'ws-1',
+			actorId: 'actor-1',
+			slotCount: 2,
+			hasNickname: false,
+		})
+
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(
+			'claude_subscription_connected',
+			'actor-1',
+			{
+				workspace_id: 'ws-1',
+				slot_count: 2,
+				has_nickname: 'no',
+			},
 		)
 	})
 })

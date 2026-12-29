@@ -71,3 +71,24 @@ export async function trackClaudeSubscriptionRecovered(p: RecoveredProps): Promi
 		prior_failure_reason: p.priorFailureReason,
 	})
 }
+
+interface ConnectedProps {
+	workspaceId: string
+	actorId: string
+	/** How many Claude subscriptions the workspace has connected once this one is in. */
+	slotCount: number
+	hasNickname: boolean
+}
+
+/**
+ * Fires `claude_subscription_connected` when a person connects (or replaces) a Claude
+ * subscription on a workspace: the success event of the "More than two Claude subscriptions"
+ * bet. A number and a yes or no only, never the nickname, the tokens or the plan name.
+ */
+export async function trackClaudeSubscriptionConnected(p: ConnectedProps): Promise<void> {
+	await capturePosthogEvent('claude_subscription_connected', p.actorId, {
+		workspace_id: p.workspaceId,
+		slot_count: p.slotCount,
+		has_nickname: p.hasNickname ? 'yes' : 'no',
+	})
+}

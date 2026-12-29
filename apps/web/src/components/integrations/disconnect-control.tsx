@@ -80,7 +80,7 @@ export function DisconnectControl({
 			<p className="text-[13px] text-foreground">Disconnect {name}? Agents lose access.</p>
 			{billingNote && (
 				<p className="basis-full text-xs text-muted-foreground">
-					Disconnecting stops the $49/month charge at the end of the current period.
+					Disconnecting stops the per-identity charge at the end of the current period.
 				</p>
 			)}
 			{note && <p className="basis-full text-xs text-muted-foreground">{note}</p>}

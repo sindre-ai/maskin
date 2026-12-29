@@ -61,6 +61,7 @@ import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
 import { reportApiFailure } from './faro'
+import type { GithubLinkPreview } from './github-link'
 import { limitConcurrency } from './limit-concurrency'
 import { reportServerFailure, reportServerOk } from './server-reachability'
 import type { LinkPreview } from './web-links'
@@ -575,6 +576,22 @@ export interface ReceiptIntakeStatus {
 }
 
 export const api = {
+	// One pull request or issue of a GitHub account the workspace is connected to. The server reads
+	// it; the browser never calls GitHub. Any failure is an `{ ok: false }` reply, never an error.
+	githubLinkPreview: (
+		workspaceId: string,
+		target: { owner: string; repo: string; type: 'pull' | 'issue'; number: number },
+	) =>
+		request<GithubLinkPreview>(
+			`/github-link-lookup?${new URLSearchParams({
+				owner: target.owner,
+				repo: target.repo,
+				kind: target.type,
+				number: String(target.number),
+				client: 'web',
+			})}`,
+			{ workspaceId },
+		),
 	// The unified search endpoint: all five sources, true counts, AND matching.
 	search: {
 		query: (
@@ -2502,6 +2519,8 @@ export interface LinkedInIdentityAddonLine {
 	unit_price_cents: number | null
 	currency: string | null
 	monthly_total_cents: number | null
+	// The free trial on the add-on's own Stripe subscription; null when it is not trialing.
+	trial?: StripeTrial | null
 }
 
 export interface TrialSetupResponse {

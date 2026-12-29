@@ -25,6 +25,8 @@ import {
 	skillNameSchema,
 	skipDoneWhenSchema,
 	starterPromptListSchema,
+	triggerActionKindSchema,
+	triggerHandlerNameSchema,
 	updateNextStepSchema,
 } from '@maskin/shared'
 import { z } from 'zod'
@@ -151,6 +153,16 @@ const actorLlmConfigSchema = z
 // what a good one looks like. A suggestion only; nothing validates it.
 const CLOSE_CONDITION_GUIDANCE =
 	'Runs in this loop are shown this text, so say what done looks like. A status reached, a summary written or a check that found nothing to do all count. Short is fine.'
+
+// What a cron tick does. create_trigger and update_trigger take these three and put them in the
+// cron config. The handler list is fixed in the server; a name outside it is refused with the list.
+const triggerActionFields = {
+	action_kind: triggerActionKindSchema
+		.optional()
+		.describe('Cron only. session (default) starts the agent; handler starts none.'),
+	handler: triggerHandlerNameSchema.optional(),
+	handler_settings: z.record(z.unknown()).optional(),
+}
 
 // Optional suggestion shown on every field an agent writes a trigger prompt
 // into (create_trigger, update_trigger, and the inline steps of create_loop /
@@ -1899,7 +1911,7 @@ export const tools = {
 
 	create_trigger: {
 		description:
-			"Create an automation trigger that fires an agent on a schedule (cron) or on an event; the `config` param shows both shapes. To fire only for items with a given driver or flow, add `conditions` to the event config, e.g. { entity_type: 'task', action: 'status_changed', conditions: [{ field: 'driver', operator: 'equals', value: '<actor UUID>' }] }; driver works on created, updated, status_changed and commented events; field loop_ids (value a flow id, operator contains or is_not_set) on updated and status_changed events only, so add the item to the flow in the same step as the status change. To start whoever drives the item, put target: 'item_driver' in the event config and omit target_actor_id (same four events; skipped if no agent drives it); otherwise target_actor_id is required and must be an agent. For a one-off, pass `run_at` instead of `type` and `config`: it runs once, then disables itself. Never use a fixed day-and-month cron for a one-off; it repeats yearly. Say in the prompt what to do if the run starts late. Call list_triggers first and reuse a fitting trigger. Returns the saved trigger plus `warnings` (never blocking). `model` runs its sessions on that model instead of the agent's; one the workspace cannot run is refused. llm_route and llm_oauth_slot in config are rejected: the route comes from the agent and workspace.",
+			"Create an automation trigger that fires an agent on a schedule (cron) or on an event; the `config` param shows both shapes. To fire only for items with a given driver or flow, add `conditions` to the event config, e.g. { entity_type: 'task', action: 'status_changed', conditions: [{ field: 'driver', operator: 'equals', value: '<actor UUID>' }] }; driver works on created, updated, status_changed and commented events; field loop_ids (value a flow id, operator contains or is_not_set) on updated and status_changed events only, so add the item to the flow in the same step as the status change. To start whoever drives the item, put target: 'item_driver' in the event config and omit target_actor_id (same four events; skipped if no agent drives it); otherwise target_actor_id is required and must be an agent. For a one-off, pass `run_at` instead of `type` and `config`: it runs once, then disables itself. A fixed day-and-month cron repeats yearly, so not for a one-off. Say in the prompt what to do if the run starts late. A cron trigger can run a fixed server handler: action_kind handler or handler_then_session (then one session with its findings), handler, handler_settings. Call list_triggers first and reuse a fitting trigger. Returns the saved trigger plus `warnings` (never blocking). `model` runs its sessions on that model instead of the agent's; one the workspace cannot run is refused. llm_route and llm_oauth_slot in config are rejected: the route comes from the agent and workspace.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			name: z.string(requiredKey('name', 'a short trigger name')),
@@ -1931,12 +1943,13 @@ export const tools = {
 					'The agent to start. Required, except when the event config has "target": "item_driver".',
 				),
 			model: z.string().trim().min(1).optional(),
+			...triggerActionFields,
 			enabled: z.boolean().default(true),
 		}),
 	},
 	update_trigger: {
 		description:
-			'Update a trigger by ID. Change name, config, action_prompt, target agent or enabled state. To start the driver of the item instead of a fixed agent, put "target": "item_driver" in the event config (created, updated, status_changed and commented events only); to go back to a fixed agent, send a config without it and a target_actor_id. Filter in config.conditions with { "field": "driver", "operator": "equals" (or not_equals, is_set, is_not_set), "value": "<actor UUID>" }; field loop_ids works as in create_trigger. Returns the saved trigger plus `warnings` (never blocking). `model` is the model its sessions run on; an empty string clears it. llm_route and llm_oauth_slot in config are rejected: the route comes from the agent and workspace. A trigger joins a Loop as a step with update_loop `add_trigger_ids`, not here. Unknown parameters are rejected.',
+			'Update a trigger by ID. Change name, config, action_prompt, target agent or enabled state. To start the driver of the item instead of a fixed agent, put "target": "item_driver" in the event config (created, updated, status_changed and commented events only); to go back to a fixed agent, send a config without it and a target_actor_id. Filter in config.conditions with { "field": "driver", "operator": "equals" (or not_equals, is_set, is_not_set), "value": "<actor UUID>" }; field loop_ids works as in create_trigger. Returns the saved trigger plus `warnings` (never blocking). `model` is the model its sessions run on; an empty string clears it. llm_route and llm_oauth_slot in config are rejected: the route comes from the agent and workspace. A trigger joins a Loop as a step with update_loop `add_trigger_ids`, not here. Handler arguments as in create_trigger; action_kind session goes back to the agent. Unknown parameters are rejected.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			id: z.string().uuid(),
@@ -1945,6 +1958,7 @@ export const tools = {
 			action_prompt: z.string().min(1).optional().describe(TRIGGER_PROMPT_GUIDANCE),
 			target_actor_id: z.string().uuid().optional(),
 			model: z.string().trim().optional(),
+			...triggerActionFields,
 			enabled: z.boolean().optional(),
 		}),
 	},
@@ -1957,7 +1971,7 @@ export const tools = {
 	},
 	list_triggers: {
 		description:
-			'List triggers, newest first. Call it before creating one, to see what already runs. Rows are short (id, name, status, kind, schedule, next_run, last_run, agent, purpose, url); read one in full with get_trigger, or set `compact` false. Filters (`agent_id`, `status`, `q`) combine with AND and carry through the cursor; `q` matches name, agent name or id, kind (recurring, one-time, event), status, schedule and loop name (never the prompt), every word must match. Default 25, max 100. Every response carries `page` ({ limit, returned, has_more, total }, total counts rows matching your filters) and `next_cursor` while `has_more` is true; pass it back as `cursor` for the next page. A page cut for length sets `truncated` and a `hint`. Unknown parameters are rejected.',
+			'List triggers, newest first. Call it before creating one, to see what already runs. Rows are short (id, name, status, kind, schedule, next_run, last_run, agent, purpose, url; a handler trigger also has action_kind and handler); read one in full with get_trigger, or set `compact` false. Filters (`agent_id`, `status`, `q`) combine with AND and carry through the cursor; `q` matches name, agent name or id, kind (recurring, one-time, event), status, schedule and loop name (never the prompt), every word must match. Default 25, max 100. Every response carries `page` ({ limit, returned, has_more, total }, total counts rows matching your filters) and `next_cursor` while `has_more` is true; pass it back as `cursor` for the next page. A page cut for length sets `truncated` and a `hint`. Unknown parameters are rejected.',
 		// Strict: an unknown parameter is an error, never a silently ignored filter.
 		inputSchema: z
 			.object({

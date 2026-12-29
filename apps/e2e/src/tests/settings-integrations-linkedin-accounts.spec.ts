@@ -131,7 +131,7 @@ test.describe('Settings — Integrations — LinkedIn accounts', () => {
 			await gotoIntegrations(page, account.workspaceId)
 			// The charge is per connected identity, so it must stay stated once a
 			// workspace already has one — not only on the pre-connect card.
-			await expect(page.getByText(/\$49\/month per connected identity/)).toBeVisible()
+			await expect(page.getByText(/Billed per connected identity/)).toBeVisible()
 			await expandLinkedIn(page)
 			await expect(page.getByText('Account acct-mine')).toBeVisible()
 		}
