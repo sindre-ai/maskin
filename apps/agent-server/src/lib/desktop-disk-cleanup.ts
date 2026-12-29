@@ -39,12 +39,11 @@ before=$(free_mb)
 if [ "$MODE" = check ] && [ "$before" -ge "$LOW_MB" ]; then exit 0; fi
 me=$(id -u)
 # Everything a running program has open or was started with, as one text to search in.
-used=$(for p in /proc/[0-9]*; do
-  n=$(basename "$p"); [ "$n" = "$$" ] && continue; [ "$n" = "$PPID" ] && continue
-  tr '\0' ' ' < "$p/cmdline" 2>/dev/null; echo
-  readlink "$p/cwd" 2>/dev/null
-  for f in "$p"/fd/*; do readlink "$f" 2>/dev/null; done
-done)
+used=$({
+  cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' '
+  echo
+  readlink /proc/[0-9]*/cwd /proc/[0-9]*/fd/* 2>/dev/null
+})
 # remove <folder>: only when nothing in it changed in AGE_MIN minutes, nothing running uses it,
 # and no file fetched onto the computer is kept in it.
 remove() {
