@@ -154,6 +154,11 @@ export const OWNER_ROUTES: OwnerRoute[] = [
 	{ prefix: '/api/github-proxy', reason: 'Forwards to GitHub; waits on an outside call.' },
 	{ prefix: '/api/claude-oauth', reason: 'Connection set-up of the signed-in person.' },
 	{ prefix: '/api/test-grants', reason: 'Only mounted for the end-to-end test stack.' },
+	{
+		prefix: '/api/work/report',
+		reason:
+			'report_work: finds the attempt from the session of the caller. The tool sends the workspace header, which scopes it; without one it only touches that same session.',
+	},
 ]
 
 /**
