@@ -22,7 +22,7 @@
  * Decisions are pure functions over facts read from the database, so each rule is tested apart.
  */
 import type { Database, Transaction } from '@maskin/db'
-import { events, actors, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
+import { events, actors, objects, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
 import {
 	CONTINUATION_REASONS,
 	FOR_YOU_KIND,
@@ -59,6 +59,11 @@ export const SELF_START_LIMITS_KILLSWITCH_ENV_VAR = 'FEATURE_SELF_START_LIMITS'
 export const SELF_START_CARD_SOURCE = 'self_start_limits'
 /** Triggers an agent may leave pending that it made while running a self-started session. */
 export const MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS = 3
+/**
+ * The same limit for an agent that drives an active bet (bet "Agents drive goals between messages"):
+ * a goal needs several checks waiting at once. This is the hard ceiling, there is no way past it.
+ */
+export const MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS = 10
 /** Quiet self-started runs in a row after which a person is told. Nothing is refused. */
 export const NO_CHANGE_RUNS_BEFORE_NOTICE = 3
 /** Written on the object when a person is told about quiet runs; marks the person's reply. */
@@ -881,9 +886,30 @@ export async function countPendingTriggersFromSelfStartedRuns(
 	return Number((rows as unknown as Array<{ n: number }>)[0]?.n ?? 0)
 }
 
+/** True when the agent is the driver of at least one active bet in the workspace. */
+export async function drivesActiveBet(
+	db: Database,
+	params: { workspaceId: string; actorId: string },
+): Promise<boolean> {
+	const [row] = await db
+		.select({ id: objects.id })
+		.from(objects)
+		.where(
+			and(
+				eq(objects.workspaceId, params.workspaceId),
+				eq(objects.type, 'bet'),
+				eq(objects.status, 'active'),
+				eq(objects.driver, params.actorId),
+			),
+		)
+		.limit(1)
+	return Boolean(row)
+}
+
 /**
  * A scheduled run may create new scheduled work only within a cap. Throws a 429 when the agent
- * already has MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS such triggers waiting. A run a person
+ * already has that many such triggers waiting: MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS, or
+ * MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS when the agent drives an active bet. A run a person
  * started is not limited here.
  */
 export async function assertScheduledWorkWithinCap(
@@ -895,9 +921,12 @@ export async function assertScheduledWorkWithinCap(
 	if (!reason) return { createdFromStartReason: null }
 	if (env[SELF_START_LIMITS_KILLSWITCH_ENV_VAR] !== '0') {
 		const pending = await countPendingTriggersFromSelfStartedRuns(db, params)
-		if (pending >= MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS) {
+		const limit = (await drivesActiveBet(db, params))
+			? MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS
+			: MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS
+		if (pending >= limit) {
 			throw new HTTPException(429, {
-				message: `This run started on its own and already left ${pending} scheduled triggers waiting. The limit is ${MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS}. To repair a dead trigger instead, repoint it with update_trigger and attach it with update_loop add_trigger_ids: that creates no new trigger, so it is not capped. Otherwise ask a person to create more, or let one fire first.`,
+				message: `This run started on its own and already left ${pending} scheduled triggers waiting. The limit is ${limit}. To repair a dead trigger instead, repoint it with update_trigger and attach it with update_loop add_trigger_ids: that creates no new trigger, so it is not capped. Otherwise ask a person to create more, or let one fire first.`,
 			})
 		}
 	}
