@@ -2,8 +2,8 @@
  * briefing-email-scheduler.ts — the digest email: one mail a day of what waits on the person and
  * what they have not opened yet, with a teaching block on the first three.
  *
- * Sits beside the daily briefing push and reads Needs you from the same For You function the app
- * and the push read, so the count matches the For You screen. It has its OWN recipient query because the push only reaches people with a saved preferences row, a stored
+ * Sits beside the daily briefing push and reads the waiting questions from the same For You function
+ * the app and the push read, inside the 14 day cap. It has its OWN recipient query because the push only reaches people with a saved preferences row, a stored
  * timezone, the briefing switch on and a push device; a new sign-up has none of those.
  *
  * Who gets it (EMAIL_RECIPIENT_RULE_SQL, runnable on its own and read-only): a saved email choice
@@ -24,18 +24,13 @@
  * summary. Steps are never skipped, one mail per day at most. With nothing to say nothing is sent
  * and the step is not used up.
  *
- * Each mail is one digest (see briefing-email-text.ts and digest-email-data.ts): "Needs you", what
- * waits on the person for a decision or a reply, then "Updates", their other unread notifications
- * in three groups (Objects, Flows, Chats), then one next-step line chosen by plain rules from the
- * person's role in the anchor workspace (the `email_sent` event carries it as `role`: owner_admin
- * or member). Updates look back 24 hours, or since the last mail for a weekly person, at most
- * MAX_LOOKBACK_DAYS. The anchor workspace is the one the first waiting item (else the newest
- * update) belongs to.
- *
- * Exactly once: the step is claimed with one conditional UPDATE on the step counter and
- * `email_last_sent_on` (or an INSERT for someone with no row yet) before the mail goes out; a
- * failed send releases the claim. For a person with no saved choice the claim creates or fills the
- * row (email on, step 1) so the stop link has something to switch off.
+ * Each mail is one digest (see briefing-email-text.ts and digest-email-data.ts): per workspace with
+ * something to say, a security card if one is marked, new questions, the top waiting ones, a "same
+ * as yesterday" line, one link to the rest and one mentions line. "New" and mentions look back 24
+ * hours, or since the last mail for a weekly person, at most MAX_LOOKBACK_DAYS. A person with no
+ * waiting question and no mention in that window gets nothing. The first three mails keep their
+ * spacing (steps) but carry no lesson: a new workspace's first mail is only what waits and one
+ * Open button. What headed each mail is stored under lifecycle_sent.digest_headed when the mail is claimed.
  *
  * Marketplace pick (opt-in): for someone who switched picks on, a daily mail after the first three
  * may carry one Marketplace flow below the summary (marketplace-pick.ts), at most one every 7 days.
@@ -47,11 +42,12 @@
  * elsewhere when it is 0. The push is not affected.
  */
 import type { Database } from '@maskin/db'
-import { actors, objects, workspaceMembers } from '@maskin/db/schema'
+import { workspaceMembers } from '@maskin/db/schema'
 import { EmailSendError, isEmailConfigured, sendEmail } from '@maskin/email'
 import type { EmailRhythm } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
+import { buildEmailFeedbackUrl } from '../lib/email-feedback-token'
 import { buildEmailPickDismissUrl } from '../lib/email-pick-token'
 import { buildEmailStopUrl } from '../lib/email-stop-link'
 import { isEmailStopConfigured } from '../lib/email-stop-token'
@@ -64,7 +60,7 @@ import {
 	MAIL_TAG_STEP,
 	MAIL_TAG_WORKSPACE,
 } from '../lib/mail-events/engagement'
-import { buildSummaryEmail, emailRole, pickNextStep } from './briefing-email-text'
+import { buildSummaryEmail, emailRole } from './briefing-email-text'
 import type { EmailRole, EmailStep, PickBlock } from './briefing-email-text'
 import { loadDigest } from './digest-email-data'
 import { loadMarketplacePick, pickWeekOpen } from './marketplace-pick'
@@ -114,6 +110,7 @@ SELECT
   p.email_digest_enabled AS email_digest_enabled,
   COALESCE(p.email_onboarding_step, 0) AS email_onboarding_step,
   p.email_last_sent_on::text AS email_last_sent_on,
+  p.lifecycle_sent->>'digest_headed' AS email_last_headed,
   p.email_rhythm AS email_rhythm,
   p.timezone AS timezone,
   p.briefing_time AS briefing_time,
@@ -151,6 +148,8 @@ export interface EmailRecipientRow {
 	emailDigestEnabled: boolean | null
 	emailOnboardingStep: number
 	emailLastSentOn: string | null
+	/** What headed the last mail: question key to fingerprint. Null means none yet. */
+	emailLastHeaded: Record<string, string> | null
 	/** Null means no saved rhythm, which is daily. */
 	emailRhythm: string | null
 	timezone: string | null
@@ -169,6 +168,7 @@ type RawRecipient = {
 	email_digest_enabled: boolean | null
 	email_onboarding_step: number
 	email_last_sent_on: string | null
+	email_last_headed: Record<string, string> | string | null
 	email_rhythm: string | null
 	timezone: string | null
 	briefing_time: number | null
@@ -204,6 +204,7 @@ export async function selectEmailRecipients(
 		emailDigestEnabled: r.email_digest_enabled,
 		emailOnboardingStep: Number(r.email_onboarding_step),
 		emailLastSentOn: r.email_last_sent_on,
+		emailLastHeaded: parseHeaded(r.email_last_headed),
 		emailRhythm: r.email_rhythm,
 		timezone: r.timezone,
 		briefingTime: r.briefing_time === null ? null : Number(r.briefing_time),
@@ -212,6 +213,17 @@ export async function selectEmailRecipients(
 		marketplacePickLastSentOn: r.marketplace_pick_last_sent_on,
 		mutedWorkspaceIds: parseUuidArray(r.muted_workspace_ids),
 	}))
+}
+
+function parseHeaded(value: Record<string, string> | string | null): Record<string, string> | null {
+	if (value === null || value === undefined) return null
+	if (typeof value !== 'string') return value
+	try {
+		const parsed = JSON.parse(value) as unknown
+		return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : null
+	} catch {
+		return null
+	}
 }
 
 function dayNumber(isoDate: string): number {
@@ -375,36 +387,34 @@ export class BriefingEmailScheduler {
 			mutedWorkspaceIds: row.mutedWorkspaceIds,
 			now,
 			lookbackMs,
+			lastHeaded: row.emailLastHeaded ?? {},
 		})
 		const anchorWorkspaceId = digest.anchorWorkspaceId
-		if (!anchorWorkspaceId || digest.waitingCount + digest.updatesCount === 0) {
+		// Nothing waits and nothing moved: no mail, and the step is not used up.
+		if (!anchorWorkspaceId || digest.sections.length === 0) {
 			this.emptyUntil.set(row.actorId, now.getTime() + EMPTY_RECHECK_MS)
 			return false
 		}
 
 		const appUrl = this.appUrl() ?? 'http://localhost:5173'
-		const { role, nextStep } = await this.nextStepFor(
-			row.actorId,
-			anchorWorkspaceId,
-			digest.waitingCount,
-		)
+		const role = await this.roleIn(row.actorId, anchorWorkspaceId)
 		const pick = await this.choosePickBlock(row, due.step, clock.date, anchorWorkspaceId, appUrl)
+		const canSign = isEmailStopConfigured()
 		const mail = buildSummaryEmail({
 			digest,
-			step: due.step,
 			appUrl,
 			timezone,
 			now,
 			sendTime: `${String(Math.floor(sendMinute / 60)).padStart(2, '0')}:${String(sendMinute % 60).padStart(2, '0')}`,
 			rhythm: row.emailRhythm,
-			buttonUrl: `${appUrl}/${anchorWorkspaceId}?surface=email&block=summary`,
 			stopUrl: buildEmailStopUrl(row.actorId, this.env),
-			nextStep,
+			feedbackYesUrl: canSign ? buildEmailFeedbackUrl(row.actorId, 'yes', this.env) : null,
+			feedbackNoUrl: canSign ? buildEmailFeedbackUrl(row.actorId, 'no', this.env) : null,
 			pick: pick?.block ?? null,
 		})
 
 		const pickOn = pick ? clock.date : null
-		if (!(await this.claim(row, clock.date, due.nextCounter, pickOn))) return false
+		if (!(await this.claim(row, clock.date, due.nextCounter, pickOn, digest.headed))) return false
 		try {
 			await sendEmail({
 				to: row.email,
@@ -441,22 +451,16 @@ export class BriefingEmailScheduler {
 			pick: pick !== null,
 			// Numbers only: never a title, a name or any text.
 			needs_you_count: digest.waitingCount,
-			objects_count: digest.groups.find((g) => g.kind === 'objects')?.count ?? 0,
-			flows_count: digest.groups.find((g) => g.kind === 'flows')?.count ?? 0,
-			chats_count: digest.groups.find((g) => g.kind === 'chats')?.count ?? 0,
+			new_count: digest.freshCount,
+			security_count: digest.securityCount,
+			mentions_count: digest.mentionsCount,
+			workspaces_count: digest.sections.length,
 		})
 		return true
 	}
 
-	/**
-	 * The person's role in the anchor workspace and the one next-step line for it. Facts are read
-	 * in the order the rules need them, so a card that waits, or a plain member, costs one query.
-	 */
-	private async nextStepFor(
-		actorId: string,
-		workspaceId: string,
-		waiting: number,
-	): Promise<{ role: EmailRole; nextStep: string | null }> {
+	/** The person's role in the anchor workspace, for the `email_sent` event. */
+	private async roleIn(actorId: string, workspaceId: string): Promise<EmailRole> {
 		const [membership] = await this.db
 			.select({ role: workspaceMembers.role })
 			.from(workspaceMembers)
@@ -464,11 +468,7 @@ export class BriefingEmailScheduler {
 				and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.actorId, actorId)),
 			)
 			.limit(1)
-		const role = emailRole(membership?.role)
-		const needsSetupFacts = role === 'owner_admin' && waiting === 0
-		const hasFlow = needsSetupFacts ? await this.workspaceHasFlow(workspaceId) : true
-		const onlyMember = needsSetupFacts && hasFlow ? await this.isOnlyHuman(workspaceId) : false
-		return { role, nextStep: pickNextStep({ role, waiting, hasFlow, onlyMember }) }
+		return emailRole(membership?.role)
 	}
 
 	/**
@@ -499,26 +499,6 @@ export class BriefingEmailScheduler {
 		}
 	}
 
-	private async workspaceHasFlow(workspaceId: string): Promise<boolean> {
-		const rows = await this.db
-			.select({ id: objects.id })
-			.from(objects)
-			.where(and(eq(objects.workspaceId, workspaceId), eq(objects.type, 'loop')))
-			.limit(1)
-		return rows.length > 0
-	}
-
-	/** True when no other human (agents do not count) is a member of the workspace. */
-	private async isOnlyHuman(workspaceId: string): Promise<boolean> {
-		const rows = await this.db
-			.select({ id: workspaceMembers.actorId })
-			.from(workspaceMembers)
-			.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
-			.where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(actors.type, 'human')))
-			.limit(2)
-		return rows.length < 2
-	}
-
 	/**
 	 * Take the step with one conditional write: it only succeeds while the row still shows what
 	 * this tick read. Someone with no row gets one (email on); someone with an empty choice gets it
@@ -529,12 +509,15 @@ export class BriefingEmailScheduler {
 		localDate: string,
 		counter: number,
 		pickOn: string | null,
+		headed: Record<string, string>,
 	): Promise<boolean> {
+		const headedJson = JSON.stringify(headed)
 		if (!row.hasRow) {
 			const inserted = await this.db.execute(sql`
 				INSERT INTO notification_preferences
-					(actor_id, email_digest_enabled, email_onboarding_step, email_last_sent_on)
-				VALUES (${row.actorId}, true, ${counter}, ${localDate}::date)
+					(actor_id, email_digest_enabled, email_onboarding_step, email_last_sent_on, lifecycle_sent)
+				VALUES (${row.actorId}, true, ${counter}, ${localDate}::date,
+					jsonb_build_object('digest_headed', ${headedJson}::text))
 				ON CONFLICT (actor_id) DO NOTHING
 				RETURNING actor_id`)
 			return (inserted as unknown as unknown[]).length > 0
@@ -544,6 +527,7 @@ export class BriefingEmailScheduler {
 			SET email_digest_enabled = true,
 				email_onboarding_step = ${counter},
 				email_last_sent_on = ${localDate}::date,
+				lifecycle_sent = lifecycle_sent || jsonb_build_object('digest_headed', ${headedJson}::text),
 				marketplace_pick_last_sent_on = COALESCE(${pickOn}::date, marketplace_pick_last_sent_on),
 				updated_at = now()
 			WHERE actor_id = ${row.actorId}
@@ -564,11 +548,14 @@ export class BriefingEmailScheduler {
 					AND email_last_sent_on = ${localDate}::date`)
 			return
 		}
+		const previousHeaded = row.emailLastHeaded ? JSON.stringify(row.emailLastHeaded) : null
 		await this.db.execute(sql`
 			UPDATE notification_preferences
 			SET email_digest_enabled = ${row.emailDigestEnabled}::boolean,
 				email_onboarding_step = ${row.emailOnboardingStep},
 				email_last_sent_on = ${row.emailLastSentOn}::date,
+				lifecycle_sent = CASE WHEN ${previousHeaded}::text IS NULL THEN lifecycle_sent - 'digest_headed'
+					ELSE lifecycle_sent || jsonb_build_object('digest_headed', ${previousHeaded}::text) END,
 				marketplace_pick_last_sent_on = ${row.marketplacePickLastSentOn}::date
 			WHERE actor_id = ${row.actorId}
 				AND email_onboarding_step = ${counter}

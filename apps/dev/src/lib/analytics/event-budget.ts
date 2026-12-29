@@ -57,6 +57,8 @@ const TIER1_EXACT = new Set([
 	// whether the mail was used beyond card answers. Never sampled or capped.
 	'email_opened',
 	'email_clicked',
+	// Yes or No under "Was this useful?" in the daily mail: the usefulness measure of the daily mail bet, a few a day at most, never sampled or capped.
+	'digest_feedback',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',

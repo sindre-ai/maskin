@@ -161,19 +161,37 @@ const EMAIL_ARRIVAL_KEY = 'maskin-email-arrival'
 // Which part of the mail the button sat in (`&block=` on the link): the summary, a flow, or the
 // Marketplace pick. Anything else is dropped.
 const EMAIL_BLOCK_KEY = 'maskin-email-arrival-block'
-const EMAIL_BLOCKS = ['summary', 'flow', 'pick'] as const
+// The daily mail names the part of the mail a link sits in: its security card, the new and waiting
+// cards, the "more waiting" link, the Open button (summary) and the footer.
+const EMAIL_BLOCKS = [
+	'summary',
+	'flow',
+	'pick',
+	'security',
+	'new',
+	'waiting',
+	'more',
+	'footer',
+] as const
+// The card a mail link opened (`/objects/<id>`), so only that card's answer counts as answered
+// from the mail. A link to the workspace home names none: any card answered after it counts.
+const EMAIL_OBJECT_KEY = 'maskin-email-arrival-object'
+const OBJECT_PATH =
+	/\/objects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i
 export type EmailReturnVia =
 	| 'app_active'
 	| 'foryou_card_shown'
 	| 'foryou_card_action'
 	| 'foryou_card_marked_read'
 
-function noteEmailArrival(search: string): void {
+function noteEmailArrival(search: string, pathname = ''): void {
 	try {
 		const params = new URLSearchParams(search)
 		if (params.get('surface') !== 'email') return
 		if (sessionStorage.getItem(EMAIL_ARRIVAL_KEY) === null) {
 			sessionStorage.setItem(EMAIL_ARRIVAL_KEY, 'pending')
+			const objectId = OBJECT_PATH.exec(pathname)?.[1]
+			if (objectId) sessionStorage.setItem(EMAIL_OBJECT_KEY, objectId.toLowerCase())
 			const block = params.get('block')
 			if (EMAIL_BLOCKS.some((b) => b === block))
 				sessionStorage.setItem(EMAIL_BLOCK_KEY, block as string)
@@ -183,7 +201,8 @@ function noteEmailArrival(search: string): void {
 	}
 }
 
-if (typeof window !== 'undefined') noteEmailArrival(window.location.search)
+if (typeof window !== 'undefined')
+	noteEmailArrival(window.location.search, window.location.pathname)
 
 // Returns true when it sent the event.
 export function trackEmailReturn(via: EmailReturnVia, search?: string): boolean {
@@ -198,6 +217,39 @@ export function trackEmailReturn(via: EmailReturnVia, search?: string): boolean 
 	}
 	trackEvent('email_return', block ? { via, block } : { via })
 	return true
+}
+
+/**
+ * True when this card was reached through a link in the daily mail: the session arrived with
+ * `?surface=email`, and either the link opened this very card or it opened no particular card.
+ * Read by the card-answer event, so its `surface` property says `email` for an answer that came
+ * from the mail.
+ */
+export function cameFromEmail(cardId: string): boolean {
+	try {
+		if (sessionStorage.getItem(EMAIL_ARRIVAL_KEY) === null) return false
+		const opened = sessionStorage.getItem(EMAIL_OBJECT_KEY)
+		return opened === null || opened === cardId.toLowerCase()
+	} catch {
+		return false
+	}
+}
+
+/**
+ * The answer a mail button chose, from `?surface=email&answer=<option id>` on the page address, or
+ * null. The card only marks that option; the person still taps it to confirm, nothing is posted.
+ */
+export function emailAnswerHint(search?: string): string | null {
+	try {
+		const params = new URLSearchParams(
+			search ?? (typeof window === 'undefined' ? '' : window.location.search),
+		)
+		if (params.get('surface') !== 'email') return null
+		const answer = params.get('answer')
+		return answer && /^[a-z0-9_]{1,80}$/.test(answer) ? answer : null
+	} catch {
+		return null
+	}
 }
 
 // A person who opened the app by clicking a browser (Web Push) notification. The server
@@ -1136,6 +1188,9 @@ export function trackForyouCardAction(p: {
 		action_id: p.action_id,
 		seconds_to_action: p.seconds_to_action ?? null,
 		session_id: p.session_id ?? null,
+		// An answer that came from a link in the daily mail says so. Every other web answer keeps
+		// the `web` surface the client adds to every event.
+		...(cameFromEmail(p.card_id) ? { surface: 'email' } : {}),
 		// A person tapped. The card whose default was carried out at its deadline is counted
 		// server-side, as foryou_card_default_applied with this set to true.
 		answered_by_default: false,
