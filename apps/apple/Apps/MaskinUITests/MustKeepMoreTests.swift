@@ -38,8 +38,8 @@ final class MustKeepMoreTests: XCTestCase {
 
 	// MARK: Helpers
 
-	/// The Chats list row for a chat. A row is one element whose label reads "names, title, preview", so the
-	/// title is not a text of its own for group chats; a direct message row still shows its name as a text.
+	/// The Chats list row for a chat. A row is one element whose label reads "subject, names" (no preview), so the
+	/// subject is not a text of its own; a chat with no subject still shows its name as a text.
 	/// Lists load lazily: scroll if the row is not on screen yet. Leaves a screenshot and tree when it is missing.
 	private func chatRow(_ title: String) -> XCUIElement {
 		let byText = app.staticTexts[title].firstMatch
@@ -65,25 +65,6 @@ final class MustKeepMoreTests: XCTestCase {
 		tab.tap()
 		let row = chatRow(title)
 		XCTAssertTrue(row.exists, "chat row '\(title)' in the Chats list")
-		row.tap()
-	}
-
-	/// A chat with one other person is listed under that person's name, not its title, and more than one chat can
-	/// share the name (Chief of Staff). Find its row by the name plus the last message shown as the preview.
-	/// Scrolls if the row is not on screen yet; leaves a screenshot and tree when it is missing.
-	private func openChat(with name: String, preview: String) {
-		let tab = app.tabBars.buttons["Chats"]
-		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
-		tab.tap()
-		let row = app.descendants(matching: .any).matching(
-			NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, preview)
-		).firstMatch
-		for round in 0..<5 where !row.exists {
-			_ = row.waitForExistence(timeout: round == 0 ? 10 : 2)
-			if !row.exists { app.swipeUp() }
-		}
-		if !row.exists { dumpScreen("chats-list-missing-\(preview.prefix(12).replacingOccurrences(of: " ", with: "-"))") }
-		XCTAssertTrue(row.exists, "chat row for \(name) showing '\(preview)' in the Chats list")
 		row.tap()
 	}
 
@@ -150,7 +131,7 @@ final class MustKeepMoreTests: XCTestCase {
 	/// Contoso renewal chat: a message with two replies, the first from the Chief of Staff (an agent). Opening
 	/// the thread shows the agent's words. The agent reply is the part MK-04 (a thread of people) does not cover.
 	func testMK10_AgentReplyInThreadIsReachable() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		let pill = app.buttons.matching(NSPredicate(format: "label CONTAINS '2 replies'")).firstMatch
 		expectExists(pill, "the root message shows a '2 replies' pill", dump: "mk10-pill")
@@ -295,7 +276,7 @@ final class MustKeepMoreTests: XCTestCase {
 	/// of yours sits below it). The words go back into the field under "Editing message", and sending the
 	/// change shows the new words with the "edited" mark.
 	func testMK15a_EditOwnMessage() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		expectExists(
 			anyLabel(containing: "Draft the counter offer for Contoso"), "the chat shows your newer message", dump: "mk15a-newer")
@@ -362,7 +343,7 @@ final class MustKeepMoreTests: XCTestCase {
 	/// The reply bar shows the "Editing message" strip with the reply's words in it; changing them and tapping
 	/// Send shows the new words in the thread. The first reply (the agent's) is not yours, so it is not touched.
 	func testMK19_EditOwnReplyInThread() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		let pill = app.buttons.matching(NSPredicate(format: "label CONTAINS '2 replies'")).firstMatch
 		expectExists(pill, "the root message shows a '2 replies' pill", dump: "mk19-pill")
@@ -393,7 +374,7 @@ final class MustKeepMoreTests: XCTestCase {
 
 	/// MK-15b: a message's menu offers quick reactions; picking an emoji puts a count chip under the message.
 	func testMK15b_ReactToMessage() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		let message = anyLabel(containing: "Contoso asked for a 12-month term")
 		expectExists(message, "the chat shows the Chief of Staff's first message", dump: "mk15b-message")
@@ -408,7 +389,7 @@ final class MustKeepMoreTests: XCTestCase {
 	/// MK-15c: a message the server refused stays in the chat as "Not sent", and its menu offers Delete. The demo
 	/// server refuses any text with REJECT in it. The app has no delete for a message that was sent.
 	func testMK15c_DeleteUnsentMessage() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		let field = composerField()
 		XCTAssertTrue(field.waitForExistence(timeout: 15), "the chat shows its message field")
