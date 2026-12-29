@@ -11,6 +11,7 @@ import { recordEventReturning } from '../../lib/events/record-event'
 import { DecisionEvidenceSweep } from '../../services/decision-evidence-sweep'
 import { insertActor, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 const { callLlmMock } = vi.hoisted(() => ({ callLlmMock: vi.fn() }))
 vi.mock('../../services/llm-call', async (importOriginal) => ({
@@ -63,10 +64,12 @@ describe('decision evidence', () => {
 
 	/** Moves an event's clock back, so "7 days ago" can be told apart from "now". */
 	const age = async (eventId: number, daysAgo: number) =>
-		await db
-			.update(events)
-			.set({ createdAt: new Date(Date.now() - daysAgo * DAY_MS) })
-			.where(eq(events.id, eventId))
+		await withHistoryUnlocked(db, () =>
+			db
+				.update(events)
+				.set({ createdAt: new Date(Date.now() - daysAgo * DAY_MS) })
+				.where(eq(events.id, eventId)),
+		)
 
 	describe('marks', () => {
 		it('lists a mark once, in a fixed order, and ignores anything else', () => {
