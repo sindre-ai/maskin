@@ -42,6 +42,10 @@ vi.mock('@/hooks/use-sessions', () => ({
 	}),
 }))
 
+vi.mock('@/hooks/use-object-session-activity', () => ({
+	useObjectSessionActivity: () => ({ data: undefined }),
+}))
+
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: () => ({ data: [{ id: 'agent-1', name: 'Developer', type: 'agent' }] }),
 	useActor: (id: string) => ({
@@ -75,6 +79,56 @@ describe('ObjectStateBanner', () => {
 			'href',
 			`/${WS}/sessions/sess-1`,
 		)
+	})
+
+	it('says when a stalled task was claimed and that nothing came since', () => {
+		render(
+			<ObjectStateBanner
+				object={buildObjectResponse({ type: 'task', status: 'in_progress', driver: 'agent-1' })}
+				workspaceId={WS}
+				workState={ready({
+					state: 'stalled',
+					line: 'Silent for 2 days',
+					stalledMs: 2 * 24 * 60 * 60 * 1000,
+				})}
+				onAnswer={vi.fn()}
+			/>,
+		)
+		expect(
+			screen.getByText(/Developer claimed this 2 days ago\. No update since\./),
+		).toBeInTheDocument()
+	})
+
+	it('lists at most three running tasks on a bet, then how many more', () => {
+		const tasks = ['a', 'b', 'c', 'd', 'e'].map((id) =>
+			buildObjectResponse({ id, type: 'task', title: `Task ${id}`, activeSessionId: `s-${id}` }),
+		)
+		render(
+			<ObjectStateBanner
+				object={buildObjectResponse({ type: 'bet' })}
+				workspaceId={WS}
+				workState={ready(
+					{
+						state: 'working',
+						line: '5 tasks running',
+						stalledMs: null,
+						total: 5,
+						done: 0,
+						byState: {
+							working: tasks.map((t) => ({ id: t.id }) as never),
+							waiting: [],
+							stalled: [],
+							idle: [],
+							done: [],
+						},
+					},
+					{ tasks },
+				)}
+				onAnswer={vi.fn()}
+			/>,
+		)
+		expect(screen.getAllByRole('link', { name: 'Open session' })).toHaveLength(3)
+		expect(screen.getByText('+ 2 more')).toBeInTheDocument()
 	})
 
 	it('shows the queued line with a clock and no spinner', () => {
@@ -119,7 +173,7 @@ describe('ObjectStateBanner', () => {
 		expect(screen.queryByRole('button', { name: /ask for an update/i })).not.toBeInTheDocument()
 	})
 
-	it('shows Answer for an open ask and calls the handler', () => {
+	it('shows Answer it for an open ask and calls the handler', () => {
 		const onAnswer = vi.fn()
 		render(
 			<ObjectStateBanner
@@ -131,7 +185,7 @@ describe('ObjectStateBanner', () => {
 			/>,
 		)
 		expect(screen.getByText('Developer asks')).toBeInTheDocument()
-		fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
+		fireEvent.click(screen.getByRole('button', { name: 'Answer it' }))
 		expect(onAnswer).toHaveBeenCalledTimes(1)
 	})
 
@@ -206,14 +260,36 @@ describe('ObjectStateBanner', () => {
 })
 
 describe('WorkStateChip', () => {
-	it('carries the state as a word and in its label', () => {
+	it('is a button with the state as a word and in its label, and opens the popover', () => {
+		const object = buildObjectResponse({ type: 'task', status: 'in_progress' })
 		render(
 			<WorkStateChip
+				object={object}
+				workspaceId={WS}
 				workState={ready({ state: 'stalled', line: 'Silent for 3 days', stalledMs: 1 })}
 			/>,
 		)
-		expect(
-			screen.getByRole('img', { name: 'Work state: stalled. Silent for 3 days.' }),
-		).toHaveTextContent('Stalled')
+		const chip = screen.getByRole('button', {
+			name: 'Work state: stalled. Silent for 3 days. Show details',
+		})
+		expect(chip).toHaveTextContent('Stalled')
+		fireEvent.click(chip)
+		expect(screen.getByRole('dialog', { name: 'Work state details' })).toBeInTheDocument()
+	})
+
+	it('stays a plain word with Retry when the lookup failed', () => {
+		const retry = vi.fn()
+		render(
+			<WorkStateChip
+				object={buildObjectResponse({ type: 'bet' })}
+				workspaceId={WS}
+				workState={{ status: 'unknown', result: null, tasks: [], parentBet: null, retry }}
+				onRetry={retry}
+			/>,
+		)
+		expect(screen.getByRole('img', { name: 'Work state: unknown.' })).toHaveTextContent('Unknown')
+		expect(screen.queryByRole('button', { name: /show details/i })).not.toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+		expect(retry).toHaveBeenCalledTimes(1)
 	})
 })

@@ -1,3 +1,4 @@
+import { MicroHeading } from '@/components/shared/micro-heading'
 import type { BetProgress } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 
@@ -59,6 +60,7 @@ const SEGMENTS = [
 	{ key: 'done', label: 'done', className: 'bg-success' },
 	{ key: 'working', label: 'working', className: 'bg-violet' },
 	{ key: 'waiting', label: 'waiting on a person', className: 'bg-error' },
+	{ key: 'stalled', label: 'stalled', className: 'bg-warning' },
 	{ key: 'notStarted', label: 'not started', className: 'bg-muted-foreground/30' },
 ] as const
 
@@ -80,13 +82,7 @@ export function BetProgressCard({
 			aria-labelledby="bet-progress-heading"
 			className={cn('flex flex-col gap-2', className)}
 		>
-			<h2
-				id="bet-progress-heading"
-				className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
-			>
-				Progress
-				<span aria-hidden="true" className="h-px flex-1 bg-border" />
-			</h2>
+			<MicroHeading id="bet-progress-heading">Progress</MicroHeading>
 			{progress.total === 0 ? (
 				<p className="text-sm text-muted-foreground">No tasks yet</p>
 			) : (

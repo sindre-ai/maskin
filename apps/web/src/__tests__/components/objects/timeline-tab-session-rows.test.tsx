@@ -84,6 +84,36 @@ describe('TimelineTab structured session rows', () => {
 		expect(screen.queryByText(/unknown/i)).toBeNull()
 	})
 
+	it('shows a running session as one live row, with no started row beside it', () => {
+		vi.mocked(useFeatureFlag).mockReturnValue(true)
+		vi.mocked(useObjectSessionActivity).mockReturnValue({
+			data: {
+				sessions: [
+					{
+						session_id: 'live',
+						agent_id: 'agent-1',
+						status: 'running',
+						started_at: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
+						finished_at: null,
+						outcome: null,
+						failure_reason: null,
+						result: null,
+						logs_kept: true,
+					},
+				],
+			},
+		} as never)
+		render(<TimelineTab object={object} />, { wrapper: createWorkspaceWrapper() })
+
+		const rows = screen.getAllByTestId('session-row')
+		expect(rows).toHaveLength(1)
+		expect(rows[0]).toHaveAttribute('data-phase', 'live')
+		expect(screen.getByText('is working on this')).toBeInTheDocument()
+		expect(screen.getByText('now')).toBeInTheDocument()
+		expect(screen.getByText(/for 12 min/)).toBeInTheDocument()
+		expect(screen.queryByText('started a session')).toBeNull()
+	})
+
 	it('with the flag off, renders as before and never asks for the session activity', () => {
 		vi.mocked(useFeatureFlag).mockReturnValue(false)
 		render(<TimelineTab object={object} />, { wrapper: createWorkspaceWrapper() })

@@ -4,7 +4,7 @@ import { IndicatorBadgeRow } from '@/components/shared/indicator-badge'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { TypeBadge } from '@/components/shared/type-badge'
-import { WorkStatePopover } from '@/components/shared/work-state-popover'
+import { WorkStatePopover, workStateLine } from '@/components/shared/work-state-popover'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useStar } from '@/hooks/use-star'
 import { isActive, isRunning } from '@/lib/agent-status'
@@ -103,6 +103,20 @@ export function ListRow({
 			? `${rawAskText.slice(0, ASK_LINE_TITLE_MAX).trimEnd()}…`
 			: rawAskText
 	const extraAskCount = hasPendingAsk ? Math.max(0, (pendingAskCount ?? 1) - 1) : 0
+	// The muted work state line under the title ("Developer, session running", "Silent for 2 days").
+	// An open ask line takes its place. A working task names its driver, who is the agent on it.
+	const showsWorkState =
+		!!workStatePopover &&
+		!!betStatus &&
+		!!showBetStatusIndicator &&
+		(betStatus.state !== 'idle' || !!betStatus.workState)
+	const baseWorkLine = betStatus ? (betStatus.mutedLine ?? workStateLine(betStatus)) : null
+	const workLine =
+		showsWorkState && !hasPendingAsk && baseWorkLine
+			? object.type !== 'bet' && betStatus?.state === 'progressing' && driver
+				? `${driver.name}, ${baseWorkLine.charAt(0).toLowerCase()}${baseWorkLine.slice(1)}`
+				: baseWorkLine
+			: null
 	// D2 · Working ring. The ring is present for any active session (isActive) so a
 	// queued agent never reads idle, but it only spins for isRunning; pending and
 	// queued draw the dashed static ring. `activeSessionId != null` is not enough
@@ -319,7 +333,22 @@ export function ListRow({
 						)}
 					</p>
 				)}
-				{betProgress && <BetProgressLine progress={betProgress} />}
+				{workLine ? (
+					<p
+						data-testid="work-state-line"
+						className="truncate text-xs leading-snug text-muted-foreground"
+					>
+						{workLine}
+						{betProgress && betProgress.total > 0 && (
+							<span className="tabular-nums sm:hidden">
+								{' · '}
+								{betProgress.done}/{betProgress.total} done
+							</span>
+						)}
+					</p>
+				) : (
+					betProgress && <BetProgressLine progress={betProgress} />
+				)}
 				{priorStatus && (
 					<p className="truncate text-xs leading-snug text-muted-foreground">
 						was {priorStatus.replace(/_/g, ' ')}

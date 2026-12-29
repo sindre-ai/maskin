@@ -50,13 +50,13 @@ describe('sessionActivityToRows', () => {
 		}
 	})
 
-	it('gives a live session only a started row, and puts the Last output box on the newest session', () => {
+	it('gives a live session one live row, and puts the Last output box on the newest session', () => {
 		const rows = sessionActivityToRows([
 			session({ session_id: 'live', outcome: null, finished_at: null, status: 'running' }),
 			session({ session_id: 'old' }),
 		])
 		expect(rows.map((r) => `${r.sessionId}:${r.phase}:${r.carriesLastOutput}`)).toEqual([
-			'live:started:true',
+			'live:live:true',
 			'old:started:false',
 			'old:finished:false',
 		])

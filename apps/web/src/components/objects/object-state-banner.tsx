@@ -1,12 +1,16 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { LastOutputBox } from '@/components/shared/last-output-box'
+import { WorkStatePopover } from '@/components/shared/work-state-popover'
 import { Button } from '@/components/ui/button'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useDuration } from '@/hooks/use-duration'
+import { useObjectSessionActivity } from '@/hooks/use-object-session-activity'
 import type { ObjectWorkState } from '@/hooks/use-object-work-state'
 import { useSession } from '@/hooks/use-sessions'
 import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDurationCoarse } from '@/lib/format-duration'
+import { toPopoverResult } from '@/lib/object-work-state-result'
 import { type WorkState, formatAge } from '@/lib/work-state'
 import { Link } from '@tanstack/react-router'
 import { Check, CircleHelp, Clock, MessageCircleQuestion } from 'lucide-react'
@@ -57,34 +61,55 @@ function ariaLabel(state: WorkState | 'unknown', line: string | null): string {
 
 /**
  * The work state on the meta line, after the Status pill. A word beside a static dot, so colour is
- * never the only signal. Static: the popover that opens from it belongs to a later task.
+ * never the only signal. Once the state is known it is a button that opens the same popover as the
+ * Objects list (state, agent, start, Last output, Open session). While the lookup failed it is a
+ * plain word with Retry.
  */
 export function WorkStateChip({
+	object,
+	workspaceId,
 	workState,
 	onRetry,
 }: {
+	object: ObjectResponse
+	workspaceId: string
 	workState: ObjectWorkState
 	onRetry?: () => void
 }) {
 	if (workState.status === 'loading') return null
 	const state: WorkState | 'unknown' = workState.result?.state ?? 'unknown'
 	const line = workState.result?.line ?? null
+	const popoverResult = toPopoverResult(object, workState)
+	const face = (
+		<>
+			<span
+				aria-hidden="true"
+				className={cn('inline-block size-2 shrink-0 rounded-full', DOT[state])}
+			/>
+			{WORK_STATE_WORD[state]}
+		</>
+	)
+	const chipClass = cn(
+		'inline-flex items-center gap-1.5 rounded-[7px] px-2 py-[3px] font-semibold',
+		CHIP_TONE[state],
+	)
 	return (
 		<span className="inline-flex items-center gap-1.5">
-			<span
-				role="img"
-				aria-label={ariaLabel(state, line)}
-				className={cn(
-					'inline-flex items-center gap-1.5 rounded-[7px] px-2 py-[3px] font-semibold',
-					CHIP_TONE[state],
-				)}
-			>
-				<span
-					aria-hidden="true"
-					className={cn('inline-block size-2 shrink-0 rounded-full', DOT[state])}
-				/>
-				{WORK_STATE_WORD[state]}
-			</span>
+			{popoverResult ? (
+				<WorkStatePopover
+					result={popoverResult}
+					object={object}
+					workspaceId={workspaceId}
+					className={cn(chipClass, 'text-xs leading-[inherit] hover:opacity-90')}
+					ariaLabel={`${ariaLabel(state, line)} Show details`}
+				>
+					{face}
+				</WorkStatePopover>
+			) : (
+				<span role="img" aria-label={ariaLabel(state, line)} className={chipClass}>
+					{face}
+				</span>
+			)}
 			{state === 'unknown' && onRetry && (
 				<button
 					type="button"
@@ -134,6 +159,9 @@ function SessionLink({
 	)
 }
 
+/** A bet banner lists this many running tasks, then "+ N more", so a busy bet cannot grow it without limit. */
+const MAX_RUNNING_ROWS = 3
+
 /** One running task under a bet banner: agent, task, how long, and its own Open session. */
 function RunningTaskRow({ task, workspaceId }: { task: ObjectResponse; workspaceId: string }) {
 	const agent = useSessionAgent(task.activeSessionId, workspaceId)
@@ -179,6 +207,21 @@ function Glyph({ state, queued }: { state: WorkState | 'unknown'; queued: boolea
 		<span
 			aria-hidden="true"
 			className={cn('ml-1 mr-0.5 inline-block size-2 shrink-0 rounded-full', DOT[state])}
+		/>
+	)
+}
+
+/** The Last output line under a stalled task banner: the newest session's last line, only while its log is kept. */
+function StalledLastOutput({ objectId, workspaceId }: { objectId: string; workspaceId: string }) {
+	const { data: activity } = useObjectSessionActivity(workspaceId, objectId)
+	const latest = activity?.sessions[0]
+	if (!latest) return null
+	return (
+		<LastOutputBox
+			sessionId={latest.session_id}
+			workspaceId={workspaceId}
+			logsKept={latest.logs_kept}
+			className="mt-2 bg-background/60"
 		/>
 	)
 }
@@ -262,13 +305,14 @@ export function ObjectStateBanner({
 		if (isBet) {
 			const running = result?.byState?.working ?? []
 			lead = `${running.length} ${running.length === 1 ? 'task' : 'tasks'} running`
+			const runningTasks = workState.tasks.filter((t) => running.some((r) => r.id === t.id))
+			const hidden = runningTasks.length - MAX_RUNNING_ROWS
 			rows = (
 				<ul className="mt-2 space-y-1.5">
-					{workState.tasks
-						.filter((t) => running.some((r) => r.id === t.id))
-						.map((task) => (
-							<RunningTaskRow key={task.id} task={task} workspaceId={workspaceId} />
-						))}
+					{runningTasks.slice(0, MAX_RUNNING_ROWS).map((task) => (
+						<RunningTaskRow key={task.id} task={task} workspaceId={workspaceId} />
+					))}
+					{hidden > 0 && <li className="text-[12px] text-muted-foreground">+ {hidden} more</li>}
 				</ul>
 			)
 		} else {
@@ -294,7 +338,7 @@ export function ObjectStateBanner({
 					className="h-7 shrink-0 rounded-lg px-3 text-[12px] font-semibold"
 					data-ask-answer
 				>
-					Answer
+					Answer it
 				</Button>
 			)
 		} else if (isBet) {
@@ -316,10 +360,11 @@ export function ObjectStateBanner({
 			const n = result?.byState?.stalled.length ?? 0
 			text = `${line ?? 'Silent'}. ${n} claimed ${n === 1 ? 'task has' : 'tasks have'} no update.`
 		} else {
+			const quiet = result?.stalledMs != null ? formatAge(result.stalledMs) : null
 			text =
 				line === 'Last session failed'
 					? `${agentName ? `${agentName}'s` : 'The'} last session failed. No update since.`
-					: `${agentName ? `${agentName} claimed this` : 'Claimed'}. ${line ?? 'No update since'}.`
+					: `${agentName ? `${agentName} claimed this` : 'Claimed'}${quiet ? ` ${quiet} ago` : ''}. No update since.`
 			if (object.last_session) {
 				actions = (
 					<SessionLink sessionId={object.last_session.id} workspaceId={workspaceId}>
@@ -366,6 +411,9 @@ export function ObjectStateBanner({
 				{state === 'stalled' && askForUpdateSlot}
 			</div>
 			{rows}
+			{state === 'stalled' && !isBet && (
+				<StalledLastOutput objectId={object.id} workspaceId={workspaceId} />
+			)}
 		</section>
 	)
 }

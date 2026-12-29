@@ -36,7 +36,6 @@ import { deriveSidebarViewport, trackCreditLowShown, trackSidebarToggle } from '
 import type { DisplaySettingsBody, ObjectResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { computeBetProgress } from '@/lib/bet-status'
-import { cn } from '@/lib/cn'
 import { typeLabel } from '@/lib/constants'
 import type { ObjectDetailTab } from '@/lib/object-detail-tab'
 import { isUpdatedBucket } from '@/lib/objects-updated-buckets'
@@ -54,7 +53,6 @@ import { ObjectAskBanner } from './object-ask-banner'
 import { ObjectDetailBody } from './object-detail-body'
 import { getAsk } from './object-detail-fixtures'
 import { ObjectDetailBarActions, ObjectDetailIdentity } from './object-detail-header'
-import { ObjectDetailsInline, ObjectDetailsPanel } from './object-details-panel'
 import { DeleteConfirmDialog } from './object-document'
 import { ObjectPropertiesSidebar } from './object-properties-sidebar'
 import { ObjectStateBanner, WorkStateChip } from './object-state-banner'
@@ -294,7 +292,7 @@ export function ObjectDetailShell({
 		: undefined
 	const askText = liveAsk ? (liveAsk.content ?? liveAsk.title) : getAsk(object)
 
-	// Shared object page (state banner, work state chip, Details panel, Tasks): the same
+	// Shared object page (state banner, work state chip, Tasks, work state rows in the drawer): the same
 	// work-state-roll-up flag as the bet progress card, read once above. Off, the hook fetches and
 	// computes nothing and every branch below draws what main draws.
 	const sharedPage = betWorkState
@@ -647,223 +645,201 @@ export function ObjectDetailShell({
 					    the viewport while the document is short, without giving up the
 					    sticky behaviour once it grows past one screen. One 720px column,
 					    centred in the space the properties drawer leaves. */}
-					<div
-						className={cn(
-							'mx-auto flex min-h-full w-full min-w-0 flex-col',
-							sharedPage
-								? 'max-w-[720px] lg:max-w-[1040px] lg:flex-row lg:gap-10'
-								: 'max-w-[720px]',
-						)}
-					>
-						{/* Flag off this wrapper draws no box (display: contents), so the column is
-						    laid out as before. On, it is the 720px reading column beside the panel. */}
-						<div
-							className={
-								sharedPage ? 'flex min-h-full min-w-0 max-w-[720px] flex-1 flex-col' : 'contents'
-							}
-						>
-							{/* Title first, then one meta line: star, type, status, owner and the
+					<div className="mx-auto flex min-h-full w-full min-w-0 max-w-[720px] flex-col">
+						{/* Title first, then one meta line: star, type, status, owner and the
 						    quiet Origin text. The Origin panel opens under that line. */}
-							<ObjectDetailIdentity
-								object={object}
-								statuses={statuses}
-								members={members ?? []}
-								workspaceId={workspaceId}
-								creditsState={credits_state}
-								onStatusChange={handleUpdateStatus}
-								onDriverChange={handleUpdateDriver}
-								onTitleChange={handleUpdateTitle}
-								wrapMeta={sharedPage}
-								workStateChip={
-									sharedPage &&
-									(object.type === 'bet' ||
-										object.type === 'task' ||
-										workState.result?.state !== 'idle') ? (
-										<WorkStateChip workState={workState} onRetry={workState.retry} />
-									) : undefined
-								}
-								// System-written lineage — renders NOTHING when the object has no
-								// produced_by ancestor (absence contract). Needs the graph query above.
-								metaEnd={
-									<Origin
-										object={object}
-										relationships={graph?.relationships ?? []}
-										workspaceId={workspaceId}
-										variant="text"
-										expanded={originOpen}
-										onToggle={() => setOriginOpen((open) => !open)}
-									/>
-								}
-							/>
-
-							<OriginPanel
-								object={object}
-								relationships={graph?.relationships ?? []}
-								workspaceId={workspaceId}
-								expanded={originOpen}
-								onToggle={() => setOriginOpen((open) => !open)}
-							/>
-
-							{sharedPage && (
-								<ObjectDetailsInline
-									object={object}
-									workspaceId={workspaceId}
-									workState={workState}
-									className="mt-2"
-								/>
-							)}
-
-							{/* The top of the page, in this order: the open question (with Answer), the Now
-						    card with the next step, then one Done when row that carries the go-ahead. An
-						    item with none of them draws nothing here. The working agent is the Running
-						    chip on the meta line. */}
-							{sharedPage ? (
-								<div className="mt-3">
-									<ObjectStateBanner
+						<ObjectDetailIdentity
+							object={object}
+							statuses={statuses}
+							members={members ?? []}
+							workspaceId={workspaceId}
+							creditsState={credits_state}
+							onStatusChange={handleUpdateStatus}
+							onDriverChange={handleUpdateDriver}
+							onTitleChange={handleUpdateTitle}
+							wrapMeta={sharedPage}
+							workStateChip={
+								sharedPage &&
+								(object.type === 'bet' ||
+									object.type === 'task' ||
+									workState.result?.state !== 'idle') ? (
+									<WorkStateChip
 										object={object}
 										workspaceId={workspaceId}
 										workState={workState}
-										ask={
-											askText
-												? {
-														text: askText,
-														actorName: askActor?.name,
-														actorId: askActor?.id,
-														actorType: askActor?.type,
-													}
-												: null
-										}
-										onAnswer={handleAnswerLatestAsk}
-										askForUpdateSlot={
-											<AskForUpdateButton
-												object={object}
-												workspaceId={workspaceId}
-												stalledMs={workState.result?.stalledMs ?? null}
-											/>
-										}
+										onRetry={workState.retry}
+									/>
+								) : undefined
+							}
+							// System-written lineage — renders NOTHING when the object has no
+							// produced_by ancestor (absence contract). Needs the graph query above.
+							metaEnd={
+								<Origin
+									object={object}
+									relationships={graph?.relationships ?? []}
+									workspaceId={workspaceId}
+									variant="text"
+									expanded={originOpen}
+									onToggle={() => setOriginOpen((open) => !open)}
+								/>
+							}
+						/>
+
+						<OriginPanel
+							object={object}
+							relationships={graph?.relationships ?? []}
+							workspaceId={workspaceId}
+							expanded={originOpen}
+							onToggle={() => setOriginOpen((open) => !open)}
+						/>
+
+						{/* The top of the page, in this order: the open question (with Answer), the Now
+						    card with the next step, then one Done when row that carries the go-ahead. An
+						    item with none of them draws nothing here. The working agent is the Running
+						    chip on the meta line. */}
+						{sharedPage ? (
+							<div className="mt-3">
+								<ObjectStateBanner
+									object={object}
+									workspaceId={workspaceId}
+									workState={workState}
+									ask={
+										askText
+											? {
+													text: askText,
+													actorName: askActor?.name,
+													actorId: askActor?.id,
+													actorType: askActor?.type,
+												}
+											: null
+									}
+									onAnswer={handleAnswerLatestAsk}
+									askForUpdateSlot={
+										<AskForUpdateButton
+											object={object}
+											workspaceId={workspaceId}
+											stalledMs={workState.result?.stalledMs ?? null}
+										/>
+									}
+								/>
+							</div>
+						) : (
+							askText && (
+								<div className="mt-3">
+									<ObjectAskBanner
+										question={askText}
+										onAnswerClick={handleAnswerLatestAsk}
+										actorName={askActor?.name}
+										actorId={askActor?.id}
+										actorType={askActor?.type}
+										variant="line"
 									/>
 								</div>
-							) : (
-								askText && (
-									<div className="mt-3">
-										<ObjectAskBanner
-											question={askText}
-											onAnswerClick={handleAnswerLatestAsk}
-											actorName={askActor?.name}
-											actorId={askActor?.id}
-											actorType={askActor?.type}
-											variant="line"
-										/>
-									</div>
-								)
-							)}
+							)
+						)}
 
-							<PossibleDuplicateBanner
-								workspaceId={workspaceId}
-								objectId={object.id}
-								rows={pendingDuplicates}
-							/>
+						<PossibleDuplicateBanner
+							workspaceId={workspaceId}
+							objectId={object.id}
+							rows={pendingDuplicates}
+						/>
 
-							<NextStepBlock step={object.next_step} workspaceId={workspaceId} />
+						<NextStepBlock step={object.next_step} workspaceId={workspaceId} />
 
-							<DoneWhenRow
-								doneWhen={object.done_when}
-								goAhead={object.go_ahead}
-								objectId={object.id}
-								workspaceId={workspaceId}
-							/>
+						<DoneWhenRow
+							doneWhen={object.done_when}
+							goAhead={object.go_ahead}
+							objectId={object.id}
+							workspaceId={workspaceId}
+						/>
 
-							{/* v16: one column, three tabs. Link / Upload live in Related. */}
-							<Tabs
-								value={shownTab}
-								onValueChange={(v) => changeTab(v as ObjectDetailTab)}
-								className="mt-6 flex min-h-0 flex-1 flex-col"
+						{/* v16: one column, three tabs. Link / Upload live in Related. */}
+						<Tabs
+							value={shownTab}
+							onValueChange={(v) => changeTab(v as ObjectDetailTab)}
+							className="mt-6 flex min-h-0 flex-1 flex-col"
+						>
+							<TabsList
+								variant="default"
+								aria-label="Item sections"
+								className="h-auto w-full justify-start gap-6 overflow-x-auto rounded-none border-b border-border bg-transparent p-0 px-1"
 							>
-								<TabsList
-									variant="default"
-									aria-label="Item sections"
-									className="h-auto w-full justify-start gap-6 overflow-x-auto rounded-none border-b border-border bg-transparent p-0 px-1"
-								>
-									<TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
-										Overview
-									</TabsTrigger>
-									<TabsTrigger value="related" className={TAB_TRIGGER_CLASS}>
-										Related
-										<TabCount count={relatedCount} />
-									</TabsTrigger>
-									<TabsTrigger value="activity" className={TAB_TRIGGER_CLASS}>
-										Activity
-										<TabCount count={activityCount} />
-									</TabsTrigger>
-									{viewTabs.map((view) => (
-										<TabsTrigger key={view.fileId} value={view.value} className={TAB_TRIGGER_CLASS}>
-											{view.name}
-										</TabsTrigger>
-									))}
-								</TabsList>
-
-								<TabsContent value="overview" className="mt-0">
-									<ObjectDetailBody
-										object={object}
-										workspaceId={workspaceId}
-										onContentChange={handleUpdateContent}
-									/>
-									{betProgress && <BetProgressCard progress={betProgress} className="mt-6" />}
-									{sharedPage && (
-										<ObjectTasksSection workspaceId={workspaceId} workState={workState} />
-									)}
-								</TabsContent>
-								<TabsContent value="related" className="mt-0">
-									<RelatedTab object={object} />
-								</TabsContent>
-								<TabsContent value="activity" className="mt-0">
-									<TimelineTab object={object} focusCommentId={focusCommentId} />
-								</TabsContent>
+								<TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
+									Overview
+								</TabsTrigger>
+								<TabsTrigger value="related" className={TAB_TRIGGER_CLASS}>
+									Related
+									<TabCount count={relatedCount} />
+								</TabsTrigger>
+								<TabsTrigger value="activity" className={TAB_TRIGGER_CLASS}>
+									Activity
+									<TabCount count={activityCount} />
+								</TabsTrigger>
 								{viewTabs.map((view) => (
-									<TabsContent key={view.fileId} value={view.value} className="mt-6">
-										<LoopViewTab
-											workspaceId={workspaceId}
-											fileId={view.fileId}
-											name={view.name}
-											onRename={
-												canWrite ? (name) => viewActions.rename(view.fileId, name) : undefined
-											}
-											onRemove={
-												canWrite
-													? async () => {
-															if (await viewActions.remove(view.fileId)) changeTab('overview')
-														}
-													: undefined
-											}
-											busy={viewActions.busy}
-										/>
-									</TabsContent>
+									<TabsTrigger key={view.fileId} value={view.value} className={TAB_TRIGGER_CLASS}>
+										{view.name}
+									</TabsTrigger>
 								))}
+							</TabsList>
 
-								<div aria-hidden="true" className="min-h-6 flex-1" />
+							<TabsContent value="overview" className="mt-0">
+								<ObjectDetailBody
+									object={object}
+									workspaceId={workspaceId}
+									onContentChange={handleUpdateContent}
+								/>
+								{betProgress && <BetProgressCard progress={betProgress} className="mt-6" />}
+								{sharedPage && (
+									<ObjectTasksSection workspaceId={workspaceId} workState={workState} />
+								)}
+							</TabsContent>
+							<TabsContent value="related" className="mt-0">
+								<RelatedTab object={object} />
+							</TabsContent>
+							<TabsContent value="activity" className="mt-0">
+								<TimelineTab object={object} focusCommentId={focusCommentId} />
+							</TabsContent>
+							{viewTabs.map((view) => (
+								<TabsContent key={view.fileId} value={view.value} className="mt-6">
+									<LoopViewTab
+										workspaceId={workspaceId}
+										fileId={view.fileId}
+										name={view.name}
+										onRename={
+											canWrite ? (name) => viewActions.rename(view.fileId, name) : undefined
+										}
+										onRemove={
+											canWrite
+												? async () => {
+														if (await viewActions.remove(view.fileId)) changeTab('overview')
+													}
+												: undefined
+										}
+										busy={viewActions.busy}
+									/>
+								</TabsContent>
+							))}
 
-								{/* The composer is pinned under every tab, in one bar with the mode
+							<div aria-hidden="true" className="min-h-6 flex-1" />
+
+							{/* The composer is pinned under every tab, in one bar with the mode
 							    chip inside it. The solid backing and the short fade above it keep
 							    body text from showing behind the bar. */}
-								<div
-									ref={composerRef}
-									className="sticky bottom-0 z-[6] mt-1.5 bg-gradient-to-t from-background from-70% to-transparent pb-4 pt-6"
-								>
-									<ItemComposer
-										object={object}
-										workspaceId={workspaceId}
-										focusRef={answerRef}
-										focusOnMountRef={focusAfterTabRef}
-										mode={composerMode}
-										onModeChange={setComposerMode}
-										onPosted={handleCommentPosted}
-									/>
-								</div>
-							</Tabs>
-						</div>
-						{sharedPage && (
-							<ObjectDetailsPanel object={object} workspaceId={workspaceId} workState={workState} />
-						)}
+							<div
+								ref={composerRef}
+								className="sticky bottom-0 z-[6] mt-1.5 bg-gradient-to-t from-background from-70% to-transparent pb-4 pt-6"
+							>
+								<ItemComposer
+									object={object}
+									workspaceId={workspaceId}
+									focusRef={answerRef}
+									focusOnMountRef={focusAfterTabRef}
+									mode={composerMode}
+									onModeChange={setComposerMode}
+									onPosted={handleCommentPosted}
+								/>
+							</div>
+						</Tabs>
 					</div>
 				</div>
 			</div>
@@ -880,6 +856,7 @@ export function ObjectDetailShell({
 					relationships={sidebarRelationships}
 					members={members}
 					onUpdateDriver={handleUpdateDriver}
+					workState={sharedPage ? workState : undefined}
 				/>
 			</PropertiesSidebarProvider>
 

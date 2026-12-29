@@ -4,13 +4,16 @@ import type { EventResponse, ObjectSessionActivityRow } from '@/lib/api'
  * The structured session rows of the Timeline (work-state-roll-up flag). Pure: built from what
  * the server already returns, nothing is stored for them.
  *
- * - "Started a session" comes from the session's own start time. No event exists for it.
+ * - A running session is one live row, "<agent> is working on this" (spec, live rows). It is the
+ *   only row built from a session that has not ended.
+ * - "Started a session" comes from the session's own start time. No event exists for it. It is
+ *   drawn only for a session that has ended, next to its "finished" row.
  * - "Finished a session" and "Session ended without a result" come from the session's settle
  *   event, joined to the object on the server (GET /objects/:id/session-activity).
  * - A session event with no linked object (cron and direct starts, seen on a flow page) keeps the
  *   agent and a Session chip and links to no object. It never reads as unknown.
  */
-export type SessionRowPhase = 'started' | 'finished' | 'ended-without-result'
+export type SessionRowPhase = 'live' | 'started' | 'finished' | 'ended-without-result'
 
 export interface SessionTimelineRow {
 	kind: 'session'
@@ -49,10 +52,10 @@ export function sessionActivityToRows(sessions: ObjectSessionActivityRow[]): Ses
 			...base,
 			key: `session-start-${session.session_id}`,
 			time: session.started_at,
-			phase: 'started',
+			phase: finished ? 'started' : 'live',
 			failureReason: null,
 			result: null,
-			// A live session shows its last output under the started row; once it ended, the
+			// A live session shows its last output under its live row; once it ended, the
 			// finished row carries it.
 			carriesLastOutput: newest && !finished,
 		})
@@ -119,6 +122,7 @@ export function sessionEventToRow(event: EventResponse): SessionTimelineRow | nu
 }
 
 export const SESSION_ROW_SENTENCE: Record<SessionRowPhase, string> = {
+	live: 'is working on this',
 	started: 'started a session',
 	finished: 'finished a session',
 	'ended-without-result': 'session ended without a result',

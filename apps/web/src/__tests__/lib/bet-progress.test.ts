@@ -28,6 +28,7 @@ describe('computeBetProgress', () => {
 			done: 0,
 			working: 0,
 			waiting: 0,
+			stalled: 0,
 			notStarted: 0,
 		})
 	})
@@ -52,15 +53,32 @@ describe('computeBetProgress', () => {
 		expect(result.done).toBe(1)
 	})
 
-	it('splits open tasks into working, waiting and not started, adding up to the total', () => {
-		const result = computeBetProgress([
-			task({ id: 'a', status: 'in_progress', activeSessionId: 's1' }),
-			task({ id: 'b', status: 'in_progress' }),
-			task({ id: 'c', status: 'todo', metadata: { human_decision: true } }),
-			task({ id: 'd', status: 'backlog' }),
-			task({ id: 'e', status: 'done' }),
-		])
-		expect(result).toEqual({ total: 5, done: 1, working: 1, waiting: 1, notStarted: 2 })
+	it('splits open tasks into working, waiting, stalled and not started, adding up to the total', () => {
+		const now = new Date('2026-07-02T14:00:00Z')
+		const result = computeBetProgress(
+			[
+				task({ id: 'a', status: 'in_progress', activeSessionId: 's1' }),
+				// Claimed, no session, updated an hour ago: not stalled yet.
+				task({ id: 'b', status: 'in_progress' }),
+				task({ id: 'c', status: 'todo', metadata: { human_decision: true } }),
+				task({ id: 'd', status: 'backlog' }),
+				task({ id: 'e', status: 'done' }),
+				// Claimed, no session, silent for two days: stalled.
+				task({ id: 'f', status: 'in_review', updatedAt: '2026-06-30T13:00:00Z' }),
+			],
+			now,
+		)
+		expect(result).toEqual({
+			total: 6,
+			done: 1,
+			working: 1,
+			waiting: 1,
+			stalled: 1,
+			notStarted: 2,
+		})
+		expect(result.done + result.working + result.waiting + result.stalled + result.notStarted).toBe(
+			result.total,
+		)
 	})
 
 	it('ignores children that are not tasks', () => {
