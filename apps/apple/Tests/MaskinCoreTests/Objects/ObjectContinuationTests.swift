@@ -62,6 +62,7 @@ struct ObjectContinuationTests {
 		#expect(request.value(forHTTPHeaderField: "X-Workspace-Id") == "7d1f0c52-0e0a-4f43-9c1e-aaaaaaaaaaaa")
 	}
 
+	@MainActor
 	@Test("only a task or a bet shows it")
 	func which() {
 		#expect(ObjectDetailStore.showsContinuation(WorkObject(id: "1", type: "bet", status: "active")))
