@@ -4,13 +4,20 @@ import MaskinUI
 import SwiftUI
 
 /// What a card face shows for a kind that is not an object: an agent or a chat. The face is the same
-/// as the object card's (tile, eyebrow, badge, title, summary, fold); only the words differ.
+/// as the object card's (tile, eyebrow, badge, title, summary, fold); only the words differ. Facts are
+/// kept for the fuller agent card only: no small card face sets them.
 struct LinkedPlaceFace {
 	struct Badge {
 		var text: String
 		var colors: MaskinColorPair
 		/// The Working mark (bars and the word) in place of the words in a capsule.
 		var working = false
+	}
+
+	struct Fact {
+		var label: String
+		var text: String?
+		var date: Date?
 	}
 
 	var target: LinkedTarget
@@ -22,6 +29,7 @@ struct LinkedPlaceFace {
 	var summary: String?
 	/// One short plain line under the summary ("2 waiting"); nil draws nothing.
 	var note: String?
+	var facts: [Fact] = []
 	/// An agent's initials avatar in place of the symbol tile: its name and the seed of its colour.
 	var avatarName: String?
 	var avatarSeed: String?
@@ -117,8 +125,11 @@ struct LinkedPlaceCard: View {
 	var tapAction: (() -> Void)?
 	var tapHint = "Opens in Maskin"
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@Environment(\.dynamicTypeSize) private var typeSize
 	@State private var folded = true
 	private let open = LinkedOpener()
+
+	private var stacked: Bool { typeSize.isAccessibilitySize }
 
 	var body: some View {
 		LinkedCardChrome {
@@ -173,6 +184,7 @@ struct LinkedPlaceCard: View {
 					Text(note).maskinText(.caption).foregroundStyle(MaskinColor.ink2).lineLimit(1)
 				}
 			}
+			ForEach(Array(face.facts.enumerated()), id: \.offset) { _, fact in self.fact(fact) }
 		}
 		.padding(.leading, MaskinSpace.s7)
 		.padding(.trailing, MaskinSpace.s7)
@@ -213,6 +225,39 @@ struct LinkedPlaceCard: View {
 			}
 		}
 	}
+
+	@ViewBuilder
+	private func fact(_ fact: LinkedPlaceFace.Fact) -> some View {
+		let labelText = Text(fact.label).maskinText(.caption).foregroundStyle(MaskinColor.ink5)
+		let value = factValue(fact)
+		if stacked {
+			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
+				labelText
+				value
+			}
+		} else {
+			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s0) {
+				labelText.frame(width: Self.factLabelWidth, alignment: .leading)
+				value
+				Spacer(minLength: 0)
+			}
+		}
+	}
+
+	@ViewBuilder
+	private func factValue(_ fact: LinkedPlaceFace.Fact) -> some View {
+		Group {
+			if let date = fact.date {
+				RelativeTime(date, style: .compact)
+			} else {
+				Text(fact.text ?? "")
+			}
+		}
+		.maskinText(.caption).foregroundStyle(MaskinColor.ink2).lineLimit(1)
+	}
+
+	/// The fixed column the facts' labels sit in.
+	private static let factLabelWidth: CGFloat = 90
 
 	private var foldButton: some View {
 		Button(action: toggle) {
