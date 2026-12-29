@@ -2538,6 +2538,22 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+	// A paid plan that starts with a Stripe trial: when it ends and the first charge as Stripe
+	// reports it. Null when the subscription is not trialing. `status` still reads active.
+	trial?: StripeTrial | null
+}
+
+export interface StripeTrial {
+	// Unix seconds.
+	ends_at: number
+	// Null when no charge is coming or Stripe could not say.
+	first_charge: {
+		amount_minor: number
+		// The same invoice before VAT; equals amount_minor when Stripe added no VAT.
+		amount_excl_tax_minor: number
+		// Lowercase ISO 4217 code.
+		currency: string
+	} | null
 }
 
 export interface BillingUsageSplit {

@@ -163,6 +163,53 @@ describe('BillingSection', () => {
 		expect(screen.queryByTestId('trial-banner')).not.toBeInTheDocument()
 	})
 
+	it('shows Trial and the first charge for a paid plan that is on a Stripe trial', async () => {
+		vi.mocked(api.billing.usage).mockResolvedValue({
+			...baseUsage,
+			plan: 'standard',
+			status: 'active',
+			hard_cap_usd_cents: 5_886,
+			stripe_customer_id: 'cus_x',
+			stripe_subscription_id: 'sub_x',
+			trial: {
+				ends_at: Date.UTC(2026, 11, 31, 10, 52) / 1000,
+				first_charge: { amount_minor: 87_700, amount_excl_tax_minor: 87_700, currency: 'dkk' },
+			},
+		})
+
+		render(
+			<TestWrapper>
+				<BillingSection workspaceId="ws-1" enterprise />
+			</TestWrapper>,
+		)
+
+		expect(await screen.findByText('Trial')).toBeInTheDocument()
+		expect(screen.queryByText('Active')).not.toBeInTheDocument()
+		expect(screen.getByText(/Trial ends 31 Dec 2026/)).toBeInTheDocument()
+		expect(screen.getByText(/First charge .*877,00.* before VAT/)).toBeInTheDocument()
+	})
+
+	it('shows Active and no trial notice for a paid plan that is not trialing', async () => {
+		vi.mocked(api.billing.usage).mockResolvedValue({
+			...baseUsage,
+			plan: 'standard',
+			status: 'active',
+			hard_cap_usd_cents: 5_886,
+			stripe_customer_id: 'cus_x',
+			stripe_subscription_id: 'sub_x',
+			trial: null,
+		})
+
+		render(
+			<TestWrapper>
+				<BillingSection workspaceId="ws-1" enterprise />
+			</TestWrapper>,
+		)
+
+		expect(await screen.findByText('Active')).toBeInTheDocument()
+		expect(screen.queryByText(/First charge/)).not.toBeInTheDocument()
+	})
+
 	it('renders Pro plan with an Ultra upgrade + Switch-to-BYO + Manage in Stripe', async () => {
 		const user = userEvent.setup()
 		vi.mocked(api.billing.usage).mockResolvedValue({
