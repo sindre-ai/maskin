@@ -3894,6 +3894,8 @@ export interface MessageQuestionAnswered {
 }
 
 export interface MessageMetadata {
+	/** Backend-owned: the outside tool (a key such as claude_code) that wrote this through MCP, shown as "via Claude". */
+	via?: string
 	attachments?: MessageAttachment[]
 	mentions?: string[]
 	context_objects?: MessageContextObject[]
