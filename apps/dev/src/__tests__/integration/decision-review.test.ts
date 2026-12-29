@@ -117,6 +117,29 @@ describe('daily review', () => {
 			expect((await statusOf(record.id)).status).toBe('decided')
 		}
 	})
+
+	it('does not ask about a Protokol decision page (type knowledge) whose review date has passed', async () => {
+		// Protokol pages are type knowledge with doc_type decision_record. The job selects objects of
+		// type decision only, so a page like this must never produce a card, even if its fields and
+		// status would otherwise qualify.
+		const { person, workspace, deciderId } = await setup({})
+		const page = await insertObject(db, workspace.id, person, {
+			type: 'knowledge',
+			status: 'decided',
+			title: 'Pick the supplier (Protokol page)',
+			metadata: {
+				doc_type: 'decision_record',
+				review_date: '2026-12-24',
+				source: 'card_answer',
+				decider: deciderId,
+			},
+		})
+		const due = await findDueDecisions(db, NOW)
+		expect(due.map((r) => r.id)).not.toContain(page.id)
+		await runDecisionReview(db, NOW)
+		expect(await commentsOn(page.id)).toHaveLength(0)
+		expect((await statusOf(page.id)).status).toBe('decided')
+	})
 })
 
 describe('the answer', () => {
