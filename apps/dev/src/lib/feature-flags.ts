@@ -88,6 +88,16 @@ export const FLAGS = {
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
 	/**
+	 * Gates "Buy usage credits" on every screen, toast and mail that stops work for lack of budget
+	 * (task [Offer top-up on every stop screen](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/2bea7f72-9bba-4131-af86-4888bdaefdef)):
+	 * the amber bar at 100%, its plan dialog, the composer notice, the stop toast and the expired
+	 * trial dialog on web, and the plan-used-up mail. Actor-scoped for the web screens
+	 * (useTopUpOffer); the mail reads it per workspace with isFlagEnabledForWorkspace. Off means
+	 * every screen and the mail say what they say today. No data, API or checkout change: the
+	 * top-up itself already exists on the Billing page. Retire once it is on for everyone.
+	 */
+	STOP_SCREEN_TOPUP: 'stop-screen-topup',
+	/**
 	 * Gates the agents in the top row of the iOS share sheet (task [Agents show as people in the iOS share sheet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e7484a53-3495-4654-b7c3-bded62fb9348)).
 	 * iOS app only, actor-scoped: read by AppRuntime before the app donates an agent to iOS. Off
 	 * means nothing new is donated and the row shows what it shows today. Retire once the row is
