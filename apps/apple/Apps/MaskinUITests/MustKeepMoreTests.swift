@@ -529,4 +529,99 @@ final class MustKeepMoreTests: XCTestCase {
 		agents.tap()
 		expectExists(anyLabel(containing: "Outreach"), "Agents lists the workspace's agents", dump: "mk22-list", timeout: 15)
 	}
+
+	// MARK: MK-23 to MK-28 The Chats list's hidden gestures and the shortcuts
+	//
+	// The gestures a person learns by doing, with no button on screen to find them by. They use two chats that
+	// only these rows read ("Gesture check", unread, and "Stalled run", which stopped), see
+	// `GESTURE_ROOMS` in `scripts/demo-server/must-keep-fixtures.mjs`. The demo server does not keep a pin,
+	// an archive or a Later, so the rows prove the gesture offers the action and that the app answers it, not
+	// that the server stored it.
+
+	/// Opens the Chats tab and returns the row of the chat once the list has loaded.
+	private func gestureRow(_ title: String) -> XCUIElement {
+		let tab = app.tabBars.buttons["Chats"]
+		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
+		tab.tap()
+		let row = chatRow(title)
+		XCTAssertTrue(row.exists, "chat row '\(title)' in the Chats list")
+		return row
+	}
+
+	/// The swipe button of this name on `row`'s line. The filter pills above the list are buttons too (All, Direct,
+	/// Unread, Working, Later), so a plain label search for "Later" can land on the pill: take the match that sits
+	/// on the row.
+	private func swipeButton(_ name: String, on row: XCUIElement) -> XCUIElement {
+		let matches = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+		let line = row.frame
+		return matches.first { $0.frame.midY >= line.minY && $0.frame.midY <= line.maxY } ?? app.buttons["no swipe button labelled \(name) on this row"]
+	}
+
+	/// MK-23: swipe a chat row to the left: Archive, Read, Pin and Later are offered; Later answers with its toast.
+	func testMK23_SwipeLeftOnChatRowOffersArchiveReadPinLater() throws {
+		let row = gestureRow("Gesture check")
+		row.swipeLeft()
+		for name in ["Archive", "Read", "Pin", "Later"] {
+			expectExists(swipeButton(name, on: row), "swiping a chat row left offers \(name)", dump: "mk23-\(name)", timeout: 5)
+		}
+		swipeButton("Later", on: row).tap()
+		expectExists(anyLabel(containing: "Moved to Later"), "Later answers with its toast", dump: "mk23-toast", timeout: 10)
+		XCTAssertTrue(app.buttons["Undo"].exists, "the toast offers Undo")
+	}
+
+	/// MK-23b: swipe a chat that stopped to the right: Retry is offered, and answers with its toast.
+	func testMK23b_SwipeRightOnStoppedChatOffersRetry() throws {
+		let row = gestureRow("Stalled run")
+		row.swipeRight()
+		let retry = swipeButton("Retry", on: row)
+		expectExists(retry, "swiping a stopped chat right offers Retry", dump: "mk23b-retry", timeout: 5)
+		retry.tap()
+		expectExists(anyLabel(containing: "Retrying"), "Retry answers with its toast", dump: "mk23b-toast", timeout: 10)
+	}
+
+	/// MK-24: long-press a chat row in the Chats list: the menu offers Archive, Later, Pin and Mark read.
+	func testMK24_LongPressChatRowShowsMenu() throws {
+		let row = gestureRow("Gesture check")
+		row.press(forDuration: 1.2)
+		for name in ["Archive", "Pin", "Mark read"] {
+			expectExists(element(labelled: name), "a long-press on a chat row offers \(name)", dump: "mk24-\(name)", timeout: 5)
+		}
+		// The Later pill above the list has the same label as the menu's Later: the menu adds a second one.
+		let laters = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Later'"))
+		if laters.count < 2 { dumpScreen("mk24-Later") }
+		XCTAssertGreaterThanOrEqual(laters.count, 2, "a long-press on a chat row offers Later (besides the Later pill)")
+	}
+
+	/// MK-25: pull the Chats list down past its top: its search field opens, and Close search closes it.
+	func testMK25_PullDownOnChatsOpensSearch() throws {
+		_ = gestureRow("Chief of Staff")
+		let field = app.textFields["Search chats"]
+		XCTAssertFalse(field.exists, "search starts closed")
+		let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+		let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+		start.press(forDuration: 0.1, thenDragTo: end)
+		expectExists(field, "pulling the Chats list down opens its search field", dump: "mk25-field", timeout: 5)
+		app.buttons["Close search"].tap()
+		XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Close search closes the field")
+	}
+
+	/// MK-27: the round + at the end of the tab bar opens the new message sheet addressed to the Chief of Staff.
+	func testMK27_PlusButtonOpensNewMessage() throws {
+		let plus = app.buttons["New chat with Chief of Staff"].firstMatch
+		expectExists(plus, "the tab bar has the + button", dump: "mk27-plus", timeout: 10)
+		plus.tap()
+		expectExists(app.buttons["Remove Chief of Staff"], "+ opens the sheet with Chief of Staff in To", dump: "mk27-sheet", timeout: 10)
+	}
+
+	/// MK-27b: Cmd N (a hardware keyboard) opens the new message sheet, with the To field empty.
+	func testMK27b_CmdNOpensNewMessage() throws {
+		app.typeKey("n", modifierFlags: .command)
+		expectExists(app.textFields["To"], "Cmd N opens the new message sheet", dump: "mk27b-cmdn", timeout: 10)
+	}
+
+	/// MK-28: Cmd K opens Search with its field.
+	func testMK28_CmdKOpensSearch() throws {
+		app.typeKey("k", modifierFlags: .command)
+		expectExists(app.searchFields.firstMatch, "Cmd K opens Search with its field", dump: "mk28-search", timeout: 10)
+	}
 }
