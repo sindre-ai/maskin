@@ -59,6 +59,21 @@ extension LinkedPlaceFace {
 			avatarName: agent.displayName, avatarSeed: agent.target.uuid)
 	}
 
+	/// The fuller agent card, for when a person taps the small one: the same face with what it is doing
+	/// now, when it was last active and its skills. Rows it has nothing for are left out.
+	init(fullAgent agent: LinkedAgent) {
+		self.init(agent: agent)
+		if let item = agent.currentItem, !item.isEmpty { facts.append(Fact(label: "Doing now", text: item)) }
+		if let date = agent.lastActive { facts.append(Fact(label: "Last active", text: nil, date: date)) }
+		if !agent.skills.isEmpty { facts.append(Fact(label: "Skills", text: Self.skillsLine(agent.skills))) }
+	}
+
+	/// The first few skill names, then how many more.
+	static func skillsLine(_ names: [String]) -> String {
+		let shown = names.prefix(3).joined(separator: ", ")
+		return names.count > 3 ? "\(shown) +\(names.count - 3)" : shown
+	}
+
 	init(chat: LinkedChat) {
 		let badge = chat.badge.map { Badge(text: $0, colors: MaskinStatus.fallback) }
 		var facts: [Fact] = []
@@ -70,11 +85,36 @@ extension LinkedPlaceFace {
 	}
 }
 
-/// The card for a linked agent.
+/// The card for a linked agent. A tap on it opens the fuller card in a sheet, whose Open button goes
+/// to the agent. Where the workspace is not known the tap opens the agent, as before.
 struct LinkedAgentCard: View {
 	let agent: LinkedAgent
+	@Environment(\.linkedItems) private var store
+	@State private var showsDetails = false
 
-	var body: some View { LinkedPlaceCard(face: LinkedPlaceFace(agent: agent)) }
+	private var webURL: URL? {
+		store?.currentWorkspaceID.map { DeepLink.agent(workspaceId: $0, id: agent.target.uuid).universalURL() }
+	}
+
+	/// Opens the sheet; nil where the workspace is not known, so the tap opens the agent.
+	private var showDetails: (() -> Void)? {
+		guard webURL != nil else { return nil }
+		return { showsDetails = true }
+	}
+
+	var body: some View {
+		LinkedPlaceCard(
+			face: LinkedPlaceFace(agent: agent), tapAction: showDetails,
+			tapHint: webURL == nil ? "Opens in Maskin" : "Shows details"
+		)
+		.sheet(isPresented: $showsDetails) {
+			if let webURL {
+				LinkedChipSheet(
+					target: agent.target, webURL: webURL,
+					card: AnyView(LinkedPlaceCard(face: LinkedPlaceFace(fullAgent: agent), preview: true)))
+			}
+		}
+	}
 }
 
 /// The card for a linked chat.
@@ -88,6 +128,11 @@ struct LinkedChatCard: View {
 /// card to one row. Every card starts folded and the fold lives in the view only.
 struct LinkedPlaceCard: View {
 	let face: LinkedPlaceFace
+	/// Drawn as the face of a sheet: always open, no fold button, and not a button itself.
+	var preview = false
+	/// What a tap on the open card does, in place of opening the target; nil opens the target.
+	var tapAction: (() -> Void)?
+	var tapHint = "Opens in Maskin"
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.dynamicTypeSize) private var typeSize
 	@State private var folded = true
@@ -97,7 +142,13 @@ struct LinkedPlaceCard: View {
 
 	var body: some View {
 		LinkedCardChrome {
-			if folded { foldedRow } else { openCard }
+			if preview {
+				content.accessibilityElement(children: .combine)
+			} else if folded {
+				foldedRow
+			} else {
+				openCard
+			}
 		}
 		.accessibilityElement(children: .contain)
 	}
@@ -106,11 +157,11 @@ struct LinkedPlaceCard: View {
 
 	private var openCard: some View {
 		ZStack(alignment: .topTrailing) {
-			Button { open(face.target) } label: { content }
+			Button { if let tapAction { tapAction() } else { open(face.target) } } label: { content }
 				.buttonStyle(.maskinPressed(.shrink))
 				.accessibilityElement(children: .ignore)
 				.accessibilityLabel(face.accessibilityName)
-				.accessibilityHint("Opens in Maskin")
+				.accessibilityHint(tapHint)
 				.accessibilityAddTraits(.isLink)
 			foldButton
 		}
