@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+	assertValidSecrets,
 	assertValidSessionId,
 	buildMsbCreateArgs,
 	ensureSessionSkeleton,
@@ -13,6 +14,7 @@ import {
 	listSandboxNames,
 	removeSandbox,
 	sanitizeEnvForMicroVM,
+	secretFlagValue,
 	spawnSession,
 	stopSandbox,
 	waitForCompletion,
@@ -829,5 +831,195 @@ describe('launchSessionExec guest log capture', () => {
 		const { proc, closed } = setup()
 		proc.emit('error', new Error('ENOENT'))
 		expect(closed()).toBe(1)
+	})
+})
+
+describe('secrets (keys the box must not hold)', () => {
+	const REAL = 'sk_live_REAL_VALUE_0123456789'
+	const secret = { name: 'KEYCHAIN_BYO_APIKEY_STRIPE', value: REAL, hosts: ['api.stripe.com'] }
+
+	it('formats --secret as NAME[:OPTIONS]@HOST[,HOST...] with no value in it', () => {
+		expect(secretFlagValue(secret)).toBe('KEYCHAIN_BYO_APIKEY_STRIPE@api.stripe.com')
+		expect(
+			secretFlagValue({ ...secret, hosts: ['a.example.com', '*.b.example.com'], query: true }),
+		).toBe('KEYCHAIN_BYO_APIKEY_STRIPE:query@a.example.com,*.b.example.com')
+		expect(secretFlagValue({ ...secret, query: true, body: true })).toBe(
+			'KEYCHAIN_BYO_APIKEY_STRIPE:query,body@api.stripe.com',
+		)
+	})
+
+	it('adds one --secret per key before the image, and never the value', () => {
+		const args = buildMsbCreateArgs({
+			sessionId: 's',
+			image: 'img:1',
+			memoryMib: 512,
+			cpus: 1,
+			hostPort: 3001,
+			env: { FOO: 'bar' },
+			secrets: [{ name: secret.name, hosts: secret.hosts }],
+			sessionDir: '/d',
+		})
+		const i = args.indexOf('--secret')
+		expect(args[i + 1]).toBe('KEYCHAIN_BYO_APIKEY_STRIPE@api.stripe.com')
+		expect(args.at(-1)).toBe('img:1')
+		expect(args.join(' ')).not.toContain(REAL)
+	})
+
+	it('without secrets the arguments are exactly what they were', () => {
+		const base = {
+			sessionId: 's',
+			image: 'img:1',
+			memoryMib: 512,
+			cpus: 1,
+			hostPort: 3001,
+			env: { FOO: 'bar' },
+			sessionDir: '/d',
+		}
+		expect(buildMsbCreateArgs({ ...base, secrets: [] })).toEqual(buildMsbCreateArgs(base))
+		expect(buildMsbCreateArgs(base)).not.toContain('--secret')
+	})
+
+	it.each([
+		[{ ...secret, name: 'bad name' }, /Invalid secret name/],
+		[{ ...secret, name: 'PATH' }, /Reserved secret name/],
+		[{ ...secret, name: 'LD_PRELOAD' }, /Reserved secret name/],
+		[{ ...secret, name: 'MSB_X' }, /Reserved secret name/],
+		[{ ...secret, value: '' }, /Invalid secret value/],
+		[{ ...secret, hosts: [] }, /needs 1 to 8 sites/],
+		[{ ...secret, hosts: ['localhost'] }, /Invalid site/],
+		[{ ...secret, hosts: ['10.0.0.1'] }, /Invalid site/],
+		[{ ...secret, hosts: ['a.com,b.com'] }, /Invalid site/],
+		[{ ...secret, hosts: ['a.com --net-rule allow@any'] }, /Invalid site/],
+	])('refuses %j', (bad, message) => {
+		expect(() => assertValidSecrets([bad])).toThrow(message)
+	})
+
+	it('refuses a duplicate name', () => {
+		expect(() => assertValidSecrets([secret, secret])).toThrow(/Duplicate secret name/)
+	})
+
+	describe('spawnSession', () => {
+		function recorder(createError?: Error) {
+			const calls: Array<{
+				args: readonly string[]
+				options?: { timeoutMs?: number; env?: Record<string, string> }
+			}> = []
+			const run = async (
+				_bin: string,
+				args: readonly string[],
+				options?: { timeoutMs?: number; env?: Record<string, string> },
+			) => {
+				calls.push({ args, options })
+				if (args[0] === 'create' && createError) throw createError
+				if (args[0] === 'list') {
+					return { stdout: JSON.stringify([{ name: 'sec-1', status: 'Running' }]), stderr: '' }
+				}
+				return { stdout: '', stderr: '' }
+			}
+			return { run, calls }
+		}
+		const deps = (run: ReturnType<typeof recorder>['run']) => ({
+			msbBin: '/usr/local/bin/msb',
+			run,
+			sleep: async () => {},
+			now: () => 0,
+		})
+
+		it('hands the real value to msb through its environment only', async () => {
+			const dir = await mkdtemp(join(tmpdir(), 'maskin-msb-secret-'))
+			try {
+				const { run, calls } = recorder()
+				const result = await spawnSession(
+					{
+						sessionId: 'sec-1',
+						image: 'alpine:3.20',
+						// The same name in env must not reach the box as a real value.
+						env: { OK: 'value', [secret.name]: REAL },
+						secrets: [secret],
+						hostPort: 3001,
+						sessionDir: dir,
+					},
+					deps(run),
+				)
+				expect(result.secretsHidden).toBe(1)
+				const create = calls[0]
+				expect(create?.args.join('\n')).not.toContain(REAL)
+				expect(create?.args).toContain('--secret')
+				expect(create?.options?.env).toEqual({ [secret.name]: REAL })
+				// The other env var is still passed as before.
+				expect(create?.args).toContain('OK=value')
+			} finally {
+				await rm(dir, { recursive: true, force: true })
+			}
+		})
+
+		it('a long secret never spills into the session folder', async () => {
+			const dir = await mkdtemp(join(tmpdir(), 'maskin-msb-secret-long-'))
+			try {
+				const long = 'k'.repeat(2400)
+				const { run } = recorder()
+				const result = await spawnSession(
+					{
+						sessionId: 'sec-1',
+						image: 'alpine:3.20',
+						env: { [secret.name]: long },
+						secrets: [{ ...secret, value: long }],
+						hostPort: 3001,
+						sessionDir: dir,
+					},
+					deps(run),
+				)
+				expect(result.envOverflowSpilled).toBe(0)
+				await expect(stat(join(dir, '.env-overflow.sh'))).rejects.toThrow()
+			} finally {
+				await rm(dir, { recursive: true, force: true })
+			}
+		})
+
+		it('keeps the real value out of a create failure message', async () => {
+			const dir = await mkdtemp(join(tmpdir(), 'maskin-msb-secret-fail-'))
+			try {
+				const { run } = recorder(
+					Object.assign(new Error(`create failed: bad value ${REAL}`), { stderr: `echo ${REAL}` }),
+				)
+				const thrown = await spawnSession(
+					{
+						sessionId: 'sec-1',
+						image: 'alpine:3.20',
+						env: {},
+						secrets: [secret],
+						hostPort: 3001,
+						sessionDir: dir,
+					},
+					deps(run),
+				).catch((e: Error) => e)
+				expect((thrown as Error).message).toMatch(/msb create failed/)
+				expect((thrown as Error).message).not.toContain(REAL)
+			} finally {
+				await rm(dir, { recursive: true, force: true })
+			}
+		})
+
+		it('without secrets, create runs with no extra environment', async () => {
+			const dir = await mkdtemp(join(tmpdir(), 'maskin-msb-nosecret-'))
+			try {
+				const { run, calls } = recorder()
+				const result = await spawnSession(
+					{
+						sessionId: 'sec-1',
+						image: 'alpine:3.20',
+						env: { OK: 'v' },
+						hostPort: 3001,
+						sessionDir: dir,
+					},
+					deps(run),
+				)
+				expect(result.secretsHidden).toBe(0)
+				expect(calls[0]?.options?.env).toBeUndefined()
+				expect(calls[0]?.args).not.toContain('--secret')
+			} finally {
+				await rm(dir, { recursive: true, force: true })
+			}
+		})
 	})
 })

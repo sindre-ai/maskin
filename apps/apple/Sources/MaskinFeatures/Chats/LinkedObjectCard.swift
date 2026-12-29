@@ -323,7 +323,7 @@ struct LinkedObjectCard: View {
 /// The card for an object that was deleted: dashed, with one line saying so. The lookup cannot tell
 /// deleted from private, and nothing is private inside a workspace, so it never says "private".
 struct LinkedDeletedCard: View {
-	var kind = "object"
+	var kind = "item"
 	var symbol = "trash"
 	/// Replaces "This {kind} was deleted", for a card that says something else (a chat you cannot see).
 	var text: String?

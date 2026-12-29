@@ -6,6 +6,7 @@
 # and the arguments it was launched with (effort, disallowed tools).
 echo "STUB_CLAUDE_RAN base_url=${ANTHROPIC_BASE_URL:-<unset>} args=$*"
 echo "STUB_BUNDLED_SKILLS_OFF=${CLAUDE_CODE_DISABLE_BUNDLED_SKILLS:-<unset>}"
+echo "STUB_NODE_CA=${NODE_EXTRA_CA_CERTS:-<unset>}"
 if [ -f /agent/workspace/CLAUDE.md ]; then
 	echo "STUB_CLAUDE_MD_SKILLS=$(grep '^### ' /agent/workspace/CLAUDE.md | sed 's/^### //' | sort | tr '\n' ',')"
 fi

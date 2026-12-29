@@ -13,10 +13,10 @@ struct LinkedLoopCard: View {
 
 	var body: some View {
 		LinkedKindCard(
-			symbol: LinkedKindSymbol.loop, eyebrow: "Loop", badge: loop.badge,
+			symbol: LinkedKindSymbol.loop, eyebrow: "Flow", badge: loop.badge,
 			badgeColors: MaskinStatus.colors(for: loop.pill.isLive ? "active" : "paused"), title: loop.displayName,
 			summary: loop.summary, facts: facts, person: person, updatedAt: loop.updatedAt,
-			accessibilityName: "Loop, \(loop.badge): \(loop.displayName)", open: { open(loop.target) },
+			accessibilityName: "Flow, \(loop.badge): \(loop.displayName)", open: { open(loop.target) },
 			startsFolded: startsFolded)
 	}
 

@@ -54,6 +54,12 @@ struct LinkedPlacesTests {
 			people: ["Sam", "Relay", "Ada", "Bo", "Cy"], updatedAt: Date(timeIntervalSince1970: 1_790_000_000))
 	}
 
+	@Test("an agent with no name reads Untitled agent, as on web")
+	func unnamedAgentFallback() {
+		let unnamed = LinkedAgent(target: LinkedTarget(kind: .agent, uuid: agentID), name: "  ")
+		#expect(unnamed.displayName == "Untitled agent")
+	}
+
 	@Test("an agent resolves to a card, looked up once however many views ask")
 	func agentResolves() async {
 		let places = FakePlaces()
