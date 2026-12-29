@@ -537,14 +537,29 @@ final class MustKeepMoreTests: XCTestCase {
 	// `GESTURE_ROOMS` in `scripts/demo-server/must-keep-fixtures.mjs`. The demo server does not keep a pin,
 	// an archive or a Later, so the rows prove the gesture offers the action and that the app answers it, not
 	// that the server stored it.
+	//
+	// A chat with two agents shows their names as its title, and its row label reads "names, preview" (the stopped
+	// one: "names, Stopped, usage limit reached"). The chat's own title is not on screen, so the rows are found by
+	// what the row says.
 
-	/// Opens the Chats tab and returns the row of the chat once the list has loaded.
-	private func gestureRow(_ title: String) -> XCUIElement {
+	private static let gesturePreview = "Nothing to do here, swipe me."
+	private static let stalledPreview = "Stopped, usage limit reached"
+
+	/// Opens the Chats tab and returns the row (one element spanning the line) whose label contains `text`.
+	/// The two chats sort below the others: scroll if the row is not on screen yet.
+	private func gestureRow(containing text: String) -> XCUIElement {
 		let tab = app.tabBars.buttons["Chats"]
 		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
 		tab.tap()
-		let row = chatRow(title)
-		XCTAssertTrue(row.exists, "chat row '\(title)' in the Chats list")
+		let row = app.descendants(matching: .any).matching(
+			NSPredicate(format: "label BEGINSWITH 'Outreach, Chief of Staff' AND label CONTAINS %@", text)
+		).firstMatch
+		for round in 0..<4 where !row.exists {
+			_ = row.waitForExistence(timeout: round == 0 ? 10 : 2)
+			if !row.exists { app.swipeUp() }
+		}
+		if !row.exists { dumpScreen("chats-list-missing-gesture-row") }
+		XCTAssertTrue(row.exists, "the Chats list has the row saying '\(text)'")
 		return row
 	}
 
@@ -559,7 +574,7 @@ final class MustKeepMoreTests: XCTestCase {
 
 	/// MK-23: swipe a chat row to the left: Archive, Read, Pin and Later are offered; Later answers with its toast.
 	func testMK23_SwipeLeftOnChatRowOffersArchiveReadPinLater() throws {
-		let row = gestureRow("Gesture check")
+		let row = gestureRow(containing: Self.gesturePreview)
 		row.swipeLeft()
 		for name in ["Archive", "Read", "Pin", "Later"] {
 			expectExists(swipeButton(name, on: row), "swiping a chat row left offers \(name)", dump: "mk23-\(name)", timeout: 5)
@@ -571,7 +586,7 @@ final class MustKeepMoreTests: XCTestCase {
 
 	/// MK-23b: swipe a chat that stopped to the right: Retry is offered, and answers with its toast.
 	func testMK23b_SwipeRightOnStoppedChatOffersRetry() throws {
-		let row = gestureRow("Stalled run")
+		let row = gestureRow(containing: Self.stalledPreview)
 		row.swipeRight()
 		let retry = swipeButton("Retry", on: row)
 		expectExists(retry, "swiping a stopped chat right offers Retry", dump: "mk23b-retry", timeout: 5)
@@ -581,7 +596,7 @@ final class MustKeepMoreTests: XCTestCase {
 
 	/// MK-24: long-press a chat row in the Chats list: the menu offers Archive, Later, Pin and Mark read.
 	func testMK24_LongPressChatRowShowsMenu() throws {
-		let row = gestureRow("Gesture check")
+		let row = gestureRow(containing: Self.gesturePreview)
 		row.press(forDuration: 1.2)
 		for name in ["Archive", "Pin", "Mark read"] {
 			expectExists(element(labelled: name), "a long-press on a chat row offers \(name)", dump: "mk24-\(name)", timeout: 5)
@@ -594,7 +609,10 @@ final class MustKeepMoreTests: XCTestCase {
 
 	/// MK-25: pull the Chats list down past its top: its search field opens, and Close search closes it.
 	func testMK25_PullDownOnChatsOpensSearch() throws {
-		_ = gestureRow("Chief of Staff")
+		let tab = app.tabBars.buttons["Chats"]
+		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
+		tab.tap()
+		XCTAssertTrue(chatRow("Chief of Staff").exists, "the Chats list has loaded")
 		let field = app.textFields["Search chats"]
 		XCTAssertFalse(field.exists, "search starts closed")
 		let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
