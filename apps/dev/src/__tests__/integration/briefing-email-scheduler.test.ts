@@ -254,6 +254,36 @@ describe('summary email: who gets it', () => {
 		expect(text).toContain('Open Acme')
 	})
 
+	it('with nothing waiting and no mention, finished work in the last 24 hours still sends', async () => {
+		const p = await person({ daysOld: 30, card: false })
+		await db.insert(notificationPreferences).values({
+			actorId: p.actorId,
+			emailDigestEnabled: true,
+			emailOnboardingStep: 3,
+			emailLastSentOn: '2026-03-08',
+		})
+		// One finding filed 3 hours ago: a Last 24 hours tile above zero.
+		await activity(
+			p.workspaceId,
+			p.actorId,
+			'insight',
+			'created',
+			new Date(NOW.getTime() - 3 * 3_600_000),
+		)
+
+		await new BriefingEmailScheduler(db, ENV).tick(NOW)
+
+		const mail = sentTo(p.email)[0]?.[0]
+		expect(mail.subject).toBe('Acme: nothing waits on you')
+		const text = mail.text as string
+		expect(text).toContain('Maskin for Acme')
+		expect(text).toContain('1 finding filed')
+		expect(text).toContain('Open Acme')
+		expect(text).toContain('because something moved in Acme.')
+		expect(text).not.toContain('Waiting on you')
+		expect(sentTo(p.email)).toHaveLength(1)
+	})
+
 	it('the mail event says which role the person has in the workspace', async () => {
 		const owner = await person({ daysOld: 30, card: false })
 		const memberActor = await insertActor(db, {

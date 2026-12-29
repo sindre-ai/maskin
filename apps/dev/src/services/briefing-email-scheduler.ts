@@ -28,8 +28,9 @@
  * something to say, a security card if one is marked, new questions, the top waiting ones, a "same
  * as yesterday" line, one link to the rest and one mentions line. "New" and mentions look back 24
  * hours, or since the last mail for a weekly person, at most MAX_LOOKBACK_DAYS. A person with no
- * waiting question and no mention in that window gets nothing. The first three mails keep their
- * spacing (steps) but carry no lesson: a new workspace's first mail is only what waits and one
+ * waiting question and no mention in that window gets nothing, unless work moved: any Last 24 hours
+ * tile above zero or an agent row sends "{workspace}: nothing waits on you". Goals alone never
+ * count. The first three mails keep their spacing (steps) but carry no lesson: a new workspace's first mail is only what waits and one
  * Open button. What headed each mail is stored under lifecycle_sent.digest_headed when the mail is claimed.
  *
  * Marketplace pick (opt-in): for someone who switched picks on, a daily mail after the first three
@@ -390,8 +391,9 @@ export class BriefingEmailScheduler {
 			lastHeaded: row.emailLastHeaded ?? {},
 		})
 		const anchorWorkspaceId = digest.anchorWorkspaceId
-		// Nothing waits and nothing moved: no mail, and the step is not used up.
-		if (!anchorWorkspaceId || digest.sections.length === 0) {
+		// Nothing waits, no mention and no work moved in the Last 24 hours: no mail, and the step is
+		// not used up. Work moved with nothing waiting still sends (digest.movedAnchor names the workspace).
+		if (!anchorWorkspaceId) {
 			this.emptyUntil.set(row.actorId, now.getTime() + EMPTY_RECHECK_MS)
 			return false
 		}

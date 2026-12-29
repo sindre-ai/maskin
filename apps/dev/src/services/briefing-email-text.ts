@@ -99,12 +99,13 @@ const SECURITY_BUTTON = 'Open the security item'
  * With none and something new: "{workspace}: {n} new". With none and nothing new: "{workspace}:
  * {n} questions wait on you" (one: "1 question waits on you"). Nothing waits but something moved:
  * "{workspace}: nothing waits on you". Several workspaces: "Maskin: ..." with the workspace count
- * where the name would be said (ASSUMED wording, the spec only draws the security one).
+ * where the name would be said (ASSUMED wording, the spec only draws the security one). The
+ * "nothing waits" subject names the workspace the Last 24 hours block was read from.
  */
 export function digestSubject(digest: DigestData): string {
 	const sections = digest.sections
 	const one = sections.length === 1 ? sections[0] : undefined
-	const who = one ? one.workspaceName : 'Maskin'
+	const who = one ? one.workspaceName : (digest.movedAnchor?.workspaceName ?? 'Maskin')
 	const where = one ? '' : `, ${sections.length} workspaces`
 	if (digest.securityCount > 0) {
 		return digest.freshCount > 0
@@ -210,7 +211,10 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 	const link = (path: string, block: string, answer?: string) =>
 		`${appUrl}${path}?surface=email&block=${block}${answer ? `&answer=${encodeURIComponent(answer)}` : ''}`
 	const homeUrl = (workspaceId: string, block: string) => link(`/${workspaceId}`, block)
-	const anchor = sections[0]
+	// With no section the mail still names a workspace when work moved (digest.movedAnchor).
+	const anchor: { workspaceId: string; workspaceName: string } | undefined =
+		sections[0] ?? digest.movedAnchor ?? undefined
+	const opens = sections.length > 0 ? sections : anchor ? [anchor] : []
 	const topLabel = multi ? 'Maskin' : `Maskin for ${anchor?.workspaceName ?? ''}`
 	const when = `${dayLabel(now, timezone)}, ${input.sendTime}`
 	const weekly = input.rhythm === 'weekly'
@@ -259,7 +263,7 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 			...(s.mentions ? ['', mentionsText(s.mentions)] : []),
 		]
 	}
-	const openUrl = (s: DigestSection) => homeUrl(s.workspaceId, 'summary')
+	const openUrl = (s: { workspaceId: string }) => homeUrl(s.workspaceId, 'summary')
 	const reason = multi ? `${sections.length} workspaces` : (anchor?.workspaceName ?? 'Maskin')
 	const because =
 		digest.securityCount > 0
@@ -291,7 +295,7 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 				]
 			: []),
 		'',
-		...sections.map((s) => `Open ${s.workspaceName}: ${openUrl(s)}`),
+		...opens.map((s) => `Open ${s.workspaceName}: ${openUrl(s)}`),
 		...(pick
 			? [
 					'',
@@ -384,7 +388,7 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 				]
 			: []),
 		...(anchor ? [brandButton(openUrl(anchor), `Open ${anchor.workspaceName}`, 24)] : []),
-		...sections
+		...opens
 			.slice(1)
 			.map(
 				(s) =>

@@ -184,6 +184,7 @@ describe('buildSummaryEmail', () => {
 	it('shows Last 24 hours and Goals after the waiting cards, before the Open button, and only when they have data', () => {
 		const briefing = {
 			lastDay: {
+				anchorWorkspaceId: WS,
 				tiles: { tasksDone: 33, inReview: 12, findingsFiled: 154, contactsAdded: 10 },
 				touched: { done: 33, inProgress: 19, inReview: 12, blocked: 2 },
 				agents: [{ name: 'Prospector', finished: 4 }],
@@ -217,6 +218,32 @@ describe('buildSummaryEmail', () => {
 		const empty = mail(digest([section()], { briefing: { lastDay: null, goals: [] } }))
 		expect(empty.html).not.toContain('Last 24 hours')
 		expect(empty.html).not.toContain('Goals')
+	})
+
+	it('a work-moved day with no section still names the workspace and has the Open button', () => {
+		const d = digest([], {
+			movedAnchor: { workspaceId: WS, workspaceName: 'Vaerksted' },
+			anchorWorkspaceId: WS,
+			briefing: {
+				lastDay: {
+					anchorWorkspaceId: WS,
+					tiles: { tasksDone: 1, inReview: 0, findingsFiled: 1, contactsAdded: 0 },
+					touched: { done: 1, inProgress: 0, inReview: 0, blocked: 0 },
+					agents: [{ name: 'Prospector', finished: 1 }],
+				},
+				goals: [],
+			},
+		})
+		const m = mail(d)
+		expect(m.subject).toBe('Vaerksted: nothing waits on you')
+		for (const body of [m.html, m.text]) {
+			expect(body).toContain('Maskin for Vaerksted')
+			expect(body).toContain('Open Vaerksted')
+			expect(body).toContain('because something moved in Vaerksted.')
+			expect(body).not.toContain('Waiting on you')
+		}
+		expect(m.html).toContain(`${base.appUrl}/${WS}?surface=email&amp;block=summary`)
+		expect(m.text).toContain('1 task done · 1 finding filed')
 	})
 
 	it('renders no block, and no heading, that has no data', () => {

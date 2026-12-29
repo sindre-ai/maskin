@@ -62,10 +62,10 @@ export function dayLabel(at: Date, timezone: string): string {
 export function tileList(block: LastDayBlock): Array<{ value: number; label: string }> {
 	const { tasksDone, inReview, findingsFiled, contactsAdded } = block.tiles
 	return [
-		{ value: tasksDone, label: 'tasks done' },
+		{ value: tasksDone, label: tasksDone === 1 ? 'task done' : 'tasks done' },
 		{ value: inReview, label: 'in review' },
-		{ value: findingsFiled, label: 'findings filed' },
-		{ value: contactsAdded, label: 'contacts added' },
+		{ value: findingsFiled, label: findingsFiled === 1 ? 'finding filed' : 'findings filed' },
+		{ value: contactsAdded, label: contactsAdded === 1 ? 'contact added' : 'contacts added' },
 	].filter((t) => t.value > 0)
 }
 

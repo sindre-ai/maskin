@@ -166,6 +166,11 @@ export interface DigestData {
 	headed: Record<string, string>
 	/** The workspace the mail's main button opens. */
 	anchorWorkspaceId: string | null
+	/**
+	 * Only when no section exists but the Last 24 hours block has something: the workspace that block
+	 * was mostly read from, so the mail can name it and open it. Absent whenever a section exists.
+	 */
+	movedAnchor?: { workspaceId: string; workspaceName: string } | null
 	/** The "Last 24 hours" and "Goals" blocks. Absent or empty parts are left out of the mail. */
 	briefing?: BriefingBlocks
 }
@@ -579,6 +584,14 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		return { lastDay: null, goals: [] } satisfies BriefingBlocks
 	})
 
+	// Nothing waits and no mention, but agents moved work: the mail still goes, naming the busiest workspace.
+	const movedWorkspaceId = briefing.lastDay?.anchorWorkspaceId ?? null
+	const movedName = memberships.find((w) => w.id === movedWorkspaceId)?.name
+	const movedAnchor =
+		sections.length === 0 && movedWorkspaceId && movedName
+			? { workspaceId: movedWorkspaceId, workspaceName: movedName }
+			: null
+
 	return {
 		sections,
 		hiddenSections: shaped.length - shown.length,
@@ -587,7 +600,8 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		freshCount: shaped.reduce((sum, s) => sum + s.section.freshCount, 0),
 		mentionsCount: shaped.reduce((sum, s) => sum + mentionCount(s.section.mentions), 0),
 		headed,
-		anchorWorkspaceId: sections[0]?.workspaceId ?? null,
+		anchorWorkspaceId: sections[0]?.workspaceId ?? movedAnchor?.workspaceId ?? null,
+		movedAnchor,
 		briefing,
 	}
 }
