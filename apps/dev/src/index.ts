@@ -68,7 +68,6 @@ import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
 import { AgentStorageManager } from './services/agent-storage'
 import { ApnsSender } from './services/apns'
-import { BackupPullSweep } from './services/backup-pull-sweep'
 import { BlockedToolCallsCleaner } from './services/blocked-tool-calls-cleaner'
 import { BriefCacheCleaner } from './services/brief-cache-cleaner'
 import { BriefingEmailScheduler } from './services/briefing-email-scheduler'
@@ -107,6 +106,7 @@ import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
 import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
+import { StalledWorkSweep } from './services/stalled-work'
 import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
 import { heldVoiceCallIds } from './services/voice-realtime-call'
@@ -430,10 +430,11 @@ const sessionRetryScheduler = new SessionRetryScheduler(db)
 sessionRetryScheduler.start()
 logger.info('Session retry scheduler started')
 
-// Backup pull behind the event triggers: every 30 minutes, in code, it restarts tasks stalled in
-// in_progress, in_review or validated with no session on them. Killswitch FEATURE_BACKUP_PULL=0.
-const backupPullSweep = new BackupPullSweep(db)
-backupPullSweep.start()
+// Backup pull behind the event triggers: every 30 minutes, in code, it restarts stalled work (tasks
+// and active bets) with no session on it, lane by lane (services/stalled-work.ts). A workspace with
+// a stalled_work trigger runs it there instead. Killswitch FEATURE_BACKUP_PULL=0.
+const stalledWorkSweep = new StalledWorkSweep(db)
+stalledWorkSweep.start()
 
 // Scheduled pushes. Both only create `notifications` rows; the push fan-out (policy: quiet
 // hours, category toggles, rate limits) delivers them. Briefing: killswitch
@@ -806,7 +807,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	void triggerRunner.stop()
 	commentDispatcher.stop()
 	sessionRetryScheduler.stop()
-	backupPullSweep.stop()
+	stalledWorkSweep.stop()
 	loopVersionPusher.stop()
 	viesSchedulerJob.stop()
 	shadowJudgeScheduler.stop()

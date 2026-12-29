@@ -35,7 +35,6 @@ import { type RetryPlan, planRetry } from './retry-prompt'
 import { alertOwnersOncePerDay } from './run-death-alerts'
 import { BACKOFF_BASE_MS, SessionNotAdmittedError } from './self-start-limits'
 import { startSession } from './session-lifecycle'
-import { TaskSessionRestarter } from './task-session-restart'
 
 const TICK_MS = 30_000
 /**
@@ -80,7 +79,6 @@ const MAX_LINEAGE_WALK = MAX_RETRY_ATTEMPTS + 2
 export class SessionRetryScheduler {
 	private timer: NodeJS.Timeout | null = null
 	private running = false
-	private taskRestarter: TaskSessionRestarter
 	private maxRetriesPerTick: number
 
 	constructor(
@@ -88,7 +86,6 @@ export class SessionRetryScheduler {
 		private env: NodeJS.ProcessEnv = process.env,
 		options: { maxRetriesPerTick?: number } = {},
 	) {
-		this.taskRestarter = new TaskSessionRestarter(db, env)
 		this.maxRetriesPerTick = options.maxRetriesPerTick ?? MAX_RETRIES_PER_TICK
 	}
 
@@ -155,12 +152,6 @@ export class SessionRetryScheduler {
 					}),
 				)
 			}
-
-			// Same tick, its own killswitch (FEATURE_TASK_SESSION_RESTART=0): restart agent
-			// sessions that ended early while their task is still in progress.
-			await this.taskRestarter
-				.sweep(now)
-				.catch((err) => logger.error('TaskSessionRestarter sweep failed', { error: String(err) }))
 		} finally {
 			this.running = false
 		}
