@@ -166,7 +166,11 @@ describe('GithubReferenceChip', () => {
 
 	it('wears the same plate as every other chip', () => {
 		render(<GithubReferenceChip target={pull} href="https://github.com/a/maskin/pull/2637" />)
-		expect(screen.getByRole('link')).toHaveClass('bg-muted', 'rounded-md', 'box-decoration-clone')
+		expect(screen.getByRole('link')).toHaveClass(
+			'bg-(--chip-plate,var(--color-muted))',
+			'rounded-md',
+			'box-decoration-clone',
+		)
 	})
 })
 
@@ -410,7 +414,7 @@ describe('ObjectReferenceChip plate', () => {
 		renderChip()
 		const link = screen.getByText('the original link').closest('a')
 		expect(link).toHaveAttribute('href', '/original')
-		expect(link?.className).toContain('bg-muted')
+		expect(link?.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		expect(link?.querySelector('[aria-hidden="true"]')?.className).toContain('animate-pulse')
 	})
 
