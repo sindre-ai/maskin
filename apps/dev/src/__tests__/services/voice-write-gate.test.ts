@@ -713,6 +713,7 @@ describe('every tool of the real toolkit has a write-gate decision', () => {
 		'reject_draft_from_chat',
 		'remove_chat_participant',
 		'rename_file_tag',
+		'report_work',
 		'set_loop_view',
 		'show_computer',
 		'skip_done_when',

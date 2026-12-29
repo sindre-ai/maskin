@@ -219,6 +219,146 @@ describe('SessionContinuation', () => {
 			expect(task?.activeSessionId).toBe(outcome?.startedSessionId)
 		})
 
+		describe('on a bet', () => {
+			const insertBet = async (status = 'active', driver: string = agentId) =>
+				(
+					await insertObject(db, workspaceId, humanId, {
+						type: 'bet',
+						status,
+						driver,
+						title: 'Restart sales in January',
+					})
+				).id
+
+			it('starts the next run on an active bet the agent drives', async () => {
+				const betId = await insertBet()
+				const ended = await endedRun({ initiatedFromObjectId: betId })
+				await openStep({ objectId: betId, action: 'Audit the outreach pools' })
+
+				const outcome = await continuation().run(ended.id, now)
+
+				expect(outcome?.started).toBe(true)
+				const call = startSessionMock.mock.calls[0][0]
+				expect(call.initiatedFromObjectId).toBe(betId)
+				expect(call.config).toMatchObject({ start_reason: 'continue' })
+				expect(call.actionPrompt).toContain('Your last session ended with work left on this bet.')
+				expect(call.actionPrompt).toContain('Audit the outreach pools')
+				const [row] = await decisionRows(ended.id)
+				expect(row?.data).toMatchObject({
+					decision: 'started',
+					task_id: betId,
+					object_type: 'bet',
+				})
+			})
+
+			it('finds the bet a heartbeat run wrote on when it was started for no object', async () => {
+				const betId = await insertBet()
+				const ended = await endedRun({ initiatedFromObjectId: null })
+				await openStep({ objectId: betId })
+				await insertEvent({
+					actorId: agentId,
+					action: 'commented',
+					entityType: 'object',
+					entityId: betId,
+					data: { content: 'Pools are at 120 of 400.', authorSessionId: ended.id },
+				})
+
+				const outcome = await continuation().run(ended.id, now)
+
+				expect(outcome?.started).toBe(true)
+				expect(startSessionMock.mock.calls[0][0].initiatedFromObjectId).toBe(betId)
+			})
+
+			it.each(['define', 'paused', 'succeeded'])('starts nothing on a %s bet', async (status) => {
+				const betId = await insertBet(status)
+				const ended = await endedRun({ initiatedFromObjectId: betId })
+				await openStep({ objectId: betId })
+
+				const outcome = await continuation().run(ended.id, now)
+
+				expect(outcome?.started).toBe(false)
+				expect(outcome?.stopReason).toBe('done')
+				expect(startSessionMock).not.toHaveBeenCalled()
+			})
+
+			it('starts nothing on a bet someone else drives', async () => {
+				const betId = await insertBet('active', humanId)
+				const ended = await endedRun({ initiatedFromObjectId: betId })
+				await openStep({ objectId: betId })
+
+				const outcome = await continuation().run(ended.id, now)
+
+				expect(outcome?.started).toBe(false)
+				expect(startSessionMock).not.toHaveBeenCalled()
+			})
+
+			it('stops after two quiet runs on a bet when nothing changed on it or its tasks', async () => {
+				const betId = await insertBet()
+				await insertRelationship(db, humanId, {
+					sourceType: 'object',
+					sourceId: betId,
+					targetType: 'object',
+					targetId: taskId,
+					type: 'breaks_into',
+				})
+				await olderRun(3 * HOUR, 'trigger_cron', { initiatedFromObjectId: betId })
+				const ended = await endedRun({ initiatedFromObjectId: betId })
+				await openStep({ objectId: betId })
+
+				await continuation().run(ended.id, now)
+
+				expect(startSessionMock).not.toHaveBeenCalled()
+				expect(await stopReasonOf(ended.id)).toBe('nothing_changed')
+			})
+
+			it('does not stop for quiet when the run changed a task the bet breaks into', async () => {
+				const betId = await insertBet()
+				await insertRelationship(db, humanId, {
+					sourceType: 'object',
+					sourceId: betId,
+					targetType: 'object',
+					targetId: taskId,
+					type: 'breaks_into',
+				})
+				await olderRun(3 * HOUR, 'trigger_cron', { initiatedFromObjectId: betId })
+				const ended = await endedRun({ initiatedFromObjectId: betId })
+				await openStep({ objectId: betId })
+				await insertEvent({
+					actorId: agentId,
+					action: 'commented',
+					entityType: 'object',
+					entityId: taskId,
+					data: { content: 'Qualified 40 more firms.' },
+					createdAt: ago(10 * MINUTE),
+				})
+
+				await continuation().run(ended.id, now)
+
+				expect(startSessionMock).toHaveBeenCalledTimes(1)
+				expect(startSessionMock.mock.calls[0][0].initiatedFromObjectId).toBe(betId)
+			})
+
+			it('stops the 6th run in a row on a bet and asks the owners with a bet card', async () => {
+				const betId = await insertBet()
+				for (let i = 1; i <= 4; i++) {
+					await olderRun(i * 30 * MINUTE, 'continue', { initiatedFromObjectId: betId })
+				}
+				const ended = await endedRun({
+					initiatedFromObjectId: betId,
+					config: { start_reason: 'continue' },
+				})
+				await openStep({ objectId: betId })
+
+				const outcome = await continuation().run(ended.id, now)
+
+				expect(outcome?.started).toBe(false)
+				expect(startSessionMock).not.toHaveBeenCalled()
+				const cards = await ownerCards()
+				expect(cards).toHaveLength(1)
+				expect(cards[0]?.title).toContain('a bet')
+			})
+		})
+
 		it('decides once per ended run, however often it is asked', async () => {
 			const ended = await endedRun()
 			await openStep()

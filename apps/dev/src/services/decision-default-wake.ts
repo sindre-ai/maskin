@@ -8,7 +8,7 @@
  * card carry a default when it cannot send, spend or delete (see comment-decision.ts), so the
  * default is always a step the agent could have taken without asking.
  *
- * Every 5 minutes, on every server instance, for each workspace with the `decision-default` flag:
+ * Every 5 minutes, on every server instance, for every workspace:
  *   - the card's deadline passed within the last hour (a card that ran out earlier, such as while
  *     the server was down, is left alone: a stale default is worse than none);
  *   - nobody but the asking agent replied in the card's thread, and the card was not withdrawn;
@@ -31,10 +31,9 @@ import {
 	findDefaultOnSilenceOption,
 	parseCommentDecision,
 } from '@maskin/shared'
-import { and, eq, gt, gte, inArray, sql } from 'drizzle-orm'
+import { and, eq, gt, gte, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackCardAnsweredByDefault } from '../lib/analytics/card-events'
-import { FLAGS, getFeatureFlagConfig } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { SessionNotAdmittedError } from './self-start-limits'
 import { startSession } from './session-lifecycle'
@@ -107,23 +106,11 @@ export class DecisionDefaultWake {
 		this.timer = null
 	}
 
-	/** Workspaces whose flag list names the default. The list comes from the environment. */
-	private flaggedWorkspaceIds(): string[] {
-		const suffix = `:${FLAGS.DECISION_DEFAULT}`
-		const ids: string[] = []
-		for (const entry of getFeatureFlagConfig().workspaceFeatures) {
-			if (entry.endsWith(suffix)) ids.push(entry.slice(0, -suffix.length))
-		}
-		return ids
-	}
-
 	/** One pass. A pass that is still running is not started twice. */
 	async tick(): Promise<void> {
 		if (this.running) return
 		this.running = true
 		try {
-			const workspaceIds = this.flaggedWorkspaceIds()
-			if (workspaceIds.length === 0) return
 			const now = this.now()
 			const rows = await this.db
 				.select({
@@ -136,7 +123,6 @@ export class DecisionDefaultWake {
 				.from(events)
 				.where(
 					and(
-						inArray(events.workspaceId, workspaceIds),
 						eq(events.action, 'commented'),
 						eq(events.entityType, 'object'),
 						gte(events.createdAt, new Date(now.getTime() - CARD_MAX_AGE_MS)),

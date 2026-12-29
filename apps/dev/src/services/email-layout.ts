@@ -33,7 +33,7 @@ export function clipAtWord(text: string, max: number): string {
 	return `${cut.replace(/[\s,;:.\-–—]+$/, '')}…`
 }
 
-const FONT =
+export const FONT =
 	"'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 
 // The web app's tokens (apps/web/src/app.css), light values here, dark values in the <style> block.
@@ -93,9 +93,13 @@ const DARK_CSS = `
 .m-chip-chat { background-color: #164e63 !important; color: #a5f3fc !important; }
 .m-chip-insight { background-color: #422006 !important; color: #fbbf24 !important; }
 .m-link { color: #8a93a0 !important; }
-.m-bl { color: #6a8cff !important; }
 .m-ans { border-color: #3a4a85 !important; }
 .m-sec { color: #e8b03e !important; }
+.m-lk { color: #6a8cff !important; }
+.m-bar { background-color: #6a8cff !important; }
+.m-track { background-color: #2f343d !important; }
+.m-chip-risk { background-color: #422006 !important; color: #fbbf24 !important; }
+.m-chip-ok { background-color: #022c22 !important; color: #4fd39a !important; }
 .m-logo { border: 1px solid #23272e !important; }
 }
 @media only screen and (max-width: 620px) {
@@ -266,7 +270,7 @@ export function brandButton(url: string, label: string, topPx = 16): string {
 
 /** A link in brand blue, 44 px tall, bold. Dark mode swaps in the lighter blue. */
 export function brandLink(url: string, label: string): string {
-	return `<a class="m-bl" href="${escapeHtml(url)}" style="display: inline-block; min-height: 44px; line-height: 44px; font-family: ${FONT}; font-size: 16px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">${escapeHtml(label)}</a>`
+	return `<a class="m-lk" href="${escapeHtml(url)}" style="display: inline-block; min-height: 44px; line-height: 44px; font-family: ${FONT}; font-size: 16px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">${escapeHtml(label)}</a>`
 }
 
 /** A page-colour card, like the question cards. */
@@ -313,7 +317,7 @@ export function questionCard(input: QuestionCardInput, topPx = 12): string {
 	const buttons = input.buttons
 		.map(
 			(b) =>
-				`<a class="m-ans m-bl" href="${escapeHtml(b.url)}" style="display: inline-block; min-height: 44px; line-height: 44px; margin: 0 8px 8px 0; padding: 0 16px; border: 1px solid #b9c4ee; border-radius: 8px; font-family: ${FONT}; font-size: 16px; font-weight: 700; color: ${BRAND.blue}; text-decoration: none;">${escapeHtml(b.label)}</a>`,
+				`<a class="m-ans m-lk" href="${escapeHtml(b.url)}" style="display: inline-block; min-height: 44px; line-height: 44px; margin: 0 8px 8px 0; padding: 0 16px; border: 1px solid #b9c4ee; border-radius: 8px; font-family: ${FONT}; font-size: 16px; font-weight: 700; color: ${BRAND.blue}; text-decoration: none;">${escapeHtml(b.label)}</a>`,
 		)
 		.join('')
 	return cardBox(
@@ -334,7 +338,7 @@ export function moreWaitingLink(url: string, label: string): string {
 
 /** The two feedback links: "Was this useful? Yes · No". */
 export function feedbackLine(yesUrl: string, noUrl: string): string {
-	return `<p class="m-muted" style="margin: 0 0 6px; font-family: ${FONT}; font-size: 14px; line-height: 44px; color: ${C.muted};">Was this useful? <a class="m-bl" href="${escapeHtml(yesUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">Yes</a> &middot; <a class="m-bl" href="${escapeHtml(noUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">No</a></p>`
+	return `<p class="m-muted" style="margin: 0 0 6px; font-family: ${FONT}; font-size: 14px; line-height: 44px; color: ${C.muted};">Was this useful? <a class="m-lk" href="${escapeHtml(yesUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">Yes</a> &middot; <a class="m-lk" href="${escapeHtml(noUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">No</a></p>`
 }
 
 /** Footer links under the reason: "Change when · Stop these emails", each 44 px tall. */

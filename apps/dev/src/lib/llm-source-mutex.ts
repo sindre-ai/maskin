@@ -38,6 +38,19 @@ export function hasActivePaidPlan(settings: Pick<WorkspaceSettings, 'billing'>):
 	return ACTIVE_PAID_STATUSES.has(billing.status)
 }
 
+const CHARGING_STATUSES = new Set(['active', 'past_due'])
+
+/**
+ * `true` when Stripe is billing this workspace right now: a subscription id plus a status that is
+ * active or past due. Unlike `hasActivePaidPlan` it leaves out `incomplete`, whose first payment
+ * never went through, so a person can still retry that checkout.
+ */
+export function hasChargingSubscription(settings: Pick<WorkspaceSettings, 'billing'>): boolean {
+	const billing = settings.billing
+	if (!billing?.stripe_subscription_id || !billing.status) return false
+	return CHARGING_STATUSES.has(billing.status)
+}
+
 /**
  * Cancel the workspace's live Stripe subscription. Treats "already gone"
  * errors as success so a stale Stripe state doesn't block the BYO-LLM

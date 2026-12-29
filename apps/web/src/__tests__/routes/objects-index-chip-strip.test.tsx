@@ -537,10 +537,10 @@ describe('ObjectsPage — board single-card advance', () => {
 		expect(toastCapture.error).not.toHaveBeenCalled()
 	})
 
-	it('toasts when the mutation itself rejects', () => {
+	it('toasts the reason when the mutation itself rejects', () => {
 		const [, opts] = advance()
 		opts.onError?.(new Error('Network blew up'))
-		expect(toastCapture.error).toHaveBeenCalledWith('Failed to move item')
+		expect(toastCapture.error).toHaveBeenCalledWith('Network blew up')
 	})
 })
 

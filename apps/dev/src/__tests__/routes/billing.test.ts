@@ -9,25 +9,34 @@ vi.mock('../../lib/analytics/posthog', async () => {
 	return { ...actual, capturePosthogEvent: vi.fn(async () => 'sent' as const) }
 })
 
+// What Stripe returns for the LinkedIn add-on Price in the usage tests below.
+const linkedinPriceRetrieve = vi.hoisted(() => vi.fn())
+
 vi.mock('../../lib/stripe', async () => {
 	const actual = await vi.importActual<typeof import('../../lib/stripe')>('../../lib/stripe')
 	return {
 		...actual,
-		getStripeClient: vi.fn(() => ({}) as unknown),
+		getStripeClient: vi.fn(() => ({ prices: { retrieve: linkedinPriceRetrieve } }) as unknown),
 		createCheckoutSession: vi.fn(),
 		createCreditCheckoutSession: vi.fn(),
 		createBillingPortalSession: vi.fn(),
 	}
 })
 
+vi.mock('../../lib/stripe-trial', () => ({
+	readStripeTrial: vi.fn(async () => null),
+}))
+
 import { capturePosthogEvent } from '../../lib/analytics/posthog'
 import { TRIAL_HARD_CAP_DEFAULT_USD_CENTS } from '../../lib/billing-defaults'
 import { _resetBillingUsageCache } from '../../lib/billing-usage-cache'
+import { _resetLinkedInUnitPriceCache } from '../../lib/linkedin-addon'
 import {
 	createBillingPortalSession,
 	createCheckoutSession,
 	createCreditCheckoutSession,
 } from '../../lib/stripe'
+import { readStripeTrial } from '../../lib/stripe-trial'
 import billingRoutes from '../../routes/billing'
 import { jsonRequest } from '../helpers'
 import { createTestApp } from '../setup'
@@ -62,6 +71,7 @@ const VALID_ENV = {
 	STRIPE_PRICE_ULTRA_SEAT_DKK: 'price_ultra_seat',
 	STRIPE_PRICE_CREDITS_CUSTOM: 'price_credits_custom_test',
 	STRIPE_PRICE_USAGE_CREDITS: 'price_usage_credits_test',
+	STRIPE_PRICE_LINKEDIN_IDENTITY: 'price_linkedin_test',
 	MASKIN_PRO_HARD_CAP_USD_CENTS: PRO_ENV_SENTINEL,
 	MASKIN_TEAM_HARD_CAP_USD_CENTS: TEAM_ENV_SENTINEL,
 }
@@ -76,6 +86,14 @@ const clearEnv = () => {
 
 beforeEach(() => {
 	_resetBillingUsageCache()
+	_resetLinkedInUnitPriceCache()
+	linkedinPriceRetrieve.mockReset()
+	// Stripe bills the add-on at 179 kr ex VAT (Mesh firm workspace, 28 Dec 2026).
+	linkedinPriceRetrieve.mockResolvedValue({
+		unit_amount: 17_900,
+		currency: 'dkk',
+		recurring: { interval: 'month', interval_count: 1 },
+	})
 	vi.mocked(createCheckoutSession).mockReset()
 	vi.mocked(createCreditCheckoutSession).mockReset()
 	vi.mocked(createBillingPortalSession).mockReset()
@@ -383,6 +401,88 @@ describe('POST /api/billing/checkout', () => {
 		expect(res.status).toBe(400)
 	})
 
+	it.each([['active'], ['past_due']])(
+		'refuses checkout with 409 when the workspace has a %s subscription',
+		async (status) => {
+			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+			const workspaceId = randomUUID()
+			mockResults.select = [
+				{
+					id: workspaceId,
+					...OWNER_CALLER,
+					settings: {
+						billing: {
+							plan: 'standard',
+							status,
+							stripe_customer_id: 'cus_live',
+							stripe_subscription_id: 'sub_live',
+						},
+					},
+				},
+			]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/billing/checkout',
+					{
+						plan: 'pro',
+						success_url: 'https://app.test/success',
+						cancel_url: 'https://app.test/cancel',
+					},
+					{ 'X-Workspace-Id': workspaceId },
+				),
+			)
+
+			expect(res.status).toBe(409)
+			const body = await res.json()
+			expect(body.error.message).toContain('already has a subscription')
+			expect(createCheckoutSession).not.toHaveBeenCalled()
+		},
+	)
+
+	it.each([
+		[
+			'canceled with a stale subscription id',
+			{ status: 'canceled', stripe_subscription_id: 'sub_old' },
+		],
+		[
+			'incomplete, so the first payment can be retried',
+			{ status: 'incomplete', stripe_subscription_id: 'sub_new' },
+		],
+		['a trial with no subscription', { status: 'active', stripe_subscription_id: null }],
+	])('still starts checkout when the workspace is %s', async (_label, billing) => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [
+			{
+				id: workspaceId,
+				...OWNER_CALLER,
+				settings: { billing: { plan: 'trial', stripe_customer_id: 'cus_1', ...billing } },
+			},
+		]
+		vi.mocked(createCheckoutSession).mockResolvedValue({
+			id: 'cs_test_retry',
+			url: 'https://checkout.stripe.com/c/cs_test_retry',
+		} as Awaited<ReturnType<typeof createCheckoutSession>>)
+
+		const res = await app.request(
+			jsonRequest(
+				'POST',
+				'/api/billing/checkout',
+				{
+					plan: 'pro',
+					success_url: 'https://app.test/success',
+					cancel_url: 'https://app.test/cancel',
+				},
+				{ 'X-Workspace-Id': workspaceId },
+			),
+		)
+
+		expect(res.status).toBe(200)
+		expect(createCheckoutSession).toHaveBeenCalledTimes(1)
+	})
+
 	it('returns 500 when Stripe env is not configured', async () => {
 		clearEnv()
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
@@ -632,6 +732,50 @@ describe('GET /api/billing/usage', () => {
 		const oneDay = 24 * 60 * 60 * 1000
 		expect(body.period_resets_in_ms).toBeGreaterThan(22 * oneDay)
 		expect(body.period_resets_in_ms).toBeLessThan(24 * oneDay)
+	})
+
+	it('reports the Stripe trial of a paid plan, whose status still reads active', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		const trial = {
+			ends_at: 1_798_714_320,
+			first_charge: { amount_minor: 87_700, amount_excl_tax_minor: 87_700, currency: 'dkk' },
+		}
+		vi.mocked(readStripeTrial).mockResolvedValueOnce(trial)
+		mockResults.selectQueue = [
+			[
+				{
+					id: workspaceId,
+					settings: {
+						billing: {
+							plan: 'standard',
+							status: 'active',
+							stripe_customer_id: 'cus_x',
+							stripe_subscription_id: 'sub_x',
+						},
+					},
+				},
+			],
+			[],
+		]
+
+		const res = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }))
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body).toMatchObject({ plan: 'standard', status: 'active', trial })
+		expect(readStripeTrial).toHaveBeenCalledWith(expect.anything(), 'sub_x')
+	})
+
+	it('reads no Stripe trial for Free or for a workspace with no subscription', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		vi.mocked(readStripeTrial).mockClear()
+		mockResults.selectQueue = [[{ id: workspaceId, settings: {} }], []]
+
+		const res = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }))
+		expect(res.status).toBe(200)
+		expect((await res.json()).trial).toBeNull()
+		expect(readStripeTrial).not.toHaveBeenCalled()
 	})
 
 	it('skips the token sum entirely when plan is enterprise', async () => {
@@ -1182,7 +1326,7 @@ describe('GET /api/billing/usage', () => {
 			expect(await res.json()).toMatchObject({ linkedin_identity_addon: null })
 		})
 
-		it('shows the add-on line with count × $49 when identities are connected', async () => {
+		it('shows the add-on line with the price Stripe charges when identities are connected', async () => {
 			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 			const workspaceId = randomUUID()
 			mockResults.selectQueue = [
@@ -1199,10 +1343,44 @@ describe('GET /api/billing/usage', () => {
 			expect(await res.json()).toMatchObject({
 				linkedin_identity_addon: {
 					count: 3,
-					unit_price_usd_cents: 4900,
-					monthly_total_usd_cents: 14_700,
+					unit_price_cents: 17_900,
+					currency: 'dkk',
+					monthly_total_cents: 53_700,
 				},
 			})
+			expect(linkedinPriceRetrieve).toHaveBeenCalledWith('price_linkedin_test', { timeout: 4_000 })
+		})
+
+		it('keeps the add-on line without a price when Stripe cannot be read', async () => {
+			linkedinPriceRetrieve.mockRejectedValue(new Error('stripe down'))
+			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+			const workspaceId = randomUUID()
+			mockResults.selectQueue = [[{ id: workspaceId, settings: {} }], [], [], [{ n: 3 }]]
+
+			const res = await app.request(
+				jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }),
+			)
+			expect(res.status).toBe(200)
+			expect(await res.json()).toMatchObject({
+				linkedin_identity_addon: {
+					count: 3,
+					unit_price_cents: null,
+					currency: null,
+					monthly_total_cents: null,
+				},
+			})
+		})
+
+		it('does not ask Stripe for the price when no identity is connected', async () => {
+			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+			const workspaceId = randomUUID()
+			mockResults.selectQueue = [[{ id: workspaceId, settings: {} }], [], [], [{ n: 0 }]]
+
+			const res = await app.request(
+				jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }),
+			)
+			expect(res.status).toBe(200)
+			expect(linkedinPriceRetrieve).not.toHaveBeenCalled()
 		})
 
 		it('add-on total does NOT flow into usd_cents_used — the SKU is separate from the token ledger', async () => {
@@ -1210,7 +1388,7 @@ describe('GET /api/billing/usage', () => {
 			// (flat per-account) and inference (per-token) MUST be reported as
 			// distinct lines. Ledger conflation would either double-bill the
 			// customer or eat into their token cap. The token sum comes solely
-			// from the sessions query; the $49/identity math never touches it.
+			// from the sessions query; the per-identity math never touches it.
 			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 			const workspaceId = randomUUID()
 			mockResults.selectQueue = [
@@ -1224,7 +1402,7 @@ describe('GET /api/billing/usage', () => {
 				],
 				[{ totalCostUsd: '1.23', inputTokens: 100, outputTokens: 50 }], // sessions sum → 123 cents
 				[], // workspace_ai_usage total
-				[{ n: 5 }], // 5 identities × $49 = $245 = 24_500 USD cents; must NOT contribute to usd_cents_used
+				[{ n: 5 }], // 5 identities × 179 kr; must NOT contribute to usd_cents_used
 			]
 
 			const res = await app.request(
@@ -1235,8 +1413,9 @@ describe('GET /api/billing/usage', () => {
 			expect(body.usd_cents_used).toBe(123)
 			expect(body.linkedin_identity_addon).toEqual({
 				count: 5,
-				unit_price_usd_cents: 4900,
-				monthly_total_usd_cents: 24_500,
+				unit_price_cents: 17_900,
+				currency: 'dkk',
+				monthly_total_cents: 89_500,
 			})
 		})
 
@@ -1263,7 +1442,7 @@ describe('GET /api/billing/usage', () => {
 			// later revoked still REPORTS plan `enterprise` while
 			// `syncLinkedInAddonQuantity` — which calls `isEnterprise()` directly —
 			// resumes billing it. The disclosure must follow the predicate that
-			// bills, not the reported plan, or the customer is charged $49/identity
+			// bills, not the reported plan, or the customer is charged per identity
 			// by a page telling them it is included.
 			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 			const workspaceId = randomUUID()
@@ -1288,8 +1467,9 @@ describe('GET /api/billing/usage', () => {
 				plan: 'enterprise',
 				linkedin_identity_addon: {
 					count: 2,
-					unit_price_usd_cents: 4900,
-					monthly_total_usd_cents: 9_800,
+					unit_price_cents: 17_900,
+					currency: 'dkk',
+					monthly_total_cents: 35_800,
 				},
 			})
 		})

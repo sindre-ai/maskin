@@ -181,6 +181,44 @@ describe('buildSummaryEmail', () => {
 		expect([...order].sort((a, b) => a - b)).toEqual(order)
 	})
 
+	it('shows Last 24 hours and Goals after the waiting cards, before the Open button, and only when they have data', () => {
+		const briefing = {
+			lastDay: {
+				tiles: { tasksDone: 33, inReview: 12, findingsFiled: 154, contactsAdded: 10 },
+				touched: { done: 33, inProgress: 19, inReview: 12, blocked: 2 },
+				agents: [{ name: 'Prospector', finished: 4 }],
+			},
+			goals: [
+				{
+					title: 'Municipalities reached',
+					actual: 44,
+					target: 67,
+					percent: 66,
+					state: 'stalled' as const,
+					changedAt: new Date('2026-12-22T10:00:00Z'),
+					deadline: new Date('2027-03-31T00:00:00Z'),
+					daysLeft: 97,
+					path: `/${WS}/objects/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`,
+				},
+			],
+		}
+		const m = mail(digest([section()], { briefing }))
+		for (const body of [m.html, m.text]) {
+			const order = ['Waiting on you', 'Last 24 hours', 'Goals', 'Municipalities reached'].map(
+				(n) => body.indexOf(n),
+			)
+			expect(order.every((i) => i >= 0)).toBe(true)
+			expect([...order].sort((a, b) => a - b)).toEqual(order)
+		}
+		expect(m.html.indexOf('Goals')).toBeLessThan(m.html.lastIndexOf('>Open Vaerksted</a>'))
+		expect(m.html).toContain('surface=email&amp;block=goals')
+		for (const old of ['Needs you', 'Updates', 'Next step']) expect(m.html).not.toContain(old)
+
+		const empty = mail(digest([section()], { briefing: { lastDay: null, goals: [] } }))
+		expect(empty.html).not.toContain('Last 24 hours')
+		expect(empty.html).not.toContain('Goals')
+	})
+
 	it('renders no block, and no heading, that has no data', () => {
 		const m = mail(digest([section()]))
 		expect(m.html).not.toContain('New since yesterday')
@@ -366,7 +404,7 @@ describe('buildSummaryEmail', () => {
 	it('uses the app blue, the lighter blue for dark-mode text links, and not the old design blue', () => {
 		const m = mail(digest([section({ more: 3, total: 4 })]))
 		expect(m.html).toContain('#2545c8')
-		expect(m.html).toContain('.m-bl { color: #6a8cff !important; }')
+		expect(m.html).toContain('.m-lk { color: #6a8cff !important; }')
 		expect(m.html).not.toContain('#4f46e5')
 	})
 

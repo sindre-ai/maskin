@@ -14,6 +14,7 @@ import { StatusBadge, StatusRingWord } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useActorRecheck, useActors } from '@/hooks/use-actors'
+import { useGithubLink } from '@/hooks/use-github-link'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
 import { useLoop } from '@/hooks/use-loops'
 import { useObjectTypeLabel } from '@/hooks/use-object-type-label'
@@ -25,17 +26,25 @@ import { deriveAgentDisplay, isRunning } from '@/lib/agent-status'
 import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import { defaultTypeColor, statusLabel, typeColors } from '@/lib/constants'
+import { statusLabel } from '@/lib/constants'
 import { snippetAuthorLabel } from '@/lib/conversation-snippet'
 import {
+	type GithubLinkOk,
+	githubOkName,
+	githubStateStatus,
+	githubStateWord,
+	githubSummary,
+	shiftAfterArrival,
+} from '@/lib/github-link'
+import {
 	type CardFact,
+	type GithubCardLink,
 	type GithubTarget,
 	type SettingsTarget,
 	chatSummary,
 	cutLabel,
 	githubChipName,
 	githubChipText,
-	peopleLine,
 	pickFacts,
 	plainSnippet,
 	settingsChipText,
@@ -163,14 +172,18 @@ type ChipSheetContent = {
 	card: ReactNode
 	/** A link element to the target, without children; the sheet gives it the Open button's look. */
 	openLink: ReactElement<{ className?: string; onClick?: () => void; children?: ReactNode }>
-	/** The target's address in this workspace, for Copy link. */
+	/** The target's address in this workspace (or the whole address, for a link that leaves the app), for Copy link. */
 	path: string
+	/** The words of the sheet's Open button; "Open" when not given. */
+	openLabel?: string
 }
 
 /** Copies the address of a target in this workspace. Without the clipboard API nothing is copied and no toast shows. */
 async function copyLink(path: string) {
 	try {
-		await navigator.clipboard.writeText(`${window.location.origin}${path}`)
+		await navigator.clipboard.writeText(
+			/^https?:\/\//.test(path) ? path : `${window.location.origin}${path}`,
+		)
 		toast('Link copied', { duration: 1800 })
 	} catch {
 		// No clipboard here.
@@ -389,6 +402,7 @@ function ChipSheet({
 	card,
 	openLink,
 	path,
+	openLabel = 'Open',
 }: ChipSheetContent & { open: boolean; onClose: () => void; returnFocus: () => void }) {
 	return (
 		<Sheet open={open} onOpenChange={(next) => !next && onClose()}>
@@ -417,7 +431,7 @@ function ChipSheet({
 							onClick: onClose,
 						},
 						<ExternalLink size={14} aria-hidden />,
-						'Open',
+						openLabel,
 					)}
 					<button
 						type="button"
@@ -622,36 +636,256 @@ export function ObjectReferenceChip({
 }
 
 /**
- * A link to a GitHub pull request or issue: its icon, "{repo} #{n}" and a small arrow, because it
- * leaves the app. Built from the address alone, so there is no card, no preview and no fetch. It
- * opens GitHub in a new tab, wherever it stands (in a sentence or alone on a line).
+ * A link to a GitHub pull request or issue. Always: its icon, "{repo} #{n}" and a small arrow,
+ * because it leaves the app, opening GitHub in a new tab wherever it stands. Built from the address
+ * alone, until the server has read the state (`lookup`, in chat): then the state's status ring
+ * joins it and the chip opens the pull request's card on hover or tap. A read that fails, or a
+ * repository the workspace is not connected to, changes nothing: the chip stays as it was.
  */
-export function GithubReferenceChip({ target, href }: { target: GithubTarget; href: string }) {
+export function GithubReferenceChip({
+	target,
+	href,
+	workspaceId,
+	lookup = false,
+}: {
+	target: GithubTarget
+	href: string
+	workspaceId?: string
+	/** The message may ask the server for this link's state. */
+	lookup?: boolean
+}) {
+	const reply = useGithubLink(workspaceId ?? '', target, lookup && Boolean(workspaceId))
 	const Icon = target.type === 'pull' ? GitPullRequest : CircleDot
+	const arrow = (
+		<ArrowUpRight
+			size="0.85em"
+			aria-hidden
+			className="ml-[0.2em] inline-block align-middle text-muted-foreground"
+		/>
+	)
+	if (reply?.ok !== true) {
+		return (
+			<a
+				href={href}
+				target="_blank"
+				rel="noopener noreferrer"
+				aria-label={githubChipName(target)}
+				className={CHIP}
+			>
+				<ChipText
+					lead={<Icon size="0.85em" aria-hidden className={CHIP_ICON} />}
+					text={githubChipText(target)}
+					trail={arrow}
+				/>
+			</a>
+		)
+	}
+	// biome-ignore lint/a11y/useAnchorContent: the sheet and preview give this link its content (Open)
+	const openLink = <a href={href} target="_blank" rel="noopener noreferrer" />
 	return (
-		<a
-			href={href}
-			target="_blank"
-			rel="noopener noreferrer"
-			aria-label={githubChipName(target)}
-			className={CHIP}
+		<ChipPreview
+			card={(actions) => <GithubReferenceCard data={reply} href={href} preview actions={actions} />}
+			sheet={{
+				card: <GithubReferenceCard data={reply} href={href} sheet />,
+				openLink,
+				path: href,
+				openLabel: 'Open on GitHub',
+			}}
+			enabled
 		>
-			<ChipText
-				lead={<Icon size="0.85em" aria-hidden className={CHIP_ICON} />}
-				text={githubChipText(target)}
-				trail={
-					<ArrowUpRight
-						size="0.85em"
-						aria-hidden
-						className="ml-[0.2em] inline-block align-middle text-muted-foreground"
-					/>
-				}
-			/>
-		</a>
+			<a
+				href={href}
+				target="_blank"
+				rel="noopener noreferrer"
+				aria-label={githubOkName(reply)}
+				className={CHIP}
+			>
+				<ChipText
+					lead={<Icon size="0.85em" aria-hidden className={CHIP_ICON} />}
+					text={githubChipText(target)}
+					trail={
+						<>
+							<span
+								data-github-state={reply.state}
+								className="ml-[0.4em] inline-block align-middle"
+							>
+								<StatusBadge
+									status={githubStateStatus(reply.state)}
+									variant="ring"
+									size={14}
+									decorative
+									className="inline-block size-[0.95em] align-middle"
+								/>
+							</span>
+							{arrow}
+						</>
+					}
+				/>
+			</a>
+		</ChipPreview>
 	)
 }
 
-// The page each settings section opens: the same routes as the settings menu.
+// The chat's link style (brand colour, underline) reaches every line inside a card that is one link.
+// Here the card keeps its own colours and only the title is underlined, on hover.
+const GITHUB_CARD_LINK = 'text-foreground! no-underline! hover:no-underline!'
+
+/**
+ * The card of a GitHub pull request or issue the server has read: its kind and state, title,
+ * "{repo}, {head} into {base}" (pull requests), the repo and branches, the author's GitHub login
+ * with an initial (no picture is fetched) and when it was last updated. The whole card is one link
+ * to GitHub, in a new tab; as the hover preview or the phone sheet it is a plain box with Open
+ * buttons. On its own line it starts folded, like every card.
+ */
+export function GithubReferenceCard({
+	data,
+	href,
+	preview = false,
+	sheet = false,
+	actions,
+}: {
+	data: GithubLinkOk
+	href: string
+	/** Drawn as the hover preview of a chip: same card, not a link, not counted as a card. */
+	preview?: boolean
+	/** Drawn as the face of the phone sheet of a chip: same card, not a link, not counted as a card. */
+	sheet?: boolean
+	/** The preview's Copy link and Open, at the right end of the footer. */
+	actions?: ReactNode
+}) {
+	const shell = sheet ? SHEET_SHELL : preview ? PREVIEW_SHELL : CARD_SHELL
+	const pull = data.kind === 'pull'
+	const Icon = pull ? GitPullRequest : CircleDot
+	const kind = pull ? 'Pull request' : 'Issue'
+	const state = (
+		<StatusRingWord status={githubStateStatus(data.state)} word={githubStateWord(data.state)} />
+	)
+	const branches =
+		pull && data.headBranch && data.baseBranch
+			? `${data.headBranch} into ${data.baseBranch}`
+			: undefined
+	const facts: CardFact[] = [
+		{ label: 'Repo', value: data.repo },
+		...(branches ? [{ label: 'Branches', value: branches }] : []),
+	]
+	const face = (
+		<CardFace
+			shell={shell}
+			preview={preview}
+			sheet={sheet}
+			link={
+				// biome-ignore lint/a11y/useAnchorContent: CardFace gives the link its content (the card)
+				<a
+					href={href}
+					target="_blank"
+					rel="noopener noreferrer"
+					aria-label={githubOkName(data)}
+					className={GITHUB_CARD_LINK}
+				/>
+			}
+		>
+			<LinkedCardFace
+				icon={<Icon size={14} aria-hidden />}
+				tile={KIND_TILE}
+				eyebrow={kind.toUpperCase()}
+				state={state}
+				trailing={preview || sheet ? null : <OpenArrow />}
+				title={data.title}
+				titleClassName="group-hover:underline"
+				summary={githubSummary(data)}
+				facts={facts}
+				actions={actions}
+				footer={
+					<>
+						<span className="inline-flex min-w-0 items-center gap-1.5">
+							<span
+								aria-hidden="true"
+								className="grid size-4 shrink-0 place-items-center rounded-full bg-secondary text-[8px] font-semibold uppercase text-secondary-foreground"
+							>
+								{Array.from(data.author)[0] ?? ''}
+							</span>
+							<span className="truncate">{data.author}</span>
+						</span>
+						<span>
+							Updated <RelativeTime date={data.updatedAt} />
+						</span>
+					</>
+				}
+			/>
+		</CardFace>
+	)
+	if (preview || sheet) return face
+	return (
+		<FoldableCard
+			title={data.title}
+			head={
+				<span className={KIND_TAG}>
+					<Icon size={11} aria-hidden />
+					{kind}
+				</span>
+			}
+			state={state}
+		>
+			{face}
+		</FoldableCard>
+	)
+}
+
+/** The scrolling box that holds a chat thread, or null for the page itself. */
+function threadScroller(el: Element): HTMLElement | null {
+	return el.closest<HTMLElement>(`[${PREVIEW_BOUNDS_ATTR}]`)
+}
+
+/** Whether the browser keeps the reader's place itself when content above them changes size. */
+const browserAnchorsScroll =
+	typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+		? CSS.supports('overflow-anchor', 'auto')
+		: false
+
+/**
+ * A GitHub link alone on its line: the plain chip (`fallback`) until the server has read the pull
+ * request or issue, then its card. No skeleton, no animation, and when the reply is already in the
+ * cache the card is there on first paint. A failed read, or a repository the workspace is not
+ * connected to, leaves the chip. A card that arrives above the part of the thread being read must
+ * not move it: browsers that anchor the scroll position (Chrome, Firefox) do that themselves, and
+ * for the others (Safari) the thread is scrolled by the height the card added.
+ */
+export function GithubCardOrLink({
+	workspaceId,
+	link,
+	fallback,
+}: {
+	workspaceId: string
+	link: GithubCardLink
+	fallback: ReactNode
+}) {
+	const reply = useGithubLink(workspaceId, link.target, true)
+	const ok = reply?.ok === true ? reply : null
+	const box = useRef<HTMLDivElement>(null)
+	const last = useRef<{ height: number; ok: boolean } | null>(null)
+
+	useLayoutEffect(() => {
+		const el = box.current
+		if (!el) return
+		const height = el.offsetHeight
+		const before = last.current
+		last.current = { height, ok: ok !== null }
+		if (browserAnchorsScroll || !before || before.ok === (ok !== null)) return
+		const scroller = threadScroller(el)
+		const shift = shiftAfterArrival({
+			boxTop: el.getBoundingClientRect().top,
+			viewTop: scroller ? scroller.getBoundingClientRect().top : 0,
+			heightBefore: before.height,
+			heightAfter: height,
+		})
+		if (shift === 0) return
+		if (scroller) scroller.scrollTop += shift
+		else window.scrollBy(0, shift)
+	})
+
+	return <div ref={box}>{ok ? <GithubReferenceCard data={ok} href={link.href} /> : fallback}</div>
+}
+
 const SETTINGS_ROUTES = {
 	'': '/$workspaceId/settings',
 	objects: '/$workspaceId/settings/objects',
@@ -822,23 +1056,12 @@ function CardFace({
 }) {
 	// The hover preview and the phone sheet are plain boxes: their Open and Copy link are buttons.
 	if (preview || sheet) return <span className={cn(shell, 'border-border p-3')}>{children}</span>
-	return cloneElement(link, { className: OPEN_CARD_LINK }, children)
+	return cloneElement(link, { className: cn(OPEN_CARD_LINK, link.props.className) }, children)
 }
 
-/** The workspace's own name for a type, on the type's own colours. */
-function TypeTag({ type, label }: { type: string; label: string }) {
-	const colors = typeColors[type] ?? defaultTypeColor
-	return (
-		<span
-			className={cn(
-				'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium',
-				colors.bg,
-				colors.text,
-			)}
-		>
-			{label}
-		</span>
-	)
+/** The kind of a card in its folded row: the one eyebrow style, the same size on every kind. */
+function KindEyebrow({ label }: { label: string }) {
+	return <span className="eyebrow">{label}</span>
 }
 
 /**
@@ -899,10 +1122,10 @@ export function ObjectReferenceCard({
 			| { field_definitions?: Record<string, { name: string; type?: string }[]> }
 			| undefined
 	)?.field_definitions?.[object.type]
-	const facts = pickFacts(fieldDefs, object.metadata)
+	const facts = pickFacts(fieldDefs, object.metadata).slice(0, 1)
 	const TypeIcon = typeIconOf(object.type)
 	const working = object.active_session_state === 'running'
-	const head = <TypeTag type={object.type} label={typeLabel(object.type)} />
+	const head = <KindEyebrow label={typeLabel(object.type)} />
 	const state = <StatusRingWord status={object.status} />
 	const link = (
 		<CardFace
@@ -949,11 +1172,6 @@ export function ObjectReferenceCard({
 								<Bar className="h-3 w-16" />
 							)}
 						</span>
-						{object.updatedAt ? (
-							<span>
-								Updated <RelativeTime date={object.updatedAt} />
-							</span>
-						) : null}
 						{working ? (
 							<span className="ml-auto inline-flex items-center gap-1 font-semibold text-brand">
 								<span
@@ -992,9 +1210,9 @@ function useLinkedTrigger(
 	return isLoading ? undefined : (data ?? null)
 }
 
+const AVATAR = 'size-4 shrink-0 text-[8px]'
 const KIND_TAG =
 	'inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground'
-const AVATAR = 'size-4 shrink-0 text-[8px]'
 // Secondary tile and badge colours for a kind with no type colour of its own.
 const KIND_TILE = 'bg-secondary text-secondary-foreground'
 
@@ -1154,18 +1372,9 @@ export function LoopReferenceCard({
 	const pill = loopPillStyle(loop.pill)
 	const snippet = plainSnippet(loop.content)
 	const activity = loopActivityLine(loop)
-	const agentNames = agents.map((agent) => agent.name).join(', ')
-	const facts: CardFact[] = [
-		...(agentNames ? [{ label: 'Agents', value: agentNames }] : []),
-		...(activity ? [{ label: 'Activity', value: activity }] : []),
-	]
+	const facts: CardFact[] = activity ? [{ label: 'Activity', value: activity }] : []
 	const name = loop.name?.trim() || 'Untitled flow'
-	const head = (
-		<span className={KIND_TAG}>
-			<RefreshCw size={11} aria-hidden />
-			Flow
-		</span>
-	)
+	const head = <KindEyebrow label="Flow" />
 	const state = (
 		<span className={cn('inline-flex items-center gap-1.5 text-[11px] font-semibold', pill.text)}>
 			<span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', pill.dot)} />
@@ -1189,16 +1398,7 @@ export function LoopReferenceCard({
 				summary={snippet}
 				facts={facts}
 				actions={actions}
-				footer={
-					<>
-						{agents[0] ? <AgentLabel agent={agents[0]} /> : null}
-						{loop.updatedAt ? (
-							<span>
-								Updated <RelativeTime date={loop.updatedAt} />
-							</span>
-						) : null}
-					</>
-				}
+				footer={agents[0] ? <AgentLabel agent={agents[0]} /> : null}
 			/>
 		</CardFace>
 	)
@@ -1301,16 +1501,7 @@ export function TriggerReferenceCard({
 	}
 
 	const Icon = TRIGGER_TYPE_ICON[trigger.type] ?? Zap
-	const facts: CardFact[] =
-		agent.state === 'loading'
-			? []
-			: [{ label: 'Wakes', value: agent.state === 'known' ? agent.actor.name : 'Unknown' }]
-	const head = (
-		<span className={KIND_TAG}>
-			<Icon size={11} aria-hidden />
-			Trigger
-		</span>
-	)
+	const head = <KindEyebrow label="Trigger" />
 	const state = (
 		<span
 			className={cn(
@@ -1341,7 +1532,6 @@ export function TriggerReferenceCard({
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={trigger.name}
 				summary={whenItFires(trigger)}
-				facts={facts}
 				actions={actions}
 				footer={
 					agent.state === 'known' ? (
@@ -1481,12 +1671,7 @@ export function AgentReferenceCard({
 
 	const { actor, working, waiting } = agent
 	const name = agentName(actor)
-	const head = (
-		<span className={KIND_TAG}>
-			<Bot size={11} aria-hidden />
-			Agent
-		</span>
-	)
+	const head = <KindEyebrow label="Agent" />
 	const state = working ? (
 		<span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand">
 			<span
@@ -1821,18 +2006,8 @@ export function ChatReferenceCard({
 			)
 		: null
 	const summary = chatSummary(author, chat.lastMessage?.text)
-	const others = chat.participants.filter((p) => p.actorId !== selfId)
-	const me = chat.participants.filter((p) => p.actorId === selfId)
-	const people = peopleLine([...others, ...me].map((p) => p.actorName))
-	const facts: CardFact[] = people ? [{ label: 'People', value: people }] : []
-	const lastAuthor = chat.participants.find((p) => p.actorId === chat.lastMessage?.authorId)
-	const badge = chat.archived ? 'Archived' : chat.pinned ? 'Pinned' : null
-	const head = (
-		<span className={KIND_TAG}>
-			<MessageCircle size={11} aria-hidden />
-			Chat
-		</span>
-	)
+	const badge = chat.archived ? 'Archived' : null
+	const head = <KindEyebrow label="Chat" />
 	const state = badge ? (
 		<span className="text-[11px] font-semibold text-muted-foreground">{badge}</span>
 	) : null
@@ -1856,26 +2031,7 @@ export function ChatReferenceCard({
 				trailing={preview || sheet ? null : <OpenArrow />}
 				title={title}
 				summary={summary ?? undefined}
-				facts={facts}
 				actions={actions}
-				footer={
-					<>
-						{lastAuthor ? (
-							<AgentLabel
-								agent={{
-									id: lastAuthor.actorId,
-									name: lastAuthor.actorName,
-									type: lastAuthor.actorType,
-								}}
-							/>
-						) : null}
-						{chat.updatedAt ? (
-							<span>
-								Updated <RelativeTime date={chat.updatedAt} />
-							</span>
-						) : null}
-					</>
-				}
 			/>
 		</CardFace>
 	)

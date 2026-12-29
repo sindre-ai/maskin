@@ -314,10 +314,10 @@ export function useEditMessage(id: string, workspaceId: string) {
 			}
 			return { snapshots }
 		},
-		onError: (_err, _vars, ctx) => {
+		onError: (err, _vars, ctx) => {
 			if (!ctx) return
 			for (const [key, cache] of ctx.snapshots) queryClient.setQueryData(key, cache)
-			toast.error('Failed to edit message')
+			toast.error(errorSentence(err, 'Failed to edit message'))
 		},
 		onSuccess: (message) => {
 			const snapshots = queryClient.getQueriesData<InfiniteData<MessagesListResponse>>({
@@ -349,7 +349,7 @@ export function useRetryMessage(id: string, workspaceId: string) {
 		},
 		onError: (error) => {
 			// A viewer's refused retry already got the shared message.
-			if (!isViewerRefusal(error)) toast.error('Failed to retry')
+			if (!isViewerRefusal(error)) toast.error(errorSentence(error, 'Failed to retry'))
 		},
 	})
 }
@@ -359,8 +359,8 @@ export function useAddConversationParticipants(id: string, workspaceId: string) 
 	return useMutation({
 		mutationFn: (actorIds: string[]) =>
 			api.conversations.addParticipants(id, workspaceId, actorIds),
-		onError: () => {
-			toast.error('Failed to add participants')
+		onError: (err) => {
+			toast.error(errorSentence(err, 'Failed to add participants'))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.detail(id) })
@@ -372,8 +372,8 @@ export function useRemoveConversationParticipant(id: string, workspaceId: string
 	const queryClient = useQueryClient()
 	return useMutation({
 		mutationFn: (actorId: string) => api.conversations.removeParticipant(id, actorId, workspaceId),
-		onError: () => {
-			toast.error('Failed to remove participant')
+		onError: (err) => {
+			toast.error(errorSentence(err, 'Failed to remove participant'))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.detail(id) })

@@ -20,6 +20,7 @@
  * Every link carries surface=email and a block name. The app copies the marker onto the
  * card-answer event, so a card answered from the mail counts as "from the mail".
  */
+import { briefingBlockParts } from './briefing-blocks-text'
 import type { DigestData, DigestMentions, DigestQuestion, DigestSection } from './digest-email-data'
 import {
 	blockTitle,
@@ -271,11 +272,18 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		? link(`/${anchor.workspaceId}/settings/notifications`, 'footer')
 		: appUrl
 
+	const briefing = briefingBlockParts(digest.briefing ?? { lastDay: null, goals: [] }, {
+		timezone,
+		urlFor: (path) => link(path, 'goals'),
+	})
+
 	const text = [
 		subject,
 		'',
 		`${topLabel} · ${when}`,
 		...sections.flatMap(textSection),
+		...(briefing.lastDay.text.length > 0 ? ['', ...briefing.lastDay.text] : []),
+		...(briefing.goals.text.length > 0 ? ['', ...briefing.goals.text] : []),
 		...(digest.hiddenSections > 0
 			? [
 					'',
@@ -365,6 +373,8 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		greyLine(`${topLabel} · ${when}`),
 		spacer(16),
 		...sections.flatMap(htmlSection),
+		...briefing.lastDay.html,
+		...briefing.goals.html,
 		...(digest.hiddenSections > 0
 			? [
 					greyLine(

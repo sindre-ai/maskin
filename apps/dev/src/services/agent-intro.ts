@@ -5,7 +5,6 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { readTrialState, trackOnboardingStep } from '../lib/analytics/onboarding-funnel'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isEnterprise } from '../lib/enterprise'
-import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { listProviders } from '../lib/integrations/registry'
 import { hasConfiguredOAuthSlot, resolveChatCredentials } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -169,31 +168,29 @@ export async function introduceAgentToRecipient(args: IntroduceArgs): Promise<vo
 			}),
 		)
 
-		// With the startup checklist on, the agent works its own checklist and its opener is the
-		// second message, so the scan follow-up is skipped: one hello, one opener, never three.
-		// If the checklist session cannot start, the scan runs as before.
+		// The agent works its own startup checklist and its opener is the second message, so the
+		// scan follow-up is skipped: one hello, one opener, never three. If the checklist session
+		// cannot start, the scan runs as before.
 		let checklistStarted = false
-		if (isFlagEnabledForWorkspace(args.workspaceId, FLAGS.AGENT_STARTUP_CHECKLIST)) {
-			stage = 'checklist'
-			try {
-				const checklist = await provisionAgentChecklist({
-					db: args.db,
+		stage = 'checklist'
+		try {
+			const checklist = await provisionAgentChecklist({
+				db: args.db,
+				workspaceId: args.workspaceId,
+				createdBy: recipient.humanId,
+				agentId: actor.id,
+				conversationId: posted,
+			})
+			if (checklist.parentTaskId && scanPending) {
+				checklistStarted = await startAgentChecklistSession({
 					workspaceId: args.workspaceId,
-					createdBy: recipient.humanId,
+					humanId: recipient.humanId,
 					agentId: actor.id,
-					conversationId: posted,
+					parentTaskId: checklist.parentTaskId,
 				})
-				if (checklist.parentTaskId && scanPending) {
-					checklistStarted = await startAgentChecklistSession({
-						workspaceId: args.workspaceId,
-						humanId: recipient.humanId,
-						agentId: actor.id,
-						parentTaskId: checklist.parentTaskId,
-					})
-				}
-			} catch (err) {
-				logger.warn('Agent startup checklist failed', { agentId: actor.id, err })
 			}
+		} catch (err) {
+			logger.warn('Agent startup checklist failed', { agentId: actor.id, err })
 		}
 
 		// The hello is out. The agent now looks around and the steps follow; this is the

@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { recordEvent } from '../../lib/events/record-event'
 import {
 	type AdmitInput,
+	MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS,
 	MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS,
 	SELF_START_LIMITS_KILLSWITCH_ENV_VAR,
 	SessionNotAdmittedError,
@@ -397,6 +398,51 @@ describe('self-start limits', () => {
 				})
 				expect(out.createdFromStartReason).toBe('self_wakeup')
 				await makeTrigger(run.id, out.createdFromStartReason)
+			}
+			await expect(
+				assertScheduledWorkWithinCap(db, { workspaceId, actorId: agentId, sessionId: run.id }),
+			).rejects.toMatchObject({ status: 429 })
+		})
+
+		it('lets the driver of an active bet hold more, up to a hard ceiling', async () => {
+			await insertObject(db, workspaceId, humanId, {
+				type: 'bet',
+				status: 'active',
+				driver: agentId,
+			})
+			const run = await insertSession(db, workspaceId, agentId, humanId, {
+				status: 'running',
+				config: { start_reason: 'self_wakeup' },
+			})
+			expect(MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS).toBeGreaterThan(
+				MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS,
+			)
+			for (let i = 0; i < MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS; i++) {
+				const out = await assertScheduledWorkWithinCap(db, {
+					workspaceId,
+					actorId: agentId,
+					sessionId: run.id,
+				})
+				await makeTrigger(run.id, out.createdFromStartReason)
+			}
+			await expect(
+				assertScheduledWorkWithinCap(db, { workspaceId, actorId: agentId, sessionId: run.id }),
+			).rejects.toMatchObject({ status: 429 })
+		})
+
+		it('keeps the low limit when the bet is not active or someone else drives it', async () => {
+			await insertObject(db, workspaceId, humanId, {
+				type: 'bet',
+				status: 'define',
+				driver: agentId,
+			})
+			await insertObject(db, workspaceId, humanId, { type: 'bet', status: 'active' })
+			const run = await insertSession(db, workspaceId, agentId, humanId, {
+				status: 'running',
+				config: { start_reason: 'self_wakeup' },
+			})
+			for (let i = 0; i < MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS; i++) {
+				await makeTrigger(run.id, 'self_wakeup')
 			}
 			await expect(
 				assertScheduledWorkWithinCap(db, { workspaceId, actorId: agentId, sessionId: run.id }),

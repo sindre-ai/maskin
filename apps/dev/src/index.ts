@@ -328,7 +328,7 @@ const commentDispatcher = new CommentDispatcher(db, notifyBridge, sessionManager
 commentDispatcher.start()
 
 // Wakes the driver when its child tasks close, a blocker clears, its object is moved by someone
-// else or a decision card expires. Does nothing unless the workspace has the driver-wake flag.
+// else or a decision card expires.
 // It also hands every run that ended to the continuation, which starts the next run on a task that
 // still has an open, due next step (FEATURE_SESSION_CONTINUE=0 turns that off).
 const sessionContinuation = new SessionContinuation(db)
@@ -340,14 +340,12 @@ driverWaker.start()
 const stageTaskCreator = new StageTaskCreator(db, notifyBridge)
 stageTaskCreator.start()
 
-// Finds objects with an overdue or missing next step and wakes their driver. Only looks at
-// workspaces with the next-step-sweep flag, and is record-only there until the workspace has been
-// swept for 3 days and has the next-step-sweep-wake flag.
+// Finds objects with an overdue or missing next step and wakes their driver. Looks at every
+// workspace, and is record-only in a workspace until it has been swept there for 3 days.
 const nextStepSweep = new NextStepSweep(db, { continuation: sessionContinuation })
 nextStepSweep.start()
 
 // Carries out the default on silence of a decision card whose deadline passed with no answer.
-// Does nothing unless the workspace has the decision-default flag.
 const decisionDefaultWake = new DecisionDefaultWake(db)
 decisionDefaultWake.start()
 
@@ -709,6 +707,8 @@ if (process.env.NODE_ENV === 'production') {
 				sessionId: session.id,
 				image: spec.image,
 				env: spec.env,
+				// Omitted when empty (switch off): the payload stays byte-identical to today.
+				...(spec.secrets.length > 0 && { secrets: spec.secrets }),
 				memoryMib: spec.memoryMib,
 				cpus: spec.cpus,
 				sourceSessionId: session.sourceSessionId ?? undefined,

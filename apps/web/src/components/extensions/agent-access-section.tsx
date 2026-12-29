@@ -15,6 +15,7 @@ import {
 } from '@/hooks/use-extensions'
 import type { ActorListItem, ExtensionResponse, ExtensionToolEffect } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import {
 	allowedToolNames,
 	blockedAttempts,
@@ -53,7 +54,7 @@ export function AgentAccessSection({
 			setGrantFor(null)
 			toast.success(`${agent.name} can now call ${ext.name}`)
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Could not save the grant')
+			toast.error(errorSentence(err, 'Could not save the grant'))
 		}
 	}
 
@@ -62,7 +63,7 @@ export function AgentAccessSection({
 		try {
 			await revoke.mutateAsync(agent.id)
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Could not remove access')
+			toast.error(errorSentence(err, 'Could not remove access'))
 		}
 	}
 

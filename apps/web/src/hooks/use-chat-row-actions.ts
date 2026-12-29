@@ -9,6 +9,7 @@ import { type ConversationListItemResponse, type ConversationListResponse, api }
 import { queryKeys } from '@/lib/query-keys'
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { errorSentence } from '../lib/error-sentence'
 
 /** How long a toast keeps its Undo. */
 export const UNDO_MS = 6000
@@ -74,9 +75,9 @@ export function useChatRowActions(workspaceId: string) {
 		toast(RETRY_TOAST)
 		try {
 			await api.conversations.retryMessage(c.id, workspaceId, messageId)
-		} catch {
+		} catch (err) {
 			for (const [k, cache] of snapshots) queryClient.setQueryData(k, cache)
-			toast.error('Failed to retry')
+			toast.error(errorSentence(err, 'Failed to retry'))
 		}
 	}
 
@@ -87,8 +88,8 @@ export function useChatRowActions(workspaceId: string) {
 			const newest = Math.max(0, ...res.messages.map((m) => m.id))
 			if (newest > 0)
 				await updateMe.mutateAsync({ id: c.id, data: { last_read_message_id: newest } })
-		} catch {
-			toast.error("Couldn't mark this chat as read")
+		} catch (err) {
+			toast.error(errorSentence(err, "Couldn't mark this chat as read"))
 		}
 	}
 

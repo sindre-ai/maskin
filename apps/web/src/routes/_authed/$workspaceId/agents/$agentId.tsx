@@ -10,6 +10,7 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { type AgentTab, parseAgentTab, resolveAgentTab } from '@/lib/agent-detail'
 import { trackAgentOpened } from '@/lib/analytics'
 import { ApiError } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
@@ -82,7 +83,7 @@ function AgentDetailPage() {
 	const handleUpdate = (data: Record<string, unknown>) => {
 		updateActor.mutate(
 			{ id: agentId, data },
-			{ onError: () => toast.error("Couldn't save that change") },
+			{ onError: (err) => toast.error(errorSentence(err, "Couldn't save that change")) },
 		)
 	}
 

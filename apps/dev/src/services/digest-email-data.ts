@@ -49,6 +49,8 @@ import { FOR_YOU_KIND } from '@maskin/shared'
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { CHIEF_OF_STAFF_NAME } from '../lib/chief-of-staff'
 import { buildForYouItems } from '../lib/for-you-items'
+import { logger } from '../lib/logger'
+import { type BriefingBlocks, loadBriefingBlocks } from './briefing-blocks-data'
 import { clipAtWord as clip } from './email-layout'
 
 /** Questions older than this are neither counted nor shown (CTO ruling, 24 Dec). */
@@ -164,6 +166,8 @@ export interface DigestData {
 	headed: Record<string, string>
 	/** The workspace the mail's main button opens. */
 	anchorWorkspaceId: string | null
+	/** The "Last 24 hours" and "Goals" blocks. Absent or empty parts are left out of the mail. */
+	briefing?: BriefingBlocks
 }
 
 export interface LoadDigestInput {
@@ -563,6 +567,18 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 
 	const mentionCount = (m: DigestMentions | null) =>
 		m ? m.other + m.approvals.reduce((sum, a) => sum + a.count, 0) : 0
+	// Last 24 hours and Goals: counts and rules only, over the workspaces the person has not muted.
+	const briefing = await loadBriefingBlocks(db, {
+		actorId,
+		workspaceIds: mentionWorkspaceIds,
+		now,
+		since,
+	}).catch((err) => {
+		// The blocks are an extra: a failed read leaves them out and the mail still goes.
+		logger.warn('Digest briefing blocks failed', { actorId, error: String(err) })
+		return { lastDay: null, goals: [] } satisfies BriefingBlocks
+	})
+
 	return {
 		sections,
 		hiddenSections: shaped.length - shown.length,
@@ -572,5 +588,6 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		mentionsCount: shaped.reduce((sum, s) => sum + mentionCount(s.section.mentions), 0),
 		headed,
 		anchorWorkspaceId: sections[0]?.workspaceId ?? null,
+		briefing,
 	}
 }

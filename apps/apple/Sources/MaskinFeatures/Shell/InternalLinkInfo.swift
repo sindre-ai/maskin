@@ -4,12 +4,14 @@ import SwiftUI
 
 extension InternalLinkDirectory {
 	/// What an in-app link should look like: an icon and kind now, the thing's own name once the
-	/// directory has fetched it. A GitHub pull request or issue is described from its address alone,
-	/// and marked as leaving the app. Nil for anything else.
+	/// directory has fetched it. A GitHub pull request or issue is the chip its address gives
+	/// ("repo #n", marked as leaving the app), plus the state once the server has answered (the chip
+	/// keeps its words and width). Nil for anything else.
 	func info(for url: URL) -> MarkdownLinkInfo? {
 		if let github = GitHubLink(url: url) {
-			return MarkdownLinkInfo(
-				symbol: github.symbol, kindLabel: github.kindLabel, title: github.title, leavesApp: true)
+			var info = Self.plainInfo(for: github)
+			info.status = githubPreview(github)?.statusKey
+			return info
 		}
 		guard let link = DeepLink(url: url) else { return nil }
 		switch link {
@@ -54,6 +56,12 @@ extension InternalLinkDirectory {
 			case .chats: return MarkdownLinkInfo(symbol: "bubble.left", kindLabel: "Chats")
 			}
 		}
+	}
+
+	/// The chip a GitHub link draws from its address alone, with no lookup: what a link past the lookup cap, or one
+	/// the server cannot read, shows.
+	static func plainInfo(for github: GitHubLink) -> MarkdownLinkInfo {
+		MarkdownLinkInfo(symbol: github.symbol, kindLabel: github.kindLabel, title: github.title, leavesApp: true)
 	}
 
 	/// A loop's or trigger's chip: its name, "Deleted loop" if it is gone, else the kind word.

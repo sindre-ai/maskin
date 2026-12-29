@@ -258,6 +258,32 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 		expect(registry.get(WS_A, AGENT_A)?.status).toBe('running')
 	})
 
+	it('cleans the disk when a computer wakes, before the agent call goes through', async () => {
+		const { msb, clock } = makeSnapshotMsb()
+		const execs: string[] = []
+		const recording = (async (url: string | URL | Request, init?: RequestInit) => {
+			if (String(url).endsWith('/healthz')) return new Response('{"ready":true}', { status: 200 })
+			const body = JSON.parse(String(init?.body ?? '{}'))
+			execs.push(`${String(url).split('/').pop()}:${String(body.command ?? '').slice(0, 20)}`)
+			return new Response('{"ok":true}', { status: 200 })
+		}) as typeof fetch
+		const registry = new WorkspaceDesktopRegistry({
+			msb,
+			image: 'd',
+			stateFile,
+			fetchImpl: recording,
+			snapshots: { dir: snapDir, idleSuspendMs: IDLE_MS, freeBytes: async () => disk.free },
+		})
+		await registry.ensure(WS_A, AGENT_A)
+		clock.t += IDLE_MS
+		await registry.suspend(WS_A, AGENT_A)
+		execs.length = 0
+
+		await registry.control(WS_A, AGENT_A, '/exec', { command: 'render' })
+
+		expect(execs).toEqual(["exec:MODE='wake' LOW_MB=1", 'exec:render'])
+	})
+
 	it('queues a wake behind a suspend that is already running, with one restore', async () => {
 		const { msb, calls, clock } = makeSnapshotMsb()
 		const registry = makeRegistry(msb)
