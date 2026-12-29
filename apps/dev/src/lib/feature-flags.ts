@@ -173,6 +173,14 @@ export const FLAGS = {
 	 */
 	CONFIRM_DUPLICATE: 'confirm-duplicate',
 	/**
+	 * Gates the state of a GitHub pull request or issue in chat on the web (bet [GitHub links in chat show state and owner](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/37a0f65a-a666-4af9-aa64-03015f39a025)):
+	 * a state dot on the chip and, alone on its line, a card with author, branches and updated time.
+	 * Actor-scoped, frontend only: the message bubble reads it once. Off means a GitHub link is the
+	 * plain chip it is today and the browser never asks the server for its state. The route behind
+	 * it is additive and read-only. Retire once the card is on for everyone.
+	 */
+	GITHUB_LINK_CARDS: 'github-link-cards',
+	/**
 	 * Gates hidden saved keys (bet [Keys stay outside the agent's box](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a2f5a413-0d97-4ce4-b588-55707d13d773),
 	 * task [Hide saved keys behind allowed sites](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/228ab175-e1eb-4e84-ae26-3da29d8b2181)).
 	 * Workspace-scoped, read with isFlagEnabledForWorkspace in services/session-manager.ts at launch:

@@ -5,6 +5,7 @@ import {
 	DraftNotesContext,
 	renderLinkedCard,
 	renderLinkedChip,
+	renderLinkedGithubCard,
 	renderLinkedGithubChip,
 	renderLinkedSettingsChip,
 } from '@/components/chat/linked-object-preview'
@@ -201,6 +202,8 @@ function MessageBubbleBody({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const ownerCardEnabled = useFeatureFlag('integration-owner-card')
+	// A GitHub link in the message shows its state and, alone on its line, a card (read once, here).
+	const githubCardsEnabled = useFeatureFlag('github-link-cards')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -570,6 +573,7 @@ function MessageBubbleBody({
 													renderCard: renderLinkedCard,
 													renderChip: renderLinkedChip,
 													renderGithubChip: renderLinkedGithubChip,
+													renderGithubCard: githubCardsEnabled ? renderLinkedGithubCard : undefined,
 													renderSettingsChip: renderLinkedSettingsChip,
 													renderWebCard: renderWebLinkCard,
 													renderWebChip: renderWebLinkChip,
@@ -795,6 +799,7 @@ function MessageBubbleBody({
 										renderCard: renderLinkedCard,
 										renderChip: renderLinkedChip,
 										renderGithubChip: renderLinkedGithubChip,
+										renderGithubCard: githubCardsEnabled ? renderLinkedGithubCard : undefined,
 										renderSettingsChip: renderLinkedSettingsChip,
 										renderWebCard: renderWebLinkCard,
 										renderWebChip: renderWebLinkChip,
