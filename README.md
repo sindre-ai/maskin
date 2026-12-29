@@ -334,3 +334,5 @@ Maskin is source-available under the [PolyForm Noncommercial License 1.0.0](LICE
 **Earlier versions.** Versions that were released under Apache 2.0 stay under Apache 2.0 for the people who received them. This licence covers the code from the relicence commit on.
 
 **Folders with their own licence.** If a folder holds its own LICENSE file, that file applies to the folder instead of the root one.
+
+**Third-party files.** Code, fonts and other files from third parties that are bundled in this repository, such as noVNC and the Schibsted Grotesk and JetBrains Mono fonts, keep their own licences.

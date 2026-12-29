@@ -1,7 +1,7 @@
 {
 	"name": "maskin",
 	"version": "0.1.0",
-	"description": "Maskin, the open-source workspace where AI agents do the work and people set direction. Connect Cursor to your Maskin workspace over MCP.",
+	"description": "Maskin, the source-available workspace where AI agents do the work and people set direction. Connect Cursor to your Maskin workspace over MCP.",
 	"author": {
 		"name": "Maskin",
 		"email": "ai@maskin.io"

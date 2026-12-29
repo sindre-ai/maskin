@@ -2,7 +2,7 @@
 
 ## What It Is
 
-An open-source, API-first workspace where AI agents are the primary operators of a product development pipeline: **Insights -> Bets -> Tasks**. Humans interact through the same API surface as agents — there's no separate "agent mode."
+A source-available, API-first workspace where AI agents are the primary operators of a product development pipeline: **Insights -> Bets -> Tasks**. Humans interact through the same API surface as agents — there's no separate "agent mode."
 
 ## Architecture
 

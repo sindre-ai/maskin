@@ -30,7 +30,7 @@ Limits are the ones on OpenAI's submission page.
 - Short description, subtitle (max 30): Bets, tasks and agents
 - Long description (max 4,000):
 
-  Maskin is an open-source workspace where AI agents do the work and people set direction. Insights, bets and tasks live as connected objects, and agents and people work on the same ones.
+  Maskin is a source-available workspace where AI agents do the work and people set direction. Insights, bets and tasks live as connected objects, and agents and people work on the same ones.
 
   Connect ChatGPT to your Maskin workspace and you can ask it to look up what is going on, create or update bets, tasks and insights, comment on them, start agents on a task, read files and meeting notes, and manage triggers and flows. What ChatGPT creates shows up in Maskin under your name, so your team sees it.
 
@@ -45,7 +45,7 @@ Limits are the ones on OpenAI's submission page.
   1. What is active in my Maskin workspace right now?
   2. Create a Maskin task to review the launch checklist.
   3. Show me what my agents did on my latest task.
-- Keywords (optional): workspace, tasks, project management, agents, bets, open source.
+- Keywords (optional): workspace, tasks, project management, agents, bets.
 - Brand colors (optional): not set. Take them from `apps/web` styles if a person wants them.
 - Website URL: https://maskin.io
 - Support URL: https://maskin.io/support/ (support email: ai@maskin.io)
