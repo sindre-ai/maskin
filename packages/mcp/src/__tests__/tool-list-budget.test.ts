@@ -83,7 +83,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // Raised 26 Dec 2026 for the list_work and get_work tools (read-only, short wording): about 1,440
 // characters measured on a stand-alone copy of their two schemas, not by running this test, on top of
 // main's 228,600, so 230,100. CI's first read sets the final number.
-const TOOL_LIST_BUDGET = 230_100
+// Raised 28 Dec 2026 when the judge bet branch met main (report_work next to list_work, get_work and
+// register_end_state): 231,384 characters measured by running this test on the merged head.
+const TOOL_LIST_BUDGET = 231_500
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,
