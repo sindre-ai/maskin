@@ -3367,6 +3367,48 @@ function oneTimeOrScheduledBody<T extends { type?: string; config?: Record<strin
 	return { ...fields, type: 'reminder', config: { scheduled_at: at.toISOString() } }
 }
 
+/** The three handler arguments of create_trigger and update_trigger. */
+interface TriggerActionArgs {
+	action_kind?: 'session' | 'handler' | 'handler_then_session'
+	handler?: string
+	handler_settings?: Record<string, unknown>
+}
+
+const HANDLER_CONFIG_KEYS = ['action_kind', 'handler', 'handler_settings'] as const
+
+/**
+ * Puts the action kind, handler and handler settings into a cron config. They are cron only: an
+ * event or reminder config would drop them without a word, so they are refused here. The server
+ * checks the handler name and settings when it saves. 'session' removes all three, which is what a
+ * trigger without them already means.
+ */
+function withTriggerAction(
+	config: Record<string, unknown>,
+	type: string | undefined,
+	args: TriggerActionArgs,
+): Record<string, unknown> {
+	if (args.action_kind === undefined && !args.handler && !args.handler_settings) return config
+	if (type !== 'cron') {
+		throw new Error(
+			'action_kind, handler and handler_settings work on cron triggers only (type cron, not run_at or event).',
+		)
+	}
+	const next = { ...config }
+	if (args.action_kind === 'session') {
+		if (args.handler || args.handler_settings) {
+			throw new Error(
+				"action_kind 'session' starts the agent, so give no handler or handler_settings.",
+			)
+		}
+		for (const key of HANDLER_CONFIG_KEYS) delete next[key]
+		return next
+	}
+	if (args.action_kind !== undefined) next.action_kind = args.action_kind
+	if (args.handler) next.handler = args.handler
+	if (args.handler_settings) next.handler_settings = args.handler_settings
+	return next
+}
+
 /**
  * The body create_trigger and update_trigger return: the saved trigger in
  * compact form, plus warnings that never block the save. The agent's other
@@ -7985,12 +8027,20 @@ export function createMcpServer(config: McpConfig) {
 					'Missing required key "target_actor_id": the agent to start (find one with list_actors), or set config.target to "item_driver" to start the item\'s driver.',
 				)
 			}
-			const { model, ...triggerFields } = fields
+			const { model, action_kind, handler, handler_settings, ...triggerFields } = fields
 			const scheduled = oneTimeOrScheduledBody(triggerFields, run_at)
 			// The model rides in the trigger config, for a one-off reminder too.
-			const body = model
+			const withModel = model
 				? { ...scheduled, config: { ...scheduled.config, model: model.trim() } }
 				: scheduled
+			const body = {
+				...withModel,
+				config: withTriggerAction(withModel.config ?? {}, withModel.type, {
+					action_kind,
+					handler,
+					handler_settings,
+				}),
+			}
 			const saved = (await apiCall(config, 'POST', '/api/triggers', body, {
 				workspaceId: workspace_id,
 			})) as RawTrigger
@@ -8234,20 +8284,28 @@ export function createMcpServer(config: McpConfig) {
 			_meta: { ui: { resourceUri: UI_RESOURCES.triggers, csp: CSP } },
 		},
 		async (args) => {
-			const { id, workspace_id, model, ...fields } = args
+			const { id, workspace_id, model, action_kind, handler, handler_settings, ...fields } = args
 			const body: typeof fields = { ...fields }
-			if (model !== undefined) {
+			const changesAction = action_kind !== undefined || !!handler || !!handler_settings
+			if (model !== undefined || changesAction) {
 				// The config is replaced whole on save, so start from the one the trigger has now.
-				const current =
-					fields.config ??
-					(
-						(await apiCall(config, 'GET', `/api/triggers/${id}`, undefined, {
-							workspaceId: workspace_id,
-						})) as { config?: Record<string, unknown> | null }
-					).config ??
-					{}
-				const { model: _old, ...rest } = current
-				body.config = model.trim() ? { ...rest, model: model.trim() } : rest
+				// It is read only when the call needs it: for the stored config, or the stored type.
+				const stored =
+					fields.config && !changesAction
+						? undefined
+						: ((await apiCall(config, 'GET', `/api/triggers/${id}`, undefined, {
+								workspaceId: workspace_id,
+							})) as { type?: string; config?: Record<string, unknown> | null })
+				let next = fields.config ?? stored?.config ?? {}
+				if (model !== undefined) {
+					const { model: _old, ...rest } = next
+					next = model.trim() ? { ...rest, model: model.trim() } : rest
+				}
+				body.config = withTriggerAction(next, stored?.type, {
+					action_kind,
+					handler,
+					handler_settings,
+				})
 			}
 			const saved = (await apiCall(config, 'PATCH', `/api/triggers/${id}`, body, {
 				workspaceId: workspace_id,
