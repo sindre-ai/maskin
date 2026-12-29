@@ -203,7 +203,7 @@ describe('useToggleReaction', () => {
 
 		act(() => result.current.toggle(1, '👍'))
 
-		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to react'))
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'))
 		expect(toast.error).toHaveBeenCalledTimes(1)
 		appQueryClient.clear()
 	})
@@ -242,7 +242,7 @@ describe('useToggleReaction', () => {
 		expect(emojisOf(queryClient, mainKey, 1)).toEqual(['👍', '❤️'])
 
 		first.reject(new Error('boom'))
-		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to react'))
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'))
 		// 👍 is gone, ❤️ was not undone with it, and its call still went out.
 		await waitFor(() => expect(emojisOf(queryClient, mainKey, 1)).toEqual(['❤️']))
 		await waitFor(() =>
@@ -288,7 +288,7 @@ describe('useToggleReaction', () => {
 		expect(emojisOf(queryClient, mainKey, 1)).toEqual(['👍'])
 
 		first.reject(new Error('boom'))
-		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to react'))
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'))
 		await waitFor(() => expect(api.conversations.reactToMessage).toHaveBeenCalledTimes(2))
 		// The last add still goes out and the server ends up holding 👍, so the chip keeps it.
 		expect(reactionsOf(queryClient, mainKey, 1)?.[0]).toMatchObject({ reactedByMe: true })
@@ -306,7 +306,7 @@ describe('useToggleReaction', () => {
 			result.current.toggle(1, '👍')
 			result.current.toggle(1, '👍')
 		})
-		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to react'))
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'))
 		// The server still holds nothing after add, remove, refused add.
 		await waitFor(() => expect(reactionsOf(queryClient, mainKey, 1)).toEqual([]))
 	})
@@ -337,7 +337,7 @@ describe('useToggleReaction', () => {
 		act(() => result.current.toggle(1, '👍'))
 		expect(reactionsOf(queryClient, mainKey, 1)).toEqual([])
 
-		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to react'))
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'))
 		await waitFor(() =>
 			expect(reactionsOf(queryClient, mainKey, 1)?.[0]).toMatchObject({ reactedByMe: true }),
 		)

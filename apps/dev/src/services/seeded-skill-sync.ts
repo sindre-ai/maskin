@@ -1,9 +1,10 @@
 import type { Database } from '@maskin/db'
-import { actors, workspaceMembers, workspaceSkills } from '@maskin/db/schema'
+import { actors, workspaceMembers, workspaceSkills, workspaces } from '@maskin/db/schema'
 import {
 	CHIEF_OF_STAFF_DEFAULT,
 	DOCX_FILES_SKILL,
 	INTEGRATION_CONNECT_CHECKLIST_SKILL,
+	INTEGRATION_SKILLS,
 	PDF_FILES_SKILL,
 	type SeedSkill,
 	WEBAPP_TESTING_SKILL,
@@ -16,7 +17,7 @@ import { logger } from '../lib/logger'
 import { SEEDED_SKILL_HASH_KEY, seededSkillHash } from '../lib/seeded-skill-hash'
 import type { AgentStorageManager } from './agent-storage'
 import { isRetiredAgent } from './default-heartbeat'
-import { attachSkill } from './workspace-bootstrap'
+import { attachSkill, ensureWorkspaceSkill } from './workspace-bootstrap'
 
 /**
  * Seeded skills the server keeps in step with the code, for the Chief of Staff of every workspace.
@@ -30,6 +31,14 @@ export const MANAGED_CHIEF_OF_STAFF_SKILLS: readonly SeedSkill[] = [
 	XLSX_FILES_SKILL,
 	WEBAPP_TESTING_SKILL,
 ]
+
+/**
+ * Skills that belong to one integration. Every workspace gets each one, attached to no agent: a
+ * session stages it for any agent with access to the integration. This is the same list new
+ * workspaces are seeded from, so a skill added to INTEGRATION_SKILLS reaches new and existing
+ * workspaces on the next deploy.
+ */
+export const MANAGED_INTEGRATION_SKILLS: readonly SeedSkill[] = INTEGRATION_SKILLS
 
 export interface SeededSkillBackfillResult {
 	workspaces: number
@@ -111,6 +120,57 @@ export async function backfillChiefOfStaffSkill(
 			result.failed++
 			logger.error('Seeded skill backfill failed for a workspace', {
 				workspaceId,
+				skill: skill.name,
+				error: err instanceof Error ? err.message : String(err),
+			})
+		}
+	}
+
+	return result
+}
+
+/**
+ * Creates the skill, attached to nobody, in every existing workspace that has no skill with that
+ * name. A workspace that already has one is left alone, whatever its text. Same once-only rule as
+ * backfillChiefOfStaffSkill: the boot runner marks it done, so a workspace that deletes the skill
+ * does not get it back.
+ */
+export async function backfillIntegrationSkill(
+	db: Database,
+	agentStorage: AgentStorageManager,
+	skill: SeedSkill,
+): Promise<SeededSkillBackfillResult> {
+	const all = await db
+		.select({ id: workspaces.id, createdBy: workspaces.createdBy })
+		.from(workspaces)
+	const existing = await db
+		.select({ workspaceId: workspaceSkills.workspaceId })
+		.from(workspaceSkills)
+		.where(eq(workspaceSkills.name, skill.name))
+	const hasSkill = new Set(existing.map((r) => r.workspaceId))
+
+	const result: SeededSkillBackfillResult = {
+		workspaces: all.length,
+		seeded: 0,
+		skipped: 0,
+		failed: 0,
+	}
+
+	for (const ws of all) {
+		if (hasSkill.has(ws.id)) {
+			result.skipped++
+			continue
+		}
+		try {
+			// ensureWorkspaceSkill logs and swallows its own errors and returns no id then.
+			const id = await ensureWorkspaceSkill(db, agentStorage, ws.id, ws.createdBy, skill)
+			if (!id) throw new Error('skill row missing after create')
+			result.seeded++
+			logger.info('Integration skill added to workspace', { workspaceId: ws.id, skill: skill.name })
+		} catch (err) {
+			result.failed++
+			logger.error('Integration skill backfill failed for a workspace', {
+				workspaceId: ws.id,
 				skill: skill.name,
 				error: err instanceof Error ? err.message : String(err),
 			})

@@ -34,6 +34,7 @@ import { deriveSidebarViewport, trackCreditLowShown, trackSidebarToggle } from '
 import type { DisplaySettingsBody, ObjectResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { typeLabel } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import type { ObjectDetailTab } from '@/lib/object-detail-tab'
 import { isUpdatedBucket } from '@/lib/objects-updated-buckets'
 import { objectViewTabs } from '@/lib/page-views'
@@ -485,7 +486,7 @@ export function ObjectDetailShell({
 		(status: string) => {
 			updateObject.mutate(
 				{ id: object.id, data: { status } },
-				{ onError: () => toast.error('Could not update status') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not update status')) },
 			)
 		},
 		[object.id, updateObject],
@@ -500,7 +501,7 @@ export function ObjectDetailShell({
 				id: object.id,
 				data: { status: 'archived', metadata: { previous_status: object.status } },
 			},
-			{ onError: () => toast.error('Could not archive this bet') },
+			{ onError: (err) => toast.error(errorSentence(err, 'Could not archive this bet')) },
 		)
 	}, [object.id, object.status, object.type, updateObject])
 
@@ -538,7 +539,7 @@ export function ObjectDetailShell({
 		(driver: string | null) => {
 			updateObject.mutate(
 				{ id: object.id, data: { driver } },
-				{ onError: () => toast.error('Could not update owner') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not update owner')) },
 			)
 		},
 		[object.id, updateObject],

@@ -26,7 +26,9 @@
  * workspace, also every other human owner and admin, because they can all change the plan (see
  * loadRecipients). People only: an agent has no inbox.
  * Not sent for the internal workspace. Production without a Resend key or APP_URL: log and skip,
- * nothing is claimed. Percent only in the wording, never a token count, no prices, no top-up offer.
+ * nothing is claimed. Percent only in the wording, never a token count, no prices. With the
+ * stop-screen-topup flag on for the workspace the mail also offers usage credits (a second button
+ * to the Billing page, where the top-up is bought), still with no price or rate.
  */
 import type { Database } from '@maskin/db'
 import { actors, planLimitEmails, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
@@ -80,6 +82,8 @@ export interface PlanLimitEmailInput {
 	planUrl: string
 	/** What was refused: something a person started (default), or the workspace's scheduled and event-started runs. */
 	kind?: 'person' | 'background'
+	/** Where usage credits are bought (the Billing page). Set only when the mail should offer them. */
+	topUpUrl?: string
 }
 
 export interface PlanLimitEmail {
@@ -135,10 +139,18 @@ export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail 
 					'If you want to keep going before then, you can change plan.',
 				]
 	const buttonLabel = isTrial ? 'Choose a plan' : 'Change plan'
+	const topUpLabel = 'Buy usage credits'
+	const topUp = input.topUpUrl
+		? {
+				line: 'You can also buy usage credits to keep going now.',
+				url: input.topUpUrl,
+			}
+		: null
 	const text = [
 		greeting,
 		'',
 		...body.flatMap((p) => [p, '']),
+		...(topUp ? [topUp.line, '', `${topUpLabel}:`, topUp.url, ''] : []),
 		`${buttonLabel}:`,
 		input.planUrl,
 		'',
@@ -156,6 +168,7 @@ export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail 
 		blocks: [
 			headline(greeting),
 			...body.map(paragraph),
+			...(topUp ? [paragraph(topUp.line), button(topUp.url, topUpLabel)] : []),
 			button(input.planUrl, buttonLabel),
 			paragraph('Best,'),
 			paragraph('Maskin'),
@@ -354,6 +367,9 @@ export async function notifyPlanLimitReached(
 			.limit(1)
 		const appUrl = env.APP_URL?.trim().replace(/\/+$/, '') || 'http://localhost:5173'
 		const planUrl = `${appUrl}/${workspaceId}/settings/billing?surface=email&block=plan_limit`
+		const topUpUrl = isFlagEnabledForWorkspace(workspaceId, FLAGS.STOP_SCREEN_TOPUP)
+			? `${appUrl}/${workspaceId}/settings/billing?surface=email&block=plan_limit_topup`
+			: undefined
 
 		let delivered = 0
 		for (const person of recipients) {
@@ -363,6 +379,7 @@ export async function notifyPlanLimitReached(
 				plan,
 				periodEnd,
 				planUrl,
+				topUpUrl,
 				kind: background ? 'background' : 'person',
 			})
 			try {

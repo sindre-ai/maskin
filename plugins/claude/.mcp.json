@@ -1,0 +1,8 @@
+{
+	"mcpServers": {
+		"maskin": {
+			"type": "http",
+			"url": "https://maskin.io/mcp"
+		}
+	}
+}

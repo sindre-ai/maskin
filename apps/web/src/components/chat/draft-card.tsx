@@ -300,7 +300,7 @@ export function DraftCard({
 		>
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
 				<span className="min-w-0 flex-1">
-					<span className="inline-block max-w-full truncate rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
+					<span className="eyebrow inline-block max-w-full truncate align-middle">
 						{preview.label}
 					</span>
 					{updated ? (

@@ -25,6 +25,16 @@ export function useBillingUsage(workspaceId: string) {
 	})
 }
 
+/** This period's spend by agent, from the same session rows the plan headline sums. */
+export function useBillingUsageBreakdown(workspaceId: string) {
+	return useQuery({
+		queryKey: queryKeys.billing.usageBreakdown(workspaceId),
+		queryFn: () => api.billing.usageBreakdown(workspaceId),
+		enabled: Boolean(workspaceId),
+		staleTime: 10_000,
+	})
+}
+
 export function useStripeCheckout(workspaceId: string) {
 	return useMutation({
 		mutationFn: (input: BillingCheckoutInput) => api.billing.checkout(workspaceId, input),

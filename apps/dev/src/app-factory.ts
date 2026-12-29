@@ -22,6 +22,7 @@ import { logger } from './lib/logger'
 import { commitSha, createReadyHandler } from './lib/readiness'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
+import { requestVia } from './lib/request-via'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
 import {
 	FlowCapExceededError,
@@ -640,6 +641,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		}
 		await next()
 	})
+
+	// Which outside tool is writing through MCP, so what it saves can show "via Claude".
+	app.use('/api/*', requestVia())
 
 	// A session started from a support chat on our side reads only that chat. Before the read cache
 	// so a cached chat list is never served to it.
