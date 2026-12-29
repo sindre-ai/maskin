@@ -40,6 +40,10 @@ export interface CompactTrigger {
 	next_run: string | null
 	last_run?: string | null
 	backoff_until?: string
+	/** Only on a cron trigger that runs server code: handler or handler_then_session. Absent means it starts the agent. */
+	action_kind?: 'handler' | 'handler_then_session'
+	/** The handler that code runs, with action_kind. */
+	handler?: string
 	agent: { id: string | null; name: string | null }
 	purpose: string
 	url?: string
@@ -101,6 +105,20 @@ export function triggerPurpose(actionPrompt: string | null | undefined): string 
 	return line.length > PURPOSE_MAX_CHARS ? `${line.slice(0, PURPOSE_MAX_CHARS - 1)}…` : line
 }
 
+/** The handler a cron trigger runs, or nothing for one that starts its agent. */
+function triggerAction(
+	trigger: Pick<TriggerRowSource, 'type' | 'config'>,
+): Pick<CompactTrigger, 'action_kind' | 'handler'> {
+	const config = trigger.config
+	if (trigger.type !== 'cron' || !config) return {}
+	const kind = config.action_kind
+	if (kind !== 'handler' && kind !== 'handler_then_session') return {}
+	return {
+		action_kind: kind,
+		...(typeof config.handler === 'string' ? { handler: config.handler } : {}),
+	}
+}
+
 export function compactTrigger(
 	trigger: TriggerRowSource,
 	agent: { id: string | null; name: string | null },
@@ -124,6 +142,7 @@ export function compactTrigger(
 		next_run: triggerNextRun(trigger, now),
 		...(trigger.lastRunAt !== undefined ? { last_run: trigger.lastRunAt } : {}),
 		...(trigger.enabled && trigger.backoff ? { backoff_until: trigger.backoff.until } : {}),
+		...triggerAction(trigger),
 		agent,
 		purpose: triggerPurpose(trigger.actionPrompt),
 		...(trigger.url ? { url: trigger.url } : {}),
