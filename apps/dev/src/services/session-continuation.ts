@@ -24,8 +24,8 @@
  * Stops on a cap or on quiet runs also ask the workspace owners once a day.
  *
  * No timer row, no table and no second scheduler: the ended-run event starts it, and the 5-minute
- * sweep tick calls catchUp() for runs that ended while the server was down. The Developer restarter
- * (task-session-restart.ts) waits longer and skips a task that has a newer run, so a task both would
+ * sweep tick calls catchUp() for runs that ended while the server was down. The stalled-work sweep
+ * (stalled-work.ts) waits longer and skips a task that has a newer run, so a task both would
  * pick is started once.
  *
  * Kill switch: FEATURE_SESSION_CONTINUE=0 (default on).
