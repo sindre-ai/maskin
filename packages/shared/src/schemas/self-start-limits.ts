@@ -15,7 +15,7 @@ import { z } from 'zod'
  * `sweep`           the sweep for overdue next steps
  * `driver_wake`     the driver was woken because something it drives changed
  * `sent_back`       the end-of-turn check sent the turn back
- * `continue`        the platform started the next run because the last one ended with work left
+ * `continue`        the judge said an attempt should go on and the platform started the next one
  * `internal`        onboarding, bootstrap and other platform-made sessions
  */
 export const SESSION_START_REASONS = [
@@ -72,8 +72,8 @@ export const IMPORTANCE_BY_START_REASON: Record<SessionStartReason, SessionImpor
 	task_restart: 'normal',
 	retry: 'normal',
 	sent_back: 'normal',
-	driver_wake: 'normal',
 	continue: 'normal',
+	driver_wake: 'normal',
 	trigger_cron: 'low',
 	self_wakeup: 'low',
 	sweep: 'low',

@@ -21,6 +21,9 @@ export type DriverWakeReason =
 	| 'new_evidence'
 	| 'floor_reached'
 	| 'nothing_due'
+	// A heartbeat ran because its owner drives something still open (an active bet, a task in
+	// progress), although no person was active and nothing else was due.
+	| 'drives_open_work'
 
 /**
  * changed_something / changed_nothing: the woken run ended and did (not) act on the object.

@@ -15,6 +15,12 @@ import type { IncomingMessage } from 'node:http'
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 import type { Duplex } from 'node:stream'
+import {
+	DISK_CLEANUP_CHECK_INTERVAL_MS,
+	DISK_CLEANUP_TIMEOUT_S,
+	type DiskCleanupMode,
+	buildDiskCleanupCommand,
+} from '../lib/desktop-disk-cleanup'
 import { logger } from '../lib/logger'
 import {
 	DEFAULT_BRIDGE_GATEWAY,
@@ -262,6 +268,8 @@ export class WorkspaceDesktopRegistry {
 	// In memory only: a restart gives every desktop one fresh attempt.
 	private readonly suspendFailures = new Map<string, number>()
 	private readonly suspendRetryAt = new Map<string, number>()
+	// When each running desktop was last checked for low disk space (see cleanDisk).
+	private readonly lastDiskCheck = new Map<string, number>()
 	private readonly viewers = new Map<string, number>()
 	// Agent calls in flight per desktop (a long exec must not be suspended from under itself).
 	private readonly busy = new Map<string, number>()
@@ -353,6 +361,7 @@ export class WorkspaceDesktopRegistry {
 			this.stopAllRelays(key)
 			const had = this.desktops.delete(key)
 			this.lastActivity.delete(key)
+			this.lastDiskCheck.delete(key)
 			this.clearSuspendFailures(key)
 			await this.persist()
 			await this.removeQuietly(name)
@@ -551,6 +560,7 @@ export class WorkspaceDesktopRegistry {
 			await this.acquireSlot(key)
 			try {
 				if (!(await this.resume(existing))) return null
+				await this.cleanDisk(existing, 'wake')
 			} finally {
 				this.starting.delete(key)
 			}
@@ -1181,6 +1191,11 @@ export class WorkspaceDesktopRegistry {
 		this.busy.set(key, (this.busy.get(key) ?? 0) + 1)
 		const doFetch = this.deps.fetchImpl ?? fetch
 		try {
+			// Before the agent's own call, so a computer that filled up since the last one is
+			// cleaned first. Costs one cheap disk check at most every few minutes.
+			if (this.now() - (this.lastDiskCheck.get(key) ?? 0) >= DISK_CLEANUP_CHECK_INTERVAL_MS) {
+				await this.cleanDisk(desktop, 'check')
+			}
 			const res = await doFetch(`http://${this.bridgeGateway}:${desktop.controlPort}${path}`, {
 				method: 'POST',
 				headers: {
@@ -1197,6 +1212,47 @@ export class WorkspaceDesktopRegistry {
 			if (left > 0) this.busy.set(key, left)
 			else this.busy.delete(key)
 			this.touch(workspaceId, agentId)
+		}
+	}
+
+	/**
+	 * Clears what old render runs and Chromium left on the computer's small disk, with a plain
+	 * shell script and no model (see lib/desktop-disk-cleanup.ts). 'wake' always cleans; 'check'
+	 * cleans only when free space is under 1 GB. Never throws: a failed tidy-up must not stop the
+	 * wake or the agent's call that follows it.
+	 */
+	private async cleanDisk(desktop: WorkspaceDesktop, mode: DiskCleanupMode): Promise<void> {
+		const key = desktopKey(desktop.workspaceId, desktop.agentId)
+		this.lastDiskCheck.set(key, this.now())
+		const doFetch = this.deps.fetchImpl ?? fetch
+		try {
+			const res = await doFetch(`http://${this.bridgeGateway}:${desktop.controlPort}/exec`, {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${desktop.password}`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({
+					command: buildDiskCleanupCommand(mode),
+					timeout_s: DISK_CLEANUP_TIMEOUT_S,
+				}),
+				signal: AbortSignal.timeout((DISK_CLEANUP_TIMEOUT_S + 10) * 1000),
+			})
+			const body = (await res.json().catch(() => null)) as { stdout?: unknown } | null
+			const line = typeof body?.stdout === 'string' ? body.stdout.trim() : ''
+			if (line) {
+				logger.info('workspace desktop disk cleanup', {
+					workspaceId: desktop.workspaceId,
+					agentId: desktop.agentId,
+					result: line,
+				})
+			}
+		} catch (err) {
+			logger.warn('workspace desktop disk cleanup failed', {
+				workspaceId: desktop.workspaceId,
+				agentId: desktop.agentId,
+				error: String(err),
+			})
 		}
 	}
 

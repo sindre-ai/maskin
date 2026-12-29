@@ -54,6 +54,29 @@ struct LinkedPlacesTests {
 			people: ["Sam", "Relay", "Ada", "Bo", "Cy"], updatedAt: Date(timeIntervalSince1970: 1_790_000_000))
 	}
 
+	@Test("an agent with no name reads Untitled agent, as on web")
+	func unnamedAgentFallback() {
+		let unnamed = LinkedAgent(target: LinkedTarget(kind: .agent, uuid: agentID), name: "  ")
+		#expect(unnamed.displayName == "Untitled agent")
+	}
+
+	@Test("an agent's last active is the newest time any of its sessions moved, and nil with no sessions")
+	func lastActiveIsNewest() {
+		let early = Date(timeIntervalSince1970: 1_000)
+		let late = Date(timeIntervalSince1970: 2_000)
+		let sessions = [
+			AgentSession(id: "a", actorID: "x", status: "completed", completedAt: early),
+			AgentSession(id: "b", actorID: "x", status: "running", startedAt: late),
+		]
+		#expect(LinkedAgent.newestActivity(in: sessions) == late)
+		#expect(LinkedAgent.newestActivity(in: []) == nil)
+	}
+
+	@Test("skills read A to Z, ignoring case")
+	func skillsSorted() {
+		#expect(LinkedAgent.sortedSkills(["beta", "Alpha", "gamma"]) == ["Alpha", "beta", "gamma"])
+	}
+
 	@Test("an agent resolves to a card, looked up once however many views ask")
 	func agentResolves() async {
 		let places = FakePlaces()

@@ -37,45 +37,15 @@ export const FLAGS = {
 	 */
 	ITEM_LOCK: 'item-lock',
 	/**
-	 * Gates the simpler agent page on web (task [Build simpler agent page on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e78c76bb-d114-43a2-a109-912a442bc2dd)):
-	 * the page opens on Overview (who the agent is, what it is working on, the queue, recent runs),
-	 * Setup, Triggers, Items and Computer are tabs, and the Agents list row reads "Working on X · 3 queued".
-	 * Actor-scoped, frontend only: the agent page and the Agents list each read it once. Off means both
-	 * look as they do today. No data, API or migration change. Retire once it is on for everyone.
+	 * Gates the "via Claude" mark next to a person's name on what an outside tool wrote through MCP
+	 * (task [Show which outside tool wrote via MCP](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/26a7b927-ccef-4af9-bff8-3d1f832bc16d)).
+	 * Actor-scoped, frontend only: one chip component reads it with useFeatureFlag. Off means
+	 * comments, changes and chat messages look as they do today. The tool name is saved with every
+	 * such write whatever the flag says (in existing free-form event data and message metadata, no
+	 * migration), so turning the flag on also shows the mark on writes made while it was off.
+	 * Retire once the mark is on for everyone.
 	 */
-	SIMPLER_AGENT_PAGE: 'simpler-agent-page',
-	/**
-	 * Gates the Export history button in Settings (bet [Tamper-proof audit log](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/25ceaa56-d169-4747-ae9c-d537d247bfb7)).
-	 * Actor-scoped, frontend only: the settings page reads it once. Off means Settings looks as it
-	 * does today. The route behind it (GET /api/events/export) is additive and read-only, and only
-	 * owners and admins can call it. Retire once the button is on for everyone.
-	 */
-	HISTORY_EXPORT: 'history-export',
-	/**
-	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
-	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
-	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and
-	 * read-only. Retire once the readme is on for everyone.
-	 */
-	INTEGRATION_README: 'integration-readme',
-	/**
-	 * Gates the owner and access card in chat (an agent posts it after an integration is connected,
-	 * the person picks the owner agent and each agent's access) and the owner row on an integration
-	 * in Settings. Actor-scoped, frontend only: the message bubble and the integration row read it
-	 * with useFeatureFlag. Off means the card shows as its plain text and Settings looks as it does
-	 * today. The owner column and routes behind it are additive and inert until someone picks an
-	 * owner. Retire once the card is on for everyone.
-	 */
-	INTEGRATION_OWNER_CARD: 'integration-owner-card',
-	/**
-	 * Gates the 0 to 10 recommend question (bet
-	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
-	 * Frontend only: read once, in the workspace layout. Off means the browser never sends
-	 * nps_survey_due, which is the only thing that makes the PostHog survey appear. The survey
-	 * itself lives in PostHog (rating only, shown once, signed up 14+ days ago, not our team).
-	 * Retire once the question is on for everyone.
-	 */
-	NPS_SURVEY: 'nps-survey',
+	MCP_VIA_LABEL: 'mcp-via-label',
 	/**
 	 * Gates the mail to the billing owner when a workspace uses up its plan (task [Email when a
 	 * workspace uses up its plan](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/456ff70b-5c4a-4e2a-80c6-fded357ea84a)).
@@ -87,80 +57,47 @@ export const FLAGS = {
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
 	/**
-	 * Gates the agents in the top row of the iOS share sheet (task [Agents show as people in the iOS share sheet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e7484a53-3495-4654-b7c3-bded62fb9348)).
-	 * iOS app only, actor-scoped: read by AppRuntime before the app donates an agent to iOS. Off
-	 * means nothing new is donated and the row shows what it shows today. Retire once the row is
-	 * on for everyone.
+	 * Gates "Buy usage credits" on every screen, toast and mail that stops work for lack of budget
+	 * (task [Offer top-up on every stop screen](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/2bea7f72-9bba-4131-af86-4888bdaefdef)):
+	 * the amber bar at 100%, its plan dialog, the composer notice, the stop toast and the expired
+	 * trial dialog on web, and the plan-used-up mail. Actor-scoped for the web screens
+	 * (useTopUpOffer); the mail reads it per workspace with isFlagEnabledForWorkspace. Off means
+	 * every screen and the mail say what they say today. No data, API or checkout change: the
+	 * top-up itself already exists on the Billing page. Retire once it is on for everyone.
 	 */
-	IOS_SHARE_SUGGESTIONS: 'ios-share-suggestions',
+	STOP_SCREEN_TOPUP: 'stop-screen-topup',
 	/**
-	 * Gates the Model field in the trigger form (bet Choose the model per trigger and session,
-	 * task Let a trigger carry a model). Frontend only: the form reads it once. Off means the form
-	 * looks as it does today. The config field, the save check, the launch order and the MCP tools
-	 * behind it are additive and inert until a trigger names a model. Retire once the field is on
-	 * for everyone.
+	 * Gates the state of a GitHub pull request or issue in chat on the web (bet [GitHub links in chat show state and owner](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/37a0f65a-a666-4af9-aa64-03015f39a025)):
+	 * a state dot on the chip and, alone on its line, a card with author, branches and updated time.
+	 * Actor-scoped, frontend only: the message bubble reads it once. Off means a GitHub link is the
+	 * plain chip it is today and the browser never asks the server for its state. The route behind
+	 * it is additive and read-only. Retire once the card is on for everyone.
 	 */
-	TRIGGER_MODEL: 'trigger-model',
+	GITHUB_LINK_CARDS: 'github-link-cards',
 	/**
-	 * Gates the optional one-tap reason after a Skip or Hold on a decision card in For You (bet
-	 * [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
-	 * task Settle asks by rule first). Frontend only: read once, in the For You route. Off means the
-	 * receipt after a Skip or Hold looks as it does today. The endpoint behind it is additive and
-	 * safe with the flag off. Retire once the reasons are on for everyone.
+	 * Gates hidden saved keys (bet [Keys stay outside the agent's box](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a2f5a413-0d97-4ce4-b588-55707d13d773),
+	 * task [Hide saved keys behind allowed sites](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/228ab175-e1eb-4e84-ae26-3da29d8b2181)).
+	 * Workspace-scoped, read with isFlagEnabledForWorkspace in services/session-manager.ts at launch:
+	 * on means a session's box holds a stand-in for each saved key, and for each token named in a
+	 * tool server's settings, that has allowed sites; the sandbox engine puts the real value in only on
+	 * https calls to those sites. A key with no sites keeps working as today. Off means a session
+	 * launches exactly as before. Also read (actor-scoped) in the saved-key screen, which shows the
+	 * allowed-sites field and the "needs sites" mark only when on. The field behind it
+	 * (config.allowed_sites on a saved key) is additive and inert while the switch is off. Retire once
+	 * it is on for everyone.
 	 */
-	DECISION_REASON: 'decision-reason',
+	HIDDEN_SAVED_KEYS: 'hidden-saved-keys',
 	/**
-	 * Gates the Why page (bet [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
-	 * task [Build the Why page](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/998db28b-a970-4cdf-a5e0-384216465d8b)):
-	 * the screen that shows what started a gate decision, which rule applied, the checks, who
-	 * decided and the result, with Replay and the Nobody watching filter. Web and iOS, actor-scoped:
-	 * the two web routes read it once each, and the iOS app reads it before it shows the screen.
-	 * Off means no page opens. The three routes behind it are read only and safe with the flag off.
-	 * Retire once the page is on for everyone.
+	 * Gates the heartbeat running on quiet days when its owner drives open work (bet [Agents drive
+	 * goals between messages](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d0eba8a3-c185-471d-a264-db8cfa3b0c4f),
+	 * task [Heartbeat runs while an agent drives work](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/8579b46b-a367-403f-898b-05052fdb255c)).
+	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in the trigger runner, once
+	 * per heartbeat tick, before the open-work lookup. Off means today's behaviour: the idle guard
+	 * applies, a quiet day is skipped, and the wake names no bet. On means a heartbeat whose owner
+	 * drives an active bet or a task in progress runs anyway and names that object. Retire once it
+	 * is on for everyone.
 	 */
-	WHY_PAGE: 'why-page',
-	/**
-	 * Gates the one autonomy page in Settings (bet [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
-	 * task [Build one page for the ladder](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/67df0b05-8ad6-4e19-8caf-9bf87d364287)):
-	 * the ladder per tool group, every exception row with its effective answer, the floors, the
-	 * checker's agreement per kind, the standing-rule offers and the pilot cap. Web, actor-scoped:
-	 * the route and the Settings nav read it once. Off means no page and no nav item. The routes
-	 * behind it are additive: a read, a row write, a revoke and a read-only preview. Retire once the
-	 * page is on for everyone.
-	 */
-	MANDATES_PAGE: 'mandates-page',
-	/**
-	 * Gates the Filter button and editable filter pills on the Items page, and the slimmer Display
-	 * panel that goes with them (bet: Items filter bar). Actor-scoped, frontend only: the Items
-	 * route reads it once. Off means Items looks as it does today, with filters inside Display.
-	 * Retire once it is on for everyone.
-	 */
-	ITEMS_FILTER_BAR: 'items-filter-bar',
-	/**
-	 * Gates the description length warning in the skill editor and the token count on each row of
-	 * Settings, Skills (task Cap skill description length and show cost). Actor-scoped, frontend
-	 * only: the skills page reads it once. Off means the page looks as it does today. Nothing is
-	 * blocked and no stored skill changes. Retire once it is on for everyone.
-	 */
-	SKILL_DESCRIPTION_COST: 'skill-description-cost',
-	/**
-	 * Gates the EU-only toggle (and its AWS region and Bedrock token fields) in the custom model
-	 * endpoint card in Settings, Keys. Actor-scoped, frontend only: the card reads it with
-	 * useFeatureFlag. A workspace that already has EU-only saved always sees the toggle, whatever
-	 * this says. Off means the card looks as it does today. The setting behind it (custom_llm.eu_only)
-	 * is additive and does nothing until an admin of an enterprise workspace switches it on. Retire
-	 * once the toggle is on for everyone.
-	 */
-	EU_ONLY_MODEL_ROUTE: 'eu-only-model-route',
-	/**
-	 * Gates the possible-duplicate notice on the item page (bet [Warn about duplicates when creating](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/3a3da1cc-783b-4329-85bb-7db5730ce31f)):
-	 * a line under the title with the other item and Confirm and Remove buttons. Actor-scoped,
-	 * frontend only: the item page reads it once, in the shell. Off means the page looks as it does
-	 * today. The endpoint behind it (POST /api/relationships/:id/confirm) is additive and does
-	 * nothing until a duplicates link carries the pending flag. Retire once the notice is on for
-	 * everyone.
-	 */
-	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	DRIVER_HEARTBEAT_OPEN_WORK: 'driver-heartbeat-open-work',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

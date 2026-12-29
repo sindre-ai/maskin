@@ -39,7 +39,6 @@ import {
 } from '@/components/ui/responsive-dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useCreateWorkspaceSkill,
 	useDeleteWorkspaceSkill,
@@ -164,7 +163,6 @@ function SkillsPage() {
 		skill: linkedSkill,
 	} = useSearch({ from: '/_authed/$workspaceId/settings/skills' })
 	const { data: skills, isLoading } = useWorkspaceSkills(workspaceId)
-	const showCost = useFeatureFlag('skill-description-cost')
 	const [dialog, setDialog] = useState<DialogState>({ kind: 'closed' })
 	const createMutation = useCreateWorkspaceSkill(workspaceId)
 	const uploadMutation = useUploadWorkspaceSkill(workspaceId)
@@ -403,7 +401,6 @@ function SkillsPage() {
 								key={skill.id}
 								skill={skill}
 								workspaceId={workspaceId}
-								showCost={showCost}
 								onEdit={() => setDialog({ kind: 'edit', name: skill.name })}
 								onDelete={() => setDialog({ kind: 'delete', name: skill.name })}
 							/>
@@ -451,7 +448,6 @@ function SkillsPage() {
 				<SkillDialog
 					workspaceId={workspaceId}
 					editingName={dialog.kind === 'edit' ? dialog.name : null}
-					showCost={showCost}
 					onClose={() => setDialog({ kind: 'closed' })}
 				/>
 			)}
@@ -510,13 +506,11 @@ function ImportSkillButton({
 function SkillRow({
 	skill,
 	workspaceId,
-	showCost,
 	onEdit,
 	onDelete,
 }: {
 	skill: WorkspaceSkillListItem
 	workspaceId: string
-	showCost: boolean
 	onEdit: () => void
 	onDelete: () => void
 }) {
@@ -652,14 +646,12 @@ function SkillRow({
 							</span>
 						) : null}
 					</span>
-					{showCost && (
-						<span
-							className="shrink-0 text-xs text-muted-foreground"
-							title="About what this skill's name and description add to each session of an agent it is attached to"
-						>
-							~{estimateSkillIndexTokens(skill.name, skill.description ?? '')} tokens
-						</span>
-					)}
+					<span
+						className="shrink-0 text-xs text-muted-foreground"
+						title="About what this skill's name and description add to each session of an agent it is attached to"
+					>
+						~{estimateSkillIndexTokens(skill.name, skill.description ?? '')} tokens
+					</span>
 					<RelativeTime date={skill.updatedAt} className="text-xs text-muted-foreground shrink-0" />
 				</button>
 				<DropdownMenu>
@@ -808,12 +800,10 @@ function FolderFileTree({
 function SkillDialog({
 	workspaceId,
 	editingName,
-	showCost,
 	onClose,
 }: {
 	workspaceId: string
 	editingName: string | null
-	showCost: boolean
 	onClose: () => void
 }) {
 	const isEdit = editingName !== null
@@ -837,7 +827,7 @@ function SkillDialog({
 	}, [storedContent])
 
 	const pending = createMutation.isPending || updateMutation.isPending
-	const descriptionLength = showCost ? descriptionOf(content).length : 0
+	const descriptionLength = descriptionOf(content).length
 	const loadingExisting = isEdit && existing.isLoading
 	const canSave =
 		canWrite && !pending && !loadingExisting && name.trim().length > 0 && content.trim().length > 0

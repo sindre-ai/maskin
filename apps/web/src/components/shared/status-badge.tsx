@@ -199,13 +199,24 @@ export function StatusBadge({
  * The ring beside its word in plain ink, for a card header: the status is the picture and the
  * word together, never the colour alone. No pill, no tone.
  */
-export function StatusRingWord({ status, className }: { status: string; className?: string }) {
+export function StatusRingWord({
+	status,
+	word,
+	className,
+}: {
+	status: string
+	/** A word of its own (a GitHub state) in place of the status label. */
+	word?: string
+	className?: string
+}) {
 	return (
 		<span
 			className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-medium', className)}
 		>
 			<StatusBadge status={status} variant="ring" size={14} />
-			<span className="whitespace-nowrap text-foreground">{capitalize(statusLabel(status))}</span>
+			<span className="whitespace-nowrap text-foreground">
+				{word ?? capitalize(statusLabel(status))}
+			</span>
 		</span>
 	)
 }

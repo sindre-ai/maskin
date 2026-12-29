@@ -232,6 +232,7 @@ export const queryKeys = {
 	billing: {
 		all: (workspaceId: string) => ['billing', workspaceId] as const,
 		usage: (workspaceId: string) => ['billing', workspaceId, 'usage'] as const,
+		usageBreakdown: (workspaceId: string) => ['billing', workspaceId, 'usage-breakdown'] as const,
 		dailyBudget: (workspaceId: string) => ['billing', workspaceId, 'daily-budget'] as const,
 	},
 	gateRecords: {
@@ -282,6 +283,9 @@ export const queryKeys = {
 	installedLoops: {
 		all: (workspaceId: string) => ['installed-loops', workspaceId] as const,
 		list: (workspaceId: string) => ['installed-loops', workspaceId, 'list'] as const,
+	},
+	githubLinks: {
+		detail: (workspaceId: string, ref: string) => ['github-links', workspaceId, ref] as const,
 	},
 	trash: {
 		all: (workspaceId: string) => ['trash', workspaceId] as const,

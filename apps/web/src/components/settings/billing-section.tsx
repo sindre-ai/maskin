@@ -23,10 +23,12 @@ import type {
 	BillingStatus,
 	BillingUsageResponse,
 	LinkedInIdentityAddonLine,
+	StripeTrial,
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { planUsageState } from '@/lib/plan-usage'
 import { queryKeys } from '@/lib/query-keys'
+import { stripeTrialNotice } from '@/lib/stripe-trial'
 import { trialCardState } from '@/lib/trial'
 import {
 	OWNERSHIP_CAPS,
@@ -233,8 +235,14 @@ function PeriodCountdown({ ms, label }: { ms: number; label: string }) {
 	)
 }
 
-function statusBadge(plan: BillingPlan, status: BillingStatus): { label: string; tone: string } {
+function statusBadge(
+	plan: BillingPlan,
+	status: BillingStatus,
+	trial?: StripeTrial | null,
+): { label: string; tone: string } {
 	if (plan === 'enterprise') return { label: 'BYOL', tone: 'bg-muted text-muted-foreground' }
+	// A Stripe trial is stored as active; the page says Trial until the first charge.
+	if (trial && status === 'active') return { label: 'Trial', tone: 'bg-warning/10 text-warning' }
 	if (status === 'active') return { label: 'Active', tone: 'bg-success/10 text-success' }
 	if (status === 'past_due') return { label: 'Past due', tone: 'bg-warning/10 text-warning' }
 	if (status === 'canceled') return { label: 'Canceled', tone: 'bg-muted text-muted-foreground' }
@@ -246,6 +254,13 @@ interface PlanCta {
 	onClick: () => void
 	disabled: boolean
 	variant?: 'outline' | 'ghost'
+}
+
+/** True when Stripe still bills this workspace: a stored subscription that is active or past due. */
+function hasLiveSubscription(usage: BillingUsageResponse | undefined): boolean {
+	return Boolean(
+		usage?.stripe_subscription_id && (usage.status === 'active' || usage.status === 'past_due'),
+	)
 }
 
 function getPlanCta(
@@ -372,6 +387,12 @@ export function BillingSection({
 			target_plan: plan,
 			current_plan: usageQuery.data?.plan ?? 'unknown',
 		})
+		// A workspace that already pays changes plan in the portal. A new checkout would start a
+		// second subscription next to the first, and the server refuses it.
+		if (hasLiveSubscription(usageQuery.data)) {
+			handleManagePortal()
+			return
+		}
 		const base = window.location.href.split('?')[0]
 		checkout.mutate(
 			{
@@ -426,7 +447,7 @@ export function BillingSection({
 	}
 
 	const usage = usageQuery.data
-	const badge = statusBadge(usage.plan, usage.status)
+	const badge = statusBadge(usage.plan, usage.status, usage.trial)
 	const isByo = usage.plan === 'enterprise'
 	const isPaid = isPaidPlan(usage.plan)
 	const isTrial = usage.plan === 'trial'
@@ -558,6 +579,26 @@ function TrialBanner({
 	)
 }
 
+// The first charge of a paid plan that starts with a Stripe trial: the date and the amount.
+function StripeTrialNotice({
+	trial,
+	testId = 'stripe-trial-notice',
+}: {
+	trial: StripeTrial
+	testId?: string
+}) {
+	const notice = stripeTrialNotice(trial)
+	return (
+		<div data-testid={testId} className="flex items-start gap-2 text-xs">
+			<Clock size={14} aria-hidden className="mt-0.5 shrink-0 text-warning" />
+			<div className="min-w-0">
+				<p className="font-medium text-foreground">{notice.title}</p>
+				{notice.charge && <p className="text-muted-foreground">{notice.charge}</p>}
+			</div>
+		</div>
+	)
+}
+
 function UsageBanner({
 	usage,
 	badge,
@@ -642,6 +683,8 @@ function UsageBanner({
 					</button>
 				)}
 			</div>
+
+			{usage.trial && <StripeTrialNotice trial={usage.trial} />}
 
 			{!isByo && cap > 0 && (
 				<div>
@@ -738,6 +781,7 @@ function LinkedInIdentityAddonLineRow({ line }: { line: LinkedInIdentityAddonLin
 					{unit && total ? `${unit}/mo × ${line.count} = ${total}` : `× ${line.count}`}
 				</span>
 			</div>
+			{line.trial && <StripeTrialNotice trial={line.trial} testId="linkedin-addon-trial-notice" />}
 			<p className="text-xs text-muted-foreground">
 				{percentOn
 					? 'The add-on covers the LinkedIn connection. Your plan usage continues to cover only what the model reasons through.'

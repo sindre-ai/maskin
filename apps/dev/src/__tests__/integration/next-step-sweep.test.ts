@@ -260,6 +260,151 @@ describe('NextStepSweep', () => {
 		})
 	})
 
+	describe('a target behind its pace line', () => {
+		// A target made `ageDays` ago with a deadline `leftDays` from now: the line is `age / (age + left)` of the goal.
+		const target = (
+			ageDays: number,
+			leftDays: number,
+			actual: number,
+			opts: { goal?: number; driver?: string; status?: string } = {},
+		) =>
+			insertObject(db, workspaceId, ownerId, {
+				type: 'target',
+				status: opts.status ?? 'open',
+				driver: opts.driver ?? driverId,
+				title: 'Paying customers',
+				createdAt: new Date(Date.now() - ageDays * DAY),
+				metadata: {
+					target: opts.goal ?? 100,
+					actual,
+					deadline: new Date(Date.now() + leftDays * DAY).toISOString().slice(0, 10),
+				},
+			})
+		const targetOf = (targetId: string, betId: string) =>
+			insertRelationship(db, ownerId, {
+				sourceType: 'object',
+				sourceId: targetId,
+				targetType: 'object',
+				targetId: betId,
+				type: 'target_of',
+			})
+		const activeBet = (driver = driverId) =>
+			insertObject(db, workspaceId, ownerId, { type: 'bet', status: 'active', driver })
+		// Records for a day, then lets the recording count as 4 days old, so the next sweep starts runs.
+		async function readyToWake() {
+			await sweep().sweepWorkspace(workspaceId)
+			await recordedFor(4 * DAY)
+		}
+
+		it('wakes the driver of the active bet it measures, once a day, with the gap named', async () => {
+			const bet = await activeBet()
+			const behind = await target(10, 10, 20)
+			await targetOf(behind.id, bet.id)
+			await readyToWake()
+
+			await sweep().sweepWorkspace(workspaceId)
+			await sweep().sweepWorkspace(workspaceId)
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			const call = startSessionMock.mock.calls[0]?.[0]
+			expect(call?.actorId).toBe(driverId)
+			expect(call?.initiatedFromObjectId).toBe(bet.id)
+			expect(call?.config).toMatchObject({
+				start_reason: 'sweep',
+				driver_wake: { source: 'sweep', reasons: ['behind_pace'] },
+			})
+			// The deadline is a date, so where the line sits today moves with the hour: match the shape, not the digits.
+			expect(call?.actionPrompt).toMatch(
+				/Paying customers: 20 of 100, should be about (4\d|50)(\.\d)? by today/,
+			)
+			expect(call?.actionPrompt).toMatch(/so (2\d|30)(\.\d)? behind/)
+			expect(await claims()).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ objectId: bet.id, reason: 'behind_pace', mode: 'woken' }),
+				]),
+			)
+		})
+
+		it('does not wake again within the same day, even an hour later', async () => {
+			const bet = await activeBet()
+			const behind = await target(10, 10, 20)
+			await targetOf(behind.id, bet.id)
+			await readyToWake()
+			await sweep().sweepWorkspace(workspaceId)
+			// A run an hour old is no longer "busy"; only the daily claim holds the object back.
+			await db
+				.update(sessions)
+				.set({
+					createdAt: new Date(Date.now() - 2 * HOUR),
+					status: 'completed',
+					completedAt: new Date(),
+				})
+				.where(eq(sessions.workspaceId, workspaceId))
+			await db.update(objects).set({ activeSessionId: null }).where(eq(objects.id, bet.id))
+
+			await sweep().sweepWorkspace(workspaceId)
+
+			expect(
+				startSessionMock.mock.calls.filter((c) => c[0].initiatedFromObjectId === bet.id),
+			).toHaveLength(1)
+		})
+
+		it('names every target behind under one bet in one run', async () => {
+			const bet = await activeBet()
+			await targetOf((await target(10, 10, 20)).id, bet.id)
+			await targetOf((await target(10, 10, 5, { goal: 40 })).id, bet.id)
+			await readyToWake()
+
+			await sweep().sweepWorkspace(workspaceId)
+
+			const forBet = startSessionMock.mock.calls.filter(
+				(c) => c[0].initiatedFromObjectId === bet.id,
+			)
+			expect(forBet).toHaveLength(1)
+			expect(forBet[0]?.[0].actionPrompt).toContain('20 of 100')
+			expect(forBet[0]?.[0].actionPrompt).toContain('5 of 40')
+		})
+
+		it('wakes a target with no bet on the target itself', async () => {
+			const behind = await target(10, 10, 20)
+			await readyToWake()
+
+			await sweep().sweepWorkspace(workspaceId)
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			expect(startSessionMock.mock.calls[0]?.[0].initiatedFromObjectId).toBe(behind.id)
+		})
+
+		it('is recorded, not woken, in the first 3 days', async () => {
+			const bet = await activeBet()
+			await targetOf((await target(10, 10, 20)).id, bet.id)
+
+			await sweep().sweepWorkspace(workspaceId)
+
+			expect(startSessionMock).not.toHaveBeenCalled()
+			expect(await claims()).toEqual([
+				expect.objectContaining({ objectId: bet.id, reason: 'behind_pace', mode: 'recorded' }),
+			])
+		})
+
+		it('leaves a target on pace, past its deadline, closed, without a deadline, or driven by a person', async () => {
+			await target(10, 10, 50)
+			await target(10, -2, 10)
+			await target(10, 10, 10, { status: 'dropped' })
+			await insertObject(db, workspaceId, ownerId, {
+				type: 'target',
+				status: 'open',
+				driver: driverId,
+				metadata: { target: 100, actual: 0 },
+			})
+			await target(10, 10, 10, { driver: ownerId })
+
+			await sweep().sweepWorkspace(workspaceId)
+
+			expect(await claims()).toHaveLength(0)
+		})
+	})
+
 	describe('flows, contacts and other types', () => {
 		// An object of `type` the driver drives, with an open step that fell due an hour ago.
 		async function overdue(type: string, status: string, driver = driverId) {

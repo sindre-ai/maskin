@@ -2,7 +2,7 @@ import { RUNNING_STATUSES, isRunning } from '@/lib/agent-status'
 import type { SessionResponse } from '@/lib/api'
 import type { SessionActiveRow } from '@maskin/shared'
 
-/** The tabs of the agent page, in the order they are drawn. `overview` is the simpler page's first tab. */
+/** The tabs of the agent page, in the order they are drawn. `sessions` is retired: it opens Overview. */
 export const AGENT_TABS = [
 	'overview',
 	'setup',
@@ -14,18 +14,14 @@ export const AGENT_TABS = [
 export type AgentTab = (typeof AGENT_TABS)[number]
 
 /** The tab the page opens on; an unknown or retired `?tab=` lands here. */
-export const DEFAULT_AGENT_TAB: AgentTab = 'setup'
-
-/** The tab the simpler agent page opens on. */
-export const SIMPLER_DEFAULT_AGENT_TAB: AgentTab = 'overview'
+export const DEFAULT_AGENT_TAB: AgentTab = 'overview'
 
 /**
- * The tab a page really shows for a `?tab=` value. The simpler page has no Sessions tab (it is
- * folded into Overview) and opens on Overview; the current page has no Overview and opens on Setup.
+ * The tab the page really shows for a `?tab=` value. There is no Sessions tab (it is folded into
+ * Overview), so a missing value or `sessions` opens Overview.
  */
-export function resolveAgentTab(tab: AgentTab | undefined, simpler: boolean): AgentTab {
-	if (simpler) return !tab || tab === 'sessions' ? SIMPLER_DEFAULT_AGENT_TAB : tab
-	return !tab || tab === 'overview' ? DEFAULT_AGENT_TAB : tab
+export function resolveAgentTab(tab: AgentTab | undefined): AgentTab {
+	return !tab || tab === 'sessions' ? DEFAULT_AGENT_TAB : tab
 }
 
 /** Reads the `tab` search param: anything that is not a known tab is left for the default. */

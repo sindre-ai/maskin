@@ -106,6 +106,7 @@ import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
 import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
+import { StalledWorkSweep } from './services/stalled-work'
 import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
 import { heldVoiceCallIds } from './services/voice-realtime-call'
@@ -429,6 +430,12 @@ const sessionRetryScheduler = new SessionRetryScheduler(db)
 sessionRetryScheduler.start()
 logger.info('Session retry scheduler started')
 
+// Backup pull behind the event triggers: every 30 minutes, in code, it restarts stalled work (tasks
+// and active bets) with no session on it, lane by lane (services/stalled-work.ts). A workspace with
+// a stalled_work trigger runs it there instead. Killswitch FEATURE_BACKUP_PULL=0.
+const stalledWorkSweep = new StalledWorkSweep(db)
+stalledWorkSweep.start()
+
 // Scheduled pushes. Both only create `notifications` rows; the push fan-out (policy: quiet
 // hours, category toggles, rate limits) delivers them. Briefing: killswitch
 // FEATURE_BRIEFING_PUSH=0. Lifecycle: off unless PUSH_LIFECYCLE_ENABLED=1.
@@ -707,6 +714,8 @@ if (process.env.NODE_ENV === 'production') {
 				sessionId: session.id,
 				image: spec.image,
 				env: spec.env,
+				// Omitted when empty (switch off): the payload stays byte-identical to today.
+				...(spec.secrets.length > 0 && { secrets: spec.secrets }),
 				memoryMib: spec.memoryMib,
 				cpus: spec.cpus,
 				sourceSessionId: session.sourceSessionId ?? undefined,
@@ -798,6 +807,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	void triggerRunner.stop()
 	commentDispatcher.stop()
 	sessionRetryScheduler.stop()
+	stalledWorkSweep.stop()
 	loopVersionPusher.stop()
 	viesSchedulerJob.stop()
 	shadowJudgeScheduler.stop()
