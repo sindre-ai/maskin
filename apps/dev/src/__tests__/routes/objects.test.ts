@@ -42,6 +42,19 @@ vi.mock('../../services/work-read-service', async (importOriginal) => ({
 	getObjectWork: vi.fn().mockResolvedValue({ current: null, last: null, history_count: 0 }),
 }))
 
+// The runs-today read takes its own entries from the mock db queue for tasks and bets. It stays the
+// real read by default, because the task read tests count on that. The graph file tests below feed
+// a hand-ordered queue, so they answer this read themselves (see stubContinuationSummary).
+const { readContinuationSummaryMock } = vi.hoisted(() => ({
+	readContinuationSummaryMock: vi.fn(),
+}))
+vi.mock('../../services/session-continuation', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../services/session-continuation')>()
+	readContinuationSummaryMock.mockImplementation(actual.readContinuationSummary)
+	return { ...actual, readContinuationSummary: readContinuationSummaryMock }
+})
+const stubContinuationSummary = () => readContinuationSummaryMock.mockResolvedValueOnce(null)
+
 // Import the route module directly (not index.ts)
 const { default: objectsRoutes } = await import('../../routes/objects')
 
@@ -1022,6 +1035,7 @@ describe('Objects Routes', () => {
 			// getUnreadCount, getSubscriberCount, getStarredObjectIds), 9) file
 			// title hydration (Slice 1 — populates `titleById` so file endpoints
 			// on relationships get a hydrated name), 10) files summary.
+			stubContinuationSummary()
 			mockResults.selectQueue = [
 				[obj],
 				[rel],
@@ -1063,6 +1077,7 @@ describe('Objects Routes', () => {
 			// 4) comment edits and answer reasons for those comments (none),
 			// 5-8) parallel queries (subscribed, unreadCount, subscriberCount, starredIds),
 			// 9) files.
+			stubContinuationSummary()
 			mockResults.selectQueue = [[obj], [], [comment], [], [], [], [], [], [file]]
 
 			const res = await app.request(
@@ -1144,6 +1159,7 @@ describe('Objects Routes', () => {
 			// fetch, 4) events, 5-8) parallel queries (subscribed, unreadCount,
 			// subscriberCount, starredIds), 9) file-title hydration for
 			// `titleById` (Slice 1), 10) files summary.
+			stubContinuationSummary()
 			mockResults.selectQueue = [
 				[obj],
 				[rel],
