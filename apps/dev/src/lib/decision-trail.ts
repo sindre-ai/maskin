@@ -21,6 +21,7 @@ import type { Database } from '@maskin/db'
 import { actors, objects, relationships } from '@maskin/db/schema'
 import { DECISION_TYPE } from '@maskin/ext-decisions/shared'
 import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import { capturePosthogEvent } from './analytics/posthog'
 import { logger } from './logger'
 import { openLinks } from './relationship-links'
@@ -32,6 +33,44 @@ export const TRAIL_NOTE =
 export const EXPORT_ROW_CAP = 1000
 const PAGE_DEFAULT = 50
 const PAGE_MAX = 200
+
+/**
+ * The doc_type of a knowledge page the Protokol tools save for one decision. These pages are rows
+ * on the trail next to the server's own decision objects, and always count as self-reported.
+ */
+export const PROTOKOL_PAGE_DOC_TYPE = 'decision_record'
+
+/**
+ * Which objects the trail lists: the server's decision records, and the knowledge pages with
+ * doc_type decision_record. One condition, so the list, the count and the export agree.
+ */
+function trailObjects(workspaceId: string): SQL {
+	return and(
+		eq(objects.workspaceId, workspaceId),
+		or(
+			eq(objects.type, DECISION_TYPE),
+			and(
+				eq(objects.type, 'knowledge'),
+				sql`${objects.metadata}->>'doc_type' = ${PROTOKOL_PAGE_DOC_TYPE}`,
+			),
+		),
+	) as SQL
+}
+
+const PAGE_FACTOR_KEYS = [
+	'factor_risk',
+	'factor_money',
+	'factor_people_affected',
+	'factor_impact',
+	'factor_hard_to_undo',
+] as const
+const PAGE_STATUSES = ['decided', 'checked', 'reversed'] as const
+
+/** The five ratings in the order a decision record keeps them, or null when any is missing. */
+function pageFactors(meta: Meta): string | null {
+	const values = PAGE_FACTOR_KEYS.map((k) => text(meta, k))
+	return values.every((v) => v !== null) ? values.join(',') : null
+}
 
 export type TrailSource = 'card_answer' | 'action' | 'agent_reported' | 'protokol'
 
@@ -83,7 +122,7 @@ async function loadRows(
 	workspaceId: string,
 	opts: { limit: number; cursor?: { createdAt: Date; id: string } },
 ): Promise<{ rows: TrailRow[]; hasMore: boolean }> {
-	const conditions = [eq(objects.workspaceId, workspaceId), eq(objects.type, DECISION_TYPE)]
+	const conditions = [trailObjects(workspaceId)]
 	if (opts.cursor) {
 		conditions.push(
 			or(
@@ -95,6 +134,7 @@ async function loadRows(
 	const found = await db
 		.select({
 			id: objects.id,
+			type: objects.type,
 			title: objects.title,
 			status: objects.status,
 			metadata: objects.metadata,
@@ -159,9 +199,45 @@ async function loadRows(
 
 	const rows = page.map((r, i): TrailRow => {
 		const meta = metas[i] as Meta
-		const source = asSource(text(meta, 'source'))
 		const deciderId = text(meta, 'decider')
 		const decider = deciderId ? byId.get(deciderId) : undefined
+		if (r.type !== DECISION_TYPE) {
+			// A knowledge page from the Protokol tools. Whatever its own source key says, it is written
+			// by the tool that made the call, so it is protokol and self-reported. The page status stays
+			// draft; where the decision stands is in decision_status. Reasons, assumptions and the
+			// outcome note live in the body and stay out of the trail. A decider that is not an actor of
+			// this workspace is free text, so only its type shows, never its name.
+			const declared = text(meta, 'decider_type')
+			const pageStatus = text(meta, 'decision_status')
+			return {
+				id: r.id,
+				title: r.title ?? '',
+				status: PAGE_STATUSES.find((s) => s === pageStatus) ?? 'decided',
+				source: 'protokol',
+				selfReported: true,
+				deciderId: decider ? deciderId : null,
+				deciderName: decider?.name ?? null,
+				deciderType: decider
+					? decider.type === 'agent'
+						? 'agent'
+						: 'human'
+					: declared === 'agent' || declared === 'human'
+						? declared
+						: null,
+				outcome: text(meta, 'outcome'),
+				reviewDate: text(meta, 'review_date'),
+				colour: text(meta, 'colour'),
+				factors: pageFactors(meta),
+				askedInProtokol: false,
+				links: linksBySource.get(r.id) ?? [],
+				createdAt: (r.createdAt ?? new Date(0)).toISOString(),
+				what: r.title ?? null,
+				assumptions: null,
+				reversalCriteria: null,
+				allowedBy: text(meta, 'allowed_by'),
+			}
+		}
+		const source = asSource(text(meta, 'source'))
 		return {
 			id: r.id,
 			title: r.title ?? '',
@@ -218,7 +294,7 @@ export async function listTrail(
 	const [counted] = await db
 		.select({ n: sql<number>`count(*)::int` })
 		.from(objects)
-		.where(and(eq(objects.workspaceId, workspaceId), eq(objects.type, DECISION_TYPE)))
+		.where(trailObjects(workspaceId))
 	const last = rows[rows.length - 1]
 	return {
 		items: rows,
