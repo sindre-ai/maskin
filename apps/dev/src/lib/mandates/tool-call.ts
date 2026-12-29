@@ -1,6 +1,6 @@
 import { type Grant, type GrantContext, accessFromView, viewGrants } from '@mandat/api'
 import type { AgentAccess } from '../integrations/agent-access'
-import { classifyLevel, classifyTool } from '../integrations/tool-kinds'
+import { type ToolLevel, classifyLevel, classifyTool } from '../integrations/tool-kinds'
 import { amountOfArgs } from './call-amount'
 import { decideAction } from './decide'
 import { detectFloor } from './floors'
@@ -49,6 +49,11 @@ export interface ToolCallFacts {
 	toolName: string
 	args?: unknown
 	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null
+	/**
+	 * The level the tool itself needs, when the door knows it better than the name tables do: a
+	 * custom server's own tool levels place its draft tool at Draft. Left out, the name tables decide.
+	 */
+	toolLevel?: ToolLevel | null
 	access: AgentAccess
 	agentId: string
 	rows: readonly MandateRowInput[]
@@ -115,7 +120,7 @@ export function describeToolCall(f: ToolCallFacts): {
 	// a second time. Rows and floors still tighten it. Any other tool at Draft asks.
 	const level =
 		placed === 'draft' &&
-		classifyLevel(f.provider, f.toolName, f.annotations ?? undefined) === 'draft'
+		(f.toolLevel ?? classifyLevel(f.provider, f.toolName, f.annotations ?? undefined)) === 'draft'
 			? 'full'
 			: placed
 	const placedWrite = classifyTool(f.provider, f.toolName, f.annotations ?? undefined) === 'write'

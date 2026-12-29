@@ -37,7 +37,7 @@ export const DOORS: Readonly<Record<string, Door>> = {
 			'A tool the level does not allow answers with a refusal and a record (recordLevelRefusal). A write asks the resolver: refuse, hold or allow.',
 	},
 	'routes/integrations-gateway.ts': {
-		door: 'The gateway for connected providers and added public tool servers',
+		door: 'The gateway for connected providers and added public tool servers, also for an agent’s own key from a harness outside Maskin',
 		via: 'resolver',
 		refuses:
 			'Every refusal writes a record (recordLevelRefusal for a level or a tool rule, the resolver for a rule, hold or stop). Resend send tools ask the send gate.',
