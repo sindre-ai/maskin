@@ -1,202 +1,63 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+Guidance for every coding agent in this repository. Codex reads this file directly; Claude Code imports it from `CLAUDE.md`, so shared guidance goes here and only here.
 
-## Onboarding a new user from Codex
+It loads into every session, so keep it short: add only what an agent cannot read from the code and needs in most tasks. Put area-specific guidance in a path-scoped file under `.claude/rules/`.
 
-If the user asks how to start this repo, start it, set it up, or similar — follow this flow exactly. The goal is to get them from clone → running workspace → MCP-connected → `list_marketplace` in as few steps as possible, inside a SINGLE Codex session. Do NOT guess commands or URLs; read the dev server's own banner output.
+## Setting up this repo
+If the user asks how to start, run or set up this repo, follow `.claude/skills/onboard/SKILL.md`. In Codex, run the banner's command with `codex mcp add` (`--env KEY=value` for each `-e`), then start a new session instead of `/reload-plugins`.
 
-1. **Install deps + start the stack.** Run `pnpm install`, then start the dev stack in the background with `pnpm dev:win` on Windows or `pnpm dev` on macOS/Linux. Use a background shell so the logs keep streaming. The dev script auto-seeds missing `INTEGRATION_ENCRYPTION_KEY` and `DATABASE_URL` in `.env` — do NOT write or overwrite those yourself.
-2. **Wait for the startup banner.** Poll the shell output (BashOutput / similar) until you see the `🚀 Maskin is running` banner printed by `apps/dev`. It appears after `PG NOTIFY bridge started` and the S3/container init lines. Don't tell the user anything is ready before you see this banner.
-3. **Extract the ready-made MCP command from the banner.** The banner prints a copy-pasteable `Codex mcp add maskin -e API_BASE_URL=... -e API_KEY=ank_... -e WORKSPACE_ID=... -- pnpm --filter @maskin/mcp start` line with real credentials (the dev bootstrap auto-provisions a `dev@local` actor + `My Workspace` on a fresh DB, or looks up an existing actor if the DB already has one). Parse that exact line from the log output — do NOT reconstruct it by hand.
-4. **Run that exact `Codex mcp add` command** for the user so the MCP server gets wired into Codex.
-5. **Reload plugins to pick up the new MCP server in this session** by running `/reload-plugins`. This is critical — it makes the Maskin MCP tools (including `list_marketplace`) available immediately without closing and reopening Codex.
-6. **Call `list_marketplace` with no args to see the loop menu.** Do NOT wait for the user to paste a starter prompt. Call the `list_marketplace` MCP tool with no arguments (or just `workspace_id`). It returns a numbered list of marketplace loops with ids and descriptions. Read that list back to the user and ask (a) which loop they want to install and (b) whether they want to rename the workspace. Then call `install_loop` with `{ loop_id: "<id from the list>", workspace_name: "<name if they want to rename, else omit>" }`.
-7. **Relay the "Connect your Claude subscription" prompt.** When `install_loop` installs a loop, its response includes a block directing the user to `<frontendUrl>/<workspaceId>/settings/keys` to import their Claude Pro/Max credentials — agent sessions cannot run without them. Render that prompt as written and wait for the user to confirm before kicking off the pipeline.
+## Read before you work on an area
+Claude Code loads most of these rules by itself; other agents must open them. Read the matching file before planning, not just before editing.
 
-Don't skip steps 2 or 5. The API key and workspace id only exist after the dev server boots and the auto-bootstrap runs; and without `/reload-plugins` the MCP tools won't be callable in the current session.
+| When you work on | Read |
+|---|---|
+| `apps/web` | `apps/web/CLAUDE.md`, `.claude/rules/frontend.md` |
+| `apps/apple` | `apps/apple/CLAUDE.md` |
+| Any user-visible change | `.claude/rules/web-ios-parity.md` |
+| Integrations, webhooks, providers, provider MCP servers | `.claude/rules/integrations.md`, `.claude/rules/integrations-mcp.md`, `.claude/rules/live-verification.md` |
+| Tests | `.claude/rules/testing.md` |
+| Schema, migrations, DB writes, or UI that needs proof it works | `.claude/rules/verification.md` |
+| A `.sql` file from `pnpm db:generate` | `packages/db/MIGRATIONS.md` |
+| HTTP params, env vars, DB triggers, shell commands | `.claude/rules/input-validation.md` |
+| Feature flags | `.claude/rules/feature-flags.md` |
+| New files or build config | `.claude/rules/structural-verification.md` |
+| Before submitting code | `.claude/rules/known-pitfalls.md` |
+| Committing, merging | `.claude/rules/pre-commit.md`, `.claude/rules/pr-merge.md` |
 
-## Sub-project AGENTS.md
-- `apps/web/AGENTS.md` — detailed frontend guidance: product philosophy, design system, component conventions, routing, state management, SSE patterns, and styling rules
-
-## Project Rules
-- `.Codex/rules/frontend.md` — frontend component reuse, DRY, and consistency rules (shadcn/ui, Radix UI)
-- `.Codex/rules/testing.md` — testing conventions for all test types (unit, integration, E2E, frontend)
-- `.Codex/rules/pre-commit.md` — pre-commit checklist (lint, type-check, tests)
-- `.Codex/rules/pr-merge.md` — PR merge checklist (up to date with main, lint, type-check, tests)
-- `.Codex/rules/input-validation.md` — input validation requirements at system boundaries (HTTP params, env vars, DB triggers)
-- `.Codex/rules/structural-verification.md` — file placement and build configuration verification checklist
-- `.Codex/rules/known-pitfalls.md` — registry of recurring bugs to check against before submitting code
-- `packages/db/MIGRATIONS.md` — migration conventions for hot tables (CONCURRENTLY indexes, chunked backfills); read before editing a `.sql` file produced by `pnpm db:generate`
-
-## Reference
-- `docs/reference/README.md` — Canonical documentation for Maskin's primitives — read the matching page before trusting model memory.
+Also: `docs/reference/README.md` for Maskin's primitives (read the matching page before trusting model memory), `docs/runbooks/` for agent-base image rollback and GitHub write-path failures, and `apps/agent-server/observability/README.md` or `observability/coolify-host/README.md` for host observability (both configs read every deployment-specific value from the environment; keep it that way).
 
 ## Architecture
-- Modular monorepo managed by Turborepo + pnpm workspaces: `apps/` (deployable services) + `packages/` (shared libs)
-- Backend (`apps/dev`): Hono.js + OpenAPIHono + Drizzle ORM + PostgreSQL, runs on port 3000
-- Frontend (`apps/web`): Vite + React 19 + TanStack Router + TanStack Query + Tailwind CSS 4, runs on port 5173, proxies `/api` to backend
-- Auth: API keys (plain text, `ank_` prefix). Bearer token in Authorization header. `authMiddleware` in `packages/auth` also enforces workspace membership when `X-Workspace-Id` is present — header-based routes don't need their own `isWorkspaceMember()` check; only by-ID routes (where the workspace is derived from the resource) do.
-- Real-time: PG NOTIFY → SSE bridge (packages/realtime) — events table has a DB trigger that fires NOTIFY on insert
-- Agent execution: Docker-based container sessions in `apps/dev/src/services/session-manager.ts` — spins up ephemeral containers running Codex, Codex, or custom CLIs. Persistent agent files (skills, learnings, memory) stored in S3-compatible storage (SeaweedFS for dev). Sessions are trackable, streamable via SSE, pausable/resumable via snapshots.
-- Container management: `apps/dev/src/services/container-manager.ts` wraps dockerode
-- Agent file storage: `packages/storage` provides abstract `StorageProvider` interface with S3 implementation (`@aws-sdk/client-s3`). `apps/dev/src/services/agent-storage.ts` manages pull/push of agent files.
-- MCP server: `packages/mcp` wraps the API as 73 tools for external agents (stdio + HTTP transport)
-- Workspace context passed via `X-Workspace-Id` header on all workspace-scoped routes
-
-## Prerequisites
-- Node.js ≥ 20
-- pnpm 9.15.0
-- Docker + Docker Compose (must be installed and running — `pnpm dev` / `pnpm dev:win` start PostgreSQL + SeaweedFS via `docker-compose`, the app cannot run without it)
+- Turborepo + pnpm monorepo: `apps/` (deployable services), `packages/` (shared libs). Node ≥ 20, pnpm 9.15.0
+- Backend `apps/dev`: Hono + OpenAPIHono + Drizzle + PostgreSQL, port 3000. Routes in `apps/dev/src/routes/`; the spec is at `GET /api/openapi.json`
+- Frontend `apps/web`: Vite + React 19 + TanStack Router/Query + Tailwind 4, port 5173, proxies `/api`
+- Real-time: PG NOTIFY → SSE bridge (`packages/realtime`)
+- Agent sessions run in containers (`apps/dev/src/services/session-manager.ts`); agent files live in S3 (SeaweedFS in dev)
+- Core tables: `objects` (insight/bet/task), `relationships`, `actors` (humans and agents alike), `events` (audit log and real-time feed)
+- Auth: `ank_` API keys as Bearer token. Workspace-scoped routes take `X-Workspace-Id`, and `authMiddleware` checks membership from it
+- **Reviewer pitfall — do not flag missing `isWorkspaceMember` on header-scoped routes.** `authMiddleware` already returns 404 before the handler runs. Only flag a missing check when the workspace is derived from the resource ID (e.g. `GET /objects/:id`)
+- Grafana Faro and Sentry run **in parallel** in `apps/web`; do not assume Sentry is retired. A `VITE_` var missing from `apps/dev/Dockerfile`'s ARG/ENV list silently drops that SDK from the production bundle
 
 ## Commands
-- `pnpm install` — install all dependencies
-- `pnpm dev` — start Docker (postgres + seaweedfs), run migrations, then start all services via Turborepo
-- `pnpm dev:win` — same as above but for cmd/PowerShell on Windows (uses Node script instead of bash)
-- `pnpm build` — build all packages
-- `pnpm --filter=@maskin/mcp build` — build a specific package (filter goes BEFORE `build`)
-- `pnpm --filter=@maskin/web build` — build web app only
-- `pnpm test` — run all tests (Vitest)
-- `pnpm test -- --filter=@maskin/dev` — run tests for a specific package
-- `cd apps/dev && pnpm vitest run src/__tests__/auth.test.ts` — run a single test file
-- `pnpm test:integration` — run integration tests (requires real database)
-- `pnpm type-check` — TypeScript type checking across all packages
-- `pnpm lint` — lint with Biome (`biome check .`)
-- `pnpm lint:fix` — auto-fix lint issues
-- `pnpm format` — format with Biome
-- A pre-commit hook (`.githooks/pre-commit`, installed by `pnpm install`) runs the Biome auto-fix on staged files; skip it with `git commit --no-verify` or `SKIP_BIOME_HOOK=1`
-- `docker-compose up postgres -d` — start PostgreSQL only (not needed if using `pnpm dev`)
-- `docker-compose up` — start PostgreSQL + all services
-- `pnpm db:generate` — generate Drizzle migration from schema changes
-- `pnpm db:migrate` — run Drizzle migrations (automatically run by `pnpm dev`)
-- `pnpm db:seed` — seed demo data
+- `pnpm dev` (`pnpm dev:win` on Windows) — Docker (postgres + seaweedfs, must be running), migrations, all services
+- `pnpm build` · `pnpm type-check` · `pnpm lint` · `pnpm lint:fix`
+- `pnpm --filter=@maskin/web build` — filter goes BEFORE `build`
+- `pnpm test -- --run` — unit tests; `cd apps/dev && pnpm vitest run src/__tests__/auth.test.ts` for one file
+- `pnpm test:integration -- --run` (needs `DATABASE_URL`) · `pnpm test:e2e` (needs running dev server)
+- `pnpm db:generate` · `pnpm db:migrate` · `pnpm db:seed`
 
 ## Code Conventions
-- Biome for linting + formatting (not ESLint/Prettier) — ignores `node_modules`, `dist`, `drizzle`, `.turbo`
-- Tab indentation, single quotes, semicolons as-needed, 100 char line width
-- All validation via Zod schemas in `packages/shared/src/schemas/`
-- Drizzle for all DB access — SQL-like API, no magic
+- Biome (not ESLint/Prettier): tabs, single quotes, semicolons as-needed, 100 chars
+- Validate all external input with Zod schemas in `packages/shared/src/schemas/`
+- Drizzle for all DB access
 - Route files export a Hono app, mounted in `apps/dev/src/index.ts`
-- Events logged on every mutation (create/update/delete) for audit + real-time
-- All write endpoints accept `Idempotency-Key` header
-- Frontend uses `@` path alias mapped to `/src` in `apps/web`
-- Frontend routing: file-based with TanStack Router (`apps/web/src/routes/`), `routeTree.gen.ts` is auto-generated
-- Frontend data fetching: TanStack Query hooks in `apps/web/src/hooks/`, API client in `apps/web/src/lib/api.ts`
-- Frontend SSE: real-time cache invalidation via `apps/web/src/lib/sse-invalidation.ts`
-- UI components: Radix UI primitives + custom components in `apps/web/src/components/ui/`
-- All external inputs validated at system boundaries — see `.Codex/rules/input-validation.md` for specifics
-- PG NOTIFY payloads must stay under 8KB — truncate large fields in DB triggers
-
-## Data Model
-- Unified `objects` table with `type` field: 'insight' | 'bet' | 'task'
-- `actors` table: humans and agents share the same identity model
-- `workspaces` with configurable settings (statuses, field definitions, display names)
-- `workspace_members` — joins actors to workspaces with roles
-- `events` table = audit log + real-time feed (PG NOTIFY trigger)
-- `relationships` = universal edge table between objects (unique on source_id + target_id + type)
-- `triggers` = cron or event-based automation, fires agents via container sessions
-- `sessions` = container execution sessions, tracks lifecycle (pending → running → completed/paused/failed/timeout)
-- `session_logs` = append-only log output from container sessions (stdout/stderr/system), used for SSE streaming
-- `agent_files` = metadata index for agent files stored in S3 (skills, learnings, memory)
-
-## API Routes
-
-### Public (no auth)
-- `GET /api/health` — health check
-- `GET /api/openapi.json` — OpenAPI spec
-- `POST /api/actors` — signup, returns API key (agents: caller API key + workspace_id, born as a member)
-
-### Actors (`/api/actors`)
-- `GET /api/actors` — list actors
-- `GET /api/actors/:id` — get actor by ID
-- `PATCH /api/actors/:id` — update actor
-- `POST /api/actors/:id/api-keys` — regenerate API key
-
-### Objects (`/api/objects`) — unified CRUD for insight/bet/task
-- `POST /api/objects` — create object
-- `GET /api/objects` — list objects (filter by type, status, owner)
-- `GET /api/objects/search` — search objects by text in title/content
-- `GET /api/objects/:id` — get object by ID
-- `GET /api/objects/:id/graph` — get object with all relationships and connected objects
-- `PATCH /api/objects/:id` — update object
-- `DELETE /api/objects/:id` — delete object
-
-### Workspaces (`/api/workspaces`)
-- `POST /api/workspaces` — create workspace
-- `GET /api/workspaces` — list workspaces for current actor
-- `PATCH /api/workspaces/:id` — update workspace
-- `POST /api/workspaces/:id/members` — add member
-- `GET /api/workspaces/:id/members` — list members
-
-### Relationships (`/api/relationships`)
-- `POST /api/relationships` — create relationship
-- `GET /api/relationships` — list relationships (filter by source_id, target_id, type)
-- `DELETE /api/relationships/:id` — delete relationship
-
-### Triggers (`/api/triggers`)
-- `POST /api/triggers` — create trigger
-- `GET /api/triggers` — list triggers
-- `PATCH /api/triggers/:id` — update trigger
-- `DELETE /api/triggers/:id` — delete trigger
-
-### Events (`/api/events`)
-- `GET /api/events` — SSE stream (supports Last-Event-ID)
-- `GET /api/events/history` — paginated event history
-
-### Sessions (`/api/sessions`) — container-based agent execution
-- `POST /api/sessions` — create session
-- `GET /api/sessions` — list sessions
-- `GET /api/sessions/:id` — get session details
-- `POST /api/sessions/:id/stop` — stop session
-- `POST /api/sessions/:id/pause` — pause & snapshot session
-- `POST /api/sessions/:id/resume` — resume paused session
-- `GET /api/sessions/:id/logs` — paginated log history
-- `GET /api/sessions/:id/logs/stream` — SSE stream of live logs
-
-### Graph (`/api/graph`) — batch operations
-- `POST /api/graph` — atomic batch create (objects + relationships in one transaction)
-
-### Integrations (`/api/integrations`)
-- `GET /api/integrations` — list integrations for workspace
-- `GET /api/integrations/providers` — list available providers
-- `POST /api/integrations/:provider/connect` — start OAuth/connection flow
-- `GET /api/integrations/:provider/callback` — OAuth callback (no auth)
-- `DELETE /api/integrations/:id` — disconnect integration
-
-### Webhooks (`/api/webhooks`) — no auth
-- `POST /api/webhooks/:provider` — incoming webhook handler
-
-### MCP HTTP Transport
-- `POST /mcp` — Streamable HTTP transport for MCP Apps
-
-## Testing
-- **Full conventions**: see `.Codex/rules/testing.md` for patterns, file locations, and examples
-- **Pre-commit**: see `.Codex/rules/pre-commit.md` — always run lint, type-check, and tests before committing
-- Backend unit tests: Vitest with mock DB context (`apps/dev/src/__tests__/setup.ts`)
-- Backend integration tests: Vitest with real PostgreSQL (`apps/dev/src/__tests__/integration/`)
-- Frontend tests: Vitest + React Testing Library + jsdom (`apps/web/src/__tests__/`)
-- E2E tests: Playwright (`apps/e2e/src/tests/`)
-- Test pyramid for frontend: lib utilities → hooks → components
-- `pnpm test -- --run` — run all unit tests
-- `pnpm test:integration -- --run` — run integration tests (requires DATABASE_URL)
-- `pnpm test:e2e` — run E2E tests (requires running dev server)
-
-## Environment Variables
-- `DATABASE_URL` — PostgreSQL connection string (required)
-- `PORT` — server port (default 3000)
-- `S3_ENDPOINT` — S3-compatible storage endpoint (default: `http://localhost:8333` for SeaweedFS)
-- `S3_BUCKET` — storage bucket name (default: `agent-files`)
-- `S3_ACCESS_KEY`, `S3_SECRET_KEY` — S3 credentials (default: `admin`/`admin` for dev)
-- `S3_REGION` — S3 region (default: `us-east-1`)
-- `CORS_ORIGIN` — comma-separated allowed origins for CORS (default: `http://localhost:5173`)
-
-**Important**: All env vars used at runtime must be listed in `turbo.json` `globalPassThroughEnv`. Turbo filters env vars — unlisted ones are silently unavailable to dev/build tasks. When adding new env vars (e.g., for integrations), always add them there too.
+- Every mutation logs an event; all write endpoints accept `Idempotency-Key`
+- PG NOTIFY payloads stay under 8KB — truncate large fields in DB triggers
+- **Lists are alphabetical by default**: every list, dropdown, picker and filter option list sorts A→Z by its visible label (locale-aware, case-insensitive, numeric-aware) — never by `createdAt`/`updatedAt` or API order unless the user picks that order or the order is inherent to the data (statuses, timelines, chat/log feeds, wizard steps). Sort a copy with a stable tiebreaker, once in the shared hook/helper that feeds the list
+- **Web and iOS stay aligned**: a user-visible change to one is made in the other in the same PR (`.claude/rules/web-ios-parity.md`)
+- **Responsive**: every UI surface works at 375px, 768px and 1024px (`apps/web/CLAUDE.md`)
+- **Env vars** used at runtime must be listed in `turbo.json` `globalPassThroughEnv`, or they are silently unavailable. Document them in `.env.example`; `docker-compose*.yml` passes variables through explicit `environment:` blocks, so add them there for deployments
+- **Feature flags** gate per-actor behaviour, never shared state, and are deleted rather than promoted (`.claude/rules/feature-flags.md`)
 
 ## Principles
-1. Simple & intuitive
-2. Speed — blazingly fast
-3. Everything's an API
-4. Transparent — live feedback on everything
-5. Agents-first — agents run autonomously
-6. Idempotency — all write endpoints accept Idempotency-Key
-7. Observability — structured logging from day one
+Simple and intuitive · blazingly fast · everything is an API · live feedback on everything · agents-first · idempotent writes · structured logging from day one

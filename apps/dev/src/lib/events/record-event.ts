@@ -5,6 +5,8 @@ import { capturePosthogEvent } from '../analytics/posthog'
 import { evictBillingUsage } from '../billing-usage-cache'
 import { linkFilesToConversation } from '../conversation-file-links'
 import { logger } from '../logger'
+import { openLinkConflictTarget } from '../relationship-links'
+import { withVia } from '../request-via'
 
 // Accepts both a `Database` (top-level connection) and a `Transaction`
 // (inside a `db.transaction((tx) => …)` block), so a caller inside a
@@ -105,7 +107,7 @@ export async function recordEvent(dbOrTx: EventsWriter, params: RecordEventParam
 		action: params.action,
 		entityType: params.entityType,
 		entityId: params.entityId,
-		data: (params.data ?? null) as unknown as never,
+		data: (withVia(params.action, params.data) ?? null) as unknown as never,
 	})
 	evictBillingUsageIfMoved(params)
 
@@ -153,7 +155,7 @@ export async function recordEvents(
 			action: r.action,
 			entityType: r.entityType,
 			entityId: r.entityId,
-			data: (r.data ?? null) as unknown as never,
+			data: (withVia(r.action, r.data) ?? null) as unknown as never,
 		})),
 	)
 	for (const r of rows) evictBillingUsageIfMoved(r)
@@ -180,7 +182,7 @@ export async function recordEventReturning(
 			action: params.action,
 			entityType: params.entityType,
 			entityId: params.entityId,
-			data: (params.data ?? null) as unknown as never,
+			data: (withVia(params.action, params.data) ?? null) as unknown as never,
 		})
 		.returning()
 	if (!row) throw new Error('recordEventReturning: insert returned no row')
@@ -223,9 +225,7 @@ async function writeProducedByEdge(
 			type: 'produced_by',
 			createdBy: session.actorId,
 		})
-		.onConflictDoNothing({
-			target: [relationships.sourceId, relationships.targetId, relationships.type],
-		})
+		.onConflictDoNothing(openLinkConflictTarget)
 		.returning({ id: relationships.id })
 
 	// A file made in a chat session is reachable from that chat. Its own write, so a
@@ -301,9 +301,7 @@ export async function writeSpawnedEdge(
 					params.messageId != null ? ({ messageId: params.messageId } as unknown as never) : null,
 				createdBy: params.sessionActorId,
 			})
-			.onConflictDoNothing({
-				target: [relationships.sourceId, relationships.targetId, relationships.type],
-			})
+			.onConflictDoNothing(openLinkConflictTarget)
 			.returning({ id: relationships.id })
 
 		if (!inserted) return

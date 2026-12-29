@@ -21,11 +21,12 @@
  */
 import type { Database } from '@maskin/db'
 import { events, objects, relationships } from '@maskin/db/schema'
-import { and, desc, eq, gt, inArray, ne, notInArray, or } from 'drizzle-orm'
-import { HEARTBEAT_METADATA_KEY } from '../services/default-heartbeat'
+import { and, asc, desc, eq, gt, inArray, ne, notInArray, or, sql } from 'drizzle-orm'
+import { HEARTBEAT_METADATA_KEY, HEARTBEAT_TRIGGER_NAME } from '../services/default-heartbeat'
 import type { DriverWakeReason } from './analytics/driver-woken-events'
 import { CLOSED_OBJECT_STATUSES } from './for-you-visibility'
 import { findObjectsNeedingNextStep } from './next-steps'
+import { openLinks } from './relationship-links'
 
 /** ASSUMED, no source: a heartbeat that would be skipped still runs once in this long. */
 export const HEARTBEAT_FLOOR_MS = 3 * 24 * 60 * 60_000
@@ -74,6 +75,57 @@ export function decidePrecheck(facts: PrecheckFacts): PrecheckResult {
 export function isDailyHeartbeat(trigger: { metadata: unknown }): boolean {
 	const meta = trigger.metadata as Record<string, unknown> | null
 	return !!meta && meta[HEARTBEAT_METADATA_KEY] !== undefined
+}
+
+/**
+ * Any heartbeat of the daily kind: the default one (it carries the marker) and a hand-made one
+ * that kept the name. Both are written with skip_when_idle on, so both need the open-work check
+ * below. A weekly or differently named trigger is neither.
+ */
+export function isHeartbeatTrigger(trigger: { name: string; metadata: unknown }): boolean {
+	return isDailyHeartbeat(trigger) || trigger.name === HEARTBEAT_TRIGGER_NAME
+}
+
+/**
+ * What counts as open work an agent drives: an active bet, or a task someone has started or is
+ * about to start. A backlog task, a task in review and anything closed does not.
+ */
+export const DRIVEN_OPEN_WORK = {
+	bet: ['active'],
+	task: ['todo', 'in_progress'],
+} as const
+
+export interface DrivenOpenObject {
+	type: string
+	id: string
+}
+
+/**
+ * The one open object the owner drives that the heartbeat is about, or null when it drives none.
+ * A bet comes before a task, and the one that has gone longest without a change comes first. The
+ * heartbeat uses it twice: an owner that drives something open is not skipped for a quiet
+ * workspace, and the wake it sends names this object.
+ */
+export async function findDrivenOpenObject(
+	db: Database,
+	trigger: { workspaceId: string; targetActorId: string },
+): Promise<DrivenOpenObject | null> {
+	const [row] = await db
+		.select({ id: objects.id, type: objects.type })
+		.from(objects)
+		.where(
+			and(
+				eq(objects.workspaceId, trigger.workspaceId),
+				eq(objects.driver, trigger.targetActorId),
+				or(
+					and(eq(objects.type, 'bet'), inArray(objects.status, [...DRIVEN_OPEN_WORK.bet])),
+					and(eq(objects.type, 'task'), inArray(objects.status, [...DRIVEN_OPEN_WORK.task])),
+				),
+			),
+		)
+		.orderBy(sql`(${objects.type} = 'bet') desc`, asc(objects.updatedAt))
+		.limit(1)
+	return row ? { type: row.type, id: row.id } : null
 }
 
 export async function readPrecheckFacts(
@@ -131,6 +183,7 @@ export async function readPrecheckFacts(
 				.from(relationships)
 				.where(
 					and(
+						openLinks,
 						inArray(relationships.sourceId, loopIds),
 						eq(relationships.type, 'in_loop'),
 						eq(relationships.targetType, 'object'),
@@ -165,6 +218,7 @@ export async function readPrecheckFacts(
 			)
 			.where(
 				and(
+					openLinks,
 					eq(objects.type, 'insight'),
 					eq(objects.workspaceId, trigger.workspaceId),
 					gt(relationships.createdAt, lastRunAt),

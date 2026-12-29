@@ -61,7 +61,7 @@ describe('SettingsReferenceChip', () => {
 			<SettingsReferenceChip workspaceId={WS} target={{ path: 'mcp', label: 'MCP' }} />,
 		)
 		const link = screen.getByRole('link')
-		expect(link.className).toContain('bg-muted')
+		expect(link.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
 		expect(container.querySelector('button')).toBeNull()
 		expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

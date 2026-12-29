@@ -4,6 +4,8 @@ import type { ReactNode } from 'react'
 import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
+vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }))
 vi.mock('@/lib/analytics', () => ({ trackSindreMessageSent: vi.fn() }))
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 
@@ -116,6 +118,30 @@ describe('useSendMessage — analytics', () => {
 		)
 		await waitFor(() => expect(result.current.isSuccess).toBe(true))
 		expect(trackSindreMessageSent).toHaveBeenCalledWith({ session_id: 'other' })
+	})
+})
+
+describe('useSendMessage — failed send', () => {
+	beforeEach(() => vi.clearAllMocks())
+
+	it('tells the person why the server refused the message', async () => {
+		const client = newClient()
+		vi.mocked(api.conversations.postMessage).mockRejectedValueOnce(
+			new Error('Too many attachments'),
+		)
+		const { result } = renderHook(() => useSendMessage(CONV, WS), { wrapper: wrapper(client) })
+		act(() => result.current.mutate({ content: 'x' }))
+		await waitFor(() => expect(result.current.isError).toBe(true))
+		expect(toastError).toHaveBeenCalledWith('Too many attachments')
+	})
+
+	it('falls back to the fixed text when the error has no message', async () => {
+		const client = newClient()
+		vi.mocked(api.conversations.postMessage).mockRejectedValueOnce(new Error(' '))
+		const { result } = renderHook(() => useSendMessage(CONV, WS), { wrapper: wrapper(client) })
+		act(() => result.current.mutate({ content: 'x' }))
+		await waitFor(() => expect(result.current.isError).toBe(true))
+		expect(toastError).toHaveBeenCalledWith('Failed to send message')
 	})
 })
 

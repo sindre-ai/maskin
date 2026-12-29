@@ -6,6 +6,7 @@ import {
 } from '@maskin/shared'
 import type { ActorIntegrationAccess, AgentAccess } from './agent-access'
 import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
+import { integrationKeyFor } from './integration-skills'
 import { getProvider } from './registry'
 import { groupsOf } from './tool-groups'
 
@@ -131,10 +132,13 @@ export function buildAccessPreamble(
 			// Switched off for agent sessions: the key is not injected and a login cannot be typed.
 			if (!row.exposed) continue
 			const label = row.displayName?.trim() || row.provider
+			const key = integrationKeyFor(row)
+			const skill = key ? integrationSkills?.get(key) : undefined
+			const skillNote = skill ? ` Load the skill named ${skill} before using it.` : ''
 			if (row.providerMode === 'byo_login') {
 				// A name with no usable characters cannot be referenced, so it is not claimed here.
 				if (!row.displayName?.trim() || !byoLoginEnvNames(row.displayName)) continue
-				saved.push({ label, line: savedLoginText(label) })
+				saved.push({ label, line: `${savedLoginText(label)}${skillNote}` })
 				continue
 			}
 			const envName = row.displayName?.trim() ? byoApiKeyEnvName(row.displayName) : null
@@ -142,7 +146,7 @@ export function buildAccessPreamble(
 			// earlier env name is skipped at launch, so neither is claimed here.
 			if (!envName || takenEnvNames.has(envName)) continue
 			takenEnvNames.add(envName)
-			saved.push({ label, line: savedApiKeyText(label, envName) })
+			saved.push({ label, line: `${savedApiKeyText(label, envName)}${skillNote}` })
 			continue
 		}
 		if (row.providerMode !== 'registered') continue

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 /**
  * session-lifecycle.ts — the one entry point for starting AND ending a session.
@@ -20,8 +21,8 @@ import { assertSessionModelAllowed } from '../lib/session-model'
 
 import { revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
-import { objects, sessions } from '@maskin/db'
-import type { SessionResult, SettleSource, TerminalOutcomeKind } from '@maskin/shared'
+import { objects, sessions, workItemClaims, workItems } from '@maskin/db'
+import type { SessionResult, SettleSource, StartedWork, TerminalOutcomeKind } from '@maskin/shared'
 
 import {
 	type AiGenerationOutcome,
@@ -44,6 +45,19 @@ import { returnDeferredHelpers, returnToSender } from './helper-return'
 import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
+import { actOnVerdict } from './work-continue'
+import { type PendingJudge, finishJudge, judgeAttemptFacts } from './work-judge'
+import { describeStartedWork } from './work-read-service'
+import {
+	type PendingCause,
+	type WorkItemParams,
+	closeWorkItemForSession,
+	failFollowUpDispatch,
+	finishFollowUpDispatch,
+	listFollowUpsToDispatch,
+	mergeKeptPrompts,
+	takeFollowUpForDispatch,
+} from './work-service'
 
 // ── Types (spec §14.1) ────────────────────────────────────────────────────
 
@@ -78,6 +92,16 @@ export interface StartSessionInput {
 	triggerSource?: string
 	triggerType?: string
 	sourceCommentEventId?: number
+	/**
+	 * The event that fired the trigger, for an event trigger's single-event start. Keys the work
+	 * item so a replayed delivery of the same event is seen as the same start.
+	 */
+	sourceEventId?: number
+	/**
+	 * Set only by dispatchWorkFollowUp: the follow-up item this start runs. The item already exists
+	 * and holds its claims, so the session links to it and no new record is written.
+	 */
+	existingWorkItemId?: string
 	parentSessionId?: string
 	/**
 	 * The session that started this one (sessions.spawned_by_session_id), already
@@ -91,6 +115,10 @@ export interface StartSessionInput {
 	spawnedByMessageId?: number
 	dependsOnSessionIds?: string[]
 	retryOf?: string
+	/** The work item the failed session carried, so the retry runs on the same claim (enforce only). */
+	retryOfWorkItemId?: string
+	/** The work item whose verdict was continue: this start is its next attempt (enforce only). */
+	continueOfWorkItemId?: string
 	attemptNumber?: number
 	await?: AwaitMode
 	awaitTimeoutMs?: number
@@ -123,6 +151,12 @@ export interface StartSessionHandle {
 	 * body) should fetch by sessionId when this is undefined.
 	 */
 	session?: typeof sessions.$inferSelect
+	/**
+	 * What this start did to the attempt record: the attempt id and state, the session it runs in
+	 * (null when it started none of its own) and the attempt it was queued behind. Absent only on an
+	 * failed read.
+	 */
+	work?: StartedWork
 }
 
 export type AwaitOutcome =
@@ -225,6 +259,7 @@ export async function startSession(
 				id: sessions.id,
 				sessionState: sessions.sessionState,
 				createdAt: sessions.createdAt,
+				workItemId: sessions.workItemId,
 			})
 			.from(sessions)
 			.where(
@@ -239,6 +274,10 @@ export async function startSession(
 				sessionId: existing.id,
 				state: (existing.sessionState as SessionLifecycleState) ?? 'queued',
 				createdAt: existing.createdAt ?? new Date(),
+				work: await describeStartedWork(db, {
+					sessionId: existing.id,
+					workItemId: existing.workItemId ?? null,
+				}).catch(() => undefined),
 			}
 		}
 	}
@@ -277,6 +316,7 @@ export async function startSession(
 		triggerSource: input.triggerSource,
 		sourceCommentEventId: input.sourceCommentEventId,
 		createdBy,
+		workItem: workItemParamsFor(input, admission.reason),
 		// A held session is parked below instead of started; the rest start as the caller asked.
 		autoStart: admission.hold ? false : input.autoStart,
 		sourceSessionId: input.parentSessionId,
@@ -296,6 +336,13 @@ export async function startSession(
 			sessionId: session.id,
 			state: (session.sessionState as SessionLifecycleState) ?? 'queued',
 			createdAt: session.createdAt ?? new Date(),
+			// The start ran nothing of its own: it was queued behind the live session's attempt.
+			work: {
+				work_item_id: session.droppedWork?.workItemId ?? null,
+				status: session.droppedWork?.workItemId ? 'coalesced' : null,
+				session_id: null,
+				coalesced_into: session.droppedWork?.coalescedInto ?? session.workItemId ?? null,
+			},
 		}
 	}
 
@@ -370,6 +417,17 @@ export async function startSession(
 		state: initialState,
 		createdAt: session.createdAt ?? new Date(),
 		session,
+		// A read that fails must not fail a start that already happened: the caller gets the fields
+		// empty rather than an error.
+		work: await describeStartedWork(db, {
+			sessionId: session.id,
+			workItemId: session.workItemId ?? null,
+		}).catch(() => ({
+			work_item_id: session.workItemId ?? null,
+			status: null,
+			session_id: session.id,
+			coalesced_into: null,
+		})),
 	}
 
 	const awaitMode = input.await ?? 'none'
@@ -389,6 +447,125 @@ export async function startSession(
 	}
 
 	return handle
+}
+
+/**
+ * Starts the follow-up item of starts that were kept while a session ran (enforce). The item is
+ * taken in one statement, so a settle and the self-heal pass cannot both start it. Its session is
+ * one start that carries every kept prompt. A refused or failed start leaves the item waiting; it
+ * is retried until its attempt cap. Returns whether a session start was attempted.
+ */
+export async function dispatchWorkFollowUp(db: Database, workItemId: string): Promise<boolean> {
+	const taken = await takeFollowUpForDispatch(db, workItemId)
+	if (!taken) return false
+	const causes: PendingCause[] = taken.causes
+	try {
+		const withTrigger = causes.find((c) => c.trigger_id)
+		const lastComment = [...causes].reverse().find((c) => c.comment_event_id !== null)
+		const covers = [...new Set(causes.flatMap((c) => c.covers_object_ids))]
+		const handle = await startSession({
+			workspaceId: taken.workspaceId,
+			actorId: taken.assigneeActorId,
+			callerKind: (causes[0]?.caller_kind as SessionCallerKind | null) ?? 'rest',
+			actionPrompt: mergeKeptPrompts(causes),
+			config: {
+				follow_up_of_work_item_id: taken.parentWorkItemId,
+				...(covers.length > 0 ? { covers_object_ids: covers } : {}),
+			},
+			triggerId: withTrigger?.trigger_id ?? undefined,
+			triggerType: withTrigger?.trigger_type ?? undefined,
+			triggerSource: withTrigger?.trigger_source ?? undefined,
+			sourceCommentEventId: lastComment?.comment_event_id ?? undefined,
+			createdBy: causes[0]?.created_by ?? undefined,
+			existingWorkItemId: taken.id,
+			initiatedFromObjectId: taken.objectId,
+		})
+		if (!handle.session) {
+			// The start was kept again instead of running: this follow-up has nothing left to do.
+			await db.transaction(async (tx) => {
+				await tx
+					.update(workItems)
+					.set({ state: 'coalesced', closedAt: new Date(), updatedAt: new Date() })
+					.where(eq(workItems.id, taken.id))
+				await tx.delete(workItemClaims).where(eq(workItemClaims.workItemId, taken.id))
+			})
+			return true
+		}
+		await finishFollowUpDispatch(db, taken.id, causes.length)
+		return true
+	} catch (err) {
+		logger.warn('work.follow_up_start_failed', { workItemId: taken.id, error: String(err) })
+		await failFollowUpDispatch(db, taken.id, err)
+		return true
+	}
+}
+
+/** Starts the follow-ups that are waiting with no session. Run by the self-heal pass. */
+export async function dispatchWaitingWorkFollowUps(db: Database): Promise<number> {
+	const ids = await listFollowUpsToDispatch(db)
+	let started = 0
+	for (const id of ids) {
+		if (await dispatchWorkFollowUp(db, id)) started += 1
+	}
+	return started
+}
+
+/**
+ * Why a start happened, as a work item cause. The start reason says who asked; the input says
+ * how the start arrived (a comment, a trigger, a plain call).
+ */
+export function workCauseFor(input: StartSessionInput, reason: string): WorkItemParams['cause'] {
+	if (reason === 'continue') return 'continue'
+	if (input.triggerType === 'cron') return 'trigger_cron'
+	if (input.triggerType === 'reminder') return 'trigger_reminder'
+	if (input.triggerType === 'event') return 'trigger_event'
+	if (reason === 'sweep') return 'sla_stale'
+	if (input.sourceCommentEventId !== undefined) {
+		return reason === 'person' ? 'human_comment' : 'mention'
+	}
+	if (reason === 'agent_request' || reason === 'driver_wake' || reason === 'sent_back') {
+		return 'handoff'
+	}
+	return 'manual'
+}
+
+/**
+ * The dedup key of a start. Only keys that name the same delivery twice are shared: the comment
+ * event and agent, the trigger and its event, the cron trigger and its minute. Everything else
+ * gets a key of its own, so it is recorded and never mistaken for a replay.
+ */
+export function workDedupKeyFor(input: StartSessionInput, now: Date = new Date()): string {
+	if (input.existingWorkItemId) return `followup-run:${input.existingWorkItemId}`
+	// A retry is a new start for the same event: it must not read as a replay of the first.
+	if (input.retryOf) return `start:${randomUUID()}`
+	if (input.sourceCommentEventId !== undefined) {
+		return `comment:${input.sourceCommentEventId}:${input.actorId}`
+	}
+	if (input.triggerId && input.triggerType === 'event' && input.sourceEventId !== undefined) {
+		return `trigger:${input.triggerId}:event:${input.sourceEventId}`
+	}
+	if (input.triggerId && input.triggerType === 'cron') {
+		return `cron:${input.triggerId}:${now.toISOString().slice(0, 16)}`
+	}
+	return `start:${randomUUID()}`
+}
+
+function workItemParamsFor(input: StartSessionInput, reason: string): WorkItemParams | undefined {
+	// A chat turn belongs to its conversation, which already guards it (one live chat session
+	// per agent and thread), so it carries no work item.
+	if (belongsToChat(input)) return undefined
+	return {
+		cause: workCauseFor(input, reason),
+		dedupKey: workDedupKeyFor(input),
+		triggerId: input.triggerId,
+		sourceEventId: input.sourceEventId,
+		sourceCommentEventId: input.sourceCommentEventId,
+		parentSessionId: input.parentSessionId,
+		retryOfWorkItemId: input.retryOfWorkItemId,
+		continueOfWorkItemId: input.continueOfWorkItemId,
+		callerKind: input.callerKind,
+		existingWorkItemId: input.existingWorkItemId,
+	}
 }
 
 /** The session could not be held after all: take the mark off so it counts and starts as normal. */
@@ -765,6 +942,15 @@ export interface SettleDependencies {
 		row: SessionSettleRow,
 		outcome: SettleOutcome,
 	) => Promise<PushedAgentFilesOutcome>
+	/**
+	 * Take the plan overage this session caused out of the workspace's prepaid
+	 * credit balance. Called once, after the commit, when this settle ended a
+	 * maskin_plan session in any way but a pause (the settle that won the CAS). Every end
+	 * path settles through here, so the charge cannot be missed by one that
+	 * forgot it (the idle chat close and the helper finish both did). Must not
+	 * throw into the terminal path; settleSession also catches it.
+	 */
+	debitCredits?: (row: SessionSettleRow) => Promise<void>
 }
 
 /**
@@ -1038,6 +1224,7 @@ export async function settleSession(
 			conversationId: sessions.conversationId,
 			attemptNumber: sessions.attemptNumber,
 			initiatedFromObjectId: sessions.initiatedFromObjectId,
+			workItemId: sessions.workItemId,
 			startedAt: sessions.startedAt,
 			inputTokens: sessions.inputTokens,
 			outputTokens: sessions.outputTokens,
@@ -1088,6 +1275,11 @@ export async function settleSession(
 	// `flipped` empty. Best-effort side-effects still run below so an
 	// already-terminal row's sandbox does not linger.
 	let flipped: { id: string } | undefined
+	// The verdict on the attempt that still has a step after the commit (the classifier call).
+	let pendingJudge = null as PendingJudge | null
+	// The follow-up item the close created for starts kept while the session ran (enforce). It is
+	// started after the commit, never inside it.
+	let followUpId: string | null = null
 	const events: SettleResult['events'] = {}
 	// Hoisted so the post-commit PostHog emit shares the same `completedAt`
 	// the row was written with — a duration_ms computed from `Date.now()`
@@ -1184,6 +1376,33 @@ export async function settleSession(
 
 			if (!flipped) return
 
+			// The attempt record closes in this same transaction, only when this call won the write.
+			// A pause leaves it open: the session may resume. Savepointed and never throws, so a
+			// failure here cannot roll back the terminal write; reconcileWorkItems is the backstop.
+			if (existing.workItemId && outcome.kind !== 'pause' && finalStatus !== 'paused') {
+				const closed = await closeWorkItemForSession(tx, sessionId, existing.workItemId, {
+					status: finalStatus,
+					reasonCode: outcome.failureReason?.reason_code ?? outcome.classification,
+					humanMessage: outcome.failureReason?.human_message ?? outcome.reason ?? null,
+					summary: outcome.resultText?.slice(0, 500) ?? null,
+				})
+				// One verdict on the attempt. The cheap, model-free part runs here and writes the label
+				// when the facts settle it; a verdict the facts cannot settle waits for the classifier,
+				// which runs after the commit, never inside this transaction. Savepointed, never throws.
+				if (closed.closed) {
+					pendingJudge = await judgeAttemptFacts(tx, {
+						workspaceId: existing.workspaceId,
+						sessionId,
+						workItemId: existing.workItemId,
+						actorId: existing.actorId,
+						sessionStartedAt: existing.startedAt,
+						status: finalStatus,
+						finalText: outcome.resultText?.slice(0, 1500) ?? null,
+					})
+				}
+				followUpId = closed.followUpId
+			}
+
 			// Domain event — one row per settle. `recordEvent` writes to `events`
 			// and (in the same tx) the writer-hook can add lineage; we treat it
 			// as a plain audit row here.
@@ -1235,10 +1454,33 @@ export async function settleSession(
 		})
 	})
 
+	// The verdict on the attempt: the classifier call for a verdict the facts did not settle, and the
+	// work_settled event. After the commit and off the settle path: finishJudge never throws.
+	// With work_judge at enforce the verdict then acts: continue starts the next attempt, blocked asks a
+	// person once (work-continue.ts).
+	if (flipped && pendingJudge) {
+		const judged = pendingJudge
+		void finishJudge(deps.db, judged, undefined, (decision) =>
+			actOnVerdict(deps.db, { pending: judged, decision }, { start: (next) => startSession(next) }),
+		)
+	}
+
 	// The eviction inside `recordEvent` runs before the settle transaction
 	// commits, so a usage read landing in between could re-cache the pre-settle
 	// cost. Evict again now that the final cost is visible to every connection.
 	if (flipped) evictBillingUsage(row.workspaceId)
+
+	// Starts kept while this session ran run once now, as one follow-up. Not awaited: the settle
+	// must not wait on a start. A failure leaves the follow-up queued, and the self-heal pass
+	// starts it.
+	if (followUpId && configuredSessionManager()) {
+		dispatchWorkFollowUp(deps.db, followUpId).catch((err) =>
+			logger.error('work.follow_up_dispatch_failed', {
+				workItemId: followUpId,
+				error: String(err),
+			}),
+		)
+	}
 
 	// A chat session that has a retry time gets its notice now, while the person is looking, not
 	// when the retry fires. The wording follows the cause: a start the agent server never accepted
@@ -1355,6 +1597,20 @@ export async function settleSession(
 				error: String(err),
 			})
 			pushedAgentFiles = 'failed'
+		}
+	}
+
+	// Step 5b: (Post-commit) take the session's plan overage from the credit
+	// balance. Only the settle that flipped the row does it, for a maskin_plan
+	// session that ended in any way but a pause (a pause is billed by its own
+	// path, which already ran before the row was settled). A failed, stopped or
+	// timed-out session spent real money too: leaving it out made "run, stop,
+	// repeat" free for as long as any credit was left.
+	if (flipped && outcome.kind !== 'pause' && isPlanRouteSession(row) && deps.debitCredits) {
+		try {
+			await deps.debitCredits(row)
+		} catch (err) {
+			logger.warn('settleSession: debitCredits threw', { sessionId, error: String(err) })
 		}
 	}
 

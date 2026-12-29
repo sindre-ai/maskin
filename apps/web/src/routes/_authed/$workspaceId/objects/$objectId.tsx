@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useCreateObject, useObject, useUpdateObject } from '@/hooks/use-objects'
 import { trackKnowledgePageViewed, trackObjectViewed } from '@/lib/analytics'
 import { ApiError } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { type ObjectDetailTab, parseObjectDetailTab } from '@/lib/object-detail-tab'
 import { useWorkspace } from '@/lib/workspace-context'
 import { getDefaultStatusForType } from '@maskin/module-sdk'
@@ -93,7 +94,7 @@ function ObjectDetailPage() {
 			toast.success('Item created')
 		} catch (err) {
 			isCreatedRef.current = false
-			toast.error(err instanceof Error ? err.message : 'Failed to create item')
+			toast.error(errorSentence(err, 'Failed to create item'))
 		}
 	}
 
@@ -101,7 +102,7 @@ function ObjectDetailPage() {
 		(data: { title?: string; content?: string; status?: string }) => {
 			updateObject.mutate(
 				{ id: objectId, data },
-				{ onError: () => toast.error('Could not save your changes') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not save your changes')) },
 			)
 		},
 		[objectId, updateObject],

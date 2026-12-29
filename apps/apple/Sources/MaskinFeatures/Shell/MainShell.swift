@@ -279,6 +279,8 @@ private struct AdaptiveTabs: View {
 				// the panel button sit in each screen's top bar.
 				tabs
 					.tabViewStyle(.tabBarOnly)
+					// The same blue badges as the iPhone's (the pill's were the system red).
+					.background { TabBarBadgeStyler().frame(width: 0, height: 0) }
 					.background {
 						GeometryReader { proxy in
 							Color.clear.onChange(of: proxy.size, initial: true) { _, size in
@@ -469,8 +471,6 @@ private struct PresentationContent: View {
 			}
 		case .profile:
 			ProfileSheet(environment: environment, runtime: runtime)
-		case .files:
-			FilesListScreen(environment: environment, onDone: { runtime.showFiles = false })
 		case .agents:
 			AgentsScreen(environment: environment)
 		case .search:

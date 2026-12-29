@@ -2,6 +2,7 @@ import { Skeleton } from '@/components/shared/loading-skeleton'
 import { Button } from '@/components/ui/button'
 import { useFile } from '@/hooks/use-files'
 import { api } from '@/lib/api'
+import { type FlowPeriod, periodBoundsIso, resolvePeriod, todayIn } from '@/lib/flow-period'
 import { type ProposedChange, handleBridgeMessage, sourcesAffectedBy } from '@/lib/loop-view-bridge'
 import {
 	dropCachedResult,
@@ -9,7 +10,12 @@ import {
 	readCachedResult,
 	writeCachedResult,
 } from '@/lib/loop-view-cache'
-import { ISOLATION_LOAD_MESSAGE, prepareIsolatedViewHtml, readViewSources } from '@/lib/mini-app'
+import {
+	ISOLATION_LOAD_MESSAGE,
+	applyPeriodToSources,
+	prepareIsolatedViewHtml,
+	readViewSources,
+} from '@/lib/mini-app'
 import { subscribeToSSE } from '@/lib/sse-invalidation'
 import { useTheme } from '@/lib/theme'
 import { type ExportPage, requestExportPages } from '@/lib/view-export'
@@ -73,6 +79,8 @@ interface LoopCustomViewProps {
 	onRefreshingChange?: (refreshing: boolean) => void
 	/** Filled with a function that asks the frame on screen for its pages, for Export. Only called on the person's click. */
 	exportRef?: MutableRefObject<(() => Promise<ExportPage[]>) | null>
+	/** The flow page's period. A source that writes $period_start or $period_end as a date bound counts over it. */
+	period?: FlowPeriod
 }
 
 export function LoopCustomView({
@@ -84,10 +92,26 @@ export function LoopCustomView({
 	reloadToken,
 	onRefreshingChange,
 	exportRef,
+	period,
 }: LoopCustomViewProps) {
 	const { data: file, isLoading, isError } = useFile(workspaceId, fileId)
 	const html = file?.mimeType.toLowerCase().startsWith('text/html') ? file.content : null
 	const sources = useMemo(() => (html === null ? null : readViewSources(html)), [html])
+	// The period as fixed days, worked out again on a new day so a period that ends today moves on.
+	const periodKey = period
+		? period.id === 'custom'
+			? `custom:${period.from}:${period.to}`
+			: period.id
+		: ''
+	const today = todayIn()
+	// biome-ignore lint/correctness/useExhaustiveDependencies: periodKey stands for period, and today makes a period that ends today move on at midnight
+	const resolvedSources = useMemo(() => {
+		if (!sources?.ok) return null
+		const range = period && sources.usesPeriod ? resolvePeriod(period) : null
+		return range
+			? applyPeriodToSources(sources.sources, { ...range, ...periodBoundsIso(range) })
+			: sources.sources
+	}, [sources, periodKey, today])
 
 	const failure = isError
 		? 'The view file could not be loaded.'
@@ -101,11 +125,13 @@ export function LoopCustomView({
 	}, [failure, onFailure])
 
 	if (isLoading) return <Skeleton className="h-40 w-full" />
-	if (html === null || !sources?.ok) return null
+	if (html === null || !sources?.ok || !resolvedSources) return null
 	return (
 		<ViewFrame
+			// A new period is a new frame: it asks every source again for the new days.
+			key={sources.usesPeriod ? periodKey : undefined}
 			html={html}
-			sources={sources.sources}
+			sources={resolvedSources}
 			lists={sources.lists}
 			workspaceId={workspaceId}
 			onFailure={onFailure}

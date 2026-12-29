@@ -9,15 +9,7 @@ public enum WidgetSnapshotBuilder {
 		workspaceId: String, now: Date, loops: [LoopSummary] = []
 	) -> WidgetSnapshot {
 		let names = Dictionary(actors.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-		let needs = cards.filter {
-			$0.unreadCount > 0 && $0.objectType != "onboarding_session" && $0.kind == .decision
-		}
-		.sorted {
-			let a = $0.maxAttention ?? -1
-			let b = $1.maxAttention ?? -1
-			if a != b { return a > b }
-			return ($0.latestActivityAt ?? .distantPast) > ($1.latestActivityAt ?? .distantPast)
-		}
+		let needs = needsYou(cards)
 		let decisions = needs.prefix(WidgetSnapshot.maxDecisions).map { card in
 			let options = card.decision?.options ?? []
 			// The recommended option leads, so a narrow widget that shows one shows that one.
@@ -34,6 +26,20 @@ public enum WidgetSnapshotBuilder {
 			actorId: actorId, workspaceId: workspaceId, needsCount: needs.count,
 			decisions: decisions, unreadCount: unreadNotifications, updatedAt: now,
 			flows: flows(from: loops), runningFlowCount: loops.filter { $0.status.isLive }.count)
+	}
+
+	/// The cards waiting on the reader, most urgent first. Shared with the Siri entities, so the
+	/// widget, For You and Siri all say "needs you" about the same cards.
+	static func needsYou(_ cards: [ForYouCard]) -> [ForYouCard] {
+		cards.filter {
+			$0.unreadCount > 0 && $0.objectType != "onboarding_session" && $0.kind == .decision
+		}
+		.sorted {
+			let a = $0.maxAttention ?? -1
+			let b = $1.maxAttention ?? -1
+			if a != b { return a > b }
+			return ($0.latestActivityAt ?? .distantPast) > ($1.latestActivityAt ?? .distantPast)
+		}
 	}
 
 	/// Running flows only (paused and draft ones are not "running"), the ones that need the reader

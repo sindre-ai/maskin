@@ -45,6 +45,10 @@ vi.mock('@/lib/theme', () => ({
 	useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
 }))
 
+vi.mock('@/hooks/use-export-history', () => ({
+	useExportHistory: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
 vi.mock('@/hooks/use-enabled-modules', () => ({
 	useEnabledModules: () => [],
 }))
@@ -146,6 +150,7 @@ describe('GeneralPage', () => {
 			'Appearance',
 			'Privacy and data',
 			'Workspace tools',
+			'History',
 			'Devices',
 			'Danger zone',
 		])
@@ -175,7 +180,7 @@ describe('GeneralPage', () => {
 			'href',
 			'/$workspaceId/triggers',
 		)
-		expect(screen.getByRole('link', { name: 'Sign in a device' })).toHaveAttribute('href', '/tv')
+		expect(screen.getByRole('link', { name: 'Sign in on Apple TV' })).toHaveAttribute('href', '/tv')
 		expect(screen.getByText('Every trigger, including ones not tied to a flow')).toBeInTheDocument()
 		expect(screen.getByText('Apple TV, Mac or a maskin://connect link')).toBeInTheDocument()
 	})

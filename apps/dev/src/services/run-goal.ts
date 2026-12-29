@@ -1,7 +1,8 @@
 import type { Database } from '@maskin/db'
 import { objects, relationships, sessions } from '@maskin/db/schema'
 import { buildWebAppHref, stripTrailingSlash } from '@maskin/shared'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, ne, sql } from 'drizzle-orm'
+import { openLinks } from '../lib/relationship-links'
 
 const FINISH_LINE_MAX = 1200
 const MAX_SERVED_LOOPS = 2
@@ -165,6 +166,7 @@ export async function buildRunGoalBlock(
 				.innerJoin(objects, eq(objects.id, relationships.sourceId))
 				.where(
 					and(
+						openLinks,
 						eq(relationships.targetId, woken.id),
 						eq(relationships.type, 'in_loop'),
 						eq(objects.workspaceId, session.workspaceId),
@@ -178,9 +180,13 @@ export async function buildRunGoalBlock(
 		.filter((l) => l.id !== woken?.id)
 		.slice(0, MAX_SERVED_LOOPS)
 
+	const statePage =
+		woken?.type === 'bet' ? await describeStatePage(db, session, woken.id, link) : ''
+
 	return [
 		'## Your goal this run',
 		goal,
+		...(statePage ? [statePage] : []),
 		...(served.length
 			? [`What this serves: ${served.map((l) => link(l.id, l.title)).join(', ')}`]
 			: []),
@@ -188,6 +194,37 @@ export async function buildRunGoalBlock(
 		'---',
 		'',
 	].join('\n\n')
+}
+
+/**
+ * The one state page of a driven bet: a knowledge page whose
+ * `metadata.state_of` is the bet id. Found by that key alone, so a bet has one
+ * place for its counts, plan and last result and every run reads the same page.
+ * The agent writes it; nothing here creates or edits it.
+ */
+async function describeStatePage(
+	db: Database,
+	session: RunGoalSession,
+	betId: string,
+	link: (id: string, title: string | null) => string,
+): Promise<string> {
+	const [page] = await db
+		.select({ id: objects.id, title: objects.title })
+		.from(objects)
+		.where(
+			and(
+				eq(objects.workspaceId, session.workspaceId),
+				eq(objects.type, 'knowledge'),
+				ne(objects.status, 'deprecated'),
+				sql`${objects.metadata}->>'state_of' = ${betId}`,
+			),
+		)
+		.orderBy(desc(objects.updatedAt))
+		.limit(1)
+	const upkeep =
+		'Counts, plan and last result live there and nowhere else. For each count write the filter you used and the date, so the next run reads the number instead of recounting; recount only with the same filter. Before you end, update the page in place: date, counts, plan, last result, next step.'
+	if (page) return `State page: ${link(page.id, page.title)}. Read it first. ${upkeep}`
+	return `No state page for this bet yet. Create one knowledge page (title "<bet title> state", status draft, metadata.state_of set to ${betId}, a relates_to edge from the bet), then keep it as described: ${upkeep}`
 }
 
 function describeObjectGoal(

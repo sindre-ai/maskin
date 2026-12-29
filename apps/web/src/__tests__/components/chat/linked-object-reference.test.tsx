@@ -9,6 +9,13 @@ let fieldDefinitions: Record<string, { name: string; type: string }[]> = {}
 
 vi.mock('sonner', () => ({ toast: (...args: unknown[]) => toast(...args) }))
 vi.mock('@/hooks/use-objects', () => ({ useObject: (id: string) => useObject(id) }))
+// What the server's GitHub read says: undefined while it loads.
+let githubReply: unknown
+// Like the real hook: nothing at all when the chip was not allowed to look up.
+vi.mock('@/hooks/use-github-link', () => ({
+	useGithubLink: (_workspaceId: string, _target: unknown, enabled: boolean) =>
+		enabled ? githubReply : undefined,
+}))
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: () => ({ data: [{ id: 'actor-1', name: 'Developer', type: 'agent' }] }),
 }))
@@ -38,6 +45,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 import {
+	GithubCardOrLink,
 	GithubReferenceChip,
 	ObjectReferenceCard,
 	ObjectReferenceChip,
@@ -66,9 +74,9 @@ function objectRow(overrides: Record<string, unknown> = {}) {
 const renderChip = () =>
 	render(<ObjectReferenceChip workspaceId={WS} objectId={ID} fallback={fallback} />)
 
-// The round marks inside the chip's link: the status dot, when there is one. The type is an icon.
-const chipDots = () =>
-	Array.from(screen.getByRole('link').querySelectorAll<HTMLElement>('span.rounded-full'))
+// The status ring inside the chip's link, when there is one. The type is an icon.
+const chipRings = () =>
+	Array.from(screen.getByRole('link').querySelectorAll<SVGElement>('svg[viewBox="0 0 18 18"]'))
 
 describe('ObjectReferenceChip', () => {
 	beforeEach(() => useObject.mockReset())
@@ -129,8 +137,8 @@ describe('ObjectReferenceChip', () => {
 })
 
 describe('GithubReferenceChip', () => {
-	const pull = { type: 'pull', repo: 'maskin', number: 2637 } as const
-	const issue = { type: 'issue', repo: 'maskin', number: 12 } as const
+	const pull = { type: 'pull', owner: 'sindre-ai', repo: 'maskin', number: 2637 } as const
+	const issue = { type: 'issue', owner: 'sindre-ai', repo: 'maskin', number: 12 } as const
 
 	it('draws a pull request as an icon, repo and number, and opens GitHub in a new tab', () => {
 		const href = 'https://github.com/sindre-ai/maskin/pull/2637'
@@ -158,7 +166,159 @@ describe('GithubReferenceChip', () => {
 
 	it('wears the same plate as every other chip', () => {
 		render(<GithubReferenceChip target={pull} href="https://github.com/a/maskin/pull/2637" />)
-		expect(screen.getByRole('link')).toHaveClass('bg-muted', 'rounded-md', 'box-decoration-clone')
+		expect(screen.getByRole('link')).toHaveClass(
+			'bg-(--chip-plate,var(--color-muted))',
+			'rounded-md',
+			'box-decoration-clone',
+		)
+	})
+})
+
+describe('GithubReferenceChip with a lookup', () => {
+	const pull = { type: 'pull', owner: 'sindre-ai', repo: 'maskin', number: 2637 } as const
+	const href = 'https://github.com/sindre-ai/maskin/pull/2637'
+	const ok = {
+		ok: true,
+		kind: 'pull',
+		repo: 'sindre-ai/maskin',
+		number: 2637,
+		title: 'Add the lookup route',
+		state: 'merged',
+		author: 'octo',
+		headBranch: 'feat/lookup',
+		baseBranch: 'main',
+		updatedAt: '2026-12-01T10:00:00Z',
+	}
+
+	afterEach(() => {
+		githubReply = undefined
+	})
+
+	it('shows the state as a status ring once the server has read it, and says it in the name', () => {
+		githubReply = ok
+		render(<GithubReferenceChip target={pull} href={href} workspaceId={WS} lookup />)
+		const chip = screen.getByRole('link', {
+			name: 'Pull request, Merged: Add the lookup route, opens GitHub',
+		})
+		expect(chip).toHaveAttribute('href', href)
+		expect(chip).toHaveAttribute('target', '_blank')
+		const state = chip.querySelector('[data-github-state="merged"]')
+		expect(state).not.toBeNull()
+		// Merged is the done ring, a solid disc with a tick, drawn in plain ink: no colour tone.
+		const ring = state?.querySelector('svg')
+		expect(ring).toHaveAttribute('aria-hidden', 'true')
+		expect(ring?.querySelector('path.stroke-background')).not.toBeNull()
+		expect(ring?.getAttribute('class')).toContain('text-foreground')
+		expect(chip.querySelector('span.rounded-full')).toBeNull()
+	})
+
+	it.each([
+		['open', 'circle[stroke-dasharray="9.42 18.85"]'],
+		['draft', 'circle[stroke-dasharray="2.2 2.2"]'],
+		['closed', 'path[d^="M6.5 6.5"]'],
+	])('draws %s with a ring of its own shape', (state, shape) => {
+		githubReply = { ...ok, state }
+		render(<GithubReferenceChip target={pull} href={href} workspaceId={WS} lookup />)
+		const ring = screen.getByRole('link').querySelector(`[data-github-state="${state}"] svg`)
+		expect(ring?.querySelector(shape)).not.toBeNull()
+	})
+
+	it.each([
+		['still loading', undefined],
+		['not readable', { ok: false }],
+	])('is exactly the plain chip while %s', (_, reply) => {
+		githubReply = reply
+		render(<GithubReferenceChip target={pull} href={href} workspaceId={WS} lookup />)
+		const chip = screen.getByRole('link', { name: 'Pull request maskin #2637, opens GitHub' })
+		expect(chip.querySelector('span.rounded-full')).toBeNull()
+		expect(chip.querySelectorAll('svg')).toHaveLength(2)
+	})
+
+	it('never looks up a link the message did not allow', () => {
+		githubReply = ok
+		render(<GithubReferenceChip target={pull} href={href} />)
+		expect(
+			screen.getByRole('link', { name: 'Pull request maskin #2637, opens GitHub' }),
+		).toBeTruthy()
+	})
+})
+
+describe('GithubCardOrLink', () => {
+	const href = 'https://github.com/sindre-ai/maskin/pull/2637'
+	const link = {
+		href,
+		target: { type: 'pull', owner: 'sindre-ai', repo: 'maskin', number: 2637 },
+	} as const
+	const plain = <a href={href}>the plain chip</a>
+
+	afterEach(() => {
+		githubReply = undefined
+	})
+
+	it.each([
+		['while the state loads', undefined],
+		['when the state cannot be read', { ok: false }],
+	])('keeps the plain chip %s, with no card', (_, reply) => {
+		githubReply = reply
+		render(<GithubCardOrLink workspaceId={WS} link={link} fallback={plain} />)
+		expect(screen.getByText('the plain chip')).toBeInTheDocument()
+		expect(document.querySelector('[data-linked-card]')).toBeNull()
+	})
+
+	it('draws the card in place of the chip when the state is read: kind, state, title, author and branches', async () => {
+		githubReply = {
+			ok: true,
+			kind: 'pull',
+			repo: 'sindre-ai/maskin',
+			number: 2637,
+			title: 'Add the lookup route',
+			state: 'open',
+			author: 'octo',
+			headBranch: 'feat/lookup',
+			baseBranch: 'main',
+			updatedAt: '2026-12-01T10:00:00Z',
+		}
+		render(<GithubCardOrLink workspaceId={WS} link={link} fallback={plain} />)
+		expect(screen.queryByText('the plain chip')).not.toBeInTheDocument()
+		// Cards start folded: kind, title and state on one row.
+		expect(screen.getByText('Add the lookup route')).toBeInTheDocument()
+		expect(screen.getByText('Open')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: /Unfold card/ }))
+		const card = screen.getByRole('link', { name: /Pull request, Open: Add the lookup route/ })
+		expect(card).toHaveAttribute('href', href)
+		expect(card).toHaveAttribute('target', '_blank')
+		expect(card).toHaveTextContent('PULL REQUEST')
+		expect(card).toHaveTextContent('sindre-ai/maskin, feat/lookup into main')
+		expect(card).toHaveTextContent('Branches')
+		expect(card).toHaveTextContent('octo')
+		expect(card).toHaveTextContent('Updated')
+	})
+
+	it('tells Merged from Open by ring and word in plain ink, and keeps the card from taking the chat link style', async () => {
+		githubReply = {
+			ok: true,
+			kind: 'pull',
+			repo: 'sindre-ai/maskin',
+			number: 2637,
+			title: 'Add the lookup route',
+			state: 'merged',
+			author: 'octo',
+			headBranch: 'feat/lookup',
+			baseBranch: 'main',
+			updatedAt: '2026-12-01T10:00:00Z',
+		}
+		render(<GithubCardOrLink workspaceId={WS} link={link} fallback={plain} />)
+		const word = screen.getByText('Merged')
+		expect(word.className).toContain('text-foreground')
+		expect(word.className).not.toContain('text-status')
+		expect(word.parentElement?.querySelector('svg path.stroke-background')).not.toBeNull()
+		await userEvent.click(screen.getByRole('button', { name: /Unfold card/ }))
+		const card = screen.getByRole('link', { name: /Pull request, Merged: Add the lookup route/ })
+		expect(card.className).toContain('no-underline!')
+		expect(card.className).toContain('text-foreground!')
+		expect(screen.getAllByText('Add the lookup route').pop()?.className).toContain(
+			'group-hover:underline',
+		)
 	})
 })
 
@@ -185,19 +345,31 @@ describe('ObjectReferenceChip plate', () => {
 		expect(link.textContent?.length).toBeLessThan(95)
 	})
 
-	it('ends with a status dot in the status colour that assistive tech skips', () => {
-		useObject.mockReturnValue({ data: objectRow({ status: 'blocked' }), isLoading: false })
+	it('ends with the status ring, never a coloured dot', () => {
+		useObject.mockReturnValue({ data: objectRow({ status: 'in_review' }), isLoading: false })
 		renderChip()
-		const dots = chipDots()
-		expect(dots).toHaveLength(1)
-		expect(dots[0]).toHaveAttribute('aria-hidden', 'true')
-		expect(dots[0].className).toContain('text-status-blocked-text')
+		const rings = chipRings()
+		expect(rings).toHaveLength(1)
+		// The chip's own name says the status, so the ring is decorative: hidden, no title text.
+		expect(rings[0]).toHaveAttribute('aria-hidden', 'true')
+		expect(rings[0].querySelector('title')).toBeNull()
+		expect(rings[0].querySelector('circle[stroke-dasharray="14.1 18.85"]')).not.toBeNull()
+		expect(screen.getByRole('link').querySelector('span.rounded-full')).toBeNull()
+		expect(rings[0].getAttribute('class')).not.toContain('text-status-')
 	})
 
-	it('draws no status dot for an object with no status', () => {
+	it('draws the blocked ring with the pause mark in the warning colour', () => {
+		useObject.mockReturnValue({ data: objectRow({ status: 'blocked' }), isLoading: false })
+		renderChip()
+		const rings = chipRings()
+		expect(rings[0].querySelector('path[d^="M7.4"]')).not.toBeNull()
+		expect(rings[0].getAttribute('class')).toContain('text-warning')
+	})
+
+	it('draws no status ring for an object with no status', () => {
 		useObject.mockReturnValue({ data: objectRow({ status: '' }), isLoading: false })
 		renderChip()
-		expect(chipDots()).toHaveLength(0)
+		expect(chipRings()).toHaveLength(0)
 	})
 
 	it('leads with a kind icon at 0.85em in the type colour, not a dot', () => {
@@ -242,7 +414,7 @@ describe('ObjectReferenceChip plate', () => {
 		renderChip()
 		const link = screen.getByText('the original link').closest('a')
 		expect(link).toHaveAttribute('href', '/original')
-		expect(link?.className).toContain('bg-muted')
+		expect(link?.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		expect(link?.querySelector('[aria-hidden="true"]')?.className).toContain('animate-pulse')
 	})
 
@@ -287,7 +459,9 @@ describe('ObjectReferenceCard face', () => {
 		expect(tile?.className).toContain('bg-type-bet-bg')
 		expect(tile?.querySelector('svg')).not.toBeNull()
 		expect(screen.getByText('Bet')).toHaveClass('eyebrow')
-		expect(link).toHaveTextContent(/active/i)
+		expect(link).toHaveTextContent('Active')
+		expect(link.querySelector('svg[role="img"][aria-label="Status active"]')).not.toBeNull()
+		expect(link.querySelector('[class*="bg-status-"]')).toBeNull()
 		expect(link).toHaveTextContent('Chat preview cards')
 		expect(link).toHaveTextContent('Text')
 	})
@@ -298,6 +472,12 @@ describe('ObjectReferenceCard face', () => {
 		expect(screen.getByRole('link').querySelector('span.size-6')?.className).toContain(
 			'bg-secondary',
 		)
+	})
+
+	it('has no Updated line: the owner row is the footer', () => {
+		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
+		renderCard()
+		expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
 	})
 
 	it('draws no fact rows when no field is filled in', () => {
@@ -318,7 +498,7 @@ describe('ObjectReferenceCard face', () => {
 		expect(screen.queryByText('Source')).not.toBeInTheDocument()
 	})
 
-	it('draws at most three fact rows, in the order of the schema', () => {
+	it('draws at most one fact row, the first of the schema', () => {
 		useObject.mockReturnValue({
 			data: objectRow({
 				metadata: { Budget: 5, Source: 'Referral', 'Owner team': 'Growth', priority: 'P1' },
@@ -326,12 +506,10 @@ describe('ObjectReferenceCard face', () => {
 			isLoading: false,
 		})
 		renderCard()
-		const labels = ['Priority', 'Owner team', 'Source']
-		for (const label of labels) expect(screen.getByText(label)).toBeInTheDocument()
-		expect(screen.queryByText('Budget')).not.toBeInTheDocument()
-		const text = screen.getByRole('link').textContent ?? ''
-		expect(text.indexOf('Priority')).toBeLessThan(text.indexOf('Owner team'))
-		expect(text.indexOf('Owner team')).toBeLessThan(text.indexOf('Source'))
+		expect(screen.getByText('Priority')).toBeInTheDocument()
+		for (const label of ['Budget', 'Owner team', 'Source']) {
+			expect(screen.queryByText(label)).not.toBeInTheDocument()
+		}
 	})
 
 	it('says an object was deleted, with a trash icon, in the dashed look', () => {

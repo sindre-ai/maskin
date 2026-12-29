@@ -1,168 +1,92 @@
-# Grafana alert rules for the stalled-session detector.
+# Grafana alert rule for the stalled-session detector.
+#
+# THIS FILE MATCHES THE LIVE RULE (exported 25 Dec 2026). Live is one combined
+# warning rule that fires after 5 minutes, not two page rules at 2 minutes. 5m
+# is deliberate: it matches the stall tracker's own 5 minute threshold, so a
+# shorter `for:` only adds noise. See ../../src/lib/stall-tracker.ts for the
+# predicate and why it has three arms.
 #
 # WHAT THIS DETECTS: a session that took a user turn and produced nothing back.
-# No 4xx, no 5xx, no exception — the session sits in `running` until a timeout
-# backstop fires hours later, and today we hear about it from a customer. See
-# ../../src/lib/stall-tracker.ts for the predicate and why it has three arms.
+# No 4xx, no 5xx, no exception. The session sits in `running` until a timeout
+# backstop fires hours later. The rule covers two arms in one query:
+#   never_seeded  the first turn was never written to an interactive session
+#   undelivered   a turn was written and the guest never acknowledged it
 #
-# HOW TO APPLY IT. Grafana Cloud has no filesystem, so the file-provisioning
-# path (`/etc/grafana/provisioning/alerting/`) that works on self-hosted
-# Grafana is NOT available to us. This file is therefore the source of truth
-# and is imported, not read in place. Either:
+# WHERE IT RUNS: Grafana Cloud (folder "Maskin", rule group "agent-server").
+# Notifications follow the Grafana notification policy: default receiver
+# infra-alerts-email, warning repeats every 12h. The rule names no receiver of
+# its own.
 #
-#   grafanactl resources push alertrules --path apps/agent-server/observability/alerts
+# HOW TO APPLY IT. Grafana Cloud has no filesystem, so this file is imported,
+# not read in place. The group "agent-server" also holds other rules (down,
+# restart loop, systemd unit), so do NOT push a group from this file alone, it
+# would replace them. Update the one rule through the Alerting Provisioning API:
 #
-# or, without grafanactl, POST it through the Alerting Provisioning API:
-#
-#   curl -X POST \
+#   curl -X PUT \
 #     -H "Authorization: Bearer $GRAFANA_CLOUD_TOKEN" \
-#     -H 'Content-Type: application/yaml' \
-#     --data-binary @stalled-sessions.yaml \
-#     "$GRAFANA_URL/api/v1/provisioning/alert-rules/export?format=yaml"
+#     -H 'Content-Type: application/json' \
+#     -d @rule.json \
+#     "$GRAFANA_URL/api/v1/provisioning/alert-rules/efxpsw0ts6rcwa"
 #
-# Rules imported this way are editable in the UI, which means the UI can drift
-# from this file. If you change a rule in the UI, export it back over this file
-# (Alert rule -> Export -> YAML) in the same PR as the behaviour change.
-#
-# BEFORE APPLYING, substitute the two placeholders:
-#   ${PROM_DATASOURCE_UID}  the Prometheus datasource UID (Connections ->
-#                           Data sources -> your Prom stack -> UID in the URL)
-#   ${CONTACT_POINT}        the notification target, e.g. `maskin-oncall-slack`
+# If you change the rule in the UI, export it back over this file
+# (GET $GRAFANA_URL/api/v1/provisioning/alert-rules/efxpsw0ts6rcwa/export?format=yaml)
+# in the same PR as the behaviour change, so the file and live do not drift.
 #
 # NOT ALERTED ON: reason="no_output". It is recorded as a gauge and left
-# unrouted on purpose — a long silent tool call or model response is
+# unrouted on purpose. A long silent tool call or model response is
 # indistinguishable from a wedge from outside the guest, and we do not yet have
-# the data to pick a threshold that separates them. Watch the panel for a week,
-# then set its threshold from the observed distribution and add a third rule
-# here. An alert that cries wolf gets muted, and then it may as well not exist.
+# the data to pick a threshold that separates them.
+#
+# KNOWN FALSE ALARM (25 Dec 2026): the gauge counts healthy live sessions older
+# than 5 minutes because the host never records the guest ack. Expect roughly
+# one mail every 12h until that bug is fixed. See the Bug insight "Stalled-session
+# alert counts healthy sessions" in Maskin.
 
 apiVersion: 1
 groups:
   - orgId: 1
-    name: agent-server-stalled-sessions
+    name: agent-server
     folder: Maskin
-    # Evaluated every minute against a 15s scrape. The gauges are computed at
-    # scrape time from an injected clock, so there is no staleness of our own
-    # to account for here — only Prometheus's.
     interval: 1m
     rules:
-      - uid: maskin-sessions-never-seeded
-        title: Agent session never seeded with its first turn
-        condition: alert
-        # WHY THIS IS SEPARATE FROM `undelivered`: the seedInteractiveTurn bug
-        # (see .claude/rules/known-pitfalls.md) was that apps/dev's dispatch
-        # path never called writeInput at all. No turn was ever enqueued, so
-        # there was no pending turn to measure silence against — a predicate
-        # built only on the input/output asymmetry cannot see it. That session
-        # sat in `running` with zero logs for two hours. This arm is the only
-        # thing that catches it.
+      - uid: efxpsw0ts6rcwa
+        title: 'agent-server: sessions stalled'
+        condition: B
         data:
-          - refId: stalled
-            relativeTimeRange: { from: 600, to: 0 }
-            datasourceUid: ${PROM_DATASOURCE_UID}
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-prom
             model:
-              refId: stalled
-              # `max by (instance)` rather than `sum`: this must survive a
-              # second agent-server box being added without the threshold
-              # silently meaning something different.
-              expr: max by (instance) (maskin_sessions_stalled{reason="never_seeded"})
+              expr: max by (reason) (maskin_sessions_stalled{job="maskin-agent-server",reason=~"never_seeded|undelivered"})
               instant: true
-          - refId: alert
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
             datasourceUid: __expr__
             model:
-              refId: alert
-              type: threshold
-              expression: stalled
               conditions:
-                - evaluator: { type: gt, params: [0] }
-        # One count is enough — this is near-silent in normal operation, since
-        # apps/dev seeds the first turn immediately after dispatch. `for: 2m`
-        # only guards against a scrape landing in the window between spawn and
-        # seed on a box under load.
-        for: 2m
-        # A scrape gap must not resolve a real stall. `NoData` keeping the
-        # alerting state is deliberate: a down agent-server is itself a reason
-        # to look.
-        noDataState: NoData
-        execErrState: Error
-        labels:
-          severity: page
-          service: agent-server
-        annotations:
-          summary: >-
-            {{ $labels.instance }}: {{ $values.stalled.Value }} interactive session(s) live with no turn
-            ever delivered and no output.
-          description: >-
-            An interactive session has been alive past the stall threshold with zero turns
-            enqueued and zero output — the shape of the seedInteractiveTurn bug, where the
-            dispatch path never seeds the first turn and the guest blocks forever on stdin
-            nothing writes to.
-
-            The metric is a COUNT and carries no session id, on purpose (cardinality). To
-            find which session, pivot to the logs — the walkthrough is in
-            apps/agent-server/observability/README.md, "Pivoting from a stall alert to the
-            session id".
-
-            IMPORTANT: this alert clearing right after a deploy is NOT evidence of a fix.
-            The detector's state is in-memory; a restart moves live sessions into
-            maskin_sessions_unobserved, where they are counted as unknown, not healthy.
-          runbook_url: https://github.com/maskin/maskin/blob/main/apps/agent-server/observability/README.md
-        # Routed directly to a contact point rather than left to the default
-        # notification policy, so adding an unrelated policy later cannot
-        # silently redirect a page.
-        notification_settings:
-          receiver: ${CONTACT_POINT}
-
-      - uid: maskin-sessions-undelivered
-        title: Agent session turn never reached the guest
-        condition: alert
-        # The dead-socket shape (PRs #1450-#1454): the turn was enqueued and
-        # written, the write resolved against the kernel buffer, and the guest's
-        # acked high-water mark never advanced. A healthy guest re-dials on its
-        # 90s idle timeout and acks on every connect, so a session sitting here
-        # past the threshold is not consuming input at all.
-        data:
-          - refId: stalled
-            relativeTimeRange: { from: 600, to: 0 }
-            datasourceUid: ${PROM_DATASOURCE_UID}
-            model:
-              refId: stalled
-              expr: max by (instance) (maskin_sessions_stalled{reason="undelivered"})
-              instant: true
-          - refId: alert
-            datasourceUid: __expr__
-            model:
-              refId: alert
+                - evaluator:
+                    params:
+                      - 0
+                    type: gt
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
               type: threshold
-              expression: stalled
-              conditions:
-                - evaluator: { type: gt, params: [0] }
-        for: 2m
         noDataState: NoData
-        execErrState: Error
-        labels:
-          severity: page
-          service: agent-server
+        execErrState: Alerting
+        for: 5m
         annotations:
-          summary: >-
-            {{ $labels.instance }}: {{ $values.stalled.Value }} session(s) with a user turn the guest never
-            acknowledged.
-          description: >-
-            A user turn was delivered to the input queue and the guest's acked high-water
-            mark never advanced past it — the turn is not reaching the CLI. The user is
-            seeing silence.
-
-            Find the session id via the LogQL pivot in
-            apps/agent-server/observability/README.md, "Pivoting from a stall alert to the
-            session id". The relevant guest lines are `input-stream:` on
-            {source="msb-exec"}, and the host-side view is `input: turn written to stream`
-            / `input: stream registered` with a static `after`.
-
-            IMPORTANT: this alert clearing right after a deploy is NOT evidence of a fix —
-            see maskin_sessions_unobserved.
-          runbook_url: https://github.com/maskin/maskin/blob/main/apps/agent-server/observability/README.md
-        # Routed directly to a contact point rather than left to the default
-        # notification policy, so adding an unrelated policy later cannot
-        # silently redirect a page.
-        notification_settings:
-          receiver: ${CONTACT_POINT}
+          description: never_seeded or undelivered has been above 0 for 5m. no_output is deliberately excluded (see stall-tracker.ts) - a long tool call is indistinguishable from a wedge on that arm.
+          summary: Stalled agent sessions ({{ $labels.reason }})
+        labels:
+          service: agent-server
+          severity: warning
+        isPaused: false

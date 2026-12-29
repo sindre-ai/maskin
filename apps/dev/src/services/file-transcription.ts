@@ -9,6 +9,7 @@ import { workspaceAiUsage } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { trackTranscriptionCompleted } from '../lib/analytics/transcription-events'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
+import { debitCreditForAiUsage } from '../lib/credit-billing'
 import { logger } from '../lib/logger'
 import {
 	type TranscribeResult,
@@ -540,14 +541,25 @@ async function recordTranscriptionUsage(
 ): Promise<void> {
 	if (usage.costUsd <= 0 && usage.audioSeconds <= 0) return
 	try {
-		await input.db.insert(workspaceAiUsage).values({
+		// The usage row and its charge to the credit balance commit together. The charge
+		// covers only this call and only the part past the plan cap, and never past the
+		// balance (the same rule a session follows).
+		await debitCreditForAiUsage({
+			db: input.db,
 			workspaceId: input.workspaceId,
 			actorId: input.actorId,
-			kind: 'transcription',
-			model: usage.model,
-			costUsd: usage.costUsd.toFixed(6),
-			audioSeconds: usage.audioSeconds.toFixed(2),
-			fileId: input.file.id,
+			costCents: usage.costUsd * 100,
+			recordUsage: async (tx) => {
+				await tx.insert(workspaceAiUsage).values({
+					workspaceId: input.workspaceId,
+					actorId: input.actorId,
+					kind: 'transcription',
+					model: usage.model,
+					costUsd: usage.costUsd.toFixed(6),
+					audioSeconds: usage.audioSeconds.toFixed(2),
+					fileId: input.file.id,
+				})
+			},
 		})
 		evictBillingUsage(input.workspaceId)
 	} catch (err) {

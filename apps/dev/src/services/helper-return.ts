@@ -345,6 +345,7 @@ async function doReturn(
 		}),
 		reason: describeFailure(helper.result),
 		retryAt: kind === 'failed' ? helper.retryAt : null,
+		failureCode: ((helper.result ?? {}) as SessionResult).failure_reason?.reason_code ?? null,
 		finalMessage: quotes ? await readFinalMessage(db, sessionId) : null,
 		endedAt: helper.completedAt ?? helper.updatedAt,
 		newerRun: quotes ? await findNewerRun(db, sessionId, helper) : null,
@@ -627,8 +628,10 @@ export function buildReturnMessage(ctx: {
 	sessionId: string
 	agentUrl: string
 	reason: string | null
-	/** When the system will start this helper again by itself, after a usage limit. */
+	/** When the system will start this helper again by itself. */
 	retryAt?: Date | null
+	/** The session's own failure code. A start that never happened is not a usage limit. */
+	failureCode?: string | null
 	/** Flagged helpers only: the helper's last message, already quoted and capped. */
 	finalMessage?: FinalMessage | null
 	/** When the quoted session ended. */
@@ -676,6 +679,9 @@ export function buildReturnMessage(ctx: {
 			// "retry it yourself" would double the work and "it failed" would be wrong.
 			if (ctx.retryAt) {
 				const at = ctx.retryAt.toISOString().slice(0, 16).replace('T', ' ')
+				if (ctx.failureCode === 'dispatch_failed' || ctx.failureCode === 'startup_stalled') {
+					return `${ctx.helperName} has not done the work yet: it could not be started, and nothing was run. It starts again by itself at ${at} UTC, and you will get its result here then. Do not hand the work to it again.${quoted}\n\n${where}`
+				}
 				return `${ctx.helperName} has not done the work yet: it hit its usage limit before it could start. It starts again by itself at ${at} UTC, and you will get its result here then. Do not hand the work to it again.${quoted}\n\n${where}`
 			}
 			return `${ctx.helperName} stopped with an error. ${where}${quoted}\n\n${options}`

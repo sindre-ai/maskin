@@ -167,6 +167,13 @@ describe('applyToolLoader', () => {
 		expect(run(payload).out).toBe(payload)
 	})
 
+	it('leaves the request alone when the workspace has no MCP tools to defer', () => {
+		const payload = request({ tools: [bash, loader] })
+		const { out, lines } = run(payload)
+		expect(out).toBe(payload)
+		expect(lines).toHaveLength(0)
+	})
+
 	it('leaves a request without tools alone', () => {
 		const payload = { messages: [] }
 		expect(run(payload).out).toBe(payload)

@@ -13,7 +13,7 @@ import {
 	COMMENT_MAX_ATTACHMENTS,
 	FILE_COMMENTS_ROUND_ERROR_CODES,
 	type FileCommentAttachments,
-	MESSAGE_MAX_ATTACHMENTS,
+	ROUND_MESSAGE_MAX_ATTACHMENTS,
 	createFileCommentSchema,
 	fileCommentSchema,
 	fileRoundReceiversResponseSchema,
@@ -37,6 +37,7 @@ import {
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { logger } from '../lib/logger'
 import { errorSchema } from '../lib/openapi-schemas'
+import { openLinks } from '../lib/relationship-links'
 import { isWorkspaceMember, isWorkspaceWriter } from '../lib/workspace-auth'
 import { insertConversationMessage } from '../services/conversation-messages'
 import { evaluateAndRespond } from '../services/conversation-responder'
@@ -108,7 +109,7 @@ async function toDtos(
 function messageAttachments(roundFiles: FileCommentAttachments['files']) {
 	if (roundFiles.length === 0) return {}
 	return {
-		attachments: roundFiles.slice(0, MESSAGE_MAX_ATTACHMENTS).map((f) => ({
+		attachments: roundFiles.slice(0, ROUND_MESSAGE_MAX_ATTACHMENTS).map((f) => ({
 			file_id: f.fileId,
 			name: f.name,
 			...(f.mimeType ? { mime_type: f.mimeType } : {}),
@@ -602,6 +603,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 				.innerJoin(objects, eq(objects.id, relationships.sourceId))
 				.where(
 					and(
+						openLinks,
 						eq(relationships.targetId, fileId),
 						eq(relationships.type, 'attached'),
 						eq(relationships.sourceType, 'object'),

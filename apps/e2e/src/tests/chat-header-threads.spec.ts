@@ -48,7 +48,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await expect(page.getByRole('button', { name: /participants/ })).toBeVisible()
 		})
 
-		test('a thread with new replies puts a dot on the header button and says how many are new', async ({
+		test('a thread with new replies puts a count on the header button and says how many are new', async ({
 			page,
 			account,
 		}) => {
@@ -61,7 +61,8 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 
 			const button = page.getByRole('button', { name: 'Threads, 1 with new replies' })
 			await expect(button).toBeVisible()
-			await expect(page.getByTestId('threads-unread-dot')).toBeVisible()
+			await expect(page.getByTestId('threads-unread-count')).toHaveText('1')
+			await expect(page.getByTestId('new-replies-strip')).toContainText('1 thread with new replies')
 
 			await button.click()
 			const row = page.getByRole('link').filter({ hasText: rootText })

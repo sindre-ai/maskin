@@ -73,6 +73,8 @@ const READS_OUTSIDE_READ_TOOL_NAMES = [
 	'get_chat_activity',
 	'list_notifications',
 	'get_daily_digest',
+	'list_work',
+	'get_work',
 	'list_keychain_credentials',
 	'desktop_list_ports',
 	'desktop_settings',
@@ -343,13 +345,14 @@ describe('MCP surface pin', () => {
 			}
 		})
 
-		it('idempotentHint is true for update_*, delete_*, pause_session, mark_read, set_loop_view and withdraw_decision_card only', () => {
+		it('idempotentHint is true for update_*, delete_*, pause_session, mark_read, set_loop_view, report_work and withdraw_decision_card only', () => {
 			const expected = [
 				...Object.keys(TOOL_ANNOTATIONS).filter(
 					(n) => n.startsWith('update_') || n.startsWith('delete_'),
 				),
 				'pause_session',
 				'mark_read',
+				'report_work',
 				'set_loop_view',
 				'withdraw_decision_card',
 			].sort()

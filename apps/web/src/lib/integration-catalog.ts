@@ -275,6 +275,11 @@ const CATALOG: Record<string, CatalogEntry> = {
 		domain: 'dynamics.microsoft.com',
 		addedOn: '2026-11-24',
 	},
+	icloud: {
+		category: 'Email & calendar',
+		domain: 'icloud.com',
+		description: 'Search and read your iCloud mail',
+	},
 	'wordpress-self-hosted': {
 		category: 'Docs & data',
 		domain: 'wordpress.org',
@@ -322,6 +327,36 @@ const CATALOG: Record<string, CatalogEntry> = {
 		domain: 'clay.com',
 		addedOn: '2026-11-22',
 		description: 'Enrich lead lists with company and contact data',
+	},
+	semrush: {
+		category: 'Analytics',
+		domain: 'semrush.com',
+		description: 'Research keywords, backlinks and competitor SEO',
+	},
+	ahrefs: {
+		category: 'Analytics',
+		domain: 'ahrefs.com',
+		description: 'Research backlinks, keywords and competitor sites',
+	},
+	tavily: {
+		category: 'Docs & data',
+		domain: 'tavily.com',
+		description: 'Search the web and read pages for research',
+	},
+	firecrawl: {
+		category: 'Docs & data',
+		domain: 'firecrawl.dev',
+		description: 'Scrape and crawl web pages into clean text',
+	},
+	apify: {
+		category: 'Docs & data',
+		domain: 'apify.com',
+		description: 'Run scrapers and read the data they collect',
+	},
+	context7: {
+		category: 'Code',
+		domain: 'context7.com',
+		description: 'Look up current docs and examples for code libraries',
 	},
 	calendly: {
 		category: 'Email & calendar',

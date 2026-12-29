@@ -48,6 +48,8 @@ filter:
     - /api/user-display-settings
     - /api/user-display-settings/{object_type}
     - /api/sessions/{id}
+    - /api/sessions/active
+    - /api/sessions/stats
     - /api/loops
     - /api/installed-loops
     - /api/loops/{id}/activity
@@ -77,6 +79,7 @@ filter:
     - /api/integrations/{provider}/connect
     - /api/integrations/{provider}/app
     - /api/integrations/linkedin-unipile/connect
+    - /api/github-link-lookup
     - /api/integrations/github/pending-selection/{id}
     - /api/integrations/github/select-installation
     - /api/integrations/{id}/complete

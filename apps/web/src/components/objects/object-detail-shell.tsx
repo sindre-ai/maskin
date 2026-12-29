@@ -33,6 +33,7 @@ import { deriveSidebarViewport, trackCreditLowShown, trackSidebarToggle } from '
 import type { DisplaySettingsBody, ObjectResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { typeLabel } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import type { ObjectDetailTab } from '@/lib/object-detail-tab'
 import { isUpdatedBucket } from '@/lib/objects-updated-buckets'
 import { objectViewTabs } from '@/lib/page-views'
@@ -51,9 +52,10 @@ import { ObjectDetailBarActions, ObjectDetailIdentity } from './object-detail-he
 import { DeleteConfirmDialog } from './object-document'
 import { ObjectPropertiesSidebar } from './object-properties-sidebar'
 import { Origin, OriginPanel } from './origin'
+import { PossibleDuplicateBanner } from './possible-duplicate-banner'
 import { PropertiesSidebarProvider, SIDEBAR_WIDTH } from './properties-sidebar-provider'
 import { RelatedTab } from './related-tab'
-import { countDistinctRelated, resolveRelatedRows } from './related-tab-utils'
+import { countDistinctRelated, pendingDuplicateRows, resolveRelatedRows } from './related-tab-utils'
 import { TimelineTab } from './timeline-tab'
 
 const TAB_TRIGGER_CLASS =
@@ -231,6 +233,13 @@ export function ObjectDetailShell({
 	// linked two ways reads once, as it does in the tab.
 	const relatedCount = useMemo(
 		() => countDistinctRelated(resolveRelatedRows(graph, allObjects, object.id)),
+		[graph, allObjects, object.id],
+	)
+
+	// Possible duplicates: duplicates links still carrying the pending flag, shown as a line under
+	// the meta row with Confirm and Remove.
+	const pendingDuplicates = useMemo(
+		() => pendingDuplicateRows(graph, allObjects, object.id),
 		[graph, allObjects, object.id],
 	)
 
@@ -475,7 +484,7 @@ export function ObjectDetailShell({
 		(status: string) => {
 			updateObject.mutate(
 				{ id: object.id, data: { status } },
-				{ onError: () => toast.error('Could not update status') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not update status')) },
 			)
 		},
 		[object.id, updateObject],
@@ -490,7 +499,7 @@ export function ObjectDetailShell({
 				id: object.id,
 				data: { status: 'archived', metadata: { previous_status: object.status } },
 			},
-			{ onError: () => toast.error('Could not archive this bet') },
+			{ onError: (err) => toast.error(errorSentence(err, 'Could not archive this bet')) },
 		)
 	}, [object.id, object.status, object.type, updateObject])
 
@@ -528,7 +537,7 @@ export function ObjectDetailShell({
 		(driver: string | null) => {
 			updateObject.mutate(
 				{ id: object.id, data: { driver } },
-				{ onError: () => toast.error('Could not update owner') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not update owner')) },
 			)
 		},
 		[object.id, updateObject],
@@ -657,7 +666,17 @@ export function ObjectDetailShell({
 							</div>
 						)}
 
-						<NextStepBlock step={object.next_step} workspaceId={workspaceId} />
+						<PossibleDuplicateBanner
+							workspaceId={workspaceId}
+							objectId={object.id}
+							rows={pendingDuplicates}
+						/>
+
+						<NextStepBlock
+							step={object.next_step}
+							continuation={object.continuation}
+							workspaceId={workspaceId}
+						/>
 
 						<DoneWhenRow
 							doneWhen={object.done_when}

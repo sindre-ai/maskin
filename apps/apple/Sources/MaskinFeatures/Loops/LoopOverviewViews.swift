@@ -12,7 +12,7 @@ extension View {
 	}
 }
 
-/// The flow page's section label: 12px mono, +0.08em, inset to line up with the cards' text.
+/// The flow page's section label: the shared section label, inset to line up with the cards' text.
 struct FlowSectionHeader<Trailing: View>: View {
 	private let title: String
 	private let trailing: Trailing
@@ -24,10 +24,7 @@ struct FlowSectionHeader<Trailing: View>: View {
 
 	var body: some View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
-			Text(title.uppercased())
-				.maskinText(.microLabelLarge)
-				.foregroundStyle(MaskinColor.ink5)
-				.lineLimit(1)
+			SectionLabel(title)
 			Spacer(minLength: MaskinSpace.s4)
 			trailing
 		}
@@ -53,8 +50,8 @@ struct OutcomesSection: View {
 	let outputs: [LoopOutput]
 	/// Who they came from, named when asking for changes ("from the loop…", "from the task…").
 	let sourceName: String
-	/// On a flow's Outcome tab the section reads WHAT IT PRODUCES and the rows share one card;
-	/// elsewhere (objects) it keeps the plain OUTCOMES header and separate rows.
+	/// On a flow's Outcome tab the section reads "What it produces" and the rows share one card;
+	/// elsewhere (objects) it keeps the plain "Outcomes" header and separate rows.
 	var producesStyle = false
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@Environment(\.horizontalSizeClass) private var sizeClass
@@ -124,7 +121,7 @@ struct OutcomesSection: View {
 struct LoopBriefingsSection: View {
 	let loopID: String
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
-	@State private var openStory: StoryCard?
+	@State private var openBrief: BriefSequence?
 
 	var body: some View {
 		if let runtime, let stories = runtime.storiesStore() {
@@ -144,17 +141,14 @@ struct LoopBriefingsSection: View {
 					let cards = stories.cards(forLoop: loopID)
 					if cards.count <= LoopBriefingTiles.largestCount {
 						// A few briefings fill the width instead of a strip of small cards.
-						LoopBriefingTiles(cards: cards, stories: stories) { openStory = $0 }
+						LoopBriefingTiles(cards: cards, stories: stories) { openBrief = stories.sequence(opening: $0, loopID: loopID) }
 					} else {
-						StoryRow(stories: stories, loopID: loopID) { card in openStory = card }
+						StoryRow(stories: stories, loopID: loopID) { card in openBrief = stories.sequence(opening: card, loopID: loopID) }
 					}
 				}
 			}
-			.storyCover(item: $openStory) { card in
-				BriefViewer(
-					environment: runtime.environment, stories: stories,
-					sequence: BriefSequence.make(cards: stories.cards(forLoop: loopID), opening: card)
-				) { openStory = nil }
+			.storyCover(item: $openBrief) { sequence in
+				BriefViewer(environment: runtime.environment, stories: stories, sequence: sequence) { openBrief = nil }
 			}
 		}
 	}
@@ -322,10 +316,10 @@ struct LoopPropertiesCard: View {
 						}
 					}
 					if let created = loop.createdAt {
-						row("Created") { Text(created.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(MaskinColor.ink) }
+						row("Created") { Text(RelativeTimeFormatter.date(created)).foregroundStyle(MaskinColor.ink) }
 					}
 					if let updated = loop.updatedAt {
-						row("Last updated") { Text(updated.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(MaskinColor.ink) }
+						row("Last updated") { Text(RelativeTimeFormatter.date(updated)).foregroundStyle(MaskinColor.ink) }
 					}
 				}
 				.padding(MaskinSpace.s9)

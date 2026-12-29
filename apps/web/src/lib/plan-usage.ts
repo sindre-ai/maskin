@@ -66,6 +66,37 @@ export function costPercentOfPlan(
 	return ((costUsd * 100) / capCents) * 100
 }
 
+/**
+ * "since 4 Dec · resets 4 Jan": the period the plan headline counts over, from the billing
+ * read. Null when the period has no start (the one-time Free budget) or the read has not loaded.
+ */
+export function planPeriodLabel(
+	usage: Pick<BillingUsageResponse, 'period_start' | 'period_resets_in_ms'> | undefined,
+	now = Date.now(),
+): string | null {
+	if (!usage?.period_start) return null
+	const since = `since ${DAY_FORMAT.format(new Date(usage.period_start * 1000))}`
+	const resets = periodEndLabel(usage.period_resets_in_ms, now)
+	return resets ? `${since} · resets ${resets}` : since
+}
+
+/**
+ * An agent's slice of the headline percent: its share of the period's spend times the percent
+ * the headline shows, so the rows add up to the headline (and stay under 100 once the plan is
+ * past its cap, where dollars over the cap would push the rows past 100). Null when the
+ * headline or the period's spend is not known.
+ */
+export function agentPercentOfHeadline(
+	agentCents: number,
+	usedCents: number,
+	headlinePercent: number | null | undefined,
+): number | null {
+	if (typeof headlinePercent !== 'number' || !Number.isFinite(headlinePercent)) return null
+	if (!Number.isFinite(usedCents) || usedCents <= 0) return null
+	if (!Number.isFinite(agentCents) || agentCents < 0) return null
+	return (Math.min(agentCents, usedCents) / usedCents) * headlinePercent
+}
+
 /** "12%", and "<1%" for a small non-zero share so real use never reads as 0%. */
 export function formatPlanPercent(percent: number | null): string {
 	if (percent === null) return '—'

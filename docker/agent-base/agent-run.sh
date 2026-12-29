@@ -7,6 +7,18 @@ if [ -f /agent/.env-overflow.sh ]; then
   source /agent/.env-overflow.sh
 fi
 
+# --- Engine certificate for Node ----------------------------------------------
+# With saved keys hidden, the sandbox engine terminates TLS and installs its own certificate in
+# the guest at /.msb/tls/ca.pem. curl and git read the system store, which the engine updates;
+# Node does not, so every Node program in the box (Claude Code, tool servers) needs this variable
+# or its https calls fail with a certificate error. Set it only when the file exists: on a
+# session without the engine's certificate (switch off, local Docker) nothing changes, and Node
+# prints no "file not found" warning. A value set from outside is left alone.
+# An if block, not `[ -f ... ] && export`: under set -e a false test must not end the script.
+if [ -z "${NODE_EXTRA_CA_CERTS:-}" ] && [ -r /.msb/tls/ca.pem ]; then
+  export NODE_EXTRA_CA_CERTS=/.msb/tls/ca.pem
+fi
+
 # --- Scratch space: keep temp files OFF the RAM-backed /tmp ------------------
 # microsandbox mounts the guest's /tmp as a 512 MB tmpfs (its MSB_TMPFS init
 # handoff). That size is msb's own default, not ours: buildMsbCreateArgs in
