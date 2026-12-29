@@ -40,6 +40,7 @@ import { supportChatScope } from './middleware/support-chat-scope'
 import accountRoutes from './routes/account'
 import actorAvatarRoutes from './routes/actor-avatar'
 import actorCheckerRoleRoutes from './routes/actor-checker-role'
+import actorWorkRoleRoutes from './routes/actor-work-role'
 import actorsRoutes from './routes/actors'
 import adminLandingFunnelRoutes from './routes/admin-landing-funnel'
 import adminLinkedinUnipileRoutes from './routes/admin-linkedin-unipile'
@@ -686,6 +687,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/admin/linkedin-unipile', adminLinkedinUnipileRoutes)
 	app.route('/api/actors', actorsRoutes)
 	app.route('/api/actors', actorCheckerRoleRoutes)
+	app.route('/api/actors', actorWorkRoleRoutes)
 	app.route('/api/auth', authRoutes)
 	app.route('/api/device-auth', deviceAuthRoutes)
 	app.route('/api/account', accountRoutes)
