@@ -120,6 +120,8 @@ export async function answerHeldCall(
 				tool: data.tool,
 				requestedBy: refused.actorId,
 				answer: input.answer,
+				// Make automatic is written below by makeAutomatic in this same transaction.
+				automateIntegrationId: null,
 			},
 		})
 
