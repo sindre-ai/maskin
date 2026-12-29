@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { agentAccessChangeBlocked } from '../../lib/mandates/access-change'
 import { resolveSessionOrigin } from '../../lib/mandates/origin'
+import { countGateRepeats } from '../../lib/mandates/record'
 import { resolveToolAccess } from '../../lib/mandates/resolve-tool'
 import {
 	ACCESS_CHANGE_REFUSED_ACTION,
@@ -357,7 +358,13 @@ describe('one record for a refusal, repeats counted on it', () => {
 		for (let i = 0; i < 5; i++) await writeCall(s, session.id)
 		const records = await decisionRecords(s.ws.id)
 		expect(records).toHaveLength(1)
-		expect((records[0]?.data as { repeats: number }).repeats).toBe(5)
+		// The record is never edited (events is append-only): repeats are rows under it.
+		expect(
+			await countGateRepeats(db as Database, {
+				workspaceId: s.ws.id,
+				decisionEventId: records[0]?.id as number,
+			}),
+		).toBe(5)
 	})
 })
 

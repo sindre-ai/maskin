@@ -17,6 +17,9 @@ vi.mock('../../lib/object-write-rung', () => ({ resolveObjectWriteRung: rungMock
 const { default: objectsRoutes } = await import('../../routes/objects')
 const { default: installedLoopsRoutes } = await import('../../routes/installed-loops')
 
+// A bet cannot move to active until its success event can be counted; these cases are about access, not that rule.
+const SUCCESS_EVENT = { success_event: 'none, internal | guard: access test | threshold: <= 0' }
+
 type Env = {
 	Variables: {
 		db: Database
@@ -137,7 +140,11 @@ describe('PATCH /api/objects/{id}', () => {
 
 	it('changes nothing at Do: the same write goes through as before', async () => {
 		const { person, workspace, agent } = await setup()
-		const bet = await insertObject(db, workspace.id, person, { type: 'bet', status: 'define' })
+		const bet = await insertObject(db, workspace.id, person, {
+			type: 'bet',
+			status: 'define',
+			metadata: SUCCESS_EVENT,
+		})
 
 		const res = await appAs(agent.id, 'agent').request(
 			jsonRequest('PATCH', `/api/objects/${bet.id}`, { status: 'active' }),
@@ -149,7 +156,11 @@ describe('PATCH /api/objects/{id}', () => {
 
 	it('never asks about a person’s change', async () => {
 		const { person, workspace } = await setup()
-		const bet = await insertObject(db, workspace.id, person, { type: 'bet', status: 'define' })
+		const bet = await insertObject(db, workspace.id, person, {
+			type: 'bet',
+			status: 'define',
+			metadata: SUCCESS_EVENT,
+		})
 		rungMock.mockResolvedValue('off')
 
 		const res = await appAs(person, 'human').request(
@@ -208,7 +219,11 @@ describe('POST /api/objects/bulk-update', () => {
 
 	it('never asks about a person’s bulk change', async () => {
 		const { person, workspace } = await setup()
-		const a = await insertObject(db, workspace.id, person, { type: 'bet', status: 'define' })
+		const a = await insertObject(db, workspace.id, person, {
+			type: 'bet',
+			status: 'define',
+			metadata: SUCCESS_EVENT,
+		})
 		rungMock.mockResolvedValue('off')
 
 		const res = await appAs(person, 'human').request(
