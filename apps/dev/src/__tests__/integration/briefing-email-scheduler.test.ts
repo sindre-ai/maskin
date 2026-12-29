@@ -653,8 +653,9 @@ describe('digest: what the mail lists', () => {
 		await chat(p, [{ type: 'needs_input', status: 'pending' }], { title: 'Invoice 123456 paid?' })
 
 		const s = (await load(p.actorId)).sections[0]
+		// All three are new: two fill the new rows, the third falls to waiting.
 		const rows = [...(s?.fresh ?? []), ...(s?.waiting ?? [])]
-		expect(rows).toHaveLength(2)
+		expect(rows).toHaveLength(3)
 		for (const r of rows) {
 			expect(r.title).toBe('Strategist is waiting for your reply')
 			expect(r.askedBy).toBeUndefined()
