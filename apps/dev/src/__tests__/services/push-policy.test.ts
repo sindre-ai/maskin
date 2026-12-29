@@ -347,12 +347,8 @@ describe('rate limits', () => {
 		it('lets a push for a deadline inside a few hours go out while the cap has room', () => {
 			const due = new Date(NOW.getTime() + 2 * 60 * MIN).toISOString()
 			const urgent = forYouNote({ due_at: due })
-			expect(run(urgent, { recentPushes: sentToday(2, 'needs_you') }).action).toBe(
-				'send',
-			)
-			expect(run(urgent, { recentPushes: sentToday(3, 'needs_you') }).action).toBe(
-				'skip',
-			)
+			expect(run(urgent, { recentPushes: sentToday(2, 'needs_you') }).action).toBe('send')
+			expect(run(urgent, { recentPushes: sentToday(3, 'needs_you') }).action).toBe('skip')
 		})
 
 		it('never holds an agent chat reply and does not count one', () => {
@@ -364,9 +360,7 @@ describe('rate limits', () => {
 			expect(runFlow(spread).action).toBe('send')
 			expect(run(ask, { recentPushes: spread }).action).toBe('send')
 			// Even with the cap used up by other pushes, a reply still arrives.
-			expect(run(conv, { recentPushes: sentToday(5, 'needs_you') }).action).toBe(
-				'send',
-			)
+			expect(run(conv, { recentPushes: sentToday(5, 'needs_you') }).action).toBe('send')
 		})
 
 		it('never holds a message a person wrote', () => {
@@ -673,7 +667,7 @@ describe('floors only: pushes for a hard floor or a near deadline', () => {
 			hasDecision: true,
 			card: cardOf({ kind: 'exception' }),
 			floorsOnly: true,
-					})
+		})
 		expect(v).toMatchObject({ action: 'skip', capHit: true, heldReason: 'day_cap' })
 	})
 })
