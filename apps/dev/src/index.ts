@@ -68,6 +68,7 @@ import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
 import { AgentStorageManager } from './services/agent-storage'
 import { ApnsSender } from './services/apns'
+import { BackupPullSweep } from './services/backup-pull-sweep'
 import { BlockedToolCallsCleaner } from './services/blocked-tool-calls-cleaner'
 import { BriefCacheCleaner } from './services/brief-cache-cleaner'
 import { BriefingEmailScheduler } from './services/briefing-email-scheduler'
@@ -428,6 +429,11 @@ logger.info('OAuth sweeper started')
 const sessionRetryScheduler = new SessionRetryScheduler(db)
 sessionRetryScheduler.start()
 logger.info('Session retry scheduler started')
+
+// Backup pull behind the event triggers: every 30 minutes, in code, it restarts tasks stalled in
+// in_progress, in_review or validated with no session on them. Killswitch FEATURE_BACKUP_PULL=0.
+const backupPullSweep = new BackupPullSweep(db)
+backupPullSweep.start()
 
 // Scheduled pushes. Both only create `notifications` rows; the push fan-out (policy: quiet
 // hours, category toggles, rate limits) delivers them. Briefing: killswitch
@@ -800,6 +806,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	void triggerRunner.stop()
 	commentDispatcher.stop()
 	sessionRetryScheduler.stop()
+	backupPullSweep.stop()
 	loopVersionPusher.stop()
 	viesSchedulerJob.stop()
 	shadowJudgeScheduler.stop()
