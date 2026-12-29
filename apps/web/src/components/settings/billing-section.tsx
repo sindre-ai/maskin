@@ -256,6 +256,13 @@ interface PlanCta {
 	variant?: 'outline' | 'ghost'
 }
 
+/** True when Stripe still bills this workspace: a stored subscription that is active or past due. */
+function hasLiveSubscription(usage: BillingUsageResponse | undefined): boolean {
+	return Boolean(
+		usage?.stripe_subscription_id && (usage.status === 'active' || usage.status === 'past_due'),
+	)
+}
+
 function getPlanCta(
 	planKey: BillingPlan,
 	usage: BillingUsageResponse,
@@ -380,6 +387,12 @@ export function BillingSection({
 			target_plan: plan,
 			current_plan: usageQuery.data?.plan ?? 'unknown',
 		})
+		// A workspace that already pays changes plan in the portal. A new checkout would start a
+		// second subscription next to the first, and the server refuses it.
+		if (hasLiveSubscription(usageQuery.data)) {
+			handleManagePortal()
+			return
+		}
 		const base = window.location.href.split('?')[0]
 		checkout.mutate(
 			{

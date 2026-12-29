@@ -401,6 +401,88 @@ describe('POST /api/billing/checkout', () => {
 		expect(res.status).toBe(400)
 	})
 
+	it.each([['active'], ['past_due']])(
+		'refuses checkout with 409 when the workspace has a %s subscription',
+		async (status) => {
+			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+			const workspaceId = randomUUID()
+			mockResults.select = [
+				{
+					id: workspaceId,
+					...OWNER_CALLER,
+					settings: {
+						billing: {
+							plan: 'standard',
+							status,
+							stripe_customer_id: 'cus_live',
+							stripe_subscription_id: 'sub_live',
+						},
+					},
+				},
+			]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/billing/checkout',
+					{
+						plan: 'pro',
+						success_url: 'https://app.test/success',
+						cancel_url: 'https://app.test/cancel',
+					},
+					{ 'X-Workspace-Id': workspaceId },
+				),
+			)
+
+			expect(res.status).toBe(409)
+			const body = await res.json()
+			expect(body.error.message).toContain('already has a subscription')
+			expect(createCheckoutSession).not.toHaveBeenCalled()
+		},
+	)
+
+	it.each([
+		[
+			'canceled with a stale subscription id',
+			{ status: 'canceled', stripe_subscription_id: 'sub_old' },
+		],
+		[
+			'incomplete, so the first payment can be retried',
+			{ status: 'incomplete', stripe_subscription_id: 'sub_new' },
+		],
+		['a trial with no subscription', { status: 'active', stripe_subscription_id: null }],
+	])('still starts checkout when the workspace is %s', async (_label, billing) => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [
+			{
+				id: workspaceId,
+				...OWNER_CALLER,
+				settings: { billing: { plan: 'trial', stripe_customer_id: 'cus_1', ...billing } },
+			},
+		]
+		vi.mocked(createCheckoutSession).mockResolvedValue({
+			id: 'cs_test_retry',
+			url: 'https://checkout.stripe.com/c/cs_test_retry',
+		} as Awaited<ReturnType<typeof createCheckoutSession>>)
+
+		const res = await app.request(
+			jsonRequest(
+				'POST',
+				'/api/billing/checkout',
+				{
+					plan: 'pro',
+					success_url: 'https://app.test/success',
+					cancel_url: 'https://app.test/cancel',
+				},
+				{ 'X-Workspace-Id': workspaceId },
+			),
+		)
+
+		expect(res.status).toBe(200)
+		expect(createCheckoutSession).toHaveBeenCalledTimes(1)
+	})
+
 	it('returns 500 when Stripe env is not configured', async () => {
 		clearEnv()
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')

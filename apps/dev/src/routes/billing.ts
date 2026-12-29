@@ -37,6 +37,7 @@ import {
 	billingAfterCancel,
 	cancelActivePaidSubscription,
 	hasActivePaidPlan,
+	hasChargingSubscription,
 } from '../lib/llm-source-mutex'
 import { logger } from '../lib/logger'
 import { requestClientIp } from '../lib/oauth-server/client-ip'
@@ -139,6 +140,10 @@ const checkoutRoute = createRoute({
 		},
 		404: {
 			description: 'Workspace not found',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		409: {
+			description: 'The workspace already has a live subscription; manage it in the billing portal',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 		500: {
@@ -738,6 +743,27 @@ app.openapi(checkoutRoute, async (c) => {
 	const existingCustomerId = settingsParse.success
 		? (settingsParse.data.billing?.stripe_customer_id ?? null)
 		: null
+
+	// A checkout always starts a new Stripe subscription and nothing cancels the old one, so a
+	// workspace that already pays would be billed twice. Plan changes on a live subscription go
+	// through the billing portal. Incomplete is left out on purpose: that first payment never
+	// went through, and the person has to be able to try again.
+	// Read from the raw settings, not the parsed copy, so a settings blob that fails the parse cannot skip it.
+	const currentSettings = (workspace.settings ?? {}) as WorkspaceSettings
+	if (hasChargingSubscription(currentSettings)) {
+		logger.warn('Checkout refused: workspace already has a live subscription', {
+			workspaceId,
+			plan,
+			status: currentSettings.billing?.status,
+		})
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				'This workspace already has a subscription. Manage or cancel your plan in billing instead of starting a new one, so you are not billed twice.',
+			),
+			409,
+		)
+	}
 
 	let stripeEnv: ReturnType<typeof readStripeEnv>
 	try {
