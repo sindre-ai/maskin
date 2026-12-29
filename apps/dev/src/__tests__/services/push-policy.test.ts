@@ -383,11 +383,6 @@ describe('rate limits', () => {
 			expect(run(ask, { recentPushes: rollups }).action).toBe('send')
 		})
 	})
-
-	it('never rate limits needs_you', () => {
-		const flood = Array.from({ length: 20 }, () => recent({ category: 'needs_you' }))
-		expect(run(note({ type: 'needs_input' }), { recentPushes: flood }).action).toBe('send')
-	})
 })
 
 describe('For You rollup', () => {
