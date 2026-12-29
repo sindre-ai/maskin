@@ -1,12 +1,12 @@
 {
 	"parts": {
 		"startup_block_interactive": {
-			"chars": 4420,
-			"approx_tokens": 1105
+			"chars": 5009,
+			"approx_tokens": 1252
 		},
 		"startup_block_unwatched": {
-			"chars": 4525,
-			"approx_tokens": 1132
+			"chars": 5111,
+			"approx_tokens": 1278
 		},
 		"missing_tool_block": {
 			"chars": 1751,
