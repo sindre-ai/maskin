@@ -37,6 +37,11 @@ export const OBJECT_WRITE_PATHS: Record<string, ObjectWritePath[]> = {
 			'Same handler, stamps the posted time and link after the send went through its own gate. Not an agent API call.',
 		),
 	],
+	'lib/clear-removed-drivers.ts :: update': [
+		platform(
+			'Takes a deleted, uninstalled or update-removed agent off the objects it drove, and writes a driver_cleared event for each. Not an agent editing an object.',
+		),
+	],
 	'lib/held-sends/senders/linkedin.ts :: update': [
 		platform(
 			'Records the result of a held LinkedIn send once a person released it. The send had its own check.',
@@ -108,9 +113,6 @@ export const OBJECT_WRITE_PATHS: Record<string, ObjectWritePath[]> = {
 		platform('Workspace deletion, the final sweep. Not an agent call.'),
 	],
 	'routes/actors.ts :: update': [
-		platform(
-			'Deleting an agent clears its driver on objects. An agent delete needs a person’s yes first. Not an object edit.',
-		),
 		platform('Deleting an agent hands its created objects to the deleter. Not an object edit.'),
 	],
 	'routes/graph.ts :: insert': [create('Creates the nodes of a graph.')],
@@ -122,16 +124,10 @@ export const OBJECT_WRITE_PATHS: Record<string, ObjectWritePath[]> = {
 	],
 	'routes/installed-loops.ts :: update': [
 		platform(
-			'Uninstall clears the driver of objects of the agents it removes. Part of the checked uninstall.',
-		),
-		platform(
 			'Uninstall hands the created objects of removed agents on. Part of the checked uninstall.',
 		),
 	],
 	'routes/marketplace-loops.ts :: update': [
-		platform(
-			'Removing a marketplace item clears its agent’s driver on objects. Not an object edit.',
-		),
 		platform(
 			'Removing a marketplace item hands its agent’s created objects on. Not an object edit.',
 		),
@@ -203,7 +199,6 @@ export const OBJECT_WRITE_PATHS: Record<string, ObjectWritePath[]> = {
 		platform('Hourly marketplace update, second write. Not an agent call.'),
 		platform('Hourly marketplace update, third write. Not an agent call.'),
 		platform('Hourly marketplace update, fourth write. Not an agent call.'),
-		platform('Hourly marketplace update, fifth write. Not an agent call.'),
 	],
 	'services/loop-views-provisioning.ts :: update': [
 		platform(
@@ -217,6 +212,9 @@ export const OBJECT_WRITE_PATHS: Record<string, ObjectWritePath[]> = {
 	'services/next-step-sweep.ts :: update': [
 		platform('Stamps the live session on the object a woken next step belongs to.'),
 		platform('Same sweep for a batch of objects.'),
+	],
+	'services/session-continuation.ts :: update': [
+		platform('Stamps the continued session on the task as its live one. Not an agent call.'),
 	],
 	'services/session-manager.ts :: update': [
 		platform('Clears the active session mark on objects when a session ends.'),

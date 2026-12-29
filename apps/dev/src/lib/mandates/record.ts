@@ -33,6 +33,27 @@ import { type DecisionWording, wordDecision } from './wording'
 
 export const GATE_RECORD_VERSION = 1
 
+/** One repeat of a decision that already has a record today. */
+export const GATE_REPEAT_ACTION = 'gate_repeat'
+
+/** How many times a decision has happened: the 1 it was written with, plus each repeat row. */
+export async function countGateRepeats(
+	db: Database,
+	p: { workspaceId: string; decisionEventId: number },
+): Promise<number> {
+	const [row] = await db
+		.select({ n: sql<string>`count(*)` })
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, p.workspaceId),
+				eq(events.action, GATE_REPEAT_ACTION),
+				sql`${events.data}->>'decisionEventId' = ${String(p.decisionEventId)}`,
+			),
+		)
+	return 1 + Number(row?.n ?? 0)
+}
+
 /** Where the run came from: the delegation chain, from the spawned and produced_by records. */
 export interface DecisionDelegation {
 	sessionId: string | null
@@ -72,10 +93,10 @@ export interface GateDecisionData {
 	corrects: number | null
 	/**
 	 * Set on a record that repeats are counted on: the same agent, tool and cause in one day land on
-	 * this one record and raise repeats, so a looping agent cannot flood the table (spec section 3).
+	 * this one record, and each repeat is a small row under it (GATE_REPEAT_ACTION), not a new
+	 * decision record (spec section 3).
 	 */
 	dedupe_key?: string
-	repeats?: number
 }
 
 export interface RecordGateDecisionParams {
@@ -100,7 +121,7 @@ export interface RecordGateDecisionParams {
 	causeEventId?: number | null
 	corrects?: number | null
 	/**
-	 * Set by a refusing path. The same key on the same day is the same record: its repeats go up
+	 * Set by a refusing path. The same key on the same day is the same record: its repeats are rows under it
 	 * and nothing new is written.
 	 */
 	dedupeKey?: string
@@ -191,7 +212,7 @@ export async function recordGateDecision(
 			Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()),
 		)
 		const [existing] = await tx
-			.select({ id: events.id, repeats: sql<string>`coalesce(${events.data}->>'repeats', '1')` })
+			.select({ id: events.id, entityType: events.entityType, entityId: events.entityId })
 			.from(events)
 			.where(
 				and(
@@ -205,12 +226,17 @@ export async function recordGateDecision(
 			.orderBy(desc(events.id))
 			.limit(1)
 		if (existing) {
-			await tx
-				.update(events)
-				.set({
-					data: sql`jsonb_set(${events.data}, '{repeats}', to_jsonb(${Number(existing.repeats) + 1}::int))`,
-				})
-				.where(eq(events.id, existing.id))
+			// History is append-only (migration 0207), so a repeat is its own row under the decision
+			// and the decision keeps one record. Repeats of a decision are the 1 it was written with
+			// plus these rows (countGateRepeats).
+			await recordEventReturning(txDb, {
+				workspaceId: p.workspaceId,
+				actorId: p.agentId,
+				action: GATE_REPEAT_ACTION,
+				entityType: existing.entityType,
+				entityId: existing.entityId,
+				data: { decisionEventId: existing.id, dedupe_key: key },
+			})
 			return {
 				eventId: existing.id,
 				wording: wordDecision(p.decision, p.kindLabel),
@@ -267,7 +293,7 @@ async function insertGateDecision(
 		rehearsed: p.rehearsed ?? false,
 		causeEventId: p.causeEventId !== undefined ? p.causeEventId : facts.startedEventId,
 		corrects: p.corrects ?? null,
-		...(p.dedupeKey ? { dedupe_key: p.dedupeKey, repeats: 1 } : {}),
+		...(p.dedupeKey ? { dedupe_key: p.dedupeKey } : {}),
 	}
 	const { entityType, entityId } = filingEntity({
 		objectId,
