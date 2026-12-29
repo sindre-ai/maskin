@@ -186,6 +186,8 @@ export interface WakePromptInput {
 	object: { id: string; type: string; title: string | null; status: string }
 	reasons: { reason: DriverWakeReason; changed: (RelatedObject & { title: string | null })[] }[]
 	nextStep: { action: string; status: string; dueAt: Date } | null
+	/** Behind pace: one line per target under the pace line, with the gap named. */
+	gaps?: string[]
 	/** Replaces the opening line and the "Why you were woken" list, for a run the platform starts for another reason. */
 	headline?: string
 }
@@ -221,6 +223,9 @@ export function buildWakePrompt(input: WakePromptInput): string {
 		for (const c of changed.slice(0, MAX_CHANGED_OBJECTS_IN_PROMPT)) {
 			lines.push(`  Changed: ${c.title ?? '(untitled)'} (${c.type}, now ${c.status}), ID: ${c.id}`)
 		}
+	}
+	if (input.gaps && input.gaps.length > 0) {
+		lines.push('', 'Behind the pace line:', ...input.gaps.map((g) => `- ${g}`))
 	}
 	if (input.nextStep) {
 		lines.push(
