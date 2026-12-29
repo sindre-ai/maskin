@@ -580,10 +580,16 @@ function TrialBanner({
 }
 
 // The first charge of a paid plan that starts with a Stripe trial: the date and the amount.
-function StripeTrialNotice({ trial }: { trial: StripeTrial }) {
+function StripeTrialNotice({
+	trial,
+	testId = 'stripe-trial-notice',
+}: {
+	trial: StripeTrial
+	testId?: string
+}) {
 	const notice = stripeTrialNotice(trial)
 	return (
-		<div data-testid="stripe-trial-notice" className="flex items-start gap-2 text-xs">
+		<div data-testid={testId} className="flex items-start gap-2 text-xs">
 			<Clock size={14} aria-hidden className="mt-0.5 shrink-0 text-warning" />
 			<div className="min-w-0">
 				<p className="font-medium text-foreground">{notice.title}</p>
@@ -775,6 +781,7 @@ function LinkedInIdentityAddonLineRow({ line }: { line: LinkedInIdentityAddonLin
 					{unit && total ? `${unit}/mo × ${line.count} = ${total}` : `× ${line.count}`}
 				</span>
 			</div>
+			{line.trial && <StripeTrialNotice trial={line.trial} testId="linkedin-addon-trial-notice" />}
 			<p className="text-xs text-muted-foreground">
 				{percentOn
 					? 'The add-on covers the LinkedIn connection. Your plan usage continues to cover only what the model reasons through.'

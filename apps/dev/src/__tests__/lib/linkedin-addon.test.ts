@@ -31,6 +31,7 @@ describe('resolveLinkedInIdentityAddon', () => {
 			unit_price_cents: 17_900,
 			currency: 'dkk',
 			monthly_total_cents: 17_900,
+			trial: null,
 		})
 		expect(
 			resolveLinkedInIdentityAddon({ connectedCount: 4, exempt: false, unitPrice: DKK_179 }),
@@ -39,13 +40,35 @@ describe('resolveLinkedInIdentityAddon', () => {
 			unit_price_cents: 17_900,
 			currency: 'dkk',
 			monthly_total_cents: 71_600,
+			trial: null,
 		})
 	})
 
 	it('keeps the line with no price when the Stripe price could not be read', () => {
 		expect(
 			resolveLinkedInIdentityAddon({ connectedCount: 2, exempt: false, unitPrice: null }),
-		).toEqual({ count: 2, unit_price_cents: null, currency: null, monthly_total_cents: null })
+		).toEqual({
+			count: 2,
+			unit_price_cents: null,
+			currency: null,
+			monthly_total_cents: null,
+			trial: null,
+		})
+	})
+
+	it('carries the add-on subscription trial onto the line', () => {
+		const trial = {
+			ends_at: 1_798_675_200,
+			first_charge: { amount_minor: 17_900, amount_excl_tax_minor: 17_900, currency: 'dkk' },
+		}
+		expect(
+			resolveLinkedInIdentityAddon({
+				connectedCount: 1,
+				exempt: false,
+				unitPrice: DKK_179,
+				trial,
+			})?.trial,
+		).toEqual(trial)
 	})
 
 	it('returns null for an enterprise workspace, however many identities are connected', () => {

@@ -797,6 +797,57 @@ describe('BillingSection', () => {
 		expect(screen.getByText('$49/mo × 2 = $98.00')).toBeInTheDocument()
 	})
 
+	it('shows the trial and its end date on the LinkedIn Identity line when the add-on is trialing', async () => {
+		vi.mocked(api.billing.usage).mockResolvedValue({
+			...baseUsage,
+			plan: 'trial',
+			status: 'active',
+			linkedin_identity_addon: {
+				count: 1,
+				unit_price_cents: 17_900,
+				currency: 'dkk',
+				monthly_total_cents: 17_900,
+				trial: {
+					ends_at: 1_798_675_200,
+					first_charge: { amount_minor: 17_900, amount_excl_tax_minor: 17_900, currency: 'dkk' },
+				},
+			},
+		})
+		render(
+			<TestWrapper>
+				<BillingSection workspaceId="ws-1" enterprise />
+			</TestWrapper>,
+		)
+		await screen.findByText('LinkedIn Identity')
+		const notice = await screen.findByTestId('linkedin-addon-trial-notice')
+		expect(notice).toHaveTextContent(/Trial ends 31 Dec 2026/)
+		expect(notice).toHaveTextContent(/First charge/)
+	})
+
+	it('shows no trial on the LinkedIn Identity line when the add-on is not trialing', async () => {
+		vi.mocked(api.billing.usage).mockResolvedValue({
+			...baseUsage,
+			plan: 'pro',
+			status: 'active',
+			stripe_customer_id: 'cus_x',
+			stripe_subscription_id: 'sub_x',
+			linkedin_identity_addon: {
+				count: 1,
+				unit_price_cents: 17_900,
+				currency: 'dkk',
+				monthly_total_cents: 17_900,
+				trial: null,
+			},
+		})
+		render(
+			<TestWrapper>
+				<BillingSection workspaceId="ws-1" enterprise />
+			</TestWrapper>,
+		)
+		await screen.findByText('LinkedIn Identity')
+		expect(screen.queryByTestId('linkedin-addon-trial-notice')).not.toBeInTheDocument()
+	})
+
 	it('states the count and no price when the Stripe price could not be read', async () => {
 		vi.mocked(api.billing.usage).mockResolvedValue({
 			...baseUsage,
