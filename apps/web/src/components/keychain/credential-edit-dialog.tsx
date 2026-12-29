@@ -1,5 +1,6 @@
 import { SecretInput } from '@/components/keychain/secret-input'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -10,13 +11,17 @@ import {
 	ResponsiveDialogHeader,
 	ResponsiveDialogTitle,
 } from '@/components/ui/responsive-dialog'
+import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useUpdateCredential } from '@/hooks/use-integrations'
 import { ApiError } from '@/lib/api'
 import {
 	CREDENTIAL_NAME_MAX_LENGTH,
+	KEY_SITES_MAX,
+	type KeySitesConfig,
 	checkCredentialName,
 	credentialNameMessage,
+	normalizeKeySites,
 } from '@maskin/shared'
 import { useId, useState } from 'react'
 
@@ -27,6 +32,11 @@ interface CredentialEditDialogProps {
 	integrationId: string
 	name: string
 	kind: 'api_key' | 'login'
+	/**
+	 * The key's own config row, for the sites it already has. Passed only when the hidden-saved-keys
+	 * switch is on for this person: without it the allowed-sites field is not shown at all.
+	 */
+	sitesConfig?: KeySitesConfig | null
 }
 
 /** A taken or secret-shaped name has a message a person can act on; anything else stays generic. */
@@ -61,6 +71,7 @@ function EditForm({
 	integrationId,
 	name: savedName,
 	kind,
+	sitesConfig,
 	onDone,
 }: Omit<CredentialEditDialogProps, 'open' | 'onOpenChange'> & { onDone: () => void }) {
 	const id = useId()
@@ -72,6 +83,32 @@ function EditForm({
 	const [username, setUsername] = useState('')
 	const [email, setEmail] = useState('')
 	const [password, setPassword] = useState('')
+	// Allowed sites, one per line. Shown only for a key, and only with the switch on.
+	const showSites = kind === 'api_key' && sitesConfig !== undefined
+	const savedSites = normalizeKeySites(
+		Array.isArray(sitesConfig?.allowed_sites)
+			? (sitesConfig.allowed_sites as unknown[]).filter((v): v is string => typeof v === 'string')
+			: [],
+	).sites
+	const savedSubstitution = (sitesConfig?.site_substitution ?? {}) as {
+		query?: unknown
+		body?: unknown
+	}
+	const [sitesText, setSitesText] = useState(savedSites.join('\n'))
+	const [inQuery, setInQuery] = useState(savedSubstitution.query === true)
+	const [inBody, setInBody] = useState(savedSubstitution.body === true)
+	const typedSites = normalizeKeySites(sitesText.split(/[\n,]+/))
+	const sitesChanged =
+		showSites &&
+		(typedSites.sites.join('\n') !== savedSites.join('\n') ||
+			inQuery !== (savedSubstitution.query === true) ||
+			inBody !== (savedSubstitution.body === true))
+	const sitesProblem =
+		showSites && typedSites.invalid.length > 0
+			? `Not a site: ${typedSites.invalid.slice(0, 3).join(', ')}. Use a host name such as api.example.com.`
+			: showSites && typedSites.sites.length > KEY_SITES_MAX
+				? `At most ${KEY_SITES_MAX} sites.`
+				: null
 
 	const trimmed = name.trim()
 	const renamed = trimmed !== savedName
@@ -80,7 +117,12 @@ function EditForm({
 		? username.trim().length > 0 || password.length > 0 || email.trim().length > 0
 		: secret.length > 0
 	const canSave =
-		canWrite && trimmed.length > 0 && !nameProblem && (renamed || hasSecret) && !update.isPending
+		canWrite &&
+		trimmed.length > 0 &&
+		!nameProblem &&
+		!sitesProblem &&
+		(renamed || hasSecret || sitesChanged) &&
+		!update.isPending
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault()
@@ -95,6 +137,10 @@ function EditForm({
 			} else {
 				body.rawSecret = secret
 			}
+		}
+		if (sitesChanged) {
+			body.allowedSites = typedSites.sites
+			body.siteSubstitution = { query: inQuery, body: inBody }
 		}
 		update.mutate(body, {
 			onSuccess: () => {
@@ -187,6 +233,51 @@ function EditForm({
 						required={false}
 						placeholder="Leave empty to keep the current key"
 					/>
+				</div>
+			)}
+
+			{showSites && (
+				<div className="space-y-1.5">
+					<Label htmlFor={`${id}-sites`}>Allowed sites</Label>
+					<Textarea
+						id={`${id}-sites`}
+						value={sitesText}
+						onChange={(e) => setSitesText(e.target.value)}
+						rows={3}
+						autoComplete="off"
+						spellCheck={false}
+						placeholder="api.example.com"
+						aria-invalid={sitesProblem ? true : undefined}
+					/>
+					{sitesProblem ? (
+						<p className="text-xs text-error">{sitesProblem}</p>
+					) : (
+						<p className="text-xs text-muted-foreground">
+							One site per line. An agent's box holds only a stand-in for this key, and Maskin puts
+							the real key in only on calls to these sites. The site you list still receives the
+							real key. A key with no sites keeps working as before, and is marked "Needs sites".
+						</p>
+					)}
+					<div className="flex items-center gap-2 pt-1">
+						<Checkbox
+							id={`${id}-in-query`}
+							checked={inQuery}
+							onCheckedChange={(v) => setInQuery(v === true)}
+						/>
+						<Label htmlFor={`${id}-in-query`} className="font-normal">
+							The key goes in the web address (a query parameter)
+						</Label>
+					</div>
+					<div className="flex items-center gap-2">
+						<Checkbox
+							id={`${id}-in-body`}
+							checked={inBody}
+							onCheckedChange={(v) => setInBody(v === true)}
+						/>
+						<Label htmlFor={`${id}-in-body`} className="font-normal">
+							The key goes in the request body
+						</Label>
+					</div>
 				</div>
 			)}
 
