@@ -96,6 +96,9 @@ final class MustKeepTests: XCTestCase {
 		let live = app.buttons["Live briefing"].firstMatch
 		XCTAssertTrue(live.waitForExistence(timeout: 10), "For you shows a 'Live briefing' button in the top bar")
 		live.tap()
+		// First test of the run, on a cold simulator: the top bar is still settling and the first tap can land on
+		// nothing (CI 29 Dec: hit point -1,-1, For you still showing 15 s later). Tap once more if the call did not open.
+		if !app.buttons["End call"].firstMatch.waitForExistence(timeout: 15), live.exists { live.tap() }
 		assertLiveCallScreen("Live briefing from For you")
 	}
 
@@ -369,9 +372,11 @@ final class MustKeepTests: XCTestCase {
 		XCTAssertTrue(result.exists, "searching 'Priya' finds the Priya Rao chat")
 		// The menu needs the chat list behind it, which loads after the results show: press again if it is not there yet.
 		let pin = element(labelled: "Pin")
-		for _ in 0..<4 where !pin.exists {
+		// A slow runner shows the menu late. Press again only while no menu is up: a second press on an open menu
+		// lands on one of its rows (CI 29 Dec: it opened Rename conversation).
+		for _ in 0..<4 where !pin.exists && !element(labelled: "Archive").exists {
 			result.press(forDuration: 1.2)
-			_ = pin.waitForExistence(timeout: 3)
+			_ = pin.waitForExistence(timeout: 8)
 		}
 		if !pin.exists { dumpScreen("mk06-menu") }
 		XCTAssertTrue(pin.exists, "a long-press on the chat result shows its menu (Pin)")

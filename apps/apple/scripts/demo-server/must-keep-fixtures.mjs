@@ -20,6 +20,7 @@ const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 export const CONTOSO_ROOM = {
 	n: 304,
 	title: 'Contoso renewal',
+	topical: true,
 	with: [CHIEF.id],
 	unread: 0,
 	snippet: 'Draft the counter offer for Contoso.',
