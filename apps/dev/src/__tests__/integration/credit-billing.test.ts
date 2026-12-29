@@ -1,6 +1,12 @@
-import { events, sessions, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
+import {
+	events,
+	sessions,
+	workspaceAiUsage,
+	workspaceCreditLedger,
+	workspaces,
+} from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
-import { debitCreditForSession } from '../../lib/credit-billing'
+import { debitCreditForAiUsage, debitCreditForSession } from '../../lib/credit-billing'
 import { isEnterpriseWorkspace } from '../../lib/enterprise'
 import { PlanCapExceededError, canUseCreditBalance, checkPlanCap } from '../../lib/llm-routing'
 import type { WorkspaceSettings } from '../../lib/types'
@@ -555,9 +561,9 @@ describe('debitCreditForSession (Integration)', () => {
 
 		// Both sessions' costs are already on the sessions table before either
 		// debit runs, so cumulative usage is $40 either way — $30 over the $10
-		// cap. The row lock serializes the two calls: whichever runs first
-		// accounts for the whole $30, the second finds nothing left to bill and
-		// writes no row. Exactly $30 is taken regardless of interleaving — the
+		// cap. The row lock serializes the two calls: each takes its own cost,
+		// capped at what is still unbilled ($10 for whichever runs first, then the
+		// remaining $20). Exactly $30 is taken regardless of interleaving — the
 		// old code billed $40 here.
 		const ledgerRows = await db
 			.select()
@@ -566,6 +572,38 @@ describe('debitCreditForSession (Integration)', () => {
 		const totalDebited = ledgerRows.reduce((sum, row) => sum + -row.amountCents, 0)
 		expect(totalDebited).toBe(3_000)
 		expect(settings.billing?.credit_balance_cents).toBe(7_000)
+	})
+
+	it('does not bill overage from earlier sessions that were never debited', async () => {
+		// Sessions that ended without a debit (the idle chat close and the helper
+		// finish used to skip it) left the period over cap with nothing billed.
+		// The next session to be debited pays for its own cost only: past usage is
+		// not charged back to it, and there is no catch-up charge.
+		await seedWorkspace(10_000)
+		await seedSessionWithCost('20.00')
+		const fresh = await seedSessionWithCost('2.00')
+
+		await debitCreditForSession({
+			db,
+			workspaceId,
+			sessionId: fresh.id,
+			actorId,
+			wsSettings: wsSettingsFor(10_000),
+		})
+
+		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+		if (!ws) throw new Error('workspace not found')
+		// $22 used, $12 over the cap, none of it billed yet. The fresh session
+		// owes its own $2, not the $12.
+		expect((ws.settings as WorkspaceSettings).billing?.credit_balance_cents).toBe(9_800)
+
+		const ledgerRows = await db
+			.select()
+			.from(workspaceCreditLedger)
+			.where(eq(workspaceCreditLedger.workspaceId, workspaceId))
+		expect(ledgerRows).toHaveLength(1)
+		expect(ledgerRows[0]?.amountCents).toBe(-200)
+		expect(ledgerRows[0]?.accountedOverageCents).toBe(200)
 	})
 
 	it('does not re-bill written-off overage after a later top-up', async () => {
@@ -732,5 +770,92 @@ describe('debitCreditForSession (Integration)', () => {
 			.from(workspaceCreditLedger)
 			.where(eq(workspaceCreditLedger.sessionId, session.id))
 		expect(ledgerRows).toHaveLength(2)
+	})
+
+	// Spend that belongs to no session (file transcription) is billed from now on, and only for
+	// the call itself, like a session.
+	describe('transcription spend', () => {
+		async function transcribe(costUsd: string) {
+			await debitCreditForAiUsage({
+				db,
+				workspaceId,
+				actorId,
+				costCents: Number(costUsd) * 100,
+				recordUsage: async (tx) => {
+					await tx.insert(workspaceAiUsage).values({
+						workspaceId,
+						actorId,
+						kind: 'transcription',
+						model: 'test/model',
+						costUsd,
+						audioSeconds: '60.00',
+					})
+				},
+			})
+		}
+
+		async function balance() {
+			const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+			if (!ws) throw new Error('workspace not found')
+			return (ws.settings as WorkspaceSettings).billing?.credit_balance_cents
+		}
+
+		it('writes the usage row and takes the call from the balance once past the cap', async () => {
+			await seedWorkspace(10_000)
+			await seedSessionWithCost('10.30') // 30 cents over the cap already, never debited
+
+			await transcribe('0.500000')
+
+			// The call's own 50 cents, not the 30 that were already over before it.
+			expect(await balance()).toBe(9_950)
+			expect(
+				await db
+					.select()
+					.from(workspaceAiUsage)
+					.where(eq(workspaceAiUsage.workspaceId, workspaceId)),
+			).toHaveLength(1)
+			const ledger = await db
+				.select()
+				.from(workspaceCreditLedger)
+				.where(eq(workspaceCreditLedger.workspaceId, workspaceId))
+			expect(ledger).toHaveLength(1)
+			expect(ledger[0]).toMatchObject({
+				type: 'debit',
+				sessionId: null,
+				amountCents: -50,
+				accountedOverageCents: 50,
+			})
+		})
+
+		it('takes nothing while the period is under the cap, but still writes the usage row', async () => {
+			await seedWorkspace(10_000)
+
+			await transcribe('0.500000')
+
+			expect(await balance()).toBe(10_000)
+			expect(
+				await db
+					.select()
+					.from(workspaceAiUsage)
+					.where(eq(workspaceAiUsage.workspaceId, workspaceId)),
+			).toHaveLength(1)
+			expect(
+				await db
+					.select()
+					.from(workspaceCreditLedger)
+					.where(eq(workspaceCreditLedger.workspaceId, workspaceId)),
+			).toHaveLength(0)
+		})
+
+		it('bills each call once and does not catch up on earlier usage', async () => {
+			await seedWorkspace(10_000)
+			await seedSessionWithCost('20.00') // 1000 cents over the cap, never debited
+
+			await transcribe('0.500000')
+			await transcribe('0.250000')
+
+			// 50 + 25. The 1000 cents from before stay unbilled.
+			expect(await balance()).toBe(9_925)
+		})
 	})
 })
