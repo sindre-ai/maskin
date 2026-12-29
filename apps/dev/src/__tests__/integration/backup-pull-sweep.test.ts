@@ -165,6 +165,7 @@ describe('BackupPullSweep', () => {
 				config: { backup_pull: { status: 'in_review' } },
 				createdAt: new Date(now.getTime() - 5 * 60 * MINUTE),
 				completedAt: new Date(now.getTime() - 4 * 60 * MINUTE),
+				updatedAt: new Date(now.getTime() - 4 * 60 * MINUTE),
 			})
 		}
 
