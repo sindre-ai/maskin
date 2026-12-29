@@ -201,7 +201,6 @@ function MessageBubbleBody({
 	const actor = getStoredActor()
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
-	const ownerCardEnabled = useFeatureFlag('integration-owner-card')
 	// A GitHub link in the message shows its state and, alone on its line, a card (read once, here).
 	const githubCardsEnabled = useFeatureFlag('github-link-cards')
 	// Present only under the chat route, which owns the Threads pane. Without
@@ -878,9 +877,8 @@ function MessageBubbleBody({
 						request={message.metadata.integration_access_request}
 					/>
 				) : null}
-				{/* An agent's request_integration_owner call: pick the owner agent and set each agent's access.
-				    Behind the integration-owner-card flag; off, the message text above stands alone. */}
-				{message.metadata?.integration_owner_request && ownerCardEnabled ? (
+				{/* An agent's request_integration_owner call: pick the owner agent and set each agent's access. */}
+				{message.metadata?.integration_owner_request ? (
 					<IntegrationOwnerRequestCard
 						workspaceId={workspaceId}
 						conversationId={message.conversationId}

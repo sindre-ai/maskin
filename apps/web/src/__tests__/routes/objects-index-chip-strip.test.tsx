@@ -165,7 +165,15 @@ vi.mock('@/components/objects/data-table/data-table-toolbar', () => ({
 		onTogglePinnedFilter,
 		leading,
 		hideDisplay,
+		filterBar,
 	}: {
+		filterBar?: {
+			fieldPills: Array<{
+				field: { id: string; label: string }
+				valueLabel: string
+				onRemove: () => void
+			}>
+		}
 		leading?: React.ReactNode
 		hideDisplay?: boolean
 		filterPills?: Array<{ id: string; label: string; value: string; onRemove: () => void }>
@@ -235,6 +243,17 @@ vi.mock('@/components/objects/data-table/data-table-toolbar', () => ({
 					<button
 						type="button"
 						aria-label={`Remove ${pill.label} filter`}
+						onClick={pill.onRemove}
+					/>
+				</span>
+			))}
+			{(filterBar?.fieldPills ?? []).map((pill) => (
+				<span key={pill.field.id}>
+					<span>{pill.field.label}:</span>
+					<span>{pill.valueLabel}</span>
+					<button
+						type="button"
+						aria-label={`Remove ${pill.field.label} filter`}
 						onClick={pill.onRemove}
 					/>
 				</span>

@@ -59,16 +59,10 @@ describe('deriveAgentFocus', () => {
 })
 
 describe('resolveAgentTab', () => {
-	it('opens the simpler page on Overview and folds Sessions into it', () => {
-		expect(resolveAgentTab(undefined, true)).toBe('overview')
-		expect(resolveAgentTab('sessions', true)).toBe('overview')
-		expect(resolveAgentTab('setup', true)).toBe('setup')
-	})
-
-	it('keeps the current page on Setup, and Overview (which it does not have) lands there', () => {
-		expect(resolveAgentTab(undefined, false)).toBe('setup')
-		expect(resolveAgentTab('overview', false)).toBe('setup')
-		expect(resolveAgentTab('sessions', false)).toBe('sessions')
+	it('opens on Overview and folds Sessions into it', () => {
+		expect(resolveAgentTab(undefined)).toBe('overview')
+		expect(resolveAgentTab('sessions')).toBe('overview')
+		expect(resolveAgentTab('setup')).toBe('setup')
 	})
 })
 
