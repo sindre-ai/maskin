@@ -130,6 +130,16 @@ test.describe('Chat — a linked agent draws like an object and a loop', () => {
 				await page.evaluate(() => document.documentElement.classList.add('dark'))
 				await picture(page, testInfo, `linked-agent-${vp.width}-dark`)
 			}
+
+			// A tap on the open card shows the fuller card in a sheet: the small card leaves out when
+			// the agent was last active, the sheet has it.
+			await agentCard.getByRole('button', { name: /^Unfold card/ }).click()
+			await expect(agentCard).not.toContainText('Last active')
+			await agentCard.getByRole('button', { name: /Opens details/ }).click()
+			const details = page.getByRole('dialog', { name: 'Item preview' })
+			await expect(details).toContainText(agentName)
+			await expect(details).toContainText('Last active')
+			await expect(details.getByRole('link', { name: 'Open' })).toBeVisible()
 		})
 	}
 })
