@@ -41,8 +41,8 @@ vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 }))
 
 /** The LinkedIn add-on copy branches on the workspace plan, so the page reads
- *  billing usage. Default to a non-enterprise plan — the paid "$49/month" copy
- *  — and let the enterprise tests override it. */
+ *  billing usage. Default to a non-enterprise plan — the paid per-identity
+ *  charge copy — and let the enterprise tests override it. */
 const mockUseBillingUsage = vi.fn<() => { data: { plan: string } | undefined }>(() => ({
 	data: { plan: 'free' },
 }))
@@ -1062,23 +1062,23 @@ describe('IntegrationsPage', () => {
 			render(<IntegrationsPage />)
 		}
 
-		it('states the per-identity price on a non-enterprise plan', async () => {
+		it('states the per-identity charge on a non-enterprise plan', async () => {
 			mockUseBillingUsage.mockReturnValue({ data: { plan: 'pro' } })
 			await renderLinkedIn()
-			expect(screen.getByText(/\$49/)).toBeInTheDocument()
+			expect(screen.getByText(/Billed per connected identity/)).toBeInTheDocument()
 		})
 
-		it('says the add-on is included instead of priced on an enterprise plan', async () => {
+		it('says the add-on is included instead of charged on an enterprise plan', async () => {
 			mockUseBillingUsage.mockReturnValue({ data: { plan: 'enterprise' } })
 			await renderLinkedIn()
 			expect(screen.getByText(/Included in your enterprise plan/)).toBeInTheDocument()
-			expect(screen.queryByText(/\$49/)).not.toBeInTheDocument()
+			expect(screen.queryByText(/Billed per connected identity/)).not.toBeInTheDocument()
 		})
 
 		it('states neither line until the plan is known', async () => {
 			mockUseBillingUsage.mockReturnValue({ data: undefined })
 			await renderLinkedIn()
-			expect(screen.queryByText(/\$49/)).not.toBeInTheDocument()
+			expect(screen.queryByText(/Billed per connected identity/)).not.toBeInTheDocument()
 			expect(screen.queryByText(/Included in your enterprise plan/)).not.toBeInTheDocument()
 		})
 	})
@@ -1142,10 +1142,10 @@ describe('IntegrationsPage', () => {
 			).not.toBeInTheDocument()
 		})
 
-		it('still states the per-identity price once accounts are connected', async () => {
+		it('still states the per-identity charge once accounts are connected', async () => {
 			mockUseBillingUsage.mockReturnValue({ data: { plan: 'pro' } })
 			renderWith([linkedInFor('actor-1', 'acct-a')])
-			expect(await screen.findByText(/\$49/)).toBeInTheDocument()
+			expect(await screen.findByText(/Billed per connected identity/)).toBeInTheDocument()
 		})
 	})
 })

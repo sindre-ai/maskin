@@ -206,7 +206,7 @@ export function ProviderRow({
 		provider.name === 'slack' &&
 		integration?.missingScopes?.some((scope) => SLACK_HISTORY_SCOPES.includes(scope))
 
-	// The $49/identity price has to be stated before the click that incurs it, on
+	// The per-identity charge has to be stated before the click that incurs it, on
 	// the card in both states — see useIdentityAddonPricing for the rules.
 	const { isFree: isFreeIdentityAddon, isPaid: isPaidIdentityAddon } = useIdentityAddonPricing(
 		workspaceId,
@@ -328,8 +328,8 @@ export function ProviderRow({
 					{isPaidIdentityAddon && (
 						<p className="text-xs text-muted-foreground">
 							{isConnected
-								? '$49/month per connected identity, billed on your Maskin subscription. Disconnecting stops the charge at the end of the current period.'
-								: '$49/month per connected identity, added to your Maskin subscription.'}
+								? 'Billed per connected identity on your Maskin subscription. Disconnecting stops the charge at the end of the current period.'
+								: 'Billed per connected identity, added to your Maskin subscription.'}
 						</p>
 					)}
 				</>
@@ -501,7 +501,7 @@ export function GroupedProviderRow({
 		return !latest || health.at > latest.at ? health : latest
 	}, null)
 
-	// Same $49/identity disclosure ProviderRow makes, which a workspace on its
+	// Same per-identity disclosure ProviderRow makes, which a workspace on its
 	// second LinkedIn account would otherwise never see again.
 	const { isFree: isFreeIdentityAddon, isPaid: isPaidIdentityAddon } = useIdentityAddonPricing(
 		workspaceId,
@@ -533,7 +533,7 @@ export function GroupedProviderRow({
 						)}
 						{isPaidIdentityAddon && (
 							<p className="text-xs text-muted-foreground">
-								$49/month per connected identity, billed on your Maskin subscription.
+								Billed per connected identity on your Maskin subscription.
 							</p>
 						)}
 					</>
@@ -599,8 +599,8 @@ export function GroupedProviderRow({
 					)}
 					{isPaidIdentityAddon && (
 						<p className="text-xs text-muted-foreground">
-							$49/month per connected identity, billed on your Maskin subscription. Disconnecting
-							stops the charge at the end of the current period.
+							Billed per connected identity on your Maskin subscription. Disconnecting stops the
+							charge at the end of the current period.
 						</p>
 					)}
 				</div>
