@@ -68,9 +68,6 @@ public struct GitHubPreview: Equatable, Sendable {
 		return "\(head) into \(base)"
 	}
 
-	/// "owner/repo · feature into main" (a pull request); nil for an issue, which has no summary line.
-	public var summary: String? { branches.map { "\(repo) · \($0)" } }
-
 	/// The first letter of the login, for the neutral avatar circle. No picture is fetched.
 	public var authorInitial: String { author.first.map { String($0).uppercased() } ?? "" }
 

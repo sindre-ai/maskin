@@ -109,4 +109,25 @@ struct GitHubCardSnapshotTests {
 			}
 		}
 	}
+
+	@Test("one chip frame with all four states, Open, Draft, Merged and Closed, light and dark, default and largest text")
+	func chipStates() async throws {
+		let states: [(Int, GitHubPreview.State)] = [(101, .open), (102, .draft), (103, .merged), (104, .closed)]
+		let text = states.map { "[maskin #\($0.0)](https://github.com/sindre-ai/maskin/pull/\($0.0))" }
+			.joined(separator: "  ")
+		let info: @MainActor (URL) -> MarkdownLinkInfo? = { url in
+			guard let link = GitHubLink(url: url), let state = states.first(where: { $0.0 == link.number })?.1 else {
+				return nil
+			}
+			var info = MarkdownLinkInfo(symbol: link.symbol, kindLabel: link.kindLabel, title: link.title, leavesApp: true)
+			info.status = pull(state).statusKey
+			return info
+		}
+		for dark in [false, true] {
+			for largest in [false, true] {
+				let body = MarkdownContent(text, style: .chat).environment(\.markdownInternalLinkInfo, info)
+				try await render(body, width: 390, dark: dark, name: "github-chip-states", largest: largest)
+			}
+		}
+	}
 }
