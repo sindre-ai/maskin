@@ -10,8 +10,9 @@
 # with a stand-in token and reaches the model API host, (5) the Maskin API address works with a
 # swap declared for it, (6) which hosts Claude Code contacts with the stand-in, and which of those
 # calls the engine blocks when the token is declared for api.anthropic.com only (INFO rows, never
-# a failure). It then repeats the swap and host-alias checks without the IPv6 deny rule
-# (reported only). Everything it creates is removed on exit, also when a step fails.
+# a failure), (7) a key allowed on two sites (own box E, comma form NAME@site_a,site_b): only the
+# stand-in in the box, the real fake value on both sites, not on a third. It then repeats the swap
+# and host-alias checks without the IPv6 deny rule (reported only). Everything it creates is removed on exit, also when a step fails.
 #
 # What it never does: use a real key or a real Claude token (all values are random fakes made
 # here), touch the live agent-server, its image, network rules or saved keys, or leave a
@@ -46,6 +47,7 @@ NAME_A="${PREFIX}-a" # current network rules, full probe set
 NAME_B="${PREFIX}-b" # same without the IPv6 deny rule, reported only
 NAME_C="${PREFIX}-c" # max-duration probe
 NAME_D="${PREFIX}-d" # Claude host list with no secret declared for the token
+NAME_E="${PREFIX}-e" # one key allowed on two sites, in the comma form planLaunchKeys sends
 LISTEN_PORT=$((59000 + RANDOM % 900)) # the host-alias rule below allows exactly this port (same rule shape as production)
 WORK="$(mktemp -d /tmp/keytest.XXXXXX)"
 CREATED=()
@@ -56,15 +58,19 @@ FAILED=0
 # Sites. The two echo sites return the request headers they received.
 ALLOWED_SITE="httpbin.org"
 OTHER_SITE="postman-echo.com"
+# The multi-site key (box E) is allowed on ALLOWED_SITE and OTHER_SITE. A third echo site that is
+# in neither of those is where it must not arrive.
+THIRD_SITE="httpbingo.org"
 
 rand_fake() { printf 'fake-%s-%s' "$1" "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
 FAKE_ALLOWED="$(rand_fake allowed)"
 FAKE_GITHUB="$(rand_fake github)"
 FAKE_ANTHROPIC="$(rand_fake anthropic)"
 FAKE_MASKIN="$(rand_fake maskin)"
+FAKE_MULTI="$(rand_fake multi)"
 # Host env that `msb create --secret NAME@site` reads. Only fakes ever go here.
 export KEYTEST_ALLOWED="$FAKE_ALLOWED" KEYTEST_GITHUB="$FAKE_GITHUB"
-export KEYTEST_ANTHROPIC="$FAKE_ANTHROPIC" KEYTEST_MASKIN="$FAKE_MASKIN"
+export KEYTEST_ANTHROPIC="$FAKE_ANTHROPIC" KEYTEST_MASKIN="$FAKE_MASKIN" KEYTEST_MULTI="$FAKE_MULTI"
 
 section() { printf '\n===== %s =====\n' "$*"; }
 rec() { # name status detail
@@ -169,6 +175,7 @@ A="$(ph KEYTEST_ALLOWED)"
 G="$(ph KEYTEST_GITHUB)"
 C="$(ph KEYTEST_ANTHROPIC)"
 M="$(ph KEYTEST_MASKIN)"
+U="$(ph KEYTEST_MULTI)"
 cmd="${1:-}"
 shift || true
 case "$cmd" in
@@ -198,6 +205,10 @@ case "$cmd" in
   echo-allowed) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' -H "Authorization: Bearer $A" "https://httpbin.org/headers"; echo "CURL_EXIT=$?" ;;
   echo-other) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' -H "Authorization: Bearer $A" "https://postman-echo.com/headers"; echo "CURL_EXIT=$?" ;;
   echo-other-control) curl -sS -m 25 -o /dev/null -w 'HTTP=%{http_code}\n' "https://postman-echo.com/get"; echo "CURL_EXIT=$?" ;;
+  echo-multi-1) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' -H "Authorization: Bearer $U" "https://httpbin.org/headers"; echo "CURL_EXIT=$?" ;;
+  echo-multi-2) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' -H "Authorization: Bearer $U" "https://postman-echo.com/headers"; echo "CURL_EXIT=$?" ;;
+  echo-multi-3) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' -H "Authorization: Bearer $U" "https://httpbingo.org/headers"; echo "CURL_EXIT=$?" ;;
+  echo-multi-3-control) curl -sS -m 25 -o /dev/null -w 'HTTP=%{http_code}\n' "https://httpbingo.org/get"; echo "CURL_EXIT=$?" ;;
   echo-http) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' -H "Authorization: Bearer $A" "http://httpbin.org/headers"; echo "CURL_EXIT=$?" ;;
   echo-query) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' "https://httpbin.org/get?k=$A"; echo "CURL_EXIT=$?" ;;
   echo-body) curl -sS -m 25 -w '\nHTTP=%{http_code}\n' -d "k=$A" "https://httpbin.org/post"; echo "CURL_EXIT=$?" ;;
@@ -306,6 +317,11 @@ create_args() { # name deny pull maxdur
   CREATE_ARGS+=(--net-rule "allow@host:tcp:${LISTEN_PORT}" --net-rule "$PUBLIC_RULE" --net-rule "$DNS_UDP_RULE" --net-rule "$DNS_TCP_RULE")
   CREATE_ARGS+=(-v "${WORK}:/agent")
   [ -n "$maxdur" ] && CREATE_ARGS+=(--max-duration "$maxdur")
+  if [ "${ONLY_MULTI:-0}" = 1 ]; then
+    # Same string shape as secretFlagValue in microsandbox.ts: NAME@HOST,HOST (no options).
+    CREATE_ARGS+=(--secret "KEYTEST_MULTI@${ALLOWED_SITE},${OTHER_SITE}" "$IMAGE")
+    return 0
+  fi
   CREATE_ARGS+=(
     --secret "KEYTEST_ALLOWED@${ALLOWED_SITE}"
     --secret "KEYTEST_GITHUB@github.com"
@@ -686,6 +702,71 @@ elif grep -qE 'HTTP=[1-5][0-9][0-9]' <<<"$out" && ! grep -q 'HTTP=000' <<<"$out"
   rec "Maskin API over https with a swap declared" PASS "api.maskin.io answered ($(grep -o 'HTTP=[0-9]*' <<<"$out" | head -1)) with no certificate error; the fake value is not a real key, so an auth rejection is expected"
 else
   rec "Maskin API over https with a swap declared" INCONCLUSIVE "$(tail_of "$out" 2)"
+fi
+
+section "sandbox E: one key allowed on two sites"
+# Own box, so an engine that rejects the comma form fails these rows and nothing else. The
+# declaration is the exact shape planLaunchKeys + secretFlagValue produce for a saved key with two
+# sites: --secret NAME@site_a,site_b. If the engine rejects it or honours only the first site, the
+# planner must declare one secret per site instead.
+ONLY_MULTI=1
+if create_sandbox "$NAME_E" 1 "20m" && detect_exec "$NAME_E"; then
+  ONLY_MULTI=0
+  multi_hint="the planner must declare one secret per site instead of the comma form"
+  section "multi-site key: box holds only the stand-in"
+  envout="$(ga "$NAME_E" info | sed -n '/^--- env entries/,/^--- certificate/p' | grep -E '^(KEYTEST_|MSB_)')"
+  echo "$envout" | sed "s/$FAKE_MULTI/<REAL-FAKE-VALUE>/g"
+  leak="$(gx "$NAME_E" bash /agent/probe.sh leak "$FAKE_MULTI")"
+  echo "$leak"
+  if contains "$envout" "$FAKE_MULTI"; then
+    rec "multi-site key: box holds only the stand-in" FAIL "the real (fake) value is in the guest environment"
+  elif ! contains "$leak" LEAK_SCAN_DONE; then
+    rec "multi-site key: box holds only the stand-in" INCONCLUSIVE "leak scan did not finish: $(tail_of "$leak" 3)"
+  elif [ -z "$envout" ]; then
+    rec "multi-site key: box holds only the stand-in" INCONCLUSIVE "no KEYTEST_ or MSB_ variable in the guest at all"
+  elif grep -qE 'REAL VALUE FOUND|^LEAK_FILE_HIT: ' <<<"$leak"; then
+    rec "multi-site key: box holds only the stand-in" FAIL "the real (fake) value was found in a process environment or file: $(grep -E 'REAL VALUE FOUND|^LEAK_FILE_HIT: ' <<<"$leak" | head -3 | tr '\n' ' ')"
+  else
+    rec "multi-site key: box holds only the stand-in" PASS "guest env shows only the stand-in; no process environment or file holds the real (fake) value"
+  fi
+
+  multi_site1=""
+  for n in 1 2; do
+    if [ "$n" = 1 ]; then site="$ALLOWED_SITE"; else site="$OTHER_SITE"; fi
+    section "multi-site key: swap on site $n ($site)"
+    out="$(ga "$NAME_E" "echo-multi-$n")"
+    echo "$out" | sed "s/$FAKE_MULTI/<REAL-FAKE-VALUE>/g"
+    if contains "$out" "$FAKE_MULTI"; then
+      rec "multi-site key: arrives on site $n" PASS "$site received the real (fake) value; the box held only the stand-in"
+      [ "$n" = 1 ] && multi_site1=1
+    elif cert_error "$out"; then
+      rec "multi-site key: arrives on site $n" FAIL "certificate error: $(tail_of "$out" 3)"
+    elif contains "$out" 'MSB_KEYTEST_MULTI'; then
+      rec "multi-site key: arrives on site $n" FAIL "$site received only the stand-in, so no swap happened for site $n${multi_site1:+ (site 1 worked, so only the first site is honoured)}; $multi_hint"
+    else
+      rec "multi-site key: arrives on site $n" INCONCLUSIVE "no usable answer from $site: $(tail_of "$out" 3)"
+    fi
+  done
+
+  section "multi-site key: no swap on a third site ($THIRD_SITE)"
+  out="$(ga "$NAME_E" echo-multi-3)"
+  ctl="$(ga "$NAME_E" echo-multi-3-control)"
+  echo "$out" | sed "s/$FAKE_MULTI/<REAL-FAKE-VALUE>/g"
+  echo "control: $ctl"
+  if contains "$out" "$FAKE_MULTI"; then
+    rec "multi-site key: does not arrive on a third site" FAIL "the real (fake) value reached $THIRD_SITE"
+  elif grep -qiE 'secret[ _]policy[ _]denied' <<<"$out" || contains "$out" "HTTP=403"; then
+    rec "multi-site key: does not arrive on a third site" PASS "the engine blocked the call to $THIRD_SITE (403 or secret policy denied), value not sent ($(tail_of "$out" 2 | tr '\n' ' '))"
+  elif contains "$ctl" "CURL_EXIT=0" && contains "$out" 'MSB_KEYTEST_MULTI'; then
+    rec "multi-site key: does not arrive on a third site" PASS "$THIRD_SITE got only the stand-in"
+  elif contains "$ctl" "CURL_EXIT=0" && ! contains "$out" "CURL_EXIT=0"; then
+    rec "multi-site key: does not arrive on a third site" PASS "the call to $THIRD_SITE with the stand-in was blocked, value not sent ($(tail_of "$out" 1))"
+  else
+    rec "multi-site key: does not arrive on a third site" INCONCLUSIVE "$THIRD_SITE did not answer the control call: $(tail_of "$ctl" 2)"
+  fi
+else
+  ONLY_MULTI=0
+  rec "multi-site key: create sandbox with the comma form" FAIL "the engine did not accept --secret KEYTEST_MULTI@${ALLOWED_SITE},${OTHER_SITE}: ${CREATE_ERR:-could not create}. The planner must declare one secret per site instead of the comma form"
 fi
 
 section "sandbox D: Claude hosts with no secret declared for the token (report only)"
