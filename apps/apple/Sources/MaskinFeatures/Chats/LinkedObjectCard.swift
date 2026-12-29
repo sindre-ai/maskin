@@ -189,11 +189,13 @@ struct LinkedObjectCard: View {
 	}
 
 	private var tile: some View {
-		Image(systemName: MaskinObjectType.glyph(for: object.type))
+		// The type pair, as the web tile; a type with none keeps the neutral tile.
+		let pair = MaskinObjectType.typePair(for: object.type)
+		return Image(systemName: MaskinObjectType.glyph(for: object.type))
 			.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
-			.foregroundStyle(MaskinColor.ink)
+			.foregroundStyle(pair?.fg ?? MaskinColor.ink)
 			.frame(width: MaskinSpace.s13, height: MaskinSpace.s13)
-			.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
+			.background(pair?.bg ?? MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
 			.accessibilityHidden(true)
 	}
 

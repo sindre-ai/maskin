@@ -732,7 +732,7 @@ enum MarkdownInline {
 		case chip(AttributedString)
 	}
 
-	/// An object link as a chip with a type dot, its short name and a status ring, or as plain
+	/// An object link as a chip with a type glyph, its short name and a status ring, or as plain
 	/// "Deleted object" text when it is gone. Nil for any other link, which keeps the plain tinted chip.
 	/// Loading keeps the author's words behind a grey dot (a text run cannot pulse).
 	private static func chip(
@@ -778,7 +778,7 @@ enum MarkdownInline {
 		} else {
 			name = visible
 		}
-		let typeColor = onInverse ? onInk : info.objectType.map(MaskinObjectType.dotColor(for:)) ?? MaskinColor.ink5
+		let typeColor = onInverse ? onInk : info.objectType.map(MaskinObjectType.chipGlyphColor(for:)) ?? MaskinColor.ink5
 		let statusStage = MarkdownChip.statusStage(for: info.status)
 		let tint = onInverse ? MaskinSurface.onInverse.opacity(0.16) : MaskinSurface.fill
 		let ink = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
@@ -797,7 +797,8 @@ enum MarkdownInline {
 			return run
 		}
 
-		var chip = piece("\u{25CF}", color: typeColor, font: dotFont, raised: true)
+		// The type glyph first, in the type's colour, as the web chip's icon. A chip still loading has no type: the dot.
+		var chip = piece(info.objectType.map(MaskinObjectType.chipGlyph(for:)) ?? "\u{25CF}", color: typeColor, font: dotFont, raised: true)
 		chip.append(piece(" " + name, color: ink, font: nameFont))
 		if info.objectType != nil, let statusStage {
 			// The status ring, as the one character of its stage: a run of text cannot hold the

@@ -76,6 +76,8 @@ struct LinkedPlainRow: View {
 	let title: String
 	let kindLabel: String
 	var symbol: String = "doc.text"
+	/// The type colour pair of the tile (a file has one); nil keeps the neutral tile.
+	var tilePair: MaskinColorPair?
 	private let open = LinkedOpener()
 
 	var body: some View {
@@ -84,9 +86,9 @@ struct LinkedPlainRow: View {
 				HStack(spacing: MaskinSpace.s6) {
 					Image(systemName: symbol)
 						.maskinSymbol(MaskinFontSize.t15, weight: .semibold)
-						.foregroundStyle(MaskinColor.ink)
+						.foregroundStyle(tilePair?.fg ?? MaskinColor.ink)
 						.frame(width: MaskinSpace.s14, height: MaskinSpace.s14)
-						.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btnLg, style: .continuous))
+						.background(tilePair?.bg ?? MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btnLg, style: .continuous))
 						.accessibilityHidden(true)
 					VStack(alignment: .leading, spacing: 0) {
 						Text(title).maskinText(.subhead).fontWeight(.semibold)

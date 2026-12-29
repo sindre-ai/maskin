@@ -111,12 +111,39 @@ public enum MaskinObjectType {
 		fallback
 	}
 
+	/// The type colour pair a chat card tile and a chip glyph wear, as the web does (`typeColors`):
+	/// insight, bet, task, file, conversation and session have one. Every other type has none and
+	/// keeps the neutral tile.
+	public static func typePair(for type: String) -> MaskinColorPair? {
+		MaskinTypePalette.all[type]
+	}
+
+	/// The glyph's colour on a chip: the type's foreground, or the muted ink a type with no pair has.
+	public static func chipGlyphColor(for type: String) -> Color {
+		typePair(for: type)?.fg ?? MaskinColor.ink5
+	}
+
+	/// The type glyph as one text character, for the object chip inside a sentence, where a run of
+	/// text cannot hold an SF Symbol. The nearest plain character to each symbol in `symbol(for:)`;
+	/// a type with no symbol of its own gets the dot the chip used before.
+	public static func chipGlyph(for type: String) -> String {
+		switch canonical(type) {
+		case "insight": "\u{2726}"
+		case "bet": "\u{25CE}"
+		case "task": "\u{2611}\u{FE0E}"
+		case "knowledge", "doc", "document", "file": "\u{25A4}"
+		case "conversation": "\u{25E0}"
+		case "session": "\u{25A3}"
+		default: "\u{25CF}"
+		}
+	}
+
 	/// SF Symbol for built-in types; nil for module / custom types (callers show an initial).
 	/// Handoff `specs/8-Objects.md` → Object types.
 	public static func symbol(for type: String) -> String? {
 		switch canonical(type) {
 		case "insight": "lightbulb"
-		case "bet": "hexagon"
+		case "bet": "target"
 		case "task": "checkmark.square"
 		case "knowledge": "book.closed"
 		case "doc", "document", "file": "doc.text"
