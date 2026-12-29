@@ -174,6 +174,12 @@ export interface McpConfig {
 	 */
 	forwardMarker?: string
 	/**
+	 * The outside tool this call came from (a key of MCP_VIA_CLIENTS), forwarded to the API as
+	 * `X-Maskin-Via` so what it writes can show "via Claude" next to the person's name. Set by
+	 * `routes/mcp.ts` on HTTP for callers that are not a Maskin agent session; unset sends nothing.
+	 */
+	viaClient?: string
+	/**
 	 * Leave the hero card out of `structuredContent`. The card is a widget-only copy of data the
 	 * response already carries in full, so a caller that draws no widgets (a Maskin agent session)
 	 * only pays for it. Set by `routes/mcp.ts` for agent sessions; the HTTP server is built per
@@ -623,6 +629,9 @@ async function apiFetch(
 	}
 	if (config.forwardMarker) {
 		headers['X-Maskin-Mcp-Forward'] = config.forwardMarker
+	}
+	if (config.viaClient) {
+		headers['X-Maskin-Via'] = config.viaClient
 	}
 	if (effectiveWorkspaceId) {
 		headers['X-Workspace-Id'] = effectiveWorkspaceId
@@ -5018,6 +5027,26 @@ export function createMcpServer(config: McpConfig) {
 			return {
 				_meta: meta('update_next_step', config, workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(withLocalDue(result, timezone)) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'report_work',
+		{
+			description: tools.report_work.description,
+			inputSchema: tools.report_work.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const { workspace_id, ...body } = args
+			const result = await apiCall(config, 'POST', '/api/work/report', body, {
+				workspaceId: workspace_id,
+			})
+			return {
+				_meta: meta('report_work', config, workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},
 	)

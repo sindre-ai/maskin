@@ -224,6 +224,7 @@ export const queryKeys = {
 	billing: {
 		all: (workspaceId: string) => ['billing', workspaceId] as const,
 		usage: (workspaceId: string) => ['billing', workspaceId, 'usage'] as const,
+		usageBreakdown: (workspaceId: string) => ['billing', workspaceId, 'usage-breakdown'] as const,
 		dailyBudget: (workspaceId: string) => ['billing', workspaceId, 'daily-budget'] as const,
 	},
 	gateRecords: {

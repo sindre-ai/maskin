@@ -74,6 +74,7 @@ import type { LoopSummary } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { CREATE_VIEW_LABEL } from '@/lib/create-view-message'
+import { errorSentence } from '@/lib/error-sentence'
 import {
 	type FlowPeriod,
 	type PeriodSearch,
@@ -449,7 +450,7 @@ function LoopDetailRoute() {
 					onClick: () =>
 						updateObject.mutate(
 							{ id: loopId, data: { metadata: { views: toLoopViewsMetadata(previous) as never } } },
-							{ onError: () => toast.error('Could not restore the view') },
+							{ onError: (err) => toast.error(errorSentence(err, 'Could not restore the view')) },
 						),
 				},
 			})
@@ -642,14 +643,15 @@ function LoopDetailRoute() {
 											},
 											{
 												onSuccess: () => toast.success('Change undone'),
-												onError: () => toast.error('Could not undo that change'),
+												onError: (err) =>
+													toast.error(errorSentence(err, 'Could not undo that change')),
 											},
 										),
 								}
 							: undefined,
 					})
 				},
-				onError: () => toast.error('Could not apply that change'),
+				onError: (err) => toast.error(errorSentence(err, 'Could not apply that change')),
 			},
 		)
 	}, [proposedEdit, updateObject, loopId, canWrite, object?.metadata])

@@ -88,6 +88,18 @@ describe('buildPlanLimitEmail', () => {
 		}
 	})
 
+	it('offers usage credits as a second button when a top-up link is given, still with no price', () => {
+		const topUpUrl = 'https://app.test/ws-1/settings/billing?surface=email&block=plan_limit_topup'
+		for (const plan of ['trial', 'pro']) {
+			const { text, html } = buildPlanLimitEmail({ ...base, plan, topUpUrl })
+			expect(text).toContain('Buy usage credits:')
+			expect(text).toContain(topUpUrl)
+			expect(text).toContain(base.planUrl)
+			expect(html).toContain('Buy usage credits')
+			expect(`${text}\n${html}`.toLowerCase()).not.toMatch(/token|kr\b|dkk|\$/)
+		}
+	})
+
 	it('has no stop link, because it is a mail about the account itself', () => {
 		const { html } = buildPlanLimitEmail({ ...base, plan: 'pro' })
 

@@ -69,6 +69,7 @@ import { type BetStatusResult, buildBetStatuses } from '@/lib/bet-status'
 import { MAX_CHAT_OBJECT_REFERENCES } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { getStatusColor } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import {
 	type FilterOperator,
 	booleanValueLabel,
@@ -1964,7 +1965,7 @@ function ObjectsRoute() {
 							: undefined
 						if (!result?.ok) toast.error(result?.error ?? 'Failed to move item')
 					},
-					onError: () => toast.error('Failed to move item'),
+					onError: (err) => toast.error(errorSentence(err, 'Failed to move item')),
 				},
 			)
 		},
@@ -1990,7 +1991,7 @@ function ObjectsRoute() {
 						retainOnlyFailed(data)
 						reportBulkResult(data, ids.length, 'updated')
 					},
-					onError: () => toast.error('Failed to update items'),
+					onError: (err) => toast.error(errorSentence(err, 'Failed to update items')),
 				},
 			)
 		},
@@ -2008,7 +2009,7 @@ function ObjectsRoute() {
 						retainOnlyFailed(data)
 						reportBulkResult(data, ids.length, 'updated')
 					},
-					onError: () => toast.error('Failed to update items'),
+					onError: (err) => toast.error(errorSentence(err, 'Failed to update items')),
 				},
 			)
 		},
@@ -2028,7 +2029,7 @@ function ObjectsRoute() {
 					retainOnlyFailed(data)
 					reportBulkResult(data, ids.length, 'updated')
 				},
-				onError: () => toast.error('Failed to archive items'),
+				onError: (err) => toast.error(errorSentence(err, 'Failed to archive items')),
 			},
 		)
 	}, [selectedIds, bulkUpdate, reportBulkResult, retainOnlyFailed])

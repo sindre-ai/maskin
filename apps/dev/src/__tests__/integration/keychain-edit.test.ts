@@ -99,6 +99,74 @@ async function readAs(
 }
 
 describe('POST /api/integrations/:id/update', () => {
+	it('saves the allowed sites of a key, keeps the rest of its config, and audits only a count', async () => {
+		const s = await setup()
+		await insertAgentGrant(db, {
+			workspaceId: s.ws.id,
+			integrationId: s.keyId,
+			actorId: s.agent.id,
+		})
+		await db
+			.update(integrations)
+			.set({ config: { expose_to_agent_sessions: true } })
+			.where(eq(integrations.id, s.keyId))
+
+		const res = await post(s.app, `${s.keyId}/update`, s.ws.id, {
+			allowedSites: ['API.Linear.app', 'https://api.linear.app/graphql', 'http://old.example.com'],
+			siteSubstitution: { query: true, body: false },
+		})
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({
+			id: s.keyId,
+			renamed: false,
+			secretReplaced: false,
+		})
+
+		const [row] = await db.select().from(integrations).where(eq(integrations.id, s.keyId))
+		expect(row?.config).toEqual({
+			expose_to_agent_sessions: true,
+			allowed_sites: ['api.linear.app', 'http://old.example.com'],
+			site_substitution: { query: true, body: false },
+		})
+		// The secret is untouched.
+		expect((await readAs(s, s.keyId)).value).toBe(OLD_KEY)
+		// The event says how many sites, not which.
+		const evs = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, s.keyId), eq(events.action, 'updated')))
+		const data = JSON.stringify(evs.map((e) => e.data))
+		expect(data).toContain('"allowed_sites_count":2')
+		expect(data).not.toContain('linear.app')
+
+		// An empty list clears the sites and the switches, and leaves the rest.
+		const cleared = await post(s.app, `${s.keyId}/update`, s.ws.id, {
+			allowedSites: [],
+			siteSubstitution: { query: false, body: false },
+		})
+		expect(cleared.status).toBe(200)
+		const [after] = await db.select().from(integrations).where(eq(integrations.id, s.keyId))
+		expect(after?.config).toEqual({ expose_to_agent_sessions: true })
+	})
+
+	it('refuses an allowed site that is not a host name, and writes nothing', async () => {
+		const s = await setup()
+		const res = await post(s.app, `${s.keyId}/update`, s.ws.id, {
+			allowedSites: ['api.linear.app', 'not a site', '10.0.0.1'],
+		})
+		expect(res.status).toBe(400)
+		const [row] = await db.select().from(integrations).where(eq(integrations.id, s.keyId))
+		expect(JSON.stringify(row?.config ?? {})).not.toContain('allowed_sites')
+	})
+
+	it('refuses sites on a login', async () => {
+		const s = await setup()
+		const res = await post(s.app, `${s.loginId}/update`, s.ws.id, {
+			allowedSites: ['a.example.com'],
+		})
+		expect(res.status).toBe(400)
+	})
+
 	it('renames a key without touching its secret or its grants', async () => {
 		const s = await setup()
 		await insertAgentGrant(db, {
@@ -111,7 +179,11 @@ describe('POST /api/integrations/:id/update', () => {
 			displayName: 'Linear production',
 		})
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ id: s.keyId, renamed: true, secretReplaced: false })
+		expect(await res.json()).toEqual({
+			id: s.keyId,
+			renamed: true,
+			secretReplaced: false,
+		})
 
 		const [row] = await db.select().from(integrations).where(eq(integrations.id, s.keyId))
 		expect(row?.displayName).toBe('Linear production')
@@ -128,7 +200,11 @@ describe('POST /api/integrations/:id/update', () => {
 
 		const res = await post(s.app, `${s.keyId}/update`, s.ws.id, { rawSecret: NEW_KEY })
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ id: s.keyId, renamed: false, secretReplaced: true })
+		expect(await res.json()).toEqual({
+			id: s.keyId,
+			renamed: false,
+			secretReplaced: true,
+		})
 
 		expect((await readAs(s, s.keyId)).value).toBe(NEW_KEY)
 		const [row] = await db.select().from(integrations).where(eq(integrations.id, s.keyId))
@@ -166,7 +242,11 @@ describe('POST /api/integrations/:id/update', () => {
 			password: NEW_PASSWORD,
 		})
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ id: s.loginId, renamed: true, secretReplaced: true })
+		expect(await res.json()).toEqual({
+			id: s.loginId,
+			renamed: true,
+			secretReplaced: true,
+		})
 		expect(decodeLogin((await readAs(s, s.loginId)).value)).toEqual({
 			username: 'you@example.test',
 			password: NEW_PASSWORD,
@@ -183,7 +263,11 @@ describe('POST /api/integrations/:id/update', () => {
 
 		const res = await post(s.app, `${s.loginId}/update`, s.ws.id, { password: NEW_PASSWORD })
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ id: s.loginId, renamed: false, secretReplaced: true })
+		expect(await res.json()).toEqual({
+			id: s.loginId,
+			renamed: false,
+			secretReplaced: true,
+		})
 		expect(decodeLogin((await readAs(s, s.loginId)).value)).toEqual({
 			username: 'me@example.test',
 			password: NEW_PASSWORD,

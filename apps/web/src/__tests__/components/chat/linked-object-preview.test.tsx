@@ -829,7 +829,7 @@ describe('LinkedObjectCard folded cards', () => {
 		await userEvent.click(screen.getByText('LinkedIn note to Catja'))
 		expect(screen.getByText(/tillykke med fusionen/)).toBeInTheDocument()
 		// Open: the quiet line above the title names who has it.
-		expect(screen.getByText('Driver Developer')).toBeInTheDocument()
+		expect(screen.getByText('Developer')).toBeInTheDocument()
 	})
 
 	it('keeps a draft that waits for Approve open as the draft card', () => {

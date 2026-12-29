@@ -224,6 +224,18 @@ describe('useStopSession', () => {
 
 		result.current.mutate('session-1')
 		await waitFor(() => expect(result.current.isError).toBe(true))
+		expect(toast.error).toHaveBeenCalledWith('agent-server request failed')
+	})
+
+	it('falls back to the fixed text when the server gives no readable reason', async () => {
+		vi.mocked(api.sessions.stop).mockRejectedValue(new Error('INTERNAL_ERROR'))
+
+		const { result } = renderHook(() => useStopSession(workspaceId), {
+			wrapper: TestWrapper,
+		})
+
+		result.current.mutate('session-1')
+		await waitFor(() => expect(result.current.isError).toBe(true))
 		expect(toast.error).toHaveBeenCalledWith('Failed to stop session')
 	})
 })

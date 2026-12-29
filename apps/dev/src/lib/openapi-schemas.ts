@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi'
 import {
 	actorListItemSchema,
 	agentStateSchema,
+	betGoalResponseSchema,
 	doneWhenResponseSchema,
 	goAheadResponseSchema,
 	messagePlanSchema,
@@ -129,6 +130,9 @@ export const objectResponseSchema = z.object({
 	// with each line's state, null when the job has none. Written through a decision card and
 	// PATCH /objects/{id}/done-when/lines/{lineId}, never a field of the object itself.
 	done_when: doneWhenResponseSchema.nullable().optional(),
+	// Detail endpoint only, bets only: the goal fields in one block. deadline and plan are metadata
+	// fields written through update_objects; done_when is the same list as above.
+	goal: betGoalResponseSchema.optional(),
 })
 
 export const actorSkillSchema = z.object({

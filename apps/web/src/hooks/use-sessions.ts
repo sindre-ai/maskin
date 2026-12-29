@@ -18,6 +18,7 @@ import {
 	useQueryClient,
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { errorSentence } from '../lib/error-sentence'
 
 const ACTOR_SESSIONS_PAGE_SIZE = 5
 const ACTIVE_CONVERSATION_POLL_MS = 15_000
@@ -95,27 +96,42 @@ export function useActorSessions(actorId: string, workspaceId: string) {
 	})
 }
 
-export function useCreateSession(workspaceId: string) {
+/** What every new run does on success: refresh the lists, then report the start with the plan and trial state. */
+function useOnSessionStarted(workspaceId: string) {
 	const queryClient = useQueryClient()
+	return (result: { id: string }, actorId: string) => {
+		queryClient.invalidateQueries({ queryKey: queryKeys.sessions.all(workspaceId) })
+		queryClient.invalidateQueries({
+			queryKey: queryKeys.sessions.byActor(workspaceId, actorId),
+		})
+		// The billing read is cached by the sidebar and banners; when it has not loaded the
+		// event goes out without plan and trial_state rather than waiting on it.
+		const billing = queryClient.getQueryData<BillingUsageResponse>(
+			queryKeys.billing.usage(workspaceId),
+		)
+		trackAgentSessionStarted({
+			entity_id: result.id,
+			entity_type: 'session',
+			plan: billing?.plan,
+			trial_state: trialStateOf(billing) ?? undefined,
+		})
+	}
+}
+
+export function useCreateSession(workspaceId: string) {
+	const onStarted = useOnSessionStarted(workspaceId)
 	return useMutation({
 		mutationFn: (data: CreateSessionInput) => api.sessions.create(workspaceId, data),
-		onSuccess: (result, data) => {
-			queryClient.invalidateQueries({ queryKey: queryKeys.sessions.all(workspaceId) })
-			queryClient.invalidateQueries({
-				queryKey: queryKeys.sessions.byActor(workspaceId, data.actor_id),
-			})
-			// The billing read is cached by the sidebar and banners; when it has not loaded the
-			// event goes out without plan and trial_state rather than waiting on it.
-			const billing = queryClient.getQueryData<BillingUsageResponse>(
-				queryKeys.billing.usage(workspaceId),
-			)
-			trackAgentSessionStarted({
-				entity_id: result.id,
-				entity_type: 'session',
-				plan: billing?.plan,
-				trial_state: trialStateOf(billing) ?? undefined,
-			})
-		},
+		onSuccess: (result, data) => onStarted(result, data.actor_id),
+	})
+}
+
+/** Restart a session: the server runs its prompt again with what ended it and its progress note in front. */
+export function useRestartSession(workspaceId: string) {
+	const onStarted = useOnSessionStarted(workspaceId)
+	return useMutation({
+		mutationFn: (sessionId: string) => api.sessions.restart(sessionId, workspaceId),
+		onSuccess: (result) => onStarted(result, result.actorId),
 	})
 }
 
@@ -129,7 +145,7 @@ export function useStopSession(workspaceId: string) {
 		},
 		onError: (error) => {
 			// A viewer's refused stop already got the shared message.
-			if (!isViewerRefusal(error)) toast.error('Failed to stop session')
+			if (!isViewerRefusal(error)) toast.error(errorSentence(error, 'Failed to stop session'))
 		},
 	})
 }

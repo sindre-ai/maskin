@@ -22,6 +22,7 @@ import { logger } from './lib/logger'
 import { commitSha, createReadyHandler } from './lib/readiness'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
+import { requestVia } from './lib/request-via'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
 import {
 	FlowCapExceededError,
@@ -148,6 +149,7 @@ import userDisplaySettingsRoutes from './routes/user-display-settings'
 import voiceSessionsRoutes from './routes/voice-sessions'
 import webPushRoutes from './routes/web-push'
 import workRoutes from './routes/work'
+import workReportRoutes from './routes/work-report'
 import workspaceInvitationsRoutes from './routes/workspace-invitations'
 import workspaceSkillsRoutes from './routes/workspace-skills'
 import workspacesRoutes from './routes/workspaces'
@@ -642,6 +644,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		await next()
 	})
 
+	// Which outside tool is writing through MCP, so what it saves can show "via Claude".
+	app.use('/api/*', requestVia())
+
 	// A session started from a support chat on our side reads only that chat. Before the read cache
 	// so a cached chat list is never served to it.
 	app.use(
@@ -684,6 +689,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/github-link-lookup', githubLinkLookupRoutes)
 	app.route('/api/actors', agentSkillsRoutes)
 	app.route('/api/actors', agentSkillAttachmentsRoutes)
+	app.route('/api/work', workReportRoutes)
 	app.route('/api/workspaces', workspacesRoutes)
 	app.route('/api/workspaces', workspaceSkillsRoutes)
 	app.route('/api/invites', workspaceInvitationsRoutes)

@@ -61,9 +61,9 @@ test.describe('Chat — a linked chat draws as a chat chip and card', () => {
 			// A card starts as one folded row; open it to read the chat's last message.
 			await card.getByRole('button', { name: /^Unfold card/ }).click()
 			await expect(card).toContainText('Chat')
-			await expect(card).toContainText('Pinned')
+			await expect(card).not.toContainText('Pinned')
 			await expect(card).toContainText('The pricing page is live and the checkout works')
-			await expect(card).toContainText('People')
+			await expect(card).not.toContainText('People')
 			await expect(card).not.toContainText(/unread/i)
 			await expect(thread.getByText('the plan', { exact: true })).toHaveCount(0)
 
