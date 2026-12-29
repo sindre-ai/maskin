@@ -294,7 +294,7 @@ describe('AgentReferenceChip', () => {
 		renderChip()
 		const link = screen.getByRole('link', { name: 'Agent, Working now: Developer' })
 		expect(link).toHaveTextContent(/Developer$/)
-		expect(link.className).toContain('bg-muted')
+		expect(link.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		// The initials avatar at 14 px, not the Bot icon.
 		expect(link.querySelector('svg')).toBeNull()
 		expect(link.querySelector('.size-3\\.5')).not.toBeNull()

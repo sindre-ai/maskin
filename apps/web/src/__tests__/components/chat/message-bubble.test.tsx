@@ -565,7 +565,7 @@ describe('MessageBubble', () => {
 		const chip = screen.getByRole('link', { name: 'Chat: Launch plan' })
 		expect(container.querySelector('.bg-secondary')).toContainElement(chip)
 		// The same muted plate an agent's message draws, opening in a new tab.
-		expect(chip.className).toContain('bg-muted')
+		expect(chip.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		expect(chip.className).not.toContain('bg-foreground/10')
 		expect(chip).toHaveAttribute('target', '_blank')
 	})
@@ -582,7 +582,7 @@ describe('MessageBubble', () => {
 		)
 		// Until the flow loads the chip is its own link, on the muted plate, in a new tab.
 		const chip = screen.getByRole('link', { name: 'Flow' })
-		expect(chip.className).toContain('bg-muted')
+		expect(chip.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		expect(chip).toHaveAttribute('target', '_blank')
 	})
 
