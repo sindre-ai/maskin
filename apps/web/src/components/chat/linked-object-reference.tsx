@@ -9,6 +9,7 @@ import {
 import { loopPillStyle } from '@/components/loops/loop-pill'
 import { loopActivityLine } from '@/components/loops/loop-row'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { RelativeTime } from '@/components/shared/relative-time'
 import { StatusBadge, StatusRingWord } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
@@ -1210,6 +1211,8 @@ function useLinkedTrigger(
 }
 
 const AVATAR = 'size-4 shrink-0 text-[8px]'
+const KIND_TAG =
+	'inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground'
 // Secondary tile and badge colours for a kind with no type colour of its own.
 const KIND_TILE = 'bg-secondary text-secondary-foreground'
 
