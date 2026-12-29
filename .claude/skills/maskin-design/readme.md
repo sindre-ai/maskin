@@ -1,5 +1,10 @@
 # Maskin design system — v2
 
+> This readme is the v2 web source. It is stale on colour: the current colours are in
+> `apps/web/src/app.css` (generated from `design-system/tokens/colors.json`). For the current
+> component list, tokens, status and history, use the knowledge page
+> [Maskin design system](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/50e6069a-1175-483f-a593-0c1bc58fb5f3).
+
 Maskin is an open-source, MCP-native system where a company's humans and AI agents work in one shared workspace. Everything flows through a single pipeline — **Insights → Bets → Tasks** — that people and agents read and write together. Agents post their work as comments on the objects they touch; humans approve bets; nothing ships without a human in the loop.
 
 This skill exists so any Maskin surface — product screens, decks, docs, throwaway mocks — can be built without re-deriving the visual language.

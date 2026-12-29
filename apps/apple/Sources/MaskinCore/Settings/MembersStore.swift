@@ -15,19 +15,28 @@ public final class MembersStore {
 	public private(set) var phase: Phase = .idle
 	public private(set) var actionError: String?
 	public private(set) var busyIDs: Set<String> = []
+	/// Who holds billing. Moves when a transfer succeeds; nil when the workspace did not say.
+	public private(set) var billingOwnerId: String?
 
 	/// The signed-in person's role here; gates every destructive action.
 	public let currentRole: MemberRole
 	public let currentActorId: String
 
 	@ObservationIgnored private let api: any MembersAPI
+	@ObservationIgnored private let billingOwnerAPI: (any BillingOwnerAPI)?
+	@ObservationIgnored private let refreshWorkspaces: (@MainActor () async -> Void)?
 	@ObservationIgnored private let workspaceId: String
 	@ObservationIgnored private var generation = 0
 
 	public init(
-		api: any MembersAPI, workspaceId: String, currentRole: MemberRole, currentActorId: String
+		api: any MembersAPI, workspaceId: String, currentRole: MemberRole, currentActorId: String,
+		billingOwnerId: String? = nil, billingOwnerAPI: (any BillingOwnerAPI)? = nil,
+		refreshWorkspaces: (@MainActor () async -> Void)? = nil
 	) {
 		self.api = api
+		self.billingOwnerId = billingOwnerId
+		self.billingOwnerAPI = billingOwnerAPI
+		self.refreshWorkspaces = refreshWorkspaces
 		self.workspaceId = workspaceId
 		self.currentRole = currentRole
 		self.currentActorId = currentActorId
@@ -47,6 +56,18 @@ public final class MembersStore {
 	/// Only managers remove people, never the owner or themselves.
 	public func canRemove(_ member: WorkspaceMember) -> Bool {
 		currentRole.canManage && member.role != .owner && member.actorId != currentActorId
+	}
+
+	/// Only the current billing owner hands billing on, to another person (never an agent).
+	public func canMakeBillingOwner(_ member: WorkspaceMember) -> Bool {
+		guard billingOwnerAPI != nil, let owner = billingOwnerId, owner == currentActorId else {
+			return false
+		}
+		return member.actorId != currentActorId && !member.isAgent
+	}
+
+	public func isBillingOwner(_ member: WorkspaceMember) -> Bool {
+		billingOwnerId != nil && billingOwnerId == member.actorId
 	}
 
 	// MARK: Loading
@@ -113,6 +134,30 @@ public final class MembersStore {
 		} catch {
 			members = previous
 			actionError = (error as? SettingsError)?.message ?? "Couldn't remove \(member.name)."
+			return false
+		}
+	}
+
+	/// Hands billing to this person. The server's refusal text (plan cap, not a human) is kept in
+	/// `actionError`; billing stays where it was.
+	@discardableResult
+	public func makeBillingOwner(_ member: WorkspaceMember) async -> Bool {
+		guard canMakeBillingOwner(member), let billingOwnerAPI, !busyIDs.contains(member.id) else {
+			return false
+		}
+		busyIDs.insert(member.id)
+		actionError = nil
+		defer { busyIDs.remove(member.id) }
+		do {
+			try await billingOwnerAPI.transfer(
+				workspaceId: workspaceId, newOwnerActorId: member.actorId,
+				idempotencyKey: UUID().uuidString)
+			billingOwnerId = member.actorId
+			await refreshWorkspaces?()
+			return true
+		} catch {
+			actionError =
+				(error as? SettingsError)?.message ?? "Couldn't make \(member.name) the billing owner."
 			return false
 		}
 	}

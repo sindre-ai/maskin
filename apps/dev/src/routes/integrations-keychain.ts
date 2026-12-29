@@ -1,6 +1,7 @@
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { credentialAccessLog, integrations } from '@maskin/db/schema'
+import { KEY_SITES_MAX, normalizeKeySites } from '@maskin/shared'
 import { and, desc, eq, lt, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
@@ -719,6 +720,10 @@ const updateBodySchema = z
 		username: z.string().min(1).max(LOGIN_USERNAME_MAX_LENGTH).optional(),
 		password: z.string().min(1).max(LOGIN_PASSWORD_MAX_LENGTH).optional(),
 		email: z.string().min(1).max(LOGIN_EMAIL_MAX_LENGTH).optional(),
+		// A key only: the sites its real value may go to (replaces the list; empty clears it), and
+		// whether it is also swapped into the URL query or the request body.
+		allowedSites: z.array(z.string().max(300)).max(KEY_SITES_MAX).optional(),
+		siteSubstitution: z.object({ query: z.boolean(), body: z.boolean() }).strict().optional(),
 	})
 	.strict()
 	.refine(
@@ -727,7 +732,9 @@ const updateBodySchema = z
 			b.rawSecret !== undefined ||
 			b.username !== undefined ||
 			b.password !== undefined ||
-			b.email !== undefined,
+			b.email !== undefined ||
+			b.allowedSites !== undefined ||
+			b.siteSubstitution !== undefined,
 		{ message: 'Nothing to change', path: ['displayName'] },
 	)
 	.refine(
@@ -790,6 +797,22 @@ app.openapi(updateRoute, (async (c) => {
 	if (!parsed.ok) return c.json(createApiError('BAD_REQUEST', parsed.message), 400)
 	const body = parsed.data
 
+	// Sites are cleaned before anything is written: a typo is named back, not stored.
+	let allowedSites: string[] | undefined
+	if (body.allowedSites !== undefined) {
+		const cleaned = normalizeKeySites(body.allowedSites)
+		if (cleaned.invalid.length > 0) {
+			return c.json(
+				createApiError(
+					'BAD_REQUEST',
+					`Not a site: ${cleaned.invalid.slice(0, 3).join(', ')}. Use a host name such as api.example.com`,
+				),
+				400,
+			)
+		}
+		allowedSites = cleaned.sites
+	}
+
 	try {
 		const outcome = await updateCredential(
 			db,
@@ -804,6 +827,8 @@ app.openapi(updateRoute, (async (c) => {
 					body.username !== undefined || body.password !== undefined || body.email !== undefined
 						? { username: body.username, password: body.password, email: body.email }
 						: undefined,
+				allowedSites,
+				siteSubstitution: body.siteSubstitution,
 			},
 			// The same rule as removing it: the person who saved it, or a workspace admin or owner.
 			async (createdBy) =>
@@ -828,7 +853,7 @@ app.openapi(updateRoute, (async (c) => {
 			return c.json(
 				createApiError(
 					'BAD_REQUEST',
-					'An API key takes a key, and a login takes a username, password or email',
+					'An API key takes a key and sites, and a login takes a username, password or email',
 				),
 				400,
 			)
@@ -848,6 +873,7 @@ app.openapi(updateRoute, (async (c) => {
 			integration_id: id,
 			renamed: outcome.renamed,
 			secret_replaced: outcome.secretReplaced,
+			sites_changed: outcome.sitesChanged,
 		})
 		return c.json({ id, renamed: outcome.renamed, secretReplaced: outcome.secretReplaced }, 200)
 	} catch (err) {

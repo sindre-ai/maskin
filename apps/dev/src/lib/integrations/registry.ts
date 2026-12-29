@@ -1,7 +1,9 @@
 import type { ResolvedProvider } from './types'
 
+import { config as ahrefsConfig } from './providers/ahrefs/config'
 import { config as airtableConfig } from './providers/airtable/config'
 import { config as amplitudeConfig } from './providers/amplitude/config'
+import { config as apifyConfig } from './providers/apify/config'
 import { config as apolloConfig } from './providers/apollo/config'
 import { config as asanaConfig } from './providers/asana/config'
 import { config as atlassianConfig } from './providers/atlassian/config'
@@ -23,6 +25,7 @@ import { config as clayConfig } from './providers/clay/config'
 import { config as clickupConfig } from './providers/clickup/config'
 import { config as cloudflareConfig } from './providers/cloudflare/config'
 import { config as codaConfig } from './providers/coda/config'
+import { config as context7Config } from './providers/context7/config'
 import { config as customMcpConfig } from './providers/custom-mcp/config'
 import { config as datadogConfig } from './providers/datadog/config'
 import { config as deelConfig } from './providers/deel/config'
@@ -35,6 +38,7 @@ import { config as dropboxConfig } from './providers/dropbox/config'
 // Import provider configs
 import { config as fathomConfig } from './providers/fathom/config'
 import { config as figmaConfig } from './providers/figma/config'
+import { config as firecrawlConfig } from './providers/firecrawl/config'
 import { config as firefliesConfig } from './providers/fireflies/config'
 import { config as framerConfig } from './providers/framer/config'
 import { config as freshbooksConfig } from './providers/freshbooks/config'
@@ -110,6 +114,7 @@ import { config as rampConfig } from './providers/ramp/config'
 import { config as resendConfig } from './providers/resend/config'
 import { config as retoolConfig } from './providers/retool/config'
 import { config as salesforceConfig } from './providers/salesforce/config'
+import { config as semrushConfig } from './providers/semrush/config'
 import { config as sentryConfig } from './providers/sentry/config'
 import { config as skjaldConfig } from './providers/skjald/config'
 import { reapSlackUserLinks } from './providers/slack/account-link'
@@ -130,6 +135,7 @@ import { slackEventNormalizer } from './providers/slack/webhooks'
 import { config as squarespaceConfig } from './providers/squarespace/config'
 import { config as stripeConfig } from './providers/stripe/config'
 import { config as supabaseConfig } from './providers/supabase/config'
+import { config as tavilyConfig } from './providers/tavily/config'
 import { config as trelloConfig } from './providers/trello/config'
 import { ubersuggestAuth } from './providers/ubersuggest/auth'
 import { config as ubersuggestConfig } from './providers/ubersuggest/config'
@@ -645,6 +651,31 @@ providers.set('freshbooks', {
 // wordpress (WordPress.com) — hosted MCP server, signs in through the app Maskin owns at WordPress.com.
 providers.set('wordpress', {
 	config: wordpressConfig,
+})
+
+// SEO and web data tools — hosted MCP servers, signed in through a client registered once per vendor.
+providers.set('semrush', {
+	config: semrushConfig,
+})
+
+providers.set('ahrefs', {
+	config: ahrefsConfig,
+})
+
+providers.set('tavily', {
+	config: tavilyConfig,
+})
+
+providers.set('firecrawl', {
+	config: firecrawlConfig,
+})
+
+providers.set('apify', {
+	config: apifyConfig,
+})
+
+providers.set('context7', {
+	config: context7Config,
 })
 
 // ── Public API ─────────────────────────────────────────────────────────────

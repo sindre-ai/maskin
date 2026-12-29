@@ -27,10 +27,10 @@ public struct LinkedAgent: Equatable, Sendable {
 		sessions.filter(\.isQueued).count
 	}
 
-	/// The agent's name, or "Agent" when it has none.
+	/// The agent's name, or "Untitled agent" when it has none.
 	public var displayName: String {
 		let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-		return trimmed.isEmpty ? "Agent" : trimmed
+		return trimmed.isEmpty ? "Untitled agent" : trimmed
 	}
 }
 

@@ -5,6 +5,7 @@ import {
 	DraftNotesContext,
 	renderLinkedCard,
 	renderLinkedChip,
+	renderLinkedGithubCard,
 	renderLinkedGithubChip,
 	renderLinkedSettingsChip,
 } from '@/components/chat/linked-object-preview'
@@ -18,6 +19,7 @@ import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { ObjectReference } from '@/components/shared/object-reference'
 import { RelativeTime } from '@/components/shared/relative-time'
+import { ViaChip } from '@/components/shared/via-chip'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
@@ -200,6 +202,8 @@ function MessageBubbleBody({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const ownerCardEnabled = useFeatureFlag('integration-owner-card')
+	// A GitHub link in the message shows its state and, alone on its line, a card (read once, here).
+	const githubCardsEnabled = useFeatureFlag('github-link-cards')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -470,6 +474,8 @@ function MessageBubbleBody({
 						onMenuOpenChange={setMoreMenuOpen}
 					/>
 				) : null}
+				{/* Your own message carries no name, so the mark sits right above the bubble. */}
+				<ViaChip via={message.metadata?.via} />
 				{hasContext ? (
 					<div className="flex max-w-[min(560px,80%)] flex-wrap items-center justify-end gap-1.5">
 						<span className="eyebrow shrink-0">YOU ATTACHED</span>
@@ -567,6 +573,7 @@ function MessageBubbleBody({
 													renderCard: renderLinkedCard,
 													renderChip: renderLinkedChip,
 													renderGithubChip: renderLinkedGithubChip,
+													renderGithubCard: githubCardsEnabled ? renderLinkedGithubCard : undefined,
 													renderSettingsChip: renderLinkedSettingsChip,
 													renderWebCard: renderWebLinkCard,
 													renderWebChip: renderWebLinkChip,
@@ -749,9 +756,12 @@ function MessageBubbleBody({
 							<AiBadge />
 						</>
 					) : (
-						<span className="truncate text-[13px] font-semibold text-foreground">
-							{message.actorName}
-						</span>
+						<>
+							<span className="truncate text-[13px] font-semibold text-foreground">
+								{message.actorName}
+							</span>
+							<ViaChip via={message.metadata?.via} />
+						</>
 					)}
 					<RelativeTime
 						date={message.createdAt}
@@ -789,6 +799,7 @@ function MessageBubbleBody({
 										renderCard: renderLinkedCard,
 										renderChip: renderLinkedChip,
 										renderGithubChip: renderLinkedGithubChip,
+										renderGithubCard: githubCardsEnabled ? renderLinkedGithubCard : undefined,
 										renderSettingsChip: renderLinkedSettingsChip,
 										renderWebCard: renderWebLinkCard,
 										renderWebChip: renderWebLinkChip,

@@ -37,6 +37,7 @@ import {
 	billingAfterCancel,
 	cancelActivePaidSubscription,
 	hasActivePaidPlan,
+	hasChargingSubscription,
 } from '../lib/llm-source-mutex'
 import { logger } from '../lib/logger'
 import { requestClientIp } from '../lib/oauth-server/client-ip'
@@ -50,6 +51,7 @@ import {
 	getStripeClient,
 	readStripeEnv,
 } from '../lib/stripe'
+import { readStripeTrial } from '../lib/stripe-trial'
 import {
 	TrialCardAlreadyUsedError,
 	TrialCardError,
@@ -140,6 +142,10 @@ const checkoutRoute = createRoute({
 			description: 'Workspace not found',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		409: {
+			description: 'The workspace already has a live subscription; manage it in the billing portal',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 		500: {
 			description: 'Stripe misconfigured or upstream failure',
 			content: { 'application/json': { schema: errorSchema } },
@@ -183,6 +189,21 @@ const usageResponseSchema = z.object({
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	// awaiting_card means no session starts until a card is saved; started means the 7 days run.
 	trial_state: z.enum(['awaiting_card', 'started']).nullable(),
+	// A paid plan that starts with a Stripe trial: when the trial ends and what the first charge is,
+	// as Stripe reports it. Null when the subscription is not trialing. The status above still reads
+	// active for such a workspace; this is what tells the page it is a trial.
+	trial: z
+		.object({
+			ends_at: z.number().int().positive(),
+			first_charge: z
+				.object({
+					amount_minor: z.number().int(),
+					amount_excl_tax_minor: z.number().int(),
+					currency: z.string(),
+				})
+				.nullable(),
+		})
+		.nullable(),
 })
 
 const usageRoute = createRoute({
@@ -464,6 +485,8 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		unitPrice: linkedinConnectedCount > 0 ? await getLinkedInIdentityUnitPrice() : null,
 	})
 
+	const stripeTrial = await readTrialForUsage(plan, billing?.stripe_subscription_id)
+
 	logger.info('Billing usage read', {
 		workspaceId,
 		plan,
@@ -495,7 +518,21 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		credit_topup_available: topupAvailable(plan),
 		linkedin_identity_addon: linkedinIdentityAddon,
 		trial_state: billing?.trial_state ?? null,
+		trial: stripeTrial,
 	}
+}
+
+// The Stripe trial of a paid plan, for the Billing page. Free and Enterprise have no Stripe plan
+// subscription to read, and a missing Stripe setup (local dev) simply shows no trial.
+async function readTrialForUsage(plan: string, subscriptionId: string | null | undefined) {
+	if (!subscriptionId || plan === 'trial' || plan === 'enterprise') return null
+	let stripe: ReturnType<typeof getStripeClient>
+	try {
+		stripe = getStripeClient(readStripeEnv())
+	} catch {
+		return null
+	}
+	return readStripeTrial(stripe, subscriptionId)
 }
 
 app.openapi(usageRoute, async (c) => {
@@ -706,6 +743,27 @@ app.openapi(checkoutRoute, async (c) => {
 	const existingCustomerId = settingsParse.success
 		? (settingsParse.data.billing?.stripe_customer_id ?? null)
 		: null
+
+	// A checkout always starts a new Stripe subscription and nothing cancels the old one, so a
+	// workspace that already pays would be billed twice. Plan changes on a live subscription go
+	// through the billing portal. Incomplete is left out on purpose: that first payment never
+	// went through, and the person has to be able to try again.
+	// Read from the raw settings, not the parsed copy, so a settings blob that fails the parse cannot skip it.
+	const currentSettings = (workspace.settings ?? {}) as WorkspaceSettings
+	if (hasChargingSubscription(currentSettings)) {
+		logger.warn('Checkout refused: workspace already has a live subscription', {
+			workspaceId,
+			plan,
+			status: currentSettings.billing?.status,
+		})
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				'This workspace already has a subscription. Manage or cancel your plan in billing instead of starting a new one, so you are not billed twice.',
+			),
+			409,
+		)
+	}
 
 	let stripeEnv: ReturnType<typeof readStripeEnv>
 	try {

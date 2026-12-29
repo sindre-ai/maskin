@@ -115,6 +115,25 @@ label="bare environment"
 check "$label"
 expect "$label" "STUB_CLAUDE_RAN base_url=<unset>"
 
+# --- Engine certificate (NODE_EXTRA_CA_CERTS) ----------------------------------
+# With saved keys hidden the sandbox engine installs its certificate at /.msb/tls/ca.pem and Node
+# needs the variable to trust it. Without that file (every session while the switch is off, and
+# local Docker) the variable stays unset and Node has nothing to warn about.
+ENGINE_CA="$(native_path "$REPO_ROOT/scripts/checks/fixtures/engine-ca-stand-in.txt")"
+
+label="no engine certificate"
+check "$label"
+expect "$label" "STUB_NODE_CA=<unset>"
+reject "$label" "Ignoring extra certs"
+
+label="engine certificate present"
+check "$label" -v "$ENGINE_CA:/.msb/tls/ca.pem:ro"
+expect "$label" "STUB_NODE_CA=/.msb/tls/ca.pem"
+
+label="certificate variable set from outside"
+check "$label" -v "$ENGINE_CA:/.msb/tls/ca.pem:ro" -e NODE_EXTRA_CA_CERTS=/etc/ssl/custom.pem
+expect "$label" "STUB_NODE_CA=/etc/ssl/custom.pem"
+
 # maskin_plan on a text-only model: the proxy starts and the CLI is pointed at it.
 label="text-only model"
 check "$label" -e MASKIN_STRIP_IMAGES=1 -e ANTHROPIC_BASE_URL=https://openrouter.ai/api

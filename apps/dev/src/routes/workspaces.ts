@@ -599,6 +599,12 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		body.settings !== undefined &&
 		'work_items_mode' in body.settings &&
 		body.settings.work_items_mode !== existingSettings.work_items_mode
+	// The work judge decides whether ended runs are judged, and later whether they continue by
+	// themselves and spend money, so it is an admin call too.
+	const changesWorkJudge =
+		body.settings !== undefined &&
+		'work_judge' in body.settings &&
+		body.settings.work_judge !== existingSettings.work_judge
 	// A type's description, agent rule, field limit and allowed links change what every agent and
 	// member can do, so they are an admin surface too. A value equal to the stored one is not a change.
 	const storedTypeRules = (existingSettings.type_rules ?? {}) as TypeRules
@@ -607,13 +613,18 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		!isDeepStrictEqual(body.settings.type_rules, storedTypeRules)
 	const callerIsHumanAdminOrOwner = await isWorkspaceHumanAdminOrOwner(db, actorId, id)
 	if (
-		(changesName || changesLlm || changesAgentBudget || changesTypeRules || changesWorkItemsMode) &&
+		(changesName ||
+			changesLlm ||
+			changesAgentBudget ||
+			changesTypeRules ||
+			changesWorkItemsMode ||
+			changesWorkJudge) &&
 		!callerIsHumanAdminOrOwner
 	) {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				"Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget, a type's rules or the work items mode",
+				"Only a workspace admin or owner can change the workspace name, LLM credentials, the agent daily budget, a type's rules, the work items mode or the work judge",
 			),
 			403,
 		)

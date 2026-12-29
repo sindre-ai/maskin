@@ -23,6 +23,11 @@ describe('bucketStart', () => {
 		expect(bucketStart(now, 'record').toISOString()).toBe('2026-11-12T00:00:00.000Z')
 	})
 
+	it('is the day for behind pace even when waking, so it is woken once a day', () => {
+		expect(bucketStart(now, 'wake', 'behind_pace').toISOString()).toBe('2026-11-12T00:00:00.000Z')
+		expect(bucketStart(now, 'wake', 'step_overdue').toISOString()).toBe('2026-11-12T15:00:00.000Z')
+	})
+
 	it('is the same for two instances in the same hour', () => {
 		expect(bucketStart(ago(10 * 60_000), 'wake').getTime()).toBe(bucketStart(now, 'wake').getTime())
 	})
@@ -32,6 +37,7 @@ describe('reasonFor', () => {
 	it('names the reason the wake prompt and the event use', () => {
 		expect(reasonFor({ reason: 'overdue' })).toBe('step_overdue')
 		expect(reasonFor({ reason: 'missing' })).toBe('no_next_step')
+		expect(reasonFor({ reason: 'behind_pace' })).toBe('behind_pace')
 	})
 })
 

@@ -15,6 +15,16 @@ it was created from until it is deleted (`DELETE /desktops/:id`) and re-opened.
 `DESKTOP_IMAGE` in the agent-server environment overrides the image (default
 `magnusnoeddegaard/maskin-desktop:latest`).
 
+## Disk cleanup
+
+An agent computer has about 4 GB of disk. The agent-server runs a plain shell script on it (no
+model, `apps/agent-server/src/lib/desktop-disk-cleanup.ts`) when a computer wakes from a
+snapshot, and before an agent call when more than 10 minutes passed since the last check and
+free space is under 1 GB. It removes folders in `~/.config/chromium-headless` and directly under
+`/tmp` that nothing changed in for 24 hours and no running program uses, and adds one line (free
+MB before and after) to `~/.maskin-disk-cleanup.log`. Because the server sends the script, a
+computer created from an older image gets it too.
+
 ## ffmpeg and whisper
 
 The image carries ffmpeg 8 and ffprobe in `/usr/local/bin`, built with the whisper

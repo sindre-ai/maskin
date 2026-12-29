@@ -226,6 +226,26 @@ describe('tool handlers', () => {
 			expect(parsed).toMatchObject(mockResult)
 		})
 
+		it('sends no X-Maskin-Via header when no outside tool is named', async () => {
+			mockFetchSuccess({ nodes: [], edges: [] })
+			await getHandler('create_objects')({ nodes: [], edges: [] })
+			const call = vi.mocked(fetch).mock.calls[0]
+			expect(call?.[1]?.headers).not.toHaveProperty('X-Maskin-Via')
+		})
+
+		it('forwards the outside tool as X-Maskin-Via so the API can show "via Claude"', async () => {
+			handlers.clear()
+			createMcpServer({ ...config, viaClient: 'claude_ai' })
+			mockFetchSuccess({ nodes: [], edges: [] })
+			await getHandler('create_objects')({ nodes: [], edges: [] })
+			expect(fetch).toHaveBeenCalledWith(
+				'http://localhost:3000/api/graph',
+				expect.objectContaining({
+					headers: expect.objectContaining({ 'X-Maskin-Via': 'claude_ai' }),
+				}),
+			)
+		})
+
 		it('strips per-viewer/session bookkeeping fields from each returned node', async () => {
 			mockFetchSuccess({
 				nodes: [

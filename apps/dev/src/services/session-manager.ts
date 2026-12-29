@@ -98,6 +98,7 @@ import { claimLoopActiveDay, trackLoopActiveDay, utcDayString } from '../lib/ana
 import { trackFirstRunStarted } from '../lib/analytics/onboarding-funnel'
 import { trackPlanLimitReached } from '../lib/analytics/plan-limit-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
+import { trackWorkWoken } from '../lib/analytics/work-events'
 import { markApiKeyOutOfCredit } from '../lib/api-key-credit-mark'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import {
@@ -117,7 +118,12 @@ import {
 	isClaudePlatformRefreshEnabled,
 	readClaudeLaunchBufferMs,
 } from '../lib/claude-oauth'
-import { debitCreditForSession } from '../lib/credit-billing'
+import {
+	chargeableOverageCents,
+	debitCreditForSession,
+	getAccountedOverageCents,
+	getSessionBilledCents,
+} from '../lib/credit-billing'
 import {
 	CREDIT_BALANCE_LOW_BANNER,
 	classifyClaudeAuthFailureText,
@@ -132,6 +138,7 @@ import { readEmptyTurnFallbackModel } from '../lib/empty-turn-fallback'
 import { isEnterprise } from '../lib/enterprise'
 import { EU_ONLY_RESERVED_ENV_KEYS, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent, writeSpawnedEdge } from '../lib/events/record-event'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { frontendBaseUrl } from '../lib/file-urls'
 import { buildAgentGitIdentity } from '../lib/git-identity'
 import { githubBackupOwners, preflightWithBackup } from '../lib/github/backup-install'
@@ -174,6 +181,13 @@ import {
 	buildExtensionMcpServers,
 	createExtensionMcpKeyReader,
 } from '../lib/integrations/extensions-db'
+import {
+	CLAUDE_TOKEN_HOSTS,
+	type HiddenSecret,
+	type SavedKeyMeta,
+	hostsForMaskinApi,
+	planLaunchKeys,
+} from '../lib/integrations/hidden-keys'
 import { integrationSkillsFor } from '../lib/integrations/integration-skills'
 import { byoApiKeyEnvName, redactLaunchEnv } from '../lib/integrations/keychain-env'
 import {
@@ -238,6 +252,7 @@ import {
 	preflightLlmCredentials,
 	readRequestedModel,
 	resolveLlmRoute,
+	sessionUsageCents,
 	unreadableKeyError,
 	usageWindowStartMs,
 	withCredentialResolutionTimeout,
@@ -268,6 +283,7 @@ import {
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
 import { openLinks } from '../lib/relationship-links'
+import { REPORT_WORK_BLOCK } from '../lib/report-work-rule'
 import { withRunTiming } from '../lib/run-timing'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
@@ -334,6 +350,7 @@ import {
 	sumAssistantUsage,
 	sumUncountedResultUsage,
 } from './usage-parser'
+import { readWorkJudgeMode } from './work-judge'
 import {
 	HumanAssigneeStartError,
 	type WorkEnqueueInput,
@@ -1208,6 +1225,18 @@ export class SessionManager extends EventEmitter {
 		const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
 		const workItemsMode = params.workItem ? readWorkItemsMode(wsSettings) : 'off'
+		// A retry runs on the failed item only with work_judge at enforce; otherwise it is recorded as
+		// a new item, as every start was before.
+		const workItem =
+			(params.workItem?.retryOfWorkItemId || params.workItem?.continueOfWorkItemId) &&
+			readWorkJudgeMode(wsSettings) !== 'enforce'
+				? {
+						...params.workItem,
+						retryOfWorkItemId: undefined,
+						continueOfWorkItemId: undefined,
+					}
+				: params.workItem
+		const workParams = { ...params, workItem }
 		// A trigger on dedup_scope = 'trigger' is its own job: its claim key carries the trigger
 		// (shadow and enforce), and in enforce the lock below ignores other such triggers' sessions.
 		const dedupScope =
@@ -1226,7 +1255,7 @@ export class SessionManager extends EventEmitter {
 					this.db,
 					workEnqueueInput(
 						workspaceId,
-						params,
+						workParams,
 						params.initiatedFromObjectId,
 						params.initiatedFromObjectId ? [params.initiatedFromObjectId] : [],
 					),
@@ -1306,7 +1335,7 @@ export class SessionManager extends EventEmitter {
 							tx,
 							workEnqueueInput(
 								workspaceId,
-								params,
+								workParams,
 								dedupeObjectId,
 								dedupeObjectIds,
 								undefined,
@@ -1331,7 +1360,7 @@ export class SessionManager extends EventEmitter {
 										workItemsMode,
 										workEnqueueInput(
 											workspaceId,
-											params,
+											workParams,
 											dedupeObjectId,
 											dedupeObjectIds,
 											undefined,
@@ -1353,7 +1382,7 @@ export class SessionManager extends EventEmitter {
 							workItemsMode,
 							workEnqueueInput(
 								workspaceId,
-								params,
+								workParams,
 								dedupeObjectId,
 								dedupeObjectIds,
 								config,
@@ -1402,7 +1431,12 @@ export class SessionManager extends EventEmitter {
 					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
 				})
 				.returning()
-			return { session: inserted, deduped: false as const, dropped: null }
+			return {
+				session: inserted,
+				deduped: false as const,
+				dropped: null,
+				wokenWorkItemId: recorded?.woken ? recorded.workItemId : null,
+			}
 		})
 
 		if (created.deduped) {
@@ -1428,6 +1462,16 @@ export class SessionManager extends EventEmitter {
 		}
 
 		void trackFirstRunStarted(this.db, session)
+
+		// A person's reply woke an item that waited on a person: say so once the start is committed.
+		if ('wokenWorkItemId' in created && created.wokenWorkItemId) {
+			void trackWorkWoken({
+				workspaceId,
+				actorId: params.actorId,
+				workItemId: created.wokenWorkItemId,
+				cause: 'human_comment',
+			})
+		}
 
 		await recordEvent(this.db, {
 			workspaceId,
@@ -2231,6 +2275,7 @@ export class SessionManager extends EventEmitter {
 			pushAgentFiles: opts.skipPush
 				? async () => 'skipped-no-workspace'
 				: (row, outcome) => this.settlePushAgentFiles(row, outcome),
+			debitCredits: (row) => this.debitCreditIfApplicable(row.workspaceId, row.actorId, row.id),
 		}
 	}
 
@@ -3316,6 +3361,12 @@ export class SessionManager extends EventEmitter {
 		cpus: number
 		cpuShares: number
 		/**
+		 * Keys the box must hold only a stand-in for, each with the sites its real value may go to.
+		 * Already removed from `env`. Empty with the hidden-saved-keys switch off. The remote path sends
+		 * them to the agent-server; the local Docker path puts them back into the environment.
+		 */
+		secrets: HiddenSecret[]
+		/**
 		 * Workspace-skill manifest for the agent's attached skills. Passed
 		 * through to `StartSessionRequest.skills` for the remote-dispatch path;
 		 * ignored on the local-Docker path (that path stages skills directly via
@@ -3417,6 +3468,9 @@ export class SessionManager extends EventEmitter {
 		})
 		const missingToolBlock = personReachable ? MISSING_TOOL_BLOCK : ''
 		const handoffBlock = sessionConfig.conversation ? HANDOFF_PROOF_BLOCK : ''
+		// A run on a work item is judged when it ends (work judge on): tell it to keep its progress
+		// note, the one fact the judge has about what the agent thinks it did.
+		const reportWorkBlock = (await this.workJudgeOn(session)) ? REPORT_WORK_BLOCK : ''
 		// Last in the prompt on purpose: an agent's own persona often says to ask "one follow-up"
 		// in its reply, and the later instruction is the one that is followed.
 		const askWithButtonsRule =
@@ -3425,7 +3479,7 @@ export class SessionManager extends EventEmitter {
 				: ''
 		const resolvedSystemPrompt = `${identityPreamble}${grantsBlock}${useCaseBlock}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
 
-${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
+${accessPreamble}${missingToolBlock}${handoffBlock}${reportWorkBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
 
 		// Committer identity for anything the agent commits. agent-run.sh falls
 		// back to a generic `Maskin Agent <agent@maskin.io>` when these are
@@ -3967,6 +4021,9 @@ ${cont.continues_prompt}
 			}
 		}
 		const integrationTokens: Record<string, string> = {}
+		// Env var names of provider tokens that are in the launch env because a tool server's own
+		// settings name them. The hidden-keys step reads this list at the end of the build.
+		const toolTokenEnvNames = new Set<string>()
 		// Custom extension MCPs (extension-<slug>). Only extensions this agent holds a
 		// grant on are attached. Each key is read through Keychain for this agent and
 		// session; one that cannot be read leaves its server off.
@@ -4215,6 +4272,7 @@ ${cont.continues_prompt}
 					})
 				} else if (agentUsesToken || (autoInjectServer && serverNeedsToken)) {
 					envVars[envVarName] = accessToken
+					toolTokenEnvNames.add(envVarName)
 				} else {
 					logger.debug('Integration token not injected; agent config does not reference it', {
 						sessionId: session.id,
@@ -4255,7 +4313,8 @@ ${cont.continues_prompt}
 		}
 
 		// Keychain credentials: bring-your-own keys this session's actor may read.
-		const keychainEnv = await this.buildKeychainEnv(session)
+		const savedKeyMeta = new Map<string, SavedKeyMeta>()
+		const keychainEnv = await this.buildKeychainEnv(session, savedKeyMeta)
 		Object.assign(envVars, keychainEnv)
 		// Kept in memory so the log writers can mask these values; see session-log-redactor.ts.
 		sessionLogRedactor.register(session.id, keychainEnv)
@@ -4768,17 +4827,46 @@ ${cont.continues_prompt}
 			})
 		}
 
+		// Hidden saved keys (bet "Keys stay outside the agent's box"). Switch on for this workspace:
+		// every saved key and every token named in a tool server's settings that has allowed sites
+		// leaves the launch env and travels as a secret, so the box holds only a stand-in. Switch off
+		// (the default): the plan returns the env as it is and no secret. A key with no sites keeps
+		// working as today and is counted in the line below.
+		const keyPlan = planLaunchKeys({
+			enabled: isFlagEnabledForWorkspace(session.workspaceId, FLAGS.HIDDEN_SAVED_KEYS),
+			env: envVars,
+			savedKeys: savedKeyMeta,
+			toolTokenNames: toolTokenEnvNames,
+			servers: [stampedAgentToolsMcpServers ?? {}, stampedSessionMcpServers],
+			// The Maskin session key goes only to the Maskin API address, the Claude login token only
+			// to the model host. A plain-http API address (local development) keeps the key real.
+			platformKeys: [
+				{ name: 'MASKIN_API_KEY', hosts: hostsForMaskinApi(maskinApiUrl) },
+				{ name: 'CLAUDE_OAUTH_ACCESS_TOKEN', hosts: [...CLAUDE_TOKEN_HOSTS] },
+			],
+		})
+		// The guard count the bet reads: real third-party keys put in the box, and stand-ins. Names
+		// only, never a value.
+		logger.info('Session launch keys', {
+			sessionId: session.id,
+			workspaceId: session.workspaceId,
+			...keyPlan.counts,
+			realKeyNames: keyPlan.keptReal.map((k) => k.name),
+		})
+
 		// One start log for both launch paths (local launchContainer and the
 		// production buildStartRequest), with every value redacted: see redactLaunchEnv.
 		logger.info('Session launch env built', {
 			sessionId: session.id,
 			workspaceId: session.workspaceId,
 			env: redactLaunchEnv(envVars),
+			hiddenKeys: keyPlan.secrets.map((x) => x.name),
 		})
 
 		return {
 			image,
-			env: envVars,
+			env: keyPlan.env,
+			secrets: keyPlan.secrets,
 			memoryMib,
 			cpus,
 			cpuShares,
@@ -4842,6 +4930,21 @@ ${cont.continues_prompt}
 		}
 	}
 
+	/** True when this run carries a work item and its workspace has the work judge on. Best effort. */
+	private async workJudgeOn(session: typeof sessions.$inferSelect): Promise<boolean> {
+		if (!session.workItemId) return false
+		try {
+			const [ws] = await this.db
+				.select({ settings: workspaces.settings })
+				.from(workspaces)
+				.where(eq(workspaces.id, session.workspaceId))
+				.limit(1)
+			return readWorkJudgeMode(ws?.settings) !== 'off'
+		} catch {
+			return false
+		}
+	}
+
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,
@@ -4887,6 +4990,8 @@ ${cont.continues_prompt}
 
 	private async buildKeychainEnv(
 		session: typeof sessions.$inferSelect,
+		/** Filled with each injected key's provider and config (its allowed sites), by env var name. */
+		meta?: Map<string, SavedKeyMeta>,
 	): Promise<Record<string, string>> {
 		const env: Record<string, string> = {}
 		// A workspace that has moved keeps its access in grants, not in the old tables the SQL below
@@ -4899,6 +5004,8 @@ ${cont.continues_prompt}
 				displayName: integrations.displayName,
 				providerMode: integrations.providerMode,
 				moved: movedSql,
+				provider: integrations.provider,
+				config: integrations.config,
 			})
 			.from(integrations)
 			.where(
@@ -4959,6 +5066,10 @@ ${cont.continues_prompt}
 					requestId: `launch:${session.id}:${row.id}`,
 				})
 				env[name] = credential.value
+				meta?.set(name, {
+					provider: row.provider ?? null,
+					config: (row.config as SavedKeyMeta['config']) ?? null,
+				})
 			} catch (err) {
 				// Undone, or its grants changed, between the query and the read. Either way
 				// this session does not get it.
@@ -5095,7 +5206,11 @@ ${cont.continues_prompt}
 		containerName?: string,
 	): Promise<string> {
 		const spec = await this.buildLaunchSpec(session)
-		const envVars = { ...spec.env }
+		// No sandbox engine on this path, so a key that would be a stand-in stays an env value.
+		const envVars = {
+			...spec.env,
+			...Object.fromEntries(spec.secrets.map((x) => [x.name, x.value])),
+		}
 		const name = containerName ?? `anko-session-${session.id.slice(0, 8)}`
 
 		// Ensure the image exists — rebuild if it was pruned or lost. Shares an
@@ -5825,10 +5940,6 @@ ${cont.continues_prompt}
 			})
 		}
 
-		if (status === 'completed' && llmRoute === LLM_ROUTE_MASKIN_PLAN) {
-			await this.debitCreditIfApplicable(session.workspaceId, session.actorId, sessionId)
-		}
-
 		const terminalLog = `Session ${userStopped ? 'stopped' : status} with exit code ${exitCode}`
 		try {
 			await this.insertSystemLog(sessionId, terminalLog)
@@ -5966,7 +6077,7 @@ ${cont.continues_prompt}
 			const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 			await debitCreditForSession({ db: this.db, workspaceId, sessionId, actorId, wsSettings })
 		} catch (err) {
-			logger.warn('Failed to debit usage credits', { sessionId, workspaceId, error: String(err) })
+			logger.error('Failed to debit usage credits', { sessionId, workspaceId, error: String(err) })
 		}
 	}
 
@@ -6406,7 +6517,21 @@ ${cont.continues_prompt}
 		// a credit balance that covers the overage. The wording is the same either way.
 		const stopReason = 'your plan is used up'
 		if (canUseCreditBalance(plan, billing)) {
-			const costCentsNeeded = totalUsedCents - capCents
+			// What this session will be charged when it ends, by the same rule as the debit
+			// (`chargeableOverageCents`): its own spend since it was last billed, capped at the
+			// overage still unbilled. Comparing the whole period overage with the balance would
+			// count overage that was never charged (and never will be) and stop a session that
+			// the balance covers.
+			const [accountedCents, billedCents] = await Promise.all([
+				getAccountedOverageCents(this.db, session.workspaceId, periodStartMs),
+				getSessionBilledCents(this.db, session.id),
+			])
+			const costCentsNeeded = chargeableOverageCents({
+				usedCents: totalUsedCents,
+				capCents,
+				accountedCents,
+				ownSpendCents: Math.ceil(sessionUsageCents(session) + liveCents) - billedCents,
+			})
 			if (costCentsNeeded <= creditBalanceCents(billing)) return
 		}
 
@@ -8501,11 +8626,6 @@ ${cont.continues_prompt}
 					error: String(err),
 				}),
 			)
-		}
-
-		const remoteLlmRoute = (updated.config as Record<string, unknown>)?.llm_route
-		if (status === 'completed' && remoteLlmRoute === LLM_ROUTE_MASKIN_PLAN) {
-			await this.debitCreditIfApplicable(updated.workspaceId, updated.actorId, sessionId)
 		}
 
 		// Terminal system log is required for SSE /logs/stream clients to close.

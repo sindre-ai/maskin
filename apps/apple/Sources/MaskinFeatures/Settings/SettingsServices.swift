@@ -151,9 +151,12 @@ struct SettingsServices {
 	}
 
 	func membersStore() -> MembersStore {
-		MembersStore(
+		let workspaces = environment.workspaces
+		return MembersStore(
 			api: source ?? NoSettingsSource(), workspaceId: workspaceId ?? "", currentRole: role,
-			currentActorId: actorId)
+			currentActorId: actorId, billingOwnerId: workspace?.billingOwnerId,
+			billingOwnerAPI: workspaceId == nil ? nil : APIBillingOwnerSource(http: http),
+			refreshWorkspaces: { await workspaces.refresh() })
 	}
 
 	func integrationsStore() -> IntegrationsStore {
