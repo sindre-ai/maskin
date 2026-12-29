@@ -38,11 +38,13 @@ rec="$HOME/.maskin-fetched"
 before=$(free_mb)
 if [ "$MODE" = check ] && [ "$before" -ge "$LOW_MB" ]; then exit 0; fi
 me=$(id -u)
-# Everything a running program has open or was started with, as one text to search in.
+# Everything a running program has open or was started with, as one text to search in. One ls
+# per program (not one readlink per open file), and ls goes on past a path it cannot read, which
+# a single readlink over every path does not on every system.
 used=$({
   cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' '
   echo
-  readlink /proc/[0-9]*/cwd /proc/[0-9]*/fd/* 2>/dev/null
+  for p in /proc/[0-9]*; do ls -ld "$p/cwd" "$p"/fd/* 2>/dev/null; done
 })
 # remove <folder>: only when nothing in it changed in AGE_MIN minutes, nothing running uses it,
 # and no file fetched onto the computer is kept in it.
