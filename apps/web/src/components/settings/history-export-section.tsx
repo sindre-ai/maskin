@@ -25,7 +25,7 @@ export function HistoryExportSection() {
 			</p>
 			<div className="divide-y divide-border-subtle border-y border-border-subtle">
 				<div className="flex flex-col gap-3 px-2 py-3.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-					<div className="flex flex-col gap-2 sm:flex-row">
+					<div className="flex flex-col gap-2 sm:flex-row md:flex-col lg:flex-row">
 						<Input
 							type="date"
 							value={from}

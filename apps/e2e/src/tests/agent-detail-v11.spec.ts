@@ -67,23 +67,28 @@ test.describe('Agent detail v11 — tabs, crumb bar, banners', () => {
 			}
 			await expect(page).toHaveURL(/tab=computer/)
 
-			// The retired Sessions link lands on Overview, the first tab.
+			// The retired Sessions link lands on Overview, the first tab. Below 640px the tab
+			// strip is hidden and Overview lists the sections instead.
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}?tab=sessions`)
-			await expect(page.getByRole('tab', { name: /^Overview/ })).toHaveAttribute(
-				'aria-selected',
-				'true',
-				{ timeout: 10_000 },
-			)
-			await expect(page.getByRole('tab', { name: /^Sessions/ })).toHaveCount(0)
+			if (vp.width < 640) {
+				await expect(page.getByRole('navigation', { name: 'Agent sections' })).toBeVisible({
+					timeout: 10_000,
+				})
+			} else {
+				await expect(page.getByRole('tab', { name: /^Overview/ })).toHaveAttribute(
+					'aria-selected',
+					'true',
+					{ timeout: 10_000 },
+				)
+				await expect(page.getByRole('tab', { name: /^Sessions/ })).toHaveCount(0)
+			}
 			await expectNoHorizontalOverflow(page)
 
 			// The tab is in the URL, so a reload and a shared link land on it.
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}?tab=setup`)
-			await expect(page.getByRole('tab', { name: /^Setup/ })).toHaveAttribute(
-				'aria-selected',
-				'true',
-				{ timeout: 10_000 },
-			)
+			await expect(page.getByRole('region', { name: 'System prompt' })).toBeVisible({
+				timeout: 10_000,
+			})
 		})
 
 		test(`trigger switch persists and empty state offers New trigger @ ${vp.label}`, async ({
