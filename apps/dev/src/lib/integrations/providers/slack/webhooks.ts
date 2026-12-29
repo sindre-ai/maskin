@@ -71,11 +71,16 @@ export const slackEventNormalizer: CustomEventNormalizer = (payload, _headers) =
 		}
 	}
 
+	// Slack's legacy verification token rides on the envelope. Requests are
+	// verified by signature, nothing reads it, and it must not be stored in
+	// event data.
+	const { token: _token, ...storedData } = data
+
 	return {
 		entityType,
 		action: mapped.action,
 		installationId: teamId,
-		data: data,
+		data: storedData,
 	}
 }
 

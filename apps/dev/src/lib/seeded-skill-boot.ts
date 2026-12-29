@@ -3,9 +3,11 @@ import { sql } from 'drizzle-orm'
 import type { AgentStorageManager } from '../services/agent-storage'
 import {
 	MANAGED_CHIEF_OF_STAFF_SKILLS,
+	MANAGED_INTEGRATION_SKILLS,
 	type SeededSkillBackfillResult,
 	type SeededSkillUpdateResult,
 	backfillChiefOfStaffSkill,
+	backfillIntegrationSkill,
 	updateUnchangedSeededSkills,
 } from '../services/seeded-skill-sync'
 import { logger } from './logger'
@@ -31,7 +33,9 @@ export type SeededSkillBootOutcome =
 	| { status: 'failed' }
 
 /**
- * Startup sync of the seeded Chief of Staff skills, with nobody switching anything on.
+ * Startup sync of the seeded skills, with nobody switching anything on: the Chief of Staff skills
+ * (attached to Chief of Staff) and the integration skills (attached to nobody, staged for any agent
+ * with access to the integration).
  *
  * Per skill, in this order:
  * 1. Backfill, once per database: every existing workspace without the skill gets it. The marker
@@ -56,13 +60,24 @@ export async function runSeededSkillSyncOnBoot(
 			const results: SeededSkillBootResult[] = []
 			let incomplete = false
 
-			for (const skill of MANAGED_CHIEF_OF_STAFF_SKILLS) {
+			const managed = [
+				...MANAGED_CHIEF_OF_STAFF_SKILLS.map((skill) => ({
+					skill,
+					backfillSkill: backfillChiefOfStaffSkill,
+				})),
+				...MANAGED_INTEGRATION_SKILLS.map((skill) => ({
+					skill,
+					backfillSkill: backfillIntegrationSkill,
+				})),
+			]
+
+			for (const { skill, backfillSkill } of managed) {
 				const marker = `${SEEDED_SKILL_BACKFILL_MARKER_PREFIX}${skill.name}`
 				const done = await tx.execute(sql`SELECT 1 FROM "_migrations" WHERE "name" = ${marker}`)
 
 				let backfill: SeededSkillBackfillResult | 'already_done' = 'already_done'
 				if (done.length === 0) {
-					backfill = await backfillChiefOfStaffSkill(db, agentStorage, skill)
+					backfill = await backfillSkill(db, agentStorage, skill)
 					if (backfill.failed > 0) {
 						incomplete = true
 						logger.warn('Seeded skill backfill incomplete; retrying next boot', {

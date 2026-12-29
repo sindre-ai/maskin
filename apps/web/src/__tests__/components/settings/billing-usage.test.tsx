@@ -12,7 +12,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 		api: {
 			actors: { list: vi.fn() },
 			sessions: { usage: vi.fn() },
-			billing: { usage: vi.fn() },
+			billing: { usage: vi.fn(), usageBreakdown: vi.fn() },
 		},
 	}
 })
@@ -27,6 +27,7 @@ import {
 import { api } from '@/lib/api'
 
 const billingUsage = vi.mocked(api.billing.usage)
+const usageBreakdown = vi.mocked(api.billing.usageBreakdown)
 
 function buildUsage(overrides: Partial<WorkspaceModelUsage> = {}): WorkspaceModelUsage {
 	return {
@@ -207,9 +208,26 @@ describe('percent display', () => {
 		).toBeInTheDocument()
 	})
 
-	it('lists each agent by its percent of the plan and sessions, with no cost and no tokens', async () => {
-		// A $25 limit with $12.50 used: the agents' $10 and $2.50 are 40% and 10% of the plan.
+	function withBreakdown(
+		used: number,
+		rows: { id: string | null; name: string; usd_cents: number }[],
+		other = 0,
+	) {
+		usageBreakdown.mockResolvedValue({
+			usd_cents_used: used,
+			by_agent: { rows, other_usd_cents: other },
+			by_model: { rows: [], other_usd_cents: 0 },
+			by_flow: { rows: [], other_usd_cents: 0 },
+		})
+	}
+
+	it('lists each agent as a slice of the headline percent, with no cost and no tokens', async () => {
+		// $12.50 of a $25 limit is 50% on the headline; the agents' $10 and $2.50 are 40% and 10%.
 		withBilling(1250, 2500)
+		withBreakdown(1250, [
+			{ id: 'a-1', name: 'Research Agent', usd_cents: 1000 },
+			{ id: 'a-2', name: 'Ops Agent', usd_cents: 250 },
+		])
 		render(
 			<PlanPercentProvider value>
 				<BillingUsageDetails usage={buildUsage()} workspaceId="ws-1" />
@@ -219,30 +237,43 @@ describe('percent display', () => {
 
 		expect(await screen.findByText('40%')).toBeInTheDocument()
 		expect(screen.getByText('10%')).toBeInTheDocument()
-		expect(screen.getByText('4 sessions')).toBeInTheDocument()
 		expect(await screen.findByText('50% of plan used')).toBeInTheDocument()
-		expect(screen.queryByText(/\$|tokens/)).not.toBeInTheDocument()
+		expect(screen.queryByText(/\$|tokens|sessions/)).not.toBeInTheDocument()
+	})
+
+	it('keeps the rows adding up to the headline once spend is past the cap', async () => {
+		// $25.76 spent against a $10.43 cap: the headline stops at 100%, so the rows split 100%, not 247%.
+		withBilling(2576, 1043)
+		withBreakdown(
+			2576,
+			[
+				{ id: 'a-1', name: 'Knowledge Author', usd_cents: 1288 },
+				{ id: 'a-2', name: 'Gig Scout', usd_cents: 644 },
+			],
+			644,
+		)
+		render(
+			<PlanPercentProvider value>
+				<BillingUsageDetails usage={buildUsage()} workspaceId="ws-1" />
+			</PlanPercentProvider>,
+			{ wrapper: TestWrapper },
+		)
+
+		expect(await screen.findByText('50%')).toBeInTheDocument()
+		expect(screen.getAllByText('25%')).toHaveLength(2)
+		expect(screen.getByText('Other agents')).toBeInTheDocument()
+		expect(screen.getByText('100% of plan used')).toBeInTheDocument()
 	})
 
 	it('writes a small agent share as <1% and shows a dash while the plan limit is unknown', async () => {
 		withBilling(1250, 2500)
+		withBreakdown(1250, [
+			{ id: 'a-1', name: 'Big Agent', usd_cents: 1249 },
+			{ id: 'a-2', name: 'Tiny Agent', usd_cents: 1 },
+		])
 		const { unmount } = render(
 			<PlanPercentProvider value>
-				<BillingUsageDetails
-					workspaceId="ws-1"
-					usage={buildUsage({
-						rows: [
-							{
-								id: 'a-1',
-								name: 'Tiny Agent',
-								type: 'agent',
-								costUsd: 0.01,
-								sessions: 1,
-								tokens: 5,
-							},
-						],
-					})}
-				/>
+				<BillingUsageDetails usage={buildUsage()} workspaceId="ws-1" />
 			</PlanPercentProvider>,
 			{ wrapper: TestWrapper },
 		)

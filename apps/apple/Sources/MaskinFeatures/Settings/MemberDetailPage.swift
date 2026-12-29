@@ -14,6 +14,7 @@ struct MemberDetailPage: View {
 	var canMessage = true
 	@Environment(\.dismiss) private var dismiss
 	@State private var confirmRemove = false
+	@State private var confirmBilling = false
 
 	var body: some View {
 		if let member = store.members.first(where: { $0.id == memberID }) {
@@ -28,6 +29,11 @@ struct MemberDetailPage: View {
 				PageCard(rows: roleRows(member))
 				PageGroupLabel(text: "Access")
 				PageCard(rows: accessRows(member))
+				let billing = billingRows(member)
+				if !billing.isEmpty {
+					PageGroupLabel(text: "Billing")
+					PageCard(rows: billing)
+				}
 				if let error = store.actionError { FormError(error) }
 				if store.canRemove(member) {
 					Button("Remove from workspace", role: .destructive) { confirmRemove = true }
@@ -45,6 +51,14 @@ struct MemberDetailPage: View {
 						.accessibilityLabel("Message \(member.name)")
 					}
 				}
+			}
+			.confirmationDialog(
+				"Make \(member.name) the billing owner?", isPresented: $confirmBilling,
+				titleVisibility: .visible
+			) {
+				Button(BillingOwnerCopy.action) { Task { await store.makeBillingOwner(member) } }
+			} message: {
+				Text(BillingOwnerCopy.confirmation(firstName: BillingOwnerCopy.firstName(member.name)))
 			}
 			.confirmationDialog(
 				"Remove \(member.name)?", isPresented: $confirmRemove, titleVisibility: .visible
@@ -75,6 +89,29 @@ struct MemberDetailPage: View {
 					? { Task { await store.setRole(choice.role, for: member) } }
 					: nil)
 		}
+	}
+
+	/// Who holds billing, and the action that hands it on. Only the billing owner sees the action,
+	/// on another person's page. The server refuses anyone else and says why.
+	private func billingRows(_ member: WorkspaceMember) -> [PageRowModel] {
+		let first = BillingOwnerCopy.firstName(member.name)
+		if store.isBillingOwner(member) {
+			return [
+				PageRowModel(
+					id: "billing-owner", title: "Billing owner",
+					subtitle: BillingOwnerCopy.currentOwner(
+						name: member.name, isYou: member.actorId == store.currentActorId),
+					accessory: .check)
+			]
+		}
+		guard store.canMakeBillingOwner(member) else { return [] }
+		let canAct = !store.busyIDs.contains(member.id)
+		return [
+			PageRowModel(
+				id: "make-billing-owner", title: BillingOwnerCopy.action,
+				subtitle: BillingOwnerCopy.explainer(firstName: first),
+				action: canAct ? { confirmBilling = true } : nil)
+		]
 	}
 
 	/// What the role allows. Every member can edit items and use agents; managers also run people

@@ -45,6 +45,8 @@ struct ConversationListView: View {
 	@State private var undoOffer: UndoOffer?
 	@State private var expandedPeople: Set<String> = []
 	@State private var expandedSections: Set<String> = []
+	/// "Show all pinned" was tapped: the Pinned section lists every pinned chat, not the first four.
+	@State private var pinnedExpanded = false
 	@State private var menuTarget: TeamRowMenuTarget?
 	@State private var deleteTarget: DeleteTarget?
 
@@ -336,10 +338,16 @@ struct ConversationListView: View {
 		if store.phase != .loaded, store.conversations.isEmpty {
 			ChatListSkeleton().plainRow()
 		}
-		ForEach(groups) { group in
+		let pinnedCut = ChatListLayout.collapsingPinned(groups, expanded: pinnedExpanded)
+		ForEach(pinnedCut.groups) { group in
 			Section {
 				ForEach(group.items) { c in
 					v2Row(c, isLast: c.id == groups.last?.items.last?.id, now: now)
+				}
+				if group.section == .pinned, pinnedCut.hidden > 0 {
+					pinnedToggle(label: "Show all pinned", detail: "\(pinnedCut.hidden) more", symbol: "chevron.down")
+				} else if group.section == .pinned, pinnedExpanded, group.items.count > ChatListLayout.pinnedLimit {
+					pinnedToggle(label: "Show fewer pinned", detail: nil, symbol: "chevron.up")
 				}
 			} header: {
 				if !group.label.isEmpty { ChatListGroupHeader(label: group.label) }
@@ -348,6 +356,33 @@ struct ConversationListView: View {
 		if groups.isEmpty, store.phase == .loaded {
 			EmptyState(symbol: "tray", title: store.listFilter.emptyText).plainRow()
 		}
+	}
+
+	/// The row at the end of a long Pinned section: opens it to every pinned chat, or folds it back.
+	private func pinnedToggle(label: String, detail: String?, symbol: String) -> some View {
+		Button {
+			withAnimation(MaskinMotion.standard) { pinnedExpanded.toggle() }
+		} label: {
+			HStack(spacing: MaskinSpace.s4) {
+				Text(label)
+					.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .semibold, relativeTo: .subheadline))
+					.foregroundStyle(MaskinColor.ink)
+				if let detail {
+					Text(detail)
+						.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
+						.foregroundStyle(MaskinColor.ink4)
+				}
+				Spacer(minLength: 0)
+				Image(systemName: symbol)
+					.maskinSymbol(MaskinFontSize.t13, weight: .semibold)
+					.foregroundStyle(MaskinColor.ink5)
+					.accessibilityHidden(true)
+			}
+			.frame(minHeight: MaskinSpace.touchMin)
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.maskinPressed)
+		.plainRow(insets: EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: 0, trailing: MaskinSpace.s9))
 	}
 
 	private func v2Row(_ c: ConversationSummary, isLast: Bool, now: Date) -> some View {

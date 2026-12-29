@@ -37,18 +37,31 @@ enum ThreadNav {
 		return shown.count > 3 ? "\(names) +\(shown.count - 3)" : names
 	}
 
-	/// The chat's own title when it is a one-to-one with a custom topic (not the person's name or
-	/// the default made from names); nil otherwise, so the nav bar falls back to `title`.
+	/// The chat's own title when it has one: a custom topic in a one-to-one or in a group ("Daily
+	/// Commitments"), not the person's name or a list made from names; nil otherwise, so the nav bar
+	/// falls back to `title`. The people go on the line under it, and may truncate there.
 	static func topic(
 		chatTitle: String, participants: [ChatParticipant], currentActorID: String, flow: ChatFlowContext?
 	) -> String? {
 		guard flow == nil else { return nil }
 		let others = participants.filter { $0.id != currentActorID }
-		guard others.count == 1 else { return nil }
+		guard !others.isEmpty else { return nil }
 		let names = others.map(\.name)
 		let title = chatTitle.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !title.isEmpty, title != ThreadLayout.defaultTitle(for: names), !names.contains(title) else { return nil }
+		guard !isNameList(title, among: participants.map(\.name)) else { return nil }
 		return ChatPreviewText.plain(title)
+	}
+
+	/// "Magnus, Commitment Coach" or "Magnus, Sam +2": a title that is only a list of the chat's own
+	/// people, which is the default and says nothing the people line does not.
+	static func isNameList(_ title: String, among names: [String]) -> Bool {
+		let parts = title.components(separatedBy: ", ").map { part -> String in
+			// A trailing "+N" on the last name ("Sam +2") is the default's way of cutting a long list.
+			guard let plus = part.range(of: #" \+\d+$"#, options: .regularExpression) else { return part }
+			return String(part[..<plus.lowerBound])
+		}
+		return parts.count > 1 && parts.allSatisfy { names.contains($0) }
 	}
 
 	/// `typing…` / `replying…` / `working` while anyone is live; otherwise `{flow} flow` for a flow
