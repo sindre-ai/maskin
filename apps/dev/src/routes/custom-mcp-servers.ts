@@ -28,8 +28,8 @@ import {
 	referencedVars,
 } from '../lib/integrations/custom-mcp-keychain'
 import { captureToolBaseline } from '../lib/integrations/tool-baseline'
-import { OldTablesReadOnly, isWorkspaceMoved } from '../lib/mandates/moved-marker'
 import { markChangedTools } from '../lib/integrations/tool-changes'
+import { OldTablesReadOnly, isWorkspaceMoved } from '../lib/mandates/moved-marker'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
 	assertWorkspaceWriterRole,
