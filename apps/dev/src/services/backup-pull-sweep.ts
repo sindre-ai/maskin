@@ -223,18 +223,18 @@ export class BackupPullSweep {
 					SELECT count(*)::int FROM sessions p
 					WHERE p.initiated_from_object_id = o.id
 					AND p.config -> 'backup_pull' ->> 'status' = o.status
-					AND p.created_at > ${dayAgo}
+					AND p.created_at > ${dayAgo.toISOString()}::timestamptz
 				) AS "pullsToday"
 			FROM objects o
 			LEFT JOIN actors a ON a.id = o.driver
 			WHERE o.type = 'task'
 			AND o.status IN ('in_progress', 'in_review', 'validated')
-			AND o.updated_at <= ${cutoff}
+			AND o.updated_at <= ${cutoff.toISOString()}::timestamptz
 			AND (o.status <> 'in_progress' OR a.type = 'agent')
 			AND NOT EXISTS (
 				SELECT 1 FROM sessions s
 				WHERE s.initiated_from_object_id = o.id
-				AND (s.status NOT IN (${terminal}) OR s.completed_at > ${cutoff} OR s.updated_at > ${cutoff})
+				AND (s.status NOT IN (${terminal}) OR s.completed_at > ${cutoff.toISOString()}::timestamptz OR s.updated_at > ${cutoff.toISOString()}::timestamptz)
 			)
 			AND (
 				o.active_session_id IS NULL
@@ -366,7 +366,7 @@ export class BackupPullSweep {
 			SELECT id FROM events
 			WHERE action = ${BACKUP_PULL_CAPPED_ACTION}
 			AND entity_id = ${candidate.taskId}
-			AND created_at > ${dayAgo}
+			AND created_at > ${dayAgo.toISOString()}::timestamptz
 			LIMIT 1
 		`)) as unknown as Array<{ id: number } | undefined>
 		if (already) return
