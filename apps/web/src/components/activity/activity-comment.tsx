@@ -16,6 +16,7 @@ import { AgentOutput } from '../shared/agent-output'
 import { AiBadge } from '../shared/ai-badge'
 import { AttachedFileCard } from '../shared/attached-file-card'
 import { RelativeTime } from '../shared/relative-time'
+import { ViaChip } from '../shared/via-chip'
 import { ViewerTooltip } from '../shared/viewer-tooltip'
 import { CommentDecisionBlock } from './comment-decision-block'
 import { CommentEditBox } from './comment-edit-box'
@@ -187,6 +188,8 @@ function CommentRow({
 			{actor.name}
 		</button>
 	)
+	// A person's comment an outside tool wrote for them (agents speak for themselves).
+	const viaEl = actor && !isAgent ? <ViaChip via={event.data?.via} className="ml-1" /> : null
 
 	return (
 		<>
@@ -228,6 +231,7 @@ function CommentRow({
 					{isBubble ? (
 						<>
 							{nameEl}
+							{viaEl}
 							<RelativeTime
 								date={event.createdAt}
 								className="mx-1.5 font-mono text-[10px] tabular-nums text-border-strong"
@@ -242,6 +246,7 @@ function CommentRow({
 						<div className="flex items-baseline gap-2">
 							<div className="min-w-0 flex flex-1 items-baseline gap-1.5 flex-wrap">
 								{nameEl}
+								{viaEl}
 								{isDecisionPoint && (
 									<span className="text-[10px] font-medium leading-none px-1.5 py-0.5 rounded-full bg-accent text-accent-foreground">
 										Needs you

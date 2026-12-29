@@ -39,6 +39,7 @@ import { events, actors, objects, sessions, workspaceMembers } from '@maskin/db/
 import { postComment } from '../lib/comments'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
+import { planRetry } from './retry-prompt'
 import { SessionNotAdmittedError } from './self-start-limits'
 import { TERMINAL_STATUSES, startSession } from './session-lifecycle'
 
@@ -160,11 +161,24 @@ export class TaskSessionRestarter {
 			const attempt = restarts + 1
 			// The self-start gate may refuse (cap in a row, back-off, the agent's daily budget). That is
 			// a decision with its own note and event, so the restart simply does not happen.
+			const plan = await planRetry(this.db, {
+				workspaceId: candidate.workspaceId,
+				sessionId: candidate.id,
+				actorId: candidate.actorId,
+				actionPrompt: restartPrompt(candidate, attempt),
+				failure: {
+					reasonCode: 'ended_early',
+					reasonLine: 'The session ended while the task was still in progress.',
+				},
+				coding: true,
+			})
 			const handle = await startSession({
 				workspaceId: candidate.workspaceId,
 				actorId: candidate.actorId,
 				callerKind: 'internal',
-				actionPrompt: restartPrompt(candidate, attempt),
+				// Same block the retry scheduler and the Restart button add: what ended it, and the note it left.
+				actionPrompt: plan.actionPrompt,
+				retryOfWorkItemId: plan.retryOfWorkItemId,
 				config: { task_restart: { of_session_id: candidate.id, attempt } },
 				triggerId: candidate.triggerId ?? undefined,
 				initiatedFromObjectId: candidate.taskId,

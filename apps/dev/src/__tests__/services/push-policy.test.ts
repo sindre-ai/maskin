@@ -52,7 +52,7 @@ const card = (over: Partial<RecentPush> = {}) =>
 
 const run = (
 	n: PolicyNotification,
-	opts: { prefs?: PushPrefs; recentPushes?: RecentPush[]; now?: Date; dayCap?: boolean } = {},
+	opts: { prefs?: PushPrefs; recentPushes?: RecentPush[]; now?: Date } = {},
 ) =>
 	evaluatePush({
 		notification: n,
@@ -60,7 +60,6 @@ const run = (
 		prefs: opts.prefs ?? DEFAULT_PUSH_PREFS,
 		now: opts.now ?? NOW,
 		recentPushes: opts.recentPushes ?? [],
-		dayCap: opts.dayCap,
 	})
 
 describe('pushCategoryOf', () => {
@@ -302,8 +301,7 @@ describe('rate limits', () => {
 			Array.from({ length: n }, (_, i) =>
 				recent({ category, at: NOW.getTime() - (i + 1) * 60 * MIN }),
 			)
-		const runFlow = (recentPushes: RecentPush[], dayCap = true) =>
-			run(flow, { dayCap, recentPushes, prefs: flowOn })
+		const runFlow = (recentPushes: RecentPush[]) => run(flow, { recentPushes, prefs: flowOn })
 		const ask = note({ type: 'needs_input' })
 
 		it('is three a day', () => {
@@ -326,29 +324,22 @@ describe('rate limits', () => {
 			expect(runFlow(old).action).toBe('send')
 		})
 
-		it('does nothing when the flag is off', () => {
-			expect(runFlow(sentToday(8), false).action).toBe('send')
-			expect(run(ask, { dayCap: false, recentPushes: sentToday(8, 'needs_you') }).action).toBe(
-				'send',
-			)
-		})
-
 		it('holds an Ask card past the cap and counts Ask cards that already went out', () => {
 			const asks = sentToday(LIMITS.pushesPerDay, 'needs_you')
-			expect(run(ask, { dayCap: true, recentPushes: asks })).toMatchObject({
+			expect(run(ask, { recentPushes: asks })).toMatchObject({
 				action: 'skip',
 				reason: 'rate-limit-push-day',
 				capHit: true,
 			})
 			// Two Ask cards plus one other push use up the three.
 			const mixed = [...sentToday(2, 'needs_you'), ...sentToday(1, 'flow_activity')]
-			expect(run(ask, { dayCap: true, recentPushes: mixed }).reason).toBe('rate-limit-push-day')
+			expect(run(ask, { recentPushes: mixed }).reason).toBe('rate-limit-push-day')
 			expect(runFlow(asks).reason).toBe('rate-limit-push-day')
 		})
 
 		it('holds a decision card the same way', () => {
 			const decision = forYouNote({ priority: 'critical' })
-			expect(run(decision, { dayCap: true, recentPushes: sentToday(3, 'needs_you') }).reason).toBe(
+			expect(run(decision, { recentPushes: sentToday(3, 'needs_you') }).reason).toBe(
 				'rate-limit-push-day',
 			)
 		})
@@ -356,10 +347,10 @@ describe('rate limits', () => {
 		it('lets a push for a deadline inside a few hours go out while the cap has room', () => {
 			const due = new Date(NOW.getTime() + 2 * 60 * MIN).toISOString()
 			const urgent = forYouNote({ due_at: due })
-			expect(run(urgent, { dayCap: true, recentPushes: sentToday(2, 'needs_you') }).action).toBe(
+			expect(run(urgent, { recentPushes: sentToday(2, 'needs_you') }).action).toBe(
 				'send',
 			)
-			expect(run(urgent, { dayCap: true, recentPushes: sentToday(3, 'needs_you') }).action).toBe(
+			expect(run(urgent, { recentPushes: sentToday(3, 'needs_you') }).action).toBe(
 				'skip',
 			)
 		})
@@ -369,20 +360,18 @@ describe('rate limits', () => {
 			const chatter = sentToday(8, 'conversation')
 			// Spread over the day so the hourly chat limit is not the thing under test.
 			const spread = chatter.map((r, i) => ({ ...r, at: NOW.getTime() - (i + 1) * 120 * MIN }))
-			expect(run(conv, { dayCap: true, recentPushes: spread }).action).toBe('send')
+			expect(run(conv, { recentPushes: spread }).action).toBe('send')
 			expect(runFlow(spread).action).toBe('send')
-			expect(run(ask, { dayCap: true, recentPushes: spread }).action).toBe('send')
+			expect(run(ask, { recentPushes: spread }).action).toBe('send')
 			// Even with the cap used up by other pushes, a reply still arrives.
-			expect(run(conv, { dayCap: true, recentPushes: sentToday(5, 'needs_you') }).action).toBe(
+			expect(run(conv, { recentPushes: sentToday(5, 'needs_you') }).action).toBe(
 				'send',
 			)
 		})
 
 		it('never holds a message a person wrote', () => {
 			const human = note({ metadata: { push_category: 'flow_activity', from_human: true } })
-			expect(run(human, { dayCap: true, recentPushes: sentToday(8), prefs: flowOn }).action).toBe(
-				'send',
-			)
+			expect(run(human, { recentPushes: sentToday(8), prefs: flowOn }).action).toBe('send')
 		})
 
 		it('counts a banner refresh of the same For You rollup once', () => {
@@ -397,7 +386,7 @@ describe('rate limits', () => {
 				}),
 			)
 			// Three refreshes of one banner are one buzz, so the cap has room left.
-			expect(run(ask, { dayCap: true, recentPushes: rollups }).action).toBe('send')
+			expect(run(ask, { recentPushes: rollups }).action).toBe('send')
 		})
 	})
 
@@ -684,8 +673,7 @@ describe('floors only: pushes for a hard floor or a near deadline', () => {
 			hasDecision: true,
 			card: cardOf({ kind: 'exception' }),
 			floorsOnly: true,
-			dayCap: true,
-		})
+					})
 		expect(v).toMatchObject({ action: 'skip', capHit: true, heldReason: 'day_cap' })
 	})
 })

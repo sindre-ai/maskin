@@ -1,7 +1,9 @@
 import {
+	agentPercentOfHeadline,
 	costPercentOfPlan,
 	formatPlanPercent,
 	periodEndLabel,
+	planPeriodLabel,
 	planUsageState,
 } from '@/lib/plan-usage'
 import { describe, expect, it } from 'vitest'
@@ -88,5 +90,37 @@ describe('costPercentOfPlan and formatPlanPercent', () => {
 		expect(formatPlanPercent(0)).toBe('0%')
 		expect(costPercentOfPlan(1, null)).toBeNull()
 		expect(formatPlanPercent(null)).toBe('—')
+	})
+})
+
+describe('planPeriodLabel', () => {
+	const now = Date.parse('2026-12-28T10:00:00Z')
+
+	it('says since the billing period start, not the calendar month', () => {
+		const start = Date.parse('2026-12-04T00:00:00Z') / 1000
+		const label = planPeriodLabel(
+			{ period_start: start, period_resets_in_ms: Date.parse('2027-01-04T00:00:00Z') - now },
+			now,
+		)
+		expect(label).toBe('since 4 Dec · resets 4 Jan')
+	})
+
+	it('is null for the one-time Free budget and before the read has loaded', () => {
+		expect(planPeriodLabel({ period_start: null, period_resets_in_ms: null }, now)).toBeNull()
+		expect(planPeriodLabel(undefined, now)).toBeNull()
+	})
+})
+
+describe('agentPercentOfHeadline', () => {
+	it('splits the headline percent by each agent share of the spend', () => {
+		// $25.76 spent against a $10.43 cap: the headline is 100%, so the rows share 100%, not 247%.
+		const rows = [1288, 644, 644].map((c) => agentPercentOfHeadline(c, 2576, 100) ?? 0)
+		expect(rows).toEqual([50, 25, 25])
+		expect(rows.reduce((a, b) => a + b, 0)).toBe(100)
+	})
+
+	it('is null when the headline or the spend is unknown', () => {
+		expect(agentPercentOfHeadline(10, 100, null)).toBeNull()
+		expect(agentPercentOfHeadline(10, 0, 50)).toBeNull()
 	})
 })

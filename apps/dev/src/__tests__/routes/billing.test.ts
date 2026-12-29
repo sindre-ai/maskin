@@ -23,6 +23,10 @@ vi.mock('../../lib/stripe', async () => {
 	}
 })
 
+vi.mock('../../lib/stripe-trial', () => ({
+	readStripeTrial: vi.fn(async () => null),
+}))
+
 import { capturePosthogEvent } from '../../lib/analytics/posthog'
 import { TRIAL_HARD_CAP_DEFAULT_USD_CENTS } from '../../lib/billing-defaults'
 import { _resetBillingUsageCache } from '../../lib/billing-usage-cache'
@@ -32,6 +36,7 @@ import {
 	createCheckoutSession,
 	createCreditCheckoutSession,
 } from '../../lib/stripe'
+import { readStripeTrial } from '../../lib/stripe-trial'
 import billingRoutes from '../../routes/billing'
 import { jsonRequest } from '../helpers'
 import { createTestApp } from '../setup'
@@ -396,6 +401,88 @@ describe('POST /api/billing/checkout', () => {
 		expect(res.status).toBe(400)
 	})
 
+	it.each([['active'], ['past_due']])(
+		'refuses checkout with 409 when the workspace has a %s subscription',
+		async (status) => {
+			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+			const workspaceId = randomUUID()
+			mockResults.select = [
+				{
+					id: workspaceId,
+					...OWNER_CALLER,
+					settings: {
+						billing: {
+							plan: 'standard',
+							status,
+							stripe_customer_id: 'cus_live',
+							stripe_subscription_id: 'sub_live',
+						},
+					},
+				},
+			]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/billing/checkout',
+					{
+						plan: 'pro',
+						success_url: 'https://app.test/success',
+						cancel_url: 'https://app.test/cancel',
+					},
+					{ 'X-Workspace-Id': workspaceId },
+				),
+			)
+
+			expect(res.status).toBe(409)
+			const body = await res.json()
+			expect(body.error.message).toContain('already has a subscription')
+			expect(createCheckoutSession).not.toHaveBeenCalled()
+		},
+	)
+
+	it.each([
+		[
+			'canceled with a stale subscription id',
+			{ status: 'canceled', stripe_subscription_id: 'sub_old' },
+		],
+		[
+			'incomplete, so the first payment can be retried',
+			{ status: 'incomplete', stripe_subscription_id: 'sub_new' },
+		],
+		['a trial with no subscription', { status: 'active', stripe_subscription_id: null }],
+	])('still starts checkout when the workspace is %s', async (_label, billing) => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [
+			{
+				id: workspaceId,
+				...OWNER_CALLER,
+				settings: { billing: { plan: 'trial', stripe_customer_id: 'cus_1', ...billing } },
+			},
+		]
+		vi.mocked(createCheckoutSession).mockResolvedValue({
+			id: 'cs_test_retry',
+			url: 'https://checkout.stripe.com/c/cs_test_retry',
+		} as Awaited<ReturnType<typeof createCheckoutSession>>)
+
+		const res = await app.request(
+			jsonRequest(
+				'POST',
+				'/api/billing/checkout',
+				{
+					plan: 'pro',
+					success_url: 'https://app.test/success',
+					cancel_url: 'https://app.test/cancel',
+				},
+				{ 'X-Workspace-Id': workspaceId },
+			),
+		)
+
+		expect(res.status).toBe(200)
+		expect(createCheckoutSession).toHaveBeenCalledTimes(1)
+	})
+
 	it('returns 500 when Stripe env is not configured', async () => {
 		clearEnv()
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
@@ -645,6 +732,50 @@ describe('GET /api/billing/usage', () => {
 		const oneDay = 24 * 60 * 60 * 1000
 		expect(body.period_resets_in_ms).toBeGreaterThan(22 * oneDay)
 		expect(body.period_resets_in_ms).toBeLessThan(24 * oneDay)
+	})
+
+	it('reports the Stripe trial of a paid plan, whose status still reads active', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		const trial = {
+			ends_at: 1_798_714_320,
+			first_charge: { amount_minor: 87_700, amount_excl_tax_minor: 87_700, currency: 'dkk' },
+		}
+		vi.mocked(readStripeTrial).mockResolvedValueOnce(trial)
+		mockResults.selectQueue = [
+			[
+				{
+					id: workspaceId,
+					settings: {
+						billing: {
+							plan: 'standard',
+							status: 'active',
+							stripe_customer_id: 'cus_x',
+							stripe_subscription_id: 'sub_x',
+						},
+					},
+				},
+			],
+			[],
+		]
+
+		const res = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }))
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body).toMatchObject({ plan: 'standard', status: 'active', trial })
+		expect(readStripeTrial).toHaveBeenCalledWith(expect.anything(), 'sub_x')
+	})
+
+	it('reads no Stripe trial for Free or for a workspace with no subscription', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		vi.mocked(readStripeTrial).mockClear()
+		mockResults.selectQueue = [[{ id: workspaceId, settings: {} }], []]
+
+		const res = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }))
+		expect(res.status).toBe(200)
+		expect((await res.json()).trial).toBeNull()
+		expect(readStripeTrial).not.toHaveBeenCalled()
 	})
 
 	it('skips the token sum entirely when plan is enterprise', async () => {

@@ -42,6 +42,7 @@ const facts = (over: Partial<ContinuationFacts> = {}): ContinuationFacts => ({
 	hasLiveDecisionCard: false,
 	hasOpenBlocker: false,
 	hasLiveOrNewerSession: false,
+	judgedAtEnforce: false,
 	streak: 0,
 	continueToday: 0,
 	costTodayUsd: 0,
@@ -52,6 +53,15 @@ const facts = (over: Partial<ContinuationFacts> = {}): ContinuationFacts => ({
 describe('decideContinuation', () => {
 	it('starts when the step is open, due and owned by the agent', () => {
 		expect(decideContinuation(facts())).toEqual({ start: true })
+	})
+
+	it('stands down when the judge at enforce already ruled on the ended run', () => {
+		expect(decideContinuation(facts({ judgedAtEnforce: true }))).toEqual({
+			start: false,
+			stop: 'not_applicable',
+			detail: null,
+			card: null,
+		})
 	})
 
 	it.each([

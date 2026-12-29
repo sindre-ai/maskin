@@ -1566,7 +1566,7 @@ export const nextStepSweepClaims = pgTable(
 		index('next_step_sweep_claims_workspace_created_idx').on(t.workspaceId, t.createdAt),
 		check(
 			'next_step_sweep_claims_reason_check',
-			sql`${t.reason} in ('step_overdue', 'no_next_step', 'task_ready')`,
+			sql`${t.reason} in ('step_overdue', 'no_next_step', 'task_ready', 'behind_pace')`,
 		),
 		check('next_step_sweep_claims_mode_check', sql`${t.mode} in ('recorded', 'woken', 'refused')`),
 	],
@@ -2508,6 +2508,11 @@ export const workItems = pgTable(
 		blockedReason: text('blocked_reason'),
 		blockedQuestion: text('blocked_question'),
 		lastOutcome: jsonb('last_outcome').$type<WorkItemOutcome>(),
+		// What the running agent said it did and what is left (report_work). Survives the close, so
+		// a retry can read it. Added in migration 0212.
+		progress: jsonb('progress').$type<WorkItemProgress>(),
+		// Fingerprint of the facts of the last attempt that got a continue verdict. Added in 0209.
+		continueSig: text('continue_sig'),
 		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
 		closedAt: timestamp('closed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2533,7 +2538,7 @@ export const workItems = pgTable(
 		check('work_items_mode_check', sql`${t.mode} IN ('shadow', 'enforce')`),
 		check(
 			'work_items_cause_check',
-			sql`${t.cause} IN ('trigger_event', 'trigger_cron', 'trigger_reminder', 'mention', 'human_comment', 'human_gate', 'handoff', 'manual', 'notification_response', 'sla_stale', 'no_dispatch_path', 'backfill')`,
+			sql`${t.cause} IN ('trigger_event', 'trigger_cron', 'trigger_reminder', 'mention', 'human_comment', 'human_gate', 'handoff', 'manual', 'notification_response', 'sla_stale', 'no_dispatch_path', 'backfill', 'continue')`,
 		),
 	],
 )
@@ -2563,6 +2568,25 @@ export interface WorkItemOutcome {
 	summary: string | null
 	produced_object_ids?: string[]
 	reported_by: 'platform' | 'agent'
+	// The independent verdict on the attempt (bet Judge and budget per attempt). One per item: a
+	// second write updates these fields, it never adds a second verdict.
+	judge_label?: 'done' | 'continue' | 'blocked' | 'failed'
+	// What the agent said about itself through report_work, null when it never called it.
+	self_report?: 'done' | 'continue' | 'blocked' | null
+	// A short code saying why the judge chose the label (facts agree, model decided, and so on).
+	judge_reason?: string
+	// 'facts' when the cheap check settled it, 'model' when the classifier decided.
+	judge_source?: 'facts' | 'model'
+}
+
+/** The progress note an agent writes with report_work: capped text, ids and names only. */
+export interface WorkItemProgress {
+	done: string | null
+	left: string | null
+	branch: string | null
+	files: string[]
+	self_report: 'done' | 'continue' | 'blocked' | null
+	updated_at: string
 }
 
 // ── Files ─────────────────────────────────────────────────────────────────

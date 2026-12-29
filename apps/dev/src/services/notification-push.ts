@@ -298,13 +298,8 @@ export class NotificationPushFanout {
 			recentPushes,
 			hasDecision: earlyDecision !== null,
 			card: earlyDecision?.card ?? null,
-			// Workspace-wide, like the day cap below: only a floor card or a card ending within 24 hours buzzes.
+			// Workspace-wide: only a floor card or a card ending within 24 hours buzzes.
 			floorsOnly: isFlagEnabledForWorkspace(n.workspaceId, FLAGS.PUSH_FLOORS_ONLY, {
-				actorId: targetActorId,
-			}),
-			// Workspace-wide: on for everyone in a workspace named in FF_WORKSPACE_FEATURES, and still
-			// on for a tester named in FF_TESTER_ACTOR_IDS.
-			dayCap: isFlagEnabledForWorkspace(n.workspaceId, FLAGS.PUSH_DAY_CAP, {
 				actorId: targetActorId,
 			}),
 		})

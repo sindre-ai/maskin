@@ -28,6 +28,7 @@ import { InputQueue } from './services/input-queue'
 import {
 	type MicrosandboxDeps,
 	type PullPolicy,
+	SECRET_HOST_RE,
 	defaultRunner,
 	ensureAgentServerSshKey,
 	launchSessionExec,
@@ -130,6 +131,26 @@ const SESSION_REQUEST_SCHEMA = z.object({
 			z.string(),
 		)
 		.default({}),
+	// Keys the box must hold only a stand-in for (bet "Keys stay outside the agent's box"). Each is
+	// declared to the engine with the sites its real value may go to; apps/dev leaves the key out
+	// of `env`. Absent from an older apps/dev, which sends every key in `env` as before.
+	secrets: z
+		.array(
+			z.object({
+				name: z
+					.string()
+					.regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'secret name must be a shell identifier'),
+				value: z.string().min(1),
+				hosts: z
+					.array(z.string().max(253).regex(SECRET_HOST_RE, 'a site must be a host name'))
+					.min(1)
+					.max(8),
+				query: z.boolean().optional(),
+				body: z.boolean().optional(),
+			}),
+		)
+		.max(64)
+		.default([]),
 	memoryMib: z.number().int().positive().optional(),
 	cpus: z.number().int().positive().optional(),
 	sourceSessionId: z.string().regex(SESSION_ID_RE).optional(),
@@ -1395,6 +1416,7 @@ export function buildApp(deps: AppDeps): Hono {
 					sessionId: body.sessionId,
 					image: body.image,
 					env: sessionEnv,
+					...(body.secrets.length > 0 && { secrets: body.secrets }),
 					...(body.memoryMib !== undefined && { memoryMib: body.memoryMib }),
 					...(body.cpus !== undefined && { cpus: body.cpus }),
 					hostPort: deps.env.PORT,
@@ -1417,6 +1439,7 @@ export function buildApp(deps: AppDeps): Hono {
 				pullPolicy,
 				envOverflowSpilled: result.envOverflowSpilled,
 				envSanitized: result.envSanitized,
+				secretsHidden: result.secretsHidden,
 			})
 
 			// Write exec trigger to the bind-mounted session dir. entrypoint.sh sleeps

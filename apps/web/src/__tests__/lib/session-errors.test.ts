@@ -2,8 +2,13 @@ vi.mock('sonner', () => ({
 	toast: { error: vi.fn() },
 }))
 
+vi.mock('@/lib/feature-flags', () => ({ getFlag: vi.fn(() => false) }))
+
 // Must import after mock setup
 import { ApiError } from '@/lib/api'
+import { getFlag } from '@/lib/feature-flags'
+import { queryClient } from '@/lib/query'
+import { queryKeys } from '@/lib/query-keys'
 import { toastSessionCreateError } from '@/lib/session-errors'
 import { toast } from 'sonner'
 
@@ -71,6 +76,26 @@ describe('toastSessionCreateError', () => {
 			'Plan limit reached — change plan to keep going',
 			expect.objectContaining({ action: expect.objectContaining({ label: 'Go to Billing' }) }),
 		)
+	})
+
+	it('names usage credits in the toast when the flag is on and a top-up can be bought', () => {
+		vi.mocked(getFlag).mockReturnValue(true)
+		queryClient.setQueryData(queryKeys.billing.usage(workspaceId), {
+			credit_topup_available: true,
+		})
+		const err = new ApiError(402, 'Plan cap exceeded')
+		err.code = 'PLAN_CAP_EXCEEDED'
+		err.planCapContext = { plan: 'pro', used: 1, cap: 1, period_end: null }
+
+		// biome-ignore lint/suspicious/noExplicitAny: navigate's real type is the router's overloaded signature, irrelevant to this test
+		toastSessionCreateError(err, navigate as any, workspaceId)
+
+		expect(toast.error).toHaveBeenCalledWith(
+			'Plan limit reached — buy usage credits or change plan to keep going',
+			expect.objectContaining({ action: expect.objectContaining({ label: 'Go to Billing' }) }),
+		)
+		queryClient.clear()
+		vi.mocked(getFlag).mockReturnValue(false)
 	})
 
 	it('falls back to a generic error toast for a non-plan-cap error', () => {

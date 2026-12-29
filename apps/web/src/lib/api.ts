@@ -1015,6 +1015,10 @@ export const api = {
 				username?: string
 				password?: string
 				email?: string
+				/** A key only: the sites its real value may go to. Replaces the list; empty clears it. */
+				allowedSites?: string[]
+				/** A key only: also swap the key into the URL query or the request body. */
+				siteSubstitution?: { query: boolean; body: boolean }
 			},
 		) =>
 			request<{ id: string; renamed: boolean; secretReplaced: boolean }>(
@@ -1364,6 +1368,8 @@ export const api = {
 			}),
 		stop: (id: string, workspaceId: string) =>
 			request<SessionResponse>(`/sessions/${id}/stop`, { method: 'POST', workspaceId }),
+		restart: (id: string, workspaceId: string) =>
+			request<SessionResponse>(`/sessions/${id}/restart`, { method: 'POST', workspaceId }),
 		pause: (id: string, workspaceId: string) =>
 			request<SessionResponse>(`/sessions/${id}/pause`, { method: 'POST', workspaceId }),
 		resume: (id: string, workspaceId: string) =>
@@ -1553,6 +1559,9 @@ export const api = {
 			}),
 		usage: (workspaceId: string) =>
 			request<BillingUsageResponse>('/billing/usage', { workspaceId }),
+		/** The same period's spend split by agent (and model, flow); each split adds up to usd_cents_used. */
+		usageBreakdown: (workspaceId: string) =>
+			request<BillingUsageBreakdownResponse>('/billing/usage/breakdown', { workspaceId }),
 		/**
 		 * The Stripe customer portal for this workspace's customer. The address is
 		 * minted per request, so there is no fixed portal link anywhere in the browser.
@@ -2535,6 +2544,35 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+	// A paid plan that starts with a Stripe trial: when it ends and the first charge as Stripe
+	// reports it. Null when the subscription is not trialing. `status` still reads active.
+	trial?: StripeTrial | null
+}
+
+export interface StripeTrial {
+	// Unix seconds.
+	ends_at: number
+	// Null when no charge is coming or Stripe could not say.
+	first_charge: {
+		amount_minor: number
+		// The same invoice before VAT; equals amount_minor when Stripe added no VAT.
+		amount_excl_tax_minor: number
+		// Lowercase ISO 4217 code.
+		currency: string
+	} | null
+}
+
+export interface BillingUsageSplit {
+	rows: { id: string | null; name: string; usd_cents: number }[]
+	/** Everything past the top rows, so rows plus this add up to usd_cents_used. */
+	other_usd_cents: number
+}
+
+export interface BillingUsageBreakdownResponse {
+	usd_cents_used: number
+	by_model: BillingUsageSplit
+	by_agent: BillingUsageSplit
+	by_flow: BillingUsageSplit
 }
 
 // Types derived from backend response schemas
@@ -3894,6 +3932,8 @@ export interface MessageQuestionAnswered {
 }
 
 export interface MessageMetadata {
+	/** Backend-owned: the outside tool (a key such as claude_code) that wrote this through MCP, shown as "via Claude". */
+	via?: string
 	attachments?: MessageAttachment[]
 	mentions?: string[]
 	context_objects?: MessageContextObject[]

@@ -52,8 +52,12 @@ export const WORK_CAUSES = [
 	'sla_stale',
 	'no_dispatch_path',
 	'backfill',
+	'continue',
 ] as const
 export type WorkCause = (typeof WORK_CAUSES)[number]
+
+/** blocked_reason of an item that waits for a person's answer (the judge said blocked). */
+export const HUMAN_BLOCK_REASON = 'human'
 
 /** The states in which an item still owns its claim. */
 export const LIVE_WORK_STATES = ['queued', 'running', 'deferred', 'blocked'] as const
@@ -66,6 +70,16 @@ export interface WorkItemParams {
 	sourceEventId?: number
 	sourceCommentEventId?: number
 	parentSessionId?: string
+	/**
+	 * The failed item this start retries. When it can be reopened, the start runs on that item
+	 * (same claim, one more attempt) instead of a new one. Set only with work_judge at enforce.
+	 */
+	retryOfWorkItemId?: string
+	/**
+	 * The item whose judge verdict was continue. The next attempt runs on that item (same claim,
+	 * one more attempt, cause continue) instead of a new one. Set only with work_judge at enforce.
+	 */
+	continueOfWorkItemId?: string
 	/** Who asked, kept so a follow-up can start the same way the kept start would have. */
 	callerKind?: string
 	/**
@@ -137,6 +151,8 @@ export interface WorkEnqueueResult {
 	attempt: number
 	/** Set when the start shares a claim with a live item: in shadow it still runs. */
 	wouldCoalesceInto?: string
+	/** Set when the start was a person's reply that woke an item blocked on a person. */
+	woken?: boolean
 	/** Enforce: the start was kept on this live item and must not run a session of its own. */
 	coalescedInto?: string
 	/** Enforce: the same delivery was recorded before, so nothing new runs. */
@@ -254,6 +270,31 @@ async function enqueueInSavepoint(
 
 	const claimKeys = claimKeysFor(input)
 	const held = input.heldUntil !== undefined
+
+	if (input.retryOfWorkItemId) {
+		const reopened = await reopenItem(tx, input, claimKeys, held, {
+			itemId: input.retryOfWorkItemId,
+			fromStates: ['failed'],
+			cause: null,
+			log: 'work.retry_reopened',
+		})
+		if (reopened) return reopened
+	}
+
+	if (input.continueOfWorkItemId) {
+		const reopened = await reopenItem(tx, input, claimKeys, held, {
+			itemId: input.continueOfWorkItemId,
+			fromStates: ['done', 'failed'],
+			cause: 'continue',
+			log: 'work.continue_reopened',
+		})
+		if (reopened) return reopened
+	}
+
+	if (input.cause === 'human_comment') {
+		const woken = await wakeHumanBlock(tx, input, claimKeys, held)
+		if (woken) return woken
+	}
 
 	const [created] = await tx
 		.insert(workItems)
@@ -435,6 +476,131 @@ async function appendPendingCause(
 		logger.warn('work.pending_cap', { workspaceId, workItemId: holderId })
 	}
 	return rows.length > 0
+}
+
+/**
+ * A retry or a continue runs on the item the earlier attempt ran on: the item goes back to
+ * running, takes its claims again and counts one more attempt. That is the only place such a
+ * start is counted, so a retry that restores a snapshot (parentSessionId) is one attempt, not two.
+ * Returns null when the item cannot be reopened (it is not in one of the allowed states, belongs to
+ * another agent, or a live item now holds the claim); the start then records a new item as before.
+ */
+async function reopenItem(
+	tx: Transaction,
+	input: WorkEnqueueInput,
+	claimKeys: string[],
+	held: boolean,
+	how: {
+		itemId: string
+		fromStates: string[]
+		/** The cause the item carries from now on; null keeps the one it had. */
+		cause: WorkCause | null
+		log: string
+	},
+): Promise<WorkEnqueueResult | null> {
+	const [item] = await tx
+		.select({ id: workItems.id, attemptCount: workItems.attemptCount })
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.id, how.itemId),
+				eq(workItems.workspaceId, input.workspaceId),
+				eq(workItems.assigneeActorId, input.assigneeActorId),
+				inArray(workItems.state, how.fromStates),
+			),
+		)
+		.limit(1)
+	if (!item) return null
+	const claimed = await tx
+		.insert(workItemClaims)
+		.values(
+			claimKeys.map((claimKey) => ({
+				workItemId: item.id,
+				workspaceId: input.workspaceId,
+				claimKey,
+			})),
+		)
+		.onConflictDoNothing({ target: [workItemClaims.workspaceId, workItemClaims.claimKey] })
+		.returning({ claimKey: workItemClaims.claimKey })
+	if (claimed.length !== claimKeys.length) {
+		await tx.delete(workItemClaims).where(eq(workItemClaims.workItemId, item.id))
+		return null
+	}
+	const [reopened] = await tx
+		.update(workItems)
+		.set({
+			state: held ? 'deferred' : 'running',
+			deferredUntil: held ? new Date(input.heldUntil as string) : null,
+			deferredReason: held ? 'daily_budget' : null,
+			attemptCount: sql`${workItems.attemptCount} + 1`,
+			...(how.cause ? { cause: how.cause } : {}),
+			closedAt: null,
+			updatedAt: new Date(),
+		})
+		.where(and(eq(workItems.id, item.id), inArray(workItems.state, how.fromStates)))
+		.returning({ attemptCount: workItems.attemptCount })
+	if (!reopened) throw new Error('work item could not be reopened')
+	logger.info(how.log, {
+		workspaceId: input.workspaceId,
+		workItemId: item.id,
+		attempt: reopened.attemptCount,
+	})
+	return { workItemId: item.id, attempt: reopened.attemptCount }
+}
+
+/**
+ * A person's reply wakes an item that is blocked on a person: the item goes back to running (or
+ * deferred at the daily budget), counts one more attempt and the new session carries it, instead
+ * of the reply being coalesced into the waiting item and lost. Only a start whose cause is
+ * human_comment (the author is a person) does this, and only for the same agent. Returns null when
+ * no such waiting item holds the claim; the start then goes on as before.
+ */
+async function wakeHumanBlock(
+	tx: Transaction,
+	input: WorkEnqueueInput,
+	claimKeys: string[],
+	held: boolean,
+): Promise<WorkEnqueueResult | null> {
+	const [waiting] = await tx
+		.select({ id: workItems.id })
+		.from(workItemClaims)
+		.innerJoin(workItems, eq(workItems.id, workItemClaims.workItemId))
+		.where(
+			and(
+				eq(workItemClaims.workspaceId, input.workspaceId),
+				inArray(workItemClaims.claimKey, claimKeys),
+				eq(workItems.state, 'blocked'),
+				eq(workItems.blockedReason, HUMAN_BLOCK_REASON),
+				eq(workItems.assigneeActorId, input.assigneeActorId),
+			),
+		)
+		.limit(1)
+	if (!waiting) return null
+	const [woken] = await tx
+		.update(workItems)
+		.set({
+			state: held ? 'deferred' : 'running',
+			deferredUntil: held ? new Date(input.heldUntil as string) : null,
+			deferredReason: held ? 'daily_budget' : null,
+			attemptCount: sql`${workItems.attemptCount} + 1`,
+			blockedReason: null,
+			blockedQuestion: null,
+			blockedOnActorId: null,
+			blockedOnObjectId: null,
+			sourceCommentEventId: input.sourceCommentEventId ?? null,
+			closedAt: null,
+			updatedAt: new Date(),
+		})
+		.where(and(eq(workItems.id, waiting.id), eq(workItems.state, 'blocked')))
+		.returning({ attemptCount: workItems.attemptCount })
+	// Another reply won the wake a moment ago: this start is then a plain second start.
+	if (!woken) return null
+	logger.info('work.woken', {
+		workspaceId: input.workspaceId,
+		workItemId: waiting.id,
+		attempt: woken.attemptCount,
+	})
+	return { workItemId: waiting.id, attempt: woken.attemptCount, woken: true }
 }
 
 /**
@@ -733,6 +899,8 @@ interface ClosedItemRow {
  * (a paused session may resume). An item that another live session still carries stays open.
  * When the item kept starts while it ran, the same transaction creates one follow-up item that
  * takes over the claims and carries them; its id comes back so the caller starts it after commit.
+ * `closed` is true only when this call ended the item (false when another live session still
+ * carries it, it was no longer live, or the close failed).
  * Never throws.
  */
 export async function closeWorkItemForSession(
@@ -740,7 +908,7 @@ export async function closeWorkItemForSession(
 	sessionId: string,
 	workItemId: string,
 	close: WorkItemClose,
-): Promise<{ followUpId: string | null }> {
+): Promise<{ closed: boolean; followUpId: string | null }> {
 	try {
 		return await tx.transaction(async (sp) => {
 			const [other] = await sp
@@ -754,7 +922,7 @@ export async function closeWorkItemForSession(
 					),
 				)
 				.limit(1)
-			if (other) return { followUpId: null }
+			if (other) return { closed: false, followUpId: null }
 			return closeItemRow(sp as unknown as Transaction, workItemId, sessionId, {
 				state: stateForStatus(close.status),
 				outcome: {
@@ -768,7 +936,7 @@ export async function closeWorkItemForSession(
 		})
 	} catch (err) {
 		logger.error('work.close_failed', { sessionId, workItemId, error: String(err) })
-		return { followUpId: null }
+		return { closed: false, followUpId: null }
 	}
 }
 
@@ -782,7 +950,7 @@ async function closeItemRow(
 	workItemId: string,
 	sessionId: string | null,
 	end: { state: 'done' | 'failed' | 'cancelled'; outcome: WorkItemOutcome },
-): Promise<{ followUpId: string | null }> {
+): Promise<{ closed: boolean; followUpId: string | null }> {
 	const now = new Date()
 	const [closed] = await tx
 		.update(workItems)
@@ -803,11 +971,11 @@ async function closeItemRow(
 		.from(workItemClaims)
 		.where(eq(workItemClaims.workItemId, workItemId))
 	await tx.delete(workItemClaims).where(eq(workItemClaims.workItemId, workItemId))
-	if (!closed) return { followUpId: null }
+	if (!closed) return { closed: false, followUpId: null }
 	const causes = Array.isArray(closed.pendingCauses) ? (closed.pendingCauses as PendingCause[]) : []
-	if (causes.length === 0) return { followUpId: null }
+	if (causes.length === 0) return { closed: true, followUpId: null }
 	const followUpId = await createFollowUp(tx, workItemId, sessionId, closed, causes, claims)
-	return { followUpId }
+	return { closed: true, followUpId }
 }
 
 async function createFollowUp(
@@ -1148,7 +1316,11 @@ export async function reconcileWorkItems(db: Database, now: Date = new Date()): 
 		.from(workItems)
 		.where(
 			and(
-				inArray(workItems.state, ['queued', 'running', 'deferred']),
+				inArray(workItems.state, [...LIVE_WORK_STATES]),
+				// A spending-budget block (services/work-budget.ts), a block on a person's answer
+				// (services/work-continue.ts) and a start for a person (human_assignee) have no session
+				// by design: they wait for a person, so they are not stuck items.
+				sql`COALESCE(${workItems.blockedReason}, '') NOT IN ('budget', ${HUMAN_BLOCK_REASON}, 'human_assignee')`,
 				// Give a fresh item time to get its session: the session row is inserted in the
 				// same transaction, so an old live item with no live session is genuinely stuck.
 				sql`${workItems.updatedAt} < ${new Date(now.getTime() - 5 * 60_000).toISOString()}::timestamptz`,

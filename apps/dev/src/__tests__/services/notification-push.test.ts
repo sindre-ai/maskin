@@ -227,9 +227,6 @@ describe('NotificationPushFanout', () => {
 		})
 
 		it('sends push_sent with cap_hit true once for a push the cap held back, and sends nothing', async () => {
-			process.env.FF_TESTER_ACTOR_IDS = 'human'
-			process.env.FF_TESTER_FEATURES = 'push-day-cap'
-			_resetFeatureFlagConfig()
 			vi.mocked(trackPushSent).mockClear()
 			const { db, mockResults } = createTestContext()
 			mockResults.selectQueue = [

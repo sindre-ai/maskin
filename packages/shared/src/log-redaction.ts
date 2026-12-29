@@ -25,6 +25,9 @@ export const TOKEN_SHAPE_REDACTIONS: ReadonlyArray<readonly [RegExp, string]> = 
 	[tokenShape('ank_[A-Za-z0-9]{16,}'), REDACTED],
 	[tokenShape('(?:mat|mrt)_[A-Za-z0-9_-]{16,}'), REDACTED],
 	[tokenShape('xox[abposr]-[A-Za-z0-9-]{10,}'), REDACTED],
+	// Stripe secret and restricted keys, and webhook signing secrets. Publishable keys (pk_) are public.
+	[tokenShape('(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}'), REDACTED],
+	[tokenShape('whsec_[A-Za-z0-9]{16,}'), REDACTED],
 	// JWTs (Anthropic OAuth, GitHub App installation tokens, MCP bearer tokens).
 	[tokenShape('eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}'), REDACTED],
 ]
@@ -39,6 +42,16 @@ const QUOTE = String.raw`(?:\\?["'])?`
 function isPlaceholder(value: string): boolean {
 	return /^(?:\[REDACTED|\$\{?[A-Z_][A-Z0-9_]*\}?$|<[^<>]*>$)/.test(value)
 }
+
+/** The name of a secret setting: upper case, ending in one of these words (BETTER_AUTH_SECRET, DB_PASSWORD). */
+const SECRET_ENV_NAME = String.raw`[A-Z0-9_]*(?:SECRET|PASSWORD|API_KEY|MASTER_KEY|ACCESS_KEY|TOKEN)`
+
+/** `=` or `:` between a name and its value, as plain text or as a JSON unicode escape (\u003d, \u003a). */
+const ASSIGN = String.raw`(?:[=:]|\\u003[dDaA])`
+
+/** A PEM private key header or footer line, such as -----BEGIN RSA PRIVATE KEY-----. */
+const PEM_BEGIN = String.raw`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`
+const PEM_END = String.raw`-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`
 
 /**
  * Secrets with no shape of their own, found by the syntax or name around them. Each one keeps the
@@ -65,6 +78,34 @@ export const CONTEXT_REDACTIONS: ReadonlyArray<readonly [RegExp, (...match: stri
 			),
 			(all, head = '', scheme = '', value = '') =>
 				isPlaceholder(value) ? all : `${head}${scheme ? `${scheme} ` : ''}${REDACTED}`,
+		],
+		// Env-style settings: NAME=value or NAME: value (also a JSON key) for names ending in SECRET,
+		// PASSWORD, API_KEY, MASTER_KEY, ACCESS_KEY or TOKEN. Keeps the name, masks the value. The name
+		// is upper case, so "input_tokens": 123 is never touched.
+		[
+			new RegExp(
+				String.raw`(${TOKEN_START}${SECRET_ENV_NAME}${QUOTE}[ \t]*${ASSIGN}[ \t]*${QUOTE})([^${STOP}]+)`,
+				'g',
+			),
+			(all, head = '', value = '') => (isPlaceholder(value) ? all : `${head}${REDACTED}`),
+		],
+		// Presigned URL signatures (S3 and other AWS services). Keeps the parameter names.
+		[
+			new RegExp(String.raw`(X-Amz-(?:Credential|Signature|Security-Token)=)([^&${STOP}]+)`, 'gi'),
+			(all, head = '', value = '') => (isPlaceholder(value) ? all : `${head}${REDACTED}`),
+		],
+		// Private key blocks. Whole block when the footer is on the same line (a stream-json line holds
+		// the newlines as \n escapes). A block cut short, with no footer, loses its base64 lines.
+		[
+			new RegExp(String.raw`(${PEM_BEGIN})[\s\S]*?(${PEM_END})`, 'g'),
+			(_all, begin = '', end = '') => `${begin}${REDACTED}${end}`,
+		],
+		[
+			new RegExp(
+				String.raw`(${PEM_BEGIN})(?!\[REDACTED\])(?:(?:\\[nr]|[\r\n])+[A-Za-z0-9+/=]+)*`,
+				'g',
+			),
+			(_all, begin = '') => `${begin}${REDACTED}`,
 		],
 		// Cookie request header and Set-Cookie response header. Keeps every cookie name and masks each
 		// value. For Set-Cookie only the first pair is the cookie; Path, Expires and the rest are not.

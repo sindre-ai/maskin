@@ -282,8 +282,6 @@ export interface EvaluatePushInput {
 	recentPushes: RecentPush[]
 	/** The notification is an @mention comment that carries a decision block. */
 	hasDecision?: boolean
-	/** The day cap on pushes (Ask cards included, chat replies and a person's own messages not) is on (push-day-cap flag). */
-	dayCap?: boolean
 	/** The Ask card behind an @mention, when it carries a decision block. */
 	card?: PushCard | null
 	/** Pushes only for a floor card or a card ending within 24 hours (push-floors-only flag). */
@@ -353,7 +351,6 @@ export function evaluatePush({
 	now,
 	recentPushes,
 	hasDecision = false,
-	dayCap = false,
 	card = null,
 	floorsOnly = false,
 }: EvaluatePushInput): PushVerdict {
@@ -412,7 +409,6 @@ export function evaluatePush({
 	// only the buzz. A push for a deadline inside a few hours is not special: it goes out while
 	// the cap has room.
 	if (
-		dayCap &&
 		category !== 'conversation' &&
 		meta.from_human !== true &&
 		countDayPushes(mine, nowMs) >= LIMITS.pushesPerDay
