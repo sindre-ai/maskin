@@ -516,7 +516,8 @@ claude_host_rows() {
 run_claude_hosts() {
   local name="$1" label="$2" turn="$3" tok="${4:-}" before after delta out
   before="$(engine_log "$name")"
-  out="$(ga "$name" claude-hosts "$label" "$turn" ${tok:+$tok})"
+  # ga joins its arguments into one shell string, so the label must be one word or it shifts turn and token.
+  out="$(ga "$name" claude-hosts "${label//[^A-Za-z0-9]/_}" "$turn" ${tok:+$tok})"
   after="$(engine_log "$name")"
   ENGINE_LOG_SOURCE="$(grep -a -m1 '^##SOURCE ' <<<"$after" | cut -c10-)"
   ENGINE_LOG_SOURCE="${ENGINE_LOG_SOURCE:-none found}"
