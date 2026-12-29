@@ -84,6 +84,9 @@ vi.mock('@/hooks/use-integrations', () => ({
 	useRemoveAgentGrant: () => ({ mutate: vi.fn(), isPending: false }),
 	useRemoveChatGrant: () => ({ mutate: vi.fn(), isPending: false }),
 	useSetDefaultAgentAccess: () => ({ mutate: vi.fn(), isPending: false }),
+	// The readme and owner rows are always shown now; they only have to render.
+	useIntegrationReadme: () => ({ data: undefined, isLoading: false, isError: false }),
+	useSetIntegrationOwner: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
 /** LinkedIn installs are per-member, so the grouped row resolves who connected
