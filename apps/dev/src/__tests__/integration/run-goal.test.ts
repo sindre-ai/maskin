@@ -79,6 +79,58 @@ describe('run goal block (integration)', () => {
 		expect(block).toContain('The instruction that follows this block is your goal')
 	})
 
+	it("points a bet run at the bet's one state page, and says to create it when none exists", async () => {
+		const actor = await insertActor(db)
+		const workspace = await insertWorkspace(db, actor.id)
+		const otherBet = await insertObject(db, workspace.id, actor.id, { type: 'bet', title: 'Other' })
+		const bet = await insertObject(db, workspace.id, actor.id, { type: 'bet', title: 'Restart' })
+		const session = { workspaceId: workspace.id, triggerId: null }
+
+		const none = await buildRunGoalBlock(
+			db,
+			{ ...session, initiatedFromObjectId: bet.id },
+			FRONTEND,
+		)
+		expect(none).toContain('No state page for this bet yet')
+		expect(none).toContain(`metadata.state_of set to ${bet.id}`)
+
+		await insertObject(db, workspace.id, actor.id, {
+			type: 'knowledge',
+			title: 'Other state',
+			metadata: { state_of: otherBet.id },
+		})
+		await insertObject(db, workspace.id, actor.id, {
+			type: 'knowledge',
+			title: 'Old state',
+			status: 'deprecated',
+			metadata: { state_of: bet.id },
+		})
+		const page = await insertObject(db, workspace.id, actor.id, {
+			type: 'knowledge',
+			title: 'Restart state',
+			metadata: { state_of: bet.id },
+		})
+
+		const found = await buildRunGoalBlock(
+			db,
+			{ ...session, initiatedFromObjectId: bet.id },
+			FRONTEND,
+		)
+		expect(found).toContain(
+			`State page: [Restart state](${FRONTEND}/${workspace.id}/objects/${page.id})`,
+		)
+		expect(found).not.toContain('Other state')
+		expect(found).not.toContain('Old state')
+
+		const task = await insertObject(db, workspace.id, actor.id, { type: 'task', title: 'A task' })
+		const taskBlock = await buildRunGoalBlock(
+			db,
+			{ ...session, initiatedFromObjectId: task.id },
+			FRONTEND,
+		)
+		expect(taskBlock).not.toContain('state page')
+	})
+
 	it('saves the block as a merge, keeps other config keys, and never overwrites the first save', async () => {
 		const actor = await insertActor(db)
 		const workspace = await insertWorkspace(db, actor.id)

@@ -92,6 +92,7 @@ import { claimLoopActiveDay, trackLoopActiveDay, utcDayString } from '../lib/ana
 import { trackFirstRunStarted } from '../lib/analytics/onboarding-funnel'
 import { trackPlanLimitReached } from '../lib/analytics/plan-limit-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
+import { trackWorkWoken } from '../lib/analytics/work-events'
 import { markApiKeyOutOfCredit } from '../lib/api-key-credit-mark'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import {
@@ -111,7 +112,12 @@ import {
 	isClaudePlatformRefreshEnabled,
 	readClaudeLaunchBufferMs,
 } from '../lib/claude-oauth'
-import { debitCreditForSession } from '../lib/credit-billing'
+import {
+	chargeableOverageCents,
+	debitCreditForSession,
+	getAccountedOverageCents,
+	getSessionBilledCents,
+} from '../lib/credit-billing'
 import {
 	CREDIT_BALANCE_LOW_BANNER,
 	classifyClaudeAuthFailureText,
@@ -230,6 +236,7 @@ import {
 	preflightLlmCredentials,
 	readRequestedModel,
 	resolveLlmRoute,
+	sessionUsageCents,
 	unreadableKeyError,
 	usageWindowStartMs,
 	withCredentialResolutionTimeout,
@@ -258,6 +265,7 @@ import {
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
 import { openLinks } from '../lib/relationship-links'
+import { REPORT_WORK_BLOCK } from '../lib/report-work-rule'
 import { withRunTiming } from '../lib/run-timing'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
@@ -324,6 +332,7 @@ import {
 	sumAssistantUsage,
 	sumUncountedResultUsage,
 } from './usage-parser'
+import { readWorkJudgeMode } from './work-judge'
 import {
 	HumanAssigneeStartError,
 	type WorkEnqueueInput,
@@ -1198,6 +1207,18 @@ export class SessionManager extends EventEmitter {
 		const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 		const enterprise = ws ? isEnterprise(ws) : false
 		const workItemsMode = params.workItem ? readWorkItemsMode(wsSettings) : 'off'
+		// A retry runs on the failed item only with work_judge at enforce; otherwise it is recorded as
+		// a new item, as every start was before.
+		const workItem =
+			(params.workItem?.retryOfWorkItemId || params.workItem?.continueOfWorkItemId) &&
+			readWorkJudgeMode(wsSettings) !== 'enforce'
+				? {
+						...params.workItem,
+						retryOfWorkItemId: undefined,
+						continueOfWorkItemId: undefined,
+					}
+				: params.workItem
+		const workParams = { ...params, workItem }
 		// A trigger on dedup_scope = 'trigger' is its own job: its claim key carries the trigger
 		// (shadow and enforce), and in enforce the lock below ignores other such triggers' sessions.
 		const dedupScope =
@@ -1216,7 +1237,7 @@ export class SessionManager extends EventEmitter {
 					this.db,
 					workEnqueueInput(
 						workspaceId,
-						params,
+						workParams,
 						params.initiatedFromObjectId,
 						params.initiatedFromObjectId ? [params.initiatedFromObjectId] : [],
 					),
@@ -1296,7 +1317,7 @@ export class SessionManager extends EventEmitter {
 							tx,
 							workEnqueueInput(
 								workspaceId,
-								params,
+								workParams,
 								dedupeObjectId,
 								dedupeObjectIds,
 								undefined,
@@ -1321,7 +1342,7 @@ export class SessionManager extends EventEmitter {
 										workItemsMode,
 										workEnqueueInput(
 											workspaceId,
-											params,
+											workParams,
 											dedupeObjectId,
 											dedupeObjectIds,
 											undefined,
@@ -1343,7 +1364,7 @@ export class SessionManager extends EventEmitter {
 							workItemsMode,
 							workEnqueueInput(
 								workspaceId,
-								params,
+								workParams,
 								dedupeObjectId,
 								dedupeObjectIds,
 								config,
@@ -1392,7 +1413,12 @@ export class SessionManager extends EventEmitter {
 					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
 				})
 				.returning()
-			return { session: inserted, deduped: false as const, dropped: null }
+			return {
+				session: inserted,
+				deduped: false as const,
+				dropped: null,
+				wokenWorkItemId: recorded?.woken ? recorded.workItemId : null,
+			}
 		})
 
 		if (created.deduped) {
@@ -1418,6 +1444,16 @@ export class SessionManager extends EventEmitter {
 		}
 
 		void trackFirstRunStarted(this.db, session)
+
+		// A person's reply woke an item that waited on a person: say so once the start is committed.
+		if ('wokenWorkItemId' in created && created.wokenWorkItemId) {
+			void trackWorkWoken({
+				workspaceId,
+				actorId: params.actorId,
+				workItemId: created.wokenWorkItemId,
+				cause: 'human_comment',
+			})
+		}
 
 		await recordEvent(this.db, {
 			workspaceId,
@@ -2221,6 +2257,7 @@ export class SessionManager extends EventEmitter {
 			pushAgentFiles: opts.skipPush
 				? async () => 'skipped-no-workspace'
 				: (row, outcome) => this.settlePushAgentFiles(row, outcome),
+			debitCredits: (row) => this.debitCreditIfApplicable(row.workspaceId, row.actorId, row.id),
 		}
 	}
 
@@ -3402,6 +3439,9 @@ export class SessionManager extends EventEmitter {
 		})
 		const missingToolBlock = personReachable ? MISSING_TOOL_BLOCK : ''
 		const handoffBlock = sessionConfig.conversation ? HANDOFF_PROOF_BLOCK : ''
+		// A run on a work item is judged when it ends (work judge on): tell it to keep its progress
+		// note, the one fact the judge has about what the agent thinks it did.
+		const reportWorkBlock = (await this.workJudgeOn(session)) ? REPORT_WORK_BLOCK : ''
 		// Last in the prompt on purpose: an agent's own persona often says to ask "one follow-up"
 		// in its reply, and the later instruction is the one that is followed.
 		const askWithButtonsRule =
@@ -3410,7 +3450,7 @@ export class SessionManager extends EventEmitter {
 				: ''
 		const resolvedSystemPrompt = `${identityPreamble}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
 
-${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
+${accessPreamble}${missingToolBlock}${handoffBlock}${reportWorkBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
 
 		// Committer identity for anything the agent commits. agent-run.sh falls
 		// back to a generic `Maskin Agent <agent@maskin.io>` when these are
@@ -4789,6 +4829,21 @@ ${cont.continues_prompt}
 	 * characters is skipped, and so is a later credential whose name an earlier one
 	 * already took (oldest wins), each with a warning that carries no value.
 	 */
+	/** True when this run carries a work item and its workspace has the work judge on. Best effort. */
+	private async workJudgeOn(session: typeof sessions.$inferSelect): Promise<boolean> {
+		if (!session.workItemId) return false
+		try {
+			const [ws] = await this.db
+				.select({ settings: workspaces.settings })
+				.from(workspaces)
+				.where(eq(workspaces.id, session.workspaceId))
+				.limit(1)
+			return readWorkJudgeMode(ws?.settings) !== 'off'
+		} catch {
+			return false
+		}
+	}
+
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,
@@ -5752,10 +5807,6 @@ ${cont.continues_prompt}
 			})
 		}
 
-		if (status === 'completed' && llmRoute === LLM_ROUTE_MASKIN_PLAN) {
-			await this.debitCreditIfApplicable(session.workspaceId, session.actorId, sessionId)
-		}
-
 		const terminalLog = `Session ${userStopped ? 'stopped' : status} with exit code ${exitCode}`
 		try {
 			await this.insertSystemLog(sessionId, terminalLog)
@@ -5893,7 +5944,7 @@ ${cont.continues_prompt}
 			const wsSettings = (ws?.settings as WorkspaceSettings) ?? {}
 			await debitCreditForSession({ db: this.db, workspaceId, sessionId, actorId, wsSettings })
 		} catch (err) {
-			logger.warn('Failed to debit usage credits', { sessionId, workspaceId, error: String(err) })
+			logger.error('Failed to debit usage credits', { sessionId, workspaceId, error: String(err) })
 		}
 	}
 
@@ -6333,7 +6384,21 @@ ${cont.continues_prompt}
 		// a credit balance that covers the overage. The wording is the same either way.
 		const stopReason = 'your plan is used up'
 		if (canUseCreditBalance(plan, billing)) {
-			const costCentsNeeded = totalUsedCents - capCents
+			// What this session will be charged when it ends, by the same rule as the debit
+			// (`chargeableOverageCents`): its own spend since it was last billed, capped at the
+			// overage still unbilled. Comparing the whole period overage with the balance would
+			// count overage that was never charged (and never will be) and stop a session that
+			// the balance covers.
+			const [accountedCents, billedCents] = await Promise.all([
+				getAccountedOverageCents(this.db, session.workspaceId, periodStartMs),
+				getSessionBilledCents(this.db, session.id),
+			])
+			const costCentsNeeded = chargeableOverageCents({
+				usedCents: totalUsedCents,
+				capCents,
+				accountedCents,
+				ownSpendCents: Math.ceil(sessionUsageCents(session) + liveCents) - billedCents,
+			})
 			if (costCentsNeeded <= creditBalanceCents(billing)) return
 		}
 
@@ -8428,11 +8493,6 @@ ${cont.continues_prompt}
 					error: String(err),
 				}),
 			)
-		}
-
-		const remoteLlmRoute = (updated.config as Record<string, unknown>)?.llm_route
-		if (status === 'completed' && remoteLlmRoute === LLM_ROUTE_MASKIN_PLAN) {
-			await this.debitCreditIfApplicable(updated.workspaceId, updated.actorId, sessionId)
 		}
 
 		// Terminal system log is required for SSE /logs/stream clients to close.

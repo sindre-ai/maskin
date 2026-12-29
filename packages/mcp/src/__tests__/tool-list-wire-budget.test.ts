@@ -59,7 +59,9 @@ import { createMcpServer } from '../server'
 // main's 248,300 plus 800, so 249,100.
 // Raised 26 Dec 2026 for the list_work and get_work tools: about 1,700 bytes (tool list plus names),
 // estimated and not measured by running this test, on top of main's 249,100, so 250,800.
-const WIRE_TOOL_LIST_BUDGET = 250_800
+// Raised 28 Dec 2026 when the judge bet branch met main (report_work next to list_work, get_work and
+// register_end_state): 251,794 bytes measured by running this test on the merged head.
+const WIRE_TOOL_LIST_BUDGET = 251_900
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

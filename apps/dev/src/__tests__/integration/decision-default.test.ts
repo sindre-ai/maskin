@@ -1,14 +1,13 @@
 // A decision card can name a default for when nobody answers. At the deadline the agent that
 // posted the card is woken once, with the default named. A card that could send, spend or delete
-// is refused a default. Off unless the workspace has the decision-default flag.
+// is refused a default.
 
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { forYouWithdrawals } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordEventReturning } from '../../lib/events/record-event'
-import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { DecisionDefaultWake } from '../../services/decision-default-wake'
 import { SessionNotAdmittedError } from '../../services/self-start-limits'
 import { ensureWorkspaceMember, insertActor, insertObject, insertWorkspace } from '../factories'
@@ -39,12 +38,6 @@ describe('default on silence', () => {
 	let workspaceId: string
 	let humanId: string
 	let agentId: string
-	let previousFeatures: string | undefined
-
-	function setFlag(on: boolean) {
-		process.env.FF_WORKSPACE_FEATURES = on ? `${workspaceId}:decision-default` : ''
-		_resetFeatureFlagConfig()
-	}
 
 	beforeEach(async () => {
 		startSessionMock.mockReset()
@@ -53,18 +46,10 @@ describe('default on silence', () => {
 			state: 'queued',
 			createdAt: new Date(),
 		})
-		previousFeatures = process.env.FF_WORKSPACE_FEATURES
 		humanId = getTestActorId()
 		workspaceId = (await insertWorkspace(db, humanId)).id
 		agentId = (await insertActor(db, { type: 'agent', name: 'Events Lead' })).id
 		await ensureWorkspaceMember(db, workspaceId, agentId)
-		setFlag(true)
-	})
-
-	afterEach(() => {
-		if (previousFeatures === undefined) Reflect.deleteProperty(process.env, 'FF_WORKSPACE_FEATURES')
-		else process.env.FF_WORKSPACE_FEATURES = previousFeatures
-		_resetFeatureFlagConfig()
 	})
 
 	const options = (extra: Record<string, unknown> = {}) => [
@@ -189,13 +174,6 @@ describe('default on silence', () => {
 			)
 			expect(res.status).toBe(400)
 		})
-
-		it('refuses a default when the workspace does not have the flag', async () => {
-			setFlag(false)
-			const res = await postCard((await task()).id, baseCard())
-			expect(res.status).toBe(400)
-			expect(JSON.stringify(await res.json())).toContain('not switched on')
-		})
 	})
 
 	describe('at the deadline', () => {
@@ -245,13 +223,6 @@ describe('default on silence', () => {
 		it('does not wake when the object has closed', async () => {
 			const obj = await insertObject(db, workspaceId, humanId, { type: 'task', status: 'done' })
 			await storedCard(obj.id, new Date(Date.now() + 10 * MINUTE))
-			await wakeAt(15).tick()
-			expect(startSessionMock).not.toHaveBeenCalled()
-		})
-
-		it('does nothing when the workspace does not have the flag', async () => {
-			await storedCard((await task()).id, new Date(Date.now() + 10 * MINUTE))
-			setFlag(false)
 			await wakeAt(15).tick()
 			expect(startSessionMock).not.toHaveBeenCalled()
 		})
