@@ -2,8 +2,7 @@
  * Roles an agent holds, read from its `metadata.roles` list. Code that must reach "whoever does
  * this job" asks for the role, never a display name, so renaming an agent or installing a flow
  * that uses other names does not break it. The checker role has its own file and route
- * (lib/check/checker-role.ts); the roles here are set the same way, by a human workspace admin, through
- * PUT /api/actors/:id/work-role (routes/actor-work-role.ts).
+ * (lib/check/checker-role.ts); the roles here are set the same way, by a workspace admin.
  */
 
 /** The agent that reviews a task's pull request when the task enters in_review. */
