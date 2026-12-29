@@ -1,7 +1,7 @@
 import type { Database } from '@maskin/db'
-import { workspaces } from '@maskin/db/schema'
+import { sessions, workspaces } from '@maskin/db/schema'
 import { CLAUDE_OAUTH_CLIENT_ID, CLAUDE_TOKEN_URL } from '@maskin/shared'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import {
 	type OAuthSlotKind,
 	readSlots,
@@ -42,8 +42,9 @@ export const CLAUDE_PLATFORM_REFRESH_FLAG_ENV = 'MASKIN_CLAUDE_PLATFORM_REFRESH_
 export const CLAUDE_LAUNCH_BUFFER_ENV = 'CLAUDE_LAUNCH_BUFFER_MS'
 
 /**
- * Default launch buffer: 3 h. Covers the longest observed run (2.77 h) and the
- * 2 h session timeout cap with headroom.
+ * Default launch buffer: 3 h. A launch refreshes only below the smaller of this,
+ * half the token's lifetime and CLAUDE_LAUNCH_SAFE_TOKEN_LEFT_MS (2 h 15 min),
+ * so with the default the 2 h 15 min line is the one that counts.
  */
 export const DEFAULT_CLAUDE_LAUNCH_BUFFER_MS = 3 * 60 * 60 * 1000
 
@@ -60,15 +61,30 @@ export function readClaudeLaunchBufferMs(env: NodeJS.ProcessEnv = process.env): 
 /**
  * How far ahead of expiry a slot must be refreshed. A number is a fixed buffer.
  * `{ launchMs }` is the session-launch policy: the setting, capped at half the
- * slot's known access-token lifetime, and a slot with no known lifetime is
- * refreshed once so the lifetime becomes known.
+ * slot's access-token lifetime. A slot whose lifetime is not known yet (the map
+ * below is empty after every restart) is judged against
+ * ASSUMED_CLAUDE_ACCESS_TOKEN_LIFETIME_MS instead of being refreshed.
  */
 export type RefreshBuffer = number | { launchMs: number }
 
 /**
+ * Access-token lifetime assumed for a slot that has not refreshed since the api
+ * started: the 8 hours observed on real tokens. Forcing a refresh here instead
+ * (to learn the real lifetime) made every deploy refresh a token with hours
+ * left, and a refresh revokes the access token every running session holds, so
+ * each deploy killed the sessions then running ("OAuth token revoked").
+ *
+ * Safe if the real lifetime is shorter: the half-life cap then still lands at
+ * the launch buffer for any lifetime of 6 h or less, so the slot refreshes at
+ * least as early as it would with the lifetime known, and the first refresh
+ * replaces this guess with the real value.
+ */
+export const ASSUMED_CLAUDE_ACCESS_TOKEN_LIFETIME_MS = 8 * 60 * 60 * 1000
+
+/**
  * Access-token lifetime per workspace+slot, in memory only (no extra storage).
- * Set by every refresh through refreshSlotSingleFlight, so only the first
- * launch per slot after a restart pays for a forced refresh.
+ * Set by every refresh through refreshSlotSingleFlight. Empty after a restart,
+ * where ASSUMED_CLAUDE_ACCESS_TOKEN_LIFETIME_MS stands in until a slot refreshes.
  */
 const slotLifetimesMs = new Map<string, number>()
 
@@ -77,11 +93,182 @@ export function resetClaudeSlotLifetimes(): void {
 	slotLifetimesMs.clear()
 }
 
+/**
+ * Token life a session launch needs to be safe: the 2 h session cap plus 15
+ * minutes. A launch with more than this left goes ahead on the current token.
+ * Refreshing earlier gains nothing and revokes the token of every session that
+ * is still running, so the launch policy never refreshes above this line.
+ */
+export const CLAUDE_LAUNCH_SAFE_TOKEN_LEFT_MS = 2 * 60 * 60 * 1000 + 15 * 60 * 1000
+
 function needsRefresh(key: string, expiresAt: number, buffer: RefreshBuffer): boolean {
 	if (typeof buffer === 'number') return expiresAt <= Date.now() + buffer
-	const lifetime = slotLifetimesMs.get(key)
-	if (lifetime === undefined) return true
-	return expiresAt <= Date.now() + Math.min(buffer.launchMs, lifetime / 2)
+	const lifetime = slotLifetimesMs.get(key) ?? ASSUMED_CLAUDE_ACCESS_TOKEN_LIFETIME_MS
+	const effectiveMs = Math.min(buffer.launchMs, lifetime / 2, CLAUDE_LAUNCH_SAFE_TOKEN_LEFT_MS)
+	return expiresAt <= Date.now() + effectiveMs
+}
+
+/**
+ * How many running sessions hold the access token of a slot. A refresh revokes
+ * that token, so each of them dies with "OAuth token revoked". Sessions record
+ * the slot they launched on in config.llm_oauth_slot.
+ *
+ * Returns null when the count cannot be read: the callers treat that as
+ * "unknown" and never let it block a launch or a refresh.
+ */
+export async function countRunningSessionsOnSlot(
+	db: Pick<Database, 'select'>,
+	workspaceId: string,
+	slot: string,
+): Promise<number | null> {
+	try {
+		const rows = await db
+			.select({ n: sql<number>`count(*)::int` })
+			.from(sessions)
+			.where(
+				and(
+					eq(sessions.workspaceId, workspaceId),
+					eq(sessions.status, 'running'),
+					sql`${sessions.config}->>'llm_oauth_slot' = ${slot}`,
+				),
+			)
+		const n = Number(Array.isArray(rows) ? rows[0]?.n : undefined)
+		return Number.isFinite(n) ? n : 0
+	} catch (err) {
+		logger.warn('Could not count running sessions on a Claude OAuth slot', {
+			workspaceId,
+			slot,
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return null
+	}
+}
+
+/**
+ * A launch that has to refresh a token still held by running sessions is held
+ * on the dispatch queue (not inside the launch, where the 5 minute boot-stall
+ * sweep would close it) and asked again every poll interval.
+ */
+export const CLAUDE_REFRESH_HOLD_POLL_MS = 15_000
+/** Session config key that remembers when a launch was first held (ms since epoch). */
+export const REFRESH_HOLD_CONFIG_KEY = 'refresh_hold_since'
+/**
+ * The longest a launch is held: the 2 h session cap. Sessions that started
+ * while the token still had more than CLAUDE_LAUNCH_SAFE_TOKEN_LEFT_MS left
+ * are done by then, so this is a safety net more than a normal exit.
+ */
+export const CLAUDE_REFRESH_HOLD_MAX_MS = 2 * 60 * 60 * 1000
+/** Never hold a launch past this much remaining token life. */
+const HOLD_MIN_TOKEN_LIFE_MS = 5 * 60 * 1000
+
+/** Thrown by a launch that must wait for running sessions before the token is refreshed. */
+export class ClaudeRefreshHoldError extends Error {
+	constructor(
+		readonly retryInMs: number,
+		readonly runningSessions: number,
+		/** When this launch was first held (ms since epoch). */
+		readonly heldSince: number,
+	) {
+		super(
+			`Claude token refresh is waiting for ${runningSessions} running session(s) to finish; the launch is held`,
+		)
+		this.name = 'ClaudeRefreshHoldError'
+	}
+}
+
+export type RefreshHoldDecision =
+	| { action: 'go'; timedOut: boolean; runningSessions: number }
+	| { action: 'hold'; runningSessions: number; heldSince: number }
+
+/**
+ * Called by a session launch before it resolves credentials. When the slot's
+ * token is inside the launch buffer (the launch is about to refresh it) and
+ * sessions on that slot are still running, the launch must wait for them so the
+ * refresh does not revoke their token. This only decides; the caller holds the
+ * launch. `heldSince` is when this launch was first held (null on the first
+ * ask). Once the hold has lasted CLAUDE_REFRESH_HOLD_MAX_MS, or the token is
+ * about to expire anyway, the answer is go: the refresh happens and hits the
+ * running sessions, and that is logged and sent to Sentry.
+ *
+ * Fails open: anything unreadable means go.
+ */
+export async function decideRefreshHold(
+	db: Database,
+	workspaceId: string,
+	buffer: RefreshBuffer,
+	heldSince: number | null,
+): Promise<RefreshHoldDecision> {
+	const goNow: RefreshHoldDecision = { action: 'go', timedOut: false, runningSessions: 0 }
+	try {
+		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
+		const settings = (ws?.settings as Record<string, unknown>) ?? {}
+		const active = resolveActiveSlot(settings.claude_oauth)
+		const key = active ? `${workspaceId}:${active.slot}` : ''
+		// Nothing to refresh (or someone else already did): go.
+		if (!active || !needsRefresh(key, active.data.expiresAt, buffer)) return goNow
+		const running = (await countRunningSessionsOnSlot(db, workspaceId, active.slot)) ?? 0
+		if (running === 0) return goNow
+		const now = Date.now()
+		const since = heldSince ?? now
+		const deadline = Math.min(
+			since + CLAUDE_REFRESH_HOLD_MAX_MS,
+			active.data.expiresAt - HOLD_MIN_TOKEN_LIFE_MS,
+		)
+		if (now < deadline) return { action: 'hold', runningSessions: running, heldSince: since }
+		logger.warn('Claude OAuth refresh will revoke running sessions: hold ran out', {
+			workspaceId,
+			slot: active.slot,
+			runningSessions: running,
+			heldMs: now - since,
+		})
+		try {
+			Sentry.captureMessage('Claude OAuth refresh hold timed out', {
+				level: 'warning',
+				tags: { workspace_id: workspaceId, slot: active.slot },
+				extra: { workspaceId, slot: active.slot, runningSessions: running, heldMs: now - since },
+				fingerprint: ['claude-oauth-hold-timeout'],
+			})
+		} catch (sentryErr) {
+			logger.warn('Could not send the Claude OAuth hold timeout to Sentry', {
+				error: sentryErr instanceof Error ? sentryErr.message : String(sentryErr),
+			})
+		}
+		return { action: 'go', timedOut: true, runningSessions: running }
+	} catch (err) {
+		logger.warn('Claude OAuth hold check failed, launching without it', {
+			workspaceId,
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return goNow
+	}
+}
+
+/**
+ * Leave a durable record of a refresh and how many running sessions held the
+ * token it revoked (Sentry; logs are off in production). A non-zero count is a
+ * warning: those sessions fail with "OAuth token revoked". Never throws.
+ */
+function recordClaudeRefresh(params: {
+	workspaceId: string
+	slot: string
+	runningSessions: number | null
+}): void {
+	const { workspaceId, slot, runningSessions } = params
+	logger.info('Claude OAuth token refreshed', { workspaceId, slot, runningSessions })
+	try {
+		Sentry.captureMessage('Claude OAuth token refreshed', {
+			level: runningSessions ? 'warning' : 'info',
+			tags: {
+				workspace_id: workspaceId,
+				slot,
+				sessions_hit: runningSessions === null ? 'unknown' : runningSessions > 0 ? 'yes' : 'no',
+			},
+			extra: { workspaceId, slot, runningSessions, refreshedAt: new Date().toISOString() },
+			fingerprint: ['claude-oauth-refreshed', runningSessions ? 'hit' : 'clean'],
+		})
+	} catch (sentryErr) {
+		console.error('[sentry] captureMessage failed', sentryErr)
+	}
 }
 
 export interface ClaudeOAuthTokens {
@@ -570,7 +757,10 @@ export async function refreshSlotSingleFlight(
 			try {
 				if (!needsRefresh(key, tokens.expiresAt, bufferMs)) return { tokens, refreshed: false }
 				logger.info('Claude OAuth token expiring soon, refreshing...')
+				// Counted just before the call: these are the sessions the refresh revokes.
+				const runningSessions = await countRunningSessionsOnSlot(tx, workspaceId, slot)
 				const refreshedTokens = await refreshClaudeToken(tokens)
+				recordClaudeRefresh({ workspaceId, slot, runningSessions })
 				// Lower bound on the real lifetime (expires_in minus the call's own
 				// latency), so the half-life guard errs on the safe side.
 				const lifetimeMs = refreshedTokens.expiresAt - Date.now()

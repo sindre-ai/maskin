@@ -2,14 +2,18 @@ import { z } from '@hono/zod-openapi'
 import {
 	actorListItemSchema,
 	agentStateSchema,
+	betGoalResponseSchema,
 	doneWhenResponseSchema,
 	goAheadResponseSchema,
 	messagePlanSchema,
 	messageProposedEditSchema,
 	messageSourcesSchema,
+	nextStepContinuationSchema,
 	nextStepResponseSchema,
 	objectPreviewSchema,
+	objectWorkSchema,
 	providerMcpInfoSchema,
+	startedWorkSchema,
 	triggerResponseSchema,
 } from '@maskin/shared'
 import { apiErrorSchema } from './errors'
@@ -112,6 +116,12 @@ export const objectResponseSchema = z.object({
 	// null when it has none. Written through POST/PATCH /objects/{id}/next-step, never a field
 	// of the object itself.
 	next_step: nextStepResponseSchema.nullable().optional(),
+	// Detail endpoint only: the object's attempts. current is the live attempt, last the newest that
+	// ended, history_count the others recorded. Read through GET /work/{id}; written by agent starts.
+	work: objectWorkSchema.optional(),
+	// Detail and graph reads of a task: the runs the platform started on its own today and why it
+	// last stopped, null when it never decided anything for the task. Read-only.
+	continuation: nextStepContinuationSchema.nullable().optional(),
 	// Detail endpoint only: the job's live go-ahead (a person's yes to keep going without asking
 	// for each step), null when there is none or the job is closed. Written through
 	// POST/DELETE /objects/{id}/go-ahead, never a field of the object itself.
@@ -120,6 +130,9 @@ export const objectResponseSchema = z.object({
 	// with each line's state, null when the job has none. Written through a decision card and
 	// PATCH /objects/{id}/done-when/lines/{lineId}, never a field of the object itself.
 	done_when: doneWhenResponseSchema.nullable().optional(),
+	// Detail endpoint only, bets only: the goal fields in one block. deadline and plan are metadata
+	// fields written through update_objects; done_when is the same list as above.
+	goal: betGoalResponseSchema.optional(),
 })
 
 export const actorSkillSchema = z.object({
@@ -445,6 +458,15 @@ export const sessionResponseSchema = z.object({
 	updatedAt: z.string().nullable(),
 	// Short failure line (200 characters at most), set only when status is failed.
 	failure_reason: z.string().nullable().optional(),
+	// The bet, task, insight or other object this session was started for. Null for cron triggers,
+	// direct API starts and notification replies. Optional, so an older client that ignores it keeps
+	// working. The object's title and type come from a lookup by this id.
+	initiatedFromObjectId: z.string().uuid().nullable().optional(),
+})
+
+// POST /sessions answer: the session plus what the start did to the attempt record.
+export const sessionCreatedResponseSchema = sessionResponseSchema.extend({
+	work: startedWorkSchema.optional(),
 })
 
 // A row of the verbose sessions list: the session plus when it last logged a step.
@@ -632,6 +654,7 @@ export const postMessageResponseSchema = messageResponseSchema.extend({
 				session_id: z.string().uuid(),
 				previous_session_id: z.string().uuid(),
 			}),
+			z.object({ mode: z.literal('held'), session_id: z.string().uuid() }),
 			z.object({
 				mode: z.literal('not_delivered'),
 				session_id: z.string().uuid(),

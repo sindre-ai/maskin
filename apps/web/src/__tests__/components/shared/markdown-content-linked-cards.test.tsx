@@ -667,6 +667,22 @@ describe('MarkdownContent linkedCards', () => {
 			expect(screen.getAllByTestId('chip')).toHaveLength(1)
 		})
 
+		it('draws an agent a handoff card already shows as a chip, not a card', () => {
+			renderMessage(`[the developer](${agentUrl(AGENT)})`, true, new Set([AGENT]))
+			expect(screen.queryByTestId('reference')).not.toBeInTheDocument()
+			expect(screen.getByTestId('chip')).toHaveAttribute('data-id', AGENT)
+		})
+
+		it('keeps the card of an agent that was not handed work', () => {
+			renderMessage(
+				`[the developer](${agentUrl(AGENT)})\n\n[other](${agentUrl(B)})`,
+				true,
+				new Set([AGENT]),
+			)
+			expect(screen.getByTestId('card')).toHaveTextContent(B)
+			expect(screen.getByTestId('chip')).toHaveAttribute('data-id', AGENT)
+		})
+
 		it('keeps an agent in a list a chip', () => {
 			renderMessage(`- [One](${agentUrl(AGENT)})`)
 			expect(screen.queryByTestId('reference')).not.toBeInTheDocument()

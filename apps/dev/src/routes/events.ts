@@ -20,7 +20,7 @@ import {
 	validateDecisionProse,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
 import { streamSSE } from 'hono/streaming'
 import {
 	findAgentDeletionViolations,
@@ -33,6 +33,13 @@ import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingResearchAnswered } from '../lib/analytics/onboarding-events'
 import { checkCardAgainstRules, kindOf } from '../lib/ask-settlement'
 import { recordShadowForApproval } from '../lib/check/shadow'
+import {
+	COMMENT_AMENDMENT_ACTIONS,
+	COMMENT_ANSWER_REASON_ACTION,
+	COMMENT_EDITED_ACTION,
+	foldCommentAmendment,
+	foldCommentAmendments,
+} from '../lib/comment-amendments'
 import {
 	claimCommentResponder,
 	releaseCommentResponderClaim,
@@ -47,7 +54,7 @@ import {
 	writeDraftDoneWhen,
 } from '../lib/done-when'
 import { createApiError, validationFailureHook } from '../lib/errors'
-import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
+import { recordEvent } from '../lib/events/record-event'
 import { approvedSendHashFor } from '../lib/integrations/providers/gmail/approval-hash'
 import { logger } from '../lib/logger'
 import { recordObjectApproval } from '../lib/object-delivery'
@@ -62,7 +69,9 @@ import { resolveReplyApprovals } from '../lib/reply-approvals'
 import { alreadySentMessage, settleDraftsAlreadySent } from '../lib/sent-folder-check'
 import { serializeArray } from '../lib/serialize'
 import { canReadSession } from '../lib/session-access'
+import { registerStream } from '../lib/sse-registry'
 import { applyStatusTap, prepareStatusActions, resolveStatusTap } from '../lib/status-actions'
+import { SuccessEventRefusedError } from '../lib/success-event'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import { decideYoutubeAction } from '../lib/youtube/actions'
 import { resolveYoutubeActionTap } from '../lib/youtube/approval'
@@ -223,9 +232,17 @@ app.get('/', async (c) => {
 		bridge.on('event', handler)
 
 		let aborted = false
+		// A copy of the app that is stopping ends this stream; the client reconnects with its
+		// Last-Event-ID to the new copy (see lib/sse-registry.ts).
+		const unregister = registerStream(() => {
+			aborted = true
+			bridge.off('event', handler)
+			void stream.close()
+		})
 		stream.onAbort(() => {
 			aborted = true
 			bridge.off('event', handler)
+			unregister()
 		})
 
 		// Heartbeat. This loop used to only `sleep()`, writing nothing — an
@@ -249,6 +266,7 @@ app.get('/', async (c) => {
 				break
 			}
 		}
+		unregister()
 	})
 })
 
@@ -284,6 +302,9 @@ app.openapi(eventHistoryRoute, (async (c) => {
 	if (query.entity_type) conditions.push(eq(events.entityType, query.entity_type))
 	if (query.entity_id) conditions.push(eq(events.entityId, query.entity_id))
 	if (query.action) conditions.push(eq(events.action, query.action))
+	// Comment edits and answer reasons are folded into their comment, not listed as events of their
+	// own, unless asked for by name.
+	else conditions.push(notInArray(events.action, COMMENT_AMENDMENT_ACTIONS))
 	if (query.since) conditions.push(gt(events.id, query.since))
 	if (query.after) conditions.push(gte(events.createdAt, new Date(query.after)))
 	if (query.before) conditions.push(lt(events.createdAt, new Date(query.before)))
@@ -296,7 +317,8 @@ app.openapi(eventHistoryRoute, (async (c) => {
 		.offset(query.offset)
 		.orderBy(desc(events.createdAt), desc(events.id))
 
-	return c.json(serializeArray(results) as z.infer<typeof eventResponseSchema>[])
+	const folded = await foldCommentAmendments(db, results)
+	return c.json(serializeArray(folded) as z.infer<typeof eventResponseSchema>[])
 }) as RouteHandler<typeof eventHistoryRoute, Env>)
 
 // POST /api/events - Create a comment event
@@ -361,14 +383,6 @@ app.openapi(createCommentRoute, (async (c) => {
 	let decision = body.decision
 	if (body.decision) {
 		const violations = validateDecisionProse(body.decision)
-		const defaultIndex = body.decision.options.findIndex((option) => option.default_on_silence)
-		if (defaultIndex >= 0 && !isFlagEnabledForWorkspace(workspaceId, FLAGS.DECISION_DEFAULT)) {
-			violations.push({
-				path: `options.${defaultIndex}.default_on_silence`,
-				message:
-					'A default on silence is not switched on in this workspace. Drop default_on_silence and wait for the answer, or schedule your own check for the deadline.',
-			})
-		}
 		// A card that asks to change a status needs a button that does it, or it outlives the
 		// change. Checked here because it needs the object's status names.
 		const statusCheck =
@@ -694,6 +708,10 @@ app.openapi(createCommentRoute, (async (c) => {
 						return posted
 					})
 	} catch (err) {
+		// A status tap on a bet that has no countable success event changes nothing and says why.
+		if (err instanceof SuccessEventRefusedError) {
+			return c.json(createApiError('BAD_REQUEST', err.message), 400)
+		}
 		// A tap on a card the agent has since replaced approves nothing and says so.
 		if (err instanceof DoneWhenError) {
 			const status = err.code === 'FORBIDDEN' ? 403 : err.code === 'NOT_FOUND' ? 404 : 400
@@ -963,16 +981,19 @@ app.openapi(updateCommentRoute, (async (c) => {
 		return c.json(createApiError('BAD_REQUEST', 'A decision card cannot be edited'), 400 as never)
 	}
 
-	// Only the words and the edit time change. The row is updated in place, never re-inserted, so
-	// the insert-time dispatch (mentions, agent sessions, notifications) cannot run again, and
-	// the stored mentions, attachments and parent stay exactly as they were.
+	// History is append-only, so the edit is a new row that points at the comment. The comment row
+	// itself never changes, which also means the insert-time dispatch (mentions, agent sessions,
+	// notifications) cannot run again, and the stored mentions, attachments and parent stay exactly
+	// as they were. Reads fold the latest edit back into the comment (lib/comment-amendments.ts).
 	const editedAt = new Date()
-	const [updated] = await db
-		.update(events)
-		.set({ data: { ...data, content, editedAt: editedAt.toISOString() } })
-		.where(eq(events.id, id))
-		.returning()
-	if (!updated) return c.json(createApiError('NOT_FOUND', 'Comment not found'), 404 as never)
+	await recordEvent(db, {
+		workspaceId,
+		actorId,
+		action: COMMENT_EDITED_ACTION,
+		entityType: 'object',
+		entityId: existing.entityId,
+		data: { commentEventId: id, content },
+	})
 
 	// The same comment shown in the object's chat follows the edit. Best effort: the comment is
 	// the record, the chat message is its mirror.
@@ -988,6 +1009,7 @@ app.openapi(updateCommentRoute, (async (c) => {
 		})
 	}
 
+	const updated = await foldCommentAmendment(db, existing)
 	return c.json(serializeArray([updated])[0] as z.infer<typeof eventResponseSchema>, 200)
 }) as RouteHandler<typeof updateCommentRoute, Env>)
 
@@ -1079,13 +1101,17 @@ app.openapi(answerReasonRoute, (async (c) => {
 		)
 	}
 
-	// The row is updated in place: the reply is not posted again, so the agent is not woken twice.
-	const [updated] = await db
-		.update(events)
-		.set({ data: { ...data, answer_reason: reason } })
-		.where(eq(events.id, id))
-		.returning()
-	if (!updated) return c.json(createApiError('NOT_FOUND', 'Comment not found'), 404 as never)
+	// A new row that points at the answer: the reply is not posted again, so the agent is not woken
+	// twice. Reads fold the reason into the answer (lib/comment-amendments.ts).
+	await recordEvent(db, {
+		workspaceId,
+		actorId,
+		action: COMMENT_ANSWER_REASON_ACTION,
+		entityType: 'object',
+		entityId: answer.entityId,
+		data: { commentEventId: id, reason },
+	})
+	const updated = await foldCommentAmendment(db, answer)
 	return c.json(serializeArray([updated])[0] as z.infer<typeof eventResponseSchema>, 200)
 }) as RouteHandler<typeof answerReasonRoute, Env>)
 

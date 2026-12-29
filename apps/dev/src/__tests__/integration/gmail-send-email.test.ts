@@ -27,6 +27,7 @@ import {
 	insertWorkspace,
 } from '../factories'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 const { default: gmailRoutes } = await import('../../routes/integrations-gmail')
 
@@ -247,12 +248,17 @@ async function reanswer(s: Setup, cardId: number) {
 		)
 	for (const r of replies) {
 		const content = (r.data as { content: string }).content
-		await db
-			.update(events)
-			.set({
-				data: { ...(r.data as object), approved_send_hash: await approvedHash(s, cardId, content) },
-			})
-			.where(eq(events.id, r.id))
+		await withHistoryUnlocked(db, async () =>
+			db
+				.update(events)
+				.set({
+					data: {
+						...(r.data as object),
+						approved_send_hash: await approvedHash(s, cardId, content),
+					},
+				})
+				.where(eq(events.id, r.id)),
+		)
 	}
 }
 
@@ -1245,10 +1251,12 @@ describe('gmail_send_email: an approval covers the exact text the person saw', (
 		// The card also carries a stored body; with the object empty the send would fall back to it.
 		const data = card.data as { decision: { draft: Record<string, unknown> } }
 		const draft = { ...data.decision.draft, body: TEXT_B }
-		await db
-			.update(events)
-			.set({ data: { ...data, decision: { ...data.decision, draft } } })
-			.where(eq(events.id, card.id))
+		await withHistoryUnlocked(db, () =>
+			db
+				.update(events)
+				.set({ data: { ...data, decision: { ...data.decision, draft } } })
+				.where(eq(events.id, card.id)),
+		)
 		await db
 			.update(objects)
 			.set({ content: '', updatedAt: new Date(Date.now() - 60_000) })
@@ -1278,10 +1286,12 @@ describe('gmail_send_email: an approval covers the exact text the person saw', (
 	it('refuses an answer that recorded nothing about what the person saw', async () => {
 		const s = await setup()
 		const { card } = await insertApprovalCard(s)
-		await db
-			.update(events)
-			.set({ data: sql`${events.data} - 'approved_send_hash'` })
-			.where(sql`${events.data}->>'parentEventId' = ${String(card.id)}`)
+		await withHistoryUnlocked(db, () =>
+			db
+				.update(events)
+				.set({ data: sql`${events.data} - 'approved_send_hash'` })
+				.where(sql`${events.data}->>'parentEventId' = ${String(card.id)}`),
+		)
 
 		const res = await post(s.agent.id, s.workspace.id, { approval_comment_id: card.id })
 

@@ -1,3 +1,4 @@
+import { CHIEF_ID, OUTREACH_ID, PRIYA_ID } from './actor-ids.mjs'
 import { CONTOSO_ROOM, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
 import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 
@@ -5,18 +6,30 @@ import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 export const WORKSPACE_ID = uuid(1)
 export const ME = { id: uuid(2), name: 'Sindre Aasen', email: 'sindre@northwind.example' }
-const CHIEF = uuid(3)
-const PRIYA = uuid(4)
-const OUTREACH_AGENT = uuid(5)
+const CHIEF = CHIEF_ID
+const PRIYA = PRIYA_ID
+const OUTREACH_AGENT = OUTREACH_ID
 
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 const DAY = 24 * 60
 
 const actors = [
 	{ id: ME.id, name: ME.name, type: 'human', email: ME.email, isSystem: false },
-	{ id: CHIEF, name: 'Chief of Staff', type: 'agent', isSystem: true },
+	{
+		id: CHIEF,
+		name: 'Chief of Staff',
+		type: 'agent',
+		isSystem: true,
+		description: 'Keeps the work moving and asks you only when it needs a call.',
+	},
 	{ id: PRIYA, name: 'Priya Rao', type: 'human' },
-	{ id: OUTREACH_AGENT, name: 'Outreach', type: 'agent', isSystem: false },
+	{
+		id: OUTREACH_AGENT,
+		name: 'Outreach',
+		type: 'agent',
+		isSystem: false,
+		description: 'Follow-ups to open leads, and the replies that come back.',
+	},
 ]
 
 // ── For you: three decisions waiting on the reader ────────────────────────────────────────────
@@ -458,7 +471,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 						to_status: 'in_review',
 					},
 					actionPrompt: 'Review the task and say what is missing.',
-					targetActorId: uuid(3),
+					targetActorId: CHIEF,
 					enabled: true,
 					metadata: null,
 					createdBy: uuid(2),
@@ -472,7 +485,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 					type: 'cron',
 					config: { expression: '0 9 * * 1' },
 					actionPrompt: 'Summarise the pipeline for the week.',
-					targetActorId: uuid(5),
+					targetActorId: OUTREACH_AGENT,
 					enabled: true,
 					metadata: null,
 					createdBy: uuid(2),
@@ -493,6 +506,25 @@ export function overrides({ method, path, params, query, body, base, item }) {
 		}
 	if (method === 'get' && path === '/api/actors')
 		return { body: actors.map((a) => ({ ...item, ...a })) }
+	// One actor: the agent screen opens this. The same fields the list sends, plus the detail ones.
+	const actorMatch = path.match(/^\/api\/actors\/([^/]+)$/)
+	if (method === 'get' && actorMatch) {
+		const actor = actors.find((a) => a.id === actorMatch[1])
+		if (!actor)
+			return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Actor not found' } } }
+		return {
+			body: {
+				...base,
+				...actor,
+				description: actor.description ?? null,
+				system_prompt: null,
+				tools: {},
+				memory: {},
+				skills: [],
+				agentState: 'idle',
+			},
+		}
+	}
 	// Session log reader: one finished session with a spread of envelope kinds, newest rows paged
 	// by `before` / `since` the way the real route does.
 	if (method === 'get' && path === '/api/sessions' && query.get('verbose') === 'true') {

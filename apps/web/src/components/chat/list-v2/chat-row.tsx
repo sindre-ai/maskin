@@ -11,7 +11,7 @@ import type { useChatRowActions } from '@/hooks/use-chat-row-actions'
 import type { ChatListErrorReason, ConversationListItemResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { keepListFilter } from '@/lib/chat-list-search'
-import { previewMarker } from '@/lib/chat-list-v2'
+import { chatRowLines, previewMarker } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { plainPreview } from '@/lib/linked-objects'
 import { Link } from '@tanstack/react-router'
@@ -49,8 +49,9 @@ const HOVER_BUTTON =
 	'hidden h-6 items-center rounded-full px-2 text-xs font-semibold text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring can-hover:inline-flex'
 
 /**
- * One chat in the new list: three lines (agent names and time, title, a one-line preview), or two
- * for a direct message, which has no title line. A gutter dot for unread, and at most one marker
+ * One chat in the new list: three lines (the chat's subject and time, the agent names, a one-line
+ * preview), or two for a direct message, which has no subject. A chat with no real subject yet keeps
+ * the names on the first line and its title on the second. A gutter dot for unread, and at most one marker
  * on the preview line (error, working). Row
  * actions sit top right: on hover where hover exists, and always behind the ··· button.
  */
@@ -68,9 +69,11 @@ export function ChatRow({
 	const isDirect = !!conversation.directPairKey
 	// A team channel is a topical chat tagged with a team (the tags the team: filter reads).
 	const isTeamChannel = !isDirect && (conversation.tags?.length ?? 0) > 0
-	const names = (others.length > 0 ? others : conversation.participants)
-		.map((p) => p.actorName)
-		.join(', ')
+	const lines = chatRowLines({
+		title: conversation.title,
+		isDirect,
+		names: (others.length > 0 ? others : conversation.participants).map((p) => p.actorName),
+	})
 	const isUnread = conversation.unread_count > 0
 	const marker = previewMarker(conversation)
 	const error = conversation.error
@@ -150,6 +153,7 @@ export function ChatRow({
 						type={lead.actorType}
 						id={lead.actorId}
 						size="md"
+						round={lead.actorType !== 'agent'}
 						className="mt-px size-8 shrink-0"
 					/>
 				) : (
@@ -169,7 +173,7 @@ export function ChatRow({
 								isUnread ? 'font-bold' : 'font-semibold',
 							)}
 						>
-							{names}
+							{lines.primary}
 						</span>
 						{conversation.pinned ? (
 							<span className="shrink-0 text-xs text-muted-foreground">Pinned</span>
@@ -185,9 +189,14 @@ export function ChatRow({
 							)}
 						/>
 					</div>
-					{isDirect ? null : (
-						<div className="mt-0.5 truncate text-sm font-medium text-foreground">
-							{conversation.title}
+					{lines.secondary === null ? null : (
+						<div
+							className={cn(
+								'mt-0.5 truncate text-sm font-medium',
+								lines.secondaryIsNames ? 'text-muted-foreground' : 'text-foreground',
+							)}
+						>
+							{lines.secondary}
 						</div>
 					)}
 					<div className="mt-0.5 flex items-start gap-1.5 text-[13px] text-muted-foreground">

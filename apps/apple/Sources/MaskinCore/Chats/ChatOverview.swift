@@ -60,6 +60,7 @@ public enum ChatBackground {
 			let group: BackgroundGroup
 			switch pill {
 			case .queued, .working: group = asking.contains(session.id) ? .waiting : .working
+			case .waiting: group = .waiting
 			case .failed: group = .failed
 			case .done: group = .done
 			}

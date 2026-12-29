@@ -21,16 +21,16 @@
  *
  * Decisions are pure functions over facts read from the database, so each rule is tested apart.
  */
-import type { Database } from '@maskin/db'
-import { events, actors, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
+import type { Database, Transaction } from '@maskin/db'
+import { events, actors, objects, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
 import {
 	CONTINUATION_REASONS,
 	FOR_YOU_KIND,
-	MAX_AUTOMATIC_CONTINUATIONS,
 	SELF_STARTED_REASONS,
 	type SessionImportance,
 	type SessionStartReason,
 	agentDailyBudgetSchema,
+	maxContinuationsInARow,
 	sessionImportance,
 	sessionStartReasonSchema,
 } from '@maskin/shared'
@@ -54,11 +54,17 @@ import {
 	stopLineReached,
 } from './daily-budget-hold'
 import { resolveSourceActor } from './push-schedule-shared'
+import { BUDGET_BLOCK_REASON, checkWorkBudget } from './work-budget'
 
 export const SELF_START_LIMITS_KILLSWITCH_ENV_VAR = 'FEATURE_SELF_START_LIMITS'
 export const SELF_START_CARD_SOURCE = 'self_start_limits'
 /** Triggers an agent may leave pending that it made while running a self-started session. */
 export const MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS = 3
+/**
+ * The same limit for an agent that drives an active bet (bet "Agents drive goals between messages"):
+ * a goal needs several checks waiting at once. This is the hard ceiling, there is no way past it.
+ */
+export const MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS = 10
 /** Quiet self-started runs in a row after which a person is told. Nothing is refused. */
 export const NO_CHANGE_RUNS_BEFORE_NOTICE = 3
 /** Written on the object when a person is told about quiet runs; marks the person's reply. */
@@ -72,7 +78,7 @@ export const BUDGET_WARN_SHARE = 0.8
 const STREAK_LOOKBACK = 8
 const CARD_RANK = 20
 
-export type AdmissionRefusal = 'continuation_cap' | 'agent_daily_budget'
+export type AdmissionRefusal = 'continuation_cap' | 'agent_daily_budget' | 'budget'
 
 export class SessionNotAdmittedError extends HTTPException {
 	constructor(
@@ -152,8 +158,11 @@ export function continuationStreak(sessions: StreakSession[], reason: SessionSta
 	return n
 }
 
-export function continuationCapReached(streak: number): boolean {
-	return streak >= MAX_AUTOMATIC_CONTINUATIONS
+export function continuationCapReached(
+	streak: number,
+	reason: SessionStartReason = 'self_wakeup',
+): boolean {
+	return streak >= maxContinuationsInARow(reason)
 }
 
 /**
@@ -262,11 +271,12 @@ const REASON_WORDS: Record<SessionStartReason, string> = {
 	sweep: 'sweep',
 	driver_wake: 'wake-on-change',
 	sent_back: 'sent-back',
+	continue: 'continue',
 	internal: 'internal',
 }
 
 export function capNoteText(reason: SessionStartReason): string {
-	return `I stopped starting this agent on its own here. It already ran ${MAX_AUTOMATIC_CONTINUATIONS} ${REASON_WORDS[reason]} runs in a row on this item, which is the limit. Next step for a person: reply to let it continue, hand the item to someone else, or close it.`
+	return `I stopped starting this agent on its own here. It already ran ${maxContinuationsInARow(reason)} ${REASON_WORDS[reason]} runs in a row on this item, which is the limit. Next step for a person: reply to let it continue, hand the item to someone else, or close it.`
 }
 
 // ── Facts from the database ────────────────────────────────────────────────
@@ -292,7 +302,7 @@ function readReason(config: unknown): SessionStartReason | null {
 }
 
 /** The newest sessions of this agent on this object, newest first. */
-async function readRecentSessions(
+export async function readRecentSessions(
 	db: Database,
 	params: { workspaceId: string; actorId: string; objectId: string },
 ): Promise<{ sessions: StreakSession[]; extendCommentIds: Set<number> }> {
@@ -358,7 +368,7 @@ async function readRecentSessions(
  * so the type is not filtered: the id is unique. The gate's own bookkeeping is left out, or its
  * note would count as the change that ends the quiet streak.
  */
-async function readObjectChangeTimes(
+export async function readObjectChangeTimes(
 	db: Database,
 	params: { workspaceId: string; objectId: string; since: Date; ignoreEventIds: Set<number> },
 ): Promise<Date[]> {
@@ -420,7 +430,7 @@ async function firstHumanOwner(db: Database, workspaceId: string): Promise<strin
  * One For You card per `dedupeKey` to the workspace's owners. The key is claimed under an advisory
  * lock against the audit events of cards already made, so a repeat refusal does not repeat the ask.
  */
-async function sendOwnerCard(
+export async function sendOwnerCard(
 	db: Database,
 	params: { workspaceId: string; dedupeKey: string; headline: string; rationale: string },
 ): Promise<void> {
@@ -600,9 +610,9 @@ async function leaveCapNote(
  * Asks the owners once per `dedupeKey`, and marks the object with the time of the ask so that a
  * person's reply afterwards is read as the answer (an extend), not as a change.
  */
-async function askOnce(
+export async function askOnce(
 	db: Database,
-	input: AdmitInput,
+	input: Pick<AdmitInput, 'workspaceId' | 'actorId' | 'initiatedFromObjectId'>,
 	params: { dedupeKey: string; headline: string; rationale: string },
 ): Promise<void> {
 	if (!input.initiatedFromObjectId) return
@@ -650,7 +660,14 @@ async function checkObjectLimits(
 		objectId,
 	})
 
-	if (isContinuation(reason) && continuationCapReached(continuationStreak(recent, reason))) {
+	// `continue` runs have their cap, count and cards in services/session-continuation.ts, which can
+	// see the run that ended even when it was not started for this object (a cron run). Here that
+	// run is invisible, so an older chain of continue runs would wrongly count against a new day.
+	if (
+		isContinuation(reason) &&
+		reason !== 'continue' &&
+		continuationCapReached(continuationStreak(recent, reason), reason)
+	) {
 		await leaveCapNote(db, input, reason, recent[0]?.id).catch((err) =>
 			logger.warn('Failed to leave the continuation cap note', { error: String(err) }),
 		)
@@ -658,7 +675,7 @@ async function checkObjectLimits(
 			refusal: 'continuation_cap',
 			decision: 'blocked',
 			reason,
-			message: `Not started: ${MAX_AUTOMATIC_CONTINUATIONS} automatic ${reason} runs in a row on this object.`,
+			message: `Not started: ${maxContinuationsInARow(reason)} automatic ${reason} runs in a row on this object.`,
 			data: { streak: continuationStreak(recent, reason) },
 		})
 	}
@@ -683,6 +700,41 @@ async function checkObjectLimits(
 			rationale: `${quiet} runs in a row started on their own and changed nothing on the item. They are still starting. Recommended: close it, or reassign it if it still matters. Nothing else happens unless you act.`,
 		})
 	}
+}
+
+/**
+ * The budget of one piece of work across all its attempts (services/work-budget.ts). Refuses the
+ * start only at the hard line with work_judge at enforce; otherwise it counts and logs. A run a
+ * person started never gets here.
+ */
+async function checkPieceOfWorkBudget(
+	db: Database,
+	input: AdmitInput,
+	reason: SessionStartReason,
+	now: Date,
+): Promise<void> {
+	const refusal = await checkWorkBudget(
+		db,
+		{
+			workspaceId: input.workspaceId,
+			actorId: input.actorId,
+			objectId: input.initiatedFromObjectId,
+		},
+		now,
+	)
+	if (!refusal) return
+	await refuse(db, input, {
+		refusal: 'budget',
+		decision: 'blocked',
+		reason,
+		message: 'Not started: this work used its spending budget. A person can allow one more window.',
+		data: {
+			block_reason: BUDGET_BLOCK_REASON,
+			claim_key: refusal.claimKey,
+			attempts: refusal.usage.attempts,
+			tokens: refusal.usage.tokens,
+		},
+	})
 }
 
 async function checkAgentBudget(
@@ -807,6 +859,7 @@ export async function admitSessionStart(
 		importance = sessionImportance(reason, input.humanFacing === true)
 		if (selfStarted && env[SELF_START_LIMITS_KILLSWITCH_ENV_VAR] !== '0') {
 			await checkObjectLimits(db, input, reason, now)
+			await checkPieceOfWorkBudget(db, input, reason, now)
 			await checkAgentBudget(db, input, reason, now)
 		}
 		const hold =
@@ -833,7 +886,7 @@ export async function admitSessionStart(
  * started it. A claim in a header is checked against the session row before it counts.
  */
 export async function selfStartedRunReason(
-	db: Database,
+	db: Database | Transaction,
 	params: { workspaceId: string; actorId: string; sessionId: string | undefined },
 ): Promise<SessionStartReason | null> {
 	if (!params.sessionId) return null
@@ -870,9 +923,30 @@ export async function countPendingTriggersFromSelfStartedRuns(
 	return Number((rows as unknown as Array<{ n: number }>)[0]?.n ?? 0)
 }
 
+/** True when the agent is the driver of at least one active bet in the workspace. */
+export async function drivesActiveBet(
+	db: Database,
+	params: { workspaceId: string; actorId: string },
+): Promise<boolean> {
+	const [row] = await db
+		.select({ id: objects.id })
+		.from(objects)
+		.where(
+			and(
+				eq(objects.workspaceId, params.workspaceId),
+				eq(objects.type, 'bet'),
+				eq(objects.status, 'active'),
+				eq(objects.driver, params.actorId),
+			),
+		)
+		.limit(1)
+	return Boolean(row)
+}
+
 /**
  * A scheduled run may create new scheduled work only within a cap. Throws a 429 when the agent
- * already has MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS such triggers waiting. A run a person
+ * already has that many such triggers waiting: MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS, or
+ * MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS when the agent drives an active bet. A run a person
  * started is not limited here.
  */
 export async function assertScheduledWorkWithinCap(
@@ -884,9 +958,12 @@ export async function assertScheduledWorkWithinCap(
 	if (!reason) return { createdFromStartReason: null }
 	if (env[SELF_START_LIMITS_KILLSWITCH_ENV_VAR] !== '0') {
 		const pending = await countPendingTriggersFromSelfStartedRuns(db, params)
-		if (pending >= MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS) {
+		const limit = (await drivesActiveBet(db, params))
+			? MAX_PENDING_TRIGGERS_FOR_BET_DRIVERS
+			: MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS
+		if (pending >= limit) {
 			throw new HTTPException(429, {
-				message: `This run started on its own and already left ${pending} scheduled triggers waiting. The limit is ${MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS}. To repair a dead trigger instead, repoint it with update_trigger and attach it with update_loop add_trigger_ids: that creates no new trigger, so it is not capped. Otherwise ask a person to create more, or let one fire first.`,
+				message: `This run started on its own and already left ${pending} scheduled triggers waiting. The limit is ${limit}. To repair a dead trigger instead, repoint it with update_trigger and attach it with update_loop add_trigger_ids: that creates no new trigger, so it is not capped. Otherwise ask a person to create more, or let one fire first.`,
 			})
 		}
 	}

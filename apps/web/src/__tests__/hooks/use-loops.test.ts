@@ -98,7 +98,7 @@ describe('useLoop', () => {
 
 		await waitFor(() => expect(result.current.data).toBeDefined())
 		expect(result.current.data?.name).toBe('Build pipeline')
-		expect(api.loops.get).toHaveBeenCalledWith('loop-2', workspaceId)
+		expect(api.loops.get).toHaveBeenCalledWith('loop-2', workspaceId, undefined)
 		expect(api.loops.list).not.toHaveBeenCalled()
 	})
 

@@ -53,6 +53,7 @@ import {
 	trackObjectViewed,
 	trackObjectsListArrived,
 	trackObjectsListGroupToggled,
+	trackPeriodPickerChanged,
 	trackQuestionAnswered,
 	trackRelationshipCreated,
 	trackScrollToTop,
@@ -708,6 +709,19 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
+	it('period_picker_changed carries the flow, the period name and where it was picked, no dates', () => {
+		const capture = captureSpy()
+
+		trackPeriodPickerChanged({ flow_id: 'l-1', period: 'last_week', location: 'targets' })
+
+		expect(capture).toHaveBeenCalledWith('period_picker_changed', {
+			flow_id: 'l-1',
+			period: 'last_week',
+			location: 'targets',
+			feature_area: 'loops_triggers',
+		})
+	})
+
 	it('loop_result_opened carries ids and the kind of result only', () => {
 		const capture = captureSpy()
 
@@ -822,6 +836,19 @@ describe('v1 taxonomy helpers', () => {
 
 		expect(capture).toHaveBeenCalledWith('upgrade_clicked', {
 			source: 'billing_settings',
+			target_plan: 'pro',
+			current_plan: 'trial',
+			feature_area: 'billing',
+		})
+	})
+
+	it('upgrade_clicked says cap_notice when the click came from the plan-used-up mail', () => {
+		const capture = captureSpy()
+
+		trackUpgradeClicked({ source: 'cap_notice', target_plan: 'pro', current_plan: 'trial' })
+
+		expect(capture).toHaveBeenCalledWith('upgrade_clicked', {
+			source: 'cap_notice',
 			target_plan: 'pro',
 			current_plan: 'trial',
 			feature_area: 'billing',

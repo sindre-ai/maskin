@@ -14,7 +14,7 @@ interface ConversationAvatarStackProps {
 }
 
 /**
- * The chat list's picture for a chat with several actors: two overlapping plates, each ringed in
+ * The chat list's picture for a chat with several actors: two plates overlapping by 4px, each ringed in
  * the row's background so the overlap reads, and a "+N" chip for anyone beyond them. The iPhone
  * app draws the same cluster (`ConversationAvatar`). One actor is not a stack; the row draws that
  * actor's single plate.
@@ -26,7 +26,7 @@ export function ConversationAvatarStack({ participants, className }: Conversatio
 		<span
 			aria-hidden
 			data-avatar-stack
-			className={cn('flex shrink-0 items-center -space-x-2', className)}
+			className={cn('flex shrink-0 items-center -space-x-1', className)}
 		>
 			{shown.map((p) => (
 				<ActorAvatar
@@ -35,6 +35,7 @@ export function ConversationAvatarStack({ participants, className }: Conversatio
 					type={p.actorType}
 					id={p.actorId}
 					size="sm"
+					round={p.actorType !== 'agent'}
 					className="size-[22px] ring-2 ring-background"
 				/>
 			))}

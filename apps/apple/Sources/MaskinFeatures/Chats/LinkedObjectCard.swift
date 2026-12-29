@@ -36,7 +36,6 @@ struct LinkedObjectCard: View {
 		_folded = State(initialValue: (defaultFolded && !preview) || (editing && !object.startsOpen))
 	}
 
-	private var colors: MaskinColorPair { MaskinStatus.colors(for: object.status) }
 	private var statusLabel: String { MaskinStatus.sentenceLabel(for: object.status) }
 	private var stacked: Bool { typeSize.isAccessibilitySize }
 
@@ -198,15 +197,18 @@ struct LinkedObjectCard: View {
 			.accessibilityHidden(true)
 	}
 
-	/// The status in words and a tone, never the tone alone.
+	/// The status as the ring and its word in plain ink, never the picture alone.
 	private var badge: some View {
-		Text(statusLabel)
-			.maskinText(.caption).fontWeight(.semibold)
-			.foregroundStyle(colors.fg)
-			.lineLimit(1)
-			.padding(.horizontal, MaskinSpace.s4)
-			.padding(.vertical, MaskinSpace.s1)
-			.background(colors.bg, in: Capsule())
+		HStack(spacing: MaskinSpace.s2) {
+			StatusRing(object.status, size: 14)
+			Text(statusLabel)
+				.maskinText(.caption).fontWeight(.semibold)
+				.foregroundStyle(MaskinColor.ink)
+				.lineLimit(1)
+		}
+		.fixedSize(horizontal: true, vertical: false)
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel("Status \(MaskinStatus.label(for: object.status))")
 	}
 
 	@ViewBuilder

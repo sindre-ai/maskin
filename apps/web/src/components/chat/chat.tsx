@@ -44,7 +44,6 @@ import {
 import { getStoredActor } from '@/lib/auth'
 import type { ChatSelection, ChatSelectionAction, ChatSelectionFile } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
-import { isNoReplyLine } from '@/lib/composer-cue'
 import {
 	expandedBox,
 	fieldIsCapped,
@@ -59,6 +58,7 @@ import { hasHighConfidenceSecret, scanComposerText } from '@/lib/secret-scanner'
 import { type TagValue, isTaggable, splitTextByTags, tagLabel } from '@/lib/tag-input-model'
 import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from '@/lib/workspace-role'
 import {
+	MESSAGE_MAX_ATTACHMENTS,
 	MESSAGE_MAX_LENGTH,
 	type SecretMatch,
 	withStarterPrompt,
@@ -81,6 +81,7 @@ import {
 	useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { toast } from 'sonner'
 
 export type ChatSurface = 'sheet' | 'pulse-bar'
 
@@ -118,6 +119,20 @@ export function nameClipboardImage(file: File, now: Date): File {
 		type: file.type,
 		lastModified: file.lastModified,
 	})
+}
+
+export const ATTACHMENT_CAP_MESSAGE = `You can attach up to ${MESSAGE_MAX_ATTACHMENTS} files.`
+
+/**
+ * Splits new files into the ones that still fit under the per-message cap and the ones that do
+ * not. `current` counts files already attached or uploading. The first files win.
+ */
+export function fitAttachments<T>(
+	files: T[],
+	current: number,
+): { accepted: T[]; overCap: boolean } {
+	const room = Math.max(0, MESSAGE_MAX_ATTACHMENTS - current)
+	return { accepted: files.slice(0, room), overCap: files.length > room }
 }
 
 /**
@@ -165,13 +180,6 @@ export interface ComposerProps {
 	onRemoveFile: (fileId: string) => void
 	externalError?: string | null
 	onDismissExternalError?: () => void
-	/**
-	 * One quiet line under the box, for the group-chat cue ("No agent will reply. Tag one
-	 * with @."). Pass a string, or null when the cue applies but has nothing to say, to
-	 * render the polite live region; leave it undefined for no region at all. The line
-	 * shows once the box has focus, text or a tag, and never next to an error line.
-	 */
-	hint?: string | null
 	/**
 	 * The active conversation's participant actor ids — used to seed the
 	 * `In this conversation` section of the `@` mention picker. Callers wiring
@@ -373,7 +381,6 @@ export function Composer({
 	onRemoveFile,
 	externalError,
 	onDismissExternalError,
-	hint,
 	conversationParticipantIds,
 	textareaLabel,
 	alignStart,
@@ -598,9 +605,6 @@ export function Composer({
 	const isCoarsePointer = useIsCoarsePointer()
 	const [sending, setSending] = useState(false)
 	const [sendError, setSendError] = useState<string | null>(null)
-	const hintId = useId()
-	// The who-will-reply line is always there, not only once you focus the box.
-	const hintText = hint && !(sendError || externalError) ? hint : null
 	// A text over the limit goes as a file: say so while it is typed or pasted, not only after Send.
 	const longPaste = longTextAsFile === true && isOverMessageLimit(value)
 	// In-flight + failed uploads. Only the resolved fileId enters `ChatSelection`
@@ -1218,8 +1222,13 @@ export function Composer({
 	// The one entry point for files into the composer: the picker and a clipboard
 	// paste both end here, so a chip behaves the same whichever way it arrived.
 	const attachFiles = useCallback(
-		(files: File[]) => {
+		(picked: File[]) => {
 			if (!canWrite) return
+			// A failed chip is never sent, so it does not count against the cap.
+			const current =
+				selection.files.length + pendingUploads.filter((p) => p.status !== 'failed').length
+			const { accepted: files, overCap } = fitAttachments(picked, current)
+			if (overCap) toast.error(ATTACHMENT_CAP_MESSAGE)
 			const additions: PendingUpload[] = files.map((file) => ({
 				tempId: makeTempId(),
 				name: file.name,
@@ -1234,7 +1243,7 @@ export function Composer({
 				void uploadPickedFile(p.tempId, files[idx])
 			})
 		},
-		[uploadPickedFile, canWrite],
+		[uploadPickedFile, canWrite, selection.files.length, pendingUploads],
 	)
 
 	const handledDropNonceRef = useRef(fileDrop?.nonce)
@@ -1538,7 +1547,6 @@ export function Composer({
 								value={value}
 								tags={richTags()}
 								ariaLabel={expanded ? EXPANDED_LABEL : (textareaLabel ?? placeholder)}
-								ariaDescribedBy={hint === undefined ? undefined : hintId}
 								placeholder={
 									canWrite
 										? expanded
@@ -1581,7 +1589,6 @@ export function Composer({
 								initialSegments={initialTagContent.segments}
 								surface="card"
 								ariaLabel={expanded ? EXPANDED_LABEL : (textareaLabel ?? placeholder)}
-								ariaDescribedBy={hint === undefined ? undefined : hintId}
 								placeholder={
 									canWrite
 										? expanded
@@ -1623,7 +1630,6 @@ export function Composer({
 							disabled={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
 							rows={1}
 							aria-label={expanded ? EXPANDED_LABEL : textareaLabel}
-							aria-describedby={hint === undefined ? undefined : hintId}
 							aria-controls={mentionTrigger !== null ? 'mention-picker-listbox' : undefined}
 							aria-expanded={mentionTrigger !== null || undefined}
 						/>
@@ -1705,21 +1711,6 @@ export function Composer({
 						{sendError ?? externalError} — your message is preserved; try again.
 					</p>
 				) : null}
-				{hint === undefined ? null : (
-					<output
-						id={hintId}
-						aria-live="polite"
-						className={cn(
-							'px-4 text-muted-foreground text-xs',
-							// The icon and the 8 px gap above exist only while there is text, so the empty live
-							// region adds no height.
-							hintText ? 'mt-2 flex items-start gap-1.5' : 'block',
-							isNoReplyLine(hintText) && 'text-warning',
-						)}
-					>
-						{hintText}
-					</output>
-				)}
 				{longPaste && !expanded ? (
 					<output className="mt-2 block px-4 text-muted-foreground text-xs">
 						This is long. It will be sent as a file attached to your message.

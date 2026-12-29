@@ -37,6 +37,13 @@ vi.mock('../../services/agent-intro-scan', async (importOriginal) => {
 	return { ...actual, createIntroScanRunner: vi.fn(() => undefined) }
 })
 
+// The startup checklist is always provisioned now. Starting its session is a real container run,
+// so it reports "not started" here and the scanned two-message flow below stays what it asserts.
+vi.mock('../../services/agent-onboarding-checklist', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../services/agent-onboarding-checklist')>()
+	return { ...actual, startAgentChecklistSession: vi.fn().mockResolvedValue(false) }
+})
+
 // Wraps the real postToDirectChat so one test can make the insert fail.
 vi.mock('../../services/direct-chat', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../services/direct-chat')>()

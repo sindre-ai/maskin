@@ -4,10 +4,12 @@ import {
 	failureText,
 	formatDepNames,
 	groupHandoffsByNextMessage,
+	handoffRequestBody,
 	handoffTitle,
 	resolveDepNames,
 	statusToPill,
 	statusToThreadGroup,
+	threadPill,
 } from '@/lib/handed-off-strip'
 import { describe, expect, it } from 'vitest'
 
@@ -204,5 +206,50 @@ describe('handoffTitle', () => {
 	it('truncates long first lines and falls back to the agent name', () => {
 		expect(handoffTitle('x'.repeat(100), 'Writer')).toHaveLength(80)
 		expect(handoffTitle('   ', 'Writer')).toBe('Writer')
+	})
+})
+
+describe('handoffRequestBody', () => {
+	it('drops the line the row already uses as its title', () => {
+		expect(handoffRequestBody('Draft the note\n\nSee the plan.')).toBe('See the plan.')
+	})
+
+	it('keeps a sender line above the title and drops the title', () => {
+		expect(
+			handoffRequestBody('Sent by Strategist, another agent.\nDraft the note\nSee the plan.'),
+		).toBe('Sent by Strategist, another agent.\nSee the plan.')
+	})
+
+	it('drops a title that was cut short, and returns a one-line prompt as empty', () => {
+		const long = `${'x'.repeat(100)}\nrest`
+		expect(handoffRequestBody(long)).toBe('rest')
+		expect(handoffRequestBody('Only a title')).toBe('')
+	})
+
+	it('returns the prompt whole when its title does not come from the opening line', () => {
+		const prompt = 'Intro line\nComment content:\n"""\nPlease fix the build\n"""'
+		expect(handoffRequestBody(prompt)).toBe(prompt)
+	})
+})
+
+describe('threadPill', () => {
+	// The same rows as "the shown word matches the web" in
+	// apps/apple/Tests/MaskinCoreTests/Chats/SpawnedSessionTests.swift: change one, change both.
+	it.each([
+		['running', false, 'WORKING'],
+		['running', true, 'WAITING'],
+		['pending', false, 'QUEUED'],
+		['pending', true, 'WAITING'],
+		['starting', true, 'WAITING'],
+		['completed', true, 'DONE'],
+		['completed', false, 'DONE'],
+		['failed', true, 'FAILED'],
+		['timeout', false, 'FAILED'],
+	] as const)('%s, awaiting %s shows %s', (status, awaiting, label) => {
+		expect(threadPill(status, awaiting)?.label).toBe(label)
+	})
+
+	it('has no pill for a status the strip does not show', () => {
+		expect(threadPill('paused', true)).toBeNull()
 	})
 })

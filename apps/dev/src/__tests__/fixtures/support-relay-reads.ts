@@ -14,6 +14,7 @@ export type ReadVerdict = 'fine' | 'must-exclude'
 /** Files (repo-relative) that read the workspace_members table. All fine: the relay actor has no row there. */
 export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/handlers/posthog-signup-sync.ts',
+	'apps/dev/src/lib/account-integrations.ts',
 	'apps/dev/src/lib/actor-tools-redaction.ts',
 	'apps/dev/src/lib/agent-delete-references.ts',
 	'apps/dev/src/lib/analytics/team-member.ts',
@@ -108,8 +109,8 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/services/stage-tasks.ts',
 	'apps/dev/src/services/task-session-restart.ts',
 	'apps/dev/src/services/trigger-runner.ts',
+	'apps/dev/src/services/work-budget.ts',
 	'apps/dev/src/services/workspace-bootstrap.ts',
-	'apps/dev/src/services/workspace-usage-snapshot.ts',
 	'packages/auth/src/middleware.ts',
 	'packages/auth/src/oauth-middleware.ts',
 	'packages/auth/src/oauth-route-allowlist.ts',
@@ -159,6 +160,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 		verdict: 'fine',
 		why: 'deletes chats; purgeSupportChatsForWorkspace removes the relay actor',
 	},
+	'routes/account.ts': {
+		verdict: 'fine',
+		why: "account delete removes the deleting person's own participant rows; a relay actor never calls the API",
+	},
 	'routes/actors.ts': { verdict: 'fine', why: 'deleting an agent clears its participant rows' },
 	'routes/conversations.ts': {
 		verdict: 'fine',
@@ -207,6 +212,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 	'services/direct-chat.ts': {
 		verdict: 'fine',
 		why: 'direct chats are made between workspace members; the relay is not one',
+	},
+	'services/interactive-turn-finalizer.ts': {
+		verdict: 'fine',
+		why: 'counts the agent participants (type agent) to decide whether a long reply is split into a thread: the relay is human-type, so it is never counted',
 	},
 	'services/loop-personalization-chat.ts': {
 		verdict: 'fine',

@@ -1,9 +1,10 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, nextSteps } from '@maskin/db/schema'
+import { events, forYouWithdrawals, nextSteps } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
+import { recordEventReturning } from '../../lib/events/record-event'
 import { findObjectsNeedingNextStep } from '../../lib/next-steps'
 import { ensureWorkspaceMember, insertActor, insertObject, insertWorkspace } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
@@ -382,5 +383,205 @@ describe('a step dated after the object deadline', () => {
 		const res = await patch(agent.id, task.id, { due_at: inDays(5) })
 		expect(res.status).toBe(200)
 		expect(await notesOn(task.id)).toHaveLength(1)
+	})
+})
+
+describe('an agent that blocks on a person needs a live decision card', () => {
+	const goodDecision = (expiresAt?: Date) => ({
+		title: 'Which way should we go?',
+		summary: 'Two ways forward are open.',
+		options: [
+			{ label: 'A', recommended: true, consequences: ['Ships today', 'Costs a day'] },
+			{ label: 'B', consequences: ['Ships Friday', 'Costs nothing'] },
+		],
+		...(expiresAt ? { expires_at: expiresAt.toISOString() } : {}),
+	})
+
+	async function card(
+		f: { workspace: { id: string }; human: string },
+		objectId: string,
+		authorId: string,
+		over: {
+			attention?: number
+			mentions?: string[]
+			decision?: Record<string, unknown> | null
+		} = {},
+	) {
+		const row = await recordEventReturning(db, {
+			workspaceId: f.workspace.id,
+			actorId: authorId,
+			action: 'commented',
+			entityType: 'object',
+			entityId: objectId,
+			data: {
+				content: 'Which way?',
+				mentions: over.mentions ?? [f.human],
+				attention: over.attention ?? 4,
+				...(over.decision === null ? {} : { decision: over.decision ?? goodDecision() }),
+			},
+		})
+		return Number(row.id)
+	}
+
+	const blockOnCard = (agentId: string, objectId: string, cardId: number) =>
+		post(agentId, objectId, {
+			action: 'Wait for the answer',
+			due_at: inDays(1),
+			blocked_on_decision_comment_id: cardId,
+		})
+
+	it('refuses a block on a person with no card, on set and on update', async () => {
+		const f = await setup()
+		const set = await post(f.agent.id, f.bet.id, {
+			action: 'Wait',
+			due_at: inDays(1),
+			blocked_on_actor_id: f.human,
+			blocked_reason: 'Which lease applies?',
+		})
+		expect(set.status).toBe(400)
+		const body = (await set.json()) as { error: { message: string } }
+		expect(body.error.message).toContain('decision block')
+		expect(body.error.message).toContain('blocked_on_decision_comment_id')
+
+		await post(f.agent.id, f.bet.id, { action: 'Go', due_at: inDays(1) })
+		const update = await patch(f.agent.id, f.bet.id, {
+			status: 'blocked',
+			blocked_on_actor_id: f.human,
+			blocked_reason: 'Which lease applies?',
+		})
+		expect(update.status).toBe(400)
+		const [row] = await db.select().from(nextSteps).where(eq(nextSteps.objectId, f.bet.id))
+		expect(row?.status).toBe('open')
+	})
+
+	it('accepts a live card of its own, on set and on update', async () => {
+		const f = await setup()
+		const cardId = await card(f, f.bet.id, f.agent.id)
+		const res = await blockOnCard(f.agent.id, f.bet.id, cardId)
+		expect(res.status).toBe(201)
+		expect(await res.json()).toMatchObject({
+			status: 'blocked',
+			blocked_on_decision_comment_id: cardId,
+		})
+
+		const g = await setup()
+		await post(g.agent.id, g.bet.id, { action: 'Go', due_at: inDays(1) })
+		const gCard = await card(g, g.bet.id, g.agent.id)
+		const updated = await patch(g.agent.id, g.bet.id, {
+			status: 'blocked',
+			blocked_on_decision_comment_id: gCard,
+		})
+		expect(updated.status).toBe(200)
+	})
+
+	it('refuses a card from another agent', async () => {
+		const f = await setup()
+		const other = await insertActor(db, { type: 'agent', name: 'Other agent' })
+		await ensureWorkspaceMember(db, f.workspace.id, other.id)
+		const cardId = await card(f, f.bet.id, other.id)
+		expect((await blockOnCard(f.agent.id, f.bet.id, cardId)).status).toBe(400)
+	})
+
+	it('refuses a card on another object', async () => {
+		const f = await setup()
+		const elsewhere = await insertObject(db, f.workspace.id, f.human, {
+			type: 'bet',
+			status: 'active',
+			driver: f.agent.id,
+		})
+		const cardId = await card(f, elsewhere.id, f.agent.id)
+		expect((await blockOnCard(f.agent.id, f.bet.id, cardId)).status).toBe(400)
+	})
+
+	it('refuses a card below attention 3, and one with no person mentioned', async () => {
+		const f = await setup()
+		const quiet = await card(f, f.bet.id, f.agent.id, { attention: 2 })
+		expect((await blockOnCard(f.agent.id, f.bet.id, quiet)).status).toBe(400)
+
+		const noOne = await card(f, f.bet.id, f.agent.id, { mentions: [] })
+		expect((await blockOnCard(f.agent.id, f.bet.id, noOne)).status).toBe(400)
+
+		const onlyAgent = await card(f, f.bet.id, f.agent.id, { mentions: [f.agent.id] })
+		expect((await blockOnCard(f.agent.id, f.bet.id, onlyAgent)).status).toBe(400)
+	})
+
+	it('refuses a comment with no decision block', async () => {
+		const f = await setup()
+		const plain = await card(f, f.bet.id, f.agent.id, { decision: null })
+		expect((await blockOnCard(f.agent.id, f.bet.id, plain)).status).toBe(400)
+	})
+
+	it('refuses an expired card', async () => {
+		const f = await setup()
+		const expired = await card(f, f.bet.id, f.agent.id, {
+			decision: goodDecision(new Date(Date.now() - 60_000)),
+		})
+		expect((await blockOnCard(f.agent.id, f.bet.id, expired)).status).toBe(400)
+	})
+
+	it('refuses a withdrawn card', async () => {
+		const f = await setup()
+		const cardId = await card(f, f.bet.id, f.agent.id)
+		await db.insert(forYouWithdrawals).values({
+			sourceCommentId: cardId,
+			workspaceId: f.workspace.id,
+			withdrawnBy: f.agent.id,
+			reason: 'test',
+		})
+		expect((await blockOnCard(f.agent.id, f.bet.id, cardId)).status).toBe(400)
+	})
+
+	it('refuses a card a person has already answered', async () => {
+		const f = await setup()
+		const cardId = await card(f, f.bet.id, f.agent.id)
+		await recordEventReturning(db, {
+			workspaceId: f.workspace.id,
+			actorId: f.human,
+			action: 'commented',
+			entityType: 'object',
+			entityId: f.bet.id,
+			data: { content: 'B' },
+		})
+		expect((await blockOnCard(f.agent.id, f.bet.id, cardId)).status).toBe(400)
+	})
+
+	it('does not refuse a person writing the same block', async () => {
+		const f = await setup()
+		const second = await insertActor(db, { type: 'human', name: 'Second person' })
+		await ensureWorkspaceMember(db, f.workspace.id, second.id)
+		const res = await appAs(f.human, 'human').request(
+			jsonRequest('POST', `/api/objects/${f.bet.id}/next-step`, {
+				action: 'Wait',
+				due_at: inDays(1),
+				blocked_on_actor_id: second.id,
+				blocked_reason: 'Which lease applies?',
+			}),
+		)
+		expect(res.status).toBe(201)
+	})
+
+	it('leaves a block on another agent or on an object as it was', async () => {
+		const f = await setup()
+		const other = await insertActor(db, { type: 'agent', name: 'Other agent' })
+		await ensureWorkspaceMember(db, f.workspace.id, other.id)
+		const onAgent = await post(f.agent.id, f.bet.id, {
+			action: 'Wait',
+			due_at: inDays(1),
+			blocked_on_actor_id: other.id,
+			blocked_reason: 'Need the numbers',
+		})
+		expect(onAgent.status).toBe(201)
+
+		const g = await setup()
+		const blocker = await insertObject(db, g.workspace.id, g.human, {
+			type: 'task',
+			status: 'todo',
+		})
+		const onObject = await post(g.agent.id, g.bet.id, {
+			action: 'Wait',
+			due_at: inDays(1),
+			blocked_on_object_id: blocker.id,
+		})
+		expect(onObject.status).toBe(201)
 	})
 })

@@ -787,16 +787,18 @@ public final class ForYouStore {
 
 	/// Open asks per intent, for the filter pills.
 	public func intentCount(_ intent: ForYouIntent?) -> Int {
-		let at = now()
-		return cards.filter { card in
+		cards.filter { card in
 			guard isOpenCandidate(card), shownIds.contains(card.id) else { return false }
 			let record = decisions.record(for: card.id)
 			guard bucket(for: card, record: record) == .needs || bucket(for: card, record: record) == .fyi,
 				!later.isDeferred(card.id)
 			else { return false }
 			guard let intent else { return true }
+			// Only the blocking pill reads the urgency, and only its status check. The full chip scans
+			// the card's text for a due date, which froze the main thread when run for every card on
+			// every render.
 			return intent.matches(
-				card, urgency: ForYouUrgency.make(for: card, agent: senderName(of: card), now: at))
+				card, urgency: ForYouUrgency.blocking(for: card, agent: senderName(of: card)))
 		}.count
 	}
 

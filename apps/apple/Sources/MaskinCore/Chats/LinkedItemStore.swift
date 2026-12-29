@@ -486,7 +486,7 @@ public final class LinkedItemStore {
 	/// "bet" becomes "Bet", "customer_note" "Customer note".
 	static func label(forType type: String) -> String {
 		let words = type.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-		return words.isEmpty ? "Object" : words.prefix(1).uppercased() + words.dropFirst()
+		return words.isEmpty ? "Item" : words.prefix(1).uppercased() + words.dropFirst()
 	}
 
 	// MARK: File text

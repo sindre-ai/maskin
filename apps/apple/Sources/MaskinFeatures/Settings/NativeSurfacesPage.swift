@@ -46,7 +46,7 @@ struct NativeSurfacesPage: View {
 			summary: "Wall display and briefing player",
 			steps: [
 				"Install Maskin on the Apple TV.",
-				"The TV shows a short code. Open Settings > Sign in a device here and enter it to approve.",
+				"The TV shows a short code. Open Settings > Sign in on Apple TV here and enter it to approve.",
 			]),
 	]
 

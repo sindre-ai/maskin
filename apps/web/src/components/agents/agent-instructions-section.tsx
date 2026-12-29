@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useUpdateActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { ActorResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { Link } from '@tanstack/react-router'
@@ -44,7 +45,14 @@ export function describeDraft(draft: string): string {
 	}`
 }
 
-export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
+export function AgentInstructionsSection({
+	agent,
+	title = 'Instructions',
+}: {
+	agent: ActorResponse
+	/** The section's heading. The simpler page calls it System prompt. */
+	title?: string
+}) {
 	const { workspaceId } = useWorkspace()
 	const [open, setOpen] = useState(false)
 	const [expanded, setExpanded] = useState(false)
@@ -61,7 +69,7 @@ export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
 		<section aria-labelledby="agent-instructions-heading" className="flex flex-col gap-2.5">
 			<AgentSectionHeading
 				id="agent-instructions-heading"
-				title="Instructions"
+				title={title}
 				action={
 					<div className="flex items-center gap-1">
 						<ViewerTooltip>
@@ -156,7 +164,8 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 					toast.success('Instructions saved')
 					onOpenChange(false)
 				},
-				onError: () => toast.error(`Couldn't save instructions for ${agent.name}`),
+				onError: (err) =>
+					toast.error(errorSentence(err, `Couldn't save instructions for ${agent.name}`)),
 			},
 		)
 	}

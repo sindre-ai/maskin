@@ -24,11 +24,10 @@ export function sameName(a: string, b: string): boolean {
  * (the iOS twin is `ConversationSummary.snippetAuthorLead`).
  *
  * The viewer reads as "You". Anyone else is named, except when the name would only repeat the
- * title the row *displays* (`displayedTitle`, which the caller passes). That is only allowed when
- * the chat is provably a direct one: exactly two participants, the viewer among them. Without the
- * viewer's id, or with a participant list that leaves the viewer out or runs short, the name
- * stays. Attribution is the harmless side to err on. A name with no author id is still shown
- * (iOS does the same); with no name there is nothing to say.
+ * title the row *displays* (`displayedTitle`, which the caller passes), in a direct chat or a
+ * group alike: "Outreach: ..." under a chat called Outreach says nothing the title does not.
+ * Attribution is the harmless side to err on for any other name. A name with no author id is
+ * still shown (iOS does the same); with no name there is nothing to say.
  */
 export function snippetAuthorLabel(
 	conversation: SnippetFields,
@@ -38,11 +37,7 @@ export function snippetAuthorLabel(
 	if (selfId && conversation.snippet_actor_id === selfId) return 'You'
 	const who = conversation.snippet_actor_name?.trim()
 	if (!who) return null
-	const isDirect =
-		!!selfId &&
-		conversation.participants.length === 2 &&
-		conversation.participants.some((p) => p.actorId === selfId)
-	return isDirect && sameName(who, displayedTitle) ? null : who
+	return sameName(who, displayedTitle) ? null : who
 }
 
 /**

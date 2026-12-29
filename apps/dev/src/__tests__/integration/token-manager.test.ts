@@ -52,6 +52,19 @@ describe('TokenManager.markRevoked', () => {
 		expect(evt.actorId).toBe(actorId)
 	})
 
+	it('stores the refusal detail on the audit event when one is given', async () => {
+		const integration = await insertIntegration('active')
+
+		await manager.markRevoked(db, integration.id, 'status 400 error=invalid_grant')
+
+		const [evt] = await db.select().from(events).where(eq(events.entityId, integration.id))
+		expect(evt.data).toMatchObject({
+			status: 'revoked',
+			reason: 'token_revoked',
+			detail: 'status 400 error=invalid_grant',
+		})
+	})
+
 	it('is idempotent — second call on an already-revoked integration updates no rows and inserts no second event', async () => {
 		const integration = await insertIntegration('active')
 

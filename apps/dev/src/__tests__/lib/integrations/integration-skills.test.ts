@@ -8,12 +8,13 @@ function row(
 	provider: string,
 	access: ActorIntegrationAccess['access'],
 	providerMode: ActorIntegrationAccess['providerMode'] = 'registered',
+	displayName: string | null = null,
 ): ActorIntegrationAccess {
 	return {
 		integrationId: `${provider}-id`,
 		provider,
 		providerMode,
-		displayName: null,
+		displayName,
 		access,
 		groups: {},
 		source: 'default',
@@ -27,10 +28,11 @@ function row(
 }
 
 describe('integration skills', () => {
-	it('ships gmail-mail, hubspot-crm, microsoft-365 and wordpress-site, each naming one provider', () => {
+	it('ships gmail-mail, hubspot-crm, icloud-mail, microsoft-365 and wordpress-site, each naming one provider', () => {
 		expect(INTEGRATION_SKILLS.map((s) => [s.name, s.integration])).toEqual([
 			['gmail-mail', 'gmail'],
 			['hubspot-crm', 'hubspot'],
+			['icloud-mail', 'icloud'],
 			['microsoft-365', 'microsoft'],
 			['wordpress-site', 'wordpress-self-hosted'],
 		])
@@ -71,8 +73,35 @@ describe('integration skills', () => {
 		expect(integrationSkillsFor([]).size).toBe(0)
 	})
 
-	it('ignores saved keys and logins, which the access block leaves out as well', () => {
-		expect(integrationSkillsFor([row('hubspot', 'read_write', 'byo_login')]).size).toBe(0)
+	it('names the skill for a saved login or key whose name is the integration, ignoring case and a trailing part', () => {
+		const expected = new Map([['hubspot', 'hubspot-crm']])
+		expect(integrationSkillsFor([row('login', 'read', 'byo_login', 'Hubspot')])).toEqual(expected)
+		expect(
+			integrationSkillsFor([row('custom', 'read_write', 'byo_apikey', 'HubSpot (Sales)')]),
+		).toEqual(expected)
+	})
+
+	it('names nothing for a saved login or key with another name, no name, no access or switched off', () => {
+		expect(
+			integrationSkillsFor([row('login', 'read', 'byo_login', 'Microsoft BC test tenant')]).size,
+		).toBe(0)
+		expect(integrationSkillsFor([row('login', 'read', 'byo_login', null)]).size).toBe(0)
+		expect(integrationSkillsFor([row('login', 'none', 'byo_login', 'Hubspot')]).size).toBe(0)
+		expect(
+			integrationSkillsFor([{ ...row('login', 'read', 'byo_login', 'Hubspot'), exposed: false }])
+				.size,
+		).toBe(0)
+	})
+
+	it('does not match a custom tool server by its name', () => {
+		expect(integrationSkillsFor([row('custom-mcp', 'read', 'registered', 'Hubspot')]).size).toBe(0)
+	})
+
+	it('puts the load-the-skill line on the line of a saved login', () => {
+		const rows = [row('login', 'read', 'byo_login', 'Hubspot')]
+		const block = buildAccessPreamble(rows, { integrationSkills: integrationSkillsFor(rows) })
+		expect(block).toContain('Load the skill named hubspot-crm before using it.')
+		expect(buildAccessPreamble(rows)).not.toContain('hubspot-crm')
 	})
 
 	it('puts the load-the-skill line in the access block for Gmail and not for an agent without it', () => {

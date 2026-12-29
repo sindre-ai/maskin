@@ -203,6 +203,7 @@ import Testing
 		#expect(quote.body == "Sounds right to me")
 		#expect(QuotedReply.parse("> a plain blockquote\n\nbody") == nil)
 		#expect(QuotedReply.parse("no quote here") == nil)
+		#expect(QuotedReply.parse(String(repeating: "a line\n", count: 5_000)) == nil)
 		#expect(message(1, "a", content, at: 0).quotedReply?.author == "Relay")
 	}
 

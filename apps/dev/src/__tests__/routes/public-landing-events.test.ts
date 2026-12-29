@@ -317,3 +317,73 @@ describe('extractClientIp — trusted-proxy CIDR validation', () => {
 		delete process.env.TRUSTED_PROXY_CIDRS
 	})
 })
+
+// The Node server hands the socket over on c.env.incoming, as the real stack does; the request
+// object itself carries no address. These pin the throttle to that socket address.
+describe('POST /api/public/landing-events caller address', () => {
+	beforeEach(() => {
+		_resetLandingEventBuckets()
+		_resetTrustedCidrs()
+		vi.spyOn(console, 'log').mockImplementation(() => undefined)
+		vi.spyOn(console, 'error').mockImplementation(() => undefined)
+	})
+
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	const PROXY = '127.0.0.1' // loopback is a trusted proxy by default
+	let batchNo = 0
+	const callFrom = (
+		app: ReturnType<typeof createTestApp>['app'],
+		socketIp: string,
+		forwardedFor?: string,
+		count = 20,
+	) =>
+		app.request(
+			jsonRequest(
+				'POST',
+				'/api/public/landing-events',
+				{
+					events: Array.from({ length: count }, (_, n) => ({
+						name: 'page_view',
+						anonId: `anon-addr${String(++batchNo).padStart(4, '0')}${String(n).padStart(3, '0')}`,
+					})),
+				},
+				forwardedFor ? { 'X-Forwarded-For': forwardedFor } : undefined,
+			),
+			undefined,
+			{ incoming: { socket: { remoteAddress: socketIp } } },
+		)
+	// Capacity is 120: six batches of 20 drain it.
+	const exhaust = async (
+		app: ReturnType<typeof createTestApp>['app'],
+		socketIp: string,
+		forwardedFor?: () => string,
+	) => {
+		for (let i = 0; i < 6; i++) {
+			expect((await callFrom(app, socketIp, forwardedFor?.())).status).toBe(204)
+		}
+	}
+
+	it('gives two different callers separate limits', async () => {
+		const { app } = createTestApp(publicLandingEventsRoutes, '/api/public/landing-events')
+		await exhaust(app, '198.51.100.1')
+		expect((await callFrom(app, '198.51.100.1')).status).toBe(429)
+		expect((await callFrom(app, '198.51.100.2')).status).toBe(204)
+	})
+
+	it('ignores a forwarded address from a caller that is not a trusted proxy', async () => {
+		const { app } = createTestApp(publicLandingEventsRoutes, '/api/public/landing-events')
+		let n = 0
+		await exhaust(app, '198.51.100.3', () => `203.0.113.${++n}`)
+		expect((await callFrom(app, '198.51.100.3', '203.0.113.200')).status).toBe(429)
+	})
+
+	it('uses the forwarded address when the socket is a trusted proxy', async () => {
+		const { app } = createTestApp(publicLandingEventsRoutes, '/api/public/landing-events')
+		await exhaust(app, PROXY, () => '203.0.113.50')
+		expect((await callFrom(app, PROXY, '203.0.113.50')).status).toBe(429)
+		expect((await callFrom(app, PROXY, '203.0.113.51')).status).toBe(204)
+	})
+})

@@ -1,7 +1,7 @@
 {
 	"parts": {
 		"startup_block_interactive": {
-			"chars": 4417,
+			"chars": 4420,
 			"approx_tokens": 1105
 		},
 		"startup_block_unwatched": {
@@ -21,12 +21,12 @@
 			"approx_tokens": 205
 		},
 		"tool_list": {
-			"chars": 244509,
-			"approx_tokens": 61128
+			"chars": 251760,
+			"approx_tokens": 62940
 		}
 	},
 	"tools": {
-		"count": 138,
+		"count": 141,
 		"names": [
 			"add_chat_participant",
 			"add_mcp_server",
@@ -92,6 +92,7 @@
 			"get_session_activity",
 			"get_session_logs",
 			"get_trigger",
+			"get_work",
 			"get_workspace_schema",
 			"get_workspace_skill",
 			"gmail_archive_threads",
@@ -121,6 +122,7 @@
 			"list_sessions",
 			"list_triggers",
 			"list_unread",
+			"list_work",
 			"list_workspace_skills",
 			"list_workspaces",
 			"mark_read",
@@ -134,6 +136,7 @@
 			"reject_draft_from_chat",
 			"remove_chat_participant",
 			"rename_file_tag",
+			"report_work",
 			"request_integration_access",
 			"request_integration_owner",
 			"request_keychain_access",

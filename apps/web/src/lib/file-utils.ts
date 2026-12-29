@@ -1,5 +1,6 @@
-import type { FileDetail } from '@/lib/api'
+import { type FileDetail, api } from '@/lib/api'
 import { isMarkdownFile } from '@maskin/shared'
+import { toast } from 'sonner'
 
 export function base64ToBytes(base64: string): Uint8Array {
 	if (typeof atob === 'undefined') return new Uint8Array()
@@ -11,6 +12,16 @@ export function base64ToBytes(base64: string): Uint8Array {
 	} catch {
 		return new Uint8Array()
 	}
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+	// Chunked so a file of tens of megabytes does not overflow the argument limit.
+	const chunk = 0x8000
+	let binary = ''
+	for (let i = 0; i < bytes.length; i += chunk) {
+		binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+	}
+	return btoa(binary)
 }
 
 export function decodeBase64Utf8(base64: string): string {
@@ -42,32 +53,27 @@ export function formatSize(bytes: number): string {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-// Save the file's bytes to disk under its own name. Shared by the top-bar
-// Download action and the iframe-blocked fallback tile so both paths build the
-// blob the same way.
-export function downloadFile(file: FileDetail): void {
-	// Large files carry no bytes, only a storage URL that already names the file.
-	if (file.downloadUrl) {
-		const link = document.createElement('a')
-		link.href = file.downloadUrl
-		link.download = file.name
-		document.body.appendChild(link)
-		link.click()
-		document.body.removeChild(link)
-		return
+// Save the file's bytes to disk under its own name, from the raw download route, so a file of
+// any size downloads the same way and the viewer never has to hold the content to offer it.
+// Shared by the top-bar Download action, the iframe-blocked fallback tile and the chat tiles.
+export async function downloadFile(
+	file: Pick<FileDetail, 'id' | 'name' | 'workspaceId' | 'mimeType'>,
+): Promise<void> {
+	try {
+		const bytes = await api.files.raw(file.workspaceId, file.id)
+		const blob = new Blob([bytes], { type: file.mimeType })
+		const url = URL.createObjectURL(blob)
+		const a = document.createElement('a')
+		a.href = url
+		a.download = file.name
+		document.body.appendChild(a)
+		a.click()
+		document.body.removeChild(a)
+		// The browser reads the blob URL as the click starts the save, so revoke on a delay.
+		window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+	} catch {
+		toast.error('Download failed')
 	}
-	const blob =
-		file.encoding === 'utf8'
-			? new Blob([file.content], { type: file.mimeType })
-			: new Blob([base64ToBytes(file.content).buffer as ArrayBuffer], { type: file.mimeType })
-	const url = URL.createObjectURL(blob)
-	const a = document.createElement('a')
-	a.href = url
-	a.download = file.name
-	document.body.appendChild(a)
-	a.click()
-	document.body.removeChild(a)
-	URL.revokeObjectURL(url)
 }
 
 /**
