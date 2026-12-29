@@ -241,8 +241,10 @@ export async function buildGrantsPage(
 	db: Database,
 	workspaceId: string,
 	actorId: string,
+	/** Only this agent: the snapshot an outside host shows for one agent's view. */
+	onlyAgentId?: string,
 ): Promise<GrantsPage> {
-	const [agents, rows, grants, canEdit, stops, changedByThing] = await Promise.all([
+	const [allAgents, rows, grants, canEdit, stops, changedByThing] = await Promise.all([
 		loadAgentsOfWorkspace(db, workspaceId),
 		loadMandateRows(db, workspaceId),
 		loadCapabilityGrants(db, workspaceId),
@@ -250,6 +252,7 @@ export async function buildGrantsPage(
 		loadLiveStops(db, workspaceId),
 		loadChangedToolsByIntegration(db, workspaceId),
 	])
+	const agents = onlyAgentId ? allAgents.filter((a) => a.id === onlyAgentId) : allAgents
 	const accessByAgent = await loadAccessByAgent(db, workspaceId, agents)
 	const page = composeGrantsPage({
 		canEdit,

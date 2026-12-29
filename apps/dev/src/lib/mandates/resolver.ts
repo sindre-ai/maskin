@@ -382,6 +382,11 @@ export function isDayOneLocked(row: {
  * and many calls at once land on one row. The row holds counts and ids, never text. The count is
  * the only part that changes after the row is written.
  */
+/**
+ * Counts by appending. History (events) is append-only since migration 0207, so a count is never
+ * edited: each bump is its own row holding only its own amount, and a reader adds the rows of a key
+ * up (sumCounter). The key carries the day, so a day's rows are all a reader ever adds.
+ */
 async function bumpCounter(
 	db: Database,
 	p: {
@@ -394,39 +399,33 @@ async function bumpCounter(
 		by: number
 		data: Record<string, unknown>
 	},
-): Promise<number> {
-	return db.transaction(async (tx) => {
-		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`counter:${p.action}:${p.key}`}))`)
-		const [existing] = await tx
-			.select({ id: events.id, count: sql<string>`${events.data}->>'count'` })
-			.from(events)
-			.where(
-				and(
-					eq(events.workspaceId, p.workspaceId),
-					eq(events.action, p.action),
-					sql`${events.data}->>'key' = ${p.key}`,
-				),
-			)
-			.orderBy(sql`${events.id} desc`)
-			.limit(1)
-		if (existing) {
-			const next = Number(existing.count ?? 0) + p.by
-			await tx
-				.update(events)
-				.set({ data: sql`jsonb_set(${events.data}, '{count}', to_jsonb(${next}::int))` })
-				.where(eq(events.id, existing.id))
-			return next
-		}
-		await recordEventReturning(tx, {
-			workspaceId: p.workspaceId,
-			actorId: p.actorId,
-			action: p.action,
-			entityType: p.entityType,
-			entityId: p.entityId,
-			data: { ...p.data, key: p.key, count: p.by },
-		})
-		return p.by
+): Promise<void> {
+	await recordEventReturning(db, {
+		workspaceId: p.workspaceId,
+		actorId: p.actorId,
+		action: p.action,
+		entityType: p.entityType,
+		entityId: p.entityId,
+		data: { ...p.data, key: p.key, count: p.by },
 	})
+}
+
+/** The total of every bump written under one key. */
+async function sumCounter(
+	db: Database,
+	p: { workspaceId: string; action: string; key: string },
+): Promise<number> {
+	const [row] = await db
+		.select({ total: sql<string>`coalesce(sum((${events.data}->>'count')::int), 0)` })
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, p.workspaceId),
+				eq(events.action, p.action),
+				sql`${events.data}->>'key' = ${p.key}`,
+			),
+		)
+	return Number(row?.total ?? 0)
 }
 
 const dayKey = (): string => new Date().toISOString().slice(0, 10)
@@ -437,19 +436,7 @@ export async function countToday(
 	p: { workspaceId: string; agentId: string; capability: string; tag: CapabilityTag },
 ): Promise<number> {
 	const key = `${p.agentId}:${p.capability}:${p.tag}:${dayKey()}`
-	const [row] = await db
-		.select({ count: sql<string>`${events.data}->>'count'` })
-		.from(events)
-		.where(
-			and(
-				eq(events.workspaceId, p.workspaceId),
-				eq(events.action, ACCESS_DAILY_COUNT_ACTION),
-				sql`${events.data}->>'key' = ${key}`,
-			),
-		)
-		.orderBy(sql`${events.id} desc`)
-		.limit(1)
-	return Number(row?.count ?? 0)
+	return sumCounter(db, { workspaceId: p.workspaceId, action: ACCESS_DAILY_COUNT_ACTION, key })
 }
 
 /**
@@ -462,19 +449,7 @@ export async function countKindToday(
 	p: { workspaceId: string; agentId: string; kind: string },
 ): Promise<number> {
 	const key = kindDayKey(p.agentId, p.kind)
-	const [row] = await db
-		.select({ count: sql<string>`${events.data}->>'count'` })
-		.from(events)
-		.where(
-			and(
-				eq(events.workspaceId, p.workspaceId),
-				eq(events.action, ACCESS_DAILY_COUNT_ACTION),
-				sql`${events.data}->>'key' = ${key}`,
-			),
-		)
-		.orderBy(sql`${events.id} desc`)
-		.limit(1)
-	return Number(row?.count ?? 0)
+	return sumCounter(db, { workspaceId: p.workspaceId, action: ACCESS_DAILY_COUNT_ACTION, key })
 }
 
 const kindDayKey = (agentId: string, kind: string): string => `${agentId}:kind:${kind}:${dayKey()}`
