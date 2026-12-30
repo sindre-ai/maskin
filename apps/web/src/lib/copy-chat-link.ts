@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { toast } from 'sonner'
 
 // Copies the current chat's URL. Shared by the thread header menu and the
@@ -5,8 +6,8 @@ import { toast } from 'sonner'
 export async function copyChatLink(): Promise<void> {
 	try {
 		await navigator.clipboard.writeText(window.location.href)
-		toast.success('Link copied')
+		toast.success(i18n.t('chats:copyChatLink.linkCopied'))
 	} catch {
-		toast.error('Could not copy link')
+		toast.error(i18n.t('chats:copyChatLink.couldNotCopyLink'))
 	}
 }

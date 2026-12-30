@@ -13,6 +13,7 @@ import { useSendSessionInput } from '@/hooks/use-sessions'
 import type { MessageComputerRequest } from '@/lib/api'
 import { Monitor } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface ComputerRequestCardProps {
 	workspaceId: string
@@ -48,6 +49,7 @@ export function ComputerRequestCard({
 	agentName,
 	request,
 }: ComputerRequestCardProps) {
+	const { t } = useTranslation('chats')
 	const sendMessage = useSendMessage(conversationId, workspaceId)
 	// A helper another agent started is not in this chat: Done goes to its own session.
 	const sendInput = useSendSessionInput(workspaceId)
@@ -82,17 +84,22 @@ export function ComputerRequestCard({
 		return (
 			<div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
 				<Monitor className="size-4 text-muted-foreground" aria-hidden />
-				<span>Handed back to {agentName}.</span>
+				<span>{t('computerRequestCard.handedBackTo', { name: agentName })}</span>
 			</div>
 		)
 	}
 
 	return (
-		<section aria-label={`${agentName}'s computer`} className={REQUEST_CARD}>
+		<section
+			aria-label={t('computerRequestCard.namesComputer', { name: agentName })}
+			className={REQUEST_CARD}
+		>
 			<div className="flex items-start gap-2">
 				<Monitor className="mt-0.5 size-4 shrink-0" aria-hidden />
 				<div className="min-w-0">
-					<h3 className={REQUEST_CARD_TITLE}>{agentName} needs your help on its computer</h3>
+					<h3 className={REQUEST_CARD_TITLE}>
+						{t('computerRequestCard.needsYourHelpOnItsComputer', { name: agentName })}
+					</h3>
 					<p className={REQUEST_CARD_BODY}>{request.task}</p>
 				</div>
 			</div>
@@ -116,7 +123,7 @@ export function ComputerRequestCard({
 							onClick={done}
 							disabled={!canWrite}
 						>
-							Done
+							{t('computerRequestCard.done')}
 						</Button>
 					</ViewerTooltip>
 				) : (
@@ -126,7 +133,7 @@ export function ComputerRequestCard({
 						className={REQUEST_CARD_BUTTON}
 						onClick={() => setPhase('open')}
 					>
-						Open computer
+						{t('computerRequestCard.openComputer')}
 					</Button>
 				)}
 			</div>

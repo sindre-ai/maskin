@@ -13,6 +13,7 @@ import { queryKeys } from '@/lib/query-keys'
 import { toastSessionBudgetStopped } from '@/lib/session-errors'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import i18n from 'i18next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSessionActivityLogs } from './use-session-activity-logs'
 import { useActiveSessionsForConversation } from './use-sessions'
@@ -327,7 +328,7 @@ export function useConversationActivity(
 						{
 							id: `${session.id}-stopped`,
 							kind: 'error',
-							text: 'Stopped — send another message (or retry) to continue.',
+							text: i18n.t('chats:useConversationActivity.stoppedSendAnother'),
 						},
 					],
 					inProgress: false,
@@ -412,7 +413,7 @@ export function useConversationActivity(
 				{
 					id: `${session.id}-timeout`,
 					kind: 'error',
-					text: 'Send another message to continue — the next one starts a fresh session seeded with the recent history.',
+					text: i18n.t('chats:useConversationActivity.timedOutSendAnother'),
 				},
 			],
 			inProgress: false,
@@ -479,7 +480,7 @@ export function useConversationActivity(
 					{
 						id: `${session.id}-logs-error`,
 						kind: 'error',
-						text: "Couldn't load this turn's activity — retrying.",
+						text: i18n.t('chats:useConversationActivity.couldntLoadActivity'),
 					},
 				],
 				inProgress: false,
@@ -600,7 +601,7 @@ export function useConversationActivity(
 							{
 								id: `${session.id}-logs-stalled`,
 								kind: 'error' as const,
-								text: "Couldn't load this turn's activity — retrying.",
+								text: i18n.t('chats:useConversationActivity.couldntLoadActivity'),
 							},
 						]
 					: lastSegment.steps,

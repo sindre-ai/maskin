@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { formatDurationMs } from '@/lib/format-duration'
 import { handoffTitle, statusToPill, threadPill } from '@/lib/handed-off-strip'
 import { Hand } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 interface HandoffCardProps {
 	session: SpawnedSession
@@ -19,6 +20,7 @@ interface HandoffCardProps {
  * its button opens the session as a thread beside the chat.
  */
 export function HandoffCard({ session, onViewThread }: HandoffCardProps) {
+	const { t } = useTranslation('chats')
 	const pill = statusToPill(session.status)
 	const elapsedRunning = useDuration(pill === 'WORKING' ? session.startedAt : null)
 	const elapsed =
@@ -57,7 +59,7 @@ export function HandoffCard({ session, onViewThread }: HandoffCardProps) {
 							size="sm"
 							onClick={() => onViewThread(session.id)}
 						>
-							View background session
+							{t('handoffCard.viewBackgroundSession')}
 						</Button>
 						<span
 							className={cn(

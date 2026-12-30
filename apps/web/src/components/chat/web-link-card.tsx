@@ -11,6 +11,7 @@ import {
 } from '@/lib/web-links'
 import { ArrowUpRight, Globe, X } from 'lucide-react'
 import { type ReactNode, createContext, useContext, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * What the cards and chips of one message need to know: the previews the server saved on it, when
@@ -101,12 +102,13 @@ function useWaiting(hasPreview: boolean, sentAt: number | undefined): boolean {
 
 /** An address on the web, inside a sentence or after its preview was removed: globe, address, arrow. */
 export function WebLinkChip({ link }: { link: WebLink }) {
+	const { t } = useTranslation('chats')
 	return (
 		<a
 			href={link.address}
 			{...NEW_TAB}
 			title={link.address}
-			aria-label={`${webAddressText(link.address)}, opens in a new tab`}
+			aria-label={t('webLinkCard.addressOpensInNewTab', { address: webAddressText(link.address) })}
 			className={CHIP}
 		>
 			<Globe
@@ -131,6 +133,7 @@ export function WebLinkChip({ link }: { link: WebLink }) {
  * works. A removed preview is a chip, with Undo for the sender.
  */
 export function WebLinkCard({ link, className }: { link: WebLink; className?: string }) {
+	const { t } = useTranslation('chats')
 	const { previews, sentAt, setStatus } = useContext(LinkPreviewContext)
 	const preview = previewFor(previews, link.address)
 	const waiting = useWaiting(preview !== undefined, sentAt)
@@ -141,13 +144,13 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 				<WebLinkChip link={link} />
 				{setStatus ? (
 					<span className="text-[12.5px] text-muted-foreground">
-						Preview removed.{' '}
+						{t('webLinkCard.previewRemoved')}{' '}
 						<button
 							type="button"
 							onClick={() => setStatus(preview.url, 'ready')}
 							className="rounded-sm text-brand underline underline-offset-2 hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 						>
-							Undo
+							{t('webLinkCard.undo')}
 						</button>
 					</span>
 				) : null}
@@ -159,7 +162,7 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 		return (
 			<output
 				data-linked-card=""
-				aria-label="Loading link preview"
+				aria-label={t('webLinkCard.loadingLinkPreview')}
 				className={cn(CARD_SHELL, 'min-h-24 gap-2 p-3', className)}
 			>
 				<span className="flex items-center gap-2">
@@ -183,7 +186,9 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 				<a
 					href={link.address}
 					{...NEW_TAB}
-					aria-label={`Open ${webAddressText(link.address)}, opens in a new tab`}
+					aria-label={t('webLinkCard.openAddressInNewTab', {
+						address: webAddressText(link.address),
+					})}
 					className={cn(CARD_LINK, 'items-center')}
 				>
 					<span
@@ -216,7 +221,7 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 			<a
 				href={link.address}
 				{...NEW_TAB}
-				aria-label={`Open ${title} on ${link.domain}, opens in a new tab`}
+				aria-label={t('webLinkCard.openTitleOnDomainInNewTab', { title, domain: link.domain })}
 				className={cn(CARD_LINK, 'group')}
 			>
 				<span className="flex min-w-0 flex-1 flex-col">
@@ -242,8 +247,8 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 			{setStatus ? (
 				<button
 					type="button"
-					aria-label="Remove preview"
-					title="Remove preview"
+					aria-label={t('webLinkCard.removePreview')}
+					title={t('webLinkCard.removePreview')}
 					onClick={() => setStatus(preview.url, 'removed')}
 					className={cn(
 						// In the footer row of the text column: its right edge is the column's, so the thumbnail

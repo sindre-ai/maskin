@@ -14,6 +14,7 @@ import type {
 import { Command } from 'cmdk'
 import { useMemo } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
+import { useTranslation } from 'react-i18next'
 
 // The emoji list for the chat message box. The Tiptap side (data, filter, trigger rules) lives in
 // `@maskin/markdown/react/emoji-suggestion`; this file is the look, the same as the slash menu:
@@ -39,6 +40,7 @@ export function EmojiMenuPanel({
 	onPick,
 	onDismiss,
 }: EmojiMenuPanelProps) {
+	const { t } = useTranslation('chats')
 	const mobile = isMobileViewport()
 	const keyboardInset = useKeyboardInset(mobile)
 	const anchor = useMemo(
@@ -54,10 +56,10 @@ export function EmojiMenuPanel({
 			shouldFilter={false}
 			value={selectedCode}
 			onValueChange={onSelectedChange}
-			label="Emoji"
+			label={t('emojiMenu.emoji')}
 		>
 			<div className={cn(HEADER_CLASS, 'text-xs')}>
-				Emoji matching <span className="text-foreground">:{query}</span>
+				{t('emojiMenu.emojiMatching')} <span className="text-foreground">:{query}</span>
 			</div>
 			<Command.List
 				className={cn(
@@ -99,8 +101,12 @@ export function EmojiMenuPanel({
 	const announcement = (
 		<output className="sr-only">
 			{selected
-				? `${selected.shortcode.replaceAll('_', ' ')}, ${items.indexOf(selected) + 1} of ${items.length}`
-				: 'No emoji selected'}
+				? t('emojiMenu.optionPosition', {
+						name: selected.shortcode.replaceAll('_', ' '),
+						position: items.indexOf(selected) + 1,
+						total: items.length,
+					})
+				: t('emojiMenu.noEmojiSelected')}
 		</output>
 	)
 
@@ -114,7 +120,7 @@ export function EmojiMenuPanel({
 		return (
 			<dialog
 				open
-				aria-label="Insert emoji"
+				aria-label={t('emojiMenu.insertEmoji')}
 				onMouseDown={keepEditorFocus}
 				style={{ bottom }}
 				className="fixed inset-x-0 z-50 m-0 w-auto rounded-t-2xl border-t border-border bg-popover p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-xl"
@@ -129,7 +135,7 @@ export function EmojiMenuPanel({
 		<Popover open>
 			<PopoverAnchor virtualRef={anchor} />
 			<PopoverContent
-				aria-label="Insert emoji"
+				aria-label={t('emojiMenu.insertEmoji')}
 				side="top"
 				align="start"
 				sideOffset={6}

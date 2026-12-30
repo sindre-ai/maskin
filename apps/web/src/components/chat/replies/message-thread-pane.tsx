@@ -27,6 +27,7 @@ import { defaultReplyRecipient, threadParticipantIds } from '@/lib/message-threa
 import { answeredQuestionIds } from '@/lib/question-answers'
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface MessageThreadPaneProps {
 	workspaceId: string
@@ -49,6 +50,7 @@ export function MessageThreadPane({
 	onClose,
 	className,
 }: MessageThreadPaneProps) {
+	const { t } = useTranslation('chats')
 	const self = getStoredActor()
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const groupChat =
@@ -160,10 +162,13 @@ export function MessageThreadPane({
 	useEffect(() => {
 		if (!isDesktop) return
 		const frame = requestAnimationFrame(() =>
-			paneRef.current?.querySelector<HTMLElement>('[aria-label="Reply in thread"]')?.focus(),
+			// The reply box's accessible name, as ThreadComposer labels it in the shown language.
+			paneRef.current
+				?.querySelector<HTMLElement>(`[aria-label="${t('threadComposer.replyInThread')}"]`)
+				?.focus(),
 		)
 		return () => cancelAnimationFrame(frame)
-	}, [rootReady, isDesktop])
+	}, [rootReady, isDesktop, t])
 
 	const handleScroll = () => {
 		const el = scrollerRef.current
@@ -177,7 +182,7 @@ export function MessageThreadPane({
 	return (
 		<div
 			ref={paneRef}
-			aria-label="Thread"
+			aria-label={t('messageThreadPane.thread')}
 			onKeyDown={(e) => {
 				if (e.key === 'Escape' && !e.defaultPrevented) onClose()
 			}}
@@ -185,7 +190,7 @@ export function MessageThreadPane({
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
 				<div className="min-w-0">
-					<h2 className="text-sm font-semibold text-foreground">Thread</h2>
+					<h2 className="text-sm font-semibold text-foreground">{t('messageThreadPane.thread')}</h2>
 					{conversation && root ? (
 						<p className="truncate text-xs text-muted-foreground">
 							{conversation.title} · {root.actorName}
@@ -200,12 +205,12 @@ export function MessageThreadPane({
 							size="icon"
 							className="size-8 rounded-full pointer-coarse:size-11"
 							onClick={onClose}
-							aria-label="Close thread"
+							aria-label={t('messageThreadPane.closeThread')}
 						>
 							<X size={14} />
 						</Button>
 					</TooltipTrigger>
-					<TooltipContent>Close · Esc</TooltipContent>
+					<TooltipContent>{t('messageThreadPane.closeEsc')}</TooltipContent>
 				</Tooltip>
 			</div>
 			{resolving ? (
@@ -215,11 +220,11 @@ export function MessageThreadPane({
 			) : notFound || !root ? (
 				<EmptyState
 					className="flex-1"
-					title="This thread couldn't be found"
-					description="The message may have been removed, or it is not in this chat."
+					title={t('messageThreadPane.thisThreadCouldntBeFound')}
+					description={t('messageThreadPane.theMessageMayHaveBeen')}
 					action={
 						<Button variant="link" size="sm" onClick={onClose}>
-							Close
+							{t('messageThreadPane.close')}
 						</Button>
 					}
 				/>
@@ -251,8 +256,8 @@ export function MessageThreadPane({
 						<MessageDivider
 							label={
 								totalReplies === 0
-									? 'No replies yet'
-									: `${totalReplies} ${totalReplies === 1 ? 'reply' : 'replies'}`
+									? t('messageThreadPane.noRepliesYet')
+									: t('messageThreadPane.replyCount', { count: totalReplies })
 							}
 						/>
 						{replies.hasNextPage ? (
@@ -264,7 +269,11 @@ export function MessageThreadPane({
 									onClick={() => replies.fetchNextPage()}
 									disabled={replies.isFetchingNextPage}
 								>
-									{replies.isFetchingNextPage ? <Spinner /> : 'Load earlier replies'}
+									{replies.isFetchingNextPage ? (
+										<Spinner />
+									) : (
+										t('messageThreadPane.loadEarlierReplies')
+									)}
 								</Button>
 							</div>
 						) : null}
@@ -343,7 +352,7 @@ export function MessageThreadPane({
 								htmlFor={`also-in-channel-${rootId}`}
 								className="text-xs text-muted-foreground"
 							>
-								Also send to chat
+								{t('messageThreadPane.alsoSendToChat')}
 							</Label>
 						</div>
 					</FloatingFooter>

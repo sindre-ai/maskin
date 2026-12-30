@@ -17,6 +17,7 @@ import { useVoiceCallLive } from '@/lib/voice-call-view'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Outlet, createFileRoute, useMatches, useNavigate } from '@tanstack/react-router'
 import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface ChatsSearch {
 	filter?: ChatsFilter
@@ -64,7 +65,8 @@ const THREAD_ROUTE_IDS = new Set([
 // own title. Rendered only while no thread is open: a thread leaf sets the
 // conversation title itself, and this layout's effects would run after it.
 function ChatsListTitle() {
-	useDocumentTitle('Chats')
+	const { t } = useTranslation('chats')
+	useDocumentTitle(t('chats.chats'))
 	return null
 }
 
@@ -73,6 +75,7 @@ function ChatsListTitle() {
 const SHELL_BLEED = '-mx-4 -my-4 md:-mx-8 md:-mt-3 md:-mb-8 lg:-mx-7'
 
 function ChatsLayout() {
+	const { t } = useTranslation('chats')
 	const { workspaceId } = useWorkspace()
 	const isMobile = useIsMobile()
 	// The list sits beside the thread; with the call panel open as well, the
@@ -110,8 +113,8 @@ function ChatsLayout() {
 	const total = data?.pages.flatMap((p) => p.conversations).length ?? 0
 	const subtitle =
 		unreadCount > 0
-			? `${unreadCount} unread`
-			: `${total} ${total === 1 ? 'conversation' : 'conversations'}`
+			? t('chats.unreadCount', { count: unreadCount })
+			: t('chats.conversationCount', { count: total })
 
 	// Stay on whatever chats route is currently mounted (`to: '.'`) and rewrite
 	// only the search params. Navigating to `/$workspaceId/chats` instead would
@@ -169,7 +172,7 @@ function ChatsLayout() {
 	// adds its own search and filter pills below it.
 	const header = (
 		<PageHeader
-			title={isDraft ? 'New chat' : 'Chats'}
+			title={isDraft ? t('chats.newChat') : t('chats.chats')}
 			// Desktop's list column carries the title and the v3 mockup has no count beside it, so
 			// the nav row shows no subtitle there.
 			subtitle={isDraft || listTitleInColumn ? undefined : subtitle}

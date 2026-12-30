@@ -3,7 +3,9 @@ import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useRetryMessage } from '@/hooks/use-conversation'
 import type { MessageResponse } from '@/lib/api'
+import i18n from 'i18next'
 import { AlertTriangle, Loader2, RotateCcw } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * A permanent failure: the plain line is the message body, the provider's own text is kept for the
@@ -28,7 +30,7 @@ const CAUSE_MAX_LENGTH = 160
  */
 export function failureCause(detail: string | undefined): string {
 	const first = detail?.trim().split('\n')[0]?.trim() ?? ''
-	if (!first) return 'Something went wrong.'
+	if (!first) return i18n.t('failedTurnNotice.somethingWentWrong', { ns: 'chats' })
 	const cut = first.length > CAUSE_MAX_LENGTH ? `${first.slice(0, CAUSE_MAX_LENGTH - 1)}…` : first
 	return /[.!?]$/.test(cut) ? cut : `${cut}.`
 }
@@ -47,6 +49,7 @@ export function FailedTurnNotice({
 	workspaceId: string
 	onRetried?: (message: MessageResponse) => void
 }) {
+	const { t } = useTranslation('chats')
 	const canWrite = useCanWrite()
 	const retryMessage = useRetryMessage(message.conversationId, workspaceId)
 	const detail = message.metadata?.final_output?.error_detail
@@ -61,16 +64,16 @@ export function FailedTurnNotice({
 		>
 			<div className="flex items-center gap-2 text-[13px] font-semibold">
 				<AlertTriangle size={14} className="shrink-0" aria-hidden />
-				{message.actorName} couldn't finish
+				{t('failedTurnNotice.couldntFinish', { name: message.actorName })}
 			</div>
 			<p className="text-[13px] leading-[1.4]">
 				{cause}
-				{nothingCreated ? ' Nothing was created.' : ''}
+				{nothingCreated ? ` ${t('failedTurnNotice.nothingWasCreated')}` : ''}
 			</p>
 			{detail ? (
 				<details className="group text-[12.5px]">
 					<summary className="min-h-8 cursor-pointer select-none py-1.5 hover:text-foreground">
-						Details
+						{t('failedTurnNotice.details')}
 					</summary>
 					<pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/60 p-2 font-mono text-[11.5px] text-foreground">
 						{detail}
@@ -96,7 +99,9 @@ export function FailedTurnNotice({
 						) : (
 							<RotateCcw aria-hidden />
 						)}
-						{retryMessage.isPending ? 'Trying again' : 'Try again'}
+						{retryMessage.isPending
+							? t('failedTurnNotice.tryingAgain')
+							: t('failedTurnNotice.tryAgain')}
 					</Button>
 				</ViewerTooltip>
 			</div>

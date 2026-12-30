@@ -1,14 +1,29 @@
 import type { ConversationParticipantResponse, MessageResponse } from '@/lib/api'
 import { MESSAGE_MAX_MENTIONS, decideWakes } from '@maskin/shared'
+import i18n from 'i18next'
 
 // The composer cue: the placeholder and one hint line that say who will answer a
 // group-chat message, or that nobody will. The words are formatting only. Who is
 // woken comes from the same decideWakes the server runs, so the two cannot drift.
 
-/** Placeholder while nothing can be said yet, and when nobody will answer. */
+/**
+ * Placeholder while nothing can be said yet, and when nobody will answer. These are the English
+ * texts. The cue functions return the line in the language shown, and so does neutralPlaceholder()
+ * for anything that draws the placeholder on its own.
+ */
 export const NEUTRAL_PLACEHOLDER = 'Message · @ to mention'
 export const HINT_PEOPLE_ONLY = 'Only people are tagged, so no agent will reply.'
 export const HINT_NOBODY = 'No agent will reply. Tag one with @.'
+
+export function neutralPlaceholder(): string {
+	return i18n.t('chats:composerCue.neutralPlaceholder')
+}
+function hintPeopleOnly(): string {
+	return i18n.t('chats:composerCue.hintPeopleOnly')
+}
+function hintNobody(): string {
+	return i18n.t('chats:composerCue.hintNobody')
+}
 
 /** Active participants from 3 up are a group chat; below that the old text stays. */
 const GROUP_MIN_PARTICIPANTS = 3
@@ -53,13 +68,24 @@ export function deriveComposerCue(input: ComposerCueInput): ComposerCue | null {
 	const wakes = resolveWakes(input)
 	if (!wakes) return neutral()
 	const { woken, mentionCount } = wakes
-	if (woken.length === 1) return { placeholder: `Reply to ${woken[0]}…`, hint: null }
-	if (woken.length === 2)
-		return { placeholder: `Reply to ${woken[0]} and ${woken[1]}…`, hint: null }
-	if (woken.length > 2) return { placeholder: `Reply to ${woken.length} agents…`, hint: null }
+	if (woken.length === 1) {
+		return { placeholder: i18n.t('chats:composerCue.replyToOne', { name: woken[0] }), hint: null }
+	}
+	if (woken.length === 2) {
+		return {
+			placeholder: i18n.t('chats:composerCue.replyToTwo', { first: woken[0], second: woken[1] }),
+			hint: null,
+		}
+	}
+	if (woken.length > 2) {
+		return {
+			placeholder: i18n.t('chats:composerCue.replyToMany', { count: woken.length }),
+			hint: null,
+		}
+	}
 	return {
-		placeholder: NEUTRAL_PLACEHOLDER,
-		hint: mentionCount > 0 ? HINT_PEOPLE_ONLY : HINT_NOBODY,
+		placeholder: neutralPlaceholder(),
+		hint: mentionCount > 0 ? hintPeopleOnly() : hintNobody(),
 	}
 }
 
@@ -73,15 +99,17 @@ export function deriveReplyLine(input: ComposerCueInput): string | null {
 	const wakes = resolveWakes(input)
 	if (!wakes) return null
 	const { woken, mentionCount } = wakes
-	if (woken.length === 1) return `${woken[0]} will reply`
-	if (woken.length === 2) return `${woken[0]} and ${woken[1]} will reply`
-	if (woken.length > 2) return `${woken.length} agents will reply`
-	return mentionCount > 0 ? HINT_PEOPLE_ONLY : HINT_NOBODY
+	if (woken.length === 1) return i18n.t('chats:composerCue.willReplyOne', { name: woken[0] })
+	if (woken.length === 2) {
+		return i18n.t('chats:composerCue.willReplyTwo', { first: woken[0], second: woken[1] })
+	}
+	if (woken.length > 2) return i18n.t('chats:composerCue.willReplyMany', { count: woken.length })
+	return mentionCount > 0 ? hintPeopleOnly() : hintNobody()
 }
 
 /** True for the two lines that say nobody will answer: drawn in the warning colour. */
 export function isNoReplyLine(line: string | null | undefined): boolean {
-	return line === HINT_NOBODY || line === HINT_PEOPLE_ONLY
+	return line === hintNobody() || line === hintPeopleOnly()
 }
 
 /** Who a message would wake, by the server's own rule. Null while an input is still missing. */
@@ -133,11 +161,11 @@ function resolveWakes(input: ComposerCueInput): { woken: string[]; mentionCount:
 	})
 
 	return {
-		woken: decision.wakes.map((w) => names.get(w.agentId) ?? 'an agent'),
+		woken: decision.wakes.map((w) => names.get(w.agentId) ?? i18n.t('chats:composerCue.anAgent')),
 		mentionCount: mentions.length,
 	}
 }
 
 function neutral(): ComposerCue {
-	return { placeholder: NEUTRAL_PLACEHOLDER, hint: null }
+	return { placeholder: neutralPlaceholder(), hint: null }
 }

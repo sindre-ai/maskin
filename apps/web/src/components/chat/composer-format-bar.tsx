@@ -15,25 +15,47 @@ import {
 	Strikethrough,
 } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useCallback, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // The shortcut text is the one the editor binds, so the hint and the key agree.
 const FORMATS: {
 	format: Exclude<ComposerFormat, 'link'>
-	label: string
+	/** The key of the button's name; resolved with t() when the bar draws. */
+	labelKey: string
 	shortcut: string
 	icon: typeof Bold
 }[] = [
-	{ format: 'bold', label: 'Bold', shortcut: 'Ctrl+B', icon: Bold },
-	{ format: 'italic', label: 'Italic', shortcut: 'Ctrl+I', icon: Italic },
-	{ format: 'strike', label: 'Strikethrough', shortcut: 'Ctrl+Shift+X', icon: Strikethrough },
+	{ format: 'bold', labelKey: 'composerFormatBar.bold', shortcut: 'Ctrl+B', icon: Bold },
+	{ format: 'italic', labelKey: 'composerFormatBar.italic', shortcut: 'Ctrl+I', icon: Italic },
+	{
+		format: 'strike',
+		labelKey: 'composerFormatBar.strikethrough',
+		shortcut: 'Ctrl+Shift+X',
+		icon: Strikethrough,
+	},
 ]
 
 const BLOCKS: typeof FORMATS = [
-	{ format: 'bulletList', label: 'Bulleted list', shortcut: 'Ctrl+Shift+8', icon: List },
-	{ format: 'orderedList', label: 'Numbered list', shortcut: 'Ctrl+Shift+7', icon: ListOrdered },
-	{ format: 'blockquote', label: 'Quote', shortcut: 'Ctrl+Shift+B', icon: Quote },
-	{ format: 'code', label: 'Inline code', shortcut: 'Ctrl+E', icon: Code },
-	{ format: 'codeBlock', label: 'Code block', shortcut: '', icon: SquareCode },
+	{
+		format: 'bulletList',
+		labelKey: 'composerFormatBar.bulletedList',
+		shortcut: 'Ctrl+Shift+8',
+		icon: List,
+	},
+	{
+		format: 'orderedList',
+		labelKey: 'composerFormatBar.numberedList',
+		shortcut: 'Ctrl+Shift+7',
+		icon: ListOrdered,
+	},
+	{
+		format: 'blockquote',
+		labelKey: 'composerFormatBar.quote',
+		shortcut: 'Ctrl+Shift+B',
+		icon: Quote,
+	},
+	{ format: 'code', labelKey: 'composerFormatBar.inlineCode', shortcut: 'Ctrl+E', icon: Code },
+	{ format: 'codeBlock', labelKey: 'composerFormatBar.codeBlock', shortcut: '', icon: SquareCode },
 ]
 
 const STORAGE_PREFIX = 'composer-formatting:'
@@ -115,6 +137,7 @@ export function ComposerFormatBar({
 	focusBox,
 	inside = false,
 }: ComposerFormatBarProps) {
+	const { t } = useTranslation('chats')
 	const [linkOpen, setLinkOpen] = useState(false)
 	const [url, setUrl] = useState('')
 	// The address of the link the caret sits in, read once when the field opens.
@@ -147,22 +170,25 @@ export function ComposerFormatBar({
 		items[next].focus()
 	}
 
-	const button = ({ format, label, shortcut, icon: Icon }: (typeof FORMATS)[number]) => (
-		<button
-			key={format}
-			type="button"
-			className={cn(buttonClass, active.includes(format) && 'bg-accent text-accent-foreground')}
-			aria-label={label}
-			aria-pressed={active.includes(format)}
-			title={shortcut ? `${label} (${shortcut})` : label}
-			disabled={disabled}
-			{...itemProps(format)}
-			onMouseDown={(e) => e.preventDefault()}
-			onClick={() => onToggle(format)}
-		>
-			<Icon size={16} aria-hidden />
-		</button>
-	)
+	const button = ({ format, labelKey, shortcut, icon: Icon }: (typeof FORMATS)[number]) => {
+		const label = t(labelKey)
+		return (
+			<button
+				key={format}
+				type="button"
+				className={cn(buttonClass, active.includes(format) && 'bg-accent text-accent-foreground')}
+				aria-label={label}
+				aria-pressed={active.includes(format)}
+				title={shortcut ? `${label} (${shortcut})` : label}
+				disabled={disabled}
+				{...itemProps(format)}
+				onMouseDown={(e) => e.preventDefault()}
+				onClick={() => onToggle(format)}
+			>
+				<Icon size={16} aria-hidden />
+			</button>
+		)
+	}
 
 	const submit = (e: FormEvent) => {
 		e.preventDefault()
@@ -179,7 +205,7 @@ export function ComposerFormatBar({
 		<div
 			ref={barRef}
 			role="toolbar"
-			aria-label="Formatting"
+			aria-label={t('composerFormatBar.formatting')}
 			className={cn(
 				'flex items-center gap-0.5 overflow-x-auto',
 				inside
@@ -213,9 +239,9 @@ export function ComposerFormatBar({
 							buttonClass,
 							active.includes('link') && 'bg-accent text-accent-foreground',
 						)}
-						aria-label="Link"
+						aria-label={t('composerFormatBar.link')}
 						aria-pressed={active.includes('link')}
-						title="Link"
+						title={t('composerFormatBar.link')}
 						disabled={disabled}
 						{...itemProps('link')}
 						onMouseDown={(e) => e.preventDefault()}
@@ -239,14 +265,14 @@ export function ComposerFormatBar({
 								setUrl(e.target.value)
 								setInvalid(false)
 							}}
-							placeholder="Paste or type a link"
-							aria-label="Link address"
+							placeholder={t('composerFormatBar.pasteOrTypeALink')}
+							aria-label={t('composerFormatBar.linkAddress')}
 							aria-invalid={invalid || undefined}
 							autoFocus
 						/>
 						{invalid ? (
 							<p role="alert" className="text-error text-xs">
-								Enter a web address or an email link.
+								{t('composerFormatBar.enterAWebAddressOr')}
 							</p>
 						) : null}
 						<div className="flex justify-end gap-2">
@@ -260,11 +286,11 @@ export function ComposerFormatBar({
 										setLinkOpen(false)
 									}}
 								>
-									Remove link
+									{t('composerFormatBar.removeLink')}
 								</Button>
 							) : null}
 							<Button type="submit" size="sm">
-								Apply
+								{t('composerFormatBar.apply')}
 							</Button>
 						</div>
 					</form>

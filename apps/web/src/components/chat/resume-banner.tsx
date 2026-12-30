@@ -2,6 +2,7 @@ import { RelativeTime } from '@/components/shared/relative-time'
 import type { MessageResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** How stale the last thing you read has to be before this counts as "picking
  *  back up" rather than just "there are unread messages". */
@@ -27,6 +28,7 @@ function firstLine(content: string): string {
  * the last thing you *did* read is old enough that you've genuinely been gone.
  */
 export function ResumeBanner({ conversationId, messages, lastReadMessageId }: ResumeBannerProps) {
+	const { t } = useTranslation('chats')
 	const self = getStoredActor()
 	// Latch the read cursor the first time we actually have one:
 	// `$conversationId.tsx` marks the thread read on open, so reading it live
@@ -74,10 +76,10 @@ export function ResumeBanner({ conversationId, messages, lastReadMessageId }: Re
 		<div className="rounded-lg border-l-2 border-brand bg-muted px-3.5 py-3">
 			<div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
 				<span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-					Picking up where you left off
+					{t('resumeBanner.pickingUpWhereYouLeft')}
 				</span>
 				<span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-					last spoke
+					{t('resumeBanner.lastSpoke')}
 					<RelativeTime date={lastRead.createdAt} />
 				</span>
 			</div>
@@ -88,14 +90,12 @@ export function ResumeBanner({ conversationId, messages, lastReadMessageId }: Re
 							→
 						</span>
 						<span className="min-w-0">
-							{m.actorName}: {firstLine(m.content) || 'shared an attachment'}
+							{m.actorName}: {firstLine(m.content) || t('resumeBanner.sharedAnAttachment')}
 						</span>
 					</li>
 				))}
 				{overflow > 0 ? (
-					<li className="pl-5">
-						+{overflow} more {overflow === 1 ? 'message' : 'messages'}
-					</li>
+					<li className="pl-5">{t('resumeBanner.moreMessages', { count: overflow })}</li>
 				) : null}
 			</ul>
 		</div>

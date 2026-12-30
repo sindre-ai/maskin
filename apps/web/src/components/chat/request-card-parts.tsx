@@ -4,6 +4,7 @@ import { useConversation } from '@/hooks/use-conversation'
 import { cn } from '@/lib/cn'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /**
@@ -106,6 +107,7 @@ export function RequestCardReadOnly({
 	title: string
 	children: ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	return (
 		<section aria-label={title} className={REQUEST_CARD}>
 			<RequestCardHeader icon={icon} title={title}>
@@ -118,12 +120,12 @@ export function RequestCardReadOnly({
 					className={cn(REQUEST_CARD_BUTTON, 'bg-background')}
 					onClick={() => {
 						void navigator.clipboard?.writeText(window.location.href).then(
-							() => toast.success('Link copied. Send it to someone who can answer.'),
-							() => toast.error("Couldn't copy the link"),
+							() => toast.success(t('requestCardParts.linkCopiedSendItTo')),
+							() => toast.error(t('requestCardParts.couldntCopyTheLink')),
 						)
 					}}
 				>
-					Ask an admin
+					{t('requestCardParts.askAnAdmin')}
 				</Button>
 			</div>
 		</section>
