@@ -12,7 +12,7 @@
 //
 // A value is a string, or { "one": "...", "other": "..." } for a key with a number in it
 // (a SwiftUI interpolation like "\(count) tasks" is the key "%lld tasks").
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -59,7 +59,9 @@ function readArea(language, overrides = {}) {
 	const dir = join(apple, 'i18n', 'app')
 	const merged = {}
 	const files = existsSync(dir)
-		? readdirSync(dir).filter((name) => name.endsWith(`.${language}.json`)).sort()
+		? readdirSync(dir)
+				.filter((name) => name.endsWith(`.${language}.json`))
+				.sort()
 		: []
 	for (const name of files) {
 		for (const [key, value] of Object.entries(read(join(dir, name)))) {
@@ -74,7 +76,10 @@ function readArea(language, overrides = {}) {
 			merged[key] = value
 		}
 	}
-	return { ...merged, ...Object.fromEntries(Object.entries(overrides).filter(([key]) => !(key in merged))) }
+	return {
+		...merged,
+		...Object.fromEntries(Object.entries(overrides).filter(([key]) => !(key in merged))),
+	}
 }
 const appEn = readArea('en')
 // i18n/overrides.da.json settles a key the areas worded differently (one catalog key, one text).
@@ -82,7 +87,9 @@ const appDa = { ...readArea('da', read(join(apple, 'i18n', 'overrides.da.json'))
 
 const clash = Object.keys(appDa).filter((key) => key in sharedDa)
 if (clash.length) {
-	console.error(`i18n/app/*.da.json repeats shared wording (use the shared file): ${clash.join(', ')}`)
+	console.error(
+		`i18n/app/*.da.json repeats shared wording (use the shared file): ${clash.join(', ')}`,
+	)
 	process.exit(1)
 }
 for (const key of Object.keys(sharedEn)) {
@@ -99,7 +106,10 @@ const targets = [
 	],
 	[
 		join(apple, 'Apps', 'Maskin', 'InfoPlist.xcstrings'),
-		build(read(join(apple, 'i18n', 'infoplist.en.json')), read(join(apple, 'i18n', 'infoplist.da.json'))),
+		build(
+			read(join(apple, 'i18n', 'infoplist.en.json')),
+			read(join(apple, 'i18n', 'infoplist.da.json')),
+		),
 	],
 ]
 
