@@ -12,24 +12,28 @@ import type { StorageProvider } from '@maskin/storage'
 import { and, eq, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+// global-setup already loads lib/sentry (through llm-routing) with the real client before this file
+// registers its mock, so the app modules below are re-imported after resetModules to pick it up.
+const { captureMessage } = vi.hoisted(() => ({ captureMessage: vi.fn() }))
+
 vi.mock('@sentry/node', () => ({
 	init: vi.fn(),
 	captureException: vi.fn(),
-	captureMessage: vi.fn(),
+	captureMessage,
 	addBreadcrumb: vi.fn(),
 	setUser: vi.fn(),
 	setTag: vi.fn(),
 }))
 
-import * as Sentry from '@sentry/node'
 import { createApiError, formatZodError } from '../../lib/errors'
 import { AgentStorageManager } from '../../services/agent-storage'
-import { LoopVersionPusher } from '../../services/loop-version-pusher'
 import { insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
 import { db, getTestActorId, sql as rawSql } from './global-setup'
 
+vi.resetModules()
 const { default: installedLoopsRoutes } = await import('../../routes/installed-loops')
+const { LoopVersionPusher } = await import('../../services/loop-version-pusher')
 
 type Env = {
 	Variables: {
@@ -225,7 +229,6 @@ async function publishV2(loopId: string, sourceItemId: string, snapshot: Record<
 describe('Loop version pusher system prompt guard', () => {
 	let workspaceId: string
 	let actorId: string
-	const captureMessage = vi.mocked(Sentry.captureMessage)
 
 	beforeEach(async () => {
 		await rawSql`TRUNCATE marketplace_loops, marketplace_loop_items CASCADE`

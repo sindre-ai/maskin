@@ -2,20 +2,24 @@ import { actors, workspaceMembers } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { vi } from 'vitest'
 
+// global-setup already loads lib/sentry (through llm-routing) with the real client before this file
+// registers its mock, so the app modules below are re-imported after resetModules to pick it up.
+const { captureMessage } = vi.hoisted(() => ({ captureMessage: vi.fn() }))
+
 vi.mock('@sentry/node', () => ({
 	init: vi.fn(),
 	captureException: vi.fn(),
-	captureMessage: vi.fn(),
+	captureMessage,
 	addBreadcrumb: vi.fn(),
 	setUser: vi.fn(),
 	setTag: vi.fn(),
 }))
 
-import * as Sentry from '@sentry/node'
 import { insertActor, insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
 import { createIntegrationApp, db, getTestActorId } from './global-setup'
 
+vi.resetModules()
 const { default: actorsRoutes } = await import('../../routes/actors')
 
 const ws = (workspaceId: string) => ({ 'X-Workspace-Id': workspaceId })
@@ -36,8 +40,6 @@ async function savedPrompt(id: string) {
 }
 
 describe('PATCH /api/actors/:id system prompt guard', () => {
-	const captureMessage = vi.mocked(Sentry.captureMessage)
-
 	beforeEach(() => captureMessage.mockClear())
 
 	it('refuses an empty prompt with 422 SYSTEM_PROMPT_WOULD_EMPTY and keeps the saved one', async () => {
