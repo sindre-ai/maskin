@@ -15,17 +15,21 @@ name: Apple App Store screenshots (manual)
 # Jobs:
 #   ios    One Debug build for iPhone and iPad (two destinations), then the settings tour on the
 #          iPhone, the screen tour on the iPad and last the screen tour on the iPhone
-#          (Apps/MaskinUITests/ScreenTourTests), each test capped at 10 minutes.
+#          (Apps/MaskinUITests/ScreenTourTests), each test capped at 10 minutes. The last tour on
+#          the iPhone is also recorded as a video (artifact video-iphone) for the App Store preview.
 #   watch  One Debug build of the watch app, then one launch per shot.
 #   publish  Linux, no build. Checks every PNG against its exact App Store size, pushes the ones that
 #          pass to the scratch branch screenshots/ios-1.1-raw (force-pushed, one commit) and uploads
 #          them as the artifact screenshots-ios-1.1-raw. The branch is deleted once the files are
-#          somewhere else; nothing merges it.
+#          somewhere else; nothing merges it. The iPhone video goes on the same branch when it is under
+#          25 MB (otherwise it stays in the video-iphone artifact only).
 #
 # Cost: macOS minutes are about 10x Linux. Expect roughly 45 to 65 Mac minutes in total for a full
 # run (most of it the two Debug builds; the two jobs run side by side). The 45 minute job limit is
-# a hang guard. For a retake, set "only" to ios or watch so just that job runs. One capture plus at
-# most one retake is the budget for this one-off.
+# a hang guard (75 minutes on the ios job: the build, the simulator boot and the test start alone
+# take about 36 of them, and the three tours need up to 30 more). For a retake, set "only" to ios
+# or watch so just that job runs. One capture plus at most one retake is the budget for this
+# one-off.
 #
 # A screen the tour cannot reach is skipped and logged, never a failure: the step summary lists
 # every expected shot that is missing, and the skipped-*.txt files in the logs artifacts say why.
@@ -59,9 +63,10 @@ jobs:
     name: ios (iPhone 6.9 and iPad 13)
     if: ${{ inputs.only != 'watch' }}
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       OUT: ${{ github.workspace }}/shots-ios
+      VIDEO: ${{ github.workspace }}/video-iphone
       LOGS: ${{ github.workspace }}/logs-ios
       DERIVED: ${{ github.workspace }}/maskin-shots-dd
       # One test may run 10 minutes at most (xcodebuild stops it and goes on to the next step).
@@ -208,6 +213,24 @@ jobs:
           echo "iPad testTour exit code: $?"
           ls -l /tmp/tour-ipad
 
+      # Best effort: a recorder that does not start is a warning, never a failure. set -m gives the
+      # background job its own process group and keeps SIGINT usable, which is how it is stopped.
+      - name: Start recording the iPhone
+        run: |
+          set -uo pipefail
+          set -m
+          mkdir -p "$VIDEO"
+          nohup xcrun simctl io "${{ steps.sim.outputs.phone }}" recordVideo --codec=h264 --force \
+            "$VIDEO/iphone-tour.mp4" >"$LOGS/record-video.log" 2>&1 &
+          echo $! >/tmp/record-iphone.pid
+          sleep 3
+          if kill -0 "$(cat /tmp/record-iphone.pid)" 2>/dev/null; then
+            echo "recording the iPhone, pid $(cat /tmp/record-iphone.pid)"
+          else
+            echo "::warning::The video recorder did not start, there will be no iPhone video."
+            cat "$LOGS/record-video.log"
+          fi
+
       - name: Tour on the iPhone
         working-directory: apps/apple
         run: |
@@ -221,6 +244,36 @@ jobs:
             test-without-building >"$LOGS/test-iphone-testTour.log" 2>&1
           echo "iPhone testTour exit code: $?"
           ls -l /tmp/tour-iphone
+
+      # Runs also when the tour ended red. SIGINT lets the recorder close the file properly; wait
+      # for it to exit before the file is uploaded.
+      - name: Stop recording the iPhone
+        if: always()
+        run: |
+          set -uo pipefail
+          if [ ! -f /tmp/record-iphone.pid ]; then echo "No recording was started."; exit 0; fi
+          pid=$(cat /tmp/record-iphone.pid)
+          if kill -0 "$pid" 2>/dev/null; then
+            kill -INT "$pid" || true
+            for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+            if kill -0 "$pid" 2>/dev/null; then
+              echo "::warning::The recorder is still running 60 s after the stop signal, the video may not play."
+              kill -TERM "$pid" || true
+              sleep 3
+            fi
+          else
+            echo "::warning::The recorder had already stopped before the tour ended."
+          fi
+          ls -l "$VIDEO" || true
+          {
+            echo "### iPhone video"
+            echo
+            if [ -s "$VIDEO/iphone-tour.mp4" ]; then
+              echo "iphone-tour.mp4, $(wc -c <"$VIDEO/iphone-tour.mp4" | tr -d ' ') bytes"
+            else
+              echo "**No video was recorded.**"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Collects the PNGs under their final names and fails the job on a wrong pixel size. A shot of
       # the wrong size moves to rejected/ in the logs artifact and never reaches the artifact or the
@@ -281,6 +334,17 @@ jobs:
           path: ${{ env.OUT }}
           if-no-files-found: warn
           retention-days: 7
+
+      # Its own artifact, outside the shots-* pattern, so the size check and the publish step's
+      # PNG handling never see it.
+      - name: Upload the iPhone video
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-iphone
+          path: ${{ env.VIDEO }}
+          if-no-files-found: warn
+          retention-days: 30
 
       # always(): a timeout cancel is exactly when the logs are needed.
       - name: Upload logs
@@ -505,6 +569,14 @@ jobs:
           path: incoming
           merge-multiple: true
 
+      # The iPhone video, in its own folder: the size check below only reads incoming/*.png.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: video-iphone
+          path: incoming-video
+          merge-multiple: true
+
       # The last gate before anything is pushed: the PNG header must say the exact App Store size.
       - name: Check sizes
         id: check
@@ -555,6 +627,22 @@ jobs:
           git rm -rf --quiet .
           cp raw/*.png .
           git add ./*.png
+          # The video goes next to the PNGs only when it is under 25 MB, so it can be fetched with
+          # the GitHub tool. A bigger one stays in the video-iphone artifact (30 days).
+          video=incoming-video/iphone-tour.mp4
+          if [ -s "$video" ]; then
+            bytes=$(wc -c <"$video" | tr -d ' ')
+            if [ "$bytes" -lt 26214400 ]; then
+              cp "$video" .
+              git add ./iphone-tour.mp4
+              echo "iPhone video added to the branch ($bytes bytes)" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::The iPhone video is $bytes bytes, over 25 MB: it stays in the video-iphone artifact only."
+              echo "iPhone video is $bytes bytes, over 25 MB, not on the branch (artifact video-iphone only)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "No iPhone video to add."
+          fi
           git commit -q -m "Raw iOS 1.1 App Store screenshots from ${GITHUB_SHA::10}"
           git push --force origin "HEAD:refs/heads/$BRANCH"
 
