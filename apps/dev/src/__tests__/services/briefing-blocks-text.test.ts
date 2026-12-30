@@ -16,6 +16,7 @@ const tz = 'Europe/Copenhagen'
 const urlFor = (path: string) => `https://app.example${path}?surface=email&block=goals`
 
 const lastDay = (over: Partial<LastDayBlock> = {}): LastDayBlock => ({
+	anchorWorkspaceId: 'w1',
 	tiles: { tasksDone: 33, inReview: 12, findingsFiled: 154, contactsAdded: 10 },
 	touched: { done: 33, inProgress: 19, inReview: 12, blocked: 2 },
 	agents: [{ name: 'Prospector', finished: 4 }],
@@ -122,7 +123,22 @@ describe('tiles and status line', () => {
 		const tiles = tileList(
 			lastDay({ tiles: { tasksDone: 3, inReview: 0, findingsFiled: 0, contactsAdded: 1 } }),
 		)
-		expect(tiles.map((t) => t.label)).toEqual(['tasks done', 'contacts added'])
+		expect(tiles.map((t) => t.label)).toEqual(['tasks done', 'contact added'])
+	})
+	it('says one in the singular: 1 task done, 1 finding filed, 1 contact added', () => {
+		const tiles = tileList(
+			lastDay({ tiles: { tasksDone: 1, inReview: 1, findingsFiled: 1, contactsAdded: 1 } }),
+		)
+		expect(tiles.map((t) => `${t.value} ${t.label}`)).toEqual([
+			'1 task done',
+			'1 in review',
+			'1 finding filed',
+			'1 contact added',
+		])
+		const two = tileList(
+			lastDay({ tiles: { tasksDone: 2, inReview: 0, findingsFiled: 2, contactsAdded: 2 } }),
+		)
+		expect(two.map((t) => t.label)).toEqual(['tasks done', 'findings filed', 'contacts added'])
 	})
 	it('says findings, never insights, and leaves out empty status parts', () => {
 		expect(tileList(lastDay()).map((t) => t.label)).toContain('findings filed')
