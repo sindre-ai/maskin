@@ -8,6 +8,7 @@ import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordEventReturning } from '../../lib/events/record-event'
+import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { DRIVER_WOKEN_ACTION, DriverWaker } from '../../services/driver-wake'
 import { SessionNotAdmittedError } from '../../services/self-start-limits'
 import {
@@ -770,6 +771,23 @@ describe('DriverWaker', () => {
 				entityId: bet.id,
 				data: { content: 'B' },
 			})
+			const scanner = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, {
+				settleMs: 60 * MINUTE,
+				now: () => new Date(Date.now() + 20 * MINUTE),
+			})
+
+			await scanner.scanExpiredDecisions()
+			await scanner.flush(`${driverId}:${bet.id}`)
+			scanner.stop()
+
+			expect(startSessionMock).not.toHaveBeenCalled()
+		})
+
+		it('leaves an expired card to ask escalation when ask-expiry is on, so the driver is woken once', async () => {
+			process.env.FF_WORKSPACE_FEATURES = `${workspaceId}:ask-expiry`
+			_resetFeatureFlagConfig()
+			const bet = await makeObject('bet', 'active')
+			await card(bet.id, new Date(Date.now() + 10 * MINUTE))
 			const scanner = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, {
 				settleMs: 60 * MINUTE,
 				now: () => new Date(Date.now() + 20 * MINUTE),
