@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import type Stripe from 'stripe'
 import { logger } from './logger'
 import { type StripeEnv, getStripeClient, readStripeEnv } from './stripe'
+import type { StripeTrialSnapshot } from './stripe-trial'
 
 /**
  * The LinkedIn-backed LinkedIn provider — the only provider that today bills
@@ -29,6 +30,13 @@ export interface LinkedInIdentityAddonLine {
 	currency: string | null
 	/** count × unit_price_cents, or null with the price. */
 	monthly_total_cents: number | null
+	/**
+	 * The free trial on the add-on's own Stripe subscription (a workspace with no plan
+	 * subscription has one), as Stripe reports it. Null when that subscription is not trialing,
+	 * or when the add-on is an item on the plan subscription: the plan's trial is shown on the
+	 * plan then.
+	 */
+	trial: StripeTrialSnapshot | null
 }
 
 // The price is read from the Stripe Price behind STRIPE_PRICE_LINKEDIN_IDENTITY,
@@ -164,6 +172,7 @@ export function resolveLinkedInIdentityAddon(input: {
 	connectedCount: number
 	exempt: boolean
 	unitPrice: LinkedInIdentityUnitPrice | null
+	trial?: StripeTrialSnapshot | null
 }): LinkedInIdentityAddonLine | null {
 	if (input.exempt) return null
 	if (input.connectedCount <= 0) return null
@@ -174,5 +183,6 @@ export function resolveLinkedInIdentityAddon(input: {
 		monthly_total_cents: input.unitPrice
 			? input.connectedCount * input.unitPrice.unit_amount
 			: null,
+		trial: input.trial ?? null,
 	}
 }

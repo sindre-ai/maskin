@@ -29,17 +29,28 @@ test.describe('Agent detail — header and Usage block', () => {
 			await expect(page.getByText('Owns', { exact: true })).toBeVisible()
 			await expect(page.getByText(outcome)).toBeVisible()
 
-			// The one agent-level action is the enable/disable switch, in the detail
-			// bar (mockup 2313), reachable at every viewport…
-			const stateToggle = page.getByRole('button', { name: /Disable agent|Enable agent/ })
-			await expect(stateToggle).toBeVisible()
+			// The agent-level actions (disable, delete) sit in the ··· menu in the detail
+			// bar, reachable at every viewport…
+			const more = page.getByRole('button', { name: 'More actions' })
+			await expect(more).toBeVisible()
+			await more.click()
+			await expect(page.getByRole('menuitem', { name: /Disable agent|Enable agent/ })).toBeVisible()
+			await page.keyboard.press('Escape')
 			// …and never duplicated into the page body beside the outcome line.
 			await expect(
 				page.locator('.max-w-280').getByRole('button', { name: /Disable agent|Enable agent/ }),
 			).toHaveCount(0)
 
-			// Usage block (on the Sessions tab): label, tabs, both columns.
-			await openAgentTab(page, 'sessions')
+			// The header renders in both colour schemes. Below 640px it gives way to a back
+			// row once another tab is open, so it is checked here, on Overview.
+			for (const scheme of ['light', 'dark'] as const) {
+				await page.emulateMedia({ colorScheme: scheme })
+				await expect(page.getByRole('heading', { name: 'Ada Atom', exact: true })).toBeVisible()
+			}
+			await page.emulateMedia({ colorScheme: 'light' })
+
+			// Usage block (on the Setup tab): label, tabs, both columns.
+			await openAgentTab(page, 'setup')
 			const usage = page.getByRole('region', { name: 'Usage' })
 			await expect(usage).toBeVisible()
 			await expect(usage.getByText('Usage', { exact: true })).toBeVisible()
@@ -58,10 +69,9 @@ test.describe('Agent detail — header and Usage block', () => {
 			await usage.getByRole('button', { name: '90d' }).click()
 			await expect(usage.getByText('PLAN USED / QUARTER')).toBeVisible()
 
-			// The header and Usage block render in both colour schemes.
+			// The Usage block renders in both colour schemes.
 			for (const scheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme: scheme })
-				await expect(page.getByRole('heading', { name: 'Ada Atom', exact: true })).toBeVisible()
 				await expect(usage).toBeVisible()
 			}
 			await page.emulateMedia({ colorScheme: 'light' })
@@ -74,9 +84,11 @@ test.describe('Agent detail — header and Usage block', () => {
 			await account.api.addWorkspaceMember(account.workspaceId, agent.id)
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
 
-			await expect(page.getByRole('tab', { name: /^Setup/ })).toBeVisible({ timeout: 15_000 })
+			await expect(page.getByRole('heading', { name: 'Orla Order', exact: true })).toBeVisible({
+				timeout: 15_000,
+			})
 			await openAgentTab(page, 'setup')
-			await expect(page.getByRole('region', { name: 'Instructions' })).toBeVisible({
+			await expect(page.getByRole('region', { name: 'System prompt' })).toBeVisible({
 				timeout: 15_000,
 			})
 
@@ -85,11 +97,11 @@ test.describe('Agent detail — header and Usage block', () => {
 			const crumb = page.locator('header').getByRole('link', { name: 'Agents', exact: true })
 			await expect(crumb).toBeVisible()
 
-			// The one agent-level control is the enable/disable switch, in both schemes.
-			const disable = page.getByRole('button', { name: /Disable agent/ })
+			// The agent-level actions are in the ··· menu, in both schemes.
+			const more = page.getByRole('button', { name: 'More actions' })
 			for (const scheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme: scheme })
-				await expect(disable).toBeVisible()
+				await expect(more).toBeVisible()
 			}
 			await page.emulateMedia({ colorScheme: 'light' })
 
@@ -103,9 +115,11 @@ test.describe('Agent detail — header and Usage block', () => {
 			expect(at('instructions')).toBeGreaterThanOrEqual(0)
 			expect(at('instructions')).toBeLessThan(at('skills'))
 
-			// Disabling the agent flips the control to Enable and the status word with it.
-			await disable.click()
-			await expect(page.getByRole('button', { name: /Enable agent/ })).toBeVisible({
+			// Disabling the agent flips the menu item to Enable.
+			await more.click()
+			await page.getByRole('menuitem', { name: 'Disable agent' }).click()
+			await more.click()
+			await expect(page.getByRole('menuitem', { name: 'Enable agent' })).toBeVisible({
 				timeout: 15_000,
 			})
 		})
@@ -128,27 +142,29 @@ test.describe('Agent detail — delete action', () => {
 				timeout: 10_000,
 			})
 
-			// The delete affordance is a ghost trash icon in the detail bar, next
-			// to the enable/disable switch — reachable on touch at every ship-gate
+			// Delete agent lives in the ··· menu, reachable on touch at every ship-gate
 			// viewport (no hover-only reveal).
-			const deleteButton = page.getByRole('button', { name: 'Delete agent' })
-			await expect(deleteButton).toBeVisible()
+			const more = page.getByRole('button', { name: 'More actions' })
+			await expect(more).toBeVisible()
 			for (const scheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme: scheme })
-				await expect(deleteButton).toBeVisible()
+				await expect(more).toBeVisible()
 			}
 			await page.emulateMedia({ colorScheme: 'light' })
 
 			// Cancel is a real escape hatch — the agent is still there, and the
-			// trash icon comes back afterwards.
-			await deleteButton.click()
+			// menu item comes back afterwards.
+			await more.click()
+			await page.getByRole('menuitem', { name: 'Delete agent' }).click()
 			await expect(page.getByText('Delete this agent?')).toBeVisible()
 			await page.getByRole('button', { name: 'Cancel' }).click()
-			await expect(page.getByRole('button', { name: 'Delete agent' })).toBeVisible()
+			await expect(page.getByText('Delete this agent?')).toHaveCount(0)
+			await more.click()
+			await expect(page.getByRole('menuitem', { name: 'Delete agent' })).toBeVisible()
 
 			// Confirming the second time actually removes the agent and lands
 			// back on the agents index without it in the list.
-			await page.getByRole('button', { name: 'Delete agent' }).click()
+			await page.getByRole('menuitem', { name: 'Delete agent' }).click()
 			await page.getByRole('button', { name: 'Confirm' }).click()
 
 			await expect(page).toHaveURL(new RegExp(`/${account.workspaceId}/agents/?$`), {

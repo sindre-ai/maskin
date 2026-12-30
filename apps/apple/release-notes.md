@@ -1,3 +1,14 @@
+# 1.7.0
+
+- Siri and Spotlight can find your decisions and tasks.
+- Tag agents into teams, and use the new Display panel on Chats to filter and group.
+- Files is now a filter on Items instead of a separate page.
+- Chat: people show as circles and agents as squares, chips and cards show a status ring, and files you attach show upload progress.
+- Handoff rows show Waiting when an agent needs you.
+- Settings and Profile look cleaner, HTML previews are readable in dark mode, and on iPad For you is one column.
+- Fixes cases where chat lists could freeze the app.
+- Members page: make someone the billing owner.
+
 # 1.6.1
 
 - The For You filters feel faster.

@@ -18,6 +18,7 @@ import {
 	parseCommentDecision,
 	updateCommentSchema,
 	validateDecisionProse,
+	withAskExpiry,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
@@ -71,6 +72,7 @@ import {
 } from '../lib/done-when'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { approvedSendHashFor } from '../lib/integrations/providers/gmail/approval-hash'
 import { logger } from '../lib/logger'
 import { applyLessonTap, resolveLessonTap } from '../lib/mandates/lessons'
@@ -479,6 +481,17 @@ app.openapi(createCommentRoute, (async (c) => {
 		// Every card carries its kind. A card posted without one is a decision.
 		const posted = decision ?? body.decision
 		decision = { ...posted, kind: kindOf(posted) }
+		// An ask to a person always runs out: an agent's card with no deadline gets one, and a card
+		// that could not send, spend, delete or move a status names its recommended option as the
+		// default on silence.
+		if (
+			c.get('actorType') === 'agent' &&
+			isFlagEnabledForWorkspace(workspaceId, FLAGS.ASK_EXPIRY)
+		) {
+			decision = withAskExpiry(decision, {
+				allowDefault: true,
+			}).decision
+		}
 	}
 
 	// Validate any attached file IDs belong to this workspace before we

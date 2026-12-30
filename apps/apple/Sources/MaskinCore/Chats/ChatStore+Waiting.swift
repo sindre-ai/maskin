@@ -11,7 +11,9 @@ extension ChatStore {
 			message.actorID == agentID && !message.questions.isEmpty && !message.isHelperQuestion
 				&& message.threadRootID == nil && message.serverID != nil
 		}
-		guard let newest, let id = newest.serverID, !answered.contains(id) else { return nil }
+		guard let newest, let id = newest.serverID, !answered.contains(id),
+			questionCardStatus[id]?.closedWithoutAnswer != true
+		else { return nil }
 		return newest
 	}
 

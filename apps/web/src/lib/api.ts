@@ -2575,6 +2575,8 @@ export interface LinkedInIdentityAddonLine {
 	unit_price_cents: number | null
 	currency: string | null
 	monthly_total_cents: number | null
+	// The free trial on the add-on's own Stripe subscription; null when it is not trialing.
+	trial?: StripeTrial | null
 }
 
 export interface TrialSetupResponse {
@@ -3816,6 +3818,8 @@ export interface MessageFinalOutput {
 export interface MessageQuestionOption {
 	label: string
 	description?: string
+	/** The agent's suggested choice. A label ending in "(Recommended)" counts too. */
+	recommended?: boolean
 }
 
 export interface MessageQuestionItem {

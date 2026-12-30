@@ -3,6 +3,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import { workspaceMembers, workspaces } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
+import { trackClaudeSubscriptionConnected } from '../lib/analytics/claude-failover-events'
 import { encryptOAuthTokens, getValidOAuthToken, preserveSlotLabels } from '../lib/claude-oauth'
 import {
 	MAX_OAUTH_SLOTS,
@@ -423,7 +424,7 @@ app.openapi(importRoute, (async (c) => {
 	// let the outer handler translate the txn result into the right HTTP
 	// status without throwing across the transaction boundary.
 	type ImportOutcome =
-		| { kind: 'ok'; slot: OAuthSlotKind }
+		| { kind: 'ok'; slot: OAuthSlotKind; slotCount: number; hasNickname: boolean }
 		| { kind: 'not-found' }
 		| { kind: 'not-allowed' }
 		| { kind: 'chain-full' }
@@ -552,7 +553,12 @@ app.openapi(importRoute, (async (c) => {
 			entityId: workspaceId,
 			data: { changed_settings_keys: ['claude_oauth'] },
 		})
-		return { kind: 'ok', slot }
+		return {
+			kind: 'ok',
+			slot,
+			slotCount: readChain(nextOAuth).length,
+			hasNickname: Boolean(readSlots(nextOAuth)[slot]?.nickname?.trim()),
+		}
 	})
 
 	if (outcome.kind === 'not-found') {
@@ -587,6 +593,14 @@ app.openapi(importRoute, (async (c) => {
 		workspaceId,
 		slot: outcome.slot,
 		subscriptionType: tokens.subscriptionType,
+	})
+
+	// After the commit, best-effort: a failed capture must not fail the connect.
+	void trackClaudeSubscriptionConnected({
+		workspaceId,
+		actorId,
+		slotCount: outcome.slotCount,
+		hasNickname: outcome.hasNickname,
 	})
 
 	return c.json({

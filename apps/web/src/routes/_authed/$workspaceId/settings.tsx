@@ -46,7 +46,7 @@ const AGENTS_NAV: SettingsNavItem[] = [
 ]
 const ACCESS_NAV: SettingsNavItem[] = [{ label: 'Keys and MCP', to: '/$workspaceId/settings/mcp' }]
 
-// The one autonomy page is listed only while its flag is on. The route reads the flag too.
+// The autonomy page is listed until the access page is on, then the access page takes its place.
 const autonomyNavItem: SettingsNavItem = {
 	label: 'Autonomy',
 	to: '/$workspaceId/settings/autonomy',
@@ -79,7 +79,6 @@ function SettingsLayout() {
 	useDocumentTitle('Settings')
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
-	const autonomyEnabled = useFeatureFlag('mandates-page')
 	const accessEnabled = useFeatureFlag('access-page')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
@@ -91,8 +90,7 @@ function SettingsLayout() {
 		{
 			label: 'Access',
 			items: [
-				...(autonomyEnabled && !accessEnabled ? [autonomyNavItem] : []),
-				...(accessEnabled ? [accessNavItem] : []),
+				...(accessEnabled ? [accessNavItem] : [autonomyNavItem]),
 				...ACCESS_NAV,
 				keychainNavItem,
 				...(workspace?.enterprise ? [keysNavItem] : []),

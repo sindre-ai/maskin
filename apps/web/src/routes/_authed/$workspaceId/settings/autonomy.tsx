@@ -11,17 +11,14 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/autonomy')(
 })
 
 /**
- * The older Autonomy page. Once the access page is on, this route sends everyone there. Until
- * then it stays behind the mandates-page flag.
+ * The Autonomy page. Once the access page is on, this route sends everyone there.
  */
 function SettingsAutonomyPage() {
 	const { workspaceId } = useWorkspace()
 	const accessPage = useFeatureFlag('access-page')
-	const enabled = useFeatureFlag('mandates-page')
 	useDocumentTitle('What agents may do alone')
 	if (accessPage) {
 		return <Navigate to="/$workspaceId/settings/access" params={{ workspaceId }} replace />
 	}
-	if (!enabled) return null
 	return <AutonomyPage workspaceId={workspaceId} />
 }

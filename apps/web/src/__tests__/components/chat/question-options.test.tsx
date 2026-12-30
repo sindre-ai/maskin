@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api'
 import type { MessageQuestion } from '@/lib/api'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -14,8 +15,9 @@ vi.mock('@/lib/analytics', async (importOriginal) => ({
 }))
 
 const answerMutate = vi.fn()
+let answerState: { isError: boolean; error: Error | null } = { isError: false, error: null }
 vi.mock('@/hooks/use-answer-question-card', () => ({
-	useAnswerQuestionCard: () => ({ mutate: answerMutate, isPending: false, isError: false }),
+	useAnswerQuestionCard: () => ({ mutate: answerMutate, isPending: false, ...answerState }),
 }))
 
 vi.mock('@/hooks/use-conversation', () => ({
@@ -61,7 +63,39 @@ function renderOptions(
 	)
 }
 
+const RECOMMENDED_QUESTION: MessageQuestion = {
+	session_id: '11111111-1111-1111-1111-111111111111',
+	questions: [
+		{
+			question: 'What next for the redirect?',
+			header: 'Redirect',
+			multi_select: false,
+			options: [{ label: 'Add the domain (Recommended)' }, { label: 'Skip it' }],
+		},
+	],
+}
+
 describe('QuestionOptions', () => {
+	it('shows a Recommended tag after the option, draws the label without the suffix, and sends the label as the card has it', async () => {
+		answerMutate.mockClear()
+		const user = userEvent.setup()
+		renderOptions(RECOMMENDED_QUESTION)
+
+		const option = screen.getByRole('button', { name: 'Add the domain (Recommended)' })
+		expect(option).toHaveTextContent('Add the domain')
+		expect(option).not.toHaveTextContent('(Recommended)')
+		expect(screen.getAllByTestId('recommended-tag')).toHaveLength(1)
+		expect(screen.getByTestId('recommended-tag')).toHaveTextContent('Recommended')
+		expect(screen.getByRole('button', { name: 'Skip it' })).not.toHaveTextContent('Recommended')
+
+		await user.click(option)
+		await user.click(screen.getByRole('button', { name: 'Send answer' }))
+		expect(answerMutate.mock.calls[0]?.[0]).toEqual({
+			messageId: 7,
+			answers: [{ header: 'Redirect', selected: ['Add the domain (Recommended)'] }],
+		})
+	})
+
 	it("shows each option's reason inside its button, so the chat needs no text copy", () => {
 		renderOptions()
 
@@ -442,7 +476,7 @@ describe('QuestionOptions answered by a pick', () => {
 		await user.click(screen.getByRole('button', { name: 'Send answer' }))
 
 		expect(sendMutate).not.toHaveBeenCalled()
-		expect(answerMutate).toHaveBeenCalledWith({
+		expect(answerMutate.mock.calls[0]?.[0]).toEqual({
 			messageId: 7,
 			answers: [{ header: 'Spotify access', selected: ['API token'] }],
 		})
@@ -468,5 +502,52 @@ describe('QuestionOptions answered by a pick', () => {
 			{ wrapper: TestWrapper },
 		)
 		expect(screen.getByTestId('answered-question-row')).toHaveTextContent('No login')
+	})
+	describe('when Send answer does not go through', () => {
+		afterEach(() => {
+			answerState = { isError: false, error: null }
+			answerMutate.mockReset()
+		})
+
+		it('keeps the card and the pick on a real failure, with a warning line and Try again', async () => {
+			answerState = { isError: true, error: new TypeError('Failed to fetch') }
+			const user = userEvent.setup()
+			renderOptions()
+			await user.click(screen.getByRole('button', { name: 'API token' }))
+
+			expect(screen.getByRole('alert')).toHaveTextContent("Couldn't send. Check your connection.")
+			expect(screen.getByRole('alert')).toHaveClass('text-warning')
+			expect(screen.getByRole('button', { name: 'API token' })).toHaveAttribute(
+				'aria-pressed',
+				'true',
+			)
+			expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
+		})
+
+		it('says the server failed, not the connection, on an error that is not a refusal of a closed card', () => {
+			answerState = { isError: true, error: new ApiError(500, 'boom') }
+			renderOptions()
+
+			expect(screen.getByRole('alert')).toHaveTextContent("Couldn't send. Try again.")
+		})
+
+		it('turns into the no-longer-needed row, with a quiet note and no alert, when the card was closed', async () => {
+			answerMutate.mockImplementation((_vars, options) => {
+				options?.onError?.(new ApiError(409, 'The agent that asked has stopped'))
+			})
+			const user = userEvent.setup()
+			renderOptions()
+			await user.click(screen.getByRole('button', { name: 'API token' }))
+			await user.click(screen.getByRole('button', { name: 'Send answer' }))
+
+			expect(
+				screen.getByRole('button', { name: 'No longer needed: How should I reach Spotify?' }),
+			).toBeInTheDocument()
+			expect(screen.getByRole('status')).toHaveTextContent(
+				"No longer needed. Your pick wasn't sent.",
+			)
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+			expect(screen.queryByRole('button', { name: 'Send answer' })).not.toBeInTheDocument()
+		})
 	})
 })

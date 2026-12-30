@@ -49,6 +49,9 @@ const C = {
 	successFill: '#dff1e8',
 }
 
+/** The app's brand blue (apps/web/src/app.css) and the lighter blue text links use on the dark card, where the brand blue is too dark to read. */
+export const BRAND = { blue: '#2545c8', darkLink: '#6a8cff' }
+
 /**
  * The main button, in one place: near-black in light mode (the web app's ink), and the light ink
  * on the dark card in dark mode, so it stays the strongest thing in the mail either way.
@@ -90,6 +93,8 @@ const DARK_CSS = `
 .m-chip-chat { background-color: #164e63 !important; color: #a5f3fc !important; }
 .m-chip-insight { background-color: #422006 !important; color: #fbbf24 !important; }
 .m-link { color: #8a93a0 !important; }
+.m-ans { border-color: #3a4a85 !important; }
+.m-sec { color: #e8b03e !important; }
 .m-lk { color: #6a8cff !important; }
 .m-bar { background-color: #6a8cff !important; }
 .m-track { background-color: #2f343d !important; }
@@ -156,7 +161,7 @@ export function paragraph(text: string): string {
 
 /** The one brand-coloured button. */
 export function button(url: string, label: string): string {
-	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: 16px 0 4px;"><tr><td class="m-btn" bgcolor="${MAIN_BUTTON.bg}" style="background-color: ${MAIN_BUTTON.bg}; border-radius: 10px;"><a class="m-btn-text" href="${escapeHtml(url)}" style="display: inline-block; padding: 12px 22px; font-family: ${FONT}; font-size: 15px; line-height: 20px; font-weight: 600; color: ${MAIN_BUTTON.text}; text-decoration: none;">${escapeHtml(label)}</a></td></tr></table>`
+	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: 16px 0 4px;"><tr><td class="m-btn" bgcolor="${MAIN_BUTTON.bg}" style="background-color: ${MAIN_BUTTON.bg}; border-radius: 10px; padding: 12px 22px;"><a class="m-btn-text" href="${escapeHtml(url)}" style="font-family: ${FONT}; font-size: 15px; line-height: 20px; font-weight: 600; color: ${MAIN_BUTTON.text}; text-decoration: none;">${escapeHtml(label)}</a></td></tr></table>`
 }
 
 /** A quiet inline link. */
@@ -244,6 +249,103 @@ export function spacer(px = 18): string {
 	return `<div style="height: ${px}px; line-height: ${px}px; font-size: ${px}px;">&nbsp;</div>`
 }
 
+// ── The daily briefing mail (briefing-email-text.ts) ──
+// Body text 16 px, secondary text 14 px, nothing under 12 px, every button and link 44 px tall.
+// All of it is table cells with inline styles, no images, so it holds up in mail clients.
+
+/** A grey 14 px line (the date line on top, "Same as yesterday", the mentions line). */
+export function greyLine(text: string, topPx = 0): string {
+	return `<p class="m-muted" style="margin: ${topPx}px 0 0; font-family: ${FONT}; font-size: 14px; line-height: 20px; color: ${C.muted};">${escapeHtml(text)}</p>`
+}
+
+/** A block title like "Waiting on you". */
+export function blockTitle(text: string): string {
+	return `<p class="m-text" style="margin: 26px 0 10px; font-family: ${FONT}; font-size: 18px; line-height: 24px; font-weight: 700; color: ${C.text};">${escapeHtml(text)}</p>`
+}
+
+/** A full-size brand button, 44 px tall. */
+export function brandButton(url: string, label: string, topPx = 16): string {
+	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: ${topPx}px 0 0;"><tr><td bgcolor="${BRAND.blue}" height="44" valign="middle" style="background-color: ${BRAND.blue}; border-radius: 8px; height: 44px; min-height: 44px; padding: 0 24px;"><a href="${escapeHtml(url)}" style="font-family: ${FONT}; font-size: 16px; line-height: 20px; font-weight: 700; color: #ffffff; text-decoration: none;">${escapeHtml(label)}</a></td></tr></table>`
+}
+
+/** A link in brand blue, 44 px tall, bold. Dark mode swaps in the lighter blue. */
+export function brandLink(url: string, label: string): string {
+	return `<a class="m-lk" href="${escapeHtml(url)}" style="display: inline-block; min-height: 44px; line-height: 44px; font-family: ${FONT}; font-size: 16px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">${escapeHtml(label)}</a>`
+}
+
+/** A page-colour card, like the question cards. */
+function cardBox(inner: string, topPx: number): string {
+	return `<table role="presentation" class="m-box" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: ${topPx}px 0 0; ${BOX}"><tr><td style="padding: 18px 20px;">${inner}</td></tr></table>`
+}
+
+export interface SecurityCardInput {
+	/** "Security · waiting since 15 Dec". */
+	label: string
+	/** "A security item needs you". The card's own title is never printed. */
+	title: string
+	/** One plain sentence saying where the detail is. */
+	line: string
+	url: string
+	buttonLabel: string
+}
+
+/** The security card. It says only that something needs the person: the detail stays in the app. */
+export function securityCard(input: SecurityCardInput): string {
+	return cardBox(
+		[
+			`<div class="m-sec" style="font-family: ${FONT}; font-size: 14px; line-height: 20px; font-weight: 700; color: ${C.warning};">${escapeHtml(input.label)}</div>`,
+			`<div class="m-text" style="padding-top: 8px; font-family: ${FONT}; font-size: 22px; line-height: 28px; font-weight: 700; color: ${C.text};">${escapeHtml(input.title)}</div>`,
+			`<div class="m-muted" style="padding-top: 8px; font-family: ${FONT}; font-size: 16px; line-height: 24px; color: ${C.muted};">${escapeHtml(input.line)}</div>`,
+			brandButton(input.url, input.buttonLabel),
+		].join(''),
+		0,
+	)
+}
+
+export interface QuestionCardInput {
+	/** Grey line above the title. */
+	workspace: string
+	title: string
+	/** "Posted 22 Dec 17:03". */
+	posted: string
+	/** One or more buttons. The card's own answers when it has 1 to 3 short ones, else one "Review". */
+	buttons: Array<{ url: string; label: string }>
+}
+
+/** One waiting question: workspace in grey, the title, when it was posted, and its button(s). */
+export function questionCard(input: QuestionCardInput, topPx = 12): string {
+	const buttons = input.buttons
+		.map(
+			(b) =>
+				`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="display: inline-block; margin: 0 8px 8px 0;"><tr><td class="m-ans" height="44" valign="middle" style="height: 44px; min-height: 44px; padding: 0 16px; border: 1px solid #b9c4ee; border-radius: 8px;"><a class="m-lk" href="${escapeHtml(b.url)}" style="font-family: ${FONT}; font-size: 16px; line-height: 20px; font-weight: 700; color: ${BRAND.blue}; text-decoration: none;">${escapeHtml(b.label)}</a></td></tr></table>`,
+		)
+		.join('')
+	return cardBox(
+		[
+			`<div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 20px; color: ${C.muted};">${escapeHtml(input.workspace)}</div>`,
+			`<div class="m-text" style="padding-top: 2px; font-family: ${FONT}; font-size: 16px; line-height: 24px; font-weight: 700; color: ${C.text};">${escapeHtml(input.title)}</div>`,
+			`<div class="m-muted" style="padding-top: 4px; font-family: ${FONT}; font-size: 14px; line-height: 20px; color: ${C.muted};">${escapeHtml(input.posted)}</div>`,
+			`<div style="padding-top: 12px; margin-bottom: -8px;">${buttons}</div>`,
+		].join(''),
+		topPx,
+	)
+}
+
+/** The "{n} more waiting in {workspace}" link: bold 16 px, 44 px tall. */
+export function moreWaitingLink(url: string, label: string): string {
+	return `<p style="margin: 8px 0 0;">${brandLink(url, label)}</p>`
+}
+
+/** The two feedback links: "Was this useful? Yes · No". */
+export function feedbackLine(yesUrl: string, noUrl: string): string {
+	return `<p class="m-muted" style="margin: 0 0 6px; font-family: ${FONT}; font-size: 14px; line-height: 44px; color: ${C.muted};">Was this useful? <a class="m-lk" href="${escapeHtml(yesUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">Yes</a> &middot; <a class="m-lk" href="${escapeHtml(noUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">No</a></p>`
+}
+
+/** Footer links under the reason: "Change when · Stop these emails", each 44 px tall. */
+export function footerLinks(links: Array<{ url: string; label: string }>): string {
+	return `<p class="m-muted" style="margin: 0; font-family: ${FONT}; font-size: 14px; line-height: 44px; color: ${C.muted};">${links.map((l) => `<a class="m-link" href="${escapeHtml(l.url)}" style="display: inline-block; min-height: 44px; color: ${C.muted}; text-decoration: underline;">${escapeHtml(l.label)}</a>`).join(' &nbsp;&middot;&nbsp; ')}</p>`
+}
+
 export interface EmailLayoutInput {
 	/** Hidden inbox preview line; should say something other than the subject. */
 	preheader: string
@@ -253,6 +355,8 @@ export interface EmailLayoutInput {
 	footerNote?: string
 	/** Signed stop link for the footer. Left out for a mail about the account itself, which has no stop link. */
 	stopUrl?: string
+	/** Replaces the whole footer line (footerNote and stop link) with this HTML, for the briefing mail's own footer. */
+	footerHtml?: string
 }
 
 /**
@@ -260,11 +364,17 @@ export interface EmailLayoutInput {
  * about 600 px wide with a hairline border, and a quiet footer with the stop link (none when
  * stopUrl is left out).
  */
-export function renderEmail({ preheader, blocks, footerNote, stopUrl }: EmailLayoutInput): string {
+export function renderEmail({
+	preheader,
+	blocks,
+	footerNote,
+	stopUrl,
+	footerHtml,
+}: EmailLayoutInput): string {
 	// Padding after the preheader keeps the client from pulling body text into the inbox preview.
 	const hidden = `<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: ${C.page};">${escapeHtml(preheader)}${'&nbsp;&zwnj;'.repeat(40)}</div>`
 	const header = `<tr><td class="m-pad" style="padding: 0 6px 18px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td valign="middle" style="padding-right: 10px;"><a href="${HOME_URL}" style="text-decoration: none;"><img class="m-logo" src="${LOGO_URL}" width="30" height="30" alt="Maskin" border="0" style="display: block; width: 30px; height: 30px; border: 0; border-radius: 7px;"></a></td><td valign="middle" style="font-family: ${FONT}; font-size: 19px; line-height: 24px; font-weight: 700; letter-spacing: -0.02em;"><a class="m-text" href="${HOME_URL}" style="color: ${C.text}; text-decoration: none;">Maskin</a></td></tr></table></td></tr>`
-	const footer = `<tr><td class="m-pad m-muted" style="padding: 22px 6px 0; font-family: ${FONT}; font-size: 13px; line-height: 20px; color: ${C.muted};">${footerNote ? `${escapeHtml(footerNote)} ` : ''}${stopUrl ? `${quietLink(stopUrl, 'Stop these emails')}<br>` : footerNote ? '<br>' : ''}<a class="m-link" href="${HOME_URL}" style="color: ${C.muted}; text-decoration: underline;">maskin.io</a></td></tr>`
+	const footer = `<tr><td class="m-pad m-muted" style="padding: 22px 6px 0; font-family: ${FONT}; font-size: 13px; line-height: 20px; color: ${C.muted};">${footerHtml ?? `${footerNote ? `${escapeHtml(footerNote)} ` : ''}${stopUrl ? `${quietLink(stopUrl, 'Stop these emails')}<br>` : footerNote ? '<br>' : ''}`}<a class="m-link" href="${HOME_URL}" style="color: ${C.muted}; text-decoration: underline;">maskin.io</a></td></tr>`
 	return [
 		'<!doctype html>',
 		'<html lang="en">',

@@ -2,7 +2,7 @@ import type { IntegrationResponse, ProviderInfo } from '@/lib/api'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { TestWrapper } from '../../setup'
+import { createWorkspaceWrapper } from '../../setup'
 
 vi.mock('@/hooks/use-integrations', () => ({
 	useConnectIntegration: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
@@ -11,6 +11,9 @@ vi.mock('@/hooks/use-integrations', () => ({
 	useOAuthApp: () => ({ data: { configured: false, callbackUrl: '' } }),
 	useDeleteOAuthApp: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false }),
 	useSaveOAuthApp: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false }),
+	// The readme and owner rows are always shown now; they only have to render.
+	useIntegrationReadme: () => ({ data: undefined, isLoading: false, isError: false }),
+	useSetIntegrationOwner: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('@/hooks/use-identity-addon-pricing', () => ({
 	useIdentityAddonPricing: () => ({ isFree: false, isPaid: false }),
@@ -59,7 +62,7 @@ function install(extra: Partial<IntegrationResponse> = {}): IntegrationResponse 
 function renderRow(provider: ProviderInfo, installations: IntegrationResponse[]) {
 	return render(
 		<ProviderConnectRow provider={provider} installations={installations} workspaceId="ws-1" />,
-		{ wrapper: TestWrapper },
+		{ wrapper: createWorkspaceWrapper() },
 	)
 }
 

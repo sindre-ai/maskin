@@ -9,6 +9,22 @@ public struct ShellCommands: Commands {
 	/// Tabs reachable by ⌘1…⌘n, in order. Search has its own ⌘K.
 	static let shortcutTabs: [ShellTab] = ShellTab.primary
 
+	/// A menu item with its key equivalent. The Search item is built only through `item(_:action:)`, so the
+	/// binding the test reads is the one the Go menu uses (MK-28, IN-08).
+	struct Shortcut: Equatable {
+		let title: String
+		let key: KeyEquivalent
+		let modifiers: EventModifiers
+	}
+
+	static let search = Shortcut(title: "Search", key: "k", modifiers: .command)
+
+	private func item(_ shortcut: Shortcut, action: @escaping () -> Void) -> some View {
+		Button(shortcut.title, action: action)
+			.keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers)
+			.disabled(runtime == nil)
+	}
+
 	public init() {}
 
 	public var body: some Commands {
@@ -25,9 +41,7 @@ public struct ShellCommands: Commands {
 					.disabled(runtime == nil)
 			}
 			Divider()
-			Button("Search") { runtime?.focusSearch() }
-				.keyboardShortcut("k", modifiers: .command)
-				.disabled(runtime == nil)
+			item(Self.search) { runtime?.focusSearch() }
 			// Return itself is handled by the focused card (a bare-Return menu shortcut would swallow
 			// Return in every text field), so this item has no key equivalent.
 			Button("Accept recommended option") { runtime?.acceptRecommendedOnSelection() }
@@ -37,8 +51,9 @@ public struct ShellCommands: Commands {
 }
 
 extension AppRuntime {
-	/// Search is the trailing tab everywhere.
-	fileprivate func focusSearch() { selectedTab = .search }
+	/// Search is a sheet, not a tab: open it directly. Going through `selectedTab = .search` passed a value no tab
+	/// has to the tab bar for a moment, and the iPhone Cmd K press did nothing on the Mac run (MK-28).
+	func focusSearch() { presentation = .search }
 
 	/// The card selected in For you's detail column, when it is a decision with a recommended option
 	/// that can be taken back. An option that can't be undone keeps its on-card confirmation, so

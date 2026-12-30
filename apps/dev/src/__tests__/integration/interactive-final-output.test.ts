@@ -2189,6 +2189,8 @@ ${surviving}
 			const { instance, calls } = withRetry()
 			finalizer = instance
 
+			await feed(session.id, `${toolUseLine('Bash')}\n`)
+			await feed(session.id, `${toolResultLine()}\n`)
 			await feed(session.id, announce('run the phone lookups'))
 			await finalizer.settlePendingRetries()
 
@@ -2463,6 +2465,8 @@ ${surviving}
 			const { instance, calls } = withState([90])
 			finalizer = instance
 
+			await feed(session.id, `${toolUseLine('Bash')}\n`)
+			await feed(session.id, `${toolResultLine()}\n`)
 			await feed(session.id, card(31))
 			await finalizer.settlePendingRetries()
 

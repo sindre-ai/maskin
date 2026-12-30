@@ -45,9 +45,10 @@ export async function findProvisionedActorBySourceItem(
 	db: DbHandle,
 	workspaceId: string,
 	sourceItemId: string,
-): Promise<{ id: string } | undefined> {
+): Promise<{ id: string; systemPrompt: string | null } | undefined> {
+	// systemPrompt is selected so the version pusher's reuse path can check it before overwriting.
 	const [row] = await db
-		.select({ id: actors.id })
+		.select({ id: actors.id, systemPrompt: actors.systemPrompt })
 		.from(actors)
 		.innerJoin(workspaceMembers, eq(workspaceMembers.actorId, actors.id))
 		.where(

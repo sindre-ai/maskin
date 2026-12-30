@@ -1416,7 +1416,55 @@ describe('GET /api/billing/usage', () => {
 				unit_price_cents: 17_900,
 				currency: 'dkk',
 				monthly_total_cents: 89_500,
+				trial: null,
 			})
+		})
+
+		it('shows the trial of the add-on subscription on the add-on line', async () => {
+			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+			const workspaceId = randomUUID()
+			const trial = {
+				ends_at: 1_798_675_200,
+				first_charge: { amount_minor: 17_900, amount_excl_tax_minor: 17_900, currency: 'dkk' },
+			}
+			vi.mocked(readStripeTrial).mockClear()
+			vi.mocked(readStripeTrial).mockResolvedValueOnce(trial)
+			mockResults.selectQueue = [
+				[
+					{
+						id: workspaceId,
+						settings: { billing: { plan: 'trial', linkedin_addon_subscription_id: 'sub_addon' } },
+					},
+				],
+				[], // sessions sum
+				[], // workspace_ai_usage total
+				[{ n: 1 }], // one connected identity
+			]
+
+			const res = await app.request(
+				jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }),
+			)
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body.linkedin_identity_addon).toMatchObject({ count: 1, trial })
+			// The plan has no subscription, so the plan itself shows no trial.
+			expect(body.trial).toBeNull()
+			expect(readStripeTrial).toHaveBeenCalledTimes(1)
+			expect(readStripeTrial).toHaveBeenCalledWith(expect.anything(), 'sub_addon')
+		})
+
+		it('reads no add-on trial when the add-on has no subscription of its own', async () => {
+			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+			const workspaceId = randomUUID()
+			vi.mocked(readStripeTrial).mockClear()
+			mockResults.selectQueue = [[{ id: workspaceId, settings: {} }], [], [], [{ n: 2 }]]
+
+			const res = await app.request(
+				jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }),
+			)
+			expect(res.status).toBe(200)
+			expect((await res.json()).linkedin_identity_addon).toMatchObject({ count: 2, trial: null })
+			expect(readStripeTrial).not.toHaveBeenCalled()
 		})
 
 		it('omits the add-on line for an enterprise workspace, however many identities are connected', async () => {

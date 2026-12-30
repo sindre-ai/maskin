@@ -274,7 +274,7 @@ struct PeopleSheet: View {
 
 	private func roleLine(_ person: ChatParticipant) -> String {
 		if person.kind == .agent, let state = chat.agentStates[person.id], state != .unknown {
-			return state == .running ? "Working now" : "Idle"
+			return state == .running ? "Working" : "Idle"
 		}
 		return PersonRoleLabel.label(
 			for: person, memberRole: memberRoles[person.id],

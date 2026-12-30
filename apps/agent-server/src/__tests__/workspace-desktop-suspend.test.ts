@@ -680,7 +680,7 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 				stateFile,
 				bridgeGateway: '127.0.0.1',
 				fetchImpl,
-				snapshots: { dir: snapDir, idleSuspendMs: 0 },
+				snapshots: { dir: snapDir, idleSuspendMs: 0, freeBytes: async () => disk.free },
 			})
 			await registry.ensure(WS_A, AGENT_A)
 			await registry.suspend(WS_A, AGENT_A) // idleSuspendMs 0: an explicit suspend, no idle check

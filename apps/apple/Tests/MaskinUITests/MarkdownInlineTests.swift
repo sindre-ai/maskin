@@ -125,6 +125,17 @@ private extension Int { var asCGFloat: CGFloat { CGFloat(self) } }
 		#expect(text("[https://maskin.io/ws/objects/abc](https://maskin.io/ws/objects/abc) done") == "Launch video done")
 	}
 
+	@Test func theReadOfATextWithAnAppLinkIsRememberedButItsLookIsNot() {
+		let md = "parse-once check [the plan](https://maskin.io/ws/objects/parse-once) now"
+		#expect(!MarkdownInline.ParseCache.remembers(md))
+		let first = MarkdownInline.attributed(md, base: .body, linkInfo: info)
+		#expect(MarkdownInline.ParseCache.remembers(md))
+		#expect(MarkdownInline.attributed(md, base: .body, linkInfo: info) == first)
+		// The look still follows the app's link lookup: the same text with no answer keeps the address.
+		#expect(String(MarkdownInline.attributed(md, base: .body, linkInfo: { _ in nil }).characters).contains("the plan"))
+		#expect(String(first.characters) == "parse-once check the plan now")
+	}
+
 	@Test func aTitledInternalLinkKeepsItsOwnWords() {
 		#expect(text("open [the plan](https://maskin.io/ws/objects/abc) now") == "open the plan now")
 	}

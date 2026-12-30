@@ -85,6 +85,16 @@ describe('sendEmail', () => {
 		vi.unstubAllEnvs()
 	})
 
+	it('passes tags to Resend only when given', async () => {
+		vi.stubEnv('RESEND_API_KEY', 're_test_key')
+		send.mockResolvedValue({ data: { id: 'email-1' }, error: null })
+		const tags = [{ name: 'mail_kind', value: 'digest' }]
+		await sendEmail({ ...mail, tags })
+		expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ tags }))
+		await sendEmail(mail)
+		expect(send.mock.lastCall?.[0]).not.toHaveProperty('tags')
+	})
+
 	it('sends text, html and headers and reports true', async () => {
 		vi.stubEnv('RESEND_API_KEY', 're_test_key')
 		send.mockResolvedValue({ data: { id: 'email-1' }, error: null })

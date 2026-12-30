@@ -95,7 +95,14 @@ describe('WorkspaceDesktopRegistry port exposure', () => {
 			image: 'd',
 			stateFile: join(dir, 'state', 'desktops.json'),
 			fetchImpl,
-			...(opts.snapshots && { snapshots: { dir: join(dir, 'snaps'), idleSuspendMs: 60_000 } }),
+			// Plenty of free space, so the result never depends on the disk of the machine running the test.
+			...(opts.snapshots && {
+				snapshots: {
+					dir: join(dir, 'snaps'),
+					idleSuspendMs: 60_000,
+					freeBytes: async () => 500 * 1024 ** 3,
+				},
+			}),
 			...(opts.relay !== false && {
 				relay: {
 					portStart: PORT_START,
