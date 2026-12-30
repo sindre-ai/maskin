@@ -7,6 +7,7 @@ import type { ReplyThreadListItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { clockLabel, sortThreadsUnreadFirst, threadStateLabel } from '@/lib/message-threads'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 /** Threads the viewer is in, newest activity first, each opening its thread in its chat. */
 export function ReplyThreadList({
@@ -21,6 +22,7 @@ export function ReplyThreadList({
 	/** Limits the list to the threads of one chat (the chat header's Threads view). */
 	conversationId?: string
 }) {
+	const { t } = useTranslation('chats')
 	// For one chat the server lists every thread there, including ones the person is not in.
 	const { data, isLoading, isError, refetch } = useReplyThreads(workspaceId, { conversationId })
 	const all = data?.threads ?? []
@@ -36,26 +38,30 @@ export function ReplyThreadList({
 						</div>
 					) : isError ? (
 						<EmptyState
-							title={'Couldn\u2019t load threads'}
-							description="Something went wrong reaching the server. Nothing has been lost — this is only the list."
+							title={t('replyThreadList.couldntLoadThreads')}
+							description={t('replyThreadList.somethingWentWrongReachingThe')}
 							action={
 								<Button variant="link" size="sm" onClick={() => refetch()}>
-									Try again →
+									{t('replyThreadList.tryAgain')}
 								</Button>
 							}
 						/>
 					) : threads.length === 0 ? (
 						<EmptyState
-							title={conversationId ? 'No threads in this chat yet.' : 'No threads yet'}
-							description="Reply to a message in a chat to start one. Threads you are in show up here."
+							title={
+								conversationId
+									? t('replyThreadList.noThreadsInThisChat')
+									: t('replyThreadList.noThreadsYet')
+							}
+							description={t('replyThreadList.replyToAMessageIn')}
 						/>
 					) : (
 						<div className="flex flex-col gap-px pt-1">
-							{threads.map((t) => (
+							{threads.map((row) => (
 								<ReplyThreadRow
-									key={`${t.conversationId}-${t.root.id}`}
+									key={`${row.conversationId}-${row.root.id}`}
 									workspaceId={workspaceId}
-									item={t}
+									item={row}
 									showChat={!conversationId}
 								/>
 							))}
@@ -72,15 +78,19 @@ function ReplyThreadRow({
 	item,
 	showChat,
 }: { workspaceId: string; item: ReplyThreadListItem; showChat: boolean }) {
+	const { t } = useTranslation('chats')
 	const { thread, root, lastReply } = item
 	const isUnread = thread.unreadCount > 0
-	const replies = `${thread.replyCount} ${thread.replyCount === 1 ? 'reply' : 'replies'}`
+	const replies = t('replyThreadList.replies', { count: thread.replyCount })
 	const time = clockLabel(thread.lastReplyAt ?? root.createdAt)
 	// Read: "3 replies · last from Code Reviewer". Unread: "2 new replies · 14:52".
 	const state = isUnread
 		? threadStateLabel(thread, time)
 		: lastReply
-			? `${replies} \u00b7 last from ${lastReply.actorName}`
+			? t('replyThreadList.repliesLastFrom', {
+					replies,
+					name: lastReply.actorName,
+				})
 			: replies
 	const shown = thread.participants.slice(0, 2)
 	const extra = thread.participants.length - shown.length

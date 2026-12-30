@@ -1,5 +1,7 @@
 import type { FileDetail } from '@/lib/api'
 import { isMarkdownFile } from '@maskin/shared'
+import i18n from './i18n'
+import { getUiLanguage } from './ui-language'
 
 export function base64ToBytes(base64: string): Uint8Array {
 	if (typeof atob === 'undefined') return new Uint8Array()
@@ -36,10 +38,15 @@ export function readFileAsBase64(file: File): Promise<string> {
 	})
 }
 
+// The decimal sign follows the language: 1,5 MB in Danish, 1.5 MB in English. The unit stays as is.
+export function decimalForLanguage(text: string): string {
+	return getUiLanguage() === 'da' ? text.replace('.', ',') : text
+}
+
 export function formatSize(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+	if (bytes < 1024 * 1024) return `${decimalForLanguage((bytes / 1024).toFixed(1))} KB`
+	return `${decimalForLanguage((bytes / (1024 * 1024)).toFixed(1))} MB`
 }
 
 // Save the file's bytes to disk under its own name. Shared by the top-bar
@@ -96,7 +103,9 @@ export function fileTypeLabel(file: { mimeType: string; name: string }): string 
 	if (isMarkdownFile(file)) return 'Markdown'
 	if (mime === 'text/html' || mime === 'application/xhtml+xml') return 'HTML'
 	if (mime === 'application/pdf') return 'PDF'
-	if (mime.startsWith('image/')) return 'Image'
+	if (mime.startsWith('image/')) return i18n.t('fileType.image', { ns: 'fileview' })
 	const dot = file.name.lastIndexOf('.')
-	return dot > 0 && dot < file.name.length - 1 ? file.name.slice(dot + 1).toUpperCase() : 'File'
+	return dot > 0 && dot < file.name.length - 1
+		? file.name.slice(dot + 1).toUpperCase()
+		: i18n.t('fileType.file', { ns: 'fileview' })
 }

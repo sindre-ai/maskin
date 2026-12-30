@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 interface StarterPromptsProps {
 	prompts: readonly string[]
@@ -13,13 +14,14 @@ interface StarterPromptsProps {
  * person can still change the words before sending. Renders nothing for an agent with none.
  */
 export function StarterPrompts({ prompts, onPick, className }: StarterPromptsProps) {
+	const { t } = useTranslation('chats')
 	if (prompts.length === 0) return null
 	return (
 		<fieldset
 			className={cn('m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0', className)}
 			data-testid="starter-prompts"
 		>
-			<legend className="sr-only">Starter prompts</legend>
+			<legend className="sr-only">{t('starterPrompts.starterPrompts')}</legend>
 			{prompts.map((prompt) => (
 				<Button
 					key={prompt}

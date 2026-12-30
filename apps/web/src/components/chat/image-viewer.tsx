@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 import { downloadFile } from '@/lib/file-utils'
 import { uiLocale } from '@/lib/ui-language'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import i18n from 'i18next'
 import {
 	ChevronLeft,
 	ChevronRight,
@@ -20,6 +21,7 @@ import {
 	X,
 } from 'lucide-react'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export interface ViewerImage {
@@ -40,7 +42,9 @@ export function imageSrc(detail: FileDetail): string {
 
 /** Saves a file under its own name. Fetches the bytes first, since a chat tile only holds the preview. */
 export function downloadFileById(workspaceId: string, fileId: string): void {
-	api.files.get(workspaceId, fileId).then(downloadFile, () => toast.error('Download failed'))
+	api.files
+		.get(workspaceId, fileId)
+		.then(downloadFile, () => toast.error(i18n.t('imageViewer.downloadFailed', { ns: 'chats' })))
 }
 
 const ICON_BUTTON_CLASS =
@@ -95,6 +99,7 @@ function ToolButton({
 	className?: string
 	children: React.ReactNode
 }) {
+	const { t } = useTranslation('chats')
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -108,7 +113,9 @@ function ToolButton({
 					{children}
 				</button>
 			</TooltipTrigger>
-			<TooltipContent>{hint ? `${label} (${hint})` : label}</TooltipContent>
+			<TooltipContent>
+				{hint ? t('imageViewer.labelWithKey', { label, key: hint }) : label}
+			</TooltipContent>
 		</Tooltip>
 	)
 }
@@ -125,11 +132,12 @@ function FilmstripThumb({
 	active: boolean
 	onSelect: () => void
 }) {
+	const { t } = useTranslation('chats')
 	const { data } = useFile(workspaceId, image.id)
 	return (
 		<button
 			type="button"
-			aria-label={`Show ${image.name}`}
+			aria-label={t('imageViewer.showImage', { name: image.name })}
 			aria-current={active ? 'true' : undefined}
 			onClick={onSelect}
 			className={cn(
@@ -164,6 +172,7 @@ export function ImageViewer({
 	onIndexChange: (index: number) => void
 	onClose: () => void
 }) {
+	const { t } = useTranslation('chats')
 	const open = index !== null && images.length > 0
 	const current = open ? images[Math.min(index, images.length - 1)] : undefined
 	const { data: detail, isError, refetch } = useFile(workspaceId, current?.id ?? null)
@@ -251,9 +260,9 @@ export function ImageViewer({
 			await navigator.clipboard.writeText(
 				`${window.location.origin}/${workspaceId}/files/${current.id}`,
 			)
-			toast.success('Link copied')
+			toast.success(t('imageViewer.linkCopied'))
 		} catch {
-			toast.error("Couldn't copy the link")
+			toast.error(t('imageViewer.couldntCopyTheLink'))
 		}
 	}
 
@@ -306,11 +315,11 @@ export function ImageViewer({
 							</div>
 							{many ? (
 								<span className="mr-2 text-[12px] text-neutral-400">
-									{at + 1} of {images.length}
+									{t('imageViewer.positionOf', { position: at + 1, total: images.length })}
 								</span>
 							) : null}
 							<ToolButton
-								label="Zoom out"
+								label={t('imageViewer.zoomOut')}
 								hint="-"
 								className="max-md:hidden"
 								onClick={() => zoomBy(1 / ZOOM_STEP)}
@@ -318,21 +327,26 @@ export function ImageViewer({
 								<Minus size={16} aria-hidden />
 							</ToolButton>
 							<ToolButton
-								label="Zoom in"
+								label={t('imageViewer.zoomIn')}
 								hint="+"
 								className="max-md:hidden"
 								onClick={() => zoomBy(ZOOM_STEP)}
 							>
 								<Plus size={16} aria-hidden />
 							</ToolButton>
-							<ToolButton label="Fit" hint="0" className="max-md:hidden" onClick={fit}>
+							<ToolButton
+								label={t('imageViewer.fit')}
+								hint="0"
+								className="max-md:hidden"
+								onClick={fit}
+							>
 								<Scan size={16} aria-hidden />
 							</ToolButton>
-							<ToolButton label="Copy link" onClick={copyLink}>
+							<ToolButton label={t('imageViewer.copyLink')} onClick={copyLink}>
 								<Link2 size={16} aria-hidden />
 							</ToolButton>
 							<ToolButton
-								label="Download"
+								label={t('imageViewer.download')}
 								disabled={!detail}
 								onClick={() => detail && downloadFile(detail)}
 							>
@@ -340,18 +354,21 @@ export function ImageViewer({
 							</ToolButton>
 							<Tooltip>
 								<TooltipTrigger asChild>
-									<DialogPrimitive.Close aria-label="Close viewer" className={ICON_BUTTON_CLASS}>
+									<DialogPrimitive.Close
+										aria-label={t('imageViewer.closeViewer')}
+										className={ICON_BUTTON_CLASS}
+									>
 										<X size={16} aria-hidden />
 									</DialogPrimitive.Close>
 								</TooltipTrigger>
-								<TooltipContent>Close (Esc)</TooltipContent>
+								<TooltipContent>{t('imageViewer.closeEsc')}</TooltipContent>
 							</Tooltip>
 						</div>
 						<div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
 							{many ? (
 								<button
 									type="button"
-									aria-label="Previous image"
+									aria-label={t('imageViewer.previousImage')}
 									disabled={at === 0}
 									onClick={() => goTo(at - 1)}
 									className={cn(NAV_BUTTON_CLASS, 'left-3')}
@@ -389,7 +406,7 @@ export function ImageViewer({
 							) : isError || broken ? (
 								<div className="flex flex-col items-center gap-3 text-neutral-300">
 									<ImageOff size={20} aria-hidden />
-									<span className="text-[13px]">Can't load this image</span>
+									<span className="text-[13px]">{t('imageViewer.cantLoadThisImage')}</span>
 									<div className="flex gap-2">
 										<Button
 											type="button"
@@ -401,7 +418,7 @@ export function ImageViewer({
 												refetch()
 											}}
 										>
-											Retry
+											{t('imageViewer.retry')}
 										</Button>
 										<Button
 											type="button"
@@ -410,7 +427,7 @@ export function ImageViewer({
 											className="border-neutral-600 bg-transparent text-white hover:bg-white/10"
 											onClick={() => current && downloadFileById(workspaceId, current.id)}
 										>
-											Download
+											{t('imageViewer.download')}
 										</Button>
 									</div>
 								</div>
@@ -420,7 +437,7 @@ export function ImageViewer({
 							{many ? (
 								<button
 									type="button"
-									aria-label="Next image"
+									aria-label={t('imageViewer.nextImage')}
 									disabled={at === images.length - 1}
 									onClick={() => goTo(at + 1)}
 									className={cn(NAV_BUTTON_CLASS, 'right-3')}

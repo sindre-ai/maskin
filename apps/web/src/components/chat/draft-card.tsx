@@ -20,8 +20,10 @@ import { NO_PICTURE_MESSAGE, lacksPicture, overLimitMessage } from '@/lib/post-l
 import { uiLocale } from '@/lib/ui-language'
 import type { ObjectPreview } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { ArrowUpRight, Check, X } from 'lucide-react'
 import { type Ref, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** Below 768px every button on the card is at least 44px high. */
 const TOUCH_TARGET = 'max-md:min-h-11'
@@ -74,11 +76,11 @@ interface DraftCardProps {
 }
 
 /** The send button names the action for the channel; any kind that is none of these just says Send. */
-export function sendLabel(kind: string): string {
-	if (kind === 'email') return 'Send email'
-	if (postNetworkOf(kind)) return 'Approve post'
-	if (kind === 'linkedin_message' || kind === 'slack_message') return 'Send message'
-	return 'Send'
+export function sendLabel(kind: string, t: TFunction): string {
+	if (kind === 'email') return t('draftCard.sendEmail')
+	if (postNetworkOf(kind)) return t('draftCard.approvePost')
+	if (kind === 'linkedin_message' || kind === 'slack_message') return t('draftCard.sendMessage')
+	return t('draftCard.send')
 }
 
 function recipientOf(preview: ObjectPreview): string | null {
@@ -95,12 +97,11 @@ function recipientOf(preview: ObjectPreview): string | null {
  * the agent, and keyed by action type so a type can get its own wording later. Every send says the
  * same for now.
  */
-const APPROVAL_RULES: Record<string, string> = {
-	linkedin_post: 'Approving posts it to your LinkedIn profile as shown.',
-	instagram_post: 'Approving says this is final. You publish it yourself.',
-	facebook_post: 'Approving says this is final. You publish it yourself.',
+function approvalRule(kind: string, t: TFunction): string {
+	if (kind === 'linkedin_post') return t('draftCard.ruleLinkedinPost')
+	if (kind === 'instagram_post' || kind === 'facebook_post') return t('draftCard.ruleSocialPost')
+	return t('draftCard.ruleDefault')
 }
-const DEFAULT_APPROVAL_RULE = 'Sending something to other people always asks you first.'
 
 /** What the draft is called in a sentence: "this email", "this message", "this post". */
 function nounOf(kind: string): 'email' | 'message' | 'post' | 'draft' {
@@ -112,12 +113,20 @@ function nounOf(kind: string): 'email' | 'message' | 'post' | 'draft' {
 }
 
 /** The question the card asks, naming what goes out and to whom. No recipient leaves the name out. */
-export function approvalTitle(kind: string, who: string | null): string {
-	if (kind === 'linkedin_post') return 'Approve this LinkedIn post?'
-	if (kind === 'instagram_post') return 'Approve this Instagram post?'
-	if (kind === 'facebook_post') return 'Approve this Facebook post?'
-	const noun = nounOf(kind)
-	return who ? `Send this ${noun} to ${who}?` : `Send this ${noun}?`
+export function approvalTitle(kind: string, who: string | null, t: TFunction): string {
+	if (kind === 'linkedin_post') return t('draftCard.approveLinkedinPost')
+	if (kind === 'instagram_post') return t('draftCard.approveInstagramPost')
+	if (kind === 'facebook_post') return t('draftCard.approveFacebookPost')
+	switch (nounOf(kind)) {
+		case 'email':
+			return who ? t('draftCard.sendThisEmailTo', { who }) : t('draftCard.sendThisEmail')
+		case 'message':
+			return who ? t('draftCard.sendThisMessageTo', { who }) : t('draftCard.sendThisMessage')
+		case 'post':
+			return who ? t('draftCard.sendThisPostTo', { who }) : t('draftCard.sendThisPost')
+		default:
+			return who ? t('draftCard.sendThisDraftTo', { who }) : t('draftCard.sendThisDraft')
+	}
 }
 
 function clock(at: string | null | undefined): string | null {
@@ -164,6 +173,7 @@ export function DraftCard({
 	onSend,
 	onSkip,
 }: DraftCardProps) {
+	const { t } = useTranslation('chats')
 	const delivery = preview.delivery?.state ?? 'draft'
 	const isSlack = preview.kind === 'slack_message'
 	// A social post is drawn as the network shows it, with its pictures (see `SocialPostCard`).
@@ -186,7 +196,7 @@ export function DraftCard({
 	const isPost = preview.kind === 'linkedin_post'
 	// Every post is approved, not sent: Instagram and Facebook are published by the person by hand.
 	const isSocial = Boolean(postNetwork)
-	const title = approvalTitle(preview.kind, recipient)
+	const title = approvalTitle(preview.kind, recipient, t)
 	const declined = skipped && !sent
 	const failed = Boolean(error) && !sending && !sent && !declined
 	const folded = sent || declined
@@ -220,18 +230,40 @@ export function DraftCard({
 								params={{ workspaceId, objectId: object.id }}
 								className="font-semibold text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center"
 							>
-								{`View ${noun}`}
+								{noun === 'email'
+									? t('draftCard.viewEmail')
+									: noun === 'message'
+										? t('draftCard.viewMessage')
+										: noun === 'post'
+											? t('draftCard.viewPost')
+											: t('draftCard.viewDraft')}
 							</Link>
 						) : undefined
 					}
 				>
 					{sent
 						? isPost
-							? `Posted to LinkedIn${at ? ` at ${at}` : ''}`
+							? at
+								? t('draftCard.postedToLinkedinAt', { at })
+								: t('draftCard.postedToLinkedin')
 							: isSocial
-								? `Approved${at ? ` at ${at}` : ''}. You publish it yourself.`
-								: `Sent${recipient ? ` to ${recipient}` : ''}${at ? ` at ${at}` : ''}`
-						: `${isSocial ? 'Not approved' : 'Not sent'}. You declined${at ? ` at ${at}` : ''}.`}
+								? at
+									? t('draftCard.approvedAtYouPublish', { at })
+									: t('draftCard.approvedYouPublish')
+								: recipient
+									? at
+										? t('draftCard.sentToAt', { recipient, at })
+										: t('draftCard.sentTo', { recipient })
+									: at
+										? t('draftCard.sentAt', { at })
+										: t('draftCard.sent')
+						: isSocial
+							? at
+								? t('draftCard.notApprovedDeclinedAt', { at })
+								: t('draftCard.notApprovedDeclined')
+							: at
+								? t('draftCard.notSentDeclinedAt', { at })
+								: t('draftCard.notSentDeclined')}
 				</RequestCardSummary>
 			</div>
 		)
@@ -252,17 +284,30 @@ export function DraftCard({
 				<div className="min-w-0">
 					<div className={REQUEST_CARD_TITLE}>
 						{isPost
-							? "Couldn't post to LinkedIn"
+							? t('draftCard.couldntPostToLinkedin')
 							: isSocial
-								? `Couldn't approve the ${noun}`
-								: `Couldn't send the ${noun}`}
+								? t('draftCard.couldntApproveThePost')
+								: noun === 'email'
+									? t('draftCard.couldntSendTheEmail')
+									: noun === 'message'
+										? t('draftCard.couldntSendTheMessage')
+										: noun === 'post'
+											? t('draftCard.couldntSendThePost')
+											: t('draftCard.couldntSendTheDraft')}
 					</div>
 					<div className="mt-0.5 break-words text-[13px] text-muted-foreground">
-						{`${error.message.replace(/[.\s]+$/, '')}. Nothing was ${isPost ? 'posted' : isSocial ? 'approved' : 'sent'}.`}
+						{t(
+							isPost
+								? 'draftCard.errorNothingPosted'
+								: isSocial
+									? 'draftCard.errorNothingApproved'
+									: 'draftCard.errorNothingSent',
+							{ message: error.message.replace(/[.\s]+$/, '') },
+						)}
 					</div>
 				</div>
 				<Button type="button" className={cn(REQUEST_CARD_PRIMARY, TOUCH_TARGET)} onClick={onSend}>
-					Try again
+					{t('draftCard.tryAgain')}
 				</Button>
 			</div>
 		)
@@ -309,7 +354,7 @@ export function DraftCard({
 							data-linked-card-updated=""
 							className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
 						>
-							Updated
+							{t('draftCard.updated')}
 						</span>
 					) : null}
 					{edited ? (
@@ -317,7 +362,7 @@ export function DraftCard({
 							data-draft-card-edited=""
 							className="ml-1.5 inline-block rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground"
 						>
-							Edited
+							{t('draftCard.edited')}
 						</span>
 					) : null}
 				</span>
@@ -326,7 +371,7 @@ export function DraftCard({
 					params={{ workspaceId, objectId: object.id }}
 					className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
 				>
-					<span className="sr-only @sm:not-sr-only">Open</span>
+					<span className="sr-only @sm:not-sr-only">{t('draftCard.open')}</span>
 					<ArrowUpRight size={13} aria-hidden />
 				</Link>
 			</div>
@@ -338,7 +383,7 @@ export function DraftCard({
 					{title}
 				</div>
 				<div data-draft-card-rule="" className="text-[12.5px] text-muted-foreground">
-					{APPROVAL_RULES[preview.kind] ?? DEFAULT_APPROVAL_RULE}
+					{approvalRule(preview.kind, t)}
 				</div>
 			</div>
 			{note && delivery === 'draft' ? (
@@ -363,7 +408,9 @@ export function DraftCard({
 						preview={withoutMediaDetails(preview)}
 						noRecipient={noRecipient}
 						relabel={isSlack ? { Channel: 'To' } : undefined}
-						extraRows={isSlack && agentName ? [{ label: 'As', value: agentName }] : undefined}
+						extraRows={
+							isSlack && agentName ? [{ label: t('draftCard.as'), value: agentName }] : undefined
+						}
 					/>
 				</div>
 				<div className={postNetwork ? 'p-2 text-[13.5px]' : 'px-3 py-2 text-[13.5px]'}>
@@ -385,7 +432,7 @@ export function DraftCard({
 								<div
 									role="button"
 									tabIndex={0}
-									aria-label="Edit the post text"
+									aria-label={t('draftCard.editThePostText')}
 									data-post-text-edit=""
 									className="cursor-text rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									onClick={() => {
@@ -432,7 +479,7 @@ export function DraftCard({
 							aria-expanded={!gated}
 							onClick={gated ? onShowAll : onShowLess}
 						>
-							{gated ? 'Show full draft' : 'Hide draft'}
+							{gated ? t('draftCard.showFullDraft') : t('draftCard.hideDraft')}
 						</Button>
 					) : null}
 				</div>
@@ -441,7 +488,7 @@ export function DraftCard({
 			<div aria-live="polite" className="px-3 pb-3">
 				{noRecipient && delivery === 'draft' ? (
 					<div role="alert" className="pb-2 text-xs text-warning">
-						No recipient. Ask the agent to add one before this can be sent.
+						{t('draftCard.noRecipientAskTheAgent')}
 					</div>
 				) : null}
 				{noPicture && delivery === 'draft' ? (
@@ -455,7 +502,12 @@ export function DraftCard({
 					</div>
 				) : null}
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<CopyButton text={text} label ariaLabel="Copy the text" className={TOUCH_TARGET} />
+					<CopyButton
+						text={text}
+						label
+						ariaLabel={t('draftCard.copyTheText')}
+						className={TOUCH_TARGET}
+					/>
 					{canSkip ? (
 						<Button
 							type="button"
@@ -465,7 +517,7 @@ export function DraftCard({
 							onClick={onSkip}
 							disabled={busy || sending}
 						>
-							{isSocial ? "Don't post" : "Don't send"}
+							{isSocial ? t('draftCard.dontPost') : t('draftCard.dontSend')}
 						</Button>
 					) : null}
 					{edited && !editing ? (
@@ -477,7 +529,7 @@ export function DraftCard({
 							onClick={onUndo}
 							disabled={sending}
 						>
-							Undo changes
+							{t('draftCard.undoChanges')}
 						</Button>
 					) : null}
 					{canAct ? (
@@ -489,7 +541,7 @@ export function DraftCard({
 								className={TOUCH_TARGET}
 								onClick={onDone}
 							>
-								Done
+								{t('draftCard.done')}
 							</Button>
 						) : (
 							<Button
@@ -500,7 +552,7 @@ export function DraftCard({
 								onClick={onEdit}
 								disabled={sending}
 							>
-								Edit
+								{t('draftCard.edit')}
 							</Button>
 						)
 					) : null}
@@ -513,13 +565,13 @@ export function DraftCard({
 					>
 						{sending
 							? isSocial
-								? 'Approving...'
-								: 'Sending...'
+								? t('draftCard.approving')
+								: t('draftCard.sending')
 							: gated
 								? isSocial
-									? 'Read full post to approve'
-									: 'Read full draft to send'
-								: sendLabel(preview.kind)}
+									? t('draftCard.readFullPostToApprove')
+									: t('draftCard.readFullDraftToSend')
+								: sendLabel(preview.kind, t)}
 					</Button>
 				</div>
 			</div>

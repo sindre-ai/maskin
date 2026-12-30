@@ -28,6 +28,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The character that opens vault mode when it is the first thing in an empty composer. */
 export const VAULT_PREFIX = '!'
@@ -98,6 +99,7 @@ export function VaultPrefixFlow({
 	onLeave,
 	onDone,
 }: VaultPrefixFlowProps) {
+	const { t } = useTranslation('chats')
 	const queryClient = useQueryClient()
 	const helperId = useId()
 	const inputRef = useRef<HTMLInputElement>(null)
@@ -197,8 +199,8 @@ export function VaultPrefixFlow({
 	)
 	useEffect(() => {
 		if (nextExpiry <= Date.now()) return
-		const t = setInterval(() => setNow(Date.now()), 1000)
-		return () => clearInterval(t)
+		const timer = setInterval(() => setNow(Date.now()), 1000)
+		return () => clearInterval(timer)
 	}, [nextExpiry])
 
 	const clearResuming = useCallback((integrationId: string) => {
@@ -239,7 +241,7 @@ export function VaultPrefixFlow({
 	const trimmedService = service.trim()
 	const serviceError =
 		trimmedService && findHighConfidenceSecret(trimmedService)
-			? "That looks like a secret. Use the service's plain name."
+			? t('vaultPrefixFlow.serviceLooksLikeSecret')
 			: null
 	const envVar = trimmedName && !nameProblem ? byoApiKeyEnvVar(trimmedName) : null
 
@@ -264,8 +266,10 @@ export function VaultPrefixFlow({
 				// The field keeps the secret so the user can fix the name and press again.
 				setError(
 					err instanceof ApiError
-						? `Couldn't vault — ${err.message.replace(/\.$/, '')}. Retry, or cancel the message.`
-						: "Couldn't vault. Retry, or cancel the message.",
+						? t('vaultPrefixFlow.couldntVaultWithReason', {
+								message: err.message.replace(/\.$/, ''),
+							})
+						: t('vaultPrefixFlow.couldntVault'),
 				)
 				setBusy(false)
 				return
@@ -302,8 +306,8 @@ export function VaultPrefixFlow({
 				sent = false
 				setSendError(
 					err instanceof Error
-						? `Saved, but the message didn't send: ${err.message}`
-						: 'Saved, but the message did not send.',
+						? t('vaultPrefixFlow.savedButNotSentWithReason', { message: err.message })
+						: t('vaultPrefixFlow.savedButNotSent'),
 				)
 			}
 			setBusy(false)
@@ -322,6 +326,7 @@ export function VaultPrefixFlow({
 			onSend,
 			onDone,
 			startResuming,
+			t,
 		],
 	)
 
@@ -342,12 +347,12 @@ export function VaultPrefixFlow({
 				)
 				queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 			} catch {
-				setCardError("Couldn't undo. The undo window has closed.")
+				setCardError(t('vaultPrefixFlow.couldntUndo'))
 			} finally {
 				setUndoingId(null)
 			}
 		},
-		[queryClient, workspaceId],
+		[queryClient, workspaceId, t],
 	)
 
 	/** Retry on 7c-3: repeat stop and wait; on success send the held marker, which respawns. */
@@ -373,8 +378,8 @@ export function VaultPrefixFlow({
 				} catch (err) {
 					setSendError(
 						err instanceof Error
-							? `Saved, but the message didn't send: ${err.message}`
-							: 'Saved, but the message did not send.',
+							? t('vaultPrefixFlow.savedButNotSentWithReason', { message: err.message })
+							: t('vaultPrefixFlow.savedButNotSent'),
 					)
 					return
 				}
@@ -386,7 +391,7 @@ export function VaultPrefixFlow({
 				setRetryingId(null)
 			}
 		},
-		[workspaceId, onSend, startResuming],
+		[workspaceId, onSend, startResuming, t],
 	)
 
 	const toggle = useCallback((id: string) => {
@@ -458,10 +463,10 @@ export function VaultPrefixFlow({
 	}
 
 	const helper = unavailable
-		? `Messages still send. Saving another key waits until ${agentName} is back.`
+		? t('vaultPrefixFlow.helperUnavailable', { agent: agentName })
 		: filled
-			? `Vault mode. This goes to your Keychain, not to ${agentName}. Esc to leave.`
-			: 'Nothing after the prefix yet. Paste a secret to vault it, or press Esc to type a normal message.'
+			? t('vaultPrefixFlow.helperFilled', { agent: agentName })
+			: t('vaultPrefixFlow.helperEmpty')
 
 	return (
 		<div className="flex flex-col gap-2" onKeyDown={handleEscape}>
@@ -471,7 +476,9 @@ export function VaultPrefixFlow({
 				    order (field, Show, Vault), so the layout reorders with flex order. */}
 				<span className="order-1 inline-flex items-center gap-1 rounded-full border border-brand/40 bg-brand/10 px-2 py-0.5 text-xs font-semibold text-brand">
 					<Lock size={12} aria-hidden />
-					<span>{VAULT_PREFIX} Vault</span>
+					<span>
+						{VAULT_PREFIX} {t('vaultPrefixFlow.vaultChip')}
+					</span>
 				</span>
 				<Input
 					ref={inputRef}
@@ -482,9 +489,9 @@ export function VaultPrefixFlow({
 					spellCheck={false}
 					data-1p-ignore
 					data-lpignore="true"
-					aria-label="Secret to vault"
+					aria-label={t('vaultPrefixFlow.secretToVault')}
 					aria-describedby={helperId}
-					placeholder={`Paste the secret. It goes to your Keychain, not to ${agentName}.`}
+					placeholder={t('vaultPrefixFlow.pasteTheSecret', { agent: agentName })}
 					className="order-4 basis-full"
 					onChange={(e) => {
 						secretRef.current = e.target.value
@@ -503,7 +510,7 @@ export function VaultPrefixFlow({
 					onMouseDown={(e) => e.preventDefault()}
 					onClick={() => setShow((v) => !v)}
 				>
-					{show ? 'Hide' : 'Show'}
+					{show ? t('vaultPrefixFlow.hide') : t('vaultPrefixFlow.show')}
 				</Button>
 				<Button
 					type="button"
@@ -512,7 +519,7 @@ export function VaultPrefixFlow({
 					disabled={!filled || unavailable}
 					onClick={() => setStage('scope')}
 				>
-					Vault →
+					{t('vaultPrefixFlow.vault')}
 				</Button>
 			</div>
 			{stage === 'field' ? (

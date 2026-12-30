@@ -17,10 +17,20 @@ import type { ConversationParticipantResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { copyChatLink } from '@/lib/copy-chat-link'
+import { uiLocale } from '@/lib/ui-language'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Command } from 'cmdk'
 import { Link2, Search } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+// Key per workspace role, resolved with t() at render time. A role not listed shows as written.
+const ROLE_KEY: Record<string, string> = {
+	owner: 'participantsPopover.roleOwner',
+	admin: 'participantsPopover.roleAdmin',
+	member: 'participantsPopover.roleMember',
+	viewer: 'participantsPopover.roleViewer',
+}
 
 interface ParticipantsPopoverProps {
 	workspaceId: string
@@ -37,6 +47,7 @@ export function ParticipantsPopover({
 	createdBy,
 	children,
 }: ParticipantsPopoverProps) {
+	const { t } = useTranslation('chats')
 	const [open, setOpen] = useState(false)
 	const [query, setQuery] = useState('')
 	const { data: members } = useWorkspaceMembers(workspaceId)
@@ -65,15 +76,20 @@ export function ParticipantsPopover({
 	// Sub-line under each name: the role for a person, Working or Idle for an agent.
 	const subLineFor = (actorId: string, actorType: string): string => {
 		if (actorId === currentActor?.id) {
-			return createdBy === currentActor?.id ? 'You · owner of this chat' : 'You'
+			return createdBy === currentActor?.id
+				? t('participantsPopover.youOwnerOfThisChat')
+				: t('participantsPopover.you')
 		}
 		if (actorType === 'agent') {
-			if (!workingById.has(actorId)) return 'Idle'
+			if (!workingById.has(actorId)) return t('participantsPopover.idle')
 			const activity = workingById.get(actorId)
-			return activity ? `Working now · ${activity}` : 'Working now'
+			return activity
+				? t('participantsPopover.workingNowActivity', { activity })
+				: t('participantsPopover.workingNow')
 		}
 		const role = roleByActorId.get(actorId)
-		return role ? role.charAt(0).toUpperCase() + role.slice(1) : 'Member'
+		if (!role) return t('participantsPopover.member')
+		return ROLE_KEY[role] ? t(ROLE_KEY[role]) : role.charAt(0).toUpperCase() + role.slice(1)
 	}
 
 	// You first, then A to Z, in each group.
@@ -85,7 +101,10 @@ export function ParticipantsPopover({
 		const bYou = b.actorId === currentActor?.id ? 0 : 1
 		return (
 			aYou - bYou ||
-			a.actorName.localeCompare(b.actorName, undefined, { sensitivity: 'base', numeric: true }) ||
+			a.actorName.localeCompare(b.actorName, uiLocale(undefined), {
+				sensitivity: 'base',
+				numeric: true,
+			}) ||
 			a.actorId.localeCompare(b.actorId)
 		)
 	}
@@ -128,18 +147,21 @@ export function ParticipantsPopover({
 			<ResponsivePopoverContent
 				align="start"
 				className="w-[292px] p-0"
-				accessibleTitle="Manage participants"
+				accessibleTitle={t('participantsPopover.manageParticipants')}
 			>
 				<div className="flex max-h-[70vh] flex-col overflow-y-auto">
 					{[
-						{ label: 'People', rows: people },
-						{ label: 'Agents', rows: agentRows },
+						{ id: 'people', label: t('participantsPopover.people'), rows: people },
+						{ id: 'agents', label: t('participantsPopover.agents'), rows: agentRows },
 					]
 						.filter((group) => group.rows.length > 0)
 						.map((group) => (
-							<div key={group.label}>
+							<div key={group.id}>
 								<div className="eyebrow px-3 pt-3 pb-1">
-									{group.label} · {group.rows.length}
+									{t('participantsPopover.groupCount', {
+										label: group.label,
+										count: group.rows.length,
+									})}
 								</div>
 								<ul className="flex flex-col gap-0.5 px-1 pb-1">
 									{group.rows.map((p) => {
@@ -198,13 +220,19 @@ export function ParticipantsPopover({
 															type="button"
 															onClick={() => handleRemove(p.actorId)}
 															disabled={!canWrite}
-															aria-label={isMe ? 'Leave chat' : `Remove ${p.actorName}`}
+															aria-label={
+																isMe
+																	? t('participantsPopover.leaveChat')
+																	: t('participantsPopover.removeName', { name: p.actorName })
+															}
 															className={cn(
 																'inline-flex shrink-0 items-center rounded-md px-2 py-1 text-xs hover:bg-accent hover:text-accent-foreground disabled:opacity-50 disabled:hover:bg-transparent max-md:min-h-11',
 																isMe ? 'font-semibold text-foreground' : 'text-muted-foreground',
 															)}
 														>
-															{isMe ? 'Leave' : 'Remove'}
+															{isMe
+																? t('participantsPopover.leave')
+																: t('participantsPopover.remove')}
 														</button>
 													</ViewerTooltip>
 												) : null}
@@ -228,8 +256,8 @@ export function ParticipantsPopover({
 								<Command.Input
 									value={query}
 									onValueChange={setQuery}
-									placeholder="Add a person or an agent"
-									aria-label="Add a person or an agent"
+									placeholder={t('participantsPopover.addAPersonOrAn')}
+									aria-label={t('participantsPopover.addAPersonOrAn')}
 									disabled={!canWrite}
 									className="w-full rounded-lg border border-border bg-transparent py-1.5 pr-2 pl-8 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50 max-md:min-h-11"
 								/>
@@ -237,7 +265,9 @@ export function ParticipantsPopover({
 						</ViewerTooltip>
 						<Command.List className="max-h-48 overflow-auto px-1 pb-2">
 							{candidates.length === 0 ? (
-								<div className="px-2 py-3 text-sm text-muted-foreground">No matches.</div>
+								<div className="px-2 py-3 text-sm text-muted-foreground">
+									{t('participantsPopover.noMatches')}
+								</div>
 							) : (
 								candidates.map((c) => (
 									<Command.Item
@@ -266,7 +296,7 @@ export function ParticipantsPopover({
 							className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-foreground hover:bg-accent"
 						>
 							<Link2 size={14} className="shrink-0 text-muted-foreground" aria-hidden />
-							Copy link to this chat
+							{t('participantsPopover.copyLinkToThisChat')}
 						</button>
 						{/* No "invite by email" row: there is no invite endpoint, so the
 						    only thing it could do is hand the URL to a mail client — and a
@@ -274,7 +304,7 @@ export function ParticipantsPopover({
 						    it promises access the backend does not grant. Restore this once
 						    a real invite flow exists. */}
 						<p className="px-2.5 pt-1 pb-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
-							People see the whole thread. Agents you add start working from it.
+							{t('participantsPopover.peopleSeeTheWholeThread')}
 						</p>
 					</div>
 				</div>

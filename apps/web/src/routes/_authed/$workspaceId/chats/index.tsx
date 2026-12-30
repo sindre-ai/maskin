@@ -2,6 +2,7 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { Button } from '@/components/ui/button'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/chats/')({
 	component: ChatsIndexPage,
@@ -14,18 +15,19 @@ export const Route = createFileRoute('/_authed/$workspaceId/chats/')({
  * kept because it is a shipped, reachable route.
  */
 function ChatsIndexPage() {
+	const { t } = useTranslation('chats')
 	const { workspaceId } = useWorkspace()
 
 	return (
 		<EmptyState
 			className="h-full flex-1"
 			emphasis="page"
-			title="Pick a conversation, or start a new one"
-			description="Everything you've ever asked is still here — searchable, with the agent's reasoning attached."
+			title={t('index.pickAConversationOrStart')}
+			description={t('index.everythingYouveEverAskedIs')}
 			action={
 				<Button asChild size="sm">
 					<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
-						New chat
+						{t('index.newChat')}
 					</Link>
 				</Button>
 			}

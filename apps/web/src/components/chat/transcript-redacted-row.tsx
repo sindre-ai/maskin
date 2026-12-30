@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Lock } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Where a message that held a key used to sit: one calm row that says what happened, in the
@@ -14,6 +15,7 @@ export function TranscriptRedactedRow({
 	/** The key was undone: it is no longer in the Keychain. */
 	removed?: boolean
 }) {
+	const { t } = useTranslation('chats')
 	return (
 		<div
 			role="note"
@@ -22,8 +24,8 @@ export function TranscriptRedactedRow({
 			<Lock size={14} className="shrink-0" aria-hidden />
 			<span>
 				{removed
-					? 'The key was removed from your Keychain.'
-					: 'You said a key here. It was saved to your Keychain and hidden from this transcript.'}
+					? t('transcriptRedactedRow.theKeyWasRemovedFromYour')
+					: t('transcriptRedactedRow.youSaidAKeyHere')}
 			</span>
 			{removed ? null : (
 				<Link
@@ -31,7 +33,7 @@ export function TranscriptRedactedRow({
 					params={{ workspaceId }}
 					className="font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					View key
+					{t('transcriptRedactedRow.viewKey')}
 				</Link>
 			)}
 		</div>
