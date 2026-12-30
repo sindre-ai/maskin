@@ -32,7 +32,7 @@ public enum ShellTab: String, CaseIterable, Hashable, Identifiable, Sendable {
 	public var barItems: [ShellBarItem] {
 		switch self {
 		case .forYou: [.live, .avatar]
-		case .chats: [.agents, .search, .display, .avatar]
+		case .chats: [.search, .display, .avatar]
 		case .loops: [.marketplace, .display]
 		case .objects: [.search, .display, .avatar]
 		case .search, .newChat: [.avatar]
@@ -46,8 +46,6 @@ public enum ShellBarItem: String, CaseIterable, Hashable, Sendable {
 	case live
 	/// The "+" that starts a new conversation (Team only).
 	case new
-	/// The sparkles button that opens the workspace's Agents screen (Chats only).
-	case agents
 	/// The filter / display menu. Stays while the screen is scrolled.
 	case display
 	/// The magnifier that opens search (Chats and Items; Flows has the system's own collapsing search).
