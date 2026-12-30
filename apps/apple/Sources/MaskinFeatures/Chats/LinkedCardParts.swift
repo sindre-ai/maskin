@@ -19,19 +19,17 @@ struct LinkedCardChrome<Content: View>: View {
 	}
 }
 
-/// "EMAIL", "LINKEDIN POST": the kind of thing, in the small mono label the web card uses.
-struct LinkedKindChip: View {
+/// "TASK", "EMAIL", "LINKEDIN POST": the kind of thing, in the small mono label. The one eyebrow every
+/// card kind uses, never a filled chip.
+struct LinkedEyebrow: View {
 	let text: String
 
 	var body: some View {
 		Text(text.uppercased())
 			.maskinText(.microLabel)
 			.tracking(ChatType.mono11Tracking)
-			.foregroundStyle(MaskinColor.ink3)
+			.foregroundStyle(MaskinColor.ink4)
 			.lineLimit(1)
-			.padding(.horizontal, MaskinSpace.s4)
-			.padding(.vertical, MaskinSpace.s2)
-			.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.input, style: .continuous))
 	}
 }
 

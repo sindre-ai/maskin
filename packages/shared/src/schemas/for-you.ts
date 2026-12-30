@@ -41,6 +41,12 @@ export const forYouMetadataSchema = z.object({
 		.describe(
 			'Event id of the comment carrying the ask. The item drops once the human replies to or dismisses that thread.',
 		),
+	// Set true for a security item (a leaked key or password, an exposed account). The daily mail
+	// then leads with "A security item needs you" and prints nothing else about the card: the
+	// detail stays in the app. A card without it is never treated as security. No describe on
+	// purpose: the metadata schema is part of a tool description that sits next to its size budget.
+	// Anything that is not a real boolean counts as absent, so a wrong value never hides the card.
+	security: z.preprocess((v) => (typeof v === 'boolean' ? v : undefined), z.boolean().optional()),
 	only_while_status: z
 		.preprocess(nullAsAbsent, z.array(z.string().min(1)).min(1).optional())
 		.describe(

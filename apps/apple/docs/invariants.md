@@ -22,7 +22,7 @@ The hidden things in `apps/apple` that a design change must not drop. Each line 
 - **IN-05 The Home Screen icon keeps its two quick actions.** New message, then For you, with the types the app handles. Row: MK-26. Status: unit.
 - **IN-06 The + at the end of the tab bar starts a new message.** It opens the new message sheet to the Chief of Staff. Row: MK-27. Status: row.
 - **IN-07 Cmd N starts a new message.** Row: MK-27b. Status: row.
-- **IN-08 Cmd K opens Search.** Row: MK-28. Status: unit for the action; the UI row skips when the CI simulator drops the key press (see its Limit).
+- **IN-08 Cmd K opens Search.** Row: MK-28. Status: unit for the action and for the Cmd K binding (`searchKeepsItsCmdKBinding`); the UI row skips when the CI simulator drops the key press (see its Limit).
 
 ## Not covered yet
 

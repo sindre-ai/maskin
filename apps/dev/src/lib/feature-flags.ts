@@ -38,6 +38,15 @@ export const FLAGS = {
 	 */
 	ASK_BILLING_OWNER: 'ask-billing-owner',
 	/**
+	 * Gates the Lock switch on the agent, trigger, item and flow pages (bet [Lock items against agent
+	 * changes](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0805df38-055d-4057-88ed-9553e6ef9b83)).
+	 * Actor-scoped, frontend only: read once, in the toggle component. Off means no switch is drawn
+	 * and the pages look as they do today. The guard behind it is backend and needs no flag: nothing
+	 * is locked until a person switches Lock on, so it is inert for everyone else. Retire once the
+	 * switch is on for everyone.
+	 */
+	ITEM_LOCK: 'item-lock',
+	/**
 	 * Gates the "via Claude" mark next to a person's name on what an outside tool wrote through MCP
 	 * (task [Show which outside tool wrote via MCP](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/26a7b927-ccef-4af9-bff8-3d1f832bc16d)).
 	 * Actor-scoped, frontend only: one chip component reads it with useFeatureFlag. Off means

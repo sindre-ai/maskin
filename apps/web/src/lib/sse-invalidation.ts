@@ -91,6 +91,16 @@ function invalidate(
 	return queryClient.invalidateQueries({ ...filters, refetchType: 'none' }, options)
 }
 
+/**
+ * A change an agent asked for on a locked agent, trigger, skill, item or flow was proposed, approved, rejected or voided:
+ * the card on the item page and the counts on the lists look again. Only those events, so the burst of
+ * actor events an agent writes as it works does not refetch them.
+ */
+function invalidatePendingChanges(queryClient: QueryClient, workspaceId: string, action: string) {
+	if (!action.startsWith('change_')) return
+	invalidate(queryClient, { queryKey: queryKeys.pendingItemChanges.all(workspaceId) })
+}
+
 function scheduleTrailingRefetch(
 	queryClient: QueryClient,
 	timerKey: string,
@@ -280,6 +290,10 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 		scheduleGraphsRefetch(queryClient, workspaceId)
 	}
 
+	// A pending change on an item or a flow carries the item's own type as its entity type, so it is
+	// read here for every type, not in one case of the switch below.
+	invalidatePendingChanges(queryClient, workspaceId, event.action)
+
 	// Invalidate based on entity type
 	switch (event.entity_type) {
 		case 'insight':
@@ -313,6 +327,7 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 			break
 		case 'trigger':
 			invalidate(queryClient, { queryKey: queryKeys.triggers.all(workspaceId) })
+			invalidatePendingChanges(queryClient, workspaceId, event.action)
 			if (event.action === 'trigger_fired') {
 				// Loop-detail "Latest activity" is a join through metadata.trigger_ids
 				// keyed to the trigger — we don't know which loop from the payload,
@@ -406,6 +421,7 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 		// and emits only an `installed_loop` event, never an `actor` one — so the agent list kept
 		// the old name.
 		case 'installed_loop':
+			invalidatePendingChanges(queryClient, workspaceId, event.action)
 			// Agents PATCH their own row as they work, so a busy minute is a burst of actor events.
 			scheduleTrailingRefetch(
 				queryClient,
@@ -420,6 +436,10 @@ export function invalidateFromSSE(queryClient: QueryClient, workspaceId: string,
 		case 'workspace_skill':
 			// all() is a prefix of detail() so this covers both list and detail queries
 			invalidate(queryClient, { queryKey: queryKeys.workspaceSkills.all(workspaceId) })
+			break
+		case 'skill':
+			// The audit rows of a change waiting on a locked skill (entity_type skill).
+			invalidatePendingChanges(queryClient, workspaceId, event.action)
 			break
 		case 'agent_skill':
 			// The event's entity_id is the workspace-skill id; the target actorId is not in the

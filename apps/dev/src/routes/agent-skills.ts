@@ -9,6 +9,7 @@ import {
 	skillNameSchema,
 } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
+import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
@@ -18,6 +19,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType: string
 		agentStorage: AgentStorageManager
 		workspaceRole?: string
 	}
@@ -259,6 +261,14 @@ app.openapi(saveSkillRoute, (async (c) => {
 		return c.json(invalidSkillNameError(), 400)
 	}
 
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id: actorId,
+		caller: { actorId: callerActorId, actorType: c.get('actorType'), workspaceId },
+		operation: 'skill_file_write',
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
+
 	const body: SaveSkillInput = c.req.valid('json')
 
 	const raw = serializeSkillMd({
@@ -330,6 +340,14 @@ app.openapi(deleteSkillRoute, (async (c) => {
 	if (!skillNameSchema.safeParse(skillName).success) {
 		return c.json(invalidSkillNameError(), 400)
 	}
+
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id: actorId,
+		caller: { actorId: callerActorId, actorType: c.get('actorType'), workspaceId },
+		operation: 'skill_file_delete',
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 
 	await storage.deleteFile(actorId, workspaceId, 'skills', `${skillName}/SKILL.md`)
 
