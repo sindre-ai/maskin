@@ -9,6 +9,22 @@ public struct ShellCommands: Commands {
 	/// Tabs reachable by ⌘1…⌘n, in order. Search has its own ⌘K.
 	static let shortcutTabs: [ShellTab] = ShellTab.primary
 
+	/// A menu item with its key equivalent. The Search item is built only through `item(_:action:)`, so the
+	/// binding the test reads is the one the Go menu uses (MK-28, IN-08).
+	struct Shortcut: Equatable {
+		let title: String
+		let key: KeyEquivalent
+		let modifiers: EventModifiers
+	}
+
+	static let search = Shortcut(title: "Search", key: "k", modifiers: .command)
+
+	private func item(_ shortcut: Shortcut, action: @escaping () -> Void) -> some View {
+		Button(shortcut.title, action: action)
+			.keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers)
+			.disabled(runtime == nil)
+	}
+
 	public init() {}
 
 	public var body: some Commands {
@@ -25,9 +41,7 @@ public struct ShellCommands: Commands {
 					.disabled(runtime == nil)
 			}
 			Divider()
-			Button("Search") { runtime?.focusSearch() }
-				.keyboardShortcut("k", modifiers: .command)
-				.disabled(runtime == nil)
+			item(Self.search) { runtime?.focusSearch() }
 			// Return itself is handled by the focused card (a bare-Return menu shortcut would swallow
 			// Return in every text field), so this item has no key equivalent.
 			Button("Accept recommended option") { runtime?.acceptRecommendedOnSelection() }
