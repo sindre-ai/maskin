@@ -90,7 +90,7 @@ describe('tool groups', () => {
 	})
 
 	it('lists everything when no groups are set', () => {
-		createMcpServer(config)
+		createMcpServer({ ...config, firmLookups: true })
 		expect(disabledNames()).toEqual([])
 	})
 
@@ -109,6 +109,18 @@ describe('tool groups', () => {
 		expect(desktop.length).toBeGreaterThan(0)
 		for (const name of desktop) expect(isToolHidden(name, [])).toBe(true)
 		expect(isToolHidden('desktop_run', ['computer'])).toBe(false)
+	})
+})
+
+describe('firm lookup tools', () => {
+	it('leaves find_firms and get_firm out of the tool list unless the API has a register adapter', () => {
+		createMcpServer(config)
+		expect(disabledNames().sort()).toEqual(['find_firms', 'get_firm'])
+	})
+
+	it('lists them when firmLookups is set', () => {
+		createMcpServer({ ...config, firmLookups: true })
+		expect(disabledNames()).toEqual([])
 	})
 })
 

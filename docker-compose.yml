@@ -42,6 +42,9 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       # Claude sign-in for the MCP server (off unless set to true). See docs/reference/mcp-oauth.md.
       MASKIN_MCP_OAUTH_ENABLED: ${MASKIN_MCP_OAUTH_ENABLED:-}
+      # Off unless true. Lets a person with no workspace get one through the Claude consent page.
+      MASKIN_OUTSIDER_ACCESS_ENABLED: ${MASKIN_OUTSIDER_ACCESS_ENABLED:-}
+      PROSPEKT_ALLOW_SAMPLE_REGISTER: ${PROSPEKT_ALLOW_SAMPLE_REGISTER:-}
       MASKIN_OAUTH_ISSUER: ${MASKIN_OAUTH_ISSUER:-}
       # Domain proof token for the ChatGPT app listing, served at /.well-known/openai-apps-challenge.
       OPENAI_APPS_CHALLENGE: ${OPENAI_APPS_CHALLENGE:-}

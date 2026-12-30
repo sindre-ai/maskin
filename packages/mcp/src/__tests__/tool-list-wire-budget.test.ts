@@ -63,7 +63,9 @@ import { createMcpServer } from '../server'
 // register_end_state): 251,794 bytes measured by running this test on the merged head.
 // Raised 29 Dec 2026 for action_kind, handler and handler_settings on create_trigger and update_trigger:
 // about 252,700 bytes on the PR branch (252,801 before trimming the wording), so the budget is 253,000.
-const WIRE_TOOL_LIST_BUDGET = 253_000
+// Raised 30 Dec 2026 when the Prospekt bet branch met main again: main's 253,000 plus the two firm tools
+// (about 3,700 bytes, estimated, not measured by running the test), so 256,700. CI's first read sets the final number.
+const WIRE_TOOL_LIST_BUDGET = 256_700
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

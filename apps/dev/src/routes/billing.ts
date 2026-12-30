@@ -43,6 +43,7 @@ import { logger } from '../lib/logger'
 import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { readProspectingUsage } from '../lib/prospekt'
 import {
 	SELLABLE_PLANS,
 	createBillingPortalSession,
@@ -205,6 +206,14 @@ const usageResponseSchema = z.object({
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	// awaiting_card means no session starts until a card is saved; started means the 7 days run.
 	trial_state: z.enum(['awaiting_card', 'started']).nullable(),
+	// A prospecting tier's own meter, next to the workspace one. Null on a workspace without a tier.
+	// Percent only: included lookups are internal, and no kroner or token counts are returned.
+	prospecting: z
+		.object({
+			percent_used: z.number().int().min(0).max(100),
+			lookups_wait: z.boolean(),
+		})
+		.nullable(),
 	// A paid plan that starts with a Stripe trial: when the trial ends and what the first charge is,
 	// as Stripe reports it. Null when the subscription is not trialing. The status above still reads
 	// active for such a workspace; this is what tells the page it is a trial.
@@ -496,6 +505,7 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 				: null,
 	})
 
+	const prospecting = await readProspectingUsage(db, workspaceId, billing)
 	const stripeTrial = await readTrialForUsage(plan, billing?.stripe_subscription_id)
 
 	logger.info('Billing usage read', {
@@ -529,6 +539,7 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		credit_topup_available: topupAvailable(plan),
 		linkedin_identity_addon: linkedinIdentityAddon,
 		trial_state: billing?.trial_state ?? null,
+		prospecting,
 		trial: stripeTrial,
 	}
 }

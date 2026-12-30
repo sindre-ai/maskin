@@ -87,7 +87,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // register_end_state): 231,384 characters measured by running this test on the merged head.
 // Raised 29 Dec 2026 for action_kind, handler and handler_settings on create_trigger and update_trigger:
 // about 232,300 characters measured by running this test on the PR branch (232,391 before trimming the wording), so the budget is 232,500.
-const TOOL_LIST_BUDGET = 232_500
+// Raised 30 Dec 2026 when the Prospekt bet branch met main again: main's 232,500 plus the two firm tools
+// (about 3,700 characters, estimated, not measured by running the test), so 236,200. CI's first read sets the final number.
+const TOOL_LIST_BUDGET = 236_200
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

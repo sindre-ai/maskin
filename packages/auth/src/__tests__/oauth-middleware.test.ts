@@ -42,6 +42,8 @@ function createApp(db: Database, cacheTtlMs = 0) {
 		}),
 	)
 	app.post('/api/workspaces', (c) => c.json({ created: true }))
+	app.post('/api/firm-lookups/find', (c) => c.json({ firms: [] }))
+	app.get('/api/firm-lookups/firms/:cvr', (c) => c.json({ cvr: c.req.param('cvr') }))
 	app.get('/api/not-classified-anywhere', (c) => c.json({ ok: true }))
 	return app
 }
@@ -162,6 +164,48 @@ describe('authMiddleware: mat_ access token', () => {
 		expect(res.status).toBe(403)
 		expect((await res.json()).error.oauth_error).toBe('insufficient_scope')
 		expect(res.headers.get('WWW-Authenticate')).toContain('insufficient_scope')
+	})
+
+	it('refuses the two firm lookups with 403 while the outsider switch is off, which is the default', async () => {
+		const app = createApp(createMockDb([member, member]))
+		const find = await app.request('/api/firm-lookups/find', {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${MAT}`, [MCP_FORWARD_HEADER]: getMcpForwardMarker() },
+		})
+		expect(find.status).toBe(403)
+		expect((await find.json()).error.oauth_error).toBe('insufficient_scope')
+		expect((await request(app, {}, '/api/firm-lookups/firms/99000001')).status).toBe(403)
+	})
+
+	it('lets the two firm lookups through, pinned to the grant workspace, once the switch is on', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		const app = createApp(createMockDb([member, member]))
+		const find = await app.request('/api/firm-lookups/find', {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${MAT}`, [MCP_FORWARD_HEADER]: getMcpForwardMarker() },
+		})
+		expect(find.status).toBe(200)
+		expect((await request(app, {}, '/api/firm-lookups/firms/99000001')).status).toBe(200)
+	})
+
+	it('still refuses a different workspace on a firm lookup with the switch on', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		const res = await request(
+			createApp(createMockDb([member])),
+			{ 'X-Workspace-Id': OTHER },
+			'/api/firm-lookups/firms/99000001',
+		)
+		expect(res.status).toBe(403)
+		expect((await res.json()).error.oauth_error).toBe('workspace_mismatch')
+	})
+
+	it('keeps other refused routes refused with the switch on', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		const res = await createApp(createMockDb([member])).request('/api/workspaces', {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${MAT}`, [MCP_FORWARD_HEADER]: getMcpForwardMarker() },
+		})
+		expect(res.status).toBe(403)
 	})
 
 	it('answers 403 on a route nobody has classified, and on a path with no route at all', async () => {
