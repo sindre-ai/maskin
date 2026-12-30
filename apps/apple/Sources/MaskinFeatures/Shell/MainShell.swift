@@ -52,6 +52,18 @@ public struct MainShell: View {
 		Analytics.shared.screen(tab.title, area: area)
 	}
 
+	/// ⌘K opens Search. The Go menu in `ShellCommands` has the same shortcut, but the iPhone Mac run showed that a
+	/// key press never reached that menu item (⌘N, in the File menu, did), so the shell carries it itself: a
+	/// shortcut on a view works wherever the app has a hardware keyboard. Zero size, not hidden: a hidden
+	/// view drops its shortcut.
+	private var searchShortcut: some View {
+		Button("Search") { runtime.focusSearch() }
+			.keyboardShortcut("k", modifiers: .command)
+			.opacity(0)
+			.frame(width: 0, height: 0)
+			.accessibilityHidden(true)
+	}
+
 	public var body: some View {
 		Group {
 			if #available(iOS 18, macOS 15, *) {
@@ -132,6 +144,7 @@ public struct MainShell: View {
 			"Can't start the call", isPresented: Binding(get: { liveCalls.problem != nil }, set: { if !$0 { liveCalls.problem = nil } }),
 			actions: { Button("OK", role: .cancel) {} }, message: { Text(liveCalls.problem ?? "") })
 		.focusedSceneValue(\.appRuntime, runtime)
+		.background(searchShortcut)
 		.sheet(isPresented: $showQueue) { OutboxQueueSheet(queue: queue) }
 		.topBanner(isVisible: awaitingCard || !runtime.isOnline || previewOffline) {
 			VStack(spacing: 0) {

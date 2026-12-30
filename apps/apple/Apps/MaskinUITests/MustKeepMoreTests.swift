@@ -560,26 +560,43 @@ final class MustKeepMoreTests: XCTestCase {
 		}
 		if !row.exists { dumpScreen("chats-list-missing-gesture-row") }
 		XCTAssertTrue(row.exists, "the Chats list has the row saying '\(text)'")
+		bringClearOfTabBar(row)
 		return row
 	}
 
-	/// The swipe button of this name on `row`'s line. The filter pills above the list are buttons too (All, Direct,
-	/// Unread, Working, Later), so a plain label search for "Later" can land on the pill: take the match that sits
-	/// on the row.
-	private func swipeButton(_ name: String, on row: XCUIElement) -> XCUIElement {
+	/// The two chats sort to the bottom of the list, where the floating tab bar covers them: a row can exist in the
+	/// element tree with its middle under the bar, and a swipe along that line lands on the bar (the first Mac run:
+	/// the row sat at y 784 to 851 and the tab bar starts at 813). Drags the list until the row's middle is well
+	/// above the bar and below the header.
+	private func bringClearOfTabBar(_ row: XCUIElement) {
+		for _ in 0..<6 {
+			let middle = row.frame.midY
+			if middle >= 230 && middle <= 720 { return }
+			let down = middle > 720
+			let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.72 : 0.35))
+			let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.42 : 0.65))
+			start.press(forDuration: 0.1, thenDragTo: end)
+		}
+	}
+
+	/// The swipe button of this name on the row's line (`line` is the row's frame, read before the swipe, so the row
+	/// is not looked up again while its actions are open). The filter pills above the list are buttons too (All,
+	/// Direct, Unread, Working, Later), so a plain label search for "Later" can land on the pill: take the match
+	/// that sits on the row.
+	private func swipeButton(_ name: String, inLine line: CGRect) -> XCUIElement {
 		let matches = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
-		let line = row.frame
 		return matches.first { $0.frame.midY >= line.minY && $0.frame.midY <= line.maxY } ?? app.buttons["no swipe button labelled \(name) on this row"]
 	}
 
 	/// MK-23: swipe a chat row to the left: Archive, Read, Pin and Later are offered; Later answers with its toast.
 	func testMK23_SwipeLeftOnChatRowOffersArchiveReadPinLater() throws {
 		let row = gestureRow(containing: Self.gesturePreview)
+		let line = row.frame
 		row.swipeLeft()
 		for name in ["Archive", "Read", "Pin", "Later"] {
-			expectExists(swipeButton(name, on: row), "swiping a chat row left offers \(name)", dump: "mk23-\(name)", timeout: 5)
+			expectExists(swipeButton(name, inLine: line), "swiping a chat row left offers \(name)", dump: "mk23-\(name)", timeout: 5)
 		}
-		swipeButton("Later", on: row).tap()
+		swipeButton("Later", inLine: line).tap()
 		expectExists(anyLabel(containing: "Moved to Later"), "Later answers with its toast", dump: "mk23-toast", timeout: 10)
 		XCTAssertTrue(app.buttons["Undo"].exists, "the toast offers Undo")
 	}
@@ -587,8 +604,9 @@ final class MustKeepMoreTests: XCTestCase {
 	/// MK-23b: swipe a chat that stopped to the right: Retry is offered, and answers with its toast.
 	func testMK23b_SwipeRightOnStoppedChatOffersRetry() throws {
 		let row = gestureRow(containing: Self.stalledPreview)
+		let line = row.frame
 		row.swipeRight()
-		let retry = swipeButton("Retry", on: row)
+		let retry = swipeButton("Retry", inLine: line)
 		expectExists(retry, "swiping a stopped chat right offers Retry", dump: "mk23b-retry", timeout: 5)
 		retry.tap()
 		expectExists(anyLabel(containing: "Retrying"), "Retry answers with its toast", dump: "mk23b-toast", timeout: 10)
