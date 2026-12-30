@@ -254,6 +254,8 @@ public final class LinkedItemStore {
 	public func workspaceName(for id: String) -> String? { memberWorkspaceName(id) }
 
 	/// The name of the workspace being read, for the line under a Slack draft.
+	/// The workspace the app is in now, for the web address of a link.
+	public var currentWorkspaceID: String? { workspaceID() }
 	public var currentWorkspaceName: String? { workspaceID().flatMap { memberWorkspaceName($0) } }
 
 	/// Where a link into another workspace goes; nil for a link into the workspace being read.

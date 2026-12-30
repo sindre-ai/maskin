@@ -40,7 +40,6 @@ import { useCustomExtensions } from '@/hooks/use-custom-extensions'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useEnabledModules } from '@/hooks/use-enabled-modules'
 import { useExistingViews } from '@/hooks/use-existing-views'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useItemsListViews } from '@/hooks/use-items-list-views'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications, useRespondNotification } from '@/hooks/use-notifications'
@@ -240,8 +239,6 @@ const DEFAULT_PINNED_FILTERS = ['quick:waiting', 'quick:starred', 'quick:fresh']
 function ObjectsRoute() {
 	// Below md the Display control is its icon, so the title keeps its room.
 	const isMobile = useIsMobile()
-	// The one read of the Items filter bar flag: Filter button, pill row and slimmer Display.
-	const filterBarOn = useFeatureFlag('items-filter-bar')
 	useDocumentTitle('Items')
 	const { workspaceId, workspace } = useWorkspace()
 	const navigate = useNavigate()
@@ -1352,29 +1349,14 @@ function ObjectsRoute() {
 
 	// Single-select toggles: picking the active value again clears the axis, so
 	// a chip is always its own off-switch (mockup `on ? null : key`).
-	// With the Filter button a status or driver takes several values; without it the
-	// toggles stay single-select as they were.
+	// With the Filter button a status or driver takes several values.
 	const toggleStatus = useCallback(
-		(status: string) =>
-			updateSearch({
-				status: filterBarOn
-					? toggleValue(statusFilter, status)
-					: activeStatuses.join(',') === status
-						? undefined
-						: status,
-			}),
-		[activeStatuses, filterBarOn, statusFilter, updateSearch],
+		(status: string) => updateSearch({ status: toggleValue(statusFilter, status) }),
+		[statusFilter, updateSearch],
 	)
 	const toggleDriver = useCallback(
-		(driverId: string) =>
-			updateSearch({
-				driver: filterBarOn
-					? toggleValue(driverFilter, driverId)
-					: activeDrivers.join(',') === driverId
-						? undefined
-						: driverId,
-			}),
-		[activeDrivers, driverFilter, filterBarOn, updateSearch],
+		(driverId: string) => updateSearch({ driver: toggleValue(driverFilter, driverId) }),
+		[driverFilter, updateSearch],
 	)
 	const toggleAttention = useCallback(
 		(value: 'waiting' | 'working') =>
@@ -1508,7 +1490,7 @@ function ObjectsRoute() {
 		}
 	}, [listParams, countsFieldName])
 	const fieldCountsQuery = useObjectFacets(workspaceId, fieldCountParams, {
-		enabled: filterBarOn && !!countsFieldName && !filesTab,
+		enabled: !!countsFieldName && !filesTab,
 	})
 	const fieldCounts = useMemo(
 		() => new Map((fieldCountsQuery.data?.groups ?? []).map((g) => [g.value, g.total])),
@@ -1527,7 +1509,6 @@ function ObjectsRoute() {
 	)
 
 	const itemFieldModels = useMemo<FilterMenuField[]>(() => {
-		if (!filterBarOn) return []
 		const clears: Record<string, () => void> = {
 			status: () => updateSearch({ status: undefined }),
 			driver: () => updateSearch({ driver: undefined }),
@@ -1553,10 +1534,10 @@ function ObjectsRoute() {
 			})
 		}
 		return models
-	}, [filterBarOn, filterSections, updateSearch])
+	}, [filterSections, updateSearch])
 
 	const metadataFieldModels = useMemo<FilterMenuField[]>(() => {
-		if (!filterBarOn || !typeFilter) return []
+		if (!typeFilter) return []
 		const models: FilterMenuField[] = []
 		for (const def of typeFieldDefinitions ?? []) {
 			if (!SAFE_METADATA_FIELD_NAME_RE.test(def.name)) continue
@@ -1615,7 +1596,6 @@ function ObjectsRoute() {
 		}
 		return models
 	}, [
-		filterBarOn,
 		typeFilter,
 		typeFieldDefinitions,
 		metadataFilters,
@@ -1649,7 +1629,6 @@ function ObjectsRoute() {
 	)
 
 	const fieldPillModels = useMemo<FilterPillModel[]>(() => {
-		if (!filterBarOn) return []
 		const byId = new Map(filterBarFields.map((field) => [field.id, field]))
 		const allPinned = (sectionId: string, values: string[]) =>
 			values.every((value) => pinnedTokens.has(`${sectionId}:${value}`))
@@ -1725,7 +1704,6 @@ function ObjectsRoute() {
 		}
 		return pills
 	}, [
-		filterBarOn,
 		filterBarFields,
 		pinnedTokens,
 		activeStatuses,
@@ -1787,7 +1765,7 @@ function ObjectsRoute() {
 
 	// F opens Filter, except while typing in a field or inside an open menu.
 	useEffect(() => {
-		if (!filterBarOn || filesTab) return
+		if (filesTab) return
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key.toLowerCase() !== 'f') return
 			if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
@@ -1803,7 +1781,7 @@ function ObjectsRoute() {
 		}
 		window.addEventListener('keydown', onKeyDown)
 		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [filterBarOn, filesTab])
+	}, [filesTab])
 	// ---------------------------------------------------------------------------------------
 
 	// Pinned options, resolved back to live toggles in pin order. A token whose
@@ -1859,30 +1837,6 @@ function ObjectsRoute() {
 	const pinnedSet = useMemo(() => new Set(pinnedFilters), [pinnedFilters])
 	const filterPills = useMemo(() => {
 		const pills: Array<{ id: string; label: string; value: string; onRemove: () => void }> = []
-		if (
-			!filterBarOn &&
-			activeStatuses.length > 0 &&
-			!activeStatuses.every((v) => pinnedSet.has(`status:${v}`))
-		) {
-			pills.push({
-				id: 'status',
-				label: 'Status',
-				value: statusChipValue,
-				onRemove: () => updateSearch({ status: undefined }),
-			})
-		}
-		if (
-			!filterBarOn &&
-			activeDrivers.length > 0 &&
-			!activeDrivers.every((v) => pinnedSet.has(`driver:${v}`))
-		) {
-			pills.push({
-				id: 'driver',
-				label: 'Driver',
-				value: driverChipValue,
-				onRemove: () => updateSearch({ driver: undefined }),
-			})
-		}
 		if (attention && !pinnedSet.has(`quick:${attention}`)) {
 			pills.push({
 				id: 'attention',
@@ -1907,23 +1861,6 @@ function ObjectsRoute() {
 				onRemove: () => updateSearch({ starred: undefined }),
 			})
 		}
-		if (!filterBarOn && updated && !pinnedSet.has(`updated:${updated}`)) {
-			pills.push({
-				id: 'updated',
-				label: 'Updated',
-				value: UPDATED_BUCKET_LABELS[updated].toLowerCase(),
-				onRemove: () => updateSearch({ updated: undefined }),
-			})
-		}
-		for (const [field, value] of Object.entries(metadataFilters)) {
-			if (!value || filterBarOn) continue
-			pills.push({
-				id: `metadata.${field}`,
-				label: field.replace(/_/g, ' '),
-				value,
-				onRemove: () => updateSearch({ [`metadata.${field}`]: undefined }),
-			})
-		}
 		if (archivedChipActive) {
 			pills.push({
 				id: 'archived',
@@ -1941,22 +1878,7 @@ function ObjectsRoute() {
 			})
 		}
 		return pills
-	}, [
-		activeStatuses,
-		activeDrivers,
-		attention,
-		fresh,
-		starred,
-		updated,
-		metadataFilters,
-		filterBarOn,
-		archivedChipActive,
-		q,
-		statusChipValue,
-		driverChipValue,
-		pinnedSet,
-		updateSearch,
-	])
+	}, [attention, fresh, starred, archivedChipActive, q, pinnedSet, updateSearch])
 
 	// Whether the list is narrowed at all. Deliberately NOT `filterPills.length`:
 	// a pinned filter renders as a chip instead of a pill, so counting pills would
@@ -1977,11 +1899,7 @@ function ObjectsRoute() {
 	// Filtered-empty sentence, built from what is actually applied (mockup 1021).
 	const filteredEmptyTitle = useMemo(() => {
 		if (!hasAnyActiveFilter) return 'No items yet'
-		const noun = typeFilter
-			? filterBarOn
-				? pluralNoun(objectTypeLabel(typeFilter).toLowerCase())
-				: `${typeFilter}s`
-			: 'objects'
+		const noun = typeFilter ? pluralNoun(objectTypeLabel(typeFilter).toLowerCase()) : 'objects'
 		const clauses: string[] = []
 		if (attention === 'waiting') clauses.push('waiting on you')
 		if (attention === 'working') clauses.push('with an agent working')
@@ -2006,7 +1924,6 @@ function ObjectsRoute() {
 		statusChipValue,
 		driverChipValue,
 		q,
-		filterBarOn,
 		objectTypeLabel,
 	])
 
@@ -2381,13 +2298,13 @@ function ObjectsRoute() {
 	})
 	const matchingCount = facets?.total
 	const everythingCount = everythingFacets.data?.total
-	// Caption with the filter bar: "304 of 542 companies" on a type, "items" on All. The total
+	// Caption: "304 of 542 companies" on a type, "items" on All. The total
 	// is that type's own count, not every item in the workspace.
 	const captionNoun = useMemo(() => {
-		if (!filterBarOn || !typeFilter) return { singular: 'item', plural: 'items' }
+		if (!typeFilter) return { singular: 'item', plural: 'items' }
 		const singular = objectTypeLabel(typeFilter).toLowerCase()
 		return { singular, plural: pluralNoun(singular) }
-	}, [filterBarOn, typeFilter, objectTypeLabel])
+	}, [typeFilter, objectTypeLabel])
 	const typeTotal = typeFilter ? everythingFacets.data?.by_type?.[typeFilter] : everythingCount
 
 	const typeTabs = (
@@ -2523,7 +2440,7 @@ function ObjectsRoute() {
 							debounceMs={250}
 							sections={searchSections}
 						/>
-						{!filesTab && filterBarOn && (
+						{!filesTab && (
 							<FilterButton
 								shared={filterMenuShared}
 								open={filterOpen}
@@ -2532,11 +2449,7 @@ function ObjectsRoute() {
 							/>
 						)}
 						{!filesTab && (
-							<DisplayPanel
-								{...displayPanelProps}
-								hideFilters={filterBarOn}
-								resetLabel={filterBarOn ? 'Reset display' : undefined}
-							/>
+							<DisplayPanel {...displayPanelProps} hideFilters resetLabel="Reset display" />
 						)}
 						{!filesTab && <ItemsMoreMenu filters={filterModel} />}
 					</>
@@ -2589,9 +2502,7 @@ function ObjectsRoute() {
 					{...toolbarProps}
 					leading={typeTabs}
 					hideDisplay
-					filterBar={
-						filterBarOn ? { shared: filterMenuShared, fieldPills: fieldPillModels } : undefined
-					}
+					filterBar={{ shared: filterMenuShared, fieldPills: fieldPillModels }}
 				/>
 			)}
 			{workStateChipsOn && !activeView && (
@@ -2611,19 +2522,12 @@ function ObjectsRoute() {
 					<ListCountLine
 						noun={captionNoun}
 						shown={matchingCount}
-						total={
-							filterBarOn
-								? (typeTotal ?? matchingCount)
-								: searchNarrowed
-									? (everythingCount ?? matchingCount)
-									: matchingCount
-						}
-						narrowed={filterBarOn ? hasAnyActiveFilter : searchNarrowed}
+						total={typeTotal ?? matchingCount}
+						narrowed={hasAnyActiveFilter}
 						className="mb-2 flex-none"
 					/>
 				)}
-			{filterBarOn &&
-				!filesTab &&
+			{!filesTab &&
 				!activeView &&
 				effectiveView !== 'board' &&
 				matchingCount === undefined &&

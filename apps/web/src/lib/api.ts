@@ -2521,6 +2521,8 @@ export interface LinkedInIdentityAddonLine {
 	unit_price_cents: number | null
 	currency: string | null
 	monthly_total_cents: number | null
+	// The free trial on the add-on's own Stripe subscription; null when it is not trialing.
+	trial?: StripeTrial | null
 }
 
 export interface TrialSetupResponse {

@@ -9,7 +9,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useExistingViews } from '@/hooks/use-existing-views'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
@@ -244,11 +243,10 @@ export function ObjectDetailShell({
 	)
 
 	// Possible duplicates: duplicates links still carrying the pending flag, shown as a line under
-	// the meta row with Confirm and Remove. Read once here, behind the flag.
-	const confirmDuplicateFlag = useFeatureFlag('confirm-duplicate')
+	// the meta row with Confirm and Remove.
 	const pendingDuplicates = useMemo(
-		() => (confirmDuplicateFlag ? pendingDuplicateRows(graph, allObjects, object.id) : []),
-		[confirmDuplicateFlag, graph, allObjects, object.id],
+		() => pendingDuplicateRows(graph, allObjects, object.id),
+		[graph, allObjects, object.id],
 	)
 
 	// Progress card on a bet page (work-state-roll-up flag): done-of-total over the bet's own

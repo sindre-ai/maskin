@@ -92,7 +92,8 @@ describe('LinkedObjectCard, page look', () => {
 		const line = container.querySelector('[data-card-properties]') as HTMLElement
 		expect(line).toHaveTextContent('Developer')
 		expect(line).not.toHaveTextContent('Driver')
-		expect(line).toHaveTextContent('Working now')
+		expect(line).toHaveTextContent('Working')
+		expect(line).not.toHaveTextContent('Working now')
 		const title = screen.getByText('File preview looks flat')
 		expect(line.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 		expect(screen.getByText('insight')).toBeInTheDocument()

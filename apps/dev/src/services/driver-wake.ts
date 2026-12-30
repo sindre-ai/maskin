@@ -64,6 +64,7 @@ import {
 	type DriverWakeSource,
 	trackDriverWoken,
 } from '../lib/analytics/driver-woken-events'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { getLiveNextStep } from '../lib/next-steps'
 import { openLinks } from '../lib/relationship-links'
@@ -574,6 +575,9 @@ export class DriverWaker {
 			// A card with a default on silence is carried out by DecisionDefaultWake, which names the
 			// default. Waking the driver here too would start two runs for one card.
 			if (findDefaultOnSilenceOption(decision)) continue
+			// With ask-expiry on, a card that ran out is escalated and its driver woken by
+			// AskEscalation, so this scan leaves it alone and the driver is woken once.
+			if (isFlagEnabledForWorkspace(row.workspaceId, FLAGS.ASK_EXPIRY)) continue
 			await this.requestForExpiredCard({ ...row, id: Number(row.id) })
 		}
 	}

@@ -1481,6 +1481,22 @@ export function trackHandedOffStripShown(p: {
 	})
 }
 
+// The handoff card replaced the strip on web once the Threads pane shipped, so
+// the strip never renders on the chat page and `handed_off_strip_shown` cannot
+// fire there. `handoff_card_shown` is the card's impression: one per card in a
+// browser session, not per render. `firstSessionId` identifies the card (the
+// first handoff in its group) and `subAgentCount` is how many handoffs it shows.
+export function trackHandoffCardShown(p: {
+	firstSessionId: string
+	subAgentCount: number
+}): void {
+	trackEvent('handoff_card_shown', {
+		first_session_id: p.firstSessionId,
+		sub_agent_count: p.subAgentCount,
+		source: 'web',
+	})
+}
+
 export function trackHandedOffStripRowClicked(p: {
 	messageId: number
 	sessionId: string

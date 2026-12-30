@@ -1,8 +1,13 @@
 import { HandoffGroupCard } from '@/components/chat/handoff-group-card'
 import type { SpawnedSession } from '@/lib/api'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
+
+const shownMock = vi.fn()
+vi.mock('@/lib/analytics', () => ({
+	trackHandoffCardShown: (p: unknown) => shownMock(p),
+}))
 
 function session(id: string, overrides: Partial<SpawnedSession> = {}): SpawnedSession {
 	return {
@@ -29,6 +34,24 @@ const renderCard = (sessions: SpawnedSession[], onView = vi.fn()) =>
 	})
 
 describe('HandoffGroupCard', () => {
+	beforeEach(() => shownMock.mockClear())
+
+	it('counts a card once, with its first session id and handoff count, however often it renders', () => {
+		const sessions = [session('shown-a'), session('shown-b', { status: 'pending' })]
+		const { rerender, unmount } = renderCard(sessions)
+		rerender(<HandoffGroupCard workspaceId="ws-1" sessions={sessions} onViewThread={vi.fn()} />)
+		expect(shownMock).toHaveBeenCalledTimes(1)
+		expect(shownMock).toHaveBeenCalledWith({ firstSessionId: 'shown-a', subAgentCount: 2 })
+		unmount()
+		renderCard(sessions)
+		expect(shownMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('counts nothing when no handoff is in a showable state', () => {
+		renderCard([session('hidden-a', { status: 'stopped' })])
+		expect(shownMock).not.toHaveBeenCalled()
+	})
+
 	it('shows three handoffs as one card with a header and one row each', () => {
 		renderCard([
 			session('a'),
@@ -147,6 +170,10 @@ describe('HandoffGroupCard', () => {
 		const row = screen.getByRole('button', { name: /working$/ })
 		expect(row).toHaveTextContent('Reading the brief')
 		expect(screen.getByText('Working').className).toMatch(/text-brand/)
+		// The one Working mark: three bars before the word, no capsule or pill.
+		const mark = screen.getByText('Working')
+		expect(mark.querySelectorAll('[aria-hidden="true"] > span')).toHaveLength(3)
+		expect(mark.className).not.toMatch(/uppercase|font-mono|bg-/)
 	})
 
 	it('colours Waiting and Failed in the warning colour', () => {
