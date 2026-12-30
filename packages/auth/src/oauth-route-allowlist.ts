@@ -372,6 +372,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/actors/:id/access',
 	'GET /api/actors/:id/avatar',
 	'GET /api/link-previews/:token',
+	'GET /api/github-link-lookup',
 	'GET /api/actors/:id/objects',
 	'GET /api/actors/:id/working-now',
 	'GET /api/billing/daily-budget',
@@ -531,6 +532,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/sessions/:id/keychain-access-card',
 	'POST /api/sessions/:id/keychain-card',
 	'POST /api/sessions/:id/mcp-server-card',
+	// The web Restart button: no MCP tool calls it, so a Claude connector token stays refused.
+	'POST /api/sessions/:id/restart',
 	'POST /api/transcriptions',
 	'POST /api/transcriptions/files/:id',
 	'POST /api/voice-sessions',
@@ -539,6 +542,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/web-push/subscriptions',
 	'POST /api/webhooks/google-drive',
 	'POST /api/webhooks/x/:token',
+	// report_work: the attempt is the caller's own session, which a Claude connector token does not have.
+	'POST /api/work/report',
 	'POST /api/workspaces/:id/delete',
 	'PUT /api/billing/daily-budget',
 	'PUT /api/conversations/:id/messages/:messageId/reactions',

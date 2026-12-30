@@ -58,3 +58,23 @@ export function oauthClientLabel(clientId: string): McpClient {
 		return 'other'
 	}
 }
+
+/**
+ * Which outside tool to show as "via ..." on what this request writes, or null for no mark.
+ * A call made with an agent actor's own key is Maskin's own agent, and our own probe is not a
+ * person's tool, so neither is marked. The agent check must come from the actor the server
+ * resolved from the key, never from a header the caller sets. A connector token names its client
+ * through its grant; every other caller is read from the User-Agent, with `other` as the fallback.
+ */
+export function resolveViaClient(args: {
+	userAgent: string | null | undefined
+	oauthClient: McpClient | null | undefined
+	actorIsAgent: boolean
+}): Exclude<McpClient, 'maskin_probe'> | null {
+	if (args.actorIsAgent) return null
+	const client =
+		args.oauthClient && args.oauthClient !== 'other'
+			? args.oauthClient
+			: classifyMcpClient(args.userAgent)
+	return client === 'maskin_probe' ? null : client
+}

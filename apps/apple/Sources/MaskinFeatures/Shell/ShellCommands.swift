@@ -37,8 +37,9 @@ public struct ShellCommands: Commands {
 }
 
 extension AppRuntime {
-	/// Search is the trailing tab everywhere.
-	fileprivate func focusSearch() { selectedTab = .search }
+	/// Search is a sheet, not a tab: open it directly. Going through `selectedTab = .search` passed a value no tab
+	/// has to the tab bar for a moment, and the iPhone Cmd K press did nothing on the Mac run (MK-28).
+	func focusSearch() { presentation = .search }
 
 	/// The card selected in For you's detail column, when it is a decision with a recommended option
 	/// that can be taken back. An option that can't be undone keeps its on-card confirmation, so

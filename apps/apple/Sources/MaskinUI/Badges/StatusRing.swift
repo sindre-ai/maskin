@@ -39,10 +39,12 @@ public struct StatusRing: View {
 					.padding(6 * unit)
 			}
 			if stage == .done {
-				// The tick is cut out of the solid disc, so it shows the card behind it.
+				// The tick is drawn in the inverse of the ink (the card colour in each mode), not cut out of the disc:
+				// a cut-out came out as a plain disc in dark mode.
 				RingMark(stage: .done)
-					.stroke(color, style: StrokeStyle(lineWidth: 1.6 * unit, lineCap: .round, lineJoin: .round))
-					.blendMode(.destinationOut)
+					.stroke(
+						MaskinSurface.onInverse,
+						style: StrokeStyle(lineWidth: 1.6 * unit, lineCap: .round, lineJoin: .round))
 			} else if Self.hasMark(stage) {
 				RingMark(stage: stage)
 					.stroke(

@@ -2,6 +2,7 @@ import { PlanMeter } from '@/components/billing/plan-meter'
 import { usePlanPercentEnabled } from '@/components/billing/plan-percent-context'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { Skeleton } from '@/components/shared/loading-skeleton'
+import { useBillingUsageBreakdown } from '@/hooks/use-billing'
 import { usePlanUsage } from '@/hooks/use-plan-usage'
 import {
 	type WorkspaceModelUsage,
@@ -11,7 +12,7 @@ import {
 import type { BillingUsageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import {
-	costPercentOfPlan,
+	agentPercentOfHeadline,
 	formatPlanPercent,
 	periodEndLabel,
 	prospectingLineState,
@@ -156,38 +157,13 @@ function ProspectingLine({ usage }: { usage: BillingUsageResponse }) {
 	)
 }
 
-/** "N% of plan used" for the footer of the usage details. Nothing when no figure is known. */
-function PlanPercentTotal({ workspaceId }: { workspaceId: string }) {
-	const { state } = usePlanUsage(workspaceId)
-	return state ? <>{state.percent}% of plan used</> : null
-}
-
 /** "since 1 Oct · resets 1 Nov" — the billing period the usage figures cover. */
 export function billingPeriodLabel(usage: WorkspaceModelUsage): string {
 	return `since ${DAY_FORMAT.format(usage.periodStart)} · resets ${DAY_FORMAT.format(usage.resetsAt)}`
 }
 
-/**
- * "Usage details" list (mockup 2841–2858, v3 3l "By agent") — one row per agent
- * that ran this month, its share of the total, and the workspace total. The
- * mockup's usage-limit control below the rows has no endpoint to write to, so
- * it is not rendered.
- */
-export function BillingUsageDetails({
-	usage,
-	workspaceId,
-}: { usage: WorkspaceModelUsage; workspaceId: string }) {
-	const percentOn = usePlanPercentEnabled()
-	const summary = usage.isLoading
-		? 'loading…'
-		: usage.isError
-			? 'usage unavailable'
-			: usage.hasUsage
-				? `${usage.rows.length} agent${usage.rows.length === 1 ? '' : 's'} · ${usage.totalSessions} session${
-						usage.totalSessions === 1 ? '' : 's'
-					}`
-				: 'no agent sessions this month'
-
+/** The "Usage details" frame: heading, the By agent chip, a one-line summary and the body. */
+function UsageDetailsShell({ summary, children }: { summary: string; children: React.ReactNode }) {
 	return (
 		<section aria-labelledby="billing-usage-heading" className="border-t border-border pt-4">
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -201,66 +177,135 @@ export function BillingUsageDetails({
 				</span>
 				<span className="text-xs text-muted-foreground">{summary}</span>
 			</div>
-			<div className="pt-4">
-				<div className="pb-3 empty:hidden">
-					<IncompleteUsageNotice usage={usage} />
-				</div>
-				{usage.hasUsage ? (
-					<div className="rounded-xl border border-border px-4">
-						{percentOn ? (
-							<PlanPercentRows usage={usage} workspaceId={workspaceId} />
-						) : (
-							usage.rows.map((row) => (
-								<UsageRow
-									key={row.id}
-									row={row}
-									total={usage.totalCostUsd}
-									planPercent={undefined}
-								/>
-							))
-						)}
-						<div className="flex items-center gap-3 py-3">
-							<span className="min-w-0 flex-1 text-xs text-muted-foreground">
-								{percentOn
-									? 'Share of your plan used this month, by agent'
-									: 'Model usage as agents run · the cost each session reported'}
-							</span>
-							<span className="shrink-0 text-[12.5px] font-bold tabular-nums text-foreground">
-								{percentOn ? (
-									<PlanPercentTotal workspaceId={workspaceId} />
-								) : (
-									formatUsd(usage.totalCostUsd)
-								)}
-							</span>
-						</div>
-					</div>
-				) : (
-					<p className="rounded-xl border border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
-						{usage.isError
-							? "Couldn't load model usage, so there is nothing to break down. This is a loading failure, not an absence of usage."
-							: 'No agent has finished a session this month, so there is nothing to break down yet.'}
-					</p>
-				)}
-			</div>
+			<div className="pt-4">{children}</div>
 		</section>
 	)
 }
 
-/** One row per agent with its cost over the plan's limit. Rows stay in cost order (the hook sorts them). */
-function PlanPercentRows({
+/**
+ * "Usage details" list (mockup 2841–2858, v3 3l "By agent") — one row per agent
+ * that ran this month, its share of the total, and the workspace total. The
+ * mockup's usage-limit control below the rows has no endpoint to write to, so
+ * it is not rendered.
+ */
+export function BillingUsageDetails({
 	usage,
 	workspaceId,
 }: { usage: WorkspaceModelUsage; workspaceId: string }) {
-	const { usage: billing } = usePlanUsage(workspaceId)
-	const capCents = billing?.hard_cap_usd_cents ?? null
-	return usage.rows.map((row) => (
-		<UsageRow
-			key={row.id}
-			row={row}
-			total={usage.totalCostUsd}
-			planPercent={costPercentOfPlan(row.costUsd, capCents)}
-		/>
-	))
+	const percentOn = usePlanPercentEnabled()
+	if (percentOn) return <PlanPercentDetails workspaceId={workspaceId} />
+
+	const summary = usage.isLoading
+		? 'loading…'
+		: usage.isError
+			? 'usage unavailable'
+			: usage.hasUsage
+				? `${usage.rows.length} agent${usage.rows.length === 1 ? '' : 's'} · ${usage.totalSessions} session${
+						usage.totalSessions === 1 ? '' : 's'
+					}`
+				: 'no agent sessions this month'
+
+	return (
+		<UsageDetailsShell summary={summary}>
+			<div className="pb-3 empty:hidden">
+				<IncompleteUsageNotice usage={usage} />
+			</div>
+			{usage.hasUsage ? (
+				<div className="rounded-xl border border-border px-4">
+					{usage.rows.map((row) => (
+						<UsageRow key={row.id} row={row} total={usage.totalCostUsd} planPercent={undefined} />
+					))}
+					<div className="flex items-center gap-3 py-3">
+						<span className="min-w-0 flex-1 text-xs text-muted-foreground">
+							Model usage as agents run · the cost each session reported
+						</span>
+						<span className="shrink-0 text-[12.5px] font-bold tabular-nums text-foreground">
+							{formatUsd(usage.totalCostUsd)}
+						</span>
+					</div>
+				</div>
+			) : (
+				<p className="rounded-xl border border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
+					{usage.isError
+						? "Couldn't load model usage, so there is nothing to break down. This is a loading failure, not an absence of usage."
+						: 'No agent has finished a session this month, so there is nothing to break down yet.'}
+				</p>
+			)}
+		</UsageDetailsShell>
+	)
+}
+
+/**
+ * The percent view of the list. It reads the server's by-agent split of the same period and
+ * the same session rows the headline counts, so the rows are slices of the headline percent
+ * and add up to it. Rows past the top ten are folded into one "Other agents" row.
+ */
+function PlanPercentDetails({ workspaceId }: { workspaceId: string }) {
+	const { state, usage: billing } = usePlanUsage(workspaceId)
+	const breakdown = useBillingUsageBreakdown(workspaceId)
+	const split = breakdown.data?.by_agent
+	const used = breakdown.data?.usd_cents_used ?? 0
+	const rows = split
+		? [
+				...split.rows.map((r) => ({
+					key: r.id ?? r.name,
+					id: r.id,
+					name: r.name,
+					cents: r.usd_cents,
+				})),
+				...(split.other_usd_cents > 0
+					? [{ key: 'other', id: null, name: 'Other agents', cents: split.other_usd_cents }]
+					: []),
+			]
+		: []
+	const agentCount = split ? split.rows.length : 0
+	const summary = breakdown.isPending
+		? 'loading…'
+		: breakdown.isError
+			? 'usage unavailable'
+			: rows.length > 0
+				? `${agentCount} agent${agentCount === 1 ? '' : 's'}`
+				: 'no agent sessions this period'
+
+	return (
+		<UsageDetailsShell summary={summary}>
+			{rows.length > 0 ? (
+				<div className="rounded-xl border border-border px-4">
+					{rows.map((row) => (
+						<UsageRow
+							key={row.key}
+							row={{
+								id: row.id ?? row.key,
+								name: row.name,
+								type: 'agent',
+								costUsd: 0,
+								sessions: 0,
+								tokens: 0,
+							}}
+							total={0}
+							planPercent={agentPercentOfHeadline(row.cents, used, state?.percent)}
+						/>
+					))}
+					<div className="flex items-center gap-3 py-3">
+						<span className="min-w-0 flex-1 text-xs text-muted-foreground">
+							{billing?.period_start
+								? 'Share of your plan used this period, by agent'
+								: 'Share of your plan used, by agent'}
+						</span>
+						<span className="shrink-0 text-[12.5px] font-bold tabular-nums text-foreground">
+							{state ? `${state.percent}% of plan used` : null}
+						</span>
+					</div>
+				</div>
+			) : breakdown.isPending ? null : (
+				<p className="rounded-xl border border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
+					{breakdown.isError
+						? "Couldn't load model usage, so there is nothing to break down. This is a loading failure, not an absence of usage."
+						: 'No agent has finished a session this period, so there is nothing to break down yet.'}
+				</p>
+			)}
+		</UsageDetailsShell>
+	)
 }
 
 /**
@@ -288,15 +333,16 @@ function UsageRow({
 						{percentOnly ? formatPlanPercent(planPercent ?? null) : formatUsd(row.costUsd)}
 					</span>
 				</div>
-				<span className="block text-[11px] text-muted-foreground">
-					{row.sessions} session{row.sessions === 1 ? '' : 's'}
-					{percentOnly ? '' : ` · ${compactTokens.format(row.tokens)} tokens`}
-				</span>
+				{percentOnly ? null : (
+					<span className="block text-[11px] text-muted-foreground">
+						{`${row.sessions} session${row.sessions === 1 ? '' : 's'} · ${compactTokens.format(row.tokens)} tokens`}
+					</span>
+				)}
 				<span
 					className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"
 					title={
 						percentOnly
-							? `${formatPlanPercent(planPercent ?? null)} of your plan this month`
+							? `${formatPlanPercent(planPercent ?? null)} of your plan this period`
 							: `${pct}% of this month's model usage`
 					}
 				>

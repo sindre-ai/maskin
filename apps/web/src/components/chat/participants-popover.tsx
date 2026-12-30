@@ -70,7 +70,7 @@ export function ParticipantsPopover({
 		if (actorType === 'agent') {
 			if (!workingById.has(actorId)) return 'Idle'
 			const activity = workingById.get(actorId)
-			return activity ? `Working now · ${activity}` : 'Working now'
+			return activity ? `Working · ${activity}` : 'Working'
 		}
 		const role = roleByActorId.get(actorId)
 		return role ? role.charAt(0).toUpperCase() + role.slice(1) : 'Member'

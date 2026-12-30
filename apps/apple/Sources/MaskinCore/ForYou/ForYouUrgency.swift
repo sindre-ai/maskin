@@ -34,11 +34,17 @@ public struct ForYouUrgency: Equatable, Sendable {
 	/// The chip for a card, or nil. `agent` is the one who raised it, named in "Blocking {agent}".
 	/// Only what the data carries: the object's `blocked` status, a "due 15 Oct" in the agent's own
 	/// words, and how long the card has waited.
-	public static func make(for card: ForYouCard, agent: String?, now: Date = Date()) -> ForYouUrgency? {
+	/// `dueDates` is the store's memory of what each card's text held, so a rebuild of the feed does
+	/// not search every card's text again (Sentry MASKIN-IOS-10).
+	public static func make(
+		for card: ForYouCard, agent: String?, now: Date = Date(), dueDates: ForYouDueDateCache? = nil
+	) -> ForYouUrgency? {
 		if let blocking = blocking(for: card, agent: agent) { return blocking }
 		let text = [card.decision?.summary, card.decision?.ask, card.mention?.content]
 			.compactMap { $0 }.joined(separator: " ")
-		if let due = dueDate(in: text) { return ForYouUrgency(kind: .due, text: "Due \(due)") }
+		let due: String?
+		if let dueDates { due = dueDates.dueDate(for: card.id, in: text) } else { due = dueDate(in: text) }
+		if let due { return ForYouUrgency(kind: .due, text: "Due \(due)") }
 		if let waited = ForYouFormat.waitingNote(since: card.latestActivityAt, now: now) {
 			return ForYouUrgency(kind: .waiting, text: waited)
 		}
@@ -54,9 +60,34 @@ public struct ForYouUrgency: Equatable, Sendable {
 
 	/// "due 15 Oct" in free text, matched the way the design matches it.
 	static func dueDate(in text: String) -> String? {
-		guard let range = text.range(of: #"[Dd]ue (\d{1,2} [A-Z][a-z]{2})\b"#, options: .regularExpression)
+		// Most text has no "due" at all. A plain literal search is far cheaper than the regex pass,
+		// and every match of the pattern holds "ue ", so nothing it would find is skipped.
+		guard text.range(of: "ue ", options: .literal) != nil,
+			let range = text.range(of: #"[Dd]ue (\d{1,2} [A-Z][a-z]{2})\b"#, options: .regularExpression)
 		else { return nil }
 		return String(text[range].dropFirst(4))
+	}
+}
+
+/// What `ForYouUrgency.dueDate(in:)` found in each card's text, kept while the text stays the same.
+/// The feed is rebuilt on every change to a card, a decision or a deferral, and each build used to
+/// search every card's text again on the main thread. Held by the store, which is main-actor.
+public final class ForYouDueDateCache {
+	private var found: [String: (text: String, due: String?)] = [:]
+	/// How many times a text was actually searched. Tests use it to prove a rebuild reuses the answer.
+	private(set) var searchCount = 0
+	/// Cards come and go, so the memory is cleared rather than grown without bound.
+	private static let limit = 500
+
+	public init() {}
+
+	func dueDate(for id: String, in text: String) -> String? {
+		if let hit = found[id], hit.text == text { return hit.due }
+		searchCount += 1
+		let due = ForYouUrgency.dueDate(in: text)
+		if found.count >= Self.limit { found.removeAll() }
+		found[id] = (text, due)
+		return due
 	}
 }
 

@@ -32,6 +32,7 @@ const ALL_TOOL_NAMES = [
 	'schedule_next_step',
 	'update_next_step',
 	'record_go_ahead',
+	'report_work',
 	'take_back_go_ahead',
 	'skip_done_when',
 	'list_objects',

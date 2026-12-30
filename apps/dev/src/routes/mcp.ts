@@ -15,7 +15,12 @@ import { firmLookupsAvailable } from '@prospekt/api/firm-lookup/register-adapter
 import { eq } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 import { parseMcpApiError } from '../lib/analytics/file-events'
-import { type McpClient, classifyMcpClient, oauthClientLabel } from '../lib/analytics/mcp-client'
+import {
+	type McpClient,
+	classifyMcpClient,
+	oauthClientLabel,
+	resolveViaClient,
+} from '../lib/analytics/mcp-client'
 import {
 	LEGACY_HANDSHAKE_METHOD,
 	MODERN_HANDSHAKE_METHOD,
@@ -247,6 +252,15 @@ app.post('/', async (c) => {
 		// Only a Claude connector token (mat_) needs it: the API accepts such a token solely on
 		// calls that carry this per-process secret, which keeps it usable through /mcp alone.
 		forwardMarker: apiKey.startsWith('mat_') ? getMcpForwardMarker() : undefined,
+		// Which outside tool is writing, so the app can show "via Claude" on what it saves.
+		viaClient:
+			resolveViaClient({
+				userAgent: c.req.header('User-Agent'),
+				oauthClient: lookup.status === 'resolved' ? lookup.actor.oauthClient : null,
+				// From the actor the key resolved to, not from a header: a person's actor always
+				// gets a mark, and a lookup that failed does not switch it off.
+				actorIsAgent: lookup.status === 'resolved' && lookup.actor.actorType === 'agent',
+			}) ?? undefined,
 	}
 	const mcpServer = createMcpServer(mcpConfig)
 	const transport = new StreamableHTTPServerTransport({

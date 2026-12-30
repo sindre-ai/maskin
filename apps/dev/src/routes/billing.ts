@@ -29,6 +29,7 @@ import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import {
 	getConnectedLinkedInIdentityCount,
+	getLinkedInIdentityUnitPrice,
 	resolveLinkedInIdentityAddon,
 } from '../lib/linkedin-addon'
 import { getWorkspacePlanUsdCentsUsage } from '../lib/llm-routing'
@@ -36,6 +37,7 @@ import {
 	billingAfterCancel,
 	cancelActivePaidSubscription,
 	hasActivePaidPlan,
+	hasChargingSubscription,
 } from '../lib/llm-source-mutex'
 import { logger } from '../lib/logger'
 import { requestClientIp } from '../lib/oauth-server/client-ip'
@@ -50,6 +52,7 @@ import {
 	getStripeClient,
 	readStripeEnv,
 } from '../lib/stripe'
+import { readStripeTrial } from '../lib/stripe-trial'
 import {
 	TrialCardAlreadyUsedError,
 	TrialCardError,
@@ -140,6 +143,10 @@ const checkoutRoute = createRoute({
 			description: 'Workspace not found',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		409: {
+			description: 'The workspace already has a live subscription; manage it in the billing portal',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 		500: {
 			description: 'Stripe misconfigured or upstream failure',
 			content: { 'application/json': { schema: errorSchema } },
@@ -147,14 +154,33 @@ const checkoutRoute = createRoute({
 	},
 })
 
-// The LinkedIn Identity add-on line — $49/connected-identity/month, gated on
-// ≥1 connected `linkedin-unipile` credential. Null when no identities are
-// connected or the workspace is enterprise; see `../lib/linkedin-addon.ts`.
+// The Stripe trial of a subscription: when it ends and the first charge, as Stripe reports it.
+const stripeTrialSchema = z
+	.object({
+		ends_at: z.number().int().positive(),
+		first_charge: z
+			.object({
+				amount_minor: z.number().int(),
+				amount_excl_tax_minor: z.number().int(),
+				currency: z.string(),
+			})
+			.nullable(),
+	})
+	.nullable()
+
+// The LinkedIn Identity add-on line — per-connected-identity monthly price as
+// Stripe charges it (read from the configured Stripe Price), gated on ≥1
+// connected `linkedin-unipile` credential. Null when no identities are
+// connected or the workspace is enterprise; the price fields are null when the
+// Stripe price cannot be read. See `../lib/linkedin-addon.ts`.
 const linkedinIdentityAddonSchema = z
 	.object({
 		count: z.number().int().nonnegative(),
-		unit_price_usd_cents: z.number().int().positive(),
-		monthly_total_usd_cents: z.number().int().nonnegative(),
+		unit_price_cents: z.number().int().positive().nullable(),
+		currency: z.string().nullable(),
+		monthly_total_cents: z.number().int().nonnegative().nullable(),
+		// The free trial on the add-on's own Stripe subscription, same shape as the plan's `trial`.
+		trial: stripeTrialSchema,
 	})
 	.nullable()
 
@@ -188,6 +214,10 @@ const usageResponseSchema = z.object({
 			lookups_wait: z.boolean(),
 		})
 		.nullable(),
+	// A paid plan that starts with a Stripe trial: when the trial ends and what the first charge is,
+	// as Stripe reports it. Null when the subscription is not trialing. The status above still reads
+	// active for such a workspace; this is what tells the page it is a trial.
+	trial: stripeTrialSchema,
 })
 
 const usageRoute = createRoute({
@@ -443,7 +473,7 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 			: 0
 
 	// LinkedIn Identity add-on line. Shown when ≥1 `linkedin-unipile`
-	// credential row is connected. Deliberately DOES NOT touch `usdCentsUsed` — the $49
+	// credential row is connected. Deliberately DOES NOT touch `usdCentsUsed` — the
 	// per-connected-identity/month price is a separate SKU line that must not
 	// flow into the inference-token ledger (see bet §Pricing). Enterprise
 	// workspaces skip the count query.
@@ -465,9 +495,18 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 	const linkedinIdentityAddon = resolveLinkedInIdentityAddon({
 		connectedCount: linkedinConnectedCount,
 		exempt: linkedinExempt,
+		// Only asks Stripe when there is a line to price.
+		unitPrice: linkedinConnectedCount > 0 ? await getLinkedInIdentityUnitPrice() : null,
+		// The add-on's own subscription, when it has one. An add-on that is an item on the plan
+		// subscription shares the plan's trial, which the plan line already shows.
+		trial:
+			linkedinConnectedCount > 0
+				? await readStripeTrialForSubscription(billing?.linkedin_addon_subscription_id)
+				: null,
 	})
 
 	const prospecting = await readProspectingUsage(db, workspaceId, billing)
+	const stripeTrial = await readTrialForUsage(plan, billing?.stripe_subscription_id)
 
 	logger.info('Billing usage read', {
 		workspaceId,
@@ -501,7 +540,26 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		linkedin_identity_addon: linkedinIdentityAddon,
 		trial_state: billing?.trial_state ?? null,
 		prospecting,
+		trial: stripeTrial,
 	}
+}
+
+// The Stripe trial of a paid plan, for the Billing page. Free and Enterprise have no Stripe plan
+// subscription to read, and a missing Stripe setup (local dev) simply shows no trial.
+async function readTrialForUsage(plan: string, subscriptionId: string | null | undefined) {
+	if (plan === 'trial' || plan === 'enterprise') return null
+	return readStripeTrialForSubscription(subscriptionId)
+}
+
+async function readStripeTrialForSubscription(subscriptionId: string | null | undefined) {
+	if (!subscriptionId) return null
+	let stripe: ReturnType<typeof getStripeClient>
+	try {
+		stripe = getStripeClient(readStripeEnv())
+	} catch {
+		return null
+	}
+	return readStripeTrial(stripe, subscriptionId)
 }
 
 app.openapi(usageRoute, async (c) => {
@@ -712,6 +770,27 @@ app.openapi(checkoutRoute, async (c) => {
 	const existingCustomerId = settingsParse.success
 		? (settingsParse.data.billing?.stripe_customer_id ?? null)
 		: null
+
+	// A checkout always starts a new Stripe subscription and nothing cancels the old one, so a
+	// workspace that already pays would be billed twice. Plan changes on a live subscription go
+	// through the billing portal. Incomplete is left out on purpose: that first payment never
+	// went through, and the person has to be able to try again.
+	// Read from the raw settings, not the parsed copy, so a settings blob that fails the parse cannot skip it.
+	const currentSettings = (workspace.settings ?? {}) as WorkspaceSettings
+	if (hasChargingSubscription(currentSettings)) {
+		logger.warn('Checkout refused: workspace already has a live subscription', {
+			workspaceId,
+			plan,
+			status: currentSettings.billing?.status,
+		})
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				'This workspace already has a subscription. Manage or cancel your plan in billing instead of starting a new one, so you are not billed twice.',
+			),
+			409,
+		)
+	}
 
 	let stripeEnv: ReturnType<typeof readStripeEnv>
 	try {

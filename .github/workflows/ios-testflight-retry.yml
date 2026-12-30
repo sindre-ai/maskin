@@ -4,13 +4,21 @@ name: iOS TestFlight retry
 # queued job ("The job was not acquired by Runner of type hosted even after multiple attempts") and marks
 # it cancelled, with no runner and no steps. That stranded the Apple TV job of the 1.6.0 bump (24 Dec) and
 # the iPhone job of the 1.6.1 bump (26 Dec). Nothing is wrong with the repo, the labels or billing, and a
-# job that never started costs nothing.
+# job that never started costs nothing. The 15 minutes is GitHub's own timeout, not ours: xcode-27 is a
+# GitHub hosted label, and macos-26 jobs strand the same way.
 #
 # This workflow runs when an "iOS TestFlight" run ends in anything but success. It looks at the jobs of
 # that run. Only a job that was cancelled without ever getting a runner counts as stranded; a build that
 # started and failed (Apple refused the upload, a compile error) is never retried here, so a bad build does
 # not burn a second hour of Mac time. When something is stranded it waits 5 minutes, then reruns the failed
-# jobs of the run (the stranded one and what depends on it), at most 3 times per run (run attempts 1 to 3).
+# jobs of the run (the stranded one and what depends on it), at most 3 times per run (reruns are run
+# attempts 2 to 4).
+#
+# Alert: when the last attempt (4) still ends with a stranded job, the retries are used up and nothing
+# else will send the build. The job then opens one GitHub issue (labelled iOS, one per run) and fails, so
+# the run shows red and GitHub sends its failure mail. Worst case that is about 1 hour 20 minutes after
+# the push (4 x 15 minutes waiting, 3 x 5 minutes pause), inside the 3 hour target for a version in review.
+# To send the version by hand, run "iOS TestFlight" again from Actions (re-run failed jobs).
 #
 # Needs no secrets. Runs on Linux for a few seconds. To stop it, disable this workflow in Actions.
 
@@ -22,10 +30,11 @@ on:
 permissions:
   actions: write
   contents: read
+  issues: write
 
 jobs:
   retry:
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 5
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -33,6 +42,9 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN_ID: ${{ github.event.workflow_run.id }}
       RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+      RUN_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - name: Rerun jobs that never got a Mac
         run: |
@@ -44,6 +56,22 @@ jobs:
             exit 0
           fi
           echo "Stranded without a runner (attempt $RUN_ATTEMPT): $stranded"
+
+          if [ "$RUN_ATTEMPT" -ge 4 ]; then
+            title="iOS TestFlight: Mac job never started, retries used up (run $RUN_ID)"
+            existing=$(gh issue list --state open --search "\"run $RUN_ID\" in:title" --json number --jq '.[0].number // empty')
+            if [ -z "$existing" ]; then
+              gh issue create --title "$title" --label iOS --body "The Mac job never got a runner on any of $RUN_ATTEMPT attempts (GitHub gave up after about 15 minutes each time). Stranded: $stranded.
+
+          Run: $RUN_URL
+          Commit: $RUN_SHA ($RUN_TITLE)
+
+          Nothing was uploaded to TestFlight and nothing was sent to App Review for this commit. If it was a version bump, re-run the failed jobs from the run page, or start iOS TestFlight by hand. A daily scheduled run only submits a version that already has a build, so it will not fix this by itself."
+            fi
+            echo "::error::Run $RUN_ID: Mac job never started after $RUN_ATTEMPT attempts ($stranded). Issue opened."
+            exit 1
+          fi
+
           sleep 300
           gh run rerun "$RUN_ID" --failed
           echo "::notice::Reran the failed jobs of run $RUN_ID (stranded: $stranded)."
