@@ -100,6 +100,25 @@ describe('Packaging compliance flow definition', () => {
 		expect(prompt).toMatch(/no legal advice/i)
 	})
 
+	it('files every declaration draft with the compliance_declaration kind, never a send kind', () => {
+		const skill = PACKAGING_COMPLIANCE_SKILL_IDS.map(getSkillData).find(
+			(s) => s.name === 'packaging-register-and-drafts',
+		)
+		const content = skill?.content ?? ''
+		const declarationStep = content.slice(
+			content.indexOf('## 5. Declaration draft'),
+			content.indexOf('## 6. Report'),
+		)
+		expect(declarationStep).toMatch(/metadata\.kind\*\* set to \*\*compliance_declaration\*\*/)
+		expect(declarationStep).toMatch(/Never use a send kind/)
+		// The supplier request is a different draft and keeps no declaration kind.
+		const requestStep = content.slice(
+			content.indexOf('## 4. Supplier request draft'),
+			content.indexOf('## 5. Declaration draft'),
+		)
+		expect(requestStep).not.toContain('compliance_declaration')
+	})
+
 	// This bundle is a template for any workspace: nothing in it may name the company, people or
 	// ids it was derived from, carry a date, or carry a source id.
 	it('carries no workspace-specific text and no credentials', () => {
