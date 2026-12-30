@@ -13,6 +13,10 @@ const da = import.meta.glob<Record<string, string>>('../../locales/leftovers/*.d
 
 const groupOf = (path: string) => path.replace(/^.*\/(.+)\.(en|da)\.json$/, '$1')
 
+// English picks "a" or "an" with an article slot. Danish has no such slot, so it is left out of the
+// parity check. Every other slot must match in both languages.
+const ENGLISH_ONLY_SLOTS = new Set(['article'])
+
 describe('leftovers wording', () => {
 	it('has a Danish file for every English file and the other way round', () => {
 		expect(Object.keys(da).map(groupOf).sort()).toEqual(Object.keys(en).map(groupOf).sort())
@@ -26,7 +30,10 @@ describe('leftovers wording', () => {
 			expect(Object.keys(danish).sort()).toEqual(Object.keys(english).sort())
 			for (const [key, value] of Object.entries(danish)) {
 				expect(value.trim(), key).not.toBe('')
-				const slots = (text: string) => [...text.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1])
+				const slots = (text: string) =>
+					[...text.matchAll(/\{\{\s*(\w+)\s*\}\}/g)]
+						.map((m) => m[1])
+						.filter((slot) => !ENGLISH_ONLY_SLOTS.has(slot))
 				expect(new Set(slots(value)), key).toEqual(new Set(slots(english[key] ?? '')))
 			}
 		})
