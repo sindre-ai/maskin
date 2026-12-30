@@ -20,8 +20,11 @@ public struct MaskinComposerConfig {
 	public var showsMic = true
 	/// False for the Hold reason field, whose sheet commits the text.
 	public var showsSend = true
-	/// Where a live conversation can start: the "Live conversation" row of the + menu.
+	/// Where a live conversation can start. By default the "Live conversation" row of the + menu; with `liveAsDisc`
+	/// a black waveform disc beside dictation instead (spec: the disc in a chat with one agent, the + menu row
+	/// where a room has several).
 	public var goLive: (() -> Void)? = nil
+	public var liveAsDisc = false
 	/// People and agents the `@` popover offers for a query.
 	public var suggestions: (String) -> [ChatParticipant] = { _ in [] }
 	/// Who is already in the conversation: the popover lists them first.
@@ -47,8 +50,9 @@ public struct MaskinComposerConfig {
 		suggestions: @escaping (String) -> [ChatParticipant] = { _ in [] }, inConversation: Set<String> = [],
 		roster: MentionRoster? = nil, onFocusChange: ((Bool) -> Void)? = nil,
 		onPlus: (() -> Void)? = nil, onMic: (() -> Void)? = nil, slash: SlashSource? = nil,
-		offersExpand: Bool = false
+		offersExpand: Bool = false, liveAsDisc: Bool = false
 	) {
+		self.liveAsDisc = liveAsDisc
 		self.slash = slash
 		self.offersExpand = offersExpand
 		self.variant = variant
@@ -322,8 +326,27 @@ struct MaskinComposer: View {
 				ComposerDictationDone(action: finishDictation)
 			} else {
 				lastSlotButton
+				if showsLiveDisc { liveDisc }
 			}
 		}
+	}
+
+	/// The black Live disc beside dictation: only while the bar is at rest (empty, nothing working).
+	private var showsLiveDisc: Bool {
+		ComposerLiveDisc.isShown(
+			asDisc: config.liveAsDisc, offersLive: config.goLive != nil, hasContent: model.hasContent,
+			busy: busy && onStop != nil)
+	}
+
+	private var liveDisc: some View {
+		ComposerCircleButton(
+			symbol: "waveform", fill: MaskinSurface.inverse, foreground: MaskinSurface.onInverse, label: "Live",
+			weight: .semibold
+		) {
+			MaskinHaptics.play(.selection)
+			config.goLive?()
+		}
+		.transition(.opacity)
 	}
 
 	// MARK: Field
@@ -468,7 +491,8 @@ struct MaskinComposer: View {
 
 	private var micButton: some View {
 		ComposerCircleButton(
-			symbol: "mic", fill: MaskinSurface.inverse, foreground: MaskinSurface.onInverse, label: "Dictate",
+			symbol: "mic", fill: showsLiveDisc ? Color.clear : MaskinSurface.inverse,
+			foreground: showsLiveDisc ? MaskinColor.ink3 : MaskinSurface.onInverse, label: "Dictate",
 			weight: .regular
 		) {
 			MaskinHaptics.play(.selection)
@@ -501,10 +525,10 @@ struct MaskinComposer: View {
 		#if os(iOS)
 		ComposerAttachAction.available(
 			hasCamera: CameraPicker.isAvailable, canScan: DocumentScanner.isAvailable, clipboardHasImage: UIPasteboard.general.hasImages,
-			showsFormatting: showsFormatting, offersLive: config.goLive != nil)
+			showsFormatting: showsFormatting, offersLive: config.goLive != nil && !config.liveAsDisc)
 		#else
 		ComposerAttachAction.available(
-			hasCamera: false, clipboardHasImage: false, showsFormatting: showsFormatting, offersLive: config.goLive != nil)
+			hasCamera: false, clipboardHasImage: false, showsFormatting: showsFormatting, offersLive: config.goLive != nil && !config.liveAsDisc)
 		#endif
 	}
 

@@ -12,7 +12,7 @@ public enum ThreadItem: Identifiable, Equatable, Sendable {
 	case handoff([HandoffEntry])
 	/// A live call: one card holding every line of the call, which the thread does not also show as bubbles.
 	case liveCall(LiveCallCard)
-	/// Where a live call started or ended: `LIVE MEETING · STARTED 14:02`.
+	/// Where a live call started or ended: `Live call started 14:02`.
 	case callDivider(LiveCallDivider)
 	/// Something the agent did during a live call: a row of its own, in message order beside the
 	/// call's card rather than inside it.

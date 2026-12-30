@@ -20,6 +20,7 @@ const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 export const CONTOSO_ROOM = {
 	n: 304,
 	title: 'Contoso renewal',
+	topical: true,
 	with: [CHIEF.id],
 	unread: 0,
 	snippet: 'Draft the counter offer for Contoso.',
@@ -28,13 +29,14 @@ export const CONTOSO_ROOM = {
 	at: 2 * DAY + 30,
 }
 
-// Two chats for the Chats list gestures (MK-23 to MK-25). Two agents each, so the row reads their names; the
-// tests find the row by its preview line (the title is not on screen). Old enough to sort below the other chats.
+// Two chats for the Chats list gestures (MK-23 to MK-25). Topical chats with two agents each, so the row leads with
+// the subject and the agent names sit under it; the tests find the row by its subject (a row has no preview line). Old enough to sort below the other chats.
 // The second one stopped, as the real list sends it (`error` with a reason and the person's last message id), which offers the Retry swipe.
 export const GESTURE_ROOMS = [
 	{
 		n: 305,
 		title: 'Gesture check',
+		topical: true,
 		with: [OUTREACH_ID, CHIEF_ID],
 		unread: 1,
 		snippet: 'Nothing to do here, swipe me.',
@@ -44,6 +46,7 @@ export const GESTURE_ROOMS = [
 	{
 		n: 306,
 		title: 'Stalled run',
+		topical: true,
 		with: [OUTREACH_ID, CHIEF_ID],
 		unread: 0,
 		snippet: 'Working on the Contoso counter offer.',
