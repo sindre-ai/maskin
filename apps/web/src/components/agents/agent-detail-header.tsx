@@ -6,6 +6,7 @@ import {
 } from '@/components/agents/agent-portrait-card'
 import { AgentTags } from '@/components/agents/agent-tags'
 import { ActorAvatar, getActorInitials } from '@/components/shared/actor-avatar'
+import { EditLockToggle } from '@/components/shared/edit-lock-toggle'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
@@ -97,6 +98,17 @@ export function AgentDetailHeader({
 					<span className="text-[13px]">
 						<AgentStatusPill status={portrait} pulse />
 					</span>
+					<EditLockToggle
+						itemLabel="agent"
+						locked={agent.edit_locked === true}
+						pending={updateActor.isPending}
+						onChange={(next) =>
+							updateActor.mutate(
+								{ id: agent.id, data: { edit_locked: next } },
+								{ onError: () => toast.error(`Couldn't change the lock for ${agent.name}`) },
+							)
+						}
+					/>
 				</div>
 				{showOwns && (
 					<p className="flex items-baseline gap-1.5 text-[15px] text-muted-foreground">
