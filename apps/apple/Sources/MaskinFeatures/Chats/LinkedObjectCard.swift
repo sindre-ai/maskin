@@ -150,11 +150,7 @@ struct LinkedObjectCard: View {
 	private var topRow: some View {
 		HStack(spacing: MaskinSpace.s5) {
 			tile
-			Text(object.kindLabel.uppercased())
-				.maskinText(.microLabel)
-				.tracking(ChatType.mono11Tracking)
-				.foregroundStyle(MaskinColor.ink4)
-				.lineLimit(1)
+			LinkedEyebrow(text: object.kindLabel)
 			Spacer(minLength: 0)
 			badge
 			// Room for the fold button, which sits above this corner.
@@ -180,11 +176,21 @@ struct LinkedObjectCard: View {
 		}
 	}
 
+	/// The owner row: initials avatar and name, no label, and the Working mark while an agent is on the item.
+	/// Priority and the update time are not on the face.
+	@ViewBuilder
 	private var bottomBlock: some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			if let priority = object.priority { fact(label: "Priority", value: priority) }
-			Rectangle().fill(MaskinSurface.line).frame(height: 1)
-			footer
+		if stacked {
+			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
+				owner
+				working
+			}
+		} else {
+			HStack(spacing: MaskinSpace.s4) {
+				owner
+				Spacer(minLength: 0)
+				working
+			}
 		}
 	}
 
@@ -211,45 +217,6 @@ struct LinkedObjectCard: View {
 		.accessibilityLabel("Status \(MaskinStatus.label(for: object.status))")
 	}
 
-	@ViewBuilder
-	private func fact(label: String, value: String) -> some View {
-		let labelText = Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink5)
-		let valueText = Text(value).maskinText(.caption).foregroundStyle(MaskinColor.ink2).lineLimit(1)
-		if stacked {
-			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				labelText
-				valueText
-			}
-		} else {
-			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s0) {
-				labelText.frame(width: Self.factLabelWidth, alignment: .leading)
-				valueText
-				Spacer(minLength: 0)
-			}
-		}
-	}
-
-	/// The fixed column the facts' labels sit in.
-	private static let factLabelWidth: CGFloat = 90
-
-	@ViewBuilder
-	private var footer: some View {
-		if stacked {
-			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-				owner
-				updated
-				working
-			}
-		} else {
-			HStack(spacing: MaskinSpace.s4) {
-				owner
-				Spacer(minLength: 0)
-				updated
-				working
-			}
-		}
-	}
-
 	private var owner: some View {
 		let actor = store?.owner(for: object.ownerID)
 		let actorsKnown = store?.actorsByID.isEmpty == false
@@ -271,17 +238,6 @@ struct LinkedObjectCard: View {
 	@ViewBuilder
 	private var working: some View {
 		if object.isWorking { WorkingMark() }
-	}
-
-	@ViewBuilder
-	private var updated: some View {
-		if let date = object.updatedAt {
-			HStack(spacing: MaskinSpace.s1) {
-				Text("Updated")
-				RelativeTime(date, style: .compact)
-			}
-			.maskinText(.caption).foregroundStyle(MaskinColor.ink5).lineLimit(1)
-		}
 	}
 
 	private var foldButton: some View {
