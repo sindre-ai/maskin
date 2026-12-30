@@ -497,18 +497,17 @@ final class MustKeepMoreTests: XCTestCase {
 		expectExists(app.staticTexts["Workspaces"], "Switch opens the workspace picker", dump: "mk20-picker", timeout: 10)
 	}
 
-	// MARK: MK-22 Agents button in the Chats header
+	// MARK: MK-22 No Agents button in the Chats header
 
-	/// The Chats header has an Agents button that opens the list of all agents; an open chat's header has no
-	/// Agents button and no Threads button (Threads opens from the Chats list: MK-11).
-	func testMK22_ChatsHeaderAgentsButtonOpensAgents() throws {
+	/// The Chats header has no Agents button (Sebastian removed it on 28 Dec); the list of all agents is
+	/// one tap away in the profile menu. An open chat's header has no Agents button and no Threads button
+	/// (Threads opens from the Chats list: MK-11).
+	func testMK22_ChatsHeaderHasNoAgentsButton() throws {
 		let tab = app.tabBars.buttons["Chats"]
 		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
 		tab.tap()
-		let agents = app.buttons["Agents"].firstMatch
-		expectExists(agents, "the Chats header offers an Agents button", dump: "mk22-button", timeout: 10)
-		agents.tap()
-		expectExists(anyLabel(containing: "Outreach"), "Agents lists the workspace's agents", dump: "mk22-list", timeout: 15)
+		XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "the Chats header is on screen")
+		XCTAssertFalse(app.navigationBars.buttons["Agents"].firstMatch.exists, "the Chats header has no Agents button")
 	}
 
 	/// The chat header has no Agents button and no Threads button.
