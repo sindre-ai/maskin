@@ -47,7 +47,6 @@ export const FLAGS = {
 	 */
 	MCP_VIA_LABEL: 'mcp-via-label',
 	/**
-	/**
 	 * Gates an expiry on every ask to a person (task [Give every ask to a person an expiry](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/de089cd1-19df-4c51-a1e8-8f177883243b),
 	 * bet Agents drive goals between messages). Backend only, workspace-scoped: read with
 	 * isFlagEnabledForWorkspace in routes/events.ts (a decision card an agent posts with no
@@ -79,6 +78,16 @@ export const FLAGS = {
 	 * top-up itself already exists on the Billing page. Retire once it is on for everyone.
 	 */
 	STOP_SCREEN_TOPUP: 'stop-screen-topup',
+	/**
+	/**
+	 * Gates the work-state surfaces on bets (bet [People can't tell whether agents are working on a bet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d33b109b-4113-4b8e-9373-8a98d2c4eb98)):
+	 * the done-of-total progress bar and "4/9" on bet rows in the Objects list, and the Progress card
+	 * on the bet page. Actor-scoped, frontend only: the Objects route and the item page shell each
+	 * read it once. Off means rows and the bet page look as they do today. It reads data the pages
+	 * already load, so there is no endpoint or schema change. Every task of the bet reuses this one flag
+	 * (roll-up state, popover, timeline, progress). Retire once the bet is on for everyone.
+	 */
+	WORK_STATE_ROLL_UP: 'work-state-roll-up',
 	/**
 	 * Gates the state of a GitHub pull request or issue in chat on the web (bet [GitHub links in chat show state and owner](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/37a0f65a-a666-4af9-aa64-03015f39a025)):
 	 * a state dot on the chip and, alone on its line, a card with author, branches and updated time.

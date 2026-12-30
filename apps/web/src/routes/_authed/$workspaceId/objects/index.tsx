@@ -27,6 +27,7 @@ import {
 import type { FieldDefinition } from '@/components/objects/field-value-input'
 import { ItemsMoreMenu } from '@/components/objects/items-more-menu'
 import { ListView, type ListViewHandle } from '@/components/objects/list/list-view'
+import { WorkStateFilterRow } from '@/components/objects/work-state-filter-row'
 import { CreatePicker, isCreateShortcut } from '@/components/shared/create-picker'
 import { type FilterTabItem, FilterTabs } from '@/components/shared/filter-tabs'
 import { ListCountLine } from '@/components/shared/list-search/list-search-parts'
@@ -39,6 +40,7 @@ import { useCustomExtensions } from '@/hooks/use-custom-extensions'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useEnabledModules } from '@/hooks/use-enabled-modules'
 import { useExistingViews } from '@/hooks/use-existing-views'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useItemsListViews } from '@/hooks/use-items-list-views'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications, useRespondNotification } from '@/hooks/use-notifications'
@@ -59,12 +61,18 @@ import {
 	trackObjectsBoardArrived,
 	trackObjectsListArrived,
 	trackObjectsListGroupToggled,
+	trackObjectsWorkStateFilterApplied,
 } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { DisplaySettingsBody, NotificationResponse, ObjectResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { consumeArrivalNavType } from '@/lib/back-nav-tracker'
-import { type BetStatusResult, buildBetStatuses } from '@/lib/bet-status'
+import {
+	type BetStatusResult,
+	type BetStatusState,
+	buildBetProgress,
+	buildBetStatuses,
+} from '@/lib/bet-status'
 import { MAX_CHAT_OBJECT_REFERENCES } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { getStatusColor } from '@/lib/constants'
@@ -107,6 +115,12 @@ import { clearViewState, getViewState, patchViewState } from '@/lib/objects-view
 import { viewTabs as toViewTabs } from '@/lib/page-views'
 import { fetchAllPages } from '@/lib/pagination'
 import { queryKeys } from '@/lib/query-keys'
+import {
+	buildRowWorkStates,
+	countWorkStates,
+	filterByWorkState,
+	workStateEmptyCopy,
+} from '@/lib/work-state-filter'
 import { useWorkspace } from '@/lib/workspace-context'
 import { getAllWebModules, getEnabledObjectTypeTabs } from '@maskin/module-sdk'
 import { ALL_TYPES_KEY, SAFE_METADATA_FIELD_NAME_RE } from '@maskin/shared'
@@ -701,7 +715,6 @@ function ObjectsRoute() {
 	)
 	// The list is already narrowed on the server; `matchesClientFilters` now only
 	// serves the board, whose columns come from a separate endpoint.
-	const listObjects = allObjects
 
 	// Per-tab counts for the type tab strip — the server's totals, so a type never
 	// reads zero just because none of its rows have loaded yet. Type counts ignore
@@ -855,6 +868,9 @@ function ObjectsRoute() {
 	// misclassify any bet whose child tasks fell into the second page as
 	// `idle`) and are gated on whether any bets are actually visible so tabs
 	// like `insight` never pay for tasks + rels they don't render.
+	// The one read of the work-state-roll-up flag: off keeps the bet chip as it shipped (72 hour rule,
+	// "progressing"), on rolls the state up from the tasks (working, waiting, stalled, idle, done).
+	const betWorkStateFlag = useFeatureFlag('work-state-roll-up')
 	const hasVisibleBets = useMemo(
 		() => visibleObjects.some((o) => o.type === 'bet'),
 		[visibleObjects],
@@ -886,8 +902,68 @@ function ObjectsRoute() {
 	const betStatuses = useMemo<Map<string, BetStatusResult>>(() => {
 		if (!hasVisibleBets || !workspaceTasks || !breaksIntoRels) return new Map()
 		const bets = visibleObjects.filter((o) => o.type === 'bet')
-		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date())
-	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
+		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date(), {
+			workState: betWorkStateFlag,
+		})
+	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects, betWorkStateFlag])
+	// Done-of-total on bet rows (work-state-roll-up flag). Reads the task and
+	// breaks_into sets loaded above, so it adds no query. Flag off: undefined,
+	// and the rows render as before.
+	const betProgress = useMemo(() => {
+		if (!betWorkStateFlag || !hasVisibleBets || !workspaceTasks || !breaksIntoRels) return undefined
+		const bets = visibleObjects.filter((o) => o.type === 'bet')
+		return buildBetProgress(bets, workspaceTasks, breaksIntoRels)
+	}, [betWorkStateFlag, hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
+
+	// Work-state filter chips (work-state-roll-up flag). One state per row, from the same functions
+	// the row word reads: the bet roll-up for bets, rowWorkState for the rest. The chips filter and
+	// count the rows already loaded in this list, so they add no query. Until the task and link sets
+	// above have loaded, bets have no state yet, so the counts wait for them.
+	const [workStateFilter, setWorkStateFilter] = useState<BetStatusState | undefined>(undefined)
+	const workStatesReady =
+		betWorkStateFlag && (!hasVisibleBets || (!!workspaceTasks && !!breaksIntoRels))
+	const rowWorkStates = useMemo(
+		() => (workStatesReady ? buildRowWorkStates(visibleObjects, betStatuses) : undefined),
+		[workStatesReady, visibleObjects, betStatuses],
+	)
+	const workStateChipsOn = betWorkStateFlag && !filesTab && effectiveView !== 'board'
+	const workStateCounts = useMemo(
+		() =>
+			rowWorkStates && workStateChipsOn && !listLoading
+				? countWorkStates(allObjects, rowWorkStates)
+				: undefined,
+		[rowWorkStates, workStateChipsOn, listLoading, allObjects],
+	)
+	const workStateActive = workStateChipsOn ? workStateFilter : undefined
+	const listObjects = useMemo(
+		() =>
+			workStateActive && rowWorkStates
+				? filterByWorkState(allObjects, rowWorkStates, workStateActive)
+				: workStateActive
+					? []
+					: allObjects,
+		[allObjects, rowWorkStates, workStateActive],
+	)
+	const handleWorkStateChange = useCallback(
+		(next: BetStatusState | undefined) => {
+			setWorkStateFilter(next)
+			trackObjectsWorkStateFilterApplied({
+				state: next ?? 'any',
+				objectType: typeFilter ?? null,
+			})
+		},
+		[typeFilter],
+	)
+	const clearWorkStateFilter = useCallback(
+		() => handleWorkStateChange(undefined),
+		[handleWorkStateChange],
+	)
+	const workStateScope =
+		typeFilter === undefined
+			? 'all'
+			: typeFilter === 'bet' || typeFilter === 'task'
+				? typeFilter
+				: undefined
 
 	// Bet status is rendered beside the title (not as its own column), so
 	// its show/hide toggle lives in the same `columnVisibility` map as the real
@@ -1751,6 +1827,7 @@ function ObjectsRoute() {
 		for (const key of Object.keys(searchParamsRef.current)) {
 			if (key.startsWith('metadata.') || key.startsWith('not.metadata.')) cleared[key] = undefined
 		}
+		setWorkStateFilter(undefined)
 		updateSearch(cleared)
 	}, [updateSearch])
 
@@ -2429,15 +2506,28 @@ function ObjectsRoute() {
 					filterBar={{ shared: filterMenuShared, fieldPills: fieldPillModels }}
 				/>
 			)}
-			{!filesTab && !activeView && effectiveView !== 'board' && matchingCount !== undefined && (
-				<ListCountLine
-					noun={captionNoun}
-					shown={matchingCount}
-					total={typeTotal ?? matchingCount}
-					narrowed={hasAnyActiveFilter}
-					className="mb-2 flex-none"
+			{workStateChipsOn && !activeView && (
+				<WorkStateFilterRow
+					scope={workStateScope}
+					onScopeChange={(next) => updateSearch({ type: next === 'all' ? undefined : next })}
+					state={workStateFilter}
+					onStateChange={handleWorkStateChange}
+					counts={workStateCounts}
 				/>
 			)}
+			{!filesTab &&
+				!activeView &&
+				effectiveView !== 'board' &&
+				!workStateActive &&
+				matchingCount !== undefined && (
+					<ListCountLine
+						noun={captionNoun}
+						shown={matchingCount}
+						total={typeTotal ?? matchingCount}
+						narrowed={hasAnyActiveFilter}
+						className="mb-2 flex-none"
+					/>
+				)}
 			{!filesTab &&
 				!activeView &&
 				effectiveView !== 'board' &&
@@ -2514,11 +2604,16 @@ function ObjectsRoute() {
 					onRowSelectionChange={setRowSelection}
 					columnVisibility={effectiveVisibility}
 					grouping={groupingState}
-					betStatuses={betStatuses}
+					betStatuses={rowWorkStates ?? betStatuses}
+					betProgress={betProgress}
 					showBetStatusIndicator={showBetStatusIndicator}
+					live={workStateChipsOn}
+					workStateEmpty={
+						workStateActive ? workStateEmptyCopy(workStateActive, clearWorkStateFilter) : undefined
+					}
 					asksByObjectId={pendingAsksByObjectId}
 					pendingAskCountByObjectId={pendingAskCountByObjectId}
-					groupTotals={grouped ? facets?.groups : undefined}
+					groupTotals={grouped && !workStateActive ? facets?.groups : undefined}
 					onLoadMoreInGroup={groupedQuery.loadMoreInGroup}
 					loadingGroups={groupedQuery.loadingGroups}
 					hasNextPage={grouped ? groupedQuery.hasMoreGroups : infiniteQuery.hasNextPage}
@@ -2526,7 +2621,7 @@ function ObjectsRoute() {
 					isError={grouped ? !!groupedQuery.error || facetsQuery.isError : infiniteQuery.isError}
 					error={grouped ? (groupedQuery.error ?? facetsQuery.error) : infiniteQuery.error}
 					fetchNextPage={grouped ? groupedQuery.loadMoreGroups : infiniteQuery.fetchNextPage}
-					isLoading={listLoading}
+					isLoading={listLoading || (!!workStateActive && !rowWorkStates)}
 					expanded={expanded}
 					onExpandedChange={handleExpandedChange}
 					onCaptureViewState={handleCaptureViewState}
