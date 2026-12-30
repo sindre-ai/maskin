@@ -8,7 +8,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useExistingViews } from '@/hooks/use-existing-views'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
@@ -34,6 +33,7 @@ import { deriveSidebarViewport, trackCreditLowShown, trackSidebarToggle } from '
 import type { DisplaySettingsBody, ObjectResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { typeLabel } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import type { ObjectDetailTab } from '@/lib/object-detail-tab'
 import { isUpdatedBucket } from '@/lib/objects-updated-buckets'
 import { objectViewTabs } from '@/lib/page-views'
@@ -237,11 +237,10 @@ export function ObjectDetailShell({
 	)
 
 	// Possible duplicates: duplicates links still carrying the pending flag, shown as a line under
-	// the meta row with Confirm and Remove. Read once here, behind the flag.
-	const confirmDuplicateFlag = useFeatureFlag('confirm-duplicate')
+	// the meta row with Confirm and Remove.
 	const pendingDuplicates = useMemo(
-		() => (confirmDuplicateFlag ? pendingDuplicateRows(graph, allObjects, object.id) : []),
-		[confirmDuplicateFlag, graph, allObjects, object.id],
+		() => pendingDuplicateRows(graph, allObjects, object.id),
+		[graph, allObjects, object.id],
 	)
 
 	const activityCount = graph?.events?.length ?? 0
@@ -485,7 +484,7 @@ export function ObjectDetailShell({
 		(status: string) => {
 			updateObject.mutate(
 				{ id: object.id, data: { status } },
-				{ onError: () => toast.error('Could not update status') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not update status')) },
 			)
 		},
 		[object.id, updateObject],
@@ -500,7 +499,7 @@ export function ObjectDetailShell({
 				id: object.id,
 				data: { status: 'archived', metadata: { previous_status: object.status } },
 			},
-			{ onError: () => toast.error('Could not archive this bet') },
+			{ onError: (err) => toast.error(errorSentence(err, 'Could not archive this bet')) },
 		)
 	}, [object.id, object.status, object.type, updateObject])
 
@@ -538,7 +537,7 @@ export function ObjectDetailShell({
 		(driver: string | null) => {
 			updateObject.mutate(
 				{ id: object.id, data: { driver } },
-				{ onError: () => toast.error('Could not update owner') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not update owner')) },
 			)
 		},
 		[object.id, updateObject],

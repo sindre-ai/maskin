@@ -18,7 +18,7 @@ test.describe('Agent detail — Instructions section + edit modal', () => {
 
 			await openAgentTab(page, 'setup')
 
-			const section = page.getByRole('region', { name: 'Instructions' })
+			const section = page.getByRole('region', { name: 'System prompt' })
 			await expect(section).toBeVisible({ timeout: 10_000 })
 			await expect(section.getByText(original)).toBeVisible()
 
@@ -66,13 +66,13 @@ test.describe('Agent detail — Instructions section + edit modal', () => {
 			// Reload — persisted value still shows (shipped-surface-probe).
 			await page.reload()
 			await expect(
-				page.getByRole('region', { name: 'Instructions' }).getByText(edited),
+				page.getByRole('region', { name: 'System prompt' }).getByText(edited),
 			).toBeVisible()
 
 			// Light and dark colour schemes.
 			for (const scheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme: scheme })
-				await expect(page.getByRole('region', { name: 'Instructions' })).toBeVisible()
+				await expect(page.getByRole('region', { name: 'System prompt' })).toBeVisible()
 			}
 			await page.emulateMedia({ colorScheme: 'light' })
 		})
@@ -88,7 +88,7 @@ test.describe('Agent detail — Instructions section + edit modal', () => {
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
 
 			await openAgentTab(page, 'setup')
-			const section = page.getByRole('region', { name: 'Instructions' })
+			const section = page.getByRole('region', { name: 'System prompt' })
 			await expect(section).toBeVisible({ timeout: 10_000 })
 			await section.getByRole('button', { name: 'Edit' }).click()
 
@@ -118,7 +118,7 @@ test.describe('Agent detail — Instructions section + edit modal', () => {
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
 
 			await openAgentTab(page, 'setup')
-			const section = page.getByRole('region', { name: 'Instructions' })
+			const section = page.getByRole('region', { name: 'System prompt' })
 			await expect(section).toBeVisible({ timeout: 10_000 })
 
 			// Only the first two paragraphs render until expanded.

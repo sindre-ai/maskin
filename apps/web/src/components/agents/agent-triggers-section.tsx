@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useTriggerSummaries, useUpdateTrigger } from '@/hooks/use-triggers'
 import type { ActorResponse, TriggerResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { usesItemDriverTarget } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
@@ -132,7 +133,10 @@ function TriggerCard({ trigger, workspaceId }: { trigger: TriggerResponse; works
 					onCheckedChange={(enabled) =>
 						updateTrigger.mutate(
 							{ id: trigger.id, data: { enabled } },
-							{ onError: () => toast.error(`Couldn't update ${trigger.name}`) },
+							{
+								onError: (err) =>
+									toast.error(errorSentence(err, `Couldn't update ${trigger.name}`)),
+							},
 						)
 					}
 				/>

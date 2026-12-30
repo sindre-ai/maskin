@@ -26,6 +26,13 @@ vi.mock('../../services/transcription', async (importOriginal) => ({
 	transcribeAudio: vi.fn(),
 }))
 vi.mock('../../lib/billing-usage-cache', () => ({ evictBillingUsage: vi.fn() }))
+// The charge to the credit balance is covered in credit-billing.test.ts; here the usage row is
+// what matters, so the mock just runs the row insert it is handed.
+vi.mock('../../lib/credit-billing', () => ({
+	debitCreditForAiUsage: vi.fn(
+		async (p: { db: unknown; recordUsage: (tx: unknown) => Promise<void> }) => p.recordUsage(p.db),
+	),
+}))
 
 type Run = { stdout?: string; error?: NodeJS.ErrnoException }
 

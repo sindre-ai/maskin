@@ -104,10 +104,30 @@ const CREATE_TIMEOUT_MS = 60_000
 // libkrun-equivalent of an air-gap for tests.
 export type PullPolicy = 'always' | 'if-missing' | 'never'
 
+/**
+ * A key the box must never hold. The engine puts a stand-in in the guest environment under `name`
+ * and swaps the real value in on https calls to `hosts`, outside the guest. A call carrying the
+ * stand-in to any other site is blocked by the engine.
+ */
+export type SessionSecret = {
+	/** Env var name the guest sees the stand-in under. */
+	name: string
+	/** The real value. Held in the host process environment of `msb create`, never in its arguments. */
+	value: string
+	/** Sites the real value may go to: host names, or *.domain. https only. */
+	hosts: string[]
+	/** Also swap in the URL query string (off by default in the engine). */
+	query?: boolean
+	/** Also swap in the request body (off by default in the engine). */
+	body?: boolean
+}
+
 export type SpawnSessionInput = {
 	sessionId: string
 	image: string
 	env: Record<string, string>
+	/** Keys declared to the engine with their allowed sites instead of put in `env`. */
+	secrets?: SessionSecret[]
 	memoryMib?: number
 	cpus?: number
 	hostPort: number
@@ -125,12 +145,18 @@ export type SpawnSessionResult = {
 	}
 	envOverflowSpilled: number
 	envSanitized: number
+	/** Keys declared to the engine as secrets: the box holds a stand-in for each. */
+	secretsHidden: number
 }
 
 export type CommandRunner = (
 	bin: string,
 	args: readonly string[],
-	options?: { timeoutMs?: number },
+	options?: {
+		timeoutMs?: number
+		/** Added to the child's environment. Where `msb create --secret NAME@site` reads NAME from. */
+		env?: Record<string, string>
+	},
 ) => Promise<{ stdout: string; stderr: string }>
 
 // Shape of the long-running `msb exec` spawn in launchSessionExec — unlike the
@@ -234,6 +260,68 @@ export async function ensureSessionSkeleton(sessionDir: string): Promise<void> {
 	}
 }
 
+// A site the engine may swap a real key into: a DNS name with a dot, or *.domain. Same rule as
+// parseKeySite in @maskin/shared; repeated here because this value reaches an `msb` argument.
+export const SECRET_HOST_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+const MAX_SECRETS = 64
+const MAX_SECRET_HOSTS = 8
+// A secret's name is also a variable in the environment of the `msb` process, so it must not be
+// one that process (or the loader) reads.
+const RESERVED_SECRET_NAMES = new Set([
+	'PATH',
+	'HOME',
+	'USER',
+	'SHELL',
+	'TMPDIR',
+	'NODE_OPTIONS',
+	'NODE_PATH',
+	'HTTP_PROXY',
+	'HTTPS_PROXY',
+	'NO_PROXY',
+	'SSL_CERT_FILE',
+	'SSL_CERT_DIR',
+])
+const RESERVED_SECRET_PREFIXES = ['MSB_', 'LD_', 'DYLD_', 'RUST_', 'XDG_']
+
+export function assertValidSecrets(secrets: readonly SessionSecret[]): void {
+	if (secrets.length > MAX_SECRETS) throw new Error('Too many secrets for one session')
+	const seen = new Set<string>()
+	for (const secret of secrets) {
+		if (!ENV_KEY_RE.test(secret.name)) {
+			throw new Error(`Invalid secret name: ${JSON.stringify(secret.name)}`)
+		}
+		if (
+			RESERVED_SECRET_NAMES.has(secret.name) ||
+			RESERVED_SECRET_PREFIXES.some((p) => secret.name.startsWith(p))
+		) {
+			throw new Error(`Reserved secret name: ${secret.name}`)
+		}
+		if (seen.has(secret.name)) throw new Error(`Duplicate secret name: ${secret.name}`)
+		seen.add(secret.name)
+		if (secret.value.length === 0 || secret.value.includes('\0')) {
+			throw new Error(`Invalid secret value for ${secret.name}`)
+		}
+		if (secret.hosts.length === 0 || secret.hosts.length > MAX_SECRET_HOSTS) {
+			throw new Error(`Secret ${secret.name} needs 1 to ${MAX_SECRET_HOSTS} sites`)
+		}
+		for (const host of secret.hosts) {
+			if (!SECRET_HOST_RE.test(host)) {
+				throw new Error(`Invalid site for secret ${secret.name}: ${JSON.stringify(host)}`)
+			}
+		}
+	}
+}
+
+/**
+ * The `--secret` argument for one key: NAME[:OPTIONS]@HOST[,HOST...]. Header substitution is the
+ * engine's default; query and body are only switched on for a key that needs them. Never
+ * includes the value: the engine reads NAME from the environment of the `msb create` process.
+ */
+export function secretFlagValue(secret: Omit<SessionSecret, 'value'>): string {
+	const options = [secret.query ? 'query' : null, secret.body ? 'body' : null].filter(Boolean)
+	return `${secret.name}${options.length > 0 ? `:${options.join(',')}` : ''}@${secret.hosts.join(',')}`
+}
+
 export function buildMsbCreateArgs(input: {
 	sessionId: string
 	image: string
@@ -241,6 +329,8 @@ export function buildMsbCreateArgs(input: {
 	cpus: number
 	hostPort: number
 	env: Record<string, string>
+	/** Keys the box must hold only a stand-in for. Names and sites only: values never go in args. */
+	secrets?: ReadonlyArray<Omit<SessionSecret, 'value'>>
 	sessionDir: string
 	pullPolicy?: PullPolicy
 	maxDuration?: string
@@ -281,6 +371,9 @@ export function buildMsbCreateArgs(input: {
 	for (const [key, value] of Object.entries(input.env)) {
 		args.push('-e', `${key}=${value}`)
 	}
+	for (const secret of input.secrets ?? []) {
+		args.push('--secret', secretFlagValue(secret))
+	}
 	args.push(input.image)
 	return args
 }
@@ -290,6 +383,7 @@ export function defaultRunner(): CommandRunner {
 		const result = await execFile(bin, args as string[], {
 			timeout: options?.timeoutMs,
 			encoding: 'utf8',
+			...(options?.env && { env: { ...process.env, ...options.env } }),
 		})
 		return {
 			stdout: result.stdout,
@@ -318,7 +412,18 @@ export async function spawnSession(
 	// harness subdirs must exist on the host before boot.
 	await ensureSessionSkeleton(input.sessionDir)
 
-	const { inline, overflow, sanitizedCount } = sanitizeEnvForMicroVM(input.env)
+	const secrets = input.secrets ?? []
+	assertValidSecrets(secrets)
+	// A key declared as a secret is never also an environment value: the box would hold the real one.
+	const secretNames = new Set(secrets.map((x) => x.name))
+	const plainEnv = Object.fromEntries(
+		Object.entries(input.env).filter(([key]) => !secretNames.has(key)),
+	)
+	// Held only to keep a real value out of an error line: msb must not echo it, but if it did...
+	const secretValues = secrets.map((x) => x.value)
+	const maskSecretValues = (text: string): string =>
+		secretValues.reduce((out, v) => (v.length >= 4 ? out.split(v).join('[redacted]') : out), text)
+	const { inline, overflow, sanitizedCount } = sanitizeEnvForMicroVM(plainEnv)
 	if (sanitizedCount > 0) {
 		logger.warn('sanitized non-printable-ASCII from env', {
 			sessionId: input.sessionId,
@@ -345,17 +450,31 @@ export async function spawnSession(
 		cpus: input.cpus ?? DEFAULT_CPUS,
 		hostPort: input.hostPort,
 		env: inline,
+		secrets,
 		sessionDir: input.sessionDir,
 		...(input.pullPolicy !== undefined && { pullPolicy: input.pullPolicy }),
 		...(input.maxDuration !== undefined && { maxDuration: input.maxDuration }),
 	})
+	// The real values travel in the environment of this one child process, where `msb create
+	// --secret NAME@site` reads them, and nowhere else: not in the arguments, not in the box.
+	const createOptions = {
+		timeoutMs: CREATE_TIMEOUT_MS,
+		...(secrets.length > 0 && {
+			env: Object.fromEntries(secrets.map((x) => [x.name, x.value])),
+		}),
+	}
 
-	logger.info('msb create starting', { sessionId: input.sessionId, image: input.image })
+	logger.info('msb create starting', {
+		sessionId: input.sessionId,
+		image: input.image,
+		secretsHidden: secrets.length,
+		secretNames: secrets.map((x) => x.name),
+	})
 	// Set when the name belongs to a live sandbox, which the cleanup below must not remove.
 	let nameHeldByRunning = false
 	try {
 		try {
-			await run(deps.msbBin, args, { timeoutMs: CREATE_TIMEOUT_MS })
+			await run(deps.msbBin, args, createOptions)
 		} catch (err) {
 			// A killed first attempt can leave its name registered, so the retry for
 			// the same session id dies on the unique-name constraint. Clear the
@@ -367,15 +486,15 @@ export async function spawnSession(
 			logger.warn('removed stale sandbox with the same name, retrying msb create', {
 				sessionId: input.sessionId,
 			})
-			await run(deps.msbBin, args, { timeoutMs: CREATE_TIMEOUT_MS })
+			await run(deps.msbBin, args, createOptions)
 		}
 	} catch (err) {
 		const e = err as { stderr?: unknown; stdout?: unknown; message?: string }
 		// execFile's message embeds the full command line, including every
 		// `-e KEY=value` env arg (AGENT_SECRET_*, tokens), so redact before logging
 		// or rethrowing.
-		const stderr = e.stderr ? redactSecrets(String(e.stderr)) : ''
-		const message = redactSecrets(e.message ?? 'unknown')
+		const stderr = e.stderr ? maskSecretValues(redactSecrets(String(e.stderr))) : ''
+		const message = maskSecretValues(redactSecrets(e.message ?? 'unknown'))
 		logger.error('msb create failed', {
 			sessionId: input.sessionId,
 			stderr,
@@ -427,6 +546,7 @@ export async function spawnSession(
 		},
 		envOverflowSpilled: overflow.length,
 		envSanitized: sanitizedCount,
+		secretsHidden: secrets.length,
 	}
 }
 

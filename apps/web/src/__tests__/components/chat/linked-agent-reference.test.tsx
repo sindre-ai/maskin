@@ -14,6 +14,7 @@ type Actor = {
 type Session = {
 	actorId: string
 	status: string
+	initiatedFromObjectId: string | null
 	createdAt: string
 	updatedAt: string
 }
@@ -21,6 +22,8 @@ type Session = {
 let actors: Actor[] | undefined
 let sessions: Session[] | undefined
 let sessionsLoading = false
+// The agent's skills, as the per-agent skills read returns them.
+let skills: { name: string }[] | undefined
 // The second read of the list for an agent that is not on it: true while it has not answered.
 let recheckPending = false
 
@@ -29,6 +32,18 @@ vi.mock('@/hooks/use-actors', () => ({
 	useActorRecheck: (_workspaceId: string, _agentId: string, missing: boolean) => ({
 		checking: missing && recheckPending,
 	}),
+}))
+vi.mock('@/hooks/use-objects', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/hooks/use-objects')>()),
+	useObject: (id: string) => ({
+		data:
+			id === 'df0c0300-85dd-4656-ad6c-236f9f803649'
+				? { id, title: 'Fix the login bug' }
+				: undefined,
+	}),
+}))
+vi.mock('@/hooks/use-skills', () => ({
+	useSkills: () => ({ data: skills }),
 }))
 vi.mock('@/hooks/use-sessions', () => ({
 	useWorkspaceSessions: () => ({ data: sessions, isLoading: sessionsLoading }),
@@ -55,6 +70,7 @@ import { unfoldCards } from '../../unfold-cards'
 
 const WS = 'ws-1'
 const AGENT_ID = 'dc2ee1b4-5659-4038-be88-0a1b298ba373'
+const ITEM_ID = 'df0c0300-85dd-4656-ad6c-236f9f803649'
 const fallback = <a href="/original">the original link</a>
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString()
 
@@ -73,6 +89,7 @@ function session(status: string, overrides: Partial<Session> = {}): Session {
 	return {
 		actorId: AGENT_ID,
 		status,
+		initiatedFromObjectId: ITEM_ID,
 		createdAt: hoursAgo(3),
 		updatedAt: hoursAgo(2),
 		...overrides,
@@ -82,16 +99,15 @@ function session(status: string, overrides: Partial<Session> = {}): Session {
 beforeEach(() => {
 	actors = [agentRow()]
 	sessions = []
+	skills = undefined
 	sessionsLoading = false
 	recheckPending = false
 })
 
 describe('AgentReferenceCard', () => {
 	// A card starts folded; open it to test what is inside.
-	const renderCard = (preview = false) => {
-		const view = render(
-			<AgentReferenceCard workspaceId={WS} agentId={AGENT_ID} preview={preview} />,
-		)
+	const renderCard = () => {
+		const view = render(<AgentReferenceCard workspaceId={WS} agentId={AGENT_ID} />)
 		unfoldCards()
 		return view
 	}
@@ -174,7 +190,9 @@ describe('AgentReferenceCard', () => {
 	it('names the card for assistive tech: Agent, state: name', () => {
 		sessions = [session('running')]
 		renderCard()
-		expect(screen.getByRole('link', { name: 'Agent, Working now: Developer' })).toBeInTheDocument()
+		expect(
+			screen.getByRole('button', { name: 'Agent, Working now: Developer. Opens details' }),
+		).toBeInTheDocument()
 	})
 
 	it('never shows instructions, tools, keys or email', () => {
@@ -224,10 +242,29 @@ describe('AgentReferenceCard', () => {
 		expect(container).toBeEmptyDOMElement()
 	})
 
-	it('is a preview that is a plain box and not counted as a card', () => {
-		renderCard(true)
-		expect(document.querySelector('[data-linked-card]')).toBeNull()
-		expect(screen.queryByRole('link')).toBeNull()
+	it('keeps last active, skills and the current task off the small card', () => {
+		sessions = [session('running')]
+		skills = [{ name: 'coding-discipline' }]
+		const { container } = renderCard()
+		expect(container.textContent).not.toMatch(/last active|skills|doing now|fix the login/i)
+	})
+
+	it('opens the fuller card in a sheet on a tap, with Open going to the agent', async () => {
+		const user = userEvent.setup()
+		sessions = [session('running'), session('queued')]
+		skills = [{ name: 'maskin-way-of-working' }, { name: 'coding-discipline' }]
+		renderCard()
+		await user.click(screen.getByRole('button', { name: /^Agent, Working now: Developer/ }))
+		const sheet = screen.getByRole('dialog', { name: 'Item preview' })
+		expect(sheet).toHaveTextContent('Developer')
+		expect(sheet).toHaveTextContent('Builds and ships the code.')
+		expect(sheet).toHaveTextContent('Working now')
+		expect(sheet).toHaveTextContent('1 waiting')
+		expect(sheet).toHaveTextContent(/Doing now\s*Fix the login bug/)
+		expect(sheet).toHaveTextContent(/Last active\s*\d+h ago/)
+		// Skills read A to Z.
+		expect(sheet).toHaveTextContent(/Skillscoding-discipline, maskin-way-of-working/)
+		expect(screen.getByRole('link', { name: 'Open' })).toBeInTheDocument()
 	})
 
 	it('starts as one row with the name and state, and unfolds', async () => {
@@ -236,9 +273,9 @@ describe('AgentReferenceCard', () => {
 		render(<AgentReferenceCard workspaceId={WS} agentId={AGENT_ID} />)
 		const row = screen.getByRole('button', { name: 'Unfold card: Developer' })
 		expect(row).toHaveTextContent('Working now')
-		expect(screen.queryByRole('link')).toBeNull()
+		expect(screen.queryByRole('button', { name: /Opens details/ })).toBeNull()
 		await user.click(row)
-		expect(screen.getByRole('link')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Opens details/ })).toBeInTheDocument()
 	})
 })
 
@@ -256,9 +293,11 @@ describe('AgentReferenceChip', () => {
 		sessions = [session('running')]
 		renderChip()
 		const link = screen.getByRole('link', { name: 'Agent, Working now: Developer' })
-		expect(link).toHaveTextContent(/^\u2060?Developer$/)
-		expect(link.className).toContain('bg-muted')
-		expect(link.querySelector('svg')?.getAttribute('class')).toContain('lucide-bot')
+		expect(link).toHaveTextContent(/Developer$/)
+		expect(link.className).toContain('bg-(--chip-plate,var(--color-muted))')
+		// The initials avatar at 14 px, not the Bot icon.
+		expect(link.querySelector('svg')).toBeNull()
+		expect(link.querySelector('.size-3\\.5')).not.toBeNull()
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()
 	})
 
@@ -271,7 +310,7 @@ describe('AgentReferenceChip', () => {
 		actors = [agentRow({ name: 'Developer — builds things' })]
 		renderChip()
 		const link = screen.getByRole('link', { name: 'Agent, Idle: Developer — builds things' })
-		expect(link).toHaveTextContent(/^\u2060?Developer$/)
+		expect(link).toHaveTextContent(/Developer$/)
 	})
 
 	it('says Deleted agent when the agent is not on the list', () => {
@@ -331,6 +370,9 @@ describe('agent chip preview and sheet', () => {
 		await user.hover(screen.getByRole('link', { name: /^Agent, Working now/ }))
 		expect(preview()?.textContent).toContain('Builds and ships the code.')
 		expect(preview()?.textContent).toContain('Working now')
+		// The fuller card: what it is doing now and when it was last active.
+		expect(preview()?.textContent).toContain('Fix the login bug')
+		expect(preview()?.textContent).toMatch(/Last active/)
 		expect(screen.getByRole('dialog', { name: 'Item preview' })).toBe(preview())
 		expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Open' })).toBeInTheDocument()
@@ -356,5 +398,14 @@ describe('agent chip preview and sheet', () => {
 		const sheet = screen.getByRole('dialog', { name: 'Item preview' })
 		expect(sheet.textContent).toContain('Builds and ships the code.')
 		expect(screen.getByRole('link', { name: 'Open' })).toBeInTheDocument()
+	})
+
+	it('leaves out the rows it has nothing for', async () => {
+		setCapable(false)
+		const user = userEvent.setup()
+		render(<AgentReferenceChip workspaceId={WS} agentId={AGENT_ID} fallback={fallback} />)
+		await user.click(screen.getByRole('link', { name: /^Agent, Idle/ }))
+		const text = screen.getByRole('dialog', { name: 'Item preview' }).textContent ?? ''
+		expect(text).not.toMatch(/Doing now|Last active|Skills|waiting/)
 	})
 })

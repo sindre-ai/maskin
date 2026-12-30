@@ -3,6 +3,7 @@ import { ProviderCard } from '@/components/integrations/provider-card'
 import { CredentialEditDialog } from '@/components/keychain/credential-edit-dialog'
 import { credentialName, credentialTypeLabel } from '@/components/keychain/keychain-parts'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
 	ResponsiveDialog,
@@ -13,10 +14,12 @@ import {
 	ResponsiveDialogTitle,
 } from '@/components/ui/responsive-dialog'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useRemoveCredential } from '@/hooks/use-integrations'
 import type { IntegrationResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { useWorkspace } from '@/lib/workspace-context'
+import { type KeySitesConfig, resolveKeySites } from '@maskin/shared'
 import { useState } from 'react'
 
 /**
@@ -36,6 +39,8 @@ export function CredentialCard({
 	const remove = useRemoveCredential(workspaceId)
 	const [confirming, setConfirming] = useState(false)
 	const [editing, setEditing] = useState(false)
+	// Read once, here: the sites line, the "Needs sites" mark and the field in the edit dialog.
+	const hiddenKeys = useFeatureFlag('hidden-saved-keys')
 
 	const name = credentialName(credential)
 	const isSavedSecret =
@@ -55,9 +60,18 @@ export function CredentialCard({
 	// its workspace grant, so only an active key or login has agents to assign here.
 	const assignable = isSavedSecret && credential.status === 'active'
 	const assigned = (credential.agentGrants ?? []).length > 0
+	const sitesConfig = credential.config as KeySitesConfig | null
+	const sites =
+		hiddenKeys && credential.providerMode === 'byo_apikey'
+			? resolveKeySites(credential.provider, sitesConfig)
+			: null
 	const subtitle = [
 		credentialTypeLabel(credential.providerMode),
 		credential.source === 'chat_capture' ? 'Captured via chat' : null,
+		sites?.status === 'sites' ? `Sites: ${sites.hosts.join(', ')}` : null,
+		sites?.status === 'plain_http'
+			? `Plain http site (${sites.sites.join(', ')}): the key stays in the agent's box`
+			: null,
 	]
 		.filter(Boolean)
 		.join(' · ')
@@ -67,6 +81,16 @@ export function CredentialCard({
 			<ProviderCard
 				name={name}
 				subtitle={subtitle}
+				badge={
+					sites?.status === 'needs_sites' ? (
+						<Badge
+							variant="outline"
+							title="No allowed sites yet. The key still goes into the agent's box as before."
+						>
+							Needs sites
+						</Badge>
+					) : undefined
+				}
 				tone={assigned ? 'connected' : 'available'}
 				actions={
 					canRemove ? (
@@ -118,6 +142,7 @@ export function CredentialCard({
 					integrationId={credential.id}
 					name={name}
 					kind={credential.providerMode === 'byo_login' ? 'login' : 'api_key'}
+					{...(hiddenKeys ? { sitesConfig } : {})}
 				/>
 			)}
 

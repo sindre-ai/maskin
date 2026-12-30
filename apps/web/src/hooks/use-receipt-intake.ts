@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ApiError, type ReceiptIntakeStatus, api } from '../lib/api'
+import { errorSentence } from '../lib/error-sentence'
 import { queryKeys } from '../lib/query-keys'
 
 /** The receipt ways of one Accounting flow. A flow that is not an Accounting flow answers 404. */
@@ -17,7 +18,7 @@ export function useReceiptIntakeActions(workspaceId: string, loopId: string) {
 	const queryClient = useQueryClient()
 	const key = queryKeys.receiptIntake.detail(workspaceId, loopId)
 	const set = (status: ReceiptIntakeStatus) => queryClient.setQueryData(key, status)
-	const onError = () => toast.error('Could not save. Try again.')
+	const onError = (err: unknown) => toast.error(errorSentence(err, 'Could not save. Try again.'))
 
 	return {
 		updateEmail: useMutation({

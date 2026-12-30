@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MCP_CLIENTS, classifyMcpClient } from '../../../lib/analytics/mcp-client'
+import { MCP_CLIENTS, classifyMcpClient, resolveViaClient } from '../../../lib/analytics/mcp-client'
 
 describe('classifyMcpClient', () => {
 	it.each([
@@ -55,5 +55,41 @@ describe('classifyMcpClient maskin_probe', () => {
 		expect(classifyMcpClient('claude-cli/2.0.14 maskin-probe/1')).toBe('maskin_probe')
 		expect(classifyMcpClient('Cursor/1.0 maskin-probe/1')).toBe('maskin_probe')
 		expect(MCP_CLIENTS[0]).toBe('maskin_probe')
+	})
+})
+
+describe('resolveViaClient', () => {
+	it('marks nothing for a call made with the key of an agent actor', () => {
+		expect(
+			resolveViaClient({ userAgent: 'claude-cli/2.0', oauthClient: null, actorIsAgent: true }),
+		).toBeNull()
+	})
+
+	it('names a Claude connector from its grant, which the User-Agent cannot tell', () => {
+		expect(
+			resolveViaClient({ userAgent: 'node', oauthClient: 'claude_ai', actorIsAgent: false }),
+		).toBe('claude_ai')
+	})
+
+	it('reads an API key caller from the User-Agent and falls back to other', () => {
+		expect(
+			resolveViaClient({ userAgent: 'Cursor/1.2', oauthClient: null, actorIsAgent: false }),
+		).toBe('cursor')
+		expect(
+			resolveViaClient({ userAgent: 'something', oauthClient: 'other', actorIsAgent: false }),
+		).toBe('other')
+		expect(resolveViaClient({ userAgent: undefined, oauthClient: null, actorIsAgent: false })).toBe(
+			'other',
+		)
+	})
+
+	it('never marks our own probe', () => {
+		expect(
+			resolveViaClient({
+				userAgent: 'maskin-probe/1',
+				oauthClient: null,
+				actorIsAgent: false,
+			}),
+		).toBeNull()
 	})
 })
